@@ -354,7 +354,7 @@ describe('ProcessManager.signal', () => {
     ];
     await vi.waitFor(() => expect(controls).toEqual(told));
     // npm passes the signal on to sh.
-    expect(await call('process.signal', { pid: sh, signal: 'SIGINT' })).toMatchObject({
+    expect(await call('process.signal', { pid: sh, signal: 'SIGINT', tree: false })).toMatchObject({
       value: 'ok',
     });
     expect([npm.signalCode, manager.signal(sh, null)]).toEqual([null, 'ok']);
@@ -565,6 +565,10 @@ describe('ProcessManager.signal', () => {
     installProcessFederation(manager);
     const { handle } = spawnWorker(manager);
     const sibling = manager.spawn('node', untilKilled);
+    const alone = manager.spawn('node', untilKilled);
+    const got: SignalName[] = [];
+    const child = manager.spawn('node', catching(['SIGTERM'], got), sibling.pid);
+    await Promise.resolve();
     const { sab, ring } = createSabRing({ payloadCapacity: 2_048 });
     const caller = SabRing.attach(sab, 2_048);
     const dispatcher = getKernelDispatcher();
@@ -574,15 +578,28 @@ describe('ProcessManager.signal', () => {
       return decodeReply(await caller.waitReplyAsync(5_000));
     };
     try {
-      expect(await call({ pid: sibling.pid, signal: 'SIGNOPE' })).toMatchObject({ ok: false });
+      expect(await call({ pid: sibling.pid, signal: 'SIGNOPE', tree: false })).toMatchObject({
+        ok: false,
+      });
       expect(sibling.signalCode).toBeNull();
-      expect(await call({ pid: 1, signal: 'SIGTERM' })).toMatchObject({ ok: true, value: 'EPERM' });
-      expect(await call({ pid: sibling.pid, signal: 'SIGHUP' })).toMatchObject({
+      expect(await call({ pid: child.pid, signal: 'SIGTERM' })).toMatchObject({ ok: false });
+      expect(got).toEqual([]);
+      // `timeout` in that realm: the child hears it, and its parent waits for it.
+      expect(await call({ pid: sibling.pid, signal: 'SIGTERM', tree: true })).toMatchObject({
         ok: true,
         value: 'ok',
       });
-      expect(sibling.signalCode).toBe('SIGHUP');
-      expect(await call({ pid: sibling.pid, signal: null })).toMatchObject({
+      expect([got, sibling.signalCode]).toEqual([['SIGTERM'], null]);
+      expect(await call({ pid: 1, signal: 'SIGTERM', tree: false })).toMatchObject({
+        ok: true,
+        value: 'EPERM',
+      });
+      expect(await call({ pid: alone.pid, signal: 'SIGHUP', tree: false })).toMatchObject({
+        ok: true,
+        value: 'ok',
+      });
+      expect(alone.signalCode).toBe('SIGHUP');
+      expect(await call({ pid: alone.pid, signal: null, tree: false })).toMatchObject({
         ok: true,
         value: 'ESRCH',
       });

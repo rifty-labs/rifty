@@ -70,6 +70,7 @@ function stdioOf(ctx: CommandContext): ChildCommandStdio {
     stdout: ctx.stdout,
     stderr: ctx.stderr,
     ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
+    ...(ctx.foreground === undefined ? {} : { foreground: ctx.foreground }),
     ...(ctx.isTTY && ctx.terminal ? { terminal: ctx.terminal } : {}),
     stderrIsTTY: ctx.stderrIsTTY === true,
     ...(ctx.terminalInput ? { terminalInput: ctx.terminalInput } : {}),

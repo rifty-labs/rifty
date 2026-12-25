@@ -94,7 +94,8 @@ for (const [label, options] of BUILDS) {
         name: Object.getOwnPropertyDescriptor(Ctor, 'name'),
         instance: instance.constructor.name,
         inspect: io.inspect(Ctor),
-        format: io.format('%O', instance),
+        // rifty numbers no async resource: its ids are 0.
+        format: io.format('%O', instance).replace(/(async_id_symbol\)): \d+/g, '$1: N'),
         error: io.invalidArgTypeMessage('value', 'string', instance),
         withoutNew: callWithoutNew(Ctor),
       };

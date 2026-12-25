@@ -64,6 +64,9 @@ export function spawnUnder(
     };
     stdio.signal?.addEventListener('abort', kill, { once: true });
     if (stdio.signal?.aborted === true) kill();
+    const leave = stdio.foreground?.join((signal) => {
+      if (child.pid !== undefined) globalProcessManager.signal(child.pid, signal, true);
+    });
     child.stdout.on('data', (chunk) => stdio.stdout.write(chunk as Uint8Array));
     child.stderr.on('data', (chunk) => stdio.stderr.write(chunk as Uint8Array));
     let failed = false;
@@ -73,6 +76,7 @@ export function spawnUnder(
     });
     child.once('close', (...[code, signal]: unknown[]) => {
       stdio.signal?.removeEventListener('abort', kill);
+      leave?.(typeof signal === 'string' ? signal : null);
       resolve(
         typeof signal === 'string'
           ? { code: null, signal }

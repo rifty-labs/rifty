@@ -1,8 +1,7 @@
 /** `.env` files as Node 24 reads them: `util.parseEnv`, `process.loadEnvFile`, `node --env-file`. */
-import { utilInvalidArgType as invalidArgType } from '@riftydev/io/internal';
 import type { FsSync } from '@riftydev/vfs';
 import { VfsError, isAbsolute, joinPath, linkView } from '@riftydev/vfs/internal';
-import { invalidArgType as invalidPath } from '../internal/node-received.ts';
+import { invalidArgType } from '../internal/node-received.ts';
 import { isNodeUrl } from '../internal/posix-file-url.ts';
 import { fsError } from './fs-errors.ts';
 import { type PathLike, pathToString } from './fs-path-like.ts';
@@ -42,7 +41,8 @@ function compareBytes(left: Uint8Array, right: Uint8Array): number {
 
 /** Node's `.env` parser, matching `src/node_dotenv.cc` in Node 24. */
 export function parseEnv(input: unknown): Record<string, string> {
-  if (typeof input !== 'string') throw invalidArgType('content', 'string', input);
+  if (typeof input !== 'string')
+    throw invalidArgType('"content" argument', 'of type string', input);
 
   const encoder = new globalThis.TextEncoder();
   const decoder = new globalThis.TextDecoder('utf-8', { ignoreBOM: true });
@@ -146,7 +146,11 @@ export function envFileLoader(process: { readonly env: Environment; cwd(): strin
 function load(env: Environment, cwd: string, given: unknown): void {
   if (given != null && typeof given !== 'string' && !(given instanceof Uint8Array)) {
     if (!isNodeUrl(given))
-      throw invalidPath('"path" argument', 'of type string or an instance of Buffer or URL', given);
+      throw invalidArgType(
+        '"path" argument',
+        'of type string or an instance of Buffer or URL',
+        given,
+      );
   }
   const path = given == null ? '.env' : pathToString(given as PathLike);
   let values: Record<string, string>;

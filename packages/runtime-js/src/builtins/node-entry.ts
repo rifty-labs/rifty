@@ -47,7 +47,7 @@ import {
 import type { ModuleAnalysisLookup } from '../module-loader/resolved-module-read.ts';
 import { detectJavaScriptKind } from '../module-loader/resolver-profile.ts';
 import type { TwinSubstitution } from '../module-loader/twin-substitution.ts';
-import { type InspectOptions, formatNodeEvalPrintValue } from '../repl/inspect.ts';
+import { type InspectOptions, followPromise, formatNodeEvalPrintValue } from '../repl/inspect.ts';
 import { autoInspectOptions } from './console.ts';
 import { forgetEntryEvaluation } from './entry-unsettled-await.ts';
 import { setFatalEvalRejection, setFatalEvalSource } from './fatal-report.ts';
@@ -422,11 +422,10 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
       // At once unless the value is a promise: an `exit()` then ends the Worker inside the call.
       beforeExit: () => {
         if (print === undefined) return;
-        if (!(completion instanceof PromisePrimordial)) return void print(completion);
-        const promise = completion;
+        if (!followPromise(completion)) return void print(completion);
         return (async () => {
           const options = terminalProcess.printOptions();
-          print(await formatNodeEvalPrintValue(promise, options));
+          print(await formatNodeEvalPrintValue(completion, options));
         })();
       },
       projectUnhandled: (reason, origin) =>

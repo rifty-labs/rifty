@@ -202,6 +202,21 @@ export { coerceExitCode, toUint8ExitCode } from './process-exit-code.ts';
 export { resetNodeProcessExit } from './process-lifecycle-events.ts';
 
 /**
+ * An env that prints as Node's (`{ A: '1' }`, `Object.prototype`'s methods) and keeps `env.__proto__ = 'x'`
+ * an own key: the prototype's data property shadows `Object.prototype`'s setter. Its own `constructor`
+ * keeps inspect's `showHidden` from listing that property.
+ */
+function emptyEnv(): Record<string, string | undefined> {
+  const prototype = {};
+  const hidden = { writable: true, configurable: true };
+  Object.defineProperties(prototype, {
+    constructor: { value: Object, ...hidden },
+    ['__proto__']: { value: prototype, ...hidden },
+  });
+  return Object.create(prototype) as Record<string, string | undefined>;
+}
+
+/**
  * The unified Node `process`. `instanceof EventEmitter` holds so user code doing
  * `process instanceof require('events')` keeps working.
  */
@@ -422,7 +437,7 @@ export class NodeProcess extends EventEmitter {
       this.pid = 1;
       this.ppid = 0;
       this.argv = [this.execPath, 'repl'];
-      this.env = Object.create(null);
+      this.env = emptyEnv();
       this.stdout = makeDefaultStdioWriter(1, nextTick);
       this.stderr = makeDefaultStdioWriter(2, nextTick);
       const reader = makeStdinReader();

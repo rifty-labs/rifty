@@ -1,5 +1,11 @@
 import { primordials } from '@riftydev/io';
-import { type ConsoleSink, globalConsole } from '../builtins/console.ts';
+import {
+  Console,
+  type ConsoleSink,
+  globalConsole,
+  kIsConsole,
+  markConsole,
+} from '../builtins/console.ts';
 
 export type { ConsoleSink };
 
@@ -27,21 +33,26 @@ const METHODS = [
 
 /**
  * Replace the global `console`'s methods with Node's global console writing through `sink`
- * (`globalConsole`). Returns a `restore` function to put back the original methods.
+ * (`globalConsole`), with Node's `console.Console`. Returns a `restore` function to put it back.
  */
 export function installConsole(sink: ConsoleSink): () => void {
   const target = console as unknown as Record<string, unknown>;
   const node = globalConsole(sink) as unknown as Record<string, (...args: unknown[]) => unknown>;
-  const original = METHODS.map((key) => target[key]);
+  const keys = [...METHODS, 'Console', kIsConsole];
+  const original = keys.map((key) => Object.getOwnPropertyDescriptor(target, key));
   for (const key of METHODS) {
     target[key] = node[key];
     // Node's are bound to the global object: `group`'s `this.log` is the program's `console.log`.
     node[key] = (...args) =>
       primordials.ReflectApply(target[key] as (...a: unknown[]) => unknown, target, args);
   }
+  target.Console = Console;
+  markConsole(target);
   return () => {
-    METHODS.forEach((key, i) => {
-      target[key] = original[i];
+    keys.forEach((key, i) => {
+      const own = original[i];
+      if (own === undefined) Reflect.deleteProperty(target, key);
+      else Object.defineProperty(target, key, own);
     });
   };
 }

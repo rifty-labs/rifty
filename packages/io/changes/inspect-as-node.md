@@ -1,0 +1,2 @@
+- `inspect`, `format` and `formatWithOptions` of `./internal` are Node v24.16.0's own `lib/internal/util/inspect.js` (`InspectOptions` has every Node option). **Breaking**: `depth` defaults to 2 and long values break over lines, as Node.
+- `util.types` `isAsyncFunction` / `isGeneratorFunction` are `false` for a bound function, and a `Symbol.toStringTag` of the value's own no longer hides what it is.

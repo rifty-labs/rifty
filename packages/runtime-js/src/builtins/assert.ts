@@ -3,6 +3,7 @@
  * strict mode compares `===` / strict deep. Both throw `AssertionError`. Deep comparisons are
  * Node's own `internal/util/comparisons` (`deep-equal/`, ADR-0593).
  */
+import { invalidArgType } from '../internal/node-received.ts';
 import { isDeepEqual, isDeepStrictEqual, isPartialStrictEqual } from './deep-equal/bindings.ts';
 
 export class AssertionError extends Error {
@@ -152,15 +153,6 @@ function matchesExpected(err: unknown, expected: unknown): boolean {
   throw new TypeError('The "expected" argument must be of type Function or an instance of RegExp');
 }
 
-/** TypeError carrying Node's `ERR_INVALID_ARG_TYPE` code (message prose is not pinned). */
-function invalidArgType(name: string, expected: string, actual: unknown): TypeError {
-  const err = new TypeError(
-    `The "${name}" argument must be of type ${expected}. Received ${typeof actual}`,
-  );
-  (err as { code?: string }).code = 'ERR_INVALID_ARG_TYPE';
-  return err;
-}
-
 function isErrorClass(fn: unknown): boolean {
   if (typeof fn !== 'function') return false;
   let proto: unknown = (fn as { prototype?: unknown }).prototype;
@@ -172,7 +164,7 @@ function isErrorClass(fn: unknown): boolean {
 }
 
 function throws(fn: () => unknown, expected?: unknown, message?: string): void {
-  if (typeof fn !== 'function') throw invalidArgType('fn', 'function', fn);
+  if (typeof fn !== 'function') throw invalidArgType('"fn" argument', 'of type function', fn);
   try {
     fn();
   } catch (err) {
@@ -196,7 +188,7 @@ function throws(fn: () => unknown, expected?: unknown, message?: string): void {
  *   unchanged (Node's "rethrow on mismatch" contract).
  */
 function doesNotThrow(fn: () => unknown, expectedOrMessage?: unknown, message?: string): void {
-  if (typeof fn !== 'function') throw invalidArgType('fn', 'function', fn);
+  if (typeof fn !== 'function') throw invalidArgType('"fn" argument', 'of type function', fn);
   // Disambiguate message vs expected as Node does: a plain string is a message.
   let expected: unknown;
   let msg: string | undefined;
@@ -219,7 +211,8 @@ function doesNotThrow(fn: () => unknown, expectedOrMessage?: unknown, message?: 
 }
 
 function match(value: unknown, regexp: unknown, message?: string): void {
-  if (!(regexp instanceof RegExp)) throw invalidArgType('regexp', 'RegExp', regexp);
+  if (!(regexp instanceof RegExp))
+    throw invalidArgType('"regexp" argument', 'an instance of RegExp', regexp);
   // `RegExp.test` coerces a non-string `value` to a string, so a non-string
   // input simply fails the match (Node throws AssertionError there too).
   if (!regexp.test(value as string)) {
@@ -228,7 +221,8 @@ function match(value: unknown, regexp: unknown, message?: string): void {
 }
 
 function doesNotMatch(value: unknown, regexp: unknown, message?: string): void {
-  if (!(regexp instanceof RegExp)) throw invalidArgType('regexp', 'RegExp', regexp);
+  if (!(regexp instanceof RegExp))
+    throw invalidArgType('"regexp" argument', 'an instance of RegExp', regexp);
   if (regexp.test(value as string)) {
     throw new AssertionError({
       message,

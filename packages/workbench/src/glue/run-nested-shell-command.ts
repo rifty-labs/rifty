@@ -5,6 +5,7 @@ import {
   type CommandProcess,
   type ForegroundSignals,
   type ProcessExit,
+  SHELL_IGNORES,
   type Shell,
   runForegroundSh,
 } from '@riftydev/shell';
@@ -64,7 +65,7 @@ export async function runCapturedShellCommand(
   else at.signal?.addEventListener('abort', stop, { once: true });
   let key: SignalName | undefined;
   const leave = at.foreground?.join((sent) => {
-    key ??= sent;
+    if (!SHELL_IGNORES.has(sent)) key ??= sent;
     programs.send(sent);
   });
   try {

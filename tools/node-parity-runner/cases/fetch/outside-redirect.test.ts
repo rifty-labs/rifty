@@ -1,10 +1,18 @@
 /** A redirect from a server of the project to the outside. Real egress, as `http/client-decoded-body.test.ts`. */
 import { type Server, createServer } from 'node:http';
 import { networkInterfaces } from 'node:os';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { runInNode } from '../../src/run-in-node.ts';
 import { runInRifty } from '../../src/run-in-rifty.ts';
 import type { ParityCase } from '../../src/types.ts';
+
+/**
+ * The first case also builds the case Worker's bundle, once per runner process: 1.1 s of its 1.6 s on
+ * a free core; with 4 busy loops on the core it passed Vitest's 5 s, as in CI run 51836978189, and
+ * ends right after 11 s with 8. The guest's own four requests: 0.35 s then, so the 1 s drain cap stays
+ * and is what a leaked handle reds at.
+ */
+vi.setConfig({ testTimeout: 30_000 });
 
 let server: Server;
 let base: string;

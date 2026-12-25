@@ -20,9 +20,8 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
 
 - `import('./dir')` and `import('./m')` (no extension) load; Node: `ERR_UNSUPPORTED_DIR_IMPORT`,
   `ERR_MODULE_NOT_FOUND` — the resolver applies CommonJS file/directory probing to `import`.
-- `console.log(require('./m.mjs'))`: `{ __esModule: true, default: [Getter] }`; Node
-  `[Module: null prototype] { __esModule: true, default: 1 }` — `require(esm)` returns a plain
-  object with getters, not the namespace.
+- `Object.getOwnPropertyDescriptor(require('./m.mjs'), 'default')`: a getter; Node a value — `require(esm)`
+  returns a plain object with getters, not the namespace (it prints as Node's since ADR-0663).
 - `Object.keys(namespace of a CommonJS module)`: `default,module.exports,b,a,__esModule`; Node sorts
   (`__esModule,a,b,default,module.exports`). Same constructor as `builtin-esm-namespace-key-order`.
 - `import * as j from './x.json' with { type: 'json' }`: keys `default` and each top-level key, so

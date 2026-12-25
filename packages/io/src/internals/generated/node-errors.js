@@ -529,6 +529,24 @@ function createNodeErrors(setPrimordials, setInternalBinding, bind, setProcess) 
           return Error2;
         }
       }
+      let maxStack_ErrorName;
+      let maxStack_ErrorMessage;
+      function isStackOverflowError(err) {
+        if (maxStack_ErrorMessage === void 0) {
+          try {
+            let overflowStack = function() {
+              overflowStack();
+            };
+            __name(overflowStack, "overflowStack");
+            overflowStack();
+          } catch (err2) {
+            maxStack_ErrorMessage = err2.message;
+            maxStack_ErrorName = err2.name;
+          }
+        }
+        return err && err.name === maxStack_ErrorName && err.message === maxStack_ErrorMessage;
+      }
+      __name(isStackOverflowError, "isStackOverflowError");
       function addNumericalSeparator(val) {
         let res = "";
         let i = val.length;
@@ -878,7 +896,7 @@ ${suffix}`;
       E("ERR_UNKNOWN_SIGNAL", "Unknown signal: %s", TypeError2, HideStackFramesError);
       E("ERR_USE_AFTER_CLOSE", "%s was closed", Error2);
       E("ERR_ZSTD_INVALID_PARAM", "%s is not a valid zstd parameter", RangeError);
-      module.exports = { AbortError, ConnResetException, ErrnoException, UVException, aggregateTwoErrors, codes, genericNodeError, hideStackFrames, kEnhanceStackBeforeInspector };
+      module.exports = { AbortError, ConnResetException, ErrnoException, UVException, aggregateTwoErrors, codes, genericNodeError, hideStackFrames, isStackOverflowError, kEnhanceStackBeforeInspector };
     }, "internal/errors"),
     "internal/validators": /* @__PURE__ */ __name(function(exports, require2, module, process, internalBinding, primordials) {
       "use strict";

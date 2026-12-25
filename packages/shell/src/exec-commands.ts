@@ -13,7 +13,12 @@ import { syncMirror } from '@riftydev/vfs/internal';
 import { SHELL_RUN_PROGRAM_NAMES } from './command-names.ts';
 import { DEFAULT_PATH, envMissMessage, programDirName, startFile } from './executable-file.ts';
 import { physicalCwd, reach, spellings } from './program-dirs.ts';
-import type { StdinReader, TerminalInput, TerminalResizeSource } from './types.ts';
+import type {
+  ForegroundSignals,
+  StdinReader,
+  TerminalInput,
+  TerminalResizeSource,
+} from './types.ts';
 
 export interface ChildCommandOutput {
   write(chunk: Uint8Array | string): void;
@@ -27,6 +32,8 @@ export interface ChildCommandStdio {
   readonly stdout: ChildCommandOutput;
   readonly stderr: ChildCommandOutput;
   readonly signal?: AbortSignal;
+  /** Where a program it starts takes signals sent to its whole tree (`timeout`). */
+  readonly foreground?: Pick<ForegroundSignals, 'join'>;
   /** stdout is the terminal (ADR-0619): its size. */
   readonly terminal?: TerminalResizeSource;
   /** stderr is the terminal. */

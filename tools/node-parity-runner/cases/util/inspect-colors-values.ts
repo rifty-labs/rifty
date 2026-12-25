@@ -1,6 +1,5 @@
 /**
- * The value classes whose plain `util.inspect` already prints as Node v24.16.0 (rifty-specific
- * gaps keep their backlog owners: `inspect-default-format-gaps`, `util-surface-completions`).
+ * The value classes `util.inspect` colours, as Node v24.16.0.
  * Shared by `inspect-colors` (colours on) and `inspect-colors-off` (colours off: the regression line).
  * Declares `util`, `cwd`, `values` (label → value) and `show` (prints JSON, the cwd as `<cwd>`).
  * The cwd is `node:process`'s: the parity runner's global `process` is the host's.

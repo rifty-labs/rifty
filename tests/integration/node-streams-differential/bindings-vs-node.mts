@@ -9,7 +9,7 @@
 // prototypes; the marks compare too. Brand inputs are each TypedArray kind, `DataView`, both buffers,
 // `Blob`/`File` and the web streams, real, empty, subclassed, of another realm, `Object.create(prototype)`,
 // a forged tag, behind a Proxy. The 14 globals a host installs are deleted before the bindings evaluate and
-// restored before `coreBindings()`. Prints the differences as JSON (`DECLARED` excepted, ADR-0575 §2).
+// restored before `coreBindings()`. Prints the differences as JSON (ADR-0575 §2).
 // usage: node --expose-internals --import tsx bindings-vs-node.mts [--list | --mutant ID | --collide]
 //   (mutate-bindings.mts: --list prints the mutants this table yields, --mutant runs on one)
 //   --collide: the bindings out of a bundle whose first module declares each of their top-level names,
@@ -628,7 +628,7 @@ export const PROBES: Readonly<Record<string, Probe>> = {
   'internalBinding(stream_wrap).kBytesWritten': { data: 'value' },
   'internalBinding(stream_wrap).kLastWriteWasAsync': { data: 'value' },
   'internalBinding(stream_wrap).streamBaseState': { data: 'state' },
-  // C++ IsPromise/IsNativeError: rifty's `util/types` (`isPromise` declared below).
+  // C++ IsPromise/IsNativeError: rifty's `util/types`.
   'internalBinding(types).isPromise': {
     relation: ['util/types', 'isPromise'],
     calls: cases(
@@ -649,14 +649,6 @@ export const PROBES: Readonly<Record<string, Probe>> = {
   'internalBinding(uv).errname': { gap: ['call', 'uv.errname'] },
   'internalBinding(uv).getErrorMap': { gap: ['call', 'uv.getErrorMap'] },
 };
-/**
- * Declared, each with why. Node's C++ `IsPromise` reads an internal slot no JS check can; the binding is
- * rifty's `util/types` brand test, which a forged `Symbol.toStringTag` passes
- * (backlog: runtime-js/util-types-is-promise-brand). The core reads it only in `promisify`'s DEP0174 test.
- */
-const DECLARED = new Set([
-  'internalBinding(types).isPromise call 2: rifty returned boolean true / Node returned boolean false',
-]);
 
 // --- the bindings under probe (one mutant applied, for mutate-bindings.mts) --------------------
 interface Bindings {
@@ -1082,5 +1074,4 @@ for (const [key, v] of ours) {
     await abortErrorOf(require('node:stream'), require('node:events')),
   );
 }
-for (const line of DECLARED) if (!out.includes(line)) out.push(`declared, not observed: ${line}`);
-process.stdout.write(JSON.stringify(out.filter((line) => !DECLARED.has(line))));
+process.stdout.write(JSON.stringify(out));

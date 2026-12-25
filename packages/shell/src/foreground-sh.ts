@@ -1,5 +1,6 @@
 /** What the terminal's shell runs itself, with no process of its own: a `sh -c` line, `xargs`. */
 import { SIGNALS, type SignalName } from '@riftydev/io';
+import { IGNORED } from './processes.ts';
 import type { CommandContext, ForegroundSignals, ProcessExit } from './types.ts';
 
 /** What its own run gets: the command's terminal, and the run's own cancel and foreground. */
@@ -54,7 +55,7 @@ export async function runForegroundSh(
     join(deliver) {
       programs++;
       const leave = foreground.join((sent) => {
-        died ??= sent;
+        if (!IGNORED.has(sent)) died ??= sent;
         deliver(sent);
       });
       return (diedOf) => {
