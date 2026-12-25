@@ -22,6 +22,7 @@ import {
   RemoteBranchAmbiguityError,
   StartPointError,
   UnmergedIndexError,
+  UnmergedPathsError,
   type makeGit,
   pathspecMatch,
   requireSupportedStatusEntries,
@@ -39,6 +40,7 @@ import { hasGlobMeta } from './_glob.ts';
  * (public API only — no deep import of package internals).
  */
 type Git = ReturnType<typeof makeGit>;
+/** From a pathspec as typed to one from the root of the repository; `/` at its end stays. */
 export type PathspecMapper = (pathspec: string) => string;
 
 export const identityPathspec: PathspecMapper = (pathspec) => pathspec;
@@ -55,8 +57,10 @@ export function makeRepoPathspecMapper(root: string, cwd: string): PathspecMappe
           ? normalizePath(pathspec)
           : normalizePath(joinPath(repoCwd, pathspec));
     if (absolute === repoRoot) return '.';
-    if (repoRoot === '/') return absolute.slice(1);
-    if (absolute.startsWith(`${repoRoot}/`)) return absolute.slice(repoRoot.length + 1);
+    // `a/`, `a/.` and `.` name a directory, never the file that has its name.
+    const end = /(^|\/)\.{0,2}$/.test(pathspec) ? '/' : '';
+    if (repoRoot === '/') return absolute.slice(1) + end;
+    if (absolute.startsWith(`${repoRoot}/`)) return absolute.slice(repoRoot.length + 1) + end;
     throw new OutsideRepoPathspecError(pathspec, repoRoot);
   };
 }
@@ -258,6 +262,10 @@ export function renderCheckoutError(e: unknown, ctx: CommandContext): number {
   if (e instanceof UnmergedIndexError) {
     for (const file of e.files) ctx.stdout.write(`${file}: needs merge\n`);
     ctx.stderr.write(`error: ${e.message}\n`);
+    return 1;
+  }
+  if (e instanceof UnmergedPathsError) {
+    for (const path of e.paths) ctx.stderr.write(`error: path '${path}' is unmerged\n`);
     return 1;
   }
   if (e instanceof RemoteBranchAmbiguityError) {
@@ -608,7 +616,8 @@ export async function prepareCheckout(
     const guessed = hasGlobMeta(arg) ? undefined : await remoteBranch(arg, pathspec);
     if (guessed) return guessed;
     const tracked = await g.listFiles();
-    if (tracked.some((path) => pathspecMatch(path, pathspec))) {
+    // `s/` may be a submodule; the restore knows, and refuses a file.
+    if (tracked.some((path) => pathspecMatch(`${path}/`, pathspec))) {
       return { kind: 'restore', pathspecs: [pathspec] };
     }
     if (hasGlobMeta(arg)) throw new NotImplementedError('git.checkout.glob-pathspec');

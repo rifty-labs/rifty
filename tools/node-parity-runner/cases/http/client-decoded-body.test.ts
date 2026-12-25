@@ -112,12 +112,22 @@ function guest(url: string): ParityCase {
   };
 }
 
+/**
+ * Real egress has no share in the default 1 s cap, which is there to catch a hang (#1548). The got
+ * guest drains in 25 ms, 83 ms cold; cold on a core shared with 25 busy loops in 2.95 s, 2.2 s of
+ * it the first request's way out. The minipass-fetch guest: 19 ms, 98 ms cold, 0.32 s with 8 loops.
+ */
+const NPM_GUEST_DRAIN_CAP_MS = 10_000;
+/** The cap has to be reached first. Node's run and the loading took 3 s on the runner of #1548. */
+const NPM_GUEST_RUN = { timeout: 30_000 };
+
 const MINIPASS_FETCH = new URL('../../fixtures/npm/minipass-fetch/', import.meta.url);
 
 function minipassFetchGuest(url: string): ParityCase {
   return {
     kind: 'http',
     setup: { files: npmTreeFiles(MINIPASS_FETCH, 'tree') },
+    drainCapMs: NPM_GUEST_DRAIN_CAP_MS,
     code: `
       const fetch = require('minipass-fetch');
       (async () => {
@@ -141,6 +151,7 @@ function gotGuest(url: string): ParityCase {
   return {
     kind: 'http',
     setup: { files: npmTreeFiles(GOT, 'tree') },
+    drainCapMs: NPM_GUEST_DRAIN_CAP_MS,
     code: `
       const got = require('got');
       (async () => {
@@ -180,7 +191,7 @@ describe('guest http.request over the host fetch: a decoded body is not announce
   });
 });
 
-describe('npm-shaped guest over the host fetch: minipass-fetch decodes once', () => {
+describe('npm-shaped guest over the host fetch: minipass-fetch decodes once', NPM_GUEST_RUN, () => {
   it('reads a gzip and a plain JSON body as Node does', async () => {
     const program = minipassFetchGuest(base);
     const expected = ['/gzip 200 hello.length=400', '/plain 200 hello.length=400'];
@@ -189,7 +200,7 @@ describe('npm-shaped guest over the host fetch: minipass-fetch decodes once', ()
   });
 });
 
-describe('npm-shaped guest over the host fetch: got 11 decodes once', () => {
+describe('npm-shaped guest over the host fetch: got 11 decodes once', NPM_GUEST_RUN, () => {
   it('reads a gzip and a plain JSON body as Node does, with its phase timings', async () => {
     const program = gotGuest(base);
     const expected = [

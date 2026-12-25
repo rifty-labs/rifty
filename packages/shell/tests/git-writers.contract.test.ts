@@ -54,6 +54,7 @@ const CALLS: Record<keyof Git, 'reads' | { line: string } | { apart: string }> =
   resolveObjectRevision: 'reads',
   hashBlob: 'reads',
   listFiles: 'reads',
+  listNamed: 'reads',
   unmergedPaths: 'reads',
   statusSkips: 'reads',
   ignored: 'reads',
@@ -90,12 +91,11 @@ const request = navigator.locks.request.bind(navigator.locks) as (
   options: LockOptions,
   run: (lock: Lock | null) => Promise<unknown>,
 ) => Promise<unknown>;
-vi.spyOn(navigator.locks, 'request').mockImplementation(((
-  name: string,
-  options: LockOptions,
-  run: (lock: Lock | null) => Promise<unknown>,
-) =>
-  request(name, options, async (lock) => {
+vi.spyOn(navigator.locks, 'request').mockImplementation(((...args: Parameters<typeof request>) => {
+  const [name, options, run] = args;
+  // The git server's `listen` takes locks as well, `rifty:realm:…` for its realm's life: no turn.
+  if (!name.startsWith('rifty:git:')) return request(...args);
+  return request(name, options, async (lock) => {
     if (lock === null) return run(lock);
     seen.held++;
     try {
@@ -103,7 +103,8 @@ vi.spyOn(navigator.locks, 'request').mockImplementation(((
     } finally {
       seen.held--;
     }
-  })) as typeof navigator.locks.request);
+  });
+}) as typeof navigator.locks.request);
 
 const env = { GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.invalid', SERVED: '' };
 const root = mkdtempSync(join(tmpdir(), 'rifty-git-writers-'));

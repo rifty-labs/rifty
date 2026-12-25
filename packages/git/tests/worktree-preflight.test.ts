@@ -4,6 +4,7 @@
  * planning seam.
  */
 import type { MemoryVfs } from '@riftydev/vfs';
+import isoGit from 'isomorphic-git';
 import { expect, it } from 'vitest';
 import { type Git, makeGit } from '../src/git.ts';
 import { gitFsOf, memoryVfs } from './memory-fs.ts';
@@ -71,6 +72,26 @@ it('hard reset rejects the complete target set before an earlier ordinary path m
   expect(await vfs.exists(`/r/${CLAIM}`)).toBe(false);
   expect(await guarded.resolveRef('HEAD')).toBe(main);
   expect(calls).toContainEqual(['/r/a.txt', `/r/${CLAIM}`]);
+});
+
+it.each<[string, (git: Git, target: string) => Promise<unknown>]>([
+  ['hard reset', (git, target) => git.reset({ target, mode: 'hard' })],
+  ['switch', (git, ref) => git.checkout({ op: 'switch', ref, detach: true })],
+  ['forced switch', (git, ref) => git.checkout({ op: 'switch', ref, detach: true, force: true })],
+])('a %s publishes a submodule before an earlier path mutates', async (_, run) => {
+  const { vfs, guarded, main } = await branchWithClaim();
+  const repo = { fs: gitFsOf(vfs), dir: '/r' };
+  const git = makeGit(repo);
+  await vfs.writeFile('/r/a.txt', 'with submodule\n');
+  await git.add('a.txt');
+  await isoGit.updateIndex({ ...repo, filepath: CLAIM, oid: main, mode: 0o160000, add: true });
+  const target = await git.commit({ message: 'submodule', author: AUTHOR });
+  await git.reset({ target: main, mode: 'hard' });
+
+  await expect(run(guarded, target)).rejects.toMatchObject({ code: 'EPERM' });
+
+  expect(await vfs.readFileText('/r/a.txt')).toBe('main\n');
+  expect(await guarded.resolveRef('HEAD')).toBe(main);
 });
 
 it('multi-path restore rejects before its first worktree write', async () => {

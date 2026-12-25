@@ -4,7 +4,8 @@ import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { IgnoreRules } from './ignore-rules.ts';
 import { statusMatrix } from './status.ts';
-import { gitdirOf, parentsOf } from './switch-tree.ts';
+import { gitdirOf } from './switch-tree.ts';
+import { parentsOf } from './worktree-entry.ts';
 
 /** Files read together, then written to the index at once: each batch is in memory whole. */
 const BATCH = { files: 100, bytes: 1024 * 1024 };
