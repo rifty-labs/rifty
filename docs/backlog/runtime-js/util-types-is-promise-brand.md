@@ -18,6 +18,8 @@ Since ADR-0593 deep equality is Node's file; for an object it ends with `isPromi
 |---|---|---|
 | same, two `Object.create(Promise.prototype)` | `true` | `false` |
 
+Also: `class T extends Promise { get [Symbol.toStringTag]() { return 'T' } }`: `isPromise(T.resolve(1))` Node `true`, rifty
+`false`; two of them are deeply equal (Node: not).
 A promise with a tag of its own is one since #1533 (the value's own tag is skipped).
 Pinned both sides: `tests/fixtures/deep-equal/declared.cjs` + `declared.json`. On main before ADR-0593
 deep equality answered as Node for these (it compared keys) and wrongly for two distinct real promises.

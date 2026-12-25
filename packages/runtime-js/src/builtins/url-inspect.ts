@@ -49,16 +49,42 @@ const contexts = {
   },
 };
 
+const getter = (key: 'href' | 'protocol' | 'username' | 'password' | 'hostname' | 'port') =>
+  Object.getOwnPropertyDescriptor(globalThis.URL.prototype, key)?.get as () => string;
+/** The class's own getters: Node reads its private field, never what a program put over them. */
+const fields = {
+  href: getter('href'),
+  protocol: getter('protocol'),
+  username: getter('username'),
+  password: getter('password'),
+  hostname: getter('hostname'),
+  port: getter('port'),
+};
+
+/** Node's `getConstructorOf` (`lib/internal/util.js`): the nearest named class. */
+function constructorOf(url: object): { readonly name: string } {
+  for (let o: object | null = url; o !== null; o = P.ObjectGetPrototypeOf(o)) {
+    const value = P.ObjectGetOwnPropertyDescriptor(o, 'constructor')?.value;
+    if (typeof value === 'function' && value.name !== '') return value;
+  }
+  return globalThis.URL;
+}
+
 /** What Node's `URLContext` holds: where its parser, ada, found the parts of `href`. */
 export function urlContext(url: URL): object {
   const { StringPrototypeIndexOf: indexOf, StringPrototypeStartsWith: startsWith } = P;
-  const { href, protocol, username, password, hostname, port } = url;
+  const read = (key: keyof typeof fields): string => P.ReflectApply(fields[key], url, []) as string;
+  const href = read('href');
+  const protocol = read('protocol');
+  const username = read('username');
+  const password = read('password');
+  const port = read('port');
   const scheme = P.ArrayPrototypeIndexOf(SCHEMES, protocol);
   const start = protocol.length;
   const authority = startsWith(href, '//', start);
   const userEnd = start + (authority ? 2 : 0) + username.length;
   const hostStart = userEnd + (password === '' ? 0 : password.length + 1);
-  const hostEnd = hostStart + (username + password === '' ? 0 : 1) + hostname.length;
+  const hostEnd = hostStart + (username + password === '' ? 0 : 1) + read('hostname').length;
   const hash = indexOf(href, '#');
   const search = indexOf(href, '?');
   const context = new contexts.URLContext() as unknown as Record<string, unknown>;
@@ -81,7 +107,7 @@ const urlHooks = {
   URL: {
     [custom](this: URL, depth: unknown, opts: InspectOptions): unknown {
       if (typeof depth === 'number' && depth < 0) return this;
-      const { constructor } = this;
+      const constructor = constructorOf(this);
       const shown = { __proto__: { constructor } } as unknown as Record<string, unknown>;
       for (let i = 0; i < MEMBERS.length; i++) {
         const key = MEMBERS[i] as (typeof MEMBERS)[number];

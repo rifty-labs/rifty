@@ -136,6 +136,17 @@ const isList = (value: unknown): boolean => ArrayIsArray(value) || isTypedArray(
 
 const MAX_GROUP_INDENTATION = 1000;
 
+/** Node's mark, read by `instanceof Console`: through a prototype or a Proxy too. */
+export const kIsConsole = Symbol('kIsConsole');
+export function markConsole(target: object): void {
+  ObjectDefineProperty(target, kIsConsole, {
+    __proto__: null,
+    configurable: true,
+    value: true,
+    writable: true,
+  } as object);
+}
+
 /** Set in `Console`'s static block: a console over streams no constructor argument names. */
 let consoleOver: (streams: ConsoleStreams) => Console;
 
@@ -161,7 +172,7 @@ export class Console {
   }
 
   static [Symbol.hasInstance](value: unknown): boolean {
-    return typeof value === 'object' && value !== null && #streams in value;
+    return (value as Record<symbol, boolean>)[kIsConsole] as boolean;
   }
 
   // Node's reads and checks, in its order (`lib/internal/console/constructor.js`).
@@ -171,6 +182,7 @@ export class Console {
       configurable: true,
       value: 'console',
     } as object);
+    markConsole(this);
     const opts = (
       !options || typeof (options as Partial<WritableLike>).write === 'function'
         ? { stdout: options, stderr: stderrArg }
@@ -393,12 +405,15 @@ export class Console {
       const at: string[] = [];
       const keys: string[] = [];
       const values: string[] = [];
+      const pairs = isMap(data);
       for (const item of data) {
-        if (isMap(data)) keys[keys.length] = cell((item as [unknown, unknown])[0]);
-        values[values.length] = cell(isMap(data) ? (item as [unknown, unknown])[1] : item);
+        // Node reads both before a hook of either runs.
+        const { 0: key, 1: value } = pairs ? (item as [unknown, unknown]) : [undefined, item];
+        if (pairs) keys[keys.length] = cell(key);
+        values[values.length] = cell(value);
         at[at.length] = cell(at.length);
       }
-      return isMap(data)
+      return pairs
         ? final(['(iteration index)', 'Key', 'Values'], [at, keys, values])
         : final(['(iteration index)', 'Values'], [at, values]);
     }
@@ -434,11 +449,10 @@ export class Console {
   };
 }
 
-/** Node reads a timer's label a second time, for its trace event's name. */
+/** Node reads a timer's label twice: first for its trace event's name. */
 function timerLabel(label: unknown): string {
-  const name = `${label}`;
   void `${label}`;
-  return name;
+  return `${label}`;
 }
 
 const warn = (message: string): void => {

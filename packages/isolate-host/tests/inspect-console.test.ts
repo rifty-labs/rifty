@@ -10,6 +10,7 @@ it('isolate: a console and an object that holds one print as in Node', async () 
     const made = new Console({ write() {} });
     console.log(inspect({ logger: console, made }, { depth: 0 }), inspect(made).split('\\n')[0]);
     console.log(made instanceof Console, console instanceof Console, Console.name, String(console));
+    new console.Console(process.stdout).log(Console === require('node:console').Console);
     console.log((async () => {}).bind(null), new URL('http://a/?q#h'), new URLSearchParams('a=1').keys());
     console.log(inspect(new URL('http://u:p@a:81/?q#h'), { showHidden: true }));`;
   const guest = await runCode(code);

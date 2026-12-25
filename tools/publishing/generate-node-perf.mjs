@@ -75,6 +75,7 @@ async function read(id) {
           /return ReflectConstruct\(function Performance\(\) \{[\s\S]*?\}, \[\], Performance\);/u,
           'const target = ReflectConstruct(EventTarget, [], Performance); target[kPerformanceBrand] = true; return target;',
         )
+        .replace('  ObjectDefineProperties,', '  ObjectDefineProperties, ObjectHasOwn,')
         .replace('  initEventTarget,', '')
         .replace('  ERR_ILLEGAL_CONSTRUCTOR,', '  ERR_ILLEGAL_CONSTRUCTOR, ERR_INVALID_THIS,')
         .replace(
@@ -85,10 +86,10 @@ async function read(id) {
           /writable: true,\s+value: nodeTiming,/u,
           'get() { return nodeTiming.nodeTiming; },',
         )
-        // Printing reads no missing reading: the member shows as the accessor it is.
+        // Printing reads no missing reading: the member shows as the accessor it is, a program's own as Node's.
         .replace(
           /(inspect\(\{\s+)nodeTiming: this.nodeTiming,/u,
-          '$1get nodeTiming() { return nodeTiming.nodeTiming; },',
+          '$1get nodeTiming() { return nodeTiming.nodeTiming; }, ...(ObjectHasOwn(this, "nodeTiming") && { nodeTiming: this.nodeTiming }),',
         )
         .replace(
           /return \{\s+nodeTiming: this.nodeTiming,[\s\S]*?\};/u,

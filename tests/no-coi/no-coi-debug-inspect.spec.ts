@@ -86,8 +86,12 @@ test('a value of runtime.eval prints as in the REPL of native Node', async ({ pa
     '[new URL("http://u:p@a.b/c?d=1#e"), new URLSearchParams("a=1&b=2")]',
     'require("node:util").format("%o", new URL("http://u:p@a.b:81/c?d=1#e"))',
     'new URLSearchParams("a=1").keys()',
+    // Node's own fields, not the program's getters, make `Symbol(context)`.
+    '(() => { class U extends URL { get password() {} get href() { return "x"; } } return require("node:util").inspect(new U("http://u:p@a.b/"), { showHidden: true }); })()',
+    '[new (class extends URL {})("http://a/"), Object.assign(new URL("http://a/"), { constructor: 1 })]',
     '[new Headers({ a: "1", "x-b": "2" }), new Response(null, { status: 201 }).headers]',
     '[Buffer.from("hi"), new Map([[1, new Set([2])]]), class K {}, new Uint8Array(2)]',
+    '(() => { const { Console } = console; return [console instanceof Console, new console.Console({ write() {} }) instanceof Console, Console === require("node:console").Console, Console.name]; })()',
     '"text"',
   ];
   const print = `const { writer } = require('node:repl');

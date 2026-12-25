@@ -108,8 +108,9 @@ export function notePromise(
 }
 /**
  * {@link notePromise} of `value` from here on, pending until told otherwise; `false` where it is no
- * promise, nor a Proxy of one. No guest code runs: `then` asks the promise's class for the promise it
- * returns, so an own `constructor` hides that class meanwhile (a frozen promise cannot take one).
+ * promise, nor a Proxy of one. `then` asks the promise's class for the promise it returns, which runs
+ * the program's code, so an own `constructor` hides that class meanwhile. A frozen promise cannot take
+ * one: its class runs (`backlog/runtime-js/inspect-differences-from-node`).
  */
 export function followPromise(value: unknown): boolean {
   let promise = value;

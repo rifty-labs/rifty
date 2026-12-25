@@ -16,6 +16,9 @@ const c: ParityCase = {
     const seen = (name) => ({ [inspect.custom]() { order.push(name); return name; } });
     console.table(new Map([[seen('k1'), seen('v1')], [seen('k2'), seen('v2')]]));
     console.log(order.join());
+    const pair = [{ [inspect.custom]() { pair[1] = 42; return 'key'; } }, 1];
+    class One extends Map { *[Symbol.iterator]() { yield pair; } }
+    console.table(new One([pair]));
     const { Console } = require('node:console');
     const { Writable } = require('node:stream');
     const own = new Console(new Writable({ write(chunk, encoding, done) { done(); } }));
@@ -24,6 +27,11 @@ const c: ParityCase = {
       own[method]({ toString() { read++; return 'label'; } });
       console.log(method, read);
     }
+    own.time('first');
+    own.time('second');
+    own.log = (_, name) => console.log(name);
+    let reads = 0;
+    own.timeEnd({ toString: () => (++reads === 1 ? 'first' : 'second') });
   `,
 };
 

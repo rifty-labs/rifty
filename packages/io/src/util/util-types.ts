@@ -169,7 +169,8 @@ export function isGeneratorObject(value: unknown): boolean {
 
 const execOf = P.RegExpPrototypeExec as (re: RegExp, text: string) => RegExpExecArray | null;
 const sourceOf = P.FunctionPrototypeToString as (fn: unknown) => string;
-const NATIVE = /\[native code\]\s*\}$/; // no text of a program's own function ends so
+// The whole text of a bound function: no program's own has such a body.
+const NATIVE = /^function\s*\(\)\s*\{\s*\[native code\]\s*\}$/;
 /** {@link brand} of a function of the program: a bound one has only its target's prototype. */
 function kindOf(value: unknown): string {
   if (typeof value !== 'function') return '';

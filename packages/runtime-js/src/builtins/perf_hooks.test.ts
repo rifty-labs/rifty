@@ -120,4 +120,8 @@ it('prints as Node’s, its missing `nodeTiming` as the accessor it is', () => {
   );
   expect(inspect({ p }, { depth: 0 })).toBe('{ p: [Performance] }');
   expect(() => Reflect.get(p, 'nodeTiming')).toThrow(NotImplementedError);
+  // A program's own value prints, as in Node.
+  Object.defineProperty(p, 'nodeTiming', { value: 1, configurable: true });
+  expect(inspect(p)).toContain('Performance { nodeTiming: 1, timeOrigin: ');
+  Reflect.deleteProperty(p, 'nodeTiming');
 });
