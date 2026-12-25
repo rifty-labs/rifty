@@ -22,26 +22,20 @@ export interface DevServerRunContext extends CommandContext {
   readonly signal: AbortSignal;
 }
 
-/** Stop handle returned by an injected dev-server boot. */
-export interface DevServerHandle {
-  readonly port: number;
-  readonly previewScope?: string;
-  /** In-realm `server.close()` + bridge disposal; no process exit exists here. */
-  stop(): Promise<void>;
-}
-
 /** One unexpected physical-child terminal event, resolved exactly once. */
 export type DevServerFailure =
   | ({ readonly kind: 'exit'; readonly error: Error } & ProcessExit)
   | { readonly kind: 'error'; readonly error: Error };
 
 /** Long-lived child handle whose physical failure is observable by the controller. */
-export type SupervisedDevServerHandle = Omit<DevServerHandle, 'stop'> & {
+export interface SupervisedDevServerHandle {
+  readonly port: number;
+  readonly previewScope?: string;
   /** Resolves on unexpected post-ready failure; normal stop leaves it pending. */
   readonly failure: Promise<DevServerFailure>;
   /** Kills the outer child and resolves from its physical exit event. */
   stop(): Promise<ProcessExit>;
-};
+}
 
 /** Registry surface the controller drives (PreviewRegistry satisfies it). */
 export interface DevServerLifecycleSink {

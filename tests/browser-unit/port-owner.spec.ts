@@ -1,11 +1,13 @@
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { type AddressInfo, createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
+import { stripVTControlCharacters } from 'node:util';
 import { expect, test } from '@playwright/test';
 import {
   bootOwner,
+  closeOwner,
   execLine,
   gotoHarness,
   sealedWorkbenchFixtureUrl,
@@ -60,3 +62,55 @@ for (const [file, title] of [
     expect(rifty.replaceAll('\r', '').trim()).toBe(node.trim());
   });
 }
+
+test('the port of a project’s server entry answers while the entry runs: as in Node', async ({
+  page,
+}) => {
+  const program = fileURLToPath(new URL('./fixtures/port-entry.mjs', import.meta.url));
+  const [port] = (await freePorts()).split(',');
+  const node = await new Promise<string>((resolve, reject) => {
+    const child = execFile(process.execPath, [program], { env: { ...process.env, PORT: port } });
+    let out = '';
+    child.on('error', reject).on('exit', () => resolve(out));
+    child.stdout?.on('data', (chunk: string) => {
+      out += chunk;
+      if (out.includes('done')) child.kill();
+    });
+  });
+  await gotoHarness(page);
+  await bootOwner(page, {
+    workspaceId: 'bu-port-entry',
+    persistence: 'ephemeral',
+    plan: {
+      kind: 'node-server',
+      id: 'scratch',
+      starterId: 'bu-port-entry',
+      templateId: 'browser-unit:port-entry',
+      files: {
+        '/package.json': '{"name":"bu-port-entry","version":"0.0.0","type":"module"}\n',
+        '/src/main.js': readFileSync(program, 'utf8'),
+      },
+      dependencies: {},
+      firstMaterialization: { kind: 'install' },
+      entryPath: '/src/main.js',
+      port: 4393,
+    },
+  });
+  const rifty = await page.evaluate(async (url) => {
+    const fixture = await import(/* @vite-ignore */ url);
+    const run = fixture.currentProject().run();
+    let out = '';
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 60_000); // Then the row shows how far it came.
+      void run.exited.then(resolve, resolve);
+      run.terminal.attach((chunk: string) => {
+        out += chunk;
+        if (out.includes('done')) resolve();
+      });
+    });
+    return out;
+  }, sealedWorkbenchFixtureUrl);
+  await closeOwner(page);
+  const said = (out: string) => stripVTControlCharacters(out).match(/^(while|after).*$/gm);
+  expect(said(rifty.replaceAll('\r', '')), rifty).toEqual(said(node));
+});

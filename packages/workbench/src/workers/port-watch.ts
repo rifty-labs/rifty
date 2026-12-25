@@ -14,10 +14,7 @@ export interface PortWatchDeps {
   readonly servePreview: (port: number) => () => void;
   /** Post the FULL current port set to the owner. */
   readonly post: (ports: number[]) => void;
-  /**
-   * Bridges already wired before the watch began (initial listen). A no-op
-   * teardown marks a bridge owned elsewhere (e.g. the dev-boot stop handle).
-   */
+  /** Bridges already wired before the watch began (initial listen). */
   readonly served?: Map<number, () => void>;
 }
 

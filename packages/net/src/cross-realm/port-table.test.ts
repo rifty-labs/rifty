@@ -9,6 +9,7 @@ import {
   takePort,
 } from '@riftydev/io';
 import { afterEach, beforeEach, expect, it } from 'vitest';
+import { request } from '../http/client.ts';
 import { createServer } from '../http/server.ts';
 import { dispatchCrossRealmLoopback } from './preview-port.ts';
 
@@ -42,6 +43,13 @@ it('`listen(0)` with every port of the range taken is EADDRINUSE, as in Node', a
 it('a client of a port nobody has is refused at once', async () => {
   const request = { url: 'http://localhost:3002/', method: 'GET', headers: {}, body: null };
   expect(await dispatchCrossRealmLoopback(3002, request, { probeTimeoutMs: 60_000 })).toBe(null);
+});
+
+it('a client of a port nobody has is refused before its upload is over', async () => {
+  const req = request({ port: 3003, method: 'POST' });
+  req.write('a');
+  const [err] = await once(req as never, 'error');
+  expect(err).toMatchObject({ code: 'ECONNREFUSED' });
 });
 
 it('a port of another process is refused without a wait', async () => {
