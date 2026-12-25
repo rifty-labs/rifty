@@ -141,7 +141,7 @@ function harness(
       emitted.push(frame);
       onEmit(frame);
     },
-    recordMutation,
+    recordMutationNow: recordMutation,
     fatal,
   });
   return {

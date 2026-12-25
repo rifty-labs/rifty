@@ -1,4 +1,6 @@
+import { later } from './maybe-sync.ts';
 import {
+  type PlaygroundProjectMutationKind,
   createPlaygroundNpmObserver,
   playgroundInitialInstallFinalizer,
 } from './playground-package-mutations.ts';
@@ -560,6 +562,11 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
       const npm = npmImageUrl ? projectNpm(projectRoot, npmImageUrl) : undefined;
       activeProjectRoot = projectRoot;
       packagesRestored = () => input.emit({ type: 'packages-restored' });
+      const recordMutationNow = input.recordMutationNow;
+      const recordMutation =
+        recordMutationNow &&
+        ((kind: PlaygroundProjectMutationKind, at: number) =>
+          later(() => recordMutationNow(kind, at)));
       let runtime: ReturnType<typeof createWorkbenchProjectRuntime>;
       let projectVfs: ReturnType<typeof createWorkbenchProjectVfs>;
       try {
@@ -575,9 +582,9 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
               packageMutations: packageState.mutations,
               durability: storage.durability,
               emit: (frame) => input.emit({ type: 'vfs', frame }),
-              ...(input.recordMutation === undefined
+              ...(input.recordMutationNow === undefined
                 ? {}
-                : { recordMutation: input.recordMutation }),
+                : { recordMutationNow: input.recordMutationNow }),
               fatal: (error) => rejectOwnerLifetime(error),
             }),
           createRuntime: (vfs) =>
@@ -599,14 +606,9 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
               nodeWorkerRuntimeEnv,
               mutationGuard: vfs.mutationGuard,
               publicationBarrier: vfs.publicationBarrier,
-              ...(input.recordMutation === undefined
+              ...(recordMutation === undefined
                 ? {}
-                : {
-                    observeNpmOperation: createPlaygroundNpmObserver(
-                      authority,
-                      input.recordMutation,
-                    ),
-                  }),
+                : { observeNpmOperation: createPlaygroundNpmObserver(authority, recordMutation) }),
               send(frame) {
                 const output: WorkbenchOwnerProjectRuntimeOutput =
                   frame.type === 'pty:preview'
@@ -655,7 +657,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
               return undefined;
             },
             fatal: (error) => rejectOwnerLifetime(error),
-            ...(input.recordMutation === undefined ? {} : { recordMutation: input.recordMutation }),
+            ...(recordMutation === undefined ? {} : { recordMutation }),
             log: (line) => globalThis.process.stdout.write(line),
           });
         } catch (error) {

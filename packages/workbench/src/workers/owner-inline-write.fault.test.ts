@@ -1,0 +1,560 @@
+import { planShadowSubstitutionsFromLockfile } from '@riftydev/npm-client/internal';
+import { type VfsMutationIntent, guardVfsMutations } from '@riftydev/vfs';
+import { MemoryFsSync } from '@riftydev/vfs/internal';
+import { describe, expect, it } from 'vitest';
+import { installArtifactIdentity } from '../glue/install-artifact-identity.ts';
+import { createInstallStampAuthority } from '../glue/install-stamp-authority.ts';
+import { createPackageMutationExecutor } from '../glue/package-mutation-executor.ts';
+import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
+import { definePlaygroundProject } from '../workbench/internal/playground-project-definition.ts';
+import { createOwnerVfsAuthorityComposition } from './owner-vfs-authority.ts';
+import {
+  type PackageAcquisitionAdapter,
+  type PackageAcquisitionProject,
+  type PackageInstallExecution,
+  createPackageAcquisitionAuthority,
+} from './package-acquisition-authority.ts';
+import { createPlaygroundProjectAuthority } from './playground-project-authority.ts';
+import { createWorkbenchOwnerChildVfsMutationGuard } from './workbench-owner-child-vfs.ts';
+import { type WorkbenchProjectVfs, createWorkbenchProjectVfs } from './workbench-project-vfs.ts';
+
+/** ADR-0667: a child write whose every stage answers synchronously is applied and answered in the
+ * turn it arrived; any stage with something ahead keeps the queued path and its order. */
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+const OTHER_ROOT = '/projects/other';
+const OTHER: PackageAcquisitionProject = {
+  projectId: 'other',
+  root: OTHER_ROOT,
+  slug: 'other',
+  identity: installArtifactIdentity,
+};
+const PACKAGE_JSON = '{"name":"other","version":"1.0.0"}\n';
+const PLAN = Object.freeze({
+  kind: 'vite',
+  id: 'scratch',
+  starterId: 'starter-a',
+  templateId: 'vite-template-v1',
+  files: {
+    '/index.html': '<main>inline write</main>\n',
+    '/package.json': '{"scripts":{"dev":"vite"},"devDependencies":{"vite":"8.0.0"}}\n',
+    '/src/main.ts': 'export {};\n',
+  },
+  devDependencies: { vite: '8.0.0' },
+  port: 5173,
+  firstMaterialization: { kind: 'install' },
+} as const);
+
+interface Gate {
+  /** Settles when the held operation reached its hold. */
+  readonly entered: Promise<void>;
+  hold(): Promise<void>;
+  open(): void;
+}
+
+function gate(): Gate {
+  let enter!: () => void;
+  let open!: () => void;
+  const entered = new Promise<void>((resolve) => {
+    enter = resolve;
+  });
+  const opened = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return {
+    entered,
+    hold: () => {
+      enter();
+      return opened;
+    },
+    open: () => open(),
+  };
+}
+
+/** Microtask turns until `value` settles; 0 = answered in the call's turn. */
+async function turns(value: unknown): Promise<number> {
+  if (!(value instanceof Promise)) return 0;
+  let done = false;
+  value.then(
+    () => {
+      done = true;
+    },
+    () => {
+      done = true;
+    },
+  );
+  let count = 0;
+  while (!done) {
+    await Promise.resolve();
+    count += 1;
+  }
+  return count;
+}
+
+/** Storage durability: when a flush answers is the storage's moment; a row may hold it. */
+class HeldFlushFs extends MemoryFsSync {
+  held: Gate | null = null;
+  async flush(): Promise<{ readonly failures: readonly never[]; readonly total: 0 }> {
+    await this.held?.hold();
+    return { failures: [], total: 0 };
+  }
+}
+
+const NO_SHADOWS = planShadowSubstitutionsFromLockfile({ lockfileVersion: 3, packages: {} });
+
+/** A guest RPC arrives as its own task (sync-RPC wakes are tasks). */
+const nextTask = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+async function stack(options: { readonly warm?: false } = {}) {
+  const storage = new HeldFlushFs();
+  const composition = createOwnerVfsAuthorityComposition(storage, {
+    ownerEpoch: 'owner-inline-write-fault',
+    initialRoots: ['/', '/.rifty'],
+  });
+  const { authority, appliedMutations, installStampClaims } = composition;
+  authority.mkdirSync(OTHER_ROOT, { recursive: true });
+  authority.writeFileSync(`${OTHER_ROOT}/package.json`, encoder.encode(PACKAGE_JSON));
+  const stamps = createInstallStampAuthority({
+    vfs: new SyncMirrorVfs(),
+    fsSync: authority,
+    claimIo: installStampClaims,
+  });
+  /** What the operations queued ahead do; each row sets the one it holds. */
+  const ahead: {
+    install: PackageAcquisitionAdapter['install'];
+    reset: () => Promise<void>;
+    switchProject: () => Promise<void>;
+  } = {
+    install: async () => {
+      throw new Error('no install in this row');
+    },
+    reset: async () => {},
+    switchProject: async () => {},
+  };
+  const packages = createPackageAcquisitionAuthority({
+    stamps,
+    stampTransition: { flush: () => authority.flush() },
+    adapter: {
+      readPackageLock: async () => ({ lockfileVersion: 3, packages: {} }),
+      planSnapshotRestore: async () => ({ status: 'rejected', reason: 'not offered' }),
+      install: (command, execution) => ahead.install(command, execution),
+      reset: () => ahead.reset(),
+      switchProject: () => ahead.switchProject(),
+    },
+  });
+  let stage = 0;
+  const playground = await createPlaygroundProjectAuthority({
+    ...composition,
+    persistence: 'required',
+    now: () => '2026-12-25T00:00:00.000Z',
+    createStageId: () => `inline-stage-${String(++stage)}`,
+    acquisition: Object.freeze({
+      ensure: async () => Object.freeze({ kind: 'install' as const, snapshotFailures: [] }),
+    }),
+    projectSave: packages,
+  });
+  const definition = definePlaygroundProject(PLAN, {
+    apiBaseUrl: 'https://playground.invalid/app/',
+    clientUrl: 'https://playground.invalid/app/index.html',
+  });
+  await playground.createScratch({ definition });
+  const opened = await playground.openProject(definition);
+  const root = opened.projectRoot;
+  const project: PackageAcquisitionProject = {
+    projectId: 'scratch',
+    root,
+    slug: 'scratch',
+    identity: installArtifactIdentity,
+  };
+  const mutations = createPackageMutationExecutor({
+    packages,
+    fs: authority,
+    assertPortablePaths: (paths) => authority.assertPortablePaths(paths),
+    activeProject: () => project,
+  });
+  const fatal: Error[] = [];
+  const vfs = createWorkbenchProjectVfs({
+    projectRoot: root,
+    publicRoot: '/home/project',
+    authority,
+    appliedMutations,
+    packageMutations: mutations,
+    durability: 'ephemeral',
+    emit: () => {},
+    recordMutationNow: (kind, treeRevision, intents) =>
+      playground.recordMutationNow({
+        kind,
+        project: opened,
+        treeRevision,
+        ...(intents === undefined ? {} : { intents }),
+      }),
+    fatal: (error) => {
+      fatal.push(error);
+    },
+  });
+  vfs.publishSnapshot();
+  let active: { readonly root: string; readonly vfs: WorkbenchProjectVfs } | null = { root, vfs };
+  const guard = createWorkbenchOwnerChildVfsMutationGuard({ activeProject: () => active });
+  const order: string[] = [];
+  /** One guest file write, through the child guard as the sync-RPC handler calls it. */
+  const write = (name: string, during?: () => void) => {
+    const path = `${root}/src/${name}`;
+    const intents: readonly VfsMutationIntent[] = [{ kind: 'write', path }];
+    return guardVfsMutations(guard, intents, () => {
+      during?.();
+      authority.writeFileSync(path, encoder.encode(name));
+      order.push(`${name} applied`);
+      return null;
+    });
+  };
+  const read = (name: string): string | null => {
+    const path = `${root}/src/${name}`;
+    return authority.existsSync(path) ? decoder.decode(authority.readFileBytesSync(path)) : null;
+  };
+  if (options.warm !== false) {
+    // The first guest edit marks Scratch dirty: a catalog write, today's path. Settle it.
+    await write('warm.txt');
+    await nextTask();
+  }
+  return {
+    storage,
+    authority,
+    packages,
+    playground,
+    opened,
+    mutations,
+    vfs,
+    root,
+    fatal,
+    ahead,
+    order,
+    write,
+    read,
+    switchActive(next: typeof active) {
+      active = next;
+    },
+  };
+}
+
+type Stack = Awaited<ReturnType<typeof stack>>;
+
+/** Behind something queued: a Promise, not applied while it holds, applied in order after it. */
+async function expectQueuedBehind(
+  h: Stack,
+  name: string,
+  held: Gate,
+  release: () => Promise<unknown> = async () => {},
+): Promise<void> {
+  await held.entered;
+  const reply = h.write(name);
+  expect(reply).toBeInstanceOf(Promise);
+  await nextTask();
+  expect(h.read(name)).toBeNull();
+  held.open();
+  await release();
+  await expect(reply).resolves.toBeNull();
+  expect(h.read(name)).toBe(name);
+  // Nothing ahead any more: the next write is back in its turn.
+  await nextTask();
+  expect(await turns(h.write(`${name}.after`))).toBe(0);
+  expect(h.fatal).toEqual([]);
+}
+
+describe('owner inline write (ADR-0667)', () => {
+  it('answers an idle guest write in the turn it arrived: applied, published, recorded', async () => {
+    const h = await stack();
+    const revisions: number[] = [];
+    h.vfs.subscribeRevisions((revision) => revisions.push(revision));
+    const counts: number[] = [];
+    for (let index = 0; index < 5; index += 1) {
+      await nextTask();
+      const before = h.authority.treeRevision;
+      const reply = h.write(`f${String(index)}.txt`);
+      counts.push(await turns(reply));
+      expect(reply).toBeNull();
+      expect(revisions.at(-1)).toBe(h.authority.treeRevision);
+      expect(h.authority.treeRevision).toBeGreaterThan(before);
+    }
+    // main: 19 turns per idle write (measured on cc0835df95).
+    expect(counts).toEqual([0, 0, 0, 0, 0]);
+    expect(h.read('f4.txt')).toBe('f4.txt');
+    expect(h.playground.catalogSnapshot().scratch).toMatchObject({ dirty: true });
+    expect(h.fatal).toEqual([]);
+  });
+
+  describe('stays on the queued path behind one operation of each kind', () => {
+    it('a terminal install in the package FIFO', async () => {
+      const h = await stack();
+      const held = gate();
+      h.ahead.install = async () => {
+        await held.hold();
+        throw new Error('held install ends');
+      };
+      const install = h.packages
+        .dispatch({ type: 'terminal-install', project: OTHER, argv: [] })
+        .catch((error: unknown) => error);
+      await expectQueuedBehind(h, 'behind-install.txt', held, () => install);
+    });
+
+    it('an ensure in the package FIFO', async () => {
+      const h = await stack();
+      const held = gate();
+      h.ahead.install = async () => {
+        await held.hold();
+        throw new Error('held ensure ends');
+      };
+      const ensure = h.packages
+        .dispatch({ type: 'ensure', project: OTHER, packageJsonText: PACKAGE_JSON })
+        .catch((error: unknown) => error);
+      await expectQueuedBehind(h, 'behind-ensure.txt', held, () => ensure);
+    });
+
+    it('a package reset in the package FIFO', async () => {
+      const h = await stack();
+      const held = gate();
+      h.ahead.reset = () => held.hold();
+      const reset = h.packages.dispatch({ type: 'reset', target: { root: OTHER_ROOT } });
+      await expectQueuedBehind(h, 'behind-reset.txt', held, () => reset);
+    });
+
+    it('a project switch in the package FIFO', async () => {
+      const h = await stack();
+      const held = gate();
+      h.ahead.switchProject = () => held.hold();
+      const switched = h.packages.dispatch({ type: 'project-switch', from: null, to: OTHER });
+      await expectQueuedBehind(h, 'behind-switch.txt', held, () => switched);
+    });
+
+    it('a package.json edit in the package FIFO', async () => {
+      const h = await stack();
+      const held = gate();
+      const edit = h.packages.dispatch({
+        type: 'package-json-edit',
+        project: OTHER,
+        mutate: () => held.hold(),
+      });
+      await expectQueuedBehind(h, 'behind-edit.txt', held, () => edit);
+    });
+
+    it('an owner guarded mutation still applying', async () => {
+      const h = await stack();
+      const held = gate();
+      const owner = h.mutations.guardedMutation([{ kind: 'write', path: `${OTHER_ROOT}/x` }], () =>
+        held.hold(),
+      );
+      await expectQueuedBehind(h, 'behind-mutation.txt', held, () => owner);
+    });
+
+    it('a child admission held across spawn', async () => {
+      const h = await stack();
+      const held = gate();
+      const reservation = await h.packages.reserveChildAdmission(h.root);
+      void held.hold();
+      await expectQueuedBehind(h, 'behind-child.txt', held, async () => reservation.commit());
+    });
+
+    it('a project Save holding the FIFO', async () => {
+      const h = await stack();
+      const held = gate();
+      const identity = { root: OTHER_ROOT, slug: 'other' };
+      const save = h.packages
+        .projectSave({ source: identity, target: identity }, async (rebind) => {
+          await held.hold();
+          return rebind();
+        })
+        .catch((error: unknown) => error);
+      await expectQueuedBehind(h, 'behind-save.txt', held, () => save);
+    });
+
+    it('a catalog operation of the Playground project', async () => {
+      const h = await stack({ warm: false });
+      const held = gate();
+      h.storage.held = held;
+      // npm's observer records outside the FIFO: the catalog persists Scratch dirty, held.
+      const recorded = h.playground.recordMutation({
+        kind: 'package-manifest',
+        project: h.opened,
+        treeRevision: h.playground.treeRevision(),
+      });
+      await held.entered;
+      h.storage.held = null;
+      let answered = false;
+      const reply = h.write('behind-catalog.txt');
+      expect(reply).toBeInstanceOf(Promise);
+      void Promise.resolve(reply).then(() => {
+        answered = true;
+      });
+      await nextTask();
+      expect(answered).toBe(false);
+      held.open();
+      await recorded;
+      await expect(reply).resolves.toBeNull();
+      expect(h.read('behind-catalog.txt')).toBe('behind-catalog.txt');
+      await nextTask();
+      expect(await turns(h.write('behind-catalog.after'))).toBe(0);
+    });
+
+    it('a publication barrier and a consistent read', async () => {
+      const h = await stack();
+      const held = gate();
+      const consistent = h.vfs.readConsistent(() => held.hold());
+      await expectQueuedBehind(h, 'behind-read.txt', held, () => consistent);
+      const barrier = h.vfs.publicationBarrier();
+      const reply = h.write('behind-barrier.txt');
+      expect(reply).toBeInstanceOf(Promise);
+      await barrier;
+      await expect(reply).resolves.toBeNull();
+    });
+  });
+
+  it('a write during install scripts passes the install in its turn; a settled-tree one waits', async () => {
+    const h = await stack();
+    const scripts = gate();
+    h.ahead.install = async (_command, execution: PackageInstallExecution) => {
+      await execution.duringScripts(NO_SHADOWS, () => scripts.hold());
+      throw new Error('held install ends');
+    };
+    const install = h.packages
+      .dispatch({ type: 'terminal-install', project: OTHER, argv: [] })
+      .catch((error: unknown) => error);
+    await scripts.entered;
+    let settledApplied = false;
+    const settled = h.packages.dispatch({
+      type: 'guarded-mutation',
+      settledTree: true,
+      resolveTransitions: () => [],
+      mutateNow: () => {
+        settledApplied = true;
+      },
+    });
+    expect(await turns(h.write('during-scripts.txt'))).toBe(0);
+    expect(settledApplied).toBe(false);
+    scripts.open();
+    await install;
+    await settled;
+    expect(settledApplied).toBe(true);
+  });
+
+  it('an inline failure throws in its turn and leaves every queue usable', async () => {
+    const h = await stack();
+    await nextTask();
+    const failure = new Error('apply failed');
+    expect(() =>
+      h.write('fails.txt', () => {
+        throw failure;
+      }),
+    ).toThrow(failure);
+    expect(h.read('fails.txt')).toBeNull();
+    await nextTask();
+    expect(await turns(h.write('after-failure.txt'))).toBe(0);
+    await h.packages.quiesce();
+    await expect(h.vfs.publicationBarrier()).resolves.toBeUndefined();
+    await expect(h.playground.listRetainedScratch()).resolves.toEqual([]);
+    expect(h.fatal).toEqual([]);
+  });
+
+  it('an idle write is applied before an owner write issued after it in the same turn', async () => {
+    const h = await stack();
+    await nextTask();
+    const replies: unknown[] = [];
+    h.order.length = 0;
+    replies.push(h.write('guest.txt'));
+    h.authority.writeFileSync(`${h.root}/src/owner.txt`, encoder.encode('owner'));
+    h.order.push('owner write');
+    expect(replies).toEqual([null]);
+    expect(h.order).toEqual(['guest.txt applied', 'owner write']);
+    expect(h.fatal).toEqual([]);
+  });
+
+  it('a write refused at the FIFO head is refused in its turn, never left admitted', async () => {
+    const h = await stack();
+    await nextTask();
+    let applied = false;
+    expect(() =>
+      h.vfs.mutationGuard([{ kind: 'replace', path: 'relative' }], () => {
+        applied = true;
+      }),
+    ).toThrow();
+    expect(applied).toBe(false);
+    // Nothing of it is pending: close settles at once and the next write is in its turn.
+    expect(await turns(h.write('after-refusal.txt'))).toBe(0);
+    await expect(h.vfs.close()).resolves.toBeUndefined();
+    expect(h.fatal).toEqual([]);
+  });
+
+  it('a write from a revision listener runs after the write that published', async () => {
+    const h = await stack();
+    await nextTask();
+    let nested: unknown;
+    const unsubscribe = h.vfs.subscribeRevisions(() => {
+      unsubscribe();
+      h.order.push('first published');
+      nested = h.write('nested.txt');
+    });
+    expect(h.write('first.txt')).toBeNull();
+    h.order.push('first answered');
+    // It arrived while the first held the FIFO: the queued path, run as the first's entry ends.
+    expect(nested).toBeInstanceOf(Promise);
+    await nested;
+    expect(h.order.slice(-4)).toEqual([
+      'first.txt applied',
+      'first published',
+      'nested.txt applied',
+      'first answered',
+    ]);
+    expect(h.read('nested.txt')).toBe('nested.txt');
+    expect(h.fatal).toEqual([]);
+  });
+
+  it('close waits for an admitted queued write and refuses one that arrives after it', async () => {
+    const h = await stack();
+    const held = gate();
+    h.ahead.reset = () => held.hold();
+    const reset = h.packages.dispatch({ type: 'reset', target: { root: OTHER_ROOT } });
+    await held.entered;
+    const queued = h.write('admitted.txt');
+    expect(queued).toBeInstanceOf(Promise);
+    let closed = false;
+    const closing = h.vfs.close().then(() => {
+      closed = true;
+    });
+    expect(() => h.write('late.txt')).toThrow(/ClosedHandleError|closed/i);
+    await nextTask();
+    expect(closed).toBe(false);
+    held.open();
+    await reset;
+    await expect(queued).resolves.toBeNull();
+    await closing;
+    expect(h.read('admitted.txt')).toBe('admitted.txt');
+    expect(h.read('late.txt')).toBeNull();
+  });
+
+  it('an active-project change across an inline write fails it in its turn', async () => {
+    const h = await stack();
+    await nextTask();
+    expect(() => h.write('switched.txt', () => h.switchActive(null))).toThrow(
+      /project changed during child VFS write/,
+    );
+  });
+
+  it('an active-project change across a queued write fails it with both causes', async () => {
+    const h = await stack();
+    const held = gate();
+    h.ahead.reset = () => held.hold();
+    const reset = h.packages.dispatch({ type: 'reset', target: { root: OTHER_ROOT } });
+    await held.entered;
+    const queued = h.write('queued-switch.txt', () => {
+      throw new Error('apply failed');
+    });
+    h.switchActive(null);
+    held.open();
+    await reset;
+    const error = await Promise.resolve(queued).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(AggregateError);
+    expect((error as AggregateError).errors.map((cause: Error) => cause.message)).toEqual([
+      'apply failed',
+      'ClosedHandleError: Workbench project changed during child VFS write',
+    ]);
+  });
+});
