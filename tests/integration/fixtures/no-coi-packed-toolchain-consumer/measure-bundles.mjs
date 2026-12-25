@@ -42,7 +42,7 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
    * closure; a new file is the installer's until listed here); the install op's own glue.
    */
   const INSTALLED_TREE =
-    /\/src\/(?:dep-snapshot-envelope|tarball-integrity|semver|npm-alias|overrides|lockfile-lookup|internal\/shadow\/(?:planner|registry-projection|schema-one-identity|admission|runtime-tier))\.ts$/u;
+    /\/src\/(?:dep-snapshot-envelope|tarball-integrity|semver|npm-alias|overrides|lockfile-lookup|package-bin|internal\/shadow\/(?:planner|registry-projection|schema-one-identity|admission|runtime-tier))\.ts$/u;
   const INSTALLER = {
     'npm-client': (source) => !INSTALLED_TREE.test(source),
     workbench: (source) =>
