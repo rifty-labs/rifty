@@ -103,3 +103,67 @@ test('runtime worker on OPFS: a guest stream reads the bytes the guest just wrot
 
   expect(read).toContain('["new","fresh"]');
 });
+
+// The store's drain runs in this Worker, and so does the child: its wait must hold its own loop,
+// or it ends at 0 in the middle of one (ADR-0643 §5: the drain's timers hold nothing).
+test('runtime worker on OPFS: a child in its realm waits for every fsync', async ({ page }) => {
+  await page.goto('/unit-harness.html');
+
+  const out = await page.evaluate(
+    async ({ root, namespace }) => {
+      const host = (await import(
+        /* @vite-ignore */ `/@fs${root}/packages/runtime-js/src/host.ts`
+      )) as {
+        spawnRuntime(options: {
+          readonly workerUrl: string;
+          readonly storage: { readonly namespace: string; readonly persistence: 'required' };
+        }): {
+          eval(code: string): Promise<unknown>;
+          on(handler: (event: { type: string; chunk?: string }) => void): () => void;
+          dispose(): void;
+        };
+      };
+      const runtime = host.spawnRuntime({
+        workerUrl: `/@fs${root}/packages/runtime-js/src/worker-entry.ts`,
+        storage: { namespace, persistence: 'required' },
+      });
+      try {
+        let out = '';
+        const done = new Promise<string>((resolve) => {
+          runtime.on((event) => {
+            if (event.type !== 'stdout' && event.type !== 'stderr') return;
+            out += event.chunk ?? '';
+            if (out.includes('CLOSED')) resolve(out);
+          });
+        });
+        await runtime.eval(`
+          const fs = require('node:fs');
+          fs.writeFileSync('/child.js', \`
+            const fs = require('node:fs');
+            const next = (i) => {
+              if (i === 15) return process.stdout.write('end ');
+              const fd = fs.openSync('/f' + i, 'w');
+              fs.writeSync(fd, 'x'.repeat(1000));
+              fs.fsync(fd, (error) => {
+                fs.closeSync(fd);
+                process.stdout.write((error ?? i) + ' ');
+                next(i + 1);
+              });
+            };
+            next(0);
+          \`);
+          const child = require('node:child_process').spawn('node', ['/child.js']);
+          let text = '';
+          child.stdout.on('data', (chunk) => { text += chunk; });
+          child.on('close', (code, signal) => console.log(text + code, signal, 'CLOSED'));
+        `);
+        return await done;
+      } finally {
+        runtime.dispose();
+      }
+    },
+    { root: repoRoot, namespace: `runtime-child-fsync-${Date.now()}` },
+  );
+
+  expect(out).toBe('0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 end 0 null CLOSED\n');
+});
