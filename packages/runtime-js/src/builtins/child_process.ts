@@ -467,8 +467,14 @@ function spawnViaSameRealm(
     slots: stdio.slots,
   });
   wiring.child = child;
-  if (stdio.stdout) stdout.on('data', (chunk) => stdio.stdout?.write(chunk));
-  if (stdio.stderr) stderr.on('data', (chunk) => stdio.stderr?.write(chunk));
+  for (const [source, target] of [
+    [stdout, stdio.stdout],
+    [stderr, stdio.stderr],
+  ] as const) {
+    if (!target) continue;
+    source.on('data', (chunk) => target.write(chunk));
+    if (target.hold) source.once('close', target.hold());
+  }
   return child;
 }
 
