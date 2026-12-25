@@ -1,5 +1,5 @@
 import { NotImplementedError, createHttpBuiltins, loadBuiltin } from '@riftydev/io';
-import { closeTurn, openTurn } from '@riftydev/io/internal';
+import { closeTurn, openTurn, runTurn } from '@riftydev/io/internal';
 import type { FsSync } from '@riftydev/vfs';
 import { joinPath } from '@riftydev/vfs/internal';
 import { linkView } from '@riftydev/vfs/internal';
@@ -647,12 +647,8 @@ function createModuleLoaderCore(
     onEsm?: () => void,
   ): Promise<NamespaceBox> {
     importStarted();
-    let turn = false;
-    let returned = false;
     try {
       const resolved = resolve();
-      // An ES module's evaluation is a promise job, a CommonJS main a turn.
-      if (resolved.kind !== 'esm') turn = openTurn();
       // Claimed synchronously by the CJS execution; an ES module entry never is.
       pendingMain = { id: resolved.id, onMain };
       if (resolved.kind === 'esm') {
@@ -661,7 +657,6 @@ function createModuleLoaderCore(
       }
       const loaded = deps.loadAsyncResolved(resolved);
       pendingMain = undefined;
-      returned = true;
       if (resolved.kind === 'esm') {
         const settled = trackEsmEntry(resolved);
         // Node imports an ES module entry with `import()`: its namespace's `then` export runs
@@ -676,19 +671,28 @@ function createModuleLoaderCore(
       pendingMain = undefined;
       importSettled();
       throw error;
-    } finally {
-      closeTurn(turn, returned);
     }
   }
   nodeMainImports.set(loader, (specifier, from, onMain, onEsm) => {
     const read = () => resolver.resolve(specifier, { fromFile: from, esm: true, main: true });
-    if (!hooks.active) return importMain(read, onMain, onEsm);
-    const main = read();
-    if (isEsmMain(main)) return importMain(() => hookedMain(main), onMain, onEsm);
-    return new Promise((resolve) => {
-      const locate = hooked.locateFrom(main.id);
-      resolve(boxNamespace({ default: hooked.require(main.id, undefined, locate, onMain) }));
-    });
+    // A CommonJS main runs in it, an ES module in a promise job behind it and the preloads' ticks.
+    const turn = openTurn();
+    let returned = false;
+    try {
+      let loaded: Promise<NamespaceBox>;
+      const main = hooks.active ? read() : undefined;
+      if (main === undefined) loaded = importMain(read, onMain, onEsm);
+      else if (isEsmMain(main)) loaded = importMain(() => hookedMain(main), onMain, onEsm);
+      else
+        loaded = new Promise((resolve) => {
+          const locate = hooked.locateFrom(main.id);
+          resolve(boxNamespace({ default: hooked.require(main.id, undefined, locate, onMain) }));
+        });
+      returned = true;
+      return loaded;
+    } finally {
+      closeTurn(turn, returned);
+    }
   });
 
   return {
@@ -741,7 +745,8 @@ function createModuleLoaderCore(
         source: source.replace(/^#!.*/, ''),
         packageRoot: null,
       };
-      const loaded = deps.loadAsyncResolved(resolved);
+      // As a file's: the preloads' ticks are ahead of the module.
+      const loaded = runTurn(() => deps.loadAsyncResolved(resolved));
       const settled = trackEsmEntry(resolved);
       void loaded.then(settled, settled);
       return loaded.finally(importSettled);

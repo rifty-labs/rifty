@@ -517,6 +517,7 @@
     "next-tick-promise-surface": "node",
     "next-tick-replaced-queue-microtask": "node",
     "next-tick-esm-top": "node",
+    "next-tick-run-main": "node",
     "next-tick-top-microtask-first": "node",
     "next-tick-then-before-tick": "node",
     "next-tick-finally-tick": "node",
@@ -1262,6 +1263,7 @@
     "next-tick-promise-surface": "node",
     "next-tick-replaced-queue-microtask": "node",
     "next-tick-esm-top": "node",
+    "next-tick-run-main": "node",
     "next-tick-in-worker": "node",
     "next-tick-in-child": "node",
     "next-tick-top-microtask-first": "node",
@@ -1659,7 +1661,8 @@
     "next-tick-before-exit-after-await": "node",
     "next-tick-before-exit-tick-starts-work": "node",
     "loop-entries": "node",
-    "loop-entries-processes": "node"
+    "loop-entries-processes": "node",
+    "next-tick-preloads": "node"
   },
   "isolate": {
     "first-line-html-close": "node",

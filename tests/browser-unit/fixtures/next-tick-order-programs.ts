@@ -291,6 +291,10 @@ process.once('beforeExit', () => threw('beforeExit'));
 
 const LOOP_ENTRIES = readFileSync(new URL('./loop-entries.cjs', import.meta.url), 'utf8');
 
+/** Started by `Module.runMain()` in a promise job: the ticks that wait are not run inside that call. */
+const NEXT_TICK_RUN_MAIN =
+  "Promise.resolve().then(() => console.log('p')); process.nextTick(() => console.log('t')); console.log('main');\n";
+
 /** `node main.js` rows of the node-file carrier (Workbench, SDK): `next-tick-<name>`. */
 export const nextTickNodeFilePrograms: readonly NodeFileProgram[] = [
   ...nextTickOrderPrograms.map((p) => ({
@@ -305,6 +309,23 @@ export const nextTickNodeFilePrograms: readonly NodeFileProgram[] = [
     files: { 'main.mjs': NEXT_TICK_ESM_TOP },
     argv: ['main.mjs'],
     nodeStdout: 'p,t\n',
+  },
+  {
+    name: 'next-tick-run-main',
+    files: {
+      'main.js': `(async () => {
+  await null;
+  process.nextTick(() => console.log('wt'));
+  Promise.resolve().then(() => console.log('wp'));
+  process.argv[1] = require('node:path').resolve('body.mjs');
+  require('node:module').runMain();
+  console.log('after');
+})();
+`,
+      'body.mjs': NEXT_TICK_RUN_MAIN,
+    },
+    argv: ['main.js'],
+    nodeStdout: 'after\nwp\nmain\np\nwt\nt\n',
   },
   {
     name: 'next-tick-server-events',
@@ -327,12 +348,45 @@ export const nextTickNodeFilePrograms: readonly NodeFileProgram[] = [
   { name: 'loop-entries', files: { 'loop-entries.cjs': LOOP_ENTRIES }, argv: ['loop-entries.cjs'] },
 ];
 
-/** Four rows, each in its own `worker_threads` Worker / child process: the COI host only (no-COI has neither). */
+/** `node -r <preload> <program>`: a CommonJS main runs ahead of the preload's ticks, an ES module behind them. */
+const PRELOADS = `const { spawn } = require('node:child_process');
+const text = require('node:fs').readFileSync('main.mjs', 'utf8');
+const run = (name, ...args) => new Promise((done) => {
+  const child = spawn(process.execPath, args);
+  let out = '';
+  for (const stream of [child.stdout, child.stderr]) stream.on('data', (chunk) => { out += chunk; });
+  child.on('close', (code) => done([name, code, ...out.trim().split('\\n')].join(' ')));
+});
+Promise.all([
+  run('hooks-cjs', '-r', './hooks.js', 'main.js'),
+  run('ticks-cjs', '-r', './ticks.js', 'main.js'),
+  run('ticks-esm', '-r', './ticks.js', 'main.mjs'),
+  run('ticks-eval-esm', '-r', './ticks.js', '--input-type=module', '-e', text),
+]).then((lines) => console.log(lines.join('\\n')));
+`;
+const queues = (name: string): string =>
+  `Promise.resolve().then(() => console.log('${name}p')); process.nextTick(() => console.log('${name}t'));\n`;
+
+/** Each row in its own `worker_threads` Worker / child process: the COI host only (no-COI has neither). */
 export const nextTickCoiNodeFilePrograms: readonly NodeFileProgram[] = [
   {
     name: 'loop-entries-processes',
     files: { 'loop-entries.cjs': LOOP_ENTRIES },
     argv: ['loop-entries.cjs', 'processes'],
+  },
+  {
+    name: 'next-tick-preloads',
+    files: {
+      'start.js': PRELOADS,
+      'hooks.js':
+        "require('node:module').registerHooks({ load: (url, at, next) => next(url, at) });\n",
+      'ticks.js': queues('r'),
+      'main.js': `${queues('')}console.log('main');\n`,
+      'main.mjs': `${queues('')}console.log('main');\n`,
+    },
+    argv: ['start.js'],
+    nodeStdout:
+      'hooks-cjs 0 main t p\nticks-cjs 0 main rt t rp p\nticks-esm 0 rt rp main p t\nticks-eval-esm 0 rt rp main p t\n',
   },
   ...(['worker', 'child'] as const).map((kind) => ({
     name: `next-tick-in-${kind}`,
