@@ -6,11 +6,11 @@
 import { NotImplementedError } from '@riftydev/io';
 import { invalidArgType } from '../internal/node-received.ts';
 import { kCustomPromisifyArgs } from '../internal/promisify-args.ts';
-import { cbOf } from './fs-callback.ts';
+import { cbOf, deliver } from './fs-callback.ts';
 import { withSyscall } from './fs-errors.ts';
 import { readSync, writeSync } from './fs-fd-sync.ts';
 import { getFd, validatedFd } from './fs-fd.ts';
-import { ioTurn } from './fs-io-turn.ts';
+import { ioTurn, stillInFlight } from './fs-io-turn.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { runNodeCallback } from './process-lifecycle-events.ts';
 import { byteLengthOf, bytesOf, isView } from './view-bytes.ts';
@@ -41,12 +41,13 @@ function syncNow(fd: number, syscall: 'fsync' | 'fdatasync'): void {
 }
 
 function syncLater(fd: number, syscall: 'fsync' | 'fdatasync', cb: unknown): void {
-  const done = cbOf(cb) as unknown as Callback;
+  const done = cbOf(cb);
   validatedFd(fd);
-  ioTurn(() => durability(fd, syscall)).then(
-    () => runNodeCallback(done, null),
-    (error: unknown) => runNodeCallback(done, error),
-  );
+  const synced = ioTurn(() => {
+    const later = durability(fd, syscall);
+    return later && stillInFlight(later);
+  });
+  deliver(done, synced, true);
 }
 
 export function fsyncSync(fd: number): void {

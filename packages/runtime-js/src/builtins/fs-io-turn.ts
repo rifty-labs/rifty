@@ -16,6 +16,7 @@
  * and a sandbox stop do not.
  * Cost (PR #468): one extra host turn per call, accepted.
  */
+import { ref, unref } from '../internal/event-loop-keepalive.ts';
 import { inFlightIo } from './fs-io-submitted.ts';
 import { type PathLike, pathToString } from './fs-path.ts';
 import { sameRealmCallbacks } from './process-bootstrap-identity.ts';
@@ -115,6 +116,32 @@ export function ioTurn<T, R = T>(operation: () => T, checks?: Checks<T, R>): Pro
     // Registered once its turn exists: a throw while scheduling (it rejects) leaves no end step.
     apply(setAdd, inFlight, [end]);
   });
+}
+
+/**
+ * The rest of a request whose operation answered with a promise (a store's drain, on timers that hold
+ * no loop: ADR-0643), called in that operation. As a request still in Node's pool it holds its
+ * process's loop, and the process end drops it: nothing settles after.
+ */
+export function stillInFlight(later: Promise<void>): Promise<void> {
+  const owner = sameRealmCallbacks();
+  const inFlight = inFlightIo(owner);
+  const rest = new PromisePrimordial<void>((resolve, reject) => {
+    const release = (): boolean => {
+      if (!apply(setDelete, inFlight, [release])) return false;
+      if (owner) owner.wake();
+      else unref();
+      return true;
+    };
+    apply(setAdd, inFlight, [release]); // a child's loop counts this set
+    if (!owner) ref();
+    later.then(
+      () => release() && resolve(),
+      (error: unknown) => release() && reject(error),
+    );
+  });
+  rest.catch(() => {}); // the settling turn hears it, maybe after it failed
+  return rest;
 }
 
 /**
