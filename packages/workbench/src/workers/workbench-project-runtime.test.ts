@@ -2150,8 +2150,8 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
   });
 
   it.each([
-    ['node --import ./hook.mjs entry.cjs', '--import'],
-    ['node --import=./hook.mjs -p 1', '--import'],
+    ['node --experimental-loader ./hook.mjs entry.cjs', '--experimental-loader'],
+    ['node --experimental-loader=./hook.mjs -p 1', '--experimental-loader'],
     ['node --inspect-brk entry.cjs', '--inspect-brk'],
   ])('names an option it cannot deliver, without a child: %s', async (line, option) => {
     const processesBefore = globalProcessManager.snapshot();
