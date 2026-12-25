@@ -1,0 +1,1 @@
+- Tests: stream core `w1-fs-windows` `ws.destroy(err) mid-pipe` pipes once its write stream is open, so the started first write lands (1024 B) on live Node every run; the differential's `win-4` pool race is gone (Node had left the file empty in about 1 of 300 runs under load). New row `ws.destroy(err) before open`: a buffered write is dropped, the file is created empty.
