@@ -92,7 +92,7 @@ describe('runCode limits (I4)', () => {
     // Needs a limit of 62: 61 ended `memory` 6 of 6, 62 completed 2 of 6, 63 6 of 6 (isolated-vm decides on
     // the heap after a full GC, not the peak heapUsed 70–71): 2.6× over 24; peak heapTotal 88–95, 2.7× under 256.
     // Near a limit the outcome is GC timing (README §API): 2e6 (over 145 MiB) completed at 128 (#1559).
-    // 24 ends by the heap limit, not the RSS watchdog (328); 'go': in the loop, not the runtime's boot (floor 11, 2.2×).
+    // 24 ends by the heap limit, not the RSS watchdog (328); 'go': in the loop, not the runtime's boot (floor 12, 2×).
     // Both sides of isolated-vm's own default (128). The low run reds an isolate at 128 (the option not
     // passed to isolated-vm, or every limit 128), at the default 256 (the option dropped), unlimited.
     await expect(runCode(code, { memoryLimitMb: 24, timeoutMs: 60_000 })).resolves.toEqual({
@@ -108,7 +108,7 @@ describe('runCode limits (I4)', () => {
     });
   }, 120_000);
 
-  // README §API's floor (about 10 for runCode, about 13 for exec) is a measured edge that moves with
+  // README §API's floor (about 12 for runCode, about 14 for exec) is a measured edge that moves with
   // the guest bundle's size: watched by `scripts/measure-edges.mjs`, not pinned here (the user,
   // 2026-12-06). Here only the option's validated minimum, well under it (exec: sandbox-faults).
   it('at memoryLimitMb 8, the least it takes, the rifty runtime does not fit: termination memory', async () => {
