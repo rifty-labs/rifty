@@ -77,8 +77,8 @@ test('public Workbench keeps one ephemeral owner across exact Vite A to B to A l
     updatedHmrMarker: UPDATED_HMR_MARKER,
     hmrEventType: HMR_EVENT_TYPE,
     lockA: registryLockFile('/package-lock.json', 'bu-vite-7.3.6-dev'),
-    // B: the implicit default, Vite 8.4.1 (binding 1.3.4). B ends by SIGTERM (no `'exit'` listener
-    // runs; ADR-0548's latch, not its Correction); every kernel worker must still leave.
+    // B: the implicit default, Vite 8.4.1 (binding 1.3.4). B ends by its own
+    // SIGTERM listener; every kernel worker must still leave.
     lockB: registryLockFile('/package-lock.json', 'bu-vite-8.4.1'),
   });
   const result = await page.evaluate(async (serializedInput) => {
@@ -1017,7 +1017,9 @@ if (import.meta.hot) import.meta.hot.accept();
   expect(result.reopenedPreviewA.port).toBe(result.previewA.port);
   for (const closed of [result.previewA.close, result.reopenedPreviewA.close]) {
     expect(closed.order).toEqual(['run-exited', 'project-closed']);
-    expect(closed.exit).toEqual({ code: null, signal: 'SIGTERM' });
+    // The project's close hangs its terminals up; Vite has no SIGHUP listener:
+    // the signal is its physical exit (ADR-0257).
+    expect(closed.exit).toEqual({ code: null, signal: 'SIGHUP' });
     expect(closed.closeExit).toEqual(closed.exit);
     expect(closed.terminalClosure.default).toMatchObject({
       rejected: true,
@@ -1025,7 +1027,8 @@ if (import.meta.hot) import.meta.hot.accept();
     });
     expect(closed.revoked.status).toBe(503);
   }
-  expect(result.previewB.runClose.exit).toEqual({ code: null, signal: 'SIGTERM' });
+  // Vite's own SIGTERM listener, as Node 24.16.0.
+  expect(result.previewB.runClose.exit).toEqual({ code: 143, signal: null });
   expect(result.previewB.runClose.closeExit).toEqual(result.previewB.runClose.exit);
   expect(result.previewB.runClose.revoked.status).toBe(503);
   expect(result.previewB.projectStillOpen).toEqual({

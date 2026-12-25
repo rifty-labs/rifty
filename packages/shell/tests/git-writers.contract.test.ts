@@ -1,6 +1,11 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
-import { expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { Shell } from '../src/index.ts';
+import { startGitServer } from './_git-http-server.ts';
 
 type Git = ReturnType<typeof import('@riftydev/git').makeGit>;
 
@@ -13,11 +18,15 @@ const CALLS: Record<keyof Git, 'reads' | { line: string } | { apart: string }> =
   add: { line: 'git add a' },
   remove: { line: 'git rm --cached b' },
   unstage: { line: 'git reset a' },
-  commit: { line: 'git commit -a -m two' },
+  commit: { line: 'git checkout a && git revert HEAD' },
+  nextCommit: { line: 'git commit -a -m two' },
+  makeCommit: { line: 'git commit -m two a' },
   setConfig: { line: 'git config t.key 1' },
+  setUpstream: { line: 'git push -u $SERVED main' },
   checkout: { line: 'git checkout side' },
   reset: { line: 'git reset --hard' },
   branch: { line: 'git branch two' },
+  move: { line: 'git mv a moved' },
   createTag: { line: 'git tag two' },
   deleteTag: { line: 'git tag -d one' },
   addRemote: { line: 'git remote add other http://localhost:1/r' },
@@ -30,13 +39,16 @@ const CALLS: Record<keyof Git, 'reads' | { line: string } | { apart: string }> =
   clone: { apart: 'git clone http://localhost:1/r other' },
   fetch: { apart: 'git fetch origin' },
   push: { apart: 'git push origin main' },
+  pushTarget: 'reads',
   status: 'reads',
+  commitStat: 'reads',
   log: 'reads',
   getConfig: 'reads',
   currentBranch: 'reads',
   guessRemoteBranch: 'reads',
   listBranches: 'reads',
   branches: 'reads',
+  upstream: 'reads',
   resolveRef: 'reads',
   resolveRevision: 'reads',
   resolveObjectRevision: 'reads',
@@ -93,7 +105,20 @@ vi.spyOn(navigator.locks, 'request').mockImplementation(((
     }
   })) as typeof navigator.locks.request);
 
-const env = { GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.invalid' };
+const env = { GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.invalid', SERVED: '' };
+const root = mkdtempSync(join(tmpdir(), 'rifty-git-writers-'));
+let served: Awaited<ReturnType<typeof startGitServer>>;
+beforeAll(async () => {
+  const bare = join(root, 'up.git');
+  execFileSync('git', ['init', '-q', '--bare', bare]);
+  execFileSync('git', ['-C', bare, 'config', 'http.receivepack', 'true']);
+  served = await startGitServer(root);
+  env.SERVED = `http://localhost:${served.port}/up.git`;
+});
+afterAll(async () => {
+  await new Promise<void>((resolve) => served.server.close(() => resolve()));
+  rmSync(root, { recursive: true, force: true });
+});
 const enc = new TextEncoder();
 
 async function repo() {
@@ -135,16 +160,21 @@ async function repo() {
   return { run, unheld };
 }
 
+/** By its row: one line may make calls of both kinds. */
+const inTurn = (name: string): boolean => {
+  const call = CALLS[name as keyof Git];
+  return call !== 'reads' && 'line' in call;
+};
 const writers = Object.entries(CALLS).flatMap(([name, call]) =>
   call === 'reads'
     ? []
-    : [{ name, held: 'line' in call, line: 'line' in call ? call.line : call.apart }],
+    : [{ name, held: inTurn(name), line: 'line' in call ? call.line : call.apart }],
 );
-it.each(writers)('$name writes in its turn: $held', async ({ name, held, line }) => {
+it.each(writers)('$name writes in its turn: $held', async ({ name, line }) => {
   const { run, unheld } = await repo();
   await run(line);
   const writes = seen.calls.filter((call) => CALLS[call.name as keyof Git] !== 'reads');
   expect(writes.map((call) => call.name)).toContain(name);
-  expect(writes.filter((call) => call.held !== held)).toEqual([]);
+  expect(writes.filter((call) => call.held !== inTurn(call.name))).toEqual([]);
   if (name !== 'init') expect(unheld).toEqual([]);
 });

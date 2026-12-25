@@ -235,6 +235,61 @@ process.on('exit', async () => { await null; console.log('L|await'); process.exi
     expect(await run('node ok.cjs')).toMatchObject({ exitCode: 0, stdout: 'next undefined\n' });
   });
 
+  // The realm outlives its programs: a timer armed before a command is the realm's, not the
+  // command's. The program works past its due time, so it comes due while the command's process
+  // exits (after its 'exit' listener, or after a process.exit or fatal throw that ended the entry
+  // and retired the command's timers); the command's own, armed in its 'exit' listener, never
+  // runs (Node). Due 500 ms out: a slow start leaves the program's work before it (`before`).
+  it.each([
+    ['setTimeout', "'exit' listener"],
+    ['setInterval', "'exit' listener"],
+    ['setTimeout', 'process.exit in the entry'],
+    ['setInterval', 'process.exit in the entry'],
+    ['setTimeout', 'throw in the entry'],
+    ['setInterval', 'throw in the entry'],
+  ] as const)(
+    "a realm %s armed before the command, due while the command exits from its %s, still runs; the command's own does not",
+    async (method, ending) => {
+      const key = Symbol.for('rifty.test.realm-timer');
+      const work = `const realm = globalThis[Symbol.for('rifty.test.realm-timer')];
+  realm.before = realm.fired();
+  while (performance.now() < realm.due + 10);`;
+      const { fs, run } = fixture({
+        '/project/exit.cjs': `process.on('exit', () => {
+  require('node:timers').setTimeout(() => require('node:fs').writeFileSync('/project/late.txt', 'late'), 0);
+  ${ending === "'exit' listener" ? work : ''}
+});
+${ending === "'exit' listener" ? '' : `${work}\n${ending === 'throw in the entry' ? "throw new Error('entry failed');" : 'process.exit(0);'}`}`,
+      });
+      let fired = 0;
+      const timer =
+        method === 'setTimeout'
+          ? realmTimeout(() => fired++, 500).unref()
+          : setInterval(() => fired++, 500).unref();
+      const realm = { due: performance.now() + 500, fired: () => fired, before: -1 };
+      (globalThis as Record<symbol, unknown>)[key] = realm;
+      try {
+        expect(await run('node exit.cjs')).toMatchObject({
+          status: 'exited',
+          exitCode: ending === 'throw in the entry' ? 1 : 0,
+        });
+        await new Promise((resolve) => hostTimeout(resolve, method === 'setTimeout' ? 20 : 550));
+        expect({
+          before: realm.before,
+          fired: method === 'setTimeout' ? fired : fired >= 2,
+          late: fs.existsSync('/project/late.txt'),
+        }).toEqual({
+          before: 0,
+          fired: method === 'setTimeout' ? 1 : true,
+          late: false,
+        });
+      } finally {
+        clearInterval(timer);
+        delete (globalThis as Record<symbol, unknown>)[key];
+      }
+    },
+  );
+
   // Node v24.16.0: a SIGINT while those jobs run reaches no listener (20/20: `L|exit`, `L|job`, 0).
   it("a Stop while the 'exit' listeners' jobs run reaches no SIGINT listener, as Node", async () => {
     const fs = new MemoryFsSync();

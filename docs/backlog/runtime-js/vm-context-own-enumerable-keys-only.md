@@ -1,7 +1,7 @@
 ---
 area: runtime-js
 status: draft
-title: "A `vm` context sees and returns only own enumerable string keys of its object"
+title: "A QuickJS `vm` context sees and returns only own enumerable string keys of its object"
 created: 2026-12-23
 why: "`window.Array`, `window.Object` and `window.eval` of a happy-dom `Window` are undefined, so its `enableJavaScriptEvaluation` mode fails with `window.eval is not a function`"
 user_story: As a developer who runs page scripts in happy-dom, I want `window.eval('1+1')` to work as in Node, but today `window.eval` is undefined
@@ -11,7 +11,7 @@ code: [packages/runtime-js/src/builtins/vm/membrane.ts]
 
 ## Context
 
-Measured 2026-12-23, Node v24.16.0 vs rifty (QuickJS engine):
+Measured 2026-12-23, Node v24.16.0 vs rifty (QuickJS engine; the `rewrite` engine gives Node's answers to every row here, ADR-0654):
 
 ```js
 const vm = require('vm');
@@ -39,8 +39,8 @@ typeof g.Date.now;                                                // the same; O
 typeof vm.runInNewContext('class A { static s() {} }; A').s;      // the same
 ```
 
-jest 29.7.0 stops here in the Workbench once #1054 and #1059 are in. `npm i jest@29.7.0`, `a.test.js` =
-`test('adds', () => { expect(1 + 2).toBe(3); });`, `npx jest -i` → Node: 1 passed, exit 0; rifty: every
+jest 29.7.0 stops here on QuickJS, the Workbench's engine; `__RIFTY_VM_ENGINE=rewrite` avoids the stop. `npm i jest@29.7.0`, `a.test.js` =
+`test('adds', () => { expect(1 + 2).toBe(3); });`, `npx jest -i` → Node: 1 passed, exit 0; QuickJS: every
 test file fails with `TypeError: undefined is not a function`, exit 1. `jest-environment-node`
 (`build/index.js:146`) hands the context's global to `jest-util/build/installCommonGlobals.js`, host code:
 

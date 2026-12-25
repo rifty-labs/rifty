@@ -67,6 +67,8 @@ try {
   globalThis.gc();
   abort.abort();
   await turn();
+  // The connection's close is a later turn of the loop.
+  if (!discard) while (events.length < 4) await turn();
   if (discard) {
     assert.deepEqual(events, ['cancel']);
     assert.equal(body.locked, false);

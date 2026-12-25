@@ -32,6 +32,10 @@ export function isVmContext(value: unknown): boolean {
 export interface CompiledScript {
   readonly code: string;
   readonly filename?: string;
+  readonly lineOffset?: number;
+  readonly columnOffset?: number;
+  /** `importModuleDynamically` was a function: names the error `import()` rejects with. */
+  readonly importCallback?: boolean;
 }
 
 /** Sandbox-API engine. runInThisContext is NOT here — it stays host-realm in index.ts. */
@@ -39,11 +43,13 @@ export interface VmEngine {
   readonly name: 'quickjs' | 'rewrite';
   /** Called when a fresh object is contextified (createContext). */
   initContext(context: ContextObject, codeGeneration?: ContextCodeGeneration): void;
-  /** Run source against a contextified object; return the completion value. */
-  runInContext(code: string, context: ContextObject, filename?: string): unknown;
-  /** vm.Script support: precompile + run. */
-  compile(code: string, filename?: string): CompiledScript;
-  runCompiled(script: CompiledScript, context: ContextObject): unknown;
+  /** Run a script against a contextified object; return the completion value. */
+  run(script: CompiledScript, context: ContextObject): unknown;
+  /**
+   * Throws the engine's own error for `code` that is not a script; runs nothing. An engine that has it
+   * also knows a script's offsets and `import()`; the dispatcher refuses these options otherwise.
+   */
+  readonly checkSyntax?: (script: CompiledScript) => void;
   /**
    * Release engine state when the context is torn down. Reserved seam: no
    * dispatcher/public caller today — production teardown is GC-only (the

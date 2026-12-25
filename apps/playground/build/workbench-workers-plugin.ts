@@ -48,7 +48,10 @@ const WORKER_SOURCE_TO_ENTRY: Readonly<Record<string, string>> = Object.freeze({
   'apps/playground/src/workers/execsync-harness-guest.ts': 'execsync-harness-guest',
 });
 
-export function workbenchWorkersPlugin(): Plugin {
+export function workbenchWorkersPlugin(
+  /** Gets the emitted files whose names carry their content's hash. */
+  hashed: Set<string>,
+): Plugin {
   let config!: ResolvedConfig;
   let built: WorkbenchWorkerGraphResult | null = null;
   let workerOutDir = '';
@@ -125,11 +128,9 @@ export function workbenchWorkersPlugin(): Plugin {
       if (built === null) return;
       for (const file of built.workerResult.outputFiles) {
         const rel = relative(workerOutDir, file.path).replaceAll('\\', '/');
-        this.emitFile({
-          type: 'asset',
-          fileName: posix.join(config.build.assetsDir, rel),
-          source: file.contents,
-        });
+        const fileName = posix.join(config.build.assetsDir, rel);
+        this.emitFile({ type: 'asset', fileName, source: file.contents });
+        if (!rel.endsWith('.map')) hashed.add(fileName);
       }
       // `tools/publishing/workbench-kernel-asset.ts` resolves `./quickjs.wasm` next to `kernel-worker-*.js`.
       // runtime-js reads the others next to its own chunk (`internal/asset-file.ts`, ADR-0640).
@@ -138,6 +139,7 @@ export function workbenchWorkersPlugin(): Plugin {
         'node-crypto.wasm',
         'zlib.wasm',
         'node-glob.js',
+        'vm-engine.js',
       ] as const) {
         this.emitFile({
           type: 'asset',

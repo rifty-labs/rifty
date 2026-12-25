@@ -29,7 +29,9 @@ Oracle: npm 11.21.3, Node 24.16.0, 2026-12-23.
 | a `bin` file that `install` or `postinstall` creates | no command, exit 0 | `ENOENT`, exit 1, as before this work |
 | the project's `predependencies`/`dependencies`/`postdependencies` | run when the tree changed | not run |
 | `npm install x &`, then `kill %1` while a package's script runs | `npm error signal SIGTERM`, status 1 | no report, status 143; undone as with npm |
-| Ctrl+C while a package's script runs | `npm error signal SIGINT`, status 1 | `npm: install failed: signal is aborted without reason`, status 130; undone as with npm |
+| Ctrl+C while a package's script runs, the install inside `npm run` or `sh -c` | npm's report (`npm error signal SIGINT`) | `npm: install failed: signal is aborted without reason`: the script was the line's last program, and `runInstallScripts` meets the abort before the script's failure. The line's end and the undoing are npm's |
+| the same, the install started by a program | the script gets SIGINT alone, may finish after it; npm waits, reports, exits 1 | SIGTERM follows the SIGINT (`npm-install-route.ts` stops the install), 2 s to end; no report, npm ends by SIGINT |
+| SIGINT or SIGTERM to that npm alone | the script runs on to its end, then `npm error process terminated`, status 1 | SIGTERM to the script, npm ends by the signal |
 | scripts of an install a program starts, without COI | below that npm in the process tree | children of the owner: `npm-install-route.ts` gets no pid there |
 | `process.ppid` of a script, with COI | npm's `sh`: a signal there ends that `sh` alone | npm, a script line's `sh` is not a process: a signal there ends the install |
 | the tab closes while a script runs | — | `node_modules/.<name>-<hash>` of a replaced package stays; of `npm install x` also `x`, as `*`, in package.json |

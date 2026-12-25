@@ -28,13 +28,13 @@ apps/playground/dist                              # publish dir
 `pnpm build` builds all libraries then the playground (`vite build`). Output
 includes the hashed worker chunks (`kernel-worker-*.js`, `owner-worker-*.js`,
 `node-worker-*.js`, `dev-server-worker-*.js`, `typescript-worker-*.js`, plus
-their shared `chunk-*.js` modules and siblings `quickjs.wasm`, `node-crypto.wasm`, `zlib.wasm`, `node-glob.js`), emitted through
+their shared `chunk-*.js` modules and siblings `quickjs.wasm`, `node-crypto.wasm`, `zlib.wasm`, `node-glob.js`, `vm-engine.js`), emitted through
 the shared Workbench esbuild splitting graph (`buildWorkbenchWorkerGraph`) via
 the playground's build plugin so `?worker&url` entries share one runtime per
-realm (ADR-0073). These siblings are unhashed: `netlify.toml` and
-`apps/playground/public/_headers` set no `Cache-Control: immutable`, so Netlify
-revalidates them on deploy; other hosts must not apply `immutable` caching to
-them. A deployed REPL crashing with `[worker error] undefined`
+realm (ADR-0073). These siblings are unhashed, so the browser revalidates them, as it does
+`index.html` and `sw.js` (Netlify's default). Every file with a content hash in its name gets
+`Cache-Control: public, max-age=31536000, immutable`: the build adds a rule per file to
+`dist/_headers` (`apps/playground/build/immutable-assets-plugin.ts`). A deployed REPL crashing with `[worker error] undefined`
 means that bundling regressed.
 
 ## Deploy
@@ -91,6 +91,10 @@ On the live URL:
    `Cross-Origin-Embedder-Policy: credentialless`.
 
 ## Other hosts
+
+Cache headers for any host: `public, max-age=31536000, immutable` for the `assets/` files with a hash in their
+name (without it each Node process waits for a round trip per file), `no-cache` for the rest: `index.html`,
+`sw.js`, and in `assets/` `quickjs.wasm`, `node-crypto.wasm`, `zlib.wasm`, `node-glob.js`.
 
 Any host that can set custom response headers works the same way; the checked-in
 production path is Netlify (`netlify.toml` plus `_headers`).

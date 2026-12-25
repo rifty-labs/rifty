@@ -153,7 +153,7 @@ describe('process.nextTick order vs promise jobs, isolate guest (owner runtime-j
  * The oracle other tables take a tick-order difference from (`fixtures/rifty-ticks.cjs`, live Node with
  * rifty's ticks), over its domain: programs whose ticks neither exit nor throw but to a listener that hears it. In
  * it, the guest's but for what is not the tick order (`distribution/isolate-host-uncaught-throw-waits-for-microtask-
- * checkpoint`, `runtime-js/process-before-exit-event`): the program's own replaced intrinsics and `process`, Node's
+ * checkpoint`): the program's own replaced intrinsics and `process`, Node's
  * callback check, no tick once exiting, a heard throw (PR #516's review, rounds 1–7); out of it — what rifty's
  * process does with an unheard throw or an exit is not the tick order — a refusal, never a guess.
  */

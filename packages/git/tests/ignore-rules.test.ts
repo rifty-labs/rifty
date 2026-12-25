@@ -257,6 +257,7 @@ describe('files of rules', () => {
       { rules: 'a\n', 'd/.gitignore': { link: '../rules' }, 'd/a': '' },
       [],
     ],
+    'nor does one at the top': [{ rules: 'a\n', '.gitignore': { link: 'rules' }, a: '' }, []],
     'a linked info/exclude gives its rules': [
       { rules: 'a\n', '.git/info/exclude': { link: '../../rules' }, a: '' },
       ['a'],
