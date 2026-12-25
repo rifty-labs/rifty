@@ -9,8 +9,7 @@ import callbackTurnOrderCase from '../../../tools/node-parity-runner/cases/fs/ca
 // same position in flight (239/240 the later one). Not printed, so not run: modes
 // `throw-exit-listener`, `exit-in-callback` (kept to reproduce). Declared (`runtime-js/fs-async-op-io-rounds`):
 // `writeFile` + `process.exit()` in the same tick — Node `""` (only its open round trip ran),
-// rifty `"data"`. `'beforeExit'` around the last callbacks (Node: `beforeExit 0`, a `stat` it
-// schedules, `beforeExit 0`, `exit 0`) is never emitted on any rifty host: `runtime-js/process-before-exit-event`.
+// rifty `"data"`.
 
 export const FS_IO_TURN_CHAIN = `const fs = require('node:fs');
 fs.writeFileSync('c.txt', 'x');
@@ -78,7 +77,23 @@ w.on('exit', (code) => console.log('worker exit ' + code));
 process.on('exit', (code) => console.log('main exit ' + code));
 `;
 
+/** `'beforeExit'`: again after the work a listener started, `exitCode` of the last one kept. */
+export const BEFORE_EXIT = `let n = 0;
+process.on('exit', (code) => console.log('exit ' + code));
+process.on('beforeExit', (code) => {
+  console.log('beforeExit ' + ++n + ' ' + code);
+  if (n === 1) require('node:fs').stat('main.js', () => console.log('stat'));
+  if (n === 2) setTimeout(() => { process.exitCode = 3; console.log('timer'); }, 5);
+  if (n === 3) process.exitCode = 5;
+});
+`;
+
 export const fsIoTurnPrograms = [
+  {
+    name: 'process-before-exit',
+    files: { 'main.js': BEFORE_EXIT },
+    argv: ['main.js'],
+  },
   {
     name: 'fs-callback-turn-order',
     files: { 'main.js': callbackTurnOrderCase.code },

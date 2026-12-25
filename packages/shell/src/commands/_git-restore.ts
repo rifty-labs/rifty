@@ -140,7 +140,7 @@ export async function doRestore(
   try {
     if (plan.staged) {
       // Before the first commit the index has the only copy.
-      await g.resolveRef('HEAD').catch((error: unknown) => {
+      await g.resolveRevision('HEAD').catch((error: unknown) => {
         throw isGitNotFound(error) ? new Error("could not resolve 'HEAD'") : error;
       });
     }

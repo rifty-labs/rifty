@@ -152,7 +152,7 @@ describe('owner-resident Playground session tools', () => {
       projectVfs,
       vfs,
       git,
-      commitIdentity: COMMIT_IDENTITY,
+      commitIdentity: async () => COMMIT_IDENTITY,
       tsWorkerUrl: 'ts-lsp-worker.js',
       nodeWorkerRuntimeEnv: {},
       spawnTsWorker: () => {
@@ -237,7 +237,7 @@ describe('owner-resident Playground session tools', () => {
       projectVfs,
       vfs,
       git: serviceGit,
-      commitIdentity: COMMIT_IDENTITY,
+      commitIdentity: async () => COMMIT_IDENTITY,
       tsWorkerUrl: 'ts-lsp-worker.js',
       nodeWorkerRuntimeEnv: {},
       spawnTsWorker: () => {
@@ -701,7 +701,7 @@ describe('owner-resident Playground session tools', () => {
       projectVfs,
       vfs,
       git,
-      commitIdentity: COMMIT_IDENTITY,
+      commitIdentity: async () => COMMIT_IDENTITY,
       tsWorkerUrl: 'ts-lsp-worker.js',
       nodeWorkerRuntimeEnv: {},
       spawnTsWorker: () => {
@@ -877,7 +877,7 @@ describe('owner-resident Playground session tools', () => {
       projectVfs,
       vfs,
       git: serviceGit,
-      commitIdentity: COMMIT_IDENTITY,
+      commitIdentity: async () => COMMIT_IDENTITY,
       tsWorkerUrl: 'ts-lsp-worker.js',
       nodeWorkerRuntimeEnv: {},
       spawnTsWorker: () => {
@@ -1062,7 +1062,7 @@ describe('owner-resident Playground session tools', () => {
       projectVfs: controlledProjectVfs,
       vfs,
       git,
-      commitIdentity: COMMIT_IDENTITY,
+      commitIdentity: async () => COMMIT_IDENTITY,
       tsWorkerUrl: 'ts-lsp-worker.js',
       nodeWorkerRuntimeEnv: {},
       spawnTsWorker: () => {
@@ -1177,7 +1177,7 @@ describe('owner-resident Playground session tools', () => {
       projectVfs,
       vfs,
       git,
-      commitIdentity: COMMIT_IDENTITY,
+      commitIdentity: async () => COMMIT_IDENTITY,
       tsWorkerUrl: 'ts-lsp-worker.js',
       nodeWorkerRuntimeEnv: {},
       spawnTsWorker: () => {

@@ -45,6 +45,7 @@ export const WORKBENCH_WASM_SOURCES = Object.freeze({
   'node-crypto.wasm': requireRuntime.resolve('@riftydev/runtime-js/node-crypto.wasm'),
   'zlib.wasm': requireRuntime.resolve('@riftydev/runtime-js/zlib.wasm'),
   'node-glob.js': requireRuntime.resolve('@riftydev/runtime-js/node-glob.js'),
+  'vm-engine.js': requireRuntime.resolve('@riftydev/runtime-js/vm-engine.js'),
 });
 
 /** Outputs the entries' outputs load without an `import()`; each entry must be in the graph. */

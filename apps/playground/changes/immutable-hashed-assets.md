@@ -1,0 +1,1 @@
+- play.rifty.dev serves files with a content hash in their name as `immutable`: a Node process or thread starts from the browser's cache, without asking the server for each kernel file again.

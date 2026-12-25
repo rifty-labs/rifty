@@ -464,6 +464,7 @@
       "exitCode": 1
     },
     "fs-callback-turn-order": "node",
+    "process-before-exit": "node",
     "fs-callback-chain-lifecycle": "node",
     "fs-promises-esm-await-loop": "node",
     "fs-exit-completes-submitted": {
@@ -617,7 +618,7 @@
     },
     "stack-vm-contexts": {
       "stdout": "typeof\t\"function\"\nlate\t\"Error: late\"\nhook\t\"ctx\"\nread-in-main\t\"ctx\"\nmain-hook\t\"main\"\n",
-      "stderr": "[rifty] node:vm is using the hardened-rewrite engine (opt-in). Known divergences vs the default QuickJS real realm: cross-realm identity (instanceof across contexts), direct eval leaks to host, no real global-object semantics. See docs.\n",
+      "stderr": "[rifty] node:vm runs contexts in the page's own V8 (the 'rewrite' engine, opt-in). Known divergence vs Node: contexts share the built-in classes (Array, Object, Error, …), so instanceof is true across contexts and a patched prototype is seen by all. See docs.\n",
       "exitCode": 0
     },
     "throw-late-message": {
@@ -1281,6 +1282,7 @@
       "exitCode": 1
     },
     "fs-callback-turn-order": "node",
+    "process-before-exit": "node",
     "fs-callback-chain-lifecycle": "node",
     "fs-promises-esm-await-loop": "node",
     "fs-exit-completes-submitted": "node",
@@ -1758,11 +1760,7 @@
     "tla-worker-port-unref": "node",
     "tla-worker-received-port-unref": "node",
     "tla-fs-read-stream": "node",
-    "tla-before-exit": {
-      "stdout": "",
-      "stderr": "Warning: Detected unsettled top-level await at file://<root>/main.mjs:1\nlet r; process.on('beforeExit', () => { console.log('be'); r(); }); await new Promise((x) => { r = x; }); console.log('after');\n                                                                    ^\n\n\n\n",
-      "exitCode": 13
-    },
+    "tla-before-exit": "node",
     "tla-frame-await-line": {
       "stdout": "at eval (<root>/main.mjs:8:19)\n",
       "stderr": "",

@@ -30,7 +30,7 @@ import { type MemoryVfs, VfsError } from '@riftydev/vfs';
 // behaviour is genuine.
 import nodeHttp from 'isomorphic-git/http/node';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { makeGit } from '../src/git.ts';
+import { type Git, makeGit } from '../src/git.ts';
 import type { GitHttp } from '../src/http-plugin.ts';
 import { gitFsOf, memoryVfs } from './memory-fs.ts';
 
@@ -178,6 +178,9 @@ function startGitServer(
 // header. `makeGit` forwards `http` verbatim to git.clone, so the real client
 // drives the wire while OUR facade owns the call path.
 const HTTP = nodeHttp as unknown as GitHttp;
+
+const pushTo = async (g: Git, ...specs: string[]) =>
+  g.push(await g.pushTarget({ repository: 'origin', specs }));
 
 describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
   let server: http.Server;
@@ -576,6 +579,24 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
     });
   });
 
+  it('git pull origin safe into a new repository', async () => {
+    const vfs = memoryVfs();
+    const g = makeGit({ fs: gitFsOf(vfs), dir: '/p', http: HTTP, corsProxy: '' });
+    await vfs.mkdir('/p', { recursive: true });
+    await g.init();
+    await g.addRemote('origin', `http://127.0.0.1:${port}/guarded.git`);
+    await vfs.writeFile('/p/a.txt', 'mine\n');
+    const pull = () => g.pull({ remote: 'origin', ref: 'safe', author: AUTHOR });
+    await expect(pull()).rejects.toMatchObject({ name: 'MergeRefusedError' });
+    expect(await vfs.readFileText('/p/a.txt')).toBe('mine\n');
+    await vfs.writeFile('/p/b.txt', 'mine\n');
+    await vfs.rm('/p/a.txt');
+    await pull();
+    expect(await vfs.readFileText('/p/a.txt')).toBe('safe\n');
+    expect(await g.currentBranch()).toBe('main');
+    expect(await g.resolveRef('HEAD')).toBe(await g.resolveRef('refs/remotes/origin/safe'));
+  });
+
   // The server is in this process: the host's git runs beside it.
   it.each([
     ['a branch', 'ordinary', "Merge branch 'ordinary' of "],
@@ -664,7 +685,7 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
     await g.addRemote('far', `http://127.0.0.1:${port}/${bare}`);
     await g.setConfig(key, 'far');
     const mine = await g.commit({ message: 'mine', author: AUTHOR });
-    await g.push();
+    await g.push(await g.pushTarget({}));
     expect(await g.resolveRef('refs/remotes/far/main')).toBe(mine);
     expect(await g.resolveRef('refs/remotes/origin/main')).toBe(expectedSha);
   });
@@ -680,15 +701,21 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
     const url = `http://127.0.0.1:${port}/${bare}`;
     const g = makeGit({ fs: gitFsOf(memoryVfs()), dir: '/p', http: HTTP, corsProxy: '' });
     await g.clone({ url });
+    const cloned = await g.resolveRef('HEAD');
     await g.setConfig(key, value === '.' ? value : url);
     const mine = await g.commit({ message: 'mine', author: AUTHOR });
-    await expect(g.push({ url, ref: 'main' })).resolves.toEqual(['refs/heads/main']);
+    const push = async (spec: string) =>
+      g.push(await g.pushTarget({ repository: url, specs: [spec] }));
+    const [sent, ...more] = await push('main');
+    expect([sent?.dst, more]).toEqual(['refs/heads/main', []]);
     const there = execFileSync('git', ['-C', bare, 'rev-parse', 'main'], { cwd: reposDir });
     expect(there.toString().trim()).toBe(mine);
-    await g.push({ url, ref: 'main', remoteRef: 'x' });
-    await g.push({ url, remoteRef: 'x', delete: true });
+    await push('main:x');
+    await push(':x');
     await g.fetch({ url });
-    expect(await g.resolveRef('refs/remotes/origin/main')).toBe(mine);
+    expect(await g.resolveRevision('FETCH_HEAD')).toBe(mine);
+    // git too, though the address is origin's: `git-small-verbs.integration.test.ts` compares it.
+    expect(await g.resolveRef('refs/remotes/origin/main')).toBe(cloned);
   });
 
   it.each([
@@ -725,7 +752,7 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
         });
         await g.fetch({ remote: 'origin' });
         await g.pull({ remote: 'origin', ref: 'main', author: AUTHOR });
-        await g.push({ remote: 'origin', ref: 'main', remoteRef: 'refs/heads/pushed' });
+        await pushTo(g, 'main:refs/heads/pushed');
         await g.lsRemote({ url });
         const urls = asked.map((request) => request.url);
         expect(urls.filter((path) => path.startsWith('/proxy/') !== (corsProxy !== ''))).toEqual(
@@ -841,7 +868,7 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
           [
             'push',
             () => host(at, 'push', 'origin', `HEAD:h-${name}`),
-            () => g.push({ remote: 'origin', ref: 'main', remoteRef: `refs/heads/r-${name}` }),
+            () => pushTo(g, `main:refs/heads/r-${name}`),
           ],
         ];
         expect(oid).toMatch(/^[0-9a-f]{40}$/);
@@ -877,8 +904,8 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
       const oid = await g.commit({ message: 'big', author: AUTHOR });
       wants = 'a POST';
       bodies = [];
-      await g.push({ remote: 'origin', ref: 'main', remoteRef: 'refs/heads/big' });
-      const [, first, second] = bodies.map((line) => line.split(' '));
+      await pushTo(g, 'main:refs/heads/big');
+      const [first, second] = bodies.slice(-2).map((line) => line.split(' '));
       expect([first?.[0], second?.[0]]).toEqual(['-', 'me:good']);
       expect(second?.[1]).toBe(first?.[1]);
       const { stdout } = await host(join(root, 'repo.git'), 'rev-parse', 'big');
@@ -917,10 +944,9 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
       await g.createTag({ name: 'one-address' });
       there.length = 0;
       wants = 'all';
-      const tags = ['refs/tags/one-address'];
-      await g.push({ remote: 'origin', ref: 'main', remoteRef: 'refs/heads/one-address', tags });
+      await pushTo(g, 'main:refs/heads/one-address', 'refs/tags/one-address');
       expect(await g.getConfig('remote.origin.url')).toContain(another);
-      expect(there).toEqual(Array(5).fill(origin));
+      expect(there).toEqual(Array(6).fill(origin));
     });
 
     it('a push of tags alone leaves the branch, as from git', async () => {
@@ -933,8 +959,9 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
       const before = await main();
       await g.commit({ message: 'ahead', author: AUTHOR });
       for (const name of ['alone-1', 'alone-2']) await g.createTag({ name });
-      const tags = ['refs/tags/alone-1', 'refs/tags/alone-2'];
-      expect(await g.push({ remote: 'origin', tags })).toEqual(tags);
+      const sent = await g.push(await g.pushTarget({ repository: 'origin', tags: true }));
+      const made = sent.filter(({ status }) => status === 'new').map(({ dst }) => dst);
+      expect(made).toEqual(['refs/tags/alone-1', 'refs/tags/alone-2']);
       expect(await main()).toBe(before);
       expect((await host(bare, 'tag', '--list', 'alone-*')).stdout).toBe('alone-1\nalone-2\n');
       await host(root, 'clone', url, 'tags-alone');
