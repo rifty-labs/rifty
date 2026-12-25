@@ -363,6 +363,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0085 | `setImmediate` Map rep + check-phase drain-order contract |
 | 0086 | Optional `dispatchStruct` on `CrossRealmPortHandler` |
 | 0087 | Honest execSync-over-SAB COI-Worker e2e — public handler seams + SAB JSON-frame decode fix |
+| 0667 | An owner write whose every stage answers synchronously is answered in its turn |
 
 ### shell
 

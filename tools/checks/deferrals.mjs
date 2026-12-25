@@ -128,6 +128,11 @@ export const ALLOWED = [
     'the tick queue’s drain; `nextTick` refuses before it',
   ],
   ['packages/runtime-js/src/builtins/timers.ts', 1, 'a reference handed on, not a deferral'],
+  [
+    'packages/workbench/src/workers/maybe-sync.ts',
+    1,
+    '`chain` continues after the thenable its work returned (a real promise job); work that answered now is never deferred (ADR-0667)',
+  ],
 ];
 
 /** Hosts whose process ends at once: counted, not classified (burn-down). */

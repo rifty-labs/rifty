@@ -64,6 +64,9 @@ function mutationExecutor(
   packages: ReturnType<typeof createPackageAcquisitionAuthority>,
 ): PackageMutationExecutor {
   return {
+    guardedMutationNow(intents, mutate, preflight) {
+      return this.guardedMutation(intents, async () => mutate(), preflight);
+    },
     async guardedMutation<T>(
       intents: readonly VfsMutationIntent[],
       mutate: () => Promise<T>,
@@ -85,7 +88,7 @@ function mutationExecutor(
             }
           : {}),
         resolveTransitions: () => packageMutationTransitionsForProjects(intents, [PROJECT]),
-        mutate: async () => {
+        mutateNow: async () => {
           value = await mutate();
           completed = true;
         },
