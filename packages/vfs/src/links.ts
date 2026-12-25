@@ -10,7 +10,7 @@
  * that realm's namespace (a guest path in a guest, wherever the store lives).
  */
 import { NotImplementedError, VfsError } from './errors.ts';
-import type { FsSync } from './fs-sync.ts';
+import type { FsSync, OpenFile } from './fs-sync.ts';
 import { type AskedPath, dirnameNormalized, normalizeAbsolute, splitSlashArray } from './path.ts';
 import { isSocketTarget, socketStat, socketTarget } from './socket-file.ts';
 import { type FsStat, LINK_HOPS, PERMISSION_BITS } from './stat-metadata.ts';
@@ -563,6 +563,10 @@ export class LinkResolvingFsSync implements FsSync {
     return (link) => {
       if (this.statSyncOrNull(link) === null) throw new VfsError('ENOENT', path);
     };
+  }
+
+  openFileSync(path: string): OpenFile {
+    return this.#one(path, (p) => this.store.openFileSync(p));
   }
 
   /** `call`, or what the path socket it met answers itself. */

@@ -20,6 +20,11 @@ class LaterStore extends MemoryFsSync {
       this.waits.push({ resolve, reject });
     }) as unknown as undefined;
   }
+  override openFileSync(...args: Parameters<MemoryFsSync['openFileSync']>) {
+    const file = super.openFileSync(...args);
+    file.syncFile = () => this.syncFile();
+    return file;
+  }
 }
 
 const previous = readActiveNodeProcessBootstrap();

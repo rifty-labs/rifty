@@ -38,6 +38,7 @@ import { rewriteScript } from '../module-loader/script-rewrite.ts';
 import { sameRealmChild } from './child_process-child.ts';
 import { type SameRealmParent, inProcess } from './child_process-owner.ts';
 import { Console } from './console.ts';
+import { closeFdsOf } from './fs-fd.ts';
 import { completeSubmittedIo } from './fs-io-submitted.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { cpuUsage } from './loud-members.ts';
@@ -381,6 +382,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         a.stdinPipe.detach();
         // A signal cancels pending turns. A normal exit already joined them.
         if (submitted.size) completeSubmittedIo(childProcess);
+        closeFdsOf(sameRealmCallbacks(childProcess) as object);
         stop();
         timers.retire();
         closeStreams();

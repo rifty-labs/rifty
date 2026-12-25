@@ -18,6 +18,7 @@ export function followingOwnerAuthority(
     get treeRevision() {
       return authority.treeRevision;
     },
+    openFileSync: (path) => view.openFileSync(path),
     existsSync: (path) => view.existsSync(path),
     readFileBytesSync: (path) => view.readFileBytesSync(path),
     readFileRangeSync: (path, position, length) => view.readFileRangeSync(path, position, length),

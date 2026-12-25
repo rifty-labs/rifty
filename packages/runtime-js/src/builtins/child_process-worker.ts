@@ -5,8 +5,7 @@ import type { NodeIpcSerialization } from '../internal/node-ipc-serialization.ts
 import type { ChildCommandStdinReader } from './child_process-commands.ts';
 import type { ChildTerminal } from './child_process-terminal.ts';
 import { writeBytesAt } from './fs-fd-sync.ts';
-import { type FdRecord, fdTable } from './fs-fd.ts';
-import { syncMirror } from './fs-sync-mirror.ts';
+import { type FdRecord, fdTable, letGo, onHeldFile } from './fs-fd.ts';
 import {
   type NodeEntryTerminalBootstrap,
   readNodeEntryBootstrapIfPresent,
@@ -44,6 +43,8 @@ export interface WritableTarget {
   readonly isFile?: boolean;
   write(chunk: unknown): unknown;
   end?(): unknown;
+  /** Keeps it open for a child, whoever else closes it; returns the release. */
+  hold?(): () => void;
 }
 
 export type SpawnStdioEntry = string | number | ReadableSource | WritableTarget | null | undefined;
@@ -350,8 +351,13 @@ function output(
 
 /** A `fs.WriteStream` as a child's: its open file, at its offset, also when this program is dead. */
 function sharedFile(file: FdRecord): WritableTarget {
-  const files = syncMirror();
-  return { write: (chunk) => writeBytesAt(file, chunk as Uint8Array, null, files) };
+  return {
+    write: (chunk) => writeBytesAt(file, chunk as Uint8Array, null, onHeldFile),
+    hold() {
+      file.holders++;
+      return () => letGo(file);
+    },
+  };
 }
 
 function missingForkIpc(): never {
@@ -522,8 +528,14 @@ function forwardStdin(source: ReadableSource | undefined, handle: StdioHandle): 
 
 export function forwardWorkerStdio(handle: StdioHandle, plan: WorkerStdioPlan): void {
   if (!plan.expose[0]) forwardStdin(plan.stdin, handle);
-  if (plan.stdout) handle.once('close', forward(handle.stdout(), plan.stdout, false));
-  if (plan.stderr) handle.once('close', forward(handle.stderr(), plan.stderr, false));
+  for (const [source, target] of [
+    [handle.stdout, plan.stdout],
+    [handle.stderr, plan.stderr],
+  ] as const) {
+    if (!target) continue;
+    handle.once('close', forward(source.call(handle), target, false));
+    if (target.hold) handle.once('close', target.hold());
+  }
 }
 
 /**

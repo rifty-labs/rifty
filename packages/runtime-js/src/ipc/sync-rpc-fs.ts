@@ -4,18 +4,20 @@
  * over the kernel sync-RPC ring (`KernelSyncApi`). Reads pull raw bytes
  * (binary reply) in `FS_RPC_CHUNK` slices keyed by offset (ADR-0365, ADR-0576); writes push binary
  * chunks. All calls block the child via `Atomics.wait` (inside `call`); legal
- * only in a kernel-spawned Worker. fd-level ops stay client-side (`fs.ts`
- * fdTable) — this implements only the `FsSync` methods.
+ * only in a kernel-spawned Worker. An fd's flags and position stay client-side (`fs-fd.ts`);
+ * its file is the owner's, by handle ({@link SyncRpcFsSync.openFileSync}).
  */
 
 import { assertGuestAlive, atGuestDeath } from '@riftydev/kernel/internal';
-import type { FsSync, VfsDirent, VfsErrorCode } from '@riftydev/vfs';
+import type { FsSync, OpenFile, VfsDirent, VfsErrorCode } from '@riftydev/vfs';
 import { VfsError } from '@riftydev/vfs/internal';
 import { assertReadRange, assertWriteRange } from '@riftydev/vfs/internal';
 import { setSyncMirror } from '../builtins/fs-sync-mirror.ts';
 import {
   FS_METHODS,
   FS_RPC_CHUNK,
+  type FsFdRequest,
+  type FsOpenReply,
   type FsStatShape,
   type ReadFileHeadSource,
   decodeReadFileHead,
@@ -64,6 +66,8 @@ function restoreTransportVfsError(error: unknown): unknown {
   });
 }
 
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+
 export class SyncRpcFsSync implements FsSync, ReadFileHeadSource {
   constructor(
     private readonly call: SyncCall,
@@ -95,6 +99,30 @@ export class SyncRpcFsSync implements FsSync, ReadFileHeadSource {
     }
   }
 
+  /** Handles closed and not sent: the next `fs.open` takes them along, a close costs no exchange. */
+  private readonly closed: number[] = [];
+
+  openFileSync(path: string): OpenFile {
+    // As many as fit one request, whatever the path.
+    const closed = this.closed.splice(0, 10_000);
+    const { id, ino } = this.callFs(FS_METHODS.open, { path, closed }) as FsOpenReply;
+    const key = String(id);
+    const fd = (request: DistributiveOmit<FsFdRequest, 'id'>) =>
+      this.callFs(FS_METHODS.fd, { ...request, id });
+    return {
+      ino,
+      pathSync: () => fd({ op: 'path' }) as string | null,
+      readRangeSync: (position, length) => this.readRange(FS_METHODS.fdRead, key, position, length),
+      writeRangeSync: (data, position) => this.writeRange(FS_METHODS.fdWrite, key, data, position),
+      truncateSync: (size) => void fd({ op: 'truncate', size }),
+      statSync: () => fd({ op: 'stat' }) as FsStatShape,
+      utimes: (atimeMs, mtimeMs) => void fd({ op: 'utimes', atimeMs, mtimeMs }),
+      chmodSync: (mode) => void fd({ op: 'chmod', mode }),
+      syncFile: () => void fd({ op: 'sync' }),
+      closeSync: () => void this.closed.push(id),
+    };
+  }
+
   existsSync(path: string): boolean {
     return this.callFsBinary(FS_METHODS.exists, encodeFsPathRequest(path)) as boolean;
   }
@@ -118,12 +146,9 @@ export class SyncRpcFsSync implements FsSync, ReadFileHeadSource {
     return this.callFsBinary(FS_METHODS.readFileHead, encodeFsPathRequest(path)) as Uint8Array;
   }
 
-  /** One `fs.readChunk` exchange: one owner store call, ≤ `length` bytes. */
-  private readPiece(path: string, offset: number, length: number): Uint8Array {
-    const piece = this.callFsBinary(
-      FS_METHODS.readChunk,
-      encodeFsReadRangeRequest(path, offset, length),
-    );
+  /** One `fs.readChunk`/`fs.fdRead` exchange: one owner store call, ≤ `length` bytes. */
+  private readPiece(method: string, path: string, offset: number, length: number): Uint8Array {
+    const piece = this.callFsBinary(method, encodeFsReadRangeRequest(path, offset, length));
     if (!(piece instanceof Uint8Array)) {
       throw new TypeError(`sync-rpc-fs: range reply for ${path} must be a Uint8Array`);
     }
@@ -140,13 +165,17 @@ export class SyncRpcFsSync implements FsSync, ReadFileHeadSource {
    * each the file at its exchange (a concurrent write may land between them).
    */
   readFileRangeSync(path: string, position: number, length: number): Uint8Array {
+    return this.readRange(FS_METHODS.readChunk, path, position, length);
+  }
+
+  private readRange(method: string, path: string, position: number, length: number): Uint8Array {
     assertReadRange(position, length);
-    if (length <= FS_RPC_CHUNK) return this.readPiece(path, position, length);
+    if (length <= FS_RPC_CHUNK) return this.readPiece(method, path, position, length);
     const pieces: Uint8Array[] = [];
     let got = 0;
     while (got < length) {
       const want = Math.min(FS_RPC_CHUNK, length - got);
-      const piece = this.readPiece(path, position + got, want);
+      const piece = this.readPiece(method, path, position + got, want);
       pieces.push(piece);
       got += piece.length;
       if (piece.length < want) break;
@@ -169,7 +198,7 @@ export class SyncRpcFsSync implements FsSync, ReadFileHeadSource {
     let offset = firstChunk.length;
     while (offset < size) {
       const requested = Math.min(FS_RPC_CHUNK, size - offset);
-      const chunk = this.readPiece(path, offset, requested);
+      const chunk = this.readPiece(FS_METHODS.readChunk, path, offset, requested);
       // Empty chunk before the admitted size means the owner store shrank mid-read
       // (snapshot inconsistent). ADR-0150 forbids silent truncation — fail loud
       // rather than hand the caller a partial file presented as the whole thing.
@@ -206,16 +235,22 @@ export class SyncRpcFsSync implements FsSync, ReadFileHeadSource {
    * as an append: another realm's append between them lands between them, never under a later piece.
    */
   writeFileRangeSync(path: string, data: Uint8Array, position: number | null): number {
+    return this.writeRange(FS_METHODS.writeRange, path, data, position);
+  }
+
+  private writeRange(
+    method: string,
+    path: string,
+    data: Uint8Array,
+    position: number | null,
+  ): number {
     assertWriteRange(position);
     let at = position;
     let end = 0;
     let offset = 0;
     do {
       const piece = data.subarray(offset, offset + FS_RPC_CHUNK);
-      const reply = this.callFsBinary(
-        FS_METHODS.writeRange,
-        encodeFsWriteRangeRequest(path, piece, at),
-      );
+      const reply = this.callFsBinary(method, encodeFsWriteRangeRequest(path, piece, at));
       if (typeof reply !== 'number') {
         throw new TypeError(`sync-rpc-fs: range write reply for ${path} must be a number`);
       }
