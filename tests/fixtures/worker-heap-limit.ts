@@ -3,17 +3,17 @@ import { type Page, expect } from '@playwright/test';
 
 export const HEAP_FIELDS = `
 const stats = require('node:v8').getHeapStatistics();
-for (const copy of [() => ({ ...stats }), () => JSON.stringify(stats)]) {
-  try { copy(); throw Error('expected an unavailable field'); }
-  catch (error) {
-    const first = typeof performance.memory === 'undefined' ? 'total_heap_size' : 'total_heap_size_executable';
-    if (error.name !== 'NotImplementedError' || error.feature !== 'v8.getHeapStatistics.' + first) throw error;
-  }
-}
 const fields = Object.keys(stats).map(key => {
   try { return [key, stats[key]]; }
   catch (error) { return [key, error.name, error.feature]; }
 });
+const [first] = fields.find(field => field.length === 3);
+for (const copy of [() => ({ ...stats }), () => JSON.stringify(stats)]) {
+  try { copy(); throw Error('expected an unavailable field'); }
+  catch (error) {
+    if (error.name !== 'NotImplementedError' || error.feature !== 'v8.getHeapStatistics.' + first) throw error;
+  }
+}
 module.exports = fields;
 `;
 
@@ -43,19 +43,20 @@ export async function pageLimit(
   return limit;
 }
 
-export function expectedFields(limit: number | undefined, realm: 'page' | 'worker') {
+/** `heap`: the realm reads heap sizes too (a page its own, a cross-origin isolated page's Worker the tab's). */
+export function expectedFields(limit: number | undefined, heap: boolean) {
   return Object.keys(getHeapStatistics()).map((key) => {
     if (limit !== undefined) {
       if (key === 'heap_size_limit') return [key, limit];
-      if (realm === 'page' && (key === 'total_heap_size' || key === 'used_heap_size'))
+      if (heap && (key === 'total_heap_size' || key === 'used_heap_size'))
         return [key, expect.any(Number)];
     }
     return [key, 'NotImplementedError', `v8.getHeapStatistics.${key}`];
   });
 }
 
-export function expectWorkerHeaps(output: string, limit: number | undefined): void {
-  const fields = expectedFields(limit, 'worker');
+export function expectWorkerHeaps(output: string, limit: number | undefined, heap: boolean): void {
+  const fields = expectedFields(limit, heap);
   expect(
     output
       .trim()

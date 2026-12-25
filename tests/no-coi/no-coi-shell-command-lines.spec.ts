@@ -34,10 +34,21 @@ const LINES = [
   'fd-group',
   'status-in-list',
   'subshell-cwd',
+  'compound-if-multiline',
+  'for-subshell',
+  'while-read-heredoc',
+  'set-e-status',
+  'set-u',
+  'export-substitution',
+  'for-exit',
+  'function-return',
+  'source-file',
+  'xtrace',
 ];
 const GAPS: ReadonlyArray<readonly [id: string, feature: string]> = [
-  ['compound-if-multiline', 'shell.builtin'],
-  ['compound-for', 'shell.compound-command'],
+  ['gap-command-builtin', 'shell.builtin'],
+  ['gap-verbose', 'shell.builtin-option'],
+  ['compound-double-bracket', 'shell.compound-command'],
 ];
 
 function pick(id: string): (typeof fixture.cases)[number] {

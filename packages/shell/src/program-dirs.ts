@@ -6,9 +6,12 @@ const PROGRAM_DIRS = new Set(['/bin', '/usr/bin']);
 /** Directories of this machine that hold its programs, whether or not the file system has them. */
 const MACHINE_DIRS = new Set(['/bin', '/usr', '/usr/bin', '/usr/local', '/usr/local/bin']);
 
-/** Whether `dir` holds program `name`: `node` also in its install dir `/usr/local/bin`, alone there. */
+/** Node's install puts these in `/usr/local/bin`. */
+const NODE_INSTALL = new Set(['node', 'npm', 'npx']);
+
+/** Whether `dir` holds program `name`: Node's own also in their install dir, alone there. */
 export function isProgramDir(dir: string, name: string): boolean {
-  return PROGRAM_DIRS.has(dir) || (dir === '/usr/local/bin' && name === 'node');
+  return PROGRAM_DIRS.has(dir) || (dir === '/usr/local/bin' && NODE_INSTALL.has(name));
 }
 
 /** `/usr/bin/cat` → `cat`: the program name an absolute path in a program dir names. */
@@ -75,7 +78,7 @@ export function physicalCwd(fs: FsSync, cwd: string): string {
   return dir.kind === 'dir' ? dir.path : cwd;
 }
 
-function lstat(fs: FsSync, path: string): FsStat | undefined {
+export function lstat(fs: FsSync, path: string): FsStat | undefined {
   try {
     return fs.lstatSync(path);
   } catch (error) {

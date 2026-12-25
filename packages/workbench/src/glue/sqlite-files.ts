@@ -1,14 +1,9 @@
-import { type KernelSyncApi, getKernelDispatcher } from '@riftydev/kernel';
+import type { KernelSyncApi } from '@riftydev/kernel';
 import { setSqliteFileHost } from '@riftydev/net/sqlite/engine';
-import { FS_METHODS } from '@riftydev/runtime-js/internal';
 import { syncMirror } from '@riftydev/vfs/internal';
 import { linkView } from '@riftydev/vfs/internal';
 import { createGuestLayout } from '../workers/guest-layout.ts';
 import { sqliteControl } from './sqlite-owner.ts';
-
-// Upstream file relays: the child holding the lock may do any file work before it commits. No
-// spawn, guest callbacks or SQLite execution in this realm while SQLite's busy handler is on stack.
-const relays = new Set<string>(['sqlite.file', ...Object.values(FS_METHODS)]);
 
 export function installSqliteFiles(
   call: KernelSyncApi['call'],
@@ -23,19 +18,11 @@ export function installSqliteFiles(
       : undefined;
   const fs = syncMirror();
   const links = linkView(fs);
-  const control = sqliteControl(call, undefined, layout);
+  const control = sqliteControl(call, layout);
   const pause = new Int32Array(new SharedArrayBuffer(4));
-  const dispatcher = getKernelDispatcher();
   setSqliteFileHost({
     sleep(us) {
-      const end = performance.now() + us / 1000;
-      while (dispatcher.getAttachmentCount() > 0) {
-        dispatcher.pumpAttached(relays, end);
-        const left = end - performance.now();
-        if (left <= 0) return;
-        Atomics.wait(pause, 0, 0, Math.min(1, left));
-      }
-      Atomics.wait(pause, 0, 0, Math.max(0, end - performance.now()));
+      Atomics.wait(pause, 0, 0, us / 1000);
     },
     fs,
     canonical: (path) =>

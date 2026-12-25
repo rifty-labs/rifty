@@ -7,6 +7,8 @@ export {
 export {
   assertProjectCommand,
   installNoCoiChildFsOwner,
+  noCoiCaller,
+  noCoiNpmFallback,
   noCoiNpmImageUrl,
   noCoiSandboxId,
   NO_COI_CHILD_NAME,
@@ -35,6 +37,7 @@ export {
   terminateNodeProcess,
 } from '../builtins/process-lifecycle-events.ts';
 export {
+  exitNodeProcessAfterJobs,
   handleRealmUncaughtError,
   handleRealmUnhandledRejection,
 } from './event-loop-keepalive.ts';
@@ -111,7 +114,6 @@ export {
   wrapMethod,
 } from '../builtins/host-async-hold.ts';
 export { bindNodeAborted } from '../builtins/util-aborted.ts';
-export { endExecSyncInput } from '../ipc/recursive-runner.ts';
 export { ownForwardedStdin } from '../builtins/process-stdin-inherit.ts';
 export {
   installInputStream,
@@ -139,6 +141,10 @@ export {
   encodeEsmStorePut,
 } from '../module-loader/esm-transform-store.ts';
 export { installRealmFunction } from '../module-loader/realm-function.ts';
+// The loader's analysis of a template file, computed by the isolate host's template build (ADR-0572
+// Corrections 2026-12-21).
+export { type ModuleAnalysis, analyzeModule } from '../module-loader/module-analysis.ts';
+export type { ModuleAnalysisLookup } from '../module-loader/resolved-module-read.ts';
 export {
   installChildCommandExecutor,
   lookupChildCommand,
@@ -165,6 +171,7 @@ export {
 export {
   NODE_REPL_GAP,
   classifyNodeInvocation,
+  nodeInfoText,
   nodeEvalEntryOptions,
 } from '../node-cli-invocation.ts';
 export { RIFTY_ACCOUNT, RIFTY_LOGIN_ENV, RIFTY_TERMINAL_ENV } from '../builtins/account.ts';

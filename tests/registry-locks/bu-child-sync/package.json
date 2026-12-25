@@ -1,0 +1,8 @@
+{
+  "name": "bu-child-sync",
+  "private": true,
+  "dependencies": {
+    "husky": "9.1.7",
+    "shelljs": "0.10.0"
+  }
+}

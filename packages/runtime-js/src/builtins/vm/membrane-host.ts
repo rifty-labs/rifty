@@ -4,9 +4,9 @@
  * the loader, the page's too, and moves what both import into the page's eager code.
  */
 
-import { primordials } from '@riftydev/io';
+import { NotImplementedError, primordials } from '@riftydev/io';
 import { proxyIdentity, runtimeProxy } from '../../internal/proxy-identity.ts';
 
-export const membraneHost = { primordials, proxyIdentity, runtimeProxy };
+export const membraneHost = { NotImplementedError, primordials, proxyIdentity, runtimeProxy };
 
 export type MembraneHost = typeof membraneHost;

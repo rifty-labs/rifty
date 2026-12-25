@@ -1,0 +1,1 @@
+- `toolchain.npmImageMode: 'fallback'`: the original npm answers only the commands the default client does not have, and its image is fetched by the first of them. Programs of a sandbox find `npm` on `PATH`.

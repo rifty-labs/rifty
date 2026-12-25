@@ -87,8 +87,16 @@ describe('zlib.wasm', () => {
     expect(zlib.crc32(input)).toBe(native.crc32(input));
   });
 
-  // unenv 2 (Nitro) in a browser bundle: a `process` whose getBuiltinModule() answers undefined.
-  it("a bundler's process without Node's fs leaves the read to the request", async () => {
+  it.each([
+    // unenv 2 (Nitro) in a browser bundle.
+    ["a bundler's process", async () => ({ env: {}, getBuiltinModule: () => undefined })],
+    // A second copy of rifty loaded by a program: that process's `fs` is the program's.
+    [
+      'a rifty process',
+      async () => new (await import('../../src/builtins/process.ts')).NodeProcess(),
+    ],
+  ])("%s has no Node's fs: the read is left to the request", async (_name, foreignProcess) => {
+    const process = await foreignProcess();
     vi.resetModules();
     const bytes = readFileSync(FILE);
     const requested: string[] = [];
@@ -104,7 +112,7 @@ describe('zlib.wasm', () => {
       }
     }
     vi.stubGlobal('XMLHttpRequest', BrowserRequest);
-    vi.stubGlobal('process', { env: {}, getBuiltinModule: () => undefined });
+    vi.stubGlobal('process', process);
     const importing = import('../../src/internal/asset-file.ts');
     const { loadAsset } = await importing.finally(() => vi.unstubAllGlobals());
     const url = 'https://rifty.test/zlib.wasm';

@@ -1,6 +1,6 @@
 /**
  * Node's `makeNodeErrorWithCode` (`ERR_INVALID_ARG_TYPE`) and `internal/validators` members the
- * generated Node-source modules read (url-legacy, path-node; ADR-0574).
+ * generated Node-source modules read (url-legacy, path-node, node-glob; ADR-0574).
  */
 import { kIsNodeError } from '@riftydev/io/errors';
 import { invalidArgTypeMessage } from './node-received.ts';
@@ -9,6 +9,7 @@ const objectCreate = Object.create;
 const objectAssign = Object.assign;
 const reflectDefineProperty = Reflect.defineProperty;
 const reflectDeleteProperty = Reflect.deleteProperty;
+const { isArray } = Array;
 
 /**
  * Node's `makeNodeErrorWithCode` shape: own `code`, `constructor` → the base, the realm's
@@ -64,7 +65,14 @@ export const validators = {
   },
   /** Node's `validateObject` with its default options. */
   validateObject(value: unknown, name: string): void {
-    if (value === null || Array.isArray(value) || typeof value !== 'object')
+    if (value === null || isArray(value) || typeof value !== 'object')
       throw new ERR_INVALID_ARG_TYPE(name, 'Object', value);
+  },
+  validateBoolean(value: unknown, name: string): void {
+    if (typeof value !== 'boolean') throw new ERR_INVALID_ARG_TYPE(name, 'boolean', value);
+  },
+  validateStringArray(value: unknown, name: string): void {
+    if (!isArray(value)) throw new ERR_INVALID_ARG_TYPE(name, 'Array', value);
+    for (let i = 0; i < value.length; i++) validators.validateString(value[i], `${name}[${i}]`);
   },
 };

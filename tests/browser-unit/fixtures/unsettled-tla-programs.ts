@@ -159,9 +159,7 @@ console.log(text);`,
     },
     argv: ['main.mjs'],
   },
-  // Declared (backlog runtime-js/esm-tla-marker-columns): the site marker adds no line; the
-  // await's line, its operand's end line and a `for await`'s closing line report columns further
-  // right; any other line is main's. no-COI marks no site.
+  // Every column is Node's (ADR-0636); the lines are `backlog/runtime-js/esm-stack-positions`'.
   {
     name: 'tla-frame-await-line',
     files: {

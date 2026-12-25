@@ -8,13 +8,8 @@ import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { FsSync } from '@riftydev/vfs';
 import { DASH_SH_BUILTINS, SHELL_RUN_PROGRAM_NAMES } from './command-names.ts';
 import { programDirName, reach } from './program-dirs.ts';
-import {
-  type Command,
-  type Program,
-  type Word,
-  literalText,
-  parseScript,
-} from './script-syntax.ts';
+import { parseScript } from './script-syntax.ts';
+import { type Command, type Program, type Word, literalText } from './script-tree.ts';
 import { parseShInvocation } from './sh-invocation.ts';
 import type { StdinReader, Writer } from './types.ts';
 
@@ -124,10 +119,8 @@ export function checkCommand(name: string, args: Words, use: Use, reached: boole
     );
 }
 
-/** `exec node` without options, `exec sh` on a file; `name`: the target's name (spelled, then as reached). */
+/** `exec node …` is the host's to read, `exec sh` on a file; `name`: the target's name (spelled, then as reached). */
 export function checkExecForm(name: string, rest: Words, args: Words): void {
-  if (name === 'node' && rest[0]?.startsWith('-'))
-    throw new NotImplementedError('child_process.sh.exec-node-option', show('exec', args));
   if (name === 'sh' && parseShInvocation(rest).kind !== 'file') gap('exec', show('exec', args));
 }
 

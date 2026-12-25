@@ -115,7 +115,13 @@ export interface Sandbox {
  * `stack` is its first line — no frame or path of this process reaches the model.
  */
 function bare(error: unknown): unknown {
-  if (error instanceof Error) error.stack = `${error.name}: ${error.message}`;
+  // Defined, not assigned: a template's decode thread hands errors with a read-only `stack`.
+  if (error instanceof Error)
+    Object.defineProperty(error, 'stack', {
+      value: `${error.name}: ${error.message}`,
+      writable: true,
+      configurable: true,
+    });
   return error;
 }
 

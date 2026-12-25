@@ -113,10 +113,13 @@ describe('Shell runs a file by its #! line', () => {
     const shell = new Shell({ cwd: '/p', fileSystem, execBin, execSh: sh.execBin });
     for (const line of ['./plain a', './sh a']) expect((await shell.run(line)).exitCode).toBe(0);
     expect(sh.calls).toEqual(['./plain a', './sh a']);
-    expect(await new Shell({ cwd: '/p', fileSystem, execBin }).run('./sh')).toMatchObject({
-      exitCode: 1,
-      stderr: expect.stringContaining('shell.script.host'),
-    });
+    const without = new Shell({ cwd: '/p', fileSystem, execBin });
+    for (const line of ['./sh', 'sh sh'])
+      expect(await without.run(line)).toMatchObject({
+        exitCode: 1,
+        stderr: expect.stringContaining('shell.script.host'),
+      });
+    expect(await without.run(`sh -c 'echo "$0 $1"' _ a`)).toMatchObject({ stdout: '_ a\n' });
     expect(calls).toEqual([]);
   });
 
@@ -415,7 +418,7 @@ describe('child_process lookup (execvp)', () => {
       kind: 'sh',
       argv: ['script.sh', 'a'],
     });
-    for (const args of [['-c', 'echo $0', 'name'], [], ['-x', 'script.sh']]) {
+    for (const args of [['-vc', 'echo $0', 'name'], [], ['-x', 'script.sh']]) {
       const lookup = commands.lookup('sh', args, at());
       expect(lookup.kind === 'refusal' && lookup.error.message).toMatch(
         /child_process\.sh\.invocation/,

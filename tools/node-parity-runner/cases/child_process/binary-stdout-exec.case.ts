@@ -12,23 +12,21 @@
  * Pre-fix rifty mangles the non-UTF-8 child stdout to U+FFFD before framing, so
  * it emits the hex of [0xef,0xbf,0xbd,0xef,0xbf,0xbd,0x00] = `efbfbdefbfbd00`.
  */
-import type { ParityCase } from '../../src/types.ts';
+import { syncChildCase } from '../../src/sync-child-case.ts';
 
-const c: ParityCase = {
-  setup: {
-    files: {
-      'bin.js': 'process.stdout.write(Buffer.from([0xff, 0xfe, 0x00]));',
-    },
-  },
-  code: `
+export default syncChildCase(
+  `
     const { execSync } = require('node:child_process');
     const out = execSync('node bin.js');
     console.log(out.toString('hex'));
   `,
-  expected: 'fffe00',
-  // execSync is SAB-only by design; this mode wires the real v2 binary-frame
-  // round-trip so the rifty side returns byte-exact stdout (ADR-0084 #23).
-  kind: 'exec-sync',
-};
-
-export default c;
+  {
+    setup: {
+      files: {
+        'bin.js': 'process.stdout.write(Buffer.from([0xff, 0xfe, 0x00]));',
+      },
+    },
+    expected: 'fffe00',
+    expectedPhysicalWorkers: 2,
+  },
+);

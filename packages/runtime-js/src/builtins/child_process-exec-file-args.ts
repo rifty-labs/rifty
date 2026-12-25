@@ -1,12 +1,13 @@
 /** `execFile` argument normalization and validation, in Node's order and error shapes. */
 
-import { NotImplementedError } from '@riftydev/io';
 import type { NodeIpcSerialization } from '../internal/node-ipc-serialization.ts';
+import { invalidArgType } from '../internal/node-received.ts';
+import { validateChildArgv0 } from './child_process-options.ts';
 import type { BufferedExecutionCallback } from './child_process-output.ts';
 import type { SpawnStdio } from './child_process-worker.ts';
 
 export interface SpawnOptions {
-  cwd?: string;
+  cwd?: string | URL | Uint8Array;
   env?: Record<string, string>;
   stdio?: SpawnStdio;
   silent?: boolean;
@@ -17,21 +18,24 @@ export interface SpawnOptions {
   timeout?: number;
   killSignal?: number | string;
   signal?: AbortSignal;
+  gid?: number;
+  uid?: number;
   /** Internal flag set by `fork()` to enable IPC. */
   __fork?: boolean;
   /** Internal: fork's compiled startup tokens (ADR-0449). */
   __execArgv?: readonly string[];
 }
 
+/** Options past `normalizeSpawnCall`. */
+export type StartOptions = Omit<SpawnOptions, 'cwd'> & { cwd?: string };
+
 export interface ExecOptions extends SpawnOptions {
+  argv0?: string;
   encoding?: string | null;
   maxBuffer?: number;
 }
 
 export interface ExecFileOptions extends ExecOptions {
-  argv0?: string;
-  gid?: number;
-  uid?: number;
   windowsHide?: boolean;
   windowsVerbatimArguments?: boolean;
 }
@@ -60,7 +64,7 @@ export function normalizeExecFileArguments(
     resolvedCallback = argsOrOptions;
   } else if (argsOrOptions !== null && argsOrOptions !== undefined) {
     if (typeof argsOrOptions !== 'object') {
-      throw nodeExecFileTypeError('args', 'object', argsOrOptions);
+      throw invalidArgType('"args" argument', 'of type object', argsOrOptions);
     }
     validateExecFileOptions(argsOrOptions);
     options = argsOrOptions;
@@ -77,54 +81,22 @@ export function normalizeExecFileArguments(
 
   if (resolvedCallback !== null && resolvedCallback !== undefined) {
     if (typeof resolvedCallback !== 'function') {
-      throw nodeExecFileTypeError('callback', 'function', resolvedCallback);
+      throw invalidArgType('"callback" argument', 'of type function', resolvedCallback);
     }
   }
+  // As Node: checked here; `execFile` never hands it to `spawn`.
+  validateChildArgv0(options);
   return { args, options, callback: resolvedCallback };
 }
 
 export function validateExecFileOptions(value: unknown): asserts value is ExecFileOptions {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw nodeExecFileTypeError('options', 'object', value);
-  }
-}
-
-export function validateExecFileString(value: unknown, name: string): asserts value is string {
-  if (typeof value !== 'string') throw nodeExecFileTypeError(name, 'string', value);
-  if (value.includes('\0')) {
-    throw Object.assign(
-      new TypeError(`The argument '${name}' must be a string without null bytes`),
-      {
-        code: 'ERR_INVALID_ARG_VALUE',
-      },
-    );
+    throw invalidArgType('"options" argument', 'of type object', value);
   }
 }
 
 export function validateExecFilePlatformOptions(options: ExecFileOptions): void {
-  if (options.cwd !== undefined && options.cwd !== null && typeof options.cwd !== 'string') {
-    throw nodeExecFileTypeError('options.cwd', 'string', options.cwd);
-  }
   if (options.env !== undefined && options.env !== null && typeof options.env !== 'object') {
-    throw nodeExecFileTypeError('options.env', 'object', options.env);
+    throw invalidArgType('"options.env" property', 'of type object', options.env);
   }
-  for (const [name, value] of [
-    ['argv0', options.argv0],
-    ['gid', options.gid],
-    ['uid', options.uid],
-  ] as const) {
-    if (value != null) throw new NotImplementedError(`child_process.execFile.${name}`);
-  }
-  if (options.signal === null) {
-    throw nodeExecFileTypeError('options.signal', 'AbortSignal', options.signal);
-  }
-}
-
-export function nodeExecFileTypeError(name: string, expected: string, value: unknown): TypeError {
-  return Object.assign(
-    new TypeError(
-      `The "${name}" argument must be of type ${expected}. Received type ${typeof value}`,
-    ),
-    { code: 'ERR_INVALID_ARG_TYPE' },
-  );
 }

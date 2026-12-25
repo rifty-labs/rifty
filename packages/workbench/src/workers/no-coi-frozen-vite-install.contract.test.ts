@@ -150,7 +150,7 @@ async function applied(profile: 'replay' | 'frozen') {
 }
 
 function npm(...specs: string[]) {
-  const parsed = parseNpmInstallRequest(specs);
+  const parsed = parseNpmInstallRequest(specs, 'install');
   if (parsed.status !== 'ready') throw new Error(parsed.message);
   const context = {
     cwd: '/project',
@@ -189,7 +189,7 @@ async function noCoiTerminal(fs: MemoryFsSync, vfs: SyncMirrorVfs, command: stri
         else stderr += chunk;
       },
       async install(args, context) {
-        const parsed = parseNpmInstallRequest(args);
+        const parsed = parseNpmInstallRequest(args, 'install');
         if (parsed.status !== 'ready') throw new Error(parsed.message);
         await installToolchainPackages({ cwd: context.cwd, registryUrl }, vfs, {
           request: parsed.request,
@@ -260,10 +260,12 @@ describe('Vite 7.3.6 after a frozen snapshot on a cold cache, registry reachable
         SUBSTITUTE_URL,
       ]);
       expect(fs.existsSync('/project/node_modules/esbuild/package.json')).toBe(true);
-      // The named package is a request (live admission, ADR-0361): its one packument; replay reads none.
-      expect(packuments(requests)).toEqual([
-        `${registryUrl}/${specs[0] === 'esbuild' ? 'esbuild-wasm' : 'ms'}`,
-      ]);
+      // The named package is a request (live admission, ADR-0361): its packument and its substitute's; replay reads none.
+      expect(packuments(requests)).toEqual(
+        (specs[0] === 'esbuild' ? ['esbuild', 'esbuild-wasm'] : ['ms']).map(
+          (name) => `${registryUrl}/${name}`,
+        ),
+      );
     },
     60_000,
   );

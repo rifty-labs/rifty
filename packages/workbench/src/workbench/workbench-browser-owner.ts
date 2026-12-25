@@ -72,7 +72,10 @@ import {
   type ProjectTerminalSnapshot,
   createProjectTerminal,
 } from './project-terminal.ts';
-import { proveRiftyServiceWorkerControl } from './service-worker-control.ts';
+import {
+  probeControlledPreview,
+  proveRiftyServiceWorkerControl,
+} from './service-worker-control.ts';
 import {
   type BrowserOwnerDependencies,
   browserDependencies,
@@ -527,7 +530,7 @@ export function startBrowserWorkspaceOwner(
     packageAcquisition: input.packageAcquisition,
     storage: input.storage,
     ...(legacyWorkspacePrefix === undefined ? {} : { legacyWorkspacePrefix }),
-    ...(npmImageUrl && { npmImageUrl }),
+    ...(npmImageUrl && { npmImageUrl, npmImageMode: input.npmImageMode }),
     ...(input.maxCpus && { maxCpus: input.maxCpus }),
     ...(publicProjectRoot === undefined ? {} : { publicProjectRoot }),
     ...(playgroundUrlContext === undefined ? {} : { playgroundUrlContext }),
@@ -835,13 +838,8 @@ export function startBrowserWorkspaceOwner(
         // Mounted, SW-proven routes add HTTP proof and share retirement's route barrier.
         mountRoute: () => () => {},
         proveServiceWorkerControl: () => transport.previews.settleRoutes(),
-        probe: async (url, signal) => {
-          const response = await dependencies.fetch(url, {
-            cache: 'no-store',
-            signal,
-          });
-          return { ok: response.ok, status: response.status };
-        },
+        probe: (url, signal) =>
+          probeControlledPreview(dependencies, deployment.previewPrefix, url, signal),
       });
 
     const closeOwner = async (): Promise<void> => {
@@ -901,7 +899,8 @@ export function startBrowserWorkspaceOwner(
       const content = await transport.content.ready;
       const { packageFailure } = opened;
       // ADR-0635: `run()` repeats, visibly in its terminal, the install the open could not do.
-      const installFirst = !!npmImageUrl || packageFailure !== undefined;
+      const installFirst =
+        (!!npmImageUrl && input.npmImageMode !== 'fallback') || packageFailure !== undefined;
       const session = createBrowserProject<TReady>(
         transport,
         definition,

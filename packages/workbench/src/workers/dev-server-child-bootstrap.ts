@@ -12,19 +12,24 @@
  * source), never globalThis.process.env.
  */
 import { registerBuiltins } from '@riftydev/io';
-import { getKernelDispatcher, readKernelProcessSpec, readKernelSyncApi } from '@riftydev/kernel';
+import { globalProcessManager, readKernelProcessSpec, readKernelSyncApi } from '@riftydev/kernel';
 import { netBuiltins } from '@riftydev/net/internal/builtins';
 import { sqliteBuiltins } from '@riftydev/net/internal/sqlite-builtins';
 import {
   applyNodeProcessTerminalBootstrap,
   setProcessCwd,
 } from '@riftydev/runtime-js/builtins/process';
-import { installConsole, installRemoteSyncFs } from '@riftydev/runtime-js/internal';
+import {
+  installChildCommandExecutor,
+  installConsole,
+  installRemoteSyncFs,
+} from '@riftydev/runtime-js/internal';
+import { createShellChildCommands } from '@riftydev/shell/child-commands';
 import { syncMirror } from '@riftydev/vfs/internal';
 import { setSyncMirror } from '@riftydev/vfs/internal';
-import { installOwnerSyncRuntimeHandlers } from '../glue/owner-sync-runtime-handlers.ts';
+import { npmCommands } from '../glue/npm-entry.ts';
 import { installSqliteFiles } from '../glue/sqlite-files.ts';
-import { installSqliteRelay, sqliteCall } from '../glue/sqlite-owner.ts';
+import { sqliteCall } from '../glue/sqlite-owner.ts';
 import { installSqliteWasmSyncProvider } from '../glue/sqlite-wasm-provider.ts';
 import { bootDevServer } from './dev-server-boot.ts';
 import { readDevServerChildConfig } from './dev-server-child-config.ts';
@@ -50,7 +55,12 @@ async function bootstrapDevServerChild(): Promise<void> {
   applyNodeProcessTerminalBootstrap(globalThis.process, c.terminal);
   globalThis.process.env = env;
 
-  installNodeWorkerRuntimeConfig(c.nodeWorkerRuntime);
+  installNodeWorkerRuntimeConfig(
+    c.nodeWorkerRuntime,
+    c.remoteFsRoot === undefined || c.publicRoot === undefined
+      ? undefined
+      : { remoteFsRoot: c.remoteFsRoot, publicRoot: c.publicRoot },
+  );
   // node:sqlite self-initializes at first require using the inherited asset.
   installSqliteWasmSyncProvider(c.nodeWorkerRuntime.sqliteWasmUrl);
 
@@ -70,7 +80,7 @@ async function bootstrapDevServerChild(): Promise<void> {
   const layout =
     c.remoteFsRoot === undefined || c.publicRoot === undefined
       ? undefined
-      : createGuestLayout(c.publicRoot, c.remoteFsRoot);
+      : createGuestLayout(c.publicRoot, c.remoteFsRoot, !!c.nodeWorkerRuntime.npmImageUrl);
   const remoteFs = layout ? new ProjectTerminalFsSync(ownerRemoteFs, layout) : ownerRemoteFs;
   setSyncMirror(remoteFs);
   installSqliteFiles(sqliteCall(syncApi), c.remoteFsRoot, c.publicRoot);
@@ -83,13 +93,13 @@ async function bootstrapDevServerChild(): Promise<void> {
     // The realm's view: links followed in the guest namespace (ADR-0596).
     fs: syncMirror(),
   });
-  // A node-server child may spawn nested workers whose `fs.*` sync-RPC calls
-  // land on THIS realm's dispatcher. The child has no OPFS of its own
-  // (single-writer is the owner), so register the fs handlers backed by our own
-  // remote view: the child becomes a fs RELAY that forwards a nested worker's
-  // `fs.statOrNull`/reads to the owner store.
-  installSqliteRelay(getKernelDispatcher(), sqliteCall(syncApi), layout);
-  installOwnerSyncRuntimeHandlers(getKernelDispatcher(), () => remoteFs);
+  // As a node child's realm (ADR-0595): a config or plugin's `exec('git …')`, `exec('npm …')`.
+  installChildCommandExecutor(
+    createShellChildCommands({
+      ...npmCommands(() => c.nodeWorkerRuntime),
+      signal: (pid, signal) => globalProcessManager.signal(pid, signal),
+    }),
+  );
 
   setProcessCwd(c.cfg.root);
 

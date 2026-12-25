@@ -205,12 +205,9 @@ importers:
       '@riftydev/vfs':
         specifier: workspace:*
         version: link:../vfs
-      ignore:
-        specifier: 7.0.5
-        version: 7.0.5
       isomorphic-git:
-        specifier: ^1.38.5
-        version: 1.38.5
+        specifier: ^1.45.16
+        version: 1.45.16
 
   packages/io:
     devDependencies:
@@ -420,7 +417,7 @@ importers:
         specifier: workspace:*
         version: link:../vfs
       acorn:
-        specifier: ^8.14.0
+        specifier: ^8.16.0
         version: 8.16.0
       cjs-module-lexer:
         specifier: 2.2.0
@@ -3038,6 +3035,11 @@ packages:
 
   isomorphic-git@1.38.5:
     resolution: {integrity: sha512-4HBmx1UB+SdRaQh7+zN7lvFQxc4zl7s0oIM/1+5xveu6+QrOeFfx5QDeRNpqCzFHICISEdbK7GilsTsrgE006Q==}
+    engines: {node: '>=14.17'}
+    hasBin: true
+
+  isomorphic-git@1.45.16:
+    resolution: {integrity: sha512-+GyfWVBmUmaO0Bf8xneG1NL7G1y7rFw2wmNjTZogHBMJwafZjyo0W7WiGx1JCHZG0yzEi51mYxItp9au9Q4Iew==}
     engines: {node: '>=14.17'}
     hasBin: true
 
@@ -6932,6 +6934,18 @@ snapshots:
       pify: 4.0.1
       readable-stream: 4.7.0
       sha.js: 2.4.12
+      simple-get: 4.0.1
+
+  isomorphic-git@1.45.16:
+    dependencies:
+      async-lock: 1.4.1
+      clean-git-ref: 2.0.1
+      crc-32: 1.2.2
+      diff3: 0.0.3
+      ignore: 5.3.2
+      minimisted: 2.0.1
+      pako: 1.0.11
+      pify: 4.0.1
       simple-get: 4.0.1
 
   jimp@2.3.0:

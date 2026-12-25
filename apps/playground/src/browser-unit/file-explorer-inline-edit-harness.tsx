@@ -79,6 +79,7 @@ export function mountFileExplorerInlineEditHarness(root: HTMLElement): void {
         vfs,
         mutations,
         onOpenFile: () => {},
+        onOpenLater: () => () => {},
       }),
     root,
   );

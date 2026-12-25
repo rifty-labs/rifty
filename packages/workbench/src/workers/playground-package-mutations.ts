@@ -3,6 +3,7 @@ import type { ShellCommandResult } from '@riftydev/shell';
 import type { VfsMutationIntent } from '@riftydev/vfs';
 import { normalizePath } from '@riftydev/vfs/internal';
 import { isInsideInstallTree } from '../glue/install-stamp.ts';
+import { takeLogLevel } from '../glue/npm-log.ts';
 import { parseNpmInstallRequest } from '../glue/npm-shell-command.ts';
 import { vfsMutationIntentPaths } from '../glue/package-mutation-executor.ts';
 import type { OwnerInitialInstall, OwnerNpmOperation } from './owner-package-types.ts';
@@ -19,9 +20,12 @@ function equalBytes(left: Uint8Array | null, right: Uint8Array | null): boolean 
   return left.byteLength === right.byteLength && left.every((byte, index) => byte === right[index]);
 }
 
-function bareInstall(args: readonly string[]): boolean {
+function bareInstall(typed: readonly string[]): boolean {
+  const args = takeLogLevel(typed).rest;
+  // An install a program started names its directory first.
+  if (args[0] === '--prefix') args.splice(0, 2);
   if (!['install', 'i', 'add'].includes(args[0] ?? '')) return false;
-  const parsed = parseNpmInstallRequest(args.slice(1));
+  const parsed = parseNpmInstallRequest(args.slice(1), 'install');
   return parsed.status === 'ready' && parsed.request.packageSpecs.length === 0;
 }
 

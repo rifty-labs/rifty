@@ -516,7 +516,12 @@ describe('owner preview producer admission capture', () => {
       sid: 'node-a',
       previewScope: 'scope-node-a',
     });
-    const running = executor('/workspace/server.js', [], ctx, hooks);
+    const running = executor(
+      { kind: 'program', entryPath: '/workspace/server.js', execArgv: [] },
+      [],
+      ctx,
+      hooks,
+    );
     await vi.waitFor(() => expect(child.spawn).toHaveBeenCalledOnce());
 
     const second = await replaceActorRun(actor, first);

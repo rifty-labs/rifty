@@ -39,6 +39,7 @@ export {
   type ShellHighlightSpan,
   type ShellInputValidation,
 } from './language-service.ts';
+export type { CommandProcess, JobProcess, KillOutcome, ShellProcesses } from './processes.ts';
 export type {
   CommandContext,
   ProcessExit,

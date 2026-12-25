@@ -1,0 +1,1 @@
+- The events of a `Worker` and a child process keep the `AsyncLocalStorage` store they were started in.

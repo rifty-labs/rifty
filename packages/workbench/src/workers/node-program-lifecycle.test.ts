@@ -26,6 +26,7 @@ function deps(over: Partial<NodeLifecycleDeps> = {}, reg = fakeRegistry()) {
   const d: NodeLifecycleDeps = {
     runEntry: vi.fn(async () => {}),
     listPorts: reg.listPorts,
+    portsHoldLoop: () => reg.listPorts().length > 0,
     onPortsChange: reg.onPortsChange,
     awaitDrain: vi.fn(async () => {}),
     drainFromLaunch: false,
@@ -43,7 +44,7 @@ async function settle(times = 8): Promise<void> {
 }
 
 describe('runNodeProgramLifecycle', () => {
-  // ADR-0445 rule 6: a natural exit is the runtime's own (`exitNodeProcessNaturally`:
+  // ADR-0445 rule 6: a natural exit is the runtime's own (`exitNodeProcessAfterJobs`:
   // 'exit' whatever a guest wrote to `_exiting`, then `exitCode ?? 0`), never `exit()`.
   // Status proof: browser-unit `natural-exit-code`, parity `exit-lifecycle-child`.
   it('script (no listen): drains then exits naturally', async () => {
@@ -164,6 +165,38 @@ describe('runNodeProgramLifecycle', () => {
     expect(d.postListening).not.toHaveBeenCalled();
     expect(d.exit).not.toHaveBeenCalled();
     expect(d.exitNaturally).not.toHaveBeenCalled();
+  });
+
+  it('a port answers other processes from the turn it opened in, until the turn it closed in', async () => {
+    const reg = fakeRegistry();
+    const teardown = vi.fn();
+    const { d } = deps(
+      {
+        runEntry: vi.fn(async () => {
+          await Promise.resolve();
+          reg.listen(3000);
+          expect(d.servePreview).toHaveBeenCalledWith(3000); // The program may keep its thread now.
+          reg.close(3000);
+          expect(teardown).toHaveBeenCalledOnce();
+        }),
+        servePreview: vi.fn(() => teardown),
+      },
+      reg,
+    );
+    await runNodeProgramLifecycle(d);
+    expect(d.exitNaturally).toHaveBeenCalledOnce();
+  });
+
+  it('an unref()ed server is served, and the drained process exits', async () => {
+    const teardown = vi.fn();
+    const { d } = deps(
+      { portsHoldLoop: () => false, servePreview: vi.fn(() => teardown) },
+      fakeRegistry([3000]),
+    );
+    await runNodeProgramLifecycle(d);
+    expect(d.postListening).toHaveBeenCalledWith([3000]);
+    expect(teardown).toHaveBeenCalledOnce();
+    expect(d.exitNaturally).toHaveBeenCalledOnce();
   });
 
   it('a listened server stays alive (no exit)', async () => {

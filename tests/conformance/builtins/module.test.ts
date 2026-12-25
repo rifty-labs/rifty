@@ -122,11 +122,10 @@ describe('node:module', () => {
         const M = require('node:module');
         const gap = (fn) => { try { fn(); return 'no throw'; } catch (e) { return e.name + ' ' + e.message.split(' (')[0]; } };
         module.exports = {
-          absent: ['_debug', '_findPath', 'runMain', 'findPackageJSON', 'stripTypeScriptTypes', 'SourceMap', '_readPackage', '_stat', '_pathCache', 'setSourceMapsSupport', 'getSourceMapsSupport', 'findSourceMap', 'globalPaths', '_initPaths', '_resolveLookupPaths', '_preloadModules'].filter((k) => k in M),
+          absent: ['_debug', '_findPath', 'findPackageJSON', 'stripTypeScriptTypes', 'SourceMap', '_readPackage', '_stat', '_pathCache', 'setSourceMapsSupport', 'getSourceMapsSupport', 'findSourceMap', 'globalPaths', '_initPaths', '_resolveLookupPaths'].filter((k) => k in M),
           protoAbsent: ['load', 'isPreloading'].filter((k) => k in M.prototype || k in module),
           wrap: [gap(() => { M.wrap = (s) => s; }), gap(() => { M.wrapper = []; }), gap(() => { M.wrapper[0] = ''; }), gap(() => { delete M.wrapper[0]; }), M.wrap('x')],
-          isMain: gap(() => M._load('./dep.js', module, true)),
-          format: gap(() => new M('/app/x.mjs', null)._compile('export const v = 1;', '/app/x.mjs', 'module')),
+          format: gap(() => new M('/app/x.ts', null)._compile('let v: number;', '/app/x.ts', 'commonjs-typescript')),
         };
       `,
     });
@@ -141,7 +140,6 @@ describe('node:module', () => {
         gap('wrapper'),
         '(function (exports, require, module, __filename, __dirname) { x\n});',
       ],
-      isMain: gap('_load'),
       format: gap('prototype._compile.format'),
     });
   });
@@ -256,28 +254,27 @@ describe('node:module', () => {
     ]);
   });
 
-  it('a parent whose paths search other node_modules than its own chain is a named gap', () => {
+  it('a bare request searches the paths of its parent, wherever they lead', () => {
     const loader = setup({
       '/app/node_modules/pkg/index.js': "module.exports = 'app';",
       '/other/node_modules/pkg/index.js': "module.exports = 'other';",
       '/app/main.js': `
         const M = require('node:module');
-        const file = '/app/lib/input.js';
-        const gap = (fn) => { try { return fn(); } catch (e) { return e.message.split(':').slice(0, 2).join(':'); } };
-        const make = (paths) => { const m = new M(file, null); m.filename = file; m.paths = paths; return m; };
+        // Each parent in its own directory: Node answers a repeat of one directory's request from a cache.
+        const make = (dir, paths) => { const m = new M('/app/' + dir + '/input.js', null); m.filename = m.id; m.paths = paths; return m; };
         // pnpm's vendored PnP fake module: paths from the file itself, its own extra entry absent.
-        const fake = make(M._nodeModulePaths(file));
-        // Node: 'other' for each (a relative entry is taken from the cwd).
-        const other = make(['/other/node_modules', ...M._nodeModulePaths('/app/lib')]);
-        const relative = make(['other/node_modules', ...M._nodeModulePaths('/app/lib')]);
-        const missing = make(['missing/node_modules', ...M._nodeModulePaths('/app/lib')]);
+        const fake = make('lib', M._nodeModulePaths('/app/lib/input.js'));
+        // A relative entry is taken from the cwd.
+        const other = make('other', ['/other/node_modules', ...M._nodeModulePaths('/app/lib')]);
+        const relative = make('relative', ['other/node_modules', ...M._nodeModulePaths('/app/lib')]);
+        const missing = make('missing', ['missing/node_modules', ...M._nodeModulePaths('/app/lib')]);
         module.exports = [
           fake.require('pkg'),
           M._resolveFilename('pkg', fake, false, { plugnplay: false }),
           missing.require('pkg'),
-          gap(() => other.require('pkg')),
-          gap(() => relative.require('pkg')),
-          gap(() => M._resolveFilename('pkg', fake, false, { paths: ['/other'] })),
+          other.require('pkg'),
+          relative.require('pkg'),
+          M._resolveFilename('pkg', fake, false, { paths: ['/other'] }),
         ];
       `,
     });
@@ -288,9 +285,9 @@ describe('node:module', () => {
         'app',
         '/app/node_modules/pkg/index.js',
         'app',
-        'Not implemented: module._resolveFilename (pkg',
-        'Not implemented: module._resolveFilename (pkg',
-        'Not implemented: module._resolveFilename.options (options.paths and options.conditions are not read',
+        'other',
+        'other',
+        '/other/node_modules/pkg/index.js',
       ]);
     } finally {
       setProcessCwd(cwd);

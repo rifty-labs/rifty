@@ -54,6 +54,8 @@ Dedup 2026-11-30, corrected by a fresh reader the same day: no item, trap or dec
 bundle; ADR-0575 as above; neighbours `distribution/isolate-guest-load-cost-per-call` (load time per call) and
 `runtime-js/isolate-error-stack-runtime-frames` (runtime frames a guest sees).
 Owner: none. Trigger: the memory or start-up work on the guest bundle is picked up.
+Overlap (2026-12-24): about 5.5 MB of today's 8.8 MB `guest.js` is the bundled TypeScript compiler
+(`distribution/isolate-guest-bundle-typescript-per-isolate`); how much of this option's gain its removal takes: not measured.
 
 ## Challenge
 

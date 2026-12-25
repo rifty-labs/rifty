@@ -4,6 +4,7 @@ export {
   finalizeToolchainInstallFiles,
   finalizerPackagesFromLockfile,
   planToolchainInstallFiles,
+  readInstalledLock,
 } from './installed-files.ts';
 export { binNameOf, createPreviewScope, preparePackageServerEnvironment } from './launch.ts';
 export {

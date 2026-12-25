@@ -275,10 +275,10 @@ describe('resolver resolution cache (#15, Q-2026-06-06-321)', () => {
     // un-cacheable — both calls must throw identically).
     expect(() =>
       loader.resolver.resolve('pkg/secret', { fromFile: '/app/entry.js', esm: false }),
-    ).toThrow(/not defined by 'exports'/);
+    ).toThrow(/not defined by "exports"/);
     expect(() =>
       loader.resolver.resolve('pkg/secret', { fromFile: '/app/entry.js', esm: false }),
-    ).toThrow(/not defined by 'exports'/);
+    ).toThrow(/not defined by "exports"/);
   });
 });
 

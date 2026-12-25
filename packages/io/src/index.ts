@@ -19,9 +19,102 @@
  * `runtime-js/src/builtins/{events,buffer,stream}.ts`).
  */
 
-// Every export but what only runs a program: `./internal/primitives`, which the no-COI owner's start
-// graph imports.
+// What the no-COI owner's start graph takes: `./internal/primitives`. The rest only the root has.
 export * from './primitives.ts';
+export {
+  EventEmitter,
+  captureEventEmitterListenerScope,
+  kEnhanceStackBeforeInspector,
+  retireEventEmitterListeners,
+} from './event-emitter.ts';
+export { bindNodeEventTarget, nodeEventsShared } from './events/bindings.ts';
+export { bindNodeInternalsUtil, nodeInternals } from './internals/bindings.ts';
+export { installAbortSignalPatch, type AbortSignalPatch } from './abort-signal-patch.ts';
+export {
+  type Primordials,
+  type SafeMapLike,
+  primordials,
+} from './primordials/node-primordials.ts';
+export { bindNodeEventTargetSymbols, resistingOnceOptions } from './node-event-target-symbols.ts';
+export {
+  Buffer,
+  getInspectMaxBytes,
+  setInspectMaxBytes,
+  isUtf8,
+  isAscii,
+  unpooledConcat,
+  unpooledCopy,
+  unpooledFromString,
+  unpooledWrap,
+} from './buffer.ts';
+export { transcode } from './buffer-transcode.ts';
+export {
+  installTransferGuard,
+  isMarkedAsUntransferable,
+  markAsUntransferable,
+} from './untransferable.ts';
+export {
+  kCloneable,
+  kDisallowCloneAndTransfer,
+  kTransferable,
+  markAsUncloneable,
+  markTransferMode,
+  transferModeOf,
+} from './transfer-mode.ts';
+export type { Buffer as BufferType, BufferLike, Encoding } from './buffer.ts';
+// ADR-0082: zero-copy bytes→string decode on the public surface. Lets text
+// reads (e.g. runtime-js fs) skip the throwaway full-buffer Buffer.from copy.
+export { decode as bytesToString } from './buffer-codec.ts';
+// Node's `normalizeEncoding` name table + its ERR_UNKNOWN_ENCODING, for `string_decoder`.
+export {
+  normalizeEncoding,
+  setEncodingNameFormat,
+  setReceivedInspect,
+  unknownEncodingError,
+} from './buffer-codec.ts';
+export type { CanonicalEncoding } from './buffer-codec.ts';
+export {
+  admitPool,
+  admitTask,
+  admitTick,
+  deferPool,
+  deferTask,
+  deferTick,
+  deferTickThenPool,
+  setProcessEndingProbe,
+} from './deferral.ts';
+export {
+  registerBuiltin,
+  registerBuiltins,
+  createHttpBuiltins,
+  registerHttpBuiltinFactory,
+  registerHttpTls,
+  connectHttpTls,
+  registerReadLines,
+  readLinesInterface,
+  delegatesDns,
+  noteDnsLookup,
+  isBuiltinSpecifier,
+  isNodeBuiltinSpecifier,
+  loadBuiltin,
+  listBuiltins,
+  type BuiltinFactory,
+  type BuiltinGroup,
+} from './builtin-registry.ts';
+export {
+  DEFAULT_PREVIEW_PREFIX,
+  PREVIEW_PREFIX_RE,
+  PREVIEW_LOCAL_HOST,
+  PREVIEW_TRANSPORT_ERROR_HEADER,
+  isPreviewUpstreamResponse,
+  normalizePreviewPrefix,
+  previewPrefixPattern,
+  buildPreviewPath,
+  synthesizePreviewUrl,
+  parsePreviewPath,
+  type PreviewTransportErrorSource,
+} from './preview-protocol.ts';
+export { type TabMemory, readTabMemory } from './tab-memory.ts';
 // ADR-0621: the group an entry lists for a capability it leaves out.
 export {
   childProcessAbsent,
