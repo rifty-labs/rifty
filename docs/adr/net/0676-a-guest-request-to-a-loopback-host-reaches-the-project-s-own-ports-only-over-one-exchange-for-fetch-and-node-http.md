@@ -61,7 +61,7 @@ flattened to an object, a server process's death unseen.
   questions. Node 24.16 never grants it when the thread that holds the lock is terminated.
 - no-COI: a request in the turn of `listen(port)` waits for this realm's open claim (ADR-0186); one
   from another realm inside that 100 ms window is refused, where Node has bound already.
-- Not carried: undici's 300 s header and body timeouts, its connection pool, `upgrade`/`connect`
+- Not carried: undici's connection pool, `upgrade`/`connect`
   (`undici.upgrade`), `FormData`/`Blob` bodies of `undici.request` (`undici.request.body`). A streamed
   upload connects once it has its first bytes: undici connects first, so its refusal does not wait.
 

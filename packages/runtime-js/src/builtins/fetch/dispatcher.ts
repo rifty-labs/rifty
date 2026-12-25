@@ -69,12 +69,17 @@ export function createTransport(
 /** Undici's `client-h1.js`: a zero length is sent only where a payload is expected. */
 const PAYLOAD_METHODS = new Set(['PUT', 'POST', 'PATCH', 'QUERY', 'PROPFIND', 'PROPPATCH']);
 
+/** Undici's, where the caller sets none; 0: no limit. */
+const TIMEOUT_MS = 300_000;
+
 class Exchange {
   readonly #errors: FetchAlgorithm['errors'];
   readonly #request: DispatchRequest;
   readonly #owner: FetchCaller['owner'];
   readonly #processEnd: FetchCaller['end'];
   readonly #connection = new AbortController();
+  #timer: ReturnType<typeof setTimeout> | undefined;
+  #answered = false;
 
   constructor(errors: FetchAlgorithm['errors'], request: DispatchRequest, caller: FetchCaller) {
     this.#errors = errors;
@@ -98,6 +103,7 @@ class Exchange {
       const url = new URL(new URL(request.origin).origin + request.path);
       const body = await this.#body();
       if (request.aborted || this.#connection.signal.aborted) return;
+      this.#awaitHeaders();
       const answer = await send({
         url: url.href,
         method: request.method,
@@ -105,6 +111,7 @@ class Exchange {
         body: body?.stream ?? null,
         signal: this.#connection.signal,
       });
+      this.#answered = true;
       release();
       await this.#receive(answer);
       // The connection goes with its exchange, an upload it did not wait for too.
@@ -115,9 +122,22 @@ class Exchange {
       const closed = code === 'ECONNRESET' && syscall === undefined;
       this.#fail(closed ? new this.#errors.SocketError('other side closed') : error);
     } finally {
+      clearTimeout(this.#timer);
       release();
       this.#processEnd?.removeEventListener('abort', close);
     }
+  }
+
+  /** In place of the one before; the request holds the process, not its clock. */
+  #limit(ms: number, Expired: new () => Error): void {
+    clearTimeout(this.#timer);
+    if (ms === 0) return;
+    this.#timer = setTimeout(() => this.#fail(new Expired()), ms);
+    (this.#timer as { unref?(): void }).unref?.();
+  }
+
+  #awaitHeaders(): void {
+    this.#limit(this.#request.headersTimeout ?? TIMEOUT_MS, this.#errors.HeadersTimeoutError);
   }
 
   #fail(error: unknown): void {
@@ -170,6 +190,7 @@ class Exchange {
             const chunk = first ?? (await next());
             first = undefined;
             if (chunk !== undefined) controller.enqueue(chunk);
+            if (!this.#answered) this.#awaitHeaders();
             // The server reads no more than the stated length: what follows it is looked at here.
             if (chunk === undefined || (written === length && (await next()) === undefined))
               controller.close();
@@ -214,6 +235,7 @@ class Exchange {
       });
       if (run(() => resume()) === false && !signal.aborted) await resumed;
     };
+    clearTimeout(this.#timer);
     if (signal.aborted) return void reader?.cancel().catch(() => {});
     request.onResponseStarted();
     const headers = [...answer.headers].flat().map((text) => Buffer.from(text, 'latin1'));
@@ -222,7 +244,9 @@ class Exchange {
     );
     while (reader && !signal.aborted) {
       const release = holdHostIo(this.#owner);
+      this.#limit(request.bodyTimeout ?? TIMEOUT_MS, this.#errors.BodyTimeoutError);
       const { done, value } = await reader.read().finally(release);
+      clearTimeout(this.#timer);
       if (done || signal.aborted) break;
       await deliver(() =>
         request.onData(Buffer.from(value.buffer, value.byteOffset, value.byteLength)),

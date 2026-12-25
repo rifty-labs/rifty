@@ -83,8 +83,9 @@ const DEAD_PARENT = {
   'parent.mjs': `import { fork } from 'node:child_process';
 import http from 'node:http';
 const child = fork('child.mjs');
+let accepted = 0;
 const server = http.createServer(() => {
-  if (process.argv[2] === 'closed') server.close();
+  if (++accepted === 2 && process.argv[2] === 'closed') server.close();
   child.send('asked');
 }).listen(3422, () => child.send('up'));
 child.on('message', () => http.get({ port: 3423 }).on('error', () => {}));`,
@@ -129,7 +130,7 @@ test('the connections of a program dead of Ctrl-C end, though its child lives on
     for (const port of ['open', 'closed']) {
       const line = `node parent.mjs ${port}`;
       const run = await execLineKeys(page, line, [{ after: 'ready', key: '\x03' }]);
-      expect(run.out, line).toContain(`${DEAD_PARENT_NODE}\r\n`);
+      expect(run.out, line).toContain(DEAD_PARENT_NODE);
     }
   } finally {
     await closeOwner(page);

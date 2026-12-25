@@ -19,6 +19,8 @@ export interface DispatchRequest {
   /** `connection: close` asked for. */
   readonly reset: boolean | null;
   readonly contentLength: number | null;
+  readonly headersTimeout?: number | null;
+  readonly bodyTimeout?: number | null;
   /** Name, value, … */
   readonly headers: readonly (string | string[])[];
   readonly upgrade: string | null;
@@ -49,6 +51,8 @@ export interface FetchAlgorithm {
   /** Undici 8's handler as the 7 `DispatchRequest` drives it; a 7 one as it is. */
   unwrapHandler(handler: DispatchHandler): DispatchHandler;
   errors: {
+    BodyTimeoutError: new () => Error;
+    HeadersTimeoutError: new () => Error;
     RequestAbortedError: new () => Error;
     RequestContentLengthMismatchError: new () => Error;
     SocketError: new (message: string) => Error;

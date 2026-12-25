@@ -84,11 +84,23 @@ const c: ParityCase = {
       await row('reset', () => fetch(base + '/reset'));
       await row('reset in the body', async () => (await fetch(base + '/reset-body')).text());
 
+      // npm undici's own options, given to the dispatcher it shares with \`fetch\`.
+      const dispatch = (path, options) => new Promise((resolve, reject) => {
+        let body = '';
+        globalThis[Symbol.for('undici.globalDispatcher.1')].dispatch({ origin: base, path, method: 'GET', ...options }, {
+          onConnect() {}, onHeaders: () => true, onData: (chunk) => { body += chunk; return true; },
+          onComplete: () => resolve(body), onError: reject,
+        });
+      });
+      await row('headersTimeout', () => dispatch('/hang', { headersTimeout: 100 }));
+      await row('bodyTimeout', () => dispatch('/half', { bodyTimeout: 100 }));
+      await row('timeouts that are kept', () => dispatch('/', { headersTimeout: 5000, bodyTimeout: 5000 }));
+
       for (const [name, value] of [['transfer-encoding', 'chunked'], ['keep-alive', '5'], ['upgrade', 'x'], ['expect', '100-continue'], ['connection', 'a b']])
         await row(name, () => fetch(base, { headers: { [name]: value } }));
       await row('content-length', () => fetch(base, { method: 'POST', body: 'four', headers: { 'content-length': '9' }, duplex: 'half' }).then((r) => r.status));
       await row('still serves', async () => (await fetch(base)).text());
-      while (seen.filter((line) => line.includes('closed')).length < 4) await new Promise((resolve) => setTimeout(resolve, 5));
+      while (seen.filter((line) => line.includes('closed')).length < 6) await new Promise((resolve) => setTimeout(resolve, 5));
       console.log(seen.sort().join('\\n'));
       server.close();
     });
