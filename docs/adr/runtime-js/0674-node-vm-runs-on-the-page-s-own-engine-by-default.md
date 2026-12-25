@@ -28,13 +28,14 @@ Measured 2026-12-24 against Node v24.16.0:
 2. Its name is `host`, not `rewrite` (how it works, and the old engine) nor `v8` (Firefox runs it too). `rewrite` is no
    alias. Any other name is a `TypeError` that names both: the option before a Worker starts, the variable at the first
    `vm.Script` or context (under an option too), so a program without them still runs.
-3. QuickJS stays, for programs that need separate built-in classes. It loads before a program that selected it; a
+3. QuickJS stays, for programs that need separate built-in classes; in the no-COI toolchain by the option only (it
+   wins over the variable, as before). It loads before a program that selected it; a
    program that sets the variable itself, after its start, finds it not loaded, as in the no-COI tier today.
 4. No stderr line, whoever chose the engine (replaces ADR-0654's point 6): programs and tests compare stderr, and Node
    prints nothing. The shared classes are declared in compat, the README and here; telemetry still counts the runs.
-5. 29 of the 43 `vm/` parity cases run on the default, 14 select `quickjs`: `quickjs-is-proxy` as the pair of
-   `util/types-is-proxy-vm`, the others differ on `host`. 12 differ by the shared classes,
-   `vm/quickjs-global-object` by one descriptor (`configurable` of a declared `var` without a value, compat ❌).
+5. 29 of the 44 `vm/` parity cases run on the default. 13 select `quickjs` because they differ on `host`: 12 by the
+   shared classes, `vm/quickjs-global-object` by one descriptor (`configurable` of a declared `var` without a value,
+   compat ❌). `quickjs-is-proxy` and `quickjs-membrane` repeat on QuickJS cases that run on the default too.
 6. QuickJS's code and WASM are read by no tier until selected (the packed proof reads every entry's boot graph).
 
 ## Consequences

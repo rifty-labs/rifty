@@ -199,7 +199,7 @@ offsets — `backlog/runtime-js/vm-run-in-new-context-options`.
 Gap (❌, both engines by code reading, `backlog/runtime-js/vm-context-arg-validation`): a non-object or
 non-contextified context arg throws a `TypeError` without Node's `ERR_INVALID_ARG_TYPE` code, and
 `runInNewContext`/`createContext` with a primitive throw `Object.defineProperty called on non-object`.
-QuickJS: a context object may refer to itself at any depth (parity `vm/quickjs-context-cycles`;
+QuickJS: a context object may refer to itself at any depth (parity `vm/quickjs-membrane`;
 happy-dom's `new Window()` in the terminal, `e2e/happy-dom`). Differences:
 
 - The context object read off a nested object is the context's global (`a.up === globalThis`; Node:
