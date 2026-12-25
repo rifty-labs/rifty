@@ -4,6 +4,7 @@ import { type ChildProcess, execFileSync, spawn, spawnSync } from 'node:child_pr
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { inflateSync } from 'node:zlib';
 import { type PushArgs, makeGit, vfsToGitFs } from '@riftydev/git';
 import { createHttpServer } from '@riftydev/net';
 import { type VfsMutationGuard, type VfsMutationIntent, asyncVfs, syncMirror } from '@riftydev/vfs';
@@ -81,6 +82,8 @@ interface StdinLedger {
 function startGitServer(
   projectRoot: string,
   launch: CgiLauncher = gitHttpBackend,
+  /** Every request; with it the server wants a login, any. */
+  asked?: string[],
 ): Promise<{ server: VirtualServer; port: number; stdin: StdinLedger }> {
   const ledger: StdinLedger = { deferred: 0, epipe: 0, faults: [] };
   const server = createHttpServer((req, res) => {
@@ -95,6 +98,13 @@ function startGitServer(
       res.end();
     });
     req.on('end', () => {
+      const basic = String(req.headers.authorization ?? '').replace(/^Basic /, '');
+      asked?.push(`${req.method} ${Buffer.from(basic, 'base64').toString() || '-'}`);
+      if (asked && basic === '') {
+        res.statusCode = 401;
+        res.end();
+        return;
+      }
       const url = new URL(req.url, 'http://localhost');
       const body = Buffer.concat(chunks);
       const { cgi, bodyAfter } = launch({
@@ -186,6 +196,157 @@ function rejectClaim(calls: string[][]): (paths: readonly string[]) => void {
 }
 
 afterEach(() => resetSyncMirror());
+
+describe.skipIf(!AVAILABLE)('the password of an address', () => {
+  /** An object of git is packed: its text shows only unpacked. */
+  const contentOf = (path: string, bytes: Uint8Array): string =>
+    (/objects\/[0-9a-f]{2}\//.test(path) ? inflateSync(bytes) : Buffer.from(bytes)).toString(
+      'latin1',
+    );
+
+  // `git remote -v` and `.git/config` show it, as git's do.
+  it.each([
+    ['plain', 'http://me:s3cret@'],
+    ['with an @', 'http://me:s3@cret@'],
+    ['with a /', 'http://me:s3/cret@'],
+    ['with a quote', 'http://me:s3"cret@'],
+    ['with a space', 'http://me:s3 cret@'],
+    ['after a scheme in capitals', 'HTTP://me:s3cret@'],
+  ])('%s gets into no text, history or name', async (_, login) => {
+    const hostRoot = mkdtempSync(join(tmpdir(), 'rifty-shell-git-srv-'));
+    const work = join(hostRoot, 'work');
+    const host = (...args: string[]) => execFileSync('git', args, { cwd: work, env: HOST_ENV });
+    mkdirSync(work);
+    host('init', '-b', 'main');
+    writeFileSync(join(work, 'a'), 'base\n');
+    host('add', '.');
+    host('commit', '-m', 'base');
+    const { server, port } = await startGitServer(hostRoot);
+    try {
+      installMemoryFs();
+      const disk = syncMirror();
+      disk.mkdirSync('/w', {});
+      const outer = new Shell({ cwd: '/w', env: ENV });
+      const cloned = await outer.run(`git clone http://localhost:${port}/work/.git repo`);
+      expect(cloned, cloned.stderr).toMatchObject({ exitCode: 0 });
+      host('checkout', '-b', 'other');
+      writeFileSync(join(work, 'b'), 'theirs\n');
+      host('add', '.');
+      host('commit', '-m', 'theirs');
+      const shell = new Shell({ cwd: '/w/repo', env: ENV });
+      await shell.run("echo ours > c && git add c && git commit -m 'ours'");
+
+      const url = `'${login}localhost:${port}/work/.git'`;
+      const said: string[] = [];
+      const run = async (at: Shell, line: string) => {
+        const { exitCode, stdout, stderr } = await at.run(line);
+        said.push(`$ ${line.replace(/me:.*cret@/, '')} => ${exitCode}\n${stdout}${stderr}`);
+        return exitCode;
+      };
+      const pulled = await run(shell, `git pull ${url} other`);
+      await run(shell, 'git log -n 3');
+      await run(shell, `git fetch ${url} other`);
+      await run(shell, `git push ${url} main:zz`);
+      await run(shell, `git ls-remote ${url}`);
+      for (const other of ['localhost:1/x.git', `localhost:${port}/none.git`]) {
+        await run(shell, `git pull '${login}${other}' main`);
+        await run(shell, `git ls-remote '${login}${other}'`);
+        await run(outer, `git clone '${login}${other}' failed`);
+      }
+      // git shows a login with a / in it: to git it is a host and a path.
+      const far = login.replace(/^http/i, 'ssh').replace('3/c', '3c');
+      await run(shell, `git remote add far '${far}host/x.git' && git fetch far`);
+      await run(shell, 'git pull far main');
+      await run(shell, 'git push far main');
+      await run(shell, `git remote add near ${url} && git fetch near other`);
+      await run(shell, 'git pull near other');
+      await run(shell, 'git push near main:zz');
+      await run(shell, 'git ls-remote near');
+      await run(shell, 'git push --tags near');
+      await run(shell, `git push --repo=${url} --tags`);
+      await run(outer, `git clone '${login}localhost:1'`);
+      await run(outer, `git clone '${login}localhost:1/'`);
+      await run(outer, `git clone --config=remote.origin.url=${url} http://localhost:1/x`);
+      expect(said.join('\n')).not.toContain('cret');
+
+      // git reads the remotes that were written.
+      const config = join(hostRoot, 'config');
+      writeFileSync(config, disk.readFileBytesSync('/w/repo/.git/config'));
+      const setting = (name: string) =>
+        host('config', '--file', config, `remote.${name}.url`).toString().trimEnd();
+      expect([setting('far'), setting('near')]).toEqual([`${far}host/x.git`, url.slice(1, -1)]);
+
+      const names = (dir: string): string[] =>
+        disk.readdirSync(dir).flatMap(({ name }) => {
+          const path = `${dir}/${name}`;
+          return disk.statSync(path).isDirectory ? [path, ...names(path)] : [path];
+        });
+      const holds = names('/w').filter(
+        (path) =>
+          path.includes('cret') ||
+          (disk.statSync(path).isFile &&
+            contentOf(path, disk.readFileBytesSync(path)).includes('cret')),
+      );
+      expect(holds).toEqual(['/w/repo/.git/config']);
+      if (login.startsWith('http') && !login.includes('/cret')) {
+        expect(pulled).toBe(0);
+        const { stdout } = await shell.run('git log');
+        expect(stdout).toContain(`Merge branch 'other' of http://localhost:${port}/work/\n`);
+      }
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      rmSync(hostRoot, { recursive: true, force: true });
+    }
+  });
+});
+
+it.skipIf(!AVAILABLE)('push --tags is asked for the login once, as one command', async () => {
+  const hostRoot = mkdtempSync(join(tmpdir(), 'rifty-shell-git-srv-'));
+  const host = (...args: string[]) =>
+    execFileSync('git', ['-C', 'repo.git', ...args], { cwd: hostRoot, env: HOST_ENV }).toString();
+  mkdirSync(join(hostRoot, 'repo.git'));
+  host('init', '--bare', '-b', 'main');
+  host('config', 'http.receivepack', 'true');
+  const asked: string[] = [];
+  const { server, port } = await startGitServer(hostRoot, gitHttpBackend, asked);
+  try {
+    installMemoryFs();
+    syncMirror().mkdirSync('/w', {});
+    const shell = new Shell({ cwd: '/w', env: ENV });
+    const url = `http://me:good@localhost:${port}/repo.git`;
+    const made = await shell.run(
+      `git init -b main && echo a > a && git add a && git commit -m a && git remote add origin http://localhost:1/x && git config remote.origin.pushurl ${url}`,
+    );
+    expect(made, made.stderr).toMatchObject({ exitCode: 0 });
+    // Without tags git asks the receiver all the same.
+    const none = await shell.run('git push --tags origin');
+    expect(none, none.stderr).toMatchObject({ exitCode: 0 });
+    expect(asked.splice(0)).toEqual(['GET -', 'GET me:good']);
+    expect(await shell.run('git push --tags absent')).toMatchObject({
+      exitCode: 128,
+      stderr: 'No configured push destination.\n',
+    });
+    await shell.run('git tag t1 && git tag t2');
+    const pushed = await shell.run('git push --tags origin');
+    expect(pushed, pushed.stderr).toMatchObject({ exitCode: 0 });
+    expect(asked).toEqual([
+      'GET -',
+      ...['GET me:good', 'POST me:good'],
+      ...['GET me:good', 'POST me:good'],
+    ]);
+    expect(host('tag')).toBe('t1\nt2\n');
+    asked.length = 0;
+    const both = await shell.run('git tag t3 && git push origin main --tags');
+    expect(both, both.stderr).toMatchObject({ exitCode: 0 });
+    expect(asked.filter((request) => request.endsWith(' -'))).toEqual(['GET -']);
+    expect(host('for-each-ref', '--format=%(refname)')).toBe(
+      'refs/heads/main\nrefs/tags/t1\nrefs/tags/t2\nrefs/tags/t3\n',
+    );
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    rmSync(hostRoot, { recursive: true, force: true });
+  }
+});
 
 describe.skipIf(!AVAILABLE)('terminal Git real smart-HTTP portable preflight', () => {
   it('keeps pull and clone worktrees atomic when a fetched tree contains a reserved claim', async () => {

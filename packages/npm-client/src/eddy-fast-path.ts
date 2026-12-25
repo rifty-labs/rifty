@@ -1,10 +1,8 @@
 import { fetchHost } from '@riftydev/io/internal/primitives';
-import type { ShadowRuntimeTier } from '@riftydev/shadow-registry/internal';
 /**
  * ADR-0182 opt-in eddy fast path (extracted from installer.ts, move-only):
  * bundle acquisition attempts (prefetch → pinned GET → POST), streamed
- * verification + adoption, and the no-I/O lockfile-request analysis backing
- * the Eddy provenance gates.
+ * verification + adoption.
  */
 
 import { discardBody, fetchHeadersBounded } from './bounded-fetch.ts';
@@ -30,66 +28,18 @@ import {
   eddyRequestFromPackageJson,
 } from './eddy-request.ts';
 import { installedNames } from './installed-tree-cleanup.ts';
-import {
-  bundleCompletenessGapForPaths,
-  pinnedEntryForParent,
-} from './installer-lockfile-reader.ts';
-import { hasEffectiveTopLevelNameCollision, hasParentScopedOverride } from './installer-peers.ts';
-import { requiredDependencyEdges } from './installer-request.ts';
-import { lockedTriggerPin } from './installer-sources.ts';
-import {
-  type ResolveContext,
-  lockfileReuseDecision,
-  registryOwnsIncrementalMiss,
-} from './installer-walk.ts';
+import { missingTarball } from './installer-lockfile-reader.ts';
+import { refusesScripts } from './installer-request.ts';
 import type { InstallOptions } from './installer.ts';
-import { builtinRecipeForRequest } from './internal/shadow/admission.ts';
-import type { ShadowSubstitutionPlan } from './internal/shadow/planner.ts';
-import {
-  planShadowSubstitutionsFromLockfile,
-  registryShadowEmbeddedSourcesFromLockfile,
-} from './internal/shadow/planner.ts';
+import { planShadowSubstitutionsFromLockfile } from './internal/shadow/planner.ts';
 import type { Lockfile } from './linker.ts';
-import { type OverrideMap, resolveEffectivePackageRequest } from './overrides.ts';
-import { assertShimSupported, companionRequestsFor } from './shadow-shims.ts';
+import { pinnedEntryForParent } from './lockfile-lookup.ts';
 import { type TarballCache, computeIntegrity, parseIntegrityAlgorithm } from './tarball-cache.ts';
 import { parseTarEntries } from './unpacker.ts';
 import { abortReason, awaitWithSignal } from './utils/abort-signal.ts';
 
-/** Skip Eddy when the existing lock owns replay or a loud structural failure. */
-export function existingLockfilePreemptsEddy(
-  existingLockfile: Lockfile | null,
-  shadowPlan: ShadowSubstitutionPlan | null,
-  dependencies: Record<string, string>,
-  optionalDependencies: Record<string, string>,
-  rootName: string,
-  opts: InstallOptions,
-): boolean {
-  if (!existingLockfile) return false;
-  if (!shadowPlan) throw new TypeError('decoded lockfile shadow plan is missing');
-  if (
-    hasEffectiveTopLevelNameCollision(
-      dependencies,
-      optionalDependencies,
-      rootName,
-      opts.overrides,
-      opts.runtimeTier,
-    )
-  ) {
-    return false;
-  }
-  return (
-    analyzeLockfileRequest(
-      existingLockfile,
-      shadowPlan,
-      dependencies,
-      optionalDependencies,
-      rootName,
-      opts.overrides,
-      opts.runtimeTier,
-    ).ownership !== 'metadata'
-  );
-}
+/** The packages to download when a lock alone answers the project's request, else null. */
+export type LockCoverage = (lock: Lockfile) => Promise<readonly string[] | null>;
 
 /**
  * ADR-0182 opt-in fast path. Obtain an `EddyBundleV1` from the resolver, verify
@@ -113,7 +63,7 @@ export function existingLockfilePreemptsEddy(
  */
 export async function tryEddyFastPath(
   opts: InstallOptions,
-  rootName: string,
+  covers: LockCoverage,
   dependencies: Record<string, string>,
   optionalDependencies: Record<string, string>,
   tarballCache: TarballCache,
@@ -124,7 +74,6 @@ export async function tryEddyFastPath(
       resolvedAt?: string;
       resolvedVia: 'get' | 'post';
       lockfile: Lockfile;
-      shadowPlan: ShadowSubstitutionPlan;
     }
   | {
       kind: 'declined';
@@ -237,7 +186,7 @@ export async function tryEddyFastPath(
         response,
         dependencies,
         optionalDependencies,
-        rootName,
+        covers,
         opts,
         tarballCache,
         attempt.expectedHash,
@@ -249,7 +198,6 @@ export async function tryEddyFastPath(
           ...(outcome.resolvedAt === undefined ? {} : { resolvedAt: outcome.resolvedAt }),
           resolvedVia: attempt.via,
           lockfile: outcome.lockfile,
-          shadowPlan: outcome.shadowPlan,
         };
       }
       const cause = new Error(`${attempt.label}: ${outcome}`);
@@ -297,7 +245,7 @@ async function consumeEddyResponse(
   response: Response,
   dependencies: Record<string, string>,
   optionalDependencies: Record<string, string>,
-  rootName: string,
+  covers: LockCoverage,
   opts: InstallOptions,
   tarballCache: TarballCache,
   expectedClosureHash?: string,
@@ -307,7 +255,6 @@ async function consumeEddyResponse(
       closureHash?: string;
       resolvedAt?: string;
       lockfile: Lockfile;
-      shadowPlan: ShadowSubstitutionPlan;
     }
   | string
 > {
@@ -365,7 +312,6 @@ async function consumeEddyResponse(
 
   let manifest: EddyBundleManifestV1 | null = null;
   let lockfile: Lockfile | null = null;
-  let shadowPlan: ShadowSubstitutionPlan | null = null;
   const byFile = new Map<string, EddyBundleTarballEntry>();
   const seededFiles = new Set<string>();
   const seededTarballs: EddyBundleTarballEntry[] = [];
@@ -376,6 +322,8 @@ async function consumeEddyResponse(
       if (parsed.format !== EDDY_BUNDLE_FORMAT) {
         return `unsupported EddyBundle format: ${JSON.stringify(parsed.format)}`;
       }
+      if (!refusesScripts(opts) && parsed.installScripts !== 'kept')
+        return 'the resolver leaves out packages with install scripts';
       // Content-addressed GET/prefetch: the served object must BE the hash we
       // asked for (a wrong one = CDN/cache mixup). Checked at member 1, before
       // any seed/write.
@@ -414,33 +362,16 @@ async function consumeEddyResponse(
       if (manifest !== null && manifest.asOf.closureHash !== (await closureHashOf(parsed))) {
         return `bundle manifest closure hash ${manifest.asOf.closureHash} does not match its lockfile`;
       }
-      // A parent-scoped override keeps to the standard resolver: a v3 lockfile records
-      // effective pins, not which policy selected them. Costs speed only.
-      if (hasParentScopedOverride(opts.overrides)) {
+      planShadowSubstitutionsFromLockfile(parsed); // throws on a trace that lies: declined
+      const paths = await covers(parsed);
+      if (paths === null) {
         return 'bundle lockfile does not cover the request (or an override forces a re-resolve)';
       }
-      const requestAnalysis = analyzeLockfileRequest(
-        parsed,
-        planShadowSubstitutionsFromLockfile(parsed),
-        dependencies,
-        optionalDependencies,
-        rootName,
-        opts.overrides,
-        opts.runtimeTier,
-      );
-      if (requestAnalysis.ownership !== 'replay') {
-        return 'bundle lockfile does not cover the request (or an override forces a re-resolve)';
-      }
-      // Completeness (round 6): a covering lockfile whose reachable packages
-      // lack a matching manifest tarball would replay the omissions from the
-      // ORDINARY registry on cache miss while claiming `source: 'eddy'` — a
-      // provenance lie (and a learned pin to a partial bundle). Gate at member
-      // 2, before any tarball seed or lockfile write.
-      const gap = bundleCompletenessGapForPaths(
-        parsed,
-        requestAnalysis.reachablePaths,
-        manifest?.tarballs ?? [],
-      );
+      // Completeness (round 6): a covering lockfile whose packages lack a matching manifest
+      // tarball would replay the omissions from the ORDINARY registry on cache miss while claiming
+      // `source: 'eddy'` — a provenance lie (and a learned pin to a partial bundle). Gate at
+      // member 2, before any tarball seed or lockfile write.
+      const gap = missingTarball(parsed, paths, manifest?.tarballs ?? []);
       if (gap) return gap;
       const leftOut = await installedOptionalLeftOut(opts, parsed);
       if (leftOut) return `bundle leaves out ${leftOut}, which is installed`;
@@ -457,7 +388,6 @@ async function consumeEddyResponse(
         return 'bundle was made for another request';
       }
       lockfile = parsed;
-      shadowPlan = requestAnalysis.shadowPlan;
       continue;
     }
     const t = byFile.get(entry.name);
@@ -471,7 +401,7 @@ async function consumeEddyResponse(
     seededFiles.add(entry.name);
     seededTarballs.push(t);
   }
-  if (manifest === null || lockfile === null || shadowPlan === null) {
+  if (manifest === null || lockfile === null) {
     return 'malformed EddyBundleV1 bundle: missing manifest or lockfile';
   }
   if (seededFiles.size !== byFile.size) {
@@ -504,7 +434,6 @@ async function consumeEddyResponse(
     ...(closureHash === undefined ? {} : { closureHash }),
     ...(resolvedAt === undefined ? {} : { resolvedAt }),
     lockfile,
-    shadowPlan,
   };
 }
 
@@ -534,138 +463,4 @@ function declineEddy(
         ? causes[0]!
         : new AggregateError([...causes], `Eddy acquisition declined: ${reason}`);
   return { kind: 'declined', reason, cause };
-}
-
-/** `pinned`: a metadata edge whose version the lock fixes (ADR-0361 trigger pin): it preempts a
- * fresh bundle, and a bundle needing it is not a full replay. */
-type LockfileRequestOwnership = 'replay' | 'pinned' | 'metadata' | 'broken';
-
-function mergeLockfileRequestOwnership(
-  left: LockfileRequestOwnership,
-  right: LockfileRequestOwnership,
-): LockfileRequestOwnership {
-  if (left === 'broken' || right === 'broken') return 'broken';
-  if (left === 'metadata' || right === 'metadata') return 'metadata';
-  if (left === 'pinned' || right === 'pinned') return 'pinned';
-  return 'replay';
-}
-
-interface LockfileRequestAnalysis {
-  readonly ownership: LockfileRequestOwnership;
-  readonly reachablePaths: ReadonlySet<string>;
-  readonly shadowPlan: ShadowSubstitutionPlan;
-}
-
-/** No-I/O mirror of the mixed resolver, used by the Eddy provenance gates. */
-function analyzeLockfileRequest(
-  lockfile: Lockfile,
-  shadowPlan: ShadowSubstitutionPlan,
-  dependencies: Record<string, string>,
-  optionalDependencies: Record<string, string>,
-  rootName: string,
-  overrides: OverrideMap | undefined,
-  runtimeTier?: ShadowRuntimeTier,
-): LockfileRequestAnalysis {
-  const reachablePaths = new Set<string>();
-  const embeddedPaths = new Set(
-    registryShadowEmbeddedSourcesFromLockfile(lockfile, shadowPlan).flatMap((source) =>
-      source.dependencies.map((dependency) => dependency.installPath),
-    ),
-  );
-  let ownership: LockfileRequestOwnership = 'replay';
-  const recordOwnership = (next: LockfileRequestOwnership): void => {
-    ownership = mergeLockfileRequestOwnership(ownership, next);
-  };
-
-  const visit = (name: string, range: string | null, ctx: ResolveContext): void => {
-    const decision = lockfileReuseDecision(
-      lockfile,
-      shadowPlan,
-      name,
-      range,
-      ctx,
-      overrides,
-      runtimeTier,
-    );
-    if (decision.kind === 'miss') {
-      recordOwnership(
-        !registryOwnsIncrementalMiss(decision, ctx)
-          ? 'broken'
-          : lockedTriggerPin(lockfile, name, range, ctx, { overrides, runtimeTier }) === undefined
-            ? 'metadata'
-            : 'pinned',
-      );
-      return;
-    }
-    const { effectiveName, installName = effectiveName } = resolveEffectivePackageRequest(
-      name,
-      range,
-      ctx.parentName,
-      overrides,
-      runtimeTier,
-    );
-    const hit = pinnedEntryForParent(lockfile, installName, ctx.parentLockfilePath);
-    const recipe = builtinRecipeForRequest(
-      name,
-      range,
-      ctx.parentName,
-      overrides,
-      hit?.entry.version,
-      runtimeTier,
-    );
-    if (
-      !hit ||
-      (recipe?.acquisition.kind !== 'synthetic' && (!hit.entry.resolved || !hit.entry.integrity))
-    ) {
-      recordOwnership('broken');
-      return;
-    }
-    const registryName = hit.entry.name ?? installName;
-    assertShimSupported({ ...hit.entry, name: installName, registryName });
-    if (reachablePaths.has(hit.installPath)) return;
-    reachablePaths.add(hit.installPath);
-    const childContext: ResolveContext = {
-      parentName: installName,
-      parentInstallPath: hit.installPath,
-      parentLockfilePath: hit.installPath,
-      parentOrigin: 'lockfile',
-      lockfilePathTranslations: [],
-    };
-    for (const [childName, childRange] of Object.entries(
-      requiredDependencyEdges(hit.entry.dependencies, hit.entry.optionalDependencies),
-    )) {
-      if (embeddedPaths.has(`${hit.installPath}/node_modules/${childName}`)) continue;
-      visit(childName, childRange, childContext);
-    }
-    for (const [companionName, companionRange] of Object.entries(
-      companionRequestsFor(registryName, hit.entry.version),
-    )) {
-      visit(companionName, companionRange, {
-        ...childContext,
-        companionTrigger: { name: registryName, version: hit.entry.version },
-      });
-    }
-  };
-
-  const rootContext: ResolveContext = {
-    parentName: rootName,
-    parentInstallPath: '',
-    parentLockfilePath: '',
-    parentOrigin: 'root',
-    lockfilePathTranslations: [],
-  };
-  for (const [name, range] of Object.entries(dependencies)) {
-    visit(name, range, rootContext);
-  }
-  for (const [name, range] of Object.entries(optionalDependencies)) {
-    try {
-      visit(name, range, rootContext);
-    } catch (error) {
-      const code = (error as { code?: unknown })?.code;
-      if (code === 'EBROKENLOCK' || code === 'EINSTALLPATHCONFLICT') {
-        recordOwnership('broken');
-      }
-    }
-  }
-  return { ownership, reachablePaths, shadowPlan };
 }

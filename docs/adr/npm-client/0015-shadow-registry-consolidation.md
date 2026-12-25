@@ -11,6 +11,9 @@ Date: 2026-05
 > registry `esbuild-wasm` bytes replaces those esbuild-specific clauses;
 > remaining substitution sources still follow this ADR.
 
+> Correction 2026-12-24 (ADR-0665): `bakedOverrides` is gone: every replaced package keeps its real
+> place and lock entry, and its recipe or internals shim is written there.
+
 ## Context
 
 ADR 0006 (D-005) committed to a layered shadow-registry rooted under `tools/shadow-registry/packages/*`, but that directory never existed. Sources were scattered: `BUILT_IN_OVERRIDES` in `packages/npm-client/src/overrides.ts`; `esbuild`/`rollup-native` shims in `apps/playground/src/adapters/`. M9 marks the registry DONE, but only symbolically — it has no central home. REVIEW_ACTIONS A-007 flags the gap.

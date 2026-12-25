@@ -1,11 +1,11 @@
-export type ProcessExitSignal = 'SIGINT' | 'SIGTERM';
+import { SIGNALS, type SignalName, isSignalName } from './signals.ts';
+
+export type ProcessExitSignal = SignalName;
 
 /** Exact Node-style process exit: code and signal are mutually exclusive. */
 export type ProcessExit =
   | { readonly code: number; readonly signal: null }
   | { readonly code: null; readonly signal: ProcessExitSignal };
-
-const SIGNAL_STATUS: Readonly<Record<ProcessExitSignal, number>> = { SIGINT: 130, SIGTERM: 143 };
 
 function isExitNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
@@ -23,7 +23,6 @@ export function shellCommandExitCode(result: number | ProcessExit): number {
     );
   }
   if (isExitNumber(result.code) && result.signal === null) return result.code;
-  if (result.code === null && (result.signal === 'SIGINT' || result.signal === 'SIGTERM'))
-    return SIGNAL_STATUS[result.signal];
+  if (result.code === null && isSignalName(result.signal)) return 128 + SIGNALS[result.signal];
   throw new TypeError('process exit must contain exactly one supported code or signal');
 }

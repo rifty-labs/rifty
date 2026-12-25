@@ -154,7 +154,9 @@ Only the trigger changes. Format, order of writes and reclamation stay.
     refused tree larger garbage stays too, until the tree is asked for again;
   - an append writes a longer HEAD than a tree does: 67 bytes a segment, so up to 13 KB
     more than before. Also a batch ≥ 4 MiB that replaces most of the tree can miss by 67 bytes.
-- Damage in a listed segment that nothing reads was replaced by chance at the 64th
-  commit, now by a later tree; until then the next open reports it (Decision 4).
+- Damage in a listed segment was replaced by chance at the 64th commit or after 4 MiB of
+  appended bytes, now by a later tree, once a read has found it by the next commit; until then
+  the next open reports it (Decision 4). Found while a tree is being refused, it fails the
+  commit: nothing is appended to a segment known to be damaged.
 - Rejected: merging the small segments into one. It read segments back and retried inside a
   commit; 13 orders of failures were found where a tree or a save was lost that Decision 6 kept.

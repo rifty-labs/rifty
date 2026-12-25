@@ -1,0 +1,38 @@
+import type { Lockfile, LockfileEntry } from './linker.ts';
+
+export interface PinnedEntryLookup {
+  readonly installPath: string;
+  readonly entry: LockfileEntry;
+}
+
+/** The entry Node finds for `name` from the package at `from` ('' is the project): its own
+ * `node_modules`, then every one above. */
+export function pinnedEntryForParent(
+  lockfile: Pick<Lockfile, 'packages'>,
+  name: string,
+  from: string,
+): PinnedEntryLookup | undefined {
+  for (let scope = from; ; ) {
+    const installPath = scope === '' ? `node_modules/${name}` : `${scope}/node_modules/${name}`;
+    const entry = lockfile.packages[installPath];
+    if (entry) return { installPath, entry };
+    if (scope === '') return undefined;
+    scope = scope.slice(0, Math.max(0, scope.lastIndexOf('/node_modules/')));
+  }
+}
+
+/** Bare package name of a v3 lockfile install path (last `node_modules/` segment). */
+export function lockfilePathBareName(path: string): string {
+  return path.slice(path.lastIndexOf('node_modules/') + 'node_modules/'.length);
+}
+
+/** It came inside the tarball of a package around it. npm marks what the project bundles the same. */
+export function isInTarball({ packages }: Pick<Lockfile, 'packages'>, path: string): boolean {
+  if (!packages[path]?.inBundle) return false;
+  for (let end = path.lastIndexOf('/node_modules/'); end > 0; ) {
+    const around = path.slice(0, end);
+    if (packages[around]?.bundleDependencies) return true;
+    end = around.lastIndexOf('/node_modules/');
+  }
+  return false;
+}

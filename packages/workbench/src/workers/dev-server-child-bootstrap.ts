@@ -12,7 +12,7 @@
  * source), never globalThis.process.env.
  */
 import { registerBuiltins } from '@riftydev/io';
-import { readKernelProcessSpec, readKernelSyncApi } from '@riftydev/kernel';
+import { globalProcessManager, readKernelProcessSpec, readKernelSyncApi } from '@riftydev/kernel';
 import { netBuiltins } from '@riftydev/net/internal/builtins';
 import { sqliteBuiltins } from '@riftydev/net/internal/sqlite-builtins';
 import {
@@ -27,6 +27,7 @@ import {
 import { createShellChildCommands } from '@riftydev/shell/child-commands';
 import { syncMirror } from '@riftydev/vfs/internal';
 import { setSyncMirror } from '@riftydev/vfs/internal';
+import { npmCommands } from '../glue/npm-entry.ts';
 import { installSqliteFiles } from '../glue/sqlite-files.ts';
 import { sqliteCall } from '../glue/sqlite-owner.ts';
 import { installSqliteWasmSyncProvider } from '../glue/sqlite-wasm-provider.ts';
@@ -78,7 +79,7 @@ async function bootstrapDevServerChild(): Promise<void> {
   const layout =
     c.remoteFsRoot === undefined || c.publicRoot === undefined
       ? undefined
-      : createGuestLayout(c.publicRoot, c.remoteFsRoot);
+      : createGuestLayout(c.publicRoot, c.remoteFsRoot, !!c.nodeWorkerRuntime.npmImageUrl);
   const remoteFs = layout ? new ProjectTerminalFsSync(ownerRemoteFs, layout) : ownerRemoteFs;
   setSyncMirror(remoteFs);
   installSqliteFiles(sqliteCall(syncApi), c.remoteFsRoot, c.publicRoot);
@@ -91,9 +92,12 @@ async function bootstrapDevServerChild(): Promise<void> {
     // The realm's view: links followed in the guest namespace (ADR-0596).
     fs: syncMirror(),
   });
-  // As a node child's realm (ADR-0595): a config or plugin's `exec('git …')`.
+  // As a node child's realm (ADR-0595): a config or plugin's `exec('git …')`, `exec('npm …')`.
   installChildCommandExecutor(
-    createShellChildCommands({ externalNpx: () => !!c.nodeWorkerRuntime.npmImageUrl }),
+    createShellChildCommands({
+      ...npmCommands(() => c.nodeWorkerRuntime),
+      signal: (pid, signal) => globalProcessManager.signal(pid, signal),
+    }),
   );
 
   setProcessCwd(c.cfg.root);

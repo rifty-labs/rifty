@@ -71,6 +71,8 @@ export function installNoCoiChildWorker(
     cwd: string,
     entry?: string,
   ) => Promise<TwinSubstitution>,
+  /** An entry the host answers itself: its exit code; `undefined`: node runs it. */
+  enterProgram?: (entry: string, call: KernelSyncApi['call']) => Promise<number | undefined>,
 ): void {
   const scope = globalThis as unknown as DedicatedWorkerGlobalScope;
   const listener = (event: MessageEvent<NoCoiChildInit>): void => {
@@ -85,12 +87,12 @@ export function installNoCoiChildWorker(
     void (async () => {
       // An entry without net has nothing that routes to it (ADR-0622).
       if (init.transport.httpRegistry !== undefined) installRegistry?.(init.transport.httpRegistry);
-      setNoCoiChildTransport(init.transport);
+      const api = createNoCoiChildSyncApi(init.transport.endpoint);
+      setNoCoiChildTransport(init.transport, api.call);
       Object.defineProperty(globalThis, Symbol.for('rifty.runtime-js.sandbox-toolchain.v1'), {
         value: true,
       });
       setVmEngineOverride(init.vmEngine);
-      const api = createNoCoiChildSyncApi(init.transport.endpoint);
       publishKernelSyncApi(api);
       const vfs = installRemoteSyncFs(api.call, api.callBinary);
       const entry = buildNodeEntryWorkerEntry(
@@ -165,6 +167,8 @@ export function installNoCoiChildWorker(
       } else {
         const entryPath = init.argv[1];
         if (entryPath === undefined) throw new Error('child entry is missing');
+        const code = await enterProgram?.(entryPath, api.call);
+        if (code !== undefined) proc.exit(code);
         // ADR-0594: the drain runs from launch; a stalled ES module entry ends at it.
         await drainProgramEntry(runNodeEntry({ vfs, entryPath, cwd: init.cwd, ...twins }), {
           capMs: 600_000,

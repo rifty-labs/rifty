@@ -46,19 +46,32 @@ export {
 } from './eddy-request.ts';
 export {
   link,
-  buildLockfile,
   type Lockfile,
   type NormalizedResolvedPackage,
   type ResolvedPackage,
 } from './linker.ts';
 export type { NormalizedPackageBin, PackageBin } from './package-bin.ts';
 export { closureHashOf, canonicalClosureJson } from './closure-hash.ts';
-export { serializePackageJson } from './package-json.ts';
+export {
+  type JsonLayout,
+  jsonLayout,
+  serializePackageJson,
+  serializeWithLayout,
+} from './package-json.ts';
 // The bundle-adoption completeness gate, shared so eddy's durable store
 // validates objects EXACTLY as strictly as the client adopts them (a store
 // hit a client would reject must read as a miss and self-heal).
 export { bundleCompletenessGap } from './installer-lockfile-reader.ts';
-export { resolveOverride, type OverrideMap, type ResolvedOverrideTarget } from './overrides.ts';
+export type { NpmTreeOptions } from './ideal-tree.ts';
+export type { OverrideMap } from './overrides.ts';
+export {
+  InstallScriptError,
+  type InstallScript,
+  type InstallScriptEvent,
+  type InstallScriptExit,
+  type InstallScriptHost,
+  type InstallScriptPackage,
+} from './install-scripts.ts';
 export {
   install,
   type InstallAcquisitionProvenance,

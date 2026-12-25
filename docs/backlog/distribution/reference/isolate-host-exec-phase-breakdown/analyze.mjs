@@ -74,14 +74,15 @@ export function phasesOf(exec, consumer, byCall) {
   const x = consumer.find((e) => e.ev === 'x' && e.call === h.call);
   const need = {
     in: first(evs, 'in'),
-    iso: first(evs, 'iso'),
+    // The call's last isolate: the worker's first call per limit ≥ 128 makes a probe isolate first (`youngRoom`).
+    iso: all(evs, 'iso').at(-1),
     ctx: first(evs, 'ctx'),
     compile: first(evs, 'compile'),
     boot: first(evs, 'boot'),
     restore: first(evs, 'restoreLayered'),
     run: first(evs, 'runFile'),
     snap: first(evs, 'snapshot'),
-    dispose: first(evs, 'dispose'),
+    dispose: all(evs, 'dispose').at(-1),
     exit: first(evs, 'w:exit'),
     x,
   };

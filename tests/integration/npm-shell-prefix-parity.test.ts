@@ -99,8 +99,7 @@ describe('npm shell prefix parity', () => {
 
       expect(result.exitCode).toBe(0);
       expect(await vfs.readFileText(`${root}/package.json`)).toBe(outerPackageJson);
-      expect(JSON.parse(await vfs.readFileText(`${member}/package.json`))).toMatchObject({
-        name: 'rifty-project',
+      expect(JSON.parse(await vfs.readFileText(`${member}/package.json`))).toEqual({
         dependencies: { kleur: '^4.1.5' },
       });
       await expect(vfs.exists(`${member}/node_modules/kleur/package.json`)).resolves.toBe(true);
