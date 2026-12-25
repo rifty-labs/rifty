@@ -155,6 +155,22 @@ describe('git init where `.git` is a file', () => {
     expect(rifty).toEqual({ ...git, err: git.err.replace(/\/\S*\/host\//, '/r/') });
   });
 
+  it.each([
+    ['', 'init lib'],
+    ['', 'init -b topic wt'],
+    ['wt', 'init'],
+    ['lib', 'init -q'],
+    ['lib', 'init -b main new'],
+    ['a-link', 'init .'],
+  ])('says the repository it is in as git does: in %s %s', async (cwd, args) => {
+    const { git, rifty } = await both((r) => r.link('lib', 'a-link'), args, cwd);
+    // git puts its sample hooks into a new one.
+    const { out, err, code, files: _files, ...left } = git;
+    const said = { code, out: out.replace(/\/\S*\/host\//, '/r/'), err };
+    expect({ code: rifty.code, out: rifty.out, err: rifty.err }).toEqual(said);
+    expect(rifty).toMatchObject(left);
+  });
+
   it('makes a repository below', async () => {
     const around = (files: string[]) => files.filter((file) => !file.startsWith('lib/deep/'));
     const below = await inside('lib/deep', 'git init && git branch --show-current');

@@ -53,6 +53,13 @@ export const SITES = [
     },
   },
   {
+    file: 'packages/runtime-js/src/builtins/fetch/dispatcher.ts',
+    site: "a loopback fetch's body that broke off",
+    node: "the socket's close, an event after its last data",
+    gates: 1,
+    unreachable: 'no project servers on the isolate host; browser hosts only',
+  },
+  {
     file: 'packages/runtime-js/src/node-crypto/load.ts',
     site: 'sign / verify, scrypt / pbkdf2 / hkdf, generateKeyPair / generateKey, diffieHellman callbacks',
     node: 'SignJob, ScryptJob, PBKDF2Job, HKDFJob, *KeyGenJob, DHBitsJob on the pool',

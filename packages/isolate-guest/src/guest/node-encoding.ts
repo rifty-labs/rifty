@@ -10,6 +10,7 @@
  * `ERR_INVALID_ARG_TYPE` message are the runtime's, bound by the entry.
  */
 import { kIsNodeError } from '@riftydev/io/errors';
+import type { InspectOptions } from '@riftydev/io/internal';
 import loadExodusTextDecoder from './exodus-bytes/generated/text-decoder.js';
 import { hideStackFrames, hideStackFramesError } from './hide-stack-frames.ts';
 import { notImplemented } from './loud.ts';
@@ -114,7 +115,7 @@ const primordials = freeze({
 
 // --- the runtime's, bound by the entry once it has loaded (every use is at call time) ---
 interface EncodingRuntime {
-  readonly inspect: (value: unknown, options?: object) => string;
+  readonly inspect: (value: unknown, options?: InspectOptions) => string;
   /** Node's `ERR_INVALID_ARG_TYPE` message. */
   readonly invalidArgTypeMessage: (
     name: string,
@@ -455,7 +456,7 @@ const MODULES: Record<string, unknown> = {
     kEnumerableProperty,
   },
   'internal/util/inspect': {
-    inspect: (value: unknown, options?: object) => bound().inspect(value, options),
+    inspect: (value: unknown, options?: InspectOptions) => bound().inspect(value, options),
   },
   'internal/util/types': { isAnyArrayBuffer, isArrayBufferView: isView, isUint8Array },
   'internal/validators': validators,

@@ -100,7 +100,9 @@ async function evaluate(
   try {
     const value = await evalInRepl(req.code);
     if (value !== undefined) {
-      post({ type: 'stdout', chunk: `${inspect(value)}\n` });
+      // Node's REPL writer: the defaults and a Proxy as it is.
+      const text = inspect(value, { ...inspect.defaultOptions, showProxy: true });
+      post({ type: 'stdout', chunk: `${text}\n` });
     }
     return { id: req.id, ok: true, value: undefined };
   } catch (err) {

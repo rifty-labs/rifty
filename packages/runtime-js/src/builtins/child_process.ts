@@ -5,7 +5,7 @@
  * The host supplies command lookup and sh (ADR-0595). A shell's nested
  * commands re-enter here through spawnUnder with private stdio pipes.
  */
-import { createChildOutput } from '@riftydev/kernel/internal';
+import { assertGuestAlive, atGuestDeath, createChildOutput } from '@riftydev/kernel/internal';
 
 import { NotImplementedError } from '@riftydev/io';
 import { bindFrame } from '@riftydev/io/internal';
@@ -28,7 +28,10 @@ import { inspect } from '../repl/inspect.ts';
 import { ChildProcess, childStart, failedSpawn } from './child_process-child.ts';
 import {
   type ChildCommandFound,
+  type ChildCommandIo,
   type ChildCommandProgram,
+  type ChildCommandStdinReader,
+  MACHINE_PROGRAMS,
   commandErrno,
   commandStartError,
   cwdStartFailure,
@@ -60,6 +63,7 @@ import { captureParent } from './child_process-owner.ts';
 import { forkArguments, normalizeSpawnCall } from './child_process-spawn-arguments.ts';
 import { spawnLifetime } from './child_process-spawn-lifetime.ts';
 import { execFileSync, execSync, spawnSync } from './child_process-spawn-sync.ts';
+import { hostTerminalStdio } from './child_process-terminal.ts';
 import { spawnUnder } from './child_process-under.ts';
 import {
   nodeWorkerRouteAvailable,
@@ -78,7 +82,7 @@ import {
 } from './child_process-worker.ts';
 import { nodeChildSpawnOptions } from './node-entry-runtime-config.ts';
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
-import { inheritedStdin } from './process-stdin-inherit.ts';
+import { type InheritedStdin, inheritedStdin } from './process-stdin-inherit.ts';
 import { processStreams } from './process-streams.ts';
 
 /**
@@ -117,6 +121,7 @@ function spawnProcess(
   args: string[],
   opts: StartOptions,
 ): ChildProcess {
+  assertGuestAlive();
   // `node` by name is found on `PATH` (spawnCommand); fork skips the search.
   const node =
     executable === NODE_PROCESS_IDENTITY.execPath ||
@@ -218,7 +223,13 @@ function spawnCommand(
       cwd: found.cwd,
     });
   }
-  if (found.kind === 'sh') return spawnShFile(found.argv, taken, stdio, ipc);
+  if (
+    found.kind === 'sh' &&
+    ipc === null &&
+    !isSandboxToolchainRealm() &&
+    nodeWorkerRouteAvailable()
+  )
+    return spawnShFile(found.argv, taken, stdio);
   return spawnHostProgram(launch, command, taken, stdio, ipc, found.run);
 }
 
@@ -248,18 +259,9 @@ function spawnHostProgram(
       ppid: parent.pid,
       federated: parent.federated,
     },
-    (ppid, file, argv, found, stdio, terminal) =>
-      spawnUnder(ppid, file, argv, stdio, terminal, (f, a, o) => {
-        handed.set(o, found);
-        return launch.builtin.spawn(f, a, o);
-      }),
+    spawnFound(launch.builtin.spawn),
     childTerminalOf(stdio),
-    inherited && {
-      // The parent's fd 0 failing (closed: EBADF) ends the program's input, as a node child's
-      // (declared, ADR-0619). `startHostProcess` gives every read a signal.
-      read: (signal = new AbortController().signal, length = 64 * 1024) =>
-        inherited.read(signal, length).catch(() => null),
-    },
+    inherited && inputOf(inherited),
   );
   const child = new ChildProcess(childStart, proc.handle, null, {
     ...proc,
@@ -276,6 +278,54 @@ function spawnHostProgram(
     stdio,
   );
   return child;
+}
+
+/** A host program's child, started as it found it. */
+const spawnFound =
+  (spawn: Launch['builtin']['spawn']): Parameters<typeof startHostCommand>[3] =>
+  (ppid, file, argv, found, stdio, terminal) =>
+    spawnUnder(
+      ...[ppid, file, argv, stdio, terminal, found.kind === 'program' || found.kind === 'sh'],
+      (f, a, o) => {
+        handed.set(o, found);
+        return spawn(f, a, o);
+      },
+    );
+
+/**
+ * The parent's fd 0 failing (closed: EBADF) ends the program's input, as a node child's
+ * (declared, ADR-0619). `startHostCommand` gives every read a signal.
+ */
+const inputOf = (inherited: InheritedStdin): ChildCommandStdinReader => ({
+  read: (signal = new AbortController().signal, length = 64 * 1024) =>
+    inherited.read(signal, length).catch(() => null),
+  ready: inherited.ready,
+});
+
+/** This process as a program of its own (a sh file, ADR-0618): its stdio, its children under its pid. */
+export function processCommandIo(): ChildCommandIo {
+  const { pid, cwd, env } = activeChildProcessContext();
+  const own = resolveWorkerStdio('inherit', activeProcessStdio(), false, false);
+  const { stdout, stderr } = own;
+  const stdin = inheritedStdin(own.stdin);
+  const terminal = childTerminalOf(own);
+  const host = terminal && hostTerminalStdio(terminal, () => pid);
+  const start = spawnFound(child_process.spawn);
+  // Dead of a signal, it starts nothing more; its programs have the signal too, and end first.
+  const death = new AbortController();
+  atGuestDeath(() => death.abort());
+  return {
+    signal: death.signal,
+    cwd,
+    env,
+    ...(stdin ? { stdin: inputOf(stdin) } : {}),
+    stdout: { write: (chunk) => void stdout!.write(chunk) },
+    stderr: { write: (chunk) => void stderr!.write(chunk) },
+    spawn: (file, argv, found, stdio) =>
+      start(pid, file, argv, found, stdio, host?.childTerminal(stdio)),
+    programs: [...MACHINE_PROGRAMS, NODE_PROCESS_IDENTITY.execPath],
+    ...host?.stdio,
+  };
 }
 
 /** A host program's child as it found it, by the options spawnUnder makes: out of a caller's reach. */
@@ -481,8 +531,14 @@ function spawnViaSameRealm(
     slots: stdio.slots,
   });
   wiring.child = child;
-  if (stdio.stdout) stdout.on('data', (chunk) => stdio.stdout?.write(chunk));
-  if (stdio.stderr) stderr.on('data', (chunk) => stdio.stderr?.write(chunk));
+  for (const [source, target] of [
+    [stdout, stdio.stdout],
+    [stderr, stdio.stderr],
+  ] as const) {
+    if (!target) continue;
+    source.on('data', (chunk) => target.write(chunk));
+    if (target.hold) source.once('close', target.hold());
+  }
   return child;
 }
 

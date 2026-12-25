@@ -4,10 +4,11 @@
  * Grouped because none touch the fd table or VFS — all concern the guest's view
  * of the surrounding process (argv/environ, time, exit, randomness).
  *
- * `proc_raise`, `sock_*`, and `poll_oneoff` return `E_NOSYS` — unbacked, but must
- * be PRESENT in the imports table or `WebAssembly.instantiate` raises `LinkError`.
+ * `proc_raise` and `sock_*` return `E_NOSYS` — unbacked, but must be PRESENT in the
+ * imports table or `WebAssembly.instantiate` raises `LinkError`.
  * See `docs/public/compat/wasi.md`.
  */
+import { pollOneoff } from './poll.ts';
 import {
   CLOCKID_MONOTONIC,
   CLOCKID_REALTIME,
@@ -16,6 +17,7 @@ import {
   E_SUCCESS,
   type WasiCtx,
   WasiExit,
+  clockNow,
   enc,
 } from './shared.ts';
 
@@ -27,7 +29,8 @@ export function procSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
       throw new WasiExit(code);
     },
     proc_raise: () => E_NOSYS,
-    poll_oneoff: () => E_NOSYS,
+    poll_oneoff: (subscriptions: number, events: number, count: number, eventCount: number) =>
+      pollOneoff(ctx, subscriptions, events, count, eventCount),
     sched_yield: () => E_SUCCESS,
     sock_accept: () => E_NOSYS,
     sock_recv: () => E_NOSYS,
@@ -87,18 +90,8 @@ export function procSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
       return E_INVAL;
     },
     clock_time_get: (id: number, _precision: bigint, outPtr: number) => {
-      let ns: bigint;
-      if (id === CLOCKID_REALTIME) {
-        ns = BigInt(Date.now()) * 1_000_000n;
-      } else if (id === CLOCKID_MONOTONIC) {
-        // Floor before scaling so the result stays within u64 after `* 1e6`.
-        ns = BigInt(Math.floor(performance.now() * 1e6));
-      } else {
-        // CPUTIME clocks (PROCESS=2, THREAD=3) have no cheap, honest
-        // browser/Node equivalent. Refuse rather than alias to monotonic, which
-        // would silently feed wall time to a CPU-time benchmark.
-        return E_INVAL;
-      }
+      const ns = clockNow(id);
+      if (ns === null) return E_INVAL;
       ctx.view().setBigUint64(outPtr, ns, true);
       return E_SUCCESS;
     },

@@ -1,4 +1,4 @@
-export { isLoopbackHost } from './http/loopback.ts';
+export { isLoopbackHost } from '@riftydev/io';
 export { connectedRegistry, installHttpRegistry, registryOrigin } from './http/registry-route.ts';
 export {
   default as net,
@@ -63,6 +63,7 @@ export {
   serveCrossRealmPreview,
   PREVIEW_PORT_FRAME_VERSION,
 } from './cross-realm/preview-port.ts';
+export { leaveRealm } from './cross-realm/realm-life.ts';
 export { getPreviewTransportError } from './cross-realm/preview-transport-error.ts';
 // ADR-0186 — cross-realm bind-claim window knob (the `listen()` claim defers
 // `'listening'` by this long; injectable so single-realm harnesses/tests can run

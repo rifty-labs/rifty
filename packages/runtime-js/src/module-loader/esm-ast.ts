@@ -51,8 +51,6 @@ export const RUNTIME_OBJECT_BINDING = '__riftyObject';
 export interface TransformResult {
   /** The rewritten body (no `async () =>` wrapper — caller adds that). */
   readonly body: string;
-  /** 1-based body-line -> 1-based pre-rewrite source line. `0` means generated code. */
-  readonly lineMap: readonly number[];
   /** `AppliedEdits.columnShifts` over the body's lines. */
   readonly columnShifts: readonly number[];
   /** Every static import / re-export specifier — preloaded by the caller. */
@@ -109,7 +107,7 @@ function planWithHelperNames(
 /**
  * What `transformEsm` decides about a source: everything but the rendered body. Plain data (a
  * transform store carries it between Workers, `esm-plan-record.ts`); `renderEsmTransform` over the
- * same source makes the same body and line map.
+ * same source makes the same body.
  */
 export interface EsmTransformPlan {
   /** `applyEdits` producers, outermost rank first: declarations, context, `onParsed`, references, TLA sites. */
@@ -130,7 +128,6 @@ export function renderEsmTransform(source: string, plan: EsmTransformPlan): Tran
   installMark(source, plan.producers[2]);
   return {
     body: `${plan.helpers.rebuildExports}();\n${applied.body}`,
-    lineMap: [0, ...applied.lineMap],
     // The generated first line moves every shifted line down by one.
     columnShifts: applied.columnShifts.map((value, i) => (i % 3 === 0 ? value + 1 : value)),
     staticImports: plan.staticImports,

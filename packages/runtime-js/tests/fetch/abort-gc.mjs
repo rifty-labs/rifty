@@ -4,7 +4,9 @@ import { createServer } from 'node:http';
 import { setImmediate, setTimeout } from 'node:timers/promises';
 
 let activeRefs;
+let host = '127.0.0.1';
 if (process.argv[2] === 'guest') {
+  ({ outsideHost: host } = await import('./outside-host.mjs'));
   const { installNodeFetch } = await import('../../src/builtins/fetch/install.ts');
   installNodeFetch();
   ({ activeRefs } = await import('../../src/internal/event-loop-keepalive.ts'));
@@ -31,7 +33,7 @@ async function exchange(phase, reason) {
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  const url = `http://127.0.0.1:${server.address().port}/`;
+  const url = `http://${host}:${server.address().port}/`;
   const ac = new AbortController();
   const signal = phase === 'timeout' ? AbortSignal.timeout(1500) : ac.signal;
   try {

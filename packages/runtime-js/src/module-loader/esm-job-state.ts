@@ -1,4 +1,4 @@
-import { NotImplementedError } from '@riftydev/io';
+import { markModuleNamespace } from '@riftydev/io/internal';
 import { ModuleLoadError } from './errors.ts';
 import {
   type AsyncGraph,
@@ -7,7 +7,7 @@ import {
   UNINITIALIZED_EXPORT,
 } from './esm-job-types.ts';
 import { type NamespaceBox, boxNamespace } from './namespace-box.ts';
-import type { ModuleRecord } from './registry.ts';
+import type { ModuleRecord, ModuleRegistry } from './registry.ts';
 import type { ResolvedModule } from './resolver.ts';
 
 const esmJobs = new WeakMap<ModuleRecord, EsmJob>();
@@ -21,9 +21,9 @@ export function currentJob(record: ModuleRecord, deps: EsmLoaderDeps): EsmJob | 
   return esmJobs.get(record);
 }
 
-/** The record is an ES module job's (never trusts the guest-writable `kind`). */
-export function hasEsmJob(record: ModuleRecord): boolean {
-  return safeReflectApply(weakMapHas, esmJobs, [record]) as boolean;
+/** The module's record is an ES module job's (never trusts the guest-writable `kind`). */
+export function hasEsmJob(registry: ModuleRegistry, id: string): boolean {
+  return safeReflectApply(weakMapHas, esmJobs, [registry.get(id)]) as boolean;
 }
 
 export function createEsmJob(
@@ -158,13 +158,6 @@ export function requireRaceError(id: string): ModuleLoadError {
   );
 }
 
-export function syncTransformCeiling(id: string): NotImplementedError {
-  return new NotImplementedError(
-    'module-loader.transformed-esm-via-require',
-    `Synchronous require() cannot run transformed ESM ${id}; the configured TS/TSX/JSX transform is Promise-based (ADR-0052).`,
-  );
-}
-
 export function rollbackJobs(jobs: Iterable<EsmJob>, deps: EsmLoaderDeps, error: unknown): void {
   for (const job of jobs) {
     settleJobFailure(job, error);
@@ -254,7 +247,7 @@ export function requireResult(job: EsmJob): unknown {
     Object.prototype.hasOwnProperty.call(namespace, 'default') &&
     !Object.prototype.hasOwnProperty.call(namespace, '__esModule')
   ) {
-    const facade = Object.create(null) as Record<string, unknown>;
+    const facade = markModuleNamespace(Object.create(null)) as Record<string, unknown>;
     for (const key of [...Object.keys(namespace), '__esModule'].sort()) {
       if (key === '__esModule') {
         Object.defineProperty(facade, key, { enumerable: true, value: true });
@@ -276,7 +269,7 @@ export function requireResult(job: EsmJob): unknown {
 
 /** Mutate the live namespace in place from the record's export slots. */
 export function rebuildExports(record: ModuleRecord): void {
-  const namespace = record.exports ?? Object.create(null);
+  const namespace = markModuleNamespace(record.exports ?? Object.create(null));
   for (const key of Object.keys(namespace)) delete namespace[key];
   for (const key of Object.keys(record.slots).sort()) {
     Object.defineProperty(namespace, key, {

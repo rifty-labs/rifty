@@ -56,6 +56,8 @@ export function installNotKeptReason(
 export function reportInstallError(err: unknown, ctx: CommandContext): number {
   const exit = reportAsNpm(err, ctx);
   if (exit !== undefined) return exit;
+  // An abort with no reason of its own is a signal: a killed npm says nothing.
+  if (err === ctx.signal?.reason && (err as Error).name === 'AbortError') return 1;
   const e = err as Error & {
     code?: string;
     packageName?: string;

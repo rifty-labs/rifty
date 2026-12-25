@@ -38,6 +38,7 @@ function capturePrimordials() {
     TypeError: NativeTypeError,
     Uint8Array: NativeUint8Array,
     WeakMap: NativeWeakMap,
+    WeakRef: NativeWeakRef,
     WeakSet: NativeWeakSet,
   } = globalThis;
   const ArrayPrototype = NativeArray.prototype;
@@ -70,6 +71,7 @@ function capturePrimordials() {
     TypeError: NativeTypeError,
     Uint8Array: NativeUint8Array,
     WeakMap: NativeWeakMap,
+    WeakRef: NativeWeakRef,
     WeakSet: NativeWeakSet,
     arraySort: uncurry(
       ArrayPrototype.sort as (this: string[], cmp: (a: string, b: string) => number) => string[],
@@ -86,6 +88,11 @@ function capturePrimordials() {
     mapSet: uncurry(NativeMap.prototype.set) as <K, V>(m: Map<K, V>, k: K, v: V) => Map<K, V>,
     mapSize: uncurry(mapSizeDesc?.get as (this: Map<unknown, unknown>) => number),
     setAdd: uncurry(NativeSet.prototype.add) as <T>(s: Set<T>, v: T) => Set<T>,
+    setDelete: uncurry(NativeSet.prototype.delete) as <T>(s: Set<T>, v: T) => boolean,
+    setForEach: uncurry(NativeSet.prototype.forEach) as <T>(
+      s: Set<T>,
+      cb: (value: T) => void,
+    ) => void,
     setHas: uncurry(NativeSet.prototype.has) as <T>(s: Set<T>, v: T) => boolean,
     strIndexOf: uncurry(String.prototype.indexOf),
     strLastIndexOf: uncurry(String.prototype.lastIndexOf),
@@ -102,6 +109,9 @@ function capturePrimordials() {
         offset?: number,
       ) => void,
     ),
+    weakDeref: uncurry(NativeWeakRef.prototype.deref) as <T extends WeakKey>(
+      r: WeakRef<T>,
+    ) => T | undefined,
     weakMapGet: uncurry(NativeWeakMap.prototype.get) as <K extends object, V>(
       m: WeakMap<K, V>,
       k: K,
@@ -170,6 +180,9 @@ function assertReadRangePrimordial(position: number, length: number): void {
  */
 export class FileNode {
   readonly kind = 'file';
+  /** Where it was put last ({@link place}). */
+  parent: DirNode | undefined = undefined;
+  name: string | undefined = undefined;
   #data: Uint8Array;
   /** `#data`'s backing (`#data` its prefix, zeros past it) while `#data` was never handed out. */
   #room: Uint8Array | undefined;
@@ -219,9 +232,31 @@ export class FileNode {
     VFS_P.u8Set(room, bytes, start);
     this.#data = viewOf(room, 0, next);
     this.#room = room;
+    this.#written(now);
+    return end;
+  }
+  /** `bytes` in place of all of them, the file the same one; bytes read before stay as they were. */
+  replace(bytes: Uint8Array, now = VFS_P.DateNow()): void {
+    if (!isRealUint8Array(bytes)) throw new VFS_P.TypeError('file data must be a Uint8Array');
+    this.#data = bytes;
+    this.#room = undefined;
+    this.#written(now);
+  }
+  /** `ftruncate`: cut, or extended with zeros. */
+  truncate(size: number, now = VFS_P.DateNow()): void {
+    const bytes = new VFS_P.Uint8Array(size);
+    const kept = VFS_P.MathMin(size, VFS_P.taByteLength(this.#data));
+    if (kept > 0) VFS_P.u8Set(bytes, viewOf(this.#data, 0, kept));
+    this.replace(bytes, now);
+  }
+  /**
+   * Strictly monotonic mtime: two writes within one clock tick must still bump it, else a same-size
+   * edit is invisible to an mtime-trusting stat cache (isomorphic-git's racy-clean index shortcut
+   * reports `git status` unchanged: silent data loss; ADR-0167).
+   */
+  #written(now: number): void {
     this.mtime = now <= this.mtime ? this.mtime + 1 : now;
     this.metadata.ctime = now;
-    return end;
   }
   static readBytes(node: FileNode): Uint8Array {
     return node.#data;
@@ -259,6 +294,8 @@ export function isFileNode(value: unknown): value is FileNode {
 export class DirNode {
   readonly kind = 'dir';
   #brand = true;
+  parent: DirNode | undefined = undefined;
+  name: string | undefined = undefined;
   readonly children: Map<string, Node>;
   sortedDirents: readonly VfsDirentRecord[] | null = null;
   constructor(
@@ -287,6 +324,8 @@ export function isDirNode(value: unknown): value is DirNode {
 export class LinkNode {
   readonly kind = 'link';
   #brand = true;
+  parent: DirNode | undefined = undefined;
+  name: string | undefined = undefined;
   constructor(
     public target: string,
     public mtime: number,
@@ -308,3 +347,11 @@ export function isLinkNode(value: unknown): value is LinkNode {
 }
 
 export type Node = FileNode | DirNode | LinkNode;
+
+/** `node` is `dir`'s child `name`: the one way a node gets its place. */
+export function place(dir: DirNode, name: string, node: Node): void {
+  VFS_P.mapSet(dir.children, name, node);
+  dir.sortedDirents = null;
+  node.parent = dir;
+  node.name = name;
+}

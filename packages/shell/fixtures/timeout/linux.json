@@ -1,0 +1,432 @@
+{
+  "version": "timeout (GNU coreutils) 9.7",
+  "rows": [
+    ["timeout", 125, "", "Try 'timeout --help' for more information.\n"],
+    ["timeout 5", 125, "", "Try 'timeout --help' for more information.\n"],
+    [
+      "timeout -s",
+      125,
+      "",
+      "timeout: option requires an argument -- 's'\nTry 'timeout --help' for more information.\n"
+    ],
+    [
+      "timeout -k",
+      125,
+      "",
+      "timeout: option requires an argument -- 'k'\nTry 'timeout --help' for more information.\n"
+    ],
+    ["timeout -k 5", 125, "", "Try 'timeout --help' for more information.\n"],
+    [
+      "timeout -z 5 true",
+      125,
+      "",
+      "timeout: invalid option -- 'z'\nTry 'timeout --help' for more information.\n"
+    ],
+    [
+      "timeout -z --bogus",
+      125,
+      "",
+      "timeout: invalid option -- 'z'\nTry 'timeout --help' for more information.\n"
+    ],
+    [
+      "timeout --bogus 5 true",
+      125,
+      "",
+      "timeout: unrecognized option '--bogus'\nTry 'timeout --help' for more information.\n"
+    ],
+    [
+      "timeout --verbose=1 5 true",
+      125,
+      "",
+      "timeout: option '--verbose' doesn't allow an argument\nTry 'timeout --help' for more information.\n"
+    ],
+    [
+      "timeout --signal",
+      125,
+      "",
+      "timeout: option '--signal' requires an argument\nTry 'timeout --help' for more information.\n"
+    ],
+    [
+      "timeout -k x -z 5 true",
+      125,
+      "",
+      "timeout: invalid time interval 'x'\nTry 'timeout --help' for more information.\n"
+    ],
+    [
+      "timeout x -z",
+      125,
+      "",
+      "timeout: invalid time interval 'x'\nTry 'timeout --help' for more information.\n"
+    ],
+    [
+      "timeout -k -1 5 true",
+      125,
+      "",
+      "timeout: invalid time interval '-1'\nTry 'timeout --help' for more information.\n"
+    ],
+    [
+      "timeout -k 5 -- -1 true",
+      125,
+      "",
+      "timeout: invalid time interval '-1'\nTry 'timeout --help' for more information.\n"
+    ],
+    [
+      "timeout -1 true",
+      125,
+      "",
+      "timeout: invalid option -- '1'\nTry 'timeout --help' for more information.\n"
+    ],
+    ["timeout -- 5 true", 0, "", ""],
+    [
+      "timeout 5 -- echo a",
+      127,
+      "",
+      "timeout: failed to run command '--': No such file or directory\n"
+    ],
+    ["timeout 5 echo -n a", 0, "a", ""],
+    ["timeout -k0.1 5 true", 0, "", ""],
+    ["timeout --kill-after=0.1 5 true", 0, "", ""],
+    ["timeout --kill=0.1 5 true", 0, "", ""],
+    ["timeout -fvp 5 true", 0, "", ""],
+    ["timeout --fore 5 false", 1, "", ""],
+    [
+      "timeout abc true",
+      125,
+      "",
+      "timeout: invalid time interval 'abc'\nTry 'timeout --help' for more information.\n"
+    ],
+    [
+      "timeout 1x true",
+      125,
+      "",
+      "timeout: invalid time interval '1x'\nTry 'timeout --help' for more information.\n"
+    ],
+    [
+      "timeout '' true",
+      125,
+      "",
+      "timeout: invalid time interval ''\nTry 'timeout --help' for more information.\n"
+    ],
+    ["timeout ' 1' true", 0, "", ""],
+    [
+      "timeout '1 ' true",
+      125,
+      "",
+      "timeout: invalid time interval '1 '\nTry 'timeout --help' for more information.\n"
+    ],
+    ["timeout .3 true", 0, "", ""],
+    ["timeout 1. true", 0, "", ""],
+    [
+      "timeout . true",
+      125,
+      "",
+      "timeout: invalid time interval '.'\nTry 'timeout --help' for more information.\n"
+    ],
+    ["timeout 1e1 true", 0, "", ""],
+    ["timeout inf true", 0, "", ""],
+    ["timeout infinity true", 0, "", ""],
+    ["timeout INF true", 0, "", ""],
+    ["timeout infs true", 0, "", ""],
+    [
+      "timeout nan true",
+      125,
+      "",
+      "timeout: invalid time interval 'nan'\nTry 'timeout --help' for more information.\n"
+    ],
+    ["timeout 0x1 true", 0, "", ""],
+    ["timeout 0x1d true", 0, "", ""],
+    ["timeout 0x1.8 true", 0, "", ""],
+    [
+      "timeout 0x true",
+      125,
+      "",
+      "timeout: invalid time interval '0x'\nTry 'timeout --help' for more information.\n"
+    ],
+    ["timeout +1 true", 0, "", ""],
+    ["timeout -- -0 true", 0, "", ""],
+    ["timeout 1m true", 0, "", ""],
+    ["timeout 1h true", 0, "", ""],
+    ["timeout 1d true", 0, "", ""],
+    [
+      "timeout 1S true",
+      125,
+      "",
+      "timeout: invalid time interval '1S'\nTry 'timeout --help' for more information.\n"
+    ],
+    [
+      "timeout 1ms true",
+      125,
+      "",
+      "timeout: invalid time interval '1ms'\nTry 'timeout --help' for more information.\n"
+    ],
+    [
+      "timeout 1e true",
+      125,
+      "",
+      "timeout: invalid time interval '1e'\nTry 'timeout --help' for more information.\n"
+    ],
+    ["timeout 1e400 true", 0, "", ""],
+    ["timeout 100d true", 0, "", ""],
+    ["timeout 1e-1 sleep 5", 124, "", ""],
+    ["timeout 0.000002d sleep 5", 124, "", ""],
+    ["timeout 0 sleep 0.2", 0, "", ""],
+    ["timeout 1e-400 sleep 5", 124, "", ""],
+    ["timeout 0x1p-2000 sleep 5", 124, "", ""],
+    ["timeout 0e5 sleep 0.2", 0, "", ""],
+    ["timeout 0.1 sleep 0x0p1024 5", 124, "", ""],
+    ["timeout -k 0.1 0 sleep 0.3", 0, "", ""],
+    [
+      "timeout -s FOO 5 true",
+      125,
+      "",
+      "timeout: 'FOO': invalid signal\nTry 'timeout --help' for more information.\n"
+    ],
+    [
+      "timeout -s '' 5 true",
+      125,
+      "",
+      "timeout: '': invalid signal\nTry 'timeout --help' for more information.\n"
+    ],
+    [
+      "timeout -s 99 5 true",
+      125,
+      "",
+      "timeout: '99': invalid signal\nTry 'timeout --help' for more information.\n"
+    ],
+    [
+      "timeout -s 65 5 true",
+      125,
+      "",
+      "timeout: '65': invalid signal\nTry 'timeout --help' for more information.\n"
+    ],
+    [
+      "timeout -s 255 5 true",
+      125,
+      "",
+      "timeout: '255': invalid signal\nTry 'timeout --help' for more information.\n"
+    ],
+    [
+      "timeout -s ' 9' 5 true",
+      125,
+      "",
+      "timeout: ' 9': invalid signal\nTry 'timeout --help' for more information.\n"
+    ],
+    [
+      "timeout -v -s 128 0.1 sleep 0.3",
+      124,
+      "",
+      "timeout: sending signal EXIT to command 'sleep'\n"
+    ],
+    [
+      "timeout -v -s 256 0.1 sleep 0.3",
+      124,
+      "",
+      "timeout: sending signal EXIT to command 'sleep'\n"
+    ],
+    [
+      "timeout -v -s 271 0.1 sleep 0.3",
+      124,
+      "",
+      "timeout: sending signal TERM to command 'sleep'\n"
+    ],
+    [
+      "timeout -v -s 383 0.1 sleep 0.3",
+      125,
+      "",
+      "timeout: '383': invalid signal\nTry 'timeout --help' for more information.\n"
+    ],
+    [
+      "timeout -v -s 399 0.1 sleep 0.3",
+      125,
+      "",
+      "timeout: '399': invalid signal\nTry 'timeout --help' for more information.\n"
+    ],
+    [
+      "timeout -v -s 1039 0.1 sleep 0.3",
+      124,
+      "",
+      "timeout: sending signal TERM to command 'sleep'\n"
+    ],
+    [
+      "timeout -v -s SIG9 0.1 sleep 0.3",
+      137,
+      "",
+      "timeout: sending signal KILL to command 'sleep'\n"
+    ],
+    [
+      "timeout -v -s sig15 0.1 sleep 0.3",
+      124,
+      "",
+      "timeout: sending signal TERM to command 'sleep'\n"
+    ],
+    [
+      "timeout -v -s SIG271 0.1 sleep 0.3",
+      125,
+      "",
+      "timeout: 'SIG271': invalid signal\nTry 'timeout --help' for more information.\n"
+    ],
+    [
+      "timeout -v -s 2147483663 0.1 sleep 0.3",
+      125,
+      "",
+      "timeout: '2147483663': invalid signal\nTry 'timeout --help' for more information.\n"
+    ],
+    ["timeout -v -s IO 0.1 sleep 5", 124, "", "timeout: sending signal POLL to command 'sleep'\n"],
+    [
+      "timeout -s RTMIN+31 5 true",
+      125,
+      "",
+      "timeout: 'RTMIN+31': invalid signal\nTry 'timeout --help' for more information.\n"
+    ],
+    [
+      "timeout -s RTMAX-31 5 true",
+      125,
+      "",
+      "timeout: 'RTMAX-31': invalid signal\nTry 'timeout --help' for more information.\n"
+    ],
+    [
+      "timeout -s FOO x",
+      125,
+      "",
+      "timeout: 'FOO': invalid signal\nTry 'timeout --help' for more information.\n"
+    ],
+    [
+      "timeout -s FOO --bogus",
+      125,
+      "",
+      "timeout: 'FOO': invalid signal\nTry 'timeout --help' for more information.\n"
+    ],
+    ["timeout -s KILL 0.1 sleep 5", 137, "", ""],
+    ["timeout -p -s KILL 0.1 sleep 5", 137, "", ""],
+    ["timeout -s kill 0.1 sleep 5", 137, "", ""],
+    ["timeout -p -s kill 0.1 sleep 5", 137, "", ""],
+    ["timeout -s SIGKILL 0.1 sleep 5", 137, "", ""],
+    ["timeout -p -s SIGKILL 0.1 sleep 5", 137, "", ""],
+    ["timeout -s sigterm 0.1 sleep 5", 124, "", ""],
+    ["timeout -p -s sigterm 0.1 sleep 5", 143, "", ""],
+    ["timeout -s INT 0.1 sleep 5", 124, "", ""],
+    ["timeout -p -s INT 0.1 sleep 5", 130, "", ""],
+    ["timeout -s HUP 0.1 sleep 5", 124, "", ""],
+    ["timeout -p -s HUP 0.1 sleep 5", 129, "", ""],
+    ["timeout -s USR1 0.1 sleep 5", 124, "", ""],
+    ["timeout -p -s USR1 0.1 sleep 5", 138, "", ""],
+    ["timeout -s POLL 0.1 sleep 5", 124, "", ""],
+    ["timeout -p -s POLL 0.1 sleep 5", 157, "", ""],
+    ["timeout -s 2 0.1 sleep 5", 124, "", ""],
+    ["timeout -p -s 2 0.1 sleep 5", 130, "", ""],
+    ["timeout -s 09 0.1 sleep 5", 137, "", ""],
+    ["timeout -p -s 09 0.1 sleep 5", 137, "", ""],
+    ["timeout -s 137 0.1 sleep 5", 137, "", ""],
+    ["timeout -p -s 137 0.1 sleep 5", 137, "", ""],
+    ["timeout -s 143 0.1 sleep 5", 124, "", ""],
+    ["timeout -p -s 143 0.1 sleep 5", 143, "", ""],
+    ["timeout -s 0 0.1 sleep 0.3", 124, "", ""],
+    ["timeout -s EXIT 0.1 sleep 0.3", 124, "", ""],
+    ["timeout -v -s 0 0.1 sleep 0.3", 124, "", "timeout: sending signal EXIT to command 'sleep'\n"],
+    ["timeout -p -s 0 0.1 sleep 0.3", 0, "", ""],
+    ["timeout -s WINCH -k 0.1 0.1 sleep 5", 137, "", ""],
+    [
+      "timeout -v -s 0 -k 0.1 0.1 sleep 5",
+      137,
+      "",
+      "timeout: sending signal EXIT to command 'sleep'\ntimeout: sending signal KILL to command 'sleep'\n"
+    ],
+    ["timeout -v 0.1 sleep 5", 124, "", "timeout: sending signal TERM to command 'sleep'\n"],
+    [
+      "timeout -v 0.1 /bin/sleep 5",
+      124,
+      "",
+      "timeout: sending signal TERM to command '/bin/sleep'\n"
+    ],
+    ["timeout -v -s 2 0.1 sleep 5", 124, "", "timeout: sending signal INT to command 'sleep'\n"],
+    [
+      "timeout -v -s KILL 0.1 sleep 5",
+      137,
+      "",
+      "timeout: sending signal KILL to command 'sleep'\n"
+    ],
+    ["timeout -sKILL 0.1 sleep 5", 137, "", ""],
+    ["timeout --signal=KILL 0.1 sleep 5", 137, "", ""],
+    ["timeout --sig KILL 0.1 sleep 5", 137, "", ""],
+    ["timeout --preserve-status 0.1 sleep 5", 143, "", ""],
+    ["timeout -k 0 0.1 sleep 5", 124, "", ""],
+    ["timeout -k 5 0.1 sleep 5", 124, "", ""],
+    ["timeout 5 true", 0, "", ""],
+    ["timeout 5 false", 1, "", ""],
+    [
+      "timeout 5 nosuch",
+      127,
+      "",
+      "timeout: failed to run command 'nosuch': No such file or directory\n"
+    ],
+    [
+      "timeout 5 nosuch -v",
+      127,
+      "",
+      "timeout: failed to run command 'nosuch': No such file or directory\n"
+    ],
+    [
+      "timeout 5 ./nosuch",
+      127,
+      "",
+      "timeout: failed to run command './nosuch': No such file or directory\n"
+    ],
+    ["timeout 5 /", 126, "", "timeout: failed to run command '/': Permission denied\n"],
+    ["timeout 5 .", 126, "", "timeout: failed to run command '.': Permission denied\n"],
+    ["timeout 5 ''", 127, "", "timeout: failed to run command '': No such file or directory\n"],
+    [
+      "timeout 5 'a b'",
+      127,
+      "",
+      "timeout: failed to run command 'a b': No such file or directory\n"
+    ],
+    ["timeout 5 cd /", 127, "", "timeout: failed to run command 'cd': No such file or directory\n"],
+    [
+      "timeout 5 export A=1",
+      127,
+      "",
+      "timeout: failed to run command 'export': No such file or directory\n"
+    ],
+    ["echo hi | timeout 5 cat", 0, "hi\n", ""],
+    ["timeout 5 sh -c 'exit 9'", 9, "", ""],
+    ["A=1 timeout 5 sh -c 'echo $A'", 0, "1\n", ""],
+    ["timeout 0.1 sh -c 'sleep 5; echo after'", 124, "", ""],
+    ["timeout -p 0.1 sh -c 'sleep 5; echo after'", 143, "", ""],
+    ["timeout 5 sh -c 'echo a; echo b >&2; exit 3'", 3, "a\n", "b\n"],
+    ["timeout 5 timeout 0.1 sleep 5", 124, "", ""],
+    ["timeout 0.1 timeout 5 sleep 5", 124, "", ""],
+    ["timeout -p 5 timeout -s INT -p 0.1 sleep 5", 130, "", ""],
+    ["timeout 5 env A=2 sh -c 'echo $A'", 0, "2\n", ""],
+    ["env timeout 0.1 sleep 5", 124, "", ""],
+    ["timeout 0.1 env sleep 5", 124, "", ""],
+    [
+      "timeout -v -p 0.1 timeout -v 5 sleep 1",
+      143,
+      "",
+      "timeout: sending signal TERM to command 'timeout'\ntimeout: sending signal TERM to command 'sleep'\n"
+    ],
+    [
+      "timeout -v -s ALRM 0.1 timeout -v -s KILL 5 sleep 1",
+      137,
+      "",
+      "timeout: sending signal ALRM to command 'timeout'\ntimeout: sending signal KILL to command 'sleep'\n"
+    ],
+    [
+      "echo 5 | xargs timeout -s KILL 0.1 sleep",
+      125,
+      "",
+      "xargs: timeout: terminated by signal 9\n"
+    ],
+    ["echo 5 | timeout -p 0.1 xargs sleep", 143, "", ""],
+    ["timeout 0.1 sleep 5; echo \"st $?\"", 0, "st 124\n", ""],
+    ["timeout 0.1 sleep 5 && echo yes || echo no", 0, "no\n", ""],
+    ["timeout 0.1 sleep 5 | cat", 0, "", ""],
+    [
+      "timeout -v 0.1 sleep 5 2>&1 | cat",
+      0,
+      "timeout: sending signal TERM to command 'sleep'\n",
+      ""
+    ],
+    ["if timeout 0.1 sleep 5; then echo in; else echo out; fi", 0, "out\n", ""]
+  ]
+}

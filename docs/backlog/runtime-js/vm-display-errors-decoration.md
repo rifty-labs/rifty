@@ -25,7 +25,7 @@ node v24.16.0: true  | throw new Error("x")
 rifty:         false | at eval (…)
 ```
 
-Compat ❌ `docs/public/compat/modules.md` "Default `displayErrors`
+Compat ❌ `docs/public/compat/modules.md` "`displayErrors`
 decoration".
 
 ## Next

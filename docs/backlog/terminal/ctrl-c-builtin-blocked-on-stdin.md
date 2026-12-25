@@ -52,8 +52,13 @@ after Ctrl-C 2s: pending
 after hang-up: {"code":null,"signal":"SIGINT"}
 ```
 
-A user action reaches it: run `cat` in a Workbench terminal and press Ctrl+C.
-Not yet observed in a browser.
+A user action reaches it. In Chromium, a line typed in a Workbench terminal (`stdinIsTTY`), main
+`eea725b18d`, 2026-12-25: `cat`, `wc -l`, `grep x` and `cat | wc -l` print `^C` and stay, past 4-8 s;
+a second Ctrl+C or Enter does not free them, Ctrl+D after Ctrl+C does (SIGINT). `run.stop()`, with
+stdin a terminal or not: the same. Beside them `sleep 30` ends in 1 ms, `node -e
+"process.stdin.resume()"` in 3 ms. `timeout 60 cat` waits on the same read. Without COI not
+reachable: a command there has no open input (`cat: missing argument`), and `sleep 30 | cat` stops
+in 4 ms.
 
 Same class, abort ignored outright: `git` network ops (`doNetwork` in
 `packages/shell/src/commands/git.ts`; `runGit` checks the signal only on entry,

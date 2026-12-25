@@ -2,7 +2,7 @@ import type { BuiltinGroup } from '@riftydev/io';
 import { getKernelHandlers } from '@riftydev/kernel/internal';
 import { groupHooks, kernelWorkers } from '../../internal/group-hooks.ts';
 import { SYNC_CHILD } from '../../ipc/sync-child-frame.ts';
-import childProcess, { createChildProcessBuiltin } from '../child_process.ts';
+import childProcess, { createChildProcessBuiltin, processCommandIo } from '../child_process.ts';
 
 export const childProcessBuiltins: BuiltinGroup = {
   builtins: {
@@ -18,6 +18,10 @@ export const childProcessBuiltins: BuiltinGroup = {
     },
   },
   install() {
-    groupHooks.childProcess = { module: childProcess, forLoader: createChildProcessBuiltin };
+    groupHooks.childProcess = {
+      module: childProcess,
+      forLoader: createChildProcessBuiltin,
+      commandIo: processCommandIo,
+    };
   },
 };

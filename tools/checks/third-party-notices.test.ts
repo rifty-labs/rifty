@@ -658,6 +658,17 @@ describe('repo manifest', () => {
     expect(text).toContain('Copyright (C) 1995-2024 Jean-loup Gailly and Mark Adler');
   });
 
+  it('publishes amaro’s and swc’s licenses with amaro.wasm', () => {
+    const manifest = JSON.parse(readFileSync('tools/publishing/third-party-manifest.json', 'utf8'));
+    const { entries, violations } = collect(process.cwd(), 'packages/runtime-js', manifest, {
+      'dist/amaro.wasm': ['packages/runtime-js/src/typescript/generated/amaro.wasm'],
+    });
+    expect(violations).toEqual([]);
+    const text = render('@riftydev/runtime-js', entries);
+    expect(text).toContain('Copyright (c) Marco Ippolito and Amaro contributors');
+    expect(text).toContain('Apache License');
+  });
+
   it('every manual license file exists', () => {
     const m = JSON.parse(readFileSync('tools/publishing/third-party-manifest.json', 'utf8'));
     for (const record of Object.values(m.npm) as { licenseFiles: string[] }[])

@@ -1,4 +1,5 @@
 import { NotImplementedError } from '@riftydev/io';
+import { markModuleNamespace } from '@riftydev/io/internal';
 import type { ModuleRecord } from './registry.ts';
 
 interface PrimedCjsNamespaceState {
@@ -48,7 +49,7 @@ export function primeCjsNamespace(
   kind: ModuleRecord['kind'],
   staticNames: ReadonlySet<string> = new Set(),
 ): Record<string, unknown> {
-  const namespace: Record<string, unknown> = Object.create(null);
+  const namespace: Record<string, unknown> = markModuleNamespace(Object.create(null));
   const state: PrimedCjsNamespaceState = {
     outer: undefined,
     hydrated: false,
@@ -108,23 +109,6 @@ export function cjsNamespaceFor(
   Object.preventExtensions(namespace);
   state.hydrated = true;
   if (record.state === 'loaded') record.cjsNamespace = namespace;
-  return namespace;
-}
-
-/**
- * The namespace of an ES module source its hook compiled to CommonJS (ts-node): each own property
- * of `exports` is an export of the source, read live. Undefined without the compilers' `__esModule`.
- */
-export function compiledNamespaceFor(record: ModuleRecord): Record<string, unknown> | undefined {
-  if (record.cjsNamespace) return record.cjsNamespace;
-  const outer = record.exports as Record<string, unknown> | null | undefined;
-  if (!outer?.__esModule) return undefined;
-  const namespace: Record<string, unknown> = Object.create(null);
-  Object.defineProperty(namespace, Symbol.toStringTag, { value: 'Module' });
-  for (const name of Object.keys(outer).sort()) {
-    if (name !== '__esModule') defineGetter(namespace, name, () => outer[name]);
-  }
-  record.cjsNamespace = Object.preventExtensions(namespace);
   return namespace;
 }
 

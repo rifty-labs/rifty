@@ -281,6 +281,17 @@ const rows = [
     d -name x )
     d -print )
     d ( -name x ) )
+    d -name big ) ( -type f
+    d -name big ) -o -name s ( -type d
+    d -name big ) -o -name s ( -false
+    d -type f ) ! ( -name big
+    d -name big ) , -name s ( -type d
+    d -name big ) ( -type f ) ( -size +1
+    d -name big ) (
+    d -name big ) ( )
+    d -name big ) ( -type f ) -o
+    d -name big ) ) ( ( -type f
+    d -print ) ( -type f
     d -name x -o
     d -print -o
     d -name x -a

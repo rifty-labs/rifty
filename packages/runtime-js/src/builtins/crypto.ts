@@ -1,5 +1,5 @@
 import { NotImplementedError } from '@riftydev/io';
-import { invalidCallback } from '../internal/node-received.ts';
+import { invalidArgType, invalidCallback, outOfRange } from '../internal/node-received.ts';
 import { Buffer } from './buffer.ts';
 import { cryptoCiphers } from './crypto-ciphers.ts';
 import { constants } from './crypto-constants.ts';
@@ -34,22 +34,6 @@ function fillRandom(view: ArrayBufferView): void {
   }
 }
 
-function outOfRange(name: string, expected: string, value: unknown): RangeError {
-  const e = new RangeError(
-    `The value of "${name}" is out of range. It must be ${expected}. Received ${String(value)}`,
-  );
-  (e as RangeError & { code: string }).code = 'ERR_OUT_OF_RANGE';
-  return e;
-}
-
-function invalidArgType(name: string, expected: string, value: unknown): TypeError {
-  const e = new TypeError(
-    `The "${name}" argument must be ${expected}. Received type ${typeof value} (${String(value)})`,
-  );
-  (e as TypeError & { code: string }).code = 'ERR_INVALID_ARG_TYPE';
-  return e;
-}
-
 // Floor + range-validate a `randomBytes`/`randomFill` size like Node: non-integer
 // truncates (`randomBytes(1.5).length === 1`), out-of-range throws ERR_OUT_OF_RANGE.
 function validateByteSize(size: number): number {
@@ -58,7 +42,7 @@ function validateByteSize(size: number): number {
   // on the RAW value (before truncation) so a negative fraction like `-0.5`
   // throws — `Math.trunc(-0.5)` is `-0`, which would slip a post-trunc `< 0` test.
   if (typeof size !== 'number') {
-    throw invalidArgType('size', 'of type number', size);
+    throw invalidArgType('"size" argument', 'of type number', size);
   }
   if (Number.isNaN(size) || size < 0 || size > MAX_RANDOM_BYTES) {
     throw outOfRange('size', `>= 0 && <= ${MAX_RANDOM_BYTES}`, size);
@@ -79,16 +63,21 @@ function resolveFillWindow(
 ): { offset: number; size: number } {
   const isView = ArrayBuffer.isView(buf);
   if (!isView && !(buf instanceof ArrayBuffer)) {
-    throw invalidArgType('buf', 'an instance of ArrayBuffer, Buffer, TypedArray, or DataView', buf);
+    throw invalidArgType(
+      '"buf" argument',
+      'an instance of ArrayBuffer, Buffer, TypedArray, or DataView',
+      buf,
+    );
   }
   const length = isView ? (buf as ArrayBufferView).byteLength : (buf as ArrayBuffer).byteLength;
-  if (typeof offset !== 'number') throw invalidArgType('offset', 'of type number', offset);
+  if (typeof offset !== 'number')
+    throw invalidArgType('"offset" argument', 'of type number', offset);
   if (Number.isNaN(offset) || offset < 0 || offset > length) {
     throw outOfRange('offset', `>= 0 && <= ${length}`, offset);
   }
   const off = Math.trunc(offset);
   if (size === undefined) return { offset: off, size: length - off };
-  if (typeof size !== 'number') throw invalidArgType('size', 'of type number', size);
+  if (typeof size !== 'number') throw invalidArgType('"size" argument', 'of type number', size);
   if (Number.isNaN(size) || size < 0 || size > MAX_RANDOM_BYTES) {
     throw outOfRange('size', `>= 0 && <= ${MAX_RANDOM_BYTES}`, size);
   }
@@ -163,7 +152,7 @@ export function randomFill<T extends Uint8Array>(
     }
   }
   if (typeof callback !== 'function') {
-    throw invalidArgType('callback', 'of type function', callback);
+    throw invalidArgType('"callback" argument', 'of type function', callback);
   }
   // Window is validated SYNCHRONOUSLY (Node throws here, never `cb(err)`); only
   // the fill itself is deferred over the shared microtask seam.
@@ -230,8 +219,8 @@ export function randomInt(
     callback = arg3;
   }
   // Validate synchronously in BOTH forms (Node throws, never `cb(err)`).
-  if (!Number.isSafeInteger(min)) throw invalidArgType('min', 'a safe integer', min);
-  if (!Number.isSafeInteger(max)) throw invalidArgType('max', 'a safe integer', max);
+  if (!Number.isSafeInteger(min)) throw invalidArgType('"min" argument', 'a safe integer', min);
+  if (!Number.isSafeInteger(max)) throw invalidArgType('"max" argument', 'a safe integer', max);
   if (max <= min) {
     throw outOfRange('max', `greater than the value of "min" (${min})`, max);
   }

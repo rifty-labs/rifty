@@ -4,13 +4,24 @@ import type { SignalName } from '@riftydev/io';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getKernelDispatcher } from '../src/ipc/kernel-dispatcher.ts';
 import { SabRing, createSabRing } from '../src/ipc/sab-ring.ts';
+import type { SyncRpcCallerContext } from '../src/ipc/sync-handlers.ts';
 import { decodeReply, encodeRequest } from '../src/ipc/sync-rpc.ts';
+import { decodeIpcFrame } from '../src/process-control-frame.ts';
 import {
   type ProcessIO,
   ProcessManager,
   installProcessFederation,
 } from '../src/process-manager.ts';
 import { FIRST_PID, firstPidAt, pidAfter, signalBit } from '../src/process-signals.ts';
+import {
+  KERNEL_GUEST_DEATH_KEY,
+  KERNEL_PROCESS_SPEC_KEY,
+  type KernelProcessSpec,
+  assertGuestAlive,
+  atGuestDeath,
+  isGuestDead,
+  publishKernelProcessSpec,
+} from '../src/shared-globals.ts';
 import {
   type WorkerLike,
   clearKernelDispatcher,
@@ -48,8 +59,17 @@ class PortWorker implements WorkerLike {
   postMessage(message: unknown): void {
     this.init ??= message as typeof this.init;
   }
-  addEventListener(): void {}
-  removeEventListener(): void {}
+  readonly #heard = new Map<string, (event: MessageEvent) => void>();
+  addEventListener(type: string, listener: (event: MessageEvent) => void): void {
+    this.#heard.set(type, listener);
+  }
+  removeEventListener(type: string): void {
+    this.#heard.delete(type);
+  }
+  /** What the browser reports when its program throws and nothing catches it. */
+  throws(message: string): void {
+    this.#heard.get('error')?.({ message } as unknown as MessageEvent);
+  }
 }
 
 function spawnWorker(manager: ProcessManager) {
@@ -66,12 +86,39 @@ function spawnWorker(manager: ProcessManager) {
   const controls: unknown[] = [];
   port.onmessage = (event) => controls.push(event.data);
   port.start();
-  return { worker, handle, port, controls };
+  const { syncRing, payloadCapacity } = (worker.init as WorkerInitMessage).spec;
+  const caller = SabRing.attach(syncRing, payloadCapacity);
+  installProcessFederation(manager);
+  const call = async (method: string, payload: unknown) => {
+    caller.writeRequest(encodeRequest({ method, payload }));
+    return decodeReply(await caller.waitReplyAsync(5_000));
+  };
+  const publish = async (mask: number): Promise<void> => {
+    expect(await call('process.caught-signals', { mask })).toMatchObject({ ok: true });
+  };
+  return { worker, handle, port, controls, call, publish };
+}
+
+/** npm in a Worker; `sh` and the server are commands npm's realm runs itself. */
+async function npmTree() {
+  const manager = new ProcessManager();
+  const { handle: npm, controls, call, publish } = spawnWorker(manager);
+  const start = async (command: string, ppid: number): Promise<number> => {
+    const reply = await call('process.reserve', { command, ppid, cwd: '/' });
+    const pid = Number(reply.value);
+    expect(await call('process.commit', { pid })).toMatchObject({ ok: true });
+    return pid;
+  };
+  const sh = await start('sh', npm.pid);
+  const server = await start('node', sh);
+  return { manager, npm, controls, publish, call, sh, server };
 }
 
 describe('ProcessManager.signal', () => {
   beforeEach(() => setKernelWorkerUrl('https://example.invalid/kernel-worker.js'));
   afterEach(() => {
+    for (const key of [KERNEL_GUEST_DEATH_KEY, KERNEL_PROCESS_SPEC_KEY])
+      Reflect.deleteProperty(globalThis, key);
     clearWorkerFactoryForTests();
     clearKernelWorkerUrl();
     clearKernelDispatcher();
@@ -164,6 +211,70 @@ describe('ProcessManager.signal', () => {
     expect(child.signalCode).toBe('SIGKILL');
   });
 
+  it('the terminal signal: a parent with no listener outlives the child that caught it', async () => {
+    const manager = new ProcessManager();
+    const got: SignalName[] = [];
+    const npm = manager.spawn('npm', untilKilled);
+    let finish!: () => void;
+    const server = manager.spawn(
+      'node',
+      (io) => {
+        io.onSignal((signal) => got.push(signal) > 0);
+        return new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+      },
+      npm.pid,
+    );
+    const plain = manager.spawn('node', untilKilled, npm.pid);
+    const outside = manager.spawn('node', untilKilled);
+    await Promise.resolve();
+
+    expect(npm.signalTree('SIGINT')).toBe(true);
+    expect(plain.signalCode).toBe('SIGINT');
+    expect([npm.signalCode, server.signalCode]).toEqual([null, null]);
+    // A second Ctrl-C reaches the listener again.
+    expect(npm.signalTree('SIGINT')).toBe(true);
+    expect(got).toEqual(['SIGINT', 'SIGINT']);
+    // npm passes the signal on to its `sh`, which is dying of it already.
+    expect(npm.signal('SIGINT')).toBe(true);
+    expect([npm.signalCode, server.signalCode]).toEqual([null, null]);
+
+    finish();
+    await vi.waitFor(() => expect(npm.signalCode).toBe('SIGINT'));
+    expect([server.exitCode, server.signalCode]).toEqual([0, null]);
+    expect(outside.signalCode).toBeNull();
+    expect(npm.signalTree('SIGINT')).toBe(false);
+  });
+
+  it('SIGQUIT ends at once a tree that catches only SIGINT', async () => {
+    const manager = new ProcessManager();
+    const got: SignalName[] = [];
+    const parent = manager.spawn('sh', untilKilled);
+    const child = manager.spawn('node', catching(['SIGINT'], got), parent.pid);
+    await Promise.resolve();
+    parent.signalTree('SIGINT');
+    expect(parent.signalCode).toBeNull();
+    parent.signalTree('SIGQUIT');
+    // Node: dead of the first already, whatever ends what is below it.
+    expect([parent.signalCode, child.signalCode]).toEqual(['SIGINT', 'SIGQUIT']);
+  });
+
+  it('a signal for a process dead of another one is taken, and reaches nobody', async () => {
+    const manager = new ProcessManager();
+    const got: SignalName[] = [];
+    const sh = manager.spawn('sh', untilKilled);
+    const server = manager.spawn('node', catching(['SIGINT'], got), sh.pid);
+    await Promise.resolve();
+    expect(sh.signalTree('SIGINT')).toBe(true);
+    // A supervisor's own `child.kill()` after the key.
+    expect(manager.signal(sh.pid, 'SIGTERM')).toBe('ok');
+    expect([sh.signalCode, server.signalCode, got]).toEqual([null, null, ['SIGINT']]);
+    // The hard end is no signal: it takes the tree down.
+    sh.kill('SIGKILL');
+    expect([sh.signalCode, server.signalCode]).toEqual(['SIGINT', 'SIGKILL']);
+  });
+
   it(
     "lets go of an ended program's listener while its parent keeps the handle",
     {
@@ -206,14 +317,7 @@ describe('ProcessManager.signal', () => {
 
   it('hands a Worker only the signals it says it catches', async () => {
     const manager = new ProcessManager();
-    installProcessFederation(manager);
-    const { worker, handle, controls } = spawnWorker(manager);
-    const { syncRing, payloadCapacity } = (worker.init as WorkerInitMessage).spec;
-    const ring = SabRing.attach(syncRing, payloadCapacity);
-    const publish = async (mask: number): Promise<void> => {
-      ring.writeRequest(encodeRequest({ method: 'process.caught-signals', payload: { mask } }));
-      expect(decodeReply(await ring.waitReplyAsync(5_000))).toMatchObject({ ok: true });
-    };
+    const { worker, handle, controls, publish } = spawnWorker(manager);
     await publish(signalBit('SIGINT'));
     expect(manager.signal(handle.pid, 'SIGINT')).toBe('ok');
     await vi.waitFor(() =>
@@ -228,11 +332,243 @@ describe('ProcessManager.signal', () => {
     expect(manager.signal(handle.pid, 'SIGINT')).toBe('ESRCH');
   });
 
+  it('the terminal signal in a nested realm: asks its ledger, tells who is dying first', async () => {
+    const { manager, npm, controls, call, sh, server } = await npmTree();
+    const mask = signalBit('SIGINT');
+    expect(await call('process.caught-signals', { pid: server, mask: -1 })).toMatchObject({
+      ok: false,
+    });
+    expect(await call('process.caught-signals', { pid: server, mask })).toMatchObject({
+      ok: true,
+    });
+    // It ended while its word was on the way.
+    expect(await call('process.caught-signals', { pid: 999_999, mask })).toMatchObject({
+      ok: true,
+    });
+
+    expect(npm.signalTree('SIGINT')).toBe(true);
+    const told = [
+      { kind: 'control:signal', signal: 'SIGINT', pid: npm.pid, dying: true },
+      { kind: 'control:signal', signal: 'SIGINT', pid: sh, dying: true },
+      { kind: 'control:signal', signal: 'SIGINT', pid: server },
+    ];
+    await vi.waitFor(() => expect(controls).toEqual(told));
+    // npm passes the signal on to sh.
+    expect(await call('process.signal', { pid: sh, signal: 'SIGINT', tree: false })).toMatchObject({
+      value: 'ok',
+    });
+    expect([npm.signalCode, manager.signal(sh, null)]).toEqual([null, 'ok']);
+
+    await call('process.settle', { pid: server, code: 0, signal: null });
+    // The last that caught it is gone: the dead above it leave the table together.
+    await vi.waitFor(() =>
+      expect(controls).toEqual([...told, { kind: 'control:kill-tree', signal: 'SIGINT', pid: sh }]),
+    );
+    await call('process.settle', { pid: sh, code: null, signal: 'SIGINT' });
+    await vi.waitFor(() => expect(npm.signalCode).toBe('SIGINT'));
+  });
+
+  it('a parent dead of the signal stops its program, and waits for no child started since', async () => {
+    const manager = new ProcessManager();
+    const got: SignalName[] = [];
+    let finish!: () => void;
+    let stopped = false;
+    const sh = manager.spawn('sh', async (io) => {
+      await new Promise((resolve) => io.signal.addEventListener('abort', resolve));
+      stopped = true;
+      io.complete(0);
+    });
+    const server = manager.spawn(
+      'node',
+      (io) => {
+        io.onSignal((signal) => got.push(signal) > 0);
+        return new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+      },
+      sh.pid,
+    );
+    await Promise.resolve();
+    expect(sh.signalTree('SIGINT')).toBe(true);
+    await vi.waitFor(() => expect(stopped).toBe(true));
+    // Its program is over; the child still handles the signal.
+    expect([sh.exitCode, sh.signalCode, server.exitCode, server.signalCode]).toEqual(
+      Array(4).fill(null),
+    );
+    const late = manager.spawn('late', untilKilled, sh.pid);
+    finish();
+    await vi.waitFor(() => expect(sh.signalCode).toBe('SIGINT'));
+    expect([server.exitCode, late.signalCode]).toEqual([0, 'SIGINT']);
+  });
+
+  it('a parent dead in a synchronous call ends once it has passed on what its child wrote last', async () => {
+    const manager = new ProcessManager();
+    const { worker, handle: parent, call } = spawnWorker(manager);
+    let passedOn!: () => void;
+    getKernelDispatcher().register('blocks', (_, caller) => {
+      passedOn = manager.signals.relayedBy(caller as SyncRpcCallerContext);
+      return null;
+    });
+    // Two parents wait for the same end of a child; only one of them has output to pass on.
+    const other = manager.spawn('sh', untilKilled);
+    const finish: (() => void)[] = [];
+    for (const { pid } of [parent, other])
+      manager.spawn(
+        'node',
+        (io) => {
+          io.onSignal(() => true);
+          return new Promise<void>((resolve) => finish.push(resolve));
+        },
+        pid,
+      );
+    await call('blocks', null);
+    for (const tree of [parent, other]) expect(tree.signalTree('SIGINT')).toBe(true);
+    for (const end of finish) end();
+    await vi.waitFor(() => expect(other.signalCode).toBe('SIGINT'));
+    expect(worker.terminate).not.toHaveBeenCalled();
+    passedOn();
+    await vi.waitFor(() => expect(parent.signalCode).toBe('SIGINT'));
+    expect(worker.terminate).toHaveBeenCalled();
+  });
+
+  it("this realm's own process, told it is dead, is dead for whoever asks", async () => {
+    const manager = new ProcessManager();
+    const seen: string[] = [];
+    atGuestDeath(() => seen.push('told'));
+    atGuestDeath(() => seen.push('gone'))();
+    expect(isGuestDead()).toBe(false);
+    expect(assertGuestAlive).not.toThrow();
+    publishKernelProcessSpec({ pid: 777 } as KernelProcessSpec);
+    manager.signalHosted(778, 'SIGINT', true);
+    expect(isGuestDead()).toBe(false);
+    manager.signalHosted(777, 'SIGINT', true);
+    expect([isGuestDead(), seen]).toEqual([true, ['told']]);
+    // The built worker's `process` comes from another copy of the kernel than its process table.
+    vi.resetModules();
+    expect((await import('../src/shared-globals.ts')).isGuestDead()).toBe(true);
+    // Its call unwinds as an exit already told: no report, no second status.
+    expect(assertGuestAlive).toThrow(
+      expect.objectContaining({ code: 'RIFTY_PROCESS_EXIT', exitCode: 0 }),
+    );
+  });
+
+  it('a parent in a nested realm learns it is dying before its child ends of the same signal', async () => {
+    const { npm, controls, publish, call, sh, server } = await npmTree();
+    await publish(signalBit('SIGTERM'));
+    await call('process.caught-signals', { pid: sh, mask: 0 });
+    await call('process.caught-signals', { pid: server, mask: 0 });
+
+    expect(npm.signalTree('SIGTERM')).toBe(true);
+    // Else sh answers its child's end, 143, where Node says SIGTERM.
+    await vi.waitFor(() =>
+      expect(controls[0]).toEqual({
+        kind: 'control:signal',
+        signal: 'SIGTERM',
+        pid: sh,
+        dying: true,
+      }),
+    );
+  });
+
+  it('a parent hears the key before its child ends of it, and cannot change what the child died of', async () => {
+    const { manager, npm, controls, publish, call, sh, server } = await npmTree();
+    await publish(signalBit('SIGINT'));
+    for (const pid of [sh, server]) await call('process.caught-signals', { pid, mask: 0 });
+    expect(npm.signalTree('SIGINT')).toBe(true);
+    // Else a supervisor takes the end for a crash and starts another.
+    await vi.waitFor(() => expect(controls).toHaveLength(5));
+    const told = { kind: 'control:signal', signal: 'SIGINT' };
+    const end = { kind: 'control:kill-tree', signal: 'SIGINT' };
+    expect(controls).toEqual([
+      { ...told, pid: sh, dying: true },
+      { ...told, pid: server, dying: true },
+      told,
+      { ...end, pid: server },
+      { ...end, pid: sh },
+    ]);
+    // Its listener kills the child by SIGTERM.
+    expect(manager.signal(server, 'SIGTERM')).toBe('ok');
+    expect(controls).toHaveLength(5);
+  });
+
+  it('a command of this realm with no children stops at its end, not at the word that it is dying', async () => {
+    const manager = new ProcessManager();
+    // `sh -c 'sleep 9'`: it completes as soon as it is stopped.
+    const sleep = manager.spawn('sh', untilKilled);
+    await Promise.resolve();
+    manager.signalHosted(sleep.pid, 'SIGINT', true);
+    // The key's own frame for the parent comes next; the end must not overtake it.
+    await new Promise((resolve) => setTimeout(resolve));
+    expect([sleep.exitCode, sleep.signalCode]).toEqual([null, null]);
+    expect(manager.kill(sleep.pid, 'SIGINT')).toBe(true);
+    expect(sleep.signalCode).toBe('SIGINT');
+  });
+
+  it('a realm told that a process it hosts is dying tells the process, and signals it no more', async () => {
+    const manager = new ProcessManager();
+    const { handle, controls } = spawnWorker(manager);
+    manager.signalHosted(handle.pid, 'SIGINT', true);
+    expect(manager.signal(handle.pid, 'SIGINT')).toBe('ok');
+    expect(handle.signalCode).toBeNull();
+    await vi.waitFor(() =>
+      expect(controls).toEqual([
+        { kind: 'control:signal', signal: 'SIGINT', pid: handle.pid, dying: true },
+      ]),
+    );
+    expect(manager.signal(handle.pid, 'SIGTERM')).toBe('ok');
+    expect(handle.signalCode).toBeNull();
+    handle.kill('SIGTERM');
+    await vi.waitFor(() => expect(handle.signalCode).toBe('SIGINT'));
+  });
+
+  it('a dying process that ends by itself first still died of the signal', async () => {
+    const manager = new ProcessManager();
+    const { handle, port } = spawnWorker(manager);
+    manager.signalHosted(handle.pid, 'SIGINT', true);
+    port.postMessage({ kind: 'control:self-exit', code: 0 });
+    await vi.waitFor(() => expect([handle.exitCode, handle.signalCode]).toEqual([null, 'SIGINT']));
+
+    // sh of `npm run`: it runs in npm's realm and goes on with its line when its child ends.
+    let finish!: () => void;
+    const sh = manager.spawn(
+      'sh',
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await Promise.resolve();
+    manager.signalHosted(sh.pid, 'SIGINT', true);
+    finish();
+    await vi.waitFor(() => expect([sh.exitCode, sh.signalCode]).toEqual([null, 'SIGINT']));
+  });
+
+  it('a dying process that throws before it hears of it still died of the signal', async () => {
+    const manager = new ProcessManager();
+    const { handle, worker } = spawnWorker(manager);
+    manager.signalHosted(handle.pid, 'SIGINT', true);
+    worker.throws('Uncaught Error: late');
+    await vi.waitFor(() => expect([handle.exitCode, handle.signalCode]).toEqual([null, 'SIGINT']));
+  });
+
+  it('refuses a malformed dying frame', () => {
+    const frame = { kind: 'control:signal', signal: 'SIGINT', pid: 7, dying: true };
+    expect(decodeIpcFrame(frame)).toEqual(frame);
+    expect(() => decodeIpcFrame({ ...frame, dying: false })).toThrow(TypeError);
+    expect(() => decodeIpcFrame({ kind: 'control:signal', signal: 'SIGINT', dying: true })).toThrow(
+      TypeError,
+    );
+  });
+
   it('answers a nested realm, and refuses a malformed request', async () => {
     const manager = new ProcessManager();
     installProcessFederation(manager);
     const { handle } = spawnWorker(manager);
     const sibling = manager.spawn('node', untilKilled);
+    const alone = manager.spawn('node', untilKilled);
+    const got: SignalName[] = [];
+    const child = manager.spawn('node', catching(['SIGTERM'], got), sibling.pid);
+    await Promise.resolve();
     const { sab, ring } = createSabRing({ payloadCapacity: 2_048 });
     const caller = SabRing.attach(sab, 2_048);
     const dispatcher = getKernelDispatcher();
@@ -242,15 +578,28 @@ describe('ProcessManager.signal', () => {
       return decodeReply(await caller.waitReplyAsync(5_000));
     };
     try {
-      expect(await call({ pid: sibling.pid, signal: 'SIGNOPE' })).toMatchObject({ ok: false });
+      expect(await call({ pid: sibling.pid, signal: 'SIGNOPE', tree: false })).toMatchObject({
+        ok: false,
+      });
       expect(sibling.signalCode).toBeNull();
-      expect(await call({ pid: 1, signal: 'SIGTERM' })).toMatchObject({ ok: true, value: 'EPERM' });
-      expect(await call({ pid: sibling.pid, signal: 'SIGHUP' })).toMatchObject({
+      expect(await call({ pid: child.pid, signal: 'SIGTERM' })).toMatchObject({ ok: false });
+      expect(got).toEqual([]);
+      // `timeout` in that realm: the child hears it, and its parent waits for it.
+      expect(await call({ pid: sibling.pid, signal: 'SIGTERM', tree: true })).toMatchObject({
         ok: true,
         value: 'ok',
       });
-      expect(sibling.signalCode).toBe('SIGHUP');
-      expect(await call({ pid: sibling.pid, signal: null })).toMatchObject({
+      expect([got, sibling.signalCode]).toEqual([['SIGTERM'], null]);
+      expect(await call({ pid: 1, signal: 'SIGTERM', tree: false })).toMatchObject({
+        ok: true,
+        value: 'EPERM',
+      });
+      expect(await call({ pid: alone.pid, signal: 'SIGHUP', tree: false })).toMatchObject({
+        ok: true,
+        value: 'ok',
+      });
+      expect(alone.signalCode).toBe('SIGHUP');
+      expect(await call({ pid: alone.pid, signal: null, tree: false })).toMatchObject({
         ok: true,
         value: 'ESRCH',
       });

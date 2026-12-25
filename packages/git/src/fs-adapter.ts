@@ -15,6 +15,7 @@
  * instead of being silently trusted as unchanged. See ADR-0167 +
  * packages/vfs/src/mtime-monotonic.test.ts.
  */
+import { NotImplementedError } from '@riftydev/io';
 import type { FsStat, FsSync } from '@riftydev/vfs';
 import { joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { absentOnProbe } from './exact-read-failures.ts';
@@ -55,6 +56,7 @@ export interface GitFs {
     readlink(p: string): Promise<string>;
     symlink(target: string, p: string): Promise<void>;
     chmod(p: string, mode: number): Promise<void>;
+    rename(from: string, to: string): Promise<void>;
   };
 }
 
@@ -104,7 +106,7 @@ function syncGitStat(s: FsStat, p: string): GitStat {
     uid: 0,
     gid: 0,
     dev: 0,
-    isFile: () => !link && !isDir,
+    isFile: () => !link && !isDir && s.socket === undefined,
     isDirectory: () => isDir,
     isSymbolicLink: () => link,
   };
@@ -154,8 +156,20 @@ export function vfsToGitFs(fs: FsSync): GitFs {
       readlink: (p) => later(() => fs.readlinkSync(p)),
       symlink: (target, p) => later(() => fs.symlinkSync(target, p)),
       chmod: (p, mode) => later(() => fs.chmodSync(p, mode)),
+      rename: (from, to) => later(() => fs.renameSync(from, to)),
     },
   };
+}
+
+/**
+ * isomorphic-git reads version 3 and says nothing of its flags: a file of `skip-worktree` would be
+ * committed as deleted, one of `add -N` as empty. Refused here, whichever verb reads the index.
+ */
+function assertIndexVersion(index: Uint8Array | string): void {
+  if (typeof index === 'string' || new TextDecoder().decode(index.subarray(0, 4)) !== 'DIRC')
+    return;
+  const version = new DataView(index.buffer, index.byteOffset, index.byteLength).getUint32(4);
+  if (version !== 2) throw new NotImplementedError(`git.index.version-${version}`);
 }
 
 /**
@@ -208,7 +222,10 @@ export function worktreeLinksAsLeaves(fs: GitFs, dir: string): GitFs {
           if (p.endsWith('/.gitignore') && p.startsWith(inside)) return localRules(p);
           if (p.endsWith('/info/exclude')) throw makeError('Rules included at root', 'ENOENT');
         }
-        return inner.readFile(p, opts);
+        const bytes = await inner.readFile(p, opts);
+        if (p?.endsWith('/index') && (!p.startsWith(inside) || p.startsWith(`${dotgit}/`)))
+          assertIndexVersion(bytes);
+        return bytes;
       },
       writeFile: (p, data, opts) => inner.writeFile(p, data, opts),
       unlink: (p) => inner.unlink(p),
@@ -226,6 +243,7 @@ export function worktreeLinksAsLeaves(fs: GitFs, dir: string): GitFs {
       readlink: (p) => inner.readlink(p),
       symlink: (target, p) => inner.symlink(target, p),
       chmod: (p, mode) => inner.chmod(p, mode),
+      rename: (from, to) => inner.rename(from, to),
     },
   };
 }

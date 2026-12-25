@@ -6,13 +6,12 @@
 import { NotImplementedError } from '@riftydev/io';
 import { invalidArgType } from '../internal/node-received.ts';
 import { kCustomPromisifyArgs } from '../internal/promisify-args.ts';
-import { cbOf } from './fs-callback.ts';
+import { cbOf, deliver } from './fs-callback.ts';
 import { withSyscall } from './fs-errors.ts';
 import { readSync, writeSync } from './fs-fd-sync.ts';
 import { getFd, validatedFd } from './fs-fd.ts';
-import { ioTurn } from './fs-io-turn.ts';
-import { syncMirror } from './fs-sync-mirror.ts';
-import { runNodeCallback } from './process-lifecycle-events.ts';
+import { ioTurn, stillInFlight } from './fs-io-turn.ts';
+import { runNodeCallback } from './node-callback.ts';
 import { byteLengthOf, bytesOf, isView } from './view-bytes.ts';
 const { Uint8Array } = globalThis;
 type Callback = (...args: unknown[]) => unknown;
@@ -20,11 +19,11 @@ type Callback = (...args: unknown[]) => unknown;
 /** The store's durability for the fd's file: `undefined` = durable now; a promise = later. */
 function durability(fd: number, syscall: 'fsync' | 'fdatasync'): Promise<void> | undefined {
   const record = getFd(fd, syscall);
-  // Not `onFdFile`: a file gone from the fd's path still syncs in Node; the store drains anyway.
-  const later = withSyscall(syscall, record.path, () => syncMirror().syncFile(record.path));
+  // Not `onFdFile`: a file a `cp` replaced has nothing left to refuse.
+  const later = withSyscall(syscall, undefined, () => record.file.syncFile());
   // A store's later failure in Node's shape, named by the call (`EIO … fsync`).
   return later?.catch((error: unknown) =>
-    withSyscall(syscall, record.path, () => {
+    withSyscall(syscall, undefined, () => {
       throw error;
     }),
   );
@@ -41,12 +40,13 @@ function syncNow(fd: number, syscall: 'fsync' | 'fdatasync'): void {
 }
 
 function syncLater(fd: number, syscall: 'fsync' | 'fdatasync', cb: unknown): void {
-  const done = cbOf(cb) as unknown as Callback;
+  const done = cbOf(cb);
   validatedFd(fd);
-  ioTurn(() => durability(fd, syscall)).then(
-    () => runNodeCallback(done, null),
-    (error: unknown) => runNodeCallback(done, error),
-  );
+  const synced = ioTurn(() => {
+    const later = durability(fd, syscall);
+    return later && stillInFlight(later);
+  });
+  deliver(done, synced, true);
 }
 
 export function fsyncSync(fd: number): void {

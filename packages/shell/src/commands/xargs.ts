@@ -7,11 +7,13 @@
 import { NotImplementedError, shellCommandExitCode } from '@riftydev/io';
 import { VfsError } from '@riftydev/vfs/internal';
 import { quoteName } from '../executable-file.ts';
+import { runForegroundSh } from '../foreground-sh.ts';
 import type { CommandContext, ShellCommand, ShellCommandResult, StdinReader } from '../types.ts';
 import { type OptionTable, getopt, tryHelp } from './_getopt.ts';
 import { commandFileSystem, enc, readPath, strerror } from './_shared.ts';
 import { shellEscape } from './_shell-escape.ts';
-import { type Item, Items } from './_xargs-items.ts';
+import { Items } from './_xargs-items.ts';
+import { CommandLine, XargsLineError, replaced } from './_xargs-line.ts';
 import { type EnvPrograms, findProgram } from './env.ts';
 
 const TABLE: OptionTable = {
@@ -138,7 +140,7 @@ function parse(args: readonly string[], ctx: CommandContext): Options {
   /** Of `-I`, `-L` and `-n` the last one holds. */
   const only = (kept: keyof typeof NAMES, as: string): void => {
     for (const other of ['lines', 'count', 'replace'] as const) {
-      if (other === kept || !options[other]) continue;
+      if (other === kept || options[other] === undefined || options[other] === 0) continue;
       const pair = `${NAMES[other]} and ${as}`;
       say(
         `warning: options ${pair} are mutually exclusive, ignoring previous ${NAMES[other]} value`,
@@ -176,10 +178,12 @@ function parse(args: readonly string[], ctx: CommandContext): Options {
         options.replace = name === 'i' ? value || '{}' : value;
         break;
       case 'L':
-      case 'l':
+      case 'l': {
+        const lines = name === 'l' && !value ? 1 : numberOf(name, value, 1, Number.MAX_VALUE);
         only('lines', name === 'L' ? '-L' : '--max-lines/-l');
-        options.lines = name === 'l' && !value ? 1 : numberOf(name, value, 1, Number.MAX_VALUE);
+        options.lines = lines;
         break;
+      }
       case 'n': {
         const count = numberOf(name, value, 1, Number.MAX_VALUE);
         // `-I` is one at a time already.
@@ -214,30 +218,33 @@ function parse(args: readonly string[], ctx: CommandContext): Options {
   return options;
 }
 
-const EMPTY: StdinReader = { read: async () => null };
+/** `/dev/null`. */
+const EMPTY: StdinReader = { read: async () => null, ready: () => 'file' };
 /** How long it may hold the event loop, ms: a cancel arrives as an event. */
 const TURN = 50;
 
 class Run {
-  /** The last failure's. */
-  private status = 0;
-  /** Nothing more starts. */
-  private stopped = false;
-  private thrown?: { readonly error: unknown };
   private readonly running = new Set<Promise<void>>();
-  private started = false;
+  /** By the order they started in. */
+  private readonly ended: [order: number, ShellCommandResult][] = [];
+  private started = 0;
+  /** What ends is taken in at once; else before the next one starts, by the order they started in. */
+  private waiting = false;
+  /** Of the failures taken in, the highest. */
+  private status = 0;
+  /** 255 or a signal, taken in before the end of the input: nothing more starts. */
+  private stop = 0;
+  /** No more input. */
+  private last = false;
+  private thrown?: { readonly error: unknown };
   private turn = Date.now();
-  /** The next command line, its bytes and input lines. */
-  private words: string[] = [];
-  private chars = 0;
-  private lines = 0;
-  /** What of it xargs' own line gives. */
-  private initial: { readonly words: readonly string[]; readonly chars: number } | undefined;
 
   constructor(
     private readonly options: Options,
     private readonly programs: EnvPrograms,
     private readonly ctx: CommandContext,
+    /** A key ended xargs, which listens for none: it says and starts nothing more, its programs may go on. */
+    private readonly died: () => boolean,
   ) {}
 
   async all(input: StdinReader): Promise<number> {
@@ -245,27 +252,41 @@ class Run {
     try {
       await this.read(input);
     } catch (error) {
-      if (!(error instanceof Stop)) throw error;
-      own = error.status;
+      if (error instanceof XargsLineError) {
+        this.say(error.message);
+        own = 1;
+      } else if (error instanceof Stop) own = error.status;
+      else throw error;
     } finally {
+      this.last = true;
+      this.waiting = true;
+      this.takeIn();
       while (this.running.size > 0) await Promise.all(this.running);
     }
     if (this.thrown) throw this.thrown.error;
     if (this.ctx.signal?.aborted) return 130;
-    return this.status || own;
+    return this.status || this.stop || own;
   }
 
   private async read(input: StdinReader): Promise<void> {
-    const { command, replace, delimiter, end, size, lines, skipEmpty } = this.options;
-    if (replace === undefined) for (const word of command) await this.push(word);
-    this.initial = { words: this.words, chars: this.chars };
-    this.words = [...this.words];
+    const { command, replace, delimiter, end, size, count, lines, skipEmpty } = this.options;
+    const strict = this.options.strict && lines + count > 0;
+    // With `-I` every item has a line of its own.
+    const line =
+      replace === undefined ? new CommandLine(command, { size, count, strict }) : undefined;
+    /** Input lines in it. */
+    let ended = 0;
+    const run = async (): Promise<void> => {
+      if (!line) return;
+      ended = 0;
+      await this.exec(line.take());
+    };
     const splitting = {
       ...(delimiter !== undefined && { delimiter }),
       ...(end !== undefined && { end }),
       lines: replace !== undefined,
     };
-    const items = new Items(splitting, size - this.chars - 1);
+    const items = new Items(splitting, line?.room ?? size - 1);
     const { signal } = this.ctx;
     for (let over = false; !over && !signal?.aborted; ) {
       const chunk = await input.read(signal);
@@ -279,30 +300,32 @@ class Run {
             'WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?',
           );
         else if (item.kind === 'error') {
-          if (!this.options.strict && replace === undefined && this.taken > 0) await this.exec();
+          if (!this.options.strict && line && line.taken > 0) await run();
           this.fail(item.message);
         } else if (item.kind === 'argument') {
-          if (replace === undefined) await this.push(item.text, item.size);
-          else await this.insert(item);
-          // GNU: of the first item none of the command is taken off, of the next ones its name.
-          if (replace !== undefined) items.limit = size - enc.encode(command[0]).length - 2;
+          if (line) {
+            if (!line.add(item.text, item.size)) {
+              await run();
+              line.add(item.text, item.size);
+            }
+            if (line.full) await run();
+          } else {
+            await this.exec(replaced(command, replace ?? '', item, size));
+            // GNU: of the first item none of the command is taken off, of the next ones its name.
+            items.limit = size - enc.encode(command[0]).length - 2;
+          }
         } else if (lines > 0) {
-          if (item.counted) this.lines++;
-          if (this.lines >= lines) await this.exec();
+          if (item.counted) ended++;
+          if (ended >= lines) await run();
         }
       }
     }
-    if (replace !== undefined || signal?.aborted) return;
-    if (this.taken > 0 || (!this.started && !skipEmpty)) await this.exec();
-  }
-
-  /** The arguments the next command line has from the input. */
-  private get taken(): number {
-    return this.initial === undefined ? 0 : this.words.length - this.initial.words.length;
+    if (!line || signal?.aborted) return;
+    if (line.taken > 0 || (this.started === 0 && !skipEmpty)) await run();
   }
 
   private say(message: string): void {
-    this.ctx.stderr.write(`xargs: ${message}\n`);
+    if (!this.died()) this.ctx.stderr.write(`xargs: ${message}\n`);
   }
 
   private fail(message: string): never {
@@ -310,58 +333,19 @@ class Run {
     throw new Stop(1);
   }
 
-  private async push(word: string, size = enc.encode(word).length): Promise<void> {
-    const { options } = this;
-    const { count } = options;
-    if (this.chars + size + 1 > options.size) {
-      if (this.taken === 0) this.fail('cannot fit single argument within argument list size limit');
-      if (options.replace !== undefined || (options.strict && options.lines + count > 0))
-        this.fail('argument list too long');
-      await this.exec();
-    }
-    this.words.push(word);
-    this.chars += size + 1;
-    if (count > 0 && this.taken === count) await this.exec();
-  }
-
-  /** `-I`: the command line with the item in it. */
-  private async insert({ text, size, cut }: Extract<Item, { kind: 'argument' }>): Promise<void> {
-    const { command, replace = '', size: most } = this.options;
-    const [name, ...rest] = command;
-    this.words = [];
-    this.chars = 0;
-    await this.push(name!);
-    for (const word of rest) {
-      const parts = replace === '' ? [word] : word.split(replace);
-      const lengths = parts.map((part) => enc.encode(part).length);
-      let left = most - 1;
-      const take = (bytes: number): void => {
-        if (left <= bytes || replace === '') this.fail('command too long');
-        left -= bytes;
-      };
-      for (const [i, part] of parts.entries()) {
-        if (i > 0) take(size);
-        if (part !== '' || i < parts.length - 1) take(lengths[i]!);
-      }
-      const length = most - 1 - left;
-      await this.push(cut && parts.length > 1 ? parts[0] + text : parts.join(text), length);
-    }
-    await this.exec();
-  }
-
-  private async exec(): Promise<void> {
-    const { words, ctx } = this;
+  private async exec(words: readonly string[]): Promise<void> {
+    const { ctx } = this;
     const { procs, trace } = this.options;
-    this.words = [...(this.initial?.words ?? [])];
-    this.chars = this.initial?.chars ?? 0;
-    this.lines = 0;
-    this.started = true;
+    const order = this.started++;
+    this.takeIn();
+    this.waiting = true;
     while (procs > 0 && this.running.size >= procs) await Promise.race(this.running);
+    this.waiting = false;
     if (Date.now() - this.turn > TURN) {
       await new Promise((resume) => setTimeout(resume));
       this.turn = Date.now();
     }
-    if (this.stopped || this.thrown || ctx.signal?.aborted) throw new Stop(0);
+    if (this.stop > 0 || this.thrown || ctx.signal?.aborted || this.died()) throw new Stop(0);
     if (trace) ctx.stderr.write(`${words.map(shellEscape).join(' ')}\n`);
     const [name, ...args] = words;
     this.programs.assertCommand?.(name!, args);
@@ -369,39 +353,48 @@ class Run {
     if (typeof program !== 'function') {
       const { denied } = program;
       const why = denied ? 'Permission denied' : 'No such file or directory';
-      this.status = denied ? 126 : 127;
-      this.fail(`${name}: ${why}`);
+      this.say(`${name}: ${why}`);
+      throw new Stop(denied ? 126 : 127);
     }
-    const child: Promise<void> = this.child(name!, program, args)
-      .catch((error: unknown) => {
-        this.thrown ??= { error };
-      })
-      .finally(() => this.running.delete(child));
+    const child = this.child(order, program, args).finally(() => this.running.delete(child));
     this.running.add(child);
   }
 
-  private async child(name: string, program: ShellCommand, args: string[]): Promise<void> {
+  private async child(order: number, program: ShellCommand, args: string[]): Promise<void> {
     const { ctx, options } = this;
-    const { terminalInput: _, ...rest } = ctx;
+    const { terminalInput, replaces: _, process, ...rest } = ctx;
     const own = {
-      ...((options.file ?? '-') === '-' ? { ...rest, stdin: EMPTY } : ctx),
-      ...(ctx.process ? { process: { ...ctx.process, replace: false } } : {}),
+      ...rest,
+      ...((options.file ?? '-') === '-' ? { stdin: EMPTY } : terminalInput && { terminalInput }),
+      ...(process && { process: { ...process, replace: false } }),
     };
-    this.ended(name, await program(args, own));
+    try {
+      this.ended.push([order, await program(args, own)]);
+      if (this.waiting) this.takeIn();
+    } catch (error) {
+      this.thrown ??= { error };
+    }
   }
 
-  private ended(name: string, result: ShellCommandResult): void {
-    if (this.ctx.signal?.aborted) return;
-    const { code, signal } = typeof result === 'number' ? { code: result, signal: null } : result;
-    if (signal !== null) {
-      this.say(`${name}: terminated by signal ${shellCommandExitCode(result) - 128}`);
-      this.status = 125;
-      this.stopped = true;
-    } else if (code === 255) {
-      this.say(`${name}: exited with status 255; aborting`);
-      this.status = 124;
-      this.stopped = true;
-    } else if (code !== 0) this.status = 123;
+  private takeIn(): void {
+    const name = this.options.command[0];
+    for (const [, result] of this.ended.splice(0).sort(([a], [b]) => a - b)) {
+      if (this.ctx.signal?.aborted) return;
+      const { code, signal } = typeof result === 'number' ? { code: result, signal: null } : result;
+      let status = code === 0 ? 0 : 123;
+      if (signal !== null) {
+        this.say(`${name}: terminated by signal ${shellCommandExitCode(result) - 128}`);
+        status = 125;
+      } else if (code === 255) {
+        this.say(`${name}: exited with status 255; aborting`);
+        status = 124;
+      }
+      if (status > 123 && !this.last && this.stop === 0) {
+        this.stop = status;
+        // Of the failures before it nothing is left.
+        this.status = 0;
+      } else this.status = Math.max(this.status, status);
+    }
   }
 }
 
@@ -412,7 +405,12 @@ export function xargsCmd(programs: EnvPrograms, oneProcess: boolean): ShellComma
       const options = parse(args, ctx);
       if (oneProcess) options.procs = 1;
       const input = inputOf(options.file, ctx);
-      return typeof input === 'number' ? input : await new Run(options, programs, ctx).all(input);
+      if (typeof input === 'number') return input;
+      return await runForegroundSh(ctx, async ({ signal, foreground }, died) => {
+        const run = new Run(options, programs, { ...ctx, signal, foreground }, died);
+        const code = await run.all(input);
+        return signal?.aborted ? { code: null, signal: 'SIGINT' } : { code, signal: null };
+      });
     } catch (error) {
       if (error instanceof Stop) return error.status;
       throw error;

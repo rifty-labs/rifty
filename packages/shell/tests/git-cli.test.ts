@@ -10,7 +10,8 @@
 import { asyncVfs, syncMirror } from '@riftydev/vfs';
 import { installMemoryFs, resetSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { cloneDestination, git } from '../src/commands/git.ts';
+import { cloneDestination } from '../src/commands/_git-clone.ts';
+import { git } from '../src/commands/git.ts';
 import { makeCtx } from './_ctx.ts';
 
 /** Fixed identity + dates → reproducible oids. */
@@ -587,14 +588,13 @@ it('commit -am <msg> (combined short flags) behaves as -a -m', async () => {
   expect(log.out()).toMatch(/ combined$/m);
 });
 
-it('commit with an unknown flag → exit 128, loud (never silently ignored)', async () => {
+it('commit with an unknown flag → git refuses it with 129', async () => {
   await seedCommittedRepo();
   await writeFile('/repo/a.txt', 'edited3\n');
   await git(['add', 'a.txt'], makeCtx({ cwd: '/repo', env: ENV }).ctx);
   const { ctx, err } = makeCtx({ cwd: '/repo', env: ENV });
-  // `--bogus` is a genuinely-unknown flag (NOT a real git flag like -z/-q/-v).
-  expect(await git(['commit', '--bogus', '-m', 'x'], ctx)).toBe(128);
-  expect(err()).toContain('git.commit.bogus');
+  expect(await git(['commit', '--bogus', '-m', 'x'], ctx)).toBe(129);
+  expect(err()).toContain("error: unknown option `bogus'\nusage: git commit ");
 });
 
 it('commit -m one -m two joins paragraphs (does not drop the first)', async () => {
@@ -1366,7 +1366,7 @@ it('tag -m creates an annotated tag and unsupported editor/extra operands are lo
 
   const extra = makeCtx({ cwd: '/repo', env: ENV });
   expect(await git(['tag', 'v3', 'HEAD', 'extra'], extra.ctx)).toBe(128);
-  expect(extra.err()).toContain('Not implemented: git.tag.args');
+  expect(extra.err()).toBe('fatal: too many arguments\n');
   const list = makeCtx({ cwd: '/repo', env: ENV });
   await git(['tag'], list.ctx);
   expect(list.out()).not.toContain('v3');
@@ -1638,8 +1638,8 @@ it('merge unsupported flags and extra operands are loud ceilings before mutation
   await git(['checkout', 'main'], makeCtx({ cwd: '/repo', env: ENV }).ctx);
 
   const flag = makeCtx({ cwd: '/repo', env: ENV });
-  expect(await git(['merge', 'feature', '--no-ff'], flag.ctx)).toBe(128);
-  expect(flag.err()).toContain('Not implemented: git.merge.no-ff');
+  expect(await git(['merge', 'feature', '--squash'], flag.ctx)).toBe(128);
+  expect(flag.err()).toContain('Not implemented: git.merge.squash');
 
   const extra = makeCtx({ cwd: '/repo', env: ENV });
   expect(await git(['merge', 'feature', 'main'], extra.ctx)).toBe(128);
@@ -2190,16 +2190,11 @@ it('network verbs accept single refspecs, tag flags, and shallow flags before tr
   await seedCommittedRepo();
   expect(await git(['tag', 'v1'], makeCtx({ cwd: '/repo', env: ENV }).ctx)).toBe(0);
 
-  const pushExtra = makeCtx({ cwd: '/repo', env: ENV });
-  expect(await git(['push', 'git@github.com:x/y.git', 'main', 'extra'], pushExtra.ctx)).toBe(128);
-  expect(pushExtra.err()).toContain('Not implemented: git.push.refspecs');
-
   const pushRefspec = makeCtx({ cwd: '/repo', env: ENV });
   expect(
     await git(['push', 'git@github.com:x/y.git', 'main:refs/heads/main'], pushRefspec.ctx),
   ).toBe(128);
   expect(pushRefspec.err()).toContain('Not implemented: git.transport.ssh');
-  expect(pushRefspec.err()).not.toContain('git.push.refspecs');
 
   // git also writes the branch `x`.
   const pullRefspec = makeCtx({ cwd: '/repo', env: ENV });
@@ -2249,6 +2244,10 @@ it('push --tags still checks the remote transport when there are no local tags',
   const pushTags = makeCtx({ cwd: '/repo', env: ENV });
   expect(await git(['push', '--tags', 'git@github.com:x/y.git'], pushTags.ctx)).toBe(128);
   expect(pushTags.err()).toContain('Not implemented: git.transport.ssh');
+  const named = makeCtx({ cwd: '/repo', env: ENV });
+  await git(['remote', 'add', 'far', 'ssh://git@github.com/x/y.git'], named.ctx);
+  expect(await git(['push', '--tags', 'far'], named.ctx)).toBe(128);
+  expect(named.err()).toContain('Not implemented: git.transport.ssh');
 });
 
 it('clone into an existing non-empty directory → exit 128, "already exists" (before any network)', async () => {

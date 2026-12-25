@@ -3,9 +3,9 @@ area: net
 status: draft
 title: HTTP stream lifecycle gaps on requests and sockets
 created: 2026-11-29
-why: Request and upgrade sockets miss terminal events needed by Express and proxies. Outgoing HTTP objects lack the Stream class chain.
+why: Client and upgrade sockets miss terminal events needed by proxies. The client's http objects are not on Node's class chain.
 sources: [docs/backlog/runtime-js/reference/stream-core-consumer-guard-rows/README.md, docs/backlog/epics/node-streams-as-in-node/map.md]
-code: [packages/net/src/http/response.ts, packages/net/src/http/server.ts, packages/net/src/http/request.ts, packages/net/src/http/upgrade-socket.ts, packages/net/src/http/registry-socket.ts]
+code: [packages/net/src/http/server-socket.ts, packages/net/src/http/reply.ts, packages/net/src/http/server.ts, packages/net/src/http/request.ts, packages/net/src/http/upgrade-socket.ts, packages/net/src/http/registry-socket.ts]
 ---
 
 ## Context
@@ -16,19 +16,13 @@ v24.16.0 against rifty, main `d57f31f18`, in-process (parity runner, seeded proc
 
 | row | Node | rifty |
 |---|---|---|
-| client `res.destroy()` mid-body: server `res` | `close writableFinished=false` | no `'close'` (row `TIMEOUT`) |
 | `pipeline(src, ClientRequest)`, then the response | `finish`, `close` | as Node (since `t3/http-client-response-shape`) |
-| `Readable.pipe(res)` | `finish`, `close` | `finish`, no `'close'` |
-| a GET `req` nobody reads, after `res.end()` | `end`, `close` (Node dumps it) | no `'end'`/`'close'`; `finished(req)` never calls back |
 | `req.socket` (`PortRegistrySocket`), client `req.socket`/`res.socket` (`ClientSocket`, an `EventEmitter`) | `finish`/`close`, `finished` → `ERR_STREAM_PREMATURE_CLOSE` | server: as Node without `finish` (ADR-0644); client: `'close'`/`'free'` as Node (client teardown matrix, PR #726), `finished` calls back with `null` (Node `ERR_STREAM_PREMATURE_CLOSE`) |
-| `addAbortSignal` + abort on `res` | `destroyed=true`, `close`, client `ECONNRESET` | uncaught `TypeError: stream.destroy is not a function`; client `200` |
 | `addAbortSignal` + abort on `req.socket` | `destroyed=true`, `ABORT_ERR`, `close` | as Node (ADR-0644) |
-| `http.ServerResponse.call(this, req)` (light-my-request: `fastify.inject()`, fastify 5.12.10) | runs: a constructor function | `TypeError: Class constructor ServerResponse cannot be invoked without 'new'` |
 | `addAbortSignal` + abort on `ClientRequest` | `ABORT_ERR`, `close`; server `req close` | client as Node (since `t3/http-client-response-shape`); server sees nothing |
-| server `res.destroy()` / `res.destroy(err)` (2026-12-09, PR #726 review) | socket destroyed, `'close'` | `ServerResponse` has no `destroy` (`TypeError`) |
 | upgrade: handshake + one frame through `Readable.pipe(socket)` | client gets the bytes, `'end'` | client gets no bytes, no `'end'` |
 | upgrade: client `socket.destroy(err)` after the handshake | client `error`, `close`; server `'end'` | client the same; server gets no `'end'` |
-| class chain | `instanceof Stream`, `isWritable` true | `EventEmitter`: `instanceof Stream` false, `isWritable` null |
+| class chain | `ClientRequest` is an `OutgoingMessage`, a client's response an `IncomingMessage` | the server's as Node (its own code, `t3/http-classes-callable`); the client's `instanceof http.OutgoingMessage`/`IncomingMessage` is `false` |
 
 Other hosts: the rows' pins in unit 8b (isolate: `http` is loud, ADR-0557).
 
@@ -40,23 +34,26 @@ Scope: map `node-streams-as-in-node` §Out of scope names these objects as the n
 The client request's missing Writable/Stream members (`closed`, `cork`, `errored`, `uncork`,
 `writableCorked`, `writableHighWaterMark`, `writableLength`, `writableNeedDrain`, `writableObjectMode`) are declared under this item in parity `http/client-member-names` (PR #726).
 
-PR-1 browser stream-object matrix (2026-12-11, `tests/integration/browser-stream-objects.test.ts`,
-in-process vs live Node v24.16.0):
-- `ServerResponse.write(chunk)` (`response.ts:259`) ignores its callback argument: `Duplex.from({ readable, writable: res }).write('D', cb)` hangs (`does not settle`) at PR-1 (Node: `cb null`).
-
 The socket matrix checks the installed Node core. `ClientRequest` matches all
-26 operations. The HTTP and upgrade sockets extend Duplex. A raw
-socket write after a response started still throws `NotImplementedError`
-(fetch owns the wire; ADR-0644). See `net/ws-bridge-close` for upgrade teardown.
+26 operations. The HTTP and upgrade sockets extend Duplex. Raw writes and end
+on the client's socket throw `NotImplementedError` (fetch owns the wire). See `net/ws-bridge-close` for upgrade teardown.
 
 The `socket-edges.cjs` table (Node v24.16.0) covers two additional gaps:
-- GET/POST socket `end()` from `finish` or `res.close` still throws `http.socket.end`.
+- GET/POST client socket `end()` from `finish` or `res.close` throws `http.socket.end`.
 - A framed server destroying before a response causes socket `error ECONNRESET`,
   `close` instead of socket `end`, `close` (Node reports the error on the request).
 
 A write callback of a response that throws after `end()`, with an `uncaughtException` handler that
 closes the connections (2026-12-24, PR #1027 review): Node emits the response's `'close'`, rifty does
 not (`'finish'` never comes, and `'close'` waits for it); the handler reads no store, Node's the callback's.
+
+Write callbacks of a response, same review (Node v24.16.0):
+- `res.write(300000 bytes, a); res.destroy(); res.write('x', b)` in one turn: Node calls `a`, then `b`,
+  both with `ERR_STREAM_DESTROYED`; rifty `b`, then `a`;
+- a client that leaves after the first `'data'` of a 300 000-byte write: Node calls back with no error
+  (the kernel took it), rifty with `ECANCELED`; at 80 bytes and at 8 MB they agree;
+- `process._exiting` set before the first write of a turn and cleared after it: the response holds the
+  callbacks of its later writes until it is collected itself; each is still called once.
 
 The timing rows in `socket-edges.cjs` call end or destroy synchronously,
 from a tick, microtask, immediate or timer. Two differing live Node traces
@@ -70,7 +67,7 @@ beat shutdown on both hosts when the submitting turn runs long.
 2026-12-16 — response subset for the 8c-b switch. Local disconnect, `res.destroy()`,
 `addAbortSignal(signal, res)`, `pipe(res)` close and `pairWrite` now covered by
 `g-http*` and the stream-object matrix. The server now discards unread GET and POST
-bodies on finish. The outgoing message class chain
+bodies on finish. The client class chain
 and socket rows remain here.
 
 Post-header reset (`tests/integration/browser-stream-objects/pipe-lifecycle.cjs`).
@@ -123,12 +120,13 @@ Retire when transport cancellation unlocks the reader exactly once.
 Node v24.16.0 emitted no server request `aborted` after the early
 reply on loopback. Reader cleanup must preserve that event sequence.
 
-Three `ServerResponse` differences from Node v24.16.0 remain. Shadowing
-a two-byte `Uint8Array`'s `length` with 1 throws `RangeError` here and
-3 adds a zero byte. Node sends both bytes unchanged. A boxed
-`Object('hex')` encoding works here but Node throws `ERR_UNKNOWN_ENCODING`.
+A reply the client's parser refuses (raw bytes on `req.socket`) after its head:
+Node also emits the `HPE_*` error on the request, here only the response fails.
 After `res.destroy(); res.write('x', cb)`, an unread request emits
 `aborted` before `cb(ERR_STREAM_DESTROYED)` here and after it on Node.
+
+The server publishes `http.server.response.created` on `diagnostics_channel`, not
+`http.server.request.start` and `http.server.response.finish` (2026-12-25, PR #1065 review).
 
 Registry client listener exceptions (2026-12-17, #847, 852ac6b).
 A caller parsing HTTP bytes in a flowing `data` listener throws. The registry

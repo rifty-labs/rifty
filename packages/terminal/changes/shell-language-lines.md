@@ -1,1 +1,0 @@
-- A pasted text keeps its line breaks: xterm hands them over as CR, which the editor dropped (`echo a⏎echo b` ran `echo aecho b`).

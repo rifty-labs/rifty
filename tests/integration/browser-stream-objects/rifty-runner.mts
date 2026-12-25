@@ -13,11 +13,9 @@ import { coreBindings } from '../../../packages/io/src/streams/node/bindings.ts'
 import createNodeStreamCore from '../../../packages/io/src/streams/node/generated/node-streams.js';
 import { registerNetBuiltins } from '../../../packages/net/src/register-builtins.ts';
 import { refreshRuntimeJsProcessBuiltin } from '../../../packages/runtime-js/src/builtins/index.ts';
+import { patchPromiseForNextTick } from '../../../packages/runtime-js/src/builtins/next-tick.ts';
 import * as life from '../../../packages/runtime-js/src/builtins/process-lifecycle-events.ts';
-import {
-  patchPromiseForNextTick,
-  setProcessCwd,
-} from '../../../packages/runtime-js/src/builtins/process.ts';
+import { setProcessCwd } from '../../../packages/runtime-js/src/builtins/process.ts';
 import { installNodeProcessShim } from '../../../packages/runtime-js/src/ipc/install-process.ts';
 import {
   createModuleLoader,

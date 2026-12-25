@@ -109,6 +109,7 @@ function stubGitFs(
       readlink: unused,
       symlink: async (_target, p) => onWrite(p),
       chmod: async (p) => onWrite(p),
+      rename: async (_from, p) => onWrite(p),
     },
   };
 }
@@ -152,6 +153,9 @@ class PrototypeGitFsPromises {
   }
   chmod(p: string, mode: number): Promise<void> {
     return this.#inner.chmod(p, mode);
+  }
+  rename(from: string, to: string): Promise<void> {
+    return this.#inner.rename(from, to);
   }
 }
 

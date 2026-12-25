@@ -23,15 +23,10 @@ for a `serve:false` child, with the drain hook `installEventLoopKeepalive()` reg
 stderr `child realm exceeded keepalive drain cap (30000ms) … (1 active ref(s))`, timer not fired.
 Live Node `node -e "setTimeout(…, 45000)"`: fires at 45 043 ms, exit 0.
 
-Who runs under the 30 s default today (code reading):
-- `Infinity`: isolate guest (`isolate-guest/src/guest/entry.ts:316`); node-entry serve-capable
-  programs and eval, `worker_threads` (`node-entry-bootstrap.ts:189`, `:203`).
-- 600 s: no-COI commands (`no-coi-child-worker.ts:104`, `no-coi-project-command.ts:152`,
-  `no-coi-owner-core.ts:225`).
-- 30 s default: a node-entry `program` launch with `nodeServe:false` (`node-entry-bootstrap.ts:209`).
-  That means the owner's non-serve node executor (`owner-child-node-executor.ts:106`), and the no-COI child's inner entry
-  (`no-coi-child-worker.ts:67`; whether its 30 s or 600 s drain decides first was not checked).
-  Plus any `serve:false` kernel child of `kernel-worker-entry.ts` (drain hook `() => awaitDrain()`).
+Who runs under the 30 s cap (`CHILD_DRAIN_CAP_MS`), code reading 2026-12-25: a `serve:false` kernel child
+of `kernel-worker-entry.ts` (the drain hook of `installEventLoopKeepalive()`). No Node program of the
+Workbench or the SDK is started so: the owner's executors, `spawn`, `fork`, `execSync` and threads pass
+`serve: true`. Left: a host's own `spawnWorker` and the WASI process handle (`runtime-wasi/src/process-handle.ts`).
 
 A rule derived in the parity-runner diagnosis (PR #502,
 not adopted): the cap fires only on a stuck loop. That means refs > 0, nothing self-ending pending
@@ -43,7 +38,7 @@ measures from the last progress.
 Open: whether to change the cap's meaning, keep it and correct the compat wording, or raise it.
 ADR-0152 §4's call, not this item's.
 
-Owner: runtime-js (keepalive). Trigger: a user program killed at the cap while working, or the
+Owner: runtime-js (keepalive). Trigger: a host's child killed at the cap while working, or the
 next ADR-0152 revision.
 
 ## Challenge

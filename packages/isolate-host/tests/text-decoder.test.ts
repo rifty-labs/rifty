@@ -268,10 +268,6 @@ const nodeProbe = (): Record<string, string> =>
     `((LABELS) => ${PROBE.replace("require('util')", "process.getBuiltinModule('util')")})(${JSON.stringify(LABELS)})`,
   ) as Record<string, string>;
 
-/**
- * `util.inspect` honours no `util.inspect.custom` on any rifty host (`runtime-js/util-surface-completions`):
- * Node's `[inspect.custom]` of these classes is never called. Pinned until that item lands.
- */
 /** Rows where the guest is not Node, each declared (ADR-0577 inventory, compat `isolate-host.md`): both sides. */
 const DECLARED: Readonly<Record<string, { readonly node: string; readonly guest: string }>> = {
   // ICU keeps the bytes at a `fatal` error; the engine does not (compat ⚠️ utf-16/gb18030/gbk).
@@ -291,13 +287,8 @@ const DECLARED: Readonly<Record<string, { readonly node: string; readonly guest:
       'V:["class TextDecoder {\\n        constructor(encoding","encode(input2 = \\"\\") {\\n  "]',
   },
 };
-const INSPECT_GAP = {
-  inspect:
-    'V:["TextDecoder {}","TextDecoder {}","TextDecoder {}","TextEncoder {}","TextDecoder {}","[Object]"]',
-  subclass: 'V:["windows-1252","é","X {}"]',
-};
 
-/** Node's observations, the five's labels as the guest's named gap, the inspect rows pinned. */
+/** Node's observations, the five's labels as the guest's named gap. */
 function expected(node: Record<string, string>): Record<string, string> {
   const out = { ...node };
   const gapOf = new Map<string, string>();
@@ -313,7 +304,7 @@ function expected(node: Record<string, string>): Record<string, string> {
     expect(node[k], `Node's side of the declared row ${k}`).toBe(n);
     out[k] = g;
   }
-  return { ...out, ...INSPECT_GAP };
+  return out;
 }
 /** The guest's observations, its named-gap rows reduced to the gap (class + feature). */
 function observed(guest: Record<string, string>): Record<string, string> {

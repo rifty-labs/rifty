@@ -48,6 +48,8 @@ const c: ParityCase = {
       'plain/renamed.ts': '1;',
       'plain/renamed.cjs':
         "try { require('./renamed.ts'); exports.code = 'none'; } catch (e) { exports.code = e.code; }",
+      'plain/again.js': 'exports.a = 1;',
+      'plain/again-back.cjs': "exports.seen = require('./again.js').a;",
       'plain/hooked.js': '1;',
       'plain/hooked.data': '1;',
     },
@@ -149,6 +151,13 @@ const c: ParityCase = {
     // Its hook names the text otherwise: still a cycle.
     Module._extensions['.ts'] = (m, filename) => m._compile("import back from './renamed.cjs'; export const code = back.code;", filename + '.js');
     row('cycle under another name', require('./plain/renamed.ts'));
+
+    // By hand over a module that has loaded: no cycle, its exports are there.
+    Module._extensions['.js'] = js;
+    require('./plain/again.js');
+    const again = require.cache[at('plain/again.js')];
+    again._compile("import back from './again-back.cjs'; export const seen = back.seen;", again.filename);
+    row('compiled again', again.exports.seen);
 
     // Hooks as pirates installs them: the text they compile is ES module text.
     const hook = (m, filename) => m._compile("export const from = '" + path.basename(filename) + "'; export default typeof module;", filename);

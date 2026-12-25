@@ -31,6 +31,8 @@ export const FS_ERRNO: Record<string, { errno: number; description: string }> = 
   ENOTSUP: { errno: -95, description: 'operation not supported on socket' },
   EPERM: { errno: -1, description: 'operation not permitted' },
   EXDEV: { errno: -18, description: 'cross-device link not permitted' },
+  EMFILE: { errno: -24, description: 'too many open files' },
+  ENXIO: { errno: -6, description: 'no such device or address' },
   EBUSY: { errno: -16, description: 'resource busy or locked' },
 };
 

@@ -1,5 +1,5 @@
 import { stripVTControlCharacters } from 'node:util';
-import { type Worker, expect, test } from '@playwright/test';
+import { type Page, type Worker, expect, test } from '@playwright/test';
 import { registryLockFile } from '../registry-locks/locks.ts';
 import { bootOwner, closeOwner, execLine, gotoHarness, writeOwnerFile } from './fixtures.ts';
 import { runOwnerCommand } from './fixtures/message-port-ref-cases.ts';
@@ -74,8 +74,8 @@ test('killed process tree retires every nested Worker thread', async ({ page }) 
 
 const LIVE_ROUNDS = 3;
 
-test('Workbench close over a live Vite run retires every kernel Worker', async ({ page }) => {
-  test.setTimeout(300_000);
+// `closeProject`: the SDK order `await project.close(); await workbench.close()` (#1572).
+async function liveCloseRounds(page: Page, closeProject: boolean): Promise<void> {
   for (let round = 0; round < LIVE_ROUNDS; round += 1) {
     await gotoHarness(page);
     const kernelUrl = await page.evaluate(async () => {
@@ -87,10 +87,11 @@ test('Workbench close over a live Vite run retires every kernel Worker', async (
     const input = {
       id: `browser-unit-nested-worker-live-close-${round}`,
       lockFile: registryLockFile('/package-lock.json', 'bu-vite-7.3.6-dev'),
+      closeProject,
     };
-    const preview = await page.evaluate(async ({ id, lockFile }) => {
+    const preview = await page.evaluate(async ({ id, lockFile, closeProject }) => {
       type Run = { readonly ready: Promise<{ readonly url: string }> };
-      type Project = { run(): Run };
+      type Project = { run(): Run; close(): Promise<void> };
       type Workbench = {
         openProject(definition: unknown): Promise<Project>;
         close(): Promise<void>;
@@ -141,6 +142,7 @@ test('Workbench close over a live Vite run retires every kernel Worker', async (
         const ready = await project.run().ready;
         const response = await fetch(new URL(ready.url, location.href).href, { cache: 'no-store' });
         const html = await response.text();
+        if (closeProject) await project.close();
         await workbench.close();
         return { status: response.status, html };
       } finally {
@@ -155,6 +157,18 @@ test('Workbench close over a live Vite run retires every kernel Worker', async (
       })
       .toBe(0);
   }
+}
+
+test('Workbench close over a live Vite run retires every kernel Worker', async ({ page }) => {
+  test.setTimeout(300_000);
+  await liveCloseRounds(page, false);
+});
+
+test('project closed, then Workbench closed, over a live Vite run retires every kernel Worker', async ({
+  page,
+}) => {
+  test.setTimeout(300_000);
+  await liveCloseRounds(page, true);
 });
 
 // `exit()` in a kernel child blocks until the kernel ends it, whatever Workers it had. Node v24.16.0,

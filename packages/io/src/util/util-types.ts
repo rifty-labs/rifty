@@ -7,8 +7,8 @@
  * `size` getters, `WeakMap#has`, the `RegExp#source` getter, the `ArrayBuffer`/`SharedArrayBuffer`
  * `byteLength` getters, the boxed `valueOf`s, `Error.isError`, the `%TypedArray%` tag getter), so a forged `Symbol.toStringTag`
  * or another realm's value answers as in Node. Declared, no such call: `isPromise`, the iterator,
- * generator, function and `arguments` predicates read the `[[Class]]` brand
- * (`Object.prototype.toString`); an engine without `Error.isError` (Chromium < 134) answers
+ * generator, function and `arguments` predicates read the tag of the value's prototypes ({@link brand});
+ * an engine without `Error.isError` (Chromium < 134) answers
  * `isNativeError` by `instanceof Error` of this realm. Parity: `cases/util/types.case.ts`,
  * `cases/assert/deep-equal-shapes.case.ts`.
  */
@@ -19,9 +19,26 @@ type Fn = (...args: never[]) => unknown;
 const P = primordials as unknown as Readonly<Record<string, Fn | undefined>>;
 const call = Reflect.apply as (fn: Fn, self: unknown, args: readonly unknown[]) => unknown;
 const objToString = Object.prototype.toString;
-/** V8 `[[Class]]` brand, e.g. `"Map Iterator"`, `"Arguments"`, `"Number"`. */
+const { getPrototypeOf, getOwnPropertyDescriptor } = Object;
+const { toStringTag } = Symbol;
+const sliceTag = P.StringPrototypeSlice as (text: string, from: number, to: number) => string;
+/**
+ * The `Symbol.toStringTag` a value's prototypes give it, else V8's `[[Class]]`: `"Map Iterator"`,
+ * `"Arguments"`. The value's own tag says nothing of its class. No guest code runs: a getter or a
+ * Proxy on the way answers `""`.
+ */
 function brand(value: unknown): string {
-  return (call(objToString as Fn, value, []) as string).slice(8, -1);
+  if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return '';
+  let tagged = false;
+  for (let link: object | null = value; link !== null; link = getPrototypeOf(link)) {
+    if (isProxy(link)) return '';
+    const own = getOwnPropertyDescriptor(link, toStringTag);
+    if (own === undefined) continue;
+    if (link !== value) return typeof own.value === 'string' ? own.value : '';
+    tagged = true;
+  }
+  if (tagged) return '';
+  return sliceTag(call(objToString as Fn, value, []) as string, 8, -1);
 }
 
 function isObjectLike(value: unknown): value is object {
@@ -150,12 +167,36 @@ export function isGeneratorObject(value: unknown): boolean {
   return b === 'Generator' || b === 'AsyncGenerator';
 }
 
+const execOf = P.RegExpPrototypeExec as (re: RegExp, text: string) => RegExpExecArray | null;
+const sourceOf = P.FunctionPrototypeToString as (fn: unknown) => string;
+// The whole text of a bound function: no program's own has such a body.
+const NATIVE = /^function\s*\(\)\s*\{\s*\[native code\]\s*\}$/;
+/** {@link brand} of a function of the program: a bound one has only its target's prototype. */
+function kindOf(value: unknown): string {
+  if (typeof value !== 'function') return '';
+  const b = brand(value);
+  return b === '' || execOf(NATIVE, sourceOf(value)) !== null ? '' : b;
+}
+
+/** An async generator function is both, as in Node. */
 export function isAsyncFunction(value: unknown): boolean {
-  return typeof value === 'function' && brand(value) === 'AsyncFunction';
+  const b = kindOf(value);
+  return b === 'AsyncFunction' || b === 'AsyncGeneratorFunction';
 }
 
 export function isGeneratorFunction(value: unknown): boolean {
-  return typeof value === 'function' && brand(value) === 'GeneratorFunction';
+  const b = kindOf(value);
+  return b === 'GeneratorFunction' || b === 'AsyncGeneratorFunction';
+}
+
+const namespaces = new (P.SafeWeakSet as unknown as WeakSetConstructor)<object>();
+/** The loader's own module namespace: an ordinary object V8 does not know as one. */
+export function markModuleNamespace<T extends object>(namespace: T): T {
+  namespaces.add(namespace);
+  return namespace;
+}
+export function isModuleNamespaceObject(value: unknown): boolean {
+  return isObjectLike(value) && namespaces.has(value);
 }
 
 export const isNumberObject = slot(Number.prototype.valueOf as Fn);
@@ -222,6 +263,7 @@ export const types = {
   isGeneratorObject,
   isAsyncFunction,
   isGeneratorFunction,
+  isModuleNamespaceObject,
   isNumberObject,
   isStringObject,
   isBooleanObject,

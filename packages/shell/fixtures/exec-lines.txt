@@ -1,0 +1,87 @@
+# Lines of `exec` that control-flow-live.test.ts compares with live bash and dash. `f` holds `x`,
+# `g` the lines 1 and 2, `d` is a directory.
+## both
+exec true; echo no
+exec false; echo no
+exec false || echo no
+exec echo hi; echo no
+exec echo hi > o; echo no
+exec printf 'a%s\n' b; echo no
+exec [ 1 = 2 ]; echo no
+exec test 1 = 1; echo no
+exec pwd; echo no
+exec nosuch; echo no
+exec nosuch || echo no
+exec cd /; echo no
+exec export; echo no
+exec :; echo no
+(exec false); echo $?
+(exec nosuch); echo $?
+x=$(exec echo a; echo no); echo "[$x]"
+echo a | { exec cat; echo no; }; echo y
+echo a | exec cat; echo y
+f() { exec echo "$1"; }; f in; echo no
+exec env X=1 | grep ^X; echo y
+x=5 exec env | grep ^x=
+set -e; exec false; echo no
+command exec echo a; echo no
+exec 2>&1; nosuch 2>/dev/null; cat nope; echo $?
+exec > o; echo a; cat o >&2
+exec > o; echo a; cat f; cat o >&2
+exec > o; echo a; exec > p; echo b; cat o p >&2
+exec 2>&1 > o; echo a; echo b >&2; cat o >&2
+{ exec > o; } 2> p; echo b; cat o >&2
+{ exec > o; echo a; } > p; echo b; cat p; cat o
+{ exec 2> o; echo a; } > p; echo b >&2; cat p; cat o
+(exec > o; echo a); echo b; cat o
+exec 3> o; echo a >&3; exec 3>&-; cat o; echo z 2>/dev/null >&3; echo y
+exec 3< g; read a <&3; read b <&3; echo $a $b
+exec 4>&1 > o; echo a; echo b >&4; exec >&4 4>&-; echo c; cat o
+exec < g; read a; echo "[$a]"; cat
+exec < g; while read a; do echo "<$a>"; done
+exec < /dev/null; cat; echo e
+f() { exec > o; echo in; }; f; echo out; cat o >&2
+if true; then exec > o; fi; echo c; cat o >&2
+for i in 1 2; do exec >> o; echo $i; done; cat o >&2
+while read a; do exec > o$a; echo $a; done < g; cat o1 o2 >&2
+case a in a) exec > o;; esac; echo c; cat o >&2
+eval 'exec > o'; echo c; cat o >&2
+echo 'exec > o' > s; . ./s; echo c; cat o >&2
+command exec > o; echo a; cat o >&2
+x=$(exec > o; echo a); echo "[$x]"; cat o
+exec > o; x=$(echo a); echo "$x"; cat o >&2
+exec > o; echo a | cat; cat o >&2
+f() { exec 3> o; }; f 2>/dev/null; echo hi >&3; cat o
+f() { exec > o; return 3; }; f 2>/dev/null; echo "b $?"; cat o >&2
+f() { exec > o; echo in; }; f > p; echo b; cat o p
+while true; do { exec > o; break; } 2>/dev/null; done; echo b; cat o >&2
+echo 'exec > o; return 0' > s; . ./s 2>/dev/null; echo b; cat o >&2
+eval 'exec > o' 2>/dev/null; echo b; cat o >&2
+## bash
+exec -- echo a; echo no
+exec -x; echo $?
+x=5 exec; echo "[$x]"
+exec < nosuch; echo $?
+exec 5>&9; echo $?
+exec > d; echo $?
+command exec nosuch; echo no
+exec ./d; echo no
+exec ./nosuch; echo no
+## dash
+exec -- echo a; echo no
+exec -a echo a; echo no
+x=5 exec; echo "[$x]"
+exec < nosuch; echo no
+exec 5>&9; echo no
+command exec nosuch; echo no
+command exec < nosuch; echo $?
+exec ./d; echo no
+exec ./nosuch; echo no
+exec ./f/x; echo no
+exec > d; echo no
+nosuch; echo $?
+./nosuch; echo $?
+./d; echo $?
+./f/x; echo $?
+f() { nosuch; }; f
+nosuch a b | cat

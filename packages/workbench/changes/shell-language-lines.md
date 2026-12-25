@@ -1,2 +1,0 @@
-- A program sees `process.stderr` as no terminal under `2>file`, `2>&1 | …` or `npm run x 2>/dev/null`.
-- A project dev server's stderr reaches the command's stderr (was: its stdout), so `npm run dev 2>err.log` separates them.

@@ -5,8 +5,12 @@
  * owner (ADR-0581, `internal/error-stack-hook.ts`) then hands every stack hook
  * (guest or default) CallSites projected to Node's positions (`callsite-projection.ts`).
  */
-import { installStackProjection } from '../../internal/error-stack-hook.ts';
-import { SCHEME, encodeFilename } from './callsite-projection.ts';
+import {
+  installStackProjection,
+  nextScriptId,
+  setSourceColumn,
+} from '../../internal/error-stack-hook.ts';
+import { SCHEME, type SourceColumn, encodeFilename } from './callsite-projection.ts';
 import { frozenErrorGap, ownSourceURL } from './own-source-url.ts';
 
 const DEFAULT_FILENAME = 'evalmachine.<anonymous>';
@@ -16,21 +20,31 @@ const DEFAULT_FILENAME = 'evalmachine.<anonymous>';
  * itself (V8 keeps its own), the filename itself for zero offsets (today's
  * shape), else an offset identity — which installs the projection and carries
  * the script's own name. An identity-shaped name is wrapped too, so a guest
- * name is never read back as offsets.
+ * name is never read back as offsets. A context script always gets an identity, for its
+ * `contextColumns`.
  */
 export function hostScriptSourceURL(
   code: string,
   filename: string | undefined,
   lineOffset: number,
   columnOffset: number,
+  contextColumns?: SourceColumn,
 ): string | undefined {
   const own = ownSourceURL(code);
   const plain = filename === undefined ? undefined : String(filename);
-  if (lineOffset === 0 && columnOffset === 0) {
+  if (!contextColumns && lineOffset === 0 && columnOffset === 0) {
     if (own !== undefined && !own.startsWith(SCHEME)) return undefined;
     if (own === undefined && !plain?.startsWith(SCHEME)) return plain || undefined;
   }
-  if (!installStackProjection()) throw frozenErrorGap('prepareStackTrace');
+  if (!installStackProjection()) {
+    // Without the hook a context script's frames keep the name and lose the columns.
+    if (contextColumns && lineOffset === 0 && columnOffset === 0) return own ? undefined : plain;
+    throw frozenErrorGap('prepareStackTrace');
+  }
   const ownPart = own === undefined ? '' : `/${encodeFilename(own)}`;
-  return `${SCHEME}${lineOffset}/${columnOffset}/${encodeFilename(plain ?? DEFAULT_FILENAME)}${ownPart}`;
+  const url = `${SCHEME}${lineOffset}/${columnOffset}/${encodeFilename(plain ?? DEFAULT_FILENAME)}${ownPart}`;
+  if (!contextColumns) return url;
+  const script = `${url}#${nextScriptId()}`;
+  setSourceColumn(script, contextColumns);
+  return script;
 }

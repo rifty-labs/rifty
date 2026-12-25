@@ -1294,7 +1294,9 @@ describe('real kernel worker twin entry points', () => {
           resolved: '/.rifty/twins/esbuild-wasm@0.28.2/node_modules/esbuild-wasm/lib/main.js',
           syncErr: {
             name: 'NotImplementedError',
-            feature: 'worker_threads.Worker.transferList.MessagePort',
+            // This host's ports are Node's own, which carry no log; the real answers:
+            // browser-unit `esbuild-upstream-twin`.
+            feature: 'worker_threads.receiveMessageOnPort',
           },
         });
         expect(result.stderr.split('\n')).toEqual(Array(3).fill('[redirect] esbuild@0.28.2'));

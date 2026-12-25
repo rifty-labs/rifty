@@ -84,6 +84,11 @@ test('production build: shared runtime identity and state in the kernel-worker r
     rmSync(oracleDir, { recursive: true, force: true });
   }
   expect(oracle).toBe(`COPIES ${JSON.stringify(NODE)}`);
+  const quickjsRequests: string[] = [];
+  page.context().on('request', (request) => {
+    if (/quickjs[^/]*\.wasm|emscripten-module[^/]*\.wasm/u.test(request.url()))
+      quickjsRequests.push(request.url());
+  });
   await bootProjectFiles(page);
   expect(await page.evaluate(() => globalThis.crossOriginIsolated)).toBe(true);
   await expectViteDevServerReady(page, 5173, 120_000);
@@ -121,33 +126,30 @@ result.then(outcome => console.log('ABORT', log.join(','), stream.destroyed, out
 
   // Production workers come from the shared esbuild graph (no Vite `process.env: {}` clobber),
   // matching dev and published `packages/workbench/dist/assets`:
-  // 1. Default `node:vm` engine is QuickJS (real realm), matching live Node.
-  const vmDefaultOracle = execFileSync(
+  // 1. The default engine shares the built-in classes and loads no QuickJS (ADR-0674).
+  await runLineConfirmed(
+    page,
+    `node -e "const vm = require('vm'); console.log('VM_HOST', vm.runInNewContext('[]') instanceof Array)"`,
+  );
+  await expectTerminalContains(page, 'VM_HOST true', 30_000);
+  expect(quickjsRequests).toEqual([]);
+
+  // 2. `__RIFTY_VM_ENGINE=quickjs` loads the WASM and is the real realm, matching live Node.
+  const vmOracle = execFileSync(
     process.execPath,
     [
       '-e',
-      "const vm = require('vm'); console.log('VM_DEFAULT', vm.runInNewContext('[]') instanceof Array);",
+      "const vm = require('vm'); console.log('VM_QUICKJS', vm.runInNewContext('[]') instanceof Array);",
     ],
     { env: {}, encoding: 'utf8' },
   ).trim();
-  expect(vmDefaultOracle).toBe('VM_DEFAULT false');
+  expect(vmOracle).toBe('VM_QUICKJS false');
   await runLineConfirmed(
     page,
-    `node -e "const vm = require('vm'); console.log('VM_DEFAULT', vm.runInNewContext('[]') instanceof Array)"`,
+    `__RIFTY_VM_ENGINE=quickjs node -e "const vm = require('vm'); console.log('VM_QUICKJS', vm.runInNewContext('[]') instanceof Array)"`,
   );
-  await expectTerminalContains(page, 'VM_DEFAULT false', 30_000);
-
-  // 2. `__RIFTY_VM_ENGINE=rewrite` is ADR-0142's declared opt-in with its one-time stderr warning.
-  await runLineConfirmed(
-    page,
-    `__RIFTY_VM_ENGINE=rewrite node -e "const vm = require('vm'); console.log('VM_REWRITE', vm.runInNewContext('[]') instanceof Array)"`,
-  );
-  await expectTerminalContains(page, 'VM_REWRITE true', 30_000);
-  await expectTerminalContains(
-    page,
-    '[rifty] node:vm is using the hardened-rewrite engine (opt-in)',
-    10_000,
-  );
+  await expectTerminalContains(page, 'VM_QUICKJS false', 30_000);
+  expect(quickjsRequests).not.toEqual([]);
 
   // 3. `NODE_DEBUG=x` reaches `util.debuglog('x').enabled` via the shared active process, matching Node.
   const nodeDebugOracle = execFileSync(

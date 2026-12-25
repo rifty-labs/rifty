@@ -57,13 +57,3 @@ export function suggestCommandName(input: string, names: readonly string[]): str
   const threshold = input.length <= 2 ? 0 : input.length <= 5 ? 1 : 2;
   return !best || best.distance > threshold ? null : best.name;
 }
-
-/** Package managers that get a directed npm nudge instead of `command not found`. */
-const PACKAGE_MANAGERS = new Set(['yarn', 'pnpm', 'bun']);
-
-/** Directed nudge for a recognized package manager (rifty wires only npm). */
-export function packageManagerNudge(cmd: string): string | null {
-  return PACKAGE_MANAGERS.has(cmd)
-    ? `${cmd}: not available — rifty wires npm (try: npm install …)\n`
-    : null;
-}

@@ -1,4 +1,4 @@
-import { deferTick, delegatesDns } from '@riftydev/io';
+import { deferTick, delegatesDns, isLoopbackHost } from '@riftydev/io';
 import { isIP } from '../ip-address.ts';
 import { localServer } from '../port-registrations.ts';
 import type { AgentInstance, AgentRequest } from './agent.ts';
@@ -6,7 +6,6 @@ import { transportExchange } from './client-connection.ts';
 import type { ClientRequest } from './client-request.ts';
 import { ClientSocket, TlsExchange } from './client-socket.ts';
 import { ConnectRefusal, connectRefusal } from './connect-options.ts';
-import { isLoopbackHost } from './loopback.ts';
 import { checkShouldUseProxy, kProxyConfig } from './proxy-config.ts';
 
 // agent-base spreads options across promise jobs and can reuse them for another

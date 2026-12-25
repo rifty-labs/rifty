@@ -27,7 +27,7 @@ import {
   runCapturedShellCommand,
   runNestedShellCommand,
 } from '../glue/run-nested-shell-command.ts';
-import { shellProcesses } from '../glue/shell-processes.ts';
+import { onNpmSignal, shellProcesses } from '../glue/shell-processes.ts';
 import { nodeProjectRootShellCommand } from '../workbench/internal/node-command.ts';
 import type { NodeServerPackageConfig } from '../workbench/internal/project-package-config.ts';
 import { toProjectPath } from '../workbench/project-file-boundary.ts';
@@ -269,6 +269,7 @@ export function createWorkbenchProjectRuntime(
               child.boot({
                 command: directNodeServerCommand ?? undefined,
                 signal: ctx.signal,
+                foreground: ctx.foreground,
                 process: ctx.process,
                 log: (chunk, stream) => ctx[stream].write(chunk),
                 params: {
@@ -454,7 +455,9 @@ export function createWorkbenchProjectRuntime(
           return spawnNodeEntry(
             execution,
             scriptArgs,
-            noInput ? { ...ctx, stdin: { read: async () => null } } : ctx,
+            noInput
+              ? { ...ctx, stdin: { read: async () => null, ready: () => 'file' as const } }
+              : ctx,
             command,
           );
         }
@@ -472,7 +475,7 @@ export function createWorkbenchProjectRuntime(
     return shell;
   };
 
-  const npmHost: OwnerNpmCommandOptions = {
+  const npmHost = {
     mapInvocationContext: namespace.toOwnerContext,
     toGuestPath: namespace.toGuestPath,
     packageScripts: {
@@ -481,14 +484,17 @@ export function createWorkbenchProjectRuntime(
       remove: async (path) => options.authority.rmSync(path, { recursive: true, force: true }),
       run: (line, at) =>
         runCapturedShellCommand(makeShell(at.cwd, { ...at.env }, undefined, 'sh'), line, at),
+      onSignal: onNpmSignal,
     },
-  };
+  } satisfies OwnerNpmCommandOptions;
 
   const ptyServer = createPtyServer({
     send,
     makeShell: (seed, sid) => makeShell(seed?.cwd, { ...login, ...(seed?.env ?? {}) }, sid),
     prepareShell: originalNpm?.prepare,
-    beforeExit: options.publicationBarrier,
+    // A command's end admits what it gathered (ADR-0643), not waiting: back at the prompt its writes
+    // are in the commit in flight or queued right behind it, as before gathering.
+    beforeExit: () => options.publicationBarrier().finally(() => void options.authority.flush()),
     onPreviewReq: () => previews.publish(),
     onDevServerReq: () => previews.publishDev(),
     onDevConfig: () =>
@@ -557,6 +563,11 @@ export function createWorkbenchProjectRuntime(
   const noScripts = () => Promise.reject(new Error('an npm script reached the owner'));
   const programNpm = options.packageState.createNpmCommand(noScripts, {
     ...npmHost,
+    packageScripts: {
+      ...npmHost.packageScripts,
+      // The program's process is all npm, though its scripts do not replace it.
+      onSignal: ({ pid }, listener) => onNpmSignal({ pid, replace: true }, listener),
+    },
     relayed: true,
     ...(options.observeNpmOperation === undefined
       ? {}

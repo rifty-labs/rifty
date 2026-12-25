@@ -32,11 +32,15 @@ export const isObject = (value: unknown): value is object =>
 
 const { add, delete: remove } = Set.prototype;
 
-/** A logical child drains its own submitted work, independently of the root. */
+/** A logical child drains its own submitted work, independently of the root. Released once. */
 export function holdHostIo(owner?: SameRealmCallbacks): () => void {
   if (!owner) {
+    let held = true;
     keepaliveRef();
-    return keepaliveUnref;
+    return () => {
+      if (held) keepaliveUnref();
+      held = false;
+    };
   }
   // The host promise can outlive the process that released it.
   let child: SameRealmCallbacks | undefined = owner.retired() ? undefined : owner;
@@ -176,13 +180,22 @@ const instantiatesOnHost = (_self: unknown, args: unknown[]): boolean => {
   return (imports === undefined || isObject(imports)) && compilesOnHost(arg(args, 0));
 };
 
+/** The text a rewritten `vm` context script's function had (`vm/scope-engine.ts`). */
+let contextText: ((text: string) => string) | undefined;
+
 export function installToStringMask(target: WebAssemblyHoldTarget): void {
   const prototype = target.Function?.prototype;
   if (prototype === undefined || originals.has(prototype.toString)) return;
   wrapMethod(prototype, 'toString', (original, self, args) => {
     const text = reflectApply(original, (isObject(self) && originals.get(self)) || self, args);
-    return withoutInsertions(text as string);
+    return withoutInsertions(contextText ? contextText(text as string) : (text as string));
   });
+}
+
+/** `Function#toString` through `original`: a script the runtime rewrote reads as written. */
+export function maskContextText(original: (text: string) => string): void {
+  contextText = original;
+  installToStringMask(globalThis);
 }
 
 /**

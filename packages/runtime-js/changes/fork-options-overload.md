@@ -1,1 +1,0 @@
-- `child_process.fork(modulePath, options)` works without an argument list, and with `null` in its place; a `URL` module path and numbers among a child's arguments (`spawn('node', ['server.js', 3000])`) work too. Wrong arguments fail with Node's errors.

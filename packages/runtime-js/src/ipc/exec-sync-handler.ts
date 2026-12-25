@@ -5,7 +5,7 @@
  *
  * Public subpath: a page that serves kernel Workers itself registers it on its dispatcher.
  */
-import { NotImplementedError, type SignalName } from '@riftydev/io';
+import { NotImplementedError, type SignalName, type StdinState } from '@riftydev/io';
 import {
   type ProcessHandle,
   type SyncRpcCallerContext,
@@ -92,6 +92,8 @@ function ended(handle: ProcessHandle): Promise<ChildCommandExit> {
   });
 }
 
+const DEV_NULL: ChildCommandStdinReader = { read: async () => null, ready: () => 'file' };
+
 /** Start `file <args>` as found; a `sh` line's own commands come back here under its pid. */
 async function start(
   startNode: StartSyncNode,
@@ -102,6 +104,7 @@ async function start(
   stdio: ChildCommandStdio,
   terminal: ChildTerminal | undefined,
 ): Promise<RunningChild> {
+  const stdin = stdio.stdin ?? DEV_NULL;
   const worker = async (
     command: string,
     argv: readonly string[],
@@ -119,7 +122,10 @@ async function start(
       ppid,
     );
     handle.attachStdin(
-      { read: async (signal, length) => (await stdio.stdin?.read(signal, length)) ?? null },
+      {
+        read: (signal, length) => stdin.read(signal, length),
+        ready: stdin.ready && (() => stdin.ready!()),
+      },
       () => {},
     );
     if (terminal) bindChildTerminal(handle, terminal);
@@ -140,7 +146,7 @@ async function start(
       },
       (pid, name, argv, child, childStdio, childTerminal) =>
         startUnder(startNode, pid, name, argv, child, childStdio, childTerminal),
-      stdio.stdin ?? { read: async () => null },
+      stdin,
       terminal,
     );
     handle.on('stdout', (chunk) => stdio.stdout.write(chunk as Uint8Array | string));
@@ -193,7 +199,10 @@ async function startUnder(
     return { code: 127, signal: null };
   }
   const child = await start(startNode, ppid, file, args, found, stdio, terminal);
-  const kill = (): void => void child.handle.signal('SIGTERM');
+  const kill = (): void => {
+    // As `spawnUnder`: the line died of a signal its child has too.
+    if (!globalProcessManager.signals.isDying(ppid)) child.handle.signal('SIGTERM');
+  };
   stdio.signal?.addEventListener('abort', kill, { once: true });
   if (stdio.signal?.aborted) kill();
   return child.ended.finally(() => stdio.signal?.removeEventListener('abort', kill));
@@ -214,6 +223,11 @@ class SyncChildInput implements ChildCommandStdinReader {
     if (chunk.length > length) this.#chunks.unshift(chunk.subarray(length));
     return chunk.slice(0, length);
   }
+  ready(): StdinState {
+    if (this.#chunks.length === 0) return 'end';
+    // The writer closes its end once all the rest fits there.
+    return this.unread > STDIN_CAPACITY ? 'data' : 'last';
+  }
 }
 
 /** One blocked caller's child: its output queued for the caller's next ask, then its end. */
@@ -225,6 +239,7 @@ class SyncChild {
   #handle: ProcessHandle | undefined;
   #settled: { readonly end: SyncChildEnd } | { readonly failure: unknown } | undefined;
   #wake = (): void => {};
+  readonly #relayed: () => void;
   readonly #request: SyncChildRequest;
 
   constructor(
@@ -234,6 +249,7 @@ class SyncChild {
     startNode: StartSyncNode,
   ) {
     this.#request = request;
+    this.#relayed = globalProcessManager.signals.relayedBy(caller);
     this.#run(input, caller, startNode).then(
       (end) => this.#settle({ end }),
       (failure: unknown) => this.#settle({ failure }),
@@ -263,7 +279,9 @@ class SyncChild {
       room -= bytes.length + CHUNK_HEAD;
     }
     this.#chunks.splice(0, taken);
-    if (this.#settled === undefined || this.#chunks.length > 0) return { chunks };
+    // Its end goes alone: a caller that asks for it has passed the output before it on.
+    if (this.#settled === undefined || chunks.length > 0) return { chunks };
+    this.#relayed();
     if ('failure' in this.#settled) throw this.#settled.failure;
     return { chunks, end: this.#settled.end };
   }
@@ -303,7 +321,7 @@ class SyncChild {
         {
           cwd,
           env,
-          stdin: borrowed ?? input,
+          stdin: borrowed ?? (stdin === 'ignore' ? DEV_NULL : input),
           stdout: { write: (chunk) => this.#output(1, chunk) },
           stderr: { write: (chunk) => this.#output(2, chunk) },
         },

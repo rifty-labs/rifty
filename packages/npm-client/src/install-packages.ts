@@ -8,7 +8,7 @@ import {
 import type { Npm } from './ideal-tree.ts';
 import { type InstallTree, type TreePolicy, placedPackages } from './install-tree.ts';
 import { installScriptOf, installScriptRefusal } from './installer-request.ts';
-import type { ArboristNode } from './internal/arborist/arborist-types.ts';
+import type { ArboristEdge, ArboristNode } from './internal/arborist/arborist-types.ts';
 import { substitutionRecipe } from './internal/shadow/admission.ts';
 import {
   type AppliedShadowSubstitution,
@@ -138,7 +138,7 @@ function leaveOut(
 /** npm says nothing of them; rifty has reasons of its own. `unread` has the errors of packages the
  * tree is without. */
 export function warnLeftOut(
-  root: ArboristNode,
+  { root, leftOut }: InstallTree,
   policy: TreePolicy,
   dropped: Dropped,
   unread: ReadonlyMap<string, unknown>,
@@ -146,7 +146,7 @@ export function warnLeftOut(
   for (const from of [root, ...placedPackages(root)]) {
     if (isSubstituted(from, policy)) continue;
     for (const { name, spec, type, to } of from.edgesOut.values()) {
-      if (type !== 'optional') continue;
+      if (type !== 'optional' || (to && leftOut.has(to.location))) continue;
       const { cpu, os } = (to?.package ?? {}) as {
         readonly cpu?: string[];
         readonly os?: string[];
@@ -230,7 +230,7 @@ export interface DownloadFacts {
 }
 
 export async function installPackages(
-  { root, twins, lockfile }: InstallTree,
+  { root, twins, lockfile, leaveOut: leaveOutReplaced }: InstallTree,
   refused: Dropped,
   policy: PackagePolicy,
   npm: Npm,
@@ -267,6 +267,7 @@ export async function installPackages(
       );
     }
   }
+  if (dropped.size > refused.size) leaveOutReplaced();
   const kept = placed.filter((node) => !node.inert);
   const packages: PlacedPackage[] = [];
   const substitutions: AppliedShadowSubstitution[] = [];
@@ -275,11 +276,12 @@ export async function installPackages(
     const got = unpacked.get(node);
     if (got !== undefined || installed.has(node)) {
       const { name, packageName, version, location } = node;
-      // npm can leave one nobody depends on: it is no twin.
-      const asked =
-        node.edgesIn.size === 0 ||
-        [...node.edgesIn].some(({ from }) => twins.get(from.location)?.[name] === undefined);
-      if (!asked) ownTwins.add(location);
+      const isTwinOf = ({ from }: ArboristEdge) => twins.get(from.location)?.[name] !== undefined;
+      const edges = [...node.edgesIn];
+      const isOwn =
+        edges.some(isTwinOf) &&
+        edges.every((edge) => isTwinOf(edge) || edge.type === 'peerOptional' || edge.from.inert);
+      if (isOwn) ownTwins.add(location);
       const bin = normalizePackageBin(packageName, node.package.bin);
       const { files, modes } = got ?? { files: {}, modes: {} };
       const { integrity } = got ?? node;
@@ -289,7 +291,7 @@ export async function installPackages(
         dependencies: (node.package.dependencies ?? {}) as Record<string, string>,
         ...(packageName !== name && { registryName: packageName }),
         ...(Object.keys(modes).length > 0 && { modes }),
-        ...(bin && asked && { bin }),
+        ...(bin && !isOwn && { bin }),
         ...(hasScripts(node) && { hasInstallScript: true as const }),
         ...(!got && { isInstalled: true as const }),
       });

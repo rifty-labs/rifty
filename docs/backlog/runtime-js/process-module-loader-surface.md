@@ -1,12 +1,12 @@
 ---
 area: runtime-js
 status: draft
-title: process/module/loader gaps (warning files, SourceMap, stripTypeScriptTypes, data import)
+title: process/module/loader gaps (warning files, SourceMap, data import)
 created: 2026-06-20
 why: Warning-file output and loader/source-map APIs remain incomplete over existing process/VFS/loader primitives.
 user_story: As a Node CLI author, I want warning files and loader APIs to behave like Node, but those paths still have explicit gaps.
 sources: [docs/research/node-parity-gaps-unbacklogged-2026-06-20.md §6, docs/adr/runtime-js/0026-*]
-code: [packages/runtime-js/src/builtins/process.ts, packages/runtime-js/src/builtins/module.ts, packages/runtime-js/src/builtins/node-entry.ts, packages/runtime-js/src/module-loader/resolver.ts, packages/runtime-js/src/module-loader/source-maps.ts, packages/net/src/sqlite/engine.ts]
+code: [packages/runtime-js/src/builtins/process.ts, packages/runtime-js/src/builtins/module.ts, packages/runtime-js/src/builtins/node-entry.ts, packages/runtime-js/src/module-loader/resolver.ts, packages/net/src/sqlite/engine.ts]
 ---
 
 ## Context
@@ -16,9 +16,8 @@ Self-contained process/module/loader methods absent. Each = pure-JS over existin
 | feature (+since) | real path | anchor |
 |---|---|---|
 | Warning-file redirection | formatted warnings append to the configured file | process-warnings.ts |
-| `module.SourceMap` + `findSourceMap(p)` v13.7 | surface class (`.payload`/`.findEntry`/`.findOrigin`) over `SourceMapRegistry`; subset = inline + per-loader, null untracked | source-maps.ts:40 |
-| `process.setSourceMapsEnabled`/`sourceMapsEnabled`/`getSourceMapsSupport()` v16.6/v23 | module bool wired into withStackRemapping | source-maps.ts |
-| `module.stripTypeScriptTypes` v22.13 (L) | sync pure-JS eraser (existing strip is ASYNC WASI esbuild); throw on enum/namespace unless transform | — |
+| `module.SourceMap` + `findSourceMap(p)` v13.7 | surface class (`.payload`/`.findEntry`/`.findOrigin`) over a decoder of its own (none since ADR-0680) | — |
+| `process.setSourceMapsEnabled`/`sourceMapsEnabled`/`getSourceMapsSupport()` v16.6/v23 | module bool the default stack hook reads | internal/error-stack-hook.ts |
 | `data:` URL ESM import v12.10 | parse mediatype, `;base64`→atob else %-decode+TextDecoder, route executeEsm; no network | resolver.ts:129 |
 
 2026-10-20 — ADR-0541 adds ordinary `emitWarning`: string/Error overloads,
@@ -62,6 +61,9 @@ console.log(await runCase('sqlite-bare',{kind:'sqlite',setup:{files:{'node_modul
 process.exit(0);
 JS
 ```
+2026-12-25 — source maps (branch `t3/source-maps`), to measure before it lands: the start of
+`next dev --webpack` with maps on against off; Next turns them on itself, and each `.map` is a synchronous read.
+
 2026-12-19 (PR #936 review, Node v24.16.0: `isBuiltin('sqlite')` false, `builtinModules` has only
 `node:sqlite`): `sqliteAbsent` (ADR-0621, `packages/io/src/absent-builtins.ts`) mirrors the composed
 group's keys, so an entry listing it claims bare `sqlite` too; one fix covers both.
@@ -71,10 +73,8 @@ not kept as its own item): Node 24.16.0 applies inline maps only with
 `--enable-source-maps`/`setSourceMapsEnabled(true)` — a generated `.mjs`/`.cjs`
 frame becomes `(<dir>/orig/src.ts:10:5)`, `sourceRoot` honoured; flag off it
 stays the generated file, as rifty does. So the residual is enabled mode, owned
-here: when it lands, scan plain JS/CJS inline maps (today only
-`transformSource` output, `loader.ts:452-455`), keep `sources`/`sourceRoot`
-(dropped: `source-maps.ts:28-31`) and swap the frame id (kept:
-`source-maps.ts:249`). Today `--enable-source-maps` runs the program and says on
+here: when it lands, read the inline maps of plain JS and
+CommonJS, keep `sources`/`sourceRoot` and name the frame by its source. Today `--enable-source-maps` runs the program and says on
 stderr that traces are not mapped (ADR-0632);
 `process.setSourceMapsEnabled` is absent (`TypeError` on call).
 
@@ -83,7 +83,7 @@ EXCLUDE `import.meta.resolve` — owned by `runtime-js/import-meta-resolve-node-
 ## Options or Next
 
 Per-feature promotable, parity-first. Warning-file output remains a draft;
-other frontiers: SourceMap controls, data imports, stripTypeScriptTypes.
+other frontiers: SourceMap controls, data imports.
 
 ## Reversibility
 

@@ -1,5 +1,13 @@
 # Changelog — @riftydev/shadow-registry
 
+- Twin catalogue: `typescript` `^7.1.2` → same-version `@typescript/typescript-wasip1-wasm` (`lib/tsc.js`, ADR-0614).
+- `finalizeToolchainInstallFiles` and `planToolchainInstallFiles` read what is installed from `node_modules/.package-lock.json`, then from `package-lock.json`: after `npm ci` the lock may name `@emnapi/core` that is not there, and the install failed.
+- `readInstalledLock` (`runtime/common`): that reading.
+- **Breaking:** removed `bakedOverrides` and `OverrideMap`; of `InternalsShim`, `into` and `apiVersion` are gone and `companions` maps a package name to its version (`$version`: the trigger's own).
+- `internalsShims.bcrypt`: `bcrypt.js` over `bcryptjs@3.0.3`.
+- `check:snapshot-artifact-drift` reads snapshots with links and permission bits, and checks each substitution the snapshot's lock names by its directory.
+- Repo tooling: `tools/untrace-lockfile.ts` is gone; an install writes the trace anew.
+- `npm install rollup` with no version installs again: rollup 5, the registry's `latest` since 2026-12-22, was refused as `shadow-registry.rollup@5.2.1`. The install-time shim covers `^5.0.0`, the load-time twin (original npm and pnpm trees) too.
 - **Breaking:** `runtime` and `runtime/common` no longer export `VITE_CONFIG_FILENAMES`, `DEFAULT_VITE8_CONFIG_PATH` and `DEFAULT_VITE8_CONFIG_JS`: Workbench adds no Vite config. The earlier config's bytes are in the Workbench changelog entry on the Vite 8 default.
 - Imports io's `internal/primitives` where nothing in the chunk takes a stream value, so bundlers keep io in one file per stage (ADR-0620). Unchanged behavior.
 - Take `@riftydev/vfs` values from `/internal`, which links no OPFS code: a no-COI owner without OPFS storage requests none.

@@ -1,1 +1,0 @@
-- `fs.glob` and `path.matchesGlob` work in programs. They read `node-glob.js` on first use: with a bundler other than Vite and webpack copy it with `zlib.wasm` and `node-crypto.wasm` (README, Files read on first use).

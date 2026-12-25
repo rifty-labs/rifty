@@ -1,11 +1,13 @@
 import { Buffer, Duplex, NotImplementedError, deferTask, unpooledConcat } from '@riftydev/io';
 import { unpooledCopy } from '@riftydev/io';
 import { bindFrame } from '@riftydev/io/internal';
+import type { LoopHandle } from '../registry.ts';
 import type { WsMessage } from '../ws/in-process.ts';
 import { handleCompletion, peerEOF, responseTick } from './client-socket.ts';
+import { sha1 } from './sha1.ts';
 
 export interface WebSocketBridgeFrame {
-  type: 'open' | 'open-ack' | 'msg' | 'close';
+  type: 'open' | 'probe' | 'accept' | 'open-ack' | 'msg' | 'close';
   cid: string;
   data?: WsMessage;
   opcode?: number;
@@ -17,22 +19,20 @@ export interface WebSocketBridgeFrame {
   key?: string;
   protocols?: readonly string[];
   protocol?: string;
-  /** `open`: the client's realm (`realm-life.ts`). */
+  /** `open`, `accept` (the port's owner has the upgrade): the sender's realm (`realm-life.ts`). */
   realm?: string;
 }
-export interface WebSocketUpgradeSocketOptions {
-  readonly cid: string;
+export interface WebSocketUpgradeSocketOptions extends WebSocketClientSocketOptions {
   readonly url: string;
   readonly protocols: readonly string[];
   readonly encrypted?: boolean;
   /** `Sec-WebSocket-Key`; the answer's accept value is checked against it. */
   readonly key?: string;
-  readonly maxPayload?: number;
-  readonly sendBridgeFrame: (frame: WebSocketBridgeFrame) => void;
 }
 
 export interface WebSocketClientSocketOptions {
   readonly cid: string;
+  readonly handle?: LoopHandle;
   readonly maxPayload?: number;
   readonly sendBridgeFrame: (frame: WebSocketBridgeFrame) => void;
 }
@@ -62,6 +62,7 @@ interface Bridge {
   readonly cid: string;
   readonly send: (frame: WebSocketBridgeFrame) => void;
   readonly maxPayload: number;
+  readonly handle: LoopHandle | undefined;
   closeSent: boolean;
   fragments: FragmentedMessage | null;
 }
@@ -84,15 +85,16 @@ abstract class UpgradeSocket extends Duplex {
     // Prime the readable side. A flowing ws receiver needs synchronous push.
     this.read(0);
     this.#side = side;
-    const { cid, sendBridgeFrame: send } = opts;
+    const { cid, handle, sendBridgeFrame: send } = opts;
     const maxPayload = normaliseMaxPayload(opts.maxPayload);
-    this.#bridge = { cid, send, maxPayload, closeSent: false, fragments: null };
+    this.#bridge = { cid, send, maxPayload, handle, closeSent: false, fragments: null };
   }
 
   setTimeout(timeout: number, cb?: () => void): this {
     if (cb) this.once('timeout', cb);
     if (this.#timeoutTimer) clearTimeout(this.#timeoutTimer);
     this.#timeoutTimer = timeout > 0 ? setTimeout(() => this.emit('timeout'), timeout) : null;
+    (this.#timeoutTimer as { unref?(): void } | null)?.unref?.();
     return this;
   }
 
@@ -105,10 +107,12 @@ abstract class UpgradeSocket extends Duplex {
   }
 
   ref(): this {
+    this.#bridge.handle?.ref();
     return this;
   }
 
   unref(): this {
+    this.#bridge.handle?.unref();
     return this;
   }
 
@@ -133,6 +137,8 @@ abstract class UpgradeSocket extends Duplex {
     if (!this.#bridge.closeSent || (waiting && !err))
       this.#postClose(1006, err?.message ?? 'socket destroyed');
     this.#bridge.fragments = null;
+    // Not at 'close': the program may have dropped every listener.
+    this.#bridge.handle?.end();
     cb(err);
     responseTick(() => deferTask(() => this.#closed(!!err)));
   }
@@ -150,6 +156,8 @@ abstract class UpgradeSocket extends Duplex {
   }
 
   static receiveClose(socket: UpgradeSocket, code = 1000, reason = ''): void {
+    // The peer is gone: what the program has not read yet, EOF included, holds no process.
+    if (code === 1006) socket.#bridge.handle?.end();
     if (socket.destroyed || socket._readableState.ended) return;
     if (code === 1006) {
       socket.#bridge.closeSent = true;
@@ -727,72 +735,4 @@ function isValidReceivedCloseCode(code: number): boolean {
   if (code >= 3000 && code <= 4999) return true;
   if (code < 1000 || code >= 1016) return false;
   return code !== 1004 && code !== 1005 && code !== 1006 && code !== 1015;
-}
-
-function sha1(bytes: Uint8Array): Uint8Array {
-  const ml = bytes.length * 8;
-  const withOne = bytes.length + 1;
-  const paddedLen = Math.ceil((withOne + 8) / 64) * 64;
-  const msg = new Uint8Array(paddedLen);
-  msg.set(bytes);
-  msg[bytes.length] = 0x80;
-  const view = new DataView(msg.buffer);
-  view.setUint32(paddedLen - 8, Math.floor(ml / 2 ** 32));
-  view.setUint32(paddedLen - 4, ml >>> 0);
-
-  let h0 = 0x67452301;
-  let h1 = 0xefcdab89;
-  let h2 = 0x98badcfe;
-  let h3 = 0x10325476;
-  let h4 = 0xc3d2e1f0;
-  const w = new Uint32Array(80);
-
-  for (let off = 0; off < msg.length; off += 64) {
-    for (let i = 0; i < 16; i++) w[i] = view.getUint32(off + i * 4);
-    for (let i = 16; i < 80; i++) w[i] = rotl(w[i - 3]! ^ w[i - 8]! ^ w[i - 14]! ^ w[i - 16]!, 1);
-
-    let a = h0;
-    let b = h1;
-    let c = h2;
-    let d = h3;
-    let e = h4;
-    for (let i = 0; i < 80; i++) {
-      let f: number;
-      let k: number;
-      if (i < 20) {
-        f = (b & c) | (~b & d);
-        k = 0x5a827999;
-      } else if (i < 40) {
-        f = b ^ c ^ d;
-        k = 0x6ed9eba1;
-      } else if (i < 60) {
-        f = (b & c) | (b & d) | (c & d);
-        k = 0x8f1bbcdc;
-      } else {
-        f = b ^ c ^ d;
-        k = 0xca62c1d6;
-      }
-      const temp = (rotl(a, 5) + f + e + k + w[i]!) >>> 0;
-      e = d;
-      d = c;
-      c = rotl(b, 30);
-      b = a;
-      a = temp;
-    }
-    h0 = (h0 + a) >>> 0;
-    h1 = (h1 + b) >>> 0;
-    h2 = (h2 + c) >>> 0;
-    h3 = (h3 + d) >>> 0;
-    h4 = (h4 + e) >>> 0;
-  }
-
-  const out = new Uint8Array(20);
-  const outView = new DataView(out.buffer);
-  const words = [h0, h1, h2, h3, h4];
-  for (let i = 0; i < 5; i++) outView.setUint32(i * 4, words[i]!);
-  return out;
-}
-
-function rotl(value: number, bits: number): number {
-  return ((value << bits) | (value >>> (32 - bits))) >>> 0;
 }

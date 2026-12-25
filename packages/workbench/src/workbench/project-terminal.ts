@@ -1,51 +1,20 @@
 import type { ProcessExit, ShellCompletionResult } from '@riftydev/shell';
+import type { TerminalSignal } from '../glue/pty-protocol.ts';
 import { PtyRunError, StdinNotTakenError, handOn } from '../glue/pty-run-result.ts';
 import { ClosedHandleError, ProjectBusyError, StdinClosedError } from './errors.ts';
 import { type Deferred, deferred } from './project-terminal-deferred.ts';
+import type { ProjectTerminalPort, ProjectTerminalPortState } from './project-terminal-port.ts';
 import {
   type ProjectTerminalSnapshot,
   ownProjectTerminalSnapshot,
 } from './project-terminal-state.ts';
 export { ClosedHandleError, ProjectBusyError, StdinClosedError } from './errors.ts';
+export type {
+  ProjectTerminalExecOptions,
+  ProjectTerminalPort,
+  ProjectTerminalPortState,
+} from './project-terminal-port.ts';
 export type { ProjectTerminalSnapshot } from './project-terminal-state.ts';
-
-export interface ProjectTerminalPortState {
-  readonly cwd: string;
-  readonly env: Readonly<Record<string, string>>;
-}
-
-export interface ProjectTerminalExecOptions {
-  readonly cols: number;
-  readonly rows: number;
-  readonly isTTY: boolean;
-  readonly stdinIsTTY?: true;
-  readonly typedAhead?: Uint8Array;
-  readonly onChunk: (chunk: string, stream: 'stdout' | 'stderr') => void;
-  readonly onStart?: (rid: string) => void;
-}
-
-export interface ProjectTerminalPort {
-  readonly closed: Promise<unknown>;
-  isAlive(): boolean;
-  openSession(sid: string, initialState?: ProjectTerminalPortState): Promise<void>;
-  snapshot(sid: string): ProjectTerminalSnapshot;
-  complete(sid: string, line: string, cursor: number): Promise<ShellCompletionResult | null>;
-  execResult(
-    sid: string,
-    line: string,
-    options: ProjectTerminalExecOptions,
-  ): Promise<{
-    readonly exitCode: number;
-    readonly exit: ProcessExit;
-    readonly unread?: Uint8Array;
-  }>;
-  writeStdin(sid: string, rid: string, data: Uint8Array): Promise<void>;
-  endStdin(sid: string, rid: string): Promise<void>;
-  resizeSession(sid: string, cols: number, rows: number): Promise<void>;
-  resize(sid: string, rid: string, cols: number, rows: number): Promise<void>;
-  signal(sid: string, rid: string): void;
-  closeSession(sid: string, cancellation?: Error): Promise<void>;
-}
 
 export interface ProjectTerminalRun {
   readonly ready: Promise<void>;
@@ -57,6 +26,13 @@ export interface ProjectTerminalRun {
    * end — the next prompt's input, as bash's readline reads it. Empty otherwise or on a hang-up.
    */
   readonly unread: Promise<Uint8Array>;
+  /**
+   * Ctrl-C (SIGINT) or Ctrl-\\ (SIGQUIT) for the programs in the foreground: their listeners
+   * decide, and it may be sent again. SIGQUIT ends one that is stuck. With no program there the
+   * line ends. Before the run is admitted it waits for that.
+   */
+  signal(signal: TerminalSignal): void;
+  /** SIGTERM for them, and the hard end when they still run two seconds later. */
   stop(): Promise<ProcessExit>;
   close(): Promise<ProcessExit>;
 }
@@ -138,6 +114,7 @@ export function createProjectTerminal(_options: {
     readonly tty: boolean;
     handle: ProjectTerminalRun;
     lifecycle: RunLifecycle;
+    signalAtAdmission: TerminalSignal | null;
     rid: string | null;
     exit: ProcessExit | null;
     stopOutcome: Deferred<ProcessExit> | null;
@@ -374,7 +351,7 @@ export function createProjectTerminal(_options: {
     }
     if (state.lifecycle === 'stopping') {
       try {
-        port.signal(id, rid);
+        port.signal(id, rid, 'SIGTERM');
       } catch (error) {
         state.stopOutcome?.reject(errorFrom(error));
       }
@@ -383,6 +360,7 @@ export function createProjectTerminal(_options: {
     state.lifecycle = 'admitted';
     state.admission.resolve(Object.freeze({ ptySid: id, ptyRid: rid }));
     state.ready.resolve(undefined);
+    if (state.signalAtAdmission !== null) port.signal(id, rid, state.signalAtAdmission);
     pumpInput(state);
     pumpResize(state);
   }
@@ -486,6 +464,11 @@ export function createProjectTerminal(_options: {
       exitCode: exitCode.promise,
       exited: exited.promise,
       unread: unread.promise,
+      signal(signal) {
+        if (state.lifecycle === 'claimed') state.signalAtAdmission = signal;
+        else if (state.lifecycle === 'admitted' && state.rid !== null)
+          port.signal(id, state.rid, signal);
+      },
       stop() {
         if (state.stopPromise !== null) return state.stopPromise;
         if (
@@ -509,7 +492,7 @@ export function createProjectTerminal(_options: {
         rejectResizes(state, controlError);
         if (state.rid !== null) {
           try {
-            port.signal(id, state.rid);
+            port.signal(id, state.rid, 'SIGTERM');
           } catch (error) {
             stopOutcome.reject(errorFrom(error));
             return stopOutcome.promise;
@@ -531,6 +514,7 @@ export function createProjectTerminal(_options: {
       tty: stdinIsTTY,
       handle,
       lifecycle: 'claimed',
+      signalAtAdmission: null,
       rid: null,
       exit: null,
       stopOutcome: null,

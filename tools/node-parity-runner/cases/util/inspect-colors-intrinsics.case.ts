@@ -1,21 +1,10 @@
 import type { ParityCase } from '../../src/types.ts';
 
 /**
- * The regression line of `util.inspect` `colors` (backlog `terminal/console-auto-colour`): with
- * colours off, a call that prints on main prints the same under a guest-replaced intrinsic; with
- * colours on, it prints Node's colours. Table: replaced intrinsic × value × call form. A cell runs
- * only where main's plain output is Node's (bit `1 << form` of `CELLS[replacer][value]`); the
- * others are main's own gaps (`runtime-js/post-guest-paths-use-replaceable-intrinsics`, layout:
- * `inspect-default-format-gaps`). Built from a main / head / Node 24.16.0 run (PR #985 round 3).
+ * Printing under a guest-replaced intrinsic, colours on and off: replaced intrinsic × value × call
+ * form. Declared: Node's own `Buffer` text goes through a `RegExp`, rifty's does not and prints
+ * (with colours both strip them through one).
  */
-const CELLS = [
-  [495, 511, 495, 0, 0, 0, 495, 495, 495, 495, 495, 207, 0],
-  [495, 511, 495, 0, 0, 0, 495, 495, 495, 495, 495, 207, 0],
-  [511, 511, 511, 511, 0, 0, 511, 511, 511, 511, 511, 223, 0],
-  [511, 511, 511, 511, 0, 511, 511, 0, 511, 0, 511, 223, 0],
-  [511, 511, 127, 0, 0, 511, 0, 511, 511, 511, 127, 95, 0],
-  [511, 511, 0, 0, 0, 0, 511, 511, 511, 0, 0, 0, 0],
-];
 const CONSOLE = [0, 0, 1, 1, 0, 0];
 
 const c: ParityCase = {
@@ -23,7 +12,6 @@ const c: ParityCase = {
   cwd: '/my project',
   code: `
     const util = require('node:util');
-    const CELLS = ${JSON.stringify(CELLS)};
     const CONSOLE = ${JSON.stringify(CONSOLE)};
     const AIP = Object.getPrototypeOf([][Symbol.iterator]());
     const saved = {
@@ -76,7 +64,6 @@ const c: ParityCase = {
     for (let r = 0; r < replacers.length; r++) {
       for (let v = 0; v < values.length; v++) {
         for (let f = 0; f < forms.length; f++) {
-          if ((CELLS[r][v] & (1 << f)) === 0) continue;
           let out;
           replacers[r][1]();
           try {
@@ -104,6 +91,11 @@ const c: ParityCase = {
     // A live Timeout's start time is the host clock's.
     for (let i = 0; i < lines.length; i++) console.log(lines[i].replace(/(_idleStart: (?:\\\\u001b\\[33m)?)\\d+/g, '$1N'));
   `,
+  nodeDeclared: (stdout) =>
+    stdout.replaceAll(
+      /^(RegExp\.exec \| buffer\+key \| (?!.*colors:true).* \| )"threw replaced exec"$/gm,
+      '$1"<Buffer 01, k: 1>"',
+    ),
 };
 
 export default c;

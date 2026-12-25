@@ -1,7 +1,7 @@
 ---
 area: runtime-js
 status: draft
-title: a node:vm Map, Set, typed array or function prints the membrane, not the value
+title: a node:vm Map, Set, boxed value or function prints the membrane, not the value
 created: 2026-11-25
 why: "the membrane carries no slot of a context's `Map`/`Set`, no function source and no `Object.prototype` at the end of a `Date`/`RegExp`/`Error` chain: `Map {}`, `function () { [native code] }`, `date.hasOwnProperty` undefined; silent, every host with vm"
 sources: ["PR #449 external review (manager-relayed, 2026-11-25)", docs/public/compat/modules.md]
@@ -24,9 +24,8 @@ More membrane shapes reached by `%s` (PR #449 review round 2, verified in-proces
 - An `Error` of a context carries `name`, `message`, `stack` only: `code`, `cause`, `errors` and any other
   own key read `undefined` in the host (Node: the context's values); the same before PR #1393.
 
-A vm `Map`/`Set` prints `Map {}`, a typed array `Uint8Array { 0: 1 }`
-(`runtime-js/inspect-default-format-gaps`). The isolate guest has no
-vm (`ensureVmEngineReady` not preloaded). Compat modules.md "Class, prototype and text of a
+What inspect prints otherwise is declared row by row in parity `vm/quickjs-inspect-values-declared` (`Map {}`, `Number {}`,
+`[Function: K]`, holes as `undefined`, no extra keys of an array or a `Date`; a Proxy's target under `showProxy`). Compat modules.md "Class, prototype and text of a
 `node:vm` value" ⚠️. Neighbour: `runtime-js/vm-quickjs-seed-readonly-and-brand` (membrane
 brand), not a duplicate.
 

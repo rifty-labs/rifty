@@ -3,7 +3,8 @@
  * state, the same command line runs in both, and git reads both results back: a path rifty
  * loses, keeps or stages otherwise is a red row.
  */
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { beforeAll, expect, it } from 'vitest';
 import { Repo, base, both, native } from './_host-git.ts';
 
@@ -11,9 +12,6 @@ beforeAll(() => {
   mkdirSync(base);
   new Repo(base)
     .git('init', '-q', '-b', 'main')
-    // HOME of git here. Else it goes on in the background after a commit, and its lock file is gone
-    // while a row copies the repository.
-    .write('../.gitconfig', '[maintenance]\n\tauto = false\n')
     .write('.gitignore', '*.log\n')
     .write('f', 'one\n')
     .write('same', 'same\n')
@@ -257,6 +255,30 @@ const ODD: Record<string, [setup: (repo: Repo) => void, args?: string, cwd?: str
     (r) => r.git('mv', 'fd', 'moved').link('moved', 'fd').git('reset', '-q'),
   ],
   'repository where the start has a file': [(r) => r.mkdir('gone').git('init', '-q', 'gone')],
+  'file deep in a directory where the start has a file': [(r) => r.write('gone/a/b/c', 'mine\n')],
+  'directories alone where the start has a file': [(r) => r.mkdir('gone/a/b').mkdir('gone/c')],
+  'changed file in a directory that becomes a file, the caller in it': [
+    (r) => r.write('fd/x', 'mine\n'),
+    'checkout -b n other',
+    'fd',
+  ],
+  'changed file and a new one in a directory that becomes a file': [
+    (r) => r.write('fd/x', 'mine\n').write('fd/mine', 'mine\n'),
+  ],
+  'changed file whose name begins as that of a directory in the way': [
+    (r) => r.write('gone-b', 'b\n').git('add', 'gone-b').write('gone-b', 'mine\n').mkdir('gone/in'),
+  ],
+  'empty .git in a directory where the start has a file': [(r) => r.mkdir('gone/in/.git')],
+  'directories in the place of a file out of the index, the caller below': [
+    (r) => r.git('rm', '-q', 'added').mkdir('added/in'),
+    'checkout -b n other',
+    'added/in',
+  ],
+  'directories in the place of a file out of the index, the caller there': [
+    (r) => r.git('rm', '-q', 'added').mkdir('added/in'),
+    'checkout -b n other',
+    'added',
+  ],
   'unfinished merge': [unmerged],
   'unfinished merge, dropped': [unmerged, 'checkout -f main'],
   'unfinished merge, dropped for another branch': [unmerged, 'checkout -f other'],
@@ -488,6 +510,168 @@ const IGNORED: Record<string, { setup: (r: Repo) => void; git: string; rifty: st
       'error: The following untracked working tree files would be overwritten by checkout:\n\tgone\nPlease move or remove them before you switch branches.\nAborting\n',
   },
 };
+it.each<[string, (r: Repo) => void, cwd: string, err: string]>([
+  [
+    'a .git that is no repository, with a file, in a directory where the start has a file',
+    (r) => r.write('gone/in/.git/mine', 'mine\n'),
+    '',
+    'error: Updating the following directories would lose untracked files in them:\n\tgone\n\nAborting\n',
+  ],
+  [
+    'the caller below a directory where the start has a file',
+    (r) => r.mkdir('gone/in'),
+    'gone/in',
+    'error: Refusing to remove the current working directory:\n\tgone/in\n\nAborting\n',
+  ],
+])('%s: git goes on, rifty refuses', async (_, setup, cwd, err) => {
+  const { git, rifty } = await both(setup, 'checkout other', cwd);
+  expect(git.code).toBe(0);
+  expect([rifty.code, rifty.head, rifty.err]).toEqual([1, 'ref: refs/heads/main\n', err]);
+});
+/** `lib`, a submodule with a changed file, on main and `same`; `moved` has another commit of it, `none` lacks it. */
+const submodule = (r: Repo) =>
+  r
+    .git('init', '-q', 'lib')
+    .write('lib/m', 'm\n')
+    .git('-C', 'lib', 'add', 'm')
+    .git('-C', 'lib', 'commit', '-qm', 'lib')
+    .git('branch', 'none')
+    .git('add', 'lib')
+    .git('commit', '-qm', 'submodule')
+    .git('branch', 'moved')
+    .git('checkout', '-q', '-b', 'same')
+    .write('f', 'three\n')
+    .git('commit', '-qam', 'f')
+    .git('checkout', '-q', 'moved')
+    .git('update-index', '--cacheinfo', `160000,${'1'.repeat(40)},lib`)
+    .git('commit', '-qm', 'moved')
+    .git('checkout', '-q', 'main')
+    .write('lib/m', 'mine\n');
+it.each(['same', 'moved', 'none'])('`submodule.recurse` does not stop checkout %s', async (to) => {
+  const recursing = (r: Repo) => submodule(r).git('config', 'submodule.recurse', 'true');
+  const { git, rifty: plain } = await both(submodule, `checkout ${to}`);
+  const { rifty } = await both(recursing, `checkout ${to}`);
+  // The index in `lib/.git` holds the time each repository was made.
+  const own = ({ files }: { files: string[] }) => files.filter((f) => !f.startsWith('lib/.git/'));
+  expect({ ...rifty, files: own(rifty) }).toEqual({
+    ...plain,
+    config: rifty.config,
+    files: own(plain),
+  });
+  expect([plain.code, plain.head, plain.index, own(plain)]).toEqual([
+    0,
+    `ref: refs/heads/${to}\n`,
+    git.index,
+    own(git),
+  ]);
+  expect(plain.files).toContain('lib/m mine\n');
+});
+const RECURSE: readonly [config: string, on: boolean][] = [
+  ['[submodule]\n\trecurse = true\n', true],
+  ['[submodule]\n\trecurse\n', true],
+  ['[submodule]\n\trecurse\t= 1\n', true],
+  ['[Submodule] # mine\n\tRecurse = yes\n', true],
+  ['[submodule] recurse = on\n', true],
+  ['[submodule]\n\trecurse = false\n\trecurse\t= true\n', true],
+  ['[submodule]\n\trecurse = true\n[submodule "recurse"]\n\turl = x\n', true],
+  ['[include]\n\tpath = more\n', true],
+  ['[include]\n\tpath = more\n[submodule]\n\trecurse = no\n', false],
+  ['', false],
+  ['[submodule]\n\trecurse =\n', false],
+  ['[submodule]\n\trecurse =\toff\n', false],
+  ['[submodule]\n\trecurse = 0x0\n', false],
+];
+const changedSubmodule = (config: string) => (r: Repo) => {
+  r.git('init', '-q', 'fd/in')
+    .write('fd/in/m', 'm\n')
+    .git('-C', 'fd/in', 'add', 'm')
+    .git('-C', 'fd/in', 'commit', '-qm', 'in')
+    .git('add', 'fd/in')
+    .git('commit', '-qm', 'submodule')
+    .git('config', '-f', '.gitmodules', 'submodule.fd/in.path', 'fd/in')
+    .git('config', '-f', '.gitmodules', 'submodule.fd/in.url', './in')
+    .git('add', '.gitmodules')
+    .git('commit', '-qm', 'gitmodules')
+    .git('submodule', '-q', 'absorbgitdirs')
+    .git('config', 'submodule.fd/in.active', 'true')
+    .write('.git/more', '[submodule]\n\trecurse = true\n')
+    .write('fd/in/m', 'mine\n');
+  const path = join(r.dir, '.git/config');
+  writeFileSync(path, readFileSync(path, 'utf8') + config);
+};
+it.each(RECURSE)(
+  'a changed submodule in a directory that becomes a file, %j: recursing %s',
+  async (config, on) => {
+    const setup = changedSubmodule(config);
+    const { git, rifty } = await both(setup, 'checkout other');
+    expect(git.code).toBe(on ? 1 : 0);
+    // git also warns that it did not empty the submodule, and leaves nothing of it.
+    const err = on
+      ? 'Not implemented: git.submodule.recurse (a file takes the place of the submodule fd/in)\n'
+      : "Switched to branch 'other'\n";
+    expect(rifty).toEqual({ ...git, code: on ? 128 : 0, err });
+  },
+);
+it.each<[string, git: number, rifty: number, change: (r: Repo) => void]>([
+  ['with a staged change', 1, 128, (r) => r.git('-C', 'lib', 'add', 'm')],
+  // The price: git would go on.
+  ['with a change', 0, 128, () => {}],
+  ['clean', 0, 128, (r) => r.git('-C', 'lib', 'checkout', '-q', 'm')],
+  ['not checked out', 0, 0, (r) => r.rm('lib').mkdir('lib')],
+])('`submodule.recurse`, a submodule %s that becomes a file', async (_, gits, riftys, change) => {
+  const setup = (r: Repo) => {
+    submodule(r)
+      .git('config', 'submodule.recurse', 'true')
+      .git('config', '-f', '.gitmodules', 'submodule.lib.path', 'lib')
+      .git('config', '-f', '.gitmodules', 'submodule.lib.url', './lib')
+      .git('config', 'submodule.lib.active', 'true');
+    const { out } = native(r.dir, ['rev-parse', 'main:f']);
+    r.git('checkout', '-q', '--detach');
+    r.git('update-index', '--force-remove', 'lib');
+    r.git('update-index', '--add', '--cacheinfo', `100644,${out.trim()},lib`);
+    r.git('commit', '-qm', 'file').git('branch', 'file').git('reset', '-q', '--mixed', 'main');
+    r.git('checkout', '-q', 'main');
+    change(r);
+  };
+  const { git: before } = await both(setup, 'rev-parse HEAD');
+  const { git, rifty } = await both(setup, 'checkout file');
+  expect([git.code, rifty.code]).toEqual([gits, riftys]);
+  const own = ({ files }: { files: string[] }) => files.filter((f) => !f.startsWith('lib/.git/'));
+  const end = riftys === 0 ? git : before;
+  expect([rifty.head, rifty.index, own(rifty)]).toEqual([end.head, end.index, own(end)]);
+});
+it('a changed submodule in a directory that becomes a file, `submodule.recurse` in config.worktree', async () => {
+  const setup = (r: Repo) => {
+    changedSubmodule('')(r);
+    r.git('config', 'extensions.worktreeConfig', 'true');
+    r.git('config', '--worktree', 'submodule.recurse', 'true');
+  };
+  const { git, rifty } = await both(setup, 'checkout other');
+  expect([git.code, rifty.code]).toEqual([1, 128]);
+  expect([rifty.head, rifty.index, rifty.files]).toEqual([git.head, git.index, git.files]);
+});
+it('`submodule.recurse` says nothing to a merge', async () => {
+  const setup = (r: Repo) => {
+    changedSubmodule('[submodule]\n\trecurse = true\n')(r);
+    const { out } = native(r.dir, ['commit-tree', 'other^{tree}', '-p', 'main', '-m', 'next']);
+    r.git('branch', 'next', out.trim());
+  };
+  const { git, rifty } = await both(setup, 'merge next');
+  expect([git.code, rifty.code]).toEqual([0, 0]);
+  expect([rifty.refs, rifty.index, rifty.files]).toEqual([git.refs, git.index, git.files]);
+});
+it('a changed file in a directory that becomes a file, the caller in it, beside fd-b: another reason than git', async () => {
+  const setup = (r: Repo) => r.write('fd-b', 'b\n').git('add', 'fd-b').write('fd/x', 'mine\n');
+  const { git, rifty } = await both(setup, 'checkout other', 'fd');
+  expect(git.err).toBe(
+    'error: Refusing to remove the current working directory:\n\tfd\n\nAborting\n',
+  );
+  expect(rifty).toEqual({
+    ...git,
+    err: 'error: Your local changes to the following files would be overwritten by checkout:\n\tfd/x\nPlease commit your changes or stash them before you switch branches.\nAborting\n',
+  });
+});
+
 it.each(Object.keys(IGNORED))('%s: git overwrites it, rifty refuses for now', async (name) => {
   const row = IGNORED[name] as (typeof IGNORED)[string];
   const { git, rifty } = await both(row.setup, 'checkout -b n other');
@@ -577,6 +761,8 @@ const withoutObject = (r: Repo, id: string) =>
   r.rm(`.git/objects/${id.slice(0, 2)}/${id.slice(2)}`);
 const unborn = (r: Repo, name: string) =>
   r.git('checkout', '-q', '--orphan', name).git('rm', '-q', '-r', '-f', '.');
+const REMOTE_CONFIG =
+  '[core]\n\tbare = false\n[remote "origin"]\n\turl = u\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n';
 const REMOTE: Record<string, [form: string, setup?: (repo: Repo) => void]> = {
   'checkout of a branch only the remote has': ['checkout far'],
   'the same with --': ['checkout far --'],
@@ -783,12 +969,37 @@ const REMOTE: Record<string, [form: string, setup?: (repo: Repo) => void]> = {
     'checkout main',
     (r) => detached(r, 2).git('update-ref', 'refs/remotes/origin/loose', 'HEAD'),
   ],
+  'settings without a value under commented headers': [
+    'checkout far',
+    (r) =>
+      r.write(
+        '.git/config',
+        `${REMOTE_CONFIG}[checkout] # c\n\tguess\n[branch] # c\n\tautoSetupMerge\n`,
+      ),
+  ],
+  'an empty branch.autoSetupMerge': [
+    'checkout far',
+    (r) => r.write('.git/config', `${REMOTE_CONFIG}[branch]\n\tautoSetupMerge =\n`),
+  ],
+  'guessing off under a commented header': [
+    'checkout far',
+    (r) => r.write('.git/config', `${REMOTE_CONFIG}[checkout] # c\n\tguess = false\n`),
+  ],
   'loose commits taken by a new branch': ['checkout -b n', (r) => detached(r, 2)],
 };
 it.each(Object.keys(REMOTE))('%s', async (name) => {
   const [form, setup = () => {}] = REMOTE[name] as (typeof REMOTE)[string];
   const { git, rifty } = await both(setup, form);
   expect(rifty).toEqual(git);
+});
+
+it('checkout of a remote branch with a quote in its name', async () => {
+  const setup = (r: Repo) => r.git('update-ref', 'refs/remotes/origin/a"b', 'other');
+  // The harness gives git the quotes too: here git has the name from the setup.
+  const { rifty } = await both(setup, `checkout 'a"b'`);
+  const { git } = await both((r) => setup(r).git('checkout', '-q', 'a"b'), 'rev-parse HEAD');
+  const out = `branch 'a"b' set up to track 'origin/a"b'.\n`;
+  expect(rifty).toEqual({ ...git, code: 0, out, err: `Switched to a new branch 'a"b'\n` });
 });
 
 it('a clock set back: git lists a commit main has, rifty does not', async () => {
@@ -811,7 +1022,6 @@ it('a clock set back: git lists a commit main has, rifty does not', async () => 
 it.each<[string, string, (repo: Repo) => void]>([
   // The commit is on no branch: its id leads to a file.
   ['a short id of a file', 'f719', (r) => r.git('update-ref', 'refs/remotes/origin/f719', 'other')],
-  ['a name .git/config cannot hold', 'a"b', () => {}],
   ['a name isomorphic-git does not write', 'v2./topic', () => {}],
 ])('checkout -f of %s changes nothing', async (_, name, setup) => {
   const start = (r: Repo) => {

@@ -2,11 +2,14 @@ import { WorkerInput } from '@riftydev/kernel/internal';
 import {
   type CommandContext,
   Shell,
+  type ShellCommand,
   type StdinReader,
   TerminalLineDiscipline,
 } from '@riftydev/shell';
 import { describe, expect, it, vi } from 'vitest';
+import { ForegroundPrograms, STOP_GRACE_MS } from './foreground-programs.ts';
 import { runForegroundChild } from './run-foreground-child.ts';
+import { runCapturedShellCommand } from './run-nested-shell-command.ts';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -69,6 +72,8 @@ function foregroundHarness(
       ttyModeListeners.push(listener);
     },
     kill,
+    /** No listener: the default action. */
+    signalTree: vi.fn((signal: string) => kill(signal)),
   };
   const guest = {
     /** A flowing stream's poll: bytes, or `null` and its demand stands. */
@@ -100,6 +105,7 @@ function foregroundHarness(
       for (const listener of listeners.get('peererror') ?? []) listener(error);
     },
     emitExit,
+    attachedExit: () => listeners.has('exit'),
   };
 }
 
@@ -508,7 +514,7 @@ describe('foreground child terminal mode (ADR-0619)', () => {
     const echoed: string[] = [];
     const tty = new TerminalLineDiscipline({
       echo: (text) => echoed.push(text),
-      interrupt: () => echoed.push('<SIGINT>'),
+      signal: (signal) => echoed.push(`<${signal}>`),
       refuse: (message) => echoed.push(message),
     });
     return { tty, echoed };
@@ -731,7 +737,7 @@ describe('foreground child terminal mode (ADR-0619)', () => {
 // child reads (Node 24.16.0 under a PTY: rifty-npm-pnpm-research/terminal-tty/stdin-pull/node-readings.txt).
 describe('foreground child stdin read demand', () => {
   const terminal = () =>
-    new TerminalLineDiscipline({ echo: () => {}, interrupt: () => {}, refuse: () => {} });
+    new TerminalLineDiscipline({ echo: () => {}, signal: () => {}, refuse: () => {} });
   const ctxFor = (tty: TerminalLineDiscipline, stdin: StdinReader = tty) =>
     context(stdin, { terminalInput: tty });
   const text = (bytes: Uint8Array | null) => decoder.decode(bytes ?? new Uint8Array());
@@ -1185,5 +1191,154 @@ describe('foreground child stdin read demand', () => {
         faults.push(`seed ${seed}: ${rest} unread, ${slots} typed, ${left} read`);
       expect(faults).toEqual([]);
     }
+  });
+});
+
+// Live Node 24.16.0 under interactive bash on a PTY: a program's own end decides the line,
+// its death by SIGINT ends it with 130.
+describe('foreground child signals', () => {
+  function line(text: string, h = foregroundHarness()) {
+    const controller = new AbortController();
+    const foreground = new ForegroundPrograms(() => controller.abort());
+    const shell = new Shell();
+    const child: ShellCommand = (_args, ctx) => runForegroundChild(h.handle, ctx);
+    shell.registerCommand('child', child);
+    // `npm install` whose package's script is the program.
+    shell.registerCommand('install', async (_args, ctx) => {
+      const script = new Shell();
+      script.registerCommand('child', child);
+      const exit = await runCapturedShellCommand(script, 'child', { ...ctx });
+      ctx.stdout.write(`${exit.code} ${exit.signal} ${exit.stdout}`);
+      return 1;
+    });
+    const output: string[] = [];
+    const run = shell.run(text, {
+      signal: controller.signal,
+      foreground,
+      onChunk: (chunk) => output.push(chunk),
+    });
+    return { h, foreground, controller, run, output };
+  }
+  /** A program with a listener: the signal arrives and nothing ends. */
+  function listening() {
+    const h = foregroundHarness();
+    h.handle.signalTree.mockImplementation(() => true);
+    return h;
+  }
+  const joined = (h: ReturnType<typeof foregroundHarness>) =>
+    vi.waitFor(() => expect(h.attachedExit()).toBe(true));
+
+  it('hands every Ctrl-C to the program, whose own end decides the line', async () => {
+    const { h, foreground, run, output } = line('child && echo NEXT', listening());
+    await joined(h);
+    foreground.send('SIGINT');
+    foreground.send('SIGINT');
+    expect(h.handle.signalTree.mock.calls).toEqual([['SIGINT'], ['SIGINT']]);
+    h.emitStdout('bye\n');
+    h.emitExit(0);
+    expect(await run).toMatchObject({ exitCode: 0 });
+    expect(output.join('')).toBe('bye\nNEXT\n');
+    expect(h.kill).not.toHaveBeenCalled();
+  });
+
+  it('a program that dies of SIGINT takes the rest of its line, status 130', async () => {
+    const { h, foreground, run, output } = line('child; echo NEXT', listening());
+    await joined(h);
+    foreground.send('SIGINT');
+    h.emitExit(null, 'SIGINT');
+    expect(await run).toMatchObject({ exitCode: 130 });
+    expect(output.join('')).toBe('');
+  });
+
+  it('one that dies of SIGQUIT leaves the line going, as bash', async () => {
+    const { h, foreground, run, output } = line('child; echo $?', listening());
+    await joined(h);
+    foreground.send('SIGQUIT');
+    h.emitExit(null, 'SIGQUIT');
+    expect(await run).toMatchObject({ exitCode: 0 });
+    expect(output.join('')).toBe('131\n');
+  });
+
+  it('a script that catches the key ends of it; npm and its line go on', async () => {
+    const { h, foreground, run, output } = line('install; echo $?', listening());
+    await joined(h);
+    foreground.send('SIGINT');
+    h.emitStdout('bye\n');
+    h.emitExit(0);
+    expect(await run).toMatchObject({ exitCode: 0 });
+    expect(output.join('')).toBe('null SIGINT bye\n1\n');
+  });
+
+  const stop = (l: ReturnType<typeof line>) => l.controller.abort();
+  const hangUp = (l: ReturnType<typeof line>) => l.foreground.hangUp();
+  it.each([
+    ['stop', 'SIGTERM', 'child', stop],
+    ['hang-up', 'SIGHUP', 'child', hangUp],
+    ['stop', 'SIGTERM', 'install', stop],
+    ['hang-up', 'SIGHUP', 'install', hangUp],
+  ] as const)('a %s is %s to `%s`, and the hard end only after the grace', async (...row) => {
+    const [, signal, text, end] = row;
+    const started = line(text, listening());
+    const { h, run } = started;
+    await joined(h);
+    vi.useFakeTimers();
+    try {
+      end(started);
+      expect(h.handle.signalTree.mock.calls).toEqual([[signal]]);
+      vi.advanceTimersByTime(STOP_GRACE_MS - 1);
+      expect(h.kill).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(h.kill.mock.calls).toEqual([['SIGKILL']]);
+    } finally {
+      vi.useRealTimers();
+    }
+    h.emitExit(null, 'SIGKILL');
+    expect(await run).toMatchObject({ exitCode: 130 });
+  });
+
+  it('a stop after the SIGTERM of `timeout` takes the usual grace', async () => {
+    const started = line('timeout 0.05 child', listening());
+    const { h, run } = started;
+    await vi.waitFor(() =>
+      expect(h.handle.signalTree.mock.calls).toEqual([['SIGTERM'], ['SIGCONT']]),
+    );
+    vi.useFakeTimers();
+    try {
+      stop(started);
+      vi.advanceTimersByTime(STOP_GRACE_MS - 1);
+      expect(h.kill).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(h.kill.mock.calls).toEqual([['SIGKILL']]);
+    } finally {
+      vi.useRealTimers();
+    }
+    h.emitExit(null, 'SIGKILL');
+    expect(await run).toMatchObject({ exitCode: 130 });
+  });
+
+  it('a program that ends within the grace is never killed', async () => {
+    const { h, controller, run } = line('child', listening());
+    await joined(h);
+    vi.useFakeTimers();
+    try {
+      controller.abort();
+      h.emitExit(0);
+      vi.advanceTimersByTime(STOP_GRACE_MS * 2);
+      expect(h.kill).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+    await run;
+  });
+
+  it('with no program in the foreground Ctrl-C ends the line', async () => {
+    const ended = vi.fn();
+    const foreground = new ForegroundPrograms(ended);
+    const leave = foreground.join(() => {});
+    foreground.send('SIGINT');
+    leave(null);
+    expect(ended).not.toHaveBeenCalled();
+    foreground.send('SIGINT');
+    expect(ended).toHaveBeenCalledOnce();
   });
 });

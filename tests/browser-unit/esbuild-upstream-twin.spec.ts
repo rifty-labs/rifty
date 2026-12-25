@@ -155,7 +155,7 @@ for (const requestedName of ['esbuild', 'esbuild-wasm']) {
           timeout: 30_000,
         });
         const expectedApi = JSON.parse(readFileSync(join(root, 'api-result.json'), 'utf8'));
-        execFileSync(process.execPath, ['sync.cjs', requestedName, 'exec'], {
+        execFileSync(process.execPath, ['sync.cjs', requestedName, 'workers'], {
           cwd: root,
           timeout: 30_000,
         });
@@ -255,16 +255,7 @@ if(globalThis.__riftyShadowRegistry?.esbuild) throw new Error('generated esbuild
             'formatMessagesSync',
             'transformSync',
           ]);
-          if (route === 'exec') {
-            expect(methods).toEqual(expectedSync);
-            continue;
-          }
-          for (const outcome of Object.values(methods)) {
-            expect(outcome).toEqual({
-              name: 'NotImplementedError',
-              feature: 'worker_threads.Worker.transferList.MessagePort',
-            });
-          }
+          expect(methods, route).toEqual(expectedSync);
         }
         for (const mode of ['pipe', 'tty', 'file'] as const) {
           const executable =

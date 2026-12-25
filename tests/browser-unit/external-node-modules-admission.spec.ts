@@ -157,13 +157,8 @@ function runHostCommand(cwd: string, command: string): OracleResult {
   };
 }
 
-function normalizeRiftyOut(raw: string, stripNpmBanner = false): string {
-  const clean = stripVTControlCharacters(raw).replaceAll('\r\n', '\n');
-  if (!stripNpmBanner) return clean;
-  return clean
-    .split('\n')
-    .filter((line) => !line.startsWith('> '))
-    .join('\n');
+function normalizeRiftyOut(raw: string): string {
+  return stripVTControlCharacters(raw).replaceAll('\r\n', '\n');
 }
 
 function buildGuestMaterializerScript(
@@ -229,16 +224,11 @@ let nodeEntries: MaterializedEntry[] = [];
 let oracles: Record<string, OracleResult> = {};
 
 function createRowChecker(page: Page, reportRows: ReportRow[]) {
-  return async (
-    row: string,
-    command: string,
-    oracleKey: string,
-    stripNpmBanner = false,
-  ): Promise<void> => {
+  return async (row: string, command: string, oracleKey: string): Promise<void> => {
     const oracle = oracles[oracleKey];
     if (oracle === undefined) throw new Error(`missing oracle ${oracleKey}`);
     const run = await execLine(page, command);
-    const actualOut = normalizeRiftyOut(run.out, stripNpmBanner);
+    const actualOut = normalizeRiftyOut(run.out);
     reportRows.push({
       row,
       nodeExit: oracle.exit,
@@ -290,15 +280,15 @@ test.describe('COI Workbench external node_modules child-admission matrix (Node 
         './node_modules/.bin/acorn sample.js --ecma2020 --compact',
       ),
       'root:execSync': runHostCommand(hostProject, 'node exec-child.cjs'),
-      'root:npm-run-check': runHostCommand(hostProject, 'npm run --silent check'),
-      'root:npm-run-parse': runHostCommand(hostProject, 'npm run --silent parse'),
+      'root:npm-run-check': runHostCommand(hostProject, 'npm run check'),
+      'root:npm-run-parse': runHostCommand(hostProject, 'npm run parse'),
       'tmp:node': runHostCommand(hostAlt, 'node entry.cjs'),
       'tmp:bin': runHostCommand(
         hostAlt,
         './node_modules/.bin/acorn sample.js --ecma2020 --compact',
       ),
       'tmp:execSync': runHostCommand(hostAlt, 'node exec-child.cjs'),
-      'tmp:npm-run-check': runHostCommand(hostAlt, 'npm run --silent check'),
+      'tmp:npm-run-check': runHostCommand(hostAlt, 'npm run check'),
     };
 
     writeFileSync(join(hostProject, 'package-lock.json'), STALE_LOCKFILE);
@@ -325,7 +315,7 @@ test.describe('COI Workbench external node_modules child-admission matrix (Node 
 
     writeFileSync(join(hostProject, 'package.json'), EDITED_PACKAGE_JSON);
     oracles['edited-pkg:node'] = runHostCommand(hostProject, 'node entry.cjs');
-    oracles['edited-pkg:npm-run-edited'] = runHostCommand(hostProject, 'npm run --silent edited');
+    oracles['edited-pkg:npm-run-edited'] = runHostCommand(hostProject, 'npm run edited');
 
     for (const [key, oracle] of Object.entries(oracles)) {
       expect(oracle.exit, `host oracle ${key} failed`).toBe(0);
@@ -376,8 +366,8 @@ test.describe('COI Workbench external node_modules child-admission matrix (Node 
         'root:bin',
       );
       await checkRow('root:execSync', 'node exec-child.cjs', 'root:execSync');
-      await checkRow('root:npm-run-check', 'npm run check', 'root:npm-run-check', true);
-      await checkRow('root:npm-run-parse', 'npm run parse', 'root:npm-run-parse', true);
+      await checkRow('root:npm-run-check', 'npm run check', 'root:npm-run-check');
+      await checkRow('root:npm-run-parse', 'npm run parse', 'root:npm-run-parse');
     } finally {
       console.log(`[EXTERNAL-ADMISSION-TABLE] ${JSON.stringify(reportRows)}`);
       if (opened) await closeOwner(page);
@@ -407,7 +397,7 @@ test.describe('COI Workbench external node_modules child-admission matrix (Node 
         'tmp:bin',
       );
       await checkRow('tmp:execSync', 'node exec-child.cjs', 'tmp:execSync');
-      await checkRow('tmp:npm-run-check', 'npm run check', 'tmp:npm-run-check', true);
+      await checkRow('tmp:npm-run-check', 'npm run check', 'tmp:npm-run-check');
     } finally {
       console.log(`[EXTERNAL-ADMISSION-TABLE] ${JSON.stringify(reportRows)}`);
       if (opened) await closeOwner(page);
@@ -606,12 +596,7 @@ test.describe('COI Workbench external node_modules child-admission matrix (Node 
 
       const checkRow = createRowChecker(page, reportRows);
       await checkRow('edited-pkg:node', 'node entry.cjs', 'edited-pkg:node');
-      await checkRow(
-        'edited-pkg:npm-run-edited',
-        'npm run edited',
-        'edited-pkg:npm-run-edited',
-        true,
-      );
+      await checkRow('edited-pkg:npm-run-edited', 'npm run edited', 'edited-pkg:npm-run-edited');
     } finally {
       console.log(`[EXTERNAL-ADMISSION-TABLE] ${JSON.stringify(reportRows)}`);
       if (opened) await closeOwner(page);

@@ -2,14 +2,37 @@
  * `node:net`, `node:http`, `node:https` as one builtin group. They plug into the registry in
  * `@riftydev/io` from above (ADR-0035): runtime-* must not depend on net.
  */
-import { type BuiltinGroup, registerHttpBuiltinFactory, registerHttpTls } from '@riftydev/io';
+import {
+  type BuiltinGroup,
+  endSockets,
+  registerHttpBuiltinFactory,
+  registerHttpExchange,
+  registerHttpTls,
+} from '@riftydev/io';
+import { claimedHandlers, dropClaims, releasePort } from './cross-realm/port-claim.ts';
+import { holdRealm } from './cross-realm/realm-life.ts';
 import { connectHttp, hasIntent } from './http/agent-connect.ts';
 import { requestWithAgent } from './http/client.ts';
+import { exchangeHttp } from './http/exchange.ts';
 import http from './http/index.ts';
 import { connectOptions, registryConnect } from './http/registry-socket.ts';
 import https from './https.ts';
 import net, { type Server, inheritServer } from './net.ts';
-import { type PortRegistrationOwner, bindPortRegistrationOwner } from './registry.ts';
+import { registrations } from './port-registrations.ts';
+import {
+  type PortRegistrationOwner,
+  bindPortRegistrationOwner,
+  openHandles,
+  portsHoldLoop,
+  unregisterPort,
+} from './registry.ts';
+
+/**
+ * Peers can tell that this realm lives. A host waits for it before every program, not `listen` for
+ * itself: Chromium sends a worker's first request for a lock once its thread is free, and a client
+ * that finds the entry of a busy server meanwhile gets the lock and takes the server for dead.
+ */
+export const realmHeld = (): Promise<void> => holdRealm().catch(() => {}); // No locks here: no path sockets.
 
 export const netBuiltins: BuiltinGroup = {
   builtins: {
@@ -21,7 +44,9 @@ export const netBuiltins: BuiltinGroup = {
     https: () => https,
   },
   install() {
+    void realmHeld();
     registerHttpBuiltinFactory(guestHttpBuiltins);
+    registerHttpExchange(exchangeHttp);
     registerHttpTls((...args) => {
       const options = connectOptions(args, true);
       if (!hasIntent(options)) {
@@ -144,4 +169,26 @@ export function createNetBuiltinOverrides(
     ['node:http', createOwnedHttpBuiltin(owner)],
     ['node:net', createOwnedNetBuiltin(owner)],
   ]);
+}
+
+/**
+ * The servers and connections one program opens in a realm that runs several, one after another.
+ * What the realm had open or was binding before it is not the program's.
+ */
+export function openProgramNet(): { holdLoop(): boolean; end(): boolean } {
+  const before = new Set([...openHandles(), ...claimedHandlers()]);
+  return {
+    holdLoop: () => portsHoldLoop(before),
+    /** Closes its ports, those being bound too, and paths. `true`: a request is still open, only the realm's end stops it. */
+    end() {
+      endSockets();
+      const asked = dropClaims(before);
+      for (const [port, { handler }] of registrations) {
+        if (before.has(handler)) continue;
+        releasePort(port);
+        unregisterPort(port);
+      }
+      return asked || openHandles().some((handle) => !before.has(handle));
+    },
+  };
 }

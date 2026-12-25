@@ -1393,12 +1393,23 @@ export class Membrane {
     // makes, would hold the context (compat, `vm-host-new-of-context-function`).
     const wrapper = this.#host.runtimeProxy(thunk, {
       getPrototypeOf: () => this.#wrappedGuestProto(guest),
-      get: (t, key, r) =>
-        key === 'constructor' && !Object.hasOwn(t, key)
-          ? this.#guestProp(guest, key)
-          : Reflect.get(t, key, r),
+      get: (t, key, r) => {
+        if (Object.hasOwn(t, key)) return Reflect.get(t, key, r);
+        if (key === 'constructor') return this.#guestProp(guest, key);
+        return key === Symbol.hasInstance ? hasInstance : Reflect.get(t, key, r);
+      },
       getOwnPropertyDescriptor: (t, key) => this.#ownDescriptor(t, guest, key),
     });
+    // A context's value is an instance by the context's `prototype`; `new wrapper()` by the thunk's.
+    const hasInstance = (value: unknown): boolean => {
+      if (Reflect.apply(Function.prototype[Symbol.hasInstance], thunk, [value])) return true;
+      if (value === null || (typeof value !== 'object' && typeof value !== 'function'))
+        return false;
+      const proto = this.#guestProp(guest, 'prototype');
+      let link = Object.getPrototypeOf(value) as object | null;
+      while (link !== null && link !== proto) link = Object.getPrototypeOf(link) as object | null;
+      return link !== null;
+    };
     // dup+track the guest handle (and record the OUT round-trip) via the shared
     // leak-safe path. While the host HOLDS the wrapper (e.g. `stored = cb`), the
     // dup stays alive, so calling it AFTER the run does `callFunction` on a

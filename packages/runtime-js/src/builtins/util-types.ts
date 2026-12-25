@@ -30,6 +30,7 @@ export {
   isGeneratorObject,
   isAsyncFunction,
   isGeneratorFunction,
+  isModuleNamespaceObject,
   isNumberObject,
   isStringObject,
   isBooleanObject,

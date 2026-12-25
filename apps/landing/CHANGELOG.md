@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Deploy smoke moved from `netlify.yml` into `tools/smoke-landing.ts` with real-server tests. A PR preview alias waits for its first 200, at most 120 s (a request with no answer at the limit is aborted; a 200's body is read to its end), then asserts once (#986: a 500 four seconds after deploy). Production keeps one attempt. Both workflow steps carry `timeout-minutes: 5`, which bounds a stalled body or image read.
 - `public-snippets.test.ts`: the public SDK type check runs in a child process (`tests/integration/typescript-diagnostics.mjs`), so its 20 s bound can fire (EPYC 7763: ≤ 8.2 s in-process); before, the sync `ts.createProgram` blocked the 5 s timer.
 - Hero names exact Vite 7.3.6 and the explorer's Vite node reads ⚠ (partial): Vite runs only at its exact pinned versions, an exact-version ceiling (`AGENTS.md` §Fidelity).
 - Redesigned the page as the "Poster / Dark" handoff (`docs/landing/handoff/`): 2px rule grid,

@@ -1,1 +1,0 @@
-- The terminal greeting and `node -v` say Node v24.16.0 (ADR-0345 correction 2026-12-23).
