@@ -2,7 +2,7 @@
 import { promisify } from 'node:util';
 import nodeZlib from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { ServerResponse } from '../../../packages/net/src/http/response.ts';
+import { exchange } from '../../../packages/net/src/http/exchange.fixture.ts';
 import { Buffer } from '../../../packages/runtime-js/src/builtins/buffer.ts';
 import { loadBuiltin } from '../../../packages/runtime-js/src/builtins/index.ts';
 
@@ -243,7 +243,7 @@ describe('node:zlib — gzip Transform stream', () => {
   });
 
   it('supports Vite compression middleware shape over ServerResponse', async () => {
-    const res = new ServerResponse();
+    const { res, reply } = exchange();
     const originalEnd = res.end;
     const originalWrite = res.write;
     const originalOn = res.on;
@@ -286,7 +286,7 @@ describe('node:zlib — gzip Transform stream', () => {
     res.setHeader('Content-Type', 'text/html');
     res.end(`<!doctype html>${'x'.repeat(2048)}`);
 
-    const response = await ServerResponse.toResponse(res);
+    const response = await reply;
     const compressed = Buffer.from(await response.arrayBuffer());
     expect(response.headers.get('content-encoding')).toBe('gzip');
     expect(nodeZlib.gunzipSync(compressed).toString('utf8')).toContain('x'.repeat(2048));
