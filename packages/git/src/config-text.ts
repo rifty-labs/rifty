@@ -52,7 +52,9 @@ function configItems(config: string, file = SHARED): ConfigItem[] {
     ITEM.lastIndex = start;
     const item = ITEM.exec(text);
     // By its number, as git: the address in it may have a password.
-    const unknown = file !== SHARED && /^(?:\\["\\ntb\r\n]|[^\\])*\\/.test(item?.[4] ?? '');
+    const unknown =
+      file !== SHARED &&
+      /^(?:\\(?:["\\ntb\n]|\r\n)|[^\\])*\\(?!["\\ntb\n]|\r\n)/.test(item?.[4] ?? '');
     if (!item || unknown) {
       const line = text.slice(0, start).split('\n').length;
       throw new NotImplementedError('git.config', `bad config line ${line} in file ${file}`);
