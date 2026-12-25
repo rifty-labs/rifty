@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import nodeConsole from '../builtins/console.ts';
 import { riftyProcess } from '../builtins/process.ts';
 import { openCommandStdio } from '../internal/command-stdio.ts';
 import { installConsole } from './console.ts';
@@ -62,4 +63,17 @@ it('gives the page’s console Node’s `Console`, and takes it back', () => {
   expect(between).toBe(true);
   expect(Reflect.ownKeys(after)).toEqual(Reflect.ownKeys(before));
   expect(after).toEqual(before);
+});
+
+it("the next program's console keeps its methods when one before changed `Console.prototype`", () => {
+  const lines: string[] = [];
+  const { Console } = nodeConsole;
+  const { log } = Console.prototype;
+  Console.prototype.log = () => {};
+  const restore = installConsole({ stdout: (text) => lines.push(text), stderr: () => {} });
+  console.log('x');
+  console.group('g');
+  restore();
+  Console.prototype.log = log;
+  expect(lines).toEqual(['x\n', 'g\n']);
 });
