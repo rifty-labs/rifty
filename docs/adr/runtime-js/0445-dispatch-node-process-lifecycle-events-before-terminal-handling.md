@@ -279,3 +279,6 @@ sample. Node v24.16.0 facts: evidence §O1–§O3.
   of the parent's but a descendant's kill or signal. A task the browser delivers itself is not held (compat ⚠️). The parent is
   unchanged. No-COI hosts end the same way since the same day (a project command, a child, `runBin`,
   `startBin` before it listens); `exitNodeProcessNaturally` is gone.
+- 2026-12-24 — §5: a no-COI command's terminal closes its ports and binds in place; beside a pending
+  import/fetch or an open request its status and files stand and the realm is replaced after the
+  command (ADR-0418, same date).

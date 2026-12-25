@@ -586,10 +586,8 @@ for (const host of ['project command', 'runBin'] as const) {
   });
 }
 
-// Honest gap (draft `distribution/no-coi-command-unhandled-rejection-exit`): an
-// exited process whose server still listens cannot be abandoned by a reused
-// realm, so the command replaces it loudly instead of reporting a clean exit.
-test('project command replaces the realm when an exited process leaves a listening server', async ({
+// `exit()` takes the server with the process, though the realm lives on.
+test('project command keeps its status when an exited process leaves a listening server', async ({
   page,
 }) => {
   test.setTimeout(120_000);
@@ -607,12 +605,12 @@ test('project command replaces the realm when an exited process leaves a listeni
       try {
         await sandbox.fs.writeFile(
           '/exit-status/server-exit.cjs',
-          "const server = require('node:http').createServer((q, r) => r.end('alive'));\n" +
+          "require('node:fs').writeFileSync('made.txt', 'made'); const server = require('node:http').createServer((q, r) => r.end('alive'));\n" +
             'server.listen(5197, () => setTimeout(() => process.exit(2), 10));',
         );
         const project = sandbox.project({ root: '/exit-status' });
         const exited = await project.run('node server-exit.cjs').completion;
-        const next = await project.run('echo next').completion;
+        const next = await project.run('cat made.txt').completion;
         return {
           exited: {
             status: exited.status,
@@ -629,8 +627,8 @@ test('project command replaces the realm when an exited process leaves a listeni
     { root },
   );
   expect(observed).toEqual({
-    exited: { status: 'failed', exitCode: null, worker: 'replaced', error: 'process.exit(2)' },
-    next: { status: 'exited', exitCode: 0, stdout: 'next\n' },
+    exited: { status: 'exited', exitCode: 2, worker: 'retained', error: undefined },
+    next: { status: 'exited', exitCode: 0, stdout: 'made' },
   });
 });
 

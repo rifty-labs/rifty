@@ -146,6 +146,8 @@ async function runBin(
       const restored = restoreIdentity();
       const open = own?.end() === true;
       settled({ ...restored, retire: restored.retire || open });
+      // The realm runs on: what the page evaluates next is no part of a process that ended.
+      resetNodeProcessExit(riftyProcess);
     }
   }
   return exitCode;

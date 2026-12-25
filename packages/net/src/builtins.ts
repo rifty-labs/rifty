@@ -9,7 +9,7 @@ import {
   registerHttpExchange,
   registerHttpTls,
 } from '@riftydev/io';
-import { claimedHandlers, releasePort } from './cross-realm/port-claim.ts';
+import { claimedHandlers, dropClaims, releasePort } from './cross-realm/port-claim.ts';
 import { holdRealm } from './cross-realm/realm-life.ts';
 import { connectHttp, hasIntent } from './http/agent-connect.ts';
 import { requestWithAgent } from './http/client.ts';
@@ -176,19 +176,19 @@ export function createNetBuiltinOverrides(
  * What the realm had open or was binding before it is not the program's.
  */
 export function openProgramNet(): { holdLoop(): boolean; end(): boolean } {
-  const handles = () => new Set([...openHandles(), ...claimedHandlers()]);
-  const before = handles();
+  const before = new Set([...openHandles(), ...claimedHandlers()]);
   return {
     holdLoop: () => portsHoldLoop(before),
-    /** Closes its ports and paths. `true`: a bind or a request is still open, only the realm's end stops it. */
+    /** Closes its ports, those being bound too, and paths. `true`: a request is still open, only the realm's end stops it. */
     end() {
       endSockets();
+      const asked = dropClaims(before);
       for (const [port, { handler }] of registrations) {
         if (before.has(handler)) continue;
         releasePort(port);
         unregisterPort(port);
       }
-      return [...handles()].some((handle) => !before.has(handle));
+      return asked || openHandles().some((handle) => !before.has(handle));
     },
   };
 }

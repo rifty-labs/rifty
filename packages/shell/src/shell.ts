@@ -57,7 +57,7 @@ import {
 import type { Command, Source } from './script-tree.ts';
 import { runFile } from './sh-file.ts';
 import type { ShLine } from './sh-invocation.ts';
-import { Exit, Jump, Replaced, Return, State } from './shell-state.ts';
+import { Exit, Interrupted, Jump, Replaced, Return, State } from './shell-state.ts';
 import type {
   CommandContext,
   ProcessExit,
@@ -154,11 +154,6 @@ interface Scope {
   readonly race: AbortRace['race'];
   /** The job this is; `lone`: the call depth of its only command, which is all of its process. */
   readonly job?: { readonly pid: number; readonly state: State; readonly lone: number | undefined };
-}
-
-/** Ctrl+C: the whole line ends; `exit`: how the command it cut ended. */
-class Interrupted {
-  constructor(readonly exit: ProcessExit = { code: null, signal: 'SIGINT' }) {}
 }
 
 /** Exit code for a command interrupted by SIGINT (128 + SIGINT(2)). */
@@ -685,7 +680,9 @@ export class Shell {
       }
       const settled = await running;
       shellCommandExitCode(settled);
-      throw new Interrupted(typeof settled === 'number' ? undefined : settled);
+      // A `sh` dies by the key itself; after `exec` it is the program.
+      const died = typeof settled === 'number' || (!bash && !becomes && settled.signal === null);
+      throw new Interrupted(died ? undefined : settled);
     } catch (err) {
       if (err instanceof Interrupted || err instanceof Replaced) throw err;
       if (isShellCommandLifecycleFailure(err)) throw err;

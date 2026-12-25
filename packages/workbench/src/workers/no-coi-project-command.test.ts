@@ -503,9 +503,50 @@ fs.writeSync(1, 'out\\n'); fs.writeSync(1, 'part'); fs.writeSync(2, 'err\\n');`,
     expect(table).toEqual(NPM_SCRIPT_ENV_RIFTY);
   });
 
+  it('a program may replace what `Promise` has', async () => {
+    const { run } = fixture({});
+    const { race } = Promise;
+    const own = Promise.prototype.finally;
+    try {
+      expect(
+        await run('node -e "Promise.prototype.finally = Promise.race = undefined; console.log(4)"'),
+      ).toMatchObject({ exitCode: 0, stdout: '4\n', stderr: '' });
+    } finally {
+      Promise.race = race;
+      Promise.prototype.finally = own;
+    }
+  });
+
+  it("a module stopped at its await is no longer the realm's, though it finished first", async () => {
+    const { fs } = fixture({
+      '/project/up.mjs':
+        "await new Promise((go) => { globalThis.__resume = go; console.log('up'); });",
+    });
+    const controller = new AbortController();
+    try {
+      const { exitCode, retire } = await runNoCoiProjectCommand(
+        { project: { root: '/project' }, command: 'node up.mjs', cwd: '/project', env: {} },
+        controller.signal,
+        {
+          fs,
+          effects: () => 'no',
+          flush: async () => 'memory',
+          onOutput() {
+            controller.abort();
+            Reflect.get(globalThis, '__resume')();
+          },
+        },
+      );
+      expect({ exitCode, retire }).toEqual({ exitCode: 130, retire: true });
+    } finally {
+      Reflect.deleteProperty(globalThis, '__resume');
+    }
+  });
+
   it('keeps Stop pending through delayed Node handler effects and final flush', async () => {
     const { fs } = fixture({
       '/project/slow.cjs': `
+        process.on('SIGINT', () => {});
         process.stdout.write('entered');
         require('node:timers').setTimeout(() => {
           require('node:fs').writeFileSync('/project/late.txt', 'retained');
@@ -556,7 +597,7 @@ fs.writeSync(1, 'out\\n'); fs.writeSync(1, 'part'); fs.writeSync(2, 'err\\n');`,
     release();
     expect(await completion).toMatchObject({
       status: 'cancelled',
-      exitCode: 130,
+      exitCode: 0, // its listener let it finish: its own status, as Node
       effects: { applied: 'yes', persistence: 'memory' },
     });
   });

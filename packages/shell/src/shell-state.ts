@@ -387,3 +387,8 @@ export class State {
     return Object.fromEntries([...own, ...extra]);
   }
 }
+
+/** Ctrl+C: the whole line ends; `exit`: how the command it cut ended. */
+export class Interrupted {
+  constructor(readonly exit: ProcessExit = { code: null, signal: 'SIGINT' }) {}
+}

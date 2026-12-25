@@ -3,7 +3,7 @@
  * reaches of it, handed in by the program module's list as a value (ADR-0622). A list without it
  * has no registry route, no resident bin and no port to wait for.
  */
-import { installHttpRegistry, listPorts, portsHoldLoop } from '@riftydev/net';
+import { installHttpRegistry } from '@riftydev/net';
 import { openProgramNet, realmHeld } from '@riftydev/net/internal/builtins';
 import { riftyProcess } from '@riftydev/runtime-js/builtins/process';
 import {
@@ -19,9 +19,7 @@ import { startResidentNodeEntry } from './resident-node-entry.ts';
 
 export const noCoiNet = {
   installHttpRegistry,
-  listPorts,
   openProgramNet,
-  portsHoldLoop,
   realmHeld,
   serveProgramPorts,
   startBin,

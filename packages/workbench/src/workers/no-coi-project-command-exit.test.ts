@@ -406,8 +406,8 @@ process.on('exit', async () => { for (let i = 0; i < 100; i++) await null; late(
     'process.exit': { code: 'process.exit(3);', exitCode: 3 },
     'a fatal error': { code: "throw new Error('fatal');", exitCode: 1 },
     'a Stop': {
-      code: "process.on('SIGINT', () => process.exit(5)); setInterval(() => {}, 1000); console.log('up');",
-      exitCode: 130, // the command's
+      code: "process.on('SIGINT', () => { try { process.exit(5); } catch {} }); setInterval(() => {}, 1000); console.log('up');",
+      exitCode: 5, // its own, as Node
     },
   };
   for (const [name, { code, exitCode }] of Object.entries(ends))

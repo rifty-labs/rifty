@@ -244,8 +244,8 @@ file that fails to load stops the call before it writes, with the browser's reas
 
 Chromium keeps the failure for the life of the Worker, so retry after
 `await sandbox.restart({ preview: { src: '' } })` (or your preview iframe). In memory
-storage, a sandbox that has not finished an install, open or command restarts empty:
-write its files again in `beforeStart`.
+storage, the new Worker has what the host wrote and what the last install, open or
+command left.
 
 For CI-baked dependencies, use published `produceDependencySnapshot` from
 `@riftydev/workbench`, serve its archive and apply explicitly:
@@ -602,11 +602,14 @@ client registry described above. With `npmImageUrl`, npm and npx run from PATH.
 
 Completion reports exited/cancelled/failed, captured stdout/stderr, exitCode
 (null when unavailable), effects and Worker state. Output subscriptions do not
-replay: attach immediately. Stop emits SIGINT into the guest and retains
-ownership through handler, event-loop drain and checked flush settlement; a
-program without a SIGINT handler keeps draining its pending work (real Node
-exits 130 at once). After one second without settlement, an admitted stopped
-command's Worker is terminated/replaced before completion, with unknown effects.
+replay: attach immediately. Stop is Ctrl-C: a program without a SIGINT listener ends at
+once with 130, its servers, children and timers with it, as in Node; one with a listener ends when
+the listener ends it, with the status it exits with. The Worker is kept. It is replaced, and the new one has every file,
+when the ended program left a request, a WebSocket or an import open, or when it has
+not ended within one second. A Worker whose thread does not answer within that second (a
+`while (true)` loop, a long synchronous step) is replaced at once: what the program wrote
+since the last completed command is lost in memory storage and `effects` is unknown; what
+the host wrote through `sandbox.fs` and `project.fs` stays.
 A never-admitted invocation (busy Worker, invalid input) reports `failed` even
 after Stop. Failed or unknown persistence of a settled command is also reported
 as `unflushedWrites` by the next `restart`.

@@ -15,6 +15,7 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { NotImplementedError } from '@riftydev/io';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { openProgramNet } from '../builtins.ts';
 import net from '../net.ts';
 import { dispatchToPort, listPorts, unregisterPort } from '../registry.ts';
 import { BridgedWebSocket } from '../ws/bridge.ts';
@@ -531,6 +532,27 @@ describe('HttpServer — WebSocket upgrade bridge', () => {
     ws.close();
     wss.close();
     httpServer.close();
+  });
+
+  it('an ended program accepts no WebSocket; one it left open is told', async () => {
+    const { WebSocketServer } = requireFromHere('ws') as { WebSocketServer: RealWsServerCtor };
+    const port = 4121;
+    const program = openProgramNet();
+    const server = createServer();
+    let accepted = 0;
+    new WebSocketServer({ server, path: '/ws' }).on('connection', () => accepted++);
+    await listenOn(server, port);
+    const open = new BridgedWebSocket(`ws://localhost:${port}/ws`);
+    await new Promise((up) => open.addEventListener('open', up, { once: true }));
+
+    expect(program.end()).toBe(true);
+    const late = new BridgedWebSocket(`ws://localhost:${port}/ws`);
+    const code = await new Promise<number>((resolve) =>
+      late.addEventListener('close', (event) => resolve((event as CloseEvent).code)),
+    );
+    expect(code).toBe(1006);
+    expect(accepted).toBe(1);
+    open.close();
   });
 
   it('accepts wss bridge opens as encrypted upgrade sockets', async () => {

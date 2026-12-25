@@ -118,18 +118,19 @@ globalThis.probe = () => {
 };`),
       nodeStreamCore,
     ]);
-    const realm = {
+    const realm: Record<string, unknown> & { __riftyGuest?: { fire(id: number): void } } = {
       __riftyIsolateHost: {
         write() {},
-        timerStart() {},
+        timerStart: (id: number) => setTimeout(() => realm.__riftyGuest?.fire(id)),
         timerClear() {},
         now: () => 0,
         random: (n: number) => new Uint8Array(n),
         timeOrigin: 0,
       },
     };
+    // The exit is a tick behind: Node runs none queued before `exit()`.
     const status = await runInNewContext(
-      `${withStreamCore(text)};__riftyGuest.run('globalThis.result = probe(); process.exit(0)')`,
+      `${withStreamCore(text)};__riftyGuest.run('globalThis.result = probe(); process.nextTick(() => process.exit(0))')`,
       realm,
     );
     expect(status).toBe(0);

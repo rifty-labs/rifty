@@ -4,7 +4,11 @@ import { holdForHop } from '../internal/event-loop-keepalive.ts';
 import { invalidCallback } from '../internal/node-received.ts';
 import { installTurnEvents } from '../internal/turn-events.ts';
 import { readActiveNodeProcess } from './process-bootstrap-identity.ts';
-import { dispatchUncaughtException, rethrowUndispatched } from './process-lifecycle-events.ts';
+import {
+  dispatchUncaughtException,
+  readNodeProcessTerminal,
+  rethrowUndispatched,
+} from './process-lifecycle-events.ts';
 
 type Callback = (...args: unknown[]) => void;
 type Tick = { owner?: object; fn: Callback; args: unknown[]; frame: object | null };
@@ -27,6 +31,8 @@ function drainNextTicks(): void {
     // `.length` read each time: a tick queued by a tick runs in this drain.
     while (drainHead < nextTickQueue.length) {
       const item = nextTickQueue[drainHead++] as Tick;
+      // Queued before its process ended, in a realm that outlives it: Node's is gone with it.
+      if (item.owner && readNodeProcessTerminal(item.owner) !== null) continue;
       asyncContext.c = item.frame;
       try {
         // Node calls a tick callback plainly: its frame has no receiver name.

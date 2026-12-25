@@ -268,7 +268,7 @@ function bind(server: Server, requested: number): void {
   // hears it before an unheard refusal ends the process.
   if (isPortClaimed(requested)) {
     const release = holdLoop();
-    void claimWon(requested)
+    void claimWon(requested, release)
       .finally(release)
       .then(refuse)
       .catch((err) =>

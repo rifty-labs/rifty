@@ -366,13 +366,8 @@ function expectSameRealm(runs: readonly RiftyRun[], label: string): void {
 }
 
 function expectSameStatus(rifty: RiftyRun, native: NativeRun, step: Step, label: string): void {
-  if (step.stopAfter !== undefined) {
-    // A stopped command's status is the Shell's SIGINT 130 (not this seam).
-    expect(rifty.status, label).toBe('cancelled');
-    return;
-  }
   expect({ status: rifty.status, exitCode: rifty.exitCode }, `${label}\n${rifty.stderr}`).toEqual({
-    status: 'exited',
+    status: step.stopAfter === undefined ? 'exited' : 'cancelled',
     exitCode: native.code,
   });
 }
