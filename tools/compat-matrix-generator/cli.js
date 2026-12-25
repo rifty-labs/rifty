@@ -373,7 +373,12 @@ const matrices = [
     intro:
       'Public claim surface for git over the VFS (isomorphic-git, ADR-0167). Local objects are canonical git objects (same SHA-1s for identical inputs); selected porcelain text is parity-pinned where stated. The network is smart-HTTP only — every browser-ceiling gap throws `NotImplementedError`, never a silent stub.',
     rows: [
-      ['`init` / `remove`', '✅', 'Local index + object writes over the Memory VFS'],
+      [
+        '`init` / `init <dir>` / `-b` / `-q`',
+        '⚠️',
+        'As git 2.53, except that the first branch is `main` without `-b` (`init.defaultBranch` is not read) and no template is copied (no sample hooks). Refused by name: `--bare`, `--shared`, `--template=<dir>`, `--separate-git-dir`, `--object-format`, `--ref-format`.',
+      ],
+      ['`remove` (facade)', '✅', 'Index write over the Memory VFS'],
       [
         '`add <pathspec…>` / `add .` / `-A` / `-u` / `-f`',
         '⚠️',
@@ -390,19 +395,19 @@ const matrices = [
         "Every verb but `init`/`clone`/`ls-remote <url>` verifies a VALID repo governs the cwd first — real git discovery (walking up) requiring `.git/HEAD`, so a bare/empty/partial `.git` is rejected. NON-repo → `fatal: not a git repository (or any of the parent directories): .git` (exit 128) — never a silent false-success. A `.git` FILE (submodule, linked worktree, `--separate-git-dir`) ends the search: `NotImplementedError('git.gitfile')`, exit 128, before the repository around is read or written; a file with other text, or no path → git's `invalid gitfile format`, `no path in gitfile`. `git init` leaves the repository the file names as it is, status 0 (backlog `shell/git-gitfile`)",
       ],
       [
-        '`commit` / `commit -a` / `commit --amend`',
-        '✅',
-        "Canonical git objects — **identical 40-hex SHA-1 to real git** for identical inputs (author+committer identity/timestamp/tz explicit); parity-pinned. `-a`/`-am` stage tracked modifications+deletions (`git add -u`); repeated `-m` join as paragraphs; an empty `-m ''` → `Aborting commit due to empty commit message.` (exit 1). REFUSES an empty commit (real git exit 1, `nothing to commit…`), never fabricates one. Unknown `commit` flag → `NotImplementedError('git.commit.<flag>')` (exit 128). `--amend` replaces HEAD (reuses prior message when no `-m`)",
+        '`commit` / `-m` / `-F` / `-a` / `-q` / `--amend` / `--allow-empty` / `--author` / `-i`·`-o` / `<path…>`',
+        '⚠️',
+        "Canonical git objects: **the 40-hex SHA-1 of real git** for the same inputs. Output, refusals, index and commits compared with git 2.53 and 2.56 on the same repository; with nothing to commit rifty prints the last line of git's status. `<path…>` commits those files as they are on the disk and leaves the staged rest staged. A refused or failed commit leaves the index as it was; one that is made and fails after that says so. Hooks do not run, a skipped one is named; `-n` skips `pre-commit` and `commit-msg` as in git. Without `-m` or `-F` there is no editor: `--amend` keeps the message, a new commit is refused. ⚠️ In the summary a rename is a deletion and an addition, and ` rewrite …` is not named; the line counts are those of a shortest edit, git counted a little more in 45 of 5000 changed files of this repository. A submodule at another commit is not seen. `--dry-run`, `-s`, `-e`, `--date`, `-c`/`-C`, `--fixup`/`--squash`, `--reset-author`, `--trailer`, `-v`, `-p`, `--short`/`--porcelain`, `--pathspec-from-file`, pathspecs with globs or magic, messages, file names and an `i18n.commitEncoding` that are not UTF-8, `commit.cleanup` `strip`/`verbatim` and an unfinished merge or cherry-pick are refused by name (backlog `shell/git-commit-other-forms`).",
       ],
       [
         'Author identity from config',
         '✅',
-        '`GIT_AUTHOR_*` env → `user.name`/`user.email` config → built-in default; `git config user.email x` then `git commit` (no env) authors as x',
+        '`GIT_AUTHOR_*` env → `user.name`/`user.email` config → built-in default; `git config user.email x` then `git commit` (no env) authors as x. The committer and the tagger likewise from `GIT_COMMITTER_*`, `committer.*`, `user.*`. `GIT_AUTHOR_DATE`/`GIT_COMMITTER_DATE`: the forms of `git help commit` (`<seconds> <zone>`, ISO 8601, RFC 2822, `YYYY.MM.DD`, `MM/DD/YYYY`, `DD.MM.YYYY`), compared with git 2.53; other spellings, `EST` and `10:04 PM` among them, are refused as invalid where git guesses. Names and addresses are tidied as in git; an empty name is refused. The local zone is UTC',
       ],
       [
-        '`status --porcelain`',
+        '`status` / `-s` / `--porcelain` / `-b` / `-z` / `-u[no|normal|all]` / `<path…>`',
         '⚠️',
-        'Matches the host git over random states of HEAD, index, worktree and ignore rules, compared with its `-uall --no-renames` (a rename is a deletion and an addition): untracked files are listed one by one, where git without `-uall` names their directory (backlog `shell/git-status-porcelain-untracked-dir-collapse`); files of a repository inside are listed too, where git names the repository. Not compared, and different: a file that became a link is `M`, not `T`; a conflict is `MM`, not `UU`; a mode-only change and a submodule are not listed.',
+        'Text compared with git 2.53 on the same repository: the long form, short rows, quoted names (`core.quotePath`), new directories as `dir/` (`status.showUntrackedFiles`), the branch with its upstream and ahead/behind. A staged rename is shown as a deletion and an addition; a detached HEAD is named by its commit (no reflog). A conflict left by another git shows as `MM`, a file replaced by a link as `M`, and a repository inside is listed by its files with `-uall`, not at all when it has none. `--porcelain=v2`, `--ignored`, `-v`, `-M`, `--show-stash`, `--column`, `--no-ahead-behind` and pathspecs with globs or magic are refused by name (backlog `shell/git-status-other-forms`). A mode-only change is not listed.',
       ],
       [
         '`log` / `log --oneline` / `-n` / `--format` / `<ref>` / `a..b` / `-- <path>`',
@@ -417,7 +422,7 @@ const matrices = [
       [
         '`branch` / `listBranches` / `currentBranch` / `resolveRef`',
         '⚠️',
-        "`git branch`: list (`-r`, `-a`, `-v`, `-vv`, `--list <pattern>…`), `<name> [<start>]`, `-f`, `-d`/`-D`, `-m`/`-M`, `--show-current`, `-u`/`--set-upstream-to`, `-t`/`--track`, `--contains [<commit>]`, `--format` with `%(refname)` (`:short`, `:lstrip=N`, `:strip=N`) and `%(upstream)`, `-q`, with git's text and exit codes (compared with the host git by table and over generated lines). `--no-color`, `--no-column`, `--sort=refname` are what rifty does anyway. A detached HEAD is listed as `(no branch)`, as in git without a reflog: rifty writes none. ❌ Other options, `--unset-upstream`, `--no-track`, `-c`, `--merged` and other `--sort` keys among them, and other fields of `--format` → `NotImplementedError('git.branch.<x>')` (exit 128), nothing changes (backlog `shell/git-branch-other-forms`). Where git deletes a branch or a remote one, its `[branch]` section goes too. `-vv` counts are exact whatever the commit dates, and `-d` deletes no branch with a commit the other side lacks. ⚠️ With a commit lost further down than the answer needs, git may refuse `-d`; rifty deletes a branch that is merged. ❌ Where a commit they read is one `git replace` gives another for, and in a repository with `info/grafts`, `commondir`, or a `packed-refs` or `.git/shallow` not in the form git writes, `-d`, `--contains`, the counts of `-v` and `-vv` and a checkout that leaves a detached HEAD → `NotImplementedError('git.history')` (exit 128), nothing changes; so do `-d`, `-v` and `-vv` with an upstream in `.git/config.worktree` (`git.config`). `-D` works. ⚠️ `git log` and names like `main~1`, except after `--contains`, there go by the commits as stored, without the replacement. ⚠️ With the upstream's own commit lost, git shows `gone`; rifty reports the lost object (exit 128). ❌ `-m a a/b` and back → `NotImplementedError('git.branch.nested-rename')` with the two commands that do it through a third name. If the storage fails midway, nothing is put back: a renamed branch has its old name, the new one or both, and the error says which",
+        "`git branch`: list (`-r`, `-a`, `-v`, `-vv`, `--list <pattern>…`), `<name> [<start>]`, `-f`, `-d`/`-D`, `-m`/`-M`, `--show-current`, `-u`/`--set-upstream-to`, `-t`/`--track`, `--contains [<commit>]`, `--format` with `%(refname)` (`:short`, `:lstrip=N`, `:strip=N`) and `%(upstream)`, `-q`, with git's text and exit codes (compared with the host git by table and over generated lines). `--no-color`, `--no-column`, `--sort=refname` are what rifty does anyway. A detached HEAD is listed as `(no branch)`, as in git without a reflog: rifty writes none. ❌ Other options, `--unset-upstream`, `--no-track`, `-c`, `--merged` and other `--sort` keys among them, and other fields of `--format` → `NotImplementedError('git.branch.<x>')` (exit 128), nothing changes (backlog `shell/git-branch-other-forms`). Where git deletes a branch or a remote one, its `[branch]` section goes too. `-vv` counts are exact whatever the commit dates, and `-d` deletes no branch with a commit the other side lacks. ⚠️ With a commit lost further down than the answer needs, git may refuse `-d`; rifty deletes a branch that is merged. ❌ Where a commit they read is one `git replace` gives another for, and in a repository with `info/grafts`, `commondir`, or a `packed-refs` or `.git/shallow` not in the form git writes, `-d`, `--contains`, the counts of `-v` and `-vv` and a checkout that leaves a detached HEAD → `NotImplementedError('git.history')` (exit 128), nothing changes. `-D` works. ⚠️ `git log` and names like `main~1`, except after `--contains`, there go by the commits as stored, without the replacement. ⚠️ With the upstream's own commit lost, git shows `gone`; rifty reports the lost object (exit 128). ❌ `-m a a/b` and back → `NotImplementedError('git.branch.nested-rename')` with the two commands that do it through a third name. If the storage fails midway, nothing is put back: a renamed branch has its old name, the new one or both, and the error says which",
       ],
       [
         '`checkout <branch>` / `-b`·`-B <name> [<start>]` / `<commit>` / `--detach [<commit>]` / `-f`',
@@ -461,8 +466,8 @@ const matrices = [
       ],
       [
         '`tag` list / lightweight / annotated / delete',
-        '✅',
-        'Local tag refs via isomorphic-git (`tag`, `annotatedTag`, `deleteTag`); GPG signing is a loud ceiling',
+        '⚠️',
+        "Lines, codes and refs compared with git 2.53 on the same repository. The object of a tag with an empty message has a newline more than git's, so another id. No editor: `-a` without `-m` is refused. `-s`, `-F`, `-n`, `-l`, `--sort`, `--contains`, `--merged`, `--points-at`, `--format` and signing asked for by `tag.gpgSign` or `tag.forceSignAnnotated` → `NotImplementedError('git.tag.<x>')`",
       ],
       [
         '`rev-parse <rev…>` / `--short[=<n>]` / `--verify` / `--abbrev-ref` / `--show-toplevel` and the other path answers',
@@ -501,8 +506,8 @@ const matrices = [
       ],
       [
         '`clone <url> [<dir>]` / `fetch [<remote>]` / `pull [<remote> <ref>]` / `push [<remote> <ref>]` (smart HTTP)',
-        '✅',
-        'Over rifty `node:http` egress; real `git http-backend` clone integration-tested (canonical objects end-to-end). `clone` writes a NEW subdirectory (url basename or explicit `<dir>`), not the cwd; no URL exits 129 with usage; a non-empty destination is refused (`fatal: destination path … already exists…`, exit 128). `fetch`/`pull`/`push` accept a remote NAME (`git push origin main`) resolved from config — not mistaken for a URL transport; `clone`/`fetch` parse `--depth` and `--single-branch`; `clone` parses `--no-tags`; `fetch` parses single `src:dst` refspecs plus `--tags`/`--prune`/`--prune-tags`; `push` parses single `src:dst`, delete refspecs, and `--tags`; multi/wildcard refspecs stay loud ceilings',
+        '⚠️',
+        'Over rifty `node:http` egress; real `git http-backend` clone integration-tested (canonical objects end-to-end). `clone` writes a NEW subdirectory (url basename or explicit `<dir>`), not the cwd; no URL exits 129 with usage; a non-empty destination is refused (`fatal: destination path … already exists…`, exit 128). `fetch`/`pull`/`push` accept a remote NAME (`git push origin main`) resolved from config — not mistaken for a URL transport; `clone`/`fetch` parse `--depth` and `--single-branch`; `clone` parses `--no-tags`; `fetch` parses single `src:dst` refspecs plus `--tags`/`--prune`/`--prune-tags`; without `--tags` it brings no new tags, and `src:dst` makes no local branch (backlog `shell/git-fetch-tags`); `FETCH_HEAD` holds the one branch asked for; multi/wildcard refspecs stay loud ceilings; `push`: see Limitations',
       ],
       [
         '`corsProxy`',
@@ -516,9 +521,10 @@ const matrices = [
         "Decoded and sent as git does, straight or through `corsProxy`, whose address never holds it; `.git/config` keeps the address as typed, but a `\\` as `%5C` and a `%` that encodes nothing as `%25`. It goes to the server after a 401, as from git: once per command, then with every request of it. To the page's own origin (a proxy or a server there) it goes at once: a browser answers a 401 from there with its own login window and the command waits, so there an outdated login still stops the reading of a public repository, and a refused one opens that window. A 401 of the proxy itself looks like the server's and gets it too; a 407 does not. A login refused at the POST alone reads `HTTP Error: 401 Unauthorized` with status 128, in git `RPC failed; HTTP 401 …`, of `pull` and `push` with 1. A half with encoded bytes that are no UTF-8 goes undecoded, and `%00` decoded; in git the other way round",
       ],
       [
-        'Verb from a subdirectory of the repo',
-        '✅',
-        'Repo discovery walks up to `.git/HEAD`; cwd-relative pathspecs are translated to root-relative paths for add/diff/log/checkout/restore/reset/rm/mv. Output paths remain repo-root-relative like the existing porcelain surface',
+        '`git --version`, `-C <dir>`, `--no-pager`; `mv -v`, `mv -n`, `clone -q`; a verb from a subdirectory of the repo',
+        '⚠️',
+        "`git version 2.53.0`, the git whose text and codes rifty's are compared with. `-c`, `--git-dir`, `--work-tree`, `-p` and others → `NotImplementedError('git.<x>')`. A wrong line of `tag`, `mv` or `clone` is refused with git's text and code. `clone --depth` takes one branch, as git does; an annotated tag of a one-branch clone is two requests of its own. A clone of an empty repository is on `main`, whatever the server calls its branch. A server whose HEAD is detached at a tag: the clone fails. `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` that name another repository than the one found → `NotImplementedError('git.GIT_DIR')`. `mv` leaves what is not staged unstaged; several sources and `-k`, `clone -b`, `--bare`, `-o` and others → `NotImplementedError('git.<verb>.<x>')`. " +
+          'Repo discovery walks up to `.git/HEAD`; cwd-relative pathspecs are translated to root-relative paths for add/diff/log/checkout/restore/reset/rm/mv. Output paths remain repo-root-relative like the existing porcelain surface',
       ],
       [
         'Shallow `depth` / `singleBranch` / tag flags',
@@ -543,7 +549,7 @@ const matrices = [
       [
         'Executable bit (`100755`) & symlinks',
         '⚠️',
-        'As git (ADR-0596): owner x → `100755`, a link → `120000` (blob = target), checkout/reset write links and 0o755, a worktree link is never descended; tree SHA-1s match git 2.43 (`packages/git/tests/modes-links.test.ts`). `status`/`diff` do not report a mode-only change — `backlog/vfs/git-vfs-fidelity-exec-symlink-attributes`',
+        'As git (ADR-0596): owner x → `100755`, a link → `120000` (blob = target), checkout/reset write links and 0o755, a worktree link is never descended, but for a file `commit <path>` names behind it; tree SHA-1s match git 2.43 (`packages/git/tests/modes-links.test.ts`). `status`/`diff` do not report a mode-only change — `backlog/vfs/git-vfs-fidelity-exec-symlink-attributes`',
       ],
       [
         'CRLF / `.gitattributes` / clean-smudge filters',
@@ -607,7 +613,7 @@ const matrices = [
     ],
     limitations: [
       'git runs as pure JS (isomorphic-git) over the Memory VFS — local porcelain writes canonical git objects, so commit/tree/blob SHA-1s match real git exactly; the network is smart-HTTP only.',
-      "Where a `push` goes: as git 2.53, refs compared on `git http-backend`: a name goes to the same name, `HEAD` to that of the current branch; without a name by `push.default` (`simple` when unset), so an upstream of another name, or none, is refused with git's text. The remote: `branch.<name>.pushRemote`, `remote.pushDefault`, `branch.<name>.remote`, `origin`. Refused by name: `-u`, `push.default=matching`, `push.autoSetupRemote`, `remote.<name>.mirror`, a `remote.<name>.push` that covers the branch. `push origin v1:x`, where git makes the tag `x`, needs `v1:refs/tags/x`. Not read: `push.followTags`, a second `url` of a remote, `insteadOf` (backlog `shell/git-push-other-forms`).",
+      '`push [-u] [-f] [-n] [-d] [-q] [-v] [--tags] [--porcelain] [<remote> [<refspec>…]]`: rows, verdicts, advice, codes and both repositories compared with git 2.53 on `git http-backend`. Follows `remote.<name>.push` and `push.default` (`simple` when unset). One request for each ref, git sends one for all: `pre-receive` runs for each. Each request names the commit the ref was seen at: one that arrived in between is not overwritten, with `-f` too. A failure on the way ends with 128 after the rows of what arrived. The name and password of an address are left out of all it says, also where git shows them: in its advice and in what the server says. Refused by name: `--all`, `--mirror`, `--follow-tags` and `push.followTags`, `--force-with-lease`, `--atomic`, `--prune`, wildcard refspecs (in `remote.<name>.push` too), `push.default=matching`, `remote.<name>.mirror`, a remote with several addresses. Not read: `insteadOf`, a `remote.<name>.fetch` of its own for the tracking refs (backlog `shell/git-push-other-forms`).',
       'Browser same-origin ceiling: GitHub/GitLab/Bitbucket smart-HTTP endpoints send no CORS headers, so cross-origin clone/fetch/push need `RIFTY_GIT_CORS_PROXY` (D-004) or a CORS-enabled host; SSH and `git://` need raw TCP that the browser has not. All throw `NotImplementedError` — never a silent network failure.',
       'Executable files and symlinks are committed and checked out as git does (ADR-0596); a change of mode alone is not reported by `status`/`diff`, and `git rm` does not refuse it.',
       'Exotic plumbing (rebase, conflict-aware revert/apply, apply 3-way/index/mailbox modes, am patch-mailbox workflows, submodules, worktrees, sparse/partial clone, gc, reflog, bisect, blame, `.gitattributes`/CRLF filters, GPG signing) is out of the current subset and throws `NotImplementedError`.',

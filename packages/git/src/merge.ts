@@ -5,7 +5,7 @@
  */
 import { NotImplementedError } from '@riftydev/io';
 import git, { type TreeEntry } from 'isomorphic-git';
-import { CheckoutConflictError, MergeRefusedError } from './errors.ts';
+import { CheckoutConflictError, MergeRefusedError, NotCommitError } from './errors.ts';
 import type { GitFs } from './fs-adapter.ts';
 import type { MergeLabels } from './line-merge.ts';
 import { mergeBases } from './merge-base.ts';
@@ -40,6 +40,9 @@ export async function mergeRef(
   const theirs = await repo.resolveRevision(input.theirs);
   const summary = { oid: theirs, alreadyMerged: false, fastForward: false, mergeCommit: false };
   const { ref, oid: ours } = await readHead(repo);
+  // Into a branch without a commit git pulls no annotated tag.
+  if (feature === 'pull' && ours === undefined && theirs !== input.theirs)
+    throw new NotCommitError(input.theirs, 'tag');
   await repo.preflight([ours, theirs].filter((oid) => oid !== undefined));
   const bases = ours === undefined ? [] : await mergeBases(repo, ours, theirs);
   if (bases.includes(theirs)) return { ...summary, oid: ours, alreadyMerged: true };

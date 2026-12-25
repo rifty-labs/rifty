@@ -317,20 +317,28 @@ it.each([
 });
 
 it.each([
-  // git merges what was fetched: more than one commit maybe, and not all it lists.
-  ['FETCH_HEAD', 'FETCH_HEAD', 'fatal: Not implemented: git.merge.fetch-head\n', true],
-  ['an empty FETCH_HEAD', 'FETCH_HEAD', 'fatal: Not implemented: git.merge.fetch-head\n', false],
-  ['a remote whose HEAD leads nowhere', 'origin', 'fatal: Could not find origin.\n', true],
-])('merge of %s: refused', async (_, name, stderr, fetched) => {
+  ['for a merge', "\t\tbranch 'x' of y\n"],
+  ['not for a merge', "\tnot-for-merge\tbranch 'x' of y\n"],
+  ['of nothing', undefined],
+])('merge of a FETCH_HEAD %s, beside a branch of the name', async (_, line) => {
+  const repo = await diverged();
+  await repo.both('branch', 'FETCH_HEAD', 'main');
+  const text = (id: string) => (line === undefined ? '' : `${id.trim()}${line}`);
+  const mine = (await repo.rifty('log', '-n', '1', '--format=%H', 'side')).stdout;
+  repo.disk.writeFileSync('/r/.git/FETCH_HEAD', new TextEncoder().encode(text(mine)));
+  writeFileSync(`${repo.cwd}/.git/FETCH_HEAD`, text(repo.oracle('rev-parse', 'side').stdout));
+  await expectSame(repo, 'merge', 'FETCH_HEAD');
+});
+
+it('merge of a remote whose HEAD leads nowhere: refused', async () => {
   const { write, both, rifty, state } = await diverged();
   // A branch of the name must not go for it.
-  await both('branch', 'FETCH_HEAD', 'side');
   await both('branch', 'refs/remotes/origin/gone', 'side');
   write('.git/refs/remotes/origin/HEAD', 'ref: refs/remotes/origin/gone\n');
-  const id = (await rifty('log', '-n', '1', '--format=%H', 'side')).stdout.trim();
-  write('.git/FETCH_HEAD', fetched ? `${id}\tnot-for-merge\tbranch 'x' of y\n` : '');
   const before = state();
-  expect(await rifty('merge', name)).toMatchObject({ stderr });
+  expect(await rifty('merge', 'origin')).toMatchObject({
+    stderr: 'fatal: Could not find origin.\n',
+  });
   expect(state()).toEqual(before);
 });
 

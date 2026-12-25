@@ -202,7 +202,10 @@ async function proveShellLoadsOnCommand(browser, base, host, worker) {
     });
     assert(shellRequests().length > 0, 'the first command fetched no shell');
     assert.equal(runs[0].exitCode, 0, runs[0].output);
-    assert.match(runs[0].output, /^one\nInitialized empty Git repository\n/u);
+    assert.match(
+      runs[0].output,
+      /^one\nInitialized empty Git repository in \/workspace\/\.git\/\n/u,
+    );
     assert.match(runs[0].output, /^\?\? package\.json$/mu);
     assert.equal(runs[1].status, 'exited');
     assert.equal(runs[1].exitCode, 127);

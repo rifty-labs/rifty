@@ -141,6 +141,10 @@ export function carryExactReadFailures(base: GitFs): ExactReadFailureCarrier {
         assertNoLatchedFailure();
         await inner.chmod(p, mode);
       },
+      async rename(from, to) {
+        assertNoLatchedFailure();
+        await inner.rename(from, to);
+      },
     };
     return { promises };
   };

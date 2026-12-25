@@ -6,6 +6,7 @@ import { NotImplementedError } from '@riftydev/io';
 import { VfsError, joinPath } from '@riftydev/vfs/internal';
 import git from 'isomorphic-git';
 import { FileSystem } from 'isomorphic-git/models';
+import { linkEntries, sectionOf } from './config-text.ts';
 import {
   BranchExistsError,
   BranchRefusal,
@@ -23,6 +24,7 @@ import {
   tipsWith,
 } from './left-behind.ts';
 import { type RefValue, readRefs, refDeleter, shortName, withoutEnd } from './refs.ts';
+import { configFile } from './repo-config.ts';
 import {
   type Repo,
   type SwitchRepo,
@@ -32,12 +34,12 @@ import {
   blockedBy,
   clearDirectory,
   clearRefDirectory,
-  configOf,
-  fetched,
   follow,
+  isOn,
   mapRef,
   notBranch,
   orAbsent,
+  refspecOf,
   upstreamFor,
   upstreamLabel,
 } from './switch-ref.ts';
@@ -48,6 +50,7 @@ import type {
   BranchInput,
   BranchQuery,
   BranchResult,
+  BranchUpstream,
 } from './types.ts';
 
 type BranchRepo = Repo & Pick<SwitchRepo, 'resolveRevision'>;
@@ -371,19 +374,40 @@ export async function listBranchEntries(
   // One after another: a commit is read once for all of them.
   for (const [i, entry] of entries.entries()) {
     const ref = entry.kind === 'local' ? await upstreamOf(repo, entry.name) : undefined;
-    const base = await tipOf(cached, ref);
-    // At one commit there is nothing to compare: git does not look at its parents.
-    const apart = base && base !== entry.oid && (await aheadBehind(cached, entry.oid, base));
     entries[i] = {
       ...entry,
       subject: subjectOf((await commitOf(cached, entry.oid)).message),
-      upstream:
-        ref === undefined
-          ? undefined
-          : { name: shortName(refs, ref), gone: !base, ...(apart || { ahead: 0, behind: 0 }) },
+      upstream: ref === undefined ? undefined : await standingOf(cached, entry.oid, ref),
     };
   }
   return entries;
+}
+
+/** What a branch follows and how far the two are apart; an unborn branch has its upstream gone. */
+export async function branchUpstream(
+  repo: Repo,
+  name: string,
+): Promise<BranchUpstream | undefined> {
+  // An `[include]` does not stop `git status`. TODO(backlog: shell/git-status-other-forms)
+  const upstream = await upstreamOf(repo, name, false);
+  if (upstream === undefined) return undefined;
+  const refs = await readRefs(repo);
+  return standingOf({ ...repo, refs, cache: {} }, refs.get(`${HEADS}${name}`)?.oid, upstream);
+}
+
+/** How far a branch at `oid` is from the ref it follows. */
+async function standingOf(
+  repo: History,
+  oid: string | undefined,
+  upstream: string,
+): Promise<BranchUpstream> {
+  const name = shortName(repo.refs, upstream);
+  const base = await tipOf(repo, upstream);
+  if (!oid || !base) return { name, gone: true, ahead: 0, behind: 0 };
+  // At one commit there is nothing to compare: git does not look at its parents.
+  if (oid === base) return { name, gone: false, ahead: 0, behind: 0 };
+  const { ahead, behind } = await aheadBehind(repo, oid, base);
+  return { name, gone: false, ahead, behind };
 }
 
 const encoder = new TextEncoder();
@@ -394,10 +418,7 @@ function byBytes(a: string, b: string): number {
   return at < 0 ? x.length - y.length : (x[at] as number) - (y[at] ?? -1);
 }
 
-const configText = async ({ fs, dir }: Repo): Promise<string> => {
-  const path = joinPath(await gitdirOf(fs, dir), 'config');
-  return String((await fs.promises.readFile(path, 'utf8').catch(absentOnProbe)) || '');
-};
+const configText = async ({ fs, dir }: Repo): Promise<string> => (await configFile(fs, dir)).text;
 
 /**
  * isomorphic-git reads the usual form of a config, and passes over other lines git takes: one on
@@ -417,20 +438,43 @@ function assertRead(config: string, included = false): void {
   }
 }
 
-/** The ref a branch follows, by its config and what the remote fetches. */
-async function upstreamOf(repo: Repo, name: string): Promise<string | undefined> {
-  assertRead(await configText(repo), true);
-  const own = `${await gitdirOf(repo.fs, repo.dir)}/config.worktree`;
-  const more = (await repo.fs.promises.readFile(own, 'utf8').catch(absentOnProbe)) || '';
-  if (/^\s*\[\s*(branch|remote|include)/im.test(String(more))) {
-    throw new NotImplementedError('git.config', '.git/config.worktree');
+/** `.git/config`, and after it `config.worktree` where `extensions.worktreeConfig` is on. */
+async function linksOf(repo: Repo): Promise<ReturnType<typeof linkEntries>> {
+  const entries = linkEntries(await configText(repo));
+  const asked = entries.filter(
+    (entry) => sectionOf(entry) === 'extensions' && entry.name === 'worktreeconfig',
+  );
+  const on = asked.at(-1);
+  if (!on || !isOn('extensions.worktreeConfig', on.value ?? 'true')) return entries;
+  const path = joinPath(await gitdirOf(repo.fs, repo.dir), 'config.worktree');
+  const more = await repo.fs.promises.readFile(path, 'utf8').catch(absentOnProbe);
+  return [...entries, ...linkEntries(String(more || ''))];
+}
+
+/**
+ * The ref a branch follows, by its config and what the remote fetches. `included`: a config that
+ * takes in another file, which rifty does not read, is refused.
+ */
+async function upstreamOf(repo: Repo, name: string, included = true): Promise<string | undefined> {
+  const entries = (await linksOf(repo)).map((entry) => ({
+    ...entry,
+    section: sectionOf(entry),
+    value: entry.value ?? '',
+  }));
+  if (included && entries.some(({ section }) => /^include(if)?($|\.)/.test(section))) {
+    throw new NotImplementedError('git.config', '[include] in .git/config');
   }
-  const remote = await configOf(repo, `branch.${name}.remote`);
+  const own = (key: string) =>
+    entries.filter((entry) => entry.section === `branch.${name}` && entry.name === key);
+  const remote = own('remote').at(-1)?.value;
   // Of several, which `branch -M` onto a branch with an upstream leaves, git takes the first.
-  const [merge] = await git.getConfigAll({ ...repo, path: `branch.${name}.merge` });
+  const merge = own('merge')[0]?.value;
   if (!remote || !merge) return undefined;
   if (remote === '.') return merge;
-  for (const spec of await fetched(repo)) {
+  const specs = entries
+    .filter((entry) => entry.section.startsWith('remote.') && entry.name === 'fetch')
+    .map(({ section, value }) => refspecOf(section.slice('remote.'.length), value));
+  for (const spec of specs) {
     const ref = spec.remote === remote && spec.kept && mapRef(spec.branch, spec.kept, merge);
     if (ref) return ref;
   }

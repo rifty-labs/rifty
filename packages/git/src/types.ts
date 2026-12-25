@@ -107,16 +107,52 @@ export interface PullArgs {
   cwd?: string;
 }
 
-/** Args for `push()` — `url`/`remote` optional (config fallback). */
-export interface PushArgs {
-  url?: string;
+/** What `git push` is told; the configuration says the rest. */
+export interface PushChoice {
+  /** A remote's name, or an address. */
+  repository?: string;
+  /** `[+][<src>][:<dst>]`, as typed. */
+  specs?: readonly string[];
+  /** Every tag is sent; alone it is all there is to send. */
+  tags?: boolean;
+}
+
+/** Where a push goes and what it sends there. */
+export interface PushTarget {
+  url: string;
+  /** The remote `url` is configured for: its tracking refs follow. */
   remote?: string;
-  ref?: string;
-  remoteRef?: string;
-  /** Tags to send, by their full names: after `ref`, or alone without one. All to one address. */
-  tags?: readonly string[];
+  specs: readonly string[];
+  tags?: boolean;
+  /** The branch is to follow what it is sent to (`push.autoSetupRemote`). */
+  setUpstream?: boolean;
+}
+
+/** Args for `push()`: a target, of `pushTarget()` or named in full. */
+export interface PushArgs extends PushTarget {
   force?: boolean;
-  delete?: boolean;
+  /** Ask the remote, send nothing. */
+  dryRun?: boolean;
+  onMessage?: (line: string) => void;
+}
+
+/** What became of one ref. */
+export interface PushedRef {
+  dst: string;
+  /** The ref sent, or the revision as typed; none for a deletion. */
+  src?: string;
+  oid?: string;
+  /** What the remote had. */
+  old?: string;
+  status:
+    | 'up-to-date'
+    | 'new'
+    | 'fast-forward'
+    | 'forced'
+    | 'deleted'
+    | 'rejected'
+    | 'remote rejected';
+  reason?: string;
 }
 
 /** Discriminated input for {@link Git.checkout}. `restore.source` undefined = from INDEX. */
@@ -312,5 +348,12 @@ export interface BranchEntry {
   subject?: string;
   /** The ref it follows, also one that is gone. */
   follows?: string;
-  upstream?: { name: string; gone: boolean; ahead: number; behind: number };
+  upstream?: BranchUpstream;
+}
+
+export interface BranchUpstream {
+  name: string;
+  gone: boolean;
+  ahead: number;
+  behind: number;
 }

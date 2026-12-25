@@ -38,10 +38,10 @@ export async function refuseGitfile(vfs: Vfs, dir: string): Promise<void> {
 }
 
 /** `git init` leaves the repository the file names as it is. */
-export async function initAt(vfs: Vfs, dir: string, init: () => Promise<void>): Promise<void> {
+export async function initAt<T>(vfs: Vfs, dir: string, init: () => Promise<T>): Promise<T> {
   const target = await gitfileTarget(vfs, dir);
   try {
-    await init();
+    return await init();
   } catch (error) {
     const absent = error instanceof VfsError && ['ENOENT', 'ENOTDIR'].includes(error.code);
     throw target !== undefined && absent ? refusal(dir, target) : error;

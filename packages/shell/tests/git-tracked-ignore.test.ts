@@ -272,8 +272,10 @@ it.each<[string, readonly (readonly [path: string, content: string])[]]>([
     syncMirror().mkdirSync(`/r/${parent}`, { recursive: true });
     write(path, content);
   }
-  const untracked = native('status', '--porcelain', '-uall');
-  expect(await run('status', '--porcelain')).toBe(untracked);
+  for (const all of [[], ['-uall']])
+    expect(await run('status', '--porcelain', ...all)).toBe(
+      native('status', '--porcelain', ...all),
+    );
   await both('add', '.');
   expect(await run('status', '--porcelain')).toBe(native('status', '--porcelain'));
 });

@@ -43,8 +43,7 @@ Smaller differences, same table:
 | `%(refname:short)` of a branch named as a file in `.git` (`ORIG_HEAD`); with `core.warnAmbiguousRefs=false` | `heads/ORIG_HEAD`; as short as can be | `ORIG_HEAD`; not read |
 | `advice.setUpstreamFailure=false`; `branch.autoSetupMerge=bogus` with `-u`, `--track` | no hint; `bad boolean config value`, exit 128 | the hint; the upstream is set |
 | `branch.<x>.merge=main` (no `refs/heads/`) with remote `.`: `%(upstream)` | `refs/heads/main` | `main` |
-| `-u old side` where the commit of `old` is lost; `-u HEAD:f`, `-u FETCH_HEAD`; `--contains HEAD:f` | `not a valid branch point`; `is not a branch`; `is a blob, not a commit` | that it does not exist, twice; `malformed object name` |
-| `FETCH_HEAD` as a start or after `--contains` | the commit | `not a valid object name`; `malformed object name` |
+| `-u old side` where the commit of `old` is lost; `-u HEAD:f`; `--contains HEAD:f` | `not a valid branch point`; `is not a branch`; `is a blob, not a commit` | that it does not exist, twice; `malformed object name` |
 | `.git/HEAD` is a link to `refs/heads/main` (an old form) | the link gives way | `git checkout side`, `checkout -b` write into `main`: its commit loses the name |
 | `@`, `:/two` as a start | HEAD, the commit found | `not a valid object name` |
 | `v2^{}`, `v2^{commit}`, `@{u}` as a start | the commit | `Not implemented: git.revspec.…` |

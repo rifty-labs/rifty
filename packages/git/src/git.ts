@@ -8,7 +8,6 @@
  * {@link mapGitNetworkError} (rethrown, never swallowed).
  */
 import { NotImplementedError } from '@riftydev/io';
-import { joinPath } from '@riftydev/vfs/internal';
 import git, {
   Errors,
   type GitAuth,
@@ -18,17 +17,28 @@ import git, {
   type WalkerEntry,
 } from 'isomorphic-git';
 import { addPaths } from './add.ts';
-import { changeBranch, listBranchEntries } from './branch.ts';
+import { branchUpstream, changeBranch, listBranchEntries } from './branch.ts';
+import {
+  type CommitWords,
+  type FileStat,
+  type NextCommit,
+  type NextCommitInput,
+  commitStat,
+  makeCommit,
+  nextCommit,
+} from './commit-tree.ts';
 import { getGitCorsProxyUrl } from './cors-proxy.ts';
+import { createTag } from './create-tag.ts';
 import {
   AuthenticationFailedError,
   NotCommitError,
   PathspecError,
+  PullTargetError,
   assertCorsReachable,
   assertSupportedTransport,
   escapedLogin,
+  isGitNotFound,
   mapGitNetworkError,
-  withoutLogins,
 } from './errors.ts';
 import {
   type OperationFs,
@@ -36,30 +46,37 @@ import {
   carryExactReadFailures,
   guardSurface,
 } from './exact-read-failures.ts';
+import { readFetchHead } from './fetch-head.ts';
+import { fetchFrom } from './fetch.ts';
 import { worktreeLinksAsLeaves } from './fs-adapter.ts';
 import { pushTarget } from './git-push.ts';
 import { stashChanges } from './git-stash.ts';
 import { history } from './history.ts';
 import { riftyGitHttp } from './http-plugin.ts';
+import { initRepository, tellOfDisk } from './init.ts';
 import { changesFor } from './left-behind.ts';
+import { isBinary } from './line-count.ts';
 import { lineDiff } from './line-diff.ts';
 import { loginWhenAsked } from './login-when-asked.ts';
 import { cherryPick, mergeRef } from './merge.ts';
+import { moveEntry } from './move-entry.ts';
+import { followOneBranch, narrow } from './one-branch.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
-import { isRefName } from './ref-name.ts';
+import { pushRefs } from './push-refs.ts';
 import { branchOf, readHead, refsMeant } from './refs.ts';
 import { getSetting, removeRemote, setSetting } from './repo-config.ts';
 import { type Written, resetIndex, unmergedPaths } from './reset-index.ts';
 import { shallowCommits } from './shallow.ts';
 import { clearStashes, listStashes } from './stash-log.ts';
 import { ignoredPaths, isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
-import { guessRemoteBranch, switchRef } from './switch-ref.ts';
+import { follow, guessRemoteBranch, switchRef } from './switch-ref.ts';
 import { gitdirOf } from './switch-tree.ts';
 import type {
   BranchEntry,
   BranchInput,
   BranchQuery,
   BranchResult,
+  BranchUpstream,
   CheckoutInput,
   CheckoutResult,
   CherryPickInput,
@@ -75,6 +92,9 @@ import type {
   MergeSummary,
   PullArgs,
   PushArgs,
+  PushChoice,
+  PushTarget,
+  PushedRef,
   RemoteEntry,
   ResetInput,
   ShowObject,
@@ -83,6 +103,7 @@ import type {
   StatusEntry,
   TagInput,
 } from './types.ts';
+import { refusesBrokenLists } from './whole-lists.ts';
 import {
   type BlobRef,
   planWorktreeChanges,
@@ -105,26 +126,28 @@ interface WorktreePlan {
   target: BlobRef[];
 }
 
-/** git's binary heuristic: a NUL byte in the first 8000 bytes ⇒ binary. */
-function isBinary(bytes: Uint8Array): boolean {
-  const n = Math.min(bytes.length, 8000);
-  for (let i = 0; i < n; i++) if (bytes[i] === 0) return true;
-  return false;
-}
-
 /** The facade surface returned by {@link makeGit}. */
 export interface Git {
-  init(): Promise<void>;
+  /** `fresh`: there was no repository, and HEAD is now at `branch`. */
+  init(branch?: string): Promise<{ fresh: boolean; gitdir: string }>;
   /** Name many files in one call: each call reads and writes the whole index. */
   add(filepath: string | readonly string[], opts?: { force?: boolean }): Promise<void>;
   remove(filepath: string): Promise<void>;
   status(): Promise<StatusEntry[]>;
   commit(args: CommitArgs): Promise<string>;
+  /** Puts a commit together; index and refs stay as they are. */
+  nextCommit(input: NextCommitInput): Promise<NextCommit>;
+  /** Makes it, with the index that goes with it: all or nothing. */
+  makeCommit(next: NextCommit, words: CommitWords): Promise<string>;
+  /** The files a commit changed since its first parent. */
+  commitStat(oid: string): Promise<FileStat[]>;
   log(args?: LogOptions): Promise<LogEntry[]>;
-  /** Read a local git config value (`getConfig`), undefined if unset. */
-  getConfig(path: string): Promise<string | undefined>;
+  /** Read a local git config value, undefined if unset; `bare` for a name without `=`, by default ''. */
+  getConfig(path: string, bare?: string): Promise<string | undefined>;
   /** Write a local git config value into `.git/config`. */
   setConfig(path: string, value: string): Promise<void>;
+  /** The branch follows `branch` of `remote`: a name, or an address. */
+  setUpstream(name: string, upstream: { remote: string; branch: string }): Promise<void>;
   /**
    * The index takes HEAD's entries for what `pathspecs` name in either: `restore --staged`,
    * `reset <path>`. `noMatch` hears of one that names nothing before a write; a throw stops it.
@@ -137,6 +160,8 @@ export interface Git {
   listBranches(): Promise<string[]>;
   /** Branches as `git branch` lists them. */
   branches(which: BranchQuery): Promise<BranchEntry[]>;
+  /** What a branch follows and how far the two are apart, for `git status`. */
+  upstream(branch: string): Promise<BranchUpstream | undefined>;
   /** Make, rename or delete a branch, or set what it follows; HEAD follows a rename. */
   branch(input: BranchInput): Promise<BranchResult>;
   resolveRef(ref: string): Promise<string>;
@@ -147,6 +172,8 @@ export interface Git {
   hashBlob(object: Uint8Array | string): Promise<string>;
   /** Paths tracked in the index (or in `ref`'s tree, unused here). */
   listFiles(): Promise<string[]>;
+  /** `git mv`'s part in the index: the staged entry under its new name, whatever the file holds. */
+  move(from: string, to: string): Promise<void>;
   /** Paths a conflict left unmerged in the index. */
   unmergedPaths(): Promise<string[]>;
   /** True only when `status()` provably skips repo-relative `path`. */
@@ -164,7 +191,8 @@ export interface Git {
   reset(input: ResetInput): Promise<void>;
   show(rev: string): Promise<ShowObject>;
   listTags(): Promise<string[]>;
-  createTag(input: TagInput): Promise<void>;
+  /** `nested`: an annotated tag of a tag. */
+  createTag(input: TagInput): Promise<{ readonly nested: boolean }>;
   deleteTag(name: string): Promise<void>;
   listRemotes(): Promise<RemoteEntry[]>;
   addRemote(remote: string, url: string): Promise<void>;
@@ -174,13 +202,15 @@ export interface Git {
   cherryPick(input: CherryPickInput): Promise<string>;
   stash(op: StashOp, message?: string, refIdx?: number): Promise<string | StashEntry[] | undefined>;
   /** Clone a smart-HTTP remote into `dir`. ssh/git/… → NotImplementedError. */
-  clone(args: CloneArgs): Promise<void>;
+  clone(args: CloneArgs): Promise<{ empty: boolean }>;
   /** Fetch from a remote (`url` optional → remote config). */
   fetch(args?: FetchArgs): Promise<void>;
   /** Fetch + merge into the current branch (`url` optional → remote config). */
-  pull(args: PullArgs & { author: GitIdentity }): Promise<void>;
-  /** Push to a remote (`url`/`remote` optional → config). Answers the refs written on the server. */
-  push(args?: PushArgs): Promise<string[]>;
+  pull(args: PullArgs & { author: GitIdentity; committer?: GitIdentity }): Promise<void>;
+  /** Where `git push` goes and what it sends there. */
+  pushTarget(choice: PushChoice): Promise<PushTarget>;
+  /** Sends what the refspecs name; what became of each ref. */
+  push(args: PushArgs): Promise<PushedRef[]>;
 }
 
 export function makeGit(opts: MakeGitOptions): Git {
@@ -218,7 +248,8 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
   // Asked with the login of the address when the server refused it.
   const onAuth = (url: string, { username, password }: GitAuth) =>
     opts.onAuth?.(url) ?? (username || password ? onAuthFailure(url) : undefined);
-  const net = { http: loginWhenAsked(bound.http), corsProxy, onAuth, onAuthFailure };
+  const http = refusesBrokenLists(loginWhenAsked(bound.http));
+  const net = { http, corsProxy, onAuth, onAuthFailure };
 
   const curBranch = (): Promise<string | undefined> =>
     git.currentBranch({ fs, dir }).then((b) => b || undefined);
@@ -685,25 +716,6 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     return { op: 'restore', restored };
   }
 
-  /** The address, given or of the remote, and the remote whose refs are written. */
-  const placeOf = async ({ url, remote, ref }: FetchArgs | PushArgs, push = false) => {
-    const first = async (...paths: (string | false)[]): Promise<string | undefined> => {
-      for (const path of paths) {
-        const value: unknown = path && (await git.getConfig({ fs, dir, path }));
-        if (value) return String(value);
-      }
-      return undefined;
-    };
-    const name = remote || (await first(`branch.${ref || (await curBranch())}.remote`)) || 'origin';
-    // The config may name an address or `.` there, and isomorphic-git writes refs by that name.
-    if (url) {
-      const kept = isRefName(`refs/remotes/${name}`) ? name : 'origin';
-      return { url: escapedLogin(url), remote: kept };
-    }
-    const found = await first(push && `remote.${name}.pushurl`, `remote.${name}.url`);
-    return { url: found && escapedLogin(found), remote: name };
-  };
-
   /** Every address a text of the network may name: the call's, the proxy's, the remotes'. */
   const addresses = async (url = ''): Promise<string[]> => {
     const known = [url, corsProxy];
@@ -718,20 +730,23 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     return known;
   };
 
-  return {
-    async init() {
-      const dotgit = joinPath(dir, '.git');
-      const found = await gatedFs.stat(dotgit).catch(absentOnProbe);
-      if (found !== false && found.isFile()) {
-        // git leaves the repository the file names as it is. ENOENT without HEAD: it is none.
-        const pointer = (await gatedFs.readFile(dotgit, 'utf8')) as string;
-        await gatedFs.lstat(`${pointer.slice('gitdir: '.length)}/HEAD`);
-        return;
-      }
-      const fresh = (await gatedFs.lstat(`${dotgit}/config`).catch(absentOnProbe)) === false;
-      await git.init({ fs, dir, defaultBranch: 'main' });
-      if (fresh) await git.setConfig({ fs, dir, path: 'core.ignorecase', value: 'false' });
-    },
+  const serverRefs: Git['lsRemote'] = async (args) => {
+    try {
+      return await git.listServerRefs({
+        ...net,
+        url: escapedLogin(args.url),
+        ...(args.prefix ? { prefix: args.prefix } : {}),
+        // receive-pack has no v2: git then answers without the header v1 begins with.
+        ...(args.forPush ? { forPush: true, protocolVersion: 1 } : {}),
+      });
+    } catch (e) {
+      mapGitNetworkError(e, await addresses(args.url));
+    }
+  };
+  const network = { ...net, serverRefs, addresses };
+
+  const api: Git = {
+    init: (branch) => initRepository(carrier.fs, dir, branch),
     async add(filepath, addOpts = {}) {
       const paths = typeof filepath === 'string' ? [filepath] : filepath;
       await addPaths(carrier.statusFs(), dir, paths, addOpts.force);
@@ -759,11 +774,17 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
         ...(amend ? { amend } : {}),
       });
     },
-    getConfig(path) {
-      return getSetting(carrier.fs, dir, path);
+    nextCommit: (input) => nextCommit(carrier.fs, dir, input),
+    makeCommit: (next, words) => makeCommit(carrier.fs, dir, next, words),
+    commitStat: (oid) => commitStat(carrier.fs, dir, oid),
+    getConfig(path, bare) {
+      return getSetting(carrier.fs, dir, path, bare);
     },
     setConfig(path, value) {
       return setSetting(carrier.fs, dir, path, value);
+    },
+    async setUpstream(name, upstream) {
+      await (await follow({ fs: carrier.fs, dir }, name, upstream))();
     },
     async unstage(pathspecs, noMatch) {
       const [head] = await refsMeant(repo, 'HEAD');
@@ -794,10 +815,12 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       return oid;
     },
     listFiles: () => git.listFiles({ fs, dir }),
+    move: (from, to) => moveEntry({ fs: carrier.fs, dir }, from, to),
     unmergedPaths: () => unmergedPaths(carrier.fs, dir),
     statusSkips: (path) => statusSkips(carrier.fs, dir, path),
     ignored: (paths) => ignoredPaths(carrier.fs, dir, paths),
     branches: (which) => listBranchEntries({ fs: carrier.fs, dir, resolveRevision }, which),
+    upstream: (branch) => branchUpstream({ fs: carrier.fs, dir }, branch),
     branch: (input) => changeBranch({ fs: carrier.fs, dir, resolveRevision }, input),
     guessRemoteBranch: (name, file) => guessRemoteBranch({ fs: carrier.fs, dir }, name, file),
     async checkout(input): Promise<CheckoutResult> {
@@ -899,32 +922,10 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     listTags() {
       return git.listTags({ fs, dir });
     },
-    async createTag(input) {
-      if (input.annotated) {
-        if (input.message === undefined) {
-          throw new NotImplementedError('git.tag.editor', 'annotated tag message requires editor');
-        }
-        await git.annotatedTag({
-          fs,
-          dir,
-          ref: input.name,
-          message: input.message,
-          ...(input.object ? { object: input.object } : {}),
-          ...(input.tagger ? { tagger: input.tagger } : {}),
-          ...(input.force ? { force: true } : {}),
-        });
-        return;
-      }
-      await git.tag({
-        fs,
-        dir,
-        ref: input.name,
-        ...(input.object ? { object: input.object } : {}),
-        ...(input.force ? { force: true } : {}),
-      });
-    },
+    createTag: (input) =>
+      createTag({ fs, gitdirFs: carrier.fs, dir, resolveObjectRevision }, input),
     deleteTag(name) {
-      return git.deleteTag({ fs, dir, ref: name });
+      return git.deleteTag({ fs, dir, ref: `refs/tags/${name}` });
     },
     listRemotes() {
       return git.listRemotes({ fs, dir });
@@ -938,19 +939,18 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     async lsRemote(args) {
       assertSupportedTransport(args.url);
       assertCorsReachable(args.url, corsProxy);
-      try {
-        return await git.listServerRefs({
-          ...net,
-          url: escapedLogin(args.url),
-          ...(args.prefix ? { prefix: args.prefix } : {}),
-          ...(args.forPush ? { forPush: true } : {}),
-        });
-      } catch (e) {
-        mapGitNetworkError(e, await addresses(args.url));
-      }
+      return serverRefs(args);
     },
     async merge(input) {
-      return mergeRef(mergeRepo, input);
+      if (input.theirs !== 'FETCH_HEAD') return mergeRef(mergeRepo, input);
+      const fetched = await readFetchHead({ fs: carrier.fs, dir });
+      if (!fetched?.forMerge)
+        return { alreadyMerged: true, fastForward: false, mergeCommit: false };
+      return mergeRef(mergeRepo, {
+        ...input,
+        theirs: fetched.oid,
+        message: input.message ?? `Merge ${fetched.description}`,
+      });
     },
     async cherryPick(input) {
       return cherryPick(mergeRepo, input);
@@ -987,7 +987,12 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       )
         throw new Error(`destination path '${dir}' already exists and is not an empty directory.`);
       try {
-        const splitCheckout = opts.assertPortablePaths !== undefined && args.noCheckout !== true;
+        // The files come last: what may still fail, fails before them.
+        const splitCheckout =
+          (opts.assertPortablePaths !== undefined || args.singleBranch === true) &&
+          args.noCheckout !== true;
+        // The name an empty repository leaves unsaid; `git.clone` keeps the repository it finds.
+        await git.init({ fs, dir, defaultBranch: 'main' });
         await git.clone({
           fs,
           ...net,
@@ -999,14 +1004,32 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
           noTags: args.noTags,
           noCheckout: splitCheckout ? true : args.noCheckout,
         });
-        // As in init: isomorphic-git writes `true`, git finds that names here differ by case.
-        if (!gitdir) await git.setConfig({ fs, dir, path: 'core.ignorecase', value: 'false' });
+        if (!gitdir) await tellOfDisk(carrier.fs, dir);
+        const head = await git.resolveRef({ fs, dir, ref: 'HEAD' }).catch((error: unknown) => {
+          if (!isGitNotFound(error)) throw error;
+        });
+        if (
+          head === undefined &&
+          (await git.listBranches({ fs, dir, remote: 'origin' })).length === 0
+        ) {
+          const upstream = { remote: 'origin', branch: 'main' };
+          await (await follow({ fs: carrier.fs, dir }, 'main', upstream))();
+          if (args.singleBranch) await narrow({ fs: carrier.fs, dir }, 'main');
+          return { empty: true };
+        }
+        if (args.singleBranch)
+          await followOneBranch(
+            { fs: carrier.fs, dir },
+            { ...net, url: escapedLogin(args.url) },
+            args,
+          );
         if (splitCheckout) {
           const checkoutRef =
             (await curBranch()) ?? (await git.resolveRef({ fs, dir, ref: 'HEAD' }));
           await preflightTreeUnion([checkoutRef]);
           await git.checkout({ fs, dir, ref: checkoutRef });
         }
+        return { empty: false };
       } catch (e) {
         if (!gitdir) await removeTree(abs('.git')).catch(() => undefined);
         mapGitNetworkError(e, await addresses(args.url));
@@ -1018,19 +1041,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
         assertCorsReachable(args.url, corsProxy);
       }
       try {
-        await git.fetch({
-          fs,
-          ...net,
-          dir,
-          ...(await placeOf(args)),
-          ref: args.ref,
-          remoteRef: args.remoteRef,
-          singleBranch: args.singleBranch,
-          depth: args.depth,
-          tags: args.tags,
-          prune: args.prune,
-          pruneTags: args.pruneTags,
-        });
+        await fetchFrom(repo, args, network);
       } catch (e) {
         mapGitNetworkError(e, await addresses(args.url));
       }
@@ -1041,72 +1052,42 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
         assertCorsReachable(args.url, corsProxy);
       }
       try {
-        const { url, remote, singleBranch, prune, pruneTags, author, cwd } = args;
+        const { remote, author, committer, cwd } = args;
         const ref = branchOf((await readHead(repo)).ref);
-        // Only without both does the current branch say what to merge (`branch.<name>.merge`).
-        const remoteRef = args.remoteRef ?? args.ref ?? (url === undefined ? undefined : 'HEAD');
-        if (ref === undefined && remoteRef === undefined)
-          throw new Error('You are not currently on a branch.');
-        const place = await placeOf({ url, remote, ref });
-        const from = { ...place, ref, remoteRef, singleBranch, prune, pruneTags };
-        const { fetchHead, fetchHeadDescription } = await git.fetch({
-          fs,
-          ...net,
-          dir,
-          ...from,
-        });
+        const { fetchHead, description, forMerge, gone } = await fetchFrom(repo, args, network);
+        if (!forMerge) {
+          if (ref === undefined) throw new Error('You are not currently on a branch.');
+          throw new PullTargetError(ref, remote, await git.listRemotes({ fs, dir }), gone);
+        }
         if (fetchHead === null) throw new Error('git pull fetched no head');
-        // The address as git writes it: history is shared, a password in it would be too.
-        const described = withoutLogins(String(fetchHeadDescription), await addresses(url))
-          .replace(/^branch 'HEAD' of /, '')
-          .replace(/\/*$/, '');
-        const message = `Merge ${described.replace(/\.git$/, '')}`;
-        await mergeRef(mergeRepo, { theirs: fetchHead, author, message, cwd }, 'pull');
+        const message = `Merge ${description}`;
+        await mergeRef(mergeRepo, { theirs: fetchHead, author, committer, message, cwd }, 'pull');
       } catch (e) {
         mapGitNetworkError(e, await addresses(args.url));
       }
     },
-    async push(args = {}) {
-      if (args.url !== undefined) {
-        assertSupportedTransport(args.url);
-        assertCorsReachable(args.url, corsProxy);
-      }
-      try {
-        const { tags, ...named } = args;
-        const alone = tags && args.ref === undefined && args.remoteRef === undefined;
-        const each = (tags ?? []).map((ref) => ({ ...named, ref, remoteRef: ref, delete: false }));
-        if (alone && each.length === 0) {
-          // Nothing to send; git asks the receiver all the same. A deletion reads no ref here.
-          const { remote } = await pushTarget({ fs: carrier.fs, dir }, { ...named, delete: true });
-          const { url } = await placeOf({ url: args.url, remote }, true);
-          if (!url) throw new Error('No configured push destination.');
-          assertSupportedTransport(url);
-          assertCorsReachable(url, corsProxy);
-          await git.listServerRefs({ ...net, url, forPush: true, protocolVersion: 1 });
-          return [];
-        }
-        const sent: string[] = [];
-        // Read once: all of it goes to one address.
-        let place: Awaited<ReturnType<typeof placeOf>> | undefined;
-        for (const one of alone ? each : [named, ...each]) {
-          if (sent.includes(one.ref ?? '')) continue;
-          const target = await pushTarget({ fs: carrier.fs, dir }, one);
-          place ??= await placeOf({ url: args.url, remote: target.remote }, true);
-          const { refs } = await git.push({
-            fs,
-            ...net,
-            dir,
-            ...target,
-            ...place,
-            force: args.force,
-            delete: one.delete,
-          });
-          sent.push(...Object.keys(refs));
-        }
-        return sent;
-      } catch (e) {
-        mapGitNetworkError(e, await addresses(args.url));
-      }
-    },
+    pushTarget: (choice) => pushTarget({ fs: carrier.fs, dir }, choice),
+    push: (args) =>
+      pushRefs({ fs: carrier.fs, dir }, args, {
+        // A remote's own server is asked as `fetch` and `pull` ask it: it may allow the page.
+        lsRemote: async (from) => {
+          assertSupportedTransport(from.url);
+          return args.remote ? serverRefs(from) : api.lsRemote(from);
+        },
+        send: (one) =>
+          git
+            .push({ fs, ...net, dir, ...one, url: escapedLogin(one.url) })
+            .catch(async (e: unknown) => {
+              // The server's word on the ref: `pushRefs` reads it.
+              if (e instanceof git.Errors.GitPushError) throw e;
+              mapGitNetworkError(e, await addresses(one.url));
+            }),
+        resolveObject: async (rev) => {
+          const oid = await resolveObjectRevision(rev);
+          await git.readObject({ fs, dir, oid, format: 'deflated' });
+          return oid;
+        },
+      }),
   };
+  return api;
 }

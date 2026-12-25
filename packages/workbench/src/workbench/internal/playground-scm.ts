@@ -61,7 +61,7 @@ export interface PlaygroundScmAuthority {
   readonly projectRoot: string;
   readonly vfs: Vfs;
   readonly git: ReturnType<typeof makeGit>;
-  readonly commitIdentity: GitIdentity;
+  readonly commitIdentity: () => Promise<GitIdentity>;
   /** The owner settles an applied mutation even if its derived read fails. */
   readonly onMutationRefreshFailure?: (error: unknown) => void;
 }
@@ -348,11 +348,8 @@ export async function createPlaygroundScmAdapter(
       if (message === '') throw new Error(EMPTY_COMMIT_MESSAGE_ERROR);
       const refusal = await commitRefusal(git);
       if (refusal !== null) throw new Error(refusal);
-      const oid = await git.commit({
-        message,
-        author: commitIdentity,
-        committer: commitIdentity,
-      });
+      const who = await commitIdentity();
+      const oid = await git.commit({ message, author: who, committer: who });
       await refreshAfterMutation();
       return oid;
     },
