@@ -285,10 +285,11 @@ export class OpfsReplicaStore implements ReplicaPersistence {
       (unsaved && (many || grown || !this.fits(records)));
     const paths = [...new Set(mutations.flatMap((operation) => operation.paths))];
     // The only capture, before the first await: later the program is in the middle of the next batch.
-    const held = records.flatMap((record) =>
-      record.kind === 'delete' ? [] : ([[record.path, record]] as const),
-    );
-    const images = due ? capture(new Map(held)) : null;
+    const held = () =>
+      records.flatMap((record) =>
+        record.kind === 'delete' ? [] : ([[record.path, record]] as const),
+      );
+    const images = due ? capture(new Map(held())) : null;
     // HEAD is not touched before one of these is on the disk.
     const write = async (base: boolean, content: readonly ReplicaRecord[]) => {
       const encoded = await encodeSegment(content, paths);

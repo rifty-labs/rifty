@@ -1854,31 +1854,4 @@ describe('install — beside the thread’s other work (ADR-0309)', () => {
     expect(longest).toBeGreaterThan(0);
     expect(longest).toBeLessThan(atMost);
   });
-
-  it('asks to be let in once everything is here and nothing is written', async () => {
-    const run = await slowInstall(1, () => {});
-    let downloaded = false;
-    const getTarball = run.registry.getTarball.bind(run.registry);
-    vi.spyOn(run.registry, 'getTarball').mockImplementation(async (url) => {
-      const bytes = await getTarball(url);
-      downloaded = true;
-      return bytes;
-    });
-    const refused = new Error('not now');
-    await expect(
-      install(
-        'root',
-        '1.0.0',
-        { many: '1.0.0' },
-        {
-          ...{ vfs: run.vfs, cwd: '/proj', registry: run.registry },
-          beforePlacing: async () => {
-            expect(downloaded).toBe(true);
-            throw refused;
-          },
-        },
-      ),
-    ).rejects.toBe(refused);
-    expect(await run.vfs.readdir('/proj')).toEqual([]);
-  });
 });

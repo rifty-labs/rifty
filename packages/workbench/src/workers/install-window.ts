@@ -29,12 +29,6 @@ export interface ChildAdmissionQueueEntry {
 export type QueueEntry = CommandQueueEntry | ChildAdmissionQueueEntry;
 type Passes = (entry: QueueEntry) => boolean;
 
-/** The tree is as it was: only what needs a finished one, or replaces the project, waits. */
-export const besideDownload: Passes = (entry) =>
-  entry.kind === 'child-admission' ||
-  entry.command.type === 'package-json-edit' ||
-  (entry.command.type === 'guarded-mutation' && entry.command.settledTree !== true);
-
 /** The tree is written and gets its mark once saved: a process that starts waits to find it marked. */
 export const besideSaving =
   (root: string): Passes =>
@@ -43,18 +37,18 @@ export const besideSaving =
     entry.command.type === 'guarded-mutation' &&
     entry.command.staysOutOf?.(root) === true;
 
-/** The tree is being written. */
-export const besidePlacing =
+/** What the install reads and writes is its own from start to end; a process finds it as it is. */
+export const besideInstall =
   (root: string): Passes =>
   (entry) =>
     entry.kind === 'child-admission' || besideSaving(root)(entry);
 
 /** What a running install script may have asked for: waiting for its install would never end. */
 export const besideScripts: Passes = (entry) =>
-  besideDownload(entry) ||
-  (entry.kind === 'command' &&
-    entry.command.type === 'terminal-install' &&
-    inPackageScript(entry.command.context?.env ?? {}));
+  entry.kind === 'child-admission' ||
+  entry.command.type === 'package-json-edit' ||
+  (entry.command.type === 'guarded-mutation' && entry.command.settledTree !== true) ||
+  (entry.command.type === 'terminal-install' && inPackageScript(entry.command.context?.env ?? {}));
 
 interface InstallPhase {
   /** Of the tree the processes started meanwhile find. */
@@ -137,8 +131,7 @@ export class InstallWindows {
       const next = this.queue.findIndex(window.phase.passes);
       if (next < 0) {
         for (const entry of this.queue)
-          if (entry.kind === 'command' && entry.command.type === 'guarded-mutation')
-            entry.command.waits?.();
+          if (entry.kind === 'command' && 'waits' in entry.command) entry.command.waits?.();
         break;
       }
       const [entry] = this.queue.splice(next, 1);

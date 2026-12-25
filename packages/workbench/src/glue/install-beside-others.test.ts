@@ -16,7 +16,7 @@ import { installBesideOthers } from './install-beside-others.ts';
 import { createInstallStampAuthority } from './install-stamp-authority.ts';
 import { createTestNpmPackageAcquisitionAuthority } from './npm-shell-command.test-fixture.ts';
 import { createNpmShellCommand } from './npm-shell-command.ts';
-import { createPackageMutationExecutor } from './package-mutation-executor.ts';
+import { createPackageMutationExecutor, staysOutOfInstall } from './package-mutation-executor.ts';
 
 const ROOT = '/project';
 const PROJECT = { projectId: 'app', root: ROOT, slug: ROOT, identity: installArtifactIdentity };
@@ -104,7 +104,10 @@ async function app(manifest: object = MANIFEST) {
       },
     }),
   };
-  const packages = createTestNpmPackageAcquisitionAuthority(deps, { stamps });
+  const packages = createTestNpmPackageAcquisitionAuthority(deps, {
+    stamps,
+    reset: async () => {},
+  });
   const mutations = createPackageMutationExecutor({
     packages,
     fs: owner,
@@ -136,7 +139,19 @@ async function app(manifest: object = MANIFEST) {
     mutations.guardedMutation([{ kind: 'write', path }], async () =>
       linkView(owner).writeFileSync(path, text(value)),
     );
+  /** A lock of this project, made by an install of its own; and a tree with something else in it. */
+  const locked = async () => {
+    const made = await app(manifest);
+    made.download.goOn();
+    made.placing.goOn();
+    await installed(made.npm('install'));
+    const lock = await made.vfs.readFileText(`${ROOT}/package-lock.json`);
+    fsSync.writeFileSync(`${ROOT}/package-lock.json`, text(lock));
+    fsSync.mkdirSync(`${ROOT}/node_modules/old`, { recursive: true });
+    return lock;
+  };
   return {
+    locked,
     ...{ vfs, fsSync, owner, stamps, packages, mutations, npm, write, answer, saving, project },
     download,
     placing,
@@ -167,46 +182,27 @@ const installed = async (install: ReturnType<Shell['run']>) => {
 };
 
 describe('beside an install, while it downloads', () => {
-  it('files are written, the tree’s and package.json too, and processes start', async () => {
-    const run = await app();
-    const install = run.npm('install');
-    await run.download.there;
-    await run.write(`${ROOT}/src/a.js`, 'a');
-    await run.write(`${ROOT}/package-lock.json`, '{}');
-    await run.write(`${ROOT}/package.json`, { ...MANIFEST, type: 'module' });
-    const child = run.packages.reserveChildAdmission(ROOT);
-    (await child).commit();
-    run.download.goOn();
-    run.placing.goOn();
-    await installed(install);
-    expect(await run.vfs.readFileText(`${ROOT}/src/a.js`)).toBe('a');
-  });
-
-  it('files are written one at a time, and the tree only after what has begun', async () => {
+  it('files are written and processes start, one at a time', async () => {
     const run = await app();
     const install = run.npm('install');
     await run.download.there;
     const slow = stop();
-    const seen: string[] = [];
-    const write = (path: string, work: () => Promise<void>) =>
-      run.mutations.guardedMutation([{ kind: 'write', path: `${ROOT}/${path}` }], async () => {
-        seen.push(path);
-        await work();
-        seen.push(`${path} is there`);
-      });
-    const first = write('a', slow.pass);
+    const first = run.mutations.guardedMutation(
+      [{ kind: 'write', path: `${ROOT}/src/a.js` }],
+      slow.pass,
+    );
     await slow.there;
-    const second = write('b', async () => {});
-    run.download.goOn();
-    void run.placing.there.then(() => seen.push('tree'));
-    await waits(Promise.race([second, run.placing.there]));
+    const second = run.write(`${ROOT}/src/b.js`, 'b');
+    const child = run.packages.reserveChildAdmission(ROOT);
+    await waits(Promise.race([second, child]));
     slow.goOn();
     await first;
+    await second;
+    (await child).commit();
+    run.download.goOn();
     run.placing.goOn();
     await installed(install);
-    await second;
-    expect(seen.slice(0, 2)).toEqual(['a', 'a is there']);
-    expect(seen.indexOf('tree')).toBeGreaterThan(1);
+    expect(await run.vfs.readFileText(`${ROOT}/src/b.js`)).toBe('b');
   });
 
   it('another install and a reset wait for the finished tree', async () => {
@@ -251,115 +247,85 @@ describe('beside an install, while it downloads', () => {
     expect(whole).toBe(true);
   });
 
-  it('a tree removed and begun anew is not taken for whole', async () => {
-    const run = await app();
-    run.fsSync.mkdirSync(`${ROOT}/node_modules/mine`, { recursive: true });
-    const install = run.npm('install');
-    await run.download.there;
-    const path = `${ROOT}/node_modules`;
-    await run.mutations.guardedMutation([{ kind: 'rm', path }], async () =>
-      run.owner.rmSync(path, { recursive: true }),
-    );
-    await run.write(`${ROOT}/src/a.js`, '');
-    run.owner.mkdirSync(path, {});
-    run.download.goOn();
-    run.placing.goOn();
-    await install;
-    await run.packages.quiesce();
-    // Whatever it says, a later open must not trust a mark revoked meanwhile.
-    expect(await run.status()).not.toBe('trusted');
-  });
-
   it.each([
-    ['install', { ms: '2.0.0' }],
-    ['install ms@2.0.0', { ms: '^2.0.0' }],
-  ])('npm %s keeps what was written to package.json meanwhile', async (line, dependencies) => {
-    const { dependencies: _none, ...bare } = MANIFEST;
-    const run = await app(line === 'install' ? MANIFEST : bare);
+    ['install', 'package.json', { name: 'mine' }],
+    ['install ms@2.0.0', 'package.json', { name: 'mine' }],
+    ['install', 'package-lock.json', { lockfileVersion: 3, packages: {} }],
+    ['ci', 'package-lock.json', { lockfileVersion: 3, packages: {} }],
+    ['ci', 'node_modules/mine', { mine: true }],
+  ])('npm %s: what is written to %s lands after it, whole', async (line, name, value) => {
+    const run = await app();
+    await run.locked();
     const install = run.npm(line);
     await run.download.there;
-    await run.write(`${ROOT}/package.json`, { ...(await run.manifest()), type: 'module' });
+    const path = `${ROOT}/${name}`;
+    const waited = run.write(path, value);
+    await waits(waited);
     run.download.goOn();
     run.placing.goOn();
     await installed(install);
-    expect(await run.manifest()).toMatchObject({ type: 'module', dependencies });
+    await waited;
+    expect(JSON.parse(await run.vfs.readFileText(path))).toEqual(value);
+    expect(await run.vfs.exists(INDEX)).toBe(true);
     await run.packages.quiesce();
-    // The tree was made of the text before.
-    expect(await run.status()).not.toBe('trusted');
+    if (name === 'package.json') expect(await run.status()).not.toBe('trusted');
   });
 
-  it.each([
-    ['node_modules removed', [{ kind: 'rm', path: `${ROOT}/node_modules` }], 'node_modules'],
-    ['the project renamed', [{ kind: 'rename', sourcePath: ROOT, targetPath: '/moved' }], ''],
-  ] as const)('%s: code 1, the reason, no half-made tree', async (_name, intents, gone) => {
-    const run = await app();
-    run.fsSync.mkdirSync(`${ROOT}/node_modules/mine`, { recursive: true });
-    const install = run.npm('install');
-    await run.download.there;
-    await run.mutations.guardedMutation(intents, async () => {
-      const [intent] = intents;
-      if (intent.kind === 'rm') run.owner.rmSync(intent.path, { recursive: true });
-      else run.owner.renameSync(intent.sourcePath, intent.targetPath);
-    });
-    run.download.goOn();
-    run.placing.goOn();
-    const result = await install;
-    expect(result.exitCode).toBe(1);
-    expect(result.stderr).toContain(
-      `ENOENT: ${ROOT}${gone && `/${gone}`} was moved or removed during the install`,
-    );
-    expect(await run.vfs.exists(`${ROOT}/node_modules`)).toBe(false);
-    await run.packages.quiesce();
-    expect(await run.status()).not.toBe('trusted');
-  });
-
-  it.each(['install', 'install ms@2.0.0'])(
-    'npm %s: another project begun at its place is left alone',
+  it.each(['install', 'install ms@2.0.0', 'ci'])(
+    'npm %s: the project renamed meanwhile goes with its whole tree, one begun at its place is left alone',
     async (line) => {
       const run = await app();
+      await run.locked();
       const install = run.npm(line);
       await run.download.there;
-      await run.mutations.guardedMutation(
-        [{ kind: 'rename', sourcePath: ROOT, targetPath: '/old' }],
-        async () => run.owner.renameSync(ROOT, '/old'),
+      const intent = { kind: 'rename', sourcePath: ROOT, targetPath: '/old' } as const;
+      const renamed = run.mutations.guardedMutation([intent], async () =>
+        run.owner.renameSync(ROOT, '/old'),
       );
-      await run.mutations.guardedMutation([{ kind: 'mkdir', path: ROOT }], async () =>
+      const made = run.mutations.guardedMutation([{ kind: 'mkdir', path: ROOT }], async () =>
         run.owner.mkdirSync(ROOT, {}),
       );
-      await run.write(`${ROOT}/package.json`, { name: 'new' });
-      await run.write(`${ROOT}/package-lock.json`, 'mine');
+      const manifest = { name: 'new', dependencies: { ms: '2.0.0' } };
+      const written = run.write(`${ROOT}/package.json`, manifest);
       run.download.goOn();
       run.placing.goOn();
-      const result = await install;
-      expect(result.exitCode).toBe(1);
-      expect(result.stderr).toContain(`ENOENT: ${ROOT} was moved or removed during the install`);
+      await installed(install);
+      await Promise.all([renamed, made, written]);
       await run.packages.quiesce();
-      expect(await run.manifest()).toEqual({ name: 'new' });
-      expect(await run.vfs.readFileText(`${ROOT}/package-lock.json`)).toBe('mine');
+      expect(await run.manifest()).toEqual(manifest);
       expect(await run.vfs.exists(`${ROOT}/node_modules`)).toBe(false);
+      expect(await run.vfs.exists('/old/node_modules/ms/index.js')).toBe(true);
+      expect(await run.status()).not.toBe('trusted');
     },
   );
 
-  it.each(['cancelled', 'refused by the registry'])(
+  it.each(['cancelled', 'cancelled twice', 'refused by the registry'])(
     '%s: the tree is as it was, and what waited goes on',
     async (how) => {
       const run = await app();
       const cancel = new AbortController();
       const install = run.npm('install', { signal: cancel.signal });
       await run.download.there;
-      const waited = run.mutations.reset({ root: ROOT }, async () => ({ status: 'noop' }));
-      if (how === 'cancelled') cancel.abort(new Error('^C'));
-      else run.answer.tarball = () => new Response('no', { status: 404 });
-      run.download.goOn();
+      run.fsSync.mkdirSync(`${ROOT}/node_modules`, {});
+      const reset = run.mutations.reset({ root: ROOT }, async () => ({ status: 'noop' }));
+      const written = run.write(`${ROOT}/node_modules/mine`, 'mine');
+      await waits(Promise.race([reset, written]));
+      // The registry never answers one that is stopped.
+      if (how.startsWith('cancelled')) cancel.abort(new Error('^C'));
+      if (how === 'cancelled twice') cancel.abort(new Error('^C again'));
+      if (how === 'refused by the registry') {
+        run.answer.tarball = () => new Response('no', { status: 404 });
+        run.download.goOn();
+      }
       expect((await install).exitCode).not.toBe(0);
-      await waited;
+      await Promise.all([reset, written]);
       expect(await run.vfs.exists(`${ROOT}/node_modules/ms`)).toBe(false);
-      await run.write(`${ROOT}/package.json`, MANIFEST);
+      expect(await run.vfs.readFileText(`${ROOT}/node_modules/mine`)).toBe('mine');
     },
   );
 });
 
-describe('beside an install, while it writes its tree', () => {
+describe('beside an install', () => {
   const at = (path: string) => (path.startsWith('/') ? path : `${ROOT}/${path}`);
   const one = (kind: 'write' | 'rm' | 'mkdir', path: string): VfsMutationIntent => ({
     kind,
@@ -370,7 +336,7 @@ describe('beside an install, while it writes its tree', () => {
     sourcePath: at(from),
     targetPath: at(to),
   });
-  it.each<[boolean, string, VfsMutationIntent]>([
+  const intents: [boolean, string, VfsMutationIntent][] = [
     [true, 'a file of the project', one('write', 'src/a.js')],
     [true, 'the manifest of a workspace package', one('write', 'packages/a/package.json')],
     [true, 'the tree of a workspace package', one('write', 'packages/a/node_modules/x/i.js')],
@@ -392,7 +358,12 @@ describe('beside an install, while it writes its tree', () => {
     [false, 'package.json through a link', one('write', 'manifest')],
     [false, 'a package not there yet, through a link', one('write', 'soon/x.js')],
     [false, 'the file the lock is a link to', one('write', '/shared/lock.json')],
-  ])('passes=%s: %s', async (passing, _name, intent) => {
+  ];
+  it.each(
+    (['download', 'placing'] as const).flatMap((part) =>
+      intents.map(([passing, name, intent]) => [part, passing, name, intent] as const),
+    ),
+  )('%s, passes=%s: %s', async (part, passing, _name, intent) => {
     const run = await app();
     const { fsSync } = run;
     fsSync.mkdirSync(`${ROOT}/node_modules/mine`, { recursive: true });
@@ -407,8 +378,8 @@ describe('beside an install, while it writes its tree', () => {
     const install = run.npm('install');
     await run.download.there;
     run.fsSync.symlinkSync('/shared/lock.json', `${ROOT}/package-lock.json`);
-    run.download.goOn();
-    await run.placing.there;
+    if (part === 'placing') run.download.goOn();
+    await run[part].there;
     let ran = false;
     const asked = run.mutations.guardedMutation([intent], async () => {
       ran = true;
@@ -419,9 +390,22 @@ describe('beside an install, while it writes its tree', () => {
     if (passing) await asked;
     else await waits(asked);
     expect(ran).toBe(passing);
+    run.download.goOn();
     run.placing.goOn();
     await installed(install);
     await asked;
+  });
+
+  it('a parent of the project counts as the project, by a link too', () => {
+    const { fsSync } = createMemoryFs();
+    fsSync.mkdirSync('/work/team/app', { recursive: true });
+    fsSync.symlinkSync('/work', '/short');
+    const out = (path: string, root = '/work/team/app') =>
+      staysOutOfInstall(fsSync, [{ kind: 'rename', sourcePath: path, targetPath: '/moved' }], root);
+    for (const path of ['/work/team', '/work', '/short/team']) expect(out(path), path).toBe(false);
+    expect(out('/work/team', '/short/team/app')).toBe(false);
+    expect(out('/work/team/other')).toBe(true);
+    expect(out('/work/tea')).toBe(true);
   });
 
   it('the lock is a link the owner cannot follow: what may be its file waits', async () => {
@@ -440,14 +424,20 @@ describe('beside an install, while it writes its tree', () => {
     expect(await run.vfs.readFileText(`${ROOT}/src/lock.json`)).toBe('mine');
   });
 
-  it.each(['a program', 'the page'])(
-    'what %s writes to the tree waits alone: other writes and reads go on',
-    async (whose) => {
+  it.each([
+    ['a program', 'download'],
+    ['a program', 'placing'],
+    ['the page', 'download'],
+    ['the page', 'placing'],
+    ['an import', 'download'],
+  ] as const)(
+    'what %s writes to the tree in %s waits alone: other writes and reads go on',
+    async (whose, part) => {
       const run = await app();
       const project = run.project();
       const install = run.npm('install');
-      run.download.goOn();
-      await run.placing.there;
+      if (part === 'placing') run.download.goOn();
+      await run[part].there;
       const path = `${ROOT}/package.json`;
       const data = new TextEncoder().encode(JSON.stringify({ ...MANIFEST, type: 'module' }));
       const waited =
@@ -457,15 +447,23 @@ describe('beside an install, while it writes its tree', () => {
                 run.owner.writeFileSync(path, data),
               ),
             )
-          : Promise.resolve(
-              project.handleFrame({
-                type: 'rifty:owner-vfs-commit',
-                request: {
-                  ...{ kind: 'write', operationId: 'save', path, data },
-                  expectedVersion: run.owner.versionOf(path),
+          : whose === 'an import'
+            ? project.recoverableProjectReplace(
+                () => {},
+                () => {
+                  run.owner.writeFileSync(path, data);
+                  return { status: 'committed', value: undefined };
                 },
-              }),
-            );
+              )
+            : Promise.resolve(
+                project.handleFrame({
+                  type: 'rifty:owner-vfs-commit',
+                  request: {
+                    ...{ kind: 'write', operationId: 'save', path, data },
+                    expectedVersion: run.owner.versionOf(path),
+                  },
+                }),
+              );
       await waits(waited);
       // The page is told of what the install has written.
       await project.publicationBarrier();
@@ -473,8 +471,13 @@ describe('beside an install, while it writes its tree', () => {
       await project.mutationGuard([{ kind: 'write', path: own }], () =>
         run.owner.writeFileSync(own, data),
       );
-      expect(await project.readConsistent(() => run.owner.existsSync(own))).toBe(true);
+      const read = () => [run.owner.existsSync(own), run.owner.readFileBytesSync(path)];
+      expect(await project.readConsistent(read)).toEqual([
+        true,
+        new TextEncoder().encode(JSON.stringify(MANIFEST)),
+      ]);
       await waits(waited);
+      run.download.goOn();
       run.placing.goOn();
       await installed(install);
       await waited;
@@ -482,6 +485,93 @@ describe('beside an install, while it writes its tree', () => {
       await project.close();
     },
   );
+
+  it.each(['download', 'placing'] as const)(
+    'a save of the page and writes of a program that waited in %s land one after another',
+    async (part) => {
+      const run = await app();
+      const project = run.project();
+      const install = run.npm('install');
+      if (part === 'placing') run.download.goOn();
+      await run[part].there;
+      const path = `${ROOT}/package.json`;
+      const data = new TextEncoder().encode('{"name":"saved"}');
+      const request = { kind: 'write', operationId: 'save', path, data } as const;
+      const expectedVersion = run.owner.versionOf(path);
+      const saving = Promise.resolve(
+        project.handleFrame({
+          type: 'rifty:owner-vfs-commit',
+          request: { ...request, expectedVersion },
+        }),
+      );
+      await waits(saving);
+      const writes = ['a', 'b', 'c'].map((name) => {
+        const own = `${ROOT}/node_modules/${name}`;
+        return Promise.resolve(
+          project.mutationGuard([{ kind: 'write', path: own }], () =>
+            run.owner.writeFileSync(own, data),
+          ),
+        );
+      });
+      const all = Promise.all([saving, ...writes]);
+      await waits(all);
+      run.download.goOn();
+      run.placing.goOn();
+      await installed(install);
+      await all;
+      await project.publicationBarrier();
+      expect(await run.manifest()).toEqual({ name: 'saved' });
+      expect(await run.vfs.exists(`${ROOT}/node_modules/c`)).toBe(true);
+      await project.close();
+    },
+  );
+
+  it.each([0, 1, 2, 4, 8])(
+    'without an install: a save of the page, then a write of a program %i microtasks later',
+    async (later) => {
+      const run = await app();
+      const project = run.project();
+      const data = new TextEncoder().encode('mine');
+      const [saved, written] = [`${ROOT}/src/a.js`, `${ROOT}/src/b.js`];
+      const request = { kind: 'write', operationId: 'save', path: saved, data } as const;
+      const saving = project.handleFrame({
+        type: 'rifty:owner-vfs-commit',
+        request: { ...request, expectedVersion: null },
+      });
+      for (let turn = 0; turn < later; turn += 1) await null;
+      await project.mutationGuard([{ kind: 'write', path: written }], () =>
+        run.owner.writeFileSync(written, data),
+      );
+      await saving;
+      await project.publicationBarrier();
+      await project.close();
+    },
+  );
+
+  it('a project closed in the turn of a save that waits: the save is done first', async () => {
+    const run = await app();
+    const project = run.project();
+    const install = run.npm('install');
+    await run.download.there;
+    const path = `${ROOT}/package.json`;
+    const data = new TextEncoder().encode('{"name":"saved"}');
+    const seen: string[] = [];
+    const request = { kind: 'write', operationId: 'save', path, data } as const;
+    const saving = Promise.resolve(
+      project.handleFrame({
+        type: 'rifty:owner-vfs-commit',
+        request: { ...request, expectedVersion: run.owner.versionOf(path) },
+      }),
+    ).then(() => seen.push('saved'));
+    const closing = project.close().then(() => seen.push('closed'));
+    await waits(Promise.race([saving, closing]));
+    run.download.goOn();
+    run.placing.goOn();
+    await installed(install);
+    await Promise.all([saving, closing]);
+    expect(seen).toEqual(['saved', 'closed']);
+    expect(await run.manifest()).toEqual({ name: 'saved' });
+  });
 
   it('cancelled: what waited goes on, and the tree is not taken for whole', async () => {
     const run = await app();
@@ -563,14 +653,8 @@ describe('beside an install, while it writes its tree', () => {
   });
 
   it('npm ci: files are written all along, package.json and the lock wait for the tree', async () => {
-    const made = await app();
-    made.download.goOn();
-    made.placing.goOn();
-    await installed(made.npm('install'));
-    const lock = await made.vfs.readFileText(`${ROOT}/package-lock.json`);
     const run = await app();
-    run.fsSync.writeFileSync(`${ROOT}/package-lock.json`, new TextEncoder().encode(lock));
-    run.fsSync.mkdirSync(`${ROOT}/node_modules/old`, { recursive: true });
+    const lock = await run.locked();
     const install = run.npm('ci');
     await run.download.there;
     await run.write(`${ROOT}/src/a.js`, 'a');
@@ -598,7 +682,7 @@ describe('beside an install, while it writes its tree', () => {
     };
     await installBesideOthers(
       async (options) => {
-        await options.beforePlacing?.();
+        options.beforeLink?.();
         await options.scripts?.during?.(undefined as never, async () => {});
         return result;
       },

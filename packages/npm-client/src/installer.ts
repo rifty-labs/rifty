@@ -136,11 +136,6 @@ export interface InstallOptions {
    * (ADR-0261); standalone clients may omit it.
    */
   assertPortablePaths?: (paths: readonly string[]) => void;
-  /**
-   * Awaited once every package is fetched, before the installer reads `node_modules` again and writes
-   * it: until then other programs may change the project (npm holds nobody either).
-   */
-  beforePlacing?: () => Promise<void>;
   /** Whether no program runs beside now: the thread is given up less often. Absent: one may. */
   isAlone?: () => boolean;
   /**
@@ -453,8 +448,6 @@ export async function install(
   const preparedPackages = preflightPackageInstallPaths(packages);
   opts.assertPortablePaths?.(packageLinkTargets(opts.cwd, preparedPackages));
   const currentBinSources = installPackageBinSources(preparedPackages, shadowPlan);
-  await opts.beforePlacing?.();
-  throwIfAborted(opts.signal);
   const bins = await settlePackageBins(
     replacesTree ? null : opts.vfs,
     opts.cwd,

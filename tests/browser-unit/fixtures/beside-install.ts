@@ -8,6 +8,15 @@ import {
   concat,
 } from '../../../packages/npm-client/src/_test-fixtures/tar-builder.ts';
 
+/** Writes where a tool keeps its cache, `argv[2]`, and says when it began and ended. */
+const cache = `
+const fs = require('fs');
+fs.writeFileSync('began.txt', '');
+fs.mkdirSync('node_modules/.vite', { recursive: true });
+fs.writeFileSync('node_modules/.vite/' + process.argv[2], 'cached');
+console.log('cached');
+`;
+
 /** A server that answers itself, and a file written after each answer; `own`: it installs too.
  * `say`: a dot for each round. */
 const program = `
@@ -33,6 +42,25 @@ const server = http.createServer((_request, response) => response.end('ok')).lis
 export const FILES = {
   'package.json': JSON.stringify({ name: 'app', dependencies: { ms: '2.0.0' } }),
   'server.cjs': program,
+  'cache.cjs': cache,
+  /** Stops its npm, and stops it again; before that a program waits for that npm. */
+  'stopped.cjs': `
+const fs = require('fs'), cp = require('child_process');
+const npm = cp.spawn('npm', ['install'], { stdio: 'ignore' });
+npm.on('exit', (code, signal) => console.log(code !== 0 || signal !== null ? 'npm stopped' : 'npm installed'));
+setTimeout(() => {
+  cp.exec('node cache.cjs waited', (error, stdout) => console.log('waited:', error ? 'failed' : stdout.trim()));
+  const look = () => {
+    if (!fs.existsSync('began.txt')) return setTimeout(look, 10);
+    setTimeout(() => {
+      console.log(fs.existsSync('node_modules/.vite/waited') ? 'written meanwhile' : 'it waits');
+      npm.kill('SIGTERM');
+      npm.kill('SIGKILL');
+    }, 300);
+  };
+  look();
+}, 1500);
+`,
 };
 
 const TARBALL = 'https://registry.npmjs.org/ms/-/ms-2.0.0.tgz';
@@ -107,8 +135,15 @@ cp.exec('npm install', ended);
 
 /** `many`: so many files that placing them takes a while. */
 export async function publishMany(page: Page, count = 12_000): Promise<void> {
-  const manifest = { name: 'many', version: '1.0.0' };
-  const files = [['package.json', JSON.stringify(manifest)]];
+  // Its script starts a program that writes into the tree other writers wait for.
+  const child = "require('fs').writeFileSync('../from-script.txt', 'from a script')";
+  const scripts = { postinstall: 'node script.cjs' };
+  const manifest = { name: 'many', version: '1.0.0', scripts };
+  const files = [
+    ['package.json', JSON.stringify(manifest)],
+    ['script.cjs', "require('child_process').execFileSync('node', ['child.cjs']);"],
+    ['child.cjs', child],
+  ];
   for (let n = 0; n < count; n += 1) files.push([`f${n}.js`, `module.exports = ${n};`]);
   const entries = files.flatMap(([name, text]) => {
     const data = new TextEncoder().encode(text);

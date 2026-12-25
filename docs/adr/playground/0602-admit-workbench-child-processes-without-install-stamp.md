@@ -35,4 +35,4 @@ Audit of the readiness gate showed it guarded only two user-visible invariants (
 
 ## Corrections (active)
 
-2026-12-24 — clause 2: behind a terminal or program `npm install` a process start no longer waits, as in Node: it finds the tree as it is (ADR-0309, Corrections). Behind an open’s install it still does.
+2026-12-24 — clause 2: behind a terminal or program `npm install` a process start no longer waits, as in Node: it finds the tree as it is (ADR-0309, Corrections). It still does while the finished tree is saved, and behind an open’s install.

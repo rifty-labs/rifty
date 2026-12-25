@@ -375,28 +375,21 @@ export function createWorkbenchProjectVfs(
       return options.packageMutations.guardedMutation(intents, mutate, start, admission?.leave);
     },
     reset(target, prepare) {
-      return options.packageMutations.reset(target, async () => {
+      const start: typeof prepare = async () => {
+        admission?.enter();
         if (fatalError !== null) throw fatalError;
         const plan = await prepare();
         if (fatalError !== null) throw fatalError;
         if (plan.status === 'noop') return plan;
-        if (plan.resetDependencyTree) {
-          return {
-            ...plan,
-            mutate: async (resetDependencyTree) => {
-              if (fatalError !== null) throw fatalError;
-              await plan.mutate(resetDependencyTree);
-            },
-          };
-        }
         return {
           ...plan,
-          mutate: async () => {
+          mutate: async (resetDependencyTree) => {
             if (fatalError !== null) throw fatalError;
-            await plan.mutate();
+            await plan.mutate(resetDependencyTree);
           },
         };
-      });
+      };
+      return options.packageMutations.reset(target, start, admission?.leave);
     },
   });
   const activePackageMutations = queueOf();
@@ -520,7 +513,7 @@ export function createWorkbenchProjectVfs(
         armed = true;
       };
       try {
-        await activePackageMutations.reset({ root: projectRoot }, async () => {
+        await queueOf(admission).reset({ root: projectRoot }, async () => {
           await prepare(armPointOfNoReturn);
           armPointOfNoReturn();
           return {
@@ -597,10 +590,14 @@ export function createWorkbenchProjectVfs(
   const handleCommit = async (
     frame: Extract<PageProjectVfsFrame, { readonly type: 'rifty:owner-vfs-commit' }>,
   ): Promise<void> => {
-    const admission = await startPublicationAdmission();
     let publicationFailure: Error | null = null;
     const completed = deferred<void>();
+    // Before the first wait: a `close` in this turn waits for it too.
     const task = track(completed.promise);
+    const admission = await startPublicationAdmission().catch((error) => {
+      completed.resolve();
+      throw error;
+    });
     try {
       handleOwnerVfsCommitRequest({
         message: frame,
@@ -608,22 +605,30 @@ export function createWorkbenchProjectVfs(
           options.authority.admitHostCommit(
             request,
             async (candidate, apply) => {
-              const priorTreeRevision = options.authority.treeRevision;
               let applied: HostCommitAck | null = null;
               try {
-                applied = await applyPackageAwareHostCommit(
+                return await applyPackageAwareHostCommit(
                   {
                     validateHostCommit: (request) => options.authority.validateHostCommit(request),
-                    applyHostCommit: apply,
+                    // Published in its place in the queue: the next write moves the revision on.
+                    applyHostCommit: async (request) => {
+                      const priorTreeRevision = options.authority.treeRevision;
+                      applied = apply(request);
+                      await recordAppliedMutation('file', priorTreeRevision, [
+                        hostCommitMutationIntent(candidate),
+                      ]);
+                      try {
+                        rawPublishCurrent();
+                      } catch (error) {
+                        publicationFailure = errorFrom(error);
+                      }
+                      return applied;
+                    },
                   },
                   queueOf(admission),
                   projectRoot,
                   candidate,
                 );
-                await recordAppliedMutation('file', priorTreeRevision, [
-                  hostCommitMutationIntent(candidate),
-                ]);
-                return applied;
               } catch (error) {
                 if (applied !== null) {
                   throw new VfsCommitAppliedError(applied, errorFrom(error));
@@ -632,12 +637,7 @@ export function createWorkbenchProjectVfs(
               }
             },
             () => {
-              try {
-                rawPublishCurrent();
-              } catch (error) {
-                publicationFailure = errorFrom(error);
-                throw error;
-              }
+              if (publicationFailure !== null) throw publicationFailure;
             },
           ),
         send: (terminal) => {

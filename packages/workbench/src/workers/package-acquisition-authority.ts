@@ -57,8 +57,7 @@ import {
   type CommandQueueEntry,
   InstallWindows,
   type QueueEntry,
-  besideDownload,
-  besidePlacing,
+  besideInstall,
   besideSaving,
   besideScripts,
 } from './install-window.ts';
@@ -455,17 +454,15 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
     }
   }
 
-  /** As beside npm, other programs go on; what they do in the tree waits while it is written. */
+  /** As beside npm, other programs go on; what they change in the tree waits. */
   async #duringInstall<T>(
     root: string,
     plan: ShadowSubstitutionPlan,
-    work: (beforePlacing: () => Promise<void>) => Promise<T>,
+    work: () => Promise<T>,
   ): Promise<T> {
-    const leave = await this.#windows.enter(root, { plan, passes: besideDownload });
+    const leave = await this.#windows.enter(root, { plan, passes: besideInstall(root) });
     try {
-      return await work(async () => {
-        await this.#windows.enter(root, { plan, passes: besidePlacing(root) });
-      });
+      return await work();
     } finally {
       await leave();
     }
@@ -1236,7 +1233,7 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
           // A project that opens waits for its packages, and so does what starts with it.
           request.type === 'terminal-install'
             ? this.#duringInstall(rootKey, priorPlan, work)
-            : work(async () => {}),
+            : work(),
         duringScripts: (plan, work) => this.#duringScripts(rootKey, plan, work),
         revokeClaims: (roots) =>
           this.#applyMutationTransitions(roots.map((root) => ({ mode: 'revoke', root }))),

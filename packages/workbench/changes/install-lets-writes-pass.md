@@ -1,2 +1,3 @@
-- A project’s programs go on while `npm install` runs, as beside npm: files are written, timers fire, servers answer, processes start. While the tree is written only what touches that directory’s `package.json`, `package-lock.json` and `node_modules` waits.
-- `package.json` edited during an install’s download keeps the edit; a project or `node_modules` moved, removed or replaced by another meanwhile ends the install with `ENOENT`, code 1, nothing written.
+- A project’s programs go on while `npm install` runs, as beside npm: files are written, timers fire, servers answer, processes start. As before, a program that writes to that directory’s `package.json`, `package-lock.json` or `node_modules` (`node_modules/.vite` and `.cache` too) stands still until the install ends; now it stands alone.
+- An archive imported while an install runs its packages’ scripts no longer stops both.
+- A page’s save followed at once by a program’s write no longer ends the project with “Project VFS journal ended at …”.

@@ -14,7 +14,7 @@ code: [packages/kernel/src/ipc/sab-ring.ts, packages/runtime-js/src/builtins/fs-
 - Chromium, Workbench: a program lists `node_modules/many` while 40 000 files are placed there, names `f0.js`…
   `Uncaught RingPayloadTooLargeError: SAB ring payload (1351731 bytes) exceeds capacity (1048576 bytes)`, exit code 1.
   Listings of up to 13 248 names came through.
-- The error has no `code` a program could handle, and names nothing the user did.
+- The error's `code` is `ERINGPAYLOAD`, unknown to Node; it names nothing the user did.
 
 ## Question
 

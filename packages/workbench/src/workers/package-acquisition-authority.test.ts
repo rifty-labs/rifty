@@ -2521,8 +2521,7 @@ describe('package-acquisition authority', () => {
             await vfs.writeFile(`${root}/package.json`, PACKAGE_JSON);
             await vfs.writeFile(`${root}/node_modules/vite/package.json`, '{}\n');
             if (root === ROOT)
-              await execution.duringInstall(async (beforePlacing) => {
-                await beforePlacing();
+              await execution.duringInstall(async () => {
                 await placed(authority);
                 await execution.duringScripts(esbuildShadowPlan(), () =>
                   scripts(authority, execution),
@@ -2671,7 +2670,7 @@ describe('package-acquisition authority', () => {
     ['terminal-install', true],
     ['ensure', false],
   ] as const)(
-    'a process started while %s downloads: at once=%s, over the substitutes of the tree there',
+    'a process started beside %s: at once=%s, over the substitutes of the tree there',
     async (type, atOnce) => {
       const vfs = await seededVfs();
       await writeInstalledTree(vfs);
@@ -2681,9 +2680,7 @@ describe('package-acquisition authority', () => {
         stamps: createInstallStampAuthority({ vfs }),
         adapter: adapterWith({
           install: (_request, execution) =>
-            execution.duringInstall(async (beforePlacing) => {
-              await beside();
-              await beforePlacing();
+            execution.duringInstall(async () => {
               await beside();
               return {
                 ...packageInstall(installResult('registry'), PACKAGE_JSON),
@@ -2721,7 +2718,7 @@ describe('package-acquisition authority', () => {
       );
       await Promise.all(later);
       const before = [`${ROOT}/node_modules/esbuild-wasm`];
-      expect(bound).toEqual(atOnce ? [before, before] : ['waits', 'waits']);
+      expect(bound).toEqual([atOnce ? before : 'waits']);
     },
   );
 

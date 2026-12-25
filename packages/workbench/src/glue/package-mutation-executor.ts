@@ -42,7 +42,12 @@ export interface PackageMutationExecutor {
     /** Told that a running install keeps it waiting; `preflight` ends that. */
     waits?: () => void,
   ): Promise<T>;
-  reset(target: PackageMutationTarget, prepare: PackageResetPreparation): Promise<void>;
+  reset(
+    target: PackageMutationTarget,
+    prepare: PackageResetPreparation,
+    /** As of `guardedMutation`; `prepare` ends that. */
+    waits?: () => void,
+  ): Promise<void>;
   packageJsonEdit<T>(
     target: PackageMutationTarget,
     mutate: () => Promise<T>,
@@ -143,11 +148,12 @@ export function createPackageMutationExecutor(
           },
         });
       }, 'guarded package mutation did not settle'),
-    reset: (target, prepare) =>
+    reset: (target, prepare, waits) =>
       options.packages.dispatch({
         type: 'reset',
         target,
         prepare,
+        ...(waits ? { waits } : {}),
         resolveTransitions: () => transitions([{ kind: 'rm', path: target.root }]),
       }),
     packageJsonEdit: <T>(
@@ -591,7 +597,7 @@ export function hostCommitTouchesPath(request: HostCommitRequest, path: string):
 
 export interface PackageAwareHostCommitAuthority {
   validateHostCommit(request: HostCommitRequest): void;
-  applyHostCommit(request: HostCommitRequest): HostCommitAck;
+  applyHostCommit(request: HostCommitRequest): HostCommitAck | Promise<HostCommitAck>;
 }
 
 /** Synchronous preflight preserves exact CAS errors before stamp transition. */
