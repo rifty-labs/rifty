@@ -1,4 +1,5 @@
 import { Buffer, deferPool, deferTask, unpooledCopy } from '@riftydev/io';
+import { bindFrame } from '@riftydev/io/internal';
 import type { KernelStdioInputReader, TtyMode } from '@riftydev/kernel';
 import { NotImplementedError } from '@riftydev/vfs/internal';
 import { ref as refEventLoop, unref as unrefEventLoop } from '../internal/event-loop-keepalive.ts';
@@ -482,7 +483,8 @@ export function installInputStream(
     },
   } as ConstructorParameters<typeof Duplex>[0]);
   let delivering = false;
-  handle.sink = (chunk, error) => {
+  // In no request's async context, whoever resumes it: the process made it.
+  handle.sink = bindFrame<NonNullable<InputHandle['sink']>>((chunk, error) => {
     if (error) input.destroy(error);
     else if (chunk === null) {
       input.push(null);
@@ -495,7 +497,7 @@ export function installInputStream(
         delivering = false;
       }
     }
-  };
+  });
   stopStdinOnPause(
     input,
     target.nextTick,

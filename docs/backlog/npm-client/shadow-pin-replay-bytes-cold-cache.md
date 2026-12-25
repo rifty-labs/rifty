@@ -7,7 +7,7 @@ why: After a frozen v5 snapshot on a cold shared cache, install over a lock with
 user_story: As an editor developer using a frozen prepared Vite snapshot, I want `npm install` (or adding a package) to either succeed or tell me what to do; today it fails with EBROKENLOCK naming the substitute; from the terminal only a lockless re-resolve (versions may change) is open.
 sources: [PR-388, docs/adr/toolchain-build/0586-gate-lanes-install-from-committed-lockfiles-no-stored-registry-answers.md, docs/adr/distribution/0547-frozen-prepared-dependency-snapshots.md, docs/adr/playground/0346-baked-dependency-snapshots-carry-replay-tarball-cache.md, docs/adr/npm-client/0361-lock-replay-admits-the-attested-recipe-pin-request-admission-unchanged.md, docs/backlog/playground/snapshot-carries-substituted-bytes-twice.md]
 code:
-  - packages/npm-client/src/installer-walk.ts
+  - packages/npm-client/src/install-packages.ts
   - packages/npm-client/src/internal/shadow/substitution.ts
   - packages/workbench/src/workers/no-coi-frozen-install.contract.test.ts
   - packages/workbench/src/workers/no-coi-frozen-vite-install.contract.test.ts
@@ -19,7 +19,7 @@ code:
 Observed 2026-11-23 (PR #388 cross-review, carrier
 `packages/workbench/src/workers/no-coi-frozen-install.contract.test.ts`):
 a lock pin whose acquisition is a shadow substitution
-(`acquisition.kind === 'registry'`, `installer-walk.ts` →
+(`acquisition.kind === 'registry'`, `install-packages.ts` →
 `readRegistryShadowReplayCache`) reads its bytes only from the shared tarball
 cache (`internal/shadow/substitution.ts`, `missingShadowReplayBytes`).
 Replay snapshots carry exactly those bytes; frozen v5 omits them by design.

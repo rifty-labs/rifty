@@ -176,16 +176,17 @@ bin that never yields (`while (true) {}`) blocks the 10 s limit too: set your ow
 
 Cache headers for the Worker's files, bundled or copied from the Workbench `dist/assets/`:
 a name with a content hash → `Cache-Control: public, max-age=31536000, immutable`; a name
-without one (the copied `no-coi-toolchain-worker.js`, `quickjs.wasm`, `node-crypto.wasm`, `zlib.wasm`) → `no-cache`, or an
+without one (the copied `no-coi-toolchain-worker.js`, `quickjs.wasm`, `node-crypto.wasm`, `zlib.wasm`, `node-glob.js`) → `no-cache`, or an
 upgrade keeps the old file. Vite hashes every name, the entry's too. A host that revalidates
 the hashed files as well makes each child process wait for one more round trip.
 
 ### Files read on first use
 
-Two files are read by the first call that needs them, from beside the Worker's own:
-`zlib.wasm` (26 KB gzipped, the first compression) and `node-crypto.wasm` (0.7 MB gzipped, the first
-`node:crypto` key, signature, cipher or password hash). Vite's and webpack's builds emit them there. Another bundler: copy
-every `.wasm` of `@riftydev/runtime-js/dist` there, or set `globalThis.__RIFTY_ASSETS_URL` in the
+Three files are read by the first call that needs them, from beside the Worker's own:
+`zlib.wasm` (26 KB gzipped, the first compression), `node-crypto.wasm` (0.7 MB gzipped, the first
+`node:crypto` key, signature, cipher or password hash) and `node-glob.js` (15 KB gzipped, the first `fs.glob` or
+`path.matchesGlob`). Vite's and webpack's builds emit them there. Another bundler: copy
+them from `@riftydev/runtime-js/dist`, or set `globalThis.__RIFTY_ASSETS_URL` in the
 Worker to the absolute URL of the directory that has them (another origin: with CORS headers). The dev servers of Vite 5 and 7 (8 does) do not
 serve them beside a pre-bundled Worker; name their directory in the Worker's file (the build is not
 affected):
@@ -514,6 +515,13 @@ Use separate storage for client installations and snapshots. Original npm mode
 rejects `toolchain.install` (npm-client). Before mounting, the Worker refuses a
 sandbox with any client install stamp because `npm ci` could partially erase a protected tree.
 
+`npmImageMode: 'fallback'` in `toolchain` keeps the default client, its installs and its
+substitutions, and lets the original npm answer only the commands the client does not have
+(`npm ls`, `npm view`, `npm config`, `npm create` …). The first of them fetches the image, not
+the first project command. Programs of the sandbox find the same `npm` on PATH, installs
+included. `npm update`, `dedupe`, `prune`, `rebuild`, `link` and `audit fix` are refused by name
+(ADR-0650).
+
 ### Registry connection for default shell installs
 
 Set `toolchain.registryOrigin` beside `registryUrl` to route guest
@@ -528,7 +536,7 @@ Set `toolchain: { workerUrl, registryUrl }` when creating the sandbox to allow
 project/agent `npm install [<pkg>…]`. The captured endpoint survives restart;
 `toolchain.registryConnected` is a readonly configuration fact, not a probe.
 The command uses the same installer/claims/activation as host toolchain.install.
-It needs the opened project's package.json; registry semver/tag specs and
+Given packages, it makes a package.json that is not there; registry semver/tag specs and
 `-D`/`--save-dev`, `-E`/`--save-exact`, `-S`/`--save`, `--prefer-online` are supported.
 Manifest/lock dependency maps save resolved npm ranges; failed acquisition restores
 our manifest edit. Concurrent edits remain intact and cannot certify an install.
@@ -536,8 +544,10 @@ our manifest edit. Concurrent edits remain intact and cannot certify an install.
 Omitting the connection is valid: shell install fails before install writes/fetch
 with `sandboxErrorKind(outcome.error) === 'registry-missing'`. Existing dependencies
 remain usable. Per-call host `install({ registryUrl })` does not connect later shell
-calls. Install shares command busy/Stop and project readonly policy; no queue.
-Unsupported specs, flags and lifecycle scripts retain their existing loud errors.
+calls. Install shares command busy/Stop and project readonly policy; installs that programs
+of one command start go one at a time. `npm install` and `npm ci` run install scripts as npm does;
+`toolchain.install` refuses a package that has some. Unsupported specs and flags retain their
+existing loud errors.
 
 ### Agent files and commands without COI
 
@@ -607,6 +617,28 @@ It is an explicit realm replacement even without a current resident; acknowledge
 files follow existing recovery guarantees. Ordinary `restart({preview})` still
 relaunches the resident. Both reject overlapping replacement.
 
+On OPFS storage, `restart()` first waits for the files the old Worker holds to reach
+disk, writes no flush covered yet included (`runtime.writeFile`, a running resident
+bin's), and only then replaces the Worker. Two bounds, both counted from the call: the
+Worker must answer within 1 s (one stuck in synchronous code, `while (true) {}`, or
+still loading its program for a waiting `eval`, is replaced then), and its files get at
+most 30 s in total. `unflushedWrites` is `true` when either bound runs out, storage
+reports a failed write, a project command, a `startBin` launch or a `project.fs` call
+still owns the Worker, or the Worker crashed (`exit` with `reason: 'error'`, also when
+`restart()` is called from that listener): restart does not wait for those and replaces
+it at once, now reporting `true` where it reported `false`. Memory storage (`ephemeral`, or the `preferred` fallback) has nothing to wait
+for: restart replaces the Worker at once, as before. `stopResident()` does not wait
+either. A `sandbox.fs` write or `runtime.writeFile` sent before `restart()` lands within
+the bounds, unless refused as busy when it arrived (then it never applied); past them
+`unflushedWrites` is `true` (a pending `sandbox.fs` call rejects with `WorkerTerminated`).
+Code still running during the flush (an `eval` awaiting a timer, `runBin`,
+`toolchain.install`/`open`/`applySnapshot`, a resident bin) does not hold the Worker:
+the flush covers what it had written when the flush was asked, it is terminated after
+the flush answers, a call still pending rejects with `WorkerTerminated`, and a write it
+makes from the flush request to the termination (up to the 30 s bound when storage is
+slow) may be lost without counting in `unflushedWrites` (backlog
+`restart-loses-writes-after-flush-answer`).
+
 Raw sandbox.fs also provides readdir/stat/mkdir/rename/rm/flush; relative paths
 remain VFS-rooted. Stat/dirent results are plain VFS metadata records. New
 mutations/flush return applied/persistence receipts (memory/flushed); writeFile
@@ -614,15 +646,15 @@ preserves its void result. Failed operations carry error.effects for application
 and persistence uncertainty. Console runtime.eval prints expression values and
 resolves success with value undefined; file/command methods supply structured
 results. Eval success never certifies persistence: `sandbox.fs.flush()` receipts
-and the next `restart().unflushedWrites` are the durability report for SDK
-operations. On OPFS storage commits are spaced 100 ms apart (ADR-0643): a write
-no barrier covered (a running resident bin's, `runtime.writeFile`'s) that
-follows the last admission by less than 100 ms is admitted into a commit when
-100 ms have passed since that admission, on the Worker's timer (a busy event
-loop delays it), or when the commit then running lands if that is later, and is on OPFS when its own
-commit lands; `dispose()`,
-`restart()` or a closed page before that loses it without a report
-(`unflushedWrites` does not count it), reopening at the last committed state.
+and the next `restart().unflushedWrites` are the durability report. On OPFS
+storage commits are spaced 100 ms apart (ADR-0643): a write no barrier covered
+(a running resident bin's, `runtime.writeFile`'s) that follows the last
+admission by less than 100 ms is admitted into a commit when 100 ms have passed
+since that admission, on the Worker's timer (a busy event loop delays it), or
+when the commit then running lands if that is later, and is on OPFS when its
+own commit lands. `restart()` waits for it within its bounds (above);
+`stopResident()`, `dispose()` or a closed page before that loses it without a
+report, reopening at the last committed state.
 
 Every `sandbox.fs` and `project.fs` method takes an optional `signal`
 (`readFile(path, { signal })`, `readFile(path, { encoding: 'utf8', signal })`,
@@ -652,7 +684,7 @@ execution in one Worker. `startBin` is package-generic; the requested port
 resolves only after listen and routes through the existing SW HTTP/WebSocket
 preview bridge. `restart` is explicit because an alive CPU-wedged Worker cannot
 self-report; it visibly reloads the supplied iframe and reports whether a
-public write lacked its flush acknowledgement. Threaded WASM still throws by
+write may not have reached disk (`unflushedWrites`, above). Threaded WASM still throws by
 named feature.
 
 Generic mode takes `maxCpus`: guest programs see `min(host logical cores, maxCpus)` CPUs

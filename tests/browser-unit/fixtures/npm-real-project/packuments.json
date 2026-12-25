@@ -1,0 +1,573 @@
+{
+  "bcrypt": {
+    "name": "bcrypt",
+    "dist-tags": {
+      "latest": "6.0.0"
+    },
+    "versions": {
+      "6.0.0": {
+        "name": "bcrypt",
+        "version": "6.0.0",
+        "scripts": {
+          "test": "jest",
+          "build": "prebuildify --napi --tag-libc --strip",
+          "install": "node-gyp-build"
+        },
+        "dependencies": {
+          "node-addon-api": "^8.3.0",
+          "node-gyp-build": "^4.8.4"
+        },
+        "dist": {
+          "tarball": "https://registry.npmjs.org/bcrypt/-/bcrypt-6.0.0.tgz",
+          "integrity": "sha512-cU8v/EGSrnH+HnxV2z0J7/blxH8gq7Xh2JFT6Aroax7UohdmiJJlxApMxtKfuI7z68NvvVcmR78k2LbT6efhRg=="
+        }
+      }
+    }
+  },
+  "bcryptjs": {
+    "name": "bcryptjs",
+    "dist-tags": {
+      "latest": "3.0.3"
+    },
+    "versions": {
+      "3.0.3": {
+        "name": "bcryptjs",
+        "version": "3.0.3",
+        "bin": {
+          "bcrypt": "bin/bcrypt"
+        },
+        "scripts": {
+          "lint": "prettier --check .",
+          "test": "npm run test:unit && npm run test:typescript",
+          "build": "node scripts/build.js",
+          "format": "prettier --write .",
+          "test:unit": "node tests",
+          "test:typescript": "tsc --project tests/typescript/tsconfig.esnext.json && tsc --project tests/typescript/tsconfig.nodenext.json && tsc --project tests/typescript/tsconfig.commonjs.json && tsc --project tests/typescript/tsconfig.global.json"
+        },
+        "dist": {
+          "tarball": "https://registry.npmjs.org/bcryptjs/-/bcryptjs-3.0.3.tgz",
+          "integrity": "sha512-GlF5wPWnSa/X5LKM1o0wz0suXIINz1iHRLvTS+sLyi7XPbe5ycmYI3DlZqVGZZtDgl4DmasFg7gOB3JYbphV5g=="
+        }
+      }
+    }
+  },
+  "node-addon-api": {
+    "name": "node-addon-api",
+    "dist-tags": {
+      "latest": "8.9.2"
+    },
+    "versions": {
+      "8.9.2": {
+        "name": "node-addon-api",
+        "version": "8.9.2",
+        "scripts": {
+          "dev": "node test",
+          "doc": "doxygen doc/Doxyfile",
+          "lint": "eslint && node tools/clang-format",
+          "test": "node test",
+          "predev": "node-gyp rebuild -C test --debug",
+          "pretest": "node-gyp rebuild -C test",
+          "lint:fix": "eslint --fix && node tools/clang-format --fix",
+          "benchmark": "node benchmark",
+          "test:debug": "node-gyp rebuild -C test --debug && NODE_API_BUILD_CONFIG=Debug node ./test/index.js",
+          "prebenchmark": "node-gyp rebuild -C benchmark",
+          "create-coverage": "npm test --coverage",
+          "dev:incremental": "node test",
+          "predev:incremental": "node-gyp configure build -C test --debug",
+          "report-coverage-xml": "rm -rf coverage-xml && mkdir coverage-xml && gcovr -e test --merge-mode-functions merge-use-line-max --xml -o ./coverage-xml/coverage-cxx.xml test",
+          "report-coverage-html": "rm -rf coverage-html && mkdir coverage-html && gcovr -e test --merge-mode-functions merge-use-line-max --html-nested ./coverage-html/index.html test"
+        },
+        "dist": {
+          "tarball": "https://registry.npmjs.org/node-addon-api/-/node-addon-api-8.9.2.tgz",
+          "integrity": "sha512-VijLXbi3UACN69I0JVXJsX4tjACjNoQDgv2gTF6sx2wWEi8tkSg2eX8p5gSIFi8z2+DL3oHmY6OyKce38SDolg=="
+        }
+      }
+    }
+  },
+  "node-gyp-build": {
+    "name": "node-gyp-build",
+    "dist-tags": {
+      "latest": "4.8.4"
+    },
+    "versions": {
+      "4.8.4": {
+        "name": "node-gyp-build",
+        "version": "4.8.4",
+        "bin": {
+          "node-gyp-build": "bin.js",
+          "node-gyp-build-optional": "optional.js",
+          "node-gyp-build-test": "build-test.js"
+        },
+        "scripts": {
+          "test": "standard && node test"
+        },
+        "dist": {
+          "tarball": "https://registry.npmjs.org/node-gyp-build/-/node-gyp-build-4.8.4.tgz",
+          "integrity": "sha512-LA4ZjwlnUblHVgq0oBF3Jl/6h/Nvs5fzBLwdEF4nuxnFdsfajde4WfxtJr3CaiH+F6ewcIB/q4jQ4UzPyid+CQ=="
+        }
+      }
+    }
+  },
+  "core-js": {
+    "name": "core-js",
+    "dist-tags": {
+      "latest": "3.50.0"
+    },
+    "versions": {
+      "3.50.0": {
+        "name": "core-js",
+        "version": "3.50.0",
+        "scripts": {
+          "postinstall": "node -e \"try{require('./postinstall')}catch(e){}\""
+        },
+        "dist": {
+          "tarball": "https://registry.npmjs.org/core-js/-/core-js-3.50.0.tgz",
+          "integrity": "sha512-BRWgOLKkFeCgRudR6zrs8p9XJZcE14grzKMMssoYrk6krtuEZ7MTKPIY5RzOnqsEKIR9kst7wNzphttraT+Yqw=="
+        }
+      }
+    }
+  },
+  "typescript": {
+    "name": "typescript",
+    "dist-tags": {
+      "latest": "7.1.2"
+    },
+    "versions": {
+      "7.1.2": {
+        "name": "typescript",
+        "version": "7.1.2",
+        "bin": {
+          "tsc": "bin/tsc"
+        },
+        "dependencies": {
+          "@typescript/typescript-aix-ppc64": "7.1.2",
+          "@typescript/typescript-linux-arm": "7.1.2",
+          "@typescript/typescript-linux-x64": "7.1.2",
+          "@typescript/typescript-sunos-x64": "7.1.2",
+          "@typescript/typescript-win32-x64": "7.1.2",
+          "@typescript/typescript-darwin-x64": "7.1.2",
+          "@typescript/typescript-netbsd-x64": "7.1.2",
+          "@typescript/typescript-freebsd-x64": "7.1.2",
+          "@typescript/typescript-linux-arm64": "7.1.2",
+          "@typescript/typescript-linux-ppc64": "7.1.2",
+          "@typescript/typescript-linux-s390x": "7.1.2",
+          "@typescript/typescript-openbsd-x64": "7.1.2",
+          "@typescript/typescript-win32-arm64": "7.1.2",
+          "@typescript/typescript-darwin-arm64": "7.1.2",
+          "@typescript/typescript-netbsd-arm64": "7.1.2",
+          "@typescript/typescript-android-arm64": "7.1.2",
+          "@typescript/typescript-freebsd-arm64": "7.1.2",
+          "@typescript/typescript-linux-loong64": "7.1.2",
+          "@typescript/typescript-linux-riscv64": "7.1.2",
+          "@typescript/typescript-openbsd-arm64": "7.1.2",
+          "@typescript/typescript-linux-mips64el": "7.1.2"
+        },
+        "optionalDependencies": {
+          "@typescript/typescript-aix-ppc64": "7.1.2",
+          "@typescript/typescript-linux-arm": "7.1.2",
+          "@typescript/typescript-linux-x64": "7.1.2",
+          "@typescript/typescript-sunos-x64": "7.1.2",
+          "@typescript/typescript-win32-x64": "7.1.2",
+          "@typescript/typescript-darwin-x64": "7.1.2",
+          "@typescript/typescript-netbsd-x64": "7.1.2",
+          "@typescript/typescript-freebsd-x64": "7.1.2",
+          "@typescript/typescript-linux-arm64": "7.1.2",
+          "@typescript/typescript-linux-ppc64": "7.1.2",
+          "@typescript/typescript-linux-s390x": "7.1.2",
+          "@typescript/typescript-openbsd-x64": "7.1.2",
+          "@typescript/typescript-win32-arm64": "7.1.2",
+          "@typescript/typescript-darwin-arm64": "7.1.2",
+          "@typescript/typescript-netbsd-arm64": "7.1.2",
+          "@typescript/typescript-android-arm64": "7.1.2",
+          "@typescript/typescript-freebsd-arm64": "7.1.2",
+          "@typescript/typescript-linux-loong64": "7.1.2",
+          "@typescript/typescript-linux-riscv64": "7.1.2",
+          "@typescript/typescript-openbsd-arm64": "7.1.2",
+          "@typescript/typescript-linux-mips64el": "7.1.2"
+        },
+        "dist": {
+          "tarball": "https://registry.npmjs.org/typescript/-/typescript-7.1.2.tgz",
+          "integrity": "sha512-cdQgy9zeZD9/O33DgeCRmRCC2Krndfwy28I/iE3smiIe94nXIxVHOHTWDa/uVFOXVjsUlc6IWAgtn7cGAVIEog=="
+        }
+      }
+    }
+  },
+  "@typescript/typescript-aix-ppc64": {
+    "name": "@typescript/typescript-aix-ppc64",
+    "dist-tags": {
+      "latest": "7.1.2"
+    },
+    "versions": {
+      "7.1.2": {
+        "name": "@typescript/typescript-aix-ppc64",
+        "version": "7.1.2",
+        "os": ["aix"],
+        "cpu": ["ppc64"],
+        "dist": {
+          "tarball": "https://registry.npmjs.org/@typescript/typescript-aix-ppc64/-/typescript-aix-ppc64-7.1.2.tgz",
+          "integrity": "sha512-YsNgZa+GznqU44qLeZgixR7cwSCJO9WHuI0bf7CtPV8Z1knfzy5kIU/I+P5b4BLtNNLyz6OAbDHLzCFN+jJLpg=="
+        }
+      }
+    }
+  },
+  "@typescript/typescript-linux-arm": {
+    "name": "@typescript/typescript-linux-arm",
+    "dist-tags": {
+      "latest": "7.1.2"
+    },
+    "versions": {
+      "7.1.2": {
+        "name": "@typescript/typescript-linux-arm",
+        "version": "7.1.2",
+        "os": ["linux"],
+        "cpu": ["arm"],
+        "dist": {
+          "tarball": "https://registry.npmjs.org/@typescript/typescript-linux-arm/-/typescript-linux-arm-7.1.2.tgz",
+          "integrity": "sha512-FyanH4+/SarhqHEKDgTEObfKxoIWAlyMCwU37gAoZY9S3Fz6IOttqXQzL4QWac2hGZglbLw8RWyNiDcU9gGO0Q=="
+        }
+      }
+    }
+  },
+  "@typescript/typescript-linux-x64": {
+    "name": "@typescript/typescript-linux-x64",
+    "dist-tags": {
+      "latest": "7.1.2"
+    },
+    "versions": {
+      "7.1.2": {
+        "name": "@typescript/typescript-linux-x64",
+        "version": "7.1.2",
+        "os": ["linux"],
+        "cpu": ["x64"],
+        "dist": {
+          "tarball": "https://registry.npmjs.org/@typescript/typescript-linux-x64/-/typescript-linux-x64-7.1.2.tgz",
+          "integrity": "sha512-LSv/JtN5OWFCbptROBUlqgGaYF1f7oF8jDCvrZiGIUQJZZEfCWI6QPVzV3L/o8at0PavPSzrjVhfUPdpJvg0cg=="
+        }
+      }
+    }
+  },
+  "@typescript/typescript-sunos-x64": {
+    "name": "@typescript/typescript-sunos-x64",
+    "dist-tags": {
+      "latest": "7.1.2"
+    },
+    "versions": {
+      "7.1.2": {
+        "name": "@typescript/typescript-sunos-x64",
+        "version": "7.1.2",
+        "os": ["sunos"],
+        "cpu": ["x64"],
+        "dist": {
+          "tarball": "https://registry.npmjs.org/@typescript/typescript-sunos-x64/-/typescript-sunos-x64-7.1.2.tgz",
+          "integrity": "sha512-o38jupUDH8Q+JE1i8CKZU4Qo54LTmpwXec0zajQ9L/hxSR/C/9NRYWa1oTM5KOBIAiPKThx5zCWNs0UNEfIeLg=="
+        }
+      }
+    }
+  },
+  "@typescript/typescript-win32-x64": {
+    "name": "@typescript/typescript-win32-x64",
+    "dist-tags": {
+      "latest": "7.1.2"
+    },
+    "versions": {
+      "7.1.2": {
+        "name": "@typescript/typescript-win32-x64",
+        "version": "7.1.2",
+        "os": ["win32"],
+        "cpu": ["x64"],
+        "dist": {
+          "tarball": "https://registry.npmjs.org/@typescript/typescript-win32-x64/-/typescript-win32-x64-7.1.2.tgz",
+          "integrity": "sha512-SNVdGaIOq1Ju3DwgbFp6ZgO3mLjR2Glav8VZkTVcfl3yrVVnU5XXKHLHzSNuuQzh/eB72A/+ekqeJ3vr8ofvgQ=="
+        }
+      }
+    }
+  },
+  "@typescript/typescript-darwin-x64": {
+    "name": "@typescript/typescript-darwin-x64",
+    "dist-tags": {
+      "latest": "7.1.2"
+    },
+    "versions": {
+      "7.1.2": {
+        "name": "@typescript/typescript-darwin-x64",
+        "version": "7.1.2",
+        "os": ["darwin"],
+        "cpu": ["x64"],
+        "dist": {
+          "tarball": "https://registry.npmjs.org/@typescript/typescript-darwin-x64/-/typescript-darwin-x64-7.1.2.tgz",
+          "integrity": "sha512-M6lYqP/RRk/R7qhC1/1w529Ta9j+xPmPC07VVqJffPRDcSeV6gapFu3z6kpjv8pt5D3ukjjonG7OZ+6laa4A9Q=="
+        }
+      }
+    }
+  },
+  "@typescript/typescript-netbsd-x64": {
+    "name": "@typescript/typescript-netbsd-x64",
+    "dist-tags": {
+      "latest": "7.1.2"
+    },
+    "versions": {
+      "7.1.2": {
+        "name": "@typescript/typescript-netbsd-x64",
+        "version": "7.1.2",
+        "os": ["netbsd"],
+        "cpu": ["x64"],
+        "dist": {
+          "tarball": "https://registry.npmjs.org/@typescript/typescript-netbsd-x64/-/typescript-netbsd-x64-7.1.2.tgz",
+          "integrity": "sha512-2ARc0RcV2C4ZMk5IGY2F7CwxQG109haDqKhW/ipjcqwcpirBA6Hsco80Fd1BEmEsEZZxRCNRsOTYDmry4hmvjg=="
+        }
+      }
+    }
+  },
+  "@typescript/typescript-freebsd-x64": {
+    "name": "@typescript/typescript-freebsd-x64",
+    "dist-tags": {
+      "latest": "7.1.2"
+    },
+    "versions": {
+      "7.1.2": {
+        "name": "@typescript/typescript-freebsd-x64",
+        "version": "7.1.2",
+        "os": ["freebsd"],
+        "cpu": ["x64"],
+        "dist": {
+          "tarball": "https://registry.npmjs.org/@typescript/typescript-freebsd-x64/-/typescript-freebsd-x64-7.1.2.tgz",
+          "integrity": "sha512-rrb0b6dPAgqvLCu6/dz7+urwmnikpWlbo7f75GjZTL1yZzM0KTiDH3o+2uKorWW0U2+EoUHnzDxMKKWOFXB/0A=="
+        }
+      }
+    }
+  },
+  "@typescript/typescript-linux-arm64": {
+    "name": "@typescript/typescript-linux-arm64",
+    "dist-tags": {
+      "latest": "7.1.2"
+    },
+    "versions": {
+      "7.1.2": {
+        "name": "@typescript/typescript-linux-arm64",
+        "version": "7.1.2",
+        "os": ["linux"],
+        "cpu": ["arm64"],
+        "dist": {
+          "tarball": "https://registry.npmjs.org/@typescript/typescript-linux-arm64/-/typescript-linux-arm64-7.1.2.tgz",
+          "integrity": "sha512-zq0kYEeJC23DfgGqh8muxOJEAhNxbWpsHpjz1iSex7sO7mX5tGZsLPmIGQO7IkJPQYNLxSQRX4FHpvH094uT1w=="
+        }
+      }
+    }
+  },
+  "@typescript/typescript-linux-ppc64": {
+    "name": "@typescript/typescript-linux-ppc64",
+    "dist-tags": {
+      "latest": "7.1.2"
+    },
+    "versions": {
+      "7.1.2": {
+        "name": "@typescript/typescript-linux-ppc64",
+        "version": "7.1.2",
+        "os": ["linux"],
+        "cpu": ["ppc64"],
+        "dist": {
+          "tarball": "https://registry.npmjs.org/@typescript/typescript-linux-ppc64/-/typescript-linux-ppc64-7.1.2.tgz",
+          "integrity": "sha512-39qp4v0NxL4XMmTpFks6IMSgsDmJnXKXCF7X/QQav3saRdETDIqd2CVN+z3zr/h9xywlwSt3/d+Wf7lmcn3Yow=="
+        }
+      }
+    }
+  },
+  "@typescript/typescript-linux-s390x": {
+    "name": "@typescript/typescript-linux-s390x",
+    "dist-tags": {
+      "latest": "7.1.2"
+    },
+    "versions": {
+      "7.1.2": {
+        "name": "@typescript/typescript-linux-s390x",
+        "version": "7.1.2",
+        "os": ["linux"],
+        "cpu": ["s390x"],
+        "dist": {
+          "tarball": "https://registry.npmjs.org/@typescript/typescript-linux-s390x/-/typescript-linux-s390x-7.1.2.tgz",
+          "integrity": "sha512-QM2qw0r6ipAknjGP+MAudLz8A6AWOy+Omy0MI7sFGRfP4XqcHOStZLS4IQa24wyfB6IilEo0jBnEcBpmIcRwyQ=="
+        }
+      }
+    }
+  },
+  "@typescript/typescript-openbsd-x64": {
+    "name": "@typescript/typescript-openbsd-x64",
+    "dist-tags": {
+      "latest": "7.1.2"
+    },
+    "versions": {
+      "7.1.2": {
+        "name": "@typescript/typescript-openbsd-x64",
+        "version": "7.1.2",
+        "os": ["openbsd"],
+        "cpu": ["x64"],
+        "dist": {
+          "tarball": "https://registry.npmjs.org/@typescript/typescript-openbsd-x64/-/typescript-openbsd-x64-7.1.2.tgz",
+          "integrity": "sha512-9eVxgWWbFYKitj1QdWooGuGtkRi9/G0voRkavzDSofnCeKk66fGTRnpl77JoeQvrQURQu2NdbE6W+1giO6Mpnw=="
+        }
+      }
+    }
+  },
+  "@typescript/typescript-win32-arm64": {
+    "name": "@typescript/typescript-win32-arm64",
+    "dist-tags": {
+      "latest": "7.1.2"
+    },
+    "versions": {
+      "7.1.2": {
+        "name": "@typescript/typescript-win32-arm64",
+        "version": "7.1.2",
+        "os": ["win32"],
+        "cpu": ["arm64"],
+        "dist": {
+          "tarball": "https://registry.npmjs.org/@typescript/typescript-win32-arm64/-/typescript-win32-arm64-7.1.2.tgz",
+          "integrity": "sha512-rX04yghyJ/j+MHeTZ4tF+UEGxJd5ou3vN8/MhEP1HyiGwxDx+di6AWv7jfQppBW5L31d9eIraIgkI64SDwYiFA=="
+        }
+      }
+    }
+  },
+  "@typescript/typescript-darwin-arm64": {
+    "name": "@typescript/typescript-darwin-arm64",
+    "dist-tags": {
+      "latest": "7.1.2"
+    },
+    "versions": {
+      "7.1.2": {
+        "name": "@typescript/typescript-darwin-arm64",
+        "version": "7.1.2",
+        "os": ["darwin"],
+        "cpu": ["arm64"],
+        "dist": {
+          "tarball": "https://registry.npmjs.org/@typescript/typescript-darwin-arm64/-/typescript-darwin-arm64-7.1.2.tgz",
+          "integrity": "sha512-ROVgh8dtipoZEPF/9iT0KXjmSYYqEvJkE0lZ04hCOXuJM7aaZk/cqorkjTTxTg5flNNmgTkinIMKLso7xsqQAA=="
+        }
+      }
+    }
+  },
+  "@typescript/typescript-netbsd-arm64": {
+    "name": "@typescript/typescript-netbsd-arm64",
+    "dist-tags": {
+      "latest": "7.1.2"
+    },
+    "versions": {
+      "7.1.2": {
+        "name": "@typescript/typescript-netbsd-arm64",
+        "version": "7.1.2",
+        "os": ["netbsd"],
+        "cpu": ["arm64"],
+        "dist": {
+          "tarball": "https://registry.npmjs.org/@typescript/typescript-netbsd-arm64/-/typescript-netbsd-arm64-7.1.2.tgz",
+          "integrity": "sha512-SIdelBM3Ez7gnKRKX7E+G3amRZxOfFOXNBG1+ctQ2o1WwXu1xv9vFUJZMNtEphmAA+X/kn1qMICra3Ere6xnBw=="
+        }
+      }
+    }
+  },
+  "@typescript/typescript-android-arm64": {
+    "name": "@typescript/typescript-android-arm64",
+    "dist-tags": {
+      "latest": "7.1.2"
+    },
+    "versions": {
+      "7.1.2": {
+        "name": "@typescript/typescript-android-arm64",
+        "version": "7.1.2",
+        "os": ["android"],
+        "cpu": ["arm64"],
+        "dist": {
+          "tarball": "https://registry.npmjs.org/@typescript/typescript-android-arm64/-/typescript-android-arm64-7.1.2.tgz",
+          "integrity": "sha512-n2PyVOnlJtU4vqVxi2U3DknIcKjuGwGgXBiOjo3UOmF2isK3a14iZGTeNBjUZSGcmaU2t8OBuEXOtq3oPv5Iqw=="
+        }
+      }
+    }
+  },
+  "@typescript/typescript-freebsd-arm64": {
+    "name": "@typescript/typescript-freebsd-arm64",
+    "dist-tags": {
+      "latest": "7.1.2"
+    },
+    "versions": {
+      "7.1.2": {
+        "name": "@typescript/typescript-freebsd-arm64",
+        "version": "7.1.2",
+        "os": ["freebsd"],
+        "cpu": ["arm64"],
+        "dist": {
+          "tarball": "https://registry.npmjs.org/@typescript/typescript-freebsd-arm64/-/typescript-freebsd-arm64-7.1.2.tgz",
+          "integrity": "sha512-HwXqnoIqGZw5Tqkg6rErOfs2LSsvQDJ1+QwoPVVVlS5UI9mUIc0/h+yAO6guvSn4gg9RqfcvxP2kcIIV4CxGGw=="
+        }
+      }
+    }
+  },
+  "@typescript/typescript-linux-loong64": {
+    "name": "@typescript/typescript-linux-loong64",
+    "dist-tags": {
+      "latest": "7.1.2"
+    },
+    "versions": {
+      "7.1.2": {
+        "name": "@typescript/typescript-linux-loong64",
+        "version": "7.1.2",
+        "os": ["linux"],
+        "cpu": ["loong64"],
+        "dist": {
+          "tarball": "https://registry.npmjs.org/@typescript/typescript-linux-loong64/-/typescript-linux-loong64-7.1.2.tgz",
+          "integrity": "sha512-0KSGwfqibTsLMvWZ7Y7jqZNeGYLpi8ckcbW9Ucm9/nuyIrbo305TcQcpDw0Cr+Mq5+LNnCLyYBjAsqtOb9q13w=="
+        }
+      }
+    }
+  },
+  "@typescript/typescript-linux-riscv64": {
+    "name": "@typescript/typescript-linux-riscv64",
+    "dist-tags": {
+      "latest": "7.1.2"
+    },
+    "versions": {
+      "7.1.2": {
+        "name": "@typescript/typescript-linux-riscv64",
+        "version": "7.1.2",
+        "os": ["linux"],
+        "cpu": ["riscv64"],
+        "dist": {
+          "tarball": "https://registry.npmjs.org/@typescript/typescript-linux-riscv64/-/typescript-linux-riscv64-7.1.2.tgz",
+          "integrity": "sha512-DLoZiLLG20x0PijSJ6dNzxrrzyTNRSzxg5tJQitP1kUp7noNuaZgVR2LGBnv0/wZQzvTNJZZ1JY5Accsu5GLXQ=="
+        }
+      }
+    }
+  },
+  "@typescript/typescript-openbsd-arm64": {
+    "name": "@typescript/typescript-openbsd-arm64",
+    "dist-tags": {
+      "latest": "7.1.2"
+    },
+    "versions": {
+      "7.1.2": {
+        "name": "@typescript/typescript-openbsd-arm64",
+        "version": "7.1.2",
+        "os": ["openbsd"],
+        "cpu": ["arm64"],
+        "dist": {
+          "tarball": "https://registry.npmjs.org/@typescript/typescript-openbsd-arm64/-/typescript-openbsd-arm64-7.1.2.tgz",
+          "integrity": "sha512-7jGJg4ONS55EDZ1XM9NjAh8KMzs12d8Z5D9fNmXZCENUV9w9DsbTi6+tuJkZz+duv/2qwG4DN/uAjl/Hjld/mw=="
+        }
+      }
+    }
+  },
+  "@typescript/typescript-linux-mips64el": {
+    "name": "@typescript/typescript-linux-mips64el",
+    "dist-tags": {
+      "latest": "7.1.2"
+    },
+    "versions": {
+      "7.1.2": {
+        "name": "@typescript/typescript-linux-mips64el",
+        "version": "7.1.2",
+        "os": ["linux"],
+        "cpu": ["mips64el"],
+        "dist": {
+          "tarball": "https://registry.npmjs.org/@typescript/typescript-linux-mips64el/-/typescript-linux-mips64el-7.1.2.tgz",
+          "integrity": "sha512-XOOBsphHfdsTli6N7YE7NjkEVimdEABnlM1uebgI7nkmPJfJNjWcx9+y90UnKL/vY6w84XriVtClZySTb4VUTQ=="
+        }
+      }
+    }
+  }
+}

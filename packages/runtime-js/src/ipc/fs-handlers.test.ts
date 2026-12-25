@@ -1,5 +1,6 @@
 import {
   SabRing,
+  type SyncRpcCallerContext,
   SyncRpcDispatcher,
   createSabRing,
   decodeReply,
@@ -22,7 +23,10 @@ const firstChunk = (path: string, bytes: Uint8Array, first = true) =>
 
 /** Collect registered handlers into a map by driving a fake dispatcher. */
 function handlersOf(vfs: MemoryFsSync, guard?: VfsMutationGuard) {
-  const table = new Map<string, (p: unknown) => unknown | Promise<unknown>>();
+  const table = new Map<
+    string,
+    (p: unknown, caller?: SyncRpcCallerContext) => unknown | Promise<unknown>
+  >();
   installRuntimeJsFsHandlers(
     { register: (m: string, h: (p: unknown) => unknown) => table.set(m, h) } as never,
     () => vfs,
@@ -126,6 +130,43 @@ describe('installRuntimeJsFsHandlers', () => {
       { kind: 'utimes', path: '/written.txt' },
     ]);
   });
+
+  // The caller blocks in the call, so only its end gets here first: a thread's `terminate()`.
+  it.each([
+    [FS_METHODS.writeChunk, firstChunk('/f', new Uint8Array([9]))],
+    [FS_METHODS.writeRange, { path: '/f', position: 0, data: new Uint8Array([9]) }],
+    [FS_METHODS.mkdir, { path: '/new' }],
+    [FS_METHODS.rm, { path: '/f' }],
+    [FS_METHODS.rename, { src: '/f', dst: '/new' }],
+    [FS_METHODS.utimes, { path: '/f', atimeMs: 1, mtimeMs: 1 }],
+    [FS_METHODS.lutimes, { path: '/f', atimeMs: 1, mtimeMs: 1 }],
+    [FS_METHODS.copyFile, { src: '/f', dst: '/new' }],
+    [FS_METHODS.cp, { src: '/f', dst: '/new' }],
+    [FS_METHODS.symlink, { target: '/f', path: '/new' }],
+    [FS_METHODS.chmod, { path: '/f', mode: 0o600 }],
+  ])(
+    '%s waiting for its turn changes nothing once its caller has ended',
+    async (method, payload) => {
+      const vfs = new MemoryFsSync();
+      vfs.writeFileSync('/f', new Uint8Array([1, 2]));
+      const look = () => [vfs.readdirSync('/'), vfs.statSync('/f'), vfs.readFileBytesSync('/f')];
+      const before = look();
+      let turn = (): void => {};
+      const waiting = new Promise<void>((resolve) => {
+        turn = resolve;
+      });
+      const table = handlersOf(vfs, async (_intents, apply) => {
+        await waiting;
+        return apply();
+      });
+      const caller = new AbortController();
+      const reply = table.get(method)!(payload, { detached: caller.signal });
+      caller.abort();
+      turn();
+      await expect(reply).rejects.toThrow(/aborted/);
+      expect(look()).toEqual(before);
+    },
+  );
 
   it('holds a real dispatcher reply until an async mutation guard applies', async () => {
     const vfs = new MemoryFsSync();

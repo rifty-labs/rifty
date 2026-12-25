@@ -39,7 +39,7 @@ class CountingDelayedRegistry extends RegistryClient {
   }
 
   override async getTarball(tarballUrl: string): Promise<Uint8Array> {
-    const match = /^fake:\/\/([^/]+)\/(.+)$/.exec(tarballUrl);
+    const match = /^https:\/\/fake\.test\/([^/]+)\/(.+)$/.exec(tarballUrl);
     if (!match) throw new Error(`fake registry: bad tarball url ${tarballUrl}`);
     const [, name, version] = match;
     const key = `${name}@${version}`;
@@ -93,7 +93,7 @@ class GaugeRegistry extends RegistryClient {
   }
 
   override async getTarball(tarballUrl: string): Promise<Uint8Array> {
-    const match = /^fake:\/\/([^/]+)\/(.+)$/.exec(tarballUrl);
+    const match = /^https:\/\/fake\.test\/([^/]+)\/(.+)$/.exec(tarballUrl);
     if (!match) throw new Error(`fake registry: bad tarball url ${tarballUrl}`);
     const [, name, version] = match;
     this.inFlight++;
@@ -142,7 +142,7 @@ class PackumentGaugeRegistry extends RegistryClient {
   }
 
   override async getTarball(tarballUrl: string): Promise<Uint8Array> {
-    const match = /^fake:\/\/([^/]+)\/(.+)$/.exec(tarballUrl);
+    const match = /^https:\/\/fake\.test\/([^/]+)\/(.+)$/.exec(tarballUrl);
     if (!match) throw new Error(`fake registry: bad tarball url ${tarballUrl}`);
     const [, name, version] = match;
     const entry = this.db.get(name ?? '')?.get(version ?? '');
@@ -163,7 +163,7 @@ async function makeEntry(
       version,
       dependencies,
       ...(Object.keys(optionalDependencies).length > 0 ? { optionalDependencies } : {}),
-      dist: { tarball: `fake://${name}/${version}` },
+      dist: { tarball: `https://fake.test/${name}/${version}` },
     },
     tarball: await makePackageTarball(name, version),
   };
@@ -323,11 +323,7 @@ describe('install — optional-dep fetch failure stays non-fatal under concurren
 
   it('skips the ENTIRE optional subtree when an optional dep tarball fetch rejects (no orphaned grandchild)', async () => {
     // root → main(req) → opt(optional, fetch REJECTS) → grandchild(req).
-    // The old serial walk awaited opt's fetch before recursing, so a failed opt
-    // fetch threw before grandchild was ever visited → the whole opt subtree was
-    // skipped (npm parity). The deferred-fetch walk must reproduce this: neither
-    // opt NOR grandchild is pinned / on disk. (Regression: the buggy deferred
-    // code recursed first, orphaning grandchild with no dependent.)
+    // Neither opt nor grandchild is on disk; npm keeps both in the lock.
     const db = new Map<string, Map<string, FakeRegistryEntry>>();
     db.set('main', new Map([['1.0.0', await makeEntry('main', '1.0.0', {}, { opt: '1.0.0' })]]));
     db.set('opt', new Map([['1.0.0', await makeEntry('opt', '1.0.0', { grandchild: '1.0.0' })]]));
@@ -346,9 +342,12 @@ describe('install — optional-dep fetch failure stays non-fatal under concurren
       { vfs, cwd: '/proj', registry },
     );
 
-    // Exact lockfile keys: only root ('') + main. opt skipped, grandchild NOT
-    // orphaned.
-    expect(Object.keys(result.lockfile.packages).sort()).toEqual(['', 'node_modules/main']);
+    expect(Object.keys(result.lockfile.packages).sort()).toEqual([
+      '',
+      'node_modules/grandchild',
+      'node_modules/main',
+      'node_modules/opt',
+    ]);
     // On-disk: main present, neither opt nor grandchild written.
     expect(await vfs.exists('/proj/node_modules/main/package.json')).toBe(true);
     expect(await vfs.exists('/proj/node_modules/opt/package.json')).toBe(false);
@@ -362,20 +361,9 @@ describe('install — optional-dep fetch failure stays non-fatal under concurren
     ).toBe(true);
   });
 
-  it('CHARACTERIZATION: salvages surviving required grandchildren of an optional whose subtree partially fails (DIVERGES from npm atomic-rollback) — Q-2026-06-07-324', async () => {
+  it('leaves out the whole optional subtree when a required grandchild of it fails, as npm does', async () => {
     // root → main(req) → opt(OPTIONAL, fetch OK) → [gcOK(req, fetch OK),
     //                                               gcFail(req, fetch REJECTS)].
-    // CURRENT rifty behavior (pinned here): opt fetches OK at the optional
-    // boundary (awaited before recursing) and is kept; its required children are
-    // deferred fetches inheriting opt's optional descriptor — gcOK lands, gcFail
-    // is warned-and-skipped. So opt + gcOK SURVIVE despite gcFail failing.
-    //
-    // npm DIVERGENCE: real npm treats the optional subtree atomically — a failed
-    // required grandchild rolls back the ENTIRE opt subtree (opt, gcOK, gcFail
-    // all absent). rifty SALVAGES the surviving required siblings instead.
-    // Flipping to npm atomic-rollback is a separate IRREVERSIBLE Node-parity
-    // decision (its own future ADR); this test pins the provisional current
-    // behavior so that flip cannot happen silently. See Q-2026-06-07-324.
     const db = new Map<string, Map<string, FakeRegistryEntry>>();
     db.set('main', new Map([['1.0.0', await makeEntry('main', '1.0.0', {}, { opt: '1.0.0' })]]));
     db.set(
@@ -399,21 +387,17 @@ describe('install — optional-dep fetch failure stays non-fatal under concurren
       { vfs, cwd: '/proj', registry },
     );
 
-    // SALVAGE: main + opt + gcOK pinned; gcFail skipped. (npm would have none of
-    // the opt subtree.)
     expect(Object.keys(result.lockfile.packages).sort()).toEqual([
       '',
+      'node_modules/gcFail',
       'node_modules/gcOK',
       'node_modules/main',
       'node_modules/opt',
     ]);
-    // On-disk mirrors the lockfile: the survivors landed, gcFail did not.
     expect(await vfs.exists('/proj/node_modules/main/package.json')).toBe(true);
-    expect(await vfs.exists('/proj/node_modules/opt/package.json')).toBe(true);
-    expect(await vfs.exists('/proj/node_modules/gcOK/package.json')).toBe(true);
+    expect(await vfs.exists('/proj/node_modules/opt/package.json')).toBe(false);
+    expect(await vfs.exists('/proj/node_modules/gcOK/package.json')).toBe(false);
     expect(await vfs.exists('/proj/node_modules/gcFail/package.json')).toBe(false);
-    // The skip is attributed to the optional boundary (opt of main), since the
-    // failed grandchild inherits opt's optional descriptor.
     const warned = warnSpy.mock.calls.map((c) => String(c[0]));
     expect(
       warned.some((m) =>

@@ -1,4 +1,4 @@
-import { setImmediate as turn } from 'node:timers/promises';
+import { setTimeout as hostTurn } from 'node:timers/promises';
 import { afterEach, expect, it } from 'vitest';
 import './index.ts';
 import { activeRefs } from '../internal/event-loop-keepalive.ts';
@@ -11,6 +11,11 @@ import {
 } from './process-bootstrap-identity.ts';
 import { readNodeProcessTerminal } from './process-lifecycle-events.ts';
 import { NodeProcess } from './process.ts';
+
+/** The turn of a fork's last messages, its channel's end, its exit. */
+const turn = async () => {
+  for (let i = 0; i < 3; i++) await hostTurn(0);
+};
 
 const previous = readActiveNodeProcessBootstrap();
 afterEach(() => {
@@ -155,7 +160,7 @@ const disconnectOnFirst = `
 `;
 
 it.each(['root', 'nested'])(
-  '%s pins synchronous parent disconnect between accepted messages (child-lifecycle-gaps)',
+  '%s parent disconnects between accepted messages, in Node order (24.16.0)',
   async (layer) => {
     const refs = activeRefs();
     writeFileSync('/two.js', "process.send('one');process.send('two');process.exit(0)");
@@ -187,6 +192,6 @@ it.each(['root', 'nested'])(
       expect(status).toEqual([0, null]);
     }
     await turn();
-    expect([out, activeRefs()]).toEqual(['one;disconnect;returned false;two;exit 0;', refs]);
+    expect([out, activeRefs()]).toEqual(['one;returned false;two;disconnect;exit 0;', refs]);
   },
 );

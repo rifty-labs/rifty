@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { constants } from 'node:os';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it, vi } from 'vitest';
 import { createShellChildCommands } from '../src/child-commands.ts';
@@ -109,6 +110,44 @@ rows.push(
   ['echo a\nexit x; echo b', [2, 'a\n', 'sh: 2: exit: Illegal number: x\n']],
 );
 
+/** `killed <SIGNAL>`: a program that signal ends. */
+const KILLED = ['SIGKILL', 'SIGTERM', 'SIGINT', 'SIGHUP'] as const;
+type Killed = (typeof KILLED)[number];
+
+describe('a program of a sh -c line ended by a signal', () => {
+  // [status, signal] of sh itself.
+  const lines: [
+    line: string,
+    reading: (signal: Killed) => readonly [number | null, string | null],
+  ][] = [
+    ['node killed', (signal) => [128 + constants.signals[signal], null]],
+    ['true; node killed', (signal) => [128 + constants.signals[signal], null]],
+    ['false || node killed', (signal) => [128 + constants.signals[signal], null]],
+    ['true | node killed', (signal) => [128 + constants.signals[signal], null]],
+    ['node killed; exit', (signal) => [128 + constants.signals[signal], null]],
+    ['node killed; echo $?', () => [0, null]],
+  ];
+  const cases = KILLED.flatMap((signal) =>
+    lines.map(([line, reading]) => [line, signal, reading(signal)] as const),
+  );
+
+  it.each(cases)('is its status: %s, %s', async (line, signal, reading) => {
+    if (hasDash) {
+      const kill = `"${process.execPath}" -e "process.kill(process.pid,'${signal}');setTimeout(()=>{},9e3)"`;
+      const live = spawnSync('/bin/dash', ['-c', line.replace('node killed', kill)], { env: ENV });
+      expect([live.status, live.signal]).toEqual(reading);
+    }
+    const fs = new MemoryFsSync();
+    const at = { cwd: '/', env: ENV, programs: [] };
+    const found = createShellChildCommands({ fileSystem: () => fs }).lookup('sh', ['-c', line], at);
+    if (found.kind !== 'program') throw new Error(`sh lookup: ${found.kind}`);
+    const sink = { write() {} };
+    const spawn = async () => ({ code: null, signal });
+    const exit = await found.run({ ...at, stdout: sink, stderr: sink, spawn });
+    expect([exit.code, exit.signal]).toEqual(reading);
+  });
+});
+
 describe('exit and : in a sh -c line', () => {
   it.each(rows)('%j', async (line, reading, argv0) => {
     if (hasDash) expect(dash(line, argv0)).toEqual(reading);
@@ -122,13 +161,9 @@ describe('exit and : in a sh -c line', () => {
     expect([r.exitCode, r.stdout, r.stderr]).toEqual([1, 'Error: no test specified\n', '']);
   });
 
-  // Pinned, unchanged: `exit` typed at the terminal (an interactive shell ending its session)
-  // is a named refusal before anything runs (backlog shell/terminal-exit).
-  it('the typed terminal line still refuses exit; : runs there', async () => {
+  it('at the terminal : is no special builtin', async () => {
+    // bash's (non-POSIX mode).
     const shell = new Shell({ cwd: '/', env: ENV });
-    await expect(shell.run('echo a; exit')).rejects.toMatchObject({ feature: 'shell.builtin' });
-    expect((await shell.run(': x && echo ran')).stdout).toBe('ran\n');
-    // The terminal is bash's (non-POSIX mode): `:` is no special builtin there.
     const after = await shell.run(': < /missing; echo after');
     expect([after.exitCode, after.stdout]).toEqual([0, 'after\n']);
     await shell.run('X=7 :');
@@ -142,15 +177,14 @@ describe('exit and : in a sh -c line', () => {
     expect((await shell.run('echo a; echo b')).stdout).toBe('a\nb\n');
   });
 
-  // dash prints no job notices in a line: the job's own status and output are what shows.
   it.each([
-    ['false; exit &', '[1] Exit 1 exit\n', ''],
-    ['exit 3 &', '[1] Exit 3 exit 3\n', ''],
-    ['echo a\nexit x &', '[1] Exit 2 exit x\n', 'sh: 2: exit: Illegal number: x\n'],
+    ['false; exit &', '[1] + Done(1)                    \n', ''],
+    ['exit 3 &', '[1] + Done(3)                    \n', ''],
+    ['echo a\nexit x &', '[1] + Done(2)                    \n', 'sh: 2: exit: Illegal number: x\n'],
   ])('a background exit sees the status and line it started on: %j', async (line, jobs, stderr) => {
     if (hasDash) {
       const waited = dash(`${line}\nwait $!; echo "status $?"`);
-      expect(waited[1]).toContain(`status ${/Exit (\d)/u.exec(jobs)?.[1]}`);
+      expect(waited[1]).toContain(`status ${/Done\((\d)/u.exec(jobs)?.[1]}`);
       expect(waited[2]).toBe(stderr);
     }
     const shell = new Shell({ cwd: '/', env: ENV, shName: 'sh' });
@@ -158,7 +192,7 @@ describe('exit and : in a sh -c line', () => {
     let listed = '';
     await vi.waitFor(async () => {
       listed = (await shell.run('jobs')).stdout;
-      expect(listed).toContain('Exit');
+      expect(listed).toContain('Done');
     });
     expect(listed).toBe(jobs);
     expect(r.stdout).toBe(line.startsWith('echo') ? 'a\n' : '');
@@ -171,15 +205,21 @@ describe('declared differences from dash in a sh -c line', () => {
   it.each<[string, Reading, Reading]>([
     ['echo "a\\tb"', [0, 'a\tb\n', ''], [0, 'a\\tb\n', '']],
     ['echo -e x', [0, '-e x\n', ''], [0, 'x\n', '']],
-    [
-      'cd /nope; echo $?',
-      [0, '2\n', "sh: 1: cd: can't cd to /nope\n"],
-      [0, '1\n', 'cd: /nope: No such file or directory\n'],
-    ],
-    ['! ! true', [2, '', 'sh: 1: Syntax error: "!" unexpected\n'], [0, '', '']],
   ])('%j', async (line, linux, ours) => {
     if (hasDash) expect(dash(line)).toEqual(linux);
     expect(await rifty(line)).toEqual(ours);
+  });
+
+  it("a syntax error is status 1 in rifty's words, nothing run", async () => {
+    const line = 'echo a; ! ! true';
+    if (hasDash) expect(dash(line)).toEqual([2, '', 'sh: 1: Syntax error: "!" unexpected\n']);
+    const shell = new Shell({ cwd: '/', env: ENV, execSh: async () => 0 });
+    const r = await shell.run(`sh -c '${line}'`);
+    expect([r.exitCode, r.stdout, r.stderr]).toEqual([
+      1,
+      '',
+      "sh: shell: syntax error near unexpected token `!'\n",
+    ]);
   });
 
   it("globs are bash's: `[^a]` negates, `?` takes a character", async () => {

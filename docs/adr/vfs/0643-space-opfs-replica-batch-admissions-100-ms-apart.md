@@ -119,9 +119,10 @@ microtask flags) schedule events, not persistence: nothing to reuse.
    (ADR-0261): back at the prompt its writes are in the commit in flight or
    queued right behind it, as on main. The no-COI SDK already awaits a flush at the end of a command,
    `runBin` and install. Nothing else: page hide/unload cannot be seen by a
-   Worker and a kick there cannot be guaranteed to land; `restart()`/
-   `dispose()` keep their behavior (no flush) — the spacing bounds that
-   loss.
+   Worker and a kick there cannot be guaranteed to land; SDK `restart()`
+   flushes, bounded, before replacing the Worker (#1399); `stopResident()`/
+   `dispose()` keep their behavior (no flush) — the spacing bounds that loss
+   (backlog `restart-loses-unbarriered-opfs-guest-writes`).
 7. **Who reads the committed store.** The replica's async surface
    (`readFile`, `stat`, `readdir`, `exists`, `openReadable`) reads the
    committed store (ADR-0425 §5), which the spacing makes lag the live tree.
@@ -152,10 +153,11 @@ microtask flags) schedule events, not persistence: nothing to reuse.
   when the commit then running lands if later, and is
   on OPFS when its own commit lands; any other write is admitted as on main
   (when the commit then running lands). A tab, Worker or owner killed before that (tab close,
-  reload, crash, SDK `dispose`/`restart` of a still-running resident or
+  reload, crash, SDK `dispose`/`stopResident` of a still-running resident or
   `runtime.writeFile` writer) reopens without those writes — at the last
-  committed prefix, never torn; `restart().unflushedWrites` reports SDK
-  operations only, so such a loss is silent (as on main, wider window).
+  committed prefix, never torn; such a loss is silent (as on main, wider
+  window). SDK `restart()` waits for them within its bounds and reports
+  `unflushedWrites: true` past them (#1399).
 - After a Workbench command (`npm install`) returns to the prompt nothing is
   waiting out the spacing: its tail is in the commit in flight (and at most
   one queued behind it), on OPFS when they land — as on main.

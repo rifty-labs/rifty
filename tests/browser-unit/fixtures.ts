@@ -16,6 +16,7 @@ export interface BootOwnerOptions {
   readonly snapshotOnly?: boolean;
   readonly registryOrigin?: string;
   readonly npmImageUrl?: string;
+  readonly npmImageMode?: 'replace' | 'fallback';
   readonly registryUrl?: string;
   readonly workerAssets?: HostAssets;
   readonly namespace?: string;

@@ -1,4 +1,5 @@
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
+import { type JsonLayout, jsonLayout, serializeWithLayout } from '@riftydev/npm-client';
 import type { Vfs } from '@riftydev/vfs';
 import valid from 'semver/functions/valid.js';
 import subset from 'semver/ranges/subset.js';
@@ -27,7 +28,17 @@ export interface ProjectPackageJson {
   readonly dependencies: Record<string, string>;
   readonly devDependencies: Record<string, string>;
   readonly optionalDependencies: Record<string, string>;
+  /** Of the file read; npm writes it back the same way. */
+  readonly layout?: JsonLayout;
 }
+
+/** npm sorts these when it saves, in the lock too. */
+export const DEPENDENCY_SECTIONS = [
+  'dependencies',
+  'devDependencies',
+  'optionalDependencies',
+  'peerDependencies',
+] as const;
 
 const DEFAULT_PROJECT_NAME = 'rifty-project';
 const DEFAULT_PROJECT_VERSION = '0.0.0';
@@ -86,7 +97,8 @@ export async function readPackageJson(vfs: Vfs, cwd: string): Promise<ProjectPac
   const path = `${cwd}/package.json`;
   if (!(await vfs.exists(path))) {
     return {
-      raw: { name: DEFAULT_PROJECT_NAME, version: DEFAULT_PROJECT_VERSION, private: true },
+      // npm writes the dependencies alone.
+      raw: {},
       name: DEFAULT_PROJECT_NAME,
       version: DEFAULT_PROJECT_VERSION,
       scripts: {},
@@ -118,6 +130,7 @@ export async function readPackageJson(vfs: Vfs, cwd: string): Promise<ProjectPac
     dependencies,
     devDependencies,
     optionalDependencies,
+    layout: jsonLayout(text),
   };
 }
 
@@ -163,6 +176,48 @@ export async function writePackageJson(
   await vfs.writeFile(path, serializeProjectPackageJson(pkg));
 }
 
+type PackageMaps = Pick<
+  ProjectPackageJson,
+  'dependencies' | 'devDependencies' | 'optionalDependencies'
+>;
+
+/** `pkg` with the ranges npm saves for the packages asked for. */
+export function withAdditions(
+  pkg: ProjectPackageJson,
+  additions: readonly { readonly name: string; readonly section: keyof PackageMaps }[],
+  saved: PackageMaps,
+): ProjectPackageJson {
+  const raw = { ...pkg.raw };
+  for (const { name, section } of additions)
+    raw[section] = { ...(raw[section] as object | undefined), [name]: saved[section][name] };
+  return { ...pkg, raw };
+}
+
+type Json = Readonly<Record<string, unknown>>;
+const isMap = (value: unknown): value is Json =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** `edited` with what is still as the failed install wrote it (`ours`) back as it was `before`. */
+export function withoutOurChanges(edited: Json, ours: Json, before: Json): Json {
+  const result: Record<string, unknown> = { ...edited };
+  for (const key of new Set([...Object.keys(ours), ...Object.keys(before)])) {
+    const [now, our, was] = [edited[key], ours[key], before[key]];
+    if (JSON.stringify(now) === JSON.stringify(our)) {
+      if (was === undefined) delete result[key];
+      else result[key] = was;
+    } else if (isMap(now) && isMap(our))
+      result[key] = withoutOurChanges(now, our, isMap(was) ? was : {});
+  }
+  return result;
+}
+
+export function sortedDependencies(section: object): Record<string, string> {
+  return Object.fromEntries(Object.entries(section).sort(([a], [b]) => a.localeCompare(b, 'en')));
+}
+
 export function serializeProjectPackageJson(pkg: ProjectPackageJson): string {
-  return `${JSON.stringify(pkg.raw, null, 2)}\n`;
+  const raw = { ...pkg.raw };
+  for (const field of DEPENDENCY_SECTIONS)
+    if (raw[field]) raw[field] = sortedDependencies(raw[field]);
+  return serializeWithLayout(raw, pkg.layout ?? { indent: '  ', newline: '\n' });
 }

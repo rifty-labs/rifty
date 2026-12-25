@@ -10,6 +10,9 @@ Date: 2026-06
 > `vite.config.js` owns `server.hmr: false`; the retired `ProjectSpec.hmr` field
 > no longer carries this policy. The HMR-off decision is unchanged.
 
+> Correction 2026-12-23: superseded. HMR works on Vite 8.4.1, so no starter carries
+> `server.hmr: false` (`tests/e2e/vite-starter-stock.spec.ts`).
+
 ## Context
 
 ADR-0145 requires Real-Vite HMR to be Vite-owned through native `server.ws`

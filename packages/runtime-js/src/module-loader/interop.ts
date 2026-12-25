@@ -63,7 +63,7 @@ export function primeCjsNamespace(
 }
 
 /**
- * Return the ESM view owned by one non-ESM execution record. `default` is the
+ * Return the ESM view of one non-ESM execution record (`primed`: the file's own). `default` is the
  * exact outer; file CJS also gets Node 23+'s `module.exports` marker (native
  * builtins do not). Named values snapshot when the namespace materialises.
  */
@@ -108,6 +108,23 @@ export function cjsNamespaceFor(
   Object.preventExtensions(namespace);
   state.hydrated = true;
   if (record.state === 'loaded') record.cjsNamespace = namespace;
+  return namespace;
+}
+
+/**
+ * The namespace of an ES module source its hook compiled to CommonJS (ts-node): each own property
+ * of `exports` is an export of the source, read live. Undefined without the compilers' `__esModule`.
+ */
+export function compiledNamespaceFor(record: ModuleRecord): Record<string, unknown> | undefined {
+  if (record.cjsNamespace) return record.cjsNamespace;
+  const outer = record.exports as Record<string, unknown> | null | undefined;
+  if (!outer?.__esModule) return undefined;
+  const namespace: Record<string, unknown> = Object.create(null);
+  Object.defineProperty(namespace, Symbol.toStringTag, { value: 'Module' });
+  for (const name of Object.keys(outer).sort()) {
+    if (name !== '__esModule') defineGetter(namespace, name, () => outer[name]);
+  }
+  record.cjsNamespace = Object.preventExtensions(namespace);
   return namespace;
 }
 

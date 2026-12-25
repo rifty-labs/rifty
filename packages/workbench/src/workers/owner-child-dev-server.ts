@@ -12,7 +12,7 @@ import {
 } from '@riftydev/kernel';
 import type { NodeEntryRuntimeBinding } from '@riftydev/runtime-js/builtins/node-entry-url';
 import { preparePackageServerEnvironment } from '@riftydev/shadow-registry/runtime/common';
-import type { ProcessExit } from '@riftydev/shell';
+import type { CommandProcess, ProcessExit } from '@riftydev/shell';
 import {
   type ChildTerminalContext,
   bindChildTerminalResize,
@@ -20,6 +20,7 @@ import {
 } from '../glue/child-terminal.ts';
 import { type DevServerChildMessage, isDevServerChildMessage } from '../glue/dev-server-ipc.ts';
 import { processExitFromChildEvent } from '../glue/process-exit.ts';
+import { processPlace } from '../glue/shell-processes.ts';
 import type { NodeServerPackageConfig } from '../workbench/internal/project-package-config.ts';
 import { buildDevServerChildEntry } from './dev-server-child-config.ts';
 import {
@@ -99,6 +100,8 @@ export interface DevServerChildHandle {
 
 export interface DevServerChildBootOpts {
   readonly signal: AbortSignal;
+  /** The job it is started in. */
+  readonly process?: CommandProcess;
   readonly log: (chunk: string, stream: 'stdout' | 'stderr') => void;
   readonly params: DevServerChildSpawnParams;
   /** Owner re-publishes its snapshot when the child reports its store changed. */
@@ -147,8 +150,11 @@ export function createOwnerChildDevServer(
   devServerWorkerUrl: string,
   nodeWorkerRuntime: NodeWorkerRuntimeConfig,
   reserveAdmission: ReserveOwnerChildAdmission,
-  spawn: (spec: SpawnWorkerSpec) => DevServerChildHandle = (spec: SpawnWorkerSpec) => {
-    const h = globalProcessManager.spawnWorker('dev-server', spec, 1);
+  spawn: (spec: SpawnWorkerSpec, process?: CommandProcess) => DevServerChildHandle = (
+    spec,
+    process,
+  ) => {
+    const h = globalProcessManager.spawnWorker('dev-server', spec, ...processPlace(process));
     if (h.kind !== 'worker') {
       throw new Error(`owner-child-dev-server: expected worker handle, got ${h.kind}`);
     }
@@ -168,6 +174,7 @@ export function createOwnerChildDevServer(
             nodeWorkerRuntime,
             reservation.snapshot.runtimeBindings,
           ),
+          opts.process,
         );
       } catch (error) {
         reservation.abortBeforeSpawn(error);

@@ -8,12 +8,10 @@ import { join } from 'node:path';
 import { createMemoryFs } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import { unpackEddyBundle } from '../../packages/npm-client/src/eddy-bundle.ts';
-import {
-  bundleCompletenessGap,
-  pinnedEntryForParent,
-} from '../../packages/npm-client/src/installer-lockfile-reader.ts';
+import { bundleCompletenessGap } from '../../packages/npm-client/src/installer-lockfile-reader.ts';
 import { install } from '../../packages/npm-client/src/installer.ts';
 import type { Lockfile } from '../../packages/npm-client/src/linker.ts';
+import { pinnedEntryForParent } from '../../packages/npm-client/src/lockfile-lookup.ts';
 import { RegistryClient, type VersionManifest } from '../../packages/npm-client/src/registry.ts';
 import { VfsTarballCache } from '../../packages/npm-client/src/tarball-cache.ts';
 import { extractTarGz } from '../../packages/npm-client/src/unpacker.ts';

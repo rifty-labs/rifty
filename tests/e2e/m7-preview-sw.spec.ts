@@ -5,7 +5,7 @@
  * same-origin `/preview/<port>/` URL through the Service Worker and waits for
  * the worker-owned Vite route to become reachable. The default Project files
  * preset uses Vite 7, where editor saves must refresh the iframe through the
- * cross-realm HMR bridge; Vite 8 keeps HMR disabled by ADR-0161.
+ * cross-realm HMR bridge.
  */
 import { expect, test } from '@playwright/test';
 import {

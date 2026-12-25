@@ -19,6 +19,7 @@ import {
   setKernelWorkerUrl,
   setWorkerFactoryForTests,
 } from '../src/spawn-worker.ts';
+import type { WorkerInitMessage } from '../src/worker-entry.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = Date.UTC(2026, 11, 23);
@@ -43,7 +44,7 @@ function catching(signals: readonly SignalName[], got: SignalName[]) {
 
 class PortWorker implements WorkerLike {
   readonly terminate = vi.fn();
-  init: { spec: { stdio: { ipc: MessagePort } } } | undefined;
+  init: WorkerInitMessage | undefined;
   postMessage(message: unknown): void {
     this.init ??= message as typeof this.init;
   }
@@ -95,6 +96,53 @@ describe('ProcessManager.signal', () => {
     expect(manager.signal(relay.pid, 'SIGKILL')).toBe('EPERM');
     expect(relay.signalCode).toBeNull();
     expect(relay.kill('SIGTERM')).toBe(true);
+  });
+
+  it('`replace`: the Worker takes the place and pid of the process that started it', async () => {
+    const manager = new ProcessManager();
+    const ended = vi.fn();
+    const parent = manager.spawn('sh', untilKilled);
+    const job = manager.spawn('node', untilKilled, parent.pid);
+    job.on('exit', ended);
+    setWorkerFactoryForTests(() => new PortWorker());
+    const spec = {
+      entry: { kind: 'source' as const, code: 'void 0;', sourceUrl: '/server.js' },
+      argv: ['rifty', '/server.js'],
+      env: {},
+      cwd: '/workspace',
+    };
+    const worker = manager.spawnWorker('node server.js', spec, job.pid, { replace: true });
+    const child = manager.spawnWorker('node', spec, worker.pid);
+    expect(manager.snapshot().slice(1)).toEqual([
+      { pid: parent.pid, ppid: 1, command: 'sh' },
+      { pid: job.pid, ppid: parent.pid, command: 'node server.js' },
+      { pid: child.pid, ppid: job.pid, command: 'node' },
+    ]);
+    // The process it was is nobody: a late kill of its handle leaves the Worker alone.
+    job.kill('SIGKILL');
+    expect(ended).not.toHaveBeenCalled();
+    const exit = new Promise((resolve) => worker.on('exit', (_code, signal) => resolve(signal)));
+    expect(manager.signal(job.pid, 'SIGKILL')).toBe('ok');
+    expect(await exit).toBe('SIGKILL');
+    expect(manager.signal(job.pid, null)).toBe('ESRCH');
+  });
+
+  it('`replace` whose Worker does not start leaves the process it was, as a failed execve', () => {
+    const manager = new ProcessManager();
+    const job = manager.spawn('node', untilKilled);
+    setWorkerFactoryForTests(() => {
+      throw new Error('no worker');
+    });
+    const spec = {
+      entry: { kind: 'source' as const, code: 'void 0;', sourceUrl: '/server.js' },
+      argv: ['rifty', '/server.js'],
+      env: {},
+      cwd: '/workspace',
+    };
+    expect(() => manager.spawnWorker('node', spec, job.pid, { replace: true })).toThrow();
+    expect(manager.signal(job.pid, null)).toBe('ok');
+    expect(manager.signal(job.pid, 'SIGTERM')).toBe('ok');
+    expect(job.signalCode).toBe('SIGTERM');
   });
 
   it('runs a listener, else the default action; SIGKILL is never caught', async () => {
@@ -158,13 +206,13 @@ describe('ProcessManager.signal', () => {
 
   it('hands a Worker only the signals it says it catches', async () => {
     const manager = new ProcessManager();
-    const { worker, handle, port, controls } = spawnWorker(manager);
-    /** The mask, then a message: the port keeps their order. */
+    installProcessFederation(manager);
+    const { worker, handle, controls } = spawnWorker(manager);
+    const { syncRing, payloadCapacity } = (worker.init as WorkerInitMessage).spec;
+    const ring = SabRing.attach(syncRing, payloadCapacity);
     const publish = async (mask: number): Promise<void> => {
-      const seen = new Promise((resolve) => handle.once('message', resolve));
-      port.postMessage({ kind: 'control:caught-signals', mask });
-      port.postMessage({ kind: 'ipc:message', payload: 'published' });
-      await seen;
+      ring.writeRequest(encodeRequest({ method: 'process.caught-signals', payload: { mask } }));
+      expect(decodeReply(await ring.waitReplyAsync(5_000))).toMatchObject({ ok: true });
     };
     await publish(signalBit('SIGINT'));
     expect(manager.signal(handle.pid, 'SIGINT')).toBe('ok');

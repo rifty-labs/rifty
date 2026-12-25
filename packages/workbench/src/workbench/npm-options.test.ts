@@ -7,10 +7,11 @@ const context = validateUrlContext({
   apiBaseUrl: 'https://consumer.test/assets/',
   clientUrl: 'https://consumer.test/',
 });
-function input(npmImageUrl?: unknown, publicProjectRoot?: string) {
+function input(npmImageUrl?: unknown, publicProjectRoot?: string, npmImageMode?: unknown) {
   return validateWorkbenchOptions(
     {
       npmImageUrl,
+      npmImageMode,
       publicProjectRoot,
       deployment: {
         workers: {
@@ -31,6 +32,13 @@ function input(npmImageUrl?: unknown, publicProjectRoot?: string) {
 it('opts in only with the same-origin image and resolves it on the page', () => {
   expect(input()).not.toHaveProperty('npmImageUrl');
   expect(input('npm.bin').npmImageUrl).toBe('https://consumer.test/assets/npm.bin');
+});
+it('what the image answers is one of two modes, and needs the image', () => {
+  expect(input('npm.bin')).not.toHaveProperty('npmImageMode');
+  expect(input('npm.bin', undefined, 'fallback').npmImageMode).toBe('fallback');
+  expect(input('npm.bin', undefined, 'replace').npmImageMode).toBe('replace');
+  expect(() => input('npm.bin', undefined, 'both')).toThrow(/npmImageMode/);
+  expect(() => input(undefined, undefined, 'fallback')).toThrow(/npmImageMode requires/);
 });
 it.each([
   '',

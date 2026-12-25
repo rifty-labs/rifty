@@ -126,7 +126,11 @@ export const fsMatrix = {
       "`readSync`/`readFileSync(0)` throw `NotImplementedError('fs.readSync.stdin')`: no-COI children receive push-MessagePort stdin, without a pull pipe. Async `fs.read(0)` and `process.stdin` work.",
     ],
     ['`truncate` / zero fill', '✅', 'Sync and promises paths'],
-    ['`mkdtemp` / `opendir`', '✅', 'Sync and promises; async directory iteration'],
+    [
+      '`mkdtemp` / `opendir`',
+      '⚠️',
+      'Sync, callback and promises; async directory iteration. A throw from the callback of a `Dir` read that fetched an entry by I/O is uncaught, where Node calls the callback again with it: `backlog/runtime-js/fs-dir-read-callback-throw`',
+    ],
     [
       '`Dir[Symbol.dispose]()` / `Dir[Symbol.asyncDispose]()`',
       '❌',
@@ -233,9 +237,14 @@ export const fsMatrix = {
       'Named refusals. Only path-based chown following the final link is supported.',
     ],
     [
-      '`glob`/`globSync`/`promises.glob`, `statfs`/`promises.statfs`, `promises.watch`, `Utf8Stream`',
+      '`glob` / `globSync` / `promises.glob`',
+      '✅',
+      "Node v24.16.0's own `lib/internal/fs/glob.js` with its minimatch 10.2.5, generated from pinned sources (`pnpm check:node-glob-drift`): patterns, `exclude` (patterns or a function), `cwd` (a path or a file URL), `withFileTypes`, `followSymlinks`, order of results, argument errors. The first glob of a program reads `node-glob.js` (58 KB, 15 KB gzipped), a file beside the worker's own; without it the call throws naming the file (ADR-0640). A function replaced on `fs` after the first glob is used, Node keeps the earlier one. Parity `fs/glob-*` (random trees and patterns included), `tests/e2e/fs-glob.spec.ts`, `tests/no-coi/no-coi-node-glob.spec.ts`",
+    ],
+    [
+      '`statfs`/`promises.statfs`, `promises.watch`, `Utf8Stream`',
       '❌',
-      "Present, every call throws `NotImplementedError('fs.<name>')`: Node's glob is a full minimatch engine (`backlog/runtime-js/fs-glob-matchesglob-minimatch`); no host filesystem statistics in a browser realm (`statfsSync` row); `promises.watch` iterates Node's own FSEvent handle, which rifty's `fs.watch` has none of (`backlog/runtime-js/fs-filehandle-named-gaps`); `Utf8Stream` (Node's experimental SonicBoom port) not ported (`backlog/runtime-js/fs-filehandle-named-gaps`)",
+      "Present, every call throws `NotImplementedError('fs.<name>')`: no host filesystem statistics in a browser realm (`statfsSync` row); `promises.watch` iterates Node's own FSEvent handle, which rifty's `fs.watch` has none of (`backlog/runtime-js/fs-filehandle-named-gaps`); `Utf8Stream` (Node's experimental SonicBoom port) not ported (`backlog/runtime-js/fs-filehandle-named-gaps`)",
     ],
   ],
   tests: [

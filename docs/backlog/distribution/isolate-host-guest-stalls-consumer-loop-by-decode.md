@@ -53,6 +53,8 @@ one stall's length, or a run's total share of the loop — and how?
 Owner: isolate-host pool / codec. Trigger: the user's answer, or a consumer reporting starved
 deadlines with host functions.
 
+2026-12-24: the user's «ок» to keeping it as declared, nothing built now (question, words and the manager's reading: ADR-0591 Corrections 2026-12-24).
+
 ## Challenge
 
 challenge: 2026-12-09 — finding capture; no premise critic (README §Challenge)

@@ -2,7 +2,8 @@
 import { OpfsFsSync, type PersistFailureReport, initBackend, syncStore } from '@riftydev/vfs';
 import { installOpfsFs } from '@riftydev/vfs/internal/opfs';
 import { installWorkbenchOwnerStorageAuthority } from '../../../packages/workbench/src/workers/workbench-owner-storage.ts';
-import { settleOpfsSetup } from './opfs-setup.ts';
+import { openPastDeadline, settleOpfsSetup } from './opfs-setup.ts';
+import type { Step, StepResult } from './replica-steps.ts';
 import manifest from './tracker-tree-manifest.json';
 
 declare const self: DedicatedWorkerGlobalScope;
@@ -25,6 +26,9 @@ interface Input {
     | 'scale-write'
     | 'scale-read'
     | 'scale-mutate'
+    | 'scale-edit'
+    | 'steps'
+    | 'next-batch'
     | 'corrupt-during-append'
     | 'corrupt'
     | 'native-read-error'
@@ -39,6 +43,9 @@ interface Input {
   phase?: 'before-open' | 'before-close' | 'after-close';
   firstCommit?: boolean;
   slowSeed?: boolean;
+  steps?: readonly Step[];
+  target?: '/big' | '/x';
+  end?: 'refused' | 'death';
   rounds?: number;
 }
 const encoder = new TextEncoder();
@@ -156,6 +163,139 @@ function writeSize(value: FileSystemWriteChunkType | undefined): number {
     ? writeSize(value.data)
     : 0;
 }
+async function runSteps(input: Input, pair: Awaited<ReturnType<typeof open>>) {
+  const { fsSync, root } = pair;
+  const directory = await root.getDirectoryHandle('.rifty-replica-v1');
+  const listed = async () => {
+    const text = await (await (await directory.getFileHandle('HEAD')).getFile()).text();
+    return (JSON.parse(text) as { segments: string[] }).segments;
+  };
+  let room = Number.POSITIVE_INFINITY;
+  let hold = 0;
+  let left = 0;
+  let reader: Extract<Step, { readAtRefusal: string }> | null = null;
+  let heldUntil = 0;
+  let refused = 0;
+  let written = 0;
+  const sizes = new Map<string, number>();
+  const restore = faultNative(async (name, phase, data) => {
+    if (phase !== 'write') return;
+    const large = writeSize(data) > room;
+    if (large || (performance.now() < heldUntil && writeSize(data) > left)) {
+      refused++;
+      if (large) heldUntil = performance.now() + hold;
+      if (reader && (name === 'HEAD') === (reader.of === 'HEAD'))
+        await pair.vfs.readFile(reader.readAtRefusal).catch(() => {});
+      throw new DOMException('no-room', 'QuotaExceededError');
+    }
+    if (name !== 'HEAD') written += writeSize(data);
+  });
+  const clock = { now: performance.now, setTimeout: globalThis.setTimeout };
+  const results: StepResult[] = [];
+  let round = 0;
+  for (const step of input.steps ?? []) {
+    refused = 0;
+    written = 0;
+    let failed = 0;
+    let unsaved = 0;
+    let most = { segments: 0, bytes: 0 };
+    const commit = async () => {
+      unsaved = (await fsSync.flush()).total;
+      if (unsaved > 0) failed++;
+      const now = await listed();
+      let bytes = 0;
+      for (const id of now) {
+        const name = `segment-${id}.bin`;
+        const size =
+          sizes.get(name) ?? (await (await directory.getFileHandle(name)).getFile()).size;
+        sizes.set(name, size);
+        bytes += size;
+      }
+      most = {
+        segments: Math.max(most.segments, now.length),
+        bytes: Math.max(most.bytes, bytes),
+      };
+    };
+    if ('room' in step) {
+      room = step.room;
+      hold = step.hold ?? 0;
+      left = step.left ?? 0;
+      heldUntil = 0;
+    } else if ('readAtRefusal' in step) reader = step;
+    else if ('clock' in step) {
+      const stopped = step.clock === 'stopped';
+      performance.now = stopped ? () => 0 : clock.now;
+      globalThis.setTimeout = stopped ? ((() => 0) as never) : clock.setTimeout;
+    } else if ('read' in step) await pair.vfs.readFile(step.read).catch(() => {});
+    else if ('damage' in step) {
+      const digest = (await listed())[step.damage];
+      const writer = await (
+        await directory.getFileHandle(`segment-${digest}.bin`)
+      ).createWritable();
+      await writer.write(new Uint8Array(100));
+      await writer.close();
+    } else if ('mkdir' in step) {
+      fsSync.mkdirSync(step.mkdir);
+      await commit();
+    } else if ('rm' in step) {
+      fsSync.rmSync(step.rm, { recursive: true });
+      await commit();
+    } else
+      for (let time = 0; time < (step.times ?? 1); time++) {
+        const data = new Uint8Array(step.size).fill(65);
+        data.set(encoder.encode(String(round++)).subarray(0, step.size));
+        fsSync.writeFileSync(step.save.replace('*', String(time)), data);
+        await commit();
+      }
+    results.push({ failed, unsaved, refused, written, segments: (await listed()).length, most });
+  }
+  restore();
+  const expected = snapshot(fsSync);
+  fsSync.closeAll();
+  const fresh = await open(input.namespace);
+  return {
+    results,
+    issue: fresh.layoutIssue?.kind,
+    same: JSON.stringify(snapshot(fresh.fsSync)) === JSON.stringify(expected),
+  };
+}
+/** A tree is written while the program replaces `target`; that next batch never reaches the disk. */
+async function runNextBatch(input: Input, { fsSync }: Awaited<ReturnType<typeof open>>) {
+  const target = input.target ?? '/big';
+  fsSync.writeFileSync('/big', encoder.encode('saved-big'));
+  fsSync.mkdirSync('/x');
+  await settleOpfsSetup(fsSync);
+  const restore = faultNative(async (_name, phase) => {
+    if (phase === 'write') throw new DOMException('next-batch', 'QuotaExceededError');
+  });
+  fsSync.rmSync('/x', { recursive: true });
+  const removal = (await fsSync.flush()).total;
+  restore();
+  let saved = -1;
+  let segments = 0;
+  faultNative(async (name, phase) => {
+    if (phase !== 'write' || name === 'HEAD') return;
+    if (++segments === 1) {
+      fsSync.writeFileSync(target, encoder.encode('next'));
+      return;
+    }
+    if (input.end === 'death') {
+      self.postMessage({ ok: true, result: { removal, saved } });
+      await new Promise(() => {});
+    }
+    throw new DOMException('next-batch', 'QuotaExceededError');
+  });
+  fsSync.writeFileSync('/x', encoder.encode('saved-x'));
+  const first = fsSync.flush().then(({ total }) => {
+    saved = total;
+  });
+  // The batch is taken, its segment is being encoded.
+  await Promise.resolve();
+  fsSync.rmSync(target);
+  await first;
+  await fsSync.flush();
+  return { removal, saved };
+}
 async function run(input: Input) {
   if (input.kind === 'ping') return { ready: true };
   if (input.kind === 'owner-contend') {
@@ -247,7 +387,10 @@ async function run(input: Input) {
     }
   }
   const started = performance.now();
-  const pair = await open(input.namespace, input.kind === 'hold' ? 40 : 30000);
+  const pair =
+    input.kind === 'hold'
+      ? await openPastDeadline(40, (timeoutMs) => open(input.namespace, timeoutMs))
+      : await open(input.namespace);
   const restoreMs = performance.now() - started;
   const current = pair.fsSync;
   if (
@@ -308,6 +451,67 @@ async function run(input: Input) {
     } finally {
       restore();
     }
+  }
+  if (input.kind === 'steps') return runSteps(input, pair);
+  if (input.kind === 'next-batch') return runNextBatch(input, pair);
+  if (input.kind === 'scale-edit') {
+    // A developer's day over an installed tree: one file saved again and again, then a new tab.
+    const install = async () => {
+      for (const [relative, size] of manifest.files as [string, number][]) {
+        const path = `/workspace/node_modules/${relative}`;
+        current.mkdirSync(path.slice(0, path.lastIndexOf('/')), { recursive: true });
+        current.writeFileSync(path, new Uint8Array(size).fill(73));
+      }
+      await settleOpfsSetup(current);
+    };
+    await install();
+    const work = async (rounds: number, change: (round: number) => void) => {
+      const writes: number[] = [];
+      let longestPauseMs = 0;
+      let last = performance.now();
+      const heartbeat = setInterval(() => {
+        longestPauseMs = Math.max(longestPauseMs, performance.now() - last);
+        last = performance.now();
+      }, 1);
+      const restore = faultNative(async (name, phase, data) => {
+        if (phase === 'write' && name !== 'HEAD') writes.push(writeSize(data));
+      });
+      const flushes: number[] = [];
+      for (let round = 0; round < rounds; round++) {
+        const from = performance.now();
+        change(round);
+        await settleOpfsSetup(current);
+        flushes.push(performance.now() - from);
+      }
+      restore();
+      clearInterval(heartbeat);
+      return {
+        bytes: writes.reduce((sum, size) => sum + size, 0),
+        treeRewrites: writes.filter((size) => size > manifest.stats.totalBytes / 2).length,
+        longestPauseMs: Math.round(longestPauseMs),
+        slowestSaveMs: Math.round(Math.max(...flushes)),
+        medianSaveMs: Math.round([...flushes].sort((a, b) => a - b)[rounds >> 1] ?? 0),
+      };
+    };
+    current.mkdirSync('/workspace/src', { recursive: true });
+    const saves = await work(250, (round) =>
+      current.writeFileSync('/workspace/src/main.ts', encoder.encode(`${round}\n`.repeat(500))),
+    );
+    const segments = await referencedSegments(pair.root);
+    current.closeAll();
+    const from = performance.now();
+    const fresh = await open(input.namespace);
+    const reopenMs = Math.round(performance.now() - from);
+    return {
+      saves,
+      segments,
+      reopenMs,
+      issue: fresh.layoutIssue?.kind,
+      source: new TextDecoder().decode(fresh.fsSync.readFileBytesSync('/workspace/src/main.ts')),
+      dependency: fresh.fsSync.readFileBytesSync(
+        `/workspace/node_modules/${(manifest.files as [string, number][])[0]?.[0]}`,
+      ).length,
+    };
   }
   if (input.kind === 'spin') {
     self.postMessage({ ok: true, result: { tree: snapshot(current) } });
@@ -447,16 +651,16 @@ async function run(input: Input) {
     }
   }
   if (input.kind === 'compaction-quota') {
-    current.writeFileSync('/tree/untouched.bin', new Uint8Array(65536).fill(47));
+    current.writeFileSync('/tree/untouched.bin', new Uint8Array(16384).fill(47));
     await current.flush();
     for (let index = 0; index < 62; index++) {
       current.writeFileSync('/tree/a.txt', encoder.encode(`round-${index}`));
       await current.flush();
     }
     const before = snapshot(current);
-    const restore = faultNative(async (_name, phase, data) => {
-      if (phase === 'write' && writeSize(data) > 32768)
-        throw new DOMException('compaction-quota', 'QuotaExceededError');
+    // The tree is due and refused, and so is the batch alone.
+    const restore = faultNative(async (_name, phase) => {
+      if (phase === 'write') throw new DOMException('compaction-quota', 'QuotaExceededError');
     });
     current.writeFileSync('/tree/a.txt', encoder.encode('new-a'));
     current.writeFileSync('/tree/b.txt', encoder.encode('new-b'));

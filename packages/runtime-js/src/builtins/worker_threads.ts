@@ -16,6 +16,7 @@ import {
   primordials,
   retireEventEmitterListeners,
 } from '@riftydev/io';
+import { asyncContext, runInFrame } from '@riftydev/io/internal';
 import { dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import {
   assertCloneable,
@@ -105,6 +106,8 @@ export class Worker extends EventEmitter {
   private readonly processContext: NodeProcessContextSnapshot | null;
   private readonly ownerProcess: unknown;
   private readonly ownerBootstrap: ReturnType<typeof readActiveNodeProcessBootstrap>;
+  /** Its events run in the async context it was made in. */
+  readonly #frame = asyncContext.c;
   private readonly launch: WorkerLaunch;
   /** ADR-0011 phase 2: the thread in its own `kernel.spawnWorker` realm; `null` = the same-realm fallback. */
   private readonly kernelThread: KernelThread | null;
@@ -158,10 +161,9 @@ export class Worker extends EventEmitter {
     }
     // ADR-0446: held from here (after every synchronous validation) to the end.
     this.references = attachWorkerReferences(this);
-    // TODO(backlog: runtime-js/worker-threads-prompt-start-atomics-wait):
-    // synchronous allocation cannot close prompt-start while entry loading
-    // still needs parent-serviced remote FS.
-    deferTask(() => this.start(), this.ownerProcess);
+    // In this call: the creator may wait for the thread in `Atomics.wait` next (ADR-0647).
+    if (this.kernelThread !== null && this.entry.kind !== 'data-url') this.start();
+    else deferTask(() => this.start(), this.ownerProcess);
   }
 
   get stdout(): Readable {
@@ -215,7 +217,7 @@ export class Worker extends EventEmitter {
           process: this.processContext,
         },
         {
-          online: () => this.emitToOwner('online'),
+          online: () => deferTask(() => this.emitToOwner('online'), this.ownerProcess),
           message: (msg) => this.emitWorkerMessage(msg),
           error: (wire) => this.threadFailed(wire),
           // Own microtask: the kernel's emit collects a listener throw and
@@ -226,7 +228,7 @@ export class Worker extends EventEmitter {
         },
       );
     } catch (err) {
-      this.fail(err);
+      deferTask(() => this.fail(err), this.ownerProcess);
     }
   }
 
@@ -353,7 +355,7 @@ export class Worker extends EventEmitter {
   }
 
   private emitWorkerMessage(msg: unknown): void {
-    this.emitToOwner('message', msg);
+    admitTask(() => this.emitToOwner('message', msg), this.ownerProcess);
   }
 
   private flushSameRealmMessages(): void {
@@ -362,7 +364,8 @@ export class Worker extends EventEmitter {
     if (!context || !parentPort || this.pendingParentMessages.length === 0) return;
     const pending = this.pendingParentMessages.splice(0);
     withSameRealmWorkerContextSync(context, () => {
-      for (const msg of pending) this.deliverSameRealmMessage(parentPort, msg);
+      for (const msg of pending)
+        runInFrame(null, this.deliverSameRealmMessage, this, [parentPort, msg]);
     });
   }
 
@@ -421,7 +424,7 @@ export class Worker extends EventEmitter {
       this.ownerBootstrap?.federated ?? false,
     );
     try {
-      return this.emit(event, ...args);
+      return runInFrame(this.#frame, this.emit, this, [event, ...args]) as boolean;
     } finally {
       setActiveNodeProcessBootstrap(
         previousBootstrap?.process ?? null,

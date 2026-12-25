@@ -2,7 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { attributeBytes, sourceGroup } from './no-coi-build-bundle.mjs';
 import { accountBytes, distDifferences, renderReport } from './no-coi-build-report.mjs';
 
-const file = (min: number, gzip: number, group: string, runner = false) => ({
+const file = (
+  min: number,
+  gzip: number,
+  group: string,
+  runner = false,
+  type = 'text/javascript',
+) => ({
+  type,
   body: Buffer.alloc(min),
   gzip: Buffer.alloc(gzip),
   runner,
@@ -92,6 +99,54 @@ describe('no-COI build bench accounting', () => {
     });
     expect(counted.npm).toEqual({ requests: 2, tarballBytes: 7 });
     expect(counted.snapshotBytes).toBe(9);
+  });
+
+  it('counts a file that is not JS in the stage it is fetched in, apart from the JS', () => {
+    const wasm = (min: number, gzip: number, name: string) =>
+      file(min, gzip, `file:${name}`, false, 'application/wasm');
+    const files = new Map([
+      ['/page/page.js', file(100, 10, 'sdk')],
+      ['/worker/worker.js', file(1000, 100, 'kernel')],
+      ['/worker/early.wasm', wasm(20, 2, 'early.wasm')],
+      ['/worker/zlib.wasm', wasm(63, 26, 'zlib.wasm')],
+    ]);
+    const rifty = (path: string) => ({ kind: 'rifty', path });
+    const beforeReady = [
+      rifty('/page/page.js'),
+      rifty('/worker/worker.js'),
+      rifty('/worker/early.wasm'),
+    ];
+    const counted = accountBytes(
+      {
+        beforeReady,
+        // The first compression of the build reads zlib.wasm; a child's read revalidates it: a 304, unlogged.
+        untilBuilt: [...beforeReady, rifty('/worker/zlib.wasm')],
+        loaded: {
+          page: new Set(['/page/page.js', '/worker/worker.js']),
+          worker: new Set(['/worker/worker.js', '/worker/early.wasm', '/worker/zlib.wasm']),
+          child: new Set(['/worker/zlib.wasm']),
+          sw: new Set(),
+        },
+      },
+      files,
+    );
+    expect(counted.bytes.startSet).toMatchObject({
+      total: { min: 1120, gzip: 112 },
+      js: { min: 1100, gzip: 110, files: ['/page/page.js', '/worker/worker.js'] },
+      nonJs: { min: 20, gzip: 2, files: ['/worker/early.wasm'] },
+      worker: { min: 1020, gzip: 102 },
+    });
+    expect(counted.bytes.untilBuilt).toMatchObject({
+      total: { min: 1183, gzip: 138 },
+      js: { min: 1100, gzip: 110 },
+      nonJs: { min: 83, gzip: 28, files: ['/worker/early.wasm', '/worker/zlib.wasm'] },
+      worker: { min: 1083, gzip: 128 },
+    });
+    expect(counted.childLoads).toMatchObject({ min: 63, gzip: 26 });
+    expect(counted.groups.untilBuilt).toMatchObject({
+      'worker file:early.wasm': 20,
+      'worker file:zlib.wasm': 63,
+    });
   });
 
   it('reports a dist file that differs, is missing or is extra', () => {
@@ -234,6 +289,39 @@ describe('no-COI build bench accounting', () => {
     const oldest = { ...v1, storages: { memory: noEsbuild, opfs: noEsbuild } };
     expect(renderReport(oldest, result(150_000, [100]))).toContain(
       'base · install · memory · esbuild: not recorded',
+    );
+  });
+
+  it('shows the JS and the non-JS files apart; a file before schema 4 holds JS only', () => {
+    const before = result(200_000, []);
+    const sized = (min: number) => ({ min, gzip: min / 10, files: [] });
+    const phase = {
+      total: sized(190_000),
+      js: sized(165_000),
+      nonJs: sized(25_000),
+      page: sized(0),
+      worker: sized(190_000),
+      child: sized(0),
+      sw: sized(0),
+    };
+    const memory = before.scenarios['install · memory'];
+    const after = {
+      ...before,
+      scenarios: {
+        ...before.scenarios,
+        'install · memory': { ...memory, bytes: { startSet: phase, untilBuilt: phase } },
+      },
+    };
+    const report = renderReport(before, after);
+    expect(report).toContain(
+      '| install · memory · untilBuilt · JS · min KB | 200.0 | 165.0 | -35.0 | -17.5 |',
+    );
+    expect(report).toContain(
+      '| install · memory · untilBuilt · non-JS · min KB | 0.0 | 25.0 | +25.0 |  |',
+    );
+    expect(report).toContain('| install · memory · untilBuilt · total · min KB | 200.0 | 190.0 |');
+    expect(renderReport(before)).toContain(
+      '| install · opfs · startSet · non-JS · gzip KB | 0.0 |',
     );
   });
 

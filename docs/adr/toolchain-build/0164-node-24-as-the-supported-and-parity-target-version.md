@@ -25,3 +25,8 @@ Node **24** is the supported floor and the parity target.
 - Breaking for consumers on Node 22 — acceptable (pre-1.0 pet project, Chromium-first scope).
 - Node ≥ 24 satisfies npm-OIDC's ≥22.14.0 publish floor (release.yml).
 - Follow-up: revisit `@types/node ^24` once a type sweep is budgeted; honesty ADR for `versions.node` still pending.
+
+## Corrections
+
+- 2026-12-23 — the impersonated version is the oracle's exact release, v24.16.0; the honesty question
+  is closed (ADR-0345 correction 2026-12-23).

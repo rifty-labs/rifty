@@ -1,0 +1,1 @@
+- Programs started in the terminal, their child processes and worker threads start sooner in Chromium: the browser keeps the kernel's compiled code between starts.

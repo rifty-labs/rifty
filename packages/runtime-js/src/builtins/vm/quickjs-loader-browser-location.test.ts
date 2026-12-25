@@ -222,7 +222,7 @@ describe('QuickJS browser preload asset authority', () => {
     vi.stubGlobal('fetch', targetFetch);
     Object.defineProperties(globalThis, {
       process: {
-        value: { env: {}, versions: { node: '24.0.0', rifty: '0.0.0' } },
+        value: { env: {}, versions: { node: process.versions.node, rifty: '0.0.0' } },
         configurable: true,
       },
       WorkerGlobalScope: {

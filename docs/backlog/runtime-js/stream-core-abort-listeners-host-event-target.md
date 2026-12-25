@@ -98,7 +98,7 @@ Facts that collapse the matrix:
 - The Workbench owner and the SDK sandbox were not booted for the variants. Their `today` pins
   (`tests/browser-unit/streams-scenario-*.spec.ts`, `tests/no-coi/streams-scenario.spec.ts`) equal the
   probe's `today` on m9's first five rows and, by error class (`TypeError`), on `m10` row 1. The
-  pins' `reduce` line reads `listeners=n/a` (no Node `getEventListeners` off Node), and the uncaught
+  pins' `reduce` line reads `listeners=n/a` (no Node `getEventListeners` off Node; since 2026-12-23 rifty's own, `threw TypeError`: remainder 1), and the uncaught
   `cb is not a function` ends their run (Workbench exit 1; SDK worker replaced), while the probe
   records it and goes on: the `map` without a signal, mirror, after-GC and `finished` rows have no
   host pin.
@@ -412,8 +412,7 @@ unless named). Every row here is `today` = host behaviour; D's line (Df's where 
   `AbortSignal.any`/`timeout`, the reason's `DOMException` class (host's, `instanceof` true) and code,
   `toString` tag, ctor name, `throwIfAborted`, `srcElement`, `returnValue`.
 - unchanged by D (rifty gaps, not this unit's): `util.inspect(signal)` `AbortSignal {}` (rifty's
-  inspect reads no `inspect.custom`, ADR-0579), `timers/promises` rejecting with the reason
-  (`runtime-js/signal-apis-as-node`). Not this list: `Readable.fromWeb`'s `signal` is a
+  inspect reads no `inspect.custom`, ADR-0579). Not this list: `Readable.fromWeb`'s `signal` is a
   `NotImplementedError` today and Node's (`ABORT_ERR`) under every variant, it is the core's.
 - not measured: `navigator.locks`/`IndexedDB`/`WebTransport`/`EventSource` with `{signal}`; Node
   classes installed after rifty modules captured host ones; a library's `instanceof AbortSignal`

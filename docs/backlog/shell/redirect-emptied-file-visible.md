@@ -17,7 +17,7 @@ held 150 ms longer: 11 empty builds, 11 full reloads. Without that: one confirme
 and one browser probe red (`webpack-dev-server.spec.ts`, `previewNavigations`).
 
 `echo`, `printf` and `cat <<EOF` with one lone `> file` do not have it: they read no file, so the shell
-takes their text first and writes once (`runner.ts` `unread`). This item is every other command.
+takes their text first and writes once (`fds.ts` `loneOutput`). This item is every other command.
 
 ## Tried in #1014, dropped
 

@@ -10,6 +10,10 @@ import type { AddressInfo } from 'node:net';
 import { expect, test } from '@playwright/test';
 import { build } from 'esbuild';
 import type * as HostAssets from '../../apps/playground/src/browser-unit/workbench-vite-host-assets.ts';
+import {
+  triggerPackument,
+  twinOf,
+} from '../../packages/npm-client/src/_test-fixtures/trigger-packument.mjs';
 import type * as Sdk from '../../packages/workbench/src/index.ts';
 
 const PUBLISHED = new URL('../node_modules/riftydev-workbench-0-12/dist/', import.meta.url);
@@ -28,6 +32,7 @@ interface LockEntry {
   readonly version: string;
   readonly resolved?: string;
   readonly integrity?: string;
+  readonly peerDependencies?: Readonly<Record<string, string>>;
 }
 
 /** name → packument holding exactly the versions 0.12.0 locked. */
@@ -50,6 +55,10 @@ function lockedPackuments(): Map<string, { versions: Record<string, unknown> }> 
       packument.versions[manifest.version] = {
         name,
         ...manifest,
+        // Those locks leave out that the peers of these packages are optional.
+        peerDependenciesMeta: Object.fromEntries(
+          Object.keys(manifest.peerDependencies ?? {}).map((peer) => [peer, { optional: true }]),
+        ),
         dist: { tarball: resolved, integrity },
       };
       packuments.set(name, {
@@ -57,6 +66,11 @@ function lockedPackuments(): Map<string, { versions: Record<string, unknown> }> 
         ...{ name, 'dist-tags': { latest: manifest.version } },
       });
     }
+  }
+  // Nor do they name the version of what they substitute.
+  for (const name of ['esbuild', 'lightningcss']) {
+    const twin = packuments.get(twinOf(name)!)!;
+    packuments.set(name, triggerPackument(name, { name, ...twin }));
   }
   return packuments;
 }
@@ -266,7 +280,7 @@ for (const viteVersion of VERSIONS) {
             scope: 'packages',
             recovery: 'none',
             summary: expect.stringMatching(
-              /shadow substitution catalog .* no longer replays .*In the terminal: rm -f package-lock\.json && npm install \(installed versions may change\)\.$/,
+              /npm-client\.lockfile\.earlier-rifty .*In the terminal: rm -f package-lock\.json && npm install \(installed versions may change\)\.$/,
             ),
           },
         ],
@@ -275,7 +289,7 @@ for (const viteVersion of VERSIONS) {
         command: 'rm -f package-lock.json && npm install',
         blocked: {
           failed: expect.stringContaining('code 1'),
-          out: expect.stringContaining('no longer replays'),
+          out: expect.stringContaining('npm-client.lockfile.earlier-rifty'),
         },
         code: 0,
         health: { disposition: 'healthy', issues: [] },

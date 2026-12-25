@@ -3,6 +3,7 @@
 // owner-protocol.ts (file-size ratchet; the family owns its own frame
 // vocabulary). Preview frames stay with the message owner.
 
+import { isSignalName } from '@riftydev/io';
 import type {
   OwnerToPageFrame,
   PageToOwnerFrame,
@@ -231,7 +232,7 @@ function inspectCompletionResult(frame: Record<string, unknown>): void {
 function inspectProcessExit(value: unknown): void {
   const exit = record(value, 'physical process exit');
   exact(exit, ['code', 'signal'], 'physical process exit');
-  if (exit.code === null && (exit.signal === 'SIGINT' || exit.signal === 'SIGTERM')) return;
+  if (exit.code === null && isSignalName(exit.signal)) return;
   if (exit.signal === null && Number.isSafeInteger(exit.code)) return;
   throw invalid('physical process exit');
 }
