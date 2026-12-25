@@ -161,8 +161,7 @@ export function installNoCoiChildWorker(
         stderr: (text) => proc.stderr.write(text),
       });
       installRealmFunction();
-      // No cap, as a kernel child: a server or a watcher runs until it is stopped.
-      const drain = { capMs: Number.POSITIVE_INFINITY, hasRef: portsHoldLoop };
+      const drain = { hasRef: portsHoldLoop };
       if (init.eval !== undefined) {
         await runNodeEntry({
           ...nodeEvalEntryOptions(init.eval),

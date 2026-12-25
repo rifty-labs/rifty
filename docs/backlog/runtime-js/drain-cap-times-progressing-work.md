@@ -23,15 +23,12 @@ for a `serve:false` child, with the drain hook `installEventLoopKeepalive()` reg
 stderr `child realm exceeded keepalive drain cap (30000ms) … (1 active ref(s))`, timer not fired.
 Live Node `node -e "setTimeout(…, 45000)"`: fires at 45 043 ms, exit 0.
 
-Who runs under the 30 s default today (code reading):
-- `Infinity`: isolate guest (`isolate-guest/src/guest/entry.ts:316`); node-entry serve-capable
-  programs and eval, `worker_threads` (`node-entry-bootstrap.ts:189`, `:203`); a no-COI child process.
-- 600 s: no-COI commands (`no-coi-project-command.ts:152`, `no-coi-owner-core.ts:225`): `npm run dev`
-  over `concurrently` with a server ends there, where Node serves on.
-- 30 s default: a node-entry `program` launch with `nodeServe:false` (`node-entry-bootstrap.ts:209`).
-  That means the owner's non-serve node executor (`owner-child-node-executor.ts:106`), and the no-COI child's inner entry
-  (`no-coi-child-worker.ts:67`; whether its 30 s or 600 s drain decides first was not checked).
-  Plus any `serve:false` kernel child of `kernel-worker-entry.ts` (drain hook `() => awaitDrain()`).
+Who runs under the 30 s cap (`CHILD_DRAIN_CAP_MS`), code reading:
+- a node-entry `program` launch with `nodeServe:false` (`node-entry-main.ts`): the owner's non-serve node
+  executor (`owner-child-node-executor.ts`);
+- any `serve:false` kernel child of `kernel-worker-entry.ts` (the drain hook of `installEventLoopKeepalive()`).
+
+Nobody else has one: `awaitDrain` waits for the loop.
 
 A rule derived in the parity-runner diagnosis (PR #502,
 not adopted): the cap fires only on a stuck loop. That means refs > 0, nothing self-ending pending

@@ -1,0 +1,1 @@
+- `awaitDrain` has no deadline unless its caller passes `capMs`; the 30 s cap stays with a run-to-completion COI child.

@@ -169,6 +169,7 @@ export {
 } from '../ipc/sync-rpc-fs.ts';
 export { type ReadFileHeadSource, readFileHeadReplyOf } from '../ipc/fs-rpc-protocol.ts';
 export {
+  CHILD_DRAIN_CAP_MS,
   awaitDrain,
   drainProgramEntry,
   releaseNodeEvalDrainOwnership,

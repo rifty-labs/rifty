@@ -31,6 +31,8 @@ A third problem: the Vite dev-server HMR client — bundler infrastructure injec
 **4. Drain cap — deliberate non-Node divergence.**
 The `awaitDrain` poll resolves at refCount=0 OR at a generous timeout cap. Node has no cap; a refed `setInterval` runs forever. The cap is a browser-worker safety-net against genuine hangs/leaks. It is LOUD: cap expiry → stderr explaining the cap + exit 1 (never silent). Programs that legitimately run forever use `serve:true`; the cap never fires on those. Documented as a deliberate divergence on the public compat surface (`docs/public/compat/process.md`).
 
+> **Narrowed (2026-12-25):** the cap is a run-to-completion COI child's only (`CHILD_DRAIN_CAP_MS`), passed by its two hosts; `awaitDrain` has none of its own. A no-COI project command and `runBin` had an undecided 600 s: a server, a watcher or a long build ended there with its Worker and, in memory storage, its files. They live until their work or a Stop ends them, as in Node.
+
 **5. Child realm de-contamination via indirect dynamic import.**
 The Vite HMR client `setInterval` was injected by the bundler into the entry chunk. Fix: `runEntry` in `worker-entry.ts` builds the importer through an INDIRECT eval — `(0, eval)('u => import(u)')` returns an importer arrow which is then called with the entry url — so no bundler's static lexer sees a literal `import(<var>)` to analyse and inject into the child's entry module. Generic + bundler-agnostic, not Vite-specific. (Cost: that import loses its source map — acceptable; the realm is infra, not user code.) rifty's own internal drain-poll timer uses a host-side `setTimeout` (uncounted — mirrors Node's internal unref'd timers).
 

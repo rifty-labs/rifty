@@ -1,3 +1,9 @@
+import {
+  type WorkerSpawnSpec,
+  getKernelDrainHook,
+  setKernelDrainHook,
+  setKernelFatalStatusHook,
+} from '@riftydev/kernel';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as keepalive from './event-loop-keepalive.ts';
 import {
@@ -5,6 +11,7 @@ import {
   awaitDrain,
   beginNodeEvalExplicitExit,
   beginNodeEvalUnhandled,
+  installEventLoopKeepalive,
   installUnhandledErrorTrap,
   installUnhandledRejectionTrap,
   recordRejection,
@@ -123,6 +130,37 @@ describe('event-loop keepalive', () => {
     t = 50;
     queue.shift()!(); // past cap → reject
     await expect(p).rejects.toThrow(/exceeded keepalive drain cap/);
+  });
+
+  it('awaitDrain has no cap of its own', async () => {
+    ref();
+    let t = 0;
+    const queue: Array<() => void> = [];
+    const p = awaitDrain({ scheduleMacrotask: (cb) => queue.push(cb), now: () => t });
+    queue.shift()!();
+    t = 86_400_000;
+    queue.shift()!();
+    unref();
+    queue.shift()!();
+    queue.shift()!();
+    await expect(p).resolves.toBeUndefined();
+  });
+
+  it("a kernel child's drain hook keeps the 30 s cap", async () => {
+    vi.stubGlobal('self', new EventTarget());
+    installEventLoopKeepalive();
+    ref();
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+    try {
+      const drained = getKernelDrainHook()?.({} as WorkerSpawnSpec);
+      clock.mockReturnValue(30_001);
+      await expect(drained).rejects.toThrow('drain cap (30000ms)');
+    } finally {
+      clock.mockRestore();
+      vi.unstubAllGlobals();
+      setKernelDrainHook(null);
+      setKernelFatalStatusHook(null);
+    }
   });
 
   // ADR-0445 rule 7 (was: resolves on the first tick): a Chromium

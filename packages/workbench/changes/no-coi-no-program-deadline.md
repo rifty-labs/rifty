@@ -1,0 +1,1 @@
+- A no-COI project command and `runBin` are no longer ended after 600 s: a server, a watcher or a long build lives until its work or a Stop ends it, as in Node.
