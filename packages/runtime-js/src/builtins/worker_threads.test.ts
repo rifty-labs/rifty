@@ -447,6 +447,7 @@ globalThis.onmessage = ({ data }) => {
           { RIFTY_SQLITE_WASM_URL: 'https://host.test/sqlite.wasm' },
           {
             kind: 'worker-thread',
+            mapsTold: new Uint8Array(1),
             remoteFs: true,
             threadId: worker.threadId,
           },
@@ -694,6 +695,7 @@ globalThis.onmessage = ({ data }) => {
           },
           {
             kind: 'worker-thread',
+            mapsTold: new Uint8Array(1),
             remoteFs: true,
             threadId: worker.threadId,
           },

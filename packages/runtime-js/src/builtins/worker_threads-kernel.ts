@@ -19,6 +19,7 @@ import {
   keptPeer,
   messagePortSync,
 } from '../internal/message-port-ref.ts';
+import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { referenceParentPort } from '../internal/worker-reference.ts';
 import { evalModuleGap, isModuleSource } from './node-entry-eval-name.ts';
 import {
@@ -131,6 +132,7 @@ export class KernelThread {
       ...(workerData === undefined ? {} : { workerData }),
       ...(this.ports.length === 0 ? {} : { ports: this.ports }),
       ...(thread.execArgv.length === 0 ? {} : { execArgv: thread.execArgv }),
+      mapsTold: nodeStartupOptions().mapsTold,
     });
     if (thread.process === null) {
       throw new Error('worker_threads.Worker: kernel Node process context is unavailable');

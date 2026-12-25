@@ -1,0 +1,2 @@
+- `node --import <module>` loads its modules before the program, an eval, stdin, `--check` or a Worker, as Node v24.16.0: `node --import tsx app.ts`, `npx tsx`, `mocha --import=tsx` and `drizzle-kit generate` run.
+- `process.setSourceMapsEnabled()` and `process.sourceMapsEnabled` exist; stack traces are not mapped yet, and a program that turns maps on is told so once.

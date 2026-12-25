@@ -368,6 +368,13 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
       return terminalProcess.printer()(help.helpText(primordials, help.given, stdout?.columns));
     }
     const given = opts.fromStdin ? await readStdinProgram() : opts.source;
+    if (options.imports.length > 0) {
+      try {
+        await importPreloads(runner.loader, opts.cwd);
+      } catch (error) {
+        return entryFailed(error, 'unhandledRejection');
+      }
+    }
     if (options.check) {
       return checkNodeSyntax({ module }, given).catch((error: unknown) =>
         entryFailed(error, 'uncaughtException'),
@@ -485,6 +492,11 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   startNodeProcessIpc(process);
   try {
     requirePreloads(loader, opts.cwd);
+    if (options.imports.length > 0) {
+      origin = 'unhandledRejection';
+      await importPreloads(loader, opts.cwd);
+      origin = 'uncaughtException';
+    }
     if (opts.kind === 'worker-eval') {
       const { source } = opts;
       const { inputType } = options;
@@ -509,6 +521,8 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
       await checkNodeSyntax({ vfs, path }, utf8KeepingBom.decode(vfs.readFileBytesSync(path)));
       return;
     }
+    // The ES module loader takes the program now, a CommonJS one too.
+    if (options.imports.length > 0) onEsm();
     if (opts.bin && !binIsNodeLink(linkView(opts.vfs), opts.entryPath)) {
       const shim = utf8.decode(linkView(opts.vfs).readFileBytesSync(opts.entryPath));
       const target = parseBinLauncherTarget(shim);
@@ -569,6 +583,12 @@ async function runNodeEvalModule(
 /** ADR-0449 §5: `--require` preloads, in order, from the cwd, before the program. */
 function requirePreloads(loader: ModuleLoader, cwd: string): void {
   for (const preload of nodeStartupOptions().preloads) requirePreload(loader, preload, cwd);
+}
+
+/** Node `runEntryPointWithESMLoader`: `--import` modules, one after another, from the cwd's URL. */
+async function importPreloads(loader: ModuleLoader, cwd: string): Promise<void> {
+  const from = cwd === '/' ? cwd : `${cwd}/`;
+  for (const specifier of nodeStartupOptions().imports) await loader.import(specifier, from);
 }
 
 /** Node's `Module._preloadModules`: a miss names the synthetic `internal/preload` parent. */

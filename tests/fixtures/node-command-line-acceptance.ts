@@ -15,6 +15,10 @@ console.log(PORT, NAME, LOG, globalThis.instrumented, process.execArgv.join(' ')
   'prod.js': "module.exports = 'prod';\n",
   'broken.js': "const http = require('http');\nconst port = ;\n",
   'open.js': 'function serve() {\n  if (process.env.PORT) {\n}\n',
+  'tracing.mjs': `import { hostname } from 'node:os';
+await new Promise((resolve) => setTimeout(resolve, 5));
+globalThis.instrumented = typeof hostname();
+`,
   'old.js': "require('util').deprecate(() => console.log('ran'), 'old call', 'DEP0998')();\n",
   'warn.js': `process.emitWarning('old call', 'DeprecationWarning', 'DEP0999');
 console.log(process.noDeprecation, process.listenerCount('warning'));
@@ -39,6 +43,12 @@ fork('./app.js', ['forked'], { execArgv: ['--env-file=.env'] }).on('exit', (code
     spawn(process.execPath, ['--bogus', 'app.js']).on('exit', (code) => console.log('refused', code));
   });
 });
+`,
+  // A preload that is not there; the frames under the error are not compared.
+  'untraced.js': `let err = '';
+const child = require('child_process').spawn('node', ['--import', './tracing.js', 'app.js']);
+child.stderr.on('data', (data) => { err += data; });
+child.on('close', (code) => console.log(code, err.replaceAll(__dirname, '').match(/^\\w*Error.*$/m)[0]));
 `,
 };
 
@@ -81,6 +91,10 @@ export const COMMAND_LINES: readonly string[] = [
   'NODE_OPTIONS=--bogus node app.js',
   'node -r ./instrument.js --max-old-space-size=4096 --no-warnings app.js',
   'node -C development db.js',
+  'node --import ./tracing.mjs --env-file=.env app.js',
+  'NODE_OPTIONS="--import ./tracing.mjs" node app.js',
+  'node --import=./tracing.mjs -p instrumented',
+  'node untraced.js',
   'node db.js',
   'node --check app.js && echo compiles',
   'node --check broken.js',
