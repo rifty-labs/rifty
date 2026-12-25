@@ -26,8 +26,31 @@ is interpreted by the parent's realm (`spawnHostProgram`, ADR-0595). Every comma
 but `node` and a shell file (`sh run.sh`, a Worker: ADR-0618) takes that route: `touch`, `cp` and `git init`
 did nothing while their parent blocked for 5 s. An installed `npm` is a `node` child.
 
+Only a line not yet begun waits. Measured at `6516f794a` (#1496, with #1451), 2026-12-24, load 58–74, one run each:
+the client in `execSync` against a server through `exec`, `shell: true` and `shell: true` with `cd . && node …`:
+
+| The parent blocks | `spawn('node')` | the three through a shell | Node, all four |
+|---|---|---|---|
+| in the call after the start | answers | silent | answers |
+| once the server has printed that it is up | answers | answers | answers |
+
+Who does so. 129 npm packages that start servers or scripts (`start-server-and-test`, `jest-dev-server`,
+`@lhci/cli`, `testcafe`, `nodemon`, …) scanned for a server through a shell near a blocking call: none; the
+server starters among them, read, wait for readiness asynchronously. Public scripts found with GitHub's code search: two, and both await
+`wait-on` first, the second row (`Ismaestro/angular-example-app` `scripts/e2e.mjs:12,22`,
+`gianniballerini/font-converter` `tasks/start_app.mjs:6,20`).
+
 ## Direction
 
-Open. Either the line gets a realm of its own, which every `exec` would pay for in start time, or a line
-that is one plain command starts that program directly, as `sh` replaces itself with it. The second
-covers `exec('node server.js')` and not a pipeline. Measure the first before choosing.
+Waits for a real program that blocks before its server is up; none is known. The price at `6516f794a`, load 58–88,
+median ms to `'close'`, two runs of 12 rounds:
+
+| | |
+|---|---|
+| `node p.cjs` directly / through `sh -c` | 926, 1070 / 886, 1055 |
+| `sh -c 'echo x'`, in the parent's realm | 6, 10 |
+| `sh file` with `echo x`, in a Worker of its own | 946, 1466 |
+
+So a Worker a line costs every `exec` of a small command about a second here. A line that is one plain command
+(no expansion, no redirect) started directly, as dash replaces itself with it, costs nothing more and
+covers `exec('node server.js')`; not a pipeline or `cd x && node …`. That is the way when a program needs it.
