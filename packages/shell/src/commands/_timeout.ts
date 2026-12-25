@@ -14,7 +14,7 @@ import {
   isSignalName,
   shellCommandExitCode,
   signalName,
-} from '@riftydev/io';
+} from '@riftydev/io/internal/primitives';
 import type {
   CommandContext,
   ForegroundSignals,
