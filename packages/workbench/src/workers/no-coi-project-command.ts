@@ -1,4 +1,4 @@
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, endSockets } from '@riftydev/io';
 import {
   resetNodeProcessExit,
   riftyProcess,
@@ -72,8 +72,6 @@ interface CommandHooks {
   readonly listPorts?: () => readonly number[];
   /** Whether one of them keeps the program running (`server.unref()`). */
   readonly portsHoldLoop?: () => boolean;
-  /** Closes the ended program's path sockets. */
-  readonly closePaths?: () => void;
 }
 
 function processExitCode(error: unknown): number | null {
@@ -229,7 +227,7 @@ export async function runNoCoiProjectCommand(
       // A rejected drain leaves the realm owned until the host physically terminates it.
       if (!requiresTermination) {
         invocation.end();
-        hooks.closePaths?.();
+        endSockets();
         // Close guest output in the exit turn, before joining any child delivery.
         restoreConsole();
         setDefaultProcessOutputSink(previousSink);

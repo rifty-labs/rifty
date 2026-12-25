@@ -40,12 +40,22 @@ if (role === 'server') {
     this.write('hold');
   });
 } else if (role === 'unref') {
-  // Nothing holds this process: it leaves while connected, as tsx's child does.
+  // Only its connect holds this process: it leaves while connected, as tsx's child does.
   net
     .connect(at)
     .unref()
     .on('connect', () => process.send('connected'));
-  setTimeout(() => {}, 100);
+} else if (role === 'last') {
+  // Refused options hold nothing; a write does, past `unref()`, until it is out.
+  for (const bad of [{ timeout: -1 }, { signal: {} }])
+    try {
+      net.connect({ path: at, ...bad });
+    } catch {}
+  net.connect(at, function () {
+    this.unref().end(Buffer.alloc(2_000_000));
+  });
+} else if (role === 'exit') {
+  net.connect(at, () => process.exit());
 } else if (role === 'flood') {
   // Writes to a reader that is busy, then does not read, then reads.
   const socket = net.connect(at);
@@ -137,6 +147,29 @@ if (role === 'server') {
   console.log('unref:', connected, (await once(idle, 'exit'))[0]);
   here.close();
   await once(here, 'close');
+
+  const counts = net.createServer().listen(file);
+  await once(counts, 'listening');
+  for (const last of ['last', 'exit']) {
+    const child = fork(fileURLToPath(import.meta.url), [last, file]);
+    const left = once(child, 'exit').then(([code]) => [code, Date.now()]);
+    const [socket] = await once(counts, 'connection');
+    let bytes = 0;
+    // Read late: more than its buffer is still to come.
+    setTimeout(
+      () =>
+        socket.on('data', (d) => {
+          bytes += d.length;
+        }),
+      100,
+    );
+    await once(socket, 'close');
+    const closed = Date.now();
+    const [code, at] = await left;
+    console.log(`${last}:`, bytes, 'code', code, 'heard at once', closed - at < 1000);
+  }
+  counts.close();
+  await once(counts, 'close');
 
   let reader;
   const slow = net.createServer((socket) => {

@@ -1,1 +1,1 @@
-- `registerSocketFiles`: where `net` keeps the names of path sockets (ADR-0660).
+- `registerSocketFiles`: where `net` keeps the names of path sockets (ADR-0660). `registerSocketEnd`, `endSockets`: they close with the program.

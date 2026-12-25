@@ -226,6 +226,7 @@ interface Found {
   readonly mode?: number;
   readonly size?: number;
   readonly mtime?: number;
+  readonly socket?: string;
 }
 const DEVICE = /^\/dev\/(?:null|std(?:in|out|err)|fd\/\d+)$/u;
 
@@ -286,11 +287,12 @@ function unary(op: string, operand: string, at: TestContext): boolean {
       return found.kind === 'dir' || (found.size ?? 0) > 0;
     case '-c':
       return found.path === '/dev/null';
-    // The store holds files, directories and links only.
+    // The store holds files, directories, links and path sockets only.
     case '-b':
     case '-p':
-    case '-S':
       return false;
+    case '-S':
+      return found.socket !== undefined;
     // Every file is the process's own: the owner's bits answer (ADR-0596).
     case '-r':
       return !!((found.mode ?? 0) & 0o400);

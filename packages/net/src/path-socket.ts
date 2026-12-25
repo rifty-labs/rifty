@@ -8,11 +8,15 @@ import {
   Buffer,
   Duplex,
   NotImplementedError,
+  addAbortSignal,
   deferTask,
+  deferTick,
   openHostBroadcastChannel,
+  registerSocketEnd,
   socketFiles,
   unpooledCopy,
 } from '@riftydev/io';
+import { bindFrame } from '@riftydev/io/internal';
 import { REALM, REALM_LOCKS, holdRealm, onRealmDeath } from './cross-realm/realm-life.ts';
 import {
   handleCompletion,
@@ -88,6 +92,7 @@ function files(feature: string) {
       feature,
       'a path socket needs the runtime file system, BroadcastChannel and Web Locks',
     );
+  registerSocketEnd(closePaths);
   return socketFiles;
 }
 
@@ -95,6 +100,23 @@ function checkPath(feature: string, path: string): boolean {
   if (path.startsWith('\0'))
     throw new NotImplementedError(`${feature}.abstract`, 'no abstract sockets; listen on a file');
   return !path.includes('\0') && Buffer.byteLength(path) <= PATH_BYTES;
+}
+
+/** `net.js` `writeAfterFIN`. */
+function writeAfterFIN(
+  this: PathSocket,
+  chunk: unknown,
+  encoding?: string | (() => void),
+  cb?: (error?: Error | null) => void,
+): boolean {
+  if (!this.writableEnded) return Duplex.prototype.write.call(this, chunk, encoding as string, cb);
+  const error = Object.assign(new Error('This socket has been ended by the other party'), {
+    code: 'EPIPE',
+  });
+  const done: typeof cb = typeof encoding === 'function' ? encoding : cb;
+  if (typeof done === 'function') deferTick(() => done(error));
+  this.destroy(error);
+  return false;
 }
 
 export interface PathSocketOptions {
@@ -120,7 +142,7 @@ export class PathSocket extends Duplex {
   #programOver = false;
   readonly #closed: (() => void) | undefined;
   #ref = true;
-  readonly #release = holdLoop(() => this.#ref);
+  #release: (() => void) | undefined;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #written = 0;
   /** What the peer has room for. */
@@ -130,21 +152,32 @@ export class PathSocket extends Duplex {
   #wants = false;
   #peerEnded = false;
   #peerGone = false;
+  /** Gone with bytes of ours unread. */
+  #reset = false;
+  #hear = (frame: Frame): void => this.#receive(frame);
 
   constructor(name: string, options: PathSocketOptions = {}, closed?: () => void) {
     const { allowHalfOpen = false, highWaterMark } = options;
     super({ allowHalfOpen, highWaterMark, emitClose: false } as object);
     this.#name = name;
     this.#closed = closed;
-    open.add(this);
+    if (!allowHalfOpen) this.once('end', () => Object.assign(this, { write: writeAfterFIN }));
   }
 
-  #open(): BroadcastChannel {
+  #open(): void {
+    open.add(this);
+    // As libuv's requests: a connect, a write and a shutdown hold the process past `unref()`.
+    this.#release = holdLoop(
+      () =>
+        this.#ref ||
+        this.connecting ||
+        this.writableLength > 0 ||
+        (this.writableEnded && !this.writableFinished),
+    );
     const channel = openHostBroadcastChannel(this.#name);
     this.#channel = channel;
     // A listener that throws is the program's uncaught exception, not the channel's.
-    channel.onmessage = ({ data }: MessageEvent<Frame>) => deferTask(() => this.#receive(data));
-    return channel;
+    channel.onmessage = ({ data }: MessageEvent<Frame>) => deferTask(() => this.#hear(data));
   }
 
   #post(frame: Frame): void {
@@ -165,6 +198,8 @@ export class PathSocket extends Duplex {
   /** The client's end: knocks at `socket`, `<realm>.<n>`. */
   connect(socket: string, address: string): void {
     const [realm = ''] = socket.split('.');
+    // In the async context of the `connect()`, as Node's handle.
+    this.#hear = bindFrame(this.#hear);
     this.#open();
     const answered = new AbortController();
     this.#answered = (accepted) => {
@@ -184,7 +219,7 @@ export class PathSocket extends Duplex {
         if (!this.destroyed) this.read(0);
       }
     };
-    onRealmDeath(realm, answered.signal, () => this.#answered?.(undefined));
+    onRealmDeath(realm, answered.signal, () => this.#hear({ refuse: true }));
     void holdRealm().then(() => {
       const knocks = openHostBroadcastChannel(knocksName(realm));
       knocks.postMessage({ to: socket, connection: this.#name, realm: REALM } satisfies Knock);
@@ -195,7 +230,7 @@ export class PathSocket extends Duplex {
   #answered: ((realm: string | undefined) => void) | undefined;
 
   #watch(realm: string): void {
-    onRealmDeath(realm, this.#over.signal, () => this.#receive({ gone: true }));
+    onRealmDeath(realm, this.#over.signal, () => this.#hear({ gone: true }));
   }
 
   #receive(frame: Frame): void {
@@ -214,12 +249,11 @@ export class PathSocket extends Duplex {
     } else if ('end' in frame) {
       this.#peerEnded = true;
       this.#deliver();
-    } else if (this.#room < WINDOW) {
-      // Closed with bytes unread.
-      this.destroy(systemError('read', 'ECONNRESET'));
     } else {
       this.#peerGone = this.#peerEnded = true;
+      this.#reset = this.#room < WINDOW;
       this.#deliver();
+      if (!this.destroyed) this.#blocked?.(systemError('write', 'EPIPE'));
     }
   }
 
@@ -232,7 +266,9 @@ export class PathSocket extends Duplex {
       this.#wants = this.push(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length));
       if (this.destroyed) return;
     }
-    if (this.#unread.length === 0 && this.#peerEnded && !this._readableState.ended) peerEOF(this);
+    if (this.#unread.length > 0 || !this.#peerEnded || this._readableState.ended) return;
+    if (this.#reset) this.destroy(systemError('read', 'ECONNRESET'));
+    else peerEOF(this);
   }
 
   override _read(): void {
@@ -262,12 +298,12 @@ export class PathSocket extends Duplex {
     this.#connected(() => this.#send(chunk, cb), cb);
   }
 
-  #send(bytes: Uint8Array, cb: (error?: Error) => void): void {
+  #send(bytes: Uint8Array, cb: (error?: Error) => void, from = 0): void {
     if (this.#peerGone) {
       cb(systemError('write', 'EPIPE'));
       return;
     }
-    let sent = 0;
+    let sent = from;
     while (this.#room > 0 && sent < bytes.length) {
       const part = Math.min(this.#room, bytes.length - sent, READ);
       this.#room -= part;
@@ -275,16 +311,16 @@ export class PathSocket extends Duplex {
       this.#post({ data: unpooledCopy(bytes.subarray(sent, sent + part)) });
       sent += part;
     }
-    this.#written += sent;
-    if (sent > 0) this.#activity();
+    this.#activity();
     if (sent === bytes.length) {
+      this.#written += sent;
       cb();
       return;
     }
     this.#blocked = (error) => {
       this.#blocked = undefined;
       if (error) cb(error);
-      else this.#send(bytes.subarray(sent), cb);
+      else this.#send(bytes, cb, sent);
     };
   }
 
@@ -306,7 +342,7 @@ export class PathSocket extends Duplex {
     clearTimeout(this.#timer);
     open.delete(this);
     this.#over.abort();
-    this.#release();
+    this.#release?.();
     this.#unread.length = 0;
     if (!this.#answered) this.#leave();
     cb(err);
@@ -392,12 +428,20 @@ let opened = 0;
 
 export function connectPath(
   path: string,
-  options: PathSocketOptions & { readonly signal?: AbortSignal; readonly timeout?: unknown },
+  options: PathSocketOptions & {
+    readonly signal?: AbortSignal;
+    readonly timeout?: unknown;
+    readonly onread?: { readonly callback?: unknown } | null;
+  },
 ): PathSocket {
   const names = files('net.connect.path');
   const valid = checkPath('net.connect.path', path);
+  if (typeof options.onread?.callback === 'function')
+    throw new NotImplementedError('net.connect.onread', "read the socket's 'data'");
   const socket = new PathSocket(`rifty:socket:${REALM}.${++opened}`, options);
   if (options.timeout) socket.setTimeout(options.timeout);
+  if (options.signal) addAbortSignal(options.signal, socket);
+  if (socket.destroyed) return socket;
   let id: string | undefined;
   let code = valid ? 'ECONNREFUSED' : 'EINVAL';
   try {
@@ -405,8 +449,10 @@ export function connectPath(
   } catch (error) {
     code = (error as { code: string }).code;
   }
-  if (id === undefined) loopTask(() => socket.destroy(systemError('connect', code, path)));
-  else socket.connect(id, path);
+  if (id === undefined) {
+    const error = systemError('connect', code, path);
+    loopTask(bindFrame(() => void socket.destroy(error)));
+  } else socket.connect(id, path);
   return socket;
 }
 
@@ -469,8 +515,8 @@ export function listenPath(
   };
 }
 
-/** The program ended in a realm that runs the next one: its descriptors close. */
-export function closePaths(): void {
+/** The program ended: its descriptors close, its peers hear it. */
+function closePaths(): void {
   for (const { release } of listeners.values()) release();
   listeners.clear();
   PathSocket.closeAll();

@@ -106,7 +106,7 @@ function syncGitStat(s: FsStat, p: string): GitStat {
     uid: 0,
     gid: 0,
     dev: 0,
-    isFile: () => !link && !isDir,
+    isFile: () => !link && !isDir && s.socket === undefined,
     isDirectory: () => isDir,
     isSymbolicLink: () => link,
   };

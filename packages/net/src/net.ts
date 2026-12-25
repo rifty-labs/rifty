@@ -17,7 +17,6 @@ import {
   Duplex,
   EventEmitter,
   NotImplementedError,
-  addAbortSignal,
   deferTask,
   deferTick,
   getDefaultHighWaterMark,
@@ -327,7 +326,7 @@ function bindPath(server: Server, path: string, options: ListenOptions): void {
     pipe = listenPath(
       path,
       access,
-      (name, realm) => acceptPath(server, name, realm),
+      bindFrame((name: string, realm: string) => acceptPath(server, name, realm)),
       () => !server._unref,
     );
   } catch (error) {
@@ -670,7 +669,6 @@ export function connect(...args: unknown[]) {
     const { path } = options;
     if (typeof path !== 'string') throw invalidArgType('options.path', 'of type string', path);
     const socket = connectPath(path, options);
-    if (options.signal) addAbortSignal(options.signal as AbortSignal, socket);
     const listener = args.at(-1);
     if (typeof listener === 'function') socket.once('connect', listener as never);
     return socket;

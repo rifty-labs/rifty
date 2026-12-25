@@ -557,7 +557,6 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
         effects: projectContext.effects,
         listPorts: net?.listPorts,
         portsHoldLoop: net?.portsHoldLoop,
-        closePaths: net?.closePaths,
         install: installs.install,
       });
       if (command.requiresTermination) {

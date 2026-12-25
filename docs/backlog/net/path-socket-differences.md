@@ -1,0 +1,30 @@
+---
+area: net
+status: draft
+title: "Path sockets: where they still differ from Node"
+created: 2026-12-25
+why: a program that copies a directory with a socket, ends a Worker that listens, or probes a name right after `process.exit()` sees another answer than in Node
+sources: ["PR #1565 review, 2026-12-25", docs/adr/net/0660-a-path-socket-is-a-link-in-the-project-file-system-and-a-channel-per-connection.md]
+code: [packages/net/src/path-socket.ts, packages/net/src/net.ts, packages/vfs/src/links.ts, packages/runtime-js/src/builtins/fs-cp.ts]
+---
+
+## Context
+
+Node 24.16.0 and rifty, the same programs, 2026-12-25:
+
+| program | Node | rifty |
+|---|---|---|
+| `new net.Socket().connect('/path')` | connects | `NotImplementedError` `net.Socket.connect`, its text speaks of TCP |
+| `createServer({ pauseOnConnect: true })`, `connect({ path, onread })` | work | `NotImplementedError` |
+| `connect` to the entry of a server that called `process.exit()` | `ECONNREFUSED` at once | the same after 2.1 s: the parked thread's Web Lock goes when Chromium ends it (COI) |
+| `connect(at); server.close()` in one turn | `ECONNRESET` | `ECONNREFUSED` |
+| `write` between the peer's end and this side's `'finish'` | its callback gets `EPIPE` | and `'error'` `EPIPE` |
+| `fs.cpSync(dir, to, { recursive: true })` with a socket in `dir` | skips it | `ENXIO`, the rest is not copied |
+| `fs.cp` of one | `ERR_FS_CP_SOCKET` | `ENXIO` |
+| `fs.chmodSync` of one | the same `ino`, `mtime` | new ones: the mode is in the link's target |
+| `worker.terminate()` of a thread that listens | the file goes | it stays, `ECONNREFUSED` |
+| a natural end with an `unref()`ed server | the file goes | it stays |
+
+## Next
+
+`new net.Socket()` first: `pg` and other clients connect so. It waits for `net/net-socket-not-a-duplex`.

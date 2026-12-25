@@ -1,6 +1,6 @@
 import type { SocketFiles } from '@riftydev/io';
 import { VfsError, socketTarget } from '@riftydev/vfs/internal';
-import { asked, resolvePath } from './fs-path.ts';
+import { asked, followedPath, linked } from './fs-path.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { masked } from './process-umask.ts';
 
@@ -13,10 +13,14 @@ export const fsSocketFiles: SocketFiles = {
     syncMirror().symlinkSync(socketTarget(id, mode), entry);
     return entry;
   },
-  at: (path) => syncMirror().statSync(resolvePath(path)).socket,
+  at(path) {
+    const { mode = 0, socket } = syncMirror().statSync(followedPath(path));
+    if (!(mode & 0o200)) throw new VfsError('EACCES', path);
+    return socket;
+  },
   unlink(absolute) {
     try {
-      syncMirror().rmSync(absolute, {});
-    } catch {} // Gone already, or no directory any more.
+      linked().unlink(asked(absolute));
+    } catch {} // Gone already, or a directory now.
   },
 };

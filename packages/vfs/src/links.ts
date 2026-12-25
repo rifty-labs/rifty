@@ -723,7 +723,10 @@ export class LinkResolvingFsSync implements FsSync {
     this.#one(path, (p) => this.store.symlinkSync(target, p));
   }
   retainOwnerSync(path: string): void {
-    this.#one(path, (p) => retainOwner(this.store, p));
+    this.#orSocket(
+      () => this.#one(path, (p) => retainOwner(this.store, p)),
+      () => {},
+    );
   }
   chmodSync(path: string, mode: number): void {
     this.#orSocket(

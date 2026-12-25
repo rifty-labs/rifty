@@ -21,9 +21,12 @@ and stay behind when its process is killed: `listen` is then `EADDRINUSE`, `conn
    (`realm-life.ts`): `ECONNREFUSED`. A living one that closed the server refuses.
 3. **Room in bytes.** 212 992 unread bytes per direction, Linux's default socket buffer; the receiver gives room
    back as its stream takes bytes, a full sender resumes at three quarters. Measured against Node: the same number of
-   `write()`s before `false`, no `'drain'` while nobody reads.
-4. **Close.** `end` is a FIN, `gone` a closed descriptor. Closed or killed with bytes unread: `ECONNRESET`;
-   otherwise the end, and `EPIPE` on the next write.
+   16 KiB `write()`s before `false`, no `'drain'` while nobody reads. Linux charges each write its bookkeeping too:
+   1 KiB ones stop after 157 there, 272 here.
+4. **Close.** `end` is a FIN, `gone` a closed descriptor. Closed or killed with bytes unread: `ECONNRESET`,
+   once what it sent is read; otherwise the end, and `EPIPE` on the next write.
+5. **Process.** A pending connect, write or shutdown holds it past `unref()`, as libuv's requests do. Its end closes
+   its sockets by frame (`endSockets`): a thread parked by `process.exit()` keeps its lock about 2 s more.
 
 ## Sweep (§Class-kill)
 
@@ -44,9 +47,10 @@ this one, not a copy.
 
 ## Consequences
 
-- What reads the store below the view sees a dangling link: `Dirent` of a socket says `isSymbolicLink()`, `ls -l`
-  shows `l`, an archive carries it as a link. A restored one is a stale socket.
+- What reads the store below the view sees a dangling link: `Dirent` of a socket says `isSymbolicLink()`,
+  an archive carries it as a link. A restored one is a stale socket.
 - `http.Server` on a path and `socketPath` need HTTP/1.1 over these bytes: refused by name.
 - A frozen tab keeps its connections, as a stopped process does.
-- Without COI one realm runs a command's programs in turn: each one's end closes its sockets (`closePaths`), or the
+- Without COI one realm runs a command's programs in turn: each one's end closes its sockets (`endSockets`), or the
   next would answer for it.
+- A program's own link to `/proc/rifty-socket/…` is a stale socket too; Linux has nothing there to link to.

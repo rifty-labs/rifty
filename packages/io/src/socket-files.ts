@@ -12,3 +12,9 @@ export let socketFiles: SocketFiles | undefined;
 export function registerSocketFiles(files: SocketFiles): void {
   socketFiles = files;
 }
+
+/** Closes the ended program's path sockets, so that its peers hear it now. `net` registers it with the first one. */
+export let endSockets: () => void = () => {};
+export function registerSocketEnd(end: () => void): void {
+  endSockets = end;
+}

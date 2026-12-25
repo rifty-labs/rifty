@@ -269,8 +269,8 @@ export function openPreflight(
       : statStrictOrNull(np),
   );
   if (stat) {
-    if (stat.socket !== undefined) throw fsError('ENXIO', ps, 'open');
     if ((parsed.directory || dirNamed) && !stat.isDirectory) throw fsError('ENOTDIR', ps, 'open');
+    if (stat.socket !== undefined) throw fsError('ENXIO', ps, 'open');
     if (stat.isDirectory && (parsed.writable || parsed.truncate)) {
       throw fsError('EISDIR', ps, 'open');
     }
