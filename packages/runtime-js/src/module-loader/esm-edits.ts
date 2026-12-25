@@ -31,11 +31,6 @@ export interface EsmWrap {
 
 export interface AppliedEdits {
   readonly body: string;
-  /**
-   * 1-based output line -> 1-based source line: after a source newline, the next source line;
-   * else its first source character's (its own newline included); else `0` (generated text only).
-   */
-  readonly lineMap: readonly number[];
   /** Where the body's columns leave the source's: `[line, column, moved right by]…`, in order. */
   readonly columnShifts: readonly number[];
 }
@@ -120,26 +115,23 @@ export function applyEdits(
   out.source(source.length);
   return {
     body: out.body,
-    lineMap: asArray(out.lineMap),
     columnShifts: asArray(out.columnShifts),
   };
 }
 
-/** The rendered body and its line map, source copied up to an offset or generated text appended. */
+/** The rendered body: source copied up to an offset, or generated text appended. */
 class Output {
   body = '';
-  readonly lineMap = list<number>();
   readonly columnShifts = list<number>();
-  private sourceLine = 1;
+  /** The body's current line, 1-based. */
+  private line = 1;
   private cursor = 0;
   /** Offsets where the current line starts, in the body and in the source. */
   private bodyLineStart = 0;
   private sourceLineStart = 0;
   private shift = 0;
 
-  constructor(private readonly text: string) {
-    this.lineMap[0] = 0;
-  }
+  constructor(private readonly text: string) {}
 
   /** Copies the source from the cursor up to `to`. */
   source(to: number): void {
@@ -151,7 +143,7 @@ class Output {
     this.body += text;
     const base = this.body.length - text.length;
     for (let i = text.indexOf('\n'); i !== -1; i = text.indexOf('\n', i + 1)) {
-      this.lineMap[this.lineMap.length] = 0;
+      this.line++;
       this.bodyLineStart = base + i + 1;
     }
   }
@@ -173,7 +165,7 @@ class Output {
 
   private shifted(column: number): void {
     const { columnShifts: to } = this;
-    to[to.length] = this.lineMap.length;
+    to[to.length] = this.line;
     to[to.length] = column + 1;
     to[to.length] = this.shift;
   }
@@ -184,12 +176,10 @@ class Output {
     this.advance(to, false);
   }
 
-  /** Replaced newlines advance the source line without starting an output line. */
+  /** Replaced newlines start no output line. */
   private advance(to: number, copied: boolean): void {
     const span = this.text.slice(this.cursor, to);
     if (copied) {
-      const last = this.lineMap.length - 1;
-      if (!this.lineMap[last]) this.lineMap[last] = this.sourceLine;
       const column = this.body.length - this.bodyLineStart;
       const shift = column - (this.cursor - this.sourceLineStart);
       if (shift !== this.shift) {
@@ -199,10 +189,9 @@ class Output {
       this.body += span;
     }
     for (let i = span.indexOf('\n'); i !== -1; i = span.indexOf('\n', i + 1)) {
-      this.sourceLine++;
       this.sourceLineStart = this.cursor + i + 1;
       if (!copied) continue;
-      this.lineMap[this.lineMap.length] = this.sourceLine;
+      this.line++;
       this.bodyLineStart = this.body.length - span.length + i + 1;
       this.shift = 0;
     }

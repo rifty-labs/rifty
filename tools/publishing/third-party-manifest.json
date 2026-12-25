@@ -207,6 +207,15 @@
       "resolveFrom": ".",
       "changes": "lib/typescript.js wrapped in a browser-scoped module (process, require undefined) and minified by esbuild, tools/publishing/generate-eval-compiler.mjs"
     },
+    "packages/runtime-js/src/typescript/generated": {
+      "files": ["amaro.wasm", "LICENSE"],
+      "name": "amaro",
+      "version": "1.1.9",
+      "license": "MIT AND Apache-2.0",
+      "licenseFiles": ["packages/runtime-js/src/typescript/generated/LICENSE"],
+      "changes": "npm amaro 1.1.9 dist/index.js, the file Node v24.16.0 carries in deps/amaro, cut in two by tools/publishing/generate-amaro.mjs: its inlined wasm (swc, Apache-2.0) as bytes, its JS unedited but for that text in the wasm's custom section (ADR-0680)",
+      "sourcesKey": "amaro.version"
+    },
     "packages/runtime-js/src/zlib-engine/generated": {
       "files": ["zlib.wasm", "zlib-wasm.js", "LICENSE"],
       "name": "node/deps/zlib",
@@ -307,6 +316,8 @@
     "packages/runtime-js/src/node-crypto/generated/asset-url.ts",
     "packages/runtime-js/src/node-crypto/generated/node-crypto-lib.d.ts",
     "packages/runtime-js/src/node-crypto/generated/sources.json",
+    "packages/runtime-js/src/typescript/generated/asset-url.ts",
+    "packages/runtime-js/src/typescript/generated/sources.json",
     "packages/runtime-js/src/builtins/node-glob/generated/asset-url.ts",
     "packages/runtime-js/src/builtins/node-glob/generated/sources.json",
     "packages/runtime-js/src/zlib-engine/generated/asset-url.ts",

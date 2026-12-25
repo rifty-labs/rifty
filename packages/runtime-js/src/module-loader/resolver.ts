@@ -6,6 +6,12 @@ import { hasURLScheme } from '../internal/url-scheme.ts';
 import { ModuleLoadError, pathNotExported } from './errors.ts';
 import { fileUrlToVfsPath } from './import-url.ts';
 import {
+  ERR_MODULE_NOT_FOUND,
+  ERR_PACKAGE_NOT_FOUND,
+  ERR_UNSUPPORTED_DIR_IMPORT,
+  requireNotFound,
+} from './not-found-errors.ts';
+import {
   type ModuleAnalysisLookup,
   type ModuleKind,
   type ModuleRoute,
@@ -80,20 +86,6 @@ export interface ResolverOptions {
   readonly twinSubstitution?: TwinSubstitution;
   /** Analyses of files computed ahead, by the bytes a read returns (an isolate's template). */
   readonly precomputedAnalysis?: ModuleAnalysisLookup;
-}
-
-// Declaration files (`.d.ts`/`.d.cts`/`.d.mts`) are types-only — no runnable JS;
-// strip-types would feed them to acorn and throw SYNTAX_ERROR (Node's own
-// strip-types loaders skip them). A `.ts` profile append or package target can
-// match one; reject it before execution rather than feeding it to acorn.
-const DECLARATION_FILE = /\.d\.(?:ts|cts|mts)$/;
-
-/**
- * True for a TypeScript declaration file (`*.d.ts` / `*.d.cts` / `*.d.mts`).
- * These are never resolvable as runnable modules.
- */
-function isDeclarationFile(path: string): boolean {
-  return DECLARATION_FILE.test(path);
 }
 
 export type ResolvedPath =
@@ -198,7 +190,7 @@ export function createResolver(
       const filePath = fileUrlToVfsPath(specifier, opts.fromFile);
       const resolved = resolveAsFileOrDir(vfs, pkgCache, filePath, IMPORT_RESOLUTION);
       if (resolved === null) {
-        throw moduleNotFound(specifier, opts.fromFile, opts.esm);
+        throw importNotFound(vfs, pkgCache, filePath, opts.fromFile, fromDir);
       }
       return fileTarget(resolved, opts.esm);
     }
@@ -266,7 +258,11 @@ export function createResolver(
       opts.lookup,
     );
     if (filePath === null) {
-      throw moduleNotFound(specifier, opts.fromFile, opts.esm);
+      const entry =
+        isAbsolute(specifier) && normalizePath(specifier) === normalizePath(opts.fromFile);
+      throw opts.esm && !entry
+        ? importNotFound(vfs, pkgCache, specifier, opts.fromFile, fromDir)
+        : requireNotFound(specifier, opts.fromFile, entry);
     }
     if (memo) resolveCache.set(resolveKey, filePath);
     return fileTarget(filePath, opts.esm);
@@ -316,50 +312,39 @@ export function createResolver(
   }
 }
 
-/**
- * Build a `MODULE_NOT_FOUND` for a missing file resolution. Node uses TWO
- * different shapes and rifty matches the one Node actually emits:
- *
- *  - CJS-loader shape — for a missing ENTRY (Node runs even a `.mjs` entry
- *    through the CJS loader → `MODULE_NOT_FOUND`, `requireStack: []`) and a
- *    nested `require()` miss. Message `Cannot find module '<specifier>'` + a
- *    `Require stack:` block (non-empty stack only), byte-faithful to Node's
- *    `cjs/loader`; `requireStack` lists the requiring module. The entry is
- *    detected as a self-reference (`runNodeEntry` loads it via
- *    `loader.import(entryPath, entryPath)`, so the resolver sees
- *    `specifier === fromFile` and the top-level entry has no requirer). Deeper
- *    ancestors collapse to the immediate requirer (compat note).
- *  - ESM `import()` miss — Node emits a DIFFERENT error here
- *    (`ERR_MODULE_NOT_FOUND`, `Cannot find module '<abs>' imported from <parent>`,
- *    a `url` prop, NO requireStack). rifty does not produce that shape yet, so an
- *    ESM (non-entry) miss keeps the honest, clearly-rifty form — NO `requireStack`
- *    (its absence is the signal that the worker-entry seam must NOT reshape it
- *    into the CJS form and masquerade as Node parity).
- *    TODO(backlog: runtime-js/esm-import-miss-err-module-not-found)
- */
-function moduleNotFound(specifier: string, fromFile: string, esm: boolean): ModuleLoadError {
-  const isEntrySelfRef =
-    isAbsolute(specifier) && normalizePath(specifier) === normalizePath(fromFile);
-  if (!esm || isEntrySelfRef) {
-    const requireStack = isEntrySelfRef ? [] : [fromFile];
-    const block =
-      requireStack.length === 0
-        ? ''
-        : `\nRequire stack:\n${requireStack.map((p) => `- ${p}`).join('\n')}`;
-    return new ModuleLoadError(
-      'MODULE_NOT_FOUND',
-      specifier,
-      `Cannot find module '${specifier}'${block}`,
-      fromFile,
-      requireStack,
-    );
+/** `import` that finds nothing: Node v24.16.0 `esm/resolve.js` `finalizeResolution`, `packageResolve`. */
+function importNotFound(
+  vfs: FsSync,
+  pkgCache: PkgCache,
+  specifier: string,
+  fromFile: string,
+  fromDir: string,
+): Error {
+  let path: string;
+  if (isRelativeSpecifier(specifier)) path = joinPath(fromDir, specifier);
+  else if (isAbsolute(specifier)) path = normalizePath(specifier);
+  else {
+    const [head = '', scoped = '', ...rest] = specifier.split('/');
+    const name = head[0] === '@' ? `${head}/${scoped}` : head;
+    const subpath = (head[0] === '@' ? rest : [scoped, ...rest]).join('/');
+    const packageDir = nodeModulesPaths(fromDir)
+      .map((dir) => joinPath(dir, name))
+      .find((dir) => vfs.statSyncOrNull(dir)?.isDirectory);
+    if (packageDir === undefined) return new ERR_PACKAGE_NOT_FOUND(name, fromFile, false);
+    if (subpath === '') {
+      const manifest = joinPath(packageDir, 'package.json');
+      const { main = 'index.js' } = vfs.statSyncOrNull(manifest)?.isFile
+        ? readPackageJson(vfs, pkgCache, manifest)
+        : {};
+      return new ERR_PACKAGE_NOT_FOUND(joinPath(packageDir, main), fromFile, false);
+    }
+    path = joinPath(packageDir, subpath);
   }
-  return new ModuleLoadError(
-    'MODULE_NOT_FOUND',
-    specifier,
-    `Cannot find module '${specifier}' (imported from '${fromFile}')`,
-    fromFile,
-  );
+  const directory = hasTrailingDirectorySegment(specifier);
+  if (directory && path !== '/') path += '/';
+  return directory || vfs.statSyncOrNull(path)?.isDirectory
+    ? new ERR_UNSUPPORTED_DIR_IMPORT(path, fromFile, true)
+    : new ERR_MODULE_NOT_FOUND(path, fromFile, true);
 }
 
 /** A relative specifier (`./x`, `../x`, `.`, `..`) — never alias- or bare-resolved. */
@@ -510,10 +495,9 @@ function resolveAsFile(
   baseIsFile: boolean,
   order: FileDirResolutionOrder = IMPORT_RESOLUTION,
 ): string | null {
-  if (baseIsFile) return isDeclarationFile(base) ? null : base;
+  if (baseIsFile) return base;
   for (const ext of order.extensions) {
     const candidate = `${base}${ext}`;
-    if (isDeclarationFile(candidate)) continue;
     if (vfs.statSyncOrNull(candidate)?.isFile) return candidate;
   }
   return null;
@@ -526,7 +510,6 @@ function resolveIndex(
 ): string | null {
   for (const idx of order.indexFiles) {
     const candidate = joinPath(dir, idx);
-    if (isDeclarationFile(candidate)) continue;
     if (vfs.statSyncOrNull(candidate)?.isFile) return candidate;
   }
   return null;
@@ -689,7 +672,6 @@ function resolveExported(
 
 /** Package-map targets are URLs, not legacy file-or-directory specifiers. */
 function resolveExactPackageTarget(vfs: FsSync, targetPath: string): string | null {
-  if (isDeclarationFile(targetPath)) return null;
   return vfs.statSyncOrNull(targetPath)?.isFile === true ? targetPath : null;
 }
 

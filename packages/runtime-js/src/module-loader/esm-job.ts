@@ -5,14 +5,7 @@ import {
   instantiateSyncGraph,
 } from './esm-job-evaluation.ts';
 import { linkPreparedGraph, predeclareLinkedExports } from './esm-job-linker.ts';
-import {
-  type OnResolved,
-  finishPreparation,
-  prepareLocalAsync,
-  prepareLocalSync,
-  transformedLoaderOf,
-  transformedSource,
-} from './esm-job-preparation.ts';
+import { type OnResolved, finishPreparation } from './esm-job-preparation.ts';
 import {
   createEsmJob,
   currentJob,
@@ -29,14 +22,13 @@ import {
   rollbackJobs,
   settleJobFailure,
   settlePreparationSuccess,
-  syncTransformCeiling,
 } from './esm-job-state.ts';
 import type { AsyncGraph, EsmJob, EsmLoaderDeps, PreparedEsm, SyncGraph } from './esm-job-types.ts';
 import { type NamespaceBox, boxNamespace } from './namespace-box.ts';
 import { deleteInstances, moduleKey } from './resolved-module-read.ts';
 import type { ResolvedModule } from './resolver.ts';
 
-export type { EsmLoaderDeps, TransformSourceHook } from './esm-job-types.ts';
+export type { EsmLoaderDeps } from './esm-job-types.ts';
 export { rebuildExports } from './esm-job-state.ts';
 
 function getOrCreateDependencyJob(
@@ -89,15 +81,8 @@ function linkingInOrder(deps: EsmLoaderDeps, graph: AsyncGraph): OnResolved | un
 /** Starts the module's own preparation; its outcome lands on `preparedPromise`. */
 function startPreparation(job: EsmJob, deps: EsmLoaderDeps, graph: AsyncGraph): void {
   try {
-    const prepared = prepareLocalAsync(job.resolved, deps, linkingInOrder(deps, graph));
-    if (!(prepared instanceof Promise)) {
-      preparationSucceeded(job, deps, prepared);
-      return;
-    }
-    prepared.then(
-      (value) => preparationSucceeded(job, deps, value),
-      (error: unknown) => preparationFailed(job, deps, error),
-    );
+    const inOrder = linkingInOrder(deps, graph);
+    preparationSucceeded(job, deps, finishPreparation(job.resolved, deps, 'async', inOrder));
   } catch (error) {
     preparationFailed(job, deps, error);
   }
@@ -197,7 +182,8 @@ function prepareSyncGraph(job: EsmJob, deps: EsmLoaderDeps, graph: SyncGraph): v
   };
   const hooked = deps.hooks?.active;
   try {
-    const prepared = prepareLocalSync(job.resolved, deps, hooked ? prepareDependency : undefined);
+    const onResolved = hooked ? prepareDependency : undefined;
+    const prepared = finishPreparation(job.resolved, deps, 'sync', onResolved);
     job.prepared = prepared;
     if (!prepared.unresolved) {
       predeclareLinkedExports(job);
@@ -225,25 +211,6 @@ function graphHasTopLevelAwait(job: EsmJob, deps: EsmLoaderDeps, seen: Set<EsmJo
     if (child && graphHasTopLevelAwait(child, deps, seen)) return true;
   }
   return false;
-}
-
-function graphHasTransformCeiling(
-  job: EsmJob,
-  deps: EsmLoaderDeps,
-  seen: Set<EsmJob>,
-): string | null {
-  if (seen.has(job)) return null;
-  seen.add(job);
-  if (transformedLoaderOf(job.resolved)) return job.resolved.id;
-  for (const dependency of job.prepared?.dependencies ?? []) {
-    if (dependency.resolved.kind !== 'esm') continue;
-    const record = deps.registry.get(moduleKey(dependency.resolved));
-    const child = record ? currentJob(record, deps) : undefined;
-    if (!child) continue;
-    const ceiling = graphHasTransformCeiling(child, deps, seen);
-    if (ceiling) return ceiling;
-  }
-  return null;
 }
 
 async function evaluatePreparedAsyncGraph(
@@ -307,22 +274,7 @@ async function runAsyncGraph(root: EsmJob, deps: EsmLoaderDeps, own: boolean): P
   observeAsyncJob(graph, root);
   let crossedAsyncBoundary = false;
   try {
-    if (own) {
-      try {
-        const sourceOrPromise = transformedSource(root.resolved, deps);
-        crossedAsyncBoundary = typeof sourceOrPromise !== 'string';
-        const source =
-          typeof sourceOrPromise === 'string' ? sourceOrPromise : await sourceOrPromise;
-        const inOrder = linkingInOrder(deps, graph);
-        preparationSucceeded(
-          root,
-          deps,
-          finishPreparation(root.resolved, deps, source, 'async', inOrder),
-        );
-      } catch (error) {
-        preparationFailed(root, deps, error);
-      }
-    }
+    if (own) startPreparation(root, deps, graph);
     gatherClosure(root, deps, graph);
     let failure = firstPreparationFailure(root, graph, new Set());
     if (failure instanceof Promise) {
@@ -429,7 +381,6 @@ export function executeEsm(resolved: ResolvedModule, deps: EsmLoaderDeps): Promi
 
 /** Node 24 synchronous require(ESM) entry. */
 export function requireEsm(resolved: ResolvedModule, deps: EsmLoaderDeps): unknown {
-  if (transformedLoaderOf(resolved)) throw syncTransformCeiling(resolved.id);
   const existing = deps.registry.get(moduleKey(resolved));
   if (existing) {
     const job = currentJob(existing, deps);
@@ -442,8 +393,6 @@ export function requireEsm(resolved: ResolvedModule, deps: EsmLoaderDeps): unkno
       }
       const failed = job.phase === 'loaded' && job.cycleRoot?.phase === 'errored';
       if (job.phase === 'loaded' && !failed) {
-        const ceiling = graphHasTransformCeiling(job, deps, new Set());
-        if (ceiling) throw syncTransformCeiling(ceiling);
         if (graphHasTopLevelAwait(job, deps, new Set())) throw requireAsyncModuleError(resolved.id);
         return requireResult(job);
       }
@@ -469,12 +418,6 @@ export function requireEsm(resolved: ResolvedModule, deps: EsmLoaderDeps): unkno
     prepareSyncGraph(root, deps, graph);
     linkPreparedGraph(root, deps);
   } catch (error) {
-    rollbackJobs(graph.owned, deps, error);
-    throw error;
-  }
-  const ceiling = graphHasTransformCeiling(root, deps, new Set());
-  if (ceiling) {
-    const error = syncTransformCeiling(ceiling);
     rollbackJobs(graph.owned, deps, error);
     throw error;
   }

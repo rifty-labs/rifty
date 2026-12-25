@@ -170,12 +170,8 @@ function isLoaderMiss(err: unknown): err is ModuleLoadError {
  *
  * Gated on `requireStack` being present: the resolver sets it ONLY on the
  * CJS-loader-shaped misses (a missing entry — incl. `.mjs`, which Node runs
- * through the CJS loader — and a nested `require()`), where this CJS printed
- * form is faithful. A nested ESM `import()` miss (Node's `ERR_MODULE_NOT_FOUND`,
- * a shape rifty does not emit yet) carries NO `requireStack`, so it is left as
- * the honest rifty `ModuleLoadError` rather than masquerade as the CJS form.
- * Every other error propagates unchanged (the generic-throw path stays
- * `err.stack`). TODO(backlog: runtime-js/esm-import-miss-err-module-not-found)
+ * through the CJS loader — and a nested `require()`). Every other error, an
+ * `import`'s `ERR_MODULE_NOT_FOUND` too, propagates unchanged.
  */
 function asNodePrintedError(err: unknown): unknown {
   if (isLoaderMiss(err)) {

@@ -19,9 +19,7 @@ import {
   type CjsExtensionHook,
   type CjsExtensions,
   type CjsLoaderDeps,
-  assertNotTsCjs,
   compileCjsSource,
-  hasGuestHook,
   registeredExtension,
 } from './cjs.ts';
 import { ModuleLoadError } from './errors.ts';
@@ -39,6 +37,7 @@ import type { CjsModule } from './registry.ts';
 import { type ModuleKind, type ResolvedModule, nodeExtname } from './resolved-module-read.ts';
 import { withConditions } from './resolver-profile.ts';
 import type { Resolver } from './resolver.ts';
+import type { TypeScriptSources } from './typescript-source.ts';
 
 const RangeErrorBase = RangeError as unknown as TypeErrorConstructor;
 const ErrorBase = Error as unknown as TypeErrorConstructor;
@@ -81,6 +80,7 @@ export interface HookedLoadingSeams {
   readonly hooks: ModuleHookChains;
   readonly vfs: LinkResolvingFsSync;
   readonly resolver: Resolver;
+  readonly typeScript: TypeScriptSources;
   deps(): CjsLoaderDeps;
   loadBuiltin(id: string): Record<string, unknown>;
   /** What `require` answers for a filename it has loaded, else `CJS_CACHE_MISS`. */
@@ -251,14 +251,8 @@ const FORMAT_KIND: Readonly<Record<string, ModuleKind>> = {
 };
 const withoutBom = (text: string): string => (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
 
-const typeScriptGap = (url: string, format: string): Error =>
-  new NotImplementedError(
-    'module.registerHooks.typescript',
-    `${url}: a load hook gave TypeScript text (format '${format}'); give JavaScript as 'module' or 'commonjs'`,
-  );
-
 export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
-  const { hooks, vfs, resolver } = seams;
+  const { hooks, vfs, resolver, typeScript } = seams;
   const states = new WeakMap<object, CjsLoadState>();
   /** Node `relativeResolveCache`: a second `require` of the same request from the same directory asks no hook. */
   const required = new Map<string, string>();
@@ -333,19 +327,6 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
       const source = own ?? new TextDecoder('utf-8', { ignoreBOM: true }).decode(readBytes(path));
       return { source, format };
     };
-
-  /** As without hooks: a program's own handler (pirates, ts-node) compiles the file. */
-  const refuseTypeScript = (filename: string): void => {
-    if (!hasGuestHook(filename, seams.deps())) assertNotTsCjs(filename);
-  };
-
-  const isFileText = (path: string, text: string): boolean => {
-    try {
-      return new TextDecoder('utf-8', { ignoreBOM: true }).decode(readBytes(path)) === text;
-    } catch {
-      return false;
-    }
-  };
 
   const loadCjs = (url: string, filename: string, format: string | null | undefined) =>
     hooks.load(
@@ -554,8 +535,8 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
       let { format } = context;
       if (format == null) {
         refuseImportFormat({ ...read, kind: read.kind === 'wasm' ? 'esm' : read.kind });
-        const typed = typeScriptFormat(path, read.packageType) !== undefined;
-        format = `${KIND_FORMAT[read.kind]}${typed ? '-typescript' : ''}`;
+        const { kind } = typeScript.read(read, 'import');
+        format = `${KIND_FORMAT[kind]}${read.typescript ? '-typescript' : ''}`;
       }
       const source = read.twinCandidate ? Buffer.from(read.source) : Buffer.from(readBytes(path));
       own = { module: read, format, text: new TextDecoder().decode(source) };
@@ -576,23 +557,15 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
       own !== undefined && own.format === format && own.text === withoutBom(text)
         ? own.module
         : undefined;
-    // The loader's own `.ts` way (`transformSource`) takes a file as it is on disk.
-    if (asRead === undefined && isTypeScriptFormat(format as string))
-      throw typeScriptGap(url, format as string);
-    return {
+    const module: ResolvedModule = {
       ...place,
-      ...(asRead
-        ? { packageRoot: asRead.packageRoot, packageType: asRead.packageType }
-        : { compiled: true }),
-      // A `.ts` is what the loader takes it for: it strips no CommonJS one.
-      kind: asRead && isTypeScriptFormat(format as string) ? asRead.kind : kind,
+      ...(asRead && { packageRoot: asRead.packageRoot, packageType: asRead.packageType }),
+      kind,
       source: importedText(kind, text),
-      hooked:
-        kind === 'cjs' &&
-        !result.shouldBeReloadedByCJSLoader &&
-        source != null &&
-        !isTypeScriptFormat(format as string),
+      hooked: kind === 'cjs' && !result.shouldBeReloadedByCJSLoader && source != null,
+      typescript: isTypeScriptFormat(format as string),
     };
+    return typeScript.read(module, 'import');
   }
 
   const importedText = (kind: ModuleKind, text: string): string => {
@@ -626,21 +599,12 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
       }
       const { source, format } = readState(state, filename);
       const text = source as string;
-      const typeScript = format != null && isTypeScriptFormat(format);
-      if (typeScript && !isFileText(filename, text))
-        throw typeScriptGap(state.url ?? filename, format);
-      if (format == null || typeScript) refuseTypeScript(filename);
-      // A `.cts`/`.mts` as it is on disk goes on as without hooks: JavaScript, by its syntax.
-      return {
-        source: format === 'json' ? withoutBom(text) : text,
-        format: typeScript ? undefined : (format ?? undefined),
-      };
+      return { source: format === 'json' ? withoutBom(text) : text, format: format ?? undefined };
     },
     importedExtensions(resolved) {
       const { source, kind } = resolved;
       const run: CjsExtensionHook = (module, filename) => {
         const deps = seams.deps();
-        if (!resolved.compiled) refuseTypeScript(filename);
         if (kind === 'json') module.exports = JSON.parse(source);
         else if (kind === 'text') module.exports = source as never;
         else if (resolved.hooked) {

@@ -515,9 +515,9 @@ console.log(a, box.n)
     files: { 'main.mjs': `console.log('never'); import './nope.mjs';` },
     entry: 'main.mjs',
     compare: 'fatal',
+    // The loader's own frames are dropped, so the props block opens on the message line.
     pin: {
-      owner:
-        'backlog runtime-js/esm-import-miss-err-module-not-found; compat modules.md "Caught loader errors"',
+      owner: 'compat process.md "Fatal error stderr bytes"',
       node: {
         stdout: '',
         exitCode: 1,
@@ -528,7 +528,7 @@ console.log(a, box.n)
         stdout: '',
         exitCode: 1,
         errorLine:
-          "ModuleLoadError: Cannot find module './nope.mjs' (imported from '/workspace/main.mjs') {",
+          "Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/workspace/nope.mjs' imported from /workspace/main.mjs {",
       },
     },
   },
@@ -539,22 +539,6 @@ console.log(a, box.n)
     },
     entry: 'main.mjs',
     compare: 'all',
-    pin: {
-      owner:
-        'backlog runtime-js/esm-import-miss-err-module-not-found; compat modules.md "Caught loader errors"',
-      node: {
-        stdout:
-          "ERR_MODULE_NOT_FOUND Cannot find module '/workspace/nope.mjs' imported from /workspace/main.mjs\nERR_MODULE_NOT_FOUND Cannot find package 'nopkg' imported from /workspace/main.mjs\n",
-        stderr: '',
-        exitCode: 0,
-      },
-      guest: {
-        stdout:
-          "MODULE_NOT_FOUND Cannot find module './nope.mjs' (imported from '/workspace/main.mjs')\nMODULE_NOT_FOUND Cannot find module 'nopkg' (imported from '/workspace/main.mjs')\n",
-        stderr: '',
-        exitCode: 0,
-      },
-    },
   },
   {
     name: 'import of a directory and of a path without its extension',
@@ -621,7 +605,7 @@ console.log(a, box.n)
     pin: {
       owner: DIVERGENCE_OWNER,
       node: { stdout: 'false false 3\n', stderr: '', exitCode: 0 },
-      guest: { stdout: 'MODULE_NOT_FOUND\n', stderr: '', exitCode: 0 },
+      guest: { stdout: 'ERR_MODULE_NOT_FOUND\n', stderr: '', exitCode: 0 },
     },
   },
   // `#` and `?` in a path are file name characters (a gap in the resolver once threw here).
@@ -671,7 +655,7 @@ console.log(a, box.n)
         stderr: '',
         exitCode: 0,
       },
-      guest: { stdout: 'MODULE_NOT_FOUND\n', stderr: '', exitCode: 0 },
+      guest: { stdout: 'ERR_MODULE_NOT_FOUND\n', stderr: '', exitCode: 0 },
     },
   },
   {
@@ -989,6 +973,26 @@ console.log(fs.readFileSync(fileURLToPath(new URL('r.txt', out)), 'utf8'), pathT
       },
       guest: {
         stdout: 'NotImplementedError Not implemented: module-loader.wasm-import\n',
+        stderr: '',
+        exitCode: 0,
+      },
+    },
+  },
+  {
+    name: 'a TypeScript file (Node 24.16.0 strips its types)',
+    files: {
+      'a.ts': 'exports.a = 1 as number;',
+      'main.js': `try { console.log(require('./a.ts').a); } catch (e) { console.log(e.name, e.message); }
+console.log(process.features.typescript);`,
+    },
+    entry: 'main.js',
+    compare: 'all',
+    pin: {
+      owner: 'compat isolate-host.md "TypeScript files" (module-loader.typescript)',
+      node: { stdout: '1\nstrip\n', stderr: '', exitCode: 0 },
+      guest: {
+        stdout:
+          'NotImplementedError Not implemented: module-loader.typescript (this host has no file to read the type stripper from)\nfalse\n',
         stderr: '',
         exitCode: 0,
       },

@@ -123,6 +123,7 @@ const SPEC = {
     // Source-only entry for the isolate bundle. Browser zlib imports the same engine directly.
     dropExports: [
       './zlib-engine',
+      './amaro.wasm',
       './node-crypto.wasm',
       './zlib.wasm',
       './node-glob.js',
@@ -130,6 +131,10 @@ const SPEC = {
     ],
     // Beside the module that asks for it, in src and in dist (ADR-0640).
     assetExports: {
+      './amaro.wasm': {
+        dev: './src/typescript/generated/amaro.wasm',
+        published: './dist/amaro.wasm',
+      },
       './vm-engine.js': {
         dev: './src/builtins/vm/generated/vm-engine.js',
         published: './dist/vm-engine.js',

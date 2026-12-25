@@ -15,8 +15,27 @@ export function safeEndsWith(value: string, suffix: string): boolean {
   return safeReflectApply(stringEndsWithPrimordial, value, [suffix]) as boolean;
 }
 
+/** The files Node strips the types of; it has no format for `.tsx` and `.jsx`. */
+const TYPESCRIPT_EXTENSIONS = ['.ts', '.mts', '.cts'] as const;
+
+export function isTypeScriptFile(filePath: string): boolean {
+  for (let index = 0; index < TYPESCRIPT_EXTENSIONS.length; index += 1) {
+    if (safeEndsWith(filePath, TYPESCRIPT_EXTENSIONS[index] as string)) return true;
+  }
+  return false;
+}
+
 /** `wasm`: Node's WebAssembly format; `unknown`: an extension `import` refuses. Import-time gaps. */
-export type ModuleKind = 'cjs' | 'esm' | 'json' | 'builtin' | 'text' | 'wasm' | 'unknown';
+export type ModuleKind =
+  | 'cjs'
+  | 'esm'
+  | 'json'
+  | 'builtin'
+  | 'text'
+  | 'wasm'
+  | 'unknown'
+  // A `.ts` outside a `"type"`: CommonJS or ES module by its text once the types are stripped.
+  | 'typescript';
 
 /**
  * Which Node loader reaches the file: its format rules differ for an extension Node does not map
@@ -55,8 +74,10 @@ export interface ResolvedModule {
   readonly besideImport?: boolean;
   /** The nearest package's `type`. */
   readonly packageType?: string | undefined;
-  /** JavaScript a hook compiled, whatever its file's suffix: no source transform is due. */
-  readonly compiled?: boolean;
+  /** `source` is TypeScript as the file has it: `typescript-source.ts` strips it. */
+  readonly typescript?: boolean;
+  /** A stripped TypeScript file's text as written. */
+  readonly written?: string;
   /**
    * Set on a module `import` loaded under hooks; true for CommonJS text a load hook gave in the
    * file's place.
@@ -153,10 +174,11 @@ export function readResolvedModule(
   if (target !== undefined) {
     return readResolvedModule(vfs, target, findScope, twinHook, route, true, precomputed);
   }
-  // CJS keeps a BOM. JSON and ESM strip it.
+  // CJS keeps a BOM. JSON, ESM and TypeScript strip it.
   const { raw, compiled, cjs } = moduleTexts(bytes);
   const kind = detectKind(filePath, scope?.pkg.type, compiled, bytes, route, known?.syntax);
-  const text = kind === 'cjs' ? cjs : kind === 'esm' ? compiled : raw;
+  const typescript = isTypeScriptFile(filePath);
+  const text = typescript ? raw : kind === 'cjs' ? cjs : kind === 'esm' ? compiled : raw;
   const source = scope
     ? (tscTwinSource(scope, filePath, twinHook) ?? twinEntrySource(scope, filePath, text, twinHook))
     : text;
@@ -172,6 +194,7 @@ export function readResolvedModule(
       scope?.pkg.type === 'module' &&
       hasUnmappedExtension(filePath) && { besideImport: true }),
     packageType: scope?.pkg.type,
+    ...(typescript && { typescript }),
   };
 }
 
@@ -187,20 +210,14 @@ function detectKind(
   for (let index = 0; index < TEXT_EXTENSIONS.length; index += 1) {
     if (safeEndsWith(filePath, TEXT_EXTENSIONS[index] as string)) return 'text';
   }
-  if (safeEndsWith(filePath, '.mjs')) return 'esm';
-  if (safeEndsWith(filePath, '.cjs')) return 'cjs';
-  if (
-    safeEndsWith(filePath, '.js') ||
-    safeEndsWith(filePath, '.ts') ||
-    safeEndsWith(filePath, '.tsx') ||
-    safeEndsWith(filePath, '.jsx')
-  ) {
-    // `.ts`/`.tsx`/`.jsx` mirror the `.js` branch (ADR-0053): ESM under a `type:module`
-    // scope, else CJS — as a TS-aware Node loader classifies by package scope.
-    // `scopeType` is the SAME findPackageScope result readResolvedModule computed.
-    return detectJavaScriptKind(scopeType, source, safeEndsWith(filePath, '.js'), known);
+  if (safeEndsWith(filePath, '.mjs') || safeEndsWith(filePath, '.mts')) return 'esm';
+  if (safeEndsWith(filePath, '.cjs') || safeEndsWith(filePath, '.cts')) return 'cjs';
+  if (safeEndsWith(filePath, '.js')) return detectJavaScriptKind(scopeType, source, true, known);
+  if (safeEndsWith(filePath, '.ts')) {
+    if (scopeType === 'module') return 'esm';
+    return scopeType === 'commonjs' ? 'cjs' : 'typescript';
   }
-  // Native addons dispatch by their hook; `.mts`/`.cts` stay CommonJS (TypeScript gap).
+  // Native addons dispatch by their hook.
   if (!hasUnmappedExtension(filePath)) return 'cjs';
   // `run_main.js`: a `.wasm` main always takes the ES module loader.
   if (safeEndsWith(filePath, '.wasm') && route !== 'require') return 'wasm';
@@ -223,12 +240,8 @@ const MAPPED_EXTENSIONS = [
   '.mjs',
   '.cjs',
   '.js',
-  '.ts',
-  '.tsx',
-  '.jsx',
   '.node',
-  '.mts',
-  '.cts',
+  ...TYPESCRIPT_EXTENSIONS,
 ] as const;
 
 /**
@@ -263,7 +276,16 @@ function isWasmBinary(bytes: Uint8Array): boolean {
 }
 
 /** The format Node's `.js` handler names to `_compile`; undefined: by the text's syntax. */
-export function formatOf({ id, packageType }: ResolvedModule): 'commonjs' | 'module' | undefined {
+export function formatOf({
+  id,
+  kind,
+  packageType,
+  typescript,
+}: ResolvedModule): string | undefined {
+  if (typescript) {
+    if (kind === 'typescript') return kind;
+    return kind === 'esm' ? 'module-typescript' : 'commonjs-typescript';
+  }
   if (safeEndsWith(id, '.cjs')) return 'commonjs';
   if (safeEndsWith(id, '.mjs')) return 'module';
   if (!safeEndsWith(id, '.js')) return undefined;
@@ -275,13 +297,11 @@ export function isEsmMain({ id, kind, packageType }: ResolvedModule): boolean {
   if (kind === 'wasm') return true;
   return packageType === 'module'
     ? !safeEndsWith(id, '.cjs') && !safeEndsWith(id, '.cts')
-    : safeEndsWith(id, '.mjs');
+    : safeEndsWith(id, '.mjs') || safeEndsWith(id, '.mts');
 }
 
-/** A main whose hook gave ES module text, as Node's `import` then reads the file. */
-export function importedMain(main: ResolvedModule, compiled: ResolvedModule): ResolvedModule {
-  // Node strips a `.ts` itself; here only the hook reads it. It has no format for the other two.
-  if (main.kind === 'cjs' && safeEndsWith(compiled.id, '.ts')) return compiled;
-  const unknown = safeEndsWith(compiled.id, '.tsx') || safeEndsWith(compiled.id, '.jsx');
+/** A main whose hook gave ES module text, as Node's `import` then reads the file: no format for `.tsx`, `.jsx`. */
+export function importedMain(main: ResolvedModule): ResolvedModule {
+  const unknown = safeEndsWith(main.id, '.tsx') || safeEndsWith(main.id, '.jsx');
   return unknown ? { ...main, kind: 'unknown' } : main;
 }

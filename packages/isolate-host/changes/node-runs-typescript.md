@@ -1,0 +1,1 @@
+- A failed `import` is Node's `ERR_MODULE_NOT_FOUND` or `ERR_UNSUPPORTED_DIR_IMPORT`, with its text and `url`. Running a `.ts` file throws `NotImplementedError('module-loader.typescript')` by name.

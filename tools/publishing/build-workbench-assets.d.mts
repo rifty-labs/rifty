@@ -25,6 +25,7 @@ export interface WorkbenchWorkerGraphResult {
     Record<
       | 'quickjs.wasm'
       | 'sql-wasm.wasm'
+      | 'amaro.wasm'
       | 'node-crypto.wasm'
       | 'zlib.wasm'
       | 'node-glob.js'

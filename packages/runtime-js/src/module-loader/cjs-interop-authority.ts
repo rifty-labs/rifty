@@ -1,13 +1,7 @@
 import { NotImplementedError, nodeBuiltinExports } from '@riftydev/io';
 import { type CjsStaticExports, lexCjsStaticExports } from './cjs-static-exports.ts';
-import { transformedLoaderOf } from './esm-job-preparation.ts';
 import { requireCycleError } from './esm-job-state.ts';
-import {
-  cjsNamespaceFor,
-  compiledNamespaceFor,
-  primeCjsNamespace,
-  syncBuiltinNamespace,
-} from './interop.ts';
+import { cjsNamespaceFor, primeCjsNamespace, syncBuiltinNamespace } from './interop.ts';
 import { type NamespaceBox, boxNamespace } from './namespace-box.ts';
 import { type ModuleRecord, type ModuleRegistry, createModuleRecord } from './registry.ts';
 import type { ResolvedModule, Resolver } from './resolver.ts';
@@ -79,20 +73,17 @@ export function createCjsInteropAuthority(options: {
   const builtinIds = new Set<string>();
   const lexCache = new Map<
     string,
-    { readonly source: string; readonly result: CjsStaticExports }
+    { readonly written: string; readonly result: CjsStaticExports }
   >();
 
   function cachedStaticExports(resolved: ResolvedModule): CjsStaticExports {
     const hit = lexCache.get(resolved.id);
-    if (hit?.source === resolved.source) return hit.result;
+    // As Node: a `.ts` lexed as written keeps those names once stripped, and the reverse.
+    const written = resolved.written ?? resolved.source;
+    if (hit?.written === written) return hit.result;
     const result = lexCjsStaticExports(resolved.source, resolved.id);
-    lexCache.set(resolved.id, { source: resolved.source, result });
+    lexCache.set(resolved.id, { written, result });
     return result;
-  }
-
-  /** A `.ts` with ES module syntax: Node strips its types, here only its hook can tell the names. */
-  function readByHookAlone(resolved: ResolvedModule): boolean {
-    return transformedLoaderOf(resolved) !== null && cachedStaticExports(resolved).refused === true;
   }
 
   function buildStaticNameNode(
@@ -129,13 +120,13 @@ export function createCjsInteropAuthority(options: {
 
     node.names.add('module.exports');
     const lexed = cachedStaticExports(resolved);
-    if (readByHookAlone(resolved)) node.opaque = true;
     for (const name of lexed.names) node.names.add(name);
     for (const specifier of lexed.reexports) {
       const hooked = options.reexport?.(specifier, resolved);
       if (hooked === null) continue;
       const child = hooked ?? resolver.resolve(specifier, { fromFile: resolved.id, esm: false });
-      if (child.kind !== 'cjs' && child.kind !== 'esm') continue;
+      // Node's lexer reads a `.ts` as written, whatever its format.
+      if (child.kind !== 'cjs' && child.kind !== 'esm' && child.kind !== 'typescript') continue;
       node.reexports.push(buildStaticNameNode(child, nodes));
     }
     return node;
@@ -202,18 +193,6 @@ export function createCjsInteropAuthority(options: {
     return file;
   }
 
-  function namespaceOf(
-    resolved: ResolvedModule,
-    record: ModuleRecord,
-    primed: Record<string, unknown> | undefined,
-  ): Record<string, unknown> {
-    if (!readByHookAlone(resolved)) return cjsNamespaceFor(record, primed, knownNames(resolved));
-    return (
-      compiledNamespaceFor(record) ??
-      cjsNamespaceFor(record, primed, new Set(Object.keys(Object(record.exports))))
-    );
-  }
-
   function loadedNamespace(
     resolved: ResolvedModule,
     execute: () => unknown,
@@ -226,10 +205,8 @@ export function createCjsInteropAuthority(options: {
     let record = cjsRecord(resolved.id);
     // Its hook compiled ES module text.
     if (record?.kind === 'esm' && record.state === 'loaded') {
-      // Node: `import` is loading this very ES module; only a `.ts` it reads without the hook.
-      if (record !== earlier && transformedLoaderOf(resolved) === null) {
-        throw requireCycleError(resolved.id);
-      }
+      // Node: `import` is loading this very ES module.
+      if (record !== earlier) throw requireCycleError(resolved.id);
       file.loaded = record.exports;
       return file.loaded;
     }
@@ -243,7 +220,7 @@ export function createCjsInteropAuthority(options: {
     if (record.state !== 'loaded' || record.kind === 'esm') {
       throw new Error(`CJS import did not produce a loaded record: ${resolved.id}`);
     }
-    file.loaded = namespaceOf(resolved, record, file.primed);
+    file.loaded = cjsNamespaceFor(record, file.primed, knownNames(resolved));
     return file.loaded;
   }
 
@@ -266,7 +243,7 @@ export function createCjsInteropAuthority(options: {
       void Promise.resolve().then(() => {
         try {
           if (captured.state === 'loaded') {
-            file.loaded = namespaceOf(resolved, captured, file.primed);
+            file.loaded = cjsNamespaceFor(captured, file.primed, knownNames(resolved));
             resolveJob(boxNamespace(file.loaded));
             return;
           }

@@ -19,7 +19,7 @@ for (const [from, to] of [
  */
 const c: ParityCase = {
   kind: 'child-worker',
-  expectedPhysicalWorkers: 13,
+  expectedPhysicalWorkers: 14,
   cwd: '/project',
   setup: { files },
   code: `
@@ -33,7 +33,7 @@ const run = (args) => new Promise((resolve) => {
   child.on('close', (code) => resolve([code, out]));
 });
 (async () => {
-  const programs = [['order.cjs'], ['chain.cjs'], ['fresh.cjs'], ['virtual.cjs'], ['meta.mjs'], ['instances.mjs'], ['patched.cjs'],
+  const programs = [['order.cjs'], ['chain.cjs'], ['fresh.cjs'], ['virtual.cjs'], ['meta.mjs'], ['instances.mjs'], ['types.mjs'], ['patched.cjs'],
     ['-r', './pre.cjs', 'main.cjs'], ['-r', './pre.cjs', 'main.mjs'], ['-r', './pre.cjs', 'es.js'],
     ['-r', './typed.cjs', 'typed-main.ts'], ['-r', './typed.cjs', 'typed-module.ts'],
     ['-r', './main-url.cjs', 'main-url.mjs']];

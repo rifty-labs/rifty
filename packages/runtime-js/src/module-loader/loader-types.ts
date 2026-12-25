@@ -1,5 +1,6 @@
-import type { TransformSourceHook } from './esm-job-types.ts';
 import type { EsmTransformStore } from './esm-transform-store.ts';
+import type { NamespaceBox } from './namespace-box.ts';
+import type { NodeEvalCompiler, NodeEvalName } from './node-eval-error.ts';
 import type { ModuleRegistry } from './registry.ts';
 import type { ModuleAnalysisLookup } from './resolved-module-read.ts';
 import type { PathAliases, Resolver } from './resolver.ts';
@@ -8,19 +9,6 @@ import type { TwinSubstitution } from './twin-substitution.ts';
 export interface ModuleLoaderOptions {
   /** Working directory used when the caller passes a relative `entry` to `import`/`require`. */
   readonly cwd?: string;
-  /**
-   * Caller-defined transform root, passed as `workspace` to every
-   * {@link TransformSourceHook} call. Defaults to {@link ModuleLoaderOptions.cwd}
-   * (or the internal entry stub). A single root suffices: per-file transforms
-   * do not resolve imports — rifty's resolver does (ADR-0052 D5).
-   */
-  readonly workspace?: string;
-  /**
-   * Per-file source transform for `.ts`/`.tsx`/`.jsx` (see {@link TransformSourceHook}).
-   * When absent these still resolve (ADR-0053) but their TS syntax reaches the
-   * AST rewriter unstripped; the transform-not-configured throw is feature-02 T3.
-   */
-  readonly transformSource?: TransformSourceHook;
   /**
    * tsconfig-style path aliases (ADR-0066), e.g. `{ "@/*": "/workspace/src/*" }`.
    * Targets are absolute VFS path patterns; the host owns config discovery.
@@ -63,4 +51,25 @@ export interface ModuleLoader {
    */
   readonly registry: ModuleRegistry;
   readonly resolver: Resolver;
+}
+
+export interface NodeEvalScriptRunner {
+  readonly registry: ModuleRegistry;
+  /** Its cache is the program's: `--require` preloads go through it. */
+  readonly loader: ModuleLoader;
+  run(source: string, compiler?: NodeEvalCompiler): unknown;
+  /** The source as Node's `--input-type=module` (or ES module syntax) entry, `<cwd>/[eval1]`. */
+  importModule(source: string): Promise<unknown>;
+}
+
+export interface ModuleLoaderCore {
+  readonly loader: ModuleLoader;
+  runNodeEvalScript(
+    source: string,
+    explicitCommonJs: boolean,
+    compiler?: NodeEvalCompiler,
+    name?: NodeEvalName,
+    imports?: boolean,
+  ): unknown;
+  importNodeEvalModule(source: string): Promise<NamespaceBox>;
 }

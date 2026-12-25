@@ -136,6 +136,7 @@ export function workbenchWorkersPlugin(
       // runtime-js reads the others next to its own chunk (`internal/asset-file.ts`, ADR-0640).
       for (const name of [
         'quickjs.wasm',
+        'amaro.wasm',
         'node-crypto.wasm',
         'zlib.wasm',
         'node-glob.js',

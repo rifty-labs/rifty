@@ -1,0 +1,1 @@
+- Programs in `.ts` run as in Node 24. Serve `amaro.wasm` with the worker's other `.wasm` files; only a program with a `.ts` file reads it.

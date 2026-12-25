@@ -53,6 +53,7 @@ import {
 import { chdirTarget } from './process-chdir.ts';
 import { publicProcessConstructor } from './process-constructor.ts';
 import { coerceExitCode } from './process-exit-code.ts';
+import { processFeatures } from './process-features.ts';
 import { installLazyFileStdout } from './process-file-stdout.ts';
 import { getBuiltinModule } from './process-get-builtin-module.ts';
 import { NODE_PROCESS_IDENTITY, type NodeProcessRelease } from './process-identity.ts';
@@ -217,12 +218,7 @@ export class NodeProcess extends EventEmitter {
   readonly version = NODE_PROCESS_IDENTITY.version;
   // Each process owns mutable version fields (ADR-0150).
   readonly versions: Record<string, string> = { ...NODE_PROCESS_IDENTITY.versions };
-  // Node's accessor (`--[no-]require-module`; rifty has only Node 24's default).
-  readonly features = {
-    get require_module(): boolean {
-      return true;
-    },
-  };
+  readonly features = processFeatures();
   declare readonly release: NodeProcessRelease;
   readonly title = NODE_PROCESS_IDENTITY.title;
   env: Record<string, string | undefined>;

@@ -13,16 +13,8 @@ export interface FileDirResolutionOrder {
   readonly useModuleField: boolean;
 }
 
-// Import keeps rifty's ratified TS-aware fallback after Node's JS family.
-const IMPORT_EXTENSIONS = ['.js', '.mjs', '.cjs', '.ts', '.tsx', '.json'] as const;
-const IMPORT_INDEX_FILES = [
-  'index.js',
-  'index.mjs',
-  'index.cjs',
-  'index.ts',
-  'index.tsx',
-  'index.json',
-] as const;
+const IMPORT_EXTENSIONS = ['.js', '.mjs', '.cjs', '.json'] as const;
+const IMPORT_INDEX_FILES = ['index.js', 'index.mjs', 'index.cjs', 'index.json'] as const;
 
 // Node's own table. Its fallback never invents an ESM/TS-family suffix. Explicit ESM
 // files and package targets remain eligible after the resolver names them.

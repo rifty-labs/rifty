@@ -144,7 +144,7 @@ it('runs without what no program loses silently, and says which option asked for
     '--report-on-signal: the signal writes no report and keeps its default effect',
   ]);
   expect(undelivered(['--no-experimental-strip-types'])).toEqual([
-    '--no-strip-types: .ts modules are still imported',
+    '--no-strip-types: types are still stripped',
   ]);
   expect(undelivered(['--experimental-strip-types'])).toEqual([]);
   expect(undelivered(['--no-enable-source-maps'], '--enable-source-maps')).toEqual([]);
@@ -152,7 +152,7 @@ it('runs without what no program loses silently, and says which option asked for
   expect(undelivered(['--cpu-prof-dir=x'])).toEqual([]);
   expect(undelivered(['--experimental-eventsource', '--experimental-transform-types'])).toEqual([
     '--experimental-eventsource: EventSource is there only where the browser has it',
-    '--experimental-transform-types: CommonJS .ts files are not loaded yet',
+    '--experimental-transform-types: enum, namespace and parameter properties are not transformed yet',
   ]);
   expect(undelivered(['--no-extra-info-on-fatal-exception'])).toHaveLength(1);
   expect(undelivered(['--no-enable-source-maps', '--no-inspect', '--report-dir=x'])).toEqual([]);

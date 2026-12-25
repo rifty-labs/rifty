@@ -25,9 +25,9 @@ Silent:
 
 Loud:
 
-- a relative string specifier with `?`/`#` (`import('./m.mjs?x=1')`): `MODULE_NOT_FOUND`; Node: one
+- a relative string specifier with `?`/`#` (`import('./m.mjs?x=1')`): `ERR_MODULE_NOT_FOUND`; Node: one
   instance per URL (3 for none, `?x=1`, `#h`).
-- `import.meta.resolve('./m.mjs?x')`: `MODULE_NOT_FOUND`; Node `file:///…/m.mjs?x`.
+- `import.meta.resolve('./m.mjs?x')`: `ERR_MODULE_NOT_FOUND`; Node `file:///…/m.mjs?x`.
 
 Equal to Node: a CommonJS target imported by two queried `file:` URLs evaluates once (Node's CJS cache
 is by filename); entry paths holding `#`/`?` (`node 'a#b.js'`, `c#d/a#b.mjs`, `q?.js`) run as files.

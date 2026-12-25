@@ -22,3 +22,8 @@ What a hook sees is Node's internal order: `import` reads a dependency before it
 
 - Without hooks: no chain call per module (`hooked-loading.test.ts`).
 - A change of the ordinary path's meaning (a new module kind, a twin rule) has a second place to land; parity `modules/register-hooks` and the shared row `register-hooks` guard it.
+
+## Corrections
+
+- 2026-12-25 (ADR-0680): §5 is over. The loader strips types itself, so TypeScript text a hook gives and a `.ts` no hook
+  changes go Node's way: `import` strips before it runs and asks no `require.extensions`, `require` strips in `_compile`.

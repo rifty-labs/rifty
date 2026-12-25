@@ -3,18 +3,6 @@ import type { ImportAttributes } from './module-hooks.ts';
 import type { NamespaceBox } from './namespace-box.ts';
 import type { ModuleRecord, ModuleRegistry } from './registry.ts';
 import type { ResolvedModule, Resolver } from './resolver.ts';
-import type { SourceMapRegistry } from './source-maps.ts';
-
-/**
- * Per-file TS/TSX/JSX transform executed before the ESM AST rewrite. The
- * request shape is the public injection contract (ADR-0052/0316).
- */
-export type TransformSourceHook = (req: {
-  readonly source: string;
-  readonly id: string;
-  readonly loader: 'ts' | 'tsx' | 'jsx';
-  readonly workspace: string;
-}) => Promise<string>;
 
 export interface PreparedEsmTransform {
   readonly transformed: TransformResult;
@@ -46,9 +34,6 @@ export interface EsmLoaderDeps {
     /** The module's own `resolve`. */
     resolveUrl(specifier: string, importer: ResolvedModule, parent: unknown): string;
   };
-  readonly workspace: string;
-  readonly sourceMaps?: SourceMapRegistry;
-  readonly transformSource?: TransformSourceHook;
   readonly prepareEsmTransform: (source: string, id: string) => PreparedEsmTransform;
 }
 
@@ -159,8 +144,5 @@ export interface SyncGraph {
   readonly visiting: Set<EsmJob>;
 }
 
-// V8's `new Function` wrapper puts the guest body four lines below its frame.
-// TODO(backlog: runtime-js/worker-stack-remap-error-overlay)
-export const ESM_STACK_LINE_OFFSET = 4;
 export const UNINITIALIZED_EXPORT = Symbol('rifty.esm.uninitialized-export');
 export const AMBIGUOUS_EXPORT = Symbol('rifty.esm.ambiguous-export');

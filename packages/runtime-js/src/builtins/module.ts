@@ -21,6 +21,7 @@ import { invalidArgValue } from '../internal/node-received.ts';
 import { validators } from '../internal/node-validators.ts';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
 import { publishRuntimeGlobal, readRuntimeGlobal } from '../internal/worker-globals.ts';
+import { createStripTypeScriptTypes } from '../typescript/strip-api.ts';
 import pathModule from './path.ts';
 
 interface RequireFn {
@@ -332,6 +333,7 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
     enableCompileCache,
     flushCompileCache,
     getCompileCacheDir,
+    stripTypeScriptTypes: createStripTypeScriptTypes(),
   });
   Object.defineProperties(M, {
     wrap: {

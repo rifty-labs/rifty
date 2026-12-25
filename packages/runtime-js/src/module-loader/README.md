@@ -3,7 +3,7 @@
 `createModuleLoader` (`loader.ts`): Node's resolution (`resolver*.ts`, `tsconfig-*`), one module
 registry (`registry.ts`, ADR-0325), CommonJS (`cjs*.ts`) and ES module jobs (`esm*.ts`), their
 interop and `require(esm)` (`interop.ts`, `cjs-interop-authority.ts`),
-`import.meta`, source maps, Node's steps under `module.registerHooks()` (`module-hooks.ts`,
+`import.meta`, TypeScript with its types stripped (`typescript-source.ts`, `typescript-routes.ts`, ADR-0680), Node's steps under `module.registerHooks()` (`module-hooks.ts`,
 `hooked-loading.ts`, ADR-0652), and the source rewrites module code runs through: `import()`
 routing, `Function`-constructor routing and the realm's `Function` (`function-*.ts`, `direct-eval-import.ts`,
 `realm-function.ts`; ADR-0171, ADR-0641) and the store of `AsyncLocalStorage` across
