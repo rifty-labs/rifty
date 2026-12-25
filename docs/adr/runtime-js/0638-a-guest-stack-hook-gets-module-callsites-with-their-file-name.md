@@ -25,8 +25,13 @@ tell V8's read from a guest's.
    property. A guest's own accessor or read-only slot stays: it must see the assignment.
 3. A guest hook then gets a projection of each frame of a recorded module: `getFileName()`,
    `getScriptNameOrSourceURL()`, `isEval()`, `getEvalOrigin()`, `getFunctionName()` (null for the
-   wrapper and a nameless function) and `toString()` made of them. The rest is V8's CallSite.
-4. The default stack text and the fatal report stay as they were.
+   wrapper and a nameless function) and `toString()` made of them. They are non-enumerable own
+   properties of V8's CallSite, not a Proxy: its prototype's methods and `structuredClone` take it.
+   Each instance of a file (`?a`, `?b`) is a script named by its URL, as in Node.
+4. The default stack text and the fatal report stay as they were, but for the name of such an
+   instance.
+5. A frozen `Error` refuses the assignment; the next in-place `node` starts with Node's hook in a
+   sealed one.
 
 ## Alternatives
 
@@ -41,8 +46,11 @@ tell V8's read from a guest's.
 - (-) In a program that loads such a module `Error.prepareStackTrace` is an accessor and an assigned
   hook reads back as a wrapper: `Error.prepareStackTrace === hook` is false.
 - (-) A hook assigned by a computed name, or put there with `Object.defineProperty`, in a program with
-  no other assignment gets V8's CallSites.
+  no other assignment gets V8's CallSites; so does any hook after `delete Error.prepareStackTrace`,
+  until the next module that assigns the slot loads.
+- (-) Told apart by name only: a guest function whose own `sourceURL` is a loaded module's path reads
+  as that module (V8 gives its `sourceURL` for the eval origin too).
 - (-) Not covered: the columns of a CommonJS module's first line
   (`backlog/runtime-js/cjs-wrapper-stack-positions`), a path with whitespace, `vm` scripts
   (`backlog/runtime-js/vm-host-realm-frame-naming`).
-- Guard: parity `modules/callsite-file-names`; browser-unit `callsites`; no-COI `no-coi-callsites`.
+- Guard: parity `modules/callsite-file-names`, `modules/callsite-slot`; browser-unit `callsites`; no-COI `no-coi-callsites`.

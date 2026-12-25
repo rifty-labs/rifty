@@ -21,25 +21,33 @@ show('static', Box.make());
 show('new', new Box().sites);
 const o = { run: () => who(), go() { return who(); } };
 show('object', [...o.run().slice(0, 1), ...o.go().slice(0, 1)]);
-show('eval', eval('who()').slice(0, 1).map((s) => ({ file: s.file, isEval: s.isEval })));
-show('Function', new Function('who', 'return who()')(who).slice(0, 1).map((s) => ({ file: s.file, isEval: s.isEval })));
+show('eval', [eval('who.nearest()')]);
+show('Function', [new Function('who', 'return who.nearest()')(who)]);
 class Own extends Error {}
 Own.prepareStackTrace = () => 'own';
 console.log('heir', JSON.stringify(Object.getOwnPropertyDescriptor(Own, 'prepareStackTrace')), new Error('x').stack === 'own');
 require('./dep.js');
 (async () => { await null; show('async', (await (async function later() { await 0; return who(); })())); show('awaited', await require('./awaited.js')); await import('./esm.mjs'); })();
 `,
-      'project/who.js': `module.exports = function who() {
+      'project/who.js': `Error.stackTraceLimit = 30;
+const sitesOf = () => {
   const prev = Error.prepareStackTrace;
   Error.prepareStackTrace = (_, sites) => sites;
   const sites = new Error().stack;
   Error.prepareStackTrace = prev;
-  return sites.slice(1).filter((s) => String(s.getFileName()).includes(__dirname + '/') || String(s.getScriptNameOrSourceURL()).includes(__dirname + '/') ).map((s) => ({
+  return sites.slice(2);
+};
+module.exports = function who() {
+  return sitesOf().filter((s) => String(s.getFileName()).includes(__dirname + '/') || String(s.getScriptNameOrSourceURL()).includes(__dirname + '/') ).map((s) => ({
     file: s.getFileName(), url: s.getScriptNameOrSourceURL(), line: s.getLineNumber(), // Line 1 keeps the wrapper's columns (compat "CJS stack positions").
     col: s.getLineNumber() === 1 ? undefined : s.getColumnNumber(), isEval: s.isEval(), origin: s.getEvalOrigin(),
     fn: s.getFunctionName(), type: s.getTypeName(), method: s.getMethodName(), top: s.isToplevel(), ctor: s.isConstructor(), native: s.isNative(), async: s.isAsync(),
-    text: s.getFunctionName() === 'inner' && s.getLineNumber() > 1 && s.getFileName().endsWith('.js') ? String(s) : undefined,
+    text: s.getLineNumber() > 1 ? String(s) : undefined,
   }));
+};
+module.exports.nearest = () => {
+  const s = sitesOf()[0];
+  return { file: s.getFileName(), isEval: s.isEval(), fn: s.getFunctionName() };
 };
 `,
       'project/dep.js': `const who = require('./who.js');
@@ -55,7 +63,7 @@ import { dirname } from 'node:path';
 const R = dirname(fileURLToPath(import.meta.url));
 const show = (label, sites) => { for (const s of sites) console.log(label, JSON.stringify(s).replaceAll(R, '<R>')); };
 // Lines and columns of an ES module's frames: backlog esm-stack-positions.
-const own = (sites) => sites.filter((s) => s.file.endsWith('esm.mjs')).map(({ line, col, ...s }) => s);
+const own = (sites) => sites.filter((s) => s.file.endsWith('esm.mjs')).map(({ line, col, text, ...s }) => ({ ...s, text: text?.replace(/:\\d+:\\d+/, '') }));
 show('esm', own(who()));
 function inner() { return who(); }
 show('esm fn', own(inner()));

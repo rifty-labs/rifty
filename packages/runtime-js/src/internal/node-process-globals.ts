@@ -1,6 +1,7 @@
 import { isMarkedAsUntransferable } from '@riftydev/io';
 import { inFlightIo } from '../builtins/fs-io-submitted.ts';
 import { undispatchedRethrowSlot } from '../builtins/process-lifecycle-events.ts';
+import { captureStackHook, isStackProjectionOf } from './error-stack-hook.ts';
 import { readRuntimeGlobal } from './worker-globals.ts';
 
 const realm = globalThis;
@@ -85,10 +86,12 @@ export function captureNodeProcessGlobals(
     'prepareStackTrace',
     'stackTraceLimit',
   ]);
+  const restoreHook = captureStackHook();
   const restoreIdentity = process && captureNodeProcessIdentity(process);
   const errorExtensible = reflectIsExtensiblePrimordial(ErrorPrimordial);
   return () => {
     let unrestored: string | null = null;
+    restoreHook();
     const errors = restoreErrors();
     const identity = restoreIdentity?.();
     const retire =
@@ -200,7 +203,8 @@ function captureSlots(target: object, name: string, selected?: readonly string[]
       if (!selected && key !== 'arch' && key !== 'platform') continue;
       identityLost = true;
       const after = descriptorOf(target, key);
-      if (!sameValue(after, descriptor))
+      // A sealed `Error` keeps the hook's accessor; `captureStackHook` gave its value back.
+      if (!sameValue(after, descriptor) && !isStackProjectionOf(after, descriptor?.value))
         lostValue ??= lostValueCase(name, String(key), descriptor, after);
     }
     return { retire, lostValue, identityLost };

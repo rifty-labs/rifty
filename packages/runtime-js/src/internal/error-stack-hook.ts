@@ -36,6 +36,8 @@ interface StackHookOwner {
   readonly format: (error: object, trace: readonly unknown[]) => string;
   readonly read: () => unknown;
   readonly installProjection: () => boolean;
+  readonly projects: (slot: PropertyDescriptor | undefined, value: unknown) => boolean;
+  readonly capture: () => () => void;
   /** Scripts whose columns a rewrite moved. */
   readonly shifted: ShiftedScripts;
   readonly modules: ModuleFiles;
@@ -80,8 +82,9 @@ export function setColumnShifts(url: string, shifts: readonly number[]): void {
   );
 }
 
-/** `Error.prepareStackTrace = …`, `Error['prepareStackTrace'] ??= …`; not a source that only reads the slot. */
-const ASSIGNS_HOOK = /prepareStackTrace['"`]?\s*\]?\s*(?:\?\?|\|\||&&)?=(?!=)/;
+/** `Error.prepareStackTrace = …`, `Error['prepareStackTrace'] ??= …`; a comment may stand between. */
+const ASSIGNS_HOOK =
+  /[.'"`]\s*prepareStackTrace(?:['"`\]\s]|\/\*(?:[^*]|\*(?!\/))*\*\/)*(?:\?\?|\|\||&&)?=(?![=>])/;
 
 /**
  * The loader compiled the module `file` under this `sourceURL`. V8 gives such code no file name; a
@@ -104,6 +107,16 @@ export function setSourceColumn(url: string, column: SourceColumn | undefined): 
   owner.shifted.set(url, column);
   // A guest's own hook (source-map-support) reads the columns too.
   owner.installProjection();
+}
+
+/** Holds the slot's hook; the call gives it back to an accessor `Object.seal(Error)` made permanent. */
+export function captureStackHook(): () => void {
+  return owner.capture();
+}
+
+/** `slot` is the owner's accessor and stands for `value`. */
+export function isStackProjectionOf(slot: PropertyDescriptor | undefined, value: unknown): boolean {
+  return owner.projects(slot, value);
 }
 
 /** The hook as assigned (projection wrappers unwrapped). */
@@ -150,7 +163,7 @@ export function nameEvalScript(name: string, source: string, shifts: readonly nu
 function createOwner(): StackHookOwner {
   const ErrorCtor = Error as unknown as { prepareStackTrace?: unknown };
   const apply = Reflect.apply;
-  const { hasOwn } = Object;
+  const { hasOwn, isFrozen } = Object;
   const defineProperty = Reflect.defineProperty;
   const deleteProperty = Reflect.deleteProperty;
   const getOwnPropertyDescriptor = Reflect.getOwnPropertyDescriptor;
@@ -225,19 +238,30 @@ function createOwner(): StackHookOwner {
   const getPrepareStackTrace = (): unknown =>
     typeof assigned === 'function' ? wrapperFor(assigned as StackHook) : ErrorPrepareStackTrace;
   function setPrepareStackTrace(this: unknown, value: unknown): void {
-    if (this === ErrorCtor) assigned = unwrap(value);
+    if (this === ErrorCtor) {
+      // As strict code in Node; a setter cannot see that its caller is sloppy (Node: ignored).
+      if (isFrozen(ErrorCtor))
+        throw new TypeError(
+          "Cannot assign to read only property 'prepareStackTrace' of function 'function Error() { [native code] }'",
+        );
+      assigned = unwrap(value);
+      return;
+    }
     // `class Own extends Error`: `Own.prepareStackTrace = …` is a property of its own.
-    else
-      defineProperty(this as object, 'prepareStackTrace', {
-        __proto__: null,
-        value,
-        writable: true,
-        enumerable: true,
-        configurable: true,
-      } as PropertyDescriptor);
+    const own = defineProperty(this as object, 'prepareStackTrace', {
+      __proto__: null,
+      value,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    } as PropertyDescriptor);
+    if (!own)
+      throw new TypeError('Cannot add property prepareStackTrace, object is not extensible');
   }
+  const isProjection = (slot: PropertyDescriptor | undefined): boolean =>
+    slot?.get === getPrepareStackTrace;
   const isAccessorInstalled = (): boolean =>
-    getOwnPropertyDescriptor(ErrorCtor, 'prepareStackTrace')?.get === getPrepareStackTrace;
+    isProjection(getOwnPropertyDescriptor(ErrorCtor, 'prepareStackTrace'));
 
   function unwrap(value: unknown): unknown {
     if (value === ErrorPrepareStackTrace) return undefined;
@@ -274,6 +298,15 @@ function createOwner(): StackHookOwner {
       for (const [key] of after) deleteProperty(ErrorCtor, key);
       defineProperty(ErrorCtor, 'prepareStackTrace', defaultSlot);
       for (const [key, d] of after) defineProperty(ErrorCtor, key, d as PropertyDescriptor);
+    },
+    projects: (slot, value) => isProjection(slot) && unwrap(value) === assigned,
+    capture() {
+      const slot = getOwnPropertyDescriptor(ErrorCtor, 'prepareStackTrace');
+      const held = isProjection(slot) ? assigned : unwrap(slot?.value);
+      return () => {
+        // Read-only in Node: the value stays.
+        if (!isFrozen(ErrorCtor)) assigned = held;
+      };
     },
     read: () => (isAccessorInstalled() ? assigned : ErrorCtor.prepareStackTrace),
     installProjection() {
