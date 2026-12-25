@@ -225,11 +225,8 @@ http.createServer().on('error', () => {}).listen(4583); process.exit(6);`,
     const command = async (line: string, stop = false) => {
       const run = project.run(line);
       if (stop) run.onOutput(() => void run.stop());
-      const late = new Promise<string>((done) => setTimeout(() => done('held'), 8_000));
-      const end = await Promise.race([run.completion, late]);
-      return typeof end === 'string'
-        ? end
-        : [end.exitCode, end.worker, end.stdout, ...(end.stderr.match(/no-coi\.\w+/) ?? [])];
+      const end = await run.completion;
+      return [end.exitCode, end.worker, end.stdout, ...(end.stderr.match(/no-coi\.\w+/) ?? [])];
     };
     const ends = [
       await command('node ask.cjs'),
