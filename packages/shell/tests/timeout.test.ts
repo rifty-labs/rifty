@@ -34,12 +34,17 @@ describe('timeout against the recorded GNU rows', () => {
 it.each([
   ['timeout -s STOP 1 true', 'shell.timeout.-s STOP'],
   ['timeout -s RTMIN+1 1 true', 'shell.timeout.-s RTMIN+1'],
+  ['timeout -s RTMAX-30 1 true', 'shell.timeout.-s RTMAX-30'],
   ['timeout -s 40 1 true', 'shell.timeout.-s 40'],
   ['timeout --help', 'shell.timeout.--help'],
 ])('%s is refused by name', async (line, feature) => {
   const got = await shell().run(line);
   expect(got.exitCode).toBe(1);
   expect(got.stderr).toContain(`Not implemented: ${feature}`);
+});
+
+it('takes no letter whose upper case alone is one of a signal', async () => {
+  expect(await shell().run('timeout -s s\u0131gint 5 true')).toMatchObject({ exitCode: 125 });
 });
 
 describe('a program under timeout', () => {
@@ -134,6 +139,52 @@ describe('a program under timeout', () => {
     expect(heard.at(-1)).toBe('SIGKILL');
     expect((await run).exitCode).toBe(137);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('a key pressed again and again does not put -k off', async () => {
+    const joined = new Set<(signal: 'SIGINT') => void>();
+    const foreground: ForegroundSignals = {
+      ending: 'SIGTERM',
+      join: (deliver) => {
+        joined.add(deliver);
+        return () => joined.delete(deliver);
+      },
+    };
+    const { sh, heard } = host((signal, end) => {
+      if (signal === 'SIGKILL') end(137);
+    });
+    const run = sh.run('timeout -k 2 20 node server.js', { foreground });
+    for (let second = 0; second < 2; second++) {
+      await vi.advanceTimersByTimeAsync(1_000);
+      for (const deliver of joined) deliver('SIGINT');
+    }
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(heard.filter((signal) => signal !== 'SIGCONT')).toEqual(['SIGINT', 'SIGINT', 'SIGKILL']);
+    expect((await run).exitCode).toBe(137);
+  });
+
+  it('a signal that ends nothing leaves an inner timeout as it was', async () => {
+    const { sh, heard } = host((signal, end) => {
+      if (signal === 'SIGKILL') end(137);
+    });
+    const run = sh.run('timeout -s WINCH 1 timeout -k 1 5 node server.js');
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(heard).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1_001);
+    expect(heard).toEqual(['SIGTERM', 'SIGCONT', 'SIGKILL']);
+    expect((await run).exitCode).toBe(137);
+  });
+
+  it('ends a host command between two of its programs', async () => {
+    const sh = shell();
+    sh.registerCommand('npm', async (_args, ctx) => {
+      ctx.foreground?.join(() => {})(null);
+      await new Promise((resolve) => ctx.signal?.addEventListener('abort', resolve));
+      return 130;
+    });
+    const run = sh.run('timeout -s KILL 5 npm run a; echo $?; timeout -p 5 npm run a');
+    await vi.runAllTimersAsync();
+    expect(await run).toMatchObject({ exitCode: 143, stdout: '137\n' });
   });
 
   it('Stop sets -k going for a program, and nothing for a command of the shell', async () => {

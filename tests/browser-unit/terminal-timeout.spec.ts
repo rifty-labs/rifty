@@ -7,7 +7,14 @@ import { stripVTControlCharacters } from 'node:util';
 import { expect, test } from '@playwright/test';
 import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
 import { registryUpstream } from '../../tools/registry/src/registry-mode.ts';
-import { bootOwner, closeOwner, execLine, gotoHarness, writeOwnerFile } from './fixtures.ts';
+import {
+  bootOwner,
+  closeOwner,
+  execLine,
+  execLineKeys,
+  gotoHarness,
+  writeOwnerFile,
+} from './fixtures.ts';
 
 /** GNU's own child gets the signal twice now and then; output of two processes comes in either order. */
 const seen = (text: string) =>
@@ -119,6 +126,19 @@ test('timeout ends a program and its children as GNU does', async ({ page }) => 
       }
       expect.soft(seen(run.out), line(seconds)).toEqual([...out].sort());
     }
+    // Ctrl-C is its signal too: -k counts from the first, a program that dies of it ends the line.
+    const deaf = `timeout -k 3 60 node -e "process.on('SIGINT',()=>console.log('got'));setInterval(()=>{},1e3);console.log('up')"`;
+    const pressed = await execLineKeys(page, `${deaf}; echo "st $?"`, [
+      { after: 'up', key: '\x03' },
+      { after: 'got', key: '\x03' },
+    ]);
+    expect.soft(seen(pressed.out.replaceAll('^C', ''))).toEqual(['got', 'st 137', 'up']);
+    const cut = await execLineKeys(page, 'echo up; timeout 60 sleep 30; echo after', [
+      { after: 'up', key: '\x03' },
+    ]);
+    expect
+      .soft([seen(cut.out), cut.exit])
+      .toEqual([['^C', 'up'], { code: null, signal: 'SIGINT' }]);
   } finally {
     await closeOwner(page);
   }

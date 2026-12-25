@@ -56,6 +56,8 @@ interface Request {
 /** They stop a process until SIGCONT; a program here cannot be stopped. */
 const STOPS = new Set(['SIGSTOP', 'SIGTSTP', 'SIGTTIN', 'SIGTTOU']);
 const LAST_SIGNAL = 64;
+/** From `RTMIN` to `RTMAX`. */
+const REAL_TIME = 30;
 
 /** coreutils `operand2sig`: a number (a wait status too), or a name in any case, `SIG` left out or not. */
 function parseSignal(word: string): SignalNumber | null {
@@ -65,10 +67,12 @@ function parseSignal(word: string): SignalNumber | null {
     if (number > 2 ** 31 - 1) return null;
     if (number > LAST_SIGNAL) number &= number < 256 ? 127 : 255;
   } else {
+    if (/[^ -~]/u.test(word)) return null; // `ı` has the upper case of `i`.
     const name = word.toUpperCase().replace(/^SIG/u, '').replace(/^CLD$/u, 'CHLD');
     const full = `SIG${name}`;
     if (name === 'EXIT') return 0;
-    if (/^RTM(?:IN(?:\+\d+)?|AX(?:-\d+)?)$/u.test(name)) number = LAST_SIGNAL;
+    const realTime = /^RTM(?:IN(?:\+(\d+))?|AX(?:-(\d+))?)$/u.exec(name);
+    if (realTime && Number(realTime[1] ?? realTime[2] ?? 0) <= REAL_TIME) number = LAST_SIGNAL;
     else if (isSignalName(full)) number = SIGNALS[full];
     else if (/^\d+$/u.test(name)) number = Number(name);
     else return null;
@@ -123,8 +127,6 @@ class Programs implements ForegroundSignals {
   readonly #over = new AbortController();
   /** The last signal sent that ends what does not catch it. */
   #fatal: SignalName | null = null;
-  /** A program took part: its end is the command's, if the command is a program. */
-  started = false;
   /** What the last program to end died of; the signal that ended the command itself. */
   diedOf: string | null = null;
 
@@ -157,7 +159,6 @@ class Programs implements ForegroundSignals {
   }
 
   join(deliver: (signal: SignalName) => void): (diedOf: string | null) => void {
-    this.started = true;
     this.#running.add(deliver);
     return (diedOf) => {
       this.#running.delete(deliver);
@@ -282,15 +283,9 @@ export function timeout(programs: EnvPrograms, parts: TimeoutParts): ShellComman
     ctx.signal?.addEventListener('abort', stopped, { once: true });
     if (seconds > 0) wait(seconds);
 
-    let own = false;
     const shell = (file: string): ShellCommand | undefined => {
       const found = programs.shell(file);
-      if (found === undefined) return undefined;
-      const run = mortal(found, under.cut, parts);
-      return (argv, at) => {
-        own = true;
-        return run(argv, at);
-      };
+      return found && mortal(found, under.cut, parts);
     };
     const either = ctx.signal && eitherSignal(ctx.signal, under.over);
     // A child of `timeout`, which stays: it takes neither the process of `exec` nor the job's.
@@ -301,8 +296,6 @@ export function timeout(programs: EnvPrograms, parts: TimeoutParts): ShellComman
       foreground: under,
       signal: either?.signal ?? under.over,
     };
-    /** The signal ended the command itself, not a program that answers for it. */
-    const died = (): boolean => under.cut.aborted && (own || !under.started);
     let result: Awaited<ReturnType<ShellCommand>>;
     try {
       programs.assertCommand?.(name, operands);
@@ -323,7 +316,7 @@ export function timeout(programs: EnvPrograms, parts: TimeoutParts): ShellComman
       // Of Ctrl-C the line ends; of a signal from here it goes on.
       leave?.(timedOut ? null : under.diedOf);
     }
-    const end = died() ? under.killed : result;
+    const end = under.cut.aborted ? under.killed : result;
     if (!timedOut) return end;
     const status = shellCommandExitCode(end);
     // GNU's then dies of it too, whoever sent it.

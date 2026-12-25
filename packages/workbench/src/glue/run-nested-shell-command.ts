@@ -1,4 +1,5 @@
 import type { SignalName } from '@riftydev/io';
+import { isIgnoredByDefault } from '@riftydev/kernel/internal';
 import type { InstallScriptExit } from '@riftydev/npm-client';
 import {
   type CommandContext,
@@ -64,7 +65,7 @@ export async function runCapturedShellCommand(
   else at.signal?.addEventListener('abort', stop, { once: true });
   let key: SignalName | undefined;
   const leave = at.foreground?.join((sent) => {
-    key ??= sent;
+    if (!isIgnoredByDefault(sent)) key ??= sent;
     programs.send(sent);
   });
   try {

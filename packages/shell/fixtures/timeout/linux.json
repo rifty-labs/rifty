@@ -273,6 +273,18 @@
     ],
     ["timeout -v -s IO 0.1 sleep 5", 124, "", "timeout: sending signal POLL to command 'sleep'\n"],
     [
+      "timeout -s RTMIN+31 5 true",
+      125,
+      "",
+      "timeout: 'RTMIN+31': invalid signal\nTry 'timeout --help' for more information.\n"
+    ],
+    [
+      "timeout -s RTMAX-31 5 true",
+      125,
+      "",
+      "timeout: 'RTMAX-31': invalid signal\nTry 'timeout --help' for more information.\n"
+    ],
+    [
       "timeout -s FOO x",
       125,
       "",

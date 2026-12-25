@@ -78,6 +78,8 @@ const LINES = [
     (n) => `timeout -v -s ${n} 0.1 sleep 0.3`,
   ),
   'timeout -v -s IO 0.1 sleep 5',
+  'timeout -s RTMIN+31 5 true',
+  'timeout -s RTMAX-31 5 true',
   'timeout -s FOO x',
   'timeout -s FOO --bogus',
   ...[
