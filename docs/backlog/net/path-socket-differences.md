@@ -23,6 +23,8 @@ Node 24.16.0 and rifty, the same programs, 2026-12-25:
 | `write` of 215,000 bytes to a peer that does not read | its callback; exits after `unref()` | waits for room and holds the process: the window is 212,992 |
 | 180 writes of 1,024 bytes to such a peer | the last waits: Linux counts each packet's overhead | all are taken |
 | `write` of 1 MB, then `process.exit()` | the peer gets 219,264 to 255,808 bytes | 212,992 |
+| a `'data'` listener that throws, the program goes on | its ticks run after the next event | before it |
+| `resume()` while `timers.setImmediate` is replaced (fake timers) | the bytes that waited, the end | they wait for the real one, as every `'close'` of `net` does |
 | `connect(at); server.close()` in one turn | `ECONNRESET` | `ECONNREFUSED` |
 | `write` between the peer's end and this side's `'finish'` | its callback gets `EPIPE` | and `'error'` `EPIPE` |
 | `fs.cpSync(dir, to, { recursive: true })` with a socket in `dir` | skips it | `ENXIO`, the rest is not copied |

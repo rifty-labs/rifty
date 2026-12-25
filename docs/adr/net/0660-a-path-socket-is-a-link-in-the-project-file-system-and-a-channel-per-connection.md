@@ -19,8 +19,9 @@ and stay behind when its process is killed: `listen` is then `EADDRINUSE`, `conn
    No lock, registry or project key of its own.
 2. **`<id>` = `<realm>.<n>`.** A client knocks on the realm's channel. A realm that is gone gave up its lock
    (`realm-life.ts`): `ECONNREFUSED`. A living one that closed the server refuses.
-   Dead = the lock taken twice, 100 ms apart: a `listen` is seen at once, and a client's request may overtake
-   the server's own (3 of 272 connects under load). Not the lock at every process's start: few listen on a path.
+   Every realm with `net` asks for its lock as it boots, and its program starts once it is held (`realmHeld`).
+   Not `listen` alone: the entry is seen at once, but Chromium sends a worker's first lock request only when its
+   thread is free, so a server busy after `listen` looked dead (20 of 20; 3 of 272 where the thread was free).
 3. **Room in bytes.** 212 992 unread bytes per direction, Linux's default socket buffer; the receiver gives room
    back as its stream takes bytes, a full sender resumes at three quarters. Measured against Node: the same number of
    16 KiB `write()`s before `false`, no `'drain'` while nobody reads. Linux charges each write its bookkeeping too:

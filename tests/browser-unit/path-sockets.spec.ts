@@ -13,6 +13,9 @@ import {
   readOwnerFile,
 } from './fixtures.ts';
 
+// The browser users have: a worker's first lock request waits for its thread here, not in the headless shell.
+test.use({ channel: 'chromium' });
+
 const fixture = (name: string): string =>
   readFileSync(new URL(`./fixtures/path-sockets/${name}`, import.meta.url), 'utf8');
 
@@ -115,38 +118,15 @@ test('two sandboxes of one page use one path, each program meets its own server,
   expect(outputs).toEqual(['left', 'right'].map((name) => `0 20 ${name}\nleaves true\n${AFTER}`));
 });
 
-/** The browser takes a peer's request for a realm's lock before the realm's own, once per realm. */
-const peerFirst = async (page: Page): Promise<() => number> => {
-  let served = 0;
-  await page.context().route(/\/cross-realm\/realm-life\.ts/, async (route) => {
-    const response = await route.fetch();
-    served++;
-    const overtaken = `{
-      const { request } = LockManager.prototype;
-      const asked = new Set();
-      LockManager.prototype.request = function (name, ...rest) {
-        // A peer's comes with a signal. Nobody holds the other name.
-        const first = rest[0]?.signal !== undefined && !asked.has(name);
-        if (first) asked.add(name);
-        return request.call(this, first ? name + ':free' : name, ...rest);
-      };
-    }`;
-    await route.fulfill({ response, body: `${overtaken}\n${await response.text()}` });
-  });
-  return () => served;
-};
-
-test('a server that has just bound is not taken for dead, though a client overtook its lock', async ({
+test('a server that has just bound is not taken for dead, though its thread is busy', async ({
   page,
 }) => {
-  const served = await peerFirst(page);
   await boot(page, 'busy', { '/busy.mjs': fixture('busy.mjs') });
   try {
     expect(await execLine(page, 'node busy.mjs | cat')).toMatchObject({
       out: 'answered\n',
       exit: 0,
     });
-    expect(served()).toBeGreaterThan(0);
   } finally {
     await closeOwner(page);
   }
@@ -205,7 +185,5 @@ test('each event is a turn without isolation too; no-COI toolchain', async ({ pa
 test('a server that has just bound is not taken for dead without isolation; no-COI toolchain', async ({
   page,
 }) => {
-  const served = await peerFirst(page);
   expect(await runNoCoi(page, 'busy.mjs')).toBe('answered\n0');
-  expect(served()).toBeGreaterThan(0);
 });

@@ -1,1 +1,2 @@
 - `net.Server.listen('/path')` and `net.connect('/path')`: Unix sockets between a project's processes, as raw bytes with half-close and backpressure. Before, `listen` on a path was refused.
+- `realmHeld` (`./internal/builtins`): a host waits for it before a program, so that a peer never takes a server that has just bound for dead.

@@ -1,5 +1,6 @@
 // Each event of a path socket is a turn of the event loop: its ticks, then its promise jobs, come
 // before the next event.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -53,6 +54,28 @@ await wait(100);
 log = [];
 setTimeout(() => client.resume());
 await show('resumed');
+
+// The connection's store, and a listener that throws twice.
+const store = new AsyncLocalStorage();
+client = await store.run('connect', () => pair());
+client.pause();
+for (let i = 0; i < 3; i++) server.write(Buffer.alloc(65536));
+server.end('z');
+await wait(100);
+log = [];
+const caught = (e) => log.push(e.message);
+process.on('uncaughtException', caught);
+let left = 2;
+for (const name of ['data', 'end', 'close'])
+  client.on(name, () => {
+    log.push(store.getStore());
+    if (name === 'data' && left-- > 0) throw new Error('thrown');
+  });
+setTimeout(() => store.run('resume', () => client.resume()));
+await wait(100);
+log = log.filter((name) => !/tick|job/.test(name));
+await show('thrown', 0);
+process.off('uncaughtException', caught);
 
 client = await pair();
 log = [];

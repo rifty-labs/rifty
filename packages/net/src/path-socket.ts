@@ -169,6 +169,9 @@ export class PathSocket extends Duplex {
 
   #open(): void {
     open.add(this);
+    // In the async context of the connection, as Node's handle.
+    this.#hear = bindFrame(this.#hear);
+    this.#next = bindFrame(this.#next);
     // As libuv's: a request under way (a connect, a write that waits for room) holds the process past
     // `unref()`; a handle does while it reads.
     this.#release = holdLoop(
@@ -201,8 +204,6 @@ export class PathSocket extends Duplex {
   /** The client's end: knocks at `socket`, `<realm>.<n>`. */
   connect(socket: string, address: string): void {
     const [realm = ''] = socket.split('.');
-    // In the async context of the `connect()`, as Node's handle.
-    this.#hear = bindFrame(this.#hear);
     this.#open();
     const answered = new AbortController();
     this.#answered = (accepted) => {
@@ -275,19 +276,23 @@ export class PathSocket extends Duplex {
   }
 
   #turn(): void {
-    this.#event()?.();
-    this.#later();
+    try {
+      this.#event()?.();
+    } finally {
+      this.#later(); // A listener that threw stops nothing, where the program goes on.
+    }
   }
 
   /** The rest, each in a turn of its own: ticks and promise jobs run between. */
   #later(): void {
     if (this.#due || !this.#event()) return;
     this.#due = true;
-    handleCompletion(() => {
-      this.#due = false;
-      this.#turn();
-    });
+    handleCompletion(this.#next);
   }
+  #next = (): void => {
+    this.#due = false;
+    this.#turn();
+  };
 
   #take(): void {
     const bytes = this.#unread.shift() as Uint8Array;
@@ -523,7 +528,7 @@ export function listenPath(
   const names = files('net.Server.listen.path');
   if (!checkPath('net.Server.listen.path', path)) throw listenError('EINVAL', path);
   const id = `${REALM}.${++bound}`;
-  // Asked for before the entry is there: who finds it waits for this lock.
+  // Who finds the entry waits for this lock; a host has it by now (`realmHeld`).
   void holdRealm();
   answerKnocks();
   let entry: string;
