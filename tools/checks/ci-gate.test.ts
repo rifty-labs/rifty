@@ -732,7 +732,8 @@ describe('recorded durations against the units a lane ran (notices, never red)',
       },
     ];
   };
-  const REFRESH = 'refresh: node tools/ci/shard-plan.mjs record <downloaded test-ids-* dir>';
+  const REFRESH =
+    'refresh: node tools/ci/shard-plan.mjs record <run dir>... (a downloaded test-ids-* dir per run; median per unit)';
 
   it('notes nothing when the record matches what ran; a lane without a record is not judged', () => {
     expect(
