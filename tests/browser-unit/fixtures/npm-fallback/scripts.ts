@@ -143,7 +143,7 @@ setTimeout(() => { say('own end'); process.exit(0); }, 1500);
 `,
     },
   },
-  sleeps: { manifest: { scripts: { postinstall: 'echo ready > ../../heard; sleep 30' } } },
+  dozes: { manifest: { scripts: { postinstall: 'echo ready > ../../heard; sleep 30' } } },
   // The shell's own command runs when the signal comes.
   naps: {
     manifest: {

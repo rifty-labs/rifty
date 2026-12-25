@@ -160,6 +160,9 @@ describe('shellProcesses', () => {
     expect(signalNpm(at.pid, 'SIGINT')).toBe(false);
     release();
     expect(heard.mock.calls).toEqual([['SIGINT', false]]);
+    // The next install of the same process.
+    onNpmSignal(at, heard);
+    expect(signalNpm(at.pid, 'SIGINT')).toBe(true);
   });
 
   it('an npm a script line runs is of the same pid: the signal stays the outer one’s', () => {

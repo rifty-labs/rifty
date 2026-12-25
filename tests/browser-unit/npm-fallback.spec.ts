@@ -271,7 +271,7 @@ test('npm lets the scripts of packages end after a signal, undoes the install an
 test('`npm install <package> &`, `kill %1` while its script runs: npm’s report, status 1', async ({
   page,
 }) => {
-  const names = ['hears', 'sleeps'];
+  const names = ['hears', 'dozes'];
   const node = scripts.linesOnNode(names.map((name) => `signal-npm.cjs group ${name} SIGTERM`));
   await install.routeRegistry(page, scripts.answer);
   const { line } = await open(page, () => undefined, scripts.FILES);
