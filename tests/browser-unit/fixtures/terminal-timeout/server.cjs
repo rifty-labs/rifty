@@ -11,7 +11,9 @@ if (process.argv[2] === 'child') {
 } else {
   const deaf = process.argv[2] === 'deaf' ? ['deaf'] : [];
   spawn(process.execPath, [__filename, 'child', ...deaf], { stdio: 'inherit' });
-  const server = http.createServer((_, res) => res.end('ok')).listen(process.env.PORT ?? 0, () => console.log('RD'));
+  const server = http
+    .createServer((_, res) => res.end('ok'))
+    .listen(process.env.PORT ?? 0, () => console.log('RD'));
   process.on('SIGTERM', () => {
     console.log('server got SIGTERM');
     if (deaf.length === 0) setTimeout(() => server.close(() => process.exit(5)), 300);
