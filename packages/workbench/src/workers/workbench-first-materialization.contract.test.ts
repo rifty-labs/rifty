@@ -2103,7 +2103,7 @@ describe('first-install lockfile Contract+RED', () => {
     eventIndex(h.timeline.events, 'exec:npm install && node ./main.cjs');
     expect.soft(h.timeline.installs).toHaveLength(1);
     expect.soft(requests.filter((url) => url.startsWith('packument:'))).toEqual([]);
-    expect.soft(requests).toEqual(['tarball:ms-2.0.0']);
+    expect.soft(requests).toEqual(['https://registry.fixture.test/-/ms-2.0.0']);
     expect
       .soft(h.authority.existsSync(`${materialized.projectRoot}/node_modules/ms/package.json`))
       .toBe(true);

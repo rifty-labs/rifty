@@ -41,6 +41,21 @@ export class CheckoutConflictError extends Error {
   }
 }
 
+/** `merge` or `cherry-pick` would lose uncommitted work. Nothing was written, no ref moved. */
+export class MergeRefusedError extends Error {
+  constructor(
+    readonly verb: 'merge' | 'cherry-pick',
+    readonly fastForward: boolean,
+    /** Every staged path, where git wants an index equal to HEAD. */
+    readonly staged: readonly string[],
+    /** Else the files in the way. */
+    override readonly cause?: CheckoutConflictError,
+  ) {
+    super(`${verb} would overwrite local changes`);
+    this.name = 'MergeRefusedError';
+  }
+}
+
 /** `-f` would put a file where the caller stands, or drop one the index has there. */
 export class CallerDirectoryError extends Error {
   constructor(path: string) {
@@ -88,11 +103,24 @@ export class FileOrRemoteBranchError extends Error {
   }
 }
 
+/** Why a branch cannot take its new name: the cause of `branch rename failed`. */
+export class BranchRefusal extends Error {
+  override readonly name = 'BranchRefusal';
+}
+
 /** A revision that names a tree or a file. */
 export class NotCommitError extends Error {
   constructor(oid: string, type: string) {
     super(`object ${oid} is a ${type}, not a commit`);
     this.name = 'NotCommitError';
+  }
+}
+
+/** A push git does not begin: where to, or what, is not clear. */
+export class PushRefusal extends Error {
+  constructor(message: string) {
+    super(`fatal: ${message}`);
+    this.name = 'PushRefusal';
   }
 }
 
@@ -155,7 +183,7 @@ export function isGitNotFound(error: unknown): boolean {
  * git shorthand for ssh → treated as `git.transport.ssh`.
  */
 export function assertSupportedTransport(url: string): void {
-  const scheme = transportScheme(url);
+  const scheme = transportScheme(escapedLogin(url));
   if (scheme === 'http' || scheme === 'https') return;
   if (scheme === 'ssh') {
     throw new NotImplementedError('git.transport.ssh', 'browser ceiling: no raw TCP/SSH');
@@ -176,13 +204,10 @@ export function assertSupportedTransport(url: string): void {
  */
 function transportScheme(url: string): string {
   if (!hasUrlScheme(url) && isScpLike(url)) return 'ssh';
-  try {
-    // `new URL` lowercases + keeps the trailing `:` on protocol → strip it.
-    return new URL(url).protocol.replace(/:$/, '').toLowerCase();
-  } catch {
-    // Unparseable + no `scheme://` + not scp-like → no known transport.
-    return 'unknown';
-  }
+  // No `scheme://` and not scp-like, or unparseable → no known transport. `URL` reads `http:/host` too.
+  if (!hasUrlScheme(url) || !URL.canParse(url)) return 'unknown';
+  // Not `protocol`, in small letters: to git `HTTP://` is another transport, and one it lacks.
+  return url.trim().replace(/:.*/s, '');
 }
 
 /** True when `url` carries a real `scheme://` (vs scp-like shorthand). */
@@ -211,7 +236,7 @@ export function assertCorsReachable(url: string, corsProxy: string): void {
   if (!loc?.origin) return; // Node — inert, real requests proceed.
   let target: URL;
   try {
-    target = new URL(url);
+    target = new URL(escapedLogin(url));
   } catch {
     return; // unparseable — let the transport guard / isomorphic-git surface it.
   }
@@ -224,12 +249,72 @@ export function assertCorsReachable(url: string, corsProxy: string): void {
 }
 
 /**
+ * `url` for isomorphic-git, which like a browser takes a bare `\` in the login for `/`, and would ask
+ * the host named before it for a path that holds the rest. A `%` that escapes nothing goes too: with
+ * one the login is sent encoded. A `?` or `#` ends the host to git as well: it finds none, or the one
+ * before it.
+ */
+export function escapedLogin(url: string): string {
+  if (/^\s*https?:\/{2,}[^/?#]*[?#][^/]*@/i.test(url)) {
+    throw new Error('a `?` or a `#` in the login of an address must be written `%3F` or `%23`');
+  }
+  return withEscapes(url);
+}
+
+function withEscapes(url: string): string {
+  const login = /^\s*https?:\/{2,}([^/?#]*[\\%][^/?#]*)@/i.exec(url)?.[1];
+  return login
+    ? url.replace(login, () => login.replace(/\\|%(?![\da-f]{2})/gi, encodeURIComponent))
+    : url;
+}
+
+/** `text` naming these addresses as git shows them: without the name and the password. */
+export function withoutLogins(text: string, addresses: readonly string[]): string {
+  // The same address as isomorphic-git gets it, and as `fetch` may write it.
+  const written = addresses
+    .flatMap((address) => [address, withEscapes(address)])
+    .flatMap((address) => [address, URL.parse(address)?.href ?? address]);
+  const logins = written.flatMap((address) => /:\/\/[^/]*@/.exec(address)?.[0] ?? []);
+  // The longest first: one may begin another.
+  logins.sort((a, b) => b.length - a.length);
+  return logins.reduce((shown, login) => shown.replaceAll(login, '://'), text);
+}
+
+/**
+ * {@link withoutLogins} for an error in place, and for all it holds: it stays the same object. A frozen
+ * one keeps its texts. Never throws: a property that does is left alone.
+ */
+function dropLogins(err: unknown, addresses: readonly string[]): void {
+  const seen = new Set<unknown>();
+  const clean = (holder: unknown): void => {
+    if (typeof holder !== 'object' || holder === null || seen.has(holder)) return;
+    seen.add(holder);
+    const isError = holder instanceof Error;
+    if (!isError && !Array.isArray(holder) && Object.getPrototypeOf(holder) !== Object.prototype)
+      return;
+    // A `DOMException` has its texts in the prototype.
+    const own = Object.getOwnPropertyNames(holder);
+    for (const key of isError ? new Set([...own, 'message', 'stack']) : own) {
+      try {
+        const value: unknown = Reflect.get(holder, key);
+        const shown = typeof value === 'string' ? withoutLogins(value, addresses) : value;
+        if (shown !== value) Reflect.defineProperty(holder, key, { value: shown });
+        clean(value);
+      } catch {}
+    }
+  };
+  clean(err);
+}
+
+/**
  * Map an isomorphic-git network error to a directed message, then RETHROW —
  * never swallow. Known case: pushing from a shallow clone (unsupported) gets an
- * enriched message; everything else rethrows the original instance unchanged so
- * the underlying cause (status code, connection error) is preserved.
+ * enriched message; everything else rethrows the original instance, so the
+ * underlying cause (status code, connection error) is preserved, but for the
+ * logins of `addresses`.
  */
-export function mapGitNetworkError(err: unknown): never {
+export function mapGitNetworkError(err: unknown, addresses: readonly string[] = []): never {
+  dropLogins(err, addresses);
   if (isShallowPushError(err)) {
     throw new Error(
       'git push from a shallow clone is not supported — re-clone without `depth` (a full clone) before pushing',

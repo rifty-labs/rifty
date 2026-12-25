@@ -12,7 +12,13 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { defaultCacheDir, instant } from './args.mjs';
 import { IncompleteDataError, createClient } from './github.mjs';
-import { FilingError, dryStore, fileOccurrences, githubIssues } from './sentry-issues.mjs';
+import {
+  FilingError,
+  dryStore,
+  fileOccurrences,
+  githubIssues,
+  openSignatures,
+} from './sentry-issues.mjs';
 import { collect, introducer } from './sentry.mjs';
 import { githubSource } from './source.mjs';
 
@@ -53,6 +59,32 @@ export function summary(c, actions, { runId, dry, failed = [] }) {
   ].join('\n');
 }
 
+/**
+ * One sentry run. One read of the issues: which ids have an open issue decides what is filed
+ * (sentry.mjs `collect`), and the filing writes against the same list.
+ * @param {import('./source.mjs').Source} source
+ * @param {import('./sentry-issues.mjs').IssueStore} store
+ * @param {{ repo: string, to: string, runId: number, all: boolean, dry: boolean, serverUrl: string }} o
+ */
+export async function sentryRun(source, store, { repo, to, runId, all, dry, serverUrl }) {
+  const issues = await store.list();
+  const listed = { ...store, list: async () => issues };
+  const c = await collect(source, { repo, to, runId, all, open: openSignatures(issues) });
+  /** @type {FilingError | null} */
+  let failure = null;
+  const actions = await fileOccurrences(c.occurrences, dry ? dryStore(listed) : listed, {
+    now: to,
+    serverUrl,
+    repo,
+    introducedBy: introducer(source, c.tip),
+  }).catch((/** @type {unknown} */ e) => {
+    if (!(e instanceof FilingError)) throw e;
+    failure = e;
+    return e.actions;
+  });
+  return { c, actions, failure: /** @type {FilingError | null} */ (failure) };
+}
+
 async function main() {
   const { values } = parseArgs({
     options: {
@@ -88,22 +120,10 @@ async function main() {
   const source = githubSource(client, repo, { workflows: values.workflow });
   const dry = values['dry-run'];
   try {
-    const c = await collect(source, { repo, to, runId, all: values.all });
-    const real = githubIssues({ apiUrl, token, repo });
-    /** @type {FilingError | null} */
-    let failure = null;
-    const actions = await fileOccurrences(c.occurrences, dry ? dryStore(real) : real, {
-      now: to,
-      serverUrl,
-      repo,
-      introducedBy: introducer(source, c.tip),
-    }).catch((/** @type {unknown} */ e) => {
-      if (!(e instanceof FilingError)) throw e;
-      failure = e;
-      return e.actions;
-    });
+    const store = githubIssues({ apiUrl, token, repo });
+    const o = { repo, to, runId, all: values.all, dry, serverUrl };
+    const { c, actions, failure: f } = await sentryRun(source, store, o);
     // the summary prints whatever failed: every red of the run keeps its line
-    const f = /** @type {FilingError | null} */ (failure);
     const text = summary(c, actions, { runId, dry, failed: f?.failed });
     process.stdout.write(`${text}\n`);
     if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, text);

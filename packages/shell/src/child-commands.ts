@@ -18,13 +18,15 @@ import {
   type ExecCommandOptions,
   type LookupAt,
   execCommands,
+  nodeProgram,
 } from './exec-commands.ts';
 import { type ShellProcesses, ownProcesses } from './processes.ts';
 import { physicalCwd } from './program-dirs.ts';
 import type { runScriptFile as RunScriptFile, ScriptEnd } from './script-execution.ts';
 import { checkShFile, openShFile } from './sh-file.ts';
 import { type ShLine, parseShInvocation } from './sh-invocation.ts';
-import type { CommandContext, ProcessExit } from './types.ts';
+import type { ShellOptions } from './shell.ts';
+import type { CommandContext, ProcessExit, ShellCommand } from './types.ts';
 import { ScriptSyntaxError } from './word-syntax.ts';
 
 export { ShellCommandLifecycleError } from './lifecycle-error.ts';
@@ -49,6 +51,8 @@ export interface ShellChildCommandOptions extends ExecCommandOptions {
   readonly assertCommand?: (name: string) => void;
   /** The processes of the machine this process is on. */
   readonly processes?: Pick<ShellProcesses, 'list' | 'signal'>;
+  /** Where the realm's writes need admission (the Workbench owner's): as the terminal shell's. */
+  readonly writes?: () => Pick<ShellOptions, 'mutationGuard' | 'assertPortablePaths'>;
 }
 
 /** A child's exit as the shell sees it. */
@@ -85,7 +89,7 @@ function shellProgram(
   sh: ShLine | undefined,
   options: ShellChildCommandOptions,
 ) {
-  const { fileSystem, externalNpx, assertCommand, processes } = options;
+  const { fileSystem, externalNpx, assertCommand, processes, writes } = options;
   return async (io: ChildCommandIo): Promise<ChildCommandExit> => {
     const fs = fileSystem?.() ?? syncMirror();
     if (line === undefined) {
@@ -93,29 +97,41 @@ function shellProgram(
       return { code: 2, signal: null };
     }
     const { Shell } = await import('./shell.ts');
+    const nodePrograms = options.nodePrograms?.() ?? {};
+    const runNode = async (args: readonly string[], ctx: CommandContext): Promise<ProcessExit> => {
+      const cwd = physicalCwd(fs, ctx.cwd); // getcwd's
+      const found = { kind: 'node', argv: args, cwd } as const;
+      return shellExit(await io.spawn('node', args, found, stdioOf({ ...ctx, cwd })));
+    };
+    const nodeCommand =
+      (entry: string): ShellCommand =>
+      (argv, ctx) =>
+        runNode([entry, ...argv], ctx);
+    const npxEntry = nodeProgram(nodePrograms, 'npx');
+    const admission = writes?.();
     const shell = new Shell({
       cwd: physicalCwd(fs, io.cwd), // getcwd's: through a link, git's repository is the target's
       env: { ...io.env },
       // Always named: git has no filesystem in a child's realm otherwise.
       fileSystem: fs,
+      mutationGuard: admission?.mutationGuard,
+      assertPortablePaths: admission?.assertPortablePaths,
       // A background job would outlive this sh; the kernel ends sh's tree with it.
       allowBackground: false,
       ...(processes ? { processes: { ...ownProcesses(), ...processes } } : {}),
       // A program is not looked up again, nor read as sh reads its builtins (dash's `echo`).
       ...(argv0 === undefined ? { program: true } : { binSh: true, shName: sh?.zero ?? argv0, sh }),
       externalNpx: externalNpx?.(),
+      ...(npxEntry === undefined ? {} : { npxPackages: nodeCommand(npxEntry) }),
       assertCommand,
-      execBin: async (path, argv, ctx) => {
-        const args = [path, ...argv];
-        const cwd = physicalCwd(fs, ctx.cwd); // getcwd's
-        const found = { kind: 'node', argv: args, cwd } as const;
-        return shellExit(await io.spawn('node', args, found, stdioOf({ ...ctx, cwd })));
-      },
+      execBin: (path, argv, ctx) => runNode([path, ...argv], ctx),
       execSh: async (path, argv, ctx) => {
         const args = [path, ...argv];
         return shellExit(await io.spawn('sh', args, { kind: 'sh', argv: args }, stdioOf(ctx)));
       },
     });
+    for (const [name, entry] of Object.entries(nodePrograms))
+      if (name !== 'npx') shell.registerCommand(name, nodeCommand(entry));
     // What this sh found starts as found: `sh` is this machine's sh again, `$0` its argv[0].
     for (const name of ['node', 'sh', ...io.programs]) {
       shell.registerCommand(name, async (argv, ctx) => {

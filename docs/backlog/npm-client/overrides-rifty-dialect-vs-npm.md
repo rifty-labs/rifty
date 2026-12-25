@@ -24,6 +24,11 @@ dialect (documented divergence), or become a named loud gap? Cases:
    ^2.1.0`: npm exits 1 `EOVERRIDE` "Override for ms@^2.1.0 conflicts with
    direct dependency" (row `direct-dep-conflict`); rifty applies it. npm's
    accepted form `$ms` is `NotImplementedError('npm-client.dependency-spec.override-reference')`.
+4. the name of rifty's twin — `{"sass": "1.99.0"}` beside `sass-embedded`: rifty
+   exempts the twin (its version is the replaced package's), and with it every `sass`
+   below `sass-embedded`, `sass-embedded-all-unknown`'s too. The host's `npm ci`
+   refuses that lock ("Missing: sass@1.99.0"). `esbuild-wasm`, `@rollup/wasm-node`,
+   `bcryptjs` and `lightningcss-wasm` have no such second edge.
 
 ## Context
 

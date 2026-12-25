@@ -1,109 +1,132 @@
+import { NotImplementedError } from '@riftydev/io';
 import git, { type CommitObject } from 'isomorphic-git';
-import { GitRefManager } from 'isomorphic-git/managers';
-import { FileSystem } from 'isomorphic-git/models';
 import { isGitNotFound } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
-import { isRefName } from './ref-name.ts';
+import { type ReadCommit, apart, leftBehind } from './only-in.ts';
+import { type RefValue, readRefs } from './refs.ts';
 import { gitdirOf } from './switch-tree.ts';
 
-interface Seen {
-  readonly oid: string;
-  readonly commit: CommitObject;
-  /** Reachable from `to` or a ref. */
-  held: boolean;
+interface Changes {
+  readonly shallow: ReadonlySet<string>;
+  readonly replaced: ReadonlySet<string>;
+}
+export interface History {
+  readonly fs: GitFs;
+  readonly dir: string;
+  readonly refs: ReadonlyMap<string, RefValue>;
+  readonly cache: { commits?: Map<string, CommitObject>; changes?: Promise<Changes> };
 }
 
-/** git's `SLOP`: held commits read past the last loose one, for dates that run backwards. */
-const SLOP = 5;
-
-/**
- * Commits reachable from `from` and neither from `to` nor from any ref, newest first. As in git's
- * `limit_list` the walk goes by commit date and stops a little below the oldest loose commit, so
- * it does not read the whole history.
- */
+/** Commits reachable from `from` and neither from `to` nor from any ref, newest first. */
 export async function commitsLeftBehind(
-  repo: { fs: GitFs; dir: string },
+  { fs, dir }: { fs: GitFs; dir: string },
   from: string,
   to: string,
 ): Promise<{ oid: string; subject: string }[]> {
-  const args = { ...repo, cache: {} };
-  const io = repo.fs.promises;
-  const gitdir = await gitdirOf(repo.fs, repo.dir);
-  // Commits whose parents were not fetched: git reads them as having none.
-  const shallow = String(
-    (await io.readFile(`${gitdir}/shallow`, 'utf8').catch(absentOnProbe)) || '',
-  );
-  const seen = new Map<string, Seen>();
-  const queue: Seen[] = [];
-  const parentsOf = ({ oid, commit }: Seen) => (shallow.includes(oid) ? [] : commit.parent);
-  /** What a held commit reaches is held, also where the walk has been already. */
-  const hold = (first: Seen): void => {
-    const stack = [first];
-    for (let at = stack.pop(); at; at = stack.pop()) {
-      if (at.held) continue;
-      at.held = true;
-      for (const parent of parentsOf(at)) {
-        const next = seen.get(parent);
-        if (next) stack.push(next);
-      }
-    }
-  };
-  const visit = async (oid: string, held: boolean): Promise<void> => {
-    let at = seen.get(oid);
-    if (!at) {
-      const { commit } = await git.readCommit({ ...args, oid });
-      at = { oid, commit, held: false };
-      seen.set(oid, at);
-      const date = dateOf(at);
-      const older = queue.findIndex((other) => dateOf(other) < date);
-      queue.splice(older < 0 ? queue.length : older, 0, at);
-    }
-    if (held) hold(at);
-  };
-  await visit(to, true);
-  // `git.resolveRef` reads the whole of packed-refs for each ref: only for symbolic ones.
-  const packed = await GitRefManager.packedRefs({ fs: new FileSystem(repo.fs), gitdir });
-  for (const name of await git.listRefs({ ...repo, filepath: 'refs' })) {
-    // A lock, a `.DS_Store`, the commit packed-refs notes under a tag (`v1^{}`).
-    if (!isRefName(name)) continue;
-    const ref = `refs/${name}`;
-    const file = await io.readFile(`${gitdir}/${ref}`, 'utf8').catch(absentOnProbe);
-    let oid = String(file || packed.get(ref) || '').trim();
-    if (oid.startsWith('ref: ')) {
-      oid = await git.resolveRef({ ...repo, ref }).catch((error: unknown) => {
-        if (isGitNotFound(error)) return '';
-        throw error;
-      });
-    }
-    // `origin/HEAD` of a branch the remote no longer has.
-    if (oid === '') continue;
-    let object = await git.readObject({ ...args, oid });
-    while (object.type === 'tag') {
-      oid = (object.object as { object: string }).object;
-      object = await git.readObject({ ...args, oid });
-    }
-    if (object.type === 'commit') await visit(oid, true);
+  // One parse of each pack.
+  const refs = await readRefs({ fs, dir });
+  const repo: History = { fs, dir, refs, cache: {} };
+  const held = [to];
+  for (const { oid } of refs.values()) {
+    const commit = await commitUnder(repo, oid);
+    if (commit) held.push(commit);
   }
-  await visit(from, false);
-  const loose: Seen[] = [];
-  let slop = SLOP;
-  for (let at = queue.shift(); at && slop > 0; at = queue.shift()) {
-    for (const parent of parentsOf(at)) {
-      await visit(parent, at.held).catch((error: unknown) => {
-        // git passes over a lost commit of a branch.
-        if (!at?.held || !isGitNotFound(error)) throw error;
-      });
-    }
-    if (!at.held) loose.push(at);
-    const last = loose.at(-1);
-    const next = queue[0];
-    const open = next && last && dateOf(next) >= dateOf(last);
-    slop = open || queue.some((other) => !other.held) ? SLOP : slop - 1;
-  }
-  return loose
-    .filter(({ held }) => !held)
-    .map(({ oid, commit }) => ({ oid, subject: commit.message.split('\n', 1)[0] as string }));
+  const list = await leftBehind(from, held, reader(repo));
+  return list.map((oid) => ({ oid, subject: subjectOf(repo.cache.commits?.get(oid)?.message) }));
 }
 
-const dateOf = ({ commit }: Seen): number => commit.committer.timestamp;
+/** The commit `oid` is or, if it is a tag, stands for. */
+export async function commitUnder(repo: History, oid: string): Promise<string | undefined> {
+  const { fs, dir, cache } = repo;
+  await changesFor(repo, oid);
+  if (cache.commits?.has(oid)) return oid;
+  const { type, object } = await git.readObject({ fs, dir, cache, oid });
+  if (type === 'tag') return commitUnder(repo, (object as { object: string }).object);
+  if (type !== 'commit') return undefined;
+  cache.commits ??= new Map();
+  cache.commits.set(oid, object as CommitObject);
+  return oid;
+}
+
+const linesOf = (text: string): string[] => (text ? text.replace(/\n$/, '').split('\n') : []);
+
+/** Commits whose parents were not fetched, one a line: git reads them as having none. */
+export async function shallowOf({ fs, dir }: { fs: GitFs; dir: string }): Promise<string> {
+  const path = `${await gitdirOf(fs, dir)}/shallow`;
+  return String((await fs.promises.readFile(path, 'utf8').catch(absentOnProbe)) || '');
+}
+
+const refuse = (name: string): never => {
+  throw new NotImplementedError('git.history', `what .git/${name} makes of it`);
+};
+
+/**
+ * What the repository changes in the history its commits tell: those without parents, and those git
+ * reads another commit for. In a form rifty may read otherwise it is refused: a wrong history loses
+ * a branch.
+ */
+async function changesOf(repo: History): Promise<Changes> {
+  const io = repo.fs.promises;
+  const gitdir = await gitdirOf(repo.fs, repo.dir);
+  for (const name of ['commondir', 'info/grafts']) {
+    if (await io.lstat(`${gitdir}/${name}`).catch(absentOnProbe)) refuse(name);
+  }
+  const packed = linesOf(
+    String((await io.readFile(`${gitdir}/packed-refs`, 'utf8').catch(absentOnProbe)) || ''),
+  );
+  if (!packed.every((line) => /^(#.*|[0-9a-f]{40} refs\/.+|\^[0-9a-f]{40})$/.test(line)))
+    refuse('packed-refs');
+  const shallow = linesOf(await shallowOf(repo));
+  if (!shallow.every((line) => /^[0-9a-f]{40}$/.test(line))) refuse('shallow');
+  const loose = (await io.readdir(`${gitdir}/refs/replace`).catch(absentOnProbe)) || [];
+  const replaced = [...loose, ...packed.map((line) => line.split(' refs/replace/')[1] ?? '')];
+  return {
+    shallow: new Set(shallow),
+    replaced: new Set(replaced.map((oid) => oid.toLowerCase())),
+  };
+}
+
+/** Refused, if git reads another object for `oid`. */
+async function changesFor(repo: History, oid: string): Promise<Changes> {
+  repo.cache.changes ??= changesOf(repo);
+  const changes = await repo.cache.changes;
+  if (changes.replaced.has(oid)) refuse(`refs/replace/${oid}`);
+  return changes;
+}
+
+/** How many commits only `one` has, and how many only `other`. */
+export const aheadBehind = async (repo: History, one: string, other: string) =>
+  apart(one, other, reader(repo));
+
+/** Parsed once for all branches a list compares. */
+export async function commitOf(repo: History, oid: string): Promise<CommitObject> {
+  const { fs, dir, cache } = repo;
+  cache.commits ??= new Map();
+  const known = cache.commits.get(oid);
+  if (known) return known;
+  const { commit } = await git.readCommit({ fs, dir, cache, oid });
+  cache.commits.set(oid, commit);
+  return commit;
+}
+
+function reader(repo: History): ReadCommit {
+  return async (oid, needed) => {
+    const { shallow } = await changesFor(repo, oid);
+    try {
+      const { committer, parent } = await commitOf(repo, oid);
+      return { date: committer.timestamp, parents: shallow.has(oid) ? [] : parent };
+    } catch (error) {
+      if (!needed && isGitNotFound(error)) return;
+      throw error;
+    }
+  };
+}
+
+/** git's one-line form of a message: its first paragraph. */
+export const subjectOf = (message = ''): string =>
+  (message.trimStart().split(/\n[^\S\n]*\n/, 1)[0] as string)
+    .split('\n')
+    .map((line) => line.trimEnd())
+    .join(' ')
+    .trimEnd();

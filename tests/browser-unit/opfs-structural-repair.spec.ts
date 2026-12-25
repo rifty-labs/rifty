@@ -16,6 +16,7 @@ for (const layout of ['files', 'replica'] as const) {
               failed: number;
               stillUnproven: boolean;
               afterLate: number;
+              unprovenAfterSettle: boolean;
               repaired: number;
               live: string[];
               native: string[];
@@ -38,6 +39,8 @@ for (const layout of ['files', 'replica'] as const) {
       );
       expect(result.failed).toBeGreaterThan(0);
       expect(result.stillUnproven).toBe(true);
+      // A provisional report clears on settlement; a removal that really failed does not.
+      expect(result.unprovenAfterSettle).toBe(scenario !== 'late-rm');
       if (scenario === 'late-rm') expect(result.afterLate).toBe(0);
       expect(result.repaired).toBe(0);
       expect(result.live).toEqual(['new']);

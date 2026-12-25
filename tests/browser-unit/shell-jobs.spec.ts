@@ -21,6 +21,28 @@ const FILES = {
     .listen(4100, () => console.log('up ' + process.pid));`,
   'catch.js': `process.on('SIGTERM', () => { console.log('caught'); setTimeout(() => process.exit(7), 50); });
     require('http').createServer((q, r) => r.end('ok')).listen(4100, () => console.log('up ' + process.pid));`,
+  // Its commands run at the owner while it is blocked, its children's Workers are the owner's.
+  'sync.js': `const { execSync, spawn } = require('child_process');
+    const child = spawn(process.execPath, ['server.js'], { stdio: ['ignore', 'pipe', 'inherit'] });
+    child.stdout.once('data', () => {
+      console.log('kill=' + execSync('kill -0 ' + child.pid + '; echo $?; kill ' + child.pid + '; echo $?').toString().split('\\n').join(''));
+      child.on('exit', (code, signal) => { console.log('child ' + code + ' ' + signal); setInterval(() => {}, 1000); console.log('idle'); });
+    });`,
+  // Killed by its own command, which it waits for.
+  'self.js': `if (process.argv[2]) process.on('SIGTERM', () => { console.log('caught'); process.exit(3); });
+    require('child_process').execSync('kill ' + process.pid + '; sleep 0.2');
+    console.log('after');
+    if (process.argv[2]) setTimeout(() => {}, 5000);`,
+  // A child of a program, killed by its own command while a child of its own runs.
+  'nested.js': `require('child_process').spawn(process.execPath, ['middle.js'], { stdio: 'inherit' })
+      .on('exit', (code, signal) => console.log('middle ' + code + ' ' + signal));`,
+  'middle.js': `const { execSync, spawn } = require('child_process');
+    spawn(process.execPath, ['server.js']).stdout.once('data', () => {
+      try { execSync('kill -HUP ' + process.pid + '; sleep 0.2'); } finally { console.log('survived'); }
+    });`,
+  'threads.js': `const { Worker } = require('worker_threads'); const { spawn } = require('child_process');
+    new Worker('setInterval(() => {}, 1000)', { eval: true }).on('online', () =>
+      spawn(process.execPath, ['server.js'], { stdio: 'inherit' }));`,
   // OPEN once the port answers, FREE once it does not.
   'port.js': `const want = process.argv[2];
     const ask = () => require('http').get('http://127.0.0.1:4100/', () => done('OPEN')).on('error', () => done('FREE'));
@@ -141,6 +163,65 @@ test('a function, `eval` or a file of several programs is one job, killed whole'
   expect(await run(page, 'node port.js FREE')).toContain('FREE');
 });
 
+test('npm run dev & of the project whose server the Workbench starts: as any other script', async ({
+  page,
+}) => {
+  await gotoHarness(page);
+  await bootOwner(page, {
+    workspaceId: 'shell-jobs-server',
+    persistence: 'ephemeral',
+    plan: {
+      id: 'scratch',
+      starterId: 'shell-jobs-server',
+      templateId: 'shell-jobs-server',
+      kind: 'node-server',
+      port: 4100,
+      entryPath: '/server.js',
+      firstMaterialization: { kind: 'install' },
+      files: {
+        '/package.json': '{"name":"server","private":true}',
+        '/port.js': FILES['port.js'],
+        '/server.js': FILES['catch.js'].replace('process.exit(7)', 'process.exit(0)'),
+      },
+    },
+  });
+  const started = await typed(page, 'npm run dev &');
+  const pid = /^\[1\] (\d+)$/mu.exec(started)?.[1];
+  expect(pid, started).toBeDefined();
+  expect(await run(page, 'node port.js OPEN; ps')).toMatch(new RegExp(`^ *${pid} .* npm run dev$`, 'mu'));
+  expect(await typed(page, 'kill %1')).not.toContain('No such');
+  // Without a terminal's input no line tells of it: Enter does.
+  await run(page, 'while kill -0 $! 2>/dev/null; do sleep 0.02; done');
+  const told = await typed(page, '');
+  expect(told).toContain('[1]+  Terminated                 npm run dev\n');
+  expect(told).not.toContain('dev-server child');
+  for (const [signal, status] of [
+    ['TERM', 143],
+    ['KILL', 137],
+  ] as const) {
+    const out = await run(
+      page,
+      `npm run dev & node port.js OPEN; kill -${signal} $!; wait $!; echo "w=$?"; node port.js FREE`,
+    );
+    expect(out).toContain(`w=${status}\nFREE\n`);
+    expect(out).not.toContain('dev-server child');
+  }
+});
+
+// npm 11.21.3 over dash 0.5.12: `w=143` too.
+test('the script of `npm install &` is the job’s child and ends with it', async ({ page }) => {
+  await boot(page, 'hidden-empty');
+  const manifest = { name: 'app', version: '1.0.0', scripts: { prepare: 'node server.js' } };
+  await writeOwnerFile(page, '/scratch/package.json', JSON.stringify(manifest));
+  const pid = /^\[1\] (\d+)$/mu.exec(await typed(page, 'npm install &'))?.[1];
+  expect(await run(page, 'node port.js OPEN')).toContain('OPEN');
+  expect(await run(page, 'ps -A -o ppid,pid')).toMatch(new RegExp(`^\\s*${pid}\\s+\\d+$`, 'mu'));
+  expect(await run(page, 'kill %1; wait %1; echo "w=$?"; node port.js FREE')).toContain(
+    'w=143\nFREE\n',
+  );
+  expect(await run(page, 'ps')).not.toMatch(/ (MainThread|npm.*|bash)\n/u);
+});
+
 test('`npm run <script> &` whose program ends by itself ends with its status', async ({ page }) => {
   await boot(page, 'hidden-empty');
   expect(await run(page, 'npm run file > out.txt & wait $!; echo "w=$?"')).toBe('w=0\n');
@@ -247,4 +328,46 @@ test("a program's children by name: pgrep and pkill see across processes", async
   const out = await run(page, 'node parent.js');
   expect(out).toContain('child node server.js --tag\nk=0\n');
   expect(out).toContain('exit null SIGTERM\n');
+});
+
+test('a job whose program has a thread and a child: its own commands signal, the job ends whole', async ({
+  page,
+}) => {
+  await boot(page, 'hidden-empty');
+  const idle = page.workers().length;
+  // The program blocks on `kill`, which the owner runs for it.
+  await typed(page, 'node sync.js > sync.log &');
+  expect(
+    await run(page, 'while ! grep -q idle sync.log; do sleep 0.05; done; cat sync.log'),
+  ).toContain('kill=00\nchild null SIGTERM\nidle\n');
+  expect(await run(page, 'kill $!; wait $!; echo "w=$?"')).toContain('w=143\n');
+
+  // As Node 24: no listener, no return; else it runs once the call has returned. With nothing left
+  // to do Node ends before it (backlog: node-eval-unref-timer-fires-during-drain).
+  expect(await run(page, 'node self.js; echo "w=$?"')).toMatch(/w=143\n$/u);
+  expect(await run(page, 'node self.js on; echo "w=$?"')).toMatch(/after\ncaught\nw=3\n$/u);
+
+  expect(await run(page, 'node nested.js; node port.js FREE')).toMatch(
+    /^middle null SIGHUP\nFREE\n$/u,
+  );
+
+  for (const [start, signal, status] of [
+    ['node threads.js', '', 143],
+    ['node threads.js', '-9', 137],
+    ['npm run dev', '-9', 137],
+  ] as const) {
+    if (start.startsWith('npm'))
+      await writeOwnerFile(
+        page,
+        '/scratch/package.json',
+        FILES['package.json'].replace('server', 'threads'),
+      );
+    const out = await run(
+      page,
+      `${start} & node port.js OPEN; kill ${signal} $!; wait $!; echo "w=$?"; node port.js FREE`,
+    );
+    expect(out, start).toMatch(new RegExp(`w=${status}\\n(?:.*\\n)*FREE\\n`, 'u'));
+  }
+  expect(await run(page, 'ps')).not.toMatch(/ (MainThread|npm.*|bash)\n/u);
+  await expect.poll(() => page.workers().length, { timeout: 10_000 }).toBeLessThanOrEqual(idle);
 });

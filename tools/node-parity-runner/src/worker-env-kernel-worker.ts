@@ -1,7 +1,13 @@
 import { createRequire } from 'node:module';
 import hostProcess from 'node:process';
 import { parentPort, workerData } from 'node:worker_threads';
-import { dispatchToPort, listPorts, onRegistryChange, serveCrossRealmPreview } from '@riftydev/net';
+import {
+  dispatchToPort,
+  listPorts,
+  onRegistryChange,
+  portsHoldLoop,
+  serveCrossRealmPreview,
+} from '@riftydev/net';
 import { registerNetBuiltins } from '@riftydev/net/register-builtins';
 import {
   SyncRpcFsSync,
@@ -16,6 +22,7 @@ import { QUICKJS_WASM_URL_ENV, installNodeRuntime } from '@riftydev/runtime-js/i
 import { setSyncMirror } from '@riftydev/vfs/internal';
 import { DEFAULT_PAYLOAD_CAPACITY, SabRing } from '../../../packages/kernel/src/ipc/sab-ring.ts';
 import { SyncRpcClient } from '../../../packages/kernel/src/ipc/sync-client.ts';
+import { PROCESS_CAUGHT_SIGNALS_RPC } from '../../../packages/kernel/src/process-federation.ts';
 import {
   globalProcessManager,
   readRootProcessSnapshot,
@@ -24,7 +31,9 @@ import {
   type KernelSyncApi,
   publishKernelProcessSpec,
   publishKernelSyncApi,
+  readKernelSyncApi,
 } from '../../../packages/kernel/src/shared-globals.ts';
+import { setKernelWorkerUrl } from '../../../packages/kernel/src/spawn-worker.ts';
 import {
   type WorkerInitMessage,
   type WorkerSpawnSpec,
@@ -315,7 +324,11 @@ async function runConfiguredNodeEntry(spec: WorkerSpawnSpec): Promise<void> {
   if (entryPath === undefined) throw new Error('worker-env parity child has no argv[1]');
   // As worker-entry.ts and node-entry-main.ts do: the kernel sync API is published and this
   // process's `/bin/sh` and programs are the machine's (ADR-0595); its own children federate.
+  // `spawnSync` blocks on it, where a browser page is cross-origin isolated.
+  exposePhysicalWorkerMarkers();
+  Object.defineProperty(globalThis, 'crossOriginIsolated', { value: true, configurable: true });
   publishKernelSyncApi(createSyncApi(spec));
+  setKernelWorkerUrl('parity://kernel-worker');
   installChildCommandExecutor(
     createShellChildCommands({
       processes: {
@@ -349,11 +362,11 @@ async function runConfiguredNodeEntry(spec: WorkerSpawnSpec): Promise<void> {
   await runNodeProgramLifecycle({
     runEntry,
     listPorts,
+    portsHoldLoop,
     onPortsChange: onRegistryChange,
     // ADR-0594: a program's drain runs from launch, as the Workbench bootstrap's.
     drainFromLaunch: true,
-    awaitDrain: () =>
-      awaitDrain({ capMs: Number.POSITIVE_INFINITY, hasRef: () => listPorts().length > 0 }),
+    awaitDrain: () => awaitDrain({ capMs: Number.POSITIVE_INFINITY, hasRef: portsHoldLoop }),
     servePreview: (port) =>
       serveCrossRealmPreview(
         port,
@@ -479,6 +492,9 @@ async function runNodeWorker(spec: WorkerSpawnSpec): Promise<void> {
   }
   publishKernelProcessSpec({
     awaitTermination: awaitWorkerTermination,
+    catchSignals: (mask) => {
+      readKernelSyncApi()?.call(PROCESS_CAUGHT_SIGNALS_RPC, { mask });
+    },
     sealOutput: () => {
       sealWorkerOutput(spec.outputState);
     },

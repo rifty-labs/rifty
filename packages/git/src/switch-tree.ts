@@ -28,11 +28,11 @@ import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { writeWorktreeEntry } from './worktree-entry.ts';
 
-interface Entry {
+export interface Entry {
   readonly oid: string;
   readonly mode: number;
 }
-interface Change {
+export interface Change {
   from?: Entry;
   to?: Entry;
 }
@@ -49,19 +49,19 @@ export interface SwitchTreeInput {
   readonly cwd: string | undefined;
 }
 
-type Stat = Awaited<ReturnType<GitFs['promises']['lstat']>>;
+export type Stat = Awaited<ReturnType<GitFs['promises']['lstat']>>;
 const GITLINK = 0o160000;
-const same = (a: Entry | undefined, b: Entry | undefined): boolean =>
+export const same = (a: Entry | undefined, b: Entry | undefined): boolean =>
   a !== undefined && b !== undefined && a.oid === b.oid && a.mode === b.mode;
-const parentsOf = (path: string): string[] =>
+export const parentsOf = (path: string): string[] =>
   path
     .split('/')
     .slice(0, -1)
     .map((_, i, parts) => parts.slice(0, i + 1).join('/'));
 
 /** Paths whose entry differs between the two commits. */
-async function changedPaths(
-  { fs, dir }: SwitchTreeInput,
+export async function changedPaths(
+  { fs, dir }: Pick<SwitchTreeInput, 'fs' | 'dir'>,
   cache: object,
   from: string | undefined,
   to: string,
@@ -88,6 +88,12 @@ async function changedPaths(
     },
   });
   return changes;
+}
+
+/** The caller's directory, relative to the repository it is in. */
+export function insideOf(dir: string, cwd: string | undefined): string | undefined {
+  const root = `${dir}/`.replace(/\/+$/, '/');
+  return cwd?.startsWith(root) ? cwd.slice(root.length) : undefined;
 }
 
 export async function gitdirOf(fs: GitFs, dir: string): Promise<string> {
@@ -189,7 +195,7 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
   };
   /**
    * Nothing the index does not know stands where `path` goes. git overwrites a file its ignore
-   * rules cover; here it is refused too, until those rules are read exactly as git reads them
+   * rules cover; here it is refused too, until every command leaves the index as git does
    * (backlog `shell/git-ignore-matching`).
    */
   const absent = async (path: string, why: CheckoutRefusal): Promise<void> => {

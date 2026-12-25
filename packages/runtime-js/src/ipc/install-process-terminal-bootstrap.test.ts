@@ -262,7 +262,7 @@ describe('late Node process terminal bootstrap', () => {
 
     vi.resetModules();
     const foreignRuntime = await import('../builtins/process.ts');
-    expect(foreignRuntime.NodeProcess).not.toBe(process.constructor);
+    expect(process).not.toBeInstanceOf(foreignRuntime.NodeProcess);
     foreignRuntime.applyNodeProcessTerminalBootstrap(process, {
       stdinIsTTY: false,
       stdoutIsTTY: true,

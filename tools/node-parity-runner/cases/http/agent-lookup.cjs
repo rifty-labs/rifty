@@ -75,11 +75,19 @@ async function write(owner, action) {
   const events = [];
   rows[`${owner}/write/${action}`] = events;
   const factory = (o) => net.connect(o);
+  // The destroy row's lookup answers only after destroy(): a clock would let
+  // a busy loop deliver it first.
+  let destroyed;
+  const answered = new Promise((resolve) => {
+    destroyed = resolve;
+  });
   const opts = {
     host: 'example.invalid',
     method: 'POST',
     lookup(h, o, cb) {
-      setTimeout(() => cb(Error('no dns')), 40);
+      const late = () => setTimeout(() => cb(Error('no dns')), 40);
+      if (action === 'destroy') answered.then(late);
+      else late();
     },
   };
   if (owner === 'agent') {
@@ -98,7 +106,11 @@ async function write(owner, action) {
   req.on('socket', (s) => {
     events.push(`socket:${s.connecting}`);
     if (action === 'after') send();
-    if (action === 'destroy') setImmediate(() => req.destroy());
+    if (action === 'destroy')
+      setImmediate(() => {
+        req.destroy();
+        destroyed();
+      });
   });
   const closed = new Promise((resolve) => {
     req.on('error', (e) => {

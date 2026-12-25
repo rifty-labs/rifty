@@ -65,6 +65,8 @@ export const LINE_BUILTIN_NAMES: ReadonlySet<string> = new Set(
     ' ',
   ),
 );
+/** Those of them `help` lists and Tab completes. */
+export const JOB_COMMAND_NAMES = ['jobs', 'kill', 'wait'] as const;
 /** `source` is a program to dash. */
 export const isLineBuiltin = (name: string, bash: boolean): boolean =>
   LINE_BUILTIN_NAMES.has(name) && (bash || name !== 'source');
@@ -109,4 +111,9 @@ export const DASH_SH_BUILTINS: ReadonlySet<string> = new Set(
   '. : [ alias bg break cd chdir command continue echo eval exec exit export false fg getopts hash jobs kill local printf pwd read readonly return set shift test times trap true type ulimit umask unalias unset wait'.split(
     ' ',
   ),
+);
+
+/** dash's special builtins (a line's): their assignments stay, a failed redirect ends the shell. */
+export const SPECIAL = new Set(
+  '. : break continue eval exit export local return set shift unset'.split(' '),
 );

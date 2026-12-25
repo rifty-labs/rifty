@@ -1,11 +1,12 @@
 /** Node timers, scheduled one host turn at a time. */
-import { primordials } from '@riftydev/io';
+import { primordials, resistingOnceOptions } from '@riftydev/io';
 import {
   asyncContext,
   bindFrame,
   installedProxyIdentity,
   timeoutInspect,
 } from '@riftydev/io/internal';
+import { AbortError } from '../internal/abort-error.ts';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { invalidCallback } from '../internal/node-received.ts';
 import { type SameRealmCallbacks, sameRealmCallbacks } from './process-bootstrap-identity.ts';
@@ -574,26 +575,16 @@ interface TimerPromiseOptions {
   readonly ref?: boolean;
 }
 
-/** Node rejects an aborted timer with the signal's `reason`, else an AbortError. */
-function abortError(signal: AbortSignal): unknown {
-  const reason = (signal as { reason?: unknown }).reason;
-  if (reason !== undefined) return reason;
-  const err = new Error('The operation was aborted');
-  err.name = 'AbortError';
-  return err;
-}
-
+// Each `new AbortError` where Node has it: its stack names the caller next.
+const rejected = (error: Error): Promise<never> => new Promise((_, reject) => reject(error));
 function setTimeoutPromise<T = void>(
-  delay = 1,
+  delay?: number,
   value?: T,
   options: TimerPromiseOptions = {},
 ): Promise<T> {
   const { signal, ref = true } = options;
+  if (signal?.aborted) return rejected(new AbortError(undefined, { cause: signal.reason }));
   return new Promise<T>((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(abortError(signal));
-      return;
-    }
     let onAbort: (() => void) | undefined;
     const handle = setTimeout(() => {
       if (onAbort && signal) signal.removeEventListener('abort', onAbort);
@@ -603,9 +594,9 @@ function setTimeoutPromise<T = void>(
     if (signal) {
       onAbort = () => {
         clearTimeout(handle);
-        reject(abortError(signal));
+        reject(new AbortError(undefined, { cause: signal.reason }));
       };
-      signal.addEventListener('abort', onAbort, { once: true });
+      signal.addEventListener('abort', onAbort, resistingOnceOptions());
       const abortListener = onAbort;
       onTimerScopeDispose(handle, () => signal.removeEventListener('abort', abortListener));
     }
@@ -614,11 +605,8 @@ function setTimeoutPromise<T = void>(
 
 function setImmediatePromise<T = void>(value?: T, options: TimerPromiseOptions = {}): Promise<T> {
   const { signal } = options;
+  if (signal?.aborted) return rejected(new AbortError(undefined, { cause: signal.reason }));
   return new Promise<T>((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(abortError(signal));
-      return;
-    }
     let onAbort: (() => void) | undefined;
     const handle = setImmediate(() => {
       if (onAbort && signal) signal.removeEventListener('abort', onAbort);
@@ -627,15 +615,15 @@ function setImmediatePromise<T = void>(value?: T, options: TimerPromiseOptions =
     if (signal) {
       onAbort = () => {
         clearImmediate(handle);
-        reject(abortError(signal));
+        reject(new AbortError(undefined, { cause: signal.reason }));
       };
-      signal.addEventListener('abort', onAbort, { once: true });
+      signal.addEventListener('abort', onAbort, resistingOnceOptions());
     }
   });
 }
 
 async function* setIntervalPromise<T = void>(
-  delay = 1,
+  delay?: number,
   value?: T,
   options: TimerPromiseOptions = {},
 ): AsyncGenerator<T> {
@@ -643,7 +631,7 @@ async function* setIntervalPromise<T = void>(
   // keepalive (Node parity); `signal` aborts the iterator.
   const { signal, ref } = options;
   while (true) {
-    if (signal?.aborted) throw abortError(signal);
+    if (signal?.aborted) throw new AbortError(undefined, { cause: signal.reason });
     await setTimeoutPromise(delay, undefined, { signal, ref });
     yield value as T;
   }
@@ -662,6 +650,10 @@ export const timersPromises = {
     },
   },
 };
+
+for (const member of ['setTimeout', 'setImmediate', 'setInterval'] as const) {
+  Object.defineProperty(timersPromises[member], 'name', { value: member });
+}
 
 const promisifyCustom = Symbol.for('nodejs.util.promisify.custom');
 /** Node: `util.promisify(setTimeout)` and `(setImmediate)` are `timers/promises`' own functions. */

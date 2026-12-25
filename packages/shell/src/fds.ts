@@ -6,7 +6,7 @@ import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
 import { VfsError, guardVfsMutations } from '@riftydev/vfs/internal';
 import { enc, readPath, resolve, strerror } from './commands/_shared.ts';
 import type { Program, Redirect, Word } from './script-tree.ts';
-import type { StdinReader, Writer } from './types.ts';
+import type { CommandContext, StdinReader, Writer } from './types.ts';
 
 export interface Fd {
   readonly reader?: StdinReader;
@@ -306,19 +306,13 @@ export function openDiagnostic(
 /** The run's own descriptors: its input and the display. */
 export function rootFds(
   display: Display,
-  run: {
-    readonly stdin?: StdinReader;
-    readonly terminalInput?: unknown;
-    readonly isTTY?: boolean;
-    readonly stderrIsTTY?: boolean;
-  },
+  options: Pick<CommandContext, 'stdin' | 'terminalInput' | 'isTTY' | 'stderrIsTTY'>,
 ): Fds {
-  const onTerminal = run.isTTY === true;
-  const reads = run.terminalInput !== undefined;
-  const err = run.stderrIsTTY ?? (onTerminal || reads);
+  const onTerminal = options.isTTY === true;
+  const reads = options.terminalInput !== undefined;
   return new Map([
-    ...(run.stdin ? [[0, { reader: run.stdin, tty: reads }] as const] : []),
+    ...(options.stdin ? [[0, { reader: options.stdin, tty: reads }] as const] : []),
     [1, { writer: display.writer('stdout'), tty: onTerminal }] as const,
-    [2, { writer: display.writer('stderr'), tty: err }],
+    [2, { writer: display.writer('stderr'), tty: options.stderrIsTTY ?? (onTerminal || reads) }],
   ]);
 }

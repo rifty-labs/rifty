@@ -8,7 +8,7 @@ import { kernelWorkers } from '../internal/group-hooks.ts';
 import type { NodeIpcSerialization } from '../internal/node-ipc-serialization.ts';
 import { isSandboxToolchainRealm } from '../internal/sandbox-toolchain-realm.ts';
 import { ChildProcess, childStart } from './child_process-child.ts';
-import type { SpawnOptions } from './child_process-exec-file-args.ts';
+import type { StartOptions } from './child_process-exec-file-args.ts';
 import { type ChildTerminal, bindChildTerminal } from './child_process-terminal.ts';
 import {
   childTerminalOf,
@@ -48,7 +48,7 @@ export function wrapWorkerChild(
 /** `sh <file> …args` (ADR-0618): a Worker runs the file; its top-level `exec` becomes that process's program. */
 export function spawnShFile(
   argv: readonly string[],
-  opts: SpawnOptions,
+  opts: StartOptions,
   stdio: ReturnType<typeof resolveWorkerStdio>,
   ipc: NodeIpcSerialization | null,
 ): ChildProcess {

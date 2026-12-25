@@ -1,11 +1,11 @@
 ---
 area: distribution
 status: draft
-title: "Data loss: a no-COI command drops what a promise job queued in an `'exit'` listener prints and writes"
+title: "Data loss: a no-COI child process drops what a promise job queued in an `'exit'` listener prints and writes"
 created: 2026-11-29
-why: "Node runs a promise job an `'exit'` listener queues at a natural exit, so its output and its file writes land; a no-COI SDK command reports `exit 0` without either — a write Node makes, lost silently"
+why: "Node runs a promise job an `'exit'` listener queues at a natural exit, so its output and its file writes land; a no-COI `spawn`/`fork` child requests its end as the listeners return, so the job may not run"
 sources: ["PR #491 outside review round 2 (manager-relayed, 2026-11-29)", docs/backlog/runtime-js/next-tick-order-as-node.md, docs/backlog/runtime-js/reference/next-tick-order/README.md]
-code: [packages/workbench/src/workers/no-coi-project-command.ts, packages/workbench/src/workers/no-coi-toolchain-worker.ts]
+code: [packages/runtime-js/src/ipc/no-coi-child-worker.ts]
 ---
 
 ## Context
@@ -13,44 +13,26 @@ code: [packages/workbench/src/workers/no-coi-project-command.ts, packages/workbe
 Reproducer `docs/backlog/runtime-js/reference/next-tick-order/programs/exit-listener-microtask-write.cjs`:
 writes `witness.txt` = `before`, then an `'exit'` listener logs `exit` and queues
 `Promise.resolve().then(() => { log('mt'); fs.appendFileSync('witness.txt', ',mt') })`.
+Node v24.16.0: `exit,mt`, `before,mt`, 0 (300/300).
 
-| host | stdout | `witness.txt` after the run | status |
-|---|---|---|---|
-| Node v24.16.0 (`node-oracle.sh`) | `exit,mt` | `before,mt` | 0 (300/300) |
-| no-COI SDK (`sdk-probe.spec.ts`, `sandbox.fs.readFile` after the command) | `exit` | `before` | 0, `status: exited`, `worker: retained` (5/5, +5; review 3/3) |
-| isolate `runCode` / `exec` | `exit,mt` | `exec`: `before,mt` | 0 (5/5) |
-| COI Workbench, since 2026-12-24 | `exit,mt` | `before,mt` | 0 |
+Done 2026-12-24: the no-COI project command and runBin end after the jobs their `'exit'` listeners
+queued (`exitNodeProcessAfterJobs`, the COI repair of #1444): `tests/no-coi/no-coi-process-exit-status.spec.ts`
+rows `job-*` and `exiting-deleted-tick` on both hosts vs live Node, `no-coi-project-command-exit.test.ts`
+(the job's file lands). COI Workbench, isolate `runCode`/`exec`: Node's too.
 
-Chromium 148, main `b8008af5d` + PR #491 (and its head `2123177c0`).
+Left: a no-COI child process (`spawn`/`fork` inside a command, `no-coi-child-worker.ts`) still calls
+`exitNodeProcessNaturally` and posts `control:self-exit` as the listeners return; whether its parent cuts
+the job's output is not measured. Its process has a control port, so the repair is not the same line.
 
-2026-12-24, no-COI project command, main `8a317e5c0` + PR #1444, 10 runs each, all 10 lost: a tick and a line after
-`await null` in an `async` listener are not printed, its `writeFileSync` leaves the file empty, its `exitCode = 4` and
-its throw end with status 0, the throw without a report. `spawn` not measured there.
-Not tried: `exitNodeProcessAfterJobs` (the COI repair) at `no-coi-child-worker.ts`, whose process has a control port too.
+A no-listener throw in such a job crashes the toolchain Worker, as every no-listener async throw there
+(draft `distribution/no-coi-command-unhandled-rejection-exit`; row `declared: … job-throws`).
 
-Controls on the SDK (5/5 each): the same listener appending synchronously instead
-(`exit-listener-sync-write.cjs`) — `exit`, `before,sync`, as Node; a promise job queued there that stats
-`.` (`exit-listener-microtask-stat.cjs`; Node `exit,mt,stat-ok`) — `exit`, exit 0, no crash; one that
-throws (`exit-listener-microtask-throw.cjs`; Node `exit,mt`, exit 1) — `exit`, exit 0. So the job is
-dropped, not run late as a tick queued there is (`distribution/no-coi-exit-listener-tick-crash`). The same command keeps a write made after `exit()` in a
-tick (`exit-in-tick.cjs`: `before,p`), so the loss is specific to work queued from an `'exit'`
-listener; whether a tick queued there runs at all is visible only by a crash
-(`distribution/no-coi-exit-listener-tick-crash`).
-
-Compat: `docs/public/compat/process.md` row «Work an `'exit'` listener queues …» ⚠️ (and the
-`'exit'` event row, now ⚠️).
-
-Dedup (2026-11-29): the isolate host runs such a job to the end since PR #486 (here the SDK
-drops it), `runtime-js/process-exit-listener-effects`
-(throw / `exitCode` in a listener), PR #486 (a reassigned `process.exit` at
-the natural exit, done), `runtime-js/node-eval-work-queued-at-exit-runs` (the opposite: work
-that should not run): none owns this. No match in traps / declined concepts.
+Compat: `docs/public/compat/process.md` row «Work an `'exit'` listener queues …» ⚠️.
 
 ## Question
 
-At which point does the no-COI command's natural exit stop running the realm's microtasks — before
-the `'exit'` listeners' promise jobs, or at teardown — and what must wait for them to keep Node's
-output and writes? Owner: distribution (no-COI command lifecycle).
+Does a no-COI child's natural exit lose what its `'exit'` listeners queue, and does `exitNodeProcessAfterJobs`
+fit a process whose end is a `control:self-exit` frame? Owner: distribution (no-COI command lifecycle).
 
 ## Challenge
 

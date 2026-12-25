@@ -86,8 +86,8 @@ in `makeGit`):
 - Over-loud corners accepted: optional isomorphic-git fallbacks (fetch haves,
   push thin-pack) abort on a real storage failure instead of degrading — real
   git errors there too. isomorphic-git's own clone-failure cleanup can be
-  gate-blocked (partial `.git` residue behind the loud exact error) when
-  rifty's `removeTree` fallback is not armed.
+  gate-blocked; rifty's `removeTree` then removes the `.git` that this clone
+  made (every failed clone since 2026-12-24).
 - Write-side swallows inside isomorphic-git with NO prior read failure (e.g.
   `FileSystem.mkdir` EACCES fall-through) stay uncovered — separate axis:
   `docs/backlog/shell/isogit-write-failure-swallows.md`.
@@ -147,3 +147,17 @@ in `makeGit`):
   type-first: a `VfsError` is never absence; command probes rethrow storage
   failures before any absence mapping (fault suite
   `packages/shell/tests/git-storage-failure.fault.test.ts`).
+- 2026-12-24 — attribution by a snapshot at verb entry REPLACED: every
+  operation gets an fs of its own (`guard` hands it over, `guardSurface` builds
+  the facade methods over it). The snapshot covered a read already issued; a
+  sibling that issued its next read or write after the operation settled
+  adopted the next window. isomorphic-git 1.45 reads an object again after a
+  failed read, so an ordinary `diff A B` reached it; `merge`, `cherry-pick` and
+  a switch did on 1.38.5 too. Now such a read latches into its own operation,
+  and a write after a latched failure is refused, `symlink` and `chmod` included.
+  isomorphic-git's clone-failure cleanup is refused with them, for good; a whole
+  `.git` left behind made the next `clone` check out the old branch. So
+  `removeTree` runs for every failed clone that made its `.git` and removes all it
+  can, and `clone` refuses a `.git` that holds any ref, as git does (its own walk:
+  a read error is never taken for «none»). Whatever a failed clean-up leaves, no
+  clone takes an old commit for the remote's.

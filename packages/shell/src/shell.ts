@@ -5,13 +5,12 @@
 
 import { NotImplementedError, type SignalName, shellCommandExitCode } from '@riftydev/io';
 import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
-import { normalizePath, syncMirror } from '@riftydev/vfs/internal';
-import { linkView } from '@riftydev/vfs/internal';
+import { linkView, normalizePath, syncMirror } from '@riftydev/vfs/internal';
 import { ABORTED, type AbortRace, abortRace } from './abort-race.ts';
 import { missingOption } from './builtin-options.ts';
 import type { BuiltinHost } from './builtin.ts';
 import { builtinCommands } from './builtins.ts';
-import { isLineBuiltin, isMissingBuiltin } from './command-names.ts';
+import { JOB_COMMAND_NAMES, SPECIAL, isLineBuiltin, isMissingBuiltin } from './command-names.ts';
 import { type CommandResolution, CommandResolver } from './command-resolver.ts';
 import { packageManagerNudge, suggestCommandName } from './command-suggestion.ts';
 import { envCmd } from './commands/env.ts';
@@ -32,7 +31,7 @@ import {
   writerOf,
 } from './fds.ts';
 import { tell } from './job-builtins.ts';
-import { type Job, Jobs } from './jobs.ts';
+import { type Job, Jobs, programOf } from './jobs.ts';
 import { type ShellCompletionResult, createShellCompleter } from './language-service.ts';
 import { ShellCommandLifecycleError } from './lifecycle-error.ts';
 import { lineBuiltin } from './line-builtins.ts';
@@ -111,6 +110,8 @@ export interface ShellOptions {
   uid?: number;
   /** The host provides npx as a file on PATH. */
   externalNpx?: boolean;
+  /** npm's own npx, for what is not a bin of the project; without it those forms are refused. */
+  npxPackages?: ShellCommand;
 }
 
 export interface RunResult {
@@ -186,11 +187,7 @@ interface Scope {
   readonly signal: AbortSignal;
   readonly race: AbortRace['race'];
   /** The job this is; `lone`: the call depth of its only command, which is all of its process. */
-  readonly job?: {
-    readonly process: JobProcess;
-    readonly state: State;
-    readonly lone: number | undefined;
-  };
+  readonly job?: { readonly process: JobProcess; readonly state: State; readonly lone?: number };
 }
 
 /** Ctrl+C: the whole line ends; `exit`: how the command it cut ended. */
@@ -219,6 +216,7 @@ export class Shell {
   private readonly mutationGuard?: VfsMutationGuard;
   private readonly assertPortablePaths?: (absolutePaths: readonly string[]) => void;
   private readonly assertCommand?: ShellOptions['assertCommand'];
+  private readonly npxPackages?: ShellCommand;
   private readonly allowBackground: boolean;
   private readonly oneProcess: boolean;
   private readonly binSh: boolean;
@@ -235,6 +233,7 @@ export class Shell {
     this.mutationGuard = options.mutationGuard;
     this.assertPortablePaths = options.assertPortablePaths;
     this.assertCommand = options.assertCommand;
+    this.npxPackages = options.npxPackages;
     this.allowBackground = options.allowBackground ?? true;
     this.processes = options.processes ?? ownProcesses();
     this.oneProcess = options.oneProcess ?? false;
@@ -316,6 +315,7 @@ export class Shell {
           (name, cwd) => this.commandResolver.resolveBin(name, cwd),
           this.execBin,
           this.assertCommand,
+          this.npxPackages,
         ),
       );
   }
@@ -346,6 +346,7 @@ export class Shell {
   hasCommand(name: string): boolean {
     return (
       this.state.functions.has(name) ||
+      isLineBuiltin(name, this.shName === undefined) ||
       this.commandResolver.resolve(name, this.cwd, searchOn(this.state.vars.get('PATH'))).kind !==
         'miss'
     );
@@ -353,8 +354,7 @@ export class Shell {
 
   commandNames(): readonly string[] {
     const names = this.commandResolver.names(this.cwd, this.state.vars.get('PATH'));
-    const own = [...this.state.functions.keys()].filter((name) => !names.includes(name));
-    return own.length > 0 ? [...names, ...own].sort() : names;
+    return [...new Set([...names, ...this.state.functions.keys(), ...JOB_COMMAND_NAMES])].sort();
   }
 
   complete(line: string, cursor: number): ShellCompletionResult | null {
@@ -367,7 +367,7 @@ export class Shell {
   }
 
   private registeredCommandNames(): readonly string[] {
-    return [...this.commands.keys()].sort();
+    return [...this.commands.keys(), ...JOB_COMMAND_NAMES].sort();
   }
 
   async dispose(): Promise<void> {
@@ -424,7 +424,9 @@ export class Shell {
         fds,
         true,
       );
-      return ended(state.ended);
+      // The program a signal ended was sh's child: sh itself ends with a status.
+      const code = shellCommandExitCode(state.ended);
+      return ended(this.shName === undefined ? state.ended : { code, signal: null });
     } catch (error) {
       if (error instanceof Exit || error instanceof Return) {
         state.status = error.code & 255;
@@ -506,12 +508,13 @@ export class Shell {
     let diedOf: SignalName | undefined;
     const own = state.clone();
     const lone = body.length === 1 && body[0]!.stages.length === 1 ? body[0]!.stages[0] : undefined;
+    own.shed('job', lone);
     // As a pipeline's stage: `break` knows no loop outside it.
     if (this.shName === undefined && lone?.kind !== 'simple') own.loops = 0;
     if (body.length === 1) own.inner = state.inner;
     own.alone = lone !== undefined;
     const process = this.processes.start(
-      this.name,
+      (lone?.kind === 'simple' && programOf(lone.words, state.functions)) || this.name,
       job?.process.pid ?? options.process,
       (signal) => {
         diedOf = signal;
@@ -564,7 +567,7 @@ export class Shell {
       });
     const entry: Job = { pid: process.pid, command: text, done };
     this.running.set(controller, done);
-    const id = state.jobs.add(entry);
+    const id = state.jobs.add(entry, this.shName === undefined);
     if (main && this.interactive(options)) display.write(`[${id}] ${process.pid}\n`, 'stderr');
   }
 
@@ -610,6 +613,7 @@ export class Shell {
       oneProcess: this.oneProcess,
       binSh: this.binSh,
       externalNpx: !this.commands.has('npx'),
+      npxPackages: this.npxPackages,
     });
     for (const [name, command] of this.customCommands) shell.registerCommand(name, command);
     return shell;
@@ -787,11 +791,6 @@ export class Shell {
       );
   }
 }
-
-/** dash's special builtins (a line's): their assignments stay, a failed redirect ends the shell. */
-const SPECIAL = new Set(
-  '. : break continue eval exit export local return set shift unset'.split(' '),
-);
 
 const searchOn = (path: string | undefined): Record<string, string> =>
   path === undefined ? {} : { PATH: path };

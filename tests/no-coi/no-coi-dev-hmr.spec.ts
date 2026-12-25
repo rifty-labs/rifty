@@ -522,18 +522,24 @@ test('resident readiness ignores selected auxiliary ports and refuses a delayed 
       }),
       '/port-proof/node_modules/plain-dev/server.cjs': `const http = require('node:http');
 http.createServer((_req, res) => res.end('aux')).listen(5194, '127.0.0.1', () => {
-  setTimeout(() => http.createServer((_req, res) => { res.setHeader('content-type', 'text/html'); res.end('<output id="hmr-marker" data-boot-id="aux-target">aux-target</output>'); }).listen(5195, '127.0.0.1'), 100);
+  console.log('auxiliary port open');
+  process.stdin.once('data', () => http.createServer((_req, res) => { res.setHeader('content-type', 'text/html'); res.end('<output id="hmr-marker" data-boot-id="aux-target">aux-target</output>'); }).listen(5195, '127.0.0.1'));
 });`,
     });
     const resident = await page.evaluate(async () => {
       const sandbox = Reflect.get(globalThis, '__riftyDevSandbox') as DevSandbox;
+      const auxiliary = new Promise<void>((resolve) => {
+        sandbox.runtime.on((event) => {
+          if (event.type === 'stdout' && event.chunk.includes('auxiliary port open')) resolve();
+        });
+      });
       const starting = sandbox.toolchain.startBin({
         cwd: '/port-proof',
         binPath: '/port-proof/node_modules/.bin/plain-dev',
         args: [],
         port: 5195,
       });
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await Promise.race([auxiliary, starting]);
       const inspect = async (operation: Promise<unknown>) => {
         try {
           await operation;
@@ -542,11 +548,13 @@ http.createServer((_req, res) => res.end('aux')).listen(5194, '127.0.0.1', () =>
           return { status: 'rejected', name: (error as Error).name };
         }
       };
-      const [evalResult, fsDuringStart, started] = await Promise.all([
+      const [evalResult, fsDuringStart] = await Promise.all([
         sandbox.runtime.eval('42'),
         inspect(sandbox.fs.readFile('/port-proof/node_modules/plain-dev/package.json')),
-        starting,
       ]);
+      // The bin opens its own port only now: the start was still under way above.
+      sandbox.runtime.writeStdin('listen\n');
+      const started = await starting;
       const evalDuringStart = evalResult.ok
         ? { ok: true }
         : { ok: false, name: evalResult.error.name };

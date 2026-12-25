@@ -93,9 +93,10 @@ export function spawnNoCoiChild(
               if (settled) return;
               settled = true;
               worker.terminate();
-              closePorts();
               io.signal.removeEventListener('abort', cleanup);
               resolve();
+              // Last: it calls the owner, which may not answer.
+              closePorts();
             };
             const finish = (code: number): void => {
               if (settled) return;
@@ -164,8 +165,8 @@ export function spawnNoCoiChild(
           ...nodeChildSpawnOptions(plan.cwd, parent.federated),
           remoteControl: {
             context: route.context,
-            kill(pid, signal, cascade) {
-              control.port1.postMessage({ kind: 'control:kill-tree', pid, signal, cascade });
+            kill(pid, signal) {
+              control.port1.postMessage({ kind: 'control:kill-tree', pid, signal });
               return true;
             },
             signal(pid, signal) {

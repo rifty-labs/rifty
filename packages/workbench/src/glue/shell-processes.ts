@@ -44,7 +44,6 @@ export const shellProcesses: ShellProcesses = {
   ...processTable,
   start(command, parent, end) {
     let settle = (): void => {};
-    let stopping = false;
     const handle = globalProcessManager.spawn(
       command,
       (io) => {
@@ -58,10 +57,7 @@ export const shellProcesses: ShellProcesses = {
             handle.kill(signal);
             return true;
           }
-          if (!stopping && !isIgnoredByDefault(signal)) {
-            stopping = true;
-            afterAll(programs, () => handle.kill(signal));
-          }
+          if (!isIgnoredByDefault(signal)) afterAll(programs, () => handle.kill(signal));
           for (const { pid } of programs) globalProcessManager.signal(pid, signal);
           return true;
         });

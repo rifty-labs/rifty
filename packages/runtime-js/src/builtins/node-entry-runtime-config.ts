@@ -95,6 +95,16 @@ type NodeEntryWorkerEntry = Extract<WorkerEntryDescriptor, { readonly kind: 'url
 interface NodeEntryWorkerConfig {
   readonly url: string;
   readonly hostRuntime: Readonly<Record<string, string>> | null;
+  readonly projectRoots?: NodeEntryProjectRoots;
+}
+
+/**
+ * The project's roots for the threads and children of a realm that is no node entry itself (the dev
+ * server's): they read through its host (ADR-0647), which does not know its view.
+ */
+export interface NodeEntryProjectRoots {
+  readonly remoteFsRoot: string;
+  readonly publicRoot: string;
 }
 
 let nodeEntryWorkerConfig: NodeEntryWorkerConfig | null = null;
@@ -553,6 +563,7 @@ export function buildConfiguredNodeEntryWorkerEntry(launch: NodeEntryLaunch): No
   }
   const nestedLaunch: NodeEntryLaunch = {
     ...launch,
+    ...(current === null ? config.projectRoots : {}),
     ...(inheritedRoot !== undefined && launch.remoteFs
       ? {
           remoteFsRoot: inheritedRoot,
@@ -594,10 +605,15 @@ export function readNodeEntryBootstrapIfPresent(): NodeEntryBootstrapPayload | n
 export function configureNodeEntryWorkerRuntime(
   url: string | URL,
   hostRuntime: Readonly<Record<string, string>>,
+  projectRoots?: NodeEntryProjectRoots,
 ): void {
   const nextUrl = snapshotUrl(url);
   const nextHostRuntime = snapshotHostRuntime(hostRuntime);
-  nodeEntryWorkerConfig = { url: nextUrl, hostRuntime: nextHostRuntime };
+  nodeEntryWorkerConfig = {
+    url: nextUrl,
+    hostRuntime: nextHostRuntime,
+    ...(projectRoots === undefined ? {} : { projectRoots }),
+  };
 }
 
 /** URL-only compatibility seam: a previous host snapshot is invalid now. */

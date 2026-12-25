@@ -185,6 +185,10 @@ export async function startInstalledRegistry(packages, options = {}) {
       }
 
       const tarballPackage = tarballRoutes.get(requestUrl.pathname);
+      if (tarballPackage?.tarball === null) {
+        sendResponse(request, response, 404, { 'Content-Type': 'text/plain' }, 'Manifest only');
+        return;
+      }
       if (tarballPackage !== undefined) {
         const bytes = await readFile(tarballPackage.tarball);
         responses.push({ kind: 'tarball', packageName: tarballPackage.name, status: 200 });

@@ -7,10 +7,10 @@ export const WORKER_INPUT_CAPACITY = 64 * 1024;
  */
 const typedSlice = Uint8Array.prototype.slice;
 const reflectApply = Reflect.apply;
-const copyOf = (bytes: Uint8Array, start: number, end: number): Uint8Array =>
+export const copyOf = (bytes: Uint8Array, start: number, end: number): Uint8Array =>
   reflectApply(typedSlice, bytes, [start, end]) as Uint8Array;
 
-function inputError(code: 'EBADF' | 'EPIPE'): Error & { code: string } {
+export function inputError(code: 'EBADF' | 'EPIPE'): Error & { code: string } {
   return Object.assign(new Error(`worker stdin: ${code}`), { code });
 }
 
@@ -52,24 +52,22 @@ export class WorkerInput {
   #pull: AbortController | null = null;
   #pullLength = 0;
 
-  readonly #borrowers: { notify(): void }[] = [];
+  /** Its Worker waits on its ring for a child that reads here instead. */
+  #lent = false;
 
   constructor(private readonly notify: () => void) {}
 
-  /** The lender is blocked on its ring. Only the innermost descriptor can have a read in flight. */
-  lend(notify: () => void): () => void {
-    if (this.#closed || this.#read) throw inputError('EBADF');
-    const loan = { notify };
-    this.#borrowers.push(loan);
-    // Blocked, the lender reads nothing; woken at the return, it asks again.
+  /** For the child its blocked Worker waits for; the returned call takes it back. */
+  lend(): () => void {
+    if (this.#closed || this.#read || this.#lent) throw inputError('EBADF');
+    this.#lent = true;
+    // Blocked, the Worker reads nothing; woken at the return, it asks again.
     this.#want = 0;
     this.#demand();
     return () => {
-      // An intermediate lender can die before a descendant finishes its output cut.
-      const index = this.#borrowers.indexOf(loan);
-      if (index < 0) return;
-      this.#borrowers.splice(index, 1);
-      if (this.#closed || index !== this.#borrowers.length) return;
+      if (!this.#lent) return;
+      this.#lent = false;
+      if (this.#closed) return;
       const read = this.#read;
       this.#read = null;
       read?.reject(inputError('EBADF'));
@@ -142,6 +140,14 @@ export class WorkerInput {
     });
     this.#demand();
     return read;
+  }
+
+  /** The blocked reader left before any byte came: the source keeps its bytes. */
+  withdraw(): void {
+    const read = this.#read;
+    this.#read = null;
+    read?.resolve(new Uint8Array());
+    this.#demand();
   }
 
   close(): void {
@@ -223,20 +229,32 @@ export class WorkerInput {
     }
   }
 
+  /**
+   * All that is there, up to `length`, as read(2) of a pipe. A terminal still gives a line a read:
+   * its source is asked only while nothing is here.
+   */
   #take(length: number): Uint8Array {
-    const chunk = this.#chunks[0];
-    if (!chunk) {
+    if (this.#size === 0) {
       this.#eof = false;
       return new Uint8Array();
     }
-    const count = Math.min(length, chunk.length - this.#offset);
-    const bytes = new Uint8Array(chunk.subarray(this.#offset, this.#offset + count));
-    this.#offset += count;
-    this.#size -= count;
-    if (this.#offset === chunk.length) {
-      this.#chunks.shift();
+    const bytes = new Uint8Array(Math.min(length, this.#size));
+    let taken = 0;
+    let done = 0;
+    while (taken < bytes.length) {
+      const chunk = this.#chunks[done] as Uint8Array;
+      const part = chunk.subarray(this.#offset, this.#offset + bytes.length - taken);
+      bytes.set(part, taken);
+      taken += part.length;
+      this.#offset += part.length;
+      if (this.#offset < chunk.length) break;
+      done += 1;
       this.#offset = 0;
     }
+    // A read byte by byte of a full pipe: `splice` costs more than the read, even of nothing.
+    if (done === 1) this.#chunks.shift();
+    else if (done > 1) this.#chunks.splice(0, done);
+    this.#size -= taken;
     this.#fill();
     return bytes;
   }
@@ -248,7 +266,7 @@ export class WorkerInput {
       reader.resolve(this.#take(reader.length));
     }
     try {
-      (this.#borrowers.at(-1)?.notify ?? this.notify)();
+      if (!this.#lent) this.notify();
     } catch {
       this.close();
     }

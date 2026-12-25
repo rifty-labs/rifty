@@ -7,6 +7,8 @@ export {
 export {
   assertProjectCommand,
   installNoCoiChildFsOwner,
+  noCoiCaller,
+  noCoiNpmFallback,
   noCoiNpmImageUrl,
   noCoiSandboxId,
   NO_COI_CHILD_NAME,
@@ -112,7 +114,6 @@ export {
   wrapMethod,
 } from '../builtins/host-async-hold.ts';
 export { bindNodeAborted } from '../builtins/util-aborted.ts';
-export { endExecSyncInput } from '../ipc/recursive-runner.ts';
 export { ownForwardedStdin } from '../builtins/process-stdin-inherit.ts';
 export {
   installInputStream,
