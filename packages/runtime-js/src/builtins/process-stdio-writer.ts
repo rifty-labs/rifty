@@ -4,9 +4,10 @@
  */
 import { type Duplex, bytesToString, deferTick, unpooledFromString } from '@riftydev/io';
 import type { KernelStdioOutputWriter } from '@riftydev/kernel';
+import { assertGuestAlive } from '@riftydev/kernel/internal';
 import type { Encoding } from './buffer.ts';
 import { EventEmitter } from './events.ts';
-import { OUTPUT_FD, type OutputFdSource } from './stdio-fd-source.ts';
+import { OUTPUT_FD, type OutputFdSource, outputFd } from './stdio-fd-source.ts';
 import { ttyClasses } from './tty-classes.ts';
 
 /** Registered: the installing and the shaping runtime copy may differ. */
@@ -111,21 +112,7 @@ export function makeStdioWriter(
   size: { readonly cols: number; readonly rows: number },
   defer: (callback: () => void) => void,
 ): NodeStdioWriter {
-  let closed = false;
-  const badFd = () => Object.assign(new Error('bad file descriptor'), { code: 'EBADF' });
-  const descriptor: OutputFdSource = {
-    get closed() {
-      return closed;
-    },
-    write(bytes) {
-      if (closed) throw badFd();
-      port.write(new Uint8Array(bytes));
-    },
-    close() {
-      if (closed) throw badFd();
-      closed = true;
-    },
-  };
+  const descriptor = outputFd(port);
   const stream = Object.assign(new EventEmitter(), {
     isTTY,
     fd,
@@ -229,6 +216,7 @@ export function installOutputStreams(
       emitClose: false,
       allowHalfOpen: false,
       write(chunk: string | Uint8Array, encoding: Encoding, done: WriteCallback) {
+        assertGuestAlive();
         try {
           descriptor.write(encodeChunk(chunk, encoding));
         } catch (error) {

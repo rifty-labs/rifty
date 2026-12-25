@@ -19,11 +19,16 @@ import git from 'isomorphic-git';
 import { expect, it, onTestFinished } from 'vitest';
 import { makeGit, vfsToGitFs } from '../src/index.ts';
 
+// git's files here have the modes rifty gives: the adapter's umask, whatever the caller's.
+process.umask(0o022);
+
 const author = { name: 'T', email: 't@example.com', timestamp: 1600000000, timezoneOffset: 0 };
 
 async function pair(ignored: boolean, emptyGitDir = false) {
   const home = mkdtempSync(join(tmpdir(), 'rifty-stash-'));
   onTestFinished(() => rmSync(home, { recursive: true }));
+  // Else git goes on in the background after a commit, while the files are read or removed.
+  writeFileSync(join(home, '.gitconfig'), '[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n');
   const cwd = join(home, 'r');
   mkdirSync(join(cwd, 'src'), { recursive: true });
   const native = (...args: string[]) =>
@@ -230,6 +235,10 @@ it.each([
   ['NEW', 'true', true],
   ['new', 'false', true],
   ['src/', 'false', true],
+  // Rules git reads as "not this file".
+  ['[!n]ew', 'false', false],
+  ['[^n]ew', 'false', false],
+  ['src\n!src/', 'false', false],
 ] as const)(
   'pop checks %s with core.ignorecase=%s before replacing a local file',
   async (rule, value, ignored) => {
@@ -246,14 +255,17 @@ it.each([
     native('stash', 'push');
     await g.stash('push');
     write('src/new', 'valuable');
-    if (ignored) {
-      native('stash', 'pop');
-      await g.stash('pop');
-    } else {
-      expect(() => native('stash', 'pop')).toThrow('untracked working tree files');
-      await expect(g.stash('pop')).rejects.toThrow('untracked working tree files');
+    for (const op of ['apply', 'pop'] as const) {
+      if (ignored) {
+        if (op === 'apply') continue;
+        native('stash', op);
+        await g.stash(op);
+      } else {
+        expect(() => native('stash', op)).toThrow('untracked working tree files');
+        await expect(g.stash(op)).rejects.toThrow('untracked working tree files');
+      }
+      await compare();
     }
-    await compare();
   },
 );
 

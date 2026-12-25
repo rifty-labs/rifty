@@ -21,6 +21,8 @@
  * is untyped and leaks `any`.
  */
 
+import type { StdinState } from '@riftydev/io';
+
 /** Type of the in-Worker sync call shim. Narrow so callers stay `any`-free. */
 export type KernelSyncCall = (method: string, payload: unknown) => unknown;
 
@@ -53,15 +55,27 @@ export interface KernelStdioOutputWriter {
 export interface KernelStdioInputReader {
   /** `wait: false` and nothing there: the reader keeps asking until bytes come or {@link unwant}. */
   read(length: number, wait: boolean): Uint8Array | null;
+  /**
+   * What a read would find now; nothing moves. Its holder too busy to say within `ms` (or a short
+   * grace): `'none'`, what it holds is not here yet.
+   */
+  ready(ms: number): StdinState;
   /** The reader stopped reading: no more input moves for it. */
   unwant(): void;
   close(): void;
+}
+
+export interface KernelProcessOutput {
+  readonly stdout: KernelStdioOutputWriter;
+  readonly stderr: KernelStdioOutputWriter;
 }
 
 export interface KernelProcessStdioPorts {
   readonly input?: KernelStdioInputReader;
   readonly stdout: KernelStdioOutputWriter;
   readonly stderr: KernelStdioOutputWriter;
+  /** A hosted thread's: fd 1/2 of its process, where `stdout`/`stderr` are the thread's own streams. */
+  readonly processOutput?: KernelProcessOutput;
   readonly stdin: MessagePort;
   readonly ipc: MessagePort;
 }
@@ -80,8 +94,6 @@ export interface KernelProcessStdioPorts {
 export interface KernelProcessSpec {
   readonly pid: number;
   readonly ppid: number;
-  /** Served by a realm not marked a sync-request root (`WorkerSpawnSpec.relayed`); absent in-process. */
-  readonly relayed?: boolean;
   readonly argv: readonly string[];
   readonly env: Readonly<Record<string, string>>;
   readonly cwd: string;
@@ -90,10 +102,7 @@ export interface KernelProcessSpec {
    * Set only by a Worker bootstrap whose parent terminates the Worker on `control:self-exit`
    * (process-manager `_transition` → `_finishTerminal`, no later child frame needed):
    * blocks this thread until then, so Node's `exit()` returns to nothing queued. Absent: an
-   * in-process host, the caller unwinds. Not called once `hasSpawnedWorker()`: the caller unwinds
-   * (a nested Worker's queued termination notice would be dropped, keeping its thread: ADR-0548).
-   * Present: this realm ends with the process, so its exit may leave nested Workers to that end
-   * ({@link markRealmExiting}).
+   * in-process host, the caller unwinds.
    */
   readonly awaitTermination?: () => never;
   /**
@@ -102,8 +111,10 @@ export interface KernelProcessSpec {
    * it, work an unwinding realm still runs raced the parent's cut of its output.
    */
   readonly sealOutput?: () => void;
-  /** A hosted thread's second control lane: frames of the realm that serves its ring. */
+  /** A hosted Worker's second control lane: frames of the realm that serves its ring. */
   readonly hostControl?: MessagePort;
+  /** The signals this process's listeners take, for whoever sends one next (`signalBit` mask). */
+  readonly catchSignals?: (mask: number) => void;
   /**
    * The realm that serves this one's ring constructs a Worker for it (`hosted-worker.ts`). `null`:
    * this process or thread ended, end its Workers; its creator may be blocked and not say so.
@@ -117,8 +128,10 @@ export interface HostWorkerRequest {
   readonly id: number;
   readonly init: unknown;
   readonly transfer: readonly Transferable[];
-  /** Host to creator: the Worker's own events. */
+  /** Between the creator and the host for the Worker's life (`hosted-worker.ts`). */
   readonly events: MessagePort;
+  /** A child process, under the pid reserved for it; else a thread of the asking process. */
+  readonly child?: boolean;
 }
 
 /** Runtime-agnostic metadata attached to one URL worker entry. */
@@ -134,8 +147,7 @@ export const KERNEL_SYNC_CALL_KEY = '__riftyKernelSyncCall' as const;
 export const KERNEL_SYNC_BINARY_CALL_KEY = '__riftyKernelSyncBinaryCall' as const;
 export const KERNEL_PROCESS_SPEC_KEY = '__riftyProcessSpec__' as const;
 export const KERNEL_ENTRY_BOOTSTRAP_KEY = '__riftyKernelEntryBootstrap__' as const;
-export const KERNEL_SPAWNED_WORKER_KEY = '__riftySpawnedWorker__' as const;
-export const KERNEL_REALM_EXIT_KEY = '__riftyRealmExit__' as const;
+export const KERNEL_GUEST_DEATH_KEY = '__riftyGuestDeath__' as const;
 interface GlobalWithKernelHooks {
   [KERNEL_SYNC_CALL_KEY]?: KernelSyncCall;
   [KERNEL_SYNC_BINARY_CALL_KEY]?: KernelSyncBinaryCall;
@@ -238,6 +250,11 @@ export function readKernelProcessSpec(): KernelProcessSpec | null {
   return asGlobal()[KERNEL_PROCESS_SPEC_KEY] ?? null;
 }
 
+/** `pid` is this realm's own process, not one it runs for it. */
+export function isRealmProcess(pid: number): boolean {
+  return readKernelProcessSpec()?.pid === pid;
+}
+
 /**
  * Publish the bootstrap envelope for this realm's URL entry. `null` records
  * that the entry carries no envelope and clears any prior test-host value.
@@ -258,86 +275,63 @@ export function readKernelEntryBootstrap(): KernelEntryBootstrapEnvelope | null 
   return asGlobal()[KERNEL_ENTRY_BOOTSTRAP_KEY] ?? null;
 }
 
-/**
- * One-way, realm-wide (every kernel bundle copy in this realm: the node-entry bundle spawns through
- * its own copy, the kernel bundle's `process` reads it): this realm has created a Worker. Once it
- * has, a termination notice from that Worker (terminated, reaped, or closed by itself) may be queued
- * here; a parent that blocks and is then terminated drops it, keeping the thread (ADR-0548). No
- * script-visible signal says a notice arrived, so nothing resets it (non-configurable).
- */
-export function markWorkerSpawned(): void {
-  Reflect.defineProperty(globalThis, KERNEL_SPAWNED_WORKER_KEY, {
-    value: true,
-    writable: false,
-    configurable: false,
-    enumerable: false,
-  });
+interface GuestDeath {
+  dead: boolean;
+  /** The parent's word, which needs no turn of this realm's loop. */
+  told?: () => boolean;
+  readonly runs: Set<() => void>;
 }
 
 /**
- * {@link markWorkerSpawned} happened: a blocking `exit()` (`awaitTermination`) is unsafe. A plain read:
- * `exit()` calls no intrinsic a guest may have replaced (isolate-host `exit-differential` swap rows).
+ * Realm-wide (every kernel bundle copy in this realm shares it): the program of this realm's own process died of a signal, and
+ * the realm goes on for its live descendants (ADR-0651). Its code may still be resumed (an engine's
+ * promise), so the border is on the program's side: whatever it does outward asks
+ * {@link assertGuestAlive}; the realm's work for a descendant (its fs calls, its inherited output)
+ * takes the same channels and never asks.
  */
-export function hasSpawnedWorker(): boolean {
-  return (globalThis as Record<string, unknown>)[KERNEL_SPAWNED_WORKER_KEY] === true;
-}
-
-interface RealmExit {
-  readonly exiting: () => boolean;
-  readonly mark: (exiting: boolean) => void;
-  readonly defer: (end: () => void) => void;
-}
-
-/**
- * Realm-wide, like {@link hasSpawnedWorker}: the process this realm ends with is exiting. A Worker
- * ended meanwhile is released to the realm's end, not terminated: its termination notice would be
- * queued when the realm begins shutdown and dropped, keeping the realm's thread (ADR-0548
- * Correction 2026-12-09). An exit called off ends each Worker it released again: a terminal may
- * finish inside the exit (a quiet child's SIGTERM), and nothing else ends that Worker later.
- */
-function realmExit(): RealmExit {
-  const existing = (globalThis as Record<string, unknown>)[KERNEL_REALM_EXIT_KEY];
-  if (existing !== undefined) return existing as RealmExit;
-  let exiting = false;
-  const released: (() => void)[] = [];
-  const created: RealmExit = Object.freeze({
-    exiting: () => exiting,
-    mark: (value: boolean) => {
-      exiting = value;
-      if (!value) for (const end of released.splice(0)) end();
-    },
-    defer: (end: () => void) => {
-      released.push(end);
-    },
-  });
-  Reflect.defineProperty(globalThis, KERNEL_REALM_EXIT_KEY, {
-    value: created,
-    writable: false,
-    configurable: false,
-    enumerable: false,
-  });
+function guestDeath(): GuestDeath {
+  const realm = globalThis as Record<string, unknown>;
+  const existing = realm[KERNEL_GUEST_DEATH_KEY];
+  if (existing !== undefined) return existing as GuestDeath;
+  const created: GuestDeath = { dead: false, runs: new Set() };
+  Object.defineProperty(realm, KERNEL_GUEST_DEATH_KEY, { value: created, configurable: true });
   return created;
 }
 
-/**
- * Only a process whose realm its parent ends after its exit (`awaitTermination`) calls this:
- * `true` when its end begins, `false` when that end is called off (a throwing `'exit'` listener,
- * a canceled fatal report).
- */
-export function markRealmExiting(exiting: boolean): void {
-  realmExit().mark(exiting);
+export function isGuestDead(): boolean {
+  const state = (globalThis as Record<string, unknown>)[KERNEL_GUEST_DEATH_KEY] as
+    | GuestDeath
+    | undefined;
+  if (state === undefined) return false;
+  if (!state.dead && state.told?.() === true) guestDied();
+  return state.dead;
 }
 
-/** Only a process whose parent will terminate it sets the exit mark (ADR-0548). */
-export function isExitingLeaf(): boolean {
-  return !hasSpawnedWorker() && realmExit().exiting();
+export function watchGuestDeath(told: () => boolean): void {
+  guestDeath().told = told;
 }
 
-/** {@link markRealmExiting} holds: release, and call `end` again if the exit is called off. */
-export function releaseIfRealmExiting(release: () => void, end: () => void): boolean {
-  const exit = realmExit();
-  if (!exit.exiting()) return false;
-  release();
-  exit.defer(end);
-  return true;
+export function guestDied(): void {
+  const state = guestDeath();
+  state.dead = true;
+  for (const run of [...state.runs]) run();
+  state.runs.clear();
+}
+
+/** Returns its cancel. */
+export function atGuestDeath(run: () => void): () => void {
+  const { runs } = guestDeath();
+  runs.add(run);
+  return () => {
+    runs.delete(run);
+  };
+}
+
+/** A dead program's call does not return: the exit signal unwinds it, and nothing reports that. */
+export function assertGuestAlive(): void {
+  if (!isGuestDead()) return;
+  throw Object.assign(new Error('this process died of a signal'), {
+    code: 'RIFTY_PROCESS_EXIT',
+    exitCode: 0,
+  });
 }

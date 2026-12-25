@@ -46,7 +46,7 @@ reading a builtin's `name` (feature detection, logging), or the
 
 `process.constructor` (PR #482 review round 2, nit 8): its `name` is Node's `process` since unit E
 (`events/emitter-constructor-names`), but `String(process.constructor)` is the class source
-`class extends NodeEventEmitter { …` (main `class extends EventEmitter { …`; Node
+`function process() { return this; …` (Node
 `function process() { [native code] }`) on every host — declared here with the other `String(fn)`
 rows of rifty-implemented builtins.
 

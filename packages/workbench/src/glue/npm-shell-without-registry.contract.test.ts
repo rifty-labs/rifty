@@ -133,6 +133,8 @@ async function operation(deps: OperationDeps) {
   const result = await executeNpmInstallOperation(parsed.request, ctx, deps, {
     sessionInstallActivity: false,
     priorTrustedTree: false,
+    duringScripts: (_plan, work) => work(),
+    revokeClaims: async () => {},
   });
   return { result, output };
 }
@@ -213,8 +215,8 @@ it.each([
     expect(result.stderr).toBe('');
     expect(result.stdout).toBe(
       name === 'fail'
-        ? '> echo before\nbefore\n> false\n'
-        : '> echo before\nbefore\n> pwd && cat message.txt\n/project\nlocal file bytes\n> echo after\nafter\n',
+        ? '\n> prefail\n> echo before\n\nbefore\n\n> fail\n> false\n\n'
+        : `\n> pre${name}\n> echo before\n\nbefore\n\n> ${name}\n> pwd && cat message.txt\n\n/project\nlocal file bytes\n\n> post${name}\n> echo after\n\nafter\n`,
     );
     expect(shell.cwd).toBe(`${ROOT}/nested`);
     expect(await pair.vfs.exists(`${ROOT}/package-lock.json`)).toBe(false);

@@ -413,7 +413,25 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 210 → 212: glue/npm-log.ts, npm's `loglevel`; glue/npm-config.ts, where the environment and `.npmrc` set it.
     // 212 → 213: glue/npm-uninstall.ts, what `npm uninstall` takes out of package.json.
     // 213 → 214: glue/npm-script-arguments.ts, the words of `npm run <script>`, out of the ratcheted npm-shell-command.ts.
-    expect(packageProductionFiles).toHaveLength(214);
+    // 214 → 220 (ADR-0650): glue/npm-route.ts and npm-names.ts, who answers an npm command;
+    // glue/npm-image-mode.ts; glue/npm-scripts.ts, out of npm-shell-command.ts so that a guest's npm
+    // loads no installer; workers/npm-process.ts and npm-process-run.ts, npm as a guest process.
+    // 220 → 221 (ADR-0650): workers/npm-install-route.ts, an install a program starts, both ends.
+    // 221 → 228 (ADR-0649): glue/npm-install-scripts.ts, how packages' scripts start and npm's
+    // `allowScripts`; workers/no-coi-command-installs.ts, no-coi-install-turns.ts and npm-script-child.ts,
+    // the no-COI owner's; glue/install-in-script.ts, what the owner's start graph needs of them;
+    // glue/connected-registry.ts, what a script is told of it; glue/npm-entry.ts, npm's paths and names
+    // without its code; glue/npm-script-env.ts became npm-lifecycle.ts, npm-ignore-scripts.ts went into npm-config.ts;
+    // glue/install-stamp-contract.ts, the install stamp's contract.
+    // 228 → 230: glue/npm-install-report.ts, what an install tells the terminal, out of npm-shell-command.ts;
+    // workers/owner-package-inputs.ts, the project's own files, out of owner-package-state.ts.
+    // 230 → 231: glue/shell-processes.ts, the terminal's jobs in the project's process table.
+    // 231 → 232 (ADR-0666): workers/owner-child-commands.ts, the owner's child commands (out of
+    // workbench-owner-runtime.ts, ≤ 800).
+    // 232 → 234 (ADR-0651): glue/foreground-programs.ts, the programs a terminal's keys signal;
+    // workbench/project-terminal-port.ts, out of project-terminal.ts (≤ 800).
+    // 234 → 235: workers/no-coi-served-ports.ts, a no-COI realm's ports for the project's other processes.
+    expect(packageProductionFiles).toHaveLength(235);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 

@@ -623,35 +623,6 @@ describe('runInRifty', () => {
     expect(stdout).toBe('after-global-timer\n');
   });
 
-  it('exec-sync mode surfaces missing child scripts as ENOENT through the runtime handler', async () => {
-    const stdout = await runInRifty({
-      kind: 'exec-sync',
-      code: `
-        const { execSync } = require('node:child_process');
-        try {
-          execSync('node missing.js', { cwd: '/' });
-        } catch (err) {
-          console.log(err.code);
-        }
-      `,
-    });
-
-    expect(stdout).toBe('ENOENT\n');
-  });
-
-  it('exec-sync mode publishes the complete JSON + binary sync transport transaction', async () => {
-    const stdout = await runInRifty({
-      kind: 'exec-sync',
-      code: `
-        console.log(
-          Object.hasOwn(globalThis, '__riftyKernelSyncCall'),
-          Object.hasOwn(globalThis, '__riftyKernelSyncBinaryCall'),
-        );
-      `,
-    });
-    expect(stdout).toBe('true true\n');
-  });
-
   it('feeds stdin concurrently with ESM top-level evaluation', async () => {
     const stdout = await runInRifty({
       kind: 'esm',
@@ -920,7 +891,7 @@ describe('runInRifty', () => {
     ).rejects.toThrow('rifty parity case timed out after 10ms');
   });
 
-  it('restores exec-sync and seeded process globals in exact LIFO order', async () => {
+  it('restores seeded process globals in exact LIFO order', async () => {
     const priorProcess = Object.getOwnPropertyDescriptor(globalThis, 'process');
     const priorCrossOrigin = Object.getOwnPropertyDescriptor(globalThis, 'crossOriginIsolated');
     const priorSyncCall = Object.getOwnPropertyDescriptor(globalThis, KERNEL_SYNC_CALL_KEY);
@@ -969,7 +940,6 @@ describe('runInRifty', () => {
 
       await runInRifty(
         {
-          kind: 'exec-sync',
           stdin: [],
           code: 'process.stdin.resume();',
         },
@@ -1046,7 +1016,6 @@ describe('runInRifty', () => {
     try {
       await runInRifty(
         {
-          kind: 'exec-sync',
           stdin: [],
           code: 'process.stdin.resume();',
         },

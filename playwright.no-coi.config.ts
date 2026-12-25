@@ -19,6 +19,8 @@ const resourcePort = Number(process.env.RIFTY_NO_COI_RESOURCE_PORT ?? 5413);
 
 export default defineConfig({
   testDir: './tests/no-coi',
+  // `fixtures/jest/*.test.js` are the guest's own tests.
+  testIgnore: '**/fixtures/**',
   fullyParallel: false,
   workers: 1,
   forbidOnly: !!process.env.CI,

@@ -1,0 +1,68 @@
+---
+area: shell
+status: draft
+title: Merge settings and forms that git refuses go through with exit 0
+created: 2026-12-24
+why: "Found in the review of #1453, on main before it too: `cherry-pick` of what is already there, `pull.rebase`, `pull.ff`, `merge.ff`, merge attributes and `pull` without a branch end with 0 where git stops or does something else"
+sources: [host git 2.53.0 beside rifty, docs/public/compat/git.md]
+code: [packages/git/src/merge.ts, packages/git/src/git.ts, packages/git/src/three-way.ts, packages/shell/src/commands/git.ts]
+---
+
+## Context
+
+Each row: rifty exits 0. Uncommitted work is not touched by any of them.
+
+| Case | git 2.53.0 | rifty |
+|---|---|---|
+| `cherry-pick` of what is already there | 1, `now empty` | an empty commit |
+| `merge.ff=only`, `pull.ff=only`, `pull.rebase=true`, or a diverged `pull` with none of them | 128, 128, rebases, 128 | a merge commit |
+| a path with `-merge`, `-text` or `binary` in `.gitattributes` | 1 | merged line by line |
+| `MERGE_HEAD` left by git | 128 | merges |
+| `pull` on a branch that follows nothing; `pull up` when the branch follows `origin` | 1 | merges the remote's branch of that name |
+| `pull <url>` | leaves `refs/remotes/origin/*` | moves them to the other repository's branches |
+| `pull --prune-tags` | 129, no such option | deletes local tags the remote has not |
+| `remote.origin.fetch` that writes the current branch, then `pull` | 0, files follow | the branch moves, the files do not |
+
+Refused, where git goes on; nothing lost:
+
+- two best common ancestors that conflict: git goes on with the markers in the files; more than two;
+- `merge FETCH_HEAD` with several branches for a merge in it (`git fetch origin side third` of the host's git): an octopus;
+- `cherry-pick` onto an unborn branch;
+- `pull <url>` without a remote `origin`; `pull origin +topic`.
+
+A tree that records a directory with nothing but empty directories in it: git leaves it out of the merge, rifty keeps
+it. `git mktree` can write such a tree, `git add` and `git commit` do not. A recorded empty directory in a directory the
+merge does not change: git keeps it after `reset --hard` and drops it after `clone`, by what its index has cached; rifty
+always keeps it.
+
+The message of `merge side~1`: git says `Merge branch 'side' (early part)`, rifty `Merge commit 'side~1'`.
+
+Renames: `shell/git-merge-renames`. Conflict state itself (markers, `MERGE_HEAD`, `--abort`, `--continue`):
+`shell/git-state-workflows-reflog-conflicts-patches`.
+
+A boolean setting written `0x0` or `0k` (`core.warnAmbiguousRefs`, `checkout.guess`) is refused as a bad value; git takes it.
+
+`checkout -b` and `switch -c` with a start: a disk that fails midway leaves a new branch, and the error does not say so
+(`git branch` does; seen with the judge of `git-branch.fault.test.ts`).
+
+`@` for `HEAD` is unknown in
+any revision. `git-push.ts` and `switch-ref.ts` still ask `git.resolveRef`, which takes the target of a symbolic ref for a
+short name (`follow` in `refs.ts` does not).
+
+`merge` before the first commit, refused over a file in the way: git says `fatal: read-tree failed`, 128; rifty as for a
+fast-forward, `Aborting`, 1. `pull origin` on a detached HEAD: git fetches, then stops with 1 and advice; rifty without the advice, 128.
+
+`pull <url> v2` of an annotated tag not here, where the branch could fast-forward: git makes a merge commit with the
+tag's message, rifty moves the branch.
+`pull up` on a detached HEAD, `up` without `remote.up.fetch`: git merges its HEAD, rifty refuses (`You are not currently on
+a branch.`), 128.
+
+An edit on the disk of a file the merge changes, beside a conflict elsewhere: git names the edit, rifty the conflict.
+
+On a branch that is a symbolic ref to itself `status`, and `reset` with a name that could be a file, end with
+isomorphic-git's `InternalError`, nothing written. `reset <file>` there takes the file out of the index, as git does, and
+then ends with that error, 128; git with 0. A bare `reset` does the same to the whole index. `reset <commit>` with `HEAD`
+behind more than five symbolic refs: git moves the last one, rifty refuses, 128 (`your current branch appears to be broken`).
+
+`.git/HEAD` written by hand, with several blanks after `ref:` or an id in capitals: `reset HEAD` ends with isomorphic-git's
+`NotFoundError`, the index stays; git resets.

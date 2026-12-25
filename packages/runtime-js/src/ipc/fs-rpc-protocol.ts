@@ -8,6 +8,8 @@
  * and the whole-file write's chunks are binary bodies too.
  */
 
+import type { FsSync } from '@riftydev/vfs';
+
 /** Raw bytes per chunk: one piece + its header and path fit the 1 MiB ring. */
 export const FS_RPC_CHUNK = 256 * 1024;
 const READ_HEAD_HEADER_BYTES = 8;
@@ -263,4 +265,24 @@ export function base64ToBytes(b64: string): Uint8Array {
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
+}
+
+/**
+ * A VFS that answers one ADR-0365 head request with one upstream request. A
+ * nested-Worker relay serving such a VFS forwards it instead of a whole-file
+ * read. Continuations forward through `FsSync.readFileRangeSync` (ADR-0576).
+ */
+export interface ReadFileHeadSource {
+  /** Exact `fs.readFileHead` reply bytes: f64LE total size + first chunk. */
+  readFileHeadReply(path: string): Uint8Array;
+}
+
+function isReadFileHeadSource(vfs: FsSync): vfs is FsSync & ReadFileHeadSource {
+  return typeof (vfs as Partial<ReadFileHeadSource>).readFileHeadReply === 'function';
+}
+
+/** `fs.readFileHead` reply for `vfs`: forwarded when it can, else one current full read. */
+export function readFileHeadReplyOf(vfs: FsSync, path: string): Uint8Array {
+  if (isReadFileHeadSource(vfs)) return vfs.readFileHeadReply(path);
+  return encodeReadFileHead(vfs.readFileBytesSync(path));
 }

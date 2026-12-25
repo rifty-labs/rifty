@@ -53,7 +53,7 @@ The first disposer call moves the read from final sweep into receiver synchroniz
 The first host wrapper snapshots array elements or inspects the guest brand. Reusing
 that wrapper adds no reads here. `vm-membrane-reads-proxies` covers Proxy traps,
 `vm-membrane-array-host-constructor` the realm of array method results. These samples
-use ordinary guest values. The rewrite engine was outside the probe.
+use ordinary guest values. The `host` engine (then `rewrite`) was outside the probe.
 
 ## Challenge
 

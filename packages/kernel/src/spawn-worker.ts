@@ -12,21 +12,28 @@
  * for the terminated Worker's lifetime to own an already-queued error event.
  */
 
-import { inheritedGuestMaxCpus, pageMemoryForWorker } from '@riftydev/io';
 import {
-  type AdmitHostedThread,
-  type HostedThreads,
-  endHostedThreads,
+  type PortTable,
+  endRun,
+  inheritedGuestMaxCpus,
+  pageMemoryForWorker,
+  portTableForWorker,
+} from '@riftydev/io';
+import { HostedInput } from './hosted-input.ts';
+import {
+  type HostedCreator,
+  type HostedWorker,
+  type HostedWorkers,
+  endHostedWorkers,
   hostWorker,
   requestHostedWorker,
-  serveHostedThreads,
+  serveHostedWorkers,
 } from './hosted-worker.ts';
-import { startInheritedWorker } from './inherited-worker.ts';
 import { getKernelDispatcher } from './ipc/kernel-dispatcher.ts';
 import { DEFAULT_PAYLOAD_CAPACITY, type SabRing, createSabRing } from './ipc/sab-ring.ts';
 import type { SyncRpcCallerContext, SyncRpcDispatcher } from './ipc/sync-dispatch.ts';
 import { kernelWorker, kernelWorkerNotConfigured } from './kernel-worker.ts';
-import { type HostWorkerRequest, markWorkerSpawned } from './shared-globals.ts';
+import type { HostWorkerRequest } from './shared-globals.ts';
 import type {
   WorkerEntryDescriptor,
   WorkerInitMessage,
@@ -95,7 +102,6 @@ export function setKernelWorkerUrl(url: string | URL): void {
   kernelWorker.url = url;
   kernelWorker.processes = {
     start: (table, launch) => startWorkerProcess(table, launch, spawnWithWorkerInput),
-    startInherited: startInheritedWorker,
   };
 }
 
@@ -107,22 +113,6 @@ let vfsMirrors: readonly SharedArrayBuffer[] | undefined;
  */
 export function inheritVfsMirrors(buffers: readonly SharedArrayBuffer[]): void {
   if (vfsMirrors === undefined) vfsMirrors = Object.freeze([...buffers]);
-}
-
-let syncRequestRoot = false;
-
-/**
- * This realm answers its children's sync requests itself, never through a guest realm's loop
- * (the Workbench owner, before any spawn). Unmarked: a spawn here is `relayed` (ADR-0631).
- * Module state, no global: guest code has nothing to set.
- */
-export function markSyncRequestRoot(): void {
-  syncRequestRoot = true;
-}
-
-/** Test-only: forget {@link markSyncRequestRoot}. Not exported from the package. */
-export function clearSyncRequestRoot(): void {
-  syncRequestRoot = false;
 }
 
 /** Test-only: forget the configured URL. Not exported from the package. */
@@ -158,8 +148,11 @@ export interface SpawnWorkerResult {
   readonly callerContext: SyncRpcCallerContext;
   /** The SAB ring the dispatcher is attached to (parent-side view). */
   readonly ring: SabRing;
-  /** Subscribe to the worker's exit message. Returns an `unsubscribe`. */
-  onExit(cb: (code: number) => void): () => void;
+  /**
+   * Subscribe to the worker's exit message; `null`: sealed and asleep until it is stopped, for an end
+   * it asked for by other means. Returns an `unsubscribe`.
+   */
+  onExit(cb: (code: number | null) => void): () => void;
   /** Subscribe to `messageerror` (structured-clone failures during
    * `postMessage`). Listeners receive the raw event; the worker is NOT
    * terminated (matches browser semantics). Review fix §1.10. */
@@ -174,13 +167,11 @@ export interface SpawnWorkerResult {
    * from the combined message so the manager reports the fault only once.
    */
   onUncaughtError(cb: WorkerErrorListener): () => void;
-  /** Forcibly terminate the worker, also one released before. Idempotent. */
+  /** Forcibly terminate the worker. Idempotent. */
   terminate(): void;
-  /**
-   * Retire every rifty channel but leave the thread to the ending creator
-   * realm's own termination (ADR-0548). Shares terminate()'s idempotence.
-   */
-  release(): void;
+  /** The lane to the realm above that runs this Worker, where one does; its `stdin` frames' end. */
+  readonly hosted: HostedWorker | null;
+  readonly hostedInput?: HostedInput;
 }
 
 /**
@@ -199,22 +190,20 @@ export function spawnKernelWorker(
 export function spawnWithWorkerInput(
   spec: SpawnWorkerSpec,
   identity: SpawnWorkerIdentity & {
-    readonly directGuestChild?: boolean;
-    /** A `worker_threads` thread: hosted by the realm that serves this one, where there is one. */
-    readonly thread?: boolean;
-    readonly admitThread?: AdmitHostedThread;
+    /** Run by the realm that serves this one, where there is one (`hosted-worker.ts`). */
+    readonly hosted?: 'thread' | 'child';
+    readonly place?: () => HostedCreator['place'];
   },
-  from?: SyncRpcCallerContext,
   canResume?: () => boolean,
-): SpawnWorkerResult & { revokeInheritedInput?: () => void } {
+): SpawnWorkerResult {
   const { url } = kernelWorker;
   if (url === null) throw kernelWorkerNotConfigured();
 
   const { pid, ppid } = identity;
 
   let terminated = false;
-  let released = false;
-  let inputBinding: ReturnType<typeof registerWorkerInput> | undefined;
+  let portTable: PortTable | undefined;
+  let stdin: { input: Pick<WorkerInput, 'write' | 'end' | 'attach'>; dispose(): void } | undefined;
   let ring: SabRing | null = null;
   let worker: WorkerLike | null = null;
   let dispatcher: SyncRpcDispatcher | null = null;
@@ -222,15 +211,16 @@ export function spawnWithWorkerInput(
   let ports: WorkerStdioPorts | null = null;
   let fullSpec: WorkerSpawnSpec | null = null;
   const acquiredFixedPorts: MessagePort[] = [];
-  const hostedThreads: HostedThreads = new Map();
-  let hosted: WorkerLike | null = null;
-  const exitListeners: ((code: number) => void)[] = [];
+  const hostedWorkers: HostedWorkers = new Map();
+  let hosted: HostedWorker | null = null;
+  let hostedInput: HostedInput | undefined;
+  const exitListeners: ((code: number | null) => void)[] = [];
   const messageErrorListeners: ((ev: MessageEvent) => void)[] = [];
   const uncaughtErrorListeners: WorkerErrorListener[] = [];
   let sealedExitCode: number | null = null;
   let uncaughtErrorObserved = false;
 
-  const dispatchExit = (code: number): void => {
+  const dispatchExit = (code: number | null): void => {
     // Snapshot so a handler that unsubscribes itself doesn't skip a peer.
     for (const cb of [...exitListeners]) cb(code);
   };
@@ -244,28 +234,17 @@ export function spawnWithWorkerInput(
   };
 
   /**
-   * Detach the dispatcher, terminate the worker unless `release`, and remove
+   * Detach the dispatcher, terminate the worker, and remove
    * non-error listeners. Idempotent. Subscriber arrays are cleared by callers
    * AFTER the final dispatch so waiters still receive their event.
    */
-  function tearDownWorker(release = false): void {
-    if (terminated) {
-      // Released by an exit the process then called off: the thread still ends (ADR-0548 Correction).
-      if (!release && released) {
-        released = false;
-        try {
-          worker?.terminate();
-        } catch {
-          /* the realm may already be gone */
-        }
-      }
-      return;
-    }
+  function tearDownWorker(): void {
+    if (terminated) return;
     terminated = true;
-    released = release;
-    endHostedThreads(hostedThreads);
+    if (portTable !== undefined) endRun(portTable.run);
+    endHostedWorkers(hostedWorkers);
     try {
-      inputBinding?.dispose();
+      stdin?.dispose();
     } catch {
       /* a terminal write callback cannot prevent resource teardown */
     }
@@ -278,7 +257,7 @@ export function spawnWithWorkerInput(
     }
     if (worker !== null) {
       try {
-        if (!release) worker.terminate();
+        worker.terminate();
       } catch {
         /* the realm may already be gone */
       }
@@ -330,8 +309,14 @@ export function spawnWithWorkerInput(
   const onMessage = (ev: MessageEvent): void => {
     const asked = ev.data as { host?: HostWorkerRequest | null; attestation?: unknown } | null;
     if (asked?.host !== undefined && asked.attestation === expectedExitAttestation()) {
-      const admit = identity.admitThread;
-      hostWorker(asked.host, hostedThreads, { pid, ppid, relayed: !syncRequestRoot, admit });
+      const place = identity.place?.();
+      hostWorker(asked.host, hostedWorkers, {
+        pid,
+        ppid,
+        context: callerContext as SyncRpcCallerContext,
+        ...(place && { place }),
+      });
+      if (asked.host === null && inspectOutputSeal().sealed) dispatchExit(null);
       return;
     }
     const outputSeal = inspectOutputSeal();
@@ -476,29 +461,29 @@ export function spawnWithWorkerInput(
       pid,
       ppid,
       serve: spec.serve,
-      directGuestChild: identity.directGuestChild,
-      // The ring attaches below to this realm's dispatcher: only a marked root answers it itself.
-      relayed: !syncRequestRoot,
     };
 
-    hosted = identity.thread ? requestHostedWorker() : null;
+    portTable = portTableForWorker();
+    hosted = identity.hosted ? requestHostedWorker(identity.hosted === 'child') : null;
     dispatcher = getKernelDispatcher();
     if (hosted === null) {
-      markWorkerSpawned();
       worker = makeKernelWorker(url);
       callerContext = dispatcher.attach(ring, { callerPid: pid, canResume });
-      serveHostedThreads(callerContext, hostedThreads);
+      serveHostedWorkers(callerContext, hostedWorkers);
     } else {
       worker = hosted;
       callerContext = Object.freeze({ callerPid: pid });
     }
     if (spec.stdinMode === 'pull') {
-      inputBinding = registerWorkerInput(
-        dispatcher,
-        callerContext,
-        () => stdinCh.port1.postMessage({ kind: 'stdin:ready' }),
-        from,
-      );
+      if (hosted === null) {
+        stdin = registerWorkerInput(dispatcher, callerContext, () =>
+          stdinCh.port1.postMessage({ kind: 'stdin:ready' }),
+        );
+      } else {
+        const input = new HostedInput(hosted.tell);
+        hostedInput = input;
+        stdin = { input, dispose: () => input.close() };
+      }
     }
 
     const init: WorkerInitMessage = { type: 'init', spec: fullSpec };
@@ -507,6 +492,7 @@ export function spawnWithWorkerInput(
     const inherited = {
       ...init,
       ...(pageMemory === undefined ? {} : { pageMemory }),
+      ...(portTable === undefined ? {} : { portTable }),
       ...(maxCpus === undefined ? {} : { maxCpus }),
     };
     worker.postMessage(inherited, [
@@ -541,11 +527,9 @@ export function spawnWithWorkerInput(
     worker,
     ports,
     spec: fullSpec,
-    ...(from
-      ? { revokeInheritedInput: inputBinding?.dispose }
-      : inputBinding === undefined
-        ? {}
-        : { stdinWriter: inputBinding.input }),
+    ...(stdin === undefined ? {} : { stdinWriter: stdin.input }),
+    hosted,
+    ...(hostedInput && { hostedInput }),
     dispatcher,
     callerContext,
     ring,
@@ -572,11 +556,6 @@ export function spawnWithWorkerInput(
     },
     terminate() {
       tearDownWorker();
-      clearSubscribers();
-    },
-    release() {
-      // Its host ends a hosted Worker: no nested termination notice to drop (ADR-0548).
-      tearDownWorker(hosted === null);
       clearSubscribers();
     },
   };

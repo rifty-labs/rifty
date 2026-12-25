@@ -12,7 +12,7 @@ import { readSync, writeSync } from './fs-fd-sync.ts';
 import { getFd, validatedFd } from './fs-fd.ts';
 import { ioTurn } from './fs-io-turn.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
-import { runNodeCallback } from './process-lifecycle-events.ts';
+import { runNodeCallback } from './node-callback.ts';
 import { byteLengthOf, bytesOf, isView } from './view-bytes.ts';
 const { Uint8Array } = globalThis;
 type Callback = (...args: unknown[]) => unknown;

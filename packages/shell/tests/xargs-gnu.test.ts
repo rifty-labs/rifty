@@ -120,22 +120,125 @@ it('255 starts nothing more and waits for what runs', async () => {
   expect(log.join(' ')).toBe('+a +b -b -a');
 });
 
-// Live: `printf "1 bad'x" | xargs -n1 false`; `… 'exit 255' 'sleep 1; exit 3' | xargs -P2 -d '\\n' -n1 sh -c`.
-it('the last failure is the status, its own error only without one', async () => {
+// Live: `printf "1 bad'x" | xargs -n1 false`; `… 'exit 255' 'sleep 1; exit 3' | xargs -P2 -d '\\n' -n1 sh -c`,
+// with a line more, and with that line only after both ended.
+it('of several failures its status is the highest, or of those after the one that stopped it', async () => {
   const quote = await shell().run('xargs -n1 false', { stdin: given("1 bad'x") });
   expect(quote.stderr).toContain('unmatched single quote');
   expect(quote.exitCode).toBe(123);
-  for (const [statuses, status] of [
-    [[255, 3], 123],
-    [[3, 255], 124],
+  for (const [statuses, more, status] of [
+    [[255, 3], '', 124],
+    [[3, 255], '', 124],
+    [[255, 3], " 'c", 124],
+    [[255, 3], ' last', 123],
+    [[255, 0], ' last', 124],
+    [[255, 255, 3], ' last', 124],
   ] as const) {
-    const { sh, end, settle } = slow();
-    const run = sh.run('xargs -n1 -P 2 slow', { stdin: given('a b') });
-    await settle();
-    await end('a', statuses[0]);
-    await end('b', statuses[1]);
-    expect((await run).exitCode).toBe(status);
+    for (const late of [false, true]) {
+      const { sh, log, end, settle } = slow();
+      const items = statuses.map((_, i) => `${i}`);
+      let ended = (): void => {};
+      const all = new Promise<void>((resolve) => {
+        ended = resolve;
+      });
+      const chunks = late ? [`${items.join(' ')} `, more] : [items.join(' ') + more];
+      const stdin = {
+        read: async () => {
+          if (late && chunks.length === 1) await all;
+          return chunks.length > 0 ? enc.encode(chunks.shift()!) : null;
+        },
+      };
+      const run = sh.run(`xargs -n1 -P ${items.length} slow`, { stdin });
+      await settle();
+      for (const [i, one] of statuses.entries()) await end(`${i}`, one);
+      ended();
+      expect([(await run).exitCode, late, statuses, more]).toEqual([status, late, statuses, more]);
+      expect(log).not.toContain('+last');
+    }
   }
+});
+
+// Live: `{ printf '%s\\n' 'sleep .3; exit 3' 'sleep .1; exit 255'; sleep .7; echo 'echo last'; } |
+// xargs -P2 -n1 -d '\\n' sh -c`.
+it('those that ended while it read count by the order they started in', async () => {
+  const { sh, end, settle } = slow();
+  let ended = (): void => {};
+  const all = new Promise<void>((resolve) => {
+    ended = resolve;
+  });
+  const chunks = ['a b ', 'last'];
+  const read = async () => {
+    if (chunks.length === 1) await all;
+    return chunks.length > 0 ? enc.encode(chunks.shift()!) : null;
+  };
+  const run = sh.run('xargs -n1 -P2 slow', { stdin: { read } });
+  await settle();
+  await end('b', 255);
+  await end('a', 3);
+  ended();
+  // By the order of their ends 123: `a` after `b`.
+  expect((await run).exitCode).toBe(124);
+});
+
+// Live: `{ echo 3; sleep 1; echo x; } | xargs -n1 -P2 ./job`, `job` removed meanwhile.
+it('a command that cannot start is its status only when no other failed', async () => {
+  for (const [status, whole] of [
+    [0, 127],
+    [3, 123],
+    [255, 124],
+  ] as const) {
+    const fileSystem = new MemoryFsSync();
+    fileSystem.mkdirSync('/w', {});
+    fileSystem.writeFileSync('/w/job', enc.encode('#!/usr/bin/env node\n'));
+    fileSystem.chmodSync('/w/job', 0o755);
+    let end = (): void => {};
+    const execBin = () =>
+      new Promise<number>((resolve) => {
+        end = () => resolve(status);
+      });
+    const chunks = ['a ', 'b'];
+    const read = async () => {
+      if (chunks.length === 1) fileSystem.rmSync('/w/job', {});
+      if (chunks.length === 0) end();
+      return chunks.length > 0 ? enc.encode(chunks.shift()!) : null;
+    };
+    const run = shell({ fileSystem, execBin }).run('xargs -n1 -P2 ./job', { stdin: { read } });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    end();
+    const { exitCode, stderr } = await run;
+    expect([exitCode, stderr]).toEqual([
+      whole,
+      `xargs: ./job: No such file or directory\n${status === 255 ? 'xargs: ./job: exited with status 255; aborting\n' : ''}`,
+    ]);
+  }
+});
+
+it('starts nothing more once a command threw', async () => {
+  const thrown = new Error('broken');
+  for (const broken of [
+    () => {
+      throw thrown;
+    },
+    () => Promise.reject(thrown),
+    async () => {
+      throw thrown;
+    },
+  ])
+    for (const options of ['-P2 -I% job %', '-P2 -n1 job', '-P0 -n1 job']) {
+      const sh = shell();
+      const log: unknown[] = [];
+      sh.registerCommand('job', ([name]) => {
+        log.push(name);
+        return broken();
+      });
+      const run = await sh.run(`xargs ${options}`, { stdin: given('a\nb\n') });
+      expect([options, run.exitCode, run.stderr, log]).toEqual([
+        options,
+        1,
+        'xargs: broken\n',
+        ['a'],
+      ]);
+    }
 });
 
 it("what runs reads nothing, with `-a FILE` xargs' own input", async () => {
@@ -222,13 +325,32 @@ it('Ctrl+C: nothing more starts, at the input and between runs', async () => {
   expect(run.exitCode).toBe(130);
 });
 
-it('one ended by a signal', async () => {
+it.each([
+  ['SIGTERM', 15],
+  ['SIGKILL', 9],
+] as const)('one ended by %s', async (signal, number) => {
   const sh = shell();
-  sh.registerCommand('killed', async () => ({ code: null, signal: 'SIGTERM' }));
+  sh.registerCommand('killed', async () => ({ code: null, signal }));
   expect(await sh.run('xargs -n1 killed', { stdin: given('a b') })).toMatchObject({
     exitCode: 125,
-    stderr: 'xargs: killed: terminated by signal 15\n',
+    stderr: `xargs: killed: terminated by signal ${number}\n`,
   });
+});
+
+it('in a job of its own: `$!` is xargs, its programs are its children', async () => {
+  const sh = shell();
+  const seen: unknown[] = [];
+  sh.registerCommand('seen', async (_, ctx) => {
+    seen.push(ctx.process);
+    return 0;
+  });
+  const run = await sh.run('echo a b > f; xargs -n1 seen < f & wait; seen & wait; echo $!');
+  const [xargs, alone] = [Number(run.stdout) - 1, Number(run.stdout)];
+  expect(seen).toEqual([
+    { pid: xargs, replace: false },
+    { pid: xargs, replace: false },
+    { pid: alone, replace: true },
+  ]);
 });
 
 it('the host is asked for each run', async () => {

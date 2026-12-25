@@ -1,1 +1,1 @@
-- `dropPorts()`: the servers of a killed program leave their ports, and their WebSocket peers see 1006.
+- `openProgramNet().end()`: a port the program was still binding is free at once, and its server hears nothing.

@@ -187,7 +187,7 @@ not found in JPEG` both sides, PDF equal.
   `ReferenceError: DOMMatrix is not defined` at load (`dist/pdf-parse/cjs/index.cjs:1:191957`); Node
   prints the text. Repro: `console.log(typeof process.getBuiltinModule('module').createRequire)` —
   Node `function`, guest `TypeError: process.getBuiltinModule is not a function`. Compat
-  `isolate-host.md` row "`process.getBuiltinModule`" ❌; owner `runtime-js/process-get-builtin-module`,
+  `isolate-host.md` row "`process.getBuiltinModule`" ❌; closed 2026-12-23,
   then `@napi-rs/canvas` itself (native, not a goal; `distribution/isolate-host-pdf-text-extraction`).
 - **D5** `xlsx-browser` — was `NotImplementedError: isolate-host.crypto.subtle` at `require`
   (`exceljs.min.js:22`, bundled crypto-browserify pbkdf2). Fixed by ADR-0625 (`crypto-subtle.test.ts`
@@ -364,7 +364,7 @@ colors a chart series past `chartColors` with `Math.random` — seeded in `pptx-
   alone): passes `URLSearchParams`, stops at load with `ReferenceError: DOMMatrix is not defined`
   (`dist/pdf-parse/cjs/index.cjs:1:191957`) after pdf.js warns `Cannot access the require function:
   "TypeError: process.getBuiltinModule is not a function"`: its way to `@napi-rs/canvas` (Node's
-  `DOMMatrix`). Owners: `runtime-js/process-get-builtin-module` (RED parity row
+  `DOMMatrix`). Owners: `process.getBuiltinModule`, closed 2026-12-23 (parity row
   `process-getBuiltinModule-createRequire`, isolate-host `corpus.ts`), then the native package itself
   (0.1.80 ships no wasm32-wasi build: native modules are not a goal, `distribution/isolate-host-pdf-text-extraction`).
 - **D4** `xlsx-protect` — `crypto.createHash('sha512')` absent (`diag-repro`): `Hash algorithm

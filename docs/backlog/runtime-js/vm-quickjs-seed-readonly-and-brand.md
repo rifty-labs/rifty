@@ -12,7 +12,7 @@ code: [packages/runtime-js/src/builtins/vm/membrane.ts, packages/runtime-js/src/
 
 REV-12 discovery of the process brand fix (branch `t3/w1-process-tag`).
 Scratch parity cases (default mode → QuickJS engine, `engine-config.ts`;
-the no-COI toolchain realm uses `rewrite`), Node v24.16.0 vs rifty
+the default is `host`, ADR-0674), Node v24.16.0 vs rifty
 (`ro` = an object with a non-writable enumerable `name`):
 
 ```

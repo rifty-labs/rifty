@@ -1,6 +1,6 @@
 # ADR 0548: Ending realms leave nested Workers to the context-destruction cascade
 
-Status: Accepted
+Status: Superseded by ADR-0666
 Date: 2026-10-25
 
 > TL;DR: a realm that an ancestor kill is ending never calls `Worker.terminate()`
@@ -141,3 +141,13 @@ caller's shutdown even if the parent defers `terminate()`. Reproduced with plain
   waiter), `spawn-sync-inherit` (sync relaunch releases its Web Lock, unchanged
   `shell-pump` 0/20 retained). Against `f1f0aeaf7` in Chromium 148, npm's flush
   then exit 6/20 → 0/20, plain spawn then exit 3/20 → 0/20.
+
+## Correction — 2026-12-24 (ADR-0666)
+
+No guest realm holds a kernel Worker: `cascade`, `release()`, the exit mark and the parked leaf are
+gone. §Context stays the reason why; the page and the owner, which outlive what they end, still
+`terminate()`. no-COI children stay nested and were never covered here.
+
+## Correction — 2026-12-24 (ADR-0673)
+
+no-COI children are hosted by the owner: no guest realm in either tier holds a Worker.

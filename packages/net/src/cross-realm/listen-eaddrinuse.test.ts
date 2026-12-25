@@ -7,6 +7,8 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { openProgramNet } from '../builtins.ts';
+import http from '../http/index.ts';
 import { createServer } from '../http/server.ts';
 import net from '../net.ts';
 import { listPorts, unregisterPort } from '../registry.ts';
@@ -59,6 +61,37 @@ describe('listen() cross-realm EADDRINUSE (ADR-0186)', () => {
     expect(listened).toBe(false); // never fired 'listening' for the failed bind
     expect(s.address()).toBeNull(); // unregistered on loss
     sibling.close();
+  });
+
+  it("an ended program's bind is gone, unheard, and the next takes the port at once", async () => {
+    const port = 7423;
+    const heard: string[] = [];
+    const program = openProgramNet();
+    const dead = createServer();
+    for (const name of ['listening', 'error', 'close']) dead.on(name, () => heard.push(name));
+    dead.listen(port);
+    expect(program.end()).toBe(false);
+
+    const next = createServer();
+    await new Promise<void>((resolve, reject) => {
+      next.on('error', reject);
+      next.listen(port, () => resolve());
+    });
+    expect(heard).toEqual([]);
+    next.close();
+  });
+
+  it('a request made in the turn of listen() reaches the server, as in Node', async () => {
+    const s = createServer((_req, res) => res.end('served')).listen(7419);
+    const body = await new Promise<string>((resolve, reject) => {
+      http
+        .get('http://localhost:7419', (res) => {
+          res.on('data', (chunk) => resolve(String(chunk)));
+        })
+        .on('error', reject);
+    });
+    expect(body).toBe('served');
+    s.close();
   });
 
   it('does not register or serve an http port while the cross-realm claim is pending', async () => {

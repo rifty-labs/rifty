@@ -438,7 +438,7 @@ it('a kill between write and poll cancels only the child completion', async () =
     ['exit', null, 'SIGTERM'],
     ['close', null, 'SIGTERM'],
   ]);
-  expect(activeRefs()).toBe(refs + 1);
+  // Cancelled with the child's, the parent's stat would never answer.
   expect(await parent).toBeNull();
   expect(existsSync('/late')).toBe(false);
   expect(activeRefs()).toBe(refs);

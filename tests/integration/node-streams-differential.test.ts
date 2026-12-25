@@ -87,9 +87,9 @@ const IO_TURN = 'runtime-js/src/builtins/fs-io-turn.ts';
 const LOOP_PHASE = 'runtime-js/loop-phase-of-current-turn';
 // TODO(backlog: runtime-js/post-guest-paths-use-replaceable-intrinsics)
 const LIVE = 'runtime-js/post-guest-paths-use-replaceable-intrinsics';
-// m10 reads the listener count through `process.getBuiltinModule('events')`, which rifty's process lacks.
-// TODO(backlog: runtime-js/process-get-builtin-module)
-const BUILTIN_MODULE = 'runtime-js/process-get-builtin-module';
+// m10 counts a host signal's listeners: rifty's `getEventListeners` reads only its own targets.
+// TODO(backlog: runtime-js/stream-core-abort-listeners-host-event-target)
+const HOST_TARGET = 'runtime-js/stream-core-abort-listeners-host-event-target';
 // TODO(backlog: runtime-js/browser-host-realm-uncaught-fatal-report)
 const BROWSER_FATAL = 'runtime-js/browser-host-realm-uncaught-fatal-report';
 // `process.argv0` is `'rifty'`: a warning's `(Use \`rifty --trace-deprecation …\`)` hint.
@@ -127,14 +127,14 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
   },
   'm10-abort-order-leak': {
     'listeners left on the signal after 10000 completed reduce({signal})': pin(
-      BUILTIN_MODULE,
+      HOST_TARGET,
       'listeners=10000',
-      'listeners=n/a',
+      'threw TypeError',
     ),
     'listeners left on the signal after 40000 completed finished(r, {signal})': pin(
-      BUILTIN_MODULE,
+      HOST_TARGET,
       'listeners=0',
-      'listeners=n/a',
+      'threw TypeError',
     ),
   },
   // The `Emitted 'error'` line is Node's; what is left is the fatal report's form (no blank line and
@@ -288,7 +288,7 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
     'Array.prototype.push marked': pin(
       LIVE,
       'A.B.C. 12 hello intrinsics finished:ok core=[core:Readable.pipe core:_addListener core:addChunk core:pipelineImpl core:pump] rifty=[]',
-      'A.B.C. 12 hello intrinsics finished:ok core=[core:Readable.pipe core:_addListener core:addChunk core:pipelineImpl core:pump] rifty=[rifty:process.ts:enqueueTick]',
+      'A.B.C. 12 hello intrinsics finished:ok core=[core:Readable.pipe core:_addListener core:addChunk core:pipelineImpl core:pump] rifty=[rifty:next-tick.ts:enqueueTick]',
     ),
   },
   // What is left of rifty's callers of the live intrinsic (Node's own text is `core=`, `events` included).
@@ -296,7 +296,7 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
     'Array.prototype[Symbol.iterator] marked': pin(
       LIVE,
       'A.B.C. 12 hello intrinsics finished:ok core=[core:PassThrough.<anonymous> core:ReadStream.<anonymous> core:Readable.<anonymous> core:Transform.<anonymous> core:Writable.<anonymous> core:from] rifty=[]',
-      'A.B.C. 12 hello intrinsics finished:ok core=[core:PassThrough.<anonymous> core:ReadStream.<anonymous> core:Readable.<anonymous> core:Transform.<anonymous> core:Writable.<anonymous> core:from] rifty=[rifty:fs.ts:Object.open rifty:fs.ts:Object.read rifty:process-lifecycle-events.ts:runNodeCallback]',
+      'A.B.C. 12 hello intrinsics finished:ok core=[core:PassThrough.<anonymous> core:ReadStream.<anonymous> core:Readable.<anonymous> core:Transform.<anonymous> core:Writable.<anonymous> core:from] rifty=[rifty:fs.ts:Object.open rifty:fs.ts:Object.read rifty:node-callback.ts:runNodeCallback]',
     ),
   },
   // What is left of rifty's callers of the live intrinsic (Node's own text is `core=`, `events` included).
@@ -304,7 +304,7 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
     'Function.prototype.call marked': pin(
       LIVE,
       'A.B.C. 12 hello intrinsics finished:ok core=[core:Object.onceWrapper core:PassThrough.Duplex core:PassThrough.EventEmitter core:PassThrough.Stream core:PassThrough.Transform core:PassThrough.onclose core:ReadStream.EventEmitter core:ReadStream.Readable core:ReadStream.Stream core:ReadStream.onclose core:Readable.EventEmitter core:Readable.Stream core:Readable.map core:Readable.on core:Readable.onclose core:Readable.removeListener core:Transform.Duplex core:Transform.EventEmitter core:Transform.Stream core:Transform.onclose core:Transform.onend core:Transform.onfinish core:Writable.EventEmitter core:Writable.Stream core:Writable.destroy core:Writable.onclose core:new PassThrough core:new Readable core:new Transform core:new Writable core:readable._destroy] rifty=[]',
-      'A.B.C. 12 hello intrinsics finished:ok core=[core:Object.onceWrapper core:PassThrough.Duplex core:PassThrough.EventEmitter core:PassThrough.Stream core:PassThrough.Transform core:PassThrough.onclose core:ReadStream.EventEmitter core:ReadStream.Readable core:ReadStream.Stream core:ReadStream.onclose core:Readable.EventEmitter core:Readable.Stream core:Readable.map core:Readable.on core:Readable.onclose core:Readable.removeListener core:Transform.Duplex core:Transform.EventEmitter core:Transform.Stream core:Transform.onclose core:Transform.onend core:Transform.onfinish core:Writable.EventEmitter core:Writable.Stream core:Writable.destroy core:Writable.onclose core:new PassThrough core:new Readable core:new Transform core:new Writable core:readable._destroy] rifty=[rifty:process.ts:Promise.Promise.then]',
+      'A.B.C. 12 hello intrinsics finished:ok core=[core:Object.onceWrapper core:PassThrough.Duplex core:PassThrough.EventEmitter core:PassThrough.Stream core:PassThrough.Transform core:PassThrough.onclose core:ReadStream.EventEmitter core:ReadStream.Readable core:ReadStream.Stream core:ReadStream.onclose core:Readable.EventEmitter core:Readable.Stream core:Readable.map core:Readable.on core:Readable.onclose core:Readable.removeListener core:Transform.Duplex core:Transform.EventEmitter core:Transform.Stream core:Transform.onclose core:Transform.onend core:Transform.onfinish core:Writable.EventEmitter core:Writable.Stream core:Writable.destroy core:Writable.onclose core:new PassThrough core:new Readable core:new Transform core:new Writable core:readable._destroy] rifty=[rifty:next-tick.ts:Promise.Promise.then]',
     ),
   },
   // rifty's `process.nextTick` schedules its drain with a live `queueMicrotask` (`process.ts`).

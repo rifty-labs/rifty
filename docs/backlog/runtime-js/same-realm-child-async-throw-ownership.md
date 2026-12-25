@@ -5,7 +5,7 @@ title: Indirect child callbacks can lose their process
 created: 2026-07-28
 why: An exception during nested spawn timeout handling can reach the root instead of the child.
 sources: [ADR-0326, Node-v24.16.0-probe, docs/backlog/runtime-js/stream-core-node-sources.md]
-code: [packages/runtime-js/src/builtins/child_process-exec.ts, packages/io/src/streams/child-pipe-callback.ts]
+code: [packages/runtime-js/src/builtins/child_process-exec.ts, packages/io/src/streams/child-pipe-callback.ts, packages/runtime-js/src/builtins/fs-dir.ts, packages/runtime-js/src/builtins/fs.ts]
 ---
 
 ## Remaining cases
@@ -21,6 +21,31 @@ A nested spawn deadline invoking a guest override of `child.kill` that throws
 can report to the root. Other fs callback adapters, promise jobs and
 native await are outside the direct callback boundary. See `child-lifecycle-gaps`
 for stdin and disconnect ordering.
+
+### Directory callbacks
+
+`fs.opendir` and `fs.Dir` run some callbacks without the child's binding that `deliver`
+(`fs-callback.ts`) gives `fs.stat` and an idle open directory's `close(cb)`. Found in the PR #1431 review.
+Parity runner, main 8a317e5c0, Node v24.16.0: a parent in a Worker forks each row; both processes
+listen to `uncaughtException`. Setup in every row:
+
+```js
+const fs = require('node:fs');
+process.on('uncaughtException', (e) => process.stdout.write('child heard ' + e.message));
+const dir = fs.opendirSync('sub'); // two files
+const boom = () => { throw new Error('t'); };
+```
+
+| Child | Node: hears it | rifty: hears it |
+|---|---|---|
+| `dir.close(boom)` | child | child |
+| `dir.closeSync(); dir.close(boom)` | child | parent |
+| `dir.read(() => {}); dir.close(boom)` | child | parent |
+| `dir.readSync(); dir.read(boom)` | child | parent |
+| `fs.opendir('sub', boom)` | child | parent |
+
+The first `dir.read(boom)` also reaches the parent; Node reports it to nobody
+([own item](fs-dir-read-callback-throw.md)).
 
 ### Console colours in a promise job
 
@@ -63,3 +88,13 @@ last write fails with `ERR_STREAM_WRITE_AFTER_END` and only `body`
 arrives. Stderr behaves the same way. Scheduling the pipe through the
 child’s `setImmediate` preserves both writes. Cover direct piping when
 binding net callbacks to their process.
+
+### A chain of fs promises
+
+After its first native `await` a same-realm child's next fs call counts as its parent's, so the
+child ends with the chain unfinished. Child: `for (let i = 0; i < 4; i++) { await
+fs.promises.readFile('/project/a.txt'); console.log(i); }` in an async function. Node 24.16.0 prints
+`0 1 2 3`, exit 0; the parity runner's child `0`, exit 0. The same chain through callbacks, or over
+timers, runs to its end. `fs.glob` walks through such a chain (PR #1426): a child with nothing else
+pending can end before the walk. Not the no-COI child, a realm of its own: there the chain is Node's
+(2026-12-24, Chromium). A fix has to carry the owner across `await` in a shared realm.

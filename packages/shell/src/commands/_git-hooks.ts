@@ -30,6 +30,8 @@ export async function warnSkippedHooks(
   g: Git,
   root: string,
   ctx: CommandContext,
+  /** `--no-verify`: git runs neither of these then. */
+  verify = true,
 ): Promise<void> {
   const dir = (await g.getConfig('core.hooksPath')) ?? '.git/hooks';
   if (dir === '') return; // git's way to run none
@@ -49,7 +51,9 @@ export async function warnSkippedHooks(
       throw error;
     }
   };
-  const skipped = HOOKS[verb].filter(runs);
+  const skipped = HOOKS[verb]
+    .filter((name) => verify || (name !== 'pre-commit' && name !== 'commit-msg'))
+    .filter(runs);
   if (skipped.length > 0)
     ctx.stderr.write(
       `warning: git hooks do not run in rifty: skipped ${skipped.join(', ')} (${dir})\n`,

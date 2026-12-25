@@ -627,3 +627,146 @@ describe('modes and links in the pack and the state (ADR-0596)', () => {
     expect(() => templateIndex(v3)).toThrow('templateIndex: pack version');
   });
 });
+
+// `readUtf16` decodes through one scratch it reuses: a path or link target past a chunk (4 096
+// units) and past the scratch's first size, read before short ones, leaves them no stale tail;
+// lone surrogates and astral names come back unit for unit.
+describe('templateIndex reads each path and link target as packed', () => {
+  const long = (c: string, n: number) => c.repeat(n);
+  const deep = Array.from({ length: 24 }, (_, i) => `/${long(String.fromCharCode(0x61 + i), 250)}`);
+  const dirs = deep.map((_, i) => deep.slice(0, i + 1).join(''));
+  const odd = ['\ud800', '\udc00x', '\ud83d\ude00', 'é', '\uffff'];
+  const target = long('t', 9_000);
+  const entries = [
+    { path: '/', dir: true, times: TIMES },
+    ...dirs.map((path) => ({ path, dir: true, times: TIMES })),
+    { path: `${dirs.at(-1)}/f.js`, dir: false, bytes: enc.encode('deep'), times: TIMES },
+    { path: '/l', dir: false, link: target, times: TIMES },
+    { path: '/m', dir: false, link: 'm', times: TIMES },
+    ...odd.map((name) => ({ path: `/${name}`, dir: false, bytes: enc.encode(name), times: TIMES })),
+    { path: '/z', dir: false, bytes: enc.encode('z'), times: TIMES },
+  ];
+
+  it('every entry, in any order of lengths, by its exact path', () => {
+    const index = templateIndex(packTemplate(entries));
+    expect(dirs.at(-1)?.length).toBeGreaterThan(4096 + 1024);
+    for (const e of entries) {
+      const got = index.get(e.path);
+      expect(got, JSON.stringify(e.path.slice(0, 40))).toBeDefined();
+      if (e.link !== undefined) expect(got?.link).toBe(e.link);
+      if (e.bytes !== undefined) expect(dec.decode(got?.bytes)).toBe(dec.decode(e.bytes));
+    }
+    const names = [long('a', 250), 'l', 'm', 'z', ...odd];
+    expect([...index.children('/')]).toEqual(names.sort((x, y) => (x < y ? -1 : x > y ? 1 : 0)));
+  });
+
+  it('a realm whose Array.prototype and Object.prototype have index setters: none runs, the index answers the same', () => {
+    const pack = packTemplate(entries);
+    const want = templateIndex(pack);
+    const ran: string[] = [];
+    const slot = (key: string) => ({
+      get: () => ran.push(`get ${key}`),
+      set: () => ran.push(`set ${key}`),
+      configurable: true,
+    });
+    const keys = ['0', '1', '2', '24'];
+    const { length } = Array.prototype;
+    let got: ReturnType<typeof templateIndex> | undefined;
+    try {
+      for (const key of keys) {
+        Object.defineProperty(Array.prototype, key, slot(key));
+        Object.defineProperty(Object.prototype, key, slot(key));
+      }
+      got = templateIndex(pack);
+    } finally {
+      for (const key of keys) {
+        delete (Array.prototype as unknown as Record<string, unknown>)[key];
+        delete (Object.prototype as unknown as Record<string, unknown>)[key];
+      }
+      Array.prototype.length = length;
+    }
+    expect(ran).toEqual([]);
+    for (const d of ['/', ...dirs])
+      expect([...(got?.children(d) ?? [])]).toEqual([...want.children(d)]);
+    for (const e of entries) expect(got?.get(e.path)?.link).toBe(want.get(e.path)?.link);
+  });
+
+  it('a state row of a long path and a short one after it', () => {
+    const index = templateIndex(packTemplate(entries));
+    const fs = new LayeredFsSync(index);
+    const from = `${dirs.at(-1)}/f.js`;
+    fs.renameSync(dirs[0] as string, '/moved');
+    fs.renameSync('/z', '/y');
+    const back = decodeLayeredState(CLASSES, index, writeLayeredState(fs, BIG), BIG);
+    expect(
+      dec.decode(back.readFileBytesSync(`/moved${from.slice((dirs[0] as string).length)}`)),
+    ).toBe('deep');
+    expect(dec.decode(back.readFileBytesSync('/y'))).toBe('z');
+    expect(back.existsSync('/z')).toBe(false);
+  });
+});
+
+describe('the UTF-16 decoder reads bytes of its view only', () => {
+  const units = [0x2f, 0xd800, 0x61, 0xdc00, 0xffff, 0xe9];
+  const at = (pad: number) => {
+    const bytes = new Uint8Array(pad + 2 * units.length + 6).fill(0x41);
+    for (const [i, u] of units.entries()) {
+      bytes[pad + 2 * i] = u & 0xff;
+      bytes[pad + 2 * i + 1] = u >> 8;
+    }
+    return bytes;
+  };
+  const want = String.fromCharCode(...units);
+
+  it('a view inside a larger buffer: its offset counts, a read past its end throws as getUint16 does', () => {
+    const bytes = at(7);
+    const view = new DataView(bytes.buffer, 5, 2 + 2 * units.length);
+    expect(readUtf16(view, 2, units.length)).toBe(want);
+    expect(readUtf16(view, 2, 0)).toBe('');
+    // The buffer holds bytes past the view: they are not the view's.
+    expect(() => readUtf16(view, 2, units.length + 1)).toThrow(RangeError);
+    expect(() => readUtf16(view, -2, 2)).toThrow(RangeError);
+  });
+
+  // A count past the view (a corrupt pack's length field) throws before the scratch grows to it: no 2·units bytes held.
+  it('a count past its view allocates nothing', () => {
+    const view = new DataView(new ArrayBuffer(8));
+    const before = process.memoryUsage().arrayBuffers;
+    // A known 1 MiB in the window: the reading is live, not 0 by a dead counter.
+    const reference = new Uint8Array(1_048_576);
+    expect(() => readUtf16(view, 0, 67_108_864)).toThrow(/outside the bounds of the DataView/);
+    const held = process.memoryUsage().arrayBuffers - before;
+    expect(reference.length).toBe(1_048_576);
+    // physical: observed 1048576 bytes, margin 4× (the reference alone; scratch grown first: +128 MiB; linux-x64, 2026-12-24)
+    expect(held).toBeLessThan(4_194_304);
+  });
+
+  it("a guest's replaced DataView and typed-array accessors and constructors change nothing", () => {
+    const view = new DataView(at(3).buffer, 1);
+    const value = () => {
+      throw new Error('a replaced intrinsic ran');
+    };
+    const taProto = Object.getPrototypeOf(Uint8Array.prototype) as object;
+    const replaced: [object, PropertyKey][] = [
+      [DataView.prototype, 'buffer'],
+      [DataView.prototype, 'byteOffset'],
+      [DataView.prototype, 'byteLength'],
+      [taProto, 'buffer'],
+      [taProto, 'byteOffset'],
+      [taProto, 'length'],
+      [globalThis, 'Uint8Array'],
+      [globalThis, 'Uint16Array'],
+    ];
+    const was = replaced.map(([on, key]) => Object.getOwnPropertyDescriptor(on, key));
+    let got = 'not read';
+    try {
+      for (const [on, key] of replaced)
+        Object.defineProperty(on, key, { get: value, set: value, configurable: true });
+      got = readUtf16(view, 2, units.length);
+    } finally {
+      for (const [i, [on, key]] of replaced.entries())
+        Object.defineProperty(on, key, was[i] as PropertyDescriptor);
+    }
+    expect(got).toBe(want);
+  });
+});

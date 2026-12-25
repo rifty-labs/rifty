@@ -29,6 +29,7 @@ export {
 } from './event-emitter.ts';
 export { bindNodeEventTarget, nodeEventsShared } from './events/bindings.ts';
 export { bindNodeInternalsUtil, nodeInternals } from './internals/bindings.ts';
+export { sleepSync } from './sleep-sync.ts';
 export { installAbortSignalPatch, type AbortSignalPatch } from './abort-signal-patch.ts';
 export {
   type Primordials,
@@ -114,7 +115,6 @@ export {
   parsePreviewPath,
   type PreviewTransportErrorSource,
 } from './preview-protocol.ts';
-export { SIGNALS, type SignalName, isSignalName, signalName, signalNames } from './signals.ts';
 export { type TabMemory, readTabMemory } from './tab-memory.ts';
 // ADR-0621: the group an entry lists for a capability it leaves out.
 export {

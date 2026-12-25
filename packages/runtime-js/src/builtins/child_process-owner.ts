@@ -1,3 +1,4 @@
+import { runNodeCallback } from './node-callback.ts';
 import {
   type ActiveNodeProcessBootstrap,
   readActiveNodeProcess,
@@ -5,11 +6,7 @@ import {
   sameRealmCallbacks,
   setActiveNodeProcessBootstrap,
 } from './process-bootstrap-identity.ts';
-import {
-  isNodeProcessExiting,
-  readNodeProcessTerminal,
-  runNodeCallback,
-} from './process-lifecycle-events.ts';
+import { isNodeProcessExiting, readNodeProcessTerminal } from './process-lifecycle-events.ts';
 import { publicNodeProcess } from './process-public.ts';
 
 const realm = globalThis as { process?: unknown };

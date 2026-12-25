@@ -7,8 +7,8 @@ describe('processExitFromChildEvent', () => {
     [7, null, { code: 7, signal: null }],
     [null, 'SIGINT', { code: null, signal: 'SIGINT' }],
     [null, 'SIGTERM', { code: null, signal: 'SIGTERM' }],
-    [null, 'SIGKILL', { code: 137, signal: null }],
-    [null, 'SIGHUP', { code: 129, signal: null }],
+    [null, 'SIGKILL', { code: null, signal: 'SIGKILL' }],
+    [null, 'SIGHUP', { code: null, signal: 'SIGHUP' }],
   ] as const)('accepts the exact child pair (%s, %s)', (code, signal, expected) => {
     expect(processExitFromChildEvent(code, signal)).toEqual(expected);
   });

@@ -213,6 +213,8 @@ row('for await break: destroy and close', async (L) => {
     break;
   }
   L.push(`destroyed=${rs.destroyed}`);
+  // 'close' follows the pool's close of the fd: a clock would race it.
+  await new Promise((r) => rs.on('close', r));
 });
 row('timers run while 16 MiB streams (for await)', async (L) => {
   const f = path.join(__dirname, 'r-16m.bin');
@@ -253,7 +255,8 @@ row('timers run during an fs.read(fd) loop over 16 MiB (the fd source alone)', a
 row('close(cb) mid-read', async (L) => {
   const rs = fs.createReadStream(BIG);
   rs.on('close', () => L.push('close'));
-  rs.once('data', () => rs.close((e) => L.push(`cb ${e2s(e)}`)));
+  // The callback follows 'close', after the pool's close of the fd: a clock would race it.
+  await new Promise((r) => rs.once('data', () => rs.close((e) => r(L.push(`cb ${e2s(e)}`)))));
 });
 row('destroy(err): error then close, errored', async (L) => {
   const rs = fs.createReadStream(F);
@@ -261,6 +264,7 @@ row('destroy(err): error then close, errored', async (L) => {
     L.push(`close errored=${rs.errored?.message}`),
   );
   rs.destroy(new Error('stop'));
+  await new Promise((r) => rs.on('close', r));
 });
 row('pipe to slow Writable: max dest writableLength', async (L) => {
   const rs = fs.createReadStream(BIG);
@@ -284,6 +288,8 @@ row('pipe to slow Writable: max dest writableLength', async (L) => {
 row('missing file: error code and close', async (L) => {
   const rs = fs.createReadStream(path.join(__dirname, 'nope.txt'));
   rs.on('error', (e) => L.push(`error ${e.code}`)).on('close', () => L.push('close'));
+  // Both follow the pool's failed open.
+  await new Promise((r) => rs.on('close', r));
 });
 row("Node's ReadStream source: fs.open + fs.read(fd) + fs.close callbacks", async (L) => {
   const fd = await new Promise((r, j) => fs.open(F, 'r', (e, d) => (e ? j(e) : r(d))));

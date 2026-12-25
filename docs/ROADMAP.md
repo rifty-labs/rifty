@@ -52,7 +52,7 @@ open:
 `@riftydev/runtime-wasi` preview1 syscalls + preopens over the shared mirror; exact package-sourced `@esbuild/wasi-preview1` runs end-to-end in conformance. ADR-0038, ADR-0049, ADR-0316.
 open:
 - `docs/backlog/runtime-wasi/wasi-vfs-unification-doc-test` — single-source-of-truth VFS↔WASI doc/test.
-- `docs/backlog/runtime-wasi/unimplemented-syscalls-nosys` — `poll_oneoff` + remaining ENOSYS syscalls.
+- `docs/backlog/runtime-wasi/unimplemented-syscalls-nosys` — remaining ENOSYS syscalls.
 
 ## M9 — npm install
 
@@ -61,7 +61,7 @@ Semver, RegistryClient, gzip+tar, linker, lockfile, shadow registry, nested inst
 open:
 - `docs/backlog/npm-client/chalk-express-integration-fixtures` — chalk + full express real-tarball fixtures.
 - `docs/backlog/npm-client/live-registry-roundtrip-smoke` — live `registry.npmjs.org` through the Vite proxy.
-- `docs/backlog/npm-client/postinstall-scripts` — postinstall via child_process.
+- `docs/backlog/npm-client/postinstall-scripts` — what install scripts still miss.
 
 ## M10 — Real Tooling
 

@@ -12,10 +12,8 @@ code: [packages/runtime-js/src/builtins/vm/index.ts]
 
 REV-12 discovery of `runtime-js/reference/vm-run-in-this-context-offsets-evidence.md`
 (vitest-run-in-browser item 10; evidence §Discovered 2, unit Out of scope
-"route to backlog at land", not filed then); pre-existing. An explicit
-`displayErrors` option already throws
-`NotImplementedError('<entry>.displayErrors')`; the default is silently
-absent.
+"route to backlog at land", not filed then); pre-existing. `displayErrors: true`
+is taken and decorates nothing either; `false` is Node's result.
 
 Probe 2026-09-24 (scratch CJS parity case, `tools/node-parity-runner`
 `runInNode`/`runInRifty`, rifty in the Node host @ `8c8993649`):
@@ -27,7 +25,7 @@ node v24.16.0: true  | throw new Error("x")
 rifty:         false | at eval (…)
 ```
 
-Compat ❌ `docs/public/compat/modules.md` "Default `displayErrors`
+Compat ❌ `docs/public/compat/modules.md` "`displayErrors`
 decoration".
 
 ## Next

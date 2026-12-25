@@ -23,6 +23,7 @@ import {
   captureRuntimeStartupOptions,
   runtimeWorkerName,
 } from './internal/worker-startup-options.ts';
+import type { NoCoiNpmFallback } from './ipc/no-coi-child-transport.ts';
 import type {
   EvalResult,
   FsOperation,
@@ -38,6 +39,7 @@ import type {
   ToolchainInstallRequest,
   ToolchainOpenRequest,
   ToolchainProjectOptions,
+  ToolchainRecoveryTimes,
   ToolchainRequest,
   ToolchainResult,
   ToolchainRunBinRequest,
@@ -62,7 +64,11 @@ export interface RuntimeOptions {
 }
 
 export type ToolchainRuntimeOptions = RuntimeOptions &
-  RuntimeStartupOptions & { readonly httpRegistry?: string; readonly npmImageUrl?: string };
+  RuntimeStartupOptions & {
+    readonly httpRegistry?: string;
+    readonly npmImageUrl?: string;
+    readonly npmFallback?: NoCoiNpmFallback;
+  };
 
 export type RuntimeEvent =
   | RuntimeProgressEvent
@@ -212,10 +218,10 @@ function createRuntimeController(
   let activationState: ToolchainActivationState | null = null;
   let residentRequest: ToolchainStartBinRequest | null = null;
   /** Memory starts empty: what the host writes before a first install or command is known too. */
-  const recordFsOperation = (operation: FsOperation): void => {
+  const recordFsOperation = (operation: FsOperation, times?: ToolchainRecoveryTimes): void => {
     if (activationState === null && toolchainBackend === 'memory')
       activationState = { cwd: '/', bindings: [], files: [], vfsBackend: 'memory' };
-    activationState = applyRecoveryFsOperation(activationState, operation);
+    activationState = applyRecoveryFsOperation(activationState, operation, times);
   };
 
   function toolchainHandshakeError(message: string): NotImplementedError {
@@ -342,7 +348,7 @@ function createRuntimeController(
 
   const fs: RuntimeFs = createRuntimeFs(async (operation) => {
     const result = await requestFs({ ...operation, id: nextId++ });
-    if (result.ok) recordFsOperation(operation);
+    if (result.ok) recordFsOperation(operation, result.times);
     return result;
   });
 
@@ -407,6 +413,7 @@ function createRuntimeController(
               type: 'no-coi-http-registry',
               config: opts.httpRegistry,
               npmImageUrl: opts.npmImageUrl,
+              npmFallback: opts.npmFallback,
             });
           toolchainBackend = decoded;
           toolchainReason = msg.vfsReason;
@@ -699,7 +706,7 @@ function createRuntimeController(
         if (!result.ok) throw deserializeError(result.error);
         if (result.value === undefined || !('fsResult' in result.value))
           throw new Error('Invalid project fs response');
-        if (result.value.fsResult.ok) recordFsOperation(scoped);
+        if (result.value.fsResult.ok) recordFsOperation(scoped, result.value.fsResult.times);
         return result.value.fsResult;
       });
     },

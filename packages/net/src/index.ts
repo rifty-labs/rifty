@@ -1,5 +1,5 @@
 export { isLoopbackHost } from './http/loopback.ts';
-export { registryOrigin, installHttpRegistry } from './http/registry-route.ts';
+export { connectedRegistry, installHttpRegistry, registryOrigin } from './http/registry-route.ts';
 export {
   default as net,
   createServer as createNetServer,
@@ -27,6 +27,7 @@ export {
   getHandler,
   isPortRegisteredBy,
   listPorts,
+  portsHoldLoop,
   dispatchToPort,
   onRegistryChange,
 } from './registry.ts';
@@ -69,7 +70,6 @@ export { getPreviewTransportError } from './cross-realm/preview-transport-error.
 // counterpart (mirrors the public `unregisterPort`); `claimPort` stays internal
 // to `listen`.
 export {
-  dropPorts,
   getDefaultClaimWindowMs,
   releasePort,
   setDefaultClaimWindowMs,

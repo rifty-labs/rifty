@@ -3,27 +3,38 @@
  * jobs, cancellation. The syntax tree is script-syntax.ts, its execution runner.ts.
  */
 
-import { NotImplementedError, shellCommandExitCode } from '@riftydev/io';
+import { NotImplementedError, type SignalName, shellCommandExitCode } from '@riftydev/io';
 import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
-import { normalizePath, syncMirror } from '@riftydev/vfs/internal';
-import { linkView } from '@riftydev/vfs/internal';
+import { linkView, normalizePath, syncMirror } from '@riftydev/vfs/internal';
 import { ABORTED, type AbortRace, abortRace } from './abort-race.ts';
 import { missingOption } from './builtin-options.ts';
+import type { BuiltinHost } from './builtin.ts';
 import { builtinCommands } from './builtins.ts';
-import { isLineBuiltin, isMissingBuiltin } from './command-names.ts';
+import { JOB_COMMAND_NAMES, SPECIAL, isLineBuiltin, isMissingBuiltin } from './command-names.ts';
 import { type CommandResolution, CommandResolver } from './command-resolver.ts';
 import { suggestCommandName } from './command-suggestion.ts';
 import { envCmd } from './commands/env.ts';
 import { findCmd } from './commands/find.ts';
-import type { ShellJobListItem } from './commands/jobs.ts';
 import { npx } from './commands/npx.ts';
 import { shCmd } from './commands/sh.ts';
 import { xargsCmd } from './commands/xargs.ts';
 import { DEFAULT_PATH } from './executable-file.ts';
-import { Display, type Fd, type Fds, NULL_FD, type OutputStream, writerOf } from './fds.ts';
+import {
+  Display,
+  type Fd,
+  type Fds,
+  NULL_FD,
+  type OutputStream,
+  rootFds,
+  writerOf,
+} from './fds.ts';
+import { runForegroundSh } from './foreground-sh.ts';
+import { tell } from './job-builtins.ts';
+import { type Job, Jobs, programOf } from './jobs.ts';
 import { type ShellCompletionResult, createShellCompleter } from './language-service.ts';
 import { ShellCommandLifecycleError } from './lifecycle-error.ts';
-import { type BuiltinHost, lineBuiltin } from './line-builtins.ts';
+import { lineBuiltin } from './line-builtins.ts';
+import { type ShellProcesses, ownProcesses } from './processes.ts';
 import { type Call, Runner, type RunnerHost } from './runner.ts';
 import { KEYWORDS } from './script-commands.ts';
 import { type LineOptions, RESERVED_WORDS, parseLine, parsePrompt } from './script-syntax.ts';
@@ -33,6 +44,7 @@ import type { ShLine } from './sh-invocation.ts';
 import { Exit, Jump, Return, State } from './shell-state.ts';
 import type {
   CommandContext,
+  ForegroundSignals,
   ProcessExit,
   ShellCommand,
   ShellCommandResult,
@@ -71,6 +83,8 @@ export interface ShellOptions {
   assertCommand?: (name: string, args: readonly string[]) => void;
   /** False rejects every background operator before any command starts. */
   allowBackground?: boolean;
+  /** The machine's processes: `&` adds to them, `kill` signals them. Absent: this shell's own jobs only. */
+  processes?: ShellProcesses;
   /** The host runs one process at a time, in one realm: `xargs -P` starts no second one. */
   oneProcess?: boolean;
   /**
@@ -96,6 +110,8 @@ export interface ShellOptions {
   uid?: number;
   /** The host provides npx as a file on PATH. */
   externalNpx?: boolean;
+  /** npm's own npx, for what is not a bin of the project; without it those forms are refused. */
+  npxPackages?: ShellCommand;
 }
 
 export interface RunResult {
@@ -158,17 +174,12 @@ export interface RunOptions {
   readonly stdin?: CommandContext['stdin'];
   /** The terminal's line discipline when {@link stdin} reads it (ADR-0619). */
   readonly terminalInput?: TerminalInput;
+  /** The terminal's signals to this run's foreground programs. */
+  readonly foreground?: ForegroundSignals;
+  /** The process this shell is, when it is not the terminal's own. */
+  readonly process?: number;
   /** The host's own mark of this run, handed to its commands as is, however late they start. */
   readonly hostRun?: unknown;
-}
-
-interface BackgroundJob {
-  /** Absent: a subshell's own job, which this shell neither lists nor tells of. */
-  readonly id?: number;
-  readonly command: string;
-  readonly controller: AbortController;
-  done?: Promise<void>;
-  status: ShellJobListItem['status'];
 }
 
 /** One run of a line, or of a job it started. */
@@ -177,6 +188,8 @@ interface Scope {
   readonly display: Display;
   readonly signal: AbortSignal;
   readonly race: AbortRace['race'];
+  /** The job this is; `lone`: the call depth of its only command, which is all of its process. */
+  readonly job?: { readonly pid: number; readonly state: State; readonly lone: number | undefined };
 }
 
 /** Ctrl+C: the whole line ends; `exit`: how the command it cut ended. */
@@ -206,14 +219,16 @@ export class Shell {
   private readonly commands: Map<string, ShellCommand> = new Map();
   private readonly customCommands: Map<string, ShellCommand> = new Map();
   private readonly commandResolver: CommandResolver;
-  private readonly backgroundJobs: BackgroundJob[] = [];
-  private backgroundSeq = 0;
+  /** Every job that runs, a subshell's too. */
+  private readonly running = new Map<AbortController, Promise<void>>();
+  private readonly processes: ShellProcesses;
   private readonly execBin?: BinExecutor;
   private readonly execSh?: BinExecutor;
   private readonly fileSystem?: FsSync;
   private readonly mutationGuard?: VfsMutationGuard;
   private readonly assertPortablePaths?: (absolutePaths: readonly string[]) => void;
   private readonly assertCommand?: ShellOptions['assertCommand'];
+  private readonly npxPackages?: ShellCommand;
   private readonly allowBackground: boolean;
   private readonly oneProcess: boolean;
   private readonly binSh: boolean;
@@ -229,7 +244,9 @@ export class Shell {
     this.mutationGuard = options.mutationGuard;
     this.assertPortablePaths = options.assertPortablePaths;
     this.assertCommand = options.assertCommand;
+    this.npxPackages = options.npxPackages;
     this.allowBackground = options.allowBackground ?? true;
+    this.processes = options.processes ?? ownProcesses();
     this.oneProcess = options.oneProcess ?? false;
     this.binSh = options.binSh ?? false;
     this.shName = options.shName;
@@ -245,8 +262,11 @@ export class Shell {
       ? vars
       : ([['PS4', '+ '], ...vars, ['IFS', ' \t\n']] as [string, string][]);
     const typed = !options.program && this.shName === undefined;
+    // A terminal's `exit` leaves its jobs running.
+    const jobs = new Jobs();
     this.start = () => {
-      const state = Object.assign(new State(new Map(own), new Set(exported), cwd, params), on);
+      const state = new State(new Map(own), new Set(exported), cwd, params, jobs);
+      Object.assign(state, on);
       return typed ? state.keep(options.uid) : state;
     };
     this.state = this.start();
@@ -271,7 +291,6 @@ export class Shell {
         options.program
           ? this.commandResolver.resolveProgram(n, ctx.cwd, { PATH: DEFAULT_PATH, ...ctx.env })
           : this.commandResolver.resolve(n, ctx.cwd, this.vars(ctx.env)),
-      () => this.listBackgroundJobs(),
       // `help` is a synopsis of the registered registry, not installed bins.
       () => this.registeredCommandNames(),
     );
@@ -303,6 +322,7 @@ export class Shell {
           (name, cwd) => this.commandResolver.resolveBin(name, cwd),
           this.execBin,
           this.assertCommand,
+          this.npxPackages,
         ),
       );
   }
@@ -333,6 +353,7 @@ export class Shell {
   hasCommand(name: string): boolean {
     return (
       this.state.functions.has(name) ||
+      isLineBuiltin(name, this.shName === undefined) ||
       this.commandResolver.resolve(name, this.cwd, searchOn(this.state.vars.get('PATH'))).kind !==
         'miss'
     );
@@ -340,8 +361,7 @@ export class Shell {
 
   commandNames(): readonly string[] {
     const names = this.commandResolver.names(this.cwd, this.state.vars.get('PATH'));
-    const own = [...this.state.functions.keys()].filter((name) => !names.includes(name));
-    return own.length > 0 ? [...names, ...own].sort() : names;
+    return [...new Set([...names, ...this.state.functions.keys(), ...JOB_COMMAND_NAMES])].sort();
   }
 
   complete(line: string, cursor: number): ShellCompletionResult | null {
@@ -354,18 +374,13 @@ export class Shell {
   }
 
   private registeredCommandNames(): readonly string[] {
-    return [...this.commands.keys()].sort();
+    return [...this.commands.keys(), ...JOB_COMMAND_NAMES].sort();
   }
 
   async dispose(): Promise<void> {
-    for (const job of this.backgroundJobs) {
-      if (job.status === 'Running') job.controller.abort();
-    }
-    await Promise.all(
-      this.backgroundJobs
-        .map((job) => job.done)
-        .filter((done): done is Promise<void> => done !== undefined),
-    );
+    const jobs = [...this.running];
+    for (const [controller] of jobs) controller.abort();
+    await Promise.all(jobs.map(([, done]) => done));
   }
 
   /**
@@ -380,6 +395,7 @@ export class Shell {
     const { state } = this;
     const display = new Display(options);
     const ended = (exit: ProcessExit, exitCode = shellCommandExitCode(exit)): RunResult => {
+      if (this.interactive(options)) tell(this.state.jobs, (text) => display.write(text, 'stderr'));
       display.flush();
       return { exitCode, exit, stdout: display.stdout, stderr: display.stderr };
     };
@@ -415,7 +431,9 @@ export class Shell {
         fds,
         true,
       );
-      return ended(state.ended);
+      // The program a signal ended was sh's child: sh itself ends with a status.
+      const code = shellCommandExitCode(state.ended);
+      return ended(this.shName === undefined ? state.ended : { code, signal: null });
     } catch (error) {
       if (error instanceof Exit || error instanceof Return) {
         state.status = error.code & 255;
@@ -491,35 +509,34 @@ export class Shell {
     fds: Fds,
     main: boolean,
     source: Source,
-    { options, display }: Scope,
+    { options, display, job }: Scope,
   ): void {
     const controller = new AbortController();
-    const job: BackgroundJob = {
-      ...(main ? { id: ++this.backgroundSeq } : {}),
-      command: text,
-      controller,
-      status: 'Running',
-    };
-    this.backgroundJobs.push(job);
-    // Only a terminal's shell tells of its jobs.
-    const notify = (): void => {
-      if (main && this.shName === undefined) display.write(formatJob(job), 'stdout');
-    };
-    notify();
+    let diedOf: SignalName | undefined;
     const own = state.clone();
     const lone = body.length === 1 && body[0]!.stages.length === 1 ? body[0]!.stages[0] : undefined;
+    own.shed('job', lone);
     // As a pipeline's stage: `break` knows no loop outside it.
     if (this.shName === undefined && lone?.kind !== 'simple') own.loops = 0;
     if (body.length === 1) own.inner = state.inner;
     own.alone = lone !== undefined;
+    const process = this.processes.start(
+      (lone?.kind === 'simple' && programOf(lone.words, state.functions)) || this.name,
+      job?.pid ?? options.process,
+      (signal) => {
+        diedOf = signal;
+        controller.abort();
+      },
+    );
     // A job never reads the terminal: its stdin is /dev/null.
     const jobFds = new Map(fds).set(0, NULL_FD);
     const abort = abortRace(controller.signal);
     const scope: Scope = {
-      options: { ...options, awaitAbortSettlement: true },
+      options: { ...options, foreground: undefined, awaitAbortSettlement: true },
       display,
       signal: controller.signal,
       race: abort.race,
+      job: { pid: process.pid, state: own, lone: lone?.kind === 'simple' ? own.depth : undefined },
     };
     // It holds the pipes it was given, to its end or until its lone command redirected them away.
     const holds = new Map<Fd, () => void>();
@@ -534,25 +551,31 @@ export class Shell {
         if (redirects === lone?.redirects) letGo([...made.values()]);
       },
     };
-    job.done = new Runner(host, jobFds, source)
+    const done = new Runner(host, jobFds, source)
       .list(body, own, jobFds, false)
       .then(
-        () => own.status,
-        (error: unknown) => {
-          if (error instanceof Exit || error instanceof Return) return error.code & 255;
-          if (error instanceof Jump) return own.status;
-          if (error instanceof Interrupted) return SIGINT_EXIT;
+        (): ProcessExit => own.ended,
+        (error: unknown): ProcessExit => {
+          if (error instanceof Exit || error instanceof Return)
+            return { code: error.code & 255, signal: null };
+          if (error instanceof Jump) return own.ended;
+          if (error instanceof Interrupted) return error.exit;
           writerOf(jobFds, 2).write(`${text}: ${(error as Error).message}\n`);
-          return 1;
+          return { code: 1, signal: null };
         },
       )
-      .then((status) => {
+      .then((exit) => {
         abort.cleanup();
-        job.status = status === 0 ? 'Done' : `Exit ${status}`;
+        entry.exit = diedOf === undefined ? exit : { code: null, signal: diedOf };
+        this.running.delete(controller);
+        process.close();
         letGo();
         display.flush();
-        notify();
       });
+    const entry: Job = { pid: process.pid, command: text, done };
+    this.running.set(controller, done);
+    const id = state.jobs.add(entry, this.shName === undefined);
+    if (main && this.interactive(options)) display.write(`[${id}] ${process.pid}\n`, 'stderr');
   }
 
   /** `sh -c <line>`: a fresh shell with the command's cwd, env and stdio. */
@@ -560,20 +583,13 @@ export class Shell {
     const shell = this.fork(ctx.cwd, { ...ctx.env }, sh.zero ?? ctx.argv0 ?? 'sh', sh);
     try {
       // The line runs on this command's terminal: its cancel, TTY and size.
-      const result = await shell.run(line, {
-        onOutput: (bytes, stream) => (stream === 'stdout' ? ctx.stdout : ctx.stderr).write(bytes),
-        signal: ctx.signal,
-        isTTY: ctx.isTTY,
-        stderrIsTTY: ctx.stderrIsTTY,
-        cols: ctx.cols,
-        rows: ctx.rows,
-        stdin: ctx.stdin,
-        ...(ctx.terminalInput ? { terminalInput: ctx.terminalInput } : {}),
-        terminal: ctx.terminal,
-        hostRun: ctx.hostRun,
-        awaitAbortSettlement: true,
+      return await runForegroundSh(ctx, async (scope) => {
+        const result = await shell.run(line, {
+          onOutput: (bytes, stream) => (stream === 'stdout' ? ctx.stdout : ctx.stderr).write(bytes),
+          ...scope,
+        });
+        return result.exit;
       });
-      return result.exit;
     } finally {
       await shell.dispose();
     }
@@ -592,18 +608,19 @@ export class Shell {
       assertPortablePaths: this.assertPortablePaths,
       assertCommand: this.assertCommand,
       allowBackground: this.allowBackground,
+      processes: this.processes,
       oneProcess: this.oneProcess,
       binSh: this.binSh,
       externalNpx: !this.commands.has('npx'),
+      npxPackages: this.npxPackages,
     });
     for (const [name, command] of this.customCommands) shell.registerCommand(name, command);
     return shell;
   }
 
-  private listBackgroundJobs(): readonly ShellJobListItem[] {
-    return this.backgroundJobs.flatMap(({ id, command, status }) =>
-      id === undefined ? [] : [{ id, command, status }],
-    );
+  /** As bash's: its input is the terminal. */
+  private interactive({ terminalInput }: RunOptions): boolean {
+    return terminalInput !== undefined && this.shName === undefined;
   }
 
   /** Find and run one command; its status, or its process's exact exit. */
@@ -619,12 +636,16 @@ export class Shell {
           'shell.builtin-option',
           `\`${missing}\`: this use of a shell builtin is not implemented yet`,
         );
-      const host = this.builtinHost(scope, bash);
+      const host = this.builtinHost(scope, bash, state);
       // dash: a special builtin's own assignments stay.
       if (!bash && SPECIAL.has(cmd)) return builtin(call, host);
       return state.lend(call.assigned, () => builtin(call, host));
     }
-    const { options, signal } = scope;
+    const { options, signal, job } = scope;
+    const pid = job?.pid ?? options.process;
+    // A program of a function, `eval` or a sourced file: not the last thing its process does.
+    const replace = state === job?.state && state.depth === job.lone;
+    const process = pid === undefined ? {} : { process: { pid, replace } };
     const stdin = fds.get(0);
     const stdout = fds.get(1);
     const stderr = writerOf(fds, 2);
@@ -650,6 +671,8 @@ export class Shell {
       stdin: stdin?.reader,
       ...(options.terminalInput && stdin?.tty ? { terminalInput: options.terminalInput } : {}),
       signal,
+      foreground: options.foreground,
+      ...process,
       hostRun: options.hostRun,
       fileSystem: this.fileSystem,
       mutationGuard: this.mutationGuard,
@@ -688,11 +711,13 @@ export class Shell {
     }
   }
 
-  private builtinHost(scope: Scope, bash: boolean): BuiltinHost {
+  private builtinHost(scope: Scope, bash: boolean, state: State): BuiltinHost {
     return {
       bash,
       fs: this.activeFileSystem(),
       signal: scope.signal,
+      processes: this.processes,
+      notices: state === this.state && this.interactive(scope.options),
       wait: async (work) => {
         const result = await scope.race(work);
         // A reader withdrawn by Ctrl+C reads as the end of its input.
@@ -766,27 +791,5 @@ export class Shell {
   }
 }
 
-/** dash's special builtins (a line's): their assignments stay, a failed redirect ends the shell. */
-const SPECIAL = new Set(
-  '. : break continue eval exit export local return set shift unset'.split(' '),
-);
-
 const searchOn = (path: string | undefined): Record<string, string> =>
   path === undefined ? {} : { PATH: path };
-
-const formatJob = ({
-  id,
-  status,
-  command,
-}: Pick<BackgroundJob, 'id' | 'status' | 'command'>): string => `[${id}] ${status} ${command}\n`;
-
-/** The run's own descriptors: its input and the display. */
-function rootFds(display: Display, options: RunOptions): Fds {
-  const onTerminal = options.isTTY === true;
-  const reads = options.terminalInput !== undefined;
-  return new Map([
-    ...(options.stdin ? [[0, { reader: options.stdin, tty: reads }] as const] : []),
-    [1, { writer: display.writer('stdout'), tty: onTerminal }] as const,
-    [2, { writer: display.writer('stderr'), tty: options.stderrIsTTY ?? (onTerminal || reads) }],
-  ]);
-}

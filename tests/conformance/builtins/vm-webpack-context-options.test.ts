@@ -1,5 +1,4 @@
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { NotImplementedError } from '../../../packages/io/src/errors.ts';
 import { setVmEngineOverride } from '../../../packages/runtime-js/src/builtins/vm/engine-config.ts';
 import vm from '../../../packages/runtime-js/src/builtins/vm/index.ts';
 import { ensureVmEngineReady } from '../../../packages/runtime-js/src/builtins/vm/quickjs-loader.ts';
@@ -128,6 +127,7 @@ describe('node:vm — webpack magic-comment context options', () => {
   });
 
   it('accepts Webpack 5.109.2 createContext options and enforces disabled code generation', () => {
+    setVmEngineOverride('quickjs'); // `host` shares `WebAssembly.Module.prototype` (compat)
     const unrestrictedContext = vm.createContext();
     const context = vm.createContext(undefined, {
       name: 'Webpack Magic Comment Parser',
@@ -212,19 +212,14 @@ describe('node:vm — webpack magic-comment context options', () => {
     expect(wasmGenerated).toBe(false);
   });
 
-  it('keeps the rewrite engine loud only when a disabled policy cannot be enforced', () => {
-    setVmEngineOverride('rewrite');
+  it('enforces both policies on the `host` engine', () => {
+    setVmEngineOverride('host');
 
-    expect(() => vm.createContext({}, { name: 'metadata-only' })).not.toThrow();
+    const context = vm.createContext({}, { codeGeneration: { strings: false, wasm: false } });
+    expect(() => vm.runInContext('eval("1")', context)).toThrow(EvalError);
     expect(() =>
-      vm.createContext({}, { codeGeneration: { strings: true, wasm: true } }),
-    ).not.toThrow();
-    expect(() => vm.createContext({}, { codeGeneration: { strings: false, wasm: true } })).toThrow(
-      NotImplementedError,
-    );
-    expect(() => vm.createContext({}, { codeGeneration: { strings: true, wasm: false } })).toThrow(
-      NotImplementedError,
-    );
+      vm.runInContext('new WebAssembly.Module(new Uint8Array([0, 97, 115, 109]))', context),
+    ).toThrow(WebAssembly.CompileError);
   });
 
   it('keeps the first contextification policy and ignores later options', () => {

@@ -13,15 +13,15 @@ it('npm direct HTTP carries 15 concurrent bodies, metadata and tarball with and 
 
 it('npm drains its own queue onto the new listener after losing a pending connection', async () => {
   const { files } = npmDirect();
-  // Rifty reuses a released ephemeral port immediately. Rebind while the first connect is pending.
+  // Rebind the port while the first connect is pending. By number: `listen(0)` draws another (ADR-0671).
   const code = `
     const http = require('node:http');
     const { Agent } = require('@npmcli/agent');
     const hits = [];
-    const open = name => http.createServer((q,r) => {
+    const open = (name, on = 0) => http.createServer((q,r) => {
       hits.push(name + q.url);
       r.end(q.url);
-    }).listen(0, '127.0.0.1');
+    }).listen(on, '127.0.0.1');
     const original = open('old');
     const port = original.address().port;
     const agent = new Agent({maxSockets:1});
@@ -39,7 +39,7 @@ it('npm drains its own queue onto the new listener after losing a pending connec
       const replies = Promise.all(['/first','/two','/three'].map(call));
       await Promise.resolve();
       original.close();
-      const replacement = open('new');
+      const replacement = open('new', port);
       try {
         console.log(replacement.address().port === port, (await replies).join(','), hits.join(','),
           agent.totalSocketCount, Object.values(agent.requests).flat().length,

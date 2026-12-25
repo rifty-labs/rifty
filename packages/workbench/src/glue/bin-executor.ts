@@ -1,4 +1,5 @@
 /** Type contracts shared by the owner-child bin executor and preview hooks. */
+import type { SignalName } from '@riftydev/io';
 import type { CommandContext } from '@riftydev/shell';
 import type { ForegroundChildHandle, ForegroundListeningControl } from './run-foreground-child.ts';
 
@@ -24,6 +25,7 @@ export interface BinWorkerHandle {
   send?(message: unknown): unknown;
   resize(cols: number, rows: number): unknown;
   kill(signal?: string): unknown;
+  signalTree(signal: SignalName): unknown;
 }
 
 /** Spawn request: the executor builds this; the host maps it to a Worker spec. */

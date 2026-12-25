@@ -57,6 +57,7 @@ export interface SandboxProject {
 interface ProjectOwner {
   readonly registryUrl?: string;
   readonly npmImageUrl?: string;
+  readonly npmFallback?: { readonly registry: string | null };
   readonly registryOrigin?: string;
   current(): ToolchainRuntimeController;
   mutate<T>(operation: () => Promise<T>): Promise<T>;
@@ -88,7 +89,7 @@ export function createSandboxProject(
 ): SandboxProject {
   const project = validateProjectOptions(input);
   const login =
-    owner.npmImageUrl === undefined
+    owner.npmImageUrl === undefined || owner.npmFallback !== undefined
       ? RIFTY_LOGIN_ENV
       : {
           ...RIFTY_LOGIN_ENV,

@@ -14,13 +14,16 @@ import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { NotImplementedError } from '@riftydev/io';
-import { afterEach, describe, expect, it } from 'vitest';
-import { dropPorts } from '../cross-realm/port-claim.ts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { openProgramNet } from '../builtins.ts';
+import net from '../net.ts';
 import { dispatchToPort, listPorts, unregisterPort } from '../registry.ts';
 import { BridgedWebSocket } from '../ws/bridge.ts';
 import { portChannelNameForPort } from '../ws/channel.ts';
 import httpDefault from './index.ts';
-import type { ServerResponse } from './response.ts';
+import type { ServerResponse } from './node-messages.ts';
+import type { IncomingMessageFromFetch } from './request.ts';
+import type { ServerSocket } from './server-socket.ts';
 import { createServer } from './server.ts';
 
 const requireFromHere = createRequire(import.meta.url);
@@ -214,8 +217,30 @@ describe('createServer — options plus request listener', () => {
     s.close();
   });
 
-  it('throws NotImplementedError for non-empty ServerOptions instead of silently ignoring them', () => {
-    expect(() => createServer({ keepAliveTimeout: 1234 }, () => {})).toThrow(NotImplementedError);
+  it.each(['shouldUpgradeCallback', 'optimizeEmptyRequests'])(
+    'throws by name for %s, whose effect is not delivered',
+    (name) => {
+      const value = name === 'optimizeEmptyRequests' ? true : () => true;
+      expect(() => createServer({ [name]: value })).toThrow(
+        new NotImplementedError(`http.createServer.options.${name}`),
+      );
+    },
+  );
+
+  it.each(['pauseOnConnect', 'blockList'])('net.createServer throws by name for %s', (name) => {
+    expect(() => net.createServer({ [name]: true })).toThrow(`net.createServer.options.${name}`);
+  });
+
+  it.each([
+    [{ path: '/tmp/s' }, 'path'],
+    ['/tmp/s', 'path'],
+    [{ fd: 3 }, 'fd'],
+  ])('listen(%j) throws by name', (target, name) => {
+    expect(() => createServer().listen(target as never)).toThrow(`net.Server.listen.${name}`);
+  });
+
+  it('refuses a socket the program supplies: there is no HTTP parser for it', () => {
+    expect(() => createServer().emit('connection', {})).toThrow('http.Server.connection');
   });
 });
 
@@ -232,6 +257,22 @@ describe('createServer — options plus request listener', () => {
  * proving the `emit('request')` path for the no-arg-constructor Effect form
  * with NONE of the streaming gaps (drain/pipe) in play.
  */
+describe('HttpServer — raw bytes in the middle of a response', () => {
+  const raw = 'HTTP/1.1 408 Request Timeout\r\n\r\n';
+
+  it('break it at its client, as a parser does, and the connection closes', async () => {
+    const server = createServer((_req, res) => {
+      res.write('x');
+      setTimeout(() => res.socket?.emit('error', new Error('broken')), 0);
+    }).listen(0);
+    server.on('clientError', (_err, socket) => (socket as ServerSocket).write(raw));
+    const { port } = server.address() as { port: number };
+    const response = await dispatchToPort(port, new Request(`http://localhost:${port}/`));
+    await expect(response.text()).rejects.toMatchObject({ code: 'HPE_INVALID_CHUNK_SIZE' });
+    await new Promise((resolve) => server.close(resolve));
+  });
+});
+
 describe('HttpServer — no-handler createServer + on(request) buffered (P3 first-light)', () => {
   it('no-handler createServer + on(request) buffered end(body) dispatches 200 JSON', async () => {
     const port = 4100;
@@ -438,6 +479,28 @@ describe('HttpServer — WebSocket upgrade bridge', () => {
     httpServer.close();
   });
 
+  it('counts an upgraded connection and lets a response refuse the upgrade (@fastify/websocket)', async () => {
+    const server = createServer();
+    const heads: unknown[] = [];
+    server.on('upgrade', (req, socket) => {
+      const res = new httpDefault.ServerResponse(req as never);
+      res.assignSocket(socket as never);
+      server.getConnections((_error, count) => heads.push(count));
+      res.on('finish', () => heads.push('finish', res.socket === (socket as unknown)));
+      res.writeHead(404).end('no route');
+    });
+    await listenOn(server, 4118);
+    const ws = new BridgedWebSocket('ws://localhost:4118/none');
+    const { code } = await new Promise<CloseEvent>((resolve) =>
+      ws.addEventListener('close', (event) => resolve(event as CloseEvent), { once: true }),
+    );
+    expect(code).toBe(1006);
+    expect(heads).toEqual([1, 'finish', true]);
+    server.getConnections((_error, count) => heads.push(count));
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    expect(heads.at(-1)).toBe(0);
+  });
+
   it('lets the real ws server choose the accepted subprotocol', async () => {
     const { WebSocketServer } = requireFromHere('ws') as {
       WebSocketServer: RealWsServerCtor;
@@ -471,29 +534,25 @@ describe('HttpServer — WebSocket upgrade bridge', () => {
     httpServer.close();
   });
 
-  it('a killed program loses its port and its sockets, and hears neither', async () => {
+  it('an ended program accepts no WebSocket; one it left open is told', async () => {
     const { WebSocketServer } = requireFromHere('ws') as { WebSocketServer: RealWsServerCtor };
     const port = 4121;
+    const program = openProgramNet();
     const server = createServer();
-    const wss = new WebSocketServer({ server, path: '/ws' });
-    const heard: string[] = [];
-    server.on('close', () => heard.push('server'));
-    wss.on('connection', (socket) => socket.on('close', () => heard.push('socket')));
+    let accepted = 0;
+    new WebSocketServer({ server, path: '/ws' }).on('connection', () => accepted++);
     await listenOn(server, port);
-    const client = new BridgedWebSocket(`ws://localhost:${port}/ws`);
-    await new Promise((open) => client.addEventListener('open', open, { once: true }));
+    const open = new BridgedWebSocket(`ws://localhost:${port}/ws`);
+    await new Promise((up) => open.addEventListener('open', up, { once: true }));
 
-    const closed = new Promise<number>((resolve) =>
-      client.addEventListener('close', (event) => resolve((event as CloseEvent).code)),
+    expect(program.end()).toBe(true);
+    const late = new BridgedWebSocket(`ws://localhost:${port}/ws`);
+    const code = await new Promise<number>((resolve) =>
+      late.addEventListener('close', (event) => resolve((event as CloseEvent).code)),
     );
-    dropPorts();
-
-    expect(await closed).toBe(1006);
-    expect(listPorts()).toEqual([]);
-    expect(heard).toEqual([]);
-    const next = createServer();
-    await listenOn(next, port);
-    next.close();
+    expect(code).toBe(1006);
+    expect(accepted).toBe(1);
+    open.close();
   });
 
   it('accepts wss bridge opens as encrypted upgrade sockets', async () => {
@@ -764,3 +823,235 @@ async function waitFor(predicate: () => boolean): Promise<void> {
   }
   throw new Error('timed out waiting for condition');
 }
+
+describe('server.close() — waits for the answer, not for its reader', () => {
+  const PART = new Uint8Array(65_536);
+  const serve = async (
+    answer: (res: ServerResponse) => void,
+  ): Promise<{ response: Response; closed: () => boolean }> => {
+    const server = createServer((_req, res) => answer(res)).listen(0);
+    const { port } = server.address() as { port: number };
+    const response = await dispatchToPort(port, new Request(`http://localhost:${port}/`));
+    let closed = false;
+    server.close(() => {
+      closed = true;
+    });
+    return { response, closed: () => closed };
+  };
+  const parts = async (res: ServerResponse): Promise<void> => {
+    for (let i = 0; i < 16; i++)
+      if (!res.write(PART))
+        await new Promise<void>((resolve) => res.once('drain', () => resolve()));
+    res.end();
+  };
+
+  it('a reader that takes parts in time holds it to the last one, and gets them all', async () => {
+    const { response, closed } = await serve((res) => void parts(res));
+    const reader = response.body!.getReader();
+    let bytes = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (bytes < PART.length * 8) expect(closed()).toBe(false);
+      bytes += value.byteLength;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    expect(bytes).toBe(PART.length * 16);
+    await vi.waitFor(() => expect(closed()).toBe(true));
+  });
+
+  it('a slow reader that takes parts for longer than the limit holds it to the last one', async () => {
+    const { response, closed } = await serve((res) => {
+      for (let i = 0; i < 10; i++) res.write(PART);
+      res.once('drain', () => res.end('tail'));
+    });
+    const reader = response.body!.getReader();
+    let bytes = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes < PART.length * 9) expect(closed()).toBe(false);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+    expect(bytes).toBe(PART.length * 10 + 4);
+    await vi.waitFor(() => expect(closed()).toBe(true));
+  });
+
+  it('a reader that comes after close() finished gets all of it', async () => {
+    const { response, closed } = await serve((res) => res.end(new Uint8Array(PART.length * 16)));
+    await vi.waitFor(() => expect(closed()).toBe(true));
+    expect((await response.arrayBuffer()).byteLength).toBe(PART.length * 16);
+  });
+
+  it('a reader that stayed away holds it no longer, and still gets all of it', async () => {
+    const { response, closed } = await serve((res) => void parts(res));
+    await vi.waitFor(() => expect(closed()).toBe(true), 5_000);
+    expect((await response.arrayBuffer()).byteLength).toBe(PART.length * 16);
+  });
+});
+
+describe('a Content-Length reached without end()', () => {
+  it("ends the body, and the client that left with it does not cut the program's end()", async () => {
+    const events: string[] = [];
+    const server = createServer((_req, res) => {
+      for (const event of ['finish', 'close']) res.on(event, () => events.push(event));
+      res.setHeader('Content-Length', 5);
+      res.write('whole');
+      // On its way as the client leaves. One 5 ms later is cut: parity `http/server-whole-reply-unended`.
+      client.signal.addEventListener('abort', () => setImmediate(() => res.end()));
+    }).listen(0);
+    const { port } = server.address() as { port: number };
+    const client = new AbortController();
+    const request = new Request(`http://localhost:${port}/`, { signal: client.signal });
+    expect(await (await dispatchToPort(port, request)).text()).toBe('whole');
+    client.abort();
+    await vi.waitFor(() => expect(events).toEqual(['finish', 'close']));
+    await new Promise((resolve) => server.close(resolve));
+  });
+
+  it("does so after 'drain' when the body fills the queue", async () => {
+    const events: string[] = [];
+    const server = createServer((_req, res) => {
+      res.setHeader('Content-Length', 200_000);
+      expect(res.write(new Uint8Array(200_000), () => events.push('written'))).toBe(false);
+      res.on('drain', () => events.push('drain'));
+    }).listen(0);
+    const { port } = server.address() as { port: number };
+    const response = await dispatchToPort(port, new Request(`http://localhost:${port}/`));
+    expect((await response.arrayBuffer()).byteLength).toBe(200_000);
+    expect(events).toEqual(['drain', 'written']);
+    await new Promise((resolve) => server.close(resolve));
+  });
+});
+
+it.each([
+  ['Content-Length', '200 OK\r\nContent-Length: 13', ['abc\r\n0\r\n\r\n', 'xyz']],
+  ['no framing', '200 OK', ['abc\r\n0\r\n\r\n', 'xyz']],
+  [
+    'a chunk',
+    '200 OK\r\nTransfer-Encoding: chunked',
+    ['d\r\nabc\r\n0\r\n\r\n', 'xyz\r\n0\r\n\r\n'],
+  ],
+  ['another coding', '200 OK\r\nTransfer-Encoding: foo:chunked', ['0\r\n\r\n', 'tail']],
+])('a raw reply of net.Server is whole by its end alone: %s', async (_name, head, writes) => {
+  const server = net.createServer((socket) => {
+    socket.once('data', async () => {
+      socket.write(`HTTP/1.1 ${head}\r\n\r\n`);
+      for (const bytes of writes) {
+        socket.write(bytes);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+      socket.end();
+    });
+  });
+  server.listen(0);
+  const { port } = server.address() as { port: number };
+  const response = await dispatchToPort(port, new Request(`http://localhost:${port}/`));
+  expect(await response.text()).toBe(writes.join(''));
+  await new Promise((resolve) => server.close(resolve));
+});
+
+it.each(['Content-Length: 2', 'Transfer-Encoding: x'])(
+  "a raw server hears its client leave after its own 'finish' (%s)",
+  async (framing) => {
+    const events: string[] = [];
+    const server = net.createServer((socket) => {
+      for (const event of ['finish', 'end', 'close']) socket.on(event, () => events.push(event));
+      socket.once('data', () => socket.end(`HTTP/1.1 200 OK\r\n${framing}\r\n\r\nok`));
+    });
+    server.listen(0);
+    const { port } = server.address() as { port: number };
+    const response = await dispatchToPort(port, new Request(`http://localhost:${port}/`));
+    expect(await response.text()).toBe('ok');
+    await vi.waitFor(() => expect(events).toEqual(['finish', 'end', 'close']));
+    await new Promise((resolve) => server.close(resolve));
+  },
+);
+
+it('a raw server hears an upload as it arrives', async () => {
+  let read = '';
+  const server = net.createServer((socket) => {
+    socket.on('data', (chunk) => {
+      read += String(chunk);
+      if (read.endsWith('last')) socket.end('HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok');
+    });
+  });
+  server.listen(0);
+  const { port } = server.address() as { port: number };
+  const req = httpDefault.request({ port, host: '127.0.0.1', method: 'POST', agent: false });
+  const answered = new Promise((resolve) => req.on('response', resolve));
+  req.write('first');
+  await vi.waitFor(() => expect(read).toMatch(/first$/));
+  req.end('last');
+  ((await answered) as IncomingMessageFromFetch).resume();
+  await new Promise((resolve) => server.close(resolve));
+});
+
+it.each([
+  { by: 'end()', whole: (res: ServerResponse) => res.end('whole'), heard: [] },
+  {
+    by: 'its Content-Length',
+    whole: (res: ServerResponse) => res.writeHead(200, { 'Content-Length': 5 }).write('whole'),
+    heard: ['aborted', 'ECONNRESET', 'complete false'],
+  },
+])('an upload its client left at an answer whole by $by is cut', async ({ whole, heard }) => {
+  const events: string[] = [];
+  const server = createServer((req, res) => {
+    req.on('data', () => {});
+    for (const event of ['aborted', 'end']) req.on(event, () => events.push(event));
+    req.on('error', (error) => events.push(String((error as NodeJS.ErrnoException).code)));
+    req.on('close', () => events.push(`complete ${req.complete}`));
+    whole(res);
+  }).listen(0);
+  const { port } = server.address() as { port: number };
+  const req = httpDefault.request({ port, host: '127.0.0.1', method: 'POST', agent: false });
+  const left = new Promise((resolve) => req.on('close', resolve));
+  req.on('response', (res) => (res as IncomingMessageFromFetch).resume());
+  req.on('error', () => {});
+  req.write('part');
+  await left;
+  await new Promise((resolve) => server.close(resolve));
+  await vi.waitFor(() => expect(events).toEqual(heard));
+});
+
+it.each(['part', ''])(
+  'an upload whole by its Content-Length ends for the server before end(): "%s"',
+  async (body) => {
+    const ended = vi.fn();
+    const server = createServer((req, res) => {
+      req.on('end', () => ended(req.complete)).resume();
+      res.end('ok');
+    }).listen(0);
+    const { port } = server.address() as { port: number };
+    const headers = { 'Content-Length': body.length };
+    const options = { port, host: '127.0.0.1', method: 'POST', agent: false as const, headers };
+    const req = httpDefault.request(options);
+    req.on('response', (res) => {
+      (res as IncomingMessageFromFetch).on('end', () => req.end()).resume();
+    });
+    if (body) req.write(body);
+    else req.flushHeaders();
+    await vi.waitFor(() => expect(ended).toHaveBeenCalledWith(true));
+    await new Promise((resolve) => server.close(resolve));
+  },
+);
+
+it.each([200, 404])(
+  'HEAD %i without a length: its client leaves a pooled connection',
+  async (status) => {
+    const events: string[] = [];
+    const server = createServer((_req, res) => {
+      res.on('close', () => events.push('close'));
+      res.writeHead(status);
+      res.flushHeaders();
+    }).listen(0);
+    const { port } = server.address() as { port: number };
+    const agent = new httpDefault.Agent({ keepAlive: true });
+    httpDefault
+      .request({ port, host: '127.0.0.1', method: 'HEAD', agent }, (res) => res.resume())
+      .end();
+    await vi.waitFor(() => expect(events).toEqual(['close']));
+    await new Promise((resolve) => server.close(resolve));
+  },
+);

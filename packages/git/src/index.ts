@@ -1,22 +1,48 @@
+export { configBoolean } from './config-text.ts';
 export { getGitCorsProxyUrl } from './cors-proxy.ts';
 export {
   assertCorsReachable,
   assertSupportedTransport,
+  AuthenticationFailedError,
   BranchExistsError,
   BranchNameError,
   BranchRefusal,
+  TagRefusal,
   CallerDirectoryError,
   CheckoutConflictError,
   FileOrRemoteBranchError,
   isGitNotFound,
   mapGitNetworkError,
+  MergeRefusedError,
+  MissingUpstreamError,
   NotCommitError,
   PathspecError,
+  PullTargetError,
+  PushRefusal,
+  PushStopped,
   RemoteBranchAmbiguityError,
+  RemoteError,
+  SeveralValuesError,
   StartPointError,
   StashRefusal,
+  InTheWayError,
+  BrokenBranchError,
+  NoCommitCheckedOutError,
   UnmergedIndexError,
+  UnmergedPathsError,
+  withoutLogins,
 } from './errors.ts';
+export { FETCH_WRITES } from './fetch.ts';
+export { DateFormatError, type GitDate, parseDate } from './date.ts';
+export { IdentError, cleanIdent } from './ident.ts';
+export type {
+  CommitWords,
+  FileStat,
+  NextCommit,
+  NextCommitInput,
+  TakenFile,
+} from './commit-tree.ts';
+export { madeBut } from './commit-tree.ts';
 export { EMPTY_COMMIT_MESSAGE_ERROR, commitRefusal } from './commit-refusal.ts';
 export { type GitFs, type GitStat, vfsToGitFs } from './fs-adapter.ts';
 export { makeGit } from './git.ts';
@@ -40,6 +66,7 @@ export type {
   BranchEntry,
   BranchInput,
   BranchResult,
+  BranchUpstream,
   CheckoutResult,
   CherryPickInput,
   CloneArgs,
@@ -57,6 +84,9 @@ export type {
   MergeSummary,
   PullArgs,
   PushArgs,
+  PushChoice,
+  PushTarget,
+  PushedRef,
   RemoteEntry,
   ResetInput,
   ResetMode,
@@ -68,3 +98,4 @@ export type {
   TagInput,
   UnsupportedStatusEntry,
 } from './types.ts';
+export { EMPTY_TREE } from './merge.ts';

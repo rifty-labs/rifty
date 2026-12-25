@@ -4,7 +4,7 @@
 // T16 surfaces it in the playground (may persist via localStorage — sink stays pure).
 
 /** A kind of telemetry hit. `divergence` = behavior diverges from real Node
- * (e.g. rewrite-engine active); `not-implemented` = a NotImplementedError feature. */
+ * (e.g. vm `host` engine active); `not-implemented` = a NotImplementedError feature. */
 export type TelemetryKind = 'not-implemented' | 'divergence';
 
 /** One feature's aggregated hit count. */
@@ -19,35 +19,23 @@ interface Cell {
   count: number;
 }
 
-export interface RecordOptions {
-  /** Return `true` only the FIRST time this feature is recorded (so a caller can
-   * emit a one-time loud warning). `false` on every subsequent call. */
-  warnOnce?: boolean;
-}
-
 // Map preserves insertion order → stable tie-break for equal counts.
 const hits = new Map<string, Cell>();
-const warned = new Set<string>();
 
-function record(feature: string, kind: TelemetryKind, opts?: RecordOptions): boolean {
+function record(feature: string, kind: TelemetryKind): void {
   const cell = hits.get(feature);
   if (cell) cell.count += 1;
   else hits.set(feature, { kind, count: 1 });
-
-  if (!opts?.warnOnce) return false;
-  if (warned.has(feature)) return false;
-  warned.add(feature);
-  return true;
 }
 
 /** Record a NotImplementedError feature hit. */
-export function recordNotImplemented(feature: string, opts?: RecordOptions): boolean {
-  return record(feature, 'not-implemented', opts);
+export function recordNotImplemented(feature: string): void {
+  record(feature, 'not-implemented');
 }
 
 /** Record a behavior-divergence hit. */
-export function recordDivergence(feature: string, opts?: RecordOptions): boolean {
-  return record(feature, 'divergence', opts);
+export function recordDivergence(feature: string): void {
+  record(feature, 'divergence');
 }
 
 /** Snapshot all hits, sorted by count desc; ties broken by insertion order (stable). */
@@ -57,10 +45,9 @@ export function snapshotTelemetry(): TelemetryEntry[] {
     .sort((a, b) => b.count - a.count);
 }
 
-/** Clear all counts and the warned-set (for tests / session reset). */
+/** Clear all counts (for tests / session reset). */
 export function resetTelemetry(): void {
   hits.clear();
-  warned.clear();
 }
 
 /**

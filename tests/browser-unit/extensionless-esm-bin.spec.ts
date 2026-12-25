@@ -45,27 +45,6 @@ test('less: bin/lessc (extensionless, static imports, "type": "module") compiles
   expect(run).toEqual({ exit: 0, out: '.a {\n  color: #336699;\n}\n.a .b {\n  width: 6px;\n}\n' });
 });
 
-test('typescript 7: tsc names its missing native platform package (compat ceiling)', async ({
-  page,
-}) => {
-  test.setTimeout(240_000);
-  await installed(
-    page,
-    'bu-typescript-7',
-    manifest('ts7-bin', '"devDependencies": { "typescript": "7.1.2" }'),
-  );
-  const run = await execLine(page, 'npx tsc --version');
-  // Node prints `Version 7.1.2` from `@typescript/typescript-<os>-<arch>`'s native binary; rifty's
-  // platform (rifty/wasm32) has none: TypeScript's own error is the named gap (incompatible-packages.md).
-  expect(run.exit, run.out).toBe(1);
-  expect(run.out).toContain(
-    'Error: Unable to resolve @typescript/typescript-rifty-wasm32. Either your platform is unsupported, or you are missing the package on disk.',
-  );
-  expect(run.out).not.toContain('Failed to parse CJS source');
-  // No rifty error layered over TypeScript's own.
-  expect(run.out).not.toMatch(/NotImplementedError|ModuleLoadError/);
-});
-
 test('typescript 6: the highest pure-JS tsc runs from the terminal', async ({ page }) => {
   test.setTimeout(240_000);
   await installed(

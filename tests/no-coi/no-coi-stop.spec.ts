@@ -25,7 +25,6 @@ const programs: Readonly<Record<string, Program>> = {
   'a server in a child': {
     source: `${MADE} const child = require('node:child_process').spawn('node', ['-e', ${JSON.stringify(SERVE)}]);
 child.stdout.on('data', (d) => process.stdout.write(d));`,
-    replaced: true,
   },
   'a timer, no exit event': {
     source: `${MADE} process.on('exit', () => console.log('exit')); setInterval(() => {}, 1000); console.log('up');`,
@@ -38,6 +37,10 @@ child.stdout.on('data', (d) => process.stdout.write(d));`,
   'a listener that closes the server': {
     source: `${MADE} const server = require('node:http').createServer().listen(4581, () => console.log('up'));
 process.on('SIGINT', (...args) => { console.log(...args); server.close(() => console.log('closed')); });`,
+  },
+  'a listener that saves a file, then exits': {
+    source: `process.on('SIGINT', async () => { await require('node:fs/promises').writeFile('made.txt', 'by the listener'); console.log('saved'); process.exit(); });
+setInterval(() => {}, 1000); console.log('up');`,
   },
   'a listener that ignores it': {
     source: `${MADE} process.on('SIGINT', () => console.log('no')); setInterval(() => {}, 1000); console.log('up');`,
@@ -202,6 +205,19 @@ test("no-COI Stop: the page's own server outlives a command and holds none", asy
       'ask.cjs',
       `require('node:http').get('http://127.0.0.1:4582', (r) => r.pipe(process.stdout)).on('error', (e) => console.log(e.code));`,
     );
+    // Ends while its port is still being bound, and with a request open.
+    await project.fs.writeFile(
+      'early.cjs',
+      `require('node:http').createServer(() => {}).listen(4583); process.exit(6);`,
+    );
+    await project.fs.writeFile(
+      'again.cjs',
+      `const s = require('node:http').createServer().listen(4583, () => { console.log('up'); s.close(); });`,
+    );
+    await project.fs.writeFile(
+      'answering.cjs',
+      `const http = process.getBuiltinModule('http'); http.createServer(() => process.exit(4)).listen(4583, () => http.get('http://127.0.0.1:4583').on('error', () => {}));`,
+    );
     await sandbox.runtime.eval(
       `require('node:http').createServer((q, s) => s.end('the page')).listen(4582)`,
     );
@@ -210,13 +226,23 @@ test("no-COI Stop: the page's own server outlives a command and holds none", asy
       if (stop) run.onOutput(() => void run.stop());
       const late = new Promise<string>((done) => setTimeout(() => done('held'), 8_000));
       const end = await Promise.race([run.completion, late]);
-      return typeof end === 'string' ? end : [end.exitCode, end.worker, end.stdout];
+      return typeof end === 'string'
+        ? end
+        : [end.exitCode, end.worker, end.stdout, ...(end.stderr.match(/no-coi\.\w+/) ?? [])];
     };
     const ends = [
       await command('node ask.cjs'),
       await command('node exit.cjs'),
+      await command(
+        `node -e "require('node:http').createServer().listen(4581, () => process.exit(3))"`,
+      ),
       await command('node server.cjs', true),
+      await command('node early.cjs; node again.cjs'),
       await command('node ask.cjs'),
+      await command('node answering.cjs'),
+      await command('node again.cjs'),
+      // Declared: the open request could still call into the second program (Node: 'up').
+      await command('node answering.cjs; node again.cjs'),
     ];
     sandbox.dispose();
     return ends;
@@ -224,8 +250,13 @@ test("no-COI Stop: the page's own server outlives a command and holds none", asy
   expect(result).toEqual([
     [0, 'retained', 'the page'],
     [2, 'retained', ''],
+    [3, 'retained', ''],
     [130, 'retained', 'up\n'],
+    [0, 'retained', 'up\n'],
     [0, 'retained', 'the page'],
+    [4, 'replaced', ''],
+    [0, 'retained', 'up\n'],
+    [1, 'replaced', '', 'no-coi.nodeAfterLiveExit'],
   ]);
 });
 
