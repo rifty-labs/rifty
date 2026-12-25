@@ -1,9 +1,8 @@
 /** `kill` as a program, procps 4.0.4's (`xargs kill`, `env kill`, `spawn('kill')`); a line's own `kill` is job-builtins.ts. */
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
-import { bashSignal, sendSignal, takeSignal } from '../job-builtins.ts';
 import type { ShellProcesses } from '../processes.ts';
 import type { ShellCommand } from '../types.ts';
-import { getopt } from './_getopt.ts';
+import type { ProcpsParts } from './procps.ts';
 
 const TABLE = {
   short: 'l::Ls:hVq:',
@@ -12,7 +11,10 @@ const TABLE = {
 /** What rifty prints of the usage text. */
 const USAGE = '\nUsage:\n kill [options] <pid> [...]\n';
 
-export function killCmd(processes: ShellProcesses): ShellCommand {
+export function kill(
+  processes: ShellProcesses,
+  { bashSignal, getopt, sendSignal, takeSignal }: ProcpsParts,
+): ShellCommand {
   return async (argv, ctx) => {
     const fail = (message: string): number => {
       ctx.stderr.write(message);

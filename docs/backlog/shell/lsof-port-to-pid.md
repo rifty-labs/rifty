@@ -6,7 +6,7 @@ created: 2026-12-24
 why: "`lsof -ti:3000 | xargs kill` is how people and agents free a port; rifty says `lsof: command not found`"
 user_story: As an agent in a rifty project, I want `kill $(lsof -ti:3000)` to free the port, but today `lsof` does not exist.
 sources: [docs/public/compat/shell.md, docs/backlog/shell/missing-posix-builtins.md]
-code: [packages/shell/src/processes.ts, packages/shell/src/commands/pgrep.ts, packages/workbench/src/glue/shell-processes.ts]
+code: [packages/shell/src/processes.ts, packages/shell/src/commands/_pgrep.ts, packages/workbench/src/glue/shell-processes.ts]
 ---
 
 ## Context

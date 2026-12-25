@@ -3,12 +3,10 @@
  * refused by name; of the usage text only the first line is printed.
  */
 import { NotImplementedError, processName } from '@riftydev/io/internal/primitives';
-import { bashSignal, sendSignal, takeSignal } from '../job-builtins.ts';
 import type { ProcessRow, ShellProcesses } from '../processes.ts';
 import type { ShellCommand } from '../types.ts';
-import { getopt } from './_getopt.ts';
-import { PatternError, type RegexNode, parsePattern } from './_posix-regex.ts';
-import { lineMatcher } from './_regex-match.ts';
+import type { RegexNode } from './_posix-regex.ts';
+import type { ProcpsParts } from './procps.ts';
 
 const SHORT = 'cfg:G:inoO:P:s:t:u:U:xF:Lr:AhV';
 const LONG = {
@@ -59,7 +57,11 @@ const RUNS = new Set(['c', 'f', 'i', 'n', 'o', 'P', 'x', 'd', 'l', 'a', 'e', 'si
 const NAME_LIMIT = 15;
 
 /** regcomp's extended syntax: what `grep -E` reads as a plain character there is an error. */
-function parseExtended(source: string, ignoreCase: boolean): RegexNode {
+function parseExtended(
+  source: string,
+  ignoreCase: boolean,
+  { PatternError, parsePattern }: ProcpsParts,
+): RegexNode {
   const { node, warnings } = parsePattern(source, true, ignoreCase);
   if (warnings.some((text) => text.endsWith('at start of expression')))
     throw new PatternError('Invalid preceding regular expression');
@@ -77,6 +79,7 @@ function matching(
   rows: readonly ProcessRow[],
   pattern: string | undefined,
   given: ReadonlyMap<string, string>,
+  parts: ProcpsParts,
 ): ProcessRow[] {
   const parents = given.get('P')?.split(',');
   const wrong = parents?.find((word) => !/^\d+$/u.test(word));
@@ -85,10 +88,10 @@ function matching(
   if (pattern !== undefined) {
     const source = given.has('x') ? `^(${pattern})$` : pattern;
     try {
-      const matcher = lineMatcher([parseExtended(source, given.has('i'))]);
+      const matcher = parts.lineMatcher([parseExtended(source, given.has('i'), parts)]);
       test = (text) => matcher.test(text);
     } catch (error) {
-      if (error instanceof PatternError) throw new Usage(`regex error: ${error.message}`);
+      if (error instanceof parts.PatternError) throw new Usage(`regex error: ${error.message}`);
       throw error;
     }
   }
@@ -102,7 +105,12 @@ function matching(
   return found.sort((a, b) => a.pid - b.pid);
 }
 
-export function pgrepCmd(name: 'pgrep' | 'pkill', processes: ShellProcesses): ShellCommand {
+export function pgrep(
+  name: 'pgrep' | 'pkill',
+  processes: ShellProcesses,
+  parts: ProcpsParts,
+): ShellCommand {
+  const { bashSignal, getopt, sendSignal, takeSignal } = parts;
   return async (argv, ctx) => {
     const kills = name === 'pkill';
     const args = [...argv];
@@ -154,7 +162,7 @@ export function pgrepCmd(name: 'pgrep' | 'pkill', processes: ShellProcesses): Sh
     let found: ProcessRow[];
     try {
       const rows = processes.list().filter(({ pid }) => pid !== own);
-      found = matching(rows, pattern, given);
+      found = matching(rows, pattern, given, parts);
     } catch (error) {
       if (error instanceof Usage) return fail(error.message);
       throw error;

@@ -22,9 +22,8 @@ import {
 import { type CommandResolution, CommandResolver } from './command-resolver.ts';
 import { envCmd } from './commands/env.ts';
 import { findCmd } from './commands/find.ts';
-import { killCmd } from './commands/kill.ts';
 import { npx } from './commands/npx.ts';
-import { pgrepCmd } from './commands/pgrep.ts';
+import { killCmd, pgrepCmd } from './commands/procps.ts';
 import { shCmd, shFileHere } from './commands/sh.ts';
 import { timeoutCmd } from './commands/timeout.ts';
 import { xargsCmd } from './commands/xargs.ts';
