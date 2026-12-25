@@ -66,8 +66,8 @@
  * synchronous, so a file read at first use is a blocking request in each process and one more file to serve.
  * 2026-12-25, start set + runner: 1830000/612000 → 1835000/614000 (the manager's decision). Cause: PRs in
  * work together, no leak. main with #1533 1828973/611394 (queue job 160293313362); `node --import` and the
- * source-map switch +2502/+938 (1831475/612332, local packed run on that main); `console-subclass-overrides`
- * +396/+216 (at 3bd38a4bf6). Their sum, not a run: 1831871/612548.
+ * source-map switch +2842/+1065 (1831815/612459, local packed run on that main); `console-subclass-overrides`
+ * +396/+216 (at 3bd38a4bf6). Their sum, not a run: 1832211/612675.
  * Raw reports/requests: docs/backlog/toolchain-build/reference/client-bundle-budget-evidence.json.
  */
 export const CLIENT_BUNDLE_BUDGETS = {
