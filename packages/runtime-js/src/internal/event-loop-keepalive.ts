@@ -32,6 +32,7 @@ import {
   terminateFatalToParent,
   terminateNodeProcess,
 } from '../builtins/process-lifecycle-events.ts';
+import { DrainedLoop } from './drained-loop.ts';
 
 const PromiseConstructorPrimordial = Promise;
 const promiseResolvePrimordial = Promise.resolve;
@@ -44,6 +45,7 @@ interface KeepaliveState {
   /** Ticks (or a turn behind them) waiting for their hop (`holdForHop`). */
   tickHops: number;
   onHopsDone: (() => void)[];
+  loop: DrainedLoop | null;
   rejection: { reason: unknown; origin: NodeEvalTerminalOrigin } | null;
   nodeEvalLifecycle: NodeEvalLifecycleRecord | null;
   nodeEvalDrainOwner: object | null;
@@ -95,6 +97,7 @@ function createKeepaliveState(): KeepaliveState {
         refCount: 0,
         tickHops: 0,
         onHopsDone: [],
+        loop: null,
         rejection: null,
         nodeEvalLifecycle: null,
         nodeEvalDrainOwner: null,
@@ -116,6 +119,13 @@ function createKeepaliveState(): KeepaliveState {
 // `Object.defineProperty`/`bind` inside post-guest paths (a hold).
 const STATE = createKeepaliveState();
 const keepaliveState = (): KeepaliveState => STATE;
+
+/** What came to the process from outside (a signal): its loop reads it, or ends without. */
+export function readByLoop(run: () => void): void {
+  const { loop } = keepaliveState();
+  if (loop === null) run();
+  else loop.read(run);
+}
 
 /** Increment the active-handle count (timer/immediate/import scheduled). */
 export function ref(): void {
@@ -489,9 +499,11 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
       terminal = true;
       const state = keepaliveState();
       if (nodeEvalDrainLease !== null && state.nodeEvalDrainOwner !== nodeEvalDrainLease) {
+        loop.release();
         resolve();
         return;
       }
+      loop.end();
       if (state.nodeEvalDrainOwner === nodeEvalDrainLease) {
         state.nodeEvalDrainOwner = null;
       }
@@ -529,15 +541,13 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
       ]);
     };
     const held = (): boolean => keepaliveState().refCount > 0 || opts.hasRef?.() === true;
+    const loop = new DrainedLoop(initialState, held, schedule);
     const tick = (): void => {
       const state = keepaliveState();
-      if (nodeEvalDrainLease !== null && state.nodeEvalDrainOwner !== nodeEvalDrainLease) {
+      const taken = nodeEvalDrainLease !== null && state.nodeEvalDrainOwner !== nodeEvalDrainLease;
+      if (taken || opts.released?.()) {
         terminal = true;
-        resolve();
-        return;
-      }
-      if (opts.released?.()) {
-        terminal = true;
+        loop.release();
         resolve();
         return;
       }
@@ -577,12 +587,16 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
         return;
       }
       idleConfirmed = false;
-      if (held()) beforeExitDue = true;
+      if (held()) {
+        beforeExitDue = true;
+        loop.goOn();
+      }
       if (opts.entryPending?.()) start = now();
       if (capMs !== undefined && now() - start > capMs) {
         if (state.nodeEvalDrainOwner === nodeEvalDrainLease) {
           state.nodeEvalDrainOwner = null;
         }
+        loop.end();
         reject(
           new Error(
             `child realm exceeded keepalive drain cap (${capMs}ms) — suspected hang or leaked handle (${state.refCount} active ref(s))`,
