@@ -27,16 +27,39 @@ why(() => { Error.prepareStackTrace = () => 'B'; });
 console.log(new Error().stack);
 Object.freeze(Error);
 why(() => { Error.prepareStackTrace = () => 'C'; });
+class Late extends Error {}
+why(() => { Late.prepareStackTrace = () => 'D'; });
 console.log(new Error().stack);`,
       'project/comment.js':
         'Error.prepareStackTrace /* a * b */ /**/ = (_, s) => s;\nconsole.log(new Error().stack[0].getFileName() === __filename);',
+      'project/line-comment.js':
+        'Error. /* a */ // b\nprepareStackTrace // c\n = (_, s) => s;\nconsole.log(new Error().stack[0].getFileName() === __filename);',
+      // A hook hands CallSites of its own to the one before it.
+      'project/wrap.js': `const show = (e, s) => s.slice(0, 1).map((f) => [f.getFileName(), f.getScriptNameOrSourceURL(), f.getColumnNumber?.()].join()).join();
+const via = (wrap) => {
+  Error.prepareStackTrace = show;
+  const before = Error.prepareStackTrace;
+  Error.prepareStackTrace = (e, s) => before(e, s.map(wrap));
+  console.log(new Error().stack.replaceAll(__dirname, '<R>'));
+};
+async function awaits() { await 0; }
+via((f) => ({ getFileName: () => 'mapped.ts', getScriptNameOrSourceURL: () => f.getScriptNameOrSourceURL() }));
+via((f) => Object.create(f, { getFileName: { value: () => 'mapped.ts' }, getScriptNameOrSourceURL: { value: () => f.getScriptNameOrSourceURL() }, getColumnNumber: { value: () => f.getColumnNumber() } }));
+via((f) => { const own = {}; for (const k of Object.getOwnPropertyNames(Object.getPrototypeOf(f))) own[k] = /^(is|get)/.test(k) ? () => f[k]() : f[k]; own.getFileName = () => 'mapped.ts'; return own; });`,
+      'project/iterator.js': `${SITE}
+const iterator = Array.prototype[Symbol.iterator];
+Array.prototype[Symbol.iterator] = () => { throw 1; };
+const later = new Error().stack;
+Array.prototype[Symbol.iterator] = iterator;
+console.log(later[0].getFileName() === __filename);`,
       'project/read.js': `const prepareStackTrace = Error.prepareStackTrace;
 console.log(Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace').value === prepareStackTrace);`,
       'project/accessor.js': `let seen = 0;
 Object.defineProperty(Error, 'prepareStackTrace', { configurable: true, get: () => undefined, set: () => { seen++; } });
 require('./assigns.js');
 console.log(seen);`,
-      'project/assigns.js': 'Error.prepareStackTrace = 1;',
+      // The `await`: its columns are the loader's to give back, by the same slot.
+      'project/assigns.js': 'async function later() { await 0; }\nError.prepareStackTrace = 1;',
       'project/instances.mjs': `import { registerHooks } from 'node:module';
 registerHooks({ resolve: (s, c, next) => next(s, c) });
 Error.prepareStackTrace = (_, sites) => sites;
@@ -51,10 +74,10 @@ a.where(); b.where();`,
   cwd: '/project',
   code: `${RUN_NODE}
 (async () => {
-  for (const file of ['site.js', 'freeze.js', 'comment.js', 'read.js', 'accessor.js', 'instances.mjs']) await run([file]);
+  for (const file of ['site.js', 'freeze.js', 'comment.js', 'line-comment.js', 'wrap.js', 'iterator.js', 'read.js', 'accessor.js', 'instances.mjs']) await run([file]);
   await run(['-e', ${JSON.stringify(`\n${SITE} console.log(site.getFileName(), site.isEval(), site.getEvalOrigin(), site.getFunctionName(), String(site));`)}]);
 })();
 `,
   kind: 'child-worker',
-  expectedPhysicalWorkers: 7,
+  expectedPhysicalWorkers: 10,
 } satisfies ParityCase;

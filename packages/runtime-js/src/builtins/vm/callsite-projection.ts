@@ -1,8 +1,9 @@
 /**
- * ADR-0450 CallSite projection: a CallSite whose `sourceURL` is an offset
- * identity (`rifty-vm://<line>/<column>/<file>[/<own name>][#<context script>]`) is handed out as a
- * Proxy with Node's positions; one of a loaded module gets its file and columns itself. The realm stack hook owner applies it
- * (`internal/error-stack-hook.ts`), `script-offsets.ts` mints the identities.
+ * ADR-0450 CallSite projection: a CallSite whose `sourceURL` is an offset identity
+ * (`rifty-vm://<line>/<column>/<file>[/<own name>][#<context script>]`) is handed out as a Proxy with
+ * Node's positions. One of a loaded module (ADR-0638) gets methods of its own that give the module's
+ * file and columns. The realm stack hook owner applies both (`internal/error-stack-hook.ts`),
+ * `script-offsets.ts` mints the identities.
  */
 import { runtimeProxy } from '../../internal/proxy-identity.ts';
 
@@ -57,6 +58,8 @@ const FunctionPrototypeBind = Function.prototype.bind;
 const ReflectGet = Reflect.get;
 const ReflectDefineProperty = Reflect.defineProperty;
 const ReflectOwnKeys = Reflect.ownKeys;
+const ReflectGetPrototypeOf = Reflect.getPrototypeOf;
+const ReflectGetOwnPropertyDescriptor = Reflect.getOwnPropertyDescriptor;
 const ArrayIsArray = Array.isArray;
 const StringCtor = String;
 const NumberCtor = Number;
@@ -108,14 +111,19 @@ export function sourceColumn(shifts: ColumnShifts, line: number, column: number)
  * `structuredClone` still take it, and what a program puts on it stays.
  */
 function defineMethods(site: CallSiteLike, methods: Partial<CallSiteLike>): void {
-  for (const key of ReflectOwnKeys(methods))
-    ReflectDefineProperty(site, key, {
-      __proto__: null,
-      value: methods[key as keyof CallSiteLike],
-      writable: true,
-      enumerable: false,
-      configurable: true,
-    } as PropertyDescriptor);
+  const keys = ReflectOwnKeys(methods);
+  for (let index = 0; index < keys.length; index++)
+    ReflectDefineProperty(
+      site,
+      keys[index] as PropertyKey,
+      {
+        __proto__: null,
+        value: methods[keys[index] as keyof CallSiteLike],
+        writable: true,
+        enumerable: false,
+        configurable: true,
+      } as PropertyDescriptor,
+    );
 }
 
 function shiftColumns(site: CallSiteLike, columnOf: SourceColumn, url: string): void {
@@ -218,8 +226,14 @@ function projectCallSite(
     apply(WeakSetPrototypeHas, projectedSites, [site])
   )
     return site;
+  // V8 locks its prototype's methods: a wrapper a hook hands to the one before it is the hook's own.
+  const prototype = ReflectGetPrototypeOf(site);
+  if (
+    prototype === null ||
+    ReflectGetOwnPropertyDescriptor(prototype, 'getFileName')?.configurable !== false
+  )
+    return site;
   const callSite = site as CallSiteLike;
-  if (typeof callSite.getScriptNameOrSourceURL !== 'function') return site;
   const url = callSite.getScriptNameOrSourceURL();
   const identity = parseIdentity(url);
   const columnOf = shifted && (apply(MapPrototypeGet, shifted, [url]) as SourceColumn | undefined);
@@ -232,8 +246,9 @@ function projectCallSite(
   if (file !== undefined) nameModule(callSite, file, url as string);
   let projected = callSite;
   if (evaluated) projected = runtimeProxy(callSite, evaluatedHandler);
-  if (identity !== undefined)
-    projected = runtimeProxy(callSite, projectionHandler(identity, file !== undefined));
+  // A module's identity has no offsets, only a name `sourceURL` could not hold.
+  if (identity !== undefined && file === undefined)
+    projected = runtimeProxy(callSite, projectionHandler(identity));
   apply(WeakSetPrototypeAdd, projectedSites, [projected]);
   return projected;
 }
@@ -258,7 +273,7 @@ const evaluatedHandler: ProxyHandler<CallSiteLike> = {
   },
 };
 
-function projectionHandler(identity: ScriptIdentity, module: boolean): ProxyHandler<CallSiteLike> {
+function projectionHandler(identity: ScriptIdentity): ProxyHandler<CallSiteLike> {
   return {
     get(target, key) {
       switch (key) {
@@ -284,7 +299,7 @@ function projectionHandler(identity: ScriptIdentity, module: boolean): ProxyHand
           if (identity.context) return () => identity.name;
           break;
         case 'getEvalOrigin':
-          return () => (identity.context || module ? undefined : identity.filename);
+          return () => (identity.context ? undefined : identity.filename);
         case 'isEval':
           if (identity.context) return () => false;
           break;

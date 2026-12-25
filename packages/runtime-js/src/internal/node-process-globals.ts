@@ -91,7 +91,7 @@ export function captureNodeProcessGlobals(
   const errorExtensible = reflectIsExtensiblePrimordial(ErrorPrimordial);
   return () => {
     let unrestored: string | null = null;
-    restoreHook();
+    const hookLost = !restoreHook();
     const errors = restoreErrors();
     const identity = restoreIdentity?.();
     const retire =
@@ -99,7 +99,13 @@ export function captureNodeProcessGlobals(
       identity?.identityLost === true ||
       (errorExtensible && !reflectIsExtensiblePrimordial(ErrorPrimordial)) ||
       (identity?.retire ? 'after-flush' : false);
-    const lostValue = errors.lostValue ?? identity?.lostValue ?? null;
+    const lostValue =
+      errors.lostValue ??
+      (hookLost
+        ? 'Error.prepareStackTrace changed and made read-only and non-configurable'
+        : null) ??
+      identity?.lostValue ??
+      null;
     for (const [key, descriptor] of prior) {
       const restored =
         descriptor === undefined
@@ -204,7 +210,10 @@ function captureSlots(target: object, name: string, selected?: readonly string[]
       identityLost = true;
       const after = descriptorOf(target, key);
       // A sealed `Error` keeps the hook's accessor; `captureStackHook` gave its value back.
-      if (!sameValue(after, descriptor) && !isStackProjectionOf(after, descriptor?.value))
+      if (
+        !sameValue(after, descriptor) &&
+        !(key === 'prepareStackTrace' && isStackProjectionOf(after, descriptor?.value))
+      )
         lostValue ??= lostValueCase(name, String(key), descriptor, after);
     }
     return { retire, lostValue, identityLost };
