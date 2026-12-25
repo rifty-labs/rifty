@@ -146,22 +146,26 @@ describe('event-loop keepalive', () => {
     await expect(p).resolves.toBeUndefined();
   });
 
-  it("a kernel child's drain hook keeps the 30 s cap", async () => {
-    vi.stubGlobal('self', new EventTarget());
-    installEventLoopKeepalive();
-    ref();
-    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
-    try {
-      const drained = getKernelDrainHook()?.({} as WorkerSpawnSpec);
-      clock.mockReturnValue(30_001);
-      await expect(drained).rejects.toThrow('drain cap (30000ms)');
-    } finally {
-      clock.mockRestore();
-      vi.unstubAllGlobals();
-      setKernelDrainHook(null);
-      setKernelFatalStatusHook(null);
-    }
-  });
+  it(
+    "a kernel child's drain hook ends an undrained loop at 30 s",
+    { timeout: 60_000 },
+    async () => {
+      vi.stubGlobal('self', new EventTarget());
+      installEventLoopKeepalive();
+      ref();
+      const start = performance.now();
+      try {
+        await expect(getKernelDrainHook()?.({} as WorkerSpawnSpec)).rejects.toThrow(
+          'drain cap (30000ms)',
+        );
+        expect(performance.now() - start).toBeGreaterThanOrEqual(30_000);
+      } finally {
+        vi.unstubAllGlobals();
+        setKernelDrainHook(null);
+        setKernelFatalStatusHook(null);
+      }
+    },
+  );
 
   // ADR-0445 rule 7 (was: resolves on the first tick): a Chromium
   // `unhandledrejection` task may sit behind the first zero-ref sample.

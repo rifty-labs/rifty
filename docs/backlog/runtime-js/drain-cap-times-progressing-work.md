@@ -23,12 +23,10 @@ for a `serve:false` child, with the drain hook `installEventLoopKeepalive()` reg
 stderr `child realm exceeded keepalive drain cap (30000ms) … (1 active ref(s))`, timer not fired.
 Live Node `node -e "setTimeout(…, 45000)"`: fires at 45 043 ms, exit 0.
 
-Who runs under the 30 s cap (`CHILD_DRAIN_CAP_MS`), code reading:
-- a node-entry `program` launch with `nodeServe:false` (`node-entry-main.ts`): the owner's non-serve node
-  executor (`owner-child-node-executor.ts`);
-- any `serve:false` kernel child of `kernel-worker-entry.ts` (the drain hook of `installEventLoopKeepalive()`).
-
-Nobody else has one: `awaitDrain` waits for the loop.
+Who runs under the 30 s cap (`CHILD_DRAIN_CAP_MS`), code reading 2026-12-25: a `serve:false` kernel child
+of `kernel-worker-entry.ts` (the drain hook of `installEventLoopKeepalive()`). No Node program of the
+Workbench or the SDK is started so: the owner's executors, `spawn`, `fork`, `execSync` and threads pass
+`serve: true`. Left: a host's own `spawnWorker` and the WASI process handle (`runtime-wasi/src/process-handle.ts`).
 
 A rule derived in the parity-runner diagnosis (PR #502,
 not adopted): the cap fires only on a stuck loop. That means refs > 0, nothing self-ending pending
@@ -40,7 +38,7 @@ measures from the last progress.
 Open: whether to change the cap's meaning, keep it and correct the compat wording, or raise it.
 ADR-0152 §4's call, not this item's.
 
-Owner: runtime-js (keepalive). Trigger: a user program killed at the cap while working, or the
+Owner: runtime-js (keepalive). Trigger: a host's child killed at the cap while working, or the
 next ADR-0152 revision.
 
 ## Challenge

@@ -25,6 +25,8 @@ const files = {
   'jump.cjs': works('jump', 1_000, true),
   'node_modules/tool/cli.cjs': `#!/usr/bin/env node\n${works('tool', 1_000, true)}`,
   'node_modules/.bin/tool': `#!/usr/bin/env node\nimport('../tool/cli.cjs');\n`,
+  'node_modules/slow/cli.cjs': `#!/usr/bin/env node\n${works('slow', 35_000)}`,
+  'node_modules/.bin/slow': `#!/usr/bin/env node\nimport('../slow/cli.cjs');\n`,
 };
 
 /** `[status, stdout, the file]` of each on live Node. */
@@ -48,12 +50,13 @@ async function onNode(): Promise<unknown> {
       const status = await new Promise((done) => child.on('close', done));
       return [status, out, await readFile(join(cwd, made), 'utf8')];
     };
-    const [long, jump, bin] = await Promise.all([
+    const [long, jump, tool, slow] = await Promise.all([
       run('long.cjs', 'long.txt'),
       run('jump.cjs', 'jump.txt'),
       run('node_modules/tool/cli.cjs', 'tool.txt'),
+      run('node_modules/slow/cli.cjs', 'slow.txt'),
     ]);
-    return { long, jump, bin };
+    return { long, jump, tool, slow };
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
@@ -87,33 +90,37 @@ test('a program ends when its work does: 35 s of it, and a clock 700 s later', a
           sandbox.dispose();
           return [end.exitCode ?? end.error?.message, end.stdout, file];
         };
-        const bin = async () => {
+        const bin = async (name: string) => {
           const { sandbox, project } = await open();
           let out = '';
           sandbox.runtime.on((event: { type: string; chunk?: string }) => {
             if (event.type === 'stdout') out += event.chunk;
           });
           const status = await sandbox.toolchain
-            .runBin({ cwd: '/app', binPath: '/app/node_modules/.bin/tool', args: [] })
+            .runBin({ cwd: '/app', binPath: `/app/node_modules/.bin/${name}`, args: [] })
             .then(
               (end: { exitCode: number }) => end.exitCode,
               (error: Error) => error.message,
             );
-          const file = await project.fs.readFile('tool.txt', 'utf8').catch((e: Error) => e.message);
+          const file = await project.fs
+            .readFile(`${name}.txt`, 'utf8')
+            .catch((e: Error) => e.message);
           sandbox.dispose();
           return [status, out, file];
         };
-        // The long one is not waited for alone.
-        const [long, jump, tool] = await Promise.all([
+        // The long ones are not waited for alone.
+        const [long, jump, tool, slow] = await Promise.all([
           command('node long.cjs', 'long.txt'),
           command('node jump.cjs', 'jump.txt'),
-          bin(),
+          bin('tool'),
+          bin('slow'),
         ]);
-        return { long, jump, bin: tool };
+        return { long, jump, tool, slow };
       },
       { root, files },
     ),
   ]);
   expect(rifty).toEqual(node);
   expect(rifty.long).toEqual([0, 'long done true\n', 'made by long']);
+  expect(rifty.slow).toEqual([0, 'slow done true\n', 'made by slow']);
 });

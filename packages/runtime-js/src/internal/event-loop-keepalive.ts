@@ -6,11 +6,9 @@
  * reaping, so a child exits on "loop empty" like Node, not at top-level resolve.
  *
  * Loud-fail (no silent stub): a recorded `unhandledrejection` rejects the drain
- * (→ stderr + exit 1: the process's fatal terminal, else the kernel's); a
- * never-draining loop rejects with a self-explanatory cap error rather than
- * hanging the worker forever. The cap is a SAFETY-NET, not a faithfulness
- * feature (Node has no cap) — generous + loud + documented (see ADR + compat
- * matrix).
+ * (→ stderr + exit 1: the process's fatal terminal, else the kernel's). Given a
+ * cap, a never-draining loop rejects with a self-explanatory error: a kernel
+ * child's safety-net, not Node's, which has none (see ADR + compat matrix).
  */
 
 import { closeTurn, openTurn, runTurn } from '@riftydev/io/internal';
@@ -394,8 +392,8 @@ export function releaseNodeEvalDrainOwnership(): void {
   }
 }
 
-/** A run-to-completion COI child's cap (ADR-0152 §4): a net against a hang or a leak, not Node's. */
-export const CHILD_DRAIN_CAP_MS = 30_000;
+/** A kernel child's without `serve: true` (ADR-0152 §4): a net against a hang or a leak, not Node's. */
+const CHILD_DRAIN_CAP_MS = 30_000;
 
 export interface DrainOptions {
   /** Rejects a loop that lives longer. Absent: none, as in Node. */

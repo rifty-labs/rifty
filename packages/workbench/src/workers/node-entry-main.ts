@@ -42,7 +42,6 @@ import {
   postNodeProcessListeningControl,
 } from '@riftydev/runtime-js/builtins/process';
 import {
-  CHILD_DRAIN_CAP_MS,
   type EsmTransformStore,
   awaitDrain,
   drainProgramEntry,
@@ -278,15 +277,11 @@ export async function runNodeEntryBootstrap(): Promise<void> {
       exit: (...code) => nodeExit(...code),
       exitNaturally: () => exitNodeProcessAfterJobs(proc),
     });
-  } else if (launch.kind === 'worker-thread') {
-    // ADR-0446 §5: a worker thread ends when its loop drains — no cap, as in Node
-    // (a referenced `parentPort` or a listening server keeps it until terminate()) — then Node's exit.
-    await runEntryToDrain({ hasRef: portsHoldLoop });
-    await exitNodeProcessAfterJobs(proc);
   } else {
-    // execSync `node <script>` child: Node's natural exit after the loop drains —
+    // ADR-0446 §5: a worker thread ends when its loop drains — no cap, as in Node
+    // (a referenced `parentPort` or a listening server keeps it until terminate()) — then Node's exit:
     // `'exit'` once, then `exitCode ?? 0` (ADR-0445 rule 6). The throw carries the code.
-    await runEntryToDrain({ capMs: CHILD_DRAIN_CAP_MS });
+    await runEntryToDrain({ hasRef: portsHoldLoop });
     await exitNodeProcessAfterJobs(proc);
   }
 }
