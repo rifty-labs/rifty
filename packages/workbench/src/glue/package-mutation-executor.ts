@@ -423,6 +423,8 @@ export function staysOutOfInstall(
     // Its paths are known only when it runs.
     if (intent.kind === 'replace-contents') return false;
     const actual = physicalIntent(fs, intent);
+    // Nor its: a directory that is there may hold links the copy writes through.
+    if (actual?.kind === 'copy' && lstatOrNull(fs, actual.targetPath)?.isDirectory) return false;
     return (
       actual !== null &&
       [intent, actual]

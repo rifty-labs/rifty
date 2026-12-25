@@ -354,6 +354,8 @@ describe('beside an install', () => {
     [false, 'a rename out of the tree', two('rename', 'node_modules/mine', 'mine')],
     [true, 'a copy of the tree', two('copy', 'node_modules', '/copy')],
     [true, 'a copy of package.json', two('copy', 'package.json', 'src/backup.json')],
+    [true, 'a directory copied to a new place', two('copy', 'src', 'dist')],
+    [false, 'a directory copied over one there, which may hold links', two('copy', 'more', 'src')],
     [false, 'a copy into the tree', two('copy', 'src/a.js', 'node_modules/a.js')],
     [false, 'a copy over package.json', two('copy', 'src/a.js', 'package.json')],
     [false, 'the tree through a link', one('write', 'deps/x.js')],
