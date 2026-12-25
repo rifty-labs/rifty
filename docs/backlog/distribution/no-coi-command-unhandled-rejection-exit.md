@@ -115,9 +115,6 @@ reset point must keep the exited guest's callbacks from running.
   realm for its unsaved files. Seen 2026-12-25: a bin that throws with a request
   open holds the next `project.run` until a Stop (main: a left port too), and
   `process.exit(40)` in that response's `'close'` is the next bin's status.
-- When runBin's live-handle gap closes, move the `late createRequire` runBin
-  carrier in `tests/no-coi/no-coi-dev-hmr.spec.ts`: it rides a server the rival
-  leaves listening after runBin returns.
 
 ## Reversibility
 
