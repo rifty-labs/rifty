@@ -100,7 +100,7 @@ const c: ParityCase = {
       console.log('connections', connections);
 
       // Its entry: who may connect, whose it is, and as a directory.
-      fs.chownSync(at, process.getuid(), process.getgid());
+      fs.chownSync(at, -1, -1); // The harness's process is the host's: its uid is not the guest's.
       fs.chmodSync(at, 0o400);
       console.log('no write', await outcome(net.connect(at)));
       fs.chmodSync(at, 0o600);
