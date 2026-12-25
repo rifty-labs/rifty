@@ -169,7 +169,8 @@ to the owner, #1441).
   `shared-globals`; a `globalThis` key, a realm holds two kernel copies): `spawn-worker` teardown and
   the hosted-Worker host. A hosted Worker's creator-side end is an RPC; its host notes.
 - The owner's end, clean or failed (`endWorkbenchOwner`), settles not before
-  `lastWorkerEnd() + 250 ms`, before its exit frame. No browser signal says a notice was delivered;
+  `lastWorkerEnd() + 250 ms`, idle, before its exit frame; it reads again after each wait (a delayed
+  kill may end a Worker meanwhile). No browser signal says a notice was delivered;
   250 ms ≥ 4× the slowest idle-owner end seen (57 ms, loaded host). No recent end → no wait.
 - Kept: `close()` settles after the owner's physical exit; the writer guard
   (`.rifty-replica-v1/writer.lock`, ADR-0428) is a SyncAccessHandle freed only at thread end, so
@@ -177,12 +178,14 @@ to the owner, #1441).
 - Cost: `workbench.close()` over a live run ~10 → ~260 ms. No change without a Worker ended in the
   last 250 ms.
 - Residual (`backlog/kernel/nested-worker-notice-drop-residuals`): a child whose end takes longer
-  than 250 ms; the owner's fatal or hung path and a page kill; the no-COI host and toolchain owner
+  than 250 ms (counted from its `terminate()`, a busy shutdown spends it); a hung owner, a throw
+  before `endWorkbenchOwner`, and a page kill (a failed fatal path waits too); the no-COI host and toolchain owner
   (`runtime-js/src/host.ts`); the support probe.
 - Proof (Chromium 148, 2 busy loops, same machine):
   - `nested-worker-retirement` live-close row: main b8f788a93d 7/300 → 0/300. New row, project
     close then Workbench close: main 14/300 → 0/300.
   - A 30 ms busy owner (traced; main 9/9 red), before its self-close: 0/36 each order; right after
     `terminate()`: 0/36 each order. A `for(;;){}` child: 0/21 each order.
-  - `owner-end.test` (manual clock: no end before 250 ms, none without a recent end, a failed flush
-    still waits), kernel `spawn-worker-notes-end` and `hosted-worker.fault`.
+  - `owner-end.test` (manual clock: no end before 250 ms, an end during the wait moves it, none
+    without a recent end, a failed flush still waits; host clock: idle, not before 250 ms), the owner
+    contract row (real owner, host clock), kernel `spawn-worker-notes-end` and `hosted-worker.fault`.

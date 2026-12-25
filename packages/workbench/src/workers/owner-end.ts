@@ -40,8 +40,12 @@ export async function endWorkbenchOwner(
     if (failures.length === 1) throw error;
     throw new AggregateError(failures, 'Workbench owner failed and cleanup also failed');
   } finally {
-    const last = lastWorkerEnd();
-    const left = last === undefined ? 0 : last + OWNER_END_AFTER_WORKER_MS - clock.now();
-    if (left > 0) await clock.wait(left);
+    // Read again after each wait: a Worker ended during one (a delayed kill) moves the end.
+    for (;;) {
+      const last = lastWorkerEnd();
+      const left = last === undefined ? 0 : last + OWNER_END_AFTER_WORKER_MS - clock.now();
+      if (left <= 0) break;
+      await clock.wait(left);
+    }
   }
 }

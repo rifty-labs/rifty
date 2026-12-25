@@ -14,15 +14,29 @@ afterEach(() => {
   Reflect.deleteProperty(globalThis, KERNEL_LAST_WORKER_END_KEY);
 });
 
-/** A clock at `now`; each wait is recorded and resolves only when the test releases it. */
-function manualClock(now: number) {
-  const waits: { ms: number; release: () => void }[] = [];
+/** A clock at `now`; each wait is recorded and resolves when the test releases it, its time passed. */
+function manualClock(start: number) {
+  let now = start;
+  const waits: { ms: number; release: (at?: number) => void }[] = [];
   const clock: OwnerEndClock = {
     now: () => now,
-    wait: (ms) => new Promise<void>((release) => waits.push({ ms, release })),
+    wait: (ms) =>
+      new Promise<void>((resolve) =>
+        waits.push({
+          ms,
+          release(at = now + ms) {
+            now = at;
+            resolve();
+          },
+        }),
+      ),
   };
   return { clock, waits };
 }
+
+/** Each wait's length, to 1 µs: `last + 250 - now` carries the stamp's float error. */
+const waitedMs = (waits: readonly { ms: number }[]) =>
+  waits.map(({ ms }) => Math.round(ms * 1_000) / 1_000);
 
 /** Records whether `promise` settled, and how. */
 function track(promise: Promise<unknown>) {
@@ -58,10 +72,44 @@ it('does not end before OWNER_END_AFTER_WORKER_MS after the last Worker it ended
   const end = track(endWorkbenchOwner(Promise.resolve(), noShutdown, clock));
   await flush();
   expect(end.settled).toBe(false);
-  expect(waits.map(({ ms }) => ms)).toEqual([OWNER_END_AFTER_WORKER_MS - 100]);
+  expect(waitedMs(waits)).toEqual([OWNER_END_AFTER_WORKER_MS - 100]);
   waits[0]?.release();
   await flush();
   expect(end).toEqual({ settled: true });
+});
+
+it('a Worker ended during the wait moves the end: OWNER_END_AFTER_WORKER_MS after that one', async () => {
+  noteWorkerEnd();
+  const { clock, waits } = manualClock((lastWorkerEnd() as number) + 100);
+  const end = track(endWorkbenchOwner(Promise.resolve(), noShutdown, clock));
+  await flush();
+  expect(waitedMs(waits)).toEqual([OWNER_END_AFTER_WORKER_MS - 100]);
+  // A delayed kill lands while it waits; the wait ends 10 ms after it.
+  noteWorkerEnd();
+  waits[0]?.release((lastWorkerEnd() as number) + 10);
+  await flush();
+  expect(end.settled).toBe(false);
+  expect(waitedMs(waits)).toEqual([
+    OWNER_END_AFTER_WORKER_MS - 100,
+    OWNER_END_AFTER_WORKER_MS - 10,
+  ]);
+  waits[1]?.release();
+  await flush();
+  expect(end).toEqual({ settled: true });
+});
+
+it('on the host clock: idle, ends no sooner than OWNER_END_AFTER_WORKER_MS after the last Worker end', async () => {
+  // Before the note: the end it waits from is no earlier.
+  const before = performance.now();
+  noteWorkerEnd();
+  // Idle, not busy: a task (as a termination notice) queued meanwhile runs before the end.
+  let taken = false;
+  setTimeout(() => {
+    taken = true;
+  }, 0);
+  await endWorkbenchOwner(Promise.resolve(), noShutdown);
+  expect(performance.now() - before).toBeGreaterThanOrEqual(OWNER_END_AFTER_WORKER_MS);
+  expect(taken).toBe(true);
 });
 
 it('a Worker ended OWNER_END_AFTER_WORKER_MS ago or more: no wait', async () => {
