@@ -3,3 +3,4 @@
 - A `MessagePort`'s handlers and listeners and an http, net or child process listener close their turn as in Node.
 - `dns.lookup` calls back in a later turn, and once when the callback throws (it called back inside the call).
 - A tick an `'exit'` listener queues after the program deleted `process._exiting` runs before a natural exit ends the process, in Chromium (its output was lost on the SDK and in about one run in ten on Workbench).
+- A same-realm child's `'uncaughtException'` listener reads the `AsyncLocalStorage` store of the timer that threw.

@@ -6,6 +6,7 @@ import {
   closeTurn,
   installedProxyIdentity,
   openTurn,
+  runInFrame,
   timeoutInspect,
   turnEvents,
   turnMustWait,
@@ -48,6 +49,8 @@ const hasPrimitive = Symbol('kHasPrimitive');
 const asyncId = Symbol('asyncId');
 const triggerId = Symbol('triggerId');
 const contextFrame = Symbol('kAsyncContextFrame');
+const frameOf = (timer: Timeout): object | null =>
+  (timer[contextFrame] as object | undefined) ?? null;
 type Callback = (...args: unknown[]) => void;
 const customInspect = Symbol.for('nodejs.util.inspect.custom');
 type Link = TimersList | Timeout;
@@ -71,7 +74,11 @@ export function createTimerScope(child?: ChildTimers) {
   const known: Record<string, Timeout> = create(null);
   const scope = {
     child,
-    dispatch: child ? (timer: Timeout) => child.invoke(() => fire(timer)) : fire,
+    // The frame outside `invoke`: the child's `'uncaughtException'` listeners run in it too.
+    dispatch: child
+      ? (timer: Timeout) =>
+          runInFrame(frameOf(timer), () => child.invoke(() => fire(timer)), undefined, [])
+      : fire,
     known,
     armed: new SafeSet<Timeout>(),
     refs: 0,
@@ -311,7 +318,7 @@ class Timeout {
         const turn = openTurn();
         let returned = false;
         const frame = asyncContext.c;
-        asyncContext.c = (timer[contextFrame] as object | undefined) ?? null;
+        asyncContext.c = frameOf(timer);
         try {
           const args = timer._timerArgs;
           if (args === undefined && typeof callback !== 'function')
