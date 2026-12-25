@@ -58,7 +58,8 @@ closing a Workbench over a live Vite run retained two Workers 6/10 locally.
 - Residuals (`backlog/kernel/nested-worker-notice-drop-residuals`): a guest
   kill or a child's natural exit just before its realm ends; a nested child
   that self-closes; `spawnKernelWorker` rollback; Workbench shutdown over a
-  live run at the owner level; the support probe Worker.
+  live run at the owner level (closed: Correction 2026-12-25); the support
+  probe Worker.
 - Kill condition: Chromium delivers a child's termination notice queued before
   its parent's shutdown. Re-run
   `docs/backlog/kernel/reference/nested-worker-notice-drop-repro` on each
@@ -151,3 +152,44 @@ gone. §Context stays the reason why; the page and the owner, which outlive what
 ## Correction — 2026-12-24 (ADR-0673)
 
 no-COI children are hosted by the owner: no guest realm in either tier holds a Worker.
+
+## Correction — 2026-12-25 (the Workbench owner's own end, #1572)
+
+"The owner outlives what it ends" fails at `workbench.close()`. The owner ends esbuild at +1..3 ms
+and Vite at +4..6 ms. It then ends itself (`finalizeWorkerEntry` `close()`) at +6..10 ms, while the
+page terminates it. A child's notice still queued is dropped, and the page keeps the owner. CDP gets
+no answer to `Runtime.evaluate`, and the target is still listed 13 s later and across navigations.
+The `nested-worker-retirement` live-close row (2 busy loops, same machine) gave: main b8f788a93d
+7/300, v0.13.0 0/300 (esbuild was nested in Vite then, and Vite's own end ended it). Probably from
+#1441 (ADR-0666). With the owner's self-close delayed 30 ms, main gave 9/9.
+
+- A Workbench owner committed to its own end leaves the Workers it ends to that end. A realm-wide,
+  one-way mark (`markRealmEnding`, kernel `shared-globals`) makes `endRealmWorker` release instead:
+  rifty's channels are cut, and no `terminate()` is called. The mark is a `globalThis` key, because a
+  realm holds two kernel copies. It covers `spawn-worker` teardown and the hosted-Worker host. A
+  hosted Worker's creator-side `terminate()` stays an RPC to its host.
+- What sets the mark:
+  - `workbench:closing`, sent by the page from the active session's first pre-close hook. That runs
+    after a clean preflight, before the Playground tools hook (which ends the TS LSP Worker), and
+    before every teardown frame.
+  - `workbench:shutdown`.
+  - The owner's fatal path.
+  It is never set by a project close, alone or before an open. The hook is a no-op unless the
+  Workbench itself is closing, so a dirty preflight leaves it inert.
+- Every path from the mark ends the owner. `closeWorkbench` sends shutdown whether the project close
+  settles or fails. An owner past its 30 s exit bound is now terminated by the page; before, it was
+  left alive (`observeRawOwnerClose`).
+- No timer and no wait. No browser signal says that a child's notice was delivered, so the release
+  removes the queued notice instead.
+- Cost: a released child's JS runs until the owner ends. The page's exit bound and kill cap that at
+  30 s. Node stops it at `terminate()`.
+- Residual (`backlog/kernel/nested-worker-notice-drop-residuals`): a project close just before the
+  Workbench close; the no-COI host and the toolchain owner (`runtime-js`), which is not one call
+  site; the support probe.
+- Proof:
+  - Fixed: the row unchanged 0/300; the 30 ms delay 0/36 (72 children released, 0 terminated).
+  - The mark dropped (mutant), 30 ms delay: 9/9 red.
+  - Kernel `spawn-worker-realm-ending.fault` and `hosted-worker.fault` (release after the mark).
+  - Workbench `open-workbench.test` (the hint comes first, never on a project or dirty close, and
+    the owner still ends when the project close fails) and `workbench-owner-port.test` (a hung exit
+    is killed).

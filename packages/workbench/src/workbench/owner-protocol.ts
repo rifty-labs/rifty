@@ -111,6 +111,8 @@ export type PageToWorkbenchOwnerMessage =
       readonly projectToken: OwnerProjectToken;
     }
   | { readonly type: 'workbench:delete-project'; readonly opId: string; readonly id: string }
+  /** The Workbench closes: what the owner ends from here, its own end ends (ADR-0548). No reply. */
+  | { readonly type: 'workbench:closing' }
   | { readonly type: 'workbench:shutdown' };
 
 export type WorkbenchOwnerFailure =
@@ -232,6 +234,9 @@ export function inspectPageToWorkbenchOwnerMessage(value: unknown): PageToWorkbe
         id: nonEmptyString(message.id, 'delete-project id'),
       });
     }
+    case 'workbench:closing':
+      exact(message, ['type'], 'closing message');
+      return Object.freeze({ type: message.type });
     case 'workbench:shutdown':
       exact(message, ['type'], 'shutdown message');
       return Object.freeze({ type: message.type });

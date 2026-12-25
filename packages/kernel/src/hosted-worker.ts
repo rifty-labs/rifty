@@ -22,7 +22,7 @@ import {
   type WorkerProcessTable,
   ownerEndedReason,
 } from './process-record.ts';
-import { type HostWorkerRequest, readKernelProcessSpec } from './shared-globals.ts';
+import { type HostWorkerRequest, endRealmWorker, readKernelProcessSpec } from './shared-globals.ts';
 import { registerThreadOutput } from './thread-output-rpc.ts';
 import type { WorkerInitMessage } from './worker-entry.ts';
 import { type WorkerLike, makeKernelWorker } from './worker-like.ts';
@@ -217,7 +217,7 @@ export function hostWorker(
     };
     const ring = SabRing.attach(spec.syncRing, spec.payloadCapacity ?? DEFAULT_PAYLOAD_CAPACITY);
     const worker = makeKernelWorker(kernelWorker.url as string | URL);
-    cleanups.push(() => worker.terminate());
+    cleanups.push(() => endRealmWorker(worker));
     // Its ports are free in the call that ends it: its creator may block next.
     const { portTable } = init as { readonly portTable?: PortTable };
     if (portTable !== undefined) cleanups.push(() => endRun(portTable.run));

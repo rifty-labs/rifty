@@ -125,6 +125,9 @@ export interface RawWorkspaceOwnerHandle {
   deleteProject(id: string): Promise<void>;
   readonly playground?: PlaygroundWorkbenchOwnerHandle;
   subscribeHealth?: (listener: (event: WorkbenchOwnerHealthEvent) => void) => () => void;
+  /** The Workbench is closing: sent before its project's teardown, no reply. */
+  closing?(): void;
+  /** Asks the owner to shut down; called again before its exit, ends it. */
   close(): void;
 }
 
@@ -138,6 +141,8 @@ export interface WorkbenchOwnerHandle {
   deleteProject(id: string): Promise<void>;
   readonly playground?: PlaygroundWorkbenchOwnerHandle;
   subscribeHealth(listener: (event: WorkbenchOwnerHealthEvent) => void): () => void;
+  /** The Workbench close is committed; the owner ends what it ends from here with itself. */
+  closing?(): void;
   /** Stable/idempotent; settles only after the physical owner has exited. */
   close(): Promise<void>;
 }
@@ -281,6 +286,10 @@ function createSemanticOwner(raw: RawWorkspaceOwnerHandle): WorkbenchOwnerHandle
       return raw.subscribeHealth(listener);
     },
 
+    closing(): void {
+      raw.closing?.();
+    },
+
     close(): Promise<void> {
       closePromise ??= closeRawOwner(raw);
       return closePromise;
@@ -317,16 +326,26 @@ async function observeRawOwnerClose(
   raw: RawWorkspaceOwnerHandle,
   failures: unknown[],
 ): Promise<void> {
+  let overdue = false;
   try {
-    await observeRawOwnerLifecycle(raw.closed, 'exit');
+    await observeRawOwnerLifecycle(raw.closed, 'exit', () => {
+      overdue = true;
+    });
   } catch (error) {
     failures.push(error);
+    // Past its exit bound it still holds its Workers: ending it ends them (ADR-0548).
+    if (overdue) requestRawOwnerClose(raw, failures);
   }
 }
 
-function observeRawOwnerLifecycle<T>(observation: Promise<T>, phase: 'ready' | 'exit'): Promise<T> {
+function observeRawOwnerLifecycle<T>(
+  observation: Promise<T>,
+  phase: 'ready' | 'exit',
+  onTimeout = () => {},
+): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => {
+      onTimeout();
       reject(
         new Error(
           `Workspace owner ${phase} timed out after ${String(WORKSPACE_OWNER_LIFECYCLE_TIMEOUT_MS)}ms`,

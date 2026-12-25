@@ -20,10 +20,12 @@ import { signalBit } from '../src/process-signals.ts';
 import {
   type HostWorkerRequest,
   KERNEL_PROCESS_SPEC_KEY,
+  KERNEL_REALM_ENDING_KEY,
   KERNEL_SYNC_BINARY_CALL_KEY,
   KERNEL_SYNC_CALL_KEY,
   type KernelProcessSpec,
   type KernelSyncApi,
+  markRealmEnding,
   publishKernelProcessSpec,
   publishKernelSyncApi,
   readKernelProcessSpec,
@@ -123,7 +125,12 @@ beforeEach(() => {
 
 afterEach(() => {
   for (const end of [...threads.values()]) end?.();
-  for (const key of [KERNEL_PROCESS_SPEC_KEY, KERNEL_SYNC_CALL_KEY, KERNEL_SYNC_BINARY_CALL_KEY])
+  for (const key of [
+    KERNEL_PROCESS_SPEC_KEY,
+    KERNEL_SYNC_CALL_KEY,
+    KERNEL_SYNC_BINARY_CALL_KEY,
+    KERNEL_REALM_ENDING_KEY,
+  ])
     Reflect.deleteProperty(globalThis, key);
   clearWorkerFactoryForTests();
   clearKernelWorkerUrl();
@@ -184,6 +191,19 @@ describe('a hosted worker_threads Worker', () => {
     handle.kill('SIGKILL');
     expect(workers.map(({ terminated }) => terminated)).toEqual([1, 0]);
     // Its ring is no longer served: the locks and handles of its calls go with that.
+    const ring = SabRing.attach(thread.spec.syncRing, thread.spec.payloadCapacity as number);
+    ring.writeRequest(new Uint8Array(1));
+    getKernelDispatcher().pumpAttached();
+    expect(ring.readRequest()).not.toBeNull();
+  });
+
+  it('in a host committed to its own end, terminate() releases: its end ends the Worker (ADR-0548)', () => {
+    const { handle } = start();
+    start();
+    const [thread] = workers as [HostRealmWorker];
+    markRealmEnding();
+    handle.kill('SIGKILL');
+    expect(workers.map(({ terminated }) => terminated)).toEqual([0, 0]);
     const ring = SabRing.attach(thread.spec.syncRing, thread.spec.payloadCapacity as number);
     ring.writeRequest(new Uint8Array(1));
     getKernelDispatcher().pumpAttached();

@@ -1,11 +1,23 @@
 import { SW_FRAME_VERSION, SW_PING, SW_PONG, SW_ROUTING_VERSION } from '@riftydev/service-worker';
 import { describe, expect, it, vi } from 'vitest';
-import { ClosedHandleError, WorkbenchOriginOccupiedError } from './errors.ts';
-import { type WorkbenchStorageSnapshot, createOpenWorkbench } from './open-workbench.ts';
+import {
+  ClosedHandleError,
+  DirtyProjectDocumentError,
+  WorkbenchOriginOccupiedError,
+} from './errors.ts';
+import {
+  type WorkbenchStorageSnapshot,
+  createOpenWorkbench,
+  inspectWorkbenchInternals,
+} from './open-workbench.ts';
 import type { PlaygroundWorkbenchOptions } from './playground.ts';
-import { createUnusedOwnerProjectHandles } from './project-content.test-fixture.ts';
+import {
+  createUnusedOwnerProjectHandles,
+  createUnusedProjectContent,
+} from './project-content.test-fixture.ts';
 import { type InspectedProjectDefinition, projects } from './project-definition.ts';
-import type { ProjectSession } from './project-session.ts';
+import { type ProjectSession, createProjectSession } from './project-session.ts';
+import type { ProjectTerminal } from './project-terminal.ts';
 
 type OpenWorkbench = ReturnType<typeof createOpenWorkbench>;
 type WorkbenchOptions = Parameters<OpenWorkbench>[0];
@@ -224,6 +236,7 @@ function harness(sharedLocks = new ExclusiveLockHost()) {
     openProject: vi.fn((definition: InspectedProjectDefinition) => openOwnerProject(definition)),
     deleteProject: vi.fn(async (_id: string): Promise<void> => {}),
     close: vi.fn(async (): Promise<void> => {}),
+    closing: vi.fn((): void => {}),
   };
   const ownerHandle: OwnerHandle = {
     closed: ownerClosed,
@@ -236,6 +249,7 @@ function harness(sharedLocks = new ExclusiveLockHost()) {
     },
     deleteProject: ownerHandleCalls.deleteProject,
     close: ownerHandleCalls.close,
+    closing: ownerHandleCalls.closing,
   };
   const owner = {
     start: vi.fn(async (_input: Parameters<OpenWorkbenchDependencies['owner']['start']>[0]) => {
@@ -1304,6 +1318,116 @@ describe('openWorkbench storage and project cardinality', () => {
     );
 
     await expect(workbench.close()).resolves.toBeUndefined();
+    expect(h.ownerHandle.close).toHaveBeenCalledTimes(1);
+    expect(h.locks.held).toBe(false);
+  });
+});
+
+/** A real session over a recording teardown boundary: what a Workbench close tells the owner, when. */
+function ownerEndSession(events: string[], h: ReturnType<typeof harness>) {
+  const content = createUnusedProjectContent('owner-end');
+  let dirty = false;
+  let runtimeFailure: Error | undefined;
+  const unused = (method: string) => () => {
+    throw new Error(`owner-end terminal.${method} is outside this test`);
+  };
+  const terminal = Object.freeze({
+    snapshot: unused('snapshot'),
+    complete: unused('complete'),
+    run: unused('run'),
+    write: unused('write'),
+    end: unused('end'),
+    resize: unused('resize'),
+    attach: unused('attach'),
+    close: async () => void events.push('terminal.close'),
+  }) satisfies ProjectTerminal;
+  const session = createProjectSession({
+    content: Object.freeze({
+      ...content,
+      preflightClose() {
+        if (dirty) throw new DirtyProjectDocumentError('/src/main.ts');
+        content.preflightClose();
+      },
+      close: () => content.close(),
+    }),
+    runtime: {
+      start: unused('runtime.start'),
+      async close() {
+        events.push('runtime.close');
+        if (runtimeFailure !== undefined) throw runtimeFailure;
+      },
+    },
+    terminal,
+    createTerminal: unused('createTerminal'),
+    closeOwner: async () => void events.push('closeOwner'),
+  });
+  h.ownerHandle.openProject.mockImplementationOnce(async () => session);
+  h.ownerHandle.closing.mockImplementation(() => void events.push('owner.closing'));
+  h.ownerHandle.close.mockImplementation(async () => void events.push('owner.close'));
+  return {
+    setDirty(value: boolean) {
+      dirty = value;
+    },
+    failRuntimeClose(error: Error) {
+      runtimeFailure = error;
+    },
+  };
+}
+
+describe("Workbench close: the owner's own end ends its Workers (ADR-0548)", () => {
+  const definition = projects.vite({ id: 'live', files: { '/index.html': '<h1>live</h1>' } });
+
+  it('tells the owner before every pre-close hook and every teardown frame', async () => {
+    const h = harness();
+    const events: string[] = [];
+    ownerEndSession(events, h);
+    const workbench = await h.open(validOptions());
+    const session = await workbench.openProject(definition);
+    inspectWorkbenchInternals(workbench).registerBeforeClose(session, async () => {
+      events.push('tools.close');
+    });
+
+    await workbench.close();
+
+    expect(events[0]).toBe('owner.closing');
+    expect(events.indexOf('tools.close')).toBeGreaterThan(0);
+    expect(events.indexOf('runtime.close')).toBeGreaterThan(events.indexOf('owner.closing'));
+    expect(events.indexOf('closeOwner')).toBeGreaterThan(events.indexOf('owner.closing'));
+    expect(events.filter((event) => event === 'owner.closing')).toHaveLength(1);
+  });
+
+  it('never tells the owner on a project close, nor on a dirty Workbench close', async () => {
+    const h = harness();
+    const events: string[] = [];
+    const first = ownerEndSession(events, h);
+    const workbench = await h.open(validOptions());
+    const session = await workbench.openProject(definition);
+
+    first.setDirty(true);
+    await expect(workbench.close()).rejects.toBeInstanceOf(DirtyProjectDocumentError);
+    first.setDirty(false);
+    await session.close();
+    expect(events).toEqual(['terminal.close', 'runtime.close', 'closeOwner']);
+
+    // Its project closed already: the owner marks on shutdown alone.
+    await workbench.close();
+    expect(h.ownerHandle.closing).not.toHaveBeenCalled();
+    expect(h.ownerHandle.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends the owner when the active project close fails after the owner was told', async () => {
+    const h = harness();
+    const events: string[] = [];
+    const failure = new Error('runtime close failed');
+    ownerEndSession(events, h).failRuntimeClose(failure);
+    const workbench = await h.open(validOptions());
+    await workbench.openProject(definition);
+
+    const closed = await workbench.close().catch((error: unknown) => error);
+
+    expect(closed).toBe(failure);
+    expect(events[0]).toBe('owner.closing');
+    expect(events).toContain('owner.close');
     expect(h.ownerHandle.close).toHaveBeenCalledTimes(1);
     expect(h.locks.held).toBe(false);
   });

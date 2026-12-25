@@ -6,7 +6,7 @@ created: 2026-10-25
 why: Chromium drops the termination notice of a Worker that ends shortly before the realm that created it does, and keeps that realm
 user_story: As a dev who disposes a sandbox or a support probe right after a child ended, I want every Worker thread released, but some stay until reload
 sources: [docs/adr/kernel/0673-a-no-coi-child-s-worker-is-created-served-and-ended-by-the-owner.md, docs/process/traps.md]
-code: [packages/runtime-js/src/ipc/no-coi-child-host.ts, packages/workbench/src/support/support-worker.ts]
+code: [packages/runtime-js/src/ipc/no-coi-child-host.ts, packages/workbench/src/support/support-worker.ts, packages/workbench/src/workbench/open-workbench.ts]
 ---
 
 ## Context
@@ -15,9 +15,15 @@ No guest realm holds a Worker in either tier (ADR-0647, ADR-0666, ADR-0673). Mec
 standalone repro: ADR-0548 §Context, `reference/nested-worker-notice-drop-repro`, trap
 `nested-worker-notice-drop`.
 
-Left, never seen in a test:
-- The no-COI owner ends a child (`no-coi-child-host.ts`), and the page ends the owner right after:
-  sandbox dispose, a retired realm (ADR-0581). The shape root children always had.
+Closed: a Workbench close over a live run. The owner marks its own end before the teardown
+(ADR-0548 Correction 2026-12-25, #1572).
+
+Left:
+- A project close just before a Workbench close (`await project.close(); await workbench.close()`).
+  The project's Workers end while the owner is live and unmarked, a few ms before its shutdown.
+- Never seen in a test: the no-COI owner ends a child (`no-coi-child-host.ts`), and the page ends the
+  owner right after: sandbox dispose, a retired realm (ADR-0581). The shape root children always had.
+  The toolchain owner (`runtime-js/src/host.ts`) is a second call site; the Workbench mark misses it.
 - `support-worker.ts` ends its child, then `check-sandbox-support.ts` ends it.
 
 Measured for #1230 (Chromium 148, page → owner → P → C, 40 each): P terminates C, the owner ends P:

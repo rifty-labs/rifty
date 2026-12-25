@@ -1,0 +1,1 @@
+- A realm committed to its own end (`markRealmEnding`) leaves the Workers it ends to that end instead of calling `terminate()`: Chromium drops the termination notice of a Worker terminated just before its creator ends, and keeps the creator's thread until reload (ADR-0548).

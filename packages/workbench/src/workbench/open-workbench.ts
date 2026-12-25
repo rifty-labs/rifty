@@ -505,6 +505,16 @@ function createWorkbench(
         return promise;
       }
 
+      // First hook, after preflight, before any teardown: the owner's own end ends what it
+      // ends from here (ADR-0548). A dirty preflight leaves it: a project close alone, nothing.
+      const raw = rawSessions.get(previous.project.session);
+      const closing = async () => void (state.kind === 'closing' && owner.closing?.());
+      try {
+        if (raw !== undefined) registerProjectSessionBeforeClose(raw, closing, 'first');
+      } catch {
+        // Already closing (began with the owner live: it ends its Workers), or a session
+        // without close hooks: the owner marks on shutdown alone.
+      }
       const activeClose = previous.project.beginClose();
       void activeClose.preflight.then((preflight) => {
         if (preflight.retryable) {

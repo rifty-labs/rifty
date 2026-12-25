@@ -7,7 +7,7 @@ import {
 import { makeGit, vfsToGitFs } from '@riftydev/git';
 import { inheritGuestMaxCpus } from '@riftydev/io';
 import { getKernelDispatcher } from '@riftydev/kernel';
-import { inheritVfsMirrors } from '@riftydev/kernel/internal';
+import { inheritVfsMirrors, markRealmEnding } from '@riftydev/kernel/internal';
 import { loadTwinDelivery } from '@riftydev/npm-client/internal';
 import { freeRepositoryTurn } from '@riftydev/shell/child-commands';
 import type { FsSync } from '@riftydev/vfs';
@@ -736,6 +736,9 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
   const fatal = new Promise<never>((_resolve, reject) => {
     rejectOwnerLifetime = reject;
     dispatch = (message) => {
+      // The Workbench closes and the owner ends after: its Workers end with it (ADR-0548).
+      const type = (message as { type?: unknown } | null)?.type;
+      if (type === 'workbench:closing' || type === 'workbench:shutdown') markRealmEnding();
       void controller.handle(message).catch(reject);
     };
   });
@@ -781,6 +784,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
   try {
     await Promise.race([controller.lifetime, fatal]);
   } catch (error) {
+    markRealmEnding();
     const cleanup = await Promise.allSettled([controller.handle({ type: 'workbench:shutdown' })]);
     const failures = [error];
     for (const outcome of cleanup) {

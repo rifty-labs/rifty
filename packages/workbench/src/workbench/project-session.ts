@@ -64,6 +64,7 @@ function deduplicateCausalCloseErrors(errors: readonly Error[]): readonly Error[
 export function registerProjectSessionBeforeClose(
   session: ProjectSession<unknown>,
   hook: () => Promise<void>,
+  order: 'first' | 'last' = 'last',
 ): void {
   if (typeof hook !== 'function')
     throw new TypeError('Project session pre-close hook must be a function');
@@ -71,7 +72,10 @@ export function registerProjectSessionBeforeClose(
     typeof session === 'object' && session !== null ? closeInternals.get(session) : undefined;
   if (internals === undefined) throw new TypeError('Invalid or forged ProjectSession');
   if (internals.isClosing()) throw new ClosedHandleError('Project session');
+  const after = order === 'first' ? [...internals.beforeClose] : [];
+  if (order === 'first') internals.beforeClose.clear();
   internals.beforeClose.add(hook);
+  for (const later of after) internals.beforeClose.add(later);
 }
 
 export function createProjectSession<TReady>(_options: {

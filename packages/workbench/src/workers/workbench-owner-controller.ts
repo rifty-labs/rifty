@@ -687,7 +687,7 @@ export function createWorkbenchOwnerController(
     } catch (error) {
       return rejectImmediately(error, recoverOperationId(value));
     }
-
+    if (message.type === 'workbench:closing') return Promise.resolve();
     if (message.type === 'workbench:shutdown') return requestShutdown();
     if (message.type === 'workbench:close-project') {
       if (poison !== undefined) return rejectImmediately(poisonedError(), message.opId);

@@ -33,7 +33,7 @@ import { getKernelDispatcher } from './ipc/kernel-dispatcher.ts';
 import { DEFAULT_PAYLOAD_CAPACITY, type SabRing, createSabRing } from './ipc/sab-ring.ts';
 import type { SyncRpcCallerContext, SyncRpcDispatcher } from './ipc/sync-dispatch.ts';
 import { kernelWorker, kernelWorkerNotConfigured } from './kernel-worker.ts';
-import type { HostWorkerRequest } from './shared-globals.ts';
+import { type HostWorkerRequest, endRealmWorker } from './shared-globals.ts';
 import type {
   WorkerEntryDescriptor,
   WorkerInitMessage,
@@ -257,7 +257,9 @@ export function spawnWithWorkerInput(
     }
     if (worker !== null) {
       try {
-        worker.terminate();
+        // A hosted one's end is its host's call, not this realm's Worker.
+        if (worker === hosted) worker.terminate();
+        else endRealmWorker(worker);
       } catch {
         /* the realm may already be gone */
       }

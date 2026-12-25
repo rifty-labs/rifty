@@ -1155,8 +1155,13 @@ export function startBrowserWorkspaceOwner(
       }
       return () => healthListeners.delete(listener);
     },
+    closing() {
+      if (!closeRequested && !exited) send({ type: 'workbench:closing' });
+    },
     close() {
-      if (closeRequested || exited) return;
+      if (exited) return;
+      // Again: its exit overdue, the page ends it, and so its Workers (ADR-0548).
+      if (closeRequested) return void worker.kill('SIGKILL');
       closeRequested = true;
       try {
         send({ type: 'workbench:shutdown' });

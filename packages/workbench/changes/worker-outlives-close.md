@@ -1,0 +1,1 @@
+- `workbench.close()` over a live run no longer leaves the Workbench owner Worker running until reload. The owner marks its own end before the project teardown, so the Workers it ends go with it. An owner past its 30 s exit bound is now terminated by the page; before, it stayed alive.

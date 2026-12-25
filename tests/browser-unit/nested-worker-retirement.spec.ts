@@ -1,5 +1,5 @@
 import { stripVTControlCharacters } from 'node:util';
-import { type Worker, expect, test } from '@playwright/test';
+import { type Page, type Worker, expect, test } from '@playwright/test';
 import { registryLockFile } from '../registry-locks/locks.ts';
 import { bootOwner, closeOwner, execLine, gotoHarness, writeOwnerFile } from './fixtures.ts';
 import { runOwnerCommand } from './fixtures/message-port-ref-cases.ts';
@@ -155,6 +155,107 @@ test('Workbench close over a live Vite run retires every kernel Worker', async (
       })
       .toBe(0);
   }
+});
+
+type Live = { readonly kernelUrl: string; readonly status: number; readonly html: string };
+type Held = {
+  __live: { project: { close(): Promise<void> }; workbench: { close(): Promise<void> } };
+};
+
+/** A public Workbench with a live Vite run, held by the page for {@link closeLive}. */
+async function openLive(
+  page: Page,
+  id: string,
+  files: Readonly<Record<string, string>>,
+): Promise<Live> {
+  await gotoHarness(page);
+  const kernelUrl = await page.evaluate(async () => {
+    const assets = (await import('/src/browser-unit/workbench-vite-host-assets.ts')) as {
+      readonly workbenchViteHostAssets: { readonly workers: { readonly kernel: string } };
+    };
+    return new URL(assets.workbenchViteHostAssets.workers.kernel, location.href).href;
+  });
+  const input = {
+    id,
+    files: { ...files, ...registryLockFile('/package-lock.json', 'bu-vite-7.3.6-dev') },
+  };
+  const result = await page.evaluate(async ({ id, files }) => {
+    type Run = { readonly ready: Promise<{ readonly url: string }> };
+    type Project = { run(): Run; close(): Promise<void> };
+    type Workbench = {
+      openProject(definition: unknown): Promise<Project>;
+      close(): Promise<void>;
+    };
+    type Entry = {
+      openWorkbench(options: unknown): Promise<Workbench>;
+      readonly projects: { vite(options: unknown): unknown };
+    };
+    type Assets = {
+      readonly workbenchViteHostAssets: {
+        readonly workers: Readonly<Record<string, string>>;
+        readonly wasm: Readonly<Record<string, string>>;
+      };
+    };
+    const entryUrl = '/src/browser-unit/workbench-public-entry.ts';
+    const [entryModule, assetsModule] = await Promise.all([
+      import(/* @vite-ignore */ entryUrl),
+      import('/src/browser-unit/workbench-vite-host-assets.ts'),
+    ]);
+    const entry = entryModule as unknown as Entry;
+    const assets = (assetsModule as unknown as Assets).workbenchViteHostAssets;
+    const ownerUrl = new URL(String(assets.workers.owner), location.href);
+    const ownerBase = new URL('.', ownerUrl);
+    const base = document.createElement('base');
+    base.href = ownerBase.href;
+    document.head.prepend(base);
+    try {
+      const workbench = await entry.openWorkbench({
+        deployment: {
+          workers: { ...assets.workers, owner: ownerUrl.href.slice(ownerBase.href.length) },
+          serviceWorker: { url: '/sw.js', scope: '/' },
+          wasm: assets.wasm,
+          previewProbeTimeoutMs: 30_000,
+        },
+        packageAcquisition: { registryUrl: '/npm-registry' },
+        storage: { persistence: 'ephemeral' },
+      });
+      const project = await workbench.openProject(
+        entry.projects.vite({ id, viteVersion: '7.3.6', files }),
+      );
+      const ready = await project.run().ready;
+      const response = await fetch(new URL(ready.url, location.href).href, { cache: 'no-store' });
+      const html = await response.text();
+      (globalThis as unknown as Held).__live = { project, workbench };
+      return { status: response.status, html };
+    } finally {
+      base.remove();
+    }
+  }, input);
+  return { kernelUrl, ...result };
+}
+
+async function closeLive(page: Page, what: 'project' | 'workbench'): Promise<void> {
+  await page.evaluate((what) => (globalThis as unknown as Held).__live[what].close(), what);
+}
+
+const kernelWorkers = (page: Page, kernelUrl: string) =>
+  page.workers().filter((worker) => worker.url() === kernelUrl).length;
+
+// The owner lives on after a project closes: it ends that project's Workers itself, at once.
+test('a project closed in a live Workbench retires its kernel Workers before the Workbench closes', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const live = await openLive(page, 'browser-unit-nested-worker-project-close', {
+    '/index.html': '<!doctype html><h1>project-close</h1>',
+  });
+  expect(live.status).toBe(200);
+  // The owner, Vite and its esbuild.
+  expect(kernelWorkers(page, live.kernelUrl)).toBe(3);
+  await closeLive(page, 'project');
+  await expect.poll(() => kernelWorkers(page, live.kernelUrl), { timeout: 10_000 }).toBe(1);
+  await closeLive(page, 'workbench');
+  await expect.poll(() => kernelWorkers(page, live.kernelUrl), { timeout: 10_000 }).toBe(0);
 });
 
 // `exit()` in a kernel child blocks until the kernel ends it, whatever Workers it had. Node v24.16.0,

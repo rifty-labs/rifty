@@ -148,6 +148,7 @@ export const KERNEL_SYNC_BINARY_CALL_KEY = '__riftyKernelSyncBinaryCall' as cons
 export const KERNEL_PROCESS_SPEC_KEY = '__riftyProcessSpec__' as const;
 export const KERNEL_ENTRY_BOOTSTRAP_KEY = '__riftyKernelEntryBootstrap__' as const;
 export const KERNEL_GUEST_DEATH_KEY = '__riftyGuestDeath__' as const;
+export const KERNEL_REALM_ENDING_KEY = '__riftyRealmEnding__' as const;
 interface GlobalWithKernelHooks {
   [KERNEL_SYNC_CALL_KEY]?: KernelSyncCall;
   [KERNEL_SYNC_BINARY_CALL_KEY]?: KernelSyncBinaryCall;
@@ -334,4 +335,18 @@ export function assertGuestAlive(): void {
     code: 'RIFTY_PROCESS_EXIT',
     exitCode: 0,
   });
+}
+
+/**
+ * Realm-wide, one-way: this realm is committed to its own end (a Workbench owner's shutdown). Its
+ * Workers then end with it: a child's termination notice queued as the realm ends is dropped and
+ * keeps the realm's thread (ADR-0548); one its context destruction ends is never dropped.
+ */
+export function markRealmEnding(): void {
+  Object.defineProperty(globalThis, KERNEL_REALM_ENDING_KEY, { value: true, configurable: true });
+}
+
+/** `terminate()` a Worker this realm made, unless the realm's own end ends it ({@link markRealmEnding}). */
+export function endRealmWorker(worker: { terminate(): void }): void {
+  if ((globalThis as Record<string, unknown>)[KERNEL_REALM_ENDING_KEY] !== true) worker.terminate();
 }

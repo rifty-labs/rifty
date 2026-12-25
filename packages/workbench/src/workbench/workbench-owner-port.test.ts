@@ -148,7 +148,8 @@ describe('Workbench owner port startup contract', () => {
       expect(outcome.kind).toBe('rejected');
       if (outcome.kind !== 'rejected') return;
       expect(failureMessages(outcome.error).join('\n')).toMatch(/owner.*ready.*timed out/i);
-      expect(h.close).toHaveBeenCalledTimes(1);
+      // Its exit overdue too: the second call ends it (ADR-0548).
+      expect(h.close).toHaveBeenCalledTimes(2);
       expect(h.storageSnapshot).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
@@ -445,8 +446,10 @@ describe('Workbench semantic owner close contract', () => {
       expect(outcome.kind).toBe('rejected');
       if (outcome.kind !== 'rejected') return;
       expect(failureMessages(outcome.error).join('\n')).toMatch(/owner.*exit.*timed out/i);
-      expect(h.close).toHaveBeenCalledTimes(1);
+      // The second call ends the owner past its bound, and its Workers with it (ADR-0548).
+      expect(h.close).toHaveBeenCalledTimes(2);
       expect(owner.close()).toBe(closing);
+      expect(h.close).toHaveBeenCalledTimes(2);
     } finally {
       vi.useRealTimers();
     }
