@@ -93,6 +93,7 @@ const PROGRAM_ONLY = [
   'setInspectMaxBytes',
   'setProcessEndingProbe',
   'setReceivedInspect',
+  'sleepSync',
   'sqliteAbsent',
   'synthesizePreviewUrl',
   'transcode',

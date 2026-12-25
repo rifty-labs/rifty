@@ -95,7 +95,7 @@ function esbuildPackage(fs: FsSync, dir: string) {
   }
 }
 
-export function browserTwinLauncher(fs: FsSync, path: string) {
+export function esbuildLauncher(fs: FsSync, path: string) {
   const suffix = '/bin/esbuild';
   if (!path.endsWith(suffix)) return;
   const pkg = esbuildPackage(fs, path.slice(0, -suffix.length));

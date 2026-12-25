@@ -21,6 +21,8 @@
  * is untyped and leaks `any`.
  */
 
+import type { StdinState } from '@riftydev/io';
+
 /** Type of the in-Worker sync call shim. Narrow so callers stay `any`-free. */
 export type KernelSyncCall = (method: string, payload: unknown) => unknown;
 
@@ -53,6 +55,11 @@ export interface KernelStdioOutputWriter {
 export interface KernelStdioInputReader {
   /** `wait: false` and nothing there: the reader keeps asking until bytes come or {@link unwant}. */
   read(length: number, wait: boolean): Uint8Array | null;
+  /**
+   * What a read would find now; nothing moves. Its holder too busy to say within `ms` (or a short
+   * grace): `'none'`, what it holds is not here yet.
+   */
+  ready(ms: number): StdinState;
   /** The reader stopped reading: no more input moves for it. */
   unwant(): void;
   close(): void;

@@ -29,6 +29,7 @@ export {
 } from './event-emitter.ts';
 export { bindNodeEventTarget, nodeEventsShared } from './events/bindings.ts';
 export { bindNodeInternalsUtil, nodeInternals } from './internals/bindings.ts';
+export { sleepSync } from './sleep-sync.ts';
 export { installAbortSignalPatch, type AbortSignalPatch } from './abort-signal-patch.ts';
 export {
   type Primordials,

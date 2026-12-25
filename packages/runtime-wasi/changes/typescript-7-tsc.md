@@ -1,0 +1,6 @@
+- `poll_oneoff`: clocks, stdin, stdout and stderr, as Node 24's `node:wasi` answers (parity `wasi/poll-oneoff*`); absolute timeouts and unknown fds per preview1, where Node hangs. Was `E_NOSYS`.
+- `path_filestat_set_times` and `fd_filestat_set_times` (parity `wasi/filestat-set-times`). Were `E_NOSYS`.
+- `WasiStdio.wait(ms)`, optional: block until a stdin `read` would answer, taking nothing.
+- A directory `path_open`ed with some rights holds those, no others: `fd_fdstat_get` reports them, the `path_*` calls and `fd_readdir` need theirs (parity `wasi/directory-rights`); a file holds `poll_fd_readwrite` when asked.
+- `SYMLINK_FOLLOW` follows a link with an absolute target inside the preopen's guest name, as uvwasi. Was `ENOTCAPABLE`.
+- `fd_filestat_get` on a file with a fractional millisecond time no longer throws `RangeError`.

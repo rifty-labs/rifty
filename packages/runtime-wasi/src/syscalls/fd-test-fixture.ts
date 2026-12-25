@@ -48,6 +48,7 @@ export interface FdNs {
   fd_filestat_get: FdFilestatGetFn;
   fd_filestat_set_size: FdFilestatSetSizeFn;
   fd_readdir: FdReaddirFn;
+  fd_fdstat_set_flags: (fd: number, flags: number) => number;
   fd_renumber: (from: number, to: number) => number;
 }
 
@@ -78,8 +79,9 @@ export function setupFdCtx(opts: FdCtxOptions = {}): FdCtx {
     exited: { value: false },
     exitCode: { value: 0 },
     stdio: {
-      write: opts.stdio?.write ?? (() => 0),
-      read: opts.stdio?.read ?? (() => new Uint8Array(0)),
+      write: () => 0,
+      read: () => new Uint8Array(0),
+      ...opts.stdio,
     },
     view: () => new DataView(memory.buffer),
     bytes: () => new Uint8Array(memory.buffer),
