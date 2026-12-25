@@ -130,7 +130,7 @@ export class NodeProcessExit {
   }
 
   get nodeExiting(): boolean {
-    return this.#nodeExiting;
+    return this.#nodeExiting || this.#terminal !== null;
   }
 
   set nodeExiting(value: unknown) {

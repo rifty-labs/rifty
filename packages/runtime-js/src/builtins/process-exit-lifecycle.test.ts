@@ -20,6 +20,7 @@ import {
   dispatchUncaughtException,
   dispatchUnhandledRejection,
   forgetNodeProcessFatal,
+  isNodeProcessExiting,
   terminateFatal,
   terminateNodeProcess,
 } from './process-lifecycle-events.ts';
@@ -435,6 +436,22 @@ describe('process.exit re-entry (ADR-0445)', () => {
 
     expect(seen).toEqual([3]);
     expect(frames).toEqual([{ kind: 'control:self-exit', code: 3 }]);
+  });
+
+  it.each(['a signal', 'reallyExit'])('%s ends it as exit() does: no later tick', async (end) => {
+    const { process } = processWithControl();
+    const seen: string[] = [];
+    process.on('exit', () => seen.push('exit'));
+    expect(isNodeProcessExiting(process)).toBe(false);
+    const ended = () =>
+      end === 'a signal'
+        ? process.kill(process.pid, 'SIGINT')
+        : Reflect.apply(Reflect.get(process, 'reallyExit'), process, [130]);
+    expect(ended).toThrow(exitSignal(130));
+    expect(isNodeProcessExiting(process)).toBe(true);
+    process.nextTick(() => seen.push('tick'));
+    await tick();
+    expect(seen).toEqual([]);
   });
 
   it('exit() inside an exit listener runs the listeners once and requests only its code', async () => {
