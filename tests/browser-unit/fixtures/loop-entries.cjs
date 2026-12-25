@@ -117,15 +117,21 @@ let steps = {
       request.end('body');
     });
   },
+  // A named port takes another way in than port 0. One just freed: any constant may be taken.
   'http fixed port': (done) => {
-    const server = http.createServer();
-    server.on('error', () => {
+    const [free, first, second] = [0, 1, 2].map(() => http.createServer());
+    free.listen(0, () => {
+      const { port } = free.address();
+      free.close(() => {
+        first.listen(port, () => {
+          pair('http fixed listening');
+          second.listen(port);
+        });
+      });
+    });
+    second.on('error', () => {
       pair('http listen error');
       first.close(done);
-    });
-    const first = http.createServer().listen(46_113, () => {
-      pair('http fixed listening');
-      server.listen(46_113);
     });
   },
   'http drain': (done) => {
@@ -156,7 +162,12 @@ let steps = {
       http.get({ port: server.address().port, agent: false }, (response) => response.resume());
     });
   },
-  'http refused': (done) => http.get({ port: 46_114 }).on('error', done),
+  'http refused': (done) => {
+    const server = http.createServer().listen(0, () => {
+      const { port } = server.address();
+      server.close(() => http.get({ port }).on('error', done));
+    });
+  },
   net: (done) => {
     const server = require('node:net').createServer();
     server.listen(0, () => {

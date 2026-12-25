@@ -34,8 +34,12 @@ const worker =
 function queue() {
   queueMicrotask(() => { console.log('microtask out'); console.error('microtask err'); });
   process.nextTick(() => { console.log('tick out'); console.error('tick err'); });
-  setTimeout(() => { console.log('timer out'); console.error('timer err'); }, 0);
-  fs.readFile(__filename, () => { console.log('io out'); console.error('io err'); });
+  // Called off, both run, and Node runs either first: there the read's lines wait for the timer's.
+  let print = route !== 'called-off';
+  let read = false;
+  const io = () => { console.log('io out'); console.error('io err'); };
+  setTimeout(() => { console.log('timer out'); console.error('timer err'); print = true; if (read) io(); }, 0);
+  fs.readFile(__filename, () => { if (print) io(); else read = true; });
 }
 function end() {
   process.once('exit', (code) => {
