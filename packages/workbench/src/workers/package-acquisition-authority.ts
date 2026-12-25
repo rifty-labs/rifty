@@ -473,11 +473,12 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
     if (request.type !== 'terminal-install') return work();
     const root = normalizeSchedulingRoot(request.project.root);
     const passes = besideSaving(root);
-    const leave = await this.#windows.enter(root, { plan: EMPTY_SHADOW_PLAN, passes });
+    const entered = this.#windows.enter(root, { plan: EMPTY_SHADOW_PLAN, passes });
     try {
+      // In this turn: who checks the tree on the install's result waits for its mark.
       return await work();
     } finally {
-      await leave();
+      await (await entered)();
     }
   }
 
