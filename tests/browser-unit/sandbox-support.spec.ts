@@ -640,7 +640,7 @@ test('[fault: false-fallback] WASM denial follows selected engine and workload',
 }) => {
   const probeBaseUrl = await open(page, 'wasm-denied');
   const host = await check(page, { probeBaseUrl });
-  expect(row(rewrite, 'wasm').status).toBe('failed');
+  expect(row(host, 'wasm').status).toBe('failed');
   expect(host.modes.coi.conclusion).toBe('unsupported');
   expect(host.modes.nonCoi.conclusion).toBe('supported');
   const quickjs = await check(page, { probeBaseUrl, nonCoiVmEngine: 'quickjs' });
