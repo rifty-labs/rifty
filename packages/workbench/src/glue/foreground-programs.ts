@@ -1,5 +1,5 @@
 import type { SignalName } from '@riftydev/io';
-import type { ForegroundSignals } from '@riftydev/shell';
+import { type ForegroundSignals, SHELL_IGNORES } from '@riftydev/shell';
 
 /** How long a stopped or hung-up program may take to end by its own listener. */
 export const STOP_GRACE_MS = 2_000;
@@ -16,8 +16,9 @@ export class ForegroundPrograms implements ForegroundSignals {
 
   /** With no program there (a builtin, a loop between two commands) the line itself ends. */
   send(signal: SignalName): void {
-    if (this.#programs.size === 0) this.#abortRun();
-    else for (const deliver of [...this.#programs]) deliver(signal);
+    if (this.#programs.size === 0) {
+      if (!SHELL_IGNORES.has(signal)) this.#abortRun();
+    } else for (const deliver of [...this.#programs]) deliver(signal);
   }
 
   /** Its terminal closed. */
