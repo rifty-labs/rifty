@@ -3,7 +3,7 @@ area: shell
 status: draft
 title: "git answers the verbs and flags simple-git and lint-staged call"
 created: 2026-12-23
-why: some answers are wrong with status 0, and a tool trusts them; `rev-parse`, `ls-files` and others are missing
+why: some answers are wrong with status 0, and a tool trusts them; `ls-files`, `rev-list` and others are missing
 sources: [docs/backlog/shell/reference/child-git-npm-evidence.md]
 code: [packages/shell/src/commands/git.ts]
 ---
@@ -11,8 +11,9 @@ code: [packages/shell/src/commands/git.ts]
 ## Context
 
 Evidence §git verbs. A flag git has and rifty lacks must refuse by name, in every verb.
-`git log -- f/`, where `f` is a file, lists the history of `f`, git lists nothing (PR #1480). Then
-the missing verbs.
+`git log -- f/`, where `f` is a file, lists the history of `f`, git lists nothing (PR #1480).
+`rev-parse --abbrev-ref heads/main` and `tags/v1` keep the prefix git drops; with a tag named as the
+branch git answers `heads/main` for `HEAD`, rifty `main` (PR #1226 review). Then the missing verbs.
 
 An option git itself does not have is answered with git's words and 129 in `status`, `init`,
 `commit`, `tag`, `mv`, `clone`, `push` and before the verb (`_git-options.ts`); the other verbs
