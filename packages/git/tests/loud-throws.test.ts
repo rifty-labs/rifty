@@ -225,6 +225,24 @@ describe('mapGitNetworkError: the login in an address', () => {
     expect(error.message).toBe('of http://host/x');
   });
 
+  it('goes in every address of the config, also of one that does not count', async () => {
+    const vfs = memoryVfs();
+    await vfs.mkdir('/repo', { recursive: true });
+    const urls = ['url', 'url', 'pushurl', 'pushurl'].map((key, i) => ({
+      key,
+      url: `http://me:s3cret${i}@host${i}/x.git`,
+    }));
+    const text = `asked ${urls.map(({ url }) => url).join(' ')}`;
+    const http = { request: () => Promise.reject(new Error(text)) };
+    const git = makeGit({ fs: gitFsOf(vfs), dir: '/repo', corsProxy: '', http });
+    await git.init();
+    const lines = urls.map(({ key, url }) => `\t${key} = ${url}\n`).join('');
+    await vfs.writeFile('/repo/.git/config', `[remote "origin"] # mine\n${lines}`);
+    const shown =
+      'asked http://host0/x.git http://host1/x.git http://host2/x.git http://host3/x.git';
+    await expect(git.fetch()).rejects.toMatchObject({ message: shown });
+  });
+
   it('leaves all else of a text', () => {
     const text = 'https://example.org,admin@example.org http://host?x=a@b http://host/a@b me@host';
     const error = new Error(text);

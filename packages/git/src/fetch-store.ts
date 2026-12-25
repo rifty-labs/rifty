@@ -5,9 +5,9 @@ import { isGitNotFound } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { readRefs, refDeleter } from './refs.ts';
+import { gitdirOf } from './repo-config.ts';
 import { shallowText } from './shallow.ts';
 import { clearDirectory, clearRefDirectory } from './switch-ref.ts';
-import { gitdirOf } from './switch-tree.ts';
 
 interface Repo {
   readonly fs: GitFs;

@@ -1,7 +1,7 @@
 import { GitIndexManager } from 'isomorphic-git/managers';
 import { FileSystem } from 'isomorphic-git/models';
 import type { GitFs } from './fs-adapter.ts';
-import { gitdirOf } from './switch-tree.ts';
+import { gitdirOf } from './repo-config.ts';
 
 interface Repo {
   readonly fs: GitFs;
