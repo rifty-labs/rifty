@@ -141,7 +141,10 @@ export async function runNoCoiProjectCommand(
     execArgv: readonly string[],
     ctx: CommandContext,
   ): Promise<number> => {
-    openCommandStdio(ctx.stdin);
+    // Stop is a signal to the program, which may read on to the end of its input.
+    const { stdin } = ctx;
+    const { signal: on } = new AbortController();
+    openCommandStdio(stdin && { read: () => stdin.read(on) });
     const invocation = openNoCoiInvocationScope();
     const net = hooks.openProgramNet?.();
     const endHttp = hooks.externalNpm || hooks.npmImage ? openCommandHttp() : undefined;

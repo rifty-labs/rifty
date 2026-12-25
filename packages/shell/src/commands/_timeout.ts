@@ -187,11 +187,14 @@ class Programs implements ForegroundSignals {
   }
 }
 
-/** `command` ends when `cut` does, heeding it or not: it reads and writes nothing more. */
+/**
+ * `command` ends when `cut` does, heeding it or not: it reads and writes nothing more. Its input
+ * ends with the line too, as without `timeout`.
+ */
 function mortal(
   command: ShellCommand,
   cut: AbortSignal,
-  { eitherSignal }: TimeoutParts,
+  { eitherSignal, interruptible }: TimeoutParts,
 ): ShellCommand {
   const until = (writer: Writer): Writer => ({
     write: (chunk) => {
@@ -204,8 +207,7 @@ function mortal(
       cut.addEventListener('abort', end, { once: true });
       const { stdin } = ctx;
       const read: StdinReader['read'] = async (signal, length) => {
-        if (!signal) return stdin!.read(cut, length);
-        const either = eitherSignal(signal, cut);
+        const either = eitherSignal(signal!, cut);
         try {
           return await stdin!.read(either.signal, length);
         } finally {
@@ -218,7 +220,10 @@ function mortal(
         stdout,
         stderr: until(ctx.stderr),
         ...(stdin && {
-          stdin: { read, ...(stdin.ready && { ready: () => stdin.ready!() }) },
+          stdin: interruptible(
+            { read, ...(stdin.ready && { ready: () => stdin.ready!() }) },
+            ctx.signal!,
+          ),
         }),
       })
         .then(resolve, reject)

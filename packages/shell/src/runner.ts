@@ -88,6 +88,8 @@ export interface RunnerHost {
   wait?(jobs: readonly Promise<void>[]): Promise<unknown>;
   /** Throws once the run is cancelled. */
   checkpoint?(): void;
+  /** Ends the shell's own reads. */
+  readonly signal?: AbortSignal;
 }
 
 export class Runner {
@@ -751,8 +753,13 @@ export class Runner {
       if (body.length === 0) own.status = 0;
       const inner = new Map(fds).set(1, output.output);
       if (!file) return this.list(body, own, inner, false);
-      const chunk = await (await this.redirects.open(file, own, inner)).fds.get(0)?.reader?.read();
-      if (chunk) output.output.writer!.write(chunk);
+      const { reader } = (await this.redirects.open(file, own, inner)).fds.get(0) ?? {};
+      for (;;) {
+        const chunk = await reader?.read(this.host.signal);
+        this.host.checkpoint?.();
+        if (!chunk) break;
+        output.output.writer!.write(chunk);
+      }
       own.status = 0;
     }, state).catch((error: unknown) => {
       if (error instanceof RedirectFailed) return { code: 1, signal: null } as const;
