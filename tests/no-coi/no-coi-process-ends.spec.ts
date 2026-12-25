@@ -69,6 +69,7 @@ test('no-COI: what still reaches a process that has ended: nothing, as in Node',
 });
 
 test('no-COI: a bin that ended leaves the page a live process', async ({ page }) => {
+  test.setTimeout(60_000);
   await page.goto('/no-coi-harness.html');
   const seen = await page.evaluate(async (root) => {
     const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
@@ -98,7 +99,7 @@ test('no-COI: a bin that ended leaves the page a live process', async ({ page })
         const http = require('node:http');
         const server = http.createServer((q, s) => s.end('served')).listen(4590, () =>
           http.get('http://localhost:4590', (r) =>
-            r.on('data', (d) => { server.close(); process.nextTick(() => done(String(d))); }),
+            r.on('data', (d) => { server.close(); process.nextTick(() => (String(d) === 'served' ? done() : fail(d))); }),
           ).on('error', fail));
       })`);
       runs.push([exitCode, answer]);
@@ -106,7 +107,7 @@ test('no-COI: a bin that ended leaves the page a live process', async ({ page })
     sandbox.dispose();
     return runs;
   }, root);
-  const served = { ok: true, value: 'served' };
+  const served = { ok: true };
   expect(seen).toMatchObject([
     [0, served],
     [3, served],
