@@ -4,28 +4,46 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createMemoryFs } from '@riftydev/vfs/internal';
 import { afterAll, expect, it } from 'vitest';
-import { Shell } from '../src/index.ts';
+import { Shell, type ShellCommand, type ShellOptions } from '../src/index.ts';
 
 /** `npx <package>` of an installed package, beside the npm of this machine, offline. */
 
-const PROGRAM = `#!/usr/bin/env node
-console.log(process.argv[1].split('/').pop(), ...process.argv.slice(2), process.cwd().split('/').pop());
+const program = (name: string) => `#!/usr/bin/env node
+// ${name}
+console.log(process.argv[1].split('/').pop(), '${name}', ...process.argv.slice(2), process.cwd().split('/').pop());
 `;
-/** Package → its `bin` field, and the names npm linked in `.bin`. */
-const PACKAGES: Record<string, readonly [bin: unknown, linked: readonly string[], name?: string]> =
-  {
-    '@s/one': [{ uno: 'c.js' }, ['uno']],
-    '@s/text': ['c.js', ['text']],
-    '@s/named': [{ other: 'd.js', named: 'c.js' }, ['named', 'other']],
-    '@s/many': [{ x1: 'c.js', x2: 'd.js' }, ['x1', 'x2']],
-    '@s/alias': [{ first: 'c.js', second: './c.js' }, ['first', 'second']],
-    '@s/unlinked': ['c.js', []],
-    '@s/none': [undefined, []],
-    '@s/empty': ['', []],
-    '@s/renamed': ['c.js', ['renamed'], '@s/real'],
-    plain: [{ tool: 'c.js' }, ['tool']],
-    both: [{ both: 'c.js', more: 'd.js' }, ['both', 'more']],
-  };
+/** Package → its `bin` field, what npm linked in `.bin`, and the name in its manifest. */
+const PACKAGES: Record<
+  string,
+  readonly [bin: unknown, linked: Readonly<Record<string, string>>, name?: string]
+> = {
+  '@s/one': [{ uno: 'c.js' }, { uno: 'c.js' }],
+  '@s/text': ['c.js', { text: 'c.js' }],
+  '@s/named': [
+    { other: 'd.js', named: 'c.js' },
+    { named: 'c.js', other: 'd.js' },
+  ],
+  '@s/many': [
+    { x1: 'c.js', x2: 'd.js' },
+    { x1: 'c.js', x2: 'd.js' },
+  ],
+  '@s/alias': [
+    { first: 'c.js', second: './c.js' },
+    { first: 'c.js', second: 'c.js' },
+  ],
+  '@s/unlinked': ['c.js', {}],
+  '@s/none': [undefined, {}],
+  '@s/empty': ['', {}],
+  '@s/keyed': [{ '@s/keyed': 'c.js' }, { keyed: 'c.js' }],
+  '@s/blank': [{ kept: 'c.js', gone: '' }, { kept: 'c.js' }],
+  '@s/list': [['./c.js'], { 'c.js': 'c.js' }],
+  '@s/path': [{ './a/../dotted': 'c.js' }, { dotted: 'c.js' }],
+  '@s/renamed': ['c.js', { renamed: 'c.js' }, '@s/real'],
+  plain: [{ tool: 'c.js' }, { tool: 'c.js' }],
+  // `.bin/both` is another package's.
+  both: [{ mine: 'c.js' }, { mine: 'c.js' }],
+  other: [{ both: 'd.js' }, { both: 'd.js' }],
+};
 const LINES: readonly (readonly [cwd: string, line: string])[] = [
   ['', '@s/one a -b'],
   ['', '-- @s/one'],
@@ -36,6 +54,10 @@ const LINES: readonly (readonly [cwd: string, line: string])[] = [
   ['', '@s/unlinked'],
   ['', '@s/none'],
   ['', '@s/empty'],
+  ['', '@s/keyed'],
+  ['', '@s/blank'],
+  ['', '@s/list'],
+  ['', '@s/path'],
   ['', 'plain z'],
   ['', 'both'],
   ['deep/er', '@s/one up'],
@@ -45,22 +67,31 @@ const FETCHED = [
   ['nested', '@s/one'],
   ['', '@s/renamed'],
   ['', '@s/absent'],
+  ['', '@s/broken'],
 ] as const;
 
 const files: Record<string, string> = {
   'package.json': '{"name":"root","private":true}',
   'nested/package.json': '{"name":"nested","private":true}',
   'deep/er/x': '',
+  'node_modules/@s/broken/package.json': '{',
+  'node_modules/@s/folder/package.json':
+    '{"name":"@s/folder","version":"1.0.0","directories":{"bin":"bin"}}',
+  'node_modules/@s/folder/bin/inside': program('inside'),
 };
-const links: Record<string, string> = {};
+const links: Record<string, string> = {
+  'node_modules/.bin/inside': '../@s/folder/bin/inside',
+};
 for (const [name, [bin, linked, real]] of Object.entries(PACKAGES)) {
   files[`node_modules/${name}/package.json`] = JSON.stringify({
     name: real ?? name,
     version: '1.0.0',
     bin,
   });
-  for (const file of ['c.js', 'd.js']) files[`node_modules/${name}/${file}`] = PROGRAM;
-  for (const link of linked) links[`node_modules/.bin/${link}`] = `../${name}/c.js`;
+  for (const file of ['c.js', 'd.js'])
+    files[`node_modules/${name}/${file}`] = program(`${name}/${file}`);
+  for (const [link, file] of Object.entries(linked))
+    links[`node_modules/.bin/${link}`] = `../${name}/${file}`;
 }
 
 const root = join(mkdtempSync(join(tmpdir(), 'rifty-npx-')), 'project');
@@ -77,7 +108,10 @@ mkdirSync(join(root, 'node_modules/.bin'));
 fsSync.mkdirSync('/project/node_modules/.bin', { recursive: true });
 for (const [link, target] of Object.entries(links)) {
   symlinkSync(target, join(root, link));
-  fsSync.writeFileSync(`/project/${link}`, new TextEncoder().encode(PROGRAM));
+  fsSync.writeFileSync(
+    `/project/${link}`,
+    new TextEncoder().encode(files[`node_modules/${target.slice(3)}`]),
+  );
 }
 
 const native = (cwd: string, line: string) =>
@@ -97,13 +131,16 @@ const native = (cwd: string, line: string) =>
       (error, stdout, stderr) => resolve(shown(error ? Number(error.code) : 0, stdout, stderr)),
     ),
   );
-const rifty = async (cwd: string, line: string) => {
+const rifty = async (cwd: string, line: string, options: ShellOptions = {}) => {
   const shell = new Shell({
+    ...options,
     fileSystem: fsSync,
     cwd: `/project/${cwd}`,
     // What the program above prints: running it is the host's, not the shell's.
     execBin: async (path, args, ctx) => {
-      ctx.stdout.write(`${[path, ...args, ctx.cwd].map((w) => w.split('/').pop()).join(' ')}\n`);
+      const text = new TextDecoder().decode(fsSync.readFileBytesSync(path));
+      const [bin, dir] = [path, ctx.cwd].map((place) => place.split('/').pop());
+      ctx.stdout.write(`${[bin, text.split('\n')[1]?.slice(3), ...args, dir].join(' ')}\n`);
       return 0;
     },
   });
@@ -120,7 +157,7 @@ it('npx <package> picks the program npm picks', async () => {
   const run = async (of: typeof rifty) =>
     Promise.all(LINES.map(async ([cwd, line]) => `${cwd}$ npx ${line}: ${await of(cwd, line)}`));
   const [expected, received] = await Promise.all([run(native), run(rifty)]);
-  expect(expected[0]).toBe('$ npx @s/one a -b: 0 uno a -b project');
+  expect(expected[0]).toBe('$ npx @s/one a -b: 0 uno @s/one/c.js a -b project');
   expect(received).toEqual(expected);
 }, 60_000);
 
@@ -129,4 +166,32 @@ it('refuses by name what npm would fetch', async () => {
     expect(await native(cwd, line), line).toContain('ENOTCACHED');
     expect(await rifty(cwd, line), line).toContain('Not implemented: shell.npx.acquire');
   }
+}, 60_000);
+
+it('the host policy judges the program, whatever the package is called', async () => {
+  const only =
+    (...allowed: string[]) =>
+    (name: string) => {
+      if (!allowed.includes(name)) throw new Error(`prohibited: ${name}`);
+    };
+  const run = (line: string, ...allowed: string[]) =>
+    rifty('', line, { assertCommand: only('npx', ...allowed) });
+  expect(await run('plain', 'tool')).toContain('0 tool');
+  expect(await run('@s/one', 'uno')).toContain('0 uno');
+  expect(await run('@s/one', '@s/one')).toContain('prohibited: uno');
+  expect(await run('@s/path', './a/../dotted')).toContain('prohibited: dotted');
+  expect(await run('absent')).toContain('prohibited: absent');
+});
+
+it("npm's own npx gets only what this one has no program for", async () => {
+  const asked: string[] = [];
+  const npxPackages: ShellCommand = async (args) => {
+    asked.push(args.join(' '));
+    return 0;
+  };
+  for (const line of ['@s/one', 'plain', '@s/folder', '@s/broken', '@s/absent', '@s/one@1'])
+    await rifty('', line, { npxPackages });
+  expect(asked).toEqual(['@s/folder', '@s/broken', '@s/absent', '@s/one@1']);
+  expect(await native('', '@s/folder')).toBe('0 inside inside project');
+  expect(await rifty('', '@s/folder')).toContain('Not implemented: shell.npx.directories-bin');
 }, 60_000);
