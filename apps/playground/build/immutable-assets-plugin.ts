@@ -1,19 +1,9 @@
+import { createHash } from 'node:crypto';
 import { appendFile } from 'node:fs/promises';
-import { join, posix } from 'node:path';
+import { join, parse } from 'node:path';
 import type { Plugin, Rollup } from 'vite';
 
-/**
- * Whether Rollup's `[name]-[hash]` named the file. The bundle does not tell: an asset emitted with a
- * `name` and a fixed `fileName` lists both, and a configured pattern may have no hash.
- */
-function namedByHash(file: Rollup.OutputAsset | Rollup.OutputChunk): boolean {
-  const { name } = posix.parse(file.fileName);
-  const stems =
-    file.type === 'chunk' ? [file.name] : file.names.map((given) => posix.parse(given).name);
-  return stems.some(
-    (stem) => name.startsWith(`${stem}-`) && /^[\w-]{8}$/u.test(name.slice(stem.length + 1)),
-  );
-}
+const HASH_LENGTH = 8;
 
 /**
  * Adds to `dist/_headers` (Netlify): `immutable` for each file of `assets/` that carries its content's
@@ -24,7 +14,21 @@ export function immutableAssetsPlugin(
   /** Hashed files emitted under a `fileName`: Rollup knows only those it named itself. */
   hashed: Set<string>,
 ): Plugin {
-  let assets = '';
+  const given = new Set<string>();
+  // Rollup does not tell which assets it named by hash: it gets the hash from here.
+  const nameAssets: Plugin['outputOptions'] = (options) => ({
+    ...options,
+    assetFileNames({ source }) {
+      const hash = createHash('sha256').update(source).digest('base64url').slice(0, HASH_LENGTH);
+      given.add(hash);
+      return `assets/[name]-${hash}[extname]`;
+    },
+  });
+  const namedByContent = (file: Rollup.OutputAsset | Rollup.OutputChunk): boolean =>
+    file.type === 'chunk'
+      ? // The preliminary name holds a placeholder where the hash goes.
+        file.preliminaryFileName !== file.fileName
+      : given.has(parse(file.fileName).name.slice(-HASH_LENGTH));
   return {
     name: 'rifty:immutable-assets',
     apply: 'build',
@@ -34,24 +38,24 @@ export function immutableAssetsPlugin(
         plugins: () => [
           {
             name: 'rifty:immutable-worker-assets',
+            outputOptions: nameAssets,
+            // Its chunks are assets of the page's build.
             generateBundle(_options, bundle) {
               for (const file of Object.values(bundle))
-                if (file.type === 'chunk' && namedByHash(file)) hashed.add(file.fileName);
+                if (file.type === 'chunk' && namedByContent(file)) hashed.add(file.fileName);
             },
           },
         ],
       },
     }),
-    configResolved(config) {
-      assets = `${config.build.assetsDir}/`;
-    },
+    outputOptions: nameAssets,
     // Vite has copied `public/_headers` by now.
     async writeBundle({ dir }, bundle) {
       if (dir === undefined) throw new Error('rifty:immutable-assets: no output directory');
       const files = Object.values(bundle)
-        .filter((file) => namedByHash(file) || hashed.has(file.fileName))
+        .filter((file) => namedByContent(file) || hashed.has(file.fileName))
         .map(({ fileName }) => fileName)
-        .filter((name) => name.startsWith(assets));
+        .filter((name) => name.startsWith('assets/'));
       if (files.length === 0) return;
       const rules = files
         .sort()

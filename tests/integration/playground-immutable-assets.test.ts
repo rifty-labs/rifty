@@ -25,24 +25,32 @@ async function deploy(version: string, output: Rollup.OutputOptions = {}) {
   writeFileSync(join(root, 'index.html'), '<script type="module" src="./main.js"></script>');
   writeFileSync(
     join(root, 'main.js'),
-    `import './style.css'; import('./lazy.js'); console.log(new URL('./data.bin', import.meta.url).href); new Worker(new URL('./editor.worker.js', import.meta.url), { type: 'module' })`,
+    `import './style.css'; import('./lazy.js'); console.log(new URL('./data.bin', import.meta.url).href, new URL('./c++.bin', import.meta.url).href); new Worker(new URL('./editor.worker.js', import.meta.url), { type: 'module' })`,
   );
   writeFileSync(join(root, 'lazy.js'), `console.log('lazy ${version}')`);
-  writeFileSync(join(root, 'editor.worker.js'), `postMessage('${version}')`);
+  writeFileSync(
+    join(root, 'editor.worker.js'),
+    `postMessage(['${version}', new URL('./worker-data.bin', import.meta.url).href])`,
+  );
+  writeFileSync(join(root, 'worker-data.bin'), `worker ${version}`);
   writeFileSync(join(root, 'style.css'), `body { content: '${version}' }`);
-  writeFileSync(join(root, 'data.bin'), version);
+  writeFileSync(join(root, 'data.bin'), `data ${version}`);
+  writeFileSync(join(root, 'c++.bin'), `c++ ${version}`);
   const worker = `assets/kernel-worker-${version}HASH.js`;
   // As the worker graph: its own hashed name, and siblings of a fixed one, `readline` as long as a hash.
   const fixed = ['assets/zlib.wasm', 'assets/node-readline.js', 'assets/node-comparisons.js'];
-  const named = ['image.bin', 'image-readline.bin'];
+  const named = [
+    ['image.bin', 'assets/image.bin'],
+    ['image.js', 'assets/image-readline.js'],
+  ] as const;
   const workers: Plugin = {
     name: 'workers',
     generateBundle() {
       for (const fileName of [worker, ...fixed])
         this.emitFile({ type: 'asset', fileName, source: version });
       // A name beside a fixed file name: Rollup lists it like one it named itself.
-      for (const name of named)
-        this.emitFile({ type: 'asset', name, fileName: `assets/${name}`, source: version });
+      for (const [name, fileName] of named)
+        this.emitFile({ type: 'asset', name, fileName, source: version });
     },
   };
   const { build } = (await import(
@@ -65,7 +73,7 @@ async function deploy(version: string, output: Rollup.OutputOptions = {}) {
     kept,
     revalidated: files.filter((name) => !kept.includes(name) && !name.endsWith('.map')).sort(),
     read: (name: string) => readFileSync(join(outDir, name), 'utf8'),
-    fixed: [...fixed, ...named.map((name) => `assets/${name}`)].sort(),
+    fixed: [...fixed, ...named.map(([, fileName]) => fileName)].sort(),
   };
 }
 
@@ -73,12 +81,14 @@ it('every hashed file of assets/ is immutable by its exact name, no other file i
   const first = await deploy('one');
   expect(first.headers.startsWith(HEADERS)).toBe(true);
   expect(first.kept.map((name) => name.replace(/-[\w-]{7,8}\./u, '-HASH.')).sort()).toEqual([
+    'assets/c__-HASH.bin',
     'assets/data-HASH.bin',
     'assets/editor.worker-HASH.js',
     'assets/index-HASH.css',
     'assets/index-HASH.js',
     'assets/kernel-worker-HASH.js',
     'assets/lazy-HASH.js',
+    'assets/worker-data-HASH.bin',
   ]);
   expect(first.revalidated).toEqual(first.fixed);
 
@@ -88,15 +98,14 @@ it('every hashed file of assets/ is immutable by its exact name, no other file i
   expect(second.revalidated).toEqual(first.revalidated);
 });
 
-it('a file whose configured name has no hash is not immutable', async () => {
+it('a chunk whose configured name has no hash is not immutable', async () => {
   const { kept } = await deploy('one', {
-    assetFileNames: 'assets/[name][extname]',
-    chunkFileNames: 'assets/[name].js',
-    entryFileNames: 'assets/[name].js',
+    chunkFileNames: 'assets/[name]-fallback.js',
+    entryFileNames: 'assets/[name]-fallback.js',
   });
-  // Vite's worker build has names of its own; the worker graph states its hash.
-  expect(kept.map((name) => name.replace(/-[\w-]{7,8}\./u, '-HASH.')).sort()).toEqual([
-    'assets/editor.worker-HASH.js',
-    'assets/kernel-worker-HASH.js',
+  // Vite names the worker it builds apart; the worker graph states its hash.
+  expect(kept.filter((name) => name.endsWith('.js')).sort()).toEqual([
+    expect.stringMatching(/^assets\/editor\.worker-[\w-]{8}\.js$/u),
+    'assets/kernel-worker-oneHASH.js',
   ]);
 });
