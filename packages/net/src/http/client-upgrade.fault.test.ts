@@ -9,6 +9,7 @@ import http from './index.ts';
 type Mode =
   | 'accept'
   | 'busy'
+  | 'bye'
   | 'compute'
   | 'exit'
   | 'late'
@@ -24,6 +25,8 @@ interface Upgraded {
   unref(): this;
   setTimeout(ms: number): this;
   destroy(): void;
+  readonly readableLength: number;
+  removeAllListeners(): this;
 }
 
 const workers: Worker[] = [];
@@ -108,6 +111,15 @@ describe('a WebSocket client of a server in another process', () => {
     await released();
     const data = new Promise<unknown>((resolve) => socket.on('data', resolve));
     expect(String(await data)).toContain('hi');
+  });
+
+  it('keeps a client that has not read the Close until its server is gone', async () => {
+    const { worker, port } = await serve('bye');
+    const socket = await open(port);
+    await vi.waitFor(() => expect(socket.readableLength).toBe(8));
+    expect(portsHoldLoop()).toBe(true);
+    await kill(worker);
+    await released();
   });
 
   it('hears a server killed while it computes since it accepted', async () => {
@@ -198,6 +210,13 @@ describe('a WebSocket client of a server in another process', () => {
     const held = once(worker, 'message');
     const socket = await open(port);
     expect(await held).toEqual([[true, false, true]]);
+    socket.destroy();
+    await released();
+  });
+
+  it('is let go by `destroy()` of a socket stripped of its listeners', async () => {
+    const socket = await open((await serve('accept')).port);
+    socket.removeAllListeners();
     socket.destroy();
     await released();
   });

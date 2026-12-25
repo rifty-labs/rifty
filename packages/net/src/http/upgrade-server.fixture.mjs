@@ -37,7 +37,8 @@ if (mode !== 'plain')
         socket.ref() && portsHoldLoop(),
       ]);
     }
-    if (mode === 'unread') socket.write(Buffer.from([0x81, 2, 0x68, 0x69]));
+    if (mode === 'unread' || mode === 'bye') socket.write(Buffer.from([0x81, 2, 0x68, 0x69]));
+    if (mode === 'bye') socket.write(Buffer.from([0x88, 2, 0x0f, 0xa1]));
     if (mode === 'exit' || mode === 'unread') process.exit(0);
     if (mode === 'compute') block(60_000);
   });

@@ -137,6 +137,8 @@ abstract class UpgradeSocket extends Duplex {
     if (!this.#bridge.closeSent || (waiting && !err))
       this.#postClose(1006, err?.message ?? 'socket destroyed');
     this.#bridge.fragments = null;
+    // Not at 'close': the program may have dropped every listener.
+    this.#bridge.handle?.end();
     cb(err);
     responseTick(() => deferTask(() => this.#closed(!!err)));
   }
@@ -157,6 +159,8 @@ abstract class UpgradeSocket extends Duplex {
     if (socket.destroyed || socket._readableState.ended) return;
     if (code === 1006) {
       socket.#bridge.closeSent = true;
+      // The peer is gone: what the program has not read yet holds no process.
+      socket.#bridge.handle?.end();
       peerEOF(socket);
     } else if (!socket.#closeFrameReceived) {
       UpgradeSocket.receive(socket, closeFrameBody(code, reason), 0x8);

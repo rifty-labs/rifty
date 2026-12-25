@@ -104,8 +104,11 @@ export function openWebSocketClientUpgrade(
     const targets = activeChannel ? [activeChannel] : channels;
     for (const channel of targets) channel.postMessage(frame);
   };
-  const handle = new LoopHandle();
-  const socket = new WebSocketClientSocket({ cid, handle, sendBridgeFrame: post });
+  const socket = new WebSocketClientSocket({
+    cid,
+    handle: new LoopHandle(),
+    sendBridgeFrame: post,
+  });
   const over = new AbortController();
   const serverDied = (): void => {
     cleanup();
@@ -117,10 +120,7 @@ export function openWebSocketClientUpgrade(
     // Given up before an answer: a server that still ponders the upgrade learns it.
     if (!opened) socket.destroy();
     closed = true;
-    // Nothing more can come: what the program has not read yet holds no process.
-    handle.end();
     clearTimeout(timer);
-    over.abort();
     for (const channel of channels) {
       channel.removeEventListener('message', onMessage);
       channel.close();
@@ -204,7 +204,11 @@ export function openWebSocketClientUpgrade(
     });
     ask();
   });
-  socket.once('close', cleanup);
+  socket.once('close', () => {
+    cleanup();
+    // Not before: a server that said Close can still die on a client that has not read it.
+    over.abort();
+  });
   return { socket, cleanup };
 }
 
