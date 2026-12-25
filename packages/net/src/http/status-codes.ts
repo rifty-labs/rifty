@@ -1,12 +1,9 @@
 /**
  * `node:http.STATUS_CODES` — the standard HTTP status-code → reason-phrase map.
  *
- * A faithful copy of Node's `require('node:http').STATUS_CODES` (Node v24),
- * which real packages read to format error messages — e.g. opencode's provider
- * error path does `STATUS_CODES[e.statusCode]` (`provider/error.ts`). Node keys
- * this with string keys but numeric indexing works via JS coercion, matching
- * how callers use it. Pinned head-to-head against real Node by the
- * `http/status-codes.case.ts` parity case.
+ * For the isolate guest, whose egress `http` has no message classes (`node-data.ts`). The
+ * browser's `node:http` exports the table its `ServerResponse` reads (`node-messages.ts`);
+ * `client.test.ts` holds the two equal.
  */
 export const STATUS_CODES: Record<string, string> = {
   '100': 'Continue',

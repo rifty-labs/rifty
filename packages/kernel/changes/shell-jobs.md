@@ -1,0 +1,2 @@
+- `SpawnOptions.replace`: `spawnWorker` puts the Worker in the place, and under the pid, of the process that starts it, as `execve` does; the Workbench shell's `node x.js &` uses it, so `$!` is the program's `process.pid`.
+- A `spawn` child that a signal ends while it waits in `execSync` runs no further: its program went on until its own children had ended, up to 1 s.

@@ -1,0 +1,1 @@
+- Programs of a sandbox can run `npm install` and `npm uninstall`.

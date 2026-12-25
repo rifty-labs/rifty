@@ -876,7 +876,8 @@ describe('a Content-Length reached without end()', () => {
       for (const event of ['finish', 'close']) res.on(event, () => events.push(event));
       res.setHeader('Content-Length', 5);
       res.write('whole');
-      setTimeout(() => res.end(), 30);
+      // On its way as the client leaves. One 5 ms later is cut: parity `http/server-whole-reply-unended`.
+      client.signal.addEventListener('abort', () => setImmediate(() => res.end()));
     }).listen(0);
     const { port } = server.address() as { port: number };
     const client = new AbortController();

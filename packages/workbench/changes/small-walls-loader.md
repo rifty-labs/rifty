@@ -1,0 +1,1 @@
+- The process of a node-server template has one `createRequire`, the loader's; its own copy ignored the options of `resolve`.

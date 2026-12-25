@@ -10,7 +10,7 @@ export function connectionReset(): Error {
 
 /** One status per fetch exchange: an interim head has nowhere to go, and `Response` takes 200–599. */
 export function refuseHead(head: string): void {
-  const status = /^HTTP\/1\.1 (\d+)/.exec(head)?.[1];
+  const status = /^HTTP\/1\.1 (\d{3})/.exec(head)?.[1];
   if (!status || (Number(status) >= 200 && Number(status) < 600)) return;
   throw new NotImplementedError(
     `http.ServerResponse.${{ 100: 'writeContinue', 102: 'writeProcessing', 103: 'writeEarlyHints' }[status] ?? `status.${status}`}`,
@@ -52,6 +52,7 @@ export class Reply {
   #whole = false;
   /** Bytes of the body so far. */
   #given = 0;
+  #broken: Error | undefined;
   #ready: ((err?: Error) => void) | undefined;
 
   constructor(method: string, highWaterMark: number, hooks: ReplyHooks) {
@@ -66,9 +67,14 @@ export class Reply {
         },
         // A pull also runs on start and when only some room opened.
         pull: (controller) => {
-          if (controller.desiredSize === limit) this.settle();
+          if (controller.desiredSize !== limit) return;
+          if (this.#broken) controller.error(this.#broken);
+          else this.settle();
         },
-        cancel: hooks.gone,
+        cancel: () => {
+          this.#framing = 'done';
+          hooks.gone();
+        },
       },
       new ByteLengthQueuingStrategy({ highWaterMark: limit }),
     );
@@ -101,7 +107,10 @@ export class Reply {
     let rest = bytes;
     if (this.#framing === 'head') {
       rest = this.#head ? unpooledConcat([this.#head, rest]) : rest;
-      const end = latin1(rest).indexOf('\r\n\r\n');
+      let end = -1;
+      // By bytes: a body in the same piece may be long.
+      do end = rest.indexOf(13, end + 1);
+      while (end !== -1 && latin1(rest.subarray(end, end + 4)) !== '\r\n\r\n');
       if (end === -1) {
         this.#head = unpooledCopy(rest);
         return;
@@ -136,7 +145,9 @@ export class Reply {
   #fail(err: Error): void {
     this.#framing = 'done';
     this.#answer.reject(err);
-    this.#controller.error(err);
+    // The reader first gets what was sent.
+    if (this.#controller.desiredSize === this.#limit) this.#controller.error(err);
+    else this.#broken = err;
   }
 
   /** What the client's parser refuses ends the connection from its side. */
@@ -156,21 +167,29 @@ export class Reply {
     }
     const status = Number(code);
     const headers = new Headers();
-    for (const line of lines) {
-      const colon = line.indexOf(':');
-      headers.append(line.slice(0, colon), line.slice(colon + 1).trim());
+    try {
+      for (const line of lines) {
+        // No colon: no name, refused as a bad one is.
+        const colon = Math.max(0, line.indexOf(':'));
+        headers.append(line.slice(0, colon), line.slice(colon + 1));
+      }
+    } catch {
+      this.#refuse(parseError('Invalid header token', 'HPE_INVALID_HEADER_TOKEN'));
+      return;
     }
     const none = this.#method === 'HEAD' || status === 204 || status === 304;
     // `Response` refuses a body on 205; the server may still frame one.
     this.#dropped = none || status === 205;
     const init = { status, statusText, headers };
     this.#answer.resolve(new Response(this.#dropped ? null : this.#body, init));
-    const length = headers.get('content-length');
     if (none) this.#done();
-    else if (/chunked/i.test(headers.get('transfer-encoding') ?? '')) this.#framing = 'chunked';
+    // As a browser reads them: chunked wins, a bad length is none (Node's client refuses both).
+    else if (/(^|,)\s*chunked$/i.test(headers.get('transfer-encoding') ?? ''))
+      this.#framing = 'chunked';
     else {
       this.#framing = 'sized';
-      this.#left = length === null ? Number.POSITIVE_INFINITY : Number(length);
+      const length = /^(\d+)(, \1)*$/.exec(headers.get('content-length') ?? '')?.[1];
+      this.#left = length ? Number(length) : Number.POSITIVE_INFINITY;
       if (this.#left === 0) this.#done();
     }
   }

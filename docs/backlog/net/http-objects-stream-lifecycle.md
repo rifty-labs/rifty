@@ -117,6 +117,9 @@ Node also emits the `HPE_*` error on the request, here only the response fails.
 After `res.destroy(); res.write('x', cb)`, an unread request emits
 `aborted` before `cb(ERR_STREAM_DESTROYED)` here and after it on Node.
 
+The server publishes `http.server.response.created` on `diagnostics_channel`, not
+`http.server.request.start` and `http.server.response.finish` (2026-12-25, PR #1065 review).
+
 Registry client listener exceptions (2026-12-17, #847, 852ac6b).
 A caller parsing HTTP bytes in a flowing `data` listener throws. The registry
 socket's Fetch rejection handler catches that guest exception and destroys the

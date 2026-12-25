@@ -31,6 +31,8 @@ companion's saved projects.
 - An old `node_modules` is replaced at the installer's `beforeLink`: everything resolved, fetched
   and checked, only writes left. An install that fails before that, at open or in the terminal,
   leaves the old tree. Before, both removed it first.
+  Replaced are the packages, `.bin` and npm's record. Other dot entries (`.cache`, `.prisma`) stay, as
+  npm leaves them; the tree of another project at this root goes whole.
 - Storage that runs out during those writes: the packages work in this session, the disk may hold
   neither tree, the claim stays pending. The open says so in the same `health` issue; the next open
   or `npm install` with space restores them. Keeping the old tree for a rollback would need room for

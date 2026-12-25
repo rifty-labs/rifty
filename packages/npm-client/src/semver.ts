@@ -32,11 +32,6 @@ export function matchesRange(version: string, range: string | undefined | null):
   return satisfies(version, wanted, LOOSE);
 }
 
-/** npm-pick-manifest's reading of a range: `*` leaves prereleases out. */
-export function satisfiesRange(version: string, range: string): boolean {
-  return satisfies(version, range, LOOSE);
-}
-
 /** True when npm reads `spec` as a version or range of the named package, not as a dist-tag. */
 export function isLooseSemverRange(spec: string): boolean {
   return validRange(spec, LOOSE) !== null;

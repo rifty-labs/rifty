@@ -75,7 +75,7 @@ const c: ParityCase = {
     'module ambiguous si: runs 2 | [object Module] [] | [object Object] [] | [object Module] [] | again true | first=second false',
     'module ambiguous ri: runs 2 | [object Object] [] | [object Module] [] | [object Object] [] | again true | first=second false',
     'module ambiguous di: runs 2 | [object Module] [] | [object Object] [] | [object Module] [] | again true | first=second false',
-    'commonjs esm si: runs 1 | ERR_LEXER_ESM_SYNTAX | [object Module] ["k"] | [object Module] ["k"] | again - | first=second -',
+    'commonjs esm si: runs 1 | ERR_REQUIRE_CYCLE_MODULE | [object Module] ["k"] | [object Module] ["k"] | again - | first=second -',
     'commonjs esm ri: runs 1 | [object Module] ["k"] | [object Module] ["k"] | [object Module] ["k"] | again true | first=second true',
     'commonjs esm di: runs 1 | ERR_REQUIRE_CYCLE_MODULE | [object Module] ["k"] | [object Module] ["k"] | again - | first=second -',
     'commonjs cjs si: runs 1 | [object Module] ["default","module.exports"] | [object Object] ["k"] | [object Module] ["default","module.exports"] | again true | first=second false',
@@ -99,13 +99,12 @@ const c: ParityCase = {
   // "ES module resolution and shapes Node differs on"): an ESM-syntax file under "commonjs" imported
   // first. Node: import reads "commonjs", its CommonJS loader detects ESM and require()s the file
   // mid-load — ERR_REQUIRE_CYCLE_MODULE, nothing runs, a later require rethrows it. rifty runs the
-  // ES module once, the import fails (a static edge: the CommonJS lexer), a later require and import
-  // get it.
+  // ES module once, the import fails with Node's code, a later require and import get it.
   nodeDeclared: (stdout) =>
     stdout
       .replace(
         'commonjs esm si: runs 0 | ERR_REQUIRE_CYCLE_MODULE | ERR_REQUIRE_CYCLE_MODULE | ERR_REQUIRE_CYCLE_MODULE |',
-        'commonjs esm si: runs 1 | ERR_LEXER_ESM_SYNTAX | [object Module] ["k"] | [object Module] ["k"] |',
+        'commonjs esm si: runs 1 | ERR_REQUIRE_CYCLE_MODULE | [object Module] ["k"] | [object Module] ["k"] |',
       )
       .replace(
         'commonjs esm di: runs 0 | ERR_REQUIRE_CYCLE_MODULE | ERR_REQUIRE_CYCLE_MODULE | ERR_REQUIRE_CYCLE_MODULE |',

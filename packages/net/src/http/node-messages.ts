@@ -244,6 +244,11 @@ export const OutgoingMessage = /* @__PURE__ */ node<
 export const ServerResponse = /* @__PURE__ */ node<
   NodeConstructor<ServerResponse, [req: object, options?: MessageOptions]>
 >('_http_server', 'ServerResponse');
+/** The table `writeHead` reads: a program may add to it. */
+export const STATUS_CODES = /* @__PURE__ */ node<Record<string, string>>(
+  '_http_server',
+  'STATUS_CODES',
+);
 export const IncomingMessage = /* @__PURE__ */ node<
   NodeConstructor<IncomingMessage, [socket: MessageSocket]>
 >('_http_incoming', 'IncomingMessage');

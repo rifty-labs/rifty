@@ -204,9 +204,16 @@ export async function installRegistry() {
       args: readonly string[],
       initial: object = {},
       before: readonly (readonly string[])[] = [],
+      /** What package.json becomes while npm waits for the metadata of `ms`. */
+      meanwhile?: object,
     ) {
       const cwd = await mkdtemp(join(tmpdir(), 'rifty-kit-npm-'));
       try {
+        if (meanwhile)
+          beforeResponse = async (path) => {
+            if (path === '/ms')
+              await writeFile(join(cwd, 'package.json'), JSON.stringify(meanwhile));
+          };
         await writeFile(
           join(cwd, 'package.json'),
           JSON.stringify({ ...initialManifest, ...initial }),
@@ -245,6 +252,7 @@ export async function installRegistry() {
           installedVersion: installed?.version,
         };
       } finally {
+        if (meanwhile) beforeResponse = undefined;
         await rm(cwd, { recursive: true, force: true });
       }
     },

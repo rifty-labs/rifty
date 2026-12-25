@@ -4,10 +4,7 @@ import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import { builtinShadowSubstitutionCatalog } from '@riftydev/shadow-registry/internal';
 import type { Vfs } from '@riftydev/vfs';
 import { joinPath, normalizePath } from '@riftydev/vfs/internal';
-import { lockfilePathBareName } from './installer-lockfile-reader.ts';
-import type { PinnedPackage } from './installer-walk.ts';
 import type { ShadowSubstitutionPlan } from './internal/shadow/planner.ts';
-import { pinnedShadowSubstitutions } from './internal/shadow/substitution.ts';
 import type {
   Lockfile,
   PackageBinClaim,
@@ -20,6 +17,7 @@ import {
   packageBinPath,
   packageBinShim,
 } from './linker.ts';
+import { lockfilePathBareName } from './lockfile-lookup.ts';
 
 /** Compute and contain the complete tarball target set before link mutates. */
 export function packageLinkTargets(
@@ -48,18 +46,10 @@ export function packageLinkTargets(
 }
 
 export function installPackageBinSources(
-  packages: readonly PreparedInstallPackage<PinnedPackage>[],
+  packages: readonly PreparedInstallPackage[],
   shadowPlan: ShadowSubstitutionPlan,
-  companionOnlyInstallPaths: ReadonlySet<string>,
 ): readonly PackageBinSource[] {
-  const sources: PackageBinSource[] = packages.map((prepared) => ({
-    package:
-      companionOnlyInstallPaths.has(prepared.relativePath) ||
-      pinnedShadowSubstitutions.has(prepared.package)
-        ? { name: prepared.package.name }
-        : prepared.package,
-    nodeModulesDir: prepared.nodeModulesDir,
-  }));
+  const sources: PackageBinSource[] = [...packages];
   for (const substitution of shadowPlan.substitutions) {
     const recipe = builtinShadowSubstitutionCatalog.recipes.find(
       (candidate) => candidate.id === substitution.substitutionId,
@@ -93,7 +83,6 @@ export interface SettledPackageBins {
  * npm 11's owner of a command that several packages claim (ADR-0633): a package this install adds or
  * changes takes the launcher, an unchanged tree keeps its holder, ties go by path order.
  * Reads the tree, so it runs before the install writes to it. `vfs` null: a clean tree.
- * `keepsPackages`: the install takes no package off the disk, so what is there keeps its launchers.
  */
 export async function settlePackageBins(
   vfs: Vfs | null,
@@ -101,9 +90,11 @@ export async function settlePackageBins(
   sources: readonly PackageBinSource[],
   prior: Lockfile | null,
   next: Lockfile,
-  keepsPackages: boolean,
 ): Promise<SettledPackageBins> {
+  const known = prior && namesAskedFor(prior);
   const isUnchanged = async (claim: PackageBinClaim): Promise<boolean> => {
+    // A stand-in nobody had asked for: npm would not have had it.
+    if (known && !known.has(claim.owner)) return false;
     const path = `${claim.nodeModulesDir}/${claim.owner}`;
     const before = prior?.packages[path];
     const after = next.packages[path];
@@ -135,13 +126,23 @@ export async function settlePackageBins(
     }
     links.push(owner);
   }
-  const priorClaims = lockfilePackageBins(prior);
-  if (keepsPackages)
-    for (const claim of priorClaims)
-      if ((await installedVersion(vfs, joinPath(root, claim.nodeModulesDir, claim.owner))) !== null)
-        claimed.add(packageBinPath(claim));
-  const removed = priorClaims.map(packageBinPath).filter((path) => !claimed.has(path));
+  const removed = lockfilePackageBins(prior)
+    .map(packageBinPath)
+    .filter((path) => !claimed.has(path));
   return { links, removed: [...new Set(removed)] };
+}
+
+function namesAskedFor({ packages }: Lockfile): ReadonlySet<string> {
+  return new Set(
+    Object.values(packages).flatMap((entry) =>
+      [
+        entry.dependencies,
+        entry.devDependencies,
+        entry.optionalDependencies,
+        entry.peerDependencies,
+      ].flatMap((asked) => Object.keys(asked ?? {})),
+    ),
+  );
 }
 
 async function textIfExists(vfs: Vfs | null, path: string): Promise<string | null> {

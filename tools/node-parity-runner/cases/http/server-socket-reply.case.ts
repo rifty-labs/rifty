@@ -10,6 +10,7 @@ const c: ParityCase = {
   drainCapMs: 20_000,
   code: `
     const http = require('node:http');
+    const { Readable, pipeline } = require('node:stream');
     const run = async (name, handler, { options = {}, setup = () => {}, method = 'GET', headers = {}, send = (req) => req.end() } = {}) => {
       const log = [];
       const p = (x) => log.push(x);
@@ -20,7 +21,7 @@ const c: ParityCase = {
         const req = http.request({ port: server.address().port, agent: false, method, headers }, (res) => {
           let body = '';
           const { date, ...rest } = res.headers;
-          res.on('data', (c) => (body += c)).on('error', (e) => ok('body ' + e.code));
+          res.on('data', (c) => (body += c)).on('error', (e) => ok('body ' + JSON.stringify(body) + ' ' + e.code));
           res.on('end', () => ok([res.statusCode, res.statusMessage, JSON.stringify(Object.entries(rest).sort()), date !== undefined, JSON.stringify(body)].join(' ')));
         });
         req.on('error', (e) => ok(e.code));
@@ -45,6 +46,9 @@ const c: ParityCase = {
       await run('205', (req, res) => { res.statusCode = 205; res.end(); });
       await run('no hints', (req, res) => { res.writeEarlyHints({}); res.end('plain'); });
       await run('short body', (req, res) => { res.setHeader('Connection', 'close'); res.setHeader('Content-Length', 5); res.end('abc'); });
+      await run('source fails', (req, res) => {
+        pipeline(Readable.from((async function* () { yield 'abc'; throw new Error('gone'); })()), res, () => {});
+      });
       await run('raw reply', (req, res, p) => {
         req.socket.on('close', () => p('closed'));
         p(req.socket.write('HTTP/1.1 202 Raw\\r\\nX-A: 1\\r\\nTransfer-Encoding: chunked\\r\\n\\r\\n3\\r\\nab'));
@@ -53,6 +57,23 @@ const c: ParityCase = {
       await run('not http', (req, res, p) => {
         req.socket.on('close', () => p('closed'));
         req.socket.write('SMTP ready\\r\\n\\r\\n');
+      });
+      for (const te of ['xchunked', 'chunked, gzip', 'gzip , Chunked']) await run('Transfer-Encoding: ' + te, (req) => {
+        req.socket.end('HTTP/1.1 200 OK\\r\\nTransfer-Encoding: ' + te + '\\r\\n\\r\\n1;x=y\\r\\na\\r\\n0\\r\\n\\r\\n');
+      });
+      for (const head of ['no colon', 'a b: c']) await run(head, (req, res, p) => {
+        req.socket.on('close', () => p('closed'));
+        req.socket.write('HTTP/1.1 200 OK\\r\\n' + head + '\\r\\n\\r\\nabc');
+      });
+      await run('a status line in parts', (req) => {
+        req.socket.write('HTTP/1.1 2'); req.socket.write('0'); req.socket.end('1 Made\\r\\nContent-Length: 1\\r\\n\\r\\na');
+      });
+      await run('one request per connection', (req, res) => res.end('last'), { setup: (s) => { s.maxRequestsPerSocket = 1; }, headers: { connection: 'keep-alive' } });
+      await run('a body like an interim head', (req, res) => { res.write('>'); res.end('HTTP/1.1 100 Continue'); });
+      await run('a value keeps its no-break spaces', (req, res) => { res.setHeader('X-A', ' \u00a0a\u00a0 '); res.end(); });
+      await run('whole raw reply, never ended', (req, res, p) => {
+        req.socket.on('close', () => p('closed'));
+        req.socket.write('HTTP/1.1 200 OK\\r\\nTransfer-Encoding: chunked\\r\\n\\r\\n2\\r\\nok\\r\\n0\\r\\n\\r\\n');
       });
       await run('clientError reply', () => {}, { options: slow, ...half, setup: (s, p) => s.once('clientError', (e, socket) => {
         p(e.code + ' ' + socket.writable); socket.end('HTTP/1.1 400 Too Slow\\r\\nConnection: close\\r\\n\\r\\nbye');

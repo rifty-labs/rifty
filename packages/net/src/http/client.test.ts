@@ -6,8 +6,9 @@ import { globalAgent as httpsGlobalAgent } from '../https.ts';
 import { STATUS_CODES as ROOT_STATUS_CODES } from '../index.ts';
 import { listPorts, unregisterPort } from '../registry.ts';
 import { get, request, transportDecodedHeaders } from './client.ts';
+import { STATUS_CODES } from './node-messages.ts';
 import { createServer } from './server.ts';
-import { STATUS_CODES } from './status-codes.ts';
+import { STATUS_CODES as ISOLATE_STATUS_CODES } from './status-codes.ts';
 
 const decoder = new TextDecoder();
 
@@ -271,6 +272,7 @@ describe('node:http named exports', () => {
   it('re-exports STATUS_CODES through the compatibility barrels', () => {
     expect(HTTP_STATUS_CODES).toBe(STATUS_CODES);
     expect(ROOT_STATUS_CODES).toBe(STATUS_CODES);
+    expect(ISOLATE_STATUS_CODES).toEqual(STATUS_CODES);
   });
 });
 

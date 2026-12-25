@@ -8,6 +8,8 @@ export interface ShadowMaterializationFile {
 export interface ShadowRecipeAdmission {
   readonly kind: 'semver-admits' | 'exact-only' | 'requested-range';
   readonly unsupportedFeature: string;
+  /** Of `requested-range`: the versions the facade is proven for. */
+  readonly provenRange?: string;
 }
 
 export interface ShadowRegistryDependencyProjection {

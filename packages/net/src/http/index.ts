@@ -8,19 +8,18 @@ import { METHODS, maxHeaderSize } from './methods.ts';
 import {
   IncomingMessage,
   OutgoingMessage,
+  STATUS_CODES,
   ServerResponse,
   validateHeaderName,
   validateHeaderValue,
 } from './node-messages.ts';
 import { HttpServer, createServer } from './server.ts';
-import { STATUS_CODES } from './status-codes.ts';
 
 export { IncomingMessageFromFetch } from './request.ts';
-export { IncomingMessage, OutgoingMessage, ServerResponse } from './node-messages.ts';
+export { IncomingMessage, OutgoingMessage, STATUS_CODES, ServerResponse } from './node-messages.ts';
 export { METHODS, maxHeaderSize } from './methods.ts';
 export { ClientRequest, get, request } from './client.ts';
 export { HttpServer, createServer } from './server.ts';
-export { STATUS_CODES } from './status-codes.ts';
 export { WebSocketUpgradeSocket } from './upgrade-socket.ts';
 export type { WebSocketBridgeFrame, WebSocketUpgradeSocketOptions } from './upgrade-socket.ts';
 

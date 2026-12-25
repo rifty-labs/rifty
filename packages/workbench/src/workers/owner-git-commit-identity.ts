@@ -1,4 +1,4 @@
-import type { GitIdentity, makeGit } from '@riftydev/git';
+import { type GitIdentity, cleanIdent, type makeGit, parseDate } from '@riftydev/git';
 
 type GitConfigReader = Pick<ReturnType<typeof makeGit>, 'getConfig'>;
 
@@ -14,7 +14,7 @@ export function readOwnerGitEnvironment(): Record<string, string> {
   return out;
 }
 
-/** Owner-realm author identity shared by semantic SCM and the legacy RPC adapter. */
+/** The author of a commit made now. Read at the commit: a bad one refuses it, never the project. */
 export async function resolveOwnerGitCommitIdentity(
   git: GitConfigReader,
   env: Readonly<Record<string, string>> = readOwnerGitEnvironment(),
@@ -22,7 +22,6 @@ export async function resolveOwnerGitCommitIdentity(
   const name = env.GIT_AUTHOR_NAME ?? (await git.getConfig('user.name')) ?? DEFAULT_AUTHOR_NAME;
   const email = env.GIT_AUTHOR_EMAIL ?? (await git.getConfig('user.email')) ?? DEFAULT_AUTHOR_EMAIL;
   const date = env.GIT_AUTHOR_DATE;
-  const timestamp =
-    date !== undefined && /^\d+$/.test(date) ? Number(date) : Math.floor(Date.now() / 1_000);
-  return { name, email, timestamp, timezoneOffset: 0 };
+  const now = { timestamp: Math.floor(Date.now() / 1_000), timezoneOffset: 0 };
+  return { ...cleanIdent({ name, email }), ...(date ? parseDate(date) : now) };
 }

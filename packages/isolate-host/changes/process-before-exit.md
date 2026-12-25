@@ -1,0 +1,1 @@
+- `sandbox.exec` / `runCode`: `'beforeExit'` listeners run when the program's loop drains, as in Node; a top-level await one settles goes on. They never ran.

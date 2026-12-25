@@ -35,6 +35,9 @@ type Piece = Pick<WriteChunk, 'chunk' | 'encoding'>;
  */
 const UNREAD_MS = 2_000;
 
+/** Node hears that its client left about so long after it gave the last byte. */
+const LEAVE_MS = 2;
+
 export class ServerSocket extends Duplex implements MessageSocket {
   readonly remoteAddress = '127.0.0.1';
   readonly remoteFamily = 'IPv4';
@@ -75,7 +78,11 @@ export class ServerSocket extends Duplex implements MessageSocket {
     this.#answered = answered;
     this.#reply = new Reply(request.method, this.writableHighWaterMark, {
       // Told by `end()` in its own async context if that brought the last byte, else in none.
-      whole: () => runInFrame(null, deferTick, undefined, [answered]),
+      whole: () => {
+        runInFrame(null, deferTick, undefined, [answered]);
+        // Written past the response, whose end would close it: closed as by a client that left.
+        if (!this._httpMessage?._headerSent) setTimeout(() => ServerSocket.release(this), LEAVE_MS);
+      },
       gone: () => this.destroy(),
     });
   }
@@ -88,10 +95,11 @@ export class ServerSocket extends Duplex implements MessageSocket {
     const { signal } = socket.#request;
     const left = (): void => {
       const reply = socket.#reply;
-      // It has all it wanted. Node's leaves later than an `end()` that is on its way: that one closes.
-      if (reply.bodyWhole && socket._httpMessage?.finished === false) return;
+      // It has all it wanted. Node hears of it later than of an `end()` that is on its way.
+      if (reply.bodyWhole && socket._httpMessage?.finished === false)
+        setTimeout(() => socket.destroy(), LEAVE_MS);
       // A parked upload observes the reset at its next read or reply.
-      if (socket[demand] && !reply.started) req.once('close', () => socket.destroy());
+      else if (socket[demand] && !reply.started) req.once('close', () => socket.destroy());
       else socket.destroy();
     };
     socket.#unwatch = () => signal.removeEventListener('abort', left);
@@ -129,14 +137,17 @@ export class ServerSocket extends Duplex implements MessageSocket {
     return super.resume();
   }
 
-  // Refused before the stream takes it, so the response stays usable.
+  // Refused before the stream takes it: after an interim head the response stays usable.
   override write(chunk: unknown, ...rest: unknown[]): boolean {
-    if (typeof chunk === 'string' && !this.#reply.started) refuseHead(chunk);
+    if (typeof chunk === 'string' && !this.#reply.started && !this.writableLength)
+      refuseHead(chunk);
     const cb = rest.at(-1);
     if (typeof cb === 'function' && asyncContext.active && this.#reply.blocked) {
       const held = { run: cb as Done };
       this.#held.push(held);
-      rest[rest.length - 1] = (err?: Error | null) => held.run(err);
+      rest[rest.length - 1] = function (this: unknown, err?: Error | null) {
+        held.run.call(this, err);
+      };
     }
     const room = super.write(chunk, ...(rest as never[]));
     if (this.writableCorked === 0) this.#bindHeld();

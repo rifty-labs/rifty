@@ -226,29 +226,28 @@ describe('linker — node_modules/.bin launcher shims', () => {
     );
   });
 
-  it('fails loudly when the manifest bin target is missing from the tarball', async () => {
+  it('a command whose file the tarball lacks is no command, as for npm', async () => {
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj', { recursive: true });
 
-    await expect(
-      link(vfs, '/proj', [
-        pkg('liar', { 'package.json': '{"name":"liar"}' }, 'node_modules/liar', 'bin/ghost.js'),
-      ]),
-    ).rejects.toThrow(/ghost\.js/);
+    await link(vfs, '/proj', [
+      pkg('liar', { 'package.json': '{"name":"liar"}' }, 'node_modules/liar', 'bin/ghost.js'),
+    ]);
+    expect(await vfs.readdir('/proj/node_modules/.bin')).toEqual([]);
   });
 
-  it('[fault: torn-state] does not write a bin shim after cancellation during target read', async () => {
+  it('[fault: torn-state] does not write a bin shim after cancellation while its target is made executable', async () => {
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj', { recursive: true });
-    const readStarted = deferred<void>();
-    const releaseRead = deferred<void>();
-    const readFile = vfs.readFile.bind(vfs);
-    vi.spyOn(vfs, 'readFile').mockImplementation(async (path) => {
+    const chmodStarted = deferred<void>();
+    const releaseChmod = deferred<void>();
+    const chmod = vfs.chmod.bind(vfs);
+    vi.spyOn(vfs, 'chmod').mockImplementation(async (path, mode) => {
       if (path.endsWith('/bin/cli.js')) {
-        readStarted.resolve();
-        await releaseRead.promise;
+        chmodStarted.resolve();
+        await releaseChmod.promise;
       }
-      return readFile(path);
+      return chmod(path, mode);
     });
     const controller = new AbortController();
     const abortReason = new Error('cancel bin link');
@@ -271,9 +270,9 @@ describe('linker — node_modules/.bin launcher shims', () => {
       },
     );
 
-    await readStarted.promise;
+    await chmodStarted.promise;
     controller.abort(abortReason);
-    releaseRead.resolve();
+    releaseChmod.resolve();
 
     await expect(linking).rejects.toBe(abortReason);
     await expect(vfs.exists('/proj/node_modules/.bin/cli')).resolves.toBe(false);

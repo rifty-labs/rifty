@@ -47,7 +47,10 @@ import {
   createWebSocketUpgradeHeaders,
 } from './upgrade-socket.ts';
 
-export type RequestListener = (req: IncomingMessage, res: ServerResponse) => void;
+export type RequestListener = (
+  req: IncomingMessage & { readonly [K in 'socket' | 'connection']: ServerSocket },
+  res: ServerResponse & { readonly [K in 'socket' | 'connection']: ServerSocket | null },
+) => void;
 
 /** `http.createServer` options with their Node validation; the server keeps each under its name. */
 const OPTIONS: readonly (readonly [name: string, check: (value: unknown, name: string) => void])[] =
@@ -276,6 +279,7 @@ function defineHttpServer(): HttpServerConstructor {
           });
           res._keepAliveTimeout = this.keepAliveTimeout;
           res._maxRequestsPerSocket = this.maxRequestsPerSocket;
+          res.maxRequestsOnConnectionReached = this.maxRequestsPerSocket === 1;
           res.shouldKeepAlive = !connectionHasToken(request.headers.get('connection'), 'close');
           (res as unknown as Record<symbol, unknown>)[kUniqueHeaders] = uniqueHeaders;
           res.assignSocket(socket);
