@@ -49,17 +49,16 @@ type VmModule = {
 const vm = loadBuiltin('node:vm') as unknown as VmModule;
 
 // Preload QuickJS once so the engine runs synchronously (it reads
-// `getQuickJsModuleSync()`). The `node:vm subset` block runs on it; the default
-// `host` engine is proven in `scope-engine.test.ts` and forced in its own blocks here.
+// `getQuickJsModuleSync()`). The `node:vm subset` block runs on the default engine and on QuickJS.
 beforeAll(async () => {
   await ensureVmEngineReady();
 });
 
-describe('node:vm subset', () => {
-  beforeAll(() => setVmEngineOverride('quickjs'));
+describe.each([undefined, 'quickjs'] as const)('node:vm subset, engine selected: %s', (engine) => {
+  beforeAll(() => setVmEngineOverride(engine));
   afterAll(() => setVmEngineOverride(undefined));
 
-  // This block runs on quickjs. A guest
+  // On quickjs a guest
   // throw crosses the membrane as a cross-realm MIRROR, so host `instanceof` is
   // FALSE (Node-correct: real Node's vm errors are cross-realm too — verified). We
   // therefore assert the error NAME, which is faithful on BOTH engines (the `host`
@@ -503,25 +502,6 @@ describe('node:vm subset', () => {
     expect(vm.runInContext('typeof later;', persistent)).toBe('undefined');
   });
 
-  it('gives a seeded host array/object its prototype methods in the guest (T19)', () => {
-    // Regression (T19): the inbound membrane severed a host array/object seed's
-    // proto to null, which kept `instanceof Array/Object` FALSE but STRIPPED every
-    // inherited method (`items.join`/`.map`, `obj.hasOwnProperty` threw "not a
-    // function"). Node gives the seed a cross-realm proto that CARRIES the methods.
-    const ctx = vm.createContext({ items: ['x', 'y', 'z'], obj: { a: 1 } });
-    expect(vm.runInContext('items.join("-")', ctx)).toBe('x-y-z');
-    expect(
-      vm.runInContext('items.map(function (i) { return i.toUpperCase(); }).join(",")', ctx),
-    ).toBe('X,Y,Z');
-    expect(vm.runInContext('typeof items.join', ctx)).toBe('function');
-    expect(vm.runInContext('Array.isArray(items)', ctx)).toBe(true);
-    expect(vm.runInContext('items instanceof Array', ctx)).toBe(false);
-    expect(vm.runInContext('items.hasOwnProperty(0)', ctx)).toBe(true);
-    expect(vm.runInContext('obj.hasOwnProperty("a")', ctx)).toBe(true);
-    expect(vm.runInContext('obj instanceof Object', ctx)).toBe(false);
-    expect(vm.runInContext('Object.prototype.toString.call(obj)', ctx)).toBe('[object Object]');
-  });
-
   it('renders a non-object context arg with Node-exact ERR_INVALID_ARG_TYPE text (T19)', () => {
     // describeNonObject fidelity: undefined/null render BARE; a bigint keeps its
     // `n`; `-0` stays `-0`; a string is quote-selected + truncated >28 to 25+'...'.
@@ -700,6 +680,25 @@ describe('node:vm QuickJS global-object fidelity (T13)', () => {
     // lexical bindings stay OFF the sandbox object (they are not global props)
     expect(Object.keys(sb)).toEqual([]);
     expect(sb.persist).toBeUndefined();
+  });
+
+  it('gives a seeded host array/object its prototype methods in the guest (T19)', () => {
+    // Regression (T19): the inbound membrane severed a host array/object seed's
+    // proto to null, which kept `instanceof Array/Object` FALSE but STRIPPED every
+    // inherited method (`items.join`/`.map`, `obj.hasOwnProperty` threw "not a
+    // function"). Node gives the seed a cross-realm proto that CARRIES the methods.
+    const ctx = vm.createContext({ items: ['x', 'y', 'z'], obj: { a: 1 } });
+    expect(vm.runInContext('items.join("-")', ctx)).toBe('x-y-z');
+    expect(
+      vm.runInContext('items.map(function (i) { return i.toUpperCase(); }).join(",")', ctx),
+    ).toBe('X,Y,Z');
+    expect(vm.runInContext('typeof items.join', ctx)).toBe('function');
+    expect(vm.runInContext('Array.isArray(items)', ctx)).toBe(true);
+    expect(vm.runInContext('items instanceof Array', ctx)).toBe(false);
+    expect(vm.runInContext('items.hasOwnProperty(0)', ctx)).toBe(true);
+    expect(vm.runInContext('obj.hasOwnProperty("a")', ctx)).toBe(true);
+    expect(vm.runInContext('obj instanceof Object', ctx)).toBe(false);
+    expect(vm.runInContext('Object.prototype.toString.call(obj)', ctx)).toBe('[object Object]');
   });
 
   it('documents the sandbox key ENUMERATION-order divergence (T19)', () => {

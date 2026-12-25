@@ -143,8 +143,10 @@ Hand-maintained (the `pnpm compat:generate` data-driven sink isn't wired yet —
 | Selection | Engine | Observable behavior |
 |---|---|---|
 | Default, every tier | host ⚠️ | No QuickJS WASM fetched; contexts share the host's built-in classes: `instanceof` is true across contexts |
-| `vmEngine: 'quickjs'` / `__RIFTY_VM_ENGINE=quickjs` in the process's environment | quickjs | Engine code and WASM loaded before the program; a failed load is reported on stderr and thrown by the program's `vm` call; real realm, existing limits below |
+| `vmEngine: 'quickjs'` / `__RIFTY_VM_ENGINE=quickjs` in the process's environment (❌ isolate host: never loaded there) | quickjs | Engine code and WASM loaded before the program; a failed load is reported on stderr and thrown by the program's `vm` call; real realm, existing limits below |
 
+Any other name (`rewrite`, the old one, too) is refused: the option before a Worker starts, the variable at the program's first
+`vm.Script` or context, `TypeError: Unsupported node:vm engine 'rewrite': use 'host' (default) or 'quickjs'`.
 SDK selection survives restart; capability report labels the host row `degraded` (ADR-0674).
 
 ⚠️ **jest and prototypes.** On the `host` engine all test files of one jest worker process share `Array`, `Object`,
@@ -164,7 +166,7 @@ default):
   non-configurable `var`/function bindings, pre-declared lexical intrinsics, writable `globalThis`,
   user `var eval`, `"use strict"` undeclared-write `ReferenceError`).
 - **`host` (default)** — context code runs in the host's own V8, each free name looked up in the
-  context (ADR-0649). Host objects are live, the speed is V8's. Its gaps: §`host` engine below.
+  context (ADR-0654). Host objects are live, the speed is V8's. Its gaps: §`host` engine below.
 
 jest 29.7.0 needs the `host` engine (no-COI toolchain: `tests/no-coi/no-coi-jest.spec.ts`; the other rows
 measured in Chromium on 2026-12-24):
@@ -262,7 +264,7 @@ runs the code, then the post-run sweep throws `TypeError: Cannot assign to read 
 (result lost, side effects kept); a seeded object's symbol-keyed `Symbol.toStringTag` brand is not
 copied (`[object Object]`, Node `[object <tag>]`).
 
-**ES2023 (QuickJS) ≠ V8 residual divergences** (default engine; each verified vs real Node, pinned
+**ES2023 (QuickJS) ≠ V8 residual divergences** (`quickjs` only; each verified vs real Node, pinned
 by conformance + parity cases; the `host` engine is V8-correct for these):
 
 1. **`function undefined(){}` redeclaration error TYPE** — V8 raises an early `SyntaxError`; QuickJS

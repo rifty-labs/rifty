@@ -8,7 +8,13 @@ export function vmEngineWorkerName(engine: VmEngineName | undefined): string | u
   if (engine === undefined) return undefined;
   if (engine === 'quickjs') return QUICKJS_NAME;
   if (engine === 'host') return HOST_NAME;
-  throw new TypeError(`Unsupported vmEngine: ${String(engine)}`);
+  throw unsupportedVmEngine(engine);
+}
+
+export function unsupportedVmEngine(name: unknown): TypeError {
+  return new TypeError(
+    `Unsupported node:vm engine '${String(name)}': use 'host' (default) or 'quickjs'`,
+  );
 }
 
 export function vmEngineFromWorkerName(name: string): VmEngineName | undefined {

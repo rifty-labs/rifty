@@ -204,7 +204,7 @@ function evalInGenericWorker(
   );
 }
 
-test('a vm-config rewrite sent at construction decides before the load: no QuickJS request', async ({
+test('a vm-config host sent at construction decides before the load: no QuickJS request', async ({
   page,
 }) => {
   const requests = engineRequests(page);

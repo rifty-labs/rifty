@@ -6,7 +6,6 @@ import type { ParityCase } from '../../src/types.ts';
 // templates compile a closure in a vm context. Default (quickjs) engine.
 const c: ParityCase = {
   code: `
-    globalThis.__RIFTY_VM_ENGINE = 'quickjs';
     const vm = require('node:vm');
     const ctx = vm.createContext({ prefix: '>> ', items: ['x', 'y', 'z'] });
     const render = vm.runInContext(

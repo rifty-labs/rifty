@@ -10,28 +10,34 @@
  */
 
 import { groupHooks } from '../../internal/group-hooks.ts';
+import { unsupportedVmEngine } from '../../internal/worker-vm-engine.ts';
+import type { VmEngineName } from '../../protocol.ts';
 
 /** Bootstrap-global key carrying the QuickJS `.wasm` URL (playground/host). */
 export const QUICKJS_WASM_URL_ENV = '__RIFTY_QUICKJS_WASM_URL' as const;
 
-let override: 'quickjs' | 'host' | undefined;
+let override: string | undefined;
 
-export function setVmEngineOverride(name: 'quickjs' | 'host' | undefined): void {
+/** A child of the no-COI toolchain takes its parent's selection as it stands, known or not. */
+export function setVmEngineOverride(name: string | undefined): void {
   override = name;
 }
 
-export function resolveVmEngineName(): 'quickjs' | 'host' {
+/** As selected: a name rifty does not know stops only a program that uses a context or `Script`. */
+export function selectedVmEngineName(): string {
   if (override) return override;
-  if (typeof process !== 'undefined' && process.env?.__RIFTY_VM_ENGINE) {
-    const e = process.env.__RIFTY_VM_ENGINE;
-    if (e === 'quickjs' || e === 'host') return e;
-  }
-  const g = (globalThis as Record<string, unknown>).__RIFTY_VM_ENGINE;
-  if (g === 'quickjs' || g === 'host') return g;
-  return 'host';
+  const fromEnv = typeof process === 'undefined' ? undefined : process.env?.__RIFTY_VM_ENGINE;
+  const selected = fromEnv || (globalThis as Record<string, unknown>).__RIFTY_VM_ENGINE;
+  return selected ? String(selected) : 'host';
+}
+
+export function resolveVmEngineName(): VmEngineName {
+  const name = selectedVmEngineName();
+  if (name === 'quickjs' || name === 'host') return name;
+  throw unsupportedVmEngine(name);
 }
 
 /** Before the program runs: the selected engine's code, where this realm carries `node:vm`. */
 export function loadSelectedVmEngine(): Promise<unknown> | undefined {
-  return resolveVmEngineName() === 'quickjs' ? groupHooks.loadQuickjs?.() : undefined;
+  return selectedVmEngineName() === 'quickjs' ? groupHooks.loadQuickjs?.() : undefined;
 }

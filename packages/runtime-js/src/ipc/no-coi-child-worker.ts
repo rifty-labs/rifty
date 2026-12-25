@@ -57,7 +57,8 @@ export interface NoCoiChildInit {
     readonly print: boolean;
     readonly execArgv: readonly string[];
   };
-  readonly vmEngine: 'quickjs' | 'host';
+  /** The parent's selection, as it stands. */
+  readonly vmEngine: string;
 }
 
 /**

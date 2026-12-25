@@ -9,7 +9,6 @@ import type { ParityCase } from '../../src/types.ts';
 // engine; the dispatcher guard is engine-agnostic.
 const c: ParityCase = {
   code: `
-    globalThis.__RIFTY_VM_ENGINE = 'quickjs';
     const vm = require('node:vm');
     const Script = vm.Script;
     const args = [

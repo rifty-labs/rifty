@@ -131,7 +131,7 @@ describe('pre-entry gate (ADR-0157)', () => {
     expectSupervisorIdentity();
   });
 
-  it('rewrite Node worker installs globals synchronously without QuickJS readiness', () => {
+  it('host Node worker installs globals synchronously without QuickJS readiness', () => {
     const readiness = installNodeRuntime(spec({ __RIFTY_VM_ENGINE: 'host' }));
 
     expect(Event.prototype.stopImmediatePropagation).toBe(NATIVE_STOP);
