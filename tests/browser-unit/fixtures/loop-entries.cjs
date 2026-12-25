@@ -128,6 +128,21 @@ let steps = {
       server.listen(46_113);
     });
   },
+  'http drain': (done) => {
+    const server = http.createServer((_request, response) => {
+      response.once('drain', () => {
+        pair('http drain');
+        response.end();
+      });
+      response.write(Buffer.alloc(4e6), () => pair('http written'));
+    });
+    server.listen(0, () => {
+      http.get({ port: server.address().port, agent: false }, (response) => {
+        setTimeout(() => response.resume(), 20);
+        response.on('end', () => server.close(done));
+      });
+    });
+  },
   'http drop': (done) => {
     const server = http.createServer((_request, response) => {
       http.get({ port: server.address().port, agent: false }).on('error', () => {
