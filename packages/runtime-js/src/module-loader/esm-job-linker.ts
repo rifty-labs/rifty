@@ -166,7 +166,7 @@ function linkedExportSyntaxError(
   sourceId: string,
 ): SyntaxError {
   return new SyntaxError(
-    `The requested module '${sourceId}' does not provide an export named '${imported}' (imported by ${importer.resolved.url ?? importer.resolved.id})`,
+    `The requested module '${sourceId}' does not provide an export named '${imported}' (imported by ${importer.resolved.id})`,
   );
 }
 

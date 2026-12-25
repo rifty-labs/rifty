@@ -63,14 +63,14 @@ describe('an ES module is one per URL under hooks', () => {
     expect((await get('?1')).t).not.toBe(one.t);
   });
 
-  it('a missing export names its importer by URL', async () => {
+  it('a missing export names its importer by path, as without hooks', async () => {
     const loader = load({
       '/main.mjs': `${HOOKS}${PASS}export const run = () => import('./z.mjs?q');`,
       '/z.mjs': "import { bad } from './x.mjs'; bad;",
       '/x.mjs': '',
     });
     const { run } = (await loader.import('./main.mjs')) as { run: () => Promise<unknown> };
-    await expect(run()).rejects.toThrow('(imported by file:///z.mjs?q)');
+    await expect(run()).rejects.toThrow('(imported by /z.mjs)');
   });
 });
 

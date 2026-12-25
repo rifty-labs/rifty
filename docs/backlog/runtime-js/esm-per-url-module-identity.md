@@ -40,7 +40,8 @@ sent per-URL identity here (2026-12-07).
 
 Under `module.registerHooks()` an ES module is one per URL since ADR-0652 (`ResolvedModule.suffix`,
 `moduleKey`; parity `modules/register-hooks`, `instances.mjs`); a second URL of a JSON file still gives
-the first value there, silently (Node: the file read anew).
+the first value there, silently (Node: the file read anew). Stack columns of an instance loaded
+before an edit are read with the shifts of the later one (`setBodyShifts` keys by path).
 
 ## Question
 

@@ -32,3 +32,14 @@ console.log('CommonJS', new Set(cjs.map((m) => m.default)).size);
 writeFileSync(at('./cycle.cjs'), "require('./cycle.mjs');");
 writeFileSync(at('./cycle.mjs'), "import './cycle.cjs?1';");
 console.log('cycle', await import('./cycle.cjs').catch((error) => error.code));
+registerHooks({
+  load: (url, context, next) =>
+    url.includes('/given.cjs')
+      ? { format: 'commonjs', shortCircuit: true, source: 'module.exports = {};' }
+      : next(url, context),
+});
+writeFileSync(at('./given.cjs'), '');
+const given = await Promise.all(['', '?1', '?2'].map((q) => import(`./given.cjs${q}`))).catch(
+  (error) => [{ default: error.message }],
+);
+console.log('text of a hook', given.length, new Set(given.map((m) => m.default)).size);

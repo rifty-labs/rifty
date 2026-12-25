@@ -497,7 +497,7 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
     if (imported && held === url) return seams.readImported(place.id);
     const resolved = loadImport(url, place, format, importAttributes ?? attributes);
     const esm = resolved.kind === 'esm';
-    if (!esm && held !== url && (resolved.hooked || !seams.sharedWithRequire(place.id)))
+    if (!esm && held !== url && !seams.sharedWithRequire(place.id))
       throw new NotImplementedError(
         'module-loader.url-instance',
         `${url}: the file is loaded already as ${held}, and rifty keeps one instance of a file that is no ES module; restart the program (\`npm run dev\`) to load it anew`,
