@@ -62,8 +62,9 @@ test('no-COI: programs started with node --import run as in Node', async ({ page
     expect.soft(toldCount(out), `${line}\n${out}`).toBe(told);
   }
   for (const [i, [line, feature]] of refusals.entries()) {
+    // A named gap ends the command `failed`, without an exit code (`no-coi-project-command-exit.test.ts`).
     const { exitCode, out } = ends[runs.length + i] as { exitCode: number | null; out: string };
-    expect.soft(exitCode, `${line}\n${out}`).toBe(1);
+    expect.soft(exitCode, `${line}\n${out}`).toBeNull();
     expect.soft(out, line).toContain(`Not implemented: ${feature}`);
   }
 });
