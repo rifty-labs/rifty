@@ -164,13 +164,13 @@ export function openProgramNet(): { holdLoop(): boolean; end(): boolean } {
     holdLoop: () => portsHoldLoop(before),
     /** Closes its ports, those being bound too. `true`: a request is still open, only the realm's end stops it. */
     end() {
-      dropClaims(before);
+      const asked = dropClaims(before);
       for (const [port, { handler }] of registrations) {
         if (before.has(handler)) continue;
         releasePort(port);
         unregisterPort(port);
       }
-      return openHandles().some((handle) => !before.has(handle));
+      return asked || openHandles().some((handle) => !before.has(handle));
     },
   };
 }

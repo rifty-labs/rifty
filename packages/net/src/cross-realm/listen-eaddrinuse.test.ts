@@ -86,6 +86,15 @@ describe('listen() cross-realm EADDRINUSE (ADR-0186)', () => {
     next.close();
   });
 
+  it('a request waiting for a bind its program ended in is one left open', async () => {
+    const program = openProgramNet();
+    createServer().listen(7424);
+    const asking = http.get('http://127.0.0.1:7424').on('error', () => {});
+    await new Promise((sent) => setTimeout(sent, 10));
+    expect(program.end()).toBe(true);
+    asking.destroy();
+  });
+
   it('a request made in the turn of listen() reaches the server, as in Node', async () => {
     const s = createServer((_req, res) => res.end('served')).listen(7419);
     const body = await new Promise<string>((resolve, reject) => {

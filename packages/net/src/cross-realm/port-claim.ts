@@ -80,6 +80,7 @@ const claiming = new Map<
     readonly abandon: () => void;
     readonly drop: () => void;
     readonly onDrop: Set<() => void>;
+    asked: boolean;
     readonly handler: unknown;
   }
 >();
@@ -94,9 +95,18 @@ export function claimedHandlers(): readonly unknown[] {
   return [...claiming.values()].map(({ handler }) => handler);
 }
 
-/** The program ended: its claims (none of `before`'s) go, and nothing of it hears of them. */
-export function dropClaims(before: ReadonlySet<unknown>): void {
-  for (const { handler, drop } of claiming.values()) if (!before.has(handler)) drop();
+/**
+ * The program ended: its claims (none of `before`'s) go, and nothing of it hears of them. `true`: a
+ * request waited for one, and still does.
+ */
+export function dropClaims(before: ReadonlySet<unknown>): boolean {
+  let asked = false;
+  for (const claim of claiming.values()) {
+    if (before.has(claim.handler)) continue;
+    asked ||= claim.asked;
+    claim.drop();
+  }
+  return asked;
 }
 
 /** The server was closed before its claim settled: the port is free at once. */
@@ -107,11 +117,14 @@ export function abandonClaim(port: number): void {
 /**
  * Node binds inside `listen()`: a request made right after it finds the server. Here it waits
  * for this realm's open claim. `false`: none is open, or it was lost. A dropped one never settles:
- * `onDrop` is called instead.
+ * `onDrop` is called instead. A request gives none: it is one left open (`dropClaims`).
  */
 export async function claimWon(port: number, onDrop?: () => void): Promise<boolean> {
   const claim = claiming.get(port);
-  if (onDrop) claim?.onDrop.add(onDrop);
+  if (claim) {
+    if (onDrop) claim.onDrop.add(onDrop);
+    else claim.asked = true;
+  }
   return (await claim?.won) ?? false;
 }
 
@@ -175,7 +188,7 @@ export function claimPort(
       id: myId,
     } satisfies PreviewPortFrame);
   });
-  claiming.set(port, { won, abandon, drop, onDrop, handler: opts.handler });
+  claiming.set(port, { won, abandon, drop, onDrop, asked: false, handler: opts.handler });
   return won;
 }
 

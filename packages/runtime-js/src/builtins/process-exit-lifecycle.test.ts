@@ -443,6 +443,7 @@ describe('process.exit re-entry (ADR-0445)', () => {
     const seen: string[] = [];
     process.on('exit', () => seen.push('exit'));
     expect(isNodeProcessExiting(process)).toBe(false);
+    process.nextTick(() => seen.push('tick before'));
     const ended = () =>
       end === 'a signal'
         ? process.kill(process.pid, 'SIGINT')

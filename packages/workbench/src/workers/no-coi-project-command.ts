@@ -76,6 +76,8 @@ interface CommandHooks {
 /** rifty's own, before a program can replace it: Node's default action where nothing listens. */
 const { kill } = riftyProcess;
 
+const HostPromise = Promise;
+
 function processExitCode(error: unknown): number | null {
   if (typeof error !== 'object' || error === null) return null;
   const candidate = error as { code?: unknown; exitCode?: unknown };
@@ -157,11 +159,10 @@ export async function runNoCoiProjectCommand(
     let executionError: unknown;
     let executionFailed = false;
     let evaluating = true;
+    // Killed while suspended there: what is left of it may run before the drain looks.
+    let cutShort = false;
     // Ends the wait for an entry that never settles; the drain then settles with the terminal.
     let killed = (): void => {};
-    const ended = new Promise<void>((resolve) => {
-      killed = resolve;
-    });
     const abort = () => {
       // Node: an exiting process runs no signal listener (its 'exit' jobs may still run).
       if (isNodeProcessExiting(riftyProcess)) return;
@@ -169,6 +170,7 @@ export async function runNoCoiProjectCommand(
         kill(riftyProcess.pid, 'SIGINT');
       } catch {
         // No listener: the process ended there, as Node's, without `'exit'`.
+        cutShort = evaluating;
         killed();
       }
     };
@@ -183,10 +185,21 @@ export async function runNoCoiProjectCommand(
       try {
         // ADR-0594 §7: this shared realm keeps main's sequential drain (the entry's evaluation
         // first): ended at its drain, the evaluation could resume in a later run.
-        const evaluated = runNodeEntry(entry).finally(() => {
-          evaluating = false;
+        // No `Promise.race` or `.finally`: the program may have replaced them.
+        await new HostPromise<void>((resolve, reject) => {
+          killed = resolve;
+          const evaluate = async (): Promise<void> => {
+            try {
+              await runNodeEntry(entry);
+              resolve();
+            } catch (error) {
+              reject(error);
+            } finally {
+              evaluating = false;
+            }
+          };
+          void evaluate();
         });
-        await Promise.race([evaluated, ended]);
       } catch (error) {
         executionFailed = true;
         // ADR-0445 (2026-11-18): Node prints a no-listener entry/eval throw and
@@ -204,7 +217,7 @@ export async function runNoCoiProjectCommand(
         await awaitDrain({ capMs: 600_000, hasRef: net?.holdLoop });
       } catch (error) {
         endHttp?.();
-        terminal = terminalExit(error, invocation, evaluating);
+        terminal = terminalExit(error, invocation, evaluating || cutShort);
         if (terminal === null) {
           requiresTermination = true;
           failure = error;
