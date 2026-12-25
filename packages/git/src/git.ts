@@ -10,6 +10,7 @@
 import { NotImplementedError } from '@riftydev/io';
 import { joinPath } from '@riftydev/vfs/internal';
 import git, {
+  Errors,
   type GitAuth,
   type FsClient,
   type ServerRef,
@@ -26,7 +27,6 @@ import {
   assertCorsReachable,
   assertSupportedTransport,
   escapedLogin,
-  isGitNotFound,
   mapGitNetworkError,
   withoutLogins,
 } from './errors.ts';
@@ -41,14 +41,15 @@ import { pushTarget } from './git-push.ts';
 import { stashChanges } from './git-stash.ts';
 import { history } from './history.ts';
 import { riftyGitHttp } from './http-plugin.ts';
-import { shallowOf } from './left-behind.ts';
 import { lineDiff } from './line-diff.ts';
 import { loginWhenAsked } from './login-when-asked.ts';
 import { cherryPick, mergeRef } from './merge.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
 import { isRefName } from './ref-name.ts';
+import { branchOf, readHead, refsMeant } from './refs.ts';
 import { getSetting, removeRemote, setSetting } from './repo-config.ts';
 import { type Written, resetIndex, unmergedPaths } from './reset-index.ts';
+import { shallowCommits } from './shallow.ts';
 import { clearStashes, listStashes } from './stash-log.ts';
 import { ignoredPaths, isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
 import { guessRemoteBranch, switchRef } from './switch-ref.ts';
@@ -254,16 +255,20 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     parents: commit.parent,
   });
 
-  const readCommit = async (oid: string): Promise<LogEntry> =>
-    toLogEntry(await git.readCommit({ fs, dir, oid: await peelTagToCommit(oid) }));
+  const readCommit = async (oid: string): Promise<LogEntry> => {
+    const read = await git.readCommit({ fs, dir, oid: await peelTagToCommit(oid) });
+    const entry = toLogEntry(read);
+    const cut = (await shallowCommits({ fs: carrier.fs, dir })).has(read.oid);
+    return cut ? { ...entry, parents: [] } : entry;
+  };
 
   const resolvePlain = async (ref: string): Promise<string> => {
     if (/^[0-9a-f]{40}$/i.test(ref)) return ref.toLowerCase();
-    return git.resolveRef({ fs, dir, ref }).catch((error: unknown) => {
-      // A branch `1234` comes before the commit whose id starts so.
-      if (!isGitNotFound(error) || !/^[0-9a-f]{4,39}$/i.test(ref)) throw error;
-      return git.expandOid({ fs, dir, oid: ref.toLowerCase() });
-    });
+    const [named] = await refsMeant({ fs: carrier.fs, dir }, ref);
+    if (named) return named.oid;
+    // A branch `1234` comes before the commit whose id starts so.
+    if (!/^[0-9a-f]{4,39}$/i.test(ref)) throw new Errors.NotFoundError(ref);
+    return git.expandOid({ fs, dir, oid: ref.toLowerCase() });
   };
 
   const peelTag = async (oid: string): Promise<{ oid: string; type: string }> => {
@@ -297,9 +302,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     const firstMarker = rev.search(/[~^]/);
     if (firstMarker === -1) return peelTagToCommit(await resolvePlain(rev));
     let oid = await peelTagToCommit(await resolvePlain(rev.slice(0, firstMarker)));
-    const shallow = await shallowOf({ fs: carrier.fs, dir });
-    const parentsOf = async (at: string) =>
-      shallow.includes(at) ? [] : (await readCommit(at)).parents;
+    const parentsOf = async (at: string) => (await readCommit(at)).parents;
     let i = firstMarker;
     while (i < rev.length) {
       const op = rev[i];
@@ -600,14 +603,16 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
   };
 
   const moveHeadTo = async (oid: string): Promise<void> => {
-    const branch = await curBranch();
-    await git.writeRef({
-      fs,
-      dir,
-      ref: branch ? `refs/heads/${branch}` : 'HEAD',
-      value: await peelTagToCommit(oid),
-      force: true,
-    });
+    const { ref } = await readHead(repo);
+    await git.writeRef({ fs, dir, ref, value: await peelTagToCommit(oid), force: true });
+  };
+
+  const mergeRepo = {
+    fs: carrier.fs,
+    dir,
+    resolveRevision,
+    moveHeadTo,
+    preflight: preflightTreeUnion,
   };
 
   const assertAllMatched = (specs: string[], files: string[]): void => {
@@ -747,11 +752,8 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       return setSetting(carrier.fs, dir, path, value);
     },
     async unstage(pathspecs, noMatch) {
-      const head = await git.resolveRef({ fs, dir, ref: 'HEAD' }).catch((error: unknown) => {
-        if (isGitNotFound(error)) return undefined;
-        throw error;
-      });
-      await resetIndex(repo, head, { pathspecs: [pathspecs].flat(), noMatch });
+      const [head] = await refsMeant(repo, 'HEAD');
+      await resetIndex(repo, head?.oid, { pathspecs: [pathspecs].flat(), noMatch });
     },
     async log(args = {}) {
       if (args.depth === 0) return [];
@@ -817,6 +819,8 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       }
     },
     async reset(input) {
+      // Before a write: a broken branch cannot be moved.
+      await readHead(repo);
       const oid = await resolveRevision(input.target);
       const written = input.mode === 'hard' ? await resetWorkdirTo(oid) : undefined;
       if (input.mode !== 'soft') await resetIndex(repo, oid, { written });
@@ -932,18 +936,10 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       }
     },
     async merge(input) {
-      if (opts.assertPortablePaths !== undefined) {
-        await preflightTreeUnion(['HEAD', await resolveRevision(input.theirs)]);
-      }
-      return mergeRef({ ...repo, moveHeadTo }, input);
+      return mergeRef(mergeRepo, input);
     },
     async cherryPick(input) {
-      if (opts.assertPortablePaths !== undefined) {
-        const oid = await resolveRevision(input.oid);
-        const commit = await readCommit(oid);
-        await preflightTreeUnion(['HEAD', oid, ...commit.parents]);
-      }
-      return cherryPick({ ...repo, moveHeadTo }, input);
+      return cherryPick(mergeRepo, input);
     },
     async stash(op, message, refIdx) {
       if (op !== 'list' && op !== 'clear') {
@@ -1032,10 +1028,11 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       }
       try {
         const { url, remote, singleBranch, prune, pruneTags, author, cwd } = args;
-        const ref = await curBranch();
-        if (ref === undefined) throw new Error('git pull requires a current branch');
+        const ref = branchOf((await readHead(repo)).ref);
         // Only without both does the current branch say what to merge (`branch.<name>.merge`).
         const remoteRef = args.remoteRef ?? args.ref ?? (url === undefined ? undefined : 'HEAD');
+        if (ref === undefined && remoteRef === undefined)
+          throw new Error('You are not currently on a branch.');
         const place = await placeOf({ url, remote, ref });
         const from = { ...place, ref, remoteRef, singleBranch, prune, pruneTags };
         const { fetchHead, fetchHeadDescription } = await git.fetch({
@@ -1045,14 +1042,12 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
           ...from,
         });
         if (fetchHead === null) throw new Error('git pull fetched no head');
-        if (opts.assertPortablePaths !== undefined) await preflightTreeUnion(['HEAD', fetchHead]);
         // The address as git writes it: history is shared, a password in it would be too.
         const described = withoutLogins(String(fetchHeadDescription), await addresses(url))
           .replace(/^branch 'HEAD' of /, '')
           .replace(/\/*$/, '');
         const message = `Merge ${described.replace(/\.git$/, '')}`;
-        const into = { ...repo, moveHeadTo };
-        await mergeRef(into, { theirs: fetchHead, author, message, cwd }, 'pull');
+        await mergeRef(mergeRepo, { theirs: fetchHead, author, message, cwd }, 'pull');
       } catch (e) {
         mapGitNetworkError(e, await addresses(args.url));
       }

@@ -5,6 +5,7 @@ import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { type ReadCommit, apart, leftBehind } from './only-in.ts';
 import { type RefValue, readRefs } from './refs.ts';
+import { shallowText } from './shallow.ts';
 import { gitdirOf } from './switch-tree.ts';
 
 interface Changes {
@@ -51,12 +52,6 @@ export async function commitUnder(repo: History, oid: string): Promise<string | 
 
 const linesOf = (text: string): string[] => (text ? text.replace(/\n$/, '').split('\n') : []);
 
-/** Commits whose parents were not fetched, one a line: git reads them as having none. */
-export async function shallowOf({ fs, dir }: { fs: GitFs; dir: string }): Promise<string> {
-  const path = `${await gitdirOf(fs, dir)}/shallow`;
-  return String((await fs.promises.readFile(path, 'utf8').catch(absentOnProbe)) || '');
-}
-
 const refuse = (name: string): never => {
   throw new NotImplementedError('git.history', `what .git/${name} makes of it`);
 };
@@ -77,7 +72,7 @@ async function changesOf(repo: History): Promise<Changes> {
   );
   if (!packed.every((line) => /^(#.*|[0-9a-f]{40} refs\/.+|\^[0-9a-f]{40})$/.test(line)))
     refuse('packed-refs');
-  const shallow = linesOf(await shallowOf(repo));
+  const shallow = linesOf(await shallowText(repo));
   if (!shallow.every((line) => /^[0-9a-f]{40}$/.test(line))) refuse('shallow');
   const loose = (await io.readdir(`${gitdir}/refs/replace`).catch(absentOnProbe)) || [];
   const replaced = [...loose, ...packed.map((line) => line.split(' refs/replace/')[1] ?? '')];

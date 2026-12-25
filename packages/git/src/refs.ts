@@ -1,5 +1,3 @@
-import git from 'isomorphic-git';
-import { isGitNotFound } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { isRef } from './ref-name.ts';
@@ -61,6 +59,72 @@ export async function branchNames(repo: Repo): Promise<string[]> {
     .map((ref) => ref.slice('refs/heads/'.length));
 }
 
+/** git follows no longer row of symbolic refs. */
+const MOST_READ = 5;
+
+interface Followed {
+  /** The last ref of the row: the one a write goes to. */
+  readonly ref: string;
+  /** The commit or tag there; none for a broken or an absent one. */
+  readonly oid?: string;
+  readonly absent?: true;
+}
+
+/** Where a ref leads. `git.resolveRef` takes the target of a symbolic ref for a short name. */
+async function follow(
+  fs: GitFs,
+  gitdir: string,
+  packed: ReadonlyMap<string, string>,
+  from: string,
+): Promise<Followed> {
+  let ref = from;
+  for (let read = 0; read < MOST_READ; read++) {
+    const file = await fs.promises.readFile(`${gitdir}/${ref}`, 'utf8').catch(absentOnProbe);
+    const value = file === false ? packed.get(ref) : withoutEnd(String(file));
+    if (value === undefined) return { ref, absent: true };
+    // Not `\s` and `.`: a name may have U+2028 in it.
+    const [, target] = /^ref:[ \t\r\n]*([^\r\n]*)$/.exec(value) ?? [];
+    if (target === undefined)
+      return { ref, oid: /^[0-9a-f]{40}(?=\s|$)/i.exec(value)?.[0].toLowerCase() };
+    ref = target;
+  }
+  return { ref };
+}
+
+/** The refs a short name may mean, git's choice first. */
+const meant = (name: string): string[] => [
+  ...['', 'refs/', 'refs/tags/', 'refs/heads/', 'refs/remotes/'].map((at) => `${at}${name}`),
+  `refs/remotes/${name}/HEAD`,
+];
+
+/**
+ * The ref `HEAD` leads to (`HEAD` itself when detached) and its commit, none on an unborn branch.
+ * What moves `HEAD` asks here: `git.currentBranch` gives a name without its last blank, another branch's.
+ */
+export async function readHead(repo: Repo): Promise<{ ref: string; oid?: string }> {
+  const { fs, dir } = repo;
+  const head = await follow(fs, await gitdirOf(fs, dir), await packedRefs(repo), 'HEAD');
+  if (head.oid || head.absent) return head;
+  throw new Error('your current branch appears to be broken');
+}
+
+/** The short name of a branch; nothing for another ref. */
+export const branchOf = (ref: string): string | undefined =>
+  ref.startsWith('refs/heads/') ? ref.slice('refs/heads/'.length) : undefined;
+
+/** The refs of a name that are not broken. git takes the first; `HEAD` of `.git` is one too. */
+export async function refsMeant(repo: Repo, name: string): Promise<{ ref: string; oid: string }[]> {
+  if (!isRef(`refs/${name}`)) return [];
+  const gitdir = await gitdirOf(repo.fs, repo.dir);
+  const packed = await packedRefs(repo);
+  const found: { ref: string; oid: string }[] = [];
+  for (const ref of meant(name)) {
+    const { oid } = await follow(repo.fs, gitdir, packed, ref);
+    if (oid !== undefined) found.push({ ref, oid });
+  }
+  return found;
+}
+
 /**
  * Every ref that leads to an object, by full name. packed-refs is read once: `git.resolveRef` reads
  * the whole of it for each ref.
@@ -80,9 +144,7 @@ export async function readRefs(repo: Repo): Promise<Map<string, RefValue>> {
       continue;
     }
     // Nothing for `origin/HEAD` of a branch the remote no longer has.
-    const oid = await git.resolveRef({ ...repo, ref }).catch((error: unknown) => {
-      if (!isGitNotFound(error)) throw error;
-    });
+    const { oid } = await follow(repo.fs, gitdir, packed, ref);
     if (oid) refs.set(ref, { oid, loose, target: value.slice('ref: '.length) });
   }
   return refs;
@@ -90,9 +152,7 @@ export async function readRefs(repo: Repo): Promise<Map<string, RefValue>> {
 
 /** The refs a short name answers to, git's choice first. */
 export function refsNamed(refs: ReadonlyMap<string, RefValue>, name: string): string[] {
-  const under = ['', 'refs/', 'refs/tags/', 'refs/heads/', 'refs/remotes/'];
-  const full = [...under.map((prefix) => `${prefix}${name}`), `refs/remotes/${name}/HEAD`];
-  return full.filter((ref) => refs.has(ref));
+  return meant(name).filter((ref) => refs.has(ref));
 }
 
 /**

@@ -7,7 +7,7 @@ import { VfsError, joinPath } from '@riftydev/vfs/internal';
 import git from 'isomorphic-git';
 import { FileSystem } from 'isomorphic-git/models';
 import { BranchExistsError, BranchRefusal, NotCommitError } from './errors.ts';
-import { absentOnProbe } from './exact-read-failures.ts';
+import { absentOnProbe, isDiskFailure } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { type History, aheadBehind, commitOf, commitUnder, subjectOf } from './left-behind.ts';
 import { type RefValue, readRefs, refDeleter, refsNamed, withoutEnd } from './refs.ts';
@@ -92,7 +92,7 @@ async function create(
   // git starts from the current branch by its name, with what the name brings.
   const start = named ?? (await currentOf(repo)) ?? 'HEAD';
   const oid = await repo.resolveRevision(start).catch((cause: unknown) => {
-    if (cause instanceof NotImplementedError) throw cause;
+    if (cause instanceof NotImplementedError || isDiskFailure(cause)) throw cause;
     if (cause instanceof NotCommitError) {
       throw new Error(`not a valid branch point: '${start}'`, { cause });
     }

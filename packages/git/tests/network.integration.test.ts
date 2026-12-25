@@ -576,6 +576,24 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
     });
   });
 
+  it('git pull origin safe into a new repository', async () => {
+    const vfs = memoryVfs();
+    const g = makeGit({ fs: gitFsOf(vfs), dir: '/p', http: HTTP, corsProxy: '' });
+    await vfs.mkdir('/p', { recursive: true });
+    await g.init();
+    await g.addRemote('origin', `http://127.0.0.1:${port}/guarded.git`);
+    await vfs.writeFile('/p/a.txt', 'mine\n');
+    const pull = () => g.pull({ remote: 'origin', ref: 'safe', author: AUTHOR });
+    await expect(pull()).rejects.toMatchObject({ name: 'MergeRefusedError' });
+    expect(await vfs.readFileText('/p/a.txt')).toBe('mine\n');
+    await vfs.writeFile('/p/b.txt', 'mine\n');
+    await vfs.rm('/p/a.txt');
+    await pull();
+    expect(await vfs.readFileText('/p/a.txt')).toBe('safe\n');
+    expect(await g.currentBranch()).toBe('main');
+    expect(await g.resolveRef('HEAD')).toBe(await g.resolveRef('refs/remotes/origin/safe'));
+  });
+
   // The server is in this process: the host's git runs beside it.
   it.each([
     ['a branch', 'ordinary', "Merge branch 'ordinary' of "],
