@@ -523,7 +523,7 @@ export function listenPath(
   const names = files('net.Server.listen.path');
   if (!checkPath('net.Server.listen.path', path)) throw listenError('EINVAL', path);
   const id = `${REALM}.${++bound}`;
-  // Who finds the entry waits for this lock; a host has it by now (`realmHeld`).
+  // Asked for before the entry is there: who finds it waits for this lock.
   void holdRealm();
   answerKnocks();
   let entry: string;

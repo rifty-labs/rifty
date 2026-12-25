@@ -117,7 +117,7 @@ function fetchProgram(): void {
         chunk: `[rifty] QuickJS vm engine preload failed: ${reason}\n`,
       });
     });
-    await Promise.race([Promise.all([engine, ready.net?.realmHeld()]), deadline]);
+    await Promise.race([engine, deadline]);
     return ready;
   });
   program.catch((error: unknown) => {

@@ -3,7 +3,7 @@
  * its Web Locks go: a realm that talks to another holds one for life, and the peer waits for it.
  * A client that leaves while its realm lives says so in a frame.
  */
-import { hasPortTable, portOwner } from '@riftydev/io';
+import { deferTask, hasPortTable, portOwner } from '@riftydev/io';
 
 export const REALM_LOCK_PREFIX = 'rifty:realm:';
 const PORT_LOCK_PREFIX = 'rifty:port:';
@@ -37,15 +37,23 @@ export function holdRealm(): Promise<void> {
   return held;
 }
 
-/** Calls `died` after `realm` is gone and its last frames are in, unless `over` aborts first. */
+/**
+ * Calls `died` after `realm` is gone and its last frames are in, unless `over` aborts first. The lock
+ * is taken twice: a realm that has just asked for its own may be behind the first time, never the second.
+ */
 export function onRealmDeath(realm: string, over: AbortSignal, died: () => void): void {
-  locks
-    ?.request(REALM_LOCK_PREFIX + realm, { signal: over }, () => {
-      setTimeout(() => {
-        if (!over.aborted) died();
-      }, LAST_FRAMES_MS);
-    })
-    .catch(() => {}); // Over first: the wait is aborted.
+  if (locks === undefined) return;
+  const free = () => locks.request(REALM_LOCK_PREFIX + realm, { signal: over }, () => {});
+  free()
+    .then(() => new Promise((ok) => setTimeout(ok, LAST_FRAMES_MS)))
+    .then(free)
+    .then(
+      () =>
+        deferTask(() => {
+          if (!over.aborted) died();
+        }),
+      () => {}, // Over first: the wait is aborted.
+    );
 }
 
 /**
