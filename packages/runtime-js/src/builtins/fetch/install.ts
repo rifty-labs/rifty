@@ -66,7 +66,7 @@ export function nodeFetch(target: FetchTarget, nativeFetch: typeof fetch): void 
     Response: classes.Response,
     Headers: classes.Headers,
     FormData: classes.FormData,
-    fetch: createGuestFetch(classes, bindings, nativeFetch, target),
+    fetch: createGuestFetch(classes, bindings, nativeFetch),
   });
   if (target === globalThis)
     Object.defineProperty(globalThis, NODE_NETWORK_FETCH, {

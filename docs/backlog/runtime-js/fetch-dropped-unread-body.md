@@ -10,6 +10,9 @@ code: [packages/runtime-js/src/builtins/fetch/network.ts, packages/runtime-js/sr
 
 ## Context
 
+Chromium, 2026-12-25, main 33436c799d: `fetch(outside).then((r) => console.log(r.status))`, the answer 1 MB or 12 MB
+and complete: the process does not exit in 9 s; 20 B and 60 KB exit at once. Node exits in 31 ms with 12 MB.
+
 Node 24.16.0, loopback server sends 512 KiB and never ends. Drop both
 Response and body without reading. On 1f3a518a3 and with the fetch abort fix,
 both objects collect, but the server sees no close and `activeRefs()` stays

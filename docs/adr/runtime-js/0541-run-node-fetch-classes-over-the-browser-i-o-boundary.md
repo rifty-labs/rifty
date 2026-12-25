@@ -228,5 +228,5 @@ its bytes and `len(gzip.compress(bytes, mtime=0))` on each revision.
 ## Correction (2026-12-23, ADR-0676)
 
 - §1's graph includes undici's `fetch`; a loopback `http:` request runs it over a rifty dispatcher.
-- §4: `user-agent` and five more headers the browser owns are dropped outside with a warning, no
+- §4: `user-agent` and six more headers the browser owns are dropped outside with a warning, no
   longer rejected.

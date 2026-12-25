@@ -10,7 +10,7 @@ import {
 } from './fixtures.ts';
 
 // COI Workbench terminal: SDKs call the project's own servers with `fetch` (ADR-0676).
-test('openai, anthropic, ai, trpc, mcp and undici reach servers of the project as in Node', async ({
+test('openai, anthropic, ai, trpc and mcp reach servers of the project as in Node', async ({
   page,
 }) => {
   test.setTimeout(240_000);

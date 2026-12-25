@@ -23,12 +23,5 @@ export async function installCaseFetch(): Promise<void> {
   const { installNodeFetch } = await import(
     '../../../packages/runtime-js/src/builtins/fetch/install.ts'
   );
-  // Node's fetch reads its dispatcher from the global slot the install takes, filled at its first use.
-  const hostFetch = globalThis.fetch;
-  await (await hostFetch('data:,')).text();
-  const dispatcher = (globalThis as Record<symbol, unknown>)[
-    Symbol.for('undici.globalDispatcher.1')
-  ];
-  globalThis.fetch = (url, init) => hostFetch(url, { ...init, dispatcher } as RequestInit);
   installNodeFetch();
 }

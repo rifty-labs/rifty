@@ -10,11 +10,6 @@ export interface DispatchHandler {
 export interface Dispatcher {
   dispatch(options: DispatchOptions, handler: DispatchHandler): boolean;
 }
-/** Undici's `lib/dispatcher/dispatcher-base.js`: refuses once closed or destroyed. */
-export interface DispatcherBase extends Dispatcher {
-  close(callback?: unknown): Promise<void> | undefined;
-  destroy(error?: unknown, callback?: unknown): Promise<void> | undefined;
-}
 /** Undici's `lib/core/request.js`: one request, its headers validated, its handler driven. */
 export interface DispatchRequest {
   readonly origin: string | URL;
@@ -24,12 +19,9 @@ export interface DispatchRequest {
   /** `connection: close` asked for. */
   readonly reset: boolean | null;
   readonly contentLength: number | null;
-  readonly headersTimeout?: number | null;
-  readonly bodyTimeout?: number | null;
   /** Name, value, … */
   readonly headers: readonly (string | string[])[];
-  readonly upgrade: string | null;
-  readonly body: AsyncIterable<Uint8Array | string> | Uint8Array | object | null;
+  readonly body: AsyncIterable<Uint8Array> | null;
   readonly aborted: boolean;
   readonly completed: boolean;
   onConnect(abort: (error?: unknown) => void): void;
@@ -53,9 +45,6 @@ export interface FetchAlgorithm {
     options: DispatchOptions,
     handler: DispatchHandler,
   ) => DispatchRequest;
-  /** Hands `kDispatch` undici 8's handler as the 7 `DispatchRequest` drives it; a 7 one as it is. */
-  DispatcherBase: new () => DispatcherBase;
-  symbols: { readonly kClose: symbol; readonly kDestroy: symbol; readonly kDispatch: symbol };
   errors: {
     BodyTimeoutError: new () => Error;
     HeadersTimeoutError: new () => Error;

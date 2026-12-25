@@ -1,7 +1,7 @@
 {
   "version": "7.25.0",
   "esbuild": "0.28.0",
-  "sha256": "f853346cf99701dbfb027b344d54dc96572e82ecea24d9aa7c8956626fd8aaa0",
+  "sha256": "c91c21f82b048a27f4763a91ea3d8f8ade9f431c91a42db9a1b993dcbb796292",
   "sources": {
     "lib/core/constants.js": "feeb46180cfa4623da75627c9c3a5d5f38945644c30b7afe37415437ed71bca2",
     "lib/core/diagnostics.js": "907ce2d66cede91b860a1c1318ebdf0d9577c0f747a3b35510162c63489f28bc",
@@ -10,11 +10,7 @@
     "lib/core/symbols.js": "4b839c2a59097740289c27d80548eaba8e6b557ed3204402c050b9a42cd5a0cc",
     "lib/core/tree.js": "c9fc9938718f33d77a6ed1abac5e564531ac9f9436cde2867243d50cd6c0b4e8",
     "lib/core/util.js": "a53177756a60479215b577b895867e92e3ce0d61ab479fb642cd4420e84cc165",
-    "lib/dispatcher/dispatcher-base.js": "481b7ca49104d537f8abcc086e88ba6bba5bb964443bd37c70396371dcc439cb",
-    "lib/dispatcher/dispatcher.js": "39907c123fd59f712111e719ba43426525c17ba0fcd279f6e892f829264dda0a",
     "lib/encoding/index.js": "7ea8fe81ff3c9d054f3ef8bb67bfe260b2e930c51d5d5563ca2ef19a218a5909",
-    "lib/handler/unwrap-handler.js": "d81b342f19aa6bfbf35326b8341f002e9d1dbe416f2d7e877e0a55d3783f938c",
-    "lib/handler/wrap-handler.js": "d8a2903c97106d27840633053f007e916744f4091c6ebf0756b368f147ae13a8",
     "lib/util/promise.js": "123edb8cf7eb03156beb04a3482c5cb86bddf3f8348b857edb263cae38bc482b",
     "lib/util/runtime-features.js": "eda04942c74b6c80341e3df2112968bcd1810271aab9215261306811c3ee60a4",
     "lib/util/timers.js": "4e5ef13ce9e1ca6de8a656b95e2425602bacbd6010af1da3ce573f8d8f573119",

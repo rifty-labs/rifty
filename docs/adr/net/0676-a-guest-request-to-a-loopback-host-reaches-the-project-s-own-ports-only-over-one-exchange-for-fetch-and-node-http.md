@@ -21,12 +21,10 @@ flattened to an object, a server process's death unseen.
    (`registerHttpExchange`): runtime-js imports no net, and an entry without net names the
    capability (ADR-0622).
 2. **undici's algorithm, not ours.** Generated beside the class graph (ADR-0541), over its
-   modules, and loaded by the first request that takes it: 10 KB gzip no boot pays. `dispatcher.ts`
+   modules, and loaded by the first loopback request: 10 KB gzip no boot pays. `dispatcher.ts`
    is the only rifty part: it plays undici's `Dispatcher`. Redirects, decoding, CORS mode, errors
-   (`fetch failed`, `terminated` and their causes) and body rules are upstream's. Its dispatcher
-   sits in undici's global slots (`undici.globalDispatcher.1`/`.2`), so npm `undici` uses it and
-   does not replace it with sockets rifty lacks; behind them each process has its own, so `close()`
-   in one ends no other's requests.
+   (`fetch failed`, `terminated` and their causes) and body rules are upstream's. npm
+   `undici` is not on this route: its own `Agent` wants a socket (`net.connect`).
 3. **Sibling realms.** Replaces ADR-0180 D1–D3 (the preview frames; the probe window and
    first-acceptor rule stay). The request goes out on the port's own channel, everything after on
    the exchange's: no correlation ids in body frames. A sender is at most 2.5 MiB ahead of its
@@ -41,7 +39,7 @@ flattened to an object, a server process's death unseen.
    hears its client until its connection closed, also after the answer: a head can go out alone. A
    heartbeat was rejected: a realm in synchronous code (`execSync`, a build) is alive and silent.
 5. **Outside** stays the browser's `fetch` (ADR-0541 §4), one rule changed. `accept-charset`,
-   `accept-encoding`, `connection`, `content-length`, `dnt`, `user-agent`: the browser sends its own
+   `accept-encoding`, `connection`, `content-length`, `dnt`, `host`, `user-agent`: the browser sends its own
    or none and the server's answer is the same, so they are dropped and a process warning
    (`RIFTY_FETCH_HEADER`) says so once per name. `cookie`, `origin`, `referer`, `expect` and the
    rest carry meaning the caller would lose: they still reject. On a loopback request nothing is
@@ -62,9 +60,8 @@ flattened to an object, a server process's death unseen.
   questions. Node 24.16 never grants it when the thread that holds the lock is terminated.
 - no-COI: a request in the turn of `listen(port)` waits for this realm's open claim (ADR-0186); one
   from another realm inside that 100 ms window is refused, where Node has bound already.
-- Not carried: undici's connection pool, `upgrade`/`connect`
-  (`undici.upgrade`), `FormData`/`Blob` bodies of `undici.request` (`undici.request.body`). A streamed
-  upload connects once it has its first bytes: undici connects first, so its refusal does not wait.
+- Not carried: npm `undici` (`net/npm-undici-client`), undici's connection pool. A streamed upload
+  connects once it has its first bytes: undici connects first, so its refusal does not wait.
 
 ## Mechanism sweep (`fault-classes.md` §Class-kill)
 

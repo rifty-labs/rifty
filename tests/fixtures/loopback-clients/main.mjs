@@ -8,7 +8,6 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { createTRPCClient, httpBatchLink, httpBatchStreamLink, splitLink } from '@trpc/client';
 import { streamText } from 'ai';
 import OpenAI from 'openai';
-import { request } from 'undici';
 
 const other = process.argv[2] === 'other';
 let child;
@@ -91,21 +90,6 @@ await show('mcp', async () => {
   const { content } = await client.callTool({ name: 'add', arguments: { a: 1, b: 2 } });
   await client.close();
   return [tools.map(({ name }) => name), content];
-});
-await show('undici', async () => {
-  const body = '{"stream":false}';
-  const {
-    statusCode,
-    headers,
-    body: answer,
-  } = await request(`${base}/v1/messages`, {
-    method: 'POST',
-    headers: { 'user-agent': 'mine/1' },
-    body,
-  });
-  let size = 0;
-  for await (const chunk of answer) size += chunk.length;
-  return [statusCode, headers['content-type'], size, JSON.parse(await get('/seen'))];
 });
 if (other) {
   // The server's process dies with an answer half sent.
