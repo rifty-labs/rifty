@@ -75,6 +75,16 @@ nobody listed stays safe by construction. Rows from #1498 worth keeping (branch 
 `timers-unref-idle.test.ts`, browser-unit `unref-timer-callback.spec.ts`, isolate corpus
 `unref-timer-subtle-job`, the `rifty:host` row.
 
+### A signal that came while the program was busy (2026-12-24)
+
+`process.on('SIGTERM', () => { console.log('caught'); process.exit(3); })`, 700 ms of a busy loop,
+`console.log('after')`, and the parent's `child.kill()` during the loop: Node v24.16.0 `after`, 0;
+rifty (parity `child-worker`, 20e7683ff) `after`, `caught`, 3, 2/2. The same for
+`execSync('kill ' + process.pid)` in the Workbench. A program with work left matches Node
+(browser-unit `shell-jobs`). In Node the loop is not alive, so nothing reads the signal; here the
+signal's message arrives in the turns that confirm the idle loop. A signal the program sends itself
+(`process.kill(process.pid)`) already ends as Node's.
+
 ## Challenge
 
 challenge: 2026-11-18 — finding capture; no premise critic (README §Challenge)

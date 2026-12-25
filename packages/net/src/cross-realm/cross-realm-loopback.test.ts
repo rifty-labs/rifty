@@ -11,13 +11,16 @@
  * playground uses page↔worker), exactly like preview-port.test.ts.
  */
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { once } from 'node:events';
+import { setImmediate as turn } from 'node:timers/promises';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { channelNameFor } from '../ws/bridge.ts';
 import {
   dispatchCrossRealmLoopback,
   previewPortChannelUrl,
   serveCrossRealmPreview,
 } from './preview-port.ts';
+import { holdPort } from './realm-life.ts';
 
 interface Cleanup {
   add(teardown: () => void): void;
@@ -80,6 +83,67 @@ describe('cross-realm loopback client — ownership accept + refuse (ADR-0180)',
     expect(res).toBeNull();
     expect(elapsed).toBeGreaterThanOrEqual(70);
     expect(elapsed).toBeLessThan(2000);
+  });
+
+  it('is reset when another realm took the port over: its server never saw the request', async () => {
+    const release = holdPort(6012); // Of a realm whose thread is busy: it answers nothing.
+    const channel = new BroadcastChannel(channelNameFor(previewPortChannelUrl(6012)));
+    cleanup.add(() => channel.close());
+    const posted = once(channel, 'message');
+    const answer = dispatchCrossRealmLoopback(
+      6012,
+      { url: 'http://localhost:6012/', method: 'GET', headers: {}, body: null },
+      { probeTimeoutMs: 80 },
+    );
+    await posted;
+    release();
+    cleanup.add(serveCrossRealmPreview(6012, async () => new Response('next')));
+
+    await expect(answer).rejects.toMatchObject({
+      message: 'read ECONNRESET',
+      code: 'ECONNRESET',
+      errno: -104,
+      syscall: 'read',
+    });
+  });
+
+  it('a host whose locks refuse fails the request and leaves no timer to throw', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    cleanup.add(() => vi.useRealTimers());
+    const request = vi.spyOn(navigator.locks, 'request').mockImplementation(() => {
+      throw new TypeError('no locks here');
+    });
+    cleanup.add(() => request.mockRestore());
+    await expect(
+      dispatchCrossRealmLoopback(
+        6013,
+        { url: 'http://localhost:6013/', method: 'GET', headers: {}, body: null },
+        { probeTimeoutMs: 10 },
+      ),
+    ).rejects.toThrow('no locks here');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('locks that refuse after the client left throw nowhere', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    cleanup.add(() => vi.useRealTimers());
+    let refuse!: (error: Error) => void;
+    const refusal = new Promise<never>((_resolve, reject) => {
+      refuse = reject;
+    });
+    const request = vi.spyOn(navigator.locks, 'request').mockReturnValue(refusal);
+    cleanup.add(() => request.mockRestore());
+    const gone = new AbortController();
+    const answer = dispatchCrossRealmLoopback(
+      6014,
+      { url: 'http://localhost:6014/', method: 'GET', headers: {}, body: null },
+      { signal: gone.signal },
+    );
+    vi.advanceTimersToNextTimer(); // The probe asks for the lock.
+    gone.abort(new Error('left'));
+    refuse(new TypeError('no locks here'));
+    await expect(answer).rejects.toThrow('left');
+    await turn(); // What fails after it is unhandled.
   });
 
   it('emits an accept frame IMMEDIATELY on a request, before the (slow) reply', async () => {

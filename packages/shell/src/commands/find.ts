@@ -11,14 +11,14 @@ import { programDirName, reach, spellings } from '../program-dirs.ts';
 import type { CommandContext, ShellCommand } from '../types.ts';
 import {
   type ExecAction,
-  type Expression,
   type FileKind,
+  type FindExpression,
   type FindPlan,
-  FindUsageError,
   type Found,
   byHand,
   parseFind,
 } from './_find-expression.ts';
+import { FindUsageError } from './_find-tree.ts';
 import { childName, commandFileSystem, isWalkErrno, readPath, strerror } from './_shared.ts';
 import { type EnvPrograms, PROGRAM_FILE_BUILTINS } from './env.ts';
 
@@ -32,7 +32,7 @@ function startName(path: string): string {
 }
 
 /** Every `-exec` of the expression, as written. */
-function execs(of: Expression): ExecAction[] {
+function execs(of: FindExpression): ExecAction[] {
   if (of.kind === 'exec') return [of];
   if (of.kind === 'not') return execs(of.of);
   return 'left' in of ? [...execs(of.left), ...execs(of.right)] : [];
@@ -166,7 +166,7 @@ class Search {
     if (depthFirst && depth >= minDepth) await this.holds(expression, file);
   }
 
-  private async holds(of: Expression, file: Found): Promise<boolean> {
+  private async holds(of: FindExpression, file: Found): Promise<boolean> {
     switch (of.kind) {
       case 'test':
         return this.reporting(file.shown, () => of.test(file)) ?? false;

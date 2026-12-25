@@ -1,0 +1,4 @@
+- Terminal jobs are processes: `ps` lists them, `$!` is their pid, and `kill <pid>` from any terminal reaches them, another terminal's programs and a dev server started by `project.run()`, whose `exited` then settles.
+- `kill <pid>` in a command that a program waits for (`execSync('kill ' + child.pid)`) reaches the terminal's processes.
+- **Behaviour change:** a run's `exited` names any signal that ended its program: `{ code: null, signal: 'SIGKILL' }`, where it was `{ code: 137, signal: null }`.
+- `terminal.run('', { stdinIsTTY: true })` is Enter at the prompt: the shell tells of the jobs that ended. Without `stdinIsTTY` an empty line is a `TypeError`, as before.

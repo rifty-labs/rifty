@@ -72,6 +72,8 @@ export function createTimerScope(child?: ChildTimers) {
     armed: new SafeSet<Timeout>(),
     refs: 0,
     boundary: undefined as TimerBoundary | undefined,
+    /** The last retired boundary: a fatal entry's exit outlives its own (`clearTimers`). */
+    retiredSince: undefined as number | undefined,
     currentId: 1,
     nextId: 2,
     setTimeout(callback: Callback, after?: number, ...args: unknown[]) {
@@ -126,6 +128,7 @@ export function clearTimersSince(boundary: number): void {
     root.boundary.retired = true;
     root.boundary = root.boundary.parent;
   }
+  root.retiredSince = boundary;
   root.retire(boundary);
 }
 
@@ -288,6 +291,15 @@ class Timeout {
         dispose();
       }
     };
+    // A dying process runs no timer of its own: one armed since its invocation's boundary (the id
+    // `disposeSince` compares; the retired one once it is gone), all where none was. An older one
+    // is the realm's and runs.
+    const dying = (timer: Timeout) => {
+      if (!isActiveProcessExiting()) return false;
+      const scope = timer.#scope;
+      const since = scope.boundary?.id ?? scope.retiredSince;
+      return since === undefined || timer.#id >= since;
+    };
     // Keep the host frame anonymous in a callback's stack.
     fire = createDispatch();
     function createDispatch() {
@@ -296,7 +308,7 @@ class Timeout {
         timer.#disarm();
         timer._idlePrev = timer._idleNext = null;
         const callback = timer._onTimeout;
-        if (isActiveProcessExiting() || !callback) {
+        if (!callback || dying(timer)) {
           if (timer.#raw === undefined) destroy(timer);
           return;
         }
@@ -314,7 +326,7 @@ class Timeout {
           asyncContext.c = frame;
           scope.currentId = previous;
           const repeat = timer._repeat;
-          if (repeat && timer._idleTimeout !== -1 && !isActiveProcessExiting()) {
+          if (repeat && timer._idleTimeout !== -1 && !dying(timer)) {
             timer._idleTimeout = repeat;
             timer.#arm(trunc(repeat), start);
           } else if (timer.#raw === undefined) destroy(timer);
@@ -578,7 +590,7 @@ interface TimerPromiseOptions {
 // Each `new AbortError` where Node has it: its stack names the caller next.
 const rejected = (error: Error): Promise<never> => new Promise((_, reject) => reject(error));
 function setTimeoutPromise<T = void>(
-  delay = 1,
+  delay?: number,
   value?: T,
   options: TimerPromiseOptions = {},
 ): Promise<T> {
@@ -623,7 +635,7 @@ function setImmediatePromise<T = void>(value?: T, options: TimerPromiseOptions =
 }
 
 async function* setIntervalPromise<T = void>(
-  delay = 1,
+  delay?: number,
   value?: T,
   options: TimerPromiseOptions = {},
 ): AsyncGenerator<T> {
@@ -650,6 +662,10 @@ export const timersPromises = {
     },
   },
 };
+
+for (const member of ['setTimeout', 'setImmediate', 'setInterval'] as const) {
+  Object.defineProperty(timersPromises[member], 'name', { value: member });
+}
 
 const promisifyCustom = Symbol.for('nodejs.util.promisify.custom');
 /** Node: `util.promisify(setTimeout)` and `(setImmediate)` are `timers/promises`' own functions. */

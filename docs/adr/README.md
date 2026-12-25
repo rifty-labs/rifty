@@ -53,6 +53,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0634 | A pid names a live process of the project, and is not used again in a stored one |
 | 0647 | A worker_threads Worker is created and served by the realm that serves its creator's ring |
 | 0666 | A spawn child's Worker is created, served and ended by the realm that answers its parent's requests |
+| 0673 | A no-COI child's Worker is created, served and ended by the owner |
 
 ### runtime-js
 
@@ -179,6 +180,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0354 | Preview WebSocket browser Origin propagation |
 | 0600 | http.Agent and https.Agent run as in Node; the transport takes the connection Node would make |
 | 0615 | Build sql.js with public SQLite VFS exports |
+| 0644 | An exchange is one connection of an ordinary http.Server |
 
 ### service-worker
 
@@ -241,6 +243,8 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0534 | napi-rs packages launch with NAPI_RS_FORCE_WASI=1 |
 | 0543 | Resolve COI esbuild ranges to unmodified upstream Node twins |
 | 0633 | npm ranges are node-semver's and a shared command follows npm's reify |
+| 0649 | Install scripts run inside the install, as npm runs them |
+| 0665 | npm's own Arborist decides the tree and writes the lock |
 
 ### playground
 
@@ -494,6 +498,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0622 | The no-COI owner's entry holds its composition |
 | 0625 | Isolate guest crypto.subtle runs over Node WebCrypto through per-call opaque host key handles |
 | 0626 | Capture sandbox end state through load-time primordials over private closure state |
+| 0650 | Rifty npm first, the original npm answers the rest |
 
 ## Superseded (removed)
 

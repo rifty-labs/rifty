@@ -108,7 +108,7 @@ async function session(backing: MemoryFsSync = new MemoryFsSync(), onSnapshot?: 
     projectVfs,
     vfs,
     git,
-    commitIdentity: IDENTITY,
+    commitIdentity: async () => IDENTITY,
     tsWorkerUrl: 'ts-lsp-worker.js',
     nodeWorkerRuntimeEnv: {},
     spawnTsWorker: () => {

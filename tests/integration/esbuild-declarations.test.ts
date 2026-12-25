@@ -8,6 +8,7 @@ import { Shell } from '@riftydev/shell';
 import { createMemoryFs } from '@riftydev/vfs/internal';
 import ts from 'typescript';
 import { describe, expect, it, vi } from 'vitest';
+import { triggerPackument } from '../../packages/npm-client/src/_test-fixtures/trigger-packument.mjs';
 import { createTsLanguageService } from '../../packages/ts-language-service/src/index.ts';
 import { createTestNpmPackageAcquisitionAuthority } from '../../packages/workbench/src/glue/npm-shell-command.test-fixture.ts';
 import { createNpmShellCommand } from '../../packages/workbench/src/glue/npm-shell-command.ts';
@@ -58,9 +59,9 @@ it('Vite 7 install exposes the Eddy decline, usable esbuild types and the refuse
     fetch: async (input, init) => {
       const path = new URL(input).pathname;
       if (path === '/lightningcss.tgz') return new Response(new Uint8Array(lightningBytes));
-      if (path === '/lightningcss-wasm')
-        return Response.json({
-          name: lightning.name,
+      if (path === '/lightningcss-wasm' || path === '/lightningcss') {
+        const twin = {
+          name: lightning.name as string,
           'dist-tags': { latest: lightning.version },
           versions: {
             [lightning.version]: {
@@ -71,7 +72,18 @@ it('Vite 7 install exposes the Eddy decline, usable esbuild types and the refuse
               },
             },
           },
-        });
+        };
+        return Response.json(
+          path === '/lightningcss' ? triggerPackument('lightningcss', twin) : twin,
+        );
+      }
+      if (path === '/esbuild') {
+        // What the refused range picks at the registry.
+        const packument = await (await fixture.fetch(input, init)).json();
+        const [published] = Object.values(packument.versions) as VersionManifest[];
+        packument.versions['0.21.5'] = { ...published, version: '0.21.5' };
+        return Response.json(packument);
+      }
       return fixture.fetch(input, init);
     },
   });
@@ -173,8 +185,9 @@ async function installed(tier: 'coi' | 'no-coi', version: string) {
     fetch: async (input) => {
       const path = new URL(input).pathname;
       if (path === '/package.tgz') return new Response(new Uint8Array(upstream.bytes));
-      if (path !== '/esbuild-wasm') throw new Error(`Unexpected registry request ${path}`);
-      return Response.json({
+      if (path !== '/esbuild-wasm' && path !== '/esbuild')
+        throw new Error(`Unexpected registry request ${path}`);
+      const twin = {
         name: 'esbuild-wasm',
         'dist-tags': { latest: version },
         versions: {
@@ -186,7 +199,8 @@ async function installed(tier: 'coi' | 'no-coi', version: string) {
             },
           },
         },
-      });
+      };
+      return Response.json(path === '/esbuild' ? triggerPackument('esbuild', twin) : twin);
     },
   });
   const memory = createMemoryFs();

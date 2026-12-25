@@ -56,7 +56,13 @@ for (const [index, scenario] of saveCases.entries()) {
   });
 }
 
-test('resolved save never overwrites a real package.json edit during registry acquisition', async () => {
+test('a package.json edited during registry acquisition is saved as npm saves it', async () => {
+  const edit = {
+    ...initialManifest,
+    description: 'edited during real fetch',
+    dependencies: { ms: '2.0.0' },
+  };
+  const { pkg } = await registry.native(['ms'], {}, [], edit);
   const vfs = new MemoryVfs();
   await vfs.mkdir('/project', { recursive: true });
   await vfs.writeFile('/project/package.json', JSON.stringify(initialManifest));
@@ -92,15 +98,11 @@ test('resolved save never overwrites a real package.json edit during registry ac
         throw new Error('Install never reached registry');
       }),
     ]);
-    const edit = JSON.stringify({
-      ...initialManifest,
-      description: 'edited during real fetch',
-      dependencies: { ms: '2.0.0' },
-    });
-    await vfs.writeFile('/project/package.json', edit);
+    await vfs.writeFile('/project/package.json', JSON.stringify(edit));
     release();
     expect((await running).exitCode).toBe(0);
-    expect(await vfs.readFileText('/project/package.json')).toBe(edit);
+    expect(JSON.parse(await vfs.readFileText('/project/package.json'))).toEqual(pkg);
+    expect(pkg.description).toBe(edit.description);
     await expect.poll(() => output.join('')).toContain('package.json changed');
   } finally {
     release();

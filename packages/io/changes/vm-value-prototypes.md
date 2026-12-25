@@ -1,0 +1,1 @@
+- `util.inspect` prints an `Error` and a `RegExp` of another realm as such (was `{}`).

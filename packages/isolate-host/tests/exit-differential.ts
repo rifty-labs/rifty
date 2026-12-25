@@ -25,7 +25,6 @@ import {
 } from './exit-differential-cells.ts';
 import pins from './exit-differential-pins.json' with { type: 'json' };
 
-const BEFORE_EXIT = "'beforeExit' is never emitted (process.md ❌)";
 const QUEUED_AT_FATAL =
   'work queued at a fatal still runs; its status is the fatal’s (backlog/runtime-js/node-eval-queued-exit-overrides-pending-fatal)';
 const FS_IN_LISTENER =
@@ -62,7 +61,6 @@ function owner(key: string): string | undefined {
   if (place.startsWith('late:hook:')) return HOOK;
   if (place.startsWith('late:')) return QUEUED_AT_FATAL;
   if (place.startsWith('poison:')) return POISONED_REPORT;
-  if (place === 'beforeExit') return BEFORE_EXIT;
   if (action === 'fsDirect' && lane === '[file]') return FS_IN_LISTENER;
   if (place === 'fatal' && lane === '[e]') return QUEUED_AT_FATAL;
   return undefined;

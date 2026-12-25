@@ -4,7 +4,7 @@ status: draft
 title: At 8 template runs at once a worker retires after two of three rounds of four
 created: 2026-11-29
 why: After four sandbox `exec`s at once over the four-library template a worker retires in 21 of 32 rounds of four (24 of 32 in the review), 1–28 MiB over the 256 MiB line, so one or both workers of each round of 8 are new (spawn, the template again, a cold compile): ~865–985 ms there against ~515–570 on a kept one.
-sources: [docs/backlog/distribution/reference/isolate-host-template-layer/README.md, docs/backlog/distribution/reference/isolate-host-exec-phases/README.md, ADR-0563, ADR-0572]
+sources: [docs/backlog/distribution/reference/isolate-host-exec-phase-breakdown/README.md, docs/backlog/distribution/reference/isolate-host-template-layer/README.md, docs/backlog/distribution/reference/isolate-host-exec-phases/README.md, ADR-0563, ADR-0572]
 code: [packages/isolate-host/src/child/main.ts, packages/isolate-host/src/protocol.ts, packages/isolate-host/src/pool.ts]
 ---
 
@@ -45,12 +45,24 @@ four libraries, Node 24.16.0 (2026-12-01):
   20 rounds of 4 allocating `runCode`s: 1 new worker on main, 2–4 on the head. One more renewal per ~25–40 heavy runs, kept by
   the manager (ADR-0557 Corrections 2026-12-09; 8 MiB semi-spaces declined: retirements as main, 12 of 51 reports lost again).
 
+- 2026-12-24 (PR #1439's paired series, one sandbox at a time: `reference/isolate-host-exec-phase-breakdown/pair.mjs`, light level,
+  6 cycles × 2 builds × 5 rounds × 10 rows, warm; linux-x64 WSL2, Node v24.16.0, load1 1.3–1.8 in 10 of 12 blocks, 10.7 / 8.4 in the
+  last two; main `8a317e5c0` and the PR head; raw runs not committed): 36 retirements in 600 `exec`s, 3 in each of the 12 runs, each
+  after an xlsx (20), docx (13) or pdf (3) generator run. Each time the next call's request sat 99.1–101.0 ms (median 100.4) in the
+  pipe (`wire.in`; the other 528 warm calls: median 0.07, p99 6.5, max 13.7) — `settle()`'s whole `RELEASE_WAIT_MS` — and the
+  `retire` frame came during that call; the call after it spawned a worker (cold `empty` 571–634 ms against ~115 warm, ~146 of it the
+  probe's own cost at worker start). 33 other warm calls waited 2.6–13.6 ms (mostly 3.6–6, after pdf, `require exceljs`, docx):
+  consistent with a free inside the bound (2.9–5.8 ms seen on CI), not logged as one. The probe README's earlier series: 1 retire per
+  38 template `exec`s (light + full); here 1 per 17, three generator rows in every round. Uninstrumented (plain level, the PR's final
+  head, 30 rounds × 10 rows, load 1.5–6.0): 15 of 300 calls 91–102 ms over their row's median, and each of the 15 calls ≥ 300 ms over
+  its median (a cold worker: ~+314–333 ms) right after one of them; no phases at that level.
+
 Not measured: where what stays lives (allocator retention or live memory), and whether it returns; other artifacts; macOS.
 
 ## Question
 
 Owner: distribution (isolate host). What to do about one or two new workers per round of 8 (what stays in a worker is not known: Not
-measured). Trigger: a consumer whose template runs come in bursts of four or more (at exactly four not measured). Not to be tuned without the
+measured). Trigger: a consumer whose template runs come in bursts of four or more (at exactly four not measured), or generator runs one after another, one at a time (2026-12-24: 1 call in 17 waits ~100 ms, the next pays a cold worker). Not to be tuned without the
 memory side measured (manager, 2026-12-01).
 
 2026-12-01 (PR #516; linux-x64, Node v24.16.0): the row `sandbox-template-layer.test.ts` «a worker that ran over a template is not retired for holding it» is red now
@@ -59,6 +71,37 @@ once in a full isolate suite on PR #516. Alone it is green 8 of 8 on both. The w
 (`require('docx'); require('exceljs')`), read 30 ms after the result, MB, first → last, in two rounds on all CPUs and on four: main 258–259 → 316–323; PR #516 (its guest 174 KB
 larger) 257–260 → 317–322 on all CPUs, and on four 260 and 266, then a new worker from 248–249 (it took one more at that point in both rounds, where main took none in two); about +6 MB a run on
 each, the template's bytes included. Cause: the isolate track's investigation, not this measurement.
+
+2026-12-24 (answers «Not measured: where what stays lives» for `runCode`; linux-x64, 8 CPUs, glibc 2.43, Node v24.16.0; load 32–88, so a time is
+good only against its pair). Bursts of 4 `runCode('console.log(1)')` on one worker, the line moved away in a copy of the build:
+
+- RSS after 4 / 20 / 40 / 200 / 400 / 1 200 calls: 179 / 212 / 224 / 231 / 241 / 254 MiB. A plateau, at the line: after 200 calls nine
+  workers held 230–241 (5) or 264–267 (4); the two groups differ by one ~34 MiB block of glibc's main arena, returned or not (whose: not found).
+- What stays at 231 MiB: malloc memory free but not returned ~70 (~105 in the high group; arenas 10 → 39 as threads go 15 → 32; `malloc_trim(0)`
+  gives 40–90 back); V8 pages of disposed isolates' young generations ~65 (about 50 less at `memoryLimitMb: 64`; gone after 12 s idle);
+  binary and libraries 48; the worker's own V8 heap 25 (14–16 used after a GC at any count, 1 200 and 2 400 calls included); malloc in use 12
+  (+ ~2 KiB a call, as isolated-vm alone: 1–1.9); external 3. No growing structure of ours found.
+- At the 256 line: 14 new workers over 5 200 calls in 11 consumers, a worker's life 56–96 calls or, once, 2 148. A new worker's call 319 ms
+  against 57 warm, its burst of 4 376 against 90. `malloc_trim` has no JS API in Node.
+
+Tried and not taken: `MALLOC_ARENA_MAX=N` in the worker's environment. The bar (manager): no class of calls slower than without it beyond the
+noise. Pools with and without it in one consumer, steps interleaved, the line moved away; warm wall, median of the paired ratios [95 %]; «same» = a
+second pool without it:
+
+| 4 at once | same | 2 | 4 | 8 |
+|---|---|---|---|---|
+| buffers of 200–1 000 B, run 1 (43 steps) | +0.9 % | +125 % | +37 % | +2.3 % |
+| the same, run 2 (93 steps) | +0.8 % [−1.7 +5.2] | — | +85 % [+49 +99] | +6.3 % [+0.7 +10.6] |
+| … run 2: total wall / CPU / voluntary switches a step | +1.5 % / +0.5 % / 21 594 (without: 22 137) | — | +71 % / +39 % / 63 319 | **+26 % / +16 % / 36 751** |
+| buffers of 1–65 KiB, runs 1; 2 | −1.3; +1.1 % | +31 % | +6.8; +5.3 % | +2.0; −3.1 % |
+| `console.log(1)`, runs 1; 2 | +4.3; +1.2 % | +22 % | +8.4; −5.0 % | −1.4; −9.8 % |
+| 4 MB of output; objects; zlib | −2.5; −5.0; +3.1 % | — | +11; +4.0; +3.1 % | +5.5; −0.4; +3.8 % |
+| template pdf; docx; xlsx | −2.6; −2.4; +8.4 % | — | +3.8; +3.2; +18 % | +1.1; +4.6; +1.6 % |
+
+The isolates of a worker wait for each other's arena: the switches and the CPU rise with the wall. At 8 it depends on which threads share an
+arena: 27 % of run 2's steps took over 1.5 × the pair's time, none of «same». The gain was real: with 2, 1 new worker over 5 200 calls instead of
+14, and RSS after the small-buffer class 643 / 751 / 945 MiB at 2 / 4 / 8 against 2 375. Not measured: replacements at the line with 8 over a long
+run, other values, musl, macOS. So the variable is not set: a replaced worker is an honest cost, isolates waiting for each other a slower warm call.
 
 ## Challenge
 

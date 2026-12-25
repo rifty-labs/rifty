@@ -16,8 +16,8 @@ import { nodeChildSpawnOptions } from '../builtins/node-entry-runtime-config.ts'
 import { NODE_PROCESS_IDENTITY } from '../builtins/process-identity.ts';
 import { resolveVmEngineName } from '../builtins/vm/engine-name.ts';
 import { buildChildExecutionPlan } from '../internal/node-entry-path.ts';
-import { NO_COI_CHILD_NAME, openNoCoiChildRoute } from './no-coi-child-transport.ts';
-import type { NoCoiChildInit } from './no-coi-child-worker.ts';
+import { noCoiChildHost } from './no-coi-child-host.ts';
+import { openNoCoiChildRoute } from './no-coi-child-transport.ts';
 
 export function spawnNoCoiChild(
   args: readonly string[],
@@ -79,29 +79,33 @@ export function spawnNoCoiChild(
             control.port1.postMessage({ kind: 'control:signal', signal });
             return true;
           });
-          let worker: Worker;
-          try {
-            worker = new Worker(transport.workerUrl, { type: 'module', name: NO_COI_CHILD_NAME });
-          } catch (error) {
-            closePorts();
-            throw error;
-          }
+          const host = noCoiChildHost();
+          const token = crypto.randomUUID();
+          const events = new MessageChannel();
           await new Promise<void>((resolve) => {
             let settled = false;
-            const cleanup = (): void => {
-              if (settled) return;
+            /** Its Worker is ended at the owner before its parent hears of its end (ADR-0673). */
+            const end = (): void => {
               settled = true;
-              worker.terminate();
-              closePorts();
-              io.signal.removeEventListener('abort', cleanup);
-              resolve();
+              try {
+                host.end(token);
+              } finally {
+                events.port1.close();
+                io.signal.removeEventListener('abort', cleanup);
+                resolve();
+                // Last: it calls the owner, which may not answer.
+                closePorts();
+              }
+            };
+            const cleanup = (): void => {
+              if (!settled) end();
             };
             const finish = (code: number): void => {
               if (settled) return;
               try {
-                io.complete(code);
+                end();
               } finally {
-                cleanup();
+                io.complete(code);
               }
             };
             io.signal.addEventListener('abort', cleanup, { once: true });
@@ -109,14 +113,11 @@ export function spawnNoCoiChild(
               cleanup();
               return;
             }
-            worker.addEventListener('error', (event) => {
-              event.preventDefault();
-              if (settled) return;
-              stderr.push(
-                `${event.message || 'no-COI child Worker failed during startup or execution'}\n`,
-              );
+            events.port1.onmessage = (event: MessageEvent) => {
+              if (settled || event.data?.type !== 'error') return;
+              stderr.push(`${event.data.message}\n`);
               finish(1);
-            });
+            };
             control.port1.onmessage = (event: MessageEvent) => {
               if (settled) return;
               const frame = event.data;
@@ -134,28 +135,25 @@ export function spawnNoCoiChild(
                 handle.emit('disconnect');
               }
             };
-            const initialize = (event: MessageEvent): void => {
-              if (event.data?.type !== 'no-coi-child-ready' || settled) return;
-              worker.removeEventListener('message', initialize);
-              worker.postMessage(
-                {
-                  type: 'no-coi-child-init',
-                  pageMemory: inheritedPageMemory(),
-                  transport,
-                  pid: handle.pid,
-                  ppid: parent.pid,
-                  argv,
-                  cwd: plan.cwd,
-                  env,
-                  ipc: options.ipc,
-                  execArgv: options.execArgv ?? [],
-                  ...(evaluation === undefined ? {} : { eval: evaluation }),
-                  vmEngine,
-                } satisfies NoCoiChildInit,
-                [control.port2, input.port2],
-              );
-            };
-            worker.addEventListener('message', initialize);
+            host.start({
+              token,
+              init: {
+                type: 'no-coi-child-init',
+                pageMemory: inheritedPageMemory(),
+                transport,
+                pid: handle.pid,
+                ppid: parent.pid,
+                argv,
+                cwd: plan.cwd,
+                env,
+                ipc: options.ipc,
+                execArgv: options.execArgv ?? [],
+                ...(evaluation === undefined ? {} : { eval: evaluation }),
+                vmEngine,
+              },
+              transfer: [control.port2, input.port2],
+              events: events.port2,
+            });
           });
         },
         parent.pid,

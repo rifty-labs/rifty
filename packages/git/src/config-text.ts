@@ -36,11 +36,13 @@ function plain(written: string): string {
     .replace(/"|\\(.)/gs, (part, char?: string) => (char ? (ESCAPED[char] ?? part) : ''));
 }
 
+const SHARED = '.git/config';
+
 /**
- * Text git calls a bad config line is refused, but for a `\` before another letter: isomorphic-git
- * writes the url of a remote without escapes.
+ * Text git calls a bad config line is refused. In `.git/config` not a `\` before another letter:
+ * isomorphic-git before 1.45 wrote the url of a remote without escapes.
  */
-function configItems(config: string): ConfigItem[] {
+function configItems(config: string, file = SHARED): ConfigItem[] {
   // The second one ends a line that a `\` at the end of the file goes on with.
   const text = `${config}\n\n`;
   const items: ConfigItem[] = [];
@@ -49,7 +51,14 @@ function configItems(config: string): ConfigItem[] {
   for (let start = 0; start < text.length; start = ITEM.lastIndex) {
     ITEM.lastIndex = start;
     const item = ITEM.exec(text);
-    if (!item) throw new NotImplementedError('git.config', text.slice(start).split(/\r?\n/, 1)[0]);
+    // By its number, as git: the address in it may have a password.
+    const unknown =
+      file !== SHARED &&
+      /^(?:\\(?:["\\ntb\n]|\r\n)|[^\\])*\\(?!["\\ntb\n]|\r\n)/.test(item?.[4] ?? '');
+    if (!item || unknown) {
+      const line = text.slice(0, start).split('\n').length;
+      throw new NotImplementedError('git.config', `bad config line ${line} in file ${file}`);
+    }
     const [, header, inner, name, written] = item;
     if (header !== undefined) {
       section = header.toLowerCase();
@@ -70,9 +79,24 @@ function configItems(config: string): ConfigItem[] {
 
 /** Every setting, in the order of the file. */
 export function configEntries(config: string): ConfigEntry[] {
-  return configItems(config).flatMap(({ section, subsection, name, value }) =>
+  return settingsOf(configItems(config));
+}
+const settingsOf = (items: ConfigItem[]): ConfigEntry[] =>
+  items.flatMap(({ section, subsection, name, value }) =>
     name === undefined ? [] : [{ section, subsection, name, value }],
   );
+
+/** What git wants a value of when it reads remotes and upstreams. */
+const VALUED =
+  /^(branch\..*\.(remote|merge|pushremote)|remote\..*\.(url|pushurl|fetch|push|receivepack|uploadpack|tagopt|proxy|proxyauthmethod|vcs|followremotehead)|remote\.pushdefault)$/s;
+
+/** {@link configEntries} for what reads remotes and upstreams: one of theirs without a value stops git. */
+export function linkEntries(config: string, file?: string): ConfigEntry[] {
+  const entries = settingsOf(configItems(config, file));
+  const keys = entries.map((entry) => `${sectionOf(entry)}.${entry.name}`);
+  const bare = keys.find((key, i) => entries[i]?.value === undefined && VALUED.test(key));
+  if (bare) throw new Error(`missing value for '${bare}'`);
+  return entries;
 }
 
 /** `section.sub.section.name` in its parts, in the case they are given in. */
@@ -85,7 +109,7 @@ function keyParts(key: string): Omit<ConfigEntry, 'value'> {
   };
 }
 /** Joined, since git reads the old header `[branch.main]` as `[branch "main"]`. */
-const sectionOf = ({ section, subsection }: Omit<ConfigEntry, 'name' | 'value'>): string =>
+export const sectionOf = ({ section, subsection }: Omit<ConfigEntry, 'name' | 'value'>): string =>
   [section.toLowerCase(), ...(subsection === undefined ? [] : [subsection])].join('.');
 
 /** The setting in force, or none; the header it stands under; the last item of its section. */
@@ -99,10 +123,19 @@ function itemsOf(config: string, key: string) {
   return { setting, header, last: inSection.at(-1) };
 }
 
-/** What `git config --get` prints: the last value of `key`. */
-export function configValue(config: string, key: string): string | undefined {
+/** What `git config --get-all` prints. */
+export function configValues(config: string, key: string): string[] {
+  const { section, subsection, name } = keyParts(key);
+  const at = sectionOf({ section, subsection });
+  return configEntries(config)
+    .filter((entry) => sectionOf(entry) === at && entry.name === name.toLowerCase())
+    .map(({ value }) => value ?? '');
+}
+
+/** What `git config --get` prints: the last value of `key`; `bare` for a name without `=`. */
+export function configValue(config: string, key: string, bare = ''): string | undefined {
   const { setting } = itemsOf(config, key);
-  return setting && (setting.value ?? '');
+  return setting && (setting.value ?? bare);
 }
 
 /** `config` after `git config <key> <value>`; of several values the last is replaced. */
@@ -116,8 +149,8 @@ export function configWith(config: string, key: string, value: string): string {
 
   let text = config === '' || config.endsWith('\n') ? config : `${config}\n`;
   const { setting, header, last } = itemsOf(text, key);
-  // isomorphic-git reads by itself too, and knows only a header alone on its line. Another one stays as
-  // it is, or settings it did not see till now would count; the new one goes under a header of its own.
+  // A header with more on its line stays as it is: isomorphic-git before 1.45 did not see its settings.
+  // The new one goes under a header of its own.
   const start = header && text.lastIndexOf('\n', header.start - 1) + 1;
   const alone = header && text.slice(start).split('\n', 1)[0]?.trim();
   if (last && alone && /^\[[a-z\d.-]+( "([^"\\]|\\.)*")?\]$/i.test(alone)) {

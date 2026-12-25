@@ -264,6 +264,13 @@ const HISTORIES: readonly { readonly name: string; readonly steps: readonly Step
     steps: [[unlisted, {}], [unlisted, {}], { rm: 'node_modules' }, [unlisted, {}]],
   },
   {
+    name: 'a command whose file the tarball lacks',
+    steps: [
+      [{ broken: '1.0.0', plain: '1.0.0' }, {}],
+      [{ broken: '1.0.0', plain: '1.0.0' }, {}],
+    ],
+  },
+  {
     name: 'one claimant replaced by the other',
     steps: [
       [jest('1.0.0'), { jest: 'jest' }],
@@ -371,9 +378,20 @@ it('a tree npm wrote: its link names the holder', ROW, async () => {
 });
 
 it('[fault: torn-state] an install that fails keeps the launchers it would delete', async () => {
-  const client = await rifty();
+  class FullVfs extends MemoryVfs {
+    isFull = false;
+    override async writeFile(path: string, data: string | Uint8Array) {
+      if (this.isFull && path.endsWith('/.bin/jest'))
+        throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' });
+      await super.writeFile(path, data);
+    }
+  }
+  const vfs = new FullVfs();
+  const client = await rifty(vfs);
   const before = await client.run({ single: '1.0.0' });
-  await expect(client.run({ broken: '1.0.0' })).rejects.toMatchObject({ code: 'ENOENT' });
+  vfs.isFull = true;
+  await expect(client.run(jest('1.0.0'))).rejects.toMatchObject({ code: 'ENOSPC' });
+  vfs.isFull = false;
   expect(await client.read('node_modules/.bin/single')).toContain('../single/single.js');
   expect(await client.run({ single: '1.0.0' })).toEqual(before);
 });

@@ -96,7 +96,7 @@ it('matches live Node response arguments, terminal refusal and delivered bytes',
       if (body !== undefined) {
         expected.push(`bytes ${body}`);
         if (res.writableFinished) {
-          const bytes = await (await res.toResponse()).arrayBuffer();
+          const bytes = await (await ServerResponse.toResponse(res)).arrayBuffer();
           actual.push(`bytes ${Buffer.from(bytes).toString('hex')}`);
         }
       }
