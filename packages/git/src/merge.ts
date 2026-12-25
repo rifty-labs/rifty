@@ -20,12 +20,14 @@ import { branchOf, readHead, refsMeant } from './refs.ts';
 import { shallowCommits } from './shallow.ts';
 import { insideOf, switchTree } from './switch-tree.ts';
 import { type ThreeWayResult, type TreeFile, threeWay } from './three-way.ts';
-import type { CherryPickInput, FastForward, MergeInput, MergeSummary } from './types.ts';
+import type { CherryPickInput, MergeInput, MergeSummary } from './types.ts';
 
 export interface MergeRepo {
   readonly fs: GitFs;
   readonly dir: string;
   resolveRevision(rev: string): Promise<string>;
+  /** A tag stays one. */
+  resolveObjectRevision(rev: string): Promise<string>;
   moveHeadTo(oid: string): Promise<void>;
   /** The host's word on every path of the commits, before anything is written. */
   preflight(refs: string[]): Promise<void>;
@@ -54,16 +56,20 @@ export async function mergeRef(
     throw new NotCommitError(input.theirs, 'tag');
   await repo.preflight([ours, theirs].filter((oid) => oid !== undefined));
   const bases = ours === undefined ? [] : await mergeBases(repo, ours, theirs);
-  let how: FastForward = 'allow';
-  if (ours !== undefined) {
-    const said = pull ? await mergeOfPull(repo, pull, { ours, theirs, bases }) : input.fastForward;
-    how = said ?? (await mergeFastForward(repo));
+  const said =
+    pull && ours !== undefined
+      ? await mergeOfPull(repo, pull, { ours, theirs, bases })
+      : input.fastForward;
+  let how = said ?? (await mergeFastForward(repo));
+  // A pull takes what it brought all the same.
+  if (ours === undefined && !pull && how === 'never') {
+    const why = 'Non-fast-forward commit does not make sense into an empty head';
+    throw new MergeStoppedError('refused', why);
   }
   if (bases.includes(theirs)) return { ...summary, oid: ours, alreadyMerged: true };
-  const id = named?.oid ?? (/^[0-9a-f]{40}$/.test(input.theirs) ? input.theirs : undefined);
-  const read = id && (await git.readObject({ fs, dir, oid: id, format: 'parsed' }));
-  const tag =
-    read && read.type === 'tag' ? (read.object as { message: string; tag: string }) : undefined;
+  const id = await repo.resolveObjectRevision(input.theirs);
+  const read = await git.readObject({ fs, dir, oid: id, format: 'parsed' });
+  const tag = read.type === 'tag' ? (read.object as { message: string; tag: string }) : undefined;
   // A tag no ref here has by its name is kept in a merge commit.
   if (tag && how === 'allow') {
     const [here] = await refsMeant(repo, `refs/tags/${tag.tag}`);
@@ -73,10 +79,11 @@ export async function mergeRef(
     await advance(repo, 'merge', ours, theirs, true, cwd);
     return { ...summary, fastForward: true };
   }
-  // `git merge` names the other history first, `git pull` does not.
-  if (how === 'only' && (pull || bases.length > 0))
+  // The other history goes first, but for what a pull itself was told.
+  if (how === 'only' && (pull?.fastForward === 'only' || bases.length > 0))
     throw new MergeStoppedError('no-fast-forward', 'Not possible to fast-forward, aborting.');
-  if (bases.length === 0) throw new Error('refusing to merge unrelated histories');
+  if (bases.length === 0)
+    throw new MergeStoppedError('refused', 'refusing to merge unrelated histories');
   await refuseStaged(repo, 'merge', ours);
   const base = await oneBase(repo, bases);
   if (base === undefined) {

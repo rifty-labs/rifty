@@ -1,9 +1,10 @@
 /** `git merge` under `merge.ff` and its flags, and a `cherry-pick` with nothing to add, beside git. */
 import { mkdirSync } from 'node:fs';
 import { beforeAll, expect, it } from 'vitest';
-import { Repo, base, both } from './_host-git.ts';
+import { Repo, base, both, native } from './_host-git.ts';
 
 // `ahead` is one commit on from `main`, `side` left it before its last commit.
+// `alias` is an annotated tag of `ahead` with no ref by its own name.
 beforeAll(() => {
   mkdirSync(base);
   new Repo(base)
@@ -21,6 +22,9 @@ beforeAll(() => {
     .git('checkout', '-qb', 'ahead')
     .write('b', 'side\n')
     .git('commit', '-qam', 'the same change as side')
+    .git('tag', '-a', 'v', '-m', 'v')
+    .git('tag', 'alias', 'v')
+    .git('tag', '-d', 'v')
     .git('checkout', '-q', 'main');
 });
 
@@ -53,15 +57,28 @@ it.each(['', 'staged '])('merge --no-ff over %swork in the way', async (staged) 
   expect(rifty.files).toContain('b mine\n');
 });
 
-it.each(['', '--ff ', '--no-ff ', '--ff-only '])(
-  'merge %sof a tag gone from its name',
-  async (flag) => {
-    const { git, rifty } = await both((repo) => {
-      repo.git('tag', '-a', 'v', '-m', 'v', 'ahead').git('tag', 'alias', 'v').git('tag', '-d', 'v');
-    }, `merge ${flag}alias`);
+it.each(['alias', '--ff alias', '--no-ff alias', '--ff-only alias', 'ID', 'SHORT'])(
+  'merge %s: a tag gone from its name',
+  async (args) => {
+    const [id = ''] = native(base, ['rev-parse', 'alias']).out.split('\n');
+    const line = args.replace('ID', id).replace('SHORT', id.slice(0, 9));
+    const { git, rifty } = await both(() => {}, `merge ${line}`);
     expect(seen(rifty)).toEqual(seen(git));
   },
 );
+
+it.each([
+  ['', '--no-ff ahead'],
+  ['false', 'ahead'],
+  ['only', 'ahead'],
+  ['false', '--ff ahead'],
+])('merge before the first commit, merge.ff %j, %s', async (ff, args) => {
+  const { git, rifty } = await both((repo) => {
+    repo.git('checkout', '-q', '--orphan', 'new').git('rm', '-rfq', '.');
+    if (ff) repo.git('config', 'merge.ff', ff);
+  }, `merge ${args}`);
+  expect(seen(rifty)).toEqual(seen(git));
+});
 
 it('merge --ff-only of another history', async () => {
   const { git, rifty } = await both((repo) => {

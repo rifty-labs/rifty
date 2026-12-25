@@ -632,6 +632,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     fs: carrier.fs,
     dir,
     resolveRevision,
+    resolveObjectRevision,
     moveHeadTo,
     preflight: preflightTreeUnion,
   };
@@ -958,7 +959,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       try {
         const { remote, author, committer, cwd } = args;
         const ref = branchOf((await readHead(repo)).ref);
-        const changes = () => uncommitted(carrier.statusFs(), dir);
+        const changes = () => uncommitted(statusFs(), dir);
         const settings = await pullSettings(mergeRepo, ref, args, changes);
         const { fetchHead, description, forMerge, gone } = await pullFrom(repo, args, network);
         if (!forMerge) {

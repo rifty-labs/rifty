@@ -250,6 +250,19 @@ describe.skipIf(!gitHttpBackendAvailable())('git pull', () => {
     await repo.expectSame(...args);
   });
 
+  it.each([
+    [ff('only'), []],
+    [`${rebase('false')}\n${mergeFf('only')}`, []],
+    [rebase('false'), []],
+    ['', []],
+  ] as [string, Args][])('another history, %j %j: as git', async (config, args) => {
+    const repo = await clones();
+    repo.upstream('checkout', '--orphan', 'other');
+    repo.upstream('commit', '-m', 'other');
+    repo.configure(config);
+    await repo.expectSame('origin', 'other', ...args);
+  });
+
   it.each(moved)('%s, %j %j: a rebase, refused by name', async (local, config, args) => {
     const repo = await clones();
     await LOCAL[local]?.(repo);
@@ -285,6 +298,7 @@ describe.skipIf(!gitHttpBackendAvailable())('git pull', () => {
     ['', false],
     ['', true],
     ['[core]\n\tfilemode = false', false],
+    ['[core]\n\tfilemode = 0x0', false],
   ])('a rebase over a new mode, %j, staged: %j', async (config, staged) => {
     const repo = await clones();
     repo.configure(`${rebase('true')}\n${config}`);
@@ -293,6 +307,24 @@ describe.skipIf(!gitHttpBackendAvailable())('git pull', () => {
     // `git status` of rifty says nothing of a mode.
     const [mine, real] = [await repo.seen(repo.rifty), await repo.seen(repo.oracle)];
     expect(mine.log).toBe(real.log);
+  });
+
+  it.each([
+    ['[rebase]\n\tautostash', true],
+    ['[pull]\n\tautostash = yes\n[rebase]\n\tautostash = no', true],
+    ['[pull]\n\tautostash = no\n[rebase]\n\tautostash = yes', false],
+  ])('a rebase over an edit, %j', async (config, stashes) => {
+    const repo = await clones();
+    repo.configure(`${rebase('true')}\n${config}`);
+    repo.write('b', 'mine\n');
+    if (!stashes) return void (await repo.expectSame());
+    const before = await repo.seen(repo.rifty);
+    expect(repo.oracle('pull')).toMatchObject({ status: 0 });
+    expect(await repo.rifty('pull')).toMatchObject({
+      status: 128,
+      stderr: expect.stringContaining('Not implemented: git.pull.autostash'),
+    });
+    expect(await repo.seen(repo.rifty)).toEqual(before);
   });
 
   it.each(ADVISED)('the advice, %s: does as in git', async (command) => {
