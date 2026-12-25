@@ -147,3 +147,7 @@ caller's shutdown even if the parent defers `terminate()`. Reproduced with plain
 No guest realm holds a kernel Worker: `cascade`, `release()`, the exit mark and the parked leaf are
 gone. §Context stays the reason why; the page and the owner, which outlive what they end, still
 `terminate()`. no-COI children stay nested and were never covered here.
+
+## Correction — 2026-12-24 (ADR-0673)
+
+no-COI children are hosted by the owner: no guest realm in either tier holds a Worker.
