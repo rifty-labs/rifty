@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MemoryFsSync } from '@riftydev/vfs/internal';
+import { MemoryFsSync, linkView, socketTarget } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import { evaluateTest } from '../src/test-expression.ts';
 
@@ -94,6 +94,19 @@ it('reads a word in parentheses as itself', () => {
         ['(', '(', 'a', ')', ')'],
       ].map((words) => evaluateTest('test', words, { bash, ...at }).status),
     ).toEqual([0, 1, 0]);
+});
+
+// Live bash 5.2 and dash 0.5.12: the same.
+it('knows a path socket', () => {
+  const fs = linkView(seeded());
+  fs.symlinkSync(socketTarget('realm.1', 0o755), '/w/s');
+  const at = { fs, cwd: '/w', program: no, terminal: no, variable: no, option: no };
+  expect(
+    ['-S', '-e', '-f', '-L', '-s'].map(
+      (op) => evaluateTest('test', [op, 's'], { bash: true, ...at }).status,
+    ),
+  ).toEqual([0, 0, 1, 1, 1]);
+  expect(evaluateTest('test', ['-S', 'f'], { bash: true, ...at }).status).toBe(1);
 });
 
 // Live bash 5.2 and 5.3: the same.

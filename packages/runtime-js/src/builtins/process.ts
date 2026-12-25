@@ -7,7 +7,7 @@
  * `nextTick`'s queue and `patchPromiseForNextTick` (run at the pre-entry seam, Node workers only:
  * WASI realms leave `then` native) are `next-tick.ts`'s.
  */
-import type { SignalName } from '@riftydev/io';
+import { type SignalName, endSockets } from '@riftydev/io';
 import { runInFrame } from '@riftydev/io/internal';
 import {
   type IpcFrame,
@@ -258,7 +258,11 @@ export class NodeProcess extends EventEmitter {
       );
       if (!evalLifecycleOwned && this.#ipcPort !== null) request();
       // Node's `exit()` never returns: the kernel ends this Worker on the frame, nothing queued runs.
-      if (this.#selfExitRequested && park !== null) park();
+      if (this.#selfExitRequested && park !== null) {
+        // The thread's locks, which tell its peers, go seconds after a parked one.
+        endSockets();
+        park();
+      }
     },
     hasExitControl: () => this.#ipcPort !== null,
     sealsExplicitExit: () => this.#sealOutput !== null,
@@ -454,6 +458,7 @@ export class NodeProcess extends EventEmitter {
     park: () => {
       this.#sealOutput?.();
       this.#hostWorker?.(null);
+      endSockets();
       this.#awaitTermination?.();
     },
   });

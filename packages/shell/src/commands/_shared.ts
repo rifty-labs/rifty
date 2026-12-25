@@ -231,6 +231,8 @@ export function strerror(e: VfsError): string {
     case 'EACCES':
     case 'EPERM':
       return 'Permission denied';
+    case 'ENXIO':
+      return 'No such device or address';
     case 'ELOOP':
       return 'Too many levels of symbolic links';
     default:

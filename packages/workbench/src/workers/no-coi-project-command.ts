@@ -1,4 +1,4 @@
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, endSockets } from '@riftydev/io';
 import {
   resetNodeProcessExit,
   riftyProcess,
@@ -228,6 +228,7 @@ export async function runNoCoiProjectCommand(
       // A rejected drain leaves the realm owned until the host physically terminates it.
       if (!requiresTermination) {
         invocation.end();
+        endSockets();
         // Close guest output in the exit turn, before joining any child delivery.
         restoreConsole();
         setDefaultProcessOutputSink(previousSink);

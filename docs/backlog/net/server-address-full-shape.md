@@ -111,10 +111,8 @@ mechanism, cache, persistence, or remote network read is introduced.
 
 ## Out of scope
 
-- Unix-domain socket / named-pipe `listen(path)` and the corresponding string
-  result from `address()`:
-  `NotImplementedError('net.Server.listen.path')` and
-  `NotImplementedError('http.Server.listen.path')` + compat ❌.
+- `http.Server.listen(path)`: `NotImplementedError('net.Server.listen.path')`
+  (`net/raw-tcp-between-processes`); `net.Server` takes a path (ADR-0660).
 - Existing file-descriptor, native handle, and `net.BoundSocket` listen forms:
   `NotImplementedError('net.Server.listen.handle')` and
   `NotImplementedError('http.Server.listen.handle')` + compat ❌.
