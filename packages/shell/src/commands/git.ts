@@ -6,6 +6,7 @@
  * errors all surface as a loud exit-128, never a fake success.
  */
 import {
+  EMPTY_TREE,
   FETCH_WRITES,
   StashRefusal,
   type SupportedStatusEntry,
@@ -51,14 +52,14 @@ import { renderMergeError, renderNetworkError } from './_git-merge.ts';
 import { doMv, moveTarget, parseMv } from './_git-mv.ts';
 import { doPush } from './_git-push.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
-import { parseRm, rmRefusal, unlinkTracked } from './_git-rm.ts';
+import { parseRm, rmRefusal, submoduleRefusal, unlinkAll } from './_git-rm.ts';
 import { withStashAuthor } from './_git-stash-config.ts';
 import { doStatus } from './_git-status.ts';
 import { doSwitch } from './_git-switch.ts';
 import { doTag, tagMayWrite } from './_git-tag.ts';
-import { entryAt, sameEntry } from './_git-tree-entry.ts';
+import { changesSubmodule, entryAt, sameEntry } from './_git-tree-entry.ts';
 import { hasGlobMeta } from './_glob.ts';
-import { commandFileSystem, lstatOrNull, present } from './_shared.ts';
+import { commandFileSystem, lstatOrNull } from './_shared.ts';
 import { gitFs, syncVfs } from './_sync-vfs.ts';
 
 import { GitUsageError } from './_git-options.ts';
@@ -147,6 +148,15 @@ async function stageStatusEntries(
   for (const e of changed) if (e.status[1] === '0') await g.remove(e.filepath);
   const there = changed.filter((e) => e.status[1] !== '0').map((e) => e.filepath);
   if (there.length > 0) await g.add(there, opts);
+}
+
+/** The path a mapped pathspec names, without the `/` at its end. */
+const pathOf = (spec: string): string => spec.replace(/\/+$/, '');
+
+/** lstat(2) finds `spec`; with `/` at its end, a directory. */
+function stands(fs: Parameters<typeof lstatOrNull>[0], root: string, spec: string): boolean {
+  const stat = lstatOrNull(fs, normalizePath(joinPath(root, spec)));
+  return stat !== null && (stat.isDirectory || !spec.endsWith('/'));
 }
 
 function renderAmbiguousArgument(arg: string, ctx: CommandContext): number {
@@ -304,14 +314,14 @@ async function doAdd(
   // As git: a pathspec neither on the disk nor in the index is fatal before anything is staged;
   // an ignored one is left out unless `-f`, and the exit code is 1. Ignored is a path on the disk
   // that is not tracked and that the rules cover.
-  const [tracked, changed] = await Promise.all([g.listFiles(), strictStatus(g)]);
+  const [tracked, changed] = await Promise.all([g.listNamed(), strictStatus(g)]);
   const resolved: { spec: string; exists: boolean }[] = [];
   const covered = new Set(plan.force ? [] : await g.ignored(pathspecs));
   const ignored: string[] = [];
   const namespace = commandFileSystem(ctx);
   for (const spec of pathspecs) {
     // lstat(2), as git's: a dangling link is an entry (added as 120000), not a miss.
-    const exists = present(namespace, normalizePath(joinPath(root, spec)));
+    const exists = stands(namespace, root, spec);
     const isTracked = tracked.some((p) => pathspecMatch(p, spec));
     if (plan.update && !isTracked) {
       ctx.stderr.write(`error: pathspec '${spec}' did not match any file(s) known to git\n`);
@@ -322,7 +332,7 @@ async function doAdd(
       return 128;
     }
     if (exists && !isTracked && covered.has(spec)) {
-      ignored.push(spec);
+      ignored.push(pathOf(spec));
       continue;
     }
     resolved.push({ spec, exists });
@@ -789,7 +799,7 @@ async function doReset(
     // git looks for the first alone, and on the disk.
     const [first] = pathspecs as [string];
     const guessed = dashDash === -1 && positionals.length === pathspecs.length && !isMagic(first);
-    if (guessed && !present(commandFileSystem(ctx), normalizePath(joinPath(root, first)))) {
+    if (guessed && !stands(commandFileSystem(ctx), root, first)) {
       return renderAmbiguousArgument(positionals[0] as string, ctx);
     }
   }
@@ -797,7 +807,7 @@ async function doReset(
   try {
     // A plain reset is one of every path: before the first commit there is no HEAD to move.
     if (pathspecs.length === 0 && mode === 'mixed' && target === 'HEAD') pathspecs = ['.'];
-    if (pathspecs.length === 0) await g.reset({ target, mode });
+    if (pathspecs.length === 0) await g.reset({ target, mode, cwd: ctx.cwd });
     else {
       await g.unstage(pathspecs, (spec) => {
         if (isMagic(spec)) throw new NotImplementedError('git.reset.pathspec-magic');
@@ -929,16 +939,16 @@ async function doGitRm(
   const { cached, force, recursive } = plan;
   if (specs.length === 0)
     return renderCheckoutError(new NotImplementedError('git.rm.no-pathspec'), ctx);
-  const tracked = await g.listFiles();
+  const tracked = await g.listNamed();
   const status = new Map((await strictStatus(g)).map((e) => [e.filepath, e.status]));
   const matched = new Set<string>();
   for (const spec of specs) {
-    const matches = tracked.filter((p) => pathspecMatch(p, spec));
+    const matches = tracked.filter((p) => pathspecMatch(p, spec)).map(pathOf);
     if (matches.length === 0) {
       ctx.stderr.write(`fatal: pathspec '${spec}' did not match any files\n`);
       return 128;
     }
-    const normalizedSpec = spec.replace(/\/+$/, '') || spec;
+    const normalizedSpec = pathOf(spec);
     if (!recursive && matches.some((p) => p !== normalizedSpec)) {
       ctx.stderr.write(`fatal: not removing '${normalizedSpec}' recursively without -r\n`);
       return 128;
@@ -967,11 +977,16 @@ async function doGitRm(
     ctx.stderr.write(`fatal: ${e instanceof Error ? e.message : String(e)}\n`);
     return 128;
   }
-  for (const p of removals) {
-    if (!cached) await unlinkTracked(vfs, disk, root, p, ctx.cwd);
-    await g.remove(p);
-    ctx.stdout.write(`rm '${p}'\n`);
+  const submodules = tracked.filter((p) => p.endsWith('/')).map(pathOf);
+  const files = { vfs, disk, root, cwd: ctx.cwd };
+  const barred = cached ? '' : submoduleRefusal(files, removals, submodules);
+  if (barred === '') for (const p of removals) ctx.stdout.write(`rm '${p}'\n`);
+  const failure = barred || (cached ? '' : await unlinkAll(files, removals, submodules));
+  if (failure) {
+    ctx.stderr.write(failure);
+    return 128;
   }
+  for (const p of removals) await g.remove(p);
   return 0;
 }
 
@@ -1077,45 +1092,39 @@ async function assertCleanForRevert(g: Git): Promise<void> {
   if (dirty.length > 0) throw new NotImplementedError('git.revert.dirty-worktree');
 }
 
-type RevertAction =
-  | { kind: 'delete'; filepath: string }
-  | { kind: 'restore'; filepath: string; source: string };
-
 async function planCleanRevert(
   g: Git,
   commit: Extract<Awaited<ReturnType<Git['show']>>, { type: 'commit' }>,
-): Promise<RevertAction[]> {
+): Promise<string[]> {
   if (commit.commit.parents.length > 1) throw new NotImplementedError('git.revert.merge');
+  // The diff below has files only.
+  const [parent] = commit.commit.parents;
+  const before = parent === undefined ? undefined : await g.show(parent);
+  const from = before?.type === 'commit' ? before.commit.tree : undefined;
+  if (await changesSubmodule(g, from, commit.commit.tree))
+    throw new NotImplementedError('git.revert.submodule');
   if (commit.diff.length === 0) throw new NotImplementedError('git.revert.empty');
 
-  const parent = commit.commit.parents[0];
   // A clean worktree (checked first) is HEAD's tree: each entry the commit left must be there as
   // it left it, mode included, or the revert would merge.
   const head = await g.show(await g.resolveRevision('HEAD'));
   if (head.type !== 'commit') throw new NotImplementedError('git.revert.conflict');
-  const actions: RevertAction[] = [];
+  const others = new Set(await g.listFiles());
+  for (const { filepath } of commit.diff) others.delete(filepath);
   for (const entry of commit.diff) {
     const current = await entryAt(g, head.commit.tree, entry.filepath);
     const postImage =
       entry.change === 'delete' ? null : await entryAt(g, commit.commit.tree, entry.filepath);
-    if (!sameEntry(current, postImage)) throw new NotImplementedError('git.revert.conflict');
-    if (entry.change === 'add') {
-      actions.push({ kind: 'delete', filepath: entry.filepath });
-      continue;
-    }
-    if (parent === undefined) throw new NotImplementedError('git.revert.conflict');
-    actions.push({ kind: 'restore', filepath: entry.filepath, source: parent });
+    // A later file may stand in the place of a directory above: it is not the commit's to delete.
+    const names = entry.filepath.split('/');
+    const covered = names.some((_, i) => others.has(names.slice(0, i).join('/')));
+    if (covered || !sameEntry(current, postImage))
+      throw new NotImplementedError('git.revert.conflict');
   }
-  return actions;
+  return commit.diff.map((entry) => entry.filepath);
 }
 
-async function doRevert(
-  g: Git,
-  args: string[],
-  ctx: CommandContext,
-  vfs: Vfs,
-  root: string,
-): Promise<number> {
+async function doRevert(g: Git, args: string[], ctx: CommandContext): Promise<number> {
   let plan: RevertPlan;
   try {
     plan = parseRevert(args);
@@ -1131,21 +1140,10 @@ async function doRevert(
     if (object.type !== 'commit') {
       return renderCheckoutError(new NotImplementedError('git.revert.non-commit'), ctx);
     }
-    const actions = await planCleanRevert(g, object);
-    await assertRepoPaths(
-      ctx.assertPortablePaths,
-      root,
-      actions.map((action) => action.filepath),
-    );
-    for (const action of actions) {
-      if (action.kind === 'delete') {
-        await removeRepoFile(vfs, root, action.filepath);
-        await g.remove(action.filepath);
-      } else {
-        // The parent's entry, its mode with it (a link as a link), staged.
-        await g.checkout({ op: 'restore', pathspecs: [action.filepath], source: action.source });
-      }
-    }
+    const pathspecs = await planCleanRevert(g, object);
+    // The parent's entries, staged; what it does not have goes.
+    const source = object.commit.parents[0] ?? EMPTY_TREE;
+    await g.checkout({ op: 'restore', pathspecs, source, removeMissing: true, cwd: ctx.cwd });
 
     const subject = object.commit.message.split('\n', 1)[0] ?? '';
     const message = `Revert "${subject}"\n\nThis reverts commit ${oid}.\n`;
@@ -2336,7 +2334,7 @@ async function runGit(
       case 'cherry-pick':
         return doCherryPick(g, args, ctx);
       case 'revert':
-        return doRevert(g, args, portableCtx, vfs, root);
+        return doRevert(g, args, portableCtx);
       case 'apply':
         return doApply(args, portableCtx, vfs, root);
       case 'stash':

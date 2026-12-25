@@ -115,9 +115,10 @@ async function statusRows(g: Git, specs: string[], everyFile: boolean): Promise<
     if (everyFile) return path;
     for (let at = path.indexOf('/'); at > 0; at = path.indexOf('/', at + 1)) {
       const dir = path.slice(0, at);
-      const asked = specs.some((spec) => pathspecMatch(dir, spec));
+      const asked = specs.some((spec) => pathspecMatch(`${dir}/`, spec));
+      const inside = specs.some((spec) => spec.startsWith(`${dir}/`) && spec !== `${dir}/`);
       // A path asked for inside it: git goes in.
-      if (inIndex.has(dir) || !asked || specs.some((spec) => spec.startsWith(`${dir}/`))) continue;
+      if (inIndex.has(dir) || !asked || inside) continue;
       // git says nothing of a directory whose name the index has as a file.
       return files.has(dir) ? undefined : `${dir}/`;
     }
@@ -276,7 +277,7 @@ export async function doStatus(
     const rows = await statusRows(g, specs, untracked === 'all');
     if (untracked === 'no') rows.untracked.length = 0;
     const high = await quotesHigh(g);
-    const from = format === 'porcelain' ? '.' : mapPathspec('.');
+    const from = format === 'porcelain' ? '.' : mapPathspec('.').replace(/\/$/, '');
     const name = (path: string): string => quotePath(relative(from, path), high);
     if (format === 'long') {
       ctx.stdout.write(longStatus(await standing(g), rows, untracked !== 'no', name));
