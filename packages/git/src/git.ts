@@ -53,6 +53,7 @@ import { type Written, resetIndex, unmergedPaths } from './reset-index.ts';
 import { shallowCommits } from './shallow.ts';
 import { clearStashes, listStashes } from './stash-log.ts';
 import { ignoredPaths, isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
+import { readStoredCommit } from './stored-commit.ts';
 import { guessRemoteBranch, switchRef } from './switch-ref.ts';
 import { gitdirOf } from './switch-tree.ts';
 import type {
@@ -128,12 +129,14 @@ export interface Git {
   remove(filepath: string): Promise<void>;
   status(): Promise<StatusEntry[]>;
   commit(args: CommitArgs): Promise<string>;
-  /** What changed from one commit, or from nothing, to another; `paths`: files or directories. */
+  /**
+   * What changed from one commit, or from nothing, to another; `paths`: files or directories.
+   * `counted`: with lines and sizes, for which the files themselves are read.
+   */
   changedFiles(
-    from: string | undefined,
-    to: string,
     paths?: readonly string[],
-  ): Promise<FileStat[]>;
+    counted?: boolean,
+  ): (from: string | undefined, to: string) => Promise<FileStat[]>;
   log(args?: LogOptions): Promise<LogEntry[]>;
   refs(): Promise<GitRef[]>;
   /** Read a local git config value (`getConfig`), undefined if unset. */
@@ -251,28 +254,19 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     oid,
     commit,
     unfetched,
-  }: {
-    oid: string;
-    commit: {
-      message: string;
-      author: GitIdentity;
-      committer: GitIdentity;
-      tree: string;
-      parent: string[];
-    };
-    unfetched?: string[];
-  }): LogEntry => ({
+  }: Pick<HistoryEntry, 'oid' | 'commit' | 'unfetched'>): LogEntry => ({
     oid,
     message: commit.message,
     author: commit.author,
     committer: commit.committer,
     tree: commit.tree,
     parents: commit.parent,
+    ...(commit.more.length > 0 && { more: commit.more }),
     ...(unfetched && { unfetched }),
   });
 
   const readCommit = async (oid: string): Promise<LogEntry> =>
-    toLogEntry(await git.readCommit({ fs, dir, oid: await peelTagToCommit(oid) }));
+    toLogEntry(await readStoredCommit({ fs: carrier.fs, dir }, await peelTagToCommit(oid)));
 
   const resolvePlain = async (ref: string): Promise<string> => {
     if (/^[0-9a-f]{40}$/i.test(ref)) return ref.toLowerCase();
@@ -433,7 +427,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
   ): Promise<DiffEntry[]> => {
     const oldMap = new Map(oldBlobs.map((b) => [b.filepath, b.oid]));
     const newMap = new Map(newBlobs.map((b) => [b.filepath, b.oid]));
-    const allPaths = [...new Set([...oldMap.keys(), ...newMap.keys()])].sort();
+    const allPaths = [...new Set([...oldMap.keys(), ...newMap.keys()])].sort(byBytes);
     const entries: DiffEntry[] = [];
     for (const filepath of allPaths) {
       if (pathspecs.length > 0 && !specMatches(filepath, pathspecs)) continue;
@@ -513,7 +507,8 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
         return diffEntry(filepath, oldBytes, newBytes);
       },
     });
-    return entries as DiffEntry[];
+    // The walk goes by directories: `d/e` before `d.txt`.
+    return (entries as DiffEntry[]).sort((a, b) => byBytes(a.filepath, b.filepath));
   };
 
   const planWorkdirTo = async (ref: string): Promise<WorktreePlan> => {
@@ -742,11 +737,8 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       });
       await resetIndex(repo, head, { pathspecs: [pathspecs].flat(), noMatch });
     },
-    changedFiles(from, to, paths = []) {
-      const under = paths.map((path) => path.replace(/^\.$|\/+$/g, ''));
-      const takes = (file: string): boolean =>
-        under.some((path) => path === '' || file === path || file.startsWith(`${path}/`));
-      return changedFiles(carrier.fs, dir, from, to, paths.length === 0 ? undefined : takes);
+    changedFiles(paths = [], counted = true) {
+      return changedFiles({ fs: carrier.fs, dir }, paths, counted);
     },
     refs,
     async log({ ref, filepath, ...rest } = {}) {

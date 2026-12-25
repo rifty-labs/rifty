@@ -17,4 +17,7 @@ code: [packages/shell/src/commands/_git-log.ts, packages/shell/src/commands/_git
 - `git log main...<a file>`: git's line `error: object … is a blob, not a commit` and `Invalid symmetric difference
   expression`, rifty one `fatal:` line with the first text.
 - `git stash list` takes the options of `git log`, but no path and no name of a stash.
+- `refs/replace` and `.git/info/grafts` are not read: `git log` lists the history as it was committed. `%x80` to `%xff`
+  are refused by name.
+- `git log --first-parent a..b -- <path>`: rifty lists a merge whose parents `a` reaches, git does not.
 - `.mailmap` is not read: `%aN` is `%an`. `log.showSignature`, `log.mailmap`, `log.follow` neither.

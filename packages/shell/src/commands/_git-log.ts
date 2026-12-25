@@ -42,13 +42,13 @@ const LACKING = new Set(
   p u U a b w W M C B D l S G O R L g i E F P c m r t`.split(/\s+/),
 );
 /** They ask for what rifty does anyway. */
-const NOTHING = ['no-color', 'color=never', 'color=auto', 'no-notes', 'no-graph', 'no-patch', 's'];
+const NOTHING = ['no-color', 'color=never', 'color=auto', 'no-notes', 'no-graph'];
 
 export interface LogPlan extends Pick<LogOptions, 'firstParent' | 'merges' | 'skip'> {
   /** Below zero: all. */
   depth: number;
   /** What of each commit's files is printed, if `listed`. */
-  readonly changes: ChangesPlan;
+  changes: ChangesPlan;
   listed?: boolean;
   style: string;
   date?: string;
@@ -79,12 +79,19 @@ export function parseLog(args: readonly string[], style: string): LogPlan {
     files: dash < 0 ? [] : args.slice(dash + 1),
   };
   const rest = dash < 0 ? [...args] : args.slice(0, dash);
+  let ended = false;
   const most = (value: string): void => {
     plan.depth = integer(value);
   };
   for (let arg = rest.shift(); arg !== undefined; arg = rest.shift()) {
     if (!arg.startsWith('-')) {
       plan.words.push(arg);
+      continue;
+    }
+    if (ended)
+      throw new GitUsageError(`option '${arg}' must come before non-option arguments`, 128);
+    if (arg === '--end-of-options') {
+      ended = true;
       continue;
     }
     const [, name = '', value] = /^--?([^=]*)(?:=(.*))?$/s.exec(arg) ?? [];
@@ -121,7 +128,10 @@ export function parseLog(args: readonly string[], style: string): LogPlan {
     else if (long && name === 'skip') plan.skip = Math.max(0, integer(needed()));
     else if (long && readChangesOption(plan.changes, name, value, () => rest.shift()))
       plan.listed = true;
-    else if (arg === '--reverse') plan.reverse = !plan.reverse;
+    else if (arg === '-s' || arg === '--no-patch') {
+      plan.changes = {};
+      plan.listed = false;
+    } else if (arg === '--reverse') plan.reverse = !plan.reverse;
     else if (arg === '--merges') plan.merges = true;
     else if (arg === '--no-merges') plan.merges = false;
     else if (arg === '--first-parent') plan.firstParent = true;
@@ -152,7 +162,8 @@ export async function prettyFor(g: Git, plan: LogPlan, ctx: CommandContext): Pro
         : undefined;
   if (decorate === undefined && !off.test(wanted))
     throw new GitUsageError(`invalid --decorate option: ${wanted}`, 128);
-  const { style } = plan;
+  const alias = /^[\w-]+$/.test(plan.style) ? await config(`pretty.${plan.style}`) : undefined;
+  const style = alias ?? plan.style;
   const named = decorate !== undefined || /%[-+ ]?[dD]/.test(style);
   const [refs, head, branch] = named
     ? [await g.refs(), await g.resolveRevision('HEAD').catch(absent), await g.currentBranch()]
@@ -166,8 +177,7 @@ export async function prettyFor(g: Git, plan: LogPlan, ctx: CommandContext): Pro
     names: namesOf(refs, head, branch),
     z: plan.z ?? false,
   };
-  const alias = /^[\w-]+$/.test(style) ? await config(`pretty.${style}`) : undefined;
-  return prettyOf(alias ?? style, options);
+  return prettyOf(style, options);
 }
 
 const absent = (error: unknown): undefined => {
@@ -189,7 +199,7 @@ export async function writeEntries(
       const gap = under === '' || tight ? '' : '\n';
       ctx.stdout.write(`${text(entry)}${separator}${gap}${under}`);
     } else {
-      const gap = under === '' ? '' : '\n';
+      const gap = under === '' || tight ? '' : '\n';
       ctx.stdout.write(`${text(entry)}${gap}${under}${last ? '' : separator}`);
     }
   }
@@ -249,10 +259,11 @@ export async function doLog(
       file.endsWith('/') ? `${mapPathspec(file).replace(/\/*$/, '')}/` : mapPathspec(file),
     );
     const high = (await g.getConfig('core.quotePath')) !== 'false';
+    const changedFiles = g.changedFiles(mapped, plan.changes.names === undefined);
     const changes = async ({ oid, parents }: Shown): Promise<string> => {
       // Of a merge git shows none, but for those since its first parent.
       if (!plan.listed || (parents.length > 1 && !firstParent)) return '';
-      const files = await g.changedFiles(parents[0], oid, mapped);
+      const files = await changedFiles(parents[0], oid);
       return changesText(files, plan.changes, (path) => quotePath(path, high), plan.z);
     };
     const entries = await g

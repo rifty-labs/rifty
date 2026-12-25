@@ -1,13 +1,14 @@
-import git, { type CommitObject } from 'isomorphic-git';
+import git from 'isomorphic-git';
 import { FileSystem } from 'isomorphic-git/models';
 import { LostHistoryError, LostTipError, NotCommitError, isGitNotFound } from './errors.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { mergeBases } from './merge-base.ts';
 import { shallowCommits } from './shallow.ts';
+import { type StoredCommit, readStoredCommit } from './stored-commit.ts';
 
 export interface HistoryEntry {
   readonly oid: string;
-  readonly commit: CommitObject;
+  readonly commit: StoredCommit;
   /** The parents it names, where the fetch ended: `commit` has none. */
   readonly unfetched?: string[];
 }
@@ -68,6 +69,16 @@ export async function parseTips(
 /** Holds no file, so it counts as nothing at the path. */
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 
+export interface Path {
+  /** None: the root. */
+  readonly names: readonly string[];
+  readonly directory: boolean;
+}
+export const pathOf = (path: string): Path => ({
+  names: path.split('/').filter((name) => name !== '' && name !== '.'),
+  directory: path.endsWith('/'),
+});
+
 export async function history(
   repo: { fs: GitFs; dir: string },
   input: HistoryInput,
@@ -79,15 +90,15 @@ export async function history(
   const at = { fs, dir: repo.dir, cache: {} };
   const shallow = await shallowCommits(repo);
 
-  const commits = new Map<string, CommitObject>();
+  const commits = new Map<string, StoredCommit>();
   const unfetched = new Map<string, string[]>();
-  const readCommit = async (oid: string): Promise<CommitObject> => {
-    const { commit } = await git.readCommit({ ...at, oid });
+  const readCommit = async (oid: string): Promise<StoredCommit> => {
+    const { commit } = await readStoredCommit(at, oid);
     if (!shallow.has(oid)) return commit;
     unfetched.set(oid, commit.parent);
     return { ...commit, parent: [] };
   };
-  const read = async (oid: string): Promise<CommitObject> => {
+  const read = async (oid: string): Promise<StoredCommit> => {
     const commit = commits.get(oid) ?? (await readCommit(oid));
     commits.set(oid, commit);
     return commit;
@@ -98,11 +109,7 @@ export async function history(
   /** As far as known: none of a commit not read yet. */
   const parentsOf = (oid: string): readonly string[] => commits.get(oid)?.parent ?? [];
 
-  const paths = (input.paths ?? []).map((path) => ({
-    names: path.split('/').filter((name) => name !== '' && name !== '.'),
-    directory: path.endsWith('/'),
-  }));
-  type Path = (typeof paths)[number];
+  const paths = (input.paths ?? []).map(pathOf);
   const found = new Map<string, string | undefined>();
   /** What a tree has at `names`, from the name at `level` on: its id, of a file also the mode. */
   const lookUp = async (tree: string, path: Path, level = 0): Promise<string | undefined> => {

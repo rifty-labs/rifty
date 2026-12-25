@@ -1,5 +1,5 @@
 /** `git log` beside the host's git: which commits, in which order, in which words. */
-import { rmSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { Repo, base, native, older, session } from './_host-git.ts';
@@ -79,6 +79,47 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
     ['oneline', 'short', 'medium', 'full', 'fuller', 'raw', '%s|%f|%b'].map((style) =>
       log(`--pretty=${style}`, '-4'),
     ),
+  ],
+  // GitHub ends no message with a newline, and keeps the CRs of what was typed there.
+  'messages other tools stored': [
+    (r) => {
+      const store = (text: string | Buffer, ...config: string[]): void => {
+        writeFileSync(join(r.dir, '.git/MSG'), text);
+        r.git(
+          ...[...config, 'commit', '-q', '--allow-empty'],
+          ...['--cleanup=verbatim', '-F', '.git/MSG'],
+        );
+      };
+      store('Merge pull request #1\n\ntitle');
+      store('one line');
+      store('typed\r\n\r\n* a\r\n* b\r\n\r\nCo-authored-by: x\r\n');
+      store('two\r\nlines\r\n');
+      store('\n\n  led\n by\n\nb\n\n\n');
+      store('not\u00a0\n\f\nblank\u3000\n');
+      const raw = (headers: string, encoding: BufferEncoding = 'latin1'): void => {
+        const [tree, parent] = ['HEAD^{tree}', 'HEAD'].map((rev) =>
+          native(r.dir, ['rev-parse', rev]).out.trim(),
+        );
+        const text = `tree ${tree}\nparent ${parent}\n${headers}\n\ncaf\u00e9\n\nb\u00e9\n`;
+        writeFileSync(join(r.dir, '.git/MSG'), Buffer.from(text, encoding));
+        const oid = native(r.dir, ['hash-object', '-t', 'commit', '-w', '.git/MSG']).out.trim();
+        r.git('update-ref', 'HEAD', oid);
+      };
+      const who = 'author J\u00e9 <t@x> 1600000000 +0000\ncommitter T <t@x> 1600000000 +0000';
+      raw(`${who}\nmergetag object 1\n type commit\n \n note\ngpgsig A\n \n B`, 'utf8');
+      raw(`${who}\nencoding UTF-8`, 'utf8');
+      raw(`${who}\nencoding nobodys`, 'utf8');
+      raw(`${who}\nencoding ISO-8859-1`);
+    },
+    [
+      ...['oneline', 'short', 'medium', 'raw'].map((style) => log(`--pretty=${style}`)),
+      log('--format=%an|%s|%b|%B|%f|', '-10'),
+      log('-1'),
+      log('-1', '--format=%an %s%n%b'),
+      ['show', 'HEAD'],
+      ['reset', '--hard', 'HEAD~2'],
+      ['reset', '--hard', 'HEAD~1'],
+    ],
   ],
   'a commit no branch has': [
     (r) => commit(r.git('checkout', '-q', '--detach').write('n', '1\n'), 'nowhere'),
@@ -190,6 +231,11 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
       s('v2~1'),
       s('main^2'),
       s('main~1^2', '^main~2'),
+      s('--end-of-options', 'v1..side'),
+      s('v1..', '--end-of-options', '--', 'a'),
+      s('--end-of-options', '--all'),
+      s('--end-of-options', 'side', '-1'),
+      s('--end-of-options'),
       s('--branches'),
       s('--tags'),
       s('--remotes'),
@@ -300,10 +346,12 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
         .git('config', 'log.decorate', 'full')
         .git('config', 'log.abbrevCommit', 'true')
         .git('config', 'format.pretty', 'fuller')
-        .git('config', 'pretty.mine', 'format:%h>%s'),
+        .git('config', 'pretty.mine', 'format:%h>%s')
+        .git('config', 'pretty.at', '%h%d'),
     [
       log('-2'),
       log('-2', '--pretty=mine'),
+      log('-2', '--pretty=at'),
       log('-2', '--pretty'),
       log('-1', '--no-decorate', '--date=raw', '--no-abbrev-commit'),
       log('-1', '--format=%ad%d'),
@@ -377,15 +425,29 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
           commit(r.chmod('bin', 0o644), 'mode of a binary');
         },
         [
-          ...['oneline', 'medium', 'short', '%s', 'format:%s', '%s%n', 'reference', '', 'raw'].map(
-            (style) => log(kind, `--format=${style}`),
-          ),
+          ...[
+            'oneline',
+            'medium',
+            'short',
+            '%s',
+            'format:%s',
+            '%s%n',
+            'reference',
+            '',
+            'raw',
+            'format:',
+            'format:%b',
+          ].map((style) => log(kind, `--format=${style}`)),
           log(kind, '-z', '--format=%s'),
           log(kind, '-z', '--oneline'),
           log(kind, '-z'),
           s(kind, '--reverse'),
           s(kind, '--first-parent'),
           s(kind, '--', 'a', 'd/'),
+          s(kind, '--', './'),
+          s(kind, '-s'),
+          s('-s', kind),
+          log(kind, '-z', '--format=format:'),
           s(kind, 'v1..side'),
         ],
       ],
@@ -404,6 +466,36 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
       ...[s('--stat=x'), s('--stat-width=x'), s('--stat-width'), s('--stat=1,2,3,4')],
       ...[s('--numstat=1'), s('--stat=0')],
     ],
+  ],
+  'narrow names': [
+    same,
+    [0, 1, 2, 3, 4]
+      .flatMap((n) => [s('-3', `--stat=80,${n}`), s('-3', `--stat-name-width=${n}`)])
+      .concat(['width', 'graph-width', 'count'].map((part) => s('--stat', `--stat-${part}=0`)))
+      .concat([s('--name-only', '--name-status')]),
+  ],
+  'a file that became a directory': [
+    (r) => commit(r.rm('a').write('a/b', '1\n'), 'directory'),
+    [s('--name-status', '--', 'a/'), s('--name-status', '--', 'a'), s('--stat', '--', 'a/b')],
+  ],
+  'files from above': [
+    same,
+    [s('--name-only', '--', '../'), s('--name-only', '--', './'), s('--stat', '--', '../a')],
+    'd',
+  ],
+  'what changed in a file that is lost': [
+    (r) => lose(r, 'main:a'),
+    [s('--name-only'), s('--name-status', '--', 'a')],
+  ],
+  'git diff by the whole path': [
+    (r) => {
+      commit(r.write('lib/a', '1\n').write('lib.txt', '1\n').write('lib-a', '1\n'), 'lib');
+      return r.write('lib/a', '2\n').write('lib.txt', '2\n').write('lib-a', '2\n');
+    },
+    ['--stat', '--numstat', '--name-only', '--name-status'].flatMap((kind) => [
+      ['diff', kind],
+      ['diff', kind, 'HEAD'],
+    ]),
   ],
   'what a history cut short changed': [
     (r) => r.write('.git/shallow', native(r.dir, ['rev-parse', 'main~2']).out),
@@ -510,6 +602,13 @@ describe('git log beside git', () => {
       expect(rifty.said).toEqual(git.said);
     });
   }
+
+  it('a byte of a character is refused by name', async () => {
+    const { rifty } = await session(same, [log('--format=%xc3%xa9')]);
+    expect(rifty.said).toMatchObject([
+      { code: 128, err: expect.stringContaining('git.log.format.%xc3') },
+    ]);
+  });
 
   it('a revision rifty cannot read is refused by name, not taken for a file', async () => {
     const { rifty } = await session(same, [log('HEAD@{1}'), log('main..HEAD@{1}')]);

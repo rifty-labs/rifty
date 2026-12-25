@@ -17,7 +17,7 @@ export interface StatOptions {
   readonly width?: number;
   readonly nameWidth?: number;
   readonly graphWidth?: number;
-  /** Files shown; the last line counts all. */
+  /** Files shown; the last line counts all. Here and above 0 is as if not given. */
   readonly count?: number;
 }
 
@@ -31,7 +31,7 @@ const columns = (text: string): number =>
 function shortened(name: string, width: number): string {
   if (columns(name) <= width) return name;
   const rest = [...name];
-  while (columns(rest.join('')) > width - 3) rest.shift();
+  while (rest.length > 0 && columns(rest.join('')) > width - 3) rest.shift();
   return `...${rest.slice(Math.max(rest.indexOf('/'), 0)).join('')}`;
 }
 
@@ -49,10 +49,10 @@ export function changedLine(files: readonly ChangedFile[]): string {
 
 export function statText(
   files: readonly ChangedFile[],
-  { width = 80, nameWidth, graphWidth, count = files.length }: StatOptions,
+  { width, nameWidth, graphWidth, count }: StatOptions,
   quote: (path: string) => string,
 ): string {
-  const rows = files.slice(0, count).map(({ filepath, lines, sizes }) => ({
+  const rows = files.slice(0, count || files.length).map(({ filepath, lines, sizes }) => ({
     name: quote(filepath),
     added: lines?.added ?? 0,
     deleted: lines?.deleted ?? 0,
@@ -64,14 +64,14 @@ export function statText(
     rows.some(({ binary }) => binary !== undefined) ? 3 : 0,
   );
   // A blank, ` | `, a blank before the graph, and one column left free.
-  const wide = Math.max(width, 16 + 6 + number);
+  const wide = Math.max(width || 80, 16 + 6 + number);
   const room = wide - 6 - number;
   let names = Math.min(
-    nameWidth ?? Number.POSITIVE_INFINITY,
+    nameWidth || Number.POSITIVE_INFINITY,
     Math.max(0, ...rows.map(({ name }) => columns(name))),
   );
   const bars = Math.max(most, ...rows.map(({ binary = '' }) => binary.length - 1));
-  let graph = Math.min(graphWidth ?? bars, bars);
+  let graph = Math.min(graphWidth || bars, bars);
   if (names + graph > room) {
     const share = Math.floor((wide * 3) / 8) - 6 - number;
     if (graph > share) graph = Math.max(6, share);
@@ -142,9 +142,9 @@ export function readChangesOption(
     const [width, nameWidth, count] = parts.map((part) => (part === '' ? undefined : Number(part)));
     plan.stat = {
       ...plan.stat,
-      ...(width ? { width } : {}),
-      ...(nameWidth ? { nameWidth } : {}),
-      ...(count ? { count } : {}),
+      ...(width === undefined ? {} : { width }),
+      ...(nameWidth === undefined ? {} : { nameWidth }),
+      ...(count === undefined ? {} : { count }),
     };
   } else if (Object.hasOwn(STAT_PARTS, name)) {
     const part = value ?? next();
@@ -155,7 +155,15 @@ export function readChangesOption(
   else if (value !== undefined) throw new GitUsageError(`option \`${name}' takes no value`);
   else if (name === 'numstat') plan.numstat = true;
   else if (name === 'shortstat') plan.shortstat = true;
-  else plan.names = name === 'name-only' ? 'only' : 'status';
+  else {
+    const names = name === 'name-only' ? 'only' : 'status';
+    if ((plan.names ?? names) !== names)
+      throw new GitUsageError(
+        "options '--name-only', '--name-status', '--check', and '-s' cannot be used together",
+        128,
+      );
+    plan.names = names;
+  }
   return true;
 }
 
