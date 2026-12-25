@@ -38,7 +38,9 @@ if (mode !== 'plain')
       ]);
     }
     if (mode === 'unread' || mode === 'bye') socket.write(Buffer.from([0x81, 2, 0x68, 0x69]));
-    if (mode === 'bye') socket.write(Buffer.from([0x88, 2, 0x0f, 0xa1]));
+    const close = Buffer.from([0x88, 2, 0x0f, 0xa1]);
+    if (mode === 'bye') socket.write(close);
+    if (mode === 'reply') socket.once('data', () => socket.write(close));
     if (mode === 'exit' || mode === 'unread') process.exit(0);
     if (mode === 'compute') block(60_000);
   });

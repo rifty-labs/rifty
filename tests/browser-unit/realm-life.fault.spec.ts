@@ -85,3 +85,49 @@ test('a peer hears a realm end however it ends, and not while its tab is frozen'
   }
   expect(await heard(stopped)).toBe(false);
 });
+
+// Here, not in vitest: Node 24.16 still lists a request that was aborted.
+test('a client stops watching a server that dropped it, its data unread', async ({ page }) => {
+  await gotoHarness(page);
+  const opened = await page.evaluate(async (url) => {
+    const { createServer, request } = await import(
+      /* @vite-ignore */ url.replace('cross-realm/realm-life.ts', 'http/index.ts')
+    );
+    const { createWebSocketAccept } = await import(
+      /* @vite-ignore */ url.replace('cross-realm/realm-life.ts', 'http/upgrade-socket.ts')
+    );
+    const headers = {
+      connection: 'Upgrade',
+      upgrade: 'websocket',
+      'sec-websocket-key': 'AQIDBAUGBwgJCgsMDQ4PEA==',
+    };
+    const server = createServer();
+    server.on('upgrade', (_req: unknown, socket: import('node:net').Socket) => {
+      const accept = createWebSocketAccept(headers['sec-websocket-key']);
+      socket.on('error', () => {}).resume();
+      socket.write(
+        `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`,
+      );
+      socket.write(Uint8Array.of(0x81, 2, 104, 105));
+      socket.destroy();
+    });
+    await new Promise<void>((resolve) => server.listen(0, resolve));
+    const socket = await new Promise<import('node:net').Socket>((resolve, reject) => {
+      const req = request({ port: server.address().port, headers });
+      req.on('error', reject);
+      req.on('upgrade', (_res: unknown, socket: import('node:net').Socket) => resolve(socket));
+      req.end();
+    });
+    Object.assign(globalThis, { socket });
+    return socket.destroyed;
+  }, realmLifeUrl);
+  expect(opened).toBe(false);
+  const state = () =>
+    page.evaluate(async () => {
+      const { socket } = globalThis as unknown as { socket: import('node:net').Socket };
+      const { pending } = await navigator.locks.query();
+      const watches = pending?.filter(({ name }) => name?.startsWith('rifty:realm:'));
+      return { unread: socket.readableLength, watches: watches?.length };
+    });
+  await expect.poll(state).toEqual({ unread: 4, watches: 0 });
+});

@@ -185,6 +185,7 @@ export function openWebSocketClientUpgrade(
         );
         return;
       }
+      if (frame.code === 1006) over.abort();
       WebSocketClientSocket.receiveClose(socket, frame.code ?? 1000, frame.reason ?? '');
       cleanup();
     }
@@ -206,7 +207,7 @@ export function openWebSocketClientUpgrade(
   });
   socket.once('close', () => {
     cleanup();
-    // Not before: a server that said Close can still die on a client that has not read it.
+    // Not at a Close: its server can still die on a client that has not read it.
     over.abort();
   });
   return { socket, cleanup };

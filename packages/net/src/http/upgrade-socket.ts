@@ -156,11 +156,11 @@ abstract class UpgradeSocket extends Duplex {
   }
 
   static receiveClose(socket: UpgradeSocket, code = 1000, reason = ''): void {
+    // The peer is gone: what the program has not read yet, EOF included, holds no process.
+    if (code === 1006) socket.#bridge.handle?.end();
     if (socket.destroyed || socket._readableState.ended) return;
     if (code === 1006) {
       socket.#bridge.closeSent = true;
-      // The peer is gone: what the program has not read yet holds no process.
-      socket.#bridge.handle?.end();
       peerEOF(socket);
     } else if (!socket.#closeFrameReceived) {
       UpgradeSocket.receive(socket, closeFrameBody(code, reason), 0x8);

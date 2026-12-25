@@ -15,6 +15,7 @@ type Mode =
   | 'late'
   | 'plain'
   | 'raw'
+  | 'reply'
   | 'silent'
   | 'unnamed'
   | 'unread'
@@ -26,6 +27,7 @@ interface Upgraded {
   setTimeout(ms: number): this;
   destroy(): void;
   readonly readableLength: number;
+  write(bytes: Uint8Array): boolean;
   removeAllListeners(): this;
 }
 
@@ -118,6 +120,16 @@ describe('a WebSocket client of a server in another process', () => {
     const socket = await open(port);
     await vi.waitFor(() => expect(socket.readableLength).toBe(8));
     expect(portsHoldLoop()).toBe(true);
+    await kill(worker);
+    await released();
+  });
+
+  it('is let go by a dead server whose reply to its Close it never read', async () => {
+    const { worker, port } = await serve('reply');
+    const socket = await open(port);
+    // Close 4001, its mask zero.
+    socket.write(Uint8Array.of(0x88, 0x82, 0, 0, 0, 0, 0x0f, 0xa1));
+    await vi.waitFor(() => expect(socket.readableLength).toBe(4));
     await kill(worker);
     await released();
   });
