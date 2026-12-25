@@ -28,7 +28,7 @@ export async function provePackedVmSelection(root, report) {
     await proveOrdinaryWorkerName(browser, base, report, oracle);
     const failures = [];
     for (const transport of ['http', 'blob']) {
-      for (const engine of ['default', 'quickjs', 'rewrite']) {
+      for (const engine of ['default', 'quickjs', 'host']) {
         const context = await browser.newContext();
         try {
           const page = await context.newPage();
@@ -116,12 +116,12 @@ export async function provePackedVmSelection(root, report) {
           assert.deepEqual(
             result.metadata,
             Array.from({ length: 2 }, () => ({
-              workerName: `rifty-vm-engine=${quickjs ? 'quickjs' : 'rewrite'}`,
+              workerName: `rifty-vm-engine=${quickjs ? 'quickjs' : 'host'}`,
               workerUrl: result.workerUrl,
             })),
           );
           assert.equal(result.capability?.status, quickjs ? 'working' : 'degraded');
-          if (!quickjs) assert.match(result.capability.warning, /rewrite.*quickjs/iu);
+          if (!quickjs) assert.match(result.capability.warning, /host engine.*quickjs/iu);
         } catch (error) {
           failures.push(new Error(`${transport}/${engine}: ${error.message}`, { cause: error }));
         } finally {
@@ -135,11 +135,12 @@ export async function provePackedVmSelection(root, report) {
     for (const engine of [
       'default',
       'quickjs',
-      'rewrite',
+      'host',
       'quickjs-fetch-failure',
       'quickjs-code-failure',
     ]) {
       const failure = engine.endsWith('-failure');
+      const quickjs = engine.startsWith('quickjs');
       const context = await browser.newContext();
       try {
         const page = await context.newPage();
@@ -188,7 +189,7 @@ export async function provePackedVmSelection(root, report) {
           },
           { runtimeHost, generic, engine, failure, program },
         );
-        assert.equal(wasm.length, engine === 'rewrite' ? 0 : 1, `generic/${engine}: WASM requests`);
+        assert.equal(wasm.length, quickjs ? 1 : 0, `generic/${engine}: WASM requests`);
         if (failure) {
           assert.equal(observed.result.ok, false);
           assert.match(observed.result.error.message, /^QuickJS vm engine failed to load: ./u);
@@ -198,7 +199,7 @@ export async function provePackedVmSelection(root, report) {
           assert.equal(observed.result.ok, true);
           assert.deepEqual(
             JSON.parse(observed.output.trim()),
-            engine === 'rewrite' ? { ...oracle, realm: true } : oracle,
+            quickjs ? oracle : { ...oracle, realm: true },
           );
         }
       } catch (error) {
@@ -211,12 +212,11 @@ export async function provePackedVmSelection(root, report) {
   });
 }
 
-/** QuickJS code is in the boot of a tier that selected it (generic), and of no other. */
+/** No tier selects QuickJS by itself: its code is in the boot of none. */
 function proveQuickjsUnselected(report) {
   for (const row of report.rows) {
     const eager = row.quickjs.filter((path) => row.eager.includes(path));
-    if (row.name === 'generic') assert.notDeepEqual(eager, [], 'generic boots on QuickJS');
-    else assert.deepEqual(eager, [], `${row.name}: QuickJS code in the eager graph`);
+    assert.deepEqual(eager, [], `${row.name}: QuickJS code in the eager graph`);
   }
 }
 
@@ -317,15 +317,8 @@ async function proveOrdinaryWorkerName(browser, base, report, oracle) {
         return { result: globalThis.vmRaw.result, output: globalThis.vmRaw.output };
       });
       assert.equal(observation.result.ok, true, JSON.stringify(observation));
-      assert.deepEqual(
-        JSON.parse(observation.output.trim()),
-        kind === 'generic' ? oracle : { ...oracle, realm: true },
-      );
-      assert.equal(
-        wasm.length,
-        kind === 'generic' ? 1 : 0,
-        `${kind}: ordinary name must retain the tier default`,
-      );
+      assert.deepEqual(JSON.parse(observation.output.trim()), { ...oracle, realm: true });
+      assert.deepEqual(wasm, [], `${kind}: an ordinary name keeps the default engine`);
     } finally {
       await context.close();
     }

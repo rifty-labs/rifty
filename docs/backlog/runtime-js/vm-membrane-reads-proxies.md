@@ -21,8 +21,7 @@ The membrane classifies a guest value on its way out (array / function / object 
 `#wrapCached` records `isProxy`), and that classification reads the guest Proxy through QuickJS,
 running its traps. Node hands the context's object to the caller without touching it. A Proxy that
 stays inside the context is unaffected; `util.types.isProxy` of one that crosses reads `true`
-(`util/types-is-proxy-vm`). Not measured: the no-COI rewrite engine (ADR-0383). The isolate guest
-has no vm contexts. Compat process.md `util.types.isProxy(value)` names the difference. Neighbours
+(`vm/quickjs-is-proxy`). The default `host` engine has no membrane: no trap runs, as Node (ADR-0674). Compat process.md `util.types.isProxy(value)` names the difference. Neighbours
 (same membrane, other shapes): `runtime-js/vm-membrane-percent-s-branch`,
 `runtime-js/vm-quickjs-seed-readonly-and-brand`.
 

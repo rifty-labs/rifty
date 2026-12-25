@@ -4,7 +4,6 @@ import type { ParityCase } from '../../src/types.ts';
 // V8 keeps no position of the call there (compat, "`eval` / `new Function` called inside …").
 export default {
   code: `
-    globalThis.__RIFTY_VM_ENGINE = 'rewrite';
     const vm = require('node:vm');
     const show = (e) => {
       const line = e.stack.split('\\n').find((text) => text.includes('eval at'));

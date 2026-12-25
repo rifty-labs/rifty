@@ -7,7 +7,7 @@
  * `installNodeRuntime` is the pre-entry hook: it builds the process AND, gated
  * to Node workers, runs the rich extras (`patchPromiseForNextTick` for nextTick
  * ordering + `globalThis.Buffer` + `globalThis.global`). QuickJS-selected Node
- * workers return engine readiness; WASI/rewrite workers remain synchronous.
+ * workers return engine readiness; WASI workers and those on the vm `host` engine remain synchronous.
  *
  * Before ADR-0039 the kernel installed this shim itself; the audit flagged that
  * as a Node-API leak, so runtime-js now owns it. Before ADR-0157 the pre-entry
