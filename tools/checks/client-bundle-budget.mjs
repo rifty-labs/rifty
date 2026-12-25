@@ -54,6 +54,12 @@
  * queue 51755197607; main 586425, queue 51750578548); #1485, `receiveMessageOnPort` and Node's listeners of
  * a `MessagePort`, +3654 (590081, probe 51756523961; main 586427, queue 51745008075). Their sum, not a run:
  * 592925. #1485's part cannot come later: a program calls it synchronously, a chunk arrives by a promise.
+ * 2026-12-25, start set + runner gzip only: 600000 → 603000 (the manager's decision). Cause: PRs in work
+ * together, no leak. Packed runs: main 596292 (queue 51791678980); #1223, open files outlive a rename or
+ * unlink, +2212 (583215, probe 51732244101; main 581003, queue 51725481564); #1535, a program's writes go
+ * on during `npm install`, +340 (586679, probe 51757317939; main 586339, queue 51744845227); #1029,
+ * guest `fetch` and `http.request` to the project's servers, +3334 (599626, local run at 7b42db4f25). Their
+ * sum, not a run: 602178. undici's fetch algorithm, 10 KB, is not in it: the first such request loads it.
  * Raw reports/requests: docs/backlog/toolchain-build/reference/client-bundle-budget-evidence.json.
  */
 export const CLIENT_BUNDLE_BUDGETS = {
@@ -65,7 +71,7 @@ export const CLIENT_BUNDLE_BUDGETS = {
 
 /** Start set + what runs a program, both fetched at every boot (ADR-0620). */
 export const CLIENT_BUNDLE_BOOT_BUDGETS = {
-  toolchain: { min: 1_830_000, gzip: 600_000 },
+  toolchain: { min: 1_830_000, gzip: 603_000 },
 };
 
 /** The report must already include all readiness-joined JS requests. */
