@@ -1383,8 +1383,10 @@ describe('Workbench project VFS owner adapter', () => {
     await firstEntered.promise;
 
     const readEntered = deferred<void>();
-    const read = h.vfs.readConsistent(() => {
+    const releaseRead = deferred<void>();
+    const read = h.vfs.readConsistent(async () => {
       readEntered.resolve();
+      await releaseRead.promise;
       return 'consistent';
     });
     const laterEntered = deferred<void>();
@@ -1398,10 +1400,13 @@ describe('Workbench project VFS owner adapter', () => {
 
     releaseFirst.resolve();
     await first;
+    await readEntered.promise;
+    // The read holds its slot: the later mutation, called before it ran, still waits.
     await settle();
-    expect(await isPending(readEntered.promise)).toBe(false);
     expect(await isPending(laterEntered.promise)).toBe(true);
+    releaseRead.resolve();
     await expect(read).resolves.toBe('consistent');
+    await laterEntered.promise;
 
     releaseLater.resolve();
     await later;
