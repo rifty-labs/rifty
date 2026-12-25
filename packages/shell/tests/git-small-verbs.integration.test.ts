@@ -806,6 +806,22 @@ const TAKEN: Record<string, string[]> = {
   ],
   'tags: --prune-tags alone': ['tag local', 'fetch -q --prune-tags'],
   'into a new repository, its only remote not origin': ['fetch -q'],
+  'the current branch is where a fetch puts one': [
+    'commit -q --allow-empty -m mine',
+    'config remote.origin.fetch +refs/heads/*:refs/heads/*',
+    'fetch -q',
+    'fetch -q origin',
+    'fetch -q -p origin main',
+    'fetch -q origin side',
+  ],
+  'the current branch is where a fetch puts another one': [
+    'config remote.origin.fetch refs/heads/side:refs/heads/main',
+    'fetch -q',
+  ],
+  'the current branch, by its full name, is where a fetch puts one': [
+    'config remote.origin.fetch +refs/heads/*:refs/heads/*',
+    'fetch -q origin refs/heads/main',
+  ],
   'into a branch without a commit': [
     'fetch -q',
     'pull -q',
@@ -1040,6 +1056,57 @@ it.runIf(gitHttpBackendAvailable())('a fetch without its pack moves no branch', 
     expect((await run('git fetch; git rev-parse origin/other')).stdout).toBe(
       native(up.dir, ['rev-parse', 'other']).out,
     );
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+it.runIf(gitHttpBackendAvailable())('a fetch into the current branch is refused', async () => {
+  const up = new Repo(join(root, 'intohead'));
+  up.mkdir('.').git('init', '-q', '-b', 'main').write('a', '1\n').git('add', '.');
+  up.git('commit', '-qm', 'one');
+  const { server, port } = await startGitServer(root);
+  try {
+    installMemoryFs();
+    const shell = new Shell({ cwd: '/', env: ENV });
+    await shell.run(`git clone http://localhost:${port}/intohead/.git r; cd r`);
+    const host = join(root, 'intohead-host');
+    native(root, ['clone', '-q', `file://${up.dir}`, host]);
+    up.write('a', '2\n').git('commit', '-qam', 'two');
+    const mine = 'git commit --allow-empty -m mine; git rev-parse HEAD';
+    const tip = (await shell.run(mine)).stdout.trim().split('\n').at(-1);
+    const own = '+refs/heads/*:refs/heads/*';
+    // git takes each line, isomorphic-git the last one.
+    for (const add of ['', '--add ']) {
+      if (add) {
+        await shell.run('echo "[remote \\"origin\\"]" >> .git/config');
+        await shell.run('echo "fetch = +refs/heads/*:refs/remotes/origin/*" >> .git/config');
+        new Repo(host).git('config', '--add', 'remote.origin.fetch', '+refs/heads/*:refs/x/*');
+      } else {
+        await shell.run(`git config remote.origin.fetch '${own}'`);
+        new Repo(host).git('config', 'remote.origin.fetch', own);
+      }
+      const [run, git] = [await shell.run('git fetch'), native(host, ['fetch'])];
+      expect(run.exitCode).toBe(git.code);
+      expect(run.stderr).toBe(git.err.replace(host, '/r'));
+      // git moves the files too; here they would stay, and the next commit take the new ones back.
+      const pull = await shell.run('git pull');
+      expect(pull.exitCode).toBe(128);
+      expect(pull.stderr).toContain('git.pull.into-current-branch');
+      expect((await shell.run('git rev-parse HEAD; cat a')).stdout).toBe(`${tip}\n1\n`);
+    }
+    // Where HEAD is not, it goes on.
+    new Repo(host).git('config', '--unset-all', 'remote.origin.fetch');
+    await shell.run('git remote remove origin');
+    await shell.run(`git remote add origin http://localhost:${port}/intohead/.git`);
+    const set = `config remote.origin.fetch ${own}`;
+    for (const line of [set, 'checkout --detach', 'fetch', 'checkout -b own', 'fetch']) {
+      const run = await shell.run(`git ${line}`);
+      expect(run.exitCode, `${line}: ${run.stderr}`).toBe(native(host, line.split(' ')).code);
+    }
+    const there = native(up.dir, ['rev-parse', 'main']).out;
+    expect(native(host, ['rev-parse', 'main']).out).toBe(there);
+    expect((await shell.run('git rev-parse main')).stdout).toBe(there);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
