@@ -30,6 +30,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0576 | FsSync positional read and write by range |
 | 0596 | Symbolic links and permission bits in the VFS |
 | 0628 | Owner-published shared-memory metadata mirror answers guest metadata reads |
+| 0643 | Space OPFS replica batch admissions 100 ms apart |
 
 ### kernel
 
