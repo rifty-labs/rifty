@@ -148,6 +148,7 @@ export const KERNEL_SYNC_BINARY_CALL_KEY = '__riftyKernelSyncBinaryCall' as cons
 export const KERNEL_PROCESS_SPEC_KEY = '__riftyProcessSpec__' as const;
 export const KERNEL_ENTRY_BOOTSTRAP_KEY = '__riftyKernelEntryBootstrap__' as const;
 export const KERNEL_GUEST_DEATH_KEY = '__riftyGuestDeath__' as const;
+export const KERNEL_LAST_WORKER_END_KEY = '__riftyLastWorkerEnd__' as const;
 interface GlobalWithKernelHooks {
   [KERNEL_SYNC_CALL_KEY]?: KernelSyncCall;
   [KERNEL_SYNC_BINARY_CALL_KEY]?: KernelSyncBinaryCall;
@@ -334,4 +335,21 @@ export function assertGuestAlive(): void {
     code: 'RIFTY_PROCESS_EXIT',
     exitCode: 0,
   });
+}
+
+/**
+ * ADR-0548: this realm `terminate()`d a Worker it made, now (`performance.now()`). A creator that
+ * ends right after drops that Worker's termination notice and keeps its own thread; one that ends
+ * itself reads {@link lastWorkerEnd} to outlive it. Realm-wide: a realm holds two kernel copies.
+ */
+export function noteWorkerEnd(): void {
+  Object.defineProperty(globalThis, KERNEL_LAST_WORKER_END_KEY, {
+    value: performance.now(),
+    configurable: true,
+  });
+}
+
+export function lastWorkerEnd(): number | undefined {
+  const value = (globalThis as Record<string, unknown>)[KERNEL_LAST_WORKER_END_KEY];
+  return typeof value === 'number' ? value : undefined;
 }

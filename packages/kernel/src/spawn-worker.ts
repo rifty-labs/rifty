@@ -33,7 +33,7 @@ import { getKernelDispatcher } from './ipc/kernel-dispatcher.ts';
 import { DEFAULT_PAYLOAD_CAPACITY, type SabRing, createSabRing } from './ipc/sab-ring.ts';
 import type { SyncRpcCallerContext, SyncRpcDispatcher } from './ipc/sync-dispatch.ts';
 import { kernelWorker, kernelWorkerNotConfigured } from './kernel-worker.ts';
-import type { HostWorkerRequest } from './shared-globals.ts';
+import { type HostWorkerRequest, noteWorkerEnd } from './shared-globals.ts';
 import type {
   WorkerEntryDescriptor,
   WorkerInitMessage,
@@ -258,6 +258,8 @@ export function spawnWithWorkerInput(
     if (worker !== null) {
       try {
         worker.terminate();
+        // A hosted one's thread is its host's: the host notes it.
+        if (worker !== hosted) noteWorkerEnd();
       } catch {
         /* the realm may already be gone */
       }

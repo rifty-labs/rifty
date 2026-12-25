@@ -1,0 +1,1 @@
+- A realm notes when it last `terminate()`d a Worker it made (`noteWorkerEnd`, `lastWorkerEnd` in `@riftydev/kernel/internal`): Chromium drops the termination notice of a Worker terminated just before its creator ends, and keeps the creator thread until reload (ADR-0548).

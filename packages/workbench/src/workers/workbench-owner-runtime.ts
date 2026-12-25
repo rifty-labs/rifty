@@ -51,6 +51,7 @@ import { DEFAULT_PUBLIC_PROJECT_ROOT, createGuestLayout } from './guest-layout.t
 import { installNodeWorkerRuntimeConfig } from './node-worker-runtime-config.ts';
 import { createNpmInstalls } from './npm-install-route.ts';
 import { installOwnerChildCommands } from './owner-child-commands.ts';
+import { endWorkbenchOwner } from './owner-end.ts';
 import { installProjectEsmTransformStore } from './owner-esm-transform-store.ts';
 import { resolveOwnerGitCommitIdentity } from './owner-git-commit-identity.ts';
 import { ownerLinkRealm } from './owner-link-realm.ts';
@@ -778,17 +779,8 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
     });
   }
 
-  try {
-    await Promise.race([controller.lifetime, fatal]);
-  } catch (error) {
-    const cleanup = await Promise.allSettled([controller.handle({ type: 'workbench:shutdown' })]);
-    const failures = [error];
-    for (const outcome of cleanup) {
-      if (outcome.status === 'rejected' && !failures.includes(outcome.reason)) {
-        failures.push(outcome.reason);
-      }
-    }
-    if (failures.length === 1) throw failures[0];
-    throw new AggregateError(failures, 'Workbench owner failed and cleanup also failed');
-  }
+  // Its end, failed or not, outlives the Workers it just ended (ADR-0548).
+  await endWorkbenchOwner(Promise.race([controller.lifetime, fatal]), () =>
+    controller.handle({ type: 'workbench:shutdown' }),
+  );
 }
