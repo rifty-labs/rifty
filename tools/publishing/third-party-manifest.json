@@ -248,7 +248,7 @@
         "packages/runtime-js/src/node-cli-info/generated/node.LICENSE",
         "packages/runtime-js/src/node-cli-info/generated/v8.LICENSE"
       ],
-      "changes": "lib/internal/main/print_help.js unedited in a function over its bindings; the option table and V8's option list (BSD-3-Clause) as Node prints them, without the list's processor line, tools/publishing/generate-node-cli-info.mjs"
+      "changes": "lib/internal/main/print_help.js unedited in a function over its bindings; the option table and V8's option list (BSD-3-Clause) as Node prints them, without the list's processor line, tools/publishing/generate-node-cli-info.mjs; module-loader/hooked-loading.ts and module-hooks.ts port lib/internal/modules/{customization_hooks,cjs/loader,esm/{load,resolve,translators}}.js (MIT) (ADR-0652)"
     }
   },
   "firstParty": [

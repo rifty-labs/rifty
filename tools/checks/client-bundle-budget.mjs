@@ -40,6 +40,9 @@
  * decision: PRs in work take most of the room; they go down in a PR of their own after those.
  * 2026-12-25, toolchain start set + runner gzip only: 569000 → 576000 (the manager's decision). Cause:
  * #1065, Node's own http message classes; CI packed probe 51689867421 @c0a286a0a 570318, main 562910.
+ * 2026-12-25, start set + runner gzip only: 569000 → 584000. Cause: PRs in work together, no leak —
+ * main 562910, #1540 `module.registerHooks()` +5.6 KB (568499 at 07a98ce90, CI probe 51694448480),
+ * #1065 +7.4 KB, #1090 +1.9 KB ≈ 577.8 KB, about 1 % left.
  * Raw reports/requests: docs/backlog/toolchain-build/reference/client-bundle-budget-evidence.json.
  */
 export const CLIENT_BUNDLE_BUDGETS = {
@@ -51,7 +54,7 @@ export const CLIENT_BUNDLE_BUDGETS = {
 
 /** Start set + what runs a program, both fetched at every boot (ADR-0620). */
 export const CLIENT_BUNDLE_BOOT_BUDGETS = {
-  toolchain: { min: 1_830_000, gzip: 576_000 },
+  toolchain: { min: 1_830_000, gzip: 584_000 },
 };
 
 /** The report must already include all readiness-joined JS requests. */

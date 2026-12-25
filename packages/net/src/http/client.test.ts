@@ -518,6 +518,23 @@ describe('http.request — external WebSocket client upgrade', () => {
     await waitFor(() => inbound.includes('world'));
     socket.destroy();
   });
+
+  it('leaves a silent server when the request loses its socket', async () => {
+    FakeNativeWebSocket.instances.length = 0;
+    vi.stubGlobal('WebSocket', FakeNativeWebSocket);
+    const headers = {
+      connection: 'Upgrade',
+      upgrade: 'websocket',
+      'sec-websocket-key': 'AQIDBAUGBwgJCgsMDQ4PEA==',
+    };
+    const req = request({ hostname: 'example.com', headers });
+    const failed = new Promise((resolve) => req.on('error', resolve));
+    req.end();
+    await waitFor(() => FakeNativeWebSocket.instances.length === 1);
+    req.socket?.destroy();
+    expect(await failed).toMatchObject({ code: 'ECONNRESET' });
+    expect(FakeNativeWebSocket.instances[0]?.readyState).toBe(FakeNativeWebSocket.CLOSED);
+  });
 });
 
 interface WebSocketClientShape {

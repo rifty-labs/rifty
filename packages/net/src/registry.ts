@@ -108,6 +108,26 @@ export function holdLoop(): () => void {
   };
 }
 
+/** What a socket is to its process's event loop: it holds it until `unref()` or `end()`. */
+export class LoopHandle {
+  #over = false;
+  #release: (() => void) | undefined = holdLoop();
+
+  ref(): void {
+    if (!this.#over) this.#release ??= holdLoop();
+  }
+
+  unref(): void {
+    this.#release?.();
+    this.#release = undefined;
+  }
+
+  end(): void {
+    this.unref();
+    this.#over = true;
+  }
+}
+
 /** Of a request from another process: ends the hold its bridge has on this one before the answer is out. */
 export const bridgeHold = new WeakMap<Request, () => void>();
 

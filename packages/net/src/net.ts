@@ -52,10 +52,10 @@ import { connectOptions, registryConnect } from './http/registry-socket.ts';
 import { isIP, isIPv4, isIPv6 } from './ip-address.ts';
 import { localServer } from './port-registrations.ts';
 import {
+  LoopHandle,
   addrInUseError,
   allocateEphemeralPort,
   bridgeHold,
-  holdLoop,
   isPortBound,
   portRegistrationOwner,
   registerPort,
@@ -326,8 +326,8 @@ export function emitConnection(server: ServerEmitter, socket: Duplex, next: () =
 }
 
 interface Connection {
-  /** Its peer is gone: it holds the process no longer. */
-  readonly release: () => void;
+  /** Ended when its peer is gone. */
+  readonly handle: LoopHandle;
   /** The program gave the whole answer: it holds neither `'close'` nor the process. */
   readonly answered: () => void;
   readonly close: () => void;
@@ -335,7 +335,7 @@ interface Connection {
 
 /**
  * `net.js` `onconnection`: over `maxConnections` the connection is dropped. Else it is the
- * server's, which it keeps from `'close'`, until `close`. It holds the process until `release`:
+ * server's, which it keeps from `'close'`, until `close`. It holds the process until `handle` ends:
  * in Node a socket that has read EOF and writes nothing no longer does.
  */
 export function openConnection(server: Server, localPort: number): Connection {
@@ -347,12 +347,12 @@ export function openConnection(server: Server, localPort: number): Connection {
   }
   server._connections++;
   server[kHolding]++;
-  const release = holdLoop();
+  const handle = new LoopHandle();
   let holds = true;
   const answered = (): void => {
     if (!holds) return;
     holds = false;
-    release();
+    handle.end();
     server[kHolding]--;
     server._emitCloseIfDrained();
   };
@@ -360,7 +360,7 @@ export function openConnection(server: Server, localPort: number): Connection {
     server._connections--;
     answered();
   };
-  return { release, answered, close };
+  return { handle, answered, close };
 }
 
 /** `util.inherits` with statics; bundlers rename a function, a program sees Node's name. */

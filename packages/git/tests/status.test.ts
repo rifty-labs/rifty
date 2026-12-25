@@ -1,8 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { MemoryVfs } from '@riftydev/vfs';
+import { LinkResolvingFsSync } from '@riftydev/vfs/internal';
 import isoGit from 'isomorphic-git';
 import { expect, it, vi } from 'vitest';
+import { InTheWayError } from '../src/errors.ts';
+import { vfsToGitFs } from '../src/fs-adapter.ts';
 import { type Git, makeGit } from '../src/git.ts';
 import {
   type GitStatusMatrixCode,
@@ -10,7 +13,7 @@ import {
   requireSupportedStatusEntries,
 } from '../src/index.ts';
 import { inspectGitStatusMatrixCode } from '../src/status.ts';
-import { gitFsOf, memoryVfs } from './memory-fs.ts';
+import { gitFsOf, memoryVfs, syncOf } from './memory-fs.ts';
 
 const AUTHOR = { name: 'T', email: 't@e.com', timestamp: 1_600_000_000, timezoneOffset: 0 };
 
@@ -332,6 +335,115 @@ it.each([
   expect(await linesFor(g, 'b')).toEqual([' M']);
 });
 
+it.each([
+  ['a restore', (g: Git) => g.checkout({ op: 'restore', pathspecs: ['a'] })],
+  [
+    'a forced switch',
+    (g: Git) => g.checkout({ op: 'switch', ref: 'HEAD', detach: true, force: true }),
+  ],
+  ['a hard reset', (g: Git) => g.reset({ target: 'HEAD', mode: 'hard' })],
+])(
+  '%s empties a directory in the way, not what a link put there meanwhile gives',
+  async (_, run) => {
+    const { vfs } = await fresh();
+    // As in the shell: over a view that follows links. The store itself refuses them.
+    const fs = vfsToGitFs(new LinkResolvingFsSync(syncOf(vfs)));
+    const g = makeGit({ fs, dir: '/repo' });
+    await vfs.writeFile('/repo/a', 'a');
+    await g.add('a');
+    await g.commit({ message: 'all', author: AUTHOR, committer: AUTHOR });
+    await vfs.rm('/repo/a');
+    for (const directory of ['a', 'notes']) {
+      await vfs.mkdir(`/repo/${directory}`);
+      for (const name of ['one', 'two']) await vfs.writeFile(`/repo/${directory}/${name}`, name);
+    }
+    const unlink = fs.promises.unlink;
+    let swapped = false;
+    vi.spyOn(fs.promises, 'unlink').mockImplementation(async (path) => {
+      await unlink(path);
+      if (swapped || !path.startsWith('/repo/a/')) return;
+      swapped = true;
+      for (const name of await fs.promises.readdir('/repo/a')) await unlink(`/repo/a/${name}`);
+      await fs.promises.rmdir('/repo/a');
+      await fs.promises.symlink('notes', '/repo/a');
+    });
+    await run(g).catch(() => undefined);
+    expect(swapped).toBe(true);
+    for (const name of ['one', 'two'])
+      expect(await vfs.readFileText(`/repo/notes/${name}`)).toBe(name);
+  },
+);
+
+it.each([
+  ['a restore', (g: Git) => g.checkout({ op: 'restore', pathspecs: ['p/a'] })],
+  ['a hard reset', (g: Git) => g.reset({ target: 'HEAD', mode: 'hard' })],
+])('%s stops where a link takes the place of a directory it is in', async (_, run) => {
+  for (const at of ['unlink', 'rmdir', 'mkdir'] as const) {
+    const { vfs } = await fresh();
+    const fs = vfsToGitFs(new LinkResolvingFsSync(syncOf(vfs)));
+    const g = makeGit({ fs, dir: '/repo' });
+    await vfs.mkdir('/repo/p');
+    await vfs.mkdir('/repo/p/q');
+    for (const name of ['a', 'q/z']) await vfs.writeFile(`/repo/p/${name}`, 'committed');
+    await g.add('p/a');
+    if (at === 'mkdir') await g.add('p/q/z');
+    await g.commit({ message: 'all', author: AUTHOR, committer: AUTHOR });
+    await vfs.rm('/repo/p/q', { recursive: true });
+    if (at !== 'mkdir') {
+      await vfs.rm('/repo/p/a');
+      await vfs.mkdir('/repo/p/a');
+      for (const name of ['one', 'two']) await vfs.writeFile(`/repo/p/a/${name}`, name);
+    } else await vfs.rm('/repo/p', { recursive: true });
+    await vfs.mkdir('/repo/notes');
+    await vfs.writeFile('/repo/notes/a', 'mine');
+    const { unlink, rmdir, mkdir, symlink } = fs.promises;
+    let swapped = false;
+    vi.spyOn(fs.promises, at).mockImplementation(async (path: string) => {
+      await { unlink, rmdir, mkdir }[at](path);
+      if (swapped || !path.startsWith('/repo/p')) return;
+      swapped = true;
+      await vfs.rm('/repo/p', { recursive: true });
+      await symlink('notes', '/repo/p');
+    });
+    await run(g).catch(() => undefined);
+    expect(swapped, at).toBe(true);
+    expect(await vfs.readdir('/repo/notes'), at).toHaveLength(1);
+    expect(await vfs.readFileText('/repo/notes/a'), at).toBe('mine');
+  }
+});
+
+it('a restore that keeps untracked files looks at the disk last', async () => {
+  const { vfs } = await fresh();
+  const options = { fs: gitFsOf(vfs), dir: '/repo' };
+  await vfs.writeFile('/repo/a', 'committed');
+  await makeGit(options).add('a');
+  await vfs.rm('/repo/a');
+  await vfs.mkdir('/repo/a');
+  const assertPortablePaths = () => vfs.writeFile('/repo/a/mine', 'mine');
+  const restore = makeGit({ ...options, assertPortablePaths }).checkout({
+    op: 'restore',
+    pathspecs: ['a'],
+    keepUntracked: true,
+  });
+  await expect(restore).rejects.toBeInstanceOf(InTheWayError);
+  expect(await vfs.readFileText('/repo/a/mine')).toBe('mine');
+});
+
+it('a restore that keeps untracked files takes the place of directories without a file', async () => {
+  const { vfs } = await fresh();
+  const g = makeGit({ fs: gitFsOf(vfs), dir: '/repo' });
+  await vfs.writeFile('/repo/a', 'committed');
+  await g.add('a');
+  await vfs.rm('/repo/a');
+  await vfs.mkdir('/repo/a/b/c', { recursive: true });
+  const restore = { op: 'restore' as const, pathspecs: ['a'], keepUntracked: true };
+  await vfs.writeFile('/repo/a/b/c/mine', 'mine');
+  await expect(g.checkout(restore)).rejects.toThrow('a/b/c/mine');
+  await vfs.rm('/repo/a/b/c/mine');
+  await g.checkout(restore);
+  expect(await vfs.readFileText('/repo/a')).toBe('committed');
+});
+
 it('a restore takes files and index from one commit, whoever moves HEAD meanwhile', async () => {
   const { vfs } = await fresh();
   const fs = gitFsOf(vfs);
@@ -352,4 +464,74 @@ it('a restore takes files and index from one commit, whoever moves HEAD meanwhil
   await g.checkout({ op: 'restore', source: 'HEAD', pathspecs: ['a'], removeMissing: true });
   expect(await vfs.readFileText('/repo/a')).toBe('new');
   expect(await linesFor(g, 'a')).toEqual(['M ']);
+});
+
+it.each([
+  ['a switch', false],
+  ['a forced switch', true],
+])('status shows what another worker writes during %s', async (_, force) => {
+  const { vfs } = await fresh();
+  const fs = gitFsOf(vfs);
+  const g = makeGit({ fs, dir: '/repo' });
+  for (const content of ['old', 'new']) {
+    for (const name of ['a', 'b']) {
+      await vfs.writeFile(`/repo/${name}`, content);
+      await g.add(name);
+    }
+    await g.commit({ message: content, author: AUTHOR, committer: AUTHOR });
+  }
+  const write = fs.promises.writeFile;
+  vi.spyOn(fs.promises, 'writeFile').mockImplementation(async (path, ...rest) => {
+    await write(path, ...rest);
+    // `a` was stated by now, `b` was not.
+    if (path === '/repo/b') {
+      await vfs.writeFile('/repo/a', 'their a');
+      await vfs.writeFile('/repo/b', 'their b');
+    }
+  });
+  await g.checkout({ op: 'switch', ref: 'HEAD~1', detach: true, force });
+  for (const name of ['a', 'b']) {
+    expect(await vfs.readFileText(`/repo/${name}`)).toBe(`their ${name}`);
+    expect(await linesFor(g, name)).toEqual([' M']);
+  }
+});
+
+it.each([
+  [
+    'a restore',
+    (g: Git, source: string) =>
+      g.checkout({ op: 'restore', source, pathspecs: ['.'], removeMissing: true }),
+  ],
+  [
+    'a forced switch',
+    (g: Git, ref: string) => g.checkout({ op: 'switch', ref, detach: true, force: true }),
+  ],
+  ['a hard reset', (g: Git, target: string) => g.reset({ target, mode: 'hard' })],
+])('%s deletes nothing through a link another worker puts there meanwhile', async (_, run) => {
+  const { vfs } = await fresh();
+  // As in the shell: over a view that follows links. The store itself refuses them.
+  const fs = vfsToGitFs(new LinkResolvingFsSync(syncOf(vfs)));
+  const g = makeGit({ fs, dir: '/repo' });
+  await vfs.mkdir('/repo/d');
+  for (const name of ['a', 'keep', 'd/e']) {
+    await vfs.writeFile(`/repo/${name}`, name);
+    await g.add(name);
+  }
+  await g.commit({ message: 'all', author: AUTHOR, committer: AUTHOR });
+  for (const name of ['a', 'd/e']) await g.remove(name);
+  const without = await g.commit({ message: 'without', author: AUTHOR, committer: AUTHOR });
+  await g.reset({ target: 'HEAD~1', mode: 'hard' });
+  await vfs.mkdir('/repo/other');
+  await vfs.writeFile('/repo/other/e', 'theirs');
+  const unlink = fs.promises.unlink;
+  vi.spyOn(fs.promises, 'unlink').mockImplementation(async (path) => {
+    await unlink(path);
+    if (path !== '/repo/a') return;
+    await unlink('/repo/d/e');
+    await fs.promises.rmdir('/repo/d');
+    await fs.promises.symlink('other', '/repo/d');
+  });
+  await run(g, without);
+  expect(await vfs.exists('/repo/a')).toBe(false);
+  expect(await vfs.readFileText('/repo/other/e')).toBe('theirs');
 });

@@ -89,6 +89,25 @@ export class UnmergedIndexError extends Error {
   }
 }
 
+/** Files to restore from the index that has them only as conflict stages. */
+export class UnmergedPathsError extends Error {
+  constructor(readonly paths: readonly string[]) {
+    super(`path '${paths[0]}' is unmerged`);
+    this.name = 'UnmergedPathsError';
+  }
+}
+
+/** Untracked content a restore with `keepUntracked` would delete to make room for `path`. */
+export class InTheWayError extends Error {
+  constructor(
+    readonly path: string,
+    readonly obstruction: string,
+  ) {
+    super(`restoring '${path}' would delete untracked '${obstruction}'`);
+    this.name = 'InTheWayError';
+  }
+}
+
 /** `checkout -b <branch> <start>` where `<start>` names no commit. */
 export class StartPointError extends Error {
   constructor(
