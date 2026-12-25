@@ -959,6 +959,8 @@ test.describe('Chromium 108 guest global Symbol.dispose / Symbol.asyncDispose', 
           const worker = new Worker('/no-coi-child.js', { type: 'module' });
           const control = new MessageChannel();
           const stdin = new MessageChannel();
+          // Its owner's end: what the child would ask its own children by (ADR-0673).
+          const host = new MessageChannel();
           const decoder = new TextDecoder();
           let stdout = '';
           let stderr = '';
@@ -995,7 +997,7 @@ test.describe('Chromium 108 guest global Symbol.dispose / Symbol.asyncDispose', 
                   eval: { source: code, print: false, execArgv: [] },
                   vmEngine: 'rewrite',
                 },
-                [control.port2, stdin.port2],
+                [control.port2, stdin.port2, host.port2],
               );
             }
           };

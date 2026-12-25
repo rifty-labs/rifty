@@ -40,8 +40,7 @@ hands `log` its formatted line, not the promise (rifty reads a promise's state i
 coloured by the `process.stdout` the eval started with, not the console's bound stream. `-p`'s value
 goes the console's way too: after the program puts another stream in `process.stdout` past its
 first line, there (Node: the first stream); a program's own `log` that defers its write to a timer
-loses it (rifty's eval drain ends at the print; Node's `beforeExit` loop runs on); a `beforeExit`
-listener's env change comes after the print (`runtime-js/process-before-exit-event`). A program's own
+loses it (rifty's eval drain ends at the print; Node's `beforeExit` loop runs on). A program's own
 `log` that throws at the print exits 1 with the raw stack (bundle frames), not Node's `[eval]:1`
 caret report and trailer. A non-Error rejection's promise line breaks over three lines
 (`Promise {\n  <rejected> 5\n}`; Node one line unless the reason is a multi-line Error), as on main.

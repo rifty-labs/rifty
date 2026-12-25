@@ -463,6 +463,7 @@
       "exitCode": 1
     },
     "fs-callback-turn-order": "node",
+    "process-before-exit": "node",
     "fs-callback-chain-lifecycle": "node",
     "fs-promises-esm-await-loop": "node",
     "fs-exit-completes-submitted": {
@@ -481,6 +482,7 @@
     "fs-async-options-at-call": "node",
     "fs-write-read-buffer-ownership": "node",
     "fs-read-stream-chunk-ownership": "node",
+    "wasi-path-in-shared-memory": "node",
     "buffer-legacy-constructor": "node",
     "buffer-legacy-constructor-node-modules": "node",
     "buffer-slice-view": "node",
@@ -1278,6 +1280,7 @@
       "exitCode": 1
     },
     "fs-callback-turn-order": "node",
+    "process-before-exit": "node",
     "fs-callback-chain-lifecycle": "node",
     "fs-promises-esm-await-loop": "node",
     "fs-exit-completes-submitted": "node",
@@ -1288,6 +1291,7 @@
     "fs-async-options-at-call": "node",
     "fs-write-read-buffer-ownership": "node",
     "fs-read-stream-chunk-ownership": "node",
+    "wasi-path-in-shared-memory": "node",
     "buffer-legacy-constructor": "node",
     "buffer-legacy-constructor-node-modules": "node",
     "buffer-slice-view": "node",
@@ -1754,11 +1758,7 @@
     "tla-worker-port-unref": "node",
     "tla-worker-received-port-unref": "node",
     "tla-fs-read-stream": "node",
-    "tla-before-exit": {
-      "stdout": "",
-      "stderr": "Warning: Detected unsettled top-level await at file://<root>/main.mjs:1\nlet r; process.on('beforeExit', () => { console.log('be'); r(); }); await new Promise((x) => { r = x; }); console.log('after');\n                                                                    ^\n\n\n\n",
-      "exitCode": 13
-    },
+    "tla-before-exit": "node",
     "tla-frame-await-line": {
       "stdout": "at eval (<root>/main.mjs:8:19)\n",
       "stderr": "",

@@ -386,8 +386,8 @@ const matrices = [
       ],
       [
         'Repository guard',
-        '✅',
-        'Every verb but `init`/`clone` verifies a VALID repo governs the cwd first — real git discovery (walking up) requiring `.git/HEAD`, so a bare/empty/partial `.git` is rejected. NON-repo → `fatal: not a git repository (or any of the parent directories): .git` (exit 128) — never a silent false-success',
+        '⚠️',
+        "Every verb but `init`/`clone`/`ls-remote <url>` verifies a VALID repo governs the cwd first — real git discovery (walking up) requiring `.git/HEAD`, so a bare/empty/partial `.git` is rejected. NON-repo → `fatal: not a git repository (or any of the parent directories): .git` (exit 128) — never a silent false-success. A `.git` FILE (submodule, linked worktree, `--separate-git-dir`) ends the search: `NotImplementedError('git.gitfile')`, exit 128, before the repository around is read or written; a file with other text, or no path → git's `invalid gitfile format`, `no path in gitfile`. `git init` leaves the repository the file names as it is, status 0 (backlog `shell/git-gitfile`)",
       ],
       [
         '`commit` / `commit -a` / `commit --amend`',
@@ -510,6 +510,11 @@ const matrices = [
         'Env-config `RIFTY_GIT_CORS_PROXY` (D-004) — never hardcoded; unset → cross-origin clone throws',
       ],
       ['`onAuth` (HTTPS Basic / PAT)', '✅', 'Injected token provider for private repos + push'],
+      [
+        'Login in the address (`https://name:password@host/…`)',
+        '⚠️',
+        "Decoded and sent as git does, straight or through `corsProxy`, whose address never holds it; `.git/config` keeps the address as typed, but a `\\` as `%5C` and a `%` that encodes nothing as `%25`. It goes to the server after a 401, as from git: once per command, then with every request of it. To the page's own origin (a proxy or a server there) it goes at once: a browser answers a 401 from there with its own login window and the command waits, so there an outdated login still stops the reading of a public repository, and a refused one opens that window. A 401 of the proxy itself looks like the server's and gets it too; a 407 does not. A login refused at the POST alone reads `HTTP Error: 401 Unauthorized` with status 128, in git `RPC failed; HTTP 401 …`, of `pull` and `push` with 1. A half with encoded bytes that are no UTF-8 goes undecoded, and `%00` decoded; in git the other way round",
+      ],
       [
         'Verb from a subdirectory of the repo',
         '✅',

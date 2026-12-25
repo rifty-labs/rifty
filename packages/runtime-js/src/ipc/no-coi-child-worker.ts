@@ -30,6 +30,7 @@ import { installRealmFunction } from '../module-loader/realm-function.ts';
 import type { TwinSubstitution } from '../module-loader/twin-substitution.ts';
 import { nodeEvalEntryOptions } from '../node-cli-invocation.ts';
 import { installConsole } from '../repl/console.ts';
+import { setNoCoiChildHostPort } from './no-coi-child-host.ts';
 import {
   type NoCoiChildTransport,
   createNoCoiChildSyncApi,
@@ -79,9 +80,10 @@ export function installNoCoiChildWorker(
   const listener = (event: MessageEvent<NoCoiChildInit>): void => {
     if (event.data?.type !== 'no-coi-child-init') return;
     scope.removeEventListener('message', listener as EventListener);
-    const control = event.ports[0];
-    const stdin = event.ports[1];
-    if (!control || !stdin) throw new Error('no-COI child requires control and stdin ports');
+    const [control, stdin, host] = event.ports;
+    if (!control || !stdin || !host)
+      throw new Error('no-COI child requires control, stdin and host ports');
+    setNoCoiChildHostPort(host);
     const init = event.data;
     const write = (stream: 'stdout' | 'stderr', bytes: Uint8Array): void =>
       control.postMessage({ kind: stream, bytes });
