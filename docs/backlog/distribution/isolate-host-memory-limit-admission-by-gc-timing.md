@@ -18,6 +18,8 @@ once, 40 calls a cell, machine lock, load 5–11.
 - Limit 64, 64 KiB arrays: 75–90 MiB of live data completed 32–38 of 40 (over the limit), 60 MiB 37–40 of 40, 48 MiB 40.
 - Same shape, bisection (2 runs each): about 135–145 MiB kept at 92–96, about 80 at 112, about 93 at 128.
 - 1 MiB arrays: about 250 MiB at 256, 119–121 at 128; small arrays (128 B): about 82 at 128, 187 at 256 (bisection).
+- Small objects `{ i, s: 'k' + i }`, 2e6, about 155 MiB live (Node `gc()` 144.5 + runtime 10; 2026-12-25, `main` `f878b6c0a0`, load 4–8 unless noted):
+  144 completed 4 of 4; 128 ended `memory` 4 of 4 one at a time, completed 8 of 40 four at once (load 24), once in CI (#1559).
 
 Mechanism (isolated-vm `src/isolate/environment.cc`, read, not traced): the threshold is `memory_limit + misc_memory_size`,
 misc being `heap_size_limit − memoryLimit` at creation (the young generation's share); a full-GC epilogue
