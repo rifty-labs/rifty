@@ -23,7 +23,7 @@ Node v24.16.0 (`out` writes stdout, `busy(ms)` spins):
 - `setTimeout(()=>out('U'),20).unref()` → Node nothing (0/30). rifty `U` when the confirmation
   outlasts 20 ms. #935's red was the entry-throw row of `no-coi-project-command.test.ts` on a slow
   runner: its harness lacked the worker's active process, so the throw took the drain's path (with
-  the drain's turns 30 ms apart it escaped 20/20 on `main`; #1524 fixed the harness). Its
+  the drain's turns 30 ms apart — a probe, not shipped — it escaped 20/20 on `main`; #1524 fixed the harness). Its
   natural-end rows (20 ms) can still escape the same way.
 - `node -e "setInterval(() => console.log('fired'), 1).unref()"` → Node no output, status 0; isolate
   `fired` 2–3 times (10/10 @ 09337abe3).

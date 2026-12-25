@@ -2,7 +2,7 @@ import { installProcessGlobals, riftyProcess } from '@riftydev/runtime-js/builti
 import { clearTimeout, setTimeout } from '@riftydev/runtime-js/builtins/timers';
 import { RIFTY_ACCOUNT, type ToolchainCommandInput } from '@riftydev/runtime-js/internal';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { runNoCoiProjectCommand } from './no-coi-project-command.ts';
 import {
   NPM_SCRIPT_ENV_PACKAGE,
@@ -13,6 +13,12 @@ import '@riftydev/runtime-js';
 
 const nativeProcess = Object.getOwnPropertyDescriptor(globalThis, 'process');
 const decoder = new TextDecoder();
+
+// The realm's active process, which the no-COI worker has (`installRuntimeGlobals`): an entry
+// throw is fatal there (no timer runs after it), not left to the drain (#935).
+beforeAll(() => {
+  installProcessGlobals();
+});
 
 afterEach(() => {
   if (nativeProcess) Object.defineProperty(globalThis, 'process', nativeProcess);
@@ -25,9 +31,6 @@ function fixture(files: Record<string, string> = {}) {
   fs.loadFixture(files);
   setSyncMirror(fs);
   Object.defineProperty(globalThis, 'process', { configurable: true, value: riftyProcess });
-  // The realm's active process, which the no-COI worker has (`installRuntimeGlobals`): an entry
-  // throw is fatal there (no timer runs after it), not left to the drain (#935).
-  installProcessGlobals();
   const run = async (
     command: string,
     options: Partial<ToolchainCommandInput> = {},
@@ -231,6 +234,8 @@ describe('no-COI invocation command', () => {
   });
 
   it.each([
+    // A natural end's red here (the 20 ms timer runs while the drain confirms idleness) is
+    // backlog `runtime-js/node-eval-unref-timer-fires-during-drain`, not this harness.
     ['setTimeout', ''],
     ['setInterval', ''],
     ['setTimeout', "throw new Error('entry failed')"],
