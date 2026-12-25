@@ -276,14 +276,7 @@ export type DiffInput =
   | { kind: 'staged'; ref?: string; pathspecs?: string[] }
   | { kind: 'head-workdir'; pathspecs?: string[] }
   | { kind: 'ref-workdir'; ref: string; pathspecs?: string[] }
-  | {
-      kind: 'refs';
-      oldRef: string;
-      newRef: string;
-      /** `a...b`: from where the two parted. */
-      parted?: boolean;
-      pathspecs?: string[];
-    };
+  | { kind: 'refs'; oldRef: string; newRef: string; pathspecs?: string[] };
 
 /** Reset modes with real git's index/worktree semantics. */
 export type ResetMode = 'soft' | 'mixed' | 'hard';

@@ -3,8 +3,14 @@
  * fitted to what git prints for names and counts of many lengths at many `--stat=<width>`.
  */
 
+import { type DiffInput, type makeGit, pathspecMatch } from '@riftydev/git';
+import { NotImplementedError } from '@riftydev/io';
+import type { CommandContext } from '../types.ts';
 import { GitUsageError } from './_git-options.ts';
+import { quotePath, quotesHigh } from './_git-quote.ts';
 import { columns } from './_git-text.ts';
+
+type Git = ReturnType<typeof makeGit>;
 
 export interface ChangedFile {
   readonly filepath: string;
@@ -23,6 +29,43 @@ export interface StatOptions {
   readonly graphWidth?: number;
   /** Files shown; the last line counts all. Here and above 0 is as if not given. */
   readonly count?: number;
+}
+
+/** Where it is printed: how names are quoted, and how wide `--stat` is if it does not say. */
+export interface Page {
+  readonly quote: (path: string) => string;
+  readonly columns: number;
+}
+
+/** git goes by COLUMNS, then by the terminal. */
+export async function pageOf(g: Git, { env, isTTY, cols }: CommandContext): Promise<Page> {
+  const high = await quotesHigh(g);
+  const said = Number.parseInt(env.COLUMNS ?? '', 10);
+  return {
+    quote: (path) => quotePath(path, high),
+    columns: said > 0 ? said : (isTTY && cols) || 80,
+  };
+}
+
+/** The files `git diff` lists for what `input` compares. */
+export async function listedFiles(
+  g: Git,
+  input: DiffInput,
+  { names }: ChangesPlan,
+): Promise<readonly ChangedFile[]> {
+  const { kind, pathspecs = [] } = input;
+  if (kind === 'refs') {
+    const from = await g.resolveRevision(input.oldRef);
+    const to = await g.resolveRevision(input.newRef);
+    return g.changedFiles(from, to, pathspecs, names === undefined);
+  }
+  if (kind === 'staged' || kind === 'unstaged') {
+    const asked = (path: string): boolean =>
+      pathspecs.length === 0 || pathspecs.some((spec) => pathspecMatch(path, spec));
+    const unmerged = (await g.unmergedPaths()).find(asked);
+    if (unmerged !== undefined) throw new NotImplementedError('git.diff.unmerged', unmerged);
+  }
+  return g.diff(input);
 }
 
 /** The end of a name in `width` columns, from a `/` where there is one. */
@@ -48,7 +91,7 @@ export function changedLine(files: readonly ChangedFile[]): string {
 export function statText(
   files: readonly ChangedFile[],
   { width, nameWidth, graphWidth, count }: StatOptions,
-  quote: (path: string) => string,
+  { quote, columns: across }: Page,
 ): string {
   const rows = files.slice(0, count || files.length).map(({ filepath, lines, sizes }) => ({
     name: quote(filepath),
@@ -62,7 +105,7 @@ export function statText(
     rows.some(({ binary }) => binary !== undefined) ? 3 : 0,
   );
   // A blank, ` | `, a blank before the graph, and one column left free.
-  const wide = Math.max(width || 80, 16 + 6 + number);
+  const wide = Math.max(width || across, 16 + 6 + number);
   const room = wide - 6 - number;
   let names = Math.min(
     nameWidth || Number.POSITIVE_INFINITY,
@@ -181,9 +224,10 @@ const kind = (mode: string): string => mode.slice(0, -3);
 export function changesText(
   files: readonly ChangedFile[],
   plan: ChangesPlan,
-  quote: (path: string) => string,
+  page: Page,
   z = false,
 ): string {
+  const { quote } = page;
   const end = z ? '\0' : '\n';
   const name = (path: string): string => (z ? path : quote(path));
   if (plan.names === 'only') return files.map((file) => `${name(file.filepath)}${end}`).join('');
@@ -203,7 +247,7 @@ export function changesText(
       .join('');
   return [
     plan.numstat ? numstatText(files, quote, z) : '',
-    plan.stat ? statText(files, plan.stat, quote) : '',
+    plan.stat ? statText(files, plan.stat, page) : '',
     plan.shortstat ? changedLine(files) : '',
   ].join('');
 }

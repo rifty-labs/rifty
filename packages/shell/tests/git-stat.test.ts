@@ -68,7 +68,7 @@ it.each(SEEDS)('lays out files as git does, seed %i', (seed) => {
     for (const high of older ? [true] : [true, false]) {
       const quote = (path: string): string => quotePath(path, high);
       const git = native(r.dir, ['-c', `core.quotePath=${high}`, 'diff', '--stat', ...flags]).out;
-      const mine = statText(files, options, quote);
+      const mine = statText(files, options, { quote, columns: 80 });
       if (mine !== git) wrong.push(`${flags.join(' ')}\n${git}--\n${mine}`);
       const counts = native(r.dir, ['-c', `core.quotePath=${high}`, 'diff', '--numstat']).out;
       expect(numstatText(files, quote)).toBe(counts);

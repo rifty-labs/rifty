@@ -19,6 +19,7 @@ import {
 import { configEntries } from './config-text.ts';
 import { getGitCorsProxyUrl } from './cors-proxy.ts';
 import { createTag } from './create-tag.ts';
+import { type DiffSide, diffEntry } from './diff-entry.ts';
 import {
   AuthenticationFailedError,
   LostHistoryError,
@@ -44,8 +45,6 @@ import { type HistoryEntry, history, parseTips } from './history.ts';
 import { riftyGitHttp } from './http-plugin.ts';
 import { initRepository } from './init.ts';
 import { type StashAuthor, withShownConfig } from './isomorphic-config.ts';
-import { countLines, isBinary } from './line-count.ts';
-import { lineDiff } from './line-diff.ts';
 import { loginWhenAsked } from './login-when-asked.ts';
 import { onlyMergeBase } from './merge-base.ts';
 import { EMPTY_TREE, cherryPick, mergeRef, pullInto } from './merge.ts';
@@ -124,28 +123,6 @@ export interface CommitArgs {
   amend?: boolean;
 }
 
-interface DiffSide {
-  readonly bytes: Uint8Array;
-  readonly mode: number;
-}
-const modeText = ({ mode }: DiffSide): string => mode.toString(8).padStart(6, '0');
-
-/** One file of a diff; undefined: the side has no such file. */
-function diffEntry(filepath: string, before?: DiffSide, after?: DiffSide): DiffEntry {
-  const file = {
-    filepath,
-    change: !before ? 'add' : !after ? 'delete' : 'modify',
-    ...(before && { oldMode: modeText(before) }),
-    ...(after && { newMode: modeText(after) }),
-  } as const;
-  const [was, is] = [before?.bytes ?? new Uint8Array(), after?.bytes ?? new Uint8Array()];
-  if (isBinary(was) || isBinary(is))
-    return { ...file, hunks: [], binary: true, sizes: [was.length, is.length] };
-  const decoder = new TextDecoder();
-  const hunks = lineDiff(decoder.decode(was), decoder.decode(is));
-  return { ...file, hunks, lines: countLines(was, is) };
-}
-
 /** The facade surface returned by {@link makeGit}. */
 export interface Git {
   /** `fresh`: there was no repository, and HEAD is now at `branch`. */
@@ -209,6 +186,8 @@ export interface Git {
   move(moves: readonly (readonly [from: string, to: string])[]): Promise<void>;
   /** Paths a conflict left unmerged in the index. */
   unmergedPaths(): Promise<string[]>;
+  /** What `git diff one...two` starts from. */
+  mergeBase(one: string, two: string): Promise<string>;
   /** True only when `status()` provably skips repo-relative `path`. */
   statusSkips(path: string): Promise<boolean>;
   /** Those of the repo-relative `paths` that a rule covers as they stand on the disk, tracked or not. */
@@ -657,6 +636,10 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     listNamed: async () => (await allStageBlobs(ENTRIES)).map(named),
     move: (moves) => moveEntries({ fs: carrier.fs, dir }, moves),
     unmergedPaths: () => unmergedPaths(carrier.fs, dir),
+    async mergeBase(one, two) {
+      const [a, b] = [await resolveRevision(one), await resolveRevision(two)];
+      return onlyMergeBase(repo, a, b, `${one}...${two}`);
+    },
     statusSkips: (path) => statusSkips(carrier.fs, dir, path),
     ignored: (paths) => ignoredPaths(carrier.fs, dir, paths),
     branches: (which) => listBranchEntries({ fs: carrier.fs, dir, resolveRevision }, which),
@@ -685,10 +668,11 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
         case 'ref-workdir':
           return diffWalk(input.pathspecs, await resolveRevision(input.ref));
         case 'refs': {
-          const { oldRef, newRef, parted, pathspecs } = input;
-          const [one, two] = [await resolveRevision(oldRef), await resolveRevision(newRef)];
-          const from = parted ? await onlyMergeBase(repo, one, two, `${oldRef}...${newRef}`) : one;
-          return blobMapDiff(await allTreeBlobs(from), await allTreeBlobs(two), pathspecs);
+          const [from, to] = [
+            await resolveRevision(input.oldRef),
+            await resolveRevision(input.newRef),
+          ];
+          return blobMapDiff(await allTreeBlobs(from), await allTreeBlobs(to), input.pathspecs);
         }
       }
     },

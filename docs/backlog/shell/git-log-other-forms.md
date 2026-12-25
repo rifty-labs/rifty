@@ -36,5 +36,11 @@ code: [packages/shell/src/commands/_git-log.ts, packages/shell/src/commands/_git
 - `:/text`, `a^!`, `a^@`, `a^-`: refused by name.
 - `.mailmap` is not read: `%aN` is `%an`. `log.showSignature`, `log.mailmap`, `log.follow`,
   `log.excludeDecoration` neither.
+- `git log --no-commit-id --name-only` prints the names before the text in git, after it here;
+  `git log --first-parent --no-diff-merges --name-only` lists the files of a merge here, none in git.
+- `git diff` with a conflict in the index: the lists and counts are refused by name (`git.diff.unmerged`), and the patch is
+  one against a single side, git's is of both. rifty's own merge leaves no conflict in the index.
+- `git diff` as a patch takes memory of lines before × lines after: a file of some 25,000 lines ends the process, however
+  little changed in it. The lists and counts do not.
 - `git diff`: `--diff-filter`, `-z`, `--exit-code`, `--quiet`, `--color=never`, patterns and `a...b` with several merge
   bases are refused by name; lint-staged calls the first two. So is `git show --stat` and its like.

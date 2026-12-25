@@ -24,9 +24,14 @@ import {
   prettyOf,
   styleNamed,
 } from './_git-pretty.ts';
-import { quotePath, quotesHigh } from './_git-quote.ts';
 import { splitRevisions } from './_git-revision.ts';
-import { type ChangesPlan, assertOneKind, changesText, readChangesOption } from './_git-stat.ts';
+import {
+  type ChangesPlan,
+  assertOneKind,
+  changesText,
+  pageOf,
+  readChangesOption,
+} from './_git-stat.ts';
 
 type Git = ReturnType<typeof makeGit>;
 
@@ -343,13 +348,13 @@ export async function doLog(
     }
     if (asked && ref.length === 0) return 0;
     const mapped = paths.map((path) => logPath(path, mapPathspec));
-    const high = await quotesHigh(g);
+    const page = await pageOf(g, ctx);
     const counted = plan.changes.names === undefined;
     const changes = async ({ oid, parents }: Shown): Promise<string> => {
       // Of a merge git shows none, but for those since its first parent.
       if (!plan.listed || (parents.length > 1 && !firstParent)) return '';
       const files = await g.changedFiles(parents[0], oid, mapped, counted);
-      return changesText(files, plan.changes, (path) => quotePath(path, high), plan.z);
+      return changesText(files, plan.changes, page, plan.z);
     };
     const entries = await g
       .log({

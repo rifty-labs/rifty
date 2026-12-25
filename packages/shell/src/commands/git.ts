@@ -6,6 +6,7 @@
  * errors all surface as a loud exit-128, never a fake success.
  */
 import {
+  type DiffInput,
   EMPTY_TREE,
   FETCH_WRITES,
   RemoteError,
@@ -57,14 +58,20 @@ import {
   takeMergeFlag,
 } from './_git-merge.ts';
 import { doMv, movesOf, parseMv } from './_git-mv.ts';
-import { assertNoPattern } from './_git-pathspec.ts';
+import { assertNoPattern, assertOnlyNamed } from './_git-pathspec.ts';
 import { splitMessage } from './_git-pretty.ts';
 import { doPush } from './_git-push.ts';
-import { quotePath, quotesHigh } from './_git-quote.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
 import { rangeOf } from './_git-revision.ts';
 import { parseRm, rmRefusal, submoduleRefusal, unlinkAll } from './_git-rm.ts';
-import { type ChangesPlan, assertOneKind, changesText, readChangesOption } from './_git-stat.ts';
+import {
+  type ChangesPlan,
+  assertOneKind,
+  changesText,
+  listedFiles,
+  pageOf,
+  readChangesOption,
+} from './_git-stat.ts';
 import { doStatus } from './_git-status.ts';
 import { doSwitch } from './_git-switch.ts';
 import { doTag, tagMayWrite } from './_git-tag.ts';
@@ -402,11 +409,10 @@ async function doDiff(
   let refs = positionals;
   let pathspecs = afterDash;
   let implicitPathspecs = false;
-  let entries: Awaited<ReturnType<Git['diff']>>;
   try {
     const range = await rangeOf(g, positionals[0]);
     if (range) {
-      refs = [...range.refs, ...(dashDash === -1 ? [] : positionals.slice(1))];
+      refs = [...range, ...(dashDash === -1 ? [] : positionals.slice(1))];
       if (dashDash === -1) pathspecs = positionals.slice(1);
       implicitPathspecs = dashDash === -1 && pathspecs.length > 0;
     } else if (dashDash === -1 && positionals.length > 0) {
@@ -436,6 +442,7 @@ async function doDiff(
     }
     const rawPathspecs = pathspecs;
     for (const path of rawPathspecs) assertNoPattern(path, 'diff');
+    await assertOnlyNamed(g, 'diff', rawPathspecs, mapPathspec, refs);
     if (implicitPathspecs) {
       for (const token of rawPathspecs) {
         const ambiguity = await renderIfRevisionAndPath(g, token, ctx, mapPathspec);
@@ -448,42 +455,25 @@ async function doDiff(
       const ambiguity = await validateImplicitPathspecs(g, rawPathspecs, pathspecs, ctx);
       if (ambiguity !== null) return ambiguity;
     }
-    if (staged) {
-      if (refs.length > 1)
-        return renderCheckoutError(new NotImplementedError('git.diff.cached-refs'), ctx);
-      entries = await g.diff({ kind: 'staged', ...(refs[0] ? { ref: refs[0] } : {}), pathspecs });
-    } else if (refs.length === 0) {
-      entries = await g.diff({ kind: 'unstaged', pathspecs });
-    } else if (refs.length === 1) {
-      const ref = refs[0] as string;
-      entries =
-        ref === 'HEAD'
-          ? await g.diff({ kind: 'head-workdir', pathspecs })
-          : await g.diff({ kind: 'ref-workdir', ref, pathspecs });
-    } else if (refs.length === 2) {
-      entries = await g.diff({
-        kind: 'refs',
-        oldRef: refs[0] as string,
-        newRef: refs[1] as string,
-        parted: range?.parted ?? false,
-        pathspecs,
-      });
-    } else {
-      return renderCheckoutError(new NotImplementedError('git.diff.args'), ctx);
-    }
+    if (refs.length > (staged ? 1 : 2))
+      throw new NotImplementedError(staged ? 'git.diff.cached-refs' : 'git.diff.args');
+    const [ref, newRef] = refs;
+    const input: DiffInput = staged
+      ? { kind: 'staged', ...(ref ? { ref } : {}), pathspecs }
+      : ref === undefined
+        ? { kind: 'unstaged', pathspecs }
+        : newRef !== undefined
+          ? { kind: 'refs', oldRef: ref, newRef, pathspecs }
+          : ref === 'HEAD'
+            ? { kind: 'head-workdir', pathspecs }
+            : { kind: 'ref-workdir', ref, pathspecs };
+    if (listed) {
+      const files = await listedFiles(g, input, changes);
+      ctx.stdout.write(changesText(files, changes, await pageOf(g, ctx)));
+    } else renderDiffEntries(await g.diff(input), ctx);
+    return 0;
   } catch (e) {
     return renderCheckoutOrFatal(e, ctx);
-  }
-  if (!listed) {
-    renderDiffEntries(entries, ctx);
-    return 0;
-  }
-  try {
-    const high = await quotesHigh(g);
-    ctx.stdout.write(changesText(entries, changes, (path) => quotePath(path, high)));
-    return 0;
-  } catch (error) {
-    return renderCheckoutOrFatal(error, ctx);
   }
 }
 
