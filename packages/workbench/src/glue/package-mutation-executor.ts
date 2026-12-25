@@ -406,9 +406,9 @@ function physicalIntent(fs: FsSync, intent: VfsMutationIntent): VfsMutationInten
 }
 
 /**
- * Whether none of `intents` changes what an install in `root` writes, where the bytes of `intents`
- * live. Behind a link, its own or a parent's, that place may change meanwhile: then none does. Nor
- * does one whose walk fails: the install may still make what it lacks.
+ * Whether none of `intents` changes what an install in `root` writes. Links are not traced: a path
+ * with one on its way, on either side, does not stay out, nor does one that leads nowhere. Neither
+ * does what may write through links inside: a tree written onto a directory that is there.
  */
 export function staysOutOfInstall(
   fs: FsSync,
@@ -418,20 +418,24 @@ export function staysOutOfInstall(
   const written = ['package.json', 'package-lock.json', 'node_modules'].map((name) =>
     joinPath(root, name),
   );
-  if (written.some((own) => physicalPath(fs, own, true) !== own)) return false;
-  return intents.every((intent) => {
-    // Its paths are known only when it runs.
-    if (intent.kind === 'replace-contents') return false;
-    const actual = physicalIntent(fs, intent);
-    // Nor its: a directory that is there may hold links the copy writes through.
-    if (actual?.kind === 'copy' && lstatOrNull(fs, actual.targetPath)?.isDirectory) return false;
-    return (
-      actual !== null &&
-      [intent, actual]
-        .flatMap(mutationPaths)
-        .every((path) => !written.some((own) => containsPath(path, own) || containsPath(own, path)))
-    );
-  });
+  const isPlain = (path: string) => physicalPath(fs, path, true) === normalizePath(path);
+  return (
+    written.every(isPlain) &&
+    intents.every(
+      (intent) =>
+        // Its paths are known only when it runs.
+        intent.kind !== 'replace-contents' &&
+        mutationPaths(intent).every((path) => {
+          const own = normalizePath(path);
+          const fills = ['write', 'replace', 'copy'].includes(intent.kind);
+          return (
+            isPlain(path) &&
+            !(fills && lstatOrNull(fs, own)?.isDirectory) &&
+            !written.some((other) => containsPath(own, other) || containsPath(other, own))
+          );
+        }),
+    )
+  );
 }
 
 // A canonical path unchanged by the walk has no linked parent. mkdir and rm

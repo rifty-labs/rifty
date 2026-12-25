@@ -342,7 +342,7 @@ describe('beside an install', () => {
     [true, 'the tree of a workspace package', one('write', 'packages/a/node_modules/x/i.js')],
     [true, 'the tree of another project', one('write', '/other/node_modules/x.js')],
     [true, 'a name that starts as the tree’s', one('write', 'node_modules2')],
-    [true, 'the link to the tree itself, removed', one('rm', 'deps')],
+    [false, 'the link to the tree itself, removed', one('rm', 'deps')],
     [true, 'a rename outside', two('rename', 'src/a.js', 'src/b.js')],
     [false, 'package.json', one('write', 'package.json')],
     [false, 'the lock', one('write', 'package-lock.json')],
@@ -356,6 +356,10 @@ describe('beside an install', () => {
     [true, 'a copy of package.json', two('copy', 'package.json', 'src/backup.json')],
     [true, 'a directory copied to a new place', two('copy', 'src', 'dist')],
     [false, 'a directory copied over one there, which may hold links', two('copy', 'more', 'src')],
+    // As `cp -r` from another mount reaches the queue.
+    [false, 'a write onto a directory, which may hold links', one('write', 'src')],
+    [false, 'a copy over a link in the tree, through a link', two('copy', 'src', 'deps/out')],
+    [false, 'a write through a link elsewhere', one('write', 'way/a.js')],
     [false, 'a copy into the tree', two('copy', 'src/a.js', 'node_modules/a.js')],
     [false, 'a copy over package.json', two('copy', 'src/a.js', 'package.json')],
     [false, 'the tree through a link', one('write', 'deps/x.js')],
@@ -375,6 +379,8 @@ describe('beside an install', () => {
       ['deps', 'node_modules'],
       ['manifest', 'package.json'],
       ['soon', 'node_modules/ms/lib'],
+      ['node_modules/out', '../gone'],
+      ['way', 'src'],
     ] as const)
       fsSync.symlinkSync(target, `${ROOT}/${link}`);
     const install = run.npm('install');
