@@ -2,6 +2,7 @@
  * A command's descriptors: what pipes, redirects and heredocs connect. One `Fd` object is one
  * open file description — `2>&1` shares it, so the bytes keep the order they were written in.
  */
+import type { StdinState } from '@riftydev/io';
 import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
 import { VfsError, guardVfsMutations } from '@riftydev/vfs/internal';
 import { enc, readPath, resolve, strerror } from './commands/_shared.ts';
@@ -57,8 +58,8 @@ export interface LineReader extends StdinReader {
   until(delimiter: number): Uint8Array | null;
 }
 
-/** Bytes read from `load` at the first read, then in the reader's lengths. */
-function lazyReader(load: () => Uint8Array): LineReader {
+/** Bytes read from `load` at the first read, then in the reader's lengths; a `file` is not loaded to be polled. */
+function lazyReader(load: () => Uint8Array, file = false): LineReader {
   let rest: Uint8Array | undefined;
   return {
     until(delimiter) {
@@ -76,12 +77,20 @@ function lazyReader(load: () => Uint8Array): LineReader {
       rest = rest.subarray(chunk.byteLength);
       return chunk;
     },
+    ready(): StdinState {
+      if (file) return 'file';
+      rest ??= load();
+      return rest.byteLength > 0 ? 'data' : 'end';
+    },
   };
 }
 
 export const textFd = (text: string): Fd => ({ reader: lazyReader(() => enc.encode(text)) });
 /** `/dev/null`; also a descriptor nothing is connected to, which Node opens there at its start. */
-export const NULL_FD: Fd = { reader: lazyReader(() => new Uint8Array(0)), writer: { write() {} } };
+export const NULL_FD: Fd = {
+  reader: lazyReader(() => new Uint8Array(0), true),
+  writer: { write() {} },
+};
 export const writerOf = (fds: Fds, fd: number): Writer => fds.get(fd)?.writer ?? NULL_FD.writer!;
 
 /** A pipe: its bytes are read once the writing side ended. */
@@ -202,7 +211,7 @@ export function openInput(at: FileAccess, target: string): Fd {
   const path = readPath(at.cwd, target);
   // Loud here where bash fails the first read: the same words and status.
   if (at.fs.statSync(path).isDirectory) throw new VfsError('EISDIR', path);
-  return { reader: lazyReader(() => at.fs.readFileBytesSync(path)) };
+  return { reader: lazyReader(() => at.fs.readFileBytesSync(path), true) };
 }
 
 /** The descriptor `/dev/null`, `/dev/stdin`, `/dev/stdout`, `/dev/stderr` or `/dev/fd/N` names. */

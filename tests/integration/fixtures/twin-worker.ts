@@ -104,7 +104,7 @@ hostPort.once('message', async (msg: WorkerInitMessage) => {
       stdout,
       stderr,
       stdin: spec.stdio.stdin,
-      ...(spec.stdinMode === 'pull' ? { input: workerInputReader(syncApi) } : {}),
+      ...(spec.stdinMode === 'pull' ? { input: workerInputReader(client) } : {}),
       ipc: spec.stdio.ipc,
     },
   });

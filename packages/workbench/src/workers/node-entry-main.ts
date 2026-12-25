@@ -75,7 +75,7 @@ import {
   readNodeWorkerRuntimeConfig,
 } from './node-worker-runtime-config.ts';
 import { enterNpm } from './npm-process.ts';
-import { serveProgramPort } from './port-watch.ts';
+import { serveCurrentPorts, serveProgramPort } from './port-watch.ts';
 import { assertSingleRuntimeRealm } from './worker-runtime-globals.ts';
 
 // The rest came with this realm's kernel worker entry.
@@ -252,6 +252,12 @@ export async function runNodeEntryBootstrap(): Promise<void> {
   // same runtime-owned flowing stdin and its loud unsupported pull/raw surfaces.
   // The worker-thread and execSync branches already have Buffer + nextTick from pre-entry;
   // a server-capable launch additionally serves its ports.
+  const servePreview = (port: number): (() => void) => serveProgramPort(port, previewScope);
+  if (!nodeServe) {
+    // Its ports are taken for the whole project: a client elsewhere waits for an answer.
+    const served = new Map<number, () => void>();
+    onRegistryChange(() => serveCurrentPorts({ listPorts, servePreview, served }));
+  }
   if (nodeServe) {
     await runNodeProgramLifecycle({
       runEntry,
@@ -263,7 +269,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
       // The owner signal/peer boundary remains the physical stop authority.
       drainFromLaunch: launch.kind !== 'eval',
       awaitDrain: () => awaitDrain({ capMs: Number.POSITIVE_INFINITY, hasRef: portsHoldLoop }),
-      servePreview: (port) => serveProgramPort(port, previewScope),
+      servePreview,
       postListening: (ports) => postNodeProcessListeningControl(proc, ports, previewScope),
       exit: (...code) => nodeExit(...code),
       exitNaturally: () => exitNodeProcessAfterJobs(proc),

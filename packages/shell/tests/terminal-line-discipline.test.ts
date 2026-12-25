@@ -37,6 +37,19 @@ function tty(typedAhead?: string) {
 }
 
 describe('TerminalLineDiscipline cooked', () => {
+  it('says what a read would find: a line, a `^D`, not a line being typed', async () => {
+    const t = tty();
+    t.type('a');
+    expect(t.discipline.ready()).toBe('none');
+    t.type('\r', '\x04');
+    expect(t.discipline.ready()).toBe('data');
+    expect(await t.reads(1)).toEqual(['610a']);
+    expect(t.discipline.ready()).toBe('data');
+    expect(await t.reads(1)).toEqual([null]);
+    expect(t.discipline.ready()).toBe('none');
+    t.discipline.end(() => {});
+    expect(t.discipline.ready()).toBe('end');
+  });
   it('echoes, erases and delivers a line with ICRNL', async () => {
     const t = tty();
     t.type('a', 'b', '\x7f', 'c', '\r');

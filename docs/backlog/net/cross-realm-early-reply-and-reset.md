@@ -15,5 +15,14 @@ code: [packages/net/src/cross-realm/preview-port.ts, packages/net/src/http/clien
 waits for the client's `end()`. An `error` frame before the answer settles as a plain 502 response.
 In one process both are as in Node. Same on main before PR #1027.
 
+A server killed after it accepted the request, before its answer: the client waits 30 s and reads a 502,
+Node's gets `ECONNRESET` at once. The table of ports (ADR-0671) knows of the death.
+
+A server that closes and listens again in one turn, computing in between, over and over: a waiting request
+reaches it once, but late (17.6 s seen, PR #1526). Node's gets `ECONNRESET` at the first close.
+
+A WebSocket client of a busy server that is killed before it took the connection gets `ECONNREFUSED`,
+Node's `ECONNRESET` (`http/client-upgrade.ts`: the lock was held at the dial, then is free).
+
 Declared in `tools/node-parity-runner/cases/http/server-close-matrix.declared.ts`; compat
 `http.md`, row Cross-realm `http.request` loopback.

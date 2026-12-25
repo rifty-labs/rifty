@@ -3,7 +3,7 @@ import git from 'isomorphic-git';
 import { isGitNotFound } from './errors.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { onlyBranch } from './one-branch.ts';
-import { getSetting } from './repo-config.ts';
+import { getSetting, listRemotes } from './repo-config.ts';
 
 interface Repo {
   readonly fs: GitFs;
@@ -95,6 +95,6 @@ export function isMissingThere(error: unknown, remoteRef: string): boolean {
 
 /** The only remote, whatever its name. */
 async function defaultRemote(repo: Repo): Promise<string> {
-  const [first, second] = await git.listRemotes(repo);
+  const [first, second] = await listRemotes(repo.fs, repo.dir);
   return first && !second ? first.remote : 'origin';
 }

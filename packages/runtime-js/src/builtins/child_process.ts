@@ -286,6 +286,7 @@ const spawnFound =
 const inputOf = (inherited: InheritedStdin): ChildCommandStdinReader => ({
   read: (signal = new AbortController().signal, length = 64 * 1024) =>
     inherited.read(signal, length).catch(() => null),
+  ready: inherited.ready,
 });
 
 /** This process as a program of its own (a sh file, ADR-0618): its stdio, its children under its pid. */

@@ -1,3 +1,4 @@
+export { configBoolean } from './config-text.ts';
 export { getGitCorsProxyUrl } from './cors-proxy.ts';
 export {
   assertCorsReachable,
@@ -20,6 +21,8 @@ export {
   PushRefusal,
   PushStopped,
   RemoteBranchAmbiguityError,
+  RemoteError,
+  SeveralValuesError,
   StartPointError,
   StashRefusal,
   InTheWayError,

@@ -42,7 +42,7 @@ or malformed URLs still fail validation. The optional SDK toolchain URL is
 `no-coi-toolchain-worker.js`. The kernel resolves its unhashed `quickjs.wasm`
 sibling, and every worker its unhashed `zlib.wasm`, `node-crypto.wasm`, `node-glob.js` and `vm-engine.js` siblings, read by a
 program's or a git commit's first compression (26 KB gzipped; git works without it), first `node:crypto` key, signature,
-cipher or password hash (0.7 MB gzipped), first `fs.glob` or `path.matchesGlob` (15 KB gzipped) and first `node:vm` context on the `rewrite` engine (11 KB gzipped; a call without its file fails naming it, its URL and what
+cipher or password hash (0.7 MB gzipped), first `fs.glob` or `path.matchesGlob` (15 KB gzipped) and first `node:vm` context (11 KB gzipped; a call without its file fails naming it, its URL and what
 to do). Copy one complete package build and do not serve these unhashed files with `Cache-Control: immutable` (revalidate or version the asset
 directory path). Serve names with a content hash as `Cache-Control: public, max-age=31536000, immutable`:
 every process start asks for them, and otherwise waits for the server each time.

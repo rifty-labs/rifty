@@ -1,9 +1,10 @@
 import { NotImplementedError } from '@riftydev/io';
 import git from 'isomorphic-git';
+import { configValues, linkEntries } from './config-text.ts';
 import { PushRefusal, withoutLogins } from './errors.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { places } from './push-refs.ts';
-import { settingsOf } from './repo-config.ts';
+import { configText, listRemotes } from './repo-config.ts';
 import { isOn } from './switch-ref.ts';
 import type { PushChoice, PushTarget } from './types.ts';
 
@@ -30,16 +31,17 @@ export async function pushTarget(
   repo: Repo,
   { repository, specs = [], tags = false }: PushChoice,
 ): Promise<PushTarget> {
-  const all = await settingsOf(repo.fs, repo.dir);
-  const config = (path: string): string | undefined => all(path).at(-1);
-  const isSet = async (path: string): Promise<boolean> => {
-    // A name alone is a yes: isomorphic-git reads `true` there.
-    const value = await git.getConfig({ ...repo, path });
-    return value !== undefined && isOn(path, String(value));
+  const text = await configText(repo.fs, repo.dir);
+  linkEntries(text);
+  const all = (key: string): string[] => configValues(text, key);
+  const config = (key: string): string | undefined => all(key).at(-1);
+  const isSet = (key: string): boolean => {
+    const value = configValues(text, key, 'true').at(-1);
+    return value !== undefined && isOn(key, value);
   };
   const current = (await git.currentBranch(repo)) || undefined;
   const ofCurrent = (key: string) => current && config(`branch.${current}.${key}`);
-  const remotes = (await git.listRemotes(repo)).map(({ remote }) => remote);
+  const remotes = (await listRemotes(repo.fs, repo.dir)).map(({ remote }) => remote);
   const [only, more] = remotes;
   const follows = ofCurrent('remote');
   const fetches = follows ?? (more === undefined ? only : undefined) ?? 'origin';
@@ -53,9 +55,9 @@ export async function pushTarget(
   const how = config('push.default') ?? 'simple';
   const toUpstream = how === 'upstream' || how === 'tracking';
   const named = specs.length > 0 || tags;
-  if (remote !== undefined && (await isSet(`remote.${remote}.mirror`)))
+  if (remote !== undefined && isSet(`remote.${remote}.mirror`))
     throw new NotImplementedError('git.push.remote.mirror');
-  if (await isSet('push.followTags')) throw new NotImplementedError('git.push.followTags');
+  if (isSet('push.followTags')) throw new NotImplementedError('git.push.followTags');
   const lines = remote === undefined ? [] : all(`remote.${remote}.push`);
   if (lines.some((line) => line.startsWith('^')))
     throw new NotImplementedError('git.push.wildcard-refspec');
@@ -73,7 +75,7 @@ export async function pushTarget(
     if (current === undefined) throw new PushRefusal(detached(shown));
     const branch = `refs/heads/${current}`;
     const [merge, another] = follows === undefined ? [] : upstreams(current);
-    const setUpstream = merge === undefined && (await isSet('push.autoSetupRemote'));
+    const setUpstream = merge === undefined && isSet('push.autoSetupRemote');
     const same = { specs: [branch], ...(setUpstream ? { setUpstream } : {}) };
     const elsewhere = place !== fetches;
     if (how === 'current' || (elsewhere && !toUpstream)) return same;

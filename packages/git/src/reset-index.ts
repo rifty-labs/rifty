@@ -8,7 +8,8 @@ import { FileSystem } from 'isomorphic-git/models';
 import { UnmergedPathsError } from './errors.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { named, pathspecMatch } from './pathspec.ts';
-import { type Change, type Stat, changedPaths, gitdirOf, same } from './switch-tree.ts';
+import { gitdirOf } from './repo-config.ts';
+import { type Change, type Stat, changedPaths, same } from './switch-tree.ts';
 import { NO_FILE, parentsOf } from './worktree-entry.ts';
 
 /** The commit's files the caller wrote, each as it was right after. */

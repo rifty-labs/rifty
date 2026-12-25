@@ -3,8 +3,8 @@ import git from 'isomorphic-git';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { IgnoreRules } from './ignore-rules.ts';
+import { gitdirOf } from './repo-config.ts';
 import { statusMatrix } from './status.ts';
-import { gitdirOf } from './switch-tree.ts';
 import { parentsOf } from './worktree-entry.ts';
 
 /** Files read together, then written to the index at once: each batch is in memory whole. */

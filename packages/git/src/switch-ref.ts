@@ -5,6 +5,7 @@
 import { NotImplementedError } from '@riftydev/io';
 import { joinPath } from '@riftydev/vfs/internal';
 import git from 'isomorphic-git';
+import { configBoolean, configValues, linkEntries, sectionOf } from './config-text.ts';
 import {
   BranchExistsError,
   BranchNameError,
@@ -19,9 +20,9 @@ import type { GitFs } from './fs-adapter.ts';
 import { commitsLeftBehind, subjectOf } from './left-behind.ts';
 import { isRef, isRefName } from './ref-name.ts';
 import { branchNames, readHead, readRefs, refsMeant } from './refs.ts';
-import { setSettings } from './repo-config.ts';
+import { configText, getSwitch, gitdirOf, setSettings } from './repo-config.ts';
 import { statusMatrix } from './status.ts';
-import { gitdirOf, insideOf, switchTree } from './switch-tree.ts';
+import { insideOf, switchTree } from './switch-tree.ts';
 import type { CheckoutInput, CheckoutResult } from './types.ts';
 
 type SwitchInput = Extract<CheckoutInput, { op: 'switch' }>;
@@ -127,13 +128,13 @@ export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<S
   if (create && to !== undefined) {
     await git.writeRef({ fs, dir, ref: `refs/heads/${ref}`, value: to, force: true });
   }
+  await track?.();
   if (symbolic) {
     const value = `refs/heads/${ref}`;
     await git.writeRef({ fs, dir, ref: 'HEAD', value, symbolic: true, force: true });
   } else if (ref !== 'HEAD' || detach) {
     await git.writeRef({ fs, dir, ref: 'HEAD', value: to as string, force: true });
   }
-  await track?.();
   if (!inPlace && !force && to !== undefined) kept = await localChanges(repo);
 
   const after = await current();
@@ -157,16 +158,10 @@ export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<S
 
 export type Repo = Pick<SwitchRepo, 'fs' | 'dir'>;
 
-const configOf = async ({ fs, dir }: Repo, path: string): Promise<string | undefined> => {
-  const value: unknown = await git.getConfig({ fs, dir, path });
-  return value === undefined ? undefined : String(value);
-};
-
 /** `git_config_bool`. */
 export function isOn(path: string, value: string): boolean {
-  if (/^(true|yes|on)$/i.test(value)) return true;
-  if (/^(false|no|off|)$/i.test(value)) return false;
-  if (/^[-+]?\d+$/.test(value)) return Number(value) !== 0;
+  const on = configBoolean(value);
+  if (on !== undefined) return on;
   throw new Error(`bad boolean config value '${value}' for '${path.toLowerCase()}'`);
 }
 
@@ -182,9 +177,11 @@ export function mapRef(from: string, to: string, ref: string): string | undefine
 /** What each remote fetches: its branches and the refs they are kept at. */
 export async function fetched({ fs, dir }: Repo): Promise<Refspec[]> {
   const specs: Refspec[] = [];
-  for (const { remote } of await git.listRemotes({ fs, dir })) {
-    for (const line of await git.getConfigAll({ fs, dir, path: `remote.${remote}.fetch` })) {
-      specs.push(refspecOf(remote, String(line)));
+  const text = await configText(fs, dir);
+  const sections = linkEntries(text).map(sectionOf);
+  for (const section of new Set(sections.filter((name) => name.startsWith('remote.')))) {
+    for (const line of configValues(text, `${section}.fetch`)) {
+      specs.push(refspecOf(section.slice('remote.'.length), line));
     }
   }
   return specs;
@@ -235,7 +232,8 @@ export async function guessRemoteBranch(
 ): Promise<string | undefined> {
   const { fs, dir } = repo;
   if (!isRefName(name)) return undefined;
-  if (!isOn('checkout.guess', (await configOf(repo, 'checkout.guess')) ?? 'true')) return undefined;
+  if (!isOn('checkout.guess', (await getSwitch(repo.fs, repo.dir, 'checkout.guess')) ?? 'true'))
+    return undefined;
   const having = new Map<string, string>();
   const specs = await fetched(repo);
   for (const { remote, branch, kept } of specs) {
@@ -247,7 +245,7 @@ export async function guessRemoteBranch(
     if (!(await git.resolveRef({ fs, dir, ref }).catch(orAbsent))) having.delete(remote);
   }
   if (having.size === 0) return undefined;
-  const preferred = (await configOf(repo, 'checkout.defaultRemote')) ?? '';
+  const preferred = (await getSwitch(repo.fs, repo.dir, 'checkout.defaultRemote')) ?? '';
   const [remote] = having.size > 1 ? [preferred] : having.keys();
   const only = having.get(remote as string);
   if (only === undefined) throw new RemoteBranchAmbiguityError(name, [...having.keys()]);
@@ -306,7 +304,7 @@ async function branchNamed(repo: Repo, ref: string | undefined) {
 /** The branch a new one follows by `branch.autoSetupMerge`: a remote's, by `always` a local one too. */
 async function upstreamBySetting(repo: Repo, ref: string | undefined, name: string) {
   const setting = 'branch.autoSetupMerge';
-  const setup = (await configOf(repo, setting)) ?? 'true';
+  const setup = (await getSwitch(repo.fs, repo.dir, setting)) ?? 'true';
   // `inherit` copies the upstream of the start point, and a remote branch has none.
   if (setup === 'inherit') return null;
   if (!['always', 'simple'].includes(setup) && !isOn(setting, setup)) return null;
@@ -315,42 +313,22 @@ async function upstreamBySetting(repo: Repo, ref: string | undefined, name: stri
   return setup === 'simple' && named?.branch !== name ? null : named;
 }
 
-/**
- * isomorphic-git takes the section of a branch `main.remote` and the key `remote` of a branch `main`
- * for one thing, and would read one for the other.
- */
-async function assertOwnKeys({ fs, dir }: Repo, name: string): Promise<void> {
-  const at = async (path: string): Promise<unknown[]> => git.getConfigAll({ fs, dir, path });
-  const section = `branch.${name}`;
-  // A section has no value.
-  const keys = [...(await at(`${section}.remote`)), ...(await at(`${section}.merge`))];
-  if (keys.includes(null) || (await at(section)).some((value) => value !== null)) {
-    throw new NotImplementedError('git.config', `upstream of a branch named ${name}`);
-  }
-}
-
 export const notBranch = (start: string): Error =>
   new Error(`cannot set up tracking information; starting point '${start}' is not a branch`);
 
 /**
- * What `name` is to follow; `asked`: by an option, so a start that is no branch is refused. So is a
- * name the config cannot hold.
+ * What `name` is to follow; `asked`: by an option, so a start that is no branch is refused.
  */
 export async function upstreamFor(repo: Repo, name: string, start: string, asked = false) {
   const [meant, another] = await refsMeant(repo, start);
   const setting = 'core.warnAmbiguousRefs';
-  if (another && isOn(setting, (await configOf(repo, setting)) ?? 'true')) {
+  if (another && isOn(setting, (await getSwitch(repo.fs, repo.dir, setting)) ?? 'true')) {
     throw new Error(`ambiguous object name: '${start}'`);
   }
   const upstream = asked
     ? await branchNamed(repo, meant?.ref)
     : await upstreamBySetting(repo, meant?.ref, name);
   if (asked && !upstream) throw notBranch(start);
-  // isomorphic-git does not find an escaped name again.
-  if (upstream && `${name}${upstream.branch}`.includes('"')) {
-    throw new NotImplementedError('git.config.quote', `upstream of a branch named ${name}`);
-  }
-  if (upstream) await assertOwnKeys(repo, name);
   return upstream;
 }
 

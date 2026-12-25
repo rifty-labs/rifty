@@ -1,4 +1,4 @@
-import { Buffer } from '@riftydev/io';
+import { Buffer, type StdinState } from '@riftydev/io';
 import { describe, expect, it } from 'vitest';
 import { WORKER_INPUT_CAPACITY, WorkerInput } from './worker-stdin.ts';
 
@@ -237,5 +237,42 @@ describe('physical worker input ownership', () => {
       await turn();
       expect(failures).toHaveLength(1);
     });
+  });
+});
+
+describe('ready: what a poll finds, taking nothing', () => {
+  it('a pipe: nothing, data, data whose writer left, the end', async () => {
+    const input = new WorkerInput(() => {});
+    expect(input.ready()).toBe('none');
+    input.write(Buffer.from('ab'), () => {});
+    expect(input.ready()).toBe('data');
+    input.end();
+    expect(input.ready()).toBe('last');
+    expect(Buffer.from((await input.read(8, false))!).toString()).toBe('ab');
+    expect(input.ready()).toBe('end');
+    input.close();
+    expect(() => input.ready()).toThrow('EBADF');
+  });
+  it('a source answers for itself, unread; one that cannot is loud', () => {
+    const input = new WorkerInput(() => {});
+    let state: StdinState = 'none';
+    let reads = 0;
+    const read = () => {
+      reads++;
+      return new Promise<null>(() => {});
+    };
+    const detach = input.attach({ read, ready: () => state }, () => {});
+    for (state of ['none', 'data', 'end', 'file'] as const) expect(input.ready()).toBe(state);
+    expect(reads).toBe(0);
+    detach();
+    input.attach({ read }, () => {});
+    expect(() => input.ready()).toThrow('worker stdin poll');
+  });
+  it('a `^D` this process already took is a read that answers', async () => {
+    const input = new WorkerInput(() => {});
+    input.attach({ read: async () => null, ready: () => 'none' }, () => {});
+    input.read(8, false);
+    await Promise.resolve();
+    expect(input.ready()).toBe('data');
   });
 });

@@ -671,6 +671,16 @@ export class OpfsFsSync implements FsSync {
     return this.scheduler.afterMutations(apply);
   }
 
+  /** Replica `stat`: an op pending at `path`, above it or directly inside it (ADR-0643 §7). */
+  hasPendingInside(path: string): boolean {
+    return this.scheduler.hasPendingFor(path, true);
+  }
+
+  /** A replica read sees the writes before it that can change its answer (ADR-0643 §7). */
+  readBarrier(path: string, children: boolean): Promise<void> | undefined {
+    if (this.scheduler.hasPendingFor(path, children)) return this.scheduler.reportingBarrier();
+  }
+
   /** Bounded reporting, never real-settle release; full ledger, sampled report. */
   async flush(options?: FlushOptions): Promise<PersistFailureReport> {
     const onProgress = options?.onProgress;
@@ -695,14 +705,8 @@ export class OpfsFsSync implements FsSync {
     };
   }
 
-  /**
-   * ADR-0358 stamp full fence: resolves once EVERY persist op enqueued before
-   * this call has REALLY settled (success or failure) — cap-queued ops and
-   * ops past their report timeout included. {@link flush}'s bounded reporting
-   * is NOT this barrier. Never rejects. Caller: install-stamp `promote()`,
-   * immediately before its trusted-stamp write (one per transition).
-   */
-  /** Installer eligibility only; equality still requires a fresh native read (ADR-0392). */
+  /** Installer eligibility only; equality still requires a fresh native read (ADR-0392). A
+   * pending op at the path or above it makes it unclean; a child's op leaves its directory clean. */
   isPersistenceClean(path: string): boolean {
     const normalized = normalizeAbsolute(path);
     if (
@@ -718,6 +722,13 @@ export class OpfsFsSync implements FsSync {
     return true;
   }
 
+  /**
+   * ADR-0358 stamp full fence: resolves once EVERY persist op enqueued before
+   * this call has REALLY settled (success or failure) — cap-queued ops and
+   * ops past their report timeout included. {@link flush}'s bounded reporting
+   * is NOT this barrier. Never rejects. Caller: install-stamp `promote()`,
+   * immediately before its trusted-stamp write (one per transition).
+   */
   fence(): Promise<void> {
     return this.scheduler.settledBarrier();
   }

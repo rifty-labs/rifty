@@ -1,3 +1,5 @@
+import { NotImplementedError, type StdinState } from '@riftydev/io';
+
 /** One physical child's bounded input pipe; SAB reads and notifications share it. */
 export const WORKER_INPUT_CAPACITY = 64 * 1024;
 
@@ -26,6 +28,10 @@ interface PendingWrite {
  */
 export interface WorkerInputSource {
   read(signal: AbortSignal, length: number): Promise<Uint8Array | null>;
+  /** Asked now, taking nothing: the source stays every reader's. */
+  ready?(): StdinState | Promise<StdinState>;
+  /** It is one (`/dev/null`), which a poll refuses: known without asking {@link ready}. */
+  readonly file?: true;
 }
 
 interface PendingRead {
@@ -116,6 +122,27 @@ export class WorkerInput {
     if (this.#write !== null) throw new Error('worker stdin: EOF before pending write settled');
     this.#ended = true;
     this.#wake();
+  }
+
+  /** `poll(2)`: what a read would find, here or at the source; no byte moves for the asking. */
+  ready(): StdinState | Promise<StdinState> {
+    if (this.#closed) throw inputError('EBADF');
+    const source = this.#source;
+    if (source?.file) return 'file';
+    if (source && !source.ready)
+      throw new NotImplementedError('worker stdin poll', 'this input does not say what it holds');
+    const beyond = source?.ready?.() ?? 'none';
+    return typeof beyond === 'string'
+      ? this.#state(beyond)
+      : beyond.then((state) => this.#state(state));
+  }
+
+  #state(beyond: StdinState): StdinState {
+    if (this.#closed) throw inputError('EBADF');
+    if (beyond === 'file') return beyond;
+    if (this.#size > 0) return this.#ended ? 'last' : 'data';
+    if (this.#ended) return 'end';
+    return this.#eof ? 'data' : beyond;
   }
 
   read(length: number, wait: boolean): Uint8Array | null | Promise<Uint8Array> {

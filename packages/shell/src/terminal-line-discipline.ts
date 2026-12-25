@@ -3,6 +3,7 @@
  * ({@link CookedInput}: what keys do), every byte passed when raw. This file holds the input
  * until readers take it through {@link StdinReader.read}, and acks its writers.
  */
+import type { StdinState } from '@riftydev/io';
 import { type CookedAnswer, CookedInput } from './cooked-input.ts';
 import type { StdinReader } from './types.ts';
 
@@ -220,6 +221,11 @@ export class TerminalLineDiscipline implements StdinReader {
       this.#readers.push(reader);
       this.#serve();
     });
+  }
+
+  ready(): StdinState {
+    if (this.#ready.length > 0) return 'data';
+    return this.#ended ? 'end' : 'none';
   }
 
   #serve(): void {

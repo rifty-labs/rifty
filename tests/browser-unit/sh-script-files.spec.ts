@@ -2,6 +2,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { type Page, expect, test } from '@playwright/test';
+import { WASI_POLL_JS } from '../../tools/node-parity-runner/cases/wasi/poll-guest.ts';
 import { terminalLineSync } from '../fixtures/terminal-oracle.ts';
 import {
   bootOwner,
@@ -171,6 +172,7 @@ const EXECUTABLE = [
   'node_modules/tool/w',
   'exec-direct.sh',
   'short.sh',
+  'poll.sh',
   'exec-bare.sh',
   'reach.sh',
   'option.sh',
@@ -207,6 +209,9 @@ const files = (root: string): Record<string, string> => ({
   'short.sh': '#!/bin/sh\nnode short.cjs\nsh -c "node short.cjs"\ncat\n',
   'short.cjs': "const b = Buffer.alloc(1); console.log(require('fs').readSync(0, b), String(b));\n",
   digits: '1234\n',
+  // A `node:wasi` guest polls fd 0 and takes nothing: `cat` has it all.
+  'poll.sh': '#!/bin/sh\nnode poll.cjs\ncat\n',
+  'poll.cjs': `${WASI_POLL_JS}console.log("POLLED:"+poll([{read:0}])[1][3]);`,
   'exec-direct.sh': '#!/bin/sh\necho early\nexec ./node_modules/tool/w x\n',
   'exec-bare.sh': '#!/bin/sh\necho early\nexec node\n',
   'reach.sh': '#!/bin/sh\necho early\ncat empty\necho late\n',
@@ -363,13 +368,14 @@ const LINES = [
   // Each program takes what it reads, the next goes on from there.
   'printf abcd | ./short.sh',
   './short.sh <digits',
+  'printf "abc\\n" | ./poll.sh',
   // `exec` of node alone (its program on stdin), of a sh line; a `#!` line's option.
   './exec-bare.sh <script',
   'printf piped | ./log.sh x "y z"; echo $?',
   'node sync.cjs',
-  // A sh file as a job (dash's `wait` tells of its end, the terminal's bash does not), and one that signals a job.
+  // A sh file as a job (dash's `wait` tells of its end when it sees it, the terminal's bash does not), and one that signals a job.
   './stay.sh >/dev/null & kill $!; wait $! 2>/dev/null; echo $?',
-  'sleep 60 & ./end.sh $!; wait $!; echo $?',
+  'sleep 60 & ./end.sh $!; wait $! 2>/dev/null; echo $?',
   './canonical.sh',
   './reach.sh',
   './option.sh',

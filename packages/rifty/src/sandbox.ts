@@ -71,7 +71,7 @@ export interface GenericCreateSandboxOptions extends CreateSandboxCommonOptions 
 }
 
 export interface ToolchainCreateSandboxOptions extends CreateSandboxCommonOptions {
-  /** no-COI vm defaults to rewrite; quickjs opts into the preloaded real realm (ADR-0383). */
+  /** `node:vm` runs on `host`; `quickjs` opts into the preloaded real realm (ADR-0674). */
   readonly vmEngine?: RuntimeOptions['vmEngine'];
   /** Selected native OPFS root and persistence policy; default preferred/origin root. */
   readonly storage?: ToolchainRuntimeOptions['storage'];
@@ -326,7 +326,7 @@ async function bootSandbox(
 
   if (options.toolchain !== undefined) {
     const startup = captureRuntimeStartupOptions({
-      vmEngine: options.vmEngine ?? 'rewrite',
+      vmEngine: options.vmEngine ?? 'host',
       storage: options.storage,
       startupTimeoutMs: options.startupTimeoutMs,
     });
@@ -344,7 +344,7 @@ async function bootSandbox(
         ...startup,
         workerUrl,
         ...registry,
-        vmEngine: startup.vmEngine ?? 'rewrite',
+        vmEngine: startup.vmEngine ?? 'host',
         capabilities,
         serviceWorker,
       },
@@ -731,7 +731,7 @@ async function bootToolchainSandbox(
                 feature: 'node:vm',
                 status: 'degraded' as const,
                 warning:
-                  "rewrite engine: contexts share the host's built-in classes, so instanceof is true across contexts and a patched prototype is seen by all; select vmEngine: 'quickjs' for a real realm",
+                  "host engine: contexts share the host's built-in classes, so instanceof is true across contexts and a patched prototype is seen by all; select vmEngine: 'quickjs' for a real realm",
               },
         ],
       });

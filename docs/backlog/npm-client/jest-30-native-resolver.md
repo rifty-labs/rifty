@@ -11,7 +11,7 @@ code: [packages/npm-client/src]
 
 ## Context
 
-Measured 2026-12-25 in Chromium, no-COI toolchain, `rewrite` engine,
+Measured 2026-12-25 in Chromium, no-COI toolchain, `host` engine,
 `jest` 30.5.2 with `jest-environment-jsdom` 30.5.2; native Node runs the same project.
 
 1. `npm install`: exit 0.

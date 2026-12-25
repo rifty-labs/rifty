@@ -531,6 +531,13 @@ test("what a parent held when it died is its children's: a file, a lock, the inp
       keys: [{ after: 'parent RD', key: CTRL_C }],
       node: [...over, ...stops, 'parent RD', '^C'],
     },
+    // The line's own program, asleep: the key is its child's too.
+    {
+      line: 'polls; echo NEXT',
+      keys: [{ after: 'parent RD', key: CTRL_C }],
+      node: ['child RD', ...stops, 'parent RD', '^C'],
+      exit: INTERRUPTED,
+    },
     {
       line: 'over log',
       keys: [key],

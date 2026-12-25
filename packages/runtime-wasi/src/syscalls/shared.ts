@@ -7,10 +7,12 @@
  * {@link RIGHTS_DIR_BASE}) and the host-error → WASI errno mapping
  * ({@link errToWasiErrno}), keeping these definitions in one place.
  */
+import type { StdinState } from '@riftydev/io';
 
 // preview1 errno subset
 export const E_SUCCESS = 0;
 export const E_ACCES = 2;
+export const E_AGAIN = 6;
 export const E_BADF = 8;
 export const E_EXIST = 20;
 export const E_FAULT = 21;
@@ -47,7 +49,24 @@ export const FDFLAGS_SYNC = 1 << 4;
 export const RIGHTS_FD_READ = 1n << 1n;
 export const RIGHTS_FD_SEEK = 1n << 2n;
 export const RIGHTS_FD_WRITE = 1n << 6n;
+export const RIGHTS_PATH_CREATE_DIRECTORY = 1n << 9n;
+export const RIGHTS_PATH_CREATE_FILE = 1n << 10n;
+export const RIGHTS_PATH_LINK_SOURCE = 1n << 11n;
+export const RIGHTS_PATH_LINK_TARGET = 1n << 12n;
+export const RIGHTS_PATH_OPEN = 1n << 13n;
+export const RIGHTS_FD_READDIR = 1n << 14n;
+export const RIGHTS_PATH_READLINK = 1n << 15n;
+export const RIGHTS_PATH_RENAME_SOURCE = 1n << 16n;
+export const RIGHTS_PATH_RENAME_TARGET = 1n << 17n;
+export const RIGHTS_PATH_FILESTAT_GET = 1n << 18n;
+export const RIGHTS_PATH_FILESTAT_SET_SIZE = 1n << 19n;
+export const RIGHTS_PATH_FILESTAT_SET_TIMES = 1n << 20n;
 export const RIGHTS_FD_FILESTAT_SET_SIZE = 1n << 22n;
+export const RIGHTS_FD_FILESTAT_SET_TIMES = 1n << 23n;
+export const RIGHTS_PATH_SYMLINK = 1n << 24n;
+export const RIGHTS_PATH_REMOVE_DIRECTORY = 1n << 25n;
+export const RIGHTS_PATH_UNLINK_FILE = 1n << 26n;
+export const RIGHTS_POLL_FD_READWRITE = 1n << 27n;
 
 /**
  * Default `fs_rights_base` for a newly-opened file fd when the caller passes
@@ -66,7 +85,8 @@ export const RIGHTS_FILE_BASE =
   /* fd_allocate */ (1n << 8n) |
   /* fd_filestat_get */ (1n << 21n) |
   /* fd_filestat_set_size */ (1n << 22n) |
-  /* fd_filestat_set_times */ (1n << 23n);
+  /* fd_filestat_set_times */ (1n << 23n) |
+  /* poll_fd_readwrite */ (1n << 27n);
 
 /**
  * Default `fs_rights_base` for a directory fd. `fd_fdstat_get` reports this, and
@@ -76,6 +96,7 @@ export const RIGHTS_FILE_BASE =
 export const RIGHTS_DIR_BASE =
   /* fd_fdstat_set_flags */ (1n << 3n) |
   /* fd_sync */ (1n << 4n) |
+  /* fd_advise */ (1n << 7n) |
   /* path_create_directory */ (1n << 9n) |
   /* path_create_file */ (1n << 10n) |
   /* path_link_source */ (1n << 11n) |
@@ -89,14 +110,34 @@ export const RIGHTS_DIR_BASE =
   /* path_filestat_set_size */ (1n << 19n) |
   /* path_filestat_set_times */ (1n << 20n) |
   /* fd_filestat_get */ (1n << 21n) |
+  /* fd_filestat_set_times */ (1n << 23n) |
+  /* path_symlink */ (1n << 24n) |
   /* path_remove_directory */ (1n << 25n) |
-  /* path_unlink_file */ (1n << 26n);
+  /* path_unlink_file */ (1n << 26n) |
+  /* poll_fd_readwrite */ (1n << 27n);
 
 // clock ids (preview1)
 export const CLOCKID_REALTIME = 0;
 export const CLOCKID_MONOTONIC = 1;
 export const CLOCKID_PROCESS_CPUTIME_ID = 2;
 export const CLOCKID_THREAD_CPUTIME_ID = 3;
+
+/**
+ * Nanoseconds on a preview1 clock. CPU-time clocks (PROCESS=2, THREAD=3) have no cheap, honest
+ * browser/Node equivalent: `null`, never wall time fed to a CPU-time benchmark.
+ */
+export function clockNow(id: number): bigint | null {
+  if (id === CLOCKID_REALTIME) return BigInt(Date.now()) * 1_000_000n;
+  // Floor before scaling so the result stays within u64 after `* 1e6`.
+  if (id === CLOCKID_MONOTONIC) return BigInt(Math.floor(performance.now() * 1e6));
+  return null;
+}
+
+// fstflags (preview1, `*_filestat_set_times`)
+export const FSTFLAGS_ATIM = 1 << 0;
+export const FSTFLAGS_ATIM_NOW = 1 << 1;
+export const FSTFLAGS_MTIM = 1 << 2;
+export const FSTFLAGS_MTIM_NOW = 1 << 3;
 
 // whence (preview1)
 export const WHENCE_SET = 0;
@@ -162,6 +203,11 @@ export interface FileDescriptor {
 export const AT_FDCWD = -1;
 export const AT_FDCWD_U32 = 0xffffffff;
 
+/** Every right in `rights` is held; one not negotiated (stdio, preopens) is. */
+export function hasRight(entry: FileDescriptor, rights: bigint): boolean {
+  return entry.rights === undefined || (entry.rights & rights) === rights;
+}
+
 /** Byte-exact guest stdio (`WasiOptions.stdio`); errors are WASI errnos, not throws. */
 export interface WasiStdio {
   /** Guest bytes for stdout (1) / stderr (2), a copy. Returns a WASI errno, 0 = all written. */
@@ -171,6 +217,11 @@ export interface WasiStdio {
    * chunk at EOF, or a WASI errno. esbuild's `transform` (vite's TS/JSX path) feeds source here.
    */
   read(length: number): Uint8Array | number;
+  /**
+   * Block up to `ms` (`Infinity`: no limit) until a `read` would not, taking nothing; `'none'` once
+   * the time passed. Absent: `read` itself never waits (the text callbacks).
+   */
+  wait?(ms: number): StdinState;
 }
 
 export interface WasiCtx {
@@ -261,8 +312,8 @@ export function resolveDirFd(ctx: WasiCtx, fd: number): number {
 export function dirBase(
   ctx: WasiCtx,
   fd: number,
-): { ok: true; path: string } | { ok: false; rc: number } {
+): { ok: true; path: string; entry: FileDescriptor } | { ok: false; rc: number } {
   const base = ctx.fds.get(resolveDirFd(ctx, fd));
   if (!base || base.type !== 'dir' || !base.path) return { ok: false, rc: E_BADF };
-  return { ok: true, path: base.path };
+  return { ok: true, path: base.path, entry: base };
 }

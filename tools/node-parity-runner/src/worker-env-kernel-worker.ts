@@ -175,12 +175,20 @@ const onUncaughtException = (error: unknown): void => {
 hostProcess.on('uncaughtException', onUncaughtException);
 let childLocalVfsAuditReported = false;
 
+/** One per ring, as in `worker-entry.ts`: it knows of its request still unanswered. */
+let syncClient: SyncRpcClient | undefined;
+function ringClient(spec: WorkerSpawnSpec): SyncRpcClient {
+  syncClient ??= new SyncRpcClient(
+    SabRing.attach(spec.syncRing, spec.payloadCapacity ?? DEFAULT_PAYLOAD_CAPACITY),
+  );
+  return syncClient;
+}
+
 function createSyncApi(spec: WorkerSpawnSpec): KernelSyncApi {
-  const ring = SabRing.attach(spec.syncRing, spec.payloadCapacity ?? DEFAULT_PAYLOAD_CAPACITY);
-  const syncClient = new SyncRpcClient(ring);
+  const client = ringClient(spec);
   return {
-    call: (method, payload) => syncClient.call(method, payload),
-    callBinary: (method, payload) => syncClient.callBinary(method, payload),
+    call: (method, payload) => client.call(method, payload),
+    callBinary: (method, payload) => client.callBinary(method, payload),
   };
 }
 
@@ -256,6 +264,7 @@ async function installObservedNodeRuntime(spec: WorkerSpawnSpec): Promise<void> 
     if (request.nodeCliEvalPreEntryFault !== undefined) {
       (globalThis as unknown as Record<typeof QUICKJS_WASM_URL_ENV, string>)[QUICKJS_WASM_URL_ENV] =
         '/rifty-parity-missing-quickjs-readiness.wasm';
+      (globalThis as Record<string, unknown>).__RIFTY_VM_ENGINE = 'quickjs';
     }
     await installNodeRuntime(spec);
   } catch (error) {
@@ -506,7 +515,7 @@ async function runNodeWorker(spec: WorkerSpawnSpec): Promise<void> {
       stdout,
       stderr,
       stdin: spec.stdio.stdin,
-      ...(spec.stdinMode === 'pull' ? { input: workerInputReader(createSyncApi(spec)) } : {}),
+      ...(spec.stdinMode === 'pull' ? { input: workerInputReader(ringClient(spec)) } : {}),
       ipc: spec.stdio.ipc,
     },
   });

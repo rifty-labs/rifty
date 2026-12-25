@@ -1,5 +1,5 @@
 /**
- * The `rewrite` engine: context scripts run in this realm's own V8, at its speed and with live host
+ * The `host` engine: context scripts run in this realm's own V8, at its speed and with live host
  * objects, after a rewrite that gives them the context's scope (`context-source.ts`,
  * `scope-context.ts`). Its one gap by design: the realm's built-ins are shared (`scope-realm.ts`).
  */
@@ -209,7 +209,7 @@ function execute(
 }
 
 export const scopeEngine: VmEngine = {
-  name: 'rewrite',
+  name: 'host',
   checkSyntax(script) {
     try {
       checkSyntax(script.code);

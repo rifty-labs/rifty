@@ -335,7 +335,7 @@ const FREE = {
     return cell[1] === 0;
   },
 };
-// One of its own: a listen(0) port is not claimed across realms.
+// Closed again: the thread asks for it by number.
 const freePort = () => new Promise((done) => {
   const server = http.createServer(() => {}).listen(0, () => {
     const { port } = server.address();
