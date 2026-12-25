@@ -224,7 +224,16 @@ describe('sandbox fs abort', () => {
     await aborted(writing, controller.signal.reason);
     latest().emit({ type: 'fs-result', result: { id, ok: true } });
     await idle();
-    expect(await restart(sandbox)).toEqual({ unflushedWrites: false, resident: null });
+    const restarting = restart(sandbox);
+    await idle();
+    await idle();
+    // In memory storage the next Worker is given what landed.
+    expect(latest().sent.at(-1)).toMatchObject({
+      type: 'toolchain',
+      request: { op: 'restore', input: { files: [{ path: '/a' }] } },
+    });
+    latest().emit({ type: 'toolchain-result', result: { id: latest().lastId(), ok: true } });
+    expect(await restarting).toEqual({ unflushedWrites: false, resident: null });
     sandbox.dispose();
   });
 

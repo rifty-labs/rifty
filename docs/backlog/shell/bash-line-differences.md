@@ -68,6 +68,9 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
 - **A refused `UID` under `set -e`**: a plain `UID=3` ends the line, as in bash; `UID=3 cmd`, a `for`,
   and a tested `export UID=3`, `read UID` or `((UID = 3))` (left of `||`, in an `if`) do not. bash
   always ends it.
+- **A job of several commands that ends in `exec`** (`(echo s; exec node srv.cjs) & kill $!; wait $!`):
+  the program is a child of the job, not the job: its `process.pid` is not `$!`, and `wait` gives 143
+  where bash gives what the program's listener exits with. A lone `exec node srv.cjs &` is the job.
 - **A job in a pipeline** reads `/dev/null`, not the pipe (`echo hi | { cat & } | cat`).
   `differs-job-stdin`.
 - **`$(…)` drops NUL bytes** without bash's warning.
@@ -112,9 +115,16 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
 - **An fd above 2 stays in the shell**: `sh -c 'echo x >&3' 3>f` → `3: Bad file descriptor`; a
   program does not get it either. `sh-line-exit.test.ts` «declared differences».
 - **A reader takes its whole input**: `{ head -n 1; cat; } < f` leaves nothing for `cat` (GNU `head`
-  seeks back). Kill: commands read incrementally (`shell/buffered-stdin-ignores-read-length`).
+  seeks back). Kill: commands read as they need, as a `node` in their place does.
+- **A file without `#!`** (`./x`): bash runs it itself, as bash; rifty's sh does, as dash (`[[` is
+  `not found`, `echo 'a\tb'` prints a tab), and a spawn does on Linux too.
 - **`echo -e 'a\cb'`** prints `a\cb`; bash stops at `\c`: `a`, no newline.
 - **`printf '\xff'`** writes the character's UTF-8 (`c3 bf`), not the byte; **`printf -v X new`**
   prints `-v` and sets nothing.
 - **`> f/`** where `f` is a file writes it, 0 (bash `Is a directory`, 1); a file's mode (`0444`)
   refuses no write.
+- **`exec name` at the terminal** finds rifty's own command before `PATH` (`PATH=/none; exec echo x`
+  prints `x`, a `./uname` first on `PATH` is passed over), as a typed `name` does; bash's `exec`
+  reads `PATH` alone. A sh file's and a `sh -c` line's `exec` does too.
+- **`exec 2>&-; { exec 2>h; } >&f`** (`&>f` too): bash, its fd 2 closed before, keeps the inner `exec`'s;
+  rifty closes it again, as both do for `>f 2>&1`.

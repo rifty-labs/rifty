@@ -87,3 +87,7 @@ Engine options, fuzzed beyond WPT against live Node v24.16.0 (2026-12-07; 100 00
   `createObjectURL`, rifty `url` module texts (`node-error-code-label`, `fs-path-invalid-arg-type`,
   `node-url-legacy-format-and-helpers`).
 - Browser hosts keep the browser's `URL`; the guest still has no ES module loader (ADR-0568).
+
+## Corrections
+
+- 2026-12-24 — `util.inspect(url)` prints Node's fields (ADR-0663).

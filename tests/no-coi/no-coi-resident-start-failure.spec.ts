@@ -171,6 +171,12 @@ const rows: readonly Row[] = [
     stderr: 'Error: late boom',
   },
   {
+    name: "an async 'exit' listener's last line and status",
+    file: 'cli.cjs',
+    source:
+      "process.on('exit', async () => { console.log('closing'); await null; console.log('closed'); process.exitCode = 6; });",
+  },
+  {
     name: 'unhandled rejection',
     file: 'cli.cjs',
     source: "Promise.reject(new Error('rejected boom')); setInterval(() => {}, 1000);",

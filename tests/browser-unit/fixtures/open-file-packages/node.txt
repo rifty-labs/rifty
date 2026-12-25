@@ -1,0 +1,17 @@
+write-file-atomic stream 200000 true NEW NEW  600
+write-file-atomic sync mineNEW  0 third ["config.json"]
+lowdb XX  "posts": []
+} {"posts":["hello",1,2,3]} ["config.json","db.json"]
+pino {"level":30,"msg":"one"}
+{"level":30,"msg":"two"}
+{"level":30,"msg":"three"}
+ null
+winston app.log 
+winston app2.log info: line 3 xxxxxxxxxx
+info: line 4 xxxxxxxxxx
+info: line 5 xxxxxxxxxx
+
+winston moved.log info: line 6 xxxxxxxxxx
+info: line 7 xxxxxxxxxx
+info: after
+

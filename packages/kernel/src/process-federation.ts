@@ -1,9 +1,9 @@
 /** A guest realm's calls to the ledger above it: names, payloads, a child's lease of a pid there. */
 
 import type { SyncRpcCallerContext } from './ipc/sync-handlers.ts';
-import { decodeIpcFrame, positivePid, rpcRecord } from './process-control-frame.ts';
+import { decodeIpcFrame, positivePid, rpcRecord, signalMask } from './process-control-frame.ts';
 import type { ProcessListeningControl } from './process-handle.ts';
-import type { ProcessFederationLease } from './process-record.ts';
+import type { ProcessFederationLease, ProcessRecord } from './process-record.ts';
 import { rpcString } from './process-snapshot.ts';
 import { readKernelSyncApi } from './shared-globals.ts';
 
@@ -69,6 +69,9 @@ export function reserveProcessFederation(
         previewScope: control.previewScope ?? null,
       });
     },
+    caughtSignals(mask) {
+      if (state === 'committed') upstream.call(PROCESS_CAUGHT_SIGNALS_RPC, { mask, pid });
+    },
   };
 }
 
@@ -80,6 +83,17 @@ export function rpcOwner(
     pid: positivePid(context?.callerPid, `${method} caller`),
     route: context as SyncRpcCallerContext,
   };
+}
+
+/** `ESRCH`: a signal ended the parent, and its realm has been sent the word of it. */
+export function childRefused(
+  method: string,
+  ppid: number,
+  ownerPid: number,
+  parent: ProcessRecord | undefined,
+): Error {
+  const error = new Error(`${method}: ppid ${ppid} is outside caller ${ownerPid}'s subtree`);
+  return Object.assign(error, parent?.terminationRequested && { code: 'ESRCH' });
 }
 
 export function decodeProcessSettlement(payload: unknown): {
@@ -130,4 +144,14 @@ export function decodeProcessListening(payload: unknown): ProcessListeningContro
   } catch {
     throw new TypeError('process.listening ports must be unique valid TCP ports');
   }
+}
+
+export function decodeCaughtSignals(payload: unknown): {
+  readonly mask: number;
+  readonly pid?: number;
+} {
+  const own = !Object.hasOwn(payload as object, 'pid');
+  const record = rpcRecord(payload, own ? ['mask'] : ['mask', 'pid'], PROCESS_CAUGHT_SIGNALS_RPC);
+  const mask = signalMask(record.mask);
+  return own ? { mask } : { mask, pid: positivePid(record.pid, 'process.caught-signals pid') };
 }

@@ -3,6 +3,7 @@ import {
   Duplex,
   NotImplementedError,
   addAbortSignal,
+  isLoopbackHost,
   loadBuiltin,
   nodeNetworkLoop,
   unpooledConcat,
@@ -22,7 +23,6 @@ import {
 } from './client-socket.ts';
 import { connectRefusal } from './connect-options.ts';
 import { bodyless, transportDecodedHeaders } from './decoded-headers.ts';
-import { isLoopbackHost } from './loopback.ts';
 import { type RegistryRequest, RequestDecoder, unsupported } from './registry-request.ts';
 import { fetchHttp, isRegistryOrigin } from './registry-route.ts';
 

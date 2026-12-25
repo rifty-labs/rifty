@@ -4,9 +4,7 @@ import type { ParityCase } from '../../src/types.ts';
  * `Buffer(...)` / `new Buffer(...)` (DEP0005 forms): every call shape's bytes, type and argument
  * error; `Buffer.from` / `Buffer.alloc` (what the constructor delegates to); the shape of `Buffer`
  * afterwards (`instanceof`, prototype, statics, species, `class X extends Buffer`). DEP0005 itself
- * is not compared here (`process.noDeprecation`): rifty never emits it (compat buffer.md). Not here:
- * a null-prototype value's `Received [Object: null prototype] {}` (rifty's inspect gives `[Object]`,
- * backlog runtime-js/inspect-null-prototype-prefix).
+ * is not compared here (`process.noDeprecation`): rifty never emits it (compat buffer.md).
  */
 const c: ParityCase = {
   code: `

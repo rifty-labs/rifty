@@ -42,7 +42,15 @@ export class Stats {
     this.ctimeMs = vs.metadata?.ctime ?? 0;
     this.birthtimeMs = vs.metadata?.birthtime ?? 0;
     this.ino = vs.metadata?.ino ?? 0;
-    const type = vs.isSymbolicLink ? 0o120000 : vs.isFile ? 0o100000 : vs.isDirectory ? 0o40000 : 0;
+    const type = vs.isSymbolicLink
+      ? 0o120000
+      : vs.isFile
+        ? 0o100000
+        : vs.isDirectory
+          ? 0o40000
+          : vs.socket !== undefined
+            ? 0o140000
+            : 0;
     if (!missing && vs.mode === undefined)
       throw new NotImplementedError('fs.Stats.mode', 'FsSync provider keeps no modes');
     this.mode = missing
@@ -88,7 +96,7 @@ export class Stats {
     return (this.mode & 0o170000) === 0o10000;
   }
   isSocket(): boolean {
-    return false;
+    return (this.mode & 0o170000) === 0o140000;
   }
   get mtime(): Date {
     return new Date(this.mtimeMs);

@@ -290,7 +290,7 @@ row('throws-on-second-read', () => { let n = 0; Object.defineProperty(Error, 'pr
 `,
   ),
   {
-    // ESM with an inline source map: rifty's ADR-0136 window holds the slot while it evaluates.
+    // ESM with an inline source map: nothing holds the slot while it evaluates.
     name: 'stack-esm-source-map-window',
     files: {
       'main.mjs': `const name = () => (typeof Error.prepareStackTrace === 'function' ? Error.prepareStackTrace.name : typeof Error.prepareStackTrace);

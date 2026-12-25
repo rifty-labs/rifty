@@ -49,19 +49,20 @@ type VmModule = {
 const vm = loadBuiltin('node:vm') as unknown as VmModule;
 
 // Preload QuickJS once so the engine runs synchronously (it reads
-// `getQuickJsModuleSync()`). Since the T17 cutover quickjs is the DEFAULT, so the
-// `node:vm subset` block below exercises the real-realm engine; the rewrite opt-in
-// blocks force `setVmEngineOverride('rewrite')`.
+// `getQuickJsModuleSync()`). The `node:vm subset` block runs on the default engine and on QuickJS.
 beforeAll(async () => {
   await ensureVmEngineReady();
 });
 
-describe('node:vm subset', () => {
-  // This block runs on the DEFAULT engine (quickjs since the T17 cutover). A guest
+describe.each([undefined, 'quickjs'] as const)('node:vm subset, engine selected: %s', (engine) => {
+  beforeAll(() => setVmEngineOverride(engine));
+  afterAll(() => setVmEngineOverride(undefined));
+
+  // On quickjs a guest
   // throw crosses the membrane as a cross-realm MIRROR, so host `instanceof` is
   // FALSE (Node-correct: real Node's vm errors are cross-realm too — verified). We
-  // therefore assert the error NAME, which is faithful on BOTH engines (the rewrite
-  // opt-in runs in-realm so its `instanceof` would be true, but `.name` matches).
+  // therefore assert the error NAME, which is faithful on BOTH engines (the `host`
+  // engine runs in-realm so its `instanceof` would be true, but `.name` matches).
   const expectThrowsNamed = (fn: () => unknown, name: string): void => {
     let got = 'no-throw';
     try {
@@ -501,25 +502,6 @@ describe('node:vm subset', () => {
     expect(vm.runInContext('typeof later;', persistent)).toBe('undefined');
   });
 
-  it('gives a seeded host array/object its prototype methods in the guest (T19)', () => {
-    // Regression (T19): the inbound membrane severed a host array/object seed's
-    // proto to null, which kept `instanceof Array/Object` FALSE but STRIPPED every
-    // inherited method (`items.join`/`.map`, `obj.hasOwnProperty` threw "not a
-    // function"). Node gives the seed a cross-realm proto that CARRIES the methods.
-    const ctx = vm.createContext({ items: ['x', 'y', 'z'], obj: { a: 1 } });
-    expect(vm.runInContext('items.join("-")', ctx)).toBe('x-y-z');
-    expect(
-      vm.runInContext('items.map(function (i) { return i.toUpperCase(); }).join(",")', ctx),
-    ).toBe('X,Y,Z');
-    expect(vm.runInContext('typeof items.join', ctx)).toBe('function');
-    expect(vm.runInContext('Array.isArray(items)', ctx)).toBe(true);
-    expect(vm.runInContext('items instanceof Array', ctx)).toBe(false);
-    expect(vm.runInContext('items.hasOwnProperty(0)', ctx)).toBe(true);
-    expect(vm.runInContext('obj.hasOwnProperty("a")', ctx)).toBe(true);
-    expect(vm.runInContext('obj instanceof Object', ctx)).toBe(false);
-    expect(vm.runInContext('Object.prototype.toString.call(obj)', ctx)).toBe('[object Object]');
-  });
-
   it('renders a non-object context arg with Node-exact ERR_INVALID_ARG_TYPE text (T19)', () => {
     // describeNonObject fidelity: undefined/null render BARE; a bigint keeps its
     // `n`; `-0` stays `-0`; a string is quote-selected + truncated >28 to 25+'...'.
@@ -585,7 +567,7 @@ describe('node:vm subset', () => {
   });
 });
 
-// T13 — real global-object fidelity (QuickJS realm). The rewrite engine (with(proxy)
+// T13 — real global-object fidelity (QuickJS realm). The old rewrite engine (with(proxy)
 // over a plain property bag) could not reproduce a real vm global object's
 // attribute/lexical/strict semantics; the QuickJS real realm does — mostly BY
 // CONSTRUCTION (real intrinsics, strict mode, lexical scope, real global). Behaviour
@@ -700,6 +682,25 @@ describe('node:vm QuickJS global-object fidelity (T13)', () => {
     expect(sb.persist).toBeUndefined();
   });
 
+  it('gives a seeded host array/object its prototype methods in the guest (T19)', () => {
+    // Regression (T19): the inbound membrane severed a host array/object seed's
+    // proto to null, which kept `instanceof Array/Object` FALSE but STRIPPED every
+    // inherited method (`items.join`/`.map`, `obj.hasOwnProperty` threw "not a
+    // function"). Node gives the seed a cross-realm proto that CARRIES the methods.
+    const ctx = vm.createContext({ items: ['x', 'y', 'z'], obj: { a: 1 } });
+    expect(vm.runInContext('items.join("-")', ctx)).toBe('x-y-z');
+    expect(
+      vm.runInContext('items.map(function (i) { return i.toUpperCase(); }).join(",")', ctx),
+    ).toBe('X,Y,Z');
+    expect(vm.runInContext('typeof items.join', ctx)).toBe('function');
+    expect(vm.runInContext('Array.isArray(items)', ctx)).toBe(true);
+    expect(vm.runInContext('items instanceof Array', ctx)).toBe(false);
+    expect(vm.runInContext('items.hasOwnProperty(0)', ctx)).toBe(true);
+    expect(vm.runInContext('obj.hasOwnProperty("a")', ctx)).toBe(true);
+    expect(vm.runInContext('obj instanceof Object', ctx)).toBe(false);
+    expect(vm.runInContext('Object.prototype.toString.call(obj)', ctx)).toBe('[object Object]');
+  });
+
   it('documents the sandbox key ENUMERATION-order divergence (T19)', () => {
     // V8 contextify copies a global back to the sandbox via the named-property
     // SETTER, so the sandbox key order is: hoisted FUNCTIONS first, then everything
@@ -710,8 +711,8 @@ describe('node:vm QuickJS global-object fidelity (T13)', () => {
     // We faithfully surface the engine's real enumeration rather than reconstruct
     // V8's setter order (would need source-position parsing the real-realm engine
     // avoids), so this is a genuine ES2023-vs-V8 residual (T19). `Object.keys` order
-    // of a contextified sandbox is V8-internal, not a spec guarantee. The rewrite
-    // opt-in is V8-correct here (parity case `rewrite-optin-run-in-new-context`).
+    // of a contextified sandbox is V8-internal, not a spec guarantee. The `host`
+    // engine is V8-correct here (parity case `host-run-in-new-context`).
     const sb = vm.createContext({});
     vm.runInContext('a=1; var b=2; c=3; var d=4; function e(){}', sb);
     // QuickJS order: vars (b,d) → function (e) → bare assignments (a,c).
@@ -732,23 +733,12 @@ describe('node:vm QuickJS global-object fidelity (T13)', () => {
   });
 });
 
-// T15 — rewrite-engine opt-in is LOUD. A sandbox run under the opt-in `rewrite`
-// engine must emit ONE stderr warning per process AND record a divergence hit, so
-// the gap is never silent. The warning goes to `process.stderr.write` (real fd 2
-// in plain Node, the worker stderr bridge in the worker) — NOT `console.error` —
-// so it never pollutes parity STDOUT (the parity runner diffs stdout and only
-// intercepts console.*). resetTelemetry() in beforeEach re-arms the warnOnce gate.
-describe('node:vm rewrite-engine loud opt-in + telemetry wiring (T15)', () => {
-  const WARNING =
-    '[rifty] node:vm is using the hardened-rewrite engine (opt-in). Known divergences ' +
-    'vs the default QuickJS real realm: cross-realm identity (instanceof across ' +
-    'contexts), direct eval leaks to host, no real global-object semantics. See docs.\n';
-
+// Node prints nothing for a context, so rifty does not either (ADR-0674); telemetry counts the runs.
+describe('node:vm `host` engine: silent, with a telemetry hit', () => {
   let stderrSpy: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
     resetTelemetry();
-    setVmEngineOverride('rewrite');
     stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
   });
   afterEach(() => {
@@ -757,39 +747,21 @@ describe('node:vm rewrite-engine loud opt-in + telemetry wiring (T15)', () => {
     resetTelemetry();
   });
 
-  const warnCalls = (): string[] =>
-    stderrSpy.mock.calls.map((c) => String(c[0])).filter((s) => s.startsWith('[rifty] node:vm'));
-
-  it('emits the loud warning exactly once and records a divergence hit', () => {
+  it.each([undefined, 'host'] as const)('engine selected: %s', (selected) => {
+    setVmEngineOverride(selected);
     expect(vm.runInNewContext('1 + 1', {})).toBe(2);
-    // repeated runs (incl. Script + runInContext paths) must NOT re-warn
-    expect(vm.runInNewContext('2 + 2', {})).toBe(4);
-    const ctx = vm.createContext({ x: 1 });
-    expect(vm.runInContext('x + 1', ctx)).toBe(2);
+    expect(vm.runInContext('x + 1', vm.createContext({ x: 1 }))).toBe(2);
     expect(new vm.Script('3 + 3').runInContext(vm.createContext({}))).toBe(6);
-
-    const calls = warnCalls();
-    expect(calls).toHaveLength(1);
-    expect(calls[0]).toBe(WARNING);
-
-    const snap = snapshotTelemetry();
-    const entry = snap.find((e) => e.feature === 'vm.engine.rewrite-active');
-    expect(entry).toBeDefined();
-    expect(entry?.kind).toBe('divergence');
-    // every sandbox RUN counts (4 runs above), but the warning only fires once
-    expect(entry?.count).toBe(4);
+    expect(stderrSpy).not.toHaveBeenCalled();
+    expect(snapshotTelemetry()).toEqual([
+      { feature: 'vm.engine.host-active', kind: 'divergence', count: 3 },
+    ]);
   });
 
-  it('does NOT warn when the quickjs engine is selected', () => {
+  it('no hit for `quickjs`, nor for a context nothing ran in', () => {
+    vm.createContext({ a: 1 });
     setVmEngineOverride('quickjs');
     expect(vm.runInNewContext('1 + 1', {})).toBe(2);
-    expect(warnCalls()).toHaveLength(0);
-    expect(snapshotTelemetry().some((e) => e.feature === 'vm.engine.rewrite-active')).toBe(false);
-  });
-
-  it('does NOT warn for createContext alone (contextify is not a run)', () => {
-    vm.createContext({ a: 1 });
-    expect(warnCalls()).toHaveLength(0);
     expect(snapshotTelemetry()).toEqual([]);
   });
 });

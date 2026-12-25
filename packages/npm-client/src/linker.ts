@@ -174,17 +174,20 @@ export async function linkPreparedInstallTree(
   await linkInstallPackageBins(vfs, root, claims, checkpoint);
 }
 
+/** Of one package: a large one gives way in between. The page is told of each group: small ones cost. */
+const WRITES_AT_ONCE = 64;
+
 export async function linkInstallPackageFiles(
   vfs: Vfs,
   root: string,
   packages: readonly PreparedInstallPackage[],
-  checkpoint: () => void,
+  checkpoint: () => void | Promise<void>,
 ): Promise<void> {
   const nodeModules = joinPath(root, 'node_modules');
   await vfs.mkdir(nodeModules, { recursive: true });
-  checkpoint();
+  await checkpoint();
   for (const prepared of packages) {
-    checkpoint();
+    await checkpoint();
     const pkg = prepared.package;
     const target = joinPath(root, prepared.relativePath);
     const entries = Object.entries(pkg.files);
@@ -202,24 +205,23 @@ export async function linkInstallPackageFiles(
     }
     for (const dir of dirs) {
       await vfs.mkdir(dir, { recursive: true });
-      checkpoint();
+      await checkpoint();
     }
-    const failures: unknown[] = [];
-    await Promise.allSettled(
-      writes.map(async ([fullPath, data]) => {
-        try {
-          await vfs.writeFile(fullPath, data);
-        } catch (error) {
-          if (failures.length === 0) failures.push(error);
-          throw error;
-        }
-      }),
-    );
-    checkpoint();
-    if (failures.length > 0) throw failures[0];
+    for (let start = 0; start < writes.length; start += WRITES_AT_ONCE) {
+      const failures: unknown[] = [];
+      await Promise.all(
+        writes
+          .slice(start, start + WRITES_AT_ONCE)
+          .map(([fullPath, data]) =>
+            vfs.writeFile(fullPath, data).catch((error: unknown) => failures.push(error)),
+          ),
+      );
+      await checkpoint();
+      if (failures.length > 0) throw failures[0];
+    }
     for (const [entryPath, mode] of Object.entries(pkg.modes ?? {})) {
       await vfs.chmod(joinPath(target, entryPath), mode);
-      checkpoint();
+      await checkpoint();
     }
   }
 }
@@ -237,17 +239,17 @@ export async function linkInstallPackageBins(
   vfs: Vfs,
   root: string,
   claims: readonly PackageBinClaim[],
-  checkpoint: () => void,
+  checkpoint: () => void | Promise<void>,
 ): Promise<void> {
   for (const claim of claims) {
-    checkpoint();
+    await checkpoint();
     const binDir = joinPath(root, claim.nodeModulesDir, '.bin');
     await vfs.mkdir(binDir, { recursive: true });
-    checkpoint();
+    await checkpoint();
     const shimPath = joinPath(binDir, claim.command);
     // Real npm leaves a link here: a write would go through it, into a package's own file.
     await vfs.rm(shimPath, { force: true });
-    checkpoint();
+    await checkpoint();
     const targetPath = joinPath(root, claim.nodeModulesDir, claim.owner, claim.target);
     try {
       await vfs.chmod(targetPath, EXEC_MODE);
@@ -256,14 +258,14 @@ export async function linkInstallPackageBins(
       if ((error as { code?: unknown }).code !== 'ENOENT') throw error;
       continue;
     } finally {
-      checkpoint();
+      await checkpoint();
     }
     // Launcher shim, NOT a byte copy: a copy breaks the moment the bin does a relative
     // require/import (vite's bin/vite.js loads '../dist/...'). npm writes a link here; what
     // npm-client places stays as it was (ADR-0596). Dynamic import() loads CJS and ESM targets.
     await vfs.writeFile(shimPath, shimEncoder.encode(packageBinShim(claim)));
     await vfs.chmod(shimPath, EXEC_MODE);
-    checkpoint();
+    await checkpoint();
   }
 }
 

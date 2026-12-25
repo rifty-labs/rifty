@@ -47,6 +47,11 @@ export interface ParityCase {
    */
   readonly composedWithoutNet?: true;
   /**
+   * The realm's `fetch` globals are rifty's (`installNodeFetch`), as in a Workbench process. Runs in
+   * a disposable Worker realm.
+   */
+  readonly nodeFetch?: true;
+  /**
    * Rifty-side keepalive drain cap (default 1 s): how long the program may keep
    * work pending after its entry ran. A long generated matrix raises it; a hang
    * still fails at the cap.
@@ -104,17 +109,6 @@ export interface ParityCase {
    *   head-to-head against Node — the default modes never register `node:http`
    *   (it lives in `@riftydev/net`, which the runner does not import by default).
    *   The runner is a `tools/` harness permitted to import higher layers.
-   * - `'ts-esm'` — TypeScript-on-import ESM mode. Both `code` and any `.ts`
-   *   `setup.files` are written verbatim and the entry is `main.ts`. The Node
-   *   side runs `main.ts` through a FULL TS transform (the vendored `tsx`), NOT
-   *   Node's strip-only `--experimental-strip-types`, so codegen-requiring TS
-   *   (`enum`, parameter properties) lowers the same way rifty's esbuild hook
-   *   lowers it — strip-only would throw `ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX` on
-   *   those (ADR-0132).
-   *   The rifty side builds `createModuleLoader(vfs, { cwd, workspace,
-   *   transformSource })`; the Node-only harness injects workspace esbuild to
-   *   strip types / lower JSX before the AST ESM rewrite. Product esbuild
-   *   activation is proved separately through the browser registry adapter.
    * - `'sqlite'` — opt-in `node:sqlite` registration mode (ADR-0065). Like
    *   `'http'` for `@riftydev/net`'s `node:http`, the rifty side imports
    *   `@riftydev/net/sqlite/register-builtins` so `require('node:sqlite')` resolves
@@ -145,7 +139,6 @@ export interface ParityCase {
     | 'cjs'
     | 'esm'
     | 'http'
-    | 'ts-esm'
     | 'sqlite'
     | 'worker-env'
     | 'child-worker'

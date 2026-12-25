@@ -1,2 +1,0 @@
-- Terminal npm: `npm uninstall <pkg>…` (also `rm`, `remove`, `un`, `r`, `unlink`) takes packages out of `package.json` and `node_modules`, with what only they needed and their commands, as npm 11 does. `package-lock.json` is what npm writes.
-- Terminal npm: `npm install <pkg>` and `npm uninstall <pkg>` keep the indent and line ends of `package.json` and sort its dependency sections, as npm does.

@@ -41,7 +41,7 @@ Rejected:
 - Pids are 8 to 10 digits; `ps` widens its columns.
 - The guarantee needs fewer than 10 process starts a second on average over a session, and a clock
   that is not set back past an earlier session. The range repeats after 6.8 years.
-- A stopped run still ends without its `SIGINT` listener: `backlog/terminal/catchable-sigint-in-terminal`.
+- A terminal's Ctrl-C, a stop and a closed tab use the same delivery: ADR-0651.
 
 ## Amendments
 
@@ -50,4 +50,5 @@ Rejected:
   (ADR-0666), or that realm's own without COI. Its `'exit'` comes at once, its `'close'` with its last
   child's output, and its record stays till then, so what ends the tree still finds them.
   `tree-kill` signals `sh` before its children's listeners end, or before the children themselves. A
-  node process still ends its descendants: theirs end with its Worker.
+  node process still ends its descendants: theirs end with its Worker (of a terminal's signal it
+  waits for those that listen: ADR-0651).

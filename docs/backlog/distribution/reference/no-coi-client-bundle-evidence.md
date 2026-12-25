@@ -59,8 +59,7 @@ esbuild rt:  no-coi-toolchain-worker.ts → workbench/workers/workbench-runtime-
 uses: `requiresTypeScriptEvalContext` (loader.ts:462, called from
 `runNodeEvalScript` :754), `nodeEvalConstBindingMarker` (:311, error path),
 `tsconfig-paths.ts` (opt-in `autoDiscoverTsconfigPaths`, default off).
-`.ts` execution never uses it: `transformSource` hook is host-injected
-(ADR-0052) and the no-COI worker injects none.
+`.ts` execution never uses it: amaro strips the types (ADR-0680).
 
 ## io dist retention
 

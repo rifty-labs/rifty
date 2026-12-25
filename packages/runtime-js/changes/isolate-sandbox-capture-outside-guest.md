@@ -1,1 +1,0 @@
-- Hardening: `fs-path-like.ts` enforces `typeof str === 'string'` at filesystem ingress (preserving `node:url.fileURLToPath` Node 24 parity), and `fs` read/stream/resize/blob paths use load-time TypedArray primordials without aliasing store bytes (ADR-0626).

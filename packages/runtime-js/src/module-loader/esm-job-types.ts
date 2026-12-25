@@ -1,19 +1,8 @@
 import type { TransformResult } from './esm-ast.ts';
+import type { ImportAttributes } from './module-hooks.ts';
 import type { NamespaceBox } from './namespace-box.ts';
 import type { ModuleRecord, ModuleRegistry } from './registry.ts';
 import type { ResolvedModule, Resolver } from './resolver.ts';
-import type { SourceMapRegistry } from './source-maps.ts';
-
-/**
- * Per-file TS/TSX/JSX transform executed before the ESM AST rewrite. The
- * request shape is the public injection contract (ADR-0052/0316).
- */
-export type TransformSourceHook = (req: {
-  readonly source: string;
-  readonly id: string;
-  readonly loader: 'ts' | 'tsx' | 'jsx';
-  readonly workspace: string;
-}) => Promise<string>;
 
 export interface PreparedEsmTransform {
   readonly transformed: TransformResult;
@@ -31,10 +20,20 @@ export interface EsmLoaderDeps {
   staticImportNames(resolved: ResolvedModule): ReadonlySet<string> | null;
   primeSyncImport(resolved: ResolvedModule): Record<string, unknown>;
   loadSyncForImport(resolved: ResolvedModule): Record<string, unknown>;
-  resolve(specifier: string, fromFile: string, esm: boolean): ResolvedModule;
-  readonly workspace: string;
-  readonly sourceMaps?: SourceMapRegistry;
-  readonly transformSource?: TransformSourceHook;
+  resolve(
+    specifier: string,
+    fromFile: string,
+    esm: boolean,
+    importer?: ResolvedModule,
+    attributes?: ImportAttributes,
+  ): ResolvedModule;
+  /** `module.registerHooks()`: absent where no hooks can be registered. */
+  readonly hooks?: {
+    readonly active: boolean;
+    staticAttributes(source: string): ReadonlyMap<string, ImportAttributes>;
+    /** The module's own `resolve`. */
+    resolveUrl(specifier: string, importer: ResolvedModule, parent: unknown): string;
+  };
   readonly prepareEsmTransform: (source: string, id: string) => PreparedEsmTransform;
 }
 
@@ -43,7 +42,7 @@ export interface EsmEvaluationIterator {
 }
 
 export type EsmFactory = (
-  importer: (s: unknown) => Promise<Record<string, unknown>>,
+  importer: (s: unknown, options?: unknown) => Promise<Record<string, unknown>>,
   importStatic: (s: string) => Record<string, unknown>,
   slots: Record<string, unknown>,
   resolveStatic: (s: string) => Record<string, unknown>,
@@ -145,8 +144,5 @@ export interface SyncGraph {
   readonly visiting: Set<EsmJob>;
 }
 
-// V8's `new Function` wrapper puts the guest body four lines below its frame.
-// TODO(backlog: runtime-js/worker-stack-remap-error-overlay)
-export const ESM_STACK_LINE_OFFSET = 4;
 export const UNINITIALIZED_EXPORT = Symbol('rifty.esm.uninitialized-export');
 export const AMBIGUOUS_EXPORT = Symbol('rifty.esm.ambiguous-export');

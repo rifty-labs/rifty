@@ -5,22 +5,12 @@
  */
 import { GitIndexManager } from 'isomorphic-git/managers';
 import { FileSystem } from 'isomorphic-git/models';
+import { UnmergedPathsError } from './errors.ts';
 import type { GitFs } from './fs-adapter.ts';
-import { pathspecMatch } from './pathspec.ts';
-import { type Change, type Stat, changedPaths, gitdirOf, parentsOf, same } from './switch-tree.ts';
-
-// Of no file: status compares the content.
-const NO_FILE = {
-  ctimeSeconds: 0,
-  ctimeNanoseconds: 0,
-  mtimeSeconds: 0,
-  mtimeNanoseconds: 0,
-  dev: 0,
-  ino: 0,
-  uid: 0,
-  gid: 0,
-  size: 0,
-};
+import { named, pathspecMatch } from './pathspec.ts';
+import { gitdirOf } from './repo-config.ts';
+import { type Change, type Stat, changedPaths, same } from './switch-tree.ts';
+import { NO_FILE, parentsOf } from './worktree-entry.ts';
 
 /** The commit's files the caller wrote, each as it was right after. */
 export type Written = Map<string, Stat>;
@@ -30,6 +20,8 @@ interface Selection {
   readonly pathspecs?: readonly string[];
   /** Hears of a pathspec that names nothing before anything is written, and may throw. */
   readonly noMatch?: ((pathspec: string) => void) | undefined;
+  /** What the commit does not have stays. */
+  readonly overlay?: boolean;
   /** Status need not read these. */
   readonly written?: Written | undefined;
 }
@@ -44,11 +36,21 @@ export async function unmergedPaths(fs: GitFs, dir: string): Promise<string[]> {
   return paths;
 }
 
+/** The index has none of `paths` as conflict stages. */
+export async function assertMerged(
+  { fs, dir }: { readonly fs: GitFs; readonly dir: string },
+  paths: readonly string[],
+): Promise<void> {
+  const unmerged = new Set(await unmergedPaths(fs, dir));
+  const barred = paths.filter((path) => unmerged.has(path));
+  if (barred.length > 0) throw new UnmergedPathsError(barred);
+}
+
 /** `ref`: none on an unborn branch. */
 export async function resetIndex(
   { fs, dir }: { readonly fs: GitFs; readonly dir: string },
   ref: string | undefined,
-  { pathspecs, noMatch, written }: Selection = {},
+  { pathspecs, noMatch, overlay, written }: Selection = {},
 ): Promise<void> {
   const cache = {};
   const target: Map<string, Change> =
@@ -58,10 +60,14 @@ export async function resetIndex(
     const staged = new Map(index.entries.map((entry) => [entry.path, entry]));
     for (const path of index.unmergedPaths) staged.delete(path);
     const known = [...new Set([...target.keys(), ...staged.keys(), ...index.unmergedPaths])];
+    const matches = (filepath: string, spec: string): boolean =>
+      [staged.get(filepath), target.get(filepath)?.to].some((entry) =>
+        pathspecMatch(named({ filepath, mode: entry?.mode ?? 0 }), spec),
+      );
     for (const spec of pathspecs ?? [])
-      if (!known.some((path) => pathspecMatch(path, spec))) noMatch?.(spec);
+      if (!known.some((path) => matches(path, spec))) noMatch?.(spec);
     const selected = (path: string): boolean =>
-      pathspecs?.some((spec) => pathspecMatch(path, spec)) ?? true;
+      pathspecs?.some((spec) => matches(path, spec)) ?? true;
     const write = [...target].flatMap(([path, { to }]) =>
       to && selected(path) && (written?.has(path) || !same(staged.get(path), to))
         ? [{ path, ...to }]
@@ -70,7 +76,7 @@ export async function resetIndex(
     const placed = new Set(write.map(({ path }) => path));
     const above = new Set([...placed].flatMap(parentsOf));
     for (const path of known) {
-      const gone = selected(path) && !target.has(path);
+      const gone = !overlay && selected(path) && !target.has(path);
       // A file and a directory do not share a name.
       const barred = above.has(path) || parentsOf(path).some((parent) => placed.has(parent));
       if (gone || barred || placed.has(path)) index.delete({ filepath: path });

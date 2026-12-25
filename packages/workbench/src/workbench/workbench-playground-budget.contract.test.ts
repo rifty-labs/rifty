@@ -5,9 +5,11 @@ import {
   clearKernelDispatcher,
   getKernelDispatcher,
 } from '@riftydev/kernel';
+import { KERNEL_LAST_WORKER_END_KEY, noteWorkerEnd } from '@riftydev/kernel/internal';
 import { ESM_STORE_GET, ESM_STORE_PUT } from '@riftydev/runtime-js/internal';
 import { syncMirror } from '@riftydev/vfs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { OWNER_END_AFTER_WORKER_MS } from '../workers/owner-end.ts';
 import { runWorkbenchOwner } from '../workers/workbench-owner-runtime.ts';
 import type {
   PageToPlaygroundOwnerMessage,
@@ -115,6 +117,7 @@ function watch<T>(promise: Promise<T>) {
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup();
+  Reflect.deleteProperty(globalThis, KERNEL_LAST_WORKER_END_KEY);
   clearKernelDispatcher();
   vi.useRealTimers();
 });
@@ -548,4 +551,15 @@ describe('public Playground request budget with real owner composition', () => {
     await h.worker.release();
     expect(outcome.error).toBe(failure);
   });
+});
+
+// ADR-0548: the real owner's end, on the host clock, outlives a Worker its realm just ended.
+it('the owner ends no sooner than OWNER_END_AFTER_WORKER_MS after its realm last ended a Worker', async () => {
+  const { worker, raw } = await boot();
+  // Before the note: the end it waits from is no earlier.
+  const before = performance.now();
+  noteWorkerEnd();
+  raw.close();
+  await worker.lifetime;
+  expect(performance.now() - before).toBeGreaterThanOrEqual(OWNER_END_AFTER_WORKER_MS);
 });

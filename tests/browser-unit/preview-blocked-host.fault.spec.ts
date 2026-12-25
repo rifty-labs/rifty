@@ -12,8 +12,8 @@
  *  1. Disallowed Host (`blocked.example:<port>`, injected on BroadcastChannel
  *     before `project.run().ready` because `synthesizePreviewUrl` always uses
  *     `localhost:<port>` and Browser Fetch forbids custom `Host`) -> `run.ready`
- *     resolves, and Playwright captures the real iframe navigation HTTP 403
- *     response with exact raw `Uint8Array` body bytes matching the Node oracle.
+ *     resolves; the SW fetch's raw bytes and the real iframe navigation's 403
+ *     (status, headers, decoded body) match the Node oracle.
  *  2. Allowed Host (`localhost:<port>`) -> 200 OK HTML document in iframe
  *     (accounting for ADR-0189 WebSocket bridge `<script>` injection in HTML).
  *  3. Natural (zero-injection) cross-realm loopback `http.request` with
@@ -24,7 +24,13 @@
  *
  * Test 2 (zero BroadcastChannel patching): a guest Node HTTP server answering
  * 404, 500, and unmarked/guest-spoofed 503 on `/` resolves `project.run().ready`,
- * transitions warmup to `live`, and delivers exact raw bytes to the iframe.
+ * transitions warmup to `live`, and the iframe navigation carries the guest's
+ * status, `x-rifty-preview-error` and body text.
+ *
+ * Navigation bodies come from CDP `Network.getResponseBody`, which hands text
+ * documents over decoded: BOM removal or charset transcoding can hide byte
+ * differences there. Wire bytes: test 1's SW fetch `arrayBuffer()` and loopback
+ * `rawBytes`.
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
@@ -33,7 +39,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { gunzipSync } from 'node:zlib';
-import { expect, test } from '@playwright/test';
+import { type Page, type Response as PlaywrightResponse, expect, test } from '@playwright/test';
 import { registryLockFile } from '../registry-locks/locks.ts';
 import { closeOwner, gotoHarness, sealedWorkbenchFixtureUrl } from './fixtures.ts';
 
@@ -51,7 +57,12 @@ interface CapturedNavigationResponse {
   readonly status: number;
   readonly statusText: string;
   readonly headers: Readonly<Record<string, string>>;
-  readonly bodyBytes: Uint8Array;
+  /** UTF-8 of the body text Chromium decoded, not wire bytes. */
+  readonly decodedBody: Uint8Array;
+}
+
+interface NavigationCaptureWindow {
+  __riftyNavigationCaptured(href: string): Promise<void>;
 }
 
 interface SnapshotFile {
@@ -88,6 +99,73 @@ async function freeLocalPort(): Promise<number> {
     if (bound) return candidate;
   }
   throw new Error('Could not find a free local port below 32768 for Node Vite oracle');
+}
+
+/** Counted from the page's ask, after commit; these documents load within ms of it. */
+const NAVIGATION_SETTLE_MS = 10_000;
+
+/**
+ * Real Chromium navigation responses of `/preview/` frames. A frame removed after commit and
+ * before its document finished loading gets neither `loadingFinished` nor `loadingFailed`,
+ * so `response.body()` never settles: the page awaits `window.__riftyNavigationCaptured(href)`
+ * before it reads or removes a frame that committed `href`; it returns once the body ended and
+ * the frame's document loaded, and a body or load that never ends reds here, naming the port.
+ */
+async function captureNavigationResponses(page: Page): Promise<CapturedNavigationResponse[]> {
+  const captured: CapturedNavigationResponse[] = [];
+  const responses = new Map<string, PlaywrightResponse>();
+  const arrivals = new Map<string, () => void>();
+  page.on('response', (resp) => {
+    if (!resp.request().isNavigationRequest() || !resp.url().includes('/preview/')) return;
+    responses.set(resp.url(), resp);
+    arrivals.get(resp.url())?.();
+  });
+  await page.exposeFunction('__riftyNavigationCaptured', async (href: string) => {
+    const port = /\/preview\/(\d+)\//.exec(href)?.[1] ?? '?';
+    let resp = responses.get(href);
+    let loading = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        const ms = String(NAVIGATION_SETTLE_MS);
+        const nav = `navigation response ${String(resp?.status())} for ${href}`;
+        reject(
+          new Error(
+            resp === undefined
+              ? `preview port ${port}: no navigation response for ${href} within ${ms} ms`
+              : loading
+                ? `preview port ${port}: ${nav}: body ended, the document did not load within ${ms} ms`
+                : `preview port ${port}: ${nav} arrived, its body did not end within ${ms} ms`,
+          ),
+        );
+      }, NAVIGATION_SETTLE_MS);
+    });
+    try {
+      resp ??= await Promise.race([
+        new Promise<PlaywrightResponse>((arrived) => {
+          arrivals.set(href, () => arrived(responses.get(href)!));
+        }),
+        deadline,
+      ]);
+      const [headers, body] = await Promise.race([
+        Promise.all([resp.allHeaders(), resp.body()]),
+        deadline,
+      ]);
+      captured.push({
+        url: resp.url(),
+        status: resp.status(),
+        statusText: resp.statusText(),
+        headers,
+        decodedBody: new Uint8Array(body),
+      });
+      loading = true;
+      await Promise.race([resp.frame().waitForLoadState('load', { timeout: 0 }), deadline]);
+    } finally {
+      clearTimeout(timer);
+      arrivals.delete(href);
+    }
+  });
+  return captured;
 }
 
 function sendNodeHttp(port: number, hostHeader: string): Promise<OracleReply> {
@@ -187,27 +265,9 @@ test('[fault: false-fallback] real Vite without allowedHosts relays 403 Blocked 
   expect(oracle.blocked.statusMessage).toBe('Forbidden');
   expect(oracle.blocked.body).toContain('Blocked request');
 
+  // Actual Chromium iframe navigation responses (status, headers, decoded body).
+  const capturedNavs = await captureNavigationResponses(page);
   await gotoHarness(page);
-
-  // Capture actual Chromium iframe navigation responses (status, headers, exact raw bytes).
-  const capturedNavs: CapturedNavigationResponse[] = [];
-  const pendingNavCaptures: Promise<void>[] = [];
-  page.on('response', (resp) => {
-    if (!resp.request().isNavigationRequest() || !resp.url().includes('/preview/')) return;
-    pendingNavCaptures.push(
-      (async () => {
-        const headers = await resp.allHeaders();
-        const buf = await resp.body();
-        capturedNavs.push({
-          url: resp.url(),
-          status: resp.status(),
-          statusText: resp.statusText(),
-          headers,
-          bodyBytes: new Uint8Array(buf),
-        });
-      })(),
-    );
-  });
 
   const workspacePath = process.cwd().replaceAll('\\', '/');
   const observed = await page.evaluate(
@@ -330,6 +390,10 @@ test('[fault: false-fallback] real Vite without allowedHosts relays 403 Blocked 
           }
         };
 
+        // Node holds the navigation's body and sees its load before the frame goes.
+        const frameSettled = (href: string) =>
+          (window as unknown as NavigationCaptureWindow).__riftyNavigationCaptured(href);
+
         const runWarmupIntoIframe = async (
           url: string,
           warmupTimeoutMs: number,
@@ -379,12 +443,14 @@ test('[fault: false-fallback] real Vite without allowedHosts relays 403 Blocked 
                 commitIntervalMs: 50,
               },
             );
+            const href = frame?.contentWindow?.location.href ?? null;
+            if (href?.includes(url)) await frameSettled(href);
             return {
               phase,
               probes,
               completed503,
               observed503Markers,
-              href: frame?.contentWindow?.location.href ?? null,
+              href,
               heading: frame?.contentDocument?.querySelector('h1')?.textContent ?? null,
               text: frame?.contentDocument?.body?.textContent ?? null,
             };
@@ -462,14 +528,13 @@ test('[fault: false-fallback] real Vite without allowedHosts relays 403 Blocked 
     },
   );
 
-  await Promise.all(pendingNavCaptures);
-
   // Proven per-SW-activation random nonce is negotiated and non-empty.
   expect(typeof observed.swToken).toBe('string');
   expect(observed.swToken!.length).toBeGreaterThan(8);
   expect(observed.swToken).not.toBe('sw');
 
-  // Disallowed Host (403) verbatim parity on the ACTUAL Playwright-captured iframe navigation response.
+  // Disallowed Host (403) parity (status, headers, decoded body) on the ACTUAL Playwright-captured
+  // iframe navigation response.
   const blockedNav = capturedNavs.find(
     (nav) => nav.url.endsWith(observed.previewUrl) && !nav.url.includes('__rifty_allowed_host=1'),
   );
@@ -478,7 +543,7 @@ test('[fault: false-fallback] real Vite without allowedHosts relays 403 Blocked 
   expect(blockedNav!.headers['content-type']).toBe(oracle.blocked.contentType);
   expect(blockedNav!.headers.vary).toBe(oracle.blocked.vary);
   expect(blockedNav!.headers['x-rifty-preview-error']).toBeUndefined();
-  expect(Buffer.from(blockedNav!.bodyBytes).equals(Buffer.from(oracle.blocked.rawBytes))).toBe(
+  expect(Buffer.from(blockedNav!.decodedBody).equals(Buffer.from(oracle.blocked.rawBytes))).toBe(
     true,
   );
 
@@ -541,26 +606,8 @@ test('[fault: false-fallback] natural (zero-injection) guest HTTP 404, 500, and 
   page,
 }) => {
   test.setTimeout(120_000);
+  const capturedNavs = await captureNavigationResponses(page);
   await gotoHarness(page);
-
-  const capturedNavs: CapturedNavigationResponse[] = [];
-  const pendingNavCaptures: Promise<void>[] = [];
-  page.on('response', (resp) => {
-    if (!resp.request().isNavigationRequest() || !resp.url().includes('/preview/')) return;
-    pendingNavCaptures.push(
-      (async () => {
-        const headers = await resp.allHeaders();
-        const buf = await resp.body();
-        capturedNavs.push({
-          url: resp.url(),
-          status: resp.status(),
-          statusText: resp.statusText(),
-          headers,
-          bodyBytes: new Uint8Array(buf),
-        });
-      })(),
-    );
-  });
 
   const cases = [
     {
@@ -600,6 +647,10 @@ test('[fault: false-fallback] natural (zero-injection) guest HTTP 404, 500, and 
         )) as {
           runPreviewFrameWarmup(url: string, host: unknown, cfg?: unknown): Promise<string>;
         };
+
+        // Node holds the navigation's body and sees its load before the frame goes.
+        const frameSettled = (href: string) =>
+          (window as unknown as NavigationCaptureWindow).__riftyNavigationCaptured(href);
 
         const out: Array<{
           readonly port: number;
@@ -675,6 +726,8 @@ test('[fault: false-fallback] natural (zero-injection) guest HTTP 404, 500, and 
                   commitIntervalMs: 50,
                 },
               );
+              const href = frame?.contentWindow?.location.href;
+              if (href?.includes(handle.url)) await frameSettled(href);
               out.push({
                 port: c.port,
                 readyUrl: handle.url,
@@ -698,24 +751,23 @@ test('[fault: false-fallback] natural (zero-injection) guest HTTP 404, 500, and 
       },
     );
 
-    await Promise.all(pendingNavCaptures);
-
     for (let i = 0; i < cases.length; i += 1) {
       const c = cases[i]!;
       const r = results[i]!;
-      expect(r.readyUrl).toBe(`/preview/${String(c.port)}/`);
-      expect(r.phase).toBe('live');
-      expect(r.probes).toBe(1);
-      expect(r.iframeText).toBe(c.body);
+      const at = `port ${String(c.port)}`;
+      expect(r.readyUrl, at).toBe(`/preview/${String(c.port)}/`);
+      expect(r.phase, at).toBe('live');
+      expect(r.probes, at).toBe(1);
+      expect(r.iframeText, at).toBe(c.body);
 
       const nav = capturedNavs.find((n) => n.url.endsWith(`/preview/${String(c.port)}/`));
-      expect(nav, `missing iframe nav for port ${String(c.port)}`).toBeDefined();
-      expect(nav!.status).toBe(c.status);
-      expect(Buffer.from(nav!.bodyBytes).equals(Buffer.from(c.body, 'utf8'))).toBe(true);
+      expect(nav, `missing iframe nav for ${at}`).toBeDefined();
+      expect(nav!.status, at).toBe(c.status);
+      expect(Buffer.from(nav!.decodedBody).equals(Buffer.from(c.body, 'utf8')), at).toBe(true);
       if (c.status === 503) {
-        expect(nav!.headers['x-rifty-preview-error']).toBe('bridge');
+        expect(nav!.headers['x-rifty-preview-error'], at).toBe('bridge');
       } else {
-        expect(nav!.headers['x-rifty-preview-error']).toBeUndefined();
+        expect(nav!.headers['x-rifty-preview-error'], at).toBeUndefined();
       }
     }
   } finally {

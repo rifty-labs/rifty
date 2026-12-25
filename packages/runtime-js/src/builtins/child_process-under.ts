@@ -23,32 +23,50 @@ export function spawnUnder(
   argv: readonly string[],
   stdio: ChildCommandStdio,
   terminal: ChildTerminal | undefined,
+  /** It is a host program too: it reads the parent's stdin itself, in any realm. */
+  program: boolean,
   spawn: (file: string, argv: string[], options: SpawnOptions) => ChildProcess,
 ): Promise<ChildCommandExit> {
   // A same-realm child (no Worker route) has no on-demand inherited read (compat ❌): the program
   // copies its stdin into the child's pipe (declared).
-  const copied = stdio.stdin && !nodeWorkerRouteAvailable() && !isSandboxToolchainRealm();
+  const copied =
+    stdio.stdin && !program && !nodeWorkerRouteAvailable() && !isSandboxToolchainRealm();
   // Its stdio is the program's: on the terminal when the program's is (ADR-0619).
-  const child = withChildParent(
-    ppid,
-    () =>
-      spawn(file, [...argv], {
-        cwd: stdio.cwd,
-        env: { ...stdio.env },
-        stdio: [copied ? 'pipe' : stdio.stdin ? 'inherit' : 'ignore', 'pipe', 'pipe'],
-      }),
-    terminal,
-    stdio.stdin,
-  );
+  let child: ChildProcess;
+  try {
+    child = withChildParent(
+      ppid,
+      () =>
+        spawn(file, [...argv], {
+          cwd: stdio.cwd,
+          env: { ...stdio.env },
+          stdio: [copied ? 'pipe' : stdio.stdin ? 'inherit' : 'ignore', 'pipe', 'pipe'],
+        }),
+      terminal,
+      stdio.stdin,
+    );
+  } catch (error) {
+    if ((error as { code?: unknown } | null)?.code !== 'ESRCH') throw error;
+    // The program died of a signal whose word is still on its way here: it goes no further.
+    return new Promise((resolve) => {
+      const end = (): void => resolve({ code: 1, signal: null });
+      if (stdio.signal?.aborted === false)
+        stdio.signal.addEventListener('abort', end, { once: true });
+      else end();
+    });
+  }
   releaseOwnerLoop(child);
   if (copied) copyStdin(stdio.stdin as ChildCommandStdinReader, child);
   return new Promise((resolve) => {
     const kill = (): void => {
-      // The program died of a signal: its child is an orphan, not killed with it.
-      if (!globalProcessManager.isDying(ppid)) child.kill('SIGTERM');
+      // The program died of a signal: its child is no part of that. It may have it too, and handle it.
+      if (!globalProcessManager.signals.isDying(ppid)) child.kill('SIGTERM');
     };
     stdio.signal?.addEventListener('abort', kill, { once: true });
     if (stdio.signal?.aborted === true) kill();
+    const leave = stdio.foreground?.join((signal) => {
+      if (child.pid !== undefined) globalProcessManager.signal(child.pid, signal, true);
+    });
     child.stdout.on('data', (chunk) => stdio.stdout.write(chunk as Uint8Array));
     child.stderr.on('data', (chunk) => stdio.stderr.write(chunk as Uint8Array));
     let failed = false;
@@ -58,6 +76,7 @@ export function spawnUnder(
     });
     child.once('close', (...[code, signal]: unknown[]) => {
       stdio.signal?.removeEventListener('abort', kill);
+      leave?.(typeof signal === 'string' ? signal : null);
       resolve(
         typeof signal === 'string'
           ? { code: null, signal }

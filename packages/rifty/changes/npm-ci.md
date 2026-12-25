@@ -1,1 +1,0 @@
-- `npm ci` in project commands and from programs, as `npm install`; it leaves `package-lock.json` as it is.

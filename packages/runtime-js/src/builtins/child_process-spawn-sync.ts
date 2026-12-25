@@ -13,6 +13,7 @@ import {
   unpooledConcat,
 } from '@riftydev/io';
 import { getKernelWorkerUrl, isSabIpcSupported, readKernelSyncApi } from '@riftydev/kernel';
+import { assertGuestAlive } from '@riftydev/kernel/internal';
 import { buildChildExecutionPlan } from '../internal/node-entry-path.ts';
 import { invalidArgType, invalidArgTypeMessage } from '../internal/node-received.ts';
 import { FS_RPC_CHUNK } from '../ipc/fs-rpc-protocol.ts';
@@ -173,6 +174,7 @@ function runSync(
   args: readonly string[],
   options: Normalized<SpawnSyncOptions>,
 ): SpawnSyncResult {
+  assertGuestAlive();
   // Backlog runtime-js/child-process-spawn-argv0.
   if (options.argv0 != null) throw new NotImplementedError(`child_process.${feature}.argv0`);
   const { timeout, encoding, cwd: named } = options;

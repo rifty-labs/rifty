@@ -1,5 +1,133 @@
 # Changelog
 
+- `node app.ts` runs in the terminal. New asset `amaro.wasm` beside the worker chunks (1 MB gzipped): serve it with them, as `zlib.wasm`; the first `.ts` file a program runs reads it.
+- No-COI project commands: Stop is Node's SIGINT default action, `exit()` beside a listening server reports its status, and files survive the Worker's replacement.
+- No-COI: after a `runBin` that exited, the page's `runtime.eval` starts servers, requests and ticks again.
+- No-COI project commands: a server the page opened with `runtime.eval` no longer holds every command open, and a command that ends closes only its own ports.
+- The Workbench owner stays 250 ms after a Worker it ended before its own end, so `workbench.close()` over a live run (alone or after `project.close()`) no longer leaves the owner thread until reload. Cost: `workbench.close()` over a live run takes ~250 ms longer.
+- Workbench and no-COI SDK guests' descriptors are files their owner holds: they survive a rename, an unlink and a replacement by any process, and close when the process exits or is killed (what a command left open in the no-COI SDK's own realm stays open, as before). A read-only package's file opened by a guest refuses changes with `EROFS`.
+- A project’s programs go on while `npm install` runs, as beside npm: files are written, timers fire, servers answer, processes start. As before, a program that writes to that directory’s `package.json`, `package-lock.json` or `node_modules` (`node_modules/.vite` and `.cache` too) stands still until the install ends; now it stands alone.
+- An archive imported while an install runs its packages’ scripts no longer stops both.
+- A page’s save followed at once by a program’s write no longer ends the project with “Project VFS journal ended at …”.
+- Without cross-origin isolation, a program that ends closes its path sockets; the next one in the same command finds a stale entry, as in Node.
+- No-COI: an async `fs` call made after a program began to exit (a promise job of its `'exit'` listener, or one queued behind `process.exit()`) no longer runs at the end of the next program, where its relative path overwrote or deleted that program's file. It is dropped with the program that made it.
+- A sh file's Worker runs the whole shell language and its programs on the process's own stdio; `exec node --option file` and `exec node` with a program on stdin run (were `child_process.sh.exec-node-option`, `child_process.sh.exec`).
+- No-COI: a child process with a listening server stays up until the server closes or a signal ends it, and answers the project's other processes on its port, as in Node; a server in a project command's own process answers its children. `concurrently "node server.js" "node client.js"` works. The page still has a preview only of the port `startBin` returns.
+- No-COI `runBin`: a listening server holds the bin until it closes, and a bin that exits with its server open frees the port. One that exits with a request open replaces the Worker, as a lost `process` slot does: `runtime.eval` state is lost, and the run takes about 2.5 s in the dev build.
+- A no-COI project command that calls `process.exit(n)` beside a live child process ends with status n, as in Node, and keeps its Worker; it was `failed` with no status.
+- No-COI: what an `'exit'` listener queues also runs before a command's child process and a `startBin` that has not listened yet end, as in Node.
+- `npx tsc` and `tsc` in npm scripts of a TypeScript `^7.1.2` project work with the built-in and the original npm, with and without COI (ADR-0614 §TypeScript 7).
+- Without COI, files, directories and links keep their times when the Worker is replaced (after `npx` of the original npm, for one): `tsc -b` no longer rebuilds an unchanged project.
+- Without COI, a program started from the built-in npm's `node_modules/.bin` file is found as the package's own for load-time twins.
+- A server in a `worker_threads` thread answers its main thread and other processes; it was `ECONNREFUSED`. (ADR-0671)
+- The port of a `node-server` project answers other processes and threads as the entry listens, not once the entry has run to its end; a server that takes that port over no longer gets a request twice.
+- `node:vm` contexts run on the `host` engine by default; `quickjs.wasm` is read only by a program with `__RIFTY_VM_ENGINE=quickjs`. `checkSandboxSupport`: `nonCoiVmEngine: 'host'`, was `'rewrite'`, which throws.
+- `npm install`: a signal while packages' scripts run ends it as npm (COI). A program's npm lets the scripts end; `kill %1` of `npm install … &` ends the script. Then the install is undone, npm reports the signal and exits with 1. A second signal ends npm at once.
+### Fixed
+
+- Source Control: `discard` of a path refuses when it would delete an untracked or ignored file that stands in the way. Such a file is in no commit.
+- Persisted projects commit installs in far fewer OPFS replica batches (ADR-0643); a terminal command's end admits what it wrote at once, so back at the prompt its writes are in the commit in flight or queued right behind it. README §Persistence policy states the window: without a barrier OPFS commits are spaced 100 ms apart, so a write that follows the last admission by less than 100 ms is admitted when 100 ms have passed since that admission, on the owner's timer, or when the commit then running lands if later.
+- Ctrl-C in a terminal runs the program's `process.on('SIGINT')` listener, for the program and its child processes, and the program decides how it ends: Express and Nest close, Vite removes its lock, `&& next` runs after exit 0. With no listener: status 130. A second Ctrl-C is delivered again; `Ctrl-\` (SIGQUIT) ends a stuck program (ADR-0651).
+- `ProjectTerminalRun.stop()` is SIGTERM and a closed terminal SIGHUP, both with a listener's two seconds before the hard end. New: `ProjectTerminalRun.signal()` and `ProjectRun.signal()`.
+- Ctrl-C or `Ctrl-\` while `npm install` runs a package's script ends the script: npm reports it (`signal SIGINT`), puts `node_modules` back, exits 1, and the rest of the line runs, as with npm 11.
+### Fixed
+
+- `npm run <script>` prints npm's banner before each step: a blank line, `> <name>@<version> <event>`, `> <command>`, a blank line; with `--json` on stderr.
+- New asset `vm-engine.js` (11 KB gzipped) beside the worker chunks: serve it with them, as `zlib.wasm`. A program's first `node:vm` context on the `host` engine reads it.
+### Fixed
+
+- A commit from the source control panel takes `GIT_AUTHOR_DATE` with a zone, in ISO 8601 or RFC 2822; before, such a date silently became the current time.
+- The author and the date of a commit from the source control panel are read at the commit, not when the project opens: a changed `user.name` counts at once.
+- `npm ci` in the terminal and from programs: npm 11.21.3's checks, a clean `node_modules`, scripts, and an untouched `package-lock.json`.
+- A package's install script is a descendant of the npm a program started (`ps`, `process.ppid`), with COI.
+- `npmImageMode: 'fallback'`: rifty's npm keeps installing and running scripts, and the original npm 11.21.3 answers the commands it does not have (`ls`, `view`, `outdated`, `config`, `pkg`, `npm run` with no name, `npm create` …). The first of them downloads the image. Commands that change the tree behind rifty's record (`update`, `dedupe`, `prune`, `rebuild`, `link`, `audit fix`) are refused by name.
+- Programs find `npm`: `exec('npm run build')`, `spawn('npm', …)`, `npm_execpath`, with COI also `execSync('npm …')` and the process of a server project's `npm run dev`. Before, ENOENT.
+- `npm install` gives npm's tree and lock (ADR-0665, see `@riftydev/npm-client`). A project saved with a lock of an earlier rifty opens; restoring its packages and `npm install` ask to delete `package-lock.json`.
+- `npm install <name>@<no such version>` says what npm says: `No matching version found for …`.
+- An open with a changed `package.json`, and the first `npm install` after it, keep the dot entries of `node_modules` (`.cache`, `.prisma`), as npm does. They went with the old tree.
+- `--legacy-peer-deps`, `--strict-peer-deps` and `--force`, from the command line, `npm_config_*` or the project's `.npmrc`, place peers as npm does.
+- `npm install` and `npm uninstall` started by a program install in its directory: `exec`, `execFile`, `spawn`, `sh -c`, `npm_execpath`, with output on the way and signals as npm’s. `npx create-…` packages can install what they make.
+- npm install and uninstall take `--prefix` anywhere, also as `-C`, and make its directory. A `package.json` they make holds the dependencies alone, as npm’s: no `rifty-project` name.
+- npm install takes `--no-progress`, `--prefer-offline`, `--force` and `--cpu=wasm32`.
+- `npm config get registry` and the other original npm commands take the registry of the project’s `.npmrc` before the connected one.
+- `npm install` runs install scripts of packages and of the project (`prepare` too) in npm’s order and environment; a failed script gives npm’s report and exit code, and that of a required package leaves the project as it was.
+- `allowScripts` in package.json: `false` keeps a package’s scripts from running; npm’s warning names the packages nobody has decided on.
+- `npm run` gives scripts npm’s whole environment: `npm_lifecycle_*`, `npm_package_*`, `npm_config_*`, `INIT_CWD`, `node_modules/.bin` of every directory above.
+- Without COI `fs.rmSync` and `fs.renameSync` of a directory with an installed project no longer fail with `EPERM`.
+- `ignore-scripts` and `registry` in `.npmrc` and `npm_config_*` are read as npm reads them: comments, quotes, `${VAR}`, repeated keys, values npm drops as invalid.
+- Terminal jobs are processes: `ps` lists them, `$!` is their pid, and `kill <pid>` from any terminal reaches them, another terminal's programs and a dev server started by `project.run()`, whose `exited` then settles.
+- `kill <pid>` in a command that a program waits for (`execSync('kill ' + child.pid)`) reaches the terminal's processes.
+- **Behaviour change:** a run's `exited` names any signal that ended its program: `{ code: null, signal: 'SIGKILL' }`, where it was `{ code: 137, signal: null }`.
+- `terminal.run('', { stdinIsTTY: true })` is Enter at the prompt: the shell tells of the jobs that ended. Without `stdinIsTTY` an empty line is a `TypeError`, as before.
+- The process of a node-server template has one `createRequire`, the loader's; its own copy ignored the options of `resolve`.
+### Changed
+
+- The bundled `isomorphic-git` is 1.45.16. 1.38.5 held a fragment under LGPL-3.0-or-later (`@zenfs/core/path`), in the packages since 0.7.0.
+- A server the program `unref()`ed no longer keeps its process running; `ref()` restores it.
+- A server a `worker_threads` thread listens on keeps the thread, as Node's, until it closes or is `unref()`ed.
+- No-COI project commands and `runBin`: what an `'exit'` listener queues at a natural exit (a promise job, the rest of an `async` listener, a tick once a guest deleted `process._exiting`) runs before the command ends, as in Node: its output, its files and its `process.exitCode` are the command's. Before, it was dropped, or a tick printed or not by timing.
+### Fixed
+
+- `dist/THIRD_PARTY_NOTICES.md` has every license text of the Node code in the package: Ada's (MIT) and ICU's (Unicode-3.0) were missing.
+- Processes and worker threads start sooner in Chromium: the kernel Worker (`kernel-worker.js`) is now a small file that loads the kernel with `import()`, for which the browser keeps compiled code between starts; before, every start compiled it again (numbers in the PR). No gain in a private window. There is one more request before the kernel's other files: once where the hashed files are served `immutable`; on every start where the host revalidates them or forbids caching, and there a slow network (about 100 ms a round trip) can cost more than the kept code saves. Serve names with a content hash as `Cache-Control: public, max-age=31536000, immutable`. When the kernel fails to load, the process's error now says so (`Failed to fetch dynamically imported module: <url>`; exit 1, as before).
+### Added
+
+- Programs in the isolated Workbench start any command synchronously; the owner runs it under the project's package admission and mutation guard.
+
+### Fixed
+
+- A dev server's own process runs `exec('git …')` and other shell commands. Before, they were `ENOENT`.
+### Fixed
+
+- COI: programs that wait for a child and exit with it (`cross-env`, script runners) leave no Worker behind (#1412), and a child's file, SQLite and process requests no longer pass through its parents (ADR-0666).
+- COI: a server started with `spawn` answers while its parent waits in `execSync('node client.js')` or for a SQLite lock, whatever its handler does: reads files, starts or ends a `worker_threads` Worker. Before, both waited for each other. Not yet a server started through a shell (`exec()`, `shell: true`).
+- COI: a line a `worker_threads` Worker of a `spawn` child writes to stdout or stderr (pino's transports do) no longer waits for the child's parent, nor is lost when the parent, blocked meanwhile, then ends the child.
+- A `worker_threads` Worker of a project's dev server (`project.run()`) runs while the server waits for it in `Atomics.wait`, and reads the project's files at the project's paths (ADR-0647).
+- A program waiting for an SQLite lock (`timeout`) lets its child process end the `worker_threads` Worker that holds the lock.
+- New asset `node-glob.js` beside the worker chunks: serve it with them, as `zlib.wasm`. A program's first `fs.glob` or `path.matchesGlob` reads it; without it only that call fails, by name.
+- Terminal npm takes `loglevel`: `--silent`/`-s`, `--quiet`/`-q`, `-d`…`-ddd`, `--verbose`, `--loglevel <level>`, `npm_config_loglevel` and the project's `.npmrc`, before or after the subcommand; a script's own `npm` runs at the same level.
+- `npm run <script> <words>`, `npm test <words>`, `start`, `stop` and `restart` give the words to the script without `--` too, as npm does; `--prefix` and `--workspace` after the script name are refused instead of ignored.
+- Terminal npm: `npm uninstall <pkg>…` (also `rm`, `remove`, `un`, `r`, `unlink`) takes packages out of `package.json` and `node_modules`, with what only they needed and their commands, as npm 11 does. `package-lock.json` is what npm writes.
+- Terminal npm: `npm install <pkg>` and `npm uninstall <pkg>` keep the indent and line ends of `package.json` and sort its dependency sections, as npm does.
+- The terminal's `node --help` and `node --v8-options` (before: `NotImplementedError`).
+- What an `async` `'exit'` listener does after its first `await` is no longer lost at a natural exit (COI): its output, its files, its `process.exitCode` and its throw are the process's, as in Node. Once `'exit'` began, what a thread, a child, a signal or the terminal brings no longer reaches a listener.
+- In the terminal `$UID` and `$EUID` are the account's id, the one `process.getuid()` gives.
+- The no-COI owner's start set takes of io only what its start graph names (`NotImplementedError`, the host's fetch, guest cpus, page memory) and what shares `internal/primitives` with it; events, `Buffer`, primordials and the rest come with what runs a program, beside opening (ADR-0620): stock start set −81.1 KB min / −26.5 KB gzip, the frontend-build set −80.4 / −26.2; same files requested per stage. The tier projection of a dependency snapshot encodes facade text as UTF-8 base64 without io's `Buffer`, the same bytes.
+- No-COI project commands: `xargs -P` runs one process at a time, as they share one realm.
+- A page opened beside an already active service worker gets its control: before, Workbench waited for a controller until its timeout and failed. That happens after a hard reload (Shift+Reload), and after an unregister and a reload while another tab or a starting worker of the origin was alive. The active service worker is now asked to claim the page (`SW_CLAIM`), and a newer one is looked for and let in first, as on a controlled page (ADR-0642). Serve the new `sw.js` with it.
+- Programs and `node -v` in the terminal report Node 24.16.0 instead of 24.0.0; the original npm now offers its update to 12.2.3, as on that Node (ADR-0345 correction 2026-12-23).
+- Negotiate the SW v8 per-SW-instance `transportErrorToken` in `proveRiftyServiceWorkerControl` (refusing stale v7 or tokenless controllers), forward out-of-band `transportError` provenance in `mountPlaygroundPreviewBridge`, and update preview readiness (`workbench-browser-owner`, ADR-0265 §Correction) to verify responses via `verifyPreviewUpstreamResponse` (refreshing on SW idle-thread restart or controller replacement) so any real upstream HTTP response settles ready while `!(status >= 100)`, unverified controllers, and rifty-synthesized SW/bridge 502/503 errors fail readiness.
+- Terminal npm: `npm install --ignore-scripts` and `npm run <script> --ignore-scripts`; `npm install bcrypt` works and saves `bcrypt`'s own range.
+- The terminal's `node` and the no-COI project command take Node's options before a file: `-r`, `-C`, `--env-file`, `--check`, `--no-warnings`, `--max-old-space-size`, `-p -- <file>`, and those of a file's `#!` line; `NODE_OPTIONS` applies (before: `bad option` or `workbench.node.preload-context`).
+### Fixed
+
+- Stage, unstage, discard and commit in the Source Control panel take turns with the `git` of a program or a second terminal, so neither loses the other's change.
+- The `dist/assets` worker graphs (owner, kernel, node, dev-server, TypeScript and the no-COI toolchain worker with their chunks) are now published whitespace-minified. Each Worker started from them (`node`, an npm script, a child process, a worker thread) starts sooner (Chromium numbers in the PR). Only whitespace, comments and optional semicolons are removed; identifiers are not renamed, so names, `.name`, `length`, parameter names and frame names stay as before. Two things a guest can see change: the `String(fn)` text of rifty-bundled functions (whitespace, comments and optional semicolons dropped; it was esbuild's print before, not Node's source), and the line:col positions of rifty frames. There are no source maps, as before. File names and entries are unchanged, and chunk hashes differ. `sw.js` and the `support-*.js` probes are unchanged.
+- A Node program's `new Worker(source, { eval: true })` starts from the source its launch carries.
+- `dist/assets`: the generated esbuild runtime imports io's `internal/primitives` itself; the worker build no longer resolves its root io import there. Same binding, same files per stage.
+- A package whose WebAssembly build cannot be fetched without a connected registry (`twin-catalogue.<package>@<version>.delivery`) says what to do: set `registryOrigin`, or run rifty's `npm install`.
+- New asset `zlib.wasm` beside the worker chunks: serve it with them, as `node-crypto.wasm`. A program's first compression reads it.
+- **Breaking:** `globalThis.__RIFTY_ASSETS_URL`, the URL of another directory for both files, replaces `__RIFTY_NODE_CRYPTO_WASM_URL`, which is no longer read.
+- Without `zlib.wasm` a project still opens and git works: only the program that compresses fails, by name.
+- A program sees `process.stderr` as no terminal under `2>file`, `2>&1 | …` or `npm run x 2>/dev/null`.
+- A project dev server's stderr reaches the command's stderr (was: its stdout), so `npm run dev 2>err.log` separates them.
+- Fixed: the first open after a deploy of the host page could hang and fail about a minute later,
+  because Chromium lost the owner Worker's script request while the new service worker took the page
+  over. The first open on a page with a service worker now checks for a newer one and lets it take
+  over first (at most 5 s; offline it goes on at once). Costs one extra request for the service worker
+  script per page load (ADR-0642). Not covered: a new service worker that requests still running through
+  the old one hold back for more than 5 s, the no-COI SDK, and a deploy that another tab brings in
+  while this one is starting.
+- `openProject` no longer rejects when a project's packages cannot be restored: a lock from an older rifty, a broken lock or `package.json`, an unreachable registry, a range nothing satisfies, storage refusing the write. The project opens with its files, lock and old `node_modules` untouched; `workbench.health` reports `degraded` with the new scope `packages` and the command that repairs it, and `run()` repeats `npm install` visibly. Storage that runs out while packages are being written is reported the same way; then the old `node_modules` may already be gone from disk. A project saved by 0.12.0 opens after an upgrade; `rm -f package-lock.json && npm install` in its terminal restores its packages (ADR-0635).
+- Opening a project writes none of its files; `node_modules` and the install record are the Workbench's. One exception: an open that installs packages writes `package-lock.json`, as `npm install` does. If `package.json` or `package-lock.json` is a symbolic link, an open installs nothing, and says so when the packages need restoring; `npm install` in the terminal still does.
+- An `npm install` that fails before writing no longer removes the old `node_modules`.
+- Reopening a project after `npm install <package>` in the same Workbench no longer installs everything again.
+- `npm install <pkg>` without a version no longer takes a deprecated `latest` when the package has another release, as in npm: `npm install @types/uuid` installs 10.0.0, not the 11.0.0 stub. `<pkg>@latest` still does.
+- A template whose deploy pins an Eddy bundle (`VITE_RIFTY_EDDY_PINS`): the first install no longer takes the bundle's version when the request is not the template's own, as `npm install <pkg>@latest` or edited ranges and overrides.
+- The second pnpm process of a Workbench session runs pnpm.mjs (11.5 MB) from the first one's transform plan instead of transforming it again (ADR-0631); only realms the owner starts use the store: worker_threads and child processes a guest starts asynchronously transform as before. The store lives in memory while the project is open, holds at most 16 MiB and serves only modules at paths a guest of the project can write.
+- A Vite 8.4.1 dev server starts again after a stop, and after a page reload of a stored project; before, the second start ended with "Found another Vite dev process for this project".
+- A pid a stored project kept names no process of a later session: the owner counts pids from the clock (limits on start rate and clock: ADR-0634).
+- A program ended by a signal other than SIGINT or SIGTERM ends its run with status `128+n`; before, the run failed.
 - No-COI resident bin: a bin that ends before it listens (exit, throw, unhandled rejection, nothing left to run, an unsettled top-level await) ends the start at once with Node's exit code; before, `process.exit()` or a fatal rejection left the start pending for good, and an empty loop waited 10 s. A bin that ended has its files flushed (10 s at most) before the Worker closes. Its fd 1/2 bytes reach `runtime.on` as written, without an extra `\n` per write.
 - New asset `node-crypto.wasm` beside the worker chunks: serve it with them (`connect-src` under a CSP). A program's first `createPrivateKey`/`sign`/`verify` reads it; one that is not served fails that call by name and URL. `globalThis.__RIFTY_NODE_CRYPTO_WASM_URL` names another place.
 - Terminal and no-COI project commands run the program on stdin: `echo "console.log(1)" | node`, `node - a b < prog.js`; `node -e` runs ES module source. `node` alone in the terminal, Node's REPL, throws `NotImplementedError('workbench.node.repl')` instead of a missing-entry usage error.

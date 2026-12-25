@@ -132,3 +132,7 @@ dropped with no U+FFFD even under `fatal`).
   `iso-2022-jp-decoder`: the five; `replacement-`/`unsupported-encodings`: `XMLHttpRequest`, absent in Node too).
 - Publishing: both generated dirs carry their notice (`third-party-manifest.json`).
 - Re-pin of Node or @exodus/bytes: rerun the generator and `text-decoder.test.ts` (the generator checks ids and primordial names, not the members a module destructures from its bindings: a new one fails only at run time).
+
+## Corrections
+
+- 2026-12-24 — `util.inspect` of the classes is Node's: `inspect.custom` is honoured (ADR-0663).

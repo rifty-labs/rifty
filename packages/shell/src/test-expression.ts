@@ -4,6 +4,7 @@
  */
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { FsSync } from '@riftydev/vfs';
+import { TestError, bashTest } from './bash-test.ts';
 import { lstat, reach } from './program-dirs.ts';
 
 export interface TestContext {
@@ -17,7 +18,6 @@ export interface TestContext {
   option(name: string): boolean;
 }
 
-class TestError extends Error {}
 const fail = (message: string): never => {
   throw new TestError(message);
 };
@@ -38,12 +38,23 @@ export function evaluateTest(
   at: TestContext,
 ): { readonly status: number; readonly message?: string } {
   const bracket = name === '[';
-  if (bracket && words.at(-1) !== ']')
+  const last = words.at(-1);
+  // dash looks at the word's first character: `[ a = b ]` before a CR is whole.
+  if (bracket && !(at.bash ? last === ']' : last?.startsWith(']')))
     return { status: 2, message: `[: missing ${at.bash ? "`]'" : ']'}` };
   const end = words.length - (bracket ? 1 : 0);
   try {
     const result = at.bash
-      ? new BashTest(words, end, at).run()
+      ? bashTest(
+          words.slice(0, end),
+          {
+            isUnary: (word) => UNARY.bash.has(word),
+            isBinary: (word) => BINARY.bash.has(word),
+            unary: (operator, operand) => unary(operator, operand, at),
+            binary: (left, operator, right) => binary(left, operator, right, at),
+          },
+          bracket,
+        )
       : new DashTest(words.slice(0, end), at).run();
     return { status: result ? 0 : 1 };
   } catch (error) {
@@ -51,130 +62,6 @@ export function evaluateTest(
     return { status: 2, message: `${name}: ${error.message}` };
   }
 }
-
-/**
- * bash's test.c: POSIX's readings of up to four words, else the grammar. In parentheses it is
- * 5.2's (and dash's): 5.3 takes a lone word there for the expression's first (`'' -o ( a )` is false).
- */
-class BashTest {
-  private i = 0;
-  constructor(
-    private readonly args: readonly string[],
-    private end: number,
-    private readonly at: TestContext,
-  ) {}
-
-  run(): boolean {
-    const result = this.posix();
-    if (this.i < this.end)
-      fail(this.word().startsWith('-') ? `syntax error: \`${this.word()}' unexpected` : TOO_MANY);
-    return result;
-  }
-
-  private word(ahead = 0): string {
-    return this.args[this.i + ahead] ?? '';
-  }
-
-  private posix(): boolean {
-    const n = this.end - this.i;
-    if (n === 0) return false;
-    if (n === 1) return this.take() !== '';
-    if (n === 2) return this.two();
-    if (n === 3) return this.three();
-    if (n === 4) {
-      if (this.word() === '!') {
-        this.i++;
-        return !this.three();
-      }
-      if (this.word() === '(' && this.word(3) === ')') {
-        this.i++;
-        this.end--;
-        const result = this.two();
-        this.end++;
-        this.i++;
-        return result;
-      }
-    }
-    return this.or();
-  }
-
-  private take(): string {
-    return this.args[this.i++]!;
-  }
-
-  private two(): boolean {
-    if (this.word() === '!') {
-      this.i++;
-      return this.take() === '';
-    }
-    if (!UNARY.bash.has(this.word())) fail(`${this.word()}: unary operator expected`);
-    return this.unary();
-  }
-
-  private three(): boolean {
-    const op = this.word(1);
-    if (BINARY.bash.has(op)) return this.binary();
-    if (op === '-a' || op === '-o') {
-      const [left, , right] = [this.take(), this.take(), this.take()].map((text) => text !== '');
-      return op === '-a' ? left! && right! : left! || right!;
-    }
-    if (this.word() === '!') {
-      this.i++;
-      return !this.two();
-    }
-    if (this.word() === '(' && this.word(2) === ')') {
-      this.i += 3;
-      return this.args[this.i - 2] !== '';
-    }
-    return fail(`${op}: binary operator expected`);
-  }
-
-  private or(): boolean {
-    let result = this.and();
-    while (this.i < this.end && this.word() === '-o') {
-      this.i++;
-      result = this.and() || result;
-    }
-    return result;
-  }
-
-  private and(): boolean {
-    let result = this.term();
-    while (this.i < this.end && this.word() === '-a') {
-      this.i++;
-      result = this.term() && result;
-    }
-    return result;
-  }
-
-  private term(): boolean {
-    const left = this.end - this.i;
-    if (left <= 0) fail('argument expected');
-    if (this.word() === '!') {
-      this.i++;
-      return !this.term();
-    }
-    if (this.word() === '(') {
-      this.i++;
-      const result = this.or();
-      const found = this.args[this.i];
-      if (found !== ')') fail(`\`)' expected${found === undefined ? '' : `, found ${found}`}`);
-      this.i++;
-      return result;
-    }
-    if (left >= 3 && BINARY.bash.has(this.word(1))) return this.binary();
-    if (left >= 2 && UNARY.bash.has(this.word())) return this.unary();
-    return this.take() !== '';
-  }
-
-  private unary(): boolean {
-    return unary(this.take(), this.take(), this.at);
-  }
-  private binary(): boolean {
-    return binary(this.take(), this.take(), this.take(), this.at);
-  }
-}
-const TOO_MANY = 'too many arguments';
 
 /** dash's test.c, its reading of each word by the ones after it. */
 class DashTest {
@@ -341,6 +228,7 @@ interface Found {
   readonly mode?: number;
   readonly size?: number;
   readonly mtime?: number;
+  readonly socket?: string;
 }
 const DEVICE = /^\/dev\/(?:null|std(?:in|out|err)|fd\/\d+)$/u;
 
@@ -401,11 +289,12 @@ function unary(op: string, operand: string, at: TestContext): boolean {
       return found.kind === 'dir' || (found.size ?? 0) > 0;
     case '-c':
       return found.path === '/dev/null';
-    // The store holds files, directories and links only.
+    // The store holds files, directories, links and path sockets only.
     case '-b':
     case '-p':
-    case '-S':
       return false;
+    case '-S':
+      return found.socket !== undefined;
     // Every file is the process's own: the owner's bits answer (ADR-0596).
     case '-r':
       return !!((found.mode ?? 0) & 0o400);

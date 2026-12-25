@@ -58,7 +58,8 @@ closing a Workbench over a live Vite run retained two Workers 6/10 locally.
 - Residuals (`backlog/kernel/nested-worker-notice-drop-residuals`): a guest
   kill or a child's natural exit just before its realm ends; a nested child
   that self-closes; `spawnKernelWorker` rollback; Workbench shutdown over a
-  live run at the owner level; the support probe Worker.
+  live run at the owner level (closed: Correction 2026-12-25); the support
+  probe Worker.
 - Kill condition: Chromium delivers a child's termination notice queued before
   its parent's shutdown. Re-run
   `docs/backlog/kernel/reference/nested-worker-notice-drop-repro` on each
@@ -147,3 +148,46 @@ caller's shutdown even if the parent defers `terminate()`. Reproduced with plain
 No guest realm holds a kernel Worker: `cascade`, `release()`, the exit mark and the parked leaf are
 gone. §Context stays the reason why; the page and the owner, which outlive what they end, still
 `terminate()`. no-COI children stay nested and were never covered here.
+
+## Correction — 2026-12-24 (ADR-0673)
+
+no-COI children are hosted by the owner: no guest realm in either tier holds a Worker.
+
+## Correction — 2026-12-25 (the Workbench owner outlives what it ends, #1572)
+
+"The owner outlives what it ends" failed at `workbench.close()` and at `project.close()` then
+`workbench.close()`. The owner ends esbuild and Vite, then itself a few ms later. On main esbuild's
+thread stays ~2 s after its `terminate()`, the owner's end lands inside that, the notice is dropped,
+and the page keeps the owner until reload. With the owner idle, the same esbuild ends 13–57 ms after
+`terminate()`. v0.13.0: every thread gone by +34 ms (esbuild nested in Vite then, ADR-0666 moved it
+to the owner, #1441).
+- Shown: after `terminate()` esbuild makes a sync `kernel.stdin` call on the ring the owner just
+  detached. Refuted as the cause: waking that wait (prototype) left the project order 12/300 red.
+  Assumed, not shown: the owner's own shutdown is what holds the child's end for ~2 s.
+
+- A realm notes when it last `terminate()`d a Worker it made (`noteWorkerEnd`, kernel
+  `shared-globals`; a `globalThis` key, a realm holds two kernel copies): `spawn-worker` teardown and
+  the hosted-Worker host. A hosted Worker's creator-side end is an RPC; its host notes.
+- The owner's end, clean or failed (`endWorkbenchOwner`), settles not before
+  `lastWorkerEnd() + 250 ms`, idle, before its exit frame; it reads again after each wait (a delayed
+  kill may end a Worker meanwhile). No browser signal says a notice was delivered;
+  250 ms ≥ 4× the slowest idle-owner end seen (57 ms, loaded host). No recent end → no wait.
+- Kept: `close()` settles after the owner's physical exit; the writer guard
+  (`.rifty-replica-v1/writer.lock`, ADR-0428) is a SyncAccessHandle freed only at thread end, so
+  the idle sits before the exit, never after it.
+- Cost: `workbench.close()` over a live run ~10 → ~260 ms. No change without a Worker ended in the
+  last 250 ms.
+- Residual (`backlog/kernel/nested-worker-notice-drop-residuals`): a child whose end takes longer
+  than 250 ms (counted from its `terminate()`, a busy shutdown spends it); a Worker ended after the
+  last read, in the entry's drain before `self.close()`; a hung owner, a throw before
+  `endWorkbenchOwner`; a page kill. A fatal owner waits too. The no-COI host and toolchain owner
+  (`runtime-js/src/host.ts`); the support probe.
+- Proof (Chromium 148, 2 busy loops, same machine):
+  - `nested-worker-retirement` live-close row: main b8f788a93d 7/300 → 0/300. New row, project
+    close then Workbench close: main 14/300 → 0/300.
+  - A 30 ms busy owner (traced; main 9/9 red), before its self-close: 0/36 each order; right after
+    `terminate()`: 0/36 each order. A `for(;;){}` child: 0/21 each order.
+  - `owner-end.test` (manual clock: no end before 250 ms, an end during the wait moves it, none
+    without a recent end, a failed flush still waits; host clock: idle, not before 250 ms, an end
+    during the wait moves it), the owner
+    contract row (real owner, host clock), kernel `spawn-worker-notes-end` and `hosted-worker.fault`.

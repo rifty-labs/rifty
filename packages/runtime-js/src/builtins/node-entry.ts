@@ -47,12 +47,12 @@ import {
 import type { ModuleAnalysisLookup } from '../module-loader/resolved-module-read.ts';
 import { detectJavaScriptKind } from '../module-loader/resolver-profile.ts';
 import type { TwinSubstitution } from '../module-loader/twin-substitution.ts';
-import { type InspectOptions, formatNodeEvalPrintValue } from '../repl/inspect.ts';
+import { type InspectOptions, followPromise, formatNodeEvalPrintValue } from '../repl/inspect.ts';
 import { autoInspectOptions } from './console.ts';
 import { forgetEntryEvaluation } from './entry-unsettled-await.ts';
 import { setFatalEvalRejection, setFatalEvalSource } from './fatal-report.ts';
 import { refreshRuntimeJsProcessBuiltin } from './groups/base.ts';
-import { WORKER_EVAL, evalModuleGap } from './node-entry-eval-name.ts';
+import { WORKER_EVAL, evalModuleGap, isModuleSource } from './node-entry-eval-name.ts';
 import {
   importNodeMain,
   nodeError,
@@ -170,12 +170,8 @@ function isLoaderMiss(err: unknown): err is ModuleLoadError {
  *
  * Gated on `requireStack` being present: the resolver sets it ONLY on the
  * CJS-loader-shaped misses (a missing entry — incl. `.mjs`, which Node runs
- * through the CJS loader — and a nested `require()`), where this CJS printed
- * form is faithful. A nested ESM `import()` miss (Node's `ERR_MODULE_NOT_FOUND`,
- * a shape rifty does not emit yet) carries NO `requireStack`, so it is left as
- * the honest rifty `ModuleLoadError` rather than masquerade as the CJS form.
- * Every other error propagates unchanged (the generic-throw path stays
- * `err.stack`). TODO(backlog: runtime-js/esm-import-miss-err-module-not-found)
+ * through the CJS loader — and a nested `require()`). Every other error, an
+ * `import`'s `ERR_MODULE_NOT_FOUND` too, propagates unchanged.
  */
 function asNodePrintedError(err: unknown): unknown {
   if (isLoaderMiss(err)) {
@@ -420,11 +416,10 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
       // At once unless the value is a promise: an `exit()` then ends the Worker inside the call.
       beforeExit: () => {
         if (print === undefined) return;
-        if (!(completion instanceof PromisePrimordial)) return void print(completion);
-        const promise = completion;
+        if (!followPromise(completion)) return void print(completion);
         return (async () => {
           const options = terminalProcess.printOptions();
-          print(await formatNodeEvalPrintValue(promise, options));
+          print(await formatNodeEvalPrintValue(completion, options));
         })();
       },
       projectUnhandled: (reason, origin) =>
@@ -495,12 +490,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
       // TODO(backlog: runtime-js/node-cli-typescript-eval-context)
       if (inputType?.endsWith('-typescript'))
         throw new NotImplementedError('runtime-js.node-eval-typescript-context');
-      if (
-        inputType === 'module' ||
-        (inputType === undefined &&
-          !parsesAsJavaScriptScript(source) &&
-          detectJavaScriptKind(undefined, source, true) === 'esm')
-      )
+      if (inputType === 'module' || (inputType === undefined && isModuleSource(source)))
         throw evalModuleGap();
       // No turn between the preloads and the program unless its compiler is still to load.
       const preparation = prepareNodeEvalCompiler(source);

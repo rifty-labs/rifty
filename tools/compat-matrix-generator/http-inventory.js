@@ -7,17 +7,22 @@ export const httpMatrix = {
     [
       '`http.createServer` / `http.Server`',
       '✅',
-      "Node's constructor function and emitter: the handler is a `'request'` listener; every `listen` form with a port; `'connection'`, `'drop'`, `maxConnections`, `getConnections` (parity `http/server-*`, ADR-0644). A port is claimed first (row Cross-realm `EADDRINUSE`): `listening` and `address()` turn on with `'listening'`, not inside `listen(port)`, but a `node:http` request the same process makes in that window waits for the claim; one of another process can be refused (backlog `net/listen-claim-window-busy-owner`). `listen` on a pipe path, `fd` or `handle` and `emit('connection', socket)` with your own socket throw `NotImplementedError`",
+      "Node's constructor function and emitter: the handler is a `'request'` listener; every `listen` form with a port; `'connection'`, `'drop'`, `maxConnections`, `getConnections` (parity `http/server-*`, ADR-0644). In no-COI a port is claimed first (row Cross-realm `EADDRINUSE`): `listening` and `address()` turn on with `'listening'`, not inside `listen(port)`, but a `node:http` request the same process makes in that window waits for the claim; one of another process can be refused (backlog `net/listen-claim-window-busy-owner`). `listen` on a path (`net.Server` takes one, row Path sockets), `fd` or `handle` and `emit('connection', socket)` with your own socket throw `NotImplementedError`",
+    ],
+    [
+      "Path sockets: `net.Server.listen('/path')`, `net.connect('/path')`",
+      '⚠️',
+      "Unix sockets between the project's processes, or inside one: raw bytes both ways, half-close, backpressure at Linux's default buffer size (212,992 bytes; Linux counts its own packet overhead too), `ECONNRESET`/`EPIPE`, a stale entry after a kill (`EADDRINUSE`, `ECONNREFUSED`), `ref`/`unref` (parity `net/path-*`, ADR-0660). In `fs` the entry is a socket: `stat().isSocket()`, `chmod`, `rename`, `unlink`; opening it is `ENXIO`. Differs: `readdir`'s `Dirent` and the shell's `find -type` call it a symbolic link; `fs.cp` and `fs.cpSync` stop at one with `ENXIO` (Node: `ERR_FS_CP_SOCKET`, `cpSync` of a directory skips it); `chmod` renews its `ino` and `mtime`; a process that ends by itself with an `unref()`ed server, or a terminated `worker_threads` Worker, leaves the entry (Node removes it); after `process.exit()` a `connect` to the entry it left hears `ECONNREFUSED` 2 s later; a `connect` waits while the server's thread runs synchronous code (Node's backlog takes it), for ever if that code waits for the client (`execFileSync` of it); one whose server closes before it answers gets `ECONNREFUSED` (Node `ECONNRESET`) (backlog `net/path-socket-differences`); no `net.Socket` instance identity. Needs Web Locks: without them, abstract names (`\\0name`), `new net.Socket().connect('/path')`, `pauseOnConnect`, `onread`, `http.Server.listen('/path')` and `socketPath` throw `NotImplementedError`. `tsx` does not run yet: past its pipe it needs `node --import` and a `MessagePort` in the `transferList` of `new Worker`",
     ],
     [
       '`createServer` options and server timeouts',
       '⚠️',
-      "Validated and readable as in Node; unknown keys ignored. Work: `IncomingMessage`, `ServerResponse`, `requestTimeout` (408 or `'clientError'`), `connectionsCheckingInterval`, `highWaterMark`, `uniqueHeaders`, `rejectNonStandardBodyWrites`, `server.setTimeout`/`timeout`, `closeAllConnections`. No effect, the browser transport owns it: `keepAliveTimeout`, `keepAliveTimeoutBuffer`, `maxRequestsPerSocket`, `closeIdleConnections` (one request per connection); `headersTimeout`, `maxHeaderSize`, `maxHeadersCount`, `insecureHTTPParser`, `requireHostHeader`, `joinDuplicateHeaders` (heads arrive parsed and joined); `noDelay`, `keepAlive`, `keepAliveInitialDelay`. Throw `NotImplementedError`: `optimizeEmptyRequests`, `shouldUpgradeCallback`; `net.createServer` `pauseOnConnect`, `blockList`",
+      "Validated and readable as in Node; unknown keys ignored. Work: `IncomingMessage`, `ServerResponse`, `requestTimeout` (408 or `'clientError'`), `connectionsCheckingInterval`, `highWaterMark`, `uniqueHeaders`, `rejectNonStandardBodyWrites`, `server.setTimeout`/`timeout`, `closeAllConnections`. No effect beyond the reply's `Connection` and `Keep-Alive`, the browser transport owns it: `keepAliveTimeout`, `keepAliveTimeoutBuffer`, `maxRequestsPerSocket`, `closeIdleConnections` (one request per connection); `headersTimeout`, `maxHeaderSize`, `maxHeadersCount`, `insecureHTTPParser`, `requireHostHeader`, `joinDuplicateHeaders` (heads arrive parsed and joined); `noDelay`, `keepAlive`, `keepAliveInitialDelay`. Throw `NotImplementedError`: `optimizeEmptyRequests`, `shouldUpgradeCallback`; `net.createServer` `pauseOnConnect`, `blockList`",
     ],
     [
       "`server.on('upgrade')` WebSocket",
       '⚠️',
-      'Bridge-backed RFC 6455 upgrade socket; browser Origin and target Host remain distinct; real npm `ws` server and client modes tested on registered local ports. Servers that validate Origin (webpack-dev-server, Angular CLI, Storybook on webpack-dev-server) must allow-list the exact Playground page hostname in their own visible config; the bridge does not rewrite Host or Origin. A base HTTP client upgrade can also reach a separate URL bridge and loses an explicit Host header (backlog `net/http-upgrade-destination-and-host`). A refused upgrade (`401` written to the socket, `ServerResponse#assignSocket`) fails the client with an error without a code: the status and body do not reach it (`net/upgrade-refusal-reply-lost`).',
+      'Bridge-backed RFC 6455 upgrade socket; browser Origin and target Host remain distinct; real npm `ws` server and client modes tested on registered local ports, also between two processes: when one is killed the other gets 1006. The no-COI tier reaches no server of another process: `NotImplementedError` `http.ClientRequest.upgrade` (backlog `net/no-coi-ws-between-processes`). Servers that validate Origin (webpack-dev-server, Angular CLI, Storybook on webpack-dev-server) must allow-list the exact Playground page hostname in their own visible config; the bridge does not rewrite Host or Origin. A base HTTP client upgrade can also reach a separate URL bridge and loses an explicit Host header (backlog `net/http-upgrade-destination-and-host`). A refused upgrade (`401` written to the socket, `ServerResponse#assignSocket`) fails the client with an error without a code: the status and body do not reach it (`net/upgrade-refusal-reply-lost`).',
     ],
     [
       'WebSocket bridge flow control',
@@ -27,7 +32,7 @@ export const httpMatrix = {
     [
       'WebSocket closing handshake and half-close',
       '⚠️',
-      'The bridge can report 1000 without a peer reply (Node with ws reports 1006 after timeout). A raw client that reads Close and never replies stays open until the client ends it. Node closes it when the server’s timeout expires. Raw client end sends no FIN. Server socket end closes both directions, so composition can finish early. See `net/ws-bridge-close`.',
+      'The bridge can report 1000 without a peer reply (Node with ws reports 1006 after timeout). A raw client that reads Close and never replies stays open, and keeps its process, until the client ends it or the server’s process is gone. Node closes it when the server’s timeout expires. Raw client end sends no FIN. Server socket end closes both directions, so composition can finish early. See `net/ws-bridge-close`.',
     ],
     [
       'Framed net.Server disconnection',
@@ -35,9 +40,9 @@ export const httpMatrix = {
       'If the server destroys the socket before sending a response, the client socket reports ECONNRESET where Node signals end. See `net/http-objects-stream-lifecycle`.',
     ],
     [
-      'Raw writes on an HTTP client socket',
-      '❌',
-      '`http.socket.write` and `http.socket.end` throw `NotImplementedError`. Write to the message instead. See `net/http-objects-stream-lifecycle`. A server connection: row `req.socket`.',
+      'Raw writes on an HTTP message’s socket',
+      '⚠️',
+      'On the server’s `req.socket` the bytes are the reply, also in `clientError` (parity `http/server-socket-reply`); an interim (1xx) head or a second reply on the connection is not delivered. A bad `Content-Length`, or one beside `Transfer-Encoding`, is read as a browser reads it; Node’s client refuses it (`HPE_INVALID_*`). On the client’s `http.socket.write` and `http.socket.end` throw `NotImplementedError`: write to the request. See `net/http-objects-stream-lifecycle`.',
     ],
     ['Basic GET response', '✅', '`writeHead`, headers, status, body'],
     [
@@ -45,27 +50,31 @@ export const httpMatrix = {
       '✅',
       'Readable streaming request body, chunk boundaries, `drain`, and `end`',
     ],
-    ['204 / 304 null-body statuses', '✅', 'No invalid fetch `Response` body'],
+    [
+      '204 / 304 null-body statuses',
+      '✅',
+      'No invalid fetch `Response` body. A `205` given one arrives without it: `Response` refuses it',
+    ],
     ['Length-less bodied request framing', '✅', 'Adds Node-shaped body framing for body parsers'],
     [
       '`server.close()`',
       '⚠️',
-      'Frees the port at once; `close`, the callback and the end of the process wait for answers still being given and for upgraded connections. Finishes wherever Node finishes it on the axes of parity `http/server-close-matrix` (upload × answer × who reads it, who leaves × one or two processes); outside them an `Expect: 100-continue` client waits for a 100 that is not sent (`net/http-server-continue-and-socket-members`). Can finish earlier than Node: once the program gave the whole answer (`end()`, or all its `Content-Length` says) neither an upload still arriving nor a client still reading holds it, nor does one that took nothing for 2 s while the program waits for `drain`; that client still gets its answer (one that ended by its `Content-Length` leaves `res` without `close` until `end()`), unless the program calls `process.exit()` (`net/process-exit-drops-given-reply`). A `net.Server` waits for none of its connections, nor does the process then: only the end of its socket tells that a raw reply is whole, and it goes out then (`net/net-framed-reply-framing`). A client that leaves an upload nobody reads is noticed at once after the head went out; an upload cut in another process never opened a connection. A preview request still in flight then can get 502, not its reply (`service-worker/preview-reply-lost-on-server-close`)',
+      'Frees the port at once; `close`, the callback and the end of the process wait for answers still being given and for upgraded connections. Finishes wherever Node finishes it on the axes of parity `http/server-close-matrix` (upload × answer × who reads it, who leaves × one or two processes); outside them an `Expect: 100-continue` client waits for a 100 that is not sent (`net/http-server-continue-and-socket-members`). Can finish earlier than Node: once the program gave the whole answer (`end()`, or all its `Content-Length` says) neither an upload still arriving nor a client still reading holds it, nor does one that took nothing for 2 s while the program waits for `drain`; that client still gets its answer (one that ended by its `Content-Length` leaves `res` without `close` until `end()` or until its client is known to have left; the preview does not tell), 2 s late to another process if the program calls `process.exit()` in the callback, and not at all if it does so in the turn of `end()` (`net/process-exit-drops-given-reply`). A `net.Server` waits for none of its connections, nor does the process then: only the end of its socket tells that a raw reply is whole, and it goes out then (`net/net-framed-reply-framing`). A client that leaves an upload nobody reads is noticed at once after the head went out; an upload cut in another process never opened a connection. A preview request still in flight then can get 502, not its reply (`service-worker/preview-reply-lost-on-server-close`)',
     ],
     [
       '`listen` on a bound port',
       '✅',
-      'Emits an async `error` `EADDRINUSE` (errno -98, syscall `listen`) — server not bound, no `listening`. Catches an intra-realm double-listen (ADR-0157) AND a cross-realm one (ADR-0186): a bind-claim broadcast over the per-port BroadcastChannel refuses a port a sibling Worker realm already owns, unless that one computes (row Cross-realm `EADDRINUSE`)',
+      'Emits an async `error` `EADDRINUSE` (errno -98, syscall `listen`) — server not bound, no `listening`. Catches an intra-realm double-listen (ADR-0157) AND a cross-realm one (row Cross-realm `EADDRINUSE`)',
     ],
     [
       '`listen(0)` / `listen({ port: 0 })` ephemeral',
-      '✅',
-      'Allocates a free virtual port from the realm registry; `address().port` reflects it until `close()`; distinct per concurrent server (parity-pinned)',
+      '⚠️',
+      'Allocates a free port of 49152–65535; `address().port` reflects it until `close()`; distinct per concurrent server (parity-pinned), of all processes of the project in COI. With all of them taken: `EADDRINUSE`, as in Node. no-COI: two processes can get the same port, and both then handle a request to it (`backlog/net/listen-zero-one-port-in-two-processes`)',
     ],
     [
       '`http.Server.address()` / `net.Server.address()`',
       '⚠️',
-      'Full `{ address, family, port }` while bound and `null` before/pending/after; exact Node v24 parity for explicit `127.0.0.1`. The host-agnostic virtual registry reports its effective `127.0.0.1` / `IPv4` endpoint when another host was requested (ADR-0315)',
+      'Full `{ address, family, port }` while bound and `null` before/pending/after; exact Node v24 parity for explicit `127.0.0.1`. The host-agnostic virtual registry reports its effective `127.0.0.1` / `IPv4` endpoint when another host was requested (ADR-0315). `listen(port, host)` has it as it returns, as `listen(port)` does in both; Node, which looks the host up first, from the next tick',
     ],
     [
       '`server.ref()` / `server.unref()` (`net.Server`, `http.Server`)',
@@ -82,7 +91,7 @@ export const httpMatrix = {
     [
       'Client socket (`req.socket` / `res.socket`)',
       '⚠️',
-      "One per request, playing `net.Socket`'s part in Node's `_http_client.js`: `'error'` with a destroy's error, `'close'` a loop turn after its destroy, `'end'` then `'close'` when the body breaks off or the server closes a not-kept-alive exchange after its response, `'free'` when the keep-alive agent takes it (it leaves `res`: `null`); idle `setTimeout` (`'timeout'`, re-armed by body activity). Kept alive or not is read from the `Connection` headers only: a response delimited by the connection's close (no length, not chunked) counts as kept alive, `agent: false` with `Connection: keep-alive` as not (Node: the reverse of each). Differs: a socket freed to the keep-alive pool never closes (rifty keeps no pool: the port registry has no connection, the host fetch pools it out of sight; Node: its `'close'` when the server ends it, or when the agent's idle timeout — the server's `Keep-Alive` hint less 1 s, else 5000 ms — destroys it); a response nobody reads is all in the host fetch, which pools its connection: the server closing it is not seen; a connection lost after the response ended while the request body is still being written is not seen (the request finishes and is freed; Node: the socket closes, no `'finish'`); the server closing the connection before a response is `ECONNRESET` `socket hang up` on the Node host (undici names it), the transport's `TypeError` in Chromium (it names no cause); a refused or failed connection to the outside is the socket's system error (`ECONNREFUSED`…, `code`/`syscall`) on the Node host (parity `http/client-egress-connect-error`), the transport's `TypeError` with no `code` in Chromium (backlog `net/http-client-egress-error-code`); only direct local `net.connect` reports `connecting` until connected, only registered same-realm HTTP ports emit `'connect'`. No addresses: `remoteAddress`/`remotePort`/`localAddress`/`localPort` are `undefined`",
+      "One per request, playing `net.Socket`'s part in Node's `_http_client.js`: `'error'` with a destroy's error, `'close'` a loop turn after its destroy, `'end'` then `'close'` when the body breaks off or the server closes a not-kept-alive exchange after its response, `'free'` when the keep-alive agent takes it (it leaves `res`: `null`); idle `setTimeout` (`'timeout'`, re-armed by body activity). Kept alive or not is read from the `Connection` headers only: a response delimited by the connection's close (no length, not chunked) counts as kept alive, `agent: false` with `Connection: keep-alive` as not (Node: the reverse of each). Differs: a socket freed to the keep-alive pool never closes (rifty keeps no pool: the port registry has no connection, the host fetch pools it out of sight; Node: its `'close'` when the server ends it, or when the agent's idle timeout — the server's `Keep-Alive` hint less 1 s, else 5000 ms — destroys it); a response nobody reads is all in the host fetch, which pools its connection: the server closing it is not seen; to a server of the project, a response with a `'response'` listener that never reads it holds the program 5 s, until the global agent's idle timeout (Node: until the server ends the idle connection or closes, 0.4–1.1 s measured); a connection lost after the response ended while the request body is still being written is not seen (the request finishes and is freed; Node: the socket closes, no `'finish'`); the server closing the connection before a response is `ECONNRESET` `socket hang up` on the Node host (undici names it), the transport's `TypeError` in Chromium (it names no cause); a refused or failed connection to the outside is the socket's system error (`ECONNREFUSED`…, `code`/`syscall`) on the Node host (parity `http/client-egress-connect-error`), the transport's `TypeError` with no `code` in Chromium (backlog `net/http-client-egress-error-code`); only direct local `net.connect` reports `connecting` until connected, only registered same-realm HTTP ports emit `'connect'`. No addresses: `remoteAddress`/`remotePort`/`localAddress`/`localPort` are `undefined`",
     ],
     [
       'Client `IncomingMessage`',
@@ -105,14 +114,19 @@ export const httpMatrix = {
       "A request to the outside goes through the host `fetch` (`http` and `https` alike; ADR-0181): on unmapped requests the host decides which headers pass. Chromium drops the Fetch forbidden request headers without an error (`accept-charset`, `accept-encoding`, `access-control-request-headers`/`-method`, `connection`, `content-length`, `cookie`, `cookie2`, `date`, `dnt`, `expect`, `host`, `keep-alive`, `origin`, `referer`, `set-cookie`, `te`, `trailer`, `transfer-encoding`, `upgrade`, `via`, `proxy-*`, `sec-*`) and `user-agent` (Chromium 148 `Request`), and sends its own. The Node host (undici, Node 24.16.0) sends its own `host`, `content-length` and `connection` (`close` passes) and fails the request (`'error'`, `fetch failed`) on `keep-alive`, `transfer-encoding`, `upgrade`, `expect`; the rest pass. Not refused: npm clients (axios, got, node-fetch, minipass-fetch) set `user-agent`/`accept-encoding`/`connection` on every request",
     ],
     [
-      'Cross-realm `http.request` loopback',
+      '`http.request` to a server in another process of the project',
       '⚠️',
-      'A loopback request to a port owned by ANOTHER Worker realm reaches it via the preview broker — a Web Lock per port tells who holds it, so a server whose thread is busy is waited for as in Node, one that gives the port up or dies before it accepts resets the connection (`read ECONNRESET`), and where nobody holds it the client gets `ECONNREFUSED`, after 500 ms (Node: at once; parity `http/server-busy`). A server whose own child process has just ended gives no answer while the parent of both the server and its client waits in `spawnSync` for that client (#1412; it was `ECONNREFUSED`). A server that calls `close()` and keeps its thread busy in the same turn is still waited for until that turn ends; streamed replies (SSE/NDJSON) stay live chunk-by-chunk; the same-realm registry is consulted first (ADR-0180). The server gets the request when its body is whole, so an early reply waits for the upload; a connection dropped without an answer is a 502, Node: `ECONNRESET` (`net/cross-realm-early-reply-and-reset`)',
+      "COI and no-COI. Both bodies stream with backpressure past 2.5 MiB (about what Node's kernel takes for a reader that is behind), every header arrives, an early reply does not wait for the upload; a killed server process is `ECONNRESET`. What a program sent before its `process.exit()` is read to its end, then comes the error; a client hears of a server's `exit()` 2 s later, a server of a client's at once. The table of ports (ADR-0671; in no-COI a Web Lock per port) tells who holds it: a server whose thread is busy is waited for as in Node, one that gives the port up or dies before it accepts resets the connection (`read ECONNRESET`), and where nobody holds it the client gets `ECONNREFUSED`, at once as in Node, in no-COI after 500 ms (parity `http/server-busy`). A server that closes and listens again in one turn, computing in between, still gets a waiting request, late (`net/waiting-client-of-a-closed-server`). A server whose own child process has just ended gives no answer while the parent of both the server and its client waits in `spawnSync` for that client (#1412; it was `ECONNREFUSED`). In no-COI a server that calls `close()` and keeps its thread busy in the same turn is still waited for until that turn ends, and a request within 100 ms of the server's `listen(port)`, before its callback, is refused (`net/listen-claim-window-busy-owner`); the first request right after a server process's `'exit'` is now and then `read ECONNRESET`, Node's `ECONNREFUSED` (`net/no-coi-reset-after-server-exit`). Guest `fetch` takes the same route ([process.md](process.md)). ADR-0180, ADR-0676",
     ],
     [
       'Cross-realm `EADDRINUSE` at `listen()`',
       '⚠️',
-      '`listen(port)` broadcasts a bind-claim on the per-port BroadcastChannel and the existing owner (or a lower-id concurrent claimant) wins, the loser gets Node-shaped `EADDRINUSE` (ADR-0186). An owner that computes through the 100 ms of the claim does not answer: both listen (backlog `net/listen-claim-window-busy-owner`). Explicit ports only — ephemeral `listen(0)` and non-`listen` owners (the Vite preview) stay unclaimed',
+      'COI: as Node. The processes and threads of a project share a table of ports (ADR-0671, against live Node: `tests/browser-unit/port-owner.spec.ts`): one has the port from `listen` until `close()`, exit or kill, also while it computes. No more than 4095 of them run at one time, then `spawn EAGAIN`. no-COI, without shared memory: `listen(port)` broadcasts a claim and waits 100 ms for a refusal by the owner (ADR-0186); an owner that computes for longer does not answer, and both listen (backlog `net/listen-claim-window-busy-owner`); `listen(0)` claims nothing; tabs of one origin share ports (`net/ports-shared-by-tabs`)',
+    ],
+    [
+      'A server in a child process, no-COI SDK',
+      '⚠️',
+      'The child lives while its server listens (`server.close()`, a signal or its `exit()` ends it), and every process of the project reaches the port through `node:http` and `fetch` (`WebSocket` does not); a server in the project command\'s own process answers its children too. `npm run dev` with `concurrently -k -s first "node server.js" "node client.js"` ends as in Node (`tests/no-coi/no-coi-child-servers.spec.ts`). Not Node: the page has no preview of these ports, only of the one `startBin` returns (`backlog/distribution/no-coi-command-port-preview`)',
     ],
     [
       'External WebSocket client egress',
@@ -123,7 +137,7 @@ export const httpMatrix = {
     [
       'Unbounded preview bodies',
       '⚠️',
-      'Delivered only where true stream transfer exists; buffered cross-realm paths fail loud (HTTP 502 naming the ceiling) instead of hanging on unending SSE/NDJSON bodies',
+      'Delivered only where true stream transfer exists; buffered cross-realm paths fail loud (HTTP 502 naming the ceiling) instead of hanging on unending SSE/NDJSON bodies. A page that aborts before the head is not heard by the server (`net/preview-leaves-before-the-head`)',
     ],
     ['Header reassignment / status codes', '✅', 'Pinned by parity cases'],
     [
@@ -134,12 +148,12 @@ export const httpMatrix = {
     [
       '`req.socket` / `req.connection` / `res.socket`',
       '⚠️',
-      "One Duplex per request: `destroy()` resets the exchange, `setTimeout`, `'timeout'`, `'close'` as in Node; its error is the server's `'clientError'`. Addresses are `127.0.0.1` (Node `::ffff:127.0.0.1` on a dual-stack listen), `remotePort` `0`. Raw bytes written before a response starts are the reply, sent when the socket ends or is destroyed (not by its `Content-Length`, not de-chunked); once it started `write` throws, after its end they are dropped. A `'clientError'` handler may write then too (Fastify's 408): the bytes are dropped and the connection closes, so the client gets `ECONNRESET` where Node's parser gives `HPE_INVALID_CHUNK_SIZE`, and in Node a connection the handler leaves open stays. Absent: `address()`, `bytesRead`, `bytesWritten`, `destroySoon`",
+      "One Duplex per request: `destroy()` resets the exchange, `setTimeout`, `'timeout'`, `'close'` as in Node; its error is the server's `'clientError'`. Addresses are `127.0.0.1` (Node `::ffff:127.0.0.1` on a dual-stack listen), `remotePort` `0`. Absent: `address()`, `bytesRead`, `bytesWritten`",
     ],
     [
       'Response header introspection',
       '✅',
-      '`getHeaders` (null-proto, value types preserved), `getHeaderNames`, `hasHeader`, `appendHeader` (array-merge); `ERR_HTTP_HEADERS_SENT` once `writeHead` ran. `write`, `end` and `flushHeaders` go through `_implicitHeader` and a wrapped `writeHead` (parity `http/server-guest-fields`); `_header` is the head as the bridge sends it (no `Date`, `Connection`). A body that contradicts its `Content-Length` arrives as written, where the client in Node fails. Names, values and the reason are checked as in Node (`http/server-response-headers`).',
+      '`getHeaders` (null-proto, value types preserved), `getHeaderNames`, `hasHeader`, `appendHeader` (array-merge); `ERR_HTTP_HEADERS_SENT` once `writeHead` ran. `write`, `end` and `flushHeaders` go through `_implicitHeader` and a wrapped `writeHead` (parity `http/server-guest-fields`). Names, values and the reason are checked as in Node (`http/server-response-headers`)',
     ],
     ['`http.METHODS`', '✅', 'Static verb list beside `STATUS_CODES` for per-verb routers'],
     [
@@ -170,7 +184,7 @@ export const httpMatrix = {
     [
       'Local `net.connect(options)` / `net.createConnection(options)`',
       '⚠️',
-      "Direct HTTP only. A registered same-realm loopback server must hold the same registration through `connect` and dispatch. A preview bridge cannot establish readiness. Rebinding fails with `ECONNRESET`. Each call opens an independent connection. A local HTTP request can adopt it once via `onSocket` and reaches the connected server. Upgrades fail with `http.ClientRequest.upgrade` before bridge discovery. An agent owns a socket it never returns. Passing a socket with an error destroys it. npm 11.21.3's bundled `@npmcli/agent` works against a local IP literal (Node skips lookup). A hostname with npm's DNS wrapper refuses with `http.Agent.lookup`. Unsupported settings throw at the direct call. A missing local registration is `net.connect` (Node may report `ECONNREFUSED`). Socket identity, `connecting`, `connect`, `ready` and cancellation tested. Before connect, `read()` returns `null`. Later reads and all raw writes refuse by name, including a proxy's CONNECT write. Before adoption a raw refusal closes the socket. Direct sockets accept both values for `setKeepAlive` and `setNoDelay`. The npm agent fetches metadata and tarball bytes with or without keep-alive. No pool, TLS, sibling or remote readiness. A positional port and optional host also reach a registered server. Raw bracketed hosts throw `net.connect`. IPv6 URLs supply an unbracketed address.",
+      "To a port (a path: row Path sockets). Direct HTTP only. A registered same-realm loopback server must hold the same registration through `connect` and dispatch. A preview bridge cannot establish readiness. Rebinding fails with `ECONNRESET`. Each call opens an independent connection. A local HTTP request can adopt it once via `onSocket` and reaches the connected server. Upgrades fail with `http.ClientRequest.upgrade` before bridge discovery. An agent owns a socket it never returns. Passing a socket with an error destroys it. npm 11.21.3's bundled `@npmcli/agent` works against a local IP literal (Node skips lookup). A hostname with npm's DNS wrapper refuses with `http.Agent.lookup`. Unsupported settings throw at the direct call. A missing local registration is `net.connect` (Node may report `ECONNREFUSED`). Socket identity, `connecting`, `connect`, `ready` and cancellation tested. Before connect, `read()` returns `null`. Later reads and all raw writes refuse by name, including a proxy's CONNECT write. Before adoption a raw refusal closes the socket. Direct sockets accept both values for `setKeepAlive` and `setNoDelay`. The npm agent fetches metadata and tarball bytes with or without keep-alive. No pool, TLS, sibling or remote readiness. A positional port and optional host also reach a registered server. Raw bracketed hosts throw `net.connect`. IPv6 URLs supply an unbracketed address.",
     ],
     [
       '`http.request({ createConnection })` without an agent',
@@ -235,12 +249,12 @@ export const httpMatrix = {
     [
       '`ServerResponse.write` and response flow',
       '⚠️',
-      "Boolean return, write callbacks and `'drain'` after `false`. Counts queued body bytes (default 64 KiB). Node also counts headers and framing. A paused local reader holds back the producer. A bridge that reads ahead can drain the queue before the remote application reads. Local disconnect and reader cancellation close an unfinished response without `'finish'`. A reply to an already disconnected uploader can fail sooner than on a kernel socket. If a paused upload fills the buffer with a final byte still queued, `req.complete` stays false. The server can miss `'aborted'` and `'close'` during the pause when Node has already read that byte. If a closed server is garbage collected before it replies, a later disconnect can go unreported. See `net/http-objects-stream-lifecycle`.",
+      "Boolean return, write callbacks and `'drain'` after `false`. Counts head, framing and body as Node (default 64 KiB). A paused local reader holds back the producer. A bridge that reads ahead can drain the queue before the remote application reads. Local disconnect and reader cancellation close an unfinished response without `'finish'`. A reply to an already disconnected uploader can fail sooner than on a kernel socket. If a paused upload fills the buffer with a final byte still queued, `req.complete` stays false. The server can miss `'aborted'` and `'close'` during the pause when Node has already read that byte. If a closed server is garbage collected before it replies, a later disconnect can go unreported. See `net/http-objects-stream-lifecycle`.",
     ],
     [
       'HTTP objects as Node streams (`ServerResponse`, `ClientRequest`, request and upgrade sockets)',
       '⚠️',
-      'Incoming messages use Node’s Readable. Request and upgrade sockets extend Duplex. Server responses and client requests support writable stream consumers but lack the Stream prototype chain; `http.ServerResponse.call(this)` is a `TypeError`, so `fastify.inject()` (light-my-request) fails; `cork`, `uncork` and `strictContentLength` are absent, `assignSocket` takes an upgrade socket only. An upgrade socket can close before peer EOF. A mid-upload reset after headers errors the reply but can omit the additional request `ECONNRESET`. See `net/http-objects-stream-lifecycle` and `g-http*`.',
+      '`OutgoingMessage`, `ServerResponse` and `IncomingMessage` are Node v24.16.0’s own code: `util.inherits`, `.call(this)`, `assignSocket(stream)`, so `fastify.inject()`, supertest and `serverless-http` run. Request and upgrade sockets extend Duplex. `ClientRequest` and a client’s response are not on that chain (`instanceof http.OutgoingMessage`/`IncomingMessage` is false). `diagnostics_channel` hears `http.server.response.created`, not `request.start` or `response.finish`. An upgrade socket can close before peer EOF. A mid-upload reset after headers errors the reply but can omit the additional request `ECONNRESET`. See `net/http-objects-stream-lifecycle` and `g-http*`.',
     ],
     [
       'How far a sender runs ahead of a paused reader',
@@ -271,6 +285,7 @@ export const httpMatrix = {
     '`tests/integration/registry-socket.fault.test.ts`',
     '`tests/integration/registry-socket-tls.fault.test.ts`',
     '`tools/node-parity-runner/cases/http/npm-direct.test.ts`',
+    '`tests/no-coi/no-coi-child-servers.spec.ts`',
     '`tests/no-coi/npm-direct.spec.ts`',
     '`tests/browser-unit/npm-registry.spec.ts`',
     '`tests/no-coi/npm-registry.spec.ts`',
@@ -287,7 +302,7 @@ export const httpMatrix = {
     '`packages/net/src/server-address.test.ts`',
     '`packages/service-worker/src/body-transport.test.ts`',
     '`packages/net/src/cross-realm/preview-port.test.ts`',
-    '`packages/net/src/cross-realm/cross-realm-loopback.test.ts`',
+    '`packages/net/src/cross-realm/loopback.test.ts`',
     '`packages/net/src/cross-realm/port-claim.test.ts`',
     '`packages/net/src/cross-realm/listen-eaddrinuse.test.ts`',
   ],

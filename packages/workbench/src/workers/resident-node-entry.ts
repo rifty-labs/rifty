@@ -3,6 +3,7 @@ import {
   isPortRegisteredBy,
   listPorts,
   onRegistryChange,
+  portsHoldLoop,
 } from '@riftydev/net';
 import { createNetBuiltinOverrides } from '@riftydev/net/internal/builtins';
 import {
@@ -15,7 +16,7 @@ import {
   awaitsStdin,
   createModuleLoaderWithBuiltinOverrides,
   drainProgramEntry,
-  exitNodeProcessNaturally,
+  exitNodeProcessAfterJobs,
   forgetSharedRealm,
   isNodeProcessExiting,
   runNodeEntry,
@@ -105,11 +106,11 @@ async function rejectAtProcessEnd(
       // The caller's limit ends the wait.
       {
         capMs: Number.POSITIVE_INFINITY,
-        hasRef: () => portOpen() || awaitsStdin(riftyProcess),
+        hasRef: () => portOpen() || portsHoldLoop() || awaitsStdin(riftyProcess),
         released,
       },
     );
-    if (!released()) exitNodeProcessNaturally(riftyProcess);
+    if (!released()) await exitNodeProcessAfterJobs(riftyProcess);
   } catch (error) {
     throw isNodeProcessExiting(riftyProcess) && !released() ? fatal(error) : error;
   } finally {

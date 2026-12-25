@@ -50,11 +50,43 @@ export async function connect(url, onEvent) {
   };
 }
 
-async function attachCdp(profileDir, trace) {
-  const [port, path] = readFileSync(join(profileDir, 'DevToolsActivePort'), 'utf8').split('\n');
+/**
+ * Playwright's launch returns once its pipe answers; Chromium writes the port file on its own time
+ * (absent at 1 launch of 601, there 1 ms later). `gone`: aborted when Chromium has ended. `pause`:
+ * between two readings.
+ */
+export async function devToolsUrl(
+  profileDir,
+  gone,
+  { limitMs = 10_000, pause = () => sleep(5) } = {},
+) {
+  const deadline = performance.now() + limitMs;
+  for (;;) {
+    const ended = gone.aborted;
+    const late = performance.now() >= deadline;
+    let text;
+    try {
+      text = readFileSync(join(profileDir, 'DevToolsActivePort'), 'utf8');
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+    const [, port, path] = text?.match(/^(\d+)\n(\/devtools\/browser\/[\da-f-]{36})$/) ?? [];
+    if (path !== undefined) return `ws://127.0.0.1:${port}${path}`;
+    const missing =
+      text === undefined
+        ? 'no DevToolsActivePort file'
+        : 'no whole port and path in DevToolsActivePort';
+    const read = text === undefined ? '' : `: ${JSON.stringify(text)}`;
+    if (ended) throw new Error(`${profileDir}: Chromium ended, ${missing}${read}`);
+    if (late) throw new Error(`${profileDir}: ${missing} after ${limitMs} ms${read}`);
+    await pause();
+  }
+}
+
+async function attachCdp(profileDir, gone, trace) {
   const sessions = new Map();
   const loaded = { page: new Set(), worker: new Set(), child: new Set(), sw: new Set() };
-  const { send, close } = await connect(`ws://127.0.0.1:${port}${path}`, onEvent);
+  const { send, close } = await connect(await devToolsUrl(profileDir, gone), onEvent);
   const autoAttach = { autoAttach: true, waitForDebuggerOnStart: trace, flatten: true };
   // A target may be gone, or not support the domain, by the time the command arrives.
   const tell = (method, params, sessionId) => send(method, params, sessionId).catch(() => {});
@@ -116,8 +148,10 @@ export async function runScenario({ server, project, route, snapshot, persistenc
     headless: true,
     args: ['--remote-debugging-port=0'],
   });
+  const gone = new AbortController();
+  browser.once('close', () => gone.abort());
   try {
-    const cdp = await attachCdp(profileDir, trace);
+    const cdp = await attachCdp(profileDir, gone.signal, trace);
     const page = await browser.newPage();
     const crashed = new Promise((_, reject) => {
       page.on('pageerror', reject);

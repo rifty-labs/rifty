@@ -1,1 +1,0 @@
-- A sh file's `exec node <options> file` starts node with them (before: `NotImplementedError('child_process.sh.exec-node-option')`), so pnpm launchers of `#!/usr/bin/env -S node <options>` bins run.

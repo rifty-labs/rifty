@@ -31,4 +31,4 @@ rule, replacing the whole directory with a file makes Git report an
 untracked obstruction and Rifty report a tracked change.
 
 The first two differences predate #896. Replacing a directory would discard local
-data. The related checkout case is in `shell/git-checkout-replacement-directory`.
+data.

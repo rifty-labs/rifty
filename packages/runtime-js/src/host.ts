@@ -2,7 +2,7 @@ import { type RuntimeFs, abortedBy, createRuntimeFs, deserializeRuntimeError } f
 import type { RuntimeProgressEvent } from './protocol.ts';
 export type { RuntimeFs } from './host-fs.ts';
 import { NotImplementedError, type PageMemory, pageMemoryForWorker } from '@riftydev/io';
-import { applyRecoveryFsOperation } from './host-fs-recovery.ts';
+import { applyRecoveryFsOperation, recoveryStart } from './host-fs-recovery.ts';
 import {
   projectFsOperation,
   validateCommandInput,
@@ -26,6 +26,7 @@ import {
 import type { NoCoiNpmFallback } from './ipc/no-coi-child-transport.ts';
 import type {
   EvalResult,
+  FsOperation,
   FsRequest,
   FsResult,
   SerializedRuntimeError,
@@ -38,6 +39,7 @@ import type {
   ToolchainInstallRequest,
   ToolchainOpenRequest,
   ToolchainProjectOptions,
+  ToolchainRecoveryTimes,
   ToolchainRequest,
   ToolchainResult,
   ToolchainRunBinRequest,
@@ -117,12 +119,13 @@ export interface RuntimeToolchain {
 
 export interface RuntimeCommandObserver {
   started(): void;
+  stopping(): void; // the Worker answered a stop
   output(chunk: string, stream: 'stdout' | 'stderr'): void;
 }
 
 export interface RuntimeCommandCall {
   readonly result: Promise<ToolchainCommandResult>;
-  stop(): void;
+  stop(force?: true): void;
 }
 
 export interface ToolchainRuntimeController extends RuntimeController {
@@ -213,6 +216,10 @@ function createRuntimeController(
   let startedAt = 0;
   let activationState: ToolchainActivationState | null = null;
   let residentRequest: ToolchainStartBinRequest | null = null;
+  const recordFsOperation = (operation: FsOperation, times?: ToolchainRecoveryTimes): void => {
+    const known = activationState ?? recoveryStart(toolchainBackend);
+    activationState = applyRecoveryFsOperation(known, operation, times);
+  };
 
   function toolchainHandshakeError(message: string): NotImplementedError {
     return new NotImplementedError('sandbox.toolchain.worker', message);
@@ -338,7 +345,7 @@ function createRuntimeController(
 
   const fs: RuntimeFs = createRuntimeFs(async (operation) => {
     const result = await requestFs({ ...operation, id: nextId++ });
-    if (result.ok) activationState = applyRecoveryFsOperation(activationState, operation);
+    if (result.ok) recordFsOperation(operation, result.times);
     return result;
   });
 
@@ -446,6 +453,11 @@ function createRuntimeController(
         case 'toolchain-command-started': {
           const entry = pendingRequests.get(msg.id);
           if (entry?.kind === 'toolchain') entry.observer?.started();
+          break;
+        }
+        case 'toolchain-command-stopping': {
+          const entry = pendingRequests.get(msg.id);
+          if (entry?.kind === 'toolchain') entry.observer?.stopping();
           break;
         }
         case 'toolchain-command-output': {
@@ -691,8 +703,7 @@ function createRuntimeController(
         if (!result.ok) throw deserializeError(result.error);
         if (result.value === undefined || !('fsResult' in result.value))
           throw new Error('Invalid project fs response');
-        if (result.value.fsResult.ok)
-          activationState = applyRecoveryFsOperation(activationState, scoped);
+        if (result.value.fsResult.ok) recordFsOperation(scoped, result.value.fsResult.times);
         return result.value.fsResult;
       });
     },
@@ -714,8 +725,8 @@ function createRuntimeController(
       );
       return {
         result,
-        stop() {
-          send({ type: 'toolchain-command-stop', id });
+        stop(force) {
+          send({ type: 'toolchain-command-stop', id, ...(force ? { force } : {}) });
         },
       };
     },

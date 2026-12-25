@@ -3,6 +3,8 @@ export type VfsMutationIntent =
   | {
       readonly kind: 'write' | 'mkdir' | 'rm' | 'utimes' | 'symlink' | 'chmod';
       readonly path: string;
+      /** The project side of a move to or from another mount; the other side is not named. */
+      readonly crossMount?: true;
     }
   | {
       /** Candidate scope whose applied content writes replace prior identity. */

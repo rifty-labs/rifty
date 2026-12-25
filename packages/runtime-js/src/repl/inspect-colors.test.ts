@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { inspect } from './inspect.ts';
 
-// Declared deviation (backlog runtime-js/inspect-colors-ceilings): Node v24.16.0's `markNodeModules`
+// Declared deviation (compat process.md `util.inspect` `colors`): Node v24.16.0's `markNodeModules`
 // restarts its search at -1 on such a frame and loops until out of heap; no parity row can run it.
 it('a node_modules/<pkg> with no separator after it ends the stack-frame marks', () => {
   const error = new Error('x');

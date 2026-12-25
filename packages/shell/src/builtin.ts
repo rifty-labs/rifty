@@ -20,6 +20,8 @@ export interface BuiltinHost {
   run(call: Call): Promise<ShellCommandResult>;
   /** What `command -v` prints for a name that runs. */
   find(name: string, call: Call): string | undefined;
+  /** Runs `exec`'s program: its exit, or the status of there being none, the diagnostic written. */
+  exec(call: Call): Promise<ShellCommandResult>;
   /** `path` is a program of this machine without a file. */
   program(path: string): boolean;
 }

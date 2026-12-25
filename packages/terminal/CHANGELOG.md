@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Ctrl+\ calls `onSignal('SIGQUIT')` unless a typed line's run reads the terminal; a busy run's is echoed as `^\`.
+- What a program prints after an empty Enter starts on its own row, not beside the prompt.
+- A pasted text keeps its line breaks: xterm hands them over as CR, which the editor dropped (`echo a⏎echo b` ran `echo aecho b`).
 - Input typed while a line ran and no program read is the next prompt's: `TerminalInputHandler` gets a `TerminalTypeahead` (`ahead`: the not-yet-replayed rest for this line's run; `hand(unread)`: the run's rest), replayed as keys after the prompt (lines run in order, a partial line stays editable, arrows and Tab act, a bracketed paste stays one paste); live keys wait behind it, a live `^C` flushes it; a line the host submits (`submitLine`) takes none of the rest, which replays after its run. NUL and ETX are no keys to the prompt; the rest a line's run gets is the handed bytes as they came (bytes no UTF-8 decoder keeps too); only the editor decodes, per key.
 - While a typed line's command runs, Ctrl+C goes to `onRawInput` as `\x03` (the host's line discipline decides SIGINT or byte, ADR-0619) instead of a local `^C` echo plus `onSignal`; an `executeLine` command keeps the `^C` echo plus `onSignal`.
 - Manifest `repository`, `homepage` and `bugs` name `rifty-labs/rifty` (the repository moved there on 2026-12-06); npm provenance compares `repository` with the publishing repository.

@@ -56,3 +56,8 @@ end); moving `ChildProcess` stdio through the host (each chunk a second hop, not
 - Every realm asks the owner directly at any depth: ADR-0631's store serves children too.
 - Proof: `tests/browser-unit/spawn-host.spec.ts`, kernel `hosted-worker.fault`.
 - Kill condition: as ADR-0647.
+
+## Corrections
+
+- 2026-12-24 (ADR-0673): §Decision 7 no longer holds: the owner hosts no-COI children, which stay
+  outside a guest realm too.

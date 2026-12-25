@@ -60,6 +60,20 @@ describe('fd_filestat_get', () => {
     expect(rc).toBe(E_SUCCESS);
     expect(view.getUint8(116)).toBe(FILETYPE_DIRECTORY);
   });
+
+  it('gives a time between two nanoseconds as the earlier one', () => {
+    const t = setupFdCtx();
+    const mirror = new MemoryFsSync();
+    mirror.loadFixture({ '/work/f': 'x' });
+    for (const path of ['/work/f', '/work']) mirror.utimes(path, 0, 1.0000005);
+    setSyncMirror(mirror);
+    t.fds.set(5, { type: 'file', path: '/work/f' });
+    t.fds.set(6, { type: 'dir', path: '/work' });
+    for (const fd of [5, 6]) {
+      expect(t.ns.fd_filestat_get(fd, 100)).toBe(E_SUCCESS);
+      expect(new DataView(t.memory.buffer).getBigUint64(148, true)).toBe(1_000_000n);
+    }
+  });
 });
 
 describe('fd_readdir', () => {

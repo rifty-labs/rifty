@@ -1,5 +1,6 @@
 import { NotImplementedError } from '@riftydev/io';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { setVmEngineOverride } from './engine-config.ts';
 import {
   Script,
   type ScriptOptions,
@@ -31,10 +32,12 @@ function expectGap(fn: () => unknown, feature: string): void {
 }
 
 describe('vm offsets outside the host realm', () => {
-  // Sandbox contexts need the default QuickJS engine loaded (boot does this in a worker).
+  // The gaps are QuickJS's (boot loads it in a worker that selects it).
   beforeAll(async () => {
+    setVmEngineOverride('quickjs');
     await ensureVmEngineReady();
   });
+  afterAll(() => setVmEngineOverride(undefined));
 
   it('a Script built with offsets runs in this context and stays loud in a sandbox', () => {
     const lined = new Script('40 + 2', { filename: '/virtual/lined.js', lineOffset: 2 });

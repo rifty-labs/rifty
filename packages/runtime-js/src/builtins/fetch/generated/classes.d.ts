@@ -41,16 +41,21 @@ export interface FetchClasses {
   fromInnerResponse(state: ResponseState, guard: 'immutable'): Response;
   makeResponse(state: Partial<ResponseState>): ResponseState;
   HeadersList: new (entries?: Headers) => unknown;
+  /** Modules `algorithm.js` takes from this graph, by `undici/<path>`. */
+  shared: Readonly<Record<string, unknown>>;
 }
-declare function createFetchClasses(
+export interface FetchPlatform {
+  isProxy(value: unknown): boolean;
+  toUSVString(value: string): string;
+  isUSVString(value: string): boolean;
+  emitWarning(message: string, options: { code: string }): void;
+}
+/** What the generated factories take: `require`, `process`, `Buffer` and undici's platform. */
+export type UndiciBindings = readonly [
   require: (specifier: string) => unknown,
   process: unknown,
   buffer: unknown,
-  platform: {
-    isProxy(value: unknown): boolean;
-    toUSVString(value: string): string;
-    isUSVString(value: string): boolean;
-    emitWarning(message: string, options: { code: string }): void;
-  },
-): FetchClasses;
+  platform: FetchPlatform,
+];
+declare function createFetchClasses(...bindings: UndiciBindings): FetchClasses;
 export default createFetchClasses;

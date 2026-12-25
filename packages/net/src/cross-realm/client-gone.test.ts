@@ -7,9 +7,9 @@ import { createServer as createNetServer } from '../net.ts';
 import { dispatchToPort } from '../registry.ts';
 import { BridgedWebSocket } from '../ws/bridge.ts';
 import { channelNameFor, portChannelNameForPort } from '../ws/channel.ts';
+import { requestSiblingRealm } from './loopback.ts';
 import {
   bridgeCrossRealmPreview,
-  dispatchCrossRealmLoopback,
   previewPortChannelUrl,
   serveCrossRealmPreview,
 } from './preview-port.ts';
@@ -30,11 +30,16 @@ async function listen(server: Pick<HttpServer, 'listen' | 'address'>): Promise<n
 const closed = (server: Pick<HttpServer, 'close'>): Promise<void> =>
   new Promise((resolve) => server.close(() => resolve()));
 
-const ask = (port: number, signal?: AbortSignal, method = 'GET'): Promise<Response | null> =>
-  dispatchCrossRealmLoopback(
+const ask = (
+  port: number,
+  signal = new AbortController().signal,
+  method = 'GET',
+): Promise<Response> =>
+  requestSiblingRealm(
     port,
-    { url: `http://localhost:${port}/`, method, headers: {}, body: null },
-    signal && { signal },
+    { url: `http://localhost:${port}/`, method, headers: [], body: null, signal },
+    500,
+    new Error('refused'),
   );
 
 /** An endless answer; `left` resolves once its response closed. */
@@ -53,7 +58,7 @@ function endless(type: string): { server: HttpServer; left: Promise<void> } {
 describe('a client of another realm that leaves ends its connection', () => {
   it('a reader that cancels the body', async () => {
     const { server, left } = endless('text/event-stream');
-    const reader = (await ask(await listen(server)))?.body?.getReader();
+    const reader = (await ask(await listen(server))).body?.getReader();
     await reader?.read();
     // The port is given up first: its client must still be heard.
     const over = closed(server);
@@ -110,7 +115,7 @@ describe('a client of another realm that leaves ends its connection', () => {
       res.writeHead(status).flushHeaders();
     });
     const port = await listen(server);
-    expect((await ask(port, client.signal, method))?.status).toBe(status);
+    expect((await ask(port, client.signal, method)).status).toBe(status);
     const over = closed(server);
     client.abort();
     await over;

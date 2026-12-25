@@ -241,6 +241,80 @@ test('a killed npm takes the script it runs with it: no word of that in what the
   }
 });
 
+test('npm lets the scripts of packages end after a signal, undoes the install and fails', async ({
+  page,
+}) => {
+  const lines = [
+    'hears SIGTERM',
+    'hears SIGINT',
+    'naps SIGTERM',
+    'hosts SIGTERM',
+    'hears SIGTERM SIGTERM',
+  ].map((what) => `signal-npm.cjs npm ${what}`);
+  const node = scripts.linesOnNode(lines);
+  await install.routeRegistry(page, scripts.answer);
+  const { line } = await open(page, () => undefined, scripts.FILES);
+  try {
+    const expected = await node;
+    const got = [];
+    for (const program of lines) got.push(scripts.stateIn((await line(`node ${program}`)).out));
+    const twice = expected.pop()!;
+    expect(got.slice(0, -1)).toEqual(expected);
+    // The second ends npm at once: npm's tree stays as it was then, rifty puts it back.
+    const { code, by, heard, said } = twice;
+    expect(got.at(-1)).toMatchObject({ code, by, heard, said });
+  } finally {
+    await closeOwner(page);
+  }
+});
+
+test('`npm install <package> &`, `kill %1` while its script runs: npm’s report, status 1', async ({
+  page,
+}) => {
+  const names = ['hears', 'dozes'];
+  const node = scripts.linesOnNode(names.map((name) => `signal-npm.cjs group ${name} SIGTERM`));
+  await install.routeRegistry(page, scripts.answer);
+  const { line } = await open(page, () => undefined, scripts.FILES);
+  try {
+    for (const [i, { code, heard, files, said }] of (await node).entries()) {
+      const name = names[i]!;
+      await line(`mkdir ${name} && cd ${name} && echo '{}' > package.json`);
+      const { out } = await line(
+        `npm install ${name} & until [ -s heard ]; do sleep 0.05; done; kill %1; wait %1; echo "w=$?"; ls | cat; cat heard; cd ..`,
+      );
+      for (const text of said)
+        expect(out).toContain(text.replace('<here>', `/home/project/${name}`));
+      expect(out).toContain(`w=${code}\n${files.join('\n')}\n${heard}`);
+    }
+    // The job's program is npm itself.
+    const { out } = await line(
+      `mkdir cli && cd cli && echo '{}' > package.json; node /usr/local/lib/node_modules/npm/bin/npm-cli.js install naps & until [ -s heard ]; do sleep 0.05; done; kill %1; wait %1; echo "w=$?"; ls`,
+    );
+    expect(out).toMatch(/npm error signal SIGTERM\nw=1\nheard\s+package\.json\n$/);
+  } finally {
+    await closeOwner(page);
+  }
+});
+
+test('a second `kill` ends `npm install <package> &` whose script outlives the first', async ({
+  page,
+}) => {
+  const node = scripts.linesOnNode(['signal-npm.cjs group hears SIGINT SIGINT']);
+  await install.routeRegistry(page, scripts.answer);
+  const { line } = await open(page, () => undefined, scripts.FILES);
+  try {
+    expect(await node).toMatchObject([{ code: null, by: 'SIGINT', said: [] }]);
+    const { out } = await line(
+      `mkdir twice && cd twice && echo '{}' > package.json; npm install hears & until [ -s heard ]; do sleep 0.05; done; kill -INT %1; sleep 0.3; kill -INT %1; wait %1; echo "w=$?"; ls | cat; cat package.json heard`,
+    );
+    // The script ends with npm: no `own end`.
+    expect(out).toMatch(/w=130\nheard\npackage\.json\n\{\}\nready\nINT\n(?:INT\n)?$/);
+    expect(out).not.toMatch(/npm error|install failed/);
+  } finally {
+    await closeOwner(page);
+  }
+});
+
 test('install scripts of a typed npm run as those of a program’s', async ({ page }) => {
   test.setTimeout(240_000);
   const names = ['order', 'bad'] as const;

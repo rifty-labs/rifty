@@ -1,7 +1,7 @@
 /**
  * The one executor of a parsed program (ADR-0618): lists, pipelines, subshells, expansion and
  * redirects, as dash for a sh file and a `sh -c` line, as bash for a typed line. What a command
- * is and may be belongs to the host: script-execution.ts (a sh file), shell.ts (a line).
+ * is and may be belongs to the host, shell.ts.
  */
 import { shellCommandExitCode } from '@riftydev/io/internal/primitives';
 import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
@@ -10,9 +10,8 @@ import { expandBraces } from './brace-expand.ts';
 import { runsProgram } from './command-names.ts';
 import { exactExit } from './exit-status.ts';
 import { Expansion, type Reading } from './expansion.ts';
-import { type Fd, type Fds, loneInput, loneOutput, pipe, writerOf } from './fds.ts';
+import { type Fd, type Fds, keep, loneInput, loneOutput, pipe, writerOf } from './fds.ts';
 import { RedirectFailed, Redirects } from './redirects.ts';
-import { ASSIGNMENT, type Use, assignment } from './script-commands.ts';
 import {
   type Command,
   type Dialect,
@@ -22,7 +21,7 @@ import {
   type Word,
   literalText,
 } from './script-tree.ts';
-import { Exit, Jump, Return, type State, Unassignable } from './shell-state.ts';
+import { Exit, Interrupted, Jump, Return, type State, Unassignable } from './shell-state.ts';
 import type { ProcessExit, ShellCommandResult } from './types.ts';
 import { ScriptSyntaxError } from './word-syntax.ts';
 import { Xtrace, quoteAssignment } from './xtrace.ts';
@@ -47,6 +46,8 @@ export interface Call {
   readonly where: string;
   /** The shell's own diagnostic about it. */
   report(message: string): void;
+  /** `exec`: the command's descriptors are the shell's from here. */
+  keep(): void;
   /** A variable's or a parameter's value. */
   value(name: string): string | undefined;
   /** `eval`, `.`: runs the text as if it stood here; one that is no syntax does not, and ends a dash. */
@@ -64,8 +65,7 @@ export interface RunnerHost {
   /** Its assignments stay in the shell; a failed redirect of it ends a dash. */
   special(name: string): boolean;
   /** Throws for a command that may not run; none of its effects happened. */
-  check(name: string, args: readonly string[], use: Use): void;
-  checkRedirect?(op: string, fd: number, target: string): void;
+  check(name: string, args: readonly string[]): void;
   run(call: Call): Promise<ShellCommandResult>;
   /** `call` runs the shell's own command of that name now. */
   runsOwn?(call: Call): boolean;
@@ -91,7 +91,6 @@ export interface RunnerHost {
 }
 
 export class Runner {
-  private readonly file: boolean;
   private readonly bash: boolean;
   private readonly expansion: Expansion;
   private readonly xtrace: Xtrace;
@@ -104,7 +103,6 @@ export class Runner {
     /** When a loop or a call last let the host's events in. */
     private readonly clock = { turned: performance.now() },
   ) {
-    this.file = host.dialect === 'file';
     this.bash = host.dialect === 'bash';
     this.expansion = new Expansion({
       ...{ dialect: host.dialect, name: host.name, fs: host.fs },
@@ -214,7 +212,10 @@ export class Runner {
         s.alone = true;
         s.shed('stage', stage);
         return this.command(stage, s, own, false);
-      }, state);
+      }, state).catch((error) => {
+        // The later stages would end by the key too.
+        throw next && error instanceof Interrupted ? new Interrupted() : error;
+      });
       if (shellCommandExitCode(exit) !== 0) failed = exit;
       input = next?.input;
       if (next) await this.released(next.output);
@@ -236,8 +237,8 @@ export class Runner {
       await run(own);
       return own.ended;
     } catch (error) {
-      if (error instanceof Exit || error instanceof Return)
-        return { code: error.code & 255, signal: null };
+      if (error instanceof Exit) return error.exit;
+      if (error instanceof Return) return { code: error.code & 255, signal: null };
       if (error instanceof Jump) return own.exit;
       throw error;
     }
@@ -270,9 +271,17 @@ export class Runner {
     // A compound's redirects apply to all of it, its words too.
     const { redirects } = command;
     let own = fds;
+    let changed: ReadonlySet<number> | undefined;
     try {
       if (redirects.length > 0)
-        own = await this.redirects.open(redirects, state, fds, undefined, undefined, forked);
+        ({ fds: own, changed } = await this.redirects.open(
+          redirects,
+          state,
+          fds,
+          undefined,
+          undefined,
+          forked,
+        ));
     } catch (error) {
       if (!(error instanceof RedirectFailed)) throw error;
       state.status = error.status ?? (this.bash ? 1 : 2);
@@ -283,6 +292,8 @@ export class Runner {
       await this.compound(command, forked ?? state, own, main);
       if (forked) state.exit = forked.exit;
     } finally {
+      // `{ exec > file; } 2> log`: the group takes back its own redirects only.
+      if (own !== fds) keep(fds, own, changed);
       await this.redirects.settle(own, state);
     }
   }
@@ -298,7 +309,7 @@ export class Runner {
         // `break` knows no loop outside `( )`; in dash it ends the subshell.
         if (this.bash) s.loops = 0;
         s.jobs.clear();
-        return this.list(command.body, s, own, false);
+        return this.list(command.body, s, new Map(own), false);
       }, state);
     } else if (command.kind === 'group') {
       await this.list(command.body, state, own, main);
@@ -478,15 +489,13 @@ export class Runner {
     for (const word of words) {
       const assigns = (this.bash ? BASH_ASSIGNMENT : ASSIGNMENT).test(word.raw);
       const split = !(declaration && assigns);
-      // `export`'s operands, its name literal or not: `~` and `IFS` outside, as an assignment's.
-      if (!split && this.file) assignment(word);
       const read = this.expansion.read(word, from);
       const pieces = read instanceof Promise ? await read : read;
       // bash reads `~` in any `name=value` word as in an assignment.
       const tilde = this.bash && assigns;
       if (split)
-        for (const field of this.expansion.fields(word, pieces, state, tilde)) fields.push(field);
-      else fields.push(this.expansion.join(word, pieces, state, true));
+        for (const field of this.expansion.fields(pieces, state, tilde)) fields.push(field);
+      else fields.push(this.expansion.join(pieces, state, true));
       // bash decides on the word as written, dash on the first field but `command`.
       const leads = this.bash ? words[0]!.raw : fields.find((f) => !/^(command|--)$/u.test(f));
       declaration = leads === 'export' || leads === 'local';
@@ -494,27 +503,22 @@ export class Runner {
     const [name, ...args] = fields;
     const called = name === undefined ? undefined : state.functions.get(name);
     const special = name !== undefined && !called && this.host.special(name);
-    if (name !== undefined && !called) {
-      const own = command.redirects.length > 0;
-      this.host.check(name, args, {
-        top: main,
-        piped: fds.has(0) || command.redirects.some((r) => r.op === '<'),
-        redirected: own || fds !== this.root,
-        own,
-      });
-    }
+    if (name !== undefined && !called) this.host.check(name, args);
     // bash reads their words in the program's own process: what one assigns or fails at stays there.
     // A redirect of stdin alone has a process too.
     const forks =
       name === undefined
         ? command.redirects.some(({ fd }) => fd === 0)
         : !called && runsProgram(fields);
+    let changed: ReadonlySet<number> | undefined;
     if (forks && (this.bash || name !== undefined)) state.jobs.forked(this.bash);
     const open = async (whole?: Uint8Array): Promise<Fds | undefined> => {
       const forked = this.bash && forks ? state.clone() : undefined;
       if (forked && name !== undefined) forked.inner = state.inner;
       try {
-        return await this.redirects.open(command.redirects, state, fds, at, whole, forked);
+        const own = await this.redirects.open(command.redirects, state, fds, at, whole, forked);
+        changed = own.changed;
+        return own.fds;
       } catch (error) {
         if (!(error instanceof RedirectFailed)) throw error;
         if (special && !this.bash) throw new Exit(2);
@@ -523,7 +527,7 @@ export class Runner {
       }
     };
     // dash opens the files before it reads the assignments, bash after.
-    const dash = !this.bash && !this.file;
+    const dash = !this.bash;
     const input =
       name !== undefined && !called && this.host.guard
         ? loneOutput(command.redirects, name, args, state.nounset, dash ? command.assignments : [])
@@ -552,7 +556,7 @@ export class Runner {
         }
         const read = this.expansion.read(word, { ...from, state: scope, fds: redirected });
         const pieces = read instanceof Promise ? await read : read;
-        const value = this.expansion.join(word, pieces, scope, true);
+        const value = this.expansion.join(pieces, scope, true);
         if (scope !== state) scope.plain(key!);
         names.add(key!);
         // In bash a special builtin's assignments are its own; in dash they stay.
@@ -593,7 +597,7 @@ export class Runner {
       const where = this.source.file === undefined ? '' : this.where(this.line(at));
       return {
         ...{ name: name!, args, state, fds: on, assigned, env, search, where },
-        ...{ report, evaluate, value },
+        ...{ report, evaluate, value, keep: () => keep(fds, on) },
       };
     };
     const whole = input && (await this.whole(input, state, callOn, at));
@@ -623,6 +627,8 @@ export class Runner {
       }
       state.exit = exactExit(whole ? 0 : await this.host.run(callOn(redirected)));
     } finally {
+      // So does a call, `eval` and `.`.
+      if (redirected !== fds) keep(fds, redirected, changed);
       await this.redirects.settle(redirected, state, name);
     }
   }
@@ -742,9 +748,10 @@ export class Runner {
       if (this.bash) own.errexit = false;
       else own.tested = false;
       own.level++;
+      if (body.length === 0) own.status = 0;
       const inner = new Map(fds).set(1, output.output);
       if (!file) return this.list(body, own, inner, false);
-      const chunk = await (await this.redirects.open(file, own, inner)).get(0)?.reader?.read();
+      const chunk = await (await this.redirects.open(file, own, inner)).fds.get(0)?.reader?.read();
       if (chunk) output.output.writer!.write(chunk);
       own.status = 0;
     }, state).catch((error: unknown) => {
@@ -762,4 +769,5 @@ export class Runner {
 
 const reason = ({ message }: { readonly message: string }): string =>
   message.replace(/^shell: /u, '');
+const ASSIGNMENT = /^[a-zA-Z_]\w*=/u;
 const BASH_ASSIGNMENT = /^[a-zA-Z_]\w*\+?=/u;
