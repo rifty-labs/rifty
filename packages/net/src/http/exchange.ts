@@ -41,7 +41,11 @@ export async function exchangeWithPort(
 }
 
 /** Chromium streams no upload over HTTP/1.1. An abort does not wait for the rest of it. */
-function wholeBody(body: ReadableStream<Uint8Array>, signal: AbortSignal): Promise<ArrayBuffer> {
+async function wholeBody(
+  body: ReadableStream<Uint8Array>,
+  signal: AbortSignal,
+): Promise<ArrayBuffer> {
+  signal.throwIfAborted();
   return new Promise((resolve, reject) => {
     signal.addEventListener('abort', () => reject(signal.reason), { once: true });
     new Response(body).arrayBuffer().then(resolve, reject);
