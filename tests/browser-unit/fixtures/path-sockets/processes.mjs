@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 /** Pieces of 16 KiB. */
 const FLOOD = 256;
+const stopped = ['corked', 'half-open', 'full', 'paused'];
 const [role, at] = process.argv.slice(2);
 const seen = (emitter) =>
   new Promise((ok) =>
@@ -54,6 +55,17 @@ if (role === 'server') {
   net.connect(at, function () {
     this.unref().end(Buffer.alloc(2_000_000));
   });
+} else if (stopped.includes(role)) {
+  // Nothing under way: a write kept back by `cork()`, a side that ended, a reader that stopped.
+  setTimeout(() => process.exit(42), 1500).unref();
+  const socket = net.connect({ path: at, allowHalfOpen: role === 'half-open' });
+  if (role === 'paused') socket.pause();
+  if (role === 'half-open') socket.resume();
+  if (role === 'corked')
+    socket.unref().on('connect', () => {
+      socket.cork();
+      socket.write('x');
+    });
 } else if (role === 'exit') {
   net.connect(at, () => process.exit());
 } else if (role === 'flood') {
@@ -170,6 +182,20 @@ if (role === 'server') {
   }
   counts.close();
   await once(counts, 'close');
+
+  let kind;
+  const leaves = net.createServer((socket) => {
+    socket.on('error', () => {}).resume(); // left with bytes unread
+    if (kind === 'half-open') socket.end();
+    if (kind === 'full') socket.write(Buffer.alloc(145_000));
+  });
+  await new Promise((ok) => leaves.listen(file, ok));
+  for (kind of stopped) {
+    const child = fork(fileURLToPath(import.meta.url), [kind, file]);
+    console.log(`${kind}:`, (await once(child, 'exit'))[0]);
+  }
+  leaves.close();
+  await once(leaves, 'close');
 
   let reader;
   const slow = net.createServer((socket) => {

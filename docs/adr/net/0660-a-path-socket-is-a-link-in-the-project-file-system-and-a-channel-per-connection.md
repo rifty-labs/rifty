@@ -25,8 +25,9 @@ and stay behind when its process is killed: `listen` is then `EADDRINUSE`, `conn
    1 KiB ones stop after 157 there, 272 here.
 4. **Close.** `end` is a FIN, `gone` a closed descriptor. Closed or killed with bytes unread: `ECONNRESET`,
    once what it sent is read; otherwise the end, and `EPIPE` on the next write.
-5. **Process.** A pending connect, write or shutdown holds it past `unref()`, as libuv's requests do. Its end closes
-   its sockets by frame (`endSockets`): a thread parked by `process.exit()` keeps its lock about 2 s more.
+5. **Process.** libuv's model: a connect or a write that waits for room holds it past `unref()`; a socket does only
+   while it reads, and a reader that stopped hears of an end or a reset when it reads again. Its end closes its sockets
+   by frame (`endSockets`): a thread parked by `process.exit()` keeps its lock about 2 s more.
 
 ## Sweep (§Class-kill)
 
@@ -50,6 +51,7 @@ this one, not a copy.
 - What reads the store below the view sees a dangling link: `Dirent` of a socket says `isSymbolicLink()`,
   an archive carries it as a link. A restored one is a stale socket.
 - `http.Server` on a path and `socketPath` need HTTP/1.1 over these bytes: refused by name.
+- The server's thread answers a `connect`, not a kernel's backlog: while it runs synchronous code the client waits.
 - A frozen tab keeps its connections, as a stopped process does.
 - Without COI one realm runs a command's programs in turn: each one's end closes its sockets (`endSockets`), or the
   next would answer for it.

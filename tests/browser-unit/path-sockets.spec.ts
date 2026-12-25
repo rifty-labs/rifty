@@ -114,3 +114,33 @@ test('two sandboxes of one page use one path, each program meets its own server,
   );
   expect(outputs).toEqual(['left', 'right'].map((name) => `0 20 ${name}\nleaves true\n${AFTER}`));
 });
+
+test('without isolation processes meet and end as in Node too; no-COI toolchain', async ({
+  page,
+}) => {
+  await gotoHarness(page);
+  const output = await page.evaluate(
+    async ({ root, program }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: '/sw.js',
+        storage: { persistence: 'ephemeral' },
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      });
+      try {
+        await sandbox.fs.mkdir('/project', { recursive: true });
+        await sandbox.fs.writeFile('/project/processes.mjs', program);
+        const project = sandbox.project({ root: '/project' });
+        const done = await project.run('TMPDIR=/project node processes.mjs').completion;
+        return `${done.stdout}${done.stderr}${done.exitCode}`;
+      } finally {
+        sandbox.dispose();
+      }
+    },
+    { root: process.cwd().replaceAll('\\', '/'), program: fixture('processes.mjs') },
+  );
+  expect(output).toBe(`${fixture('processes.txt')}0`);
+});

@@ -16,6 +16,10 @@ closed | exists false
 unref: connected 0
 last: 2000000 code 0 heard at once true
 exit: 0 code 0 heard at once true
+corked: 0
+half-open: 0
+full: 0
+paused: 0
 flood: true 256 true
 a plain file: listen EADDRINUSE listen listen EADDRINUSE: address already in use <dir>/a.sock / connect ECONNREFUSED connect connect ECONNREFUSED <dir>/a.sock
 no directory: EACCES listen listen EACCES: permission denied <dir>/a.sock

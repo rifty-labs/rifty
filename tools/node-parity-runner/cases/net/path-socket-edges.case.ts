@@ -23,7 +23,7 @@ const c: ParityCase = {
     const attempt = (name, run) => { try { console.log(name, plain(run())); } catch (e) { console.log(name, e.name, e.code); } };
     const outcome = (socket) => new Promise((ok) => socket.on('connect', () => ok('connected')).on('error', (e) => ok(plain(e.message))));
     // The runner drains timers, not open sockets.
-    const running = setTimeout(() => console.log('stuck'), 5000);
+    const running = setTimeout(() => { throw new Error('stuck'); }, 5000);
     (async () => {
       // The peer closed over the request's bytes: its reply is read first, then the reset.
       let server = await serve({}, (s) => { s.pause().on('error', () => {}); setTimeout(() => s.write(Buffer.alloc(190000), () => s.destroy()), 60); });
@@ -38,14 +38,32 @@ const c: ParityCase = {
       console.log('reset', bytes, events.join());
       await stop(server);
 
+      // A reader that stopped, or never began, finds the reply and the reset when it reads.
+      for (const [name, reply, written] of [['full', 65536, 100000], ['paused', 4, 100000], ['held write', 4, 1000000]]) {
+        server = await serve({}, (s) => { s.pause().on('error', () => {}); setTimeout(() => s.write(Buffer.alloc(reply), () => s.destroy()), 60); });
+        events = [];
+        socket = heard(net.connect(at).pause(), events);
+        socket.write(Buffer.alloc(written), (e) => { if (e) events.push('cb ' + e.code); });
+        await soon(160);
+        const before = events.join();
+        bytes = 0;
+        const over = socket.closed || closed(socket);
+        socket.on('data', (part) => (bytes += part.length)).resume();
+        await over;
+        console.log(name, '|', before, '|', bytes, events.join());
+        await stop(server);
+      }
+
       // Counted once, sent or not.
-      server = await serve({}, (s) => s.pause().on('error', () => {}));
+      let peer;
+      server = await serve({}, (s) => (peer = s.pause().on('error', () => {})));
       socket = net.connect(at);
       await once(socket, 'connect');
       socket.write(Buffer.alloc(1000000));
       await soon(60);
       console.log('counted', socket.bytesWritten, socket.writableLength);
       socket.destroy();
+      peer.destroy();
       await stop(server);
 
       // A write after the peer's FIN.

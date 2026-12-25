@@ -149,6 +149,7 @@ export class PathSocket extends Duplex {
   #room = 0;
   #blocked: ((error?: Error) => void) | undefined;
   readonly #unread: Uint8Array[] = [];
+  /** Reading: the stream asked and has not said stop. What comes, an end too, waits for that. */
   #wants = false;
   #peerEnded = false;
   #peerGone = false;
@@ -166,13 +167,13 @@ export class PathSocket extends Duplex {
 
   #open(): void {
     open.add(this);
-    // As libuv's requests: a connect, a write and a shutdown hold the process past `unref()`.
+    // As libuv's: a request under way (a connect, a write that waits for room) holds the process past
+    // `unref()`; a handle does while it reads.
     this.#release = holdLoop(
       () =>
-        this.#ref ||
         this.connecting ||
-        this.writableLength > 0 ||
-        (this.writableEnded && !this.writableFinished),
+        this.#blocked !== undefined ||
+        (this.#ref && this.#wants && !this._readableState.ended),
     );
     const channel = openHostBroadcastChannel(this.#name);
     this.#channel = channel;
@@ -216,7 +217,7 @@ export class PathSocket extends Duplex {
         this.#activity();
         this.emit('connect');
         this.emit('ready');
-        if (!this.destroyed) this.read(0);
+        if (!this.destroyed && this._readableState.flowing !== false) this.read(0);
       }
     };
     onRealmDeath(realm, answered.signal, () => this.#hear({ refuse: true }));
@@ -266,7 +267,7 @@ export class PathSocket extends Duplex {
       this.#wants = this.push(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length));
       if (this.destroyed) return;
     }
-    if (this.#unread.length > 0 || !this.#peerEnded || this._readableState.ended) return;
+    if (!this.#wants || !this.#peerEnded || this._readableState.ended) return;
     if (this.#reset) this.destroy(systemError('read', 'ECONNRESET'));
     else peerEOF(this);
   }
