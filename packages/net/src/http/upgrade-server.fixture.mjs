@@ -37,7 +37,8 @@ if (mode !== 'plain')
         socket.ref() && portsHoldLoop(),
       ]);
     }
-    if (mode === 'exit') process.exit(0);
+    if (mode === 'unread') socket.write(Buffer.from([0x81, 2, 0x68, 0x69]));
+    if (mode === 'exit' || mode === 'unread') process.exit(0);
     if (mode === 'compute') block(60_000);
   });
 const late = 4391;

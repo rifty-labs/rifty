@@ -16,9 +16,10 @@ type Mode =
   | 'raw'
   | 'silent'
   | 'unnamed'
+  | 'unread'
   | 'unref';
 interface Upgraded {
-  on(event: string, listener: () => void): this;
+  on(event: string, listener: (value: never) => void): this;
   ref(): this;
   unref(): this;
   setTimeout(ms: number): this;
@@ -96,6 +97,17 @@ describe('a WebSocket client of a server in another process', () => {
     await navigator.locks.request('next', () => {});
     await end;
     await released();
+  });
+
+  it('is let go by a dead server whose data it never read', async () => {
+    const { worker, port } = await serve('unread');
+    const over = once(worker, 'exit');
+    const socket = await open(port);
+    await over;
+    await navigator.locks.request('next', () => {});
+    await released();
+    const data = new Promise<unknown>((resolve) => socket.on('data', resolve));
+    expect(String(await data)).toContain('hi');
   });
 
   it('hears a server killed while it computes since it accepted', async () => {

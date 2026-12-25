@@ -134,8 +134,12 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
   }
   if (isWebSocketUpgradeHeaders(headers)) {
     if (route.kind === 'refused' && Reflect.get(globalThis, NO_COI_REALM) === true) {
-      // Commands share a realm there, and their drains do not count a connection.
-      throw (await channelHeld(portChannelNameForPort(route.port)))
+      // Commands share a realm there, and their drains count no connection: a timer holds the process.
+      const waiting = setTimeout(() => {}, 60_000);
+      const server = await channelHeld(portChannelNameForPort(route.port)).finally(() =>
+        clearTimeout(waiting),
+      );
+      throw server
         ? socketRefusal('upgrade', 'the no-COI tier reaches no WebSocket server of another process')
         : connRefusedError(route.address, route.port);
     }

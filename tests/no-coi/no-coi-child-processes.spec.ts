@@ -244,7 +244,8 @@ server.listen(4512, () => require('node:child_process').fork('./child.cjs').on('
       await sandbox.fs.writeFile(
         '/children/child.cjs',
         `const headers = { connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-key': 'AQIDBAUGBwgJCgsMDQ4PEA==' };
-const dial = (port, next) => require('node:http').request({ port, headers })
+const createConnection = require('node:net').connect; // As \`ws\` dials: no agent holds the process.
+const dial = (port, next) => require('node:http').request({ port, headers, createConnection })
   .on('error', error => { console.log(error.name, error.feature ?? error.code); next?.(); }).end();
 dial(4512, () => dial(4513));`,
       );

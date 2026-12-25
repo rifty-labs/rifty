@@ -137,7 +137,6 @@ abstract class UpgradeSocket extends Duplex {
     if (!this.#bridge.closeSent || (waiting && !err))
       this.#postClose(1006, err?.message ?? 'socket destroyed');
     this.#bridge.fragments = null;
-    this.#bridge.handle?.end();
     cb(err);
     responseTick(() => deferTask(() => this.#closed(!!err)));
   }
