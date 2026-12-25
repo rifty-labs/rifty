@@ -93,10 +93,11 @@ type Scenario =
  * Answer and compaction times (#1525): an answer counts as stale when its time is not later than the
  * last compaction's, on both sides. Every row but `REAL_CLOCK` reads one manual clock, an OS reading
  * supplied at the boundary (AGENTS.md): `Date` stands still and moves 1 ms at each answer, restarting
- * per side. `REAL_CLOCK` stays on the wall clock, its answers 2 ms after the request: a step back of
- * that much between a compaction and the next answer still reds it.
+ * per side. `REAL_CLOCK` stays on the wall clock and reds each stale-check mutant by answer kind the
+ * manual rows red: `resend` an overflow error, `rand:29` a length stop and a stop. Its answers come
+ * ≥ 1 ms after a compaction (`setTimeout(2)` may fire after 1.07 ms): a step back of that gap reds it.
  */
-const REAL_CLOCK: Scenario = 'resend';
+const REAL_CLOCK = new Set<Scenario>(['resend', 'rand:29']);
 const CLOCK_START = Date.UTC(2026, 0, 1);
 // Seeded random traces (external review of PR #423): steps per conversation request.
 function rng(seed: number) {
@@ -596,7 +597,7 @@ it.each<Scenario>([
 ])(
   'matches actual Pi CLI 1.6.0: %s',
   async (scenario) => {
-    if (scenario !== REAL_CLOCK) vi.useFakeTimers({ toFake: ['Date'] });
+    if (!REAL_CLOCK.has(scenario)) vi.useFakeTimers({ toFake: ['Date'] });
     let rifty: Awaited<ReturnType<typeof run>>;
     let native: typeof rifty;
     try {
