@@ -72,6 +72,8 @@ export function createTimerScope(child?: ChildTimers) {
     armed: new SafeSet<Timeout>(),
     refs: 0,
     boundary: undefined as TimerBoundary | undefined,
+    /** The last retired boundary: a fatal entry's exit outlives its own (`clearTimers`). */
+    retiredSince: undefined as number | undefined,
     currentId: 1,
     nextId: 2,
     setTimeout(callback: Callback, after?: number, ...args: unknown[]) {
@@ -126,6 +128,7 @@ export function clearTimersSince(boundary: number): void {
     root.boundary.retired = true;
     root.boundary = root.boundary.parent;
   }
+  root.retiredSince = boundary;
   root.retire(boundary);
 }
 
@@ -289,11 +292,13 @@ class Timeout {
       }
     };
     // A dying process runs no timer of its own: one armed since its invocation's boundary (the id
-    // `disposeSince` compares), all where it has none. An older one is the realm's and runs.
+    // `disposeSince` compares; the retired one once it is gone), all where none was. An older one
+    // is the realm's and runs.
     const dying = (timer: Timeout) => {
       if (!isActiveProcessExiting()) return false;
-      const boundary = timer.#scope.boundary;
-      return boundary === undefined || timer.#id >= boundary.id;
+      const scope = timer.#scope;
+      const since = scope.boundary?.id ?? scope.retiredSince;
+      return since === undefined || timer.#id >= since;
     };
     // Keep the host frame anonymous in a callback's stack.
     fire = createDispatch();

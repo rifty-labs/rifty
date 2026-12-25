@@ -236,37 +236,50 @@ process.on('exit', async () => { await null; console.log('L|await'); process.exi
   });
 
   // The realm outlives its programs: a timer armed before a command is the realm's, not the
-  // command's. The 'exit' listener works past its due time, so it comes due while the command's
-  // process is exiting; the command's own timer, armed there, never runs (Node).
-  it.each(['setTimeout', 'setInterval'] as const)(
-    "a realm %s armed before the command, due while the command exits, still runs; the command's own does not",
-    async (method) => {
-      const due = Symbol.for('rifty.test.realm-timer-due');
+  // command's. The program works past its due time, so it comes due while the command's process
+  // exits (after its 'exit' listener, or after a process.exit that ended the entry and retired
+  // the command's timers); the command's own timer, armed in its 'exit' listener, never runs (Node).
+  it.each([
+    ['setTimeout', "'exit' listener"],
+    ['setInterval', "'exit' listener"],
+    ['setTimeout', 'process.exit in the entry'],
+    ['setInterval', 'process.exit in the entry'],
+  ] as const)(
+    "a realm %s armed before the command, due while the command exits from its %s, still runs; the command's own does not",
+    async (method, ending) => {
+      const key = Symbol.for('rifty.test.realm-timer');
+      const work = `const realm = globalThis[Symbol.for('rifty.test.realm-timer')];
+  realm.before = realm.fired();
+  while (performance.now() < realm.due + 10);`;
       const { fs, run } = fixture({
         '/project/exit.cjs': `process.on('exit', () => {
   require('node:timers').setTimeout(() => require('node:fs').writeFileSync('/project/late.txt', 'late'), 0);
-  while (performance.now() < globalThis[Symbol.for('rifty.test.realm-timer-due')] + 10);
-});`,
+  ${ending === "'exit' listener" ? work : ''}
+});
+${ending === "'exit' listener" ? '' : `${work}\nprocess.exit(0);`}`,
       });
       let fired = 0;
       const timer =
         method === 'setTimeout'
           ? realmTimeout(() => fired++, 200).unref()
           : setInterval(() => fired++, 200).unref();
-      (globalThis as Record<symbol, unknown>)[due] = performance.now() + 200;
+      const realm = { due: performance.now() + 200, fired: () => fired, before: -1 };
+      (globalThis as Record<symbol, unknown>)[key] = realm;
       try {
         expect(await run('node exit.cjs')).toMatchObject({ status: 'exited', exitCode: 0 });
         await new Promise((resolve) => hostTimeout(resolve, method === 'setTimeout' ? 20 : 250));
         expect({
+          before: realm.before,
           fired: method === 'setTimeout' ? fired : fired >= 2,
           late: fs.existsSync('/project/late.txt'),
         }).toEqual({
+          before: 0,
           fired: method === 'setTimeout' ? 1 : true,
           late: false,
         });
       } finally {
         clearInterval(timer);
-        delete (globalThis as Record<symbol, unknown>)[due];
+        delete (globalThis as Record<symbol, unknown>)[key];
       }
     },
   );
