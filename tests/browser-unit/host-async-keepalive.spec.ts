@@ -86,7 +86,26 @@ test('zlib yields as in Node and uncounted bodies settle with no host task', asy
   }
 });
 
-test('an open global WebSocket holds the loop until it closes, as in Node', async ({ page }) => {
+// `http` upgrade over the host's WebSocket: rifty takes the message in a promise job of its own.
+const upgradeOrder = (host: string, port: number): string => `const out = [];
+const pair = (name) => {
+  Promise.resolve().then(() => out.push(name + ':p'));
+  process.nextTick(() => out.push(name + ':t'));
+};
+const headers = { connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-version': '13',
+  'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==' };
+require('node:http').get({ host: '${host}', port: ${port}, headers }).on('upgrade', (_res, socket) => {
+  pair('upgrade');
+  socket.once('data', () => {
+    pair('data');
+    setTimeout(() => { console.log('HA|' + out); process.exit(0); }, 20);
+  });
+});
+`;
+
+test('an outside WebSocket holds the loop until it closes, its events are turns, as in Node', async ({
+  page,
+}) => {
   const http = createServer();
   const server = new WebSocketServer({ server: http });
   server.on('connection', (socket) => {
@@ -96,7 +115,8 @@ test('an open global WebSocket holds the loop until it closes, as in Node', asyn
     }, 300);
   });
   await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
-  const url = `ws://127.0.0.1:${(http.address() as AddressInfo).port}/`;
+  const { port } = http.address() as AddressInfo;
+  const url = `ws://127.0.0.1:${port}/`;
   try {
     const source = webSocketCase(url);
     const oracle = await runNodeOracle(source);
@@ -122,6 +142,14 @@ test('an open global WebSocket holds the loop until it closes, as in Node', asyn
       expect(run.timedOut, run.out).toBe(false);
       expect(rows(run.out), run.out).toEqual(rows(oracle.stdout));
       expect(run.exit, run.out).toBe(oracle.code);
+      // Not a loopback name: that is a server of the project.
+      await writeOwnerFile(page, '/scratch/order.cjs', upgradeOrder('outside.localhost', port));
+      const order = await runOwnerCommand(page, 'node order.cjs', 20_000);
+      const nodeOrder = await runNodeOracle(upgradeOrder('127.0.0.1', port));
+      expect(rows(nodeOrder.stdout), nodeOrder.stderr).toEqual([
+        'HA|upgrade:t,upgrade:p,data:t,data:p',
+      ]);
+      expect(rows(order.out), order.out).toEqual(rows(nodeOrder.stdout));
     } finally {
       await closeOwner(page);
     }

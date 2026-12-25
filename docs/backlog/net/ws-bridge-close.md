@@ -43,6 +43,10 @@ On 1006 the server gets EOF and remains writable until local end,
 like Node's half-open HTTP upgrade. The bridge cannot deliver subsequent
 writes to the departed peer.
 
+A socket that fails on a bad frame has sent its Close already: its `destroy()` posts no 1006, and with
+both ends in one process the other stays open (review of #1475, vitest). Under no-COI a bin that ends
+there costs its Worker.
+
 The generated core's `composeIntoEnd WebSocketUpgradeSocket` calls back
 with `null` where Node stays pending. In `g-http-upgrade`, piping a frame
 and ending the server socket closes it without peer EOF. The generated

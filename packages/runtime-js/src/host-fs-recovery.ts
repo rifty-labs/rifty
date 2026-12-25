@@ -1,5 +1,5 @@
 import { dirname, normalizePath } from '@riftydev/vfs/internal/pure';
-import type { FsOperation, ToolchainActivationState } from './protocol.ts';
+import type { FsOperation, ToolchainActivationState, ToolchainRecoveryTimes } from './protocol.ts';
 
 const absolute = (path: string): string => normalizePath(path.startsWith('/') ? path : `/${path}`);
 const contains = (parent: string, path: string): boolean =>
@@ -33,6 +33,8 @@ function through(links: ReadonlyMap<string, string>, path: string): string {
 export function applyRecoveryFsOperation(
   state: ToolchainActivationState | null,
   op: FsOperation,
+  /** The realm's, with its acknowledgement. */
+  changed: ToolchainRecoveryTimes = {},
 ): ToolchainActivationState | null {
   if (
     state === null ||
@@ -46,6 +48,7 @@ export function applyRecoveryFsOperation(
   let directories = [...(state.directories ?? [])];
   let links = [...(state.links ?? [])];
   let modes = Object.entries(state.modes ?? {});
+  let times = Object.entries(state.times ?? {});
   const linkMap = new Map(links.map((link) => [link.path, link.target]));
   // rm/rename act on the name: links before it are followed, the name itself is not.
   const named = (path: string): string =>
@@ -72,6 +75,7 @@ export function applyRecoveryFsOperation(
     directories = directories.filter((dir) => !contains(path, dir));
     links = links.filter((link) => !contains(path, link.path));
     modes = modes.filter(([p]) => !contains(path, p));
+    times = times.filter(([p]) => !contains(path, p));
   } else if (op.op === 'rename') {
     const source = named(absolute(op.sourcePath));
     const target = named(absolute(op.targetPath));
@@ -92,10 +96,14 @@ export function applyRecoveryFsOperation(
     links = links
       .filter((link) => !contains(target, link.path) || contains(source, link.path))
       .map((link) => (contains(source, link.path) ? { ...link, path: moveTo(link.path) } : link));
-    modes = modes
-      .filter(([p]) => !contains(target, p) || contains(source, p))
-      .map(([p, m]) => [contains(source, p) ? moveTo(p) : p, m] as [string, number]);
+    const move = <T>(entries: [string, T][]): [string, T][] =>
+      entries
+        .filter(([p]) => !contains(target, p) || contains(source, p))
+        .map(([p, value]) => [contains(source, p) ? moveTo(p) : p, value]);
+    modes = move(modes);
+    times = move(times);
   }
+  times.push(...Object.entries(changed));
   return Object.freeze({
     ...state,
     files: Object.freeze([...files].sort((a, b) => a.path.localeCompare(b.path))),
@@ -106,5 +114,6 @@ export function applyRecoveryFsOperation(
     ...(state.modes === undefined && modes.length === 0
       ? {}
       : { modes: Object.freeze(Object.fromEntries(modes)) }),
+    ...(state.times === undefined ? {} : { times: Object.freeze(Object.fromEntries(times)) }),
   });
 }

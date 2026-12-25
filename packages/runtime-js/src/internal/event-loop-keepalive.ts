@@ -13,6 +13,7 @@
  * matrix).
  */
 
+import { closeTurn, openTurn, runTurn } from '@riftydev/io/internal';
 import { setKernelDrainHook, setKernelFatalStatusHook } from '@riftydev/kernel';
 import { projectFatalEvalRejection } from '../builtins/fatal-report.ts';
 import {
@@ -26,6 +27,7 @@ import {
   nodeFatalReportInstalled,
   readActiveProcessFatalStatus,
   readNodeProcessTerminal,
+  reportNaturalExitFatal,
   takeNodeProcessExitSignal,
   takeUndispatchedRethrow,
   terminateFatal,
@@ -41,6 +43,9 @@ const queueMicrotaskPrimordial = globalThis.queueMicrotask;
 
 interface KeepaliveState {
   refCount: number;
+  /** Ticks (or a turn behind them) waiting for their hop (`holdForHop`). */
+  tickHops: number;
+  onHopsDone: (() => void)[];
   rejection: { reason: unknown; origin: NodeEvalTerminalOrigin } | null;
   nodeEvalLifecycle: NodeEvalLifecycleRecord | null;
   nodeEvalDrainOwner: object | null;
@@ -90,6 +95,8 @@ function createKeepaliveState(): KeepaliveState {
     Object.defineProperty(realm, KEEPALIVE_STATE, {
       value: {
         refCount: 0,
+        tickHops: 0,
+        onHopsDone: [],
         rejection: null,
         nodeEvalLifecycle: null,
         nodeEvalDrainOwner: null,
@@ -123,9 +130,21 @@ export function unref(): void {
   if (state.refCount > 0) state.refCount -= 1;
 }
 
+/** Ticks (or a turn behind them) wait for their hop: the drain waits, the loop is not held. */
+export function holdForHop(): () => void {
+  const state = keepaliveState();
+  state.tickHops++;
+  return () => {
+    if (--state.tickHops > 0) return;
+    const done = state.onHopsDone;
+    state.onHopsDone = [];
+    for (const run of done) run();
+  };
+}
+
 /** Current active-handle count. */
 export function activeRefs(): number {
-  return keepaliveState().refCount;
+  return keepaliveState().refCount + keepaliveState().tickHops;
 }
 
 /** Record the first unhandled rejection so `awaitDrain` surfaces it loudly. */
@@ -401,19 +420,27 @@ const BEFORE_EXIT_TURNS = 64;
  * event is due again when that is done.
  */
 function beforeExitTurn(held: () => boolean, alive: () => void): boolean {
-  try {
-    if (!emitProcessBeforeExit()) return false;
-  } catch (error) {
-    alive(); // Node's handled uncaught error holds the loop for one turn
-    queueMicrotaskPrimordial(() => {
-      throw error;
-    });
-    return true;
-  }
+  const heard = runTurn(() => {
+    try {
+      return emitProcessBeforeExit();
+    } catch (error) {
+      alive(); // Node's handled uncaught error holds the loop for one turn
+      queueMicrotaskPrimordial(() => {
+        throw error;
+      });
+      return undefined;
+    }
+  });
+  if (heard !== true) return heard === undefined;
   let turns = BEFORE_EXIT_TURNS;
   const sample = (): void => {
     if (turns-- > 0) queueMicrotaskPrimordial(sample);
-    else if (held()) alive();
+    else if (keepaliveState().tickHops > 0) {
+      keepaliveState().onHopsDone.push(() => {
+        turns = BEFORE_EXIT_TURNS;
+        sample();
+      });
+    } else if (held()) alive();
   };
   sample();
   return true;
@@ -527,7 +554,7 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
         finish({ kind: 'rejected', reason: exited, origin: 'explicit-exit' });
         return;
       }
-      if (!held()) {
+      if (state.tickHops === 0 && !held()) {
         // ADR-0445 rule 7: Chromium queues `unhandledrejection` as its own task,
         // possibly behind this sample — settle only when the next host task
         // still sees zero refs and no rejection.
@@ -551,7 +578,7 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
         return;
       }
       idleConfirmed = false;
-      beforeExitDue = true;
+      if (held()) beforeExitDue = true;
       if (opts.entryPending?.()) start = now();
       if (now() - start > capMs) {
         if (state.nodeEvalDrainOwner === nodeEvalDrainLease) {
@@ -602,7 +629,10 @@ export function drainProgramEntry(entry: Promise<void>, opts: DrainOptions = {})
  * child and signal callbacks pass a gate the exiting process has closed; a task the browser delivers
  * itself (a raw port, `crypto.subtle`) does not (compat ⚠️). Rejects with the exit signal.
  */
-export function exitNodeProcessAfterJobs(process: unknown): Promise<never> {
+export function exitNodeProcessAfterJobs(
+  process: unknown,
+  onFatal?: (error: unknown, status: number) => void,
+): Promise<never> {
   return new PromiseConstructorPrimordial<never>((_, reject) => {
     beginNodeProcessNaturalExit(process);
     const state = keepaliveState();
@@ -615,6 +645,7 @@ export function exitNodeProcessAfterJobs(process: unknown): Promise<never> {
           return;
         }
         try {
+          if (onFatal !== undefined) reportNaturalExitFatal(process, onFatal);
           terminateNodeProcess(process, 0);
         } catch (signal) {
           reject(signal);
@@ -704,7 +735,12 @@ export function installUnhandledErrorTrap(
         : typeof event.message === 'string'
           ? new Error(event.message)
           : new Error('Worker terminated by an uncaught error');
-    if (handleRealmUncaughtError(reason)) return void event.preventDefault?.();
+    const turn = openTurn();
+    try {
+      if (handleRealmUncaughtError(reason)) return void event.preventDefault?.();
+    } finally {
+      closeTurn(turn, true);
+    }
     leaveNodeProcessFatalReport(reason, () => event.defaultPrevented === true);
   });
 }
@@ -724,7 +760,12 @@ export function installUnhandledRejectionTrap(
   target: RejectionTarget = self as unknown as RejectionTarget,
 ): void {
   target.addEventListener('unhandledrejection', (ev: RejectionEventLike) => {
-    if (handleRealmUnhandledRejection(ev.reason, ev.promise)) ev.preventDefault?.();
+    const turn = openTurn();
+    try {
+      if (handleRealmUnhandledRejection(ev.reason, ev.promise)) ev.preventDefault?.();
+    } finally {
+      closeTurn(turn, true);
+    }
   });
 }
 

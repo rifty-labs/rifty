@@ -17,6 +17,8 @@ import {
 export interface NoCoiInvocationScope {
   /** Its timers and the `fs` requests its end did not join. */
   clearWork(): void;
+  /** Ends the processes it started: each releases its hold of the loop before this returns. */
+  killChildren(): void;
   end(): void;
 }
 
@@ -31,19 +33,23 @@ export function openNoCoiInvocationScope(): NoCoiInvocationScope {
     riftyProcess.stdout,
     riftyProcess.stderr,
   ].map(captureEventEmitterListenerScope);
+  const killChildren = (): void => {
+    for (const child of globalProcessManager.snapshot()) {
+      if (child.ppid === riftyProcess.pid && !priorChildren.has(child.pid))
+        globalProcessManager.kill(child.pid);
+    }
+  };
   const clearWork = (): void => {
     dropSubmittedIo();
     clearTimersSince(timerBoundary);
   };
   return {
     clearWork,
+    killChildren,
     end() {
       endEnvironment();
       for (const retire of listenerScopes) retire();
-      for (const child of globalProcessManager.snapshot()) {
-        if (child.ppid === riftyProcess.pid && !priorChildren.has(child.pid))
-          globalProcessManager.kill(child.pid);
-      }
+      killChildren();
       clearWork();
     },
   };

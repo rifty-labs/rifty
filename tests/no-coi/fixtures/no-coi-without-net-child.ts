@@ -22,7 +22,7 @@ registerBuiltins([
   netAbsent,
 ]);
 installProjectShell();
-installNoCoiChildWorker(installHttpRegistry, nodeFetch, async (call, cwd, entry) => {
+installNoCoiChildWorker(installHttpRegistry, nodeFetch, undefined, async (call, cwd, entry) => {
   const { invocationTwins } = await import(
     '../../../packages/workbench/src/workers/no-coi-twin-rules.ts'
   );

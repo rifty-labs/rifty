@@ -20,6 +20,7 @@ import {
   OFLAGS_TRUNC,
   RIGHTS_FD_READ,
   RIGHTS_FD_WRITE,
+  RIGHTS_PATH_OPEN,
 } from './shared.ts';
 
 describe('path_open', () => {
@@ -207,7 +208,7 @@ describe('path_open — capability inheritance from parent dir fd', () => {
     // Restrict the parent preopen to read-only (no FD_WRITE).
     const parent = t.fds.get(3);
     if (!parent) throw new Error('preopen missing');
-    parent.rights = RIGHTS_FD_READ; // dir fd: only allows read-class ops
+    parent.rights = RIGHTS_PATH_OPEN | RIGHTS_FD_READ; // dir fd: opens, only read-class ops
     parent.rightsInheriting = RIGHTS_FD_READ; // children may only inherit read
     const len = t.writePath(100, 'file.txt');
     // Guest asks for read + write. After clamping it must hold only read.
@@ -226,7 +227,7 @@ describe('path_open — capability inheritance from parent dir fd', () => {
     const t = setupPathCtx();
     const parent = t.fds.get(3);
     if (!parent) throw new Error('preopen missing');
-    parent.rights = RIGHTS_FD_READ | RIGHTS_FD_WRITE;
+    parent.rights = RIGHTS_PATH_OPEN | RIGHTS_FD_READ | RIGHTS_FD_WRITE;
     // Parent only allows read to be inherited further (so e.g. a sub-open
     // through a child dir fd would inherit only read).
     parent.rightsInheriting = RIGHTS_FD_READ;

@@ -1,0 +1,6 @@
+{
+  "devDependencies": { "@typescript/typescript-wasip1-wasm": "7.1.2" },
+  "name": "tsc-wasip1",
+  "private": true,
+  "version": "1.0.0"
+}

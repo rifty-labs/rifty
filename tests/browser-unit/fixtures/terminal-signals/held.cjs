@@ -40,6 +40,19 @@ const parents = {
       fs.writeFileSync('late.txt', 'late');
     });
   },
+  // It sleeps in a poll of the terminal, with no clock (`poll_oneoff`, one `fd_read` of fd 0).
+  polls() {
+    fork(__filename, ['child']).on('message', () => {
+      process.removeAllListeners('warning'); // Node: ExperimentalWarning
+      const memory = new WebAssembly.Memory({ initial: 1 });
+      const wasi = new (require('node:wasi').WASI)({ version: 'preview1' });
+      wasi.initialize({ exports: { memory } });
+      new Uint8Array(memory.buffer)[8] = 1;
+      console.log('parent RD');
+      wasi.wasiImport.poll_oneoff(0, 100, 1, 200);
+      fs.writeFileSync('late.txt', 'late');
+    });
+  },
   log() {
     const log = fs.createWriteStream('log.txt');
     log.on('open', () => start('child', ['ignore', log, 'inherit']));

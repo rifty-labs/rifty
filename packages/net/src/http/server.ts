@@ -15,6 +15,7 @@ import {
   openHostBroadcastChannel,
   rootStreamTick,
 } from '@riftydev/io';
+import { runTurn } from '@riftydev/io/internal';
 import { REALM, holdChannel, holdRealm, onRealmDeath } from '../cross-realm/realm-life.ts';
 import {
   Server as NetServer,
@@ -309,7 +310,7 @@ function defineHttpServer(): HttpServerConstructor {
       socket.destroy();
       throw connectionReset();
     };
-    return new Promise((resolve) => emitConnection(this, socket, () => resolve(exchange())));
+    return new Promise((resolve) => emitConnection(this, socket, () => resolve(runTurn(exchange))));
   };
 
   return Server as unknown as HttpServerConstructor;

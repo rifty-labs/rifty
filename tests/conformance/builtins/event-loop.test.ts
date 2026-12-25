@@ -4,10 +4,8 @@
  * pure-JS environments.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import {
-  patchPromiseForNextTick,
-  riftyProcess,
-} from '../../../packages/runtime-js/src/builtins/process.ts';
+import { patchPromiseForNextTick } from '../../../packages/runtime-js/src/builtins/next-tick.ts';
+import { riftyProcess } from '../../../packages/runtime-js/src/builtins/process.ts';
 import {
   clearImmediate,
   installTimerGlobals,

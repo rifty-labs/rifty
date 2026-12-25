@@ -5,7 +5,7 @@
  *
  * Public subpath: a page that serves kernel Workers itself registers it on its dispatcher.
  */
-import { NotImplementedError, type SignalName } from '@riftydev/io';
+import { NotImplementedError, type SignalName, type StdinState } from '@riftydev/io';
 import {
   type ProcessHandle,
   type SyncRpcCallerContext,
@@ -92,6 +92,8 @@ function ended(handle: ProcessHandle): Promise<ChildCommandExit> {
   });
 }
 
+const DEV_NULL: ChildCommandStdinReader = { read: async () => null, ready: () => 'file' };
+
 /** Start `file <args>` as found; a `sh` line's own commands come back here under its pid. */
 async function start(
   startNode: StartSyncNode,
@@ -102,6 +104,7 @@ async function start(
   stdio: ChildCommandStdio,
   terminal: ChildTerminal | undefined,
 ): Promise<RunningChild> {
+  const stdin = stdio.stdin ?? DEV_NULL;
   const worker = async (
     command: 'node' | 'sh',
     argv: readonly string[],
@@ -119,7 +122,10 @@ async function start(
       ppid,
     );
     handle.attachStdin(
-      { read: async (signal, length) => (await stdio.stdin?.read(signal, length)) ?? null },
+      {
+        read: (signal, length) => stdin.read(signal, length),
+        ready: stdin.ready && (() => stdin.ready!()),
+      },
       () => {},
     );
     if (terminal) bindChildTerminal(handle, terminal);
@@ -140,7 +146,7 @@ async function start(
       },
       (pid, name, argv, child, childStdio, childTerminal) =>
         startUnder(startNode, pid, name, argv, child, childStdio, childTerminal),
-      stdio.stdin ?? { read: async () => null },
+      stdin,
       terminal,
     );
     handle.on('stdout', (chunk) => stdio.stdout.write(chunk as Uint8Array | string));
@@ -215,6 +221,11 @@ class SyncChildInput implements ChildCommandStdinReader {
     if (chunk === undefined) return null;
     if (chunk.length > length) this.#chunks.unshift(chunk.subarray(length));
     return chunk.slice(0, length);
+  }
+  ready(): StdinState {
+    if (this.#chunks.length === 0) return 'end';
+    // The writer closes its end once all the rest fits there.
+    return this.unread > STDIN_CAPACITY ? 'data' : 'last';
   }
 }
 
@@ -309,7 +320,7 @@ class SyncChild {
         {
           cwd,
           env,
-          stdin: borrowed ?? input,
+          stdin: borrowed ?? (stdin === 'ignore' ? DEV_NULL : input),
           stdout: { write: (chunk) => this.#output(1, chunk) },
           stderr: { write: (chunk) => this.#output(2, chunk) },
         },
