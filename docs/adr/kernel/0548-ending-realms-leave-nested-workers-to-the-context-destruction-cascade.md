@@ -178,8 +178,9 @@ to the owner, #1441).
 - Cost: `workbench.close()` over a live run ~10 → ~260 ms. No change without a Worker ended in the
   last 250 ms.
 - Residual (`backlog/kernel/nested-worker-notice-drop-residuals`): a child whose end takes longer
-  than 250 ms (counted from its `terminate()`, a busy shutdown spends it); a hung owner, a throw
-  before `endWorkbenchOwner`, and a page kill (a failed fatal path waits too); the no-COI host and toolchain owner
+  than 250 ms (counted from its `terminate()`, a busy shutdown spends it); a Worker ended after the
+  last read, in the entry's drain before `self.close()`; a hung owner, a throw before
+  `endWorkbenchOwner`; a page kill. A fatal owner waits too. The no-COI host and toolchain owner
   (`runtime-js/src/host.ts`); the support probe.
 - Proof (Chromium 148, 2 busy loops, same machine):
   - `nested-worker-retirement` live-close row: main b8f788a93d 7/300 → 0/300. New row, project
@@ -187,5 +188,6 @@ to the owner, #1441).
   - A 30 ms busy owner (traced; main 9/9 red), before its self-close: 0/36 each order; right after
     `terminate()`: 0/36 each order. A `for(;;){}` child: 0/21 each order.
   - `owner-end.test` (manual clock: no end before 250 ms, an end during the wait moves it, none
-    without a recent end, a failed flush still waits; host clock: idle, not before 250 ms), the owner
+    without a recent end, a failed flush still waits; host clock: idle, not before 250 ms, an end
+    during the wait moves it), the owner
     contract row (real owner, host clock), kernel `spawn-worker-notes-end` and `hosted-worker.fault`.

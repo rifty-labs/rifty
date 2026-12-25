@@ -20,7 +20,9 @@ Closed: a Workbench close over a live run, alone or after a project close. The o
 
 Left:
 - A Workbench owner child whose end takes longer than 250 ms after `terminate()` (a busy shutdown
-  spends them); a hung owner, a throw before `endWorkbenchOwner`; a page kill. A fatal owner waits.
+  spends them); a Worker ended after the last read, in the entry's drain before `self.close()`; a
+  hung owner, a throw before `endWorkbenchOwner`; a page kill (`workbench-browser-owner.ts`
+  `failProtocol`, a failed project close). A fatal owner waits.
 - Never seen in a test: the no-COI owner ends a child (`no-coi-child-host.ts`), and the page ends the
   owner right after: sandbox dispose, a retired realm (ADR-0581). The shape root children always had.
   The toolchain owner (`runtime-js/src/host.ts`) is a second call site; `endWorkbenchOwner` misses it.

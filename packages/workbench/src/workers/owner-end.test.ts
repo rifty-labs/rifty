@@ -112,6 +112,18 @@ it('on the host clock: idle, ends no sooner than OWNER_END_AFTER_WORKER_MS after
   expect(taken).toBe(true);
 });
 
+it('on the host clock: a Worker ended during the wait moves the end', async () => {
+  noteWorkerEnd();
+  // A delayed kill lands 100 ms into the wait; the end is OWNER_END_AFTER_WORKER_MS after it.
+  let before = Number.NaN;
+  setTimeout(() => {
+    before = performance.now();
+    noteWorkerEnd();
+  }, 100);
+  await endWorkbenchOwner(Promise.resolve(), noShutdown);
+  expect(performance.now() - before).toBeGreaterThanOrEqual(OWNER_END_AFTER_WORKER_MS);
+});
+
 it('a Worker ended OWNER_END_AFTER_WORKER_MS ago or more: no wait', async () => {
   noteWorkerEnd();
   const { clock, waits } = manualClock((lastWorkerEnd() as number) + OWNER_END_AFTER_WORKER_MS);
