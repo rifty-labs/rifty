@@ -14,8 +14,17 @@ test('no-COI: concurrently -k and tree-kill: each SIGTERM listener of the tree r
 }) => {
   test.setTimeout(240_000);
   await page.goto('/no-coi-harness.html');
-  const files = { ...treeKillFiles, ...registryLockFile('package-lock.json', 'bu-concurrently') };
-  const { runs, stopped } = await page.evaluate(
+  const files = {
+    ...treeKillFiles,
+    ...registryLockFile('package-lock.json', 'bu-concurrently'),
+    // The command line has no `ps` here, a program's child has: every process but these two.
+    'list.cjs': `const ps = require('node:child_process').execFile('ps', ['-A', '-o', 'pid', '--no-headers'], (error, out) => {
+  const pids = out.trim().split('\\n').map(Number);
+  if (error || !pids.includes(ps.pid)) throw new Error('no listing: ' + error + out);
+  console.log(JSON.stringify(pids.filter((pid) => pid !== process.pid && pid !== ps.pid)));
+});`,
+  };
+  const { runs, before, stopped } = await page.evaluate(
     async ({ root, files, lines, stops }) => {
       const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
       const sandbox = await createSandbox({
@@ -41,7 +50,11 @@ test('no-COI: concurrently -k and tree-kill: each SIGTERM listener of the tree r
           await run('rm -f ready');
           out.push(await run(line));
         }
-        const listed = async () => (await run('ps -A -o pid --no-headers')).out;
+        const listed = async () => {
+          const { exit, out, err } = await run('node list.cjs');
+          if (exit !== 0) throw new Error(err);
+          return out;
+        };
         const before = await listed();
         const stopped = [];
         for (const [line, marker] of stops) {
@@ -55,9 +68,9 @@ test('no-COI: concurrently -k and tree-kill: each SIGTERM listener of the tree r
             void started.completion.then(() => failed(new Error(`${line} ended: ${text}`)), failed);
           });
           await started.stop();
-          stopped.push({ line, clean: (await listed()) === before });
+          stopped.push({ line, left: await listed() });
         }
-        return { runs: out, stopped };
+        return { runs: out, before, stopped };
       } finally {
         sandbox.dispose();
       }
@@ -72,5 +85,6 @@ test('no-COI: concurrently -k and tree-kill: each SIGTERM listener of the tree r
       err: '',
     });
   }
-  expect(stopped).toEqual(stoppedRows.map(([line]) => ({ line, clean: true })));
+  expect(before).toBe('[]\n');
+  expect(stopped).toEqual(stoppedRows.map(([line]) => ({ line, left: before })));
 });
