@@ -20,6 +20,10 @@ const c: ParityCase = {
     disposed[Symbol.dispose]();
     console.log(disposed.hasRef(), disposed.ref().hasRef());
 
+    const plain = {};
+    held.unref.call(plain);
+    held.ref.call(plain);
+
     // An unref'd one still has its turn, in its place, while something else holds the process.
     setImmediate(() => console.log('first'));
     setImmediate(() => console.log('unref')).unref();

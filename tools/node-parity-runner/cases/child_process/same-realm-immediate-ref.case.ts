@@ -18,7 +18,7 @@ const c: ParityCase = {
         resolve();
       });
     });
-    (async () => { for (const name of ['dispose', 'alive', 'promises']) await run(name); })();
+    (async () => { for (const name of ['dispose', 'late-dispose', 'receiver', 'alive', 'promises']) await run(name); })();
   `,
   setup: {
     files: {
@@ -29,6 +29,20 @@ const c: ParityCase = {
           const i = setImmediate(() => console.log('ran'));
           i[Symbol.dispose]();
           console.log(i.hasRef());
+        }
+        if (name === 'late-dispose') {
+          // From a promise's turn, while the child already waits for this one alone.
+          let i;
+          setTimeout(() => {
+            require('timers').promises.setImmediate().then(() => {
+              i[Symbol.dispose]();
+              console.log('disposed');
+            });
+            i = setImmediate(() => console.log('ran'));
+          }, 0);
+        }
+        if (name === 'receiver') {
+          const i = setImmediate(function () { console.log(this === i, this.hasRef()); });
         }
         if (name === 'alive') {
           setTimeout(() => console.log('timer'), 30);

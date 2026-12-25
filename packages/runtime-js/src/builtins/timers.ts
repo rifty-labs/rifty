@@ -12,14 +12,11 @@ import { invalidCallback } from '../internal/node-received.ts';
 import { type SameRealmCallbacks, sameRealmCallbacks } from './process-bootstrap-identity.ts';
 import { isActiveProcessExiting } from './process-lifecycle-events.ts';
 
-const refed = Symbol('refed');
 const { SymbolDispose: dispose } = primordials;
 
 /** Node's `Immediate`: the callback's `this`; `_onImmediate` is null once run or cleared. */
 class Immediate {
   _onImmediate: ((...a: unknown[]) => void) | null;
-  /** Null once run or cleared: `ref()` no longer holds the process. */
-  [refed]: boolean | null = false;
   constructor(
     readonly id: number,
     callback: (...a: unknown[]) => void,
@@ -28,17 +25,17 @@ class Immediate {
   }
 
   ref(): this {
-    setRefed(this, true);
+    holdLoop(pending(this), true);
     return this;
   }
 
   unref(): this {
-    setRefed(this, false);
+    holdLoop(pending(this), false);
     return this;
   }
 
   hasRef(): boolean {
-    return !!this[refed];
+    return pending(this)?.refed === true;
   }
 }
 Object.assign(Immediate.prototype, {
@@ -46,26 +43,6 @@ Object.assign(Immediate.prototype, {
     clearImmediate(this);
   },
 });
-
-/** `to` null: it has run or is cleared. */
-function setRefed(handle: Immediate, to: boolean | null): void {
-  const was = handle[refed];
-  if (was === null || was === to) return;
-  handle[refed] = to;
-  if (to) {
-    if (++refedImmediates === 1) refImmediateHost?.();
-    keepaliveRef();
-  } else if (was) {
-    if (--refedImmediates === 0) unrefImmediateHost?.();
-    keepaliveUnref();
-  }
-  sameRealmCallbacks()?.wake();
-}
-
-/** @internal A same-realm child counts its own. */
-export function immediateHolds(handle: Immediate): boolean {
-  return handle[refed] === true;
-}
 
 type ImmediateHandle = Immediate;
 const reflectApply = Reflect.apply;
@@ -84,6 +61,7 @@ const max = Math.max;
 const create = Object.create;
 const SafeSet = primordials.SafeSet as SetConstructor;
 const { MathTrunc: trunc } = primordials;
+const refed = Symbol('refed');
 const hasPrimitive = Symbol('kHasPrimitive');
 const asyncId = Symbol('asyncId');
 const triggerId = Symbol('triggerId');
@@ -143,10 +121,15 @@ export function createTimerScope(child?: ChildTimers) {
     clearInterval(timer: unknown) {
       scope.clearTimeout(timer);
     },
+    setImmediate(callback: Callback, ...args: unknown[]) {
+      return queueImmediate(callback, args, scope);
+    },
     retire(boundary = 0) {
       primordials.SetPrototypeForEach(scope.armed, (timer) => disposeSince(timer, boundary));
       // Coercion can publish an already-destroyed handle.
       for (const key in known) if (+key >= boundary) delete known[key];
+      if (!child) return;
+      for (const item of immediates.values()) if (item.scope === scope) clearImmediate(item.handle);
     },
   };
   return scope;
@@ -452,11 +435,36 @@ export const { setTimeout, setInterval, clearTimeout, clearInterval } = root;
 // task; else setTimeout(0) (realm-specific, no check phase).
 interface ImmediateItem {
   handle: Immediate;
+  /** The process that queued it: it runs there, and holds that one. */
+  scope: Scope;
+  refed: boolean;
   args: unknown[];
   frame: object | null;
 }
 const immediates = new Map<number, ImmediateItem>();
 let refedImmediates = 0;
+
+/** Its entry while it waits. By `id`: a proxy of the handle (Vue's `reactive`) is the handle, as in Node. */
+function pending(handle: ImmediateHandle | undefined): ImmediateItem | undefined {
+  return handle?._onImmediate ? immediates.get(handle.id) : undefined;
+}
+
+function holdLoop(item: ImmediateItem | undefined, to: boolean): void {
+  if (item === undefined || item.refed === to) return;
+  item.refed = to;
+  if (to) {
+    if (++refedImmediates === 1) refImmediateHost?.();
+    keepaliveRef();
+  } else {
+    if (--refedImmediates === 0) unrefImmediateHost?.();
+    keepaliveUnref();
+  }
+  const { child } = item.scope;
+  if (child) {
+    item.scope.refs += to ? 1 : -1;
+    child.wake();
+  }
+}
 
 /** Node's processImmediate: `immediate._onImmediate(...argv)`, then `_onImmediate = null`. */
 function runImmediate(item: ImmediateItem): void {
@@ -491,10 +499,12 @@ function runImmediateTurn(id: number): void {
   const item = immediates.get(id);
   if (item === undefined) return;
   immediates.delete(id);
-  setRefed(item.handle, null);
+  holdLoop(item, false);
   // A dying process runs no later task (a host turn can come before its terminal lands).
   if (isActiveProcessExiting()) return;
-  runImmediate(item);
+  const { child } = item.scope;
+  if (child) child.invoke(() => runImmediate(item));
+  else runImmediate(item);
 }
 
 if (channel) {
@@ -502,19 +512,22 @@ if (channel) {
   unrefImmediateHost?.();
 }
 
-export function setImmediate(
-  fn: (...args: unknown[]) => void,
-  ...args: unknown[]
-): ImmediateHandle {
+function queueImmediate(fn: Callback, args: unknown[], scope: Scope): ImmediateHandle {
   const id = nextImmediateId++;
   const handle = new Immediate(id, fn);
-  immediates.set(id, { handle, args, frame: asyncContext.c });
+  const item = { handle, scope, refed: false, args, frame: asyncContext.c };
+  immediates.set(id, item);
   // After the entry: a guest's `Map.prototype.set` that throws leaves no hold.
-  setRefed(handle, true);
+  holdLoop(item, true);
   if (hostSetImmediate) hostSetImmediate(() => runImmediateTurn(id));
   else if (channel) channel.port2.postMessage(id);
   else hostSetTimeout(() => runImmediateTurn(id), 0);
+  if (scope.child?.retired()) clearImmediate(handle);
   return handle;
+}
+
+export function setImmediate(fn: Callback, ...args: unknown[]): ImmediateHandle {
+  return queueImmediate(fn, args, root);
 }
 
 // An I/O completion's turn (`fs-io-turn.ts`). A Node host delivers it in its poll
@@ -591,10 +604,11 @@ export function pollCallbackQueue(): (run: () => void) => void {
 
 export function clearImmediate(handle: ImmediateHandle | undefined): void {
   // Only a pending one: inside its own callback Node keeps `_onImmediate` until it returns.
-  if (!handle || immediates.get(handle.id)?.handle !== handle) return;
-  immediates.delete(handle.id);
-  handle._onImmediate = null;
-  setRefed(handle, null);
+  const item = pending(handle);
+  if (item === undefined) return;
+  immediates.delete(item.handle.id);
+  item.handle._onImmediate = null;
+  holdLoop(item, false);
 }
 
 export const timers = {
@@ -657,7 +671,7 @@ function setImmediatePromise<T = void>(value?: T, options: TimerPromiseOptions =
       if (onAbort && signal) signal.removeEventListener('abort', onAbort);
       resolve(value as T);
     });
-    if (ref === false) setRefed(handle, false);
+    if (ref === false) holdLoop(pending(handle), false);
     if (signal) {
       onAbort = () => {
         clearImmediate(handle);
