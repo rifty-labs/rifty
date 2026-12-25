@@ -27,7 +27,9 @@ measured with a server and its client in one program:
   answer, too (review of #1491; the command's own children die with it).
 
 And it closes too much: `closePaths` (`path-socket.ts`) knows no `before`, so the end of any command
-closes the page's own path sockets (its TCP ports stay): `ECONNREFUSED` after `node -e 1` (same review).
+closes the page's own path sockets. It hits an SDK host that itself listens on a path
+(`runtime.eval`, `net.createServer().listen('/app/page.sock')`): its clients get `ECONNREFUSED` after
+`node -e 1`. The host's TCP ports stay (same review).
 
 ## Next
 
