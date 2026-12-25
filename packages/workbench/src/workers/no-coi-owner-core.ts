@@ -42,6 +42,7 @@ import {
   type ToolchainRecoveryState,
   type ToolchainRecoveryTree,
   applyRecoveryLinksAndModes,
+  applyRecoveryTimes,
   readRecoveryTree,
 } from './no-coi-recovery-tree.ts';
 import type { createTwinPreparation } from './no-coi-twin-preparation.ts';
@@ -116,7 +117,7 @@ function fetchProgram(): void {
         chunk: `[rifty] QuickJS vm engine preload failed: ${reason}\n`,
       });
     });
-    await Promise.race([engine, deadline]);
+    await Promise.race([Promise.all([engine, ready.net?.realmHeld()]), deadline]);
     return ready;
   });
   program.catch((error: unknown) => {
@@ -164,6 +165,7 @@ const retirement = { afterFlush: false };
 let activeCommand: {
   id: number;
   controller: AbortController;
+  force(): void;
   /** With the command's chunk, before anything runs. */
   installs?: NoCoiCommandInstalls;
   allowedCommands?: readonly string[];
@@ -332,6 +334,7 @@ async function runInstalledBin(
   const twinSubstitution = await (await ownerTwins()).launch(input.cwd, input.binPath);
   const exitCode = await ready.runBin(
     input,
+    ready.net,
     twinSubstitution,
     () => twins?.cancel(),
     (restored) => {
@@ -425,6 +428,9 @@ async function restoreActivation(state: ToolchainRecoveryState): Promise<void> {
       fs.writeFileSync(file.path, file.data);
     }
     applyRecoveryLinksAndModes(fs, state);
+    // Not a claim's own: its path is not this fs's to touch.
+    const times = Object.entries(state.times ?? {}).filter(([path]) => !path.endsWith(suffix));
+    applyRecoveryTimes(fs, times);
     await flushMirror();
     await installContext.fs.fence();
     for (const file of claims) {
@@ -432,6 +438,12 @@ async function restoreActivation(state: ToolchainRecoveryState): Promise<void> {
         mkdirTree: true,
       });
     }
+    // Its claim, written into it, gave `node_modules` a new time.
+    const claimed = new Set(claims.map((file) => dirname(file.path)));
+    applyRecoveryTimes(
+      fs,
+      times.filter(([path]) => claimed.has(path)),
+    );
     await flushMirror();
   }
   // TODO(backlog: distribution/no-coi-activation-bindings-shrink): state.bindings is unused here.
@@ -485,6 +497,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
         fs: projectFs(),
         invalidate: invalidateRuntimeWorkerModules,
         flush: flushProject,
+        times: true,
       });
       return { fsResult };
     } finally {
@@ -497,11 +510,16 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
     if (loadCommand === undefined) throw refusal('command');
     const input = validateCommandInput(request.input);
     const controller = new AbortController();
+    let force = (): void => {};
+    const forced = new Promise<'forced'>((resolve) => {
+      force = () => resolve('forced');
+    });
     const imageUrl = noCoiNpmImageUrl();
     const fallback = noCoiNpmFallback();
     activeCommand = {
       id: request.id,
       controller,
+      force,
       allowedCommands: imageUrl === undefined ? undefined : input.project.allowedCommands,
     };
     self.postMessage({ type: 'toolchain-command-started', id: request.id });
@@ -532,7 +550,12 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
       );
       activeCommand.installs = installs;
       controller.signal.addEventListener('abort', installs.programs.stop, { once: true });
-      command = await runNoCoiProjectCommand(input, controller.signal, {
+      const flush = async () => {
+        // What a stopped one puts back is part of what is kept.
+        await installs?.programs.close();
+        return checkedRuntimeFsFlush(flushProject);
+      };
+      const running = runNoCoiProjectCommand(input, controller.signal, {
         fs: projectFs(),
         externalNpm: imageUrl !== undefined && fallback === undefined,
         ...(imageUrl === undefined || fallback === undefined
@@ -549,16 +572,26 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
         onOutput(chunk, stream) {
           self.postMessage({ type: 'toolchain-command-output', id: request.id, chunk, stream });
         },
-        async flush() {
-          // What a stopped one puts back is part of what is kept.
-          await installs?.programs.close();
-          return checkedRuntimeFsFlush(flushProject);
-        },
+        flush,
         effects: projectContext.effects,
-        listPorts: net?.listPorts,
-        portsHoldLoop: net?.portsHoldLoop,
+        openProgramNet: net?.openProgramNet,
         install: installs.install,
       });
+      const settled = await Promise.race([running, forced]);
+      // Its program outlived Stop: the files go to the next realm, the program ends with this one.
+      command =
+        settled !== 'forced'
+          ? settled
+          : {
+              status: 'cancelled',
+              exitCode: null,
+              effects: {
+                applied: projectContext.effects(),
+                persistence: await flush().catch(() => 'failed' as const),
+              },
+              requiresTermination: true,
+              retire: true,
+            };
       if (command.requiresTermination) {
         unsettled = true;
         mustTerminate = true;
@@ -607,8 +640,12 @@ function onToolchainMessage(event: MessageEvent<{ type?: unknown; request?: unkn
     return;
   }
   if (event.data?.type === 'toolchain-command-stop') {
-    if (activeCommand !== null && activeCommand.id === (event.data as { id?: unknown }).id)
-      activeCommand.controller.abort();
+    const { id, force } = event.data as { id?: unknown; force?: unknown };
+    if (activeCommand !== null && activeCommand.id === id) {
+      self.postMessage({ type: 'toolchain-command-stopping', id });
+      if (force === true) activeCommand.force();
+      else activeCommand.controller.abort();
+    }
     return;
   }
   if (event.data?.type !== 'toolchain') return;

@@ -63,7 +63,7 @@ describe('Node 24 require resolution profile', () => {
     });
   });
 
-  it('keeps ADR-0053 import fallback separate from require fallback', () => {
+  it('keeps the import fallback separate from require fallback', () => {
     const resolver = setup({
       '/app/esm.mjs': '',
       '/app/cjs.cjs': '',
@@ -75,9 +75,9 @@ describe('Node 24 require resolution profile', () => {
 
     expect(resolver.resolve('./esm', opts).id).toBe('/app/esm.mjs');
     expect(resolver.resolve('./cjs', opts).id).toBe('/app/cjs.cjs');
-    expect(resolver.resolve('./typed', opts).id).toBe('/app/typed.ts');
-    expect(resolver.resolve('./view', opts).id).toBe('/app/view.tsx');
-    expect(resolver.resolve('./typed-dir', opts).id).toBe('/app/typed-dir/index.ts');
+    // TypeScript is imported by its whole name, as in Node (ADR-0680).
+    for (const id of ['./typed', './view', './typed-dir'])
+      expect(() => resolver.resolve(id, opts)).toThrow(/imported from \/app\/entry\.mjs$/);
   });
 
   it('ignores package.json module for require and retains the existing import behavior', () => {

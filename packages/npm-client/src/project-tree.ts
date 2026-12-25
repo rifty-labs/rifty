@@ -153,8 +153,9 @@ export function openProject({
           ...(add && { add: named.map((name) => `${name}@${requests[name]}`) }),
           ...(uninstall && { rm: uninstall }),
         },
-        async (root) => {
+        async (root, leaveOut) => {
           refused = refusedPackages(root, policy, npm);
+          if (refused.size > 0) leaveOut();
           const wanted = placedPackages(root).filter((node) => !isSubstituted(node, policy));
           const files = new Map<string, Readonly<Record<string, Uint8Array>>>();
           for (const node of wanted) void downloads.start(node);
@@ -166,6 +167,9 @@ export function openProject({
           return files;
         },
       ).catch(explainNative);
+      // Those a bundled package needs have not been asked about.
+      refused = new Map([...refused, ...refusedPackages(tree.root, policy, npm)]);
+      if (refused.size > 0) tree.leaveOut();
       restoreRequests(tree.lockfile, manifest, forNpm);
       const packages = await installPackages(tree, refused, policy, npm, downloads, {
         ...{ signal: opts.signal, hasRegistry: opts.registry !== undefined },
@@ -177,7 +181,7 @@ export function openProject({
           !(opts.replacesTree || prior.frozen) &&
           holds(opts.vfs, joinPath(opts.cwd, location), { name, version }),
       });
-      warnLeftOut(tree.root, policy, packages.dropped, unread);
+      warnLeftOut(tree, policy, packages.dropped, unread);
       return { ...packages, tree, npm, resolution };
     },
     async keeps(lock) {
@@ -198,7 +202,7 @@ export function openProject({
       );
       if (!tree || asked()) return null;
       const { root } = tree;
-      refusedPackages(root, own, npm);
+      if (refusedPackages(root, own, npm).size > 0) tree.leaveOut();
       return placedPackages(root)
         .filter((node) => !isSubstituted(node, own))
         .map(({ location }) => location);

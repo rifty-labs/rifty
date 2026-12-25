@@ -56,6 +56,12 @@ running `console.log(1); Promise.resolve().then(() => { console.log(2); console.
 Node child stdout `1\n2\n`, stderr `3\n`; rifty `1\n\x1b[33m2\x1b[39m\n`, `\x1b[33m3\x1b[39m\n`
 (a `setTimeout` callback is the child's: plain). On main the console never coloured.
 
+### Descriptors opened in a promise job
+
+A same-realm child's fd belongs to the process active at `open` (`fs-fd-sync.ts` `owner`), so one opened after an
+`await` is its parent's and stays open after the child's end, until the parent's (PR #1223 review; ADR-0645):
+child `await 0; fs.openSync('/f', 'r')`, parent on `close` counts open fds: Node its own, rifty one more.
+
 ### Shell output in a same-realm child
 
 In a file child with captured stdout, run the following (`node child.cjs` on
@@ -88,3 +94,13 @@ last write fails with `ERR_STREAM_WRITE_AFTER_END` and only `body`
 arrives. Stderr behaves the same way. Scheduling the pipe through the
 child’s `setImmediate` preserves both writes. Cover direct piping when
 binding net callbacks to their process.
+
+### A chain of fs promises
+
+After its first native `await` a same-realm child's next fs call counts as its parent's, so the
+child ends with the chain unfinished. Child: `for (let i = 0; i < 4; i++) { await
+fs.promises.readFile('/project/a.txt'); console.log(i); }` in an async function. Node 24.16.0 prints
+`0 1 2 3`, exit 0; the parity runner's child `0`, exit 0. The same chain through callbacks, or over
+timers, runs to its end. `fs.glob` walks through such a chain (PR #1426): a child with nothing else
+pending can end before the walk. Not the no-COI child, a realm of its own: there the chain is Node's
+(2026-12-24, Chromium). A fix has to carry the owner across `await` in a shared realm.

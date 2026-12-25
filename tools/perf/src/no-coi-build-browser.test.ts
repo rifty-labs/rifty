@@ -7,7 +7,13 @@ import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocketServer } from 'ws';
-import { bootRun, connect, launchUninspected, runScenario } from './no-coi-build-browser.mjs';
+import {
+  bootRun,
+  connect,
+  devToolsUrl,
+  launchUninspected,
+  runScenario,
+} from './no-coi-build-browser.mjs';
 import { startBenchServer } from './no-coi-build-server.mjs';
 
 let server: WebSocketServer | undefined;
@@ -35,6 +41,38 @@ function hungChrome(name: string, body: string) {
   chmodSync(path, 0o755);
   return path;
 }
+
+describe('devToolsUrl', () => {
+  const alive = new AbortController().signal;
+  const profile = () => mkdtempSync(join(dir, 'profile-'));
+
+  it('waits for the port and the whole path, each written later', async () => {
+    const at = profile();
+    const path = '/devtools/browser/0b0c6c5e-3f0d-4f0e-9a51-6f1f7e0c2d11';
+    const writes = ['4321', '4321\n', `4321\n${path.slice(0, 30)}`, `4321\n${path}`];
+    const pause = async () => writeFileSync(join(at, 'DevToolsActivePort'), writes.shift() ?? '');
+    expect(await devToolsUrl(at, alive, { pause })).toBe(`ws://127.0.0.1:4321${path}`);
+    expect(writes).toEqual([]);
+  });
+
+  it('says what did not come, and where, at its limit', async () => {
+    const at = profile();
+    await expect(devToolsUrl(at, alive, { limitMs: 50 })).rejects.toThrow(
+      `${at}: no DevToolsActivePort file after 50 ms`,
+    );
+    writeFileSync(join(at, 'DevToolsActivePort'), '4321\n');
+    await expect(devToolsUrl(at, alive, { limitMs: 50 })).rejects.toThrow(
+      `${at}: no whole port and path in DevToolsActivePort after 50 ms: "4321\\n"`,
+    );
+  });
+
+  it('says that Chromium is gone, without the wait', async () => {
+    const at = profile();
+    const gone = new AbortController();
+    const url = devToolsUrl(at, gone.signal, { pause: async () => gone.abort() });
+    await expect(url).rejects.toThrow(`${at}: Chromium ended, no DevToolsActivePort file`);
+  });
+});
 
 describe('launchUninspected signal', () => {
   it('kills a Chrome that never prints its DevTools line', async () => {

@@ -8,9 +8,9 @@
  *
  * Auxiliary calls: `fd_fdstat_set_flags`, `fd_filestat_get`,
  * `fd_filestat_set_size`, `fd_pread`, `fd_pwrite`, `fd_readdir`,
- * `fd_renumber`, `fd_tell`, plus the remaining `E_NOSYS` / harmless-success
- * stubs (`fd_advise`, `fd_allocate`, `fd_datasync`, `fd_sync`,
- * `fd_filestat_set_times`, `fd_fdstat_set_rights`).
+ * `fd_filestat_set_times`, `fd_renumber`, `fd_tell`, plus the remaining
+ * `E_NOSYS` / harmless-success stubs (`fd_advise`, `fd_allocate`,
+ * `fd_datasync`, `fd_sync`, `fd_fdstat_set_rights`).
  */
 import type { VfsDirent } from '@riftydev/vfs';
 import { syncMirror } from '@riftydev/vfs/internal';
@@ -31,7 +31,9 @@ import {
   type FileDescriptor,
   RIGHTS_DIR_BASE,
   RIGHTS_FD_FILESTAT_SET_SIZE,
+  RIGHTS_FD_FILESTAT_SET_TIMES,
   RIGHTS_FD_READ,
+  RIGHTS_FD_READDIR,
   RIGHTS_FD_SEEK,
   RIGHTS_FD_WRITE,
   RIGHTS_FILE_BASE,
@@ -41,7 +43,9 @@ import {
   type WasiCtx,
   enc,
   filetypeOf,
+  hasRight,
 } from './shared.ts';
+import { setTimes } from './times.ts';
 
 /** preview1 `dirent` header size (witx); the name follows it. */
 const DIRENT_SIZE = 24;
@@ -85,10 +89,6 @@ function allocateFileBytes(length: number): Uint8Array | null {
     if (err instanceof RangeError) return null;
     throw err;
   }
-}
-
-function hasRight(entry: FileDescriptor, right: bigint): boolean {
-  return entry.rights === undefined || (entry.rights & right) !== 0n;
 }
 
 export function fdSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
@@ -299,7 +299,7 @@ export function fdSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
         try {
           const st = syncMirror().statSync(entry.path);
           size = BigInt(st.size ?? 0);
-          mtime = BigInt((st.mtime ?? 0) * 1_000_000); // ms → ns
+          mtime = BigInt(Math.trunc((st.mtime ?? 0) * 1_000_000)); // ms → ns
         } catch {
           // Fall back to in-memory cursor view if the path isn't reachable.
           size = BigInt((entry.data ?? new Uint8Array(0)).length);
@@ -307,7 +307,7 @@ export function fdSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
       } else if (entry.type === 'dir' && entry.path) {
         try {
           const st = syncMirror().statSync(entry.path);
-          mtime = BigInt((st.mtime ?? 0) * 1_000_000);
+          mtime = BigInt(Math.trunc((st.mtime ?? 0) * 1_000_000));
         } catch {
           /* directory may be virtual; size stays 0 */
         }
@@ -340,7 +340,13 @@ export function fdSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
       if (entry.path) syncMirror().writeFileSync(entry.path, next);
       return E_SUCCESS;
     },
-    fd_filestat_set_times: () => E_NOSYS,
+    fd_filestat_set_times: (fd: number, atim: bigint, mtim: bigint, fstFlags: number) => {
+      const entry = ctx.fds.get(fd);
+      if (!entry) return E_BADF;
+      // stdio: no such right on a pipe (uvwasi).
+      if (!entry.path || !hasRight(entry, RIGHTS_FD_FILESTAT_SET_TIMES)) return E_NOTCAPABLE;
+      return setTimes(entry.path, true, atim, mtim, fstFlags);
+    },
     fd_readdir: (fd: number, bufPtr: number, bufLen: number, cookie: bigint, bufUsed: number) => {
       const entry = ctx.fds.get(fd);
       if (!entry) return E_BADF;
@@ -349,6 +355,7 @@ export function fdSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
       // read it as one"; E_BADF is a hard error that made esbuild abort on every
       // file entry point.
       if (entry.type !== 'dir' || !entry.path) return E_NOTDIR;
+      if (!hasRight(entry, RIGHTS_FD_READDIR)) return E_NOTCAPABLE;
       const mirror = syncMirror();
       // Ordering contract: preview1 cookie semantics require `readdirSync` to
       // return entries in a stable order between calls. Both backends satisfy

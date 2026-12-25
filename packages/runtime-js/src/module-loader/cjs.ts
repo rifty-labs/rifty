@@ -1,4 +1,3 @@
-import { NotImplementedError } from '@riftydev/io';
 import { basename, dirname, joinPath } from '@riftydev/vfs/internal';
 import type { Program } from 'acorn';
 import { HostFunction } from '../internal/host-function.ts';
@@ -16,6 +15,8 @@ import { ModuleLoadError } from './errors.ts';
 import { type EsmEdit, applyEdits } from './esm-edits.ts';
 import { collectRoutingEdits } from './function-construct-sites.ts';
 import { routeConstructor } from './function-import-routing.ts';
+import { dynamicImportAttributes } from './import-attributes.ts';
+import type { ImportAttributes } from './module-hooks.ts';
 import { guestFunction } from './realm-function.ts';
 import {
   type CjsModule,
@@ -37,15 +38,10 @@ const arraySplicePrimordial = Array.prototype.splice;
 const jsonStringifyPrimordial = JSON.stringify;
 const objectDefinePropertyPrimordial = Object.defineProperty;
 const reflectApplyPrimordial = Reflect.apply;
-const stringEndsWithPrimordial = String.prototype.endsWith;
 const stringIndexOfPrimordial = String.prototype.indexOf;
 const stringLastIndexOfPrimordial = String.prototype.lastIndexOf;
 const stringSlicePrimordial = String.prototype.slice;
 const TypeErrorConstructor = TypeError;
-
-function stringEndsWith(value: string, suffix: string): boolean {
-  return reflectApplyPrimordial(stringEndsWithPrimordial, value, [suffix]) as boolean;
-}
 
 function stringIndexOf(value: string, search: string, fromIndex: number): number {
   return reflectApplyPrimordial(stringIndexOfPrimordial, value, [search, fromIndex]) as number;
@@ -57,26 +53,6 @@ function stringLastIndexOf(value: string, search: string): number {
 
 function stringSlice(value: string, start: number): string {
   return reflectApplyPrimordial(stringSlicePrimordial, value, [start]) as string;
-}
-
-/**
- * Reject a `.ts`/`.tsx`/`.jsx` that reached the CJS path with a directed
- * {@link NotImplementedError}, instead of feeding raw TS to `new Function`
- * (opaque `SyntaxError: Unexpected token`).
- *
- * The caller-injected TS/JSX transform hook is async (ADR-0052 D1 alt-C);
- * synchronous `require()` cannot await it, so a `.ts`/`.tsx`/`.jsx` in a
- * non-`type:module` scope is unsupported. In a `type:module` scope it loads as
- * ESM via `import()` where the async transform runs. Registered in
- * `docs/public/compat/modules.md` as not-supported.
- */
-function assertNotTsCjs(id: string): void {
-  if (stringEndsWith(id, '.ts') || stringEndsWith(id, '.tsx') || stringEndsWith(id, '.jsx')) {
-    throw new NotImplementedError(
-      'module-loader.ts-via-require',
-      `require() of ${id} (TypeScript/JSX) is not supported: source transforms are async, so a synchronous require() cannot invoke one. A .ts/.tsx/.jsx is only loadable when its package scope is type:module (loads as ESM via import()).`,
-    );
-  }
 }
 
 export interface CjsLoaderDeps {
@@ -97,7 +73,14 @@ export interface CjsLoaderDeps {
    */
   loadSync(resolved: ResolvedModule, parent?: CjsModule): unknown;
   loadAsync(id: string): Promise<import('./namespace-box.ts').NamespaceBox>;
-  resolve(specifier: string, fromFile: string, esm: boolean): ResolvedModule;
+  loadAsyncResolved(resolved: ResolvedModule): Promise<import('./namespace-box.ts').NamespaceBox>;
+  resolve(
+    specifier: string,
+    fromFile: string,
+    esm: boolean,
+    importer?: ResolvedModule,
+    attributes?: ImportAttributes,
+  ): ResolvedModule;
   /** Node's `Module._cache`: the one `require.cache` object, keyed by filename. */
   readonly cjsCache: Record<string, CjsModule>;
   /** The entry `id` runs as Node's main module: returns its installer once. */
@@ -203,11 +186,13 @@ export function analyzeCjsSource(sourceText: string, filename: string): CjsAnaly
 /** `import()` of the CommonJS code in `filename`. */
 export function createDynamicImport(filename: string, deps: CjsLoaderDeps) {
   // ADR-0594: pending until it settles (it holds the loop only where rifty keeps main's outcome).
-  return async (specifier: unknown): Promise<Record<string, unknown>> => {
+  return async (specifier: unknown, options?: unknown): Promise<Record<string, unknown>> => {
     importStarted();
     try {
-      const dep = deps.resolve(toDynamicImportSpecifier(specifier), filename, true);
-      return (await deps.loadAsync(dep.id)).namespace;
+      const name = toDynamicImportSpecifier(specifier);
+      const dep = deps.resolve(name, filename, true, undefined, dynamicImportAttributes(options));
+      const box = dep.hooked === undefined ? deps.loadAsync(dep.id) : deps.loadAsyncResolved(dep);
+      return (await box).namespace;
     } finally {
       importSettled();
     }
@@ -375,6 +360,10 @@ export function hasGuestHook(filename: string, deps: CjsLoaderDeps): boolean {
   return key !== '.js' || hook !== deps.defaultJsExtension;
 }
 
+/** Node `findLongestRegisteredExtension`. */
+export const registeredExtension = (filename: string, deps: CjsLoaderDeps): string =>
+  selectCjsExtension(filename, deps).key;
+
 function assertCjsExtensionHook(hook: unknown, key: string): asserts hook is CjsExtensionHook {
   if (typeof hook !== 'function') {
     throw new TypeErrorConstructor(
@@ -411,8 +400,6 @@ export function executeCjs(
 
   try {
     const selection = selectCjsExtension(resolved.id, deps);
-
-    if (selection.usesLoaderDefaultJs) assertNotTsCjs(resolved.id);
 
     if (resolved.kind === 'text' && selection.usesLoaderDefaultJs) {
       // Text-asset import (ADR-0067): the module value IS the raw file contents.

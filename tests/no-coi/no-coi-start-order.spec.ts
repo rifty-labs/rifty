@@ -109,7 +109,7 @@ for (const fault of ['is not served', 'throws'] as const) {
       fault === 'throws'
         ? route.fulfill({
             contentType: 'text/javascript',
-            body: "export const applyRecoveryLinksAndModes = 0, readRecoveryTree = 0; throw new Error('owner graph fault');",
+            body: "export const applyRecoveryLinksAndModes = 0, applyRecoveryTimes = 0, readRecoveryTree = 0; throw new Error('owner graph fault');",
           })
         : route.abort(),
     );

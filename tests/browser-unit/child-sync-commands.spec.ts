@@ -125,8 +125,7 @@ test('Ctrl+C ends a program that waits for its child, and the next one runs [fau
     const idle = page.workers().length;
     for (const line of ['node holding.cjs', 'node nested.cjs holding.cjs']) {
       const { exit, out } = await execLineKeys(page, line, [{ after: 'holding', key: '\x03' }]);
-      // Declared gap (backlog terminal/catchable-sigint-in-terminal): SIGTERM, where Node has SIGINT.
-      expect(exit, out).toEqual({ code: null, signal: 'SIGTERM' });
+      expect(exit, out).toEqual({ code: null, signal: 'SIGINT' });
       expect(out, line).not.toContain('resumed');
       await expect.poll(() => page.workers().length, { timeout: 10_000 }).toBe(idle);
       const next = await execLine(

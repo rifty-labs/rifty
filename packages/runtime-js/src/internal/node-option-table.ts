@@ -41,8 +41,9 @@ const RUNS_WITHOUT: Readonly<Record<string, string>> = {
   'localStorage and sessionStorage are not implemented': 'experimental-webstorage',
   'ShadowRealm is not implemented': 'experimental-shadow-realm harmony-shadow-realm',
   'EventSource is there only where the browser has it': 'experimental-eventsource',
-  '.ts modules are still imported': 'strip-types',
-  'CommonJS .ts files are not loaded yet': 'experimental-transform-types',
+  'types are still stripped': 'strip-types',
+  'enum, namespace and parameter properties are not transformed yet':
+    'experimental-transform-types',
   'native addons are not loaded': 'experimental-addon-modules',
   'http.maxHeaderSize stays 16384 and is not enforced': 'max-http-header-size',
   'the browser decides TLS versions and ciphers': `tls-min-v1.0 tls-min-v1.1 tls-min-v1.2

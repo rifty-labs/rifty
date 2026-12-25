@@ -27,7 +27,7 @@
    the pinned rows' owners — wasm ESM integration (compat modules.md "WebAssembly module
    imports"), the CJS syntax-error shape (`runtime-js/module-compile-error-node-syntax-error`),
    the `"type": "commonjs"` ESM-entry quirk
-   (`runtime-js/esm-loader-node-divergences`); TypeScript 7's native `tsc` (incompatible-packages.md).
+   (`runtime-js/esm-loader-node-divergences`).
    → I1 I4
 
 ## Open questions

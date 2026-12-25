@@ -233,30 +233,16 @@ if (process.argv[2] === 'disconnect') process.disconnect();
     },
     argv: ['main.js'],
   },
-  // Pinned: the cyclic cause arrives as Node's (a null-prototype object with `[inspect.custom]`),
-  // but rifty's `util.inspect` reads no custom hook — `{}` (compat isolate-host.md `util.inspect.custom` ❌).
   row('worker-error-errors', ['type-error', 'custom', 'wasm', 'uncloneable-prop', 'cause-cycle']),
   row('worker-error-non-errors', ['string', 'number', 'null', 'object', 'symbol', 'function']),
   // Node's v8.serialize value table, a snapshot read once (ADR-0448 codec).
   row('worker-error-serializer', ['buffer-prop', 'getter-flip', 'sab-prop'], true),
-  // Pinned, declared gaps — an 'error' always, never none: a thrown Buffer is no custom-inspected
-  // object (rifty's Buffer has no hook; compat isolate-host.md `util.inspect.custom` ❌) but arrives as
-  // a Buffer; rifty's `util.inspect` throws on a revoked Proxy (Node: `<Revoked Proxy>`), so the parent
-  // gets Node's ERR_WORKER_UNSERIALIZABLE_ERROR; a value the advanced IPC codec refuses where Node's
-  // serializer carries it (a nested accessor beside a view; a platform object: a URL property, the
+  // Values that travel as their `util.inspect` text.
+  row('worker-error-inspected', ['buffer-thrown', 'revoked-proxy', 'revoked-proxy-timer'], true),
+  // Pinned, declared gaps — an 'error' always, never none: a value the advanced IPC codec refuses
+  // where Node's serializer carries it (a nested accessor beside a view; a platform object: a URL property, the
   // DOMException of an uncaught DataCloneError) arrives as that NotImplementedError (compat process.md).
-  row(
-    'worker-error-gaps',
-    [
-      'buffer-thrown',
-      'revoked-proxy',
-      'revoked-proxy-timer',
-      'accessor-with-view',
-      'url-prop',
-      'post-uncloneable',
-    ],
-    true,
-  ),
+  row('worker-error-gaps', ['accessor-with-view', 'url-prop', 'post-uncloneable'], true),
   {
     ...row('worker-error-order', [
       'post-then-throw',

@@ -6,9 +6,10 @@ import { GitUsageError } from './_git-options.ts';
 import { expandTabs, subjectFileName } from './_git-text.ts';
 
 export interface PrettyOptions {
-  readonly date?: string;
-  /** Digits of a short name. */
-  readonly abbrev: number;
+  readonly date?: string | undefined;
+  /** `log.date`: of no meaning to `reference`. */
+  readonly configuredDate?: string | undefined;
+  readonly short: (oid: string) => string;
   readonly abbrevCommit: boolean;
   /** The names after each commit, `full` ones or short. */
   readonly decorate?: 'short' | 'full';
@@ -83,10 +84,11 @@ const PLACEHOLDER = new RegExp(
 );
 
 function compile(format: string, options: PrettyOptions): (entry: Shown) => string {
-  const { abbrev } = options;
-  const short = (oid: string): string => oid.slice(0, abbrev);
+  const { short } = options;
+  const at = options.date ?? options.configuredDate ?? 'default';
+  const typedDate = /%[-+ ]?[acg]d/.test(format) ? dateFormatter(at) : () => '';
   const dates = {
-    d: dateFormatter(options.date ?? 'default'),
+    d: (who: GitIdentity) => typedDate(who),
     D: dateFormatter('rfc'),
     r: dateFormatter('relative'),
     t: dateFormatter('unix'),
@@ -163,7 +165,15 @@ function compile(format: string, options: PrettyOptions): (entry: Shown) => stri
   };
 }
 
-const NAMED = ['oneline', 'short', 'medium', 'full', 'fuller', 'reference', 'raw'] as const;
+export const NAMED: readonly string[] = [
+  'oneline',
+  'short',
+  'medium',
+  'full',
+  'fuller',
+  'reference',
+  'raw',
+];
 const LACKING = ['email', 'mboxrd'];
 
 /** The message git indents under the header, its tabs as spaces, after an empty line; without one no line. */
@@ -177,7 +187,7 @@ function indented(message: string, tabs: boolean): string {
 }
 
 export function prettyOf(style: string, options: PrettyOptions): Pretty {
-  const { z, abbrev } = options;
+  const { z, short } = options;
   const newline = z ? '\0' : '\n';
   const [, own] = /^t?format:(.*)$/s.exec(style) ?? [];
   if (own !== undefined || style.includes('%') || style === '') {
@@ -195,8 +205,10 @@ export function prettyOf(style: string, options: PrettyOptions): Pretty {
     const text = compile('%h (%s, %ad)', { ...options, date: options.date ?? 'short' });
     return { text, separator: newline, terminates: true };
   }
-  const date = dateFormatter(options.date ?? 'default');
-  const short = (oid: string): string => oid.slice(0, abbrev);
+  const date =
+    name === 'medium' || name === 'fuller'
+      ? dateFormatter(options.date ?? options.configuredDate ?? 'default')
+      : () => '';
   const who = ({ name, email }: GitIdentity): string => `${name} <${email}>`;
   const header = (entry: Shown): string => {
     const at = options.decorate ? named(entry, options) : [];

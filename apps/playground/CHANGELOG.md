@@ -2,6 +2,27 @@
 
 ## [Unreleased]
 
+- Ctrl-C and `Ctrl-\` in the dev server's tab reach the program instead of a hard stop.
+- play.rifty.dev serves files with a content hash in their name as `immutable`: a Node process or thread starts from the browser's cache, without asking the server for each kernel file again.
+- Any npm command works in the terminal: `npm ls`, `npm outdated`, `npm view`, `npm create` and others come from npm 11.21.3, downloaded by the first one that needs it. Scripts and tools can start `npm` themselves.
+- Baked dependency snapshots hold npm's own lock, and Vite 8's also `detect-libc`, which npm installs with `lightningcss`. `--untrace-committed-lockfile` is gone from the bake tool: a replay writes the trace anew.
+- Programs can run `npm install` themselves, as `create-…` packages do.
+- Enter at an empty prompt shows which background jobs ended, as bash does.
+- A starter's file tabs appear with the project, before the editor itself has loaded, and can be opened from the tree, switched, renamed and closed at once: on a slow network the pane was empty until the editor's code arrived.
+- Tests: `preset-deep-link.test.ts` network-error row fetches a never-listened port below the ephemeral range (`deadPort()`), not a freed `listen(0)` port a concurrent server could take and answer (#922).
+### Fixed
+
+- The MPL-2.0 text and the source address of `lightningcss-wasm`, and the MIT text for the `napi-wasm` in it, are served beside the Vite 8 snapshot that contains it.
+- Programs started in the terminal, their child processes and worker threads start sooner in Chromium: the browser keeps the kernel's compiled code between starts.
+### Fixed
+
+- A new project's `.git/config` says `ignorecase = false`, as `git init` finds it here: with `true`, `git stash pop` overwrote `Debug.LOG` under the rule `*.log`.
+- The Vite 7, Vite 8 and TypeScript starters no longer carry a `vite.config.js` (`optimizeDeps: { noDiscovery: true, include: [] }`, in Vite 8 also `server: { hmr: false }`): they are what `npm create vite` gives. React or another CommonJS package added to one renders instead of a blank page, and an edit in the Vite 8 starter updates the page in place. The Vite 8 starter's first page takes a few seconds longer: Vite now looks for dependencies at start. Projects saved earlier keep their config file; deleting it gives the same. **An unsaved scratch made from one of these starters before this release cannot be saved: Save fails with `ProjectDefinitionMismatchError`** (the message says the starter changed). Its edits stay in the scratch; to keep a copy, stop the project and use **Export** or **Download workspace archive**.
+- The playground opens after a hard reload (Shift+Reload), and after **Reset sandbox** beside another tab or while a project is still starting. Before, it stayed at `Booting rifty…` until a timeout and then failed.
+- The terminal greeting and `node -v` say Node v24.16.0 (ADR-0345 correction 2026-12-23).
+- `PreviewPanel` warmup (`runPreviewFrameWarmup`) now verifies responses via `verifyPreviewUpstreamResponse` (using the controlling SW's per-SW-instance nonce, refreshed on demand across SW idle restarts or controller changes) instead of requiring `res.ok`, so real upstream non-2xx responses (including Vite's `403 Blocked request`, `404`, `500`, and guest `503`) navigate into the preview iframe immediately while rifty-synthesized SW/bridge 502/503 errors and `!(status >= 100)` keep polling.
+- Instant templates are re-baked with this version’s install: the same packages and versions, their commands now carry the executable bit.
+- The terminal continues an unfinished line on Enter (open quote, list, `if`, group, here-document) and keeps the lines of a paste.
 - A line typed while `npm install`/`npm run build` runs is the next prompt's input, as in bash: complete lines run in order, a partial line sits in the prompt, `^C` during the run discards what was typed before it. Closing the tab drops it.
 - A line typed in a terminal tab is the one run whose stdin is the terminal (`runLine(..., { stdinIsTTY: true })`); agent lines and the project's own run read a pipe, and Ctrl+C in a tab busy with an agent line still stops it.
 - A terminal tab can be closed while its command runs: the × stays, says it stops the command, and closing hangs the program up as closing a terminal window does.

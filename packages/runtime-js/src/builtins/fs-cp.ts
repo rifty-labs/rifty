@@ -8,7 +8,7 @@
 import { VfsError, normalizePath } from '@riftydev/vfs/internal';
 import { mkdirSync, rmdirSync } from './fs-entry-ops.ts';
 import { fsError, toNodeFsError, withSyscall } from './fs-errors.ts';
-import { replacingFiles } from './fs-fd.ts';
+import { replacingFile } from './fs-fd.ts';
 import { asked, linked, pathToString, resolvePath, slashed } from './fs-path.ts';
 import { joinPath, syncMirror } from './fs-sync-mirror.ts';
 import { dirname, join } from './path.ts';
@@ -32,7 +32,7 @@ interface Walk {
   readonly opts: CpOptions;
   /** Node's C++ `cpSyncCopyDir` (sync, no filter, a directory). */
   readonly native: boolean;
-  /** Files are replaced, not written in place (fd identity, see `replacingFiles`). */
+  /** Files are replaced, not written in place (fd identity, see `replacingFile`). */
   readonly replaces: boolean;
   /** `promises.cp`: Node's `checkPaths` runs on every entry. */
   readonly async: boolean;
@@ -245,7 +245,7 @@ function checkParents(
 /**
  * Node's `cp` unlinks a file before it copies over it, so an fd on it keeps the old one — except in a
  * directory `cpSync` copies without a `filter` (its C++ walk), written in place. rifty writes in place
- * and takes the file from the fd (`replacingFiles`; the file's identity stays, declared).
+ * and takes the file from the fd (`replacingFile`; the file's identity stays, declared).
  */
 export function copyPaths(
   src: string,
@@ -434,7 +434,8 @@ function cpEntry(
   if (destLink) withSyscall('unlink', dstDisplay, () => syncMirror().rmSync(dstAbs, {}));
   const copy = () => syncMirror().copyFileSync(srcAbs, dstAbs);
   try {
-    replacingFiles(srcAbs, dstAbs, !(top || walk.replaces), copy);
+    if (top || walk.replaces) replacingFile(srcAbs, dstAbs, copy);
+    else copy();
   } catch (error) {
     const code = (error as { code?: string }).code;
     // Node's JS walk fails in `copyFileSync(src, dest)`, naming both.

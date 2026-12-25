@@ -1,14 +1,15 @@
 import type { ParityCase } from '../../src/types.ts';
 
 /**
- * The prototype chain and the class name of a value a `node:vm` context returns, as a program (and
+ * QuickJS engine: the prototype chain and the class name of a value a context returns, as a program (and
  * `util.format('%s')`) reads them. The chain is the context's: `instanceof` a host class is false.
  * Declared: the chain of a `Date`, `RegExp`, typed array or `Error` ends at its own classes (compat
  * modules.md, `backlog/runtime-js/vm-membrane-percent-s-branch`); a context function's `prototype` is
  * the host's own (`backlog/runtime-js/vm-host-new-of-context-function`).
  */
 const c: ParityCase = {
-  code: `const vm = require('node:vm');
+  code: `globalThis.__RIFTY_VM_ENGINE = 'quickjs';
+const vm = require('node:vm');
 const util = require('node:util');
 const names = (value) => {
   const chain = [];
@@ -29,11 +30,12 @@ for (const src of [
   console.log(src, '|', names(value), '|', value instanceof Object,
     own && [typeof own.value, own.enumerable, own.writable, own.configurable].join(),
     own && value.constructor === own.value,
-    /^(new (?!DataView)|\\/)/.test(src) && [own.value.prototype === proto, value instanceof own.value].join());
+    own && value instanceof own.value, /^(new (?!DataView)|\\/)/.test(src) && own.value.prototype === proto);
 }
 console.log(util.format('%s', vm.runInNewContext('new Date(0)')));
 console.log(util.format('%s', vm.runInNewContext('new Error("m")')).split('\\n')[0]);
 console.log(util.format('%s', vm.runInNewContext('/a/g')), vm.runInNewContext('({ d: new Date(0), r: /a/, k: new (class K {}) })'));
+console.log(vm.runInNewContext('[[1, "a"], [], { a: [{}] }, function f() {}, () => 1]'), 1 instanceof vm.runInNewContext('Object'));
 console.log(util.inspect(vm.runInNewContext('new RangeError("m")')).split('\\n')[0]);
 for (const src of [
   'new Error("two\\\\nlines")', 'new RangeError()', 'class E extends Error { get name() { return "Own" } }; new E("m")',

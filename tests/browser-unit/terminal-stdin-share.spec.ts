@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { WASI_POLL_JS } from '../../tools/node-parity-runner/cases/wasi/poll-guest.ts';
 import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
 import { registryUpstream } from '../../tools/registry/src/registry-mode.ts';
 import {
@@ -31,6 +32,8 @@ const FILES: Readonly<Record<string, string>> = {
     'const b=Buffer.alloc(100);const n=require("fs").readSync(0,b);' +
     'console.log("ASK:"+JSON.stringify(b.subarray(0,n).toString()));',
   'noread.cjs': `${WAIT}console.log("CHILD_READY");process.stdout.on("resize",()=>process.exit(0));`,
+  'poll.cjs': `${WASI_POLL_JS}console.log("POLL_READY");console.log("POLLED:"+poll([{read:0}])[1][3]);`,
+  'pollend.cjs': `${WASI_POLL_JS}console.log("POLL_READY");console.log("POLLED:"+poll([{read:0}])[1]);`,
   'asnoread.cjs':
     'require("child_process").spawn(process.execPath,["noread.cjs"],{stdio:"inherit"})' +
     '.on("exit",()=>console.log("PARENT_DONE"));',
@@ -50,6 +53,18 @@ const FILES: Readonly<Record<string, string>> = {
   // On the child's exit the parent reads fd 0: the line after the child's `^D` and `z⏎`.
   'inhtwice.cjs': `const c=require("child_process").spawn(process.execPath,["twice.cjs"],{stdio:"inherit"});${PARENT_READS}`,
   'shtwice.cjs': `const c=require("child_process").spawn("sh",["-c","node twice.cjs"],{stdio:"inherit"});${PARENT_READS}`,
+  // Three lines and a `^D` typed while the child is blocked: a terminal gives a line a read, a pipe all.
+  'ahead.cjs':
+    'setInterval(()=>{},1e3);const fs=require("fs");fs.rmSync("typed",{force:true});' +
+    'process.stdout.on("resize",()=>fs.writeFileSync("typed","yes"));' +
+    'require("child_process").spawn(process.execPath,["lines.cjs",process.argv[2]],{stdio:"inherit"})' +
+    '.on("exit",()=>process.exit());',
+  'lines.cjs':
+    'const fs=require("fs");const b=Buffer.alloc(100);console.log("LINES_READY");' +
+    'while(!fs.existsSync("typed"))Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,10);' +
+    'const show=(d)=>console.log("LINE:"+Buffer.from(d).toString("hex"));' +
+    'if(process.argv[2]==="sync")for(let i=0;i<4;i++)show(b.subarray(0,fs.readSync(0,b)));' +
+    'else process.stdin.on("data",show).on("end",()=>{console.log("END");process.exit()});',
   'package.json': `${JSON.stringify({
     name: 'app',
     version: '1.0.0',
@@ -82,6 +97,10 @@ const ROWS: readonly { readonly line: string; readonly steps: readonly PtyStep[]
   { line: 'node shnoread.cjs; node ask.cjs', steps: typed('CHILD_READY', 'yes') },
   // node → node on inherited stdin, not reading (Node `async-child-noread`).
   { line: 'node asnoread.cjs; node ask.cjs', steps: typed('CHILD_READY', 'yes') },
+  // A `node:wasi` guest polls the terminal and leaves: the line it found is the next command's.
+  { line: 'node poll.cjs; node ask.cjs', steps: [{ after: 'POLL_READY', key: 'yes\r' }] },
+  // Its `^D` too: the next command's read ends on it.
+  { line: 'node pollend.cjs; node ask.cjs', steps: [{ after: 'POLL_READY', key: '\x04' }] },
   // A reading grandchild takes its line; the next line stays for the next command (`sh-read`).
   {
     line: 'node shread.cjs; node ask.cjs',
@@ -90,6 +109,16 @@ const ROWS: readonly { readonly line: string; readonly steps: readonly PtyStep[]
       { after: 'PARENT_DONE', key: 'two\r' },
     ],
   },
+  ...['sync', 'stream'].map((how) => ({
+    line: `node ahead.cjs ${how}`,
+    steps: [
+      {
+        after: 'LINES_READY',
+        key: how === 'sync' ? 'one\rtwo\r\x04three\r' : 'one\rtwo\rthree\r\x04',
+      },
+      { after: 'three', resize: [100, 24] },
+    ] satisfies PtyStep[],
+  })),
   // A cooked `^D` answers the inheriting child's one read; its next read and then its parent's take
   // the next lines (Node `inh-twice`, `sh-twice`: 0, 7a0a, then the parent 770a).
   ...['node inhtwice.cjs', 'node shtwice.cjs'].map((line) => ({ line, steps: ctrlDThenLines })),

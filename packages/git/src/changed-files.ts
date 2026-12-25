@@ -17,14 +17,16 @@ export interface FileStat {
   readonly sizes?: readonly [before: number, after: number];
 }
 
-/** What differs between two commits, or since an empty tree, by path; for commit after commit. */
-export function changedFiles(
-  { fs, dir }: { fs: GitFs; dir: string },
+/** What differs between two commits, or since an empty tree, by path. */
+export async function changedFiles(
+  { fs, dir, cache }: { fs: GitFs; dir: string; cache: object },
+  from: string | undefined,
+  to: string,
   paths: readonly string[],
   counted: boolean,
-): (from: string | undefined, to: string) => Promise<FileStat[]> {
-  // One for all commits: isomorphic-git would read the index of a pack anew for each object.
-  const repo = { fs: new FileSystem(fs) as unknown as GitFs, dir, cache: {} };
+): Promise<FileStat[]> {
+  // Wrapped once: isomorphic-git would do it for every object.
+  const repo = { fs: new FileSystem(fs) as unknown as GitFs, dir, cache };
   const under = paths.map(pathOf);
   const takes = (file: string): boolean =>
     under.length === 0 ||
@@ -48,17 +50,13 @@ export function changedFiles(
     if (!isBinary(from) && !isBinary(to)) return { lines: countLines(from, to) };
     return old?.oid === now?.oid ? {} : { sizes: [from.length, to.length] };
   };
-  const compare = async (
-    stats: FileStat[],
-    path: string,
-    before?: Leaf,
-    after?: Leaf,
-  ): Promise<void> => {
+  const stats: FileStat[] = [];
+  const compare = async (path: string, before?: Leaf, after?: Leaf): Promise<void> => {
     if (before?.oid === after?.oid && before?.mode === after?.mode) return;
     if (before?.type === 'tree' || after?.type === 'tree') {
       const [was, is] = [await list(before), await list(after)];
       for (const name of new Set([...was.keys(), ...is.keys()]))
-        await compare(stats, path === '' ? name : `${path}/${name}`, was.get(name), is.get(name));
+        await compare(path === '' ? name : `${path}/${name}`, was.get(name), is.get(name));
     }
     const [old, now] = [before, after].map((leaf) => (leaf?.type === 'tree' ? undefined : leaf));
     if ((old === undefined && now === undefined) || !takes(path)) return;
@@ -70,10 +68,7 @@ export function changedFiles(
     });
   };
   const root = (at: string): Leaf => ({ mode: '040000', type: 'tree', oid: at });
-  return async (from, to) => {
-    const stats: FileStat[] = [];
-    const before = from === undefined ? undefined : root(await tree(from));
-    await compare(stats, '', before, root(await tree(to)));
-    return stats.sort((a, b) => byBytes(a.filepath, b.filepath));
-  };
+  const before = from === undefined ? undefined : root(await tree(from));
+  await compare('', before, root(await tree(to)));
+  return stats.sort((a, b) => byBytes(a.filepath, b.filepath));
 }

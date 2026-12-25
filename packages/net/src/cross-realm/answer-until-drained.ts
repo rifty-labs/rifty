@@ -1,4 +1,3 @@
-import { openHostBroadcastChannel } from '@riftydev/io';
 import { bridgeHold, connectionClosed, holdLoop } from '../registry.ts';
 import { onRealmDeath } from './realm-life.ts';
 
@@ -86,21 +85,4 @@ export async function answerClient(
     over.abort();
     channel.removeEventListener('message', onMessage);
   }
-}
-
-/**
- * Client side, after an answer: its connection may still be open, a head can go out alone and an
- * upload be unread, and ends with the client's socket.
- */
-export function cancelLate(
-  socket: AbortSignal | undefined,
-  channelName: string,
-  requestId: string,
-): void {
-  const cancel = (): void => {
-    const channel = openHostBroadcastChannel(channelName);
-    channel.postMessage({ type: 'cancel', requestId });
-    channel.close();
-  };
-  socket?.addEventListener('abort', cancel, { once: true });
 }

@@ -1,1 +1,0 @@
-- `crypto.createHash()` and `createHmac()` are `Transform` streams: a guest can `pipe` and `pipeline` into them.

@@ -1,2 +1,0 @@
-- Terminal npm takes `loglevel`: `--silent`/`-s`, `--quiet`/`-q`, `-d`…`-ddd`, `--verbose`, `--loglevel <level>`, `npm_config_loglevel` and the project's `.npmrc`, before or after the subcommand; a script's own `npm` runs at the same level.
-- `npm run <script> <words>`, `npm test <words>`, `start`, `stop` and `restart` give the words to the script without `--` too, as npm does; `--prefix` and `--workspace` after the script name are refused instead of ignored.

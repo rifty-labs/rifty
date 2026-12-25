@@ -1,5 +1,5 @@
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
-import type { createChildProcessBuiltin } from '../builtins/child_process.ts';
+import type { createChildProcessBuiltin, processCommandIo } from '../builtins/child_process.ts';
 import type { KernelWorkers } from '../builtins/kernel-workers.ts';
 import type { Worker, createWorkerThreadsModule } from '../builtins/worker_threads.ts';
 import type zlibModule from '../builtins/zlib.ts';
@@ -13,6 +13,8 @@ interface GroupHooks {
   childProcess?: {
     readonly module: Record<string, unknown>;
     readonly forLoader: typeof createChildProcessBuiltin;
+    /** This process as a sh file's (ADR-0618). */
+    readonly commandIo: typeof processCommandIo;
   };
   /** A same-realm child holds its parent open for the threads it starts. */
   workerThreads?: {

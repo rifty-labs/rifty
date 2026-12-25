@@ -6,10 +6,9 @@
  */
 import type { NodeCliEvalInvocation, ParityCase } from '../../src/types.ts';
 
-const program = `// The MaxListeners warning is not driven: its text is \`inspect\`'s, and Node's internal inspect
-// reads intrinsics live (\`ctx.seen.includes\`, a symbol getter, …) where rifty's events names
-// the emitter itself (\`emitterName\`, ADR-0580); that path is \`events/inspect-intrinsics-replaced\`'s.
-// Nor is an unhandled non-Error: its text is \`inspect\`'s too (rifty's reads live; declared).
+const program = `// The MaxListeners warning and an unhandled non-Error are not driven: their text is \`inspect\`'s,
+// and Node's own reads intrinsics live (\`ctx.seen.includes\`, a symbol getter, …): that path is
+// \`events/inspect-intrinsics-replaced\`'s.
 // Every own method and accessor of every ECMAScript constructor, its prototype and namespace
 // (enumerated by reflection), and every writable such global, replaced with a throwing one after
 // load; the whole node:events surface then driven, each first lazy access included. Results are

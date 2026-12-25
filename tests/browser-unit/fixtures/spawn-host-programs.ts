@@ -196,6 +196,19 @@ const roles = {
     last.unref();
     last.stdin.end('x', () => say('finish'));
   },
+  // Small writes, all there before the first read: one read has them, as a pipe's does.
+  async joined() {
+    const c = child('counts', { stdio: ['pipe', 'inherit', 'inherit'] });
+    for (let i = 0; i < 100; i++) c.stdin.write('x');
+    c.stdin.write('');
+    setTimeout(() => fs.writeFileSync('sent', 'yes'), 500);
+    await new Promise((resolve) => c.once('close', resolve));
+  },
+  counts() {
+    until(() => read('sent'));
+    const bytes = Buffer.alloc(65536);
+    say('reads ' + [fs.readSync(0, bytes, 0, 3), fs.readSync(0, bytes)]);
+  },
   late() { until(() => read('sent')); say('late ' + fs.readFileSync(0).length); },
   takes() {
     const bytes = Buffer.alloc(65536);

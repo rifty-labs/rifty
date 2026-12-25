@@ -30,14 +30,15 @@ import {
   materializeLayeredDir,
   untouchedLayeredDir,
 } from './describe-tree.ts';
-import type { FsSync } from './fs-sync.ts';
+import type { FsSync, OpenFile } from './fs-sync.ts';
 import { type DirNode, MemoryBackend, type Node } from './memory-backend.ts';
 import { MemoryVfs } from './memory.ts';
+import { OpenNode } from './open-file/node.ts';
 import { normalizeAbsolute } from './path.ts';
 import type { FsStat } from './stat-metadata.ts';
 import { MemoryFsSync } from './sync-mirror.ts';
 import type { VfsDirent } from './types.ts';
-import { VFS_P } from './vfs-nodes.ts';
+import { VFS_P, place } from './vfs-nodes.ts';
 
 export interface EntryTimes {
   readonly mtimeMs: number;
@@ -195,6 +196,14 @@ export class LayeredFsSync implements FsSync {
   }
 
   // ---- FsSync: reads change nothing; a mutating call marks before it reaches the upper ----
+  openFileSync(path: string): OpenFile {
+    // A write by handle passes no path: the directories above the file are looked at all the same.
+    const mark = (node: Node) => {
+      for (let at: Node | undefined = node; at !== undefined; at = at.parent)
+        if (at.kind === 'dir') VFS_P.weakSetAdd(this.#dirty, at);
+    };
+    return new OpenNode(this.#backend.open(this.#self(path)), this.#backend, mark);
+  }
   existsSync(path: string): boolean {
     return this.#upper.existsSync(this.#at(path));
   }
@@ -316,7 +325,7 @@ export class LayeredFsSync implements FsSync {
   describe(visit: (node: DescribedNode, depth: number) => void): void {
     describeLayeredTree(this.#treeState, visit);
   }
-  /** A run boundary: an untouched directory is lazy again, so what was only read is not held. */
+  /** A run boundary, no file open: an untouched directory is lazy again, so what was only read is not held. */
   forgetReads(): void {
     const judged = judgeLayered(this.#treeState);
     const stack = new VFS_P.NullArray<DirNode>();
@@ -378,12 +387,7 @@ export class LayeredFsSync implements FsSync {
         VFS_P.mapHas(parent.children, name)
       )
         return null;
-      VFS_P.mapSet(
-        parent.children,
-        name,
-        L.#nodeOf(r.origin, lower.get(r.origin) as TemplateEntry),
-      );
-      parent.sortedDirents = null;
+      place(parent, name, L.#nodeOf(r.origin, lower.get(r.origin) as TemplateEntry));
     }
     for (let i = 0; i < paths.length; i++) {
       const p = paths[i] as string;

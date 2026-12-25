@@ -1,1 +1,0 @@
-- A `worker_threads` Worker is created, served and ended by the realm that serves its creator (ADR-0647), so it runs while its creator waits in `Atomics.wait`, and ending a process leaves none of a terminal program's thread Workers behind. New on `KernelProcessSpec`: `hostWorker`, `hostControl`.

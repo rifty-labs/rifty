@@ -4,7 +4,6 @@ import { BroadcastChannel } from 'node:worker_threads';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { workerBundle } from './kernel-worker-bundle.ts';
 import { runInRifty } from './run-in-rifty.ts';
-import { buildTsTransform } from './ts-esm-transform.ts';
 
 const require = createRequire(import.meta.url);
 const childProcess = require('node:child_process') as typeof import('node:child_process');
@@ -49,7 +48,7 @@ async function runAcrossEsbuildPing(
   child: ChildProcess,
   patchSetupJs: string,
   patchRestoreJs: string,
-  extra: { readonly kind?: 'cjs' | 'ts-esm'; readonly opfsStore?: true } = {},
+  extra: { readonly opfsStore?: true } = {},
 ): Promise<{ readonly stdout: string; readonly packetsObserved: number }> {
   const stdout = child.stdout;
   if (stdout === null) throw new Error('esbuild service stdout is null');
@@ -74,7 +73,6 @@ async function runAcrossEsbuildPing(
   try {
     const out = await runInRifty(
       {
-        ...(extra.kind === undefined ? {} : { kind: extra.kind }),
         patchesSharedRealm: true,
         drainCapMs: 10_000,
         // Function field carried by ParityCase: disposable Worker must strip it before cloning.
@@ -136,33 +134,6 @@ describe('patchesSharedRealm isolation from host esbuild service (#724)', () => 
     TEST_TIMEOUT_MS,
   );
 
-  it('buildTsTransform does not start an in-realm esbuild --ping service', async () => {
-    const realSpawn = childProcess.spawn;
-    let spawnedService = false;
-    const spawnSpy = vi.spyOn(childProcess, 'spawn').mockImplementation((...args) => {
-      const spawnArgs = Array.isArray(args[1]) ? args[1] : [];
-      if (spawnArgs.some((arg) => String(arg).startsWith('--service='))) {
-        spawnedService = true;
-      }
-      return Reflect.apply(realSpawn, childProcess, args) as ChildProcess;
-    });
-    try {
-      const transform = buildTsTransform();
-      const code = await transform({
-        source: 'export const x: number = 1;',
-        id: '/work/main.ts',
-        loader: 'ts',
-        workspace: '/work',
-      });
-      expect(code).toContain('const x = 1;');
-      expect(spawnedService).toBe(false);
-    } finally {
-      spawnSpy.mockRestore();
-      // Reset if unfixed `transform` started an in-realm service before subsequent tests.
-      if (spawnedService) await esbuild.stop();
-    }
-  });
-
   it(
     'keeps the runner esbuild service decoding pings while %TypedArray%.prototype.subarray is patched',
     async () => {
@@ -210,33 +181,6 @@ describe('patchesSharedRealm isolation from host esbuild service (#724)', () => 
       // Confirm the existing host esbuild service still handles requests after the ping.
       const transformed = await esbuild.transform('const x: number = 1;', { loader: 'ts' });
       expect(transformed.code).toContain('const x = 1;');
-    },
-    TEST_TIMEOUT_MS,
-  );
-
-  it(
-    'does not spawn an in-realm esbuild --ping service for a ts-esm patchesSharedRealm case',
-    async () => {
-      const child = await startRunnerEsbuildService();
-      const result = await runAcrossEsbuildPing(
-        child,
-        `
-          const marker: string = 'typed';
-          const TA = Object.getPrototypeOf(Uint8Array.prototype);
-          const origSubarray = Object.getOwnPropertyDescriptor(TA, 'subarray');
-          Object.defineProperty(TA, 'subarray', {
-            configurable: true,
-            writable: true,
-            value: function () { return this; },
-          });
-          void marker;
-        `,
-        `if (origSubarray) Object.defineProperty(TA, 'subarray', origSubarray);`,
-        { kind: 'ts-esm' },
-      );
-      expect(result.packetsObserved).toBeGreaterThanOrEqual(1);
-      expect(result.stdout).toBe('survived\n');
-      expect(child.exitCode).toBeNull();
     },
     TEST_TIMEOUT_MS,
   );

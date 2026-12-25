@@ -1,0 +1,11 @@
+{
+  "name": "open-file-packages",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "lowdb": "7.0.1",
+    "pino": "10.1.0",
+    "winston": "3.19.0",
+    "write-file-atomic": "7.0.0"
+  }
+}

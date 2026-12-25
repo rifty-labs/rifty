@@ -19,8 +19,15 @@ lasting 700 ms; 3 of 3 each:
 - The same with an ES module evaluation suspended on the timer: ADR-0594 §7 holds the run until it
   resumes, as on `main` (declared: `runtime-js/no-coi-suspended-evaluation-holds`).
 
+2026-12-25 (review of #1566), the same through a job the browser finishes, `crypto.subtle`: run 1, cwd `/a`,
+`process.on('exit', () => { crypto.subtle.digest('SHA-256', new Uint8Array(3e8)).then(() => fs.writeFile('data.txt', 'FROM A', () => {})) })`;
+run 2, cwd `/b`, has its own `data.txt`. Vitest (`runNoCoiProjectCommand`, MemoryFsSync, Node's WebCrypto): `/b/data.txt`
+= `FROM A`. Chromium, no-COI SDK, one run: `B data`, not reproduced; the digest's end against run 2 was not timed, so
+this does not show the browser safe. As read: `exitNodeProcessAfterJobs` waits for the listeners' jobs only, and the
+drop of an ended program's `fs` requests (#1566) sees those made by its end, not one made later.
+
 Open: the CommonJS case above (any native async callback — `AbortSignal.timeout`,
-`Atomics.waitAsync` — outliving its run). Related class:
+`Atomics.waitAsync`, `crypto.subtle` — outliving its run). Related class:
 `no-coi-toolchain-run-builtin-state-leak` (module state shared between runs); a realm per run
 (`distribution/no-coi-node-process-realm`) would end both.
 

@@ -2505,6 +2505,8 @@ describe('package-acquisition authority', () => {
 
     async function scripted(
       scripts: (authority: Authority, execution: PackageInstallExecution) => Promise<unknown>,
+      /** Before them, while the tree is written. */
+      placed: (authority: Authority) => Promise<unknown> = async () => {},
     ) {
       const vfs = await seededVfs();
       const order: string[] = [];
@@ -2519,9 +2521,12 @@ describe('package-acquisition authority', () => {
             await vfs.writeFile(`${root}/package.json`, PACKAGE_JSON);
             await vfs.writeFile(`${root}/node_modules/vite/package.json`, '{}\n');
             if (root === ROOT)
-              await execution.duringScripts(esbuildShadowPlan(), () =>
-                scripts(authority, execution),
-              );
+              await execution.duringInstall(async () => {
+                await placed(authority);
+                await execution.duringScripts(esbuildShadowPlan(), () =>
+                  scripts(authority, execution),
+                );
+              });
             order.push(`${root} ends`);
             return packageInstall(installResult('registry'), PACKAGE_JSON);
           },
@@ -2586,6 +2591,35 @@ describe('package-acquisition authority', () => {
       });
     });
 
+    it('what began while the tree was written ends before what comes after it', async () => {
+      const seen: string[] = [];
+      const later: Promise<unknown>[] = [];
+      const { install, authority } = await scripted(
+        async () => void seen.push('scripts'),
+        async (authority) => {
+          const child = await authority.reserveChildAdmission(ROOT);
+          seen.push('process reserved');
+          later.push(
+            authority.dispatch({
+              type: 'guarded-mutation',
+              staysOutOf: () => true,
+              resolveTransitions: () => [],
+              mutate: async () => void seen.push('write'),
+            }),
+          );
+          setTimeout(() => {
+            seen.push('process started');
+            child.commit();
+          }, 5);
+        },
+      );
+      await install(ROOT);
+      await Promise.all(later);
+      await authority.quiesce();
+      expect(seen.slice(0, 2)).toEqual(['process reserved', 'process started']);
+      expect(seen).toContain('write');
+    });
+
     it('an install one of them started elsewhere runs at once; anybody else’s waits', async () => {
       let waits: Promise<unknown> | undefined;
       const { install, order, authority } = await scripted(async () => {
@@ -2631,6 +2665,62 @@ describe('package-acquisition authority', () => {
       expect(order).toEqual([`${ROOT} starts`, `${ROOT} ends`, 'saved']);
     });
   });
+
+  it.each([
+    ['terminal-install', true],
+    ['ensure', false],
+  ] as const)(
+    'a process started beside %s: at once=%s, over the substitutes of the tree there',
+    async (type, atOnce) => {
+      const vfs = await seededVfs();
+      await writeInstalledTree(vfs);
+      const plans = [esbuildShadowPlan(), EMPTY_SHADOW_PLAN];
+      let beside = async () => {};
+      const authority = createPackageAcquisitionAuthority({
+        stamps: createInstallStampAuthority({ vfs }),
+        adapter: adapterWith({
+          install: (_request, execution) =>
+            execution.duringInstall(async () => {
+              await beside();
+              return {
+                ...packageInstall(installResult('registry'), PACKAGE_JSON),
+                shadowPlan: plans.shift()!,
+              };
+            }),
+        }),
+      });
+      await authority.dispatch({ type: 'terminal-install', project: PROJECT, argv: [] });
+      await authority.quiesce();
+      const bound: (string[] | 'waits')[] = [];
+      const later: Promise<unknown>[] = [];
+      beside = async () => {
+        const child = authority.reserveChildAdmission(ROOT);
+        const found = child.then((lease) => {
+          const paths = lease.snapshot.runtimeBindings.map(({ packagePath }) => packagePath);
+          lease.commit();
+          return paths;
+        });
+        later.push(found);
+        bound.push(
+          await Promise.race([
+            found,
+            new Promise<'waits'>((resolve) => setTimeout(resolve, 10, 'waits')),
+          ]),
+        );
+      };
+      // For an open to install: its package.json changed.
+      const packageJsonText = PACKAGE_JSON.replace('5.4.0', '5.4.1');
+      if (type === 'ensure') await vfs.writeFile(`${ROOT}/package.json`, packageJsonText);
+      await authority.dispatch(
+        type === 'ensure'
+          ? { type, project: PROJECT, packageJsonText }
+          : { type, project: PROJECT, argv: [] },
+      );
+      await Promise.all(later);
+      const before = [`${ROOT}/node_modules/esbuild-wasm`];
+      expect(bound).toEqual([atOnce ? before : 'waits']);
+    },
+  );
 
   it('captures a warm trusted same-project tree before terminal demotion', async () => {
     const vfs = await seededVfs();

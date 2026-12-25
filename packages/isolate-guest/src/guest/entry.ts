@@ -335,7 +335,7 @@ function runToExit(
     };
     const drain = (): void =>
       onSettled(
-        awaitDrain({ capMs: Number.POSITIVE_INFINITY }),
+        awaitDrain(),
         () => {
           if (over) return;
           over = true;

@@ -93,6 +93,7 @@ export class CookedInput {
         case 0x11: // ^Q
           break;
         case 0x03: // ^C
+        case 0x1c: // ^\
           this.take();
           this.#shown = [];
           this.#column = this.#handedColumn;
@@ -100,7 +101,6 @@ export class CookedInput {
           yield { kind: 'signal', key, echo: this.#handOut() };
           break;
         case 0x1a: // ^Z
-        case 0x1c: // ^\
         case 0x13: // ^S
           if (key !== 0x13) this.#showTyped(key);
           if (this.#shown.length > 0) yield { kind: 'echo', bytes: this.#handOut() };

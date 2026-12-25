@@ -1,8 +1,7 @@
 import type { FsSync } from '@riftydev/vfs';
 import { ROLLUP_NATIVE_SHIM } from '../rollup-shim.ts';
-import { esbuildEntry, esbuildInstallMain } from '../twins/esbuild-install.ts';
-
-export { browserTwinLauncher } from '../twins/esbuild-install.ts';
+import { esbuildEntry, esbuildInstallMain, esbuildLauncher } from '../twins/esbuild-install.ts';
+import { hasNativeTsc, typescriptLauncher } from '../twins/typescript.ts';
 
 // Only the trigger paths ship in Node Workers. The owner supplies rules on first use.
 // A type-only manifest may defer the name check to the parent package scope.
@@ -10,8 +9,14 @@ const triggers = /* @__PURE__ */ new Map([
   ['esbuild', ['lib/main.js', 'bin/esbuild']],
   ['rollup', ['dist/native.js']],
   ['lightningcss', ['node/index.js', 'node/index.mjs']],
+  ['typescript', ['lib/tsc.js']],
 ]);
-export const isBrowserTwinPackage = (name: string) => triggers.has(name);
+/** Installed, its twin is prepared before any program. tsc's 14 MB wait for {@link browserTwinLauncher}. */
+export const isBrowserTwinPackage = (name: string) => name !== 'typescript' && triggers.has(name);
+
+/** The package whose twin the program at `path` starts with. */
+export const browserTwinLauncher = (fs: FsSync, path: string) =>
+  esbuildLauncher(fs, path) ?? typescriptLauncher(fs, path);
 
 export function matchesBrowserTwin(path: string, name: string | undefined) {
   for (const [key, paths] of triggers)
@@ -34,6 +39,7 @@ export const browserTwinHooks = {
       return esbuildInstallMain(fs, id, dir);
   },
   accepts(name: string, version: string, path: string, bytes: Uint8Array, fs: FsSync, dir: string) {
+    if (name === 'typescript') return hasNativeTsc(version);
     if (name !== 'esbuild') return true;
     return (
       globalThis.process.env.ESBUILD_BINARY_PATH === undefined &&

@@ -1,6 +1,10 @@
-/** What `--stat`, `--numstat` and `--shortstat` print of changed files. */
+/**
+ * What `--stat`, `--numstat` and `--shortstat` print of changed files. The widths of `--stat` are
+ * fitted to what git prints for names and counts of many lengths at many `--stat=<width>`.
+ */
 
 import { GitUsageError } from './_git-options.ts';
+import { columns } from './_git-text.ts';
 
 export interface ChangedFile {
   readonly filepath: string;
@@ -20,12 +24,6 @@ export interface StatOptions {
   /** Files shown; the last line counts all. Here and above 0 is as if not given. */
   readonly count?: number;
 }
-
-const WIDE =
-  /\p{Emoji_Presentation}|[\u1100-\u115f\u2e80-\u303e\u3041-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{20000}-\u{3fffd}]/u;
-/** Columns of a terminal. */
-const columns = (text: string): number =>
-  [...text].reduce((sum, char) => sum + (/\p{M}/u.test(char) ? 0 : WIDE.test(char) ? 2 : 1), 0);
 
 /** The end of a name in `width` columns, from a `/` where there is one. */
 function shortened(name: string, width: number): string {
@@ -119,6 +117,19 @@ export interface ChangesPlan {
   numstat?: boolean;
   shortstat?: boolean;
   names?: 'only' | 'status';
+  /** `-s`, till one that counts follows. */
+  none?: boolean;
+  /** Both kinds of names. */
+  twoNames?: boolean;
+}
+
+/** After the last option: git goes by them all. */
+export function assertOneKind({ names, none, twoNames }: ChangesPlan): void {
+  if (twoNames || (names && none))
+    throw new GitUsageError(
+      "options '--name-only', '--name-status', '--check', and '-s' cannot be used together",
+      128,
+    );
 }
 
 const STAT_PARTS = {
@@ -157,13 +168,11 @@ export function readChangesOption(
   else if (name === 'shortstat') plan.shortstat = true;
   else {
     const names = name === 'name-only' ? 'only' : 'status';
-    if ((plan.names ?? names) !== names)
-      throw new GitUsageError(
-        "options '--name-only', '--name-status', '--check', and '-s' cannot be used together",
-        128,
-      );
+    plan.twoNames = plan.twoNames || (plan.names ?? names) !== names;
     plan.names = names;
+    return true;
   }
+  plan.none = false;
   return true;
 }
 

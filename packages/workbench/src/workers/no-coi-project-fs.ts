@@ -1,5 +1,11 @@
 import type { FlushOptions, FsSync, PersistFailureReport } from '@riftydev/vfs';
-import { VfsError, dirname, normalizePath } from '@riftydev/vfs/internal';
+import {
+  VfsError,
+  dirname,
+  layeredFile,
+  normalizePath,
+  shownDirectory,
+} from '@riftydev/vfs/internal';
 import { reportHasFailure } from '../glue/install-stamp.ts';
 import type { npmMount } from './npm-image.ts';
 
@@ -68,19 +74,21 @@ export function createNoCoiProjectFs(inner: NoCoiProjectFsInner): NoCoiProjectFs
     return normalized;
   }
 
-  function mutate(apply: () => void, target?: string, from?: string): void {
+  function mutate<T>(apply: () => T, target?: string, from?: string): T {
     const recording = active !== null;
     const prior = applied;
     if (recording) applied = 'unknown';
+    let result: T;
     try {
-      if (image && target !== undefined && target !== from) image.create(target, apply);
-      else apply();
+      if (image && target !== undefined && target !== from) result = image.create(target, apply);
+      else result = apply();
     } catch (error) {
       // A link met before any change: the realm's view retries at its target (ADR-0596).
       if (recording && error instanceof VfsError && error.code === 'ELINK') applied = prior;
       throw error;
     }
     if (recording) applied = 'yes';
+    return result;
   }
 
   function fileTarget(path: string): string {
@@ -96,6 +104,15 @@ export function createNoCoiProjectFs(inner: NoCoiProjectFsInner): NoCoiProjectFs
   }
 
   const fs: NoCoiProjectFs = {
+    openFileSync: (path) =>
+      image?.virtual(absolute(path))
+        ? shownDirectory(fs, absolute(path))
+        : layeredFile(source(path).openFileSync(absolute(path)), {
+            change: (at, _kind, run) => {
+              writable(at);
+              return mutate(run);
+            },
+          }),
     existsSync: (path) => source(path).existsSync(absolute(path)),
     readFileBytesSync: (path) => new Uint8Array(source(path).readFileBytesSync(absolute(path))),
     readFileRangeSync: (path, position, length) =>
@@ -130,11 +147,7 @@ export function createNoCoiProjectFs(inner: NoCoiProjectFsInner): NoCoiProjectFs
     },
     writeFileRangeSync(path, data, position) {
       const target = fileTarget(path);
-      let end = 0;
-      mutate(() => {
-        end = inner.writeFileRangeSync(target, data, position);
-      });
-      return end;
+      return mutate(() => inner.writeFileRangeSync(target, data, position));
     },
     syncFile: (path) => inner.syncFile(absolute(path)),
     mkdirSync(path, options) {

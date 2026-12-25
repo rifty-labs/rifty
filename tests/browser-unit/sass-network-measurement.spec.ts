@@ -3,7 +3,11 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { type Response, expect, test } from '@playwright/test';
+import closure from '../../tools/shadow-registry/src/fixtures/sass-1.100.0-closure.json' with {
+  type: 'json',
+};
 import { bootOwner, closeOwner, execLine, gotoHarness } from './fixtures.ts';
+import { npmOracle } from './fixtures/npm-lock-oracle.ts';
 
 interface RecordedResponse {
   readonly path: string;
@@ -47,6 +51,9 @@ interface SubstitutionArtifact {
     readonly installWallTimeMs: number;
   };
 }
+
+const SASS = 'sass';
+const DEPENDENCIES = { 'sass-embedded': '1.100.0' };
 
 type MeasurementMode = 'capture-after' | 'capture-before' | 'verify';
 
@@ -194,7 +201,7 @@ test(
             '/package.json': '{"name":"sass-network-measurement","private":true,"type":"module"}\n',
             '/noop.mjs': '',
           },
-          dependencies: { 'sass-embedded': '1.100.0' },
+          dependencies: DEPENDENCIES,
           firstMaterialization: { kind: 'install' },
           entryPath: '/noop.mjs',
         },
@@ -261,15 +268,21 @@ test(
       } else {
         expect(measurement.install, install.out).toEqual({ exit: 0, outcome: 'success' });
         expect(responses.some(({ path }) => isTarballFor(path, 'sass'))).toBe(true);
+        const asked = responses.map(({ path }) =>
+          decodeURIComponent(path.split('/npm-registry/')[1]!),
+        );
+        const archives = asked.filter((path) => path.includes('/-/'));
         expect(
-          responses.filter(
-            ({ path }) =>
-              path.includes('/sass-embedded') ||
-              path.includes('sass-embedded-') ||
-              path.includes('@parcel/watcher') ||
-              path.includes('@parcel%2Fwatcher'),
-          ),
-          'shadowed cold install must not acquire the native carrier or omitted watcher',
+          archives.map((path) => path.split('/-/')[0]).sort(),
+          'one archive of the substitute and of each package it needs, none of the replaced package or for it',
+        ).toEqual([SASS, ...closure.packages.map(({ name }) => name)].sort());
+        const { packuments } = await npmOracle(DEPENDENCIES, async (name) => {
+          const response = await fetch(new URL(`/npm-registry/${name}`, page.url()));
+          return await response.json();
+        });
+        expect(
+          asked.filter((path) => !path.includes('/-/') && !packuments.has(path)),
+          'packuments npm 11.21.3 does not read for this project',
         ).toEqual([]);
       }
     } finally {

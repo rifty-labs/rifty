@@ -51,7 +51,7 @@ export function ownProcesses(): ShellProcesses {
 }
 
 /** Linux's default action for these is none. */
-const IGNORED: ReadonlySet<SignalName> = new Set<SignalName>([
+export const IGNORED: ReadonlySet<SignalName> = new Set<SignalName>([
   'SIGCHLD',
   'SIGURG',
   'SIGWINCH',

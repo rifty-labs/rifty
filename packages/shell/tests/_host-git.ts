@@ -26,6 +26,9 @@ import { Shell } from '../src/index.ts';
 
 export const root = mkdtempSync(join(tmpdir(), 'rifty-switch-tree-'));
 export const base = join(root, 'base');
+// HOME of git here. Else it goes on in the background after a commit, and its lock file is gone while a
+// row copies the repository.
+writeFileSync(join(root, '.gitconfig'), '[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n');
 export const ENV = {
   GIT_AUTHOR_NAME: 'T',
   GIT_AUTHOR_EMAIL: 't@example.com',
@@ -160,6 +163,8 @@ export function state(dir: string) {
     head: readFileSync(join(dir, '.git/HEAD'), 'utf8'),
     config: read('config', '--local', '--list'),
     refs: read('for-each-ref', '--format=%(refname) %(objectname) %(upstream)'),
+    // A merge by its parents: rifty's message can name the branch merged into.
+    tip: read('log', '-1', '--format=%T %P'),
     index: read('ls-files', '-s'),
     status: read('status', '--short', '-uall', '--ignored'),
     files,
@@ -167,6 +172,10 @@ export function state(dir: string) {
 }
 
 let serial = 0;
+/** The line of git's own words as one types it: a word with `(` in quotes. */
+export const typed = (line: string): string =>
+  line.replace(/\S*[()]\S*/g, (word) => (/['"]/.test(word) ? word : `'${word}'`));
+
 export async function both(setup: (repo: Repo) => void, args: string, cwd = '') {
   const dir = join(root, `c${serial++}`);
   const [host, back] = [join(dir, 'host'), join(dir, 'back')];
@@ -175,7 +184,7 @@ export async function both(setup: (repo: Repo) => void, args: string, cwd = '') 
   installMemoryFs();
   load(host, '/r');
   const shell = new Shell({ cwd: join('/r', cwd), env: ENV });
-  const res = await shell.run(`git ${args}`);
+  const res = await shell.run(`git ${typed(args)}`);
   const git = native(join(host, cwd), args.split(' '));
   save('/r', back);
   const pair = {

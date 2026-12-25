@@ -1717,7 +1717,7 @@ export function App(props: AppProps) {
               completer={(id, line, cursor) => bound()?.terminal.complete(id, line, cursor) ?? null}
               onCompletionError={(error) => flashError(`Completion failed: ${errorMessage(error)}`)}
               onLink={(uri) => openTerminalLink(uri)}
-              onSignal={(id) => void bound()?.terminal.stop(id)}
+              onSignal={(id, signal) => bound()?.terminal.signal(id, signal)}
               onRawInput={(id, data) => void bound()?.terminal.write(id, data)}
               onResize={(id, dims) => void bound()?.terminal.resize(id, dims.cols, dims.rows)}
               onLine={runTerminalLine}

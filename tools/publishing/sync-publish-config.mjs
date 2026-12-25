@@ -102,6 +102,7 @@ const SPEC = {
   },
   '@riftydev/net': {
     dir: 'packages/net',
+    noticesLink: true, // bundles third-party code (Node's lib/_http_*.js): dist/THIRD_PARTY_NOTICES.md
     dropExports: ['./sql.wasm'], // static asset, excluded from tsup entries
     assetExports: { './sql.wasm': './vendor/sql-wasm.wasm' },
     extraFiles: ['vendor'],
@@ -120,9 +121,24 @@ const SPEC = {
     sideEffects: ['./dist/index.js', './dist/worker.js'],
     removeDeps: ['acorn-walk'], // declared but never imported (ADR-0070 D6)
     // Source-only entry for the isolate bundle. Browser zlib imports the same engine directly.
-    dropExports: ['./zlib-engine', './node-crypto.wasm', './zlib.wasm', './node-glob.js'],
+    dropExports: [
+      './zlib-engine',
+      './amaro.wasm',
+      './node-crypto.wasm',
+      './zlib.wasm',
+      './node-glob.js',
+      './vm-engine.js',
+    ],
     // Beside the module that asks for it, in src and in dist (ADR-0640).
     assetExports: {
+      './amaro.wasm': {
+        dev: './src/typescript/generated/amaro.wasm',
+        published: './dist/amaro.wasm',
+      },
+      './vm-engine.js': {
+        dev: './src/builtins/vm/generated/vm-engine.js',
+        published: './dist/vm-engine.js',
+      },
       './node-crypto.wasm': {
         dev: './src/node-crypto/generated/node-crypto.wasm',
         published: './dist/node-crypto.wasm',

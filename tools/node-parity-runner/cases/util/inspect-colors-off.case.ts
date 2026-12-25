@@ -12,6 +12,8 @@ const c: ParityCase = {
     show('depth0', util.inspect({ a: { b: 1 }, l: [[1]] }, { depth: 0 }));
     show('getters', util.inspect({ get n() { return null; }, get v() { return 2; } }, { getters: true }));
   `,
+  // JS cannot read a promise's state (compat process.md `util.inspect`).
+  nodeDeclared: (stdout) => stdout.replaceAll('<pending>', '<state unknown>'),
 };
 
 export default c;

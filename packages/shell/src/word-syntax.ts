@@ -17,7 +17,7 @@ const LINE_GAPS: Readonly<Record<string, readonly [feature: string, hint: string
   ],
   builtin: [
     'builtin',
-    'this shell builtin (exec, trap, alias, declare, …) is not implemented yet — use a node script',
+    'this shell builtin (trap, alias, declare, …) is not implemented yet — use a node script',
   ],
   option: ['builtin-option', 'this use of a shell builtin is not implemented yet'],
   disown: ['builtin', 'leave it out — a job started with & already outlives its line'],
@@ -38,6 +38,7 @@ const LINE_GAPS: Readonly<Record<string, readonly [feature: string, hint: string
 };
 
 export class ScriptSyntaxError extends SyntaxError {
+  /** `line`: where it stands; where a dash stopped reading. */
   constructor(
     message: string,
     readonly line: number,
@@ -56,12 +57,12 @@ export interface Heredoc {
   readonly strip: boolean;
 }
 
+const QUOTED = 'Unterminated quoted string';
 const boundary = /[ \t\n;|&<>()]/u;
 // For `lexeme`: each start of a match is one too.
 const BARE_NAME = /^(?:[a-zA-Z_]\w*|[0-9@?#*!$-])$/u;
 const NAME = /^(?:[a-zA-Z_]\w*|\d+|[@*#?$!-])$/u;
 const OPERATOR = /^(?::?[-=?+]|##?|%%?|:|\/\/?|\^\^?|,,?|[@~])$/u;
-const FILE_NAME = /^(?:[a-zA-Z_]\w*|0|[1-9]\d{0,8}|[@?#*])$/u;
 
 /** What is read as one text: a here-document's body, `$((…))`, or the operand of `${x…}`. */
 interface Inside {
@@ -85,9 +86,10 @@ export abstract class WordSyntax {
   protected heredocs: Heredoc[] = [];
   constructor(
     protected readonly source: string,
+    /** The file it is of: a refusal names it; else ''. */
     protected readonly path: string,
     protected depth: number,
-    protected readonly dialect: Dialect = 'file',
+    protected readonly dialect: Dialect,
     protected readonly background = true,
     /** The line of the whole text that `source` starts on. */
     private readonly first = 1,
@@ -101,22 +103,19 @@ export abstract class WordSyntax {
   protected line(at: number): number {
     return this.first - 1 + this.source.slice(0, at).split('\n').length;
   }
-  protected location(at: number): string {
-    return `${this.path}:${this.line(at)}`;
-  }
-  protected syntax(why: string, at: number): never {
-    throw new ScriptSyntaxError(`shell.script.syntax: ${this.location(at)}: ${why}`, this.line(at));
-  }
-  protected unterminated(why: string, closing: string, at: number): never {
-    if (this.dialect === 'file') this.syntax(why, at);
+  /** `dash`: its words for it; `at`: what bash says the line of. */
+  protected unterminated(dash: string, closing: string, at: number): never {
+    if (this.dialect === 'sh') this.syntax(dash);
     throw new UnfinishedInput(
       `shell: unexpected EOF while looking for matching \`${closing}'`,
       this.line(at),
     );
   }
+  /** As dash says it. */
+  protected syntax(why: string): never {
+    throw new ScriptSyntaxError(`Syntax error: ${why}`, this.line(this.i));
+  }
   protected gap(name: string, what: string, at: number): never {
-    if (this.dialect === 'file')
-      throw new NotImplementedError(`shell.script.${name}`, `${this.location(at)}: ${what}`);
     const [feature, hint] = LINE_GAPS[name]!;
     const where = this.path === '' ? '' : `${this.path}: line ${this.line(at)}: `;
     throw new NotImplementedError(`shell.${feature}`, `${where}\`${what}\`: ${hint}`);
@@ -189,7 +188,7 @@ export abstract class WordSyntax {
         } else if (parts.length === quotedStart) literal('', true);
       } else if (c === "'" && (!double || (sums && !inner && this.dialect === 'bash'))) {
         const end = this.source.indexOf("'", this.i);
-        if (end < 0) this.unterminated('unterminated single quote', "'", start);
+        if (end < 0) this.unterminated(QUOTED, "'", start);
         // No quote to an expression, but bash looks for its end past them.
         literal(double ? this.source.slice(start, end + 1) : this.source.slice(this.i, end), true);
         this.i = end + 1;
@@ -208,7 +207,7 @@ export abstract class WordSyntax {
           this.i++;
         }
       } else if (c === '`') {
-        const body = this.backticks(start, double && !plain);
+        const body = this.backticks(double && !plain);
         parts.push({ kind: 'substitution', quoted: double, body });
       } else if (c === '$' && this.char === '(') {
         this.i++;
@@ -234,17 +233,16 @@ export abstract class WordSyntax {
         literal(c, double);
       }
     }
-    if (inner) this.unterminated('unterminated double quote', '"', opening);
-    if (hidden >= 0) this.unterminated('unterminated single quote', "'", hidden);
+    if (inner) this.unterminated(QUOTED, '"', opening);
+    if (hidden >= 0) this.unterminated(QUOTED, "'", hidden);
     return { at, raw: raw + this.source.slice(from, this.i), parts };
   }
 
   /** At the second `(` of `((`: the expression, past its `))`. bash: `undefined`, nothing read, when they are commands' own. */
   protected arithmetic(start: number): Word | undefined {
-    if (this.dialect === 'file') this.gap('arithmetic', '$((', start);
     const from = this.i++;
     const expression = this.word({ kind: 'arithmetic', quoted: true, stops: ')' });
-    if (!this.char) this.unterminated('missing ))', ')', start);
+    if (!this.char) this.unterminated("Missing '))'", ')', start);
     this.i++;
     // `((a)\⏎)` that starts a command is two subshells.
     if (this.source[start] === '$') this.continuations();
@@ -252,12 +250,8 @@ export abstract class WordSyntax {
       this.i++;
       return this.noElement(expression, start);
     }
-    if (this.dialect !== 'bash')
-      throw new (this.source[this.i] ? ScriptSyntaxError : UnfinishedInput)(
-        "shell: syntax error: Missing '))'",
-        this.line(this.i),
-      );
-    if (!this.char) this.unterminated('missing ))', ')', start);
+    if (this.dialect === 'sh') this.syntax("Missing '))'");
+    if (!this.char) this.unterminated("Missing '))'", ')', start);
     this.i = from;
     return undefined;
   }
@@ -275,9 +269,7 @@ export abstract class WordSyntax {
     if (this.char === '{') {
       this.i++;
       this.continuations();
-      return this.dialect === 'file'
-        ? { kind: 'parameter', name: this.fileName(start), quoted }
-        : this.braced(start, quoted);
+      return this.braced(start, quoted);
     }
     const name = this.lexeme(BARE_NAME);
     if (!name) return;
@@ -286,23 +278,9 @@ export abstract class WordSyntax {
     return { kind: 'parameter', name, quoted, bare };
   }
 
-  /** A sh file's `${NAME}`. */
-  private fileName(start: number): string {
-    const end = this.source.indexOf('}', this.i);
-    if (end < 0) this.unterminated('missing }', '}', start);
-    const name = this.source.slice(this.i, end).replaceAll('\\\n', '');
-    this.i = end + 1;
-    const what = this.source.slice(start, this.i);
-    if (!FILE_NAME.test(name)) this.gap('parameter', what, start);
-    this.special(name, what, start);
-    return name;
-  }
-
-  /** Special parameters without a value here; a sh file's `$*` too. */
+  /** Special parameters without a value here. */
   private special(name: string, what: string, at: number): void {
-    const file = this.dialect === 'file';
-    if (/^[$-]$/u.test(name) || (/^[!*]$/u.test(name) && file))
-      this.gap(file ? 'parameter' : 'special', what, at);
+    if (/^[$-]$/u.test(name)) this.gap('special', what, at);
   }
 
   /** `${` is read. */
@@ -346,7 +324,7 @@ export abstract class WordSyntax {
     return first;
   }
   private close(start: number): void {
-    if (this.char !== '}') this.unterminated('missing }', '}', start);
+    if (this.char !== '}') this.unterminated("Missing '}'", '}', start);
     this.i++;
   }
   private lacks(start: number, name: 'parameter' | 'array'): never {
@@ -413,7 +391,8 @@ export abstract class WordSyntax {
     } as const;
   }
 
-  private backticks(start: number, double: boolean): Program {
+  private backticks(double: boolean): Program {
+    const start = this.i - 1;
     let body = '';
     while (this.char) {
       const c = this.source[this.i++]!;
@@ -426,6 +405,6 @@ export abstract class WordSyntax {
         this.i++;
       } else body += c;
     }
-    this.unterminated('unterminated backtick', '`', start);
+    this.unterminated('EOF in backquote substitution', '`', start);
   }
 }

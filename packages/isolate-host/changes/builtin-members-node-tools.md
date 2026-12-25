@@ -1,1 +1,0 @@
-- `runCode`: `process.argv` is `[process.execPath]`, as `node -e` without arguments (was `['rifty', 'repl']`), so `util.parseArgs()` reads no argument.

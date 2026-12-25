@@ -3,8 +3,8 @@ area: distribution
 status: draft
 title: Settle the remaining no-COI in-process terminals as Node exits, not realm replacement or crash
 created: 2026-09-11
-why: A no-COI command or runBin whose guest ends by a no-listener throw, an eval fatal, or an exit while a non-timer handle is live reports failed/crash with the realm replaced, where real Node prints and exits with a status
-user_story: As an embedder running agent commands, I want `node -e "Promise.reject(…)"`, a no-listener timer throw, or `process.exit(n)` beside a listening server to report Node's status with known effects, but today the realm is replaced (or the toolchain Worker crashes) and the status is lost.
+why: A no-COI command or runBin whose guest ends by a no-listener throw or an eval fatal reports failed/crash with the realm replaced, where real Node prints and exits with a status
+user_story: As an embedder running agent commands, I want `node -e "Promise.reject(…)"` or a no-listener timer throw to report Node's status with known effects, but today the realm is replaced (or the toolchain Worker crashes) and the status is lost.
 sources: [docs/adr/runtime-js/0445-dispatch-node-process-lifecycle-events-before-terminal-handling.md, docs/adr/distribution/0418-no-coi-project-files-and-invocation-commands.md, docs/adr/distribution/0423-keep-no-coi-invocation-settlement-generic.md, docs/adr/runtime-js/0445-dispatch-node-process-lifecycle-events-before-terminal-handling.md]
 code: [packages/workbench/src/workers/no-coi-project-command.ts, packages/workbench/src/workers/no-coi-toolchain-worker.ts, packages/runtime-js/src/internal/event-loop-keepalive.ts]
 ---
@@ -29,7 +29,7 @@ rejection 1, natural `exitCode`, on both hosts.
 Still not Node's status (probe 2026-09-25, `sandbox.project().run` / `runBin`),
 all loud:
 
-- No-listener uncaught throw (`setTimeout(() => { throw … })`; a file, `-e`, a program on stdin, ES module source alike): ADR-0445 rule
+- No-listener uncaught throw (`setTimeout(() => { throw … })`, or a microtask an `'exit'` listener queued; a file, `-e`, a program on stdin, ES module source alike): ADR-0445 rule
   3 keeps the realm's default report, so the toolchain Worker crashes —
   command `failed`, `Worker crashed: Uncaught Error: …`, replaced; runBin
   rejects. Node: stderr + 1. Measured 2026-11-23 on PR #421's tree (same as
@@ -49,9 +49,9 @@ all loud:
 - `node -e` (and, since 2026-12-23, a script on stdin: `echo … | node`) fatal rejection or throw: the eval lifecycle rejects the drain
   with its projected error (not an exit signal) → `failed`, empty stderr,
   replaced. Node: stderr + 1.
-- A terminal while a non-timer handle is live (listening port, pending
-  import/fetch, tracked CLI promise): the command replaces the realm →
-  `failed`, error `process.exit(n)`. Node: status n.
+- A terminal while an import, a fetch or a request is open: status n and the files, as Node,
+  since 2026-12-24; the realm is replaced after the command, and a second `node` in the same line
+  throws `no-coi.nodeAfterLiveExit`.
 
 Re-observed 2026-11-25 (main dfad6553e, `tests/no-coi/zlib-scenario.spec.ts`, the node:zlib
 goal's carrier; in each step Node v24.16.0 runs green, and an uncaught throw in Node — sync or
@@ -110,10 +110,14 @@ reset point must keep the exited guest's callbacks from running.
   its existing `terminateUnhandled`.
 - Live handles: a host-owned retirement of ports/imports/fetches, or a
   terminal-aware result (`exited`, status, `requiresTermination`) that keeps
-  the status while replacing the realm; runBin needs the same.
-- When runBin's live-handle gap closes, move the `late createRequire` runBin
-  carrier in `tests/no-coi/no-coi-dev-hmr.spec.ts`: it rides a server the rival
-  leaves listening after runBin returns.
+  the status while replacing the realm. A runBin that exits has it: its ports
+  close, an open bind or request retires the realm. One that rejects keeps the
+  realm for its unsaved files. Seen 2026-12-25: a bin that throws with a request
+  open holds the next `project.run` until a Stop (main: a left port too), and
+  `process.exit(40)` in that response's `'close'` is the next bin's status.
+- A child's uncaught error goes to its parent by two ways, the browser's report through the owner and its
+  own exit frame. When the first wins, a throw in a job of an `'exit'` listener that set
+  `process.exitCode = 4` ends the child with 1 (Node v24.16.0: 4), with the browser's text on stderr.
 
 ## Reversibility
 

@@ -5,6 +5,7 @@ import {
   LostHistoryError,
   LostTipError,
   type StashEntry,
+  configBoolean,
   type makeGit,
 } from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
@@ -13,36 +14,48 @@ import { type PathspecMapper, renderCheckoutOrFatal } from './_git-checkout.ts';
 import { dateFormatter } from './_git-date.ts';
 import { isNotFound } from './_git-errors.ts';
 import { GitUsageError } from './_git-options.ts';
-import { type Pretty, type PrettyOptions, type Shown, namesOf, prettyOf } from './_git-pretty.ts';
-import { quotePath } from './_git-quote.ts';
+import {
+  NAMED,
+  type Pretty,
+  type PrettyOptions,
+  type Shown,
+  namesOf,
+  prettyOf,
+} from './_git-pretty.ts';
+import { quotePath, quotesHigh } from './_git-quote.ts';
 import { splitRevisions } from './_git-revision.ts';
-import { type ChangesPlan, changesText, readChangesOption } from './_git-stat.ts';
+import { type ChangesPlan, assertOneKind, changesText, readChangesOption } from './_git-stat.ts';
 import { hasGlobMeta } from './_glob.ts';
 
 type Git = ReturnType<typeof makeGit>;
 
 /** Options `git log` has and rifty lacks; the rest it does not know. */
 const LACKING = new Set(
-  `after all-match anchored ancestry-path author author-date-order basic-regexp before binary bisect
+  `after all-match alternate-refs anchored ancestry-path author author-date-order basic-regexp before binary bisect
   boundary break-rewrites cc check cherry cherry-mark cherry-pick children clear-decorations
-  color-moved color-words combined-all-paths committer compact-summary cumulative date-order
-  decorate-refs decorate-refs-exclude dense diff-algorithm diff-filter diff-merges dirstat do-walk
-  dst-prefix encoding exclude expand-tabs extended-regexp ext-diff find-copies find-copies-harder
-  find-object find-renames fixed-strings follow full-history full-index function-context glob graph
-  grep grep-reflog histogram ignore-all-space ignore-blank-lines ignore-cr-at-eol ignore-matching-lines
-  ignore-missing ignore-space-at-eol ignore-space-change ignore-submodules indent-heuristic
-  invert-grep irreversible-delete left-only left-right line-prefix log-size mailmap max-age
-  max-parents min-age min-parents minimal   no-expand-tabs no-indent-heuristic
-  no-mailmap no-prefix no-renames no-use-mailmap no-walk notes  objects output parents patch
-  patch-with-raw patch-with-stat patience perl-regexp pickaxe-all pickaxe-regex raw reflog
+  color-moved color-moved-ws color-words combined-all-paths committer compact-summary cumulative date-order
+  decorate-refs decorate-refs-exclude default-prefix dense diff-algorithm diff-filter diff-merges dirstat dirstat-by-file do-walk
+  dst-prefix encoding exclude exclude-first-parent-only exclude-hidden exit-code expand-tabs extended-regexp ext-diff find-copies find-copies-harder
+  find-object find-renames fixed-strings follow full-diff full-history full-index function-context glob graph
+  grep grep-reflog help histogram ignore-all-space ignore-blank-lines ignore-cr-at-eol ignore-matching-lines
+  ignore-missing ignore-space-at-eol ignore-space-change ignore-submodules indent-heuristic indexed-objects
+  inter-hunk-context invert-grep irreversible-delete ita-invisible-in-index left-only left-right line-prefix log-size mailmap max-age
+  max-depth max-parents merge min-age min-parents minimal no-expand-tabs no-indent-heuristic
+  no-max-parents no-min-parents no-prefix no-walk notes objects output output-indicator-context output-indicator-new output-indicator-old parents patch
+  patch-with-raw patch-with-stat patience perl-regexp pickaxe-all pickaxe-regex quiet raw reflog
   regexp-ignore-case relative remerge-diff remove-empty rename-empty right-only 
-  show-linear-break show-notes show-pulls show-signature simplify-by-decoration simplify-merges
-  since since-as-filter skip-to rotate-to source sparse src-prefix  stdin submodule summary text
+  show-linear-break show-notes show-notes-by-default show-pulls show-signature simplify-by-decoration simplify-merges single-worktree
+  since since-as-filter skip-to rotate-to source sparse src-prefix standard-notes 
+  stdin submodule summary text
   textconv topo-order unified until use-mailmap walk-reflogs word-diff word-diff-regex
-  p u U a b w W M C B D l S G O R L g i E F P c m r t`.split(/\s+/),
+  ws-error-highlight   p u U a b w W M C B D l S G O R L g i E F P I X c h m q r t v`.split(/\s+/),
 );
 /** They ask for what rifty does anyway. */
-const NOTHING = ['no-color', 'color=never', 'color=auto', 'no-notes', 'no-graph'];
+const NOTHING = new Set(
+  `color=auto color=never no-color no-color-moved no-diff-merges no-ext-diff no-follow no-graph
+  no-mailmap no-notes no-relative no-rename-empty no-renames no-show-signature no-source
+  no-standard-notes no-textconv no-use-mailmap`.split(/\s+/),
+);
 
 export interface LogPlan extends Pick<LogOptions, 'firstParent' | 'merges' | 'skip'> {
   /** Below zero: all. */
@@ -52,21 +65,28 @@ export interface LogPlan extends Pick<LogOptions, 'firstParent' | 'merges' | 'sk
   listed?: boolean;
   style: string;
   date?: string;
-  abbrev?: number;
+  /** Of the repository, if `auto`. */
+  abbrev?: number | 'auto';
   abbrevCommit?: boolean;
   decorate?: string;
   reverse?: boolean;
   z?: boolean;
-  /** `--all` and the like, and revisions, in their order. */
+  /** `--all` and the like, `--not`, and revisions, in their order. */
   words: string[];
   readonly dashed: boolean;
   readonly files: readonly string[];
 }
 
 const integer = (value: string): number => {
-  if (!/^-?\d+$/.test(value)) throw new GitUsageError(`'${value}': not an integer`, 128);
+  if (!/^\s*[-+]?\d+$/.test(value)) throw new GitUsageError(`'${value}': not an integer`, 128);
   return Number(value);
 };
+
+/** Any text is a number here: what it begins with, else 0. Below zero is all of them. */
+function digitsOf(value: string): number {
+  const digits = Number.parseInt(value, 10) || 0;
+  return digits < 0 ? 40 : Math.min(40, Math.max(4, digits));
+}
 
 export function parseLog(args: readonly string[], style: string): LogPlan {
   const dash = args.indexOf('--');
@@ -118,7 +138,7 @@ export function parseLog(args: readonly string[], style: string): LogPlan {
     else if (arg === '--no-abbrev-commit') plan.abbrevCommit = false;
     else if (arg === '--no-abbrev') plan.abbrev = 40;
     else if (long && name === 'abbrev')
-      plan.abbrev = value === undefined ? 7 : Math.min(40, Math.max(4, integer(value)));
+      plan.abbrev = value === undefined ? 'auto' : digitsOf(value);
     else if (arg === '--decorate') plan.decorate = 'short';
     else if (arg === '--no-decorate') plan.decorate = 'no';
     else if (long && name === 'decorate') plan.decorate = value;
@@ -129,21 +149,43 @@ export function parseLog(args: readonly string[], style: string): LogPlan {
     else if (long && readChangesOption(plan.changes, name, value, () => rest.shift()))
       plan.listed = true;
     else if (arg === '-s' || arg === '--no-patch') {
-      plan.changes = {};
+      plan.changes = { none: true };
       plan.listed = false;
     } else if (arg === '--reverse') plan.reverse = !plan.reverse;
     else if (arg === '--merges') plan.merges = true;
     else if (arg === '--no-merges') plan.merges = false;
     else if (arg === '--first-parent') plan.firstParent = true;
-    else if (/^--(all|branches|tags|remotes)$/.test(arg)) plan.words.push(arg);
+    else if (/^--(all|branches|tags|remotes|not)$/.test(arg)) plan.words.push(arg);
     else if (/^--(branches|tags|remotes)=/.test(arg))
       throw new NotImplementedError(`git.log.${name}=<pattern>`);
-    else if (NOTHING.includes(arg.replace(/^--?/, ''))) continue;
+    else if (NOTHING.has(arg.replace(/^--?/, ''))) continue;
     else if (LACKING.has(long ? name : (name[0] as string)) || name === 'color')
       throw new NotImplementedError(`git.log.${long ? name : name[0]}`);
     else throw new GitUsageError(`unrecognized argument: ${arg}`, 128);
   }
+  assertOneKind(plan.changes);
   return plan;
+}
+
+/** A name of `pretty.<name>` may stand for another one; git's own names stand for themselves. */
+async function styleOf(
+  config: (key: string) => Promise<string | undefined>,
+  typed: string,
+): Promise<string> {
+  const seen = new Set<string>();
+  let style = typed;
+  while (/^[\w-]+$/.test(style) && !NAMED.includes(style)) {
+    if (seen.has(style))
+      throw new GitUsageError(
+        `invalid --pretty format: '${typed}' references an alias which points to itself`,
+        128,
+      );
+    seen.add(style);
+    const meant = await config(`pretty.${style}`);
+    if (meant === undefined) return style;
+    style = meant;
+  }
+  return style;
 }
 
 /** `log.date` and the like stand where no option does. */
@@ -162,17 +204,32 @@ export async function prettyFor(g: Git, plan: LogPlan, ctx: CommandContext): Pro
         : undefined;
   if (decorate === undefined && !off.test(wanted))
     throw new GitUsageError(`invalid --decorate option: ${wanted}`, 128);
-  const alias = /^[\w-]+$/.test(plan.style) ? await config(`pretty.${plan.style}`) : undefined;
-  const style = alias ?? plan.style;
+  const style = await styleOf(config, plan.style);
   const named = decorate !== undefined || /%[-+ ]?[dD]/.test(style);
   const [refs, head, branch] = named
     ? [await g.refs(), await g.resolveRevision('HEAD').catch(absent), await g.currentBranch()]
     : [[]];
-  const date = plan.date ?? (await config('log.date'));
+  const shorten = await g.shortIds();
+  const abbreviated = (await g.getConfig('log.abbrevCommit', 'true')) ?? 'false';
+  const short = configBoolean(abbreviated);
+  if (short === undefined)
+    throw new GitUsageError(
+      `bad boolean config value '${abbreviated}' for 'log.abbrevcommit'`,
+      128,
+    );
+  const configuredDate = await config('log.date');
+  if (plan.date !== undefined) dateFormatter(plan.date);
+  try {
+    dateFormatter(configuredDate ?? 'default');
+  } catch (error) {
+    // One rifty lacks matters only where a date is shown.
+    if (!(error instanceof NotImplementedError)) throw error;
+  }
   const options: PrettyOptions = {
-    ...(date === undefined ? {} : { date }),
-    abbrev: plan.abbrev ?? 7,
-    abbrevCommit: plan.abbrevCommit ?? (await config('log.abbrevCommit')) === 'true',
+    date: plan.date,
+    configuredDate,
+    short: (oid) => shorten(oid, plan.abbrev === 'auto' ? undefined : plan.abbrev),
+    abbrevCommit: plan.abbrevCommit ?? short,
     ...(decorate === undefined ? {} : { decorate }),
     names: namesOf(refs, head, branch),
     z: plan.z ?? false,
@@ -205,26 +262,42 @@ export async function writeEntries(
   }
 }
 
+/** What a revision names after `--not`. */
+function turned(word: string): string[] {
+  if (word.startsWith('^')) return [word.slice(1)];
+  if (word.includes('...')) throw new NotImplementedError('git.log.not', `--not ${word}`);
+  const [left, right] = word.split('..');
+  return right === undefined ? [`^${left}`] : [left || 'HEAD', `^${right || 'HEAD'}`];
+}
+
 /** The commits `--all` and the like stand for, in place. */
 async function tipsOf(g: Git, words: readonly string[]): Promise<string[]> {
   const tips: string[] = [];
+  let not = false;
+  const add = (...revisions: string[]): void => {
+    tips.push(...(not ? revisions.flatMap(turned) : revisions));
+  };
   for (const word of words) {
+    if (word === '--not') {
+      not = !not;
+      continue;
+    }
     const under = {
       '--branches': 'refs/heads/',
       '--tags': 'refs/tags/',
       '--remotes': 'refs/remotes/',
     }[word];
     if (word !== '--all' && under === undefined) {
-      tips.push(word);
+      add(word);
       continue;
     }
     for (const { ref, commit, lost } of await g.refs()) {
       if (!ref.startsWith(under ?? 'refs/')) continue;
       if (lost) throw new LostTipError(ref.slice(under?.length ?? 0));
-      if (commit !== undefined) tips.push(commit);
+      if (commit !== undefined) add(commit);
     }
     const head = word === '--all' ? await g.resolveRevision('HEAD').catch(absent) : undefined;
-    if (head !== undefined) tips.push(head);
+    if (head !== undefined) add(head);
   }
   return tips;
 }
@@ -246,24 +319,25 @@ export async function doLog(
     const pretty = await prettyFor(g, plan, ctx);
     const kept = words.filter((word) => word.startsWith('--') || revisions.includes(word));
     const ref = await tipsOf(g, kept);
-    if (kept.length === 0 && (await g.resolveRevision('HEAD').catch(absent)) === undefined) {
+    const asked = kept.some((word) => word !== '--not');
+    if (!asked && (await g.resolveRevision('HEAD').catch(absent)) === undefined) {
       const branch = await g.currentBranch();
       throw new GitUsageError(
         `your current branch '${branch ?? 'HEAD'}' does not have any commits yet`,
         128,
       );
     }
-    if (kept.length > 0 && ref.length === 0) return 0;
+    if (asked && ref.length === 0) return 0;
     const mapped = paths.map((file) =>
       // `a/` is a directory only.
       file.endsWith('/') ? `${mapPathspec(file).replace(/\/*$/, '')}/` : mapPathspec(file),
     );
-    const high = (await g.getConfig('core.quotePath')) !== 'false';
-    const changedFiles = g.changedFiles(mapped, plan.changes.names === undefined);
+    const high = await quotesHigh(g);
+    const counted = plan.changes.names === undefined;
     const changes = async ({ oid, parents }: Shown): Promise<string> => {
       // Of a merge git shows none, but for those since its first parent.
       if (!plan.listed || (parents.length > 1 && !firstParent)) return '';
-      const files = await changedFiles(parents[0], oid);
+      const files = await g.changedFiles(parents[0], oid, mapped, counted);
       return changesText(files, plan.changes, (path) => quotePath(path, high), plan.z);
     };
     const entries = await g

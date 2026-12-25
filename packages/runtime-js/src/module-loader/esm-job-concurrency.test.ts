@@ -1,43 +1,15 @@
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
-import type { TransformSourceHook } from './esm-job-types.ts';
 import { createModuleLoader } from './loader.ts';
 
-const ticks = async (count: number): Promise<void> => {
-  for (let i = 0; i < count; i++) await new Promise((resolve) => setTimeout(resolve, 1));
-};
-
-/** A Promise-based transform that finishes each file after its own delay: overlapping graphs. */
-function staggered(delays: Readonly<Record<string, number>>): TransformSourceHook {
-  return async ({ source, id }) => {
-    await ticks(delays[id] ?? 0);
-    return source;
-  };
-}
-
-function loaderWith(files: Record<string, string>, transformSource?: TransformSourceHook) {
+function loaderWith(files: Record<string, string>) {
   const vfs = new MemoryFsSync();
   vfs.loadFixture({ ...files, '/work/package.json': '{"type":"module"}' });
-  return createModuleLoader(vfs, { cwd: '/work', transformSource });
+  return createModuleLoader(vfs, { cwd: '/work' });
 }
 
-/** Resolves once `file` has been transformed: its graph is prepared from here on, no I/O left. */
-function onTransformed(file: string): {
-  seen: Promise<void>;
-  transformSource: TransformSourceHook;
-} {
-  let mark = (): void => {};
-  const seen = new Promise<void>((resolve) => {
-    mark = resolve;
-  });
-  return {
-    seen,
-    transformSource: async ({ source, id }) => {
-      if (id === file) mark();
-      return source;
-    },
-  };
-}
+/** One host task: every promise job of a graph already started has run (the FS is synchronous). */
+const hostTask = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('ESM job concurrency', () => {
   it('merges concurrently imported roots in the same ESM cycle', async () => {
@@ -69,63 +41,22 @@ describe('ESM job concurrency', () => {
     expect(Reflect.get(globalThis, '__concurrentCycleB')).toBe(1);
   });
 
-  // Async preparation lets two root graphs own and evaluate overlapping modules; each module's
-  // job phase is the one evaluation authority (no cross-graph lock).
-  it.each([
-    { b: 0, a: 3 },
-    { b: 3, a: 0 },
-    { b: 1, a: 1 },
-  ])('evaluates a cycle shared by two overlapping graphs once (delays $a/$b)', async (delay) => {
-    const runs: string[] = [];
-    Reflect.set(globalThis, '__overlapRuns', runs);
-    try {
-      const loader = loaderWith(
-        {
-          '/work/a.ts': `
-            globalThis.__overlapRuns.push('a');
-            import { b } from './b.ts';
-            export const a = 'A';
-            export const seenB = () => b;
-          `,
-          '/work/b.ts': `
-            globalThis.__overlapRuns.push('b');
-            import { a } from './a.ts';
-            export const b = 'B';
-            export const seenA = () => a;
-          `,
-        },
-        staggered({ '/work/a.ts': delay.a, '/work/b.ts': delay.b }),
-      );
-      const [a, b] = await Promise.all([
-        loader.import('./a.ts', '/work/entry.mjs'),
-        loader.import('./b.ts', '/work/entry.mjs'),
-      ]);
-      expect([(a.seenB as () => unknown)(), (b.seenA as () => unknown)()]).toEqual(['B', 'A']);
-      expect([...runs].sort()).toEqual(['a', 'b']);
-    } finally {
-      Reflect.deleteProperty(globalThis, '__overlapRuns');
-    }
-  });
-
   it('evaluates a top-level-await dependency of two overlapping graphs once', async () => {
     const runs: string[] = [];
     Reflect.set(globalThis, '__overlapRuns', runs);
     try {
-      const loader = loaderWith(
-        {
-          '/work/ra.ts': "import { s } from './s.ts'; export const v = 'ra' + s;",
-          '/work/rb.ts': "import { s } from './s.ts'; export const v = 'rb' + s;",
-          '/work/s.ts': `
+      const loader = loaderWith({
+        '/work/ra.mjs': "import { s } from './s.mjs'; export const v = 'ra' + s;",
+        '/work/rb.mjs': "import { s } from './s.mjs'; export const v = 'rb' + s;",
+        '/work/s.mjs': `
             globalThis.__overlapRuns.push('s');
             await new Promise((resolve) => setTimeout(resolve, 5));
             export const s = 'S';
           `,
-        },
-        staggered({ '/work/rb.ts': 3 }),
-      );
+      });
       const [ra, rb] = await Promise.all([
-        loader.import('./ra.ts', '/work/entry.mjs'),
-        loader.import('./rb.ts', '/work/entry.mjs'),
+        loader.import('./ra.mjs', '/work/entry.mjs'),
+        loader.import('./rb.mjs', '/work/entry.mjs'),
       ]);
       expect([ra.v, rb.v, runs]).toEqual(['raS', 'rbS', ['s']]);
     } finally {
@@ -145,37 +76,27 @@ describe('ESM job concurrency', () => {
     const sReleased = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const b = onTransformed('/work/b.ts');
     Reflect.set(globalThis, '__orderTrace', trace);
     Reflect.set(globalThis, '__orderStarted', started);
     Reflect.set(globalThis, '__orderRelease', sReleased);
     try {
-      const loader = loaderWith(
-        {
-          '/work/a.ts': "import './s.ts'; globalThis.__orderTrace.push('a');",
-          '/work/b.ts': "import './s.ts'; globalThis.__orderTrace.push('b');",
-          '/work/s.ts': `
+      const loader = loaderWith({
+        '/work/a.mjs': "import './s.mjs'; globalThis.__orderTrace.push('a');",
+        '/work/b.mjs': "import './s.mjs'; globalThis.__orderTrace.push('b');",
+        '/work/s.mjs': `
             globalThis.__orderTrace.push('s0');
             globalThis.__orderStarted();
             await globalThis.__orderRelease;
             globalThis.__orderTrace.push('s1');
           `,
-        },
-        async (input) => {
-          // b's graph reaches s only after a's graph has started it.
-          if (input.id === '/work/b.ts') await sStarted;
-          return b.transformSource(input);
-        },
-      );
-      const both = Promise.all([
-        loader.import('./a.ts', '/work/entry.mjs'),
-        loader.import('./b.ts', '/work/entry.mjs'),
-      ]);
-      await b.seen;
-      // One host task: b's graph is prepared and waits on s (the FS is synchronous).
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      const a = loader.import('./a.mjs', '/work/entry.mjs');
+      await sStarted;
+      // b's graph reaches s only after a's graph has started it, and waits on it.
+      const b = loader.import('./b.mjs', '/work/entry.mjs');
+      await hostTask();
       release();
-      await both;
+      await Promise.all([a, b]);
       expect(trace).toEqual(['s0', 's1', 'a', 'b']);
     } finally {
       Reflect.deleteProperty(globalThis, '__orderTrace');
@@ -201,17 +122,13 @@ describe('ESM job concurrency', () => {
 
   // Node v24.16.0 never settles this graph either: b statically needs the awaiting entry.
   it('keeps a cycle through the awaiting module itself pending, as Node', async () => {
-    const b = onTransformed('/work/b.ts');
-    const loader = loaderWith(
-      {
-        '/work/entry.ts': "import { loadB } from './a.ts'; export const got = await loadB();",
-        '/work/a.ts': "export async function loadB() { return (await import('./b.ts')).fromB; }",
-        '/work/b.ts': "import { got } from './entry.ts'; export const fromB = 'B';",
-      },
-      b.transformSource,
-    );
+    const loader = loaderWith({
+      '/work/entry.mjs': "import { loadB } from './a.mjs'; export const got = await loadB();",
+      '/work/a.mjs': "export async function loadB() { return (await import('./b.mjs')).fromB; }",
+      '/work/b.mjs': "import { got } from './entry.mjs'; export const fromB = 'B';",
+    });
     let settled = 'pending';
-    loader.import('./entry.ts', '/work/main.mjs').then(
+    loader.import('./entry.mjs', '/work/main.mjs').then(
       () => {
         settled = 'fulfilled';
       },
@@ -219,83 +136,51 @@ describe('ESM job concurrency', () => {
         settled = 'rejected';
       },
     );
-    await b.seen;
-    // One host task: every promise job after b's preparation has run (the FS is synchronous).
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await hostTask();
     expect(settled).toBe('pending');
   });
+
   // A module whose own preparation fails is dead for every graph observing it: their imports
   // reject with its error (they waited forever), and a later import prepares it again
   // (ADR-0348 D1), also where the graph that started it was already rolled back.
-  it.each([
-    { bad: 2, rb: 0, s: 5 },
-    { bad: 1, rb: 0, s: 3 },
-    { bad: 3, rb: 1, s: 8 },
-  ])(
-    'retries a module that failed under a rolled-back graph (delays $bad/$rb/$s)',
-    async (delay) => {
-      const vfs = new MemoryFsSync();
-      vfs.loadFixture({
-        '/work/package.json': '{"type":"module"}',
-        '/work/ra.ts': "import './bad.ts'; import './s.ts';",
-        '/work/bad.ts': 'export const = 1;',
-        '/work/rb.ts': "import { s } from './s.ts'; export const rb = 'rb' + s;",
-        '/work/s.ts': "import { x } from './x.ts'; export const s = 's' + x;",
-        '/work/x.ts': 'export const = 2;',
-      });
-      const loader = createModuleLoader(vfs, {
-        cwd: '/work',
-        transformSource: staggered({
-          '/work/bad.ts': delay.bad,
-          '/work/rb.ts': delay.rb,
-          '/work/s.ts': delay.s,
-        }),
-      });
-      const code = (promise: Promise<unknown>) =>
-        promise.then(
-          () => 'ok',
-          (error: { code?: string }) => error.code,
-        );
-      const first = await Promise.all([
-        code(loader.import('./ra.ts', '/work/e.mjs')),
-        code(loader.import('./rb.ts', '/work/e.mjs')),
-      ]);
-      expect(first).toEqual(['SYNTAX_ERROR', 'SYNTAX_ERROR']);
-      vfs.writeFileSync('/work/x.ts', new TextEncoder().encode("export const x = 'x';"));
-      expect((await loader.import('./rb.ts', '/work/e.mjs')).rb).toBe('rbsx');
-      expect((await loader.import('./x.ts', '/work/e.mjs')).x).toBe('x');
-    },
-  );
-  it('fails a graph observing a root whose own preparation fails', async () => {
-    const loader = loaderWith(
-      { '/work/r.ts': 'export const = 1;', '/work/q.ts': "import './r.ts';" },
-      staggered({ '/work/r.ts': 5 }),
-    );
+  it('retries a module that failed under a rolled-back graph', async () => {
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({
+      '/work/package.json': '{"type":"module"}',
+      '/work/ra.mjs': "import './bad.mjs'; import './s.mjs';",
+      '/work/bad.mjs': 'export const = 1;',
+      '/work/rb.mjs': "import { s } from './s.mjs'; export const rb = 'rb' + s;",
+      '/work/s.mjs': "import { x } from './x.mjs'; export const s = 's' + x;",
+      '/work/x.mjs': 'export const = 2;',
+    });
+    const loader = createModuleLoader(vfs, { cwd: '/work' });
     const code = (promise: Promise<unknown>) =>
       promise.then(
         () => 'ok',
         (error: { code?: string }) => error.code,
       );
-    const r = code(loader.import('./r.ts', '/work/e.mjs'));
-    await ticks(1);
-    const q = code(loader.import('./q.ts', '/work/e.mjs'));
-    expect([await r, await q]).toEqual(['SYNTAX_ERROR', 'SYNTAX_ERROR']);
+    const first = await Promise.all([
+      code(loader.import('./ra.mjs', '/work/e.mjs')),
+      code(loader.import('./rb.mjs', '/work/e.mjs')),
+    ]);
+    expect(first).toEqual(['SYNTAX_ERROR', 'SYNTAX_ERROR']);
+    vfs.writeFileSync('/work/x.mjs', new TextEncoder().encode("export const x = 'x';"));
+    expect((await loader.import('./rb.mjs', '/work/e.mjs')).rb).toBe('rbsx');
+    expect((await loader.import('./x.mjs', '/work/e.mjs')).x).toBe('x');
   });
-  it('fails with an earlier failure while a later module is still preparing, as Node', async () => {
-    // Node 24.16.0, a `load` hook never settling b.mjs: `SyntaxError` for a (link stops there).
-    const loader = loaderWith(
-      {
-        '/work/r.ts': "import './a.ts'; import './b.ts';",
-        '/work/a.ts': 'aa aa;',
-        '/work/b.ts': '',
-      },
-      async ({ source, id }) => (id === '/work/b.ts' ? new Promise<string>(() => {}) : source),
-    );
-    const outcome = loader.import('./r.ts', '/work/e.mjs').then(
-      () => 'ok',
-      (error: { code?: string }) => error.code,
-    );
-    // A wait on b never settles: a hang reds by the test timeout.
-    expect(await outcome).toBe('SYNTAX_ERROR');
+
+  it('fails a graph observing a root whose own preparation fails', async () => {
+    const loader = loaderWith({
+      '/work/r.mjs': 'export const = 1;',
+      '/work/q.mjs': "import './r.mjs';",
+    });
+    const code = (promise: Promise<unknown>) =>
+      promise.then(
+        () => 'ok',
+        (error: { code?: string }) => error.code,
+      );
+    const r = code(loader.import('./r.mjs', '/work/e.mjs'));
+    const q = code(loader.import('./q.mjs', '/work/e.mjs'));
+    expect([await r, await q]).toEqual(['SYNTAX_ERROR', 'SYNTAX_ERROR']);
   });
 });

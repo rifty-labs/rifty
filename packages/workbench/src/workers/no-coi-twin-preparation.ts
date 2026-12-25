@@ -1,6 +1,6 @@
 import type { SyncRpcCallerContext, SyncRpcHandler } from '@riftydev/kernel';
 import type { TwinDelivery } from '@riftydev/npm-client/internal';
-import { resolveAsFileOrDir } from '@riftydev/runtime-js/internal';
+import { parseBinLauncherTarget, resolveAsFileOrDir } from '@riftydev/runtime-js/internal';
 import {
   browserTwinLauncher,
   isBrowserTwinPackage,
@@ -141,8 +141,15 @@ export function createTwinPreparation(
         const view = linkView(fs);
         const path = isAbsolute(entry) ? entry : joinPath(cwd, entry);
         const real = view.statReal(path);
-        if (real.stat?.isFile) main = real.path;
-        else {
+        if (real.stat?.isFile) {
+          main = real.path;
+          // The built-in npm's `.bin` file names the program npm's link would lead to.
+          const bin = dirname(main);
+          const target =
+            bin.endsWith('/node_modules/.bin') &&
+            parseBinLauncherTarget(new TextDecoder().decode(view.readFileBytesSync(main)));
+          if (target) main = joinPath(bin, target);
+        } else {
           const resolved = resolveAsFileOrDir(view, new Map(), path);
           if (resolved) main = view.realpathSync(resolved);
         }
