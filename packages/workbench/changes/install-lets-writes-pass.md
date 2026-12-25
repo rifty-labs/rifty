@@ -1,2 +1,2 @@
 - A project’s programs go on while `npm install` runs, as beside npm: files are written, timers fire, servers answer, processes start. While the tree is written only what touches that directory’s `package.json`, `package-lock.json` and `node_modules` waits.
-- `package.json` edited during an install’s download keeps the edit; a project or `node_modules` moved or removed meanwhile ends the install with `ENOENT`, code 1, nothing written.
+- `package.json` edited during an install’s download keeps the edit; a project or `node_modules` moved, removed or replaced by another meanwhile ends the install with `ENOENT`, code 1, nothing written.

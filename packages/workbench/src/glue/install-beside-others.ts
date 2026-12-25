@@ -14,8 +14,11 @@ export async function installBesideOthers(
   execution?: Pick<PackageInstallExecution, 'duringInstall'>,
 ): Promise<InstallResult> {
   const { vfs, cwd, scripts } = options;
-  const places: string[] = [];
-  for (const path of [cwd, `${cwd}/node_modules`]) if (await vfs.exists(path)) places.push(path);
+  /** Which one is there: another made at the same path is somebody else's. */
+  const at = async (path: string) =>
+    (await vfs.exists(path)) ? ((await vfs.stat(path)).metadata?.ino ?? 'unnumbered') : null;
+  const places: [string, unknown][] = [];
+  for (const path of [cwd, `${cwd}/node_modules`]) places.push([path, await at(path)]);
   let save = () => {};
   const work = async (letIn: () => Promise<void>) => {
     try {
@@ -32,8 +35,8 @@ export async function installBesideOthers(
         }),
         beforePlacing: async () => {
           await letIn();
-          for (const path of places)
-            if (!(await vfs.exists(path)))
+          for (const [path, one] of places)
+            if (one !== null && one !== (await at(path)))
               throw Object.assign(
                 new Error(`ENOENT: ${path} was moved or removed during the install`),
                 { code: 'ENOENT' },

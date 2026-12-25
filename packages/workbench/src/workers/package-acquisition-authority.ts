@@ -447,11 +447,11 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
     plan: ShadowSubstitutionPlan,
     work: () => Promise<T>,
   ): Promise<T> {
-    const close = this.#windows.open({ root, plan, passes: besideScripts });
+    const leave = await this.#windows.enter(root, { plan, passes: besideScripts });
     try {
       return await work();
     } finally {
-      await close();
+      await leave();
     }
   }
 
@@ -461,14 +461,13 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
     plan: ShadowSubstitutionPlan,
     work: (beforePlacing: () => Promise<void>) => Promise<T>,
   ): Promise<T> {
-    let close = this.#windows.open({ root, plan, passes: besideDownload });
+    const leave = await this.#windows.enter(root, { plan, passes: besideDownload });
     try {
       return await work(async () => {
-        await close();
-        close = this.#windows.open({ root, plan, passes: besidePlacing(root) });
+        await this.#windows.enter(root, { plan, passes: besidePlacing(root) });
       });
     } finally {
-      await close();
+      await leave();
     }
   }
 
@@ -477,11 +476,11 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
     if (request.type !== 'terminal-install') return work();
     const root = normalizeSchedulingRoot(request.project.root);
     const passes = besideSaving(root);
-    const close = this.#windows.open({ root, plan: EMPTY_SHADOW_PLAN, passes });
+    const leave = await this.#windows.enter(root, { plan: EMPTY_SHADOW_PLAN, passes });
     try {
       return await work();
     } finally {
-      await close();
+      await leave();
     }
   }
 

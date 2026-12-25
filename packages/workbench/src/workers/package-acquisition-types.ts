@@ -173,6 +173,8 @@ export interface GuardedPackageMutationCommand {
   readonly resolveTransitions: () => readonly PackageMutationTransition[];
   /** Whether it touches nothing an install in `root` writes. */
   readonly staysOutOf?: (root: string) => boolean;
+  /** Told, maybe more than once, that a running install keeps it waiting; `preflight` ends that. */
+  readonly waits?: () => void;
   /** Late worktree targets use the same FIFO slot and durable transition boundary. */
   readonly mutate: (
     admit: (transitions: readonly PackageMutationTransition[]) => Promise<void>,

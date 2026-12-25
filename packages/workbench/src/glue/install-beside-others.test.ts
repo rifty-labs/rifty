@@ -10,6 +10,7 @@ import type { PersistFailureReport, VfsMutationIntent } from '@riftydev/vfs';
 import { LinkResolvingVfs, createMemoryFs, linkView } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import { createOwnerVfsAuthorityComposition } from '../workers/owner-vfs-authority.ts';
+import { createWorkbenchProjectVfs } from '../workers/workbench-project-vfs.ts';
 import { installArtifactIdentity } from './install-artifact-identity.ts';
 import { installBesideOthers } from './install-beside-others.ts';
 import { createInstallStampAuthority } from './install-stamp-authority.ts';
@@ -44,23 +45,30 @@ async function app(manifest: object = MANIFEST) {
   const { vfs: store, fsSync } = createMemoryFs();
   const vfs = new LinkResolvingVfs(store, linkView(fsSync));
   const text = (value: unknown) =>
-    new TextEncoder().encode(typeof value === 'string' ? value : JSON.stringify(value));
+    value instanceof Uint8Array
+      ? value
+      : new TextEncoder().encode(typeof value === 'string' ? value : JSON.stringify(value));
   fsSync.mkdirSync(`${ROOT}/src`, { recursive: true });
   fsSync.mkdirSync('/other/node_modules', { recursive: true });
   fsSync.writeFileSync(`${ROOT}/package.json`, text(manifest));
-  const { authority: owner, installStampClaims } = createOwnerVfsAuthorityComposition(fsSync, {
+  const composition = createOwnerVfsAuthorityComposition(fsSync, {
     ownerEpoch: 'owner',
     initialRoots: ['/'],
   });
+  const { authority: owner, installStampClaims, appliedMutations } = composition;
   const stamps = createInstallStampAuthority({ vfs, fsSync: owner, claimIo: installStampClaims });
   const download = stop();
   const placing = stop();
   const saved = stop();
-  const { writeFile } = vfs;
+  // As in the product: the installer writes through the owner, which numbers each change.
+  const own = linkView(owner);
   vfs.writeFile = async (path, data) => {
     if (path === INDEX) await placing.pass();
-    return writeFile.call(vfs, path, data);
+    own.writeFileSync(path, text(data));
   };
+  vfs.mkdir = async (path, options) => own.mkdirSync(path, { ...options });
+  vfs.rm = async (path, options) => own.rmSync(path, { ...options });
+  vfs.chmod = async (path, mode) => own.chmodSync(path, mode);
   const ms = JSON.parse(
     await readFile(new URL('ms-2.0.0.json', registry), 'utf8'),
   ) as VersionManifest;
@@ -103,6 +111,18 @@ async function app(manifest: object = MANIFEST) {
     assertPortablePaths: (paths) => owner.assertPortablePaths(paths),
     activeProject: () => PROJECT,
   });
+  /** What a program's writes, the page's saves and git's reads go through. */
+  const project = () => {
+    const opened = createWorkbenchProjectVfs({
+      ...{ projectRoot: ROOT, publicRoot: '/home/project', authority: owner, appliedMutations },
+      ...{ packageMutations: mutations, durability: 'ephemeral', emit: () => {} },
+      fatal: (error) => {
+        throw error;
+      },
+    });
+    opened.publishSnapshot();
+    return opened;
+  };
   const npm = (line: string, options: { cwd?: string; signal?: AbortSignal } = {}) => {
     const shell = new Shell({ cwd: options.cwd ?? ROOT, fileSystem: fsSync });
     shell.registerCommand(
@@ -117,7 +137,7 @@ async function app(manifest: object = MANIFEST) {
       linkView(owner).writeFileSync(path, text(value)),
     );
   return {
-    ...{ vfs, fsSync, owner, stamps, packages, mutations, npm, write, answer, saving },
+    ...{ vfs, fsSync, owner, stamps, packages, mutations, npm, write, answer, saving, project },
     download,
     placing,
     saved,
@@ -293,6 +313,33 @@ describe('beside an install, while it downloads', () => {
     expect(await run.status()).not.toBe('trusted');
   });
 
+  it.each(['install', 'install ms@2.0.0'])(
+    'npm %s: another project begun at its place is left alone',
+    async (line) => {
+      const run = await app();
+      const install = run.npm(line);
+      await run.download.there;
+      await run.mutations.guardedMutation(
+        [{ kind: 'rename', sourcePath: ROOT, targetPath: '/old' }],
+        async () => run.owner.renameSync(ROOT, '/old'),
+      );
+      await run.mutations.guardedMutation([{ kind: 'mkdir', path: ROOT }], async () =>
+        run.owner.mkdirSync(ROOT, {}),
+      );
+      await run.write(`${ROOT}/package.json`, { name: 'new' });
+      await run.write(`${ROOT}/package-lock.json`, 'mine');
+      run.download.goOn();
+      run.placing.goOn();
+      const result = await install;
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toContain(`ENOENT: ${ROOT} was moved or removed during the install`);
+      await run.packages.quiesce();
+      expect(await run.manifest()).toEqual({ name: 'new' });
+      expect(await run.vfs.readFileText(`${ROOT}/package-lock.json`)).toBe('mine');
+      expect(await run.vfs.exists(`${ROOT}/node_modules`)).toBe(false);
+    },
+  );
+
   it.each(['cancelled', 'refused by the registry'])(
     '%s: the tree is as it was, and what waited goes on',
     async (how) => {
@@ -376,6 +423,65 @@ describe('beside an install, while it writes its tree', () => {
     await installed(install);
     await asked;
   });
+
+  it('the lock is a link the owner cannot follow: what may be its file waits', async () => {
+    const run = await app();
+    const install = run.npm('install');
+    await run.download.there;
+    // As a program sees its own files: the owner has no such path.
+    run.fsSync.symlinkSync('/home/project/src/lock.json', `${ROOT}/package-lock.json`);
+    run.download.goOn();
+    await run.placing.there;
+    const asked = run.write(`${ROOT}/src/lock.json`, 'mine');
+    await waits(asked);
+    run.placing.goOn();
+    await install;
+    await asked;
+    expect(await run.vfs.readFileText(`${ROOT}/src/lock.json`)).toBe('mine');
+  });
+
+  it.each(['a program', 'the page'])(
+    'what %s writes to the tree waits alone: other writes and reads go on',
+    async (whose) => {
+      const run = await app();
+      const project = run.project();
+      const install = run.npm('install');
+      run.download.goOn();
+      await run.placing.there;
+      const path = `${ROOT}/package.json`;
+      const data = new TextEncoder().encode(JSON.stringify({ ...MANIFEST, type: 'module' }));
+      const waited =
+        whose === 'a program'
+          ? Promise.resolve(
+              project.mutationGuard([{ kind: 'write', path }], () =>
+                run.owner.writeFileSync(path, data),
+              ),
+            )
+          : Promise.resolve(
+              project.handleFrame({
+                type: 'rifty:owner-vfs-commit',
+                request: {
+                  ...{ kind: 'write', operationId: 'save', path, data },
+                  expectedVersion: run.owner.versionOf(path),
+                },
+              }),
+            );
+      await waits(waited);
+      // The page is told of what the install has written.
+      await project.publicationBarrier();
+      const own = `${ROOT}/src/a.js`;
+      await project.mutationGuard([{ kind: 'write', path: own }], () =>
+        run.owner.writeFileSync(own, data),
+      );
+      expect(await project.readConsistent(() => run.owner.existsSync(own))).toBe(true);
+      await waits(waited);
+      run.placing.goOn();
+      await installed(install);
+      await waited;
+      expect(await run.manifest()).toMatchObject({ type: 'module' });
+      await project.close();
+    },
+  );
 
   it('cancelled: what waited goes on, and the tree is not taken for whole', async () => {
     const run = await app();

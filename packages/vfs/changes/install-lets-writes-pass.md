@@ -1,1 +1,2 @@
 - Saving a large tree to OPFS no longer holds the thread for its whole encoding, and copies the bytes of a full save once.
+- `VfsStat.metadata`: the entry's number and times, when the store reports them.

@@ -9,7 +9,7 @@ import {
   sealedWorkbenchFixtureUrl,
   writeOwnerFile,
 } from './fixtures.ts';
-import { FILES, holdMs } from './fixtures/beside-install.ts';
+import { FILES, PLACING, holdMs, publishMany } from './fixtures/beside-install.ts';
 import type * as Fixture from './fixtures/sealed-playground-workbench.ts';
 
 for (const whose of ['own', 'terminal'] as const)
@@ -64,3 +64,26 @@ for (const whose of ['own', 'terminal'] as const)
       await closeOwner(page);
     }
   });
+
+test('a write that waits for the tree npm writes does not stop the other programs', async ({
+  page,
+}) => {
+  await publishMany(page);
+  await gotoHarness(page);
+  await bootOwner(page, {
+    workspaceId: 'beside-placing',
+    template: 'hidden-empty',
+    registryOrigin: new URL(registryUpstream({})).origin,
+  });
+  try {
+    for (const [name, text] of Object.entries(PLACING))
+      await writeOwnerFile(page, `/scratch/${name}`, text);
+    const { exit, out } = await execLine(page, 'node app.cjs');
+    expect(out).toBe('the others went on\n');
+    expect(exit).toBe(0);
+    expect((await readOwnerFile(page, '/scratch/node_modules/cache.json')).text).toBe('{}');
+    expect((await readOwnerFile(page, '/scratch/node_modules/many/f11999.js')).ok).toBe(true);
+  } finally {
+    await closeOwner(page);
+  }
+});

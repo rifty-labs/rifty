@@ -56,20 +56,21 @@ export const besideScripts: Passes = (entry) =>
     entry.command.type === 'terminal-install' &&
     inPackageScript(entry.command.context?.env ?? {}));
 
-export interface InstallWindow {
-  readonly root: string;
+interface InstallPhase {
   /** Of the tree the processes started meanwhile find. */
   readonly plan: ShadowSubstitutionPlan;
   readonly passes: Passes;
 }
 
-interface OpenWindow extends InstallWindow {
+interface OpenWindow {
+  readonly root: string;
+  phase: InstallPhase;
   closed: boolean;
   draining: boolean;
   drained: Promise<void> | undefined;
 }
 
-/** The windows open now, the innermost last: a script may start an install in a directory of its own. */
+/** One of each running install, the innermost last: a script may start one in its own directory. */
 export class InstallWindows {
   readonly #open: OpenWindow[] = [];
 
@@ -78,7 +79,12 @@ export class InstallWindows {
     private readonly run: (entry: QueueEntry) => Promise<void>,
   ) {}
 
-  of(root: string): InstallWindow | undefined {
+  /** Now, of the install that runs in `root`. */
+  of(root: string): InstallPhase | undefined {
+    return this.#of(root)?.phase;
+  }
+
+  #of(root: string): OpenWindow | undefined {
     return this.#open.find((window) => window.root === root);
   }
 
@@ -94,25 +100,47 @@ export class InstallWindows {
     return true;
   }
 
-  /** Until the returned function is called; it settles once nothing that passed still runs. */
-  open(options: InstallWindow): () => Promise<void> {
-    const window: OpenWindow = { ...options, closed: false, draining: false, drained: undefined };
+  /** The install in `root` goes over to `phase`, until the returned function is called. Both settle
+   * once nothing that passed before still runs. */
+  async enter(root: string, phase: InstallPhase): Promise<() => Promise<void>> {
+    const own = this.#of(root);
+    if (own) {
+      const before = own.phase;
+      await this.#turn(own, phase);
+      return () => this.#turn(own, before);
+    }
+    const window = { root, phase, closed: false, draining: false, drained: undefined };
     this.#open.push(window);
     this.drain();
     return async () => {
-      if (window.closed) return;
-      window.closed = true;
-      await window.drained;
+      await this.#close(window);
       this.#open.splice(this.#open.indexOf(window), 1);
       // What came in for the script that started this install.
       this.drain();
     };
   }
 
+  async #turn(window: OpenWindow, phase: InstallPhase): Promise<void> {
+    await this.#close(window);
+    window.phase = phase;
+    window.closed = false;
+    this.drain();
+  }
+
+  async #close(window: OpenWindow): Promise<void> {
+    window.closed = true;
+    await window.drained;
+  }
+
   async #drain(window: OpenWindow): Promise<void> {
     while (!window.closed) {
-      const next = this.queue.findIndex(window.passes);
-      if (next < 0) break;
+      const next = this.queue.findIndex(window.phase.passes);
+      if (next < 0) {
+        for (const entry of this.queue)
+          if (entry.kind === 'command' && entry.command.type === 'guarded-mutation')
+            entry.command.waits?.();
+        break;
+      }
       const [entry] = this.queue.splice(next, 1);
       await this.run(entry!);
     }

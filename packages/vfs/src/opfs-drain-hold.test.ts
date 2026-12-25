@@ -101,3 +101,21 @@ it.each(['reportingBarrier', 'settledBarrier', 'afterMutations'] as const)(
     expect(batches.at(-1)).toEqual(['/later']);
   },
 );
+
+it.each(['reportingBarrier', 'settledBarrier', 'afterMutations'] as const)(
+  '%s asked for before a hold, behind a save that runs, does not wait for its end',
+  async (barrier) => {
+    const { scheduler, batches, write, end } = saves();
+    write('/before');
+    await turn();
+    write('/a');
+    const asked = scheduler[barrier](() => write('/b'));
+    const release = scheduler.hold();
+    write('/later');
+    await end();
+    expect(batches).toHaveLength(2);
+    await end();
+    await asked;
+    release();
+  },
+);

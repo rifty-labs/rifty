@@ -2505,6 +2505,8 @@ describe('package-acquisition authority', () => {
 
     async function scripted(
       scripts: (authority: Authority, execution: PackageInstallExecution) => Promise<unknown>,
+      /** Before them, while the tree is written. */
+      placed: (authority: Authority) => Promise<unknown> = async () => {},
     ) {
       const vfs = await seededVfs();
       const order: string[] = [];
@@ -2519,9 +2521,13 @@ describe('package-acquisition authority', () => {
             await vfs.writeFile(`${root}/package.json`, PACKAGE_JSON);
             await vfs.writeFile(`${root}/node_modules/vite/package.json`, '{}\n');
             if (root === ROOT)
-              await execution.duringScripts(esbuildShadowPlan(), () =>
-                scripts(authority, execution),
-              );
+              await execution.duringInstall(async (beforePlacing) => {
+                await beforePlacing();
+                await placed(authority);
+                await execution.duringScripts(esbuildShadowPlan(), () =>
+                  scripts(authority, execution),
+                );
+              });
             order.push(`${root} ends`);
             return packageInstall(installResult('registry'), PACKAGE_JSON);
           },
@@ -2584,6 +2590,35 @@ describe('package-acquisition authority', () => {
       await expect(stamps.check({ root: ROOT, slug: PROJECT.slug })).resolves.toMatchObject({
         status: 'trusted',
       });
+    });
+
+    it('what began while the tree was written ends before what comes after it', async () => {
+      const seen: string[] = [];
+      const later: Promise<unknown>[] = [];
+      const { install, authority } = await scripted(
+        async () => void seen.push('scripts'),
+        async (authority) => {
+          const child = await authority.reserveChildAdmission(ROOT);
+          seen.push('process reserved');
+          later.push(
+            authority.dispatch({
+              type: 'guarded-mutation',
+              staysOutOf: () => true,
+              resolveTransitions: () => [],
+              mutate: async () => void seen.push('write'),
+            }),
+          );
+          setTimeout(() => {
+            seen.push('process started');
+            child.commit();
+          }, 5);
+        },
+      );
+      await install(ROOT);
+      await Promise.all(later);
+      await authority.quiesce();
+      expect(seen.slice(0, 2)).toEqual(['process reserved', 'process started']);
+      expect(seen).toContain('write');
     });
 
     it('an install one of them started elsewhere runs at once; anybody else’s waits', async () => {

@@ -1,3 +1,5 @@
+import type { StatMetadata } from './stat-metadata.ts';
+
 export type VfsErrorCode =
   | 'ENOENT'
   | 'EEXIST'
@@ -31,6 +33,8 @@ export interface VfsStat {
   readonly mtime: number;
   /** Permission bits (`& 0o7777`), when the store reports them (ADR-0596). */
   readonly mode?: number;
+  /** The entry's own number and times, when the store reports them. */
+  readonly metadata?: StatMetadata;
 }
 
 /** A directory entry; a symbolic link is neither file nor directory (`lstat` kind). */

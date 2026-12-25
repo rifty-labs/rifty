@@ -1,5 +1,12 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
 import type { Page } from '@playwright/test';
+import {
+  TAR_TRAILER,
+  buildHeader,
+  concat,
+} from '../../../packages/npm-client/src/_test-fixtures/tar-builder.ts';
 
 /** A server that answers itself, and a file written after each answer; `own`: it installs too.
  * `say`: a dot for each round. */
@@ -63,4 +70,60 @@ export async function holdMs(
     return route.fulfill({ body });
   });
   return { downloading };
+}
+
+/** It installs `many` and counts on in a file; `late` writes into the tree once that is being placed,
+ * and says how far the count went while it stood. */
+export const PLACING = {
+  'package.json': JSON.stringify({ name: 'app', dependencies: { many: '1.0.0' } }),
+  'late.cjs': `
+const fs = require('fs');
+const count = () => Number(fs.readFileSync('rounds.txt', 'utf8'));
+const look = () => {
+  if (!fs.existsSync('node_modules/many/f0.js')) return setTimeout(look, 1);
+  const before = count();
+  fs.writeFileSync('node_modules/cache.json', '{}');
+  console.log(count() - before > 5 ? 'the others went on' : 'all stood: ' + (count() - before));
+};
+look();
+`,
+  'app.cjs': `
+const fs = require('fs'), cp = require('child_process');
+let rounds = 0, running = 2;
+const round = () => {
+  fs.writeFileSync('rounds.txt', String(++rounds));
+  if (running) setTimeout(round, 5);
+};
+round();
+const ended = (error, stdout, stderr) => {
+  running--;
+  if (error) console.log(stdout + stderr);
+  else if (stdout.includes('others') || stdout.includes('stood')) console.log(stdout.trim());
+};
+cp.exec('node late.cjs', ended);
+cp.exec('npm install', ended);
+`,
+};
+
+/** `many`: so many files that placing them takes a while. */
+export async function publishMany(page: Page, count = 12_000): Promise<void> {
+  const manifest = { name: 'many', version: '1.0.0' };
+  const files = [['package.json', JSON.stringify(manifest)]];
+  for (let n = 0; n < count; n += 1) files.push([`f${n}.js`, `module.exports = ${n};`]);
+  const entries = files.flatMap(([name, text]) => {
+    const data = new TextEncoder().encode(text);
+    const pad = new Uint8Array((512 - (data.length % 512)) % 512);
+    return [buildHeader(`package/${name}`, data.length), data, pad];
+  });
+  const body = gzipSync(concat(...entries, TAR_TRAILER));
+  const integrity = `sha512-${createHash('sha512').update(body).digest('base64')}`;
+  const tarball = 'https://registry.npmjs.org/many/-/many-1.0.0.tgz';
+  const versions = { '1.0.0': { ...manifest, dist: { tarball, integrity } } };
+  await page
+    .context()
+    .route('**/npm-registry/**', (route) =>
+      route.request().url().endsWith('.tgz')
+        ? route.fulfill({ body })
+        : route.fulfill({ json: { name: 'many', 'dist-tags': { latest: '1.0.0' }, versions } }),
+    );
 }

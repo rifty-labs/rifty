@@ -355,9 +355,9 @@ export class OpfsDrainScheduler {
   }
 
   private ask(): void {
-    if (this.holds === 0) return;
+    // Also with no hold yet: one may begin while a running batch keeps these ops waiting.
     this.askedUpTo = this.sequence;
-    this.admit();
+    if (this.holds > 0) this.admit();
   }
 
   /** Bounded reporting barrier over every op enqueued so far — the flush()

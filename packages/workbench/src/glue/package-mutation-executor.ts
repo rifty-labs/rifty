@@ -39,6 +39,8 @@ export interface PackageMutationExecutor {
     intents: PackageMutationIntents,
     mutate: (preflight?: VfsPathPreflight) => Promise<T>,
     preflight?: PackageEditPreflight<T>,
+    /** Told that a running install keeps it waiting; `preflight` ends that. */
+    waits?: () => void,
   ): Promise<T>;
   reset(target: PackageMutationTarget, prepare: PackageResetPreparation): Promise<void>;
   packageJsonEdit<T>(
@@ -103,12 +105,14 @@ export function createPackageMutationExecutor(
       intents: PackageMutationIntents,
       mutate: (preflight?: VfsPathPreflight) => Promise<T>,
       check?: PackageEditPreflight<T>,
+      waits?: () => void,
     ) =>
       settled<T>((settle) => {
         let scope: Extract<VfsMutationIntent, { kind: 'replace-contents' }> | undefined;
         return options.packages.dispatch({
           type: 'guarded-mutation',
           ...(check ? { preflight: () => preflight(check, settle) } : {}),
+          ...(waits ? { waits } : {}),
           staysOutOf: (root) =>
             typeof intents !== 'function' && staysOutOfInstall(options.fs, intents, root),
           resolveTransitions: () => {
@@ -397,7 +401,8 @@ function physicalIntent(fs: FsSync, intent: VfsMutationIntent): VfsMutationInten
 
 /**
  * Whether none of `intents` reaches what an install in `root` writes, where the bytes live: either
- * side may be a link. One whose walk fails now may reach it once the install has written.
+ * side may be a link. A walk that fails says nothing: the install may still make what it lacks, or
+ * a program's link names a place the owner knows under another path.
  */
 export function staysOutOfInstall(
   fs: FsSync,
@@ -418,7 +423,7 @@ export function staysOutOfInstall(
         .flatMap(vfsMutationIntentPaths)
         .every((path) =>
           written.every(
-            (own) => own === null || !(containsPath(path, own) || containsPath(own, path)),
+            (own) => own !== null && !(containsPath(path, own) || containsPath(own, path)),
           ),
         )
     );
