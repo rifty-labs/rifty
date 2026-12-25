@@ -26,6 +26,7 @@ import {
   nodeFatalReportInstalled,
   readActiveProcessFatalStatus,
   readNodeProcessTerminal,
+  reportNaturalExitFatal,
   takeNodeProcessExitSignal,
   takeUndispatchedRethrow,
   terminateFatal,
@@ -602,7 +603,10 @@ export function drainProgramEntry(entry: Promise<void>, opts: DrainOptions = {})
  * child and signal callbacks pass a gate the exiting process has closed; a task the browser delivers
  * itself (a raw port, `crypto.subtle`) does not (compat ⚠️). Rejects with the exit signal.
  */
-export function exitNodeProcessAfterJobs(process: unknown): Promise<never> {
+export function exitNodeProcessAfterJobs(
+  process: unknown,
+  onFatal?: (error: unknown, status: number) => void,
+): Promise<never> {
   return new PromiseConstructorPrimordial<never>((_, reject) => {
     beginNodeProcessNaturalExit(process);
     const state = keepaliveState();
@@ -615,6 +619,7 @@ export function exitNodeProcessAfterJobs(process: unknown): Promise<never> {
           return;
         }
         try {
+          if (onFatal !== undefined) reportNaturalExitFatal(process, onFatal);
           terminateNodeProcess(process, 0);
         } catch (signal) {
           reject(signal);

@@ -122,6 +122,11 @@ export class NodeProcessExit {
     return this.#fatalExitCode === null ? null : (this.#fatalExitCode.value ?? 1);
   }
 
+  /** The fatal error whose report is the browser's, and stands. */
+  get realmFatal(): { readonly error: unknown } | null {
+    return this.#fatalFor?.stands === true ? this.#fatalFor : null;
+  }
+
   get nodeExiting(): boolean {
     return this.#nodeExiting;
   }
@@ -454,6 +459,15 @@ export function beginNodeProcessNaturalExit(process: unknown): void {
 /** End a drain-only host's process with `exitCode ?? fallback` without re-emitting `'exit'`. */
 export function terminateNodeProcess(process: unknown, fallback: 0 | 1): never {
   return naturalExitState(process).terminateAsIs(fallback, fallback === 1);
+}
+
+/** `report` hears the fatal error of a natural exit that only the browser reported, and its status. */
+export function reportNaturalExitFatal(
+  process: unknown,
+  report: (error: unknown, status: number) => void,
+): void {
+  const fatal = naturalExitState(process).realmFatal;
+  if (fatal !== null) report(fatal.error, readActiveProcessFatalStatus());
 }
 
 function naturalExitState(process: unknown): NodeProcessExitLike {

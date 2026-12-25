@@ -115,6 +115,9 @@ reset point must keep the exited guest's callbacks from running.
   realm for its unsaved files. Seen 2026-12-25: a bin that throws with a request
   open holds the next `project.run` until a Stop (main: a left port too), and
   `process.exit(40)` in that response's `'close'` is the next bin's status.
+- A child's uncaught error goes to its parent by two ways, the browser's report through the owner and its
+  own exit frame. When the first wins, a throw in a job of an `'exit'` listener that set
+  `process.exitCode = 4` ends the child with 1 (Node v24.16.0: 4), with the browser's text on stderr.
 
 ## Reversibility
 
