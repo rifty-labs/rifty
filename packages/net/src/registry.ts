@@ -96,39 +96,43 @@ export function listPorts(): number[] {
 /** Settles once the connection of a request closed: later than its answer, a head can go out alone. */
 export const connectionClosed = new WeakMap<Request, Promise<void>>();
 
-const holds = new Set<object>();
-
-/** An open connection, or a reply still on its way out, keeps the process past `server.close()`. */
-export function holdLoop(): () => void {
-  const hold = {};
-  holds.add(hold);
-  return () => void holds.delete(hold);
-}
+const holds = new Set<LoopHandle>();
 
 /** What a socket is to its process's event loop: it holds it until `unref()` or `end()`. */
 export class LoopHandle {
-  #over = false;
-  #release: (() => void) | undefined = holdLoop();
+  #held = true;
+
+  constructor() {
+    holds.add(this);
+  }
+
+  hasRef(): boolean {
+    return this.#held;
+  }
 
   ref(): void {
-    if (!this.#over) this.#release ??= holdLoop();
+    this.#held = true;
   }
 
   unref(): void {
-    this.#release?.();
-    this.#release = undefined;
+    this.#held = false;
   }
 
   end(): void {
-    this.unref();
-    this.#over = true;
+    holds.delete(this);
   }
+}
+
+/** An open connection, or a reply still on its way out, keeps the process past `server.close()`. */
+export function holdLoop(): () => void {
+  const handle = new LoopHandle();
+  return () => handle.end();
 }
 
 /** Of a request from another process: ends the hold its bridge has on this one before the answer is out. */
 export const bridgeHold = new WeakMap<Request, () => void>();
 
-/** Handlers of the open ports, and holds, as `portsHoldLoop` takes those of an earlier program. */
+/** Handlers of the open ports, and holds, `unref()`ed too, as `portsHoldLoop` takes those of an earlier program. */
 export function openHandles(): readonly unknown[] {
   return [...[...registrations.values()].map(({ handler }) => handler), ...holds];
 }
@@ -138,7 +142,7 @@ export function openHandles(): readonly unknown[] {
  * `before`: what the realm had open when the program started is not the program's.
  */
 export function portsHoldLoop(before?: ReadonlySet<unknown>): boolean {
-  for (const hold of holds) if (!before?.has(hold)) return true;
+  for (const hold of holds) if (!before?.has(hold) && hold.hasRef()) return true;
   for (const { handler, holdsLoop } of registrations.values())
     if (!before?.has(handler) && (holdsLoop?.() ?? true)) return true;
   return false;

@@ -157,6 +157,18 @@ process.exitCode = process.getBuiltinModule('http') === http && http.createServe
     // the end of that request is not heard in it.
     'gone.cjs': `const s = process.getBuiltinModule('http').createServer((q, r) => { r.on('close', () => process.exit(9)); s.close(); process.exit(12); }).listen(4575, () => require('node:child_process').spawn('node', ['ask.cjs']));`,
     'unref.cjs': `process.exitCode = 13; require('node:http').createServer().listen(4575).unref();`,
+    // Leaves both ends of an upgraded connection open, neither of them holding it.
+    'sockets.cjs': `const http = require('node:http'), { createHash } = require('node:crypto');
+let theirs;
+const s = http.createServer().on('upgrade', (q, socket) => {
+  theirs = socket;
+  const accept = createHash('sha1').update(q.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
+  socket.write('HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\nSec-WebSocket-Accept: ' + accept + '\\r\\n\\r\\n');
+}).listen(4575, () => {
+  const headers = { connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-key': 'AQIDBAUGBwgJCgsMDQ4PEA==' };
+  http.request({ port: 4575, headers, createConnection: require('node:net').connect })
+    .on('upgrade', (r, mine) => { process.exitCode = 16; s.close(); mine.unref(); theirs.unref(); }).end();
+});`,
     'page.cjs': `require('node:http').get('http://localhost:4577', (r) => { r.resume(); process.exitCode = r.statusCode === 200 ? 10 : 11; }).on('error', () => process.exit(11));`,
     // Takes the port of the page's server, which closes after one answer: from here it is the bin's.
     'reuse.cjs': `const http = require('node:http');
@@ -168,9 +180,20 @@ http.get('http://localhost:4577', (r) => r.resume().on('end', () => {
     'refused.cjs': `require('node:http').createServer().on('error', () => process.exit(9)).listen(4577); process.exit(5);`,
   };
   // Only the server holds `serve`: its timer is unref'd.
-  const names = ['same', 'left', 'next', 'serve', 'early', 'again', 'gone', 'serve', 'unref'];
+  const names = [
+    'same',
+    'left',
+    'next',
+    'serve',
+    'early',
+    'again',
+    'gone',
+    'serve',
+    'unref',
+    'sockets',
+  ];
   const node = await onNode(files, names.map((name) => `node ${name}.cjs; echo $?`).join('; '));
-  expect(node.out).toBe('14\n5\n3\n4\n6\n8\n12\n4\n13\n');
+  expect(node.out).toBe('14\n5\n3\n4\n6\n8\n12\n4\n13\n16\n');
   await page.goto('/no-coi-harness.html');
   const seen = await page.evaluate(
     async ({ root, files, names }) => {
@@ -212,8 +235,10 @@ http.get('http://localhost:4577', (r) => r.resume().on('end', () => {
         beside.push(await run(name));
       await listen('p.close();');
       const reused = [await run('reuse'), await run('page')];
+      await listen();
+      const sockets = [await run('sockets'), await run('page')];
       sandbox.dispose();
-      return { codes, refused, beside, reused };
+      return { codes, refused, beside, reused, sockets };
     },
     { root, files, names },
   );
@@ -222,6 +247,7 @@ http.get('http://localhost:4577', (r) => r.resume().on('end', () => {
     refused: [5, 0],
     beside: [0, 10, 5, 10, 12, 11],
     reused: [6, 11],
+    sockets: [16, 11],
   });
 });
 

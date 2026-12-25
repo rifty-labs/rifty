@@ -8,8 +8,10 @@
 
 import { PREVIEW_TRANSPORT_ERROR_HEADER } from '@riftydev/io';
 import { afterEach, describe, expect, it } from 'vitest';
+import { openProgramNet } from './builtins.ts';
 import { getPreviewTransportError } from './cross-realm/preview-transport-error.ts';
 import {
+  LoopHandle,
   addrInUseError,
   allocateEphemeralPort,
   dispatchToPort,
@@ -50,6 +52,23 @@ describe('port occupancy (ADR-0157 review C3)', () => {
     expect(err.syscall).toBe('listen');
     expect(err.address).toBe('127.0.0.1');
     expect(err.port).toBe(3000);
+  });
+});
+
+describe('the connections of one program of a realm', () => {
+  it("one it unref'd holds no loop, and is still open at the program's end", () => {
+    const earlier = new LoopHandle();
+    earlier.unref();
+    const program = openProgramNet();
+    const own = new LoopHandle();
+    expect(program.holdLoop()).toBe(true);
+    own.unref();
+    expect([program.holdLoop(), program.end()]).toEqual([false, true]);
+    own.end();
+    // The earlier program's: `ref()` does not make it this one's.
+    earlier.ref();
+    expect([program.holdLoop(), program.end()]).toEqual([false, false]);
+    earlier.end();
   });
 });
 

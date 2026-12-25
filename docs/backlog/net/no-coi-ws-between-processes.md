@@ -12,17 +12,16 @@ code: [packages/net/src/http/client.ts, packages/net/src/registry.ts, packages/r
 ## Context
 
 The bridge itself works there (`client-upgrade.ts`, tried in #1377). What does not is the life of a
-process: its realm is not its own, or its drain does not ask `portsHoldLoop()`. Measured with the refusal removed:
+process in a realm it shares. A child and `runBin` ask `portsHoldLoop()`, and a bin that leaves a
+connection open, `unref()`ed or not, costs its realm (#1475). Left, measured with a server and its
+client in one program:
 
-- a fork with only a listening server or an open connection exits with 0: both drains of
-  `no-coi-child-worker.ts` pass no `hasRef`. So does a forked server today, without any client.
-- `process.exit()` with a connection open: the next command of the realm never finishes.
-- an `unref()`ed connection outlives its command; its data runs that program's listeners inside the
-  next command.
-- `runBin` ends before the reply and leaves the connection to the next command as well.
-- `startBin` that waits for a message before it listens: `exited with code 0 before it listened`.
+- a project command that calls `process.exit()` with a connection open: the next command never finishes.
+- an `unref()`ed connection outlives its project command; its data runs that program's listeners
+  inside the next command.
+- `startBin` that waits for a message before it listens: `exited with code 0 before it listened`
+  (measured in #1377).
 
 ## Next
 
-One rule for all four launchers: the drain asks `portsHoldLoop()`, and a realm with any connection
-open at the end, `ref()`ed or not, is retired. Then the refusal in `client.ts` goes. Rows: one per line above.
+The rule of `runBin` (`openProgramNet()`) for project commands and `startBin` too. Then the refusal in `client.ts` goes. Rows: one per line above.
