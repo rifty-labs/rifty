@@ -56,6 +56,39 @@ interface UpgradeOptions {
   readonly signal: AbortSignal;
 }
 
+/** Holds its process, as a socket's handle does, until `unref()`, EOF or its end. */
+class HeldClientSocket extends WebSocketClientSocket {
+  #over = false;
+  #release: (() => void) | undefined = holdLoop();
+
+  constructor(options: ConstructorParameters<typeof WebSocketClientSocket>[0]) {
+    super(options);
+    this.once('end', () => this.#end());
+  }
+
+  override ref(): this {
+    if (!this.#over) this.#release ??= holdLoop();
+    return this;
+  }
+
+  override unref(): this {
+    this.#release?.();
+    this.#release = undefined;
+    return this;
+  }
+
+  override _destroy(err: Error | null, cb: (err: Error | null) => void): void {
+    this.#end();
+    super._destroy(err, cb);
+  }
+
+  #end(): void {
+    this.#over = true;
+    this.#release?.();
+    this.#release = undefined;
+  }
+}
+
 /** To a server of this process or of another one: only its owner answers on the port's channel. */
 export function openWebSocketClientUpgrade(
   opts: UpgradeOptions & {
@@ -103,7 +136,7 @@ export function openWebSocketClientUpgrade(
     const targets = activeChannel ? [activeChannel] : channels;
     for (const channel of targets) channel.postMessage(frame);
   };
-  const socket = new WebSocketClientSocket({ cid, sendBridgeFrame: post, hold: holdLoop });
+  const socket = new HeldClientSocket({ cid, sendBridgeFrame: post });
   const over = new AbortController();
   const serverDied = (): void => {
     cleanup();

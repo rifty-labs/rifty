@@ -1,6 +1,5 @@
 /** The client's end of an upgrade against a server in another realm: what ends it, what holds its process. */
 import { once } from 'node:events';
-import { setTimeout as delay } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { portsHoldLoop } from '../registry.ts';
@@ -117,8 +116,9 @@ describe('a WebSocket client of a server in another process', () => {
   });
 
   it('holds its process no longer than the attempt', async () => {
-    const { request, outcome } = dial((await serve('silent')).port);
-    await delay(200);
+    const { worker, port } = await serve('silent');
+    const { request, outcome } = dial(port);
+    await once(worker, 'message');
     expect(portsHoldLoop()).toBe(true);
     request.socket?.destroy();
     expect(await outcome).toMatchObject({ code: 'ECONNRESET' });

@@ -17,7 +17,7 @@ const accept = (req, socket) => {
 const { mode } = workerData;
 if (mode !== 'plain')
   server.on('upgrade', (req, socket) => {
-    if (mode === 'silent') return;
+    if (mode === 'silent') return void parentPort.postMessage('asked');
     accept(req, socket);
     if (mode === 'exit') process.exit(0);
     if (mode === 'compute') block(60_000);
@@ -25,6 +25,11 @@ if (mode !== 'plain')
 server.listen(0, () => {
   const { port } = server.address();
   serveCrossRealmPreview(port, (request) => dispatchToPort(port, request));
-  parentPort.postMessage(port);
-  if (mode === 'busy') setTimeout(() => block(1_500), 20);
+  if (mode !== 'busy') parentPort.postMessage(port);
+  // Once the port's lock is held.
+  else
+    setTimeout(() => {
+      parentPort.postMessage(port);
+      block(1_500);
+    }, 50);
 });
