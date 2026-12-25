@@ -78,6 +78,20 @@ await show('thrown', 0);
 process.off('uncaughtException', caught);
 
 client = await pair();
+server.pause();
+for (let i = 0; i < 2; i++) client.write(Buffer.alloc(65536));
+client.end('z');
+await wait(100);
+log = [];
+for (const name of ['data', 'end']) server.on(name, () => log.push(name, String(store.getStore())));
+server.pause();
+store.run('resume', () => server.resume());
+await wait(100);
+log = log.filter((name) => !/tick|job/.test(name));
+await show('served', 0);
+server.end();
+
+client = await pair();
 log = [];
 client.write('1', () => mark('written 1'));
 client.write('2', () => mark('written 2'));

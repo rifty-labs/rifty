@@ -16,7 +16,7 @@ import {
   socketFiles,
   unpooledCopy,
 } from '@riftydev/io';
-import { bindFrame } from '@riftydev/io/internal';
+import { bindFrame, runInFrame } from '@riftydev/io/internal';
 import { REALM, REALM_LOCKS, holdRealm, onRealmDeath } from './cross-realm/realm-life.ts';
 import {
   handleCompletion,
@@ -169,9 +169,6 @@ export class PathSocket extends Duplex {
 
   #open(): void {
     open.add(this);
-    // In the async context of the connection, as Node's handle.
-    this.#hear = bindFrame(this.#hear);
-    this.#next = bindFrame(this.#next);
     // As libuv's: a request under way (a connect, a write that waits for room) holds the process past
     // `unref()`; a handle does while it reads.
     this.#release = holdLoop(
@@ -192,6 +189,8 @@ export class PathSocket extends Duplex {
 
   /** The server's end. */
   accept(realm: string): this {
+    // As Node's handle: in no async context, whoever resumes it.
+    this.#next = runInFrame(null, bindFrame, undefined, [this.#next]) as () => void;
     this.#open();
     this.connecting = false;
     this.#room = WINDOW;
@@ -204,6 +203,9 @@ export class PathSocket extends Duplex {
   /** The client's end: knocks at `socket`, `<realm>.<n>`. */
   connect(socket: string, address: string): void {
     const [realm = ''] = socket.split('.');
+    // As Node's handle: in the async context of the `connect()`.
+    this.#hear = bindFrame(this.#hear);
+    this.#next = bindFrame(this.#next);
     this.#open();
     const answered = new AbortController();
     this.#answered = (accepted) => {
