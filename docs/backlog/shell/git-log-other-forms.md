@@ -26,6 +26,10 @@ code: [packages/shell/src/commands/_git-log.ts, packages/shell/src/commands/_git
 - A pack index of version 1 (`pack.indexVersion=1`): refused by name; `main~1`, `show` and other commands end there
   with an error of isomorphic-git, and so they all do, where git goes on, with a broken `.idx` beside packed commits.
 - An option after a path (`git log a -1`) is taken; git refuses most of them.
+- `app/[slug]/page.tsx` is the file of that name. git lists `app/s/page.tsx` too, which fits the pattern: beside a directory
+  `app/s` rifty refuses by name (`git.log.glob-pathspec`).
+- Not as git: `core.abbrev=010` is ten (git: octal), `--merges --no-merges` does not report a lost commit, `:/text --` and
+  `a..:/text` are refused as unknown revisions.
 - `git log main:a` lists nothing in git; rifty says the revision is unknown.
 - `--pretty=r` is `raw`, whatever `pretty.r…` is configured.
 - `:/text`, `a^!`, `a^@`, `a^-`: refused by name.

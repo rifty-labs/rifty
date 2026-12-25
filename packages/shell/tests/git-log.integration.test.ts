@@ -69,6 +69,17 @@ const packed = (r: Repo, count: number): Repo => {
   if (status !== 0) throw new Error('git fast-import');
   return r.rm('.git/IN');
 };
+const ROUTES = [
+  'app/[slug]/page.tsx',
+  'app/about/page.tsx',
+  'app/[[...slug]]/page.tsx',
+  'app/[...rest]/page.tsx',
+  'app/[post-id]/page.tsx',
+  'app/[id=int]/+page.ts',
+  'app/(g)/[lang]/page.tsx',
+  'app/[slug]/[id]/page.tsx',
+  'src/pages/[name].astro',
+];
 const EVERY = [
   '%H|%h|%T|%t|%P|%p|%an|%aN|%ae|%aE|%al|%aL|%ad|%aD|%at|%ai|%aI|%as',
   '%cn|%cN|%ce|%cE|%cl|%cL|%cd|%cD|%ct|%ci|%cI|%cs|%cr|%ar',
@@ -482,6 +493,30 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
       ['stash', 'list', '--no-merges'],
     ],
   ],
+  // As Next, SvelteKit and Astro name the files of a route.
+  'names with brackets': [
+    (r) => {
+      for (const path of ROUTES) commit(r.write(path, `${path}\n`), path);
+      commit(r.write('app/[slug]/page.tsx', '2\n'), 'again');
+    },
+    [
+      ['log', '--oneline', '--', 'app/[slug]/page.tsx'],
+      log('--', 'app/[slug]/page.tsx'),
+      s('app/[slug]/page.tsx'),
+      s('-1', 'main~1', 'app/[slug]'),
+      s('app/[slug]/', 'a'),
+      s('--', 'app/[nope]/page.tsx'),
+      s('app/[nope]/page.tsx'),
+      ...ROUTES.map((path) => s('--', path)),
+    ],
+  ],
+  'names with brackets from a directory': [
+    (r) => {
+      for (const path of ROUTES) commit(r.write(path, `${path}\n`), path);
+    },
+    [s('page.tsx'), s('[id]/page.tsx'), s('../[slug]/page.tsx'), s('.'), s('../[...rest]')],
+    'app/[slug]',
+  ],
   'words that are paths': [
     same,
     [
@@ -688,7 +723,9 @@ describe('git log beside git', () => {
       ['*.ts'],
       ['main', 'd/*'],
       ['.', ':!d'],
-      ['main', '--', '[ad]'],
+      ['--', 'd/[!a]'],
+      ['--', '[ad]'],
+      ['main', '--', '[d]/c'],
       ['--', 'd\\/c'],
       [':/three'],
     ];
@@ -699,7 +736,7 @@ describe('git log beside git', () => {
     expect(
       (rifty.said as { err: string }[]).map(({ err }) => /git\.[\w.-]+/.exec(err)?.[0]),
     ).toEqual([
-      ...Array(5).fill('git.log.glob-pathspec'),
+      ...Array(7).fill('git.log.glob-pathspec'),
       'git.revspec.message',
       ...Array(3).fill('git.revspec.syntax'),
     ]);

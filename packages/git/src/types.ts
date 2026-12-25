@@ -41,6 +41,15 @@ export interface LogEntry {
   more?: readonly string[];
 }
 
+/** A path git reads as a name and as a pattern, `app/[slug]/page.tsx`: `log` takes the name. */
+export interface BracketPath {
+  readonly path: string;
+  /** Which of its names, from 0, is the first to have brackets. */
+  readonly level: number;
+  /** Where another name there fits, `log` refuses: git lists that one too. */
+  readonly pattern: RegExp;
+}
+
 /** Options for `log()` history traversal. */
 export interface LogOptions {
   /** In git's words: `main`, `v1..main`, `side...main`, `^v1`. HEAD when absent. */
@@ -49,7 +58,7 @@ export interface LogOptions {
   /** Commits passed over before the first. */
   skip?: number;
   /** Files or directories; '.' is the whole tree. */
-  filepath?: string | readonly string[];
+  filepath?: string | readonly (string | BracketPath)[];
   firstParent?: boolean;
   /** Merges only, or none. */
   merges?: boolean;

@@ -14,6 +14,7 @@ import { type PathspecMapper, renderCheckoutOrFatal } from './_git-checkout.ts';
 import { dateFormatter } from './_git-date.ts';
 import { isNotFound } from './_git-errors.ts';
 import { GitUsageError } from './_git-options.ts';
+import { assertNoPattern, logPath } from './_git-pathspec.ts';
 import {
   NAMED,
   type Pretty,
@@ -24,7 +25,6 @@ import {
   styleNamed,
 } from './_git-pretty.ts';
 import { splitRevisions } from './_git-revision.ts';
-import { hasGlobMeta } from './_glob.ts';
 
 type Git = ReturnType<typeof makeGit>;
 
@@ -308,8 +308,7 @@ export async function doLog(
     const typed = words.filter((word) => !word.startsWith('--'));
     const { revisions, files } = await splitRevisions(g, typed, dashed, ctx);
     const paths = [...files, ...plan.files];
-    if (paths.some((path) => path.startsWith(':') || path.includes('\\') || hasGlobMeta(path)))
-      throw new NotImplementedError('git.log.glob-pathspec');
+    paths.forEach(assertNoPattern);
     const pretty = await prettyFor(g, plan, ctx);
     const kept = words.filter((word) => word.startsWith('--') || revisions.includes(word));
     const ref = await tipsOf(g, kept);
@@ -322,14 +321,10 @@ export async function doLog(
       );
     }
     if (asked && ref.length === 0) return 0;
-    const mapped = paths.map((file) =>
-      // `a/` is a directory only.
-      file.endsWith('/') ? `${mapPathspec(file).replace(/\/*$/, '')}/` : mapPathspec(file),
-    );
     const entries = await g
       .log({
         ...(ref.length === 0 ? {} : { ref }),
-        filepath: mapped,
+        filepath: paths.map((path) => logPath(path, mapPathspec)),
         ...(merges && noMerges ? { depth: 0 } : depth < 0 ? {} : { depth }),
         ...(skip === undefined ? {} : { skip }),
         ...(firstParent ? { firstParent } : {}),
