@@ -701,13 +701,13 @@ export class OpfsFsSync implements FsSync {
   }
 
   /** Installer eligibility only; equality still requires a fresh native read (ADR-0392). A
-   * pending direct child makes a directory unclean: its native stat would wait (ADR-0643 §7). */
+   * pending op at the path or above it makes it unclean; a child's op leaves its directory clean. */
   isPersistenceClean(path: string): boolean {
     const normalized = normalizeAbsolute(path);
     if (
       !this.asyncSurface ||
       !this.index.has(normalized) ||
-      this.scheduler.hasPendingFor(normalized, true)
+      this.scheduler.hasPendingAtOrAbove(normalized)
     )
       return false;
     for (const failed of this.ledger.failures.keys()) {

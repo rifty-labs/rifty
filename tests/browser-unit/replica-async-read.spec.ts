@@ -3,7 +3,8 @@
  * the writes made before it (ADR-0643 §7). An embedder's real composition, real
  * OPFS: `initBackend({ namespace })` + `new Shell({})` — `git add` right after
  * `echo`, and the ambient async view right after a sync write, both inside the
- * spacing that follows an admission.
+ * spacing that follows an admission; the no-COI installer's bin claim behind a
+ * commit in flight.
  */
 import { expect, test } from '@playwright/test';
 import { gotoHarness } from './fixtures.ts';
@@ -11,7 +12,7 @@ import { gotoHarness } from './fixtures.ts';
 const workspacePath = process.cwd().replaceAll('\\', '/');
 const workerModuleUrl = `/@fs${workspacePath}/tests/browser-unit/fixtures/replica-async-read-worker.ts?worker&url`;
 
-test('the replica async view reads the writes made before it that change its answer: git add after echo, reads, renames, a directory, a link', async ({
+test('the replica async view reads the writes made before it that change its answer: git add after echo, reads, renames, a directory, a link, a bin claim', async ({
   page,
 }) => {
   test.setTimeout(120_000);
@@ -45,5 +46,6 @@ test('the replica async view reads the writes made before it that change its ans
     dirMtime: true,
     removedWithParent: true,
     throughLink: 'new',
+    binClaim: { waited: false, clean: true },
   });
 });

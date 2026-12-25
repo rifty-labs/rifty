@@ -92,9 +92,11 @@ class ReplicaVfs implements Vfs {
     return this.read(normalized, 'dir', () => this.store.readdir(normalized), true);
   }
 
+  /** Whether the path exists: a direct child changes a directory's listing and mtime, not that. */
   async exists(path: string): Promise<boolean> {
+    const normalized = normalizeAbsolute(path);
     try {
-      await this.stat(path);
+      await this.read(normalized, 'file', () => this.store.stat(normalized));
       return true;
     } catch (error) {
       if (error instanceof VfsError && error.code === 'ENOENT') return false;

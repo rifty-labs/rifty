@@ -860,13 +860,15 @@ describe('replica reads wait for what can change their answer (ADR-0643 §7)', (
     expect(fs.readBarrier('/d', true)).toBeUndefined();
   });
 
-  it("the installer's clean check: a directory with a pending direct child is not clean, a grandchild leaves it clean", async () => {
+  it("the installer's clean check: a pending op at a path or above it makes it unclean; a child leaves a directory clean", async () => {
     const fs = await committed();
     expect(fs.isPersistenceClean('/d')).toBe(true);
-    fs.writeFileSync('/d/e/g', bytes(2));
+    fs.writeFileSync('/d/x', bytes(2)); // a direct child: the directory still exists
     expect(fs.isPersistenceClean('/d')).toBe(true);
-    fs.writeFileSync('/d/x', bytes(2));
+    expect(fs.isPersistenceClean('/d/x')).toBe(false);
+    fs.mkdirSync('/d', { recursive: true });
     expect(fs.isPersistenceClean('/d')).toBe(false);
+    expect(fs.isPersistenceClean('/d/e/g')).toBe(false);
     await fs.flush();
     expect(fs.isPersistenceClean('/d')).toBe(true);
   });

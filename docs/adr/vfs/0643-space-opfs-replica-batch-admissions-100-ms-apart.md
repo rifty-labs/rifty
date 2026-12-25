@@ -141,6 +141,7 @@ microtask flags) schedule events, not persistence: nothing to reuse.
    - for `stat`/`readdir`, directly inside the path — a create, remove or
      rename end there changes the listing and the directory's mtime; a
      grandchild changes neither, so the rule stops at direct children.
+     `exists` asks neither, so it skips this check.
    A link is followed by a second store call on its target path
    (`LinkResolvingVfs`), with its own check: a pending op on the target or on a
    directory of its resolved path is seen. Nothing pending → no barrier. Cost:
@@ -149,15 +150,19 @@ microtask flags) schedule events, not persistence: nothing to reuse.
    one commit of what gathered. Readers:
    - embedders (above);
    - Workbench owner storage proof: after its own `flush()`;
-   - no-COI installer equality (`InstallMirrorVfs`): `readFile` only on a path
-     `isPersistenceClean` reports with nothing pending at or above it, and
-     `stat` for `mkdir -p` only of a directory it reports clean — a pending
-     direct child makes a directory unclean (bin claims: each `mkdir -p .bin`
-     follows the last shim's write), so neither waits; such a `mkdir -p`
-     enqueues its directory op, which joins the batch. Counted (no-COI
-     `vite@7.3.6`, 4 bins, cold + 2 repeat installs, 2 runs): commits 5/7/7
-     with and without the rule, 0 reads waited; without the clean check 5/10/10,
-     3 reads waited per repeat;
+   - no-COI installer equality (`InstallMirrorVfs`): only on a path
+     `isPersistenceClean` reports with nothing pending at or above it —
+     `readFile` for a write, `exists` for `mkdir -p`. A pending direct child
+     leaves a directory clean: every install's stamp demote removes
+     `node_modules/.rifty-install-stamp.json`, each bin claim's `mkdir -p .bin`
+     follows the last shim's write. So neither read waits, and a cached
+     install's `mkdir -p` enqueues no op: one would put a pending op above
+     every path under it and turn their skips into writes. Counted (no-COI
+     `vite@7.3.6`, 4 bins, cold + 2 repeat installs, 2 runs): commits 4/7/7,
+     0 reads waited. Earlier counts (base before #1083 merged): a pending
+     direct child making a directory unclean gave 5/7/7, 0 reads waited, but
+     put directory ops in the cached install; a directory `stat` under the
+     old clean check gave 5/10/10, 3 reads waited per repeat;
    - Workbench and no-COI guest realms: none — kernel workers pair no async
      view (`sync-rpc-fs.ts`), the no-COI one is `SyncMirrorVfs`, the live tree;
    - a runtime Worker given `storage`: none on the guest stream path — guest
@@ -230,5 +235,9 @@ microtask flags) schedule events, not persistence: nothing to reuse.
   `opfs-replica-gather.fault.test.ts` §replica reads (each case of §7's rule
   admits, a grandchild op and nothing pending admit nothing, a wedged commit
   releases a read at the report timeout, a failed one leaves it as on main,
-  the installer's clean check); `install-mirror-proof.spec.ts` (a bin claim's
-  `mkdir -p .bin` right after the last shim does not wait behind a held commit).
+  the installer's clean check: a child leaves a directory clean, an op at or
+  above makes it unclean); `replica-async-read.spec.ts` also runs a bin claim
+  over the replica: `mkdir -p .bin` right after the last shim, behind a held
+  commit, neither waits nor leaves the directory unclean;
+  `tests/no-coi/no-coi-install-dedup.spec.ts` (a cached install writes neither
+  `nanoid/` nor its `index.js`).

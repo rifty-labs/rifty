@@ -38,9 +38,10 @@ export class InstallMirrorVfs extends SyncMirrorVfs {
     const normalized = normalizePath(path);
     if (options?.recursive && this.raw?.isPersistenceClean(normalized)) {
       try {
-        const durable = await this.native.stat(normalized);
+        // The native lookup asks only that it exists: on the replica, a pending child (a bin claim's
+        // last shim) leaves that answer, so the lookup waits for no commit (ADR-0643 §7).
         if (
-          durable.isDirectory &&
+          (await this.native.exists(normalized)) &&
           this.raw.isPersistenceClean(normalized) &&
           syncMirror().statSync(normalized).isDirectory
         )

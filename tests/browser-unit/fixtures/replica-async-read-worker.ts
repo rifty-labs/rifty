@@ -7,6 +7,7 @@
 import { Buffer } from '@riftydev/runtime-js/builtins/buffer';
 import { Shell } from '@riftydev/shell';
 import { OpfsFsSync, asyncVfs, initBackend, syncMirror, syncStore } from '@riftydev/vfs';
+import { InstallMirrorVfs } from '../../../packages/workbench/src/glue/install-mirror-vfs.ts';
 
 declare const self: DedicatedWorkerGlobalScope;
 // Every rifty host installs Node's Buffer (owner, kernel, isolate guest); `git` needs it and a bare
@@ -61,6 +62,34 @@ self.onmessage = async ({ data }: MessageEvent<{ readonly namespace: string }>) 
     reads.removedWithParent = !(await view.exists('/r/gone/child'));
     fs.writeFileSync('/r/target', text('new'));
     reads.throughLink = await view.readFileText('/r/ln').catch(failed);
+    // The no-COI installer's bin claims (npm-client linker: per claim `mkdir -p .bin`, then its shim):
+    // the next claim finds the last shim pending, behind a commit in flight. Its directory lookup
+    // waits for neither, and the directory it finds durable gets no op.
+    fs.mkdirSync('/r/.bin', { recursive: true });
+    await store.flush();
+    const install = new InstallMirrorVfs(store, view);
+    const createWritable = FileSystemFileHandle.prototype.createWritable;
+    let release: (() => void) | undefined;
+    FileSystemFileHandle.prototype.createWritable = async function (...args) {
+      FileSystemFileHandle.prototype.createWritable = createWritable;
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return Reflect.apply(createWritable, this, args);
+    };
+    fs.writeFileSync('/r/held', text('h'));
+    const held = store.flush();
+    while (!release) await new Promise((resolve) => setTimeout(resolve, 0));
+    await install.writeFile('/r/.bin/a', 'shim a');
+    let heldSettled = false;
+    void held.then(() => {
+      heldSettled = true;
+    });
+    // Waiting for the held commit would end only at the report timeout, with it.
+    await install.mkdir('/r/.bin', { recursive: true });
+    reads.binClaim = { waited: heldSettled, clean: store.isPersistenceClean('/r/.bin') };
+    release();
+    await held;
     self.postMessage({
       ok: true,
       result: { git: { exitCode: git.exitCode, stdout: git.stdout, stderr: git.stderr }, reads },

@@ -34,8 +34,6 @@ test('install dedup proves durable bytes across empty, aliased, dirty, pending a
       duringRead: 'heal',
       directoryFailed: 1,
       directoryHealed: 0,
-      binClaimWaited: false,
-      binShim: 'shim a',
       unreadable: ['getFile', 'arrayBuffer'].map((boundary) => ({
         boundary,
         cleanBefore: true,

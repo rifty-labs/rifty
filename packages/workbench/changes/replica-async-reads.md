@@ -1,0 +1,1 @@
+- The no-COI installer's `mkdir -p` dedup asks the replica whether the durable directory exists, which a pending child does not change: a cached install writes nothing under `node_modules` and waits for no commit (ADR-0643 §7).
