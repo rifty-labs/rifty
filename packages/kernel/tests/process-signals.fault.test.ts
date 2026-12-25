@@ -253,6 +253,18 @@ describe('ProcessManager.signal', () => {
       expect(manager.list()).toEqual([]);
     });
 
+    it("after `exec` its signals are the program's, and it ends with it", async () => {
+      const manager = new ProcessManager();
+      const { sh, child, got, events } = shell(manager);
+      await Promise.resolve();
+      manager.replaced(sh.pid, child.pid);
+      expect(sh.signal('SIGTERM')).toBe(true);
+      expect([got, events]).toEqual([['SIGTERM'], []]);
+      expect(manager.signal(sh.pid, null)).toBe('ok');
+      expect(manager.signal(sh.pid, 'SIGKILL')).toBe('ok');
+      expect([child.signalCode, sh.signalCode]).toEqual(['SIGKILL', null]);
+    });
+
     it('takes its orphans with it when the host ends the tree, or its parent ends', async () => {
       for (const how of ['tree', 'parent'] as const) {
         const manager = new ProcessManager();

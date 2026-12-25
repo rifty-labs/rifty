@@ -37,6 +37,23 @@ const timer = setInterval(() => { if (existsSync('ready')) clearInterval(timer);
 child.stdout.on('data', () => child.kill());
 child.on('exit', (code, signal) => console.log('orphaned by', signal));
 setInterval(() => {}, 1000);`,
+  'reader.cjs': `process.stdin.on('end', () => { console.log('stdin ended'); process.exit(); }).resume();
+console.log('server ready');`,
+  // Signals its `sh` alone when the program runs.
+  'kill.cjs': `const { spawn } = require('node:child_process');
+const run = (line) => new Promise((done) => {
+  const child = spawn(line, { shell: true });
+  const log = [];
+  child.stdout.on('data', (d) => {
+    log.push(...String(d).trim().split('\\n'));
+    if (log.at(-1) === 'server ready') child.kill();
+  });
+  child.on('exit', (...end) => log.push('exit ' + end.join()));
+  child.on('close', () => done(console.log([line, ...log].join(' | '))));
+});
+(async () => {
+  for (const line of ['exec node server.cjs', 'exec node plain.cjs', 'node reader.cjs; echo after']) await run(line);
+})();`,
   // Each tree is killed when its server runs; its lines are those of the pipe, its end last.
   'tree-kill.cjs': `const { spawn } = require('node:child_process');
 const kill = require('tree-kill');
@@ -83,6 +100,13 @@ node tree | 4 |  | server ready | killed undefined | server closing | server clo
 sh |  | SIGTERM | server ready | killed undefined | server closing | server closed
 sh, no listener |  | SIGTERM | server ready | killed undefined
 sh over a node tree |  | SIGTERM | server ready | killed undefined | server closing | server closed | parent saw 3
+`,
+  ],
+  [
+    'node kill.cjs',
+    `exec node server.cjs | server ready | server closing | server closed | exit 3,
+exec node plain.cjs | server ready | exit ,SIGTERM
+node reader.cjs; echo after | server ready | exit ,SIGTERM | stdin ended
 `,
   ],
   ['npm run -s dev', concurrently('0', 'node server.cjs')],

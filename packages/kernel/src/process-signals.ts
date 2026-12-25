@@ -39,6 +39,7 @@ export interface SignalTable {
   processes(): Iterable<ProcessRecord>;
   isLive(record: ProcessRecord): boolean;
   end(record: ProcessRecord, signal: SignalName): void;
+  send(pid: number, signal: SignalName): SignalOutcome;
   /** Its worker_threads threads, which die with it. */
   threads(record: ProcessRecord): Iterable<ProcessRecord>;
   /** The process, or the thread of one, that asks on its ring. */
@@ -84,6 +85,8 @@ export class SignalDelivery {
     // Its physical owner decides: a no-COI child's is past reach of a hard end from here.
     if (record.remoteOwnerPid !== undefined && !record.hosted)
       return record.catchSignal?.(signal) === true;
+    if (record.replacedBy !== undefined)
+      return this.#table.send(record.replacedBy, signal) === 'ok';
     if (deliver(record, signal) || IGNORED.has(signal)) return true;
     if (record.dieAlone && this.#descendants(record).length > 1) {
       this.dying(record, signal);

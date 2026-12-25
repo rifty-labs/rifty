@@ -67,6 +67,8 @@ export interface ProcessRecord {
   dyingOf?: SignalName;
   /** Tells its parent of its death; its children live on (`SpawnOptions.childrenOutlive`). */
   dieAlone?(signal: SignalName): void;
+  /** The program `exec` gave this one's place to: what is sent here is its (`SignalDelivery.one`). */
+  replacedBy?: number;
   /** Blocked on a child, it has output of that to pass on: `SignalDelivery.relayedBy`. */
   relays?: boolean;
   /** Stops its program, wherever it runs. */

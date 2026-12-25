@@ -51,4 +51,5 @@ Rejected:
   child's output, and its record stays till then, so what ends the tree still finds them.
   `tree-kill` signals `sh` before its children's listeners end, or before the children themselves. A
   node process still ends its descendants: theirs end with its Worker (of a terminal's signal it
-  waits for those that listen: ADR-0651).
+  waits for those that listen: ADR-0651). After `exec` in a `-c` line, whose program is a process of
+  its own here, `sh` passes each signal to it and ends as it did.

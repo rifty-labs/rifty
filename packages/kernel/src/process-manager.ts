@@ -138,6 +138,7 @@ export class ProcessManager {
     processes: () => this.table.values(),
     isLive: (record) => this.isLive(record),
     end: (record, signal) => this.killRecordTree(record, signal),
+    send: (pid, signal) => this.signal(pid, signal),
     threads: ({ pid }) => [...this.hiddenThreads].filter((thread) => thread.pid === pid),
     caller: (context) => this.physicalRoutes.get(context),
   });
@@ -583,6 +584,12 @@ export class ProcessManager {
       // A no-COI realm's children report to the root past it: the process, if it lives, is below.
       for (const { handle } of this.table.values()) handle?.controlSignal?.(pid, signal, dying);
     }
+  }
+
+  /** `exec` in `pid`, a program this realm runs: its child `program` stands for it from here on. */
+  replaced(pid: number, program: number): void {
+    const record = this.table.get(pid);
+    if (record !== undefined) record.replacedBy = program;
   }
 
   /** The root ledger of a stored project: pids do not repeat those of its earlier sessions. */
