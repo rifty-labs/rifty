@@ -7,7 +7,7 @@
  * without a process exit). Event-sourced — no polling.
  */
 import { atGuestDeath } from '@riftydev/kernel/internal';
-import { dispatchToPort, serveCrossRealmPreview } from '@riftydev/net';
+import { dispatchToPort, releasePort, serveCrossRealmPreview } from '@riftydev/net';
 
 /**
  * The program's `port` for the other realms, until the returned call. A program dead of a signal gives
@@ -19,7 +19,10 @@ export function serveProgramPort(port: number, scope: string | undefined): () =>
     async (request) => dispatchToPort(port, request),
     scope === undefined ? {} : { scope },
   );
-  const forget = atGuestDeath(stop);
+  const forget = atGuestDeath(() => {
+    stop();
+    releasePort(port); // Its run lives on, and with it the port in the table (ADR-0671).
+  });
   return () => {
     forget();
     stop();
