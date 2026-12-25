@@ -23,17 +23,22 @@ const store = new MemoryFsSync();
 store.mkdirSync(data.path.slice(0, data.path.lastIndexOf('/')) || '/', { recursive: true });
 store.writeFileSync(data.path, new Uint8Array(data.size).fill(0x61));
 const gate = new Int32Array(data.gateSab);
-const parked = new Proxy(store, {
-  get(target, key) {
-    const value = Reflect.get(target, key, target);
-    if (typeof value !== 'function') return value;
-    if (key !== 'readFileRangeSync') return value.bind(target);
-    return (...args: unknown[]) => {
-      port.postMessage({ type: 'handling' });
-      Atomics.wait(gate, 0, 0);
-      return value.apply(target, args);
-    };
-  },
+/** `target` with its method `key` replaced, the others called on it. */
+const seam = <T extends object>(target: T, key: keyof T, replaced: unknown): T =>
+  new Proxy(target, {
+    get(_, name) {
+      if (name === key) return replaced;
+      const value = Reflect.get(target, name, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+const parked = seam(store, 'openFileSync', (path: string) => {
+  const file = store.openFileSync(path);
+  return seam(file, 'readRangeSync', (...args: Parameters<typeof file.readRangeSync>) => {
+    port.postMessage({ type: 'handling' });
+    Atomics.wait(gate, 0, 0);
+    return file.readRangeSync(...args);
+  });
 });
 const dispatcher = new SyncRpcDispatcher({ pollIntervalMs: 1 });
 installRuntimeJsFsHandlers(dispatcher, () => parked);

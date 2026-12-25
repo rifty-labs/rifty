@@ -11,7 +11,8 @@
  */
 
 import { NotImplementedError, VfsError, linkAt } from './errors.ts';
-import { type FsSync, assertWriteRange, sliceReadRange } from './fs-sync.ts';
+import { type FsSync, type OpenFile, assertWriteRange, sliceReadRange } from './fs-sync.ts';
+import { openEntry, unlinkEntry } from './open-file/opfs.ts';
 import {
   type DrainTimers,
   OpfsDrainScheduler,
@@ -22,6 +23,7 @@ import {
   assertMissWalk,
   dirEntry,
   entryImage,
+  fileEntry,
   followed,
   imageEntry,
   linkChild,
@@ -46,12 +48,7 @@ export type {
   PersistFailure,
   PersistFailureReport,
 } from './opfs-sync-types.ts';
-import {
-  DEFAULT_FILE_MODE,
-  type FsStat,
-  PERMISSION_BITS,
-  createStatMetadata,
-} from './stat-metadata.ts';
+import { type FsStat, PERMISSION_BITS } from './stat-metadata.ts';
 export { walkOpfsTree } from './opfs-preload.ts';
 import {
   basename,
@@ -264,12 +261,7 @@ export class OpfsFsSync implements FsSync {
     this.handles.set(normalized, handle);
     // Pre-warm also indexes a brand-new path (e.g. `openSync(p, create=true)`).
     if (!this.index.has(normalized)) {
-      this.index.set(normalized, {
-        kind: 'file',
-        size: handle.getSize(),
-        mode: DEFAULT_FILE_MODE,
-        metadata: createStatMetadata(0),
-      });
+      this.index.set(normalized, fileEntry(handle.getSize()));
       this.attachChild(normalized);
     }
     return handle;
@@ -336,6 +328,7 @@ export class OpfsFsSync implements FsSync {
       this.handles.delete(path);
     }
     if (entry.kind === 'link') this.links--;
+    unlinkEntry(entry, this.content.get(path), this.timesOf(path));
     this.index.delete(path);
     this.times.delete(path);
     // Drop cached content (ADR-0072) so a re-created path can't read stale
@@ -418,6 +411,11 @@ export class OpfsFsSync implements FsSync {
       }
     }
     return entry !== undefined;
+  }
+
+  openFileSync(path: string): OpenFile {
+    this.statSync(path);
+    return openEntry(this, this.index, normalizeAbsolute(path));
   }
 
   /** Index entries that are links: a miss looks for one above it only while any exist. */
@@ -525,24 +523,18 @@ export class OpfsFsSync implements FsSync {
   /** `bytes` become the file's content: times, index, the parent's dirents, then the write-through. */
   private stampContent(normalized: string, bytes: Uint8Array, mode?: number): void {
     this.content.set(normalized, bytes);
-    const wasKnown = this.index.has(normalized);
     const previousTimes = this.times.get(normalized);
     const now = Date.now();
-    const previousMtime = previousTimes?.mtime ?? 0;
-    const mtime = now <= previousMtime ? previousMtime + 1 : now;
+    const mtime = Math.max(now, (previousTimes?.mtime ?? 0) + 1);
     this.times.set(normalized, { atime: previousTimes?.atime ?? now, mtime });
     const previous = this.index.get(normalized);
-    const metadata = previous?.metadata ?? createStatMetadata(now);
-    metadata.ctime = now;
-    const kept = previous?.mode ?? (mode ?? DEFAULT_FILE_MODE) & PERMISSION_BITS;
-    this.index.set(normalized, { kind: 'file', size: bytes.byteLength, mode: kept, metadata });
-    if (!wasKnown) {
-      this.attachChild(normalized); // attachChild invalidates the parent cache
+    if (previous) {
+      // The same entry, its mode kept: an open file sees the write.
+      previous.size = bytes.byteLength;
+      previous.metadata.ctime = now;
     } else {
-      // Already a known child: attachChild is skipped, but a parent cache may
-      // exist, so drop it conservatively on every overwrite.
-      const parentEntry = this.index.get(dirnameNormalized(normalized));
-      if (parentEntry?.kind === 'dir') parentEntry.sortedDirents = null;
+      this.index.set(normalized, fileEntry(bytes.byteLength, mode, now));
+      this.attachChild(normalized);
     }
     this.enqueueWriteThrough(normalized, bytes);
   }
@@ -643,10 +635,11 @@ export class OpfsFsSync implements FsSync {
     if (!replica || !last) throw new Error('Invalid replica batch');
     try {
       const records = this.captureReplicaRecords(operations);
-      const result = await replica.commit(operations, records, this.ledger.failures.size > 0, () =>
+      const unsaved = this.ledger.failures.size > 0;
+      const result = await replica.commit(operations, records, unsaved, (held) =>
         [...this.index.keys()]
           .sort((a, b) => a.length - b.length || a.localeCompare(b))
-          .map((path) => this.replicaImage(path)),
+          .map((path) => held.get(path) ?? this.replicaImage(path)),
       );
       if (result.base) {
         // A complete image also proves absent paths and earlier failed state.
@@ -671,6 +664,8 @@ export class OpfsFsSync implements FsSync {
     return this.scheduler.afterMutations(apply);
   }
 
+  /** Until the returned call nothing is saved but for a {@link flush} or {@link fence}. */
+  readonly holdSaving = () => this.scheduler.hold();
   /** Replica `stat`: an op pending at `path`, above it or directly inside it (ADR-0643 §7). */
   hasPendingInside(path: string): boolean {
     return this.scheduler.hasPendingFor(path, true);
@@ -1083,6 +1078,7 @@ export class OpfsFsSync implements FsSync {
       if (entry) {
         this.index.set(newP, entry);
         this.index.delete(oldP);
+        entry.path &&= newP;
         if (entry.kind === 'dir') dirCreates.add(newP);
         if (entry.kind === 'link') linkMoves.add(newP);
       }

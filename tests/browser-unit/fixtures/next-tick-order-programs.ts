@@ -291,6 +291,31 @@ process.once('beforeExit', () => threw('beforeExit'));
 
 const LOOP_ENTRIES = readFileSync(new URL('./loop-entries.cjs', import.meta.url), 'utf8');
 
+/** A `FileHandle`'s streams: its reads and writes are promises, so Node itself emits what they bring in a promise job, with no turn open. */
+const FILE_HANDLE_STREAMS = `const { open } = require('node:fs/promises');
+const seen = {};
+const pair = (name) => {
+  if (seen[name]) return;
+  const at = (seen[name] = []);
+  process.nextTick(() => at.push('t'));
+  Promise.resolve().then(() => at.push('p'));
+};
+const hear = (stream, name, events) => new Promise((done) => {
+  for (const event of events) stream.on(event, () => pair(name + ' ' + event));
+  stream.on('close', () => setTimeout(done, 5));
+});
+(async () => {
+  const out = (await open('out.txt', 'w')).createWriteStream();
+  const written = hear(out, 'write', ['drain', 'finish', 'close']);
+  out.on('drain', () => out.end('z'));
+  out.write('one\\n' + 'y'.repeat(100000), () => pair('write callback'));
+  await written;
+  await hear((await open('out.txt')).createReadStream(), 'read', ['data', 'end', 'close']);
+  await hear((await open('out.txt')).readLines(), 'lines', ['line', 'close']);
+  for (const name of Object.keys(seen).sort()) console.log(name + ': ' + seen[name]);
+})();
+`;
+
 /** Started by `Module.runMain()` in a promise job: the ticks that wait are not run inside that call. */
 const NEXT_TICK_RUN_MAIN =
   "Promise.resolve().then(() => console.log('p')); process.nextTick(() => console.log('t')); console.log('main');\n";
@@ -326,6 +351,13 @@ export const nextTickNodeFilePrograms: readonly NodeFileProgram[] = [
     },
     argv: ['main.js'],
     nodeStdout: 'after\nwp\nmain\np\nwt\nt\n',
+  },
+  {
+    name: 'next-tick-file-handle-streams',
+    files: { 'main.js': FILE_HANDLE_STREAMS },
+    argv: ['main.js'],
+    nodeStdout:
+      'lines close: t,p\nlines line: p,t\nread close: t,p\nread data: p,t\nread end: t,p\nwrite callback: p,t\nwrite close: t,p\nwrite drain: p,t\nwrite finish: t,p\n',
   },
   {
     name: 'next-tick-server-events',

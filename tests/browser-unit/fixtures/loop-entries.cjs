@@ -1,5 +1,6 @@
 // Every way the event loop enters guest code: a promise job, then a tick, queued in the callback.
 // Node runs the tick first (its callback scope closes before the microtasks) in each of them.
+// Not here: what Node itself emits in a promise job (a `FileHandle`'s stream, row `next-tick-file-handle-streams`).
 // A new event rifty emits after an `await` of its own is noticed only if a step here causes it (ADR-0664).
 const path = require('node:path');
 const wanted = process.argv.slice(2);
@@ -65,6 +66,35 @@ let steps = {
         fs.close(fd, done);
       });
     }),
+  // By descriptor alone: the file has no path any more.
+  'fd calls': (done) => {
+    fs.writeFileSync('gone.txt', 'abcdef');
+    const fd = fs.openSync('gone.txt', 'r+');
+    fs.unlinkSync('gone.txt');
+    const calls = [
+      ['fstat', fd],
+      ['fsync', fd],
+      ['fdatasync', fd],
+      ['ftruncate', fd, 3],
+      ['futimes', fd, 1, 2],
+      ['fchmod', fd, 0o600],
+      ['write', fd, 'x', 0],
+      ['writev', fd, [Buffer.from('y')], 0],
+      ['readv', fd, [Buffer.alloc(2)], 0],
+      ['read', fd, Buffer.alloc(2), 0, 2, 0],
+      ['close', fd],
+    ];
+    const step = () => {
+      const call = calls.shift();
+      if (call === undefined) return done();
+      const [name, ...args] = call;
+      fs[name](...args, (error) => {
+        pair(`fd ${name} ${error?.code}`);
+        setTimeout(step, 1);
+      });
+    };
+    step();
+  },
   'read stream': (done) => {
     const stream = fs.createReadStream(file);
     for (const event of ['open', 'data', 'end']) stream.on(event, () => pair(`read ${event}`));

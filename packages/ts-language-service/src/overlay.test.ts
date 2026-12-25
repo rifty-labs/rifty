@@ -109,6 +109,7 @@ describe('open-document overlay drives diagnostics without touching the VFS', ()
     // to the real backend; override only stat to freeze the token.
     const FROZEN = { isFile: true, isDirectory: false, size: 28, mtime: 1000 };
     const frozen: FsSync = {
+      openFileSync: (p) => real.openFileSync(p),
       existsSync: (p) => real.existsSync(p),
       readFileBytesSync: (p) => real.readFileBytesSync(p),
       readFileRangeSync: (p, position, length) => real.readFileRangeSync(p, position, length),

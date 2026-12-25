@@ -20,21 +20,22 @@ function counted(): Tally {
   const tally: Tally = { into: 0, out: 0, calls: new Map() };
   const store = new MemoryFsSync();
   const size = (v: unknown): number => (v instanceof Uint8Array ? v.byteLength : 0);
-  setSyncMirror(
-    new Proxy(store, {
-      get(target, key, receiver) {
-        const member = Reflect.get(target, key, receiver);
+  // The store and each file it opens (ADR-0645): the two halves of the seam.
+  const counting = <T extends object>(inner: T): T =>
+    new Proxy(inner, {
+      get(target, key) {
+        const member = Reflect.get(target, key, target);
         if (typeof member !== 'function') return member;
         return (...args: unknown[]) => {
           tally.calls.set(String(key), (tally.calls.get(String(key)) ?? 0) + 1);
           for (const a of args) tally.into += size(a);
           const value = Reflect.apply(member, target, args);
           tally.out += size(value);
-          return value;
+          return key === 'openFileSync' ? counting(value as object) : value;
         };
       },
-    }) as FsSync,
-  );
+    });
+  setSyncMirror(counting<FsSync>(store));
   return tally;
 }
 const reset = (t: Tally) => {
@@ -56,7 +57,7 @@ describe('fd writes cost the bytes written, at the FsSync seam', () => {
     expect([t.into, t.out, Object.fromEntries(t.calls)]).toEqual([
       N * chunk.length,
       0,
-      { writeFileRangeSync: N },
+      { writeRangeSync: N },
     ]);
     fs.closeSync(fd);
     expect(fs.statSync('/log').size).toBe(N * chunk.length);
