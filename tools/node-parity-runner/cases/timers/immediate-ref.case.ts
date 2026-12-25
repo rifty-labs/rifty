@@ -20,6 +20,15 @@ const c: ParityCase = {
     disposed[Symbol.dispose]();
     console.log(disposed.hasRef(), disposed.ref().hasRef());
 
+    // A program may keep its own fields on a handle.
+    const named = setImmediate(() => console.log('named ran'));
+    named.id = 'job';
+    console.log(named.hasRef(), named.unref().hasRef());
+    clearImmediate(named);
+    for (const callback of [null, undefined, 'code']) {
+      try { setImmediate(callback); } catch (error) { console.log(error.code, error.message); }
+    }
+
     const plain = {};
     held.unref.call(plain);
     held.ref.call(plain);

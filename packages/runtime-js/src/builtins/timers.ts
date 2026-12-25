@@ -13,15 +13,15 @@ import { type SameRealmCallbacks, sameRealmCallbacks } from './process-bootstrap
 import { isActiveProcessExiting } from './process-lifecycle-events.ts';
 
 const { SymbolDispose: dispose } = primordials;
+const asyncId = Symbol('asyncId');
 
 /** Node's `Immediate`: the callback's `this`; `_onImmediate` is null once run or cleared. */
 class Immediate {
   _onImmediate: ((...a: unknown[]) => void) | null;
-  constructor(
-    readonly id: number,
-    callback: (...a: unknown[]) => void,
-  ) {
+  readonly [asyncId]: number;
+  constructor(id: number, callback: (...a: unknown[]) => void) {
     this._onImmediate = callback;
+    this[asyncId] = id;
   }
 
   ref(): this {
@@ -63,7 +63,6 @@ const SafeSet = primordials.SafeSet as SetConstructor;
 const { MathTrunc: trunc } = primordials;
 const refed = Symbol('refed');
 const hasPrimitive = Symbol('kHasPrimitive');
-const asyncId = Symbol('asyncId');
 const triggerId = Symbol('triggerId');
 const contextFrame = Symbol('kAsyncContextFrame');
 type Callback = (...args: unknown[]) => void;
@@ -444,9 +443,9 @@ interface ImmediateItem {
 const immediates = new Map<number, ImmediateItem>();
 let refedImmediates = 0;
 
-/** Its entry while it waits. By `id`: a proxy of the handle (Vue's `reactive`) is the handle, as in Node. */
+/** Its entry while it waits. By number: a proxy of the handle (Vue's `reactive`) is the handle, as in Node. */
 function pending(handle: ImmediateHandle | undefined): ImmediateItem | undefined {
-  return handle?._onImmediate ? immediates.get(handle.id) : undefined;
+  return handle?._onImmediate ? immediates.get(handle[asyncId]) : undefined;
 }
 
 function holdLoop(item: ImmediateItem | undefined, to: boolean): void {
@@ -473,7 +472,10 @@ function runImmediate(item: ImmediateItem): void {
   const previous = asyncContext.c;
   asyncContext.c = item.frame;
   try {
-    reflectApply(callback, item.handle, item.args);
+    const { child } = item.scope;
+    // Inside the frame: the child's `'uncaughtException'` listeners run in it too.
+    if (child) child.invoke(() => reflectApply(callback, item.handle, item.args));
+    else reflectApply(callback, item.handle, item.args);
   } finally {
     asyncContext.c = previous;
     item.handle._onImmediate = null;
@@ -502,9 +504,7 @@ function runImmediateTurn(id: number): void {
   holdLoop(item, false);
   // A dying process runs no later task (a host turn can come before its terminal lands).
   if (isActiveProcessExiting()) return;
-  const { child } = item.scope;
-  if (child) child.invoke(() => runImmediate(item));
-  else runImmediate(item);
+  runImmediate(item);
 }
 
 if (channel) {
@@ -513,6 +513,7 @@ if (channel) {
 }
 
 function queueImmediate(fn: Callback, args: unknown[], scope: Scope): ImmediateHandle {
+  if (typeof fn !== 'function') throw invalidCallback(fn);
   const id = nextImmediateId++;
   const handle = new Immediate(id, fn);
   const item = { handle, scope, refed: false, args, frame: asyncContext.c };
@@ -606,7 +607,7 @@ export function clearImmediate(handle: ImmediateHandle | undefined): void {
   // Only a pending one: inside its own callback Node keeps `_onImmediate` until it returns.
   const item = pending(handle);
   if (item === undefined) return;
-  immediates.delete(item.handle.id);
+  immediates.delete(item.handle[asyncId]);
   item.handle._onImmediate = null;
   holdLoop(item, false);
 }

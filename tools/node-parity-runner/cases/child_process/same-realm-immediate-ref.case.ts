@@ -18,7 +18,7 @@ const c: ParityCase = {
         resolve();
       });
     });
-    (async () => { for (const name of ['dispose', 'late-dispose', 'receiver', 'alive', 'promises']) await run(name); })();
+    (async () => { for (const name of ['dispose', 'late-dispose', 'receiver', 'throws', 'alive', 'promises']) await run(name); })();
   `,
   setup: {
     files: {
@@ -43,6 +43,16 @@ const c: ParityCase = {
         }
         if (name === 'receiver') {
           const i = setImmediate(function () { console.log(this === i, this.hasRef()); });
+        }
+        if (name === 'throws') {
+          const { AsyncLocalStorage } = require('node:async_hooks');
+          const store = new AsyncLocalStorage();
+          process.on('uncaughtException', (error) => {
+            console.log(error.message, store.getStore());
+            setImmediate(() => console.log('next', store.getStore()));
+          });
+          try { setImmediate(null); } catch (error) { console.log(error.code); }
+          store.run('job', () => setImmediate(() => { throw new Error('thrown'); }));
         }
         if (name === 'alive') {
           setTimeout(() => console.log('timer'), 30);

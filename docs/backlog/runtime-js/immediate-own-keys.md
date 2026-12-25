@@ -3,7 +3,7 @@ area: runtime-js
 status: draft
 title: "An `Immediate` has Node's own keys"
 created: 2026-12-25
-why: "`Object.keys(setImmediate(() => {}))` is `['id', '_onImmediate']`; in Node 24.16.0 `['_idleNext', '_idlePrev', '_onImmediate', '_argv', '_destroyed']`, so an inspected handle prints other fields"
+why: "`Object.keys(setImmediate(() => {}))` is `['_onImmediate']`; in Node 24.16.0 `['_idleNext', '_idlePrev', '_onImmediate', '_argv', '_destroyed']`, so an inspected handle prints other fields"
 sources: [docs/public/compat/process.md]
 code: [packages/runtime-js/src/builtins/timers.ts]
 ---
