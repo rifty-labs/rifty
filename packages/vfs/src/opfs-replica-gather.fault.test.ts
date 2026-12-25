@@ -529,38 +529,65 @@ describe('replica batch gathering on the real clock (ADR-0643)', () => {
     expect(tree(disk.reopen())[last]).toBe(String((WRITES - 1) % 251));
   });
 
-  // The turn a full gather goes at is the supplied clock's to tell; no load reds this. Without the caps
-  // it does red: 15 of 15 runs, 5 at once beside 5 busy loops on 4 CPUs (linux-x64, 2026-12-25).
-  for (const [name, cap, quarter] of [
+  // The turn a full gather goes at is the supplied clock's to tell; no load reds this. A cap off by one
+  // or more, or one admitting inside the mutation, reds it while the burst outruns the spacing.
+  for (const [name, cap, part, unit] of [
     [
       `${REPLICA_GATHER_MAX_OPS} ops`,
       (c: Commit) => c.ops / REPLICA_GATHER_MAX_OPS,
       (fs: OpfsFsSync) => {
-        for (let i = 0; i < REPLICA_GATHER_MAX_OPS / 4; i++) fs.writeFileSync('/f', bytes(1));
+        for (let i = 1; i < REPLICA_GATHER_MAX_OPS / 4; i++) fs.writeFileSync('/f', bytes(1));
       },
+      (fs: OpfsFsSync) => fs.writeFileSync('/f', bytes(1)),
     ],
     [
       `${REPLICA_GATHER_MAX_BYTES} capture bytes`,
       (c: Commit) => c.bytes / REPLICA_GATHER_MAX_BYTES,
       (fs: OpfsFsSync, i: number) =>
-        fs.writeFileSync(`/f${i}`, new Uint8Array(REPLICA_GATHER_MAX_BYTES / 4)),
+        fs.writeFileSync(`/f${i}`, new Uint8Array(REPLICA_GATHER_MAX_BYTES / 4 - 1)),
+      (fs: OpfsFsSync, i: number) => fs.writeFileSync(`/g${i}`, bytes(1)),
     ],
   ] as const) {
-    it(`a burst of twice ${name} in quarters, a timer turn after each: no batch is past the cap`, async () => {
-      const disk = replicaDisk({ autoOpen: true });
-      const fs = new OpfsFsSync(root(), surface, { replica: disk.sink });
-      await spaced(fs, disk);
-      const before = disk.commits.length;
-      for (let i = 0; i < 8; i++) {
-        quarter(fs, i);
+    it(`a burst of twice ${name} in quarters, a timer turn inside and after each: no batch is past the cap, one inside the spacing is full`, async () => {
+      // The drain's own clock readings, passed through: the last one before a commit is its admission.
+      let read = 0;
+      const now = () => {
+        read = performance.now();
+        return read;
+      };
+      const disk = replicaDisk({ autoOpen: true, mark: () => read });
+      const fs = new OpfsFsSync(root(), surface, {
+        replica: disk.sink,
+        timers: { now, setTimeout, clearTimeout },
+      });
+      // Behind a commit in flight a batch goes whole: none is while the next ops are written.
+      const settled = async () => {
         await turn();
-        // Behind a commit in flight a batch goes whole: none is while the next quarter is written.
         await Promise.all(disk.commits.map((c) => c.landed));
+      };
+      await spaced(fs, disk);
+      const before = disk.commits.length - 1;
+      for (let i = 0; i < 8; i++) {
+        part(fs, i); // one short of a quarter
+        await settled();
+        const admitted = disk.commits.length;
+        unit(fs, i);
+        expect(disk.commits).toHaveLength(admitted); // never inside the mutation
+        await settled();
       }
+      const gathered = disk.commits.length;
       await fs.flush();
-      const filled = disk.commits.slice(before).map(cap);
-      expect(filled.reduce((sum, part) => sum + part, 0)).toBe(2);
+      const filled = disk.commits.slice(before + 1).map(cap);
+      expect(filled.reduce((sum, share) => sum + share, 0)).toBe(2);
       expect(Math.max(...filled)).toBeLessThanOrEqual(1);
+      // Admitted inside the spacing (by the drain's own readings), only the cap could have: a full batch.
+      // How many were is the load's: the cap was reached 11–61 ms into the 100 (20 runs, 5 at once beside 5
+      // busy loops, linux-x64, 2026-12-25); past the spacing a broken cap goes unseen, never a false red.
+      // The flush's hurry is not a gather.
+      const early = disk.commits
+        .slice(before + 1, gathered)
+        .filter((c, i) => c.mark - (disk.commits[before + i]?.mark ?? 0) < REPLICA_GATHER_MS);
+      expect(early.map(cap)).toEqual(early.map(() => 1));
     });
   }
 
