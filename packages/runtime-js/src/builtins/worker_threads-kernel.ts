@@ -133,7 +133,7 @@ export class KernelThread {
       ...(workerData === undefined ? {} : { workerData }),
       ...(this.ports.length === 0 ? {} : { ports: this.ports }),
       ...(thread.execArgv.length === 0 ? {} : { execArgv: thread.execArgv }),
-      mapsTold: nodeStartupOptions().mapsTold,
+      mapsTold: nodeStartupOptions().mapsTold(),
     });
     if (thread.process === null) {
       throw new Error('worker_threads.Worker: kernel Node process context is unavailable');

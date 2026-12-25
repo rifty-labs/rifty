@@ -38,7 +38,7 @@ it('stays silent where the option or another thread of the process has said it',
   expect(lines).toHaveLength(1);
 
   const { process, told } = started();
-  const { mapsTold } = nodeStartupOptions();
+  const mapsTold = nodeStartupOptions().mapsTold();
   installNodeStartupOptions(new Map(), mapsTold); // a Worker's
   process.setSourceMapsEnabled(true);
   installNodeStartupOptions(new Map(), mapsTold);

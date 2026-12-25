@@ -26,8 +26,11 @@ export interface NodeStartupOptions {
   readonly disabledWarnings: readonly string[];
   /** What this program was told it runs without. */
   readonly toldUndelivered: Set<string>;
-  /** One byte for all threads of the process: 1 once it was told that stack traces are not mapped. */
-  readonly mapsTold: Uint8Array;
+  /**
+   * One byte for all threads of the process: 1 once it was told that stack traces are not mapped.
+   * A call: no shared memory lies open on a realm's globals.
+   */
+  readonly mapsTold: () => Uint8Array;
 }
 
 const RECORD = Symbol.for('rifty.runtime-js.node-startup-options.v2');
@@ -51,7 +54,7 @@ function compile(
     inputType: values.get('--input-type') as string | undefined,
     disabledWarnings: list('--disable-warning'),
     toldUndelivered: new Set<string>(),
-    mapsTold,
+    mapsTold: () => mapsTold,
   };
 }
 
@@ -73,7 +76,7 @@ export function nodeStartupOptions(): NodeStartupOptions {
 
 /** Whether to say that stack traces are not mapped: once a process, its threads included. */
 export const tellsOfMaps = (): boolean =>
-  Atomics.exchange(nodeStartupOptions().mapsTold, 0, 1) === 0;
+  Atomics.exchange(nodeStartupOptions().mapsTold(), 0, 1) === 0;
 
 /** Names, once a program, what it runs without and the option that asked for it. */
 export function tellUndelivered(
