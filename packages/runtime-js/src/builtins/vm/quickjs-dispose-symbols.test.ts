@@ -14,18 +14,18 @@ it('shares native disposal symbols across contexts and repeated script runs, as 
     const key = Symbol[name];
     const source = `Symbol.${name}`;
     const descriptor = `JSON.stringify(Object.getOwnPropertyDescriptor(Symbol, "${name}"))`;
-    const script = quickjsEngine.compile(source);
+    const script = { code: source };
     for (let i = 0; i < 2; i++) {
       const context = { key };
       quickjsEngine.initContext(context);
       try {
-        expect(quickjsEngine.runCompiled(script, context)).toBe(vm.runInNewContext(source));
-        expect(quickjsEngine.runInContext(descriptor, context)).toBe(
+        expect(quickjsEngine.run(script, context)).toBe(vm.runInNewContext(source));
+        expect(quickjsEngine.run({ code: descriptor }, context)).toBe(
           vm.runInNewContext(descriptor),
         );
-        expect(quickjsEngine.runInContext(`Symbol.keyFor(${source})`, context)).toBeUndefined();
-        expect(quickjsEngine.runInContext(`${source} === key`, context)).toBe(true);
-        expect(quickjsEngine.runCompiled(script, context)).toBe(key);
+        expect(quickjsEngine.run({ code: `Symbol.keyFor(${source})` }, context)).toBeUndefined();
+        expect(quickjsEngine.run({ code: `${source} === key` }, context)).toBe(true);
+        expect(quickjsEngine.run(script, context)).toBe(key);
       } finally {
         quickjsEngine.disposeContext(context);
       }
@@ -39,11 +39,11 @@ it('carries a disposable own key through the existing inbound symbol identity ca
   const context = { key, resource: { [key]: () => ++calls } };
   try {
     for (let i = 1; i <= 2; i++) {
-      expect(quickjsEngine.runInContext('typeof resource[key]', context)).toBe('function');
-      expect(quickjsEngine.runInContext('resource[key]()', context)).toBe(i);
-      expect(quickjsEngine.runInContext('Object.getOwnPropertySymbols(resource)[0]', context)).toBe(
-        key,
-      );
+      expect(quickjsEngine.run({ code: 'typeof resource[key]' }, context)).toBe('function');
+      expect(quickjsEngine.run({ code: 'resource[key]()' }, context)).toBe(i);
+      expect(
+        quickjsEngine.run({ code: 'Object.getOwnPropertySymbols(resource)[0]' }, context),
+      ).toBe(key);
     }
   } finally {
     quickjsEngine.disposeContext(context);
@@ -62,7 +62,7 @@ it('does not evaluate accessors or walk self references on symbol keys while see
   Object.assign(resource, { [Symbol.asyncDispose]: resource, [Symbol('cycle')]: resource });
   const context = { resource };
   try {
-    expect(quickjsEngine.runInContext('typeof resource', context)).toBe('object');
+    expect(quickjsEngine.run({ code: 'typeof resource' }, context)).toBe('object');
   } finally {
     quickjsEngine.disposeContext(context);
   }
@@ -93,7 +93,7 @@ it('preserves disposal method identity, dynamic receivers and writes, including 
     const context = { dispose, left, right, other };
     if (native) vm.createContext(context);
     const run = (src: string) =>
-      native ? vm.runInContext(src, context) : quickjsEngine.runInContext(src, context);
+      native ? vm.runInContext(src, context) : quickjsEngine.run({ code: src }, context);
     try {
       const first = run(`(() => {
         const fn = left[Symbol.dispose];
@@ -128,7 +128,7 @@ it('preserves disposal method identity, dynamic receivers and writes, including 
 it('refreshes removed and replaced own disposal methods without traversing accessors', () => {
   const resource: Record<symbol, unknown> = { [Symbol.dispose]: () => 'old' };
   const context = { resource };
-  const run = (src: string) => quickjsEngine.runInContext(src, context);
+  const run = (src: string) => quickjsEngine.run({ code: src }, context);
   try {
     expect(run('resource[Symbol.dispose]()')).toBe('old');
     resource[Symbol.dispose] = null;
@@ -156,7 +156,7 @@ it.each([new Date(0), /a/, new Uint8Array(1)])(
     const context = { object: Object.assign(object, { [Symbol.dispose]: () => 1 }) };
     try {
       for (let i = 0; i < 2; i++) {
-        expect(quickjsEngine.runInContext('typeof object[Symbol.dispose]', context)).toBe(
+        expect(quickjsEngine.run({ code: 'typeof object[Symbol.dispose]' }, context)).toBe(
           'undefined',
         );
       }
@@ -177,8 +177,10 @@ it('keeps direct deletes on both sides of the call through the final sweep', () 
   };
   const context = { resource };
   try {
-    const observed = quickjsEngine.runInContext(
-      "delete resource.pending; JSON.stringify([resource[Symbol.dispose](), Object.hasOwn(resource, 'open')])",
+    const observed = quickjsEngine.run(
+      {
+        code: "delete resource.pending; JSON.stringify([resource[Symbol.dispose](), Object.hasOwn(resource, 'open')])",
+      },
       context,
     );
     expect({ observed, keys: Object.keys(resource) }).toEqual({
@@ -199,12 +201,12 @@ it('reads new host counts between runs and still applies guest writes before the
   };
   const context = { resource };
   try {
-    expect(quickjsEngine.runInContext('resource[Symbol.dispose]()', context)).toBe(2);
+    expect(quickjsEngine.run({ code: 'resource[Symbol.dispose]()' }, context)).toBe(2);
     resource.count = 10;
-    expect(quickjsEngine.runInContext('resource[Symbol.dispose]()', context)).toBe(11);
+    expect(quickjsEngine.run({ code: 'resource[Symbol.dispose]()' }, context)).toBe(11);
     resource.count = 20;
     expect(
-      quickjsEngine.runInContext('resource.count += 5; resource[Symbol.dispose]()', context),
+      quickjsEngine.run({ code: 'resource.count += 5; resource[Symbol.dispose]()' }, context),
     ).toBe(26);
     expect(resource.count).toBe(26);
   } finally {
@@ -232,12 +234,14 @@ it('keeps guest additions and writes through same-run re-exposure without reread
   Reflect.deleteProperty(resource, 'added');
   const context = { resource, expose: () => resource };
   try {
-    const result = quickjsEngine.runInContext(
-      `
+    const result = quickjsEngine.run(
+      {
+        code: `
       resource.added = 3;
       resource.count = 5;
       expose()[Symbol.dispose]();
       JSON.stringify([resource.count, resource.added, expose() === resource])`,
+      },
       context,
     );
     expect({ result, count: resource.count, added: resource.added, reads }).toEqual({
@@ -273,7 +277,7 @@ it('does not serialize guest-created receiver data during disposal', () => {
       const result =
         engine === 'node'
           ? vm.runInNewContext(source, context)
-          : quickjsEngine.runInContext(source, context);
+          : quickjsEngine.run({ code: source }, context);
       expect(result).toBe('[0,1,true,true]');
       expect(reads).toBe(0);
       expect(typeof Reflect.get(resource, 'json')).toBe('object');
@@ -340,7 +344,7 @@ for (const key of [Symbol.dispose, Symbol.asyncDispose]) {
       const method = () => 7;
       if (change !== 'add') resource[key] = method;
       const context = { resource, alias: resource, key };
-      const run = (src: string) => quickjsEngine.runInContext(src, context);
+      const run = (src: string) => quickjsEngine.run({ code: src }, context);
       try {
         expect(run('const original = alias; resource.count')).toBe(1);
         resource.count = 10;
@@ -381,7 +385,7 @@ it.each([
       const atReturn =
         engine === 'node'
           ? vm.runInNewContext(source, context)
-          : quickjsEngine.runInContext(source, context);
+          : quickjsEngine.run({ code: source }, context);
       expect(values).toHaveLength(2);
       expect(values[0] === values[1] && values[1] === resource.extra).toBe(true);
       // QuickJS materializes the wrapper at first exposure (vm-membrane-guest-accessor-reads).
@@ -401,7 +405,7 @@ for (const key of [Symbol.dispose, Symbol.asyncDispose]) {
         const holder = null;
         const context: { holder: { resource: typeof resource } | null; resource: typeof resource } =
           first ? { holder, resource } : { resource, holder };
-        const run = (src: string) => quickjsEngine.runInContext(src, context);
+        const run = (src: string) => quickjsEngine.run({ code: src }, context);
         try {
           expect(run('const retained = resource; resource.count')).toBe(1);
           context.holder = { resource };
@@ -435,7 +439,7 @@ for (const key of [Symbol.dispose, Symbol.asyncDispose]) {
         const context = { resource, alias: resource, unrelated };
         if (native) vm.createContext(context);
         const run = (src: string) =>
-          native ? vm.runInContext(src, context) : quickjsEngine.runInContext(src, context);
+          native ? vm.runInContext(src, context) : quickjsEngine.run({ code: src }, context);
         try {
           const callback = run(`(fail) => {
           resource.count += 2;
@@ -477,7 +481,7 @@ for (const key of [Symbol.dispose, Symbol.asyncDispose]) {
       const context = { resource, key, call: (fn: () => void) => fn() };
       if (native) vm.createContext(context);
       const run = (src: string) =>
-        native ? vm.runInContext(src, context) : quickjsEngine.runInContext(src, context);
+        native ? vm.runInContext(src, context) : quickjsEngine.run({ code: src }, context);
       try {
         const ordinary = run('resource.count=5;call(()=>{resource.count+=2});resource.count');
         expect([ordinary, resource.count]).toEqual([7, 7]);
@@ -513,7 +517,7 @@ for (const key of [Symbol.dispose, Symbol.asyncDispose]) {
         const context = { a, b, key, bridge: (callback: () => void) => callback() };
         if (native) vm.createContext(context);
         const run = (src: string) =>
-          native ? vm.runInContext(src, context) : quickjsEngine.runInContext(src, context);
+          native ? vm.runInContext(src, context) : quickjsEngine.run({ code: src }, context);
         try {
           const callback = run('() => {a.count += 2; b.count += 4}');
           Object.assign(context, { callback });
@@ -534,7 +538,7 @@ for (const key of [Symbol.dispose, Symbol.asyncDispose]) {
     const a = { count: 1, [key]() {} };
     const b = { count: 5, [key]() {} };
     const context = { a, b };
-    const run = (src: string) => quickjsEngine.runInContext(src, context);
+    const run = (src: string) => quickjsEngine.run({ code: src }, context);
     try {
       const callback = run(
         '(()=>{const old = a; return ()=>[old.count+=2, a.count+=4].join()})()',
@@ -573,8 +577,8 @@ it('crosses an aliased root once per callback, without reading accessors or swee
     const ordinary = { count: 1 };
     const context = alias ? { resource, ordinary, alias: resource } : { resource, ordinary };
     try {
-      const callback = quickjsEngine.runInContext(
-        '() => {resource.count++; ordinary.count++}',
+      const callback = quickjsEngine.run(
+        { code: '() => {resource.count++; ordinary.count++}' },
         context,
       ) as () => void;
       descriptors.length = 0;
@@ -586,7 +590,7 @@ it('crosses an aliased root once per callback, without reading accessors or swee
         ordinary: ordinary.count,
         descriptors: [...descriptors],
       };
-      expect(quickjsEngine.runInContext('ordinary.count', context)).toBe(2);
+      expect(quickjsEngine.run({ code: 'ordinary.count' }, context)).toBe(2);
       return result;
     } finally {
       quickjsEngine.disposeContext(context);
@@ -617,7 +621,7 @@ for (const key of [Symbol.dispose, Symbol.asyncDispose]) {
           const source =
             '() => {resource[key]?.();return [typeof resource[key], resource.count].join()}';
           const call = (
-            native ? vm.runInContext(source, context) : quickjsEngine.runInContext(source, context)
+            native ? vm.runInContext(source, context) : quickjsEngine.run({ code: source }, context)
           ) as () => string;
           const replacement = function (this: typeof resource) {
             fresh++;

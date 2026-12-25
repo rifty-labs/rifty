@@ -41,7 +41,7 @@ export function BottomPanel(props: {
   ghostSuggestion?: TerminalGhostSuggestionProvider;
   rewriteRules?: () => readonly TerminalRewriteRule[];
   historyRecords?: () => readonly TerminalHistoryRecord[];
-  onSignal?(id: string): void;
+  onSignal?(id: string, signal: 'SIGINT' | 'SIGQUIT'): void;
   onRawInput?(id: string, data: TerminalRawInput): void;
   onResize?(id: string, dims: TerminalDims): void;
   onLink?(uri: string, event: MouseEvent): void;
@@ -190,7 +190,7 @@ export function BottomPanel(props: {
                   active={view() === 'terminal' && id === props.activeSessionId}
                   attach={(write) => props.attach(id, write)}
                   bindPresenter={(presenter) => props.bindPresenter?.(id, presenter) ?? (() => {})}
-                  onSignal={() => props.onSignal?.(id)}
+                  onSignal={(signal) => props.onSignal?.(id, signal)}
                   onRawInput={(data) => props.onRawInput?.(id, data)}
                   onResize={(dims) => props.onResize?.(id, dims)}
                   onLink={props.onLink}

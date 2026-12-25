@@ -192,7 +192,10 @@ async function startUnder(
     return { code: 127, signal: null };
   }
   const child = await start(startNode, ppid, file, args, found, stdio, terminal);
-  const kill = (): void => void child.handle.signal('SIGTERM');
+  const kill = (): void => {
+    // As `spawnUnder`: the line died of a signal its child has too.
+    if (!globalProcessManager.signals.isDying(ppid)) child.handle.signal('SIGTERM');
+  };
   stdio.signal?.addEventListener('abort', kill, { once: true });
   if (stdio.signal?.aborted) kill();
   return child.ended.finally(() => stdio.signal?.removeEventListener('abort', kill));
@@ -224,6 +227,7 @@ class SyncChild {
   #handle: ProcessHandle | undefined;
   #settled: { readonly end: SyncChildEnd } | { readonly failure: unknown } | undefined;
   #wake = (): void => {};
+  readonly #relayed: () => void;
   readonly #request: SyncChildRequest;
 
   constructor(
@@ -233,6 +237,7 @@ class SyncChild {
     startNode: StartSyncNode,
   ) {
     this.#request = request;
+    this.#relayed = globalProcessManager.signals.relayedBy(caller);
     this.#run(input, caller, startNode).then(
       (end) => this.#settle({ end }),
       (failure: unknown) => this.#settle({ failure }),
@@ -262,7 +267,9 @@ class SyncChild {
       room -= bytes.length + CHUNK_HEAD;
     }
     this.#chunks.splice(0, taken);
-    if (this.#settled === undefined || this.#chunks.length > 0) return { chunks };
+    // Its end goes alone: a caller that asks for it has passed the output before it on.
+    if (this.#settled === undefined || chunks.length > 0) return { chunks };
+    this.#relayed();
     if ('failure' in this.#settled) throw this.#settled.failure;
     return { chunks, end: this.#settled.end };
   }

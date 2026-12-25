@@ -1,6 +1,6 @@
 /**
  * ADR-0450 CallSite projection: a CallSite whose `sourceURL` is an offset
- * identity (`rifty-vm://<line>/<column>/<file>[/<own name>]`) is handed out as a
+ * identity (`rifty-vm://<line>/<column>/<file>[/<own name>][#<context script>]`) is handed out as a
  * Proxy with Node's positions. Pure; the realm stack hook owner applies it
  * (`internal/error-stack-hook.ts`), `script-offsets.ts` mints the identities.
  */
@@ -12,6 +12,11 @@ interface CallSiteLike {
   getColumnNumber(): number | null;
   getEnclosingLineNumber(): number | null;
   getEnclosingColumnNumber(): number | null;
+  getFunctionName(): string | null;
+  getEvalOrigin(): string | undefined;
+  getTypeName(): string | null;
+  isToplevel(): boolean;
+  isConstructor(): boolean;
   toString(): string;
 }
 
@@ -26,10 +31,19 @@ interface ScriptIdentity {
   /** Enclosing getters; V8 keeps them under an own `sourceURL`. */
   readonly enclosingLineOffset: number;
   readonly enclosingColumnOffset: number;
+  /** A context script, run through `eval` by rifty and as itself by Node. */
+  readonly context: boolean;
 }
 
 export const SCHEME = 'rifty-vm://';
-const IDENTITY_RE = /^rifty-vm:\/\/(-?\d+)\/(-?\d+)\/([A-Za-z0-9._%-]*)(?:\/([A-Za-z0-9._%-]+))?$/;
+const IDENTITY_RE =
+  /^rifty-vm:\/\/(-?\d+)\/(-?\d+)\/([A-Za-z0-9._%-]*)(?:\/([A-Za-z0-9._%-]+))?(?:#(\d+))?$/;
+
+/** A context script's identity inside an eval origin. */
+const CONTEXT_URL_RE = /rifty-vm:\/\/[^\s,)]*#\d+/g;
+
+/** `Object.eval [as name] (`, `new eval (`. */
+const EVAL_HEAD_RE = /^(.*(?:\.|new ))eval(?: \[as (.+)\])? \($/;
 
 const projectedSites = new WeakSet<object>();
 // Captured: a guest's `WeakSet` / `bind` must not reach a hooked `.stack` read.
@@ -46,6 +60,8 @@ const NumberParseInt = Number.parseInt;
 const StringFromCharCode = String.fromCharCode;
 const StringPrototypeLastIndexOf = String.prototype.lastIndexOf;
 const StringPrototypeSlice = String.prototype.slice;
+const StringPrototypeIncludes = String.prototype.includes;
+const StringPrototypeReplace = String.prototype.replace;
 const StringPrototypeStartsWith = String.prototype.startsWith;
 const StringPrototypeCharCodeAt = String.prototype.charCodeAt;
 const StringPrototypeToUpperCase = String.prototype.toUpperCase;
@@ -55,17 +71,14 @@ const RegExpPrototypeExec = RegExp.prototype.exec;
 const HEX_RE = /^[0-9A-F]+$/;
 
 /** `[line, column, moved right by]…` of one script, in order: a line's first entry starts its shift. */
-export type ColumnShifts = Int32Array;
-/** Scripts the loader rewrote, by `sourceURL`; a later load of the same file replaces its table. */
-export type ShiftedScripts = Map<string, ColumnShifts>;
+type ColumnShifts = Int32Array;
+/** The source's column for one of the compiled text; both from 1. */
+export type SourceColumn = (line: number, column: number) => number;
+/** Rewritten scripts by `sourceURL`; a later load of the same file replaces its columns. */
+export type ShiftedScripts = Map<string, SourceColumn>;
 const MapPrototypeGet = Map.prototype.get;
 
-function sourceColumn(
-  shifts: ColumnShifts,
-  line: number | null,
-  column: number | null,
-): number | null {
-  if (typeof line !== 'number' || typeof column !== 'number') return column;
+export function sourceColumn(shifts: ColumnShifts, line: number, column: number): number {
   let low = 0;
   let high = shifts.length / 3;
   while (low < high) {
@@ -84,19 +97,16 @@ function sourceColumn(
   return own < next ? own : next;
 }
 
-function shiftedHandler(shifts: ColumnShifts, url: string): ProxyHandler<CallSiteLike> {
+function shiftedHandler(columnOf: SourceColumn, url: string): ProxyHandler<CallSiteLike> {
+  const source = (line: number | null, column: number | null): number | null =>
+    typeof line === 'number' && typeof column === 'number' ? columnOf(line, column) : column;
   return {
     get(target, key) {
       switch (key) {
         case 'getColumnNumber':
-          return () => sourceColumn(shifts, target.getLineNumber(), target.getColumnNumber());
+          return () => source(target.getLineNumber(), target.getColumnNumber());
         case 'getEnclosingColumnNumber':
-          return () =>
-            sourceColumn(
-              shifts,
-              target.getEnclosingLineNumber(),
-              target.getEnclosingColumnNumber(),
-            );
+          return () => source(target.getEnclosingLineNumber(), target.getEnclosingColumnNumber());
         case 'toString':
           return () => {
             const text = StringCtor(target.toString());
@@ -105,7 +115,7 @@ function shiftedHandler(shifts: ColumnShifts, url: string): ProxyHandler<CallSit
             const raw = `${at}${target.getColumnNumber()}`;
             const from = apply(StringPrototypeLastIndexOf, text, [raw]) as number;
             if (from < 0) return text;
-            const column = sourceColumn(shifts, line, target.getColumnNumber());
+            const column = source(line, target.getColumnNumber());
             return `${apply(StringPrototypeSlice, text, [0, from])}${at}${column}${apply(StringPrototypeSlice, text, [from + raw.length])}`;
           };
       }
@@ -161,14 +171,37 @@ function projectCallSite(site: unknown, shifted: ShiftedScripts | undefined): un
   if (typeof callSite.getScriptNameOrSourceURL !== 'function') return site;
   const url = callSite.getScriptNameOrSourceURL();
   const identity = parseIdentity(url);
-  const shifts = shifted && (apply(MapPrototypeGet, shifted, [url]) as ColumnShifts | undefined);
-  if (identity === undefined && shifts === undefined) return site;
+  const columnOf = shifted && (apply(MapPrototypeGet, shifted, [url]) as SourceColumn | undefined);
+  const origin = url === undefined ? callSite.getEvalOrigin() : undefined;
+  const evaluated = typeof origin === 'string' && apply(StringPrototypeIncludes, origin, [SCHEME]);
+  if (identity === undefined && columnOf === undefined && !evaluated) return site;
   let proxy = callSite;
-  if (shifts !== undefined) proxy = runtimeProxy(proxy, shiftedHandler(shifts, url as string));
+  if (evaluated) proxy = runtimeProxy(proxy, evaluatedHandler);
+  if (columnOf !== undefined) proxy = runtimeProxy(proxy, shiftedHandler(columnOf, url as string));
   if (identity !== undefined) proxy = runtimeProxy(proxy, projectionHandler(identity));
   apply(WeakSetPrototypeAdd, projectedSites, [proxy]);
   return proxy;
 }
+
+/**
+ * Code a context script gave to `eval`: V8 places it by the script's identity, and names the context's
+ * global, a proxy, before it.
+ */
+function evaluatedText(text: string): string {
+  const own = apply(StringPrototypeStartsWith, text, ['Proxy.eval (']) ? 'Proxy.'.length : 0;
+  const named = apply(StringPrototypeReplace, apply(StringPrototypeSlice, text, [own]) as string, [
+    CONTEXT_URL_RE,
+    (url: string) => parseIdentity(url)?.name ?? url,
+  ]) as string;
+  return withoutOwnNames(named);
+}
+
+const evaluatedHandler: ProxyHandler<CallSiteLike> = {
+  get(target, key) {
+    if (key !== 'toString' && key !== 'getEvalOrigin') return targetMember(target, key);
+    return () => evaluatedText(StringCtor(target[key]()));
+  },
+};
 
 function projectionHandler(identity: ScriptIdentity): ProxyHandler<CallSiteLike> {
   return {
@@ -188,16 +221,59 @@ function projectionHandler(identity: ScriptIdentity): ProxyHandler<CallSiteLike>
               target.getEnclosingLineNumber(),
               target.getEnclosingColumnNumber(),
             );
+        case 'getFunctionName':
+          return () => functionName(identity, target);
         case 'getScriptNameOrSourceURL':
           return () => identity.name;
+        case 'getFileName':
+          if (identity.context) return () => identity.name;
+          break;
         case 'getEvalOrigin':
-          return () => identity.filename;
+          return () => (identity.context ? undefined : identity.filename);
+        case 'isEval':
+          if (identity.context) return () => false;
+          break;
+        case 'getTypeName':
+          return () => (isBareFrame(identity, target) ? null : typeName(identity, target));
+        case 'isToplevel':
+          return () => isBareFrame(identity, target) || target.isToplevel();
         case 'toString':
           return () => projectedToString(identity, target);
       }
       return targetMember(target, key);
     },
   };
+}
+
+/** V8 names every nameless function of `eval`'d code `eval`; a context script is not that in Node. */
+function functionName(identity: ScriptIdentity, target: CallSiteLike): string | null {
+  const name = target.getFunctionName();
+  if (!identity.context || name === null) return name;
+  return name === 'eval' ? null : withoutOwnNames(name);
+}
+
+/** `$rvmf_`: a script's top-level function; `$rvm.T.`: a function put on `this` (`context-source.ts`). */
+const OWN_NAMES_RE = /\$rvm(?:f_|\.T\.)/g;
+
+/** `type`: of the object V8 would name for `this`. */
+const withoutOwnNames = (text: string, type = ''): string =>
+  apply(StringPrototypeReplace, text, [
+    OWN_NAMES_RE,
+    (own: string) => (own === '$rvm.T.' ? type : ''),
+  ]) as string;
+
+/** The type of the frame's receiver as its author named it. */
+function typeName(identity: ScriptIdentity, target: CallSiteLike): string | null {
+  const name = target.getTypeName();
+  return identity.context && name !== null ? withoutOwnNames(name) : name;
+}
+
+/** A script's own top level, or a nameless function called on nothing: a bare location in Node. */
+function isBareFrame(identity: ScriptIdentity, target: CallSiteLike): boolean {
+  if (!identity.context || functionName(identity, target) !== null || target.isConstructor())
+    return false;
+  // The global of a context is a proxy.
+  return target.isToplevel() || target.getTypeName() === 'Proxy';
 }
 
 // Node: line + lineOffset; column + columnOffset on physical line 1 only;
@@ -234,7 +310,18 @@ function projectedToString(identity: ScriptIdentity, target: CallSiteLike): stri
     location += `:${shiftedLine}`;
     if (shiftedColumn !== 0) location += `:${shiftedColumn}`;
   }
-  return `${apply(StringPrototypeSlice, text, [0, at])}${location}${apply(StringPrototypeSlice, text, [at + raw.length])}`;
+  if (isBareFrame(identity, target))
+    return apply(StringPrototypeStartsWith, text, ['async ']) ? `async ${location}` : location;
+  let head = apply(StringPrototypeSlice, text, [0, at]) as string;
+  if (identity.context) {
+    const type = target.isConstructor() ? null : typeName(identity, target);
+    head = withoutOwnNames(head, type === null ? '' : `${type}.`);
+  }
+  if (functionName(identity, target) === null) {
+    const match = apply(RegExpPrototypeExec, EVAL_HEAD_RE, [head]) as RegExpExecArray | null;
+    if (match) head = `${match[1]}${match[2] ?? '<anonymous>'} (`;
+  }
+  return `${head}${location}${apply(StringPrototypeSlice, text, [at + raw.length])}`;
 }
 
 function parseIdentity(url: unknown): ScriptIdentity | undefined {
@@ -253,6 +340,7 @@ function parseIdentity(url: unknown): ScriptIdentity | undefined {
     columnOffset: own === undefined ? columnOffset : 0,
     enclosingLineOffset: lineOffset,
     enclosingColumnOffset: columnOffset,
+    context: match[5] !== undefined,
   };
 }
 

@@ -24,6 +24,10 @@ const c: ParityCase = {
         const rival = make();
         const err = await new Promise((ok) => rival.on('error', ok).listen(port, '127.0.0.1', () => ok('bound')));
         console.log('taken', err.code, err.syscall, rival.listening, rival.listenerCount('listening'));
+        for (const args of [[String(port)], [{ port: String(port) }]]) {
+          const refused = await new Promise((ok) => make().on('error', ok).listen(...args, () => ok('bound')));
+          console.log('taken string', refused.code, refused.port === port);
+        }
         await new Promise((ok) => s.getConnections((err, n) => ok(console.log('connections', err, n))));
         console.log(await closed(s), s.listening, s.address());
         console.log('twice', await closed(s));
@@ -33,6 +37,15 @@ const c: ParityCase = {
           await new Promise((ok) => s.listen(...args, ok));
           console.log(JSON.stringify(args), s.address().port > 0, await closed(s));
         }
+        for (const args of [[{ port: String(port) }], [' ' + port + ' '], ['0x' + port.toString(16)]]) {
+          s = make();
+          await new Promise((ok) => s.listen(...args, ok));
+          console.log('string', s.address().port === port, await closed(s));
+        }
+        s = make();
+        await new Promise((ok) => s.listen('0', ok));
+        console.log('string zero', s.address().port > 0, await closed(s));
+        for (const p of ['', ' ', '80.5', '65536', { port: '' }, { port: 'abc' }, { port: '80.5' }]) console.log(JSON.stringify(p), e(() => make().listen(p)));
         for (const p of [-1, 65536, 1.5, NaN, {}, { host: 'x' }, true]) console.log(String(p), e(() => make().listen(p)));
 
         const ac = new AbortController();

@@ -20,8 +20,8 @@ import {
   decodeFsReadRangeRequest,
   decodeFsWriteChunkRequest,
   decodeFsWriteRangeRequest,
+  readFileHeadReplyOf,
 } from './fs-rpc-protocol.ts';
-import { readFileHeadReplyOf } from './sync-rpc-fs.ts';
 
 export type VfsAccessor = () => FsSync;
 

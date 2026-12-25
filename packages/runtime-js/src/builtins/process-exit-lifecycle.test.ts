@@ -1,8 +1,9 @@
 import { spawnSync } from 'node:child_process';
 import { execPath } from 'node:process';
 import { NotImplementedError } from '@riftydev/io';
-import type { IpcFrame, KernelProcessSpec } from '@riftydev/kernel';
-import { afterEach, describe, expect, it } from 'vitest';
+import { type IpcFrame, KERNEL_PROCESS_SPEC_KEY, type KernelProcessSpec } from '@riftydev/kernel';
+import { isGuestDead } from '@riftydev/kernel/internal';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   awaitDrain,
   exitNodeProcessAfterJobs,
@@ -282,6 +283,45 @@ describe('process.exit re-entry (ADR-0445)', () => {
     await tick();
     expect(seen).toEqual([]);
     expect(frames.at(-1)).toEqual({ kind: 'control:self-exit', code: 0 });
+  });
+
+  it("a program dead of a signal still passes the terminal's size on to its children", async () => {
+    const { process, send } = processWithControl();
+    Object.defineProperty(process.stdout, 'isTTY', { value: true });
+    // Where a child on this terminal listens (`bindChildTerminal`).
+    const resized = new Promise((resolve) => process.stdout.on('resize', () => resolve('resized')));
+    Object.defineProperty(globalThis, KERNEL_PROCESS_SPEC_KEY, {
+      value: { pid: process.pid },
+      configurable: true,
+    });
+    try {
+      send({ kind: 'control:signal', signal: 'SIGINT', pid: process.pid, dying: true });
+      await vi.waitFor(() => expect(isGuestDead()).toBe(true));
+      send({ kind: 'ipc:tty-resize', cols: 119, rows: 42 });
+      await expect(Promise.race([resized, tick().then(tick)])).resolves.toBe('resized');
+    } finally {
+      for (const key of [KERNEL_PROCESS_SPEC_KEY, '__riftyGuestDeath__'])
+        Reflect.deleteProperty(globalThis, key);
+    }
+  });
+
+  it("a program dead of a signal hears no 'beforeExit' when its loop drains, as Node", async () => {
+    const { process, send } = processWithControl();
+    const heard: string[] = [];
+    process.on('beforeExit', () => heard.push('beforeExit'));
+    Object.defineProperty(globalThis, KERNEL_PROCESS_SPEC_KEY, {
+      value: { pid: process.pid },
+      configurable: true,
+    });
+    try {
+      send({ kind: 'control:signal', signal: 'SIGINT', pid: process.pid, dying: true });
+      await vi.waitFor(() => expect(isGuestDead()).toBe(true));
+      await awaitDrain();
+      expect(heard).toEqual([]);
+    } finally {
+      for (const key of [KERNEL_PROCESS_SPEC_KEY, '__riftyGuestDeath__'])
+        Reflect.deleteProperty(globalThis, key);
+    }
   });
 
   it("a message and a disconnect that arrived before 'exit' do not reach a listener after it began", async () => {

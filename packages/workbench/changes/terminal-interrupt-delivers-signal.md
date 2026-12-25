@@ -1,0 +1,3 @@
+- Ctrl-C in a terminal runs the program's `process.on('SIGINT')` listener, for the program and its child processes, and the program decides how it ends: Express and Nest close, Vite removes its lock, `&& next` runs after exit 0. With no listener: status 130. A second Ctrl-C is delivered again; `Ctrl-\` (SIGQUIT) ends a stuck program (ADR-0651).
+- `ProjectTerminalRun.stop()` is SIGTERM and a closed terminal SIGHUP, both with a listener's two seconds before the hard end. New: `ProjectTerminalRun.signal()` and `ProjectRun.signal()`.
+- Ctrl-C or `Ctrl-\` while `npm install` runs a package's script ends the script: npm reports it (`signal SIGINT`), puts `node_modules` back, exits 1, and the rest of the line runs, as with npm 11.
