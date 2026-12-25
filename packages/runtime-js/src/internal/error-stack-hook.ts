@@ -8,7 +8,8 @@
  * (Node's own: the in-process host) is left as it is.
  *
  * Once a `vm` offset script ran (ADR-0450) the slot becomes an accessor that
- * hands every hook projected CallSites.
+ * hands every hook projected CallSites. So does a module whose source assigns
+ * `prepareStackTrace`: its hook reads the files of the modules (ADR-0638).
  *
  * Realm-wide, not module-wide: a production realm can load two bundles with a
  * copy of this module each (kernel worker + node-entry); the first copy's owner
@@ -18,6 +19,7 @@
  */
 import { STACK_HOOK_OWNER, kIsNodeError } from '@riftydev/io/errors';
 import {
+  type ModuleFiles,
   SCHEME,
   type ShiftedScripts,
   type SourceColumn,
@@ -36,6 +38,7 @@ interface StackHookOwner {
   readonly installProjection: () => boolean;
   /** Scripts whose columns a rewrite moved. */
   readonly shifted: ShiftedScripts;
+  readonly modules: ModuleFiles;
   /** Undo a rewrite in the engine's message, which quotes the running text. */
   readonly messages: ((message: string) => string)[];
   readonly restoreMessage: (error: unknown) => void;
@@ -75,6 +78,21 @@ export function setColumnShifts(url: string, shifts: readonly number[]): void {
     url,
     table.length === 0 ? undefined : (line, column) => sourceColumn(table, line, column),
   );
+}
+
+/** `Error.prepareStackTrace = …`, `Error['prepareStackTrace'] ??= …`; not a source that only reads the slot. */
+const ASSIGNS_HOOK = /prepareStackTrace['"`]?\s*\]?\s*(?:\?\?|\|\||&&)?=(?!=)/;
+
+/**
+ * The loader compiled the module `file` under this `sourceURL`. V8 gives such code no file name; a
+ * guest's hook (callsites, depd, pino, import-fresh) reads the caller's file there.
+ */
+export function setModuleFile(url: string, file: string, source: string): void {
+  owner.modules.set(url, file);
+  if (!source.includes('prepareStackTrace') || !ASSIGNS_HOOK.test(source)) return;
+  // A guest's own accessor sees the assignment, its read-only slot refuses it, as in Node.
+  const slot = Reflect.getOwnPropertyDescriptor(Error, 'prepareStackTrace');
+  if (slot === undefined || slot.writable === true) owner.installProjection();
 }
 
 /** Where the columns of the script `url` were in its source; none: there. */
@@ -117,8 +135,16 @@ export const nextScriptId = (): number => owner.scriptId();
  * For a name V8 drops (`sourceURL` admits no whitespace): an identity stack frames read back as it.
  * Here, not in `builtins/vm/`: the loader needs it in hosts composed without `vm`.
  */
-export function spacedScriptSourceURL(filename: string): string | undefined {
+function spacedScriptSourceURL(filename: string): string | undefined {
   return installStackProjection() ? `${SCHEME}0/0/${encodeFilename(filename)}` : undefined;
+}
+
+/** `node -e`'s text, compiled from a rewrite that moved these columns: its `sourceURL`. */
+export function nameEvalScript(name: string, source: string, shifts: readonly number[]): string {
+  const url = (name.includes(' ') && spacedScriptSourceURL(name)) || name;
+  setColumnShifts(url, shifts);
+  setModuleFile(url, name, source);
+  return url;
 }
 
 function createOwner(): StackHookOwner {
@@ -138,6 +164,7 @@ function createOwner(): StackHookOwner {
   /** Set by the first offset script; only offset identities are projected. */
   let projecting = false;
   const shifted: ShiftedScripts = new Map();
+  const modules: ModuleFiles = new Map();
   const messages = [withoutNames];
   let lastScript = 0;
 
@@ -153,10 +180,10 @@ function createOwner(): StackHookOwner {
       defineProperty(error, 'message', { __proto__: null, value } as PropertyDescriptor);
   }
 
-  /** The trace at the source's positions, the message in the source's words. */
-  function project(error: unknown, trace: unknown): unknown {
+  /** The trace at the source's positions, the message in the source's words. `files`: for a guest's hook. */
+  function project(error: unknown, trace: unknown, files?: ModuleFiles): unknown {
     if (shifted.size > 0) restoreMessage(error);
-    return projectTrace(trace, shifted);
+    return projectTrace(trace, shifted, files);
   }
 
   /** Node v24.16.0 `lib/internal/errors.js` `defaultPrepareStackTrace` over projected CallSites. */
@@ -197,9 +224,18 @@ function createOwner(): StackHookOwner {
 
   const getPrepareStackTrace = (): unknown =>
     typeof assigned === 'function' ? wrapperFor(assigned as StackHook) : ErrorPrepareStackTrace;
-  const setPrepareStackTrace = (value: unknown): void => {
-    assigned = unwrap(value);
-  };
+  function setPrepareStackTrace(this: unknown, value: unknown): void {
+    if (this === ErrorCtor) assigned = unwrap(value);
+    // `class Own extends Error`: `Own.prepareStackTrace = …` is a property of its own.
+    else
+      defineProperty(this as object, 'prepareStackTrace', {
+        __proto__: null,
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      } as PropertyDescriptor);
+  }
   const isAccessorInstalled = (): boolean =>
     getOwnPropertyDescriptor(ErrorCtor, 'prepareStackTrace')?.get === getPrepareStackTrace;
 
@@ -214,7 +250,7 @@ function createOwner(): StackHookOwner {
     let wrapper = apply(WeakMapPrototypeGet, wrapperOf, [hook]) as StackHook | undefined;
     if (!wrapper) {
       wrapper = function prepareStackTrace(this: unknown, error: unknown, trace: unknown) {
-        return apply(hook, this, [error, projecting ? project(error, trace) : trace]);
+        return apply(hook, this, [error, projecting ? project(error, trace, modules) : trace]);
       };
       apply(WeakMapPrototypeSet, wrapperOf, [hook, wrapper]);
       apply(WeakMapPrototypeSet, hookOf, [wrapper, hook]);
@@ -224,6 +260,7 @@ function createOwner(): StackHookOwner {
 
   return {
     shifted,
+    modules,
     messages,
     restoreMessage,
     scriptId: () => ++lastScript,

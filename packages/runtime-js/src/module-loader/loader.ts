@@ -6,7 +6,7 @@ import { linkView } from '@riftydev/vfs/internal';
 import { trackEntryEvaluation } from '../builtins/entry-unsettled-await.ts';
 import { __setCreateRequireImpl } from '../builtins/module.ts';
 import { nodeMainImports, publishMainModule, runEsmMain } from '../builtins/node-entry-main.ts';
-import { setColumnShifts, spacedScriptSourceURL } from '../internal/error-stack-hook.ts';
+import { nameEvalScript } from '../internal/error-stack-hook.ts';
 import { groupHooks } from '../internal/group-hooks.ts';
 import { loaderEnvironment } from '../internal/loader-environment.ts';
 import { NODE_EVAL_IMPORT } from '../internal/node-process-globals.ts';
@@ -324,8 +324,7 @@ function createModuleLoaderCore(
     }
     return resolveModuleUnhooked(filename, filename, false);
   };
-  // Only synchronous require has just read the original file. Import edges can
-  // be preloaded, custom projections change kind, and twins can redirect again.
+  // Only `require` has just read the file: an import can be preloaded, a twin can redirect again.
   const stagePendingResolved = (resolved: ResolvedModule) => {
     if (!resolved.twinCandidate) pendingResolved = resolved;
   };
@@ -724,8 +723,7 @@ function createModuleLoaderCore(
           value: createDynamicImport(filename, deps),
           configurable: true,
         });
-      const url = (name.includes(' ') && spacedScriptSourceURL(name)) || name;
-      setColumnShifts(url, rewritten.shifts);
+      const url = nameEvalScript(name, source, rewritten.shifts);
       const turn = openTurn();
       let returned = false;
       try {

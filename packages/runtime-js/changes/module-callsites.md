@@ -1,0 +1,1 @@
+- Packages that find the calling module through `Error.prepareStackTrace` read its file name, as in Node: `callsites`, `get-caller-file`, `depd`, `import-fresh`, and `pino` with a transport named by its package.

@@ -1,7 +1,7 @@
 /**
  * ADR-0450 CallSite projection: a CallSite whose `sourceURL` is an offset
  * identity (`rifty-vm://<line>/<column>/<file>[/<own name>][#<context script>]`) is handed out as a
- * Proxy with Node's positions. Pure; the realm stack hook owner applies it
+ * Proxy with Node's positions, one of a loaded module with its file. Pure; the realm stack hook owner applies it
  * (`internal/error-stack-hook.ts`), `script-offsets.ts` mints the identities.
  */
 import { runtimeProxy } from '../../internal/proxy-identity.ts';
@@ -13,6 +13,7 @@ interface CallSiteLike {
   getEnclosingLineNumber(): number | null;
   getEnclosingColumnNumber(): number | null;
   getFunctionName(): string | null;
+  getMethodName(): string | null;
   getEvalOrigin(): string | undefined;
   getTypeName(): string | null;
   isToplevel(): boolean;
@@ -76,6 +77,8 @@ type ColumnShifts = Int32Array;
 export type SourceColumn = (line: number, column: number) => number;
 /** Rewritten scripts by `sourceURL`; a later load of the same file replaces its columns. */
 export type ShiftedScripts = Map<string, SourceColumn>;
+/** Modules the loader compiled, by `sourceURL`: Node's `getFileName()`, for an ES module its URL. */
+export type ModuleFiles = Map<string, string>;
 const MapPrototypeGet = Map.prototype.get;
 
 export function sourceColumn(shifts: ColumnShifts, line: number, column: number): number {
@@ -132,13 +135,57 @@ function targetMember(target: CallSiteLike, key: PropertyKey): unknown {
     : value;
 }
 
-/** A trace with every offset-identity CallSite handed out as its projection. */
-export function projectTrace(trace: unknown, shifted?: ShiftedScripts): unknown {
+/** V8 runs a module as `eval` code: no file, and `eval` for a nameless function. */
+function moduleHandler(file: string, url: string): ProxyHandler<CallSiteLike> {
+  const nameless = (target: CallSiteLike): boolean =>
+    target.getFunctionName() === 'eval' && target.getMethodName() !== 'eval';
+  return {
+    get(target, key) {
+      switch (key) {
+        case 'getFileName':
+        case 'getScriptNameOrSourceURL':
+          return () => file;
+        case 'isEval':
+          return () => false;
+        case 'getEvalOrigin':
+          return () => undefined;
+        case 'getFunctionName':
+          return () => {
+            const name = target.getFunctionName();
+            return name === 'Object.<anonymous>' || nameless(target) ? null : name;
+          };
+        case 'toString':
+          return () => {
+            const text = StringCtor(target.toString());
+            const place = `:${target.getLineNumber()}:${target.getColumnNumber()}`;
+            const at = apply(StringPrototypeLastIndexOf, text, [`${url}${place}`]) as number;
+            if (at < 0) return text;
+            const head = apply(StringPrototypeSlice, text, [0, at]) as string;
+            const end = apply(StringPrototypeSlice, text, [at + url.length + place.length]);
+            if (!nameless(target)) return `${head}${file}${place}${end}`;
+            const named = apply(RegExpPrototypeExec, EVAL_HEAD_RE, [
+              head,
+            ]) as RegExpExecArray | null;
+            if (named) return `${named[1]}${named[2] ?? '<anonymous>'} (${file}${place}${end}`;
+            return `${apply(StringPrototypeStartsWith, head, ['async ']) ? 'async ' : ''}${file}${place}`;
+          };
+      }
+      return targetMember(target, key);
+    },
+  };
+}
+
+/** A trace with every offset-identity CallSite, and each of `modules`, handed out as its projection. */
+export function projectTrace(
+  trace: unknown,
+  shifted?: ShiftedScripts,
+  modules?: ModuleFiles,
+): unknown {
   if (!ArrayIsArray(trace)) return trace;
   let projected: unknown[] | undefined;
   for (let index = 0; index < trace.length; index++) {
     const site: unknown = trace[index];
-    const next = projectCallSite(site, shifted);
+    const next = projectCallSite(site, shifted, modules);
     if (next === site) continue;
     projected ??= copyTrace(trace);
     projected[index] = next;
@@ -160,7 +207,11 @@ function copyTrace(trace: readonly unknown[]): unknown[] {
   return copy;
 }
 
-function projectCallSite(site: unknown, shifted: ShiftedScripts | undefined): unknown {
+function projectCallSite(
+  site: unknown,
+  shifted: ShiftedScripts | undefined,
+  modules: ModuleFiles | undefined,
+): unknown {
   if (
     typeof site !== 'object' ||
     site === null ||
@@ -174,10 +225,12 @@ function projectCallSite(site: unknown, shifted: ShiftedScripts | undefined): un
   const columnOf = shifted && (apply(MapPrototypeGet, shifted, [url]) as SourceColumn | undefined);
   const origin = url === undefined ? callSite.getEvalOrigin() : undefined;
   const evaluated = typeof origin === 'string' && apply(StringPrototypeIncludes, origin, [SCHEME]);
-  if (identity === undefined && columnOf === undefined && !evaluated) return site;
+  const file = modules && (apply(MapPrototypeGet, modules, [url]) as string | undefined);
+  if (!identity && !columnOf && !evaluated && file === undefined) return site;
   let proxy = callSite;
   if (evaluated) proxy = runtimeProxy(proxy, evaluatedHandler);
   if (columnOf !== undefined) proxy = runtimeProxy(proxy, shiftedHandler(columnOf, url as string));
+  if (file !== undefined) proxy = runtimeProxy(proxy, moduleHandler(file, url as string));
   if (identity !== undefined) proxy = runtimeProxy(proxy, projectionHandler(identity));
   apply(WeakSetPrototypeAdd, projectedSites, [proxy]);
   return proxy;

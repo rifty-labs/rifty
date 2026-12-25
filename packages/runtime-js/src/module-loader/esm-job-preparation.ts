@@ -1,5 +1,6 @@
-import { setColumnShifts } from '../internal/error-stack-hook.ts';
+import { setColumnShifts, setModuleFile } from '../internal/error-stack-hook.ts';
 import { HostFunction } from '../internal/host-function.ts';
+import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { publishRuntimeGlobal, readRuntimeGlobal } from '../internal/worker-globals.ts';
 import { CHILD_GLOBALS } from './cjs-source-rewrite.ts';
 import { ModuleLoadError } from './errors.ts';
@@ -30,6 +31,7 @@ export function finishPreparation(
   // Call detached to keep V8's `at cachedTransformEsm` frame on syntax errors.
   const { prepareEsmTransform } = deps;
   const { transformed, functionHelper } = prepareEsmTransform(source, resolved.id);
+  setModuleFile(resolved.id, resolved.url ?? fileURLFromResolvedPath(resolved.id).href, source);
   const stash: Record<string, string> = readRuntimeGlobal('esmStash') ?? {};
   stash[resolved.id] = transformed.body;
   publishRuntimeGlobal('esmStash', stash);
