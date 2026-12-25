@@ -84,7 +84,7 @@ function processExitCode(error: unknown): number | null {
 
 /**
  * ADR-0445: the drain settled with the process's terminal, Node's status. Its
- * timers die with it; any other live handle (port, pending import/fetch)
+ * timers and children die with it; any other live handle (port, pending import/fetch)
  * outlives it in this reused realm, so the realm is replaced instead.
  */
 function terminalExitCode(
@@ -94,7 +94,8 @@ function terminalExitCode(
 ): number | null {
   const exitCode = processExitCode(settlement);
   if (exitCode === null || declaredGapCause(settlement) !== null) return null;
-  invocation.clearTimers();
+  invocation.killChildren();
+  invocation.clearWork();
   if (activeRefs() > 0 || portOpen()) return null;
   takeUnhandledRejection();
   return exitCode;
@@ -184,7 +185,7 @@ export async function runNoCoiProjectCommand(
         const fatal = processExitCode(error) === null && isNodeProcessExiting(riftyProcess);
         if (fatal) Reflect.set(riftyProcess.stderr, 'write', previous.stderr);
         executionError = fatal ? (terminateFatal(error) ?? error) : error;
-        if (processExitCode(executionError) !== null) invocation.clearTimers();
+        if (processExitCode(executionError) !== null) invocation.clearWork();
       }
       // The drain settles with the terminal, else runs the entry's scheduled work.
       let terminal: number | null = null;

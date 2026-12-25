@@ -25,18 +25,18 @@ function preflight(source: string | Uint8Array, diagnostic: string | null) {
       env: { PATH: '/p/node_modules/.bin:/bin' },
       programs: ['node'],
     });
-    if (diagnostic === null) expect(found, file).toEqual({ kind: 'sh', argv: [zero, 'a'] });
+    if (diagnostic === null) expect(found, file).toMatchObject({ kind: 'sh', argv: [zero, 'a'] });
     else expect(found.kind === 'refusal' && found.error.message, file).toContain(diagnostic);
   }
 }
 
 it.each([
   ['echo "$1"', null],
-  ['sed -n p', 'shell.script.sed'],
-  ['if true; then echo hi', 'shell.script.syntax'],
-  ['if false; then echo "$((1+2))"; fi', 'shell.script.arithmetic'],
-  ['v=$(echo ok; while true; do break; done)', 'shell.script.while'],
-  ['case x in y) cat <<EOF\ncontent\nEOF\n;; esac', 'shell.script.heredoc'],
+  // Its own words, status 2: the process runs and says them.
+  ['if true; then echo hi', null],
+  ['if false; then trap x 0; fi', 'shell.builtin'],
+  ['v=$(echo ok; while true; do echo $$; done)', 'shell.special-parameter'],
+  ['case x in y) sleep 1 &\n;; esac', 'shell.background'],
 ])('preflights the entire executable before effects in %s', (tail, diagnostic) => {
   for (const head of [
     '',
@@ -56,12 +56,26 @@ it.each([0, 255])('refuses binary input with byte %d', (byte) => {
   preflight(new Uint8Array([byte]), 'shell.script.encoding');
 });
 
-it.each(['-c echo', 'other'])(
-  'refuses sh interpreter arguments %s before reading the wrong input',
-  (args) => {
-    preflight(`#!/usr/bin/env -S sh ${args}\n(((`, 'shell.exec.interpreter-argument');
-  },
-);
+// Linux: the interpreter gets its words, then the file.
+it("the `#!` line's own sh words come before the file", () => {
+  const start = (head: string) => {
+    const fs = new MemoryFsSync();
+    fs.loadFixture({ '/p/f': `${head}\necho x\n`, '/p/other': 'echo o\n' });
+    const at = { cwd: '/p', env: {}, programs: [] };
+    return createShellChildCommands({ fileSystem: () => linkView(fs) }).lookup('./f', ['a'], at);
+  };
+  for (const head of ['#!/bin/sh -e', '#! /bin/sh  -e ', '#!/usr/bin/env -S sh -e'])
+    expect(start(head)).toMatchObject({ kind: 'sh', argv: ['-e', './f', 'a'] });
+  expect(start('#!/usr/bin/env -S sh other')).toMatchObject({
+    kind: 'sh',
+    argv: ['other', './f', 'a'],
+  });
+  expect(start('#!/usr/bin/env -S sh -c echo').kind).toBe('program');
+  expect(start('#!/bin/sh -v')).toMatchObject({
+    kind: 'refusal',
+    error: { message: expect.stringContaining('child_process.sh.invocation') },
+  });
+});
 
 /** `spawn(file)` from `/p`: `/p/bin` links to `node_modules/.bin`, a sh file in each dir. */
 function spawned(file: string, path: string, cwd = '/p') {
@@ -83,12 +97,15 @@ it.each([
   ['./node_modules/.bin/:/bin', '/p', './node_modules/.bin//tool'],
   [':/bin', '/p/node_modules/.bin', 'tool'],
 ])('spawn spells $0 as execvp does for PATH %s', (path, cwd, zero) => {
-  expect(spawned('tool', path, cwd)).toEqual({ kind: 'sh', argv: [zero, 'a'] });
+  expect(spawned('tool', path, cwd)).toMatchObject({ kind: 'sh', argv: [zero, 'a'] });
 });
 
 // open/execve walk each component: `bin/..` is `node_modules`, the link's target's parent.
 it('spawn reaches a path as the kernel does, `..` after a link physical', () => {
-  expect(spawned('./bin/../x', '/bin')).toEqual({ kind: 'sh', argv: ['./bin/../x', 'a'] });
+  expect(spawned('./bin/../x', '/bin')).toMatchObject({
+    kind: 'sh',
+    argv: ['./bin/../x', 'a'],
+  });
   expect(spawned('./x/../bin/tool', '/bin')).toEqual({ kind: 'error', code: 'ENOENT' });
 });
 
@@ -173,7 +190,7 @@ describe.runIf(process.platform === 'linux')('declared differences from Node', (
   it.each([
     ['./tool/.', '/bin', 'ENOTDIR', { kind: 'error', code: 'ENOENT' }],
     ['./loop', '/bin', 'ELOOP', { kind: 'error', code: 'ENOENT' }],
-    ['tool', 'lp:.', 'ELOOP', { kind: 'sh', argv: ['./tool'] }],
+    ['tool', 'lp:.', 'ELOOP', { kind: 'sh', argv: ['./tool'], run: expect.any(Function) }],
   ])('spawn %s with PATH %s', (file, path, theirs, ours) => {
     const cwd = mkdtempSync(join(tmpdir(), 'rifty-spawn-'));
     const fs = linkView(new MemoryFsSync());
@@ -260,7 +277,7 @@ it.runIf(process.platform === 'linux')(
           env: { PATH: '/bin' },
           programs: ['node'],
         }),
-      ).toEqual({ kind: 'sh', argv: [`${cwd}/interp`, stdout.trim()] });
+      ).toMatchObject({ kind: 'sh', argv: [`${cwd}/interp`, stdout.trim()] });
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }

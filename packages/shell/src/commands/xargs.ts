@@ -218,7 +218,8 @@ function parse(args: readonly string[], ctx: CommandContext): Options {
   return options;
 }
 
-const EMPTY: StdinReader = { read: async () => null };
+/** `/dev/null`. */
+const EMPTY: StdinReader = { read: async () => null, ready: () => 'file' };
 /** How long it may hold the event loop, ms: a cancel arrives as an event. */
 const TURN = 50;
 
@@ -361,10 +362,11 @@ class Run {
 
   private async child(order: number, program: ShellCommand, args: string[]): Promise<void> {
     const { ctx, options } = this;
-    const { terminalInput: _, ...rest } = ctx;
+    const { terminalInput, replaces: _, process, ...rest } = ctx;
     const own = {
-      ...((options.file ?? '-') === '-' ? { ...rest, stdin: EMPTY } : ctx),
-      ...(ctx.process ? { process: { ...ctx.process, replace: false } } : {}),
+      ...rest,
+      ...((options.file ?? '-') === '-' ? { stdin: EMPTY } : terminalInput && { terminalInput }),
+      ...(process && { process: { ...process, replace: false } }),
     };
     try {
       this.ended.push([order, await program(args, own)]);

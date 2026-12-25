@@ -7,5 +7,5 @@ export default {
   drainCapMs: 10_000,
   setup: { files: DELIVERY_FILES },
   cwd: '/project',
-  code: deliveryProgram(['reader.cjs']),
+  code: deliveryProgram(['reader.cjs'], true),
 } satisfies ParityCase;

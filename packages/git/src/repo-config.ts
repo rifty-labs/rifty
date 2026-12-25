@@ -1,14 +1,59 @@
 /** `.git/config` of a repository, read and written by git's grammar ({@link configValue}). */
+import { NotImplementedError } from '@riftydev/io';
 import { joinPath } from '@riftydev/vfs/internal';
-import { configValue, configValues, configWith, configWithout } from './config-text.ts';
+import {
+  configValue,
+  configValues,
+  configWith,
+  configWithout,
+  keyName,
+  linkEntries,
+} from './config-text.ts';
+import { RemoteError, SeveralValuesError } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
-import { gitdirOf } from './switch-tree.ts';
+import { isRef } from './ref-name.ts';
+import type { RemoteEntry } from './types.ts';
 
+export async function gitdirOf(fs: GitFs, dir: string): Promise<string> {
+  const dotgit = joinPath(dir, '.git');
+  // The adapter resolves relative gitdir pointers against the physical worktree.
+  return (await fs.promises.stat(dotgit)).isFile()
+    ? String(await fs.promises.readFile(dotgit, 'utf8')).slice('gitdir: '.length)
+    : dotgit;
+}
+
+/** For {@link writeConfig}, which gives every byte back: one of a line not in UTF-8 is U+DC00 + it. */
 export async function configFile(fs: GitFs, dir: string): Promise<{ path: string; text: string }> {
   const path = joinPath(await gitdirOf(fs, dir), 'config');
-  const text = await fs.promises.readFile(path, 'utf8').catch(absentOnProbe);
-  return { path, text: String(text || '') };
+  const bytes = (await fs.promises.readFile(path).catch(absentOnProbe)) || new Uint8Array();
+  const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+  let text = '';
+  for (let start = 0, end = 0; start < bytes.length; start = end) {
+    end = (bytes as Uint8Array).indexOf(0x0a, start) + 1 || bytes.length;
+    const line = (bytes as Uint8Array).subarray(start, end);
+    try {
+      text += utf8.decode(line);
+    } catch {
+      for (const byte of line) text += String.fromCharCode(byte < 0x80 ? byte : 0xdc00 + byte);
+    }
+  }
+  return { path, text };
+}
+
+export async function writeConfig(fs: GitFs, path: string, text: string): Promise<void> {
+  // With `u` only a surrogate alone matches, no half of a character.
+  const parts = text.split(/([\uDC80-\uDCFF])/u);
+  const bytes = parts.flatMap((part, i) =>
+    i % 2 ? [part.charCodeAt(0) - 0xdc00] : [...new TextEncoder().encode(part)],
+  );
+  await fs.promises.writeFile(path, parts.length > 1 ? new Uint8Array(bytes) : text);
+}
+
+/** Without a repository there is none. */
+export async function configText(fs: GitFs, dir: string): Promise<string> {
+  const file = await configFile(fs, dir).catch(absentOnProbe);
+  return file ? file.text : '';
 }
 
 export async function getSetting(
@@ -17,15 +62,16 @@ export async function getSetting(
   key: string,
   bare?: string,
 ): Promise<string | undefined> {
-  const file = await configFile(fs, dir).catch(absentOnProbe);
-  return file ? configValue(file.text, key, bare) : undefined;
+  return configValue(await configText(fs, dir), key, bare);
 }
 
-/** All values of a key, in order; the file is read once. */
-export async function settingsOf(fs: GitFs, dir: string): Promise<(key: string) => string[]> {
-  const { text } = await configFile(fs, dir);
-  return (key) => configValues(text, key);
-}
+/** As git reads a boolean: a key without `=` is `true`. */
+export const getSwitch = (fs: GitFs, dir: string, key: string): Promise<string | undefined> =>
+  getSetting(fs, dir, key, 'true');
+
+/** All values of a key, in order. */
+export const getSettings = async (fs: GitFs, dir: string, key: string): Promise<string[]> =>
+  configValues(await configText(fs, dir), key);
 
 /** Reads the config; the result writes the settings at once. */
 export async function setSettings(
@@ -35,7 +81,7 @@ export async function setSettings(
 ): Promise<() => Promise<void>> {
   const { path, text } = await configFile(fs, dir);
   const next = settings.reduce((config, [key, value]) => configWith(config, key, value), text);
-  return () => fs.promises.writeFile(path, next);
+  return () => writeConfig(fs, path, next);
 }
 
 export async function setSetting(
@@ -47,7 +93,58 @@ export async function setSetting(
   await (await setSettings(fs, dir, [[key, value]]))();
 }
 
-export async function removeRemote(fs: GitFs, dir: string, remote: string): Promise<void> {
+/** `git config <key> <value>`. */
+export async function replaceSetting(
+  fs: GitFs,
+  dir: string,
+  key: string,
+  value: string,
+): Promise<void> {
+  if ((await getSettings(fs, dir, key)).length > 1) throw new SeveralValuesError(key, keyName(key));
+  await setSetting(fs, dir, key, value);
+}
+
+/** Of several urls the last, as isomorphic-git's fetch and push take it. */
+export async function listRemotes(fs: GitFs, dir: string): Promise<RemoteEntry[]> {
+  const urls = new Map<string, string>();
+  for (const { section, subsection, name, value } of linkEntries(await configText(fs, dir))) {
+    if (section !== 'remote' || subsection === undefined) continue;
+    urls.set(subsection, (name === 'url' ? value : urls.get(subsection)) ?? '');
+  }
+  return [...urls.keys()].sort().map((remote) => ({ remote, url: urls.get(remote) ?? '' }));
+}
+
+export const fetchOf = (remote: string): string => `+refs/heads/*:refs/remotes/${remote}/*`;
+
+/** isomorphic-git takes the header `[remote "origin.fetch"]` for a fetch line of `origin`. */
+export function assertFetchable(remotes: readonly string[]): void {
+  const name = remotes.find((remote) => remotes.includes(`${remote}.fetch`));
+  if (name) throw new NotImplementedError('git.remote.name', `'${name}.fetch' beside '${name}'`);
+}
+
+export async function addRemote(
+  fs: GitFs,
+  dir: string,
+  remote: string,
+  url: string,
+): Promise<void> {
+  if (!isRef(`x/${remote}/x`)) throw new Error(`'${remote}' is not a valid remote name`);
+  const names = (await listRemotes(fs, dir)).map((entry) => entry.remote);
+  if (names.includes(remote)) throw new RemoteError(`remote ${remote} already exists.`, 3);
+  assertFetchable([...names, remote]);
   const { path, text } = await configFile(fs, dir);
-  await fs.promises.writeFile(path, configWithout(text, `remote.${remote}`));
+  const added = configWith(text, `remote.${remote}.url`, url);
+  await writeConfig(fs, path, configWith(added, `remote.${remote}.fetch`, fetchOf(remote)));
+}
+
+export async function removeRemote(fs: GitFs, dir: string, remote: string): Promise<void> {
+  if (!(await listRemotes(fs, dir)).some((entry) => entry.remote === remote)) {
+    throw new RemoteError(`No such remote: '${remote}'`, 2);
+  }
+  const { path, text } = await configFile(fs, dir);
+  const without = configWithout(text, `remote.${remote}`);
+  if (without === text) {
+    throw new RemoteError(`Could not remove config section 'remote.${remote}'`, 1);
+  }
+  await writeConfig(fs, path, without);
 }

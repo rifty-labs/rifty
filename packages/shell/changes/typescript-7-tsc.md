@@ -1,0 +1,1 @@
+- `StdinReader.ready?()`: what a read would find now, for a program that polls its stdin.

@@ -16,7 +16,7 @@ beforeEach(async () => {
   vi.resetModules(); // a program's realm: nothing read yet
   directory = mkdtempSync(join(tmpdir(), 'vm-engine-'));
   realm.__RIFTY_ASSETS_URL = directory;
-  realm.__RIFTY_VM_ENGINE = 'rewrite';
+  realm.__RIFTY_VM_ENGINE = 'host';
   vm = await import('../../src/builtins/vm/index.ts');
 });
 afterEach(() => {

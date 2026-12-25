@@ -64,3 +64,8 @@ CommonJS with Node's outcome, error text and exports; the exceptions follow from
 - Syntax acorn does not know is a named `NotImplementedError('vm.rewrite.syntax')`.
 
 Gaps: `docs/public/compat/modules.md` §`node:vm`.
+
+## Corrections (active)
+
+2026-12-25: ADR-0674 renames the engine to `host` (`vm.host.syntax`), makes it the default everywhere and drops point 6's
+stderr line.

@@ -12,9 +12,6 @@ beforeAll(() => {
   mkdirSync(base);
   new Repo(base)
     .git('init', '-q', '-b', 'main')
-    // HOME of git here. Else it goes on in the background after a commit, and its lock file is gone
-    // while a row copies the repository.
-    .write('../.gitconfig', '[maintenance]\n\tauto = false\n')
     .write('.gitignore', '*.log\n')
     .write('f', 'one\n')
     .write('same', 'same\n')
@@ -764,6 +761,8 @@ const withoutObject = (r: Repo, id: string) =>
   r.rm(`.git/objects/${id.slice(0, 2)}/${id.slice(2)}`);
 const unborn = (r: Repo, name: string) =>
   r.git('checkout', '-q', '--orphan', name).git('rm', '-q', '-r', '-f', '.');
+const REMOTE_CONFIG =
+  '[core]\n\tbare = false\n[remote "origin"]\n\turl = u\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n';
 const REMOTE: Record<string, [form: string, setup?: (repo: Repo) => void]> = {
   'checkout of a branch only the remote has': ['checkout far'],
   'the same with --': ['checkout far --'],
@@ -970,12 +969,37 @@ const REMOTE: Record<string, [form: string, setup?: (repo: Repo) => void]> = {
     'checkout main',
     (r) => detached(r, 2).git('update-ref', 'refs/remotes/origin/loose', 'HEAD'),
   ],
+  'settings without a value under commented headers': [
+    'checkout far',
+    (r) =>
+      r.write(
+        '.git/config',
+        `${REMOTE_CONFIG}[checkout] # c\n\tguess\n[branch] # c\n\tautoSetupMerge\n`,
+      ),
+  ],
+  'an empty branch.autoSetupMerge': [
+    'checkout far',
+    (r) => r.write('.git/config', `${REMOTE_CONFIG}[branch]\n\tautoSetupMerge =\n`),
+  ],
+  'guessing off under a commented header': [
+    'checkout far',
+    (r) => r.write('.git/config', `${REMOTE_CONFIG}[checkout] # c\n\tguess = false\n`),
+  ],
   'loose commits taken by a new branch': ['checkout -b n', (r) => detached(r, 2)],
 };
 it.each(Object.keys(REMOTE))('%s', async (name) => {
   const [form, setup = () => {}] = REMOTE[name] as (typeof REMOTE)[string];
   const { git, rifty } = await both(setup, form);
   expect(rifty).toEqual(git);
+});
+
+it('checkout of a remote branch with a quote in its name', async () => {
+  const setup = (r: Repo) => r.git('update-ref', 'refs/remotes/origin/a"b', 'other');
+  // The harness gives git the quotes too: here git has the name from the setup.
+  const { rifty } = await both(setup, `checkout 'a"b'`);
+  const { git } = await both((r) => setup(r).git('checkout', '-q', 'a"b'), 'rev-parse HEAD');
+  const out = `branch 'a"b' set up to track 'origin/a"b'.\n`;
+  expect(rifty).toEqual({ ...git, code: 0, out, err: `Switched to a new branch 'a"b'\n` });
 });
 
 it('a clock set back: git lists a commit main has, rifty does not', async () => {
@@ -998,7 +1022,6 @@ it('a clock set back: git lists a commit main has, rifty does not', async () => 
 it.each<[string, string, (repo: Repo) => void]>([
   // The commit is on no branch: its id leads to a file.
   ['a short id of a file', 'f719', (r) => r.git('update-ref', 'refs/remotes/origin/f719', 'other')],
-  ['a name .git/config cannot hold', 'a"b', () => {}],
   ['a name isomorphic-git does not write', 'v2./topic', () => {}],
 ])('checkout -f of %s changes nothing', async (_, name, setup) => {
   const start = (r: Repo) => {

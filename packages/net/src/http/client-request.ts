@@ -16,7 +16,7 @@ import {
   unknownEncodingError,
   unpooledFromString,
 } from '@riftydev/io';
-import { asyncContext, runInFrame } from '@riftydev/io/internal';
+import { asyncContext, runInFrame, runTurn } from '@riftydev/io/internal';
 import { startRequest } from './agent-connect.ts';
 import type { AgentInstance as Agent } from './agent.ts';
 import {
@@ -773,7 +773,7 @@ export class ClientRequest extends EventEmitter {
       broken: () => deferTick(() => socket.peerEnded()),
     });
     socket.activity();
-    parserOnIncomingClient(socket, res, this.#keepsAlive(result.response));
+    runTurn(() => parserOnIncomingClient(socket, res, this.#keepsAlive(result.response)));
   }
 
   /** The server's and the request's `Connection` header (Node's parser `shouldKeepAlive`). */

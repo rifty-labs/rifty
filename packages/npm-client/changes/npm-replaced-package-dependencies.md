@@ -1,0 +1,3 @@
+- What only a replaced package needs is no longer downloaded or written to `node_modules`: `sass-embedded` brought its own dependencies and `@parcel/watcher` (16 archives, 3.2 MB), `lightningcss` brought `detect-libc`. `package-lock.json` names them, as npm's does; a package something else needs too is installed.
+- When several replacements cannot be found, the error names the first one, as npm does, not the one whose answer came first.
+- The `sass` command beside `sass-embedded` is the replacement's again, also where Vite lists `sass` as an optional peer; it ran plain `sass`.

@@ -43,6 +43,7 @@ import { completeSubmittedIo } from './fs-io-submitted.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { cpuUsage } from './loud-members.ts';
 import { memoryUsage } from './memory-usage.ts';
+import { enqueueTick, patchPromiseForNextTick } from './next-tick.ts';
 import osModule, { childOsModule } from './os.ts';
 import { createPerfHooks, publishPerformance } from './perf_hooks.ts';
 import {
@@ -64,7 +65,6 @@ import { stopStdinOnPause } from './process-stdin-reader.ts';
 import { makeStdioWriter } from './process-stdio-writer.ts';
 import { processStreams } from './process-streams.ts';
 import { installProcessWarnings } from './process-warnings.ts';
-import { enqueueTick, patchPromiseForNextTick } from './process.ts';
 import { captureProcessStdio } from './stdio-fd-source.ts';
 import timersModule, { createTimerScope, clearImmediate, timersPromises } from './timers.ts';
 import utilModule, { childUtilModule } from './util.ts';

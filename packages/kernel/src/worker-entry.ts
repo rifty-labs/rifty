@@ -35,7 +35,13 @@
  *     follow-ups.
  */
 
-import { inheritGuestMaxCpus, inheritPageMemory } from '@riftydev/io';
+import {
+  type PortTable,
+  endRun,
+  inheritGuestMaxCpus,
+  inheritPageMemory,
+  inheritPortTable,
+} from '@riftydev/io';
 import { DEFAULT_PAYLOAD_CAPACITY, SabRing } from './ipc/sab-ring.ts';
 import { SyncRpcClient } from './ipc/sync-client.ts';
 import {
@@ -60,7 +66,6 @@ import {
   publishKernelEntryBootstrap,
   publishKernelProcessSpec,
   publishKernelSyncApi,
-  readKernelSyncApi,
   watchGuestDeath,
 } from './shared-globals.ts';
 import { processOutput } from './thread-output-rpc.ts';
@@ -75,6 +80,12 @@ import {
   watchWorkerControlClose,
   workerOutputAttestation,
 } from './worker-stdio-drain.ts';
+
+/** The program is over: no output of its after this, and its ports are free. */
+function endProgram(state: WorkerOutputState): boolean {
+  endRun();
+  return sealWorkerOutput(state);
+}
 
 const scheduleWorkerMicrotask = globalThis.queueMicrotask.bind(globalThis);
 
@@ -218,11 +229,12 @@ function isRiftyProcessExit(err: unknown): err is RiftyProcessExitShape {
 
 const STDIO_ENCODER = new TextEncoder();
 
-function publishSyncCallShim(ring: SabRing): void {
+function publishSyncCallShim(ring: SabRing): SyncRpcClient {
   const client = new SyncRpcClient(ring);
   const shim: KernelSyncCall = (method, payload) => client.call(method, payload);
   const binaryShim: KernelSyncBinaryCall = (method, payload) => client.callBinary(method, payload);
   publishKernelSyncApi({ call: shim, callBinary: binaryShim });
+  return client;
 }
 
 /** {@link KernelProcessSpec.awaitTermination}: the parent's `terminate()` wakes nothing, it ends the thread. */
@@ -233,6 +245,7 @@ export function awaitWorkerTermination(): never {
 
 function publishProcessSpec(
   spec: WorkerSpawnSpec,
+  client: SyncRpcClient,
   postToParent: (message: unknown, transfer: Transferable[]) => void,
 ): void {
   watchWorkerControlClose(spec.stdio.ipc);
@@ -250,10 +263,10 @@ function publishProcessSpec(
       );
     },
     catchSignals: (mask) => {
-      readKernelSyncApi()?.call(PROCESS_CAUGHT_SIGNALS_RPC, { mask });
+      client.call(PROCESS_CAUGHT_SIGNALS_RPC, { mask });
     },
     sealOutput: () => {
-      sealWorkerOutput(spec.outputState);
+      endProgram(spec.outputState);
     },
     pid: spec.pid,
     ppid: spec.ppid,
@@ -264,9 +277,9 @@ function publishProcessSpec(
     stdio: {
       stdout: bindWorkerStdioOutput(spec.stdio.stdout, spec.outputState, 'stdout', spec.stdio.ipc),
       stderr: bindWorkerStdioOutput(spec.stdio.stderr, spec.outputState, 'stderr', spec.stdio.ipc),
-      ...(spec.hostedThread ? { processOutput: processOutput(readKernelSyncApi()!) } : {}),
+      ...(spec.hostedThread ? { processOutput: processOutput(client) } : {}),
       stdin: spec.stdio.stdin,
-      ...(spec.stdinMode === 'pull' ? { input: workerInputReader(readKernelSyncApi()!) } : {}),
+      ...(spec.stdinMode === 'pull' ? { input: workerInputReader(client) } : {}),
       ipc: spec.stdio.ipc,
     },
   };
@@ -433,7 +446,7 @@ export function finalizeWorkerEntry(
     attestation: workerOutputAttestation(spec.outputState),
   };
   let firstError: unknown;
-  const childSealed = sealWorkerOutput(spec.outputState);
+  const childSealed = endProgram(spec.outputState);
   try {
     if (childSealed) {
       sealWorkerControl(spec.outputState, spec.stdio.ipc);
@@ -470,7 +483,7 @@ export function installWorkerPeerCloseAttestation(
     }
     closing = true;
     try {
-      if (sealWorkerOutput(spec.outputState)) {
+      if (endProgram(spec.outputState)) {
         try {
           spec.stdio.ipc.postMessage({ kind: 'control:peer-closing' });
         } catch {
@@ -517,7 +530,11 @@ export function installWorkerEntry(
 
   const onMessage = async (ev: MessageEvent): Promise<void> => {
     const msg = ev.data as
-      | (WorkerInitMessage & { readonly pageMemory?: unknown; readonly maxCpus?: unknown })
+      | (WorkerInitMessage & {
+          readonly pageMemory?: unknown;
+          readonly maxCpus?: unknown;
+          readonly portTable?: PortTable;
+        })
       | undefined;
     if (!msg || msg.type !== 'init') return;
     // Init is one-shot: detach so a stray second message doesn't double-execute.
@@ -530,7 +547,7 @@ export function installWorkerEntry(
         if (event.defaultPrevented) return;
         // A thread's creator ends it on the report: it must not wait for that end.
         if (spec.hostControl && !spec.hostedThread) announceWorkerReport(spec.outputState);
-        sealWorkerOutput(spec.outputState);
+        endProgram(spec.outputState);
       });
     });
     const stderr = bindWorkerStdioOutput(
@@ -550,10 +567,11 @@ export function installWorkerEntry(
           workerSpec.syncRing,
           workerSpec.payloadCapacity ?? DEFAULT_PAYLOAD_CAPACITY,
         );
-        publishSyncCallShim(ring);
+        const client = publishSyncCallShim(ring);
         inheritPageMemory(msg.pageMemory);
+        inheritPortTable(msg.portTable);
         inheritGuestMaxCpus(msg.maxCpus);
-        publishProcessSpec(workerSpec, postToParent);
+        publishProcessSpec(workerSpec, client, postToParent);
       },
       preEntryHook: getKernelPreEntryHook(),
       drainHook: getKernelDrainHook(),

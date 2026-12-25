@@ -53,7 +53,7 @@ Smaller differences, same table:
 | on such a branch git made (`side` and the blank, with a branch `side` beside it): `--show-current`; `commit`; `checkout -b new`; `checkout side` | its name; goes to it; starts from it; switches | `side`; goes to `side`; starts from `side`, exit 0; `Already on 'side'`, exit 0, the files stay |
 | beside a branch called `HEAD` (`update-ref refs/heads/HEAD side`): `restore --staged [--worktree] f`, `checkout HEAD -- f` | `f` from that branch, with a warning | `f` from the commit checked out; where it has none, `restore --staged --worktree f` deletes `f`, exit 0 |
 | a link to a directory under `.git/refs` | its refs are read | every command that lists refs stops: `ENOTDIR` |
-| a branch `main.remote` or `main.merge`, in any case of the last word, beside a branch `main` (or any branch whose section reads as a key: `sort` with `branch.sort`), the second of them with a new upstream | both keep theirs | `Not implemented: git.config`; where git wrote both, `-d main`, `-vv` find no upstream of `main` |
+| `-u` for a branch with several `merge` lines | adds one more | writes over the last |
 | `-vv`, `--contains` where the commit of one branch is lost | lists the others, exit 0 | `Could not find <oid>`, exit 128 |
 | `-d l`, `branch n l` where the commit of `l` is lost | `couldn't look up commit object for 'refs/heads/l'`, exit 1; `not a valid branch point: 'l'` | `Could not find <oid>`, exit 128; `not a valid object name: 'l'` |
 | `-m l m` where the commit of `l` is lost | exit 128, both names are gone | renamed, exit 0 |
@@ -86,12 +86,8 @@ Smaller differences, same table:
 | a tag of a file as `<tree-ish>` | `fatal: unable to read tree (<oid>)` | other words, exit 128 too |
 | a fetch line with `@` as its source (`+@:refs/remotes/origin/x`) | valid | the guess refuses by name |
 | `a.lock./b` in a fetch line | valid | the guess refuses by name |
-| a branch or remote branch with `"` in its name, with an upstream | written escaped | `Not implemented: git.config.quote` |
-| `git branch` with a line on a branch or a remote in an unusual form: a tab beside `=`, a comment or a key after `[…]`, `\` at the end, `\"` in a name, `[branch.x]` | read | `Not implemented: git.config`, nothing changes |
-| `git branch -d`, `-v`, `-u`, `--track` with `[include]` in `.git/config` | read | the same |
+| `git branch -d`, `-v`, `-u`, `--track` with `[include]` in `.git/config` | read | `Not implemented: git.config`, nothing changes |
 | `git branch new <start>` with `[include]` in `.git/config` | read: a remote there counts | as if the file were not there |
-
-The last six come from reading `.git/config` without git's grammar.
 | `git switch -c l`, `checkout -b l` without a start, `branch.autoSetupMerge=always` | `l` follows the current branch | follows nothing (`git branch l` is right) |
 | `-a` beside a tag called `origin/main` | `remotes/origin/HEAD -> remotes/origin/main` | `-> origin/main` |
 | `-vv`, `status -sb`: `merge = refs/remotes/origin/HEAD` with `remote = .` | `origin/main`, where it leads | `origin` |

@@ -153,6 +153,8 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0652 | module.registerHooks runs Node's loading steps beside the loader's own |
 | 0654 | node:vm's rewrite engine is V8 with scope over the context object |
 | 0661 | One copy of Node's internal errors, validators and assert per realm |
+| 0664 | Browser hosts run process.nextTick in Node's order: a turn around every loop entry, a postTask hop past the microtasks |
+| 0674 | node:vm runs on the page's own engine by default |
 
 ### runtime-wasi
 
@@ -186,6 +188,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0615 | Build sql.js with public SQLite VFS exports |
 | 0637 | A served reply is the bytes Node's ServerResponse writes, parsed on the connection |
 | 0644 | An exchange is one connection of an ordinary http.Server |
+| 0671 | The processes of a project share a table of ports |
 
 ### service-worker
 
@@ -694,6 +697,7 @@ superseded.
 | 0276 Git replacement scope | 0276 note 2026-12-17 | Workbench admits one resolved batch inside the mount before claims and writes |
 | 0010 every-method-throws / terminal-state clause | 0181 | client `request`/`get` route over host `fetch()`; `createServer`/`Agent`/TLS options still loud-throw |
 | 0142 rewrite implementation and its eval / host-global leaks; 0383 D2 degraded-row text | 0654 | V8 with scope over the context object; engine selection unchanged |
+| 0142 D1 default engine; 0383 D1 one-tier exception; 0654 name `rewrite` and point 6 (stderr line) | 0674 | `host` is the default in every tier, silent; quickjs selected |
 | 0142 D1 no-COI toolchain default | 0383 | Tier defaults to rewrite with explicit quickjs opt-in; generic default and engine limits unchanged |
 | 0380 D1 discovery removal | 0382 | Missed example consumer retained; explicit compiler preload prepares synchronous discovery |
 | 0170 synchronous discovery prerequisite | 0382 | preloadTsconfigPaths before opt-in construction; explicit maps/default paths remain immediate |

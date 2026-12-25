@@ -1,4 +1,5 @@
 import { NotImplementedError, createHttpBuiltins, loadBuiltin } from '@riftydev/io';
+import { closeTurn, openTurn, runTurn } from '@riftydev/io/internal';
 import type { FsSync } from '@riftydev/vfs';
 import { joinPath } from '@riftydev/vfs/internal';
 import { linkView } from '@riftydev/vfs/internal';
@@ -8,7 +9,7 @@ import { nodeMainImports, publishMainModule, runEsmMain } from '../builtins/node
 import { setColumnShifts, spacedScriptSourceURL } from '../internal/error-stack-hook.ts';
 import { groupHooks } from '../internal/group-hooks.ts';
 import { loaderEnvironment } from '../internal/loader-environment.ts';
-import { NODE_EVAL_CJS_BINDINGS, NODE_EVAL_IMPORT } from '../internal/node-process-globals.ts';
+import { NODE_EVAL_IMPORT } from '../internal/node-process-globals.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { importSettled, importStarted } from '../internal/pending-imports.ts';
 import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
@@ -39,6 +40,7 @@ import type { ModuleLoader, ModuleLoaderOptions } from './loader-types.ts';
 import { createLoaderModule } from './module-binding.ts';
 import { type ImportAttributes, ModuleHookChains } from './module-hooks.ts';
 import { type NamespaceBox, boxNamespace } from './namespace-box.ts';
+import { installNodeEvalCjsBindings } from './node-eval-cjs-bindings.ts';
 import {
   type NodeEvalCompiler,
   type NodeEvalName,
@@ -114,29 +116,6 @@ function loadBuiltinOrThrow(id: string, overrides?: BuiltinOverrides): Record<st
   const builtin = overrides?.get(id) ?? loadBuiltin(id);
   if (!builtin) throw new ModuleLoadError('MODULE_NOT_FOUND', id, `Built-in '${id}' not found`);
   return builtin;
-}
-
-function installNodeEvalCjsBindings(
-  moduleObject: CjsModule,
-  require: CjsRequire,
-  name: NodeEvalName,
-): void {
-  const values = {
-    require,
-    module: moduleObject,
-    exports: moduleObject.exports,
-    __filename: name,
-    __dirname: '.',
-  } satisfies Record<(typeof NODE_EVAL_CJS_BINDINGS)[number], unknown>;
-  for (const key of NODE_EVAL_CJS_BINDINGS) {
-    const value = values[key];
-    objectDefinePropertyPrimordial(globalThis, key, {
-      value,
-      writable: true,
-      enumerable: true,
-      configurable: true,
-    });
-  }
 }
 
 function createModuleLoaderCore(
@@ -696,13 +675,24 @@ function createModuleLoaderCore(
   }
   nodeMainImports.set(loader, (specifier, from, onMain, onEsm) => {
     const read = () => resolver.resolve(specifier, { fromFile: from, esm: true, main: true });
-    if (!hooks.active) return importMain(read, onMain, onEsm);
-    const main = read();
-    if (isEsmMain(main)) return importMain(() => hookedMain(main), onMain, onEsm);
-    return new Promise((resolve) => {
-      const locate = hooked.locateFrom(main.id);
-      resolve(boxNamespace({ default: hooked.require(main.id, undefined, locate, onMain) }));
-    });
+    // A CommonJS main runs in it, an ES module in a promise job behind it and the preloads' ticks.
+    const turn = openTurn();
+    let returned = false;
+    try {
+      let loaded: Promise<NamespaceBox>;
+      const main = hooks.active ? read() : undefined;
+      if (main === undefined) loaded = importMain(read, onMain, onEsm);
+      else if (isEsmMain(main)) loaded = importMain(() => hookedMain(main), onMain, onEsm);
+      else
+        loaded = new Promise((resolve) => {
+          const locate = hooked.locateFrom(main.id);
+          resolve(boxNamespace({ default: hooked.require(main.id, undefined, locate, onMain) }));
+        });
+      returned = true;
+      return loaded;
+    } finally {
+      closeTurn(turn, returned);
+    }
   });
 
   return {
@@ -732,9 +722,17 @@ function createModuleLoaderCore(
         });
       const url = (name.includes(' ') && spacedScriptSourceURL(name)) || name;
       setColumnShifts(url, rewritten.shifts);
-      return reflectApplyPrimordial(indirectEvalPrimordial, globalThis, [
-        `${rewritten.source}\n//# sourceURL=${url}`,
-      ]);
+      const turn = openTurn();
+      let returned = false;
+      try {
+        const result = reflectApplyPrimordial(indirectEvalPrimordial, globalThis, [
+          `${rewritten.source}\n//# sourceURL=${url}`,
+        ]);
+        returned = true;
+        return result;
+      } finally {
+        closeTurn(turn, returned);
+      }
     },
     importNodeEvalModule(source) {
       importStarted();
@@ -747,7 +745,8 @@ function createModuleLoaderCore(
         source: source.replace(/^#!.*/, ''),
         packageRoot: null,
       };
-      const loaded = deps.loadAsyncResolved(resolved);
+      // As a file's: the preloads' ticks are ahead of the module.
+      const loaded = runTurn(() => deps.loadAsyncResolved(resolved));
       const settled = trackEsmEntry(resolved);
       void loaded.then(settled, settled);
       return loaded.finally(importSettled);

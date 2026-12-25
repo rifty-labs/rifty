@@ -5,6 +5,7 @@ import type {
   ToolchainInstallRequest,
   ToolchainOpenRequest,
   ToolchainRecoveryLink,
+  ToolchainRecoveryTimes,
   ToolchainRunBinRequest,
   ToolchainStartBinRequest,
 } from '../protocol.ts';
@@ -209,7 +210,7 @@ export function validateStartBinRequest(input: ToolchainStartBinRequest): Toolch
 
 export function validateActivationState(input: unknown, label: string): ToolchainActivationState {
   const fields = ['bindings', 'cwd', 'files', 'vfsBackend'];
-  for (const optional of ['directories', 'links', 'modes'])
+  for (const optional of ['directories', 'links', 'modes', 'times'])
     if (input !== null && typeof input === 'object' && Object.hasOwn(input, optional))
       fields.push(optional);
   const record = exactInput(input, fields, label);
@@ -279,6 +280,7 @@ export function validateActivationState(input: unknown, label: string): Toolchai
     record.directories === undefined ? undefined : validateDirectories(record.directories, label);
   const links = record.links === undefined ? undefined : validateLinks(record.links, label);
   const modes = record.modes === undefined ? undefined : validateModes(record.modes, label);
+  const times = record.times === undefined ? undefined : validateTimes(record.times, label);
   if (links !== undefined) {
     const named = [...files.map((file) => file.path), ...(directories ?? [])];
     refuseLinkOverlap(links, [...named, ...Object.keys(modes ?? {})], label);
@@ -290,6 +292,7 @@ export function validateActivationState(input: unknown, label: string): Toolchai
     ...(directories === undefined ? {} : { directories }),
     ...(links === undefined ? {} : { links }),
     ...(modes === undefined ? {} : { modes }),
+    ...(times === undefined ? {} : { times }),
     files: Object.freeze([...files].sort((left, right) => left.path.localeCompare(right.path))),
   });
 }
@@ -342,6 +345,18 @@ function validateModes(value: unknown, label: string): Readonly<Record<string, n
     modes[absolutePath(path, `${label} mode path`)] = mode;
   }
   return Object.freeze(modes);
+}
+
+function validateTimes(value: unknown, label: string): ToolchainRecoveryTimes {
+  if (value === null || typeof value !== 'object' || Array.isArray(value))
+    throw new TypeError(`${label} times must be an object`);
+  const times: Record<string, readonly [number, number]> = {};
+  for (const [path, pair] of Object.entries(value)) {
+    if (!Array.isArray(pair) || pair.length !== 2 || !pair.every(Number.isFinite))
+      throw new TypeError(`${label} times of ${path} must be two finite numbers`);
+    times[absolutePath(path, `${label} time path`)] = Object.freeze([pair[0], pair[1]] as const);
+  }
+  return Object.freeze(times);
 }
 
 function validateDirectories(value: unknown, label: string): readonly string[] {

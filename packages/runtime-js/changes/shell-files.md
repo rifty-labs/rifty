@@ -1,0 +1,2 @@
+- `child_process.spawn` of a sh file runs without a Worker route too (no-COI, the in-process runtime), where it threw `child_process.sh.script-file`.
+- Breaking: a `ChildCommandLookup` of kind `sh` carries `run`, the file run in the starting realm.

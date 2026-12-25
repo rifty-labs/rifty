@@ -6,7 +6,7 @@ import { MemoryFsSync, linkView } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import { type ChildCommandLookup, createShellChildCommands } from '../src/child-commands.ts';
 import { type BinExecutor, Shell } from '../src/index.ts';
-import { handedOff } from './_sh-handoff.ts';
+import { shProcess } from './_sh-handoff.ts';
 
 // env finds node on PATH (Linux): a PATH that runs one holds node's dir, `/usr/local/bin` here.
 const NODE_BIN = '#!/usr/bin/env node\nconsole.log(1);\n';
@@ -105,7 +105,7 @@ describe('Shell runs a file by its #! line', () => {
     }
   });
 
-  it('a file with no #! (or #!/bin/sh) starts sh with $0 as typed; a host without sh refuses', async () => {
+  it('a file with no #! (or #!/bin/sh) starts sh with $0 as typed; a host without a sh process runs it here', async () => {
     const fileSystem = new MemoryFsSync();
     fileSystem.loadFixture({ '/p/plain': 'echo hi\n', '/p/sh': '#!/bin/sh\necho hi\n' });
     const { calls, execBin } = recording();
@@ -113,20 +113,30 @@ describe('Shell runs a file by its #! line', () => {
     const shell = new Shell({ cwd: '/p', fileSystem, execBin, execSh: sh.execBin });
     for (const line of ['./plain a', './sh a']) expect((await shell.run(line)).exitCode).toBe(0);
     expect(sh.calls).toEqual(['./plain a', './sh a']);
-    const without = new Shell({ cwd: '/p', fileSystem, execBin });
-    for (const line of ['./sh', 'sh sh'])
-      expect(await without.run(line)).toMatchObject({
-        exitCode: 1,
-        stderr: expect.stringContaining('shell.script.host'),
-      });
-    expect(await without.run(`sh -c 'echo "$0 $1"' _ a`)).toMatchObject({ stdout: '_ a\n' });
+    fileSystem.loadFixture({
+      '/p/own': '#!/bin/sh -e\necho "$0 $1"; X=1; cd /; false; echo no\n',
+      '/p/exec': 'exec sh ./own "$@"\n',
+      '/p/syntax': 'echo a\nfi\n',
+    });
+    const own = new Shell({ cwd: '/p', fileSystem, execBin });
+    for (const [line, reading] of [
+      ['./sh', [0, 'hi\n', '']],
+      ['sh ./plain', [0, 'hi\n', '']],
+      ['./own b; echo "$? [$X] $PWD"', [0, './own b\n1 [] /p\n', '']],
+      ['sh ./exec c', [0, './own c\nno\n', '']],
+      ['env ./own d', [1, './own d\n', '']],
+      ['./syntax', [2, '', './syntax: 2: Syntax error: "fi" unexpected\n']],
+    ] as const) {
+      const ran = await own.run(line);
+      expect([ran.exitCode, ran.stdout, ran.stderr], line).toEqual(reading);
+    }
     expect(calls).toEqual([]);
   });
 
   // ADR-0618: the whole file is checked before sh starts; a refusal starts no sh process.
   it('a typed sh file is preflighted before sh starts', async () => {
     const fileSystem = new MemoryFsSync();
-    fileSystem.loadFixture({ '/p/bad': '#!/bin/sh\nif false; then echo "$((1+2))"; fi\n' });
+    fileSystem.loadFixture({ '/p/bad': '#!/bin/sh\nif false; then trap x 0; fi\n' });
     const sh = recording();
     const shell = new Shell({
       cwd: '/p',
@@ -136,7 +146,7 @@ describe('Shell runs a file by its #! line', () => {
     });
     expect(await shell.run('./bad')).toMatchObject({
       exitCode: 1,
-      stderr: expect.stringContaining('shell.script.arithmetic'),
+      stderr: expect.stringContaining('shell.builtin (/p/bad: line 2: `trap`'),
     });
     expect(sh.calls).toEqual([]);
   });
@@ -153,10 +163,10 @@ describe('Shell runs a file by its #! line', () => {
     const { calls, execBin } = recording();
     const sh = recording();
     const shell = new Shell({ cwd: '/p', fileSystem, execBin, execSh: sh.execBin });
-    for (const line of ['sh s.sh a', 'sh -- ./s.sh b', 'env sh s.sh c', './a d'])
+    for (const line of ['sh s.sh a', 'sh -- ./s.sh b', 'env sh s.sh c', './a d', 'sh -x s.sh'])
       expect(await shell.run(line)).toMatchObject({ exitCode: 0, stderr: '' });
     // The kernel hands the interpreter the file as written (Linux, live: `<dir>/interp.sh ./a d`).
-    expect(sh.calls).toEqual(['s.sh a', './s.sh b', 's.sh c', '/p/interp.sh ./a d']);
+    expect(sh.calls).toEqual(['s.sh a', './s.sh b', 's.sh c', '/p/interp.sh ./a d', '-x s.sh']);
     expect(await shell.run('sh absent')).toMatchObject({
       exitCode: 2,
       stderr: 'sh: 0: cannot open absent: No such file\n',
@@ -167,7 +177,7 @@ describe('Shell runs a file by its #! line', () => {
     });
     expect(await shell.run('sh sub')).toMatchObject({ exitCode: 0, stdout: '', stderr: '' });
     expect(await shell.run("sh -c 'echo line'")).toMatchObject({ exitCode: 0, stdout: 'line\n' });
-    expect((await shell.run('sh -x s.sh')).stderr).toContain('child_process.sh.invocation');
+    expect((await shell.run('sh -v s.sh')).stderr).toContain('child_process.sh.invocation');
     expect(calls).toEqual([]);
   });
 
@@ -214,7 +224,6 @@ describe('Shell runs a file by its #! line', () => {
     for (const [line, member] of [
       ['./assign', 'shell.exec.env-interpreter'],
       ['./quoted', 'shell.exec.env-interpreter'],
-      ['./cut', 'shell.script.host'],
       // The terminal runs node options through its `node` command; this one has none.
       ['./flags', 'shell.exec.node-option'],
     ] as const) {
@@ -416,9 +425,15 @@ describe('child_process lookup (execvp)', () => {
     // dash reads the file whatever its `#!`; `$0` as spelled, options before it consumed.
     expect(commands.lookup('sh', ['+', 'script.sh', 'a'], at())).toEqual({
       kind: 'sh',
+      run: expect.any(Function),
       argv: ['script.sh', 'a'],
     });
-    for (const args of [['-vc', 'echo $0', 'name'], [], ['-x', 'script.sh']]) {
+    expect(commands.lookup('sh', ['-e', 'script.sh', 'a'], at())).toEqual({
+      kind: 'sh',
+      run: expect.any(Function),
+      argv: ['-e', 'script.sh', 'a'],
+    });
+    for (const args of [['-vc', 'echo $0', 'name'], [], ['-s', 'script.sh']]) {
       const lookup = commands.lookup('sh', args, at());
       expect(lookup.kind === 'refusal' && lookup.error.message).toMatch(
         /child_process\.sh\.invocation/,
@@ -448,6 +463,7 @@ describe('child_process lookup (execvp)', () => {
     expect(kind(commands.lookup('only-dir', [], at({ PATH: '/c' })))).toBe('EACCES');
     expect(commands.lookup('script', [], at({ PATH: '/b' }))).toEqual({
       kind: 'sh',
+      run: expect.any(Function),
       argv: ['/b/script'],
     });
     expect(kind(commands.lookup('bad', [], at({ PATH: '/b' })))).toBe('ENOENT');
@@ -466,7 +482,7 @@ describe('child_process lookup (execvp)', () => {
     const fs = new MemoryFsSync();
     fs.loadFixture({ '/p/s.sh': '#!/bin/sh\necho hi\n' });
     const commands = createShellChildCommands({ fileSystem: () => fs });
-    for (const line of ['sh -x s.sh', '/bin/sh -x s.sh']) {
+    for (const line of ['sh -v s.sh', '/bin/sh -v s.sh']) {
       const lookup = commands.lookup('sh', ['-c', line], at());
       if (lookup.kind !== 'program') throw new Error('expected a program');
       let err = '';
@@ -615,17 +631,8 @@ describe.runIf(process.platform === 'linux')('the typed line looks up physically
         execBin: recording().execBin,
         // The sh process: rifty's executor on the file, as the Worker runs it.
         execSh: async (zero, args, ctx) => {
-          const out = {
-            text: () => stdout,
-            write: (d: string | Uint8Array) => {
-              stdout += d;
-            },
-          };
-          const [code] = await handedOff(
-            memory,
-            { file: zero, args, cwd: ctx.cwd, env: ctx.env, stdout: out, stderr: out },
-            () => [null, '', ''],
-          );
+          const [code, out] = await shProcess(memory, [zero, ...args], ctx);
+          stdout += out;
           return code ?? 1;
         },
         binSh,

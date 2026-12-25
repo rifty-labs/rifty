@@ -813,7 +813,7 @@ const shellFiles = {
 };
 const ABSENT = "the shell is not in this sandbox: add the 'shell' capability";
 /** sh by any way in; that stock's own refusals (some invocations, a sh file off a COI Worker) stay, said too. */
-const noSh = `throw NotImplementedError Not implemented: sh (${ABSENT} (with it, sh answers as in the stock sandbox, which refuses some sh invocations and a sh file outside a COI Worker))`;
+const noSh = `throw NotImplementedError Not implemented: sh (${ABSENT} (with it, sh answers as in the stock sandbox, which refuses some sh invocations))`;
 /** A command of sh: it runs with the shell. */
 const noCommand = (name: string) =>
   `throw NotImplementedError Not implemented: child_process.spawn.shell-command ('${name}' is a command of rifty's sh, and ${ABSENT})`;

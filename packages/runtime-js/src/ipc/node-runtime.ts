@@ -7,7 +7,7 @@
  * `installNodeRuntime` is the pre-entry hook: it builds the process AND, gated
  * to Node workers, runs the rich extras (`patchPromiseForNextTick` for nextTick
  * ordering + `globalThis.Buffer` + `globalThis.global`). QuickJS-selected Node
- * workers return engine readiness; WASI/rewrite workers remain synchronous.
+ * workers return engine readiness; WASI workers and those on the vm `host` engine remain synchronous.
  *
  * Before ADR-0039 the kernel installed this shim itself; the audit flagged that
  * as a Node-API leak, so runtime-js now owns it. Before ADR-0157 the pre-entry
@@ -25,16 +25,13 @@ import {
 import { Buffer } from '../builtins/buffer.ts';
 import type { NodeFetch } from '../builtins/fetch-globals.ts';
 import { installGuestHardwareConcurrency } from '../builtins/guest-cpus.ts';
+import { patchPromiseForNextTick } from '../builtins/next-tick.ts';
 import { readNodeEntryBootstrapIfPresent } from '../builtins/node-entry-runtime-config.ts';
 import {
   sameRealmCallbacks,
   setActiveNodeProcessBootstrap,
 } from '../builtins/process-bootstrap-identity.ts';
-import {
-  NodeProcess,
-  bindNodeProcessDescendantAuthority,
-  patchPromiseForNextTick,
-} from '../builtins/process.ts';
+import { NodeProcess, bindNodeProcessDescendantAuthority } from '../builtins/process.ts';
 import { loadSelectedVmEngine } from '../builtins/vm/engine-name.ts';
 import { installWebGlobals } from '../builtins/web-globals.ts';
 import { installCloneAdmission } from '../internal/clone-admission.ts';

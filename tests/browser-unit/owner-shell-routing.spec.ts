@@ -90,21 +90,21 @@ test('a direct workspace module runs in the real owner child with argv and exit 
   expect(direct.out).toContain('DIRECT_ARGS:first,second');
 
   // No `#!`: execve's ENOEXEC hands the file to sh as a script (Node's execvp,
-  // bash) — rifty's sh runs no script files, so a named refusal, never node.
+  // bash): to dash it is no syntax, and node never sees it.
   await writeOwnerFile(page, '/scratch/scripts/plain.mjs', "console.log('PLAIN_RAN');\n");
   const plain = await execLine(page, '/home/project/scripts/plain.mjs');
-  expect(plain.exit, plain.out).not.toBe(0);
-  expect(plain.out).toContain('shell.script.syntax');
+  expect(plain.exit, plain.out).toBe(2);
+  expect(plain.out).toContain('1: Syntax error: word unexpected (expecting ")")');
   expect(plain.out).not.toContain('PLAIN_RAN');
 
   await writeOwnerFile(
     page,
     '/scratch/scripts/example',
-    '#!/bin/sh\necho SCRIPT_RAN\nif false; then echo $((1)); fi\n',
+    '#!/bin/sh\necho SCRIPT_RAN\nif false; then trap - EXIT; fi\n',
   );
   const refused = await execLine(page, './scripts/example');
   expect(refused.exit, refused.out).toBe(1);
-  expect(refused.out).toContain('shell.script.arithmetic');
+  expect(refused.out).toContain('shell.builtin (/home/project/scripts/example: line 3: `trap`');
   expect(refused.out).not.toContain('SCRIPT_RAN');
 });
 

@@ -3,6 +3,7 @@
 import { SIGNALS, type SignalName, deferTask, isSignalName } from '@riftydev/io';
 import type { SyncRpcCallerContext } from './ipc/sync-handlers.ts';
 import type { ProcessRecord } from './process-record.ts';
+import { isGuestDead, isRealmProcess } from './shared-globals.ts';
 
 /** kill(2)'s answer. A signal of `null` is signal 0: the check alone. */
 export type SignalOutcome = 'ok' | 'ESRCH' | 'EPERM';
@@ -59,6 +60,7 @@ export class SignalDelivery {
 
   /** `pid`, which this realm runs, died of a signal its descendants still handle. */
   isDying(pid: number): boolean {
+    if (isRealmProcess(pid)) return isGuestDead();
     return [...this.#table.processes()].some((of) => of.pid === pid && of.dyingOf !== undefined);
   }
 

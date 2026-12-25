@@ -26,6 +26,9 @@ import { Shell } from '../src/index.ts';
 
 export const root = mkdtempSync(join(tmpdir(), 'rifty-switch-tree-'));
 export const base = join(root, 'base');
+// HOME of git here. Else it goes on in the background after a commit, and its lock file is gone while a
+// row copies the repository.
+writeFileSync(join(root, '.gitconfig'), '[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n');
 export const ENV = {
   GIT_AUTHOR_NAME: 'T',
   GIT_AUTHOR_EMAIL: 't@example.com',

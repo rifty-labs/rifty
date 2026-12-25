@@ -1,0 +1,1 @@
+- Twin catalogue: `typescript` `^7.1.2` → same-version `@typescript/typescript-wasip1-wasm` (`lib/tsc.js`, ADR-0614).

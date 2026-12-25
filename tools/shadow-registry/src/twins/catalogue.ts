@@ -6,6 +6,9 @@ import type { TwinCatalogueEntry } from './schema.ts';
  * - esbuild: >=0.21.5 <0.29.0 (verified 0.21.5 / 0.25.12 / 0.28.1 / 0.28.2)
  * - rollup: ^4.2.0 || ^5.0.0 (4.0.0–4.1.1 lack xxhashBase64Url; 4.1.3–4.1.6 lack parseAsync; verified 4.2.0 / 4.42.0 / 4.64.5 / 4.70.2 / 5.2.1)
  * - lightningcss: ^1.23.0 (<=1.22.1 lack wasm-node.cjs; verified 1.23.0 / 1.29.3 / 1.32.0 / 1.33.0)
+ * - typescript: ^7.1.2 (Microsoft publishes the wasip1 build with each release since 7.1.1-rc,
+ *   from the same commit; 7.0 has none; verified 7.1.2). `lib/tsc.js` is the launcher that execs
+ *   the platform binary; the entry it becomes runs `lib/tsc.wasm` (runtime-js `typescript-twin.ts`)
  */
 export const TWIN_CATALOGUE: readonly TwinCatalogueEntry[] = Object.freeze([
   Object.freeze({
@@ -40,6 +43,17 @@ export const TWIN_CATALOGUE: readonly TwinCatalogueEntry[] = Object.freeze([
     }),
     twin: Object.freeze({
       packageName: 'lightningcss-wasm',
+      version: 'same-as-trigger' as const,
+    }),
+  }),
+  Object.freeze({
+    packageName: 'typescript',
+    admittedRange: '^7.1.2',
+    redirects: Object.freeze({
+      'lib/tsc.js': 'dist/index.js',
+    }),
+    twin: Object.freeze({
+      packageName: '@typescript/typescript-wasip1-wasm',
       version: 'same-as-trigger' as const,
     }),
   }),

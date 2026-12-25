@@ -27,6 +27,10 @@ export interface InstallTree {
   /** npm's lock of the tree, the twins in it, their edges not. */
   readonly lockfile: Lockfile;
   readonly twins: TwinEdges;
+  /** Paths the lock has and rifty leaves out: `leaveOutReplaced`. */
+  readonly leftOut: ReadonlySet<string>;
+  /** Again, once a package that needed some of the rest is gone; the paths that go with it. */
+  leaveOut(): readonly string[];
 }
 
 /** The lock an install starts from, and npm's record of `node_modules`. */
@@ -73,6 +77,7 @@ export async function resolveInstallTree(
   request: IdealTreeRequest,
   filesOf: (
     root: ArboristNode,
+    leaveOut: InstallTree['leaveOut'],
   ) => Promise<ReadonlyMap<string, Readonly<Record<string, Uint8Array>>>>,
 ): Promise<InstallTree> {
   const asked = new Set(request.add?.map((spec) => spec.slice(0, spec.indexOf('@', 1))));
@@ -106,23 +111,42 @@ export async function resolveInstallTree(
       // `npm ci` does not go on without what the lock pins.
       prior.frozen ? new Set() : optional,
     );
-    await Promise.all(
-      missing.map(async (twin) => {
-        const { at, of, name, recipe } = twin;
-        await assertTwin(npm, twin).catch((error) => {
-          if (!recipe) throw companionError(of, twin, error);
-          if (!optional.has(at)) throw error;
-          policy.refused.set(of, error);
-          removeEdges(lock.packages[at]!, { [name]: '' });
-        });
-      }),
-    );
+    const checked = await Promise.allSettled(missing.map((twin) => assertTwin(npm, twin)));
+    // Answers come in any order; npm names the first package that fails.
+    checked.forEach((outcome, index) => {
+      if (outcome.status === 'fulfilled') return;
+      const { at, of, name, recipe } = missing[index]!;
+      if (!recipe) throw companionError(of, missing[index]!, outcome.reason);
+      if (!optional.has(at)) throw outcome.reason;
+      policy.refused.set(of, outcome.reason);
+      removeEdges(lock.packages[at]!, { [name]: '' });
+    });
     // A twin the project had anyway needs its edge in the tree too, not in the text alone.
     const isLinked = placed.every(({ location, edgesOut }) =>
       Object.keys(twins.get(location) ?? {}).every((name) => edgesOut.has(name)),
     );
     const isPlaced = missing.length === 0 && !isBare && !isMoved && isLinked;
-    if (isPlaced) return await finished(npm, root, lock, twins, await filesOf(root));
+    if (isPlaced) {
+      const leftOut = new Set<string>();
+      const inert = [...root.inventory.values()].filter((node) => node.inert);
+      const npms = new Set(inert.map(({ location }) => location));
+      let tree: ArboristNode = root;
+      const leaveOut = () => {
+        const paths = leaveOutReplaced(tree, twins, policy).map(({ location }) => location);
+        for (const path of paths) leftOut.add(path);
+        return paths;
+      };
+      leaveOut();
+      const files = await filesOf(root, leaveOut);
+      const { root: last, lockfile } = await finished(npm, root, lock, twins, files, npms);
+      if (last !== root) {
+        // What is bundled needs packages too: all but npm's own marks is counted again.
+        tree = last;
+        leftOut.clear();
+        leaveOut();
+      }
+      return { root: last, lockfile, twins, leftOut, leaveOut };
+    }
     const text = JSON.stringify(lock);
     if (given.has(text))
       throw new NotImplementedError(
@@ -134,6 +158,71 @@ export async function resolveInstallTree(
   }
 }
 
+/**
+ * Marks `inert` what npm's lock has and nothing here runs: what only a replaced package needs, and
+ * what a recipe omits of a twin nobody else asks for. All else in the tree stays with what it needs.
+ * A link's own needs are its target's: a tree with one is refused (`npm-client.linked-package`), so
+ * none is followed here.
+ */
+function leaveOutReplaced(
+  root: ArboristNode,
+  twins: TwinEdges,
+  policy: TreePolicy,
+): readonly ArboristNode[] {
+  /** What is needed, and which optional packages it does without. */
+  const needed = new Map<ArboristNode, ReadonlySet<string>>();
+  const spare = new Set<ArboristNode>();
+  const need = (first: ArboristNode) => {
+    const queue: [ArboristNode, ReadonlySet<string>][] = [[first, NOTHING]];
+    for (const [node, omitted] of queue) {
+      const before = needed.get(node);
+      // A dependent of its own wants it whole; what a recipe asks for besides changes nothing.
+      if (before && (before.size === 0 || omitted.size > 0)) continue;
+      needed.set(node, omitted);
+      const { location, packageName, version } = node;
+      const own = twins.get(location) ?? {};
+      // Only one with its twin is replaced: a copy a tarball brings runs as it is.
+      const recipe =
+        twins.has(location) && recipeOf(location, { name: packageName, version }, policy);
+      for (const [name, to] of requestsOf(node)) {
+        const isTwin = name in own;
+        if (omitted.has(name) || (recipe && !isTwin)) spare.add(to);
+        else queue.push([to, isTwin && recipe ? omittedBy(recipe) : NOTHING]);
+      }
+    }
+  };
+  for (let next: ArboristNode | undefined = root; next; ) {
+    need(next);
+    const left = new Set([...spare].filter((node) => !needed.has(node)));
+    for (const node of left)
+      for (const [, to] of requestsOf(node)) if (!needed.has(to)) left.add(to);
+    // npm keeps some that nobody asks for: `extraneous`, or there for an optional peer.
+    next = [...root.inventory.values()].find(
+      (node) => !node.inert && !needed.has(node) && !left.has(node),
+    );
+    if (next) continue;
+    for (const node of left) node.inert = true;
+    return [...left];
+  }
+  return [];
+}
+
+/** What a package has npm install, by name; an optional peer is taken where it is. */
+function requestsOf({ edgesOut }: ArboristNode): readonly (readonly [string, ArboristNode])[] {
+  return [...edgesOut.values()].flatMap(({ name, type, to }) =>
+    to && !to.inert && type !== 'peerOptional' ? [[name, to] as const] : [],
+  );
+}
+
+const NOTHING: ReadonlySet<string> = new Set();
+
+const omittedBy = ({ acquisition }: BuiltinShadowSubstitutionRecipe): ReadonlySet<string> =>
+  new Set(
+    acquisition.kind === 'registry'
+      ? Object.keys(acquisition.dependencyProjection?.omittedOptionalDependencies ?? {})
+      : [],
+  );
+
 /** What came in the tarballs has the last word: npm resolves nothing more once it has unpacked them. */
 async function finished(
   npm: Npm,
@@ -141,7 +230,8 @@ async function finished(
   idealLock: Lockfile,
   twins: TwinEdges,
   files: ReadonlyMap<string, Readonly<Record<string, Uint8Array>>>,
-): Promise<InstallTree> {
+  inert: ReadonlySet<string>,
+): Promise<Pick<InstallTree, 'root' | 'lockfile'>> {
   let [root, lock] = [ideal, idealLock];
   const bundlers = await addBundled(npm, lock, ownPlaces(root), files);
   if (bundlers.size > 0) {
@@ -150,7 +240,7 @@ async function finished(
     // A lock has less than npm's own tree: not what is for another platform; whose nobody is, is of
     // every kind until somebody asks; `devOptional` is for the overlap alone.
     for (const node of nodes) {
-      node.inert = ideal.inventory.get(node.location)?.inert ?? false;
+      node.inert = inert.has(node.location);
       if (node.extraneous) node.dev = node.optional = node.peer = node.devOptional = true;
       else if (node.dev || node.optional) node.devOptional = false;
     }
@@ -161,7 +251,7 @@ async function finished(
   }
   for (const [path, edges] of twins)
     if (lock.packages[path]) removeEdges(lock.packages[path], edges);
-  return { root, lockfile: JSON.parse(npm.lockText(lock)) as Lockfile, twins };
+  return { root, lockfile: JSON.parse(npm.lockText(lock)) as Lockfile };
 }
 
 /** As npm's `#pruneBundledMetadeps`: what only bundled packages needed outside is in the tarball. */
@@ -309,7 +399,11 @@ function twinsOf(
   };
 }
 
-function recipeOf(path: string, { name, version }: LockfileEntry, policy: TreePolicy) {
+function recipeOf(
+  path: string,
+  { name, version }: Pick<LockfileEntry, 'name' | 'version'>,
+  policy: TreePolicy,
+) {
   const at = lockfilePathBareName(path);
   if ((name ?? at) !== at || policy.keepsOriginal(at) || policy.refused.has(`${at}@${version}`))
     return undefined;

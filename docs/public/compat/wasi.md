@@ -24,11 +24,11 @@ implemented — call returns `E_NOSYS` and behaviour is documented.
 | `fd_close` | ✅ | stdio (fd ≤ 2) is a no-op; file/dir fds are removed |
 | `fd_datasync` | ⚠️ | Returns `E_SUCCESS` — in-memory writes are immediately durable |
 | `fd_fdstat_get` | ✅ | Reports filetype, fdflags, rights bag for files/dirs/stdio |
-| `fd_fdstat_set_flags` | ✅ | Mutates fd's `fdflags` field |
+| `fd_fdstat_set_flags` | ⚠️ | Mutates fd's `fdflags` field; `O_NONBLOCK` on stdin is kept and reported, a read still waits ([*Polling stdin*](#polling-stdin)) |
 | `fd_fdstat_set_rights` | ❌ | `E_NOSYS` — per-fd rights downgrade not modelled |
 | `fd_filestat_get` | ✅ | Routes to `syncMirror().statSync` for fd's path; reports size + mtime (atime/ctime = 0) |
 | `fd_filestat_set_size` | ✅ | Enforces `RIGHTS_FD_FILESTAT_SET_SIZE` (`E_NOTCAPABLE` if absent); resizes fd data locally; shrink/grow zero-fills and writes through to `syncMirror()` when the fd has a path. Invalid/unsafe sizes → `E_INVAL` |
-| `fd_filestat_set_times` | ❌ | `E_NOSYS` — atime/mtime mutation pending (see Q-2026-05-25-touch-utimes) |
+| `fd_filestat_set_times` | ✅ | As `path_filestat_set_times`; stdio → `E_NOTCAPABLE` (uvwasi on a pipe) |
 | `fd_pread` | ✅ | Positional read from fd data; leaves cursor unchanged and enforces `RIGHTS_FD_READ` + `RIGHTS_FD_SEEK` per preview1 (`E_NOTCAPABLE` if absent). Invalid/unsafe offsets → `E_INVAL`; out-of-memory iovecs → `E_FAULT` |
 | `fd_prestat_get` | ✅ | Reports preopen type + name length |
 | `fd_prestat_dir_name` | ✅ | Copies preopen name into guest memory |
@@ -37,20 +37,20 @@ implemented — call returns `E_NOSYS` and behaviour is documented.
 | `fd_readdir` | ✅ | Enumerates VFS dir entries with a real `d_type` (ADR-0041; 7 for a link, ADR-0596) in 24-byte dirents, the last one cut at the buffer's end. Returns `E_NOTDIR` (not `E_BADF`) on a valid non-directory fd so Go/WASIp1 guests (esbuild) treat it as "file, read it as one" rather than a hard error (ADR-0049). Cookie semantics per preview1 — each entry emits `d_next = index + 1`, the call skips entries with `index < cookie`, so paginating guests get every entry exactly once. Stable ordering assumes the backend's `readdirSync` is deterministic for a fixed tree (MemoryFsSync + OpfsFsSync satisfy this) |
 | `fd_renumber` | ✅ | Moves fd entry to a new id |
 | `fd_seek` | ✅ | All three `whence` modes; enforces `RIGHTS_FD_SEEK` (`E_NOTCAPABLE` if absent); negative results or unsafe offsets → `E_INVAL` |
-| `fd_sync` | ⚠️ | `E_SUCCESS` — in-memory writes are immediately visible |
+| `fd_sync` | ⚠️ | `E_SUCCESS`, right for a store in memory; on OPFS it answers before the bytes are durable. Owner: `backlog/runtime-js/fs-write-file-flush-ignored` |
 | `fd_tell` | ✅ | Returns current cursor |
 | `fd_write` | ⚠️ | Writes through cursor, honors `FDFLAGS_APPEND`, and writes through `syncMirror()` for file fds. Stdio: bytes (a copy) to `WasiOptions.stdio.write` — `node:wasi` and its rows below; a sink errno reaches the guest (after a written iovec: the count written, as POSIX `writev`). Caveat: the `stdout`/`stderr` text callbacks (`runWasi`, the kernel WASI runner) get each iovec decoded alone — a BOM per write dropped, invalid bytes → U+FFFD, a split code point broken (backlog `runtime-wasi/wasi-guest-bytes-decode`). Enforces `RIGHTS_FD_WRITE` — returns `E_NOTCAPABLE` if absent (preview1 errno for rights violations). Directory fds → `E_ISDIR`, stdin → `E_BADF` (was: silent fake success). |
 | `path_create_directory` | ✅ | Non-recursive; `EEXIST` mapped from VFS |
 | `path_filestat_get` | ✅ | Filetype (7 for a link unless `SYMLINK_FOLLOW`), `nlink`, size, `mtim` at their preview1 offsets; atime/ctime = 0 |
-| `path_filestat_set_times` | ❌ | `E_NOSYS` |
-| `path_link` | ⚠️ | `EPERM`, as uvwasi on a filesystem without hard links (ADR-0596); what fails before that (`ENOENT`, `EEXIST`, `ENOTCAPABLE` …) as uvwasi for one wrong path. Not as uvwasi: which error comes first when both are wrong; a trailing `/`, an empty path or a NUL, as in the other `path_*` calls (`backlog/runtime-js/fs-trailing-slash-and-empty-paths-not-node`); the fds' `PATH_LINK_*` rights, not checked. `path-uvwasi.test.ts`, `backlog/runtime-js/fs-hard-links` |
-| `path_open` | ⚠️ | Honours `oflags` (CREAT/EXCL/TRUNC/DIRECTORY) + `fs_rights_base` (zero = spec default-permissive; non-zero is stored and enforced by fd read/write/resize calls). Opens directories: a directory target (or `O_DIRECTORY`) yields a `dir` fd with rights clamped to the parent's inheriting set (ADR-0049 — esbuild opens its cwd via `path_open(".")`). Base fd `AT_FDCWD` (`-1`) resolves to the cwd preopen. `fs_rights_inheriting` is intersected with the parent dir fd's inheriting set (downgrade-only handoff). Links as Node's `node:wasi` (uvwasi; see *Links and the preopen boundary* below): with `SYMLINK_FOLLOW` a final link is followed by the call (absolute or leaving target `ENOTCAPABLE`, 32 links `ELOOP`), without it open(2) follows it; `O_CREAT\|O_EXCL` on a link `EEXIST`, `O_CREAT` through a dangling one creates its target. On an existing directory (a link to one included) `O_CREAT` or `O_TRUNC` is `EISDIR`, `O_CREAT\|O_EXCL` `EEXIST`; `O_CREAT\|O_DIRECTORY` `EINVAL` (Linux ≥ 6.4). A directory fd keeps its path as written: a link in it re-pointed later moves what the fd names. |
+| `path_filestat_set_times` | ✅ | Needs its right on the directory. Each time given, `NOW` or kept; `SYMLINK_FOLLOW` picks the link or its target; a time both given and `NOW`, or an unknown flag → `E_INVAL`. Parity `wasi/filestat-set-times` |
+| `path_link` | ⚠️ | `EPERM`, as uvwasi on a filesystem without hard links (ADR-0596); what fails before that (`ENOENT`, `EEXIST`, `ENOTCAPABLE` …) as uvwasi for one wrong path. Not as uvwasi: which error comes first when both are wrong; a trailing `/`, an empty path or a NUL, as in the other `path_*` calls (`backlog/runtime-js/fs-trailing-slash-and-empty-paths-not-node`). `path-uvwasi.test.ts`, `backlog/runtime-js/fs-hard-links` |
+| `path_open` | ⚠️ | Honours `oflags` (CREAT/EXCL/TRUNC/DIRECTORY) + `fs_rights_base` (zero = spec default-permissive; non-zero is stored and enforced: a file's by fd read/write/resize calls, a directory's by the `path_*` calls and `fd_readdir`, parity `wasi/directory-rights`). Opens directories: a directory target (or `O_DIRECTORY`) yields a `dir` fd with rights clamped to the parent's inheriting set (ADR-0049 — esbuild opens its cwd via `path_open(".")`). Base fd `AT_FDCWD` (`-1`) resolves to the cwd preopen. `fs_rights_inheriting` is intersected with the parent dir fd's inheriting set (downgrade-only handoff); Node refuses a right the directory cannot hand on, `ENOTCAPABLE` (backlog `runtime-wasi/path-open-excess-rights`). Links as Node's `node:wasi` (uvwasi; see *Links and the preopen boundary* below): with `SYMLINK_FOLLOW` a final link is followed by the call (a target leaving the preopen `ENOTCAPABLE`, 32 links `ELOOP`), without it open(2) follows it; `O_CREAT\|O_EXCL` on a link `EEXIST`, `O_CREAT` through a dangling one creates its target. On an existing directory (a link to one included) `O_CREAT` or `O_TRUNC` is `EISDIR`, `O_CREAT\|O_EXCL` `EEXIST`; `O_CREAT\|O_DIRECTORY` `EINVAL` (Linux ≥ 6.4). A directory fd keeps its path as written: a link in it re-pointed later moves what the fd names. |
 | `path_readlink` | ✅ | The target as written; `ENOBUFS` when it fills `buf_len` (uvwasi keeps a byte for NUL; ADR-0596) |
 | `path_remove_directory` | ✅ | `ENOTEMPTY` for non-empty dirs |
 | `path_rename` | ✅ | A rename (directories and links move, a link is renamed, not followed); same-dir or cross-preopen |
 | `path_symlink` | ⚠️ | Creates a link (ADR-0596). As uvwasi: an absolute target `EPERM`, an empty one `EINVAL`, one climbing above its own start read alone (`../x`, `d/../..`) `ENOTCAPABLE` wherever the link lands |
 | `path_unlink_file` | ✅ | `EISDIR` for directories; `ENOENT` for missing |
-| `poll_oneoff` | ❌ | `E_NOSYS` — no in-browser equivalent for fd polling |
+| `poll_oneoff` | ⚠️ | Holds for a program that polls stdin (a terminal, a pipe, a `< file`, `'ignore'` of the process started directly) and clocks and then reads what was announced: TypeScript 7's `tsc` from the terminal, an npm script and `child_process`; QuickJS-ng 0.19 and CPython 3.14 beside Node by hand (2026-12-24). What falls short is under [*Polling stdin*](#polling-stdin). Clocks, stdin (data, end of input, a `< file` `EPERM`), stdout/stderr, as Node's: which are reported and in what order, a file `EPERM`, without the right or a directory `ENOTCAPABLE`; takes nothing from a stdin shared with other processes; parity `wasi/poll-*`, `tests/browser-unit/wasi-poll-shared-stdin.spec.ts`. preview1 where Node hangs or answers without `userdata`: an absolute timeout, an unknown fd (its own `EBADF` event), a wait nothing can end (`EBADF`). A CPU clock sleeps wall time (Node's too), absolute → `E_INVAL`. Without `SharedArrayBuffer` a wait spins |
 | `proc_exit` | ✅ | Throws `WasiExit`; `runWasi` surfaces the code |
 | `proc_raise` | ❌ | `E_NOSYS` — no signal infrastructure |
 | `random_get` | ✅ | `crypto.getRandomValues` (browser + Node ≥ 19) |
@@ -62,9 +62,9 @@ implemented — call returns `E_NOSYS` and behaviour is documented.
 
 ## Summary
 
-- **Implemented (✅):** 26 — `args_*` (2), `environ_*` (2), `fd_close`, `fd_fdstat_get`, `fd_fdstat_set_flags`, `fd_filestat_get`, `fd_filestat_set_size`, `fd_pread`, `fd_prestat_*` (2), `fd_pwrite`, `fd_read`, `fd_readdir`, `fd_renumber`, `fd_seek`, `fd_tell`, `path_create_directory`, `path_filestat_get`, `path_readlink`, `path_remove_directory`, `path_rename`, `path_unlink_file`, `proc_exit`, `random_get`.
-- **Partial / no-op (⚠️):** 10 — `clock_res_get`, `clock_time_get`, `fd_advise`, `fd_datasync`, `fd_sync`, `fd_write`, `path_link`, `path_open`, `path_symlink`, `sched_yield`.
-- **Not implemented — honest `E_NOSYS` (❌):** 10 — `fd_allocate`, `fd_fdstat_set_rights`, `fd_filestat_set_times`, `path_filestat_set_times`, `poll_oneoff`, `proc_raise`, `sock_*` (4).
+- **Implemented (✅):** 27 — `args_*` (2), `environ_*` (2), `fd_close`, `fd_fdstat_get`, `fd_filestat_get`, `fd_filestat_set_size`, `fd_filestat_set_times`, `fd_pread`, `fd_prestat_*` (2), `fd_pwrite`, `fd_read`, `fd_readdir`, `fd_renumber`, `fd_seek`, `fd_tell`, `path_create_directory`, `path_filestat_get`, `path_filestat_set_times`, `path_readlink`, `path_remove_directory`, `path_rename`, `path_unlink_file`, `proc_exit`, `random_get`.
+- **Partial / no-op (⚠️):** 12 — `clock_res_get`, `clock_time_get`, `fd_advise`, `fd_datasync`, `fd_fdstat_set_flags`, `fd_sync`, `fd_write`, `path_link`, `path_open`, `path_symlink`, `poll_oneoff`, `sched_yield`.
+- **Not implemented — honest `E_NOSYS` (❌):** 7 — `fd_allocate`, `fd_fdstat_set_rights`, `proc_raise`, `sock_*` (4).
 
 ## Notes
 
@@ -93,7 +93,8 @@ row against it live. One behaviour for `node:wasi` and `runWasi` (shared syscall
   the same tree differently here, as on Node.
 - The boundary is lexical, plus the final links the call follows itself
   (`SYMLINK_FOLLOW`): `..` above the base fd's directory, an absolute path, and
-  such a link's absolute or leaving target are `ENOTCAPABLE`. A link before the
+  such a link's leaving target are `ENOTCAPABLE`. An absolute target is a guest
+  path: under the preopen's own name it is followed, from the preopen's fd. A link before the
   final name, and a final link `path_open` leaves to open(2) (no
   `SYMLINK_FOLLOW`), are walked unchecked — leaving the preopen included. Not a
   sandbox, as Node documents for `node:wasi`: what bounds a guest is its realm's
@@ -102,6 +103,28 @@ row against it live. One behaviour for `node:wasi` and `runWasi` (shared syscall
 - Without `SYMLINK_FOLLOW`, `path_open` on a final link opens what it names
   (open(2), no `O_NOFOLLOW`); with it, the call's own walk — the same tree, a
   different answer from a `node:fs` `open` when the target leaves the base.
+
+## Polling stdin
+
+Not as Node (backlog `runtime-wasi/wasi-stdin-poll-not-node`):
+
+- ⚠️ A child's poll of its parent's own fd 0 (`'inherit'`, also through a shell) asks the parent. While
+  that computes, what its fd 0 holds is not there yet and a clock wins over it, where Node's pipe
+  already has it; a clock under 50 ms can also lose to input that arrives after it, within those 50 ms.
+  What a parent wrote to the `child.stdin` of a `node` child or a shell file is there, whatever the
+  parent does; a shell's line (`sh -c`, `shell: true`) runs in the parent's realm and waits for it
+  ([process.md](./process.md)).
+- ⚠️ After a poll fd 0 is non-blocking, as in Node: a read that would wait is `EAGAIN` (parity
+  `wasi/poll-stdin-owner`). Of an inherited fd 0 that read, `fs.read` included, first waits for a parent that computes.
+- ⚠️ `O_NONBLOCK` on stdin set or cleared by the guest (`fcntl`) is accepted and changes no read: one
+  waits before a poll and is `EAGAIN` after it, whatever the flag. In Node the flag decides. Every Go
+  program sets it at start (`tsc` 7 too): here it reads its stdin and its goroutines stop meanwhile;
+  in Node a read of a pipe or terminal with nothing in it yet fails, `Try again` (Go 1.27.5).
+- ⚠️ `'ignore'` through an asynchronous shell line (`spawn('sh', ['-c', …])`, `shell: true`) polls as an
+  ended pipe; Node: `/dev/null`, `EPERM`.
+  A `fs.createReadStream` given as a child's stdin polls as a pipe; Node: the file, `EPERM`.
+- ⚠️ A stdout or stderr redirected to a file is writable (Node: `EPERM`); fd 0 never is, as `fd_write`
+  to it is `EBADF` (Node: writable on a terminal).
 
 ## `node:wasi` stdio options
 

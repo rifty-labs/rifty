@@ -13,7 +13,7 @@ import {
   retireEventEmitterListeners,
   signalName,
 } from '@riftydev/io';
-import { asyncContext, bindFrame, runInFrame } from '@riftydev/io/internal';
+import { asyncContext, bindFrame, enterTurn, runInFrame } from '@riftydev/io/internal';
 import type { ProcessHandle } from '@riftydev/kernel';
 import { assertGuestAlive, atGuestDeath, isGuestDead } from '@riftydev/kernel/internal';
 import { referenceChildPipe } from '../internal/child-pipe-reference.ts';
@@ -31,6 +31,7 @@ import {
 import { WorkerReference } from '../internal/worker-reference.ts';
 import type { SameRealmParent } from './child_process-owner.ts';
 import type { resolveWorkerStdio } from './child_process-worker.ts';
+import { enqueueTick } from './next-tick.ts';
 import {
   readActiveNodeProcess,
   readActiveNodeProcessBootstrap,
@@ -40,7 +41,7 @@ import { deliverableSignal, unknownSignal } from './process-kill.ts';
 import { isNodeProcessExiting } from './process-lifecycle-events.ts';
 import { publicNodeProcess } from './process-public.ts';
 import { processStreams } from './process-streams.ts';
-import { enqueueTick, riftyProcess } from './process.ts';
+import { riftyProcess } from './process.ts';
 
 const hostSetTimeout = globalThis.setTimeout.bind(globalThis);
 
@@ -93,6 +94,8 @@ export class ChildProcess extends EventEmitter {
   readonly #reference = new WorkerReference();
   readonly #pipeReferences: WorkerReference[] = [];
   readonly #ipcReference = new WorkerReference();
+  /** A host program's (a sh's), which is not this process's own code: it goes on when that is dead. */
+  #hosted = false;
   #ipcInbox?: NodeIpcInbox;
   #releaseLifetime?: () => void;
   #ipcClosedByParent = false;
@@ -138,7 +141,6 @@ export class ChildProcess extends EventEmitter {
     const queued = receiver?.deliverQueued ?? direct;
     const inline = receiver?.deliverInline ?? direct;
     const tick = this.#tick;
-    // A sh's child is the sh's: it goes on when the program here is dead of a signal.
     const parentEnded = () =>
       receiver?.retired() ??
       (isNodeProcessExiting(this.ownerProcess) && (this.#isOwn(handle) || !isGuestDead()));
@@ -254,10 +256,10 @@ export class ChildProcess extends EventEmitter {
       const end = () => {
         this.finishIpc();
         if (parentEnded()) report();
-        else hostSetTimeout(report, 0);
+        else hostSetTimeout(() => enterTurn(report), 0);
       };
       if (parentEnded()) end();
-      else hostSetTimeout(end, 0);
+      else hostSetTimeout(() => enterTurn(end), 0);
     };
     handle.on('exit', (code, signal) => {
       // A signal can end it inside the sender's own call, whose code goes on first.
@@ -355,8 +357,8 @@ export class ChildProcess extends EventEmitter {
 
   /** A parent dead of a signal holds no end of a pipe: its child's input and IPC end. */
   #letGoAtDeath(handle: ProcessHandle, { stdin, expose }: ChildStreams): void {
-    if (!this.#isOwn(handle)) return;
     const cancel = atGuestDeath(() => {
+      if (!this.#isOwn(handle)) return;
       if (expose[0]) stdin.end();
       if (this.connected && handle.kind === 'worker') handle.disconnect();
     });
@@ -364,7 +366,7 @@ export class ChildProcess extends EventEmitter {
   }
 
   #isOwn(handle: ProcessHandle): boolean {
-    return handle.ppid === (this.ownerProcess as { pid?: unknown }).pid;
+    return !this.#hosted && handle.ppid === (this.ownerProcess as { pid?: unknown }).pid;
   }
 
   #announceSpawn(): void {
@@ -459,7 +461,9 @@ export class ChildProcess extends EventEmitter {
     };
     // A failed spawn's stand-in holds nothing.
     releaseOwnerLoop = (child) => {
-      if (#reference in child) child.#releaseKeepalive();
+      if (!(#reference in child)) return;
+      child.#hosted = true;
+      child.#releaseKeepalive();
     };
   }
 

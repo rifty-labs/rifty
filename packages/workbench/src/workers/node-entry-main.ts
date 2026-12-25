@@ -56,7 +56,10 @@ import {
   type TwinSubstitution,
   createTwinSubstitutionHook,
 } from '@riftydev/runtime-js/internal/twin-substitution';
-import { createShellChildCommands } from '@riftydev/shell/child-commands';
+import {
+  type ShellChildCommandOptions,
+  createShellChildCommands,
+} from '@riftydev/shell/child-commands';
 import { syncMirror } from '@riftydev/vfs/internal';
 import { NPM_INSTALL, NPM_MOUNT, isNpmEntry, npmCommands } from '../glue/npm-entry.ts';
 import { installSqliteFiles } from '../glue/sqlite-files.ts';
@@ -72,7 +75,7 @@ import {
   readNodeWorkerRuntimeConfig,
 } from './node-worker-runtime-config.ts';
 import { enterNpm } from './npm-process.ts';
-import { serveProgramPort } from './port-watch.ts';
+import { serveCurrentPorts, serveProgramPort } from './port-watch.ts';
 import { assertSingleRuntimeRealm } from './worker-runtime-globals.ts';
 
 // The rest came with this realm's kernel worker entry.
@@ -150,16 +153,15 @@ export async function runNodeEntryBootstrap(): Promise<void> {
 
   // This machine's `/bin/sh` is the rifty shell over this realm's sync mirror (ADR-0595);
   // the Shell itself loads on the first `sh` a guest runs.
-  installChildCommandExecutor(
-    createShellChildCommands({
-      ...npmCommands(() => nodeWorkerRuntimeConfig),
-      signal: (pid, signal) => globalProcessManager.signal(pid, signal),
-    }),
-  );
+  const shell: ShellChildCommandOptions = {
+    ...npmCommands(() => nodeWorkerRuntimeConfig),
+    signal: (pid, signal) => globalProcessManager.signal(pid, signal),
+  };
+  installChildCommandExecutor(createShellChildCommands(shell));
 
   // ADR-0618: a sh file runs first; its `exec node <file>` continues as this same process.
   if (launch.kind === 'program' && launch.sh !== undefined) {
-    const next = await runShProcess(proc, launch.sh);
+    const next = await runShProcess(proc, launch.sh, shell);
     if (next.kind === 'exit') return nodeExit(next.code);
     entryPath = next.entry;
     proc.argv = [proc.execPath, next.entry, ...next.args];
@@ -250,6 +252,12 @@ export async function runNodeEntryBootstrap(): Promise<void> {
   // same runtime-owned flowing stdin and its loud unsupported pull/raw surfaces.
   // The worker-thread and execSync branches already have Buffer + nextTick from pre-entry;
   // a server-capable launch additionally serves its ports.
+  const servePreview = (port: number): (() => void) => serveProgramPort(port, previewScope);
+  if (!nodeServe) {
+    // Its ports are taken for the whole project: a client elsewhere waits for an answer.
+    const served = new Map<number, () => void>();
+    onRegistryChange(() => serveCurrentPorts({ listPorts, servePreview, served }));
+  }
   if (nodeServe) {
     await runNodeProgramLifecycle({
       runEntry,
@@ -261,7 +269,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
       // The owner signal/peer boundary remains the physical stop authority.
       drainFromLaunch: launch.kind !== 'eval',
       awaitDrain: () => awaitDrain({ capMs: Number.POSITIVE_INFINITY, hasRef: portsHoldLoop }),
-      servePreview: (port) => serveProgramPort(port, previewScope),
+      servePreview,
       postListening: (ports) => postNodeProcessListeningControl(proc, ports, previewScope),
       exit: (...code) => nodeExit(...code),
       exitNaturally: () => exitNodeProcessAfterJobs(proc),

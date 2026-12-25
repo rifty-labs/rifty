@@ -430,8 +430,9 @@ describe('@riftydev/workbench extraction boundary', () => {
     // workbench-owner-runtime.ts, ≤ 800).
     // 232 → 234 (ADR-0651): glue/foreground-programs.ts, the programs a terminal's keys signal;
     // workbench/project-terminal-port.ts, out of project-terminal.ts (≤ 800).
-    // 234 → 235 (ADR-0645): workers/owner-epoch.ts, out of owner-vfs-authority.ts (≤ 800 lines).
-    expect(packageProductionFiles).toHaveLength(235);
+    // 234 → 235: workers/no-coi-served-ports.ts, a no-COI realm's ports for the project's other processes.
+    // 235 → 236 (ADR-0645): workers/owner-epoch.ts, out of owner-vfs-authority.ts (≤ 800 lines).
+    expect(packageProductionFiles).toHaveLength(236);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 

@@ -44,6 +44,8 @@ describe('activation state: a link names one entry, with nothing under it', () =
     ],
     ['a mode under a link', { links: [{ path: '/p/l', target: 'a' }], modes: { '/p/l/f': 0o600 } }],
     ['a mode at a link', { links: [{ path: '/p/l', target: 'a/f' }], modes: { '/p/l': 0o600 } }],
+    ['a time that is no number', { times: { '/p/a/f': [1, Number.NaN] } }],
+    ['a time without its pair', { times: { '/p/a/f': [1] } }],
   ])('refuses %s', (_name, extra) => {
     expect(() => validateActivationState(state(extra), 's')).toThrow(TypeError);
   });

@@ -1,5 +1,6 @@
 import {
   type BranchUpstream,
+  configBoolean,
   type makeGit,
   pathspecMatch,
   porcelainStatusLines,
@@ -9,7 +10,7 @@ import type { CommandContext } from '../types.ts';
 import { type PathspecMapper, renderCheckoutOrFatal } from './_git-checkout.ts';
 import { isNotFound } from './_git-errors.ts';
 import { GitUsageError, type VerbOptions, lacking, parseOptions } from './_git-options.ts';
-import { quotePath, quotesHigh, yes } from './_git-quote.ts';
+import { quotePath, quotesHigh } from './_git-quote.ts';
 import { hasGlobMeta } from './_glob.ts';
 
 type Git = ReturnType<typeof makeGit>;
@@ -47,7 +48,7 @@ interface StatusPlan {
 const AS_ASKED = ['ahead-behind', 'no-renames', 'ignore-submodules'];
 
 function untrackedMode(value: string): string {
-  const listed = yes(value);
+  const listed = configBoolean(value);
   if (listed !== undefined) return listed ? 'normal' : 'no';
   if (value === 'normal' || value === 'all') return value;
   throw new GitUsageError(`Invalid untracked files mode '${value}'`, 128);
