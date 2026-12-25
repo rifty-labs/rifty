@@ -8,7 +8,7 @@ import { bootOwner, closeOwner, execLine, gotoHarness, writeOwnerFile } from './
 // `assert/deep-equal-shapes`; isolate: `isolate-host/tests/deep-equal.test.ts`) against live Node
 // over the same file. The host's own classes: `URL` (Chromium's) equals Node; `Blob` and
 // `CryptoKey` are declared rows, pinned and each still unlike Node; a `node:vm` context array is the
-// context's. The declared rows of every host
+// context's on QuickJS. The declared rows of every host
 // (`declared.cjs`): each side as pinned in `declared.json`. Two equal 64 MiB `Buffer`s compare.
 
 const SHAPES_FILE = new URL(
@@ -21,7 +21,8 @@ const PINNED = JSON.parse(readFileSync(new URL('declared.json', SHAPES_FILE), 'u
   node: string[];
   rifty: string[];
 };
-/** A context array is the context's (`constructor`), so not deep-equal to a host one (parity `vm/quickjs-array-constructor`). */
+/** A context array is the context's (`constructor`), so not deep-equal to a host one: on QuickJS,
+ * `host` shares the class (compat; parity `vm/quickjs-array-constructor`). */
 const VM_ARRAY = `const vm = require('vm');
 const util = require('util');
 const a = vm.runInNewContext('[1]');
@@ -83,8 +84,8 @@ test('deep equality: the shapes table and the host classes (COI Workbench)', asy
     template: 'hidden-empty',
     persistence: 'ephemeral',
   });
-  const run = async (file: string) => {
-    const r = await execLine(page, `node de-runner.cjs ${file}`);
+  const run = async (file: string, env = '') => {
+    const r = await execLine(page, `${env}node de-runner.cjs ${file}`);
     const json = /@@DE(.*)DE@@/su.exec(r.out)?.[1];
     if (json === undefined) throw new Error(`${file}: runner printed no result\n${r.out}`);
     return JSON.parse(json) as { stdout: string; stderr: string; exitCode: number | null };
@@ -105,7 +106,7 @@ test('deep equality: the shapes table and the host classes (COI Workbench)', asy
     cryptoKey = await run('crypto-key.cjs');
     declared = await run('declared.cjs');
     long = await run('long.cjs');
-    vmArray = await run('vm-array.cjs');
+    vmArray = await run('vm-array.cjs', '__RIFTY_VM_ENGINE=quickjs ');
   } finally {
     await closeOwner(page);
   }
