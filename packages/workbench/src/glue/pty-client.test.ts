@@ -471,7 +471,7 @@ describe('pty-client', () => {
     };
     const synchronous = [
       thrownBy(() => client.resize('future-run', 'future-rid', 80, 24)),
-      thrownBy(() => client.signal('future-run', 'future-rid')),
+      thrownBy(() => client.signal('future-run', 'future-rid', 'SIGINT')),
       thrownBy(() => client.requestDevServer()),
       thrownBy(() => client.requestPreview()),
     ];
@@ -703,7 +703,7 @@ describe('pty-client', () => {
         await expect(run).rejects.toThrow(/ClosedHandleError.*owner died/i);
       } else {
         let close: Promise<void> | undefined;
-        if (settlement === 'stop') client.signal('s1', exec.rid);
+        if (settlement === 'stop') client.signal('s1', exec.rid, 'SIGTERM');
         if (settlement === 'close') {
           close = client.closeSession('s1');
           client.onFrame({ type: 'pty:run-ready', sid: 's1', rid: exec.rid });
@@ -1508,7 +1508,7 @@ describe('pty-client', () => {
       /ClosedHandleError.*owner died/i,
     );
     expect(() => client.resize('s1', 'r1', 80, 24)).toThrow(/ClosedHandleError/);
-    expect(() => client.signal('s1', 'r1')).toThrow(/ClosedHandleError.*owner died/i);
+    expect(() => client.signal('s1', 'r1', 'SIGINT')).toThrow(/ClosedHandleError.*owner died/i);
     expect(() => client.requestDevServer()).toThrow(/ClosedHandleError.*owner died/i);
     expect(() => client.requestPreview()).toThrow(/ClosedHandleError.*owner died/i);
     expect(sent).toEqual([]);

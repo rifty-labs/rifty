@@ -580,6 +580,9 @@ function boundaryWorker(): BoundaryWorker {
       control.port2.close();
       return true;
     },
+    signalTree(signal: string) {
+      return this.kill(signal);
+    },
     disconnect: () => undefined,
     setCwd: () => undefined,
   };
@@ -863,7 +866,7 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
         opId: 'close-nodemon-session',
       }),
     );
-    await vi.waitFor(() => expect(worker.killedWith()).toBe('SIGTERM'));
+    await vi.waitFor(() => expect(worker.killedWith()).toBe('SIGHUP'));
     expect(
       h.frames.some(
         (frame) => frame.type === 'pty:close-ack' && frame.opId === 'close-nodemon-session',
@@ -1288,15 +1291,15 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
       rid: 'run-node-server',
       signal: 'SIGINT',
     });
-    await vi.waitFor(() => expect(worker.killedWith()).toBe('SIGTERM'));
-    worker.emitExit(null, 'SIGTERM');
+    await vi.waitFor(() => expect(worker.killedWith()).toBe('SIGINT'));
+    worker.emitExit(null, 'SIGINT');
     await running;
     expect(h.frames).toContainEqual({
       type: 'pty:exit',
       sid: 'terminal-node-server',
       rid: 'run-node-server',
       code: 130,
-      exit: { code: null, signal: 'SIGTERM' },
+      exit: { code: null, signal: 'SIGINT' },
       cwd: ROOT,
       // The unchanged login HOME stays out of the reported state (ADR-0531 §6).
       env: {
@@ -2431,7 +2434,7 @@ describe('Workbench project runtime', () => {
 
     const closing = h.runtime.close();
     expect(h.runtime.close()).toBe(closing);
-    expect(worker.killedWith()).toBe('SIGTERM');
+    expect(worker.killedWith()).toBe('SIGHUP');
     expect(h.frames.slice(-2)).toEqual([
       { type: 'pty:preview', ports: [] },
       { type: 'pty:dev-server', status: 'stopped' },

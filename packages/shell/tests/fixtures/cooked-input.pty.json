@@ -555,6 +555,66 @@
     ]
   },
   {
+    "name": "quit",
+    "steps": [
+      {
+        "type": "616263",
+        "echo": "616263",
+        "reads": []
+      },
+      {
+        "type": "1c",
+        "echo": "5e5c",
+        "reads": []
+      },
+      {
+        "type": "7a0d",
+        "echo": "7a0d0a",
+        "reads": ["7a0a"]
+      }
+    ]
+  },
+  {
+    "name": "quit-same-write",
+    "steps": [
+      {
+        "type": "6162631c",
+        "echo": "5e5c",
+        "reads": []
+      },
+      {
+        "type": "7a0d",
+        "echo": "7a0d0a",
+        "reads": ["7a0a"]
+      }
+    ]
+  },
+  {
+    "name": "quit-after-quote",
+    "steps": [
+      {
+        "type": "616216",
+        "echo": "61625e08",
+        "reads": []
+      },
+      {
+        "type": "1c",
+        "echo": "5e5c",
+        "reads": []
+      },
+      {
+        "type": "1c",
+        "echo": "5e5c",
+        "reads": []
+      },
+      {
+        "type": "7a0d",
+        "echo": "7a0d0a",
+        "reads": ["7a0a"]
+      }
+    ]
+  },
+  {
     "name": "intr-tab",
     "steps": [
       {

@@ -124,19 +124,12 @@ async function bootstrapDevServerChild(): Promise<void> {
     // net-registry change so the owner's pill follows reality. The boot port's
     // bridge is owned by the stop handle (no-op teardown seeded); a NEW port gets
     // its own cross-realm bridge here.
-    const { onRegistryChange, listPorts, serveCrossRealmPreview, dispatchToPort } = await import(
-      '@riftydev/net'
-    );
-    const { watchServedPorts } = await import('./port-watch.ts');
+    const { onRegistryChange, listPorts } = await import('@riftydev/net');
+    const { serveProgramPort, watchServedPorts } = await import('./port-watch.ts');
     watchServedPorts({
       listPorts,
       subscribe: (cb) => onRegistryChange(cb),
-      servePreview: (port) =>
-        serveCrossRealmPreview(
-          port,
-          async (request) => dispatchToPort(port, request),
-          c.previewScope === undefined ? {} : { scope: c.previewScope },
-        ),
+      servePreview: (port) => serveProgramPort(port, c.previewScope),
       post: (ports) =>
         send({
           type: 'rifty:dev-ports',

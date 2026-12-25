@@ -32,13 +32,7 @@
 
 import { registerBuiltins } from '@riftydev/io';
 import { globalProcessManager, readKernelSyncApi } from '@riftydev/kernel';
-import {
-  dispatchToPort,
-  listPorts,
-  onRegistryChange,
-  portsHoldLoop,
-  serveCrossRealmPreview,
-} from '@riftydev/net';
+import { listPorts, onRegistryChange, portsHoldLoop } from '@riftydev/net';
 import { netBuiltins } from '@riftydev/net/internal/builtins';
 import { sqliteBuiltins } from '@riftydev/net/internal/sqlite-builtins';
 import { readNodeEntryBootstrap } from '@riftydev/runtime-js/builtins/node-entry-url';
@@ -78,6 +72,7 @@ import {
   readNodeWorkerRuntimeConfig,
 } from './node-worker-runtime-config.ts';
 import { enterNpm } from './npm-process.ts';
+import { serveProgramPort } from './port-watch.ts';
 import { assertSingleRuntimeRealm } from './worker-runtime-globals.ts';
 
 // The rest came with this realm's kernel worker entry.
@@ -266,12 +261,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
       // The owner signal/peer boundary remains the physical stop authority.
       drainFromLaunch: launch.kind !== 'eval',
       awaitDrain: () => awaitDrain({ capMs: Number.POSITIVE_INFINITY, hasRef: portsHoldLoop }),
-      servePreview: (port) =>
-        serveCrossRealmPreview(
-          port,
-          async (request) => dispatchToPort(port, request),
-          previewScope === undefined ? {} : { scope: previewScope },
-        ),
+      servePreview: (port) => serveProgramPort(port, previewScope),
       postListening: (ports) => postNodeProcessListeningControl(proc, ports, previewScope),
       exit: (...code) => nodeExit(...code),
       exitNaturally: () => exitNodeProcessAfterJobs(proc),

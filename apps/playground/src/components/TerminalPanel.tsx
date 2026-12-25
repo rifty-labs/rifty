@@ -71,7 +71,7 @@ export function TerminalPanel(props: {
   rewriteRules?: () => readonly TerminalRewriteRule[];
   historyRecords?: () => readonly TerminalHistoryRecord[];
   /** Ctrl+C from the terminal — wire to the shell session's `interrupt()`. */
-  onSignal?(): void;
+  onSignal?(signal: 'SIGINT' | 'SIGQUIT'): void;
   onRawInput?(data: TerminalRawInput): void;
   onResize?(dims: TerminalDims): void;
   onLink?(uri: string, event: MouseEvent): void;
@@ -381,7 +381,7 @@ export function TerminalPanel(props: {
       ...TERMINAL_APPEARANCE,
       webLinks: props.onLink ? { onLink: props.onLink } : undefined,
       webgl: navigator.webdriver ? false : undefined,
-      onSignal: props.onSignal ? () => props.onSignal?.() : undefined,
+      onSignal: props.onSignal ? (signal) => props.onSignal?.(signal) : undefined,
       onResize: (cols, rows) => props.onResize?.({ cols, rows }),
     });
     disposeTheme = watchPreferredTerminalTheme(globalThis, (theme) => term?.setTheme(theme));
@@ -715,7 +715,7 @@ export function TerminalPanel(props: {
             onClick={() => {
               setQuickFix(null);
               stderrTail = '';
-              if (fix().interruptBeforeRun) props.onSignal?.();
+              if (fix().interruptBeforeRun) props.onSignal?.('SIGINT');
               void term?.submitLine(fix().command);
             }}
           >

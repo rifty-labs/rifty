@@ -399,6 +399,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0431 | Present owned commands through the existing input lifetime |
 | 0619 | Owner line discipline makes terminal stdin a Node TTY |
 | 0624 | Terminal session environment: TERM, COLORTERM, LANG |
+| 0651 | A terminal's signals go to the programs in its foreground, which decide how the line ends |
 
 ### distribution
 
