@@ -94,8 +94,9 @@ type Scenario =
  * last compaction's, on both sides. Every row but `REAL_CLOCK` reads one manual clock, an OS reading
  * supplied at the boundary (AGENTS.md): `Date` stands still and moves 1 ms at each answer, restarting
  * per side. `REAL_CLOCK` stays on the wall clock and reds each stale-check mutant by answer kind the
- * manual rows red: `resend` an overflow error, `rand:29` a length stop and a stop. Its answers come
- * ≥ 1 ms after a compaction (`setTimeout(2)` may fire after 1.07 ms): a step back of that gap reds it.
+ * manual rows red: `resend` an overflow error, `rand:29` a length stop and a silent usage overflow.
+ * Its answers come ≥ 1 ms after a compaction (`setTimeout(2)` may fire after 1.07 ms): a step back of
+ * that gap reds it.
  */
 const REAL_CLOCK = new Set<Scenario>(['resend', 'rand:29']);
 const CLOCK_START = Date.UTC(2026, 0, 1);
