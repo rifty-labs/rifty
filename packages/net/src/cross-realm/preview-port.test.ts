@@ -847,11 +847,11 @@ describe('cross-realm preview port — ADR-0048 streaming', () => {
   });
 
   it('idle timer re-arms per chunk: a stream longer than the limit does NOT time out (real clock)', async () => {
-    streaming(5213, 15, () => delay(40)); // 640 ms on a 500 ms limit
+    streaming(5213, 30, () => delay(40)); // 1 240 ms on a 500 ms limit
     const handler = bridgeCrossRealmPreview(5213, { timeoutMs: 500 });
     cleanup.add(handler.dispose);
     const r = await handler(new Request('http://preview.local/'));
-    expect([r.status, await r.text()]).toEqual([200, 'x'.repeat(15)]);
+    expect([r.status, await r.text()]).toEqual([200, 'x'.repeat(30)]);
   });
 
   it('start then worker goes silent → idle 502', async () => {
