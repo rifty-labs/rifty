@@ -292,7 +292,7 @@ function bind(server: Server, requested: number): void {
   if (requested === 0 || shared) {
     open();
     deferTick(() => {
-      if (server._handle) server.emit('listening');
+      if (server._handle?.bound) server.emit('listening');
     });
     return;
   }

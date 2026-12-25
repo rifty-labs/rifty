@@ -2,6 +2,7 @@
 import { once } from 'node:events';
 import {
   createPortTable,
+  endRun,
   inheritPortTable,
   leavePort,
   portOwner,
@@ -11,7 +12,8 @@ import {
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { request } from '../http/client.ts';
 import { createServer } from '../http/server.ts';
-import { dispatchCrossRealmLoopback } from './preview-port.ts';
+import { channelNameFor } from '../ws/channel.ts';
+import { dispatchCrossRealmLoopback, previewPortChannelUrl } from './preview-port.ts';
 
 const TABLE = Symbol.for('rifty.host.port-table.v1');
 beforeEach(() => createPortTable());
@@ -52,17 +54,38 @@ it('a client of a port nobody has is refused before its upload is over', async (
   expect(err).toMatchObject({ code: 'ECONNREFUSED' });
 });
 
-it('a port of another process is refused without a wait', async () => {
+/** `take` as another process does. */
+const inAnother = (take: () => void) => {
   const other = portTableForWorker();
   const mine = Object.getOwnPropertyDescriptor(globalThis, TABLE) as PropertyDescriptor;
   Reflect.deleteProperty(globalThis, TABLE);
   inheritPortTable(other);
-  takePort(3001);
+  take();
   Object.defineProperty(globalThis, TABLE, mine);
+  return other?.run;
+};
+
+it('a port of another process is refused without a wait', async () => {
+  inAnother(() => takePort(3001));
   let ticked = false;
   const refused = failure(createServer().listen(3001)).then((err) => [err.code, ticked]);
   setTimeout(() => {
     ticked = true;
   });
   expect(await refused).toEqual(['EADDRINUSE', false]);
+});
+
+it('an upload whose server is replaced as it goes out is reset, the next server hears nothing', async () => {
+  const owner = inAnother(() => takePort(3004));
+  const next = new BroadcastChannel(channelNameFor(previewPortChannelUrl(3004)));
+  const heard: string[] = [];
+  next.onmessage = ({ data }) => heard.push(data.type);
+  const upload = { url: 'http://localhost:3004/', method: 'POST', headers: {}, body: null };
+  const answer = dispatchCrossRealmLoopback(3004, upload, { owner });
+  endRun(owner);
+  inAnother(() => takePort(3004));
+  await expect(answer).rejects.toMatchObject({ code: 'ECONNRESET' });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(heard).not.toContain('request');
+  next.close();
 });

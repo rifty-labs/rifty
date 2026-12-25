@@ -1043,7 +1043,8 @@ export function dispatchCrossRealmLoopback(
       realm: REALM,
     };
     ask();
-    const asked = Promise.all([portHolder(port), holdRealm()]).then(([held]) => {
+    const holder = holdRealm().then(() => portHolder(port)); // Read last: it may change.
+    const asked = holder.then((held) => {
       owner = opts.owner ?? held;
       if (left) return;
       if (held !== owner) reset();
