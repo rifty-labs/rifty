@@ -929,7 +929,7 @@ async function doRevert(g: Git, args: string[], ctx: CommandContext): Promise<nu
     const source = object.commit.parents[0] ?? EMPTY_TREE;
     await g.checkout({ op: 'restore', pathspecs, source, removeMissing: true, cwd: ctx.cwd });
 
-    const subject = object.commit.message.trim().split(/\r?\n/, 1)[0] ?? '';
+    const [subject = ''] = object.commit.message.replace(/^(?:[ \t\r]*\n)+/, '').split(/\r?\n/, 1);
     const message = `Revert "${subject}"\n\nThis reverts commit ${oid}.\n`;
     const newOid = await g.commit({ message, author, committer });
     const branch = (await g.currentBranch()) ?? 'HEAD';

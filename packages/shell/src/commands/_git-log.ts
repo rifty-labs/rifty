@@ -21,6 +21,7 @@ import {
   type Shown,
   namesOf,
   prettyOf,
+  styleNamed,
 } from './_git-pretty.ts';
 import { quotePath, quotesHigh } from './_git-quote.ts';
 import { splitRevisions } from './_git-revision.ts';
@@ -43,9 +44,9 @@ const LACKING = new Set(
   max-depth max-parents merge min-age min-parents minimal no-expand-tabs no-indent-heuristic
   no-max-parents no-min-parents no-prefix no-walk notes objects output output-indicator-context output-indicator-new output-indicator-old parents patch
   patch-with-raw patch-with-stat patience perl-regexp pickaxe-all pickaxe-regex quiet raw reflog
-  regexp-ignore-case relative remerge-diff remove-empty rename-empty right-only 
+  regexp-ignore-case relative remerge-diff remove-empty rename-empty right-only
   show-linear-break show-notes show-notes-by-default show-pulls show-signature simplify-by-decoration simplify-merges single-worktree
-  since since-as-filter skip-to rotate-to source sparse src-prefix standard-notes 
+  since since-as-filter skip-to rotate-to source sparse src-prefix standard-notes
   stdin submodule summary text
   textconv topo-order unified until use-mailmap walk-reflogs word-diff word-diff-regex
   ws-error-highlight   p u U a b w W M C B D l S G O R L g i E F P I X c h m q r t v`.split(/\s+/),
@@ -53,17 +54,21 @@ const LACKING = new Set(
 /** They ask for what rifty does anyway. */
 const NOTHING = new Set(
   `color=auto color=never no-color no-color-moved no-diff-merges no-ext-diff no-follow no-graph
-  no-mailmap no-notes no-relative no-rename-empty no-renames no-show-signature no-source
+  no-commit-id no-decorate-refs no-decorate-refs-exclude no-mailmap no-notes no-relative no-rename-empty no-renames no-show-signature no-source
   no-standard-notes no-textconv no-use-mailmap`.split(/\s+/),
 );
 
-export interface LogPlan extends Pick<LogOptions, 'firstParent' | 'merges' | 'skip'> {
+export interface LogPlan extends Pick<LogOptions, 'firstParent' | 'skip'> {
   /** Below zero: all. */
   depth: number;
   /** What of each commit's files is printed, if `listed`. */
   changes: ChangesPlan;
   listed?: boolean;
   style: string;
+  /** `style` came as an option. */
+  styled?: boolean;
+  merges?: boolean;
+  noMerges?: boolean;
   date?: string;
   /** Of the repository, if `auto`. */
   abbrev?: number | 'auto';
@@ -73,6 +78,8 @@ export interface LogPlan extends Pick<LogOptions, 'firstParent' | 'merges' | 'sk
   z?: boolean;
   /** `--all` and the like, `--not`, and revisions, in their order. */
   words: string[];
+  /** Each option, by how many words that are none came before it. */
+  readonly options: (readonly [after: number, option: string])[];
   readonly dashed: boolean;
   readonly files: readonly string[];
 }
@@ -95,19 +102,23 @@ export function parseLog(args: readonly string[], style: string): LogPlan {
     depth: -1,
     words: [],
     changes: {},
+    options: [],
     dashed: dash >= 0,
     files: dash < 0 ? [] : args.slice(dash + 1),
   };
   const rest = dash < 0 ? [...args] : args.slice(0, dash);
   let ended = false;
+  let typed = 0;
   const most = (value: string): void => {
     plan.depth = integer(value);
   };
   for (let arg = rest.shift(); arg !== undefined; arg = rest.shift()) {
     if (!arg.startsWith('-')) {
       plan.words.push(arg);
+      typed++;
       continue;
     }
+    plan.options.push([typed, arg]);
     if (ended)
       throw new GitUsageError(`option '${arg}' must come before non-option arguments`, 128);
     if (arg === '--end-of-options') {
@@ -129,10 +140,14 @@ export function parseLog(args: readonly string[], style: string): LogPlan {
     } else if (arg === '-z') plan.z = true;
     else if (arg === '--oneline') {
       plan.style = 'oneline';
+      plan.styled = true;
       plan.abbrevCommit = true;
-    } else if (arg === '--pretty') plan.style = 'medium';
-    else if (long && (name === 'pretty' || name === 'format') && value !== undefined) {
+    } else if (arg === '--pretty') {
+      plan.style = 'medium';
+      plan.styled = true;
+    } else if (long && (name === 'pretty' || name === 'format') && value !== undefined) {
       plan.style = value;
+      plan.styled = true;
       // `--format=x` is `--pretty=tformat:x`, and so is a name git does not know there.
     } else if (arg === '--abbrev-commit') plan.abbrevCommit = true;
     else if (arg === '--no-abbrev-commit') plan.abbrevCommit = false;
@@ -153,7 +168,7 @@ export function parseLog(args: readonly string[], style: string): LogPlan {
       plan.listed = false;
     } else if (arg === '--reverse') plan.reverse = !plan.reverse;
     else if (arg === '--merges') plan.merges = true;
-    else if (arg === '--no-merges') plan.merges = false;
+    else if (arg === '--no-merges') plan.noMerges = true;
     else if (arg === '--first-parent') plan.firstParent = true;
     else if (/^--(all|branches|tags|remotes|not)$/.test(arg)) plan.words.push(arg);
     else if (/^--(branches|tags|remotes)=/.test(arg))
@@ -194,7 +209,10 @@ export async function prettyFor(g: Git, plan: LogPlan, ctx: CommandContext): Pro
     const value: unknown = await g.getConfig(key);
     return value === undefined ? undefined : String(value);
   };
-  const wanted = plan.decorate ?? (await config('log.decorate')) ?? 'auto';
+  const style = await styleOf(config, plan.style);
+  // Of `--pretty=raw` an option decides alone; `format.pretty` and `log -1` look like any style.
+  const raw = plan.styled === true && styleNamed(style) === 'raw';
+  const wanted = plan.decorate ?? (raw ? 'no' : ((await config('log.decorate')) ?? 'auto'));
   const [on, off] = [/^(true|yes|on|1|short)$/, /^(false|no|off|0|auto)$/];
   const decorate =
     wanted === 'full'
@@ -204,7 +222,6 @@ export async function prettyFor(g: Git, plan: LogPlan, ctx: CommandContext): Pro
         : undefined;
   if (decorate === undefined && !off.test(wanted))
     throw new GitUsageError(`invalid --decorate option: ${wanted}`, 128);
-  const style = await styleOf(config, plan.style);
   const named = decorate !== undefined || /%[-+ ]?[dD]/.test(style);
   const [refs, head, branch] = named
     ? [await g.refs(), await g.resolveRevision('HEAD').catch(absent), await g.currentBranch()]
@@ -229,7 +246,7 @@ export async function prettyFor(g: Git, plan: LogPlan, ctx: CommandContext): Pro
     date: plan.date,
     configuredDate,
     short: (oid) => shorten(oid, plan.abbrev === 'auto' ? undefined : plan.abbrev),
-    abbrevCommit: plan.abbrevCommit ?? short,
+    abbrevCommit: plan.abbrevCommit ?? (short && !raw),
     ...(decorate === undefined ? {} : { decorate }),
     names: namesOf(refs, head, branch),
     z: plan.z ?? false,
@@ -310,9 +327,12 @@ export async function doLog(
 ): Promise<number> {
   try {
     const plan = parseLog(args.slice(1), (await g.getConfig('format.pretty')) ?? 'medium');
-    const { words, dashed, reverse, depth, skip, firstParent, merges } = plan;
+    const { words, dashed, reverse, depth, skip, firstParent, merges, noMerges } = plan;
     const typed = words.filter((word) => !word.startsWith('--'));
     const { revisions, files } = await splitRevisions(g, typed, dashed, ctx);
+    const late = plan.options.find(([after]) => files.length > 0 && after > revisions.length);
+    if (late)
+      throw new GitUsageError(`option '${late[1]}' must come before non-option arguments`, 128);
     const paths = [...files, ...plan.files];
     if (paths.some((path) => path.startsWith(':') || hasGlobMeta(path)))
       throw new NotImplementedError('git.log.glob-pathspec');
@@ -344,10 +364,10 @@ export async function doLog(
       .log({
         ...(ref.length === 0 ? {} : { ref }),
         filepath: mapped,
-        ...(depth < 0 ? {} : { depth }),
+        ...(merges && noMerges ? { depth: 0 } : depth < 0 ? {} : { depth }),
         ...(skip === undefined ? {} : { skip }),
         ...(firstParent ? { firstParent } : {}),
-        ...(merges === undefined ? {} : { merges }),
+        ...(merges || noMerges ? { merges: merges === true } : {}),
       })
       .catch(async (error: unknown) => {
         if (!(error instanceof LostHistoryError)) throw error;
@@ -391,7 +411,7 @@ export async function doStashList(
       throw new NotImplementedError('git.stash.list.revision');
     if (plan.listed) throw new NotImplementedError('git.stash.list.stat');
     const pretty = await prettyFor(g, plan, ctx);
-    const { depth, skip = 0, merges } = plan;
+    const { depth, skip = 0, merges, noMerges } = plan;
     const stashes = (await g.stash('list')) as StashEntry[];
     // rifty reads no SHA-256 commit, but the log beside it.
     if (args.length === 0 && stashes.some(({ oid }) => oid.length > 40)) {
@@ -401,7 +421,7 @@ export async function doStashList(
     const entries: Shown[] = [];
     for (const { index, oid, message, by } of stashes) {
       const [commit] = await g.log({ ref: oid, depth: 1 });
-      if (commit === undefined || (merges ?? true) !== commit.parents.length > 1) continue;
+      if (commit === undefined || (commit.parents.length > 1 ? noMerges : merges)) continue;
       const at = plan.date === undefined ? index : dateFormatter(plan.date)(by);
       entries.push({ ...commit, reflog: { selector: `refs/stash@{${at}}`, message, by } });
     }

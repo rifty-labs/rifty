@@ -110,7 +110,7 @@ function compile(format: string, options: PrettyOptions): (entry: Shown) => stri
     if (kind === 'C') return '';
     if (kind === 'a') return person(entry.author, part);
     if (kind === 'c') return person(entry.committer, part);
-    if (key === 'm') return '>';
+    if (key === 'm') return entry.left ? '<' : '>';
     if (key === 'gD') return entry.reflog?.selector ?? '';
     if (key === 'gd') return entry.reflog?.selector.replace(/^refs\//, '') ?? '';
     if (key === 'gn' || key === 'gN') return entry.reflog?.by.name ?? '';
@@ -171,8 +171,8 @@ export const NAMED: readonly string[] = [
   'medium',
   'full',
   'fuller',
-  'reference',
   'raw',
+  'reference',
 ];
 const LACKING = ['email', 'mboxrd'];
 
@@ -186,6 +186,10 @@ function indented(message: string, tabs: boolean): string {
     : `\n${lines.map((line) => `    ${tabs ? expandTabs(line) : line}\n`).join('')}`;
 }
 
+/** The style a name or its beginning means. */
+export const styleNamed = (style: string): string | undefined =>
+  style === '' ? undefined : [...NAMED, ...LACKING].find((known) => known.startsWith(style));
+
 export function prettyOf(style: string, options: PrettyOptions): Pretty {
   const { z, short } = options;
   const newline = z ? '\0' : '\n';
@@ -198,7 +202,7 @@ export function prettyOf(style: string, options: PrettyOptions): Pretty {
     if (own === '') return { text, separator: newline, terminates, tight: true };
     return { text, separator: newline, terminates };
   }
-  const name = [...NAMED, ...LACKING].find((known) => known.startsWith(style));
+  const name = styleNamed(style);
   if (name === undefined) throw new GitUsageError(`invalid --pretty format: ${style}`, 128);
   if (LACKING.includes(name)) throw new NotImplementedError(`git.log.pretty=${name}`);
   if (name === 'reference') {
@@ -226,6 +230,9 @@ export function prettyOf(style: string, options: PrettyOptions): Pretty {
   const text = (entry: Shown): string => {
     const { author, committer, message, parents, reflog } = entry;
     const raw = (person: GitIdentity): string => `${who(person)} ${dateFormatter('raw')(person)}`;
+    const log = reflog
+      ? [`Reflog: ${reflog.selector} (${who(reflog.by)})`, `Reflog message: ${reflog.message}`]
+      : [];
     const lines =
       name === 'raw'
         ? [
@@ -236,12 +243,6 @@ export function prettyOf(style: string, options: PrettyOptions): Pretty {
             ...(entry.more ?? []),
           ]
         : [
-            ...(reflog
-              ? [
-                  `Reflog: ${reflog.selector} (${who(reflog.by)})`,
-                  `Reflog message: ${reflog.message}`,
-                ]
-              : []),
             ...(parents.length > 1 ? [`Merge: ${parents.map(short).join(' ')}`] : []),
             ...(name === 'fuller'
               ? [
@@ -257,7 +258,7 @@ export function prettyOf(style: string, options: PrettyOptions): Pretty {
                 ]),
           ];
     const told = name === 'short' ? splitMessage(message).first : message;
-    return `commit ${header(entry)}\n${lines.join('\n')}\n${indented(told, name !== 'raw' && name !== 'short')}`;
+    return `commit ${header(entry)}\n${[...log, ...lines].join('\n')}\n${indented(told, name !== 'raw' && name !== 'short')}`;
   };
   return { text, separator: newline, terminates: false };
 }

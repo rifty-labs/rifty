@@ -379,7 +379,10 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     const oldMap = new Map(oldBlobs.map((b) => [b.filepath, b]));
     const newMap = new Map(newBlobs.map((b) => [b.filepath, b]));
     const side = async (blob?: BlobRef): Promise<DiffSide | undefined> =>
-      blob && { mode: blob.mode, bytes: (await git.readBlob({ fs, dir, cache: bound.cache, oid: blob.oid })).blob };
+      blob && {
+        mode: blob.mode,
+        bytes: (await git.readBlob({ fs, dir, cache: bound.cache, oid: blob.oid })).blob,
+      };
     const allPaths = [...new Set([...oldMap.keys(), ...newMap.keys()])].sort(byBytes);
     const entries: DiffEntry[] = [];
     for (const filepath of allPaths) {
@@ -618,7 +621,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     async log({ ref, filepath, ...rest } = {}) {
       const repo = { fs: carrier.fs, dir, cache: bound.cache };
       const commitOf = async (rev: string) => {
-        const oid = await resolveRevision(rev);
+        const oid = await resolveObjectRevision(rev);
         return peelTagToCommit(oid).catch((error: unknown) => {
           throw isGitNotFound(error) ? new LostTipError(rev) : error;
         });

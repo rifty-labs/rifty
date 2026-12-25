@@ -11,7 +11,7 @@ code: [packages/shell/src/commands/_git-log.ts, packages/shell/src/commands/_git
 ## Context
 
 - Refused by name: the list `LACKING` in `_git-log.ts`, `%<`, `%>`, `%w`, `%(…)`, `%N`, `%G?`,
-  `--pretty=email`, pathspecs with globs or magic, `--branches=<pattern>` and its like.
+  `--pretty=email`, `--date=format:…`, `--date=human`, `%ah`, `%ch`, pathspecs with globs or magic, `--branches=<pattern>` and its like.
 - Renames: git finds them in every list of files (` a => b | 0`, `R100`), also of similar files; rifty lists one file
   deleted and one created. The same search serves `diff`, `status` and the summary of `commit`.
 - `git log main...<a file>`: git's line `error: object … is a blob, not a commit` and `Invalid symmetric difference
@@ -23,4 +23,8 @@ code: [packages/shell/src/commands/_git-log.ts, packages/shell/src/commands/_git
 - `git commit`, `checkout`, `branch -v`, `push`, `reset`, `tag -d`, `stash` print short names of 7 digits, git as many as
   `shortIds` in `packages/git/src/short-ids.ts` gives.
 - `git log --not a...b`: refused by name.
-- `.mailmap` is not read: `%aN` is `%an`. `log.showSignature`, `log.mailmap`, `log.follow` neither.
+- `[include]` in a configuration is not followed: `log.date` or `core.abbrev` in such a file has no effect.
+- A pack index of version 1 (`pack.indexVersion=1`): refused by name.
+- `:/text`, `a^!`, `a^@`, `a^-`: refused by name.
+- `.mailmap` is not read: `%aN` is `%an`. `log.showSignature`, `log.mailmap`, `log.follow`,
+  `log.excludeDecoration` neither.

@@ -400,6 +400,7 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
     [
       ...['--no-ext-diff', '--no-renames', '--no-textconv', '--no-relative', '--no-follow'],
       ...['--no-show-signature', '--no-mailmap', '--no-source', '--no-color-moved', '-s'],
+      ...['--no-commit-id', '--no-decorate-refs', '--no-decorate-refs-exclude'],
     ].map((option) => log(option, '-2')),
   ],
   'what the configuration says': [
@@ -421,6 +422,84 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
       log('-1', '--pretty=reference'),
       log('-1', '--pretty=reference', '--date=raw'),
     ],
+  ],
+  'raw as an option and as a setting': [
+    (r) =>
+      r
+        .write('a', 'x')
+        .git('stash', '-q')
+        .git('config', 'log.decorate', 'short')
+        .git('config', 'log.abbrevCommit', 'true')
+        .git('config', 'pretty.mine', 'raw'),
+    [
+      ...['raw', 'r', 'mine', 're'].map((style) => log('-1', `--pretty=${style}`)),
+      log('-1', '--format=raw', '--decorate', '--abbrev-commit'),
+      ['stash', 'list', '--pretty=raw'],
+    ],
+  ],
+  'raw as a setting': [
+    (r) => r.git('config', 'format.pretty', 'raw').git('config', 'log.decorate', 'short'),
+    [log('-1')],
+  ],
+  'the sides of a range': [
+    (r) => {
+      r.git('checkout', '-qb', 'left', 'v1');
+      commit(r.write('a', 'l\n'), 'l1');
+      dated(r, 'merge', '-q', '-m', 'take side', '-X', 'ours', 'side');
+      r.git('checkout', '-q', 'side');
+      commit(r.write('a', 'o\n'), 'more');
+      r.git('checkout', '-q', 'main');
+    },
+    [
+      ['old...main'],
+      ['main...old'],
+      ['--reverse', 'old...main'],
+      ['--first-parent', 'left...main', 'side'],
+      ['left...main', 'side'],
+      ['side', 'left...main', '--', 'a'],
+      ['left...main', '-2'],
+      ['old...main', 'main...old'],
+      ['v1..main', '^old'],
+    ].map((words) => ['log', '--format=%m %s', ...words]),
+  ],
+  'merges and none': [
+    (r) => r.write('a', 'x').git('stash', '-q'),
+    [
+      s('--merges', '--no-merges'),
+      s('--no-merges', '--merges', '--all'),
+      s('--merges', '--no-merges', 'nope'),
+      ['stash', 'list', '--merges', '--no-merges'],
+      ['stash', 'list', '--merges'],
+      ['stash', 'list', '--no-merges'],
+    ],
+  ],
+  'options after a path': [
+    same,
+    [
+      s('a', '-1'),
+      s('main', 'a', '--oneline'),
+      s('--not', 'a', '--all'),
+      s('a', 'nope', '-1'),
+      s('a', 'nope'),
+      s('a', 'main'),
+      s('nope', 'a'),
+      s('main', '-1', 'a'),
+      s('main', '--', '-1'),
+    ],
+  ],
+  'names of no object': [
+    same,
+    ['X', '^X', '--not X', 'main X', 'X..main', 'main...X', 'X~1', 'X --', 'X a'].map((form) =>
+      s(...form.replace('X', '1234567890'.repeat(4)).split(' ')),
+    ),
+  ],
+  'files among the packs that are none': [
+    (r) => {
+      r.write('.git/objects/pack/pack-1.idx', 'junk').write('.git/objects/pack/pack-2.idx', '');
+      const oid = native(r.dir, ['rev-parse', 'main']).out.trim();
+      r.write(`.git/objects/${oid.slice(0, 2)}/${oid.slice(2)}.bak`, '');
+    },
+    SHORT,
   ],
   'names of styles': [
     (r) => {
@@ -737,6 +816,49 @@ describe('git log beside git', () => {
       { code: 128, err },
       { code: 128, err },
     ]);
+  });
+
+  it('a pattern, magic and a search are refused by name without `--` too', async () => {
+    const words = [['*.ts'], ['main', 'd/*'], ['.', ':!d'], ['main', '--', '[ad]'], [':/three']];
+    const { rifty } = await session(
+      same,
+      [...words, ['main^!'], ['v1~1^!'], ['main^@']].map((each) => s(...each)),
+    );
+    expect(
+      (rifty.said as { err: string }[]).map(({ err }) => /git\.[\w.-]+/.exec(err)?.[0]),
+    ).toEqual([
+      ...Array(4).fill('git.log.glob-pathspec'),
+      'git.revspec.message',
+      ...Array(3).fill('git.revspec.syntax'),
+    ]);
+  });
+
+  it('a pack index of version 1 is refused by name', async () => {
+    const { rifty } = await session(
+      (r) => r.git('-c', 'pack.indexVersion=1', 'repack', '-qad'),
+      [['rev-parse', '--short', 'HEAD'], log('-1')],
+    );
+    const err = expect.stringContaining('git.pack-index');
+    expect(rifty.said).toMatchObject([
+      { code: 128, err },
+      { code: 128, err },
+    ]);
+  });
+
+  it('a revert quotes the first line as it is', async () => {
+    for (const text of ['    bug\n', '\n \n  fix: foo  \n\nline\n', 'one\ntwo\n']) {
+      const { git, rifty } = await session(
+        (r) => {
+          writeFileSync(join(r.dir, '.git/MSG'), text);
+          r.git('config', 'core.editor', 'true');
+          dated(r.write('a', 'x'), 'commit', '-qa', '--cleanup=verbatim', '-F', '.git/MSG');
+        },
+        [['revert', 'HEAD'], log('-1', '--format=%s|%B')],
+      );
+      const words = (said: unknown[]) =>
+        (said[1] as { out: string }).out.replace(/[0-9a-f]{40}/, '');
+      expect(words(rifty.said)).toBe(words(git.said));
+    }
   });
 
   it('the stashes of a repository with SHA-256 names are listed', async () => {

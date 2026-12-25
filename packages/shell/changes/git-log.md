@@ -5,6 +5,7 @@
 
 ### Changed
 
+- `git revert` keeps the spaces a subject begins with.
 - Short names in `git log` and `git rev-parse --short` are as long as git's: by `core.abbrev`, the number of objects and the names that begin alike.
 - `git log` and `git show` print the header git prints, with `Date:`. An option that rifty lacks is refused by name.
 - A commit missing from the repository ends `git log` with git's `Could not read <id>` after the commits before it.

@@ -35,6 +35,8 @@ export interface LogEntry {
   parents: string[];
   /** Those the commit names, where the fetch ended: `parents` is empty there. */
   unfetched?: string[];
+  /** Listed for the left of `a...b`. */
+  left?: boolean;
   /** Header lines after the committer: a signature, a tag that was merged. */
   more?: readonly string[];
 }
