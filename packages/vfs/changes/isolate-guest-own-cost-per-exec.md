@@ -1,1 +1,0 @@
-- `normalizePath` answers an already-normal absolute path without splitting it, and the memory backend resolves a path by walking its segments in place; same results and errors (`ENOTDIR`, links mid-path).

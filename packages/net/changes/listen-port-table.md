@@ -1,3 +1,0 @@
-- A port is held by the process that listens on it, also while that process computes: a second `listen` gets `EADDRINUSE` as in Node. It used to succeed after 100 ms, and requests went to either server. In no-COI it still does. (ADR-0671)
-- `listen` does not wait 100 ms, and `address()` is there as it returns. A connection to a port nobody listens on is refused at once, not after 500 ms.
-- Two processes that both call `listen(0)` no longer get the same port.

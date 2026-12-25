@@ -1,2 +1,0 @@
-- **Breaking:** `FsSync` gains `openFileSync(path): OpenFile`, the open file itself: it stays that file through a rename, a rewrite, an unlink and another file at its path; without a name it lives in memory until the last `closeSync`, never persisted.
-- `writeFileSync` over an existing file changes it in place in the memory stores: open files see the write; bytes read before it stay as they were.

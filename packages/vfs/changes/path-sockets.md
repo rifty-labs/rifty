@@ -1,1 +1,0 @@
-- The entry of a path socket: `FsStat.socket`, `VfsErrorCode` `'ENXIO'` (ADR-0660).

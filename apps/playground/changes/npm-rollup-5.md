@@ -1,1 +1,0 @@
-- Instant templates are re-baked with this version’s install: the same packages and versions, their commands now carry the executable bit.

@@ -1,2 +1,0 @@
-- A server in a `worker_threads` thread answers its main thread and other processes; it was `ECONNREFUSED`. (ADR-0671)
-- The port of a `node-server` project answers other processes and threads as the entry listens, not once the entry has run to its end; a server that takes that port over no longer gets a request twice.

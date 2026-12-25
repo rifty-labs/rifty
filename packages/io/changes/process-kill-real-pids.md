@@ -1,1 +1,0 @@
-- `SIGNALS` (Linux's signal numbers with their aliases), `isSignalName`, `signalName(number)`, `signalNames(signal)`: one table for `os.constants.signals`, `process.kill` and the shell.

@@ -1,1 +1,0 @@
-- `node:vm` contexts work in the isolate with no setting, on the `host` engine: V8 with a scope over the context object, as elsewhere in rifty.

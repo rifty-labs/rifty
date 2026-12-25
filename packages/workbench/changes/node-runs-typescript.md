@@ -1,1 +1,0 @@
-- `node app.ts` runs in the terminal. New asset `amaro.wasm` beside the worker chunks (1 MB gzipped): serve it with them, as `zlib.wasm`; the first `.ts` file a program runs reads it.

@@ -1,1 +1,0 @@
-- Saving a large tree to OPFS no longer holds the thread for its whole encoding, and copies the bytes of a full save once.

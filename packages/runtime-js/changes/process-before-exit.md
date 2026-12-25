@@ -1,1 +1,0 @@
-- `process.on('beforeExit')` works as in Node 24 on every host: emitted when the event loop drains, again after work a listener started, never after `exit()` or a fatal error; an `exitCode` set in a listener is the status. It was never emitted.

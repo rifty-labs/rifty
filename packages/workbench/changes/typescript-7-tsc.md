@@ -1,3 +1,0 @@
-- `npx tsc` and `tsc` in npm scripts of a TypeScript `^7.1.2` project work with the built-in and the original npm, with and without COI (ADR-0614 §TypeScript 7).
-- Without COI, files, directories and links keep their times when the Worker is replaced (after `npx` of the original npm, for one): `tsc -b` no longer rebuilds an unchanged project.
-- Without COI, a program started from the built-in npm's `node_modules/.bin` file is found as the package's own for load-time twins.
