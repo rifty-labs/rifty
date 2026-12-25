@@ -861,6 +861,7 @@ describe('cross-realm preview port — ADR-0048 streaming', () => {
     // A timer 1 ms shorter, armed before the request: every arm and re-arm of the bridge reads the same
     // loop clock no earlier, so this one is due first, and Node runs due timers in that order. An order,
     // not an amount: a late turn, frame or sender only puts the 502 later.
+    // Holds while no older 2000 ms timer is pending: Node drains a duration's list whole, in its first's turn.
     let shorter = false;
     setTimeout(() => {
       shorter = true;
