@@ -15,14 +15,15 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { NotImplementedError } from '@riftydev/io';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { openProgramNet } from '../builtins.ts';
 import net from '../net.ts';
 import { dispatchToPort, listPorts, unregisterPort } from '../registry.ts';
 import { BridgedWebSocket } from '../ws/bridge.ts';
 import { portChannelNameForPort } from '../ws/channel.ts';
 import httpDefault from './index.ts';
+import type { ServerResponse } from './node-messages.ts';
 import type { IncomingMessageFromFetch } from './request.ts';
-import type { ServerResponse } from './response.ts';
-import { ServerSocket } from './server-socket.ts';
+import type { ServerSocket } from './server-socket.ts';
 import { createServer } from './server.ts';
 
 const requireFromHere = createRequire(import.meta.url);
@@ -259,31 +260,7 @@ describe('createServer — options plus request listener', () => {
 describe('HttpServer — raw bytes in the middle of a response', () => {
   const raw = 'HTTP/1.1 408 Request Timeout\r\n\r\n';
 
-  it('are refused by name', async () => {
-    const server = createServer((req, res) => {
-      res.write('x');
-      expect(() => (req.socket as ServerSocket).write(raw)).toThrow('http.socket.write');
-      res.end();
-    }).listen(0);
-    const { port } = server.address() as { port: number };
-    expect(
-      await (await dispatchToPort(port, new Request(`http://localhost:${port}/`))).text(),
-    ).toBe('x');
-    server.close();
-  });
-
-  it("are refused by name again after a 'clientError' handler threw", () => {
-    const server = createServer();
-    const socket = new ServerSocket(0, 1024, { answered: () => {}, closed: () => {} });
-    ServerSocket.serve(socket, server as never);
-    server.on('clientError', () => {
-      throw new Error('handler');
-    });
-    expect(() => socket.emit('error', new Error('cut'))).toThrow('handler');
-    expect(() => socket.write('raw')).toThrow(/http\.socket\.write/);
-  });
-
-  it("break it from a 'clientError' handler, and the connection closes", async () => {
+  it('break it at its client, as a parser does, and the connection closes', async () => {
     const server = createServer((_req, res) => {
       res.write('x');
       setTimeout(() => res.socket?.emit('error', new Error('broken')), 0);
@@ -291,7 +268,7 @@ describe('HttpServer — raw bytes in the middle of a response', () => {
     server.on('clientError', (_err, socket) => (socket as ServerSocket).write(raw));
     const { port } = server.address() as { port: number };
     const response = await dispatchToPort(port, new Request(`http://localhost:${port}/`));
-    await expect(response.text()).rejects.toMatchObject({ code: 'ECONNRESET' });
+    await expect(response.text()).rejects.toMatchObject({ code: 'HPE_INVALID_CHUNK_SIZE' });
     await new Promise((resolve) => server.close(resolve));
   });
 });
@@ -555,6 +532,27 @@ describe('HttpServer — WebSocket upgrade bridge', () => {
     ws.close();
     wss.close();
     httpServer.close();
+  });
+
+  it('an ended program accepts no WebSocket; one it left open is told', async () => {
+    const { WebSocketServer } = requireFromHere('ws') as { WebSocketServer: RealWsServerCtor };
+    const port = 4121;
+    const program = openProgramNet();
+    const server = createServer();
+    let accepted = 0;
+    new WebSocketServer({ server, path: '/ws' }).on('connection', () => accepted++);
+    await listenOn(server, port);
+    const open = new BridgedWebSocket(`ws://localhost:${port}/ws`);
+    await new Promise((up) => open.addEventListener('open', up, { once: true }));
+
+    expect(program.end()).toBe(true);
+    const late = new BridgedWebSocket(`ws://localhost:${port}/ws`);
+    const code = await new Promise<number>((resolve) =>
+      late.addEventListener('close', (event) => resolve((event as CloseEvent).code)),
+    );
+    expect(code).toBe(1006);
+    expect(accepted).toBe(1);
+    open.close();
   });
 
   it('accepts wss bridge opens as encrypted upgrade sockets', async () => {
@@ -900,7 +898,8 @@ describe('a Content-Length reached without end()', () => {
       for (const event of ['finish', 'close']) res.on(event, () => events.push(event));
       res.setHeader('Content-Length', 5);
       res.write('whole');
-      setTimeout(() => res.end(), 30);
+      // On its way as the client leaves. One 5 ms later is cut: parity `http/server-whole-reply-unended`.
+      client.signal.addEventListener('abort', () => setImmediate(() => res.end()));
     }).listen(0);
     const { port } = server.address() as { port: number };
     const client = new AbortController();

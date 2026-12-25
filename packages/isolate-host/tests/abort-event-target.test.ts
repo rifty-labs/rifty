@@ -41,13 +41,6 @@ const GAP = '(not available in the rifty isolate host, ADR-0557)';
 type Declared = Readonly<Record<string, string>>;
 /** `abort-cases.cjs` lines where the guest is not Node: the guest's literal; owner in the comment. */
 const CASES_DECLARED: Declared = {
-  // rifty's `inspect` reads no `inspect.custom` hook (compat `util.inspect.custom`;
-  // backlog runtime-js/util-surface-completions): the warning text and the inspect rows.
-  'MaxListeners warning':
-    '"MaxListenersExceededWarning Possible EventTarget memory leak detected. 11 y listeners added to [Object]. MaxListeners is 10. Use events.setMaxListeners() to increase limit count=11 type=y"',
-  'util.inspect(controller)': '"AbortController {}"',
-  'util.inspect(signal)': '"AbortSignal {}"',
-  'util.inspect(event)': '"Event {}"',
   // Transferring a signal: Node's kTransferList makes a MessageChannel, the guest's gap.
   'signal[kTransferList]()': `throw NotImplementedError|NotImplementedError: Not implemented: isolate-host.MessageChannel ${GAP}`,
 };

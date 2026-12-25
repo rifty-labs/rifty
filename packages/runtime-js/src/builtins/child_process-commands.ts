@@ -9,7 +9,7 @@ import { createChildOutput } from '@riftydev/kernel/internal';
  * are started by `spawn` under its pid, so killing it ends its tree.
  */
 
-import type { Readable, Writable } from '@riftydev/io';
+import type { Readable, SignalName, StdinState, Writable } from '@riftydev/io';
 import { bindFrame } from '@riftydev/io/internal';
 import { type ProcessHandle, globalProcessManager } from '@riftydev/kernel';
 import {
@@ -33,6 +33,8 @@ export interface ChildCommandOutput {
  */
 export interface ChildCommandStdinReader {
   read(signal?: AbortSignal, length?: number): Promise<Uint8Array | null>;
+  /** What a read would find now; nothing moves. */
+  ready?(): StdinState | Promise<StdinState>;
 }
 
 /** One process's stdio, cwd, env and kill signal; on the terminal, its terminal fds (ADR-0619). */
@@ -43,6 +45,10 @@ export interface ChildCommandStdio extends HostTerminalStdio {
   readonly stdout: ChildCommandOutput;
   readonly stderr: ChildCommandOutput;
   readonly signal?: AbortSignal;
+  /** Where a child takes signals sent to its whole tree (the shell's `timeout`). */
+  readonly foreground?: {
+    join(deliver: (signal: SignalName) => void): (diedOf: string | null) => void;
+  };
 }
 
 export type ChildCommandExit =
@@ -67,8 +73,8 @@ export type ChildCommandLookup =
   | { readonly kind: 'program'; readonly run: ChildCommandProgram }
   /** A `#!…node` file: `node <argv>` (the file as written) in `cwd`, the physical dir (getcwd). */
   | { readonly kind: 'node'; readonly argv: readonly string[]; readonly cwd: string }
-  /** `sh <file> <args>` (ADR-0618): a sh process runs the preflighted file; `argv[0]` is `$0`. */
-  | { readonly kind: 'sh'; readonly argv: readonly string[] }
+  /** `sh <file> <args>` (ADR-0618): a sh process runs the checked file; without a Worker route, `run` in this realm. */
+  | { readonly kind: 'sh'; readonly argv: readonly string[]; readonly run: ChildCommandProgram }
   /** One of `at.programs` (runtime-js's own), found in a program dir: runtime-js runs it. */
   | { readonly kind: 'machine'; readonly name: string }
   | { readonly kind: 'error'; readonly code: 'ENOENT' | 'EACCES' }
@@ -238,6 +244,11 @@ class StdinQueue implements ChildCommandStdinReader {
     }
   }
 
+  ready(): StdinState {
+    if (this.#chunks.length > 0) return this.#ended ? 'last' : 'data';
+    return this.#ended ? 'end' : 'none';
+  }
+
   #notify(): void {
     for (const wake of [...this.#waiters]) wake();
   }
@@ -299,7 +310,10 @@ export function startHostProcess(
         env: at.env,
         // A read without a signal is the program's own (its commands run in its process): killed,
         // the read leaves and the bytes stay. A child's read carries the child's own end.
-        stdin: { read: (signal, length) => stdin.read(signal ?? io.signal, length) },
+        stdin: {
+          read: (signal, length) => stdin.read(signal ?? io.signal, length),
+          ready: stdin.ready && (() => stdin.ready!()),
+        },
         stdout: { write: (chunk) => io.write('stdout', chunk) },
         stderr: { write: (chunk) => io.write('stderr', chunk) },
         signal: io.signal,

@@ -4,7 +4,7 @@ import { NotImplementedError } from '@riftydev/io';
 import type { Vfs } from '@riftydev/vfs';
 import { joinPath } from '@riftydev/vfs/internal';
 import type { CommandContext } from '../types.ts';
-import { renderCheckoutError } from './_git-checkout.ts';
+import { renderCheckoutOrFatal } from './_git-checkout.ts';
 import { throwIfStorageFailure } from './_git-errors.ts';
 
 type Git = ReturnType<typeof makeGit>;
@@ -48,7 +48,7 @@ export async function doRevParse(
   try {
     return await revParse(g, args.slice(1), ctx, root, vfs);
   } catch (error) {
-    return renderCheckoutError(error, ctx);
+    return renderCheckoutOrFatal(error, ctx);
   }
 }
 
@@ -78,27 +78,29 @@ async function revParse(
   let verify = false;
   let quiet = false;
   let abbrevRef = false;
-  let length = 40;
+  let short = (oid: string): string => oid;
   let single: string | undefined;
   const show = async (arg: string): Promise<boolean> => {
     if (UNRESOLVED.test(arg)) throw new NotImplementedError('git.rev-parse.revision');
     const name = arg.replace(/^@(?=$|[~^])/, 'HEAD');
     const oid = await known(g.resolveObjectRevision(name));
     if (oid === undefined) return false;
-    const shown = abbrevRef ? await shortRef(g, name) : oid.slice(0, length);
+    const shown = abbrevRef ? await shortRef(g, name) : short(oid);
     if (shown !== '') print(shown);
     return true;
   };
   for (const arg of args) {
     const answer = Object.hasOwn(answers, arg) ? answers[arg] : undefined;
-    const short = /^--short(?:=(\d+))?$/.exec(arg);
+    const cut = /^--short(?:=(\d+))?$/.exec(arg);
     if (answer !== undefined) print(answer);
     else if (arg === '--verify') verify = true;
     else if (arg === '-q' || arg === '--quiet') quiet = true;
     else if (arg === '--abbrev-ref') abbrevRef = true;
-    else if (short) {
+    else if (cut) {
       verify = true;
-      length = Math.min(40, Math.max(4, Number(short[1] ?? 7)));
+      const shorten = await g.shortIds();
+      const digits = cut[1] === undefined ? undefined : Math.min(40, Math.max(4, Number(cut[1])));
+      short = (oid) => shorten(oid, digits);
     } else if (arg.startsWith('-')) {
       throw new NotImplementedError(`git.rev-parse.${arg.replace(/^-+/, '') || 'separator'}`);
     } else if (verify) {

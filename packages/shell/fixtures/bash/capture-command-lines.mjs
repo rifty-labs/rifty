@@ -307,7 +307,7 @@ const CASES = [
   ['gap-ansi-c', "echo $'a\\tb'"],
   ['gap-array', 'a=(1 2); echo ${a[1]}'],
   ['gap-array-element', 'a[0]=1; echo ${a[0]}'],
-  ['gap-command-builtin', 'echo pre > pre.txt; command exec echo a'],
+  ['command-exec', 'echo pre > pre.txt; command exec echo a'],
   ['gap-builtin-in-function', 'echo pre > pre.txt; f() { trap - EXIT; }; echo a'],
   ['gap-verbose', 'echo pre > pre.txt; set -v; echo a'],
   ['gap-local-readonly', 'echo pre > pre.txt; f() { local -r a=1; echo $a; }; f'],
@@ -613,7 +613,7 @@ const CASES = [
   ['differs-glob-after-substitution', 'echo *.js $(echo x > out.js)'],
   ['differs-dev-stdout-reopens', '{ echo x; echo y > /dev/stdout; } > f; cat f'],
   ['differs-legacy-arithmetic', 'echo $[1+2]'],
-  ['differs-empty-substitution', 'false; a=$( ); echo $?'],
+  ['empty-substitution', 'false; a=$( ); echo $?'],
   ['differs-exported-pwd', 'cd sub; env | grep -c PWD', { 'sub/in': '' }],
   // `>` of a command that reads no file, and its neighbours.
   ['whole-printf', "printf 'new\\n' > f", { f: 'old text\n' }],

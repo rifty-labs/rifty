@@ -2,6 +2,7 @@ import { NotImplementedError } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
 import { dirname, joinPath } from '@riftydev/vfs/internal';
 import {
+  type ModuleBinding,
   type ModuleInstance,
   type NodeModule,
   createNodeModule,
@@ -45,9 +46,13 @@ export interface LoaderModuleSeams {
   importMain(file: string): boolean;
   /** Node `loadESMFromCJS` of the process's main `module`: imports it, else false. */
   importCompiledMain(module: ModuleInstance, compiled: ResolvedModule): boolean;
+  /** `_compile`'s text of a TypeScript `format`: its JavaScript and whether that is ES module text. */
+  readTypeScript(source: string, filename: string, format: string): ResolvedModule;
   /** Whether Node would compile `text`, given without a format, as an ES module. */
   isEsmText(text: string): boolean;
   syncBuiltinESMExports(): void;
+  readonly registerHooks: ModuleBinding['registerHooks'];
+  readonly hooked: NonNullable<ModuleBinding['hooked']>;
 }
 
 /** This generation's `require('node:module')`: Node's `Module` over the loader's own records. */
@@ -86,19 +91,23 @@ export function createLoaderModule(seams: LoaderModuleSeams): NodeModule {
       if (!(this instanceof nodeModule.Module)) {
         throw new NotImplementedError('module.prototype._compile', 'the receiver is not a Module');
       }
-      if (typeof format === 'string' && format.endsWith('typescript')) {
-        throw new NotImplementedError(
-          'module.prototype._compile.format',
-          'rifty compiles JavaScript text here',
-        );
-      }
-      if (format === 'module' || (format !== 'commonjs' && seams.isEsmText(content))) {
+      let text = content;
+      let esmText = format === 'module';
+      if (
+        format === 'typescript' ||
+        format === 'commonjs-typescript' ||
+        format === 'module-typescript'
+      ) {
+        const read = seams.readTypeScript(content, filename, format);
+        text = read.source;
+        esmText = read.kind === 'esm';
+      } else if (format !== 'module' && format !== 'commonjs') esmText = seams.isEsmText(content);
+      if (esmText) {
         const esm: ResolvedModule = {
           id: pathModule.resolve(filename),
           kind: 'esm',
-          source: content.replace(/^\uFEFF?(?:#!.*)?/, ''),
+          source: text.replace(/^\uFEFF?(?:#!.*)?/, ''),
           packageRoot: null,
-          compiled: true,
         };
         if (seams.importCompiledMain(this, esm)) return undefined;
         // `Module._cache` keeps the file's CommonJS record, the ES module takes the name in the
@@ -117,11 +126,13 @@ export function createLoaderModule(seams: LoaderModuleSeams): NodeModule {
         }
         return undefined;
       }
-      const script = content.replace(/^#!.*/, '');
+      const script = text.replace(/^#!.*/, '');
       return compileCjsSource(this as CjsModule, script, filename, seams.deps());
     },
     importMain: seams.importMain,
     syncBuiltinESMExports: seams.syncBuiltinESMExports,
+    registerHooks: seams.registerHooks,
+    hooked: seams.hooked,
   });
   return nodeModule;
 }

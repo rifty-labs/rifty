@@ -57,7 +57,7 @@ export async function splitRevisions(
       revisions.push(word);
       continue;
     }
-    if (dashed) throw new GitUsageError(`bad revision '${word}'`, 128);
+    if (dashed || word.startsWith('^')) throw new GitUsageError(`bad revision '${word}'`, 128);
     const files = words.slice(i);
     for (const file of files) if (!exists(file)) throw unknown(file);
     return { revisions, files };

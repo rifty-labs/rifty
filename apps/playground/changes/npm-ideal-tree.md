@@ -1,1 +1,0 @@
-- Baked dependency snapshots hold npm's own lock, and Vite 8's also `detect-libc`, which npm installs with `lightningcss`. `--untrace-committed-lockfile` is gone from the bake tool: a replay writes the trace anew.

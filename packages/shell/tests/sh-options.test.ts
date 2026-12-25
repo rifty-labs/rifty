@@ -53,7 +53,7 @@ it.each([
     options: new Set(options),
   });
 });
-it.each(['-e', '-x', '-s', '-sc', '-z'])(
+it.each(['-v', '-s', '-sc', '-z'])(
   'refuses unsupported option %s before treating the next word as a file',
   (flag) => {
     expect(() => parseShInvocation(['+', flag, 'file'])).toThrow('sh.invocation');

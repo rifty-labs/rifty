@@ -36,6 +36,7 @@ Start each case with committed `src/a` and an empty tracked `.gitignore`.
   has replaced it. So does a facade `add('a/f')` whose read of `a/f` fails.
 - With `core.ignorecase = maybe` git exits 128 on everything. The builtin refuses only where it asks the
   rules: `git add -Af`, and `add` and `status` without an untracked path, go on.
+- With `core.quotePath = wat` git exits 128 on everything. The builtin's `status` and `commit` refuse, `add` stages.
 - `git add build/x build/y` with `build/` ignored: git names `build` once and adds how to turn the hint
   off. The builtin names both files. From a subdirectory git names an unknown pathspec as typed, the
   builtin from the root (`src/missing`).
@@ -43,12 +44,16 @@ Start each case with committed `src/a` and an empty tracked `.gitignore`.
   stages 2 and 3, so `commit` says there is nothing and `checkout` that `a` needs a merge.
 - A submodule in the index, its directory gone or a file: `git add .` leaves the entry, git stages the change.
 - A refused `git commit -a` (nothing to commit) leaves what it staged in the index. Git restores it.
+- `core.fileMode = false`, `a` edited and `chmod 755 a`: `git add a` stages `100755`, git and `git commit -a` keep `100644`.
 - `chmod +x a && git add -A`. Git stages the mode, the builtin does not: status has no mode change.
 - A repository inside: git stages it as one entry, or exits 128 if it has no commit. The builtin stages its files.
 - `git add -A` or `git commit -a` after 1000 files are deleted writes the index 1000 times: isomorphic-git takes them out one by one.
 - A file that cannot be read among many, is gone or became a directory since the command began: git exits 128 and adds none, the builtin exits 1 and keeps the batches before it.
 - Two adds at once in a repository without an index yet: the entries of one are lost.
 - `d` is a file in the index and an ignored directory on the disk (rule `d/`): `git add d/a` exits 0 and adds nothing. The builtin exits 1 and calls `d/a` ignored.
-- `git add a/` where `a` is a file: git exits 128 (`did not match any files`), the builtin adds `a`.
+- `a` is a file in HEAD and a submodule in the index: `git restore --staged a/`, `git reset -- a/` and `git restore -S -W a/` take the entry out of the index, the builtin puts HEAD's file there. The files on the disk stay in both.
+- `s/t` is in conflict and HEAD has a submodule `s`: after `git restore -S -W s` git's index has `s` and the stages of `s/t`, the builtin's `s` alone. The files stay in both. `git checkout <commit> -- s` does the same.
+- `git log -- a/` where `a` is a file: git shows nothing, the builtin the commits of `a`.
+- `git add l/` where `l` is a link: git says `pathspec 'l/' is beyond a symbolic link`, the builtin `did not match any files`. Both exit 128. `git reset l/`: git exits 0, the builtin 128.
 - `e/f` is committed, then `e` is a link to itself. `git commit -a`: git keeps `e/f`, the builtin takes it out of the index.
   `git add e/g`: git exits 128 (`beyond a symbolic link`), the builtin 1 (`ELOOP`).

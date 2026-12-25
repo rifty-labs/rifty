@@ -1,0 +1,1 @@
+- `util.inspect` and `console.log` are Node v24.16.0's own: the classes of the isolate (`URL`, `URLSearchParams`, `TextDecoder`, `Blob`, `EventTarget`, `AbortSignal`, …) print through their Node hooks.

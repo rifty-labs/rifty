@@ -106,6 +106,68 @@ Isolate: no `MessageChannel`, Worker or `http` server in the guest. No browser r
 timer runs first (no check phase); `cb` before `I` (A–C) is a one-turn completion in a foreign
 turn; D's HTTP-from-timer `I,cb,T` (Node never) not analysed.
 
+### A due timer beside an immediate, and a delay of 0
+
+2026-12-24, Linux x64, Node v24.16.0 (100 processes per row), main `926a2acf78`, Workbench and SDK
+alike (20 runs each, no row varied). Each row: `setTimeout(T, d)`, 20 ms busy, `setImmediate(I)`.
+Bold: an order Node never gave.
+
+| context that queued both | Node | main, `d` = 1 | main, `d` = 0 | `d` = 0 with the change below |
+|---|---|---|---|---|
+| main module, a promise job in it, an immediate | `T,I` | **`I,T`** | `T,I` | **`I,T`** |
+| fs callback, timer callback, port message | `I,T` | `I,T` | **`T,I`** | `I,T` |
+
+Without the busy wait, `d` = 0: the lower row is the same; in the upper one Node races, `T,I` 92 to
+94 of 100, main always `T,I`, the change always `I,T`. rifty's immediate is a `MessageChannel` task.
+Chromium runs it ahead of a due delayed task and behind an undelayed one, so each delay has one
+order in every context. After the main module or an immediate Node's next phase is timers.
+
+Node also counts a delay below 1 as 1 ms: `setTimeout(a, 1); setTimeout(b, 0)` runs `a,b`, 100 of
+100; main `b,a`, 20 of 20 on both hosts (node-file `timeout-state-clamped-order` allows it). The
+change, tried on `926a2acf78` and put off:
+
+```diff
+--- packages/runtime-js/src/builtins/timers.ts
+-    const requested = delay === undefined ? 0 : delay * 1;
++    const requested = delay === undefined ? 1 : delay * 1;
+-    if (owner) this.#arm(trunc(after), undefined, requested < 1);
++    if (owner) this.#arm(trunc(after));
+-  #arm(ms: number, start?: number, zero = false) {
++  #arm(ms: number, start?: number) {
+-    const delay = zero ? 0 : max(1, ms + stamp - time);
++    const delay = max(1, ms + stamp - time);
+```
+
+With it the node-file carrier passed on Workbench and SDK, `timeout-state-clamped-order` pinned
+`"node"`. **Condition (manager, 2026-12-24): 0 as 1 ms ships together with due timers ahead of
+immediates after the main module.** Alone it turns the upper row's `d` = 0, the best-known example
+of this order, against Node.
+
+`rejection-with-queued-work` pins a difference from Node: `Promise.reject(…)` beside
+`setTimeout(…, 0)` prints `tick`, `queued`, then the error; Node prints no `queued`. PR #830
+(`a592bc388`) kept the host delay of 0 for that row. With the change the browser hosts print Node's
+stdout: move the two pins (`no-COI`, `COI`), the isolate's stays.
+
+**Due timers first: prototyped 2026-12-24 on main `f54326db1`, no PR (manager).** The three wrong
+cases: a due timer of 1 ms or more behind an immediate queued with it by the main module or an
+immediate (Node: timer first); `setTimeout(b, 0)` ahead of an earlier `setTimeout(a, 1)` (Node:
+`a,b`); a due `setTimeout(0)` ahead of an immediate queued with it in an fs, HTTP or timer callback
+(Node: immediate first). No real program found that sees them: in 721 installed packages no
+function queues both so that the order matters (a scan of direct calls in one function's scope).
+
+- Shape: an immediate queued by the main module or an immediate gives its turn to each timer due by
+  then; the change above goes in with it. `timers.ts` and the entry, +68/−8 lines, +0.24 KB gzip;
+  over #1222 + #1400 five files, +83/−13. Tests and docs not counted.
+- **Only over PR #1400.** On main alone nothing marks a port message's turn: its immediate, first in
+  Node and on main, came second. Over #1400, which opens every turn, that case is Node's.
+- Price of the list: the prototype looks through all armed timers for each due one. 5000 timers of
+  1 ms: 38 → 68 ms on the SDK (Node 32). It needs timers kept in due order, not written or measured.
+  Loops of 20 000 immediates cost as on main, within noise.
+- `beforeExit` stayed finite and as in Node over #1222 + #1400. An unref'd 1 ms interval ran 4 times
+  after the last work, main once (`node-eval-unref-timer-fires-during-drain.md`).
+- Not checked: Workbench over #1400, timers of same-realm children (the prototype reads the root
+  scope's only), the isolate, the node-file carrier on Workbench.
+
 ### Stdin and an immediate pause
 
 Work on #814, 2026-12-16. Start a data listener with `abc` ready and

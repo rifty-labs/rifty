@@ -116,6 +116,8 @@ export interface ResetPackagesCommand {
   readonly target: { readonly root: string };
   /** Preflight runs in the FIFO; a ready mutation runs only after durable revocation. */
   readonly prepare?: PackageResetPreparation;
+  /** Told, maybe more than once, that a running install keeps it waiting; `prepare` ends that. */
+  readonly waits?: () => void;
   /** Resolves every claim touched by whole-root replacement at the FIFO head. */
   readonly resolveTransitions?: () => readonly PackageMutationTransition[];
 }
@@ -171,6 +173,10 @@ export interface GuardedPackageMutationCommand {
   readonly preflight?: () => Promise<boolean>;
   /** Discovers every touched claim from current owner/disk state at the FIFO head. */
   readonly resolveTransitions: () => readonly PackageMutationTransition[];
+  /** Whether it touches nothing an install in `root` writes. */
+  readonly staysOutOf?: (root: string) => boolean;
+  /** Told, maybe more than once, that a running install keeps it waiting; `preflight` ends that. */
+  readonly waits?: () => void;
   /** Late worktree targets use the same FIFO slot and durable transition boundary. */
   readonly mutate: (
     admit: (transitions: readonly PackageMutationTransition[]) => Promise<void>,
@@ -223,6 +229,9 @@ export interface PackageInstallExecution {
   readonly keptTree?: boolean;
   /** Prior on-disk claim owner; a different slug makes the lock/tree foreign. */
   readonly priorSlug?: string;
+  /** Around the installer: meanwhile new processes and what stays out of its `package.json`, lock
+   * and `node_modules` pass it in the queue. */
+  duringInstall<T>(work: () => Promise<T>): Promise<T>;
   /** Runs the packages' install scripts: meanwhile the processes they start, what those write and
    * the installs they start in other directories pass this install in the queue. */
   duringScripts<T>(plan: ShadowSubstitutionPlan, work: () => Promise<T>): Promise<T>;

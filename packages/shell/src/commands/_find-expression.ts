@@ -6,6 +6,7 @@
 import { NotImplementedError } from '@riftydev/io';
 import type { FsStat } from '@riftydev/vfs';
 import type { LinkResolvingFsSync } from '@riftydev/vfs/internal';
+import { type Expression, FindUsageError, type Token, expressionOf } from './_find-tree.ts';
 import { fnmatch } from './_fnmatch.ts';
 import { isWalkErrno, present, readPath, resolve, strerror } from './_shared.ts';
 
@@ -32,27 +33,18 @@ export interface ExecAction {
   readonly all: boolean;
 }
 
-export type Expression =
-  | { readonly kind: 'test'; readonly test: (file: Found) => boolean }
-  | { readonly kind: 'not'; readonly of: Expression }
-  | {
-      readonly kind: 'and' | 'or' | 'list';
-      readonly left: Expression;
-      readonly right: Expression;
-    }
-  | Action;
+type Primary = { readonly kind: 'test'; readonly test: (file: Found) => boolean } | Action;
+export type FindExpression = Expression<Primary>;
 
 export interface FindPlan {
   readonly paths: readonly string[];
-  readonly expression: Expression;
+  readonly expression: FindExpression;
   readonly minDepth: number;
   readonly maxDepth: number;
   /** A directory after what is in it. */
   readonly depthFirst: boolean;
 }
 
-/** What GNU find reports before it visits anything; status 1. */
-export class FindUsageError extends Error {}
 const fail = (message: string): never => {
   throw new FindUsageError(message);
 };
@@ -79,7 +71,6 @@ const OPERATORS: Readonly<Record<string, 'and' | 'or' | 'list'>> = {
   '-or': 'or',
   ',': 'list',
 };
-const PRECEDENCE = { list: 1, or: 2, and: 3, not: 4 } as const;
 const SIZE_UNITS: Readonly<Record<string, number>> = {
   b: 512,
   c: 1,
@@ -92,13 +83,6 @@ const SIZE_UNITS: Readonly<Record<string, number>> = {
 const DIRECTORY_SIZE = 4096;
 const DAY = 86_400_000;
 const MINUTE = 60_000;
-
-type Token =
-  | { readonly kind: 'primary'; readonly of: Expression }
-  | { readonly kind: 'not' | 'open'; readonly word: string }
-  /** `own`: rifty's, not a word of the command line. */
-  | { readonly kind: 'close'; readonly own?: true }
-  | { readonly kind: 'binary'; readonly op: 'and' | 'or' | 'list'; readonly word: string };
 
 /** Whether `word` belongs to the expression (GNU `looks_like_expression`). */
 function inExpression(word: string, leading: boolean): boolean {
@@ -128,21 +112,14 @@ export function parseFind(
   const plan = { minDepth: 0, maxDepth: Number.POSITIVE_INFINITY, depthFirst: false };
   let depthAsked = false;
   let acts = false;
-  const tokens: Token[] = [];
+  const tokens: Token<Primary>[] = [];
   /** The predicate or operator before a word. */
   let last = '';
-  const add = (token: Token): void => {
-    const before = tokens.at(-1)?.kind;
-    const starts = token.kind !== 'binary' && token.kind !== 'close';
-    if (starts && (before === 'primary' || before === 'close'))
-      tokens.push({ kind: 'binary', op: 'and', word: '-a' });
-    tokens.push(token);
-  };
   const test = (of: (file: Found) => boolean) =>
-    add({ kind: 'primary', of: { kind: 'test', test: of } });
+    tokens.push({ kind: 'primary', of: { kind: 'test', test: of } });
   const action = (of: Action): void => {
     if (of.kind !== 'prune' && of.kind !== 'quit') acts = true;
-    add({ kind: 'primary', of });
+    tokens.push({ kind: 'primary', of });
   };
 
   for (; i < args.length; i++) {
@@ -154,19 +131,19 @@ export function parseFind(
     const value = (): string => args[++i] ?? fail(`missing argument to \`${word}'`);
     const op = OPERATORS[word];
     if (op !== undefined) {
-      add({ kind: 'binary', op, word });
+      tokens.push({ kind: op, word });
       continue;
     }
     switch (word) {
       case '(':
-        add({ kind: 'open', word });
+        tokens.push({ kind: 'open', word });
         break;
       case ')':
-        add({ kind: 'close' });
+        tokens.push({ kind: 'close' });
         break;
       case '!':
       case '-not':
-        add({ kind: 'not', word });
+        tokens.push({ kind: 'not', word });
         break;
       case '-name':
       case '-iname': {
@@ -245,76 +222,12 @@ export function parseFind(
         fail(`unknown predicate \`${word}'`);
     }
   }
-  const print: Token = { kind: 'primary', of: { kind: 'print' } };
-  const whole: Token[] = acts
-    ? tokens
-    : tokens.length === 0
-      ? [print]
-      : [
-          { kind: 'open', word: '(' },
-          ...tokens,
-          { kind: 'close', own: true },
-          { kind: 'binary', op: 'and', word: '-a' },
-          print,
-        ];
   return {
     ...plan,
     paths: paths.length === 0 ? ['.'] : paths,
-    expression: tree(whole),
+    expression: expressionOf(tokens, acts ? undefined : { kind: 'print' }),
     depthFirst: depthAsked,
   };
-}
-
-/** The tree of `tokens`, read as GNU's `get_expr`; its words for each mistake. */
-function tree(tokens: readonly Token[]): Expression {
-  let at = 0;
-  const operand = (above: string): Expression => {
-    const token = tokens[at];
-    if (token === undefined) return fail('invalid expression');
-    at++;
-    switch (token.kind) {
-      case 'primary':
-        return token.of;
-      case 'not':
-        return { kind: 'not', of: expression(PRECEDENCE.not, token.word) };
-      case 'binary':
-        return fail(
-          `invalid expression; you have used a binary operator '${token.word}' with nothing before it.`,
-        );
-      case 'close':
-        return fail(
-          token.own
-            ? `expected an expression after '${above}'`
-            : `expected an expression between '${above}' and ')'`,
-        );
-      case 'open': {
-        const next = tokens[at];
-        if (next === undefined || (next.kind === 'close' && next.own))
-          fail(
-            `invalid expression; expected to find a ')' but didn't see one. Perhaps you need an extra predicate after '('`,
-          );
-        if (next!.kind === 'close') fail('invalid expression; empty parentheses are not allowed.');
-        const inner = expression(0, token.word);
-        if (tokens[at]?.kind !== 'close')
-          fail("invalid expression; I was expecting to find a ')' somewhere but did not see one.");
-        at++;
-        return inner;
-      }
-    }
-  };
-  /** Up to an operator that binds no tighter than `above`. */
-  const expression = (above: number, word: string): Expression => {
-    let left = operand(word);
-    for (let next = tokens[at]; next?.kind === 'binary'; next = tokens[at]) {
-      if (PRECEDENCE[next.op] <= above) break;
-      at++;
-      left = { kind: next.op, left, right: expression(PRECEDENCE[next.op], next.word) };
-    }
-    return left;
-  };
-  const all = expression(0, '');
-  if (at < tokens.length) fail("you have too many ')'");
-  return all;
 }
 
 function pathAfterExpression(

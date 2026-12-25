@@ -1,5 +1,6 @@
 /** `git log` beside the host's git: which commits, in which order, in which words. */
-import { rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { closeSync, openSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { Repo, base, native, older, session } from './_host-git.ts';
@@ -49,6 +50,25 @@ beforeAll(() => {
 const log = (...args: string[]): string[] => ['log', ...args];
 const s = (...args: string[]): string[] => ['log', '--format=%s', ...args];
 const same = (r: Repo): Repo => r;
+const SHORT = [
+  log('--oneline', '-2'),
+  log('--format=%h', '--abbrev', '-1'),
+  log('--format=%h', '--abbrev=6', '-1'),
+  log('--merges'),
+  ['rev-parse', '--short', 'HEAD'],
+  ['rev-parse', '--short=6', 'HEAD'],
+];
+/** So many objects in one pack; those of `base` are loose. */
+const packed = (r: Repo, count: number): Repo => {
+  const blobs = Array.from({ length: count }, (_, n) => `blob\ndata ${`${n}`.length}\n${n}\n`);
+  writeFileSync(join(r.dir, '.git/IN'), blobs.join(''));
+  const input = openSync(join(r.dir, '.git/IN'), 'r');
+  const args = ['-c', 'fastimport.unpackLimit=1', 'fast-import', '--quiet'];
+  const { status } = spawnSync('git', args, { cwd: r.dir, stdio: [input, 'ignore', 'ignore'] });
+  closeSync(input);
+  if (status !== 0) throw new Error('git fast-import');
+  return r.rm('.git/IN');
+};
 const EVERY = [
   '%H|%h|%T|%t|%P|%p|%an|%aN|%ae|%aE|%al|%aL|%ad|%aD|%at|%ai|%aI|%as',
   '%cn|%cN|%ce|%cE|%cl|%cL|%cd|%cD|%ct|%ci|%cI|%cs|%cr|%ar',
@@ -191,6 +211,9 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
         (n) => s(n),
       ),
       s('-n', '2'),
+      s('-n 2'),
+      s('--max-count= 2'),
+      s('-n+2'),
       s('--max-count', '2', '--skip', '1'),
       s('--skip=-1', '-1'),
       s('--reverse', '-3'),
@@ -243,6 +266,18 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
       s('--all', '-4'),
       s('main..main'),
       s('origin'),
+      s('@'),
+      s('@~3..@'),
+      s('main', '--not', 'side'),
+      s('main', '--not', '--remotes'),
+      s('--not', 'side', '--not', 'main'),
+      s('--not', '^main', 'v1'),
+      s('--not', 'main..side'),
+      s('main', 'old', '--not', '--tags', 'side'),
+      s('--not', '--all'),
+      s('--not', '-1'),
+      s('^nope', 'main'),
+      s('main', '--not', 'nope'),
       s('blob'),
       s('refs/odd/one'),
     ],
@@ -337,7 +372,35 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
       log('--oneline', '--abbrev=2', '-1'),
       log('--oneline', '--abbrev', '-1'),
       log('--pretty=oneline', '-1'),
+      ...['3', '50', '12x', 'x', '', '-1'].map((n) => log('--oneline', `--abbrev=${n}`, '-1')),
     ],
+  ],
+  ...Object.fromEntries(
+    ['5', '12', '99', 'no', 'Off', '', 'auto', '2k'].map((digits) => [
+      `core.abbrev '${digits}'`,
+      [(r: Repo) => r.git('config', 'core.abbrev', digits), SHORT],
+    ]),
+  ),
+  'short names of many objects, packed and loose': [
+    (r) => {
+      packed(r, 3000).git('config', 'core.abbrev', '4');
+      for (let n = 0; n < 40; n++) dated(r, 'commit', '-q', '--allow-empty', '-m', `n${n}`);
+    },
+    [log('--format=%h %t %p'), log('--oneline', '--abbrev=5'), ['rev-parse', '--short', 'HEAD~9']],
+  ],
+  // The number of objects decides.
+  ...Object.fromEntries(
+    [16_383, 16_384, 65_535, 65_536].map((count) => [
+      `short names beside ${count} packed objects`,
+      [(r: Repo) => packed(r, count), SHORT],
+    ]),
+  ),
+  'options that change nothing here': [
+    same,
+    [
+      ...['--no-ext-diff', '--no-renames', '--no-textconv', '--no-relative', '--no-follow'],
+      ...['--no-show-signature', '--no-mailmap', '--no-source', '--no-color-moved', '-s'],
+    ].map((option) => log(option, '-2')),
   ],
   'what the configuration says': [
     (r) =>
@@ -355,7 +418,24 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
       log('-2', '--pretty'),
       log('-1', '--no-decorate', '--date=raw', '--no-abbrev-commit'),
       log('-1', '--format=%ad%d'),
+      log('-1', '--pretty=reference'),
+      log('-1', '--pretty=reference', '--date=raw'),
     ],
+  ],
+  'names of styles': [
+    (r) => {
+      const of = { one: '%h', two: 'one', oneline: '%H', bad: 'nope', loop: 'pool', pool: 'loop' };
+      for (const [name, style] of Object.entries(of)) r.git('config', `pretty.${name}`, style);
+    },
+    ['one', 'two', 'oneline', 'loop'].map((name) => log(`--pretty=${name}`, '-1')),
+  ],
+  'a date shown nowhere': [
+    (r) => r.git('config', 'log.date', 'format:%Y').git('config', 'log.abbrevCommit', 'yes'),
+    [log('--format=%h', '-1'), log('--oneline', '-1'), log('--pretty=short', '-1')],
+  ],
+  'settings that are wrong': [
+    (r) => r.git('config', 'log.date', 'nope'),
+    [log('--format=%h', '-1'), log('--format=%h', '--date=iso', '-1')],
   ],
   'dates that run backwards': [
     (r) => {
@@ -495,6 +575,16 @@ describe('git log beside git', () => {
     expect(rifty.said).toMatchObject([
       { code: 128, err: expect.stringContaining('git.log.format.%xc3') },
     ]);
+  });
+
+  it('a length git refuses in core.abbrev is refused', async () => {
+    for (const digits of ['3', '-1', 'yes', 'x']) {
+      const lines = [log('--oneline'), ['rev-parse', '--short', 'HEAD']];
+      const { git, rifty } = await session((r) => r.git('config', 'core.abbrev', digits), lines);
+      const codes = (said: unknown[]) => said.map((one) => (one as { code: number }).code);
+      expect(codes(rifty.said)).toEqual(codes(git.said));
+      expect(rifty.said).toMatchObject(lines.map(() => ({ out: '' })));
+    }
   });
 
   it('a revision rifty cannot read is refused by name, not taken for a file', async () => {

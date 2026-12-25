@@ -240,8 +240,12 @@ class FakeHandle extends EventEmitter implements DevServerChildHandle {
     if (this.exited) return false;
     this.killed = sig ?? 'SIGTERM';
     this.exited = true;
-    queueMicrotask(() => this.emit('exit', null, 'SIGTERM'));
+    queueMicrotask(() => this.emit('exit', null, this.killed));
     return true;
+  }
+  /** No listener: the default action. */
+  signalTree(signal: string) {
+    return this.kill(signal);
   }
   emitStdout(s: string) {
     this.#out.emit('data', s);

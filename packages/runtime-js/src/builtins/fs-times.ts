@@ -3,6 +3,7 @@
  * `toUnixTimestamp` in JS, then libuv's `uv__fs_to_timespec` (ADR-0029). The
  * VFS stores ms and never a non-finite time.
  */
+import type { OpenFile } from '@riftydev/vfs';
 import { syncMirror } from '@riftydev/vfs/internal';
 
 /** The largest time a 64-bit nanosecond clock holds (libuv/macOS saturate there). */
@@ -41,9 +42,12 @@ export function utimesArgs(atime: number | Date, mtime: number | Date): [number,
  * nanosecond clock saturates at ±2^63 ns, its sign as Node 24.16.0 on darwin (Linux:
  * EINVAL, compat ⚠️); never a non-finite time stored.
  */
-export function setTimes(np: string, [atime, mtime]: [number, number]): void {
-  const now = syncMirror().statSync(np);
+export function setTimes(np: string | OpenFile, [atime, mtime]: [number, number]): void {
+  const file = typeof np === 'string' ? null : np;
+  const now = file ? file.statSync() : syncMirror().statSync(np as string);
   const stored = (ms: number, current: number | undefined): number =>
     Number.isNaN(ms) ? (current ?? 0) : Math.max(-MAX_TIME_MS, Math.min(ms, MAX_TIME_MS));
-  syncMirror().utimes(np, stored(atime, now.atime), stored(mtime, now.mtime));
+  const times = [stored(atime, now.atime), stored(mtime, now.mtime)] as const;
+  if (file) file.utimes(...times);
+  else syncMirror().utimes(np as string, ...times);
 }

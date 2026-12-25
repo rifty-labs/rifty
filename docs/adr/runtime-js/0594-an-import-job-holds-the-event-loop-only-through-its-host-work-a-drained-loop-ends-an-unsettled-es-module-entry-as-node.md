@@ -100,8 +100,8 @@ new mechanism.
   node-file rows).
 - no-COI toolchain realm: `main`'s outcome (§7) — a never-settling await does not end, one on
   unref'd work runs on and exits 0; Node ends 13 (no-COI node-file and shared-realm pinned rows).
-- `'beforeExit'` is never emitted (owner `process-before-exit-event`): a TLA only a `beforeExit`
-  listener settles ends 13, Node 0 — pinned row (no-COI toolchain realm: does not end, §7).
+- A TLA only a `'beforeExit'` listener settles goes on, as Node (2026-12-23); on the no-COI toolchain
+  realm it does not end (§7).
 - A `for await` closed early whose `return()` never settles: Node's caret is at the `for` or at a
   `break`/`throw` directly in the body, rifty's at the loop target
   (`esm-unsettled-tla-for-await-close-position`).

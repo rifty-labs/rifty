@@ -1,0 +1,60 @@
+/**
+ * Node v24.16.0 `lib/internal/modules/typescript.js`: strips a module's types. Without the compile
+ * cache, which rifty has none of. No import of `process`: the fatal report reads a `.ts` through here.
+ */
+import { nodeError } from '../internal/node-validators.ts';
+import { type AmaroOptions, amaro } from './amaro.ts';
+
+const syntaxError = (code: string) =>
+  nodeError(SyntaxError, code, (_: Error, text: string) => text);
+const ERR_INVALID_TYPESCRIPT_SYNTAX = syntaxError('ERR_INVALID_TYPESCRIPT_SYNTAX');
+const ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX = syntaxError('ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX');
+const ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING = nodeError(
+  Error as unknown as TypeErrorConstructor,
+  'ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING',
+  (_: Error, filename: string) =>
+    `Stripping types is currently unsupported for files under node_modules, for "${filename}"`,
+);
+const UNDER_NODE_MODULES = /^(?:.*)[\\/]node_modules[\\/]/;
+const regExpTest = RegExp.prototype.test;
+const reflectApply = Reflect.apply;
+
+/** What amaro throws for a text it refuses. */
+interface AmaroError {
+  readonly code?: unknown;
+  readonly message?: unknown;
+  readonly filename?: string;
+  readonly startLine?: number;
+  readonly snippet?: string;
+}
+
+/** The one call of amaro, its refusals as Node's errors. */
+export function processTypeScript(
+  source: string,
+  options: AmaroOptions,
+): { readonly code: string; readonly map?: string } {
+  const transformSync = amaro();
+  try {
+    return transformSync(source, options);
+  } catch (thrown) {
+    const refused = thrown as AmaroError;
+    const NodeError =
+      refused?.code === 'UnsupportedSyntax'
+        ? ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX
+        : refused?.code === 'InvalidSyntax'
+          ? ERR_INVALID_TYPESCRIPT_SYNTAX
+          : undefined;
+    // Not a verdict on the text: the module itself failed (Node: an internal assertion).
+    if (NodeError === undefined) throw thrown;
+    const error = new NodeError(refused.message as string);
+    error.stack = `${refused.filename}:${refused.startLine}\n${refused.snippet}\n${error.stack}`;
+    throw error;
+  }
+}
+
+/** A module's JavaScript: its types replaced by spaces, so every position is the source's. */
+export function stripModuleTypes(source: string, filename: string): string {
+  if (reflectApply(regExpTest, UNDER_NODE_MODULES, [filename]) as boolean)
+    throw new ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING(filename);
+  return processTypeScript(source, { mode: 'strip-only', sourceMap: false, filename }).code;
+}

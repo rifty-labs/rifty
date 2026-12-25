@@ -19,16 +19,16 @@ interface Meter {
   bytes: number;
 }
 
-/** Real `FsSync` whose every returned `Uint8Array` is counted. */
-function metered(inner: FsSync, meter: Meter): FsSync {
+/** Real `FsSync` whose every returned `Uint8Array` is counted, those of the files it opens too. */
+function metered<T extends object>(inner: T, meter: Meter): T {
   return new Proxy(inner, {
-    get(target, key, receiver) {
-      const value = Reflect.get(target, key, receiver);
+    get(target, key) {
+      const value = Reflect.get(target, key, target);
       if (typeof value !== 'function') return value;
       return (...args: unknown[]) => {
         const result = (value as (...a: unknown[]) => unknown).apply(target, args);
         if (result instanceof Uint8Array) meter.bytes += result.byteLength;
-        return result;
+        return key === 'openFileSync' ? metered(result as object, meter) : result;
       };
     },
   });
@@ -160,7 +160,7 @@ describe('readSync(fd) over sync-RPC: a concurrent writer', () => {
       const handler = handlers.get(method);
       if (handler === undefined) throw new Error(`missing handler ${method}`);
       const value = handler(payload);
-      if (method === 'fs.readChunk') onChunk(++chunks);
+      if (method === 'fs.fdRead') onChunk(++chunks);
       return value;
     });
   }
@@ -216,7 +216,7 @@ describe('readSync(fd) over sync-RPC: a concurrent writer', () => {
     closeSync(fd);
   });
 
-  it('a rename over between the exchanges of one long range: later pieces read the new file, no error', () => {
+  it('a rename over between the exchanges of one long range: the whole range is the opened file’s (Node)', () => {
     const size = 3 * FS_RPC_CHUNK;
     const owner = ownerWith(new Uint8Array(size).fill(1));
     setSyncMirror(
@@ -230,8 +230,7 @@ describe('readSync(fd) over sync-RPC: a concurrent writer', () => {
     const fd = openSync('/data/f.bin', 'r');
     const buffer = new Uint8Array(size);
     expect(readSync(fd, buffer, 0, size, 0)).toBe(size);
-    expect(buffer.subarray(0, FS_RPC_CHUNK).every((byte) => byte === 1)).toBe(true);
-    expect(buffer.subarray(FS_RPC_CHUNK).every((byte) => byte === 3)).toBe(true);
+    expect(buffer.every((byte) => byte === 1)).toBe(true);
     closeSync(fd);
   });
 

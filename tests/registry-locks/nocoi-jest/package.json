@@ -1,0 +1,10 @@
+{
+  "name": "jest-project",
+  "version": "1.0.0",
+  "private": true,
+  "devDependencies": {
+    "@happy-dom/jest-environment": "21.0.4",
+    "jest": "29.7.0",
+    "jest-environment-jsdom": "29.7.0"
+  }
+}

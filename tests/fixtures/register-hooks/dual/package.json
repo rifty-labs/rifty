@@ -1,0 +1,4 @@
+{
+  "name": "dual",
+  "exports": { "custom": "./custom.cjs", "import": "./i.mjs", "require": "./r.cjs" }
+}

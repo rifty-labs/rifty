@@ -61,9 +61,8 @@ lint-staged, every call after `-c submodule.recurse=false`: `version --build-opt
 ## husky 9.1.7 hook scripts
 
 `npm install` runs `prepare`; husky sets `core.hooksPath` to `.husky/_` and writes there, for each
-hook, the stub below, and `h`. The user's script is `.husky/pre-commit`. rifty's sh refuses the stub
-at `.` (`shell.script.builtin`), and in `h`: `set`, `$(basename …)`
-(`shell.script.external-command`), `${A:-b}` (`shell.script.parameter`).
+hook, the stub below, and `h`. The user's script is `.husky/pre-commit`. rifty's sh runs all three
+when the stub is started; `git commit` starts none (`shell/git-hooks-do-not-run`).
 
 `.husky/_/pre-commit`:
 

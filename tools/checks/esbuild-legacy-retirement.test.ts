@@ -220,13 +220,14 @@ describe('esbuild carrier retirement', () => {
     );
   });
 
-  it('admits only exact copied QuickJS, SQLite, node-crypto and zlib binaries', () => {
+  it('admits only exact copied QuickJS, SQLite, amaro, node-crypto and zlib binaries', () => {
     for (const [name, source] of [
       [
         'quickjs.wasm',
         '../../packages/runtime-js/node_modules/@jitl/quickjs-wasmfile-release-sync/dist/emscripten-module.wasm',
       ],
       ['sql-wasm.wasm', '../../packages/net/vendor/sql-wasm.wasm'],
+      ['amaro.wasm', '../../packages/runtime-js/src/typescript/generated/amaro.wasm'],
       ['node-crypto.wasm', '../../packages/runtime-js/src/node-crypto/generated/node-crypto.wasm'],
       ['zlib.wasm', '../../packages/runtime-js/src/zlib-engine/generated/zlib.wasm'],
     ] as const) {

@@ -16,6 +16,7 @@ import { syncMirror } from '@riftydev/vfs/internal';
 import type { Node as AcornNode } from 'acorn';
 import { cjsLineOnePrefix } from '../module-loader/cjs-factory.ts';
 import { ModuleLoadError } from '../module-loader/errors.ts';
+import { javaScriptOf } from '../module-loader/typescript-source.ts';
 import { inspect } from '../repl/inspect.ts';
 import { enclosing, offsetOf, parseProgram } from './fatal-source.ts';
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
@@ -96,7 +97,7 @@ function readGuestSource(file: string): string | null {
   try {
     const vfs = syncMirror();
     if (!vfs.existsSync(path)) return null;
-    return new TextDecoder().decode(vfs.readFileBytesSync(path));
+    return javaScriptOf(new TextDecoder().decode(vfs.readFileBytesSync(path)), path);
   } catch {
     return null;
   }
@@ -306,34 +307,13 @@ function propValue(value: unknown, indent: number, state: InspectState, depth: n
   if (depth > REPORT_DEPTH && typeof value === 'object' && value !== null)
     return Array.isArray(value) ? '[Array]' : `[${constructorName(value) ?? 'Object'}]`;
   if (isErrorLike(value)) return inspectError(value, indent, state, depth);
-  // Node groups more than 6 entries into columns (rifty's inspect layout then).
-  // Elements are read by descriptor only: an accessor element never runs.
-  const primitives = Array.isArray(value) && value.length <= 6 ? primitiveElements(value) : null;
-  if (primitives !== null) {
-    const items = primitives.map((v) => inspect(v));
-    const start = items.length + indent + 1 + 10;
-    const total = items.reduce((sum, item) => sum + item.length, items.length + start);
-    if (items.length === 0) return '[]';
-    if (total <= 80) return `[ ${items.join(', ')} ]`;
-    const pad = ' '.repeat(indent);
-    return `[\n${pad}  ${items.join(`,\n${pad}  `)}\n${pad}]`;
-  }
-  return inspect(value, { depth: REPORT_DEPTH - depth, customInspect: false });
-}
-
-/** A dense array's elements when each is an own data primitive, else null. */
-function primitiveElements(array: readonly unknown[]): unknown[] | null {
-  // Non-index keys or symbols: inspect lists them after the elements.
-  if (objectKeys(array).length !== array.length || objectGetOwnPropertySymbols(array).length > 0)
-    return null;
-  const out: unknown[] = [];
-  for (let i = 0; i < array.length; i += 1) {
-    const d = objectGetOwnPropertyDescriptor(array, i);
-    if (d === undefined || !('value' in d)) return null;
-    if (typeof d.value === 'object' && d.value !== null) return null;
-    out.push(d.value);
-  }
-  return out;
+  // Node counts the outer indentation against the width: the same as a narrower line here.
+  const text = inspect(value, {
+    depth: REPORT_DEPTH - depth,
+    customInspect: false,
+    breakLength: 80 - indent,
+  });
+  return text.replaceAll('\n', `\n${' '.repeat(indent)}`);
 }
 
 /** Node `getConstructorName` without running guest getters: the first own data `constructor`. */

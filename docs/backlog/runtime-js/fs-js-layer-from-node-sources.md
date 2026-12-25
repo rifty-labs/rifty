@@ -53,7 +53,7 @@ flags (paragraph above).
 | `writeFileSync(-1, 'x')`, `appendFileSync(-1, 'x')` | `EBADF` `write` | `ERR_OUT_OF_RANGE` (fd) |
 | `writeFile(-1, 'x', cb)`, `appendFile(-1, …)` | throws `ERR_OUT_OF_RANGE` at the call | `cb(ERR_OUT_OF_RANGE)` |
 | `writeSync(999, buf, -1)` | `ERR_OUT_OF_RANGE` (offset) | `EBADF` (fd looked up first) |
-| `futimesSync(999, {}, 1)` | `ERR_INVALID_ARG_TYPE` (atime) | `EBADF` |
+| `futimesSync(999, {}, 1)` | `ERR_INVALID_ARG_TYPE`, `The "atime" argument …` | same code, `The "time" argument …` |
 | `fstatSync(-1.5)` | `ERR_OUT_OF_RANGE` `>= 0 && <= 2147483647` | same code, `It must be an integer` |
 | `fstatSync(1n)` | `… Received type bigint (1)` | `… (1n)` |
 | `fchmodSync(-1, 0o644)` | `ERR_OUT_OF_RANGE` (fd) | `NotImplementedError('fs.fchmodSync')` before the fd |

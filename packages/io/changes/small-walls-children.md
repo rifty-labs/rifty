@@ -1,1 +1,0 @@
-- `AsyncResource.bind(fn[, type[, thisArg]])` and `resource.bind(fn[, thisArg])`. No async context is carried yet.

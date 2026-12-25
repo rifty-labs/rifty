@@ -92,10 +92,6 @@ export function readPostTransferList(
 
 /**
  * The `Worker` constructor's `transferList` option: array-like, iterators never read.
- * A port in a valid list is a declared ceiling: moved at construction it is the sync-bridge
- * shape (esbuild `*Sync`, synckit) whose creator `Atomics.wait`s, then reads the answer with
- * `receiveMessageOnPort`. Lifted with it (`worker-threads-receive-message-on-port`).
- * `worker.postMessage(port, [port])` after construction moves it.
  */
 export function readConstructorTransferList(option: unknown): readonly Transferable[] {
   if (!option) return [];
@@ -103,14 +99,7 @@ export function readConstructorTransferList(option: unknown): readonly Transfera
   const length = Math.min(Math.max(Math.trunc(Number(source.length)) || 0, 0), 2 ** 32 - 1);
   const list: unknown[] = [];
   for (let i = 0; i < length; i++) list.push(source[i]);
-  const transfer = checkTransferList(list, 'worker_threads.Worker');
-  if (MessagePortClass !== undefined && transfer.some((item) => item instanceof MessagePortClass)) {
-    throw new NotImplementedError(
-      'worker_threads.Worker.transferList.MessagePort',
-      'receiveMessageOnPort, which reads the answer on such a port after Atomics.wait, is absent; move the port with worker.postMessage(port, [port])',
-    );
-  }
-  return transfer;
+  return checkTransferList(list, 'worker_threads.Worker');
 }
 
 /** Node's refusals first, in list order; then a kind Node moves and rifty does not, by name. */

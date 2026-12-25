@@ -1,5 +1,5 @@
 /**
- * ADR-0445 fault-class sweep: a throw from an async-API callback (fs, zlib,
+ * ADR-0445 fault-class sweep: a throw from an async-API callback (fs, zlib, dns,
  * `util.callbackify`) is an uncaught exception — `uncaughtException` with
  * origin `uncaughtException`, never an `unhandledRejection` — and the program
  * continues. One forked child per source, so rows carry no cross-source order.
@@ -28,6 +28,9 @@ const children: Readonly<Record<string, string>> = {
     "require('node:fs').readFile(__filename, () => { throw new Error('fs-read-file'); });",
   'callbackify.js':
     "require('node:util').callbackify(async () => 1)(() => { throw new Error('callbackify'); });",
+  // A second call, with the callback's own error, would report `undefined`.
+  'dns-lookup.js':
+    "require('node:dns').lookup('127.0.0.1', (_, address) => { throw new Error('dns-lookup ' + address); });",
   'zlib-gzip.js': "require('node:zlib').gzip('x', () => { throw new Error('zlib-gzip'); });",
 };
 

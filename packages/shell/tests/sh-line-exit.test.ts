@@ -106,6 +106,11 @@ rows.push(
     line!,
     [stdout ? 0 : 2, stdout!, `sh: 1: cannot ${why}\n`],
   ]),
+  ['echo a; ! ! true', [2, '', 'sh: 1: Syntax error: "!" unexpected\n']],
+  ['echo "a', [2, '', 'sh: 1: Syntax error: Unterminated quoted string\n']],
+  ["echo 'a\\tb\\0101\\\\c\\cd' e", [0, 'a\tbA\\c', '']],
+  ["echo -n 'a\\nb' '\\q'", [0, 'a\nb \\q', '']],
+  ['echo -e a', [0, '-e a\n', '']],
   // The diagnostic names the line the command is on.
   ['echo a\nexit x; echo b', [2, 'a\n', 'sh: 2: exit: Illegal number: x\n']],
 );
@@ -202,24 +207,11 @@ describe('exit and : in a sh -c line', () => {
 
 // Declared in backlog/shell/sh-executor-dash-differences.
 describe('declared differences from dash in a sh -c line', () => {
-  it.each<[string, Reading, Reading]>([
-    ['echo "a\\tb"', [0, 'a\tb\n', ''], [0, 'a\\tb\n', '']],
-    ['echo -e x', [0, '-e x\n', ''], [0, 'x\n', '']],
-  ])('%j', async (line, linux, ours) => {
-    if (hasDash) expect(dash(line)).toEqual(linux);
-    expect(await rifty(line)).toEqual(ours);
-  });
-
-  it("a syntax error is status 1 in rifty's words, nothing run", async () => {
-    const line = 'echo a; ! ! true';
-    if (hasDash) expect(dash(line)).toEqual([2, '', 'sh: 1: Syntax error: "!" unexpected\n']);
-    const shell = new Shell({ cwd: '/', env: ENV, execSh: async () => 0 });
-    const r = await shell.run(`sh -c '${line}'`);
-    expect([r.exitCode, r.stdout, r.stderr]).toEqual([
-      1,
-      '',
-      "sh: shell: syntax error near unexpected token `!'\n",
-    ]);
+  // rifty parses the whole text first; dash a line at a time.
+  it('a syntax error runs nothing before it', async () => {
+    const why = 'sh: 2: Syntax error: "fi" unexpected\n';
+    if (hasDash) expect(dash('echo a\nfi')).toEqual([2, 'a\n', why]);
+    expect(await rifty('echo a\nfi')).toEqual([2, '', why]);
   });
 
   it("globs are bash's: `[^a]` negates, `?` takes a character", async () => {

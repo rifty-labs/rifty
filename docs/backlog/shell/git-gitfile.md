@@ -32,8 +32,8 @@ In the outer repository, a submodule `lib` with an edited file (probe 2026-12-24
 
 - `git status --porcelain` and `git diff` do not name `lib`, git says ` M lib`.
 - `git stash` is refused as `git.stash.directory-replacement`, git leaves `lib` alone.
-- `git mv lib lob` stages the files of `lib` as files of the outer repository, git moves the submodule and edits
-  `.gitmodules`.
+- `git mv lib lob` is refused as `git.mv.submodule`, so is `git mv` of a directory that holds `lib`; git moves the
+  submodule and edits `.gitmodules`.
 - `git add .` with an untracked linked worktree `wt` stages its files, git stages `wt` as a commit (160000) and warns;
   `git status` says `?? wt/a`, git `?? wt/`.
 

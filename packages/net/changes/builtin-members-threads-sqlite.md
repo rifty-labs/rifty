@@ -1,1 +1,0 @@
-- `node:sqlite`: `DatabaseSync#function`, `#aggregate` and `#location`; `StatementSync#columns()` gives column names; rows have a null prototype, as in Node. Node's other `DatabaseSync` methods are present and throw `NotImplementedError` by name.

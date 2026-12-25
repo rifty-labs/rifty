@@ -67,3 +67,11 @@ against Node only under `--no-node-snapshot`: the snapshot-built object lacks 9 
 `ErrorIsError`, `RegExpEscape`, `MathF16round`, `AtomicsPause`, the Float16 `DataView` pair,
 `ErrorStackTraceLimit`, `ErrorPrepareStackTrace`); a rebuilt one has one extra, `ErrorPrepareStackTrace`.
 In #471 the conversion removed 296 of 502 generated binding mutants.
+
+## The primordials name list in each generated file (2026-12-24, PR inspect-as-node)
+
+Each generated set opens with `const PRIMORDIALS = [...]`, the names it reads, checked at load. gzip that list costs
+in the runtime worker: crypto-lib 0.42 KB, readline 0.32, streams 0.31, comparisons 0.26, perf, errors and webstreams
+0.22 each, events 0.21, serdes 0.14 (inspect's 0.54 before its own list went) — up to 3 KB of the runner budget. The
+generator holds the same list in `EXPECTED`, so a check at generation or in a test finds a missing name as well.
+esbuild's `__name` calls cost 0.4–1.2 KB more per set; they carry Node's function names, so they stay.

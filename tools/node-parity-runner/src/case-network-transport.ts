@@ -17,3 +17,11 @@ export function installCaseNetworkTransport(): () => void {
   Object.defineProperty(globalThis, NODE_NETWORK_FETCH, { configurable: true, value });
   return () => Reflect.deleteProperty(globalThis, NODE_NETWORK_FETCH);
 }
+
+/** rifty's `fetch` globals, as a Workbench process has them. */
+export async function installCaseFetch(): Promise<void> {
+  const { installNodeFetch } = await import(
+    '../../../packages/runtime-js/src/builtins/fetch/install.ts'
+  );
+  installNodeFetch();
+}

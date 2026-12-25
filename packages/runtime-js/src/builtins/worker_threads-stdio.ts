@@ -5,6 +5,8 @@
  */
 
 import { NotImplementedError, Readable, admitTask } from '@riftydev/io';
+import { isGuestDead } from '@riftydev/kernel/internal';
+import { type OutputFdSource, PROCESS_FDS, type ProcessFdSources } from './stdio-fd-source.ts';
 
 type Listener = (chunk: unknown) => void;
 
@@ -41,12 +43,18 @@ export class WorkerStdio {
   readonly stdout: Readable = new Readable({ read() {} });
   readonly stderr: Readable = new Readable({ read() {} });
   readonly #detach: (() => void)[] = [];
+  readonly #fds: readonly (OutputFdSource | undefined)[];
   #ended = false;
 
   constructor(
     owner: { readonly stdout?: unknown; readonly stderr?: unknown } | undefined,
     capture: { readonly stdout: boolean; readonly stderr: boolean },
   ) {
+    const fds = (owner as { readonly [PROCESS_FDS]?: ProcessFdSources } | undefined)?.[PROCESS_FDS];
+    this.#fds = [
+      capture.stdout ? undefined : fds?.stdout,
+      capture.stderr ? undefined : fds?.stderr,
+    ];
     try {
       if (!capture.stdout) pipeWithoutWarning(this.stdout, owner?.stdout, 'stdout');
       if (!capture.stderr) pipeWithoutWarning(this.stderr, owner?.stderr, 'stderr');
@@ -59,12 +67,14 @@ export class WorkerStdio {
 
   /** Feed from the kernel worker's output; the kernel drains it before its 'exit'. */
   attach(stdout: OutputSource, stderr: OutputSource): void {
-    for (const [source, stream] of [
-      [stdout, this.stdout],
-      [stderr, this.stderr],
+    for (const [source, stream, fd] of [
+      [stdout, this.stdout, this.#fds[0]],
+      [stderr, this.stderr, this.#fds[1]],
     ] as const) {
       const onData: Listener = (chunk) => {
-        admitTask(() => stream.push(chunk));
+        // The owner's program is dead, and the thread with it: a child of the thread writes, on the fd.
+        if (isGuestDead()) fd?.write(chunk as Uint8Array);
+        else admitTask(() => stream.push(chunk));
       };
       source.on('data', onData);
       this.#detach.push(() => source.off('data', onData));

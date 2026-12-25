@@ -91,6 +91,9 @@ export function handoffUpgrade(
     upgraded.destroy();
     return;
   }
+  // `_http_client.js:665` detaches the socket for the guest; here the guest
+  // gets the upgrade's own socket, so this one's idle timer ends with its role.
+  socket.setTimeout(0);
   const finish = () => {
     req.destroyed = true;
     req._closed = true;

@@ -28,8 +28,13 @@ Oracle: npm 11.21.3, Node 24.16.0, 2026-12-23.
 | packages without a decision in `allowScripts` | warned of after the project's scripts | before them |
 | a `bin` file that `install` or `postinstall` creates | no command, exit 0 | `ENOENT`, exit 1, as before this work |
 | the project's `predependencies`/`dependencies`/`postdependencies` | run when the tree changed | not run |
-| `npm install x &`, then `kill %1` while a package's script runs | `npm error signal SIGTERM`, status 1 | no report, status 143; undone as with npm |
-| Ctrl+C while a package's script runs | `npm error signal SIGINT`, status 1 | `npm: install failed: signal is aborted without reason`, status 130; undone as with npm |
+| a signal while an install writes files, before its first script or with none | the step ends, undone, `npm error signal`, status 1 | status 143, undone only when packages have scripts |
+| a signal while a package's script runs, without COI; `SIGHUP` or `SIGQUIT` to the npm a program started | the scripts end, `npm error signal <name>`, status 1 | the script and npm end at once by the signal; undone |
+| a job that is more than `npm install` (`npm run x &`, `( … ) &`, `npm install x && y &`, `npm install x \| cat &`, a function), then `kill %1` | npm's report too | without the report |
+| `node …/npm-cli.js install x &`, then `kill %1`: the job is a program | the script gets the signal too, a failed script is reported, status 1 | npm alone gets it: the scripts run on, then `npm error signal SIGTERM`, status 1 |
+| Ctrl+C while a package's script runs, the install inside `npm run` or `sh -c` | npm's report (`npm error signal SIGINT`) | no report: the script was the line's last program, and `runInstallScripts` meets the abort before the script's failure. The line's end and the undoing are npm's |
+| Ctrl+C over a program whose npm runs a package's script | the script's `sh` gets it too: the line ends, a failed script is reported | npm and the script's program get it, the `sh` does not: a line in a command of the shell and the next scripts run on, then `npm error signal SIGINT`, status 1. `sleep 30`: the terminal waits 32 s; before #1538 it ended at once (1.7 s), without the report. Way out: a second Ctrl+C ends all at once |
+| `kill $!` of `npm install x &`: npm alone gets it | the script hears nothing and runs on, then `npm error signal SIGTERM`, status 1 | as `kill %1`: the script gets it, a failed script is reported, status 1 |
 | scripts of an install a program starts, without COI | below that npm in the process tree | children of the owner: `npm-install-route.ts` gets no pid there |
 | `process.ppid` of a script, with COI | npm's `sh`: a signal there ends that `sh` alone | npm, a script line's `sh` is not a process: a signal there ends the install |
 | the tab closes while a script runs | — | `node_modules/.<name>-<hash>` of a replaced package stays; of `npm install x` also `x`, as `*`, in package.json |

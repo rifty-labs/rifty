@@ -9,13 +9,21 @@ export {
   asyncLocalStorage,
 } from './async-resource.ts';
 export * from './debuglog.ts';
-export { format, formatWithOptions, invalidArgType as utilInvalidArgType } from './format.ts';
 export * from '../repl/inspect.ts';
-export { setInspectFileHref } from '../repl/inspect-colors.ts';
 export { hostBuiltinModule } from './host-builtin-module.ts';
 export * from './node-received.ts';
 export * from './primordial-error.ts';
 export * from './proxy-identity.ts';
+export {
+  closeTurn,
+  enterTurn,
+  installTickQueue,
+  openTurn,
+  runTurn,
+  tickQueued,
+  turnEvents,
+  turnMustWait,
+} from './turn.ts';
 export { StringDecoder, default as stringDecoderModule } from './string_decoder.ts';
 export * from './util-types.ts';
 export {

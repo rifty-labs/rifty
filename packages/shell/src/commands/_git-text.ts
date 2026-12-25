@@ -1,4 +1,4 @@
-/** Texts `git log` makes from a commit: `%ar`, `%f`, and tabs in an indented message. Rules read from git 2.53. */
+/** Texts `git log` makes from a commit: `%ar`, `%f`, and tabs in an indented message. Each rule and number comes from what git 2.53 prints, read on both sides of every edge. */
 
 const count = (n: number, unit: string): string => `${n} ${unit}${n === 1 ? '' : 's'}`;
 
