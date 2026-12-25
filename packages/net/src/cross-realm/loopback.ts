@@ -9,6 +9,7 @@ import {
   hasPortTable,
   openHostBroadcastChannel,
   portOwner,
+  registerSocketEnd,
 } from '@riftydev/io';
 import { type PortHandler, bridgeHold, connectionClosed, holdLoop } from '../port-registrations.ts';
 import { channelNameFor } from '../ws/channel.ts';
@@ -136,6 +137,10 @@ class RealmExchange {
 
   /** The client's socket on its event loop: held while it sends or waits, not while its reader is behind. */
   readonly #socket: SocketTimer | undefined;
+  /** Its program's `exit()` parks the thread, whose locks go seconds later. Without a table of ports programs share it. */
+  readonly #forget = hasPortTable()
+    ? registerSocketEnd(() => this.post({ type: 'reset' }))
+    : undefined;
   #waiting = true;
 
   /** `lost`: the connection ended with this error before both halves did. */
@@ -295,6 +300,7 @@ class RealmExchange {
   #close(): void {
     if (this.#over.signal.aborted) return;
     this.#over.abort();
+    this.#forget?.();
     this.#channel.removeEventListener('message', this.#onMessage);
     this.#channel.close();
   }

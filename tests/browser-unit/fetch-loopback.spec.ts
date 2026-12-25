@@ -136,3 +136,65 @@ test('the connections of a program dead of Ctrl-C end, though its child lives on
     await closeOwner(page);
   }
 });
+
+// The Worker's thread, and with it the locks that tell of its death, goes seconds after `exit()`.
+const LEAVES = {
+  'main.mjs': `import { fork } from 'node:child_process';
+import { once } from 'node:events';
+import http from 'node:http';
+for (const mode of ['client http', 'client fetch', 'server http', 'server fetch']) {
+  const [role, api] = mode.split(' ');
+  const other = fork('leaves.mjs', [role, api]);
+  let over;
+  const told = new Promise((resolve) => { over = resolve; });
+  const server = http.createServer((_req, res) => {
+    res.on('close', () => over('closed'));
+    other.send('leave');
+  });
+  if (role === 'client') {
+    server.listen(3424, () => other.send('up'));
+  } else {
+    await once(other, 'message');
+    if (api === 'http') http.get({ port: 3425 }).on('error', (err) => over(err.code));
+    else fetch('http://localhost:3425/').catch((err) => over(err.cause.code));
+  }
+  await once(other, 'exit');
+  const left = Date.now();
+  console.log(mode, await told, Date.now() - left < 1000 ? 'at once' : 'late');
+  server.close();
+}`,
+  'leaves.mjs': `import http from 'node:http';
+const [, , role, api] = process.argv;
+if (role === 'server')
+  http.createServer(() => setTimeout(process.exit, 100)).listen(3425, () => process.send('up'));
+process.on('message', (message) => {
+  if (message === 'leave') return process.exit();
+  if (api === 'http') http.get({ port: 3424 }).on('error', () => {});
+  else fetch('http://localhost:3424/').catch(() => {});
+});`,
+};
+const LEAVES_NODE = `client http closed at once
+client fetch closed at once
+server http ECONNRESET at once
+server fetch UND_ERR_SOCKET at once
+`;
+
+test('process.exit() ends the open requests of its program at once, as in Node', async ({
+  page,
+}) => {
+  await gotoHarness(page);
+  await bootOwner(page, {
+    workspaceId: 'leaves',
+    template: 'hidden-empty',
+    persistence: 'ephemeral',
+  });
+  try {
+    for (const [path, body] of Object.entries(LEAVES))
+      await writeOwnerFile(page, `/scratch/${path}`, body);
+    const run = await execLine(page, 'node main.mjs');
+    expect(run.out.replaceAll('\r\n', '\n')).toBe(LEAVES_NODE);
+    expect(run.exit).toBe(0);
+  } finally {
+    await closeOwner(page);
+  }
+});
