@@ -408,7 +408,8 @@ function physicalIntent(fs: FsSync, intent: VfsMutationIntent): VfsMutationInten
 /**
  * Whether none of `intents` changes what an install in `root` writes. Links are not traced: a path
  * with one on its way, on either side, does not stay out, nor does one that leads nowhere. Neither
- * does what may write through links inside: a tree written onto a directory that is there.
+ * does what may write through links inside: a tree written onto a directory that is there; nor a
+ * move to or from another mount, whose other side may lead back here.
  */
 export function staysOutOfInstall(
   fs: FsSync,
@@ -425,6 +426,7 @@ export function staysOutOfInstall(
       (intent) =>
         // Its paths are known only when it runs.
         intent.kind !== 'replace-contents' &&
+        !('crossMount' in intent) &&
         mutationPaths(intent).every((path) => {
           const own = normalizePath(path);
           const fills = ['write', 'replace', 'copy'].includes(intent.kind);

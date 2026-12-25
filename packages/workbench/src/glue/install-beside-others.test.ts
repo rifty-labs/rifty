@@ -9,7 +9,9 @@ import { Shell } from '@riftydev/shell';
 import type { PersistFailureReport, VfsMutationIntent } from '@riftydev/vfs';
 import { LinkResolvingVfs, createMemoryFs, linkView } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
+import { createGuestLayout } from '../workers/guest-layout.ts';
 import { createOwnerVfsAuthorityComposition } from '../workers/owner-vfs-authority.ts';
+import { createProjectTerminalNamespace } from '../workers/project-terminal-namespace.ts';
 import { createWorkbenchProjectVfs } from '../workers/workbench-project-vfs.ts';
 import { installArtifactIdentity } from './install-artifact-identity.ts';
 import { installBesideOthers } from './install-beside-others.ts';
@@ -18,7 +20,7 @@ import { createTestNpmPackageAcquisitionAuthority } from './npm-shell-command.te
 import { createNpmShellCommand } from './npm-shell-command.ts';
 import { createPackageMutationExecutor, staysOutOfInstall } from './package-mutation-executor.ts';
 
-const ROOT = '/project';
+const ROOT = '/projects/app';
 const PROJECT = { projectId: 'app', root: ROOT, slug: ROOT, identity: installArtifactIdentity };
 const MANIFEST = { name: 'app', version: '1.0.0', dependencies: { ms: '2.0.0' } };
 const INDEX = `${ROOT}/node_modules/ms/index.js`;
@@ -413,6 +415,46 @@ describe('beside an install', () => {
     expect(out('/work/team', '/short/team/app')).toBe(false);
     expect(out('/work/team/other')).toBe(true);
     expect(out('/work/tea')).toBe(true);
+  });
+
+  // A move to or from another mount reaches the queue as its project side alone.
+  it.each([
+    ['mv mine /tmp/app/package-lock.json', 'package-lock.json'],
+    ['mv /tmp/app/package-lock.json backup', 'backup'],
+  ])('%s, by a link in /tmp back to the project, waits: nothing is lost', async (line, left) => {
+    const run = await app();
+    const project = run.project();
+    const namespace = createProjectTerminalNamespace({
+      layout: createGuestLayout('/home/project', ROOT),
+      fileSystem: run.owner,
+      mutationGuard: project.mutationGuard,
+    });
+    const lock = JSON.stringify({ name: 'app', lockfileVersion: 3, packages: {} });
+    const text = left === 'backup' ? lock : 'mine';
+    const from = left === 'backup' ? 'package-lock.json' : 'mine';
+    run.owner.writeFileSync(`${ROOT}/${from}`, new TextEncoder().encode(text));
+    namespace.fileSystem.mkdirSync('/tmp', { recursive: true });
+    namespace.fileSystem.symlinkSync('/home/project', '/tmp/app');
+    const install = run.npm('install');
+    await run.download.there;
+    const shell = new Shell({
+      cwd: '/home/project',
+      fileSystem: namespace.fileSystem,
+      mutationGuard: namespace.mutationGuard,
+    });
+    // The link leads there: a move that fails would be no wait.
+    expect(namespace.fileSystem.existsSync('/tmp/app/package.json')).toBe(true);
+    const moved = shell.run(line);
+    await waits(moved);
+    run.download.goOn();
+    run.placing.goOn();
+    await installed(install);
+    await installed(moved);
+    // Moved after the install: it is the lock npm wrote, or `mine` over it.
+    const found = await run.vfs.readFileText(`${ROOT}/${left}`);
+    expect(found).toContain(left === 'backup' ? 'node_modules/ms' : 'mine');
+    expect(await run.vfs.exists(`${ROOT}/${from}`)).toBe(false);
+    await project.close();
   });
 
   // Behind a link, its own or a parent's, what a write reaches may change meanwhile: all wait.
