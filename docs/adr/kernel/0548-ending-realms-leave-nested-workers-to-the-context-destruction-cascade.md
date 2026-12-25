@@ -157,10 +157,13 @@ no-COI children are hosted by the owner: no guest realm in either tier holds a W
 
 "The owner outlives what it ends" failed at `workbench.close()` and at `project.close()` then
 `workbench.close()`. The owner ends esbuild and Vite, then itself a few ms later. On main esbuild's
-thread stays ~2 s after its `terminate()` (a sync `kernel.stdin` call on the ring the owner just
-detached), the owner's end lands inside that, the notice is dropped, and the page keeps the owner
-until reload. With the owner idle, the same esbuild ends 13–57 ms after `terminate()`. v0.13.0:
-every thread gone by +34 ms (esbuild nested in Vite then, ADR-0666 moved it to the owner, #1441).
+thread stays ~2 s after its `terminate()`, the owner's end lands inside that, the notice is dropped,
+and the page keeps the owner until reload. With the owner idle, the same esbuild ends 13–57 ms after
+`terminate()`. v0.13.0: every thread gone by +34 ms (esbuild nested in Vite then, ADR-0666 moved it
+to the owner, #1441).
+- Shown: after `terminate()` esbuild makes a sync `kernel.stdin` call on the ring the owner just
+  detached. Refuted as the cause: waking that wait (prototype) left the project order 12/300 red.
+  Assumed, not shown: the owner's own shutdown is what holds the child's end for ~2 s.
 
 - A realm notes when it last `terminate()`d a Worker it made (`noteWorkerEnd`, kernel
   `shared-globals`; a `globalThis` key, a realm holds two kernel copies): `spawn-worker` teardown and
