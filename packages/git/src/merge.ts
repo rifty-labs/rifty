@@ -6,6 +6,7 @@
 import { NotImplementedError } from '@riftydev/io';
 import git, { type TreeEntry } from 'isomorphic-git';
 import { CheckoutConflictError, MergeRefusedError, NotCommitError } from './errors.ts';
+import { readFetchHead } from './fetch-head.ts';
 import type { GitFs } from './fs-adapter.ts';
 import type { MergeLabels } from './line-merge.ts';
 import { mergeBases } from './merge-base.ts';
@@ -34,7 +35,7 @@ export async function mergeRef(
 ): Promise<MergeSummary> {
   const { fs, dir } = repo;
   const { author, committer = author, fastForwardOnly, cwd } = input;
-  if (input.theirs === 'FETCH_HEAD') throw new NotImplementedError(`git.${feature}.fetch-head`);
+  if (input.theirs === 'FETCH_HEAD') return mergeFetched(repo, input);
   // Of an id a branch is called by it gives the name only: the id stands for itself.
   const [named] = await refsMeant(repo, input.theirs);
   const theirs = await repo.resolveRevision(input.theirs);
@@ -79,6 +80,24 @@ export async function mergeRef(
   });
   await advance(repo, 'merge', ours, oid, false, cwd);
   return { ...summary, oid, mergeCommit: true };
+}
+
+/** What the last fetch brought for a merge; a branch called `FETCH_HEAD` does not go for it. */
+async function mergeFetched(repo: MergeRepo, input: MergeInput): Promise<MergeSummary> {
+  const [one, ...more] = (await readFetchHead(repo)).filter(({ forMerge }) => forMerge);
+  if (one === undefined) {
+    if ((await readHead(repo)).oid === undefined)
+      throw new Error('FETCH_HEAD - not something we can merge');
+    return { alreadyMerged: true, fastForward: false, mergeCommit: false };
+  }
+  if (more.length > 0) {
+    throw new NotImplementedError(
+      'git.merge.fetch-head',
+      `the merge was not started and your files are as they were: the last fetch brought ${more.length + 1} branches to merge at once; merge them one by one`,
+    );
+  }
+  const message = input.message ?? `Merge ${one.description}`;
+  return mergeRef(repo, { ...input, theirs: one.oid, message });
 }
 
 export async function cherryPick(repo: MergeRepo, input: CherryPickInput): Promise<string> {

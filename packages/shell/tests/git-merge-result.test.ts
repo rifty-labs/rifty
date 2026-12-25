@@ -316,18 +316,74 @@ it.each([
   expect((await rifty('branch')).stdout).toBe(oracle('branch').stdout);
 });
 
+/** `FETCH_HEAD` on both sides, whose ids differ: the branch and what git says of it, line by line. */
+async function fetchedBoth(repo: Repo, lines: readonly (readonly [string, string])[]) {
+  const tip = ['log', '-n', '1', '--format=%H'];
+  const sides: [string, string] = ['', ''];
+  for (const [branch, mark] of lines) {
+    const ids = [(await repo.rifty(...tip, branch)).stdout, repo.oracle(...tip, branch).stdout];
+    for (const i of [0, 1] as const)
+      sides[i] += `${ids[i]?.trim()}\t${mark}\tbranch '${branch}' of y\n`;
+  }
+  repo.disk.writeFileSync('/r/.git/FETCH_HEAD', new TextEncoder().encode(sides[0]));
+  writeFileSync(`${repo.cwd}/.git/FETCH_HEAD`, sides[1]);
+}
+
 it.each([
-  ['for a merge', "\t\tbranch 'x' of y\n"],
-  ['not for a merge', "\tnot-for-merge\tbranch 'x' of y\n"],
-  ['of nothing', undefined],
-])('merge of a FETCH_HEAD %s, beside a branch of the name', async (_, line) => {
+  ['for a merge', [['side', '']]],
+  ['not for a merge', [['side', 'not-for-merge']]],
+  ['of nothing', []],
+  [
+    'with the one for a merge below',
+    [
+      ['main', 'not-for-merge'],
+      ['side', ''],
+    ],
+  ],
+] as const)('merge of a FETCH_HEAD %s, beside a branch of the name', async (_, lines) => {
   const repo = await diverged();
   await repo.both('branch', 'FETCH_HEAD', 'main');
-  const text = (id: string) => (line === undefined ? '' : `${id.trim()}${line}`);
-  const mine = (await repo.rifty('log', '-n', '1', '--format=%H', 'side')).stdout;
-  repo.disk.writeFileSync('/r/.git/FETCH_HEAD', new TextEncoder().encode(text(mine)));
-  writeFileSync(`${repo.cwd}/.git/FETCH_HEAD`, text(repo.oracle('rev-parse', 'side').stdout));
+  await fetchedBoth(repo, lines);
   await expectSame(repo, 'merge', 'FETCH_HEAD');
+});
+
+it('merge of a FETCH_HEAD with two branches for it: refused, git makes an octopus', async () => {
+  const repo = await diverged();
+  await repo.both('branch', 'third', 'side~1');
+  await repo.both('checkout', 'third');
+  repo.write('t', 'third\n');
+  await repo.both('add', '-A');
+  await repo.both('commit', '-m', 'third');
+  await repo.both('checkout', 'main');
+  await fetchedBoth(repo, [
+    ['side', ''],
+    ['third', ''],
+  ]);
+  const before = repo.state();
+  expect(await repo.rifty('merge', 'FETCH_HEAD')).toMatchObject({
+    status: 128,
+    stderr: expect.stringContaining('git.merge.fetch-head'),
+  });
+  expect(repo.state()).toEqual(before);
+  expect(repo.oracle('merge', 'FETCH_HEAD').status).toBe(0);
+  expect(repo.oracle('log', '-1', '--format=%s').stdout).toBe(
+    "Merge branches 'side' and 'third' of y\n",
+  );
+});
+
+it.each([
+  ['not for a merge', [['side', 'not-for-merge']]],
+  ['of nothing', []],
+] as const)('merge into an unborn branch of a FETCH_HEAD %s', async (_, lines) => {
+  const repo = await diverged();
+  await fetchedBoth(repo, lines);
+  repo.write('.git/HEAD', 'ref: refs/heads/new\n');
+  const [mine, real] = [
+    await repo.rifty('merge', 'FETCH_HEAD'),
+    repo.oracle('merge', 'FETCH_HEAD'),
+  ];
+  expect(mine).toMatchObject({ status: real.status, stderr: real.stderr });
+  expect(real.status).not.toBe(0);
 });
 
 it('merge of a remote whose HEAD leads nowhere: refused', async () => {

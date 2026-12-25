@@ -26,6 +26,7 @@ Each row: rifty exits 0. Uncommitted work is not touched by any of them.
 Refused, where git goes on; nothing lost:
 
 - two best common ancestors that conflict: git goes on with the markers in the files; more than two;
+- `merge FETCH_HEAD` with several branches for a merge in it (`git fetch origin side third` of the host's git): an octopus;
 - `cherry-pick` onto an unborn branch;
 - `pull <url>` without a remote `origin`; `pull origin +topic`.
 

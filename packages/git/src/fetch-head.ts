@@ -23,14 +23,16 @@ export interface FetchHead {
   readonly description: string;
 }
 
-/** Nothing after a fetch that failed. */
-export async function readFetchHead(repo: Repo): Promise<FetchHead | undefined> {
+/** A line for each branch the last fetch brought, git's own too; none after a fetch that failed. */
+export async function readFetchHead(repo: Repo): Promise<FetchHead[]> {
   const path = await pathOf(repo);
   const text = await repo.fs.promises.readFile(path, 'utf8').catch((error: unknown) => {
     if ((error as { code?: unknown }).code !== 'ENOENT') throw error;
     throw new git.Errors.NotFoundError('FETCH_HEAD');
   });
-  const [, oid, mark, description = ''] =
-    /^([0-9a-f]{40})\t(not-for-merge)?\t(.*)/.exec(String(text)) ?? [];
-  return oid === undefined ? undefined : { oid, forMerge: mark === undefined, description };
+  const lines = String(text).matchAll(/^([0-9a-f]{40})\t(not-for-merge)?\t(.*)/gm);
+  return [...lines].map(([, oid = '', mark, description = '']) => ({
+    ...{ oid, description },
+    forMerge: mark === undefined,
+  }));
 }

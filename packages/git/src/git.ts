@@ -46,7 +46,6 @@ import {
   carryExactReadFailures,
   guardSurface,
 } from './exact-read-failures.ts';
-import { readFetchHead } from './fetch-head.ts';
 import { fetchFrom } from './fetch.ts';
 import { worktreeLinksAsLeaves } from './fs-adapter.ts';
 import { pushTarget } from './git-push.ts';
@@ -942,15 +941,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       return serverRefs(args);
     },
     async merge(input) {
-      if (input.theirs !== 'FETCH_HEAD') return mergeRef(mergeRepo, input);
-      const fetched = await readFetchHead({ fs: carrier.fs, dir });
-      if (!fetched?.forMerge)
-        return { alreadyMerged: true, fastForward: false, mergeCommit: false };
-      return mergeRef(mergeRepo, {
-        ...input,
-        theirs: fetched.oid,
-        message: input.message ?? `Merge ${fetched.description}`,
-      });
+      return mergeRef(mergeRepo, input);
     },
     async cherryPick(input) {
       return cherryPick(mergeRepo, input);

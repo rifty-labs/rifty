@@ -41,7 +41,7 @@ export async function fetchFrom(
 ): Promise<Fetched> {
   const { main, also, otherwise, tags, dropTags, ...plan } = await planFetch(repo, args);
   // What was brought last may be held by no ref.
-  const last = await readFetchHead(repo).catch(orAbsent);
+  const [last] = (await readFetchHead(repo).catch(orAbsent)) ?? [];
   const from: unknown =
     args.url ?? (await git.getConfig({ ...repo, path: `remote.${main.remote}.url` }));
   const url = from === undefined ? undefined : escapedLogin(String(from));
