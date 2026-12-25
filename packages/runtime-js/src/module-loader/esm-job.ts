@@ -6,6 +6,7 @@ import {
 } from './esm-job-evaluation.ts';
 import { linkPreparedGraph, predeclareLinkedExports } from './esm-job-linker.ts';
 import {
+  type OnResolved,
   finishPreparation,
   prepareLocalAsync,
   prepareLocalSync,
@@ -73,10 +74,21 @@ function preparationFailed(job: EsmJob, deps: EsmLoaderDeps, error: unknown): vo
   dropPreparation(job, deps, error);
 }
 
+/** {@link OnResolved} of one graph; undefined without hooks. */
+function linkingInOrder(deps: EsmLoaderDeps, graph: AsyncGraph): OnResolved | undefined {
+  if (!deps.hooks?.active) return undefined;
+  return (dependency) => {
+    if (dependency.kind !== 'esm' || graph.jobs.has(dependency.id)) return undefined;
+    const child = joinDependencyJob(dependency, deps, graph);
+    gatherClosure(child, deps, graph);
+    return child.preparationError;
+  };
+}
+
 /** Starts the module's own preparation; its outcome lands on `preparedPromise`. */
-function startPreparation(job: EsmJob, deps: EsmLoaderDeps): void {
+function startPreparation(job: EsmJob, deps: EsmLoaderDeps, graph: AsyncGraph): void {
   try {
-    const prepared = prepareLocalAsync(job.resolved, deps);
+    const prepared = prepareLocalAsync(job.resolved, deps, linkingInOrder(deps, graph));
     if (!(prepared instanceof Promise)) {
       preparationSucceeded(job, deps, prepared);
       return;
@@ -96,7 +108,7 @@ function startPreparation(job: EsmJob, deps: EsmLoaderDeps): void {
  */
 function gatherClosure(job: EsmJob, deps: EsmLoaderDeps, graph: AsyncGraph): void {
   if (graph.owned.has(job) && !job.preparationSettled && job.phase === 'preparing') {
-    startPreparation(job, deps);
+    startPreparation(job, deps, graph);
   }
   const gather = (): void => gatherDependencies(job, deps, graph);
   if (job.preparationSettled) {
@@ -166,8 +178,23 @@ function prepareSyncGraph(job: EsmJob, deps: EsmLoaderDeps, graph: SyncGraph): v
   if (job.phase === 'loaded' || job.phase === 'errored' || job.prepared) return;
   if (graph.visiting.has(job)) return;
   graph.visiting.add(job);
+  const prepareDependency = (dependency: ResolvedModule): undefined => {
+    if (dependency.kind !== 'esm') return;
+    const found = getOrCreateDependencyJob(dependency, deps, 'sync');
+    if (found.job.phase === 'preparing' && found.job.mode === 'async') {
+      throw requireRaceError(found.job.resolved.id);
+    }
+    if (found.job.phase === 'evaluating') {
+      throw found.job.mode === 'async'
+        ? requireRaceError(found.job.resolved.id)
+        : requireCycleError(found.job.resolved.id);
+    }
+    if (found.created) graph.owned.add(found.job);
+    if (graph.owned.has(found.job)) prepareSyncGraph(found.job, deps, graph);
+  };
+  const hooked = deps.hooks?.active;
   try {
-    const prepared = prepareLocalSync(job.resolved, deps);
+    const prepared = prepareLocalSync(job.resolved, deps, hooked ? prepareDependency : undefined);
     job.prepared = prepared;
     if (!prepared.unresolved) {
       predeclareLinkedExports(job);
@@ -175,19 +202,8 @@ function prepareSyncGraph(job: EsmJob, deps: EsmLoaderDeps, graph: SyncGraph): v
       job.phase = 'prepared';
       settlePreparationSuccess(job);
     }
-    for (const dependency of prepared.dependencies) {
-      if (dependency.resolved.kind !== 'esm') continue;
-      const found = getOrCreateDependencyJob(dependency.resolved, deps, 'sync');
-      if (found.job.phase === 'preparing' && found.job.mode === 'async') {
-        throw requireRaceError(found.job.resolved.id);
-      }
-      if (found.job.phase === 'evaluating') {
-        throw found.job.mode === 'async'
-          ? requireRaceError(found.job.resolved.id)
-          : requireCycleError(found.job.resolved.id);
-      }
-      if (found.created) graph.owned.add(found.job);
-      if (graph.owned.has(found.job)) prepareSyncGraph(found.job, deps, graph);
+    if (!hooked) {
+      for (const dependency of prepared.dependencies) prepareDependency(dependency.resolved);
     }
     if (prepared.unresolved) throw prepared.unresolved.error;
   } finally {
@@ -294,7 +310,12 @@ async function runAsyncGraph(root: EsmJob, deps: EsmLoaderDeps, own: boolean): P
         crossedAsyncBoundary = typeof sourceOrPromise !== 'string';
         const source =
           typeof sourceOrPromise === 'string' ? sourceOrPromise : await sourceOrPromise;
-        preparationSucceeded(root, deps, finishPreparation(root.resolved, deps, source, 'async'));
+        const inOrder = linkingInOrder(deps, graph);
+        preparationSucceeded(
+          root,
+          deps,
+          finishPreparation(root.resolved, deps, source, 'async', inOrder),
+        );
       } catch (error) {
         preparationFailed(root, deps, error);
       }

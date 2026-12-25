@@ -29,11 +29,17 @@ export type ModuleRoute = 'import' | 'require' | 'main';
 // not a parity regression. opencode imports `.txt`/`.sql`/`.md`/`.prompt`.
 const TEXT_EXTENSIONS = ['.txt', '.sql', '.md', '.prompt'] as const;
 
+export const isTextFile = (path: string): boolean =>
+  TEXT_EXTENSIONS.some((extension) => path.endsWith(extension));
+
 export interface ResolvedModule {
   readonly id: string;
   readonly kind: ModuleKind;
   readonly source: string;
-  /** The module's own URL when that is not its path's file URL (`node -e`'s `[eval1]`). */
+  /**
+   * The module's own URL when that is not its path's file URL (`node -e`'s `[eval1]`, a query); equal
+   * to `id` for a module that is no file (`virtual:x` of a hook).
+   */
   readonly url?: string;
   /** The directory of the package the resolved file belongs to (for `__dirname` etc.). */
   readonly packageRoot: string | null;
@@ -48,6 +54,11 @@ export interface ResolvedModule {
   readonly packageType?: string | undefined;
   /** JavaScript a hook compiled, whatever its file's suffix: no source transform is due. */
   readonly compiled?: boolean;
+  /**
+   * Set on a module `import` loaded under hooks; true for CommonJS text a load hook gave in the
+   * file's place: its `require` is `import`'s.
+   */
+  readonly hooked?: boolean;
   /** `compileCjsSource`'s analysis of exactly {@link source}, computed ahead ({@link ModuleAnalysis}). */
   readonly analysis?: CjsAnalysis;
 }

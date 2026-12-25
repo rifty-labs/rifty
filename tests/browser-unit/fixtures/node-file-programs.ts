@@ -67,6 +67,7 @@ import {
 import functionIdentityCjsCase from '../../../tools/node-parity-runner/cases/modules/function-identity-across-modules-cjs.case.ts';
 import functionIdentityEsmCase from '../../../tools/node-parity-runner/cases/modules/function-identity-across-modules-esm.case.ts';
 import functionImportBaseCase from '../../../tools/node-parity-runner/cases/modules/function-import-base-across-modules.case.ts';
+import { REGISTER_HOOKS_FILES } from '../../../tools/node-parity-runner/cases/modules/loader-gap-programs.ts';
 import {
   MODULE_REGISTER_FILES,
   URL_INSTANCE_FILES,
@@ -220,6 +221,11 @@ const entryFiles = {
 const importBindingSample = corpusFiles(axisCover(IMPORT_BINDING_CORPUS));
 
 export const entryPrograms: readonly NodeFileProgram[] = [
+  {
+    name: 'register-hooks',
+    files: REGISTER_HOOKS_FILES,
+    argv: ['main.mjs'],
+  },
   {
     name: 'entry-facts',
     files: { 'entry.js': ENTRY_FACTS, ...entryFiles },

@@ -56,6 +56,18 @@ export interface ModuleBinding {
   /** `prototype._compile` itself (no wrapper frame: V8 keeps 10 frames). */
   compile(this: ModuleInstance, content: string, filename: string, format?: unknown): unknown;
   syncBuiltinESMExports(): void;
+  /** `module.registerHooks()`'s chains. */
+  registerHooks(hooks: unknown): object;
+  /** `_load` while hooks are registered: `locate` names a request's file. */
+  readonly hooked?: {
+    readonly active: boolean;
+    load(
+      request: string,
+      parent: ModuleInstance | undefined,
+      isMain: boolean,
+      locate: (request: string) => string,
+    ): unknown;
+  };
 }
 
 export interface NodeModule {
@@ -106,19 +118,11 @@ export function getCompileCacheDir(): string | undefined {
 
 export const isBuiltin = (specifier: string): boolean => isNodeBuiltinSpecifier(specifier);
 
-/** Node's off-thread loader hooks (`--import` + `register`): rifty runs no customization hooks. */
+/** Node's off-thread loader hooks (deprecated for `registerHooks`): rifty has none. */
 export function register(_specifier: unknown): never {
   throw new NotImplementedError(
     'module.register',
-    'rifty runs no module customization hooks (Node loader hooks)',
-  );
-}
-
-/** Node's in-thread loader hooks: as `register`. */
-export function registerHooks(_hooks: unknown): never {
-  throw new NotImplementedError(
-    'module.registerHooks',
-    'rifty runs no module customization hooks (Node loader hooks)',
+    'rifty has no hooks thread; module.registerHooks() runs hooks in the thread',
   );
 }
 
@@ -217,6 +221,11 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
     parent: ModuleInstance | undefined,
     isMain: boolean,
   ): unknown {
+    if (binding.hooked?.active) {
+      return binding.hooked.load(request, parent, isMain, (name) =>
+        (M._resolveFilename as typeof resolveDefault)(name, parent, isMain, undefined),
+      );
+    }
     // Node loads a `node:` request without `_resolveFilename`.
     if (typeof request === 'string' && request.startsWith('node:')) {
       return binding.load(request, parent);
@@ -310,7 +319,10 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
       binding.syncBuiltinESMExports();
     },
     Module: M,
-    registerHooks,
+    // biome-ignore lint/complexity/useArrowFunction: as `createRequire`.
+    registerHooks: function (hooks: unknown): object {
+      return binding.registerHooks(hooks);
+    },
     builtinModules: builtinModulesView(),
     runMain: function executeUserEntryPoint(main: string = globalThis.process.argv[1] as string) {
       if (binding.importMain?.(pathModule.resolve(main))) return;
@@ -354,7 +366,17 @@ const ambient = createNodeModule({
     return noLoader();
   },
   syncBuiltinESMExports: noLoader,
+  registerHooks: noLoader,
 });
+
+type HookStep = (subject: string, context?: object) => object;
+export interface ModuleHooksOptions {
+  readonly resolve?: (specifier: string, context: object, nextResolve: HookStep) => object;
+  readonly load?: (url: string, context: object, nextLoad: HookStep) => object;
+}
+export interface ModuleHooks extends ModuleHooksOptions {
+  deregister(): void;
+}
 
 /** `Module` as the published `builtins/module` subpath types it: its public statics. */
 export interface ModuleFunction {
@@ -367,7 +389,7 @@ export interface ModuleFunction {
   isBuiltin(specifier: string): boolean;
   syncBuiltinESMExports(): void;
   register: typeof register;
-  registerHooks: typeof registerHooks;
+  registerHooks(hooks: ModuleHooksOptions): ModuleHooks;
   enableCompileCache: typeof enableCompileCache;
   flushCompileCache: typeof flushCompileCache;
   getCompileCacheDir: typeof getCompileCacheDir;
