@@ -60,7 +60,8 @@ Rejected:
   (`docs/backlog/kernel/dead-parent-border-goes-with-direct-fds.md`). Until then it is not widened: a
   rare case is a compat line.
 - A `sh -c` line typed in the terminal has no process; `runForegroundSh` ends it as one (dash has no
-  listener): 130 or 131, the rest of its line dropped, also when its program exits 0.
+  listener): 130 or 131, the rest of its line dropped, also when its program exits 0. What it `exec`s
+  joins the foreground in its place, so that program's own end counts.
 - `npm install` while a package's script runs is one program of the foreground: the key goes to the
   script, npm outlives it, reports the signal and exits 1 (`runCapturedShellCommand`). Between scripts it
   is a builtin: the key ends the line.

@@ -34,7 +34,8 @@ code: [packages/git/src/fetch-plan.ts, packages/git/src/git.ts, packages/git/src
 | a `.git` file whose path ends with a space, `fetch` breaks off (by the API; the shell takes no such file) | `origin/*` stays | it names what is not here |
 | a password in an address with three slashes, `http:///u:p@host/r`: advice and server's words of `git push` | shown | shown; with two slashes it is hidden |
 | a server that says `version 1` before its list | 0 | 128 |
-| `git fetch` with `remote.origin.fetch = +refs/heads/*:refs/heads/*` | 128, `refusing to fetch into branch 'refs/heads/main' checked out at …` | 0, the branch is the server's, its own commits are in no ref |
+| `git pull` with `remote.origin.fetch = +refs/heads/*:refs/heads/*` | 0, the branch and the files are the server's | 128, `git.pull.into-current-branch` |
+| `git fetch --tags origin side` with it, on a branch the server has | 0, takes `side` alone | 128, refused as `git fetch` is: `origin side` with `--tags` brings all branches |
 | `git clone --no-tags` | writes `remote.origin.tagOpt = --no-tags` | does not |
 | `git clone --single-branch -b <tag>`; the server's HEAD is a commit | `remote.origin.fetch` names the tag; there is none | names all branches |
 | `git clone` of an empty repository whose HEAD is `trunk` | the branch is `trunk` | `main` |

@@ -90,8 +90,12 @@ export async function settlePackageBins(
   sources: readonly PackageBinSource[],
   prior: Lockfile | null,
   next: Lockfile,
+  /** npm's record of `node_modules`. */
+  record: Lockfile | null,
 ): Promise<SettledPackageBins> {
-  const known = prior && namesAskedFor(prior);
+  const groups = groupPackageBinClaims(sources);
+  const isShared = groups.some((group) => group.length > 1);
+  const known = prior && isShared ? await namesAskedFor(vfs, root, prior, record) : null;
   const isUnchanged = async (claim: PackageBinClaim): Promise<boolean> => {
     // A stand-in nobody had asked for: npm would not have had it.
     if (known && !known.has(claim.owner)) return false;
@@ -106,7 +110,7 @@ export async function settlePackageBins(
   };
   const links: PackageBinClaim[] = [];
   const claimed = new Set<string>();
-  for (const group of groupPackageBinClaims(sources)) {
+  for (const group of groups) {
     const launcher = packageBinPath(group[0]);
     claimed.add(launcher);
     let owner = group[0];
@@ -132,17 +136,31 @@ export async function settlePackageBins(
   return { links, removed: [...new Set(removed)] };
 }
 
-function namesAskedFor({ packages }: Lockfile): ReadonlySet<string> {
-  return new Set(
-    Object.values(packages).flatMap((entry) =>
-      [
-        entry.dependencies,
-        entry.devDependencies,
-        entry.optionalDependencies,
-        entry.peerDependencies,
-      ].flatMap((asked) => Object.keys(asked ?? {})),
-    ),
+/** By the project and by what the last install left on disk; an optional peer is no request. */
+async function namesAskedFor(
+  vfs: Vfs | null,
+  root: string,
+  { packages }: Lockfile,
+  record: Lockfile | null,
+): Promise<ReadonlySet<string>> {
+  const asked = await Promise.all(
+    Object.entries(packages).map(async ([path, entry]) => {
+      const isInstalled =
+        path === '' ||
+        record?.packages?.[path] !== undefined ||
+        (await installedVersion(vfs, joinPath(root, path))) !== null;
+      if (!isInstalled) return [];
+      const peers = Object.keys(entry.peerDependencies ?? {}).filter(
+        (name) => !entry.peerDependenciesMeta?.[name]?.optional,
+      );
+      const { dependencies, devDependencies, optionalDependencies } = entry;
+      return [
+        ...peers,
+        ...Object.keys({ ...dependencies, ...devDependencies, ...optionalDependencies }),
+      ];
+    }),
   );
+  return new Set(asked.flat());
 }
 
 async function textIfExists(vfs: Vfs | null, path: string): Promise<string | null> {

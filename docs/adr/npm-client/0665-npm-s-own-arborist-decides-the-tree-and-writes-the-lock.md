@@ -31,6 +31,11 @@ Arborist's ideal tree alone is 0.35 s for 599 packages; the slow part is reify, 
   packages none of them, nor what they depend on, replaces (`canReplaceWith`; between real packages npm
   would): the project's lock and requests know nothing of a twin. The same lock given twice is refused
   by name (`npm-client.twin-placement`), never run a third time. The added edges leave the final lock.
+- **What only a replaced package needs** is in the lock and not on disk: none of its code runs. So
+  Arborist asks for the metadata of all of it, as npm does, and rifty for no archive, no install
+  script. The same for what a recipe leaves out of a twin (`@parcel/watcher` of `sass`), unless the
+  project or a package asks for that twin itself; an optional peer (`sass` of Vite) is no request.
+  Asked again when an optional package fails, and once the tarballs show what is bundled in them.
 - **What is bundled in a tarball has the last word**, as in npm's reify: after the last run it
   replaces npm's guess with all below it, what it hides outside goes (`#pruneBundledMetadeps`), and
   nothing is resolved again. Giving it back to Arborist as a request does not end.

@@ -76,7 +76,7 @@ describe('no-COI invocation command', () => {
     });
   });
 
-  it('`sh -c` runs its line, from `xargs` too; a sh file is refused by name', async () => {
+  it('`sh -c` runs its line, from `xargs` too, `sh` a file', async () => {
     const { run } = fixture({
       '/project/argv.cjs': 'console.log(process.argv[2]);',
       '/project/x.sh': 'echo x\n',
@@ -84,10 +84,7 @@ describe('no-COI invocation command', () => {
     expect(
       await run(`sh -c 'node argv.cjs "$1"' _ a; echo b c | xargs -n1 sh -c 'echo "$0 $1"' _`),
     ).toMatchObject({ exitCode: 0, stdout: 'a\n_ b\n_ c\n', stderr: '' });
-    expect(await run('sh x.sh')).toMatchObject({
-      exitCode: 1,
-      stderr: expect.stringContaining('shell.script.host'),
-    });
+    expect(await run('sh x.sh')).toMatchObject({ exitCode: 0, stdout: 'x\n', stderr: '' });
     const only = { project: { root: '/project', allowedCommands: ['sh', 'echo'] } };
     expect(await run("sh -c 'echo a'", only)).toMatchObject({ exitCode: 0, stdout: 'a\n' });
     expect(await run("sh -c 'node argv.cjs a'", only)).not.toMatchObject({ exitCode: 0 });
@@ -431,6 +428,44 @@ fs.writeSync(1, 'out\\n'); fs.writeSync(1, 'part'); fs.writeSync(2, 'err\\n');`,
     );
     expect((await run('npm run build')).exitCode).toBe(1);
     expect(fs.existsSync('/project/escaped')).toBe(false);
+  });
+
+  // npm puts every `node_modules/.bin` from the package's directory up before the `PATH` it got.
+  it("gives a script's own sh the installed programs, the nearest first", async () => {
+    const bin = (name: string) => `#!/bin/sh\necho "${name} $*"\n`;
+    const { fs, run } = fixture({
+      '/project/app/package.json': JSON.stringify({
+        scripts: {
+          line: "sh -c 'tool a && up b'",
+          xargs: `echo q | xargs sh -c 'tool "$0"'`,
+          file: './build.sh',
+          over: 'tool; which tool; mine',
+        },
+      }),
+      '/project/app/build.sh': '#!/bin/sh\nset -e\ntool c\necho built\n',
+      '/project/app/node_modules/.bin/tool': bin('local'),
+      '/project/node_modules/.bin/tool': bin('parent'),
+      '/project/node_modules/.bin/up': bin('up'),
+      '/project/global/tool': bin('global'),
+      '/project/global/mine': bin('mine'),
+    });
+    for (const file of ['app/build.sh', 'app/node_modules/.bin/tool']) {
+      const bytes = fs.readFileBytesSync(`/project/${file}`);
+      fs.writeFileSync(`/project/${file}`, bytes, 0o755);
+    }
+    const env = { PATH: '/project/global:/usr/bin:/bin' };
+    const script = async (name: string) => {
+      const ran = await run(`npm run -s ${name}`, { cwd: '/project/app', env });
+      return [ran.exitCode, ran.stdout, ran.stderr];
+    };
+    expect(await script('line')).toEqual([0, 'local a\nup b\n', '']);
+    expect(await script('xargs')).toEqual([0, 'local q\n', '']);
+    expect(await script('file')).toEqual([0, 'local c\nbuilt\n', '']);
+    expect(await script('over')).toEqual([
+      0,
+      'local \n/project/app/node_modules/.bin/tool\nmine \n',
+      '',
+    ]);
   });
 
   // Built-in npm (no npm image): a script line is npm's `sh -c` line, so its `exit` runs.

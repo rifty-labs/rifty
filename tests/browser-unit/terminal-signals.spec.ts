@@ -330,6 +330,13 @@ test('a program that died of the key starts nothing more: not the rest of its li
       ['L1 RD', 'st=131'],
       ended,
     ],
+    // A sh file is a process with no listener; what it `exec`s is that process.
+    ['./two.sh; echo OUT', CTRL_C, caught, INTERRUPTED],
+    ['sh two.sh && echo OUT', CTRL_C, caught, INTERRUPTED],
+    ['./nest.sh', CTRL_C, caught, INTERRUPTED],
+    ['./become.sh && echo OUT', CTRL_C, [...caught, 'OUT'], ended],
+    [`sh -c 'exec node levels.cjs direct n' && echo OUT`, CTRL_C, [...caught, 'OUT'], ended],
+    ['./npm.sh; echo OUT', CTRL_C, caught, INTERRUPTED],
     // No program of its own: the terminal's shell goes on after a clean exit.
     ['(node levels.cjs direct n; echo NEXT)', CTRL_C, [...caught, 'NEXT'], ended],
     ['node steps.cjs', CTRL_C, [...caught, 'step one'], INTERRUPTED],
@@ -371,6 +378,13 @@ test('a program that died of the key starts nothing more: not the rest of its li
       'farewell.cjs',
     ])
       await writeOwnerFile(page, `/scratch/${name}`, readFileSync(new URL(name, programs), 'utf8'));
+    for (const [name, text] of Object.entries({
+      'two.sh': 'node levels.cjs direct n && echo NEXT\necho END',
+      'nest.sh': './two.sh\necho OUTER',
+      'become.sh': 'exec node levels.cjs direct n',
+      'npm.sh': 'exec npm run -s one',
+    }))
+      await writeOwnerFile(page, `/scratch/${name}`, `#!/bin/sh\n${text}\n`);
     await writeOwnerFile(
       page,
       '/scratch/package.json',

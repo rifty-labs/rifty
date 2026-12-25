@@ -52,6 +52,7 @@ import {
 } from '../../../packages/runtime-js/src/internal/event-loop-keepalive.ts';
 import { installRealmFunction } from '../../../packages/runtime-js/src/module-loader/realm-function.ts';
 import { createShellChildCommands } from '../../../packages/shell/src/child-commands.ts';
+import { runShProcess } from '../../../packages/workbench/src/workers/node-entry-sh.ts';
 import { runNodeProgramLifecycle } from '../../../packages/workbench/src/workers/node-program-lifecycle.ts';
 import {
   NODE_CLI_EVAL_CHILD_LOCAL_VFS_AUDIT,
@@ -326,7 +327,7 @@ async function runConfiguredNodeEntry(spec: WorkerSpawnSpec): Promise<void> {
     await import('../../../packages/workbench/src/workers/node-entry-bootstrap.ts');
     return;
   }
-  const entryPath = spec.argv[1];
+  let entryPath = spec.argv[1];
   if (entryPath === undefined) throw new Error('worker-env parity child has no argv[1]');
   // As worker-entry.ts and node-entry-main.ts do: the kernel sync API is published and this
   // process's `/bin/sh` and programs are the machine's (ADR-0595); its own children federate.
@@ -344,12 +345,18 @@ async function runConfiguredNodeEntry(spec: WorkerSpawnSpec): Promise<void> {
     stdout: (chunk) => proc.stdout.write(chunk),
     stderr: (chunk) => proc.stderr.write(chunk),
   });
+  if (launch.kind === 'program' && launch.sh !== undefined) {
+    const next = await runShProcess(proc, launch.sh, {});
+    if (next.kind === 'exit') return proc.exit(next.code);
+    entryPath = next.entry;
+    proc.argv = [proc.execPath, next.entry, ...next.args];
+  }
   installRealmFunction();
   const runEntry = () =>
     runNodeEntry({
       vfs,
       entryPath,
-      cwd: spec.cwd,
+      cwd: proc.cwd(),
       ...(launch.kind === 'program' && launch.bin ? { bin: true } : {}),
     });
   if (launch.kind !== 'program' || !launch.nodeServe) {

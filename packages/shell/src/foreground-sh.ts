@@ -47,6 +47,7 @@ export async function runForegroundSh(
   let died: SignalName | undefined;
   let programs = 0;
   const own: ForegroundSignals = {
+    outer: foreground,
     get ending() {
       return foreground.ending;
     },

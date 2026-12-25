@@ -3,6 +3,7 @@ import { shellCommandExitCode } from '@riftydev/io/internal/primitives';
 import { ArithmeticError, evaluate } from './arithmetic.ts';
 import { BashNumbers, COMPUTED, bashNumber, refuseKept } from './bash-variables.ts';
 import type { Flag } from './builtin-options.ts';
+import type { ChildCommandFound } from './exec-commands.ts';
 import { Jobs } from './jobs.ts';
 import type { Command, Source } from './script-tree.ts';
 import type { ProcessExit } from './types.ts';
@@ -13,6 +14,21 @@ export class Exit {
     readonly code: number,
     /** False: an error; only the line ends, an interactive shell goes on. */
     readonly ends = true,
+    /** How the program `exec` ran ended, when not by a status. */
+    readonly by?: ProcessExit,
+  ) {}
+
+  get exit(): ProcessExit {
+    return this.by ?? { code: this.code & 255, signal: null };
+  }
+}
+
+/** `exec` in a process of the shell's own: this program takes it. */
+export class Replaced {
+  constructor(
+    readonly program: ChildCommandFound,
+    readonly argv: readonly string[],
+    readonly at: { readonly cwd: string; readonly env: Readonly<Record<string, string>> },
   ) {}
 }
 

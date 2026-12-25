@@ -94,6 +94,8 @@ export class ChildProcess extends EventEmitter {
   readonly #reference = new WorkerReference();
   readonly #pipeReferences: WorkerReference[] = [];
   readonly #ipcReference = new WorkerReference();
+  /** A host program's (a sh's), which is not this process's own code: it goes on when that is dead. */
+  #hosted = false;
   #ipcInbox?: NodeIpcInbox;
   #releaseLifetime?: () => void;
   #ipcClosedByParent = false;
@@ -139,7 +141,6 @@ export class ChildProcess extends EventEmitter {
     const queued = receiver?.deliverQueued ?? direct;
     const inline = receiver?.deliverInline ?? direct;
     const tick = this.#tick;
-    // A sh's child is the sh's: it goes on when the program here is dead of a signal.
     const parentEnded = () =>
       receiver?.retired() ??
       (isNodeProcessExiting(this.ownerProcess) && (this.#isOwn(handle) || !isGuestDead()));
@@ -356,8 +357,8 @@ export class ChildProcess extends EventEmitter {
 
   /** A parent dead of a signal holds no end of a pipe: its child's input and IPC end. */
   #letGoAtDeath(handle: ProcessHandle, { stdin, expose }: ChildStreams): void {
-    if (!this.#isOwn(handle)) return;
     const cancel = atGuestDeath(() => {
+      if (!this.#isOwn(handle)) return;
       if (expose[0]) stdin.end();
       if (this.connected && handle.kind === 'worker') handle.disconnect();
     });
@@ -365,7 +366,7 @@ export class ChildProcess extends EventEmitter {
   }
 
   #isOwn(handle: ProcessHandle): boolean {
-    return handle.ppid === (this.ownerProcess as { pid?: unknown }).pid;
+    return !this.#hosted && handle.ppid === (this.ownerProcess as { pid?: unknown }).pid;
   }
 
   #announceSpawn(): void {
@@ -460,7 +461,9 @@ export class ChildProcess extends EventEmitter {
     };
     // A failed spawn's stand-in holds nothing.
     releaseOwnerLoop = (child) => {
-      if (#reference in child) child.#releaseKeepalive();
+      if (!(#reference in child)) return;
+      child.#hosted = true;
+      child.#releaseKeepalive();
     };
   }
 
