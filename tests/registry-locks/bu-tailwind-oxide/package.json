@@ -1,0 +1,7 @@
+{
+  "name": "bu-tailwind-oxide",
+  "private": true,
+  "dependencies": {
+    "@tailwindcss/oxide": "4.3.5"
+  }
+}

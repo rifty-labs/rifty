@@ -7,8 +7,15 @@
  * All from `@riftydev/vfs/internal`, which links no OPFS code (`syncMirror`, `joinPath` are
  * also public on `.`).
  */
+import { isGuestDead } from '@riftydev/kernel/internal';
+import { syncMirror as activeMirror } from '@riftydev/vfs/internal';
+
+/** Asked first: a program in the middle of a computation learns here that it died, and its view goes. */
+export const syncMirror: typeof activeMirror = () => {
+  isGuestDead();
+  return activeMirror();
+};
 export {
-  syncMirror,
   joinPath,
   resetSyncMirror,
   setSyncMirror,

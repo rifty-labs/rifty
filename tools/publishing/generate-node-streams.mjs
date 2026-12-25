@@ -1,14 +1,15 @@
 // ADR-0575: Node v24.16.0's stream core and fs streams, and `zlib` over them (ADR-0573 unit 3; its
 // own file, ADR-0616; vendored, pinned) → io `streams/node/generated/`. What it does with the upstream text, and nothing else:
 // - whole modules (`stream`, `stream/promises`, `internal/streams/*`, `internal/fs/streams`, `zlib`,
-//   `internal/assert`, `internal/events/abort_listener`, `internal/webstreams/adapters`): the file
+//   `internal/events/abort_listener`, `internal/webstreams/adapters`): the file
 //   unedited, as the body of Node's builtin wrapper `function (exports, require, module, process,
 //   internalBinding, primordials)`;
-// - selected modules (`internal/{errors,validators,util,fs/utils,url}`): the top-level statements
-//   the other modules read (closure by name; `E()` registrations by error code), each unedited and
+// - selected modules (`internal/{util,fs/utils,url}`): the top-level statements
+//   the other modules read (closure by name), each unedited and
 //   in upstream order, under a narrowed `const { … } = primordials;` header, the `PRELUDE`
 //   requires (narrowed upstream requires) and a `module.exports = { … }` of the names read;
-// - every other id: `bind(id)`/`internalBinding(id)`, the bindings (`streams/node/bindings.ts`);
+// - every other id: `bind(id)`/`internalBinding(id)`, the bindings (`streams/node/bindings.ts`),
+//   `internal/{assert,errors,validators}` the realm's one copy (`generate-node-internals.mjs`);
 // - `primordials`: io's one object, imported by the output itself (no parameter: nothing else can be
 //   handed in); Node's builtin loader (`loaderSource`, shared with `events`).
 // Checked: sha256 per file; the bound ids and members, the internalBinding ids, the `process`
@@ -19,7 +20,8 @@
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { webStreams } from './generate-node-webstreams.mjs';
-import { loaderSource } from './node-module-set.mjs';
+import { checkInternals } from './node-internals.mjs';
+import { loaderSource, requiresOf } from './node-module-set.mjs';
 import { NODE, cliMode, emit, nodeLicensePart, vendorReader } from './node-sources.mjs';
 
 // acorn: runtime-js's own dependency, not a root one (a root `node_modules/acorn` changes the
@@ -53,8 +55,6 @@ const OUT = fileURLToPath(
 export const PINS = {
   'lib/stream.js': '3dec4d8da73ac37b6fcfd812ed252c12bf8355ccdc71ac6d669e76288f2a1857',
   'lib/stream/promises.js': '29606bc43e45922f0b39f633cad11d607afa2afcb35f3f1dcfe296219243031e',
-  'lib/internal/assert.js': '03940c9b646255b631d3a95cf2a9ad156d587db8b0ac223d1a87f3fd5531a807',
-  'lib/internal/errors.js': '3aec99056e74bbe3d64e89b05bda6ca49e56c9a5b5b2a5a75f2a5b67f42c1ca1',
   'lib/internal/events/abort_listener.js':
     '349abf5f54373518279092b802faa3ce9687d1e63cf81255290406c4a1c0302e',
   'lib/internal/fs/streams.js': 'f43ccd6f33688e4fe585428dba8d9b47e8f5e95358dbffe850c998e09ed4b78e',
@@ -95,7 +95,6 @@ export const PINS = {
     '7aae77c483373029827412567e695c31c654ad8d405370d64a7480a46998bcc5',
   'lib/internal/url.js': '35896c160c4b0b8b8b47c4382c13d475350d26554e2f403c224e2b0e99e984a7',
   'lib/internal/util.js': 'a6a3fed1d2de1050cb8b119a2d792246e37abdea4099d90d6994d894f506c429',
-  'lib/internal/validators.js': 'b01b3b0ce9919f157ec0b193bb2cf72ccb1a708cc8c3786acff8afb1287a4f46',
   'lib/internal/webstreams/adapters.js':
     'db707d0a6b0ee5600ab27a52ee6cee3a84cf28571e0030365ab7f839703d25a7',
   'lib/zlib.js': 'ed5e64bcd4f727fa3f3036fa430de530c3465007a09271f87c98fba475dcb9df',
@@ -104,7 +103,6 @@ export const PINS = {
 const ROOTS = ['stream', 'stream/promises', 'internal/fs/streams', 'zlib'];
 const WHOLE = new Set([
   'internal/fs/streams',
-  'internal/assert',
   'internal/events/abort_listener',
   'internal/webstreams/adapters',
 ]);
@@ -116,10 +114,6 @@ const isWhole = (id) =>
   WHOLE.has(id);
 /** Selected modules → names their selection reads from a binding instead of an upstream statement. */
 export const PRELUDE = {
-  // ADR-0581 §3: the realm's one `kIsNodeError` (`@riftydev/io/errors`) in place of Node's module-local
-  // `Symbol('kIsNodeError')`, as in generate-node-events.mjs: the slicer then takes no upstream declaration.
-  'internal/errors': "const { kIsNodeError } = require('rifty-io/errors');\n",
-  'internal/validators': '',
   'internal/util': '',
   // Narrowed upstream requires (fs/utils.js:28,45): the selection reads only these two names.
   'internal/fs/utils':
@@ -139,27 +133,46 @@ const EXPECTED = {
     // `this[kFs]` (an `fs` option or this module): the whole module.
     fs: [],
     'internal/abort_controller': ['AbortController', 'AbortSignal'],
+    'internal/assert': [],
     // `owner_symbol` (zlib.js:65): Node's `internalBinding('symbols')` symbol.
     'internal/async_hooks': ['symbols'],
     'internal/blob': ['isBlob'],
     'internal/buffer': ['FastBuffer'],
     'internal/encoding': ['TextEncoder'],
+    'internal/errors': [
+      'AbortError',
+      'ErrnoException',
+      'UVException',
+      'aggregateTwoErrors',
+      'codes',
+      'genericNodeError',
+      'hideStackFrames',
+    ],
     'internal/event_target': ['kResistStopPropagation', 'kWeakHandler'],
     'internal/fs/promises': ['FileHandle', 'kRef', 'kUnref'],
     'internal/process/task_queues': ['queueMicrotask'],
     'internal/process/warning': ['emitWarningSync'],
     'internal/util/debuglog': ['debuglog'],
-    // `lazyInternalUtilInspect().inspect`/`.format` (errors.js): read through a function.
-    'internal/util/inspect': [],
     'internal/util/types': ['isAnyArrayBuffer', 'isArrayBufferView', 'isUint8Array'],
-    'internal/v8/startup_snapshot': ['namespace'],
+    'internal/validators': [
+      'checkRangesOrGetDefault',
+      'validateAbortSignal',
+      'validateBoolean',
+      'validateFiniteNumber',
+      'validateFunction',
+      'validateInt32',
+      'validateInteger',
+      'validateObject',
+      'validateOneOf',
+      'validateString',
+      'validateThisInternalField',
+      'validateUint32',
+    ],
     'internal/webstreams/queuingstrategies': ['ByteLengthQueuingStrategy', 'CountQueuingStrategy'],
     'internal/webstreams/readablestream': ['ReadableStream', 'isReadableStream'],
     'internal/webstreams/writablestream': ['WritableStream', 'isWritableStream'],
-    'rifty-io/errors': ['kIsNodeError'],
     string_decoder: ['StringDecoder'],
     url: ['fileURLToPath'],
-    util: ['getSystemErrorName'],
   },
   internalBindings: ['constants', 'stream_wrap', 'types', 'uv', 'zlib'],
   hostGlobals: ['Infinity', 'NaN', 'arguments', 'undefined'],
@@ -177,19 +190,6 @@ export const PRIMORDIALS_FROM = '../../../primordials/node-primordials.ts';
  * a getter a declaration reads pass.
  */
 export const DROPPED = {
-  'internal/errors': [
-    'assign module.exports',
-    'call E',
-    'call Symbol',
-    'call internalBinding',
-    'new SafeWeakMap',
-  ],
-  'internal/validators': [
-    'assign module.exports',
-    'call hideStackFrames',
-    'call internalBinding',
-    'call require',
-  ],
   'internal/util': [
     'ForStatement',
     'assign encodingsMap[encodings[i]]',
@@ -411,10 +411,9 @@ export function evaluated(st, text) {
   return [...forms];
 }
 
-/** Top-level statements of a file by declared name; E('CODE', …) registrations by code. */
+/** Top-level statements of a file by declared name. */
 function index(text) {
   const byName = new Map();
-  const errorDefs = new Map();
   const others = [];
   for (const st of parse(text).body) {
     const names = [];
@@ -422,48 +421,12 @@ function index(text) {
     if (st.type === 'VariableDeclaration')
       for (const d of st.declarations)
         walk.full(d.id, (n) => n.type === 'Identifier' && names.push(n.name));
-    if (
-      st.type === 'ExpressionStatement' &&
-      st.expression.type === 'CallExpression' &&
-      st.expression.callee.name === 'E'
-    )
-      errorDefs.set(st.expression.arguments[0].value, { st });
-    else if (names.length) for (const n of names) byName.set(n, { st, names });
+    if (names.length) for (const n of names) byName.set(n, { st, names });
     else others.push({ st });
   }
-  return { byName, errorDefs, others };
+  return { byName, others };
 }
 
-/**
- * Requires of a module text: id → member names read (destructured, `require(id).x`, or `x.y`
- * through the binding a `const x = require(id)` / `x ??= require(id)` declares).
- */
-function requiresOf(text) {
-  const out = new Map();
-  const add = (id, n) => {
-    if (!out.has(id)) out.set(id, new Set());
-    if (n) out.get(id).add(n);
-  };
-  const names = (pat, id) => {
-    if (pat.type === 'ObjectPattern')
-      for (const p of pat.properties) add(id, p.key.name ?? p.key.value);
-    else if (pat.type === 'Identifier')
-      for (const m of text.matchAll(new RegExp(`(?<![\\w.$])${pat.name}\\.(\\w+)`, 'g')))
-        add(id, m[1]);
-  };
-  walk.fullAncestor(parse(text), (n, _s, anc) => {
-    if (n.type !== 'CallExpression' || n.callee.name !== 'require') return;
-    const id = n.arguments[0].value;
-    add(id);
-    let parent = anc[anc.length - 2];
-    if (parent.type === 'LogicalExpression' || parent.type === 'AssignmentExpression')
-      parent = parent.type === 'AssignmentExpression' ? parent : anc[anc.length - 3];
-    if (parent.type === 'MemberExpression' && parent.object === n) add(id, parent.property.name);
-    else if (parent.type === 'VariableDeclarator') names(parent.id, id);
-    else if (parent.type === 'AssignmentExpression') names(parent.left, id);
-  });
-  return out;
-}
 /** `codes: { ERR_X }` / `codes.ERR_X` reads of internal/errors. */
 const codesOf = (text) => new Set(text.match(/\bERR_[A-Z0-9_]+\b/g) ?? []);
 function declaredOf(text) {
@@ -486,7 +449,7 @@ export async function buildNodeStreams(vendor = VENDOR, pins = PINS) {
     if (!bindIds.has(id)) bindIds.set(id, new Set());
     for (const m of members) bindIds.get(id).add(m);
   };
-  const needCodes = new Set(['ERR_INTERNAL_ASSERTION']);
+  const needCodes = new Set();
   const visit = async (text) => {
     for (const c of codesOf(text)) needCodes.add(c);
     for (const [dep, members] of requiresOf(text)) {
@@ -519,7 +482,7 @@ export async function buildNodeStreams(vendor = VENDOR, pins = PINS) {
       const want = wants.get(id);
       if (!want) continue;
       const text = texts.get(id);
-      const { byName, errorDefs, others } = index(text);
+      const { byName, others } = index(text);
       const header = byName.get(
         [...byName.keys()].find(
           (k) => byName.get(k).st.declarations?.[0]?.init?.name === 'primordials',
@@ -529,14 +492,10 @@ export async function buildNodeStreams(vendor = VENDOR, pins = PINS) {
       const preludeNames = declaredOf(prelude);
       const exportNames = [...want].map((n) => n.split('.')[0]);
       const take = new Set();
-      const codes = new Set();
       const queue = [...exportNames];
-      if (id === 'internal/errors') for (const c of needCodes) codes.add(c);
       const pull = (st) => {
         for (const f of freeNames(st)) queue.push(f);
-        for (const c of codesOf(text.slice(st.start, st.end))) codes.add(c);
       };
-      for (const c of codes) if (errorDefs.has(c)) pull(errorDefs.get(c).st);
       while (queue.length) {
         const n = queue.pop();
         if (take.has(n) || primNames.has(n) || preludeNames.has(n) || !byName.has(n)) continue;
@@ -552,12 +511,6 @@ export async function buildNodeStreams(vendor = VENDOR, pins = PINS) {
             pull(o.st);
           }
         }
-        if (id === 'internal/errors')
-          for (const c of codes)
-            if (errorDefs.has(c) && !errorDefs.get(c).taken) {
-              errorDefs.get(c).taken = true;
-              pull(errorDefs.get(c).st);
-            }
       }
       // Refuse, not drop: a `finishes`-unknown shape reading a taken binding (a top-level `for`
       // filling it, a call outside `COMPLETERS`…); exact handling per shape would be machinery no
@@ -581,11 +534,9 @@ export async function buildNodeStreams(vendor = VENDOR, pins = PINS) {
       const usedPrims = new Set();
       const forms = new Set();
       for (const st of parse(text).body) {
-        const isE = st.type === 'ExpressionStatement' && st.expression.callee?.name === 'E';
-        const keep = isE
-          ? codes.has(st.expression.arguments[0].value)
-          : others.some((o) => o.taken && o.st.start === st.start) ||
-            [...take].some((n) => byName.get(n).st.start === st.start);
+        const keep =
+          others.some((o) => o.taken && o.st.start === st.start) ||
+          [...take].some((n) => byName.get(n).st.start === st.start);
         if (!keep) {
           const known = new Set(DROPPED[id]);
           for (const form of evaluated(st, text)) {
@@ -668,6 +619,11 @@ export async function buildNodeStreams(vendor = VENDOR, pins = PINS) {
         `node-streams anchor drift: ${key} ${JSON.stringify(checked[key])}; re-probe ADR-0575`,
       );
 
+  checkInternals('node-streams', {
+    ids: [...whole.keys(), ...selected.keys()],
+    bindings: found.bindings,
+    codes: needCodes,
+  });
   const modules = [
     ...[...whole].map(([id, text]) => ({ id, kind: 'whole', text })),
     ...[...selected].map(([id, text]) => ({ id, kind: 'selected', text })),
@@ -739,7 +695,7 @@ export async function generate(mode, { vendor = VENDOR, out = OUT, pins = PINS }
   const built = await buildNodeStreams(vendor, pins);
   const files = {
     'node-webstreams.js': await webStreams(vendor, pins),
-    'node-streams.js': `// Generated by tools/publishing/generate-node-streams.mjs; do not edit. ADR-0575.\n// Node ${NODE} lib/stream.js, lib/stream/promises.js, lib/internal/streams/*.js (17), lib/internal/fs/streams.js, lib/internal/{assert,events/abort_listener,webstreams/adapters}.js whole; lib/internal/{errors,validators,util,fs/utils,url}.js statements read; sources sha256 ${built.sha}. MIT, node.LICENSE.\n${built.src}`,
+    'node-streams.js': `// Generated by tools/publishing/generate-node-streams.mjs; do not edit. ADR-0575.\n// Node ${NODE} lib/stream.js, lib/stream/promises.js, lib/internal/streams/*.js (17), lib/internal/fs/streams.js, lib/internal/{events/abort_listener,webstreams/adapters}.js whole; lib/internal/{util,fs/utils,url}.js statements read; sources sha256 ${built.sha}. MIT, node.LICENSE.\n${built.src}`,
     'node-zlib.js': `// Generated by tools/publishing/generate-node-streams.mjs; do not edit. ADR-0575, ADR-0616.\n// Node ${NODE} lib/zlib.js whole, over node-streams.js's core; sources sha256 ${built.sha}. MIT, node.LICENSE.\n${built.zlibSrc}`,
     'node.LICENSE': built.license,
     'sources.json': `${JSON.stringify(

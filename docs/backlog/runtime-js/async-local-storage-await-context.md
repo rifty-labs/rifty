@@ -17,11 +17,17 @@ rifty's own schedulers, each fixable by `bindFrame`/`runInFrame` at the call tha
 
 - `MessagePort` `'message'`, `AbortSignal.timeout`, web stream callbacks, an upgraded socket's data
   (a `ws` client's events), `diagnostics_channel` subscribers of `runStores` and `tracingChannel`,
-  `unhandledRejection` handlers (Node: the rejected promise's frame), `'drain'` and write callbacks of an
-  HTTP message whose buffer was full (Node: the first writer's);
+  `unhandledRejection` handlers (Node: the rejected promise's frame), `'drain'` of an HTTP
+  message whose buffer was full (Node: the first writer's);
+- `'finish'`, the end callback and `'close'` of a response ended while a write of an earlier turn waits
+  for the client read `end()`'s store; Node's do too up to 1 MB written, at 8 MB (more than the kernel
+  took) the waiting write's, and so do callbacks of later writes;
+- write callbacks of an HTTP response, one turn's writes: an `enterWith` in one is not seen by the next
+  (Node: seen); a `destroy()` in the same turn runs them with no store when the buffer is full (Node: its own);
 - `dns.lookup` calls back inside the call: an `enterWith` there stays for the caller;
-- `'close'` of a server closed with an exchange open: with `net/server-close-reply-in-flight`, in the
-  store of the last exchange.
+- `'close'` of a server closed while a connection is open: an answer being written or just given, an
+  upgraded socket, one of a raw `net.Server` (Node: the store of the last one to end);
+- an HTTP upgrade's `'connection'` and `'upgrade'` (Node: the server's `listen()`, the client's request).
 
 Limits of the rewrite:
 
@@ -40,7 +46,7 @@ Limits of the rewrite:
   a block too (0 of 15 754 in this repository's `node_modules`), or that calls `eval` beside one;
 - `eval` under another name (`const e = eval; e(text)`), and `Function` in the isolate: the text runs
   unrewritten;
-- code of `vm.runInContext`/`runInNewContext` after an `await`;
+- a `vm` context of the QuickJS engine, after an `await`;
 - a promise callback registered before the program first reads `AsyncLocalStorage`; an async
   generator's `next`/`throw`/`return` taken off it before that, and its caller after the call; a lazy
   thenable given to a queued `return()`; a yielded thenable that rejects.

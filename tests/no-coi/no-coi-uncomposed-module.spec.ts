@@ -838,13 +838,12 @@ const shellLines = [
   'node: exit 0 hi',
   'missing name: error ENOENT',
   'directory: error EACCES',
-  // No-COI has no synchronous child (SharedArrayBuffer): stock's refusal, before any lookup.
-  `execSync: throw NotImplementedError Not implemented: child_process.execSync (requires SharedArrayBuffer + cross-origin isolation (COOP/COEP) and a SAB-capable kernel Worker realm. Check the page is \`crossOriginIsolated === true\`, \`isSabIpcSupported()\` is true, and that the host called \`setKernelWorkerUrl(...)\` so kernel-spawned Workers can resolve. The previous in-realm fallback was a silent stub (CLAUDE.md "no silent stubs" / 2026-05-27 audit item #2).)`,
   // The sync forms look the command up first: sh is refused there, before stock's own sync refusal,
   // which the shell would not lift (ADR-0622 row 5); a file as on stock.
+  `execSync: ${noSh}`,
   `spawnSync sh: ${noSh}`,
   `execFileSync sh: ${noSh}`,
-  'spawnSync node file: throw NotImplementedError Not implemented: child_process.spawnSync (supports COI Node programs with inherited stdio; use async spawn for other forms)',
+  'spawnSync node file: throw NotImplementedError Not implemented: child_process.spawnSync (a program blocks on its child in a cross-origin isolated kernel Worker only; use the async form)',
   `promisify(execFile) sh: rejects ${noSh.slice('throw '.length)}; child throw NotImplementedError`,
   `promisify(exec): rejects ${noSh.slice('throw '.length)}; child throw NotImplementedError`,
 ];

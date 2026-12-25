@@ -52,9 +52,21 @@ const oracleUrl = new URL(
   '../../../docs/backlog/npm-client/reference/npm-11-package-bin-normalization-probe-output.json',
   import.meta.url,
 );
-const oraclePromise = readFile(oracleUrl, 'utf8').then(
-  (text) => JSON.parse(text) as PackageBinOracle,
-);
+/**
+ * The oracle installed tarballs of its own. From a registry npm 11.21.3 reads `bin` first by
+ * npm-pick-manifest's older rules, and of two names that end alike the later one wins (checked
+ * 2026-12-24: the lock and the link are `canonical-second.js`).
+ */
+const oraclePromise = readFile(oracleUrl, 'utf8').then((text) => {
+  const oracle = JSON.parse(text) as PackageBinOracle;
+  const { lockBins, links } = oracle.install.fresh as unknown as Record<
+    'lockBins' | 'links',
+    Record<string, unknown>
+  >;
+  (lockBins['object-cli'] as Record<string, string>)['canonical-collision'] = 'canonical-second.js';
+  links['canonical-collision'] = '../object-cli/canonical-second.js';
+  return oracle;
+});
 
 class FixtureRegistry extends RegistryClient {
   packumentReads = 0;
@@ -106,7 +118,7 @@ async function registryEntry(fixture: OracleFixture): Promise<RegistryEntry> {
     manifest: {
       ...packageData,
       dependencies: {},
-      dist: { tarball: `fixture://${encodeURIComponent(fixture.name)}|1.0.0` },
+      dist: { tarball: `https://fixture.test/${encodeURIComponent(fixture.name)}|1.0.0` },
     },
     tarball: await gzip(concat(...chunks, TAR_TRAILER)),
     packageJson,
@@ -240,10 +252,9 @@ describe('install — npm package-bin normalization authority', () => {
       caught = error;
     }
 
-    expect.soft(caught).toBeInstanceOf(NotImplementedError);
-    expect.soft(caught).toMatchObject({
-      feature: 'npm-client.package-bin.non-string-array-entry',
-    });
+    // npm's own words.
+    expect.soft(caught).toBeInstanceOf(TypeError);
+    expect.soft(String(caught)).toContain('The "path" argument must be of type string');
     expect.soft(await vfs.exists('/project/node_modules')).toBe(false);
     expect.soft(await vfs.exists('/project/package-lock.json')).toBe(false);
   });

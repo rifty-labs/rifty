@@ -27,7 +27,7 @@ import {
   type SandboxProjectOptions,
   createSandboxProject,
 } from './sandbox-project.ts';
-import { sandboxRegistry } from './sandbox-registry.ts';
+import { type SandboxToolchainOptions, sandboxRegistry } from './sandbox-registry.ts';
 import { flushBeforeRestart, markCrashed, restartBusyError } from './sandbox-restart.ts';
 import {
   PREVIEW_BASE,
@@ -85,14 +85,7 @@ export interface ToolchainCreateSandboxOptions extends CreateSandboxCommonOption
    * holds both the page and `/preview/`.
    */
   readonly serviceWorkerScope?: string;
-  /** Bundler-resolved `@riftydev/workbench/no-coi-toolchain-worker` URL. */
-  readonly toolchain: {
-    readonly workerUrl: string | URL;
-    readonly registryUrl?: string;
-    readonly registryOrigin?: string;
-    /** Provisional. Same-origin npm image for new project commands. */
-    readonly npmImageUrl?: string | URL;
-  };
+  readonly toolchain: SandboxToolchainOptions;
 }
 
 export type SandboxOpening<T extends Sandbox> = Promise<T> & {
@@ -685,6 +678,7 @@ async function bootToolchainSandbox(
       return createSandboxProject(projectOptions, {
         registryUrl: options.registryUrl,
         npmImageUrl: options.npmImageUrl,
+        npmFallback: options.npmFallback,
         registryOrigin: options.registryOrigin,
         current() {
           assertOperable();
@@ -737,7 +731,7 @@ async function bootToolchainSandbox(
                 feature: 'node:vm',
                 status: 'degraded' as const,
                 warning:
-                  "rewrite engine: direct eval can reach the host, host globals are visible, and cross-realm instanceof differs; select vmEngine: 'quickjs' for a real realm",
+                  "rewrite engine: contexts share the host's built-in classes, so instanceof is true across contexts and a patched prototype is seen by all; select vmEngine: 'quickjs' for a real realm",
               },
         ],
       });

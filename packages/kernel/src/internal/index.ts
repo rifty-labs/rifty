@@ -5,5 +5,7 @@ export { WorkerInput } from '../worker-stdin.ts';
 export { getKernelHandlers } from '../ipc/kernel-dispatcher.ts';
 export type { SyncRpcHandlers } from '../ipc/sync-handlers.ts';
 export { isIgnoredByDefault, signalBit } from '../process-signals.ts';
+export { assertGuestAlive, atGuestDeath, isGuestDead } from '../shared-globals.ts';
 /** ADR-0628: the VFS metadata mirror a realm's spawns inherit (Workbench owner and guests). */
-export { inheritVfsMirrors, markSyncRequestRoot } from '../spawn-worker.ts';
+export { borrowWorkerInput } from '../worker-stdin-rpc.ts';
+export { inheritVfsMirrors } from '../spawn-worker.ts';

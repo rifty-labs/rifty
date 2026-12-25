@@ -156,6 +156,11 @@ const rows: [name: string, source: string, args?: string[], input?: string][] = 
     ['é'],
   ],
   ['command -v node', 'command -v node; echo "$?"'],
+  [
+    'jobs, kill and wait without a job',
+    'jobs; wait; echo "$? [$!]"; wait 2147483647; echo $?; kill -l 143; kill -0 2147483647; echo $?; kill -s NO 1; echo $?; exec wait',
+  ],
+  ['wait of no pid', 'wait x; echo $?; (wait %1); echo $?; kill'],
   ['command -v status', 'command -v absent; echo "$?"; PATH=/absent command -v node; echo "$?"'],
   ['program on PATH', 'PATH=/absent uname; echo "$?"; uname; PATH=/absent; dirname a/b; echo "$?"'],
   ['redirects', '(echo hi >&2) 2>&1 > /dev/null; (echo bye >&2) >/dev/null 2>&1; echo err >&2'],

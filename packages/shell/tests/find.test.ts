@@ -150,3 +150,12 @@ it('a missing path still lets a valid path emit, but exit stays 1', async () => 
   expect(out()).toBe('empty\n');
   expect(err()).toBe("find: 'nope': No such file or directory\n");
 });
+
+// Live GNU find 4.10: the same.
+it('reads 20000 parentheses in one another', async () => {
+  seedTree();
+  const { ctx, out, err } = makeCtx({ cwd: '/proj' });
+  const of = (word: string) => Array<string>(20_000).fill(word);
+  const code = await find(['empty', ...of('('), '-true', ...of(')')], ctx);
+  expect([code, out(), err()]).toEqual([0, 'empty\n', '']);
+});

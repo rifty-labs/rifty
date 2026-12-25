@@ -1,0 +1,11 @@
+- `install()` places packages and writes `package-lock.json` with npm 11.21.3's own code (`@npmcli/arborist`, a chunk of its own, loaded by the first install; ADR-0665): the same tree and the same lock text as `npm install`. Peer dependencies are installed, or the install stops with npm's `ERESOLVE`; an incomplete lock is repaired; `bundleDependencies` of the project and of packages are honoured; a dependency may name any dist-tag (`"react": "canary"`).
+- A package rifty replaces (`esbuild`, `lightningcss`, `sass-embedded`, `rollup`'s native part, `bcrypt`) keeps its real lock entry, and its replacement is one more package in the tree, which moves none of the project's own: a locked `bcryptjs` 2.4.3 stays beside `bcrypt`. `bcrypt` is the real package over `bcryptjs`; npm accepts these locks.
+- Metadata of several levels of dependencies is requested at once; large projects install faster.
+- **Breaking:** a `package-lock.json` an earlier rifty wrote is refused with `NotImplementedError('npm-client.lockfile.earlier-rifty')`: delete it and install again.
+- **Breaking:** a tree npm closes with a link is refused (`npm-client.linked-package`).
+- **Breaking:** removed `buildLockfile`, `resolveOverride` and `ResolvedOverrideTarget`. New: `jsonLayout`, `serializeWithLayout`, `JsonLayout`.
+- New `InstallOptions.npmOptions`: npm's `legacyPeerDeps`, `strictPeerDeps` and `force`.
+- `esbuild-wasm` installed beside `esbuild`, and `@rollup/wasm-node` beside `rollup`, take the shared command, as in npm.
+- A version whose `engines` refuse Node 24.16.0 is taken only when no other is in range, as npm does.
+- An entry in `overrides` for `esbuild-wasm`, `sass`, `@rollup/wasm-node`, `bcryptjs` or `lightningcss-wasm` is about the project's own packages; what rifty installs beside `esbuild` and the others keeps its version. Keys with a range (`"semver@>=5"`) are read as npm reads them.
+- An install cut off part-way is completed by the next one in the same place: a directory without `package.json` is no package. A damaged `node_modules/.package-lock.json` no longer stops an install.

@@ -31,14 +31,23 @@ async function runLineConfirmed(page: Page, line: string): Promise<void> {
   throw new Error(`command line never echoed after retries: ${line}`);
 }
 
+// `/block` answers, then keeps its thread busy: a client of that time waits, as in Node.
 const API_SRC =
-  'import http from "node:http"; http.createServer((req, res) => { res.setHeader("content-type", "application/json"); res.end(JSON.stringify([{ id: 1, name: "ada" }])); }).listen(4101);';
+  'import http from "node:http"; http.createServer((req, res) => { if (req.url === "/block") setTimeout(() => { const t = Date.now(); while (Date.now() - t < 1500); console.log("XREALM-UNBLOCKED"); }, 50); res.setHeader("content-type", "application/json"); res.end(JSON.stringify([{ id: 1, name: "ada" }])); }).listen(4101);';
 
 // A run-to-completion CLIENT in its OWN supervised-child realm: http.get to the
 // api's port, which lives in a DIFFERENT realm's registry — so it MUST cross
 // realms via the preview broker (ADR-0180) to reach it.
 const CLIENT_SRC =
   'import http from "node:http"; http.get("http://localhost:4101/users", (res) => { let b = ""; res.on("data", (c) => { b += c; }); res.on("end", () => { console.log("XREALM-GOT:" + b); process.exit(0); }); }).on("error", (e) => { console.log("XREALM-ERR:" + e.message); process.exit(1); });';
+
+// Nothing but its request holds this process while the server is busy.
+const BUSY_CLIENT_SRC =
+  'import http from "node:http"; const get = (path, then) => http.get({ port: 4101, path, agent: false }, (res) => { let b = ""; res.on("data", (c) => { b += c; }); res.on("end", () => then(b)); }).on("error", (e) => console.log("XBUSY-ERR:" + e.message)); process.on("exit", (code) => console.log("XBUSY-EXIT:" + code)); get("/block", () => setTimeout(() => get("/users", (b) => console.log("XBUSY-GOT:" + b)), 200));';
+
+// The first turn after the port opened already keeps the server's thread: the usual build on start.
+const FIRST_SRC =
+  'import http from "node:http"; import { fork } from "node:child_process"; if (process.argv[2]) http.createServer((req, res) => res.end("built")).listen(4102, () => { process.send("up"); const t = Date.now(); while (Date.now() - t < 1500); }); else { const child = fork("first.mjs", ["server"]); child.once("message", () => http.get({ port: 4102, agent: false }, (res) => { let b = ""; res.on("data", (c) => { b += c; }); res.on("end", () => { console.log("XFIRST:" + b); child.kill(); }); }).on("error", (e) => { console.log("XFIRST:" + e.message); child.kill(); })); }';
 
 /**
  * Cross-realm `http.request`/`get` loopback end-to-end (ADR-0180), chromium/COI.
@@ -101,5 +110,15 @@ test.describe('cross-realm http loopback between two node realms (ADR-0180)', ()
     // canonical `b += chunk` read) — proving the success branch (which then
     // process.exit(0)s). The error branch would print `XREALM-ERR:<msg>` instead.
     await expectTerminalContains(page, /XREALM-GOT:\[\{"id":1,"name":"ada"\}\]/, 60_000);
+
+    await runLineConfirmed(page, `echo '${BUSY_CLIENT_SRC}' > busy.js`);
+    await runLineConfirmed(page, 'node busy.js');
+    await expectTerminalContains(page, /XBUSY-EXIT:0/, 60_000);
+    expect(await terminalBuffer(page)).toMatch(/XBUSY-GOT:\[\{"id":1,"name":"ada"\}\]/);
+
+    await runLineConfirmed(page, `echo '${FIRST_SRC}' > first.mjs`);
+    await runLineConfirmed(page, 'node first.mjs');
+    await expectTerminalContains(page, /XFIRST:(?:built|connect|read|socket)/, 60_000);
+    expect(await terminalBuffer(page)).toMatch(/XFIRST:built/);
   });
 });

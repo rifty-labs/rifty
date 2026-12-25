@@ -1,3 +1,4 @@
+import { globalProcessManager } from '@riftydev/kernel';
 import { isSandboxToolchainRealm } from '../internal/sandbox-toolchain-realm.ts';
 import { type ChildProcess, releaseOwnerLoop } from './child_process-child.ts';
 import type {
@@ -31,22 +32,35 @@ export function spawnUnder(
   const copied =
     stdio.stdin && !program && !nodeWorkerRouteAvailable() && !isSandboxToolchainRealm();
   // Its stdio is the program's: on the terminal when the program's is (ADR-0619).
-  const child = withChildParent(
-    ppid,
-    () =>
-      spawn(file, [...argv], {
-        cwd: stdio.cwd,
-        env: { ...stdio.env },
-        stdio: [copied ? 'pipe' : stdio.stdin ? 'inherit' : 'ignore', 'pipe', 'pipe'],
-      }),
-    terminal,
-    stdio.stdin,
-  );
+  let child: ChildProcess;
+  try {
+    child = withChildParent(
+      ppid,
+      () =>
+        spawn(file, [...argv], {
+          cwd: stdio.cwd,
+          env: { ...stdio.env },
+          stdio: [copied ? 'pipe' : stdio.stdin ? 'inherit' : 'ignore', 'pipe', 'pipe'],
+        }),
+      terminal,
+      stdio.stdin,
+    );
+  } catch (error) {
+    if ((error as { code?: unknown } | null)?.code !== 'ESRCH') throw error;
+    // The program died of a signal whose word is still on its way here: it goes no further.
+    return new Promise((resolve) => {
+      const end = (): void => resolve({ code: 1, signal: null });
+      if (stdio.signal?.aborted === false)
+        stdio.signal.addEventListener('abort', end, { once: true });
+      else end();
+    });
+  }
   releaseOwnerLoop(child);
   if (copied) copyStdin(stdio.stdin as ChildCommandStdinReader, child);
   return new Promise((resolve) => {
     const kill = (): void => {
-      child.kill('SIGTERM');
+      // The program died of a signal: its child has it too, and may still handle it.
+      if (!globalProcessManager.signals.isDying(ppid)) child.kill('SIGTERM');
     };
     stdio.signal?.addEventListener('abort', kill, { once: true });
     if (stdio.signal?.aborted === true) kill();

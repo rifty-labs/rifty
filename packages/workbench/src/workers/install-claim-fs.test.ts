@@ -25,8 +25,48 @@ describe('install claim guarded filesystem', () => {
     expect(() => fs.writeFileSync(installStampPath('/project'), encode('forged'))).toThrow(
       /reserved/,
     );
-    expect(() => fs.rmSync('/project', { recursive: true })).toThrow(/reserved/);
-    expect(() => fs.renameSync('/project', '/moved')).toThrow(/reserved/);
+    expect(() => fs.rmSync(installStampPath('/project'), {})).toThrow(/reserved/);
+  });
+
+  // As Node; the owner with COI revokes the claims of such a call before it too.
+  it('removes and moves an installed project without its claim', () => {
+    const { fs, claims } = createInstallClaimFs(new MemoryFsSync());
+    const install = (root: string) => {
+      claims.write(root, encode('claim'), { mkdirTree: true });
+      fs.loadFixture({ [`${root}/node_modules/package/index.js`]: 'code' });
+    };
+    install('/moves');
+    fs.renameSync('/moves', '/moved');
+    expect(claims.read('/moved')).toBeNull();
+    expect(decode(fs.readFileBytesSync('/moved/node_modules/package/index.js'))).toBe('code');
+
+    install('/removes/inner');
+    install('/removes');
+    expect(() => fs.rmSync('/removes', {})).toThrow();
+    expect(decode(claims.read('/removes')!)).toBe('claim');
+    fs.rmSync('/removes', { recursive: true });
+    expect(fs.existsSync('/removes')).toBe(false);
+  });
+
+  it('a claim file goes before the first other byte of its tree', () => {
+    const memory = new MemoryFsSync();
+    const { fs, claims } = createInstallClaimFs(memory);
+    claims.write('/project', encode('claim'), { mkdirTree: true });
+    const removed: string[] = [];
+    const rmSync = memory.rmSync.bind(memory);
+    memory.rmSync = (path, options) => {
+      removed.push(path);
+      rmSync(path, options);
+    };
+    fs.rmSync('/project', { recursive: true });
+    expect(removed).toEqual([installStampPath('/project'), '/project']);
+  });
+
+  it('refuses a move that would make a claim of an ordinary file', () => {
+    const { fs } = createInstallClaimFs(new MemoryFsSync());
+    fs.loadFixture({ '/forged/.rifty-install-stamp.json': '{}' });
+    fs.mkdirSync('/project', {});
+    expect(() => fs.renameSync('/forged', '/project/node_modules')).toThrow(/reserved/);
   });
 
   it('ordinary recursive copy excludes claims while preserving dependency edits and extra files', () => {

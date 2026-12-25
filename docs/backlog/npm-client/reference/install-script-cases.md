@@ -70,6 +70,9 @@ the number of files written.
 | `root prepare: husky install@8, .git` | prepare | 0 | 1 | ❌ | same |
 | `root postinstall: patch-package` | postinstall | 0, 1 file | 0, 1 file | ✅ |  |
 
+The husky rows are from before the synchronous launch (ADR-0595 §6): husky 9.1.7 with `.git` answers as Node with
+COI since 2026-12-24.
+
 Not covered: order across packages, `INIT_CWD`, `npm_*`, removal of a failed
 optional package. `npm run` by hand sets less than `npm install` does.
 

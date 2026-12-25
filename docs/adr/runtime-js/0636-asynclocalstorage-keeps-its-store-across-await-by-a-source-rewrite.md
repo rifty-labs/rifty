@@ -67,8 +67,8 @@ A patched `Promise.prototype.then` cannot fix it: `await` of a native promise ca
 | a promise callback, `queueMicrotask`, `nextTick`, `setImmediate`, an I/O completion | the call that registered it, in that call's own record | no store. A `then` before the first read of `AsyncLocalStorage` |
 | a timer | `setTimeout`/`setInterval`; `refresh()` of one that has fired, as in Node | none: rifty runs it |
 | an HTTP client request and its socket | the creator of the request the socket carries now, whoever ends it; a `destroy(error)`'s `'error'`: its caller, as in Node | none |
-| an HTTP server's request | `listen()`, as in Node; the connection's end: nobody, as in Node | an upgraded socket's data, `'drain'` and a write callback after a full buffer: no store |
-| a server's `'close'` | the caller of `close()`; with an exchange open, nobody (Node waits for the last one and tells it in that one's store) | none |
+| an HTTP server's request | `listen()`, as in Node; the connection's end: nobody, as in Node | an upgrade's events and its socket's data, `'drain'` and a write callback after a full buffer: no store |
+| a server's `'close'` | the last exchange to end, or the caller of `close()` when no connection is open; nobody while one is: an answer being written or just given, an upgraded socket, one of a raw `net.Server` | none |
 | a child process, a `Worker`, a zlib stream, an `fs.watch` watcher | the call that made it, whoever writes to it; watchers share one poll, not a frame | none |
 | a signal's listeners | the call that added the first one under its name, whoever sends it, as in Node | none |
 | `process.stdin` | nobody: made before the program (Node: the first access) | no store |

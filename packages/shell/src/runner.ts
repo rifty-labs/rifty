@@ -210,6 +210,7 @@ export class Runner {
         s.inner = state.inner;
         if (this.bash && stage.kind !== 'simple') s.loops = 0;
         s.alone = true;
+        s.shed('stage', stage);
         return this.command(stage, s, own, false);
       }, state);
       if (shellCommandExitCode(exit) !== 0) failed = exit;
@@ -226,7 +227,9 @@ export class Runner {
   }
 
   private async subshell(run: (state: State) => Promise<void>, state: State): Promise<ProcessExit> {
+    state.jobs.forked(this.bash);
     const own = state.clone();
+    if (!this.bash) own.jobs.clear();
     try {
       await run(own);
       return own.ended;
@@ -258,7 +261,10 @@ export class Runner {
     }
     // bash reads a subshell's redirects in it, dash before it.
     const forked = this.bash && command.kind === 'subshell' ? state.clone() : undefined;
-    if (forked) forked.inner = state.inner;
+    if (forked) {
+      state.jobs.forked(this.bash);
+      forked.inner = state.inner;
+    }
     // A compound's redirects apply to all of it, its words too.
     const { redirects } = command;
     let own = fds;
@@ -299,6 +305,7 @@ export class Runner {
       state.exit = await this.subshell((s) => {
         // `break` knows no loop outside `( )`; in dash it ends the subshell.
         if (this.bash) s.loops = 0;
+        s.jobs.clear();
         return this.list(command.body, s, new Map(own), false);
       }, state);
     } else if (command.kind === 'group') {
@@ -501,6 +508,7 @@ export class Runner {
         ? command.redirects.some(({ fd }) => fd === 0)
         : !called && runsProgram(fields);
     let changed: ReadonlySet<number> | undefined;
+    if (forks && (this.bash || name !== undefined)) state.jobs.forked(this.bash);
     const open = async (whole?: Uint8Array): Promise<Fds | undefined> => {
       const forked = this.bash && forks ? state.clone() : undefined;
       if (forked && name !== undefined) forked.inner = state.inner;
@@ -598,9 +606,15 @@ export class Runner {
     }
     try {
       if (whole) this.host.checkpoint?.();
+      // bash's `jobs | …` lists the shell's.
+      const asks = !called && fields.find((field) => field !== 'command') === 'jobs';
+      if (state.sheds && !(asks && state.sheds === 'stage')) state.jobs.clear();
+      state.sheds = undefined;
       if (called) {
         const { body } = called;
         const { file } = this.source;
+        // `set -u` in a function ends a job or a stage as it ends the shell.
+        state.alone = false;
         // A dash names the file it is reading, wherever the function is from.
         const source = this.bash || file === undefined ? called.source : { ...called.source, file };
         const run = (): Promise<void> => this.on(source).command(body, state, redirected, main);

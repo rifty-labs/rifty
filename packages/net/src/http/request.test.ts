@@ -9,18 +9,23 @@
 
 import { type NotImplementedError, Readable } from '@riftydev/io';
 import { describe, expect, it } from 'vitest';
-import { IncomingMessage, IncomingMessageFromFetch } from './request.ts';
+import { exchange } from './exchange.fixture.ts';
+import { IncomingMessageFromFetch } from './request.ts';
 
 describe('IncomingMessage.socket — Node-compatible attachment shape', () => {
   it('exposes remoteAddress, localAddress, remotePort, localPort, and destroy()', () => {
-    const req = new IncomingMessage(new Request('http://localhost/x'));
-    expect(req.socket).toBeDefined();
-    expect(req.socket.remoteAddress).toBe('127.0.0.1');
-    expect(req.socket.localAddress).toBe('127.0.0.1');
-    expect(req.socket.remotePort).toBe(0);
-    expect(req.socket.localPort).toBe(0);
-    expect(typeof req.socket.destroy).toBe('function');
-    expect(() => req.socket.destroy()).toThrow(
+    const { req } = exchange(new Request('http://localhost/x'));
+    expect(req.socket).toMatchObject({
+      remoteAddress: '127.0.0.1',
+      localAddress: '127.0.0.1',
+      remotePort: 0,
+      localPort: 0,
+    });
+    expect(req.socket.destroy()).toBe(req.socket);
+  });
+
+  it('a response without its request has no connection to destroy', () => {
+    expect(() => new IncomingMessageFromFetch(new Response()).socket?.destroy()).toThrow(
       expect.objectContaining({
         name: 'NotImplementedError',
         feature: 'http.IncomingMessage.socket.destroy',
@@ -29,7 +34,7 @@ describe('IncomingMessage.socket — Node-compatible attachment shape', () => {
   });
 
   it.each([
-    ['server request', () => new IncomingMessage(new Request('http://localhost/x'))],
+    ['server request', () => exchange().req],
     ['client response', () => new IncomingMessageFromFetch(new Response())],
   ])('is an EventEmitter-compatible socket for %s lifecycle listeners', (_name, makeMessage) => {
     const socket = makeMessage().socket;
@@ -47,9 +52,7 @@ describe('IncomingMessage.socket — Node-compatible attachment shape', () => {
 
 describe('IncomingMessage — streaming body (ADR-0017 phase 1 reader-side)', () => {
   it('delivers a single buffered body chunk to data listeners (existing buffered path)', async () => {
-    const req = new IncomingMessage(
-      new Request('http://localhost/x', { method: 'POST', body: 'hello' }),
-    );
+    const { req } = exchange(new Request('http://localhost/x', { method: 'POST', body: 'hello' }));
     const chunks: string[] = [];
     const dec = new TextDecoder();
     await new Promise<void>((resolve, reject) => {
@@ -83,7 +86,7 @@ describe('IncomingMessage — streaming body (ADR-0017 phase 1 reader-side)', ()
       // @ts-expect-error — Node fetch accepts `duplex`; not yet in lib.d.ts.
       duplex: 'half',
     });
-    const req = new IncomingMessage(request);
+    const { req } = exchange(request);
     const chunks: string[] = [];
     const dec = new TextDecoder();
     await new Promise<void>((resolve, reject) => {
@@ -97,7 +100,7 @@ describe('IncomingMessage — streaming body (ADR-0017 phase 1 reader-side)', ()
   });
 
   it('zero-body request fires end with no data', async () => {
-    const req = new IncomingMessage(new Request('http://localhost/x'));
+    const { req } = exchange(new Request('http://localhost/x'));
     const chunks: Uint8Array[] = [];
     expect(req.complete).toBe(false);
     expect(req.socket.readable).toBe(true);
@@ -111,7 +114,7 @@ describe('IncomingMessage — streaming body (ADR-0017 phase 1 reader-side)', ()
   });
 
   it('zero-body request marks complete even if nobody attaches body listeners', async () => {
-    const req = new IncomingMessage(new Request('http://localhost/x'));
+    const { req } = exchange(new Request('http://localhost/x'));
 
     await new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -120,7 +123,7 @@ describe('IncomingMessage — streaming body (ADR-0017 phase 1 reader-side)', ()
   });
 
   it('zero-body request end is observable by listeners attached after handler return', async () => {
-    const req = new IncomingMessage(new Request('http://localhost/x'));
+    const { req } = exchange(new Request('http://localhost/x'));
     const chunks: Uint8Array[] = [];
 
     await new Promise<void>((resolve) => {
@@ -140,7 +143,7 @@ describe('IncomingMessage — streaming body (ADR-0017 phase 1 reader-side)', ()
     // The canonical "discard an unread body" idiom: resume() with no
     // data/readable/end listener. Node fires 'end' and sets readableEnded;
     // the deferred-EOF path must honour resume(), not only listener attach.
-    const req = new IncomingMessage(new Request('http://localhost/x'));
+    const { req } = exchange(new Request('http://localhost/x'));
     expect(req.readableEnded).toBe(false);
 
     req.resume();
@@ -152,7 +155,7 @@ describe('IncomingMessage — streaming body (ADR-0017 phase 1 reader-side)', ()
 
   it('can be consumed through Readable.toWeb() for node-server adapters', async () => {
     const body = JSON.stringify({ author: 'e2e', text: 'hello from hono' });
-    const req = new IncomingMessage(
+    const { req } = exchange(
       new Request('http://preview.local:3321/api/messages', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -170,7 +173,7 @@ describe('IncomingMessage — streaming body (ADR-0017 phase 1 reader-side)', ()
 // would break it. These pin the writability + lazy-identity invariants.
 describe('IncomingMessage — lazy + writable headers (#9, gate G2)', () => {
   it('synthesizes host and rawHeaders from the request URL', () => {
-    const req = new IncomingMessage(new Request('http://preview.local:3320/api/messages'));
+    const { req } = exchange(new Request('http://preview.local:3320/api/messages'));
 
     expect(req.headers.host).toBe('preview.local:3320');
     expect(req.rawHeaders).toEqual(['host', 'preview.local:3320']);
@@ -178,38 +181,29 @@ describe('IncomingMessage — lazy + writable headers (#9, gate G2)', () => {
 
   it('materialises headers on first read and includes a Node-style host header', () => {
     const src = new Request('http://localhost/x', { headers: { 'x-a': '1' } });
-    const req = new IncomingMessage(src);
+    const { req } = exchange(src);
     expect(req.headers).toEqual({ ...Object.fromEntries(src.headers), host: 'localhost' });
     expect(req.headers['x-a']).toBe('1');
   });
 
   it('header identity is stable across reads (computed once, memoised)', () => {
-    const req = new IncomingMessage(new Request('http://localhost/x', { headers: { 'x-a': '1' } }));
+    const { req } = exchange(new Request('http://localhost/x', { headers: { 'x-a': '1' } }));
     const h1 = req.headers;
     const h2 = req.headers;
     expect(h1).toBe(h2);
   });
 
   it('is reassignable AFTER first read (Express overwrite, read-then-write)', () => {
-    const req = new IncomingMessage(new Request('http://localhost/x', { headers: { 'x-a': '1' } }));
+    const { req } = exchange(new Request('http://localhost/x', { headers: { 'x-a': '1' } }));
     expect(req.headers['x-a']).toBe('1'); // trigger lazy compute
     req.headers = { 'x-b': '2' };
     expect(req.headers).toEqual({ 'x-b': '2' });
   });
 
   it('is reassignable BEFORE first read (write-before-read path)', () => {
-    const req = new IncomingMessage(new Request('http://localhost/x', { headers: { 'x-a': '1' } }));
+    const { req } = exchange(new Request('http://localhost/x', { headers: { 'x-a': '1' } }));
     req.headers = { injected: 'yes' };
     expect(req.headers).toEqual({ injected: 'yes' });
-  });
-
-  it('materialised descriptor is writable+enumerable+configurable', () => {
-    const req = new IncomingMessage(new Request('http://localhost/x', { headers: { 'x-a': '1' } }));
-    void req.headers; // materialise
-    const d = Object.getOwnPropertyDescriptor(req, 'headers');
-    expect(d?.writable).toBe(true);
-    expect(d?.enumerable).toBe(true);
-    expect(d?.configurable).toBe(true);
   });
 });
 

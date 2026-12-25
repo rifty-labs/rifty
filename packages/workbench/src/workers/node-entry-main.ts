@@ -31,13 +31,8 @@
  */
 
 import { registerBuiltins } from '@riftydev/io';
-import {
-  getKernelDispatcher,
-  globalProcessManager,
-  readKernelProcessSpec,
-  readKernelSyncApi,
-} from '@riftydev/kernel';
-import { dispatchToPort, listPorts, onRegistryChange, serveCrossRealmPreview } from '@riftydev/net';
+import { globalProcessManager, readKernelSyncApi } from '@riftydev/kernel';
+import { listPorts, onRegistryChange, portsHoldLoop } from '@riftydev/net';
 import { netBuiltins } from '@riftydev/net/internal/builtins';
 import { sqliteBuiltins } from '@riftydev/net/internal/sqlite-builtins';
 import { readNodeEntryBootstrap } from '@riftydev/runtime-js/builtins/node-entry-url';
@@ -61,14 +56,14 @@ import {
   type TwinSubstitution,
   createTwinSubstitutionHook,
 } from '@riftydev/runtime-js/internal/twin-substitution';
-import { createShellChildCommands } from '@riftydev/shell/child-commands';
-import { syncMirror } from '@riftydev/vfs/internal';
 import {
-  installInheritedNodeSpawn,
-  installOwnerSyncRuntimeHandlers,
-} from '../glue/owner-sync-runtime-handlers.ts';
+  type ShellChildCommandOptions,
+  createShellChildCommands,
+} from '@riftydev/shell/child-commands';
+import { syncMirror } from '@riftydev/vfs/internal';
+import { NPM_INSTALL, NPM_MOUNT, isNpmEntry, npmCommands } from '../glue/npm-entry.ts';
 import { installSqliteFiles } from '../glue/sqlite-files.ts';
-import { installSqliteRelay, sqliteCall } from '../glue/sqlite-owner.ts';
+import { sqliteCall } from '../glue/sqlite-owner.ts';
 import { installSqliteWasmSyncProvider } from '../glue/sqlite-wasm-provider.ts';
 import { guestEsmTransformStore } from './guest-esm-transform-store.ts';
 import { installNodeEntryRemoteFs, nodeEntryTwins } from './node-entry-remote-fs.ts';
@@ -79,6 +74,8 @@ import {
   installNodeWorkerRuntimeConfig,
   readNodeWorkerRuntimeConfig,
 } from './node-worker-runtime-config.ts';
+import { enterNpm } from './npm-process.ts';
+import { serveProgramPort } from './port-watch.ts';
 import { assertSingleRuntimeRealm } from './worker-runtime-globals.ts';
 
 // The rest came with this realm's kernel worker entry.
@@ -131,7 +128,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
     if (syncApi === null) {
       throw new Error('node-entry: remote owner fs requested but no kernel sync call published');
     }
-    const remoteFs = installNodeEntryRemoteFs(
+    installNodeEntryRemoteFs(
       syncApi.call,
       syncApi.callBinary,
       launch.remoteFsRoot,
@@ -139,36 +136,27 @@ export async function runNodeEntryBootstrap(): Promise<void> {
       !!nodeWorkerRuntimeConfig.npmImageUrl,
     );
 
-    // This realm owns the dispatcher for every kernel Worker it creates. Relay
-    // the upstream-authoritative mirror so a nested Worker can load its entry/fs
-    // without double-applying remoteFsRoot. execSync's local ENOENT preflight
-    // receives project-logical paths, so only its resolver uses the scoped mirror.
     const options = nodeEntryTwins(syncApi.call, entryPath);
     if (options) twins = { twinSubstitution: (vfs) => createTwinSubstitutionHook(vfs, options) };
-    for (const method of ['twin.catalogue', 'twin.ensure'])
-      getKernelDispatcher().register(method, (request) => syncApi.call(method, request));
-    installInheritedNodeSpawn(getKernelDispatcher());
     esmTransformStore = guestEsmTransformStore(syncApi.call, syncApi.callBinary, {
-      relayed: readKernelProcessSpec()?.relayed,
       ...(launch.remoteFsRoot === undefined ? {} : { remoteFsRoot: launch.remoteFsRoot }),
       ...(launch.publicRoot === undefined ? {} : { publicRoot: launch.publicRoot }),
       originalNpm: !!nodeWorkerRuntimeConfig.npmImageUrl,
     });
-    installSqliteRelay(getKernelDispatcher(), sqliteCall(syncApi));
     installSqliteFiles(
       sqliteCall(syncApi),
       launch.remoteFsRoot,
       launch.publicRoot,
       !!nodeWorkerRuntimeConfig.npmImageUrl,
     );
-    installOwnerSyncRuntimeHandlers(getKernelDispatcher(), () => remoteFs, undefined, {
-      getVfs: () => syncMirror(),
-    });
   }
 
   // This machine's `/bin/sh` is the rifty shell over this realm's sync mirror (ADR-0595);
   // the Shell itself loads on the first `sh` a guest runs.
-  const shell = { externalNpx: () => !!nodeWorkerRuntimeConfig.npmImageUrl };
+  const shell: ShellChildCommandOptions = {
+    ...npmCommands(() => nodeWorkerRuntimeConfig),
+    signal: (pid, signal) => globalProcessManager.signal(pid, signal),
+  };
   installChildCommandExecutor(createShellChildCommands(shell));
 
   // ADR-0618: a sh file runs first; its `exec node <file>` continues as this same process.
@@ -179,6 +167,17 @@ export async function runNodeEntryBootstrap(): Promise<void> {
     proc.argv = [proc.execPath, next.entry, ...next.args];
     proc.execArgv = [...next.execArgv];
     startTtyMode(proc);
+  }
+
+  const { npmImageUrl, npmImageMode } = nodeWorkerRuntimeConfig;
+  const npmFallback = !!npmImageUrl && npmImageMode === 'fallback';
+  const originalNpm = !!npmImageUrl && !npmFallback;
+  if (launch.kind === 'program' && !originalNpm && isNpmEntry(requiredEntryPath(entryPath))) {
+    const code = await enterNpm(requiredEntryPath(entryPath), proc, {
+      install: (message) => readKernelSyncApi()!.call(NPM_INSTALL, message),
+      ...(npmFallback ? { mount: () => void readKernelSyncApi()!.call(NPM_MOUNT, {}) } : {}),
+    });
+    if (code !== undefined) return nodeExit(code);
   }
 
   // Every recursive Node entry gets the same host-provided sqlite engine source.
@@ -239,7 +238,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
   // the bootstrap (not the kernel drain hook) owns the run-vs-serve decision. Net
   // builtins are registered unconditionally — http/net are needed both for
   // servers AND for client scripts that import them; the lifecycle decides
-  // drain-exit from whether any ports or referenced runtime handles remain.
+  // drain-exit from whether any referenced server or runtime handle remains.
   //
   // The unhandledrejection trap + drain hook are ALREADY installed in this realm at
   // module top-level in kernel-worker-entry.ts (`installEventLoopKeepalive()`, beside
@@ -257,27 +256,22 @@ export async function runNodeEntryBootstrap(): Promise<void> {
     await runNodeProgramLifecycle({
       runEntry,
       listPorts: () => listPorts(),
+      portsHoldLoop,
       onPortsChange: (cb) => onRegistryChange(cb),
       // A serve-capable foreground process may be a real long-lived supervisor
       // (nodemon) whose referenced watcher/timer handles are its Node lifetime.
       // The owner signal/peer boundary remains the physical stop authority.
       drainFromLaunch: launch.kind !== 'eval',
-      awaitDrain: () =>
-        awaitDrain({ capMs: Number.POSITIVE_INFINITY, hasRef: () => listPorts().length > 0 }),
-      servePreview: (port) =>
-        serveCrossRealmPreview(
-          port,
-          async (request) => dispatchToPort(port, request),
-          previewScope === undefined ? {} : { scope: previewScope },
-        ),
+      awaitDrain: () => awaitDrain({ capMs: Number.POSITIVE_INFINITY, hasRef: portsHoldLoop }),
+      servePreview: (port) => serveProgramPort(port, previewScope),
       postListening: (ports) => postNodeProcessListeningControl(proc, ports, previewScope),
       exit: (...code) => nodeExit(...code),
       exitNaturally: () => exitNodeProcessAfterJobs(proc),
     });
   } else if (launch.kind === 'worker-thread') {
     // ADR-0446 §5: a worker thread ends when its loop drains — no cap, as in Node
-    // (a referenced `parentPort` keeps it until terminate()) — then Node's exit.
-    await runEntryToDrain({ capMs: Number.POSITIVE_INFINITY });
+    // (a referenced `parentPort` or a listening server keeps it until terminate()) — then Node's exit.
+    await runEntryToDrain({ capMs: Number.POSITIVE_INFINITY, hasRef: portsHoldLoop });
     await exitNodeProcessAfterJobs(proc);
   } else {
     // execSync `node <script>` child: Node's natural exit after the loop drains —

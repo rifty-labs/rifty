@@ -68,6 +68,9 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
 - **A refused `UID` under `set -e`**: a plain `UID=3` ends the line, as in bash; `UID=3 cmd`, a `for`,
   and a tested `export UID=3`, `read UID` or `((UID = 3))` (left of `||`, in an `if`) do not. bash
   always ends it.
+- **A job of several commands that ends in `exec`** (`(echo s; exec node srv.cjs) & kill $!; wait $!`):
+  the program is a child of the job, not the job: its `process.pid` is not `$!`, and `wait` gives 143
+  where bash gives what the program's listener exits with. A lone `exec node srv.cjs &` is the job.
 - **A job in a pipeline** reads `/dev/null`, not the pipe (`echo hi | { cat & } | cat`).
   `differs-job-stdin`.
 - **`$(…)` drops NUL bytes** without bash's warning.

@@ -98,6 +98,8 @@ export interface ExecCommandOptions {
   readonly fileSystem?: () => FsSync;
   /** `npx` is the npm image's, not sh's command. */
   readonly externalNpx?: () => boolean;
+  /** Programs found by name that are `node <file>` with no file there: name → the file node is given. */
+  readonly nodePrograms?: () => Readonly<Record<string, string>>;
 }
 
 const SH_PATHS = new Set(['/bin/sh', '/usr/bin/sh']);
@@ -165,6 +167,13 @@ function programLookup(
   return SHELL_RUN_PROGRAM_NAMES.has(name) ? shell.command(name, args) : null;
 }
 
+export function nodeProgram(
+  programs: Readonly<Record<string, string>> | undefined,
+  name: string,
+): string | undefined {
+  return programs !== undefined && Object.hasOwn(programs, name) ? programs[name] : undefined;
+}
+
 /** The executor over `shell`'s answers. */
 export function execCommands(
   shell: ShellPart,
@@ -174,9 +183,13 @@ export function execCommands(
   return {
     lookup(file, args, at) {
       const externalNpx = options.externalNpx?.() ?? false;
-      const programAt = (name: string) =>
-        name === 'npx' && externalNpx ? null : programLookup(name, args, at.programs, shell);
       const fs = fileSystem?.() ?? syncMirror();
+      const programAt = (name: string): ChildCommandLookup | null => {
+        const entry = nodeProgram(options.nodePrograms?.(), name);
+        if (entry !== undefined)
+          return { kind: 'node', argv: [entry, ...args], cwd: physicalCwd(fs, at.cwd) };
+        return name === 'npx' && externalNpx ? null : programLookup(name, args, at.programs, shell);
+      };
       // What `spelled` reaches as execve walks it: a file, sh, a program dir's program, or EACCES.
       const start = (spelled: string): ChildCommandLookup | 'EACCES' | null => {
         const reached = reach(fs, at.cwd, spelled);

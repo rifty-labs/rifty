@@ -15,7 +15,7 @@ import {
   awaitDrain,
   captureNodeProcessGlobals,
   classifyNodeInvocation,
-  exitNodeProcessNaturally,
+  exitNodeProcessAfterJobs,
   installConsole,
   isNodeProcessExiting,
   nodeEvalEntryOptions,
@@ -27,18 +27,34 @@ import {
   takeUnhandledRejection,
   terminateFatal,
 } from '@riftydev/runtime-js/internal';
-import { type CommandContext, Shell, ShellCommandLifecycleError } from '@riftydev/shell';
+import {
+  type CommandContext,
+  Shell,
+  type ShellCommand,
+  ShellCommandLifecycleError,
+} from '@riftydev/shell';
 import type { FsSync } from '@riftydev/vfs';
-import { npmScriptEnv } from '../glue/npm-script-env.ts';
-import { type NpmInstallCommand, createNpmScriptShellCommand } from '../glue/npm-shell-command.ts';
-import { runNestedShellCommand } from '../glue/run-nested-shell-command.ts';
+import { NPM_CLI, NPX_CLI } from '../glue/npm-entry.ts';
+import type { PackageScriptStarter } from '../glue/npm-install-scripts.ts';
+import { routeNpm } from '../glue/npm-route.ts';
+import { type NpmInstallCommand, createNpmScriptShellCommand } from '../glue/npm-scripts.ts';
+import {
+  runCapturedShellCommand,
+  runNestedShellCommand,
+} from '../glue/run-nested-shell-command.ts';
+import { shellProcesses } from '../glue/shell-processes.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { declaredGapCause } from './declared-gap-cause.ts';
 import { type NoCoiInvocationScope, openNoCoiInvocationScope } from './no-coi-invocation-scope.ts';
 import { resolveNodeEntry } from './node-entry-resolve.ts';
+import { npmRefusal } from './npm-process.ts';
+
+export { createNoCoiCommandInstalls } from './no-coi-command-installs.ts';
 
 interface CommandHooks {
   readonly externalNpm?: boolean;
+  /** The npm image where rifty's own npm stays: mounted for a command it does not have. */
+  readonly npmImage?: { readonly mount: () => Promise<void> };
   cancelTwins?(): Promise<void>;
   prepareTwins?(cwd: string, entry?: string): Promise<RunNodeEntryOptions['twinSubstitution']>;
   readonly retirement?: { afterFlush: boolean };
@@ -50,9 +66,12 @@ interface CommandHooks {
     args: readonly string[],
     context: CommandContext,
     command: NpmInstallCommand,
+    runPackageScript: PackageScriptStarter['run'],
   ): Promise<number>;
   /** The realm's listening ports; absent without net, where none can listen. */
   readonly listPorts?: () => readonly number[];
+  /** Whether one of them keeps the program running (`server.unref()`). */
+  readonly portsHoldLoop?: () => boolean;
 }
 
 function processExitCode(error: unknown): number | null {
@@ -118,7 +137,7 @@ export async function runNoCoiProjectCommand(
   ): Promise<number> => {
     openCommandStdio(ctx.stdin);
     const invocation = openNoCoiInvocationScope();
-    const endHttp = hooks.externalNpm ? openCommandHttp() : undefined;
+    const endHttp = hooks.externalNpm || hooks.npmImage ? openCommandHttp() : undefined;
     const previous = {
       cwd: riftyProcess.cwd(),
       exitCode: riftyProcess.exitCode,
@@ -135,6 +154,8 @@ export async function runNoCoiProjectCommand(
     let executionError: unknown;
     let executionFailed = false;
     const abort = () => {
+      // Node: an exiting process runs no signal listener (its 'exit' jobs may still run).
+      if (isNodeProcessExiting(riftyProcess)) return;
       try {
         riftyProcess.emit('SIGINT');
       } catch (error) {
@@ -168,7 +189,7 @@ export async function runNoCoiProjectCommand(
       // The drain settles with the terminal, else runs the entry's scheduled work.
       let terminal: number | null = null;
       try {
-        await awaitDrain({ capMs: 600_000, hasRef: portOpen });
+        await awaitDrain({ capMs: 600_000, hasRef: hooks.portsHoldLoop });
       } catch (error) {
         endHttp?.();
         terminal = terminalExitCode(error, invocation, portOpen);
@@ -189,10 +210,11 @@ export async function runNoCoiProjectCommand(
           (executionError instanceof Error ? executionError : new Error(String(executionError)))
         );
       }
-      // Natural exit (ADR-0445 rule 6): `'exit'` once, status `exitCode ?? 0`.
+      // Natural exit (ADR-0445 rule 6): `'exit'` once, the jobs its listeners queued,
+      // then status `exitCode ?? 0`; the guest's output closes only after them.
       let naturalExit: unknown;
       try {
-        exitNodeProcessNaturally(riftyProcess);
+        await exitNodeProcessAfterJobs(riftyProcess);
       } catch (error) {
         naturalExit = error;
       }
@@ -245,6 +267,11 @@ export async function runNoCoiProjectCommand(
       (error: unknown) => ({ ok: false as const, error }),
     );
     const restored = requiresTermination ? null : restoreGlobals();
+    // An `unref()`ed server outlives its process here: only a new realm drops it.
+    if (!requiresTermination && portOpen()) {
+      retireRealm = true;
+      lostSlot ??= 'a server listening';
+    }
     // A process or Error slot that cannot go back: the program's status
     // stands; the realm is retired after this command (ADR-0581).
     if (restored?.retire === true) retireRealm = true;
@@ -264,6 +291,17 @@ export async function runNoCoiProjectCommand(
     return settled.exitCode;
   };
 
+  /** npm's own file from the image. */
+  const runNpmFile = async (
+    entryPath: string,
+    args: readonly string[],
+    ctx: CommandContext,
+  ): Promise<number> => {
+    await hooks.npmImage!.mount();
+    const entry = { vfs: hooks.fs, entryPath, cwd: ctx.cwd };
+    return executeNode(entry, [entryPath, ...args], [], ctx);
+  };
+
   const makeShell = (cwd: string, env: Record<string, string>, shName?: string): Shell => {
     const shell = new Shell({
       shName,
@@ -272,8 +310,10 @@ export async function runNoCoiProjectCommand(
       uid: RIFTY_ACCOUNT.uid,
       fileSystem: hooks.fs,
       allowBackground: false,
+      processes: shellProcesses,
       oneProcess: true,
       externalNpx: hooks.externalNpm,
+      ...(hooks.npmImage ? { npxPackages: (args, ctx) => runNpmFile(NPX_CLI, args, ctx) } : {}),
       assertCommand(name) {
         // Only executed commands replace provenance; skipped branches retain it.
         registryFailure = undefined;
@@ -292,33 +332,34 @@ export async function runNoCoiProjectCommand(
           ctx,
         ),
     });
-    if (!hooks.externalNpm)
-      shell.registerCommand(
-        'npm',
-        createNpmScriptShellCommand(
-          {
-            vfs: new SyncMirrorVfs(),
-            runScript: (_name, command, ctx) =>
-              // A script line is npm's `sh -c` line.
-              runNestedShellCommand(
-                makeShell(ctx.cwd, npmScriptEnv(ctx.env, ctx.cwd), 'sh'),
-                command,
-                ctx,
-              ),
+    const ownNpm = createNpmScriptShellCommand(
+      {
+        vfs: new SyncMirrorVfs(),
+        runScript: (_name, command, ctx) =>
+          // A script line is npm's `sh -c` line.
+          runNestedShellCommand(makeShell(ctx.cwd, { ...ctx.env }, 'sh'), command, ctx),
+      },
+      install === undefined
+        ? undefined
+        : async (args, context, command) => {
+            try {
+              return await install(args, context, command, (line, at) =>
+                runCapturedShellCommand(makeShell(at.cwd, { ...at.env }, 'sh'), line, at),
+              );
+            } catch (error) {
+              if ((error as { name?: unknown } | null)?.name === 'SandboxRegistryMissingError')
+                registryFailure = error;
+              throw error;
+            }
           },
-          install === undefined
-            ? undefined
-            : async (args, context, command) => {
-                try {
-                  return await install(args, context, command);
-                } catch (error) {
-                  if ((error as { name?: unknown } | null)?.name === 'SandboxRegistryMissingError')
-                    registryFailure = error;
-                  throw error;
-                }
-              },
-        ),
-      );
+    );
+    const npm: ShellCommand = async (args, ctx) => {
+      const route = routeNpm(args);
+      if (route.by === 'refusal') throw npmRefusal(route.command, route.instead);
+      if (route.by === 'original' && hooks.npmImage) return runNpmFile(NPM_CLI, args, ctx);
+      return ownNpm(route.by === 'rifty' ? [...route.args] : args, ctx);
+    };
+    if (!hooks.externalNpm) shell.registerCommand('npm', npm);
     shell.registerCommand('node', async (args, ctx) => {
       const invocation = classifyNodeInvocation(args);
       switch (invocation.kind) {
@@ -338,6 +379,9 @@ export async function runNoCoiProjectCommand(
           );
         case 'entry': {
           const entryPath = resolveNodeEntry(ctx.cwd, invocation.arg);
+          // `npm_execpath`: the same npm as by name.
+          if (entryPath === NPM_CLI && !hooks.externalNpm)
+            return npm([...invocation.scriptArgs], ctx);
           return executeNode(
             { vfs: hooks.fs, entryPath, cwd: ctx.cwd },
             [entryPath, ...invocation.scriptArgs],

@@ -37,6 +37,31 @@ describe('physical worker input ownership', () => {
     expect(input.read(1, false)).toBe(null);
     expect(signals).toBe(1);
   });
+  it('one read takes every write that is there, up to its length; the end comes alone', () => {
+    const input = new WorkerInput(() => {});
+    // The last write finds the pipe full and waits for a read, as its stream does.
+    const sent = Uint8Array.from({ length: WORKER_INPUT_CAPACITY + 5 }, (_, i) => i % 251);
+    for (let at = 0; at < sent.length; at += 7) {
+      input.write(new Uint8Array(), () => {});
+      input.write(sent.subarray(at, at + 7), () => {});
+    }
+    expect(input.read(3, false)).toEqual(sent.slice(0, 3));
+    expect(input.read(10, false)).toEqual(sent.slice(3, 13));
+    expect(input.read(WORKER_INPUT_CAPACITY, false)).toEqual(sent.slice(13));
+    input.write(Uint8Array.of(1), () => {});
+    input.write(Uint8Array.of(2), () => {});
+    input.end();
+    expect(input.read(9, false)).toEqual(Uint8Array.of(1, 2));
+    expect(input.read(9, false)).toEqual(new Uint8Array());
+  });
+  it('a read under way is answered by the first write, not held for the next', async () => {
+    const input = new WorkerInput(() => {});
+    const read = input.read(9, true);
+    input.write(Uint8Array.of(1), () => {});
+    input.write(Uint8Array.of(2), () => {});
+    expect(await read).toEqual(Uint8Array.of(1));
+    expect(input.read(9, false)).toEqual(Uint8Array.of(2));
+  });
   it("a writer's Buffer is the writer's again once done runs: the queued bytes are a copy", async () => {
     // `buf.slice` is a view (Node); a Buffer chunk reaches here as written (`child.stdin.write(buf)`).
     const input = new WorkerInput(() => {});
@@ -149,6 +174,18 @@ describe('physical worker input ownership', () => {
       await turn();
       second.reads.at(-1)?.answer(Uint8Array.of(0x79));
       expect(await read).toEqual(Uint8Array.of(0x79));
+    });
+
+    it('each answer is a read of its own, asked for once the one before is read (a tty: a line)', async () => {
+      const lines = ['one\n', 'two\n'].map((line) => new TextEncoder().encode(line));
+      const answers = [...lines];
+      const input = new WorkerInput(() => {});
+      input.attach({ read: async () => answers.shift() ?? null }, () => {});
+      expect(input.read(64, false)).toBe(null);
+      await turn();
+      await turn();
+      expect(input.read(64, false)).toEqual(lines[0]);
+      expect(await input.read(64, true)).toEqual(lines[1]);
     });
 
     it('close withdraws the read in flight and nothing reaches the closed input', async () => {

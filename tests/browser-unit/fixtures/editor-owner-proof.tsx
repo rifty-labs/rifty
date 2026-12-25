@@ -5,6 +5,7 @@ import {
   createPlaygroundProjectMirror,
 } from '../../../apps/playground/src/adapters/playground-project-view.ts';
 import { type EditorApi, EditorHost } from '../../../apps/playground/src/components/EditorHost.tsx';
+import { createEditorTabState } from '../../../apps/playground/src/components/editor-tab-state.ts';
 import { currentProject } from './sealed-playground-workbench.ts';
 
 const encoder = new TextEncoder();
@@ -19,6 +20,7 @@ async function mounted() {
   const mirror = createPlaygroundProjectMirror(project.files);
   const documents = createPlaygroundDocumentWriter(project.documents);
   for (const path of ['/live.ts', '/closed.ts']) mirror.admitFile(await documents.open(path));
+  const tabState = createEditorTabState(['/live.ts'], '/', mirror);
   const container = document.createElement('div');
   container.style.cssText = 'width:900px;height:500px;display:grid';
   document.body.append(container);
@@ -34,7 +36,8 @@ async function mounted() {
   const dispose = render(
     () => (
       <EditorHost
-        initialEditorFiles={() => ['/live.ts']}
+        tabState={tabState}
+        initialEditorFiles={() => tabState.initialFiles}
         root={() => '/'}
         vfs={mirror}
         onActive={() => {}}

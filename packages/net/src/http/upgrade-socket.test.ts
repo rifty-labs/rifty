@@ -32,7 +32,7 @@ function closeFrameFor(code: number, reason = ''): Buffer {
   const socket = new WebSocketClientSocket({ cid: 'c1', sendBridgeFrame: () => {} });
   const frames: Buffer[] = [];
   socket.on('data', (d) => frames.push(d as Buffer));
-  socket._receiveBridgeClose(code, reason);
+  WebSocketUpgradeSocket.receiveClose(socket, code, reason);
   return frames[0] ?? Buffer.alloc(0);
 }
 
@@ -123,7 +123,7 @@ describe('WebSocketUpgradeSocket completes the closing handshake with the ws ser
         socket.destroy();
       });
     });
-    socket._receiveBridgeClose(1000);
+    WebSocketUpgradeSocket.receiveClose(socket, 1000);
     await new Promise<void>((resolve) => setImmediate(resolve));
     expect(events).toEqual(['reply', 'destroy']);
   });
@@ -140,7 +140,7 @@ describe('WebSocketUpgradeSocket completes the closing handshake with the ws ser
     expect(data).toHaveLength(1);
     expect(bridge.filter((f) => f.type === 'close')).toHaveLength(1);
   });
-  it('echoes a Close frame back to the server when the server initiates close', () => {
+  it('echoes a Close frame back to the server when the server initiates close, after its write()', async () => {
     const { socket, data, bridge } = acceptedUpgradeSocket();
     data.length = 0;
 
@@ -150,6 +150,10 @@ describe('WebSocketUpgradeSocket completes the closing handshake with the ws ser
     expect(bridge.some((f) => f.type === 'close' && f.from === 'server' && f.code === 1001)).toBe(
       true,
     );
+    // Inside write() ws has not marked itself closing yet: a peer's reply there armed a second
+    // 30 s close timer that nothing clears (ws 8.23, socket.io).
+    expect(data).toEqual([]);
+    await new Promise<void>((resolve) => setImmediate(resolve));
     // Without a Close echo the ws server would conclude 1006 from socket EOF;
     // the transport must send a Close back to finish the handshake cleanly.
     const echo = data.find((d) => (d[0]! & 0x0f) === 0x8);
@@ -286,7 +290,7 @@ describe('WebSocket upgrade sockets maxPayload', () => {
 /**
  * Round-trip a text message through encodeFrame (server side) and parseFrame
  * (client side) so the 126/127 extended-length math is exercised on real bytes:
- * upgrade._receiveBridgeMessage → masked text frame → clientSocket.write parses
+ * WebSocketUpgradeSocket.receive → masked text frame → clientSocket.write parses
  * it → bridge 'msg'. Guards the off-by-one boundaries (125/126, 0xffff/0x10000).
  */
 function roundTripText(message: string): string | undefined {
@@ -298,7 +302,7 @@ function roundTripText(message: string): string | undefined {
   });
   const frames: Buffer[] = [];
   up.on('data', (d) => frames.push(d as Buffer));
-  up._receiveBridgeMessage(message);
+  WebSocketUpgradeSocket.receive(up, message);
 
   let received: WebSocketBridgeFrame | undefined;
   const client = new WebSocketClientSocket({

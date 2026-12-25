@@ -1,4 +1,5 @@
 /** `child_process` in a realm whose entry did not bring the code for kernel Workers (a fresh module graph). */
+import type { Buffer } from '@riftydev/io';
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 
 async function realm() {
@@ -28,25 +29,35 @@ describe('child_process without the kernel Worker code', () => {
       kernel.publishKernelSyncApi({ call: () => null, callBinary: () => new Uint8Array() });
     if (kernelUrl) kernel.setKernelWorkerUrl('/kernel.js');
     expect(groupHooks.kernelWorkers).toBeUndefined();
-    expect(() => childProcess.execSync('node a.js')).toThrow(
-      /child_process\.execSync.*requires SharedArrayBuffer \+ cross-origin isolation/su,
-    );
-    expect(() => childProcess.spawnSync('node', ['a.js'], { stdio: 'inherit' })).toThrow(
-      /child_process\.spawnSync.*supports COI Node programs with inherited stdio/su,
-    );
+    for (const method of ['spawnSync', 'execFileSync'] as const) {
+      expect(() => childProcess[method]('node', ['a.js'])).toThrow(
+        expect.objectContaining({ feature: `child_process.${method}` }),
+      );
+    }
+    // No shell in this realm: `/bin/sh` is absent, as on a machine without it.
+    expect(() => childProcess.execSync('node a.js')).toThrow('spawnSync /bin/sh ENOENT');
   });
 
   it('a child that named only the kernel Worker URL blocks on its parent', async () => {
     vi.stubGlobal('crossOriginIsolated', true);
     const { kernel, childProcess, groupHooks } = await realm();
-    const call = vi.fn(() => new TextEncoder().encode('child stdout'));
+    const { encodeSyncChildFrame } = await import('../ipc/sync-child-frame.ts');
+    const call = vi.fn(() =>
+      encodeSyncChildFrame({
+        chunks: [{ fd: 1, bytes: new TextEncoder().encode('child stdout') }],
+        end: { pid: 7, status: 0, signal: null },
+      }),
+    );
     kernel.publishKernelSyncApi({ call, callBinary: () => new Uint8Array() });
     kernel.setKernelWorkerUrl('/kernel.js');
     const { NodeProcess } = await import('./process.ts');
     vi.stubGlobal('process', new NodeProcess());
     expect(groupHooks.kernelWorkers).toBeUndefined();
     expect(new TextDecoder().decode(childProcess.execSync('node a.js'))).toBe('child stdout');
-    expect(call).toHaveBeenCalledWith('execSync', expect.objectContaining({ cmd: 'node a.js' }));
+    expect(call).toHaveBeenCalledWith(
+      'execSync',
+      expect.objectContaining({ file: '/bin/sh', args: ['-c', 'node a.js'] }),
+    );
   });
 
   it('a realm that answers a child without the part names the call to make', async () => {
@@ -89,11 +100,11 @@ describe('child_process without the kernel Worker code', () => {
       const request = {
         id: 1,
         method: 'execSync',
-        payload: { cmd: 'ls', opts: { cwd: '/', env: {} } },
+        payload: { file: 'nope', args: [], cwd: '/', env: {}, output: ['pipe', 'pipe'] },
       };
-      await expect(
-        (async () => kernel.getKernelDispatcher().dispatch(request as never))(),
-      ).rejects.toMatchObject({ code: 'EUNSUPPORTED' });
+      const { decodeSyncChildFrame } = await import('../ipc/sync-child-frame.ts');
+      const reply = await kernel.getKernelDispatcher().dispatch(request as never);
+      expect(decodeSyncChildFrame(reply).end).toMatchObject({ pid: 0, error: 'ENOENT' });
       resetNodeEntryWorkerUrl();
     },
   );
@@ -115,8 +126,7 @@ describe('child_process without the kernel Worker code', () => {
   });
 
   it('execSync without an encoding is typed as bytes', () => {
-    expectTypeOf<typeof import('./child_process.ts')['default']['execSync']>().toEqualTypeOf<
-      typeof import('./child_process-sync.ts')['execSync']
-    >();
+    const { execSync } = {} as typeof import('./child_process.ts')['default'];
+    expectTypeOf(() => execSync('x')).returns.toEqualTypeOf<Buffer>();
   });
 });

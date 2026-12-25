@@ -19,12 +19,15 @@ import {
   type ExecCommandOptions,
   type LookupAt,
   execCommands,
+  nodeProgram,
 } from './exec-commands.ts';
+import { type ShellProcesses, ownProcesses } from './processes.ts';
 import { physicalCwd } from './program-dirs.ts';
 import { checkShFile, openShFile, readShFile } from './sh-file.ts';
 import { type ShInvocation, type ShLine, fileArgv, parseShInvocation } from './sh-invocation.ts';
 import { Replaced } from './shell-state.ts';
-import type { CommandContext, ProcessExit } from './types.ts';
+import type { ShellOptions } from './shell.ts';
+import type { CommandContext, ProcessExit, ShellCommand } from './types.ts';
 
 export { ShellCommandLifecycleError } from './lifecycle-error.ts';
 export {
@@ -46,15 +49,17 @@ export type {
 
 export interface ShellChildCommandOptions extends ExecCommandOptions {
   readonly assertCommand?: (name: string) => void;
+  /** kill(2) of the machine this process is on. */
+  readonly signal?: ShellProcesses['signal'];
+  /** Where the realm's writes need admission (the Workbench owner's): as the terminal shell's. */
+  readonly writes?: () => Pick<ShellOptions, 'mutationGuard' | 'assertPortablePaths'>;
 }
 
-/** A child's exit as the shell sees it: signals it cannot carry become `128 + n` (POSIX). */
+/** A child's exit as the shell sees it. */
 function shellExit(exit: ChildCommandExit): ProcessExit {
-  if (exit.signal === null || exit.signal === 'SIGINT' || exit.signal === 'SIGTERM') {
-    return exit as ProcessExit;
-  }
-  if (!isSignalName(exit.signal)) throw new Error(`unknown child signal ${exit.signal}`);
-  return { code: 128 + SIGNALS[exit.signal], signal: null };
+  if (exit.signal !== null && !isSignalName(exit.signal))
+    throw new Error(`unknown child signal ${exit.signal}`);
+  return exit as ProcessExit;
 }
 
 function stdioOf(ctx: CommandContext): ChildCommandStdio {
@@ -103,32 +108,45 @@ async function runSh(
   options: ShellChildCommandOptions,
   io: ChildCommandIo,
 ): Promise<ProcessExit> {
-  const { fileSystem, externalNpx, assertCommand } = options;
+  const { fileSystem, externalNpx, assertCommand, signal, writes } = options;
   const fs = fileSystem?.() ?? syncMirror();
   const { Shell } = await import('./shell.ts');
+  const nodePrograms = options.nodePrograms?.() ?? {};
+  const runNode = (args: readonly string[], ctx: CommandContext): Promise<ProcessExit> => {
+    const cwd = physicalCwd(fs, ctx.cwd); // getcwd's
+    return start(io, 'node', args, { kind: 'node', argv: args, cwd }, { ...ctx, cwd }, becomes);
+  };
+  const nodeCommand =
+    (entry: string): ShellCommand =>
+    (argv, ctx) =>
+      runNode([entry, ...argv], ctx);
+  const npxEntry = nodeProgram(nodePrograms, 'npx');
+  const admission = writes?.();
   const shell = new Shell({
     cwd: physicalCwd(fs, io.cwd), // getcwd's: through a link, git's repository is the target's
     env: { ...io.env },
     // Always named: git has no filesystem in a child's realm otherwise.
     fileSystem: fs,
+    mutationGuard: admission?.mutationGuard,
+    assertPortablePaths: admission?.assertPortablePaths,
     // A background job would outlive this sh; the kernel ends sh's tree with it.
     allowBackground: false,
+    ...(signal ? { processes: { ...ownProcesses(), signal } } : {}),
     // A program is not looked up again, nor read as sh reads its builtins (dash's `echo`).
     ...(command
       ? { program: true }
       : { binSh: true, shName: zero, sh: { params, options: flags }, process: !!becomes }),
     externalNpx: externalNpx?.(),
+    ...(npxEntry === undefined ? {} : { npxPackages: nodeCommand(npxEntry) }),
     assertCommand,
-    execBin: async (path, argv, ctx) => {
-      const args = [path, ...argv];
-      const cwd = physicalCwd(fs, ctx.cwd); // getcwd's
-      return start(io, 'node', args, { kind: 'node', argv: args, cwd }, { ...ctx, cwd }, becomes);
-    },
+    execBin: (path, argv, ctx) => runNode([path, ...argv], ctx),
     execSh: async (path, argv, ctx) => {
       const args = [path, ...argv];
       return start(io, 'sh', args, shFile(args, options), ctx, becomes);
     },
   });
+  for (const [name, entry] of Object.entries(nodePrograms))
+    if (name !== 'npx') shell.registerCommand(name, nodeCommand(entry));
   // What this sh found starts as found: `sh` is this machine's sh again, `$0` its argv[0].
   for (const name of ['node', 'sh', ...io.programs]) {
     shell.registerCommand(name, async (argv, ctx) => {

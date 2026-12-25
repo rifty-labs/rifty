@@ -25,12 +25,14 @@ import {
 import { type ProcessHandle, type ProcessIO, globalProcessManager } from '@riftydev/kernel';
 import { groupHooks } from '../internal/group-hooks.ts';
 import { HostFunction } from '../internal/host-function.ts';
-import { nodeIpcChannel } from '../internal/node-ipc-channel.ts';
 import {
-  type NodeIpcSerialization,
-  decodeNodeIpcMessage,
-  encodeNodeIpcMessage,
-} from '../internal/node-ipc-serialization.ts';
+  type NodeIpcChannel,
+  childIpcChannel,
+  ipcDisconnected,
+  sendNodeIpc,
+} from '../internal/node-ipc-channel.ts';
+import { NodeIpcInbox, startNodeProcessIpc } from '../internal/node-ipc-inbox.ts';
+import type { NodeIpcSerialization } from '../internal/node-ipc-serialization.ts';
 import { type ChildLoaderOwner, sameRealmLoader } from '../internal/same-realm-loader.ts';
 import { rewriteScript } from '../module-loader/script-rewrite.ts';
 import { sameRealmChild } from './child_process-child.ts';
@@ -63,11 +65,7 @@ import { processStreams } from './process-streams.ts';
 import { installProcessWarnings } from './process-warnings.ts';
 import { enqueueTick, patchPromiseForNextTick } from './process.ts';
 import { captureProcessStdio } from './stdio-fd-source.ts';
-import timersModule, {
-  createTimerScope,
-  clearImmediate as runtimeClearImmediate,
-  setImmediate as runtimeSetImmediate,
-} from './timers.ts';
+import timersModule, { createTimerScope, clearImmediate, timersPromises } from './timers.ts';
 import utilModule, { childUtilModule } from './util.ts';
 
 export interface ExecScriptArgs {
@@ -85,10 +83,10 @@ export interface ExecScriptArgs {
   io: ProcessIO;
   ownHandle: ProcessHandle;
   inboundIpc: EventEmitter;
+  /** The parent's end of the channel is open. */
+  parentConnected: () => boolean;
   stdoutPush: (chunk: unknown) => void;
   stderrPush: (chunk: unknown) => void;
-  /** `process.send`: the outer ChildProcess's 'message'. */
-  toParent: (message: unknown) => void;
   stdinPipe: SameRealmStdinPipe;
   /** Trusted parent realm authority inherited by this logical child. */
   federated: boolean;
@@ -293,7 +291,6 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     const lifecycleWake = (): void => wakeLifecycle();
     const submitted = new Set<() => void>();
     const retired = () => finished || a.io.signal.aborted;
-    const immediates = new Set<ReturnType<typeof runtimeSetImmediate>>();
     const ownedChildren = new Set<object>();
     let childProcess!: EventEmitter & {
       argv: string[];
@@ -309,10 +306,10 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       stdout: { write(c: string): void };
       stderr: { write(c: string): void };
       cwd(): string;
-      send?: (msg: unknown, ...unsupported: unknown[]) => boolean;
+      send?: (msg: unknown, ...rest: unknown[]) => boolean;
       disconnect?: () => void;
       connected?: boolean;
-      channel?: ReturnType<typeof nodeIpcChannel> | null;
+      channel?: NodeIpcChannel | null;
       kill: ReturnType<typeof createKill>;
       exit(code?: number): undefined;
     };
@@ -340,40 +337,16 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       clearTimeout: localClearTimeout,
       setInterval: localSetInterval,
       clearInterval: localClearInterval,
+      setImmediate: localSetImmediate,
     } = timers;
-    const cleanupTimers = (): void => {
-      timers.retire();
-      for (const handle of immediates) runtimeClearImmediate(handle);
-      immediates.clear();
-    };
-    const localSetImmediate = (callback: Listener, ...args: unknown[]) => {
-      const handle = runtimeSetImmediate(() => {
-        immediates.delete(handle);
-        invokeGuest(() => callback(...args));
-      });
-      if (retired()) runtimeClearImmediate(handle);
-      else immediates.add(handle);
-      lifecycleWake();
-      return handle;
-    };
-    const localClearImmediate = (
-      handle: ReturnType<typeof runtimeSetImmediate> | undefined,
-    ): void => {
-      runtimeClearImmediate(handle);
-      if (handle !== undefined) immediates.delete(handle);
-      lifecycleWake();
-    };
-    const onChildMessage = (message: unknown): void => {
-      invokeGuest(() => childProcess.emit('message', message));
-    };
+    const onChildMessage = (message: unknown): void => inbox?.message(message);
     const holdsLoop = (): boolean =>
       !retired() &&
       (timers.refs > 0 ||
-        immediates.size > 0 ||
         ownedChildren.size > 0 ||
         a.stdinPipe.isActive() ||
         submitted.size > 0 ||
-        (childProcess.connected === true && childProcess.listenerCount('message') > 0));
+        (childProcess.connected === true && ipcHeld));
     const catchSignal = (signal: SignalName): boolean => {
       if (!catches(childProcess, signal)) return false;
       hostSetTimeout(() => {
@@ -385,6 +358,17 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     };
     a.io.onSignal(catchSignal);
     a.inboundIpc.on('childMessage', onChildMessage);
+    let inbox: NodeIpcInbox | undefined;
+    const disconnected = (): void => {
+      if (!childProcess.connected) return;
+      childProcess.connected = false;
+      childProcess.channel = null;
+      inbox?.close();
+      deferStdio(() => childProcess.emit('disconnect'));
+      lifecycleWake();
+    };
+    const onParentDisconnect = (): void => inbox?.peerDisconnected(disconnected);
+    a.inboundIpc.on('childDisconnect', onParentDisconnect);
     let stop!: () => void;
     const stopped = new Promise<void>((resolve) => {
       stop = resolve;
@@ -393,11 +377,12 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       'abort',
       () => {
         a.inboundIpc.off('childMessage', onChildMessage);
+        a.inboundIpc.off('childDisconnect', onParentDisconnect);
         a.stdinPipe.detach();
         // A signal cancels pending turns. A normal exit already joined them.
         if (submitted.size) completeSubmittedIo(childProcess);
         stop();
-        cleanupTimers();
+        timers.retire();
         closeStreams();
         lifecycleWake();
       },
@@ -470,23 +455,47 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     });
     attachNodeProcessExit(childProcess, life);
     defineReallyExit(childProcess, (code) => life.reallyExit(code));
+    let ipcHeld = false;
     if (a.opts.__fork) {
-      childProcess.connected = true;
-      childProcess.channel = nodeIpcChannel('process');
-      childProcess.send = (msg, ...unsupported) => {
-        if (unsupported.length > 0) throw new NotImplementedError('process.send.arguments');
-        const serialization = a.opts.serialization ?? 'json';
-        const payload = encodeNodeIpcMessage(msg, serialization);
-        queueMicrotask(() =>
-          a.parent.deliverQueued(() => a.toParent(decodeNodeIpcMessage(payload, serialization))),
-        );
-        return true;
-      };
-      childProcess.disconnect = () => {
-        if (!childProcess.connected) return;
-        childProcess.connected = false;
-        childProcess.channel = null;
+      const holdIpc = (held: boolean) => () => {
+        ipcHeld = held;
         lifecycleWake();
+      };
+      childProcess.connected = true;
+      childProcess.channel = childIpcChannel(childProcess, {
+        ref: holdIpc(true),
+        unref: holdIpc(false),
+      });
+      const serialization = a.opts.serialization ?? 'json';
+      const reads = new NodeIpcInbox(childProcess, deferStdio, (message) =>
+        childProcess.emit('message', message, undefined),
+      );
+      reads.holdForProgram();
+      inbox = reads;
+      childProcess.send = (...args) =>
+        sendNodeIpc(
+          {
+            owner: 'process',
+            connected: childProcess.connected === true,
+            serialization,
+            peerClosed: !a.parentConnected(),
+            post: (payload) => {
+              // Not through the handle: an `exit()` in this turn retires it.
+              queueMicrotask(() => a.inboundIpc.emit('parentMessage', payload));
+            },
+            tick: deferStdio,
+            emitError: (error) => childProcess.emit('error', error),
+          },
+          args,
+        );
+      childProcess.disconnect = () => {
+        if (!childProcess.connected) {
+          childProcess.emit('error', ipcDisconnected());
+          return;
+        }
+        // Read apart from the messages `send` accepted, as `peerDisconnected`.
+        hostSetTimeout(() => a.ownHandle.emit('disconnect'), 0);
+        disconnected();
       };
     }
     defineNodeProcessIdentity(childProcess);
@@ -533,7 +542,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       ownedChildren.add(identity);
       const done = () => release(identity);
       const nested = event === 'close' ? sameRealmChild(identity) : undefined;
-      if (nested?.receiver.owner) nested.handle.once('close', done);
+      if (nested?.receiver.owner) nested.reported(done);
       else candidate.once(event, done);
       lifecycleWake();
       return value;
@@ -583,8 +592,11 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
           setInterval: localSetInterval,
           clearInterval: localClearInterval,
           setImmediate: localSetImmediate,
-          clearImmediate: localClearImmediate,
+          clearImmediate,
           queueMicrotask: hostQueueMicrotask,
+          get promises() {
+            return timersPromises;
+          },
         });
       const threads = groupHooks.workerThreads;
       if (threads !== undefined && loadBuiltin('worker_threads') === threads.module) {
@@ -642,7 +654,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       setInterval: { value: localSetInterval, configurable: true },
       clearInterval: { value: localClearInterval, configurable: true },
       setImmediate: { value: localSetImmediate, configurable: true },
-      clearImmediate: { value: localClearImmediate, configurable: true },
+      clearImmediate: { value: clearImmediate, configurable: true },
     });
     for (const [name, value] of Object.entries(childWeb ?? {}))
       Object.defineProperty(childGlobal, name, { value, writable: true, configurable: true });
@@ -685,6 +697,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     ) as (console: Console, globals: object) => (...args: unknown[]) => unknown;
     const fn = createChildFunction(childConsole, childGlobal);
     let result: unknown;
+    startNodeProcessIpc(childProcess);
     invokeGuest(() => {
       result = fn(
         writeStdout,
@@ -696,7 +709,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         localSetInterval,
         localClearInterval,
         localSetImmediate,
-        localClearImmediate,
+        clearImmediate,
         childGlobal,
         childGlobal,
         childGlobal,

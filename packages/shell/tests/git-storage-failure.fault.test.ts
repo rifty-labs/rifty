@@ -44,9 +44,7 @@ async function seedCommittedRepo(): Promise<void> {
   if ((await run(['commit', '-m', 'one'])) !== 0) throw new Error('seed commit failed');
 }
 
-/** main at commit2, feature-x at commit1 (DIVERGENT), worktree at "two".
- *  Branch via `checkout -b` — the `branch <name>` CLI silently ignores the
- *  name (recorded: backlog shell/git-branch-create-silently-ignored). */
+/** main at commit2, feature-x at commit1 (DIVERGENT), worktree at "two". */
 async function seedDivergentRepo(): Promise<void> {
   await seedCommittedRepo();
   const vfs = vfsOrThrow();
@@ -232,6 +230,62 @@ it('[fault: quota-perm-fail][fault: provenance-lie] checkout -b <name> <start> t
   vi.restoreAllMocks();
   expect(outcome).toEqual({ rejected: true, value: failure });
   expect(await snapshotRepo(vfs)).toEqual(before);
+});
+
+it.each([
+  ['gone/u.tmp', 'gone/u.tmp', 'gone/u'],
+  ['gone/a/u', 'gone/a', 'gone/b'],
+])(
+  '[fault: torn-state] a switch over a directory where %s is renamed meanwhile is refused',
+  async (file, from, to) => {
+    await seedCommittedRepo();
+    const vfs = vfsOrThrow();
+    await run(['checkout', '-b', 'other']);
+    await vfs.writeFile('/repo/gone', 'gone\n');
+    await run(['add', 'gone']);
+    await run(['commit', '-m', 'gone']);
+    await run(['checkout', 'main']);
+    await vfs.mkdir('/repo/gone/a', { recursive: true });
+    await vfs.writeFile(`/repo/${file}`, 'mine\n');
+    const fs = syncMirror();
+    const readdir = fs.readdirSync.bind(fs);
+    vi.spyOn(fs, 'readdirSync').mockImplementation((path) => {
+      const names = readdir(path);
+      if (path === '/repo/gone' && fs.existsSync(`/repo/${from}`))
+        fs.renameSync(`/repo/${from}`, `/repo/${to}`);
+      return names;
+    });
+    expect(await run(['checkout', 'other'])).toBe(1);
+    vi.restoreAllMocks();
+    expect(await vfs.readFileText(`/repo/${file.replace(from, to)}`)).toBe('mine\n');
+    expect(await vfs.exists(`/repo/${from}`)).toBe(false);
+  },
+);
+
+it('[fault: provenance-lie] leaving a detached HEAD: a commit of main that cannot be read is not a lost one', async () => {
+  await seedDivergentRepo();
+  const vfs = vfsOrThrow();
+  const two = await headOid(vfs);
+  for (const line of ['commit -m three', 'checkout --detach feature-x', 'commit -m mine']) {
+    const [command, ...args] = line.split(' ');
+    if (command === 'commit') {
+      await vfs.writeFile('/repo/a.txt', line);
+      await run(['add', 'a.txt']);
+    }
+    expect(await run([command as string, ...args])).toBe(0);
+  }
+  const before = await snapshotRepo(vfs);
+  const failure = new VfsError('EIO', `/repo/.git/objects/${two.slice(0, 2)}/${two.slice(2)}`);
+  failReadsOf(failure);
+  const outcome = await settlement(run(['checkout', 'main']));
+  vi.restoreAllMocks();
+  expect(outcome).toEqual({ rejected: true, value: failure });
+  expect(await snapshotRepo(vfs)).toEqual(before);
+
+  await vfs.writeFile(failure.path as string, 'garbage');
+  const damaged = await snapshotRepo(vfs);
+  expect(await run(['checkout', 'main'])).toBe(128);
+  expect(await snapshotRepo(vfs)).toEqual(damaged);
 });
 
 it('[fault: quota-perm-fail] checkout -b <name> <start> that cannot write a file leaves HEAD and creates no branch', async () => {

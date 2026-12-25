@@ -185,6 +185,7 @@ const EXECUTABLE = [
   'left.sh',
   'log.sh',
   'stay.sh',
+  'end.sh',
   'programs.sh',
   '.husky/_/pre-commit',
 ];
@@ -242,6 +243,17 @@ exec node cli.cjs "$@"
   'stay.sh': '#!/bin/sh\nexec node stay.cjs 2>stay.log\n',
   'stay.cjs':
     "setInterval(() => {}, 1000); console.log('pids ' + process.pid + ' ' + process.ppid);\n",
+  'end.sh': '#!/bin/sh\nkill -0 "$1" && kill "$1"; echo "end $?"\n',
+  // The synchronous forms: the exit, the input, the error of a sh file.
+  'sync.cjs': `const { execFileSync, spawnSync } = require('node:child_process');
+const { status, signal, stdout } = spawnSync('./log.sh', ['a b'], { input: 'in', encoding: 'utf8' });
+console.log(status, signal, stdout);
+try {
+  execFileSync('sh', ['./option.sh']);
+} catch (error) {
+  console.log(error.status, String(error.stdout));
+}
+`,
   'programs.sh': `#!/bin/sh
 set -e
 out=$(node -e 'console.log(process.argv.slice(1))' a "b c")
@@ -354,6 +366,10 @@ const LINES = [
   // `exec` of node alone (its program on stdin), of a sh line; a `#!` line's option.
   './exec-bare.sh <script',
   'printf piped | ./log.sh x "y z"; echo $?',
+  'node sync.cjs',
+  // A sh file as a job (dash's `wait` tells of its end, the terminal's bash does not), and one that signals a job.
+  './stay.sh >/dev/null & kill $!; wait $! 2>/dev/null; echo $?',
+  'sleep 60 & ./end.sh $!; wait $!; echo $?',
   './canonical.sh',
   './reach.sh',
   './option.sh',
@@ -444,13 +460,9 @@ test('pnpm sh launchers run as under dash and Node on every start route (COI Wor
     for (const line of LINES) {
       const row = oracle(line);
       if (line === 'npm run probe') {
-        // npm's script banner around the command (blank, `> probe`, blank): rifty prints the
-        // command line only (backlog/npm-client/npm-run-script-banner); excluded, nothing else.
-        const [blank, event, command, after, ...rest] = row.stdout;
-        expect([blank, event, after]).toEqual(['', '> probe', '']);
-        row.stdout = [command!, ...rest];
         // On a terminal npm also draws its progress spinner on stderr, each frame erased
-        // (`\x1b[1G\x1b[0K`); rifty's draws none (same item). Its frames excluded, nothing else.
+        // (`\x1b[1G\x1b[0K`); rifty's draws none (backlog/npm-client/npm-progress-spinner). Its
+        // frames excluded, nothing else.
         row.stderr = dropSpinner(row.stderr);
       }
       expected.push(row);

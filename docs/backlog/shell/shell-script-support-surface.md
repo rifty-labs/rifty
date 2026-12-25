@@ -14,8 +14,7 @@ code: [packages/shell/src/runner.ts, packages/shell/src/child-commands.ts, packa
 sh files run with the whole language of a `sh -c` line, on COI and no-COI hosts
 (`sh-script-files.spec.ts`, `no-coi-child-process-commands.spec.ts`, unit `script-execution.test.ts`
 against live dash). Left:
-- `trap`, `wait`, `kill` as a builtin of sh, `$$`, `$!`, `cmd &`, `/dev/tty` (next PR: `pnpm run`'s
-  own launcher).
+- `trap`, `$$`, `cmd &`, `/dev/tty` (`pnpm run`'s own launcher).
 - `sh` reading its commands from stdin (`curl … | sh`, `sh -s`): `child_process.sh.invocation`.
 - Local `npx` of a sh file (still Node, even with an import in a comment) and the Node bin loader
   (`runtime-js.bin-launcher`); a `sh` shadowed on `PATH`.

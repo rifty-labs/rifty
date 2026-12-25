@@ -35,19 +35,23 @@ export type IpcFrame =
   | { readonly kind: 'ipc:tty-resize'; readonly cols: number; readonly rows: number }
   | { readonly kind: 'ipc:disconnect' }
   /** For the receiving process, or for descendant `pid` its realm hosts. */
-  | { readonly kind: 'control:signal'; readonly signal: SignalName; readonly pid?: number }
+  /** `dying`: `pid`, this realm's process or one below it, ends of it after its descendants. */
+  | {
+      readonly kind: 'control:signal';
+      readonly signal: SignalName;
+      readonly pid?: number;
+      readonly dying?: true;
+    }
   /** The process has no listener for a signal that ends it: end it. */
   | { readonly kind: 'control:self-signal'; readonly signal: SignalName }
   /** The signals the process has a listener for, as `signalBit`s; others get the default action. */
   | { readonly kind: 'control:caught-signals'; readonly mask: number }
   | { readonly kind: 'control:self-exit'; readonly code: number }
-  | { readonly kind: 'control:peer-closing' }
+  | { readonly kind: 'control:peer-closing'; readonly reason?: string }
   | {
       readonly kind: 'control:kill-tree';
       readonly pid: number;
       readonly signal: string;
-      /** The receiving realm ends with this kill: release, never terminate (ADR-0548). */
-      readonly cascade: boolean;
     }
   | WorkerControlSealFrame
   | WorkerStdioOrderFrame
@@ -94,6 +98,13 @@ export function ttyDimension(value: number, name: 'cols' | 'rows'): number {
     throw new RangeError(`TTY ${name} must be a positive safe integer; received ${value}`);
   }
   return value;
+}
+
+export function signalMask(mask: unknown): number {
+  if (!Number.isInteger(mask) || (mask as number) < 0 || (mask as number) > 0x7fffffff) {
+    throw new RangeError('process control caught signals must be a 31-bit mask');
+  }
+  return mask as number;
 }
 
 export function controlSignal(value: unknown): string {
@@ -211,40 +222,41 @@ export function decodeIpcFrame(value: unknown): IpcFrame {
       };
     }
     case 'ipc:disconnect':
-    case 'control:peer-closing':
       fields([]);
       return { kind };
+    case 'control:peer-closing': {
+      if (!Object.prototype.hasOwnProperty.call(value, 'reason')) {
+        fields([]);
+        return { kind };
+      }
+      return { kind, reason: String(fields(['reason']).reason) };
+    }
     case 'control:signal': {
-      const relayed = Object.prototype.hasOwnProperty.call(value, 'pid');
-      const record = fields(relayed ? ['signal', 'pid'] : ['signal']);
+      const has = (name: string) => Object.prototype.hasOwnProperty.call(value, name);
+      const dying = has('dying');
+      const relayed = dying || has('pid');
+      const record = fields(['signal', ...(relayed ? ['pid'] : []), ...(dying ? ['dying'] : [])]);
       const signal = signalOf(record.signal);
-      return relayed
-        ? { kind, signal, pid: positivePid(record.pid, 'process control signal pid') }
-        : { kind, signal };
+      if (!relayed) return { kind, signal };
+      const pid = positivePid(record.pid, 'process control signal pid');
+      if (!dying) return { kind, signal, pid };
+      if (record.dying !== true) throw new TypeError('process control dying must be true');
+      return { kind, signal, pid, dying: true };
     }
     case 'control:self-signal':
       return { kind, signal: signalOf(fields(['signal']).signal) };
-    case 'control:caught-signals': {
-      const { mask } = fields(['mask']);
-      if (!Number.isInteger(mask) || (mask as number) < 0 || (mask as number) > 0x7fffffff) {
-        throw new RangeError('process control caught signals must be a 31-bit mask');
-      }
-      return { kind, mask: mask as number };
-    }
+    case 'control:caught-signals':
+      return { kind, mask: signalMask(fields(['mask']).mask) };
     case 'control:self-exit': {
       const record = fields(['code']);
       return { kind, code: controlExitCode(record.code) };
     }
     case 'control:kill-tree': {
-      const record = fields(['pid', 'signal', 'cascade']);
-      if (typeof record.cascade !== 'boolean') {
-        throw new TypeError('process control cascade must be a boolean');
-      }
+      const record = fields(['pid', 'signal']);
       return {
         kind,
         pid: positivePid(record.pid, 'process control target'),
         signal: controlSignal(record.signal),
-        cascade: record.cascade,
       };
     }
     case 'control:tty-mode': {

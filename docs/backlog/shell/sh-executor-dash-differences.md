@@ -39,6 +39,12 @@ code: [packages/shell/src/runner.ts, packages/shell/src/shell.ts, packages/shell
   redirect of fd 0–2 in force (`exec node app.js >>log 2>&1`): a child of the sh, which ends with
   it, not the sh's own process: `process.pid` is another. A redirect needs `Replaced` to carry the open descriptors into
   the Worker's `process.stdin`/`stdout`/`stderr`.
+- **Ctrl-C at a program such an `exec` runs as a child**, and at any `exec` in a `sh -c` a program
+  started (`spawn(line, { shell: true })`, a script of the original npm): the sh dies of the key,
+  whatever the program makes of it. `terminal-signals.spec.ts`, not in it as they are red:
+  `./log.sh && echo OUT` (`exec node levels.cjs direct n 2>log`) and `npm run -s become && echo OUT`
+  (`exec node levels.cjs direct n`): Linux prints `L1 got SIGINT`, `L1 exit 0`, `OUT` and ends with 0;
+  rifty prints no `OUT`, the line ends with SIGINT.
 - **spawn's errors** (`ChildCommandLookup` carries ENOENT/EACCES only): through a file
   (`./tool/.`, `./node_modules/.bin/a/`) Node gives `ENOTDIR`, rifty `ENOENT`; a link loop (`./loop`) Node `ELOOP`, rifty
   `ENOENT`; a loop on `PATH` before a match (`PATH=lp:.`) Node `ELOOP`, rifty starts the match.
@@ -65,3 +71,7 @@ code: [packages/shell/src/runner.ts, packages/shell/src/shell.ts, packages/shell
   `local`; here it is the function's, and outside one an error.
 - **`X=1 f`, or an exported `local X`, with `unset X` and `X=2` in `f`** (`sh -c`): `X` stays exported in
   dash. `unset -fv X`: dash takes the last letter, rifty `f`.
+- **A program killed by a signal** (`sh -c 'node -p "process.kill(process.pid, \'SIGKILL\')"'`): dash prints
+  `Killed`, `Terminated`, `Aborted (core dumped)`, … on its own stderr (none for SIGINT and SIGPIPE); rifty
+  prints nothing. The status is dash's, 137. Pinned: `npm error Killed` of an install script, `said` in
+  `tests/browser-unit/fixtures/npm-fallback/scripts.ts` (cases `bad`, `own-killed`).

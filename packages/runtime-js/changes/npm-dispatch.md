@@ -1,0 +1,1 @@
+- The no-COI child transport carries the npm image's mode, so an `npm` started by a program takes the same way as a typed one.

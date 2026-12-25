@@ -1,8 +1,9 @@
 import { spawnSync } from 'node:child_process';
 import { execPath } from 'node:process';
 import { NotImplementedError } from '@riftydev/io';
-import { type IpcFrame, type KernelProcessSpec, markRealmExiting } from '@riftydev/kernel';
-import { afterEach, describe, expect, it } from 'vitest';
+import { type IpcFrame, KERNEL_PROCESS_SPEC_KEY, type KernelProcessSpec } from '@riftydev/kernel';
+import { isGuestDead } from '@riftydev/kernel/internal';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   awaitDrain,
   exitNodeProcessAfterJobs,
@@ -265,6 +266,7 @@ describe('process.exit re-entry (ADR-0445)', () => {
     });
     for (const event of ['message', 'SIGUSR2', 'SIGWINCH', 'disconnect'])
       process.on(event, () => seen.push(event));
+    await tick(); // A channel is read from the program's first loop turn on, as in Node.
     await new Promise<void>((resolve) => {
       running = resolve;
       parentSends();
@@ -280,6 +282,66 @@ describe('process.exit re-entry (ADR-0445)', () => {
     await tick();
     expect(seen).toEqual([]);
     expect(frames.at(-1)).toEqual({ kind: 'control:self-exit', code: 0 });
+  });
+
+  it("a program dead of a signal still passes the terminal's size on to its children", async () => {
+    const { process, send } = processWithControl();
+    Object.defineProperty(process.stdout, 'isTTY', { value: true });
+    // Where a child on this terminal listens (`bindChildTerminal`).
+    const resized = new Promise((resolve) => process.stdout.on('resize', () => resolve('resized')));
+    Object.defineProperty(globalThis, KERNEL_PROCESS_SPEC_KEY, {
+      value: { pid: process.pid },
+      configurable: true,
+    });
+    try {
+      send({ kind: 'control:signal', signal: 'SIGINT', pid: process.pid, dying: true });
+      await vi.waitFor(() => expect(isGuestDead()).toBe(true));
+      send({ kind: 'ipc:tty-resize', cols: 119, rows: 42 });
+      await expect(Promise.race([resized, tick().then(tick)])).resolves.toBe('resized');
+    } finally {
+      for (const key of [KERNEL_PROCESS_SPEC_KEY, '__riftyGuestDeath__'])
+        Reflect.deleteProperty(globalThis, key);
+    }
+  });
+
+  it("a program dead of a signal hears no 'beforeExit' when its loop drains, as Node", async () => {
+    const { process, send } = processWithControl();
+    const heard: string[] = [];
+    process.on('beforeExit', () => heard.push('beforeExit'));
+    Object.defineProperty(globalThis, KERNEL_PROCESS_SPEC_KEY, {
+      value: { pid: process.pid },
+      configurable: true,
+    });
+    try {
+      send({ kind: 'control:signal', signal: 'SIGINT', pid: process.pid, dying: true });
+      await vi.waitFor(() => expect(isGuestDead()).toBe(true));
+      await awaitDrain();
+      expect(heard).toEqual([]);
+    } finally {
+      for (const key of [KERNEL_PROCESS_SPEC_KEY, '__riftyGuestDeath__'])
+        Reflect.deleteProperty(globalThis, key);
+    }
+  });
+
+  it("a message and a disconnect that arrived before 'exit' do not reach a listener after it began", async () => {
+    const { process, send } = processWithControl();
+    const seen: string[] = [];
+    process.on('exit', () => seen.push('exit'));
+    const ended = new Promise<void>((resolve, reject) => {
+      process.on('SIGUSR2', () => {
+        // Both wait: Node reads the channel on loop turns only, and these listeners are new.
+        for (const event of ['message', 'disconnect']) process.on(event, () => seen.push(event));
+        expect(exitNodeProcessAfterJobs(process))
+          .rejects.toEqual(exitSignal(0))
+          .then(resolve, reject);
+      });
+    });
+    send({ kind: 'ipc:message', payload: 1 });
+    send({ kind: 'ipc:disconnect' });
+    send({ kind: 'control:signal', signal: 'SIGUSR2' });
+    await ended;
+    for (let i = 0; i < 3; i++) await tick();
+    expect(seen).toEqual(['exit']);
   });
 
   it("waits again for a rejection a job's rejection handler leaves", async () => {
@@ -375,48 +437,13 @@ describe('process.exit re-entry (ADR-0445)', () => {
 // ADR-0445 fault row (observable-order): Node dies inside its fatal handler, so a
 // no-listener rejection's status 1 is final at once — a later task's exit(0)
 // (reviewer probe: `setTimeout(() => process.exit(0), 1)`) never overrides it.
-// ADR-0548 Correction 2026-12-09: Workers ended while the realm's process exits go with the realm.
-describe('realm exit mark (ADR-0548)', () => {
-  // Realm-wide (every kernel copy of the realm reads it): the kernel's own key.
-  const realmExiting = (): boolean | undefined =>
-    (
-      (globalThis as Record<string, unknown>).__riftyRealmExit__ as
-        | { exiting(): boolean }
-        | undefined
-    )?.exiting();
-  afterEach(() => markRealmExiting(false));
+describe('exit() from a dispatched error', () => {
   const park = (): never => {
     throw new Error('parked');
   };
 
-  it("is set for the 'exit' listeners and called off when one throws", () => {
-    const { process } = processWithControl(park);
-    const seen: unknown[] = [];
-    process.once('exit', () => {
-      seen.push(realmExiting());
-      throw new Error('called off');
-    });
-
-    expect(() => process.exit(3)).toThrow('called off');
-    expect(seen).toEqual([true]);
-    expect(realmExiting()).toBe(false);
-    expect(() => process.exit(3)).toThrow();
-    expect(realmExiting()).toBe(true);
-  });
-
-  it('is never set by a process its realm outlives (no awaitTermination)', () => {
-    markRealmExiting(false);
-    const { process } = processWithControl();
-    const seen: unknown[] = [];
-    process.once('exit', () => seen.push(realmExiting()));
-
-    expect(() => process.exit(3)).toThrow(exitSignal(3));
-    expect(seen).toEqual([false]);
-  });
-
   for (const mode of ['exit', 'reallyExit', 'cancel-only'] as const) {
-    it(`canceled realm report followed by ${mode} keeps realm exiting state consistent`, async () => {
-      markRealmExiting(false);
+    it(`a canceled realm report followed by ${mode} ends the process only by that exit`, async () => {
       let seals = 0;
       const { process, frames, flush } = processWithControl(park, () => {
         seals++;
@@ -425,18 +452,8 @@ describe('realm exit mark (ADR-0548)', () => {
       installUnhandledErrorTrap(
         realm as unknown as Parameters<typeof installUnhandledErrorTrap>[0],
       );
-      let calledOff = 0;
       realm.addEventListener('error', (event) => {
         event.preventDefault();
-        // Track whether realm shutdown is ever temporarily called off after the report begins.
-        expect(realmExiting()).toBe(true);
-        (
-          (globalThis as Record<string, unknown>).__riftyRealmExit__ as {
-            defer(end: () => void): void;
-          }
-        ).defer(() => {
-          calledOff++;
-        });
       });
       const queued =
         mode === 'cancel-only'
@@ -454,16 +471,12 @@ describe('realm exit mark (ADR-0548)', () => {
         await flush();
         expect(seals).toBe(0);
         expect(frames).toEqual([]);
-        expect(calledOff).toBe(1);
-        expect(realmExiting()).toBe(false);
       } else {
         await expect(queued).rejects.toThrow('parked');
         await Promise.resolve();
         await flush();
         expect(seals).toBe(1);
         expect(frames).toEqual([{ kind: 'control:self-exit', code: 3 }]);
-        expect(calledOff).toBe(0);
-        expect(realmExiting()).toBe(true);
       }
     });
   }
@@ -479,7 +492,6 @@ describe('realm exit mark (ADR-0548)', () => {
       'uncanceled-after-exit',
     ] as const) {
       it(`same-dispatch ${method} with ${ordering} settles against final cancellation`, async () => {
-        markRealmExiting(false);
         let seals = 0;
         const noOpPark = (() => {}) as unknown as () => never;
         const { process, frames, flush } = processWithControl(noOpPark, () => {
@@ -493,16 +505,7 @@ describe('realm exit mark (ADR-0548)', () => {
           if (method === 'exit') process.exit(code);
           else Reflect.apply(Reflect.get(process, 'reallyExit'), process, [code]);
         };
-        let calledOff = 0;
         realm.addEventListener('error', (event) => {
-          expect(realmExiting()).toBe(true);
-          (
-            (globalThis as Record<string, unknown>).__riftyRealmExit__ as {
-              defer(end: () => void): void;
-            }
-          ).defer(() => {
-            calledOff++;
-          });
           if (ordering === 'cancel-before-exit') {
             event.preventDefault();
             expect(() => invoke(3)).toThrow(exitSignal(3));
@@ -542,8 +545,6 @@ describe('realm exit mark (ADR-0548)', () => {
         await Promise.resolve();
         await Promise.resolve();
         await flush();
-        expect(calledOff).toBe(0);
-        expect(realmExiting()).toBe(true);
         if (ordering === 'uncanceled-after-exit') {
           expect(seals).toBe(0);
           expect(frames).toEqual([]);

@@ -118,7 +118,7 @@ describe('Shell — builtins', () => {
     const sh = new Shell();
     for (const [line, name] of [
       ['A=1 trap - EXIT', 'trap'],
-      ['echo first; wait && echo yes || echo no', 'wait'],
+      ['echo first; times && echo yes || echo no', 'times'],
       ['echo x > out.txt && f() { times; }', 'times'],
       ['"trap" 3>f', 'trap'],
       ['for i in 1; do command -- type f; done', 'type'],
@@ -307,19 +307,21 @@ describe('Shell — background jobs', () => {
     );
     const chunks: string[] = [];
 
-    const run = await sh.run('slow &', {
-      onChunk: (chunk) => chunks.push(chunk),
-    });
+    const terminalInput = { raw: false, setRaw: () => {} };
+    const options = { terminalInput, onChunk: (chunk: string) => chunks.push(chunk) };
+    const run = await sh.run('slow &', options);
 
     expect(run.exitCode).toBe(0);
-    expect(run.stdout).toBe('[1] Running slow\n');
-    expect((await sh.run('jobs')).stdout).toBe('[1] Running slow\n');
+    expect(run.stderr).toMatch(/^\[1\] \d+\n$/u);
+    expect((await sh.run('jobs')).stdout).toBe('[1]+  Running                    slow &\n');
 
     finish();
     await new Promise((resolve) => setTimeout(resolve, 0));
 
-    expect(chunks.join('')).toContain('[1] Done slow\n');
-    expect((await sh.run('jobs')).stdout).toBe('[1] Done slow\n');
+    // Told of before the next prompt, then off the list.
+    await sh.run('', options);
+    expect(chunks.at(-1)).toBe('[1]+  Done                       slow\n');
+    expect((await sh.run('jobs')).stdout).toBe('');
   });
 
   it('runs background commands in a cloned shell so cd does not mutate parent cwd', async () => {
@@ -349,8 +351,8 @@ describe('Shell — background jobs', () => {
     const run = await sh.run('echo a ; slow &');
 
     expect(run.exitCode).toBe(0);
-    expect(run.stdout).toBe('a\n[1] Running slow\n');
-    expect((await sh.run('jobs')).stdout).toBe('[1] Running slow\n');
+    expect(run.stdout).toBe('a\n');
+    expect((await sh.run('jobs')).stdout).toBe('[1]+  Running                    slow &\n');
     finish();
   });
 
@@ -361,32 +363,16 @@ describe('Shell — background jobs', () => {
       started = true;
       return 0;
     });
-    const chunks: string[] = [];
-    const ended = deferred();
+    const run = await sh.run('false && slow & wait $!');
 
-    const run = await sh.run('false && slow &', {
-      onChunk: (chunk) => {
-        chunks.push(chunk);
-        if (chunk.includes('Exit')) ended.resolve();
-      },
-    });
-    await ended.promise;
-
-    expect(run.exitCode).toBe(0);
+    expect(run.exitCode).toBe(1);
     expect(started).toBe(false);
-    expect(chunks.join('')).toBe('[1] Running false && slow\n[1] Exit 1 false && slow\n');
   });
 
   it('backgrounds a pipeline with its redirects', async () => {
     const sh = new Shell();
-    const ended = deferred();
     await sh.run('echo b > in; echo a >> in');
-    await sh.run('cat < in | cat - in > out &', {
-      onChunk: (chunk) => {
-        if (chunk.includes('Done')) ended.resolve();
-      },
-    });
-    await ended.promise;
+    await sh.run('cat < in | cat - in > out & wait');
     expect((await sh.run('cat out')).stdout).toBe('b\na\nb\na\n');
   });
 

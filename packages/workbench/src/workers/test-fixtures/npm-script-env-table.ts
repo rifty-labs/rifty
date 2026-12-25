@@ -57,12 +57,12 @@ export const NPM_SCRIPT_ENV: NpmScriptEnvTable = {
 };
 
 /**
- * Declared (`backlog/shell/shell-state-environment-profile.md` item 5, npm-run overlays): an empty
- * PATH leaves npm its prefix alone, so its own `sh` spawn fails; the built-in npm runs the line.
+ * Declared (`backlog/shell/shell-state-environment-profile.md` item 5): an empty PATH leaves npm
+ * its prefix alone, so npm's own `sh` spawn fails; the built-in npm's sh is not a file on PATH.
  */
 export const NPM_SCRIPT_ENV_RIFTY: NpmScriptEnvTable = {
   ...NPM_SCRIPT_ENV,
-  PATH: { ...NPM_SCRIPT_ENV.PATH, empty: '' },
+  PATH: { ...NPM_SCRIPT_ENV.PATH, empty: '<npm .bin prefix>:' },
 };
 
 /** A script's output as a table cell, the baseline and account home named. */

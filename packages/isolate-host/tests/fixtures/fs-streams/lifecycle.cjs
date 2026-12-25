@@ -18,9 +18,9 @@ const e2s = (e) =>
     : 'none';
 process.on('uncaughtException', (e) => L.push(`uncaught ${e2s(e)}`));
 /**
- * Resolves when nothing is left to run: Node's 'beforeExit'. The guest emits none
- * (`runtime-js/process-before-exit-event`): so many turns of its loop there (third argument), each fs
- * request being two of them.
+ * Resolves when nothing is left to run: Node's 'beforeExit'; in the guest so many turns of its loop
+ * (third argument), each fs request being two of them: its 'beforeExit' gives the same rows several
+ * times slower, each being a few turns of the host's timer (2026-12-23, 195 of 195).
  */
 const turns = Number(process.argv[4] ?? 0);
 const drained = () =>

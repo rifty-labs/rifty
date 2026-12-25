@@ -1,5 +1,6 @@
-import { IncomingMessage } from '@riftydev/net';
+import type { IncomingMessage } from '@riftydev/net';
 import { describe, expect, it } from 'vitest';
+import { exchange } from '../../../packages/net/src/http/exchange.fixture.ts';
 
 /**
  * Isolates the express body-parser failure: does `IncomingMessage` actually
@@ -28,7 +29,7 @@ describe('IncomingMessage — POST body streaming', () => {
   }
 
   it('emits the JSON body via data/end (listeners attached synchronously)', async () => {
-    const req = new IncomingMessage(
+    const { req } = exchange(
       new Request('http://x/echo', {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'content-length': '7' },
@@ -39,7 +40,7 @@ describe('IncomingMessage — POST body streaming', () => {
   });
 
   it('still delivers when listeners attach on a later microtask (body-parser timing)', async () => {
-    const req = new IncomingMessage(
+    const { req } = exchange(
       new Request('http://x/echo', {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'content-length': '7' },

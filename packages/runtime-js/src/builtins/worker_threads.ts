@@ -17,6 +17,7 @@ import {
   retireEventEmitterListeners,
 } from '@riftydev/io';
 import { asyncContext, runInFrame } from '@riftydev/io/internal';
+import { assertGuestAlive } from '@riftydev/kernel/internal';
 import { dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import {
   assertCloneable,
@@ -120,6 +121,7 @@ export class Worker extends EventEmitter {
 
   constructor(script: WorkerScript, opts: WorkerOptions = {}) {
     super();
+    assertGuestAlive();
     this.ownerProcess = (globalThis as { process?: unknown }).process;
     this.ownerBootstrap = readActiveNodeProcessBootstrap();
     const entry = parseWorkerEntry(script, getProcessCwd(), opts.eval);
@@ -161,10 +163,9 @@ export class Worker extends EventEmitter {
     }
     // ADR-0446: held from here (after every synchronous validation) to the end.
     this.references = attachWorkerReferences(this);
-    // TODO(backlog: runtime-js/worker-threads-prompt-start-atomics-wait):
-    // synchronous allocation cannot close prompt-start while entry loading
-    // still needs parent-serviced remote FS.
-    deferTask(() => this.start(), this.ownerProcess);
+    // In this call: the creator may wait for the thread in `Atomics.wait` next (ADR-0647).
+    if (this.kernelThread !== null && this.entry.kind !== 'data-url') this.start();
+    else deferTask(() => this.start(), this.ownerProcess);
   }
 
   get stdout(): Readable {
@@ -218,7 +219,7 @@ export class Worker extends EventEmitter {
           process: this.processContext,
         },
         {
-          online: () => this.emitToOwner('online'),
+          online: () => deferTask(() => this.emitToOwner('online'), this.ownerProcess),
           message: (msg) => this.emitWorkerMessage(msg),
           error: (wire) => this.threadFailed(wire),
           // Own microtask: the kernel's emit collects a listener throw and
@@ -229,7 +230,7 @@ export class Worker extends EventEmitter {
         },
       );
     } catch (err) {
-      this.fail(err);
+      deferTask(() => this.fail(err), this.ownerProcess);
     }
   }
 
@@ -318,6 +319,7 @@ export class Worker extends EventEmitter {
    * exiting (#754). No running thread: 'exit' now. Names this adds are symbol-keyed, as Node's.
    */
   terminate(callback?: unknown): Promise<number | undefined> {
+    assertGuestAlive();
     this.ref();
     if (typeof callback === 'function') {
       const process = publicNodeProcess() as { emitWarning(...args: string[]): void };

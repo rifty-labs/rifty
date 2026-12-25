@@ -26,6 +26,7 @@ function esbuildApplied(installPath = 'node_modules/esbuild') {
       version: '0.28.0',
       resolved: RESOLVED,
       integrity: SRI,
+      installPath: `${installPath}-wasm`,
     },
   });
 }
@@ -117,6 +118,7 @@ describe('shadow substitution planner contract', () => {
         version: '0.28.0',
         resolved: RESOLVED,
         integrity: SRI,
+        installPath: 'node_modules/esbuild-wasm',
       },
     };
     const applied = attestBuiltinShadowSubstitution(input);
@@ -139,6 +141,7 @@ describe('shadow substitution planner contract', () => {
         version: '1.32.0',
         resolved: 'https://registry.invalid/lightningcss-wasm.tgz',
         integrity: SRI,
+        installPath: 'node_modules/lightningcss-wasm',
       },
     });
     const plan = planAppliedShadowSubstitutions([applied]);
@@ -218,6 +221,7 @@ describe('shadow substitution planner contract', () => {
           version: string;
           resolved: string;
           integrity: string;
+          installPath: string;
         },
       }),
     ).toThrow(/accessors/);

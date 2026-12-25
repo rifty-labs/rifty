@@ -6,7 +6,7 @@ import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
 import { VfsError, guardVfsMutations } from '@riftydev/vfs/internal';
 import { enc, readPath, resolve, strerror } from './commands/_shared.ts';
 import type { Program, Redirect, Word } from './script-tree.ts';
-import type { StdinReader, Writer } from './types.ts';
+import type { CommandContext, StdinReader, Writer } from './types.ts';
 
 export interface Fd {
   readonly reader?: StdinReader;
@@ -322,12 +322,7 @@ export function openDiagnostic(
 /** The run's own descriptors: its input and the display. */
 export function rootFds(
   display: Display,
-  run: {
-    readonly stdin?: StdinReader;
-    readonly terminalInput?: unknown;
-    readonly isTTY?: boolean;
-    readonly stderrIsTTY?: boolean;
-  },
+  run: Pick<CommandContext, 'stdin' | 'terminalInput' | 'isTTY' | 'stderrIsTTY'>,
 ): Fds {
   const onTerminal = run.isTTY === true;
   const reads = run.terminalInput !== undefined;

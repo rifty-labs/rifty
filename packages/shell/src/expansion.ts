@@ -342,6 +342,7 @@ export class Expansion {
     const [, place] = (this.bash && PLACE.exec(name)) || [];
     if (place) return this.host.place(place, from);
     if (name === '?') return String(state.status);
+    if (name === '!') return state.jobs.last?.toString();
     if (name === '#') return String(state.params.length);
     if (/^0+$/u.test(name)) return this.host.name;
     if (/^\d+$/u.test(name)) return state.params[Number(name) - 1];
@@ -351,7 +352,7 @@ export class Expansion {
 
   /** `set -u`: the line ends; an interactive shell goes on. */
   private unset(name: string, from: Reading, plain = false): never {
-    const positional = plain && this.bash && /^\d/u.test(name) ? '$' : '';
+    const positional = plain && this.bash && /^[\d!]/u.test(name) ? '$' : '';
     const why = this.bash ? 'unbound variable' : 'parameter not set';
     return this.host.fail(`${positional}${name}: ${why}`, this.unsetStatus(from.state), from);
   }
