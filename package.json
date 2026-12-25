@@ -111,6 +111,8 @@
     "check:node-cli-info-drift": "node tools/publishing/generate-node-cli-info.mjs --check",
     "check:node-builtin-exports-drift": "node tools/publishing/generate-node-builtin-exports.mjs --check",
     "check:node-readline-drift": "node tools/publishing/generate-node-readline.mjs --check",
+    "node-http:generate": "node tools/publishing/generate-node-http.mjs --write",
+    "check:node-http-drift": "node tools/publishing/generate-node-http.mjs --check",
     "ada-wasm:generate": "node tools/publishing/generate-ada-wasm.mjs --write",
     "ada-wasm:rebuild": "node tools/publishing/generate-ada-wasm.mjs --rebuild",
     "check:ada-wasm-drift": "node tools/publishing/generate-ada-wasm.mjs --check",

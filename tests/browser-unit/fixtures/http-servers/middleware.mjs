@@ -1,6 +1,7 @@
 /** Middleware that wraps the response: `writeHead` hooks, `res._implicitHeader()`, its own `res.body`. */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
+import { Readable } from 'node:stream';
 import { gunzipSync } from 'node:zlib';
 import Eleventy from '@11ty/eleventy-dev-server';
 import compression from 'compression';
@@ -40,10 +41,16 @@ app.get('/stream', (_req, res) => {
   res.write('a');
   setTimeout(() => res.end('b'), 10);
 });
+// As Next's `pipeToNodeResponse`: the head goes first, through `compression`.
+app.get('/piped', (_req, res) => {
+  res.setHeader('content-type', 'text/plain');
+  res.flushHeaders();
+  Readable.from(['pi', 'ped']).pipe(res);
+});
 await new Promise((resolve) => {
   const server = app.listen(4321, async function () {
     console.log(`this ${this === server}`);
-    for (const path of ['/visits', '/visits', '/stream']) await get(4321, path);
+    for (const path of ['/visits', '/visits', '/stream', '/piped']) await get(4321, path);
     server.close(resolve);
   });
 });
