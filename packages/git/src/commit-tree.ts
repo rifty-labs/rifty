@@ -4,6 +4,7 @@ import { joinPath } from '@riftydev/vfs/internal';
 import git, { type TreeEntry } from 'isomorphic-git';
 import { GitIndexManager } from 'isomorphic-git/managers';
 import { FileSystem } from 'isomorphic-git/models';
+import { configBoolean } from './config-text.ts';
 import {
   BrokenBranchError,
   NoCommitCheckedOutError,
@@ -13,9 +14,10 @@ import {
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { countLines, isBinary } from './line-count.ts';
+import { getSwitch, gitdirOf } from './repo-config.ts';
 import { shallowCommits } from './shallow.ts';
-import { gitdirOf, parentsOf } from './switch-tree.ts';
 import type { GitIdentity } from './types.ts';
+import { parentsOf } from './worktree-entry.ts';
 
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 
@@ -176,10 +178,8 @@ export async function nextCommit(
   if (before) assertWholeIndex(before);
   const { fs: apart, held } = holding(fs, file);
   const reader = new FileSystem(fs);
-  const setting = async (path: string): Promise<string> =>
-    String(await git.getConfig({ ...repo, path }));
-  const modesCount = (await setting('core.filemode')) !== 'false';
-  const autocrlf = await setting('core.autocrlf');
+  const modesCount = configBoolean((await getSwitch(fs, dir, 'core.filemode')) ?? 'true') !== false;
+  const autocrlf = await getSwitch(fs, dir, 'core.autocrlf');
   const staged = new Map<string, Leaf>();
   const indexed = { fs: new FileSystem(apart), gitdir, cache: {}, allowUnmerged: true };
   await GitIndexManager.acquire(indexed, async (index) => {

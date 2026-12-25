@@ -28,7 +28,8 @@ code: [packages/shell/src/commands/_git-status.ts]
 - An upstream git itself does not write, a short `branch.x.merge` (`dev`): rifty says gone. A local upstream
   `up` beside `refs/remotes/up/HEAD`: git `up`, rifty `heads/up` (`git branch -vv` is right there).
 - `fetch = ^refs/heads/x` beside an exact `+refs/heads/x:…`: git names no upstream, rifty does.
-- `status a/`, `a` a file: git nothing, rifty ` M a`. `status u/ u/x`: git `u/`, rifty `u/x`.
+- `status u/ u/x`: git `u/`, rifty `u/x`, and what else is in `u`. `status new/x/`, `new/x` an untracked file: git warns `could not
+  open directory 'new/x/': Not a directory`, rifty is silent.
 - A repository git has just staged (`git add sub`): git `A  sub`, rifty nothing.
 - A merge or rebase git has begun is not named in the long text.
 - Names past U+FFFF sort before U+E000–U+FFFF: rifty compares UTF-16 units, git bytes.

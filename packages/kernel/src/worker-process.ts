@@ -6,7 +6,7 @@
 
 import type { Readable, SignalName, Writable } from '@riftydev/io';
 import { retireEventEmitterListeners } from '@riftydev/io';
-import { bindFrame } from '@riftydev/io/internal';
+import { bindFrame, runTurn } from '@riftydev/io/internal';
 import { createChildOutput, showOutput } from './child-output.ts';
 import { EventEmitter } from './internal/event-emitter.ts';
 import { type IpcFrame, decodeIpcFrame, ttyDimension } from './process-control-frame.ts';
@@ -638,7 +638,7 @@ export function startWorkerProcess(
       }
       if (outcome.kind === 'signal') {
         this.exitCode = null;
-        attempt(() => this.emit('exit', null, outcome.signal));
+        attempt(() => runTurn(() => this.emit('exit', null, outcome.signal)));
         this._retireAndScheduleTerminalClose(
           null,
           outcome.signal,
@@ -649,7 +649,7 @@ export function startWorkerProcess(
       }
       this.exitCode = outcome.code;
       this.signalCode = null;
-      attempt(() => this.emit('exit', outcome.code, null));
+      attempt(() => runTurn(() => this.emit('exit', outcome.code, null)));
       this._retireAndScheduleTerminalClose(
         outcome.code,
         null,
@@ -682,7 +682,7 @@ export function startWorkerProcess(
       queueMicrotask(() => {
         queueMicrotask(() => {
           try {
-            this.emit('close', code, signal);
+            runTurn(() => this.emit('close', code, signal));
           } catch (error) {
             errors.push(error);
           } finally {

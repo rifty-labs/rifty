@@ -38,6 +38,13 @@
  *   SUCCESSFULLY — failure-settles and timed-out (watchdog-released) ops never
  *   advance it, so an unclean drain never mints `persisted === total`. One
  *   snapshot per settle: an op, or a whole replica batch.
+ * - Replica batches are spaced (ADR-0643): an idle drain admits the ready ops
+ *   on main's microtask, unless a batch was admitted less than
+ *   {@link REPLICA_GATHER_MS} ago — then when that much has passed since it;
+ *   at once when they reach {@link REPLICA_GATHER_MAX_OPS} ops or
+ *   {@link REPLICA_GATHER_MAX_BYTES} capture bytes, and at once on every
+ *   barrier (reporting, settled, `afterMutations`) for the ops before it. A
+ *   commit in flight still holds the next batch until it settles.
  */
 
 import { dirnameNormalized } from './path.ts';
@@ -65,11 +72,12 @@ interface WatermarkProgressObserver {
 }
 
 export interface DrainSchedulerHooks {
-  /** Active op crossed the report bound — record its ledger failure. */
-  onReportTimeout(operation: PersistOperation): void;
-  /** Queued op is transitively fenced behind a timed-out op, or capacity-starved
-   * while a timed-out holder wedges a full lane window — record + release. */
-  onBlockedBehindTimeout(operation: PersistOperation, blocker: PersistOperation): void;
+  /** Replica batches: file bytes the next capture copies for `path` (0 for none). */
+  bytesOf?(path: string): number;
+  /** Record its ledger failure: an active op crossed the report bound, or a queued
+   * one is transitively fenced behind a timed-out op, or capacity-starved while a
+   * timed-out holder wedges a full lane window (then released). */
+  onTimeout(operation: PersistOperation, error: Error): void;
 }
 
 /** Reporting bound for one ACTIVE OPFS side effect. Starts at lane admission
@@ -77,6 +85,32 @@ export interface DrainSchedulerHooks {
  * reporting is released on timeout so durability callers fail loudly instead
  * of hanging; the operation itself keeps its lane and fences. */
 export const PERSIST_OPERATION_REPORT_TIMEOUT_MS = 30_000;
+
+/** Replica: the least time between two batch admissions, barriers and caps aside (ADR-0643). */
+const REPLICA_GATHER_MS = 100;
+/** Replica: a gather of this many ops is admitted at once (ADR-0643). */
+const REPLICA_GATHER_MAX_OPS = 4096;
+/** Replica: a gather whose capture copies this many file bytes is admitted at once (ADR-0643). */
+const REPLICA_GATHER_MAX_BYTES = 16 * 1024 * 1024;
+
+/** The clock a replica drain reads and arms: its gather deadline and batch watchdog (ADR-0643). */
+export interface DrainTimers {
+  readonly now: () => number;
+  readonly setTimeout: (run: () => void, ms: number) => ReturnType<typeof setTimeout>;
+  readonly clearTimeout: (id: ReturnType<typeof setTimeout>) => void;
+}
+
+/**
+ * The realm's own clock, taken when this module loads — before any runtime installs Node's, in
+ * whichever order it later opens storage (ADR-0643): a guest's timers hold its event loop open, die
+ * with its invocation scope (no-COI) and drop callbacks once its process exits (runtime Worker); a
+ * guest may replace `performance` (fake timers).
+ */
+const REALM_TIMERS: DrainTimers = {
+  now: performance.now.bind(performance),
+  setTimeout: globalThis.setTimeout.bind(globalThis),
+  clearTimeout: globalThis.clearTimeout.bind(globalThis),
+};
 
 /** Measured saturation of the per-origin OPFS backend (ADR-0358 Context). */
 const MAX_ACTIVE_PERSIST_LANES = 16;
@@ -229,7 +263,8 @@ export class OpfsDrainScheduler {
    * make depending on `last` sufficient — transitivity covers the rest. */
   private readonly registry = new Map<string, ScheduledOp>();
   /** Last PENDING op registered on an IMMEDIATE child path of each dir (root
-   * excluded — '/' can never be re-created). Feeds the create-chain fence. */
+   * excluded — '/' can never be re-created). Feeds the create-chain fence
+   * (lanes) and a replica read's direct-child check (batch). */
   private readonly lastChildIn = new Map<string, ScheduledOp>();
   /** Ready (all deps settled), awaiting a lane — FIFO admission. */
   private readonly ready: ScheduledOp[] = [];
@@ -241,6 +276,15 @@ export class OpfsDrainScheduler {
   private readonly progressObservers = new Set<WatermarkProgressObserver>();
   private readonly hooks: DrainSchedulerHooks;
   private batchScheduled = false;
+  /** Replica: armed while the drain is idle with ready ops not yet due; fires when they are. */
+  private gatherTimer: { clear(): void; readonly at: number } | null = null;
+  /** Replica: when the latest batch was admitted. */
+  private lastAdmission = Number.NEGATIVE_INFINITY;
+  /** Replica gather: capture bytes per ready path, and their sum. */
+  private readonly gatherBytes = new Map<string, number>();
+  private gatherTotal = 0;
+  /** Replica: the latest barrier's watermark — ready ops at or below it are due now. */
+  private dueThrough = 0;
   private holds = 0;
   /** A barrier waits for ops up to here: they are not held. */
   private askedUpTo = 0;
@@ -250,6 +294,8 @@ export class OpfsDrainScheduler {
     hooks: DrainSchedulerHooks,
     readonly reportTimeoutMs = PERSIST_OPERATION_REPORT_TIMEOUT_MS,
     private readonly batch?: (operations: readonly PersistOperation[]) => Promise<void>,
+    /** Replica timers: the realm's; a supplied clock only in tests (the OS boundary). */
+    private readonly timers: DrainTimers = REALM_TIMERS,
   ) {
     this.hooks = hooks;
   }
@@ -294,10 +340,25 @@ export class OpfsDrainScheduler {
     resetReporting(op);
     this.pending.set(operation.sequence, op);
     if (this.batch) {
-      for (const path of operation.paths) this.registry.set(path, op);
+      for (const path of operation.paths) {
+        this.registry.set(path, op);
+        const parent = dirnameNormalized(path);
+        if (parent !== '/') this.lastChildIn.set(parent, op); // replica reads (hasPendingFor)
+      }
       this.ready.push(op);
+      for (const path of operation.paths) this.countGathered(path);
+      const root = operation.paths[0]; // a rename's source, an rm's path
+      if ((operation.op === 'rename' || operation.op === 'rm') && root !== undefined) {
+        // Moved or removed with its subtree: what it held counts at its size now.
+        const under = root === '/' ? '/' : `${root}/`;
+        for (const held of this.gatherBytes.keys())
+          if (held.startsWith(under)) this.countGathered(held);
+      }
       this.reportCapacityStarved();
-      if (!this.batchScheduled && this.activeCount === 0) {
+      if (this.activeCount > 0) return;
+      // Never admitted inside the caller's mutation: due ops wait for main's microtask.
+      if (this.gatherWait() > 0) this.armGather();
+      else if (!this.batchScheduled) {
         this.batchScheduled = true;
         queueMicrotask(() => {
           this.batchScheduled = false;
@@ -360,9 +421,20 @@ export class OpfsDrainScheduler {
     if (this.holds > 0) this.admit();
   }
 
+  /** Replica reads: an op is pending at `path`, an ancestor, or (`children`) a direct child —
+   * a directory's listing and mtime; a grandchild changes neither. */
+  hasPendingFor(path: string, children: boolean): boolean {
+    if (this.hasPendingAtOrAbove(path)) return true;
+    if (!children) return false;
+    if (path !== '/') return this.lastChildIn.has(path);
+    for (const key of this.registry.keys()) if (dirnameNormalized(key) === '/') return true;
+    return false;
+  }
+
   /** Bounded reporting barrier over every op enqueued so far — the flush()
    * contract (never rejects; timed-out lanes release reporting only). */
   reportingBarrier(): Promise<void> {
+    this.hurry();
     this.ask();
     const barriers: Promise<void>[] = [];
     for (const op of this.pending.values()) barriers.push(op.reporting);
@@ -387,6 +459,7 @@ export class OpfsDrainScheduler {
    * fence): resolves only when each has settled at the OPFS surface —
    * cap-queued and past-report-timeout ops included. Never rejects. */
   settledBarrier(): Promise<void> {
+    this.hurry();
     this.ask();
     const barriers: ScheduledOp['settled'][] = [];
     for (const op of this.pending.values()) barriers.push(op.settled);
@@ -397,6 +470,7 @@ export class OpfsDrainScheduler {
   async afterMutations(apply: () => void): Promise<void> {
     const before = this.sequence;
     apply();
+    this.hurry();
     this.ask();
     const admitted = [...this.pending.values()].filter((op) => op.operation.sequence > before);
     const results = await Promise.all(admitted.map((op) => op.settled));
@@ -431,9 +505,56 @@ export class OpfsDrainScheduler {
     return deps;
   }
 
+  /** Replica barrier: every op enqueued so far is due — admitted now, or when the commit in flight settles. */
+  private hurry(): void {
+    if (!this.batch) return;
+    this.dueThrough = this.sequence;
+    if (this.activeCount === 0) this.admitBatch();
+  }
+
+  /** Replica: ms until the gathered ops are due; ≤ 0 = due now. */
+  private gatherWait(): number {
+    const first = this.ready[0];
+    if (!first) return Number.POSITIVE_INFINITY;
+    if (first.operation.sequence <= this.dueThrough) return 0;
+    if (this.ready.length >= REPLICA_GATHER_MAX_OPS) return 0;
+    if (this.gatherTotal >= REPLICA_GATHER_MAX_BYTES) return 0;
+    return this.lastAdmission + REPLICA_GATHER_MS - this.timers.now();
+  }
+
+  /** Replica: a gathered path's capture bytes, each path once at its current size. */
+  private countGathered(path: string): void {
+    const bytes = this.hooks.bytesOf?.(path) ?? 0;
+    this.gatherTotal += bytes - (this.gatherBytes.get(path) ?? 0);
+    this.gatherBytes.set(path, bytes);
+  }
+
+  /** Arms the gather timer for when the ready ops are due, unless one armed fires no later. */
+  private armGather(): void {
+    const wait = Math.max(0, this.gatherWait());
+    const at = this.timers.now() + wait;
+    if (this.gatherTimer && this.gatherTimer.at <= at) return;
+    this.gatherTimer?.clear();
+    const timer = this.armRealmTimer(() => {
+      this.gatherTimer = null;
+      // A timer may fire early (a truncated fractional delay): it waits out the rest.
+      if (this.ready.length > 0 && this.gatherWait() > 0) this.armGather();
+      else this.admitBatch();
+    }, wait);
+    this.gatherTimer = { clear: timer.clear, at };
+  }
+
+  private armRealmTimer(run: () => void, ms: number): { clear(): void } {
+    const id = this.timers.setTimeout(run, ms);
+    return { clear: () => this.timers.clearTimeout(id) };
+  }
+
   private admit(): void {
     if (this.batch) {
-      this.admitBatch();
+      // A settle: due ops go now (main's behavior), the rest wait out the spacing.
+      if (this.ready.length === 0) return;
+      if (this.gatherWait() <= 0) this.admitBatch();
+      else this.armGather();
       return;
     }
     while (this.activeCount < MAX_ACTIVE_PERSIST_LANES) {
@@ -453,6 +574,11 @@ export class OpfsDrainScheduler {
     if (this.holds > 0 && next.operation.sequence > this.askedUpTo) return;
     const batch = this.batch;
     if (!batch) throw new Error('Missing OPFS batch executor');
+    this.gatherTimer?.clear();
+    this.gatherTimer = null;
+    this.gatherBytes.clear();
+    this.gatherTotal = 0;
+    this.lastAdmission = this.timers.now();
     const ops = this.ready.splice(0);
     this.activeCount = ops.length;
     for (const op of ops) {
@@ -460,11 +586,11 @@ export class OpfsDrainScheduler {
       op.blockedBehind = null;
       if (op.reportingSettled) resetReporting(op);
     }
-    const timer = armTimer(() => {
+    const timer = this.armRealmTimer(() => {
       for (const op of ops) {
         op.timedOut = true;
         this.timedOutHolders.add(op);
-        this.hooks.onReportTimeout(op.operation);
+        this.reportTimedOut(op.operation);
         op.settleReporting();
       }
       this.reportCapacityStarved();
@@ -496,7 +622,7 @@ export class OpfsDrainScheduler {
     const timer = armTimer(() => {
       op.timedOut = true;
       this.timedOutHolders.add(op);
-      this.hooks.onReportTimeout(op.operation);
+      this.reportTimedOut(op.operation);
       op.settleReporting();
       this.reportBlockedDependents(op);
       this.reportCapacityStarved();
@@ -601,9 +727,15 @@ export class OpfsDrainScheduler {
     }
   }
 
+  private reportTimedOut(operation: PersistOperation): void {
+    const message = `OPFS ${operation.op} did not settle within ${this.reportTimeoutMs}ms`;
+    this.hooks.onTimeout(operation, new Error(message));
+  }
+
   private reportBlocked(op: ScheduledOp, blocker: PersistOperation): void {
     op.blockedBehind = blocker;
-    this.hooks.onBlockedBehindTimeout(op.operation, blocker);
+    const message = `OPFS ${op.operation.op} blocked behind timed out ${blocker.op} ${blocker.paths[0] ?? '/'}`;
+    this.hooks.onTimeout(op.operation, new Error(message));
     op.settleReporting();
   }
 }

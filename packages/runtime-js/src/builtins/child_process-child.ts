@@ -13,7 +13,7 @@ import {
   retireEventEmitterListeners,
   signalName,
 } from '@riftydev/io';
-import { asyncContext, bindFrame, runInFrame } from '@riftydev/io/internal';
+import { asyncContext, bindFrame, enterTurn, runInFrame } from '@riftydev/io/internal';
 import type { ProcessHandle } from '@riftydev/kernel';
 import { assertGuestAlive, atGuestDeath, isGuestDead } from '@riftydev/kernel/internal';
 import { referenceChildPipe } from '../internal/child-pipe-reference.ts';
@@ -31,6 +31,7 @@ import {
 import { WorkerReference } from '../internal/worker-reference.ts';
 import type { SameRealmParent } from './child_process-owner.ts';
 import type { resolveWorkerStdio } from './child_process-worker.ts';
+import { enqueueTick } from './next-tick.ts';
 import {
   readActiveNodeProcess,
   readActiveNodeProcessBootstrap,
@@ -40,7 +41,7 @@ import { deliverableSignal, unknownSignal } from './process-kill.ts';
 import { isNodeProcessExiting } from './process-lifecycle-events.ts';
 import { publicNodeProcess } from './process-public.ts';
 import { processStreams } from './process-streams.ts';
-import { enqueueTick, riftyProcess } from './process.ts';
+import { riftyProcess } from './process.ts';
 
 const hostSetTimeout = globalThis.setTimeout.bind(globalThis);
 
@@ -254,10 +255,10 @@ export class ChildProcess extends EventEmitter {
       const end = () => {
         this.finishIpc();
         if (parentEnded()) report();
-        else hostSetTimeout(report, 0);
+        else hostSetTimeout(() => enterTurn(report), 0);
       };
       if (parentEnded()) end();
-      else hostSetTimeout(end, 0);
+      else hostSetTimeout(() => enterTurn(end), 0);
     };
     handle.on('exit', (code, signal) => {
       // A signal can end it inside the sender's own call, whose code goes on first.

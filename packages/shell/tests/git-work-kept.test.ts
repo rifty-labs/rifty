@@ -1,20 +1,11 @@
 /** Commands that write files or the index over uncommitted work, beside the host's git. */
-import { spawnSync } from 'node:child_process';
-import {
-  chmodSync,
-  existsSync,
-  readFileSync,
-  readdirSync,
-  rmdirSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, readFileSync, readdirSync, rmdirSync, symlinkSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { resetSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, expect, it } from 'vitest';
 import { git } from '../src/commands/git.ts';
 import { makeCtx } from './_ctx.ts';
-import { pair } from './_git-pair.ts';
+import { type Repo, indexOf, pair } from './_git-pair.ts';
 
 afterEach(() => resetSyncMirror());
 
@@ -51,8 +42,6 @@ it('a merge of what is already there leaves files and index alone', async () => 
   await both('merge', 'main');
   expect(state()).toEqual(before);
 });
-
-type Repo = Awaited<ReturnType<typeof pair>>;
 
 const WORK: Record<string, (repo: Repo) => Promise<void> | void> = {
   none: () => {},
@@ -350,14 +339,6 @@ it('git rm keeps a file in the place of a submodule', async () => {
   expect(files()).toEqual(hostFiles());
 });
 
-/** The guest's index, read by the host's git. */
-function indexOf({ cwd, disk }: Repo): string {
-  const copy = join(cwd, '.git/guest-index');
-  writeFileSync(copy, disk.readFileBytesSync('/r/.git/index'));
-  const env = { PATH: process.env.PATH, GIT_INDEX_FILE: copy };
-  return spawnSync('git', ['ls-files', '-s'], { cwd, encoding: 'utf8', env }).stdout;
-}
-
 it.each([
   'reset',
   'reset HEAD~1',
@@ -368,24 +349,16 @@ it.each([
   'reset --hard',
 ])('git %s puts links and executables back as they were', async (command) => {
   const repo = await pair();
-  const { cwd, disk, both, write, remove, oracle, files, hostFiles } = repo;
-  const link = (target: string) => {
-    symlinkSync(target, join(cwd, 'link'));
-    disk.symlinkSync(target, '/r/link');
-  };
-  const chmod = (mode: number) => {
-    chmodSync(join(cwd, 'run'), mode);
-    disk.chmodSync('/r/run', mode);
-  };
+  const { both, write, remove, link, chmod, oracle, files, hostFiles } = repo;
   write('run', 'echo 1\n');
-  chmod(0o755);
-  link('a');
+  chmod('run', 0o755);
+  link('a', 'link');
   await both('add', '.');
   await both('commit', '-m', 'modes');
   write('c', 'later\n');
   await both('commit', '-a', '-m', 'later');
   write('run', 'echo 2\n');
-  chmod(0o644);
+  chmod('run', 0o644);
   remove('link');
   write('link', 'a file\n');
   write('d/e', 'staged\n');

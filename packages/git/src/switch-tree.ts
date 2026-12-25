@@ -19,7 +19,7 @@ import { joinPath } from '@riftydev/vfs/internal';
 import git, { type WalkerEntry } from 'isomorphic-git';
 import { GitIndexManager } from 'isomorphic-git/managers';
 import { FileSystem } from 'isomorphic-git/models';
-import { configEntries } from './config-text.ts';
+import { configBoolean, configEntries } from './config-text.ts';
 import {
   CallerDirectoryError,
   CheckoutConflictError,
@@ -29,7 +29,8 @@ import {
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { type Why, type Worktree, inTheWay } from './in-the-way.ts';
-import { writeWorktreeEntry } from './worktree-entry.ts';
+import { getSwitch, gitdirOf } from './repo-config.ts';
+import { NO_FILE, entryAt, parentsOf, placeEntry, removeEntries } from './worktree-entry.ts';
 
 export interface Entry {
   readonly oid: string;
@@ -58,11 +59,6 @@ export type Stat = Awaited<ReturnType<GitFs['promises']['lstat']>>;
 const GITLINK = 0o160000;
 export const same = (a: Entry | undefined, b: Entry | undefined): boolean =>
   a !== undefined && b !== undefined && a.oid === b.oid && a.mode === b.mode;
-export const parentsOf = (path: string): string[] =>
-  path
-    .split('/')
-    .slice(0, -1)
-    .map((_, i, parts) => parts.slice(0, i + 1).join('/'));
 
 /** Paths whose entry differs between the two commits. */
 export async function changedPaths(
@@ -101,14 +97,6 @@ export function insideOf(dir: string, cwd: string | undefined): string | undefin
   return cwd?.startsWith(root) ? cwd.slice(root.length) : undefined;
 }
 
-export async function gitdirOf(fs: GitFs, dir: string): Promise<string> {
-  const dotgit = joinPath(dir, '.git');
-  // The adapter resolves relative gitdir pointers against the physical worktree.
-  return (await fs.promises.stat(dotgit)).isFile()
-    ? String(await fs.promises.readFile(dotgit, 'utf8')).slice('gitdir: '.length)
-    : dotgit;
-}
-
 /** `submodule.recurse`, by git's grammar; a file `[include]` names may set it, and is not read. */
 async function recursesInto(io: GitFs['promises'], gitdir: string): Promise<boolean> {
   const texts: string[] = [];
@@ -143,18 +131,12 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
     for (const { path, oid, mode } of index.entries) staged.set(path, { oid, mode });
   });
   if (unmerged.length > 0 && !force) throw new UnmergedIndexError(unmerged);
-  const fileMode = String(await git.getConfig({ fs, dir, path: 'core.filemode' })) !== 'false';
+  // `git init` here writes `filemode = false`: with `-f` the bit is put right all the same.
+  const fileMode =
+    force || configBoolean((await getSwitch(fs, dir, 'core.filemode')) ?? 'true') !== false;
 
   const lstat = (path: string) => io.lstat(abs(path)).catch(absentOnProbe);
-  /** What stands at `path`; `above` is the file or link in the place of a directory over it. */
-  const at = async (path: string): Promise<{ above?: string; stat: Stat | false }> => {
-    for (const parent of parentsOf(path)) {
-      const stat = await lstat(parent);
-      if (!stat) return { stat };
-      if (!stat.isDirectory()) return { above: parent, stat: false };
-    }
-    return { stat: await lstat(path) };
-  };
+  const at = (path: string) => entryAt(io, abs, path);
   /** A file of the index looked up through the link `above` it; `true`: something bars the way. */
   const through = async (above: string, path: string): Promise<Stat | boolean> => {
     if (!((await lstat(above)) as Stat).isSymbolicLink()) return true;
@@ -287,40 +269,16 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
     blobs.set(oid, (await git.readBlob({ fs, dir, cache, oid })).blob);
   }
 
-  const emptied = new Set<string>();
-  for (const path of remove) {
-    const { above, stat } = await at(path);
-    if (above !== undefined) continue;
-    if (staged.get(path)?.mode === GITLINK) emptied.add(path);
-    else if (stat && !stat.isDirectory()) await io.unlink(abs(path));
-    for (const parent of parentsOf(path)) emptied.add(parent);
-  }
-  for (const path of [...emptied].sort((a, b) => b.length - a.length)) {
-    if (path === cwd) continue;
-    const { stat } = await at(path);
-    if (!stat || !stat.isDirectory()) continue;
-    if ((await io.readdir(abs(path))).length === 0) await io.rmdir(abs(path));
-  }
-  const removeTree = async (path: string): Promise<void> => {
-    const { stat } = await at(path);
-    if (!stat || !stat.isDirectory()) return stat ? io.unlink(abs(path)) : undefined;
-    for (const name of await io.readdir(abs(path))) await removeTree(`${path}/${name}`);
-    await io.rmdir(abs(path));
-  };
+  const isSubmodule = (path: string): boolean => staged.get(path)?.mode === GITLINK;
+  const directories = [...remove].filter(isSubmodule);
+  const files = [...remove].filter((path) => !isSubmodule(path));
+  await removeEntries(io, abs, files, { cwd, directories });
+  // As each was right after its write: an edit that comes later shows in status.
+  const written = new Map<string, Stat>();
   const place = async (path: string, { oid, mode }: Entry): Promise<void> => {
-    const { above } = await at(path);
-    if (above !== undefined) await io.unlink(abs(above));
-    for (const parent of parentsOf(path)) {
-      if (!(await at(parent)).stat) await io.mkdir(abs(parent));
-    }
-    const { stat } = await at(path);
-    if (mode === GITLINK) {
-      if (stat && !stat.isDirectory()) await io.unlink(abs(path));
-      if (!stat || !stat.isDirectory()) await io.mkdir(abs(path));
-      return;
-    }
-    if (stat !== false && stat.isDirectory()) await removeTree(path);
-    await writeWorktreeEntry(io, abs(path), mode, blobs.get(oid) as Uint8Array);
+    const stat = await placeEntry(io, abs, path, mode, blobs.get(oid));
+    if (stat) written.set(path, stat);
+    else written.delete(path);
   };
   for (const [path, entry] of write) await place(path, entry);
   // The switch may have replaced a link, or changed what it points to: a link that no longer gives
@@ -344,7 +302,7 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
       for (const above of parentsOf(path)) {
         if (index.has({ filepath: above })) index.delete({ filepath: above });
       }
-      index.insert({ filepath: path, oid, stats: { ...((await at(path)).stat as Stat), mode } });
+      index.insert({ filepath: path, oid, stats: { ...(written.get(path) ?? NO_FILE), mode } });
     }
   });
 }

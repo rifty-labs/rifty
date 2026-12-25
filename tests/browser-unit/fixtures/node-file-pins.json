@@ -1,5 +1,6 @@
 {
   "no-COI": {
+    "register-hooks": "node",
     "entry-facts": "node",
     "entry-facts-extensionless": "node",
     "entry-main-guard": "node",
@@ -292,7 +293,7 @@
     },
     "throw-from-promise-reaction": {
       "stdout": "",
-      "stderr": "Error: reaction\n    at eval (<root>/main.js:2:9)\n    at wrapF (<runtime>/packages/runtime-js/src/builtins/process.ts)\n",
+      "stderr": "Error: reaction\n    at eval (<root>/main.js:2:9)\n",
       "exitCode": 1
     },
     "throw-in-emitter-listener": {
@@ -459,7 +460,7 @@
     },
     "esm-syntax-error": {
       "stdout": "",
-      "stderr": "ModuleLoadError: Failed to parse ESM source for <root>/main.mjs: Unexpected token (2:8)\n    at transformEsm (<runtime>/packages/runtime-js/src/module-loader/esm-ast.ts)\n    at cachedTransformEsm (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at finishPreparation (<runtime>/packages/runtime-js/src/module-loader/esm-job-preparation.ts)\n    at runAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at executeEsm (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at importNodeMain (<runtime>/packages/runtime-js/src/builtins/node-entry-main.ts)\n    at runNodeEntry (<runtime>/packages/runtime-js/src/builtins/node-entry.ts)\n",
+      "stderr": "ModuleLoadError: Failed to parse ESM source for <root>/main.mjs: Unexpected token (2:8)\n    at transformEsm (<runtime>/packages/runtime-js/src/module-loader/esm-ast.ts)\n    at cachedTransformEsm (<runtime>/packages/runtime-js/src/module-loader/esm-transform-cache.ts)\n    at finishPreparation (<runtime>/packages/runtime-js/src/module-loader/esm-job-preparation.ts)\n    at runAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at executeEsm (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at importNodeMain (<runtime>/packages/runtime-js/src/builtins/node-entry-main.ts)\n    at runNodeEntry (<runtime>/packages/runtime-js/src/builtins/node-entry.ts)\n",
       "exitCode": 1
     },
     "fs-callback-turn-order": "node",
@@ -493,106 +494,35 @@
     "next-tick-top-tick-first": "node",
     "next-tick-top-then-first": "node",
     "next-tick-in-tick": "node",
-    "next-tick-in-promise-job": {
-      "stdout": "p1,t,p2,p3\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-in-queue-microtask": {
-      "stdout": "q1,t,q2,q3\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-after-await": {
-      "stdout": "a1,t,a2,a3\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-async-iterator": {
-      "stdout": "ita,ticka,pa,itb,tickb,pb,end\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "next-tick-in-promise-job": "node",
+    "next-tick-in-queue-microtask": "node",
+    "next-tick-after-await": "node",
+    "next-tick-async-iterator": "node",
     "next-tick-timer": "node",
     "next-tick-immediate": "node",
     "next-tick-fs-callback": "node",
-    "next-tick-fs-promise": {
-      "stdout": "cb,t,p\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-nested": {
-      "stdout": "t1,p0,p1,t2,p1b,p2\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "next-tick-fs-promise": "node",
+    "next-tick-nested": "node",
     "next-tick-args": "node",
     "next-tick-exit-in-tick": {
       "stdout": "t1\nexit\np\nwitness=before,p\n",
       "stderr": "",
       "exitCode": 0
     },
-    "next-tick-paused-no-read": {
-      "stdout": "ERR_METHOD_NOT_IMPLEMENTED,close\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "next-tick-paused-no-read": "node",
     "next-tick-paused-read": "node",
-    "next-tick-review-map": {
-      "stdout": "c0,c1,m1,c2,c3,c4,c5,c6,c7,c8,c9,c10,m2,c11,done1,2\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-review-pipeline": {
-      "stdout": "c0,got,c1,c2,done,c3,c4,c5,c6,c7,c8,c9,c10,c11\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-review-for-await": {
-      "stdout": "ita,tickaA,paA,itb,tickbA,pbA,end\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-promise-surface": {
-      "stdout": "name=,length=2,native=false,desc=true/false/true,species=true,receiver=TypeError:Method Promise.prototype.then called on incompatible receiver #<Object>,frames=cbFrame>wrapF\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-replaced-queue-microtask": {
-      "stdout": "guest-qm,t,p\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-esm-top": {
-      "stdout": "t,p\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-top-microtask-first": {
-      "stdout": "q,a,t\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-then-before-tick": {
-      "stdout": "p1,t,p2\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-finally-tick": {
-      "stdout": "f,t,p1,p2,p3,after\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-thenable-tick": {
-      "stdout": "then,t,p1,a,p2,p3\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-then-surface": {
-      "stdout": "ownPrototype=true,new=TypeError:Method Promise.prototype.then called on incompatible receiver [object Object]\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "next-tick-review-map": "node",
+    "next-tick-review-pipeline": "node",
+    "next-tick-review-for-await": "node",
+    "next-tick-promise-surface": "node",
+    "next-tick-replaced-queue-microtask": "node",
+    "next-tick-esm-top": "node",
+    "next-tick-run-main": "node",
+    "next-tick-top-microtask-first": "node",
+    "next-tick-then-before-tick": "node",
+    "next-tick-finally-tick": "node",
+    "next-tick-thenable-tick": "node",
+    "next-tick-then-surface": "node",
     "next-tick-tick-in-exit-listener": "node",
     "stack-default-hook": "node",
     "stack-header-lazy": "node",
@@ -617,7 +547,7 @@
     },
     "stack-vm-contexts": {
       "stdout": "typeof\t\"function\"\nlate\t\"Error: late\"\nhook\t\"ctx\"\nread-in-main\t\"ctx\"\nmain-hook\t\"main\"\n",
-      "stderr": "[rifty] node:vm runs contexts in the page's own V8 (the 'rewrite' engine, opt-in). Known divergence vs Node: contexts share the built-in classes (Array, Object, Error, …), so instanceof is true across contexts and a patched prototype is seen by all. See docs.\n",
+      "stderr": "",
       "exitCode": 0
     },
     "throw-late-message": {
@@ -822,9 +752,20 @@
       "stdout": "at eval (<root>/main.mjs:10:15)\n",
       "stderr": "",
       "exitCode": 0
-    }
+    },
+    "next-tick-server-events": "node",
+    "next-tick-throwing-listeners": {
+      "stdout": "connection t U p\nrequest t U p\nbeforeExit t p U\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-before-exit-direct": "node",
+    "next-tick-before-exit-after-await": "node",
+    "next-tick-before-exit-tick-starts-work": "node",
+    "loop-entries": "node"
   },
   "COI": {
+    "register-hooks": "node",
     "entry-facts": "node",
     "entry-facts-extensionless": "node",
     "entry-main-guard": "node",
@@ -1109,7 +1050,7 @@
     },
     "throw-from-promise-reaction": {
       "stdout": "",
-      "stderr": "Error: reaction\n    at eval (<root>/main.js:2:9)\n    at wrapF (<runtime>/packages/runtime-js/src/builtins/process.ts)\n",
+      "stderr": "Error: reaction\n    at eval (<root>/main.js:2:9)\n",
       "exitCode": 1
     },
     "throw-in-emitter-listener": {
@@ -1119,7 +1060,7 @@
     },
     "throw-in-fs-callback": {
       "stdout": "",
-      "stderr": "Uncaught Error: fs (<runtime>/packages/runtime-js/src/builtins/process-lifecycle-events.ts)\n",
+      "stderr": "Uncaught Error: fs (<runtime>/packages/runtime-js/src/builtins/node-callback.ts)\n",
       "exitCode": 1
     },
     "throw-in-new-function": {
@@ -1276,7 +1217,7 @@
     },
     "esm-syntax-error": {
       "stdout": "",
-      "stderr": "ModuleLoadError: Failed to parse ESM source for <root>/main.mjs: Unexpected token (2:8)\n    at transformEsm (<runtime>/packages/runtime-js/src/module-loader/esm-ast.ts)\n    at cachedTransformEsm (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at finishPreparation (<runtime>/packages/runtime-js/src/module-loader/esm-job-preparation.ts)\n    at runAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at executeEsm (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at importNodeMain (<runtime>/packages/runtime-js/src/builtins/node-entry-main.ts)\n    at runNodeEntry (<runtime>/packages/runtime-js/src/builtins/node-entry.ts)\n",
+      "stderr": "ModuleLoadError: Failed to parse ESM source for <root>/main.mjs: Unexpected token (2:8)\n    at transformEsm (<runtime>/packages/runtime-js/src/module-loader/esm-ast.ts)\n    at cachedTransformEsm (<runtime>/packages/runtime-js/src/module-loader/esm-transform-cache.ts)\n    at finishPreparation (<runtime>/packages/runtime-js/src/module-loader/esm-job-preparation.ts)\n    at runAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at executeEsm (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at importNodeMain (<runtime>/packages/runtime-js/src/builtins/node-entry-main.ts)\n    at runNodeEntry (<runtime>/packages/runtime-js/src/builtins/node-entry.ts)\n",
       "exitCode": 1
     },
     "fs-callback-turn-order": "node",
@@ -1303,112 +1244,33 @@
     "next-tick-top-tick-first": "node",
     "next-tick-top-then-first": "node",
     "next-tick-in-tick": "node",
-    "next-tick-in-promise-job": {
-      "stdout": "p1,t,p2,p3\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-in-queue-microtask": {
-      "stdout": "q1,t,q2,q3\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-after-await": {
-      "stdout": "a1,t,a2,a3\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-async-iterator": {
-      "stdout": "ita,ticka,pa,itb,tickb,pb,end\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "next-tick-in-promise-job": "node",
+    "next-tick-in-queue-microtask": "node",
+    "next-tick-after-await": "node",
+    "next-tick-async-iterator": "node",
     "next-tick-timer": "node",
     "next-tick-immediate": "node",
     "next-tick-fs-callback": "node",
-    "next-tick-fs-promise": {
-      "stdout": "cb,t,p\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-nested": {
-      "stdout": "t1,p0,p1,t2,p1b,p2\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "next-tick-fs-promise": "node",
+    "next-tick-nested": "node",
     "next-tick-args": "node",
     "next-tick-exit-in-tick": "node",
-    "next-tick-paused-no-read": {
-      "stdout": "ERR_METHOD_NOT_IMPLEMENTED,close\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "next-tick-paused-no-read": "node",
     "next-tick-paused-read": "node",
-    "next-tick-review-map": {
-      "stdout": "c0,c1,m1,c2,c3,c4,c5,c6,c7,c8,c9,c10,m2,c11,done1,2\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-review-pipeline": {
-      "stdout": "c0,got,c1,c2,done,c3,c4,c5,c6,c7,c8,c9,c10,c11\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-review-for-await": {
-      "stdout": "ita,tickaA,paA,itb,tickbA,pbA,end\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-promise-surface": {
-      "stdout": "name=,length=2,native=false,desc=true/false/true,species=true,receiver=TypeError:Method Promise.prototype.then called on incompatible receiver #<Object>,frames=cbFrame>wrapF\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-replaced-queue-microtask": {
-      "stdout": "guest-qm,t,p\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-esm-top": {
-      "stdout": "t,p\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-in-worker": {
-      "stdout": "top-tick-first=t,p in-promise-job=p1,t,p2,p3 after-await=a1,t,a2,a3 timer=A,tA,pA,B,tB,pB\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-in-child": {
-      "stdout": "top-tick-first=t,p in-promise-job=p1,t,p2,p3 after-await=a1,t,a2,a3 timer=A,tA,pA,B,tB,pB\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-top-microtask-first": {
-      "stdout": "q,a,t\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-then-before-tick": {
-      "stdout": "p1,t,p2\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-finally-tick": {
-      "stdout": "f,t,p1,p2,p3,after\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-thenable-tick": {
-      "stdout": "then,t,p1,a,p2,p3\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-then-surface": {
-      "stdout": "ownPrototype=true,new=TypeError:Method Promise.prototype.then called on incompatible receiver [object Object]\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "next-tick-review-map": "node",
+    "next-tick-review-pipeline": "node",
+    "next-tick-review-for-await": "node",
+    "next-tick-promise-surface": "node",
+    "next-tick-replaced-queue-microtask": "node",
+    "next-tick-esm-top": "node",
+    "next-tick-run-main": "node",
+    "next-tick-in-worker": "node",
+    "next-tick-in-child": "node",
+    "next-tick-top-microtask-first": "node",
+    "next-tick-then-before-tick": "node",
+    "next-tick-finally-tick": "node",
+    "next-tick-thenable-tick": "node",
+    "next-tick-then-surface": "node",
     "next-tick-tick-in-exit-listener": "node",
     "stack-default-hook": "node",
     "stack-header-lazy": "node",
@@ -1428,7 +1290,7 @@
     },
     "stack-realms": "node",
     "stack-vm-contexts": {
-      "stdout": "typeof\t\"undefined\"\nlate\t\"    at E (eval.js:1:46)\"\nhook\t\"    at <eval> (eval.js:1:49)\\n\"\nread-in-main\t\"Error: late\"\nmain-hook\t\"Error: x\\n    at <eval> (eval.js:1:10)\"\n",
+      "stdout": "typeof\t\"function\"\nlate\t\"Error: late\"\nhook\t\"ctx\"\nread-in-main\t\"ctx\"\nmain-hook\t\"main\"\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -1664,21 +1526,13 @@
     "exit-output-seal-message-worker": "node",
     "exit-output-seal-really-exit-worker": "node",
     "exit-output-seal-twice-worker": "node",
-    "exit-output-seal-called-off-worker": {
-      "stdout": "before exit called-off\nexit listener 3\nexit threw called off\nmicrotask out\ntick out\ntimer out\nio out\n",
-      "stderr": "microtask err\ntick err\ntimer err\nio err\n",
-      "exitCode": 3
-    },
+    "exit-output-seal-called-off-worker": "node",
     "exit-output-seal-main-plain": "node",
     "exit-output-seal-timer-plain": "node",
     "exit-output-seal-promise-plain": "node",
     "exit-output-seal-really-exit-plain": "node",
     "exit-output-seal-twice-plain": "node",
-    "exit-output-seal-called-off-plain": {
-      "stdout": "before exit called-off\nexit listener 3\nexit threw called off\nmicrotask out\ntick out\ntimer out\nio out\n",
-      "stderr": "microtask err\ntick err\ntimer err\nio err\n",
-      "exitCode": 3
-    },
+    "exit-output-seal-called-off-plain": "node",
     "exit-output-seal-eval-main-child": "node",
     "exit-output-seal-eval-timer-child": "node",
     "exit-output-seal-eval-promise-child": "node",
@@ -1796,7 +1650,19 @@
       "stdout": "at eval (<root>/main.mjs:10:15)\n",
       "stderr": "",
       "exitCode": 0
-    }
+    },
+    "next-tick-server-events": "node",
+    "next-tick-throwing-listeners": {
+      "stdout": "connection t U p\nrequest t U p\nbeforeExit t p U\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-before-exit-direct": "node",
+    "next-tick-before-exit-after-await": "node",
+    "next-tick-before-exit-tick-starts-work": "node",
+    "loop-entries": "node",
+    "loop-entries-processes": "node",
+    "next-tick-preloads": "node"
   },
   "isolate": {
     "first-line-html-close": "node",
@@ -2140,7 +2006,7 @@
       "exitCode": 1
     },
     "stack-vm-contexts": {
-      "stdout": "typeof\t\"THROW Error: QuickJS vm engine not preloaded. Call await ensureVmEngineReady() at boot (joined to the worker boot promise) before any synchronous vm.* sandbox call.\"\nlate\t\"THROW Error: QuickJS vm engine not preloaded. Call await ensureVmEngineReady() at boot (joined to the worker boot promise) before any synchronous vm.* sandbox call.\"\nhook\t\"THROW Error: QuickJS vm engine not preloaded. Call await ensureVmEngineReady() at boot (joined to the worker boot promise) before any synchronous vm.* sandbox call.\"\nread-in-main\t\"THROW Error: QuickJS vm engine not preloaded. Call await ensureVmEngineReady() at boot (joined to the worker boot promise) before any synchronous vm.* sandbox call.\"\nmain-hook\t\"THROW Error: QuickJS vm engine not preloaded. Call await ensureVmEngineReady() at boot (joined to the worker boot promise) before any synchronous vm.* sandbox call.\"\n",
+      "stdout": "typeof\t\"function\"\nlate\t\"Error: late\"\nhook\t\"ctx\"\nread-in-main\t\"ctx\"\nmain-hook\t\"main\"\n",
       "stderr": "",
       "exitCode": 0
     },

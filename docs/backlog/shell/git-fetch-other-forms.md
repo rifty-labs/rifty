@@ -1,7 +1,7 @@
 ---
 area: shell
 status: draft
-title: rarer forms of git fetch, pull and remote that answer otherwise than git
+title: rarer forms of git fetch, pull, clone and remote that answer otherwise than git
 created: 2026-12-24
 why: each fails aloud or leaves refs git deletes; the ordinary forms are done
 sources: [host git 2.53.0 and 2.56.1 beside rifty, review of PR 1490]
@@ -34,5 +34,18 @@ code: [packages/git/src/fetch-plan.ts, packages/git/src/git.ts, packages/git/src
 | a `.git` file whose path ends with a space, `fetch` breaks off (by the API; the shell takes no such file) | `origin/*` stays | it names what is not here |
 | a password in an address with three slashes, `http:///u:p@host/r`: advice and server's words of `git push` | shown | shown; with two slashes it is hidden |
 | a server that says `version 1` before its list | 0 | 128 |
+| `git fetch` with `remote.origin.fetch = +refs/heads/*:refs/heads/*` | 128, `refusing to fetch into branch 'refs/heads/main' checked out at …` | 0, the branch is the server's, its own commits are in no ref |
+| `git clone --no-tags` | writes `remote.origin.tagOpt = --no-tags` | does not |
+| `git clone --single-branch -b <tag>`; the server's HEAD is a commit | `remote.origin.fetch` names the tag; there is none | names all branches |
+| `git clone` of an empty repository whose HEAD is `trunk` | the branch is `trunk` | `main` |
+| the same with `-b none`, by the API | 128 | 0 |
+| `clone` by the API into an empty `.git` of the caller, no space for the pack | refuses that directory at once | leaves `origin/*`, and the next one refuses |
+| `git clone --single-branch` or `--depth 1`, the server's HEAD is a commit | brings the tags of its commits | no tags |
+| `git clone`, the server's HEAD is a commit | no `origin/HEAD` | `origin/HEAD` with its id |
+| `git clone -b v2`, a branch and a tag have that name | the branch | the tag |
+| `git clone -b refs/heads/side` | 128 | 0 |
+| `git clone`, the server's HEAD names a branch that is not there | 0 with a warning | 128, `Could not find HEAD.` |
+| `clone` by the API into a `.git` with `origin` and several `fetch` lines | refuses the directory | the last line becomes the pattern of all branches |
+| `git init` where `.git/config` is empty | writes `[core]` | leaves it empty |
 
 `planFetch` decides what is asked for.

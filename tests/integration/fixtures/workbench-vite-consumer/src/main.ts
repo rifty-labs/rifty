@@ -161,7 +161,10 @@ async function openAcceptance(): Promise<PackedWorkbenchAcceptance> {
     diagnostics.sqliteOutput = sqliteOutput;
   });
   try {
-    const sqliteRun = sqliteTerminal.run('node sqlite-proof.cjs');
+    const sqliteRun = sqliteTerminal.run(
+      // The selection makes the packed kernel fetch the host's `quickjs.wasm`.
+      '__RIFTY_VM_ENGINE=quickjs node sqlite-proof.cjs',
+    );
     diagnostics.stage = 'waiting for sqlite exit';
     const exited = await sqliteRun.exited;
     diagnostics.stage = 'closing sqlite run';

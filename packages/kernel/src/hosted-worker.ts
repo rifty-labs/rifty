@@ -6,7 +6,7 @@
  * direct between the two.
  */
 
-import type { SignalName } from '@riftydev/io';
+import { type PortTable, type SignalName, endRun } from '@riftydev/io';
 import { type InputToCreator, type InputToHost, hostInput } from './hosted-input.ts';
 import { EventEmitter } from './internal/event-emitter.ts';
 import { getKernelDispatcher, getKernelHandlers } from './ipc/kernel-dispatcher.ts';
@@ -218,6 +218,9 @@ export function hostWorker(
     const ring = SabRing.attach(spec.syncRing, spec.payloadCapacity ?? DEFAULT_PAYLOAD_CAPACITY);
     const worker = makeKernelWorker(kernelWorker.url as string | URL);
     cleanups.push(() => worker.terminate());
+    // Its ports are free in the call that ends it: its creator may block next.
+    const { portTable } = init as { readonly portTable?: PortTable };
+    if (portTable !== undefined) cleanups.push(() => endRun(portTable.run));
     const dispatcher = getKernelDispatcher();
     const context = dispatcher.attach(ring, {
       callerPid: pid,

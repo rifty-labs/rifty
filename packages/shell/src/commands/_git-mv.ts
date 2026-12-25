@@ -56,8 +56,8 @@ export function moveTarget(
   to: string,
   mapPathspec: PathspecMapper,
 ): { readonly source: string; readonly into: boolean; readonly target: string } {
-  const source = from === '' ? '' : mapPathspec(from);
-  const typed = mapPathspec(to === '' ? '.' : to);
+  const source = from === '' ? '' : mapPathspec(from).replace(/\/+$/, '');
+  const typed = mapPathspec(to === '' ? '.' : to).replace(/\/+$/, '');
   const linked =
     !to.endsWith('/') && lstat(fs, normalizePath(joinPath(root, typed)))?.isSymbolicLink === true;
   const into = !linked && reach(fs, root, `./${typed}`).kind === 'dir';

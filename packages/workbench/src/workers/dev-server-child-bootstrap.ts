@@ -33,7 +33,6 @@ import { sqliteCall } from '../glue/sqlite-owner.ts';
 import { installSqliteWasmSyncProvider } from '../glue/sqlite-wasm-provider.ts';
 import { bootDevServer } from './dev-server-boot.ts';
 import { readDevServerChildConfig } from './dev-server-child-config.ts';
-import type { DevServerHandle } from './dev-server-controller.ts';
 import { createGuestLayout } from './guest-layout.ts';
 import { prepareNodeEntryRuntime } from './node-entry-runtime-preparation.ts';
 import { installNodeWorkerRuntimeConfig } from './node-worker-runtime-config.ts';
@@ -108,36 +107,42 @@ async function bootstrapDevServerChild(): Promise<void> {
   };
 
   try {
-    const handle: DevServerHandle = await bootDevServer({
+    const { onRegistryChange, listPorts } = await import('@riftydev/net');
+    const { serveCurrentPorts, serveProgramPort, watchServedPorts } = await import(
+      './port-watch.ts'
+    );
+    const served = new Map<number, () => void>();
+    const servePreview = (port: number): (() => void) => serveProgramPort(port, c.previewScope);
+    // A port answers other processes at once: the entry may wait for a client of it. The owner
+    // hears of it below.
+    const stopServing = onRegistryChange(() =>
+      serveCurrentPorts({ listPorts, servePreview, served }),
+    );
+    await bootDevServer({
       cfg: c.cfg,
-      previewScope: c.previewScope,
       publishSnapshot: () => send({ type: 'rifty:dev-snapshot' }),
       log: (chunk, stream) => proc[stream].write(chunk),
     });
     send({
       type: 'rifty:dev-ready',
-      port: handle.port,
+      port: c.cfg.port,
       ...(c.previewScope === undefined ? {} : { previewScope: c.previewScope }),
     });
-    // Post-ready port tracking:
-    // the entry may `server.close()` / re-listen — repost the FULL set on every
-    // net-registry change so the owner's pill follows reality. The boot port's
-    // bridge is owned by the stop handle (no-op teardown seeded); a NEW port gets
-    // its own cross-realm bridge here.
-    const { onRegistryChange, listPorts } = await import('@riftydev/net');
-    const { serveProgramPort, watchServedPorts } = await import('./port-watch.ts');
+    // Post-ready port tracking: the entry may `server.close()` / re-listen — repost the FULL set
+    // on every net-registry change so the owner's pill follows reality.
     watchServedPorts({
       listPorts,
-      subscribe: (cb) => onRegistryChange(cb),
-      servePreview: (port) => serveProgramPort(port, c.previewScope),
+      subscribe: onRegistryChange,
+      servePreview,
       post: (ports) =>
         send({
           type: 'rifty:dev-ports',
           ports,
           ...(c.previewScope === undefined ? {} : { previewScope: c.previewScope }),
         }),
-      served: new Map([[handle.port, () => {}]]),
+      served,
     });
+    stopServing();
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     proc.stderr.write(`${err instanceof Error && err.stack ? err.stack : message}\n`);

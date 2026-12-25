@@ -577,7 +577,11 @@ lasts one invocation. Ending or destroying that stream affects later bins.
 
 A property that cannot
 be restored or a new or changed non-configurable global replaces the Worker
-after a successful flush. For example, loading `graceful-fs` directly or via
+after a successful flush. So does a `runBin` that exits with its `listen()`
+unsettled or a request open, to its own server or to one started by
+`runtime.eval`, which ends with the Worker. A server that `runtime.eval` code
+opens while a `runBin` runs counts as the bin's: the bin waits for it, and it
+closes when the bin ends. A server opened before stays. For example, loading `graceful-fs` directly or via
 ExcelJS installs a non-configurable queue. Subscribers to `sandbox.runtime.on`
 see `exit` with reason `reset`, then `ready`, before `project.run` completes
 with `worker: 'replaced'`. The exit code, output and flushed files stand.
@@ -646,7 +650,15 @@ preserves its void result. Failed operations carry error.effects for application
 and persistence uncertainty. Console runtime.eval prints expression values and
 resolves success with value undefined; file/command methods supply structured
 results. Eval success never certifies persistence: `sandbox.fs.flush()` receipts
-and the next `restart().unflushedWrites` are the durability report.
+and the next `restart().unflushedWrites` are the durability report. On OPFS
+storage commits are spaced 100 ms apart (ADR-0643): a write no barrier covered
+(a running resident bin's, `runtime.writeFile`'s) that follows the last
+admission by less than 100 ms is admitted into a commit when 100 ms have passed
+since that admission, on the Worker's timer (a busy event loop delays it), or
+when the commit then running lands if that is later, and is on OPFS when its
+own commit lands. `restart()` waits for it within its bounds (above);
+`stopResident()`, `dispose()` or a closed page before that loses it without a
+report, reopening at the last committed state.
 
 Every `sandbox.fs` and `project.fs` method takes an optional `signal`
 (`readFile(path, { signal })`, `readFile(path, { encoding: 'utf8', signal })`,
@@ -724,11 +736,11 @@ MIT
 
 ### No-COI VM selection
 
-Toolchain sandboxes default `node:vm` to `rewrite`, with no QuickJS WASM preload.
+`node:vm` runs on the page's own engine (`host`) by default, with no QuickJS WASM preload.
 This is degraded: contexts share the host's built-in classes, so `instanceof` is true across contexts and a
 patched prototype is seen by all. The capability report discloses it.
 Pass top-level `vmEngine: 'quickjs'` to `createSandbox` for the existing real-realm
 engine; it loads WASM before the first program, not before ready (ADR-0620), and
 retains selection on restart. A failed load fails the `vm` call that needs it;
 `sandbox.restart()` loads it again.
-Generic runtime defaults remain unchanged (ADR-0383).
+The generic runtime has the same default (ADR-0674).

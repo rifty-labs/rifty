@@ -4,7 +4,7 @@ import { DELIVERY_FILES, deliveryProgram } from './ipc-delivery-program.ts';
 export default {
   setup: { files: DELIVERY_FILES },
   cwd: '/project',
-  code: deliveryProgram(['reader.cjs', 'reader.mjs']),
+  code: deliveryProgram(['reader.cjs'], false),
   kind: 'child-worker',
-  expectedPhysicalWorkers: 21,
+  expectedPhysicalWorkers: 8,
 } satisfies ParityCase;

@@ -26,9 +26,23 @@ class ReplicaVfs implements Vfs {
     }
   }
 
+  /** Pending writes that can change the answer reach the store first: bounded, never rejects.
+   * Nothing pending → the store read starts in the call's turn, as on main (a `closeAll()` right
+   * after still lets it finish). */
+  private async read<T>(
+    path: string,
+    context: OpfsErrorContext,
+    action: () => Promise<T>,
+    children = false,
+  ): Promise<T> {
+    const barrier = this.sync().readBarrier(path, children);
+    if (barrier) await barrier;
+    return this.native(path, context, action);
+  }
+
   async readFile(path: string): Promise<Uint8Array<ArrayBuffer>> {
     const normalized = normalizeAbsolute(path);
-    return this.native(normalized, 'file', () => this.store.readFile(normalized));
+    return this.read(normalized, 'file', () => this.store.readFile(normalized));
   }
 
   async readFileText(path: string, _encoding: 'utf8' = 'utf8'): Promise<string> {
@@ -71,14 +85,25 @@ class ReplicaVfs implements Vfs {
     );
   }
 
+  /** A pending direct child changes only a directory's mtime (its size stays 0), which its commit
+   * takes from the live tree: answered from there, so `stat` waits for no child (ADR-0643 §7). Both
+   * are taken at the call — the child's commit may land while the store read is out. */
   async stat(path: string): Promise<VfsStat> {
     const normalized = normalizeAbsolute(path);
-    return this.native(normalized, 'file', () => this.store.stat(normalized));
+    const sync = this.sync();
+    const barrier = sync.readBarrier(normalized, false);
+    const live =
+      barrier === undefined && sync.hasPendingInside(normalized)
+        ? sync.statSyncOrNull(normalized)?.mtime
+        : undefined;
+    if (barrier) await barrier;
+    const stat = await this.native(normalized, 'file', () => this.store.stat(normalized));
+    return stat.isDirectory && live !== undefined ? { ...stat, mtime: live } : stat;
   }
 
   async readdir(path: string): Promise<readonly VfsDirent[]> {
     const normalized = normalizeAbsolute(path);
-    return this.native(normalized, 'dir', () => this.store.readdir(normalized));
+    return this.read(normalized, 'dir', () => this.store.readdir(normalized), true);
   }
 
   async exists(path: string): Promise<boolean> {

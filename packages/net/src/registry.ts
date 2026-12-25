@@ -40,14 +40,21 @@ export function registerPort(
   handler: PortHandler,
   owner?: PortRegistrationOwner,
   holdsLoop?: () => boolean,
+  closed?: () => void,
 ): void {
-  registrations.set(port, { handler, holdsLoop, ...(owner === undefined ? {} : { owner }) });
+  registrations.set(port, {
+    handler,
+    holdsLoop,
+    closed,
+    ...(owner === undefined ? {} : { owner }),
+  });
   events.dispatchEvent(new CustomEvent('register', { detail: { port, owner } }));
 }
 
 export function unregisterPort(port: number): void {
-  const owner = registrations.get(port)?.owner;
+  const { owner, closed } = registrations.get(port) ?? {};
   registrations.delete(port);
+  closed?.();
   events.dispatchEvent(new CustomEvent('unregister', { detail: { port, owner } }));
 }
 
@@ -96,25 +103,55 @@ export function listPorts(): number[] {
 /** Settles once the connection of a request closed: later than its answer, a head can go out alone. */
 export const connectionClosed = new WeakMap<Request, Promise<void>>();
 
-let holds = 0;
+const holds = new Set<LoopHandle>();
+
+/** What a socket is to its process's event loop: it holds it until `unref()` or `end()`. */
+export class LoopHandle {
+  #held = true;
+
+  constructor() {
+    holds.add(this);
+  }
+
+  hasRef(): boolean {
+    return this.#held;
+  }
+
+  ref(): void {
+    this.#held = true;
+  }
+
+  unref(): void {
+    this.#held = false;
+  }
+
+  end(): void {
+    holds.delete(this);
+  }
+}
 
 /** An open connection, or a reply still on its way out, keeps the process past `server.close()`. */
 export function holdLoop(): () => void {
-  let held = true;
-  holds++;
-  return () => {
-    if (held) holds--;
-    held = false;
-  };
+  const handle = new LoopHandle();
+  return () => handle.end();
 }
 
 /** Of a request from another process: ends the hold its bridge has on this one before the answer is out. */
 export const bridgeHold = new WeakMap<Request, () => void>();
 
-/** A listening server holds its process's event loop, unless the program called `unref()` on it. */
-export function portsHoldLoop(): boolean {
-  if (holds > 0) return true;
-  for (const { holdsLoop } of registrations.values()) if (holdsLoop?.() ?? true) return true;
+/** Handlers of the open ports, and holds, `unref()`ed too, as `portsHoldLoop` takes those of an earlier program. */
+export function openHandles(): readonly unknown[] {
+  return [...[...registrations.values()].map(({ handler }) => handler), ...holds];
+}
+
+/**
+ * A listening server holds its process's event loop, unless the program called `unref()` on it.
+ * `before`: what the realm had open when the program started is not the program's.
+ */
+export function portsHoldLoop(before?: ReadonlySet<unknown>): boolean {
+  for (const hold of holds) if (!before?.has(hold) && hold.hasRef()) return true;
+  for (const { handler, holdsLoop } of registrations.values())
+    if (!before?.has(handler) && (holdsLoop?.() ?? true)) return true;
   return false;
 }
 
@@ -123,19 +160,19 @@ const EPHEMERAL_MIN = 49152;
 const EPHEMERAL_MAX = 65535;
 
 /**
- * Allocate a free virtual ephemeral port for `listen(0)` (Node's "any free
- * port"). The registry is realm-local with no OS sockets, so this scans the
- * ephemeral range for the first port not registered nor `taken` (claimed): deterministic
- * from a clean registry, collision-free against live ports. Allocation does NOT
- * reserve — the caller (`server.listen`) registers the returned port
- * synchronously, before any other code can run, so two `listen(0)` calls get
- * distinct ports.
+ * A port for `listen(0)`: the first of the range from `first` on that is neither registered here nor
+ * `taken`; 0 if there is none. `taken` may take it for the caller, which registers it in this turn.
  */
-export function allocateEphemeralPort(taken: (port: number) => boolean = () => false): number {
-  for (let port = EPHEMERAL_MIN; port <= EPHEMERAL_MAX; port++) {
+export function allocateEphemeralPort(
+  taken: (port: number) => boolean = () => false,
+  first = 0,
+): number {
+  const count = EPHEMERAL_MAX - EPHEMERAL_MIN + 1;
+  for (let i = 0; i < count; i++) {
+    const port = EPHEMERAL_MIN + ((first + i) % count);
     if (!registrations.has(port) && !taken(port)) return port;
   }
-  throw new Error('listen EADDRINUSE: no free virtual ephemeral port available');
+  return 0;
 }
 
 export async function dispatchToPort(port: number, request: Request): Promise<Response> {

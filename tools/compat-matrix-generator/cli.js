@@ -431,8 +431,8 @@ const matrices = [
       ],
       [
         '`checkout [--] <pathspec>` / `<tree-ish> -- <pathspec>` (restore)',
-        '⚠️',
-        'Restore the worktree from the index or restore both from a tree-ish. HEAD stays unchanged. Restoring a regular file over an existing directory fails with `EISDIR` (backlog `shell/git-checkout-replacement-directory`).',
+        '✅',
+        'Restore the worktree from the index or restore both from a tree-ish. HEAD stays unchanged. As in git, whatever stands in the way goes: a directory with its untracked files, a file or link in the place of a directory (compared with the host git by table and over random sequences); a submodule gets an empty directory. A name that ends in `/`, `/.` or `/..` is a directory, never a file. A path with a conflict is refused (`is unmerged`). `checkout <pathspec>` without `--` does not print `Updated 1 path from the index`.',
       ],
       [
         'checkout `--orphan` / `--patch` / `--merge` / `--ours`·`--theirs` / `--track` / `-` / glob pathspec / reflog revspec (`@{…}`)',
@@ -451,13 +451,13 @@ const matrices = [
       ],
       [
         '`restore --staged --worktree`',
-        '⚠️',
-        'Restores HEAD and removes staged additions. Replacing a directory that also holds untracked entries stops before writes with `git.restore.untracked-obstruction`. Native Git can delete those entries.',
+        '✅',
+        'Restores HEAD and removes staged additions. As in git, a directory in the place of a file goes with its untracked files, and nothing brings them back; `restore` and `checkout -- <path>` do the same, `restore --staged` alone leaves the files.',
       ],
       [
         '`reset <path>` / `reset --soft|--mixed|--hard <rev>`',
         '✅',
-        'Path reset (`reset [HEAD] -- <path>`) unstages without touching the worktree, also a path only HEAD has; pathspec magic and globs that no file is named like loud-throw; tree reset moves HEAD with real soft/mixed/hard index/worktree semantics, including hard-reset removal of tracked paths absent from the target tree, mixed-reset `Unstaged changes after reset:` output, and the hard-reset `HEAD is now at …` stdout summary. Annotated commit tags peel before ref writes; non-commit tag targets are rejected before moving HEAD. Mode+pathspec forms (`reset --hard <path>`) loud-throw until non-HEAD path resets are implemented. Parent arithmetic (`HEAD~1`, `main^`, `HEAD^0`) supported; reflog/peel revspecs stay loud ceilings',
+        'Path reset (`reset [HEAD] -- <path>`) unstages without touching the worktree, also a path only HEAD has; pathspec magic and globs that no file is named like loud-throw; tree reset moves HEAD with real soft/mixed/hard index/worktree semantics, including hard-reset removal of tracked paths absent from the target tree, mixed-reset `Unstaged changes after reset:` output (a file that became a link or a directory is `M` or `D` there, not `T`), and the hard-reset `HEAD is now at …` stdout summary. Annotated commit tags peel before ref writes; non-commit tag targets are rejected before moving HEAD. `--hard` keeps a link in the place of a directory while every file behind it equals that of the commit (`status` then lists the files as deleted), where git replaces it unless they are the files its index remembers; called from a directory that a file has to replace, it refuses with 128 and changes nothing, where git deletes the current directory. `submodule.recurse` is not followed: submodules stay as they are, git puts back their files too. Mode+pathspec forms (`reset --hard <path>`) loud-throw until non-HEAD path resets are implemented. Parent arithmetic (`HEAD~1`, `main^`, `HEAD^0`) supported; reflog/peel revspecs stay loud ceilings',
       ],
       [
         '`show <rev>` / `show <rev>:<path>`',
@@ -487,7 +487,7 @@ const matrices = [
       [
         '`revert <commit>`',
         '⚠️',
-        "Clean single-parent commit revert only: requires a clean worktree and every touched path to still match the reverted commit's post-image, then writes the inverse and records a normal `Revert \"<subject>\"` commit. Dirty worktrees, conflicts, merge commits/mainline, multiple commits, `--no-commit`, and sequencer modes (`--continue|--abort|--quit|--skip`) loud-throw via `NotImplementedError('git.revert.<x>')` before mutation. A mode-only worktree change (`chmod 755 f`) is not seen as dirty: the revert overwrites it where git refuses (exit 128; backlog `vfs/git-vfs-fidelity-exec-symlink-attributes`)",
+        "Clean single-parent commit revert only: requires a clean worktree and every touched path to still match the reverted commit's post-image, then writes the inverse and records a normal `Revert \"<subject>\"` commit. Dirty worktrees, conflicts, submodules the commit adds, moves or removes, merge commits/mainline, multiple commits, `--no-commit`, and sequencer modes (`--continue|--abort|--quit|--skip`) loud-throw via `NotImplementedError('git.revert.<x>')` before mutation. A mode-only worktree change (`chmod 755 f`) is not seen as dirty: the revert overwrites it where git refuses (exit 128; backlog `vfs/git-vfs-fidelity-exec-symlink-attributes`)",
       ],
       [
         '`apply <patch-file>` / `apply -`',
@@ -497,7 +497,7 @@ const matrices = [
       [
         '`rm` / `mv`',
         '⚠️',
-        "`rm` refuses staged and changed files unless forced, in git's words, also a staged file whose directory was moved and is now a link to its new place (git's `rm --cached` takes that one), and settles a conflict without a refusal, treats `-r` as recursion (not force), validates all pathspecs before mutation, and prints `rm '<path>'` on success. `mv` refuses untracked sources before mutation, moves files into existing directories, and refuses destination overwrite unless forced; `mv <dir>` is still `NotImplementedError('git.mv.directory')`. Both update VFS and index together for tracked files",
+        "`rm` refuses staged and changed files unless forced, in git's words, also a file whose directory was moved and is now a link to its new place (git's `rm` takes an unchanged one, its `rm --cached` a staged one), and settles a conflict without a refusal, asks for `-f` for every submodule and then leaves the files in it on the disk (git takes an unchanged one without `-f` and deletes its files), treats `-r` as recursion (not force), validates all pathspecs before mutation, and prints `rm '<path>'` on success. `mv` refuses untracked sources before mutation, moves files into existing directories, and refuses destination overwrite unless forced; `mv <dir>` is still `NotImplementedError('git.mv.directory')`. Both update VFS and index together for tracked files",
       ],
       [
         '`config <key>` / `config <key> <value>`',

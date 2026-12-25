@@ -593,6 +593,29 @@ describe('cross-realm preview port — ADR-0086 dispatchStruct fast-path', () =>
     expect(await response.text()).toBe('current-worker');
   });
 
+  it('live loopback carries a page and accept-encoding as they were sent', async () => {
+    const page = '<!doctype html><head></head><p>page';
+    let accepted: string | null = null;
+    cleanup.add(
+      serveCrossRealmPreview(5308, async (req) => {
+        accepted = req.headers.get('accept-encoding');
+        const headers = { 'content-type': 'text/html', 'content-length': String(page.length) };
+        return new Response(page, { headers });
+      }),
+    );
+
+    const response = await dispatchCrossRealmLoopback(5308, {
+      url: 'http://localhost:5308/',
+      method: 'GET',
+      headers: { 'accept-encoding': 'gzip' },
+      body: null,
+    });
+
+    expect(await response?.text()).toBe(page);
+    expect(response?.headers.get('content-length')).toBe(String(page.length));
+    expect(accepted).toBe('gzip');
+  });
+
   it('live loopback reaches a scoped port owner without page-preview scope', async () => {
     cleanup.add(
       serveCrossRealmPreview(5307, async () => new Response('live-owner', { status: 200 }), {

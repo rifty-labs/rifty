@@ -167,6 +167,19 @@ async function run() {
     Blob.prototype.arrayBuffer = nativeArrayBuffer;
   }
 
+  // Last (its mkdir fails into the ledger): another writer of this origin's OPFS replaced a clean
+  // directory with a file. The mirror still holds the directory; `mkdir -p` must not skip it.
+  raw.mkdirSync('/proof/kind', { recursive: true });
+  await raw.flush();
+  const proofDir = await (await navigator.storage.getDirectory()).getDirectoryHandle('proof');
+  await proofDir.removeEntry('kind', { recursive: true });
+  const other = await (await proofDir.getFileHandle('kind', { create: true })).createWritable();
+  await other.write('a file');
+  await other.close();
+  const kindCleanBefore = raw.isPersistenceClean('/proof/kind');
+  await install.mkdir('/proof/kind', { recursive: true });
+  const kindSkipped = raw.isPersistenceClean('/proof/kind');
+
   return {
     cleanWrites,
     genericWrites,
@@ -180,5 +193,6 @@ async function run() {
     directoryFailed: directoryFailed.total,
     directoryHealed: directoryHealed.total,
     unreadable,
+    kind: { cleanBefore: kindCleanBefore, skipped: kindSkipped },
   };
 }

@@ -60,5 +60,5 @@ export function unknownSyntax(code: string, error: unknown, script?: Place): unk
   // The engine was asked inside a function, where it is allowed.
   if (message.startsWith("'new.target'"))
     return new SyntaxError('new.target expression is not allowed here');
-  return new NotImplementedError('vm.rewrite.syntax', message);
+  return new NotImplementedError('vm.host.syntax', message);
 }

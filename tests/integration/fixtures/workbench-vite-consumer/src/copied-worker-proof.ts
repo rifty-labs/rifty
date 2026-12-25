@@ -19,7 +19,7 @@ export async function proveCopiedToolchain(workerUrl: string): Promise<void> {
   const sandbox = await createSandbox({
     requireCrossOriginIsolation: false,
     toolchain: { workerUrl },
-    vmEngine: 'rewrite',
+    vmEngine: 'host',
   });
   try {
     let stdout = '';

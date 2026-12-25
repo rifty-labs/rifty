@@ -153,7 +153,9 @@ export async function doRestore(
       await g.checkout({
         op: 'restore',
         pathspecs,
-        ...(plan.staged ? { source: 'HEAD', removeMissing: true } : { source: plan.source }),
+        ...(plan.staged ? { source: 'HEAD' } : { source: plan.source, worktreeOnly: true }),
+        removeMissing: true,
+        cwd: ctx.cwd,
       });
     }
     return 0; // restore is silent

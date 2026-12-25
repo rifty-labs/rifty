@@ -1,7 +1,7 @@
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { isRef } from './ref-name.ts';
-import { gitdirOf } from './switch-tree.ts';
+import { gitdirOf } from './repo-config.ts';
 
 type Repo = { fs: GitFs; dir: string };
 

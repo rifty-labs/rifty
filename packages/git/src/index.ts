@@ -1,3 +1,4 @@
+export { configBoolean } from './config-text.ts';
 export { getGitCorsProxyUrl } from './cors-proxy.ts';
 export {
   assertCorsReachable,
@@ -20,11 +21,15 @@ export {
   PushRefusal,
   PushStopped,
   RemoteBranchAmbiguityError,
+  RemoteError,
+  SeveralValuesError,
   StartPointError,
   StashRefusal,
+  InTheWayError,
   BrokenBranchError,
   NoCommitCheckedOutError,
   UnmergedIndexError,
+  UnmergedPathsError,
   withoutLogins,
 } from './errors.ts';
 export { FETCH_WRITES } from './fetch.ts';
@@ -93,3 +98,4 @@ export type {
   TagInput,
   UnsupportedStatusEntry,
 } from './types.ts';
+export { EMPTY_TREE } from './merge.ts';

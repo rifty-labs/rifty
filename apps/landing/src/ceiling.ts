@@ -43,9 +43,9 @@ export const CEIL: readonly CeilDef[] = [
   {
     id: 'c_vm',
     label: 'node:vm',
-    chip: 'node:vm — QuickJS realm',
+    chip: 'node:vm — shared built-ins',
     compat: 'warn',
-    role: 'Real realm via QuickJS-WASM — about ES2023, not V8 parity.',
+    role: 'Contexts run in the page’s own engine and share its built-in classes. A separate realm, QuickJS-WASM, is a setting.',
   },
   {
     id: 'c_drain',

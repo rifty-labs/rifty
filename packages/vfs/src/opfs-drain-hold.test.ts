@@ -8,7 +8,7 @@ function saves() {
     throw new Error('no timeout expected');
   };
   const scheduler = new OpfsDrainScheduler(
-    { onReportTimeout: never, onBlockedBehindTimeout: never },
+    { onTimeout: never },
     undefined,
     (operations: readonly PersistOperation[]) => {
       batches.push(operations.map(({ paths }) => paths[0] ?? ''));
