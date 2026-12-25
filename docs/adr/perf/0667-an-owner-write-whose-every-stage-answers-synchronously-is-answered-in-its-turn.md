@@ -35,7 +35,14 @@ Even with every queue empty, each stage awaited, so an idle write took 19 microt
 - A refusal now (closed project, fatal owner, failed apply) is a sync throw where it was a
   rejection; `guardVfsMutations` and the dispatcher already carry both.
 - When idle, publication runs in the write's turn, after apply returns: never inside the
-  `FsSync` mutator (ADR-0275 §Context still holds); the reply still follows its publication.
-  It bends ADR-0275 §Consequences "Publication is asynchronous" for an idle write: open, with
-  the owner, before this ADR is accepted.
-- #1535's `InstallWindows` drain must use the same `loop` on merge.
+  `FsSync` mutator (ADR-0275 §Context still holds); the reply still follows its publication
+  (ADR-0275 §Corrections 2026-12-25).
+- An idle guard opens its journal scope in the call's turn. An owner write issued after the
+  call, while the guard's async apply runs, lands inside that scope: the page sees it only in
+  the scope's one state frame (from before the scope through the last revision), as an ordinary
+  write — the scope's resets name only the guest's applied endpoints. A failed guest apply
+  rolls nothing back (applied evidence only, ADR-0276): the owner write's bytes and publication
+  stand. Before, the same held for an owner write during an async apply; only the turn of
+  the call is new.
+- `InstallWindows` (ADR-0309) drains by the same `loop`; a write an install keeps waiting is
+  told `waits` in the turn its window drain finds nothing to pass, as before.
