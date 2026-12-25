@@ -1,11 +1,12 @@
 import { NotImplementedError } from '@riftydev/io';
 import { basename, joinPath, walkPath } from '@riftydev/vfs/internal';
 import git from 'isomorphic-git';
+import { configBoolean } from './config-text.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { IgnoreRules } from './ignore-rules.ts';
 import { pathspecMatch } from './pathspec.ts';
-import { gitdirOf } from './repo-config.ts';
+import { getSwitch, gitdirOf } from './repo-config.ts';
 import type { StatusEntry, SupportedStatusEntry } from './types.ts';
 
 /** Reachable isomorphic-git `${head}${workdir}${stage}` statusMatrix states. */
@@ -249,6 +250,43 @@ export async function statusMatrix(
       return [path, codes.indexOf(before), codes.indexOf(copy), codes.indexOf(index)];
     },
   });
+}
+
+export interface Uncommitted {
+  readonly staged: boolean;
+  readonly unstaged: boolean;
+}
+
+/** Whether a tracked path has changes, those of its mode too, which {@link statusMatrix} passes over. */
+export async function uncommitted(fs: GitFs, dir: string): Promise<Uncommitted> {
+  const modesCount = configBoolean((await getSwitch(fs, dir, 'core.filemode')) ?? 'true') !== false;
+  const found = { staged: false, unstaged: false };
+  await git.walk({
+    fs: readOnce(fs),
+    dir,
+    trees: [git.TREE({ ref: 'HEAD' }), git.WORKDIR({ refresh: false }), git.STAGE()],
+    map: async (_path, [head, disk, stage]) => {
+      if (!head && !stage) return null;
+      const [was, now, index] = await Promise.all(
+        [head, disk, stage].map(async (entry) => {
+          const type = await entry?.type();
+          return !entry || type === 'tree' || type === undefined
+            ? undefined
+            : { type, mode: await entry.mode(), oid: await entry.oid() };
+        }),
+      );
+      if (was?.mode !== index?.mode || was?.oid !== index?.oid) found.staged = true;
+      if (index?.type === 'commit') return null;
+      if (!index) return;
+      const isLink = (mode?: number) => mode === 0o120000;
+      const sameMode = modesCount
+        ? now?.mode === index.mode
+        : isLink(now?.mode) === isLink(index.mode);
+      if (now?.oid !== index.oid || !sameMode) found.unstaged = true;
+      return;
+    },
+  });
+  return found;
 }
 
 /** Each path is asked for once. Keep the original promises (including misses) above the ADR-0357 carrier. */
