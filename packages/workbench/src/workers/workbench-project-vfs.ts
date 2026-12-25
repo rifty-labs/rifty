@@ -31,9 +31,12 @@ import {
 import { projectState } from './project-revision-reach.ts';
 import {
   type ProjectReadOptions,
-  atomicDirectory,
-  atomicFile,
+  assertProjectPath,
+  errorFrom,
   projectReads,
+  readDirectoryResult,
+  readError,
+  readFileResult,
 } from './workbench-project-vfs-reads.ts';
 
 export interface WorkbenchProjectVfsOptions extends ProjectReadOptions {
@@ -85,10 +88,6 @@ export type WorkbenchRecoverableMutationResult<T> =
   | { readonly status: 'committed'; readonly value: T }
   | { readonly status: 'recoverable-failure'; readonly error: Error };
 
-function errorFrom(error: unknown): Error {
-  return error instanceof Error ? error : new Error(String(error));
-}
-
 function assertProjectRoot(options: WorkbenchProjectVfsOptions): string {
   const root = options.projectRoot;
   if (
@@ -107,29 +106,8 @@ function assertProjectRoot(options: WorkbenchProjectVfsOptions): string {
   return root;
 }
 
-function assertProjectPath(projectRoot: string, path: string, allowRoot: boolean): void {
-  if (
-    typeof path !== 'string' ||
-    !isAbsolute(path) ||
-    path.includes('\0') ||
-    normalizePath(path) !== path ||
-    (path !== projectRoot && !path.startsWith(`${projectRoot}/`)) ||
-    (!allowRoot && path === projectRoot)
-  ) {
-    throw new TypeError('Project VFS path is outside the active project');
-  }
-}
-
 function commitPaths(request: HostCommitRequest): readonly string[] {
   return request.kind === 'rename' ? [request.sourcePath, request.targetPath] : [request.path];
-}
-
-function readError(error: unknown): { readonly name: string; readonly message: string } {
-  const failure = errorFrom(error);
-  return {
-    name: failure.name.length > 0 ? failure.name : 'Error',
-    message: failure.message,
-  };
 }
 
 type PublicationAdmission = { enter(): void; leave(): void };
@@ -669,56 +647,6 @@ export function createWorkbenchProjectVfs(
     return task;
   };
 
-  const readFile = (
-    frame: Extract<PageProjectVfsFrame, { readonly type: 'workbench:project-vfs-read-file' }>,
-  ): void => {
-    assertProjectPath(projectRoot, frame.path, true);
-    let result: OwnerProjectVfsFrame;
-    try {
-      result = {
-        type: 'workbench:project-vfs-read-file-result',
-        requestId: frame.requestId,
-        ok: true,
-        ownerEpoch: options.authority.ownerEpoch,
-        treeRevision: options.authority.treeRevision,
-        entry: atomicFile(reads, frame.path),
-      };
-    } catch (error) {
-      result = {
-        type: 'workbench:project-vfs-read-file-result',
-        requestId: frame.requestId,
-        ok: false,
-        error: readError(error),
-      };
-    }
-    options.emit(result);
-  };
-
-  const readDirectory = (
-    frame: Extract<PageProjectVfsFrame, { readonly type: 'workbench:project-vfs-read-directory' }>,
-  ): void => {
-    assertProjectPath(projectRoot, frame.path, true);
-    let result: OwnerProjectVfsFrame;
-    try {
-      result = {
-        type: 'workbench:project-vfs-read-directory-result',
-        requestId: frame.requestId,
-        ok: true,
-        ownerEpoch: options.authority.ownerEpoch,
-        treeRevision: options.authority.treeRevision,
-        entries: Object.freeze(atomicDirectory(reads, frame.path)),
-      };
-    } catch (error) {
-      result = {
-        type: 'workbench:project-vfs-read-directory-result',
-        requestId: frame.requestId,
-        ok: false,
-        error: readError(error),
-      };
-    }
-    options.emit(result);
-  };
-
   return Object.freeze({
     handleFrame(frame: PageProjectVfsFrame): void | Promise<void> {
       assertAccepting();
@@ -746,10 +674,10 @@ export function createWorkbenchProjectVfs(
           startPump();
           return;
         case 'workbench:project-vfs-read-file':
-          readFile(frame);
+          options.emit(readFileResult(reads, projectRoot, frame));
           return;
         case 'workbench:project-vfs-read-directory':
-          readDirectory(frame);
+          options.emit(readDirectoryResult(reads, projectRoot, frame));
           return;
         default: {
           const unsupported: never = frame;

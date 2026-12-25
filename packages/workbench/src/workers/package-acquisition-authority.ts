@@ -3,7 +3,7 @@ import {
   type ShadowSubstitutionPlan,
   planShadowSubstitutionsFromLockfile,
 } from '@riftydev/npm-client/internal';
-import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
+import { normalizePath } from '@riftydev/vfs/internal';
 import { installInItself } from '../glue/install-in-script.ts';
 import type {
   InstallStampAuthority,
@@ -62,6 +62,13 @@ import {
   besideScripts,
 } from './install-window.ts';
 import {
+  canonicalTransitions,
+  normalizeSchedulingRoot,
+  promotionReason,
+  reasonOf,
+  restoreFailureText,
+} from './package-acquisition-support.ts';
+import {
   type PublishedPackageTree,
   type PublishedPackageTreeEntry,
   composePackageTreeAncestry,
@@ -78,55 +85,12 @@ const EMPTY_SHADOW_PLAN = planShadowSubstitutionsFromLockfile({
   packages: {},
 });
 
-function reasonOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
-/** What the user reads when a project opens without its packages (ADR-0635). */
-function restoreFailureText(error: unknown, root: string): string {
-  const cause =
-    error instanceof PackageAcquisitionError && error.failure !== 'snapshot-unavailable'
-      ? error.cause
-      : error;
-  const detail = (cause instanceof AggregateError ? cause.errors : [cause])
-    .map(reasonOf)
-    .join('; ')
-    .replaceAll(root, '');
-  const what =
-    error instanceof PackageAcquisitionError && error.failure === 'claim'
-      ? `Storage did not take the install record: ${detail}`
-      : detail;
-  // npm install over a refused lock is refused again. A lock fault without a code names both ways,
-  // and so does a lock that only misses a download: it is sound.
-  const { code, reason, feature } = (cause ?? {}) as Readonly<Record<string, unknown>>;
-  const reresolve = 'rm -f package-lock.json && npm install (installed versions may change)';
-  const command =
-    (code === 'EBROKENLOCK' && reason !== 'shadow-replay-cache-miss') ||
-    feature === 'npm-client.lockfile.earlier-rifty'
-      ? reresolve
-      : `npm install, once that is fixed. If package-lock.json is at fault: ${reresolve}`;
-  return `${what.replace(/\.$/, '')}. In the terminal: ${command}.`;
-}
-
-function promotionReason(result: InstallStampPromotionResult): string {
-  if (result.status === 'stale') return 'stamp-promotion-stale';
-  if (result.status === 'refused') return `stamp-promotion-${result.reason}`;
-  return 'stamp-identity-mismatch';
-}
-
 function unreachable(value: never): never {
   throw new Error(`unknown package acquisition command: ${String(value)}`);
 }
 
 function pathContains(container: string, candidate: string): boolean {
   return container === '/' || container === candidate || candidate.startsWith(`${container}/`);
-}
-
-function normalizeSchedulingRoot(root: string): string {
-  if (!isAbsolute(root)) {
-    throw new Error(`package acquisition scheduling root must be absolute; got: '${root}'`);
-  }
-  return normalizePath(root);
 }
 
 function resolveScheduledProject(
@@ -894,35 +858,9 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
     edits = false,
   ) {
     if (this.#adapter.originalNpm) return;
-    const canonicalTransitions = rawTransitions.map((raw): PackageMutationTransition => {
-      const root = normalizeSchedulingRoot(raw.mode === 'revoke' ? raw.root : raw.project.root);
-      return raw.mode === 'revoke'
-        ? { mode: 'revoke', root }
-        : { mode: 'demote', project: { ...raw.project, root } };
-    });
-    const byRoot = new Map<string, PackageMutationTransition>();
-    for (const transition of canonicalTransitions) {
-      const root = transition.mode === 'revoke' ? transition.root : transition.project.root;
-      if (transition.mode === 'demote') this.#rememberProject(transition.project);
-      const existing = byRoot.get(root);
-      if (!existing) {
-        byRoot.set(root, transition);
-        continue;
-      }
-      if (existing.mode === 'revoke' || transition.mode === 'revoke') {
-        byRoot.set(root, { mode: 'revoke', root });
-        continue;
-      }
-      if (existing.project.slug !== transition.project.slug) {
-        byRoot.set(root, { mode: 'revoke', root });
-      }
-    }
-    const transitions = [...byRoot.values()].sort((left, right) => {
-      const leftRoot = left.mode === 'revoke' ? left.root : left.project.root;
-      const rightRoot = right.mode === 'revoke' ? right.root : right.project.root;
-      if (leftRoot.length !== rightRoot.length) return leftRoot.length - rightRoot.length;
-      return leftRoot < rightRoot ? -1 : leftRoot > rightRoot ? 1 : 0;
-    });
+    const transitions = canonicalTransitions(rawTransitions, (project) =>
+      this.#rememberProject(project),
+    );
     for (const transition of transitions) {
       // The install that runs there holds the claim already; its promotion compares
       // package.json.
