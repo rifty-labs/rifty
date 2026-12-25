@@ -17,13 +17,14 @@ import { installHostAsyncKeepalive } from '../builtins/host-async-keepalive.ts';
 import { buildNodeEntryWorkerEntry } from '../builtins/node-entry-runtime-config.ts';
 import { runNodeEntry } from '../builtins/node-entry.ts';
 import { setActiveNodeProcessBootstrap } from '../builtins/process-bootstrap-identity.ts';
-import { exitNodeProcessNaturally } from '../builtins/process-lifecycle-events.ts';
+import { fatalReportText } from '../builtins/process-lifecycle-events.ts';
 import { type NodeProcess, bindNodeProcessDescendantAuthority } from '../builtins/process.ts';
 import { installTimerGlobals } from '../builtins/timers.ts';
 import { setVmEngineOverride } from '../builtins/vm/engine-name.ts';
 import {
   awaitDrain,
   drainProgramEntry,
+  exitNodeProcessAfterJobs,
   installEventLoopKeepalive,
 } from '../internal/event-loop-keepalive.ts';
 import { installRealmFunction } from '../module-loader/realm-function.ts';
@@ -62,12 +63,13 @@ export interface NoCoiChildInit {
 }
 
 /**
- * Each entry states its parts (ADR-0622): `installRegistry`, net's or `undefined` (an entry without
- * net); `fetch`, Node's (`nodeFetch`) or its absence (`fetchAbsent`).
+ * Each entry states its parts (ADR-0622): `installRegistry` and `portsHoldLoop`, net's or `undefined`
+ * (an entry without net); `fetch`, Node's (`nodeFetch`) or its absence (`fetchAbsent`).
  */
 export function installNoCoiChildWorker(
   installRegistry: ((config: string) => void) | undefined,
   fetch: NodeFetch,
+  portsHoldLoop: (() => boolean) | undefined,
   prepareTwins?: (
     call: KernelSyncApi['call'],
     cwd: string,
@@ -159,6 +161,8 @@ export function installNoCoiChildWorker(
         stderr: (text) => proc.stderr.write(text),
       });
       installRealmFunction();
+      // No cap, as a kernel child: a server or a watcher runs until it is stopped.
+      const drain = { capMs: Number.POSITIVE_INFINITY, hasRef: portsHoldLoop };
       if (init.eval !== undefined) {
         await runNodeEntry({
           ...nodeEvalEntryOptions(init.eval),
@@ -166,18 +170,20 @@ export function installNoCoiChildWorker(
           vfs,
           cwd: init.cwd,
         });
-        await awaitDrain({ capMs: 600_000 });
+        await awaitDrain(drain);
       } else {
         const entryPath = init.argv[1];
         if (entryPath === undefined) throw new Error('child entry is missing');
         const code = await enterProgram?.(entryPath, api.call);
         if (code !== undefined) proc.exit(code);
         // ADR-0594: the drain runs from launch; a stalled ES module entry ends at it.
-        await drainProgramEntry(runNodeEntry({ vfs, entryPath, cwd: init.cwd, ...twins }), {
-          capMs: 600_000,
-        });
+        await drainProgramEntry(runNodeEntry({ vfs, entryPath, cwd: init.cwd, ...twins }), drain);
       }
-      exitNodeProcessNaturally(proc);
+      // In one frame: the browser's own report goes by the owner, and may come after the exit.
+      await exitNodeProcessAfterJobs(proc, (error, code) => {
+        const report = new TextEncoder().encode(fatalReportText(error));
+        control.postMessage({ kind: 'control:self-exit', code, report });
+      });
     })().catch((error: unknown) => {
       const exit = error as { code?: unknown; exitCode?: unknown };
       if (exit?.code === 'RIFTY_PROCESS_EXIT' && typeof exit.exitCode === 'number') {

@@ -124,6 +124,7 @@ export function spawnNoCoiChild(
               if (frame?.kind === 'stdout' || frame?.kind === 'stderr') {
                 (frame.kind === 'stdout' ? stdout : stderr).push(frame.bytes);
               } else if (frame?.kind === 'control:self-exit') {
+                if (frame.report !== undefined) stderr.push(frame.report);
                 finish(frame.code);
               } else if (frame?.kind === 'control:caught-signals') {
                 caughtSignals = frame.mask;

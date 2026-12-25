@@ -20,6 +20,7 @@ import { leavePort, openHostBroadcastChannel } from '@riftydev/io';
  * bump (the `claim`/`claim-deny` frames are additive — ADR-0031).
  */
 
+import type { PortHandler } from '../port-registrations.ts';
 import { channelNameFor } from '../ws/channel.ts';
 import {
   PREVIEW_PORT_FRAME_VERSION,
@@ -74,12 +75,17 @@ function startOwnerAnswerer(port: number, channel: BroadcastChannel): void {
 
 const claiming = new Map<
   number,
-  { readonly won: Promise<boolean>; readonly abandon: () => void }
+  { readonly won: Promise<boolean>; readonly abandon: () => void; readonly handler: unknown }
 >();
 
 /** This realm has an open claim on `port`: another `listen` of it here is refused, as in Node. */
 export function isPortClaimed(port: number): boolean {
   return claiming.has(port);
+}
+
+/** Handlers of the ports being bound, those they get when the claim is won. */
+export function claimedHandlers(): readonly unknown[] {
+  return [...claiming.values()].map(({ handler }) => handler);
 }
 
 /** The server was closed before its claim settled: the port is free at once. */
@@ -103,7 +109,7 @@ export async function claimWon(port: number): Promise<boolean> {
  */
 export function claimPort(
   port: number,
-  opts: { readonly windowMs?: number } = {},
+  opts: { readonly windowMs?: number; readonly handler?: PortHandler } = {},
 ): Promise<boolean> {
   const windowMs = opts.windowMs ?? defaultClaimWindowMs;
   const channel = openHostBroadcastChannel(channelNameFor(previewPortChannelUrl(port)));
@@ -145,7 +151,7 @@ export function claimPort(
       id: myId,
     } satisfies PreviewPortFrame);
   });
-  claiming.set(port, { won, abandon });
+  claiming.set(port, { won, abandon, handler: opts.handler });
   return won;
 }
 

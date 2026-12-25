@@ -170,7 +170,7 @@ E 8 of 22, I 8 of 22, W 8 of 25, S 8 of 23 (row 19 since PR #486; 7 each before)
    are lost as a W spawn child (a later shell read too); from the W shell row 18's write lands 3/3,
    those from work an `'exit'` listener queues 2 of 3 (Node's since 2026-12-24, ADR-0445),
    and the SDK's project command and runBin run the jobs an `'exit'` listener queues, as Node since
-   2026-12-24 (no-COI children: `distribution/no-coi-exit-microtask-dropped`) — data loss, not order.
+   2026-12-24 (its children too) — data loss, not order.
 
 Not this item's (rows marked —): the rejection against a queued callback is
 `runtime-js/late-unhandled-rejection-drain` (browser hosts) and
@@ -358,8 +358,8 @@ Programs: `reference/next-tick-order/browser-turns/`. Open here: the isolate (qu
   not probed), and asynchronous re-entry adds 0.56–1.42 s on the 1e4 loop; the browser variant's
   reliance on Chromium's task priority (measured on 108 and 148 only), its unfinished design and
   «two caveats that stay in any case», unnamed there. The three exit-time findings this work
-  filed (`distribution/no-coi-exit-listener-tick-crash` (closed 2026-12-24),
-  `runtime-js/kernel-child-exit-writes-data-loss` (closed 2026-12-24), `distribution/no-coi-exit-microtask-dropped`)
+  filed (`distribution/no-coi-exit-listener-tick-crash`, `runtime-js/kernel-child-exit-writes-data-loss`,
+  `distribution/no-coi-exit-microtask-dropped`; all closed 2026-12-24)
   were reported to the user in the same thread as separate defects; they are not part of this
   question or this answer.
 

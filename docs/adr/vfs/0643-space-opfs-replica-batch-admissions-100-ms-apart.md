@@ -113,6 +113,10 @@ microtask flags) schedule events, not persistence: nothing to reuse.
    `runtime.writeFile` would wait forever. A guest replacing
    `performance` (fake timers) would move admissions it did not set. Tests
    supply a clock through the drain's `timers` seam.
+   Correction 2026-12-25: so the drain holds no guest loop, and a program
+   waiting for `fsync` on it ended at 0 in the middle of the wait (the guest
+   watchdog had held it by accident). The wait itself holds the loop of the
+   process that asked, in `fs` (`stillInFlight`, `fs-io-turn.ts`).
 6. **A command's end admits.** When a Workbench terminal command ends (PTY
    `beforeExit`, before `pty:exit` reaches the prompt) the owner admits what
    gathered, not waiting for it: the command end stays non-durable

@@ -24,7 +24,7 @@ export function inFlightIo(owner?: SameRealmCallbacks): Set<() => void> {
 /**
  * The process ends (`exit()`, a fatal error): Node joins its threadpool, so every
  * submitted request completes and no callback runs. An aborted child only cancels.
- * Only pending requests. An operation cannot submit another.
+ * Only pending requests. An operation submits no other; its own rest (`stillInFlight`) ends in this walk.
  */
 export function completeSubmittedIo(process: object): void {
   primordials.SetPrototypeForEach(inFlightIo(sameRealmCallbacks(process)), endOne);
