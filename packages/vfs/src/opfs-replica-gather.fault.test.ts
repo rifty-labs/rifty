@@ -529,44 +529,38 @@ describe('replica batch gathering on the real clock (ADR-0643)', () => {
     expect(tree(disk.reopen())[last]).toBe(String((WRITES - 1) % 251));
   });
 
-  for (const [name, below, last] of [
+  // The turn a full gather goes at is the supplied clock's to tell; no load reds this. Without the caps
+  // it does red: 15 of 15 runs, 5 at once beside 5 busy loops on 4 CPUs (linux-x64, 2026-12-25).
+  for (const [name, cap, quarter] of [
     [
       `${REPLICA_GATHER_MAX_OPS} ops`,
+      (c: Commit) => c.ops / REPLICA_GATHER_MAX_OPS,
       (fs: OpfsFsSync) => {
-        for (let i = 1; i < REPLICA_GATHER_MAX_OPS; i++) fs.writeFileSync(`/f${i}`, bytes(1));
+        for (let i = 0; i < REPLICA_GATHER_MAX_OPS / 4; i++) fs.writeFileSync('/f', bytes(1));
       },
-      (fs: OpfsFsSync) => fs.writeFileSync('/f0', bytes(1)),
     ],
     [
       `${REPLICA_GATHER_MAX_BYTES} capture bytes`,
-      (fs: OpfsFsSync) => fs.writeFileSync('/big', new Uint8Array(REPLICA_GATHER_MAX_BYTES - 1)),
-      (fs: OpfsFsSync) => fs.writeFileSync('/one', bytes(1)),
+      (c: Commit) => c.bytes / REPLICA_GATHER_MAX_BYTES,
+      (fs: OpfsFsSync, i: number) =>
+        fs.writeFileSync(`/f${i}`, new Uint8Array(REPLICA_GATHER_MAX_BYTES / 4)),
     ],
   ] as const) {
-    it(`inside the spacing, ready ops reaching ${name} are admitted at the next timer turn`, async () => {
+    it(`a burst of twice ${name} in quarters, a timer turn after each: no batch is past the cap`, async () => {
       const disk = replicaDisk({ autoOpen: true });
       const fs = new OpfsFsSync(root(), surface, { replica: disk.sink });
-      const warm = new OpfsFsSync(root(), surface, {
-        replica: replicaDisk({ autoOpen: true }).sink,
-      });
-      below(warm);
-      last(warm);
-      await warm.flush();
-      const admitted = await spaced(fs, disk);
-      below(fs);
-      await turn();
-      expect(disk.commits).toHaveLength(1); // one short of the cap: waits out the spacing
-      last(fs);
-      expect(disk.commits).toHaveLength(1);
-      await turn();
-      expect(disk.commits).toHaveLength(2);
-      // Admitted inside the spacing, so only the cap could have admitted them.
-      // physical: observed 29.9 ms max (ops; bytes 22.3 ms max), margin 3.3× (linux-x64 WSL2, 30 runs at load average 3–13, 2026-12-24)
-      expect((disk.commits[1]?.at ?? Number.POSITIVE_INFINITY) - admitted).toBeLessThan(
-        REPLICA_GATHER_MS,
-      );
-      // Its 4096 records are encoded and read back: not within the next row's 100 ms.
-      await Promise.all(disk.commits.map((c) => c.landed));
+      await spaced(fs, disk);
+      const before = disk.commits.length;
+      for (let i = 0; i < 8; i++) {
+        quarter(fs, i);
+        await turn();
+        // Behind a commit in flight a batch goes whole: none is while the next quarter is written.
+        await Promise.all(disk.commits.map((c) => c.landed));
+      }
+      await fs.flush();
+      const filled = disk.commits.slice(before).map(cap);
+      expect(filled.reduce((sum, part) => sum + part, 0)).toBe(2);
+      expect(Math.max(...filled)).toBeLessThanOrEqual(1);
     });
   }
 
