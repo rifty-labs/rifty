@@ -38,6 +38,7 @@ if (workerData?.nested) {
     if (workerData.act === 'wait')
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, workerData.ms);
     else for (const end = Date.now() + workerData.ms; Date.now() < end; );
+    if (workerData.exits) process.exit();
   });
 } else if (!isMainThread) {
   parentPort.on('message', () => {});
@@ -46,6 +47,9 @@ if (workerData?.nested) {
   server.listen(port, () => parentPort.postMessage('listening'));
 } else if (process.argv[2] === 'client') {
   await ask('another process');
+} else if (process.argv[2] === 'listen later') {
+  process.once('message', () => setTimeout(async () => process.send(await listenHere(held)), 1200));
+  process.send('up');
 } else if (process.argv[2] === 'with a thread') {
   await holder({ on: held, act: 'compute', ms: 20_000 });
   process.send('up');
@@ -85,4 +89,12 @@ if (workerData?.nested) {
   child.kill('SIGKILL');
   await gone;
   console.log('its process killed while it computes:', await listenHere(held));
+
+  const other = fork(self, ['listen later'], { stdio: ['ignore', 'inherit', 'ignore', 'ipc'] });
+  await once(other, 'message');
+  await holder({ on: held, act: 'compute', ms: 300, exits: true });
+  other.send('go');
+  const later = once(other, 'message');
+  for (const end = Date.now() + 3000; Date.now() < end; );
+  console.log('of a thread that ended while its process computes:', (await later)[0]);
 }
