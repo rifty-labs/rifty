@@ -90,8 +90,8 @@ describe('runCode limits (I4)', () => {
     const code =
       "const a = []; for (let i = 0; i < 7.5e5; i++) a.push({ i, s: 'k' + i }); console.log(a.length)";
     // Needs a limit of 62: 61 ended `memory` 6 of 6, 62 completed 2 of 6, 63 6 of 6 (isolated-vm decides on
-    // the heap after a full GC, not the peak heapUsed 70–71): 2.6× over 24; heapTotal 94–95, 2.7× under 256.
-    // Near a limit the outcome is GC timing (README §API): 2e6 (~155 MiB) completed at 128 (#1559).
+    // the heap after a full GC, not the peak heapUsed 70–71): 2.6× over 24; peak heapTotal 88–95, 2.7× under 256.
+    // Near a limit the outcome is GC timing (README §API): 2e6 (over 145 MiB) completed at 128 (#1559).
     // 24 ends by the heap limit, not the RSS watchdog (328), the runtime's floor (~10) 2.4× under it.
     // Both sides of isolated-vm's own default (128). The low run reds an isolate at 128 (the option not
     // passed to isolated-vm, or every limit 128), at the default 256 (the option dropped), unlimited.
