@@ -8,6 +8,7 @@ import {
 } from '@riftydev/io';
 import { bindFrame } from '@riftydev/io/internal';
 import type { KernelStdioInputReader, TtyMode } from '@riftydev/kernel';
+import { assertGuestAlive, atGuestDeath } from '@riftydev/kernel/internal';
 import { NotImplementedError } from '@riftydev/vfs/internal';
 import { ref as refEventLoop, unref as unrefEventLoop } from '../internal/event-loop-keepalive.ts';
 import { EventEmitter } from './events.ts';
@@ -221,7 +222,9 @@ export function makeStdinReader(
     while (reads.length > 0 && (pending.length > 0 || eofReceived)) {
       const request = reads.shift()!;
       const bytes = take(request.length);
-      deferPool(() => request.callback(null, bytes));
+      // A child's read is this realm's work: a program dead of a signal has no turns.
+      if (request.held) deferPool(() => request.callback(null, bytes));
+      else request.callback(null, bytes);
     }
     syncKeepalive();
     while (handle.reading && pending.length > 0) {
@@ -398,6 +401,17 @@ export function makeStdinReader(
     ready: () => (closed ? 'end' : ready()),
   };
   Object.defineProperty(stdin, INHERIT_STDIN, { value: inherit });
+  // What a program dead of a signal has not read is the next reader's; a child on its fd 0 reads on.
+  if (input)
+    atGuestDeath(() => {
+      const inherited = reads.filter((read) => !read.held);
+      reads.splice(0, reads.length, ...inherited);
+      if (!wanting) return;
+      // The demand was made at the dead reader's length.
+      wanting = false;
+      input?.unwant();
+      pump();
+    });
   /** A poll left fd 0 non-blocking, as uvwasi's does (`uv_poll_init`): a read that would wait fails. */
   let polled = false;
   const wouldBlock = (): Error | null =>
@@ -512,6 +526,7 @@ export function installInputStream(
       if (!handle.reading) handle.readStart();
     },
     write(chunk: Uint8Array, _encoding: string, done: (error?: Error | null) => void) {
+      assertGuestAlive();
       try {
         const terminal = terminalInputWriter(target);
         if (!terminal) throw new NotImplementedError('process.stdin.write', 'stdin is not a TTY');

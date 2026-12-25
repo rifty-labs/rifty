@@ -344,13 +344,9 @@ test('pnpm sh launchers run as under dash and Node on every start route (COI Wor
     for (const line of LINES) {
       const row = oracle(line);
       if (line === 'npm run probe') {
-        // npm's script banner around the command (blank, `> probe`, blank): rifty prints the
-        // command line only (backlog/npm-client/npm-run-script-banner); excluded, nothing else.
-        const [blank, event, command, after, ...rest] = row.stdout;
-        expect([blank, event, after]).toEqual(['', '> probe', '']);
-        row.stdout = [command!, ...rest];
         // On a terminal npm also draws its progress spinner on stderr, each frame erased
-        // (`\x1b[1G\x1b[0K`); rifty's draws none (same item). Its frames excluded, nothing else.
+        // (`\x1b[1G\x1b[0K`); rifty's draws none (backlog/npm-client/npm-progress-spinner). Its
+        // frames excluded, nothing else.
         row.stderr = dropSpinner(row.stderr);
       }
       expected.push(row);

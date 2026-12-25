@@ -10,8 +10,8 @@ import type { StdinReader } from './types.ts';
 export interface TerminalLineDisciplineHooks {
   /** Echo to the terminal itself, never to a redirected stdout. */
   echo(text: string): void;
-  /** INTR with ISIG: SIGINT for the foreground job. */
-  interrupt(): void;
+  /** INTR or QUIT with ISIG: the signal for the foreground programs. */
+  signal(signal: 'SIGINT' | 'SIGQUIT'): void;
   /** A special character rifty does not implement; the byte is consumed. */
   refuse(message: string): void;
 }
@@ -29,7 +29,6 @@ const INPUT_BOUND = 65_536;
 const READ_SIZE = 65_536;
 
 const UNSUPPORTED: Readonly<Record<number, string>> = {
-  [QUIT]: '^\\ (SIGQUIT)',
   [SUSP]: '^Z (job control)',
   [STOP]: '^S (output flow control)',
 };
@@ -135,7 +134,7 @@ export class TerminalLineDiscipline implements StdinReader {
       for (const answer of this.#cooked.type(data)) {
         this.#act(answer);
         if (this.#aborted && answer.kind !== 'echo') {
-          ack(this.#aborted); // its own INTR ended the input
+          ack(this.#aborted); // its own INTR or QUIT ended the input
           return true;
         }
       }
@@ -300,7 +299,7 @@ export class TerminalLineDiscipline implements StdinReader {
         this.#ready.length = 0;
         this.#readySlots = 0;
         this.#settle();
-        this.#hooks.interrupt();
+        this.#hooks.signal(answer.key === QUIT ? 'SIGQUIT' : 'SIGINT');
         return;
       case 'refused':
         this.#hooks.refuse(`rifty: terminal ${UNSUPPORTED[answer.key]} is not supported\r\n`);

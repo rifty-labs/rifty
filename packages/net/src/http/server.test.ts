@@ -20,9 +20,9 @@ import { dispatchToPort, listPorts, unregisterPort } from '../registry.ts';
 import { BridgedWebSocket } from '../ws/bridge.ts';
 import { portChannelNameForPort } from '../ws/channel.ts';
 import httpDefault from './index.ts';
+import type { ServerResponse } from './node-messages.ts';
 import type { IncomingMessageFromFetch } from './request.ts';
-import type { ServerResponse } from './response.ts';
-import { ServerSocket } from './server-socket.ts';
+import type { ServerSocket } from './server-socket.ts';
 import { createServer } from './server.ts';
 
 const requireFromHere = createRequire(import.meta.url);
@@ -259,31 +259,7 @@ describe('createServer — options plus request listener', () => {
 describe('HttpServer — raw bytes in the middle of a response', () => {
   const raw = 'HTTP/1.1 408 Request Timeout\r\n\r\n';
 
-  it('are refused by name', async () => {
-    const server = createServer((req, res) => {
-      res.write('x');
-      expect(() => (req.socket as ServerSocket).write(raw)).toThrow('http.socket.write');
-      res.end();
-    }).listen(0);
-    const { port } = server.address() as { port: number };
-    expect(
-      await (await dispatchToPort(port, new Request(`http://localhost:${port}/`))).text(),
-    ).toBe('x');
-    server.close();
-  });
-
-  it("are refused by name again after a 'clientError' handler threw", () => {
-    const server = createServer();
-    const socket = new ServerSocket(0, 1024, { answered: () => {}, closed: () => {} });
-    ServerSocket.serve(socket, server as never);
-    server.on('clientError', () => {
-      throw new Error('handler');
-    });
-    expect(() => socket.emit('error', new Error('cut'))).toThrow('handler');
-    expect(() => socket.write('raw')).toThrow(/http\.socket\.write/);
-  });
-
-  it("break it from a 'clientError' handler, and the connection closes", async () => {
+  it('break it at its client, as a parser does, and the connection closes', async () => {
     const server = createServer((_req, res) => {
       res.write('x');
       setTimeout(() => res.socket?.emit('error', new Error('broken')), 0);
@@ -291,7 +267,7 @@ describe('HttpServer — raw bytes in the middle of a response', () => {
     server.on('clientError', (_err, socket) => (socket as ServerSocket).write(raw));
     const { port } = server.address() as { port: number };
     const response = await dispatchToPort(port, new Request(`http://localhost:${port}/`));
-    await expect(response.text()).rejects.toMatchObject({ code: 'ECONNRESET' });
+    await expect(response.text()).rejects.toMatchObject({ code: 'HPE_INVALID_CHUNK_SIZE' });
     await new Promise((resolve) => server.close(resolve));
   });
 });
@@ -900,7 +876,8 @@ describe('a Content-Length reached without end()', () => {
       for (const event of ['finish', 'close']) res.on(event, () => events.push(event));
       res.setHeader('Content-Length', 5);
       res.write('whole');
-      setTimeout(() => res.end(), 30);
+      // On its way as the client leaves. One 5 ms later is cut: parity `http/server-whole-reply-unended`.
+      client.signal.addEventListener('abort', () => setImmediate(() => res.end()));
     }).listen(0);
     const { port } = server.address() as { port: number };
     const client = new AbortController();

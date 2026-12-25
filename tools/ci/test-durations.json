@@ -306,6 +306,7 @@
     "[chromium] › no-coi-agent-installed-cli.spec.ts": 16.3,
     "[chromium] › no-coi-agent-network.spec.ts": 1.3,
     "[chromium] › no-coi-agent-sdk.spec.ts": 11.9,
+    "[chromium] › no-coi-blocked-owner.spec.ts": 75,
     "[chromium] › no-coi-child-processes.spec.ts": 40.9,
     "[chromium] › no-coi-configured-startup.spec.ts": 37,
     "[chromium] › no-coi-dev-hmr.spec.ts": 84.9,

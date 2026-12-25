@@ -15,10 +15,10 @@ import {
   E_NOENT,
   E_NOTCAPABLE,
   type WasiCtx,
-  dec,
   dirBase,
   errToWasiErrno,
   hasRight,
+  readText,
 } from './shared.ts';
 
 export type Resolved =
@@ -75,7 +75,7 @@ export function resolveAt(
   const base = dirBase(ctx, fd);
   if (!base.ok) return base;
   if (!hasRight(base.entry, rights)) return refused(E_NOTCAPABLE);
-  const raw = dec.decode(ctx.bytes().subarray(ptr, ptr + len));
+  const raw = readText(ctx, ptr, len);
   if (raw.startsWith('/')) return refused(E_NOTCAPABLE);
   let rel = raw;
   try {

@@ -1,0 +1,69 @@
+/** `vm-engine.js` as a file (ADR-0640): what reads it, what a missing or broken one says, and that the next use reads again. */
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+const FILE = fileURLToPath(
+  new URL('../../src/builtins/vm/generated/vm-engine.js', import.meta.url),
+);
+const realm = globalThis as Record<string, unknown>;
+
+let vm: typeof import('../../src/builtins/vm/index.ts');
+let directory: string;
+beforeEach(async () => {
+  vi.resetModules(); // a program's realm: nothing read yet
+  directory = mkdtempSync(join(tmpdir(), 'vm-engine-'));
+  realm.__RIFTY_ASSETS_URL = directory;
+  realm.__RIFTY_VM_ENGINE = 'rewrite';
+  vm = await import('../../src/builtins/vm/index.ts');
+});
+afterEach(() => {
+  rmSync(directory, { recursive: true, force: true });
+  realm.__RIFTY_ASSETS_URL = undefined;
+  realm.__RIFTY_VM_ENGINE = undefined;
+});
+
+const failure = (reason: string) =>
+  `rifty: node:vm could not load vm-engine.js (${directory}/vm-engine.js): ${reason}`;
+const put = () => copyFileSync(FILE, join(directory, 'vm-engine.js'));
+
+it('is read by the first context or script, not by runInThisContext', () => {
+  expect(vm.runInThisContext('1 + 1')).toBe(2);
+  expect(vm.isContext({})).toBe(false);
+  for (const use of [
+    () => vm.createContext({}),
+    () => new vm.Script('1'),
+    () => vm.runInNewContext('1'),
+  ])
+    expect(use).toThrow(failure('ENOENT'));
+  put();
+  expect(vm.runInNewContext('x + 1', { x: 1 })).toBe(2);
+  rmSync(join(directory, 'vm-engine.js'));
+  expect(vm.runInNewContext('x + 2', { x: 1 })).toBe(3);
+});
+
+it.each([
+  ['an HTML fallback page', '<!doctype html>', 'Unexpected token'],
+  ['a cut file', 'var engine=(()=>{', ''],
+])('%s fails by name', (_name, text, reason) => {
+  writeFileSync(join(directory, 'vm-engine.js'), text);
+  expect(() => vm.runInNewContext('1')).toThrow(failure(reason));
+  put();
+  expect(vm.runInNewContext('1')).toBe(1);
+});
+
+it('a context made after the program changed its globals has the engine’s own', () => {
+  put();
+  const { now } = Date;
+  const { random } = Math;
+  Date.now = () => 7;
+  Math.random = () => 8;
+  try {
+    expect(vm.runInNewContext('Date.now() === 7 || Math.random() === 8')).toBe(false);
+  } finally {
+    Date.now = now;
+    Math.random = random;
+  }
+});

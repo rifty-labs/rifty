@@ -176,16 +176,16 @@ bin that never yields (`while (true) {}`) blocks the 10 s limit too: set your ow
 
 Cache headers for the Worker's files, bundled or copied from the Workbench `dist/assets/`:
 a name with a content hash → `Cache-Control: public, max-age=31536000, immutable`; a name
-without one (the copied `no-coi-toolchain-worker.js`, `quickjs.wasm`, `node-crypto.wasm`, `zlib.wasm`, `node-glob.js`) → `no-cache`, or an
+without one (the copied `no-coi-toolchain-worker.js`, `quickjs.wasm`, `node-crypto.wasm`, `zlib.wasm`, `node-glob.js`, `vm-engine.js`) → `no-cache`, or an
 upgrade keeps the old file. Vite hashes every name, the entry's too. A host that revalidates
 the hashed files as well makes each child process wait for one more round trip.
 
 ### Files read on first use
 
-Three files are read by the first call that needs them, from beside the Worker's own:
+Four files are read by the first call that needs them, from beside the Worker's own:
 `zlib.wasm` (26 KB gzipped, the first compression), `node-crypto.wasm` (0.7 MB gzipped, the first
-`node:crypto` key, signature, cipher or password hash) and `node-glob.js` (15 KB gzipped, the first `fs.glob` or
-`path.matchesGlob`). Vite's and webpack's builds emit them there. Another bundler: copy
+`node:crypto` key, signature, cipher or password hash), `node-glob.js` (15 KB gzipped, the first `fs.glob` or
+`path.matchesGlob`) and `vm-engine.js` (11 KB gzipped, the first `node:vm` context or script). Vite's and webpack's builds emit them there. Another bundler: copy
 them from `@riftydev/runtime-js/dist`, or set `globalThis.__RIFTY_ASSETS_URL` in the
 Worker to the absolute URL of the directory that has them (another origin: with CORS headers). The dev servers of Vite 5 and 7 (8 does) do not
 serve them beside a pre-bundled Worker; name their directory in the Worker's file (the build is not
@@ -725,8 +725,8 @@ MIT
 ### No-COI VM selection
 
 Toolchain sandboxes default `node:vm` to `rewrite`, with no QuickJS WASM preload.
-This is degraded: direct eval can reach host globals, fresh contexts see host
-globals, and cross-realm `instanceof` differs. The capability report discloses it.
+This is degraded: contexts share the host's built-in classes, so `instanceof` is true across contexts and a
+patched prototype is seen by all. The capability report discloses it.
 Pass top-level `vmEngine: 'quickjs'` to `createSandbox` for the existing real-realm
 engine; it loads WASM before the first program, not before ready (ADR-0620), and
 retains selection on restart. A failed load fails the `vm` call that needs it;

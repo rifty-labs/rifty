@@ -17,6 +17,7 @@ import {
   decodeIpcFrame,
   globalProcessManager,
 } from '@riftydev/kernel';
+import { assertGuestAlive, isGuestDead } from '@riftydev/kernel/internal';
 import { beginNodeEvalExplicitExit } from '../internal/event-loop-keepalive.ts';
 import { allowedNodeEnvironmentFlags } from '../internal/node-environment-flags.ts';
 import {
@@ -113,7 +114,7 @@ let currentCwd = '/workspace';
 export interface NodeProcessDescendantAuthority {
   kill(pid: number, signal: string): boolean;
   signal(pid: number, signal: SignalName | null): SignalOutcome;
-  signalHosted(pid: number, signal: SignalName): void;
+  signalHosted(pid: number, signal: SignalName, dying?: true): void;
   snapshot(): readonly { readonly pid: number }[];
 }
 
@@ -579,8 +580,9 @@ export class NodeProcess extends EventEmitter {
     };
     port.start();
 
-    this.send = (...args: unknown[]): boolean =>
-      sendNodeIpc(
+    this.send = (...args: unknown[]): boolean => {
+      assertGuestAlive();
+      return sendNodeIpc(
         {
           owner: 'process',
           connected: !this.#ipcDisconnected,
@@ -596,6 +598,7 @@ export class NodeProcess extends EventEmitter {
         },
         args,
       );
+    };
 
     this.disconnect = (): void => {
       if (this.#ipcDisconnected) {
@@ -651,7 +654,7 @@ export class NodeProcess extends EventEmitter {
     if (frame.kind === 'ipc:tty-resize') this.#resizeTty(frame.cols, frame.rows);
     else if (frame.kind === 'control:kill-tree') this.#killDescendant(frame.pid, frame.signal);
     else if (frame.kind !== 'control:signal') this.#rejectControlFrame();
-    else this.#signals.receive(frame.signal, frame.pid);
+    else this.#signals.receive(frame.signal, frame.pid, frame.dying);
   }
 
   /** A closed or failing control channel drops the frame (and closes): `false`. */
@@ -685,7 +688,7 @@ export class NodeProcess extends EventEmitter {
 
   #receiveControlFrame(value: unknown): IpcFrame | null {
     try {
-      return admittedFrame(decodeIpcFrame(value), this.#exit.exiting);
+      return admittedFrame(decodeIpcFrame(value), this.#exit.exiting && !isGuestDead());
     } catch {
       this.#rejectControlFrame();
       return null;
@@ -724,8 +727,8 @@ export class NodeProcess extends EventEmitter {
         Reflect.apply(kill, authority, [pid, signal]) as boolean,
       signal: (pid: number, name: SignalName | null) =>
         Reflect.apply(signal, authority, [pid, name]) as SignalOutcome,
-      signalHosted: (pid: number, name: SignalName) => {
-        Reflect.apply(signalHosted, authority, [pid, name]);
+      signalHosted: (pid: number, name: SignalName, dying?: true) => {
+        Reflect.apply(signalHosted, authority, [pid, name, dying]);
       },
       snapshot: (): readonly { readonly pid: number }[] =>
         Reflect.apply(snapshot, authority, []) as readonly { readonly pid: number }[],

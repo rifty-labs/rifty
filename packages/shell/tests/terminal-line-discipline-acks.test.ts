@@ -15,7 +15,7 @@ function discipline() {
   let interrupts = 0;
   const tty = new TerminalLineDiscipline({
     echo: () => {},
-    interrupt: () => {
+    signal: () => {
       interrupts++;
     },
     refuse: () => {},

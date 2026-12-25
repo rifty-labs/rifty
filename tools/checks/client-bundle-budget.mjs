@@ -38,6 +38,8 @@
  * generic and 35.8 off toolchain. Packed run in CI @7da29f8af: generic 1454503/465227,
  * toolchain start set 214273/72135, start set + runner 1604521/527157. Caps unchanged, the manager's
  * decision: PRs in work take most of the room; they go down in a PR of their own after those.
+ * 2026-12-25, toolchain start set + runner gzip only: 569000 → 576000 (the manager's decision). Cause:
+ * #1065, Node's own http message classes; CI packed probe 51689867421 @c0a286a0a 570318, main 562910.
  * Raw reports/requests: docs/backlog/toolchain-build/reference/client-bundle-budget-evidence.json.
  */
 export const CLIENT_BUNDLE_BUDGETS = {
@@ -49,7 +51,7 @@ export const CLIENT_BUNDLE_BUDGETS = {
 
 /** Start set + what runs a program, both fetched at every boot (ADR-0620). */
 export const CLIENT_BUNDLE_BOOT_BUDGETS = {
-  toolchain: { min: 1_830_000, gzip: 569_000 },
+  toolchain: { min: 1_830_000, gzip: 576_000 },
 };
 
 /** The report must already include all readiness-joined JS requests. */

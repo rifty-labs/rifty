@@ -457,7 +457,7 @@ async function harness(
     projectRoot: PROJECT_ROOT,
     vfs,
     git,
-    commitIdentity: COMMIT_IDENTITY,
+    commitIdentity: async () => COMMIT_IDENTITY,
   });
   const revision = () =>
     Object.freeze({
