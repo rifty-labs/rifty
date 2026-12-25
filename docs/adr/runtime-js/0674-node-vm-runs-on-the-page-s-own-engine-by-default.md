@@ -37,6 +37,7 @@ Measured 2026-12-24 against Node v24.16.0:
    shared classes, `vm/quickjs-global-object` by one descriptor (`configurable` of a declared `var` without a value,
    compat ❌). `quickjs-is-proxy` and `quickjs-membrane` repeat on QuickJS cases that run on the default too.
 6. QuickJS's code and WASM are read by no tier until selected (the packed proof reads every entry's boot graph).
+   The generic worker boots on 459316 B of gzipped JS (was 483533) and without the WASM.
 
 ## Consequences
 
