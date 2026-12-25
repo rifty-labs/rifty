@@ -118,25 +118,17 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[], cwd?: 
     ['.. ../../z', '../ ../../z', '../.. ../../z', './ ../../z', 'f ..', '../f ../../s/..'],
     'd/e',
   ],
-  'into the repository itself': [
-    (r) => r.link('d', 'l').git('add', 'l'),
-    [
-      '-n a .git',
-      '-v d .git/k',
-      '-k a nope .GIT',
-      'x/e s/.git',
-      'x git~1',
-      's/x .gitk',
-      'b s/.git./',
-    ],
-  ],
   'a file of the index is a directory, and there is one of the name': [
     (r) => r.rm('a').write('a/q', 'q\n').write('s/a/z', 'z\n'),
     ['a s', '-kv a b s'],
   ],
-  'a file where the index has a conflict in a directory that is gone': [
-    (r) => stopped(r).rm('d'),
-    ['b d', 's/x x/e'],
+  'onto a conflict whose file is gone': [
+    (r) => stopped(r).rm('d/c').write('s/c', 's\n').git('add', 's/c'),
+    ['-v b d/c', 's/x d'],
+  ],
+  'a directory over a conflict whose directory is gone': [
+    (r) => stopped(r).write('q/c', 'q\n').write('q/r', 'r\n').git('add', 'q').rm('d'),
+    ['-v q d'],
   ],
   'dots out of the repository': [
     same,
@@ -229,6 +221,98 @@ it('an entry stays assumed unchanged', async () => {
   }
   expect(indexOf(r, '-v')).toBe(r.oracle('ls-files', '-s', '-v').stdout);
 });
+
+type Pair = Awaited<ReturnType<typeof pair>>;
+/** `d/e` in conflict. */
+const conflicted = (r: Pair): void => {
+  r.oracle('checkout', '-qb', 'o');
+  r.write('d/e', 'o\n');
+  r.oracle('commit', '-qam', 'o');
+  r.oracle('checkout', '-q', 'main');
+  r.write('d/e', 'm\n');
+  r.oracle('commit', '-qam', 'm');
+  expect(r.oracle('merge', 'o').status).toBe(1);
+};
+/** Here the index, HEAD or the stages of a conflict would be lost. */
+const REFUSED: Record<string, [feature: string, setup: (r: Pair) => unknown, lines: string[]]> = {
+  'into .git, by any of its names': [
+    'git.mv.into-git-dir',
+    (r) => {
+      r.link('.git', 'lg');
+      r.link('.', 'here');
+      r.oracle('add', 'lg', 'here');
+    },
+    [
+      ...['a .git', '-n a .git', '-v d .git/k', '-k a .GIT', 'd d2/.git', 'd git~1', '-k d a .git'],
+      ...['b d/.git.', 'a .git\\k', 'a d/.git\\k', '-f a .git/index', '-f a .git/HEAD'],
+      ...['a lg/', '-f a lg/index', '-f a lg/config', 'a lg/index.lock', 'd lg/refs'],
+      ...['-k d a lg/objects', 'a here/lg/x', 'a here/.git/x', 'lg here/lg/y'],
+    ],
+  ],
+  'over the .git file of a submodule or a worktree, and into what it names': [
+    'git.mv.into-git-dir',
+    (r) => {
+      r.mkdir('.git/modules');
+      r.oracle('init', '-q', '--separate-git-dir', '.git/modules/lib', 'lib');
+      r.write('lib/f', 'f\n');
+      r.oracle('-C', 'lib', 'add', 'f');
+      r.oracle('-C', 'lib', 'commit', '-qm', 'lib');
+      r.oracle('add', 'lib');
+      r.oracle('worktree', 'add', '-q', '-b', 'w', 'wt');
+      r.link('.git/modules/lib', 'lm');
+      r.link('.git/worktrees/wt', 'lw');
+      r.link('lib', 'll');
+      expect(r.oracle('status', '-s').stdout).toContain('A  lib\n');
+    },
+    [
+      ...['-f a lib/.git', '-f a lib/x/../.git', '-f a ll/.git', '-f a wt/.git', 'a lib/.git/k'],
+      ...['a lm/k', '-f a lm/HEAD', '-f a lm/index', 'd lm/refs', 'a lw/k', '-f a lw/HEAD'],
+    ],
+  ],
+  'out of .git': [
+    'git.mv.into-git-dir',
+    (r) => {
+      r.write('lg/HEAD', 'x\n');
+      r.oracle('add', 'lg');
+      r.remove('lg');
+      r.link('.git', 'lg');
+    },
+    ['lg/HEAD h', '-k a lg/HEAD d'],
+  ],
+  'a file where a conflict has its directory': [
+    'git.mv.over-conflict',
+    (r) => {
+      conflicted(r);
+      r.remove('d');
+    },
+    ['b d', '-n b d', '-f b d', '-k b d'],
+  ],
+  'below the name of a conflict': [
+    'git.mv.over-conflict',
+    (r) => {
+      r.write('s/x', 'x\n');
+      r.oracle('add', 's');
+      r.oracle('commit', '-qm', 's');
+      conflicted(r);
+      r.remove('d/e');
+      r.mkdir('d/e');
+    },
+    ['b d/e', 'a b d/e', 's d/e/k', '-k nope a d/e'],
+  ],
+};
+for (const [name, [feature, setup, lines]] of Object.entries(REFUSED)) {
+  it(`refused by name, and nothing moves: ${name}`, async () => {
+    const r = await pair();
+    setup(r);
+    r.takeOver();
+    const before = r.state();
+    for (const line of lines) {
+      const said = await r.rifty('mv', ...line.split(' '));
+      expect(said, line).toMatchObject({ status: 128, stderr: expect.stringContaining(feature) });
+      expect(r.state(), line).toEqual(before);
+    }
+  });
+}
 
 it('a submodule, alone or in a directory, empty as `git clone` leaves it, stays with what is beside it', async () => {
   const link = `160000,${'1'.repeat(40)},d/lib`;

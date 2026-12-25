@@ -180,8 +180,8 @@ export interface Git {
   listFiles(): Promise<string[]>;
   /** The same as a pathspec takes them: a submodule with `/` at its end. */
   listNamed(): Promise<string[]>;
-  /** `git mv`'s part in the index: staged entries under new names. Returned: names it cannot have. */
-  move(moves: readonly (readonly [from: string, to: string])[]): Promise<string[]>;
+  /** `git mv`'s part in the index: staged entries under new names, whatever the files hold. */
+  move(moves: readonly (readonly [from: string, to: string])[]): Promise<void>;
   /** Paths a conflict left unmerged in the index. */
   unmergedPaths(): Promise<string[]>;
   /** True only when `status()` provably skips repo-relative `path`. */

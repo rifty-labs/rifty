@@ -58,6 +58,21 @@ const isDirectoryAt = (fs: LinkResolvingFsSync, root: string, path: string): boo
     ? reach(fs, root, `./${path}`).kind === 'dir'
     : lstat(fs, normalizePath(joinPath(root, path)))?.isDirectory === true;
 
+/** `.git` and its other names on Windows disks: `git~1`, `.git. `, and `\` for `/`. */
+const GIT_DIR = /(^|[\\/])(\.git|git~1)[. ]*(:[^\\/]*)?([\\/]|$)/i;
+
+/** Whether `path` stands in a `.git`, by name or through links; a link at its end is not followed. */
+function isInGitDir(fs: LinkResolvingFsSync, root: string, path: string): boolean {
+  const [name = '', ...above] = path.replace(/\/+$/, '').split('/').reverse();
+  if (GIT_DIR.test(path)) return true;
+  const parent = reach(fs, root, `./${above.reverse().join('/')}`);
+  const gitdir = reach(fs, root, './.git');
+  if (parent.kind !== 'dir' || gitdir.kind !== 'dir') return false;
+  const place = joinPath(parent.path, name);
+  const below = place.startsWith(`${root}/`) ? place.slice(root.length) : place;
+  return GIT_DIR.test(below) || `${place}/`.startsWith(`${gitdir.path}/`);
+}
+
 /**
  * What goes where, for the verb and for the plan of its writes. A directory is entered, through links
  * too; a link named without a `/` at the end is itself the target.
@@ -108,6 +123,7 @@ export async function doMv(
     const fs = commandFileSystem(ctx);
     const at = (path: string): string => normalizePath(joinPath(root, path));
     const isDirectory = (path: string): boolean => isDirectoryAt(fs, root, path);
+    const inGitDir = (path: string): boolean => isInGitDir(fs, root, path);
     const moves = movesOf(fs, root, plan, mapPathspec);
     const tracked = new Set(await g.listFiles());
     const submodules = new Set((await g.listNamed()).filter((name) => name.endsWith('/')));
@@ -170,6 +186,15 @@ export async function doMv(
         throw new GitUsageError(why, 128);
       }
     }
+    // git does both. Here the index, or the stages of the conflict, would be lost.
+    if (renamed.some(({ source, target }) => [source, target].some(inGitDir)))
+      throw lacking(MV, 'into-git-dir');
+    const entries = accepted.filter(({ source }) => tracked.has(source));
+    for (const path of unmerged) {
+      const isOver = ({ target }: Move) =>
+        target.startsWith(`${path}/`) || path.startsWith(`${target}/`);
+      if (entries.some(isOver)) throw lacking(MV, 'over-conflict');
+    }
     if (!on['dry-run']) {
       const paths = renamed.flatMap(({ source, target }) => [at(source), at(target)]);
       if (paths.length > 0) await ctx.assertPortablePaths?.(paths.sort());
@@ -190,12 +215,8 @@ export async function doMv(
       }
     }
     if (on['dry-run']) return 0;
-    const entries = accepted.filter(
-      (move) => tracked.has(move.source) && !failed.has(move.within ?? move),
-    );
-    if (entries.length === 0) return 0;
-    for (const path of await g.move(entries.map(({ source, target }) => [source, target])))
-      ctx.stderr.write(`error: invalid path '${path}'\n`);
+    const moved = entries.filter((move) => !failed.has(move.within ?? move));
+    if (moved.length > 0) await g.move(moved.map(({ source, target }) => [source, target]));
     return 0;
   } catch (error) {
     if (error instanceof OutsideRepoPathspecError) {
