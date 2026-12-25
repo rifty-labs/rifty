@@ -94,8 +94,8 @@ function terminalExitCode(
 ): number | null {
   const exitCode = processExitCode(settlement);
   if (exitCode === null || declaredGapCause(settlement) !== null) return null;
-  invocation.clearTimers();
   invocation.killChildren();
+  invocation.clearWork();
   if (activeRefs() > 0 || portOpen()) return null;
   takeUnhandledRejection();
   return exitCode;
@@ -185,7 +185,7 @@ export async function runNoCoiProjectCommand(
         const fatal = processExitCode(error) === null && isNodeProcessExiting(riftyProcess);
         if (fatal) Reflect.set(riftyProcess.stderr, 'write', previous.stderr);
         executionError = fatal ? (terminateFatal(error) ?? error) : error;
-        if (processExitCode(executionError) !== null) invocation.clearTimers();
+        if (processExitCode(executionError) !== null) invocation.clearWork();
       }
       // The drain settles with the terminal, else runs the entry's scheduled work.
       let terminal: number | null = null;
