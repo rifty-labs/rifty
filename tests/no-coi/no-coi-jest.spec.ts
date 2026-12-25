@@ -20,8 +20,9 @@ interface Run {
 
 function shell(command: string, cwd: string): Promise<Run> {
   const [file = '', ...args] = command.split(' ');
-  // Playwright sets it for its own workers.
-  const { FORCE_COLOR: _, ...env } = process.env;
+  // Playwright's and the runner's own, which colour code frames: the guest has none of them.
+  const env = { ...process.env };
+  for (const key of ['FORCE_COLOR', 'CI', 'GITHUB_ACTIONS']) delete env[key];
   return new Promise((resolve) => {
     execFile(file, args, { cwd, env, timeout: 180_000 }, (error, stdout, stderr) =>
       resolve({ exitCode: error ? Number(error.code) : 0, stdout, stderr }),
