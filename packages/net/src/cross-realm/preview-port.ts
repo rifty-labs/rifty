@@ -959,8 +959,7 @@ export function dispatchCrossRealmLoopback(
           return;
         case 'unseen':
           if (taken) return; // It had heard the request: this is to a probe sent before `accept`.
-          // The one place that sends a request again (ADR-0671): the run it went to still has the
-          // port, by the table, and never heard it: it took the port a moment before.
+          // Only here is a request sent again (ADR-0671): its run has the port, but never heard it.
           if (hasPortTable() && portOwner(port) === owner) {
             requestId = nextRequestId(); // It may say `unseen` to more probes of the first.
             channel.postMessage({ ...request, requestId } satisfies PreviewPortFrame);

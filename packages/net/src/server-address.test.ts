@@ -74,9 +74,14 @@ describe.each([
 it('`listening` comes with an address, also to a server that closed and listened again', async () => {
   const server = createNetServer();
   const heard: unknown[] = [];
-  server.on('listening', () => heard.push(server.address()));
+  const bound = new Promise<void>((resolve) => {
+    server.on('listening', () => {
+      heard.push(server.address());
+      if (server.address() !== null) resolve();
+    });
+  });
   server.listen(0).close().listen(7461);
-  await new Promise((resolve) => setTimeout(resolve, 300));
+  await bound;
   expect(heard).toEqual([expect.objectContaining({ port: 7461 })]);
   server.close();
 });

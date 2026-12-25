@@ -79,13 +79,19 @@ it('an upload whose server is replaced as it goes out is reset, the next server 
   const owner = inAnother(() => takePort(3004));
   const next = new BroadcastChannel(channelNameFor(previewPortChannelUrl(3004)));
   const heard: string[] = [];
-  next.onmessage = ({ data }) => heard.push(data.type);
+  // The client's last frame: whatever it sent before has come too.
+  const left = new Promise<void>((resolve) => {
+    next.onmessage = ({ data }) => {
+      heard.push(data.type);
+      if (data.type === 'cancel') resolve();
+    };
+  });
   const upload = { url: 'http://localhost:3004/', method: 'POST', headers: {}, body: null };
   const answer = dispatchCrossRealmLoopback(3004, upload, { owner });
   endRun(owner);
   inAnother(() => takePort(3004));
   await expect(answer).rejects.toMatchObject({ code: 'ECONNRESET' });
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  expect(heard).not.toContain('request');
+  await left;
+  expect(heard).toEqual(['cancel']);
   next.close();
 });
