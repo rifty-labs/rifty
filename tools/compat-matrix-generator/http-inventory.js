@@ -127,7 +127,7 @@ export const httpMatrix = {
     [
       'Unbounded preview bodies',
       '⚠️',
-      'Delivered only where true stream transfer exists; buffered cross-realm paths fail loud (HTTP 502 naming the ceiling) instead of hanging on unending SSE/NDJSON bodies',
+      'Delivered only where true stream transfer exists; buffered cross-realm paths fail loud (HTTP 502 naming the ceiling) instead of hanging on unending SSE/NDJSON bodies. A page that aborts before the head is not heard by the server (`net/preview-leaves-before-the-head`)',
     ],
     ['Header reassignment / status codes', '✅', 'Pinned by parity cases'],
     [
