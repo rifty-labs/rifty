@@ -284,6 +284,7 @@ export class Shell {
         'npx',
         npx(
           (name, cwd) => this.commandResolver.resolveBin(name, cwd),
+          () => this.activeFileSystem(),
           this.execBin,
           this.assertCommand,
           this.npxPackages,
