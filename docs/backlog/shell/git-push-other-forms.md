@@ -23,3 +23,6 @@ code: [packages/git/src/git-push.ts, packages/shell/src/commands/git.ts]
 - Refused where git works: `push origin v1:x` (git makes the tag `x`), `+topic`, `@`,
   `push.default=matching`, `push.autoSetupRemote`, `remote.<name>.push`, `remote.<name>.mirror`, a URL
   in `branch.<name>.remote`.
+- `push --tags` and `push <remote> <ref> --tags` ask the server anew for every tag (`GET`, `POST` each); git
+  sends all in one `POST`. At a ref the server or the client refuses rifty stops, status 128: the refs
+  after it are not sent. git sends the rest, status 1.

@@ -304,6 +304,25 @@ describe('process.exit re-entry (ADR-0445)', () => {
     }
   });
 
+  it("a program dead of a signal hears no 'beforeExit' when its loop drains, as Node", async () => {
+    const { process, send } = processWithControl();
+    const heard: string[] = [];
+    process.on('beforeExit', () => heard.push('beforeExit'));
+    Object.defineProperty(globalThis, KERNEL_PROCESS_SPEC_KEY, {
+      value: { pid: process.pid },
+      configurable: true,
+    });
+    try {
+      send({ kind: 'control:signal', signal: 'SIGINT', pid: process.pid, dying: true });
+      await vi.waitFor(() => expect(isGuestDead()).toBe(true));
+      await awaitDrain();
+      expect(heard).toEqual([]);
+    } finally {
+      for (const key of [KERNEL_PROCESS_SPEC_KEY, '__riftyGuestDeath__'])
+        Reflect.deleteProperty(globalThis, key);
+    }
+  });
+
   it("a message and a disconnect that arrived before 'exit' do not reach a listener after it began", async () => {
     const { process, send } = processWithControl();
     const seen: string[] = [];

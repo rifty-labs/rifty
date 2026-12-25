@@ -113,6 +113,8 @@ export interface PushArgs {
   remote?: string;
   ref?: string;
   remoteRef?: string;
+  /** Tags to send, by their full names: after `ref`, or alone without one. All to one address. */
+  tags?: readonly string[];
   force?: boolean;
   delete?: boolean;
 }

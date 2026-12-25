@@ -860,6 +860,42 @@
     [["d", "-name", "x", ")"], 1, "", "find: you have too many ')'\n"],
     [["d", "-print", ")"], 1, "", "find: you have too many ')'\n"],
     [["d", "(", "-name", "x", ")", ")"], 1, "", "find: you have too many ')'\n"],
+    [["d", "-name", "big", ")", "(", "-type", "f"], 0, "d/big\n", ""],
+    [["d", "-name", "big", ")", "-o", "-name", "s", "(", "-type", "d"], 0, "d/s\n", ""],
+    [["d", "-name", "big", ")", "-o", "-name", "s", "(", "-false"], 0, "", ""],
+    [
+      ["d", "-type", "f", ")", "!", "(", "-name", "big"],
+      0,
+      "d/.git/config\nd/B.JS\nd/a.ts\nd/b.js\nd/node_modules/m/i.js\nd/s/c.ts\nd/s/t/[x]\nd/s/t/é.ts\nd/w x\n",
+      ""
+    ],
+    [["d", "-name", "big", ")", ",", "-name", "s", "(", "-type", "d"], 0, "d/s\n", ""],
+    [["d", "-name", "big", ")", "(", "-type", "f", ")", "(", "-size", "+1"], 0, "d/big\n", ""],
+    [
+      ["d", "-name", "big", ")", "("],
+      1,
+      "",
+      "find: invalid expression; expected to find a ')' but didn't see one. Perhaps you need an extra predicate after '('\n"
+    ],
+    [
+      ["d", "-name", "big", ")", "(", ")"],
+      1,
+      "",
+      "find: invalid expression; empty parentheses are not allowed.\n"
+    ],
+    [
+      ["d", "-name", "big", ")", "(", "-type", "f", ")", "-o"],
+      1,
+      "",
+      "find: expected an expression after '-o'\n"
+    ],
+    [
+      ["d", "-name", "big", ")", ")", "(", "(", "-type", "f"],
+      1,
+      "",
+      "find: you have too many ')'\n"
+    ],
+    [["d", "-print", ")", "(", "-type", "f"], 1, "", "find: you have too many ')'\n"],
     [["d", "-name", "x", "-o"], 1, "", "find: expected an expression after '-o'\n"],
     [["d", "-print", "-o"], 1, "", "find: invalid expression\n"],
     [["d", "-name", "x", "-a"], 1, "", "find: expected an expression after '-a'\n"],

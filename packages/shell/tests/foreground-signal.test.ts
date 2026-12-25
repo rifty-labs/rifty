@@ -7,7 +7,7 @@ import { expect, it } from 'vitest';
 import { Shell } from '../src/index.ts';
 import type { ForegroundSignals } from '../src/types.ts';
 
-/** Each `node <name> <turns>` catches the key, stops `turns` later and exits 0. */
+/** Each `node <name> <turns> [status]` catches the key and exits `turns` later, with 0 or `status`. */
 async function press(line: string, key: SignalName, running: number) {
   const programs = new Set<(signal: SignalName) => void>();
   const run = new AbortController();
@@ -24,7 +24,7 @@ async function press(line: string, key: SignalName, running: number) {
   const did: string[] = [];
   let pressed = false;
   const shell = new Shell();
-  shell.registerCommand('node', async ([name, turns], ctx) => {
+  shell.registerCommand('node', async ([name, turns, status = '0'], ctx) => {
     did.push(`${name} runs`);
     if (pressed) return 0;
     let leave: ((diedOf: string | null) => void) | undefined;
@@ -34,7 +34,7 @@ async function press(line: string, key: SignalName, running: number) {
     for (let i = 0; i < Number(turns); i++) await new Promise((next) => setTimeout(next, 5));
     did.push(`${name} ${ctx.signal?.aborted ? 'cut' : 'stops'}`);
     leave?.(null);
-    return 0;
+    return Number(status);
   });
   const done = shell.run(line, { foreground, signal: run.signal, awaitAbortSettlement: true });
   await expect.poll(() => programs.size).toBe(running);
@@ -48,6 +48,12 @@ it.each([
   ["printf 'a 1\\nb 1\\n' | xargs -L1 node; node after 1", 1, ['a runs', 'a stops']],
   [
     "printf 'a 1\\nb 9\\nc 1\\n' | xargs -L1 -P2 node; node after 1",
+    2,
+    ['a runs', 'b runs', 'a stops', 'b stops'],
+  ],
+  // A dead xargs does not say that a program exited with 255.
+  [
+    "printf 'a 1 255\\nb 9\\n' | xargs -L1 -P2 node; node after 1",
     2,
     ['a runs', 'b runs', 'a stops', 'b stops'],
   ],
