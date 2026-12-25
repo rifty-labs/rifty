@@ -1,1 +1,0 @@
-- `node:vm` contexts run on the `host` engine by default; `quickjs.wasm` is read only by a program with `__RIFTY_VM_ENGINE=quickjs`. `checkSandboxSupport`: `nonCoiVmEngine: 'host'`, was `'rewrite'`, which throws.

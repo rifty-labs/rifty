@@ -1,1 +1,0 @@
-- A descriptor, and a stream over it, keeps the file it opened when the file is unlinked, renamed or replaced, as in Node. Before: `ENOENT` from the next call.

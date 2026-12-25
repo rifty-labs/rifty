@@ -1,1 +1,0 @@
-- A sh file's Worker runs the whole shell language and its programs on the process's own stdio; `exec node --option file` and `exec node` with a program on stdin run (were `child_process.sh.exec-node-option`, `child_process.sh.exec`).

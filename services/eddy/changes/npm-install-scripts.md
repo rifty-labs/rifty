@@ -1,1 +1,0 @@
-- A resolved lock keeps packages that have install scripts and says so (`installScripts: 'kept'`): the client runs them or refuses them by name.

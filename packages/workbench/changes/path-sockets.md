@@ -1,1 +1,0 @@
-- Without cross-origin isolation, a program that ends closes its path sockets; the next one in the same command finds a stale entry, as in Node.

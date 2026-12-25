@@ -1,1 +1,0 @@
-- Enter at an empty prompt shows which background jobs ended, as bash does.

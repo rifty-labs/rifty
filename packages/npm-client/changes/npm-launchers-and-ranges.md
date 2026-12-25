@@ -1,5 +1,0 @@
-- An exact version with an `x` in its prerelease tag (`1.0.0-next.1`, or `@babel/preset-modules@0.1.6-no-external-plugins` under `@babel/preset-env` 7) matches itself; it used to stop with "No matching version".
-- Version ranges are read by `semver` 7.8.4, the library npm uses: hyphen ranges (`1 - 2`), `~>`, partial bounds (`<=8`), empty `||` branches and loose spacing match as in npm (ADR-0633). `d3` installs.
-- A range takes the `latest` version when it admits it, as npm does, not a higher one published beside it.
-- Two packages with one command (`jest` and `jest-cli`) no longer stop the install, and the launcher goes where npm 11 puts it. Updating or removing a package with a command no longer refuses with `npm-client.bin-collision-reify`; the launchers of a removed package are deleted. Replacing `sass-embedded` by `sass`, or `esbuild` by `esbuild-wasm`, links the new package's command.
-- Installing over a `node_modules` that real npm wrote replaces its `.bin` links; it used to write through them into the packages' own files.

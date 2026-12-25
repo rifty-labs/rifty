@@ -1,4 +1,0 @@
-- `kill` (`<pid>…`, `%1`, `-9`, `-KILL`, `-s KILL`, `-0`, `-l`), `wait`, `wait <pid>`, `wait %1` and `$!` run as in bash at the terminal and as in dash in `sh -c` and npm lines: `node server.js & PID=$!; …; kill $PID; wait $PID`. All were named refusals. `kill 0`, `kill -- -<pid>`, `-STOP` and real-time signals refuse by name.
-- `npm run dev &`, then `kill %1` or `kill $!`: the whole tree ends and the port is free. A program's `SIGTERM` listener runs first.
-- **Behaviour change:** `cmd &` prints bash's `[1] <pid>` and `[1]+  Done                       cmd` in place of rifty's own `[1] Running cmd` and `[1] Done cmd`, and only on a line typed in a terminal. `jobs` prints bash's list and takes `-l` and `-p`.
-- API: `ShellOptions.processes` (`ShellProcesses`) is the process table a shell's jobs live in; a bare `Shell` has its own. `CommandContext.process` tells a command which process it runs in.

@@ -2,6 +2,275 @@
 
 ## [Unreleased]
 
+### Changed
+
+- `move()` takes a list of `[from, to]` pairs and writes the index once.
+
+### Fixed
+
+- `move()` keeps the `assume-unchanged` mark of an entry.
+- `status` and `add` pass over a path socket in the worktree, as git does; `add -A` failed on it.
+### Fixed
+
+- `fetch()` throws `CheckedOutBranchError` where a remote's `fetch` setting (`+refs/heads/*:refs/heads/*`) would put a branch of the server where HEAD is; it moved the branch, and its own commits were in no ref. `pull()` throws `NotImplementedError('git.pull.into-current-branch')` there: git moves the files too.
+### Fixed
+
+- `addRemote()` and `clone()` write `.git/config` as git does. A `"` in a remote's name or url, or in the name of a cloned branch, made the config unreadable. A name git refuses is refused.
+- isomorphic-git is given its settings in a form it reads: `core.filemode`, also as a number, remotes and `branch.*` count under a header with a comment, beside a tab, and in values that go on over two lines.
+- `clone()` of a repository whose HEAD is a commit, not a branch, stands on that commit; it failed.
+- `clone()` into a directory with an empty `.git` writes `core.ignorecase = false`.
+- `deleteRemote()` of a remote that is not there or stands under a header git does not remove (`[Remote "o"]`), and `addRemote()` of one that is there, throw `RemoteError`.
+- `listRemotes()` lists remotes by name, one without a url too.
+- `stash('push')` keeps a `\` in `user.name`; it was doubled.
+- What writes `.git/config` keeps every byte of the other lines, also where the file is not UTF-8 or starts with a BOM.
+- `setConfig()` of a key with several values throws `SeveralValuesError`; it replaced the last.
+- `clone()` into a directory whose `.git` has an index is refused; it deleted the files the index named.
+
+### Added
+
+- `stash()` takes the author of its commits as its last argument.
+### Added
+
+- `listNamed()`: the tracked paths as a pathspec takes them, a submodule with `/` at its end.
+- `checkout({ op: 'restore' })` takes `worktreeOnly`, `removeMissing` with any `source`, and `cwd`; `reset` takes `cwd`. `source` may be `EMPTY_TREE`, now exported: what a commit without a parent began from.
+- `checkout({ op: 'restore', keepUntracked: true })` refuses with `InTheWayError` where it would delete untracked or ignored content to make room, also what another process puts there meanwhile.
+
+### Fixed
+
+- A restore and a hard reset no longer write through a link that stands in the place of a directory: they changed the files it points to. The link goes, as in git.
+- A restore and a hard reset replace a directory in the place of a file, and a file in the place of a directory. Before: `EISDIR`, `ENOTDIR` or `EEXIST` halfway.
+- A restore no longer refuses an untracked file in a directory that a file replaces: git deletes it. `assertPortablePaths` hears of the file that comes back, not of what is in the directory: one with an installed `node_modules` is no longer refused.
+- A pathspec with `/` at its end names a directory: `a/` no longer matches the file `a`.
+- A restore of a path with a conflict throws `UnmergedPathsError`. Before, it wrote the common ancestor over the file.
+- A restore gives a submodule its directory, also in the place of a file or a link.
+- A restore from a commit that has a submodule in the place of tracked files leaves these files on the disk, edits too, as git does. Before, it deleted them.
+- Every command that writes a commit's files tells `assertPortablePaths` of its submodules before the first write.
+- A file is looked up right before it is deleted: a link another worker puts above it meanwhile is not followed. The same before each write, also of a stash: where one appears meanwhile, the command stops.
+- A hard reset and a forced checkout tell `assertPortablePaths` of the links and files they delete to make directories: one over a link to `node_modules` is no longer refused.
+### Added
+
+- `branch({ op: 'follow', name, upstream })` sets what a branch follows, `track` does it for a new one. `branches(which)` takes `contains` (commits, any of which a branch has) and `follows`; an entry has its full `ref` and git's `short` name. `MissingUpstreamError`: the branch to follow is not there.
+
+### Fixed
+
+- `<rev>~<n>` in a packed repository does not read the index of the pack again at each step.
+- A start point that two remotes fetch into one ref is refused as ambiguous, as git does, not taken for the first of them.
+- A branch whose file under `.git/refs/heads` is a link is not made, forced or renamed to through the link: `NotImplementedError('git.refs.link')`, and nothing changes. So is a rename where a reflog is a link.
+- A replacement fetched to `refs/replace/origin/<oid>` is seen: deleting a merged branch, `-vv` and leaving a detached HEAD refuse `git.history` there, as they do for `refs/replace/<oid>`.
+### Added
+
+- `nextCommit()` puts a commit together, for some paths too, and leaves index and refs alone; `makeCommit()` makes it; `commitStat()` counts the lines a commit changed. `pull()` takes a `committer`.
+- `parseDate()` reads a date as git does in `GIT_AUTHOR_DATE`; it throws `DateFormatError`. `cleanIdent()` tidies a name and an address as git does; it throws `IdentError` for an empty name.
+
+### Changed
+
+- `GitFs` has a `rename`.
+
+### Fixed
+
+- `init()` and `clone()` write `core.filemode = true`: git and rifty see `chmod +x` in a repository rifty made.
+### Changed
+
+- `cherryPick` requires `committer`.
+- `merge` takes any revision, not only a branch, and works on a detached or unborn HEAD.
+
+### Fixed
+
+- `merge`, `cherryPick` and `pull` compute the merged files themselves instead of isomorphic-git's merge. Before, a file changed on both sides was read as UTF-8, so binary and latin1 files were damaged, with no error.
+- The merge starts from the best common ancestor. Before, it took the nearest one: after merges of older branches an undone change could come back.
+- One new file with two modes throws `NotImplementedError('git.<verb>.conflict')`. Before, it was merged with no error.
+- Lines are paired as git pairs them. Before, a merge could go through where git stops, bring a deleted line back or double a moved one.
+- Two best common ancestors are merged first, as in git. If they conflict, or there are more, `NotImplementedError('git.<verb>.criss-cross')`.
+- In a shallow clone the last commits have no parents, as in git, for `merge`, `cherryPick`, `show` and `side~1`. Before, a cherry-pick of one could leave files out.
+- A name in a revision is the ref git takes. Before, a broken ref stopped the search, the target of a symbolic one was looked up as a short name, and one that leads to itself never ended.
+### Changed
+
+- Breaking: `push()` takes an address and refspecs, and answers with what became of each ref. `pushTarget()` answers where `git push` goes by the configuration.
+
+### Fixed
+
+- `lsRemote({ forPush: true })` works over HTTP against a repository without refs.
+### Added
+
+- `move()` renames an entry of the index in one write.
+
+### Changed
+
+- `createTag()` answers whether it tagged a tag, resolves revisions and throws `TagRefusal`, also for an object that is not there and a name another tag blocks.
+- `clone()` answers whether the repository is empty; such a clone is on `main`, not on `master`.
+
+### Fixed
+
+- `clone({ singleBranch: true })` brings the tags of the commits it has, and the clone follows that branch alone: `fetch()` and `pull()` stay with it.
+- `fetch()` and `pull()` write `FETCH_HEAD`, and revisions resolve it. `pull()` works on a branch without a commit.
+- `fetch({ url })` and `pull({ url })` move no `refs/remotes/`, and need no remote. Before, another repository's branch became `origin/<name>`.
+- `fetch({ prune: true })` with a branch named deletes no other `refs/remotes/`.
+- A `clone()` that fails leaves no `.git` it made, and with one branch it writes the files last.
+- `fetch({ pruneTags: true })` brings the server's tags; with `prune` it deletes those the server lacks. Before, it deleted all.
+- `fetch()`, `pull()`, `clone()`, `lsRemote()` and `push()` reject where the server's list of refs breaks off. Before, they took what came for all of it.
+### Changed
+
+- `init()` takes the name of the first branch and answers `{ fresh, gitdir }`: whether there was no repository yet, and where it is.
+
+### Fixed
+
+- An index of version 3 (a sparse checkout, `skip-worktree`, `git add -N`) or 4 is refused by name again, `git.index.version-3`. isomorphic-git 1.45 reads version 3 without its flags, and a commit deleted the files left out of the disk.
+- `git branch -vv` and `git branch -d` read an upstream in `.git/config.worktree` where `extensions.worktreeConfig` is on, as git does. Before, they passed over it.
+### Changed
+
+- The matching of `.gitignore` and `.git/info/exclude` rules is rewritten from observed behaviour and checked against `git check-ignore`. Answers are the same; large trees and long rule files are matched several times faster.
+### Changed
+
+- What stands in the way of a file a switch of branches writes or removes is found by code rewritten from observed behaviour and checked against recorded answers of live git.
+
+### Fixed
+
+- A switch refused for a changed file in a directory that becomes a file no longer names the caller's directory as well: git gives one reason.
+- An empty `.git` directory in a directory that becomes a file no longer refuses the switch, as in git.
+- With `submodule.recurse`, a switch that puts a file in the place of a submodule with files, or of a directory over it, is refused by name (exit 128): it deleted changes in the submodule, where git refuses.
+### Added
+
+- `AuthenticationFailedError`: the server refused the login of the address. Its message is git's and holds no login.
+
+### Fixed
+
+- The login of an `https://name:password@host/…` address goes to the server only after a 401, as from git; to the page's own origin at once, as before, or the browser would open its login window. An outdated one no longer stops the reading of a public repository.
+### Fixed
+
+- `init()` where `.git` is a file leaves the repository it names as it is. In a linked worktree it replaced `HEAD`. Where the file names a directory without `HEAD` it throws `ENOENT`; before, a repository was written there.
+### Changed
+
+- `statusSkips` is also `true` for an ignored path that only HEAD has.
+
+### Added
+
+- `ignored` tells which of the given paths the ignore rules cover.
+
+### Fixed
+
+- `status` and `add` read ignore rules as git does: a file inside an ignored directory stays ignored whatever a `.gitignore` there says, and a rule such as `!keep.log/` brings a directory back.
+- `status` no longer lists an ignored file as untracked beside its staged deletion.
+- `add` of a missing path that rules cover fails, as for any other missing path. Before, it did nothing without `force`.
+- `add` of a directory that is gone stages its deletion. Before, it failed.
+- `add` of a file inside a directory the index still has as a file replaces that entry. Before, the new file could be left out.
+- `status` and `add` see the files that stand in the place of a submodule taken out of the index. Before, they were left out.
+- `add` of a directory reads and writes the index once per 100 files or 1 MB, and takes a list of paths. Before, it did so for each file: 1000 files took 3 s.
+- `status` and `add` refuse a `core.ignorecase` that is neither a word for true or false nor `0` or `1` (`+1`, `1k`, which git takes) with `NotImplementedError`. Before, they ignored it.
+### Added
+
+- `log` takes `not`: the commits `ref` reaches and `not` does not (`<not>..<ref>`). `filepath` can be a directory.
+
+### Fixed
+
+- `log` gives each commit once and in git's order. Before, a commit two branches come from was given twice where commits have the same second or a clock was behind.
+- `log` of a file follows parents, as git does, and lists the history of a file that is gone. Before, it compared neighbours by date, so after a merge commits were missing or did not touch the file, and a file missing from the first commit was an error.
+### Added
+
+- `withoutLogins` cuts the name and the password of the given addresses out of a text.
+
+### Fixed
+
+- `pull()` no longer writes the name and the password of an `https://user:password@host/…` address into the merge commit's message. It also leaves out the `.git` at its end, and `branch 'HEAD' of`, as git does.
+- Errors of `clone`, `fetch`, `pull`, `push` and `lsRemote` no longer show the name and the password of the address they are given, of the repository's remotes and of the CORS proxy.
+- An address with its scheme in capitals (`HTTP://…`) is refused, as git refuses it. Before, `lsRemote` sent its name and password to the CORS proxy as a part of the path.
+- A line of `.git/config` that git cannot read is refused by its number, not by its text: it may be an address with a password.
+- `addRemote` and `clone` write an address with a `"` or a `\` as git does. Before, git could not read the config after that.
+### Added
+
+- `unmergedPaths` lists what a conflict left in the index.
+
+### Changed
+
+- `unstage` takes a list of pathspecs: a directory names what is in it. A callback hears of one that names nothing.
+
+### Fixed
+
+- `unstage` brings back a file that only HEAD has.
+- `reset`, `unstage` and a restore of index and worktree put links and executables back with their mode. Before, the index had them as plain files where the disk had other content, and the next commit recorded that.
+- `reset` and `unstage` keep a submodule in the index. Before, `reset` dropped it and the next commit deleted it.
+### Changed
+
+- `isomorphic-git` `^1.45.16`. 1.38.5 held a fragment under LGPL-3.0-or-later (`@zenfs/core/path`); upstream replaced it in 1.44.16.
+- `clone` into a directory whose `.git` has any ref, or is a file, refuses, as git does ("already exists and is not an empty directory"), before any request or write. It used to fetch and then check out the old local branch. If you called `clone` over a repository to update it, call `fetch` or `pull`, or remove the directory first.
+- A login in an address is read as git reads it: `%40` is sent as `@`, a `:` in the password stays, a `\` is a part of it.
+- A bare `?` or `#` in the login of an address is refused, also in that of a configured remote: write `%3F`, `%23`. git finds no host in such an address, or the one before the sign; before, a configured remote with one was asked.
+- An `http:` address without its two slashes (`http:/host/x`) is refused by `clone` and `lsRemote`; git takes it for ssh.
+
+### Fixed
+
+- A storage error met by what a failed operation left running no longer fails the next operation, and what is left starts no more writes. With `isomorphic-git` 1.45, which `^1.38.5` already installs, `diff` of two commits followed by `status` was enough.
+- A failed `clone` removes the `.git` it made, with or without `assertPortablePaths`.
+- `merge <annotated tag>` works.
+- `merge` no longer brings back a change that was merged and then undone, after a merge of an older branch.
+### Changed
+
+- The walk that finds commits a switch leaves behind, and how far a branch is ahead and behind, is rewritten from observed behaviour and checked against recorded answers of live git.
+
+### Fixed
+
+- `git branch -vv` and `git branch -d` count exactly whatever the dates of the commits are, and refuse, as git does, when a commit they need is lost.
+- `git checkout` away from a detached HEAD no longer lists commits a branch still has unless a commit is dated over a week later than one made after it; git may after any clock set back.
+- `git branch -d`, the counts of `-v` and `-vv` and leaving a detached HEAD go by a history rifty reads as git does, or are refused (exit 128, nothing changes): where a commit they read has a `git replace` ref, with `info/grafts`, `commondir`, or a `packed-refs` or `.git/shallow` not in git's own form. Before, `-d` could delete an unmerged branch there.
+- `git branch -vv` and `-d` compare a branch whose upstream is an annotated tag with the commit under the tag.
+### Fixed
+
+- `stash('push')` writes the line of `.git/logs/refs/stash` as git does. Before, host git listed no stash of rifty, and with two or more of them its `git stash pop` or `drop` deleted the list of all the others. The next `stash()` call other than `list` and `clear` puts the lines written before right; `git gc` on the host before it empties the list.
+- `stash('drop')` and `stash('pop')` of an older entry keep the list whole: before, host git took a dropped stash for `stash@{n}` or warned of a gap.
+- After `git gc` on the host `stash('drop')` and `stash('clear')` left the stash in place without a word, and `apply` and `pop` found none.
+- Off a branch the message of a stash says `(no branch)`, as in git.
+- A stash message in several lines is one entry of `stash('list')`, not one for each line.
+### Fixed
+
+- A branch or tag whose name reads as a short object id (`2026`, `cafe`) is found by its name, as in git; a short id is accepted in capitals.
+### Changed
+
+- `pull`: `ref` is the remote's branch to merge into the current one, not a local one.
+- `merge`, `cherryPick` and `pull` take `cwd`; `MergeRefusedError` is what they throw where they would lose uncommitted work.
+
+### Fixed
+
+- `merge`, `cherryPick` and `pull` no longer lose uncommitted work. Before, `merge` wrote every file of its result over the disk and the index, also when there was nothing to merge.
+- `merge` removes the files the other branch deleted.
+- A `pull` that is refused leaves the branch where it was. Before, the branch had already moved.
+- `pull` of another branch merges it into the current one. Before, it merged into the local branch of that name and switched to it.
+- A conflict in `merge`, `cherryPick` or `pull` throws `NotImplementedError('git.<verb>.conflict')` that names the files and says nothing was started. Before, the error advised to fix the conflicts and commit, and that commit lost the other branch's changes.
+### Fixed
+
+- `push()` without a `remoteRef` sends a branch to the branch of the same name. Before, one that follows `origin/main` was written into `main` on the server. Without a `ref` it follows `push.default`, and throws `PushRefusal` where git refuses; without a `remote` it takes the one git takes, not always `origin`.
+- `push()` answers the refs it wrote on the server.
+### Fixed
+
+- `stash('pop')` and `stash('apply')` no longer overwrite an untracked file git keeps. Ignore rules such as `[!g]one`, `[^g]one`, or `?` beside a name with a non-ASCII letter were read as covering it; `stash` now reads the rules as git does.
+- `stash('pop')` and `stash('apply')` read `core.ignorecase` as git does when the key is written `ignoreCase` or a tab stands beside its value: `false` was taken for `true`, `true` for `false`, and a file git keeps was overwritten. A value rifty cannot read is refused.
+- `clone()` writes `core.ignorecase = false`, as `init()` does, not `true`: in a clone, `stash('pop')` took the rule `TODO` for a file `todo` and overwrote it.
+- `setConfig()` writes `.git/config` as git does. A `\`, `"`, newline, tab or outer blank in a value is escaped: a `\` at the end of a value joined the next line to it, a second line was lost. A key with a digit (`alias.l1`) was not written at all. A key whose line had a tab before `=` or went on over two lines kept its old value. An invalid key is refused.
+- `getConfig()` returns the text as written (`yes`, not `true`) and refuses a config with a line git cannot read (an unknown escape such as `\d` is kept as written).
+- `deleteRemote()` deletes the remote's own sections only. A section below it with a comment beside its header (`[core] # mine`) went with it, and so did `core.ignorecase`.
+### Added
+
+- `branch(input)` makes or renames a branch, or deletes several; `branches(which)` lists local and remote branches, with `verbose` also the subject and how far each is from its upstream. `BranchRefusal`: why a branch cannot take its new name.
+
+### Fixed
+
+- The subject of a commit left behind is its whole first paragraph, as in git, not the first line.
+### Added
+
+- `guessRemoteBranch(name)`: the start point `git checkout <name>` takes from the one remote that has the branch. The result of a switch adds `left`: a detached HEAD that moved, with the commits nothing else names.
+
+### Fixed
+
+- A branch or tag named like a short commit id (`1234`, `cafe`) is found before the commit.
+### Changed
+
+- `checkout({ op: 'switch' })` takes `create: 'reset'` (`-B`), `detach` and `cwd`; the result adds `reset`, `upstream` and `kept`, and `oid` is `undefined` on an unborn branch. `CheckoutConflictError` carries `refusals` (reason and files) instead of `files`.
+
+### Fixed
+
+- A switch no longer loses staged changes. Before, a staged edit was overwritten and a newly added file deleted without a word. Where git itself drops staged files (their directory becomes a file), the switch is refused.
+- An untracked file is never overwritten or deleted without `force`, ignored or not. git overwrites ignored ones; the refusal stays until every shell command leaves the index as git does.
+- `force` never deletes a file where a submodule goes away, and is refused with `CallerDirectoryError` when the caller's directory is a file in the index or the target.
+- A new branch with a start point gets the start point's files. Before, only the branch moved, and the next commit recorded the old files.
+- A switch between commits where a file became a directory, or a directory a file, no longer stops halfway.
 - Take `@riftydev/vfs` values from `/internal`, which links no OPFS code: a no-COI owner without OPFS storage requests none.
 - Stash preserves executable bits, symlinks and tracked changes under ignored paths. Push publishes both saved trees before resetting the worktree. Apply and pop check for collisions before writing.
 - Git awaits the host’s worktree path checks before writing, including after a pull fetches its target.

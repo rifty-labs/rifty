@@ -1,1 +1,0 @@
-- Ctrl-C and `Ctrl-\` in the dev server's tab reach the program instead of a hard stop.

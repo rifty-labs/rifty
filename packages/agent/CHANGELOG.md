@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- The default prompt says that functions, `source`, `eval` and `set -x` run, and which shell syntax is still refused.
+- The default prompt says that loops, `[ … ]`, `export`, `read` and `set -e` run, and which shell syntax is still refused.
+- The default prompt says that `case`, `${X:-y}` and `$((…))` run, and which shell syntax is still refused.
+- The default prompt says which shell syntax runs (redirects, heredocs, `$(…)`, `if`, groups) and which is refused.
 - Describe process restoration and shared state in no-COI command guidance.
 - Symbolic links (ADR-0596): `AgentFiles.list` entries gain kind `link` (+ `target` when the host reads it); `list_files` shows `link -> target` (`link@` without one) and never descends a link (`find`); `glob` matches link names without descending (Node `fs.globSync`); `grep` skips links met in the walk and follows a named one (GNU `grep -r`). Resource discovery classes a link by what it names, a broken one skipped (Pi `statSync`). The Workbench host refuses an edit addressed to a link: `NotImplementedError('agent.workbench.change-through-link')`.
 - `patch-differential.test.ts`: both rows over the 40 000 generated inputs yield a macrotask turn every 500 inputs, so their bound fires (15 s / 10 s from EPYC 7763; the 40 000-input row ran 6.9 s green past its 5 s before). The bound guards the loop's total, not one hanging sync call.

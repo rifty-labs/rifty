@@ -1,1 +1,0 @@
-- `npm install`: a signal while packages' scripts run ends it as npm (COI). A program's npm lets the scripts end; `kill %1` of `npm install … &` ends the script. Then the install is undone, npm reports the signal and exits with 1. A second signal ends npm at once.

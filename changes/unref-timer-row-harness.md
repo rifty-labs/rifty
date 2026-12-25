@@ -1,1 +1,0 @@
-- Compat: the timer `unref()` row is ⚠️, not ✅: on every host an unref'd timer that comes due while the drain confirms the loop idle still runs (Node ends first); `backlog/runtime-js/node-eval-unref-timer-fires-during-drain`.

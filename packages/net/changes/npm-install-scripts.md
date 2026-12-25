@@ -1,1 +1,0 @@
-- `connectedRegistry()`: the registry the host routes to.

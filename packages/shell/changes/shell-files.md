@@ -1,7 +1,0 @@
-- A sh file (`./x.sh`, `sh x.sh`, a pnpm or cmd-shim launcher, a husky hook) runs with the whole language of a `sh -c` line: loops, functions, `$((…))`, `${x:-y}`, redirects, any program, all on one stdin. It was limited to builtins before one `exec`. `sh -e x.sh`, `#!/bin/sh -e` and `#!/usr/bin/env -S sh -e` turn the options on.
-- `exec cmd` and `exec >file` run, at the terminal, in `sh -c` lines and in sh files. Ctrl-C at `sh -c 'exec node server.js'` is the program's: the line goes on by its exit (`ForegroundSignals.outer`).
-- `sed 's/…/…/'` (with `-n`, `-E`, `-e`), `readlink` and `uname` are commands.
-- In `sh -c`, npm lines and sh files `echo` is dash's (`echo 'a\tb'` prints a tab, `echo -e` prints `-e`), and so are a syntax error's text and its status 2.
-- A host that starts no process for sh files (no-COI) runs them itself; `shell.script.host` is gone. `ShellOptions.execSh` stays optional.
-- `realpath -m` follows a link to a missing name.
-- Breaking: the `shell.script.*` refusals other than `shell.script.encoding` are gone.

@@ -1,2 +1,0 @@
-- `xargs` works as GNU xargs: `find … -print0 | xargs -0r rm`, `ls | xargs -n1 …`, `-I{}`, `-L`, `-d`, `-P`, `-r`, `-t`, with GNU's quoting, limits, messages and exit status. `-p`, `-o`, `--process-slot-var` and `--show-limits` are refused by name.
-- `env ./file` whose `#!` interpreter is absent reports `env: './file': No such file or directory` (127), as GNU.

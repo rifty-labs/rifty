@@ -1,1 +1,0 @@
-- A `node:wasi` guest's `poll_oneoff` on stdin sees the process's stdin, as its `fd_read` does.

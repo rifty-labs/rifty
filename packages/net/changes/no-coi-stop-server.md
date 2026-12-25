@@ -1,1 +1,0 @@
-- `openProgramNet().end()`: a port the program was still binding is free at once, and its server hears nothing.

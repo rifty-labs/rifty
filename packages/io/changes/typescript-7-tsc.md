@@ -1,2 +1,0 @@
-- `sleepSync(ms)`: block this thread; it spins where nothing may block (no `SharedArrayBuffer`).
-- `StdinState`: what a poll finds on a stdin.

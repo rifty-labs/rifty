@@ -1,1 +1,0 @@
-- An aborted `sh -c` line, and `xargs`, end by SIGINT as a process does, whatever its programs made of it; an aborted pipeline too, unless its last stage was the one that ran.
