@@ -35,7 +35,10 @@ export function refuseInputType(): void {
 export async function runEsmMain(importMain: () => Promise<unknown>): Promise<void> {
   try {
     // Refused as a rejection: Node reports it after `runMain` returned.
-    const refused = nodeStartupOptions().inputType !== undefined;
+    const { imports, inputType } = nodeStartupOptions();
+    const refused = inputType !== undefined;
+    // Node awaits the `--import` modules again: the caller goes on first.
+    if (imports.length > 0) await undefined;
     await (refused ? (async () => refuseInputType())() : importMain());
   } catch (error) {
     const outcome = dispatchUncaughtException(error, 'unhandledRejection');

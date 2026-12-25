@@ -15,8 +15,8 @@ export interface NodeStartupOptions {
   readonly conditions: readonly string[];
   /** `--experimental-import-meta-resolve`: `import.meta.resolve` honours its parent. */
   readonly importMetaResolve: boolean;
-  /** `--enable-source-maps`: what `process.sourceMapsEnabled` starts with. */
-  readonly sourceMaps: boolean;
+  /** `process.sourceMapsEnabled`: `--enable-source-maps`, then the program's own setting. */
+  sourceMaps: boolean;
   /** `--check`: the program is compiled, not run. */
   readonly check: boolean;
   /** `--help`: printed instead of a program, over every option given. */
@@ -40,22 +40,19 @@ function compile(
 ): NodeStartupOptions {
   const list = (name: string) =>
     Object.freeze([...((values.get(name) as readonly string[] | undefined) ?? [])]);
-  const sourceMaps = values.get('--enable-source-maps') === true;
-  // The option's own line says it.
-  if (sourceMaps) mapsTold[0] = 1;
-  return Object.freeze({
+  return {
     preloads: list('--require'),
     imports: list('--import'),
     conditions: list('--conditions'),
     importMetaResolve: values.get('--experimental-import-meta-resolve') === true,
-    sourceMaps,
+    sourceMaps: values.get('--enable-source-maps') === true,
     check: values.get('--check') === true,
     help: values.get('--help') === true ? values : undefined,
     inputType: values.get('--input-type') as string | undefined,
     disabledWarnings: list('--disable-warning'),
     toldUndelivered: new Set<string>(),
     mapsTold,
-  });
+  };
 }
 
 const NONE = compile(new Map());
@@ -74,6 +71,10 @@ export function nodeStartupOptions(): NodeStartupOptions {
   return (globalThis as { [RECORD]?: NodeStartupOptions })[RECORD] ?? NONE;
 }
 
+/** Whether to say that stack traces are not mapped: once a process, its threads included. */
+export const tellsOfMaps = (): boolean =>
+  Atomics.exchange(nodeStartupOptions().mapsTold, 0, 1) === 0;
+
 /** Names, once a program, what it runs without and the option that asked for it. */
 export function tellUndelivered(
   undelivered: NodeCommandLine['undelivered'],
@@ -83,6 +84,7 @@ export function tellUndelivered(
   for (const [option, missing] of undelivered) {
     if (toldUndelivered.has(missing)) continue;
     toldUndelivered.add(missing);
+    if (option === '--enable-source-maps' && !tellsOfMaps()) continue;
     write(`rifty: ${option}: ${missing}\n`);
   }
 }

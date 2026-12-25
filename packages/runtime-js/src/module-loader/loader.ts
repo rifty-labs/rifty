@@ -42,6 +42,8 @@ import type {
   NodeEvalScriptRunner,
 } from './loader-types.ts';
 import {
+  type MainClaim,
+  esmMainOf,
   importedMain,
   importsEveryMain,
   isEsmMain,
@@ -49,6 +51,7 @@ import {
   mainByUrl,
   markMain,
   readMain,
+  requiredMain,
 } from './main-routing.ts';
 import { createLoaderModule } from './module-binding.ts';
 import { type ImportAttributes, ModuleHookChains } from './module-hooks.ts';
@@ -126,7 +129,7 @@ function createModuleLoaderCore(
   // The claimed main's own file. Guest code can rewrite `module.filename`.
   let mainId: string | undefined;
   let mainEsm: string | undefined;
-  let pendingMain: { readonly id: string; onMain(module: CjsModule): void } | undefined;
+  let pendingMain: MainClaim | undefined;
   // Node's replaceable `.js` translator publishes a CJS `require.cache`
   // projection even when the same file already has an independent ESM job.
   // Keeping that projection separate prevents import-first ESM records from
@@ -259,13 +262,8 @@ function createModuleLoaderCore(
       }
     },
     importMain: (file) => {
-      let main: ResolvedModule;
-      try {
-        main = resolver.resolve(file, { fromFile: file, esm: false, main: true });
-      } catch {
-        return false; // `_load` reports it.
-      }
-      if (!isEsmMain(main)) return false;
+      const main = esmMainOf(file, resolver);
+      if (main === undefined) return false;
       void runEsmMain(() => importMain(() => urlMain(main), publishMainModule));
       return true;
     },
@@ -402,7 +400,7 @@ function createModuleLoaderCore(
       : resolveModuleUnhooked(specifier, fromFile, esm);
   const importedCjsDeps = (resolved: ResolvedModule) => {
     if (resolved.hooked === undefined)
-      return importedTypeScriptDeps(resolved, deps, pendingMain?.id === resolved.id);
+      return importedTypeScriptDeps(resolved, deps, requiredMain(pendingMain, resolved.id));
     // Node keeps JSON that is no file out of `require.cache`.
     const beside = resolved.kind === 'json' && resolved.id === resolved.url;
     return {
@@ -466,7 +464,7 @@ function createModuleLoaderCore(
       return (module) => {
         mainModule = module;
         mainId = id;
-        markMain(module);
+        markMain(module, claim);
         claim.onMain(module);
       };
     },
@@ -654,7 +652,7 @@ function createModuleLoaderCore(
     try {
       const resolved = readMain(resolve(), typeScript, deps);
       // Claimed synchronously by the CJS execution; an ES module entry never is.
-      pendingMain = { id: resolved.id, onMain };
+      pendingMain = { id: resolved.id, onMain, imported: importsEveryMain() };
       if (resolved.kind === 'esm') {
         mainEsm = moduleKey(resolved);
         onEsm?.();

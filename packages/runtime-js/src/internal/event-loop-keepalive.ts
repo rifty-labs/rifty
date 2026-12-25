@@ -409,6 +409,8 @@ export interface DrainOptions {
   entryPending?: () => boolean;
   /** The caller stopped waiting (a resident listens): resolve, whatever the loop still holds. */
   released?: () => boolean;
+  /** The launcher drains the same loop after this: that one emits `'beforeExit'`. */
+  followed?: true;
 }
 
 /** Microtask turns a `'beforeExit'` listener's promises and ticks get to start work in. */
@@ -560,7 +562,7 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
         // still sees zero refs and no rejection.
         if (idleConfirmed) {
           idleConfirmed = false;
-          if (beforeExitDue) {
+          if (beforeExitDue && !opts.followed) {
             beforeExitDue = false;
             const alive = (): void => {
               beforeExitDue = true;

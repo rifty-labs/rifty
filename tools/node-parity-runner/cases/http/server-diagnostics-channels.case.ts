@@ -21,7 +21,11 @@ export default {
         subscribe(name, (message, given) => {
           const { request, response, socket } = message;
           console.log(given, Object.keys(message).join(), request.url, response.req === request,
-            response.headersSent, response.writableFinished);
+            response.headersSent, response.writableFinished, response.socket === null);
+          if (name === START) {
+            response.on('socket', () => console.log('given its socket'));
+            response.on('finish', () => console.log('finish, by the subscriber'));
+          }
           if (socket) console.log(socket === request.socket, message.server === server);
           if (name === START && request.url === '/wrapped') {
             const { emit } = server;

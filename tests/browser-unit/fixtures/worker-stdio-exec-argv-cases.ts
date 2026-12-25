@@ -106,7 +106,9 @@ globalThis.tracked = [isMainThread, process.argv.slice(2), process.execArgv].map
 console.log('SX|' + tracked);
 if (isMainThread && process.argv[2] === undefined) {
   const next = () => require('node:child_process').fork(__filename, ['forked']);
-  new Worker(__filename).on('exit', next);
+  // An eval Worker loads no \`--import\` module.
+  const evals = () => new Worker("console.log('SX|eval ' + typeof tracked)", { eval: true }).on('exit', next);
+  new Worker(__filename).on('exit', evals);
 }
 `,
     },

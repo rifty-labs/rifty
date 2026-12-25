@@ -26,6 +26,13 @@ console.log(process.noDeprecation, process.listenerCount('warning'));
   'mapped.js': `require('child_process').fork('./app.js', ['forked'], { execArgv: [] })
   .on('exit', (code) => console.log('fork', code));
 `,
+  // Source maps on: by the program, by a Worker's option, in a Worker of that one.
+  'threads.js': `const { Worker, isMainThread, workerData } = require('worker_threads');
+process.setSourceMapsEnabled(true);
+console.log(isMainThread, process.sourceMapsEnabled);
+const next = { workerData: 'inner', execArgv: ['--enable-source-maps'] };
+if (workerData !== 'inner') new Worker(__filename, isMainThread ? { ...next, workerData: 'outer' } : next);
+`,
   // What `v8flags` (gulp, babel-node) reads.
   'v8flags.js': `const node = Array.from(process.allowedNodeEnvironmentFlags);
 require('child_process').execFile(process.execPath, ['--v8-options'], (error, text) => {
@@ -65,6 +72,11 @@ export const UNDELIVERED_LINES: ReadonlyMap<string, readonly string[]> = new Map
     ['rifty: --experimental-vm-modules: vm.SourceTextModule is not implemented'],
   ],
   ['node --expose-gc app.js', ['rifty: --expose-gc: gc is not defined']],
+  // A process's own setting is not the next one's: on no-COI both run in one realm.
+  [
+    'node -e "process.setSourceMapsEnabled(false)" && node --enable-source-maps -p process.sourceMapsEnabled',
+    [SOURCE_MAPS],
+  ],
   // The parent and its child.
   ['NODE_OPTIONS=--enable-source-maps node mapped.js', [SOURCE_MAPS, SOURCE_MAPS]],
 ]);

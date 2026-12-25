@@ -29,6 +29,17 @@ export function locateMain(path: string, read: () => ResolvedModule): ResolvedMo
   }
 }
 
+/** `Module.runMain(file)`: the main if the ES module loader takes it, else `Module._load` does. */
+export function esmMainOf(file: string, resolver: Resolver): ResolvedModule | undefined {
+  try {
+    const read = () => resolver.resolve(file, { fromFile: file, esm: false, main: true });
+    const main = locateMain(file, read);
+    return isEsmMain(main) ? main : undefined;
+  } catch {
+    return undefined; // `_load` reports it.
+  }
+}
+
 /** A main the ES module loader takes: under hooks and after `--import`, Node imports its URL. */
 export function mainByUrl(
   main: ResolvedModule,
@@ -54,8 +65,19 @@ export const readMain = (
 ): ResolvedModule =>
   importsEveryMain() ? sources.read(main, 'import') : mainTypeScript(main, sources, deps);
 
+/** The CommonJS record being made is the main's. `imported`: by the ES module loader, after `--import`. */
+export interface MainClaim {
+  readonly id: string;
+  readonly imported?: boolean;
+  onMain(module: CjsModule): void;
+}
+
 /** Node `Module._load(isMain)` gives its main the id '.'; `import` leaves it its path and no parent. */
-export function markMain(module: CjsModule): void {
-  if (importsEveryMain()) (module as { parent: unknown }).parent = undefined;
+export function markMain(module: CjsModule, { imported }: MainClaim): void {
+  if (imported) (module as { parent: unknown }).parent = undefined;
   else (module as { id: string }).id = '.';
 }
+
+/** This file is the main as `require` loads one: `require.extensions` has it. */
+export const requiredMain = (claim: MainClaim | undefined, id: string): boolean =>
+  claim?.id === id && !claim.imported;

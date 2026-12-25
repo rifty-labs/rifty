@@ -286,6 +286,8 @@ function defineHttpServer(): HttpServerConstructor {
           res.maxRequestsOnConnectionReached = this.maxRequestsPerSocket === 1;
           res.shouldKeepAlive = !connectionHasToken(request.headers.get('connection'), 'close');
           (res as unknown as Record<symbol, unknown>)[kUniqueHeaders] = uniqueHeaders;
+          if (requestStart.hasSubscribers)
+            requestStart.publish({ request: req, response: res, socket, server: this });
           res.assignSocket(socket);
           // `end()`: Node's kernel takes what the client has not read yet.
           res.on('prefinish', connection.answered);
@@ -309,8 +311,6 @@ function defineHttpServer(): HttpServerConstructor {
             });
           });
           reply = ServerSocket.carry(socket, req);
-          if (requestStart.hasSubscribers)
-            requestStart.publish({ request: req, response: res, socket, server: this });
           this.emit('request', req, res);
         }
       } catch (err) {

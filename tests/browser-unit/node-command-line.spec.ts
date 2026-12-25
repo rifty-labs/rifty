@@ -34,6 +34,13 @@ test('node takes its command line as Node does on a terminal line', async ({ pag
       expect.soft(stdinProgramResult(line, exit, own)).toEqual(expected[index]);
       expect.soft(told, line).toEqual(UNDELIVERED_LINES.get(line) ?? []);
     }
+    // Told once a process, its Workers included.
+    for (const line of ['node threads.js', 'node --enable-source-maps threads.js']) {
+      const { exit, out } = await execLine(page, line);
+      expect.soft(exit, out).toBe(0);
+      expect.soft(out.match(/(?:true|false) true/gu), out).toEqual(['true true', 'false true', 'false true']);
+      expect.soft(out.match(/not mapped yet/gu), out).toHaveLength(1);
+    }
     const refused = await execLine(page, 'node --watch app.js');
     expect.soft(refused.out).toContain('Not implemented: node.option.--watch');
     expect.soft(refused.exit).toBe(1);

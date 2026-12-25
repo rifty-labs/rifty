@@ -330,6 +330,9 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   forgetUncountedSources();
   startNodeProcess(opts.vfs, opts.cwd);
   const options = nodeStartupOptions();
+  // After `--import` a program runs inside the promise that loads the preloads; an eval Worker loads none (Node).
+  const imports = opts.kind !== 'worker-eval' && options.imports.length > 0;
+  let origin: UncaughtOrigin = imports ? 'unhandledRejection' : 'uncaughtException';
   if (opts.kind === 'eval') {
     // Capture the installed process capabilities before guest code can replace
     // `process`, its streams, or their methods. Late eval terminals are runtime
@@ -360,6 +363,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     });
     try {
       requirePreloads(runner.loader, opts.cwd);
+      if (module && opts.print) throw cannotPrintEsm();
     } catch (error) {
       return entryFailed(error, 'uncaughtException');
     }
@@ -367,21 +371,16 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
       const { stdout } = globalThis.process as { stdout?: { columns?: number } };
       return terminalProcess.printer()(help.helpText(primordials, help.given, stdout?.columns));
     }
-    const given = opts.fromStdin ? await readStdinProgram() : opts.source;
-    if (options.imports.length > 0) {
-      try {
-        await importPreloads(runner.loader, opts.cwd);
-      } catch (error) {
-        return entryFailed(error, 'unhandledRejection');
-      }
-    }
-    if (options.check) {
-      return checkNodeSyntax({ module }, given).catch((error: unknown) =>
-        entryFailed(error, 'uncaughtException'),
-      );
-    }
     if (!opts.fromStdin)
       installNodeEvalBuiltinGlobals((builtin) => runner.loader.require(builtin, opts.cwd));
+    if (options.check) {
+      if (imports && !(await preloadsSettled(runner.loader, true))) return;
+      return checkNodeSyntax({ module }, await readStdinProgram()).catch((error: unknown) =>
+        entryFailed(error, origin),
+      );
+    }
+    const given = opts.fromStdin ? await readStdinProgram() : opts.source;
+    if (imports && !(await preloadsSettled(runner.loader, true))) return;
     const source = opts.fromStdin || module ? given : nodeEvalSource(given, opts.print);
     // Node's detection for eval source has no CommonJS wrapper: a script that redeclares
     // `module` or `require` stays one.
@@ -412,7 +411,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
       completion = runner.run(source, compiler);
     } catch (error) {
       // ADR-0445: a listener-handled eval throw continues with no `-p` result.
-      const outcome = dispatchUncaughtException(error, 'uncaughtException');
+      const outcome = dispatchUncaughtException(error, origin);
       if (outcome.kind === 'exited') throw outcome.signal;
       if (outcome.kind !== 'handled')
         throw projectNodeEvalError(error, source, 'sync', compiler, name);
@@ -484,19 +483,25 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
             : { precomputedAnalysis: opts.precomputedAnalysis }),
         });
   // Use the original resolution. Looking up a failed entry again can retry a download.
-  let origin: UncaughtOrigin = 'uncaughtException';
   const onEsm = () => {
     origin = 'unhandledRejection';
     refuseInputType();
   };
   startNodeProcessIpc(process);
+  let main: NodeMain | undefined;
+  let checked: { readonly path: string; readonly source: string } | undefined;
   try {
     requirePreloads(loader, opts.cwd);
-    if (options.imports.length > 0) {
-      origin = 'unhandledRejection';
-      await importPreloads(loader, opts.cwd);
-      origin = 'uncaughtException';
+    // Found before the `--import` modules run (Node).
+    if (opts.kind !== 'worker-eval') {
+      if (options.check) checked = readChecked(loader, opts.vfs, opts.entryPath);
+      else main = findMain(loader, opts.vfs, opts.entryPath, opts.bin === true);
     }
+  } catch (error) {
+    return entryFailed(error, 'uncaughtException');
+  }
+  if (imports && !(await preloadsSettled(loader, false))) return;
+  try {
     if (opts.kind === 'worker-eval') {
       const { source } = opts;
       const { inputType } = options;
@@ -511,41 +516,16 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
       (evalRunner as NodeEvalScriptRunner).run(source, compiler);
       return;
     }
-    if (options.check) {
+    if (checked !== undefined) {
       if (options.inputType !== undefined) onEsm();
-      const { id: path } = loader.resolver.resolve(opts.entryPath, {
-        fromFile: opts.entryPath,
-        esm: false,
-      });
-      const vfs = linkView(opts.vfs);
-      await checkNodeSyntax({ vfs, path }, utf8KeepingBom.decode(vfs.readFileBytesSync(path)));
+      await checkNodeSyntax({ vfs: linkView(opts.vfs), path: checked.path }, checked.source);
       return;
     }
     // The ES module loader takes the program now, a CommonJS one too.
-    if (options.imports.length > 0) onEsm();
-    if (opts.bin && !binIsNodeLink(linkView(opts.vfs), opts.entryPath)) {
-      const shim = utf8.decode(linkView(opts.vfs).readFileBytesSync(opts.entryPath));
-      const target = parseBinLauncherTarget(shim);
-      if (target === null) {
-        // Loud, never a silent no-op: the shell resolved a shim we can't launch.
-        throw new NotImplementedError(
-          'runtime-js.bin-launcher',
-          `unrecognized node_modules/.bin launcher shim: ${opts.entryPath}`,
-        );
-      }
-      // Resolve the launcher target against the shim's own path, then run it.
-      const { namespace } = await importNodeMain(
-        loader,
-        target,
-        opts.entryPath,
-        publishMainModule,
-        onEsm,
-      );
-      const pending = exportedPromise(namespace);
-      if (pending) await pending;
-      return;
-    }
-    await importNodeMain(loader, opts.entryPath, opts.entryPath, publishMainModule, onEsm);
+    if (imports) onEsm();
+    const { specifier, from, launched } = main as NodeMain;
+    const { namespace } = await importNodeMain(loader, specifier, from, publishMainModule, onEsm);
+    if (launched) await exportedPromise(namespace);
   } catch (err) {
     // A missing entry (`node ./nope.js`) or an uncaught nested-require miss
     // surfaces real Node's `Error: Cannot find module … { code, requireStack }`
@@ -566,10 +546,7 @@ async function runNodeEvalModule(
   source: string,
 ): Promise<void> {
   if (opts.print) {
-    return entryFailed(
-      nodeError('ERR_EVAL_ESM_CANNOT_PRINT', '--print cannot be used with ESM input'),
-      'uncaughtException',
-    );
+    return entryFailed(cannotPrintEsm(), 'uncaughtException');
   }
   const evaluation = runner.importModule(source).then(
     () => {},
@@ -577,7 +554,7 @@ async function runNodeEvalModule(
   );
   await (isSharedRealm()
     ? evaluation
-    : drainProgramEntry(evaluation, { capMs: Number.POSITIVE_INFINITY }));
+    : drainProgramEntry(evaluation, { capMs: Number.POSITIVE_INFINITY, followed: true }));
 }
 
 /** ADR-0449 §5: `--require` preloads, in order, from the cwd, before the program. */
@@ -585,11 +562,79 @@ function requirePreloads(loader: ModuleLoader, cwd: string): void {
   for (const preload of nodeStartupOptions().preloads) requirePreload(loader, preload, cwd);
 }
 
-/** Node `runEntryPointWithESMLoader`: `--import` modules, one after another, from the cwd's URL. */
-async function importPreloads(loader: ModuleLoader, cwd: string): Promise<void> {
-  const from = cwd === '/' ? cwd : `${cwd}/`;
-  for (const specifier of nodeStartupOptions().imports) await loader.import(specifier, from);
+/**
+ * Node `runEntryPointWithESMLoader`: `--import` modules, one after another, from the cwd `--require`
+ * left. False: the program does not run, a preload failed (the program handled it) or never settles.
+ * `drains`: a launcher drains the loop beside a file's program, not beside `-e` or stdin.
+ */
+function preloadsSettled(loader: ModuleLoader, drains: boolean): Promise<boolean> {
+  const cwd = (globalThis.process as { cwd(): string }).cwd();
+  let settled = false;
+  const evaluation = (async () => {
+    try {
+      for (const specifier of nodeStartupOptions().imports)
+        await loader.import(specifier, cwd === '/' ? cwd : `${cwd}/`);
+      return true;
+    } catch (error) {
+      entryFailed(error, 'unhandledRejection');
+      return false;
+    } finally {
+      settled = true;
+    }
+  })();
+  if (!drains || isSharedRealm()) return evaluation;
+  const drained = drainProgramEntry(
+    evaluation.then(() => {}),
+    { capMs: Number.POSITIVE_INFINITY, released: () => settled, followed: true },
+  );
+  return Promise.race([evaluation, drained.then(() => false)]);
 }
+
+interface NodeMain {
+  readonly specifier: string;
+  readonly from: string;
+  /** A `node_modules/.bin` launcher's target: its exported promise is the run's. */
+  readonly launched: boolean;
+}
+
+/** The program's file, or its launcher's target. With `--import`, Node's `resolveMainPath`. */
+function findMain(loader: ModuleLoader, vfs: FsSync, entryPath: string, bin: boolean): NodeMain {
+  let specifier = entryPath;
+  const launched = bin && !binIsNodeLink(linkView(vfs), entryPath);
+  if (launched) {
+    const target = parseBinLauncherTarget(utf8.decode(linkView(vfs).readFileBytesSync(entryPath)));
+    if (target === null) {
+      // Loud, never a silent no-op: the shell resolved a shim we can't launch.
+      throw new NotImplementedError(
+        'runtime-js.bin-launcher',
+        `unrecognized node_modules/.bin launcher shim: ${entryPath}`,
+      );
+    }
+    specifier = target;
+  }
+  if (nodeStartupOptions().imports.length > 0) {
+    try {
+      const { id } = loader.resolver.resolve(specifier, {
+        fromFile: entryPath,
+        esm: true,
+        main: true,
+      });
+      specifier = id;
+    } catch {
+      // Its import reports it, after the preloads.
+    }
+  }
+  return { specifier, from: entryPath, launched };
+}
+
+/** `--check`: the file as it is before the `--import` modules run. */
+function readChecked(loader: ModuleLoader, vfs: FsSync, entryPath: string) {
+  const { id: path } = loader.resolver.resolve(entryPath, { fromFile: entryPath, esm: false });
+  return { path, source: utf8KeepingBom.decode(linkView(vfs).readFileBytesSync(path)) };
+}
+
+const cannotPrintEsm = () =>
+  nodeError('ERR_EVAL_ESM_CANNOT_PRINT', '--print cannot be used with ESM input');
 
 /** Node's `Module._preloadModules`: a miss names the synthetic `internal/preload` parent. */
 function requirePreload(loader: ModuleLoader, preload: string, cwd: string): void {
