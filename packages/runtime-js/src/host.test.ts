@@ -218,11 +218,11 @@ describe('spawnRuntime VM bootstrap + diagnostic', () => {
     (jsHeapSizeLimit) => {
       installFakeWorker();
       vi.stubGlobal('performance', { memory: { jsHeapSizeLimit } });
-      const runtime = spawnRuntime({ workerUrl: '/worker.js', vmEngine: 'rewrite' });
+      const runtime = spawnRuntime({ workerUrl: '/worker.js', vmEngine: 'host' });
       const worker = fakeWorker(0);
       worker.emit({ type: 'ready' });
       runtime.writeStdin('input');
-      expect(worker.options.name).toBe('rifty-vm-engine=rewrite');
+      expect(worker.options.name).toBe('rifty-vm-engine=host');
       expect(worker.sent).toStrictEqual([{ type: 'stdin', data: 'input' }]);
       runtime.dispose();
     },
@@ -231,11 +231,11 @@ describe('spawnRuntime VM bootstrap + diagnostic', () => {
   // ADR-0629: the cap reaches the generic Worker by name, before its first module runs.
   it('names a maxCpus cap only when one is set; the toolchain refuses it', () => {
     installFakeWorker();
-    spawnRuntime({ workerUrl: '/worker.js', vmEngine: 'rewrite' }).dispose();
-    expect(fakeWorker(0).options.name).toBe('rifty-vm-engine=rewrite');
-    spawnRuntime({ workerUrl: '/worker.js', vmEngine: 'rewrite', maxCpus: 6 }).dispose();
+    spawnRuntime({ workerUrl: '/worker.js', vmEngine: 'host' }).dispose();
+    expect(fakeWorker(0).options.name).toBe('rifty-vm-engine=host');
+    spawnRuntime({ workerUrl: '/worker.js', vmEngine: 'host', maxCpus: 6 }).dispose();
     const name = String(fakeWorker(1).options.name);
-    expect(runtimeWorkerOptionsFromName(name)).toMatchObject({ vmEngine: 'rewrite', maxCpus: 6 });
+    expect(runtimeWorkerOptionsFromName(name)).toMatchObject({ vmEngine: 'host', maxCpus: 6 });
     expect(() => spawnRuntime({ workerUrl: '/worker.js', maxCpus: 0 })).toThrow(
       new TypeError('maxCpus must be a positive integer'),
     );
@@ -268,9 +268,7 @@ describe('spawnRuntime VM bootstrap + diagnostic', () => {
     runtime.on((e) => {
       if (e.type === 'diagnostic') events.push(e.payload);
     });
-    const payload = [
-      { feature: 'vm.engine.rewrite-active', kind: 'divergence', count: 2 },
-    ] as const;
+    const payload = [{ feature: 'vm.engine.host-active', kind: 'divergence', count: 2 }] as const;
     fakeWorker(0).emit({ type: 'diagnostic', payload });
     expect(events).toEqual([payload]);
   });

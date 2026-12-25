@@ -11,7 +11,7 @@ code: [packages/runtime-js/src/builtins/vm/membrane.ts]
 
 ## Context
 
-Measured 2026-12-23, Node v24.16.0 vs rifty (QuickJS engine; the `rewrite` engine gives Node's answers to every row here, ADR-0654):
+Measured 2026-12-23, Node v24.16.0 vs rifty (QuickJS engine; the `host` engine gives Node's answers to every row here, ADR-0654):
 
 ```js
 const vm = require('vm');
@@ -39,7 +39,7 @@ typeof g.Date.now;                                                // the same; O
 typeof vm.runInNewContext('class A { static s() {} }; A').s;      // the same
 ```
 
-jest 29.7.0 stops here on QuickJS, the Workbench's engine; `__RIFTY_VM_ENGINE=rewrite` avoids the stop. `npm i jest@29.7.0`, `a.test.js` =
+jest 29.7.0 stops here on QuickJS, opt-in since ADR-0674; `__RIFTY_VM_ENGINE=host` avoids the stop. `npm i jest@29.7.0`, `a.test.js` =
 `test('adds', () => { expect(1 + 2).toBe(3); });`, `npx jest -i` → Node: 1 passed, exit 0; QuickJS: every
 test file fails with `TypeError: undefined is not a function`, exit 1. `jest-environment-node`
 (`build/index.js:146`) hands the context's global to `jest-util/build/installCommonGlobals.js`, host code:

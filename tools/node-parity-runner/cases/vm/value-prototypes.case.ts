@@ -1,14 +1,15 @@
 import type { ParityCase } from '../../src/types.ts';
 
 /**
- * The prototype chain and the class name of a value a `node:vm` context returns, as a program (and
+ * QuickJS engine: the prototype chain and the class name of a value a context returns, as a program (and
  * `util.format('%s')`) reads them. The chain is the context's: `instanceof` a host class is false.
  * Declared: the chain of a `Date`, `RegExp`, typed array or `Error` ends at its own classes (compat
  * modules.md, `backlog/runtime-js/vm-membrane-percent-s-branch`); a context function's `prototype` is
  * the host's own (`backlog/runtime-js/vm-host-new-of-context-function`).
  */
 const c: ParityCase = {
-  code: `const vm = require('node:vm');
+  code: `globalThis.__RIFTY_VM_ENGINE = 'quickjs';
+const vm = require('node:vm');
 const util = require('node:util');
 const names = (value) => {
   const chain = [];

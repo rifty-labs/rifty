@@ -232,9 +232,9 @@ export type ToolchainResult =
 
 export const SANDBOX_TOOLCHAIN_PROTOCOL = 'rifty.sandbox-toolchain/v9' as const;
 
-/** `node:vm` sandbox engine (ADR-0142): the real-realm QuickJS engine (default
- * after the T17 cutover) or the opt-in V8 scope engine (ADR-0654). */
-export type VmEngineName = 'quickjs' | 'rewrite';
+/** `node:vm` sandbox engine (ADR-0674): the page's own engine (default, ADR-0654) or the
+ * real-realm QuickJS engine (ADR-0142). */
+export type VmEngineName = 'quickjs' | 'host';
 
 export type HostMessage =
   | { readonly type: 'eval'; readonly request: EvalRequest }

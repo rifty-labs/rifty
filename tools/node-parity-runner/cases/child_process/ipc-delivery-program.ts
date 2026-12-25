@@ -60,29 +60,19 @@ const run = (mode, drive, file) => new Promise((resolve) => {
   let failed = '';
   child.stdout.on('data', (d) => { out += d; });
   child.stderr.on('data', (d) => { failed += d; });
-  child.on('exit', (code) => setTimeout(() => {
+  const ended = (stream) => new Promise((resolve) => stream.once('end', resolve));
+  const exited = new Promise((resolve) => child.once('exit', resolve));
+  // The line needs the code and all of both pipes; \`drive\` may resolve with what it prints after.
+  // Not 'close': after the parent's disconnect Node never emits it.
+  Promise.all([exited, ended(child.stdout), ended(child.stderr), drive(child)]).then(([code]) => {
     console.log(out + file, mode, code, /EPIPE/.test(failed));
     resolve();
-  }, 10));
-  drive(child);
+  });
 });
 `;
 
-/** `files`: a same-realm child is a CommonJS file. */
-export const deliveryProgram = (
-  files: readonly string[],
-) => `${RUN}const pair = (c) => { c.send(1); c.send(2); };
-(async () => {
-  for (const file of ${JSON.stringify(files)}) {
-    await run('pair', pair, file);
-    await run('pair', (c) => { pair(c); c.disconnect(); }, file);
-    await run('late', pair, file);
-    await run('throws', (c) => { pair(c); c.disconnect(); }, file);
-    await run('closed', (c) => { c.on('message', (m) => console.log('heard', m)); c.disconnect(); }, file);
-    await run('unhandled', (c) => c.disconnect(), file);
-    await run('busy', (c) => c.send(1), file);
-    await run('polls', (c) => c.disconnect(), file);
-  }
+/** The modes only the CommonJS reader runs. */
+const CJS_MODES = `
   await run('replies', (c) => c.once('message', (...first) => {
     console.log(first.length, first[0]);
     setTimeout(() => c.once('message', (m) => { console.log(m); c.send('ack'); }), 60);
@@ -105,7 +95,29 @@ export const deliveryProgram = (
     console.log('sync', c.connected, c.channel);
   }, 'reader.cjs');
   await run('twice', () => {}, 'reader.cjs');
-})();
+`;
+
+/**
+ * The rows both readers run, over `files` (a same-realm child is a CommonJS file), then with `modes`
+ * the ones only the CommonJS reader runs. Each row forks its own child: a split program prints the
+ * same lines.
+ */
+export const deliveryProgram = (
+  files: readonly string[],
+  modes: boolean,
+) => `${RUN}const pair = (c) => { c.send(1); c.send(2); };
+(async () => {
+  for (const file of ${JSON.stringify(files)}) {
+    await run('pair', pair, file);
+    await run('pair', (c) => { pair(c); c.disconnect(); }, file);
+    await run('late', pair, file);
+    await run('throws', (c) => { pair(c); c.disconnect(); }, file);
+    await run('closed', (c) => { c.on('message', (m) => console.log('heard', m)); c.disconnect(); }, file);
+    await run('unhandled', (c) => c.disconnect(), file);
+    await run('busy', (c) => c.send(1), file);
+    await run('polls', (c) => c.disconnect(), file);
+  }
+${modes ? CJS_MODES : ''}})();
 `;
 
 /** A disconnect from a pipe's end does not cost an ended child its 'close'. */
@@ -118,8 +130,8 @@ export const PIPE_ENDS = `
       c.stdout.once(event, () => {
         // Not logged: the channel can be open still (compat process.md).
         if (c.connected) c.disconnect();
-        closed.then(() => console.log('finished'));
       });
+      return closed.then(() => console.log('finished'));
     }, 'reader.cjs');
   }
 `;

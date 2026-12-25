@@ -3,6 +3,7 @@
  * prints and ends as npm does. Calls are short, the wait is the guest's own timer: in a call it
  * prints nothing and hears no signal.
  */
+import type { SignalName } from '@riftydev/io';
 import type { SyncRpcCallerContext } from '@riftydev/kernel';
 import { isNpmFailure, isSilent } from '../glue/npm-log.ts';
 
@@ -17,8 +18,11 @@ export type NpmInstallMessage =
   | ({ readonly op: 'start' } & NpmInstallRequest)
   /** What was written since the last call. */
   | { readonly op: 'next'; readonly id: number }
-  /** Stops it; `next` tells when it has put `package.json` back. */
-  | { readonly op: 'stop'; readonly id: number }
+  /**
+   * npm got a signal. `true`: packages' scripts run, the install ends by itself. Else it stops;
+   * `next` tells when it has put `package.json` back.
+   */
+  | { readonly op: 'stop'; readonly id: number; readonly signal: SignalName }
   /** Stops it for a caller that is gone. */
   | { readonly op: 'drop'; readonly id: number };
 
@@ -45,7 +49,11 @@ interface Run {
 export type NpmInstallCall = (message: NpmInstallMessage) => unknown;
 
 /** Runs the installs; a caller that is gone, or a closed owner, stops its own. */
-export function createNpmInstalls(install: NpmProgramInstall) {
+export function createNpmInstalls(
+  install: NpmProgramInstall,
+  /** Whether the install of the npm process `pid` catches the signal. */
+  catches: (pid: number, signal: SignalName) => boolean = () => false,
+) {
   const runs = new Map<number, Run>();
   // A stopped install still unwinds.
   const working = new Set<Promise<void>>();
@@ -56,7 +64,10 @@ export function createNpmInstalls(install: NpmProgramInstall) {
   return {
     /** The command that started them is stopped. */
     stop: () => stop('npm was stopped'),
-    handle(raw: unknown, caller?: SyncRpcCallerContext): { id: number } | Progress | null {
+    handle(
+      raw: unknown,
+      caller?: SyncRpcCallerContext,
+    ): { id: number } | Progress | boolean | null {
       const call = raw as NpmInstallMessage;
       if (call.op === 'start') {
         const id = ++last;
@@ -80,6 +91,8 @@ export function createNpmInstalls(install: NpmProgramInstall) {
         return { id };
       }
       const run = runs.get(call.id);
+      if (call.op === 'stop' && caller?.callerPid && catches(caller.callerPid, call.signal))
+        return true;
       if (call.op === 'stop' || call.op === 'drop') {
         if (call.op === 'drop') runs.delete(call.id);
         run?.stop.abort(new Error('npm was stopped'));
@@ -109,15 +122,14 @@ export async function installInOwner(
 ): Promise<number> {
   const { id } = send({ op: 'start', ...request }) as { id: number };
   const signals = ['SIGINT', 'SIGTERM'] as const;
-  let stoppedBy: NodeJS.Signals | undefined;
+  let stoppedBy: SignalName | undefined;
   const release = () => {
     for (const name of signals) proc.removeListener(name, stop);
   };
   // A second signal finds no listener: it ends the process at once.
-  const stop = (signal: NodeJS.Signals) => {
-    stoppedBy = signal;
+  const stop = (signal: SignalName) => {
     release();
-    send({ op: 'stop', id });
+    if (send({ op: 'stop', id, signal }) !== true) stoppedBy = signal;
   };
   for (const name of signals) proc.on(name, stop);
   for (;;) {

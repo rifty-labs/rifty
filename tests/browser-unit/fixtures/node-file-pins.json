@@ -547,7 +547,7 @@
     },
     "stack-vm-contexts": {
       "stdout": "typeof\t\"function\"\nlate\t\"Error: late\"\nhook\t\"ctx\"\nread-in-main\t\"ctx\"\nmain-hook\t\"main\"\n",
-      "stderr": "[rifty] node:vm runs contexts in the page's own V8 (the 'rewrite' engine, opt-in). Known divergence vs Node: contexts share the built-in classes (Array, Object, Error, …), so instanceof is true across contexts and a patched prototype is seen by all. See docs.\n",
+      "stderr": "",
       "exitCode": 0
     },
     "throw-late-message": {
@@ -1290,7 +1290,7 @@
     },
     "stack-realms": "node",
     "stack-vm-contexts": {
-      "stdout": "typeof\t\"undefined\"\nlate\t\"    at E (eval.js:1:46)\"\nhook\t\"    at <eval> (eval.js:1:49)\\n\"\nread-in-main\t\"Error: late\"\nmain-hook\t\"Error: x\\n    at <eval> (eval.js:1:10)\"\n",
+      "stdout": "typeof\t\"function\"\nlate\t\"Error: late\"\nhook\t\"ctx\"\nread-in-main\t\"ctx\"\nmain-hook\t\"main\"\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -2006,7 +2006,7 @@
       "exitCode": 1
     },
     "stack-vm-contexts": {
-      "stdout": "typeof\t\"THROW Error: QuickJS vm engine not preloaded. Call await ensureVmEngineReady() at boot (joined to the worker boot promise) before any synchronous vm.* sandbox call.\"\nlate\t\"THROW Error: QuickJS vm engine not preloaded. Call await ensureVmEngineReady() at boot (joined to the worker boot promise) before any synchronous vm.* sandbox call.\"\nhook\t\"THROW Error: QuickJS vm engine not preloaded. Call await ensureVmEngineReady() at boot (joined to the worker boot promise) before any synchronous vm.* sandbox call.\"\nread-in-main\t\"THROW Error: QuickJS vm engine not preloaded. Call await ensureVmEngineReady() at boot (joined to the worker boot promise) before any synchronous vm.* sandbox call.\"\nmain-hook\t\"THROW Error: QuickJS vm engine not preloaded. Call await ensureVmEngineReady() at boot (joined to the worker boot promise) before any synchronous vm.* sandbox call.\"\n",
+      "stdout": "typeof\t\"function\"\nlate\t\"Error: late\"\nhook\t\"ctx\"\nread-in-main\t\"ctx\"\nmain-hook\t\"main\"\n",
       "stderr": "",
       "exitCode": 0
     },

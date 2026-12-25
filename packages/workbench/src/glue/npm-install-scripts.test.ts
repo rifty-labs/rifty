@@ -1,5 +1,6 @@
 import { InstallScriptError, type InstallScriptPackage } from '@riftydev/npm-client';
 import { describe, expect, it, vi } from 'vitest';
+import { reportInstallError } from './npm-install-report.ts';
 import {
   type PackageScriptStarter,
   installScriptHost,
@@ -37,6 +38,75 @@ it('a script is a child of the job the install is', async () => {
     env: {},
   });
   expect(run).toHaveBeenCalledWith('node a.js', expect.objectContaining({ process }));
+});
+
+describe('a signal while scripts of packages run', () => {
+  const script = { event: 'install', command: 'x', path: '/app', manifest: {}, env: {} } as const;
+  const host = (run: PackageScriptStarter['run'], signal?: AbortSignal) => {
+    let send = (_signal: string, _line: boolean) => {};
+    const release = vi.fn();
+    const onSignal: PackageScriptStarter['onSignal'] = (_npm, listener) => {
+      send = listener as typeof send;
+      return release;
+    };
+    const at = { cwd: '/app', env: {}, stdout: { write() {} }, stderr: { write() {} } };
+    const context = { ...at, process: { pid: 7, replace: true }, ...(signal ? { signal } : {}) };
+    const scripts = installScriptHost(
+      { ...starter, run, onSignal },
+      { context, allowScripts: undefined },
+    );
+    return { scripts, release, send: (...told: [string, boolean]) => send(...told), context };
+  };
+  const plan = {} as Parameters<NonNullable<ReturnType<typeof host>['scripts']['during']>>[0];
+  const ended = { code: 0, signal: null, stdout: 'said', stderr: '' };
+
+  it('the scripts end, the next ones too, then npm says it was terminated', async () => {
+    const aborted: boolean[] = [];
+    const { scripts, send, release, context } = host(async (_line, { signal }) => {
+      if (aborted.length === 0) send('SIGTERM', false);
+      aborted.push(signal!.aborted);
+      return ended;
+    });
+    const error: unknown = await scripts.during!(plan, async () => {
+      expect(await scripts.run(script)).toEqual(ended);
+      expect(await scripts.run(script)).toEqual(ended);
+    }).catch((failure) => failure);
+    expect(aborted).toEqual([false, false]);
+    expect(release).toHaveBeenCalledOnce();
+    let said = '';
+    const write = (text: string | Uint8Array) => {
+      said += text;
+    };
+    expect(reportAsNpm(error, { ...context, stderr: { write } })).toBe(1);
+    expect(said).toBe('npm error process terminated\nnpm error signal SIGTERM\n');
+  });
+
+  it('a script whose `sh` got it too has ended by it, whatever its program made of it', async () => {
+    const { scripts, send } = host(async (_line, { signal }) => {
+      send('SIGINT', true);
+      expect(signal!.aborted).toBe(true);
+      return ended;
+    });
+    const work = async () =>
+      expect(await scripts.run(script)).toEqual({ ...ended, code: null, signal: 'SIGINT' });
+    await expect(scripts.during!(plan, work)).rejects.toThrow('process terminated');
+  });
+
+  it('a cancelled npm ends the script that runs, also after a signal, and says nothing', async () => {
+    const cancel = new AbortController();
+    let ends: boolean | undefined;
+    const { scripts, send, context } = host(async (_line, { signal }) => {
+      send('SIGTERM', false);
+      cancel.abort();
+      ends = signal!.aborted;
+      return { ...ended, code: null, signal: 'SIGTERM' };
+    }, cancel.signal);
+    await scripts.during!(plan, async () => void (await scripts.run(script))).catch(() => {});
+    expect(ends).toBe(true);
+    const write = vi.fn();
+    reportInstallError(cancel.signal.reason, { ...context, stderr: { write } });
+    expect(write).not.toHaveBeenCalled();
+  });
 });
 
 // npm 11.21.3's `script-allowed.js` over the same table (its own tests: test/arborist/script-allowed.js).
