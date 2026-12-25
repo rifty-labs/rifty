@@ -107,7 +107,7 @@ export async function provePackedVmSelection(root, report) {
             quickjs,
             `${transport}/${engine}: QuickJS code requests ${[...code].join(', ')}`,
           );
-          const expected = quickjs ? oracle : { realm: true, hostGlobal: 'number', evalLeak: true };
+          const expected = quickjs ? oracle : { ...oracle, realm: true };
           assert.deepEqual(
             result.outputs,
             [expected, expected],
@@ -198,7 +198,7 @@ export async function provePackedVmSelection(root, report) {
           assert.equal(observed.result.ok, true);
           assert.deepEqual(
             JSON.parse(observed.output.trim()),
-            engine === 'rewrite' ? { realm: true, hostGlobal: 'number', evalLeak: true } : oracle,
+            engine === 'rewrite' ? { ...oracle, realm: true } : oracle,
           );
         }
       } catch (error) {
@@ -316,10 +316,10 @@ async function proveOrdinaryWorkerName(browser, base, report, oracle) {
         globalThis.vmRaw.worker.terminate();
         return { result: globalThis.vmRaw.result, output: globalThis.vmRaw.output };
       });
-      assert.equal(observation.result.ok, true);
+      assert.equal(observation.result.ok, true, JSON.stringify(observation));
       assert.deepEqual(
         JSON.parse(observation.output.trim()),
-        kind === 'generic' ? oracle : { realm: true, hostGlobal: 'number', evalLeak: true },
+        kind === 'generic' ? oracle : { ...oracle, realm: true },
       );
       assert.equal(
         wasm.length,

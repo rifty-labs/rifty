@@ -1,4 +1,5 @@
 import type { ProcessExit } from '@riftydev/shell';
+import type { TerminalSignal } from '../glue/pty-protocol.ts';
 import { ClosedHandleError, ProjectBusyError, ProjectRunExitedBeforeReadyError } from './errors.ts';
 import type { ProjectContentController } from './project-content.ts';
 import type { ProjectDocuments } from './project-documents.ts';
@@ -25,6 +26,8 @@ export interface ProjectRun<TReady> {
   readonly terminal: ProjectTerminal;
   readonly ready: Promise<TReady>;
   readonly exited: Promise<ProcessExit>;
+  /** A terminal's key, as {@link ProjectTerminalRun.signal}. */
+  signal(signal: TerminalSignal): void;
   stop(): Promise<ProcessExit>;
   close(): Promise<ProcessExit>;
 }
@@ -139,6 +142,7 @@ export function createProjectSession<TReady>(_options: {
         terminal,
         ready,
         exited: started.run.exited,
+        signal: (signal) => started.run.signal(signal),
         stop: () => started.run.stop(),
         close() {
           if (runClosePromise !== null) return runClosePromise;

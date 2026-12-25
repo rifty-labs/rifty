@@ -53,6 +53,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0634 | A pid names a live process of the project, and is not used again in a stored one |
 | 0647 | A worker_threads Worker is created and served by the realm that serves its creator's ring |
 | 0666 | A spawn child's Worker is created, served and ended by the realm that answers its parent's requests |
+| 0673 | A no-COI child's Worker is created, served and ended by the owner |
 
 ### runtime-js
 
@@ -147,6 +148,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0639 | process.memoryUsage() reads measured memory: the tab or the isolate |
 | 0640 | Files a program's first use reads: one reader, one place, one override |
 | 0641 | A guest realm has rifty's own Function |
+| 0654 | node:vm's rewrite engine is V8 with scope over the context object |
 | 0661 | One copy of Node's internal errors, validators and assert per realm |
 
 ### runtime-wasi
@@ -179,6 +181,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0354 | Preview WebSocket browser Origin propagation |
 | 0600 | http.Agent and https.Agent run as in Node; the transport takes the connection Node would make |
 | 0615 | Build sql.js with public SQLite VFS exports |
+| 0637 | A served reply is the bytes Node's ServerResponse writes, parsed on the connection |
 | 0644 | An exchange is one connection of an ordinary http.Server |
 | 0671 | The processes of a project share a table of ports |
 
@@ -397,6 +400,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0431 | Present owned commands through the existing input lifetime |
 | 0619 | Owner line discipline makes terminal stdin a Node TTY |
 | 0624 | Terminal session environment: TERM, COLORTERM, LANG |
+| 0651 | A terminal's signals go to the programs in its foreground, which decide how the line ends |
 
 ### distribution
 
@@ -686,6 +690,7 @@ superseded.
 | 0276 exact-preplan-or-loud-throw Git clause | 0276 note 2026-07-15 | opaque lower-level worktree plans may use a repo replacement candidate; applied owner endpoints remain the only reset evidence |
 | 0276 Git replacement scope | 0276 note 2026-12-17 | Workbench admits one resolved batch inside the mount before claims and writes |
 | 0010 every-method-throws / terminal-state clause | 0181 | client `request`/`get` route over host `fetch()`; `createServer`/`Agent`/TLS options still loud-throw |
+| 0142 rewrite implementation and its eval / host-global leaks; 0383 D2 degraded-row text | 0654 | V8 with scope over the context object; engine selection unchanged |
 | 0142 D1 no-COI toolchain default | 0383 | Tier defaults to rewrite with explicit quickjs opt-in; generic default and engine limits unchanged |
 | 0380 D1 discovery removal | 0382 | Missed example consumer retained; explicit compiler preload prepares synchronous discovery |
 | 0170 synchronous discovery prerequisite | 0382 | preloadTsconfigPaths before opt-in construction; explicit maps/default paths remain immediate |

@@ -5,7 +5,7 @@ import {
   type InstallScriptHost,
   type InstallScriptPackage,
 } from '@riftydev/npm-client';
-import type { CommandContext, CommandProcess } from '@riftydev/shell';
+import type { CommandContext, CommandProcess, ForegroundSignals } from '@riftydev/shell';
 import { lifecycleEnv, scriptFailureReport } from './npm-lifecycle.ts';
 import { npmLog } from './npm-log.ts';
 
@@ -18,6 +18,8 @@ export interface PackageScriptStarter {
       readonly cwd: string;
       readonly env: Readonly<Record<string, string>>;
       readonly signal?: AbortSignal;
+      /** The terminal's keys: they are the script's. */
+      readonly foreground?: ForegroundSignals;
       /** The job the install is: the script is its child. */
       readonly process?: CommandProcess;
     },
@@ -54,6 +56,7 @@ export function installScriptHost(
           ...env,
         },
         ...(context.signal === undefined ? {} : { signal: context.signal }),
+        ...(context.foreground === undefined ? {} : { foreground: context.foreground }),
         ...(context.process === undefined ? {} : { process: context.process }),
       }),
     rename: starter.rename,

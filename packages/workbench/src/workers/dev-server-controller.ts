@@ -13,7 +13,7 @@
  * terminal ownership while the controller stops the server without killing the
  * owner.
  */
-import type { CommandContext, ProcessExit } from '@riftydev/shell';
+import type { CommandContext, ForegroundSignals, ProcessExit } from '@riftydev/shell';
 import type { DevServerStatus } from '../glue/pty-protocol.ts';
 import type { PreviewProducerOrigin } from './preview-registry.ts';
 
@@ -33,7 +33,7 @@ export interface SupervisedDevServerHandle {
   readonly previewScope?: string;
   /** Resolves on unexpected post-ready failure; normal stop leaves it pending. */
   readonly failure: Promise<DevServerFailure>;
-  /** Kills the outer child and resolves from its physical exit event. */
+  /** Ends the outer child (its listener first) and resolves from its physical exit event. */
   stop(): Promise<ProcessExit>;
 }
 
@@ -84,6 +84,24 @@ export class DevServerRunError extends Error {
   }
 }
 
+/** A program the terminal signalled may end by its listener: that end is a stop, not a failure. */
+function noticing(
+  foreground: ForegroundSignals | undefined,
+  onSignal: () => void,
+): ForegroundSignals | undefined {
+  if (foreground === undefined) return undefined;
+  return {
+    get ending() {
+      return foreground.ending;
+    },
+    join: (deliver) =>
+      foreground.join((signal) => {
+        onSignal();
+        deliver(signal);
+      }),
+  };
+}
+
 function onceAborted(signal: AbortSignal): Promise<void> {
   if (signal.aborted) return Promise.resolve();
   return new Promise((resolve) =>
@@ -105,9 +123,18 @@ export function createDevServerController(deps: DevServerControllerDeps): DevSer
       deps.lifecycle.devStarting(origin);
       let failed = false;
       let runFailure: unknown;
+      let signalled = false;
       let physicalExit: ProcessExit | undefined;
       try {
-        active = await deps.boot(ctx, origin);
+        active = await deps.boot(
+          {
+            ...ctx,
+            foreground: noticing(ctx.foreground, () => {
+              signalled = true;
+            }),
+          },
+          origin,
+        );
         status = 'running';
         deps.lifecycle.setDevServer(active.port, active.previewScope, { origin, cwd: ctx.cwd });
         const outcome = await Promise.race([
@@ -118,12 +145,12 @@ export function createDevServerController(deps: DevServerControllerDeps): DevSer
           if (outcome.failure.kind === 'exit') {
             physicalExit = outcome.failure;
           }
-          throw outcome.failure.error;
+          if (!signalled || physicalExit === undefined) throw outcome.failure.error;
         }
       } catch (error) {
         if (error instanceof DevServerRunError) physicalExit = error.exit;
         // Its run was ending: the child's exit is the stop, not a failure.
-        if (ctx.signal.aborted && physicalExit) {
+        if ((ctx.signal.aborted || signalled) && physicalExit) {
           failed = false;
         } else {
           failed = true;

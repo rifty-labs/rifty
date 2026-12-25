@@ -62,10 +62,12 @@ import {
   type KernelProcessSpec,
   type KernelSyncBinaryCall,
   type KernelSyncCall,
+  isGuestDead,
   publishKernelEntryBootstrap,
   publishKernelProcessSpec,
   publishKernelSyncApi,
   readKernelSyncApi,
+  watchGuestDeath,
 } from './shared-globals.ts';
 import { processOutput } from './thread-output-rpc.ts';
 import { workerInputReader } from './worker-stdin-rpc.ts';
@@ -75,6 +77,7 @@ import {
   bindWorkerStdioOutput,
   sealWorkerControl,
   sealWorkerOutput,
+  signalledBy,
   watchWorkerControlClose,
   workerOutputAttestation,
 } from './worker-stdio-drain.ts';
@@ -245,6 +248,7 @@ function publishProcessSpec(
   postToParent: (message: unknown, transfer: Transferable[]) => void,
 ): void {
   watchWorkerControlClose(spec.stdio.ipc);
+  watchGuestDeath(() => signalledBy(spec.outputState) !== undefined);
   let saidEnd = false;
   const out: KernelProcessSpec = {
     awaitTermination: awaitWorkerTermination,
@@ -577,6 +581,8 @@ export function installWorkerEntry(
       },
     });
 
+    // Its end is told already; the realm serves its descendants until its host ends it.
+    if (isGuestDead()) return;
     // ADR-0144: a `serve` worker that finished setup cleanly stays alive; every
     // other case posts exit + closes the realm. (Lets the parent observe exit
     // before the realm dies.)

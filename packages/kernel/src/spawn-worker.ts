@@ -148,8 +148,11 @@ export interface SpawnWorkerResult {
   readonly callerContext: SyncRpcCallerContext;
   /** The SAB ring the dispatcher is attached to (parent-side view). */
   readonly ring: SabRing;
-  /** Subscribe to the worker's exit message. Returns an `unsubscribe`. */
-  onExit(cb: (code: number) => void): () => void;
+  /**
+   * Subscribe to the worker's exit message; `null`: sealed and asleep until it is stopped, for an end
+   * it asked for by other means. Returns an `unsubscribe`.
+   */
+  onExit(cb: (code: number | null) => void): () => void;
   /** Subscribe to `messageerror` (structured-clone failures during
    * `postMessage`). Listeners receive the raw event; the worker is NOT
    * terminated (matches browser semantics). Review fix §1.10. */
@@ -211,13 +214,13 @@ export function spawnWithWorkerInput(
   const hostedWorkers: HostedWorkers = new Map();
   let hosted: HostedWorker | null = null;
   let hostedInput: HostedInput | undefined;
-  const exitListeners: ((code: number) => void)[] = [];
+  const exitListeners: ((code: number | null) => void)[] = [];
   const messageErrorListeners: ((ev: MessageEvent) => void)[] = [];
   const uncaughtErrorListeners: WorkerErrorListener[] = [];
   let sealedExitCode: number | null = null;
   let uncaughtErrorObserved = false;
 
-  const dispatchExit = (code: number): void => {
+  const dispatchExit = (code: number | null): void => {
     // Snapshot so a handler that unsubscribes itself doesn't skip a peer.
     for (const cb of [...exitListeners]) cb(code);
   };
@@ -313,6 +316,7 @@ export function spawnWithWorkerInput(
         context: callerContext as SyncRpcCallerContext,
         ...(place && { place }),
       });
+      if (asked.host === null && inspectOutputSeal().sealed) dispatchExit(null);
       return;
     }
     const outputSeal = inspectOutputSeal();

@@ -11,7 +11,7 @@
  * dev-server child (it resolves on a `rifty:dev-ready` MESSAGE, not exit, and
  * returns a handle, not a number) — that keeps its own driver.
  */
-import { globalProcessManager } from '@riftydev/kernel';
+import type { SignalName } from '@riftydev/io';
 import {
   type CommandContext,
   type ProcessExit,
@@ -19,6 +19,7 @@ import {
   type StdinReader,
 } from '@riftydev/shell';
 import { bindChildTerminalResize } from './child-terminal.ts';
+import { endProgram } from './foreground-programs.ts';
 import { processExitFromChildEvent } from './process-exit.ts';
 
 /** Read-side of a worker stdio stream (subset of `@riftydev/io` `Readable`). */
@@ -32,7 +33,6 @@ export interface ForegroundReadable {
  * passed (a server child); a run-to-completion bin child never sends messages.
  */
 export interface ForegroundChildHandle {
-  readonly pid?: number;
   stdout(): ForegroundReadable;
   stderr(): ForegroundReadable;
   /** fd 0 reads `source` as the child reads, nothing ahead (kernel `attachStdin`); returns the detach. */
@@ -44,6 +44,7 @@ export interface ForegroundChildHandle {
   onTtyMode?: (listener: (mode: boolean | 'start' | 'reset', pid?: number) => void) => unknown;
   resize(cols: number, rows: number): unknown;
   kill(signal?: string): unknown;
+  signalTree(signal: SignalName): unknown;
 }
 
 export interface ForegroundListeningControl {
@@ -77,9 +78,8 @@ function outputChunk(chunk: unknown): string | Uint8Array | null {
 
 /**
  * Drive a foreground child to completion: stream its stdout/stderr to `ctx`,
- * kill it on `ctx.signal` abort, and resolve with its exact exit. The worker's
- * own exit (natural or post-kill) settles the promise — abort never resolves
- * here, so a Ctrl-C race that exits 130 still flows through one exit path.
+ * hand it the terminal's signals, end it on `ctx.signal` abort, and resolve with
+ * its exact exit. The worker's own exit settles the promise, never the abort.
  */
 export function runForegroundChild(
   handle: ForegroundChildHandle,
@@ -165,6 +165,7 @@ export function runForegroundChild(
       else reject(new AggregateError(lifecycleErrors, 'foreground child lifecycle failed'));
     };
     let exited = false;
+    const leaveForeground = ctx.foreground?.join((sent) => handle.signalTree(sent));
     let aborted = signal?.aborted === true;
     let controlFailed = false;
     let killSent = false;
@@ -174,6 +175,8 @@ export function runForegroundChild(
       lifecycleErrors.push(asError(error));
       outputClosed = true;
       signal?.removeEventListener('abort', onAbort);
+      ending?.cancel();
+      leaveForeground?.(null);
       try {
         stopResize();
       } catch (cleanupError) {
@@ -192,6 +195,8 @@ export function runForegroundChild(
       lifecycleErrors.push(new ShellCommandLifecycleError(cause.message, { cause }));
       outputClosed = true;
       signal?.removeEventListener('abort', onAbort);
+      ending?.cancel();
+      leaveForeground?.(null);
       try {
         stopResize();
       } catch (cleanupError) {
@@ -204,13 +209,19 @@ export function runForegroundChild(
       }
       rejectLifecycleOnce();
     });
-    const requestKill = (): void => {
+    let ending: ReturnType<typeof endProgram> | undefined;
+    const requestKill = (hard: boolean): void => {
       if (killSent || exited) return;
       killSent = true;
       try {
-        if (handle.kill('SIGTERM') === false && !exited) {
-          // Ending already, as with its parent: its `'exit'` comes (ADR-0347).
-          if (handle.pid !== undefined && globalProcessManager.kill(handle.pid)) return;
+        let accepted: boolean;
+        if (hard) accepted = handle.kill('SIGTERM') !== false;
+        else {
+          ending = endProgram(handle, ctx.foreground?.ending ?? 'SIGTERM');
+          accepted = ending.accepted;
+          if (exited) ending.cancel();
+        }
+        if (!accepted && !exited) {
           failWithoutExit(new Error('foreground child closed without an exit event'));
         }
       } catch (error) {
@@ -229,7 +240,7 @@ export function runForegroundChild(
       } catch (error) {
         lifecycleErrors.push(asError(error));
       }
-      requestKill();
+      requestKill(false);
     };
 
     // Register the exit listener BEFORE acting on an already-aborted signal:
@@ -238,6 +249,7 @@ export function runForegroundChild(
     handle.on('exit', (code, exitSignal) => {
       if (exited) return;
       exited = true;
+      ending?.cancel();
       stopInput();
       restoreTty();
       outputClosed = true;
@@ -247,6 +259,7 @@ export function runForegroundChild(
       } catch (error) {
         lifecycleErrors.push(asError(error));
       }
+      leaveForeground?.(typeof exitSignal === 'string' ? exitSignal : null);
       try {
         opts.onExit?.();
       } catch (error) {
@@ -288,7 +301,7 @@ export function runForegroundChild(
       outputClosed = true;
       stopInput();
       lifecycleErrors.push(asError(error));
-      requestKill();
+      requestKill(true);
     }
   });
 }

@@ -5,7 +5,7 @@
  */
 import { encodeReply, encodeRequest } from '@riftydev/kernel';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createNoCoiChildSyncApi } from './no-coi-child-transport.ts';
+import { createNoCoiChildSyncApi, noCoiOwnerUnanswered } from './no-coi-child-transport.ts';
 
 function answering(status: number, headers: Record<string, string>, body: Uint8Array) {
   return class {
@@ -80,6 +80,23 @@ describe('a child request the rifty SW answered', () => {
       `child filesystem transport failed (${status}); mutation outcome unknown`,
     );
   });
+
+  it('SW 504 (its own timer: owner or page blocked) is told apart, off the error the guest gets', () => {
+    const thrown = (status: number, endpoint?: string): unknown => {
+      try {
+        call(status, endpoint === undefined ? sw : {}, text, endpoint);
+      } catch (error) {
+        return error;
+      }
+    };
+    const blocked = thrown(504);
+    expect([blocked, thrown(503), thrown(504, LEGACY)].map(noCoiOwnerUnanswered)).toEqual([
+      true,
+      false,
+      false,
+    ]);
+    expect(Reflect.ownKeys(blocked as object).sort()).toEqual(['message', 'stack']);
+  });
 });
 
 describe('an endpoint from a SW that predates the marks (still active after an upgrade)', () => {
@@ -145,6 +162,17 @@ describe('a process a child started', () => {
     expect(aborted()).toEqual([true, true, true]);
     port1.close();
     port2.close();
+  });
+
+  it('whose end its owner does not answer closes without a throw into its parent', async () => {
+    vi.resetModules();
+    const child = await import('./no-coi-child-transport.ts');
+    child.setNoCoiChildTransport({ endpoint: 'https://h/s/t?caller=p', workerUrl: 'w' }, (_, p) => {
+      if ((p as { ended?: true }).ended) throw new Error('child filesystem transport failed (503)');
+      return null;
+    });
+    const route = child.openNoCoiChildRoute(true);
+    expect(() => route.close()).not.toThrow();
   });
 });
 

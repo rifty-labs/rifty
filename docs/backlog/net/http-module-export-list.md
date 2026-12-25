@@ -1,9 +1,9 @@
 ---
 area: net
 status: draft
-title: The browser hosts' node:http lacks half of Node's exports, silently (validateHeaderName is undefined)
+title: The browser hosts' node:http lacks some of Node's exports, silently (ClientRequest is undefined)
 created: 2026-11-25
-why: "`require('http').validateHeaderName(…)` throws `TypeError: … is not a function` in the Workbench/browser runtime; Node v24.16.0 and the isolate guest export it — a missing member reads `undefined`, no named gap"
+why: "`x instanceof http.ClientRequest` throws `TypeError` in the Workbench/browser runtime; Node v24.16.0 and the isolate guest export it — a missing member reads `undefined`, no named gap"
 sources: ["PR #449 external review (manager-relayed, 2026-11-25)", packages/isolate-guest/src/guest/egress-http.ts]
 code: [packages/net/src/http/index.ts, packages/net/src/register-builtins.ts]
 ---
@@ -22,8 +22,8 @@ Observed 2026-11-25. Keys of `require('http')`:
   STATUS_CODES, Server, ServerResponse, createServer, get, maxHeaderSize, request`;
   `typeof validateHeaderName` → `undefined`.
 
-Missing: `ClientRequest`, `OutgoingMessage`, `validateHeaderName`,
-`validateHeaderValue`, `setMaxIdleHTTPParsers`, `setGlobalProxyFromEnv`,
+Exported since `t3/http-classes-callable`: `OutgoingMessage`, `validateHeaderName`,
+`validateHeaderValue`. Missing: `ClientRequest`, `setMaxIdleHTTPParsers`, `setGlobalProxyFromEnv`,
 `_connectionListener`, `WebSocket`, `CloseEvent`, `MessageEvent` — each a silent `undefined`
 (AGENTS §Fidelity: a gap is a named loud member), not a `NotImplementedError`. The isolate
 guest has Node's export list (`egress-http.ts`, real validators; compat isolate-host.md

@@ -4,6 +4,7 @@ import {
   asyncToken,
   collectAsyncContextWraps,
   installMark,
+  markOf,
   parseNotingAsync,
 } from './async-context-rewrite.ts';
 import { applyEdits } from './esm-edits.ts';
@@ -16,8 +17,19 @@ asyncContext.e = class {
   }
 };
 
-/** Script text compiled outside the module loader (`eval`, `node:vm`), what its own `eval`s run too. */
-export function rewriteScript(source: string): { source: string; shifts: readonly number[] } {
+interface RewrittenScript {
+  readonly source: string;
+  readonly shifts: readonly number[];
+  /** The name its insertions read the cell by. */
+  readonly mark?: string;
+}
+
+/**
+ * Script text compiled outside the module loader (`eval`, `node:vm`), what its own `eval`s run too.
+ * `inContext`: a `node:vm` context reads neither the realm's globals nor its `eval`; `scope-engine.ts`
+ * gives it the cell and rewrites those texts itself.
+ */
+export function rewriteScript(source: string, inContext = false): RewrittenScript {
   const unchanged = { source, shifts: [] };
   if (!asyncToken.test(source)) return unchanged;
   let parsed: ReturnType<typeof parseNotingAsync>;
@@ -33,10 +45,14 @@ export function rewriteScript(source: string): { source: string; shifts: readonl
     return unchanged; // the engine reports it
   }
   const { wraps } = collectAsyncContextWraps(parsed.suspending, source);
-  const evals = collectRoutingEdits(parsed.program, { evalIn: source, sloppy: true });
+  const evals = inContext
+    ? []
+    : collectRoutingEdits(parsed.program, { evalIn: source, sloppy: true });
   if (wraps.length === 0 && evals.length === 0) return unchanged;
   const { body, columnShifts } = applyEdits(source, [wraps, evals]);
-  installMark(source, wraps);
-  installMark(source, evals);
-  return { source: body, shifts: columnShifts };
+  if (!inContext) {
+    installMark(source, wraps);
+    installMark(source, evals);
+  }
+  return { source: body, shifts: columnShifts, mark: markOf(source) };
 }

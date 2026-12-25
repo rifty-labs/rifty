@@ -1,0 +1,1 @@
+- In a reused no-COI realm a timer armed before a `node` command, due while that command's process exits (its `'exit'` listeners and the two turns after, or the drain after a `process.exit()` or fatal throw in its entry), runs; an interval keeps repeating. Before, the exit dropped every timer of the realm. The command's own timers still never run once it exits, as in Node.

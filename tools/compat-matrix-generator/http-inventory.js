@@ -12,7 +12,7 @@ export const httpMatrix = {
     [
       '`createServer` options and server timeouts',
       '⚠️',
-      "Validated and readable as in Node; unknown keys ignored. Work: `IncomingMessage`, `ServerResponse`, `requestTimeout` (408 or `'clientError'`), `connectionsCheckingInterval`, `highWaterMark`, `uniqueHeaders`, `rejectNonStandardBodyWrites`, `server.setTimeout`/`timeout`, `closeAllConnections`. No effect, the browser transport owns it: `keepAliveTimeout`, `keepAliveTimeoutBuffer`, `maxRequestsPerSocket`, `closeIdleConnections` (one request per connection); `headersTimeout`, `maxHeaderSize`, `maxHeadersCount`, `insecureHTTPParser`, `requireHostHeader`, `joinDuplicateHeaders` (heads arrive parsed and joined); `noDelay`, `keepAlive`, `keepAliveInitialDelay`. Throw `NotImplementedError`: `optimizeEmptyRequests`, `shouldUpgradeCallback`; `net.createServer` `pauseOnConnect`, `blockList`",
+      "Validated and readable as in Node; unknown keys ignored. Work: `IncomingMessage`, `ServerResponse`, `requestTimeout` (408 or `'clientError'`), `connectionsCheckingInterval`, `highWaterMark`, `uniqueHeaders`, `rejectNonStandardBodyWrites`, `server.setTimeout`/`timeout`, `closeAllConnections`. No effect beyond the reply's `Connection` and `Keep-Alive`, the browser transport owns it: `keepAliveTimeout`, `keepAliveTimeoutBuffer`, `maxRequestsPerSocket`, `closeIdleConnections` (one request per connection); `headersTimeout`, `maxHeaderSize`, `maxHeadersCount`, `insecureHTTPParser`, `requireHostHeader`, `joinDuplicateHeaders` (heads arrive parsed and joined); `noDelay`, `keepAlive`, `keepAliveInitialDelay`. Throw `NotImplementedError`: `optimizeEmptyRequests`, `shouldUpgradeCallback`; `net.createServer` `pauseOnConnect`, `blockList`",
     ],
     [
       "`server.on('upgrade')` WebSocket",
@@ -35,9 +35,9 @@ export const httpMatrix = {
       'If the server destroys the socket before sending a response, the client socket reports ECONNRESET where Node signals end. See `net/http-objects-stream-lifecycle`.',
     ],
     [
-      'Raw writes on an HTTP client socket',
-      '❌',
-      '`http.socket.write` and `http.socket.end` throw `NotImplementedError`. Write to the message instead. See `net/http-objects-stream-lifecycle`. A server connection: row `req.socket`.',
+      'Raw writes on an HTTP message’s socket',
+      '⚠️',
+      'On the server’s `req.socket` the bytes are the reply, also in `clientError` (parity `http/server-socket-reply`); an interim (1xx) head or a second reply on the connection is not delivered. A bad `Content-Length`, or one beside `Transfer-Encoding`, is read as a browser reads it; Node’s client refuses it (`HPE_INVALID_*`). On the client’s `http.socket.write` and `http.socket.end` throw `NotImplementedError`: write to the request. See `net/http-objects-stream-lifecycle`.',
     ],
     ['Basic GET response', '✅', '`writeHead`, headers, status, body'],
     [
@@ -45,12 +45,16 @@ export const httpMatrix = {
       '✅',
       'Readable streaming request body, chunk boundaries, `drain`, and `end`',
     ],
-    ['204 / 304 null-body statuses', '✅', 'No invalid fetch `Response` body'],
+    [
+      '204 / 304 null-body statuses',
+      '✅',
+      'No invalid fetch `Response` body. A `205` given one arrives without it: `Response` refuses it',
+    ],
     ['Length-less bodied request framing', '✅', 'Adds Node-shaped body framing for body parsers'],
     [
       '`server.close()`',
       '⚠️',
-      'Frees the port at once; `close`, the callback and the end of the process wait for answers still being given and for upgraded connections. Finishes wherever Node finishes it on the axes of parity `http/server-close-matrix` (upload × answer × who reads it, who leaves × one or two processes); outside them an `Expect: 100-continue` client waits for a 100 that is not sent (`net/http-server-continue-and-socket-members`). Can finish earlier than Node: once the program gave the whole answer (`end()`, or all its `Content-Length` says) neither an upload still arriving nor a client still reading holds it, nor does one that took nothing for 2 s while the program waits for `drain`; that client still gets its answer (one that ended by its `Content-Length` leaves `res` without `close` until `end()`), unless the program calls `process.exit()` (`net/process-exit-drops-given-reply`). A `net.Server` waits for none of its connections, nor does the process then: only the end of its socket tells that a raw reply is whole, and it goes out then (`net/net-framed-reply-framing`). A client that leaves an upload nobody reads is noticed at once after the head went out; an upload cut in another process never opened a connection. A preview request still in flight then can get 502, not its reply (`service-worker/preview-reply-lost-on-server-close`)',
+      'Frees the port at once; `close`, the callback and the end of the process wait for answers still being given and for upgraded connections. Finishes wherever Node finishes it on the axes of parity `http/server-close-matrix` (upload × answer × who reads it, who leaves × one or two processes); outside them an `Expect: 100-continue` client waits for a 100 that is not sent (`net/http-server-continue-and-socket-members`). Can finish earlier than Node: once the program gave the whole answer (`end()`, or all its `Content-Length` says) neither an upload still arriving nor a client still reading holds it, nor does one that took nothing for 2 s while the program waits for `drain`; that client still gets its answer (one that ended by its `Content-Length` leaves `res` without `close` until `end()` or until its client is known to have left; the preview does not tell), unless the program calls `process.exit()` (`net/process-exit-drops-given-reply`). A `net.Server` waits for none of its connections, nor does the process then: only the end of its socket tells that a raw reply is whole, and it goes out then (`net/net-framed-reply-framing`). A client that leaves an upload nobody reads is noticed at once after the head went out; an upload cut in another process never opened a connection. A preview request still in flight then can get 502, not its reply (`service-worker/preview-reply-lost-on-server-close`)',
     ],
     [
       '`listen` on a bound port',
@@ -123,7 +127,7 @@ export const httpMatrix = {
     [
       'Unbounded preview bodies',
       '⚠️',
-      'Delivered only where true stream transfer exists; buffered cross-realm paths fail loud (HTTP 502 naming the ceiling) instead of hanging on unending SSE/NDJSON bodies',
+      'Delivered only where true stream transfer exists; buffered cross-realm paths fail loud (HTTP 502 naming the ceiling) instead of hanging on unending SSE/NDJSON bodies. A page that aborts before the head is not heard by the server (`net/preview-leaves-before-the-head`)',
     ],
     ['Header reassignment / status codes', '✅', 'Pinned by parity cases'],
     [
@@ -134,12 +138,12 @@ export const httpMatrix = {
     [
       '`req.socket` / `req.connection` / `res.socket`',
       '⚠️',
-      "One Duplex per request: `destroy()` resets the exchange, `setTimeout`, `'timeout'`, `'close'` as in Node; its error is the server's `'clientError'`. Addresses are `127.0.0.1` (Node `::ffff:127.0.0.1` on a dual-stack listen), `remotePort` `0`. Raw bytes written before a response starts are the reply, sent when the socket ends or is destroyed (not by its `Content-Length`, not de-chunked); once it started `write` throws, after its end they are dropped. A `'clientError'` handler may write then too (Fastify's 408): the bytes are dropped and the connection closes, so the client gets `ECONNRESET` where Node's parser gives `HPE_INVALID_CHUNK_SIZE`, and in Node a connection the handler leaves open stays. Absent: `address()`, `bytesRead`, `bytesWritten`, `destroySoon`",
+      "One Duplex per request: `destroy()` resets the exchange, `setTimeout`, `'timeout'`, `'close'` as in Node; its error is the server's `'clientError'`. Addresses are `127.0.0.1` (Node `::ffff:127.0.0.1` on a dual-stack listen), `remotePort` `0`. Absent: `address()`, `bytesRead`, `bytesWritten`",
     ],
     [
       'Response header introspection',
       '✅',
-      '`getHeaders` (null-proto, value types preserved), `getHeaderNames`, `hasHeader`, `appendHeader` (array-merge); `ERR_HTTP_HEADERS_SENT` once `writeHead` ran. `write`, `end` and `flushHeaders` go through `_implicitHeader` and a wrapped `writeHead` (parity `http/server-guest-fields`); `_header` is the head as the bridge sends it (no `Date`, `Connection`). A body that contradicts its `Content-Length` arrives as written, where the client in Node fails. Names, values and the reason are checked as in Node (`http/server-response-headers`).',
+      '`getHeaders` (null-proto, value types preserved), `getHeaderNames`, `hasHeader`, `appendHeader` (array-merge); `ERR_HTTP_HEADERS_SENT` once `writeHead` ran. `write`, `end` and `flushHeaders` go through `_implicitHeader` and a wrapped `writeHead` (parity `http/server-guest-fields`). Names, values and the reason are checked as in Node (`http/server-response-headers`)',
     ],
     ['`http.METHODS`', '✅', 'Static verb list beside `STATUS_CODES` for per-verb routers'],
     [
@@ -235,12 +239,12 @@ export const httpMatrix = {
     [
       '`ServerResponse.write` and response flow',
       '⚠️',
-      "Boolean return, write callbacks and `'drain'` after `false`. Counts queued body bytes (default 64 KiB). Node also counts headers and framing. A paused local reader holds back the producer. A bridge that reads ahead can drain the queue before the remote application reads. Local disconnect and reader cancellation close an unfinished response without `'finish'`. A reply to an already disconnected uploader can fail sooner than on a kernel socket. If a paused upload fills the buffer with a final byte still queued, `req.complete` stays false. The server can miss `'aborted'` and `'close'` during the pause when Node has already read that byte. If a closed server is garbage collected before it replies, a later disconnect can go unreported. See `net/http-objects-stream-lifecycle`.",
+      "Boolean return, write callbacks and `'drain'` after `false`. Counts head, framing and body as Node (default 64 KiB). A paused local reader holds back the producer. A bridge that reads ahead can drain the queue before the remote application reads. Local disconnect and reader cancellation close an unfinished response without `'finish'`. A reply to an already disconnected uploader can fail sooner than on a kernel socket. If a paused upload fills the buffer with a final byte still queued, `req.complete` stays false. The server can miss `'aborted'` and `'close'` during the pause when Node has already read that byte. If a closed server is garbage collected before it replies, a later disconnect can go unreported. See `net/http-objects-stream-lifecycle`.",
     ],
     [
       'HTTP objects as Node streams (`ServerResponse`, `ClientRequest`, request and upgrade sockets)',
       '⚠️',
-      'Incoming messages use Node’s Readable. Request and upgrade sockets extend Duplex. Server responses and client requests support writable stream consumers but lack the Stream prototype chain; `http.ServerResponse.call(this)` is a `TypeError`, so `fastify.inject()` (light-my-request) fails; `cork`, `uncork` and `strictContentLength` are absent, `assignSocket` takes an upgrade socket only. An upgrade socket can close before peer EOF. A mid-upload reset after headers errors the reply but can omit the additional request `ECONNRESET`. See `net/http-objects-stream-lifecycle` and `g-http*`.',
+      '`OutgoingMessage`, `ServerResponse` and `IncomingMessage` are Node v24.16.0’s own code: `util.inherits`, `.call(this)`, `assignSocket(stream)`, so `fastify.inject()`, supertest and `serverless-http` run. Request and upgrade sockets extend Duplex. `ClientRequest` and a client’s response are not on that chain (`instanceof http.OutgoingMessage`/`IncomingMessage` is false). `diagnostics_channel` hears `http.server.response.created`, not `request.start` or `response.finish`. An upgrade socket can close before peer EOF. A mid-upload reset after headers errors the reply but can omit the additional request `ECONNRESET`. See `net/http-objects-stream-lifecycle` and `g-http*`.',
     ],
     [
       'How far a sender runs ahead of a paused reader',

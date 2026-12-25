@@ -33,6 +33,10 @@ function isAbsenceProbe(error: unknown): boolean {
   );
 }
 
+/** `EIO`, `EACCES`: a disk that fails says nothing of the name that was asked for. */
+export const isDiskFailure = (error: unknown): boolean =>
+  error instanceof Error && 'code' in error && /^E[A-Z]+$/.test(String(error.code));
+
 /** Probe catch handler: proven absence → false; a storage failure rethrows. */
 export function absentOnProbe(error: unknown): false {
   if (isAbsenceProbe(error)) return false;
@@ -136,6 +140,10 @@ export function carryExactReadFailures(base: GitFs): ExactReadFailureCarrier {
       async chmod(p, mode) {
         assertNoLatchedFailure();
         await inner.chmod(p, mode);
+      },
+      async rename(from, to) {
+        assertNoLatchedFailure();
+        await inner.rename(from, to);
       },
     };
     return { promises };

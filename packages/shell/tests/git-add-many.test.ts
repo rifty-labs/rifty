@@ -25,7 +25,9 @@ it('`git add` and `git commit -a` of 100 files write the index once', async () =
     writes.mockClear();
     const { ctx, err } = makeCtx({ cwd: '/r', env });
     expect(await git(args, ctx), err()).toBe(0);
-    return writes.mock.calls.filter(([path]) => path === '/r/.git/index').length;
+    // `commit` writes it beside, and renames.
+    const index = ['/r/.git/index', '/r/.git/index.rifty'];
+    return writes.mock.calls.filter(([path]) => index.includes(String(path))).length;
   };
   expect(await run('one', 'add', '.')).toBe(1);
   expect(await run('three', 'add', '-A')).toBe(1);

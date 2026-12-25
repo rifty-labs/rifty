@@ -107,17 +107,12 @@ async function bootstrapDevServerChild(): Promise<void> {
   };
 
   try {
-    const { onRegistryChange, listPorts, serveCrossRealmPreview, dispatchToPort } = await import(
-      '@riftydev/net'
+    const { onRegistryChange, listPorts } = await import('@riftydev/net');
+    const { serveCurrentPorts, serveProgramPort, watchServedPorts } = await import(
+      './port-watch.ts'
     );
-    const { serveCurrentPorts, watchServedPorts } = await import('./port-watch.ts');
     const served = new Map<number, () => void>();
-    const servePreview = (port: number): (() => void) =>
-      serveCrossRealmPreview(
-        port,
-        async (request) => dispatchToPort(port, request),
-        c.previewScope === undefined ? {} : { scope: c.previewScope },
-      );
+    const servePreview = (port: number): (() => void) => serveProgramPort(port, c.previewScope);
     // A port answers other processes at once: the entry may wait for a client of it. The owner
     // hears of it below.
     const stopServing = onRegistryChange(() =>

@@ -128,7 +128,12 @@ export function openNoCoiChildRoute(inherited: boolean): {
     context,
     close: () => {
       end();
-      tell(CHILD_CALLER, { token, ended: true });
+      try {
+        tell(CHILD_CALLER, { token, ended: true });
+      } catch {
+        // Unanswered: the owner ends it with the child's Worker, or with the caller it is within;
+        // never a throw into the parent's guest (ADR-0673).
+      }
     },
   };
 }
@@ -149,6 +154,14 @@ export function noCoiChildTransport(): NoCoiChildTransport {
       'no-COI Node children require a rifty Service Worker that intercepts the child Worker',
     );
   return transport;
+}
+
+/**
+ * The live caller `endpoint` names: its `end` refuses what that child still asks, and ends those
+ * started within it (ADR-0673). `null`: that caller is gone.
+ */
+export function noCoiRouteCaller(endpoint: string): { end(): void } | null {
+  return callers.get(callerOf(endpoint)) ?? null;
 }
 
 let unbridged: string | undefined;
@@ -225,6 +238,13 @@ export function installNoCoiChildFsOwner(
   }) as EventListener);
 }
 
+/** Off the guest's error: only this realm's runtime asks. */
+const unanswered = new WeakSet<object>();
+/** The marking SW's own 504: its owner or page alive and blocked (`sync-fs-bridge.ts`). */
+export function noCoiOwnerUnanswered(error: unknown): boolean {
+  return unanswered.has(error as object);
+}
+
 /** Native synchronous XHR blocks only this child Worker; the owner stays async. */
 export function createNoCoiChildSyncApi(endpoint: string): KernelSyncApi {
   const NativeXHR = XMLHttpRequest;
@@ -243,10 +263,13 @@ export function createNoCoiChildSyncApi(endpoint: string): KernelSyncApi {
         'child_process.spawn.service-worker',
         `the rifty Service Worker did not intercept this child Worker (HTTP ${xhr.status})`,
       );
-    if (xhr.status !== 200)
-      throw new Error(
+    if (xhr.status !== 200) {
+      const error = new Error(
         `child filesystem transport failed (${xhr.status}); mutation outcome unknown`,
       );
+      if (marked && xhr.status === 504) unanswered.add(error);
+      throw error;
+    }
     const reply = decodeReply(new Uint8Array(xhr.response as ArrayBuffer));
     if (reply.ok) return reply.value;
     const error = reply.error ?? { name: 'Error', message: 'invalid child filesystem error reply' };

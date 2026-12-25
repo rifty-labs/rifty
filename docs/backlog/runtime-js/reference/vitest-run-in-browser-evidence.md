@@ -297,6 +297,6 @@ is pinned to 24.16.0: the frozen live-Node rows are patch-specific. DEC-2
 reviews of ADR-0443/0445/0446/0447/0448/0449/0450/0464 done 2026-09-25. Open,
 owned elsewhere: runBin live non-timer handle
 (`distribution/no-coi-command-unhandled-rejection-exit`), npm
-`> test` banner (`npm-client/npm-run-script-banner`), vm-pools teardown lines
+`> test` banner (printed since), vm-pools teardown lines
 (`runtime-js/vitest-pool-start-ceiling-teardown-timeout`), `beforeExit`
 (`runtime-js/process-before-exit-event`).

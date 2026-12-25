@@ -517,6 +517,18 @@ function createNodeErrors(setPrimordials, setInternalBinding, bind, setProcess) 
           return Error2;
         }
       }
+      class ConnResetException extends Error2 {
+        static {
+          __name(this, "ConnResetException");
+        }
+        constructor(msg) {
+          super(msg);
+          this.code = "ECONNRESET";
+        }
+        get ["constructor"]() {
+          return Error2;
+        }
+      }
       function addNumericalSeparator(val) {
         let res = "";
         let i = val.length;
@@ -618,6 +630,44 @@ function createNodeErrors(setPrimordials, setInternalBinding, bind, setProcess) 
         RangeError
       );
       E("ERR_FS_EISDIR", "Path is a directory", SystemError, HideStackFramesError);
+      E(
+        "ERR_HTTP_BODY_NOT_ALLOWED",
+        "Adding content for this request method or response status is not allowed.",
+        Error2
+      );
+      E(
+        "ERR_HTTP_CONTENT_LENGTH_MISMATCH",
+        "Response body's content-length of %s byte(s) does not match the content-length of %s byte(s) set in header",
+        Error2
+      );
+      E(
+        "ERR_HTTP_HEADERS_SENT",
+        "Cannot %s headers after they are sent to the client",
+        Error2
+      );
+      E(
+        "ERR_HTTP_INVALID_HEADER_VALUE",
+        'Invalid value "%s" for header "%s"',
+        TypeError2,
+        HideStackFramesError
+      );
+      E("ERR_HTTP_INVALID_STATUS_CODE", "Invalid status code: %s", RangeError);
+      E("ERR_HTTP_REQUEST_TIMEOUT", "Request timeout", Error2);
+      E(
+        "ERR_HTTP_SOCKET_ASSIGNED",
+        "ServerResponse has an already assigned socket",
+        Error2
+      );
+      E(
+        "ERR_HTTP_SOCKET_ENCODING",
+        "Changing the socket encoding is not allowed per RFC7230 Section 3.",
+        Error2
+      );
+      E(
+        "ERR_HTTP_TRAILER_INVALID",
+        "Trailers are invalid with this transfer encoding",
+        Error2
+      );
       E("ERR_ILLEGAL_CONSTRUCTOR", "Illegal constructor", TypeError2);
       E(
         "ERR_INCOMPATIBLE_OPTION_PAIR",
@@ -707,10 +757,25 @@ ${suffix}`;
       }, TypeError2, RangeError, HideStackFramesError);
       E("ERR_INVALID_ASYNC_ID", "Invalid %s value: %s", RangeError);
       E(
+        "ERR_INVALID_CHAR",
+        // Using a default argument here is important so the argument is not counted
+        // towards `Function#length`.
+        (name, field = void 0) => {
+          let msg = `Invalid character in ${name}`;
+          if (field !== void 0) {
+            msg += ` ["${field}"]`;
+          }
+          return msg;
+        },
+        TypeError2,
+        HideStackFramesError
+      );
+      E(
         "ERR_INVALID_CURSOR_POS",
         "Cannot set cursor row without setting its column",
         TypeError2
       );
+      E("ERR_INVALID_HTTP_TOKEN", '%s must be a valid HTTP token ["%s"]', TypeError2, HideStackFramesError);
       E("ERR_INVALID_RETURN_VALUE", (input, name, value) => {
         const type = determineSpecificType(value);
         return `Expected ${input} to be returned from the "${name}" function but got ${type}.`;
@@ -813,7 +878,7 @@ ${suffix}`;
       E("ERR_UNKNOWN_SIGNAL", "Unknown signal: %s", TypeError2, HideStackFramesError);
       E("ERR_USE_AFTER_CLOSE", "%s was closed", Error2);
       E("ERR_ZSTD_INVALID_PARAM", "%s is not a valid zstd parameter", RangeError);
-      module.exports = { AbortError, ErrnoException, UVException, aggregateTwoErrors, codes, genericNodeError, hideStackFrames, kEnhanceStackBeforeInspector };
+      module.exports = { AbortError, ConnResetException, ErrnoException, UVException, aggregateTwoErrors, codes, genericNodeError, hideStackFrames, kEnhanceStackBeforeInspector };
     }, "internal/errors"),
     "internal/validators": /* @__PURE__ */ __name(function(exports, require2, module, process, internalBinding, primordials) {
       "use strict";
@@ -828,6 +893,7 @@ ${suffix}`;
         NumberMAX_SAFE_INTEGER,
         NumberMIN_SAFE_INTEGER,
         ObjectPrototypeHasOwnProperty,
+        RegExpPrototypeExec,
         String
       } = primordials;
       const {
@@ -992,10 +1058,46 @@ ${suffix}`;
         }
       }
       __name(validateUnion, "validateUnion");
+      const linkValueRegExp = /^(?:<[^>\r\n]*>)(?:\s*;\s*[^;"\s]+(?:=(")?[^;"\s]*\1)?)*$/;
+      const validateLinkHeaderFormat = hideStackFrames((value, name) => {
+        if (typeof value === "undefined" || !RegExpPrototypeExec(linkValueRegExp, value)) {
+          throw new ERR_INVALID_ARG_VALUE(
+            name,
+            value,
+            'must be an array or string of format "</styles.css>; rel=preload; as=style"'
+          );
+        }
+      });
       const validateThisInternalField = hideStackFrames((object, fieldKey, className) => {
         if (typeof object !== "object" || object === null || !ObjectPrototypeHasOwnProperty(object, fieldKey)) {
           throw new ERR_INVALID_THIS(className);
         }
+      });
+      const validateLinkHeaderValue = hideStackFrames((hints) => {
+        if (typeof hints === "string") {
+          validateLinkHeaderFormat.withoutStackTrace(hints, "hints");
+          return hints;
+        } else if (ArrayIsArray(hints)) {
+          const hintsLength = hints.length;
+          let result = "";
+          if (hintsLength === 0) {
+            return result;
+          }
+          for (let i = 0; i < hintsLength; i++) {
+            const link = hints[i];
+            validateLinkHeaderFormat.withoutStackTrace(link, "hints");
+            result += link;
+            if (i !== hintsLength - 1) {
+              result += ", ";
+            }
+          }
+          return result;
+        }
+        throw new ERR_INVALID_ARG_VALUE(
+          "hints",
+          hints,
+          'must be an array or string of format "</styles.css>; rel=preload; as=style"'
+        );
       });
       const validateFiniteNumber = hideStackFrames((number, name) => {
         if (number === void 0) {
@@ -1021,7 +1123,7 @@ ${suffix}`;
           return number;
         }
       );
-      module.exports = { checkRangesOrGetDefault, kValidateObjectAllowArray, kValidateObjectAllowObjects, kValidateObjectAllowObjectsAndNull, validateAbortSignal, validateArray, validateBoolean, validateBooleanArray, validateBuffer, validateFiniteNumber, validateFunction, validateInt32, validateInteger, validateNumber, validateObject, validateOneOf, validateString, validateStringArray, validateThisInternalField, validateUint32, validateUnion };
+      module.exports = { checkRangesOrGetDefault, kValidateObjectAllowArray, kValidateObjectAllowObjects, kValidateObjectAllowObjectsAndNull, validateAbortSignal, validateArray, validateBoolean, validateBooleanArray, validateBuffer, validateFiniteNumber, validateFunction, validateInt32, validateInteger, validateLinkHeaderValue, validateNumber, validateObject, validateOneOf, validateString, validateStringArray, validateThisInternalField, validateUint32, validateUnion };
     }, "internal/validators")
   };
   const cache = { __proto__: null };

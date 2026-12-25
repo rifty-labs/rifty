@@ -6,6 +6,26 @@
  * the owner (`[]` included — that is how `server.close()` reads as stopped
  * without a process exit). Event-sourced — no polling.
  */
+import { atGuestDeath } from '@riftydev/kernel/internal';
+import { dispatchToPort, serveCrossRealmPreview } from '@riftydev/net';
+
+/**
+ * The program's `port` for the other realms, until the returned call. A program dead of a signal gives
+ * it up, as Linux closes its socket, though its realm stays for its children: they are refused.
+ */
+export function serveProgramPort(port: number, scope: string | undefined): () => void {
+  const stop = serveCrossRealmPreview(
+    port,
+    async (request) => dispatchToPort(port, request),
+    scope === undefined ? {} : { scope },
+  );
+  const forget = atGuestDeath(stop);
+  return () => {
+    forget();
+    stop();
+  };
+}
+
 export interface PortWatchDeps {
   readonly listPorts: () => number[];
   /** Subscribe to net-registry changes (onRegistryChange); returns unsubscribe. */
