@@ -1,6 +1,8 @@
 import { primordials } from '@riftydev/io';
 import { type SameRealmCallbacks, sameRealmCallbacks } from './process-bootstrap-identity.ts';
 
+const SafeSet = primordials.SafeSet as SetConstructor;
+
 /** `drop`: cancel a request not begun; without it the request runs, unheard. */
 type EndStep = (drop?: true) => void;
 
@@ -34,12 +36,18 @@ export function completeSubmittedIo(process: object): void {
 }
 
 /**
- * The realm goes on without its ended process: what that asked after the join (a job of an `'exit'`
- * listener or of `exit()`) is dropped, as Node ends without waiting for it. Left here it ran at the
- * next program's end, in that program's directory.
+ * Opened before a program of a realm that outlives it; the returned step ends its requests: what it
+ * asked after the join (a job of an `'exit'` listener or of `exit()`) is dropped, as Node ends
+ * without waiting for it. Left here it ran at the next program's end, in that program's directory.
+ * A request in flight before the opening is another's (`runtime.eval`) and stays.
  */
-export function dropSubmittedIo(): void {
-  primordials.SetPrototypeForEach(inFlightIo(), (end) => endOne(end, true));
+export function captureSubmittedIo(): () => void {
+  const others = new SafeSet<EndStep>();
+  primordials.SetPrototypeForEach(inFlightIo(), (end) => others.add(end));
+  return () =>
+    primordials.SetPrototypeForEach(inFlightIo(), (end) => {
+      if (!others.has(end)) endOne(end, true);
+    });
 }
 
 /** One request's failure ends neither the others nor the process end it runs in. */

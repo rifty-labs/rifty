@@ -1,4 +1,5 @@
 import { setTimeout as hostTimeout } from 'node:timers';
+import { writeFile } from '@riftydev/runtime-js/builtins/fs';
 import { installProcessGlobals, riftyProcess } from '@riftydev/runtime-js/builtins/process';
 import {
   clearInterval,
@@ -8,6 +9,7 @@ import {
 import { activeRefs } from '@riftydev/runtime-js/internal';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { openNoCoiInvocationScope } from './no-coi-invocation-scope.ts';
 import { runNoCoiProjectCommand } from './no-coi-project-command.ts';
 import '@riftydev/runtime-js';
 
@@ -433,4 +435,26 @@ process.on('exit', async () => { for (let i = 0; i < 100; i++) await null; late(
         for (const listener of before) riftyProcess.on('SIGINT', listener as () => void);
       }
     });
+
+  // `runtime.eval` shares the realm: its request may be in flight when a bin or a command starts.
+  it('are dropped, a request in flight before the program is not', async () => {
+    const { fs } = fixture({});
+    const write = (path: string) =>
+      new Promise<string>((done) => writeFile(path, 'x', () => done(path)));
+    const start = [inFlight(), activeRefs()];
+    const outer = write('/project/outer');
+    const scope = openNoCoiInvocationScope();
+    const heard: string[] = [];
+    void write('/project/own').then((path) => heard.push(path));
+    scope.end();
+    expect(inFlight()).toBe((start[0] ?? 0) + 1);
+    expect(await outer).toBe('/project/outer');
+    await new Promise((done) => hostTimeout(done, 20));
+    expect([fs.existsSync('/project/outer'), fs.existsSync('/project/own'), heard]).toEqual([
+      true,
+      false,
+      [],
+    ]);
+    expect([inFlight(), activeRefs()]).toEqual(start);
+  });
 });

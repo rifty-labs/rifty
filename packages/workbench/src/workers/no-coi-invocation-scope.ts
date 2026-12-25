@@ -3,9 +3,9 @@ import { globalProcessManager } from '@riftydev/kernel';
 import { riftyProcess } from '@riftydev/runtime-js/builtins/process';
 import {
   captureInvocationEnvironment,
+  captureSubmittedIo,
   captureTimerBoundary,
   clearTimersSince,
-  dropSubmittedIo,
 } from '@riftydev/runtime-js/internal';
 
 /**
@@ -23,6 +23,7 @@ export interface NoCoiInvocationScope {
 export function openNoCoiInvocationScope(): NoCoiInvocationScope {
   const endEnvironment = captureInvocationEnvironment();
   const timerBoundary = captureTimerBoundary();
+  const dropSubmittedIo = captureSubmittedIo();
   const priorChildren = new Set(globalProcessManager.snapshot().map((process) => process.pid));
   const listenerScopes = [
     riftyProcess,
