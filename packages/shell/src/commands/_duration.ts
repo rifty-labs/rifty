@@ -14,7 +14,9 @@ export function parseDuration(word: string): number | null {
   if (decimal !== undefined) seconds = Number(decimal);
   else if (infinite === undefined) {
     if (whole + fraction === '') return null;
-    seconds = (Number.parseInt(whole + fraction, 16) / 16 ** fraction.length) * 2 ** Number(power);
+    const digits = Number.parseInt(whole + fraction, 16);
+    // `0x0p1024`: not 0 × ∞.
+    seconds = digits && (digits / 16 ** fraction.length) * 2 ** Number(power);
   }
   // GNU rounds up what is too small for a double: a time, not the absence of one.
   if (seconds === 0 && /[1-9a-f]/iu.test(decimal?.split(/e/iu)[0] ?? whole! + fraction))

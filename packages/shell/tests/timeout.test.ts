@@ -49,7 +49,7 @@ describe('a program under timeout', () => {
     vi.restoreAllMocks();
   });
 
-  /** A program that hears `heard` and ends as `answer` says. */
+  /** A program that hears `heard` (GNU's SIGCONT comes after a signal) and ends as `answer` says. */
   function host(answer: (signal: string, end: (status: number) => void) => void) {
     const sh = shell();
     const heard: string[] = [];
@@ -57,6 +57,7 @@ describe('a program under timeout', () => {
       new Promise((resolve) => {
         const leave = ctx.foreground?.join((signal) => {
           heard.push(signal);
+          if (signal === 'SIGCONT') return;
           answer(signal, (status) => {
             leave?.(status > 128 ? signal : null);
             resolve({ code: status, signal: null });
@@ -81,7 +82,7 @@ describe('a program under timeout', () => {
     await vi.advanceTimersByTimeAsync(4_999);
     expect(heard).toEqual([]);
     await vi.advanceTimersByTimeAsync(700);
-    expect(heard).toEqual(['SIGTERM']);
+    expect(heard).toEqual(['SIGTERM', 'SIGCONT']);
     expect(done).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
     expect((await run).exitCode).toBe(status);
@@ -94,9 +95,9 @@ describe('a program under timeout', () => {
     const { sh, heard } = host(deaf);
     const run = sh.run('timeout -s INT -k 2 5 node server.js');
     await vi.advanceTimersByTimeAsync(6_999);
-    expect(heard).toEqual(['SIGINT']);
+    expect(heard).toEqual(['SIGINT', 'SIGCONT']);
     await vi.advanceTimersByTimeAsync(1);
-    expect(heard).toEqual(['SIGINT', 'SIGKILL']);
+    expect(heard).toEqual(['SIGINT', 'SIGCONT', 'SIGKILL']);
     expect((await run).exitCode).toBe(137);
   });
 
@@ -112,24 +113,28 @@ describe('a program under timeout', () => {
     const run = sh.run(`timeout -p 5 ${line}`);
     await vi.runAllTimersAsync();
     expect(await run).toMatchObject({ exitCode: status, stdout: '' });
-    expect(heard).toEqual(['SIGTERM']);
+    expect(heard).toEqual(['SIGTERM', 'SIGCONT']);
   });
 
-  it.each(['-p 5 timeout -k 2 0', '5 timeout -k 2 9', '-s HUP 5 timeout -k 2 9'])(
-    'a signal to timeout itself sets its -k going: timeout %s',
-    async (options) => {
-      const { sh, heard } = host((signal, end) => {
-        if (signal === 'SIGKILL') end(137);
-      });
-      const run = sh.run(`timeout ${options} node server.js`);
-      await vi.advanceTimersByTimeAsync(6_999);
-      expect(heard).toHaveLength(1);
-      await vi.advanceTimersByTimeAsync(1);
-      expect(heard[1]).toBe('SIGKILL');
-      expect((await run).exitCode).toBe(137);
-      expect(vi.getTimerCount()).toBe(0);
-    },
-  );
+  // GNU 9.7: the earlier of its two times holds.
+  it.each([
+    ['-p 5 timeout -k 2 0', 'SIGTERM', 7],
+    ['5 timeout -k 2 9', 'SIGTERM', 7],
+    ['-s HUP 5 timeout -k 2 9', 'SIGHUP', 7],
+    ['3 timeout -k 30 6', 'SIGTERM', 6],
+    ['6 timeout -k 5 3', 'SIGTERM', 8],
+  ])('a signal to timeout itself sets its -k going: timeout %s', async (options, first, over) => {
+    const { sh, heard } = host((signal, end) => {
+      if (signal === 'SIGKILL') end(137);
+    });
+    const run = sh.run(`timeout ${options} node server.js`);
+    await vi.advanceTimersByTimeAsync(over * 1_000 - 1);
+    expect([heard[0], heard.includes('SIGKILL')]).toEqual([first, false]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(heard.at(-1)).toBe('SIGKILL');
+    expect((await run).exitCode).toBe(137);
+    expect(vi.getTimerCount()).toBe(0);
+  });
 
   it('Stop sets -k going for a program, and nothing for a command of the shell', async () => {
     const { sh, heard } = host((signal, end) => {
@@ -201,7 +206,7 @@ describe('a program under timeout', () => {
     const run = sh.run("timeout -p -s WINCH -k 0 5 sh -c 'node server.js; echo after'");
     await vi.runAllTimersAsync();
     expect(await run).toMatchObject({ exitCode: 0, stdout: 'after\n' });
-    expect(heard).toEqual(['SIGWINCH']);
+    expect(heard).toEqual(['SIGWINCH', 'SIGCONT']);
   });
 
   it('in a line of sh ends that line', async () => {
