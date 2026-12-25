@@ -20,7 +20,7 @@ import {
   createAgentSession as createNativeSession,
 } from '@earendil-works/pi-coding-agent';
 import { type AgentMessage, Type, createAgentSession } from '@riftydev/agent';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { eventMetrics } from './metrics.ts';
 
 const model: Model<'openai-completions'> = {
@@ -89,6 +89,17 @@ type Scenario =
   | 'resend-length'
   | 'usage-stop-resend'
   | `rand:${number}`;
+/**
+ * Answer and compaction times (#1525): an answer counts as stale when its time is not later than the
+ * last compaction's, on both sides. Every row but `REAL_CLOCK` reads one manual clock, an OS reading
+ * supplied at the boundary (AGENTS.md): `Date` stands still and moves 1 ms at each answer, restarting
+ * per side. `REAL_CLOCK` stays on the wall clock and reds each stale-check mutant by answer kind the
+ * manual rows red: `resend` an overflow error, `rand:29` a length stop and a silent usage overflow.
+ * Its answers come ≥ 1 ms after a compaction (`setTimeout(2)` may fire after 1.07 ms): a step back of
+ * that gap reds it.
+ */
+const REAL_CLOCK = new Set<Scenario>(['resend', 'rand:29']);
+const CLOCK_START = Date.UTC(2026, 0, 1);
 // Seeded random traces (external review of PR #423): steps per conversation request.
 function rng(seed: number) {
   let x = (seed * 2654435761) >>> 0 || 1;
@@ -255,6 +266,7 @@ async function run(kind: 'native' | 'rifty', scenario: Scenario, riftyPrompt = '
     const events = createAssistantMessageEventStream();
     queueMicrotask(async () => {
       await new Promise((resolve) => setTimeout(resolve, 2));
+      if (vi.isFakeTimers()) vi.setSystemTime(Date.now() + 1);
       response.timestamp = Date.now();
       if (scenario === 'stale-overflow') await switchModel?.();
       events.push({ type: 'start', partial: response });
@@ -374,6 +386,7 @@ async function run(kind: 'native' | 'rifty', scenario: Scenario, riftyPrompt = '
         ? ['continue', 'again']
         : ['continue'];
   let messages: readonly AgentMessage[];
+  if (vi.isFakeTimers()) vi.setSystemTime(CLOCK_START);
   try {
     if (kind === 'native') {
       const settingsManager = SettingsManager.inMemory({
@@ -585,8 +598,15 @@ it.each<Scenario>([
 ])(
   'matches actual Pi CLI 1.6.0: %s',
   async (scenario) => {
-    const rifty = await run('rifty', scenario);
-    const native = await run('native', scenario, rifty.prompt);
+    if (!REAL_CLOCK.has(scenario)) vi.useFakeTimers({ toFake: ['Date'] });
+    let rifty: Awaited<ReturnType<typeof run>>;
+    let native: typeof rifty;
+    try {
+      rifty = await run('rifty', scenario);
+      native = await run('native', scenario, rifty.prompt);
+    } finally {
+      vi.useRealTimers();
+    }
     expect(rifty.reportedCompactions).toBe(
       rifty.compactions.filter((event) => event.success).length,
     );
