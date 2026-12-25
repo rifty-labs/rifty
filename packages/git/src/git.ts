@@ -35,7 +35,6 @@ import {
   AuthenticationFailedError,
   NotCommitError,
   PathspecError,
-  PullTargetError,
   assertCorsReachable,
   assertSupportedTransport,
   escapedLogin,
@@ -59,12 +58,11 @@ import { changesFor } from './left-behind.ts';
 import { isBinary } from './line-count.ts';
 import { lineDiff } from './line-diff.ts';
 import { loginWhenAsked } from './login-when-asked.ts';
-import { EMPTY_TREE, cherryPick, mergeRef } from './merge.ts';
+import { EMPTY_TREE, cherryPick, mergeRef, pullInto } from './merge.ts';
 import { moveEntries } from './move-entry.ts';
 import { firstUnmatched, named, pathspecMatch } from './pathspec.ts';
-import { pullSettings } from './pull-settings.ts';
 import { pushRefs } from './push-refs.ts';
-import { branchOf, readHead, refsMeant } from './refs.ts';
+import { readHead, refsMeant } from './refs.ts';
 import {
   addRemote,
   configText,
@@ -77,13 +75,7 @@ import {
 import { type Written, assertMerged, resetIndex, unmergedPaths } from './reset-index.ts';
 import { shallowCommits } from './shallow.ts';
 import { clearStashes, listStashes } from './stash-log.ts';
-import {
-  ignoredPaths,
-  isGitStatusMatrixCode,
-  statusMatrix,
-  statusSkips,
-  uncommitted,
-} from './status.ts';
+import { ignoredPaths, isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
 import { follow, guessRemoteBranch, switchRef } from './switch-ref.ts';
 import { insideOf, switchTree } from './switch-tree.ts';
 import type {
@@ -633,6 +625,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     dir,
     resolveRevision,
     resolveObjectRevision,
+    statusFs,
     moveHeadTo,
     preflight: preflightTreeUnion,
   };
@@ -957,19 +950,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
         assertCorsReachable(args.url, corsProxy);
       }
       try {
-        const { remote, author, committer, cwd } = args;
-        const ref = branchOf((await readHead(repo)).ref);
-        const changes = () => uncommitted(statusFs(), dir);
-        const settings = await pullSettings(mergeRepo, ref, args, changes);
-        const { fetchHead, description, forMerge, gone } = await pullFrom(repo, args, network);
-        if (!forMerge) {
-          if (ref === undefined) throw new Error('You are not currently on a branch.');
-          throw new PullTargetError(ref, remote, await listRemotes(carrier.fs, dir), gone);
-        }
-        if (fetchHead === null) throw new Error('git pull fetched no head');
-        const message = `Merge ${description}`;
-        const input = { theirs: fetchHead, author, committer, message, cwd };
-        await mergeRef(mergeRepo, input, settings);
+        await pullInto(mergeRepo, args, () => pullFrom(repo, args, network));
       } catch (e) {
         mapGitNetworkError(e, await addresses(args.url));
       }

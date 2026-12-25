@@ -34,6 +34,7 @@ Refused, where git goes on; nothing lost:
 - a `pull` that needs a rebase; `pull.autostash` or `rebase.autostash` over an edit when `pull` is to rebase. When it
   merges, they and `merge.autostash` are passed over: an edit in the way refuses the merge;
 - `pull --rebase=<value>` other than `true`, `false`, `merges`, `interactive` (`no`, `1`, `m`), as `git.pull.rebase`;
+- `pull` with `pull.rebase` or `--rebase`, over an edit of a file marked `--assume-unchanged` or a submodule only staged;
 - `pull <url>` without a remote `origin`; `pull origin +topic`.
 
 A tree that records a directory with nothing but empty directories in it: git leaves it out of the merge, rifty keeps
@@ -58,6 +59,8 @@ short name (`follow` in `refs.ts` does not).
 `merge` before the first commit, refused over a file in the way: git says `fatal: read-tree failed`, 128; rifty as for a
 fast-forward, `Aborting`, 1. `pull origin` on a detached HEAD: git fetches, then stops with 1 and advice; rifty without the advice, 128.
 
+`pull` over an index with unmerged entries (left by the host's git): git stops before the fetch, `Pulling is not possible
+because you have unmerged files`, 128; rifty in other words, 128 or 2, without a rebase after the fetch.
 `pull origin v2`, a tag of a file or a directory: git says there are no candidates, 1; rifty names the object, 128.
 `pull --rebase` of a branch that follows nothing: git asks for a branch `to rebase against`, rifty `to merge with`; before
 the first commit with a staged file git says `Updating an unborn branch`, rifty `cannot pull with rebase`, both 128.

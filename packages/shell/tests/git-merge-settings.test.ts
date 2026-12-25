@@ -1,7 +1,7 @@
 /** `git merge` under `merge.ff` and its flags, and a `cherry-pick` with nothing to add, beside git. */
 import { mkdirSync } from 'node:fs';
 import { beforeAll, expect, it } from 'vitest';
-import { Repo, base, both, native } from './_host-git.ts';
+import { Repo, base, both, native, session } from './_host-git.ts';
 
 // `ahead` is one commit on from `main`, `side` left it before its last commit.
 // `alias` is an annotated tag of `ahead` with no ref by its own name.
@@ -25,6 +25,7 @@ beforeAll(() => {
     .git('tag', '-a', 'v', '-m', 'v')
     .git('tag', 'alias', 'v')
     .git('tag', '-d', 'v')
+    .git('tag', '-a', 'silent', '-m', '')
     .git('checkout', '-q', 'main');
 });
 
@@ -66,6 +67,16 @@ it.each(['alias', '--ff alias', '--no-ff alias', '--ff-only alias', 'ID', 'SHORT
     expect(seen(rifty)).toEqual(seen(git));
   },
 );
+
+// The id is of the message too.
+it.each(['silent', 'alias'])('a merge of the tag %s is the same commit', async (tag) => {
+  const lines = [
+    ['merge', '--no-ff', tag],
+    ['rev-parse', 'HEAD'],
+  ];
+  const { git, rifty } = await session(() => {}, lines);
+  expect(rifty.said[1]).toEqual(git.said[1]);
+});
 
 it.each([
   ['', '--no-ff ahead'],

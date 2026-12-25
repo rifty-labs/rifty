@@ -10,17 +10,20 @@ import {
   MergeRefusedError,
   MergeStoppedError,
   NotCommitError,
+  PullTargetError,
 } from './errors.ts';
 import { readFetchHead } from './fetch-head.ts';
+import type { Fetched } from './fetch.ts';
 import type { GitFs } from './fs-adapter.ts';
 import type { MergeLabels } from './line-merge.ts';
 import { mergeBases } from './merge-base.ts';
-import { type PullSettings, mergeFastForward, mergeOfPull } from './pull-settings.ts';
+import { type PullSettings, mergeFastForward, mergeOfPull, pullSettings } from './pull-settings.ts';
 import { branchOf, readHead, refsMeant } from './refs.ts';
+import { listRemotes } from './repo-config.ts';
 import { shallowCommits } from './shallow.ts';
 import { insideOf, switchTree } from './switch-tree.ts';
 import { type ThreeWayResult, type TreeFile, threeWay } from './three-way.ts';
-import type { CherryPickInput, MergeInput, MergeSummary } from './types.ts';
+import type { CherryPickInput, MergeInput, MergeSummary, PullArgs } from './types.ts';
 
 export interface MergeRepo {
   readonly fs: GitFs;
@@ -28,6 +31,8 @@ export interface MergeRepo {
   resolveRevision(rev: string): Promise<string>;
   /** A tag stays one. */
   resolveObjectRevision(rev: string): Promise<string>;
+  /** For a walk of the files. */
+  statusFs(): GitFs;
   moveHeadTo(oid: string): Promise<void>;
   /** The host's word on every path of the commits, before anything is written. */
   preflight(refs: string[]): Promise<void>;
@@ -69,7 +74,10 @@ export async function mergeRef(
   if (bases.includes(theirs)) return { ...summary, oid: ours, alreadyMerged: true };
   const id = await repo.resolveObjectRevision(input.theirs);
   const read = await git.readObject({ fs, dir, oid: id, format: 'parsed' });
-  const tag = read.type === 'tag' ? (read.object as { message: string; tag: string }) : undefined;
+  const tag =
+    read.type === 'tag'
+      ? (read.object as { message: string; tag: string; object: string })
+      : undefined;
   // A tag no ref here has by its name is kept in a merge commit.
   if (tag && how === 'allow') {
     const [here] = await refsMeant(repo, `refs/tags/${tag.tag}`);
@@ -100,8 +108,9 @@ export async function mergeRef(
   // git leaves the name out for these two.
   const into = branch === 'main' || branch === 'master' ? '' : ` into ${branch}`;
   const subject = `${input.message ?? `Merge ${described(input.theirs, named?.ref)}`}${into}`;
-  // An annotated tag brings its own message.
-  const message = tag ? `${subject}\n\n${tag.message}` : subject;
+  // An annotated tag brings its own message. Without one isomorphic-git gives the object less a letter.
+  const hasMessage = tag && !tag.message.startsWith(`bject ${tag.object}\n`);
+  const message = hasMessage ? `${subject}\n\n${tag.message}` : subject;
   const parent = [ours, theirs];
   const oid = await git.commit({
     ...{ fs, dir, message, tree, parent, author, committer },
@@ -109,6 +118,25 @@ export async function mergeRef(
   });
   await advance(repo, 'merge', ours, oid, false, cwd);
   return { ...summary, oid, mergeCommit: true };
+}
+
+/** `git pull`: what the settings refuse is refused before `fetch`. */
+export async function pullInto(
+  repo: MergeRepo,
+  args: PullArgs & Pick<MergeInput, 'author' | 'committer'>,
+  fetch: () => Promise<Fetched>,
+): Promise<void> {
+  const { remote, author, committer, cwd } = args;
+  const ref = branchOf((await readHead(repo)).ref);
+  const settings = await pullSettings(repo, ref, args);
+  const { fetchHead, description, forMerge, gone } = await fetch();
+  if (!forMerge) {
+    if (ref === undefined) throw new Error('You are not currently on a branch.');
+    throw new PullTargetError(ref, remote, await listRemotes(repo.fs, repo.dir), gone);
+  }
+  if (fetchHead === null) throw new Error('git pull fetched no head');
+  const message = `Merge ${description}`;
+  await mergeRef(repo, { theirs: fetchHead, author, committer, message, cwd }, settings);
 }
 
 /** What the last fetch brought for a merge; a branch called `FETCH_HEAD` does not go for it. */

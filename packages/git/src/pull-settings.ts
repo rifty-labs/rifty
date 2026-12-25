@@ -9,7 +9,7 @@ import { configBoolean } from './config-text.ts';
 import { MergeStoppedError } from './errors.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { getSwitch } from './repo-config.ts';
-import type { Uncommitted } from './status.ts';
+import { type Uncommitted, uncommitted } from './status.ts';
 import type { FastForward, PullArgs, Rebase } from './types.ts';
 
 interface Repo {
@@ -34,15 +34,14 @@ export async function mergeFastForward(repo: Repo): Promise<FastForward> {
 
 /** What is known before the fetch. Refused here, nothing is fetched. */
 export async function pullSettings(
-  repo: Repo,
+  repo: Repo & { statusFs(): GitFs },
   branch: string | undefined,
   args: PullSettings,
-  uncommitted: () => Promise<Uncommitted>,
 ): Promise<PullSettings> {
   const autostash = await autostashSetting(repo);
   const fastForward = args.fastForward ?? (await fastForwardSetting(repo, args.rebase));
   const rebase = args.rebase ?? (await rebaseSetting(repo, branch));
-  if (rebase) refuseUnclean(await uncommitted(), autostash);
+  if (rebase) refuseUnclean(await uncommitted(repo.statusFs(), repo.dir), autostash);
   return { fastForward, rebase };
 }
 
