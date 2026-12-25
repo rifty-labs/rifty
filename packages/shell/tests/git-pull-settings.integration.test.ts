@@ -104,7 +104,7 @@ async function clones() {
     expect(await seen(rifty)).toEqual(await seen(oracle));
     return mine;
   };
-  return { both, configure, write, rifty, oracle, seen, expectSame };
+  return { both, configure, write, upstream, rifty, oracle, seen, expectSame };
 }
 type Clones = Awaited<ReturnType<typeof clones>>;
 
@@ -115,6 +115,12 @@ const LOCAL: Record<string, (repo: Clones) => Promise<void>> = {
     await both('commit', '-a', '-m', 'local');
   },
   ahead: async ({ write, both }) => {
+    await both('pull');
+    write('b', 'b local\n');
+    await both('commit', '-a', '-m', 'local');
+  },
+  'ahead of an annotated tag': async ({ write, both, upstream }) => {
+    upstream('tag', '-a', 'v1', '-m', 'v1');
     await both('pull');
     write('b', 'b local\n');
     await both('commit', '-a', '-m', 'local');
@@ -178,6 +184,8 @@ const still: [local: string, config: string, args: Args][] = [
   ['behind', ff('only'), ['-r']],
   ['ahead', rebase('true'), []],
   ['ahead', '', ['--no-ff']],
+  ['ahead of an annotated tag', '', ['origin', 'v1']],
+  ['ahead of an annotated tag', '', ['--rebase', 'origin', 'v1']],
   ['ahead by a merge', '', []],
   ['ahead by a merge', rebase('merges'), []],
   ['ahead by a merge', `${rebase('true')}\n${ff('only')}`, []],
@@ -262,5 +270,14 @@ describe.skipIf(!AVAILABLE)('git pull', () => {
     if (command.startsWith('--')) return void (await repo.expectSame(command));
     await repo.both(...command.split(' ').slice(1));
     await repo.expectSame();
+  });
+
+  it('the advice where only a fast-forward may be: does as in git', async () => {
+    const repo = await clones();
+    await LOCAL.diverged?.(repo);
+    repo.configure(ff('only'));
+    const { stderr } = await repo.expectSame('origin', 'main');
+    expect(stderr).toContain('the same command with --no-ff');
+    await repo.expectSame('origin', 'main', '--no-ff');
   });
 });

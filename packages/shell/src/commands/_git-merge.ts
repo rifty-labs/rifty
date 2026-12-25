@@ -41,9 +41,8 @@ your next pull:
 
 You can also pass --no-rebase or --ff-only on the command line to override
 the configured default per invocation.`,
-  'no-fast-forward': `Diverging branches can't be fast-forwarded, you need to:
-
-	git merge --no-ff <branch>`,
+  'no-fast-forward': `Diverging branches can't be fast-forwarded;
+the same command with --no-ff merges them.`,
 };
 
 /** What git says when `merge`, `cherry-pick` or `pull` stops, and its exit code. */

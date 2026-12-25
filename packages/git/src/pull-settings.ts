@@ -6,7 +6,7 @@
 import { NotImplementedError } from '@riftydev/io';
 import { MergeStoppedError } from './errors.ts';
 import type { GitFs } from './fs-adapter.ts';
-import { type History, aheadBehind, commitOf } from './left-behind.ts';
+import { type History, aheadBehind, commitOf, commitUnder } from './left-behind.ts';
 import { getSetting } from './repo-config.ts';
 import type { StatusRow } from './status.ts';
 import type { FastForward, PullArgs, Rebase } from './types.ts';
@@ -119,10 +119,12 @@ export async function mergeOfPull(
   history: History,
   { fastForward, rebase }: PullSettings,
   ours: string,
-  theirs: string,
+  fetched: string,
 ): Promise<FastForward | undefined> {
   if (fastForward === 'only') return 'only';
   if (rebase === false || (rebase === undefined && fastForward !== undefined)) return fastForward;
+  // An annotated tag is no commit itself.
+  const theirs = (await commitUnder(history, fetched)) ?? fetched;
   const { ahead, behind } = await aheadBehind(history, ours, theirs);
   if (rebase === undefined) {
     if (ahead === 0 || behind === 0) return undefined;
