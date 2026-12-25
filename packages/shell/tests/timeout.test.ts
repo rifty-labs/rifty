@@ -4,6 +4,7 @@
  * registers and which hears signals through `ctx.foreground`.
  */
 import { readFileSync } from 'node:fs';
+import type { SignalName } from '@riftydev/io';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -139,6 +140,114 @@ describe('a program under timeout', () => {
     expect(heard.at(-1)).toBe('SIGKILL');
     expect((await run).exitCode).toBe(137);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  // GNU 9.7 with Node 24.16.0. `sent`: what `timeout` itself gets, a second apart, from 1 s on.
+  const REPEATS: readonly [string, readonly SignalName[], readonly string[], number][] = [
+    ['timeout 9 node a.js', ['SIGTERM', 'SIGTERM'], ['SIGTERM'], 3],
+    ['timeout -s USR2 9 node a.js', ['SIGUSR2', 'SIGUSR2'], ['SIGUSR2'], 3],
+    ['timeout -s WINCH 9 node a.js', ['SIGWINCH'], ['SIGWINCH'], 3],
+    ['timeout 9 node a.js', ['SIGWINCH', 'SIGCONT'], ['SIGTERM'], 124],
+    // Its own at the end of the time comes all the same.
+    ['timeout 3 node a.js', ['SIGTERM', 'SIGTERM'], ['SIGTERM', 'SIGTERM'], 124],
+    ['timeout 3 node a.js', ['SIGALRM'], ['SIGTERM', 'SIGTERM'], 124],
+    // The terminal gives a key to the whole group: each press is the program's.
+    ['timeout 9 node a.js', ['SIGINT', 'SIGINT'], ['SIGINT', 'SIGINT'], 3],
+    ['timeout 9 node a.js', ['SIGQUIT', 'SIGQUIT'], ['SIGQUIT', 'SIGQUIT'], 3],
+  ];
+  it.each(REPEATS)('passes a signal on once, a key each time: %s gets %j', async (...row) => {
+    const [line, sent, hears, status] = row;
+    const { sh, heard } = host((_signal, end) => {
+      if (heard.length === 1) setTimeout(() => end(3), 6_000);
+    });
+    const joined = new Set<(signal: SignalName) => void>();
+    const foreground: ForegroundSignals = {
+      ending: 'SIGTERM',
+      join: (deliver) => {
+        joined.add(deliver);
+        return () => joined.delete(deliver);
+      },
+    };
+    const run = sh.run(line, { foreground });
+    for (const signal of sent) {
+      await vi.advanceTimersByTimeAsync(1_000);
+      for (const deliver of joined) deliver(signal);
+    }
+    await vi.runAllTimersAsync();
+    expect((await run).exitCode).toBe(status);
+    expect(heard.filter((signal) => signal !== 'SIGCONT')).toEqual(hears);
+  });
+
+  // GNU 9.7: a server whose second SIGTERM is "leave now" hears one, of the two times.
+  it.each([
+    ['timeout 5 timeout -k 5 4 node server.js', ['SIGTERM', 'SIGCONT', 'SIGKILL'], 9, 137],
+    ['timeout 5 timeout 4 node server.js', ['SIGTERM', 'SIGCONT'], 14, 124],
+  ])('two times, one SIGTERM: %s', async (line, all, over, status) => {
+    let terms = 0;
+    const { sh, heard } = host((signal, end) => {
+      if (signal === 'SIGKILL') end(137);
+      else if (++terms === 2) end(7);
+      else setTimeout(() => end(3), 10_000);
+    });
+    let done = false;
+    const run = sh.run(line).finally(() => {
+      done = true;
+    });
+    await vi.advanceTimersByTimeAsync(over * 1_000 - 1);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect((await run).exitCode).toBe(status);
+    expect(heard).toEqual(all);
+  });
+
+  // GNU 9.7: seconds until SIGKILL. SIGALRM is the end of its time, and puts no alarm off.
+  it.each([
+    ['-s ALRM 3 timeout -k 1 5', 'SIGTERM', 4],
+    ['-s ALRM 3 timeout -k 4 5', 'SIGTERM', 5],
+    ['-s ALRM 1 timeout -s HUP -k 4 3', 'SIGHUP', 3],
+    ['-s WINCH 3 timeout -s WINCH -k 1 9', 'SIGWINCH', 4],
+    ['-s CONT 3 timeout -s CONT -k 1 9', 'SIGCONT', 4],
+  ])('its own signal and SIGALRM set its -k going: timeout %s', async (options, first, over) => {
+    const { sh, heard } = host((signal, end) => {
+      if (signal === 'SIGKILL') end(137);
+    });
+    const run = sh.run(`timeout ${options} node server.js`);
+    await vi.advanceTimersByTimeAsync(over * 1_000 - 1);
+    expect([heard[0], heard.includes('SIGKILL')]).toEqual([first, false]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(heard.at(-1)).toBe('SIGKILL');
+    expect((await run).exitCode).toBe(137);
+  });
+
+  // GNU's inner `timeout` dies of it, and the program lives on without it.
+  it.each([
+    ['timeout -s USR1 1 timeout -k 1 9 node server.js', 1],
+    ['timeout -s PIPE -k 5 1 timeout -s USR1 9 node server.js', 1],
+    ['timeout -s IO 1 timeout 9 sleep 60', 1],
+    ["timeout -s USR1 1 sh -c 'timeout 9 node server.js; echo after'", 124],
+  ])('a signal that ends an inner timeout is refused by name: %s', async (line, status) => {
+    const { sh, heard } = host((signal, end) => {
+      if (signal === 'SIGKILL') setTimeout(() => end(137), 100);
+    });
+    let joined = 0;
+    const foreground: ForegroundSignals = {
+      ending: 'SIGTERM',
+      join: () => {
+        joined++;
+        return () => joined--;
+      },
+    };
+    const run = sh.run(line, { foreground });
+    await vi.advanceTimersByTimeAsync(1_100);
+    expect(await run).toMatchObject({
+      exitCode: status,
+      stdout: '',
+      stderr: expect.stringMatching(
+        /^timeout: Not implemented: shell\.timeout\.nested-signal .*\n$/u,
+      ),
+    });
+    expect(heard).toEqual(line.includes('node') ? ['SIGKILL'] : []);
+    expect([joined, vi.getTimerCount()]).toEqual([0, 0]);
   });
 
   it('a key pressed again and again does not put -k off', async () => {

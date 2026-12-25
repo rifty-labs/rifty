@@ -59,6 +59,22 @@ const ROWS: readonly {
     out: [...UP, ...HEARD, 'st 137'],
     up: 1,
   },
+  // The outer's SIGTERM after the inner's own is no second one.
+  {
+    line: (s) => `timeout ${s + 1} timeout -k 3 ${s} node server.cjs deaf`,
+    out: [...UP, ...HEARD, 'st 137'],
+    up: 1,
+  },
+  // Under GNU the server would live on without its `timeout`.
+  {
+    line: (s) => `timeout -s USR1 ${s} timeout 60 node server.cjs`,
+    out: [
+      ...UP,
+      "timeout: Not implemented: shell.timeout.nested-signal (SIGUSR1 would end this timeout and leave 'node' running)",
+      'st 1',
+    ],
+    up: 1,
+  },
   // A job of the line goes with it, unheard (compat/shell.md).
   {
     line: (s) => `timeout ${s} sh -c 'node server.cjs & wait'`,

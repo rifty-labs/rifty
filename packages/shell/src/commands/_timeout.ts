@@ -56,6 +56,8 @@ interface Request {
 /** They stop a process until SIGCONT; a program here cannot be stopped. */
 const STOPS = new Set(['SIGSTOP', 'SIGTSTP', 'SIGTTIN', 'SIGTTOU']);
 const LAST_SIGNAL = 64;
+/** GNU's `timeout` catches these, and the signal of its `-s`; of others it dies alone. */
+const CAUGHT = new Set<SignalName>(['SIGTERM', 'SIGHUP', 'SIGINT', 'SIGQUIT']);
 /** From `RTMIN` to `RTMAX`. */
 const REAL_TIME = 30;
 
@@ -241,11 +243,12 @@ export function timeout(programs: EnvPrograms, parts: TimeoutParts): ShellComman
     let next = request.signal;
     let timedOut = false;
     let killed = false;
+    let refused: NotImplementedError | undefined;
+    const passed = new Set<SignalName | undefined>();
     /** The one alarm: a later one does not put it off. */
     let due = Number.POSITIVE_INFINITY;
     let cancel = (): void => {};
     const alarm = (): void => {
-      due = Number.POSITIVE_INFINITY;
       timedOut = true;
       pass(next);
     };
@@ -254,7 +257,11 @@ export function timeout(programs: EnvPrograms, parts: TimeoutParts): ShellComman
       if (at >= due) return;
       cancel();
       due = at;
-      cancel = after(time, alarm, true);
+      const ring = (): void => {
+        due = Number.POSITIVE_INFINITY;
+        alarm();
+      };
+      cancel = after(time, ring, true);
     };
     const killLater = (): void => {
       if (killAfter === 0) return;
@@ -270,13 +277,23 @@ export function timeout(programs: EnvPrograms, parts: TimeoutParts): ShellComman
       killed = signal === 'SIGKILL';
       if (!killed) killLater();
       if (signal !== undefined) under.send(signal);
+      passed.add(signal);
       if (!killed && signal !== 'SIGCONT') under.send('SIGCONT');
     };
     /** `timeout` itself is what gets a signal: the terminal's key, an outer `timeout`'s. */
     const leave = ctx.foreground?.join((signal) => {
+      // Once, as GNU; a key is the whole group's: each press is the program's too.
+      if (passed.has(signal) && signal !== 'SIGINT' && signal !== 'SIGQUIT') return;
       if (signal === 'SIGALRM') alarm();
       else if (signal === 'SIGKILL') under.send(signal);
-      else if (!IGNORED.has(signal)) pass(SIGNALS[signal]);
+      else if (CAUGHT.has(signal) || SIGNALS[signal] === request.signal) pass(SIGNALS[signal]);
+      else if (!IGNORED.has(signal)) {
+        refused ??= new NotImplementedError(
+          'shell.timeout.nested-signal',
+          `${signal} would end this timeout and leave ${quoteName(name)} running`,
+        );
+        under.send('SIGKILL');
+      }
     });
     // Stop: a command of the shell is over for the line, heeding it or not.
     const stopped = (): void => (under.running ? killLater() : cancel());
@@ -307,7 +324,9 @@ export function timeout(programs: EnvPrograms, parts: TimeoutParts): ShellComman
         return program.denied ? 126 : 127;
       }
     } catch (error) {
-      if (!under.over.aborted || error instanceof ShellCommandLifecycleError) throw error;
+      const refusal = error instanceof NotImplementedError;
+      if (!under.over.aborted || refusal || error instanceof ShellCommandLifecycleError)
+        throw error;
       result = under.killed;
     } finally {
       cancel();
@@ -316,6 +335,7 @@ export function timeout(programs: EnvPrograms, parts: TimeoutParts): ShellComman
       // Of Ctrl-C the line ends; of a signal from here it goes on.
       leave?.(timedOut ? null : under.diedOf);
     }
+    if (refused) throw refused;
     const end = under.cut.aborted ? under.killed : result;
     if (!timedOut) return end;
     const status = shellCommandExitCode(end);

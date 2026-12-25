@@ -1296,6 +1296,26 @@ describe('foreground child signals', () => {
     expect(await run).toMatchObject({ exitCode: 130 });
   });
 
+  it('a stop after the SIGTERM of `timeout` takes the usual grace', async () => {
+    const started = line('timeout 0.05 child', listening());
+    const { h, run } = started;
+    await vi.waitFor(() =>
+      expect(h.handle.signalTree.mock.calls).toEqual([['SIGTERM'], ['SIGCONT']]),
+    );
+    vi.useFakeTimers();
+    try {
+      stop(started);
+      vi.advanceTimersByTime(STOP_GRACE_MS - 1);
+      expect(h.kill).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(h.kill.mock.calls).toEqual([['SIGKILL']]);
+    } finally {
+      vi.useRealTimers();
+    }
+    h.emitExit(null, 'SIGKILL');
+    expect(await run).toMatchObject({ exitCode: 130 });
+  });
+
   it('a program that ends within the grace is never killed', async () => {
     const { h, controller, run } = line('child', listening());
     await joined(h);
