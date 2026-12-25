@@ -1,1 +1,2 @@
 - `spawn('kill', ['-9', pid])` and `exec('kill …')` run the shell package's `kill`, `pgrep` and `pkill`; the runtime's own `kill`, `-USR2` alone, is gone, so a host without a command executor has `node` and `ps` only.
+- `execFile` and `execFileSync` turn an object among the arguments into text once; again only for the text of a failure, as Node does.
