@@ -1,4 +1,7 @@
 /// <reference lib="webworker" />
+// First: before the vfs loads.
+import { blobRead } from './blob-read-seam.ts';
+
 import { OpfsFsSync, OpfsVfs } from '@riftydev/vfs';
 import { installOpfsFs } from '@riftydev/vfs/internal/opfs';
 
@@ -36,7 +39,7 @@ async function probe(request: PreloadRequest): Promise<Record<string, unknown>> 
   const origin = await navigator.storage.getDirectory();
   const selected = await origin.getDirectoryHandle('preload-A');
   const nativeGetFile = FileSystemFileHandle.prototype.getFile;
-  const nativeArrayBuffer = Blob.prototype.arrayBuffer;
+  const nativeArrayBuffer = blobRead.arrayBuffer;
   const sourceFiles = new WeakSet<Blob>();
   let attempts = 0;
   let denials = 0;
@@ -55,7 +58,7 @@ async function probe(request: PreloadRequest): Promise<Record<string, unknown>> 
     }
     return nativeGetFile.call(this);
   };
-  Blob.prototype.arrayBuffer = function () {
+  blobRead.arrayBuffer = function () {
     if (deny && request.fault === 'arrayBuffer' && sourceFiles.has(this)) {
       denials += 1;
       return Promise.reject(
@@ -148,7 +151,7 @@ async function probe(request: PreloadRequest): Promise<Record<string, unknown>> 
     result.error = failure(error);
   } finally {
     FileSystemFileHandle.prototype.getFile = nativeGetFile;
-    Blob.prototype.arrayBuffer = nativeArrayBuffer;
+    blobRead.arrayBuffer = nativeArrayBuffer;
     pair?.fsSync.closeAll();
   }
   const readNative = async (path: string) => {
