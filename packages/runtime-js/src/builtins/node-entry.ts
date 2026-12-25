@@ -404,7 +404,8 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     ) {
       return runNodeEvalModule(opts, runner, source);
     }
-    const run = async (): Promise<void> => {
+    // No promise here: `return` of one would ask the program's `Promise.prototype.then`.
+    const run = (): undefined => {
       setFatalEvalSource(source);
       setFatalEvalRejection((reason) =>
         projectNodeEvalError(reason, source, 'unhandled', compiler, name),
@@ -589,7 +590,10 @@ async function preloaded(loader: ModuleLoader): Promise<boolean> {
  * latest when the loop is idle and a preload still waits. One that settles then (in `'beforeExit'`)
  * starts the program under that drain.
  */
-function afterPreloads(loader: ModuleLoader, program: () => Promise<void>): Promise<void> {
+function afterPreloads(
+  loader: ModuleLoader,
+  program: () => Promise<void> | undefined,
+): Promise<void> | undefined {
   if (nodeStartupOptions().imports.length === 0) return program();
   let settled = false;
   const loaded = preloaded(loader).finally(() => {
