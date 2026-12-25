@@ -90,7 +90,8 @@ test('no-COI: a bin that ended leaves the page a live process', async ({ page })
     const runs: unknown[] = [];
     for (const [name, end] of Object.entries(ends)) {
       const binPath = `/app/node_modules/.bin/${name}`;
-      await sandbox.fs.writeFile(binPath, `#!/usr/bin/env node\n${end}\n`);
+      await sandbox.fs.writeFile(`/app/${name}.cjs`, end);
+      await sandbox.fs.writeFile(binPath, `#!/usr/bin/env node\nimport('../../${name}.cjs');\n`);
       const { exitCode } = await sandbox.toolchain.runBin({ cwd: '/app', binPath, args: [] });
       // A server of the page's, its client and a tick.
       const answer = await sandbox.runtime.eval(`await new Promise((done, fail) => {
