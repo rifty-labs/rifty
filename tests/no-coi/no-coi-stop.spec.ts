@@ -154,6 +154,7 @@ const lines = [
   'node main.cjs && echo next',
   'node main.cjs | cat',
   "sh -c 'node main.cjs'",
+  "sh -c 'exec node main.cjs'",
   'echo x | xargs node main.cjs',
   'npm run dev',
   'npx tool',

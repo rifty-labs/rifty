@@ -680,7 +680,9 @@ export class Shell {
       }
       const settled = await running;
       shellCommandExitCode(settled);
-      throw new Interrupted(typeof settled === 'number' ? undefined : settled);
+      // A `sh` dies by the key itself; after `exec` it is the program.
+      const died = typeof settled === 'number' || (!bash && !becomes && settled.signal === null);
+      throw new Interrupted(died ? undefined : settled);
     } catch (err) {
       if (err instanceof Interrupted || err instanceof Replaced) throw err;
       if (isShellCommandLifecycleFailure(err)) throw err;
