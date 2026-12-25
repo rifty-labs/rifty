@@ -150,6 +150,18 @@ describe('check:third-party-notices', () => {
     ]);
   });
 
+  it('a source map that holds a file stating it → red, its tabs escaped', () => {
+    const f: Record<string, string> = files();
+    const sourcesContent = ['// SPDX-License-Identifier:\tMIT AND\tLGPL-2.1-only\n'];
+    f['dist/b.js.map'] = JSON.stringify({ sources: ['../src/b.ts'], sourcesContent });
+    expect(built(inputs, f)().violations).toEqual([
+      expect.stringContaining('@riftydev/pkg dist/b.js.map:1: SPDX-License-Identifier:'),
+    ]);
+    sourcesContent[0] = '// SPDX-License-Identifier: GPL-2.0-only\tOR MIT\n';
+    f['dist/b.js.map'] = JSON.stringify({ sources: ['../src/b.ts'], sourcesContent });
+    expect(built(inputs, f)().violations).toEqual([]);
+  });
+
   it('a tag named in the notices file, a license text, the README or the changelog is no finding', () => {
     const tagged = 'SPDX-License-Identifier: GPL-3.0-only\n';
     put('node_modules/dep/LICENSE', `MIT © Dep Authors\n${tagged}`);
@@ -157,6 +169,16 @@ describe('check:third-party-notices', () => {
     expect(f[NOTICES]).toContain(tagged);
     const prose = { LICENSE: tagged, 'README.md': tagged, 'CHANGELOG.md': tagged };
     expect(built(inputs, { ...f, ...prose })()).toMatchObject({ violations: [] });
+    put('pkg/vendor/LICENSE', tagged);
+    const vendored = {
+      ...manifest,
+      generated: {
+        ...manifest.generated,
+        'pkg/vendor': { ...manifest.generated['pkg/src/generated'], files: ['LICENSE'] },
+      },
+    };
+    const found = built(inputs, { ...f, 'vendor/LICENSE': tagged })({ manifest: vendored });
+    expect(found.violations.filter((v) => v.includes('SPDX'))).toEqual([]);
   });
 
   it.each([
@@ -174,6 +196,10 @@ describe('check:third-party-notices', () => {
     'GPL-2.0-only OR LGPL-2.1-only',
     'MIT AND GPL-2.0-only OR AGPL-3.0-only',
     'GPL-2.0 or later',
+    'GPL-3.0 or (at your option) any later version',
+    'GPL-2.0-only or newer',
+    'GPLv2',
+    'MIT AND LGPLv2.1+',
     'GPL-2.0-only */ var x = 1;',
   ])('%s leaves no license but GPL: found', (expression) => {
     expect(copyleftTags(`a\n// SPDX-License-Identifier: ${expression}\n`)).toHaveLength(1);
@@ -192,10 +218,20 @@ describe('check:third-party-notices', () => {
     'MIT OR GPL-2.0-only AND LGPL-2.1-only',
     'Apache-2.0 WITH LLVM-exception',
     'MIT */ // not GPL-2.0',
+    'GPL-2.0-only WITH Classpath-exception-2.0 OR MIT',
     'NGPL',
+    'LGPLLR',
     '',
   ])('%s: no finding', (expression) => {
     expect(copyleftTags(`// SPDX-License-Identifier: ${expression}\n GPL`)).toEqual([]);
+  });
+
+  it('finds each tag of a file, at its line', () => {
+    const tags = ['MIT', 'GPL-2.0-only', 'ISC', 'AGPL-3.0-only'];
+    expect(copyleftTags(tags.map((id) => `// SPDX-License-Identifier: ${id}`).join('\n'))).toEqual([
+      '2: SPDX-License-Identifier: GPL-2.0-only',
+      '4: SPDX-License-Identifier: AGPL-3.0-only',
+    ]);
   });
 
   it('a license named without the tag is no finding', () => {

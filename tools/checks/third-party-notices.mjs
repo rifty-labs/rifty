@@ -9,7 +9,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { dirname, isAbsolute, join } from 'node:path';
+import { basename, dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   LINK,
@@ -109,13 +109,16 @@ function account(root, dir, packed, all, read) {
   return out;
 }
 
-const SPDX_TAG_RE = /SPDX-License-Identifier:[ \t]*([\w.+:() \t-]+)/giu;
-const COPYLEFT_RE = /^[AL]?GPL(?![a-z])/iu;
+/** `\\t`: a tab as a source map's JSON writes it. */
+const SPDX_TAG_RE = /SPDX-License-Identifier:((?:[\w.+:() \t-]|\\t)+)/giu;
+const COPYLEFT_RE = /^[AL]?GPL(?:$|[-+.]|v?\d)/iu;
+/** Prose for `-or-later`: no choice. */
+const OR_LATER_RE = /\bor (?:\(at your option\) )?(?:any )?(?:later|newer)\b/giu;
 
 /** Whether an SPDX expression leaves no choice but (L/A)GPL. Text after the expression is not read. */
 function isCopyleft(expression) {
-  // `GPL-2.0 or later`, prose for `-or-later`, is no choice.
-  const tokens = expression.replace(/\bor later\b/giu, '').match(/[()]|[\w.+:-]+/gu) ?? [];
+  const text = expression.replaceAll('\\t', ' ').replace(OR_LATER_RE, '');
+  const tokens = text.match(/[()]|[\w.+:-]+/gu) ?? [];
   let at = 0;
   const next = (word) => tokens[at]?.toUpperCase() === word && ++at > 0;
   const term = () => {
@@ -174,8 +177,8 @@ export function checkPackage({ root, dir, name, packed, read, inputs, manifest }
     };
   out.push(...account(root, dir, packed, all, read).map(tag));
   for (const p of packed) {
-    // Prose may name a tag without stating it.
-    if (p === NOTICES || META_RE.test(p)) continue;
+    // Prose may name a tag without stating it: the notices, a license text, at any depth.
+    if (META_RE.test(basename(p))) continue;
     for (const found of copyleftTags(read(p)))
       out.push(tag(`${p}:${found}: GPL, LGPL or AGPL code must not be published`));
   }
