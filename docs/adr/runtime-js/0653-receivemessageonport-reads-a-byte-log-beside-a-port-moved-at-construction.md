@@ -28,9 +28,10 @@ since ADR-0647; the answer sat in a port no one could read.
    as a `'message'` event; the synchronous read throws by name. Never a wait, never `undefined`.
 5. `MessagePort` gets Node's `on`/`once`/`off` (the bridges' thread side uses them). As in Node
    `'message'` listeners are one account however added (`addEventListener`, `onmessage`): the first
-   starts the port, after the last one leaves messages wait for the next. One rifty listener takes each
-   message and gives it to all of them in one turn (ADR-0664): the browser would run ticks and promise
-   jobs between two listeners. The other emitter methods
+   starts the port, after the last one leaves messages wait for the next. Where two or more
+   listen, one rifty listener takes the message and gives it to all of them in one turn (ADR-0664): the
+   browser would run ticks and promise jobs between them. One alone, each port of rifty's own among them,
+   hears the browser's event. The other emitter methods
    throw by name, and so does a `'close'` listener: Chromium fires no such event.
 6. In the thread, a `'message'` listener on such a port holds it, as Node's: a thread that only
    listens there would end under a waiting creator. The kept end's `close()` sends one last message, a token

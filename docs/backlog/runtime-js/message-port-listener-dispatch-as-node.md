@@ -17,7 +17,7 @@ No message is lost or given twice to a listener that was there when it came. Por
 |---|---|---|
 | `a.once('message', A)`, `A` adds `on('message', C)`; then `a.once('message', B)` | `A1 B1 C1`, `C2` … | `A1 B1`, `C2` … |
 | two `on` listeners, the first throws, an `'uncaughtException'` listener | both listeners, then the error | the error between them |
-| the same, nobody takes the error | both listeners, the ticks, `'exit'` | the first, `'exit'`; the second never, but an `onmessage` in its place runs after `'exit'` |
+| the same, nobody takes the error | both listeners, the ticks, `'exit'` | the first, `'exit'`; the second never, but an `onmessage` or an `addEventListener` one in its place runs after `'exit'` |
 | `on('message', async () => { throw … })`, both process listeners | `'uncaughtException'` after each message | `'unhandledRejection'` |
 
 Every browser `EventTarget` does the same. Compat ⚠️ `docs/public/compat/process.md` row "`MessagePort#on` / `once` / `off`".
