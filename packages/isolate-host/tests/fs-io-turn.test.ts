@@ -137,6 +137,28 @@ describe('fs completions take their own loop turn, as in Node (isolate guest)', 
     }, 60_000);
   }
 
+  it("what an 'exit' listener's job asks of fs reaches no later exec of the sandbox", async () => {
+    const sandbox = await createSandbox();
+    try {
+      await sandbox.writeFile(
+        '/workspace/a.cjs',
+        `const fs = require('node:fs');
+         process.on('exit', () => { Promise.resolve().then(() => fs.writeFile('data.txt', 'FROM A', () => console.log('late'))); });`,
+      );
+      await sandbox.writeFile(
+        '/workspace/b.cjs',
+        "require('node:fs').writeFileSync('data.txt', 'B data'); process.exit(0);",
+      );
+      for (const program of ['/workspace/a.cjs', '/workspace/b.cjs'])
+        expect(await sandbox.exec(program)).toMatchObject({ stdout: '', stderr: '', exitCode: 0 });
+      expect(new TextDecoder().decode(await sandbox.readFile('/workspace/data.txt'))).toBe(
+        'B data',
+      );
+    } finally {
+      await sandbox.destroy();
+    }
+  }, 60_000);
+
   it('a sandbox stop (timeout) mid fs chain: no hang, the sandbox runs the next call', async () => {
     const sb = await createSandbox();
     try {

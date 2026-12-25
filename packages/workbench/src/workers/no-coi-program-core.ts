@@ -37,6 +37,8 @@ import { openNoCoiInvocationScope } from './no-coi-invocation-scope.ts';
 import type { NoCoiNet } from './no-coi-net.ts';
 import { runScriptChild } from './npm-script-child.ts';
 
+const hostSetTimeout = globalThis.setTimeout.bind(globalThis);
+
 type TwinSubstitution = NonNullable<RunNodeEntryOptions['twinSubstitution']>;
 
 /** What the entry's program module lists (ADR-0616 §3: the entry holds the list). */
@@ -130,7 +132,12 @@ async function runBin(
     exitCode = signalled;
   } finally {
     try {
-      invocation?.end();
+      if (invocation) {
+        // Jobs behind an `exit()` or a throw still run: what they ask for ends with this program.
+        invocation.clearWork();
+        await new Promise((resolve) => hostSetTimeout(resolve, 0));
+        invocation.end();
+      }
       await cancelTwins();
     } finally {
       settled(restoreIdentity());

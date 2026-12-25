@@ -101,12 +101,12 @@ export function ioTurn<T, R = T>(operation: () => T, checks?: Checks<T, R>): Pro
         }
       });
     });
-    // An exit joins the pool. An abort only cancels outstanding turns.
-    const end = (): void => {
+    // An exit joins the pool. An abort and a drop only cancel outstanding turns.
+    const end = (drop?: true): void => {
       apply(setDelete, inFlight, [end]);
       clearImmediate(turn);
       cancelCompletion?.();
-      if (submitted && !owner?.retired()) {
+      if (submitted && drop !== true && !owner?.retired()) {
         if (owner) owner.run(() => run(true));
         else run(true);
       }
