@@ -1,6 +1,7 @@
 /** `tty.ReadStream`/`WriteStream` over one stream core (ADR-0619). */
 import { type Duplex, NotImplementedError } from '@riftydev/io';
 import type { TtyMode } from '@riftydev/kernel';
+import { assertGuestAlive } from '@riftydev/kernel/internal';
 import { getColorDepth, hasColors } from './tty-colors.ts';
 
 /** Posts this process's terminal mode events; registered across bundle copies. */
@@ -115,6 +116,7 @@ function holdLoop(stream: TtyReadable, held: boolean, name: string): void {
 
 /** Node's: the terminal mode changes, then `isRaw`; returns the stream. */
 export function setRawMode<T extends TtyReadable>(this: T, flag: unknown): T {
+  assertGuestAlive();
   const raw = !!flag;
   // libuv's uv_tty_set_mode: the same mode again changes nothing.
   if (raw !== this.isRaw) this[TTY_MODE]?.(raw);

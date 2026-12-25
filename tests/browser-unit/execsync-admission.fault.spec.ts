@@ -13,6 +13,7 @@ import type * as Fixture from './fixtures/sealed-playground-workbench.ts';
 
 const options = {
   workspaceId: 'bu-execsync-admission',
+  persistence: 'required',
   plan: {
     kind: 'node-cli',
     id: 'scratch',
@@ -67,12 +68,12 @@ for (const [method, cancel] of [
       });
     });
     let arrived!: () => void;
-    let release!: () => void;
+    let download!: () => void;
     const blocked = new Promise<void>((resolve) => {
       arrived = resolve;
     });
     const gate = new Promise<void>((resolve) => {
-      release = resolve;
+      download = resolve;
     });
     await context.route('**/acorn-8.15.0.tgz', async (route) => {
       arrived();
@@ -134,10 +135,25 @@ for (const [method, cancel] of [
           return worker;
         },
       });
-      return events;
+      // The browser's disk, slow from `hold` on: an install that saves its tree lets no process start.
+      let slow = false;
+      let release!: () => void;
+      const saved = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const createWritable = FileSystemFileHandle.prototype.createWritable;
+      FileSystemFileHandle.prototype.createWritable = async function (...args) {
+        if (slow) await saved;
+        return createWritable.apply(this, args);
+      };
+      const hold = () => {
+        slow = true;
+      };
+      return { events, hold, release };
     }, kernelUrl);
+    const release = () => observed.evaluate(({ release }) => release());
     const received = (event: string) =>
-      expect.poll(() => observed.evaluate((events) => [...events])).toContain(event);
+      expect.poll(() => observed.evaluate(({ events }) => [...events])).toContain(event);
     const shell = method === 'shell';
     const dirty = cancel === 'dirty close refused';
     const reopen = cancel.startsWith('close');
@@ -152,6 +168,10 @@ for (const [method, cancel] of [
         terminal.attach((chunk) => {
           transcript += chunk;
         });
+        let installed = '';
+        installer.attach((chunk) => {
+          installed += chunk;
+        });
         return {
           project,
           terminal,
@@ -160,6 +180,7 @@ for (const [method, cancel] of [
           doc: dirty ? await project.documents.open('/child.cjs') : undefined,
           tools: fixture.currentSessionTools(),
           output: () => transcript,
+          installed: () => installed,
         };
       },
       { url: sealedWorkbenchFixtureUrl, method, dirty },
@@ -178,6 +199,12 @@ for (const [method, cancel] of [
           throw new Error(`install exited early ${JSON.stringify(exit)}`);
         }),
       ]);
+      await observed.evaluate(({ hold }) => hold());
+      download();
+      // Said once the tree stands; its mark waits for the disk.
+      await expect
+        .poll(() => session.evaluate(({ installed }) => installed()))
+        .toContain('npm: installed');
       if (shell) {
         await session.evaluate(async (s) => {
           s.run = s.terminal.run('node child.cjs');
@@ -190,12 +217,12 @@ for (const [method, cancel] of [
       if (cancel === 'stop parent') {
         const stopping = session.evaluate(({ run }) => run!.stop());
         await stopped;
-        release();
+        await release();
         expect(await stopping).toEqual({ code: null, signal: 'SIGTERM' });
       } else if (cancel === 'stop run') {
         const stopping = session.evaluate(({ run }) => run!.stop());
         await received('pty:signal');
-        release();
+        await release();
         expect(await stopping).toEqual({ code: null, signal: 'SIGTERM' });
       } else if (dirty) {
         const refusal = await session.evaluate(async ({ project, doc }) => {
@@ -206,7 +233,7 @@ for (const [method, cancel] of [
           );
         });
         expect(refusal).toBe('DirtyProjectDocumentError');
-        release();
+        await release();
         expect(await session.evaluate(({ run }) => run!.exitCode)).toBe(0);
         await session.evaluate(({ doc }) => doc!.close({ dirty: 'discard' }));
       } else {
@@ -217,7 +244,7 @@ for (const [method, cancel] of [
         }, refresh);
         if (ts || refresh) await received('workbench:playground-session-tools-draining');
         await received(refresh ? 'scm:refresh' : ts ? 'ts:dispose' : 'close');
-        release();
+        await release();
         await closing.evaluate(async ({ done }) => {
           await done;
         });
@@ -256,7 +283,7 @@ for (const [method, cancel] of [
         },
         { url: sealedWorkbenchFixtureUrl, options, reopen, method },
       );
-      const events = await observed.evaluate((events) => [...events]);
+      const events = await observed.evaluate(({ events }) => [...events]);
       expect(
         events.filter((e) => e === 'worker'),
         JSON.stringify(events),
@@ -269,7 +296,8 @@ for (const [method, cancel] of [
         out: method === 'spawnSync' ? 'next \x1b[33mfalse\x1b[39m' : next,
       });
     } finally {
-      release();
+      download();
+      await release();
       await observed.dispose();
       await session.dispose();
       await closeOwner(page);

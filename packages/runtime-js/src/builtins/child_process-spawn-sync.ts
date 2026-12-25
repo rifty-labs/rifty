@@ -13,12 +13,9 @@ import {
   unpooledConcat,
 } from '@riftydev/io';
 import { getKernelWorkerUrl, isSabIpcSupported, readKernelSyncApi } from '@riftydev/kernel';
+import { assertGuestAlive } from '@riftydev/kernel/internal';
 import { buildChildExecutionPlan } from '../internal/node-entry-path.ts';
-import {
-  invalidArgType,
-  invalidArgTypeMessage,
-  invalidArgValue,
-} from '../internal/node-received.ts';
+import { invalidArgType, invalidArgTypeMessage } from '../internal/node-received.ts';
 import { FS_RPC_CHUNK } from '../ipc/fs-rpc-protocol.ts';
 import {
   SYNC_CHILD,
@@ -33,7 +30,8 @@ import {
   lookupChildCommand,
 } from './child_process-commands.ts';
 import { normalizeExecFileArguments } from './child_process-exec-file-args.ts';
-import { normalizeSpawnCall } from './child_process-spawn-arguments.ts';
+import { accountStartFailure, validateChildString } from './child_process-options.ts';
+import { type Normalized, normalizeSpawnCall } from './child_process-spawn-arguments.ts';
 import {
   type SpawnStdio,
   type WorkerStdioPlan,
@@ -44,7 +42,6 @@ import {
   resolveWorkerStdio,
   snapshotChildEnvironment,
 } from './child_process-worker.ts';
-import { validatedPath } from './fs-arguments.ts';
 import { deliverableSignal, unknownSignal } from './process-kill.ts';
 import { publicNodeProcess } from './process-public.ts';
 import { inheritedStdin } from './process-stdin-inherit.ts';
@@ -78,13 +75,7 @@ export interface SpawnSyncResult {
   stderr: Output | undefined;
 }
 
-type FailureCode = NonNullable<SyncChildEnd['error']> | 'ENOTDIR';
-
-function validateFile(file: unknown, name: string): asserts file is string {
-  if (typeof file !== 'string') throw invalidArgType(`"${name}" argument`, 'of type string', file);
-  if (file.length === 0) throw invalidArgValue('file', file, 'cannot be empty');
-  if (file.includes('\0')) throw invalidArgValue(name, file, 'must be a string without null bytes');
-}
+type FailureCode = NonNullable<SyncChildEnd['error']> | 'ENOTDIR' | 'EPERM' | 'EINVAL';
 
 /** Node prints any value of a wrong type here, a string quoted. */
 function outOfRange(name: string, expected: string, value: unknown): RangeError {
@@ -181,13 +172,12 @@ function runSync(
   feature: string,
   file: string,
   args: readonly string[],
-  options: SpawnSyncOptions,
+  options: Normalized<SpawnSyncOptions>,
 ): SpawnSyncResult {
-  for (const name of ['argv0', 'uid', 'gid'] as const) {
-    if (options[name] != null) throw new NotImplementedError(`child_process.${feature}.${name}`);
-  }
-  const { timeout, encoding } = options;
-  const named = options.cwd == null ? undefined : validatedPath(options.cwd, 'options.cwd');
+  assertGuestAlive();
+  // Backlog runtime-js/child-process-spawn-argv0.
+  if (options.argv0 != null) throw new NotImplementedError(`child_process.${feature}.argv0`);
+  const { timeout, encoding, cwd: named } = options;
   const maxBuffer = 'maxBuffer' in options ? options.maxBuffer : MAX_BUFFER;
   validateLimits(timeout, maxBuffer);
   const killSignal = killSignalName(options.killSignal);
@@ -201,6 +191,8 @@ function runSync(
   // Only a `cwd` it names is checked, as `spawn`'s.
   const unreachable = named === undefined ? null : cwdStartFailure(cwd);
   if (unreachable !== null) return failed(unreachable);
+  const refused = accountStartFailure(options);
+  if (refused !== null) return failed(refused);
   const env = snapshotChildEnvironment(options.env, activeChildProcessContext().env);
   // A number is its text in the child's argv; `spawnargs` keeps what was given.
   const argv = Array.from(args, (arg) => `${arg}`);
@@ -269,8 +261,7 @@ function spawnSyncAs(
   args: unknown,
   options: SpawnSyncOptions | undefined,
 ): SpawnSyncResult {
-  validateFile(file, 'file');
-  const call = normalizeSpawnCall(file, args, options);
+  const call = normalizeSpawnCall(file, args, options, true);
   return runSync(feature, call.file, call.args, call.options);
 }
 
@@ -310,8 +301,7 @@ export function execSync(
 ): Buffer;
 export function execSync(command: string, options?: SpawnSyncOptions | null): Buffer | string;
 export function execSync(command: string, options?: SpawnSyncOptions | null): Output {
-  if (typeof command !== 'string')
-    throw invalidArgType('"command" argument', 'of type string', command);
+  validateChildString(command, 'command');
   const given = { ...options };
   const shell = typeof given.shell === 'string' ? given.shell : true;
   const result = spawnSyncAs('execSync', command, [], { ...given, shell });

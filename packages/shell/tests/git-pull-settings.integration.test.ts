@@ -1,6 +1,13 @@
 /** `git pull` under its settings and flags, beside the host's git, over real smart HTTP. */
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  chmodSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { syncMirror } from '@riftydev/vfs';
@@ -8,7 +15,7 @@ import { installMemoryFs, resetSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 import { git } from '../src/commands/git.ts';
 import { makeCtx } from './_ctx.ts';
-import { AVAILABLE, startGitServer } from './_git-server.ts';
+import { gitHttpBackendAvailable, startGitServer } from './_git-http-server.ts';
 
 afterEach(() => resetSyncMirror());
 
@@ -79,6 +86,14 @@ async function clones() {
     writeFileSync(join(home, 'r', name), content);
     disk.writeFileSync(`/r/${name}`, new TextEncoder().encode(content));
   };
+  /** `git add` of rifty passes over a mode alone: staged, it is the host's index. */
+  const makeExecutable = (name: string, staged: boolean) => {
+    chmodSync(join(home, 'r', name), 0o755);
+    disk.chmodSync(`/r/${name}`, 0o755);
+    if (!staged) return;
+    expect(oracle('add', name)).toMatchObject({ status: 0 });
+    disk.writeFileSync('/r/.git/index', readFileSync(join(home, 'r/.git/index')));
+  };
   /** Subjects and parents of every commit, and the changes no commit has. */
   const seen = async (does: (...args: Args) => unknown) => {
     const say = async (...args: Args) => ((await does(...args)) as { stdout: string }).stdout;
@@ -97,14 +112,29 @@ async function clones() {
       .filter((line) => /^(fatal|error):/.test(line))
       .join('\n'),
   });
-  const expectSame = async (...args: Args) => {
+  const expectSameVerdict = async (...args: Args) => {
     const real = verdict(oracle('pull', '--no-edit', ...args));
     const mine = await rifty('pull', ...args);
     expect(verdict(mine)).toEqual(real);
+    return mine;
+  };
+  const expectSame = async (...args: Args) => {
+    const mine = await expectSameVerdict(...args);
     expect(await seen(rifty)).toEqual(await seen(oracle));
     return mine;
   };
-  return { both, configure, write, upstream, rifty, oracle, seen, expectSame };
+  return {
+    both,
+    configure,
+    write,
+    makeExecutable,
+    upstream,
+    rifty,
+    oracle,
+    seen,
+    expectSameVerdict,
+    expectSame,
+  };
 }
 type Clones = Awaited<ReturnType<typeof clones>>;
 
@@ -118,6 +148,9 @@ const LOCAL: Record<string, (repo: Clones) => Promise<void>> = {
     await both('pull');
     write('b', 'b local\n');
     await both('commit', '-a', '-m', 'local');
+  },
+  'behind an annotated tag': async ({ upstream }) => {
+    upstream('tag', '-a', 'v1', '-m', 'v1');
   },
   'ahead of an annotated tag': async ({ write, both, upstream }) => {
     upstream('tag', '-a', 'v1', '-m', 'v1');
@@ -184,6 +217,9 @@ const still: [local: string, config: string, args: Args][] = [
   ['behind', ff('only'), ['-r']],
   ['ahead', rebase('true'), []],
   ['ahead', '', ['--no-ff']],
+  ...[[], ['--ff'], ['--no-rebase'], ['--ff-only'], ['--rebase']].map(
+    (args): [string, string, Args] => ['behind an annotated tag', '', [...args, 'origin', 'v1']],
+  ),
   ['ahead of an annotated tag', '', ['origin', 'v1']],
   ['ahead of an annotated tag', '', ['--rebase', 'origin', 'v1']],
   ['ahead by a merge', '', []],
@@ -194,6 +230,7 @@ const moved: [local: string, config: string, args: Args][] = [
   ['diverged', rebase('true'), []],
   ['diverged', branch('1'), ['--no-ff']],
   ['diverged', ff('only'), ['--rebase']],
+  ['diverged', mergeFf('only'), ['--rebase']],
   ['ahead', rebase('i'), []],
   ['ahead by a merge', '', ['--rebase']],
 ];
@@ -205,7 +242,7 @@ const ADVISED = [
   '--ff-only',
 ];
 
-describe.skipIf(!AVAILABLE)('git pull', () => {
+describe.skipIf(!gitHttpBackendAvailable())('git pull', () => {
   it.each([...ways, ...still])('%s, %j %j: as git', async (local, config, args) => {
     const repo = await clones();
     await LOCAL[local]?.(repo);
@@ -221,10 +258,10 @@ describe.skipIf(!AVAILABLE)('git pull', () => {
     expect(await repo.rifty('pull', ...args)).toMatchObject({
       status: 128,
       stderr:
-        'Not implemented: git.pull.rebase (fetched, but your branch and files are as they were; the same command with `--no-rebase` merges)\n',
+        'Not implemented: git.pull.rebase (fetched, but your branch and files are as they were; the same command with `--no-rebase --no-ff` merges)\n',
     });
     expect(await repo.seen(repo.rifty)).toEqual(before);
-    await repo.expectSame(...args, '--no-rebase');
+    await repo.expectSame(...args, '--no-rebase', '--no-ff');
   });
 
   it.each([
@@ -245,21 +282,17 @@ describe.skipIf(!AVAILABLE)('git pull', () => {
   );
 
   it.each([
-    ['[rebase]\n\tautostash', true],
-    ['[pull]\n\tautostash = yes\n[rebase]\n\tautostash = no', true],
-    ['[pull]\n\tautostash = no\n[rebase]\n\tautostash = yes', false],
-  ])('a rebase over an edit, %j', async (config, stashes) => {
+    ['', false],
+    ['', true],
+    ['[core]\n\tfilemode = false', false],
+  ])('a rebase over a new mode, %j, staged: %j', async (config, staged) => {
     const repo = await clones();
     repo.configure(`${rebase('true')}\n${config}`);
-    repo.write('b', 'mine\n');
-    if (!stashes) return void (await repo.expectSame());
-    const before = await repo.seen(repo.rifty);
-    expect(repo.oracle('pull')).toMatchObject({ status: 0 });
-    expect(await repo.rifty('pull')).toMatchObject({
-      status: 128,
-      stderr: expect.stringContaining('Not implemented: git.pull.autostash'),
-    });
-    expect(await repo.seen(repo.rifty)).toEqual(before);
+    repo.makeExecutable('b', staged);
+    await repo.expectSameVerdict();
+    // `git status` of rifty says nothing of a mode.
+    const [mine, real] = [await repo.seen(repo.rifty), await repo.seen(repo.oracle)];
+    expect(mine.log).toBe(real.log);
   });
 
   it.each(ADVISED)('the advice, %s: does as in git', async (command) => {
@@ -272,12 +305,19 @@ describe.skipIf(!AVAILABLE)('git pull', () => {
     await repo.expectSame();
   });
 
-  it('the advice where only a fast-forward may be: does as in git', async () => {
-    const repo = await clones();
-    await LOCAL.diverged?.(repo);
-    repo.configure(ff('only'));
-    const { stderr } = await repo.expectSame('origin', 'main');
-    expect(stderr).toContain('the same command with --no-ff');
-    await repo.expectSame('origin', 'main', '--no-ff');
-  });
+  it.each([
+    [ff('only'), []],
+    [rebase('true'), ['--ff-only']],
+    [mergeFf('only'), ['--no-rebase']],
+  ] as [string, Args][])(
+    'the advice where only a fast-forward may be, %j %j',
+    async (config, args) => {
+      const repo = await clones();
+      await LOCAL.diverged?.(repo);
+      repo.configure(config);
+      const { stderr } = await repo.expectSame('origin', 'main', ...args);
+      expect(stderr).toContain('a pull: with --no-rebase --no-ff');
+      await repo.expectSame('origin', 'main', ...args, '--no-rebase', '--no-ff');
+    },
+  );
 });

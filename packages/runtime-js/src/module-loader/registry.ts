@@ -1,3 +1,4 @@
+import { deleteInstances } from './resolved-module-read.ts';
 import type { ModuleKind } from './resolver.ts';
 
 /** Exact registry record exposed as the CJS `module` object during execution. */
@@ -19,6 +20,7 @@ export interface CjsModule extends ModuleRecord {
  * read from the slot map, so re-exports see live updates.
  */
 export interface ModuleRecord {
+  /** A file path; an ES module's is its `moduleKey`. */
   readonly id: string;
   readonly kind: ModuleKind;
   state: 'loading' | 'loaded' | 'errored';
@@ -115,5 +117,10 @@ export class ModuleRegistry {
       return;
     }
     this.records.delete(id);
+  }
+
+  /** Drops a file's records: of an ES module, one per URL it was imported by. */
+  invalidateFile(id: string): void {
+    deleteInstances(this.records, id);
   }
 }

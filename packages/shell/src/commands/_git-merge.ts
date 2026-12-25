@@ -1,4 +1,12 @@
-import { type FastForward, MergeRefusedError, MergeStoppedError, type Rebase } from '@riftydev/git';
+import {
+  AuthenticationFailedError,
+  CheckedOutBranchError,
+  type FastForward,
+  MergeRefusedError,
+  MergeStoppedError,
+  PullTargetError,
+  type Rebase,
+} from '@riftydev/git';
 import type { CommandContext } from '../types.ts';
 import { renderRefusals } from './_git-checkout.ts';
 
@@ -42,14 +50,18 @@ your next pull:
 You can also pass --no-rebase or --ff-only on the command line to override
 the configured default per invocation.`,
   'no-fast-forward': `Diverging branches can't be fast-forwarded;
-the same command with --no-ff merges them.`,
+the same command with --no-ff merges them (a pull: with --no-rebase --no-ff).`,
 };
 
 /** What git says when `merge`, `cherry-pick` or `pull` stops, and its exit code. */
 export function renderMergeError(e: unknown, ctx: CommandContext, lead = 'fatal: '): number {
-  const say = (kind: string, text: string) =>
-    ctx.stderr.write(`${text.replace(/^/gm, `${kind}: `).replace(/ +$/gm, '')}\n`);
+  if (e instanceof PullTargetError) {
+    ctx.stderr.write(e.message);
+    return 1;
+  }
   if (e instanceof MergeStoppedError) {
+    const say = (kind: string, text: string) =>
+      ctx.stderr.write(`${text.replace(/^/gm, `${kind}: `).replace(/ +$/gm, '')}\n`);
     const hint = HINTS[e.reason];
     if (hint !== undefined) say('hint', hint);
     if (e.reason === 'empty') {
@@ -76,4 +88,12 @@ export function renderMergeError(e: unknown, ctx: CommandContext, lead = 'fatal:
   if (pick) ctx.stderr.write('fatal: cherry-pick failed\n');
   else if (!e.fastForward) ctx.stderr.write('Merge with strategy ort failed.\n');
   return pick ? 128 : e.fastForward ? 1 : 2;
+}
+
+/** What a command that asked a server says of its failure, and its exit code: a refused login as git. */
+export function renderNetworkError(e: unknown, ctx: CommandContext, verb?: string): number {
+  const isFatal = e instanceof AuthenticationFailedError || e instanceof CheckedOutBranchError;
+  if (!isFatal) return renderMergeError(e, ctx, '');
+  ctx.stderr.write(`fatal: ${e.message}\n`);
+  return verb === 'pull' ? 1 : 128;
 }

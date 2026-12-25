@@ -1,6 +1,7 @@
 import {
   type FsStat,
   type FsSync,
+  type OpenFile,
   type PersistFailureReport,
   type Vfs,
   type VfsDirent,
@@ -10,7 +11,7 @@ import {
   dirname,
   normalizePath,
 } from '@riftydev/vfs';
-import { setSyncMirror, syncStore } from '@riftydev/vfs/internal';
+import { layeredFile, setSyncMirror, syncStore } from '@riftydev/vfs/internal';
 
 function workspaceSlug(workspaceId: string): string {
   const slug = workspaceId.replace(/[^A-Za-z0-9._-]/g, '_');
@@ -49,6 +50,13 @@ export class ScopedFsSync implements FsSync {
     return scopePath(this.prefix, path);
   }
 
+  openFileSync(path: string): OpenFile {
+    return this.run(() =>
+      layeredFile(this.inner.openFileSync(this.map(path)), {
+        path: (at) => unscopePath(this.prefix, at),
+      }),
+    );
+  }
   existsSync(path: string): boolean {
     return this.run(() => this.inner.existsSync(this.map(path)));
   }

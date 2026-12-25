@@ -9,7 +9,7 @@ import { VfsError } from '@riftydev/vfs/internal';
 import type { Encoding } from './buffer.ts';
 import { validatedInteger } from './fs-arguments.ts';
 import { fsError, withSyscall } from './fs-errors.ts';
-import { type FdRecord, fdTable, getFd, onFdFile, validatedFd } from './fs-fd.ts';
+import { type FdRecord, closeFd, fdTable, getFd, onFdFile, validatedFd } from './fs-fd.ts';
 import { type PathLike, asked, linked, pathToString, resolvePath } from './fs-path.ts';
 import {
   type FdReadOptions,
@@ -24,6 +24,7 @@ import { type BigIntStats, type StatOptions, Stats, shapeStats } from './fs-stat
 import { closeStdin, readStdinSync, statStdin, writeStdio } from './fs-stdio.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { setTimes, utimesArgs } from './fs-times.ts';
+import { sameRealmCallbacks } from './process-bootstrap-identity.ts';
 import { masked, parseFileMode } from './process-umask.ts';
 import { bytesOf, isView, storeBytesSet } from './view-bytes.ts';
 const { Uint8Array } = globalThis; // as at load: a program replacing the global changes no write
@@ -107,6 +108,9 @@ export const constants = {
 
 let nextFd = 3;
 
+/** Open files a program may hold past stdio: Node raises its soft limit to the hard one, 524288 under systemd. */
+const FD_LIMIT = 524288 - 3;
+
 /**
  * Strict preflight probe for open-semantics entry points (openSync + flagged
  * read/write + access): only a true miss is `null`; ENOTDIR through a file
@@ -116,7 +120,7 @@ let nextFd = 3;
  */
 export function statStrictOrNull(
   np: string,
-): { isFile: boolean; isDirectory: boolean; mode?: number } | null {
+): { isFile: boolean; isDirectory: boolean; mode?: number; socket?: string } | null {
   try {
     return syncMirror().statSync(np);
   } catch (err) {
@@ -270,6 +274,7 @@ export function openPreflight(
   );
   if (stat) {
     if ((parsed.directory || dirNamed) && !stat.isDirectory) throw fsError('ENOTDIR', ps, 'open');
+    if (stat.socket !== undefined) throw fsError('ENXIO', ps, 'open');
     if (stat.isDirectory && (parsed.writable || parsed.truncate)) {
       throw fsError('EISDIR', ps, 'open');
     }
@@ -301,28 +306,49 @@ export function resizeFile(path: string, len: number): void {
   mirror.writeFileSync(path, next);
 }
 
-export function writeBytesAt(record: FdRecord, bytes: Uint8Array, position: number | null): number {
+export function writeBytesAt(
+  record: FdRecord,
+  bytes: Uint8Array,
+  position: number | null,
+  on = onFdFile,
+): number {
   if (!record.writable) throw fsError('EBADF', undefined, 'write');
   if (bytes.byteLength === 0) return 0; // write(2): neither the file nor the offset changes
   // One positional store call (ADR-0576 §2); O_APPEND: at the end, whatever the position (Linux pwrite).
   const at = record.append ? null : (position ?? record.position);
-  const end = onFdFile(record, 'write', (path) => syncMirror().writeFileRangeSync(path, bytes, at));
+  const end = on(record, 'write', (file) => file.writeRangeSync(bytes, at));
   if (position === null) record.position = end;
   return bytes.byteLength;
 }
 
 export function openSync(p: PathLike, flags: OpenFlags = 'r', mode?: number | string): number {
   const parsed = parseOpenFlags(flags);
-  openPreflight(p, parsed, masked(parseFileMode(mode, 'mode', 0o666)));
-  // The fd names what it opened: links on the way resolved now, as the kernel binds the inode.
-  const real = withSyscall('open', p, () => syncMirror().realpathSync(resolvePath(p)));
+  const created = masked(parseFileMode(mode, 'mode', 0o666));
+  // Linux takes the descriptor before it looks at the path: nothing is created.
+  if (fdTable.size >= FD_LIMIT) throw fsError('EMFILE', pathToString(p), 'open');
+  const { existed } = openPreflight(p, { ...parsed, truncate: false }, created);
+  // Taken first, then emptied: a file another process puts at the path meanwhile is the one opened.
+  const file = withSyscall('open', p, () => {
+    const taken = syncMirror().openFileSync(resolvePath(p));
+    try {
+      if (parsed.truncate && existed) taken.truncateSync(0);
+      return taken;
+    } catch (error) {
+      taken.closeSync();
+      throw error;
+    }
+  });
   const fd = nextFd++;
   fdTable.set(fd, {
-    path: real,
+    file,
+    owner: sameRealmCallbacks(),
     readable: parsed.readable,
     writable: parsed.writable,
     append: parsed.append,
     position: 0,
+    replaced: false,
+    closed: false,
+    holders: 1,
   });
   return fd;
 }
@@ -333,7 +359,9 @@ export function closeSync(fd: number): void {
     closeStdin();
     return;
   }
-  if (!fdTable.delete(fd)) throw fsError('EBADF', undefined, 'close');
+  const record = fdTable.get(fd);
+  if (!record) throw fsError('EBADF', undefined, 'close');
+  closeFd(fd, record);
 }
 
 export function readSync(
@@ -373,9 +401,7 @@ export function readSync(
   if (record === null) return readStdinSync(buffer, offset, count, pos);
   const start = pos ?? record.position;
   // One positional store call (ADR-0576); EISDIR comes from the store.
-  const bytes = onFdFile(record, 'read', (path) =>
-    syncMirror().readFileRangeSync(path, start, count),
-  );
+  const bytes = onFdFile(record, 'read', (file) => file.readRangeSync(start, count));
   bytesOf(buffer, offset, bytes.byteLength).set(bytes);
   if (pos === null) record.position += bytes.byteLength;
   return bytes.byteLength;
@@ -429,7 +455,7 @@ export function writeSync(
 export function fstatSync(fd: number, options?: StatOptions): Stats | BigIntStats {
   if (fd === 0) return shapeStats(statStdin(), options);
   const record = getFd(fd, 'fstat');
-  const vs = onFdFile(record, 'fstat', (path) => syncMirror().statSync(path));
+  const vs = onFdFile(record, 'fstat', (file) => file.statSync());
   return shapeStats(new Stats(vs), options);
 }
 
@@ -440,18 +466,16 @@ export function ftruncateSync(fd: number, len: unknown = 0): void {
   // Node: ftruncate on a non-writable fd (read-only file OR directory) is
   // EINVAL, not EBADF (probed v24, review 2026-07-05 handoff #3).
   if (!record.writable) throw fsError('EINVAL', undefined, 'ftruncate');
-  onFdFile(record, 'ftruncate', (path) => resizeFile(path, size));
+  onFdFile(record, 'ftruncate', (file) => file.truncateSync(size));
 }
 
-// `fs.futimesSync` — resolve the fd → path via the fd table and delegate to VFS
-// utimes. `EBADF` (syscall `futime`, matching Node) on an unknown fd.
+// `fs.futimesSync`. `EBADF` (syscall `futime`, matching Node) on an unknown fd.
 export function futimesSync(fd: number, atime: number | Date, mtime: number | Date): void {
-  const record = getFd(fd, 'futime');
-  const times = utimesArgs(atime, mtime);
-  onFdFile(record, 'futime', (path) => setTimes(path, times));
+  validatedFd(fd);
+  futimesAt(fd, utimesArgs(atime, mtime));
 }
 
 /** The async forms' I/O: times converted at their call (Node's `toUnixTimestamp`). */
 export function futimesAt(fd: number, times: [number, number]): void {
-  onFdFile(getFd(fd, 'futime'), 'futime', (path) => setTimes(path, times));
+  onFdFile(getFd(fd, 'futime'), 'futime', (file) => setTimes(file, times));
 }

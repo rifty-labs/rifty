@@ -1,5 +1,5 @@
 /** Registered across the pre-entry and node-entry runtime bundle copies. */
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, type StdinState } from '@riftydev/io';
 import type { KernelProcessOutput, KernelStdioOutputWriter } from '@riftydev/kernel';
 import type { NodeStdioWriter } from './process-stdio-writer.ts';
 import { TTY_FDS } from './tty-classes.ts';
@@ -10,6 +10,8 @@ export interface StdinFdSource {
   /** Input not here yet is being read (Node's loop waits for it): the stream, or an `fs.read(0)`. */
   readonly awaited: boolean;
   readSync(length: number): Uint8Array;
+  /** Block up to `ms` until `readSync` would not; `'none'` once the time passed. Takes nothing. */
+  waitSync(ms: number): StdinState;
   read(length: number, callback: (error: Error | null, bytes?: Uint8Array) => void): void;
   close(): void;
 }

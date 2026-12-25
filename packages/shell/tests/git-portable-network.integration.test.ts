@@ -1,16 +1,20 @@
 /** Real terminal clone/pull path-policy proof over git-http-backend. */
-import { Buffer } from 'node:buffer';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
-import { type PushArgs, makeGit, vfsToGitFs } from '@riftydev/git';
+import { type PushChoice, makeGit, vfsToGitFs } from '@riftydev/git';
 import { type VfsMutationGuard, type VfsMutationIntent, asyncVfs, syncMirror } from '@riftydev/vfs';
 import { installMemoryFs, resetSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Shell } from '../src/index.ts';
-import { AVAILABLE, startGitServer, stdinClosedBeforeBody } from './_git-server.ts';
+import {
+  type CgiLauncher,
+  gitHttpBackend,
+  gitHttpBackendAvailable,
+  startGitServer,
+} from './_git-http-server.ts';
 
 const ENV: Record<string, string> = {
   GIT_AUTHOR_NAME: 'rifty',
@@ -31,6 +35,26 @@ const HOST_ENV = {
   LC_ALL: 'C',
 };
 const CLAIM = 'node_modules/.rifty-install-stamp.json';
+
+const AVAILABLE = gitHttpBackendAvailable();
+if (!AVAILABLE) console.warn('[shell git integration] SKIPPED: git-http-backend unavailable');
+
+/**
+ * Adverse order CI hit (EPIPE at `cgi.stdin.end`): git drops stdin — a GET never reads it —
+ * before the bridge writes the body. The wrapper closes fd 0, signals on stderr, and stays
+ * alive on fd 3 until the write is done, so the pipe's peer is gone but Node has not reaped it.
+ */
+const stdinClosedBeforeBody: CgiLauncher = (env) => {
+  if (env.REQUEST_METHOD !== 'GET') return gitHttpBackend(env);
+  const cgi = spawn('sh', ['-c', 'exec 0<&-; printf r >&2; git http-backend; read _ <&3'], {
+    env,
+    stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
+  });
+  const hold = cgi.stdio[3] as NodeJS.WritableStream;
+  cgi.stdin?.once('close', () => hold.end());
+  const bodyAfter = new Promise<void>((resolve) => cgi.stderr?.once('data', () => resolve()));
+  return { cgi, bodyAfter };
+};
 
 function rejectClaim(calls: string[][]): (paths: readonly string[]) => void {
   return (paths) => {
@@ -149,6 +173,55 @@ describe.skipIf(!AVAILABLE)('the password of an address', () => {
   });
 });
 
+it.skipIf(!AVAILABLE)('push --tags is asked for the login once, as one command', async () => {
+  const hostRoot = mkdtempSync(join(tmpdir(), 'rifty-shell-git-srv-'));
+  const host = (...args: string[]) =>
+    execFileSync('git', ['-C', 'repo.git', ...args], { cwd: hostRoot, env: HOST_ENV }).toString();
+  mkdirSync(join(hostRoot, 'repo.git'));
+  host('init', '--bare', '-b', 'main');
+  host('config', 'http.receivepack', 'true');
+  const asked: string[] = [];
+  const { server, port } = await startGitServer(hostRoot, gitHttpBackend, asked);
+  try {
+    installMemoryFs();
+    syncMirror().mkdirSync('/w', {});
+    const shell = new Shell({ cwd: '/w', env: ENV });
+    const url = `http://me:good@localhost:${port}/repo.git`;
+    const made = await shell.run(
+      `git init -b main && echo a > a && git add a && git commit -m a && git remote add origin http://localhost:1/x && git config remote.origin.pushurl ${url}`,
+    );
+    expect(made, made.stderr).toMatchObject({ exitCode: 0 });
+    // Without tags git asks the receiver all the same.
+    const none = await shell.run('git push --tags origin');
+    expect(none, none.stderr).toMatchObject({ exitCode: 0 });
+    expect(asked.splice(0)).toEqual(['GET -', 'GET me:good']);
+    expect(await shell.run('git push --tags absent')).toMatchObject({
+      exitCode: 128,
+      stderr: expect.stringMatching(/^fatal: 'absent' does not appear to be a git repository\n/),
+    });
+    await shell.run('git tag t1 && git tag t2');
+    const pushed = await shell.run('git push --tags origin');
+    expect(pushed, pushed.stderr).toMatchObject({ exitCode: 0 });
+    // The server's refs first, then a request for each tag.
+    expect(asked).toEqual([
+      ...['GET -', 'GET me:good'],
+      ...['GET me:good', 'POST me:good'],
+      ...['GET me:good', 'POST me:good'],
+    ]);
+    expect(host('tag')).toBe('t1\nt2\n');
+    asked.length = 0;
+    const both = await shell.run('git tag t3 && git push origin main --tags');
+    expect(both, both.stderr).toMatchObject({ exitCode: 0 });
+    expect(asked.filter((request) => request.endsWith(' -'))).toEqual(['GET -']);
+    expect(host('for-each-ref', '--format=%(refname)')).toBe(
+      'refs/heads/main\nrefs/tags/t1\nrefs/tags/t2\nrefs/tags/t3\n',
+    );
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    rmSync(hostRoot, { recursive: true, force: true });
+  }
+});
+
 describe.skipIf(!AVAILABLE)('terminal Git real smart-HTTP portable preflight', () => {
   it('keeps pull and clone worktrees atomic when a fetched tree contains a reserved claim', async () => {
     const hostRoot = mkdtempSync(join(tmpdir(), 'rifty-shell-git-srv-'));
@@ -216,10 +289,10 @@ describe.skipIf(!AVAILABLE)('terminal Git real smart-HTTP portable preflight', (
             path: '/workspace/repo',
             prepare: [
               '.git/objects',
-              '.git/refs/remotes',
-              '.git/refs/tags',
-              '.git/shallow',
+              '.git/refs',
               '.git/packed-refs',
+              '.git/shallow',
+              '.git/FETCH_HEAD',
             ],
           },
         ],
@@ -252,6 +325,42 @@ describe.skipIf(!AVAILABLE)('terminal Git real smart-HTTP portable preflight', (
       expect(await vfs.exists('/workspace/rejected/a.txt')).toBe(false);
       expect(await vfs.exists(`/workspace/rejected/${CLAIM}`)).toBe(false);
       expect(await vfs.exists('/workspace/rejected/.git')).toBe(false);
+      expect(stdin.faults).toEqual([]);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      rmSync(hostRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('the merge of a pull has the committer of the environment', async () => {
+    const hostRoot = mkdtempSync(join(tmpdir(), 'rifty-shell-git-srv-'));
+    const host = (...args: string[]) =>
+      execFileSync('git', args, { cwd: hostRoot, env: HOST_ENV }).toString();
+    host('init', '-q', '-b', 'main', 'src');
+    host('-C', 'src', 'commit', '-q', '--allow-empty', '-m', 'one');
+    const { server, port, stdin } = await startGitServer(hostRoot);
+    try {
+      installMemoryFs();
+      const env = {
+        ...ENV,
+        GIT_AUTHOR_DATE: '1700000000 +0130',
+        GIT_COMMITTER_NAME: 'C',
+        GIT_COMMITTER_DATE: '1700000600 -0800',
+      };
+      const clone = `git clone http://localhost:${port}/src/.git /repo`;
+      expect(await new Shell({ cwd: '/', env }).run(clone)).toMatchObject({ exitCode: 0 });
+      host('-C', 'src', 'commit', '-q', '--allow-empty', '-m', 'two');
+      const run = await new Shell({ cwd: '/repo', env }).run(
+        'git commit -q --allow-empty -m mine && git pull --no-rebase origin main',
+      );
+      const merge = await makeGit({ fs: vfsToGitFs(syncMirror()), dir: '/repo' }).log({ depth: 1 });
+      expect(merge, run.stderr).toMatchObject([
+        {
+          parents: [expect.any(String), host('-C', 'src', 'rev-parse', 'HEAD').trim()],
+          author: { name: 'rifty', timestamp: 1_700_000_000, timezoneOffset: -90 },
+          committer: { name: 'C', timestamp: 1_700_000_600, timezoneOffset: 480 },
+        },
+      ]);
       expect(stdin.faults).toEqual([]);
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -331,7 +440,7 @@ describe.skipIf(!AVAILABLE)('terminal Git real smart-HTTP portable preflight', (
   });
 
   /** `line` typed in a clone, on `topic` that follows `origin/main` and is one commit ahead. */
-  async function pushes(line: string, call?: PushArgs) {
+  async function pushes(line: string, call?: PushChoice) {
     const hostRoot = mkdtempSync(join(tmpdir(), 'rifty-shell-git-srv-'));
     const env = { ...HOST_ENV, HOME: hostRoot, GIT_CONFIG_NOSYSTEM: '1' };
     const host = (command: string, cwd = hostRoot) =>
@@ -363,9 +472,12 @@ describe.skipIf(!AVAILABLE)('terminal Git real smart-HTTP portable preflight', (
       const run = await shell.run(call ? (before as string) : line);
       if (call) {
         const g = makeGit({ fs: vfsToGitFs(syncMirror()), dir: '/w/r' });
-        await g.push(call).catch(() => {
-          run.exitCode = 128;
-        });
+        await g
+          .pushTarget(call)
+          .then((target) => g.push(target))
+          .catch(() => {
+            run.exitCode = 128;
+          });
       }
       const git = host(line, join(hostRoot, 'r'));
       const refs = (side: string) =>
@@ -404,6 +516,7 @@ describe.skipIf(!AVAILABLE)('terminal Git real smart-HTTP portable preflight', (
     'git push origin topic:refs/heads/v1; git push origin :v1 --tags',
     'git push origin v1; git push origin topic:v1',
     'git push origin v1:main',
+    'git push origin v1:x',
     'git push origin v1:refs/tags/v2',
     'git push origin topic:main:extra',
     'git tag topic main; git push origin topic:x',
@@ -436,18 +549,21 @@ describe.skipIf(!AVAILABLE)('terminal Git real smart-HTTP portable preflight', (
     'git config remote.origin.push main:x; git push origin topic',
     'git config remote.origin.push topic:x; git push origin topic',
     'git config remote.origin.push refs/heads/topic:x; git push origin HEAD',
+    'git config remote.origin.push refs/heads/topic:x; git push origin topic',
+    'git config remote.origin.push HEAD:x; git push',
     'git checkout main; echo 3 > a; git add a; git commit -m three; git push',
+    'git checkout -b alone; git config push.autoSetupRemote true; git push',
   ])('%s: the server has the refs git leaves there', async (line) => {
     const { git, rifty } = await pushes(line);
     expect(rifty).toEqual(git);
   });
 
-  it.each<[PushArgs, string]>([
+  it.each<[PushChoice, string]>([
     [{}, 'git config push.default simple; git push'],
-    [{ ref: 'topic' }, 'git config push.default simple; git push origin topic'],
-    [{ remoteRef: 'x' }, 'git config push.default simple; git push origin HEAD:x'],
-    [{ remoteRef: 'x' }, 'git config push.default upstream; git push origin HEAD:x'],
-    [{ ref: 'topic', delete: true }, 'git push origin topic; git push origin :topic'],
+    [{ specs: ['topic'] }, 'git config push.default simple; git push origin topic'],
+    [{ specs: ['HEAD:x'] }, 'git config push.default simple; git push origin HEAD:x'],
+    [{ specs: ['HEAD:x'] }, 'git config push.default upstream; git push origin HEAD:x'],
+    [{ specs: [':topic'] }, 'git push origin topic; git push origin :topic'],
   ])('push(%j) of the package: as %s', async (call, line) => {
     const { git, rifty } = await pushes(line, call);
     expect(rifty).toEqual(git);
@@ -472,18 +588,7 @@ describe.skipIf(!AVAILABLE)('terminal Git real smart-HTTP portable preflight', (
 
   it.each([
     ['git config push.default matching; git push', 'git.push.default=matching'],
-    [
-      'git config remote.origin.push refs/heads/topic:x; git push origin topic',
-      'git.push.remote.push',
-    ],
-    ['git config remote.origin.push HEAD:x; git push', 'git.push.remote.push'],
-    // git makes the tag `x`.
-    ['git push origin v1:x', 'not a full refname'],
     ['git config remote.origin.mirror true; git push', 'git.push.remote.mirror'],
-    [
-      'git checkout -b alone; git config push.autoSetupRemote true; git push',
-      'git.push.autoSetupRemote',
-    ],
   ])('%s: refused by name, nothing is sent', async (line, name) => {
     const { rifty, err } = await pushes(line);
     expect(err[1]).toContain(name);

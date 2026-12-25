@@ -41,23 +41,14 @@ Residuals:
 4. Repeat import after a link error: Node import path rethrows the cached
    error; rifty retries (ADR-0348 D1 "link failures remain retryable"). An
    ADR-0348 question, not this item's to flip silently.
-5. Concurrent roots over a shared top-level-await module, one root's
-   preparation slower (`ts-esm`: `ra.ts` imports `s.ts` and a 3000-line
-   `big.ts`, `rb.ts` imports `s.ts`; `Promise.all([import ra, import rb])`):
-   Node v24.16.0 (tsx) `s0,s1,ra,rb` 5/5, also with an async `load` hook
-   delaying ra 4–30 ms; rifty `s0,s1,rb,ra` (main and PR
-   esm-tla-cycle-and-exit alike, 10/10): the root prepared first evaluates
-   first. Node loads a graph's modules synchronously in its link
-   (`ModuleJobBase.syncLink`), so only root loads interleave; rifty prepares
-   every module asynchronously. Delivered part: an `import()` of a module
-   another graph prepares evaluates after that graph (matrix
-   `diamond+<m>@6ms`). Open: an `import()` of a module a slower graph
-   reaches only later evaluates first (`diamond+d@6ms
-   [c:tla-throw,d:tla-throw]`, the 12 orders where a is prepared after d's
-   import, a > 6 ms; declared per cell, the matrix's delays on a virtual
-   clock; on real timers these cells were red or not by load, 2–17 of 24,
-   while Node's answer held 40/40 under load). Importers of a module already started resume
-   in the order they reached it (unit `esm-job-concurrency`, parity g11).
+5. Two `import()`s in one tick, the second of a module the first one's graph
+   holds, both failing in top-level await: Node v24.16.0 evaluates the smaller
+   graph first, rifty in call order. `R → a, b`, `a → c, d`, `b → c`, a and b
+   throw after an `await`: `import(R)`, `import(b)` → Node R fails with b's
+   error, rifty with a's. Three cells of the ESM graph matrix (`diamond+b@0ms`,
+   `diamond+d@0ms`), declared in `esm-graph-matrix-cli.ts`; seen since the
+   matrix runs without an asynchronous preparation (ADR-0680), the same on the
+   loader before it.
 6. Resume order after an awaiting module settles. Node runs the gathered
    ancestors sorted by `[[AsyncEvaluationOrder]]`, synchronously, and
    settles `import()` promises after them: `R → G, B`, `G → A → s`, `B → s`,
@@ -75,20 +66,6 @@ Residuals:
    `missing-c` on both; then `import(c)`: Node `missing-c` (a kept), rifty
    `missing-b` (main alike). 16 cycle groups of the ESM graph matrix
    (`pnpm test:esm-graph-matrix`), declared in `esm-graph-matrix-cli.ts`.
-   **Right on main in these orders, wrong since PR esm-tla-cycle-and-exit**
-   (14 cells; main is order-dependent and wrong in the other orders and
-   neighbouring cells of the class, which the PR removes; manager decision
-   2026-12-09: declared, not fixed there):
-   - `diamond-cycle [a:missing,b:missing]`, the 12 orders where a's
-     preparation finishes before b's (a0,b4,c8,d12; a0,b4,c12,d8;
-     a0,b8,c4,d12; a0,b8,c12,d4; a0,b12,c4,d8; a0,b12,c8,d4; a4,b8,c0,d12;
-     a4,b8,c12,d0; a4,b12,c0,d8; a4,b12,c8,d0; a8,b12,c0,d4; a8,b12,c4,d0):
-     Node `R=missing:a a=missing:a b=missing:b`, head `… b=missing:a`
-     (main in the other 12: `R=missing:b`).
-   - `diamond-cycle+require-c [a:missing,b:missing]` (sync): Node
-     `c=missing:a R=missing:a a=missing:a b=missing:b`, head `… b=missing:a`.
-   - `diamond-cycle+require-c [b:syntax,c:missing]` (sync): Node
-     `c=missing:c R=syntax:b`, head `c=missing:c R=missing:c`.
    Matching needs a mark that survives the failed graph's rollback (linked:
    skip its subtree when selecting a later graph's error). Node's state after such a partial
    link is unsound: from the operation after it Node v24.16.0 throws

@@ -13,6 +13,7 @@ import {
 import { MemoryVfs } from '@riftydev/vfs';
 import { createMemoryFs, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, expect, it } from 'vitest';
+import { triggerPackument } from '../../../npm-client/src/_test-fixtures/trigger-packument.mjs';
 import { installArtifactIdentity } from '../glue/install-artifact-identity.ts';
 import { createInstallStampAuthority } from '../glue/install-stamp-authority.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
@@ -85,7 +86,7 @@ const entries = new Map<string, RegistryEntry>(
           bin: { ...sass.bin },
           dist: {
             integrity: sass.dist.integrity,
-            tarball: `fixture:${encodeURIComponent(sass.name)}`,
+            tarball: `https://registry.fixture.test/${encodeURIComponent(sass.name)}`,
           },
         } satisfies VersionManifest,
       },
@@ -98,7 +99,7 @@ const entries = new Map<string, RegistryEntry>(
           dependencies: { ...item.dependencies },
           dist: {
             integrity: item.integrity,
-            tarball: `fixture:${encodeURIComponent(item.name)}`,
+            tarball: `https://registry.fixture.test/${encodeURIComponent(item.name)}`,
           },
         } satisfies VersionManifest,
       })),
@@ -121,6 +122,7 @@ class SassRegistry extends RegistryClient {
   }
 
   override async getPackument(name: string): Promise<Packument> {
+    if (name === 'sass-embedded') return triggerPackument(name, await this.getPackument('sass'));
     const entry = entries.get(name);
     if (!entry) throw new Error(`unexpected Sass fixture packument ${name}`);
     return {
@@ -131,7 +133,9 @@ class SassRegistry extends RegistryClient {
   }
 
   override async getTarball(url: string): Promise<Uint8Array> {
-    const entry = entries.get(decodeURIComponent(url.slice('fixture:'.length)));
+    const entry = entries.get(
+      decodeURIComponent(url.slice('https://registry.fixture.test/'.length)),
+    );
     if (!entry) throw new Error(`unexpected Sass fixture tarball ${url}`);
     return entry.tarball.slice();
   }
@@ -143,6 +147,8 @@ class LightningRegistry extends RegistryClient {
   }
 
   override async getPackument(name: string): Promise<Packument> {
+    if (name === 'lightningcss')
+      return triggerPackument(name, await this.getPackument(lightning.name));
     if (name !== lightning.name) throw new Error(`unexpected Lightning fixture packument ${name}`);
     const manifest = {
       name: lightning.name,
@@ -153,7 +159,7 @@ class LightningRegistry extends RegistryClient {
       bundleDependencies: [...lightning.bundleDependencies],
       dist: {
         integrity: lightning.dist.integrity,
-        tarball: `fixture:${encodeURIComponent(lightning.name)}`,
+        tarball: `https://registry.fixture.test/${encodeURIComponent(lightning.name)}`,
       },
     } satisfies VersionManifest & { readonly bundleDependencies: readonly string[] };
     return {
@@ -164,7 +170,7 @@ class LightningRegistry extends RegistryClient {
   }
 
   override async getTarball(url: string): Promise<Uint8Array> {
-    if (url !== `fixture:${encodeURIComponent(lightning.name)}`) {
+    if (url !== `https://registry.fixture.test/${encodeURIComponent(lightning.name)}`) {
       throw new Error(`unexpected Lightning fixture tarball ${url}`);
     }
     return lightningTarball.slice();

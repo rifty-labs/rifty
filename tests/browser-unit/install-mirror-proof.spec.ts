@@ -51,6 +51,7 @@ test('install dedup proves durable bytes across empty, aliased, dirty, pending a
         healedBytes: 'nonempty durable bytes',
         cleanAfterHeal: true,
       })),
+      kind: { cleanBefore: true, skipped: false },
     },
   });
   console.log(`[install-mirror-proof] Chrome/${browser.version()} ${JSON.stringify(result)}`);

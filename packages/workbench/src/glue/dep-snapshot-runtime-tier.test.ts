@@ -9,6 +9,7 @@ import { RegistryClient, extractTarGz, install } from '@riftydev/npm-client';
 import { planShadowSubstitutionsFromLockfile } from '@riftydev/npm-client/internal';
 import { createMemoryFs } from '@riftydev/vfs/internal';
 import { expect, it, vi } from 'vitest';
+import { triggerPackument } from '../../../npm-client/src/_test-fixtures/trigger-packument.mjs';
 import { finalizePackageInstallFiles } from '../workers/package-install-finalizer.ts';
 import { prepareDepSnapshotApplication } from './dep-snapshot-application.ts';
 import {
@@ -175,24 +176,26 @@ it('refuses a COI 0.28.2 snapshot by no-COI tier before destination mutation', a
   );
   const files = await extractTarGz(bytes);
   const manifest = JSON.parse(new TextDecoder().decode(files['package.json']));
+  const twin = {
+    name: 'esbuild-wasm',
+    versions: {
+      '0.28.2': {
+        ...manifest,
+        dist: {
+          tarball: 'https://snapshot-fixture.test/esbuild-wasm.tgz',
+          integrity: `sha512-${createHash('sha512').update(bytes).digest('base64')}`,
+        },
+      },
+    },
+    'dist-tags': { latest: '0.28.2' },
+  };
   const registry = new RegistryClient({
     baseUrl: 'https://snapshot-fixture.test',
-    fetch: async (input) =>
-      String(input).endsWith('.tgz')
-        ? new Response(new Uint8Array(bytes))
-        : Response.json({
-            name: 'esbuild-wasm',
-            versions: {
-              '0.28.2': {
-                ...manifest,
-                dist: {
-                  tarball: 'https://snapshot-fixture.test/esbuild-wasm.tgz',
-                  integrity: `sha512-${createHash('sha512').update(bytes).digest('base64')}`,
-                },
-              },
-            },
-            'dist-tags': { latest: '0.28.2' },
-          }),
+    fetch: async (input) => {
+      const url = String(input);
+      if (url.endsWith('.tgz')) return new Response(new Uint8Array(bytes));
+      return Response.json(url.endsWith('-wasm') ? twin : triggerPackument('esbuild', twin));
+    },
   });
   const source = createMemoryFs();
   source.fsSync.mkdirSync('/source', { recursive: true });

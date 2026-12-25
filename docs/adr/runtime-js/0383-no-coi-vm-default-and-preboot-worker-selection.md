@@ -52,3 +52,7 @@ existing vm conformance/parity remain the engine authority.
 Blob proof publishes the existing QuickJS WASM URL as an absolute bootstrap
 global before importing the entry (ADR-0352); root-relative fetch has no base
 in a Blob worker. This is artifact publication, not a new engine option.
+
+## Corrections (active)
+
+2026-12-25: ADR-0674 makes this tier's default the default everywhere and renames `rewrite` to `host`.

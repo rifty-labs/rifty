@@ -45,6 +45,6 @@ export function cachedExports(
     return CJS_CACHE_MISS;
   attachCjsChild(parent, visible);
   // Node `getExportsForCircularRequire`.
-  if (runningEsmText.has(visible)) throw requireCycleError(visible.filename);
+  if (runningEsmText.has(visible) && !visible.loaded) throw requireCycleError(visible.filename);
   return visible.exports;
 }

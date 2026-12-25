@@ -1,7 +1,10 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { parseScript } from '../src/script-syntax.ts';
+import { parseLine } from '../src/script-syntax.ts';
+import { ScriptSyntaxError } from '../src/word-syntax.ts';
+
+const linux = process.platform === 'linux';
 
 // dash -n checks syntax without executing even the substitutions.
 const valid = [
@@ -94,61 +97,60 @@ const invalid = [
   'echo "${missing"',
   'echo $(if true; then echo x)',
   'echo >\nfile',
+  '(a) then',
+  'if a; then b; fi fi',
+  'echo > >x',
+  'for i in a > b; do :; done',
+  'for i',
+  'for 1 in a; do :; done',
+  'case x in ) ;; esac',
+  'case x in a|',
+  'while a; done',
+  'while',
+  '{ a',
+  'x() ',
+  'x(',
+  'f-g() { :; }',
+  'eval() { :; }',
+  'x=( a b )',
+  'echo $((1)',
+  '! ! a',
+  '&',
+  'echo $(fi)',
+  '\necho a\n\nfi\n',
+  'echo "a\n\n',
+  'if true; then\necho\n',
+  '\n$(\n\nfi)',
 ];
-describe.each([
-  [true, valid],
-  [false, invalid],
-] as const)('sh syntax accepted = %s', (accepted, programs) => {
-  for (const [i, source] of programs.entries()) {
-    it(`program ${i} ${source.slice(0, 40)}`, () => {
-      if (process.platform === 'linux') {
-        const oracle = spawnSync('/bin/dash', ['-n'], { input: source, encoding: 'utf8' });
-        expect(oracle.status, oracle.stderr).toBe(accepted ? 0 : 2);
-      }
-      if (accepted) expect(() => parseScript(source)).not.toThrow();
-      else expect(() => parseScript(source)).toThrow(/shell\.script\.syntax/);
-    });
+
+/** What sh says of `source`: nothing when it is syntax. */
+function rifty(source: string): string {
+  try {
+    parseLine(source, { dialect: 'sh' });
+    return '';
+  } catch (error) {
+    if (!(error instanceof ScriptSyntaxError)) throw error;
+    return `sh: ${error.line}: ${error.message}\n`;
   }
-});
-it('preserves quote boundaries, substitutions, assignment prefixes and fd order', () => {
-  const tree = parseScript('x=1 echo "$@" \'$@\' $(pwd) 2>&1 >out && echo done');
-  expect(tree).toMatchObject([
-    {
-      stages: [
-        {
-          kind: 'simple',
-          assignments: [{ raw: 'x=1' }],
-          words: [
-            { raw: 'echo' },
-            { parts: [{ kind: 'parameter', name: '@', quoted: true }] },
-            { parts: [{ kind: 'literal', text: '$@', quoted: true }] },
-            {
-              parts: [{ kind: 'substitution', body: [{ stages: [{ words: [{ raw: 'pwd' }] }] }] }],
-            },
-          ],
-          redirects: [
-            { fd: 2, op: '>&', target: { raw: '1' } },
-            { fd: 1, op: '>', target: { raw: 'out' } },
-          ],
-        },
-      ],
-    },
-    { join: '&&' },
-  ]);
-});
-it.each([
-  ['echo ${x:-alt}', 'parameter'],
-  ['for x in a; do :; done', 'for'],
-  ['f(\\\n) { :; }', 'function'],
-  ['echo $(\\\n(1+2))', 'arithmetic'],
-  ['f() { :; }', 'function'],
-  ['f ( ) { :; }', 'function'],
-  ['cmd &', 'background'],
-  ['cmd 3>file', 'fd'],
-  ['cmd <&0', 'fd'],
-  ['trap : INT', 'builtin'],
-  ['echo $!', 'parameter'],
-  ['echo $(echo $((1+1)))', 'arithmetic'],
-])('names unsupported %s', (source, feature) => {
-  expect(() => parseScript(source)).toThrow(`shell.script.${feature}`);
+}
+const dash = (source: string): string => {
+  const { stderr, error } = spawnSync('/bin/dash', ['-n'], {
+    input: source,
+    encoding: 'utf8',
+    argv0: 'sh',
+  });
+  if (error) throw error;
+  return stderr;
+};
+
+describe.runIf(linux)('sh reads a file as dash', () => {
+  it.each(valid.map((source) => [source.slice(0, 40), source]))('%j', (_, source) => {
+    expect(dash(source)).toBe('');
+    expect(rifty(source)).toBe('');
+  });
+  it.each(invalid.map((source) => [source]))("%j: no syntax, in dash's words", (source) => {
+    const theirs = dash(source);
+    expect(theirs).toMatch(/Syntax error/u);
+    expect(rifty(source)).toBe(theirs);
+  });
 });

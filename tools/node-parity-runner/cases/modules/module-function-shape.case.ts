@@ -13,7 +13,6 @@ const ABSENT = [
   '_debug',
   '_findPath',
   'findPackageJSON',
-  'stripTypeScriptTypes',
   'SourceMap',
   'setSourceMapsSupport',
   '_readPackage',

@@ -39,14 +39,15 @@ natives are rare.)
 |---|---|---|
 | `opencode-ai` | Distributed as a native binary (`bin: opencode.exe`, `os`/`cpu`, platform-binary optional deps). | ❌ `ENATIVEUNSUPPORTED` — cannot run; no JS port. |
 | `better-sqlite3` | node-gyp native addon. | ❌ — use `sql.js` / `@sqlite.org/sqlite-wasm` via an `override` (D-005). |
-| `bcrypt` | Native addon. | ⚠️ ceiling: every `bcrypt` range installs `bcryptjs@3.0.3` at `node_modules/bcrypt` (the install says so; `package.json` keeps the `bcrypt` range npm saves). Your own `npm:` alias for `bcrypt` is not followed: `bcryptjs@3.0.3` goes to `node_modules/bcryptjs`, and `npm install bcrypt` then fails. `package-lock.json` records the substitute, also over npm's own lock, and real `npm ci` refuses that lock until a real `npm install` repairs it. `hash`/`compare` and their sync forms run, from ESM and CommonJS. `tests/browser-unit/npm-real-project.spec.ts` |
+| `bcrypt` | Native addon. | ⚠️ ceiling: every `bcrypt` range installs, with its native binding replaced by `bcryptjs@3.0.3` beside it (the install says so). Your own `npm:` alias for `bcrypt` is installed as written. `package-lock.json` has both, and real `npm ci` takes it. `hash`/`compare` and their sync forms run, from ESM and CommonJS. `tests/browser-unit/npm-real-project.spec.ts` |
 | `fsevents` | macOS-only native; always an `optionalDependency`. | ⏭️ skipped with warning (non-fatal). |
-| `@esbuild/<platform>` | esbuild's native platform binaries. | ⏭️ substituted: COI installs the requested upstream `esbuild-wasm` version and delegates its stock Node API/bin. Verified 0.21.5/0.25.12/0.28.2; other versions ⚠️ not verified. ❌ `esbuild-wasm` 0.14.28–0.15.14 does not start, in Node 24 either (`Cannot set property crypto`). No-COI uses upstream 0.28.0 through SW children; exact admission and the facade `esbuild.cli` gap remain. No preview1 alias. Vite 8 uses oxc/Rolldown. Load-time twin catalogue (`@riftydev/shadow-registry/twins`): ⚠️ `esbuild` `>=0.21.5 <0.29.0` redirects `lib/main.js` and `bin/esbuild` to same-version `esbuild-wasm` on unmodified npm/pnpm trees (`require.resolve('esbuild')` returns the twin path; kernel-backed sync API throws `NotImplementedError('worker_threads.Worker.transferList.MessagePort')`; out-of-range/absent/drifted twins throw `NotImplementedError('twin-catalogue.esbuild@<ver>.{range,missing-twin,entry-drift}')`). |
+| `prisma` / `@prisma/client` 6 | The CLI reads `process.binding('constants')` at load, which rifty lacks, then downloads a native `.node` engine from a host without CORS. | ❌ installs, but no `prisma` command and no query runs. Prisma 7 has no native query engine and installs as npm installs it; running it is untested. |
+| `@esbuild/<platform>` | esbuild's native platform binaries. | ⏭️ substituted: COI installs the requested upstream `esbuild-wasm` version and delegates its stock Node API/bin. Verified 0.21.5/0.25.12/0.28.2; other versions ⚠️ not verified. ❌ `esbuild-wasm` 0.14.28–0.15.14 does not start, in Node 24 either (`Cannot set property crypto`). No-COI uses upstream 0.28.0 through SW children; exact admission and the facade `esbuild.cli` gap remain. No preview1 alias. Vite 8 uses oxc/Rolldown. Load-time twin catalogue (`@riftydev/shadow-registry/twins`): ⚠️ `esbuild` `>=0.21.5 <0.29.0` redirects `lib/main.js` and `bin/esbuild` to same-version `esbuild-wasm` on unmodified npm/pnpm trees (`require.resolve('esbuild')` returns the twin path; the sync API runs as on Node, over a `worker_threads` Worker or, with `ESBUILD_WORKER_THREADS=0`, `execFileSync`; out-of-range/absent/drifted twins throw `NotImplementedError('twin-catalogue.esbuild@<ver>.{range,missing-twin,entry-drift}')`). |
 | `lightningcss-<platform>` | lightningcss's native bindings. | ⏭️ substituted by upstream `lightningcss-wasm` (COI: the requested version; no-COI: exact 1.32.0), see [lightningcss.md](./lightningcss.md). COI runs only twins in the internals shim's proven range `^1.32.0`; outside it `NotImplementedError('shadow-registry.lightningcss@<version>')`. A lock pinning an older lightningcss: `npm install lightningcss` re-resolves the declared range; a range that does not reach 1.32.0: `npm install lightningcss@^1.32.0`. Load-time twin catalogue (`@riftydev/shadow-registry/twins`): ⚠️ `lightningcss` `^1.23.0` redirects `node/index.js` → `wasm-node.cjs` and `node/index.mjs` → `wasm-node.mjs` on same-version `lightningcss-wasm` (`require.resolve('lightningcss')` returns the twin path; inherits upstream `projectRoot` CSS-module hash ceiling; out-of-range/absent/drifted twins throw `NotImplementedError('twin-catalogue.lightningcss@<ver>.{range,missing-twin,entry-drift}')`). |
 | `@rollup/rollup-<platform>` | rollup's optional native binaries. | ⏭️ skipped. ⚠️ ceiling: rifty-patched bytes, `rollup` 4 and 5 only (install-time shadow shim patches `rollup/dist/native.js` to `@rollup/wasm-node` of the same version, under an `npm:` alias in `package.json` too, ADR-0188). Two rollups side by side (`"r": "npm:rollup@5"` beside `"rollup": "^4"`) install, each with its own parser. `npm install rollup` with no version gives 5.x: 5.2.1 with `@rollup/plugin-{node-resolve,commonjs}` builds the same bytes as Node, COI and no-COI, rifty's npm and the original one (`tests/{browser-unit,no-coi}/rollup-5.spec.ts`). ✅ Rollup 1, 2 and 3 are plain JavaScript: they install and run as published (`tests/browser-unit/rollup-before-4.spec.ts`: rollup 2.80.0, Vite 4.5.14). Vite over them, COI only (no-COI refuses their esbuild); latest patch of every minor tried 2026-12-23: ✅ `vite build` works in 2.6, 2.7, 3.1, 3.2 and 4.0–4.5; ❌ 2.0–2.5 install but do not build (terser: `NotImplementedError('worker_threads.Worker.eval')`); ❌ 2.8, 2.9 and 3.0 install but do not build (`esbuild-wasm` 0.14.54, row above). A later major with native builds: `NotImplementedError('shadow-registry.rollup@<version>')`. Load-time twin catalogue (`@riftydev/shadow-registry/twins`): ⚠️ `rollup` `^4.2.0` and `^5.0.0` redirects only `dist/native.js` to same-version `@rollup/wasm-node/dist/native.js` on unmodified npm/pnpm trees (pure-JS rollup files load untouched from the original tree; `require.resolve('rollup/dist/native.js')` returns the twin path; `<=4.1.6` refused as `twin-catalogue.rollup@<ver>.range`). Vite 8 parses via `rolldown/parseAst`, not rollup — no rollup shim in a Vite 8 tree. |
 | `@rolldown/binding-<platform>` | Rolldown's native platform bindings. | ⏭️ skipped for native platforms; `@rolldown/binding-wasm32-wasi` installs automatically under `cpu=wasm32` (no load-time redirect/fallback hook needed) and runs through `node:wasi` + kernel-backed `worker_threads`. ⚠️ ceilings: requires `SharedArrayBuffer` (unavailable on no-COI, `backlog/npm-client/rolldown-wasm-shared-memory-ceiling`) and reserves 1 GiB initial shared linear memory per COI process (`initial: 16384` pages); also proven in the Vite 8.0.16 (`@emnapi/core@1.10.0` backport, `@napi-rs/wasm-runtime@1.1.6` override) and Vite 8.4.1 closures. |
 | `@parcel/watcher` | Native filesystem watcher addon; `@parcel/watcher-wasm@2.6.0`/`2.5.6` fail on real Node 24 (`napi-wasm` `env.table`) and `2.5.1` hits `fs.watch.encoding:'buffer'` + extra `"update"` event. | ❌ no working wasm twin; excluded from load-time twin catalogue (`backlog/runtime-js/parcel-watcher-wasm-ceiling`). |
-| `typescript` `>=7` | `bin/tsc` execs a native Go binary from the optional `@typescript/typescript-<os>-<arch>` (no wasm or JS build); `process.platform`/`arch` are `rifty`/`wasm32`. | ❌ Installs, but `npx tsc` exits 1 with TypeScript's own `Unable to resolve @typescript/typescript-rifty-wasm32. Either your platform is unsupported, …`. Use `typescript@6` (6.0.3 proven) or `@5`. No adaptation; kill condition: TypeScript ships a wasm or JS `tsc`. `tests/browser-unit/extensionless-esm-bin.spec.ts` |
+| `typescript` `>=7` | `bin/tsc` execs a native Go binary from `@typescript/typescript-<os>-<arch>`. | ⚠️ ceiling: `^7.1.2`. `tsc` runs Microsoft's own wasip1 build of the same version and commit, `@typescript/typescript-wasip1-wasm` (upstream: experimental, layout may change), fetched on first use (14 MB); see [TypeScript 7](#typescript-7). 7.0 and prereleases (`rc`, `next`) have no build or no stable one: `NotImplementedError('twin-catalogue.typescript@<ver>.range')`; use `typescript@^7.1.2`, `@6` or `@5`. |
 | `next` `>=16`, Turbopack | Turbopack exists only in the native `@next/swc-<platform>` bindings; Next has no wasm build of it and falls back to `@next/swc-wasm-nodejs`, which lacks it. | ❌ `next dev` (Turbopack by default) exits 1 with Next's own `Turbopack is not supported on this platform (rifty/wasm32) because native bindings are not available. … Use the --webpack flag instead.` Pass `--webpack`. On main `next dev --webpack` does not start either: `backlog/runtime-js/next-dev-webpack` |
 
 ## Load-time twin substitution ceiling (disk-readers)
@@ -74,6 +75,7 @@ for its read-only cache. Verified hits work offline with the same registry
 configuration. An ephemeral restart can lose a cache populated by a bin
 (`backlog/distribution/no-coi-bin-memory-restart`). A package outside those locks fails by name and version.
 Run `npm install` or start the program from the project directory.
+TypeScript's 14 MB wait for a program that is `tsc` itself.
 See `tests/no-coi/npm-twins.spec.ts`.
 
 ⚠️ Original npm in both browser hosts uses a rifty adaptation for esbuild
@@ -110,10 +112,12 @@ and pnpm links. Only redirected files resolve to twin paths. For example,
   Vite starter builds matched Node hashes. The optimizeDeps probes compared lengths and markers.
   Inlined wrappers can fail at execution. Keep native dependencies external
   to route loads through the hook. See `backlog/runtime-js/load-time-substitution-disk-readers-ceiling`.
-- ⚠️ pnpm 11.5.2's default `#!/bin/sh` launchers run in the COI Workbench (`pnpm run`, `pnpm exec`, the
-  `.bin` path, the bare name, `pnpm dlx`, `pnpx`), node options of the bin's `#!` line included.
-  pnpm 11.29.1's launchers are refused (`shell.script.parameter`). no-COI refuses them (`shell.script.host`); the
-  direct Node loader still refuses (`runtime-js.bin-launcher`, `backlog/shell/shell-script-support-surface`).
+- ⚠️ pnpm 11's default `#!/bin/sh` launchers run (`pnpm exec`, the `.bin` path, the bare name),
+  node options of the bin's `#!` line included; with 11.5.2 `pnpm run`, `pnpm dlx` and `pnpx` too.
+  11.29.1's `pnpm run` needs `trap` and `kill` in its own sh line (`shell.builtin`), its `pnpm dlx`
+  and `pnpx` start the bin with `NODE_OPTIONS=--import=…` (`node.option.--import`,
+  `backlog/runtime-js/node-cli-preload-import-flags`). The direct Node loader (local `npx`) still refuses the launchers
+  (`runtime-js.bin-launcher`, `backlog/shell/shell-script-support-surface`).
 - ❌ Vite 8.4.2 `build().then(...)` without await exited 0 with no files in
   the npm kernel Worker probe. Awaited builds matched Node on both layouts
   (`backlog/runtime-js/vite8-unawaited-build-exits`).
@@ -122,6 +126,35 @@ and pnpm links. Only redirected files resolve to twin paths. For example,
   Selecting `css.default || css` on the twin loses `.transform`.
 - ⚠️ esbuild's sync API was tested in kernel Workers. Same-realm execution
   can block in `Atomics.wait` before an asynchronous worker can respond.
+
+## TypeScript 7
+
+`tsc`, `tsc --noEmit`, `tsc -b` (project references, incremental) and npm scripts give native `tsc`'s
+output and exit codes, colours on a terminal included, with the built-in npm and the original one,
+with and without COI: `tests/browser-unit/typescript-7.spec.ts`,
+`tests/no-coi/no-coi-typescript-7.spec.ts`. `node_modules` and the lock keep the original package.
+Needs `registryOrigin`, as every load-time twin.
+
+- ⚠️ Speed is TypeScript 6's in rifty, not native's: `--noEmit` of the create-vite react-ts app 2–5 s
+  (native 0.4 s), of hono's 268 files 22–26 s (native 1–4 s, TypeScript 6 in rifty 20–26 s), one
+  thread; renderer peak about 1 GB, as TypeScript 6's (2026-12-23, loaded machine).
+- ❌ `tsc --watch`: `NotImplementedError('typescript.tsc.watch')`; the wasip1 build has no file watcher.
+  `-w` inside an `@file` ends in the Go runtime's own dump instead.
+- ❌ The API (`typescript/sync`, `typescript/async`) starts a server through `process.getBuiltinModule`
+  and the platform binary: TypeScript's own `Starting or connecting to a TypeScript API server
+  requires Node.js 20.16 or later`. Tools on the TypeScript 5/6 API keep needing `typescript@6`, as on Node.
+- ⚠️ `tsc --lsp --stdio` starts and answered a hover as native does; no gate covers it. Without COI a
+  child has no synchronous stdin ([wasi.md](./wasi.md)): the server sees its end and exits 0 unasked.
+- ❌ Without COI, `import('…/typescript/lib/tsc.js')` from inside another program is a loud
+  `missing-twin`: the build is fetched for a program that is `tsc` itself.
+- ❌ `contentMappers` (tsconfig): the mapper is a process tsc starts, and the wasip1 build starts none:
+  its own `pipe: Not implemented on wasip1`.
+- ⚠️ `--listFiles` names the standard library `bundled:///libs/lib.*.d.ts`, not a path in the
+  platform package; `--help` does not wrap to the terminal's width and `--init` shows no TS logo; `tsc -b --verbose` prints UTC times.
+- ❌ Without COI the `vite build` half of a create-vite project's `npm run build` fails, with any `tsc`:
+  Vite 8's rolldown needs `SharedArrayBuffer` and says `Cannot find native binding. npm has a bug
+  related to optional dependencies` (`backlog/npm-client/rolldown-wasm-shared-memory-ceiling`); the
+  built-in npm refuses the install over lightningcss ([lightningcss.md](./lightningcss.md)). `tsc` itself runs.
 
 ## Escape hatch
 

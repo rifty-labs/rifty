@@ -39,8 +39,8 @@ export interface SandboxSupportOptions {
   readonly probeBaseUrl: string | URL;
   /** Same policy as the existing owners; default preferred. */
   readonly persistence?: 'required' | 'preferred' | 'ephemeral';
-  /** Existing SDK toolchain default is rewrite; COI always needs QuickJS WASM. */
-  readonly nonCoiVmEngine?: 'rewrite' | 'quickjs';
+  /** SDK toolchain default `host`; COI needs WASM with either engine. */
+  readonly nonCoiVmEngine?: 'host' | 'quickjs';
   /** Require WASM for planned non-COI WASI/esbuild/SQLite workloads as well. */
   readonly wasm?: boolean;
   /** Per probe/cleanup phase, 1–60,000 ms; default 5,000. Suspended tabs can delay timers. */

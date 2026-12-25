@@ -19,11 +19,13 @@ import {
 import { signalBit } from '../src/process-signals.ts';
 import {
   type HostWorkerRequest,
+  KERNEL_LAST_WORKER_END_KEY,
   KERNEL_PROCESS_SPEC_KEY,
   KERNEL_SYNC_BINARY_CALL_KEY,
   KERNEL_SYNC_CALL_KEY,
   type KernelProcessSpec,
   type KernelSyncApi,
+  lastWorkerEnd,
   publishKernelProcessSpec,
   publishKernelSyncApi,
   readKernelProcessSpec,
@@ -123,7 +125,12 @@ beforeEach(() => {
 
 afterEach(() => {
   for (const end of [...threads.values()]) end?.();
-  for (const key of [KERNEL_PROCESS_SPEC_KEY, KERNEL_SYNC_CALL_KEY, KERNEL_SYNC_BINARY_CALL_KEY])
+  for (const key of [
+    KERNEL_PROCESS_SPEC_KEY,
+    KERNEL_SYNC_CALL_KEY,
+    KERNEL_SYNC_BINARY_CALL_KEY,
+    KERNEL_LAST_WORKER_END_KEY,
+  ])
     Reflect.deleteProperty(globalThis, key);
   clearWorkerFactoryForTests();
   clearKernelWorkerUrl();
@@ -188,6 +195,14 @@ describe('a hosted worker_threads Worker', () => {
     ring.writeRequest(new Uint8Array(1));
     getKernelDispatcher().pumpAttached();
     expect(ring.readRequest()).not.toBeNull();
+  });
+
+  it('terminate() is noted as the moment the host realm last ended a Worker (ADR-0548)', () => {
+    const { handle } = start();
+    expect(lastWorkerEnd()).toBeUndefined();
+    const before = performance.now();
+    handle.kill('SIGKILL');
+    expect(lastWorkerEnd()).toBeGreaterThanOrEqual(before);
   });
 
   it('terminate() that overtakes the request: the host starts no Worker', () => {
@@ -469,6 +484,70 @@ describe('a hosted child process', () => {
     expect(realm.terminated).toBe(1);
     expect(await closed).toEqual([null, 'SIGTERM']);
     expect(text).toBe('');
+  });
+
+  it("the terminal's signal: dead where it runs, with its threads, its Worker kept for a child that caught it", async () => {
+    const { handle, realm } = spawn();
+    const closed = new Promise((resolve) => handle.once('close', (...outcome) => resolve(outcome)));
+    guest.spawnWorkerThread(spec, { pid: program.pid, ppid: 1 });
+    const thread = workers.at(-1) as HostRealmWorker;
+    const server = root.spawnWorker('node', spec, handle.pid);
+    const serving = workers.at(-1) as HostRealmWorker;
+    await ask(serving, 'process.caught-signals', { mask: signalBit('SIGINT') });
+    const told = [realm, thread].map((of) => {
+      const frames: unknown[] = [];
+      (of.spec.hostControl as MessagePort).onmessage = ({ data }) => frames.push(data);
+      return frames;
+    });
+
+    expect(program.signalTree('SIGINT')).toBe(true);
+    // In the middle of a computation it reads the word; waiting for its loop, it gets the frame.
+    expect([realm, thread].map((of) => signalledBy(of.spec.outputState))).toEqual([
+      'SIGINT',
+      'SIGINT',
+    ]);
+    const dying = { kind: 'control:signal', signal: 'SIGINT', dying: true };
+    await vi.waitFor(() =>
+      expect(told).toEqual([[{ ...dying, pid: handle.pid }], [{ ...dying, pid: program.pid }]]),
+    );
+    // A supervisor's own `child.kill()` after the key.
+    expect(root.signal(handle.pid, 'SIGTERM')).toBe('ok');
+    expect([realm, thread, serving].map(({ terminated }) => terminated)).toEqual([0, 0, 0]);
+
+    server.kill('SIGKILL');
+    expect(await closed).toEqual([null, 'SIGINT']);
+    expect(realm.terminated).toBe(1);
+    await vi.waitFor(() => expect(program.signalCode).toBe('SIGINT'));
+  });
+
+  it('a signal that ends it leaves it in the call it waits in, its own child still ending', async () => {
+    const { handle, realm } = spawn();
+    const closed = new Promise((resolve) => handle.once('close', (...outcome) => resolve(outcome)));
+    const reserve = { ppid: handle.pid, command: 'node', cwd: '/workspace' };
+    await ask(realm, 'process.commit', { pid: await ask(realm, 'process.reserve', reserve) });
+    // `execSync('kill -HUP ' + process.pid)`: the command answers after the signal.
+    let answer: (() => void) | undefined;
+    getKernelDispatcher().register(
+      'test.command',
+      () =>
+        new Promise<null>((resolve) => {
+          answer = () => resolve(null);
+        }),
+    );
+    let resumed = false;
+    void ask(realm, 'test.command', null).then(
+      () => {
+        resumed = true;
+      },
+      () => {},
+    );
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    expect(root.signal(handle.pid, 'SIGHUP')).toBe('ok');
+    expect(realm.terminated).toBe(0);
+    answer?.();
+    expect(await closed).toEqual([null, 'SIGHUP']);
+    expect(realm.terminated).toBe(1);
+    expect(resumed).toBe(false);
   });
 
   it('its signal is noted before anything it started is ended', () => {

@@ -43,8 +43,6 @@ function loaded(): VmEngine {
 export const quickjsEngine: VmEngine = {
   name: 'quickjs',
   initContext: (context, codeGeneration) => loaded().initContext(context, codeGeneration),
-  runInContext: (code, context, filename) => loaded().runInContext(code, context, filename),
-  compile: (code, filename) => ({ code, filename }),
-  runCompiled: (script, context) => loaded().runCompiled(script, context),
+  run: (script, context) => loaded().run(script, context),
   disposeContext: (context) => loaded().disposeContext(context),
 };

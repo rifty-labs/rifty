@@ -4,7 +4,7 @@ import { importSettled, importStarted } from '../internal/pending-imports.ts';
 import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { hasURLScheme } from '../internal/url-scheme.ts';
 import { ModuleLoadError } from './errors.ts';
-import { assertDefaultExport, collectLinkedJobs } from './esm-job-linker.ts';
+import { collectLinkedJobs } from './esm-job-linker.ts';
 import {
   currentJob,
   failEvaluation,
@@ -21,16 +21,17 @@ import {
 } from './esm-job-state.ts';
 import {
   AMBIGUOUS_EXPORT,
-  ESM_STACK_LINE_OFFSET,
+  type EsmEvaluationIterator,
   type EsmFactory,
   type EsmJob,
   type EsmLoaderDeps,
   type PreparedEsm,
 } from './esm-job-types.ts';
 import { routeConstructor } from './function-import-routing.ts';
+import { dynamicImportAttributes } from './import-attributes.ts';
 import { metaResolveRequest } from './import-meta-resolve-parent.ts';
 import { guestFunction } from './realm-function.ts';
-import { withStackRemapping } from './source-maps.ts';
+import { moduleKey } from './resolved-module-read.ts';
 
 /** One synchronous evaluation DFS: Tarjan indices that close cycles ([[CycleRoot]]). */
 interface EvaluationDfs {
@@ -69,7 +70,7 @@ export function evaluateAsyncJob(
     const suspendedDependencies: Promise<void>[] = [];
     for (const dependency of prepared.dependencies) {
       if (dependency.resolved.kind === 'esm') {
-        const record = deps.registry.get(dependency.resolved.id);
+        const record = deps.registry.get(moduleKey(dependency.resolved));
         const child = record ? currentJob(record, deps) : undefined;
         if (!child) throw new Error(`Linked ESM job disappeared: ${dependency.resolved.id}`);
         if (child.phase === 'evaluating' && stack.has(child)) {
@@ -107,7 +108,6 @@ export function evaluateAsyncJob(
         const namespace = withActiveEvaluation(job, () =>
           deps.loadSyncForImport(dependency.resolved),
         );
-        assertDefaultExport(job, dependency, namespace);
         publishImportNamespace(job, dependency.specifier, namespace);
       }
     }
@@ -209,7 +209,7 @@ export function evaluateSyncJob(
     for (const dependency of prepared.dependencies) {
       let namespace: Record<string, unknown>;
       if (dependency.resolved.kind === 'esm') {
-        const record = deps.registry.get(dependency.resolved.id);
+        const record = deps.registry.get(moduleKey(dependency.resolved));
         const child = record ? currentJob(record, deps) : undefined;
         if (!child) throw new Error(`Linked ESM job disappeared: ${dependency.resolved.id}`);
         if (stack.has(child)) {
@@ -228,7 +228,6 @@ export function evaluateSyncJob(
           throw requireCycleError(dependency.resolved.id);
         }
         namespace = withActiveEvaluation(job, () => deps.loadSyncForImport(dependency.resolved));
-        assertDefaultExport(job, dependency, namespace);
       }
       publishImportNamespace(job, dependency.specifier, namespace);
     }
@@ -250,7 +249,7 @@ function primeImportNamespaces(job: EsmJob, deps: EsmLoaderDeps): void {
   for (const dependency of job.prepared?.dependencies ?? []) {
     if (namespaces.has(dependency.specifier)) continue;
     if (dependency.resolved.kind === 'esm') {
-      const record = deps.registry.get(dependency.resolved.id);
+      const record = deps.registry.get(moduleKey(dependency.resolved));
       if (record) namespaces.set(dependency.specifier, record.exports);
       continue;
     }
@@ -322,21 +321,30 @@ function factoryArguments(
     return namespace;
   };
   // ADR-0594: pending until it settles (it holds the loop only where rifty keeps main's outcome).
-  const dynamicImport = async (specifier: unknown): Promise<Record<string, unknown>> => {
+  const dynamicImport = async (
+    specifier: unknown,
+    options?: unknown,
+  ): Promise<Record<string, unknown>> => {
     importStarted();
     try {
-      const dependency = deps.resolve(toDynamicImportSpecifier(specifier), resolved.id, true);
+      const name = toDynamicImportSpecifier(specifier);
+      const attributes = dynamicImportAttributes(options);
+      const dependency = deps.resolve(name, resolved.id, true, resolved, attributes);
       return (await deps.loadAsyncResolved(dependency)).namespace;
     } finally {
       importSettled();
     }
   };
-  const assetPath = (specifier: string): string => deps.resolve(specifier, resolved.id, true).id;
+  // Where a file is, never what it holds: no types are stripped.
+  const locate = (specifier: string, fromFile: string) =>
+    deps.resolver.resolve(specifier, { fromFile, esm: true });
+  const assetPath = (specifier: string): string => locate(specifier, resolved.id).id;
   const metaResolve = (specifier: string, ...parent: unknown[]): string => {
+    if (deps.hooks?.active) return deps.hooks.resolveUrl(`${specifier}`, resolved, parent[0]);
     if (hasURLScheme(specifier, 'node')) return specifier;
     const request = metaResolveRequest(specifier, parent, resolved.id);
     if ('href' in request) return request.href;
-    const dependency = deps.resolve(request.specifier, request.from, true);
+    const dependency = locate(request.specifier, request.from);
     return dependency.kind === 'builtin'
       ? dependency.id
       : fileURLFromResolvedPath(dependency.id).href;
@@ -350,7 +358,7 @@ function factoryArguments(
     resolved.url ?? fileURLFromResolvedPath(resolved.id).href,
     dirname(resolved.id),
     resolved.id,
-    deps.isNodeMain?.(resolved.id) === true,
+    deps.isNodeMain?.(moduleKey(resolved)) === true,
     assetPath,
     metaResolve,
     routeConstructor(HostFunction, 'function', dynamicImport, resolved.id, guestFunction),
@@ -431,68 +439,26 @@ function invokeAsyncFactory(
   deps: EsmLoaderDeps,
   importNamespaces: ReadonlyMap<string, Record<string, unknown>>,
 ): void | Promise<void> {
-  const directFactory = prepared.directFactory;
-  if (directFactory) {
-    job.generatorStepActive = true;
-    return withStackRemapping(
-      deps.sourceMaps,
-      prepared.resolved.id,
-      ESM_STACK_LINE_OFFSET,
-      async () => {
-        await directFactory(...factoryArguments(job, prepared, deps, importNamespaces));
-      },
-    ).finally(() => {
-      job.generatorStepActive = false;
-    });
-  }
+  const { directFactory } = prepared;
   const iterator = job.evaluationIterator;
-  if (!iterator) throw new Error(`Missing async ESM iterator: ${prepared.resolved.id}`);
+  if (!directFactory && !iterator)
+    throw new Error(`Missing async ESM iterator: ${prepared.resolved.id}`);
   job.generatorStepActive = true;
-  if (prepared.transformed.hasTopLevelAwait) {
-    return withStackRemapping(
-      deps.sourceMaps,
-      prepared.resolved.id,
-      ESM_STACK_LINE_OFFSET,
-      async () => {
-        const result = await iterator.next();
-        if (!result.done) throw new Error(`Unexpected extra ESM yield: ${prepared.resolved.id}`);
-      },
-    ).finally(() => {
+  if (directFactory || prepared.transformed.hasTopLevelAwait) {
+    const run = async () => {
+      if (directFactory) {
+        await directFactory(...factoryArguments(job, prepared, deps, importNamespaces));
+        return;
+      }
+      const result = await (iterator as EsmEvaluationIterator).next();
+      if (!result.done) throw new Error(`Unexpected extra ESM yield: ${prepared.resolved.id}`);
+    };
+    return run().finally(() => {
       job.generatorStepActive = false;
     });
   }
-  let threw = false;
-  let thrown: unknown;
   try {
-    const remapping = withStackRemapping(
-      deps.sourceMaps,
-      prepared.resolved.id,
-      ESM_STACK_LINE_OFFSET,
-      async () => {
-        try {
-          const result = withActiveEvaluation(job, () => iterator.next());
-          if (result instanceof Promise) {
-            throw new Error(`Unexpected async ESM iterator: ${prepared.resolved.id}`);
-          }
-          if (!result.done) throw new Error(`Unexpected extra ESM yield: ${prepared.resolved.id}`);
-        } catch (error) {
-          threw = true;
-          thrown = error;
-          throw error;
-        }
-      },
-    );
-    void remapping.catch(() => undefined);
-    if (threw) {
-      if (thrown instanceof Error && thrown.stack && deps.sourceMaps?.has(prepared.resolved.id)) {
-        thrown.stack = deps.sourceMaps.remapStack(
-          thrown.stack,
-          prepared.resolved.id,
-          ESM_STACK_LINE_OFFSET,
-        );
-      }
-      throw thrown;
-    }
+    invokeSyncFactory(job, prepared);
   } finally {
     job.generatorStepActive = false;
   }

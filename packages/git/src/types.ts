@@ -111,14 +111,52 @@ export interface PullArgs {
   cwd?: string;
 }
 
-/** Args for `push()` — `url`/`remote` optional (config fallback). */
-export interface PushArgs {
-  url?: string;
+/** What `git push` is told; the configuration says the rest. */
+export interface PushChoice {
+  /** A remote's name, or an address. */
+  repository?: string;
+  /** `[+][<src>][:<dst>]`, as typed. */
+  specs?: readonly string[];
+  /** Every tag is sent; alone it is all there is to send. */
+  tags?: boolean;
+}
+
+/** Where a push goes and what it sends there. */
+export interface PushTarget {
+  url: string;
+  /** The remote `url` is configured for: its tracking refs follow. */
   remote?: string;
-  ref?: string;
-  remoteRef?: string;
+  specs: readonly string[];
+  tags?: boolean;
+  /** The branch is to follow what it is sent to (`push.autoSetupRemote`). */
+  setUpstream?: boolean;
+}
+
+/** Args for `push()`: a target, of `pushTarget()` or named in full. */
+export interface PushArgs extends PushTarget {
   force?: boolean;
-  delete?: boolean;
+  /** Ask the remote, send nothing. */
+  dryRun?: boolean;
+  onMessage?: (line: string) => void;
+}
+
+/** What became of one ref. */
+export interface PushedRef {
+  dst: string;
+  /** The ref sent, or the revision as typed; none for a deletion. */
+  src?: string;
+  oid?: string;
+  /** What the remote had. */
+  old?: string;
+  status:
+    | 'up-to-date'
+    | 'new'
+    | 'fast-forward'
+    | 'forced'
+    | 'deleted'
+    | 'rejected'
+    | 'remote rejected';
+  reason?: string;
 }
 
 /** Discriminated input for {@link Git.checkout}. `restore.source` undefined = from INDEX. */
@@ -135,8 +173,20 @@ export type CheckoutInput =
       /** Absolute directory of the caller: it stays when the switch empties it. */
       cwd?: string;
     }
-  | { op: 'restore'; pathspecs: string[]; source?: string; removeMissing?: false }
-  | { op: 'restore'; pathspecs: string[]; source: 'HEAD'; removeMissing: true };
+  | {
+      /** From the index, or from `source`, a commit or `EMPTY_TREE`: the index then takes its entries too. */
+      op: 'restore';
+      pathspecs: string[];
+      source?: string;
+      /** The index stays as it is. */
+      worktreeOnly?: boolean;
+      /** Tracked files that `source` does not have go. */
+      removeMissing?: boolean;
+      /** Refuse with `InTheWayError`, ignored files too, where git would delete them to make room. */
+      keepUntracked?: boolean;
+      /** Absolute directory of the caller: it stays when the restore empties it. */
+      cwd?: string;
+    };
 
 /** Structured result of {@link Git.checkout} — the shell renders byte-exact git text from this. */
 export type CheckoutResult =
@@ -199,6 +249,8 @@ export type ResetMode = 'soft' | 'mixed' | 'hard';
 export interface ResetInput {
   target: string;
   mode: ResetMode;
+  /** Absolute directory of the caller: `hard` keeps it when it empties. */
+  cwd?: string;
 }
 
 /** Object data returned by `show()`-style reads. */
@@ -255,7 +307,7 @@ export interface MergeSummary {
 
 export interface CherryPickInput {
   oid: string;
-  committer?: GitIdentity;
+  committer: GitIdentity;
   cwd?: string;
 }
 
@@ -267,7 +319,10 @@ export interface StashEntry {
 }
 
 export type BranchInput =
-  | { op: 'create'; name: string; start?: string; force?: boolean }
+  /** `track`: follow the start point, or refuse one that is no branch. */
+  | { op: 'create'; name: string; start?: string; force?: boolean; track?: boolean }
+  /** `name` is the current branch unless named. */
+  | { op: 'follow'; name?: string; upstream: string }
   /** `from` is the current branch unless named. */
   | { op: 'rename'; from?: string; to: string; force?: boolean }
   /** `remote`: remote-tracking branches, by `<remote>/<name>`. */
@@ -283,19 +338,46 @@ export interface BranchDeletion {
 }
 
 export interface BranchResult {
-  /** What a new branch follows, as `<remote>/<name>`. */
+  /** The branch, where one was made or was set to follow another. */
+  name?: string;
+  /** What it follows now, as `<remote>/<name>`. */
   upstream?: string;
+  /** It was to follow itself: git leaves it as it is. */
+  ownUpstream?: boolean;
   /** One for each name, in their order. */
   deletions?: BranchDeletion[];
+}
+
+export interface BranchQuery {
+  local: boolean;
+  remote: boolean;
+  /** Compare each with its upstream. */
+  verbose?: boolean;
+  /** With the ref each follows. */
+  follows?: boolean;
+  /** Only branches that have one of these commits. */
+  contains?: readonly string[];
 }
 
 export interface BranchEntry {
   kind: 'detached' | 'local' | 'remote';
   name: string;
+  /** `refs/…`, and the shortest name git has for it; both `name` for a detached HEAD. */
+  ref: string;
+  short: string;
   oid: string;
   current: boolean;
   /** The ref a symbolic one names. */
   target?: string;
   subject?: string;
-  upstream?: { name: string; gone: boolean; ahead: number; behind: number };
+  /** The ref it follows, also one that is gone. */
+  follows?: string;
+  upstream?: BranchUpstream;
+}
+
+export interface BranchUpstream {
+  name: string;
+  gone: boolean;
+  ahead: number;
+  behind: number;
 }

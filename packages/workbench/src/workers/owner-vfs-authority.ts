@@ -1,6 +1,13 @@
 import { NotImplementedError } from '@riftydev/io';
-import type { FlushOptions, FsStat, FsSync, PersistFailureReport } from '@riftydev/vfs';
-import { VfsError, dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
+import type { FlushOptions, FsStat, FsSync, OpenFile, PersistFailureReport } from '@riftydev/vfs';
+import {
+  VfsError,
+  dirname,
+  isAbsolute,
+  joinPath,
+  layeredFile,
+  normalizePath,
+} from '@riftydev/vfs/internal';
 import type { InstallStampClaimIo } from '../glue/install-stamp-authority.ts';
 import { installStampPath, installTreeDir } from '../glue/install-stamp.ts';
 import {
@@ -19,15 +26,17 @@ import {
   VfsCommitAppliedError,
   VfsCommitProtocolError,
   VfsVersionConflictError,
+  cloneHostCommitRequest,
   equalHostCommitAcks,
   equalHostCommitRequests,
 } from '../glue/owner-vfs-protocol.ts';
-import { type VfsEntryKind, entryKind, lstatOrNull } from '../glue/vfs-entries.ts';
+import { type VfsEntryKind, descendantOf, entryKind, lstatOrNull } from '../glue/vfs-entries.ts';
 import {
   InstallClaimGuard,
   applyCopyEntry,
   reservedInstallClaimError,
 } from './install-claim-guard.ts';
+import { createOwnerEpoch } from './owner-epoch.ts';
 import {
   type OwnerVfsAppliedJournal,
   type OwnerVfsAppliedMutation,
@@ -76,6 +85,8 @@ export interface OwnerVfsAuthority extends FsSync {
   /** `options.onProgress` (ADR-0359) forwards to the drain owner when the
    * backend supports it; the memory backend simply never emits. */
   flush(options?: FlushOptions): Promise<PersistFailureReport | undefined>;
+  /** Until the returned call writes are saved only for a flush or a fence. */
+  holdSaving(): () => void;
   /** ADR-0358 stamp full fence — delegates to the sync mirror when it has one. */
   fence?(): Promise<void>;
 }
@@ -94,6 +105,7 @@ interface OwnerVfsCompositionCapabilities {
 interface FlushableFsSync extends FsSync {
   flush?: (options?: FlushOptions) => Promise<PersistFailureReport | undefined>;
   fence?: () => Promise<void>;
+  holdSaving?: () => () => void;
 }
 
 function normalizeOwnerPath(path: string): string {
@@ -103,30 +115,8 @@ function normalizeOwnerPath(path: string): string {
   return normalizePath(path);
 }
 
-function createOwnerEpoch(): OwnerEpoch {
-  if (typeof globalThis.crypto?.randomUUID === 'function') {
-    return globalThis.crypto.randomUUID();
-  }
-  if (typeof globalThis.crypto?.getRandomValues === 'function') {
-    const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
-    return [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
-  }
-  throw new Error('owner VFS authority requires cryptographic randomness for its epoch');
-}
-
-function cloneHostCommitRequest(request: HostCommitRequest): HostCommitRequest {
-  return request.kind === 'write'
-    ? { ...request, data: new Uint8Array(request.data) }
-    : { ...request };
-}
-
-function pathDepth(path: string): number {
-  return path === '/' ? 0 : path.split('/').length - 1;
-}
-
-function descendantOf(path: string, root: string): boolean {
-  return root === '/' ? path !== '/' : path.startsWith(`${root}/`);
-}
+const pathDepth = (path: string): number => (path === '/' ? 0 : path.split('/').length - 1);
+const deepestFirst = (left: string, right: string) => pathDepth(right) - pathDepth(left);
 
 export function createOwnerVfsAuthority(
   fs: FsSync,
@@ -171,7 +161,7 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
     if (this.ownerEpoch.length === 0) throw new Error('owner VFS epoch must be non-empty');
     this.#appliedJournal = createOwnerVfsAppliedJournal(this.ownerEpoch);
     this.#initialRoots = [...new Set((options.initialRoots ?? ['/']).map(normalizeOwnerPath))].sort(
-      (left, right) => pathDepth(right) - pathDepth(left),
+      deepestFirst,
     );
     if (!this.#initialRoots.includes('/'))
       throw new Error('owner VFS initial roots must include /');
@@ -197,6 +187,19 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
 
   get treeRevision(): TreeRevision {
     return this.#treeRevision;
+  }
+
+  /** A change by handle is the mutation of the path the file has at that moment. */
+  openFileSync(path: string): OpenFile {
+    return layeredFile(this.#fs.openFileSync(path), {
+      change: (at, kind, run) => {
+        this.#claimGuard.assertWrites([at]);
+        this.#assertRevisionAvailable();
+        const done = run();
+        this.#recordMutation([at], [], [], [], kind === 'write' ? [at] : []);
+        return done;
+      },
+    });
   }
 
   existsSync(path: string): boolean {
@@ -226,6 +229,10 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
   async flush(options?: FlushOptions): Promise<PersistFailureReport | undefined> {
     const flush = (this.#fs as FlushableFsSync).flush;
     return typeof flush === 'function' ? await flush.call(this.#fs, options) : undefined;
+  }
+
+  holdSaving(): () => void {
+    return (this.#fs as FlushableFsSync).holdSaving?.() ?? (() => {});
   }
 
   async fence(): Promise<void> {
@@ -663,7 +670,7 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
         paths.add(path);
       }
     }
-    for (const path of [...paths].sort((left, right) => pathDepth(right) - pathDepth(left))) {
+    for (const path of [...paths].sort(deepestFirst)) {
       if (assigned.has(path)) continue;
       const stat = lstatOrNull(this.#fs, path);
       if (stat === null) {

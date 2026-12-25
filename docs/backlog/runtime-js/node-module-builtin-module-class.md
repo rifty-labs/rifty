@@ -57,7 +57,7 @@ Node v24.16.0 readings (PR #954 probes, `runCase`/plain `node`, 2026-12-20) — 
    (`{enabled:false,nodeModules:false,generatedCode:false}`, frozen, null prototype),
    `findSourceMap` (`undefined`), `prototype.load` (`this.filename ??=`, `this.paths ??=`, asserts
    `!this.loaded`); also `setSourceMapsSupport`, `_debug`, `_findPath`, `_pathCache`,
-   `_readPackage`, `_stat`, `findPackageJSON`, `stripTypeScriptTypes`, `SourceMap`.
+   `_readPackage`, `_stat`, `findPackageJSON`, `SourceMap`.
 8. Node's `_load` resolve cache (`parent.path` + request) skips a repeat patched
    `_resolveFilename`, and answers it with the first module even when another parent of the same
    directory has other `paths` (`m.paths` = `app/node_modules`, then `other/node_modules`: `app`,

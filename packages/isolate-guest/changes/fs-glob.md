@@ -1,1 +1,0 @@
-- The guest bundle holds Node v24.16.0's glob and minimatch: `fs.glob`, `fs.globSync`, `fs.promises.glob`, `path.matchesGlob`.

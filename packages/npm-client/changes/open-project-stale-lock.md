@@ -1,3 +1,0 @@
-- `InstallOptions.beforeLink`: called once when every package is resolved, fetched and checked, right before the first tree write. A host that replaces `node_modules` clears it there, so an install that cannot complete keeps the old tree (ADR-0635).
-- `InstallOptions.replacesTree`: `beforeLink` clears `node_modules`, so a command several packages claim goes where a clean install puts it.
-- A substitute's companion that cannot be downloaded fails the install before its first tree write, and says so instead of blaming package-lock.json.

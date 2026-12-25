@@ -1,1 +1,0 @@
-- A thread's `fs.write` / `fs.writeSync` to fd 1 and 2, and a `node:wasi` guest's in a thread, write the process's output directly, as in Node. Before, they went through the main thread's event loop: the last lines of a pino or pino-pretty transport were lost when the program just ended, and `new Worker(file, { stderr: true })` captured them.

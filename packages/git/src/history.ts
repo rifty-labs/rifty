@@ -2,7 +2,7 @@ import git, { type CommitObject } from 'isomorphic-git';
 import { FileSystem } from 'isomorphic-git/models';
 import { isGitNotFound } from './errors.ts';
 import type { GitFs } from './fs-adapter.ts';
-import { shallowOf } from './left-behind.ts';
+import { shallowCommits } from './shallow.ts';
 
 export interface HistoryEntry {
   readonly oid: string;
@@ -27,7 +27,7 @@ export async function history(
   // Wrapped once: isomorphic-git would do it for every object.
   const fs = new FileSystem(repo.fs) as unknown as GitFs;
   const at = { fs, dir: repo.dir, cache: {} };
-  const shallow = new Set((await shallowOf(repo)).split('\n'));
+  const shallow = await shallowCommits(repo);
 
   const commits = new Map<string, CommitObject>();
   const read = async (oid: string): Promise<CommitObject> => {

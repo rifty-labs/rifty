@@ -1,4 +1,4 @@
-import { openHostBroadcastChannel } from '@riftydev/io';
+import { leavePort, openHostBroadcastChannel } from '@riftydev/io';
 /**
  * Cross-realm bind-claim for `listen(port)` (ADR-0186).
  *
@@ -20,6 +20,7 @@ import { openHostBroadcastChannel } from '@riftydev/io';
  * bump (the `claim`/`claim-deny` frames are additive — ADR-0031).
  */
 
+import type { PortHandler } from '../port-registrations.ts';
 import { channelNameFor } from '../ws/channel.ts';
 import {
   PREVIEW_PORT_FRAME_VERSION,
@@ -74,12 +75,38 @@ function startOwnerAnswerer(port: number, channel: BroadcastChannel): void {
 
 const claiming = new Map<
   number,
-  { readonly won: Promise<boolean>; readonly abandon: () => void }
+  {
+    readonly won: Promise<boolean>;
+    readonly abandon: () => void;
+    readonly drop: () => void;
+    readonly onDrop: Set<() => void>;
+    asked: boolean;
+    readonly handler: unknown;
+  }
 >();
 
 /** This realm has an open claim on `port`: another `listen` of it here is refused, as in Node. */
 export function isPortClaimed(port: number): boolean {
   return claiming.has(port);
+}
+
+/** Handlers of the ports being bound, those they get when the claim is won. */
+export function claimedHandlers(): readonly unknown[] {
+  return [...claiming.values()].map(({ handler }) => handler);
+}
+
+/**
+ * The program ended: its claims (none of `before`'s) go, and nothing of it hears of them. `true`: a
+ * request waited for one, and still does.
+ */
+export function dropClaims(before: ReadonlySet<unknown>): boolean {
+  let asked = false;
+  for (const claim of claiming.values()) {
+    if (before.has(claim.handler)) continue;
+    asked ||= claim.asked;
+    claim.drop();
+  }
+  return asked;
 }
 
 /** The server was closed before its claim settled: the port is free at once. */
@@ -89,10 +116,16 @@ export function abandonClaim(port: number): void {
 
 /**
  * Node binds inside `listen()`: a request made right after it finds the server. Here it waits
- * for this realm's open claim. `false`: none is open, or it was lost.
+ * for this realm's open claim. `false`: none is open, or it was lost. A dropped one never settles:
+ * `onDrop` is called instead. A request gives none: it is one left open (`dropClaims`).
  */
-export async function claimWon(port: number): Promise<boolean> {
-  return (await claiming.get(port)?.won) ?? false;
+export async function claimWon(port: number, onDrop?: () => void): Promise<boolean> {
+  const claim = claiming.get(port);
+  if (claim) {
+    if (onDrop) claim.onDrop.add(onDrop);
+    else claim.asked = true;
+  }
+  return (await claim?.won) ?? false;
 }
 
 /**
@@ -103,22 +136,27 @@ export async function claimWon(port: number): Promise<boolean> {
  */
 export function claimPort(
   port: number,
-  opts: { readonly windowMs?: number } = {},
+  opts: { readonly windowMs?: number; readonly handler?: PortHandler } = {},
 ): Promise<boolean> {
   const windowMs = opts.windowMs ?? defaultClaimWindowMs;
   const channel = openHostBroadcastChannel(channelNameFor(previewPortChannelUrl(port)));
   const myId = nextClaimId();
 
   let abandon!: () => void;
+  let drop!: () => void;
+  const onDrop = new Set<() => void>();
   const won = new Promise<boolean>((resolve) => {
     let settled = false;
 
-    const finish = (won: boolean): void => {
-      if (settled) return;
+    const stop = (): void => {
       settled = true;
       claiming.delete(port);
       clearTimeout(timer);
       channel.removeEventListener('message', onMessage as EventListener);
+    };
+    const finish = (won: boolean): void => {
+      if (settled) return;
+      stop();
       if (won)
         startOwnerAnswerer(port, channel); // keep the channel to answer future claims
       else channel.close();
@@ -136,6 +174,11 @@ export function claimPort(
     };
 
     abandon = () => finish(false);
+    drop = () => {
+      stop();
+      channel.close();
+      for (const dropped of onDrop) dropped();
+    };
     channel.addEventListener('message', onMessage as EventListener);
     const timer = setTimeout(() => finish(true), windowMs);
     channel.postMessage({
@@ -145,7 +188,7 @@ export function claimPort(
       id: myId,
     } satisfies PreviewPortFrame);
   });
-  claiming.set(port, { won, abandon });
+  claiming.set(port, { won, abandon, drop, onDrop, asked: false, handler: opts.handler });
   return won;
 }
 
@@ -156,6 +199,7 @@ export function claimPort(
  * this realm never owned (e.g. a server that lost its claim).
  */
 export function releasePort(port: number): void {
+  leavePort(port);
   const channel = owned.get(port);
   if (!channel) return;
   owned.delete(port);

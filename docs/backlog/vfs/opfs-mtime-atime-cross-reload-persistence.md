@@ -11,7 +11,7 @@ code: [packages/vfs/src/opfs-sync.ts, packages/vfs/src/opfs.ts]
 
 ## Context
 
-OPFS exposes no native mtime mutation, so utimes lives in per-surface `times` Maps. OpfsFsSync.statSync defaults mtime to the time of opening and reads only the side-table; init() rehydrates the path index + content cache but never the `times` map. OpfsVfs keeps a second, independent side-table, so the two surfaces' mtimes diverge unless callers route both through one node:fs path. ADR-0029 explicitly flagged persisting in an OPFS metadata file as a follow-up; no existing vfs backlog item covers timestamp durability (opfs-persistence=content round-trip, opfs-lazy-content-preload=content memory, fs-sync-fd-api=fd API + content fsync). runtime-wasi/filestat-set-times is a distinct WASI-syscall-wiring concern.
+OPFS exposes no native mtime mutation, so utimes lives in per-surface `times` Maps. OpfsFsSync.statSync defaults mtime to the time of opening and reads only the side-table; init() rehydrates the path index + content cache but never the `times` map. OpfsVfs keeps a second, independent side-table, so the two surfaces' mtimes diverge unless callers route both through one node:fs path. ADR-0029 explicitly flagged persisting in an OPFS metadata file as a follow-up; no existing vfs backlog item covers timestamp durability (opfs-persistence=content round-trip, opfs-lazy-content-preload=content memory). runtime-wasi/filestat-set-times is a distinct WASI-syscall-wiring concern.
 
 ## Options or Next
 

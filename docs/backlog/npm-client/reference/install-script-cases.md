@@ -70,6 +70,9 @@ the number of files written.
 | `root prepare: husky install@8, .git` | prepare | 0 | 1 | ❌ | same |
 | `root postinstall: patch-package` | postinstall | 0, 1 file | 0, 1 file | ✅ |  |
 
+The husky rows are from before the synchronous launch (ADR-0595 §6): husky 9.1.7 with `.git` answers as Node with
+COI since 2026-12-24.
+
 Not covered: order across packages, `INIT_CWD`, `npm_*`, removal of a failed
 optional package. `npm run` by hand sets less than `npm install` does.
 
@@ -85,7 +88,7 @@ Same date, npm 11.21.3 from the npm image in the Workbench terminal (COI):
 | root `postinstall: patch-package` | 0 | 0 | same output, `ms` patched identically |
 | root `prepare: husky`, husky@9 | 0 | 1 | `spawnSync('git')`, as above |
 | `prisma@6` + `@prisma/client@6` | 0 | 0 | at `f10d1a644`: installs, but without the generated client (`prisma` stops on `process.binding`) and without the native engines (CORS) |
-| `bufferutil@4` | 0 | 1 | native. npm puts its own `node-gyp` wrapper in PATH, an sh script that calls `node`: `shell.script.external-command`, a wall of the shell, #1064 and what follows it |
+| `bufferutil@4` | 0 | 1 | native. npm puts its own `node-gyp` wrapper in PATH, an sh script that calls `node`: ran into the shell's old sh-file limit, lifted since (ADR-0618, 2026-12-24) |
 
 A failed script ends as in npm: `npm error code 1`, `path`, `command failed`,
 the tree rolled back.

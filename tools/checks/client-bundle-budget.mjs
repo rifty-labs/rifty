@@ -38,6 +38,28 @@
  * generic and 35.8 off toolchain. Packed run in CI @7da29f8af: generic 1454503/465227,
  * toolchain start set 214273/72135, start set + runner 1604521/527157. Caps unchanged, the manager's
  * decision: PRs in work take most of the room; they go down in a PR of their own after those.
+ * 2026-12-25, toolchain start set + runner gzip only: 569000 → 576000 (the manager's decision). Cause:
+ * #1065, Node's own http message classes; CI packed probe 51689867421 @c0a286a0a 570318, main 562910.
+ * 2026-12-25, start set + runner gzip only: 569000 → 584000. Cause: PRs in work together, no leak —
+ * main 562910, #1540 `module.registerHooks()` +5.6 KB (568499 at 07a98ce90, CI probe 51694448480),
+ * #1065 +7.4 KB, #1090 +1.9 KB ≈ 577.8 KB, about 1 % left.
+ * 2026-12-25, start set + runner gzip only: 584000 → 592000 (the manager's decision). Cause: PRs in work
+ * together, no leak. CI packed runs: #1540 580581 (queue 51718740400); #1049, TypeScript 7 and WASI
+ * `poll_oneoff`, +2445 (576689, probe 51718721737; main 574244, queue 51710864100); #1400 +1693 (576107,
+ * probe 51719702900; main 574414, queue 51714434261); #1377 +426 (574433, probe 51711113880; main 574007,
+ * queue 51706993423); #1475 +436 (564286, probe 51706616031; main 563850, queue 51701380092). Their sum,
+ * not a run: 585581.
+ * 2026-12-25, start set + runner gzip only: 592000 → 600000 (the manager's decision). Cause: PRs in work
+ * together, no leak. CI packed runs: #1477, `sh` files run the language of a `sh -c` line, +2846 (589271,
+ * queue 51755197607; main 586425, queue 51750578548); #1485, `receiveMessageOnPort` and Node's listeners of
+ * a `MessagePort`, +3654 (590081, probe 51756523961; main 586427, queue 51745008075). Their sum, not a run:
+ * 592925. #1485's part cannot come later: a program calls it synchronously, a chunk arrives by a promise.
+ * 2026-12-25, start set + runner gzip only: 600000 → 603000 (the manager's decision). Cause: PRs in work
+ * together, no leak. Packed runs: main with #1535 596632 (queue 51797359838); #1223, open files outlive a
+ * rename or unlink, +2212 (583215, probe 51732244101; main 581003, queue 51725481564); #1029, guest `fetch`
+ * and `http.request` to the project's servers, +3431 (599723, local run at 5829545229; main 596292, queue
+ * 51791678980). Their sum, not a run: 602275. undici's fetch algorithm, 10 KB, is not in it: the first such
+ * request loads it.
  * Raw reports/requests: docs/backlog/toolchain-build/reference/client-bundle-budget-evidence.json.
  */
 export const CLIENT_BUNDLE_BUDGETS = {
@@ -49,7 +71,7 @@ export const CLIENT_BUNDLE_BUDGETS = {
 
 /** Start set + what runs a program, both fetched at every boot (ADR-0620). */
 export const CLIENT_BUNDLE_BOOT_BUDGETS = {
-  toolchain: { min: 1_830_000, gzip: 569_000 },
+  toolchain: { min: 1_830_000, gzip: 603_000 },
 };
 
 /** The report must already include all readiness-joined JS requests. */

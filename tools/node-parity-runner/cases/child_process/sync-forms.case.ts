@@ -100,6 +100,7 @@ row('args-numbers-missing', () => cp.spawnSync('nope_x', [5]).error.spawnargs);
 const sub = process.cwd() + '/sub';
 row('cwd-url', () => cp.execSync('cat here.txt', { cwd: require('node:url').pathToFileURL(sub) }));
 row('cwd-buffer', () => cp.execSync('cat here.txt', { cwd: Buffer.from(sub) }));
+row('own-account', () => cp.execSync('echo hi', { uid: process.getuid(), gid: process.getgid() }));
 row('cwd-empty', () => cp.spawnSync('echo', ['a'], { cwd: '' }));
 
 // Refused arguments.

@@ -1,5 +1,6 @@
-import type { ProcessExit, ProcessExitSignal } from '@riftydev/io';
+import type { ProcessExit, ProcessExitSignal, SignalName, StdinState } from '@riftydev/io';
 import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
+import type { CommandProcess } from './processes.ts';
 
 /**
  * Public types for the shell.
@@ -29,6 +30,8 @@ export interface StdinReader {
    * Once ended, every read resolves `null` (a terminal's `^D` is `null` for one read).
    */
   read(signal?: AbortSignal, length?: number): Promise<Uint8Array | null>;
+  /** What a read would find now, taking nothing. Absent: a program that polls this input fails loudly. */
+  ready?(): StdinState | Promise<StdinState>;
 }
 
 /** The terminal behind a stage's stdin (ADR-0619): its termios raw/cooked flag. */
@@ -47,6 +50,16 @@ export interface TerminalSize {
 export interface TerminalResizeSource {
   current(): TerminalSize;
   subscribe(listener: (size: TerminalSize) => void): () => void;
+}
+
+/** A terminal's signals to the programs in its foreground (Ctrl-C, Ctrl-\), each time anew. */
+export interface ForegroundSignals {
+  /** What a cancelled run's programs get before their hard end. */
+  readonly ending: SignalName;
+  /** Adds a program; the returned call takes it out, told the signal it died of. */
+  join(deliver: (signal: SignalName) => void): (diedOf: string | null) => void;
+  /** Of a `sh`'s own programs: the one it is itself in, which what it `exec`s joins in its place. */
+  readonly outer?: ForegroundSignals;
 }
 
 export type { ProcessExit, ProcessExitSignal };
@@ -88,8 +101,14 @@ export interface CommandContext {
    * `130`); absent ⇒ never cancelled (ADR-0089).
    */
   readonly signal?: AbortSignal;
+  /** Where a program joins the terminal's foreground; a background job has none. */
+  readonly foreground?: ForegroundSignals;
+  /** The job it is in, or a program that is its parent; absent: the terminal's shell. */
+  readonly process?: CommandProcess;
   /** {@link RunOptions.hostRun} of the line this command is in; a background job keeps it. */
   readonly hostRun?: unknown;
+  /** `exec`: the program takes the shell's process, where a host can do that. */
+  readonly replaces?: boolean;
   /** Host policy boundary for authoritative VFS mutations. */
   readonly mutationGuard?: VfsMutationGuard;
   /** Namespace policy over one complete absolute-path plan. */
@@ -97,3 +116,55 @@ export interface CommandContext {
 }
 
 export type ShellCommand = (args: string[], ctx: CommandContext) => Promise<ShellCommandResult>;
+
+/** Stream identifier for `RunOptions.onChunk`. */
+export type ChunkStream = 'stdout' | 'stderr';
+
+/**
+ * Per-call options for `Shell.run`.
+ *
+ * `onChunk` fires synchronously, before capture, for what reaches the run's own
+ * stdout and stderr as it is written; redirected and piped output does not. Keep
+ * it fast. Optional and additive — omitting it preserves the blob-at-the-end contract.
+ */
+export interface RunOptions {
+  readonly onChunk?: (chunk: string, stream: ChunkStream) => void;
+  /** The same output as {@link onChunk}, as the exact bytes written (a pipe to a process). */
+  readonly onOutput?: (bytes: Uint8Array, stream: ChunkStream) => void;
+  /**
+   * Host-supplied cancellation (Ctrl+C / SIGINT). When it fires, `run` aborts
+   * its internal per-run controller and resolves with exit `130` even if a
+   * handler never returns on its own (a `vite`/`node http` dev server) — the
+   * foreground complement to background `&`. Cooperative, not a hard kill: the
+   * handler observes `ctx.signal` and winds down (ADR-0089).
+   */
+  readonly signal?: AbortSignal;
+  /**
+   * Keep an aborted run owned until its command handler settles. Hosts that
+   * supervise a physical child use this so teardown cannot acknowledge before
+   * the child's exit event (ADR-0230). Default keeps the prompt-abort contract.
+   */
+  readonly awaitAbortSettlement?: boolean;
+  /**
+   * Whether the run's stdout sink is an interactive terminal. Propagated to
+   * `ctx.isTTY` for non-redirected segments (a redirected/piped child always
+   * gets a non-TTY context). Default `false` — the color-safe default (GNU
+   * `--color=auto` emits no SGR when unsure).
+   */
+  readonly isTTY?: boolean;
+  /** The same for stderr; default: the run has a terminal at all (stdout's or stdin's). */
+  readonly stderrIsTTY?: boolean;
+  readonly cols?: number;
+  readonly rows?: number;
+  /** Run-scoped live terminal dimensions for foreground process propagation. */
+  readonly terminal?: TerminalResizeSource;
+  readonly stdin?: CommandContext['stdin'];
+  /** The terminal's line discipline when {@link stdin} reads it (ADR-0619). */
+  readonly terminalInput?: TerminalInput;
+  /** The terminal's signals to this run's foreground programs. */
+  readonly foreground?: ForegroundSignals;
+  /** The process this shell is, when it is not the terminal's own. */
+  readonly process?: number;
+  /** The host's own mark of this run, handed to its commands as is, however late they start. */
+  readonly hostRun?: unknown;
+}

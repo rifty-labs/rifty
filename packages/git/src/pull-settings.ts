@@ -4,11 +4,12 @@
  * no rebase: a `pull` that needs one is refused.
  */
 import { NotImplementedError } from '@riftydev/io';
+import git from 'isomorphic-git';
+import { configBoolean } from './config-text.ts';
 import { MergeStoppedError } from './errors.ts';
 import type { GitFs } from './fs-adapter.ts';
-import { type History, aheadBehind, commitOf, commitUnder } from './left-behind.ts';
-import { getSetting } from './repo-config.ts';
-import type { StatusRow } from './status.ts';
+import { getSwitch } from './repo-config.ts';
+import type { Uncommitted } from './status.ts';
 import type { FastForward, PullArgs, Rebase } from './types.ts';
 
 interface Repo {
@@ -18,17 +19,7 @@ interface Repo {
 /** `undefined`: nobody said. */
 export type PullSettings = Pick<PullArgs, 'fastForward' | 'rebase'>;
 
-/** A value as git's boolean, or none. */
-function booleanOf(value: string): boolean | undefined {
-  const word = value.toLowerCase();
-  if (['true', 'yes', 'on'].includes(word)) return true;
-  if (['false', 'no', 'off', ''].includes(word)) return false;
-  if (!/^[-+]?(0x[\da-f]+|\d+)[kmg]?$/.test(word)) return undefined;
-  return !/^[-+]?(0x)?0+[kmg]?$/.test(word);
-}
-
-/** The last value of `key`; a name without `=` is true. */
-const setting = ({ fs, dir }: Repo, key: string) => getSetting(fs, dir, key, 'true');
+const setting = ({ fs, dir }: Repo, key: string) => getSwitch(fs, dir, key);
 
 const stop = (message: string): never => {
   throw new MergeStoppedError('refused', message);
@@ -38,20 +29,20 @@ const stop = (message: string): never => {
 export async function mergeFastForward(repo: Repo): Promise<FastForward> {
   const value = (await setting(repo, 'merge.ff')) ?? 'true';
   if (value === 'only') return 'only';
-  return booleanOf(value) === false ? 'never' : 'allow';
+  return configBoolean(value) === false ? 'never' : 'allow';
 }
 
 /** What is known before the fetch. Refused here, nothing is fetched. */
 export async function pullSettings(
   repo: Repo,
-  branch: string,
+  branch: string | undefined,
   args: PullSettings,
-  status: () => Promise<readonly StatusRow[]>,
+  uncommitted: () => Promise<Uncommitted>,
 ): Promise<PullSettings> {
   const autostash = await autostashSetting(repo);
   const fastForward = args.fastForward ?? (await fastForwardSetting(repo, args.rebase));
   const rebase = args.rebase ?? (await rebaseSetting(repo, branch));
-  if (rebase) refuseUnclean(await status(), autostash);
+  if (rebase) refuseUnclean(await uncommitted(), autostash);
   return { fastForward, rebase };
 }
 
@@ -59,7 +50,7 @@ async function autostashSetting(repo: Repo): Promise<boolean> {
   for (const key of ['pull.autostash', 'rebase.autostash']) {
     const value = await setting(repo, key);
     if (value === undefined) continue;
-    return booleanOf(value) ?? stop(`bad boolean config value '${value}' for '${key}'`);
+    return configBoolean(value) ?? stop(`bad boolean config value '${value}' for '${key}'`);
   }
   return false;
 }
@@ -72,7 +63,8 @@ async function fastForwardSetting(
   if (value === undefined) return undefined;
   // `--rebase` and `--no-rebase` go on where the setting alone would stop.
   if (value === 'only') return rebaseFlag === undefined ? 'only' : 'allow';
-  return (booleanOf(value) ?? stop(`invalid value for 'pull.ff': '${value}'`)) ? 'allow' : 'never';
+  const may = configBoolean(value) ?? stop(`invalid value for 'pull.ff': '${value}'`);
+  return may ? 'allow' : 'never';
 }
 
 const REBASE: Readonly<Record<string, Rebase>> = {
@@ -82,20 +74,18 @@ const REBASE: Readonly<Record<string, Rebase>> = {
   i: 'interactive',
 };
 
-async function rebaseSetting(repo: Repo, branch: string): Promise<Rebase | undefined> {
-  for (const key of [`branch.${branch}.rebase`, 'pull.rebase']) {
+async function rebaseSetting(repo: Repo, branch: string | undefined): Promise<Rebase | undefined> {
+  const own = branch === undefined ? [] : [`branch.${branch}.rebase`];
+  for (const key of [...own, 'pull.rebase']) {
     const value = await setting(repo, key);
     if (value === undefined) continue;
     if (Object.hasOwn(REBASE, value)) return REBASE[value];
-    return booleanOf(value) ?? stop(`invalid value for '${key}': '${value}'`);
+    return configBoolean(value) ?? stop(`invalid value for '${key}': '${value}'`);
   }
   return undefined;
 }
 
-function refuseUnclean(rows: readonly StatusRow[], autostash: boolean): void {
-  // Columns: HEAD, file, index. Index 1 is HEAD's content, 2 the file's, 3 neither, 0 no entry.
-  const unstaged = rows.some(([, , file, index]) => index === 3 || (index === 1 && file !== 1));
-  const staged = rows.some(([, head, , index]) => index !== head);
+function refuseUnclean({ staged, unstaged }: Uncommitted, autostash: boolean): void {
   if (!unstaged && !staged) return;
   if (autostash) {
     throw new NotImplementedError(
@@ -114,36 +104,37 @@ function refuseUnclean(rows: readonly StatusRow[], autostash: boolean): void {
   );
 }
 
-/** How the merge after the fetch ends; `undefined`: as `merge.ff` says. Throws where none may be. */
+/**
+ * How the merge after the fetch ends; `undefined`: as `merge.ff` says. Throws where none may be.
+ * `bases`: the best common ancestors of the two.
+ */
 export async function mergeOfPull(
-  history: History,
+  repo: Repo,
   { fastForward, rebase }: PullSettings,
-  ours: string,
-  fetched: string,
+  { ours, theirs, bases }: { ours: string; theirs: string; bases: readonly string[] },
 ): Promise<FastForward | undefined> {
   if (fastForward === 'only') return 'only';
   if (rebase === false || (rebase === undefined && fastForward !== undefined)) return fastForward;
-  // An annotated tag is no commit itself.
-  const theirs = (await commitUnder(history, fetched)) ?? fetched;
-  const { ahead, behind } = await aheadBehind(history, ours, theirs);
+  const ahead = !bases.includes(ours);
+  const behind = !bases.includes(theirs);
   if (rebase === undefined) {
-    if (ahead === 0 || behind === 0) return undefined;
+    if (!ahead || !behind) return undefined;
     throw new MergeStoppedError('diverged', 'Need to specify how to reconcile divergent branches.');
   }
-  const moves =
-    behind > 0 || rebase === 'interactive' || (rebase === true && (await hasMerge(ours)));
-  if (ahead > 0 && moves) {
+  const moves = behind || rebase === 'interactive' || (rebase === true && (await hasMerge()));
+  if (ahead && moves) {
     throw new NotImplementedError(
       'git.pull.rebase',
-      'fetched, but your branch and files are as they were; the same command with `--no-rebase` merges',
+      'fetched, but your branch and files are as they were; the same command with `--no-rebase --no-ff` merges',
     );
   }
   return 'only';
 
   /** Above `theirs`, an ancestor: a plain rebase would flatten it. */
-  async function hasMerge(from: string): Promise<boolean> {
-    for (let oid = from; oid !== theirs; ) {
-      const [parent, second] = (await commitOf(history, oid)).parent;
+  async function hasMerge(): Promise<boolean> {
+    const cache = {};
+    for (let oid = ours; oid !== theirs; ) {
+      const [parent, second] = (await git.readCommit({ ...repo, cache, oid })).commit.parent;
       if (parent === undefined || second !== undefined) return true;
       oid = parent;
     }

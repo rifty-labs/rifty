@@ -37,8 +37,8 @@ Not seen at all (no row; this branch names it in the header's "Not seen"): outco
 data and compared by a harness. Examples are `node-streams-differential.test.ts` `RACES`, `nodeRaces`
 (removed on this branch) and `nodeFileRacy` (removed by #635) in
 `tests/browser-unit/fixtures/node-file-programs.ts`. The program's count of rows it misses (manager,
-2026-12-07): 7. On this branch the data tables that remain are `RACES` `write-close`, `read-vs-timer` and
-`win-4`, and `NODE_RACE_ROWS` in `packages/isolate-host/tests/streams-scenario.ts`, which holds
+2026-12-07): 7. On this branch the data tables that remain are `RACES` `write-close` and `read-vs-timer`
+(`win-4` gone: `w1` pipes once its write stream is open, one outcome), and `NODE_RACE_ROWS` in `packages/isolate-host/tests/streams-scenario.ts`, which holds
 `read-vs-timer` again for the browser hosts. Each holds live Node's own variance, with rifty's
 outcome pinned (`RACES`: `rifty: { outcome, owner }`; `NODE_RACE_ROWS`: the guest's pin).
 

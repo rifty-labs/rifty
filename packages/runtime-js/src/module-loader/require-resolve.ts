@@ -15,14 +15,27 @@ export interface RequireResolve {
   paths(request: string): string[] | null;
 }
 
+/** `require.resolve` while `module.registerHooks()` hooks are registered. */
+export interface RequireResolveHooks {
+  readonly active: boolean;
+  resolveFilename(
+    request: string,
+    parent: CjsModule | undefined,
+    from: string,
+    options: unknown,
+  ): string;
+}
+
 /** `require.resolve` of the module in file `from`. */
 export function createRequireResolve(
   resolver: Resolver,
   from: string,
   parent: CjsModule | undefined,
+  hooked: RequireResolveHooks,
 ): RequireResolve {
   function resolve(request: string, options?: unknown): string {
     validators.validateString(request, 'request');
+    if (hooked.active) return hooked.resolveFilename(request, parent, from, options);
     if (isLoaderBuiltin(request)) return request;
     return resolvedId(resolver, request, from, lookupOf(request, options));
   }

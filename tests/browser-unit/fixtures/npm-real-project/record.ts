@@ -13,6 +13,7 @@ const FIELDS = [
   'dependencies',
   'optionalDependencies',
   'peerDependencies',
+  'peerDependenciesMeta',
   'os',
   'cpu',
   'libc',
@@ -52,6 +53,8 @@ async function record(name: string, version: string) {
 
 await record('bcrypt', '6.0.0');
 await record('bcryptjs', '3.0.3');
+await record('node-addon-api', '8.9.2');
+await record('node-gyp-build', '4.8.4');
 await record('core-js', '3.50.0');
 const typescript = await record('typescript', '7.1.2');
 for (const [name, version] of Object.entries(

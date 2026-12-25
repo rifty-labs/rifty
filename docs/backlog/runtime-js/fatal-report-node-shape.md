@@ -36,8 +36,7 @@ by a scratch COI probe (the 7 rows byte-identical to no-COI, modulo
 Neighbours, not duplicates: `vm-display-errors-decoration` (a decorated stack;
 Node's `IsExceptionDecorated` skips the header for it); the open PR #405 drafts
 `node-eval-non-throw-diagnostic-header` (eval header for non-`throw` errors) and
-`inspect-default-format-gaps` (inspect defaults the inspected form depends on);
-`esm-import-miss-err-module-not-found`. Fault: `sibling-drift` (two fatal
+`inspect-default-format-gaps` (inspect defaults the inspected form depends on). Fault: `sibling-drift` (two fatal
 formatters) and `provenance-lie` (stack printed as the whole report). Compat ⚠️
 `process.md` "Fatal error stderr bytes".
 

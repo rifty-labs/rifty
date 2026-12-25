@@ -67,6 +67,7 @@ import {
 import functionIdentityCjsCase from '../../../tools/node-parity-runner/cases/modules/function-identity-across-modules-cjs.case.ts';
 import functionIdentityEsmCase from '../../../tools/node-parity-runner/cases/modules/function-identity-across-modules-esm.case.ts';
 import functionImportBaseCase from '../../../tools/node-parity-runner/cases/modules/function-import-base-across-modules.case.ts';
+import { REGISTER_HOOKS_FILES } from '../../../tools/node-parity-runner/cases/modules/loader-gap-programs.ts';
 import {
   MODULE_REGISTER_FILES,
   URL_INSTANCE_FILES,
@@ -84,6 +85,8 @@ import {
   nextTickCoiNodeFilePrograms,
   nextTickNodeFilePrograms,
 } from './next-tick-order-programs.ts';
+import { openFileCoiPrograms, openFilePrograms } from './open-file-programs.ts';
+import { receiveMessagePrograms } from './receive-message-programs.ts';
 import { unsettledTlaPrograms } from './unsettled-tla-programs.ts';
 import { workerDataPrograms } from './worker-data-programs.ts';
 import { workerErrorInvariants, workerErrorPrograms } from './worker-error-programs.ts';
@@ -220,6 +223,11 @@ const entryFiles = {
 const importBindingSample = corpusFiles(axisCover(IMPORT_BINDING_CORPUS));
 
 export const entryPrograms: readonly NodeFileProgram[] = [
+  {
+    name: 'register-hooks',
+    files: REGISTER_HOOKS_FILES,
+    argv: ['main.mjs'],
+  },
   {
     name: 'entry-facts',
     files: { 'entry.js': ENTRY_FACTS, ...entryFiles },
@@ -436,6 +444,27 @@ console.log(JSON.stringify({
 export const builtinPrograms: readonly NodeFileProgram[] = [
   ...fsIoTurnPrograms,
   ...nextTickNodeFilePrograms,
+  ...openFilePrograms,
+  {
+    // Paths in shared memory: a page without isolation has it too, though no `SharedArrayBuffer`.
+    name: 'wasi-path-in-shared-memory',
+    files: {
+      'main.js': `const { WASI } = require('node:wasi');
+const memory = new WebAssembly.Memory({ initial: 1, maximum: 1, shared: true });
+const wasi = new WASI({ version: 'preview1', preopens: { '/w': __dirname } });
+wasi.initialize({ exports: { memory } });
+const put = (at, text) => {
+  new Uint8Array(memory.buffer).set(Buffer.from(text), at);
+  return text.length;
+};
+const { path_filestat_get: stat, path_symlink: symlink } = wasi.wasiImport;
+console.log(stat(3, 0, 100, put(100, 'main.js'), 400), stat(3, 0, 100, put(100, 'absent'), 400));
+console.log(symlink(200, put(200, 'main.js'), 3, 300, put(300, 'link')));
+console.log(require('node:fs').readlinkSync(__dirname + '/link'));
+`,
+    },
+    argv: ['--no-warnings', 'main.js'],
+  },
   {
     name: 'fs-write-read-buffer-ownership',
     files: { 'main.js': writeReadBufferOwnershipCase.code },
@@ -546,7 +575,7 @@ export const builtinPrograms: readonly NodeFileProgram[] = [
     argv: ['main.js'],
   },
   {
-    // Pinned: an fd is a path (ADR-0576).
+    // Pinned: runtime-js/fs-cp-replaced-file-identity.
     name: 'fs-cp-replaced-fd',
     files: { 'main.js': cpReplacedFd },
     argv: ['main.js'],
@@ -731,11 +760,13 @@ setTimeout(() => console.log('done'), 10);
 /** Rows that need `SharedArrayBuffer`, Workers or child processes: the COI host only (no-COI has none by construction). */
 export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
   ...nextTickCoiNodeFilePrograms,
+  ...openFileCoiPrograms,
   ...workerErrorPrograms,
   ...workerPostMessagePrograms,
   ...workerDataPrograms,
   ...workerSyncWaitPrograms,
   ...workerThreadHostPrograms,
+  ...receiveMessagePrograms,
   ...workerThreadFdPrograms,
   ...workerTransferListPrograms,
   ...workerExitTerminatePrograms,
@@ -747,7 +778,7 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
     argv: ['main.js'],
   },
   {
-    // Pinned: the fd table is the realm's (ADR-0576).
+    // Pinned: runtime-js/fs-cp-replaced-file-identity.
     name: 'fs-cp-other-process',
     files: { 'main.js': cpOtherProcess },
     argv: ['main.js'],

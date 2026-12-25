@@ -53,6 +53,24 @@ it.each(['', 'staged '])('merge --no-ff over %swork in the way', async (staged) 
   expect(rifty.files).toContain('b mine\n');
 });
 
+it.each(['', '--ff ', '--no-ff ', '--ff-only '])(
+  'merge %sof a tag gone from its name',
+  async (flag) => {
+    const { git, rifty } = await both((repo) => {
+      repo.git('tag', '-a', 'v', '-m', 'v', 'ahead').git('tag', 'alias', 'v').git('tag', '-d', 'v');
+    }, `merge ${flag}alias`);
+    expect(seen(rifty)).toEqual(seen(git));
+  },
+);
+
+it('merge --ff-only of another history', async () => {
+  const { git, rifty } = await both((repo) => {
+    repo.git('checkout', '-q', '--orphan', 'other').git('commit', '-qm', 'other');
+    repo.git('checkout', '-q', 'main');
+  }, 'merge --ff-only other');
+  expect(seen(rifty)).toEqual(seen(git));
+});
+
 it('merge of what is already there, --no-ff', async () => {
   const { git, rifty } = await both(() => {}, 'merge --no-ff main');
   expect(seen(rifty)).toEqual(seen(git));
