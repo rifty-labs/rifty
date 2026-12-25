@@ -256,27 +256,29 @@ function defineHttpServer(): HttpServerConstructor {
     const { IncomingMessage, ServerResponse, uniqueHeaders } = this[kMessages];
     const exchange = async (): Promise<Response> => {
       let res: InstanceType<typeof ServerResponse> | undefined;
-      try {
-        if (!socket.destroyed) {
-          const req = new IncomingMessage(socket);
-          req[receive](request, {
-            arrived: () => ServerSocket.activity(socket),
-            complete: () => ServerSocket.arrived(socket),
-            broke: () => socket.destroy(),
+      runTurn(() => {
+        try {
+          if (!socket.destroyed) {
+            const req = new IncomingMessage(socket);
+            req[receive](request, {
+              arrived: () => ServerSocket.activity(socket),
+              complete: () => ServerSocket.arrived(socket),
+              broke: () => socket.destroy(),
+            });
+            res = new ServerResponse(req, {
+              highWaterMark: this.highWaterMark,
+              rejectNonStandardBodyWrites: this.rejectNonStandardBodyWrites,
+            });
+            ServerResponse.tie(res, request, req, socket, uniqueHeaders);
+            this.emit('request', req, res);
+          }
+        } catch (err) {
+          // Node's parser callback: the program's `uncaughtException`, a tied exchange stays open.
+          deferTick(() => {
+            throw err;
           });
-          res = new ServerResponse(req, {
-            highWaterMark: this.highWaterMark,
-            rejectNonStandardBodyWrites: this.rejectNonStandardBodyWrites,
-          });
-          ServerResponse.tie(res, request, req, socket, uniqueHeaders);
-          runTurn(() => this.emit('request', req, res));
         }
-      } catch (err) {
-        // Node's parser callback: the program's `uncaughtException`, a tied exchange stays open.
-        deferTick(() => {
-          throw err;
-        });
-      }
+      });
       if (res) return ServerResponse.toResponse(res);
       socket.destroy();
       throw connectionReset();

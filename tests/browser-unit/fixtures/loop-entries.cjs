@@ -128,6 +128,19 @@ let steps = {
       server.listen(46_113);
     });
   },
+  'http drop': (done) => {
+    const server = http.createServer((_request, response) => {
+      http.get({ port: server.address().port, agent: false }).on('error', () => {
+        response.end();
+        server.close(done);
+      });
+    });
+    server.maxConnections = 1;
+    server.on('drop', () => pair('http drop'));
+    server.listen(0, () => {
+      http.get({ port: server.address().port, agent: false }, (response) => response.resume());
+    });
+  },
   'http refused': (done) => http.get({ port: 46_114 }).on('error', done),
   net: (done) => {
     const server = require('node:net').createServer();

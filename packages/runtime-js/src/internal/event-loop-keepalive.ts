@@ -419,15 +419,18 @@ const BEFORE_EXIT_TURNS = 64;
  * event is due again when that is done.
  */
 function beforeExitTurn(held: () => boolean, alive: () => void): boolean {
-  try {
-    if (!runTurn(emitProcessBeforeExit)) return false;
-  } catch (error) {
-    alive(); // Node's handled uncaught error holds the loop for one turn
-    queueMicrotaskPrimordial(() => {
-      throw error;
-    });
-    return true;
-  }
+  const heard = runTurn(() => {
+    try {
+      return emitProcessBeforeExit();
+    } catch (error) {
+      alive(); // Node's handled uncaught error holds the loop for one turn
+      queueMicrotaskPrimordial(() => {
+        throw error;
+      });
+      return undefined;
+    }
+  });
+  if (heard !== true) return heard === undefined;
   let turns = BEFORE_EXIT_TURNS;
   const sample = (): void => {
     if (turns-- > 0) queueMicrotaskPrimordial(sample);

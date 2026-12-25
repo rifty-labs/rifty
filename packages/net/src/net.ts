@@ -300,16 +300,20 @@ function bind(server: Server, requested: number): void {
 
 /** `'connection'`, then `next`: also after a listener that threw, which is uncaught first. */
 export function emitConnection(server: ServerEmitter, socket: Duplex, next: () => void): void {
-  try {
-    runTurn(() => server.emit('connection', socket));
-  } catch (err) {
-    deferTick(() => {
-      throw err;
-    });
-    deferTick(next);
-    return;
-  }
-  next();
+  // Caught inside the turn: a tick told once it is closed runs behind the listener's promise jobs.
+  const returned = runTurn(() => {
+    try {
+      server.emit('connection', socket);
+      return true;
+    } catch (err) {
+      deferTick(() => {
+        throw err;
+      });
+      return false;
+    }
+  });
+  if (returned) next();
+  else deferTick(next);
 }
 
 interface Connection {
@@ -329,7 +333,7 @@ export function openConnection(server: Server, localPort: number): Connection {
   if (server.maxConnections != null && server._connections >= server.maxConnections) {
     const local = { localAddress: '127.0.0.1', localPort, localFamily: 'IPv4' };
     const remote = { remoteAddress: '127.0.0.1', remotePort: 0, remoteFamily: 'IPv4' };
-    server.emit('drop', { ...local, ...remote } as never);
+    runTurn(() => server.emit('drop', { ...local, ...remote } as never));
     throw connResetException('socket hang up');
   }
   server._connections++;

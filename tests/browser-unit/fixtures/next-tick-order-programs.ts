@@ -261,6 +261,34 @@ const beforeExitPrograms = [
   },
 ] as const;
 
+/** `t`, `p`: a tick and a promise job of a listener that then throws; `U`: `'uncaughtException'`. */
+const THROWING_LISTENERS = `const http = require('node:http');
+let log = [];
+process.on('uncaughtException', () => log.push('U'));
+const threw = (name) => {
+  log = [name];
+  const mine = log;
+  process.nextTick(() => mine.push('t'));
+  Promise.resolve().then(() => mine.push('p'));
+  setTimeout(() => console.log(mine.join(' ')), 20);
+  throw new Error(name);
+};
+const get = (server) => http.get({ port: server.address().port, agent: false }, (response) => {
+  response.resume().on('end', () => server.close());
+});
+const first = http.createServer((_request, response) => setTimeout(() => response.end(), 40));
+first.on('connection', () => threw('connection'));
+first.listen(0, () => get(first));
+first.on('close', () => {
+  const second = http.createServer((_request, response) => {
+    setTimeout(() => response.end(), 40);
+    threw('request');
+  });
+  second.listen(0, () => get(second));
+});
+process.once('beforeExit', () => threw('beforeExit'));
+`;
+
 const LOOP_ENTRIES = readFileSync(new URL('./loop-entries.cjs', import.meta.url), 'utf8');
 
 /** `node main.js` rows of the node-file carrier (Workbench, SDK): `next-tick-<name>`. */
@@ -290,6 +318,12 @@ export const nextTickNodeFilePrograms: readonly NodeFileProgram[] = [
     argv: ['main.js'],
     nodeStdout: node,
   })),
+  {
+    name: 'next-tick-throwing-listeners',
+    files: { 'main.js': THROWING_LISTENERS },
+    argv: ['main.js'],
+    nodeStdout: 'connection U t p\nrequest U t p\nbeforeExit U t p\n',
+  },
   { name: 'loop-entries', files: { 'loop-entries.cjs': LOOP_ENTRIES }, argv: ['loop-entries.cjs'] },
 ];
 
