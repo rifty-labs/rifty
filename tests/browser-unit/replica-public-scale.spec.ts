@@ -106,15 +106,26 @@ test('public T open, real npm writes and new offline Chromium processes preserve
             });
           }
           if (offline) expect(acquisitions).toEqual([]);
-          const nativeNames = await page.evaluate(async (namespace) => {
+          const { names, listed } = await page.evaluate(async (namespace) => {
             const root = await (await navigator.storage.getDirectory()).getDirectoryHandle(
               namespace,
             );
             const names: string[] = [];
             for await (const [name] of root.entries()) names.push(name);
-            return names.sort();
+            const replica = await root.getDirectoryHandle('.rifty-replica-v1');
+            const file = async (name: string) => (await replica.getFileHandle(name)).getFile();
+            const { segments } = JSON.parse(await (await file('HEAD')).text()) as {
+              segments: string[];
+            };
+            const sizes = await Promise.all(
+              segments.map(async (digest) => (await file(`segment-${digest}.bin`)).size),
+            );
+            return { names: names.sort(), listed: sizes };
           }, scaleNamespace);
-          expect(nativeNames).toEqual(['.rifty-replica-v1']);
+          expect(names).toEqual(['.rifty-replica-v1']);
+          // What the next opening reads, whatever the load of the machine (ADR-0425): the disk has room here.
+          expect(listed.length).toBeLessThanOrEqual(256);
+          expect(listed.reduce((sum, size) => sum + size, 0)).toBeLessThanOrEqual(2 * 73637414);
           records.push({ sample, kind, opening, ...(writes === undefined ? {} : { writes }) });
           await page.evaluate(() =>
             (

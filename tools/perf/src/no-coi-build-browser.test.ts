@@ -1,11 +1,13 @@
+import { createHash } from 'node:crypto';
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { gzipSync } from 'node:zlib';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocketServer } from 'ws';
-import { bootRun, connect, launchUninspected } from './no-coi-build-browser.mjs';
+import { bootRun, connect, launchUninspected, runScenario } from './no-coi-build-browser.mjs';
 import { startBenchServer } from './no-coi-build-server.mjs';
 
 let server: WebSocketServer | undefined;
@@ -128,4 +130,120 @@ describe('bootRun', () => {
     // The boot's last command: it ended before the deadline, the exit is what timed out.
     expect(methods(log)).toContain('Browser.getVersion');
   });
+});
+
+/**
+ * A page that reads ready as `consumer/page.ts` does (`performance.timeOrigin + bootMs`): its Worker,
+ * then `/before.js`, are awaited by ready; `/after.js` is asked for by the route, after it. Each side
+ * of ready is `PAUSE_MS` from the nearest request, by timer on the page's monotonic clock. The page's
+ * anchor read 0.6 ms at most from the wall clock (50 edge reads, Linux, 2026-12-24; Chromium clamps
+ * `timeOrigin` and `now()` to 0.1 ms), Node's is within 0.01 (`wallOrigin`); Linux moves wall −
+ * monotonic only on a step: no verdict rests on a difference under 8× that.
+ */
+const PAUSE_MS = 5;
+const PAGE_FILES = {
+  '/page/page.js': `const worker = new Worker('/w.js');
+const opened = new Promise((resolve) => { worker.onmessage = resolve; }).then(async () => {
+  await (await fetch('/before.js')).text();
+  await new Promise((resolve) => setTimeout(resolve, ${PAUSE_MS}));
+  return performance.now();
+});
+globalThis.bench = {
+  async boot() { const bootMs = await opened; return { bootMs, readyAt: performance.timeOrigin + bootMs }; },
+  async applySnapshot() {
+    await new Promise((resolve) => setTimeout(resolve, ${PAUSE_MS}));
+    await (await fetch('/after.js')).text();
+    return 0;
+  },
+  async write() {},
+  async build() { return 0; },
+  async dist() { return {}; },
+  async esbuild() { return ''; },
+};`,
+  '/w.js': "postMessage('up');",
+  '/before.js': 'export const before = true;',
+  '/after.js': 'export const after = true;',
+};
+const pageFiles = new Map(
+  Object.entries(PAGE_FILES).map(([path, text]) => [
+    path,
+    {
+      type: 'text/javascript',
+      gzip: gzipSync(text),
+      etag: `"${createHash('sha256').update(text).digest('hex')}"`,
+    },
+  ]),
+);
+
+/**
+ * Node's process clock (`performance.timeOrigin`, the wall clock at process start, + monotonic
+ * `performance.now()`) away from the wall clock by `drift`, as after the OS stepped or slewed the
+ * wall clock since: supplied at the OS boundary, the reading only. The wall moved before this
+ * scenario: `Date.now()` read the old wall while the server module loaded. The page reads the wall
+ * as it is.
+ *
+ * No row on a real reading reds what the supplied rows here and in `no-coi-build-server.test.ts`
+ * guard: the anchor at module load, `performance.timeOrigin` as the clock, the stamp after the
+ * write, the unbracketed edge. Each needs the wall clock stepped or Node off the CPU at one instant;
+ * Linux gives neither on demand without stepping the machine's clock. `as they are` reds them only
+ * by a race.
+ */
+const DRIFT_MS = 10_000;
+
+describe('before ready, read across the page and Node clocks', () => {
+  it.each([
+    ['as they are', 0],
+    ['Node behind the wall', -DRIFT_MS],
+    ['Node ahead of the wall', DRIFT_MS],
+  ])(
+    'files each request on its side of ready: clocks %s',
+    async (_, drift) => {
+      const wall = Date.now.bind(Date);
+      const timeOrigin = performance.timeOrigin;
+      try {
+        if (drift !== 0) {
+          Object.defineProperty(performance, 'timeOrigin', {
+            configurable: true,
+            value: timeOrigin + drift,
+          });
+          vi.spyOn(Date, 'now').mockImplementation(() => wall() + drift);
+        }
+        vi.resetModules();
+        const { startBenchServer: start } = await import('./no-coi-build-server.mjs').finally(() =>
+          vi.restoreAllMocks(),
+        );
+        const server = await start({
+          files: pageFiles,
+          upstream: 'http://127.0.0.1:9/',
+          cacheDir: join(dir, 'cache'),
+          network: 'localhost',
+        });
+        try {
+          const run = await runScenario({
+            server,
+            project: {},
+            route: 'snapshot',
+            snapshot: {},
+            persistence: 'ephemeral',
+            trace: false,
+          });
+          const before = ['/page/page.js', '/w.js', '/before.js'];
+          expect(run.beforeReady.map(({ path }) => path)).toEqual(before);
+          expect(run.sentByReady).toBe(
+            before.reduce((sum, path) => sum + (pageFiles.get(path)?.gzip.length ?? 0), 0),
+          );
+          expect(run.untilBuilt.map(({ path }) => path)).toEqual([...before, '/after.js']);
+          // Ready lies between these two: the drift is over twice as far from it as either.
+          const at = (path: string) => run.untilBuilt.find((entry) => entry.path === path)?.at;
+          expect(at('/after.js') - at('/before.js')).toBeLessThan(DRIFT_MS / 2);
+        } finally {
+          await server.close();
+        }
+      } finally {
+        // biome-ignore lint/performance/noDelete: the own property shadows the prototype's getter
+        delete (performance as { timeOrigin?: number }).timeOrigin;
+      }
+    },
+    30_000,
+  );
 });

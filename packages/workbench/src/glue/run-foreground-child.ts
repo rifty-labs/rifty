@@ -11,6 +11,7 @@
  * dev-server child (it resolves on a `rifty:dev-ready` MESSAGE, not exit, and
  * returns a handle, not a number) — that keeps its own driver.
  */
+import { globalProcessManager } from '@riftydev/kernel';
 import {
   type CommandContext,
   type ProcessExit,
@@ -31,6 +32,7 @@ export interface ForegroundReadable {
  * passed (a server child); a run-to-completion bin child never sends messages.
  */
 export interface ForegroundChildHandle {
+  readonly pid?: number;
   stdout(): ForegroundReadable;
   stderr(): ForegroundReadable;
   /** fd 0 reads `source` as the child reads, nothing ahead (kernel `attachStdin`); returns the detach. */
@@ -207,6 +209,8 @@ export function runForegroundChild(
       killSent = true;
       try {
         if (handle.kill('SIGTERM') === false && !exited) {
+          // Ending already, as with its parent: its `'exit'` comes (ADR-0347).
+          if (handle.pid !== undefined && globalProcessManager.kill(handle.pid)) return;
           failWithoutExit(new Error('foreground child closed without an exit event'));
         }
       } catch (error) {

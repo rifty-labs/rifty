@@ -198,6 +198,10 @@ export interface WasiCtx {
 export const enc = new TextEncoder();
 export const dec = new TextDecoder('utf-8');
 
+/** A copy first: Chromium's decoder refuses shared memory, which a threaded module has without isolation too. */
+export const readText = (ctx: WasiCtx, ptr: number, len: number): string =>
+  dec.decode(ctx.bytes().slice(ptr, ptr + len));
+
 export class WasiExit extends Error {
   readonly exitCode: number;
   constructor(code: number) {

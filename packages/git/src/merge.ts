@@ -5,7 +5,8 @@
  */
 import { NotImplementedError } from '@riftydev/io';
 import git, { type TreeEntry } from 'isomorphic-git';
-import { CheckoutConflictError, MergeRefusedError } from './errors.ts';
+import { CheckoutConflictError, MergeRefusedError, NotCommitError } from './errors.ts';
+import { readFetchHead } from './fetch-head.ts';
 import type { GitFs } from './fs-adapter.ts';
 import type { MergeLabels } from './line-merge.ts';
 import { mergeBases } from './merge-base.ts';
@@ -28,13 +29,6 @@ type Verb = 'merge' | 'cherry-pick';
 /** What a commit without a parent began from. */
 export const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 
-/** Its ref and commit; no commit on an unborn branch. */
-async function headOf(repo: MergeRepo): Promise<{ ref: string; ours?: string }> {
-  const { ref, oid, absent } = await readHead(repo);
-  if (oid === undefined && !absent) throw new Error('your current branch appears to be broken');
-  return { ref, ours: oid };
-}
-
 export async function mergeRef(
   repo: MergeRepo,
   input: MergeInput,
@@ -42,12 +36,15 @@ export async function mergeRef(
 ): Promise<MergeSummary> {
   const { fs, dir } = repo;
   const { author, committer = author, fastForwardOnly, cwd } = input;
-  if (input.theirs === 'FETCH_HEAD') throw new NotImplementedError(`git.${feature}.fetch-head`);
+  if (input.theirs === 'FETCH_HEAD') return mergeFetched(repo, input);
   // Of an id a branch is called by it gives the name only: the id stands for itself.
   const [named] = await refsMeant(repo, input.theirs);
   const theirs = await repo.resolveRevision(input.theirs);
   const summary = { oid: theirs, alreadyMerged: false, fastForward: false, mergeCommit: false };
-  const { ref, ours } = await headOf(repo);
+  const { ref, oid: ours } = await readHead(repo);
+  // Into a branch without a commit git pulls no annotated tag.
+  if (feature === 'pull' && ours === undefined && theirs !== input.theirs)
+    throw new NotCommitError(input.theirs, 'tag');
   await repo.preflight([ours, theirs].filter((oid) => oid !== undefined));
   const bases = ours === undefined ? [] : await mergeBases(repo, ours, theirs);
   if (bases.includes(theirs)) return { ...summary, oid: ours, alreadyMerged: true };
@@ -74,8 +71,9 @@ export async function mergeRef(
   const into = branch === 'main' || branch === 'master' ? '' : ` into ${branch}`;
   const subject = `${input.message ?? `Merge ${described(input.theirs, named?.ref)}`}${into}`;
   // An annotated tag brings its own message.
-  const read = named && (await git.readObject({ fs, dir, oid: named.oid, format: 'parsed' }));
-  const tag = read?.type === 'tag' ? (read.object as { message: string }) : undefined;
+  const id = named?.oid ?? (/^[0-9a-f]{40}$/.test(input.theirs) ? input.theirs : undefined);
+  const read = id && (await git.readObject({ fs, dir, oid: id, format: 'parsed' }));
+  const tag = read && read.type === 'tag' ? (read.object as { message: string }) : undefined;
   const message = tag ? `${subject}\n\n${tag.message}` : subject;
   const parent = [ours, theirs];
   const oid = await git.commit({
@@ -86,6 +84,25 @@ export async function mergeRef(
   return { ...summary, oid, mergeCommit: true };
 }
 
+/** What the last fetch brought for a merge; a branch called `FETCH_HEAD` does not go for it. */
+async function mergeFetched(repo: MergeRepo, input: MergeInput): Promise<MergeSummary> {
+  const [one, ...more] = (await readFetchHead(repo)).filter(({ forMerge }) => forMerge);
+  if (one === undefined) {
+    if ((await readHead(repo)).oid === undefined)
+      throw new Error('FETCH_HEAD - not something we can merge');
+    return { alreadyMerged: true, fastForward: false, mergeCommit: false };
+  }
+  if (more.length > 0) {
+    throw new NotImplementedError(
+      'git.merge.fetch-head',
+      `the merge was not started and your files are as they were: the last fetch brought ${more.length + 1} branches to merge at once; merge them one by one`,
+    );
+  }
+  // git leaves out that it came from here.
+  const message = input.message ?? `Merge ${one.description.replace(/ of \.$/, '')}`;
+  return mergeRef(repo, { ...input, theirs: one.oid, message });
+}
+
 export async function cherryPick(repo: MergeRepo, input: CherryPickInput): Promise<string> {
   const { fs, dir } = repo;
   const { commit } = await git.readCommit({ fs, dir, oid: input.oid });
@@ -94,7 +111,7 @@ export async function cherryPick(repo: MergeRepo, input: CherryPickInput): Promi
   if (second !== undefined) {
     throw new NotImplementedError('git.cherry-pick.mainline', `${input.oid} is a merge`);
   }
-  const { ours } = await headOf(repo);
+  const { oid: ours } = await readHead(repo);
   // git takes the commit's files as they are.
   if (ours === undefined) throw new NotImplementedError('git.cherry-pick.unborn');
   await repo.preflight([ours, input.oid, ...parents]);
@@ -216,7 +233,8 @@ async function advance(
   fastForward: boolean,
   cwd: string | undefined,
 ): Promise<void> {
-  await switchTree({ fs, dir, from, to, force: false, cwd: insideOf(dir, cwd) }).catch((cause) => {
+  const move = { fs, dir, from, to, force: false, cwd: insideOf(dir, cwd), recurses: false };
+  await switchTree(move).catch((cause) => {
     if (!(cause instanceof CheckoutConflictError)) throw cause;
     throw new MergeRefusedError(verb, fastForward, [], cause);
   });

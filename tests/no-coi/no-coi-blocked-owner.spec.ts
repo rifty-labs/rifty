@@ -1,0 +1,110 @@
+import { execFile } from 'node:child_process';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { promisify } from 'node:util';
+import { SYNC_FS_TIMEOUT_MS } from '../../packages/service-worker/src/sync-fs-bridge.ts';
+import { expect, test } from './fixtures/test.ts';
+
+/**
+ * ADR-0673 §2: the owner (the root's realm) blocked; a nested parent kills its child, whose write
+ * waits at the owner. As in Node, the write lands before the parent's `'close'`. Without the end's
+ * retry on the SW's 504 it lands after once the block outlasts two owner calls of the parent (the
+ * end, then its settle), each waiting out the SW's timeout: so the block is derived from it.
+ */
+const BLOCK_MS = 2 * SYNC_FS_TIMEOUT_MS + 5_000;
+// The write starts once the root is blocked (300 ms after `ready`; the root's last line says it did,
+// else a write before the block would pass without the retry too), the kill well after it is sent.
+const program = `
+const { spawn } = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
+const file = path.join(__dirname, 'blocked-owner-write');
+const role = process.argv[2] ?? 'root';
+if (role === 'child') {
+  console.log('ready');
+  setTimeout(() => fs.writeFileSync(file, 'sent before the kill'), 300);
+  setInterval(() => {}, 1000);
+} else if (role === 'parent') {
+  const child = spawn(process.execPath, [__filename, 'child']);
+  child.stdout.once('data', () => {
+    console.log('child ready');
+    setTimeout(() => child.kill('SIGKILL'), 1500);
+  });
+  child.on('close', (code, signal) => {
+    const closed = Date.now();
+    console.log('write before close', fs.statSync(file).mtimeMs <= closed, code, signal);
+  });
+} else {
+  let blocked;
+  const parent = spawn(process.execPath, [__filename, 'parent']);
+  parent.stdout.once('data', () => {
+    blocked = Date.now();
+    for (; Date.now() - blocked < ${BLOCK_MS};);
+  });
+  parent.stdout.pipe(process.stdout);
+  parent.on('close', () => console.log('write while blocked', fs.statSync(file).mtimeMs >= blocked));
+}
+`;
+
+test('a nested kill while the owner is blocked: the child’s write lands before its parent’s close, as in Node', async ({
+  page,
+}) => {
+  test.setTimeout(BLOCK_MS + 90_000);
+  const root = process.cwd().replaceAll('\\', '/');
+  const directory = await mkdtemp(join(tmpdir(), 'rifty-no-coi-blocked-owner-'));
+  try {
+    await writeFile(join(directory, 'blocked-owner.cjs'), program);
+    // Node's side runs beside rifty's: the block is paid once.
+    const oracle = promisify(execFile)(process.execPath, ['blocked-owner.cjs'], {
+      cwd: directory,
+      timeout: BLOCK_MS + 30_000,
+      env: { NO_COLOR: '1', PATH: dirname(process.execPath) },
+    });
+    await page.goto('/no-coi-harness.html');
+    const rifty = page.evaluate(
+      async ({ root, program, withinMs }) => {
+        const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+        const sandbox = await createSandbox({
+          requireCrossOriginIsolation: false,
+          serviceWorkerUrl: '/sw.js',
+          storage: { persistence: 'preferred' },
+          toolchain: {
+            workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+          },
+        });
+        Reflect.set(globalThis, 'noCoiBlockedOwnerSandbox', sandbox);
+        await sandbox.fs.writeFile('/blocked/blocked-owner.cjs', program);
+        return await Promise.race([
+          sandbox.project({ root: '/blocked' }).run('node blocked-owner.cjs').completion,
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error('blocked-owner acceptance timed out')), withinMs),
+          ),
+        ]);
+      },
+      { root, program, withinMs: BLOCK_MS + 30_000 },
+    );
+    const [node, observed] = await Promise.all([oracle, rifty]);
+    await test.info().attach('node-oracle', {
+      body: JSON.stringify({ version: process.version, ...node }),
+      contentType: 'application/json',
+    });
+    expect(node.stdout).toBe(
+      'child ready\nwrite before close true null SIGKILL\nwrite while blocked true\n',
+    );
+    expect(observed, JSON.stringify(observed)).toMatchObject({
+      status: 'exited',
+      exitCode: 0,
+      stdout: node.stdout,
+      stderr: node.stderr,
+    });
+    await expect
+      .poll(() => page.workers().length, {
+        message: 'only the SDK owner remains after process completion',
+      })
+      .toBe(1);
+  } finally {
+    await page.evaluate(() => Reflect.get(globalThis, 'noCoiBlockedOwnerSandbox')?.dispose());
+    await rm(directory, { recursive: true, force: true });
+  }
+});

@@ -60,7 +60,11 @@ describe('child_process.spawn', () => {
 
 describe('child_process.exec', () => {
   // exec runs `/bin/sh -c`: the shell a host installs (Workbench, parity harness).
-  beforeAll(() => installChildCommandExecutor(createShellChildCommands()));
+  beforeAll(async () => {
+    installChildCommandExecutor(createShellChildCommands());
+    // The first `sh` loads ~130 modules through Vitest's main process: not the row's time (#1436).
+    await import('../../../packages/shell/src/shell.ts');
+  }, 60_000);
   afterAll(() => installChildCommandExecutor(null));
 
   it('buffers stdout/stderr into callback', async () => {

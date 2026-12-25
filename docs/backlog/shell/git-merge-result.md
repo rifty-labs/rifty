@@ -26,6 +26,7 @@ Each row: rifty exits 0. Uncommitted work is not touched by any of them.
 Refused, where git goes on; nothing lost:
 
 - two best common ancestors that conflict: git goes on with the markers in the files; more than two;
+- `merge FETCH_HEAD` with several branches for a merge in it (`git fetch origin side third` of the host's git): an octopus;
 - `cherry-pick` onto an unborn branch;
 - `pull <url>` without a remote `origin`; `pull origin +topic`.
 
@@ -44,15 +45,24 @@ A boolean setting written `0x0` or `0k` (`core.warnAmbiguousRefs`, `checkout.gue
 `checkout -b` and `switch -c` with a start: a disk that fails midway leaves a new branch, and the error does not say so
 (`git branch` does; seen with the judge of `git-branch.fault.test.ts`).
 
-`merge FETCH_HEAD` is refused by name: git takes from the file what `fetch` marked for a merge. `@` for `HEAD` is unknown in
+`@` for `HEAD` is unknown in
 any revision. `git-push.ts` and `switch-ref.ts` still ask `git.resolveRef`, which takes the target of a symbolic ref for a
 short name (`follow` in `refs.ts` does not).
 
 `merge` before the first commit, refused over a file in the way: git says `fatal: read-tree failed`, 128; rifty as for a
-fast-forward, `Aborting`, 1. `pull origin` on a detached HEAD: git fetches, then stops with 1 and advice; rifty stops first, 128.
+fast-forward, `Aborting`, 1. `pull origin` on a detached HEAD: git fetches, then stops with 1 and advice; rifty without the advice, 128.
 
-`pull <url> v2` of an annotated tag: git puts the tag's message below `Merge tag 'v2' of …`, rifty only that line.
+`pull <url> v2` of an annotated tag not here, where the branch could fast-forward: git makes a merge commit with the
+tag's message, rifty moves the branch.
 `pull up` on a detached HEAD, `up` without `remote.up.fetch`: git merges its HEAD, rifty refuses (`You are not currently on
 a branch.`), 128.
 
 An edit on the disk of a file the merge changes, beside a conflict elsewhere: git names the edit, rifty the conflict.
+
+On a branch that is a symbolic ref to itself `status`, and `reset` with a name that could be a file, end with
+isomorphic-git's `InternalError`, nothing written. `reset <file>` there takes the file out of the index, as git does, and
+then ends with that error, 128; git with 0. A bare `reset` does the same to the whole index. `reset <commit>` with `HEAD`
+behind more than five symbolic refs: git moves the last one, rifty refuses, 128 (`your current branch appears to be broken`).
+
+`.git/HEAD` written by hand, with several blanks after `ref:` or an id in capitals: `reset HEAD` ends with isomorphic-git's
+`NotFoundError`, the index stays; git resets.

@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
+import { triggerPackument } from '../../packages/npm-client/src/_test-fixtures/trigger-packument.mjs';
 import { bootOwner, closeOwner, execLine, gotoHarness, readOwnerFile } from './fixtures.ts';
 
 const VERIFIED_VERSIONS: readonly string[] = JSON.parse(
@@ -58,21 +59,23 @@ for (const version of VERIFIED_VERSIONS) {
         await route.fulfill({ body: archive, contentType: 'application/octet-stream' });
         return;
       }
-      expect(decodeURIComponent(path.split('/npm-registry/')[1] ?? '')).toBe('lightningcss-wasm');
-      await route.fulfill({
-        json: {
-          name: 'lightningcss-wasm',
-          'dist-tags': { latest: version },
-          versions: {
-            [version]: {
-              ...manifest,
-              dist: {
-                tarball: new URL(`./lightningcss-wasm-${version}.tgz`, route.request().url()).href,
-                integrity: `sha512-${createHash('sha512').update(archive).digest('base64')}`,
-              },
+      const twin = {
+        name: 'lightningcss-wasm',
+        'dist-tags': { latest: version },
+        versions: {
+          [version]: {
+            ...manifest,
+            dist: {
+              tarball: new URL(`./lightningcss-wasm-${version}.tgz`, route.request().url()).href,
+              integrity: `sha512-${createHash('sha512').update(archive).digest('base64')}`,
             },
           },
         },
+      };
+      const name = decodeURIComponent(path.split('/npm-registry/')[1] ?? '');
+      expect(['lightningcss', 'lightningcss-wasm']).toContain(name);
+      await route.fulfill({
+        json: name === 'lightningcss' ? triggerPackument(name, twin) : twin,
       });
     });
     await gotoHarness(page);
@@ -108,7 +111,11 @@ for (const version of VERIFIED_VERSIONS) {
       const result = await readOwnerFile(page, '/scratch/lightningcss-result.json');
       expect(result.ok, result.error).toBe(true);
       expect(JSON.parse(result.text)).toEqual(ORACLE[version]?.result);
-      expect(reads).toEqual(['lightningcss-wasm', `lightningcss-wasm-${version}.tgz`]);
+      expect(reads).toEqual([
+        'lightningcss',
+        'lightningcss-wasm',
+        `lightningcss-wasm-${version}.tgz`,
+      ]);
     } finally {
       await closeOwner(page);
     }

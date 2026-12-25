@@ -100,7 +100,7 @@ interface PlaygroundScmAuthority {
   readonly projectRoot: string;
   readonly vfs: Vfs;
   readonly git: ReturnType<typeof makeGit>;
-  readonly commitIdentity: GitIdentity;
+  readonly commitIdentity: () => Promise<GitIdentity>;
 }
 
 type CreatePlaygroundScmAdapter = (authority: PlaygroundScmAuthority) => Promise<PlaygroundScm>;
@@ -198,7 +198,7 @@ async function harness(): Promise<ScmHarness> {
     projectRoot: PROJECT_ROOT,
     vfs,
     git,
-    commitIdentity: COMMIT_IDENTITY,
+    commitIdentity: async () => COMMIT_IDENTITY,
   });
   return { vfs, git, scm };
 }
@@ -226,7 +226,7 @@ async function commitRefusalHarness(
     projectRoot: PROJECT_ROOT,
     vfs,
     git,
-    commitIdentity: COMMIT_IDENTITY,
+    commitIdentity: async () => COMMIT_IDENTITY,
   });
   return { vfs, git, scm };
 }
@@ -277,7 +277,7 @@ async function diffMatrixHarness(): Promise<ScmHarness> {
     projectRoot: PROJECT_ROOT,
     vfs,
     git,
-    commitIdentity: COMMIT_IDENTITY,
+    commitIdentity: async () => COMMIT_IDENTITY,
   });
   return { vfs, git, scm };
 }
@@ -401,7 +401,7 @@ describe('Playground SCM real-backend Contract+RED', () => {
       projectRoot: PROJECT_ROOT,
       vfs: h.vfs,
       git,
-      commitIdentity: COMMIT_IDENTITY,
+      commitIdentity: async () => COMMIT_IDENTITY,
     });
 
     expect(scm.snapshot().changes).toEqual([
@@ -431,7 +431,7 @@ describe('Playground SCM real-backend Contract+RED', () => {
       projectRoot: PROJECT_ROOT,
       vfs: h.vfs,
       git: withStatusEntries(h.git, () => entries),
-      commitIdentity: COMMIT_IDENTITY,
+      commitIdentity: async () => COMMIT_IDENTITY,
     });
 
     entries = [{ kind: 'unsupported', filepath: 'src/future.ts', rawStatusMatrixCode: '999' }];
@@ -447,7 +447,7 @@ describe('Playground SCM real-backend Contract+RED', () => {
       projectRoot: PROJECT_ROOT,
       vfs: h.vfs,
       git: withStatusEntries(h.git, () => entries),
-      commitIdentity: COMMIT_IDENTITY,
+      commitIdentity: async () => COMMIT_IDENTITY,
     });
 
     entries = [
@@ -511,7 +511,7 @@ describe('Playground SCM real-backend Contract+RED', () => {
         projectRoot: PROJECT_ROOT,
         vfs,
         git,
-        commitIdentity: COMMIT_IDENTITY,
+        commitIdentity: async () => COMMIT_IDENTITY,
       });
       const staged = findChange(scm.snapshot(), DISCARD, 'staged');
       const working = findChange(scm.snapshot(), DISCARD, 'working');
@@ -546,7 +546,7 @@ describe('Playground SCM real-backend Contract+RED', () => {
       projectRoot: PROJECT_ROOT,
       vfs,
       git,
-      commitIdentity: COMMIT_IDENTITY,
+      commitIdentity: async () => COMMIT_IDENTITY,
     });
 
     expect(scm.snapshot().changes).toEqual([]);

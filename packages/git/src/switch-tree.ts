@@ -14,10 +14,12 @@
  * isomorphic-git's own checkout compares only the
  * index with the target: a staged edit is overwritten, a file that became a directory fails midway.
  */
+import { NotImplementedError } from '@riftydev/io';
 import { joinPath } from '@riftydev/vfs/internal';
 import git, { type WalkerEntry } from 'isomorphic-git';
 import { GitIndexManager } from 'isomorphic-git/managers';
 import { FileSystem } from 'isomorphic-git/models';
+import { configEntries } from './config-text.ts';
 import {
   CallerDirectoryError,
   CheckoutConflictError,
@@ -26,6 +28,7 @@ import {
 } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
+import { type Why, type Worktree, inTheWay } from './in-the-way.ts';
 import { NO_FILE, entryAt, parentsOf, placeEntry, removeEntries } from './worktree-entry.ts';
 
 export interface Entry {
@@ -47,6 +50,8 @@ export interface SwitchTreeInput {
   readonly force: boolean;
   /** Repo-relative directory of the caller: git keeps it when it empties. */
   readonly cwd: string | undefined;
+  /** git heeds `submodule.recurse`: in a switch, not in a merge. */
+  readonly recurses: boolean;
 }
 
 export type Stat = Awaited<ReturnType<GitFs['promises']['lstat']>>;
@@ -97,6 +102,24 @@ export async function gitdirOf(fs: GitFs, dir: string): Promise<string> {
   return (await fs.promises.stat(dotgit)).isFile()
     ? String(await fs.promises.readFile(dotgit, 'utf8')).slice('gitdir: '.length)
     : dotgit;
+}
+
+/** `submodule.recurse`, by git's grammar; a file `[include]` names may set it, and is not read. */
+async function recursesInto(io: GitFs['promises'], gitdir: string): Promise<boolean> {
+  const texts: string[] = [];
+  for (const name of ['config', 'config.worktree']) {
+    texts.push(String((await io.readFile(`${gitdir}/${name}`, 'utf8').catch(absentOnProbe)) || ''));
+  }
+  const last = texts
+    .flatMap(configEntries)
+    .filter(({ section, subsection, name }) =>
+      section === 'submodule'
+        ? subsection === undefined && name === 'recurse'
+        : /^include(if)?$/.test(section) && name === 'path',
+    )
+    .at(-1);
+  if (last?.section !== 'submodule') return last !== undefined;
+  return !/^(|false|no|off|[+-]?(0x)?0+[kmg]?)$/i.test(last.value ?? 'true');
 }
 
 export async function switchTree(input: SwitchTreeInput): Promise<void> {
@@ -163,45 +186,6 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
   /** With `-f`: files of the target that a link in the place of their directory gives. */
   const linked = new Map<string, { to: Entry; link: string }>();
 
-  /** The directory at `path` holds nothing but what the index has. */
-  const checkDirectory = async (path: string): Promise<void> => {
-    for (const [name, entry] of staged) {
-      if (!name.startsWith(`${path}/`)) continue;
-      if (!(await holds(name, entry))) return refuse('changed', name);
-    }
-    const untracked = async (inside: string): Promise<boolean> => {
-      for (const name of await io.readdir(abs(inside))) {
-        const child = `${inside}/${name}`;
-        if (staged.has(child)) continue;
-        const { stat } = await at(child);
-        // A repository inside is never ignored, whatever the rules say of its `.git`.
-        if (stat === false || !stat.isDirectory() || name === '.git') return true;
-        if (await untracked(child)) return true;
-      }
-      return false;
-    };
-    if (await untracked(path)) refuse('directory', path);
-  };
-  /**
-   * Nothing the index does not know stands where `path` goes. git overwrites a file its ignore
-   * rules cover; here it is refused too, until every command leaves the index as git does
-   * (backlog `shell/git-ignore-matching`).
-   */
-  const absent = async (path: string, why: CheckoutRefusal): Promise<void> => {
-    const { above, stat } = await at(path);
-    if (above === undefined && !stat) return;
-    if (stat !== false && stat.isDirectory()) {
-      await checkDirectory(path);
-      if (refused.get('directory')?.includes(path)) return;
-      // Nothing takes the place of a path that is only gone: git minds that directory alone.
-      const below = why === 'untracked-overwritten' && cwd?.startsWith(`${path}/`);
-      if (cwd !== undefined && (cwd === path || below)) refuse('cwd', cwd);
-      return;
-    }
-    if (above && (remove.has(above) || refused.get('staged')?.includes(above))) return;
-    refuse(why, above ?? path);
-  };
-
   if (force) {
     const target = await changedPaths(input, cache, undefined, input.to);
     if (cwd !== undefined) {
@@ -222,7 +206,7 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
       } else write.set(path, to);
     }
   } else {
-    const free: [path: string, why: CheckoutRefusal][] = [];
+    const free: [path: string, why: Why][] = [];
     const changes = await changedPaths(input, cache, input.from, input.to);
     for (const [path, { from, to }] of changes) {
       const current = staged.get(path);
@@ -247,7 +231,18 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
         refuse('changed', name);
       }
     }
-    for (const [path, why] of free) await absent(path, why);
+    const worktree: Worktree = {
+      indexed: staged,
+      cwd,
+      at,
+      names: (path) => io.readdir(abs(path)),
+      unchanged: (path) => holds(path, staged.get(path) as Entry),
+      leaves: (path) => remove.has(path) || Boolean(refused.get('staged')?.includes(path)),
+    };
+    for (const [path, why] of free) {
+      const found = await inTheWay(path, why, worktree);
+      if (found) refuse(found.why, found.path);
+    }
     // git does not look into a directory whose place is already refused to a file.
     const taken = (refused.get('untracked-overwritten') ?? []).filter((at) => changes.get(at)?.to);
     const seen = refused
@@ -255,6 +250,23 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
       ?.filter((p) => !parentsOf(p).some((at) => taken.includes(at)));
     if (seen) refused.set('changed', seen);
     if (refused.size > 0) throw new CheckoutConflictError(refused);
+    // `submodule.recurse`: git looks for changes in a submodule before a file takes its place, or that
+    // of a directory over it. Here it is not looked into.
+    for (const [path, { mode }] of input.recurses ? staged : []) {
+      if (mode !== GITLINK) continue;
+      const taken = [path, ...parentsOf(path)].some((over) => {
+        const to = changes.get(over)?.to;
+        return to && to.mode !== GITLINK;
+      });
+      const { stat } = await at(path);
+      if (!taken || !stat || !stat.isDirectory()) continue;
+      if ((await io.readdir(abs(path))).length === 0) continue;
+      if (await recursesInto(io, gitdir))
+        throw new NotImplementedError(
+          'git.submodule.recurse',
+          `a file takes the place of the submodule ${path}`,
+        );
+    }
   }
 
   // A missing object stops the switch here, not halfway.

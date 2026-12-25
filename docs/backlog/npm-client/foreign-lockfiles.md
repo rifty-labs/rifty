@@ -1,0 +1,26 @@
+---
+area: npm-client
+status: draft
+title: Projects locked by yarn, by npm-shrinkwrap.json or by a v1/v2 package-lock.json
+created: 2026-12-24
+why: npm reads all four; rifty passes the first two by and refuses the last two, so such a project gets other versions or no install
+user_story: As a developer opening a project with a yarn.lock or an old package-lock.json, I want `npm install` to keep its versions, but today rifty resolves anew or stops
+sources: [ADR-0665]
+code: [packages/npm-client/src/ideal-tree.ts, packages/npm-client/src/installer-lockfile-reader.ts]
+---
+
+## Context
+
+npm 11.21.3's Arborist, bundled since ADR-0665, reads each of them itself:
+
+- `npm-shrinkwrap.json` stands for `package-lock.json` and is the file written back;
+- `yarn.lock` gives the versions when there is no npm lock, and is kept up to date;
+- lock v1 and v2 are read, and written as v3 (v1: with a metadata request for each package).
+
+rifty hides the first two from it (`createNpm`, the marker is there) and refuses the last two:
+`NotImplementedError('npm-client.lockfile.v1')`, `…v2`. Every other reader of the project's lock
+(restore on open, snapshots, `npm uninstall`, Eddy) knows `package-lock.json` v3 alone.
+
+## Next
+
+The four files against real npm: fresh install, `npm install <name>`, `npm uninstall`, reopening.

@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { bakedOverrides, internalsShims } from '../src/index.ts';
+import { internalsShims } from '../src/index.ts';
 import {
   coiIdentityForRecipeIdentity,
   identityForRecipe,
@@ -57,9 +57,8 @@ export async function buildInstallArtifactIdentityFile(): Promise<InstallArtifac
 
 export async function buildInstallArtifactRecipe() {
   return {
-    schema: 3,
+    schema: 4,
     npmTarballLayout: 'strip-one-component-v1',
-    bakedOverrides,
     internalsShims,
     builtinShadowSubstitutionCatalog: {
       id: builtinShadowSubstitutionCatalog.id,

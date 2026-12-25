@@ -262,10 +262,10 @@ describe('mapGitNetworkError: the login in an address', () => {
         () => git.lsRemote({ url }),
         () => git.fetch({ url }),
         () => git.pull({ url, author }),
-        () => git.push({ url }),
+        async () => git.push(await git.pushTarget({ repository: url })),
         () => git.fetch(),
         () => git.pull({ author }),
-        () => git.push({ remote: 'origin', ref: 'HEAD' }),
+        async () => git.push(await git.pushTarget({ repository: 'origin', specs: ['HEAD'] })),
       ]) {
         failed.push(await run().catch((e: unknown) => e));
       }
@@ -307,8 +307,10 @@ describe('mapGitNetworkError: the login in an address', () => {
   )('%s asks the host of the address, as %s', async (verb, written, sent) => {
     const asked: unknown[] = [];
     const request = (req: { url: string; headers?: Record<string, string> }) => {
-      asked.push([new URL(req.url).host, req.headers?.Authorization]);
-      return Promise.reject(new Error('asked'));
+      const login = req.headers?.Authorization;
+      asked.push([new URL(req.url).host, login]);
+      if (login !== undefined) return Promise.reject(new Error('asked'));
+      return Promise.resolve({ statusCode: 401, headers: {}, body: [] });
     };
     const git = await freshGit({ http: { request } });
     const url = `http://${written}@host/x.git`;
@@ -320,7 +322,8 @@ describe('mapGitNetworkError: the login in an address', () => {
       await git.commit({ message: 'm', author });
       if (verb === 'fetch <url>') return git.fetch({ url });
       if (verb === 'pull <url>') return git.pull({ url, author });
-      if (verb === 'push <url>') return git.push({ url, ref: 'HEAD' });
+      if (verb === 'push <url>')
+        return git.push(await git.pushTarget({ repository: url, specs: ['HEAD'] }));
       const other = verb === 'push to pushDefault' || verb === 'fetch of a branch';
       if (verb !== 'push to pushurl') await git.addRemote(other ? 'far' : 'origin', url);
       else {
@@ -333,10 +336,14 @@ describe('mapGitNetworkError: the login in an address', () => {
         await git.setConfig(`branch.${await git.currentBranch()}.remote`, 'far');
       }
       if (verb.startsWith('fetch')) return git.fetch();
-      return verb === 'pull' ? git.pull({ author }) : git.push({ ref: 'HEAD' });
+      if (verb === 'pull') return git.pull({ author });
+      return git.push(await git.pushTarget({ specs: ['HEAD'] }));
     };
     await expect(run()).rejects.toThrow('asked');
-    expect(asked).toEqual([['host', `Basic ${btoa(sent)}`]]);
+    expect(asked).toEqual([
+      ['host', undefined],
+      ['host', `Basic ${btoa(sent)}`],
+    ]);
   });
 
   // git takes the name before the `:` for a host to reach by ssh.

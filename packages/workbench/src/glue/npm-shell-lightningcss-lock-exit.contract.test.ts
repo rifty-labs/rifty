@@ -10,6 +10,7 @@ import { RegistryClient, type VersionManifest, extractTarGz } from '@riftydev/np
 import { Shell } from '@riftydev/shell';
 import { createMemoryFs } from '@riftydev/vfs/internal';
 import { expect, it } from 'vitest';
+import { triggerPackument } from '../../../npm-client/src/_test-fixtures/trigger-packument.mjs';
 import { createTestNpmPackageAcquisitionAuthority } from './npm-shell-command.test-fixture.ts';
 import { createNpmShellCommand } from './npm-shell-command.ts';
 
@@ -45,6 +46,18 @@ async function upstream() {
     }),
   );
   const latest = entries[1]!.manifest;
+  const twin = {
+    name: 'lightningcss-wasm',
+    'dist-tags': { latest: '1.33.0' },
+    versions: {
+      '1.31.1': {
+        ...latest,
+        version: '1.31.1',
+        dist: { ...latest.dist, tarball: `${UPSTREAM}/1.31.1-never-served.tgz` },
+      },
+      ...Object.fromEntries(entries.map((entry) => [entry.version, entry.manifest])),
+    },
+  };
   const requests: string[] = [];
   const registry = new RegistryClient({
     baseUrl: UPSTREAM,
@@ -54,19 +67,9 @@ async function upstream() {
       requests.push(path);
       const entry = entries.find(({ version }) => path === `/lightningcss-wasm-${version}.tgz`);
       if (entry) return new Response(new Uint8Array(entry.bytes));
+      if (path === '/lightningcss') return Response.json(triggerPackument('lightningcss', twin));
       if (path !== '/lightningcss-wasm') throw new Error(`Unexpected registry request ${path}`);
-      return Response.json({
-        name: 'lightningcss-wasm',
-        'dist-tags': { latest: '1.33.0' },
-        versions: {
-          '1.31.1': {
-            ...latest,
-            version: '1.31.1',
-            dist: { ...latest.dist, tarball: `${UPSTREAM}/1.31.1-never-served.tgz` },
-          },
-          ...Object.fromEntries(entries.map((entry) => [entry.version, entry.manifest])),
-        },
-      });
+      return Response.json(twin);
     },
   });
   return { registry, requests };
@@ -95,7 +98,7 @@ it('COI: `npm install` refuses the 1.31.1 lock pin by name; the named exit `npm 
     );
     expect(await pair.vfs.exists(`${ROOT}/node_modules`)).toBe(false);
     expect(await pair.vfs.readFileText(`${ROOT}/package-lock.json`)).toBe(LOCK);
-    expect(requests).toEqual(['/lightningcss-wasm']);
+    expect(requests).toEqual([]);
 
     const exit = await shell.run('npm install lightningcss');
     expect(exit.exitCode).toBe(0);

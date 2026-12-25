@@ -6,6 +6,7 @@
  * browser page. Gaps throw a real {@link NotImplementedError} — never a stub.
  */
 import { NotImplementedError } from '@riftydev/io';
+import type { PushedRef } from './types.ts';
 
 /**
  * Typed git USER errors (normal git failures, NOT NotImplementedError ceilings).
@@ -53,6 +54,22 @@ export class MergeRefusedError extends Error {
   ) {
     super(`${verb} would overwrite local changes`);
     this.name = 'MergeRefusedError';
+  }
+}
+
+/** A commit by path met a directory where the file was: git takes one only as a repository. */
+export class NoCommitCheckedOutError extends Error {
+  constructor(readonly filepath: string) {
+    super(`'${filepath}' does not have a commit checked out`);
+    this.name = 'NoCommitCheckedOutError';
+  }
+}
+
+/** The branch HEAD is on has a file that gives no commit. */
+export class BrokenBranchError extends Error {
+  constructor(ref: string) {
+    super(`cannot lock ref 'HEAD': unable to resolve reference '${ref}': reference broken`);
+    this.name = 'BrokenBranchError';
   }
 }
 
@@ -135,10 +152,33 @@ export class NotCommitError extends Error {
   }
 }
 
+/** `-u` or `--track` with a name nothing answers to. */
+export class MissingUpstreamError extends Error {
+  constructor(upstream: string) {
+    super(`the requested upstream branch '${upstream}' does not exist`);
+    this.name = 'MissingUpstreamError';
+  }
+}
+
+/** A push that broke off after the server had answered for some refs. */
+export class PushStopped extends Error {
+  constructor(
+    readonly refs: PushedRef[],
+    override readonly cause: unknown,
+  ) {
+    super(cause instanceof Error ? cause.message : String(cause));
+    this.name = 'PushStopped';
+  }
+}
+
 /** A push git does not begin: where to, or what, is not clear. */
 export class PushRefusal extends Error {
-  constructor(message: string) {
-    super(`fatal: ${message}`);
+  constructor(
+    message: string,
+    /** git ends before it asks the remote. */
+    readonly fatal = true,
+  ) {
+    super(message);
     this.name = 'PushRefusal';
   }
 }
@@ -148,6 +188,14 @@ export class BranchNameError extends Error {
   constructor(readonly branch: string) {
     super(`'${branch}' is not a valid branch name`);
     this.name = 'BranchNameError';
+  }
+}
+
+/** `git tag`: what git says instead of making the tag. */
+export class TagRefusal extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'TagRefusal';
   }
 }
 
@@ -267,6 +315,41 @@ export function assertCorsReachable(url: string, corsProxy: string): void {
   }
 }
 
+/** `git pull` that names no branch, where the current one follows none of that remote, or a `gone` one. */
+export class PullTargetError extends Error {
+  constructor(
+    branch: string,
+    remote: string | undefined,
+    remotes: { remote: string }[],
+    gone?: string,
+  ) {
+    const [only, more] = remotes;
+    super(
+      gone !== undefined
+        ? `Your configuration specifies to merge with the ref '${gone}'
+from the remote, but no such ref was fetched.
+`
+        : remote === undefined
+          ? `There is no tracking information for the current branch.
+Please specify which branch you want to merge with.
+See git-pull(1) for details.
+
+    git pull <remote> <branch>
+
+If you wish to set tracking information for this branch you can do so with:
+
+    git branch --set-upstream-to=${more ? '<remote>' : (only?.remote ?? '<remote>')}/<branch> ${branch}
+
+`
+          : `You asked to pull from the remote '${remote}', but did not specify
+a branch. Because this is not the default configured remote
+for your current branch, you must specify a branch on the command line.
+`,
+    );
+    this.name = 'PullTargetError';
+  }
+}
+
 /**
  * `url` for isomorphic-git, which like a browser takes a bare `\` in the login for `/`, and would ask
  * the host named before it for a path that holds the rest. A `%` that escapes nothing goes too: with
@@ -285,6 +368,14 @@ function withEscapes(url: string): string {
   return login
     ? url.replace(login, () => login.replace(/\\|%(?![\da-f]{2})/gi, encodeURIComponent))
     : url;
+}
+
+/** The server asked for a login and refused the one it got. The address holds none. */
+export class AuthenticationFailedError extends Error {
+  constructor(address: string) {
+    super(`Authentication failed for '${address.replace(/\/?$/, '/')}'`);
+    this.name = 'AuthenticationFailedError';
+  }
 }
 
 /** `text` naming these addresses as git shows them: without the name and the password. */
@@ -350,6 +441,8 @@ export function mapGitNetworkError(err: unknown, addresses: readonly string[] = 
  */
 function isShallowPushError(err: unknown): boolean {
   if (typeof err !== 'object' || err === null) return false;
+  // Its message holds the address, which may say it too.
+  if (err instanceof AuthenticationFailedError) return false;
   const { message } = err as { message?: unknown };
   return typeof message === 'string' && /shallow/i.test(message);
 }

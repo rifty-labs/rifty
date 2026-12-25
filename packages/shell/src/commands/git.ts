@@ -4,22 +4,15 @@
  * LOCAL porcelain + network verbs (clone/fetch/pull/push) use smart-HTTP;
  * unsupported transports, the browser cross-origin wall, and real network
  * errors all surface as a loud exit-128, never a fake success.
- *
- * `status --porcelain` maps isomorphic-git's 3-char statusMatrix code
- * (`${head}${workdir}${stage}`) to git's two-column `XY` porcelain-v1 output.
- * The mapping was cross-checked against real git 2.50.1 (host) — see
- * {@link porcelainStatusLines}.
  */
 import {
-  EMPTY_COMMIT_MESSAGE_ERROR,
   EMPTY_TREE,
+  FETCH_WRITES,
   StashRefusal,
   type SupportedStatusEntry,
   assertSupportedTransport,
-  commitRefusal,
   makeGit,
   pathspecMatch,
-  porcelainStatusLines,
   requireSupportedStatusEntries,
 } from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
@@ -36,11 +29,9 @@ import { RepositoryBusyError, queuedRepositoryTurn, repositoryTurn } from '../re
 import type { CommandContext, ShellCommand } from '../types.ts';
 import { branchMayWrite, doBranch } from './_git-branch.ts';
 import {
-  EmptyPathspecError,
   type PathspecMapper,
   type PreparedCheckoutPlan,
   doCheckout,
-  hasEmptyInitDir,
   identityPathspec,
   makeRepoPathspecMapper,
   prepareCheckout,
@@ -49,20 +40,29 @@ import {
   renderRevisionAndPathAmbiguity,
   revisionExists,
 } from './_git-checkout.ts';
+import { cloneDestination, doClone, parseClone } from './_git-clone.ts';
+import { commitMayWrite, doCommit } from './_git-commit.ts';
 import { doConfig } from './_git-config.ts';
 import { isNotFound, storageFailureOr, throwIfStorageFailure } from './_git-errors.ts';
-import { warnSkippedHooks } from './_git-hooks.ts';
-import { renderMergeError } from './_git-merge.ts';
+import { GitfileError, refuseGitfile } from './_git-gitfile.ts';
+import { globalOptions, refuseOtherRepository, version } from './_git-global.ts';
+import { authorFrom, bothFrom, committerFrom } from './_git-identity.ts';
+import { type InitPlan, doInit, parseInit } from './_git-init.ts';
+import { renderMergeError, renderNetworkError } from './_git-merge.ts';
+import { doMv, moveTarget, parseMv } from './_git-mv.ts';
+import { doPush } from './_git-push.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
 import { parseRm, rmRefusal, submoduleRefusal, unlinkAll } from './_git-rm.ts';
 import { withStashAuthor } from './_git-stash-config.ts';
+import { doStatus } from './_git-status.ts';
 import { doSwitch } from './_git-switch.ts';
-import { tagMayWrite } from './_git-tag.ts';
+import { doTag, tagMayWrite } from './_git-tag.ts';
 import { changesSubmodule, entryAt, sameEntry } from './_git-tree-entry.ts';
 import { hasGlobMeta } from './_glob.ts';
-import { commandFileSystem, lstatOrNull, present } from './_shared.ts';
+import { commandFileSystem, lstatOrNull } from './_shared.ts';
 import { gitFs, syncVfs } from './_sync-vfs.ts';
 
+import { GitUsageError } from './_git-options.ts';
 import { doRevParse } from './_git-rev-parse.ts';
 
 /** Async VFS used by the `git` builtin (never undefined past the guard). */
@@ -124,72 +124,9 @@ async function assertRepoPaths(
   await assertion(absolute);
 }
 
-const DEFAULT_AUTHOR_NAME = 'rifty';
-const DEFAULT_AUTHOR_EMAIL = 'rifty@localhost';
-
 /** Short (7-char) oid, git's default abbreviation length. */
 function short(oid: string): string {
   return oid.slice(0, 7);
-}
-
-/** Porcelain v1 per-file rows. TODO(backlog: shell/git-status-porcelain-untracked-dir-collapse) — native -unormal collapses untracked dirs. */
-function renderPorcelain(entries: readonly SupportedStatusEntry[]): string {
-  const rows = entries.flatMap((e) =>
-    porcelainStatusLines(e.status).map((xy) => `${xy} ${e.filepath}\n`),
-  );
-  const untracked = (row: string): boolean => row.startsWith('??');
-  // git lists untracked files last.
-  return [...rows.filter((row) => !untracked(row)), ...rows.filter(untracked)].join('');
-}
-
-/** Human-readable default `git status` summary (not byte-exact git). */
-function renderStatusSummary(
-  branch: string | undefined,
-  entries: readonly SupportedStatusEntry[],
-): string {
-  const lines: string[] = [];
-  lines.push(`On branch ${branch ?? '(no branch)'}`);
-  const changed = entries.flatMap((entry) =>
-    porcelainStatusLines(entry.status).map((xy) => ({ entry, xy })),
-  );
-  if (changed.length === 0) {
-    lines.push('nothing to commit, working tree clean');
-    return `${lines.join('\n')}\n`;
-  }
-  for (const { entry, xy } of changed) {
-    lines.push(`  ${xy} ${entry.filepath}`);
-  }
-  return `${lines.join('\n')}\n`;
-}
-
-/** Author/committer identity — timestamp seconds, offset minutes (git canon). */
-interface Identity {
-  name: string;
-  email: string;
-  timestamp: number;
-  timezoneOffset: number;
-}
-
-/**
- * Resolve author identity + timestamp. Name/email precedence: `GIT_AUTHOR_*` env
- * → git config (`user.name`/`user.email`) → built-in default. (This is the real
- * payoff: `git config user.email x` then `git commit` with no env authors as x.)
- */
-async function identityFrom(g: Git, env: Record<string, string>): Promise<Identity> {
-  const name = env.GIT_AUTHOR_NAME ?? (await g.getConfig('user.name')) ?? DEFAULT_AUTHOR_NAME;
-  const email = env.GIT_AUTHOR_EMAIL ?? (await g.getConfig('user.email')) ?? DEFAULT_AUTHOR_EMAIL;
-  const date = env.GIT_AUTHOR_DATE;
-  const timestamp =
-    date !== undefined && /^\d+$/.test(date) ? Number(date) : Math.floor(Date.now() / 1000);
-  return { name, email, timestamp, timezoneOffset: 0 };
-}
-
-function committerFrom(env: Record<string, string>, author: Identity): Identity {
-  const name = env.GIT_COMMITTER_NAME ?? author.name;
-  const email = env.GIT_COMMITTER_EMAIL ?? author.email;
-  const date = env.GIT_COMMITTER_DATE;
-  const timestamp = date !== undefined && /^\d+$/.test(date) ? Number(date) : author.timestamp;
-  return { name, email, timestamp, timezoneOffset: 0 };
 }
 
 // Index membership includes a force-added file before its first commit.
@@ -211,105 +148,6 @@ async function stageStatusEntries(
   for (const e of changed) if (e.status[1] === '0') await g.remove(e.filepath);
   const there = changed.filter((e) => e.status[1] !== '0').map((e) => e.filepath);
   if (there.length > 0) await g.add(there, opts);
-}
-
-/** Parsed `git commit`. `messages` is one entry per `-m` (git joins them as paragraphs). */
-interface CommitPlan {
-  amend: boolean;
-  all: boolean;
-  messages: string[];
-}
-
-/**
- * Join repeated `-m` values the way git does: each is a paragraph, blank-line
- * separated, and empty values are dropped. Returns `null` if no `-m` was given,
- * `''` if every `-m` was empty (→ "Aborting commit due to empty commit message.").
- */
-function joinCommitMessages(messages: string[]): string | null {
-  if (messages.length === 0) return null;
-  const nonEmpty = messages.filter((m) => m !== '');
-  return nonEmpty.length === 0 ? '' : nonEmpty.join('\n\n');
-}
-
-/**
- * Expand combined short-flag clusters (`-am` → `-a -m`), honoring that `-m` is
- * value-taking: the remainder of its cluster (or the next token) is its value
- * (`-mMSG`/`-amMSG` → `-m MSG`; `-ma` → `-m a`).
- */
-function expandShortFlags(tokens: string[]): string[] {
-  const out: string[] = [];
-  for (const t of tokens) {
-    if (t.length < 2 || t[0] !== '-' || t[1] === '-') {
-      out.push(t);
-      continue;
-    }
-    for (let j = 1; j < t.length; j++) {
-      if (t[j] === 'm') {
-        out.push('-m');
-        const inline = t.slice(j + 1);
-        if (inline) out.push(inline);
-        break;
-      }
-      out.push(`-${t[j]}`);
-    }
-  }
-  return out;
-}
-
-/**
- * Parse `git commit` flags. Recognizes `--amend`, `-a`/`--all`, and the message
- * forms (`-m MSG`/`-mMSG`/`--message MSG`/`--message=MSG`). ANY other flag (or a
- * positional pathspec) is a loud {@link NotImplementedError} (exit 128) — never
- * silently ignored, matching the checkout/switch/restore flag discipline.
- */
-function parseCommit(args: string[]): CommitPlan {
-  const rest = expandShortFlags(args.slice(1));
-  let amend = false;
-  let all = false;
-  const messages: string[] = [];
-  for (let i = 0; i < rest.length; i++) {
-    const t = rest[i] as string;
-    if (t === '--amend') {
-      amend = true;
-    } else if (t === '-a' || t === '--all') {
-      all = true;
-    } else if (t === '-m' || t === '--message') {
-      messages.push(rest[++i] ?? '');
-    } else if (t.startsWith('--message=')) {
-      messages.push(t.slice('--message='.length));
-    } else if (t.startsWith('-')) {
-      throw new NotImplementedError(`git.commit.${t.replace(/^-+/, '')}`);
-    } else {
-      throw new NotImplementedError(
-        'git.commit.pathspec',
-        'commit with explicit paths is unsupported',
-      );
-    }
-  }
-  return { amend, all, messages };
-}
-
-async function doStatus(g: Git, args: string[], ctx: CommandContext): Promise<number> {
-  if (args.slice(1).includes('')) return renderCheckoutError(new EmptyPathspecError(), ctx);
-  const porcelain = args.some((arg) => ['--porcelain', '-s', '--short'].includes(arg));
-  try {
-    const entries = await strictStatus(g);
-    if (porcelain) {
-      ctx.stdout.write(renderPorcelain(entries));
-    } else {
-      const branch = await g.currentBranch();
-      ctx.stdout.write(renderStatusSummary(branch, entries));
-    }
-    return 0;
-  } catch (e) {
-    // Defense-in-depth: a corrupt repo throws iso-git NotFoundError — map to a
-    // `fatal:` exit 128 rather than leak it as the shell's generic exit-1.
-    if (isNotFound(e)) {
-      ctx.stderr.write(`fatal: ${e instanceof Error ? e.message : String(e)}\n`);
-      return 128;
-    }
-    throw e;
-  }
 }
 
 /** The path a mapped pathspec names, without the `/` at its end. */
@@ -524,73 +362,6 @@ async function doAdd(
   return 1;
 }
 
-async function doCommit(
-  g: Git,
-  args: string[],
-  ctx: CommandContext,
-  root: string,
-): Promise<number> {
-  let plan: CommitPlan;
-  try {
-    plan = parseCommit(args);
-  } catch (e) {
-    return renderCheckoutError(e, ctx); // unknown flag / pathspec → loud exit 128
-  }
-
-  // `-a`/`--all`: stage tracked modifications + deletions BEFORE the empty-check.
-  if (plan.all) await stageTrackedChanges(g);
-
-  let message = joinCommitMessages(plan.messages);
-  // An explicit empty `-m ''` is git's `Aborting commit due to empty commit
-  // message.` (exit 1) — not a leaked iso-git MissingParameterError. `--amend`
-  // with an empty `-m` still aborts; with no `-m` it reuses the prior message.
-  if (message === '' && !plan.amend) {
-    ctx.stderr.write(`${EMPTY_COMMIT_MESSAGE_ERROR}\n`);
-    return 1;
-  }
-  if (plan.amend) {
-    // `--amend` reads the prior commit defensively: an UNBORN HEAD (fresh repo,
-    // no commit) makes g.log() throw "Could not find HEAD" → real git's
-    // "fatal: You have nothing to amend." (exit 128), never a leaked exit-1.
-    const prior = (await g.log().catch(storageFailureOr([])))[0];
-    if (prior === undefined) {
-      ctx.stderr.write('fatal: You have nothing to amend.\n');
-      return 128;
-    }
-    if (message === '') {
-      ctx.stderr.write(`${EMPTY_COMMIT_MESSAGE_ERROR}\n`);
-      return 1;
-    }
-    // `--amend` with no `-m` reuses the previous commit's message.
-    if (message === null) message = prior.message;
-  } else {
-    // Never fabricate an empty commit — real git refuses (exit 1, summary to stdout).
-    const refusal = await commitRefusal(g);
-    if (refusal !== null) {
-      ctx.stdout.write(`${refusal}\n`);
-      return 1;
-    }
-  }
-  if (message === null) {
-    ctx.stderr.write('git: commit requires -m <message>\n');
-    return 1;
-  }
-  const author = await identityFrom(g, ctx.env);
-  const committer = committerFrom(ctx.env, author);
-  const oid = await g.commit({
-    message,
-    author,
-    committer,
-    ...(plan.amend ? { amend: true } : {}),
-  });
-  await warnSkippedHooks(plan.amend ? 'amend' : 'commit', g, root, ctx);
-  const branch = (await g.currentBranch()) ?? 'HEAD';
-  // git's one-line summary shows only the first line of the message.
-  const subject = message.split('\n', 1)[0] ?? '';
-  ctx.stdout.write(`[${branch} ${short(oid)}] ${subject}\n`);
-  return 0;
-}
-
 async function doLog(
   g: Git,
   args: string[],
@@ -666,6 +437,8 @@ async function doLog(
   }
   if (pathspecArgs.length > 1)
     return renderCheckoutError(new NotImplementedError('git.log.multiple-pathspecs'), ctx);
+  if (pathspecArgs.some(hasGlobMeta))
+    return renderCheckoutError(new NotImplementedError('git.log.glob-pathspec'), ctx);
   if (refArgs.length > 1) return renderCheckoutError(new NotImplementedError('git.log.refs'), ctx);
   const unsupportedFormat = format === undefined ? undefined : unsupportedLogFormatToken(format);
   if (unsupportedFormat !== undefined) {
@@ -695,22 +468,14 @@ async function doLog(
   let entries: Awaited<ReturnType<Git['log']>>;
   try {
     const ref = refArgs[0];
-    const filepath = mappedPathspecs[0] && pathOf(mappedPathspecs[0]);
-    if (ref?.includes('..')) {
-      const [base, tip] = ref.split('..');
-      const include = await g.log({ ref: tip || 'HEAD', ...(filepath ? { filepath } : {}) });
-      const exclude = new Set(
-        (await g.log({ ref: base || 'HEAD', ...(filepath ? { filepath } : {}) })).map((e) => e.oid),
-      );
-      entries = include.filter((e) => !exclude.has(e.oid));
-      if (depth !== undefined) entries = entries.slice(0, depth);
-    } else {
-      entries = await g.log({
-        ...(ref ? { ref } : {}),
-        ...(depth !== undefined ? { depth } : {}),
-        ...(filepath ? { filepath } : {}),
-      });
-    }
+    const filepath = mappedPathspecs[0];
+    const [not, tip] = ref?.includes('..') ? ref.split('..') : [undefined, ref];
+    entries = await g.log({
+      ref: tip || 'HEAD',
+      ...(not !== undefined ? { not: not || 'HEAD' } : {}),
+      ...(depth !== undefined ? { depth } : {}),
+      ...(filepath !== undefined ? { filepath } : {}),
+    });
   } catch (e) {
     // An UNBORN HEAD (no commit yet) is real git's `fatal: your current branch
     // '<b>' does not have any commits yet` (exit 128) — never the leaked iso-git
@@ -1076,6 +841,8 @@ async function doReset(
 
 async function doShow(g: Git, args: string[], ctx: CommandContext): Promise<number> {
   const rev = args[1] ?? 'HEAD';
+  if (rev.startsWith('-'))
+    return renderCheckoutError(new NotImplementedError(`git.show.${rev.replace(/^-+/, '')}`), ctx);
   if (args.length > 2) return renderCheckoutError(new NotImplementedError('git.show.args'), ctx);
   try {
     const object = await g.show(rev);
@@ -1092,66 +859,6 @@ async function doShow(g: Git, args: string[], ctx: CommandContext): Promise<numb
       ctx.stdout.write(`type ${object.tag.type}\n\n`);
       ctx.stdout.write(object.tag.message);
     }
-    return 0;
-  } catch (e) {
-    ctx.stderr.write(`fatal: ${e instanceof Error ? e.message : String(e)}\n`);
-    return 128;
-  }
-}
-
-async function doTag(g: Git, args: string[], ctx: CommandContext): Promise<number> {
-  const rest = args.slice(1);
-  if (rest.length === 0) {
-    for (const tag of await g.listTags()) ctx.stdout.write(`${tag}\n`);
-    return 0;
-  }
-  let annotated = false;
-  let force = false;
-  let deleteMode = false;
-  let message: string | undefined;
-  const positionals: string[] = [];
-  for (let i = 0; i < rest.length; i++) {
-    const t = rest[i] as string;
-    if (t === '-a' || t === '--annotate') annotated = true;
-    else if (t === '-f' || t === '--force') force = true;
-    else if (t === '-d' || t === '--delete') deleteMode = true;
-    else if (t === '-m' || t === '--message') {
-      const next = rest[++i];
-      if (next === undefined)
-        return renderCheckoutError(new NotImplementedError('git.tag.message-missing'), ctx);
-      annotated = true;
-      message = next;
-    } else if (t.startsWith('-m')) {
-      annotated = true;
-      message = t.slice(2);
-    } else if (t.startsWith('-'))
-      return renderCheckoutError(new NotImplementedError(`git.tag.${t.replace(/^-+/, '')}`), ctx);
-    else positionals.push(t);
-  }
-  try {
-    if (deleteMode) {
-      for (const name of positionals) {
-        const oid = await g.resolveRef(name);
-        await g.deleteTag(name);
-        ctx.stdout.write(`Deleted tag '${name}' (was ${short(oid)})\n`);
-      }
-      return 0;
-    }
-    const name = positionals[0];
-    if (name === undefined)
-      return renderCheckoutError(new NotImplementedError('git.tag.args'), ctx);
-    if (positionals.length > 2)
-      return renderCheckoutError(new NotImplementedError('git.tag.args'), ctx);
-    if (annotated && message === undefined)
-      return renderCheckoutError(new NotImplementedError('git.tag.editor'), ctx);
-    await g.createTag({
-      name,
-      annotated,
-      ...(positionals[1] !== undefined ? { object: positionals[1] } : {}),
-      ...(message !== undefined ? { message } : {}),
-      tagger: await identityFrom(g, ctx.env),
-      ...(force ? { force: true } : {}),
-    });
     return 0;
   } catch (e) {
     ctx.stderr.write(`fatal: ${e instanceof Error ? e.message : String(e)}\n`);
@@ -1283,81 +990,6 @@ async function doGitRm(
   return 0;
 }
 
-async function doGitMv(
-  g: Git,
-  args: string[],
-  ctx: CommandContext,
-  vfs: Vfs,
-  root: string,
-  mapPathspec: PathspecMapper = identityPathspec,
-): Promise<number> {
-  let force = false;
-  const rawOperands: string[] = [];
-  for (const t of args.slice(1)) {
-    if (t === '--') continue;
-    if (t === '-f' || t === '--force') force = true;
-    else if (t.startsWith('-'))
-      return renderCheckoutError(new NotImplementedError(`git.mv.${t.replace(/^-+/, '')}`), ctx);
-    else rawOperands.push(t);
-  }
-  if (rawOperands.length !== 2)
-    return renderCheckoutError(new NotImplementedError('git.mv.args'), ctx);
-  const [rawSrc, rawDst] = rawOperands as [string, string];
-  if (rawSrc === '') {
-    ctx.stderr.write(`fatal: bad source, source=, destination=${rawDst}\n`);
-    return 128;
-  }
-  let src: string;
-  let dst: string;
-  try {
-    src = pathOf(mapPathspec(rawSrc));
-    dst = pathOf(mapPathspec(rawDst === '' ? '.' : rawDst));
-  } catch (e) {
-    return renderCheckoutError(e, ctx);
-  }
-  const srcAbs = normalizePath(joinPath(root, src));
-  const dstAbs = normalizePath(joinPath(root, dst));
-  try {
-    const tracked = await g.listFiles();
-    if (!tracked.includes(src)) {
-      if (tracked.some((p) => pathspecMatch(p, src))) {
-        return renderCheckoutError(new NotImplementedError('git.mv.directory'), ctx);
-      }
-      ctx.stderr.write(`fatal: not under version control, source=${src}, destination=${dst}\n`);
-      return 128;
-    }
-    const dstIsDir = await vfs
-      .readdir(dstAbs)
-      .then(() => true)
-      .catch(() => false);
-    const srcName = src.split('/').pop() ?? src;
-    const finalDst = dstIsDir ? normalizePath(joinPath(dst, srcName)) : dst;
-    const finalDstAbs = dstIsDir ? normalizePath(joinPath(dstAbs, srcName)) : dstAbs;
-    if (rawDst === '' && finalDstAbs === srcAbs) {
-      ctx.stderr.write(
-        `fatal: can not move directory into itself, source=${src}, destination=${finalDst}\n`,
-      );
-      return 128;
-    }
-    const namespace = commandFileSystem(ctx);
-    if (!force && present(namespace, finalDstAbs)) {
-      ctx.stderr.write(`fatal: destination exists, source=${src}, destination=${dst}\n`);
-      return 128;
-    }
-    await ctx.assertPortablePaths?.([srcAbs, finalDstAbs].sort());
-    const parent = finalDstAbs.slice(0, finalDstAbs.lastIndexOf('/')) || '/';
-    await vfs.mkdir(parent, { recursive: true });
-    // rename(2), as git's: the entry itself moves — a link stays a link, the mode stays.
-    namespace.renameSync(srcAbs, finalDstAbs);
-    await g.remove(src);
-    await g.add(finalDst);
-    return 0;
-  } catch (e) {
-    ctx.stderr.write(`fatal: ${e instanceof Error ? e.message : String(e)}\n`);
-    return 128;
-  }
-}
-
 async function doMerge(g: Git, args: string[], ctx: CommandContext): Promise<number> {
   const operands = args.slice(1);
   const flag = operands.find((a) => a.startsWith('-'));
@@ -1372,8 +1004,7 @@ async function doMerge(g: Git, args: string[], ctx: CommandContext): Promise<num
   const theirs = operands[0];
   if (!theirs) return renderCheckoutError(new NotImplementedError('git.merge.no-target'), ctx);
   try {
-    const author = await identityFrom(g, ctx.env);
-    const committer = committerFrom(ctx.env, author);
+    const { author, committer } = await bothFrom(g, ctx.env);
     const res = await g.merge({ theirs, author, committer, cwd: ctx.cwd });
     if (res.alreadyMerged) ctx.stdout.write('Already up to date.\n');
     else if (res.fastForward) ctx.stdout.write('Fast-forward\n');
@@ -1401,7 +1032,7 @@ async function doCherryPick(g: Git, args: string[], ctx: CommandContext): Promis
     const oid = await g.resolveRevision(rev);
     const newOid = await g.cherryPick({
       oid,
-      committer: committerFrom(ctx.env, await identityFrom(g, ctx.env)),
+      committer: await committerFrom(g, ctx.env),
       cwd: ctx.cwd,
     });
     const branch = (await g.currentBranch()) ?? 'HEAD';
@@ -1502,6 +1133,7 @@ async function doRevert(g: Git, args: string[], ctx: CommandContext): Promise<nu
   }
 
   try {
+    const { author, committer } = await bothFrom(g, ctx.env);
     await assertCleanForRevert(g);
     const oid = await g.resolveRevision(plan.rev);
     const object = await g.show(oid);
@@ -1515,8 +1147,7 @@ async function doRevert(g: Git, args: string[], ctx: CommandContext): Promise<nu
 
     const subject = object.commit.message.split('\n', 1)[0] ?? '';
     const message = `Revert "${subject}"\n\nThis reverts commit ${oid}.\n`;
-    const author = await identityFrom(g, ctx.env);
-    const newOid = await g.commit({ message, author, committer: committerFrom(ctx.env, author) });
+    const newOid = await g.commit({ message, author, committer });
     const branch = (await g.currentBranch()) ?? 'HEAD';
     ctx.stdout.write(`[${branch} ${short(newOid)}] Revert "${subject}"\n`);
     return 0;
@@ -2019,7 +1650,7 @@ async function doStash(g: Git, args: string[], ctx: CommandContext, root: string
     }
     let client = g;
     if (op === 'push' || op === 'create') {
-      const ident = await identityFrom(g, ctx.env);
+      const ident = await authorFrom(g, ctx.env);
       client = makeShellGit(root, ctx, withStashAuthor(gitFs(ctx), root, ident)).client;
     }
     const result = await client.stash(op as Parameters<Git['stash']>[0], message, refIdx);
@@ -2090,8 +1721,7 @@ async function doLsRemote(
     for (const ref of refs) ctx.stdout.write(`${ref.oid}\t${ref.ref}\n`);
     return 0;
   } catch (e) {
-    ctx.stderr.write(`${e instanceof Error ? e.message : String(e)}\n`);
-    return 128;
+    return renderNetworkError(e, ctx);
   }
 }
 
@@ -2113,6 +1743,8 @@ function isUrlLike(s: string): boolean {
   );
 }
 
+const PULL = 'usage: git pull [<options>] [<repository> [<refspec>...]]\n';
+
 function refspecHasWildcard(refspec: string): boolean {
   return refspec.includes('*');
 }
@@ -2128,29 +1760,9 @@ function fetchRefspec(refspec: string): {
   return { remoteRef, ref, singleBranch: true };
 }
 
-function pushRefspec(refspec: string): { ref?: string; remoteRef?: string; delete?: boolean } {
-  if (!refspec.includes(':')) return { ref: refspec };
-  const [ref, remoteRef, more] = refspec.split(':') as [string, string, string?];
-  if (remoteRef === '' || more !== undefined) throw new NotImplementedError('git.push.refspec');
-  if (ref === '') return { remoteRef, delete: true };
-  return { ref, remoteRef };
-}
-
-async function assertPushTagsRemoteReachable(
-  g: Git,
-  target: { url?: string; remote?: string },
-): Promise<void> {
-  const url =
-    target.url ??
-    (await g.listRemotes()).find((r) => r.remote === (target.remote ?? 'origin'))?.url;
-  if (url === undefined) throw new Error('No configured push destination.');
-  assertSupportedTransport(url);
-  await g.lsRemote({ url, forPush: true });
-}
-
 async function doNetwork(
   g: Git,
-  verb: 'fetch' | 'pull' | 'push',
+  verb: 'fetch' | 'pull',
   args: string[],
   ctx: CommandContext,
 ): Promise<number> {
@@ -2164,39 +1776,29 @@ async function doNetwork(
   let tags = false;
   let prune = false;
   let pruneTags = false;
-  let pushTags = false;
   const rest = args.slice(1);
   for (let i = 0; i < rest.length; i++) {
     const t = rest[i] as string;
     if (t === '-f' || t === '--force') {
       force = true;
     } else if (t === '--tags') {
-      if (verb === 'push') pushTags = true;
-      else if (verb === 'pull')
+      if (verb === 'pull')
         return renderCheckoutError(new NotImplementedError('git.pull.tags'), ctx);
-      else tags = true;
+      tags = true;
     } else if (t === '--prune' || t === '-p') {
-      if (verb === 'push')
-        return renderCheckoutError(new NotImplementedError('git.push.prune'), ctx);
       prune = true;
     } else if (t === '--prune-tags') {
-      if (verb === 'push')
-        return renderCheckoutError(new NotImplementedError('git.push.prune-tags'), ctx);
+      if (verb === 'pull')
+        return renderCheckoutError(new GitUsageError(`unknown option \`prune-tags'\n${PULL}`), ctx);
       pruneTags = true;
     } else if (t === '--depth') {
-      if (verb === 'push')
-        return renderCheckoutError(new NotImplementedError('git.push.depth'), ctx);
       const raw = rest[++i];
       if (raw === undefined)
         return renderCheckoutError(new NotImplementedError(`git.${verb}.depth`), ctx);
       depth = Number(raw);
     } else if (t.startsWith('--depth=')) {
-      if (verb === 'push')
-        return renderCheckoutError(new NotImplementedError('git.push.depth'), ctx);
       depth = Number(t.slice('--depth='.length));
     } else if (t === '--single-branch') {
-      if (verb === 'push')
-        return renderCheckoutError(new NotImplementedError('git.push.single-branch'), ctx);
       singleBranch = true;
     } else if (t.startsWith('-')) {
       return renderCheckoutError(new NotImplementedError(`git.${verb}.${optionName(t)}`), ctx);
@@ -2204,8 +1806,7 @@ async function doNetwork(
       positionals.push(t);
     }
   }
-  if (force && verb !== 'push')
-    return renderCheckoutError(new NotImplementedError(`git.${verb}.force`), ctx);
+  if (force) return renderCheckoutError(new NotImplementedError(`git.${verb}.force`), ctx);
   if (depth !== undefined && (!Number.isFinite(depth) || depth < 1)) {
     return renderCheckoutError(new NotImplementedError(`git.${verb}.depth`), ctx);
   }
@@ -2220,12 +1821,12 @@ async function doNetwork(
   if (rawRefspec !== undefined && refspecHasWildcard(rawRefspec)) {
     return renderCheckoutError(new NotImplementedError(`git.${verb}.wildcard-refspec`), ctx);
   }
-  let refspec: { ref?: string; remoteRef?: string; singleBranch?: boolean; delete?: boolean } = {};
+  let refspec: { ref?: string; remoteRef?: string; singleBranch?: boolean } = {};
   try {
     if (rawRefspec !== undefined) {
       if (verb === 'pull' && rawRefspec.includes(':'))
         throw new NotImplementedError('git.pull.refspec');
-      refspec = verb === 'push' ? pushRefspec(rawRefspec) : fetchRefspec(rawRefspec);
+      refspec = fetchRefspec(rawRefspec);
     }
   } catch (e) {
     return renderCheckoutError(e, ctx);
@@ -2237,168 +1838,26 @@ async function doNetwork(
     ...(refspec.remoteRef !== undefined ? { remoteRef: refspec.remoteRef } : {}),
     ...(depth !== undefined ? { depth } : {}),
     ...(singleBranch || refspec.singleBranch ? { singleBranch: true } : {}),
-    ...(tags ? { tags: true } : {}),
     ...(prune ? { prune: true } : {}),
     ...(pruneTags ? { pruneTags: true } : {}),
   };
   try {
     switch (verb) {
       case 'fetch':
-        await g.fetch(target);
+        await g.fetch({ ...target, ...(tags ? { tags: true } : {}) });
         break;
       case 'pull':
-        await g.pull({ ...target, author: await identityFrom(g, ctx.env), cwd: ctx.cwd });
+        await g.pull({ ...target, ...(await bothFrom(g, ctx.env)), cwd: ctx.cwd });
         break;
-      case 'push': {
-        const forced = force ? { force: true } : {};
-        // `--tags` adds the tags to the ref named; alone it is all there is to send.
-        let sent: string[] = [];
-        if (!pushTags || rawRefspec !== undefined) {
-          sent = await g.push({
-            ...target,
-            ...(refspec.delete ? { delete: true } : {}),
-            ...forced,
-          });
-        }
-        if (pushTags) {
-          const tagNames = await g.listTags();
-          if (tagNames.length === 0 && rawRefspec === undefined) {
-            await assertPushTagsRemoteReachable(g, target);
-          }
-          for (const tag of tagNames) {
-            const ref = `refs/tags/${tag}`;
-            if (!sent.includes(ref)) await g.push({ ...target, ref, remoteRef: ref, ...forced });
-          }
-        }
-        break;
-      }
     }
     return 0;
   } catch (e) {
-    return renderMergeError(e, ctx, '');
+    return renderNetworkError(e, ctx, verb);
   }
-}
-
-/**
- * The directory `git clone <url>` names itself: what follows the last `/` or `:`, without `.git`; the
- * host where there is no path. Empty: git finds none. Never the login or the port.
- */
-function basenameFromUrl(url: string): string {
-  const path = url
-    .trim()
-    .replace(/^[a-z][a-z0-9+.-]*:\/\//i, '')
-    .replace(/^[^/]*@/, '')
-    .replace(/\/+$/, '')
-    .replace(/\/+\.git$/, '');
-  const named = path.includes('/') ? path : path.replace(/:\d*$/, '');
-  return named
-    .slice(Math.max(named.lastIndexOf('/'), named.lastIndexOf(':')) + 1)
-    .replace(/\.git$/, '')
-    .replace(/\s+/g, ' ');
 }
 
 /** The name of an option in a refusal: its value may hold a password. */
 const optionName = (token: string): string => token.replace(/^-+/, '').replace(/=.*/s, '');
-
-/**
- * Resolve `git clone <url> [<dir>]`'s destination. `display` is the name as git
- * reports it (the `<dir>` arg verbatim, else the url basename); `target` is the
- * absolute VFS path (relative `<dir>`/basename joined onto `cwd`). Exported for
- * unit coverage.
- */
-export function cloneDestination(
-  url: string,
-  arg: string | undefined,
-  cwd: string,
-): { display: string; target: string } {
-  const display = arg ?? basenameFromUrl(url);
-  const target = isAbsolute(display)
-    ? normalizePath(display)
-    : normalizePath(joinPath(cwd, display));
-  return { display, target };
-}
-
-/**
- * `git clone <url> [<dir>]` — clone into a NEW subdirectory (the url basename, or
- * the explicit `<dir>`), NOT the cwd; refuses a non-empty destination with git's
- * exact `fatal: destination path ... already exists` (exit 128). Unsupported
- * transports / CORS / network errors surface loud (exit 128), never a fake success.
- */
-async function doClone(vfs: Vfs, args: string[], ctx: CommandContext): Promise<number> {
-  const positionals: string[] = [];
-  let depth: number | undefined;
-  let singleBranch = false;
-  let noTags = false;
-  const rest = args.slice(1);
-  for (let i = 0; i < rest.length; i++) {
-    const t = rest[i] as string;
-    if (t === '--depth') {
-      const raw = rest[++i];
-      if (raw === undefined)
-        return renderCheckoutError(new NotImplementedError('git.clone.depth'), ctx);
-      depth = Number(raw);
-    } else if (t.startsWith('--depth=')) {
-      depth = Number(t.slice('--depth='.length));
-    } else if (t === '--single-branch') {
-      singleBranch = true;
-    } else if (t === '--no-tags') {
-      noTags = true;
-    } else if (t.startsWith('-')) {
-      return renderCheckoutError(new NotImplementedError(`git.clone.${optionName(t)}`), ctx);
-    } else {
-      positionals.push(t);
-    }
-  }
-  if (depth !== undefined && (!Number.isFinite(depth) || depth < 1)) {
-    return renderCheckoutError(new NotImplementedError('git.clone.depth'), ctx);
-  }
-  if (positionals.length > 2)
-    return renderCheckoutError(new NotImplementedError('git.clone.args'), ctx);
-  const url = positionals[0];
-  if (url === undefined) {
-    ctx.stderr.write('fatal: You must specify a repository to clone.\n');
-    ctx.stderr.write('usage: git clone [<options>] [--] <repo> [<dir>]\n');
-    return 129;
-  }
-  if (positionals[1] === '') {
-    ctx.stderr.write("fatal: could not create work tree dir '': No such file or directory\n");
-    return 128;
-  }
-  const { display, target } = cloneDestination(url, positionals[1], ctx.cwd);
-  if (display === '') {
-    ctx.stderr.write('fatal: No directory name could be guessed.\n');
-    ctx.stderr.write('Please specify a directory on the command line\n');
-    return 128;
-  }
-  try {
-    // Real git's order: the destination-exists guard fires BEFORE transport
-    // handling, so an ssh url + a non-empty dest reports the dest fatal (not the
-    // transport ceiling).
-    if (await vfs.exists(target)) {
-      const entries = await vfs.readdir(target);
-      if (entries.length > 0) {
-        ctx.stderr.write(
-          `fatal: destination path '${display}' already exists and is not an empty directory.\n`,
-        );
-        return 128;
-      }
-    }
-    assertSupportedTransport(url); // ssh/git/… → loud, before any "Cloning into".
-    await vfs.mkdir(target, { recursive: true });
-    ctx.stderr.write(`Cloning into '${display}'...\n`);
-    const g = makeShellGit(target, ctx).client;
-    await g.clone({
-      url,
-      ...(depth !== undefined ? { depth } : {}),
-      ...(singleBranch ? { singleBranch } : {}),
-      ...(noTags ? { noTags } : {}),
-    });
-    return 0;
-  } catch (e) {
-    ctx.stderr.write(`${e instanceof Error ? e.message : String(e)}\n`);
-    return 128;
-  }
-}
 
 /** Parent path of an absolute, normalized VFS path (`/a/b` → `/a`, `/a` → `/`). */
 function parentDir(p: string): string {
@@ -2409,14 +1868,15 @@ function parentDir(p: string): string {
 /**
  * Walk up from `start` for the directory that holds a VALID `.git` (real git's
  * repository discovery). Validity = `.git/HEAD` exists — a bare `mkdir .git`,
- * an empty/partial `.git`, or a `.git` FILE (gitlink, which rifty never creates)
- * is NOT a repo, so discovery keeps walking up (else a stray `.git` would make a
- * non-repo falsely look clean). Returns the repo root, or `null` if none governs.
+ * an empty/partial `.git` is NOT a repo, so discovery keeps walking up (else a
+ * stray `.git` would make a non-repo falsely look clean). A `.git` FILE ends the
+ * search: `GitfileError`. Returns the repo root, or `null` if none governs.
  */
 async function findRepoRoot(vfs: Vfs, start: string): Promise<string | null> {
   let dir = normalizePath(start);
   for (;;) {
     if (await vfs.exists(joinPath(dir, '.git/HEAD'))) return dir;
+    await refuseGitfile(vfs, dir);
     const parent = parentDir(dir);
     if (parent === dir) return null; // reached `/` without finding a valid `.git`
     dir = parent;
@@ -2483,34 +1943,15 @@ async function cloneWorktreeIntents(
   cwd: string,
   vfs: Vfs,
 ): Promise<VfsMutationIntent[]> {
-  const positionals: string[] = [];
-  let depth: number | undefined;
-  for (let i = 1; i < args.length; i++) {
-    const token = args[i] as string;
-    if (token === '--depth') {
-      const raw = args[++i];
-      if (raw === undefined) return [];
-      depth = Number(raw);
-      continue;
-    }
-    if (token.startsWith('--depth=')) {
-      depth = Number(token.slice('--depth='.length));
-      continue;
-    }
-    if (token === '--single-branch' || token === '--no-tags') continue;
-    if (token.startsWith('-')) return [];
-    positionals.push(token);
-  }
-  const url = positionals[0];
-  if (
-    url === undefined ||
-    positionals[1] === '' ||
-    positionals.length > 2 ||
-    (depth !== undefined && (!Number.isFinite(depth) || depth < 1))
-  ) {
+  let plan: ReturnType<typeof parseClone>;
+  try {
+    plan = parseClone(args);
+  } catch {
     return [];
   }
-  const { display, target } = cloneDestination(url, positionals[1], cwd);
+  const { url, dir } = plan;
+  if (dir === '') return [];
+  const { display, target } = cloneDestination(url, dir, cwd);
   if (display === '') return [];
   try {
     if ((await vfs.exists(target)) && (await vfs.readdir(target)).length > 0) return [];
@@ -2533,7 +1974,7 @@ type RepoMutationDescriptor =
   | { readonly kind: 'metadata'; readonly path: 'git' | 'config' }
   | { readonly kind: 'worktree' }
   | { readonly kind: 'rm'; readonly cached: boolean; readonly rawSpecs: readonly string[] }
-  | { readonly kind: 'mv'; readonly rawOperands: readonly [string, string] };
+  | { readonly kind: 'mv'; readonly operands: readonly [from: string, to: string] };
 
 interface GitMutationPlan {
   readonly intents: readonly VfsMutationIntent[];
@@ -2562,16 +2003,7 @@ function describeRepoMutation(args: string[]): RepoMutationDescriptor | null {
       return null;
     }
   }
-  if (sub === 'commit') {
-    try {
-      const plan = parseCommit(args);
-      return plan.all || plan.amend || plan.messages.length > 0
-        ? { kind: 'metadata', path: 'git' }
-        : null;
-    } catch {
-      return null;
-    }
-  }
+  if (sub === 'commit') return commitMayWrite(args) ? { kind: 'metadata', path: 'git' } : null;
   if (sub === 'fetch' || sub === 'push') return { kind: 'metadata', path: 'git' };
   if (sub === 'config') {
     const get = args.includes('--get');
@@ -2609,15 +2041,13 @@ function describeRepoMutation(args: string[]): RepoMutationDescriptor | null {
     }
   }
   if (sub === 'mv') {
-    const rawOperands: string[] = [];
-    for (const arg of args.slice(1)) {
-      if (arg === '--' || arg === '-f' || arg === '--force') continue;
-      if (arg.startsWith('-')) return null;
-      rawOperands.push(arg);
+    try {
+      const { from, to, on } = parseMv(args);
+      if (on['dry-run']) return null;
+      return { kind: 'mv', operands: [from, to] };
+    } catch {
+      return null;
     }
-    return rawOperands.length === 2
-      ? { kind: 'mv', rawOperands: rawOperands as [string, string] }
-      : null;
   }
   if (sub === 'stash') {
     const operation = args[1]?.startsWith('-') ? 'push' : (args[1] ?? 'push');
@@ -2646,9 +2076,14 @@ async function gitMutationPlan(
     return intents.length > 0 ? { intents, verifyRepoRoot: false, expectedRepoRoot: null } : null;
   }
   if (sub === 'init') {
-    if (hasEmptyInitDir(args)) return null;
+    let init: InitPlan;
+    try {
+      init = parseInit(args, ctx.cwd);
+    } catch {
+      return null;
+    }
     return {
-      intents: [{ kind: 'write', path: normalizePath(joinPath(ctx.cwd, '.git')) }],
+      intents: [{ kind: 'write', path: joinPath(init.dir, '.git') }],
       verifyRepoRoot: false,
       expectedRepoRoot: null,
     };
@@ -2676,17 +2111,7 @@ async function gitMutationPlan(
     {
       kind: 'replace-contents',
       path: physicalRoot,
-      ...(sub === 'pull'
-        ? {
-            prepare: [
-              '.git/objects',
-              '.git/refs/remotes',
-              '.git/refs/tags',
-              '.git/shallow',
-              '.git/packed-refs',
-            ],
-          }
-        : {}),
+      ...(sub === 'pull' ? { prepare: FETCH_WRITES.map((path) => `.git/${path}`) } : {}),
     },
   ];
   const pathIntents = (specs: readonly string[], kind: 'replace' | 'rm'): VfsMutationIntent[] => [
@@ -2779,28 +2204,19 @@ async function gitMutationPlan(
     }
     intents = descriptor.cached ? [metadata] : pathIntents(specs, 'rm');
   } else {
-    const [rawSrc, rawDst] = descriptor.rawOperands;
-    if (rawSrc === '') return { intents: [], verifyRepoRoot: true, expectedRepoRoot: root };
-    let operands: [string, string];
+    let move: ReturnType<typeof moveTarget>;
     try {
-      operands = [pathOf(mapPathspec(rawSrc)), pathOf(mapPathspec(rawDst === '' ? '.' : rawDst))];
+      move = moveTarget(commandFileSystem(ctx), physicalRoot, ...descriptor.operands, mapPathspec);
     } catch {
       return { intents: [], verifyRepoRoot: true, expectedRepoRoot: root };
     }
-    const [source, target] = operands;
+    const { source, target } = move;
+    // Without a source, or onto itself, the verb refuses.
+    if (source === '' || source === target)
+      return { intents: [], verifyRepoRoot: true, expectedRepoRoot: root };
     const sourcePath = mappedRepoPath(physicalRoot, source);
-    const requestedTarget = mappedRepoPath(physicalRoot, target);
-    const targetIsDirectory = await vfs
-      .readdir(requestedTarget)
-      .then(() => true)
-      .catch(() => false);
-    const targetPath = targetIsDirectory
-      ? normalizePath(joinPath(requestedTarget, source.split('/').pop() ?? source))
-      : requestedTarget;
-    intents =
-      rawDst === '' && targetPath === sourcePath
-        ? []
-        : [metadata, { kind: 'rename', sourcePath, targetPath }];
+    const targetPath = mappedRepoPath(physicalRoot, target);
+    intents = [metadata, { kind: 'rename', sourcePath, targetPath }];
   }
   return { intents, verifyRepoRoot: true, expectedRepoRoot: root };
 }
@@ -2819,16 +2235,15 @@ async function runGit(
   }
   // `init`/`clone` CREATE a repo → no repository-existence guard.
   if (sub === 'init') {
-    if (hasEmptyInitDir(args)) {
-      ctx.stderr.write('fatal: cannot mkdir : No such file or directory\n');
-      return 128;
+    try {
+      const plan = parseInit(args, ctx.cwd);
+      return await doInit(plan, makeShellGit(plan.dir, ctx).client, vfs, ctx);
+    } catch (e) {
+      if (e instanceof GitfileError) throw e;
+      return renderCheckoutError(e, ctx);
     }
-    const g = makeShellGit(ctx.cwd, ctx).client;
-    await g.init();
-    ctx.stdout.write('Initialized empty Git repository\n');
-    return 0;
   }
-  if (sub === 'clone') return doClone(vfs, args, ctx);
+  if (sub === 'clone') return doClone(vfs, args, ctx, (dir) => makeShellGit(dir, ctx).client);
   if (sub === 'ls-remote') {
     const target = args.slice(1).find((arg) => !arg.startsWith('-'));
     if (target !== undefined && isUrlLike(target)) return doLsRemote(undefined, args, ctx);
@@ -2841,6 +2256,11 @@ async function runGit(
     if (root === null) {
       ctx.stderr.write('fatal: not a git repository (or any of the parent directories): .git\n');
       return 128;
+    }
+    try {
+      refuseOtherRepository(commandFileSystem(ctx), ctx.env, ctx.cwd, root);
+    } catch (error) {
+      return renderCheckoutError(error, ctx);
     }
     const mapPathspec = makeRepoPathspecMapper(root, ctx.cwd);
     const shellGit = makeShellGit(root, ctx);
@@ -2858,11 +2278,11 @@ async function runGit(
         : { ...ctx, assertPortablePaths: shellGit.assertPortablePaths };
     switch (sub) {
       case 'status':
-        return doStatus(g, args, ctx);
+        return doStatus(g, args, ctx, mapPathspec);
       case 'add':
         return doAdd(g, args, ctx, root, mapPathspec);
       case 'commit':
-        return doCommit(g, args, ctx, root);
+        return doCommit(g, args, ctx, root, mapPathspec);
       case 'log':
         return doLog(g, args, ctx, mapPathspec);
       case 'diff':
@@ -2900,7 +2320,7 @@ async function runGit(
       case 'show':
         return doShow(g, args, ctx);
       case 'tag':
-        return doTag(g, args, ctx);
+        return doTag(g, args, ctx, async () => committerFrom(g, ctx.env));
       case 'remote':
         return doRemote(g, args, ctx);
       case 'ls-remote':
@@ -2908,7 +2328,7 @@ async function runGit(
       case 'rm':
         return doGitRm(g, args, portableCtx, vfs, root, mapPathspec);
       case 'mv':
-        return doGitMv(g, args, portableCtx, vfs, root, mapPathspec);
+        return doMv(g, args, portableCtx, root, mapPathspec);
       case 'merge':
         return doMerge(g, args, ctx);
       case 'cherry-pick':
@@ -2924,11 +2344,8 @@ async function runGit(
       case 'fetch':
       case 'pull':
         return doNetwork(g, sub, args, ctx);
-      case 'push': {
-        const status = await doNetwork(g, sub, args, ctx);
-        if (status === 0) await warnSkippedHooks('push', g, root, ctx);
-        return status;
-      }
+      case 'push':
+        return doPush(g, args, ctx, root);
     }
   }
 
@@ -2956,10 +2373,25 @@ function sameGitMutationPlan(a: GitMutationPlan, b: GitMutationPlan | null): boo
 const writesAlone = (args: string[]): boolean =>
   !['fetch', 'push', 'apply'].includes(args[0]!) && describeRepoMutation(args) !== null;
 
-export const git: ShellCommand = async (args, outer) => {
-  // getcwd's: after `cd link` the repository is the one that holds the link's target.
-  const cwd = physicalCwd(commandFileSystem(outer), outer.cwd);
+export const git: ShellCommand = async (line, outer) => {
+  let args: string[];
+  let cwd: string;
+  try {
+    // getcwd's: after `cd link` the repository is the one that holds the link's target.
+    const start = physicalCwd(commandFileSystem(outer), outer.cwd);
+    ({ args, cwd } = globalOptions(line, start, commandFileSystem(outer)));
+  } catch (error) {
+    return renderCheckoutError(error, outer);
+  }
   const ctx = { ...outer, cwd };
+  if (args[0] === 'version') {
+    try {
+      ctx.stdout.write(version(args.slice(1)));
+      return 0;
+    } catch (error) {
+      return renderCheckoutError(error, ctx);
+    }
+  }
   const vfs = commandVfs(ctx);
   if (ctx.signal?.aborted || !vfs) return runGit(args, ctx);
   try {
@@ -2973,6 +2405,10 @@ export const git: ShellCommand = async (args, outer) => {
     return await repositoryTurn(at(ctx, root), verb, ctx.signal);
   } catch (error) {
     if (ctx.signal?.aborted) return 130;
+    if (error instanceof GitfileError) {
+      ctx.stderr.write(`${error.message}\n`);
+      return 128;
+    }
     if (!(error instanceof RepositoryBusyError)) throw error;
     ctx.stderr.write(`fatal: ${error.message}\n`);
     return 128;

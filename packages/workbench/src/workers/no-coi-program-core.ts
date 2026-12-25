@@ -17,7 +17,7 @@ import {
   type ToolchainRequest,
   awaitDrain,
   captureNodeProcessIdentity,
-  exitNodeProcessNaturally,
+  exitNodeProcessAfterJobs,
   installEventLoopKeepalive,
   installHostAsyncKeepalive,
   installWebAssemblyStreamingCeilings,
@@ -35,6 +35,7 @@ import { syncMirror } from '@riftydev/vfs/internal';
 import { declaredGapCause } from './declared-gap-cause.ts';
 import { openNoCoiInvocationScope } from './no-coi-invocation-scope.ts';
 import type { NoCoiNet } from './no-coi-net.ts';
+import { runScriptChild } from './npm-script-child.ts';
 
 type TwinSubstitution = NonNullable<RunNodeEntryOptions['twinSubstitution']>;
 
@@ -68,7 +69,7 @@ export function install(list: NoCoiOwnerProgramList) {
   // Node's fetch is in since the globals (`installRuntimeGlobals`); the streaming-Wasm ceiling now.
   installWebAssemblyStreamingCeilings(globalThis.WebAssembly);
   installHostAsyncKeepalive();
-  return { runtime, vmEngine, runBin, net: list.net };
+  return { runtime, vmEngine, runBin, runScriptChild, net: list.net };
 }
 
 interface ProcessExitSignal {
@@ -113,8 +114,9 @@ async function runBin(
       twinSubstitution,
     });
     await awaitDrain({ capMs: 600_000 });
-    // Natural exit (ADR-0445 rule 6): `'exit'` once, then `exitCode ?? 0`; it throws its signal.
-    exitNodeProcessNaturally(riftyProcess);
+    // Natural exit (ADR-0445 rule 6): `'exit'` once, the jobs its listeners queued, then
+    // `exitCode ?? 0`; it rejects with its signal.
+    await exitNodeProcessAfterJobs(riftyProcess);
   } catch (error) {
     if (!invocation) throw error;
     const pendingRejection = takeUnhandledRejection();

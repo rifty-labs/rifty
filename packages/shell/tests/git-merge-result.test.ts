@@ -189,6 +189,96 @@ it.each([
   expect(new TextDecoder().decode(broken)).toBe(content);
 });
 
+it.each([
+  ['cherry-pick', ['cherry-pick', 'side'], /^\[/],
+  ['reset', ['reset', '--hard', 'side'], /^HEAD is now at/],
+])(
+  '%s on a branch whose name ends in U+00A0, no branch called so without it',
+  async (_, args, said) => {
+    const repo = await diverged();
+    await onRef(repo, 'refs/heads/topic\u00a0', 'main');
+    const mine = await repo.rifty(...args);
+    expect(mine).toMatchObject({ status: 0, stderr: '', stdout: expect.stringMatching(said) });
+    expect(mine.stdout).toMatch(/ side\n$/);
+    expect(repo.oracle(...args).status).toBe(0);
+    expect(repo.files()).toEqual(repo.hostFiles());
+  },
+);
+
+it.each([
+  ['holds no id', { broken: 'garbage\n' }],
+  ['is an empty file', { broken: '' }],
+  [
+    'is behind six symbolic refs',
+    {
+      broken: 'ref: refs/heads/n2\n',
+      n2: 'ref: refs/heads/n3\n',
+      n3: 'ref: refs/heads/n4\n',
+      n4: 'ref: refs/heads/n5\n',
+      n5: 'ref: refs/heads/main\n',
+    },
+  ],
+])('reset on a branch that %s: refused before anything is written', async (_, refs) => {
+  const repo = await diverged();
+  for (const [name, content] of Object.entries(refs))
+    repo.write(`.git/refs/heads/${name}`, content);
+  await onRef(repo, 'refs/heads/broken');
+  const before = repo.state();
+  for (const mode of ['--soft', '--mixed', '--hard'])
+    expect(await repo.rifty('reset', mode, 'side')).toEqual({
+      status: 128,
+      stdout: '',
+      stderr: 'fatal: your current branch appears to be broken\n',
+    });
+  expect(repo.state()).toEqual(before);
+  for (const [name, content] of Object.entries(refs)) {
+    const now = repo.disk.readFileBytesSync(`/r/.git/refs/heads/${name}`);
+    expect(new TextDecoder().decode(now)).toBe(content);
+  }
+});
+
+it.each(
+  [['HEAD'], ['HEAD', 'a'], [], ['a'], ['--', 'a']].flatMap((args) => [
+    { args, beside: false },
+    { args, beside: true },
+  ]),
+)('reset %j on a branch whose name ends in U+00A0: the index of HEAD', async ({ args, beside }) => {
+  const repo = await diverged();
+  await onRef(repo, 'refs/heads/topic\u00a0', 'main');
+  if (beside) await repo.both('branch', 'topic', 'side');
+  repo.write('a', 'mine\n');
+  await repo.both('add', 'a');
+  const [mine, real] = [await repo.rifty('reset', ...args), repo.oracle('reset', ...args)];
+  expect(mine).toEqual(real);
+  expect(real.status).toBe(0);
+  const staged = ['ls-files', '-s'];
+  expect(repo.reread(...staged)).toEqual(repo.oracle(...staged));
+});
+
+it.each([
+  [
+    'before the first commit, a branch called by its full name',
+    async (repo: Repo) => {
+      await repo.both('branch', 'refs/heads/fresh', 'main');
+      await onRef(repo, 'refs/heads/fresh');
+    },
+  ],
+  [
+    'on a branch whose name ends in U+00A0',
+    (repo: Repo) => onRef(repo, 'refs/heads/topic\u00a0', 'main'),
+  ],
+])('restore --staged %s: the exit code and index of git', async (_, on) => {
+  const repo = await diverged();
+  await on(repo);
+  repo.write('a', 'mine\n');
+  await repo.both('add', 'a');
+  const args = ['restore', '--staged', '.'];
+  const [mine, real] = [await repo.rifty(...args), repo.oracle(...args)];
+  expect(mine.status).toBe(real.status);
+  const staged = ['ls-files', '-s'];
+  expect(repo.reread(...staged)).toEqual(repo.oracle(...staged));
+});
+
 it('merge of a short commit id', async () => {
   const { rifty, files } = await diverged();
   const id = (await rifty('log', '-n', '1', '--format=%h', 'side')).stdout.trim();
@@ -226,21 +316,100 @@ it.each([
   expect((await rifty('branch')).stdout).toBe(oracle('branch').stdout);
 });
 
+/** `FETCH_HEAD` on both sides, whose ids differ: the branch and what git says of it, line by line. */
+async function fetchedBoth(
+  repo: Repo,
+  lines: readonly (readonly [branch: string, mark: string, from?: string])[],
+) {
+  const tip = ['log', '-n', '1', '--format=%H'];
+  const sides: [string, string] = ['', ''];
+  for (const [branch, mark, from = 'y'] of lines) {
+    const ids = [(await repo.rifty(...tip, branch)).stdout, repo.oracle(...tip, branch).stdout];
+    for (const i of [0, 1] as const)
+      sides[i] += `${ids[i]?.trim()}\t${mark}\tbranch '${branch}' of ${from}\n`;
+  }
+  repo.disk.writeFileSync('/r/.git/FETCH_HEAD', new TextEncoder().encode(sides[0]));
+  writeFileSync(`${repo.cwd}/.git/FETCH_HEAD`, sides[1]);
+}
+
 it.each([
-  // git merges what was fetched: more than one commit maybe, and not all it lists.
-  ['FETCH_HEAD', 'FETCH_HEAD', 'fatal: Not implemented: git.merge.fetch-head\n', true],
-  ['an empty FETCH_HEAD', 'FETCH_HEAD', 'fatal: Not implemented: git.merge.fetch-head\n', false],
-  ['a remote whose HEAD leads nowhere', 'origin', 'fatal: Could not find origin.\n', true],
-])('merge of %s: refused', async (_, name, stderr, fetched) => {
+  ['for a merge', [['side', '']]],
+  ['not for a merge', [['side', 'not-for-merge']]],
+  ['of nothing', []],
+  ['from here', [['side', '', '.']]],
+  [
+    'with the one for a merge below',
+    [
+      ['main', 'not-for-merge'],
+      ['side', ''],
+    ],
+  ],
+] as const)('merge of a FETCH_HEAD %s, beside a branch of the name', async (_, lines) => {
+  const repo = await diverged();
+  await repo.both('branch', 'FETCH_HEAD', 'main');
+  await fetchedBoth(repo, lines);
+  await expectSame(repo, 'merge', 'FETCH_HEAD');
+});
+
+it('merge of a FETCH_HEAD that is an annotated tag', async () => {
+  const repo = await diverged();
+  await repo.both('tag', '-a', 'v1', '-m', 'one', 'side');
+  const line = "\t\ttag 'v1' of y\n";
+  const mine = new TextDecoder().decode(repo.disk.readFileBytesSync('/r/.git/refs/tags/v1'));
+  repo.disk.writeFileSync('/r/.git/FETCH_HEAD', new TextEncoder().encode(mine.trim() + line));
+  const real = repo.oracle('rev-parse', 'v1').stdout.trim();
+  writeFileSync(`${repo.cwd}/.git/FETCH_HEAD`, real + line);
+  await expectSame(repo, 'merge', 'FETCH_HEAD');
+});
+
+it('merge of a FETCH_HEAD with two branches for it: refused, git makes an octopus', async () => {
+  const repo = await diverged();
+  await repo.both('branch', 'third', 'side~1');
+  await repo.both('checkout', 'third');
+  repo.write('t', 'third\n');
+  await repo.both('add', '-A');
+  await repo.both('commit', '-m', 'third');
+  await repo.both('checkout', 'main');
+  await fetchedBoth(repo, [
+    ['side', ''],
+    ['third', ''],
+  ]);
+  const before = repo.state();
+  expect(await repo.rifty('merge', 'FETCH_HEAD')).toMatchObject({
+    status: 128,
+    stderr: expect.stringContaining('git.merge.fetch-head'),
+  });
+  expect(repo.state()).toEqual(before);
+  expect(repo.oracle('merge', 'FETCH_HEAD').status).toBe(0);
+  expect(repo.oracle('log', '-1', '--format=%s').stdout).toBe(
+    "Merge branches 'side' and 'third' of y\n",
+  );
+});
+
+it.each([
+  ['not for a merge', [['side', 'not-for-merge']]],
+  ['of nothing', []],
+] as const)('merge into an unborn branch of a FETCH_HEAD %s', async (_, lines) => {
+  const repo = await diverged();
+  await fetchedBoth(repo, lines);
+  repo.write('.git/HEAD', 'ref: refs/heads/new\n');
+  const [mine, real] = [
+    await repo.rifty('merge', 'FETCH_HEAD'),
+    repo.oracle('merge', 'FETCH_HEAD'),
+  ];
+  expect(mine).toMatchObject({ status: real.status, stderr: real.stderr });
+  expect(real.status).not.toBe(0);
+});
+
+it('merge of a remote whose HEAD leads nowhere: refused', async () => {
   const { write, both, rifty, state } = await diverged();
   // A branch of the name must not go for it.
-  await both('branch', 'FETCH_HEAD', 'side');
   await both('branch', 'refs/remotes/origin/gone', 'side');
   write('.git/refs/remotes/origin/HEAD', 'ref: refs/remotes/origin/gone\n');
-  const id = (await rifty('log', '-n', '1', '--format=%H', 'side')).stdout.trim();
-  write('.git/FETCH_HEAD', fetched ? `${id}\tnot-for-merge\tbranch 'x' of y\n` : '');
   const before = state();
-  expect(await rifty('merge', name)).toMatchObject({ stderr });
+  expect(await rifty('merge', 'origin')).toMatchObject({
+    stderr: 'fatal: Could not find origin.\n',
+  });
   expect(state()).toEqual(before);
 });
 

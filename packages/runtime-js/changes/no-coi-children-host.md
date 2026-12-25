@@ -1,0 +1,1 @@
+- Without cross-origin isolation, a process tree that ends leaves no Worker behind: the owner creates and ends every child's Worker, so Chromium can no longer keep a finished process's realm until reload (#1230). After a killed child's `'close'`, no write or child of it lands, as in Node, even when the owner is blocked.
