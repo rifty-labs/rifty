@@ -10,6 +10,7 @@
  * unsupported (the run would silently re-contextify under the other engine).
  */
 
+import { browserGlobals } from '@riftydev/io';
 import { groupHooks } from '../../internal/group-hooks.ts';
 import { isSandboxToolchainRealm } from '../../internal/sandbox-toolchain-realm.ts';
 
@@ -28,7 +29,7 @@ export function resolveVmEngineName(): 'quickjs' | 'rewrite' {
     const e = process.env.__RIFTY_VM_ENGINE;
     if (e === 'quickjs' || e === 'rewrite') return e;
   }
-  const g = (globalThis as Record<string, unknown>).__RIFTY_VM_ENGINE;
+  const g = (browserGlobals() as unknown as Record<string, unknown>).__RIFTY_VM_ENGINE;
   if (g === 'quickjs' || g === 'rewrite') return g;
   return isSandboxToolchainRealm() ? 'rewrite' : 'quickjs'; // ADR-0383 tier exception.
 }

@@ -2,6 +2,7 @@ import { setColumnShifts } from '../internal/error-stack-hook.ts';
 import { HostFunction } from '../internal/host-function.ts';
 import { publishRuntimeGlobal, readRuntimeGlobal } from '../internal/worker-globals.ts';
 import { CHILD_GLOBALS } from './cjs-source-rewrite.ts';
+import { embedderScope } from './embedder-scope.ts';
 import { ModuleLoadError } from './errors.ts';
 import { syncTransformCeiling } from './esm-job-state.ts';
 import type {
@@ -124,10 +125,11 @@ function compileEsmFactory(
 ): EsmFactory {
   const helper = transformed.helpers;
   const [open, close] = transformed.asyncContext ?? ['', ''];
-  const head = `const ${helper.runtimeObject} = Object; return (${asyncBody ? 'async ' : ''}function* () {\nconst ${helper.importMeta} = { dirname: ${helper.metaDirname}, filename: ${helper.metaFilename}, main: ${helper.metaMain}, resolve: ${helper.metaResolve}, url: ${helper.importMetaUrl} }; ${open}${transformed.instantiationBody} yield;\n`;
+  const scope = embedderScope(transformed.body);
+  const head = `const ${helper.runtimeObject} = Object; ${scope ? 'with (this) ' : ''}return (${asyncBody ? 'async ' : ''}function* () {\nconst ${helper.importMeta} = { dirname: ${helper.metaDirname}, filename: ${helper.metaFilename}, main: ${helper.metaMain}, resolve: ${helper.metaResolve}, url: ${helper.importMetaUrl} }; ${open}${transformed.instantiationBody} yield;\n`;
   setBodyShifts(resolved.id, head, transformed.columnShifts);
   try {
-    return new HostFunction(
+    const factory = new HostFunction(
       helper.dynamicImport,
       helper.importStatic,
       helper.slots,
@@ -143,7 +145,8 @@ function compileEsmFactory(
       helper.topLevelAwait,
       ...globals,
       `${head}${transformed.body}\n${close}})();\n//# sourceURL=${resolved.id}`,
-    ) as EsmFactory;
+    );
+    return (scope ? factory.bind(scope) : factory) as EsmFactory;
   } catch (error) {
     const message = (error as Error).message ?? String(error);
     publishRuntimeGlobal('esmLastBody', transformed.body);
@@ -170,12 +173,13 @@ function compileDirectEsmFactory(
 ): EsmDirectFactory {
   const helper = transformed.helpers;
   const [open, close] = transformed.asyncContext ?? ['', ''];
-  const head = `const ${helper.runtimeObject} = Object; return (async function () {
+  const scope = embedderScope(transformed.body);
+  const head = `const ${helper.runtimeObject} = Object; ${scope ? 'with (this) ' : ''}return (async function () {
 const ${helper.importMeta} = { dirname: ${helper.metaDirname}, filename: ${helper.metaFilename}, main: ${helper.metaMain}, resolve: ${helper.metaResolve}, url: ${helper.importMetaUrl} }; ${open}${transformed.instantiationBody}
 `;
   setBodyShifts(resolved.id, head, transformed.columnShifts);
   try {
-    return new HostFunction(
+    const factory = new HostFunction(
       helper.dynamicImport,
       helper.importStatic,
       helper.slots,
@@ -193,7 +197,8 @@ const ${helper.importMeta} = { dirname: ${helper.metaDirname}, filename: ${helpe
       `${head}${transformed.body}
 ${close}})();
 //# sourceURL=${resolved.id}`,
-    ) as EsmDirectFactory;
+    );
+    return (scope ? factory.bind(scope) : factory) as EsmDirectFactory;
   } catch (error) {
     const message = (error as Error).message ?? String(error);
     throw new ModuleLoadError(

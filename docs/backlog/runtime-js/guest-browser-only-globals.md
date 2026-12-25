@@ -3,7 +3,7 @@ area: runtime-js
 status: draft
 title: A program that runs in the embedder's own Worker (no-COI project command, `runBin`, `runtime.eval`) sees the browser's global names
 created: 2026-11-17
-why: environment detection by global presence (`typeof XMLHttpRequest`, `importScripts`, `scheduler`) picks browser branches real Node never takes; sinon's fake timers fail there
+why: environment detection by global presence (`typeof self`, `scheduler`) picks browser branches real Node never takes; sinon's fake timers fail there
 sources: [docs/adr/runtime-js/0675-a-guest-program-s-global-object-has-node-s-names.md, docs/public/compat/process.md, tests/browser-unit/builtin-lists.spec.ts]
 code: [packages/runtime-js/src/runtime-program.ts, packages/runtime-js/src/internal/guest-realm.ts]
 ---
@@ -20,9 +20,9 @@ process.md, "Global names". Besides detection, a program there can use browser A
   of their init's `transfer` list, past the Buffer pool's untransferable mark: `b.buffer` listed there takes the
   process's pool slab with it (2026-12-09, PR #736 review).
 
-Not done: a scope around each module that shadows the names. `globalThis.self` and code from `eval`, `new Function` and
-`vm` still see them, and a module that sets `globalThis.self` and reads `self` (common in bundles) would read
-`undefined`, worse than today.
+ADR-0675 §7 hides `XMLHttpRequest` from a module there that asks for it by its bare name. Left: `self`, `scheduler`,
+`importScripts`, `WorkerGlobalScope` and the rest, and `XMLHttpRequest` read off `globalThis` or by code run at global
+scope (`runtime.eval`'s text, `node -e`, `new Function`, `vm.runInThisContext`).
 
 ## Question
 

@@ -458,6 +458,8 @@ export function installWorkerPeerCloseAttestation(
   spec: WorkerSpawnSpec,
 ): () => void {
   const nativeClose = target.close.bind(target);
+  // Once a program can run, `target` has no `postMessage` (ADR-0675).
+  const postToParent = target.postMessage.bind(target);
   let closing = false;
   target.close = (): void => {
     if (closing) {
@@ -470,7 +472,7 @@ export function installWorkerPeerCloseAttestation(
         try {
           spec.stdio.ipc.postMessage({ kind: 'control:peer-closing' });
         } catch {
-          target.postMessage({
+          postToParent({
             type: 'exit',
             code: 1,
             attestation: workerOutputAttestation(spec.outputState),

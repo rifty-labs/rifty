@@ -28,14 +28,22 @@ Each new Chromium adds names. rifty itself needs many of them after the program 
 6. A realm of the embedder's keeps every name it had: its own code there may use `self` or `postMessage`, and one import
    of a library must not break that. So the runtime Worker (`runtime.eval`), the no-COI toolchain Worker (project
    commands, `runBin`), `runNodeEntry` and `createModuleLoader` never do this. Their programs see the browser's names
-   (compat; `backlog/runtime-js/guest-browser-only-globals`).
+   (compat; `backlog/runtime-js/guest-browser-only-globals`), bar what §7 hides.
+7. There, one name is hidden from the programs: `XMLHttpRequest`, by which alone axios picks its browser adapter, and
+   its request for the project's own server goes to the user's real `localhost`. rifty's loader runs a module that has
+   `typeof XMLHttpRequest` or `new XMLHttpRequest` `with` an object (`module-loader/embedder-scope.ts`): it reads
+   `undefined` while the global holds the browser's own class, and the global's value once a polyfill is there; an
+   assignment goes to the global, which stays as it was. Another name joins when a program breaks by it. Only such a
+   module pays: a read of a free global name in it costs ~65 ns, not ~0.6 (axios: 20 to 70 µs a request).
 
 ## Alternatives
 
 - A deny-list: the next Chromium's names appear unseen; `scheduler` was one.
 - A `with`/proxy scope over the program's code: `globalThis`, indirect `eval` and installed WASI glue still read the real object.
-- The names shadowed by a scope around each module, for the embedder's Worker: `globalThis.self` still shows them, and a
-  module that sets `globalThis.self` and reads `self` gets `undefined`.
+- Every browser name hidden by a scope around each module, for the embedder's Worker: `self` is an alias of the global,
+  `globalThis.self` still shows it, and every free name of every module becomes a slow lookup.
+- §7 by a wrapper parameter: `const { XMLHttpRequest } = require('xhr2')` is then a SyntaxError or a polyfill unseen. By
+  rewriting each free reference: a second scope analysis of CommonJS and ESM for what the engine's own lookup does.
 - An iframe or a ShadowRealm global: no `SharedArrayBuffer`, workers or OPFS there, or not shipped.
 - Path2D and ImageData kept beside DOMMatrix for pdfjs: in Node without `@napi-rs/canvas` it warns about each and
   extracts the text; rifty now does the same.

@@ -1,0 +1,1 @@
+- Internal: the preview transport's error record is no longer on a program's `globalThis` (ADR-0675).

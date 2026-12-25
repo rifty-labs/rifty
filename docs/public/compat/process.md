@@ -237,7 +237,7 @@ Chromium covers the real supervisor → application Worker journey.
 
 ## Global names (ADR-0675)
 
-In every realm rifty makes (Workbench and COI kernel processes, `child_process` children, `worker_threads` Workers,
+In every realm rifty makes for Node programs (Workbench and COI kernel processes, `child_process` children, `worker_threads` Workers,
 no-COI children, the isolate host) a program's `globalThis` has the names of Node v24.16.0. The browser's others
 (`self`, `importScripts`, `XMLHttpRequest`, `scheduler`, `Path2D`, …) are not there.
 `tests/browser-unit/builtin-lists.spec.ts` and `packages/isolate-host/tests/isolation.test.ts` compare the whole set
@@ -253,6 +253,7 @@ with live Node; these rows are every difference.
 | `Symbol.for('rifty.runtime-js.sandbox-toolchain.v1')` | ⚠️ | Extra, no-COI toolchain only: the installed `esbuild` stand-in reads it |
 | `__riftyShadowRegistry` | ⚠️ | Extra once a program loads the installed `esbuild` stand-in, which keeps its service there |
 | `require`, `__riftyImport` | ⚠️ | Extra in SDK console eval and no-COI `runBin` programs (the embedder's Worker, below) only ("Shared realm across no-COI `node` invocations") |
+| `$rimp0` | ⚠️ | Extra, non-enumerable, only in `node -e`/`-p`/stdin whose CommonJS source has `import()`: what it is rewritten to |
 | `Navigator` | ❌ | Missing in browsers: `navigator` is the browser's object (row "Guest `navigator`"; `backlog/runtime-js/browser-host-guest-navigator`) |
 | `SharedArrayBuffer` | ❌ | Missing on a page without cross-origin isolation: the browser has none there |
 
@@ -267,7 +268,8 @@ same spec compares both whole sets, before and after).
 
 | What such a program sees | Status | Notes |
 |---|---|---|
-| The browser's names (`self`, `postMessage`, `XMLHttpRequest`, `scheduler`, `WebCodecs`, …) | ⚠️ | Extra: hiding them would take them from the embedder's own code in that Worker. A package that detects its environment by them takes its browser branch (sinon's fake timers fail). `backlog/runtime-js/guest-browser-only-globals` |
+| The browser's names (`self`, `postMessage`, `XMLHttpRequest`, `scheduler`, `WebCodecs`, …) | ⚠️ | Extra: hiding them would take them from the embedder's own code in that Worker. A package that detects its environment by them takes its browser branch (sinon's fake timers fail), bar the next row. `backlog/runtime-js/guest-browser-only-globals` |
+| `XMLHttpRequest` by its bare name | ⚠️ | A module with `typeof XMLHttpRequest` or `new XMLHttpRequest` reads `undefined`, as in Node, until a program puts its own (`xhr2`, jsdom) on `globalThis`. So axios takes its `http` adapter; it took the browser's before, and a request for the project's `http://localhost:<port>` left for the real `localhost` of the user's machine. Differences: a bare read of the absent name in such a module gives `undefined`, not a ReferenceError; `globalThis.XMLHttpRequest`, `'XMLHttpRequest' in globalThis` and code run at global scope (the text of `runtime.eval`, `node -e`, indirect `eval`, `new Function`, `vm.runInThisContext`) still see the browser's class. `tests/no-coi/no-coi-xhr-name.spec.ts` |
 | `Object.prototype.toString.call(globalThis)` | ⚠️ | The browser's `[object DedicatedWorkerGlobalScope]`; `[object global]` elsewhere, as Node |
 
 ## Known limitations

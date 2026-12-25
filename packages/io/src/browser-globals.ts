@@ -12,12 +12,12 @@ const OPERATIONS = new Set([
   'webkitResolveLocalFileSystemSyncURL',
   'webkitResolveLocalFileSystemURL',
 ]);
-/** What every `EventTarget` has in Node too: the global's go behind an own `undefined`. */
-const NODE_EVENT_TARGET = new Set([
-  'constructor',
-  'addEventListener',
-  'dispatchEvent',
-  'removeEventListener',
+/** What every `EventTarget` has in Node too: the global's go behind what Node's global reads there. */
+const NODE_EVENT_TARGET = new Map<string, unknown>([
+  ['constructor', Object],
+  ['addEventListener', undefined],
+  ['dispatchEvent', undefined],
+  ['removeEventListener', undefined],
 ]);
 
 /**
@@ -64,7 +64,7 @@ export function hideBrowserGlobals(nodeNames: ReadonlySet<string>): void {
       );
       if (everyTargets)
         Object.defineProperty(realm, name, {
-          value: undefined,
+          value: NODE_EVENT_TARGET.get(name),
           writable: true,
           configurable: true,
         });

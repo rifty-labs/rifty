@@ -1748,6 +1748,8 @@ describe('Worker terminal drain fault matrix', () => {
       close: nativeClose,
     };
     installWorkerPeerCloseAttestation(target, subject.init.spec);
+    // A program's realm takes the name away before its first line (ADR-0675).
+    Reflect.deleteProperty(target, 'postMessage');
 
     expect(() => target.close()).not.toThrow();
 
