@@ -9,6 +9,7 @@ import {
   registerHttpTls,
 } from '@riftydev/io';
 import { claimedHandlers, releasePort } from './cross-realm/port-claim.ts';
+import { holdRealm } from './cross-realm/realm-life.ts';
 import { connectHttp, hasIntent } from './http/agent-connect.ts';
 import { requestWithAgent } from './http/client.ts';
 import http from './http/index.ts';
@@ -24,6 +25,12 @@ import {
   unregisterPort,
 } from './registry.ts';
 
+/**
+ * Peers can tell that this realm lives. A host waits for it before a program: `listen` on a path is
+ * seen at once, and a client that asks for the lock before this realm has it takes the server for dead.
+ */
+export const realmHeld = (): Promise<void> => holdRealm().catch(() => {}); // No locks here: no path sockets.
+
 export const netBuiltins: BuiltinGroup = {
   builtins: {
     net: () => net,
@@ -34,6 +41,7 @@ export const netBuiltins: BuiltinGroup = {
     https: () => https,
   },
   install() {
+    void realmHeld();
     registerHttpBuiltinFactory(guestHttpBuiltins);
     registerHttpTls((...args) => {
       const options = connectOptions(args, true);

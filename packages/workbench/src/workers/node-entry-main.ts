@@ -33,7 +33,7 @@
 import { registerBuiltins } from '@riftydev/io';
 import { globalProcessManager, readKernelSyncApi } from '@riftydev/kernel';
 import { listPorts, onRegistryChange, portsHoldLoop } from '@riftydev/net';
-import { netBuiltins } from '@riftydev/net/internal/builtins';
+import { netBuiltins, realmHeld } from '@riftydev/net/internal/builtins';
 import { sqliteBuiltins } from '@riftydev/net/internal/sqlite-builtins';
 import { readNodeEntryBootstrap } from '@riftydev/runtime-js/builtins/node-entry-url';
 import {
@@ -256,6 +256,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
     const served = new Map<number, () => void>();
     onRegistryChange(() => serveCurrentPorts({ listPorts, servePreview, served }));
   }
+  await realmHeld();
   if (nodeServe) {
     await runNodeProgramLifecycle({
       runEntry,

@@ -115,6 +115,41 @@ test('two sandboxes of one page use one path, each program meets its own server,
   expect(outputs).toEqual(['left', 'right'].map((name) => `0 20 ${name}\nleaves true\n${AFTER}`));
 });
 
+/** The browser gives every realm the lock that says it lives half a second late. */
+const lateLocks = async (page: Page): Promise<() => number> => {
+  let served = 0;
+  await page.context().route(/\/cross-realm\/realm-life\.ts/, async (route) => {
+    const response = await route.fetch();
+    served++;
+    const late = `{
+      const { request } = LockManager.prototype;
+      LockManager.prototype.request = async function (...args) {
+        // Two arguments: a realm's own lock. A peer that waits for it passes a signal.
+        if (args.length === 2) await new Promise((ok) => setTimeout(ok, 500));
+        return request.apply(this, args);
+      };
+    }`;
+    await route.fulfill({ response, body: `${late}\n${await response.text()}` });
+  });
+  return () => served;
+};
+
+test('a server that has just bound is not taken for dead, though its lock comes late', async ({
+  page,
+}) => {
+  const served = await lateLocks(page);
+  await boot(page, 'busy', { '/busy.mjs': fixture('busy.mjs') });
+  try {
+    expect(await execLine(page, 'node busy.mjs | cat')).toMatchObject({
+      out: 'answered\n',
+      exit: 0,
+    });
+    expect(served()).toBeGreaterThan(0);
+  } finally {
+    await closeOwner(page);
+  }
+});
+
 /** What `node <name>` prints without isolation, and its exit code. */
 const runNoCoi = async (page: Page, name: string): Promise<string> => {
   await gotoHarness(page);
@@ -163,4 +198,12 @@ test("each event is a turn of its own: ticks and promise jobs between, in Node's
 
 test('each event is a turn without isolation too; no-COI toolchain', async ({ page }) => {
   expect(await runNoCoi(page, 'turns.mjs')).toBe(`${fixture('turns.txt')}0`);
+});
+
+test('a server that has just bound is not taken for dead without isolation; no-COI toolchain', async ({
+  page,
+}) => {
+  const served = await lateLocks(page);
+  expect(await runNoCoi(page, 'busy.mjs')).toBe('answered\n0');
+  expect(served()).toBeGreaterThan(0);
 });
