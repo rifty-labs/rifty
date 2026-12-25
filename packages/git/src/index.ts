@@ -2,6 +2,7 @@ export { getGitCorsProxyUrl } from './cors-proxy.ts';
 export {
   assertCorsReachable,
   assertSupportedTransport,
+  AuthenticationFailedError,
   BranchExistsError,
   BranchNameError,
   BranchRefusal,

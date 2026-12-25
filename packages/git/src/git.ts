@@ -8,7 +8,9 @@
  * {@link mapGitNetworkError} (rethrown, never swallowed).
  */
 import { NotImplementedError } from '@riftydev/io';
+import { joinPath } from '@riftydev/vfs/internal';
 import git, {
+  type GitAuth,
   type FsClient,
   type ServerRef,
   type TreeEntry,
@@ -18,6 +20,7 @@ import { addPaths } from './add.ts';
 import { changeBranch, listBranchEntries } from './branch.ts';
 import { getGitCorsProxyUrl } from './cors-proxy.ts';
 import {
+  AuthenticationFailedError,
   NotCommitError,
   PathspecError,
   assertCorsReachable,
@@ -40,6 +43,7 @@ import { history } from './history.ts';
 import { riftyGitHttp } from './http-plugin.ts';
 import { shallowOf } from './left-behind.ts';
 import { lineDiff } from './line-diff.ts';
+import { loginWhenAsked } from './login-when-asked.ts';
 import { cherryPick, mergeRef } from './merge.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
 import { isRefName } from './ref-name.ts';
@@ -202,11 +206,15 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
   const gatedFs = carrier.fs.promises;
   // The network transport: http plugin, CORS proxy (D-004), and an onAuth bridge
   // from our narrowed GitAuthProvider to isomorphic-git's callback.
-  const { dir, http, corsProxy } = bound;
+  const { dir, corsProxy } = bound;
   const repo = { fs: carrier.fs, dir };
-  const onAuth = opts.onAuth
-    ? (url: string): { username: string; password?: string } | undefined => opts.onAuth?.(url)
-    : undefined;
+  const onAuthFailure = (url: string): never => {
+    throw new AuthenticationFailedError(url);
+  };
+  // Asked with the login of the address when the server refused it.
+  const onAuth = (url: string, { username, password }: GitAuth) =>
+    opts.onAuth?.(url) ?? (username || password ? onAuthFailure(url) : undefined);
+  const net = { http: loginWhenAsked(bound.http), corsProxy, onAuth, onAuthFailure };
 
   const curBranch = (): Promise<string | undefined> =>
     git.currentBranch({ fs, dir }).then((b) => b || undefined);
@@ -693,14 +701,15 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
 
   return {
     async init() {
-      // ENOTDIR can mean a gitdir: pointer to an existing config.
-      const fresh = await gatedFs.lstat(abs('.git/config')).then(
-        () => false,
-        (error: unknown) => {
-          if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return true;
-          return absentOnProbe(error);
-        },
-      );
+      const dotgit = joinPath(dir, '.git');
+      const found = await gatedFs.stat(dotgit).catch(absentOnProbe);
+      if (found !== false && found.isFile()) {
+        // git leaves the repository the file names as it is. ENOENT without HEAD: it is none.
+        const pointer = (await gatedFs.readFile(dotgit, 'utf8')) as string;
+        await gatedFs.lstat(`${pointer.slice('gitdir: '.length)}/HEAD`);
+        return;
+      }
+      const fresh = (await gatedFs.lstat(`${dotgit}/config`).catch(absentOnProbe)) === false;
       await git.init({ fs, dir, defaultBranch: 'main' });
       if (fresh) await git.setConfig({ fs, dir, path: 'core.ignorecase', value: 'false' });
     },
@@ -913,10 +922,8 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       assertCorsReachable(args.url, corsProxy);
       try {
         return await git.listServerRefs({
-          http,
+          ...net,
           url: escapedLogin(args.url),
-          corsProxy,
-          onAuth,
           ...(args.prefix ? { prefix: args.prefix } : {}),
           ...(args.forPush ? { forPush: true } : {}),
         });
@@ -973,16 +980,14 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
         const splitCheckout = opts.assertPortablePaths !== undefined && args.noCheckout !== true;
         await git.clone({
           fs,
-          http,
+          ...net,
           dir,
           url: escapedLogin(args.url),
-          corsProxy,
           ref: args.ref,
           singleBranch: args.singleBranch,
           depth: args.depth,
           noTags: args.noTags,
           noCheckout: splitCheckout ? true : args.noCheckout,
-          onAuth,
         });
         // As in init: isomorphic-git writes `true`, git finds that names here differ by case.
         if (!gitdir) await git.setConfig({ fs, dir, path: 'core.ignorecase', value: 'false' });
@@ -1005,10 +1010,9 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       try {
         await git.fetch({
           fs,
-          http,
+          ...net,
           dir,
           ...(await placeOf(args)),
-          corsProxy,
           ref: args.ref,
           remoteRef: args.remoteRef,
           singleBranch: args.singleBranch,
@@ -1016,7 +1020,6 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
           tags: args.tags,
           prune: args.prune,
           pruneTags: args.pruneTags,
-          onAuth,
         });
       } catch (e) {
         mapGitNetworkError(e, await addresses(args.url));
@@ -1037,10 +1040,8 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
         const from = { ...place, ref, remoteRef, singleBranch, prune, pruneTags };
         const { fetchHead, fetchHeadDescription } = await git.fetch({
           fs,
-          http,
+          ...net,
           dir,
-          corsProxy,
-          onAuth,
           ...from,
         });
         if (fetchHead === null) throw new Error('git pull fetched no head');
@@ -1062,19 +1063,38 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
         assertCorsReachable(args.url, corsProxy);
       }
       try {
-        const target = await pushTarget({ fs: carrier.fs, dir }, args);
-        const { refs } = await git.push({
-          fs,
-          http,
-          dir,
-          ...target,
-          ...(await placeOf({ url: args.url, remote: target.remote }, true)),
-          corsProxy,
-          force: args.force,
-          delete: args.delete,
-          onAuth,
-        });
-        return Object.keys(refs);
+        const { tags, ...named } = args;
+        const alone = tags && args.ref === undefined && args.remoteRef === undefined;
+        const each = (tags ?? []).map((ref) => ({ ...named, ref, remoteRef: ref, delete: false }));
+        if (alone && each.length === 0) {
+          // Nothing to send; git asks the receiver all the same. A deletion reads no ref here.
+          const { remote } = await pushTarget({ fs: carrier.fs, dir }, { ...named, delete: true });
+          const { url } = await placeOf({ url: args.url, remote }, true);
+          if (!url) throw new Error('No configured push destination.');
+          assertSupportedTransport(url);
+          assertCorsReachable(url, corsProxy);
+          await git.listServerRefs({ ...net, url, forPush: true, protocolVersion: 1 });
+          return [];
+        }
+        const sent: string[] = [];
+        // Read once: all of it goes to one address.
+        let place: Awaited<ReturnType<typeof placeOf>> | undefined;
+        for (const one of alone ? each : [named, ...each]) {
+          if (sent.includes(one.ref ?? '')) continue;
+          const target = await pushTarget({ fs: carrier.fs, dir }, one);
+          place ??= await placeOf({ url: args.url, remote: target.remote }, true);
+          const { refs } = await git.push({
+            fs,
+            ...net,
+            dir,
+            ...target,
+            ...place,
+            force: args.force,
+            delete: one.delete,
+          });
+          sent.push(...Object.keys(refs));
+        }
+        return sent;
       } catch (e) {
         mapGitNetworkError(e, await addresses(args.url));
       }

@@ -82,6 +82,8 @@ interface StdinLedger {
 function startGitServer(
   projectRoot: string,
   launch: CgiLauncher = gitHttpBackend,
+  /** Every request; with it the server wants a login, any. */
+  asked?: string[],
 ): Promise<{ server: VirtualServer; port: number; stdin: StdinLedger }> {
   const ledger: StdinLedger = { deferred: 0, epipe: 0, faults: [] };
   const server = createHttpServer((req, res) => {
@@ -96,6 +98,13 @@ function startGitServer(
       res.end();
     });
     req.on('end', () => {
+      const basic = String(req.headers.authorization ?? '').replace(/^Basic /, '');
+      asked?.push(`${req.method} ${Buffer.from(basic, 'base64').toString() || '-'}`);
+      if (asked && basic === '') {
+        res.statusCode = 401;
+        res.end();
+        return;
+      }
       const url = new URL(req.url, 'http://localhost');
       const body = Buffer.concat(chunks);
       const { cgi, bodyAfter } = launch({
@@ -289,6 +298,54 @@ describe.skipIf(!AVAILABLE)('the password of an address', () => {
       rmSync(hostRoot, { recursive: true, force: true });
     }
   });
+});
+
+it.skipIf(!AVAILABLE)('push --tags is asked for the login once, as one command', async () => {
+  const hostRoot = mkdtempSync(join(tmpdir(), 'rifty-shell-git-srv-'));
+  const host = (...args: string[]) =>
+    execFileSync('git', ['-C', 'repo.git', ...args], { cwd: hostRoot, env: HOST_ENV }).toString();
+  mkdirSync(join(hostRoot, 'repo.git'));
+  host('init', '--bare', '-b', 'main');
+  host('config', 'http.receivepack', 'true');
+  const asked: string[] = [];
+  const { server, port } = await startGitServer(hostRoot, gitHttpBackend, asked);
+  try {
+    installMemoryFs();
+    syncMirror().mkdirSync('/w', {});
+    const shell = new Shell({ cwd: '/w', env: ENV });
+    const url = `http://me:good@localhost:${port}/repo.git`;
+    const made = await shell.run(
+      `git init -b main && echo a > a && git add a && git commit -m a && git remote add origin http://localhost:1/x && git config remote.origin.pushurl ${url}`,
+    );
+    expect(made, made.stderr).toMatchObject({ exitCode: 0 });
+    // Without tags git asks the receiver all the same.
+    const none = await shell.run('git push --tags origin');
+    expect(none, none.stderr).toMatchObject({ exitCode: 0 });
+    expect(asked.splice(0)).toEqual(['GET -', 'GET me:good']);
+    expect(await shell.run('git push --tags absent')).toMatchObject({
+      exitCode: 128,
+      stderr: 'No configured push destination.\n',
+    });
+    await shell.run('git tag t1 && git tag t2');
+    const pushed = await shell.run('git push --tags origin');
+    expect(pushed, pushed.stderr).toMatchObject({ exitCode: 0 });
+    expect(asked).toEqual([
+      'GET -',
+      ...['GET me:good', 'POST me:good'],
+      ...['GET me:good', 'POST me:good'],
+    ]);
+    expect(host('tag')).toBe('t1\nt2\n');
+    asked.length = 0;
+    const both = await shell.run('git tag t3 && git push origin main --tags');
+    expect(both, both.stderr).toMatchObject({ exitCode: 0 });
+    expect(asked.filter((request) => request.endsWith(' -'))).toEqual(['GET -']);
+    expect(host('for-each-ref', '--format=%(refname)')).toBe(
+      'refs/heads/main\nrefs/tags/t1\nrefs/tags/t2\nrefs/tags/t3\n',
+    );
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    rmSync(hostRoot, { recursive: true, force: true });
+  }
 });
 
 describe.skipIf(!AVAILABLE)('terminal Git real smart-HTTP portable preflight', () => {

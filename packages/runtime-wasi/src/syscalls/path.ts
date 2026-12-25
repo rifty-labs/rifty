@@ -40,10 +40,10 @@ import {
   RIGHTS_DIR_BASE,
   RIGHTS_FILE_BASE,
   type WasiCtx,
-  dec,
   enc,
   errToWasiErrno,
   filetypeOf,
+  readText,
   resolveDirFd,
 } from './shared.ts';
 
@@ -332,7 +332,7 @@ export function pathSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
       }
     },
     path_symlink: (oldPtr: number, oldLen: number, fd: number, newPtr: number, newLen: number) => {
-      const target = dec.decode(ctx.bytes().subarray(oldPtr, oldPtr + oldLen));
+      const target = readText(ctx, oldPtr, oldLen);
       // uvwasi (path-uvwasi.test.ts): absolute target EPERM, empty EINVAL, a target climbing
       // above its own start (read alone, lexically) refused, wherever the link lands.
       if (target.startsWith('/')) return E_PERM;

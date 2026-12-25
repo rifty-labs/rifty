@@ -2249,6 +2249,10 @@ it('push --tags still checks the remote transport when there are no local tags',
   const pushTags = makeCtx({ cwd: '/repo', env: ENV });
   expect(await git(['push', '--tags', 'git@github.com:x/y.git'], pushTags.ctx)).toBe(128);
   expect(pushTags.err()).toContain('Not implemented: git.transport.ssh');
+  const named = makeCtx({ cwd: '/repo', env: ENV });
+  await git(['remote', 'add', 'far', 'ssh://git@github.com/x/y.git'], named.ctx);
+  expect(await git(['push', '--tags', 'far'], named.ctx)).toBe(128);
+  expect(named.err()).toContain('Not implemented: git.transport.ssh');
 });
 
 it('clone into an existing non-empty directory → exit 128, "already exists" (before any network)', async () => {
