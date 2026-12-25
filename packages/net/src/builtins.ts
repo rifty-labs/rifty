@@ -2,14 +2,27 @@
  * `node:net`, `node:http`, `node:https` as one builtin group. They plug into the registry in
  * `@riftydev/io` from above (ADR-0035): runtime-* must not depend on net.
  */
-import { type BuiltinGroup, registerHttpBuiltinFactory, registerHttpTls } from '@riftydev/io';
+import {
+  type BuiltinGroup,
+  endSockets,
+  registerHttpBuiltinFactory,
+  registerHttpTls,
+} from '@riftydev/io';
+import { claimedHandlers, releasePort } from './cross-realm/port-claim.ts';
 import { connectHttp, hasIntent } from './http/agent-connect.ts';
 import { requestWithAgent } from './http/client.ts';
 import http from './http/index.ts';
 import { connectOptions, registryConnect } from './http/registry-socket.ts';
 import https from './https.ts';
 import net, { type Server, inheritServer } from './net.ts';
-import { type PortRegistrationOwner, bindPortRegistrationOwner } from './registry.ts';
+import { registrations } from './port-registrations.ts';
+import {
+  type PortRegistrationOwner,
+  bindPortRegistrationOwner,
+  openHandles,
+  portsHoldLoop,
+  unregisterPort,
+} from './registry.ts';
 
 export const netBuiltins: BuiltinGroup = {
   builtins: {
@@ -144,4 +157,26 @@ export function createNetBuiltinOverrides(
     ['node:http', createOwnedHttpBuiltin(owner)],
     ['node:net', createOwnedNetBuiltin(owner)],
   ]);
+}
+
+/**
+ * The servers and connections one program opens in a realm that runs several, one after another.
+ * What the realm had open or was binding before it is not the program's.
+ */
+export function openProgramNet(): { holdLoop(): boolean; end(): boolean } {
+  const handles = () => new Set([...openHandles(), ...claimedHandlers()]);
+  const before = handles();
+  return {
+    holdLoop: () => portsHoldLoop(before),
+    /** Closes its ports and paths. `true`: a bind or a request is still open, only the realm's end stops it. */
+    end() {
+      endSockets();
+      for (const [port, { handler }] of registrations) {
+        if (before.has(handler)) continue;
+        releasePort(port);
+        unregisterPort(port);
+      }
+      return [...handles()].some((handle) => !before.has(handle));
+    },
+  };
 }

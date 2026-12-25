@@ -16,11 +16,12 @@ import {
 import { installNodeProcessShim } from '../ipc/install-process.ts';
 import { setActiveNodeProcessBootstrap } from './process-bootstrap-identity.ts';
 import {
+  beginNodeProcessNaturalExit,
   dispatchUncaughtException,
   dispatchUnhandledRejection,
-  exitNodeProcessNaturally,
   forgetNodeProcessFatal,
   terminateFatal,
+  terminateNodeProcess,
 } from './process-lifecycle-events.ts';
 import { NodeProcess, resetNodeProcessExit, riftyProcess } from './process.ts';
 import { setTimeout as riftySetTimeout } from './timers.ts';
@@ -284,6 +285,23 @@ describe('process.exit re-entry (ADR-0445)', () => {
     expect(frames.at(-1)).toEqual({ kind: 'control:self-exit', code: 0 });
   });
 
+  it("the host hears a throw of an 'exit' listener's job, with its status, before the exit request", async () => {
+    const { process, frames } = processWithControl();
+    const realm = new EventTarget();
+    installUnhandledErrorTrap(realm as unknown as Parameters<typeof installUnhandledErrorTrap>[0]);
+    const error = new Error('job');
+    process.on('exit', () => {
+      process.exitCode = 4;
+      queueMicrotask(() => {
+        realm.dispatchEvent(Object.assign(new Event('error', { cancelable: true }), { error }));
+      });
+    });
+    const heard: unknown[] = [];
+    const ended = exitNodeProcessAfterJobs(process, (...fatal) => heard.push(fatal, [...frames]));
+    await expect(ended).rejects.toEqual(exitSignal(4));
+    expect(heard).toEqual([[error, 4], []]);
+  });
+
   it("a program dead of a signal still passes the terminal's size on to its children", async () => {
     const { process, send } = processWithControl();
     Object.defineProperty(process.stdout, 'isTTY', { value: true });
@@ -375,8 +393,10 @@ describe('process.exit re-entry (ADR-0445)', () => {
         const { process } = processWithControl(undefined, () => {
           seals++;
         });
-        if (end === 'natural')
-          expect(() => exitNodeProcessNaturally(process)).toThrow(exitSignal(0));
+        if (end === 'natural') {
+          beginNodeProcessNaturalExit(process);
+          expect(() => terminateNodeProcess(process, 0)).toThrow(exitSignal(0));
+        }
         if (end === 'listener threw') {
           process.once('exit', () => {
             throw new Error('called off');

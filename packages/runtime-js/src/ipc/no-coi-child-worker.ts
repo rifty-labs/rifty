@@ -17,13 +17,14 @@ import { installHostAsyncKeepalive } from '../builtins/host-async-keepalive.ts';
 import { buildNodeEntryWorkerEntry } from '../builtins/node-entry-runtime-config.ts';
 import { runNodeEntry } from '../builtins/node-entry.ts';
 import { setActiveNodeProcessBootstrap } from '../builtins/process-bootstrap-identity.ts';
-import { exitNodeProcessNaturally } from '../builtins/process-lifecycle-events.ts';
+import { fatalReportText } from '../builtins/process-lifecycle-events.ts';
 import { type NodeProcess, bindNodeProcessDescendantAuthority } from '../builtins/process.ts';
 import { installTimerGlobals } from '../builtins/timers.ts';
 import { setVmEngineOverride } from '../builtins/vm/engine-name.ts';
 import {
   awaitDrain,
   drainProgramEntry,
+  exitNodeProcessAfterJobs,
   installEventLoopKeepalive,
 } from '../internal/event-loop-keepalive.ts';
 import { installRealmFunction } from '../module-loader/realm-function.ts';
@@ -38,13 +39,6 @@ import {
 } from './no-coi-child-transport.ts';
 import { installNodeRuntime } from './node-runtime.ts';
 import { installRemoteSyncFs } from './sync-rpc-fs.ts';
-
-/** What a child reaches of net. */
-export interface NoCoiChildNet {
-  installHttpRegistry(config: string): void;
-  /** Whether a server or a connection keeps the program running. */
-  portsHoldLoop(): boolean;
-}
 
 export interface NoCoiChildInit {
   readonly pageMemory?: PageMemory;
@@ -69,12 +63,13 @@ export interface NoCoiChildInit {
 }
 
 /**
- * Each entry states its parts (ADR-0622): `net`, or `undefined` (an entry without
- * net); `fetch`, Node's (`nodeFetch`) or its absence (`fetchAbsent`).
+ * Each entry states its parts (ADR-0622): `installRegistry` and `portsHoldLoop`, net's or `undefined`
+ * (an entry without net); `fetch`, Node's (`nodeFetch`) or its absence (`fetchAbsent`).
  */
 export function installNoCoiChildWorker(
-  net: NoCoiChildNet | undefined,
+  installRegistry: ((config: string) => void) | undefined,
   fetch: NodeFetch,
+  portsHoldLoop: (() => boolean) | undefined,
   prepareTwins?: (
     call: KernelSyncApi['call'],
     cwd: string,
@@ -96,8 +91,7 @@ export function installNoCoiChildWorker(
       control.postMessage({ kind: stream, bytes });
     void (async () => {
       // An entry without net has nothing that routes to it (ADR-0622).
-      if (init.transport.httpRegistry !== undefined)
-        net?.installHttpRegistry(init.transport.httpRegistry);
+      if (init.transport.httpRegistry !== undefined) installRegistry?.(init.transport.httpRegistry);
       const api = createNoCoiChildSyncApi(init.transport.endpoint);
       setNoCoiChildTransport(init.transport, api.call);
       Object.defineProperty(globalThis, Symbol.for('rifty.runtime-js.sandbox-toolchain.v1'), {
@@ -167,6 +161,8 @@ export function installNoCoiChildWorker(
         stderr: (text) => proc.stderr.write(text),
       });
       installRealmFunction();
+      // No cap, as a kernel child: a server or a watcher runs until it is stopped.
+      const drain = { capMs: Number.POSITIVE_INFINITY, hasRef: portsHoldLoop };
       if (init.eval !== undefined) {
         await runNodeEntry({
           ...nodeEvalEntryOptions(init.eval),
@@ -174,19 +170,20 @@ export function installNoCoiChildWorker(
           vfs,
           cwd: init.cwd,
         });
-        await awaitDrain({ capMs: 600_000, hasRef: net?.portsHoldLoop });
+        await awaitDrain(drain);
       } else {
         const entryPath = init.argv[1];
         if (entryPath === undefined) throw new Error('child entry is missing');
         const code = await enterProgram?.(entryPath, api.call);
         if (code !== undefined) proc.exit(code);
         // ADR-0594: the drain runs from launch; a stalled ES module entry ends at it.
-        await drainProgramEntry(runNodeEntry({ vfs, entryPath, cwd: init.cwd, ...twins }), {
-          capMs: 600_000,
-          hasRef: net?.portsHoldLoop,
-        });
+        await drainProgramEntry(runNodeEntry({ vfs, entryPath, cwd: init.cwd, ...twins }), drain);
       }
-      exitNodeProcessNaturally(proc);
+      // In one frame: the browser's own report goes by the owner, and may come after the exit.
+      await exitNodeProcessAfterJobs(proc, (error, code) => {
+        const report = new TextEncoder().encode(fatalReportText(error));
+        control.postMessage({ kind: 'control:self-exit', code, report });
+      });
     })().catch((error: unknown) => {
       const exit = error as { code?: unknown; exitCode?: unknown };
       if (exit?.code === 'RIFTY_PROCESS_EXIT' && typeof exit.exitCode === 'number') {

@@ -68,8 +68,8 @@ export const httpMatrix = {
     ],
     [
       '`listen(0)` / `listen({ port: 0 })` ephemeral',
-      '✅',
-      'Allocates a free port of 49152–65535; `address().port` reflects it until `close()`; distinct per concurrent server (parity-pinned), of all processes of the project in COI. With all of them taken: `EADDRINUSE`, as in Node',
+      '⚠️',
+      'Allocates a free port of 49152–65535; `address().port` reflects it until `close()`; distinct per concurrent server (parity-pinned), of all processes of the project in COI. With all of them taken: `EADDRINUSE`, as in Node. no-COI: two processes can get the same port, and both then handle a request to it (`backlog/net/listen-zero-one-port-in-two-processes`)',
     ],
     [
       '`http.Server.address()` / `net.Server.address()`',
@@ -122,6 +122,11 @@ export const httpMatrix = {
       'Cross-realm `EADDRINUSE` at `listen()`',
       '⚠️',
       'COI: as Node. The processes and threads of a project share a table of ports (ADR-0671, against live Node: `tests/browser-unit/port-owner.spec.ts`): one has the port from `listen` until `close()`, exit or kill, also while it computes. No more than 4095 of them run at one time, then `spawn EAGAIN`. no-COI, without shared memory: `listen(port)` broadcasts a claim and waits 100 ms for a refusal by the owner (ADR-0186); an owner that computes for longer does not answer, and both listen (backlog `net/listen-claim-window-busy-owner`); `listen(0)` claims nothing; tabs of one origin share ports (`net/ports-shared-by-tabs`)',
+    ],
+    [
+      'A server in a child process, no-COI SDK',
+      '⚠️',
+      'The child lives while its server listens (`server.close()`, a signal or its `exit()` ends it), and every process of the project reaches the port through `node:http` (global `fetch` and `WebSocket` do not, `backlog/net/guest-fetch-of-a-local-server`); a server in the project command\'s own process answers its children too. `npm run dev` with `concurrently -k -s first "node server.js" "node client.js"` ends as in Node (`tests/no-coi/no-coi-child-servers.spec.ts`). Not Node: the page has no preview of these ports, only of the one `startBin` returns (`backlog/distribution/no-coi-command-port-preview`); `concurrently -k` ends the server without its `SIGTERM` listener (its `tree-kill` asks a `ps` form rifty refuses, process.md «PID/PPID tree»). On COI too: a server killed during a request answers 502 after 30 s, Node `ECONNRESET` at once (`backlog/net/server-killed-mid-request`)',
     ],
     [
       'External WebSocket client egress',
@@ -280,6 +285,7 @@ export const httpMatrix = {
     '`tests/integration/registry-socket.fault.test.ts`',
     '`tests/integration/registry-socket-tls.fault.test.ts`',
     '`tools/node-parity-runner/cases/http/npm-direct.test.ts`',
+    '`tests/no-coi/no-coi-child-servers.spec.ts`',
     '`tests/no-coi/npm-direct.spec.ts`',
     '`tests/browser-unit/npm-registry.spec.ts`',
     '`tests/no-coi/npm-registry.spec.ts`',

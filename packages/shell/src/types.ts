@@ -1,4 +1,4 @@
-import type { ProcessExit, ProcessExitSignal, SignalName } from '@riftydev/io';
+import type { ProcessExit, ProcessExitSignal, SignalName, StdinState } from '@riftydev/io';
 import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
 import type { CommandProcess } from './processes.ts';
 
@@ -30,6 +30,8 @@ export interface StdinReader {
    * Once ended, every read resolves `null` (a terminal's `^D` is `null` for one read).
    */
   read(signal?: AbortSignal, length?: number): Promise<Uint8Array | null>;
+  /** What a read would find now, taking nothing. Absent: a program that polls this input fails loudly. */
+  ready?(): StdinState | Promise<StdinState>;
 }
 
 /** The terminal behind a stage's stdin (ADR-0619): its termios raw/cooked flag. */

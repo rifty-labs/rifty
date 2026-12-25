@@ -1,9 +1,9 @@
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, type StdinState } from '@riftydev/io';
 import { assertGuestAlive } from '@riftydev/kernel/internal';
 import { fsError } from './fs-errors.ts';
 import { checkedSliceBounds, readPositionOf } from './fs-read-arguments.ts';
 import { Stats } from './fs-stats.ts';
-import { runNodeCallback } from './process-lifecycle-events.ts';
+import { runNodeCallback } from './node-callback.ts';
 import { publicNodeProcess } from './process-public.ts';
 import { bytesOf } from './view-bytes.ts';
 
@@ -44,6 +44,10 @@ export function readStdinSync(
   const bytes = source.readSync(length);
   bytesOf(buffer, offset, bytes.length).set(bytes);
   return bytes.length;
+}
+/** {@link StdinFdSource.waitSync} of the process's fd 0. */
+export function waitStdinSync(ms: number): StdinState {
+  return assertInput('poll').waitSync(ms);
 }
 export function readStdin(
   buffer: ArrayBufferView,

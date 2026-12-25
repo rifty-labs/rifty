@@ -16,7 +16,7 @@ import {
   awaitsStdin,
   createModuleLoaderWithBuiltinOverrides,
   drainProgramEntry,
-  exitNodeProcessNaturally,
+  exitNodeProcessAfterJobs,
   forgetSharedRealm,
   isNodeProcessExiting,
   runNodeEntry,
@@ -110,7 +110,7 @@ async function rejectAtProcessEnd(
         released,
       },
     );
-    if (!released()) exitNodeProcessNaturally(riftyProcess);
+    if (!released()) await exitNodeProcessAfterJobs(riftyProcess);
   } catch (error) {
     throw isNodeProcessExiting(riftyProcess) && !released() ? fatal(error) : error;
   } finally {

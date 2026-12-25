@@ -11,6 +11,7 @@ import { workerThreadsBuiltins } from '../../../packages/runtime-js/src/builtins
 import { installNoCoiChildWorker } from '../../../packages/runtime-js/src/internal/index.ts';
 import { nodeFetch } from '../../../packages/runtime-js/src/worker-realm.ts';
 import { installProjectShell } from '../../../packages/workbench/src/workers/no-coi-project-shell.ts';
+import { serveProgramPorts } from '../../../packages/workbench/src/workers/no-coi-served-ports.ts';
 import type { PreparedTwins } from '../../../packages/workbench/src/workers/no-coi-twin-rules.ts';
 
 registerBuiltins([
@@ -24,20 +25,17 @@ registerBuiltins([
   netBuiltins,
 ]);
 installProjectShell();
-installNoCoiChildWorker(
-  { installHttpRegistry, portsHoldLoop },
-  nodeFetch,
-  async (call, cwd, entry) => {
-    const { invocationTwins } = await import(
-      '../../../packages/workbench/src/workers/no-coi-twin-rules.ts'
-    );
-    return invocationTwins((name, version) => {
-      let request: unknown = { cwd, entry, name, version };
-      for (;;) {
-        const reply = call('twin.prepare', request) as PreparedTwins | number;
-        if (typeof reply !== 'number') return reply;
-        request = reply;
-      }
-    });
-  },
-);
+serveProgramPorts();
+installNoCoiChildWorker(installHttpRegistry, nodeFetch, portsHoldLoop, async (call, cwd, entry) => {
+  const { invocationTwins } = await import(
+    '../../../packages/workbench/src/workers/no-coi-twin-rules.ts'
+  );
+  return invocationTwins((name, version) => {
+    let request: unknown = { cwd, entry, name, version };
+    for (;;) {
+      const reply = call('twin.prepare', request) as PreparedTwins | number;
+      if (typeof reply !== 'number') return reply;
+      request = reply;
+    }
+  });
+});

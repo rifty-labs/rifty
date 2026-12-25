@@ -25,16 +25,13 @@ import {
 import { Buffer } from '../builtins/buffer.ts';
 import type { NodeFetch } from '../builtins/fetch-globals.ts';
 import { installGuestHardwareConcurrency } from '../builtins/guest-cpus.ts';
+import { patchPromiseForNextTick } from '../builtins/next-tick.ts';
 import { readNodeEntryBootstrapIfPresent } from '../builtins/node-entry-runtime-config.ts';
 import {
   sameRealmCallbacks,
   setActiveNodeProcessBootstrap,
 } from '../builtins/process-bootstrap-identity.ts';
-import {
-  NodeProcess,
-  bindNodeProcessDescendantAuthority,
-  patchPromiseForNextTick,
-} from '../builtins/process.ts';
+import { NodeProcess, bindNodeProcessDescendantAuthority } from '../builtins/process.ts';
 import { loadSelectedVmEngine } from '../builtins/vm/engine-name.ts';
 import { installWebGlobals } from '../builtins/web-globals.ts';
 import { installCloneAdmission } from '../internal/clone-admission.ts';

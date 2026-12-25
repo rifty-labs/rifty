@@ -40,14 +40,21 @@ export function registerPort(
   handler: PortHandler,
   owner?: PortRegistrationOwner,
   holdsLoop?: () => boolean,
+  closed?: () => void,
 ): void {
-  registrations.set(port, { handler, holdsLoop, ...(owner === undefined ? {} : { owner }) });
+  registrations.set(port, {
+    handler,
+    holdsLoop,
+    closed,
+    ...(owner === undefined ? {} : { owner }),
+  });
   events.dispatchEvent(new CustomEvent('register', { detail: { port, owner } }));
 }
 
 export function unregisterPort(port: number): void {
-  const owner = registrations.get(port)?.owner;
+  const { owner, closed } = registrations.get(port) ?? {};
   registrations.delete(port);
+  closed?.();
   events.dispatchEvent(new CustomEvent('unregister', { detail: { port, owner } }));
 }
 
@@ -96,45 +103,59 @@ export function listPorts(): number[] {
 /** Settles once the connection of a request closed: later than its answer, a head can go out alone. */
 export const connectionClosed = new WeakMap<Request, Promise<void>>();
 
-const holds = new Set<() => boolean>();
-
-/**
- * An open connection, or a reply still on its way out, keeps the process past `server.close()`.
- * `holding`: whether it does now (`unref()`).
- */
-export function holdLoop(holding: () => boolean = () => true): () => void {
-  const hold = (): boolean => holding();
-  holds.add(hold);
-  return () => void holds.delete(hold);
-}
+const holds = new Set<{ hasRef(): boolean }>();
 
 /** What a socket is to its process's event loop: it holds it until `unref()` or `end()`. */
 export class LoopHandle {
-  #over = false;
-  #release: (() => void) | undefined = holdLoop();
+  #held = true;
+
+  constructor() {
+    holds.add(this);
+  }
+
+  hasRef(): boolean {
+    return this.#held;
+  }
 
   ref(): void {
-    if (!this.#over) this.#release ??= holdLoop();
+    this.#held = true;
   }
 
   unref(): void {
-    this.#release?.();
-    this.#release = undefined;
+    this.#held = false;
   }
 
   end(): void {
-    this.unref();
-    this.#over = true;
+    holds.delete(this);
   }
+}
+
+/**
+ * An open connection, or a reply still on its way out, keeps the process past `server.close()`.
+ * `hasRef`: whether it does now.
+ */
+export function holdLoop(hasRef: () => boolean = () => true): () => void {
+  const hold = { hasRef };
+  holds.add(hold);
+  return () => void holds.delete(hold);
 }
 
 /** Of a request from another process: ends the hold its bridge has on this one before the answer is out. */
 export const bridgeHold = new WeakMap<Request, () => void>();
 
-/** A listening server holds its process's event loop, unless the program called `unref()` on it. */
-export function portsHoldLoop(): boolean {
-  for (const holding of holds) if (holding()) return true;
-  for (const { holdsLoop } of registrations.values()) if (holdsLoop?.() ?? true) return true;
+/** Handlers of the open ports, and holds, `unref()`ed too, as `portsHoldLoop` takes those of an earlier program. */
+export function openHandles(): readonly unknown[] {
+  return [...[...registrations.values()].map(({ handler }) => handler), ...holds];
+}
+
+/**
+ * A listening server holds its process's event loop, unless the program called `unref()` on it.
+ * `before`: what the realm had open when the program started is not the program's.
+ */
+export function portsHoldLoop(before?: ReadonlySet<unknown>): boolean {
+  for (const hold of holds) if (!before?.has(hold) && hold.hasRef()) return true;
+  for (const { handler, holdsLoop } of registrations.values())
+    if (!before?.has(handler) && (holdsLoop?.() ?? true)) return true;
   return false;
 }
 

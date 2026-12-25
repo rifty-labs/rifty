@@ -26,7 +26,7 @@ import {
   unpooledConcat,
   unpooledCopy,
 } from '@riftydev/io';
-import { asyncContext, bindFrame, runInFrame } from '@riftydev/io/internal';
+import { asyncContext, bindFrame, runInFrame, runTurn } from '@riftydev/io/internal';
 import { autoSelectFamilyDefaults } from './auto-select-family.ts';
 import {
   abandonClaim,
@@ -57,6 +57,7 @@ import {
   addrInUseError,
   allocateEphemeralPort,
   bridgeHold,
+  holdLoop,
   isPortBound,
   portRegistrationOwner,
   registerPort,
@@ -266,7 +267,9 @@ function bind(server: Server, requested: number): void {
   // In Node the earlier `listen` has bound: its outcome comes first, and whoever waits for the port
   // hears it before an unheard refusal ends the process.
   if (isPortClaimed(requested)) {
+    const release = holdLoop();
     void claimWon(requested)
+      .finally(release)
       .then(refuse)
       .catch((err) =>
         loopTask(() => {
@@ -292,7 +295,13 @@ function bind(server: Server, requested: number): void {
   const serve = bindFrame((request: Request) => server[serveRequest](request));
   const open = (): void => {
     handle.bound = true;
-    registerPort(handle.port, serve, portRegistrationOwner(server), () => !server._unref);
+    registerPort(
+      handle.port,
+      serve,
+      portRegistrationOwner(server),
+      () => !server._unref,
+      () => server[portChanged]?.(false),
+    );
     server[portChanged]?.(true);
   };
   if (requested === 0 || shared) {
@@ -314,7 +323,7 @@ function bind(server: Server, requested: number): void {
     }
   };
   // Out of the promise: what a listener throws is the program's `uncaughtException`.
-  void claimPort(requested).then((won) => deferTick(() => claimed(won)));
+  void claimPort(requested, { handler: serve }).then((won) => deferTick(() => claimed(won)));
 }
 
 /** `net.js` `server._listen2` of a pipe: bound inside `listen()`, its outcome a tick later. */
@@ -363,16 +372,20 @@ function acceptPath(server: Server, name: string, realm: string): void {
 
 /** `'connection'`, then `next`: also after a listener that threw, which is uncaught first. */
 export function emitConnection(server: ServerEmitter, socket: Duplex, next: () => void): void {
-  try {
-    server.emit('connection', socket);
-  } catch (err) {
-    deferTick(() => {
-      throw err;
-    });
-    deferTick(next);
-    return;
-  }
-  next();
+  // Caught inside the turn: a tick told once it is closed runs behind the listener's promise jobs.
+  const returned = runTurn(() => {
+    try {
+      server.emit('connection', socket);
+      return true;
+    } catch (err) {
+      deferTick(() => {
+        throw err;
+      });
+      return false;
+    }
+  });
+  if (returned) next();
+  else deferTick(next);
 }
 
 interface Connection {
@@ -392,7 +405,7 @@ export function openConnection(server: Server, localPort: number): Connection {
   if (server.maxConnections != null && server._connections >= server.maxConnections) {
     const local = { localAddress: '127.0.0.1', localPort, localFamily: 'IPv4' };
     const remote = { remoteAddress: '127.0.0.1', remotePort: 0, remoteFamily: 'IPv4' };
-    server.emit('drop', { ...local, ...remote } as never);
+    runTurn(() => server.emit('drop', { ...local, ...remote } as never));
     throw connResetException('socket hang up');
   }
   server._connections++;
@@ -538,7 +551,6 @@ function defineServer(): ServerConstructor {
     else if (handle?.bound) {
       releasePort(handle.port); // stop answering cross-realm claims (ADR-0186 D4)
       unregisterPort(handle.port);
-      this[portChanged]?.(false);
     }
     // Node tells it as the last open connection closes, never in the closer's store: here in none.
     const frame = this._connections > 0 ? null : asyncContext.c;
@@ -596,7 +608,7 @@ function defineServer(): ServerConstructor {
       for (const [k, v] of request.headers) headers.push(`${k}: ${v}`);
       const u = new URL(request.url);
       const head = `${request.method} ${u.pathname + u.search} HTTP/1.1\r\n${headers.join('\r\n')}\r\n\r\n`;
-      socket.push(UTF8_ENCODER.encode(head));
+      runTurn(() => socket.push(UTF8_ENCODER.encode(head)));
       const upload = request.body?.getReader();
       const over = new Promise<undefined>((resolve) => {
         for (const event of ['finish', 'close']) socket.once(event, () => resolve(undefined));
@@ -608,7 +620,7 @@ function defineServer(): ServerConstructor {
           while (upload) {
             const next = await Promise.race([upload.read(), over]);
             if (!next || next.done) break;
-            if (next.value.byteLength > 0) socket.push(next.value);
+            if (next.value.byteLength > 0) runTurn(() => socket.push(next.value));
           }
           const left = (): void => peerEOF(socket);
           if (request.signal.aborted) left();

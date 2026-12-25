@@ -3,6 +3,7 @@
  * listeners before any terminal path. Another bundle reaches the state via the `Symbol.for` slot.
  */
 import { kEnhanceStackBeforeInspector, primordials, setProcessEndingProbe } from '@riftydev/io';
+import { closeTurn, openTurn } from '@riftydev/io/internal';
 import { assertGuestAlive, isGuestDead } from '@riftydev/kernel/internal';
 import { defineData } from '../internal/primordial-error.ts';
 import { endUnsettledEntry } from './entry-unsettled-await.ts';
@@ -122,6 +123,11 @@ export class NodeProcessExit {
     return this.#fatalExitCode === null ? null : (this.#fatalExitCode.value ?? 1);
   }
 
+  /** The fatal error whose report is the browser's, and stands. */
+  get realmFatal(): { readonly error: unknown } | null {
+    return this.#fatalFor?.stands === true ? this.#fatalFor : null;
+  }
+
   get nodeExiting(): boolean {
     return this.#nodeExiting;
   }
@@ -188,7 +194,15 @@ export class NodeProcessExit {
     this.#exiting = true;
     completeSubmittedIo(this.#host.process);
     if (!sameRealmCallbacks(this.#host.process)) endUnsettledEntry(this.#host);
-    this.#host.process.emit('exit', this.#host.readExitCode() ?? 0);
+    // A turn: a tick a listener queues (`_exiting` cleared) runs before the realm ends.
+    const turn = openTurn();
+    let returned = false;
+    try {
+      this.#host.process.emit('exit', this.#host.readExitCode() ?? 0);
+      returned = true;
+    } finally {
+      closeTurn(turn, returned);
+    }
     completeSubmittedIo(this.#host.process);
   }
 
@@ -456,10 +470,13 @@ export function terminateNodeProcess(process: unknown, fallback: 0 | 1): never {
   return naturalExitState(process).terminateAsIs(fallback, fallback === 1);
 }
 
-/** Natural exit once loop drained (Node `EmitProcessExitInternal`, then `exitCode ?? 0`). */
-export function exitNodeProcessNaturally(process: unknown): never {
-  beginNodeProcessNaturalExit(process);
-  return naturalExitState(process).terminateAsIs(0, false);
+/** `report` hears the fatal error of a natural exit that only the browser reported, and its status. */
+export function reportNaturalExitFatal(
+  process: unknown,
+  report: (error: unknown, status: number) => void,
+): void {
+  const fatal = naturalExitState(process).realmFatal;
+  if (fatal !== null) report(fatal.error, readActiveProcessFatalStatus());
 }
 
 function naturalExitState(process: unknown): NodeProcessExitLike {
@@ -606,20 +623,6 @@ export function completeNodeProcessFatal(
 export function terminateFatalToParent(error: unknown): RiftyProcessExitSignal | null {
   const active = lifecycleTarget(undefined);
   return active?.exit.reportsToParent ? terminateFatal(error) : null;
-}
-
-/** Run an async-API callback so its throw hits the realm `error` trap, not a promise rejection. */
-export function runNodeCallback<A extends unknown[]>(
-  callback: (...args: A) => unknown,
-  ...args: A
-): void {
-  try {
-    callback(...args);
-  } catch (error) {
-    queueMicrotaskPrimordial(() => {
-      throw error;
-    });
-  }
 }
 
 interface UndispatchedRethrowSlot {

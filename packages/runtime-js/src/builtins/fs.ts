@@ -103,7 +103,7 @@ import { readStdin } from './fs-stdio.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { setTimes, utimesArgs } from './fs-times.ts';
 import { statfsSync } from './loud-members.ts';
-import { runNodeCallback } from './process-lifecycle-events.ts';
+import { runNodeCallback } from './node-callback.ts';
 import { masked, parseFileMode } from './process-umask.ts';
 import { bytesOf, copyBytes, isAnyArrayBuffer, isView, jsViewBytes } from './view-bytes.ts';
 registerSocketFiles(fsSocketFiles);
@@ -942,7 +942,8 @@ function exists(path: unknown, cb: unknown): void {
     done(false);
     return;
   }
-  ioTurn(() => existsSync(p)).then(done, () => done(false));
+  const answer = (found: boolean): void => runNodeCallback(done, found);
+  ioTurn(() => existsSync(p)).then(answer, () => answer(false));
 }
 Object.defineProperty(exists, Symbol.for('nodejs.util.promisify.custom'), {
   value: function exists(path: unknown): Promise<boolean> {
