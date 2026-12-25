@@ -1,5 +1,6 @@
 // Every way the event loop enters guest code: a promise job, then a tick, queued in the callback.
 // Node runs the tick first (its callback scope closes before the microtasks) in each of them.
+// Not here: what Node itself emits in a promise job (a `FileHandle`'s stream, row `next-tick-file-handle-streams`).
 // A new event rifty emits after an `await` of its own is noticed only if a step here causes it (ADR-0664).
 const path = require('node:path');
 const wanted = process.argv.slice(2);
