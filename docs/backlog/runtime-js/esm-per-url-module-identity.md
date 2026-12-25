@@ -38,6 +38,10 @@ Node runs: entry paths holding `#`/`?` (CommonJS and ES module entries), `import
 query, and a CommonJS target with a query. Reverted; the manager kept main's behaviour declared (A) and
 sent per-URL identity here (2026-12-07).
 
+Under `module.registerHooks()` an ES module is one per URL since ADR-0652 (`ResolvedModule.suffix`,
+`moduleKey`; parity `modules/register-hooks`, `instances.mjs`); a second URL of a JSON file still gives
+the first value there, silently (Node: the file read anew).
+
 ## Question
 
 How the registry gets a URL key separate from the file path: `ResolvedModule.id` (path) carries source

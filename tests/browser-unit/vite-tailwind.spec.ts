@@ -118,7 +118,7 @@ test('create-vite react-ts with Tailwind 4 builds and serves, and a class edit r
       await expect(button).toHaveText('Count is 1');
 
       // A plugin of the project, and what it imports, is loaded anew after each edit: Tailwind
-      // imports `plugin.js?id=<time>`, and loads it with jiti when the loader refuses the second.
+      // imports `plugin.js?id=<time>`, a new instance each.
       const write = (path: string, text: string) =>
         writeOwnerFile(page, `/scratch/src/${path}`, text);
       const width = () =>

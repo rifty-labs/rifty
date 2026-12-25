@@ -10,7 +10,7 @@ import { ModuleHookChains } from './module-hooks.ts';
 
 const load = (
   files: Record<string, string>,
-  transformSource?: (req: { readonly source: string }) => Promise<string>,
+  transformSource?: (req: { readonly id: string; readonly source: string }) => Promise<string>,
 ): ModuleLoader => {
   const vfs = new MemoryFsSync();
   vfs.loadFixture(files);
@@ -40,24 +40,31 @@ describe('without hooks', () => {
   });
 });
 
-describe('named gaps under hooks', () => {
-  it('a second URL of a loaded ES module file is refused and says how to load it anew', async () => {
-    const loader = load({
-      '/m.mjs': 'export const url = import.meta.url;',
-      '/main.mjs': `${HOOKS}${PASS}
-export const first = (await import('./m.mjs?id=1')).url;
-export const again = (await import('./m.mjs?id=1')).url;
-export const second = await import('./m.mjs?id=2').catch((e) => [e.name, e.feature, e.message]);`,
-    });
-    const { first, again, second } = await loader.import('./main.mjs');
-    expect([first, again]).toEqual(['file:///m.mjs?id=1', 'file:///m.mjs?id=1']);
-    expect((second as string[]).slice(0, 2)).toEqual([
-      'NotImplementedError',
-      'module-loader.url-instance',
-    ]);
-    expect((second as string[])[2]).toContain('restart the program (`npm run dev`)');
+describe('an ES module is one per URL under hooks', () => {
+  it('a `.ts` file too; `invalidate(id)` drops every one', async () => {
+    const asked: string[] = [];
+    const loader = load(
+      {
+        '/package.json': '{"type":"module"}',
+        '/t.ts': 'export const t: object = {};',
+        '/main.mjs': `${HOOKS}${PASS}export const get = (q) => import('./t.ts' + q);`,
+      },
+      async ({ id, source }) => {
+        asked.push(id);
+        return source.replace(': object', '');
+      },
+    );
+    const { get } = (await loader.import('./main.mjs')) as {
+      get: (query: string) => Promise<{ readonly t: object }>;
+    };
+    const [one, two, again] = [await get('?1'), await get('?2'), await get('?1')];
+    expect([one === two, one === again, asked]).toEqual([false, true, ['/t.ts']]);
+    loader.invalidate('/t.ts');
+    expect((await get('?1')).t).not.toBe(one.t);
   });
+});
 
+describe('named gaps under hooks', () => {
   it('a second URL of a CommonJS file gives its one instance, as Node; a file out of `require.cache` is refused', async () => {
     const loader = load({
       '/c.cjs': 'module.exports = {};',
@@ -77,8 +84,8 @@ export const gone = await import('./c.cjs?3').catch((e) => e.feature);`,
     const loader = load(
       {
         '/package.json': '{"type":"module"}',
-        '/t.ts': 'export const t: number = 1;',
-        '/main.mjs': `${HOOKS}
+        '/t.ts': '\ufeffexport const t: number = 1;',
+        '/main.mjs': `import { createRequire } from 'node:module';\n${HOOKS}
 const text = 'export const v: number = 1;';
 registerHooks({
   resolve: (s, c, next) => (s === 'virtual:ts' ? { url: s, shortCircuit: true } : next(s, c)),
@@ -86,12 +93,14 @@ registerHooks({
     u === 'virtual:ts' ? { format: 'module-typescript', source: text, shortCircuit: true } : next(u, c),
 });
 export const { t } = await import('./t.ts');
-export const given = await import('virtual:ts').catch((e) => e.feature);`,
+export const given = await import('virtual:ts').catch((e) => e.feature);
+export let required;
+try { createRequire(import.meta.url)('virtual:ts'); } catch (e) { required = e.feature; }`,
       },
       async ({ source }) => source.replace(': number', ''),
     );
-    const { t, given } = await loader.import('./main.mjs');
-    expect([t, given]).toEqual([1, 'module.registerHooks.typescript']);
+    const { t, given, required } = await loader.import('./main.mjs');
+    expect([t, given, required]).toEqual([1, ...Array(2).fill('module.registerHooks.typescript')]);
   });
 
   it('`require` of TypeScript is the same named gap as without hooks', () => {

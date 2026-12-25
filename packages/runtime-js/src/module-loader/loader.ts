@@ -245,11 +245,7 @@ function createModuleLoaderCore(
       cjsInterop.current(id) &&
       (cjsCache[id] !== undefined || !cjsInterop.imported(id)),
     readImported: (path) => resolveModuleUnhooked(path, path, true),
-    requireImported(resolved) {
-      if (resolved.kind === 'builtin') return loadBuiltinForLoader(resolved.id);
-      if (resolved.kind === 'esm') return requireEsm(resolved, { ...deps });
-      return deps.loadSyncForImport(resolved).default;
-    },
+    loadJson: (resolved) => void deps.loadSyncForImport(resolved),
     staticNames(resolved) {
       try {
         cjsInterop.staticImportNames(resolved);
@@ -297,9 +293,10 @@ function createModuleLoaderCore(
       // Node imports the file anew: a CommonJS one is this record, already run.
       const { id } = compiled;
       const read = () => {
-        const main = hooks.active
+        const found = hooks.active
           ? hooked.import(filenameToUrl(id), undefined)
-          : importedMain(resolver.resolve(id, { fromFile: id, esm: true }), compiled);
+          : resolver.resolve(id, { fromFile: id, esm: true });
+        const main = importedMain(found, compiled);
         if (main.kind === 'esm') {
           // The ES module takes the name from the CommonJS record, `Module._cache` keeps that one.
           if (registry.get(id)?.kind !== 'esm') registry.invalidate(id);
@@ -396,7 +393,7 @@ function createModuleLoaderCore(
   };
   const cwd = opts.cwd ?? STUB_FROM_FILE_DEFAULT;
   const workspace = opts.workspace ?? opts.cwd ?? STUB_FROM_FILE_DEFAULT;
-  const sourceTransforms = createSourceTransformCache(opts.transformSource);
+  const sourceTransforms = createSourceTransformCache(opts);
   const transforms = createEsmTransformCache(opts.esmTransformStore);
   // Node's load cache answers an `import` before the file's format: the ES module a
   // `require(esm)` made, or refused with ERR_REQUIRE_ASYNC_MODULE (Node keeps its job),
@@ -628,7 +625,8 @@ function createModuleLoaderCore(
       return deps.loadAsyncResolved(resolved).then((box) => box.namespace);
     },
     invalidate(id) {
-      registry.invalidate(id);
+      if (id === undefined) registry.invalidate();
+      else registry.invalidateFile(id);
       customJsRegistry.invalidate(id);
       forgetRefusedRequires(registry, id);
       // Keep derived caches + future import-job lookup coherent with records.

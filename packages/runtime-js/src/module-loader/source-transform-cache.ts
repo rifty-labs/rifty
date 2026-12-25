@@ -1,5 +1,6 @@
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import type { TransformSourceHook } from './esm-job-types.ts';
+import type { ModuleLoaderOptions } from './loader-types.ts';
 import { SourceMapRegistry, extractInlineSourceMap } from './source-maps.ts';
 
 /**
@@ -7,7 +8,7 @@ import { SourceMapRegistry, extractInlineSourceMap } from './source-maps.ts';
  * expensive. Kept by id and checked against the text, so an in-place edit at the same path cannot
  * serve a stale transform.
  */
-export function createSourceTransformCache(transformSource: TransformSourceHook | undefined): {
+export function createSourceTransformCache(opts: Pick<ModuleLoaderOptions, 'transformSource'>): {
   readonly sourceMaps: SourceMapRegistry;
   readonly transform: TransformSourceHook | undefined;
   /** One file's, or every one. */
@@ -16,7 +17,7 @@ export function createSourceTransformCache(transformSource: TransformSourceHook 
   const cache = new Map<string, { readonly source: string; readonly code: string }>();
   const sourceMaps = new SourceMapRegistry();
   const transform: TransformSourceHook | undefined =
-    transformSource &&
+    opts.transformSource &&
     (async (req) => {
       const hit = cache.get(req.id);
       if (hit?.source === req.source) return hit.code;
@@ -24,7 +25,7 @@ export function createSourceTransformCache(transformSource: TransformSourceHook 
       keepaliveRef();
       let out: string;
       try {
-        out = await transformSource(req);
+        out = await opts.transformSource!(req);
       } finally {
         keepaliveUnref();
       }

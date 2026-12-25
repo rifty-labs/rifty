@@ -36,6 +36,8 @@ export interface ResolvedModule {
   readonly id: string;
   readonly kind: ModuleKind;
   readonly source: string;
+  /** Query and hash of an ES module `import`ed under hooks: its URL has them, its path does not. */
+  readonly suffix?: string;
   /**
    * The module's own URL when that is not its path's file URL (`node -e`'s `[eval1]`, a query); equal
    * to `id` for a module that is no file (`virtual:x` of a hook).
@@ -56,7 +58,7 @@ export interface ResolvedModule {
   readonly compiled?: boolean;
   /**
    * Set on a module `import` loaded under hooks; true for CommonJS text a load hook gave in the
-   * file's place: its `require` is `import`'s.
+   * file's place.
    */
   readonly hooked?: boolean;
   /** `compileCjsSource`'s analysis of exactly {@link source}, computed ahead ({@link ModuleAnalysis}). */
@@ -87,6 +89,20 @@ export function moduleTexts(bytes: Uint8Array): { raw: string; compiled: string;
   const kept = utf8KeepingBom.decode(bytes);
   const raw = kept.charCodeAt(0) === 0xfeff ? kept.slice(1) : kept;
   return { raw, compiled: withoutShebang(raw), cjs: withoutShebang(kept) };
+}
+
+/** One instance per URL (Node): what the registry and a graph know an ES module by. */
+export function moduleKey({ id, suffix }: ResolvedModule): string {
+  return suffix === undefined ? id : `${id}\0${suffix}`;
+}
+
+/** Drops `id`'s entries, those of its URLs with a query or hash included. */
+export function deleteInstances(
+  entries: { keys(): Iterable<string>; delete(key: string): boolean },
+  id: string,
+): void {
+  entries.delete(id);
+  for (const key of entries.keys()) if (key.startsWith(`${id}\0`)) entries.delete(key);
 }
 
 export interface PackageScopeRecord {

@@ -5,7 +5,7 @@ import type { ImportAttributes } from './module-hooks.ts';
 export function dynamicImportAttributes(options: unknown): ImportAttributes | undefined {
   if (options === undefined) return undefined;
   if (!isObject(options)) throw new TypeError('The second argument to import() must be an object');
-  const { with: attributes } = options as { readonly with?: unknown };
+  const attributes: unknown = Reflect.get(options, 'with');
   if (attributes === undefined) return undefined;
   if (!isObject(attributes)) throw new TypeError("The 'with' option must be an object");
   const read: Record<string, string> = {};
@@ -22,7 +22,7 @@ const NONE: ReadonlyMap<string, ImportAttributes> = new Map();
 
 /** The attributes of a module's static imports by specifier, for the hooks' context. */
 export function importAttributesOf(source: string): ReadonlyMap<string, ImportAttributes> {
-  if (!/\bwith\b/.test(source)) return NONE;
+  if (!/\bwith\s*(?:\{|\/[*/])/.test(source)) return NONE;
   const found = new Map<string, ImportAttributes>();
   const { body } = acornParse(source, { ecmaVersion: 'latest', sourceType: 'module' });
   for (const node of body) {

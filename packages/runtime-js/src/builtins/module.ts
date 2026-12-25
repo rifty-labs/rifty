@@ -221,21 +221,20 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
     parent: ModuleInstance | undefined,
     isMain: boolean,
   ): unknown {
+    const builtin = typeof request === 'string' && request.startsWith('node:');
+    if (!builtin && (M._cache !== binding.cache || M._extensions !== binding.extensions)) {
+      throw new NotImplementedError(
+        M._cache !== binding.cache ? 'module._cache' : 'module._extensions',
+        'a replaced Module table is not read by the rifty loader',
+      );
+    }
     if (binding.hooked?.active) {
       return binding.hooked.load(request, parent, isMain, (name) =>
         (M._resolveFilename as typeof resolveDefault)(name, parent, isMain, undefined),
       );
     }
     // Node loads a `node:` request without `_resolveFilename`.
-    if (typeof request === 'string' && request.startsWith('node:')) {
-      return binding.load(request, parent);
-    }
-    if (M._cache !== binding.cache || M._extensions !== binding.extensions) {
-      throw new NotImplementedError(
-        M._cache !== binding.cache ? 'module._cache' : 'module._extensions',
-        'a replaced Module table is not read by the rifty loader',
-      );
-    }
+    if (builtin) return binding.load(request, parent);
     // Node passes `options` too (`undefined`).
     const filename = (M._resolveFilename as typeof resolveDefault)(
       request,

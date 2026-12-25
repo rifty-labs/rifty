@@ -1,5 +1,6 @@
 /**
- * Node v24.16.0 `lib/internal/modules/customization_hooks.js`: the chains of
+ * Port of Node.js v24.16.0 `lib/internal/modules/customization_hooks.js`, Copyright Node.js
+ * contributors, MIT (`node-cli-info/generated/node.LICENSE`): the chains of
  * `module.registerHooks()`, one set per loader generation (Node: per thread). Last registered runs
  * first; the loader's own step ends the chain (`hooked-loading.ts`).
  */

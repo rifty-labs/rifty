@@ -7,6 +7,7 @@ import {
   type PreparedDependency,
   UNINITIALIZED_EXPORT,
 } from './esm-job-types.ts';
+import { moduleKey } from './resolved-module-read.ts';
 
 export function predeclareLinkedExports(job: EsmJob): void {
   const linked = job.prepared?.transformed.linkedExports;
@@ -31,7 +32,7 @@ function linkedDependencyJob(
     (candidate) => candidate.specifier === specifier,
   );
   if (!dependency || dependency.resolved.kind !== 'esm') return undefined;
-  const record = deps.registry.get(dependency.resolved.id);
+  const record = deps.registry.get(moduleKey(dependency.resolved));
   return record ? currentJob(record, deps) : undefined;
 }
 
@@ -57,7 +58,7 @@ export function collectLinkedJobs(
   out.push(job);
   for (const dependency of job.prepared?.dependencies ?? []) {
     if (dependency.resolved.kind !== 'esm') continue;
-    const record = deps.registry.get(dependency.resolved.id);
+    const record = deps.registry.get(moduleKey(dependency.resolved));
     const child = record ? currentJob(record, deps) : undefined;
     if (child) collectLinkedJobs(child, deps, seen, out);
   }
@@ -225,7 +226,7 @@ export function linkPreparedGraph(root: EsmJob, deps: EsmLoaderDeps): void {
         throw linkedExportSyntaxError(
           job,
           requirement.imported,
-          child?.record.id ?? dependency?.resolved.id ?? requirement.specifier,
+          child?.resolved.id ?? dependency?.resolved.id ?? requirement.specifier,
         );
       }
     }
@@ -258,7 +259,7 @@ export function linkPreparedGraph(root: EsmJob, deps: EsmLoaderDeps): void {
         throw linkedExportSyntaxError(
           job,
           reexport.imported,
-          child?.record.id ?? dependency?.resolved.id ?? reexport.specifier,
+          child?.resolved.id ?? dependency?.resolved.id ?? reexport.specifier,
         );
       }
       const nonEsmNamespace = child

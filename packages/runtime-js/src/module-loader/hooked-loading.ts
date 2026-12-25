@@ -1,5 +1,6 @@
 /**
- * Loading once `module.registerHooks()` has registered a hook: Node v24.16.0's `Module._load`,
+ * Port of Node.js v24.16.0, Copyright Node.js contributors, MIT (`node-cli-info/generated/node.LICENSE`).
+ * Loading once `module.registerHooks()` has registered a hook: Node's `Module._load`,
  * `loadSource` (`cjs/loader.js`), `defaultResolve`, `defaultLoadSync` (`esm/resolve.js`,
  * `esm/load.js`) and the CommonJS translator (`esm/translators.js`), as steps over rifty's resolver
  * and records (ADR-0652). Before, the loader asks `ModuleHookChains.active` and never comes here.
@@ -18,9 +19,9 @@ import {
   type CjsExtensionHook,
   type CjsExtensions,
   type CjsLoaderDeps,
-  type CjsRequire,
   assertNotTsCjs,
   compileCjsSource,
+  hasGuestHook,
   registeredExtension,
 } from './cjs.ts';
 import { ModuleLoadError } from './errors.ts';
@@ -35,7 +36,6 @@ import type {
   ModuleHookChains,
 } from './module-hooks.ts';
 import type { CjsModule } from './registry.ts';
-import type { RequireResolve } from './require-resolve.ts';
 import { type ModuleKind, type ResolvedModule, nodeExtname } from './resolved-module-read.ts';
 import { withConditions } from './resolver-profile.ts';
 import type { Resolver } from './resolver.ts';
@@ -94,14 +94,14 @@ export interface HookedLoadingSeams {
   ): unknown;
   /** The text the process's main runs instead of its file's (`twin-substitution.ts`). */
   mainSource(filename: string): string | undefined;
-  /** Whether `import` has loaded this module. */
+  /** Whether `import` has loaded this module, by a URL without a query or hash. */
   imported(id: string): boolean;
   /** Whether what `import` gave of this file is `require`'s record, still in `require.cache`. */
   sharedWithRequire(id: string): boolean;
   /** A file `import` has loaded, past the hooks. */
   readImported(path: string): ResolvedModule;
-  /** What `require` returns for a module `import` resolved. */
-  requireImported(resolved: ResolvedModule): unknown;
+  /** Puts a JSON file's value in `require.cache`. */
+  loadJson(resolved: ResolvedModule): void;
   /** Reads a CommonJS module's export names, its re-exports' included. */
   staticNames(resolved: ResolvedModule): void;
 }
@@ -156,8 +156,8 @@ function defaultConditions(route: 'import' | 'require'): readonly string[] {
   const user = nodeStartupOptions().conditions;
   if (user !== conditionsFor) {
     conditionsFor = user;
-    importConditions = ['node', 'import', 'module-sync', 'node-addons', ...user];
-    requireConditions = ['require', 'node', 'node-addons', ...user, 'module-sync'];
+    importConditions = Object.freeze(['node', 'import', 'module-sync', 'node-addons', ...user]);
+    requireConditions = Object.freeze(['require', 'node', 'node-addons', ...user, 'module-sync']);
   }
   return route === 'import' ? importConditions : requireConditions;
 }
@@ -251,6 +251,12 @@ const FORMAT_KIND: Readonly<Record<string, ModuleKind>> = {
 };
 const withoutBom = (text: string): string => (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
 
+const typeScriptGap = (url: string, format: string): Error =>
+  new NotImplementedError(
+    'module.registerHooks.typescript',
+    `${url}: a load hook gave TypeScript text (format '${format}'); give JavaScript as 'module' or 'commonjs'`,
+  );
+
 export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
   const { hooks, vfs, resolver } = seams;
   const states = new WeakMap<object, CjsLoadState>();
@@ -258,7 +264,7 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
   const required = new Map<string, string>();
   /** The modules hooks have loaded for `import`, by URL (Node `loadCache`). */
   const loaded = new Map<string, ResolvedModule>();
-  /** The URL each file `import` loaded under hooks has: rifty keeps one instance of a file. */
+  /** The URL each file `import` loaded under hooks has, ES modules apart: those are one per URL. */
   const urls = new Map<string, string>();
   /** CommonJS files read for a re-exporting importer's names, not run yet. */
   const readAhead = new Map<string, CjsLoadState>();
@@ -327,6 +333,19 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
       const source = own ?? new TextDecoder('utf-8', { ignoreBOM: true }).decode(readBytes(path));
       return { source, format };
     };
+
+  /** As without hooks: a program's own handler (pirates, ts-node) compiles the file. */
+  const refuseTypeScript = (filename: string): void => {
+    if (!hasGuestHook(filename, seams.deps())) assertNotTsCjs(filename);
+  };
+
+  const isFileText = (path: string, text: string): boolean => {
+    try {
+      return new TextDecoder('utf-8', { ignoreBOM: true }).decode(readBytes(path)) === text;
+    } catch {
+      return false;
+    }
+  };
 
   const loadCjs = (url: string, filename: string, format: string | null | undefined) =>
     hooks.load(
@@ -453,7 +472,11 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
   ): HookResolveResult =>
     hooks.resolve(
       specifier,
-      { parentURL, importAttributes: attributes, conditions: defaultConditions('import') },
+      {
+        parentURL,
+        importAttributes: Object.freeze(attributes),
+        conditions: defaultConditions('import'),
+      },
       importStep,
     );
 
@@ -473,27 +496,28 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
     const held = urls.get(place.id) ?? (imported ? filenameToUrl(place.id) : url);
     if (imported && held === url) return seams.readImported(place.id);
     const resolved = loadImport(url, place, format, importAttributes ?? attributes);
-    if (held !== url && (resolved.hooked || !seams.sharedWithRequire(place.id)))
+    const esm = resolved.kind === 'esm';
+    if (!esm && held !== url && (resolved.hooked || !seams.sharedWithRequire(place.id)))
       throw new NotImplementedError(
         'module-loader.url-instance',
-        `${url}: the file is loaded already as ${held}, and rifty keeps one instance of a file; restart the program (\`npm run dev\`) to load it anew`,
+        `${url}: the file is loaded already as ${held}, and rifty keeps one instance of a file that is no ES module; restart the program (\`npm run dev\`) to load it anew`,
       );
     loaded.set(url, resolved);
-    urls.set(place.id, held);
+    if (!esm) urls.set(place.id, held);
     if (resolved.kind === 'cjs') seams.staticNames(resolved);
     // Node's JSON translator: a file's value is in `require.cache` before anything runs.
-    if (resolved.kind === 'json') seams.requireImported(resolved);
+    if (resolved.kind === 'json') seams.loadJson(resolved);
     return resolved;
   }
 
   /** A file's path and query; else the URL is the module's id and name. */
-  function placeOf(url: string, { protocol }: URL): ResolvedModule {
+  function placeOf(url: string, { protocol, search, hash }: URL): ResolvedModule {
     const empty = { source: '', packageRoot: null };
     if (protocol !== 'file:') {
       const kind = protocol === 'node:' ? 'builtin' : 'esm';
       return { ...empty, id: url, url, kind };
     }
-    return { ...empty, id: urlToPath(url), url, kind: 'esm' };
+    return { ...empty, id: urlToPath(url), suffix: search + hash || undefined, url, kind: 'esm' };
   }
 
   function loadImport(
@@ -549,13 +573,12 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
     if (kind === 'builtin') return place;
     const text = source == null ? readText(place.id) : String(source);
     const asRead =
-      own !== undefined && own.format === format && own.text === text ? own.module : undefined;
+      own !== undefined && own.format === format && own.text === withoutBom(text)
+        ? own.module
+        : undefined;
     // The loader's own `.ts` way (`transformSource`) takes a file as it is on disk.
     if (asRead === undefined && isTypeScriptFormat(format as string))
-      throw new NotImplementedError(
-        'module.registerHooks.typescript',
-        `${url}: a load hook gave TypeScript text (format '${format}'); give JavaScript as 'module' or 'commonjs'`,
-      );
+      throw typeScriptGap(url, format as string);
     return {
       ...place,
       ...(asRead
@@ -574,31 +597,6 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
   };
 
   const readText = (path: string): string => new TextDecoder().decode(readBytes(path));
-
-  /** The `require` of a CommonJS text a hook gave to `import` (Node `loadCJSModule`): each file through `import`. */
-  function importedRequire(owner: ResolvedModule) {
-    return (from: string, parent?: CjsModule): CjsRequire => {
-      const plain = seams.deps().makeRequire(from, parent);
-      const locate = locateFrom(from);
-      const parentURL = moduleUrl(owner);
-      const req = ((specifier: string): unknown => {
-        if (isLoaderBuiltin(specifier))
-          return seams.requireImported(importHooked(specifier, parentURL));
-        const path = locate(specifier);
-        if (path.endsWith('.node')) return plain(specifier);
-        const attributes = path.endsWith('.json') ? { type: 'json' } : NO_ATTRIBUTES;
-        return seams.requireImported(importHooked(filenameToUrl(path), parentURL, attributes));
-      }) as CjsRequire;
-      const { paths } = plain.resolve;
-      const resolve = (specifier: string): string =>
-        specifier.startsWith('node:') ? specifier : resolveFilename(specifier, parent, locate);
-      req.resolve = Object.assign(resolve, { paths }) as RequireResolve;
-      req.main = plain.main;
-      req.extensions = plain.extensions;
-      req.cache = plain.cache;
-      return req;
-    };
-  }
 
   function resolveFilename(
     request: string,
@@ -624,25 +622,30 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
       }
       const { source, format } = readState(state, filename);
       const text = source as string;
-      if (format == null || isTypeScriptFormat(format)) assertNotTsCjs(filename);
-      return { source: format === 'json' ? withoutBom(text) : text, format: format ?? undefined };
+      const typeScript = format != null && isTypeScriptFormat(format);
+      if (typeScript && !isFileText(filename, text))
+        throw typeScriptGap(state.url ?? filename, format);
+      if (format == null || typeScript) refuseTypeScript(filename);
+      // A `.cts`/`.mts` as it is on disk goes on as without hooks: JavaScript, by its syntax.
+      return {
+        source: format === 'json' ? withoutBom(text) : text,
+        format: typeScript ? undefined : (format ?? undefined),
+      };
     },
     importedExtensions(resolved) {
       const { source, kind } = resolved;
       const run: CjsExtensionHook = (module, filename) => {
         const deps = seams.deps();
-        if (!resolved.compiled) assertNotTsCjs(filename);
+        if (!resolved.compiled) refuseTypeScript(filename);
         if (kind === 'json') module.exports = JSON.parse(source);
         else if (kind === 'text') module.exports = source as never;
         else if (resolved.hooked) {
           const script = source.replace(/^\uFEFF?#!.*/, '');
-          compileCjsSource(module, script, filename, {
-            ...deps,
-            makeRequire: importedRequire(resolved),
-          });
+          compileCjsSource(module, script, filename, deps);
         } else {
           states.set(module, { source, format: 'commonjs' });
-          (deps.extensions['.js'] as CjsExtensionHook).call(deps.extensions, module, filename);
+          const key = registeredExtension(filename, deps);
+          (deps.extensions[key] as CjsExtensionHook).call(deps.extensions, module, filename);
         }
       };
       return Object.assign(Object.create(null), { '.js': run });
