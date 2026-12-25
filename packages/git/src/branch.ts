@@ -6,16 +6,29 @@ import { NotImplementedError } from '@riftydev/io';
 import { VfsError, joinPath } from '@riftydev/vfs/internal';
 import git from 'isomorphic-git';
 import { FileSystem } from 'isomorphic-git/models';
-import { BranchExistsError, BranchRefusal, NotCommitError } from './errors.ts';
+import {
+  BranchExistsError,
+  BranchRefusal,
+  MissingUpstreamError,
+  NotCommitError,
+} from './errors.ts';
 import { absentOnProbe, isDiskFailure } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
-import { type History, aheadBehind, commitOf, commitUnder, subjectOf } from './left-behind.ts';
-import { type RefValue, readRefs, refDeleter, refsNamed, withoutEnd } from './refs.ts';
+import {
+  type History,
+  aheadBehind,
+  commitOf,
+  commitUnder,
+  subjectOf,
+  tipsWith,
+} from './left-behind.ts';
+import { type RefValue, readRefs, refDeleter, shortName, withoutEnd } from './refs.ts';
 import {
   type Repo,
   type SwitchRepo,
   assertFree,
   assertNewName,
+  assertNoLink,
   blockedBy,
   clearDirectory,
   clearRefDirectory,
@@ -23,12 +36,19 @@ import {
   fetched,
   follow,
   mapRef,
+  notBranch,
   orAbsent,
   upstreamFor,
   upstreamLabel,
 } from './switch-ref.ts';
 import { gitdirOf } from './switch-tree.ts';
-import type { BranchDeletion, BranchEntry, BranchInput, BranchResult } from './types.ts';
+import type {
+  BranchDeletion,
+  BranchEntry,
+  BranchInput,
+  BranchQuery,
+  BranchResult,
+} from './types.ts';
 
 type BranchRepo = Repo & Pick<SwitchRepo, 'resolveRevision'>;
 
@@ -43,8 +63,11 @@ const branchesIn = (refs: ReadonlyMap<string, RefValue>): string[] =>
   [...refs.keys()].filter((ref) => ref.startsWith(HEADS)).map((ref) => ref.slice(HEADS.length));
 
 export async function changeBranch(repo: BranchRepo, input: BranchInput): Promise<BranchResult> {
-  assertRead(await configText(repo));
+  // A remote may be in the other file.
+  const asked = input.op === 'follow' || (input.op === 'create' && input.track);
+  assertRead(await configText(repo), asked);
   if (input.op === 'create') return create(repo, input);
+  if (input.op === 'follow') return setUpstream(repo, input);
   return input.op === 'rename' ? rename(repo, input) : remove(repo, input);
 }
 
@@ -83,7 +106,7 @@ async function assertReplaceable(repo: Repo, name: string, force = false): Promi
 
 async function create(
   repo: BranchRepo,
-  { name, start: named, force }: Extract<BranchInput, { op: 'create' }>,
+  { name, start: named, force, track: asked }: Extract<BranchInput, { op: 'create' }>,
 ): Promise<BranchResult> {
   const { fs, dir } = repo;
   const branches = branchesIn(await readRefs(repo));
@@ -91,24 +114,57 @@ async function create(
   if (branches.includes(name)) await assertReplaceable(repo, name, force);
   // git starts from the current branch by its name, with what the name brings.
   const start = named ?? (await currentOf(repo)) ?? 'HEAD';
-  const oid = await repo.resolveRevision(start).catch((cause: unknown) => {
-    if (cause instanceof NotImplementedError || isDiskFailure(cause)) throw cause;
-    if (cause instanceof NotCommitError) {
-      throw new Error(`not a valid branch point: '${start}'`, { cause });
-    }
-    throw new Error(`not a valid object name: '${start}'`);
-  });
+  const oid = await startPoint(repo, start, asked);
   // A lost parent: the last one of `x~2` is named, not read.
   if (!(await git.readCommit({ fs, dir, oid }).catch(orAbsent))) {
     throw new Error(`not a valid branch point: '${start}'`);
   }
-  const upstream = await upstreamFor(repo, name, start);
+  const upstream = await upstreamFor(repo, name, start, asked);
   assertFree(name, branches, force);
-  const track = upstream && (await follow(repo, name, upstream));
+  const own = upstream?.remote === '.' && upstream.branch === name;
+  const track = upstream && !own && (await follow(repo, name, upstream));
   await clearRefDirectory(repo, name);
   await git.writeRef({ fs, dir, ref: `${HEADS}${name}`, value: oid, force: true });
-  await track?.().catch(after(`branch '${name}' is made, but its upstream is not set`));
-  return upstream ? { upstream: upstreamLabel(upstream) } : {};
+  if (track) await track().catch(after(`branch '${name}' is made, but its upstream is not set`));
+  return { name, ownUpstream: own, upstream: upstream ? upstreamLabel(upstream) : undefined };
+}
+
+/** The commit a branch starts from; `asked`: it is to be followed too. */
+async function startPoint(repo: BranchRepo, start: string, asked = false): Promise<string> {
+  return repo.resolveRevision(start).catch((cause: unknown) => {
+    if (cause instanceof NotImplementedError || isDiskFailure(cause)) throw cause;
+    if (cause instanceof NotCommitError) {
+      if (asked) throw notBranch(start);
+      throw new Error(`not a valid branch point: '${start}'`, { cause });
+    }
+    throw asked
+      ? new MissingUpstreamError(start)
+      : new Error(`not a valid object name: '${start}'`);
+  });
+}
+
+async function setUpstream(
+  repo: BranchRepo,
+  { name: named = 'HEAD', upstream: start }: Extract<BranchInput, { op: 'follow' }>,
+): Promise<BranchResult> {
+  const current = await currentOf(repo);
+  const name = named === 'HEAD' ? current : named;
+  if (name === undefined) {
+    throw new Error(
+      `could not set upstream of HEAD to ${start} when it does not point to any branch`,
+    );
+  }
+  if (!(await readRefs(repo)).has(`${HEADS}${name}`)) {
+    throw new Error(
+      name === current ? `no commit on branch '${name}' yet` : `branch '${name}' does not exist`,
+    );
+  }
+  await startPoint(repo, start, true);
+  const upstream = await upstreamFor(repo, name, start, true);
+  if (!upstream) return { name };
+  if (upstream.remote === '.' && upstream.branch === name) return { name, ownUpstream: true };
+  await (await follow(repo, name, upstream))();
+  return { name, upstream: upstreamLabel(upstream) };
 }
 
 async function rename(
@@ -265,19 +321,22 @@ async function tipOf(repo: History, ref = ''): Promise<string | undefined> {
   return oid && commitUnder(repo, oid);
 }
 
-/** The local or the remote branches, by name; `verbose` compares each with its upstream. */
+/** The local or the remote branches, by name. */
 export async function listBranchEntries(
-  repo: Repo,
-  { local, remote, verbose }: { local: boolean; remote: boolean; verbose?: boolean },
+  repo: BranchRepo,
+  { local, remote, verbose, follows, contains }: BranchQuery,
 ): Promise<BranchEntry[]> {
   const { fs, dir } = repo;
   const refs = await readRefs(repo);
   const cached: History = { fs, dir, refs, cache: {} };
-  const entries: BranchEntry[] = [];
+  const wanted: string[] = [];
+  for (const rev of contains ?? []) wanted.push(await repo.resolveRevision(rev, true));
+  let entries: BranchEntry[] = [];
   const current = await currentOf(repo);
   if (local && current === undefined) {
     const oid = await git.resolveRef({ fs, dir, ref: 'HEAD' });
-    entries.push({ kind: 'detached', name: '(no branch)', oid, current: true });
+    const name = '(no branch)';
+    entries.push({ kind: 'detached', name, ref: name, short: name, oid, current: true });
   }
   for (const [kind, prefix] of [
     ['local', HEADS],
@@ -287,14 +346,28 @@ export async function listBranchEntries(
     for (const ref of [...refs.keys()].filter((key) => key.startsWith(prefix)).sort(byBytes)) {
       const name = ref.slice(prefix.length);
       const { oid, target } = refs.get(ref) as { oid: string; target?: string };
-      entries.push({ kind, name, oid, current: kind === 'local' && name === current, target });
+      const isCurrent = kind === 'local' && name === current;
+      const short = shortName(refs, ref);
+      entries.push({ kind, name, ref, short, oid, current: isCurrent, target });
+    }
+  }
+  if (contains) {
+    // A remote branch may hold a tag.
+    const commits = new Map<BranchEntry, string | undefined>();
+    for (const entry of entries) commits.set(entry, await commitUnder(cached, entry.oid));
+    const tips = [...commits.values()].filter((oid) => oid !== undefined);
+    const having: ReadonlySet<string>[] = [];
+    for (const oid of wanted) having.push(await tipsWith(cached, oid, tips));
+    entries = entries.filter((entry) =>
+      having.some((those) => those.has(commits.get(entry) ?? '')),
+    );
+  }
+  if (follows) {
+    for (const entry of entries) {
+      if (entry.kind === 'local') entry.follows = await upstreamOf(repo, entry.name);
     }
   }
   if (!verbose) return entries;
-  const shortOf = (ref: string) => {
-    const short = ref.replace(/^refs\/((heads|remotes|tags)\/)?/, '');
-    return refsNamed(refs, short).length > 1 ? ref.slice('refs/'.length) : short;
-  };
   // One after another: a commit is read once for all of them.
   for (const [i, entry] of entries.entries()) {
     const ref = entry.kind === 'local' ? await upstreamOf(repo, entry.name) : undefined;
@@ -307,7 +380,7 @@ export async function listBranchEntries(
       upstream:
         ref === undefined
           ? undefined
-          : { name: shortOf(ref), gone: !base, ...(apart || { ahead: 0, behind: 0 }) },
+          : { name: shortName(refs, ref), gone: !base, ...(apart || { ahead: 0, behind: 0 }) },
     };
   }
   return entries;
@@ -375,10 +448,12 @@ async function carried({ fs, dir }: Repo, config: { text: string }, ref: string,
   const path = joinPath(gitdir, 'logs', ref);
   const log = (await io.lstat(path).catch(absentOnProbe)) || undefined;
   const entries = log?.isFile() ? await io.readFile(path) : undefined;
+  const next = to === undefined ? undefined : joinPath(gitdir, 'logs', HEADS, to);
+  if (next) await assertNoLink(fs, path);
+  if (next) await assertNoLink(fs, next);
   const moveLog = async () => {
     if (entries === undefined) return;
-    if (to !== undefined) {
-      const next = joinPath(gitdir, 'logs', HEADS, to);
+    if (next !== undefined) {
       await clearDirectory(fs, next);
       await new FileSystem(fs).write(next, entries);
     }

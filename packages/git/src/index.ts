@@ -12,6 +12,7 @@ export {
   isGitNotFound,
   mapGitNetworkError,
   MergeRefusedError,
+  MissingUpstreamError,
   NotCommitError,
   PathspecError,
   PushRefusal,

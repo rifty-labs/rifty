@@ -33,7 +33,7 @@ const packedRefs = async (repo: Repo): Promise<Map<string, string>> =>
  * The files under `.git/refs`. `git.listRefs` says there are none where it fails to look at one, and
  * a branch it does not see is written over.
  */
-async function looseRefs(fs: GitFs, gitdir: string, under = 'refs'): Promise<string[]> {
+export async function looseRefs(fs: GitFs, gitdir: string, under = 'refs'): Promise<string[]> {
   const io = fs.promises;
   const found: string[] = [];
   const names = await io.readdir(`${gitdir}/${under}`).catch((error: { code?: unknown }) => {
@@ -91,11 +91,19 @@ async function follow(
   return { ref };
 }
 
+/** Where git looks for a short name, in its order: what stands before the name and after it. */
+const RULES = [
+  ['', ''],
+  ['refs/', ''],
+  ['refs/tags/', ''],
+  ['refs/heads/', ''],
+  ['refs/remotes/', ''],
+  ['refs/remotes/', '/HEAD'],
+] as const;
+
 /** The refs a short name may mean, git's choice first. */
-const meant = (name: string): string[] => [
-  ...['', 'refs/', 'refs/tags/', 'refs/heads/', 'refs/remotes/'].map((at) => `${at}${name}`),
-  `refs/remotes/${name}/HEAD`,
-];
+const meant = (name: string): string[] =>
+  RULES.map(([before, after]) => `${before}${name}${after}`);
 
 /**
  * The ref `HEAD` leads to (`HEAD` itself when detached) and its commit, none on an unborn branch.
@@ -151,8 +159,18 @@ export async function readRefs(repo: Repo): Promise<Map<string, RefValue>> {
 }
 
 /** The refs a short name answers to, git's choice first. */
-export function refsNamed(refs: ReadonlyMap<string, RefValue>, name: string): string[] {
-  return meant(name).filter((ref) => refs.has(ref));
+export const refsNamed = (refs: ReadonlyMap<string, RefValue>, name: string): string[] =>
+  meant(name).filter((ref) => refs.has(ref));
+
+/** git's `%(refname:short)`: the shortest name that no other ref answers to. */
+export function shortName(refs: ReadonlyMap<string, RefValue>, ref: string): string {
+  for (const [before, after] of [...RULES].reverse()) {
+    if (!ref.startsWith(before) || !ref.endsWith(after)) continue;
+    const short = ref.slice(before.length, ref.length - after.length);
+    if (short && short !== 'HEAD' && refsNamed(refs, short).every((other) => other === ref))
+      return short;
+  }
+  return ref;
 }
 
 /**

@@ -2,13 +2,14 @@
  * `git branch` beside the host's git: the same line in both, then git reads both results back.
  * RIFTY_BRANCH_SEED / RIFTY_BRANCH_RUNS choose the generated part.
  */
+import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { syncMirror } from '@riftydev/vfs';
 import { installMemoryFs, resetSyncMirror } from '@riftydev/vfs/internal';
 import { beforeAll, expect, it, vi } from 'vitest';
 import { Shell } from '../src/index.ts';
-import { ENV, Repo, base, both, load, native, root, save, state } from './_host-git.ts';
+import { ENV, Repo, base, both, load, native, root, save, state, typed } from './_host-git.ts';
 
 const commit = (r: Repo, message: string) =>
   r.write('f', message).git('add', 'f').git('commit', '-qm', message);
@@ -17,6 +18,8 @@ beforeAll(() => {
   mkdirSync(base);
   const r = new Repo(base)
     .git('init', '-q', '-b', 'main')
+    // HOME of git here: no work in the background, whose lock file goes while a row copies `base`.
+    .write('../.gitconfig', '[maintenance]\n\tauto = false\n')
     // rifty writes no reflog; without one git says `(no branch)` too.
     .git('config', 'core.logAllRefUpdates', 'false');
   commit(r, 'one').git('branch', 'old').git('branch', 'nest/a').git('checkout', '-qb', 'side');
@@ -79,6 +82,11 @@ async function same(line: string, setup: (r: Repo) => void = () => {}) {
 
 const detach = (r: Repo) => r.git('checkout', '-q', '--detach');
 const dotted = (r: Repo) => r.git('branch', 'v2./x', 'side');
+const PULLS = '+refs/pull/*/head:refs/remotes/origin/*';
+const twice = (r: Repo) =>
+  r
+    .git('config', 'remote.two.url', 'x')
+    .git('config', 'remote.two.fetch', '+refs/heads/*:refs/remotes/origin/*');
 const unborn = (r: Repo) => r.git('checkout', '-q', '--orphan', 'fresh');
 const STATES = { '': () => {}, detached: detach, unborn } as const;
 
@@ -115,6 +123,95 @@ const LINES = [
   'branch -v --list side',
   'branch --show-current',
   'branch --show-current x',
+  // formatted
+  'branch --format=%(refname:short)',
+  'branch -r --format=%(refname:short)',
+  'branch -a --format=%(refname:short)',
+  'branch -a --format=%(refname)|%(refname:)|%(refname:lstrip=1)|%(refname:strip=3)|%(refname:lstrip=-1)|%(refname:lstrip=-9)|%(refname:lstrip=0)',
+  'branch --format=%(refname:short)@{%(upstream)}',
+  'branch -a --format=%(upstream)|',
+  'branch -r --format %(refname:strip=3) --list */f*',
+  'branch --format=x',
+  'branch --format=',
+  'branch --format=x new',
+  'branch --format',
+  'branch --format=%%a%41%zz%09b%',
+  'branch --format=a --format=%(refname)',
+  'branch -vv --format=%(refname:short) --list s*',
+  'branch --format=%(refname:short) --show-current',
+  'branch --format=%(refname:short) -D side',
+  // with a commit
+  'branch --contains',
+  'branch --contains old',
+  'branch --contains=side',
+  'branch -a --contains side',
+  'branch --remotes --contains side --format=%(refname:lstrip=2)',
+  'branch --contains side s*',
+  'branch -vv --contains old',
+  'branch --contains side --contains main',
+  'branch --contains noted -l nest/*',
+  'branch --contains HEAD~1',
+  'branch --contains @',
+  'branch --contains @~1 --contains @^2',
+  'branch --contains nope',
+  'branch --contains tree',
+  'branch --contains -a',
+  'branch --contains -- side',
+  'branch --contains 0123456789012345678901234567890123456789',
+  'branch --contains side --track new origin/far',
+  // follow
+  'branch -u origin/far',
+  'branch -uorigin/far old',
+  'branch -qu origin/far old',
+  'branch --set-upstream-to=origin/far old',
+  'branch --set-upstream-to origin/far old',
+  'branch -u main side',
+  'branch -u refs/heads/main side',
+  'branch -u refs/remotes/origin/far side',
+  'branch -u origin side',
+  'branch -u HEAD side',
+  'branch -u side side',
+  'branch -u old',
+  'branch -u origin/side side',
+  'branch -u origin/main main',
+  'branch -u old HEAD',
+  'branch -u origin/far fresh',
+  'branch -u nope side',
+  'branch -u nope nope',
+  'branch -u light side',
+  'branch -u tree side',
+  'branch -u main~1 side',
+  'branch -u up/main side',
+  'branch -u old a b',
+  'branch -u side -u main old',
+  'branch -u old -r side',
+  'branch -u',
+  'branch --set-upstream-to',
+  'branch --track',
+  'branch --track new',
+  'branch -t new main',
+  'branch -qt new origin/far',
+  'branch --track new origin/far',
+  'branch --track new HEAD',
+  'branch --track new origin',
+  'branch --track new light',
+  'branch --track new tree',
+  'branch --track new main~1',
+  'branch --track new nope',
+  'branch --track side origin/far',
+  'branch --track -f side origin/far',
+  'branch --track -f side side',
+  'branch --track a..b nope',
+  'branch --track -d side',
+  'branch -tD side',
+  'branch -tf side main',
+  'branch -tM old new',
+  'branch -qtf side main',
+  'branch -tu main side',
+  'branch -tt new main',
+  'branch -t=direct new main',
+  'branch --track= new main',
+  'branch --track=x new main',
   // create
   'branch new',
   'branch -- new',
@@ -282,6 +379,14 @@ const SETUPS: Record<string, [line: string, setup: (r: Repo) => void]> = {
     'branch loose',
     (r) => r.link('missing', '.git/refs/heads/stale'),
   ],
+  'follow a ref two remotes fetch, one from outside refs/heads': [
+    'branch -u origin/far side',
+    (r) => r.git('config', 'remote.two.url', 'x').git('config', 'remote.two.fetch', PULLS),
+  ],
+  'a format with the text of a field, in a config rifty does not read': [
+    'branch --format=%%(upstream)',
+    (r) => r.git('config', 'include.path', 'more'),
+  ],
   'a switch to a branch isomorphic-git would not name': ['switch v2./x', dotted],
   'a list with a branch isomorphic-git would not name': ['branch -av', dotted],
   'merged to a branch isomorphic-git would not name': [
@@ -300,6 +405,70 @@ const SETUPS: Record<string, [line: string, setup: (r: Repo) => void]> = {
         .git('branch', '\uffee')
         .git('branch', 'nest-b')
         .git('branch', 'Z'),
+  ],
+  'the short name of a remote HEAD, a branch in its way': [
+    'branch -a --format=%(refname:short)',
+    (r) => r.git('branch', 'origin').git('tag', 'main'),
+  ],
+  'the short name of a remote branch, a branch and a tag in its way': [
+    'branch -a --format=%(refname:short)',
+    (r) => r.git('branch', 'origin/far').git('tag', 'origin/main'),
+  ],
+  'the short name of a branch HEAD': [
+    'branch -a --format=%(refname:short)',
+    (r) => r.git('update-ref', 'refs/heads/HEAD', 'old'),
+  ],
+  'the short name of the HEAD of a remote HEAD': [
+    'branch -a --format=%(refname:short)',
+    (r) => r.git('update-ref', 'refs/remotes/HEAD/HEAD', 'old'),
+  ],
+  'follow with the setting off': [
+    'branch --track new origin/far',
+    (r) => r.git('config', 'branch.autoSetupMerge', 'false'),
+  ],
+  'follow with the setting simple': [
+    'branch --track new origin/far',
+    (r) => r.git('config', 'branch.autoSetupMerge', 'simple'),
+  ],
+  'the setting always and HEAD as the start': [
+    'branch new HEAD',
+    (r) => r.git('config', 'branch.autoSetupMerge', 'always'),
+  ],
+  'follow a ref no remote fetches': [
+    'branch -u origin/far side',
+    (r) => r.git('config', 'remote.origin.fetch', '+refs/heads/x:refs/remotes/origin/x'),
+  ],
+  'follow a name two refs answer to': ['branch -u main side', (r) => r.git('tag', 'main')],
+  'follow HEAD beside a remote branch of that name': [
+    'branch --track new HEAD',
+    (r) => r.git('update-ref', 'refs/remotes/HEAD', 'side'),
+  ],
+  'an upstream by HEAD beside a remote branch of that name': [
+    'branch -u HEAD side',
+    (r) => r.git('update-ref', 'refs/remotes/HEAD', 'side'),
+  ],
+  'follow a remote branch that two lines of the remote fetch': [
+    'branch --track new origin/far',
+    (r) =>
+      r.git('config', '--add', 'remote.origin.fetch', '+refs/pull/*/head:refs/remotes/origin/*'),
+  ],
+  'a remote branch that holds a tag': [
+    'branch -r --contains old',
+    (r) => r.git('update-ref', 'refs/remotes/origin/noted', 'noted'),
+  ],
+  'a remote branch that holds a tag of a tree': [
+    'branch -r --contains old',
+    (r) => r.git('update-ref', 'refs/remotes/origin/tree', 'tree'),
+  ],
+  'a commit behind the edge of a shallow clone': [
+    'branch --contains old',
+    (r) => r.write('.git/shallow', native(r.dir, ['rev-parse', 'main~1']).out),
+  ],
+  'follow a ref two remotes fetch': ['branch -u origin/far side', twice],
+  'a new branch at a ref two remotes fetch': ['branch -f side origin/far', twice],
+  'an upstream that is gone, beside a branch of its name': [
+    'branch -vv',
+    (r) => r.git('branch', 'origin/none').git('config', 'branch.side.merge', 'refs/heads/none'),
   ],
   'an upstream whose short name is a branch here': [
     'branch -vv',
@@ -337,12 +506,72 @@ it.each([
   };
   const { git: before } = await both(setup, 'rev-parse HEAD');
   const lines = ['-d side', '-m side x', '-M side old', '-D side', '-f side origin/far', '-vv'];
+  lines.push('-u origin/far side', '--track new origin/far', '-a --format=%(upstream)');
   for (const line of lines) {
     const { git, rifty } = await both(setup, `branch ${line}`);
     if (!rifty.err.startsWith('Not implemented: git.config ')) {
       expect([line, byKey(plain(rifty))]).toEqual([line, byKey(plain(git))]);
     } else expect([line, rifty]).toEqual([line, { ...before, code: 128, out: '', err: rifty.err }]);
   }
+});
+it.each(['refs', 'logs/refs'])(
+  'a branch whose file under .git/%s is a link: refused before a write',
+  async (under) => {
+    const setup = (r: Repo) => {
+      r.git('config', 'core.logAllRefUpdates', 'true').git('checkout', '-q', '-b', 'mine', 'side');
+      r.git('checkout', '-q', 'main').write('f', 'mine\n');
+      r.git('update-ref', 'refs/heads/sym', 'old');
+      r.rm(`.git/${under}/heads/sym`).link(
+        `${'../'.repeat(under.split('/').length + 2)}f`,
+        `.git/${under}/heads/sym`,
+      );
+    };
+    const { git: before } = await both(setup, 'rev-parse HEAD');
+    const over = {
+      refs: ['branch -f sym side', 'branch --track -f sym side', 'checkout -B sym side'],
+      // `side` has no reflog.
+      'logs/refs': ['branch -M sym new', 'branch -M side sym'],
+    }[under] as string[];
+    for (const line of ['branch -M mine sym', ...over]) {
+      const { rifty } = await both(setup, line);
+      const err = expect.stringContaining('Not implemented: git.refs.link ');
+      expect([line, rifty]).toEqual([line, { ...before, code: 128, out: '', err }]);
+      const link = syncMirror().lstatSync(`/r/.git/${under}/heads/sym`);
+      expect([line, link.isSymbolicLink]).toEqual([line, true]);
+    }
+  },
+);
+it.each(['-u origin/far side', '--track new origin/far'])(
+  'branch %s, the remote in another file: refused as a config that is not read',
+  async (line) => {
+    const setup = (r: Repo) => {
+      r.git('config', '--remove-section', 'remote.origin').git('config', 'include.path', 'more');
+      r.write('.git/more', '[remote "origin"]\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n');
+    };
+    const { git: before } = await both(setup, 'rev-parse HEAD');
+    const { git, rifty } = await both(setup, `branch ${line}`);
+    expect(git.code).toBe(0);
+    const err = expect.stringContaining('Not implemented: git.config ');
+    expect(rifty).toEqual({ ...before, code: 128, out: '', err });
+  },
+);
+it('a name .git/config cannot hold gets no upstream', async () => {
+  cpSync(base, join(root, 'quote'), { recursive: true });
+  new Repo(join(root, 'quote')).git('branch', 'a"b', 'old');
+  installMemoryFs();
+  load(join(root, 'quote'), '/r');
+  const shell = new Shell({ cwd: '/r' });
+  const config = syncMirror().readFileBytesSync('/r/.git/config');
+  for (const line of [`-u main 'a"b'`, `-u 'a"b' side`, `--track 'c"d' main`]) {
+    const { exitCode, stderr } = await shell.run(`git branch ${line}`);
+    expect([line, exitCode, stderr]).toEqual([
+      line,
+      128,
+      expect.stringContaining('Not implemented: git.config.quote'),
+    ]);
+  }
+  expect(syncMirror().readFileBytesSync('/r/.git/config')).toEqual(config);
+  expect(syncMirror().existsSync('/r/.git/refs/heads/c"d')).toBe(false);
 });
 it('a config with [Remote …]: read as git does, or refused before a write', async () => {
   const setup = (r: Repo) => {
@@ -499,11 +728,86 @@ it.each(Object.keys(STRANGE))('%s: refused, nothing changes', async (name) => {
     change(r);
   };
   const { git: before } = await both(setup, 'rev-parse HEAD');
-  for (const line of ['branch -vv', 'branch -d topic', 'checkout main']) {
+  for (const line of [
+    'branch -vv',
+    'branch --contains topic',
+    'branch -d topic',
+    'checkout main',
+  ]) {
     const { rifty } = await both(setup, line);
     expect(rifty.err).toContain(`git.history (what .git/${names}`);
     expect(rifty).toEqual({ ...before, code: 128, out: '', err: rifty.err });
   }
+});
+
+/** `one` and `two` go off `base`; `main` has another history. */
+const spread = (r: Repo) => {
+  history({ b: [1], o: [2, 'b'], t: [3, 'b'], n: [4, 'o'] }, 't', 'n')(r);
+  r.git('branch', 'one', 'topic~1').git('tag', '-am', 'first', 'named', 'one');
+  r.git('update-ref', 'refs/remotes/origin/at', 'one');
+};
+/** As `git fetch <url> 'refs/replace/*:refs/replace/origin/*'` leaves it: git goes by the last part. */
+const fetched = (r: Repo) => {
+  const oid = native(r.dir, ['rev-parse', 'main']).out.trim();
+  r.git('replace', '--graft', 'main');
+  r.git('update-ref', `refs/replace/origin/${oid}`, `refs/replace/${oid}`).git(
+    'replace',
+    '-d',
+    oid,
+  );
+};
+/** By the replacement git answers otherwise; by what is stored a script gets a wrong list. */
+it.each<[line: string, change: (r: Repo) => void]>([
+  [
+    'branch --contains named',
+    (r) => r.git('tag', '-am', 'other', 'newer', 'main').git('replace', 'named', 'newer'),
+  ],
+  [
+    'branch --format=%(refname) --contains named~1',
+    (r) => r.git('tag', '-am', 'other', 'newer', 'main').git('replace', 'named', 'newer'),
+  ],
+  ['branch --contains topic~1', (r) => r.git('replace', 'topic', 'main')],
+  ['branch -r --contains main~2', (r) => r.git('replace', '--graft', 'main~1', 'topic')],
+  ['branch --contains topic^', (r) => r.git('replace', '--graft', 'topic', 'main')],
+  ['branch -d one', (r) => r.git('checkout', '-q', 'topic').git('replace', '--graft', 'topic')],
+  ['branch -d one', fetched],
+  [
+    'branch -d one',
+    (r) => {
+      fetched(r);
+      r.git('pack-refs', '--all');
+    },
+  ],
+  ['branch --contains one', fetched],
+  [
+    'branch -d one',
+    (r) => {
+      r.git('tag', '-am', 'other', 'newer', 'side');
+      r.git('update-ref', 'refs/remotes/origin/one', 'named').git(
+        'config',
+        'remote.origin.url',
+        'u',
+      );
+      r.git('config', 'remote.origin.fetch', '+refs/heads/*:refs/remotes/origin/*');
+      r.git('config', 'branch.one.remote', 'origin').git(
+        'config',
+        'branch.one.merge',
+        'refs/heads/one',
+      );
+      r.git('replace', 'named', 'newer');
+    },
+  ],
+])('git replace in the way of %s: refused, nothing changes', async (line, change) => {
+  const setup = (r: Repo) => {
+    spread(r);
+    change(r);
+  };
+  const { git: before } = await both(setup, 'rev-parse HEAD');
+  const { git: plain } = await both(spread, line);
+  const { git, rifty } = await both(setup, line);
+  expect([git.code, git.out]).not.toEqual([plain.code, plain.out]);
+  expect(rifty.err).toContain('git.history (what .git/refs/replace/');
+  expect(rifty).toEqual({ ...before, code: 128, out: '', err: rifty.err });
 });
 
 it('a replacement of a commit that is not in the way changes no answer', async () => {
@@ -514,7 +818,12 @@ it('a replacement of a commit that is not in the way changes no answer', async (
     r.git('update-ref', `refs/replace/${'1'.repeat(40)}`, 'main').git('pack-refs', '--all');
     r.git('update-ref', `refs/replace/${'2'.repeat(40)}`, 'topic');
   };
-  for (const line of ['branch -vv', 'branch -d topic', 'checkout main']) {
+  for (const line of [
+    'branch -vv',
+    'branch --contains main~1',
+    'branch -d topic',
+    'checkout main',
+  ]) {
     const { git, rifty } = await both(setup, line);
     expect(rifty).toEqual(git);
   }
@@ -761,19 +1070,22 @@ it('the reflog of a remote branch goes with it, not that of a local one of its n
 });
 
 it.each([
-  'branch -uorigin/far',
-  'branch --set-upstream-to=origin/far',
   'branch --unset-upstream',
-  'branch --track new origin/far',
+  'branch --track=inherit new origin/far',
+  'branch -tinherit new origin/far',
+  'branch -qtdirect new origin/far',
+  'branch -u origin/far --list',
   'branch -m side side/deeper',
   'branch -M nest/a nest',
-  'branch -t new origin/far',
   'branch --no-track new origin/far',
   'branch -c side copy',
   'branch --merged',
-  'branch --contains HEAD',
+  'branch --no-contains HEAD',
   'branch --sort=-committerdate',
-  'branch --format=x',
+  'branch --format=%(objectname)',
+  'branch --format=%(refname',
+  'branch --format=%(refname:lstrip=x)',
+  'branch --format=%ff',
   'branch --edit-description',
   'branch -i --list S*',
   'branch --color',
@@ -806,7 +1118,7 @@ async function played(setup: (r: Repo) => void, lines: readonly string[]) {
   const shell = new Shell({ cwd: '/r', env: ENV });
   let back = '';
   for (const [i, line] of lines.entries()) {
-    const res = await shell.run(`git ${line}`);
+    const res = await shell.run(`git ${typed(line)}`);
     const git = native(host, line.split(' '));
     if (back) rmSync(back, { recursive: true, force: true });
     back = join(dir, `back${i}`);
@@ -833,6 +1145,56 @@ async function played(setup: (r: Repo) => void, lines: readonly string[]) {
   resetSyncMirror();
   return { native: host, rifty: back };
 }
+
+it('a revision a long way back reads the index of its pack once', async () => {
+  const dir = join(root, 'far');
+  mkdirSync(dir);
+  const r = new Repo(dir).git('init', '-q', '-b', 'main');
+  for (let i = 0; i < 9; i++) commit(r, `${i}`);
+  r.git('repack', '-adq');
+  installMemoryFs();
+  load(dir, '/r');
+  const read = vi.spyOn(syncMirror(), 'readFileBytesSync');
+  const reads = async (line: string) => {
+    read.mockClear();
+    expect(await new Shell({ cwd: '/r' }).run(line)).toMatchObject({ exitCode: 0 });
+    return read.mock.calls.filter(([path]) => String(path).endsWith('.idx')).length;
+  };
+  expect(await reads('git branch --contains main~8')).toBe(
+    await reads('git branch --contains main~1'),
+  );
+});
+
+// Of the first forty seeds, those whose dates mislead a walk bounded by date the most.
+it.each([19, 28, 34])(
+  '--contains over a history with merges and dates in no order, %i',
+  async (seed) => {
+    const next = random(seed);
+    const below = (n: number) => Math.floor(next() * n);
+    const commits = Array.from({ length: 30 }, (_, i) => {
+      const named = Array.from({ length: 2 }, () =>
+        i === 0 ? 'refs/heads/main^0' : `:${1 + below(i)}`,
+      );
+      const [from, merge] = named;
+      return [
+        `commit refs/heads/b${i}`,
+        `mark :${i + 1}`,
+        `committer T <t@example.com> ${1_600_000_000 + below(1000)} +0000`,
+        `data 1\nx\nfrom ${from}`,
+        ...(merge === from ? [] : [`merge ${merge}`]),
+      ];
+    });
+    const setup = (r: Repo) => {
+      const input = `${commits.flat().join('\n')}\n`;
+      const run = spawnSync('git', ['fast-import', '--quiet'], { cwd: r.dir, input });
+      expect(String(run.stderr)).toBe('');
+    };
+    const lines = commits.map((_, i) => `branch --contains b${i}`);
+    await played(setup, [...lines, 'branch -a --contains b1 --contains b9']);
+  },
+  // Sixty runs of git and as many of rifty, on a loaded machine.
+  20_000,
+);
 
 const SEED = Number(process.env.RIFTY_BRANCH_SEED ?? 1);
 const RUNS = Number(process.env.RIFTY_BRANCH_RUNS ?? 24);
@@ -872,6 +1234,12 @@ const FORMS = [
   'branch -M N N',
   'branch -vv',
   'branch -av',
+  'branch -u S',
+  'branch -u S N',
+  'branch --track N S',
+  'branch --track -f N S',
+  'branch -a --contains S',
+  'branch -a --format=%(refname:short)|%(refname:strip=2)|%(upstream)',
   'branch --show-current',
   'branch -dr S',
   'checkout N',

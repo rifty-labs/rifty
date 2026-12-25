@@ -19,7 +19,7 @@ import { absentOnProbe, isDiskFailure } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { commitsLeftBehind, subjectOf } from './left-behind.ts';
 import { isRef, isRefName } from './ref-name.ts';
-import { branchNames, readRefs, refsMeant } from './refs.ts';
+import { branchNames, readHead, readRefs, refsMeant } from './refs.ts';
 import { statusMatrix } from './status.ts';
 import { gitdirOf, insideOf, switchTree } from './switch-tree.ts';
 import type { CheckoutInput, CheckoutResult } from './types.ts';
@@ -32,7 +32,7 @@ export interface SwitchRepo {
   /** A fresh view for one status walk. */
   statusFs(): GitFs;
   readonly dir: string;
-  resolveRevision(rev: string): Promise<string>;
+  resolveRevision(rev: string, asGit?: boolean): Promise<string>;
   /** The host's word on every path of the two commits, before anything is written. */
   preflight(refs: string[]): Promise<void>;
 }
@@ -236,9 +236,17 @@ export async function guessRemoteBranch(
   return only;
 }
 
+/** A write through a link goes to the file it leads to, which may be the user's. */
+export async function assertNoLink(fs: GitFs, path: string): Promise<void> {
+  const stat = (await fs.promises.lstat(path).catch(absentOnProbe)) || undefined;
+  if (stat?.isSymbolicLink()) throw new NotImplementedError('git.refs.link', path);
+}
+
 /** A deleted branch `x/y` leaves an empty directory where a branch `x` goes. */
 export async function clearRefDirectory({ fs, dir }: Repo, name: string): Promise<void> {
-  await clearDirectory(fs, joinPath(await gitdirOf(fs, dir), 'refs/heads', name));
+  const path = joinPath(await gitdirOf(fs, dir), 'refs/heads', name);
+  await assertNoLink(fs, path);
+  await clearDirectory(fs, path);
 }
 
 /** Takes out a directory that holds only empty ones. */
@@ -250,31 +258,35 @@ export async function clearDirectory(fs: GitFs, path: string): Promise<void> {
   await io.rmdir(path);
 }
 
-/** The branch a start point names, a remote's or by `always` a local one: the new one follows it. */
-async function remoteBranch(
-  { fs, dir }: Repo,
-  ref: string | undefined,
-  name: string,
-  start: string,
-) {
-  if (/[~^]|@\{/.test(start)) return null;
+/** The branch a start point names, with the remote it is fetched from: `.` for one that is here. */
+async function branchNamed(repo: Repo, ref: string | undefined) {
+  if (ref === undefined) return null;
+  const full =
+    ref === 'HEAD' ? (await readHead(repo)).ref : ((await readRefs(repo)).get(ref)?.target ?? ref);
+  const specs = await fetched(repo);
+  const from = new Map<string, string>();
+  for (const { remote, branch, kept } of specs) {
+    const source = kept && mapRef(kept, branch, full);
+    if (source && !from.has(remote)) from.set(remote, source);
+  }
+  if (from.size > 1) throw new Error(`not tracking: ambiguous information for ref '${full}'`);
+  const [remote, source] = [...from][0] ?? ['.', full];
+  if (!source.startsWith('refs/heads/')) return null;
+  const branch = source.slice('refs/heads/'.length);
+  assertNotLeftOut(specs, remote, branch);
+  return { remote, branch };
+}
+
+/** The branch a new one follows by `branch.autoSetupMerge`: a remote's, by `always` a local one too. */
+async function upstreamBySetting(repo: Repo, ref: string | undefined, name: string) {
   const setting = 'branch.autoSetupMerge';
-  const setup = (await configOf({ fs, dir }, setting)) ?? 'true';
+  const setup = (await configOf(repo, setting)) ?? 'true';
   // `inherit` copies the upstream of the start point, and a remote branch has none.
   if (setup === 'inherit') return null;
   if (!['always', 'simple'].includes(setup) && !isOn(setting, setup)) return null;
-  if (ref === undefined) return null;
-  const full = (await readRefs({ fs, dir })).get(ref)?.target ?? ref;
-  const specs = await fetched({ fs, dir });
-  for (const { remote, branch, kept } of specs) {
-    const source = kept && mapRef(kept, branch, full);
-    if (!source?.startsWith('refs/heads/')) continue;
-    const short = source.slice('refs/heads/'.length);
-    assertNotLeftOut(specs, remote, short);
-    return setup === 'simple' && short !== name ? null : { remote, branch: short };
-  }
-  const local = full.startsWith('refs/heads/') ? full.slice('refs/heads/'.length) : name;
-  return setup === 'always' && local !== name ? { remote: '.', branch: local } : null;
+  const named = await branchNamed(repo, ref);
+  if (named?.remote === '.' && (setup !== 'always' || named.branch === name)) return null;
+  return setup === 'simple' && named?.branch !== name ? null : named;
 }
 
 /**
@@ -291,14 +303,23 @@ async function assertOwnKeys({ fs, dir }: Repo, name: string): Promise<void> {
   }
 }
 
-/** {@link remoteBranch}, or a refusal of a name the config cannot hold. */
-export async function upstreamFor(repo: Repo, name: string, start: string) {
+export const notBranch = (start: string): Error =>
+  new Error(`cannot set up tracking information; starting point '${start}' is not a branch`);
+
+/**
+ * What `name` is to follow; `asked`: by an option, so a start that is no branch is refused. So is a
+ * name the config cannot hold.
+ */
+export async function upstreamFor(repo: Repo, name: string, start: string, asked = false) {
   const [meant, another] = await refsMeant(repo, start);
   const setting = 'core.warnAmbiguousRefs';
   if (another && isOn(setting, (await configOf(repo, setting)) ?? 'true')) {
     throw new Error(`ambiguous object name: '${start}'`);
   }
-  const upstream = await remoteBranch(repo, meant?.ref, name, start);
+  const upstream = asked
+    ? await branchNamed(repo, meant?.ref)
+    : await upstreamBySetting(repo, meant?.ref, name);
+  if (asked && !upstream) throw notBranch(start);
   // Written as it is by isomorphic-git, a quote makes the config unreadable to git.
   if (upstream && `${name}${upstream.branch}`.includes('"')) {
     throw new NotImplementedError('git.config.quote', `upstream of a branch named ${name}`);
