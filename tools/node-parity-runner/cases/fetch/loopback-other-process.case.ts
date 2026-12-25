@@ -9,7 +9,7 @@ let given = 0;
 const block = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const server = http.createServer(async (req, res) => {
   const url = req.url;
-  const headers = Object.fromEntries(['host', 'user-agent', 'cookie', 'accept-encoding', 'content-length', 'transfer-encoding'].map((name) => [name, req.headers[name]]));
+  const headers = Object.fromEntries(['host', 'user-agent', 'cookie', 'origin', 'referer', 'date', 'te', 'dnt', 'sec-ch-ua', 'proxy-x', 'authorization', 'accept-encoding', 'content-length', 'transfer-encoding'].map((name) => [name, req.headers[name]]));
   if (url === '/echo') {
     let body = '';
     for await (const chunk of req) body += chunk;
@@ -79,7 +79,10 @@ const get = (path) => new Promise((resolve, reject) => {
 });
 (async () => {
   await row('fetch', async () => {
-    const answer = await fetch(base + '/echo', { method: 'POST', body: 'héllo', headers: { 'user-agent': 'sdk/1', cookie: 'c=3' } });
+    const answer = await fetch(base + '/echo', { method: 'POST', body: 'héllo', headers: {
+      'user-agent': 'sdk/1', cookie: 'c=3', origin: 'http://o', referer: 'http://r', date: 'today', te: 'trailers', dnt: '1',
+      'sec-ch-ua': 'x', 'proxy-x': 'y', authorization: 'Bearer z', 'accept-encoding': 'identity',
+    } });
     return [answer.status, answer.statusText, answer.headers.getSetCookie(), await answer.text()];
   });
   await row('get', () => get('/echo'));
