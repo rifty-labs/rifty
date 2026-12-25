@@ -35,8 +35,10 @@ flattened to an object, a server process's death unseen.
 4. **A dead realm.** A killed Worker says nothing; its Web Locks go (`realm-life.ts`, ADR-0644). The
    server waits for its client's lock, the client asks for its server's every 500 ms: `ECONNRESET`. A
    program dead of a signal whose realm stays for its children lets that lock go (`leaveRealm`).
-   `process.exit()` parks the thread and its locks go 2 s later: it says so itself, as a path socket
-   does (`endSockets`, ADR-0660); in no-COI programs share a realm, and nothing parks.
+   `process.exit()` parks the thread and its locks go 2 s later: a client says so itself, as a path
+   socket does (`endSockets`, ADR-0660); in no-COI programs share a realm, and nothing parks. A server
+   does not: an answer given just before goes out only as the thread is ended. What came before a
+   connection was lost is read first, then its error, as from Node's kernel.
    Not both waiting: Node 24.16 spins a core while two threads each wait for a lock. The server
    hears its client until its connection closed, also after the answer: a head can go out alone. A
    heartbeat was rejected: a realm in synchronous code (`execSync`, a build) is alive and silent.

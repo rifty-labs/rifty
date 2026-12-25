@@ -22,6 +22,8 @@ export const REALM_LOCKS = locks !== undefined;
 export const REALM: string = Math.random().toString(36).slice(2);
 
 let held: Promise<void> | undefined;
+/** This realm's lock is granted. A host has that before a program starts (`realmHeld`). */
+export let realmIsHeld = locks === undefined;
 let leave!: () => void;
 const left = new Promise<void>((resolve) => {
   leave = resolve;
@@ -33,6 +35,7 @@ export function holdRealm(): Promise<void> {
     if (locks === undefined) return resolve();
     locks
       .request(REALM_LOCK_PREFIX + REALM, () => {
+        realmIsHeld = true;
         resolve();
         return left;
       })

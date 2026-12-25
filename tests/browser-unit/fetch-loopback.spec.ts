@@ -137,51 +137,35 @@ test('the connections of a program dead of Ctrl-C end, though its child lives on
   }
 });
 
-// The Worker's thread, and with it the locks that tell of its death, goes seconds after `exit()`.
+// The Worker's thread, and with it the locks that tell of its death, goes 2 s after `exit()`.
 const LEAVES = {
   'main.mjs': `import { fork } from 'node:child_process';
 import { once } from 'node:events';
 import http from 'node:http';
-for (const mode of ['client http', 'client fetch', 'server http', 'server fetch']) {
-  const [role, api] = mode.split(' ');
-  const other = fork('leaves.mjs', [role, api]);
+for (const api of ['http', 'fetch']) {
+  const client = fork('leaves.mjs', [api]);
   let over;
   const told = new Promise((resolve) => { over = resolve; });
   const server = http.createServer((_req, res) => {
     res.on('close', () => over('closed'));
-    other.send('leave');
+    client.send('leave');
   });
-  if (role === 'client') {
-    server.listen(3424, () => other.send('up'));
-  } else {
-    await once(other, 'message');
-    if (api === 'http') http.get({ port: 3425 }).on('error', (err) => over(err.code));
-    else fetch('http://localhost:3425/').catch((err) => over(err.cause.code));
-  }
-  await once(other, 'exit');
+  server.listen(3424, () => client.send('up'));
+  await once(client, 'exit');
   const left = Date.now();
-  console.log(mode, await told, Date.now() - left < 1000 ? 'at once' : 'late');
+  console.log(api, await told, Date.now() - left < 1000 ? 'at once' : 'late');
   server.close();
 }`,
   'leaves.mjs': `import http from 'node:http';
-const [, , role, api] = process.argv;
-if (role === 'server')
-  http.createServer(() => setTimeout(process.exit, 100)).listen(3425, () => process.send('up'));
 process.on('message', (message) => {
   if (message === 'leave') return process.exit();
-  if (api === 'http') http.get({ port: 3424 }).on('error', () => {});
+  if (process.argv[2] === 'http') http.get({ port: 3424 }).on('error', () => {});
   else fetch('http://localhost:3424/').catch(() => {});
 });`,
 };
-const LEAVES_NODE = `client http closed at once
-client fetch closed at once
-server http ECONNRESET at once
-server fetch UND_ERR_SOCKET at once
-`;
+const LEAVES_NODE = 'http closed at once\nfetch closed at once\n';
 
-test('process.exit() ends the open requests of its program at once, as in Node', async ({
-  page,
-}) => {
+test('a server hears of its client’s process.exit() at once, as in Node', async ({ page }) => {
   await gotoHarness(page);
   await bootOwner(page, {
     workspaceId: 'leaves',
@@ -193,6 +177,113 @@ test('process.exit() ends the open requests of its program at once, as in Node',
       await writeOwnerFile(page, `/scratch/${path}`, body);
     const run = await execLine(page, 'node main.mjs');
     expect(run.out.replaceAll('\r\n', '\n')).toBe(LEAVES_NODE);
+    expect(run.exit).toBe(0);
+  } finally {
+    await closeOwner(page);
+  }
+});
+
+// What one side sent before its `process.exit()` reaches a reader that comes later: 0.7 s, or 3 s, past
+// the end of the thread itself.
+const GIVEN = {
+  'main.mjs': `import { fork } from 'node:child_process';
+import { once } from 'node:events';
+import http from 'node:http';
+import { setTimeout as sleep } from 'node:timers/promises';
+const read = async (body) => {
+  let got = 0;
+  try {
+    for await (const chunk of body) got += chunk.length;
+  } catch (err) {
+    return got + ' ' + (err.cause?.code ?? err.code);
+  }
+  return got + ' whole';
+};
+const upload = async (api, wait) => {
+  let done;
+  const over = new Promise((resolve) => { done = resolve; });
+  const server = http.createServer(async (req) => {
+    await sleep(wait);
+    let got = 0; // As express.json(): 'data', not an iterator.
+    req.on('data', (chunk) => { got += chunk.length; });
+    req.on('end', () => done(got + ' whole')).on('error', (err) => done(got + ' ' + err.code));
+  });
+  await once(server.listen(0), 'listening');
+  fork('exits.mjs', ['upload', api, String(server.address().port)]);
+  const got = await over;
+  server.close();
+  return got;
+};
+const reply = async (api, mode, wait = 0) => {
+  const [port] = await once(fork('exits.mjs', [mode]), 'message');
+  try {
+    const res = api === 'http'
+      ? await new Promise((resolve, reject) => http.get({ port, agent: false }, resolve).on('error', reject))
+      : await fetch('http://localhost:' + port);
+    if (wait) await sleep(wait);
+    return await read(api === 'http' ? res : res.body);
+  } catch (err) {
+    return 'none ' + (err.cause?.code ?? err.code);
+  }
+};
+const rows = ['http', 'fetch'].flatMap((api) => [
+  [api + ' upload', () => upload(api, 700)],
+  [api + ' upload, late', () => upload(api, 3000)],
+  [api + ' part', () => reply(api, 'part', 700)],
+  [api + ' part, late', () => reply(api, 'part', 3000)],
+  ...['end', 'finish', 'close'].map((mode) => [api + ' ' + mode, () => reply(api, mode)]),
+]);
+for (const [name, run] of rows) console.log(name + ':', await run());`,
+  'exits.mjs': `import http from 'node:http';
+const [, , mode, api, port] = process.argv;
+const exit = () => process.exit();
+const body = Buffer.alloc(600 * 1024, 97);
+if (mode === 'upload') {
+  const url = 'http://localhost:' + port;
+  if (api === 'http') http.request(url, { method: 'POST' }).on('error', () => {}).end(body);
+  else fetch(url, { method: 'POST', body }).catch(() => {});
+  setTimeout(exit, 300);
+} else {
+  const server = http.createServer((_req, res) => {
+    if (mode === 'end') return res.end(body, exit);
+    if (mode !== 'part') return res.on(mode, exit).end(body);
+    for (let i = 0; i < 20; i++) res.write(body.subarray(0, 30 * 1024));
+    setTimeout(exit, 100);
+  });
+  server.listen(0, () => process.send(server.address().port));
+}`,
+};
+const GIVEN_NODE = `http upload: 614400 whole
+http upload, late: 614400 whole
+http part: 614400 ECONNRESET
+http part, late: 614400 ECONNRESET
+http end: 614400 whole
+http finish: 614400 whole
+http close: 614400 whole
+fetch upload: 614400 whole
+fetch upload, late: 614400 whole
+fetch part: 614400 UND_ERR_SOCKET
+fetch part, late: 614400 UND_ERR_SOCKET
+fetch end: 614400 whole
+fetch finish: 614400 whole
+fetch close: 614400 whole
+`;
+
+test('what a program sent before process.exit() is read to its end, as in Node', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await gotoHarness(page);
+  await bootOwner(page, {
+    workspaceId: 'given',
+    template: 'hidden-empty',
+    persistence: 'ephemeral',
+  });
+  try {
+    for (const [path, body] of Object.entries(GIVEN))
+      await writeOwnerFile(page, `/scratch/${path}`, body);
+    const run = await execLine(page, 'node main.mjs');
+    expect(run.out.replaceAll('\r\n', '\n')).toBe(GIVEN_NODE);
     expect(run.exit).toBe(0);
   } finally {
     await closeOwner(page);

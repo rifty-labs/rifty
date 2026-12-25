@@ -21,6 +21,7 @@ import {
   onRealmDeath,
   portHolder,
   realmAlive,
+  realmIsHeld,
 } from './realm-life.ts';
 
 type HeaderPairs = readonly (readonly [string, string])[];
@@ -126,6 +127,8 @@ class RealmExchange {
   #sink: ReadableStreamDefaultController<Uint8Array> | undefined;
   /** The peer's chunks its reader has not asked for yet. */
   readonly #inbox: Uint8Array[] = [];
+  /** The error behind what came: the reader first gets that. */
+  #broken: Error | undefined;
   /** The reader waits for a chunk. */
   #arrived: (() => void) | undefined;
   /** Bytes the peer's reader has room for. */
@@ -137,10 +140,12 @@ class RealmExchange {
 
   /** The client's socket on its event loop: held while it sends or waits, not while its reader is behind. */
   readonly #socket: SocketTimer | undefined;
-  /** Its program's `exit()` parks the thread, whose locks go seconds later. Without a table of ports programs share it. */
-  readonly #forget = hasPortTable()
-    ? registerSocketEnd(() => this.post({ type: 'reset' }))
-    : undefined;
+  /**
+   * The client's word that its program ended: `exit()` parks the thread, whose locks go 2 s later. Not
+   * the server's: an answer given right before may still be on its way out, and goes out as the thread
+   * is ended. Not without a table of ports: there programs share a realm, and nothing parks.
+   */
+  readonly #forget: (() => void) | undefined;
   #waiting = true;
 
   /** `lost`: the connection ended with this error before both halves did. */
@@ -154,6 +159,8 @@ class RealmExchange {
     this.#sending = sending;
     this.#lost = lost;
     this.#socket = socket;
+    if (socket && hasPortTable())
+      this.#forget = registerSocketEnd(() => this.post({ type: 'reset' }));
     this.#channel = openHostBroadcastChannel(exchangeName(requestId));
     this.#channel.addEventListener('message', this.#onMessage);
   }
@@ -194,12 +201,14 @@ class RealmExchange {
           this.#sink = controller;
         },
         pull: async () => {
+          if (this.#broken) return this.#fail();
           while (this.#sink && this.#inbox.length === 0 && this.#receiving) {
             this.#hold(true);
             await new Promise<void>((resolve) => {
               this.#arrived = resolve;
             });
           }
+          if (this.#broken) return;
           const chunk = this.#inbox.shift();
           if (chunk) {
             this.#hold(false);
@@ -287,14 +296,23 @@ class RealmExchange {
     if (this.#over.signal.aborted) return;
     this.#close();
     // A body that is here in full is read to its end.
-    if (this.#receiving) {
-      this.#sink?.error(err);
+    const sink = this.#sink;
+    for (const chunk of this.#inbox.splice(0)) sink?.enqueue(chunk);
+    if (this.#receiving) this.#broken = err;
+    else {
+      sink?.close();
       this.#sink = undefined;
-      this.#inbox.length = 0;
     }
+    this.#fail();
     this.#arrived?.();
     this.#lost(err);
     this.#stopSending();
+  }
+
+  #fail(): void {
+    if (!this.#broken || !this.#sink || this.#sink.desiredSize !== MAX_CHUNK_BYTES) return;
+    this.#sink.error(this.#broken);
+    this.#sink = undefined;
   }
 
   #close(): void {
@@ -389,7 +407,9 @@ async function answer(frame: OpenFrame, handler: PortHandler): Promise<void> {
   };
   let request: Request | undefined;
   try {
-    await holdRealm();
+    // Awaits nothing before the handler: called in a promise job, `res.end(x, () => process.exit())`
+    // loses the answer, the thread's end cuts that job.
+    if (!realmIsHeld) await holdRealm();
     exchange.post({ type: 'accept', realm: REALM });
     exchange.opened();
     onRealmDeath(frame.realm, exchange.over, () => exchange.reset());

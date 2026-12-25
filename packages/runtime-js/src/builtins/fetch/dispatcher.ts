@@ -8,6 +8,7 @@ import {
   type HttpExchangeAnswer,
   type HttpExchangeRequest,
   NotImplementedError,
+  deferTask,
   httpExchange,
   isLoopbackUrl,
 } from '@riftydev/io';
@@ -234,7 +235,19 @@ class Exchange {
     while (reader && !signal.aborted) {
       const release = holdHostIo(this.#owner);
       this.#limit(this.#errors.BodyTimeoutError);
-      const { done, value } = await reader.read().finally(release);
+      const { done, value } = await reader
+        .read()
+        .catch(async (error) => {
+          // As a socket's close, an event of its own: undici drops what its reader is about to take.
+          // An ending program gets no more events, and must not stay held.
+          if (!signal.aborted)
+            await new Promise<void>((resolve) => {
+              signal.addEventListener('abort', () => resolve(), { once: true });
+              deferTask(resolve);
+            });
+          throw error;
+        })
+        .finally(release);
       clearTimeout(this.#timer);
       if (done || signal.aborted) break;
       await deliver(() =>
