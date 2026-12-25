@@ -202,8 +202,9 @@ it.skipIf(!AVAILABLE)('push --tags is asked for the login once, as one command',
     await shell.run('git tag t1 && git tag t2');
     const pushed = await shell.run('git push --tags origin');
     expect(pushed, pushed.stderr).toMatchObject({ exitCode: 0 });
+    // The server's refs first, then a request for each tag.
     expect(asked).toEqual([
-      'GET -',
+      ...['GET -', 'GET me:good'],
       ...['GET me:good', 'POST me:good'],
       ...['GET me:good', 'POST me:good'],
     ]);
