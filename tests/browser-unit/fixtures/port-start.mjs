@@ -34,7 +34,7 @@ if (role !== undefined) {
   http
     .createServer((req, res) => {
       hits++;
-      res.end(role);
+      setTimeout(() => res.end(role), 100);
     })
     .listen(port, () => process.send?.('up'));
   process.on('message', (message) => {

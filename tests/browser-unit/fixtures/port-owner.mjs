@@ -107,6 +107,14 @@ if (role === 'server') {
   // Its parent does nothing else until it ends.
   spawnSync(process.execPath, [self, 'listen once'], { stdio: 'inherit' });
 
+  const again = http.createServer();
+  const heard = [];
+  for (const event of ['listening', 'close']) again.on(event, () => heard.push(event));
+  again.listen(port).close().listen(port);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  console.log('listens, closes and listens in one turn:', ...heard);
+  again.close();
+
   const killIdle = async (end, on) => {
     const answered = [];
     for (let i = 0; i < 20; i++) {

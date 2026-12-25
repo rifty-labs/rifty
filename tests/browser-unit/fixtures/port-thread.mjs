@@ -42,7 +42,9 @@ if (workerData?.nested) {
   });
 } else if (!isMainThread) {
   parentPort.on('message', () => {});
-  const server = http.createServer((req, res) => res.end('the thread'));
+  const server = http.createServer((req, res) => {
+    req.resume().on('end', () => res.end('the thread'));
+  });
   server.on('error', (err) => parentPort.postMessage(err.code));
   server.listen(port, () => parentPort.postMessage('listening'));
 } else if (process.argv[2] === 'client') {
@@ -62,6 +64,21 @@ if (workerData?.nested) {
   console.log('a second thread:', (await once(second, 'message'))[0]);
   await Promise.all([thread.terminate(), second.terminate()]);
   await ask('after its end');
+
+  const first = new Worker(self);
+  await once(first, 'message');
+  const upload = http.request({ port, method: 'POST', agent: false });
+  const said = new Promise((resolve) => {
+    upload.on('response', () => resolve('answered')).on('error', (err) => resolve(err.code));
+  });
+  upload.write('a');
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  await first.terminate();
+  const next = new Worker(self);
+  await once(next, 'message');
+  upload.end('b');
+  console.log('an upload whose server was replaced:', await said);
+  await next.terminate();
 
   for (const nested of [false, true])
     for (const [act, ms] of [

@@ -858,6 +858,8 @@ export function dispatchCrossRealmLoopback(
     readonly probeTimeoutMs?: number;
     readonly idleTimeoutMs?: number;
     readonly signal?: AbortSignal;
+    /** Who had the port as the caller connected; whoever has it now, if not given. */
+    readonly owner?: number | undefined;
   } = {},
 ): Promise<Response | null> {
   const probeTimeoutMs = opts.probeTimeoutMs ?? 1000;
@@ -956,7 +958,9 @@ export function dispatchCrossRealmLoopback(
           armIdle();
           return;
         case 'unseen':
-          // The owner it asked, by the table: it has the port a moment before it hears its clients.
+          if (taken) return; // It had heard the request: this is to a probe sent before `accept`.
+          // The one place that sends a request again (ADR-0671): the run it went to still has the
+          // port, by the table, and never heard it: it took the port a moment before.
           if (hasPortTable() && portOwner(port) === owner) {
             requestId = nextRequestId(); // It may say `unseen` to more probes of the first.
             channel.postMessage({ ...request, requestId } satisfies PreviewPortFrame);
@@ -1040,9 +1044,10 @@ export function dispatchCrossRealmLoopback(
     };
     ask();
     const asked = Promise.all([portHolder(port), holdRealm()]).then(([held]) => {
-      owner = held;
+      owner = opts.owner ?? held;
       if (left) return;
-      if (held !== 0 || !hasPortTable()) channel.postMessage(request);
+      if (held !== owner) reset();
+      else if (held !== 0 || !hasPortTable()) channel.postMessage(request);
       else {
         settleWith(null); // The table knows every server.
         leave();

@@ -161,14 +161,13 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
     // bodies stay live, chunk-by-chunk); no owner → Node-shaped ECONNREFUSED.
     // The local registry was consulted first.
     // The table knows every server (ADR-0671): refused at once, an upload still arriving or not.
-    if (hasPortTable() && portOwner(route.port) === 0) {
-      throw connRefusedError(route.address, route.port);
-    }
+    const owner = hasPortTable() ? portOwner(route.port) : undefined;
+    if (owner === 0) throw connRefusedError(route.address, route.port);
     const body = out.body === null ? null : await drainRequestBodyChunks(out.body);
     const crossRealm = await dispatchCrossRealmLoopback(
       route.port,
       { url: out.url, method: out.method, headers, body },
-      { probeTimeoutMs: CROSS_REALM_PROBE_MS, signal: out.signal },
+      { probeTimeoutMs: CROSS_REALM_PROBE_MS, signal: out.signal, owner },
     );
     if (crossRealm === null) throw connRefusedError(route.address, route.port);
     return { response: crossRealm };
