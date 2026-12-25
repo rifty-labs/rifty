@@ -24,6 +24,7 @@ import {
   decompressHost,
   hasPortTable,
   normalizePreviewPrefix,
+  portOwner,
 } from '@riftydev/io';
 import { type PortHandler, kPreviewBridge } from '../port-registrations.ts';
 import { channelNameFor, openHostBroadcastChannel } from '../ws/bridge.ts';
@@ -862,7 +863,7 @@ export function dispatchCrossRealmLoopback(
   const probeTimeoutMs = opts.probeTimeoutMs ?? 1000;
   const idleTimeoutMs = opts.idleTimeoutMs ?? 30_000;
   const channel = openHostBroadcastChannel(channelNameFor(previewPortChannelUrl(port)));
-  const requestId = nextRequestId();
+  let requestId = nextRequestId();
   const bodyBytes = req.method === 'GET' || req.method === 'HEAD' ? null : req.body;
 
   return new Promise<Response | null>((resolve, reject) => {
@@ -873,6 +874,7 @@ export function dispatchCrossRealmLoopback(
     // The ownership probe; once accepted, the no-progress timer (re-armed per frame).
     let timer: ReturnType<typeof setTimeout> | undefined;
     let taken = false; // By the owner; or over.
+    let owner = 0; // Who had the port as it asked.
 
     const teardown = (): void => {
       if (timer) clearTimeout(timer);
@@ -927,12 +929,12 @@ export function dispatchCrossRealmLoopback(
     // process until the owner accepts.
     const probe = async (): Promise<void> => {
       ask();
-      const held = await asked;
-      const still = held !== 0 && (await portHolder(port)) === held;
+      await asked;
+      const still = owner !== 0 && (await portHolder(port)) === owner;
       if (taken) return;
       if (still) {
         channel.postMessage({ type: 'probe', requestId } satisfies PreviewPortFrame);
-      } else if (held !== 0) {
+      } else if (owner !== 0) {
         clearTimeout(timer);
         timer = setTimeout(reset, LAST_FRAMES_MS);
       } else {
@@ -954,7 +956,11 @@ export function dispatchCrossRealmLoopback(
           armIdle();
           return;
         case 'unseen':
-          reset();
+          // The owner it asked, by the table: it has the port a moment before it hears its clients.
+          if (hasPortTable() && portOwner(port) === owner) {
+            requestId = nextRequestId(); // It may say `unseen` to more probes of the first.
+            channel.postMessage({ ...request, requestId } satisfies PreviewPortFrame);
+          } else reset();
           return;
         case 'reply':
           settleWith(bufferedResponse(frame));
@@ -1021,7 +1027,7 @@ export function dispatchCrossRealmLoopback(
     };
 
     channel.addEventListener('message', onMessage as unknown as EventListener);
-    const frame: PreviewPortFrame = {
+    const request: PreviewPortFrame & { type: 'request' } = {
       type: 'request',
       v: PREVIEW_PORT_FRAME_VERSION,
       requestId,
@@ -1034,13 +1040,13 @@ export function dispatchCrossRealmLoopback(
     };
     ask();
     const asked = Promise.all([portHolder(port), holdRealm()]).then(([held]) => {
-      if (left) return held;
-      if (held !== 0 || !hasPortTable()) channel.postMessage(frame);
+      owner = held;
+      if (left) return;
+      if (held !== 0 || !hasPortTable()) channel.postMessage(request);
       else {
         settleWith(null); // The table knows every server.
         leave();
       }
-      return held;
     });
     asked.catch(fail);
     if (opts.signal?.aborted) giveUp();

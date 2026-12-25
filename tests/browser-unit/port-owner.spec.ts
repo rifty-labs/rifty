@@ -26,6 +26,7 @@ const freePorts = async () => {
 // ADR-0671.
 for (const [file, title] of [
   ['port-owner.mjs', 'who listens on a port, and when it is free again: as in Node'],
+  ['port-start.mjs', 'clients of a server that starts or is killed: as in Node'],
   [
     'port-thread.mjs',
     'a server in a thread answers its main thread and another process: as in Node',
@@ -101,10 +102,10 @@ test('the port of a project’s server entry answers while the entry runs: as in
     const run = fixture.currentProject().run();
     let out = '';
     await new Promise<void>((resolve) => {
-      setTimeout(resolve, 60_000); // Then the row shows how far it came.
       void run.exited.then(resolve, resolve);
       run.terminal.attach((chunk: string) => {
         out += chunk;
+        console.log(chunk);
         if (out.includes('done')) resolve();
       });
     });
