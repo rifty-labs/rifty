@@ -1,5 +1,5 @@
 import { registerBuiltins } from '@riftydev/io';
-import { installHttpRegistry } from '@riftydev/net';
+import { installHttpRegistry, portsHoldLoop } from '@riftydev/net';
 import { netBuiltins } from '@riftydev/net/internal/builtins';
 import {
   installNoCoiChildWorker,
@@ -16,6 +16,7 @@ import { zlibBuiltins } from '@riftydev/runtime-js/internal/builtins/zlib';
 import { nodeFetch } from '@riftydev/runtime-js/internal/worker-realm';
 import { NPM_INSTALL, NPM_MOUNT, isNpmEntry } from '../glue/npm-entry.ts';
 import { installProjectShell, originalNpm } from './no-coi-project-shell.ts';
+import { serveProgramPorts } from './no-coi-served-ports.ts';
 import type { PreparedTwins } from './no-coi-twin-rules.ts';
 
 /** A call, not module code: the owner's realm loads this module too, only to have it cached. */
@@ -31,9 +32,11 @@ export function startNoCoiChild(): void {
     netBuiltins,
   ]);
   installProjectShell();
+  serveProgramPorts();
   installNoCoiChildWorker(
     installHttpRegistry,
     nodeFetch,
+    portsHoldLoop,
     async (call, cwd, entry) => {
       const { invocationTwins } = await import('./no-coi-twin-rules.ts');
       return invocationTwins((name, version) => {

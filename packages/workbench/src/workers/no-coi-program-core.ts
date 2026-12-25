@@ -69,6 +69,7 @@ export function install(list: NoCoiOwnerProgramList) {
   // Node's fetch is in since the globals (`installRuntimeGlobals`); the streaming-Wasm ceiling now.
   installWebAssemblyStreamingCeilings(globalThis.WebAssembly);
   installHostAsyncKeepalive();
+  list.net?.serveProgramPorts();
   return { runtime, vmEngine, runBin, runScriptChild, net: list.net };
 }
 
@@ -87,12 +88,14 @@ function processExitCode(error: unknown): number | null {
 /** One bin in place in the reused realm; what the realm keeps after it goes to `settled`. */
 async function runBin(
   input: Extract<ToolchainRequest, { op: 'run-bin' }>['input'],
+  net: NoCoiNet | undefined,
   twinSubstitution: TwinSubstitution | undefined,
   cancelTwins: () => Promise<void> | undefined,
   settled: (restored: { readonly identityLost: boolean; readonly retire: boolean }) => void,
 ): Promise<number> {
   const restoreIdentity = captureNodeProcessIdentity(riftyProcess);
   let invocation: ReturnType<typeof openNoCoiInvocationScope> | undefined;
+  const own = net?.openProgramNet();
   let exitCode = 0;
   try {
     // A failed bin can leave slots locked. Keep those values until a bin can flush.
@@ -113,7 +116,7 @@ async function runBin(
       bin: true,
       twinSubstitution,
     });
-    await awaitDrain({ capMs: 600_000 });
+    await awaitDrain({ capMs: 600_000, hasRef: own?.holdLoop });
     // Natural exit (ADR-0445 rule 6): `'exit'` once, the jobs its listeners queued, then
     // `exitCode ?? 0`; it rejects with its signal.
     await exitNodeProcessAfterJobs(riftyProcess);
@@ -133,7 +136,9 @@ async function runBin(
       invocation?.end();
       await cancelTwins();
     } finally {
-      settled(restoreIdentity());
+      const restored = restoreIdentity();
+      const open = own?.end() === true;
+      settled({ ...restored, retire: restored.retire || open });
     }
   }
   return exitCode;

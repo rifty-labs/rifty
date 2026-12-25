@@ -31,7 +31,6 @@ import { registerNetBuiltins } from '../../../packages/net/src/register-builtins
 import { readNodeEntryBootstrap } from '../../../packages/runtime-js/src/builtins/node-entry-runtime-config.ts';
 import { configureNodeEntryWorker } from '../../../packages/runtime-js/src/builtins/node-entry-url.ts';
 import { runNodeEntry } from '../../../packages/runtime-js/src/builtins/node-entry.ts';
-import { exitNodeProcessNaturally } from '../../../packages/runtime-js/src/builtins/process-lifecycle-events.ts';
 import { installTimerGlobals } from '../../../packages/runtime-js/src/builtins/timers.ts';
 import {
   SyncRpcFsSync,
@@ -39,6 +38,7 @@ import {
   installConsole,
   installRuntimeJsFsHandlers,
 } from '../../../packages/runtime-js/src/index.ts';
+import { exitNodeProcessAfterJobs } from '../../../packages/runtime-js/src/internal/event-loop-keepalive.ts';
 import { installNodeRuntime } from '../../../packages/runtime-js/src/ipc/install-process.ts';
 import { createTwinSubstitutionHook } from '../../../packages/runtime-js/src/module-loader/index.ts';
 import { setSyncMirror } from '../../../packages/vfs/src/internal/index.ts';
@@ -146,7 +146,7 @@ hostPort.once('message', async (msg: WorkerInitMessage) => {
       if (thread) await entry;
       else {
         await drainProgramEntry(entry, { capMs: 30000 });
-        exitNodeProcessNaturally(globalThis.process);
+        await exitNodeProcessAfterJobs(globalThis.process);
       }
     },
     writeStderr(bytes) {

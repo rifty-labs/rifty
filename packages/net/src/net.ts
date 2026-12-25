@@ -56,6 +56,7 @@ import {
   addrInUseError,
   allocateEphemeralPort,
   bridgeHold,
+  holdLoop,
   isPortBound,
   portRegistrationOwner,
   registerPort,
@@ -260,7 +261,9 @@ function bind(server: Server, requested: number): void {
   // In Node the earlier `listen` has bound: its outcome comes first, and whoever waits for the port
   // hears it before an unheard refusal ends the process.
   if (isPortClaimed(requested)) {
+    const release = holdLoop();
     void claimWon(requested)
+      .finally(release)
       .then(refuse)
       .catch((err) =>
         loopTask(() => {
@@ -286,7 +289,13 @@ function bind(server: Server, requested: number): void {
   const serve = bindFrame((request: Request) => server[serveRequest](request));
   const open = (): void => {
     handle.bound = true;
-    registerPort(handle.port, serve, portRegistrationOwner(server), () => !server._unref);
+    registerPort(
+      handle.port,
+      serve,
+      portRegistrationOwner(server),
+      () => !server._unref,
+      () => server[portChanged]?.(false),
+    );
     server[portChanged]?.(true);
   };
   if (requested === 0 || shared) {
@@ -308,7 +317,7 @@ function bind(server: Server, requested: number): void {
     }
   };
   // Out of the promise: what a listener throws is the program's `uncaughtException`.
-  void claimPort(requested).then((won) => deferTick(() => claimed(won)));
+  void claimPort(requested, { handler: serve }).then((won) => deferTick(() => claimed(won)));
 }
 
 /** `'connection'`, then `next`: also after a listener that threw, which is uncaught first. */
@@ -487,7 +496,6 @@ function defineServer(): ServerConstructor {
     if (handle?.bound) {
       releasePort(handle.port); // stop answering cross-realm claims (ADR-0186 D4)
       unregisterPort(handle.port);
-      this[portChanged]?.(false);
     }
     // Node tells it as the last open connection closes, never in the closer's store: here in none.
     const frame = this._connections > 0 ? null : asyncContext.c;

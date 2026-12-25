@@ -84,7 +84,7 @@ function processExitCode(error: unknown): number | null {
 
 /**
  * ADR-0445: the drain settled with the process's terminal, Node's status. Its
- * timers die with it; any other live handle (port, pending import/fetch)
+ * timers and children die with it; any other live handle (port, pending import/fetch)
  * outlives it in this reused realm, so the realm is replaced instead.
  */
 function terminalExitCode(
@@ -95,6 +95,7 @@ function terminalExitCode(
   const exitCode = processExitCode(settlement);
   if (exitCode === null || declaredGapCause(settlement) !== null) return null;
   invocation.clearTimers();
+  invocation.killChildren();
   if (activeRefs() > 0 || portOpen()) return null;
   takeUnhandledRejection();
   return exitCode;
