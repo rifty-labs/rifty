@@ -39,9 +39,9 @@ const c: ParityCase = {
       }
     }
     setEnv({ TERM: 'xterm-256color' });
-    // \`%o\` and the default depth (2): plain-layout gaps (\`util-format-other-directives\`,
-    // \`util-surface-completions\`), so values stay within what rifty lays out as Node.
     console.log('%s %d %i %j %O %%', 'a', 2, 3, { j: 1 }, { o: 5 }, [6]);
+    console.log('%o %o', { a: { b: [1] } }, function f() {}, Array.from({ length: 30 }, (_, i) => i));
+    console.log({ a: { b: { c: { d: 1 } } }, m: new Map([['k', 'v'.repeat(40)]]), s: 'w'.repeat(40) });
     console.log();
     console.dir({ a: { b: [1] }, n: 1 });
     console.dir({ a: { b: 1 }, n: 1 }, { depth: 0 });

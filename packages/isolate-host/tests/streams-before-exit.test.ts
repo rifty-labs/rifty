@@ -26,8 +26,6 @@ const node = (args: readonly string[]) => ({
     }),
 });
 const RIFTY_TICKS = fileURLToPath(new URL('./fixtures/rifty-ticks.cjs', import.meta.url));
-/** Not the core: rifty's inspect shows no symbol key (`runtime-js/inspect-default-format-gaps`). */
-const INSPECT = 'shape/inspected';
 
 it(
   'streams before exit behave as in live Node (2629 programs, 118 by tick order)',
@@ -41,12 +39,8 @@ it(
     const ids = Object.keys(oracle).sort();
     expect(Object.keys(here).sort()).toEqual(ids);
     expect(ids).toHaveLength(2629);
-    const differ = ids.filter((id) => here[id] !== oracle[id] && id !== INSPECT);
+    const differ = ids.filter((id) => here[id] !== oracle[id]);
     expect(Object.fromEntries(differ.map((id) => [id, here[id]]))).toEqual(ticks);
     expect(Object.fromEntries(differ.map((id) => [id, ticking[id]]))).toEqual(ticks);
-    expect(here[INSPECT]).toBe(
-      'ReadableState { highWaterMark: 65536, buffer: [], bufferIndex: 0, length: 0, pipes: [], awaitDrainWriters: null }',
-    );
-    expect(oracle[INSPECT]).toContain('Symbol(kState)');
   },
 );

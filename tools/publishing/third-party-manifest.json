@@ -131,16 +131,25 @@
       "changes": "lib/{_http_outgoing,_http_incoming}.js whole, the statements read of lib/{_http_server,_http_common}.js and lib/internal/{http,util}.js, wrapped as modules over rifty bindings and printed by esbuild with keepNames (not minified), tools/publishing/generate-node-http.mjs",
       "sourcesKey": "node"
     },
-    "packages/runtime-js/src/builtins/readline/generated": {
-      "files": ["node-readline.js", "string-width.js", "node.LICENSE"],
+    "packages/io/src/repl/generated": {
+      "files": ["node-inspect.js", "string-width.js", "node.LICENSE"],
       "name": "node",
       "version": "v24.16.0",
       "license": "MIT AND Unicode-3.0",
       "licenseFiles": [
-        "packages/runtime-js/src/builtins/readline/generated/node.LICENSE",
+        "packages/io/src/repl/generated/node.LICENSE",
         "tools/publishing/third-party-licenses/icu@78.3.LICENSE"
       ],
-      "changes": "lib/readline.js, lib/readline/promises.js and lib/internal/{readline/*,repl/history}.js whole, the statements read of lib/internal/{util,util/inspect}.js, wrapped as modules over rifty bindings and printed by esbuild with keepNames (not minified); string-width.js is ICU 78.3's per-code-point width (Unicode data) read from Node's own icu binding, tools/publishing/generate-node-readline.mjs",
+      "changes": "lib/internal/util/inspect.js but five declarations rifty replaces, the statements read of lib/internal/util.js, wrapped as modules over rifty bindings and printed by esbuild with keepNames (not minified); string-width.js is ICU 78.3's per-code-point width (Unicode data) read from Node's own icu binding, tools/publishing/generate-node-inspect.mjs",
+      "sourcesKey": "node"
+    },
+    "packages/runtime-js/src/builtins/readline/generated": {
+      "files": ["node-readline.js", "node.LICENSE"],
+      "name": "node",
+      "version": "v24.16.0",
+      "license": "MIT",
+      "licenseFiles": ["packages/runtime-js/src/builtins/readline/generated/node.LICENSE"],
+      "changes": "lib/readline.js, lib/readline/promises.js and lib/internal/{readline/*,repl/history}.js whole, the statements read of lib/internal/util.js, wrapped as modules over rifty bindings and printed by esbuild with keepNames (not minified), tools/publishing/generate-node-readline.mjs",
       "sourcesKey": "node"
     },
     "packages/runtime-js/src/builtins/deep-equal/generated": {
@@ -289,12 +298,14 @@
     "packages/runtime-js/src/builtins/v8-serdes/generated/node-serdes.d.ts",
     "packages/runtime-js/src/builtins/v8-serdes/generated/sources.json",
     "packages/runtime-js/src/builtins/readline/generated/node-readline.d.ts",
-    "packages/runtime-js/src/builtins/readline/generated/string-width.d.ts",
     "packages/runtime-js/src/builtins/readline/generated/sources.json",
     "packages/io/src/internals/generated/node-errors.d.ts",
     "packages/io/src/internals/generated/sources.json",
     "packages/io/src/events/generated/node-events.d.ts",
     "packages/io/src/events/generated/sources.json",
+    "packages/io/src/repl/generated/node-inspect.d.ts",
+    "packages/io/src/repl/generated/sources.json",
+    "packages/io/src/repl/generated/string-width.d.ts",
     "packages/io/src/primordials/generated/primordials.d.ts",
     "packages/io/src/generated/node-builtin-exports.ts",
     "packages/runtime-js/src/builtins/deep-equal/generated/node-comparisons.d.ts",

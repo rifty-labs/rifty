@@ -2,9 +2,9 @@
 // Node v24.16.0 lib/readline.js, lib/readline/promises.js, lib/internal/{readline/*,repl/history}.js whole; lib/internal/{util,util/inspect}.js statements read; sources sha256 471a2098308a87990e44b509f6ccfc3f834f0a6118b001ff7cec0a15f0c08f43; esbuild 0.28.0 keepNames. MIT, node.LICENSE.
 var __defProp = Object.defineProperty;
 var __name = (target, value) => __defProp(target, "name", { __proto__: null, value, configurable: true });
-const PRIMORDIALS = ["ArrayFrom", "ArrayPrototypeFilter", "ArrayPrototypeIndexOf", "ArrayPrototypeJoin", "ArrayPrototypeMap", "ArrayPrototypePop", "ArrayPrototypePush", "ArrayPrototypeReverse", "ArrayPrototypeShift", "ArrayPrototypeSplice", "ArrayPrototypeToSorted", "ArrayPrototypeUnshift", "Boolean", "DateNow", "FunctionPrototypeBind", "FunctionPrototypeCall", "MathCeil", "MathFloor", "MathMax", "MathMaxApply", "NumberIsFinite", "NumberIsNaN", "ObjectDefineProperties", "ObjectDefineProperty", "ObjectFreeze", "ObjectGetOwnPropertyDescriptor", "ObjectGetOwnPropertyDescriptors", "ObjectGetPrototypeOf", "ObjectSetPrototypeOf", "ObjectValues", "Promise", "PromiseReject", "ReflectApply", "RegExp", "RegExpPrototypeExec", "RegExpPrototypeSymbolReplace", "RegExpPrototypeSymbolSplit", "SafeStringIterator", "StringFromCharCode", "StringPrototypeCharCodeAt", "StringPrototypeCodePointAt", "StringPrototypeEndsWith", "StringPrototypeIncludes", "StringPrototypeIndexOf", "StringPrototypeNormalize", "StringPrototypeRepeat", "StringPrototypeReplaceAll", "StringPrototypeSlice", "StringPrototypeSplit", "StringPrototypeStartsWith", "StringPrototypeToLowerCase", "StringPrototypeTrim", "Symbol", "SymbolAsyncIterator", "SymbolDispose", "SymbolFor", "SymbolPrototypeGetDescription"];
-const BINDINGS = ["events", "fs", "internal/assert", "internal/errors", "internal/events/abort_listener", "internal/events/symbols", "internal/process/permission", "internal/streams/utils", "internal/util/debuglog", "internal/validators", "os", "path", "string_decoder", "timers", "util"];
-const INTERNAL_BINDINGS = ["config", "icu", "types"];
+const PRIMORDIALS = ["ArrayFrom", "ArrayPrototypeFilter", "ArrayPrototypeIndexOf", "ArrayPrototypeJoin", "ArrayPrototypeMap", "ArrayPrototypePop", "ArrayPrototypePush", "ArrayPrototypeReverse", "ArrayPrototypeShift", "ArrayPrototypeSplice", "ArrayPrototypeToSorted", "ArrayPrototypeUnshift", "Boolean", "DateNow", "FunctionPrototypeBind", "FunctionPrototypeCall", "MathCeil", "MathFloor", "MathMax", "MathMaxApply", "NumberIsFinite", "NumberIsNaN", "ObjectDefineProperties", "ObjectDefineProperty", "ObjectFreeze", "ObjectGetOwnPropertyDescriptor", "ObjectGetOwnPropertyDescriptors", "ObjectGetPrototypeOf", "ObjectSetPrototypeOf", "ObjectValues", "Promise", "PromiseReject", "ReflectApply", "RegExpPrototypeExec", "RegExpPrototypeSymbolSplit", "SafeStringIterator", "StringFromCharCode", "StringPrototypeCharCodeAt", "StringPrototypeCodePointAt", "StringPrototypeEndsWith", "StringPrototypeIncludes", "StringPrototypeRepeat", "StringPrototypeReplaceAll", "StringPrototypeSlice", "StringPrototypeSplit", "StringPrototypeStartsWith", "StringPrototypeToLowerCase", "StringPrototypeTrim", "Symbol", "SymbolAsyncIterator", "SymbolDispose", "SymbolFor", "SymbolPrototypeGetDescription"];
+const BINDINGS = ["events", "fs", "internal/assert", "internal/errors", "internal/events/abort_listener", "internal/events/symbols", "internal/process/permission", "internal/streams/utils", "internal/util/debuglog", "internal/util/inspect", "internal/validators", "os", "path", "string_decoder", "timers"];
+const INTERNAL_BINDINGS = ["types"];
 function createNodeReadline(setPrimordials, setInternalBinding, bind, setProcess) {
   for (let i = 0; i < PRIMORDIALS.length; i++)
     if (setPrimordials[PRIMORDIALS[i]] === void 0) throw new TypeError("node-readline: no primordial " + PRIMORDIALS[i]);
@@ -2546,102 +2546,6 @@ ${kMultilinePrompt.description}`
       __name(assignFunctionName, "assignFunctionName");
       module.exports = { assignFunctionName, kEmptyObject, promisify };
     }, "internal/util"),
-    "internal/util/inspect": /* @__PURE__ */ __name(function(exports, require2, module, process, internalBinding, primordials) {
-      "use strict";
-      const {
-        RegExp,
-        RegExpPrototypeSymbolReplace,
-        SafeStringIterator,
-        StringPrototypeCodePointAt,
-        StringPrototypeIndexOf,
-        StringPrototypeNormalize,
-        StringPrototypeSlice
-      } = primordials;
-      const { inspect, format } = require2("util");
-      const {
-        validateObject,
-        validateString,
-        kValidateObjectAllowArray
-      } = require2("internal/validators");
-      const ansi = new RegExp(
-        "[\\u001B\\u009B][[\\]()#;?]*(?:(?:(?:(?:;[-a-zA-Z\\d\\/\\#&.:=?%@~_]+)*|[a-zA-Z\\d]+(?:;[-a-zA-Z\\d\\/\\#&.:=?%@~_]*)*)?(?:\\u0007|\\u001B\\u005C|\\u009C))|(?:(?:\\d{1,4}(?:;\\d{0,4})*)?[\\dA-PR-TZcf-nq-uy=><~]))",
-        "g"
-      );
-      let getStringWidth;
-      function isZeroWidthCodePoint(code) {
-        return code <= 31 || // C0 control codes
-        code >= 127 && code <= 159 || // C1 control codes
-        code >= 768 && code <= 879 || // Combining Diacritical Marks
-        code >= 8203 && code <= 8207 || // Modifying Invisible Characters
-        // Combining Diacritical Marks for Symbols
-        code >= 8400 && code <= 8447 || code >= 65024 && code <= 65039 || // Variation Selectors
-        code >= 65056 && code <= 65071 || // Combining Half Marks
-        code >= 917760 && code <= 917999;
-      }
-      __name(isZeroWidthCodePoint, "isZeroWidthCodePoint");
-      if (internalBinding("config").hasIntl) {
-        const icu = internalBinding("icu");
-        getStringWidth = /* @__PURE__ */ __name(function getStringWidth2(str, removeControlChars = true) {
-          let width = 0;
-          if (removeControlChars) {
-            str = stripVTControlCharacters(str);
-          }
-          for (let i = 0; i < str.length; i++) {
-            const code = str.charCodeAt(i);
-            if (code >= 127) {
-              width += icu.getStringWidth(StringPrototypeNormalize(StringPrototypeSlice(str, i), "NFC"));
-              break;
-            }
-            width += code >= 32 ? 1 : 0;
-          }
-          return width;
-        }, "getStringWidth");
-      } else {
-        getStringWidth = /* @__PURE__ */ __name(function getStringWidth2(str, removeControlChars = true) {
-          let width = 0;
-          if (removeControlChars)
-            str = stripVTControlCharacters(str);
-          str = StringPrototypeNormalize(str, "NFC");
-          for (const char of new SafeStringIterator(str)) {
-            const code = StringPrototypeCodePointAt(char, 0);
-            if (isFullWidthCodePoint(code)) {
-              width += 2;
-            } else if (!isZeroWidthCodePoint(code)) {
-              width++;
-            }
-          }
-          return width;
-        }, "getStringWidth");
-        const isFullWidthCodePoint = /* @__PURE__ */ __name((code) => {
-          return code >= 4352 && (code <= 4447 || // Hangul Jamo
-          code === 9001 || // LEFT-POINTING ANGLE BRACKET
-          code === 9002 || // RIGHT-POINTING ANGLE BRACKET
-          // CJK Radicals Supplement .. Enclosed CJK Letters and Months
-          code >= 11904 && code <= 12871 && code !== 12351 || // Enclosed CJK Letters and Months .. CJK Unified Ideographs Extension A
-          code >= 12880 && code <= 19903 || // CJK Unified Ideographs .. Yi Radicals
-          code >= 19968 && code <= 42182 || // Hangul Jamo Extended-A
-          code >= 43360 && code <= 43388 || // Hangul Syllables
-          code >= 44032 && code <= 55203 || // CJK Compatibility Ideographs
-          code >= 63744 && code <= 64255 || // Vertical Forms
-          code >= 65040 && code <= 65049 || // CJK Compatibility Forms .. Small Form Variants
-          code >= 65072 && code <= 65131 || // Halfwidth and Fullwidth Forms
-          code >= 65281 && code <= 65376 || code >= 65504 && code <= 65510 || // Kana Supplement
-          code >= 110592 && code <= 110593 || // Enclosed Ideographic Supplement
-          code >= 127488 && code <= 127569 || // Miscellaneous Symbols and Pictographs 0x1f300 - 0x1f5ff
-          // Emoticons 0x1f600 - 0x1f64f
-          code >= 127744 && code <= 128591 || // CJK Unified Ideographs Extension B .. Tertiary Ideographic Plane
-          code >= 131072 && code <= 262141);
-        }, "isFullWidthCodePoint");
-      }
-      function stripVTControlCharacters(str) {
-        validateString(str, "str");
-        if (StringPrototypeIndexOf(str, "\x1B") === -1 && StringPrototypeIndexOf(str, "\x9B") === -1)
-          return str;
-        return RegExpPrototypeSymbolReplace(ansi, str, "");
-      }
-      __name(stripVTControlCharacters, "stripVTControlCharacters");
-      module.exports = { getStringWidth, inspect, stripVTControlCharacters };
-    }, "internal/util/inspect"),
     "readline": /* @__PURE__ */ __name(function(exports, require2, module, process, internalBinding, primordials) {
       "use strict";
       const {

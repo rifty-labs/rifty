@@ -5,14 +5,18 @@ export interface ProxyIdentity {
   record(value: object, isProxy: boolean): void;
   /** A guest Proxy's target (`null` once revoked: V8 reads `[[ProxyTarget]]`); else `undefined`. */
   targetOf(value: unknown): object | null | undefined;
+  /** Its `[target, handler]`, by the same rule. */
+  detailsOf(value: unknown): readonly [target: object, handler: object] | null | undefined;
   wrap<T extends object>(target: T, handler: ProxyHandler<T>): T;
 }
 
 /** Self-contained: the same bootstrap also runs inside a fresh QuickJS realm. */
 export function createProxyIdentity(): ProxyIdentity {
   const kinds = new WeakMap<object, boolean>();
-  // Weakly: a revoked Proxy kept alive must not keep its target (V8 drops `[[ProxyTarget]]`).
-  const targets = new WeakMap<object, WeakRef<object>>();
+  // `[target, handler]`: a live Proxy holds both. Weakly where it can be revoked: kept alive then, it
+  // must keep neither (V8 drops both).
+  const details = new WeakMap<object, readonly [object, object]>();
+  const revocables = new WeakMap<object, readonly [WeakRef<object>, WeakRef<object>]>();
   const WeakRefCtor = WeakRef;
   const deref = WeakRef.prototype.deref;
   const isArray = Array.isArray;
@@ -31,7 +35,8 @@ export function createProxyIdentity(): ProxyIdentity {
     apply(original, self, args) {
       const pair = apply(original, self, args) as { proxy: object; revoke: () => void };
       record(pair.proxy, true);
-      apply(set, targets, [pair.proxy, new WeakRefCtor(args[0] as object)]);
+      const refs = [new WeakRefCtor(args[0] as object), new WeakRefCtor(args[1] as object)];
+      apply(set, revocables, [pair.proxy, refs]);
       return pair;
     },
   });
@@ -44,10 +49,25 @@ export function createProxyIdentity(): ProxyIdentity {
     construct(original, args, newTarget) {
       const proxy = construct(original, args, newTarget) as object;
       record(proxy, true);
-      apply(set, targets, [proxy, new WeakRefCtor(args[0] as object)]);
+      apply(set, details, [proxy, [args[0], args[1]]]);
       return proxy;
     },
   });
+  const detailsOf = (value: unknown): readonly [object, object] | null | undefined => {
+    const live = apply(get, details, [value]) as readonly [object, object] | undefined;
+    if (live !== undefined) return live;
+    const refs = apply(get, revocables, [value]) as
+      | readonly [WeakRef<object>, WeakRef<object>]
+      | undefined;
+    if (refs === undefined) return undefined;
+    // `IsArray` throws on a revoked Proxy and runs no trap on a live one.
+    try {
+      isArray(value);
+    } catch {
+      return null;
+    }
+    return [apply(deref, refs[0], []) as object, apply(deref, refs[1], []) as object];
+  };
   return freeze({
     Proxy: globalThis.Proxy,
     isProxy(value: unknown): boolean {
@@ -58,16 +78,11 @@ export function createProxyIdentity(): ProxyIdentity {
     },
     record,
     targetOf(value: unknown): object | null | undefined {
-      const ref = apply(get, targets, [value]) as WeakRef<object> | undefined;
-      if (ref === undefined) return undefined;
-      // `IsArray` throws on a revoked Proxy and runs no trap on a live one.
-      try {
-        isArray(value);
-      } catch {
-        return null;
-      }
-      return apply(deref, ref, []) as object;
+      const found = detailsOf(value);
+      if (!found) return found;
+      return found[0];
     },
+    detailsOf,
     wrap<T extends object>(target: T, handler: ProxyHandler<T>): T {
       return new Original(target, handler);
     },

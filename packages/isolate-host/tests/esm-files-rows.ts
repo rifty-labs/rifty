@@ -338,15 +338,6 @@ console.log(Object.keys(ns).join(), ns[Symbol.toStringTag]);
     files: { 'main.cjs': `console.log(require('./m.mjs'));`, 'm.mjs': 'export default 1;' },
     entry: 'main.cjs',
     compare: 'all',
-    pin: {
-      owner: DIVERGENCE_OWNER,
-      node: {
-        stdout: '[Module: null prototype] { __esModule: true, default: 1 }\n',
-        stderr: '',
-        exitCode: 0,
-      },
-      guest: { stdout: '{ __esModule: true, default: [Getter] }\n', stderr: '', exitCode: 0 },
-    },
   },
   {
     name: 'require(esm) of a graph with top-level await: ERR_REQUIRE_ASYNC_MODULE',

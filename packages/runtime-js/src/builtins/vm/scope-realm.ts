@@ -4,6 +4,7 @@
  * the engine makes its instances (`[]`, errors, promises, `Map.groupBy`) for the realm alone.
  */
 
+import { noteBuiltInPrototype } from '@riftydev/io/internal';
 import { installedProxyIdentity } from '../../internal/proxy-identity.ts';
 import { maskSource, unmaskSource, wrapFunction } from '../host-async-hold.ts';
 import { realmGlobals, realmMembers } from './realm-snapshot.ts';
@@ -140,6 +141,7 @@ function contextDate(): object {
     ...dateStatics,
     prototype: { ...dateStatics.prototype, value: prototype },
   });
+  noteBuiltInPrototype(prototype, 'Date');
   maskSource(own, HostDate);
   return own;
 }

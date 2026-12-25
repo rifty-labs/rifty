@@ -1,3 +1,4 @@
+import { markModuleNamespace } from '@riftydev/io/internal';
 import { ModuleLoadError } from './errors.ts';
 import {
   type AsyncGraph,
@@ -246,7 +247,7 @@ export function requireResult(job: EsmJob): unknown {
     Object.prototype.hasOwnProperty.call(namespace, 'default') &&
     !Object.prototype.hasOwnProperty.call(namespace, '__esModule')
   ) {
-    const facade = Object.create(null) as Record<string, unknown>;
+    const facade = markModuleNamespace(Object.create(null)) as Record<string, unknown>;
     for (const key of [...Object.keys(namespace), '__esModule'].sort()) {
       if (key === '__esModule') {
         Object.defineProperty(facade, key, { enumerable: true, value: true });
@@ -268,7 +269,7 @@ export function requireResult(job: EsmJob): unknown {
 
 /** Mutate the live namespace in place from the record's export slots. */
 export function rebuildExports(record: ModuleRecord): void {
-  const namespace = record.exports ?? Object.create(null);
+  const namespace = markModuleNamespace(record.exports ?? Object.create(null));
   for (const key of Object.keys(namespace)) delete namespace[key];
   for (const key of Object.keys(record.slots).sort()) {
     Object.defineProperty(namespace, key, {

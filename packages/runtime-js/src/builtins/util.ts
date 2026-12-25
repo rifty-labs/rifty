@@ -1,6 +1,6 @@
 /**
- * Node-compatible `node:util` (subset). `inspect` is backed by our REPL
- * inspector; `format` shims the printf-style %s/%d/%j specifiers.
+ * Node-compatible `node:util` (subset). `inspect` and `format*` are Node's own
+ * (`io/src/repl/inspect.ts`).
  */
 import { admitTick } from '@riftydev/io';
 import {
@@ -9,7 +9,7 @@ import {
   debuglog,
   format,
   formatWithOptions,
-  utilInvalidArgType as invalidArgType,
+  stripVTControlCharacters,
 } from '@riftydev/io/internal';
 import { invalidArgTypeMessage } from '../internal/node-received.ts';
 import { type NodeStartupOptions, nodeStartupOptions } from '../internal/node-startup-options.ts';
@@ -40,8 +40,11 @@ function activeProcess(): NodeProcess {
 
 bindDebugProcess(activeProcess);
 export { parseEnv };
-export { debug, debuglog, format, formatWithOptions };
+export { debug, debuglog, format, formatWithOptions, stripVTControlCharacters };
 export type { DebugLogFunction } from '@riftydev/io/internal';
+
+const invalidArgType = (name: string, expected: string | string[], value: unknown): TypeError =>
+  withCode(new TypeError(invalidArgTypeMessage(name, expected, value)), 'ERR_INVALID_ARG_TYPE');
 
 const STYLE_CODES = {
   none: null,
@@ -223,17 +226,6 @@ export function styleText(format: unknown, text: unknown, options?: StyleTextOpt
   return wrapStyles(styles, text);
 }
 
-const VT_CONTROL_PATTERN = [
-  String.raw`(?:\x1B\][^\x07]*(?:\x07|\x1B\\)|`,
-  String.raw`\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~]))`,
-].join('');
-const VT_CONTROL_RE = new RegExp(VT_CONTROL_PATTERN, 'g');
-
-export function stripVTControlCharacters(str: unknown): string {
-  if (typeof str !== 'string') throw invalidArgType('str', 'string', str);
-  return str.replace(VT_CONTROL_RE, '');
-}
-
 /** Node v24.16.0's: `skipPrototype` compares no prototypes; a throwing getter propagates. */
 export function isDeepStrictEqual(val1: unknown, val2: unknown, skipPrototype?: unknown): boolean {
   return nodeIsDeepStrictEqual(val1, val2, skipPrototype);
@@ -292,16 +284,13 @@ function falsyRejection(reason: unknown): Error {
   return Object.assign(error, { code: 'ERR_FALSY_VALUE_REJECTION', reason });
 }
 
-const notFunction = (name: string, value: unknown): TypeError =>
-  withCode(new TypeError(invalidArgTypeMessage(name, 'function', value)), 'ERR_INVALID_ARG_TYPE');
-
 export function callbackify<T extends (...a: unknown[]) => Promise<unknown>>(
   fn: T,
 ): (...args: unknown[]) => void {
-  if (typeof fn !== 'function') throw notFunction('original', fn);
+  if (typeof fn !== 'function') throw invalidArgType('original', 'function', fn);
   return (...args: unknown[]) => {
     const cb = args.pop() as (err: unknown, value?: unknown) => void;
-    if (typeof cb !== 'function') throw notFunction('last argument', cb);
+    if (typeof cb !== 'function') throw invalidArgType('last argument', 'function', cb);
     // Node calls back on a tick.
     fn(...args).then(
       (v) => admitTick(() => runNodeCallback(cb, null, v)),

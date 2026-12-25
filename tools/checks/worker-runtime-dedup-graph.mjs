@@ -69,6 +69,13 @@ export const SHARED_RUNTIME_MODULES = Object.freeze([
     markers: ['All expected entries have to be of type string'],
   },
   {
+    id: 'io/node-inspect',
+    source: 'packages/io/src/repl/generated/node-inspect.js',
+    kind: 'singleton',
+    why: 'util.inspect: defaultOptions, colors and styles a program sets',
+    markers: ['prematurely. Maximum call stack size exceeded.]'],
+  },
+  {
     id: 'io/primordials',
     source: 'packages/io/src/primordials/generated/primordials.js',
     kind: 'singleton',

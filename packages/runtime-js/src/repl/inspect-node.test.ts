@@ -1,16 +1,20 @@
 /**
- * Public inspect held still (PR #482 review round 4): `node:events` is Node's file with its own
- * emitter namer, so `util.inspect`/`console.log` print what main `4f5ef7884` printed. Each value at
- * depths -1, 0 (inside an object) and 3, plus the round's programs; `inspect-rows.json` was written by
- * main's `inspect.ts`. A change of inspect rewrites it (`INSPECT_ROWS_WRITE=1`) in its own PR.
+ * rifty's inspect is Node v24.16.0's `lib/internal/util/inspect.js` over JS bindings (ADR-0663): each
+ * value prints what this Node's own `util.inspect` prints, except the rows declared below (compat
+ * process.md `util.inspect`): what only V8 knows.
  */
-import { readFileSync, writeFileSync } from 'node:fs';
-import { Buffer, EventEmitter } from '@riftydev/io';
-import { format } from '@riftydev/io/internal';
-import { describe, expect, it } from 'vitest';
-import { inspect } from './inspect.ts';
+import nodeUtil from 'node:util';
+import { Buffer as RiftyBuffer } from '@riftydev/io';
+import {
+  type InspectOptions,
+  followPromise,
+  formatNodeEvalPrintValue,
+  inspect,
+  proxyIdentity,
+} from '@riftydev/io/internal';
+import { beforeAll, describe, expect, it } from 'vitest';
 
-const PINS = new URL('./inspect-rows.json', import.meta.url);
+beforeAll(() => void proxyIdentity());
 
 const keyed = <T extends object>(value: T): T => Object.assign(value, { k: 1 });
 const throwing = (target: object, trap: string): object =>
@@ -43,7 +47,7 @@ class NumberName {
 const nullProto = () => Object.create(null) as object;
 
 /** Value makers by label. */
-const VALUES: Readonly<Record<string, () => unknown>> = {
+const VALUES: Readonly<Record<string, (buffer: typeof Buffer) => unknown>> = {
   undefined: () => undefined,
   null: () => null,
   number: () => 1.5,
@@ -58,8 +62,6 @@ const VALUES: Readonly<Record<string, () => unknown>> = {
   'class static get name': () => StaticName,
   'class static name 5': () => NumberName,
   'function accessor name': () => Object.defineProperty(() => {}, 'name', { get: () => 'dyn' }),
-  promise: () => Promise.resolve(),
-  'promise keyed': () => keyed(Promise.resolve()),
   date: () => new Date(0),
   'date keyed': () => keyed(new Date(0)),
   'date invalid': () => new Date(Number.NaN),
@@ -86,8 +88,8 @@ const VALUES: Readonly<Record<string, () => unknown>> = {
   set: () => new Set([1]),
   'set keyed': () => keyed(new Set()),
   'set 40': () => new Set(Array.from({ length: 40 }, (_, i) => i)),
-  buffer: () => Buffer.from('ab'),
-  'buffer keyed': () => keyed(Buffer.from('ab')),
+  buffer: (buffer) => buffer.from('ab'),
+  'buffer keyed': (buffer) => keyed(buffer.from('ab')),
   uint8array: () => new Uint8Array(2),
   'uint8array empty': () => new Uint8Array(0),
   arraybuffer: () => new ArrayBuffer(2),
@@ -138,87 +140,50 @@ const VALUES: Readonly<Record<string, () => unknown>> = {
   ),
 };
 
-const bound = (target: object): object =>
-  new Proxy(target, {
-    get(t, k) {
-      const v = Reflect.get(t, k, t) as unknown;
-      return typeof v === 'function' ? (v as () => unknown).bind(t) : v;
-    },
-  });
-class OwnIteration extends Map<unknown, unknown> {
-  override get size(): number {
-    return 1;
+const text = (run: () => string): string => {
+  try {
+    return run();
+  } catch (error) {
+    return `throws ${(error as Error).message}`;
   }
-  override *[Symbol.iterator](): MapIterator<[unknown, unknown]> {
-    yield [1, 2];
-  }
-}
-/** The round's programs (`console.log` of the arguments, or an inspect with options). */
-const PROGRAMS: Readonly<Record<string, () => string>> = {
-  // (Within depth an emitter prints its own store: Node's fields, not main's.)
-  'EventEmitter.prototype, depth 0': () =>
-    inspect({ p: EventEmitter.prototype, e: new EventEmitter() }, { depth: 0 }),
-  'Proxy with bound methods over a Map': () => format(bound(new Map([['a', 1]]))),
-  'Proxy with bound methods over a Set, nested': () => format({ s: bound(new Set([1])) }),
-  'Map subclass with its own size and iterator': () => format(new OwnIteration([[9, 9]])),
-  'a 16 MiB typed array past depth': () =>
-    format({ a: { b: { c: { HEAPU8: new Uint8Array(16777216) } } } }),
-  'a 16 MiB typed array, depth 0': () =>
-    inspect({ HEAPU8: new Uint8Array(16777216) }, { depth: 0 }),
-  'a coded error at the default depth': () =>
-    format({
-      req: { ctx: { meta: { err: Object.assign(stacked(new Error('m')), { code: 'E' }) } } },
-    }),
-  'an instance past the default depth': () => format({ a: { b: { c: { u: keyed(new Foo()) } } } }),
-  'Proxy whose ownKeys throws on the third call': () => {
-    let calls = 0;
-    const p = new Proxy(
-      {},
-      {
-        ownKeys(t) {
-          if (++calls === 3) throw new Error('third');
-          return Reflect.ownKeys(t);
-        },
-      },
-    );
-    return `${inspect(p, { depth: -1 })} ${calls}`;
-  },
-  'a guest proxy-identity global': () => {
-    const key = Symbol.for('rifty.proxy-identity');
-    const g = globalThis as unknown as Record<symbol, unknown>;
-    const had = Object.getOwnPropertyDescriptor(g, key);
-    Object.defineProperty(g, key, { value: { isProxy: 1 }, configurable: true });
-    try {
-      return inspect({ a: 1 }, { depth: -1 });
-    } finally {
-      if (had) Object.defineProperty(g, key, had);
-      else delete g[key];
-    }
-  },
 };
+const OPTIONS: readonly (InspectOptions | undefined)[] = [
+  undefined,
+  { depth: -1 },
+  { depth: 0 },
+  { depth: null, colors: true },
+  { showProxy: true },
+  { compact: false, sorted: true, getters: true },
+  { customInspect: false, maxArrayLength: 3, breakLength: 30 },
+];
 
-function rows(): Record<string, string> {
-  const out: Record<string, string> = {};
-  const row = (label: string, make: () => unknown) => {
-    try {
-      out[label] = String(make());
-    } catch (error) {
-      out[label] = `throws ${(error as Error).message}`;
-    }
-  };
-  for (const [label, make] of Object.entries(VALUES)) {
-    row(`${label} | -1`, () => inspect(make(), { depth: -1 }));
-    row(`${label} | 0`, () => inspect({ v: make() }, { depth: 0 }));
-    row(`${label} | 3`, () => inspect(make(), { depth: 3 }));
-  }
-  for (const [label, run] of Object.entries(PROGRAMS)) row(label, run);
-  return out;
-}
+describe('inspect prints what Node prints', () => {
+  it.each(Object.entries(VALUES))('%s', (_label, make) => {
+    for (const options of OPTIONS)
+      for (const wrap of [(v: unknown) => v, (v: unknown) => ({ v })]) {
+        const ours = text(() =>
+          inspect(wrap(make(RiftyBuffer as unknown as typeof Buffer)), options),
+        );
+        expect(ours).toBe(text(() => nodeUtil.inspect(wrap(make(Buffer)), options as object)));
+      }
+  });
 
-describe('public inspect', () => {
-  it('prints main’s text on every row', () => {
-    const got = rows();
-    if (process.env.INSPECT_ROWS_WRITE) writeFileSync(PINS, `${JSON.stringify(got, null, 2)}\n`);
-    expect(got).toEqual(JSON.parse(readFileSync(PINS, 'utf8')));
+  it('declared: a promise state, an iterator’s and a weak collection’s items are V8’s alone', async () => {
+    const promise = Promise.resolve(1);
+    const map = new Map([[1, 2]]);
+    expect(inspect([promise, map.entries(), new Set([1]).values()])).toBe(
+      '[\n  Promise { <state unknown> },\n  [Map Iterator] { <items unknown> },\n  [Set Iterator] { <items unknown> }\n]',
+    );
+    expect(inspect(new WeakSet([map]), { showHidden: true })).toBe('WeakSet { <items unknown> }');
+    // Told by the runtime (`node -p`, a rejection it reports): Node's text.
+    await formatNodeEvalPrintValue(promise, {});
+    const rejected = Promise.reject(new Error('no'));
+    await formatNodeEvalPrintValue(rejected, {}).then(() => rejected.catch(() => {}));
+    const pending = new Promise(() => {});
+    await formatNodeEvalPrintValue(pending, {});
+    for (const each of [promise, rejected, pending, { a: [promise] }])
+      expect(inspect(each)).toBe(nodeUtil.inspect(each));
+    // No promise to follow: the console prints it, as Node's `log`.
+    expect(followPromise(Object.create(Promise.prototype))).toBe(false);
   });
 });

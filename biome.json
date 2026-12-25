@@ -78,6 +78,7 @@
       "packages/net/src/http/generated/**",
       "packages/io/src/events/generated/**",
       "packages/io/src/internals/generated/**",
+      "packages/io/src/repl/generated/**",
       "tools/publishing/node-primordials/vendor/**",
       "packages/io/src/primordials/generated/**",
       "tools/publishing/node-comparisons/vendor/**",
