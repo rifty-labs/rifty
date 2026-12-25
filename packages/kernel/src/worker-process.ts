@@ -24,7 +24,6 @@ import {
   ownerEndedReason,
   throwCollectedErrors,
 } from './process-record.ts';
-import { signalBit } from './process-signals.ts';
 import type { spawnWithWorkerInput } from './spawn-worker.ts';
 import { outputBehind } from './thread-output-rpc.ts';
 import { bindPortAsWritable } from './worker-stdin-writer.ts';
@@ -36,6 +35,7 @@ import {
   bindWorkerStdioOutputReceiver,
   cutWorkerOutput,
   isWorkerOutputChildSealed,
+  markSignalled,
   releaseWorkerOutputWriter,
   signalledBy,
 } from './worker-stdio-drain.ts';
@@ -320,13 +320,14 @@ export function startWorkerProcess(
       } satisfies IpcFrame);
       return true;
     }
-    controlSignal(targetPid: number, signal: SignalName): boolean {
+    controlSignal(targetPid: number, signal: SignalName, dying?: true): boolean {
       if (this.#gone()) return false;
-      ports.ipc.postMessage({ kind: 'control:signal', signal, pid: targetPid } satisfies IpcFrame);
+      const frame: IpcFrame = { kind: 'control:signal', signal, pid: targetPid };
+      ports.ipc.postMessage(dying ? { ...frame, dying } : frame);
       return true;
     }
     _catchSignal(signal: SignalName): boolean {
-      if (this.#controlClosed || !((record.caughtSignals ?? 0) & signalBit(signal))) return false;
+      if (this.#controlClosed) return false;
       ports.ipc.postMessage({ kind: 'control:signal', signal } satisfies IpcFrame);
       return true;
     }
@@ -349,7 +350,10 @@ export function startWorkerProcess(
     signal(signal: SignalName): boolean {
       // Its host knows its listeners and its descendants, and ends it.
       if (hosted) return manager.isLive(record) && manager.signal(pid, signal) === 'ok';
-      return manager.signalRecord(record, signal);
+      return manager.signals.one(record, signal);
+    }
+    signalTree(signal: SignalName): boolean {
+      return manager.signals.tree(record, signal);
     }
     /** `stopped`: its Worker is gone already, no writer is left to wait for. */
     _terminate(signal: string, afterDescendants?: Promise<void>, stopped = false): boolean {
@@ -383,13 +387,10 @@ export function startWorkerProcess(
     _fail(code: number): boolean {
       return this._transition({ kind: 'exit', code, cause: 'failure' });
     }
-    _sealedExit(code: number): void {
-      if (
-        !this._transition({ kind: 'exit', code, cause: 'natural' }) &&
-        this.#terminalOutcome !== null
-      ) {
-        this._startOutputCut('peer-close');
-      }
+    /** `null`: the end it asked for has its outcome already, or that is on its way. */
+    _sealedExit(code: number | null): void {
+      if (code !== null && this._transition({ kind: 'exit', code, cause: 'natural' })) return;
+      if (this.#terminalOutcome !== null) this._startOutputCut('peer-close');
     }
     _peerFail(error: Error): boolean {
       const outcome = { kind: 'peererror', error } satisfies WorkerTerminalOutcome;
@@ -458,8 +459,8 @@ export function startWorkerProcess(
       if (!manager.isLive(record) || this.#terminalFinishing) return false;
       if (this.#terminalOutcome !== null) return false;
       record.terminationRequested = true;
-      // It took the signal before this exit: a wrapper exits with its child, which got it too.
-      const signal = outcome.kind === 'exit' && signalledBy(spawnResult.spec.outputState);
+      // The first signal it took: a wrapper exits with its child, which got it too.
+      const signal = outcome.kind !== 'peererror' && signalledBy(spawnResult.spec.outputState);
       this.#terminalOutcome = signal ? { kind: 'signal', signal } : outcome;
       return true;
     }
@@ -697,7 +698,15 @@ export function startWorkerProcess(
   record.handle = handle;
   record.terminate = (signal, afterDescendants) => handle._terminate(signal, afterDescendants);
   record.killPendingCut = () => handle._killPendingCut();
+  record.caughtSignals = 0;
   record.catchSignal = (signal) => handle._catchSignal(signal);
+  if (hosted === null) {
+    record.signalled = (signal) => markSignalled(spawnResult.spec.outputState, signal);
+    record.announceDying = (signal) => {
+      record.signalled?.(signal);
+      handle.controlSignal(pid, signal, true);
+    };
+  }
   record.fail = (code) => handle._fail(code);
   record.peerFail = (error) => handle._peerFail(error);
   manager.admit(record);

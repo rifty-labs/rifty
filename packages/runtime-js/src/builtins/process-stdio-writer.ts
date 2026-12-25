@@ -4,6 +4,7 @@
  */
 import { type Duplex, bytesToString, deferTick, unpooledFromString } from '@riftydev/io';
 import type { KernelStdioOutputWriter } from '@riftydev/kernel';
+import { assertGuestAlive } from '@riftydev/kernel/internal';
 import type { Encoding } from './buffer.ts';
 import { EventEmitter } from './events.ts';
 import { OUTPUT_FD, type OutputFdSource, outputFd } from './stdio-fd-source.ts';
@@ -215,6 +216,7 @@ export function installOutputStreams(
       emitClose: false,
       allowHalfOpen: false,
       write(chunk: string | Uint8Array, encoding: Encoding, done: WriteCallback) {
+        assertGuestAlive();
         try {
           descriptor.write(encodeChunk(chunk, encoding));
         } catch (error) {

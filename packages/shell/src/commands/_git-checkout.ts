@@ -9,10 +9,14 @@
 import {
   BranchExistsError,
   BranchNameError,
+  BrokenBranchError,
   CallerDirectoryError,
   CheckoutConflictError,
   type CheckoutResult,
+  DateFormatError,
   FileOrRemoteBranchError,
+  IdentError,
+  NoCommitCheckedOutError,
   NotCommitError,
   PathspecError,
   RemoteBranchAmbiguityError,
@@ -26,6 +30,7 @@ import { NotImplementedError } from '@riftydev/io';
 import { isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import type { CommandContext } from '../types.ts';
 import { throwIfStorageFailure } from './_git-errors.ts';
+import { GitUsageError } from './_git-options.ts';
 import { hasGlobMeta } from './_glob.ts';
 
 /**
@@ -37,38 +42,6 @@ type Git = ReturnType<typeof makeGit>;
 export type PathspecMapper = (pathspec: string) => string;
 
 export const identityPathspec: PathspecMapper = (pathspec) => pathspec;
-
-const INIT_VALUE_OPTS = new Set([
-  '-b',
-  '--initial-branch',
-  '--template',
-  '--separate-git-dir',
-  '--object-format',
-  '--ref-format',
-]);
-
-/** True when `git init` receives an empty positional directory operand (not an option value). */
-export function hasEmptyInitDir(args: readonly string[]): boolean {
-  let flagsDone = false;
-  for (let i = 1; i < args.length; i++) {
-    const arg = args[i] as string;
-    if (flagsDone) {
-      if (arg === '') return true;
-      continue;
-    }
-    if (arg === '--') {
-      flagsDone = true;
-      continue;
-    }
-    if (INIT_VALUE_OPTS.has(arg)) {
-      i++;
-      continue;
-    }
-    if (arg.startsWith('-')) continue;
-    if (arg === '') return true;
-  }
-  return false;
-}
 
 export function makeRepoPathspecMapper(root: string, cwd: string): PathspecMapper {
   const repoRoot = normalizePath(root);
@@ -320,8 +293,29 @@ export function renderCheckoutError(e: unknown, ctx: CommandContext): number {
     );
     return 128;
   }
-  if (e instanceof EmptyPathspecError) {
+  if (e instanceof GitUsageError) {
+    const lead =
+      e.exitCode === 128
+        ? 'fatal: '
+        : /^(usage|fatal|unknown option): |^no dir/.test(e.message)
+          ? ''
+          : 'error: ';
+    ctx.stderr.write(`${lead}${e.message}${e.message.endsWith('\n') ? '' : '\n'}`);
+    return e.exitCode;
+  }
+  if (
+    e instanceof EmptyPathspecError ||
+    e instanceof DateFormatError ||
+    e instanceof IdentError ||
+    e instanceof BrokenBranchError
+  ) {
     ctx.stderr.write(`fatal: ${e.message}\n`);
+    return 128;
+  }
+  if (e instanceof NoCommitCheckedOutError) {
+    ctx.stderr.write(
+      `error: ${e.message}\nerror: unable to index file '${e.filepath}'\nfatal: updating files failed\n`,
+    );
     return 128;
   }
   if (e instanceof RevisionArgumentError) {

@@ -62,6 +62,9 @@ console.log(await runCase('sqlite-bare',{kind:'sqlite',setup:{files:{'node_modul
 process.exit(0);
 JS
 ```
+2026-12-25 — source maps (branch `t3/source-maps`), to measure before it lands: the start of
+`next dev --webpack` with maps on against off; Next turns them on itself, and each `.map` is a synchronous read.
+
 2026-12-19 (PR #936 review, Node v24.16.0: `isBuiltin('sqlite')` false, `builtinModules` has only
 `node:sqlite`): `sqliteAbsent` (ADR-0621, `packages/io/src/absent-builtins.ts`) mirrors the composed
 group's keys, so an entry listing it claims bare `sqlite` too; one fix covers both.

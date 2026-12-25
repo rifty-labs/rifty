@@ -4,7 +4,7 @@ import type { SignalName } from '@riftydev/io';
 import type { EventEmitter } from './internal/event-emitter.ts';
 import type { SyncRpcCallerContext } from './ipc/sync-handlers.ts';
 import type { ProcessHandle, ProcessListeningControl, ProcessRoute } from './process-handle.ts';
-import type { SignalOutcome } from './process-signals.ts';
+import type { SignalDelivery, SignalOutcome } from './process-signals.ts';
 import type { SpawnWorkerSpec } from './spawn-worker.ts';
 
 /**
@@ -63,6 +63,12 @@ export interface ProcessRecord {
   killPendingCut?(): boolean;
   /** Runs the process's listener for `signal`: false when it has none. */
   catchSignal?(signal: SignalName): boolean;
+  /** It died of this signal; it stays in the table until the descendants that caught it are gone. */
+  dyingOf?: SignalName;
+  /** Blocked on a child, it has output of that to pass on: `SignalDelivery.relayedBy`. */
+  relays?: boolean;
+  /** Stops its program, wherever it runs. */
+  announceDying?(signal: SignalName): void;
   fail(code: number): boolean;
   peerFail(error: Error): boolean;
 }
@@ -75,6 +81,7 @@ export interface ProcessFederationLease {
   settle(code: number | null, signal: string | null): void;
   peerDeath(error: Error): void;
   listening(control: ProcessListeningControl): void;
+  caughtSignals(mask: number): void;
 }
 
 export function throwCollectedErrors(label: string, errors: readonly unknown[]): void {
@@ -88,7 +95,7 @@ export interface WorkerProcessTable {
   admit(record: ProcessRecord): void;
   isLive(record: ProcessRecord): boolean;
   killRecordTree(record: ProcessRecord, signal: string): boolean;
-  signalRecord(record: ProcessRecord, signal: SignalName): boolean;
+  readonly signals: SignalDelivery;
   /** kill(2), answered by the root ledger. */
   signal(pid: number, signal: SignalName): SignalOutcome;
   /** The process reserved for a child of `creator`; `null`: its creator is ending. */

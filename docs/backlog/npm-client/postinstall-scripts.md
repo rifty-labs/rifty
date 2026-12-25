@@ -32,7 +32,7 @@ Oracle: npm 11.21.3, Node 24.16.0, 2026-12-23.
 | a signal while a package's script runs, without COI; `SIGHUP` or `SIGQUIT` to the npm a program started | the scripts end, `npm error signal <name>`, status 1 | the script and npm end at once by the signal; undone |
 | a job that is more than `npm install` (`npm run x &`, `( … ) &`, `npm install x && y &`, `npm install x \| cat &`, a function), then `kill %1` | npm's report too | without the report |
 | `node …/npm-cli.js install x &`, then `kill %1`: the job is a program | the script gets the signal too, a failed script is reported, status 1 | npm alone gets it: the scripts run on, then `npm error signal SIGTERM`, status 1 |
-| Ctrl+C while a package's script runs | `npm error signal SIGINT`, status 1 | no report, status 130; undone as with npm |
+| Ctrl+C while a package's script runs, the install inside `npm run` or `sh -c` | npm's report (`npm error signal SIGINT`) | no report: the script was the line's last program, and `runInstallScripts` meets the abort before the script's failure. The line's end and the undoing are npm's |
 | `kill $!` of `npm install x &`: npm alone gets it | the script hears nothing and runs on, then `npm error signal SIGTERM`, status 1 | as `kill %1`: the script gets it, a failed script is reported, status 1 |
 | scripts of an install a program starts, without COI | below that npm in the process tree | children of the owner: `npm-install-route.ts` gets no pid there |
 | `process.ppid` of a script, with COI | npm's `sh`: a signal there ends that `sh` alone | npm, a script line's `sh` is not a process: a signal there ends the install |

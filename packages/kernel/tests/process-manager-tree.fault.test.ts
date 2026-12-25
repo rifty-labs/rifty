@@ -593,6 +593,52 @@ describe('ProcessManager owner-root process tree (ADR-0326)', () => {
     owner.kill();
   });
 
+  // `ESRCH` promises the child's would-be parent the signal: only a word already sent keeps it.
+  it('refuses a child with ESRCH only under a parent whose signal is on its way', async () => {
+    const manager = new ProcessManager();
+    const worker = new BoundaryWorker();
+    setWorkerFactoryForTests(() => worker);
+    const owner = manager.spawnWorker('npm', workerSpec('npm'));
+    const controls = captureControls(worker);
+    const start = (ppid: number): number => {
+      const pid = manager.reserveRemoteProcess('sh', ppid, '/', owner.pid);
+      manager.commitRemoteProcess(pid, owner.pid);
+      return pid;
+    };
+    const refusal = (run: () => unknown): unknown => {
+      try {
+        return run();
+      } catch (error) {
+        return (error as { code?: unknown }).code ?? 'no code';
+      }
+    };
+    const reserve = (ppid: number) =>
+      refusal(() => manager.reserveRemoteProcess('node', ppid, '/', owner.pid));
+
+    const outer = start(owner.pid);
+    const inner = start(outer);
+    const child = manager.reserveRemoteProcess('node', inner, '/', owner.pid);
+    expect(manager.kill(outer, 'SIGINT')).toBe(true);
+    await vi.waitFor(() =>
+      expect(controls).toEqual(
+        expect.arrayContaining(
+          [outer, inner].map((pid) => ({ kind: 'control:kill-tree', pid, signal: 'SIGINT' })),
+        ),
+      ),
+    );
+    expect(reserve(outer)).toBe('ESRCH');
+    expect(reserve(inner)).toBe('ESRCH');
+    expect(refusal(() => manager.commitRemoteProcess(child, owner.pid))).toBe('ESRCH');
+
+    // Gone from the table, never in it, another owner's: no signal will come.
+    const gone = start(owner.pid);
+    manager.settleRemoteProcess(gone, owner.pid, 0, null);
+    const foreign = manager.spawn('other', liveUntilKilled);
+    expect([gone, 999_999, foreign.pid].map(reserve)).toEqual(['no code', 'no code', 'no code']);
+    foreign.kill();
+    owner.kill();
+  });
+
   it('returns false when a published remote PID has no physical Worker control route', () => {
     const manager = new ProcessManager();
     const owner = manager.spawn('same-realm-owner', liveUntilKilled);

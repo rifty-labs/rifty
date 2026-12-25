@@ -40,8 +40,7 @@ discipline with `^D` EOF) for programs whose stdin is the terminal.
 
 Existing tracked pieces:
 
-- `terminal/raw-stdin-deferred-items` — job control, SIGQUIT, flow control, termios.
-- `terminal/catchable-sigint-in-terminal` — a guest SIGINT handler runs on `^C`.
+- `terminal/raw-stdin-deferred-items` — job control, flow control, termios.
 - `terminal/ctrl-d-eof-line-discipline` — `^D` at the prompt's line editor.
 - `kernel/binary-stdio-messageport-backpressure` — raw-byte stdio with
   backpressure over process MessagePorts.

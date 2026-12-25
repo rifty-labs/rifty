@@ -1,0 +1,3 @@
+- `ProcessHandle.signalTree(signal)` gives a signal to a process and each of its descendants, every one with its own listener or default action; a process with no listener is dead at once (its program, timers, IPC and threads stop, a `sh` drops the rest of its line) and leaves the table after the descendants that caught it (ADR-0651).
+- A process ends by the first signal it died of: a later one (`Ctrl-\` after Ctrl-C, `child.kill()` in the parent's listener) does not change its status and does not end its children.
+- A process that listens for the signal hears it before any child is seen to end of it: a supervisor does not take that end for a crash and restart.

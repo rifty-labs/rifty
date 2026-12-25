@@ -428,7 +428,9 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 230 → 231: glue/shell-processes.ts, the terminal's jobs in the project's process table.
     // 231 → 232 (ADR-0666): workers/owner-child-commands.ts, the owner's child commands (out of
     // workbench-owner-runtime.ts, ≤ 800).
-    expect(packageProductionFiles).toHaveLength(232);
+    // 232 → 234 (ADR-0651): glue/foreground-programs.ts, the programs a terminal's keys signal;
+    // workbench/project-terminal-port.ts, out of project-terminal.ts (≤ 800).
+    expect(packageProductionFiles).toHaveLength(234);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 

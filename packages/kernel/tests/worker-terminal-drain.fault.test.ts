@@ -1231,7 +1231,8 @@ describe('Worker terminal drain fault matrix', () => {
     }
   }
 
-  it.each(['close', 'exit'])(
+  // 'word': it asked for the signal itself and waits for its stop (`process.kill(process.pid)`).
+  it.each(['close', 'exit', 'word'])(
     'a sealed peer %s bypasses the descendant barrier with one pending escalation',
     async (end) => {
       const subject = spawnSubject(new BoundaryWorker());
@@ -1242,9 +1243,13 @@ describe('Worker terminal drain fault matrix', () => {
       const release = await writeChildInFlight(subject, 'stdout', 'A');
       expect(handle.kill('SIGTERM')).toBe(true);
       expect(handle.kill('SIGKILL')).toBe(true);
-      if (end === 'exit') {
+      if (end !== 'close') {
         expect(sealWorkerOutput(subject.init.spec.outputState)).toBe(true);
-        worker.fire('message', attestedExit(worker, 0));
+        const attestation = workerOutputAttestation(subject.init.spec.outputState);
+        worker.fire(
+          'message',
+          end === 'exit' ? attestedExit(worker, 0) : { host: null, attestation },
+        );
       } else {
         const target = { postMessage: vi.fn(), close: vi.fn() };
         installWorkerPeerCloseAttestation(target, subject.init.spec);

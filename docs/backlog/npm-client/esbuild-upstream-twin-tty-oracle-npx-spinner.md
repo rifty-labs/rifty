@@ -44,7 +44,7 @@ flake-sentry: no issue for `esbuild-upstream-twin` (open or closed, 45 flake-sen
 
 Dedup: no item for the twin's TTY oracle in `docs/backlog`; `traps.md` no match for `spinner`/
 `esbuild-upstream-twin`; ADR §Declined concepts no match (2026-12-07). Related, not the same:
-`npm-run-script-banner` (another npm terminal print rifty does not reproduce).
+`npm-progress-spinner` (the same frames in `npm run`).
 
 ## Question
 

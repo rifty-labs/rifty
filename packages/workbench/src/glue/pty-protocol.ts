@@ -33,7 +33,11 @@ export type PtyStdin = {
   data: Uint8Array;
 };
 export type PtyStdinEof = { type: 'pty:stdin-eof'; sid: string; rid: string; opId: string };
-export type PtySignal = { type: 'pty:signal'; sid: string; rid: string; signal: 'SIGINT' };
+/** Ctrl-C and Ctrl-\, for the programs in the foreground. */
+export type TerminalSignal = 'SIGINT' | 'SIGQUIT';
+/** SIGTERM stops the run. */
+export type PtySignalName = TerminalSignal | 'SIGTERM';
+export type PtySignal = { type: 'pty:signal'; sid: string; rid: string; signal: PtySignalName };
 export type PtyResize = {
   type: 'pty:resize';
   sid: string;

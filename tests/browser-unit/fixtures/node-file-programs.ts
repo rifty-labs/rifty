@@ -437,6 +437,26 @@ export const builtinPrograms: readonly NodeFileProgram[] = [
   ...fsIoTurnPrograms,
   ...nextTickNodeFilePrograms,
   {
+    // Paths in shared memory: a page without isolation has it too, though no `SharedArrayBuffer`.
+    name: 'wasi-path-in-shared-memory',
+    files: {
+      'main.js': `const { WASI } = require('node:wasi');
+const memory = new WebAssembly.Memory({ initial: 1, maximum: 1, shared: true });
+const wasi = new WASI({ version: 'preview1', preopens: { '/w': __dirname } });
+wasi.initialize({ exports: { memory } });
+const put = (at, text) => {
+  new Uint8Array(memory.buffer).set(Buffer.from(text), at);
+  return text.length;
+};
+const { path_filestat_get: stat, path_symlink: symlink } = wasi.wasiImport;
+console.log(stat(3, 0, 100, put(100, 'main.js'), 400), stat(3, 0, 100, put(100, 'absent'), 400));
+console.log(symlink(200, put(200, 'main.js'), 3, 300, put(300, 'link')));
+console.log(require('node:fs').readlinkSync(__dirname + '/link'));
+`,
+    },
+    argv: ['--no-warnings', 'main.js'],
+  },
+  {
     name: 'fs-write-read-buffer-ownership',
     files: { 'main.js': writeReadBufferOwnershipCase.code },
     argv: ['main.js'],

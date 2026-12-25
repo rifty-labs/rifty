@@ -12,8 +12,8 @@ code: [packages/net/src/net.ts]
 
 `framedReply` takes what the program wrote until its socket ended, splits it at the first blank line and
 hands the rest over as the body. `server.close()` waits for no such connection: nothing says whether one
-left open still owes bytes. The same path serves raw replies on an `http.Server` connection (ADR-0644).
-Bytes, latin1 headers and repeated headers arrive as in Node since PR #1027.
+left open still owes bytes. Bytes, latin1 headers and repeated headers arrive as in Node since PR #1027.
+Raw replies on an `http.Server` connection are parsed (`reply.ts`, ADR-0637).
 
 `pnpm exec tsx docs/backlog/net/reference/framed-reply.mjs`, Node v24.16.0, 2026-12-23:
 
@@ -27,7 +27,7 @@ Bytes, latin1 headers and repeated headers arrive as in Node since PR #1027.
 
 ## Next
 
-A real HTTP response parser, not one by hand: PR #1027 wrote a check "is the reply whole by its head" and
+The parser an `http.Server` connection has (`reply.ts`), with this table as its rows. PR #1027 wrote a check "is the reply whole by its head" and
 took it out again. It was wrong three times in review: it cut a body that held `0\r\n\r\n`, hung on a last
 chunk in two writes, and took `foo:chunked` for `chunked`. Acceptance: compare with Node's client over
 head × body × where the writes split, and event order (`'finish'` before `'end'`) on the socket.

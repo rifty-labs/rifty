@@ -12,6 +12,7 @@ import type {
   PageToOwnerFrame,
   PtyDevServer,
   PtyPreview,
+  PtySignalName,
   PtyStream,
 } from './pty-protocol.ts';
 import { type PtyRunResult, StdinNotTakenError, ptyRunResult } from './pty-run-result.ts';
@@ -114,7 +115,6 @@ export interface PtyOpenSeed {
 }
 
 export interface PtyClient {
-  /** Opens an owner session and seeds its cached cwd/env. */
   openSession(sid: string, seed?: PtyOpenSeed): Promise<void>;
   /** Run one line; streams chunks to `onChunk`, resolves the exit code. */
   exec(sid: string, line: string, opts: ExecOptions): Promise<number>;
@@ -125,7 +125,7 @@ export interface PtyClient {
   endStdin(sid: string, rid: string): Promise<void>;
   resizeSession(sid: string, cols: number, rows: number): Promise<void>;
   resize(sid: string, rid: string, cols: number, rows: number): Promise<void>;
-  signal(sid: string, rid: string): void;
+  signal(sid: string, rid: string, signal: PtySignalName): void;
   closeSession(sid: string, cancellation?: Error): Promise<void>;
   /** Ask the owner to re-publish dev-server state (explorer-reflects-owner-tree handshake on subscribe/reload). */
   requestDevServer(): void;
@@ -475,7 +475,7 @@ export function createPtyClient(deps: PtyClientDeps): PtyClient {
         rejectStdin(run, fence);
         rejectResizes(sid, rid, fence);
         try {
-          deps.send({ type: 'pty:signal', sid, rid, signal: 'SIGINT' });
+          deps.send({ type: 'pty:signal', sid, rid, signal: 'SIGTERM' });
         } catch {
           // Admission timeout remains the public cause; this is best-effort containment.
         }
@@ -694,7 +694,7 @@ export function createPtyClient(deps: PtyClientDeps): PtyClient {
       }
       return pending.promise;
     },
-    signal(sid: string, rid: string): void {
+    signal(sid: string, rid: string, signal: PtySignalName): void {
       if (disconnected) {
         throw disconnectedFailure(`ClosedHandleError: owner died before signal ${sid}/${rid}`);
       }
@@ -703,7 +703,7 @@ export function createPtyClient(deps: PtyClientDeps): PtyClient {
       if (!controlRun(sid, rid)) {
         throw new Error(`ClosedHandleError: pty run ${sid}/${rid} is not active`);
       }
-      deps.send({ type: 'pty:signal', sid, rid, signal: 'SIGINT' });
+      deps.send({ type: 'pty:signal', sid, rid, signal });
     },
     closeSession(sid: string, cancellation?: Error): Promise<void> {
       const s = session(sid);
@@ -821,7 +821,7 @@ export function createPtyClient(deps: PtyClientDeps): PtyClient {
             rejectStdin(run, closed);
             rejectResizes(frame.sid, frame.rid, closed);
             try {
-              deps.send({ type: 'pty:signal', sid: frame.sid, rid: frame.rid, signal: 'SIGINT' });
+              deps.send({ type: 'pty:signal', sid: frame.sid, rid: frame.rid, signal: 'SIGTERM' });
             } catch {
               // The callback failure remains the public cause.
             }
