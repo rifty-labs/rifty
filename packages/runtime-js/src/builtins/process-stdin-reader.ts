@@ -461,6 +461,8 @@ export function makeStdinReader(
         const left = until - performance.now();
         if (left <= 0) return state;
         sleepSync(Math.min(left, WAIT_STEP_MS));
+        // A key may have ended this program: its realm then relays its children's output and end.
+        assertGuestAlive();
       }
     },
     read(length, callback) {
