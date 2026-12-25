@@ -49,9 +49,6 @@ import {
   createWebSocketUpgradeHeaders,
 } from './upgrade-socket.ts';
 
-const requestStart = lateChannel('http.server.request.start');
-const responseFinish = lateChannel('http.server.response.finish');
-
 export type RequestListener = (
   req: IncomingMessage & { readonly [K in 'socket' | 'connection']: ServerSocket },
   res: ServerResponse & { readonly [K in 'socket' | 'connection']: ServerSocket | null },
@@ -177,6 +174,8 @@ function checkConnections(this: HttpServer): void {
 
 /** `_http_server.js:560`, a constructor function: `http.Server(app)` runs as in Node. */
 function defineHttpServer(): HttpServerConstructor {
+  const requestStart = lateChannel('http.server.request.start');
+  const responseFinish = lateChannel('http.server.response.finish');
   function Server(
     this: HttpServer,
     options?: ServerOptions | RequestListener | null,
