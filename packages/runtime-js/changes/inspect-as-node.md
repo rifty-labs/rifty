@@ -5,3 +5,4 @@
 - `console.log(performance)` prints instead of throwing, its missing `nodeTiming` as `[Getter]`.
 - `node -p` of a revoked Proxy or of a Proxy of a promise prints instead of throwing; a promise subclass's constructor no longer runs a second time.
 - `console.table` walks a `Map` or `Set` by its own iterator and prints a `Set`'s value once; `util.inspect` of a `URL` shows Node's `Symbol(context)` under `showHidden` and `%o`.
+- A `Console` prints under its own name and as `Object [console]` / `Console [console]`, and `instanceof Console` is Node's; `assert` and `crypto` argument errors show the value received.

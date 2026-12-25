@@ -167,16 +167,24 @@ export function isGeneratorObject(value: unknown): boolean {
   return b === 'Generator' || b === 'AsyncGenerator';
 }
 
+const execOf = P.RegExpPrototypeExec as (re: RegExp, text: string) => RegExpExecArray | null;
+const sourceOf = P.FunctionPrototypeToString as (fn: unknown) => string;
+const NATIVE = /\[native code\]\s*\}$/; // no text of a program's own function ends so
+/** {@link brand} of a function of the program: a bound one has only its target's prototype. */
+function kindOf(value: unknown): string {
+  if (typeof value !== 'function') return '';
+  const b = brand(value);
+  return b === '' || execOf(NATIVE, sourceOf(value)) !== null ? '' : b;
+}
+
 /** An async generator function is both, as in Node. */
 export function isAsyncFunction(value: unknown): boolean {
-  if (typeof value !== 'function') return false;
-  const b = brand(value);
+  const b = kindOf(value);
   return b === 'AsyncFunction' || b === 'AsyncGeneratorFunction';
 }
 
 export function isGeneratorFunction(value: unknown): boolean {
-  if (typeof value !== 'function') return false;
-  const b = brand(value);
+  const b = kindOf(value);
   return b === 'GeneratorFunction' || b === 'AsyncGeneratorFunction';
 }
 

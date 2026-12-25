@@ -112,20 +112,31 @@ const urlHooks = {
     },
   },
 };
+/** Reading its pairs would use them up; Node prints them. */
+function inspectParamsIterator(this: object, depth: unknown, ctx: Context): unknown {
+  if (typeof depth === 'number' && depth < 0) return ctx.stylize('[Object]', 'special');
+  return `URLSearchParams Iterator { ${ctx.stylize('<items unknown>', 'special')} }`;
+}
 const forEach = globalThis.URLSearchParams.prototype.forEach as (...args: never[]) => unknown;
 
 /** On the realm's classes, unless they are Node's (they have the hook). */
 export function installUrlInspect(): void {
   const realm = globalThis as unknown as Record<string, { prototype: object }>;
-  for (const name of ['URL', 'URLSearchParams'] as const) {
-    const { prototype } = realm[name] as { prototype: object };
-    if (custom in prototype) continue;
-    primordials.ObjectDefineProperty(prototype, custom, {
+  const hook = (prototype: object, value: unknown): void => {
+    if (custom in prototype) return;
+    P.ObjectDefineProperty(prototype, custom, {
       __proto__: null,
-      value: (urlHooks[name] as Record<symbol, unknown>)[custom],
+      value,
       writable: true,
       enumerable: false,
       configurable: true,
     } as PropertyDescriptor);
-  }
+  };
+  for (const name of ['URL', 'URLSearchParams'] as const)
+    hook(
+      (realm[name] as { prototype: object }).prototype,
+      (urlHooks[name] as Record<symbol, unknown>)[custom],
+    );
+  const iterator = P.ObjectGetPrototypeOf(new globalThis.URLSearchParams().keys()) as object;
+  hook(iterator, inspectParamsIterator);
 }

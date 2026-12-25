@@ -45,12 +45,16 @@ const {
   ErrorCaptureStackTrace,
   MapPrototypeGet,
   MapPrototypeValues,
+  ObjectDefineProperty,
   ObjectKeys,
   ObjectPrototypeHasOwnProperty,
+  ObjectSetPrototypeOf,
   SafeMap,
 } = primordials as unknown as {
   ArrayIsArray(value: unknown): boolean;
+  ObjectDefineProperty(target: object, key: PropertyKey, descriptor: object): object;
   ObjectKeys(value: object): string[];
+  ObjectSetPrototypeOf(target: object, prototype: object): object;
   ObjectPrototypeHasOwnProperty(value: unknown, key: PropertyKey): boolean;
   ArrayPrototypeUnshift(list: unknown[], value: unknown): number;
   MapPrototypeGet<V>(map: Map<unknown, V>, key: unknown): V | undefined;
@@ -148,12 +152,25 @@ export class Console {
     consoleOver = (streams) => {
       const created = new Console({ write: () => undefined });
       created.#streams = streams;
+      // Node's global console is a plain object that got the methods.
+      ObjectSetPrototypeOf(created, {});
       return created;
     };
+    // A bundler renames a class whose static block names it.
+    ObjectDefineProperty(Console, 'name', { __proto__: null, value: 'Console' } as object);
+  }
+
+  static [Symbol.hasInstance](value: unknown): boolean {
+    return typeof value === 'object' && value !== null && #streams in value;
   }
 
   // Node's reads and checks, in its order (`lib/internal/console/constructor.js`).
   constructor(options?: unknown, stderrArg?: unknown) {
+    ObjectDefineProperty(this, Symbol.toStringTag, {
+      __proto__: null,
+      configurable: true,
+      value: 'console',
+    } as object);
     const opts = (
       !options || typeof (options as Partial<WritableLike>).write === 'function'
         ? { stdout: options, stderr: stderrArg }

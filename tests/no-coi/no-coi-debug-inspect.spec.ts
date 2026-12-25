@@ -85,6 +85,7 @@ test('a value of runtime.eval prints as in the REPL of native Node', async ({ pa
     'Object.assign(new RangeError("m"), { stack: "RangeError: m", code: "E" })',
     '[new URL("http://u:p@a.b/c?d=1#e"), new URLSearchParams("a=1&b=2")]',
     'require("node:util").format("%o", new URL("http://u:p@a.b:81/c?d=1#e"))',
+    'new URLSearchParams("a=1").keys()',
     '[new Headers({ a: "1", "x-b": "2" }), new Response(null, { status: 201 }).headers]',
     '[Buffer.from("hi"), new Map([[1, new Set([2])]]), class K {}, new Uint8Array(2)]',
     '"text"',
@@ -116,5 +117,8 @@ test('a value of runtime.eval prints as in the REPL of native Node', async ({ pa
     },
     { root, sources },
   );
-  expect(stdout).toBe(native.stdout);
+  // Declared (compat process.md): JS cannot read an iterator without using it up.
+  const declared = native.stdout.replace("Iterator { 'a' }", 'Iterator { <items unknown> }');
+  expect(declared).not.toBe(native.stdout);
+  expect(stdout).toBe(declared);
 });
