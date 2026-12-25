@@ -53,6 +53,12 @@ const LINES = [
   'cat && echo y || echo n',
   'xargs echo',
   'sh -c "cat; echo in"',
+  'timeout 9 cat',
+  'timeout 9 wc -l',
+  'timeout 9 xargs echo',
+  'timeout 9 sh -c "cat; echo in"',
+  'timeout 9 timeout 8 cat',
+  'env timeout 0 cat',
   'git init -q; git commit -F -',
   'git init -q; git apply -',
 ];

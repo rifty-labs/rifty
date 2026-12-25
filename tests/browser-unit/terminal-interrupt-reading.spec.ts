@@ -47,10 +47,13 @@ test('Ctrl-C and Stop end a command that reads the terminal', async ({ page }) =
       expect
         .soft([text(pressed.out), pressed.exit], `Ctrl-C: ${line}`)
         .toEqual([`up\n${shown}^C`, INTERRUPTED]);
-      const stopped = await ends(`Stop: ${line}`, execLineUntil(page, typed, 'up'));
-      expect
-        .soft([text(stopped.out), stopped.exit], `Stop: ${line}`)
-        .toEqual(['up\n', INTERRUPTED]);
+      // Before it reads, and as it reads: a subshell keeps the job out of the report of jobs.
+      for (const stop of [typed, `( (sleep 0.5; echo up) & ); ${line}; echo after`]) {
+        const stopped = await ends(`Stop: ${stop}`, execLineUntil(page, stop, 'up'));
+        expect
+          .soft([text(stopped.out), stopped.exit], `Stop: ${stop}`)
+          .toEqual(['up\n', INTERRUPTED]);
+      }
     }
     // The line entered just before the key is dropped with it.
     const both = await execLineKeys(page, 'echo up; cat; echo after', [
