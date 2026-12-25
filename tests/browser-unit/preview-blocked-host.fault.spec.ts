@@ -12,8 +12,8 @@
  *  1. Disallowed Host (`blocked.example:<port>`, injected on BroadcastChannel
  *     before `project.run().ready` because `synthesizePreviewUrl` always uses
  *     `localhost:<port>` and Browser Fetch forbids custom `Host`) -> `run.ready`
- *     resolves, and Playwright captures the real iframe navigation HTTP 403
- *     response with exact raw `Uint8Array` body bytes matching the Node oracle.
+ *     resolves; the SW fetch's raw bytes and the real iframe navigation's 403
+ *     (status, headers, decoded body) match the Node oracle.
  *  2. Allowed Host (`localhost:<port>`) -> 200 OK HTML document in iframe
  *     (accounting for ADR-0189 WebSocket bridge `<script>` injection in HTML).
  *  3. Natural (zero-injection) cross-realm loopback `http.request` with
@@ -24,7 +24,12 @@
  *
  * Test 2 (zero BroadcastChannel patching): a guest Node HTTP server answering
  * 404, 500, and unmarked/guest-spoofed 503 on `/` resolves `project.run().ready`,
- * transitions warmup to `live`, and delivers exact raw bytes to the iframe.
+ * transitions warmup to `live`, and the iframe navigation carries the guest's
+ * status, headers and body text.
+ *
+ * Navigation bodies come from CDP `Network.getResponseBody`, which hands text
+ * documents over decoded: a BOM or charset change does not show there, only
+ * the SW fetch's `arrayBuffer()` is wire bytes.
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
@@ -51,7 +56,8 @@ interface CapturedNavigationResponse {
   readonly status: number;
   readonly statusText: string;
   readonly headers: Readonly<Record<string, string>>;
-  readonly bodyBytes: Uint8Array;
+  /** UTF-8 of the body text Chromium decoded, not wire bytes. */
+  readonly decodedBody: Uint8Array;
 }
 
 interface NavigationCaptureWindow {
@@ -144,7 +150,7 @@ async function captureNavigationResponses(page: Page): Promise<CapturedNavigatio
         status: resp.status(),
         statusText: resp.statusText(),
         headers,
-        bodyBytes: new Uint8Array(body),
+        decodedBody: new Uint8Array(body),
       });
     } finally {
       clearTimeout(timer);
@@ -251,7 +257,7 @@ test('[fault: false-fallback] real Vite without allowedHosts relays 403 Blocked 
   expect(oracle.blocked.statusMessage).toBe('Forbidden');
   expect(oracle.blocked.body).toContain('Blocked request');
 
-  // Actual Chromium iframe navigation responses (status, headers, exact raw bytes).
+  // Actual Chromium iframe navigation responses (status, headers, decoded body).
   const capturedNavs = await captureNavigationResponses(page);
   await gotoHarness(page);
 
@@ -533,7 +539,7 @@ test('[fault: false-fallback] real Vite without allowedHosts relays 403 Blocked 
   expect(blockedNav!.headers['content-type']).toBe(oracle.blocked.contentType);
   expect(blockedNav!.headers.vary).toBe(oracle.blocked.vary);
   expect(blockedNav!.headers['x-rifty-preview-error']).toBeUndefined();
-  expect(Buffer.from(blockedNav!.bodyBytes).equals(Buffer.from(oracle.blocked.rawBytes))).toBe(
+  expect(Buffer.from(blockedNav!.decodedBody).equals(Buffer.from(oracle.blocked.rawBytes))).toBe(
     true,
   );
 
@@ -758,7 +764,7 @@ test('[fault: false-fallback] natural (zero-injection) guest HTTP 404, 500, and 
       const nav = capturedNavs.find((n) => n.url.endsWith(`/preview/${String(c.port)}/`));
       expect(nav, `missing iframe nav for ${at}`).toBeDefined();
       expect(nav!.status, at).toBe(c.status);
-      expect(Buffer.from(nav!.bodyBytes).equals(Buffer.from(c.body, 'utf8')), at).toBe(true);
+      expect(Buffer.from(nav!.decodedBody).equals(Buffer.from(c.body, 'utf8')), at).toBe(true);
       if (c.status === 503) {
         expect(nav!.headers['x-rifty-preview-error'], at).toBe('bridge');
       } else {
