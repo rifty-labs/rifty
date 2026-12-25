@@ -29,31 +29,34 @@ function afterAll(programs: readonly ProcessHandle[], then: () => unknown): void
   }
 }
 
-/** `line`: the script's `sh` got the signal too, or it runs a command of its own (`sleep`). */
+/** `line`: the script's `sh` got the signal too. */
 export type NpmSignalListener = (signal: SignalName, line: boolean) => void;
 
-const npmListeners = new Map<number, NpmSignalListener>();
+/** `null`: it has caught its signal. */
+const npmListeners = new Map<number, NpmSignalListener | null>();
 /** Those of the terminal's `&`. */
 const jobs = new Set<number>();
 
 /** `process.once` of every signal, for the npm that is `npm`: a second one ends it. */
 export function onNpmSignal(npm: CommandProcess, listener: NpmSignalListener): () => void {
-  // Below a job that is not npm, as in `npm run`, the signal is the job's.
-  if (!npm.replace && jobs.has(npm.pid)) return () => {};
+  // Below a job that is not npm, as in `npm run`, the signal is the job's; of an npm in a script's
+  // line, which has the pid of the npm that runs the script, it is that one's.
+  if ((!npm.replace && jobs.has(npm.pid)) || npmListeners.has(npm.pid)) return () => {};
   npmListeners.set(npm.pid, listener);
   return () => void npmListeners.delete(npm.pid);
 }
 
-/** Whether the npm `pid` catches it. */
-export function signalNpm(
-  pid: number,
-  signal: SignalName,
-  line = childrenOf(pid).length === 0,
-): boolean {
+function catchOnce(pid: number): NpmSignalListener | null | undefined {
   const listener = npmListeners.get(pid);
-  npmListeners.delete(pid);
-  listener?.(signal, line);
-  return listener !== undefined;
+  if (listener) npmListeners.set(pid, null);
+  return listener;
+}
+
+/** A program's npm `pid` alone got `signal`: whether it catches it. */
+export function signalNpm(pid: number, signal: SignalName): boolean {
+  const listener = catchOnce(pid);
+  listener?.(signal, false);
+  return Boolean(listener);
 }
 
 export const shellProcesses: ShellProcesses = {
@@ -68,14 +71,17 @@ export const shellProcesses: ShellProcesses = {
         // the job ends of it once they have.
         io.onSignal?.((signal) => {
           const programs = childrenOf(handle.pid);
+          const ends = !isIgnoredByDefault(signal);
+          const npm = ends ? catchOnce(handle.pid) : undefined;
+          // Its second: it does not wait for the scripts, they end with it.
+          if (npm === null) return false;
           if (programs.length === 0) {
-            if (!isIgnoredByDefault(signal) && signalNpm(handle.pid, signal, true)) return true;
-            if (!NODE_IGNORES.has(signal)) return false;
-            handle.kill(signal);
+            if (npm) npm(signal, true);
+            else if (NODE_IGNORES.has(signal)) handle.kill(signal);
+            else return false;
             return true;
           }
-          if (!isIgnoredByDefault(signal))
-            afterAll(programs, () => signalNpm(handle.pid, signal, true) || handle.kill(signal));
+          if (ends) afterAll(programs, () => (npm ? npm(signal, true) : handle.kill(signal)));
           for (const { pid } of programs) globalProcessManager.signal(pid, signal);
           return true;
         });

@@ -136,21 +136,43 @@ describe('shellProcesses', () => {
     expect(end.mock.calls).toEqual([['SIGTERM']]);
   });
 
-  it('a program’s npm hears its own signal: the script’s `sh` goes only with no program of its own', () => {
-    const npm = program(1);
+  it('a second signal ends an npm whose script outlives the first, and the script', async () => {
+    const [end, heard] = [vi.fn(), vi.fn()];
+    const job = shellProcesses.start('npm', undefined, end);
+    onNpmSignal({ pid: job.pid, replace: true }, heard);
+    const script = program(job.pid, true);
+    await Promise.resolve();
+    shellProcesses.signal(job.pid, 'SIGTERM');
+    expect(alive(job.pid)).toBe(true);
+    shellProcesses.signal(job.pid, 'SIGINT');
+    expect(alive(job.pid)).toBe(false);
+    expect(alive(script.handle.pid)).toBe(false);
+    expect(end.mock.calls).toEqual([['SIGINT']]);
+  });
+
+  it('a program’s npm hears one signal, its script’s `sh` none', () => {
+    const at = { pid: program(1).handle.pid, replace: false };
     const heard = vi.fn();
-    const at = { pid: npm.handle.pid, replace: false };
     expect(signalNpm(at.pid, 'SIGINT')).toBe(false);
-    onNpmSignal(at, heard);
+    const release = onNpmSignal(at, heard);
     expect(signalNpm(at.pid, 'SIGINT')).toBe(true);
     expect(signalNpm(at.pid, 'SIGINT')).toBe(false);
-    program(at.pid);
-    onNpmSignal(at, heard);
-    signalNpm(at.pid, 'SIGTERM');
-    expect(heard.mock.calls).toEqual([
-      ['SIGINT', true],
-      ['SIGTERM', false],
-    ]);
+    release();
+    expect(heard.mock.calls).toEqual([['SIGINT', false]]);
+  });
+
+  it('an npm a script line runs is of the same pid: the signal stays the outer one’s', () => {
+    const at = { pid: program(1).handle.pid, replace: false };
+    const [outer, inner] = [vi.fn(), vi.fn()];
+    const release = onNpmSignal(at, outer);
+    onNpmSignal(at, inner)();
+    expect(signalNpm(at.pid, 'SIGTERM')).toBe(true);
+    // After the first signal too: the second is nobody's.
+    onNpmSignal(at, inner);
+    expect(signalNpm(at.pid, 'SIGTERM')).toBe(false);
+    release();
+    expect(outer).toHaveBeenCalledOnce();
+    expect(inner).not.toHaveBeenCalled();
   });
 
   it('a program goes under its job, or in its place when it is all of it', () => {

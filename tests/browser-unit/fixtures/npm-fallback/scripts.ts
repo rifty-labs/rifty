@@ -144,6 +144,22 @@ setTimeout(() => { say('own end'); process.exit(0); }, 1500);
     },
   },
   sleeps: { manifest: { scripts: { postinstall: 'echo ready > ../../heard; sleep 30' } } },
+  // The shell's own command runs when the signal comes.
+  naps: {
+    manifest: {
+      scripts: { postinstall: 'echo ready > ../../heard; sleep 1; echo slept >> ../../heard' },
+    },
+  },
+  // Lives with the failure of an npm of its own; `inside` is the package that one installs.
+  hosts: {
+    manifest: {
+      scripts: {
+        postinstall:
+          'mkdir own && cd own && echo {} > package.json && npm install inside; echo inner $? >> ../../../heard',
+      },
+    },
+  },
+  inside: { manifest: { scripts: { install: 'echo ready > ../../../../../heard; sleep 1' } } },
   stays: {
     manifest: { scripts: { postinstall: 'node stays.cjs 2>../../errors' } },
     files: {
