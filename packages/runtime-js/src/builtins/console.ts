@@ -165,6 +165,11 @@ export function markConsole(target: object): void {
   hide(target, kIsConsole, true);
 }
 
+function consoleStreams(stdout: WritableLike, stderr: WritableLike): ConsoleStreams {
+  const streams = { stdout, stderr };
+  return { stream: (name) => streams[name], write: (name, text) => streams[name].write(text) };
+}
+
 /** Node's `kBindProperties`. */
 function bindState(
   target: object,
@@ -485,17 +490,8 @@ export const Console = function (this: Console, options?: unknown, ...rest: unkn
     const key = keys[i] as string;
     bindMethod(this, key, (this as unknown as Record<string, unknown>)[key]);
   }
-  const streams = { stdout: out as WritableLike, stderr: err as WritableLike };
-  bindState(
-    this,
-    {
-      stream: (name) => streams[name],
-      write: (name, text) => streams[name].write(text),
-    },
-    colorMode,
-    optionsMap,
-    groupIndentation,
-  );
+  const streams = consoleStreams(out as WritableLike, err as WritableLike);
+  bindState(this, streams, colorMode, optionsMap, groupIndentation);
 } as unknown as ConsoleConstructor;
 ObjectDefineProperty(Console, 'name', { __proto__: null, value: 'Console' } as object);
 ObjectDefineProperty(Console, Symbol.hasInstance, {
@@ -623,6 +619,11 @@ const defaultConsole = consoleOver({
   stream: defaultStream,
   write: (name, text) => writeToConsole(defaultStream(name), text),
 });
+
+/** The global console of a child process in this realm, over the child's streams. */
+export function childConsole(stdout: WritableLike, stderr: WritableLike): Console {
+  return consoleOver(consoleStreams(stdout, stderr));
+}
 
 /** Where the program's global console puts a line (`repl/console.ts` `installConsole`). */
 export interface ConsoleSink {

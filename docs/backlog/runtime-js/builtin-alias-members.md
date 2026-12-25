@@ -39,6 +39,5 @@ sweep in the `http` harness plus `git grep writeHeader packages/net/src`
 ## Next
 
 Owner runtime-js. Trigger: a consumer calling a lowercase `Buffer` accessor,
-`buf.toLocaleString()`, `Console.prototype` methods or `dir.entries()`, or the
-next builtin-surface unit. Parity first: a
+`buf.toLocaleString()` or `dir.entries()`, or the next builtin-surface unit. Parity first: a
 per-module identity case like `events/listener-alias-identity`.

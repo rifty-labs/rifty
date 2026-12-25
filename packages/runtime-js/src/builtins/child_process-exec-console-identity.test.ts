@@ -60,6 +60,36 @@ process.stdout.write(JSON.stringify({
     }
   });
 
+  it('has Node’s own methods whatever its parent put on `Console.prototype`', async () => {
+    const savedIsolation = Object.getOwnPropertyDescriptor(globalThis, 'crossOriginIsolated');
+    Object.defineProperty(globalThis, 'crossOriginIsolated', {
+      configurable: true,
+      writable: true,
+      value: false,
+    });
+    writeFileSync(
+      '/console-methods.js',
+      "console.log('child'); console.log(Object.prototype.toString.call(Object.getPrototypeOf(console)));",
+    );
+    const { log } = Console.prototype;
+    Console.prototype.log = function (this: Console, ...args: unknown[]) {
+      this.info('parent', ...args);
+    };
+    try {
+      const child = spawn('node', ['/console-methods.js']);
+      let stdout = '';
+      child.stdout.on('data', (chunk) => {
+        stdout += String(chunk);
+      });
+      await new Promise((resolve) => child.once('close', resolve));
+      expect(stdout).toBe('child\n[object Object]\n');
+    } finally {
+      Console.prototype.log = log;
+      if (savedIsolation) Object.defineProperty(globalThis, 'crossOriginIsolated', savedIsolation);
+      else Reflect.deleteProperty(globalThis, 'crossOriginIsolated');
+    }
+  });
+
   it('exposes process.platform/arch matching os.* (ADR-0601)', async () => {
     const savedIsolation = Object.getOwnPropertyDescriptor(globalThis, 'crossOriginIsolated');
     Object.defineProperty(globalThis, 'crossOriginIsolated', {
