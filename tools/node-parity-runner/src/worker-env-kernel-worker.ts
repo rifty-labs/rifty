@@ -255,6 +255,7 @@ async function installObservedNodeRuntime(spec: WorkerSpawnSpec): Promise<void> 
     if (request.nodeCliEvalPreEntryFault !== undefined) {
       (globalThis as unknown as Record<typeof QUICKJS_WASM_URL_ENV, string>)[QUICKJS_WASM_URL_ENV] =
         '/rifty-parity-missing-quickjs-readiness.wasm';
+      (globalThis as Record<string, unknown>).__RIFTY_VM_ENGINE = 'quickjs';
     }
     await installNodeRuntime(spec);
   } catch (error) {
