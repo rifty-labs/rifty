@@ -12,7 +12,7 @@ code: [packages/runtime-js/src/builtins/process.ts, packages/kernel/src/worker-e
 ## Context
 
 `worker_threads` only. Fork IPC left this item in PR #1054: it reads on the program's first loop turn, and
-live Node 24.16.0 does not wait for a module's top-level await there (parity `child_process/ipc-delivery`,
+live Node 24.16.0 does not wait for a module's top-level await there (parity `child_process/ipc-delivery-esm`,
 `polls`). Measure `parentPort` the same way before building the hook below.
 
 `WorkerNodeProcessShim` buffers parent `ipc:message` frames that arrive before a
