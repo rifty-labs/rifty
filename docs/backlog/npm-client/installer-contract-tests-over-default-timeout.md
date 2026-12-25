@@ -30,6 +30,9 @@ vitest's limit is a `setTimeout` raced with the test's promise (`@vitest/runner`
 only when the test lets a timer run. That a test of 8–12 s passes is consistent with that; which of its
 steps yields under load is not established. Trap `default-timeout-load-flake` names the class.
 
+Since 2026-12-25 the project's limit is 30 s (`HANG_GUARD_MS`, `vitest.config.ts`): the first three runs above
+fit it, the last two (up to 35.7 s) do not.
+
 ## Question
 
 Why do they take 8 s (the work, or the harness), and which of the two is wrong, the duration or the limit?
