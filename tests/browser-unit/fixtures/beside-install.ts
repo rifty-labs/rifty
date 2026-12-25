@@ -43,6 +43,13 @@ export const FILES = {
   'package.json': JSON.stringify({ name: 'app', dependencies: { ms: '2.0.0' } }),
   'server.cjs': program,
   'cache.cjs': cache,
+  /** Runs until it is stopped. */
+  'stays.cjs': "require('fs').writeFileSync('stays.txt', ''); setInterval(() => {}, 1000);",
+  'starts.cjs': `
+const cp = require('child_process');
+if (process.argv[2] === 'spawnSync') cp.spawnSync(process.execPath, ['stays.cjs']);
+else cp.execSync('node stays.cjs');
+`,
   /** Stops its npm, and stops it again; before that a program waits for that npm. */
   'stopped.cjs': `
 const fs = require('fs'), cp = require('child_process');

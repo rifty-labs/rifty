@@ -77,6 +77,64 @@ for (const whose of ['own', 'terminal'] as const)
     }
   });
 
+for (const [how, cancel] of [
+  ['execSync', 'stop'],
+  ['spawnSync', 'close'],
+  ['shell', 'stop'],
+  ['shell', 'close'],
+] as const)
+  test(`a process started while npm downloads (${how}) ends with its run: ${cancel}`, async ({
+    page,
+  }) => {
+    let letGo!: () => void;
+    const { downloading } = await holdMs(
+      page,
+      new Promise<void>((resolve) => {
+        letGo = resolve;
+      }),
+    );
+    await gotoHarness(page);
+    await bootOwner(page, {
+      workspaceId: 'beside-started',
+      template: 'hidden-empty',
+      registryOrigin: new URL(registryUpstream({})).origin,
+    });
+    try {
+      for (const [name, text] of Object.entries(FILES))
+        await writeOwnerFile(page, `/scratch/${name}`, text);
+      const session = await page.evaluateHandle(async (url) => {
+        const fixture = (await import(/* @vite-ignore */ url)) as typeof Fixture;
+        const project = fixture.currentProject();
+        const install = project.terminals.open().run('npm install');
+        return { project, install, terminal: project.terminals.open() };
+      }, sealedWorkbenchFixtureUrl);
+      await downloading;
+      const before = page.workers().length;
+      const line = how === 'shell' ? 'node stays.cjs' : `node starts.cjs ${how}`;
+      const run = await session.evaluateHandle(({ terminal }, line) => terminal.run(line), line);
+      // It runs, and the install still downloads.
+      await expect
+        .poll(async () => (await readOwnerFile(page, '/scratch/stays.txt')).ok, { timeout: 30_000 })
+        .toBe(true);
+      expect(page.workers()).toHaveLength(before + (how === 'shell' ? 1 : 2));
+      if (cancel === 'stop') {
+        expect(await run.evaluate((run) => run.stop())).toEqual({ code: null, signal: 'SIGTERM' });
+        await expect.poll(() => page.workers().length).toBe(before);
+        letGo();
+        expect((await session.evaluate(({ install }) => install.exited)).code).toBe(0);
+      } else {
+        const closing = session.evaluate(({ project }) => project.close());
+        await expect.poll(() => page.workers().length).toBe(before);
+        letGo();
+        await closing;
+      }
+      expect(page.workers()).toHaveLength(before);
+    } finally {
+      letGo();
+      await closeOwner(page);
+    }
+  });
+
 test('npm stopped twice while it downloads: a write that waited for it ends', async ({ page }) => {
   const { downloading } = await holdMs(page, new Promise<void>(() => {}));
   await gotoHarness(page);
