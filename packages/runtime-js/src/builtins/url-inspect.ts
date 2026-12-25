@@ -119,11 +119,11 @@ function inspectParamsIterator(this: object, depth: unknown, ctx: Context): unkn
 }
 const forEach = globalThis.URLSearchParams.prototype.forEach as (...args: never[]) => unknown;
 
-/** On the realm's classes, unless they are Node's (they have the hook). */
+/** On the realm's classes, unless they are Node's (they have the hooks). */
 export function installUrlInspect(): void {
-  const realm = globalThis as unknown as Record<string, { prototype: object }>;
+  const { URL, URLSearchParams } = globalThis;
+  if (custom in URL.prototype) return;
   const hook = (prototype: object, value: unknown): void => {
-    if (custom in prototype) return;
     P.ObjectDefineProperty(prototype, custom, {
       __proto__: null,
       value,
@@ -132,11 +132,7 @@ export function installUrlInspect(): void {
       configurable: true,
     } as PropertyDescriptor);
   };
-  for (const name of ['URL', 'URLSearchParams'] as const)
-    hook(
-      (realm[name] as { prototype: object }).prototype,
-      (urlHooks[name] as Record<symbol, unknown>)[custom],
-    );
-  const iterator = P.ObjectGetPrototypeOf(new globalThis.URLSearchParams().keys()) as object;
-  hook(iterator, inspectParamsIterator);
+  hook(URL.prototype, urlHooks.URL[custom]);
+  hook(URLSearchParams.prototype, urlHooks.URLSearchParams[custom]);
+  hook(P.ObjectGetPrototypeOf(new URLSearchParams().keys()) as object, inspectParamsIterator);
 }
