@@ -58,8 +58,26 @@ it.each([
     ['a runs', 'b runs', 'a stops', 'b stops'],
   ],
   ["sh -c 'node a 1; node b 1'; node after 1", 1, ['a runs', 'a stops']],
+  // A shell around the `exec`'s own is still a shell.
+  ['sh -c \'sh -c "exec node a 1"; node b 1\'; node after 1', 1, ['a runs', 'a stops']],
+  ["sh -c '(exec node a 1); node b 1'; node after 1", 1, ['a runs', 'a stops']],
+  ["sh -c 'true | exec node a 1' && node after 1", 1, ['a runs', 'a stops']],
 ] as const)('Ctrl-C: %s', async (line, running, did) => {
   expect(await press(line, 'SIGINT', running)).toEqual({ did, exitCode: 130, stderr: '' });
+});
+
+// The shell is that program now: it caught the key, and the line goes on.
+it.each([
+  "sh -c 'exec node a 1' && node after 1",
+  "sh -c 'exec node a 1 2>log' && node after 1",
+  `sh -c 'exec sh -c "exec node a 1"' && node after 1`,
+  "sh -c 'exec env A=1 node a 1' && node after 1",
+])('Ctrl-C: %s', async (line) => {
+  expect(await press(line, 'SIGINT', 1)).toEqual({
+    did: ['a runs', 'a stops', 'after runs'],
+    exitCode: 0,
+    stderr: '',
+  });
 });
 
 it('Ctrl-\\ ends xargs with 131, and only it', async () => {

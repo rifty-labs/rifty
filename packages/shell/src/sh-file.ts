@@ -9,16 +9,16 @@ import type { FsSync } from '@riftydev/vfs';
 import { joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { type Admitted, envMissMessage, startFile } from './executable-file.ts';
 import { physicalCwd, reach } from './program-dirs.ts';
-import { preflightScript } from './script-commands.ts';
+import { parseLine } from './script-syntax.ts';
 import type { CommandContext, ShellCommand, ShellCommandResult } from './types.ts';
+import { ScriptSyntaxError } from './word-syntax.ts';
 
 /** Node's `argv[1]` for its script as written: `path.resolve` of it from getcwd, as Node. */
 function nodeEntry(fs: FsSync, cwd: string, spelled: string): string {
   return normalizePath(spelled.startsWith('/') ? spelled : joinPath(physicalCwd(fs, cwd), spelled));
 }
 
-/** A file sh will read: UTF-8 without NUL, whole-file preflight; a refusal names what stops it. */
-export function checkShFile(path: string, bytes: Uint8Array): void {
+function textOf(path: string, bytes: Uint8Array): string {
   let source: string;
   try {
     source = new TextDecoder('utf-8', { ignoreBOM: true, fatal: true }).decode(bytes);
@@ -26,8 +26,20 @@ export function checkShFile(path: string, bytes: Uint8Array): void {
     throw new NotImplementedError('shell.script.encoding', path);
   }
   if (source.includes('\0')) throw new NotImplementedError('shell.script.encoding', path);
-  preflightScript(source, path);
+  return source;
 }
+
+/** A file sh will read: UTF-8 without NUL, nothing in it rifty lacks. What is no syntax sh itself tells. */
+export function checkShFile(path: string, bytes: Uint8Array): void {
+  const text = textOf(path, bytes);
+  try {
+    parseLine(text, { dialect: 'sh', background: false, file: path });
+  } catch (error) {
+    if (!(error instanceof ScriptSyntaxError)) throw error;
+  }
+}
+
+type Failed = { readonly code: number; readonly message: string };
 
 /**
  * `sh file`: dash opens the file itself (no search, `#!` a comment). Nothing once it
@@ -38,14 +50,31 @@ export function openShFile(
   name: string,
   file: string,
   cwd: string,
-): { readonly code: number; readonly message: string } | undefined {
+): Failed | undefined {
+  const opened = open(fs, name, file, cwd);
+  if (!('bytes' in opened)) return opened;
+  checkShFile(opened.path, opened.bytes);
+}
+
+/** The text of the file sh runs, or its end without one. */
+export function readShFile(fs: FsSync, file: string, cwd: string): string | Failed {
+  const opened = open(fs, file, file, cwd);
+  return 'bytes' in opened ? textOf(opened.path, opened.bytes) : opened;
+}
+
+function open(
+  fs: FsSync,
+  name: string,
+  file: string,
+  cwd: string,
+): Failed | { readonly path: string; readonly bytes: Uint8Array } {
   const reached = reach(fs, cwd, file);
   if (reached.kind === 'missing') {
     const why = reached.code === 'ELOOP' ? 'Too many levels of symbolic links' : 'No such file';
     return { code: 2, message: `${name}: 0: cannot open ${file}: ${why}\n` };
   }
   if (reached.kind !== 'file') return { code: 0, message: '' };
-  checkShFile(reached.path, fs.readFileBytesSync(reached.path));
+  return { path: reached.path, bytes: fs.readFileBytesSync(reached.path) };
 }
 
 export type FileExecutor = (
@@ -62,8 +91,8 @@ export type FileExecutor = (
 export async function runFile(
   fs: FsSync,
   execBin: FileExecutor,
-  execSh: FileExecutor | undefined,
-  node: ShellCommand | undefined,
+  execSh: FileExecutor,
+  own: { readonly node: ShellCommand | undefined; readonly sh: ShellCommand },
   cmd: string,
   file: Admitted,
   args: string[],
@@ -77,18 +106,21 @@ export async function runFile(
       if (started.options.length === 0) {
         return execBin(nodeEntry(fs, ctx.cwd, started.argv[0]!), started.argv.slice(1), ctx);
       }
-      if (node === undefined) {
+      if (own.node === undefined) {
         throw new NotImplementedError(
           'shell.exec.node-option',
           `${path}: node options on its '#!' line need a node command in this shell`,
         );
       }
       // node parses its options and finds its script from its cwd, the physical one (getcwd).
-      return node([...started.options, ...started.argv], { ...ctx, cwd: physicalCwd(fs, ctx.cwd) });
+      return own.node([...started.options, ...started.argv], {
+        ...ctx,
+        cwd: physicalCwd(fs, ctx.cwd),
+      });
+    case 'sh-words':
+      return own.sh([...started.argv], { ...ctx, argv0: started.name });
     case 'sh': {
       checkShFile(started.path, started.bytes);
-      if (execSh === undefined)
-        throw new NotImplementedError('shell.script.host', `${path}: this host runs no sh process`);
       const [zero, ...rest] = started.argv;
       return execSh(zero!, rest, ctx);
     }

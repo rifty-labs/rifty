@@ -14,12 +14,28 @@ export interface Fd {
   readonly writer?: Writer;
   /** The run's own terminal. */
   readonly tty?: boolean;
+  /** The process's own descriptor of this number, as it started. */
+  readonly own?: number;
   /** A file open for writing: what was written must land before the next command starts. */
   readonly sink?: FileSink;
   /** A pipe's writing side: the background jobs that hold it. */
   readonly held?: Promise<void>[];
 }
 export type Fds = ReadonlyMap<number, Fd>;
+
+/**
+ * `exec > file`: what `made` holds is the shell's from here. A command that ended leaves its shell
+ * the same, but the numbers its own redirects `changed`.
+ */
+export function keep(shell: Fds, made: Fds, changed?: ReadonlySet<number>): void {
+  const own = shell as Map<number, Fd>;
+  for (const fd of new Set([...own.keys(), ...made.keys()])) {
+    if (changed?.has(fd)) continue;
+    const now = made.get(fd);
+    if (now) own.set(fd, now);
+    else own.delete(fd);
+  }
+}
 
 export const toBytes = (chunk: string | Uint8Array): Uint8Array =>
   // Buffer.slice() aliases the producer's memory. Snapshot before it can be reused.
@@ -315,13 +331,33 @@ export function openDiagnostic(
 /** The run's own descriptors: its input and the display. */
 export function rootFds(
   display: Display,
-  options: Pick<CommandContext, 'stdin' | 'terminalInput' | 'isTTY' | 'stderrIsTTY'>,
+  run: Pick<CommandContext, 'stdin' | 'terminalInput' | 'isTTY' | 'stderrIsTTY'>,
 ): Fds {
-  const onTerminal = options.isTTY === true;
-  const reads = options.terminalInput !== undefined;
+  const onTerminal = run.isTTY === true;
+  const reads = run.terminalInput !== undefined;
+  const err = run.stderrIsTTY ?? (onTerminal || reads);
   return new Map([
-    ...(options.stdin ? [[0, { reader: options.stdin, tty: reads }] as const] : []),
-    [1, { writer: display.writer('stdout'), tty: onTerminal }] as const,
-    [2, { writer: display.writer('stderr'), tty: options.stderrIsTTY ?? (onTerminal || reads) }],
+    ...(run.stdin ? [[0, { own: 0, reader: run.stdin, tty: reads }] as const] : []),
+    [1, { own: 1, writer: display.writer('stdout'), tty: onTerminal }] as const,
+    [2, { own: 2, writer: display.writer('stderr'), tty: err }],
   ]);
 }
+/** The descriptors `exec` changed in one input, for the next: a file, one of the run's own by its number, closed. */
+export type MovedFds = ReadonlyMap<number, Fd | number | undefined>;
+export function movedFds(root: Fds, fds: Fds): MovedFds {
+  const changed = [...new Set([...root.keys(), ...fds.keys()])].filter(
+    (fd) => fds.get(fd) !== root.get(fd),
+  );
+  return new Map(changed.map((fd) => [fd, fds.get(fd)?.own ?? fds.get(fd)]));
+}
+export function redirected(root: Fds, moved: MovedFds): Fds {
+  const fds = new Map(root);
+  for (const [fd, to] of moved) {
+    const now = typeof to === 'number' ? root.get(to) : to;
+    if (now) fds.set(fd, now);
+    else fds.delete(fd);
+  }
+  return fds;
+}
+/** They are as the process got them. */
+export const untouched = (fds: Fds): boolean => [0, 1, 2].every((fd) => fds.get(fd)?.own === fd);
