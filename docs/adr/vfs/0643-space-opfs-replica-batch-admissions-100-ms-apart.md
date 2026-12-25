@@ -201,6 +201,8 @@ microtask flags) schedule events, not persistence: nothing to reuse.
   committed prefix, never torn; such a loss is silent (as on main, wider
   window). SDK `restart()` waits for them within its bounds and reports
   `unflushedWrites: true` past them (#1399).
+  Under an install's `hold()` neither the spacing nor the caps admit a batch:
+  only a barrier or the end of the hold does (ADR-0309).
 - After a Workbench command (`npm install`) returns to the prompt nothing is
   waiting out the spacing: its tail is in the commit in flight (and at most
   one queued behind it), on OPFS when they land — as on main.

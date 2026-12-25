@@ -49,7 +49,6 @@ Runtime/project fidelity follow-ups:
   process lifecycle.
 - `kernel/host-operator-resource-enforcement` — host caps/watchdogs/resource
   policy.
-- `vfs/fs-sync-fd-api-and-fsync-durability` — lower VFS fd/durability contract.
 - `vfs/storage-pressure-and-eviction-ux` — browser quota/eviction recovery UX.
 - `vfs/workspace-archive-scalability` — streaming/large-project archive path.
 - `runtime-js/crypto-sync-subset-expansion` — sync crypto subset by verified

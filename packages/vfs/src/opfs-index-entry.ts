@@ -13,6 +13,8 @@ import {
 const encoder = new TextEncoder();
 
 export const dirEntry = (mode = DEFAULT_DIR_MODE): IndexEntry => ({
+  path: undefined,
+  unlinked: undefined,
   kind: 'dir',
   size: 0,
   mode: mode & PERMISSION_BITS,
@@ -20,7 +22,19 @@ export const dirEntry = (mode = DEFAULT_DIR_MODE): IndexEntry => ({
   metadata: createStatMetadata(),
 });
 
+/** `at`: the entry's times; 0 = read back from the disk. */
+export const fileEntry = (size: number, mode = DEFAULT_FILE_MODE, at = 0): IndexEntry => ({
+  path: undefined,
+  unlinked: undefined,
+  kind: 'file',
+  size,
+  mode: mode & PERMISSION_BITS,
+  metadata: createStatMetadata(at),
+});
+
 export const linkEntry = (target: string): IndexEntry => ({
+  path: undefined,
+  unlinked: undefined,
   kind: 'link',
   size: encoder.encode(target).byteLength,
   mode: LINK_MODE,
@@ -57,12 +71,7 @@ export function uncountChild(index: ReadonlyMap<string, IndexEntry>, path: strin
 export function imageEntry(image: ReplicaImage): IndexEntry {
   if (image.kind === 'dir') return dirEntry(image.mode);
   if (image.kind === 'link') return linkEntry(image.target);
-  return {
-    kind: 'file',
-    size: image.bytes.length,
-    mode: image.mode,
-    metadata: createStatMetadata(0),
-  };
+  return fileEntry(image.bytes.length, image.mode);
 }
 
 /** The replica image of an index entry (`bytes` read only for a file). */

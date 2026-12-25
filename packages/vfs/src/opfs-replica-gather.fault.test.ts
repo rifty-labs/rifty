@@ -565,6 +565,8 @@ describe('replica batch gathering on the real clock (ADR-0643)', () => {
       expect((disk.commits[1]?.at ?? Number.POSITIVE_INFINITY) - admitted).toBeLessThan(
         REPLICA_GATHER_MS,
       );
+      // Its 4096 records are encoded and read back: not within the next row's 100 ms.
+      await Promise.all(disk.commits.map((c) => c.landed));
     });
   }
 

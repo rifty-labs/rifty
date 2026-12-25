@@ -44,7 +44,7 @@ export const fsMatrix = {
     [
       '`existsSync` / `statSync`',
       '⚠️',
-      'The `mtime` of a directory follows its entries, as Linux (`fs/directory-mtime`), kept over a reload; where the store has no time for it (a project stored by an older version, the per-file OPFS layout) it is the time the store was opened. Numeric `Stats` shape/entry identity and `throwIfNoEntry: false` parity; `{ bigint: true }` is a `BigIntStats` as Node on every stat form (see its row); rename ctime transitions remain incomplete (`runtime-js/fs-stats-node-fields`), atime-value fidelity separately tracked.',
+      'The `mtime` of a directory follows its entries, as Linux (`fs/directory-mtime`), kept over a reload; where the store has no time for it (a project stored by an older version, the per-file OPFS layout) it is the time the store was opened. Numeric `Stats` shape/entry identity and `throwIfNoEntry: false` parity; `{ bigint: true }` is a `BigIntStats` as Node on every stat form (see its row); rename and unlink ctime transitions remain incomplete (`runtime-js/fs-ctime-after-rename-unlink`), atime-value fidelity separately tracked.',
     ],
     ['`rmSync({ recursive })`', '✅', 'Tree removal'],
     [
@@ -60,7 +60,7 @@ export const fsMatrix = {
     [
       '`lutimesSync` / `futimesSync` / `futimes`',
       '✅',
-      "lutimes sets a link's own times (syscall `lutime`); futimes resolves fd→path, `EBADF` (syscall `futime`) on a bad fd",
+      "lutimes sets a link's own times (syscall `lutime`); `EBADF` (syscall `futime`) on a bad fd",
     ],
     [
       '`utimesSync` / `lutimesSync` / `futimesSync` sub-millisecond times',
@@ -106,14 +106,14 @@ export const fsMatrix = {
       "`open`/`close`/`read`/`write`/`readv`/`writev`/`fstat`/`ftruncate`/`fsync`/`fdatasync`, callback and sync; `read`/`readSync` fill any view (`fs/read-into-any-view`); sequential and positional IO; `read`/`readSync` move only their range, `write`/`writeSync`/`writev` only their bytes on every host but OPFS persistence (row «fd write cost per host»), `bigint` positions (ADR-0576, `fs/read-positional`); `util.promisify` of `read`/`write`/`readv`/`writev` resolves Node's named objects (`fs/promisify-fd-shapes`). Writes as Node v24.16.0 on Linux: a position that is not a safe integer >= 0 (`NaN`, a bigint, a string, …) is the fd's offset (`fs/fd-position-values`); zero bytes change nothing (`fs/fd-write-zero-length`); an append fd writes at the end whatever the position, and a write at a position leaves the offset (`fs/fd-append-positional-write`)",
     ],
     [
-      'fd and `WriteStream` reads and writes after `unlink` / rename',
-      '⚠️',
-      'No open-file handle (Node keeps the inode; ADR-0576): a read or write through an fd, or a `WriteStream` write (its `error` event), after its file is unlinked or renamed away is `ENOENT`; the fd or stream reads and writes a file later put at its path (a write at its own offset, the gap zero-filled; `fs-stream-path.fault.test.ts`) — by a rename-over, by `copyFile`/`promises.copyFile` or `writeFileSync` after an unlink, by a `cpSync` tree without a filter writing in place over a different file put there (Node: the old file). Owner: `backlog/vfs/fs-sync-fd-api-and-fsync-durability`.',
+      'A descriptor, or a stream over it, whose file is renamed, unlinked or replaced',
+      '✅',
+      "The file it opened, as Node, on every host (ADR-0645): 16 ways to change the file × 16 moments and calls against Node v24.16.0 in the Workbench, the no-COI SDK and the isolate (`open-file.cjs`), changed by this process or another (`fs-open-file-other-process`); every call by descriptor and `FileHandle` (`fs/open-file-outlives-its-name`). An unlinked file is `nlink` 0 and lives in memory, never persisted, until the last close; the end of its process closes it, a kill too. Not a command in the no-COI SDK's own realm: what it left open stays so until the sandbox ends (`backlog/runtime-js/no-coi-command-leftover-fds`). A close costs no exchange: the owner lets the file go at one of the process's next `open`s, 10 000 files each, or at its end. A no-COI child's own children share its table: their files are let go when the top child ends. `EMFILE` at 524 288 descriptors (stdio among them), Linux's hard limit, which Node takes. Not yet: between processes, `open` is several steps: a file renamed over one it has just created is the one it gets, and one renamed away under `open(…, 'w')` is `ENOENT` (`backlog/runtime-js/fs-open-create-in-one-step`), WASI descriptors (`backlog/runtime-wasi/wasi-fd-write-by-range`), and after `cp`, the next row.",
     ],
     [
       '`cp` over an existing file',
       '⚠️',
-      "Where Node unlinks it first (a file; a `promises.cp` tree; a `cpSync` tree with a `filter`; not `copyFile`, not a `cpSync` tree without a filter: in place, as Node), this process's fds on a file the copy writes over, or on a path whose file they lost before the copy and that it creates (any `cp` form), are `ENOENT` permanently for read, write, `fstat`, `ftruncate`, `futimes`, sync and callback (Node: the old file), never the new file, also with a write racing the copy; a copy rifty refuses before calling the store leaves them (`fs/cp-replaces-file`). Declared (`backlog/runtime-js/fs-cp-replaced-file-identity`): the destination keeps its `ino` and `birthtime`; once the store is called the fds are `ENOENT` whatever it answers — also after a copy it refuses (quota, a claim path, a refused file) or stops midway, and when the same bytes are copied again (Node reads the old bytes); the file renamed back does not revive the fd; an fd of another process or worker realm sees the new file; a failed copy leaves the old file.",
+      "Where Node unlinks it first (a file; a `promises.cp` tree; a `cpSync` tree with a `filter`; not `copyFile`, not a `cpSync` tree without a filter: in place, as Node), this process's fds on a file the copy writes over are `ENOENT` permanently for read, write, `fstat`, `ftruncate`, `futimes`, sync and callback (Node: the old file), never the new file, also with a write racing the copy; a copy rifty refuses before calling the store leaves them (`fs/cp-replaces-file`). Declared (`backlog/runtime-js/fs-cp-replaced-file-identity`): the destination keeps its `ino` and `birthtime`; once the store is called the fds are `ENOENT` whatever it answers — also after a copy it refuses (quota, a claim path, a refused file) or stops midway, and when the same bytes are copied again (Node reads the old bytes); an fd of another process or worker realm sees the new file; a failed copy leaves the old file.",
     ],
     [
       '`fs` on stdio descriptors 0–2',
@@ -144,7 +144,7 @@ export const fsMatrix = {
     [
       '`createReadStream` / `createWriteStream`',
       '⚠️',
-      'Node v24.16.0’s `ReadStream` and `WriteStream` over the host fd table, including `fd`, `FileHandle`, custom `fs`, ranges, abort and `autoClose`. File identity after replacement, supported flags, and scheduling depend on the VFS and fd backend. See the stream-object and scenario matrices.',
+      'Node v24.16.0’s `ReadStream` and `WriteStream` over the host fd table, including `fd`, `FileHandle`, custom `fs`, ranges, abort and `autoClose`. Supported flags, and scheduling depend on the VFS and fd backend. See the stream-object and scenario matrices.',
     ],
     [
       '`fs.watch`',
@@ -194,7 +194,7 @@ export const fsMatrix = {
     [
       '`fsync` / `fdatasync` (callback, sync, promise, `FileHandle.sync`/`datasync`)',
       '✅',
-      "Answered by the store under the fd's path, never success before the bytes are as durable as the store makes them: a store nothing persists (in-process and isolate memory, an ephemeral Workbench, `LayeredFsSync`) succeeds at once; OPFS waits for the drain of every operation before the call and rejects `EIO` when it failed for the file or a directory above it; a child over the sync bridge (COI, no-COI) blocks on its owner's answer (`fs.fsync`). An fd whose file left its path still syncs, as Node. The wait keeps its program running, as Node's request; the program's end drops it, callback unheard (`fs-fsync-hold.fault.test.ts`; no-COI SDK on OPFS: `fsync-holds-loop.spec.ts`). Fault rows `opfs-sync-fsync.fault.test.ts` (wait, `EIO`, reload after fsync reads the bytes, crash between writes), `sync-rpc-fs-write-range.test.ts`; parity `fs/module-members-real`",
+      "Answered by the store of the fd's file, never success before the bytes are as durable as the store makes them: a store nothing persists (in-process and isolate memory, an ephemeral Workbench, `LayeredFsSync`) succeeds at once; OPFS waits for the drain of every operation before the call and rejects `EIO` when it failed for the file or a directory above it; a child over the sync bridge (COI, no-COI) blocks on its owner's answer (`fs.fsync`). An fd whose file left its path still syncs, as Node. The wait keeps its program running, as Node's request; the program's end drops it, callback unheard (`fs-fsync-hold.fault.test.ts`; no-COI SDK on OPFS: `fsync-holds-loop.spec.ts`). Fault rows `opfs-sync-fsync.fault.test.ts` (wait, `EIO`, reload after fsync reads the bytes, crash between writes), `sync-rpc-fs-write-range.test.ts`; parity `fs/module-members-real`",
     ],
     [
       '`fsyncSync` / `fdatasyncSync` in the realm that owns an OPFS store',
@@ -262,6 +262,5 @@ export const fsMatrix = {
   ],
   limitations: [
     '`O_SYNC`, `O_DSYNC` and unsupported numeric flag bits are rejected; the VFS has no reflinks (`COPYFILE_FICLONE_FORCE` is `ENOTSUP`).',
-    'An fd is bound to its path, not an inode: `backlog/vfs/fs-sync-fd-api-and-fsync-durability`.',
   ],
 };

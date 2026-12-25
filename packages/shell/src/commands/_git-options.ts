@@ -4,7 +4,7 @@ import { NotImplementedError } from '@riftydev/io';
 export interface VerbOptions {
   readonly verb: string;
   readonly usage: string;
-  /** Long name → its letter, then `=` if it needs a value or `?` if it may have one attached. */
+  /** Long name, or a letter without one → its letter, then `=` if it needs a value or `?` if it may have one attached. */
   readonly names: Readonly<Record<string, string>>;
 }
 
@@ -32,7 +32,8 @@ export const lacking = ({ verb }: VerbOptions, name: string): Error =>
 /** A line as git reads one: clusters, attached values, `--no-`, unique prefixes. */
 export function parseOptions(verb: VerbOptions, args: readonly string[]): ParsedOptions {
   const { names, usage } = verb;
-  const long = [...new Set(Object.keys(names).flatMap((name) => [name, `no-${name}`]))];
+  const words = Object.keys(names).filter((name) => name.length > 1);
+  const long = [...new Set(words.flatMap((name) => [name, `no-${name}`]))];
   const kindOf = (name: string): string => names[name]?.replace(/^\w/, '') ?? '';
   const options: { name: string; value?: string }[] = [];
   const operands: string[] = [];

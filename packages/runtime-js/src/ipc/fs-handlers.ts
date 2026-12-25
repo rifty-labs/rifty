@@ -12,6 +12,7 @@ import type { SyncRpcCallerContext, SyncRpcDispatcher } from '@riftydev/kernel';
 import type { FsSync, VfsDirent, VfsMutationGuard, VfsMutationIntent } from '@riftydev/vfs';
 import { guardVfsMutations } from '@riftydev/vfs/internal';
 import { linkStore, retainOwner } from '@riftydev/vfs/internal';
+import { installFsFdHandlers } from './fs-fd-handlers.ts';
 import {
   FS_METHODS,
   type FsStatShape,
@@ -77,6 +78,7 @@ export function installRuntimeJsFsHandlers(
 ): void {
   // The store, links unresolved: the caller's realm follows them in its own namespace (ADR-0596).
   const getVfs = (): FsSync => linkStore(realmVfs());
+  installFsFdHandlers(dispatcher, getVfs, mutationGuard);
   dispatcher.register(FS_METHODS.exists, (p) => getVfs().existsSync(str(obj(p), 'path')), {
     decodeBinaryRequest: decodeFsPathRequest,
   });

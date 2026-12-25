@@ -1,8 +1,16 @@
 import { type ReadFileHeadSource, readFileHeadReplyOf } from '@riftydev/runtime-js/internal';
 import { type CommandContext, ShellCommandLifecycleError } from '@riftydev/shell/child-commands';
-import type { FsStat, FsSync, VfsDirent, VfsMutationGuard, VfsMutationIntent } from '@riftydev/vfs';
+import type {
+  FsStat,
+  FsSync,
+  OpenFile,
+  VfsDirent,
+  VfsMutationGuard,
+  VfsMutationIntent,
+} from '@riftydev/vfs';
 import { VfsError, basename, dirname, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { LinkResolvingFsSync, linkView, retainOwner } from '@riftydev/vfs/internal';
+import { layeredFile, shownDirectory } from '@riftydev/vfs/internal';
 import { lstatOrNull, replacedParent } from '../glue/vfs-entries.ts';
 import {
   type GuestLayout,
@@ -34,7 +42,8 @@ function namespaceError(layout: GuestLayout, error: unknown): unknown {
     return new ShellCommandLifecycleError(guestMessage(layout, error.message), { cause: error });
   }
   if (error instanceof VfsError) {
-    const path = ownerToGuestPath(layout, error.path) ?? error.path;
+    // An open file with no name left has no path in its errors.
+    const path = (error.path && ownerToGuestPath(layout, error.path)) ?? error.path;
     return new VfsError(error.code, path, guestMessage(layout, error.message), { cause: error });
   }
   if (error instanceof Error) {
@@ -180,6 +189,26 @@ export class ProjectTerminalFsSync implements FsSync, ReadFileHeadSource {
     } catch (error) {
       rethrowNamespaceError(this.layout, error);
     }
+  }
+
+  openFileSync(path: string): OpenFile {
+    return this.run(() => {
+      const guest = normalizePath(path);
+      const resolved = this.resolve(guest);
+      if (resolved.kind === 'absent') throw new VfsError('ENOENT', guest);
+      if (resolved.kind === 'virtual') return shownDirectory(this, guest);
+      const twin = resolved.mount.area === 'twin';
+      return layeredFile(this.inner.openFileSync(resolved.owner), {
+        path: (owner) => ownerToGuestPath(this.layout, owner),
+        call: (run) => this.run(run),
+        // Judged at the open: a twin's file is never renamed out, and the path is an exchange in a guest.
+        ...(twin && {
+          change: () => {
+            throw new VfsError('EROFS', guest);
+          },
+        }),
+      });
+    });
   }
 
   existsSync(path: string): boolean {
@@ -517,8 +546,11 @@ function projectIntent(layout: GuestLayout, intent: VfsMutationIntent): VfsMutat
         // `renameSync` itself refuses a cross-mount move (EXDEV); a caller that
         // then copies + removes (GNU mv) changes only the project side.
         if (source.mount !== target.mount) {
-          if (source.mount.area === 'project') return { kind: 'rm', path: source.owner };
-          return target.mount.area === 'project' ? { kind: 'write', path: target.owner } : null;
+          if (source.mount.area === 'project')
+            return { kind: 'rm', path: source.owner, crossMount: true };
+          return target.mount.area === 'project'
+            ? { kind: 'write', path: target.owner, crossMount: true }
+            : null;
         }
       }
       if (target.mount.area !== 'project') return null;

@@ -1,6 +1,6 @@
 // Test support: one store, its publisher (covering `root`), and an FsSync that reads metadata as a
 // guest Worker does. Writes go to the store; `publisher.resync()` publishes them.
-import type { FsSync } from '../../fs-sync.ts';
+import type { FsSync, OpenFile } from '../../fs-sync.ts';
 import type { FsStat } from '../../stat-metadata.ts';
 import type { VfsDirent } from '../../types.ts';
 import { MIRRORED_CALLS, ShmMirrorClient, mirrorReads } from '../client.ts';
@@ -28,6 +28,9 @@ class Recorder implements FsSync {
   constructor(owner: FsSync, seen: (call: MetadataCall, path: string) => void) {
     this.#owner = owner;
     this.#seen = seen;
+  }
+  openFileSync(path: string): OpenFile {
+    return this.#owner.openFileSync(path);
   }
   existsSync(path: string): boolean {
     this.#seen('existsSync', path);

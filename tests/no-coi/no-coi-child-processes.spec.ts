@@ -49,6 +49,7 @@ const cases: {
     'close-authority.cjs',
     'snapshot.cjs',
     'unref-pipes.cjs',
+    'open-file.cjs',
     'tick-owner.cjs',
     'deep-signal.cjs',
     'ended-parent.cjs',

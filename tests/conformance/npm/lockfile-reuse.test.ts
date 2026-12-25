@@ -192,21 +192,36 @@ function installedCount(summary: InstalledTreeSummary): number {
   return Object.keys(summary).length;
 }
 
+/**
+ * Told by the write itself, right after the first `package.json`: the installer gives the event loop
+ * turns, so a wait that holds the loop stops it, and one that looks once a turn may miss the tree.
+ */
 async function waitForRiftyPartialTree(
   vfs: MemoryVfs,
   root: string,
   packageJsonPaths: readonly string[],
+  installing: Promise<unknown>,
 ): Promise<InstalledTreeSummary> {
-  for (let attempt = 0; attempt < 100_000; attempt++) {
-    const summary = await readRiftyInstalledTree(vfs, root, packageJsonPaths);
-    const count = installedCount(summary);
-    if (count > 0 && count < packageJsonPaths.length) return summary;
-    if (count === packageJsonPaths.length) {
-      throw new Error('rifty completed the package tree before cancellation could interrupt it');
-    }
-    await Promise.resolve();
+  const manifests = new Set(packageJsonPaths.map((path) => `${root}/${path}`));
+  const write = vfs.writeFile;
+  const written = new Promise<void>((resolve) => {
+    vfs.writeFile = async (path, data) => {
+      await write.call(vfs, path, data);
+      if (manifests.has(path)) resolve();
+    };
+  });
+  try {
+    await Promise.race([written, installing]);
+  } finally {
+    vfs.writeFile = write;
   }
-  throw new Error('rifty did not expose a partial package tree');
+  const summary = await readRiftyInstalledTree(vfs, root, packageJsonPaths);
+  const count = installedCount(summary);
+  if (count === 0) throw new Error('rifty did not expose a partial package tree');
+  if (count === packageJsonPaths.length) {
+    throw new Error('rifty completed the package tree before cancellation could interrupt it');
+  }
+  return summary;
 }
 
 const FIXTURE_ORIGIN = 'https://registry.fixture.test';
@@ -568,7 +583,7 @@ describe('install — interrupted tree repair parity', () => {
         assertPortablePaths: () => markLinkReady(),
       });
       await linkReady;
-      await waitForRiftyPartialTree(vfs, root, packageJsonPaths);
+      await waitForRiftyPartialTree(vfs, root, packageJsonPaths, interruptedRifty);
       controller.abort(reason);
       await expect(interruptedRifty).rejects.toBe(reason);
       const riftyPartial = await readRiftyInstalledTree(vfs, root, packageJsonPaths);

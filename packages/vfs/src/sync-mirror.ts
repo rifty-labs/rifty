@@ -17,16 +17,17 @@ import type { FsStat } from './stat-metadata.ts';
  */
 
 import { describeMemoryTree } from './describe-tree.ts';
-import { type FsSync, assertReadRange, assertWriteRange } from './fs-sync.ts';
+import { type FsSync, type OpenFile, assertReadRange, assertWriteRange } from './fs-sync.ts';
 import { LinkResolvingVfs } from './links-async.ts';
 import { LinkResolvingFsSync, linkStore } from './links.ts';
 import { MemoryBackend } from './memory-backend.ts';
 import { MemoryVfs } from './memory.ts';
+import { OpenNode } from './open-file/node.ts';
 import { joinPath, normalizeAbsolute } from './path.ts';
 import type { Vfs, VfsDirent } from './types.ts';
 import { VFS_P } from './vfs-nodes.ts';
 
-export type { FsSync };
+export type { FsSync, OpenFile };
 
 /** An entry of {@link MemoryFsSync.describe}: `LayeredFsSync.describe`'s explicit nodes, a directory naming its children. */
 export type MemoryNode =
@@ -62,6 +63,10 @@ export class MemoryFsSync implements FsSync {
 
   constructor(backend?: MemoryBackend) {
     this.#backend = backend ?? new MemoryBackend();
+  }
+
+  openFileSync(path: string): OpenFile {
+    return new OpenNode(this.#backend.open(normalizeAbsolute(path)), this.#backend);
   }
 
   existsSync(path: string): boolean {
@@ -279,6 +284,8 @@ export function consumeOwnedReadBytes(bytes: Uint8Array): boolean {
  */
 export function copyOnReadFs(store: FsSync): FsSync {
   return {
+    // Its reads are copies already ({@link FileNode.range}).
+    openFileSync: (p) => store.openFileSync(p),
     existsSync: (p) => store.existsSync(p),
     readFileBytesSync: (p) => {
       const out = store.readFileRangeSync(p, 0, MAX_SAFE_INT);

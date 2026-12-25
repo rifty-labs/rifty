@@ -85,6 +85,7 @@ import {
   nextTickCoiNodeFilePrograms,
   nextTickNodeFilePrograms,
 } from './next-tick-order-programs.ts';
+import { openFileCoiPrograms, openFilePrograms } from './open-file-programs.ts';
 import { receiveMessagePrograms } from './receive-message-programs.ts';
 import { unsettledTlaPrograms } from './unsettled-tla-programs.ts';
 import { workerDataPrograms } from './worker-data-programs.ts';
@@ -443,6 +444,7 @@ console.log(JSON.stringify({
 export const builtinPrograms: readonly NodeFileProgram[] = [
   ...fsIoTurnPrograms,
   ...nextTickNodeFilePrograms,
+  ...openFilePrograms,
   {
     // Paths in shared memory: a page without isolation has it too, though no `SharedArrayBuffer`.
     name: 'wasi-path-in-shared-memory',
@@ -573,7 +575,7 @@ console.log(require('node:fs').readlinkSync(__dirname + '/link'));
     argv: ['main.js'],
   },
   {
-    // Pinned: an fd is a path (ADR-0576).
+    // Pinned: runtime-js/fs-cp-replaced-file-identity.
     name: 'fs-cp-replaced-fd',
     files: { 'main.js': cpReplacedFd },
     argv: ['main.js'],
@@ -758,6 +760,7 @@ setTimeout(() => console.log('done'), 10);
 /** Rows that need `SharedArrayBuffer`, Workers or child processes: the COI host only (no-COI has none by construction). */
 export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
   ...nextTickCoiNodeFilePrograms,
+  ...openFileCoiPrograms,
   ...workerErrorPrograms,
   ...workerPostMessagePrograms,
   ...workerDataPrograms,
@@ -775,7 +778,7 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
     argv: ['main.js'],
   },
   {
-    // Pinned: the fd table is the realm's (ADR-0576).
+    // Pinned: runtime-js/fs-cp-replaced-file-identity.
     name: 'fs-cp-other-process',
     files: { 'main.js': cpOtherProcess },
     argv: ['main.js'],
