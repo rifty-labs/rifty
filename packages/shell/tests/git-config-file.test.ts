@@ -1,5 +1,5 @@
 /** What rifty's commands write to `.git/config`, read back by the host's git. */
-import { chmodSync, writeFileSync } from 'node:fs';
+import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { resetSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, expect, it } from 'vitest';
@@ -30,7 +30,7 @@ function random(seed: number) {
 
 it('40 random configs after `git config`, `remote add` and `remote remove` hold what git holds', async () => {
   const repo = await pair();
-  const { config, run, oracle } = repo;
+  const { config, compare, oracle } = repo;
   const { below, pick } = random(1);
   const sections = [
     ...['[core]\n\tbare = false', '[core] # mine\n\tignorecase = false', '[Core]\n# c\n\tx1 = 1'],
@@ -65,11 +65,13 @@ it('40 random configs after `git config`, `remote add` and `remote remove` hold 
     config(pick([text, text, text.replaceAll('\n', '\r\n')]));
     const label = JSON.stringify({ text, steps });
     for (const step of steps) {
-      // Of several values git replaces none, and it lists each url of a remote; rifty the last.
       const key = step[0] === 'config' ? step[1] : step[1] === '-v' ? 'remote.p.url' : undefined;
-      if (key && oracle('config', '--get-all', key).stdout.split('\n').length > 2) continue;
+      const several =
+        key && oracle('config', '--local', '--get-all', key).stdout.split('\n').length > 2;
+      // git lists each url of a remote, rifty the last.
+      if (several && step[0] === 'remote') continue;
       try {
-        await run(...step);
+        await compare(several ? 5 : 0, ...step);
       } catch (error) {
         throw new Error(label, { cause: error });
       }
@@ -111,6 +113,59 @@ it.each([
   await run('stash', 'push');
   await run('stash', 'pop');
   expect(Buffer.from(disk.readFileBytesSync('/r/first')).toString()).toBe('x\0y\r\n');
+});
+
+const OTHERS = '[alias]\n x = caf\xe9 \xc3\xa9\n[core]\r\n\tbare = false\n# \xff';
+it.each([
+  ['branch', '-m', 'main', 'trunk'],
+  ['branch', '-D', 'x'],
+  ['config', 'user.name', 'Zoë 𝄞'],
+  ['remote', 'add', 'p', 'https://p.example'],
+  ['remote', 'remove', 'o'],
+])('git %s %s %s leaves the other lines byte for byte', async (...line) => {
+  const { config, run, seed, disk, cwd } = await pair();
+  await seed();
+  await run('branch', 'x');
+  const own = '[branch "main"]\n d = 1\n[branch "x"]\n d = 2\n[remote "o"]\n url = u\n';
+  for (const text of [own + OTHERS, `\xef\xbb\xbf[user]\n\temail = e\n${own}${OTHERS}\n`]) {
+    config(Buffer.from(text, 'latin1'));
+    await run(...line.filter((word) => word !== undefined));
+    const ours = Buffer.from(disk.readFileBytesSync('/r/.git/config'));
+    expect(ours.toString('latin1')).toBe(readFileSync(join(cwd, '.git/config'), 'latin1'));
+    if (line[1] === '-m') await run('branch', '-m', 'trunk', 'main');
+    if (line[1] === '-D') await run('branch', 'x');
+  }
+});
+
+it.each([
+  ['1', '[alias][branch "x"]\n\td = keep\n[remote "o"]\n\turl = u\n'],
+  ['2', '[branch "x"]\n\ta = 1\n[alias] [branch "x"]\n\tb = keep\n[core][remote "o"]\n\turl = u\n'],
+])('a section whose header is not the first on its line stays, as in git: %s', async (_, text) => {
+  const repo = await pair();
+  const { config, run, compare, seed } = repo;
+  await seed();
+  for (const line of [
+    ['branch', '-D', 'x'],
+    ['branch', '-m', 'x', 'y'],
+  ]) {
+    config('');
+    await run('branch', '-f', 'x', 'main');
+    config(text);
+    await run(...line);
+    sameSettings(repo, line.join(' '));
+  }
+  if (text.includes('[core][remote')) await compare(1, 'remote', 'remove', 'o');
+  else await run('remote', 'remove', 'o');
+  sameSettings(repo, 'remote remove');
+});
+
+it('git config replaces none of several values', async () => {
+  const repo = await pair();
+  const { config, compare } = repo;
+  config('[alias]\n\tX = a\n\tx = b\n[A "S.t"]\n\tk\n\tk = 1\n');
+  await compare(5, 'config', 'Alias.X', 'c');
+  await compare(5, 'config', 'a.S.t.K', '1');
+  sameSettings(repo, 'refused');
 });
 
 it('remote add and remote remove refuse where git refuses', async () => {

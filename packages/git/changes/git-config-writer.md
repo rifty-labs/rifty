@@ -7,6 +7,9 @@
 - `deleteRemote()` of a remote that is not there or stands under a header git does not remove (`[Remote "o"]`), and `addRemote()` of one that is there, throw `RemoteError`.
 - `listRemotes()` lists remotes by name, one without a url too.
 - `stash('push')` keeps a `\` in `user.name`; it was doubled.
+- What writes `.git/config` keeps every byte of the other lines, also where the file is not UTF-8 or starts with a BOM.
+- `setConfig()` of a key with several values throws `SeveralValuesError`; it replaced the last.
+- `clone()` into a directory whose `.git` has an index is refused; it deleted the files the index named.
 
 ### Added
 

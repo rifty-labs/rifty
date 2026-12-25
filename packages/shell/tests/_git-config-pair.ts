@@ -24,18 +24,18 @@ export async function pair() {
   mkdirSync(cwd);
   const disk = syncMirror();
   disk.mkdirSync('/r', {});
-  const write = (path: string, text: string) => {
-    disk.writeFileSync(`/r/${path}`, Buffer.from(text));
+  const write = (path: string, text: string | Uint8Array) => {
+    disk.writeFileSync(`/r/${path}`, Buffer.from(text as string));
     writeFileSync(join(cwd, path), text);
   };
-  const config = (text: string) => write('.git/config', text);
+  const config = (text: string | Uint8Array) => write('.git/config', text);
   const oracle = (...args: string[]) =>
     spawnSync('git', ['-c', 'user.name=Test', '-c', 'user.email=t@example.com', ...args], {
       cwd,
       encoding: 'utf8',
       env: { HOME: home, PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1' },
     });
-  const compare = async (expected: 0 | 1 | 2 | 3 | 128, ...args: string[]) => {
+  const compare = async (expected: 0 | 1 | 2 | 3 | 5 | 128, ...args: string[]) => {
     const result = makeCtx({ cwd: '/r' });
     const status = await git(args, result.ctx);
     const native = oracle(...args);

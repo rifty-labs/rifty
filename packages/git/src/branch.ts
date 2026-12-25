@@ -30,7 +30,7 @@ import {
   tipsWith,
 } from './left-behind.ts';
 import { type RefValue, readRefs, refDeleter, shortName, withoutEnd } from './refs.ts';
-import { configFile, configText, gitdirOf } from './repo-config.ts';
+import { configFile, configText, gitdirOf, writeConfig } from './repo-config.ts';
 import {
   type Repo,
   type SwitchRepo,
@@ -503,7 +503,7 @@ async function carried(
     const { path: file, text: was } = config;
     const text =
       to === undefined ? configWithout(was, `branch.${name}`) : configRenamed(was, name, to);
-    if (text !== was) await io.writeFile(file, text);
+    if (text !== was) await writeConfig(fs, file, text);
     config.text = text;
   };
   return [

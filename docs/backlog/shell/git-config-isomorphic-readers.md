@@ -21,7 +21,7 @@ Rare, found in review, each beside git:
 - `remote`, `merge`, `fetch` or `url` without a value stops the commands that read it; in git `switch` too, after
   it has switched; `remote -v` does not show `pushurl`;
 - newer git (2.53, not 2.43) refuses `remote add o/x` beside `o`;
-- `remote remove` takes out a remote whose header is not first on its line, or has a `]` in the name and a comment, where git refuses;
+- `remote remove` takes out a remote whose header has a `]` in the name and a comment, where git refuses;
 - `clone` of a remote whose HEAD is a commit that a branch names too stands on the branch, git on the commit;
 - a remote `origin.fetch` beside `origin` is refused (`git.remote.name`), so are fetch and pull where git wrote it:
   isomorphic-git takes the header for a `fetch` line;

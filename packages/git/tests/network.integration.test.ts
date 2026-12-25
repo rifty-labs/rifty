@@ -544,6 +544,7 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
     ['a remote branch', '.git/refs/remotes/origin/main', 'already exists'],
     ['a tag', '.git/refs/tags/v1', 'already exists'],
     ['packed refs', '.git/packed-refs', 'already exists'],
+    ['an index', '.git/index', 'already exists'],
     ['refs that cannot be listed', undefined, 'injected'],
   ] as const)('refuses to clone into a .git with %s', async (_, ref, message) => {
     const vfs = memoryVfs();

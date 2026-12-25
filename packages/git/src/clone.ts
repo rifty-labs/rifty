@@ -7,6 +7,25 @@ import { followOneBranch, narrow } from './one-branch.ts';
 import { addRemote, fetchOf, listRemotes, setSetting } from './repo-config.ts';
 import { follow, orAbsent } from './switch-ref.ts';
 import type { CloneArgs } from './types.ts';
+import { fileIn } from './worktree-entry.ts';
+
+/**
+ * isomorphic-git would fetch, then check out the ref that is there, not the fetched one, and delete
+ * the files of the index. A `.git` file or link points at a repository elsewhere.
+ */
+export async function assertNothingIn(
+  io: Parameters<typeof fileIn>[0],
+  abs: Parameters<typeof fileIn>[1],
+  dir: string,
+  gitdir: { isDirectory(): boolean },
+): Promise<void> {
+  let found = !gitdir.isDirectory();
+  for (const path of ['.git/refs', '.git/packed-refs', '.git/index']) {
+    found ||= (await fileIn(io, abs, path)) !== undefined;
+  }
+  if (found)
+    throw new Error(`destination path '${dir}' already exists and is not an empty directory.`);
+}
 
 /** `fs` shows isomorphic-git its config ({@link withShownConfig}), `fileFs` has the file itself. */
 export async function cloneInto(

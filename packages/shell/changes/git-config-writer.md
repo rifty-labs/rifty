@@ -5,3 +5,5 @@
 - `git remote` lists remotes by name, and `git remote -v` one without a url.
 - `git add` and `git status` obey `core.filemode` under a section header with a comment, and no longer stop when it is a number or empty.
 - `git clone` of a repository whose HEAD is a commit, not a branch, stands on that commit; it failed.
+- `git config`, `git remote` and `git branch -m`, `-d` keep every byte of the other lines of `.git/config`, also in a file that is not UTF-8 or starts with a BOM.
+- `git config <key> <value>` of a key with several values is refused (status 5); it replaced the last.

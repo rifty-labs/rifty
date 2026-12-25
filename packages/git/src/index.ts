@@ -22,6 +22,7 @@ export {
   PushStopped,
   RemoteBranchAmbiguityError,
   RemoteError,
+  SeveralValuesError,
   StartPointError,
   StashRefusal,
   InTheWayError,

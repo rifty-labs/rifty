@@ -17,9 +17,9 @@ interface ConfigItem extends Omit<ConfigEntry, 'name'> {
   readonly end: number;
 }
 
-/** Blanks; a comment; `[section "subsection"]`; `name = value # comment` up to the end of its line. */
+/** A BOM at the start; blanks; a comment; `[section "subsection"]`; `name = value # comment` up to the end of its line. */
 const ITEM =
-  /[ \t\r\n]+|[#;][^\n]*|\[([a-z\d.-]+)(?:[ \t\r]+"((?:[^"\\\n]|\\[^\n])*)")?\]|([a-z][a-z\d-]*)[ \t]*(?:=((?:[^"\\\n#;]|\\(?:\r\n|\r(?!\n)|[^\r])|"(?:[^"\\\n]|\\(?:\r\n|\r(?!\n)|[^\r]))*")*)(?:[#;][^\n]*)?)?(?=\r?\n)/gisy;
+  /^\uFEFF|[ \t\r\n]+|[#;][^\n]*|\[([a-z\d.-]+)(?:[ \t\r]+"((?:[^"\\\n]|\\[^\n])*)")?\]|([a-z][a-z\d-]*)[ \t]*(?:=((?:[^"\\\n#;]|\\(?:\r\n|\r(?!\n)|[^\r])|"(?:[^"\\\n]|\\(?:\r\n|\r(?!\n)|[^\r]))*")*)(?:[#;][^\n]*)?)?(?=\r?\n)/gisy;
 const ESCAPED: Readonly<Record<string, string>> = {
   n: '\n',
   t: '\t',
@@ -111,6 +111,11 @@ function keyParts(key: string): Omit<ConfigEntry, 'value'> {
     name: key.slice(last + 1),
   };
 }
+/** The key as git names it when it refuses one. */
+export function keyName(key: string): string {
+  const parts = keyParts(key);
+  return `${sectionOf(parts)}.${parts.name.toLowerCase()}`;
+}
 /** Joined, since git reads the old header `[branch.main]` as `[branch "main"]`. */
 export const sectionOf = ({ section, subsection }: Omit<ConfigEntry, 'name' | 'value'>): string =>
   [section.toLowerCase(), ...(subsection === undefined ? [] : [subsection])].join('.');
@@ -194,6 +199,7 @@ export const configRenamed = (config: string, from: string, to: string): string 
     return headerText('branch', to) + text.slice(header.end - header.start);
   });
 
+/** As git, which finds a section to change by its lines: a header after something else is not one. */
 function withSections(
   config: string,
   name: string,
@@ -203,6 +209,8 @@ function withSections(
   return headers.reduceRight((text, header, i) => {
     const [section] = /[^["\s\]]+/.exec(text.slice(header.start)) ?? [];
     if (sectionOf(header) !== name || !name.startsWith(section ?? '')) return text;
+    const line = config.lastIndexOf('\n', header.start) + 1;
+    if (config.slice(line, header.start).trim() !== '') return text;
     const end = headers[i + 1]?.start ?? config.length;
     const changed = change(config.slice(header.start, end), header);
     return text.slice(0, header.start) + changed + text.slice(end);

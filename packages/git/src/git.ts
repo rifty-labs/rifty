@@ -18,7 +18,7 @@ import git, {
 } from 'isomorphic-git';
 import { addPaths } from './add.ts';
 import { branchUpstream, changeBranch, listBranchEntries } from './branch.ts';
-import { cloneInto } from './clone.ts';
+import { assertNothingIn, cloneInto } from './clone.ts';
 import {
   type CommitWords,
   type FileStat,
@@ -71,7 +71,7 @@ import {
   gitdirOf,
   listRemotes,
   removeRemote,
-  setSetting,
+  replaceSetting,
 } from './repo-config.ts';
 import { type Written, assertMerged, resetIndex, unmergedPaths } from './reset-index.ts';
 import { shallowCommits } from './shallow.ts';
@@ -117,7 +117,6 @@ import {
   GITLINK,
   above,
   assertInPlace,
-  fileIn,
   parentsOf,
   placeEntry,
   removeEntries,
@@ -742,7 +741,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       return getSetting(carrier.fs, dir, path, bare);
     },
     setConfig(path, value) {
-      return setSetting(carrier.fs, dir, path, value);
+      return replaceSetting(carrier.fs, dir, path, value);
     },
     async setUpstream(name, upstream) {
       await (await follow({ fs: carrier.fs, dir }, name, upstream))();
@@ -925,15 +924,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       assertCorsReachable(args.url, corsProxy);
       // ADR-0357: a probe storage failure must not arm the cleanup below.
       const gitdir = await bound.fs.promises.lstat(abs('.git')).catch(absentOnProbe);
-      // isomorphic-git would fetch, then check out the ref that is there, not the fetched one.
-      // A `.git` file or link points at a repository elsewhere.
-      if (
-        gitdir &&
-        (!gitdir.isDirectory() ||
-          (await fileIn(gatedFs, abs, '.git/refs')) ||
-          (await fileIn(gatedFs, abs, '.git/packed-refs')))
-      )
-        throw new Error(`destination path '${dir}' already exists and is not an empty directory.`);
+      if (gitdir) await assertNothingIn(gatedFs, abs, dir, gitdir);
       try {
         return await cloneInto({ ...repo, fileFs: carrier.fs }, args, net, preflightTreeUnion);
       } catch (e) {
