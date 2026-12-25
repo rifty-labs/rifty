@@ -9,7 +9,7 @@ import { createChildOutput } from '@riftydev/kernel/internal';
  * are started by `spawn` under its pid, so killing it ends its tree.
  */
 
-import type { Readable, StdinState, Writable } from '@riftydev/io';
+import type { Readable, SignalName, StdinState, Writable } from '@riftydev/io';
 import { bindFrame } from '@riftydev/io/internal';
 import { type ProcessHandle, globalProcessManager } from '@riftydev/kernel';
 import {
@@ -45,6 +45,10 @@ export interface ChildCommandStdio extends HostTerminalStdio {
   readonly stdout: ChildCommandOutput;
   readonly stderr: ChildCommandOutput;
   readonly signal?: AbortSignal;
+  /** Where a child takes signals sent to its whole tree (the shell's `timeout`). */
+  readonly foreground?: {
+    join(deliver: (signal: SignalName) => void): (diedOf: string | null) => void;
+  };
 }
 
 export type ChildCommandExit =
