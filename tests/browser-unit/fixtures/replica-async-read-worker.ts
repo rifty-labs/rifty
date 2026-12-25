@@ -126,6 +126,17 @@ self.onmessage = async ({ data }: MessageEvent<{ readonly namespace: string }>) 
     await childCommit;
     resume?.();
     reads.dirMtimeAcrossCommit = (await stat).mtime === fs.statSync('/r/t').mtime;
+    // Last (it closes the store): reads started before closeAll() in the same turn complete, as on main.
+    fs.writeFileSync('/r/t/z', text('z'));
+    await store.flush();
+    const beforeClose = [
+      view.readFileText('/r/t/z'),
+      view.stat('/r/t/z').then((stat) => stat.size),
+      view.readdir('/r/t').then((entries) => entries.length),
+      view.exists('/r/t/z'),
+    ];
+    store.closeAll();
+    reads.beforeClose = await Promise.all(beforeClose.map((read) => read.catch(failed)));
     self.postMessage({
       ok: true,
       result: { git: { exitCode: git.exitCode, stdout: git.stdout, stderr: git.stderr }, reads },

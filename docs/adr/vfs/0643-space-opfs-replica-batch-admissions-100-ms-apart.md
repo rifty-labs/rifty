@@ -142,14 +142,18 @@ microtask flags) schedule events, not persistence: nothing to reuse.
      there changes the listing; a grandchild does not, so the rule stops at
      direct children. For `stat` such an op changes only the directory's
      mtime (a replica directory's size is always 0, its mode is its own op),
-     which its commit takes from the live tree: `stat` answers kind, size
-     and mode from the store and, when an op was pending directly inside at
-     the call, the mtime the live tree had then — taken before the store
-     read, which that child's commit may outrun. It waits for no child
-     (`exists` through it).
+     which its commit takes from the live tree: with nothing pending at or
+     above the path, `stat` answers kind, size and mode from the store and,
+     when an op was pending directly inside at the call, the mtime the live
+     tree had then — taken before the store read, which that child's commit
+     may outrun. It waits for no child (`exists` through it). With an op
+     pending at or above, the store answers after the barrier.
    A link is followed by a second store call on its target path
    (`LinkResolvingVfs`), with its own check: a pending op on the target or on a
-   directory of its resolved path is seen. Nothing pending → no barrier. Cost:
+   directory of its resolved path is seen. A barrier's commit captures the live
+   tree (§3), so the read may also see writes made after it, never miss one
+   made before. Nothing pending → no barrier, and the store read starts in the
+   call's turn, as on main. Cost:
    a lookup per path prefix in the scheduler's registry and per-directory
    child index (`/`'s children: a registry walk, ≤ 4096 ops); a barrier costs
    one commit of what gathered. Readers:
@@ -247,6 +251,7 @@ microtask flags) schedule events, not persistence: nothing to reuse.
   commit, neither waits nor leaves the directory unclean;
   `replica-async-read.spec.ts` `dirMtimeAcrossCommit`: the child's commit lands
   while the directory's store read is out, `stat` still answers its mtime;
+  `beforeClose`: reads started before `closeAll()` in the same turn complete;
   `install-mirror-proof.spec.ts` (files layout) `kind`: another writer
   replaced a clean directory with a file, `mkdir -p` does not skip;
   `tests/no-coi/no-coi-install-dedup.spec.ts` (a cached install writes neither

@@ -26,14 +26,17 @@ class ReplicaVfs implements Vfs {
     }
   }
 
-  /** Pending writes that can change the answer reach the store first: bounded, never rejects. */
+  /** Pending writes that can change the answer reach the store first: bounded, never rejects.
+   * Nothing pending → the store read starts in the call's turn, as on main (a `closeAll()` right
+   * after still lets it finish). */
   private async read<T>(
     path: string,
     context: OpfsErrorContext,
     action: () => Promise<T>,
     children = false,
   ): Promise<T> {
-    await this.sync().readBarrier(path, children);
+    const barrier = this.sync().readBarrier(path, children);
+    if (barrier) await barrier;
     return this.native(path, context, action);
   }
 
@@ -93,7 +96,7 @@ class ReplicaVfs implements Vfs {
       barrier === undefined && sync.hasPendingInside(normalized)
         ? sync.statSyncOrNull(normalized)?.mtime
         : undefined;
-    await barrier;
+    if (barrier) await barrier;
     const stat = await this.native(normalized, 'file', () => this.store.stat(normalized));
     return stat.isDirectory && live !== undefined ? { ...stat, mtime: live } : stat;
   }
