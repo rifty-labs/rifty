@@ -100,7 +100,7 @@ describe('a command waiting for input', () => {
     expect(await left(['ab\n', 'cd\n', '\x04'])).toEqual([shown, listeners]);
   });
 
-  it.each(['cat', 'wc -l', 'cat > f'])(
+  it.each(['cat', 'wc -l', 'cat > f', 'echo "$(</dev/stdin)"', 'echo x > "f$(</dev/stdin)"'])(
     'a line entered as Ctrl-C comes is dropped: %s',
     async (line) => {
       const sh = shell();
@@ -109,7 +109,7 @@ describe('a command waiting for input', () => {
       keys('ab\n\x03');
       expect(await run).toMatchObject({ exitCode: 130 });
       expect(out).toEqual([]);
-      expect((await sh.run('cat f')).stdout).toBe('');
+      expect((await sh.run('cat f; ls')).stdout).toBe(line === 'cat > f' ? 'f\n' : '');
     },
   );
 
