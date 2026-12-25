@@ -92,3 +92,6 @@ Smaller differences, same table:
 | `git branch new <start>` with `[include]` in `.git/config` | read: a remote there counts | as if the file were not there |
 
 The last six come from reading `.git/config` without git's grammar.
+| `git switch -c l`, `checkout -b l` without a start, `branch.autoSetupMerge=always` | `l` follows the current branch | follows nothing (`git branch l` is right) |
+| `-a` beside a tag called `origin/main` | `remotes/origin/HEAD -> remotes/origin/main` | `-> origin/main` |
+| `-vv`, `status -sb`: `merge = refs/remotes/origin/HEAD` with `remote = .` | `origin/main`, where it leads | `origin` |

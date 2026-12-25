@@ -37,3 +37,5 @@ code: [packages/shell/src/commands/_git-status.ts]
   git takes them. Onto a file: status 1 and other words.
 - Detached: git names what was checked out (`HEAD detached at v1`, `from …`), rifty the commit HEAD is
   at. Needs a reflog.
+- A bad line in `.git/config.worktree` stops the commands that ask for an upstream; `commit` goes on, git stops
+  with 128. A directory of that name: git 128, rifty takes it for no file.
