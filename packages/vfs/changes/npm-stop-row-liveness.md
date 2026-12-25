@@ -1,0 +1,1 @@
+- rifty's own OPFS reads and hashes no longer count as the running program's pending work.

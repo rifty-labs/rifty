@@ -64,6 +64,14 @@ import { createWorkbenchProjectRuntime } from './workbench-project-runtime.ts';
 import { createWorkbenchProjectStore } from './workbench-project-store.ts';
 import { createWorkbenchProjectVfs } from './workbench-project-vfs.ts';
 
+// Taken by `@riftydev/vfs` at load: counted from before it.
+const digest = vi.hoisted(() => {
+  const { subtle } = globalThis.crypto;
+  const counted = vi.fn(subtle.digest.bind(subtle));
+  subtle.digest = counted;
+  return counted;
+});
+
 const VITE_PORT = 6_127;
 const OWNER_TOKEN = 'first-materialization-owner';
 const NODE_ENTRY_WORKER_URL = 'https://playground.test/workers/node-entry.js';
@@ -1892,7 +1900,7 @@ describe('Workbench companion first materialization Contract+RED', () => {
       'fetch',
       vi.fn(async () => new Response(gzipped)),
     );
-    const digest = vi.spyOn(globalThis.crypto.subtle, 'digest');
+    digest.mockClear();
     const h = ownerHarness();
 
     const definition = withPlaygroundMetadata(

@@ -1,4 +1,5 @@
 import { NotImplementedError } from './errors.ts';
+import { hostDigest } from './host-bytes.ts';
 import { OpfsPreloadError } from './opfs-preload.ts';
 import type { ReplicaImage, ReplicaRecord } from './opfs-replica-types.ts';
 import { dirnameNormalized, normalizeAbsolute } from './path.ts';
@@ -26,7 +27,7 @@ function unsupported(feature: string): never {
 }
 
 export async function replicaDigest(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
-  return [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))]
+  return [...new Uint8Array(await hostDigest('SHA-256', bytes))]
     .map((byte) => byte.toString(16).padStart(2, '0'))
     .join('');
 }
