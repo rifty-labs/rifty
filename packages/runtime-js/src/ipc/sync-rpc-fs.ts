@@ -45,6 +45,7 @@ const VFS_ERROR_CODES = new Set<VfsErrorCode>([
   'EDQUOT',
   'EIO',
   'ELOOP',
+  'ENXIO',
   // The owner's store names a link to follow; this realm's view follows it (ADR-0596).
   'ELINK',
 ]);

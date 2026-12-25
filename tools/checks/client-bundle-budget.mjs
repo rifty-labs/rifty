@@ -49,6 +49,11 @@
  * probe 51719702900; main 574414, queue 51714434261); #1377 +426 (574433, probe 51711113880; main 574007,
  * queue 51706993423); #1475 +436 (564286, probe 51706616031; main 563850, queue 51701380092). Their sum,
  * not a run: 585581.
+ * 2026-12-25, start set + runner gzip only: 592000 → 600000 (the manager's decision). Cause: PRs in work
+ * together, no leak. CI packed runs: #1477, `sh` files run the language of a `sh -c` line, +2846 (589271,
+ * queue 51755197607; main 586425, queue 51750578548); #1485, `receiveMessageOnPort` and Node's listeners of
+ * a `MessagePort`, +3654 (590081, probe 51756523961; main 586427, queue 51745008075). Their sum, not a run:
+ * 592925. #1485's part cannot come later: a program calls it synchronously, a chunk arrives by a promise.
  * Raw reports/requests: docs/backlog/toolchain-build/reference/client-bundle-budget-evidence.json.
  */
 export const CLIENT_BUNDLE_BUDGETS = {
@@ -60,7 +65,7 @@ export const CLIENT_BUNDLE_BUDGETS = {
 
 /** Start set + what runs a program, both fetched at every boot (ADR-0620). */
 export const CLIENT_BUNDLE_BOOT_BUDGETS = {
-  toolchain: { min: 1_830_000, gzip: 592_000 },
+  toolchain: { min: 1_830_000, gzip: 600_000 },
 };
 
 /** The report must already include all readiness-joined JS requests. */

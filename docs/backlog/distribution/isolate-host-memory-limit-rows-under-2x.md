@@ -12,7 +12,7 @@ code: [packages/isolate-host/tests/fs-write-memory-cost.test.ts, packages/isolat
 
 AGENTS.md §Fidelity: «a threshold the test chooses sits ≥2× from that row's real reading, both counted from zero». A documented number, such as a README limit or the watchdog's `256 + 3 × memoryLimitMb`, is tested at exactly its value and is outside this rule.
 
-The list below was **read from the code, not measured**. While fixing #1528, PR #1545's author picked rows whose chosen `memoryLimitMb`, heap or RSS limit looks close to the amount it decides on. Line numbers are on `main` `0986082ec1`. Left out: the RSS row of issue #1502, `sandbox-faults.test.ts:1344` "bursts stay on one warm worker" (closed there). Rows marked *(documented number)* judge the watchdog formula or the 256 MiB idle line; their ≥2× does not apply to that number, only to the input the row chooses against it.
+The list below was **read from the code, not measured**. While fixing #1528, PR #1545's author picked rows whose chosen `memoryLimitMb`, heap or RSS limit looks close to the amount it decides on. Line numbers are on `main` `0986082ec1`. Left out: the RSS row of issue #1502, `sandbox-faults.test.ts:1344` "bursts stay on one warm worker" (closed there); `limits.test.ts:89` (#1559: 2e6 small objects, over 145 MiB, died at 128 and completed at 512 here, completed at 128 in #1559; now 7.5e5, needing a limit of 62, at 24 and 256). Rows marked *(documented number)* judge the watchdog formula or the 256 MiB idle line; their ≥2× does not apply to that number, only to the input the row chooses against it.
 
 **The row's own comment or title gives a reading.** These come first:
 - `fs-write-memory-cost.test.ts:23/24/35/41/54`: the file header says a write of N bytes needs up to 2N. That is up to 100 MiB for the 50 MiB write refused at 96 (about 1×), against 160 for the fit.
@@ -29,7 +29,6 @@ The list below was **read from the code, not measured**. While fixing #1528, PR 
 - `template-generated.test.ts:332`: about 900 MiB held, about 115 MiB before; the comment itself says "margin 2×".
 
 **No reading in the row; the limit alone looks close**:
-- `limits.test.ts:89`: 2e6 small objects die at 128 MiB, complete at 512.
 - `pool-faults.test.ts:502` "large code is read linearly: 8 MiB runs, 40 MiB ends on its own".
 - `pool-template-faults.test.ts:186`: the watchdog read over `rssCeilingBytes([32, 16]) + 32 MiB` *(documented number)*.
 - `sandbox-acceptance.test.ts:1264/1269` (memoryLimitMb 80) and `:1752` (RSS over 400 MiB at memoryLimitMb 512).

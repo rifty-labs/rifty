@@ -39,14 +39,15 @@ export {
   type LinkMount,
   type LinkRealm,
   LinkResolvingFsSync,
-  LinkResolvingVfs,
   type LinkViewOptions,
   linkStore,
   retainOwner,
   linkView,
   mountedLinkRealm,
 } from '../links.ts';
+export { LinkResolvingVfs } from '../links-async.ts';
 export { hardLink } from '../hard-link.ts';
+export { isSocketTarget, socketTarget } from '../socket-file.ts';
 export { MemoryBackend } from '../memory-backend.ts';
 export { type OpenFileLayer, layeredFile, shownDirectory } from '../open-file/layer.ts';
 export {
