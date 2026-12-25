@@ -1,9 +1,11 @@
 import { NotImplementedError } from '@riftydev/io';
-import { joinPath } from '@riftydev/vfs/internal';
-import { walkPath } from '@riftydev/vfs/internal';
+import { basename, joinPath, walkPath } from '@riftydev/vfs/internal';
 import git from 'isomorphic-git';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
+import { IgnoreRules } from './ignore-rules.ts';
+import { pathspecMatch } from './pathspec.ts';
+import { gitdirOf } from './repo-config.ts';
 import type { StatusEntry, SupportedStatusEntry } from './types.ts';
 
 /** Reachable isomorphic-git `${head}${workdir}${stage}` statusMatrix states. */
@@ -144,30 +146,37 @@ export function porcelainStatusLines(code: GitStatusMatrixCode): readonly GitPor
   }
 }
 
-/**
- * `statusMatrix` never descends into repo-relative `path`: its own prune (an ignored workdir
- * entry absent from HEAD and the index), so nothing written under `path` changes `status()`.
- */
+/** Nothing written at or under the repo-relative `path` changes `status()`: untracked and ignored. */
 export async function statusSkips(fs: GitFs, dir: string, path: string): Promise<boolean> {
-  // Index and HEAD paths use canonical spelling. A trailing slash alone breaks both checks.
+  // Index paths use canonical spelling. A trailing slash alone breaks the check.
   if (path.split('/').some((part) => !part || part === '.' || part === '..')) return false;
   // A gitdir: file or link can put ignore rules outside the watched worktree.
-  const metadata = await fs.promises.lstat(joinPath(dir, '.git')).catch(absentOnProbe);
+  const gitdir = joinPath(dir, '.git');
+  const metadata = await fs.promises.lstat(gitdir).catch(absentOnProbe);
   if (!metadata || !metadata.isDirectory()) return false;
   const within = (tracked: string): boolean => tracked === path || tracked.startsWith(`${path}/`);
   if ((await git.listFiles({ fs, dir })).some(within)) return false;
-  if (!(await git.isIgnored({ fs, dir, filepath: path }))) return false;
-  let inHead = false;
-  await git.walk({
-    fs,
-    dir,
-    trees: [git.TREE({ ref: 'HEAD' })],
-    map: async (filepath) => {
-      if (filepath === path) inHead = true;
-      return filepath === '.' || path.startsWith(`${filepath}/`) ? true : null;
-    },
-  });
-  return !inHead;
+  if (basename(path) === '.git') return true;
+  // It may be, or become, a file or a directory.
+  const rules = new IgnoreRules({ fs, dir, gitdir });
+  return (await rules.cover(path, false)) && (await rules.cover(path, true));
+}
+
+/** Those of the repo-relative `paths` that a rule covers, each as the file or directory it is, `d/` as `d`. */
+export async function ignoredPaths(
+  fs: GitFs,
+  dir: string,
+  paths: readonly string[],
+): Promise<string[]> {
+  const rules = new IgnoreRules({ fs, dir, gitdir: await gitdirOf(fs, dir) });
+  const found: string[] = [];
+  for (const path of paths) {
+    if (path === '.' || path.split('/').includes('.git')) continue;
+    const entry = await fs.promises.lstat(joinPath(dir, path)).catch(absentOnProbe);
+    const name = path.replace(/\/$/, '');
+    if (entry && (await rules.cover(name, entry.isDirectory()))) found.push(path);
+  }
+  return found;
 }
 
 function oncePerPath<T>(read: (path: string) => Promise<T>) {
@@ -183,30 +192,83 @@ function oncePerPath<T>(read: (path: string) => Promise<T>) {
   };
 }
 
-/** One read-only walk. Keep the original promises (including misses) above the ADR-0357 carrier. */
-export function statusMatrix(fs: GitFs, dir: string) {
+/** `[path, head, workdir, stage]`, numbered as isomorphic-git's `statusMatrix`. */
+export type StatusRow = readonly [path: string, head: number, workdir: number, stage: number];
+
+export interface StatusScope {
+  /** Repo-relative directory or file; the whole worktree without it. */
+  readonly path?: string;
+  /** Ignored files too: `git add -f`. */
+  readonly ignored?: boolean;
+  /** Only what HEAD or the index has: ignore rules are not read. */
+  readonly tracked?: boolean;
+}
+
+/**
+ * One read-only walk of HEAD, the worktree and the index. isomorphic-git's own reads ignore rules
+ * otherwise than git ({@link IgnoreRules}), and asks them only about a path HEAD does not have, where
+ * git asks about every path the index does not.
+ */
+export async function statusMatrix(
+  fs: GitFs,
+  dir: string,
+  { path: scope = '.', ignored = false, tracked = false }: StatusScope = {},
+): Promise<StatusRow[]> {
+  const scan = readOnce(fs);
+  const rules = new IgnoreRules({ fs: scan, dir, gitdir: await gitdirOf(scan, dir) });
+  const submodules: string[] = [];
+  return git.walk({
+    fs: scan,
+    dir,
+    trees: [git.TREE({ ref: 'HEAD' }), git.WORKDIR({ refresh: false }), git.STAGE()],
+    map: async (path, [head, disk, stage]): Promise<StatusRow | null | undefined> => {
+      const within = pathspecMatch(path, scope);
+      if (!within && path !== '.' && !scope.startsWith(`${path}/`)) return null;
+      if (basename(path) === '.git' || (tracked && !head && !stage)) return null;
+      const work = submodules.some((name) => path.startsWith(`${name}/`)) ? null : disk;
+      const [was, now, staged] = await Promise.all([head?.type(), work?.type(), stage?.type()]);
+      const untracked = now !== undefined && now !== staged && path !== '.';
+      const hidden = untracked && !ignored && !tracked && (await rules.cover(path, now === 'tree'));
+      if (hidden && !head && !stage) return null;
+      // A submodule. Out of the index, its directory is one like any other.
+      if (staged === 'commit') {
+        if (was !== 'tree') return null;
+        submodules.push(path);
+        return;
+      }
+      if (!within) return;
+      const file = now === 'blob' && !hidden;
+      const [before, index] = [
+        was === 'blob' ? await head?.oid() : undefined,
+        staged === 'blob' ? await stage?.oid() : undefined,
+      ];
+      if (!before && !index && !file) return;
+      // Nothing to compare it with: not read.
+      const copy = file ? (before || index ? await work?.oid() : 'new') : undefined;
+      const codes = [undefined, before, copy, index];
+      return [path, codes.indexOf(before), codes.indexOf(copy), codes.indexOf(index)];
+    },
+  });
+}
+
+/** Each path is asked for once. Keep the original promises (including misses) above the ADR-0357 carrier. */
+function readOnce(fs: GitFs): GitFs {
   const inner = fs.promises;
-  const rules = oncePerPath((path) => inner.readFile(path, 'utf8'));
   const lstat = oncePerPath((path) => inner.lstat(path));
-  const leaf = Object.assign(new Error('ENOTDIR'), { code: 'ENOTDIR' });
-  const scan: GitFs = {
+  return {
     promises: {
       ...inner,
       stat: oncePerPath((path) => inner.stat(path)),
       lstat,
-      readFile(path, opts) {
-        // Leave the argless capability probe and binary blob reads alone.
-        return opts === 'utf8' && (path.endsWith('/.gitignore') || path.endsWith('/info/exclude'))
-          ? rules(path)
-          : inner.readFile(path, opts);
-      },
       async readdir(path) {
-        // GitWalkerFs asks for children before it asks for the entry type.
-        // Leave link handling to worktreeLinksAsLeaves. External metadata can use links.
-        if ((await lstat(path)).isFile()) throw leaf;
-        return inner.readdir(path);
+        // GitWalkerFs types every entry and fails on a missing one. An entry deleted since the
+        // listing is no entry.
+        const names = await inner.readdir(path);
+        const found = await Promise.all(
+          names.map((name) => lstat(joinPath(path, name)).catch(absentOnProbe)),
+        );
+        return names.filter((_, i) => found[i]);
       },
     },
   };
-  return git.statusMatrix({ fs: scan, dir, refresh: false });
 }

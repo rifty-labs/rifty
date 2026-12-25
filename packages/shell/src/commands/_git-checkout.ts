@@ -9,15 +9,20 @@
 import {
   BranchExistsError,
   BranchNameError,
+  BrokenBranchError,
   CallerDirectoryError,
   CheckoutConflictError,
   type CheckoutResult,
+  DateFormatError,
   FileOrRemoteBranchError,
+  IdentError,
+  NoCommitCheckedOutError,
   NotCommitError,
   PathspecError,
   RemoteBranchAmbiguityError,
   StartPointError,
   UnmergedIndexError,
+  UnmergedPathsError,
   type makeGit,
   pathspecMatch,
   requireSupportedStatusEntries,
@@ -26,6 +31,7 @@ import { NotImplementedError } from '@riftydev/io';
 import { isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import type { CommandContext } from '../types.ts';
 import { throwIfStorageFailure } from './_git-errors.ts';
+import { GitUsageError } from './_git-options.ts';
 import { hasGlobMeta } from './_glob.ts';
 
 /**
@@ -34,41 +40,10 @@ import { hasGlobMeta } from './_glob.ts';
  * (public API only — no deep import of package internals).
  */
 type Git = ReturnType<typeof makeGit>;
+/** From a pathspec as typed to one from the root of the repository; `/` at its end stays. */
 export type PathspecMapper = (pathspec: string) => string;
 
 export const identityPathspec: PathspecMapper = (pathspec) => pathspec;
-
-const INIT_VALUE_OPTS = new Set([
-  '-b',
-  '--initial-branch',
-  '--template',
-  '--separate-git-dir',
-  '--object-format',
-  '--ref-format',
-]);
-
-/** True when `git init` receives an empty positional directory operand (not an option value). */
-export function hasEmptyInitDir(args: readonly string[]): boolean {
-  let flagsDone = false;
-  for (let i = 1; i < args.length; i++) {
-    const arg = args[i] as string;
-    if (flagsDone) {
-      if (arg === '') return true;
-      continue;
-    }
-    if (arg === '--') {
-      flagsDone = true;
-      continue;
-    }
-    if (INIT_VALUE_OPTS.has(arg)) {
-      i++;
-      continue;
-    }
-    if (arg.startsWith('-')) continue;
-    if (arg === '') return true;
-  }
-  return false;
-}
 
 export function makeRepoPathspecMapper(root: string, cwd: string): PathspecMapper {
   const repoRoot = normalizePath(root);
@@ -82,8 +57,10 @@ export function makeRepoPathspecMapper(root: string, cwd: string): PathspecMappe
           ? normalizePath(pathspec)
           : normalizePath(joinPath(repoCwd, pathspec));
     if (absolute === repoRoot) return '.';
-    if (repoRoot === '/') return absolute.slice(1);
-    if (absolute.startsWith(`${repoRoot}/`)) return absolute.slice(repoRoot.length + 1);
+    // `a/`, `a/.` and `.` name a directory, never the file that has its name.
+    const end = /(^|\/)\.{0,2}$/.test(pathspec) ? '/' : '';
+    if (repoRoot === '/') return absolute.slice(1) + end;
+    if (absolute.startsWith(`${repoRoot}/`)) return absolute.slice(repoRoot.length + 1) + end;
     throw new OutsideRepoPathspecError(pathspec, repoRoot);
   };
 }
@@ -167,6 +144,20 @@ const REFUSALS: Record<CheckoutConflictError['refusals'][number]['why'], [string
     'Please move or remove them before you switch branches.',
   ],
 };
+
+export function renderRefusals(
+  { refusals }: CheckoutConflictError,
+  ctx: CommandContext,
+  by: 'checkout' | 'merge' = 'checkout',
+): void {
+  const say = (text: string): string =>
+    by === 'merge' ? text.replace(/checkout:$/, 'merge:').replace('switch branches', by) : text;
+  for (const { why, files } of refusals) {
+    const [lead, advice] = REFUSALS[why].map(say);
+    ctx.stderr.write(`error: ${lead}\n${files.map((f) => `\t${f}\n`).join('')}${advice}\n`);
+  }
+  ctx.stderr.write('Aborting\n');
+}
 
 /**
  * Render a `switch`-result as real git does: carried-over changes and tracking to stdout, every
@@ -265,16 +256,16 @@ hint: checkout.defaultRemote=origin in your config.
  */
 export function renderCheckoutError(e: unknown, ctx: CommandContext): number {
   if (e instanceof CheckoutConflictError) {
-    for (const { why, files } of e.refusals) {
-      const [lead, advice] = REFUSALS[why];
-      ctx.stderr.write(`error: ${lead}\n${files.map((f) => `\t${f}\n`).join('')}${advice}\n`);
-    }
-    ctx.stderr.write('Aborting\n');
+    renderRefusals(e, ctx);
     return 1;
   }
   if (e instanceof UnmergedIndexError) {
     for (const file of e.files) ctx.stdout.write(`${file}: needs merge\n`);
     ctx.stderr.write(`error: ${e.message}\n`);
+    return 1;
+  }
+  if (e instanceof UnmergedPathsError) {
+    for (const path of e.paths) ctx.stderr.write(`error: path '${path}' is unmerged\n`);
     return 1;
   }
   if (e instanceof RemoteBranchAmbiguityError) {
@@ -310,8 +301,29 @@ export function renderCheckoutError(e: unknown, ctx: CommandContext): number {
     );
     return 128;
   }
-  if (e instanceof EmptyPathspecError) {
+  if (e instanceof GitUsageError) {
+    const lead =
+      e.exitCode === 128
+        ? 'fatal: '
+        : /^(usage|fatal|unknown option): |^no dir/.test(e.message)
+          ? ''
+          : 'error: ';
+    ctx.stderr.write(`${lead}${e.message}${e.message.endsWith('\n') ? '' : '\n'}`);
+    return e.exitCode;
+  }
+  if (
+    e instanceof EmptyPathspecError ||
+    e instanceof DateFormatError ||
+    e instanceof IdentError ||
+    e instanceof BrokenBranchError
+  ) {
     ctx.stderr.write(`fatal: ${e.message}\n`);
+    return 128;
+  }
+  if (e instanceof NoCommitCheckedOutError) {
+    ctx.stderr.write(
+      `error: ${e.message}\nerror: unable to index file '${e.filepath}'\nfatal: updating files failed\n`,
+    );
     return 128;
   }
   if (e instanceof RevisionArgumentError) {
@@ -604,7 +616,8 @@ export async function prepareCheckout(
     const guessed = hasGlobMeta(arg) ? undefined : await remoteBranch(arg, pathspec);
     if (guessed) return guessed;
     const tracked = await g.listFiles();
-    if (tracked.some((path) => pathspecMatch(path, pathspec))) {
+    // `s/` may be a submodule; the restore knows, and refuses a file.
+    if (tracked.some((path) => pathspecMatch(`${path}/`, pathspec))) {
       return { kind: 'restore', pathspecs: [pathspec] };
     }
     if (hasGlobMeta(arg)) throw new NotImplementedError('git.checkout.glob-pathspec');

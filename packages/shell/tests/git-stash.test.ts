@@ -5,7 +5,7 @@ import { resetSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, expect, it } from 'vitest';
 import { git } from '../src/commands/git.ts';
 import { makeCtx } from './_ctx.ts';
-import { pair } from './_git-pair.ts';
+import { pair } from './_git-config-pair.ts';
 
 afterEach(() => resetSyncMirror());
 
@@ -249,18 +249,6 @@ it.each([
   expect(shown.out()).toBe('a\n');
 });
 
-it('git config does not bring other settings of a commented section into force', async () => {
-  const { write, config, run, seed, disk } = await pair();
-  await seed();
-  config('[core] # mine\n\tautocrlf = true\n\tignorecase = true\n');
-  await run('config', 'core.ignorecase', 'false');
-  // isomorphic-git's `autocrlf` takes the CR out of a binary file too.
-  write('first', 'x\0y\r\n');
-  await run('stash', 'push');
-  await run('stash', 'pop');
-  expect(Buffer.from(disk.readFileBytesSync('/r/first')).toString()).toBe('x\0y\r\n');
-});
-
 it.each([
   '[user]\n\tname\t= Jo\n\temail = j@x\n',
   '[user] # me\n\tname = "Jo # \\"x\\" y"\n\temail = j@x\n',
@@ -303,8 +291,13 @@ it('a config git cannot read stops a command before it writes', async () => {
     ['config', 'user.name', 'Jo'],
   ]) {
     const result = makeCtx({ cwd: '/r', env });
-    expect(await git(args, result.ctx), args.join(' ')).toBe(oracle(...args).status);
-    expect(result.err(), args.join(' ')).toContain('git.config (!! bad)');
+    const host = oracle(...args);
+    expect(await git(args, result.ctx), args.join(' ')).toBe(host.status);
+    // The line by its number, never its text: it may be an address with a password.
+    for (const said of [host.stderr, result.err()]) {
+      expect(said, args.join(' ')).toContain('bad config line 3 in file .git/config');
+    }
+    expect(result.err()).not.toContain('!!');
   }
   config('[core]\n\tbare = false\n');
   expect(await run('log', '--format=%s')).toBe(log);

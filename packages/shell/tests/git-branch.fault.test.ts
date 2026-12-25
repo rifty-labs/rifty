@@ -73,7 +73,7 @@ async function failing(line: string, op: (typeof OPS)[number], n: number, every:
   let calls = 0;
   const real = fs[op].bind(fs) as (...args: unknown[]) => unknown;
   vi.spyOn(fs, op).mockImplementation(((path: string, ...rest: unknown[]) => {
-    if (/^\/r\/\.git\/(?!objects)/.test(path)) {
+    if (/^\/r\/\.git($|\/(?!objects))/.test(path)) {
       calls += 1;
       if (every ? calls >= n : calls === n) throw new VfsError('EDQUOT', path, `injected ${op}`);
     }
@@ -87,14 +87,18 @@ async function failing(line: string, op: (typeof OPS)[number], n: number, every:
   });
   return { hit: calls >= n, before, config, run, after: refs(), logs, head: text('/r/.git/HEAD') };
 }
+const LOST_NAME = /not a valid object|is not a commit|invalid reference/;
 type Outcome = Awaited<ReturnType<typeof failing>>;
 
 /** `gone`: refs the line deletes or replaces; `from`: the branch it renames. */
-const FORMS: Record<string, { from?: string; gone?: string[]; code?: number }> = {
+const FORMS: Record<string, { from?: string; gone?: string[]; code?: number; out?: string }> = {
   'branch side': { code: 128 },
   'checkout -b side': { code: 128 },
   'branch new side': {},
   'branch new origin/far': {},
+  'branch --track new side': {},
+  'branch -u origin/far side': {},
+  'branch --contains side': { out: '  side\n' },
   'branch -f side main': { gone: ['heads/side'] },
   'branch -f side origin/far': { gone: ['heads/side'] },
   'branch -m side x': { from: 'side' },
@@ -109,7 +113,11 @@ const FORMS: Record<string, { from?: string; gone?: string[]; code?: number }> =
   'branch -dr origin/far': { gone: ['remotes/origin/far'] },
 };
 
-function judge(line: string, { from, gone = [] }: (typeof FORMS)[string], at: Outcome): string[] {
+function judge(
+  line: string,
+  { from, gone = [], out }: (typeof FORMS)[string],
+  at: Outcome,
+): string[] {
   const { before, after, config, run } = at;
   const wrong: string[] = [];
   for (const [ref, oid] of before) {
@@ -117,6 +125,7 @@ function judge(line: string, { from, gone = [] }: (typeof FORMS)[string], at: Ou
     if (ref === `refs/heads/${from}`) {
       if (![...after.values()].includes(oid)) wrong.push(`${ref} is lost`);
     } else if (!gone.includes(ref.slice('refs/'.length))) wrong.push(`${ref} has moved`);
+    else if (/ -[fM] /.test(line) && !after.has(ref)) wrong.push(`${ref} is gone`);
     else if (after.has(ref) && !/ -[fM] /.test(line)) wrong.push(`${ref} is at another commit`);
     else if (/ -[dD]r? /.test(line)) {
       const name = ref.replace(/^refs\/(heads|remotes)\//, '');
@@ -129,8 +138,13 @@ function judge(line: string, { from, gone = [] }: (typeof FORMS)[string], at: Ou
   const kept = from !== undefined && after.has(`refs/heads/${from}`);
   if (run.stderr.includes('is still there') && !kept) wrong.push('the old name is gone');
   if (/branch is renamed/.test(run.stderr) && kept) wrong.push('the old name is there');
+  const follows = / -u | --track /.test(line);
+  const isSet = text('/r/.git/config') !== config;
+  if (follows && isSet !== (run.exitCode === 0)) wrong.push('the upstream is not as said');
+  if (run.exitCode === 129) wrong.push('the line is blamed');
   if (run.exitCode !== 0) {
     if (run.stderr === '') wrong.push('failed in silence');
+    if (LOST_NAME.test(run.stderr)) wrong.push('a failed read is said to be a lost name');
     const done = [...after].some(([ref, oid]) => before.get(ref) !== oid);
     if (done && !/ is (made|written|renamed)/.test(run.stderr))
       wrong.push('what is done is unsaid');
@@ -139,6 +153,7 @@ function judge(line: string, { from, gone = [] }: (typeof FORMS)[string], at: Ou
     }
     return wrong;
   }
+  if (out !== undefined && run.stdout !== out) wrong.push('the list is not whole');
   // Told of no failure: all is done. As in git a deleted branch may leave its section, with a word.
   const left = [...gone, ...(from ? [`heads/${from}`] : [])].filter((ref) => {
     const oid = after.get(`refs/${ref}`);
@@ -191,3 +206,18 @@ it('[fault: quota-perm-fail] an upstream that is not written leaves HEAD on its 
     expect(text('/r/.git/HEAD')).toBe('ref: refs/heads/main\n');
   }
 });
+
+it.each(['checkout -b new side', 'switch -c new side'])(
+  '[fault: quota-perm-fail] git %s: a read that fails is not said to be a lost name',
+  async (line) => {
+    for (const op of ['statSync', 'readFileBytesSync'] as const) {
+      for (let n = 1; ; n++) {
+        const { hit, run } = await failing(line, op, n, false);
+        expect.soft({ op, n, stderr: run.stderr }).not.toMatchObject({
+          stderr: expect.stringMatching(LOST_NAME),
+        });
+        if (!hit) break;
+      }
+    }
+  },
+);

@@ -1,0 +1,1 @@
+- A warm sandbox `exec` over a template costs less guest time (the bundled guest's load, the template index, module resolve and reads), same observable behavior. Numbers: `docs/backlog/distribution/reference/isolate-host-exec-phase-breakdown/` §Own cost per exec.

@@ -82,7 +82,8 @@ async function pair(rules = 'src\n') {
     });
     const { ctx, err } = makeCtx({ cwd: '/r', env });
     expect(await git(['add', ...args], ctx)).toBe(expected.status);
-    expect(err()).toBe(expected.stderr);
+    // git also says how to turn the hint off.
+    expect(err()).toBe(expected.stderr.replace(/^hint: Disable this message.*\n/m, ''));
     expect(await facade.listFiles()).toEqual(native('ls-files').trimEnd().split('\n'));
   };
   return { native, run, both, check, write, facade, cwd, compareAdd };
@@ -237,4 +238,170 @@ it('recursive facade add leaves a missing indexed sibling with a shared prefix a
   native('add', 'src');
   await facade.add('src');
   expect(await facade.listFiles()).toEqual(native('ls-files').trimEnd().split('\n'));
+});
+
+it.each<[string, readonly (readonly [path: string, content: string])[]]>([
+  [
+    'rules inside an ignored directory',
+    [
+      ['.gitignore', 'build/\n'],
+      ['build/.gitignore', '!x\n'],
+      ['build/x', 'x'],
+    ],
+  ],
+  [
+    'a directory brought back',
+    [
+      ['.gitignore', '*.log/\n'],
+      ['lib/.gitignore', '!keep.log/\n'],
+      ['lib/keep.log/visible', '1'],
+      ['lib/drop.log/hidden', '1'],
+    ],
+  ],
+  [
+    'a negated set',
+    [
+      ['.gitignore', '[!g]*.txt\n'],
+      ['gone.txt', '1'],
+      ['one.txt', '1'],
+    ],
+  ],
+])('status and add see the files git sees: %s', async (_, files) => {
+  const { native, run, both, write, cwd } = await pair('');
+  for (const [path, content] of files) {
+    const parent = path.split('/').slice(0, -1).join('/');
+    mkdirSync(join(cwd, parent), { recursive: true });
+    syncMirror().mkdirSync(`/r/${parent}`, { recursive: true });
+    write(path, content);
+  }
+  for (const all of [[], ['-uall']])
+    expect(await run('status', '--porcelain', ...all)).toBe(
+      native('status', '--porcelain', ...all),
+    );
+  await both('add', '.');
+  expect(await run('status', '--porcelain')).toBe(native('status', '--porcelain'));
+});
+
+it('an ignored file out of the index is a staged deletion and nothing else', async () => {
+  const { both, write, check } = await pair();
+  await both('rm', '--cached', 'src/a');
+  await check();
+  write('src/a', 'new\n');
+  await check();
+  await both('add', '.');
+  await check();
+});
+
+it('add of a directory that is gone stages its deletion', async () => {
+  const { native, run, both, cwd } = await pair();
+  rmSync(join(cwd, 'src'), { recursive: true });
+  syncMirror().rmSync('/r/src', { recursive: true });
+  await both('add', 'src');
+  expect(await run('status', '--porcelain')).toBe(native('status', '--porcelain'));
+});
+
+it.each<[string, rules: string, disk: 'dist' | 'dist/f', ...string[]]>([
+  ['a file inside a directory HEAD has as a file', 'dist/\n', 'dist/f', 'add -f dist/f', 'add .'],
+  ['the same, everything added', 'dist/\n', 'dist/f', 'add -f dist/f', 'add -A'],
+  ['everything added with -f', 'dist\n', 'dist', 'add -Af'],
+  ['the same, two options', 'dist\n', 'dist', 'add --force --all'],
+])('a switch keeps what add staged: %s', async (_, rules, path, ...adds) => {
+  const { cwd, write, both, run, native, compareAdd } = await pair(rules);
+  const remove = () => {
+    rmSync(join(cwd, 'dist'), { recursive: true, force: true });
+    syncMirror().rmSync('/r/dist', { recursive: true, force: true });
+  };
+  const place = (content: string) => {
+    remove();
+    if (path === 'dist/f') {
+      mkdirSync(join(cwd, 'dist'));
+      syncMirror().mkdirSync('/r/dist', {});
+    }
+    write(path, content);
+  };
+  await both('add', '-u');
+  if (path === 'dist/f') {
+    write('dist', 'a file\n');
+    await both('add', '-f', 'dist');
+  }
+  await both('commit', '-m', 'main');
+  await both('checkout', '-b', 'other');
+  place('theirs\n');
+  await both('add', '-f', path);
+  await both('commit', '-m', 'other');
+  await both('checkout', 'main');
+  place('mine\n');
+  for (const add of adds) await compareAdd(...add.split(' ').slice(1));
+  expect(await run('status', '--porcelain')).toBe(native('status', '--porcelain'));
+  const { ctx, err } = makeCtx({ cwd: '/r' });
+  expect(await git(['checkout', 'other'], ctx)).toBe(1);
+  expect(() => native('checkout', 'other')).toThrow(err());
+  expect(new TextDecoder().decode(syncMirror().readFileBytesSync(`/r/${path}`))).toBe('mine\n');
+});
+
+it('add with ignored operands stages the others and exits 1', async () => {
+  const { native, run, both, write, cwd, facade } = await pair('*.log\n');
+  write('a.log', '1');
+  write('b.log', '1');
+  const add = async (...names: string[]) => {
+    const real = spawnSync('git', ['add', ...names], { cwd, encoding: 'utf8' });
+    const { ctx, err } = makeCtx({ cwd: '/r' });
+    expect(await git(['add', ...names], ctx)).toBe(real.status);
+    // git also says how to turn the hint off.
+    expect(real.stderr.startsWith(err())).toBe(true);
+    expect(await run('status', '--porcelain')).toBe(native('status', '--porcelain'));
+    return real.status;
+  };
+  expect(await add('src/a', 'b.log', 'missing')).toBe(128);
+  expect(await add('b.log', 'src/a', 'a.log', 'src/other', 'b.log')).toBe(1);
+  expect(await facade.listFiles()).toEqual(['.gitignore', 'src/a', 'src/other']);
+  // Out of the index and still in HEAD: status lists its deletion, not the file.
+  await both('add', '-f', 'a.log');
+  await both('commit', '-m', 'log');
+  await both('rm', '--cached', 'a.log');
+  expect(await add('src/a', 'a.log')).toBe(1);
+  await expect(facade.add('missing.log', { force: true })).rejects.toThrow('missing.log');
+});
+
+it('add . has nothing to say where there is nothing to add', async () => {
+  installMemoryFs();
+  const run = async (...args: string[]) => {
+    const { ctx, out, err } = makeCtx({ cwd: '/r' });
+    return [await git(args, ctx), out() + err()];
+  };
+  syncMirror().mkdirSync('/r', {});
+  await run('init');
+  // git 2.53
+  expect(await run('add', '.')).toEqual([0, '']);
+});
+
+// Whether an operand is ignored is asked of the rules, not of what the status has under it.
+it.each([
+  ['a directory in the place of a file taken out', '', 'src/a', ['was']],
+  ['the same with an ignored file inside', '*.log\n', 'src/a', ['was'], 'was/i.log'],
+  ['a file taken out that is there still', 'keep\n', 'keep', ['keep', 'new']],
+  ['an ignored directory taken out', 'keep/\n', 'keep/f', ['new', 'keep']],
+  ['a directory taken out, its file ignored', 'f\n', 'keep/f', ['new', 'keep']],
+  ['an empty directory', '', 'src/a', ['empty']],
+  ['an ignored empty directory', 'empty/\n', 'src/a', ['empty', 'new']],
+  ['the repository itself', '', 'src/a', ['.git', 'new']],
+])('add beside git: %s', async (_, rules, cached, operands, inside?: string) => {
+  const { both, write, cwd, compareAdd } = await pair('src/other\n');
+  const mkdir = (name: string) => {
+    mkdirSync(join(cwd, name), { recursive: true });
+    syncMirror().mkdirSync(`/r/${name}`, { recursive: true });
+  };
+  if (cached === 'keep/f') mkdir('keep');
+  write('was', '1\n');
+  if (cached !== 'src/a') write(cached, '1\n');
+  await both('add', '-f', 'was', cached);
+  await both('commit', '-m', 'more');
+  write('.gitignore', rules);
+  await both('rm', 'was');
+  mkdir('was');
+  mkdir('empty');
+  if (inside !== undefined) write(inside, '1\n');
+  if (cached !== 'src/a') await both('rm', '--cached', cached);
+  write('new', '1\n');
+  await compareAdd(...operands);
 });

@@ -100,7 +100,7 @@ interface PlaygroundScmAuthority {
   readonly projectRoot: string;
   readonly vfs: Vfs;
   readonly git: ReturnType<typeof makeGit>;
-  readonly commitIdentity: GitIdentity;
+  readonly commitIdentity: () => Promise<GitIdentity>;
 }
 
 type CreatePlaygroundScmAdapter = (authority: PlaygroundScmAuthority) => Promise<PlaygroundScm>;
@@ -198,7 +198,7 @@ async function harness(): Promise<ScmHarness> {
     projectRoot: PROJECT_ROOT,
     vfs,
     git,
-    commitIdentity: COMMIT_IDENTITY,
+    commitIdentity: async () => COMMIT_IDENTITY,
   });
   return { vfs, git, scm };
 }
@@ -226,7 +226,7 @@ async function commitRefusalHarness(
     projectRoot: PROJECT_ROOT,
     vfs,
     git,
-    commitIdentity: COMMIT_IDENTITY,
+    commitIdentity: async () => COMMIT_IDENTITY,
   });
   return { vfs, git, scm };
 }
@@ -277,7 +277,7 @@ async function diffMatrixHarness(): Promise<ScmHarness> {
     projectRoot: PROJECT_ROOT,
     vfs,
     git,
-    commitIdentity: COMMIT_IDENTITY,
+    commitIdentity: async () => COMMIT_IDENTITY,
   });
   return { vfs, git, scm };
 }
@@ -401,7 +401,7 @@ describe('Playground SCM real-backend Contract+RED', () => {
       projectRoot: PROJECT_ROOT,
       vfs: h.vfs,
       git,
-      commitIdentity: COMMIT_IDENTITY,
+      commitIdentity: async () => COMMIT_IDENTITY,
     });
 
     expect(scm.snapshot().changes).toEqual([
@@ -431,7 +431,7 @@ describe('Playground SCM real-backend Contract+RED', () => {
       projectRoot: PROJECT_ROOT,
       vfs: h.vfs,
       git: withStatusEntries(h.git, () => entries),
-      commitIdentity: COMMIT_IDENTITY,
+      commitIdentity: async () => COMMIT_IDENTITY,
     });
 
     entries = [{ kind: 'unsupported', filepath: 'src/future.ts', rawStatusMatrixCode: '999' }];
@@ -447,7 +447,7 @@ describe('Playground SCM real-backend Contract+RED', () => {
       projectRoot: PROJECT_ROOT,
       vfs: h.vfs,
       git: withStatusEntries(h.git, () => entries),
-      commitIdentity: COMMIT_IDENTITY,
+      commitIdentity: async () => COMMIT_IDENTITY,
     });
 
     entries = [
@@ -511,7 +511,7 @@ describe('Playground SCM real-backend Contract+RED', () => {
         projectRoot: PROJECT_ROOT,
         vfs,
         git,
-        commitIdentity: COMMIT_IDENTITY,
+        commitIdentity: async () => COMMIT_IDENTITY,
       });
       const staged = findChange(scm.snapshot(), DISCARD, 'staged');
       const working = findChange(scm.snapshot(), DISCARD, 'working');
@@ -546,7 +546,7 @@ describe('Playground SCM real-backend Contract+RED', () => {
       projectRoot: PROJECT_ROOT,
       vfs,
       git,
-      commitIdentity: COMMIT_IDENTITY,
+      commitIdentity: async () => COMMIT_IDENTITY,
     });
 
     expect(scm.snapshot().changes).toEqual([]);
@@ -746,6 +746,32 @@ describe('Playground SCM real-backend Contract+RED', () => {
     expect(await treeSnapshot(h.vfs)).toEqual(treeBefore);
     expect(await statusSnapshot(h.git)).toEqual(statusBefore);
     expect(h.scm.snapshot()).toBe(snapshotBefore);
+  });
+
+  it.each([
+    ['a file in the place of its directory', '/src', ''],
+    ['a directory in its place', DISCARD, '/mine'],
+  ])('rejects a discard that would take untracked work with it: %s', async (_, gone, inside) => {
+    const h = await harness();
+    await h.vfs.rm(ownerPath(gone), { recursive: true });
+    if (inside !== '') await h.vfs.mkdir(ownerPath(gone));
+    const mine = ownerPath(`${gone}${inside}`);
+    await h.vfs.writeFile(mine, UNTRACKED_BYTES);
+    await expect(h.scm.discard(DISCARD)).rejects.toThrow(/untracked/i);
+    expect(await h.vfs.readFile(mine)).toEqual(UNTRACKED_BYTES);
+
+    // Ignored, it is in no list of the panel.
+    await h.vfs.writeFile(ownerPath('/.gitignore'), new TextEncoder().encode('/src\nmine\n'));
+    await expect(h.scm.discard(DISCARD)).rejects.toThrow(/untracked/i);
+    expect(await h.vfs.readFile(mine)).toEqual(UNTRACKED_BYTES);
+  });
+
+  it('discards a path whose place an empty directory has', async () => {
+    const h = await harness();
+    await h.vfs.rm(ownerPath(DISCARD));
+    await h.vfs.mkdir(ownerPath(DISCARD));
+    await h.scm.discard(DISCARD);
+    expect(await h.vfs.readFile(ownerPath(DISCARD))).toEqual(INITIAL_DISCARD);
   });
 
   it('rejects physical-owner, foreign, non-normalized and .git paths before any effect', async () => {

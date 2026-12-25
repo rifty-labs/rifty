@@ -7,7 +7,8 @@ import { StashRefusal, isGitNotFound } from './errors.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { IgnoreRules } from './ignore-rules.ts';
 import { gitdirOf } from './repo-config.ts';
-import { planWorktreeChanges, writeWorktreeEntry } from './worktree-entry.ts';
+import { dropStash, logStash, mendStashLog } from './stash-log.ts';
+import { placeEntry, removeEntries, removeFile } from './worktree-entry.ts';
 
 type Entry = WalkerEntry | null | undefined;
 async function same(a: Entry, b: Entry) {
@@ -29,7 +30,7 @@ interface Edit {
 }
 
 /** isomorphic-git's stash discards modes and filters tracked paths by .gitignore.
- * Keep its ref/reflog format but save Git's two trees with their actual modes.
+ * Save Git's two trees with their actual modes.
  * `fs` shows isomorphic-git its config ({@link withShownConfig}), `fileFs` has the file itself. */
 export async function stashChanges(
   fs: GitFs,
@@ -40,11 +41,11 @@ export async function stashChanges(
   refIdx: number | undefined,
   abs: (path: string) => string,
   preflight: (refs: string[]) => Promise<void>,
-  ensureParentDirs: (path: string) => Promise<void>,
 ) {
   const io = fs.promises;
   const repo = { fs, dir, gitdir: await gitdirOf(fs, dir) };
   const manager = new GitStashManager({ ...repo, fs: new FileSystem(fs) });
+  await mendStashLog(repo);
   const edits: Edit[] = [];
   const plan = async (path: string, target: Entry, index: boolean, mode?: number) => {
     if (!target) {
@@ -63,7 +64,7 @@ export async function stashChanges(
       throw error;
     });
     if (op === 'push') await preflight([head]);
-    const branch = (await git.currentBranch(repo)) || 'HEAD';
+    const branch = (await git.currentBranch(repo)) || '(no branch)';
     const { commit } = await git.readCommit({ ...repo, oid: head });
     const summary = `${branch}: ${head.slice(0, 7)} ${commit.message.split('\n')[0]}`;
     const root: TreeEntry = await git.walk({
@@ -114,7 +115,7 @@ export async function stashChanges(
     });
     if (op === 'create') return saved;
     await manager.writeStashRef(saved);
-    await manager.writeStashReflogEntry({ stashCommit: saved, message: subject });
+    await logStash(repo, saved, subject);
   } else {
     const entries = await manager.readStashReflogs({});
     if (!entries.length)
@@ -125,13 +126,13 @@ export async function stashChanges(
       );
     if ((refIdx ?? 0) >= entries.length)
       throw new StashRefusal(`fatal: log for 'stash' only has ${entries.length} entries`, 128);
-    if (op === 'drop') {
-      await git.stash({ ...repo, op, refIdx });
-      return;
-    }
-    const oid = await manager.getStashSHA(refIdx ?? 0, entries);
+    const oid = entries[refIdx ?? 0]?.split(' ')[1];
     if (!oid) throw new StashRefusal('No stash entries found.');
     const { commit } = await git.readCommit({ ...repo, oid });
+    if (op === 'drop') {
+      await dropStash(repo, refIdx ?? 0);
+      return;
+    }
     await preflight([oid, ...commit.parent]);
     const [parent, second] = commit.parent;
     if (!parent || !second) throw new StashRefusal('Not a stash-like commit');
@@ -139,7 +140,10 @@ export async function stashChanges(
     // reader compares blob IDs instead of treating the tree as a full snapshot.
     const marker = (await git.readCommit({ ...repo, oid: second })).commit.message;
     if (/^stash-(Index|WorkDir): WIP on /.test(marker)) {
-      await git.stash({ ...repo, op, refIdx });
+      // It looks for the ref in a file of its own, which `git gc` puts away.
+      await manager.writeStashRef(entries[0].split(' ')[1]);
+      await git.stash({ ...repo, op: 'apply', refIdx });
+      if (op === 'pop') await dropStash(repo, refIdx ?? 0);
       return;
     }
     if (commit.parent.length !== 2 || !marker.startsWith('index on '))
@@ -238,23 +242,19 @@ export async function stashChanges(
     if (errors.length) throw new StashRefusal(`${errors.join('\n')}\nAborting`, 1, op === 'pop');
   }
 
-  const removed = edits.filter((edit) => !edit.target).map((edit) => edit.path);
-  const { unlink } = await planWorktreeChanges(io, abs, new Set(), removed);
-  for (const path of emptyDirs) await io.rmdir(abs(path));
+  await removeEntries(io, abs, [], { directories: emptyDirs });
   for (const { path, target, index } of edits) {
-    const at = abs(path);
     if (target) {
-      await ensureParentDirs(path);
-      await writeWorktreeEntry(io, at, target.mode, target.bytes);
+      await placeEntry(io, abs, path, target.mode, target.bytes);
       if (index) {
         const { oid, mode } = target;
         await git.updateIndex({ ...repo, filepath: path, add: true, oid, mode });
       }
     } else {
-      if (unlink.has(path)) await io.unlink(at);
+      await removeFile(io, abs, path);
       if (index) await git.remove({ ...repo, filepath: path });
     }
   }
-  if (op === 'pop') await git.stash({ ...repo, op: 'drop', refIdx });
+  if (op === 'pop') await dropStash(repo, refIdx ?? 0);
   return saved;
 }

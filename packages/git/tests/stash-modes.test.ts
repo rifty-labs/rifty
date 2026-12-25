@@ -19,6 +19,9 @@ import git from 'isomorphic-git';
 import { expect, it, onTestFinished } from 'vitest';
 import { makeGit, vfsToGitFs } from '../src/index.ts';
 
+// git's files here have the modes rifty gives: the adapter's umask, whatever the caller's.
+process.umask(0o022);
+
 const author = { name: 'T', email: 't@example.com', timestamp: 1600000000, timezoneOffset: 0 };
 
 async function pair(ignored: boolean, emptyGitDir = false) {

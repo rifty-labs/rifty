@@ -1,48 +1,45 @@
 /**
  * isomorphic-git reads `.git/config` by itself: remotes, `branch.*`, `core.autocrlf`,
- * `core.filemode`, the author of a stash. Its reader knows less than git's grammar, so it is shown the settings in the
- * one form it takes without loss: not git's grammar, rifty's own readers take the file itself. It
- * never writes the file: its writer would put that form there.
+ * `core.filemode`, the author of a stash. Its reader takes a section header for a key and knows
+ * fewer booleans, so it is shown the settings one to a section; rifty's own readers take the file
+ * itself. It never writes the file: its writer would put that form there.
  */
 import { joinPath, normalizePath } from '@riftydev/vfs/internal';
-import { type ConfigEntry, configBoolean, configEntries } from './config-text.ts';
+import {
+  type ConfigEntry,
+  configBoolean,
+  configEntries,
+  headerText,
+  settingText,
+} from './config-text.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
-import { gitdirOf, seenAutocrlf } from './repo-config.ts';
+import { gitdirOf } from './repo-config.ts';
 
 export interface StashAuthor {
   readonly name: string;
   readonly email: string;
 }
 
-/** Its reader unescapes `"` alone, takes one line, and needs quotes around a `#`, `;` or an outer blank. */
-function written(value: string): string {
-  const [, body = '', slashes] = /^(.*?)(\\*)$/s.exec(value.replace(/[\r\n]/g, '')) ?? [];
-  const escaped = body.replaceAll('"', '\\"');
-  return /^\s|\s$|[#;]/.test(body) ? `"${escaped}"${slashes}` : `${escaped}${slashes}`;
-}
-
-/** Its reader refuses git's other words for a boolean. */
-const BOOLEANS = ['filemode', 'bare', 'logallrefupdates', 'symlinks', 'ignorecase'];
-
-async function shown(config: string): Promise<string> {
-  let text = '';
+function shown(config: string): string {
+  let entries: ConfigEntry[];
   try {
-    // `[branch "work.merge"]` is to it a last value of the key `branch.work.merge`: the longer first.
-    const length = ({ subsection }: ConfigEntry): number => subsection?.length ?? 0;
-    const entries = configEntries(config).sort((a, b) => length(b) - length(a));
-    for (const { section, subsection, name, value } of entries) {
-      if (section === 'core' && name === 'autocrlf') continue;
-      const header = subsection === undefined ? section : `${section} "${subsection}"`;
-      const isBoolean = value !== undefined && section === 'core' && BOOLEANS.includes(name);
-      const said = isBoolean ? String(configBoolean(value) ?? value) : value;
-      text += `[${header}]\n\t${name}${said === undefined ? '' : ` = ${written(said)}`}\n`;
-    }
+    entries = configEntries(config);
   } catch {
     return config; // Refused, with its line, by the first command or call that reads it as git does.
   }
-  const autocrlf = await seenAutocrlf(config);
-  return autocrlf === undefined ? text : `${text}[core]\n\tautocrlf = ${written(autocrlf)}\n`;
+  // `[branch "work.merge"]` is to it a last value of the key `branch.work.merge`: the longer first.
+  const length = ({ subsection }: ConfigEntry): number => subsection?.length ?? 0;
+  return entries
+    .sort((a, b) => length(b) - length(a))
+    .map(({ section, subsection, name, value }) => {
+      // The one boolean it reads as one: it refuses git's `0x0` and `1k`.
+      const isBoolean = value !== undefined && section === 'core' && name === 'filemode';
+      const said = isBoolean ? String(configBoolean(value) ?? value) : value;
+      const setting = said === undefined ? name : settingText(name, said);
+      return `${headerText(section, subsection)}\n\t${setting}\n`;
+    })
+    .join('');
 }
 
 /** `author`: the last word on `user.name` and `user.email`; git's own must not reach the file. */
@@ -54,9 +51,9 @@ export function withShownConfig(fs: GitFs, dir: string, author?: StashAuthor): G
     const gitdir = await gitdirOf(fs, dir).catch(absentOnProbe);
     return gitdir !== false && normalizePath(path) === normalizePath(joinPath(gitdir, 'config'));
   };
-  const user = author
-    ? `[user]\n\tname = ${written(author.name)}\n\temail = ${written(author.email)}\n`
-    : '';
+  const line = (name: keyof StashAuthor) =>
+    author ? `\t${settingText(name, author[name].replace(/[\r\n]/g, ''))}\n` : '';
+  const user = author ? `[user]\n${line('name')}${line('email')}` : '';
   return {
     promises: {
       ...fs.promises,
@@ -64,7 +61,7 @@ export function withShownConfig(fs: GitFs, dir: string, author?: StashAuthor): G
         if (!(await isConfig(path))) return fs.promises.readFile(path, options);
         const read = fs.promises.readFile(path, 'utf8');
         const config = await (author ? read.catch(absentOnProbe) : read);
-        const text = (await shown(String(config || ''))) + user;
+        const text = shown(String(config || '')) + user;
         return options === undefined ? new TextEncoder().encode(text) : text;
       },
       writeFile: async (path, data, options) => {

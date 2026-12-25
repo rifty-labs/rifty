@@ -35,7 +35,7 @@ not block Sass or epic closure.
   branches it claims to prove through official registry artifacts.
 - A non-empty peer projection needs an executable handoff proof at the ordinary
   peer authority. Traversal and placement remain independently owned by
-  `npm-client/npm-11-peer-placement-authority`.
+  ADR-0665.
 
 ## Reference contract
 
@@ -43,7 +43,7 @@ not block Sass or epic closure.
   omitted optional, peer, and bundled projection before tarball work.
   Retained-optional maps enter ordinary dependency resolution; the verified
   peer map remains exact metadata for
-  `npm-client/npm-11-peer-placement-authority`. Scoped package names are valid
+  ADR-0665. Scoped package names are valid
   in every projection map.
 - A committed registry-backed positive oracle must exercise every accepted
   branch through real packument, tarball, cache, VFS, tree, and lock
@@ -58,7 +58,7 @@ not block Sass or epic closure.
 - A matching non-empty peer map is handed off intact to the ordinary
   npm-client peer authority. This item neither warns, traverses, resolves,
   places, nor replays the peer tree; those behaviors remain owned by
-  `npm-client/npm-11-peer-placement-authority`.
+  ADR-0665.
 - Scoped package names are accepted and preserved in required, retained
   optional, omitted optional, peer, and bundled maps through projection
   verification and their owned downstream handoff.
@@ -79,7 +79,7 @@ not block Sass or epic closure.
    the exact optional boundary, tree, and lock.
 2. Its non-empty scoped peer map reaches the ordinary peer authority
    byte-for-byte; peer traversal and placement are proven by
-   `npm-client/npm-11-peer-placement-authority`.
+   ADR-0665.
 3. Required, retained optional, omitted optional, peer, and bundled scoped
    keys survive exact projection comparison without unscoping, aliasing, or
    lossy aggregation.
@@ -106,7 +106,7 @@ not block Sass or epic closure.
 - Sass non-bundled required traversal and omitted-optional suppression;
   `npm-client/sass-embedded-substitution` owns their real positive carrier.
 - Traversing, resolving, placing, conflicting, or replaying peer dependency
-  trees; `npm-client/npm-11-peer-placement-authority` owns those behaviors.
+  trees; ADR-0665 owns those behaviors.
 - The Sass recipe or package-specific recognition.
 - A public/custom recipe SPI, second resolver, second peer owner, cache, lock,
   FIFO, or coordination mechanism.

@@ -39,7 +39,7 @@ export function pathToString(p: PathLike, name = 'path'): string {
     const shown = `'${str.replaceAll('\\', '\\\\').replaceAll("'", "\\'").replaceAll('\0', '\\x00')}'`;
     throw Object.assign(
       new TypeError(
-        `The argument '${name}' must be a string, Uint8Array, or URL without null bytes. Received ${shown}`,
+        `The ${name.includes('.') ? 'property' : 'argument'} '${name}' must be a string, Uint8Array, or URL without null bytes. Received ${shown}`,
       ),
       { code: 'ERR_INVALID_ARG_VALUE' },
     );

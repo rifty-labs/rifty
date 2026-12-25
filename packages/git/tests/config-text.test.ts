@@ -4,7 +4,15 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, onTestFinished } from 'vitest';
-import { configEntries, configValue, configWith, configWithout } from '../src/config-text.ts';
+import {
+  configEntries,
+  configValue,
+  configWith,
+  configWithout,
+  linkEntries,
+} from '../src/config-text.ts';
+import { makeGit } from '../src/git.ts';
+import { gitFsOf, memoryVfs } from './memory-fs.ts';
 
 /** `undefined`: git calls the text bad. */
 function native(config: string): string[] | undefined {
@@ -190,4 +198,41 @@ it('a long run of blanks is passed once', () => {
 it('a `\\` before no escape is kept, as older texts have it', () => {
   const [name, url] = configEntries('[alias]\n\tx = a\\d\n\ty = C:\\Nets\\Tab');
   expect([name?.value, url?.value]).toEqual(['a\\d', 'C:\\Nets\\Tab']);
+});
+
+it('git and rifty read the address of a remote as it was given', async () => {
+  const pieces = ['"', '#', ';', ' ', '\\', 'a'];
+  const urls = pieces.flatMap((a) => pieces.flatMap((b) => pieces.map((c) => `${a}${b}x:${c}`)));
+  const vfs = memoryVfs();
+  const git = makeGit({ fs: gitFsOf(vfs), dir: '/r' });
+  await git.init();
+  for (const [i, url] of urls.entries()) {
+    await git.addRemote(`r${i}`, url);
+    const config = await vfs.readFileText('/r/.git/config');
+    expect(configValue(config, `remote.r${i}.url`), url).toBe(url);
+  }
+  expect(native(await vfs.readFileText('/r/.git/config'))).toEqual(
+    expect.arrayContaining(urls.map((url, i) => `remote.r${i}.url\n${url}`)),
+  );
+});
+
+it('a file that is not .git/config: an escape git does not know is a bad line, others are not', () => {
+  const pieces = ['\\', '\\\\', '\\"', '"', '\\t', '\\q', '\\\n', '\\\r\n', '\\\rx', 'a', ' ', '#'];
+  const { below, pick } = random(7);
+  let refused = 0;
+  const texts = Array.from(
+    { length: 300 },
+    () => `[a]\nx = ${Array.from({ length: 1 + below(5) }, () => pick(pieces)).join('')}\ny = z\n`,
+  );
+  for (const text of texts) {
+    const read = () => linkEntries(text, 'config.worktree').map(({ value }) => value);
+    const real = native(text)?.map((entry) => /\n(.*)/s.exec(entry)?.[1]);
+    if (real) expect(read(), text).toEqual(real);
+    else {
+      refused++;
+      expect(read, text).toThrow('in file config.worktree');
+    }
+  }
+  expect(refused).toBeGreaterThan(50);
+  expect(refused).toBeLessThan(250);
 });

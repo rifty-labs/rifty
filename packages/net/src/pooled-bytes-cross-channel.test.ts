@@ -126,7 +126,7 @@ it('a WebSocket frame payload rifty parses is its own store, never the pool', ()
   });
   const wire: Buffer[] = [];
   up.on('data', (d) => wire.push(d as Buffer));
-  up._receiveBridgeMessage(new Uint8Array([1, 2, 3]));
+  WebSocketUpgradeSocket.receive(up, new Uint8Array([1, 2, 3]));
   let data: Uint8Array | undefined;
   const client = new WebSocketClientSocket({
     cid: 'c',

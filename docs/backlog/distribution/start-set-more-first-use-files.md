@@ -10,8 +10,23 @@ code: [packages/runtime-js/src/builtins/groups]
 
 ## Context
 
-Manager decision 2026-12-24: after the one copy of Node's internals (ADR-0661, −13.4 KB) no more leaves now; back
-to it when less than 8 KB of the cap is free.
+Built and measured 2026-12-25, not shipped (manager): `readline` and deep equality as files read on first use, the
+preview script minified. **No speed gain**; what it gives is room: start set + runner 559 590 → 539 131 B gzip.
+
+First open, after − before, median (95 %), 11 alternated pairs; no-COI SDK, `createSandbox` + the program's start,
+cold HTTP cache, headless Chromium, machine under load (~40 on 32 CPUs):
+
+| program | KB gzip | localhost | 10 Mbit/s, 40 ms per request |
+|---|---|---|---|
+| Express | −22.5 | −17 ms (−72…+22) | +12 ms (−38…+149) |
+| Vite `dev` | −7.0, one more request (`readline`) | +6 ms (−135…+143) | +80 ms (−36…+171) |
+
+The bytes alone are worth ~18 and ~6 ms of 2–4 s at 10 Mbit/s: below what this run resolves. Playground not measured.
+
+Cost: two more files every host must serve, a 54-file diff.
+
+Back to it when the cap is reached and cannot be raised (a PR that needs room raises it, with the reason), or when a
+slow network becomes a target.
 
 Removable, KB gzip (1000 B), each alone, after ADR-0661, on `e6705c30e`:
 

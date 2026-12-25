@@ -30,6 +30,7 @@ import { installRealmFunction } from '../module-loader/realm-function.ts';
 import type { TwinSubstitution } from '../module-loader/twin-substitution.ts';
 import { nodeEvalEntryOptions } from '../node-cli-invocation.ts';
 import { installConsole } from '../repl/console.ts';
+import { setNoCoiChildHostPort } from './no-coi-child-host.ts';
 import {
   type NoCoiChildTransport,
   createNoCoiChildSyncApi,
@@ -71,26 +72,29 @@ export function installNoCoiChildWorker(
     cwd: string,
     entry?: string,
   ) => Promise<TwinSubstitution>,
+  /** An entry the host answers itself: its exit code; `undefined`: node runs it. */
+  enterProgram?: (entry: string, call: KernelSyncApi['call']) => Promise<number | undefined>,
 ): void {
   const scope = globalThis as unknown as DedicatedWorkerGlobalScope;
   const listener = (event: MessageEvent<NoCoiChildInit>): void => {
     if (event.data?.type !== 'no-coi-child-init') return;
     scope.removeEventListener('message', listener as EventListener);
-    const control = event.ports[0];
-    const stdin = event.ports[1];
-    if (!control || !stdin) throw new Error('no-COI child requires control and stdin ports');
+    const [control, stdin, host] = event.ports;
+    if (!control || !stdin || !host)
+      throw new Error('no-COI child requires control, stdin and host ports');
+    setNoCoiChildHostPort(host);
     const init = event.data;
     const write = (stream: 'stdout' | 'stderr', bytes: Uint8Array): void =>
       control.postMessage({ kind: stream, bytes });
     void (async () => {
       // An entry without net has nothing that routes to it (ADR-0622).
       if (init.transport.httpRegistry !== undefined) installRegistry?.(init.transport.httpRegistry);
-      setNoCoiChildTransport(init.transport);
+      const api = createNoCoiChildSyncApi(init.transport.endpoint);
+      setNoCoiChildTransport(init.transport, api.call);
       Object.defineProperty(globalThis, Symbol.for('rifty.runtime-js.sandbox-toolchain.v1'), {
         value: true,
       });
       setVmEngineOverride(init.vmEngine);
-      const api = createNoCoiChildSyncApi(init.transport.endpoint);
       publishKernelSyncApi(api);
       const vfs = installRemoteSyncFs(api.call, api.callBinary);
       const entry = buildNodeEntryWorkerEntry(
@@ -165,6 +169,8 @@ export function installNoCoiChildWorker(
       } else {
         const entryPath = init.argv[1];
         if (entryPath === undefined) throw new Error('child entry is missing');
+        const code = await enterProgram?.(entryPath, api.call);
+        if (code !== undefined) proc.exit(code);
         // ADR-0594: the drain runs from launch; a stalled ES module entry ends at it.
         await drainProgramEntry(runNodeEntry({ vfs, entryPath, cwd: init.cwd, ...twins }), {
           capMs: 600_000,

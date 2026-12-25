@@ -5,7 +5,8 @@ import { resetSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, expect, it } from 'vitest';
 import { git } from '../src/commands/git.ts';
 import { makeCtx } from './_ctx.ts';
-import { pair } from './_git-pair.ts';
+import { pair } from './_git-config-pair.ts';
+import { indexOf, pair as twin } from './_git-pair.ts';
 
 afterEach(() => resetSyncMirror());
 
@@ -130,7 +131,7 @@ it('remote add and remote remove refuse where git refuses', async () => {
   sameSettings(repo, 'refused');
 });
 
-// isomorphic-git reads the setting by itself, and its reader knows neither the header nor the numbers.
+// isomorphic-git reads the setting by itself, and its reader does not know the numbers.
 it.each([
   ['[core] # mine', 'false', 0],
   ['[user][core]', 'off', 0],
@@ -154,36 +155,32 @@ it.each([
   await compare(status, 'switch', 'side');
 });
 
-// isomorphic-git would take the CR out of the first two, count the third as changed and the last not.
-it('core.autocrlf where isomorphic-git does not see it changes no byte', async () => {
-  const { write, config, run, seed, disk } = await pair();
-  await seed();
-  // git warns of a conversion to come, so only what it leaves is compared.
-  const ours = async (...args: string[]) => {
-    const { ctx, out, err } = makeCtx({ cwd: '/r' });
-    return { status: await git(args, ctx), said: out() + err() };
-  };
-  const read = (file: string) => Buffer.from(disk.readFileBytesSync(`/r/${file}`)).toString();
-  const files = { bin: 'x\0y\r\n', bom: '\ufeffa\n', crlf: 'a\r\nb\r\n' };
-  write('crlf', files.crlf);
-  write('lf', 'a\n');
-  await run('add', 'crlf', 'lf');
-  await run('commit', '-m', 'ends');
-  config('[core] # mine\n\tautocrlf = true\n');
-  expect(await run('status', '--porcelain')).toBe('');
-  write('bin', files.bin);
-  write('bom', files.bom);
-  for (const step of ['add bin bom', 'stash push', 'stash pop', 'add bin bom', 'restore bin bom']) {
-    expect((await ours(...step.split(' '))).status, step).toBe(0);
-  }
-  for (const [file, text] of Object.entries(files)) expect(read(file), file).toBe(text);
-  write('lf', 'a\r\n');
-  expect(await ours('rm', 'lf')).toEqual({
-    status: 1,
-    said: expect.stringContaining('local modifications'),
-  });
-  expect(read('lf')).toBe('a\r\n');
-});
+it.each(['[core]', '[core] # mine'])(
+  'core.autocrlf under %s counts for `add` as in git',
+  async (header) => {
+    const { write, config, run, seed, disk, oracle } = await pair();
+    await seed();
+    write('crlf', 'a\r\nb\r\n');
+    await run('add', 'crlf');
+    await run('commit', '-m', 'ends');
+    config(`${header}\n\tautocrlf = true\n`);
+    // A blob that has its CRs already is no change, and keeps them.
+    expect(await run('status', '--porcelain')).toBe('');
+    const files = { bin: 'x\0y\r\n', crlf: 'a\r\nc\r\n', text: 'n\r\n' };
+    for (const [file, text] of Object.entries(files)) write(file, text);
+    // git warns of the text file, so only what is staged is compared.
+    const { ctx, err } = makeCtx({ cwd: '/r' });
+    expect(await git(['add', '.'], ctx), err()).toBe(0);
+    oracle('add', '.');
+    for (const file of Object.keys(files)) {
+      expect(await run('show', `:${file}`), file).toBe(oracle('show', `:${file}`).stdout);
+    }
+    for (const op of ['push', 'pop']) await git(['stash', op], makeCtx({ cwd: '/r' }).ctx);
+    for (const file of ['bin', 'crlf'] as const) {
+      expect(Buffer.from(disk.readFileBytesSync(`/r/${file}`)).toString(), file).toBe(files[file]);
+    }
+  },
+);
 
 // What rifty wrote before it knew git's escapes: git refuses the file, a repository must not be locked by it.
 it('a `\\` written without an escape before is read as it is', async () => {
@@ -199,4 +196,18 @@ it('a `\\` written without an escape before is read as it is', async () => {
     expect(await git([...args], ctx), err()).toBe(0);
     expect(said()).toBe(out);
   }
+});
+
+it.each([
+  '[core] # mine\n\tfilemode = false',
+  '[core]\n\tfilemode = 0',
+  '[core]\n\tfilemode\t= no',
+])('git commit <path> under %j keeps the mode of the index', async (text) => {
+  const r = await twin();
+  const config = new TextDecoder().decode(r.disk.readFileBytesSync('/r/.git/config'));
+  r.write('.git/config', `${config}${text}\n`);
+  r.write('a', 'edited\n');
+  r.chmod('a', 0o755);
+  await r.both('commit', '-q', '-m', 'n', 'a');
+  expect(indexOf(r)).toBe(r.oracle('ls-files', '-s').stdout);
 });

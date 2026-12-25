@@ -22,12 +22,15 @@ Rare, found in review, each beside git:
   it has switched; `remote -v` does not show `pushurl`;
 - newer git (2.53, not 2.43) refuses `remote add o/x` beside `o`;
 - `remote remove` takes out a remote whose header is not first on its line, or has a `]` in the name and a comment, where git refuses;
-- `clone` with `singleBranch` or `depth` writes a `fetch` line for all branches, git one for the branch or none; of a
-  remote whose HEAD is a commit that a branch names too, with `singleBranch`, it fails;
+- `clone` of a remote whose HEAD is a commit that a branch names too stands on the branch, git on the commit;
 - a remote `origin.fetch` beside `origin` is refused (`git.remote.name`), so are fetch and pull where git wrote it:
   isomorphic-git takes the header for a `fetch` line;
 - `clone` of a remote with a tag of its default branch's name stands on the tag, git on the branch;
+- a remote branch `a./b`, a name git takes, stops `clone` and `fetch` with isomorphic-git's `InvalidRefNameError`;
 - a section added to a file that ends in `\` goes into the value before it.
+
+`.git/config.worktree` (`extensions.worktreeConfig`, `git sparse-checkout` turns it on) is read for the upstream in
+`status`, `branch -vv` and `branch -d` alone: `fetch`, `pull`, `push`, `git config` and the settings above pass over it.
 
 ## Direction
 

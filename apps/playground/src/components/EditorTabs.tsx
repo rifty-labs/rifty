@@ -1,6 +1,6 @@
 /**
  * Editor tab strip (ADR-0075). Presentational: editor tabs render a dirty dot +
- * close affordance; state lives in {@link EditorHost.tsx}.
+ * close affordance; state lives in {@link ./editor-tab-state.ts}.
  */
 import { For, Show } from 'solid-js';
 import type { EditorTab } from '../glue/editor-tabs.ts';

@@ -6,7 +6,7 @@ created: 2026-12-08
 why: the no-COI recipes substitute one twin version, so an npm lock pinning another version in range installs a different version than npm does — a "needs exact X@V" ceiling (AGENTS.md §Fidelity), and the opposite of ADR-0543's "never silently replace the pin with 0.28.0"
 user_story: As a developer opening a Vite 7 project with its npm lock in a no-COI browser, I want `npm install` to give me the esbuild my lock pins, but today it installs 0.28.0 instead of the 0.28.2 npm wrote
 sources: [docs/public/compat/esbuild-js-api.md, docs/public/compat/lightningcss.md, docs/adr/npm-client/0543-resolve-coi-esbuild-ranges-to-unmodified-upstream-node-twins.md, docs/adr/npm-client/0361-lock-replay-admits-the-attested-recipe-pin-request-admission-unchanged.md, packages/npm-client/src/installer-npm-lock-trigger-pin.contract.test.ts]
-code: [packages/npm-client/src/installer-sources.ts, tools/shadow-registry/src/internal/catalog-source.ts]
+code: [packages/npm-client/src/install-tree.ts, tools/shadow-registry/src/internal/catalog-source.ts]
 ---
 
 ## Context

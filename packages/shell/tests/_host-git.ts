@@ -38,7 +38,10 @@ export const ENV = {
   GIT_COMMITTER_DATE: '1600000000 +0000',
 };
 
-export function native(cwd: string, args: string[]) {
+/** A variable that is `undefined` is unset. */
+type Env = Record<string, string | undefined>;
+
+export function native(cwd: string, args: string[], env: Env = {}) {
   const run = spawnSync('git', args, {
     cwd,
     encoding: 'utf8',
@@ -47,8 +50,14 @@ export function native(cwd: string, args: string[]) {
       PATH: process.env.PATH,
       HOME: root,
       GIT_CONFIG_NOSYSTEM: '1',
+      // No detached `maintenance run --auto` after a commit: its `objects/maintenance.lock` comes
+      // and goes under `load()`'s walk (ENOENT). Command-scope only; `config --local` unchanged.
+      GIT_CONFIG_COUNT: '1',
+      GIT_CONFIG_KEY_0: 'maintenance.auto',
+      GIT_CONFIG_VALUE_0: 'false',
       LC_ALL: 'C',
       GIT_CEILING_DIRECTORIES: root,
+      ...env,
     },
   });
   return { code: run.status, out: run.stdout, err: run.stderr };
@@ -157,6 +166,10 @@ export function state(dir: string) {
 }
 
 let serial = 0;
+/** The line of git's own words as one types it: a word with `(` in quotes. */
+export const typed = (line: string): string =>
+  line.replace(/\S*[()]\S*/g, (word) => (/['"]/.test(word) ? word : `'${word}'`));
+
 export async function both(setup: (repo: Repo) => void, args: string, cwd = '') {
   const dir = join(root, `c${serial++}`);
   const [host, back] = [join(dir, 'host'), join(dir, 'back')];
@@ -165,12 +178,57 @@ export async function both(setup: (repo: Repo) => void, args: string, cwd = '') 
   installMemoryFs();
   load(host, '/r');
   const shell = new Shell({ cwd: join('/r', cwd), env: ENV });
-  const res = await shell.run(`git ${args}`);
+  const res = await shell.run(`git ${typed(args)}`);
   const git = native(join(host, cwd), args.split(' '));
   save('/r', back);
   const pair = {
     git: { ...git, ...state(host) },
     rifty: { code: res.exitCode, out: res.stdout, err: res.stderr, ...state(back) },
+  };
+  rmSync(dir, { recursive: true, force: true });
+  return pair;
+}
+
+const quote = (arg: string): string => `'${arg.replaceAll("'", "'\\''")}'`;
+/** Each line on the same repository, by the host's git and by rifty. */
+export async function session(
+  setup: (r: Repo) => unknown,
+  lines: readonly string[][],
+  cwd = '',
+  env: Env = {},
+) {
+  const dir = join(root, `m${serial++}`);
+  const [host, back] = [join(dir, 'host'), join(dir, 'back')];
+  cpSync(base, host, { recursive: true, verbatimSymlinks: true });
+  setup(new Repo(host));
+  installMemoryFs();
+  load(host, '/r');
+  const shell = new Shell({
+    cwd: join('/r', cwd),
+    env: { ...ENV, ...env } as Record<string, string>,
+  });
+  const said: Record<'git' | 'rifty', unknown[]> = { git: [], rifty: [] };
+  for (const line of lines) {
+    const run = native(join(host, cwd), line, env);
+    // The usage under an error went to stdout before git 2.56.
+    const late = run.code === 129 && run.err !== '' && run.out.startsWith('usage: ');
+    const { code } = run;
+    const [out, err] = late ? ['', run.err + run.out] : [run.out, run.err];
+    // git prints its whole option table after the synopsis.
+    const [table, none] = [/\n\n {4}-[\s\S]*$/, '\n'];
+    said.git.push({
+      line,
+      code,
+      out: out.replace(table, none),
+      err: err.replace(table, none).replaceAll(host, '/r'),
+    });
+    const mine = await shell.run(`git ${line.map(quote).join(' ')}`);
+    said.rifty.push({ line, code: mine.exitCode, out: mine.stdout, err: mine.stderr });
+  }
+  save('/r', back);
+  const pair = {
+    git: { said: said.git, ...state(host) },
+    rifty: { said: said.rifty, ...state(back) },
   };
   rmSync(dir, { recursive: true, force: true });
   return pair;

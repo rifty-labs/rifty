@@ -3,10 +3,13 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
+import { childProgramEntries, childProgramFiles } from '../browser-unit/fixtures/child-programs.ts';
 import { childProcessFiles } from './fixtures/child-process-programs.ts';
 import { expect, test } from './fixtures/test.ts';
 
 const exec = promisify(execFile);
+const shared = Object.keys(childProgramFiles).filter((path) => path in childProcessFiles);
+if (shared.length > 0) throw new Error(`two child programs share a file name: ${shared.join(' ')}`);
 const root = process.cwd().replaceAll('\\', '/');
 const coiPort = Number(process.env.RIFTY_NO_COI_ORACLE_PORT ?? 5412);
 const archive = join(
@@ -29,7 +32,7 @@ const cases: {
   coi?: boolean;
   wrapper?: boolean;
   narrow?: boolean;
-  deep?: boolean;
+  guarded?: boolean;
 }[] = [
   ...[
     'parent.cjs',
@@ -46,13 +49,21 @@ const cases: {
     'close-authority.cjs',
     'snapshot.cjs',
     'unref-pipes.cjs',
+    'tick-owner.cjs',
+    'deep-signal.cjs',
+    'ended-parent.cjs',
+    'killed-writer.cjs',
   ].map((entry) => ({ entry, persistence: 'preferred' as const })),
-  ...['deep-signal.cjs', 'ended-parent.cjs'].map((entry) => ({
+  // ADR-0673: a child realm that constructs a Worker throws, so these trees fail unless the owner does.
+  ...['nested.cjs', 'deep-signal.cjs', 'ended-parent.cjs', 'killed-writer.cjs'].map((entry) => ({
     entry,
-    persistence: 'preferred' as const,
-    deep: true,
+    persistence: 'ephemeral' as const,
+    guarded: true,
   })),
-  ...['parent.cjs', 'esbuild.cjs'].map((entry) => ({ entry, persistence: 'ephemeral' as const })),
+  ...['parent.cjs', 'esbuild.cjs', ...childProgramEntries].map((entry) => ({
+    entry,
+    persistence: 'ephemeral' as const,
+  })),
   { entry: 'parent.cjs', persistence: 'ephemeral', relative: true },
   { entry: 'parent.cjs', persistence: 'ephemeral', coi: true },
   { entry: 'parent.cjs', persistence: 'ephemeral', wrapper: true },
@@ -71,16 +82,16 @@ for (const {
   coi = false,
   wrapper = false,
   narrow = false,
-  deep = false,
+  guarded = false,
 } of cases) {
-  test(`no-COI child processes match Node: ${entry} (${persistence}${relative ? ', relative URL' : ''}${coi ? ', COI host' : ''}${wrapper ? ', dynamic wrapper' : ''}${narrow ? ', narrow SW scope' : ''})`, async ({
+  test(`no-COI child processes match Node: ${entry} (${persistence}${relative ? ', relative URL' : ''}${coi ? ', COI host' : ''}${wrapper ? ', dynamic wrapper' : ''}${narrow ? ', narrow SW scope' : ''}${guarded ? ', no Worker from a guest realm' : ''})`, async ({
     page,
   }) => {
     test.setTimeout(120_000);
     const directory = await mkdtemp(join(tmpdir(), 'rifty-no-coi-child-'));
     try {
       const files: Record<string, string> = {};
-      for (const [path, source] of Object.entries(childProcessFiles)) {
+      for (const [path, source] of Object.entries({ ...childProcessFiles, ...childProgramFiles })) {
         await mkdir(dirname(join(directory, path)), { recursive: true });
         await writeFile(join(directory, path), source);
         files[path] = Buffer.from(source).toString('base64');
@@ -108,7 +119,7 @@ for (const {
         coi ? `http://localhost:${coiPort}/unit-harness.html` : '/no-coi-harness.html',
       );
       const observed = await page.evaluate(
-        async ({ root, files, entry, persistence, relative, wrapper, narrow }) => {
+        async ({ root, files, entry, persistence, relative, wrapper, narrow, guarded }) => {
           const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
           const sandbox = await createSandbox({
             requireCrossOriginIsolation: false,
@@ -120,7 +131,9 @@ for (const {
             toolchain: {
               workerUrl: wrapper
                 ? `/@fs${root}/tests/no-coi/fixtures/no-coi-toolchain-memory-worker.ts`
-                : `${relative ? '.' : ''}/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+                : guarded
+                  ? `/@fs${root}/tests/no-coi/fixtures/no-coi-guest-worker-guard.ts`
+                  : `${relative ? '.' : ''}/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
             },
           });
           Reflect.set(globalThis, 'noCoiChildSandbox', sandbox);
@@ -149,7 +162,7 @@ for (const {
             throw error;
           }
         },
-        { root, files, entry, persistence, relative, wrapper, narrow },
+        { root, files, entry, persistence, relative, wrapper, narrow, guarded },
       );
       if (narrow) expect(observed.controlled).toBe(false);
       expect(observed.coi).toBe(coi);
@@ -161,8 +174,6 @@ for (const {
         stdout: oracle.stdout,
         stderr: oracle.stderr,
       });
-      // Chromium can keep a Worker of a three-level tree (compat process.md, «A nested Worker ended…»).
-      if (deep) return;
       await expect
         .poll(() => page.workers().length, {
           message: 'only the SDK owner remains after process completion',

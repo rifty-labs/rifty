@@ -7,7 +7,7 @@
  *
  *  - `packument:<name>`  → JSON `Packument` synthesised from the per-package
  *                          version manifest in `./registry/<name>.json`.
- *  - `tarball:<name>-<version>` → raw `.tgz` bytes from `./registry/`.
+ *  - `https://registry.fixture.test/-/<name>-<version>` → raw `.tgz` bytes from `./registry/`.
  *
  * Pair with `new RegistryClient({ baseUrl: 'packument:', fetch: makeLocalFetcher() })`
  * and the installer will route everything to the vendored bytes — no network,
@@ -44,7 +44,7 @@ const REGISTRY: RegistryManifest = readJson<RegistryManifest>('manifest.json');
 
 /** Synthesised packuments, keyed by package name. */
 const PACKUMENTS = new Map<string, Packument>();
-/** Tarball bytes, keyed by the fixture URL (`tarball:<name>-<version>`). */
+/** Tarball bytes, keyed by the fixture URL (`https://registry.fixture.test/-/<name>-<version>`). */
 const TARBALLS = new Map<string, Uint8Array>();
 
 for (const entry of REGISTRY.entries) {
@@ -91,13 +91,13 @@ export interface LocalFetcher {
 }
 
 /**
- * Build a fetcher that resolves `packument:` and `tarball:` URLs against the
+ * Build a fetcher that resolves `packument:` and `https://registry.fixture.test/-/` URLs against the
  * vendored fixtures. The returned `calls` object is mutated as requests flow.
  */
 export function makeLocalFetcher(): LocalFetcher {
   const calls: FetcherCalls = { packument: 0, tarball: 0, unknown: 0 };
   const fetch: Fetcher = async (url: string): Promise<Response> => {
-    if (url.startsWith('tarball:')) {
+    if (url.startsWith('https://registry.fixture.test/-/')) {
       calls.tarball++;
       const bytes = TARBALLS.get(url);
       if (!bytes) return new Response('', { status: 404 });
