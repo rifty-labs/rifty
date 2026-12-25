@@ -1,2 +1,0 @@
-- `v8.serialize`, `v8.deserialize` and the `Serializer`/`Deserializer` classes work: Node's own JavaScript over V8's wire format 15, so each side reads the other's bytes.
-- `new Worker(source, { eval: true })` runs a CommonJS source as Node's `[worker eval]` script, `import()` included. ES module syntax in it throws `NotImplementedError('worker_threads.Worker.eval.module')`, a same-realm Worker `worker_threads.Worker.eval.same-realm`.

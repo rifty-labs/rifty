@@ -1,1 +1,0 @@
-- `fs.link`, `fs.linkSync` and `fs.promises.link` answer `EPERM`, as Linux on a filesystem without hard links, after Node's argument checks and the errors of both paths. Were `NotImplementedError`, which native and wasm code cannot read. A NUL in the first path of `link` or `symlink` is refused under that argument's name (`existingPath`, `target`).

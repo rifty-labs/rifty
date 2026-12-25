@@ -1,1 +1,0 @@
-- **Behaviour change:** `ProcessExit.signal` is any signal's name, not `SIGINT` or `SIGTERM` alone: a program ended by `SIGKILL` is `{ code: null, signal: 'SIGKILL' }`, not `{ code: 137, signal: null }`. `shellCommandExitCode` gives the shell's 137 for it.

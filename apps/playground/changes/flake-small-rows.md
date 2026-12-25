@@ -1,1 +1,0 @@
-- Tests: `preset-deep-link.test.ts` network-error row fetches a never-listened port below the ephemeral range (`deadPort()`), not a freed `listen(0)` port a concurrent server could take and answer (#922).

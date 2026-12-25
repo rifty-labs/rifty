@@ -1,1 +1,0 @@
-- Worker startup carries the page's memory reading beside its heap limit (ADR-0639).

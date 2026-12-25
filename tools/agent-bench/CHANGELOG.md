@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- `continuation-parity` rows read a manual clock (`Date` moves 1 ms per answer, the same readings on both sides), except `resend` and `rand:29` on the wall clock: a wall-clock step back between a compaction and the next answer no longer reds the other rows (#1525).
 - The no-COI bench page passes the copied `/rifty/sw.js` to the reference host as `serviceWorkerUrl` (now a required connection); the registered URL is unchanged.
 - The rifty lane waits for the chat panel to leave `loading` before using it, because the panel now opens before its lazy chunk arrives. A chunk that failed to load (`load-failed`) stops the run instead of being waited out.
 - Native lane inside a gate lock lane (ADR-0586, `RIFTY_REGISTRY=lock`): keeps the lane's registry (the native guard) instead of pinning the live npmjs one, so a native install there cannot read live metadata unseen.

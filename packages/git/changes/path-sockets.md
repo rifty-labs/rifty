@@ -1,1 +1,0 @@
-- `status` and `add` pass over a path socket in the worktree, as git does; `add -A` failed on it.

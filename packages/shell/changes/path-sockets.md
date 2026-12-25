@@ -1,1 +1,0 @@
-- `[ -S file ]` is true for a path socket, `ls -l` shows it as `s`.

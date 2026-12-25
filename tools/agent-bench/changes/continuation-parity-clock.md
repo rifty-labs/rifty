@@ -1,1 +1,0 @@
-- `continuation-parity` rows read a manual clock (`Date` moves 1 ms per answer, the same readings on both sides), except `resend` and `rand:29` on the wall clock: a wall-clock step back between a compaction and the next answer no longer reds the other rows (#1525).

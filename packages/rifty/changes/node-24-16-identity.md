@@ -1,1 +1,0 @@
-- A program in the SDK sandbox sees Node 24.16.0 instead of 24.0.0 (`process.version`, `process.versions`, `process.release`, `node -v`; ADR-0345 correction 2026-12-23).

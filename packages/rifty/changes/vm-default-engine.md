@@ -1,1 +1,0 @@
-- `vmEngine: 'rewrite'` is now `vmEngine: 'host'`; the old name throws a `TypeError`.

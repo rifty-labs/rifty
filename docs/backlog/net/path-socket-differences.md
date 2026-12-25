@@ -29,6 +29,7 @@ Node 24.16.0 and rifty, the same programs, 2026-12-25:
 | `write` between the peer's end and this side's `'finish'` | its callback gets `EPIPE` | and `'error'` `EPIPE` |
 | `fs.cpSync(dir, to, { recursive: true })` with a socket in `dir` | skips it | `ENXIO`, the rest is not copied |
 | `fs.cp` of one | `ERR_FS_CP_SOCKET` | `ENXIO` |
+| `fs.cp` of a file onto a path that holds a socket | replaces the socket | `ENXIO` |
 | `fs.chmodSync` of one | the same `ino`, `mtime` | new ones: the mode is in the link's target |
 | `worker.terminate()` of a thread that listens | the file goes | it stays, `ECONNREFUSED` |
 | a natural end with an `unref()`ed server | the file goes | it stays |

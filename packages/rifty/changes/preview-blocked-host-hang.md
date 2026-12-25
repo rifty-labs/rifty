@@ -1,1 +1,0 @@
-- Forward out-of-band `transportError` provenance (`getPreviewTransportError`) from `bridgeCrossRealmPreview` onto `SerializedResponse` in the no-COI SDK preview adapter (`mountToolchainPreview`) so rifty-synthesized bridge/no-listener 502/503 responses receive the controlling SW's per-SW-instance nonce while leaving real upstream guest headers untouched.

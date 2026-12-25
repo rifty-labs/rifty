@@ -1,1 +1,0 @@
-- A Worker child's IPC channel ends before its stdout and stderr: a listener of a pipe's `'end'` sees `connected` false, as in Node.

@@ -1,1 +1,0 @@
-- A Worker gets the project's table of ports, and its ports are free as its program ends or it is terminated. Past 4095 processes and threads at one time a start fails with `EAGAIN`. (ADR-0671)

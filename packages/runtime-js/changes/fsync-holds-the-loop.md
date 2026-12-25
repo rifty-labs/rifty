@@ -1,1 +1,0 @@
-- A program waiting for `fs.fsync`, `fs.fdatasync`, `FileHandle.sync()`, `FileHandle.datasync()` or a stream with `flush: true` on an OPFS store in its own realm (the no-COI SDK, a runtime Worker with `storage`) runs until the store answers, as Node; it could end in the middle of the wait with exit code 0.

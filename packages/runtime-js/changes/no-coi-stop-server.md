@@ -1,2 +1,0 @@
-- No-COI toolchain host: a Worker answers a command's stop, and a forced one saves the files before the Worker is replaced.
-- No-COI: a program ended by a signal or `process.reallyExit()` runs no later tick, one already queued included, and hears nothing of its children, as after `process.exit()`.
