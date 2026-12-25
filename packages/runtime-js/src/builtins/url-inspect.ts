@@ -31,8 +31,8 @@ const MEMBERS = [
 
 const OMITTED = 2 ** 32 - 1;
 const SCHEMES = ['http:', '', 'https:', 'ws:', 'ftp:', 'wss:', 'file:'];
-// A key names the class: a bundler renames a declaration.
-const { URLContext } = {
+// A key names the class; a declaration of that name would rename Node's own in the isolate's bundle.
+const contexts = {
   URLContext: class {
     declare port: number;
     declare search_start: number;
@@ -61,7 +61,7 @@ export function urlContext(url: URL): object {
   const hostEnd = hostStart + (username + password === '' ? 0 : 1) + hostname.length;
   const hash = indexOf(href, '#');
   const search = indexOf(href, '?');
-  const context = new URLContext() as unknown as Record<string, unknown>;
+  const context = new contexts.URLContext() as unknown as Record<string, unknown>;
   context.href = href;
   context.protocol_end = start;
   context.username_end = userEnd;
