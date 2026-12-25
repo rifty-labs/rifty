@@ -29,7 +29,7 @@ console.log(process.noDeprecation, process.listenerCount('warning'));
   // Source maps on: by the program, by a Worker's option, in a Worker of that one.
   'threads.js': `const { Worker, isMainThread, workerData } = require('worker_threads');
 process.setSourceMapsEnabled(true);
-console.log(isMainThread, process.sourceMapsEnabled);
+console.log(String(isMainThread), String(process.sourceMapsEnabled));
 const next = { workerData: 'inner', execArgv: ['--enable-source-maps'] };
 if (workerData !== 'inner') new Worker(__filename, isMainThread ? { ...next, workerData: 'outer' } : next);
 `,
