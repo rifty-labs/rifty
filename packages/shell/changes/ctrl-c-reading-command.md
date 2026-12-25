@@ -1,1 +1,2 @@
-- Ctrl-C and Stop end a command that waits for input in the terminal: `cat`, `wc`, `grep`, `sed`, `head`, `git apply -`. It prints nothing more, status 130, and what is typed next goes to the next command.
+- Ctrl-C and Stop end a command that waits for input in the terminal: `cat`, `wc`, `grep`, `sed`, `head`, `git apply -`, `$(</dev/stdin)`. It prints nothing more, status 130, and what is typed next goes to the next command.
+- `$(</dev/stdin)` reads its input to the end, not its first line.

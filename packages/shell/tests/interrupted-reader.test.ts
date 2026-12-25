@@ -41,7 +41,7 @@ const LINES = [
   'wc -l',
   'grep x',
   'sed s/a/b/p',
-  'head -n 1',
+  'head -n 2',
   'tail -n 1',
   'cat | wc -l',
   'while read x; do :; done',
@@ -49,6 +49,7 @@ const LINES = [
   '(cat)',
   '{ cat; }',
   'x=$(cat)',
+  'x=$(</dev/stdin)',
   'cat && echo y || echo n',
   'xargs echo',
   'sh -c "cat; echo in"',
@@ -67,19 +68,19 @@ describe('a command waiting for input', () => {
       await vi.waitFor(() => expect(terminal.unread).toBe(2)); // `ab` is read, `cd` a line begun
       await tick();
       const shown = out.splice(0).join('');
+      // What is typed next is the next command's, right behind the key too.
       if (how === 'Stop') stop();
-      else keys('\x03');
+      keys(how === 'Stop' ? 'next\n' : '\x03next\n');
       expect(await run).toMatchObject({ exitCode: 130, exit: { code: null, signal: 'SIGINT' } });
       expect([shown, out]).toEqual([line === 'cat' || line === 'cat -' ? 'ab\n' : shown, []]);
-      // What is typed next is the next command's.
-      keys('next\n');
-      expect(decoder.decode((await terminal.read()) ?? undefined)).toContain('next\n');
+      expect(decoder.decode(terminal.takeUnread())).toBe(how === 'Stop' ? 'cdnext\n' : 'next\n');
     },
   );
 
   it.each([
     ['cat', 'ab\ncd\nafter\n'],
     ['wc -l', '2\nafter\n'],
+    ['x=$(</dev/stdin); echo "$x"', 'ab\ncd\nafter\n'],
     ['sh -c "read x; cat"', 'cd\nafter\n'],
   ])('Ctrl-D ends its input alone, and no read leaves a listener: %s', async (line, shown) => {
     const add = vi.spyOn(EventTarget.prototype, 'addEventListener');
@@ -97,6 +98,46 @@ describe('a command waiting for input', () => {
     };
     const [, listeners] = await left(['\x04', '\x04']);
     expect(await left(['ab\n', 'cd\n', '\x04'])).toEqual([shown, listeners]);
+  });
+
+  it.each(['cat', 'wc -l', 'cat > f'])(
+    'a line entered as Ctrl-C comes is dropped: %s',
+    async (line) => {
+      const sh = shell();
+      const { run, keys, out } = typed(`${line}; echo after`, sh);
+      await tick();
+      keys('ab\n\x03');
+      expect(await run).toMatchObject({ exitCode: 130 });
+      expect(out).toEqual([]);
+      expect((await sh.run('cat f')).stdout).toBe('');
+    },
+  );
+
+  it("an error of the command's own after Ctrl-C is still said", async () => {
+    const sh = shell();
+    sh.registerCommand('save', async (_args, ctx) => {
+      await ctx.stdin!.read().catch(() => {});
+      throw new Error('disk full');
+    });
+    const { run, keys, out } = typed('save', sh);
+    await tick();
+    keys('\x03');
+    await run;
+    expect(out).toEqual(['save: disk full\n']);
+  });
+
+  it('keeps the length of a read, and what a poll finds', async () => {
+    const sh = shell();
+    const got: unknown[] = [];
+    sh.registerCommand('two', async (_args, ctx) => {
+      got.push(decoder.decode((await ctx.stdin!.read(undefined, 2)) ?? undefined));
+      got.push(await ctx.stdin!.ready!());
+      return 0;
+    });
+    const { run, keys } = typed('two', sh);
+    keys('abc\n');
+    await run;
+    expect(got).toEqual(['ab', 'data']);
   });
 
   it('a program that names its own signal reads on past that of the line', async () => {

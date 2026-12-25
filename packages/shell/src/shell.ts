@@ -475,6 +475,7 @@ export class Shell {
       wait: async (jobs) => {
         if ((await race(Promise.all(jobs))) === ABORTED) throw new Interrupted();
       },
+      signal,
       checkpoint: () => {
         if (signal.aborted) throw new Interrupted();
       },

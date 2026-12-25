@@ -13,6 +13,7 @@ const LINES: readonly (readonly [line: string, shown: string])[] = [
   ['wc -l', 'ab\n'],
   ['grep x', 'ab\n'],
   ['cat | wc -l', 'ab\n'],
+  ['x=$(</dev/stdin)', 'ab\n'],
   ['while read x; do :; done', 'ab\n'],
   ['sh -c "cat; echo in"', 'ab\nab\n'],
   [`cat | ${NODE}`, 'ab\n'],
@@ -49,6 +50,11 @@ test('Ctrl-C and Stop end a command that reads the terminal', async ({ page }) =
         .soft([text(stopped.out), stopped.exit], `Stop: ${line}`)
         .toEqual(['up\n', INTERRUPTED]);
     }
+    // The line entered just before the key is dropped with it.
+    const both = await execLineKeys(page, 'echo up; cat; echo after', [
+      { after: 'up', key: 'ab\r\x03' },
+    ]);
+    expect.soft([text(both.out), both.exit]).toEqual(['up\n^C', INTERRUPTED]);
     // An interrupted read takes nothing from the next command, and Ctrl-D alone is no interrupt.
     const read = await execLineKeys(page, 'echo up; wc -c; echo "st $?"', [
       { after: 'up', key: 'ef\r' },
