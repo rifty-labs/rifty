@@ -4,7 +4,6 @@ import type { ParityCase } from '../../src/types.ts';
 // host's `module`, a window that is its own property, code built at run time, stacks and source text.
 export default {
   code: `
-    globalThis.__RIFTY_VM_ENGINE = 'host';
     const vm = require('node:vm');
 
     const window = { console, seen: [] };

@@ -143,10 +143,10 @@ Hand-maintained (the `pnpm compat:generate` data-driven sink isn't wired yet —
 | Selection | Engine | Observable behavior |
 |---|---|---|
 | Default, every tier | host ⚠️ | No QuickJS WASM fetched; contexts share the host's built-in classes: `instanceof` is true across contexts |
-| `vmEngine: 'quickjs'` / `__RIFTY_VM_ENGINE=quickjs` in the process's environment (❌ isolate host: never loaded there) | quickjs | Engine code and WASM loaded before the program; a failed load is reported on stderr and thrown by the program's `vm` call; real realm, existing limits below |
+| `vmEngine: 'quickjs'` / `__RIFTY_VM_ENGINE=quickjs` in the process's environment (⚠️ no-COI toolchain: by the option only, it wins over the variable; ❌ isolate host: never loaded there) | quickjs | Engine code and WASM loaded before the program; a failed load is reported on stderr and thrown by the program's `vm` call; real realm, existing limits below |
 
 Any other name (`rewrite`, the old one, too) is refused: the option before a Worker starts, the variable at the program's first
-`vm.Script` or context, `TypeError: Unsupported node:vm engine 'rewrite': use 'host' (default) or 'quickjs'`.
+`vm.Script` or context, under any option too: `TypeError: Unsupported node:vm engine 'rewrite': use 'host' (default) or 'quickjs'`.
 SDK selection survives restart; capability report labels the host row `degraded` (ADR-0674).
 
 ⚠️ **jest and prototypes.** On the `host` engine all test files of one jest worker process share `Array`, `Object`,
@@ -265,7 +265,7 @@ runs the code, then the post-run sweep throws `TypeError: Cannot assign to read 
 copied (`[object Object]`, Node `[object <tag>]`).
 
 **ES2023 (QuickJS) ≠ V8 residual divergences** (`quickjs` only; each verified vs real Node, pinned
-by conformance + parity cases; the `host` engine is V8-correct for these):
+by conformance + parity cases; the `host` engine is V8-correct for 2–4, for 1 see its table):
 
 1. **`function undefined(){}` redeclaration error TYPE** — V8 raises an early `SyntaxError`; QuickJS
    raises the spec-literal runtime `TypeError` (`cannot define variable 'undefined'`). `let
@@ -310,6 +310,7 @@ Checked against live Node: `packages/runtime-js/src/builtins/vm/scope-engine.tes
 | A frozen, sealed or non-extensible context object (both engines) | ❌ | `createContext` throws a `TypeError` (Node: runs) |
 | Property descriptor of a declared `var` without a value | ❌ | `configurable: true` (Node `false`); `delete` refuses it, as Node |
 | `AsyncLocalStorage` after an `await` in a context script, its `eval` and `Function` text included | ✅ | As in a module, with a module's gaps (`node:async_hooks` row); parity `vm/host-async-context` |
+| A function with the name of a built-in (`function Array() {}`) | ❌ | `delete Array` removes it, a later `let Array` runs (Node: `false`, `SyntaxError`). `function undefined() {}`, `NaN` or `Infinity` runs and puts the name on the context object (Node: `SyntaxError`, in `eval` a `TypeError`) |
 | Syntax acorn does not know | ❌ | `NotImplementedError('vm.host.syntax')` |
 | `eval("super()")` | ❌ | `SyntaxError` (Node runs it) |
 

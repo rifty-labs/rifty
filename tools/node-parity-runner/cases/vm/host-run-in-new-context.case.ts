@@ -4,7 +4,6 @@ import type { ParityCase } from '../../src/types.ts';
 // (functions first, then source order), which QuickJS does not reproduce.
 const c: ParityCase = {
   code: `
-    globalThis.__RIFTY_VM_ENGINE = 'host';
     const vm = require('node:vm');
 
     const sandbox = { count: 1, nested: { label: 'kept' } };

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { vmEngineWorkerName } from '../../internal/worker-vm-engine.ts';
+import { vmEngineFromWorkerName, vmEngineWorkerName } from '../../internal/worker-vm-engine.ts';
 import { loadSelectedVmEngine, setVmEngineOverride } from './engine-name.ts';
 import * as vm from './index.ts';
 
@@ -30,6 +30,26 @@ describe('an engine name rifty does not know (ADR-0674)', () => {
 
   it('as the option: refused before a Worker starts', () => {
     expect(() => vmEngineWorkerName('rewrite' as 'host')).toThrow(expect.objectContaining(refusal));
+  });
+
+  it('in the environment under an option or a parent that chose `host`: refused too', () => {
+    vi.stubEnv('__RIFTY_VM_ENGINE', 'rewrite');
+    setVmEngineOverride('host');
+    expect(() => vm.runInNewContext('1')).toThrow(expect.objectContaining(refusal));
+  });
+
+  it('a refused `createContext` leaves no context behind', () => {
+    const sandbox = {};
+    vi.stubEnv('__RIFTY_VM_ENGINE', 'rewrite');
+    expect(() => vm.createContext(sandbox)).toThrow(expect.objectContaining(refusal));
+    expect(vm.isContext(sandbox)).toBe(false);
+  });
+
+  it('as the name of a Worker made by hand', () => {
+    expect(() => vmEngineFromWorkerName('rifty-vm-engine=rewrite')).toThrow(
+      expect.objectContaining(refusal),
+    );
+    expect(vmEngineFromWorkerName('my-worker')).toBeUndefined();
   });
 
   it('an empty variable selects nothing', () => {

@@ -23,18 +23,26 @@ export function setVmEngineOverride(name: string | undefined): void {
   override = name;
 }
 
+function environmentName(): string | undefined {
+  const fromEnv = typeof process === 'undefined' ? undefined : process.env?.__RIFTY_VM_ENGINE;
+  const name = fromEnv || (globalThis as Record<string, unknown>).__RIFTY_VM_ENGINE;
+  return name ? String(name) : undefined;
+}
+
 /** As selected: a name rifty does not know stops only a program that uses a context or `Script`. */
 export function selectedVmEngineName(): string {
-  if (override) return override;
-  const fromEnv = typeof process === 'undefined' ? undefined : process.env?.__RIFTY_VM_ENGINE;
-  const selected = fromEnv || (globalThis as Record<string, unknown>).__RIFTY_VM_ENGINE;
-  return selected ? String(selected) : 'host';
+  return override || environmentName() || 'host';
+}
+
+function known(name: string): VmEngineName {
+  if (name === 'quickjs' || name === 'host') return name;
+  throw unsupportedVmEngine(name);
 }
 
 export function resolveVmEngineName(): VmEngineName {
-  const name = selectedVmEngineName();
-  if (name === 'quickjs' || name === 'host') return name;
-  throw unsupportedVmEngine(name);
+  // The override wins over a known name, it does not hide an unknown one.
+  known(environmentName() ?? 'host');
+  return known(selectedVmEngineName());
 }
 
 /** Before the program runs: the selected engine's code, where this realm carries `node:vm`. */

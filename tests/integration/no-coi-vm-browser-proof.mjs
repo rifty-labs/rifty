@@ -212,12 +212,11 @@ export async function provePackedVmSelection(root, report) {
   });
 }
 
-/** QuickJS code is in the boot of the generic tier (ADR-0674 D5), and of no other. */
+/** No tier selects QuickJS by itself: its code is in the boot of none. */
 function proveQuickjsUnselected(report) {
   for (const row of report.rows) {
     const eager = row.quickjs.filter((path) => row.eager.includes(path));
-    if (row.name === 'generic') assert.notDeepEqual(eager, [], 'generic holds QuickJS');
-    else assert.deepEqual(eager, [], `${row.name}: QuickJS code in the eager graph`);
+    assert.deepEqual(eager, [], `${row.name}: QuickJS code in the eager graph`);
   }
 }
 
@@ -318,15 +317,8 @@ async function proveOrdinaryWorkerName(browser, base, report, oracle) {
         return { result: globalThis.vmRaw.result, output: globalThis.vmRaw.output };
       });
       assert.equal(observation.result.ok, true, JSON.stringify(observation));
-      assert.deepEqual(
-        JSON.parse(observation.output.trim()),
-        kind === 'generic' ? oracle : { ...oracle, realm: true },
-      );
-      assert.equal(
-        wasm.length,
-        kind === 'generic' ? 1 : 0,
-        `${kind}: ordinary name must retain the tier default`,
-      );
+      assert.deepEqual(JSON.parse(observation.output.trim()), { ...oracle, realm: true });
+      assert.deepEqual(wasm, [], `${kind}: an ordinary name keeps the default engine`);
     } finally {
       await context.close();
     }

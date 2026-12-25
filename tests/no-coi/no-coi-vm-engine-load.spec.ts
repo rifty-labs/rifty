@@ -123,6 +123,15 @@ test('default engine: neither the owner nor a child requests QuickJS', async ({ 
   expect(requests).toEqual([]);
 });
 
+test('an unknown name in the environment ends the child that uses vm, not its parent', async ({
+  page,
+}) => {
+  await openSandbox(page);
+  const refused = await run(page, '__RIFTY_VM_ENGINE=rewrite node parent.cjs');
+  expect(refused, refused.stderr).toMatchObject({ exitCode: 0, stdout: 'child-close 1\n' });
+  expect(refused.stderr).toContain("Unsupported node:vm engine 'rewrite': use 'host' (default) or");
+});
+
 test('engine code that fails to load in a child ends the child, not its parent', async ({
   page,
   browserName,
@@ -211,6 +220,7 @@ test('a vm-config host sent at construction decides before the load: no QuickJS 
   await page.goto('/no-coi-harness.html');
   const written = await evalInGenericWorker(page, {
     code: `${vmProgram}; void 0`,
+    bootstrap: "globalThis.__RIFTY_VM_ENGINE = 'quickjs';",
     frames: [{ type: 'vm-config', engine: 'host' }],
   });
   expect(written.stdout).toBe(rewritten);

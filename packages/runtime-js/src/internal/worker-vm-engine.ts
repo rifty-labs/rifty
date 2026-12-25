@@ -1,7 +1,8 @@
 import type { VmEngineName } from '../protocol.ts';
 
-const QUICKJS_NAME = 'rifty-vm-engine=quickjs';
-const HOST_NAME = 'rifty-vm-engine=host';
+const PREFIX = 'rifty-vm-engine=';
+const QUICKJS_NAME = `${PREFIX}quickjs`;
+const HOST_NAME = `${PREFIX}host`;
 
 /** Native construction metadata, available even before a Blob entry imports runtime. */
 export function vmEngineWorkerName(engine: VmEngineName | undefined): string | undefined {
@@ -20,5 +21,6 @@ export function unsupportedVmEngine(name: unknown): TypeError {
 export function vmEngineFromWorkerName(name: string): VmEngineName | undefined {
   if (name === QUICKJS_NAME) return 'quickjs';
   if (name === HOST_NAME) return 'host';
+  if (name.startsWith(PREFIX)) throw unsupportedVmEngine(name.slice(PREFIX.length));
   return undefined;
 }

@@ -362,13 +362,14 @@ export function createContext<T extends Record<string, unknown> = Record<string,
   if (contextObject === null) {
     throw new TypeError('The "object" argument must be of type object. Received null');
   }
+  const engine = selectEngine();
   const context = (contextObject === undefined ? {} : contextObject) as T & ContextObject;
   Object.defineProperty(context, VM_CONTEXT, {
     configurable: false,
     enumerable: false,
     value: true,
   });
-  selectEngine().initContext(context, codeGeneration);
+  engine.initContext(context, codeGeneration);
   return context;
 }
 
