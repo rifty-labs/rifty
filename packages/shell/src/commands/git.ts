@@ -50,7 +50,7 @@ import { globalOptions, refuseOtherRepository, version } from './_git-global.ts'
 import { authorFrom, bothFrom, committerFrom } from './_git-identity.ts';
 import { type InitPlan, doInit, parseInit } from './_git-init.ts';
 import { renderMergeError, renderNetworkError } from './_git-merge.ts';
-import { doMv, moveTarget, parseMv } from './_git-mv.ts';
+import { doMv, movesOf, parseMv } from './_git-mv.ts';
 import { doPush } from './_git-push.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
 import { parseRm, rmRefusal, submoduleRefusal, unlinkAll } from './_git-rm.ts';
@@ -1971,7 +1971,7 @@ type RepoMutationDescriptor =
   | { readonly kind: 'metadata'; readonly path: 'git' | 'config' }
   | { readonly kind: 'worktree' }
   | { readonly kind: 'rm'; readonly cached: boolean; readonly rawSpecs: readonly string[] }
-  | { readonly kind: 'mv'; readonly operands: readonly [from: string, to: string] };
+  | { readonly kind: 'mv'; readonly from: readonly string[]; readonly to: string };
 
 interface GitMutationPlan {
   readonly intents: readonly VfsMutationIntent[];
@@ -2041,7 +2041,7 @@ function describeRepoMutation(args: string[]): RepoMutationDescriptor | null {
     try {
       const { from, to, on } = parseMv(args);
       if (on['dry-run']) return null;
-      return { kind: 'mv', operands: [from, to] };
+      return { kind: 'mv', from, to };
     } catch {
       return null;
     }
@@ -2201,19 +2201,21 @@ async function gitMutationPlan(
     }
     intents = descriptor.cached ? [metadata] : pathIntents(specs, 'rm');
   } else {
-    let move: ReturnType<typeof moveTarget>;
+    let moves: ReturnType<typeof movesOf>;
     try {
-      move = moveTarget(commandFileSystem(ctx), physicalRoot, ...descriptor.operands, mapPathspec);
+      moves = movesOf(commandFileSystem(ctx), physicalRoot, descriptor, mapPathspec);
     } catch {
       return { intents: [], verifyRepoRoot: true, expectedRepoRoot: root };
     }
-    const { source, target } = move;
-    // Without a source, or onto itself, the verb refuses.
-    if (source === '' || source === target)
-      return { intents: [], verifyRepoRoot: true, expectedRepoRoot: root };
-    const sourcePath = mappedRepoPath(physicalRoot, source);
-    const targetPath = mappedRepoPath(physicalRoot, target);
-    intents = [metadata, { kind: 'rename', sourcePath, targetPath }];
+    // Without a source, or onto itself, the verb refuses, or passes it over.
+    const renames = moves
+      .filter(({ source, target }) => source !== '' && source !== target)
+      .map(({ source, target }) => ({
+        kind: 'rename' as const,
+        sourcePath: mappedRepoPath(physicalRoot, source),
+        targetPath: mappedRepoPath(physicalRoot, target),
+      }));
+    intents = renames.length === 0 ? [] : [metadata, ...renames];
   }
   return { intents, verifyRepoRoot: true, expectedRepoRoot: root };
 }
