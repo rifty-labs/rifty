@@ -39,7 +39,10 @@ export async function runForegroundSh(
     hostRun: ctx.hostRun,
     awaitAbortSettlement: true,
   };
-  if (foreground === undefined) return run(scope, () => false);
+  if (foreground === undefined) {
+    const exit = await run(scope, () => false);
+    return signal?.aborted && exit.signal === null ? { code: null, signal: 'SIGINT' } : exit;
+  }
   const line = new AbortController();
   const cancel = (): void => line.abort();
   if (signal?.aborted) cancel();

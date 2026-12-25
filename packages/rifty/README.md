@@ -604,7 +604,7 @@ Completion reports exited/cancelled/failed, captured stdout/stderr, exitCode
 (null when unavailable), effects and Worker state. Output subscriptions do not
 replay: attach immediately. Stop is Ctrl-C: a program without a SIGINT listener ends at
 once with 130, its servers, children and timers with it, as in Node; one with a listener ends when
-the listener ends it. The Worker is kept. It is replaced, and the new one has every file,
+the listener ends it, with the status it exits with. The Worker is kept. It is replaced, and the new one has every file,
 when the ended program left a request, a WebSocket or an import open, or when it has
 not ended within one second. A Worker whose thread does not answer within that second (a
 `while (true)` loop, a long synchronous step) is replaced at once: what the program wrote

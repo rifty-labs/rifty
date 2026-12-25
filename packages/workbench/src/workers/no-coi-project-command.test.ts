@@ -562,7 +562,7 @@ fs.writeSync(1, 'out\\n'); fs.writeSync(1, 'part'); fs.writeSync(2, 'err\\n');`,
     release();
     expect(await completion).toMatchObject({
       status: 'cancelled',
-      exitCode: 130,
+      exitCode: 0, // its listener let it finish: its own status, as Node
       effects: { applied: 'yes', persistence: 'memory' },
     });
   });

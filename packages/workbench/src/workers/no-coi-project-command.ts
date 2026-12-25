@@ -32,6 +32,8 @@ import {
   Shell,
   type ShellCommand,
   ShellCommandLifecycleError,
+  type ShellCommandResult,
+  shellCommandExitCode,
 } from '@riftydev/shell';
 import type { FsSync } from '@riftydev/vfs';
 import { NPM_CLI, NPX_CLI } from '../glue/npm-entry.ts';
@@ -275,7 +277,7 @@ export async function runNoCoiProjectCommand(
     argv: readonly string[],
     execArgv: readonly string[],
     ctx: CommandContext,
-  ): Promise<number> => {
+  ): Promise<ShellCommandResult> => {
     // An earlier process of this command left a slot's value the realm cannot put
     // back: this process would observe it (Node: fresh). Loud rather than wrong. Lost
     // attributes or extensibility only (a frozen `Error`) run on, as main did (declared).
@@ -318,7 +320,8 @@ export async function runNoCoiProjectCommand(
       throw new ShellCommandLifecycleError('Node process globals not restored', { cause: failure });
     }
     if (!settled.ok) throw settled.error;
-    return settled.exitCode;
+    // Exact: a program that ended itself after Stop has its own status, as in Node.
+    return { code: settled.exitCode, signal: null };
   };
 
   /** npm's own file from the image. */
@@ -326,7 +329,7 @@ export async function runNoCoiProjectCommand(
     entryPath: string,
     args: readonly string[],
     ctx: CommandContext,
-  ): Promise<number> => {
+  ): Promise<ShellCommandResult> => {
     await hooks.npmImage!.mount();
     const entry = { vfs: hooks.fs, entryPath, cwd: ctx.cwd };
     return executeNode(entry, [entryPath, ...args], [], ctx);
@@ -349,8 +352,8 @@ export async function runNoCoiProjectCommand(
         registryFailure = undefined;
         assertProjectCommand(name, input.project.allowedCommands);
       },
-      execBin: (entryPath, args, ctx) =>
-        executeNode(
+      execBin: async (entryPath, args, ctx) => {
+        const exit = await executeNode(
           {
             vfs: hooks.fs,
             entryPath,
@@ -360,7 +363,10 @@ export async function runNoCoiProjectCommand(
           [entryPath, ...args],
           [],
           ctx,
-        ),
+        );
+        // Ctrl-C ends npx itself, whatever the program it runs made of it.
+        return ctx.argv0 === 'npx' && ctx.signal?.aborted ? { code: null, signal: 'SIGINT' } : exit;
+      },
     });
     const ownNpm = createNpmScriptShellCommand(
       {
@@ -437,7 +443,7 @@ export async function runNoCoiProjectCommand(
       onChunk: hooks.onOutput,
       awaitAbortSettlement: true,
     });
-    exitCode = result.exitCode;
+    exitCode = shellCommandExitCode(result.exit);
     if (exitCode !== 0 && registryFailure !== undefined) {
       failed = true;
       failure = registryFailure;

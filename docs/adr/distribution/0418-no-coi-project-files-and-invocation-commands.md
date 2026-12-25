@@ -124,7 +124,7 @@ unacknowledged effects. Errors and completion expose this uncertainty.
   `signal: undefined` is no signal; `null`, `{}` or `{ encoding: null }` read
   bytes.
 - 2026-12-24 — §5: Stop is `process.kill(pid, 'SIGINT')`. No listener: Node's default action, the
-  process ends there with 130 (was: it drained on, and a server cost its Worker after a second, in
+  process ends there with 130; one that heard it has the status it ends with (was: it drained on, and a server cost its Worker after a second, in
   memory storage with every file). Its ports, binds and children end in place, told by a snapshot of the realm before it (the
   page's own servers stay); a pending import/fetch or an open request retires the realm after the flush (ADR-0581's path). A program that outlives Stop:
   the Worker answers each stop frame, the host's second one (`force`) makes it save the files and

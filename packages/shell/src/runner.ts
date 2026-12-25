@@ -22,7 +22,7 @@ import {
   type Word,
   literalText,
 } from './script-tree.ts';
-import { Exit, Jump, Return, type State, Unassignable } from './shell-state.ts';
+import { Exit, Interrupted, Jump, Return, type State, Unassignable } from './shell-state.ts';
 import type { ProcessExit, ShellCommandResult } from './types.ts';
 import { ScriptSyntaxError } from './word-syntax.ts';
 import { Xtrace, quoteAssignment } from './xtrace.ts';
@@ -214,7 +214,10 @@ export class Runner {
         s.alone = true;
         s.shed('stage', stage);
         return this.command(stage, s, own, false);
-      }, state);
+      }, state).catch((error) => {
+        // The later stages would end by the key too.
+        throw next && error instanceof Interrupted ? new Interrupted() : error;
+      });
       if (shellCommandExitCode(exit) !== 0) failed = exit;
       input = next?.input;
       if (next) await this.released(next.output);

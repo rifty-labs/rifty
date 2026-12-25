@@ -1,2 +1,3 @@
 - `project.run(...).stop()` ends a program without a SIGINT listener at once with 130, as Ctrl-C does in Node, and keeps the project's files in memory storage: a stopped `node server.js` no longer empties the project.
+- After `stop()`, `exitCode` is the program's own when its SIGINT listener let it finish or exit (`process.exit(5)` gives 5), as in Node; it was always 130.
 - In memory storage a replaced Worker has what the host wrote before the first install or command.

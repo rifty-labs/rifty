@@ -41,7 +41,7 @@ import { type LineOptions, RESERVED_WORDS, parseLine, parsePrompt } from './scri
 import type { Command, Source } from './script-tree.ts';
 import { runFile } from './sh-file.ts';
 import type { ShLine } from './sh-invocation.ts';
-import { Exit, Jump, Return, State } from './shell-state.ts';
+import { Exit, Interrupted, Jump, Return, State } from './shell-state.ts';
 import type {
   CommandContext,
   ForegroundSignals,
@@ -190,11 +190,6 @@ interface Scope {
   readonly race: AbortRace['race'];
   /** The job this is; `lone`: the call depth of its only command, which is all of its process. */
   readonly job?: { readonly pid: number; readonly state: State; readonly lone: number | undefined };
-}
-
-/** Ctrl+C: the whole line ends; `exit`: how the command it cut ended. */
-class Interrupted {
-  constructor(readonly exit: ProcessExit = { code: null, signal: 'SIGINT' }) {}
 }
 
 /** Exit code for a command interrupted by SIGINT (128 + SIGINT(2)). */

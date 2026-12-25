@@ -1,7 +1,7 @@
 // Stop is Ctrl-C: a program that does not listen for SIGINT ends at once, as in Node, and the
 // project's files stay in memory storage, whatever the program was doing.
 import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { registryLock } from '../registry-locks/locks.ts';
@@ -42,6 +42,9 @@ process.on('SIGINT', (...args) => { console.log(...args); server.close(() => con
     source: `process.on('SIGINT', async () => { await require('node:fs/promises').writeFile('made.txt', 'by the listener'); console.log('saved'); process.exit(); });
 setInterval(() => {}, 1000); console.log('up');`,
   },
+  'a listener that exits with 5': {
+    source: `${MADE} process.on('SIGINT', () => setTimeout(() => process.exit(5), 20)); setInterval(() => {}, 1000); console.log('up');`,
+  },
   'a listener that ignores it': {
     source: `${MADE} process.on('SIGINT', () => console.log('no')); setInterval(() => {}, 1000); console.log('up');`,
     outlives: true,
@@ -49,8 +52,10 @@ setInterval(() => {}, 1000); console.log('up');`,
   },
 };
 
-/** Its stdout, and the file it made, once SIGINT ended it (or half a second later). */
-async function onNode(program: Program): Promise<{ out: string; made: string }> {
+/** Its stdout, its status as a shell's `$?` and the file it made, once SIGINT ended it (or half a second later). */
+async function onNode(
+  program: Program,
+): Promise<{ out: string; made: string; exitCode: number | null }> {
   const cwd = await mkdtemp(join(tmpdir(), 'rifty-stop-'));
   const file = program.file ?? 'main.cjs';
   try {
@@ -71,8 +76,10 @@ async function onNode(program: Program): Promise<{ out: string; made: string }> 
       signal('SIGINT');
       if (program.outlives) setTimeout(() => signal('SIGKILL'), 500);
     });
-    await new Promise((done) => child.on('exit', done));
-    return { out, made: await readFile(join(cwd, 'made.txt'), 'utf8') };
+    const exitCode = await new Promise<number | null>((done) =>
+      child.on('close', (code, signal) => done(signal === 'SIGINT' ? 130 : code)),
+    );
+    return { out, made: await readFile(join(cwd, 'made.txt'), 'utf8'), exitCode };
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
@@ -130,7 +137,7 @@ for (const [name, program] of Object.entries(programs)) {
     expect(rifty).toMatchObject({
       out: node.out,
       status: 'cancelled',
-      exitCode: program.outlives ? null : 130,
+      exitCode: node.exitCode,
       effects: { applied: 'yes', persistence: 'memory' },
       worker: program.replaced ? 'replaced' : 'retained',
       next: `${node.made}by the host again\n`,
@@ -138,6 +145,90 @@ for (const [name, program] of Object.entries(programs)) {
     if (!program.replaced) expect(rifty.ms).toBeLessThan(500);
   });
 }
+
+// The program hears Ctrl-C and exits with 5: what each line that ran it ends with.
+const lines = [
+  'node main.cjs',
+  'env node main.cjs',
+  '(node main.cjs)',
+  'node main.cjs && echo next',
+  'node main.cjs | cat',
+  "sh -c 'node main.cjs'",
+  'echo x | xargs node main.cjs',
+  'npm run dev',
+  'npx tool',
+];
+const LISTENS = `process.on('SIGINT', () => setTimeout(() => process.exit(5), 20));
+setInterval(() => {}, 1000); console.error('up');`;
+const PACKAGE = JSON.stringify({
+  name: 'app',
+  version: '1.0.0',
+  scripts: { dev: 'node main.cjs' },
+});
+
+/** Its status, as `$?` of the shell that ran it under Ctrl-C. */
+async function lineInBash(line: string): Promise<number | null> {
+  const cwd = await mkdtemp(join(tmpdir(), 'rifty-stop-line-'));
+  try {
+    await writeFile(join(cwd, 'main.cjs'), `#!/usr/bin/env node\n${LISTENS}`, { mode: 0o755 });
+    await writeFile(join(cwd, 'package.json'), PACKAGE);
+    await mkdir(join(cwd, 'node_modules/.bin'), { recursive: true });
+    await symlink('../../main.cjs', join(cwd, 'node_modules/.bin/tool'));
+    const child = spawn('bash', ['-c', line], {
+      cwd,
+      stdio: ['ignore', 'ignore', 'pipe'],
+      detached: true,
+      env: { PATH: process.env.PATH, HOME: cwd },
+    });
+    child.stderr.on('data', (chunk) => {
+      if (String(chunk).includes('up')) process.kill(-(child.pid as number), 'SIGINT');
+    });
+    return await new Promise((done) =>
+      child.on('close', (code, signal) => done(signal === 'SIGINT' ? 130 : code)),
+    );
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+}
+
+test('no-COI Stop: a line ends with the status of what ended it, as in bash', async ({ page }) => {
+  test.setTimeout(120_000);
+  const bash = await Promise.all(lines.map(async (line) => [line, await lineInBash(line)]));
+  await page.goto('/no-coi-harness.html');
+  const rifty = await page.evaluate(
+    async ({ root, lines, source, manifest }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        skipServiceWorker: true,
+        storage: { persistence: 'ephemeral' },
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      });
+      const project = sandbox.project({ root: '/app' });
+      await project.fs.writeFile('main.cjs', source);
+      await project.fs.writeFile('package.json', manifest);
+      await project.fs.writeFile(
+        'node_modules/.bin/tool',
+        "#!/usr/bin/env node\nimport('../../main.cjs');\n",
+      );
+      const ends: [string, number | null][] = [];
+      for (const line of lines) {
+        const run = project.run(line);
+        run.onOutput(({ chunk }: { chunk: string }) => {
+          if (chunk.includes('up')) void run.stop();
+        });
+        const { status, exitCode, stderr } = await run.completion;
+        ends.push([status === 'cancelled' ? line : `${line}: ${status} ${stderr}`, exitCode]);
+      }
+      sandbox.dispose();
+      return ends;
+    },
+    { root, lines, source: LISTENS, manifest: PACKAGE },
+  );
+  expect(rifty).toEqual(bash);
+});
 
 test('no-COI Stop: a thread stuck in a loop loses its own writes, not the project', async ({
   page,
