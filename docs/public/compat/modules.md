@@ -162,16 +162,15 @@ default):
 - **`rewrite` (opt-in; no-COI default)** — context code runs in the host's own V8, each free name looked up in the
   context (ADR-0654); emits ONE stderr line per process when used. Host objects are live, the speed is V8's. Its gaps: §`rewrite` engine below.
 
-jest 29.7.0 needs the `rewrite` engine, and `require.resolve.paths`, which rifty lacks
-(`backlog/runtime-js/require-resolve-paths-module-require`): until then every run stops in `jest-resolve` with
-`require.resolve.paths is not a function`. With that function added, in Chromium on 2026-12-24:
+jest 29.7.0 needs the `rewrite` engine (no-COI toolchain: `tests/no-coi/no-coi-jest.spec.ts`; the other rows
+measured in Chromium on 2026-12-24):
 
 | Where | Command | Result |
 |---|---|---|
 | No-COI toolchain | `npx jest`, as it is | Node's report and exit code; node, jsdom and happy-dom environments, happy-dom's `enableJavaScriptEvaluation` too |
 | Workbench | `__RIFTY_VM_ENGINE=rewrite npx jest` | The same tests pass and fail as in Node |
 | Workbench, QuickJS (default) | `npx jest` | Every test file fails: `TypeError: undefined is not a function` at `installCommonGlobals` |
-| jest 30.5.2, anywhere | `npm install`, `npx jest` | ❌ Stops at the install script of `@parcel/watcher`; with `--ignore-scripts` at its native `unrs-resolver` (`backlog/npm-client/jest-30-native-resolver`) |
+| jest 30.5.2, anywhere | `npm install`, `npx jest` | ❌ Installs; jest stops at start (`jest-circus/build/runner.js in the testRunner option was not found`): its `unrs-resolver` has only native bindings (`backlog/npm-client/jest-30-native-resolver`) |
 
 Shared, faithful on both engines: writes from context code (assignments incl.
 compound/update/destructuring, `var`/function declarations incl. statement-position destructuring

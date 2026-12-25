@@ -60,7 +60,7 @@ CommonJS with Node's outcome, error text and exports; the exceptions follow from
 ## Consequences
 
 - `instanceof` is true across contexts, and a change to `Array.prototype` in one jest file is seen by the next.
-- jest 29.7 runs with the node, jsdom and happy-dom environments, once `require.resolve.paths` exists.
+- jest 29.7 runs with the node, jsdom and happy-dom environments (`tests/no-coi/no-coi-jest.spec.ts`).
 - Syntax acorn does not know is a named `NotImplementedError('vm.rewrite.syntax')`.
 
 Gaps: `docs/public/compat/modules.md` §`node:vm`.
