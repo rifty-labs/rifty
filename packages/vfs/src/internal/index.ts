@@ -77,3 +77,4 @@ export { mirrorBuffer, mirrorSupported } from '../mirror/layout.ts';
 export { ShmMirrorPublisher } from '../mirror/publisher.ts';
 export { initializeBackend } from '../boot.ts';
 export type { OpfsLayoutIssue } from '../opfs-replica-types.ts';
+export { takeTurns } from '../turns.ts';

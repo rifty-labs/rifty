@@ -431,7 +431,9 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 232 → 234 (ADR-0651): glue/foreground-programs.ts, the programs a terminal's keys signal;
     // workbench/project-terminal-port.ts, out of project-terminal.ts (≤ 800).
     // 234 → 235: workers/no-coi-served-ports.ts, a no-COI realm's ports for the project's other processes.
-    expect(packageProductionFiles).toHaveLength(235);
+    // 235 → 237: workers/install-window.ts, what passes a running install;
+    // glue/install-beside-others.ts, an install that lets the project's other programs go on.
+    expect(packageProductionFiles).toHaveLength(237);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 
