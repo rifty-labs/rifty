@@ -1,0 +1,1 @@
+- The Workbench owner stays 250 ms after a Worker it ended before its own end, so `workbench.close()` over a live run (alone or after `project.close()`) no longer leaves the owner thread until reload. Cost: `workbench.close()` over a live run takes ~250 ms longer.

@@ -19,11 +19,13 @@ import {
 import { signalBit } from '../src/process-signals.ts';
 import {
   type HostWorkerRequest,
+  KERNEL_LAST_WORKER_END_KEY,
   KERNEL_PROCESS_SPEC_KEY,
   KERNEL_SYNC_BINARY_CALL_KEY,
   KERNEL_SYNC_CALL_KEY,
   type KernelProcessSpec,
   type KernelSyncApi,
+  lastWorkerEnd,
   publishKernelProcessSpec,
   publishKernelSyncApi,
   readKernelProcessSpec,
@@ -123,7 +125,12 @@ beforeEach(() => {
 
 afterEach(() => {
   for (const end of [...threads.values()]) end?.();
-  for (const key of [KERNEL_PROCESS_SPEC_KEY, KERNEL_SYNC_CALL_KEY, KERNEL_SYNC_BINARY_CALL_KEY])
+  for (const key of [
+    KERNEL_PROCESS_SPEC_KEY,
+    KERNEL_SYNC_CALL_KEY,
+    KERNEL_SYNC_BINARY_CALL_KEY,
+    KERNEL_LAST_WORKER_END_KEY,
+  ])
     Reflect.deleteProperty(globalThis, key);
   clearWorkerFactoryForTests();
   clearKernelWorkerUrl();
@@ -188,6 +195,14 @@ describe('a hosted worker_threads Worker', () => {
     ring.writeRequest(new Uint8Array(1));
     getKernelDispatcher().pumpAttached();
     expect(ring.readRequest()).not.toBeNull();
+  });
+
+  it('terminate() is noted as the moment the host realm last ended a Worker (ADR-0548)', () => {
+    const { handle } = start();
+    expect(lastWorkerEnd()).toBeUndefined();
+    const before = performance.now();
+    handle.kill('SIGKILL');
+    expect(lastWorkerEnd()).toBeGreaterThanOrEqual(before);
   });
 
   it('terminate() that overtakes the request: the host starts no Worker', () => {
