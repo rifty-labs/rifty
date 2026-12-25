@@ -32,9 +32,9 @@ delivery receipt. Even two live endpoints hit this (`provenance-lie`).
 The synthetic echo tells the server it was answered. In the probe
 above, retain `peer` without calling `peer.destroy()`. A raw client
 that drains the server Close and never replies or ends stays open.
-Node closes it when the server's timeout expires. After server shutdown
-both programs exit normally, including with a strong reference to the
-rifty client (`readable === true`, only stdio pipes at `beforeExit`).
+Node closes it when the server's timeout expires. Here it also keeps its
+process until it ends or the server's process does; with both ends in one
+process, that program never exits (PR #1377: an open client holds its process).
 
 A raw client `end()` without a Close frame signals no FIN to the server.
 The server stays pending even with no unread data. See `socket-edges.cjs`

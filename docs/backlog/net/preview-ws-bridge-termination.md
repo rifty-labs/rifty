@@ -13,6 +13,8 @@ code: [packages/net/src/ws/browser-client-script.ts, packages/net/src/http/serve
 
 ADR-0189: the injected client script remaps loopback WS to the guest port over BroadcastChannel frames (ADR-0048 protocol). Open/message/close-happy paths are delivered and parity-tested (`preview-websocket-bridge` phase state); TERMINAL semantics under faults (server gone, worker killed, channel dead) have no rows — the guest socket can stay open forever.
 
+The server already names its realm in `accept` (`http/server.ts`) and holds a lock on its channel (`holdChannel`); the page's client reads neither. It gives up after 1 s, so a server busy for longer refuses it.
+
 ## Acceptance
 
 One fault test per row (RED first):
