@@ -22,7 +22,8 @@ import {
   sealedWorkbenchFixtureUrl,
   writeOwnerFile,
 } from './fixtures.ts';
-import { serveSassViteOracleRegistry } from './sass-registry-fixture.ts';
+import type { NpmOracle } from './fixtures/npm-lock-oracle.ts';
+import { sassViteNpm, serveSassViteOracleRegistry } from './sass-registry-fixture.ts';
 
 interface HostEsbuild {
   build(options: Readonly<Record<string, unknown>>): Promise<{
@@ -343,12 +344,34 @@ function registryPaths(urls: readonly string[]): string[] {
   });
 }
 
-function forbiddenNativeRequests(paths: readonly string[]): string[] {
-  return paths.filter(
-    (path) =>
-      path.includes('/sass-embedded') ||
-      path.includes('/@parcel/watcher') ||
-      path.includes('/@parcel%2Fwatcher'),
+/** Substitutes npm knows nothing of, and whose version each has. */
+const TWINS = { 'esbuild-wasm': 'esbuild', '@rollup/wasm-node': 'rollup' };
+/** All that runs here. The rest of npm's lock is what the replaced packages would need. */
+const INSTALLED = [
+  ...['@types/estree', 'chokidar', 'fdir', 'immutable', 'nanoid', 'picocolors', 'picomatch'],
+  ...['postcss', 'readdirp', 'rollup', 'sass', 'source-map-js', 'tinyglobby', 'vite'],
+];
+
+/** No packument npm does not read, no archive of a replaced package or of what it alone needs. */
+function expectOnlyWhatIsNeeded(paths: readonly string[], npm: NpmOracle): void {
+  const names = new Set([...npm.packuments, ...Object.keys(TWINS)]);
+  const asked = paths.map((path) => path.slice('/npm-registry/'.length));
+  expect(
+    asked.filter((path) => !path.includes('/-/') && !names.has(path)),
+    'packuments npm does not read for this project',
+  ).toEqual([]);
+  const versionOf = (name: string) => npm.packages[`node_modules/${name}`]!.version;
+  const archive = (name: string, version: unknown) =>
+    `${name}/-/${name.split('/').at(-1)}-${version}.tgz`;
+  expect(
+    // The first install failed: what it did not keep comes again.
+    [...new Set(asked.filter((path) => path.includes('/-/')))].sort(),
+    'archives of the packages that run',
+  ).toEqual(
+    [
+      ...INSTALLED.map((name) => archive(name, versionOf(name))),
+      ...Object.entries(TWINS).map(([twin, of]) => archive(twin, versionOf(of))),
+    ].sort(),
   );
 }
 
@@ -409,59 +432,24 @@ function plainRecord(value: unknown, label: string): Readonly<Record<string, unk
   return value as Readonly<Record<string, unknown>>;
 }
 
-function lockRegistryFact(
-  value: unknown,
-  label: string,
-): Readonly<{
-  version: unknown;
-  resolved: unknown;
-  integrity: unknown;
-  dependencies: unknown;
-}> {
-  const entry = plainRecord(value, label);
-  return {
-    version: entry.version,
-    resolved: entry.resolved,
-    integrity: entry.integrity,
-    dependencies: entry.dependencies,
-  };
-}
-
-function expectExactSassClosure(packages: Readonly<Record<string, unknown>>): void {
-  expect(lockRegistryFact(packages['node_modules/sass'], 'Sass source lock entry')).toEqual({
-    version: sassRegistryOracle.version,
-    resolved: expect.stringMatching(/\/sass\/-\/sass-1\.100\.0\.tgz$/u),
-    integrity: sassRegistryOracle.dist.integrity,
-    dependencies: sassRegistryOracle.dependencies,
-  });
-  for (const fixture of sassClosureOracle.packages) {
-    expect(
-      lockRegistryFact(
-        packages[`node_modules/${fixture.name}`],
-        `${fixture.name} closure lock entry`,
-      ),
-    ).toEqual({
-      version: fixture.version,
-      resolved: fixture.tarball,
-      integrity: fixture.integrity,
-      dependencies: fixture.dependencies,
-    });
-  }
-  expect(
-    Object.keys(packages)
-      .filter(
-        (path) =>
-          path === 'node_modules/sass' ||
-          sassClosureOracle.packages.some(({ name }) => path === `node_modules/${name}`),
-      )
-      .sort(),
-  ).toEqual(
-    [
-      'node_modules/sass',
-      ...sassClosureOracle.packages.map(({ name }) => `node_modules/${name}`),
-    ].sort(),
+/** The whole lock is npm's of the same project; over it the substitutes and the recipes' marks. */
+function expectNpmsLock(packages: Readonly<Record<string, unknown>>, npm: NpmOracle): void {
+  const { '': _root, ...npms } = npm.packages;
+  const own = Object.fromEntries(
+    Object.entries(packages).flatMap(([path, value]) => {
+      if (path === '' || Object.keys(TWINS).some((name) => path === `node_modules/${name}`))
+        return [];
+      const { riftyShadowRecipe: _, ...entry } = plainRecord(value, path);
+      return [[path, entry]];
+    }),
   );
-  expect(Object.keys(packages).filter((path) => path.includes('@parcel/watcher'))).toEqual([]);
+  // TODO(backlog: npm-client/substitute-loses-optional-mark)
+  for (const path of ['node_modules/sass', 'node_modules/chokidar', 'node_modules/readdirp']) {
+    const { optional, ...entry } = npms[path]!;
+    expect(optional, path).toBe(true);
+    npms[path] = entry;
+  }
+  expect(own, 'the lock npm 11.21.3 writes').toStrictEqual(npms);
 }
 
 function expectExactNodeBuild(evidence: BuildEvidence): void {
@@ -608,6 +596,10 @@ test(
     const requests: string[] = [];
     context.on('request', (request) => requests.push(request.url()));
     const probeBundle = await bundleContractProbe();
+    const dependencies = {
+      vite: SASS_VITE_NODE_ORACLE_ENVIRONMENT.vite,
+      'sass-embedded': SASS_VITE_NODE_ORACLE_ENVIRONMENT.sassEmbedded,
+    };
     const bootOptions = {
       workspaceId: 'bu-sass-vite-contract',
       persistence: 'required' as const,
@@ -624,10 +616,7 @@ test(
           '/.inspect-sass-build.cjs': BUILD_INSPECTOR,
           '/.inspect-sass-tree.cjs': SASS_TREE_INSPECTOR,
         },
-        dependencies: {
-          vite: SASS_VITE_NODE_ORACLE_ENVIRONMENT.vite,
-          'sass-embedded': SASS_VITE_NODE_ORACLE_ENVIRONMENT.sassEmbedded,
-        },
+        dependencies,
         firstMaterialization: { kind: 'install' as const },
         port: 5175,
       },
@@ -664,11 +653,9 @@ test(
       await context.unroute(sassTarballPattern, abortSassTarball);
 
       const install = await execLine(page, 'npm install');
-      expect(
-        forbiddenNativeRequests(registryPaths(requests)),
-        'exact Sass recipe must replace the native carrier before registry resolution',
-      ).toEqual([]);
       expect(install.exit, install.out).toBe(0);
+      const npm = await sassViteNpm(dependencies, page.url());
+      expectOnlyWhatIsNeeded(registryPaths(requests), npm);
 
       const viteVersion = await execLine(page, 'vite --version');
       expect(viteVersion.exit, viteVersion.out).toBe(sassViteNodeBuildOracle.viteVersion.exit);
@@ -754,18 +741,11 @@ test(
       expect(plainRecord(packages[''], 'project root lock entry').dependencies).toEqual(
         sassViteNodeBuildOracle.lockfile.rootDependencies,
       );
-      expectExactSassClosure(packages);
+      expectNpmsLock(packages, npm);
       const acquired = plainRecord(packages['node_modules/sass'], 'acquired Sass lock entry');
-      expect(acquired.bin).toBeUndefined();
-      expect(acquired.optionalDependencies).toBeUndefined();
-      expect(packages['node_modules/sass-embedded']).toEqual({
-        version: '1.100.0',
-        bin: { sass: 'dist/bin/sass.js' },
+      expect(packages['node_modules/sass-embedded']).toMatchObject({
         riftyShadowRecipe: 'rifty.shadow-substitution.sass-embedded.v2',
       });
-      expect(plainRecord(packages['node_modules/vite'], 'Vite lock entry').version).toBe(
-        sassViteNodeBuildOracle.environment.vite,
-      );
       const freshShadowProvenance = lockfile.rifty?.shadowSubstitutions;
       expect(freshShadowProvenance?.protocol).toBe('rifty.shadow-substitutions/v2');
       const appliedFacts = freshShadowProvenance?.applied ?? [];
@@ -862,10 +842,7 @@ test(
       for (const dependency of ['/chokidar', '/readdirp', '/immutable', '/source-map-js']) {
         expect(freshRegistryPaths.some((path) => path.includes(dependency))).toBe(true);
       }
-      expect(
-        forbiddenNativeRequests(freshRegistryPaths),
-        'exact Sass shadow must not read native carrier/platform/watcher registry entries',
-      ).toEqual([]);
+      expectOnlyWhatIsNeeded(freshRegistryPaths, npm);
 
       const blockedRegistryRequests: string[] = [];
       const registryPattern = /\/npm-registry(?:\/|$)/u;

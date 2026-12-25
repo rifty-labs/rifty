@@ -1267,6 +1267,16 @@ globalThis.process.stdout.write(pc.green('usable-prebundle-marker'));
   }
 });
 
+/** npm reads the packument of every platform's package: its lock names them all. */
+async function esbuildPackuments(page: Page): Promise<readonly string[]> {
+  const response = await page.request.get('/npm-registry/esbuild');
+  const { versions } = (await response.json()) as {
+    readonly versions: Record<string, { readonly optionalDependencies: Record<string, string> }>;
+  };
+  const platforms = Object.keys(versions['0.28.0']!.optionalDependencies);
+  return ['esbuild', 'esbuild-wasm', ...platforms].map((name) => `/npm-registry/${name}`);
+}
+
 test('direct CJS require and ESM import share exact esbuild 0.28.0 without Vite', async ({
   context,
   page,
@@ -1350,13 +1360,18 @@ test('direct CJS require and ESM import share exact esbuild 0.28.0 without Vite'
     expect(nonQuickjsHostWasmLedger(requests), 'exact non-QuickJS host wasm boot ledger').toEqual(
       NON_QUICKJS_HOST_WASM_BOOT_LEDGER,
     );
+    const cold = registryRequests(requests).map((request) =>
+      decodeURIComponent(new URL(request).pathname),
+    );
     expect(
-      registryRequests(requests).map((request) => new URL(request).pathname),
-      'direct esbuild cold install fetches the twin tarball once; a lock replay (lock lane) reads no packument, a fresh resolution (live) reads it once',
-    ).toEqual([
-      ...(process.env.RIFTY_REGISTRY === 'lock' ? [] : ['/npm-registry/esbuild-wasm']),
-      '/npm-registry/esbuild-wasm/-/esbuild-wasm-0.28.0.tgz',
-    ]);
+      cold.sort(),
+      'direct esbuild cold install fetches the twin tarball once; a lock replay (lock lane) reads no packument, a fresh resolution (live) reads once what npm 11.21.3 reads for its lock, and the twin',
+    ).toEqual(
+      [
+        ...(process.env.RIFTY_REGISTRY === 'lock' ? [] : await esbuildPackuments(page)),
+        '/npm-registry/esbuild-wasm/-/esbuild-wasm-0.28.0.tgz',
+      ].sort(),
+    );
 
     await closeOwner(page);
     ownerOpen = false;
