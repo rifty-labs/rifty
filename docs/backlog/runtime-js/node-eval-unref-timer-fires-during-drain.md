@@ -23,8 +23,9 @@ Node v24.16.0 (`out` writes stdout, `busy(ms)` spins):
 - `setTimeout(()=>out('U'),20).unref()` → Node nothing (0/30). rifty `U` when the confirmation
   outlasts 20 ms. #935's red was the entry-throw row of `no-coi-project-command.test.ts` on a slow
   runner: its harness lacked the worker's active process, so the throw took the drain's path (with
-  the drain's turns 30 ms apart — a probe, not shipped — it escaped 20/20 on `main`; #1524 fixed the harness). Its
-  natural-end rows (20 ms) can still escape the same way.
+  the drain's turns 30 ms apart — a probe, not shipped — it escaped 20/20 on `main`; #1524 fixed
+  the harness). Its natural-end rows (20 ms) can still escape the same way (0 of ~4400 CI runs,
+  2026-12-01..25).
 - `node -e "setInterval(() => console.log('fired'), 1).unref()"` → Node no output, status 0; isolate
   `fired` 2–3 times (10/10 @ 09337abe3).
 - Same-realm child (2026-12-16): `setTimeout(() => process.exit(42), 0).unref()` exits 42 on
@@ -43,6 +44,16 @@ Node v24.16.0 (`out` writes stdout, `busy(ms)` spins):
   setTimeout(()=>L('U0'),1).unref();
   let n=0;process.on('beforeExit',()=>{L('BE');if(n++)return;setTimeout(()=>L('U1'),1).unref();Promise.resolve().then(()=>process.nextTick(()=>{L('tick');busy(5);setTimeout(()=>L('R'),10);}));});`
   → Node `BE tick U0 U1 R BE`; rifty `U0 BE tick U1 R BE` (SDK: 1 of 20 as Node).
+
+### A signal that came while the program was busy (2026-12-24)
+
+`process.on('SIGTERM', () => { console.log('caught'); process.exit(3); })`, 700 ms of a busy loop,
+`console.log('after')`, and the parent's `child.kill()` during the loop: Node v24.16.0 `after`, 0;
+rifty (parity `child-worker`, 20e7683ff) `after`, `caught`, 3, 2/2. The same for
+`execSync('kill ' + process.pid)` in the Workbench. A program with work left matches Node
+(browser-unit `shell-jobs`). In Node the loop is not alive, so nothing reads the signal; here the
+signal's message arrives in the turns that confirm the idle loop. A signal the program sends itself
+(`process.kill(process.pid)`) already ends as Node's.
 
 ### Tried: #1498 (closed), model at f4975a3845
 
@@ -74,16 +85,6 @@ load with nothing delivered in between — and treats every other moment as `mai
 nobody listed stays safe by construction. Rows from #1498 worth keeping (branch `t3/unref-timer-idle-confirm`): its unit file
 `timers-unref-idle.test.ts`, browser-unit `unref-timer-callback.spec.ts`, isolate corpus
 `unref-timer-subtle-job`, the `rifty:host` row.
-
-### A signal that came while the program was busy (2026-12-24)
-
-`process.on('SIGTERM', () => { console.log('caught'); process.exit(3); })`, 700 ms of a busy loop,
-`console.log('after')`, and the parent's `child.kill()` during the loop: Node v24.16.0 `after`, 0;
-rifty (parity `child-worker`, 20e7683ff) `after`, `caught`, 3, 2/2. The same for
-`execSync('kill ' + process.pid)` in the Workbench. A program with work left matches Node
-(browser-unit `shell-jobs`). In Node the loop is not alive, so nothing reads the signal; here the
-signal's message arrives in the turns that confirm the idle loop. A signal the program sends itself
-(`process.kill(process.pid)`) already ends as Node's.
 
 ## Challenge
 
