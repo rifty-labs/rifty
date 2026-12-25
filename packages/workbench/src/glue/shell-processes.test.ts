@@ -123,7 +123,8 @@ describe('shellProcesses', () => {
     expect(heard.mock.calls).toEqual([['SIGHUP', true]]);
     release();
     expect(end).not.toHaveBeenCalled();
-    job.close();
+    shellProcesses.signal(job.pid, 'SIGHUP');
+    expect(end.mock.calls).toEqual([['SIGHUP']]);
   });
 
   it('an npm below a job that is another command catches nothing: the job ends as without it', async () => {
@@ -151,7 +152,7 @@ describe('shellProcesses', () => {
   });
 
   it('a program’s npm hears one signal, its script’s `sh` none', () => {
-    const at = { pid: program(1).handle.pid, replace: false };
+    const at = { pid: program(1).handle.pid, replace: true };
     const heard = vi.fn();
     expect(signalNpm(at.pid, 'SIGINT')).toBe(false);
     const release = onNpmSignal(at, heard);
@@ -162,7 +163,7 @@ describe('shellProcesses', () => {
   });
 
   it('an npm a script line runs is of the same pid: the signal stays the outer one’s', () => {
-    const at = { pid: program(1).handle.pid, replace: false };
+    const at = { pid: program(1).handle.pid, replace: true };
     const [outer, inner] = [vi.fn(), vi.fn()];
     const release = onNpmSignal(at, outer);
     onNpmSignal(at, inner)();

@@ -1,5 +1,6 @@
 import { InstallScriptError, type InstallScriptPackage } from '@riftydev/npm-client';
 import { describe, expect, it, vi } from 'vitest';
+import { reportInstallError } from './npm-install-report.ts';
 import {
   type PackageScriptStarter,
   installScriptHost,
@@ -91,16 +92,20 @@ describe('a signal while scripts of packages run', () => {
     await expect(scripts.during!(plan, work)).rejects.toThrow('process terminated');
   });
 
-  it('a cancelled npm ends the script that runs, also after a signal', async () => {
+  it('a cancelled npm ends the script that runs, also after a signal, and says nothing', async () => {
     const cancel = new AbortController();
-    const { scripts, send } = host(async (_line, { signal }) => {
+    let ends: boolean | undefined;
+    const { scripts, send, context } = host(async (_line, { signal }) => {
       send('SIGTERM', false);
       cancel.abort();
-      expect(signal!.aborted).toBe(true);
+      ends = signal!.aborted;
       return { ...ended, code: null, signal: 'SIGTERM' };
     }, cancel.signal);
     await scripts.during!(plan, async () => void (await scripts.run(script))).catch(() => {});
-    expect.assertions(1);
+    expect(ends).toBe(true);
+    const write = vi.fn();
+    reportInstallError(cancel.signal.reason, { ...context, stderr: { write } });
+    expect(write).not.toHaveBeenCalled();
   });
 });
 

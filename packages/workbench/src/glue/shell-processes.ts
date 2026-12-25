@@ -34,14 +34,12 @@ export type NpmSignalListener = (signal: SignalName, line: boolean) => void;
 
 /** `null`: it has caught its signal. */
 const npmListeners = new Map<number, NpmSignalListener | null>();
-/** Those of the terminal's `&`. */
-const jobs = new Set<number>();
 
 /** `process.once` of every signal, for the npm that is `npm`: a second one ends it. */
 export function onNpmSignal(npm: CommandProcess, listener: NpmSignalListener): () => void {
-  // Below a job that is not npm, as in `npm run`, the signal is the job's; of an npm in a script's
-  // line, which has the pid of the npm that runs the script, it is that one's.
-  if ((!npm.replace && jobs.has(npm.pid)) || npmListeners.has(npm.pid)) return () => {};
+  // In a job that is more than npm, as `npm run`, the signal is the job's; an npm in a script's
+  // line has the pid of the npm that runs the script: it is that one's.
+  if (!npm.replace || npmListeners.has(npm.pid)) return () => {};
   npmListeners.set(npm.pid, listener);
   return () => void npmListeners.delete(npm.pid);
 }
@@ -89,8 +87,6 @@ export const shellProcesses: ShellProcesses = {
       },
       parent,
     );
-    jobs.add(handle.pid);
-    handle.on('exit', () => jobs.delete(handle.pid));
     // SIGKILL cuts its programs with it: a Worker's end comes later, and the shell waits for it.
     handle.on('exit', (_code, signal) => {
       if (signal !== null) afterAll(childrenOf(handle.pid), () => end(signal as SignalName));

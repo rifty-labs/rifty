@@ -286,6 +286,11 @@ test('`npm install <package> &`, `kill %1` while its script runs: npm’s report
         expect(out).toContain(text.replace('<here>', `/home/project/${name}`));
       expect(out).toContain(`w=${code}\n${files.join('\n')}\n${heard}`);
     }
+    // The job's program is npm itself.
+    const { out } = await line(
+      `mkdir cli && cd cli && echo '{}' > package.json; node /usr/local/lib/node_modules/npm/bin/npm-cli.js install naps & until [ -s heard ]; do sleep 0.05; done; kill %1; wait %1; echo "w=$?"; ls`,
+    );
+    expect(out).toMatch(/npm error signal SIGTERM\nw=1\nheard\s+package\.json\n$/);
   } finally {
     await closeOwner(page);
   }
@@ -304,7 +309,7 @@ test('a second `kill` ends `npm install <package> &` whose script outlives the f
     );
     // The script ends with npm: no `own end`.
     expect(out).toMatch(/w=130\nheard\npackage\.json\n\{\}\nready\nINT\n(?:INT\n)?$/);
-    expect(out).not.toContain('npm error');
+    expect(out).not.toMatch(/npm error|install failed/);
   } finally {
     await closeOwner(page);
   }

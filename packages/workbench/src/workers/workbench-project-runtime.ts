@@ -455,7 +455,7 @@ export function createWorkbenchProjectRuntime(
     return shell;
   };
 
-  const npmHost: OwnerNpmCommandOptions = {
+  const npmHost = {
     mapInvocationContext: namespace.toOwnerContext,
     toGuestPath: namespace.toGuestPath,
     packageScripts: {
@@ -466,7 +466,7 @@ export function createWorkbenchProjectRuntime(
         runCapturedShellCommand(makeShell(at.cwd, { ...at.env }, undefined, 'sh'), line, at),
       onSignal: onNpmSignal,
     },
-  };
+  } satisfies OwnerNpmCommandOptions;
 
   const ptyServer = createPtyServer({
     send,
@@ -541,6 +541,11 @@ export function createWorkbenchProjectRuntime(
   const noScripts = () => Promise.reject(new Error('an npm script reached the owner'));
   const programNpm = options.packageState.createNpmCommand(noScripts, {
     ...npmHost,
+    packageScripts: {
+      ...npmHost.packageScripts,
+      // The program's process is all npm, though its scripts do not replace it.
+      onSignal: ({ pid }, listener) => onNpmSignal({ pid, replace: true }, listener),
+    },
     relayed: true,
     ...(options.observeNpmOperation === undefined
       ? {}

@@ -155,6 +155,8 @@ describe('npm install from a program', () => {
       expect(installs.handle({ op: 'stop', id, signal: 'SIGTERM' }, caller)).toBe(true);
       expect(run.stopped).toEqual([]);
       if (what === 'the end of its npm') gone.abort();
+      else void installs.close();
+      expect(run.stopped).toHaveLength(1);
       await installs.close();
       expect(run.unwound()).toBe(1);
     },
