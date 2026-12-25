@@ -1,4 +1,5 @@
 import { NotImplementedError } from '@riftydev/io';
+import { normalizePackageBin } from '@riftydev/npm-client/installed';
 import type { FsSync } from '@riftydev/vfs';
 import { joinPath, normalizePath } from '@riftydev/vfs/internal';
 import type { CommandResolution } from '../command-resolver.ts';
@@ -14,42 +15,39 @@ interface Manifest {
   readonly directories?: { readonly bin?: unknown };
 }
 
+/** A broken one is no package to npm either. */
+function readManifest(fs: FsSync, dir: string): Manifest | undefined {
+  const file = joinPath(dir, 'package.json');
+  if (!fs.existsSync(file)) return undefined;
+  try {
+    return JSON.parse(new TextDecoder().decode(fs.readFileBytesSync(file))) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const binsOf = ({ name, bin }: Manifest) =>
+  normalizePackageBin(typeof name === 'string' ? name : undefined, bin) ?? {};
+
 /** The package of that name in the project npm finds from `cwd`: its nearest package.json or node_modules. */
 function installedPackage(fs: FsSync, name: string, cwd: string): Manifest | undefined {
   if (!PACKAGE_NAME.test(name)) return undefined;
   let root = normalizePath(cwd);
   const has = (entry: string) => fs.existsSync(joinPath(root, entry));
   while (root !== '/' && !has('package.json') && !has('node_modules')) root = joinPath(root, '..');
-  const file = joinPath(root, 'node_modules', name, 'package.json');
-  if (!fs.existsSync(file)) return undefined;
-  try {
-    const manifest = JSON.parse(new TextDecoder().decode(fs.readFileBytesSync(file)));
-    // An alias (`"a": "npm:b"`) is `b` to npm.
-    return manifest?.name === name ? manifest : undefined;
-  } catch {
-    return undefined; // Not a package to npm either.
-  }
+  // The project's own name or program comes first to npm.
+  const project = readManifest(fs, root);
+  if (project && (project.name === name || Object.hasOwn(binsOf(project), name))) return undefined;
+  const found = readManifest(fs, joinPath(root, 'node_modules', name));
+  // An alias (`"a": "npm:b"`) is `b` to npm.
+  return found?.name === name ? found : undefined;
 }
 
-const basename = (path: string): string => normalizePath(`/${path}`).split('/').pop() as string;
-
-/** npm 11's `npm-normalize-package-bin`, then `getBinFromManifest`: one program under any name, else the package's own. */
-function packageBin(name: string, bin: unknown): string | undefined {
-  const named: readonly (readonly [string, unknown])[] =
-    typeof bin === 'string'
-      ? [[name, bin]]
-      : Array.isArray(bin)
-        ? bin.map((file) => [String(file), file])
-        : Object.entries(bin ?? {});
-  const bins = new Map<string, string>();
-  for (const [key, file] of named) {
-    const command = basename(key.replace(/\\|:/g, '/'));
-    const target = typeof file === 'string' ? normalizePath(`/${file.replace(/\\/g, '/')}`) : '/';
-    if (command !== '' && target !== '/') bins.set(command, target);
-  }
-  if (new Set(bins.values()).size === 1) return bins.keys().next().value;
-  const own = basename(name);
-  return bins.has(own) ? own : undefined;
+/** npm 11's `getBinFromManifest`: one program under any name, else the one named as the package. */
+function packageBin(name: string, bins: Readonly<Record<string, string>>): string | undefined {
+  if (new Set(Object.values(bins)).size === 1) return Object.keys(bins)[0];
+  const own = name.slice(name.indexOf('/') + 1);
+  return Object.hasOwn(bins, own) ? own : undefined;
 }
 
 /** Local npm exec subset; resolution and execution keep their existing owners. */
@@ -86,9 +84,11 @@ export function npx(
         return other(spec ? 'shell.npx.package-spec' : 'shell.npx.acquire', args, ctx);
       }
       // rifty's install links none of them.
-      if (!found.bin && found.directories?.bin)
+      if (!found.bin && found.directories?.bin) {
+        if (bare) assertCommand?.(name, argv);
         return other('shell.npx.directories-bin', args, ctx);
-      const own = packageBin(name, found.bin);
+      }
+      const own = packageBin(name, binsOf(found));
       if (own === undefined) {
         ctx.stderr.write('npm error could not determine executable to run\n');
         return 1;

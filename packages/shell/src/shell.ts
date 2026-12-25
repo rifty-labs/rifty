@@ -127,7 +127,7 @@ export interface ShellOptions {
   uid?: number;
   /** The host provides npx as a file on PATH. */
   externalNpx?: boolean;
-  /** npm's own npx, for what is not a bin of the project; without it those forms are refused. */
+  /** npm's own npx, for what the project has no program for; without it those forms are refused. */
   npxPackages?: ShellCommand;
 }
 

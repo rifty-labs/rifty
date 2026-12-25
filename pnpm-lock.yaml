@@ -465,6 +465,9 @@ importers:
       '@riftydev/io':
         specifier: workspace:*
         version: link:../io
+      '@riftydev/npm-client':
+        specifier: workspace:*
+        version: link:../npm-client
       '@riftydev/vfs':
         specifier: workspace:*
         version: link:../vfs

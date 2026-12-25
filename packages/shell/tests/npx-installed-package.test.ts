@@ -37,6 +37,15 @@ const PACKAGES: Record<
   '@s/keyed': [{ '@s/keyed': 'c.js' }, { keyed: 'c.js' }],
   '@s/blank': [{ kept: 'c.js', gone: '' }, { kept: 'c.js' }],
   '@s/list': [['./c.js'], { 'c.js': 'c.js' }],
+  '@s/colon': [
+    { 'x:y': 'dir:c.js', z: 'dir/c.js' },
+    { y: 'c.js', z: 'c.js' },
+  ],
+  '@s/back': [['.\\c.js'], { 'c.js': 'c.js' }],
+  '@s/clash': [
+    { '@s/first': 'c.js', first: 'd.js', more: 'c.js' },
+    { first: 'c.js', more: 'c.js' },
+  ],
   '@s/path': [{ './a/../dotted': 'c.js' }, { dotted: 'c.js' }],
   '@s/renamed': ['c.js', { renamed: 'c.js' }, '@s/real'],
   plain: [{ tool: 'c.js' }, { tool: 'c.js' }],
@@ -58,6 +67,10 @@ const LINES: readonly (readonly [cwd: string, line: string])[] = [
   ['', '@s/blank'],
   ['', '@s/list'],
   ['', '@s/path'],
+  ['', '@s/colon'],
+  ['', '@s/back'],
+  ['', '@s/clash'],
+  ['bare/in', '@s/inner'],
   ['', 'plain z'],
   ['', 'both'],
   ['deep/er', '@s/one up'],
@@ -74,6 +87,16 @@ const files: Record<string, string> = {
   'package.json': '{"name":"root","private":true}',
   'nested/package.json': '{"name":"nested","private":true}',
   'deep/er/x': '',
+  // No package.json there; `bin` wins over `directories.bin`.
+  'bare/in/x': '',
+  'bare/node_modules/@s/inner/package.json':
+    '{"name":"@s/inner","version":"1.0.0","bin":"c.js","directories":{"bin":"bin"}}',
+  'bare/node_modules/@s/inner/c.js': program('inner'),
+  // Its own program has the name of a dependency.
+  'own/package.json': '{"name":"own","version":"1.0.0","bin":{"zed":"r.js"}}',
+  'own/r.js': program('own'),
+  'own/node_modules/zed/package.json': '{"name":"zed","version":"1.0.0","bin":{"other":"c.js"}}',
+  'own/node_modules/zed/c.js': program('zed'),
   'node_modules/@s/broken/package.json': '{',
   'node_modules/@s/folder/package.json':
     '{"name":"@s/folder","version":"1.0.0","directories":{"bin":"bin"}}',
@@ -81,6 +104,8 @@ const files: Record<string, string> = {
 };
 const links: Record<string, string> = {
   'node_modules/.bin/inside': '../@s/folder/bin/inside',
+  'bare/node_modules/.bin/inner': '../@s/inner/c.js',
+  'own/node_modules/.bin/other': '../zed/c.js',
 };
 for (const [name, [bin, linked, real]] of Object.entries(PACKAGES)) {
   files[`node_modules/${name}/package.json`] = JSON.stringify({
@@ -104,13 +129,13 @@ for (const [name, text] of Object.entries(files)) {
   fsSync.mkdirSync(dirname(`/project/${name}`), { recursive: true });
   fsSync.writeFileSync(`/project/${name}`, new TextEncoder().encode(text));
 }
-mkdirSync(join(root, 'node_modules/.bin'));
-fsSync.mkdirSync('/project/node_modules/.bin', { recursive: true });
 for (const [link, target] of Object.entries(links)) {
+  mkdirSync(dirname(join(root, link)), { recursive: true });
   symlinkSync(target, join(root, link));
+  fsSync.mkdirSync(dirname(`/project/${link}`), { recursive: true });
   fsSync.writeFileSync(
     `/project/${link}`,
-    new TextEncoder().encode(files[`node_modules/${target.slice(3)}`]),
+    new TextEncoder().encode(files[join(dirname(link), target)]),
   );
 }
 
@@ -181,6 +206,9 @@ it('the host policy judges the program, whatever the package is called', async (
   expect(await run('@s/one', '@s/one')).toContain('prohibited: uno');
   expect(await run('@s/path', './a/../dotted')).toContain('prohibited: dotted');
   expect(await run('absent')).toContain('prohibited: absent');
+  const judged: string[] = [];
+  await rifty('', '@s/one', { assertCommand: (name) => void judged.push(name) });
+  expect(judged).toEqual(['npx', 'uno']);
 });
 
 it("npm's own npx gets only what this one has no program for", async () => {
@@ -191,7 +219,9 @@ it("npm's own npx gets only what this one has no program for", async () => {
   };
   for (const line of ['@s/one', 'plain', '@s/folder', '@s/broken', '@s/absent', '@s/one@1'])
     await rifty('', line, { npxPackages });
-  expect(asked).toEqual(['@s/folder', '@s/broken', '@s/absent', '@s/one@1']);
+  await rifty('own', 'zed', { npxPackages });
+  expect(asked).toEqual(['@s/folder', '@s/broken', '@s/absent', '@s/one@1', 'zed']);
+  expect(await native('own', 'zed')).toBe('0 zed own own');
   expect(await native('', '@s/folder')).toBe('0 inside inside project');
   expect(await rifty('', '@s/folder')).toContain('Not implemented: shell.npx.directories-bin');
 }, 60_000);
