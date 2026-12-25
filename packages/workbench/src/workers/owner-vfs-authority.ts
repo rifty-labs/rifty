@@ -26,10 +26,11 @@ import {
   VfsCommitAppliedError,
   VfsCommitProtocolError,
   VfsVersionConflictError,
+  cloneHostCommitRequest,
   equalHostCommitAcks,
   equalHostCommitRequests,
 } from '../glue/owner-vfs-protocol.ts';
-import { type VfsEntryKind, entryKind, lstatOrNull } from '../glue/vfs-entries.ts';
+import { type VfsEntryKind, descendantOf, entryKind, lstatOrNull } from '../glue/vfs-entries.ts';
 import {
   InstallClaimGuard,
   applyCopyEntry,
@@ -111,18 +112,8 @@ function normalizeOwnerPath(path: string): string {
   return normalizePath(path);
 }
 
-function cloneHostCommitRequest(request: HostCommitRequest): HostCommitRequest {
-  return request.kind === 'write'
-    ? { ...request, data: new Uint8Array(request.data) }
-    : { ...request };
-}
-
 const pathDepth = (path: string): number => (path === '/' ? 0 : path.split('/').length - 1);
 const deepestFirst = (left: string, right: string) => pathDepth(right) - pathDepth(left);
-
-function descendantOf(path: string, root: string): boolean {
-  return root === '/' ? path !== '/' : path.startsWith(`${root}/`);
-}
 
 export function createOwnerVfsAuthority(
   fs: FsSync,
