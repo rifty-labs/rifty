@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import { serializePackageJson } from '@riftydev/npm-client';
 import { expect, vi } from 'vitest';
+import { triggerPackument } from '../../../../npm-client/src/_test-fixtures/trigger-packument.mjs';
 import { produceDependencySnapshot } from '../../glue/dep-snapshot-producer.ts';
 import {
   parseDepSnapshot,
@@ -35,26 +36,29 @@ export async function bakeSnapshotOnlyShadowFixture(): Promise<SavedSnapshotFixt
       'utf8',
     ),
   ) as {
-    readonly packages: Readonly<Record<string, unknown>>;
+    readonly packages: Readonly<Record<string, Readonly<Record<string, string>>>>;
   };
-  const nativePin = lock.packages['node_modules/lightningcss'];
-  expect(nativePin).toBeDefined();
+  // The package alone: its own dependencies are no matter of a snapshot row.
+  const { version, resolved, integrity } = lock.packages['node_modules/lightningcss']!;
+  const nativePin = { version, resolved, integrity };
   const tarball = new Uint8Array(
     await readFile(new URL('lightningcss-wasm-1.32.0.tgz', fixtureRoot)),
   );
   const tarballUrl = `${registryUrl}/lightningcss-wasm/-/lightningcss-wasm-1.32.0.tgz`;
+  const twin = {
+    name: metadata.name,
+    'dist-tags': { latest: metadata.version },
+    versions: {
+      [metadata.version]: { ...metadata, dist: { ...metadata.dist, tarball: tarballUrl } },
+    },
+  };
   const requests: string[] = [];
   vi.stubGlobal('fetch', async (input: string | URL | Request) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     requests.push(url);
-    if (url === `${registryUrl}/lightningcss-wasm`)
-      return Response.json({
-        name: metadata.name,
-        'dist-tags': { latest: metadata.version },
-        versions: {
-          [metadata.version]: { ...metadata, dist: { ...metadata.dist, tarball: tarballUrl } },
-        },
-      });
+    if (url === `${registryUrl}/lightningcss-wasm`) return Response.json(twin);
+    if (url === `${registryUrl}/lightningcss`)
+      return Response.json(triggerPackument('lightningcss', twin));
     if (url === tarballUrl) return new Response(tarball.slice());
     throw new Error(`Unexpected producer network: ${url}`);
   });
@@ -75,7 +79,11 @@ export async function bakeSnapshotOnlyShadowFixture(): Promise<SavedSnapshotFixt
       packages: { '': manifest, 'node_modules/lightningcss': nativePin },
     }),
   });
-  expect(requests).toEqual([`${registryUrl}/lightningcss-wasm`, tarballUrl]);
+  expect(requests).toEqual([
+    `${registryUrl}/lightningcss`,
+    `${registryUrl}/lightningcss-wasm`,
+    tarballUrl,
+  ]);
   // The JSON form: callers edit and re-serialize it as JSON.
   const payload = parseDepSnapshot(
     serializeDepSnapshot(parseDepSnapshotTar(new Uint8Array(gunzipSync(produced.archive)))),

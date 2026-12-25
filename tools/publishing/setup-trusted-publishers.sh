@@ -7,9 +7,10 @@
 #
 # AUTH: `npm trust` REJECTS tokens — granular tokens (even with Bypass 2FA)
 # get 403, per npm docs. The ONLY working path is an interactive `npm login`
-# session + web 2FA. On the FIRST browser prompt tick **"skip 2FA for the
-# next 5 minutes"** — every remaining package then passes without re-auth.
-# Run this in a real terminal (it prompts), NOT headless.
+# session + web 2FA, in a real terminal. Confirm BEFORE the run, in the same
+# terminal: `npm trust list @riftydev/io --registry=https://registry.npmjs.org`,
+# tick **"skip 2FA for the next 5 minutes"**. The script reads the list through
+# a pipe, where npm cannot ask: it then takes a package for one with no entry.
 #
 # Set: release.yml's publish filter (non-private packages/* minus isolate-*,
 # shadow-registry, eddy); the isolate packages go through --only once their
@@ -19,6 +20,10 @@
 #
 # Idempotent: a package whose trust list already shows repo+workflow is
 # skipped. Requires npm >= 11.15 (`npm trust`).
+#
+# An entry that has never published EXPIRES 48 h after it is made, and `npm trust
+# list` does not show that: a skipped package may still be refused at the tag. Run
+# this right before a tag; renewing: docs/public/publishing.md §Phase 2.
 #
 # Usage:
 #   bash tools/publishing/setup-trusted-publishers.sh
@@ -87,7 +92,7 @@ else
   [ "${#PKGS[@]}" -gt 0 ] || { echo "✗ the release filter selected no package" >&2; exit 1; }
 fi
 echo "▶ target: ${#PKGS[@]} package(s), publisher = $REPO / $WORKFLOW"
-echo "▶ on the FIRST browser 2FA prompt tick 'skip 2FA for 5 minutes'"
+echo "▶ on any browser 2FA prompt tick 'skip 2FA for 5 minutes'"
 
 FAIL=0
 for pkg in "${PKGS[@]}"; do
@@ -103,7 +108,7 @@ for pkg in "${PKGS[@]}"; do
   # stderr stays on the terminal: npm warnings must not corrupt the parsed list.
   current="$(npm trust list "$pkg" --json --registry="$REGISTRY")" || current=""
   if printf '%s' "$current" | node tools/publishing/trusted-publisher.mjs "$REPO" "$WORKFLOW"; then
-    echo "  ✓ already trusted ($REPO / $WORKFLOW) — skip"
+    echo "  ✓ already listed ($REPO / $WORKFLOW) — skip (npm does not say if it expired)"
     continue
   fi
   if npm trust github "$pkg" --repo "$REPO" --file "$WORKFLOW" --allow-publish -y $DRY --registry="$REGISTRY"; then
@@ -127,5 +132,6 @@ fi
 if [ -n "$DRY" ]; then
   echo "✓ dry run complete; no trust config was written."
 else
-  echo "✓ all trusted publishers in place. Then a 'v*' tag publishes tokenlessly."
+  echo "✓ every package lists the publisher. A new entry must publish within 48 h of its"
+  echo "  creation; a skipped one may have expired (docs/public/publishing.md §Phase 2)."
 fi

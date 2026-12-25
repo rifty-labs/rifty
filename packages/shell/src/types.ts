@@ -1,5 +1,6 @@
-import type { ProcessExit, ProcessExitSignal } from '@riftydev/io';
+import type { ProcessExit, ProcessExitSignal, SignalName } from '@riftydev/io';
 import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
+import type { CommandProcess } from './processes.ts';
 
 /**
  * Public types for the shell.
@@ -49,6 +50,14 @@ export interface TerminalResizeSource {
   subscribe(listener: (size: TerminalSize) => void): () => void;
 }
 
+/** A terminal's signals to the programs in its foreground (Ctrl-C, Ctrl-\), each time anew. */
+export interface ForegroundSignals {
+  /** What a cancelled run's programs get before their hard end. */
+  readonly ending: SignalName;
+  /** Adds a program; the returned call takes it out, told the signal it died of. */
+  join(deliver: (signal: SignalName) => void): (diedOf: string | null) => void;
+}
+
 export type { ProcessExit, ProcessExitSignal };
 
 /** Built-ins return a status; process-backed commands preserve the exact exit. */
@@ -88,6 +97,10 @@ export interface CommandContext {
    * `130`); absent ⇒ never cancelled (ADR-0089).
    */
   readonly signal?: AbortSignal;
+  /** Where a program joins the terminal's foreground; a background job has none. */
+  readonly foreground?: ForegroundSignals;
+  /** The job it is in, or a program that is its parent; absent: the terminal's shell. */
+  readonly process?: CommandProcess;
   /** {@link RunOptions.hostRun} of the line this command is in; a background job keeps it. */
   readonly hostRun?: unknown;
   /** Host policy boundary for authoritative VFS mutations. */

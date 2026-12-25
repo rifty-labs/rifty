@@ -24,9 +24,9 @@ const IMPORT_INDEX_FILES = [
   'index.json',
 ] as const;
 
-// Node require fallback never invents an ESM/TS-family suffix. Explicit ESM
+// Node's own table. Its fallback never invents an ESM/TS-family suffix. Explicit ESM
 // files and package targets remain eligible after the resolver names them.
-const REQUIRE_EXTENSIONS = ['.js', '.json', '.node'] as const;
+export const REQUIRE_EXTENSIONS = ['.js', '.json', '.node'] as const;
 const REQUIRE_INDEX_FILES = ['index.js', 'index.json', 'index.node'] as const;
 
 const TSCONFIG_EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.json'] as const;
@@ -58,8 +58,16 @@ export const TSCONFIG_RESOLUTION: FileDirResolutionOrder = {
   useModuleField: true,
 };
 
-export function resolutionOrder(esm: boolean): FileDirResolutionOrder {
-  return esm ? IMPORT_RESOLUTION : REQUIRE_RESOLUTION;
+/** `require`'s order for the loader's live `Module._extensions` keys, as Node's `_findPath` reads them. */
+export function requireResolutionOrder(extensions: readonly string[]): FileDirResolutionOrder {
+  const known = REQUIRE_EXTENSIONS;
+  if (extensions.length === known.length && known.every((ext, i) => ext === extensions[i]))
+    return REQUIRE_RESOLUTION;
+  return {
+    extensions,
+    indexFiles: extensions.map((ext) => `index${ext}`),
+    useModuleField: false,
+  };
 }
 
 const ESM_CONDITIONS: readonly string[] = ['node', 'import', 'module-sync', 'default'];
@@ -68,8 +76,22 @@ let userConditionsFor: readonly string[] = [];
 let userEsmConditions = ESM_CONDITIONS;
 let userCjsConditions = CJS_CONDITIONS;
 
+/** The `context.conditions` a resolve hook passed on, during the resolution it asked for. */
+let imposedConditions: readonly string[] | undefined;
+export const conditionsImposed = (): boolean => imposedConditions !== undefined;
+export function withConditions<T>(conditions: readonly string[], resolve: () => T): T {
+  const outer = imposedConditions;
+  imposedConditions = [...conditions, 'default'];
+  try {
+    return resolve();
+  } finally {
+    imposedConditions = outer;
+  }
+}
+
 /** Node's defaults plus the realm's `--conditions` (ADR-0449), for every resolution. */
 export function activeConditions(esm: boolean): readonly string[] {
+  if (imposedConditions !== undefined) return imposedConditions;
   const user = nodeStartupOptions().conditions;
   if (user !== userConditionsFor) {
     userConditionsFor = user;

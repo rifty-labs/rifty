@@ -37,7 +37,7 @@ Legend: ✅ implemented and tested · ⚠️ partial / known caveat / exact-vers
 | `fs` on stdio descriptors 0–2 | ⚠️ | COI: `read`/`readSync`/`readFileSync(0)`, `fstatSync(0)` (FIFO/character mode), `closeSync(0)` and `write`/`writeSync(1\|2)` use raw descriptors; writes bypass replaced `process.stdout.write`. Pipe positions throw `ESPIPE`. Redirected `fstatSync(1)` still gives `EBADF`. Kernel pull stdin (ADR-0542); `tests/browser-unit/fs-stdio-fds.spec.ts`, `tests/browser-unit/file-stdout.spec.ts`. |
 | No-COI synchronous stdin | ❌ | `readSync`/`readFileSync(0)` throw `NotImplementedError('fs.readSync.stdin')`: no-COI children receive push-MessagePort stdin, without a pull pipe. Async `fs.read(0)` and `process.stdin` work. |
 | `truncate` / zero fill | ✅ | Sync and promises paths |
-| `mkdtemp` / `opendir` | ✅ | Sync and promises; async directory iteration |
+| `mkdtemp` / `opendir` | ⚠️ | Sync, callback and promises; async directory iteration. A throw from the callback of a `Dir` read that fetched an entry by I/O is uncaught, where Node calls the callback again with it: `backlog/runtime-js/fs-dir-read-callback-throw` |
 | `Dir[Symbol.dispose]()` / `Dir[Symbol.asyncDispose]()` | ❌ | Absent on both browser hosts. Use `closeSync()` / `close()` — backlog `runtime-js/fs-dir-disposal` |
 | `Dir#entries()` | ❌ | Node's alias of `dir[Symbol.asyncIterator]` reads `undefined`; `for await (const e of dir)` works — backlog `runtime-js/builtin-alias-members` |
 | `createReadStream` / `createWriteStream` | ⚠️ | Node v24.16.0’s `ReadStream` and `WriteStream` over the host fd table, including `fd`, `FileHandle`, custom `fs`, ranges, abort and `autoClose`. Supported flags, and scheduling depend on the VFS and fd backend. See the stream-object and scenario matrices. |

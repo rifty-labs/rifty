@@ -45,6 +45,19 @@ const CHANGES = {
   await said;
   child.kill('SIGKILL');
   console.log(await child.done, fs.readFileSync('f', 'latin1'));
+  // A log given to a child as its output: closed here and rotated, it is still the child's.
+  const log = fs.createWriteStream('log');
+  await new Promise((r) => log.once('open', r));
+  fs.writeFileSync('child.js', "const fs = require('node:fs'); setInterval(() => { if (!fs.existsSync('go')) return; console.log('late'); process.exit(); }, 5);");
+  const logs = spawn('node', ['child.js'], { stdio: ['ignore', log, 'inherit'] });
+  const ended = new Promise((r) => logs.once('close', r));
+  await new Promise((r) => log.write('early ', () => log.close(r)));
+  fs.renameSync('log', 'log.1');
+  fs.writeFileSync('log', 'new');
+  // An open tells the owner of the close.
+  const next = fs.openSync('log', 'r');
+  fs.writeFileSync('go', '');
+  console.log(await ended, fs.readFileSync('log.1', 'latin1').trim(), fs.readFileSync(next, 'latin1'));
 })();
 `;
 

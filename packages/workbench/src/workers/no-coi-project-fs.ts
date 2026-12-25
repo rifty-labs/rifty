@@ -30,7 +30,6 @@ export interface NoCoiProjectFs extends NoCoiProjectFsInner {
 
 export interface NoCoiProjectFsController {
   readonly fs: NoCoiProjectFs;
-  readonly imageMounted: boolean;
   mount(image: ReturnType<typeof npmMount>): void;
   activate(policy: NoCoiProjectFsPolicy): () => void;
   effects(): 'no' | 'yes' | 'unknown';
@@ -222,9 +221,6 @@ export function createNoCoiProjectFs(inner: NoCoiProjectFsInner): NoCoiProjectFs
 
   return Object.freeze({
     fs,
-    get imageMounted() {
-      return image !== undefined;
-    },
     mount(next: ReturnType<typeof npmMount>) {
       image = next;
     },

@@ -5,7 +5,7 @@ title: With about 70 `worker_threads` Workers alive, one dies without a message
 created: 2026-12-23
 why: A program that keeps many Workers (a wasm thread pool) loses one to an error with no text, and the run with it; in Node it finishes
 user_story: As a dev running pnpm 12 (`@pnpm/wasm`) in rifty, I want `add express` to finish, but today a Worker dies while packages download and the command hangs
-sources: [docs/backlog/net/server-ref-unref.md]
+sources: ["pnpm 12 survey stop 2 (`server.unref()`, closed by PR #1027)"]
 code: [packages/kernel/src/spawn-worker.ts, packages/runtime-js/src/builtins/worker_threads-kernel.ts]
 ---
 

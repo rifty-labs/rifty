@@ -2,6 +2,7 @@ import {
   planShadowSubstitutionsFromLockfile,
   shadowSubstitutionPlanForInstallResult,
 } from '@riftydev/npm-client/internal';
+import { readInstalledLock } from '@riftydev/shadow-registry/runtime/common';
 import type { CommandContext } from '@riftydev/shell';
 import { normalizePath } from '@riftydev/vfs/internal';
 import {
@@ -31,6 +32,7 @@ import {
   discoverPackageAcquisitionGuardTransitions,
 } from '../glue/package-mutation-executor.ts';
 import {
+  clearInstalledTree,
   clearProjectTree,
   prepareProjectInstallTree,
   seedTemplateNodeModulesFiles,
@@ -44,12 +46,17 @@ import {
   packageRestoreFailure,
 } from '../workbench/project-materialization.ts';
 import { guestPrivateRoot } from './guest-layout.ts';
-import { assertFreshSandbox } from './install-claim-guard.ts';
+import { assertFreshSandbox, scriptsOfInstall } from './install-claim-guard.ts';
+import {
+  assertInputsNotLinks,
+  assertRestorableInputs,
+  lockValue,
+  optionalFile,
+} from './owner-package-inputs.ts';
 import {
   planOwnerSnapshotApplication,
   snapshotManifestConfig,
 } from './owner-snapshot-application.ts';
-import type { OwnerVfsAuthority } from './owner-vfs-authority.ts';
 import {
   type AcquisitionProvenance,
   type PackageAcquisitionProject,
@@ -93,55 +100,10 @@ function decodeChunk(chunk: string | Uint8Array): string {
   return typeof chunk === 'string' ? chunk : new TextDecoder().decode(chunk);
 }
 
-function optionalFile(authority: OwnerVfsAuthority, path: string): Uint8Array | null {
-  return authority.statSyncOrNull(path)?.isFile === true ? authority.readFileBytesSync(path) : null;
-}
-
-function packageLockValue(authority: OwnerVfsAuthority, root: string): unknown {
-  const path = normalizePath(`${root}/package-lock.json`);
-  const bytes = optionalFile(authority, path);
-  if (bytes === null) {
-    return Object.freeze({ lockfileVersion: 3, packages: Object.freeze({}) });
-  }
-  let text: string;
-  try {
-    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-  } catch (error) {
-    throw new Error(`package lock is not UTF-8 at ${path}`, { cause: error });
-  }
-  try {
-    return JSON.parse(text) as unknown;
-  } catch (error) {
-    throw new Error(`package lock is not valid JSON at ${path}`, { cause: error });
-  }
-}
-
-/** What an install would do to the file a link names is not judged: the open installs nothing. */
-function assertInputsNotLinks(authority: OwnerVfsAuthority, root: string): void {
-  for (const name of ['package.json', 'package-lock.json'])
-    if (lstatOrNull(authority, `${root}/${name}`)?.isSymbolicLink)
-      throw new Error(
-        `${name} is a symbolic link; an open installs nothing then, npm install does`,
-      );
-}
-
-/** npm reads both of these as "nothing to go by" and carries on; an open does not decide that. */
-function assertRestorableInputs(authority: OwnerVfsAuthority, root: string): void {
-  if (!authority.existsSync(`${root}/package.json`)) throw new Error('package.json is missing');
-  try {
-    packageLockValue(authority, root);
-  } catch (cause) {
-    const reason = cause instanceof Error ? cause.message : String(cause);
-    throw Object.assign(
-      new Error(`package-lock.json cannot be used and was left as it is: ${reason}`, { cause }),
-      { code: 'EBROKENLOCK' },
-    );
-  }
-}
-
 export function createOwnerPackageState(options: OwnerPackageStateOptions): OwnerPackageState {
   const registry = options.registry;
-  const originalNpm = !!options.nodeWorkerRuntimeEnv.RIFTY_NPM_IMAGE;
+  const { RIFTY_NPM_IMAGE, RIFTY_NPM_IMAGE_MODE } = options.nodeWorkerRuntimeEnv;
+  const originalNpm = !!RIFTY_NPM_IMAGE && RIFTY_NPM_IMAGE_MODE !== 'fallback';
   if (
     registry === undefined &&
     (options.resolverUrl || options.resolverBundleBaseUrl || options.resolverPin)
@@ -157,8 +119,11 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
   let activeProject = options.initial ? packageProject(options.initial) : null;
   /** Projects that opened without their packages; an install that storage kept takes them out. */
   const unrestored = new Set<string>();
-  /** Trees the next install replaces, not merges into: cleared at `beforeLink`, kept if it fails. */
-  const staleTrees = new Set<string>();
+  /** Trees the next install replaces at its `beforeLink`, not merges into: root → whose project's.
+   * An install that fails before has used up the claim that says so. */
+  const staleTrees = new Map<string, string>();
+  /** Whose tree a failed install was over: root → project. It too has used up the claim. */
+  const failedOver = new Map<string, string>();
   const firstMaterializationPhases = new Map<string, 'preparing' | 'deferred' | 'consuming'>();
   if (options.initial) {
     configs.set(configKey(options.initial.cfg.root, options.initial.slug), options.initial);
@@ -291,7 +256,11 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
         if (configured?.cfg.root === project.root && configured.slug === project.slug)
           configured = updated;
       },
-      readPackageLock: async (project) => packageLockValue(options.fsSync, project.root),
+      readPackageLock: async ({ root }) =>
+        lockValue(
+          readInstalledLock(root, (path) => optionalFile(options.fsSync, path)),
+          root,
+        ),
       writeFirstInstallLockfile: async ({ project, lockfile }) => {
         const path = normalizePath(`${project.root}/package-lock.json`);
         const bytes = enc.encode(lockfile);
@@ -319,24 +288,26 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
       },
       prepareEnsure: async (command, execution) => {
         if (!command.replaceTreeOnMiss) return;
+        const { root, slug } = command.project;
         if (execution.phase === 'snapshot-rejected') {
-          clearProjectTree(options.fsSync, command.project.root);
-          options.fsSync.writeFileSync(
-            normalizePath(`${command.project.root}/package.json`),
-            enc.encode(command.packageJsonText),
-          );
+          clearProjectTree(options.fsSync, root);
+          const manifest = enc.encode(command.packageJsonText);
+          options.fsSync.writeFileSync(normalizePath(`${root}/package.json`), manifest);
           return;
         }
         if (command.fallback === 'install') {
           // An open: the project's files are the user's (ADR-0635); only the tree is replaced, later.
-          assertInputsNotLinks(options.fsSync, command.project.root);
-          staleTrees.add(command.project.root);
-          assertRestorableInputs(options.fsSync, command.project.root);
+          assertInputsNotLinks(options.fsSync, root);
+          staleTrees.set(
+            root,
+            execution.claim.priorSlug ?? staleTrees.get(root) ?? failedOver.get(root) ?? slug,
+          );
+          assertRestorableInputs(options.fsSync, root);
           return;
         }
-        prepareProjectInstallTree(options.fsSync, command.project.root, {
+        prepareProjectInstallTree(options.fsSync, root, {
           packageJsonText: command.packageJsonText,
-          currentSlug: command.project.slug,
+          currentSlug: slug,
           ...(execution.claim.priorSlug ? { priorSlug: execution.claim.priorSlug } : {}),
           priorTrustedTree: false,
         });
@@ -390,17 +361,23 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
           request.type === 'terminal-install' ? request.command : undefined,
         );
         if (parsed.status === 'rejected') throw new Error(parsed.message.trimEnd());
-        const { root } = request.project;
-        const config = configs.get(configKey(root, request.project.slug));
+        const { root, slug } = request.project;
+        const config = configs.get(configKey(root, slug));
+        const isForeign = () => (staleTrees.get(root) ?? slug) !== slug;
+        const scripts = request.type === 'terminal-install' ? request.scripts : undefined;
         const operationBase: NpmShellCommandDeps = {
           ...baseNpmDeps,
-          prepareEmptyInstall: async () => void staleTrees.add(root),
+          prepareEmptyInstall: async () => void staleTrees.set(root, staleTrees.get(root) ?? slug),
           replacesTree: () => staleTrees.has(root),
+          foreignTree: isForeign,
           beforeLink: () => {
-            if (staleTrees.delete(root))
-              options.fsSync.rmSync(`${root}/node_modules`, { recursive: true, force: true });
+            const foreign = isForeign();
+            if (staleTrees.delete(root)) clearInstalledTree(options.fsSync, root, foreign);
           },
           packageAcquisitionAuthority: packages,
+          ...(scripts && {
+            packageScripts: scriptsOfInstall(scripts, execution, options.fsSync),
+          }),
         };
         const operationDeps: NpmShellCommandDeps = config
           ? {
@@ -409,13 +386,21 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
                 // At an open `prepareEnsure` has done this, without the user's files.
                 if (request.type === 'ensure' || !config.fromScratch || !info.fullInstall) return;
                 if (normalizePath(ctx.cwd) !== normalizePath(request.project.root)) return;
+                const session = info.priorSessionSlug;
                 if (info.priorTrustedTree) return;
-                if (info.priorSessionSlug === request.project.slug) return;
-                const manifestIsForeign =
-                  (info.priorSessionSlug !== undefined &&
-                    info.priorSessionSlug !== request.project.slug) ||
-                  (info.priorSlug !== undefined && info.priorSlug !== request.project.slug);
-                staleTrees.add(root);
+                const remembered = staleTrees.get(root) ?? failedOver.get(root);
+                if (session === slug) {
+                  if (remembered !== undefined && remembered !== slug)
+                    staleTrees.set(root, remembered);
+                  return;
+                }
+                const manifestIsForeign = (session ?? info.priorSlug ?? slug) !== slug;
+                const treeOf = info.priorSlug ?? remembered ?? session ?? slug;
+                // npm's record of this project's tree still holds (ADR-0649).
+                const record = `${root}/node_modules/.package-lock.json`;
+                const isOwn = !manifestIsForeign && treeOf === slug;
+                if (execution.keptTree && isOwn && options.fsSync.existsSync(record)) return;
+                staleTrees.set(root, treeOf);
                 prepareProjectInstallTree(options.fsSync, request.project.root, {
                   keepTree: true,
                   ...(manifestIsForeign ? { packageJsonText: config.cfg.packageJson } : {}),
@@ -494,6 +479,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
             operationDeps,
             execution,
           );
+          failedOver.delete(root);
           if (request.type === 'terminal-install' && unrestored.has(root)) {
             // Storage may have refused this very lock; the installer does not rewrite an equal one.
             const lockPath = `${root}/package-lock.json`;
@@ -536,6 +522,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
             shadowPlan: shadowSubstitutionPlanForInstallResult(installed.result),
           };
         } catch (error) {
+          if (execution.priorSlug !== undefined) failedOver.set(root, execution.priorSlug);
           if (consumesFirstMaterialization) {
             firstMaterializationPhases.set(firstMaterializationKey, 'deferred');
           }
@@ -756,7 +743,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
     projectSave: (input, operation) => packages.projectSave(input, operation),
     reserveChildAdmission,
     reassertTemplateNodeModules,
-    createNpmCommand: (runScript, commandOptions = {}) => {
+    createNpmCommand: (runScript, { mapInvocationContext, observeOperation, ...npm } = {}) => {
       return async (args, context) => {
         let initialInstallFinalized = false;
         const command = createNpmShellCommand({
@@ -766,19 +753,18 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
           onInstallKept: (root) => {
             if (unrestored.delete(root)) options.onPackagesRestored?.();
           },
-          ...(commandOptions.mapInvocationContext === undefined
-            ? {}
-            : { mapInvocationContext: commandOptions.mapInvocationContext }),
+          ...npm,
+          ...(mapInvocationContext === undefined ? {} : { mapInvocationContext }),
           observeInitialInstall: (finalized) => {
             initialInstallFinalized = finalized;
           },
         });
         const config = configured;
         const execute = () => Promise.resolve(command(args, context));
-        if (commandOptions.observeOperation === undefined) return execute();
-        return commandOptions.observeOperation({
+        if (observeOperation === undefined) return execute();
+        return observeOperation({
           args,
-          cwd: (commandOptions.mapInvocationContext?.(context) ?? context).cwd,
+          cwd: (mapInvocationContext?.(context) ?? context).cwd,
           ...(config === undefined
             ? {}
             : { project: { root: config.cfg.root, packageJson: config.cfg.packageJson } }),

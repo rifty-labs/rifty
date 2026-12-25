@@ -13,11 +13,10 @@ code: [packages/shell/src/terminal-line-discipline.ts, packages/workbench/src/wo
 
 ADR-0619 landed `setRawMode`/`isRaw`, `tty.ReadStream`/`WriteStream`
 identity, cooked echo/erase/EOF and literal `\x03` in raw mode. Left, each a
-loud refusal with input kept (live Node: `^Z` stops the job, `^\` SIGQUIT
-core-dumps, `^S` stops output until `^Q`): job control and process groups
-beyond the single active run, SIGQUIT, output flow control, and termios
-changes (`stty`, `tcsetattr`-style modes beyond raw/cooked). Catchable SIGINT:
-`terminal/catchable-sigint-in-terminal`.
+loud refusal with input kept (live Node: `^Z` stops the job, `^S` stops output
+until `^Q`): job control and process groups
+beyond the single active run, output flow control, and termios
+changes (`stty`, `tcsetattr`-style modes beyond raw/cooked). `^C` and `^\`: ADR-0651.
 
 Smaller TTY deltas found in the #915 review (none in its parity rows yet):
 
@@ -99,8 +98,7 @@ Smaller TTY deltas found in the #915 review (none in its parity rows yet):
 ## Options or Next
 
 Job control needs background jobs with stopped state (`shell/background-job-*`)
-first; SIGQUIT and flow control follow the same signal delivery as
-`terminal/catchable-sigint-in-terminal`.
+first.
 
 ## Reversibility
 

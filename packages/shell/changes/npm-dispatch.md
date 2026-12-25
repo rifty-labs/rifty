@@ -1,0 +1,1 @@
+- A program finds npm by name on `PATH` and in `sh -c` where the host provides it (`nodePrograms` of `createShellChildCommands`); an npm of the project comes first. `npx` forms other than a bin of the project go to the host's npx (`ShellOptions.npxPackages`).

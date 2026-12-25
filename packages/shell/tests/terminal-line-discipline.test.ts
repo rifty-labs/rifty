@@ -7,14 +7,14 @@ import { Shell } from '../src/index.ts';
 import { TerminalLineDiscipline } from '../src/terminal-line-discipline.ts';
 
 function tty(typedAhead?: string) {
-  const log = { echo: '', interrupts: 0, refused: [] as string[] };
+  const log = { echo: '', signals: [] as string[], refused: [] as string[] };
   const discipline = new TerminalLineDiscipline(
     {
       echo: (text) => {
         log.echo += text;
       },
-      interrupt: () => {
-        log.interrupts++;
+      signal: (signal) => {
+        log.signals.push(signal);
       },
       refuse: (message) => {
         log.refused.push(message);
@@ -69,7 +69,7 @@ describe('TerminalLineDiscipline cooked', () => {
   });
 
   it('assembles a UTF-8 character split across writes', async () => {
-    const d = new TerminalLineDiscipline({ echo: () => {}, interrupt: () => {}, refuse: () => {} });
+    const d = new TerminalLineDiscipline({ echo: () => {}, signal: () => {}, refuse: () => {} });
     const bytes = new TextEncoder().encode('中\r');
     for (const byte of bytes) d.write(Uint8Array.of(byte), () => {});
     expect(Buffer.from((await d.read()) as Uint8Array).toString('hex')).toBe('e4b8ad0a');
@@ -79,7 +79,7 @@ describe('TerminalLineDiscipline cooked', () => {
     const t = tty();
     t.type('done\r', 'abc', '\x03', 'z\r');
     expect(t.log.echo).toBe('done\r\nabc^Cz\r\n');
-    expect(t.log.interrupts).toBe(1);
+    expect(t.log.signals).toEqual(['SIGINT']);
     expect(await t.reads(1)).toEqual(['7a0a']);
   });
 
@@ -87,17 +87,24 @@ describe('TerminalLineDiscipline cooked', () => {
     const t = tty();
     t.type('a', '\x12', 'b', '\x16', '\x03', '\r');
     expect(t.log.echo).toBe('a^R\r\nab^\b^C\r\n');
-    expect(t.log.interrupts).toBe(0);
+    expect(t.log.signals).toEqual([]);
     expect(await t.reads(1)).toEqual(['6162030a']);
   });
 
-  it('consumes ^Q, refuses ^Z, ^\\ and ^S loudly', async () => {
+  it('QUIT echoes ^\\, flushes typed input and sends SIGQUIT', async () => {
     const t = tty();
-    t.type('a\x11b\r', 'x\x1a', 'y\x1c', '\x13');
-    expect(t.log.echo).toBe('ab\r\nx^Zy^\\');
+    t.type('ab', '\x1c', 'c\r');
+    expect(t.log.echo).toBe('ab^\\c\r\n');
+    expect(t.log.signals).toEqual(['SIGQUIT']);
+    expect(await t.reads(1)).toEqual(['630a']);
+  });
+
+  it('consumes ^Q, refuses ^Z and ^S loudly', async () => {
+    const t = tty();
+    t.type('a\x11b\r', 'x\x1a', 'y', '\x13');
+    expect(t.log.echo).toBe('ab\r\nx^Zy');
     expect(t.log.refused).toEqual([
       'rifty: terminal ^Z (job control) is not supported\r\n',
-      'rifty: terminal ^\\ (SIGQUIT) is not supported\r\n',
       'rifty: terminal ^S (output flow control) is not supported\r\n',
     ]);
     expect(await t.reads(1)).toEqual(['61620a']);
@@ -120,7 +127,7 @@ describe('TerminalLineDiscipline raw', () => {
     expect(await t.reads(1)).toEqual(['61']);
     t.type('\x03', '\x04', '\r', '\x1b[A');
     expect(await t.reads(1)).toEqual(['03040d1b5b41']);
-    expect(t.log).toEqual({ echo: '', interrupts: 0, refused: [] });
+    expect(t.log).toEqual({ echo: '', signals: [], refused: [] });
   });
 
   it('releases the pending cooked line when raw mode starts', async () => {
@@ -323,7 +330,7 @@ describe('TerminalLineDiscipline end, abort and refusal order', () => {
     const gone = new Error('gone');
     const discipline: TerminalLineDiscipline = new TerminalLineDiscipline({
       echo: (text) => echoed.push(text),
-      interrupt: () => discipline.abort(gone),
+      signal: () => discipline.abort(gone),
       refuse: () => {},
     });
     const acks: unknown[] = [];
@@ -332,11 +339,45 @@ describe('TerminalLineDiscipline end, abort and refusal order', () => {
     expect(acks).toEqual([gone]);
   });
 
+  it('a write aborted by its echo hook still refuses its ^Z', () => {
+    const events: string[] = [];
+    const discipline: TerminalLineDiscipline = new TerminalLineDiscipline({
+      echo: () => discipline.abort(new Error('gone')),
+      signal: () => {},
+      refuse: () => events.push('refuse'),
+    });
+    discipline.write(new TextEncoder().encode('\x1a'), (error) =>
+      events.push(`ack:${error?.message}`),
+    );
+    expect(events).toEqual(['refuse', 'ack:gone']);
+  });
+
+  it('a mode switch forgets a pending ^V', () => {
+    const t = tty();
+    t.type('\x16');
+    t.discipline.setRaw(true);
+    t.discipline.setRaw(false);
+    t.type('\x03');
+    expect(t.log.signals).toEqual(['SIGINT']);
+  });
+
+  it('a mode switched twice by a refusal leaves the typed line whole', async () => {
+    const discipline: TerminalLineDiscipline = new TerminalLineDiscipline({
+      echo: () => {},
+      signal: () => {},
+      refuse: () => discipline.setRaw(true),
+    });
+    discipline.write(new TextEncoder().encode('\x13a'), () => {});
+    discipline.setRaw(false);
+    discipline.write(new TextEncoder().encode('b\n'), () => {});
+    expect(new TextDecoder().decode((await discipline.read()) ?? undefined)).toBe('ab\n');
+  });
+
   it('refuses ^S after echoing what the same write typed before it', () => {
     const events: string[] = [];
     const discipline = new TerminalLineDiscipline({
       echo: (text) => events.push(`echo:${text}`),
-      interrupt: () => {},
+      signal: () => {},
       refuse: () => events.push('refuse'),
     });
     discipline.write(new TextEncoder().encode('ab\x13'), () => {});
@@ -354,7 +395,7 @@ describe('Shell stage terminal input', () => {
     });
     const tty = new TerminalLineDiscipline({
       echo: () => {},
-      interrupt: () => {},
+      signal: () => {},
       refuse: () => {},
     });
     await shell.run('echo x > /in.txt; probe a | probe b; probe c < /in.txt; probe d > /out.txt', {

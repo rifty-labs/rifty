@@ -17,7 +17,7 @@
  * nodes (ADR-0626).
  */
 import { VfsError, linkAt } from './errors.ts';
-import { dirnameNormalized, normalizeAbsolute, segments } from './path.ts';
+import { dirnameNormalized, normalizeAbsolute, normalizePath, segments } from './path.ts';
 import {
   DEFAULT_DIR_MODE,
   DEFAULT_FILE_MODE,
@@ -216,19 +216,7 @@ export class MemoryBackend {
 
   /** Lenient walk: `null` for a miss or a walk through a file; a link mid-path is `ELINK`. */
   resolve(path: string): Node | null {
-    const parts = segments(path);
-    let node: Node = this.root;
-    let at = '/';
-    for (let i = 0; i < parts.length; i++) {
-      const part = parts[i] as string;
-      if (node.kind === 'link') throw linkAt(at);
-      if (node.kind !== 'dir') return null;
-      const next: Node | undefined = VFS_P.mapGet(node.children, part);
-      if (!next) return null;
-      node = next;
-      at = join(at, part);
-    }
-    return node;
+    return this.walk(path, null);
   }
 
   /**
@@ -241,19 +229,36 @@ export class MemoryBackend {
    * mid-path is `ELINK`; a final link is returned (the caller follows or not).
    */
   resolveStrict(path: string, reportPath: string = path): Node | null {
-    const parts = segments(path);
+    return this.walk(path, reportPath);
+  }
+
+  /**
+   * {@link segments} of `path` walked from the root, read off the normalized string (no array a
+   * lookup): a link mid-path is `ELINK`, a missing name `null`, a file mid-path `null` or, with a
+   * `reportPath` (strict), `ENOTDIR` naming it.
+   */
+  private walk(path: string, reportPath: string | null): Node | null {
+    const normalized = normalizePath(path);
     let node: Node = this.root;
+    if (normalized === '/' || normalized === '') return node;
+    const end = normalized.length;
     let at = '/';
-    for (let i = 0; i < parts.length; i++) {
-      const part = parts[i] as string;
+    let start = normalized[0] === '/' ? 1 : 0;
+    for (;;) {
+      const slash = VFS_P.strIndexOf(normalized, '/', start);
+      const part = VFS_P.strSlice(normalized, start, slash === -1 ? end : slash);
       if (node.kind === 'link') throw linkAt(at);
-      if (node.kind !== 'dir') throw new VfsError('ENOTDIR', reportPath);
+      if (node.kind !== 'dir') {
+        if (reportPath === null) return null;
+        throw new VfsError('ENOTDIR', reportPath);
+      }
       const next: Node | undefined = VFS_P.mapGet(node.children, part);
       if (!next) return null;
       node = next;
+      if (slash === -1) return node;
       at = join(at, part);
+      start = slash + 1;
     }
-    return node;
   }
 
   /** {@link resolveStrict} of a call that follows: a final link is `ELINK` too. */

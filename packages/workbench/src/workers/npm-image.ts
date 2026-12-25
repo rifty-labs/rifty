@@ -11,7 +11,37 @@ const decodedSize = 12_473_222;
 const digest = 'sha256:33ca454d2e11f7f48f3e5985ed217cc07fe8b1ab5ccb3c0e55dc4d6f13a18dfc';
 const label = 'npm 11.21.3 image';
 
-export async function fetchNpmImage(url: string, signal: AbortSignal, base = ''): Promise<FsSync> {
+const BIN = '/usr/local/bin';
+const MODULES = '/usr/local/lib/node_modules';
+
+function builtinConfig(registry: string | null): Uint8Array {
+  // As npm's own default is written: `npm config get registry` prints it.
+  const source =
+    registry === null
+      ? 'offline=true'
+      : `registry=${registry.endsWith('/') ? registry : `${registry}/`}`;
+  // `npm init` and `npm version` in a workspace rebuild node_modules, dropping what rifty put there.
+  return new TextEncoder().encode(`${source}\nworkspaces-update=false\n`);
+}
+
+/** The prefix with no npm in it: what a project shows until the image is needed. */
+export function emptyNpmImage(base = ''): FsSync {
+  const fs = new MemoryFsSync();
+  for (const path of [BIN, MODULES]) fs.mkdirSync(base + path, { recursive: true });
+  return fs;
+}
+
+/**
+ * Whole, the image has npm and npx as links in `/usr/local/bin`. For `beside` rifty's own npm it is
+ * npm's directory alone, with the connected registry (`null`: none) in npm's builtin config: every
+ * other source of npm's settings, a project's `.npmrc` too, goes before it.
+ */
+export async function fetchNpmImage(
+  url: string,
+  signal: AbortSignal,
+  base = '',
+  beside?: { readonly registry: string | null },
+): Promise<FsSync> {
   try {
     const compressed = await fetchAssetBytesBounded(url, {
       label,
@@ -35,9 +65,10 @@ export async function fetchNpmImage(url: string, signal: AbortSignal, base = '')
     const rows: [string, number, string | number][] = JSON.parse(
       new TextDecoder().decode(bytes.subarray(0, end)),
     );
-    const fs = new MemoryFsSync();
+    const fs = emptyNpmImage(base);
     let at = end + 1;
     for (const [guest, mode, value] of rows) {
+      if (beside && guest.startsWith(`${BIN}/`)) continue;
       const path = base + guest;
       fs.mkdirSync(dirname(path), { recursive: true });
       if (typeof value === 'string') fs.symlinkSync(value, path);
@@ -46,6 +77,7 @@ export async function fetchNpmImage(url: string, signal: AbortSignal, base = '')
         at += value;
       }
     }
+    if (beside) fs.writeFileSync(`${base}${MODULES}/npm/npmrc`, builtinConfig(beside.registry));
     return fs;
   } catch (error) {
     throw new Error(`${label}: ${signal.aborted ? 'aborted' : String(error)}`, { cause: error });
@@ -53,10 +85,10 @@ export async function fetchNpmImage(url: string, signal: AbortSignal, base = '')
 }
 
 // Below the link view: ELINK retries through the same policy at the physical target.
-export function npmMount(store: FsSync, image: FsSync, base = '') {
-  const bin = `${base}/usr/local/bin`;
-  const modules = `${base}/usr/local/lib/node_modules`;
-  const roots = [`${modules}/npm`, `${bin}/npm`, `${bin}/npx`];
+export function npmMount(store: FsSync, image: FsSync, base = '', commands = true) {
+  const bin = base + BIN;
+  const modules = base + MODULES;
+  const roots = [`${modules}/npm`, ...(commands ? [`${bin}/npm`, `${bin}/npx`] : [])];
   // Missing ancestors belong to the image until a guest writes a global sibling.
   const parents = new Set([
     base || '/',

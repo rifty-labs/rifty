@@ -13,7 +13,11 @@
 import { NotImplementedError, VfsError, linkAt } from './errors.ts';
 import { type FsSync, type OpenFile, assertWriteRange, sliceReadRange } from './fs-sync.ts';
 import { openEntry, unlinkEntry } from './open-file/opfs.ts';
-import { OpfsDrainScheduler, type PersistOperation } from './opfs-drain-scheduler.ts';
+import {
+  type DrainTimers,
+  OpfsDrainScheduler,
+  type PersistOperation,
+} from './opfs-drain-scheduler.ts';
 import { assertNotCrswapReserved } from './opfs-errors.ts';
 import {
   assertMissWalk,
@@ -24,6 +28,8 @@ import {
   imageEntry,
   linkChild,
   linkEntry,
+  uncountChild,
+  unlinkChild,
 } from './opfs-index-entry.ts';
 import { PersistLedger } from './opfs-persist-ledger.ts';
 import { type IndexEntry, OpfsPreloadError, walkOpfsTree } from './opfs-preload.ts';
@@ -119,6 +125,7 @@ export class OpfsFsSync implements FsSync {
       readonly ioReportTimeoutMs?: number;
       readonly replica?: ReplicaPersistence;
       readonly initialImage?: readonly ReplicaImage[];
+      readonly timers?: DrainTimers; // replica drain's; the realm's unless a test supplies a clock
     } = {},
   ) {
     if (!OpfsFsSync.isSupported()) {
@@ -133,27 +140,12 @@ export class OpfsFsSync implements FsSync {
     this.asyncSurface = paired ?? null;
     this.scheduler = new OpfsDrainScheduler(
       {
-        onReportTimeout: (operation) => {
-          this.ledger.recordOperation(
-            operation,
-            new Error(
-              `OPFS ${operation.op} did not settle within ${this.scheduler.reportTimeoutMs}ms`,
-            ),
-            true,
-          );
-        },
-        onBlockedBehindTimeout: (operation, blocker) => {
-          this.ledger.recordOperation(
-            operation,
-            new Error(
-              `OPFS ${operation.op} blocked behind timed out ${blocker.op} ${blocker.paths[0] ?? '/'}`,
-            ),
-            true,
-          );
-        },
+        bytesOf: (path) => this.content.get(path)?.byteLength ?? 0,
+        onTimeout: (operation, error) => this.ledger.recordOperation(operation, error, true),
       },
       options.ioReportTimeoutMs,
       this.replica ? (operations) => this.persistReplicaBatch(operations) : undefined,
+      options.timers,
     );
     // Seed root so `readdirSync('/')` works before `refreshIndex` runs.
     this.index.set('/', dirEntry());
@@ -308,17 +300,10 @@ export class OpfsFsSync implements FsSync {
     this.stampDirectory(dirnameNormalized(path));
   }
 
-  /** Removes `path`'s basename from its parent's `children` set. Idempotent. */
+  /** `path`, still indexed, leaves its parent, whose mtime it changes. */
   private detachChild(path: string): void {
-    if (path === '/') return;
-    // `path` is always a normalized index key here (#10) — skip the re-normalize.
-    const parent = dirnameNormalized(path);
-    const parentEntry = this.index.get(parent);
-    if (parentEntry?.kind === 'dir' && parentEntry.children) {
-      parentEntry.children.delete(basenameNormalized(path));
-      parentEntry.sortedDirents = null; // child removed — invalidate dirent cache
-      this.stampDirectory(parent);
-    }
+    unlinkChild(this.index, path);
+    this.stampDirectory(dirnameNormalized(path));
   }
 
   /** Remove a cached subtree and release any native prewarm handles. */
@@ -332,6 +317,7 @@ export class OpfsFsSync implements FsSync {
         this.removeSubtree(childPath);
       }
     }
+    uncountChild(this.index, path);
     const handle = this.handles.get(path);
     if (handle) {
       try {
@@ -755,7 +741,7 @@ export class OpfsFsSync implements FsSync {
       throw new VfsError('ENOENT', path);
     }
     // OPFS exposes no native mtime to the sync surface (ADR-0029).
-    return opfsStat(entry, normalized, this.index, this.timesOf(normalized));
+    return opfsStat(entry, this.timesOf(normalized));
   }
 
   statSyncOrNull(path: string): FsStat | null {

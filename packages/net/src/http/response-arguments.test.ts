@@ -3,7 +3,8 @@ import { type ServerResponse as NodeResponse, createServer, get } from 'node:htt
 import { setImmediate as turn } from 'node:timers/promises';
 import { runInNewContext } from 'node:vm';
 import { expect, it } from 'vitest';
-import { ServerResponse } from './response.ts';
+import { exchange } from './exchange.fixture.ts';
+import type { ServerResponse } from './node-messages.ts';
 
 const chunks: Record<string, unknown> = {
   string: '4142',
@@ -90,13 +91,13 @@ it('matches live Node response arguments, terminal refusal and delivered bytes',
           res.on('error', () => resolve(undefined));
         }).on('error', () => resolve(undefined));
       });
-      const res = new ServerResponse();
+      const { res, reply } = exchange();
       const actual = exercise(res, ...args);
       await turn();
       if (body !== undefined) {
         expected.push(`bytes ${body}`);
         if (res.writableFinished) {
-          const bytes = await (await res.toResponse()).arrayBuffer();
+          const bytes = await (await reply).arrayBuffer();
           actual.push(`bytes ${Buffer.from(bytes).toString('hex')}`);
         }
       }

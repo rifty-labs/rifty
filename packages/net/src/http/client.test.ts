@@ -6,8 +6,9 @@ import { globalAgent as httpsGlobalAgent } from '../https.ts';
 import { STATUS_CODES as ROOT_STATUS_CODES } from '../index.ts';
 import { listPorts, unregisterPort } from '../registry.ts';
 import { get, request, transportDecodedHeaders } from './client.ts';
+import { STATUS_CODES } from './node-messages.ts';
 import { createServer } from './server.ts';
-import { STATUS_CODES } from './status-codes.ts';
+import { STATUS_CODES as ISOLATE_STATUS_CODES } from './status-codes.ts';
 
 const decoder = new TextDecoder();
 
@@ -271,6 +272,7 @@ describe('node:http named exports', () => {
   it('re-exports STATUS_CODES through the compatibility barrels', () => {
     expect(HTTP_STATUS_CODES).toBe(STATUS_CODES);
     expect(ROOT_STATUS_CODES).toBe(STATUS_CODES);
+    expect(ISOLATE_STATUS_CODES).toEqual(STATUS_CODES);
   });
 });
 
@@ -515,6 +517,23 @@ describe('http.request — external WebSocket client upgrade', () => {
     native.receive('world');
     await waitFor(() => inbound.includes('world'));
     socket.destroy();
+  });
+
+  it('leaves a silent server when the request loses its socket', async () => {
+    FakeNativeWebSocket.instances.length = 0;
+    vi.stubGlobal('WebSocket', FakeNativeWebSocket);
+    const headers = {
+      connection: 'Upgrade',
+      upgrade: 'websocket',
+      'sec-websocket-key': 'AQIDBAUGBwgJCgsMDQ4PEA==',
+    };
+    const req = request({ hostname: 'example.com', headers });
+    const failed = new Promise((resolve) => req.on('error', resolve));
+    req.end();
+    await waitFor(() => FakeNativeWebSocket.instances.length === 1);
+    req.socket?.destroy();
+    expect(await failed).toMatchObject({ code: 'ECONNRESET' });
+    expect(FakeNativeWebSocket.instances[0]?.readyState).toBe(FakeNativeWebSocket.CLOSED);
   });
 });
 

@@ -1,0 +1,1 @@
+- Any npm command works in the terminal: `npm ls`, `npm outdated`, `npm view`, `npm create` and others come from npm 11.21.3, downloaded by the first one that needs it. Scripts and tools can start `npm` themselves.

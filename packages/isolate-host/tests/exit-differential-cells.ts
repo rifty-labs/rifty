@@ -165,9 +165,12 @@ const PENDING: Readonly<Record<string, (act: string) => string>> = {
   exit: (act) => `${act}; process.exit(0);`,
 };
 const PENDING_APIS = ['zlibGzip', 'zlibStreamWrite'] as const;
-/** Top-level WebAssembly: whether it settles before the drain ends is PR #485's. */
-const WASM_AT_TOP = (place: string, api: string): boolean =>
-  place === 'flagged' && api.startsWith('wasm');
+/**
+ * Top-level WebAssembly: whether it settles before the drain ends is PR #485's. Started in a
+ * 'beforeExit' listener it holds no handle: Node ends first, rifty may see it settle (compat process.md).
+ */
+const WASM_RACES = (place: string, api: string): boolean =>
+  (place === 'flagged' || place === 'beforeExit') && api.startsWith('wasm');
 
 /**
  * Review round 5, classes 2–4: a fatal, or an end, whose own path meets a replaced intrinsic.
@@ -658,7 +661,7 @@ export function cells(): Cell[] {
   for (const [place, at] of Object.entries(PLACES))
     for (const [api, call] of Object.entries(TASK_APIS))
       for (const [kind, callback] of Object.entries(TASK_CALLBACKS)) {
-        if (WASM_AT_TOP(place, api)) continue;
+        if (WASM_RACES(place, api)) continue;
         out.push({
           id: `${place}/task:${api}:${kind}`,
           code: `${PRELUDE} ${at(call.replaceAll('%', callback))}`,

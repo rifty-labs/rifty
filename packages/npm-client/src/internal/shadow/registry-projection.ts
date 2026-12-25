@@ -64,12 +64,14 @@ function exactStringMembership(actual: unknown, expected: readonly string[]): bo
   );
 }
 
+/** `isPlaced`: of a twin in the tree, which can be without what the recipe omits. */
 export function assertRegistryShadowProjection(
   recipe: BuiltinShadowSubstitutionRecipe,
   manifest: Pick<VersionManifest, 'dependencies' | 'optionalDependencies' | 'peerDependencies'> & {
     readonly bundleDependencies?: unknown;
     readonly bundledDependencies?: unknown;
   },
+  isPlaced = false,
 ): ShadowRegistryDependencyProjection {
   if (recipe.acquisition.kind !== 'registry') {
     throw new TypeError(`shadow recipe ${recipe.id} has no registry acquisition`);
@@ -85,7 +87,9 @@ export function assertRegistryShadowProjection(
   };
   const matches =
     exactStringRecord(manifest.dependencies, projection.dependencies) &&
-    exactStringRecord(manifest.optionalDependencies, expectedOptionalDependencies) &&
+    (exactStringRecord(manifest.optionalDependencies, expectedOptionalDependencies) ||
+      (isPlaced &&
+        exactStringRecord(manifest.optionalDependencies, projection.optionalDependencies))) &&
     exactStringRecord(manifest.peerDependencies, projection.peerDependencies) &&
     (bundleAliases.length === 0
       ? projection.bundledDependencies.length === 0

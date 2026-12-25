@@ -23,8 +23,9 @@ import {
   createStarterBaselineFinalizer,
   ensureStarterInitialCommit,
 } from '../glue/git-initial-baseline.ts';
-import { installOwnerSyncRuntimeHandlers } from '../glue/owner-sync-runtime-handlers.ts';
+import { NPM_INSTALL } from '../glue/npm-entry.ts';
 import { createProxiedRegistryClient } from '../glue/registry-fetch.ts';
+import { signalNpm } from '../glue/shell-processes.ts';
 import { installSqliteOwner } from '../glue/sqlite-owner.ts';
 import { installSqliteWasmSyncProvider } from '../glue/sqlite-wasm-provider.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
@@ -48,12 +49,12 @@ import {
 } from '../workbench/project-materialization.ts';
 import { DEFAULT_PUBLIC_PROJECT_ROOT, createGuestLayout } from './guest-layout.ts';
 import { installNodeWorkerRuntimeConfig } from './node-worker-runtime-config.ts';
+import { createNpmInstalls } from './npm-install-route.ts';
 import { installOwnerChildCommands } from './owner-child-commands.ts';
-import { createOwnerSyncNodeStart } from './owner-child-node-executor.ts';
 import { installProjectEsmTransformStore } from './owner-esm-transform-store.ts';
 import { resolveOwnerGitCommitIdentity } from './owner-git-commit-identity.ts';
 import { ownerLinkRealm } from './owner-link-realm.ts';
-import { createProjectNpm } from './owner-npm-image.ts';
+import { createProjectNpm, installNpmMount } from './owner-npm-image.ts';
 import { createOwnerPackageState } from './owner-package-state.ts';
 import { followingOwnerAuthority } from './owner-vfs-authority-view.ts';
 import {
@@ -320,6 +321,8 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
   const { authority, appliedMutations, installStampClaims } = ownerComposition;
   let terminalFs: FsSync = authority;
   const { npmImageUrl } = config;
+  const npmImageMode = config.npmImageMode ?? 'replace';
+  const originalNpm = !!npmImageUrl && npmImageMode === 'replace';
   let activeProjectRoot: string | null = null;
   const publicRoot = config.publicProjectRoot ?? DEFAULT_PUBLIC_PROJECT_ROOT;
   const guestFileSystem = (projectRoot: string) =>
@@ -338,7 +341,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
   setSyncMirror(ownerLinks, { async: new SyncMirrorVfs() });
 
   const nodeWorkerRuntimeEnv = installNodeWorkerRuntimeConfig({
-    ...(npmImageUrl && { npmImageUrl }),
+    ...(npmImageUrl && { npmImageUrl, npmImageMode }),
     kernelWorkerUrl: config.deployment.workers.kernel,
     nodeEntryWorkerUrl: config.deployment.workers.node,
     sqliteWasmUrl: config.deployment.wasm.sqlite,
@@ -422,7 +425,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
             packageFs,
           );
           // Original npm installs in the terminal at run time, as in the companion.
-          return npmImageUrl
+          return originalNpm
             ? packageState.activateAndEnsure({
                 ...project,
                 firstMaterialization: { kind: 'install' },
@@ -502,24 +505,16 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
         : { root: activeProjectRoot, vfs: activeProjectVfs },
   });
   installSqliteOwner(getKernelDispatcher(), () => terminalFs, childGuard);
-  installOwnerSyncRuntimeHandlers(
-    getKernelDispatcher(),
-    () => terminalFs,
-    childGuard,
-    createOwnerSyncNodeStart(
-      config.deployment.workers.node,
-      nodeWorkerRuntimeEnv,
-      () => ({ remoteFsRoot: requireActiveProjectRoot(), publicRoot }),
-      packageState.reserveChildAdmission,
-    ),
-  );
-  const guestMachine = () => ({
-    layout: createGuestLayout(publicRoot, requireActiveProjectRoot(), !!npmImageUrl),
-    fileSystem: terminalFs,
+  installOwnerChildCommands(getKernelDispatcher(), {
+    nodeEntryUrl: config.deployment.workers.node,
+    nodeWorkerRuntimeEnv,
+    roots: () => ({ remoteFsRoot: requireActiveProjectRoot(), publicRoot }),
+    reserveAdmission: packageState.reserveChildAdmission,
+    npm: config,
+    fileSystem: () => terminalFs,
     mutationGuard: childGuard,
-    assertPortablePaths: (paths: readonly string[]) => authority.assertPortablePaths(paths),
+    assertPortablePaths: (paths) => authority.assertPortablePaths(paths),
   });
-  installOwnerChildCommands(guestMachine, !!npmImageUrl);
 
   if (closeAuthority === undefined) {
     throw new Error('Workbench owner close authority was not constructed');
@@ -544,6 +539,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
           : undefined,
       serialize: packageState.prepareNpmImage,
       mirror: npmImageMirror,
+      mode: npmImageMode,
     });
   }
 
@@ -650,7 +646,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
             projectVfs,
             vfs,
             git,
-            commitIdentity: await resolveOwnerGitCommitIdentity(git),
+            commitIdentity: () => resolveOwnerGitCommitIdentity(git),
             tsWorkerUrl: playgroundTypeScriptWorkerUrl(config),
             nodeWorkerRuntimeEnv,
             send: (frame) => {
@@ -679,6 +675,10 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
         }
       }
       activeProjectVfs = projectVfs;
+      const closeNpm =
+        npm?.mode === 'fallback' ? installNpmMount(getKernelDispatcher(), npm) : undefined;
+      const installs = createNpmInstalls(runtime.installForProgram, signalNpm);
+      getKernelDispatcher().register(NPM_INSTALL, (call, caller) => installs.handle(call, caller));
       const closeTwins = installProjectTwins(
         getKernelDispatcher(),
         projectRoot,
@@ -697,6 +697,9 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
           const failures: unknown[] = [];
           npm?.close();
           closeEsmTransformStore();
+          closeNpm?.();
+          getKernelDispatcher().unregister(NPM_INSTALL);
+          await installs.close();
           await closeTwins();
           if (playgroundTools !== undefined) {
             try {

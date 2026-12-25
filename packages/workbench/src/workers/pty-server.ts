@@ -8,10 +8,12 @@ import {
   type TerminalResizeSource,
   type TerminalSize,
 } from '@riftydev/shell';
+import { ForegroundPrograms } from '../glue/foreground-programs.ts';
 import type {
   OwnerPtyRunAdmission,
   OwnerToPageFrame,
   PageToOwnerFrame,
+  PtySignalName,
   PtyStream,
 } from '../glue/pty-protocol.ts';
 
@@ -21,6 +23,7 @@ interface RunState {
   /** The run's terminal (ADR-0619): stdin queue, echo, ISIG, raw/cooked. */
   readonly stdin: TerminalLineDiscipline;
   readonly controller: AbortController;
+  readonly foreground: ForegroundPrograms;
   readonly terminal: MutableTerminalResizeSource;
   done?: Promise<void>;
   stdinEnded: boolean;
@@ -161,17 +164,18 @@ class PtySessionActor {
     }
 
     this.#dimensions = { cols: frame.cols, rows: frame.rows };
-    // The run's terminal echoes past redirects and turns INTR into this run's abort.
+    // The run's terminal echoes past redirects and turns INTR and QUIT into signals.
     const stdin = new TerminalLineDiscipline(
       {
         echo: (text) => this.#emitChunk(run, text, 'stdout', false),
-        interrupt: () => run.controller.abort(),
+        signal: (signal) => run.foreground.send(signal),
         refuse: (message) => this.#emitChunk(run, message, 'stderr'),
       },
       frame.typedAhead,
     );
     // A run whose fd 0 is no terminal reads its input as a pipe: unechoed, unprocessed.
     if (!frame.isTTY || frame.stdinIsTTY !== true) stdin.setRaw(true);
+    const controller = new AbortController();
     const run: RunState = {
       rid: frame.rid,
       admission: Object.freeze({
@@ -179,7 +183,8 @@ class PtySessionActor {
         ptyRid: frame.rid,
       }) as OwnerPtyRunAdmission,
       stdin,
-      controller: new AbortController(),
+      controller,
+      foreground: new ForegroundPrograms(() => controller.abort()),
       terminal: new MutableTerminalResizeSource(this.#dimensions.cols, this.#dimensions.rows),
       stdinEnded: false,
       seq: 0,
@@ -290,8 +295,10 @@ class PtySessionActor {
     run.stdin.end((error) => this.#stdinAck(frame.rid, frame.opId, error?.message));
   }
 
-  signal(rid: string): void {
-    this.#run(rid)?.controller.abort();
+  signal(rid: string, signal: PtySignalName): void {
+    const run = this.#run(rid);
+    if (signal === 'SIGTERM') run?.controller.abort();
+    else run?.foreground.send(signal);
   }
 
   async complete(frame: Extract<PageToOwnerFrame, { type: 'pty:complete' }>): Promise<void> {
@@ -372,6 +379,7 @@ class PtySessionActor {
           stdin: run.stdin,
           ...(frame.isTTY && frame.stdinIsTTY === true ? { terminalInput: run.stdin } : {}),
           terminal: run.terminal,
+          foreground: run.foreground,
           hostRun: run.admission,
           awaitAbortSettlement: true,
         });
@@ -450,7 +458,7 @@ class PtySessionActor {
     this.#state = 'closing';
     this.#lifetime.abort();
     const run = this.#active;
-    run?.controller.abort();
+    run?.foreground.hangUp();
     this.#shutdownPromise = (async () => {
       const failures: unknown[] = [];
       try {
@@ -642,7 +650,7 @@ export function createPtyServer(deps: PtyServerDeps): PtyServer {
         return;
       }
       case 'pty:signal': {
-        sessions.get(frame.sid)?.signal(frame.rid);
+        sessions.get(frame.sid)?.signal(frame.rid, frame.signal);
         return;
       }
       case 'pty:resize': {

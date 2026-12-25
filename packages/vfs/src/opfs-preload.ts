@@ -42,6 +42,8 @@ export interface IndexEntry {
    * ops are O(children) instead of O(tree). `undefined` for files.
    */
   children?: Set<string>;
+  /** For directories: how many of `children` are directories. Absent: none. */
+  subdirs?: number;
   /**
    * For directories: memoised sorted dirent list (perf audit 2026-06-05).
    * Invalidated to `null` on attach/detach/removeSubtree of a child AND on a
@@ -68,13 +70,13 @@ export async function walkOpfsTree(
     metadata: createStatMetadata(0),
   });
   async function recurse(dir: FileSystemDirectoryHandle, prefix: string): Promise<void> {
-    const children = out.get(prefix)?.children;
+    const parent = out.get(prefix) as IndexEntry;
     for await (const [name, handle] of dir as unknown as AsyncIterable<
       [string, FileSystemHandle]
     >) {
       if (handle.kind === 'file' && isCrswapArtifactName(name)) continue;
       const path = prefix === '/' ? `/${name}` : `${prefix}/${name}`;
-      children?.add(name);
+      parent.children?.add(name);
       if (handle.kind === 'file') {
         const file = await (handle as FileSystemFileHandle).getFile();
         out.set(path, {
@@ -87,6 +89,7 @@ export async function walkOpfsTree(
         });
         if (content) content.set(path, new Uint8Array(await file.arrayBuffer()));
       } else if (handle.kind === 'directory') {
+        parent.subdirs = (parent.subdirs ?? 0) + 1;
         out.set(path, {
           path: undefined,
           unlinked: undefined,

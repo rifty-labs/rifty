@@ -5,97 +5,83 @@ import {
   builtinRecipeForTier,
   specializeShadowRecipe,
 } from '@riftydev/shadow-registry/internal';
-import {
-  type OverrideMap,
-  resolveEffectivePackageRequest,
-  userOverrideSpec,
-} from '../../overrides.ts';
+import type { Packument } from '../../registry.ts';
 import { matchesRange } from '../../semver.ts';
 
-/**
- * Recipe lookup for one (name, range, parent) request. Live resolution passes
- * no `replayedEntryVersion` and gets pure request-shape admission (ADR-0361:
- * unchanged). Lockfile replay passes the recorded entry version found at the
- * effective path: the recorded pin is the admission fact — request admission
- * re-runs only when that pin is NOT the recipe's attested product, so foreign
- * and stale locks keep the loud NotImplementedError.
- */
-export function builtinRecipeForRequest(
+/** Whether the only substitute there is stands in for another version: npm has to pick again. */
+export function isOutOfReach(
   name: string,
-  range: string | null,
-  parent: string | undefined,
-  overrides: OverrideMap | undefined,
-  replayedEntryVersion?: string,
-  runtimeTier?: ShadowRuntimeTier,
-): BuiltinShadowSubstitutionRecipe | null {
-  const { override } = resolveEffectivePackageRequest(name, range, parent, overrides, runtimeTier);
-  if (override?.source === 'user') return null;
+  version: string | undefined,
+  runtimeTier: ShadowRuntimeTier | undefined,
+): boolean {
   const recipe = builtinRecipeForTier(name, runtimeTier);
-  if (!recipe) return null;
-  // A user version/range override IS the edge spec the recipe admits (ADR-0451).
-  const requested = userOverrideSpec(name, parent, overrides) ?? range;
-  if (
-    recipe.runtimeTier === 'no-coi' &&
-    replayedEntryVersion !== undefined &&
-    replayedEntryVersion !== attestedProductVersion(recipe)
-  ) {
+  return (
+    recipe !== undefined &&
+    recipe.admission.kind !== 'requested-range' &&
+    version !== recipe.trigger.version
+  );
+}
+
+/** False: there is a substitute of this version, and it is known not to do. */
+export function isProven(
+  name: string,
+  version: string | undefined,
+  runtimeTier: ShadowRuntimeTier | undefined,
+): boolean {
+  const { provenRange } = builtinRecipeForTier(name, runtimeTier)?.admission ?? {};
+  return !provenRange || (version !== undefined && matchesRange(version, provenRange));
+}
+
+/** What stands in for `name@version`. A recipe for one version refuses any other. */
+export function substitutionRecipe(
+  name: string,
+  version: string,
+  runtimeTier: ShadowRuntimeTier | undefined,
+): BuiltinShadowSubstitutionRecipe | undefined {
+  const recipe = builtinRecipeForTier(name, runtimeTier);
+  if (recipe === undefined) return undefined;
+  if (isOutOfReach(name, version, runtimeTier)) {
     throw new NotImplementedError(
       recipe.admission.unsupportedFeature,
-      `no-COI cannot run lock pin ${replayedEntryVersion}`,
+      `${tierOf(recipe)}cannot run lock pin ${version}: substitutes ${name}@${recipe.trigger.version} only`,
     );
   }
-
-  // Replay admits only a CONSISTENT recorded fact: the pinned entry is the
-  // attested product AND the recorded range semantically admits the trigger
-  // version (npm refuses an out-of-sync lock too — `npm ci` EUSAGE).
-  if (
-    replayedEntryVersion !== attestedProductVersion(recipe) ||
-    !matchesRange(recipe.trigger.version, requested)
-  ) {
-    assertShadowRecipeAdmission(recipe, requested);
-  }
-  return recipe;
-}
-
-/** The exact version the recipe pins at the effective path (ADR-0361). */
-function attestedProductVersion(recipe: BuiltinShadowSubstitutionRecipe): string {
-  return recipe.acquisition.kind === 'registry'
-    ? recipe.acquisition.version
-    : recipe.materialization.version;
-}
-
-/** Root-request admission preflight: every direct dependency edge must clear
- * request-shape admission before any resolution work. */
-export function assertDirectShadowRecipeAdmissions(
-  dependencies: Readonly<Record<string, string>>,
-  optionalDependencies: Readonly<Record<string, string>>,
-  rootName: string,
-  overrides: OverrideMap | undefined,
-  runtimeTier?: ShadowRuntimeTier,
-): void {
-  for (const [name, range] of [
-    ...Object.entries(dependencies),
-    ...Object.entries(optionalDependencies),
-  ]) {
-    builtinRecipeForRequest(name, range, rootName, overrides, undefined, runtimeTier);
-  }
-}
-
-/** Recipe applies to a concrete registry resolution only when its exact
- * acquisition matches the resolved (name, version). */
-export function registryRecipeForResolution(
-  recipe: BuiltinShadowSubstitutionRecipe | null,
-  effectiveName: string,
-  version: string,
-): BuiltinShadowSubstitutionRecipe | null {
-  if (
-    recipe?.acquisition.kind !== 'registry' ||
-    recipe.acquisition.name !== effectiveName ||
-    (recipe.acquisition.version !== version && recipe.admission.kind !== 'requested-range')
-  ) {
-    return null;
-  }
+  if (!isProven(name, version, runtimeTier))
+    throw new NotImplementedError(
+      `shadow-registry.${name}@${version}`,
+      `internals shim is proven for ${twinOf(recipe)}@${recipe.admission.provenRange} only — see docs/public/compat/incompatible-packages.md`,
+    );
   return specializeShadowRecipe(recipe, version);
+}
+
+/** Refused before the registry is asked. */
+export function assertAdmitted(
+  name: string,
+  wanted: string,
+  runtimeTier: ShadowRuntimeTier | undefined,
+): void {
+  const recipe = builtinRecipeForTier(name, runtimeTier);
+  if (recipe) assertShadowRecipeAdmission(recipe, wanted);
+}
+
+/** A package with a substitute for one version has only that one to pick from. */
+export function admittedPackument(
+  packument: Packument,
+  runtimeTier: ShadowRuntimeTier | undefined,
+): Packument {
+  const { name } = packument;
+  const recipe = builtinRecipeForTier(name, runtimeTier);
+  if (recipe === undefined || recipe.admission.kind === 'requested-range') return packument;
+  const { version } = recipe.trigger;
+  const manifest = packument.versions[version];
+  if (manifest === undefined)
+    throw new Error(`Packument missing version manifest ${name}@${version}`);
+  const tags = Object.keys({ latest: '', ...packument['dist-tags'] });
+  return {
+    ...packument,
+    versions: { [version]: manifest },
+    'dist-tags': Object.fromEntries(tags.map((tag) => [tag, version])),
+  };
 }
 
 export function assertShadowRecipeAdmission(
@@ -114,6 +100,12 @@ export function assertShadowRecipeAdmission(
   if (admitted) return;
   throw new NotImplementedError(
     recipe.admission.unsupportedFeature,
-    `${recipe.runtimeTier === 'no-coi' ? 'no-COI ' : ''}${recipe.trigger.name}@${requestedRange ?? '*'} refused: substitutes ${recipe.trigger.name}@${recipe.trigger.version}; admission rule ${recipe.admission.kind}`,
+    `${tierOf(recipe)}${recipe.trigger.name}@${requestedRange ?? '*'} refused: substitutes ${recipe.trigger.name}@${recipe.trigger.version}; admission rule ${recipe.admission.kind}`,
   );
 }
+
+const tierOf = ({ runtimeTier }: { readonly runtimeTier?: ShadowRuntimeTier }) =>
+  runtimeTier === 'no-coi' ? 'no-COI ' : '';
+
+const twinOf = ({ acquisition, trigger }: BuiltinShadowSubstitutionRecipe) =>
+  acquisition.kind === 'registry' ? acquisition.name : trigger.name;

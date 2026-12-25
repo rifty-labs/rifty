@@ -3,6 +3,8 @@
 import { NotImplementedError, type Readable, type Writable } from '@riftydev/io';
 import type { NodeIpcSerialization } from '../internal/node-ipc-serialization.ts';
 import type { ChildTerminal } from './child_process-terminal.ts';
+import { writeBytesAt } from './fs-fd-sync.ts';
+import { type FdRecord, fdTable, letGo, onHeldFile } from './fs-fd.ts';
 import {
   type NodeEntryTerminalBootstrap,
   readNodeEntryBootstrapIfPresent,
@@ -40,6 +42,8 @@ export interface WritableTarget {
   readonly isFile?: boolean;
   write(chunk: unknown): unknown;
   end?(): unknown;
+  /** Keeps it open for a child, whoever else closes it; returns the release. */
+  hold?(): () => void;
 }
 
 export type SpawnStdioEntry = string | number | ReadableSource | WritableTarget | null | undefined;
@@ -194,33 +198,32 @@ export function snapshotChildEnvironment(
   return Object.fromEntries(pairs);
 }
 
-/** This process's own fd 1/2 behind an inherited target: Node shares the fd itself. */
-const OWN_FD = new WeakMap<object, 1 | 2>();
+/** A fd of this process as a child's: Node shares the fd itself, this program's stream is no part. */
+function sharedOutput(source: OutputFdSource): WritableTarget {
+  const target: WritableTarget & { readonly [OUTPUT_FD]: OutputFdSource } = {
+    [OUTPUT_FD]: source,
+    isFile: source.isFile,
+    write(chunk) {
+      if (typeof chunk !== 'string' && !(chunk instanceof Uint8Array))
+        throw new TypeError('stdio chunk must be bytes or string');
+      source.write(typeof chunk === 'string' ? new TextEncoder().encode(chunk) : chunk);
+    },
+  };
+  return target;
+}
 
 export function activeProcessStdio(): ParentStdio {
   const process = activeProcess();
   const sources = (process as { [PROCESS_FDS]?: ProcessFdSources } | undefined)?.[PROCESS_FDS];
-  const rawOutput = (source: OutputFdSource, fd: 1 | 2): WritableTarget => {
-    const target: WritableTarget = {
-      isFile: source.isFile,
-      write(chunk) {
-        if (typeof chunk !== 'string' && !(chunk instanceof Uint8Array))
-          throw new TypeError('stdio chunk must be bytes or string');
-        source.write(typeof chunk === 'string' ? new TextEncoder().encode(chunk) : chunk);
-      },
-    };
-    OWN_FD.set(target, fd);
-    return target;
-  };
   return {
     get stdin() {
       return spawnParentPid === null ? readable(process?.stdin) : spawnParentStdin;
     },
     get stdout() {
-      return sources?.stdout ? rawOutput(sources.stdout, 1) : writable(process?.stdout);
+      return sources?.stdout ? sharedOutput(sources.stdout) : writable(process?.stdout);
     },
     get stderr() {
-      return sources?.stderr ? rawOutput(sources.stderr, 2) : writable(process?.stderr);
+      return sources?.stderr ? sharedOutput(sources.stderr) : writable(process?.stderr);
     },
   };
 }
@@ -246,15 +249,8 @@ export function childTerminalOf(plan: WorkerStdioPlan): ChildTerminal | undefine
   const onTty = (target: WritableTarget | undefined): boolean => {
     if (target === undefined) return false;
     const source = (target as { [OUTPUT_FD]?: OutputFdSource })[OUTPUT_FD];
-    const fd =
-      OWN_FD.get(target) ??
-      (source === undefined
-        ? undefined
-        : source === sources?.stdout
-          ? 1
-          : source === sources?.stderr
-            ? 2
-            : undefined);
+    if (source === undefined) return false;
+    const fd = source === sources?.stdout ? 1 : source === sources?.stderr ? 2 : undefined;
     return fd !== undefined && fds[fd] === true;
   };
   const input = (plan.stdin as { [STDIN_FD]?: unknown } | undefined)?.[STDIN_FD];
@@ -345,7 +341,21 @@ function output(
   if (typeof entry === 'string') return invalidStdio(entry, `fd ${fd}`);
   const target = writable(entry);
   if (!target) return invalidStdio(entry, `fd ${fd} requires a writable stream`);
-  return { expose: false, target };
+  const source = (entry as { [OUTPUT_FD]?: OutputFdSource })[OUTPUT_FD];
+  if (source) return { expose: false, target: sharedOutput(source) };
+  const file = fdTable.get((entry as { fd?: unknown }).fd as number);
+  return { expose: false, target: file ? sharedFile(file) : target };
+}
+
+/** A `fs.WriteStream` as a child's: its open file, at its offset, also when this program is dead. */
+function sharedFile(file: FdRecord): WritableTarget {
+  return {
+    write: (chunk) => writeBytesAt(file, chunk as Uint8Array, null, onHeldFile),
+    hold() {
+      file.holders++;
+      return () => letGo(file);
+    },
+  };
 }
 
 function missingForkIpc(): never {
@@ -513,8 +523,14 @@ function forwardStdin(source: ReadableSource | undefined, handle: StdioHandle): 
 
 export function forwardWorkerStdio(handle: StdioHandle, plan: WorkerStdioPlan): void {
   if (!plan.expose[0]) forwardStdin(plan.stdin, handle);
-  if (plan.stdout) handle.once('close', forward(handle.stdout(), plan.stdout, false));
-  if (plan.stderr) handle.once('close', forward(handle.stderr(), plan.stderr, false));
+  for (const [source, target] of [
+    [handle.stdout, plan.stdout],
+    [handle.stderr, plan.stderr],
+  ] as const) {
+    if (!target) continue;
+    handle.once('close', forward(source.call(handle), target, false));
+    if (target.hold) handle.once('close', target.hold());
+  }
 }
 
 /**

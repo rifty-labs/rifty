@@ -22,7 +22,6 @@ import {
   type WorkerProcessTable,
   ownerEndedReason,
 } from './process-record.ts';
-import { signalBit } from './process-signals.ts';
 import { type HostWorkerRequest, readKernelProcessSpec } from './shared-globals.ts';
 import { registerThreadOutput } from './thread-output-rpc.ts';
 import type { WorkerInitMessage } from './worker-entry.ts';
@@ -222,7 +221,8 @@ export function hostWorker(
     const dispatcher = getKernelDispatcher();
     const context = dispatcher.attach(ring, {
       callerPid: pid,
-      canResume: () => live,
+      // Signalled, it may still wait for its children's end: its program runs no further.
+      canResume: () => live && !(child && process?.terminationRequested),
     });
     serveHostedWorkers(context, workers);
     cleanups.unshift(() => dispatcher.detach(ring));
@@ -243,7 +243,8 @@ export function hostWorker(
           tell,
           output: spec.outputState,
         });
-      else cleanups.unshift(admitThread(place.table, process, context, route, end));
+      else
+        cleanups.unshift(admitThread(place.table, process, context, route, spec.outputState, end));
     }
     cleanups.push(() => control.port1.close());
     // Also what this realm started for it itself: a command a thread of it waits for.
@@ -308,7 +309,8 @@ function routeTo(above: ProcessRecord, post: (frame: IpcFrame) => boolean): Proc
     emit: (event, ...args) =>
       (above.route ?? above.handle ?? undefined)?.emit(event, ...args) ?? false,
     controlKill: (pid, signal) => post({ kind: 'control:kill-tree', pid, signal }),
-    controlSignal: (pid, signal: SignalName) => post({ kind: 'control:signal', signal, pid }),
+    controlSignal: (pid, signal: SignalName, dying) =>
+      post({ kind: 'control:signal', signal, pid, ...(dying && { dying }) }),
   };
 }
 
@@ -330,15 +332,14 @@ function takeProcess(
 ): void {
   record.physicalRoute = context;
   record.route = route;
-  record.catchSignal = (signal) =>
-    ((record.caughtSignals ?? 0) & signalBit(signal)) !== 0 &&
-    post({ kind: 'control:signal', signal });
+  record.catchSignal = (signal) => post({ kind: 'control:signal', signal });
   // As into a pipe: the thread goes on, its process's parent reading or not.
   record.writeOutput = async (stream, bytes) => {
     const behind = admitThreadWrite(worker.output);
     worker.tell({ type: 'output', stream, bytes: copyOf(bytes, 0, bytes.length), behind });
   };
   record.signalled = (signal) => markSignalled(worker.output, signal);
+  announceTo(record, route);
   let kill: (() => void) | null = null;
   record.terminate = (signal, afterDescendants) => {
     if (kill !== null || !table.isLive(record)) return false;
@@ -359,12 +360,21 @@ function takeProcess(
   table.admit(record);
 }
 
+/** Its program stops at the word in its output state, or, waiting for its loop, at the frame. */
+function announceTo(record: ProcessRecord, route: ProcessRoute): void {
+  record.announceDying = (signal) => {
+    record.signalled?.(signal);
+    route.controlSignal?.(record.pid, signal, true);
+  };
+}
+
 /** A thread in its host's table: how the host reaches the processes the thread's realm serves. */
 function admitThread(
   table: WorkerProcessTable,
   creator: ProcessRecord,
   context: SyncRpcCallerContext,
   route: ProcessRoute,
+  output: WorkerOutputState,
   end: () => void,
 ): () => void {
   registerThreadOutput(getKernelDispatcher(), context, creator);
@@ -393,7 +403,9 @@ function admitThread(
     },
     fail: () => false,
     peerFail: () => false,
+    signalled: (signal) => markSignalled(output, signal),
   };
+  announceTo(record, route);
   table.admit(record);
   return () => {
     record.terminationRequested = true;

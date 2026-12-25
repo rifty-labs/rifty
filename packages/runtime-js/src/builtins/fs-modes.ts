@@ -7,8 +7,8 @@ import { NotImplementedError } from '@riftydev/io';
 import { invalidArgType, outOfRange } from '../internal/node-received.ts';
 import { validatedPath } from './fs-arguments.ts';
 import { cbOf, deliver } from './fs-callback.ts';
-import { fsError, withSyscall } from './fs-errors.ts';
-import { fdTable, onFdFile } from './fs-fd.ts';
+import { withSyscall } from './fs-errors.ts';
+import { getFd, onFdFile } from './fs-fd.ts';
 import { ioTurn, rejected } from './fs-io-turn.ts';
 import { followedPath, linked } from './fs-path.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
@@ -44,9 +44,7 @@ function fchmodAt(fd: unknown, mode: unknown): () => void {
   const n = fdOf(fd);
   const bits = parseFileMode(mode, 'mode');
   return () => {
-    const record = fdTable.get(n);
-    if (!record) throw fsError('EBADF', undefined, 'fchmod');
-    onFdFile(record, 'fchmod', (file) => file.chmodSync(bits));
+    onFdFile(getFd(n, 'fchmod'), 'fchmod', (file) => file.chmodSync(bits));
   };
 }
 

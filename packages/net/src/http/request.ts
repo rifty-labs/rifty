@@ -9,15 +9,10 @@
  * pushed individually so chunked uploads work end-to-end.
  */
 
-import {
-  type EventEmitter,
-  NotImplementedError,
-  Readable,
-  deferTick,
-  unpooledCopy,
-} from '@riftydev/io';
+import { NotImplementedError, Readable, deferTick, unpooledCopy } from '@riftydev/io';
 import { asyncContext, runInFrame } from '@riftydev/io/internal';
 import { type ClientSocket, HttpSocketStream } from './client-socket.ts';
+import { IncomingMessage, type MessageSocket } from './node-messages.ts';
 
 /**
  * Install `headers` as a lazy, WRITABLE data property (#9, gate G2).
@@ -84,27 +79,19 @@ function defineLazyHeaders(
   });
 }
 
-/**
- * Node-compatible attachment surface for `req.socket`. Real TCP addresses and
- * teardown are not owned by the port-registry request object, but middleware
- * still attaches socket listeners (`on-finished` uses `error`/`close`).
- */
-export interface IncomingMessageSocket extends EventEmitter {
-  remoteAddress: string;
-  localAddress: string;
-  remotePort: number;
-  localPort: number;
-  readable: boolean;
-  writable: boolean;
-  destroyed: boolean;
-  destroy(err?: Error): this;
-}
-
-class PortRegistrySocket extends HttpSocketStream implements IncomingMessageSocket {
+/** A message that no server or client delivered: nothing is behind its socket. */
+class PortRegistrySocket extends HttpSocketStream implements MessageSocket {
   readonly remoteAddress = '127.0.0.1';
   readonly localAddress = '127.0.0.1';
   readonly remotePort = 0;
   readonly localPort = 0;
+
+  setTimeout(): never {
+    throw new NotImplementedError(
+      'http.IncomingMessage.setTimeout',
+      'a message built without its server or ClientRequest has no socket timer',
+    );
+  }
 
   override destroy(_err?: Error): this {
     throw new NotImplementedError(
@@ -114,20 +101,13 @@ class PortRegistrySocket extends HttpSocketStream implements IncomingMessageSock
   }
 }
 
-export function makeSocket(): IncomingMessageSocket {
-  return new PortRegistrySocket();
-}
-
+/** The request a transport delivered; a fetch `Request` is one. */
 export interface IncomingMessageInit {
   readonly method: string;
   readonly url: string;
   readonly headers?: HeadersInit;
   readonly body?: ReadableStream<Uint8Array> | null;
-  readonly socket?: IncomingMessageSocket;
-}
-
-function isIncomingMessageInit(value: Request | IncomingMessageInit): value is IncomingMessageInit {
-  return !(value instanceof Request);
+  readonly upgrade?: boolean;
 }
 
 /**
@@ -138,10 +118,14 @@ function isIncomingMessageInit(value: Request | IncomingMessageInit): value is I
  */
 interface BodyHooks {
   readonly complete: () => void;
+  /** The body is whole after so many bytes (`Content-Length`), whenever its sender ends it. */
+  readonly length?: number | undefined;
   // Undici's Request owns its abort controller, even after a detached upload's reply.
   readonly request?: Request | undefined;
-  /** Each chunk the transport delivered (the client's idle-timeout activity). */
-  readonly chunk?: () => void;
+  /** Whose demand unparks a full message (the message's own by default). */
+  readonly reader?: Parked;
+  /** The transport delivered a chunk or the end (idle-timeout activity). `false`: the connection is gone. */
+  readonly arrived?: (() => boolean) | undefined;
   /** The error `target` is destroyed with when the body fails mid-stream; `null`: not destroyed here. */
   readonly failure?: (err: unknown) => Error | null;
 }
@@ -149,6 +133,10 @@ interface BodyHooks {
 // One pending transport read per message. Observing 'data' here would consume
 // bytes even when the application never started reading.
 export const demand = Symbol('bodyDemand');
+interface Parked {
+  [demand]?: (() => void) | undefined;
+  readonly destroyed: boolean;
+}
 
 async function pipeBodyStream(
   body: ReadableStream<Uint8Array> | null,
@@ -156,6 +144,8 @@ async function pipeBodyStream(
   hooks: BodyHooks,
 ): Promise<void> {
   const onComplete = hooks.complete;
+  let left = hooks.length ?? Number.POSITIVE_INFINITY;
+  const parked = hooks.reader ?? (target as Parked);
   if (body === null) {
     let pushedEnd = false;
     let completed = false;
@@ -198,7 +188,7 @@ async function pipeBodyStream(
   const detached = (): boolean => target instanceof IncomingMessage && !target.socket;
   let terminal: 'eof' | 'cancelled' | undefined;
   const onClose = (): void => {
-    target[demand]?.();
+    parked[demand]?.();
     if (terminal) return;
     if (detached() && !hooks.request?.signal.aborted) {
       hooks.request?.signal.addEventListener('abort', onClose, { once: true });
@@ -214,7 +204,7 @@ async function pipeBodyStream(
     () => {
       if (terminal) return;
       terminal = 'eof';
-      target[demand]?.();
+      parked[demand]?.();
       // The client can already be destroying a dumped response when EOF wins.
       if (target.destroyed && target instanceof IncomingMessageFromFetch && target._dumped)
         push(null);
@@ -222,11 +212,11 @@ async function pipeBodyStream(
     () => {
       // A paused upload sees a peer reset on its next read or reply. Other
       // transport failures reach the pump through the rejected read.
-      if (!hooks.request?.signal.aborted) target[demand]?.();
+      if (!hooks.request?.signal.aborted) parked[demand]?.();
     },
   );
   try {
-    while (!terminal && (!target.destroyed || detached())) {
+    while (left > 0 && !terminal && (!target.destroyed || detached())) {
       // After reset a read can still deliver queued bytes or EOF. Never
       // await new network input from a peer that has already left.
       const read = reader.read();
@@ -237,17 +227,22 @@ async function pipeBodyStream(
         onClose();
         throw responseAbortedError();
       }
+      if (hooks.arrived?.() === false) {
+        terminal = 'cancelled';
+        void reader.cancel().catch(() => {});
+        return;
+      }
       if (result.done) break;
       const { value } = result;
-      hooks.chunk?.();
+      left -= value?.byteLength ?? 0;
       if (target.destroyed || target._dumped || !value?.byteLength) continue;
       // A pending read can finish after destroy. Never start a second read
       // just to discover whether a full buffer is the last one.
-      if (!push(unpooledCopy(value)) && !terminal && !target.destroyed) {
+      if (!push(unpooledCopy(value)) && left > 0 && !terminal && !target.destroyed) {
         await new Promise<void>((resolve) => {
-          target[demand] = resolve;
+          parked[demand] = resolve;
         });
-        target[demand] = undefined;
+        parked[demand] = undefined;
       }
     }
     if (terminal === 'cancelled') return;
@@ -273,86 +268,54 @@ async function pipeBodyStream(
   }
 }
 
-export const abortResponse = Symbol('abortResponse');
-
-export class IncomingMessage extends Readable {
-  declare [abortResponse]?: (err: Error | null) => void;
-
-  method: string;
-  url: string;
-  complete = false;
-  /** Node: the connection was lost before the body completed. */
-  aborted = false;
-  // Installed lazily (writable data property) by defineLazyHeaders — no field
-  // initializer, which would clobber the accessor at construction.
-  declare headers: IncomingHeaders;
-  declare rawHeaders: string[];
-  httpVersion = '1.1';
-  socket: IncomingMessageSocket = makeSocket();
-  _consuming = false;
-  _dumped = false;
-  declare readonly _readableState: Readable['_readableState'] & {
-    readingMore: boolean;
-    resumeScheduled: boolean;
-  };
-  declare [demand]: (() => void) | undefined;
-
-  override _read(): void {
-    this._readableState.readingMore = false;
-    this._consuming = true;
-    this[demand]?.();
-  }
-
-  _destroy(err: Error | null, done: (error?: Error | null) => void): void {
-    destroyIncoming(this, err, null, done);
-    // pipeline's destroyer detaches the socket so its callback can still reply.
-    if (this.aborted && this.socket) this[abortResponse]?.(err);
-  }
-  constructor(request: Request | IncomingMessageInit) {
-    super({ objectMode: false });
-    // _http_incoming: suppress speculative read(0) until actual demand.
-    this._readableState.readingMore = true;
-    const init = isIncomingMessageInit(request)
-      ? request
-      : {
-          method: request.method,
-          url: request.url,
-          headers: request.headers,
-          body: request.body,
-        };
-    const u = new URL(init.url, 'http://localhost/');
-    this.method = init.method;
-    this.url = u.pathname + u.search;
-    if (init.socket) this.socket = init.socket;
-    // Node never delivers a bodied request with NEITHER content-length NOR
-    // transfer-encoding, but fetch Requests rebuilt across the preview bridge
-    // lose content-length (forbidden request header in browsers). Present the
-    // honest equivalent — chunked (length unknown, body present) — so
-    // typeis-style hasBody() checks (express.json) read the body.
-    let headers = new Headers(init.headers);
-    if (init.body && !headers.has('content-length') && !headers.has('transfer-encoding')) {
-      headers = new Headers(headers);
-      headers.set('transfer-encoding', 'chunked');
-    }
-    defineLazyHeaders(this, headers, u.host);
-    void pipeBodyStream(init.body ?? null, this, {
-      request: request instanceof Request ? request : undefined,
-      complete: () => {
-        this.complete = true;
-      },
-      // The client's connection is gone (`_http_server.js` `abortIncoming`): the
-      // error is Node's `'aborted'` and reaches only a listener.
-      failure: responseAbortedError,
-    });
-  }
+/** What an arriving body tells its connection. */
+export interface UploadConnection {
+  /** Bytes or the end came. `false`: the connection is gone. */
+  readonly arrived: () => boolean;
+  /** The end came. */
+  readonly complete: () => void;
 }
 
-/** _http_server.js resOnFinish and _http_incoming.js _dump. */
-export function dumpUnreadRequest(req: IncomingMessage): void {
-  if (req.destroyed || req._consuming || req._readableState.resumeScheduled || req._dumped) return;
-  req._dumped = true;
-  req.removeAllListeners('data');
-  req.resume();
+/** Fill a message with the request that arrived: Node's parser does it after construction. */
+export function receive(
+  msg: IncomingMessage,
+  request: Request | IncomingMessageInit,
+  upload?: UploadConnection,
+): void {
+  const u = new URL(request.url, 'http://localhost/');
+  msg.method = request.method;
+  msg.url = u.pathname + u.search;
+  msg.httpVersion = '1.1';
+  msg.httpVersionMajor = msg.httpVersionMinor = 1;
+  msg.upgrade = 'upgrade' in request && request.upgrade === true;
+  // Node never delivers a bodied request with NEITHER content-length NOR
+  // transfer-encoding, but fetch Requests rebuilt across the preview bridge
+  // lose content-length (forbidden request header in browsers). Present the
+  // honest equivalent — chunked (length unknown, body present) — so
+  // typeis-style hasBody() checks (express.json) read the body.
+  const headers = new Headers(request.headers);
+  if (request.body && !headers.has('content-length') && !headers.has('transfer-encoding'))
+    headers.set('transfer-encoding', 'chunked');
+  const raw = materializeRawHeaders(headers, u.host);
+  const connection = msg.socket as MessageSocket & Parked;
+  msg._addHeaderLines(raw, raw.length);
+  const length = headers.get('content-length');
+  void pipeBodyStream(request.body ?? null, msg, {
+    length: length === null ? undefined : Number(length),
+    request: request instanceof Request ? request : undefined,
+    // Node's `_read` resumes the connection.
+    reader: connection,
+    complete: () => {
+      msg.complete = true;
+      upload?.complete();
+    },
+    arrived: upload?.arrived,
+    // The client is gone: the connection's close ends the message (`abortIncoming`).
+    failure: () => {
+      connection.destroy();
+      return null;
+    },
+  });
 }
 
 /** What a client response shares with its `ClientRequest` (`client-request.ts`). */
@@ -422,7 +385,7 @@ export class IncomingMessageFromFetch extends Readable {
   /** The parser's: an upgrade's response is the transport's, never this one. */
   upgrade = false;
   /** Nulled when the body completes on a keep-alive request (Node frees the socket to its pool). */
-  socket: IncomingMessageSocket | ClientSocket | null;
+  socket: MessageSocket | ClientSocket | null;
   /** The `ClientRequest` this answers (`null` without a link). */
   req: object | null;
   /** Trailers are not exposed by fetch: none arrive, as for a response that sends none. */
@@ -440,7 +403,7 @@ export class IncomingMessageFromFetch extends Readable {
     this.statusCode = response.status;
     this.statusMessage = response.statusText;
     this.#link = link;
-    this.socket = link?.socket ?? makeSocket();
+    this.socket = link?.socket ?? new PortRegistrySocket();
     if (link) Object.assign(link.socket._readableState, { dataEmitted: true }); // Response head read.
     this.req = link?.req ?? null;
     defineLazyHeaders(this, link?.headers ?? response.headers);
@@ -449,7 +412,10 @@ export class IncomingMessageFromFetch extends Readable {
         this.complete = true;
         link?.complete();
       },
-      chunk: link ? () => link.activity() : undefined,
+      arrived: () => {
+        link?.activity();
+        return true;
+      },
       // The connection's end tears the response down (`socketOnEnd`); unlinked, it is ours.
       failure: link
         ? () => {
@@ -460,11 +426,11 @@ export class IncomingMessageFromFetch extends Readable {
     });
   }
 
-  get connection(): IncomingMessageSocket | ClientSocket | null {
+  get connection(): MessageSocket | ClientSocket | null {
     return this.socket;
   }
 
-  set connection(socket: IncomingMessageSocket | ClientSocket | null) {
+  set connection(socket: MessageSocket | ClientSocket | null) {
     this.socket = socket;
   }
 
@@ -491,13 +457,7 @@ export class IncomingMessageFromFetch extends Readable {
     if (this.socket === null) {
       throw new TypeError("Cannot read properties of null (reading 'setTimeout')");
     }
-    if (!('setTimeout' in this.socket)) {
-      throw new NotImplementedError(
-        'http.IncomingMessage.setTimeout',
-        'a response built without its ClientRequest has no socket timer',
-      );
-    }
-    this.socket.setTimeout(msecs);
+    this.socket.setTimeout(msecs as number);
     return this;
   }
 

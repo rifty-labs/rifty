@@ -138,26 +138,6 @@ describe('a guest’s open files at the owner', () => {
     expect((one.call('fs.fd', { id, op: 'stat' }) as { size: number }).size).toBe(4);
   });
 
-  it('under a nested guest: its end releases the file at the relay’s next open, the relay’s end at once', () => {
-    const store = seeded();
-    const top = owner(store);
-    const relay = top.guest();
-    const nested = owner(relay.fs);
-    const [one, two] = [nested.guest(), nested.guest()];
-    const f = one.fs.openFileSync('/a');
-    two.fs.openFileSync('/a');
-    store.rmSync('/a', {});
-    f.writeRangeSync(bytes('zz'), null);
-    expect(text(f.readRangeSync(0, 9))).toBe('AAAAzz');
-    one.end();
-    expect([nested.held, top.held]).toEqual([['/a'], ['/a', '/a']]);
-    store.writeFileSync('/b', bytes('b'));
-    two.fs.openFileSync('/b');
-    expect(top.held).toEqual(['/a', '/b']);
-    relay.end();
-    expect(top.held).toEqual([]);
-  });
-
   it('no-COI: end with the route of the top child', () => {
     setNoCoiChildTransport({ endpoint: 'https://h/rifty/c', workerUrl: 'https://h/w.js' });
     const route = openNoCoiChildRoute(false);

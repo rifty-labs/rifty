@@ -66,11 +66,7 @@ import { processStreams } from './process-streams.ts';
 import { installProcessWarnings } from './process-warnings.ts';
 import { enqueueTick, patchPromiseForNextTick } from './process.ts';
 import { captureProcessStdio } from './stdio-fd-source.ts';
-import timersModule, {
-  createTimerScope,
-  clearImmediate as runtimeClearImmediate,
-  setImmediate as runtimeSetImmediate,
-} from './timers.ts';
+import timersModule, { createTimerScope, clearImmediate, timersPromises } from './timers.ts';
 import utilModule, { childUtilModule } from './util.ts';
 
 export interface ExecScriptArgs {
@@ -296,7 +292,6 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     const lifecycleWake = (): void => wakeLifecycle();
     const submitted = new Set<() => void>();
     const retired = () => finished || a.io.signal.aborted;
-    const immediates = new Set<ReturnType<typeof runtimeSetImmediate>>();
     const ownedChildren = new Set<object>();
     let childProcess!: EventEmitter & {
       argv: string[];
@@ -343,34 +338,12 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       clearTimeout: localClearTimeout,
       setInterval: localSetInterval,
       clearInterval: localClearInterval,
+      setImmediate: localSetImmediate,
     } = timers;
-    const cleanupTimers = (): void => {
-      timers.retire();
-      for (const handle of immediates) runtimeClearImmediate(handle);
-      immediates.clear();
-    };
-    const localSetImmediate = (callback: Listener, ...args: unknown[]) => {
-      const handle = runtimeSetImmediate(() => {
-        immediates.delete(handle);
-        invokeGuest(() => callback(...args));
-      });
-      if (retired()) runtimeClearImmediate(handle);
-      else immediates.add(handle);
-      lifecycleWake();
-      return handle;
-    };
-    const localClearImmediate = (
-      handle: ReturnType<typeof runtimeSetImmediate> | undefined,
-    ): void => {
-      runtimeClearImmediate(handle);
-      if (handle !== undefined) immediates.delete(handle);
-      lifecycleWake();
-    };
     const onChildMessage = (message: unknown): void => inbox?.message(message);
     const holdsLoop = (): boolean =>
       !retired() &&
       (timers.refs > 0 ||
-        immediates.size > 0 ||
         ownedChildren.size > 0 ||
         a.stdinPipe.isActive() ||
         submitted.size > 0 ||
@@ -411,7 +384,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         if (submitted.size) completeSubmittedIo(childProcess);
         closeFdsOf(sameRealmCallbacks(childProcess) as object);
         stop();
-        cleanupTimers();
+        timers.retire();
         closeStreams();
         lifecycleWake();
       },
@@ -621,8 +594,11 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
           setInterval: localSetInterval,
           clearInterval: localClearInterval,
           setImmediate: localSetImmediate,
-          clearImmediate: localClearImmediate,
+          clearImmediate,
           queueMicrotask: hostQueueMicrotask,
+          get promises() {
+            return timersPromises;
+          },
         });
       const threads = groupHooks.workerThreads;
       if (threads !== undefined && loadBuiltin('worker_threads') === threads.module) {
@@ -680,7 +656,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       setInterval: { value: localSetInterval, configurable: true },
       clearInterval: { value: localClearInterval, configurable: true },
       setImmediate: { value: localSetImmediate, configurable: true },
-      clearImmediate: { value: localClearImmediate, configurable: true },
+      clearImmediate: { value: clearImmediate, configurable: true },
     });
     for (const [name, value] of Object.entries(childWeb ?? {}))
       Object.defineProperty(childGlobal, name, { value, writable: true, configurable: true });
@@ -735,7 +711,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         localSetInterval,
         localClearInterval,
         localSetImmediate,
-        localClearImmediate,
+        clearImmediate,
         childGlobal,
         childGlobal,
         childGlobal,

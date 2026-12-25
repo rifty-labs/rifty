@@ -37,9 +37,12 @@ check). Node's descriptor is the file it opened: temp files unlinked once opened
 
 ## Consequences
 
+- A file closes with its last holder: the fd, or a running child whose output it is. A program dead of a signal
+  (ADR-0651) has no fds; its children's output still goes to theirs.
 - As many store calls and exchanges per call as by path before; the isolate guest's `ino` check and its build patch go.
-- no-COI: a child's descendants share its route, so their files close when the top child ends, not at their own end. What a
-  command left open in the SDK's own realm stays open there, an unlinked file's bytes too, until the sandbox ends
+- no-COI: a child's descendants have routes of their own but call the owner as the top child (one caller context), so their
+  files close when it ends, not at their own end. What a command left open in the SDK's own realm stays open there, an
+  unlinked file's bytes too, until the sandbox ends
   (`runtime-js/no-coi-command-leftover-fds`): its fds are not told from those of `runtime.eval`.
 - A same-realm child's fd opened in a promise job has no known owner (`runtime-js/same-realm-child-async-throw-ownership`): it
   closes with the process that holds the realm.

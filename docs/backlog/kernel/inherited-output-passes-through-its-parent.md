@@ -22,6 +22,8 @@ file; the outer process sees the marker and kills the wrapper.
 
 `forwardWorkerStdio` copies the grandchild's output into the wrapper's own stdout, in the wrapper's
 realm. A SIGTERM waits up to 1 s for descendants to settle, which lets it through; a SIGKILL does not.
+Nor does any signal that ends a wrapper blocked in `execSync` (#1451, from reading, not run): that call
+does not return after the signal, as in Node, so the wrapper's loop does not turn again.
 
 The same line is lost if the wrapper, blocked while it was written, then calls `process.exit()` or
 throws before its loop has turned; Node shows it. A wrapper that is not blocked loses none: the child

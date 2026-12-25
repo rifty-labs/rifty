@@ -33,6 +33,10 @@ export function createInstallClaimFs(raw: FsSync): {
       throw new Error(`install-stamp claim root must be canonical; got: '${root}'`);
     return root;
   };
+  /** The claims of trees about to go, before their bytes: a tree half gone must not be trusted. */
+  const revokeIn = (path: string): void => {
+    for (const claim of [...guard.claimsIn(path)]) raw.rmSync(claim, { force: true });
+  };
   const fs: InstallClaimFs = {
     loadFixture(files) {
       guard.assertPaths(Object.keys(files));
@@ -79,8 +83,7 @@ export function createInstallClaimFs(raw: FsSync): {
     },
     rmSync(path, options) {
       const normalized = guardedPath(path);
-      const claim = guard.firstInSubtree(normalized);
-      if (claim) throw reservedInstallClaimError(claim);
+      if (options.recursive) revokeIn(normalized);
       raw.rmSync(normalized, options);
     },
     utimes(path, atime, mtime) {
@@ -110,8 +113,9 @@ export function createInstallClaimFs(raw: FsSync): {
       const from = guardedPath(source);
       const to = guardedPath(target);
       if (from !== to) {
-        const claim = guard.firstInTransfer(from, to) ?? guard.firstInSubtree(to);
-        if (claim) throw reservedInstallClaimError(claim);
+        revokeIn(from);
+        const forged = guard.firstInTransfer(from, to);
+        if (forged) throw reservedInstallClaimError(forged);
       }
       raw.renameSync(from, to);
     },

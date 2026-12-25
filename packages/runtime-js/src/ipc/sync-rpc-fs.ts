@@ -8,6 +8,7 @@
  * its file is the owner's, by handle ({@link SyncRpcFsSync.openFileSync}).
  */
 
+import { assertGuestAlive, atGuestDeath } from '@riftydev/kernel/internal';
 import type { FsSync, OpenFile, VfsDirent, VfsErrorCode } from '@riftydev/vfs';
 import { VfsError } from '@riftydev/vfs/internal';
 import { assertReadRange, assertWriteRange } from '@riftydev/vfs/internal';
@@ -18,12 +19,12 @@ import {
   type FsFdRequest,
   type FsOpenReply,
   type FsStatShape,
+  type ReadFileHeadSource,
   decodeReadFileHead,
   encodeFsPathRequest,
   encodeFsReadRangeRequest,
   encodeFsWriteChunkRequest,
   encodeFsWriteRangeRequest,
-  encodeReadFileHead,
 } from './fs-rpc-protocol.ts';
 
 /** The published in-Worker sync-call shim (`KernelSyncApi.call`). */
@@ -62,26 +63,6 @@ function restoreTransportVfsError(error: unknown): unknown {
   return new VfsError(transported.code as VfsErrorCode, transported.path, transported.message, {
     cause: error,
   });
-}
-
-/**
- * A VFS that answers one ADR-0365 head request with one upstream request. A
- * nested-Worker relay serving such a VFS forwards it instead of a whole-file
- * read. Continuations forward through `FsSync.readFileRangeSync` (ADR-0576).
- */
-export interface ReadFileHeadSource {
-  /** Exact `fs.readFileHead` reply bytes: f64LE total size + first chunk. */
-  readFileHeadReply(path: string): Uint8Array;
-}
-
-function isReadFileHeadSource(vfs: FsSync): vfs is FsSync & ReadFileHeadSource {
-  return typeof (vfs as Partial<ReadFileHeadSource>).readFileHeadReply === 'function';
-}
-
-/** `fs.readFileHead` reply for `vfs`: forwarded when it can, else one current full read. */
-export function readFileHeadReplyOf(vfs: FsSync, path: string): Uint8Array {
-  if (isReadFileHeadSource(vfs)) return vfs.readFileHeadReply(path);
-  return encodeReadFileHead(vfs.readFileBytesSync(path));
 }
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -355,5 +336,7 @@ export class SyncRpcFsSync implements FsSync, ReadFileHeadSource {
 export function installRemoteSyncFs(call: SyncCall, callBinary: SyncBinaryCall): SyncRpcFsSync {
   const vfs = new SyncRpcFsSync(call, callBinary);
   setSyncMirror(vfs);
+  // The program's view alone: `vfs` still takes its children's output into an open file.
+  atGuestDeath(() => setSyncMirror(new Proxy({} as FsSync, { get: () => assertGuestAlive })));
   return vfs;
 }

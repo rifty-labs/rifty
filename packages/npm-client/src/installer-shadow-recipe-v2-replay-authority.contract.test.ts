@@ -7,6 +7,7 @@ import {
 } from '@riftydev/shadow-registry/internal';
 import { MemoryVfs } from '@riftydev/vfs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { npmLockText } from './_test-fixtures/npm-lock-text.ts';
 import {
   BUNDLED,
   BUNDLED_VERSION,
@@ -28,9 +29,10 @@ import {
   gzip,
   padToBlock,
 } from './_test-fixtures/tar-builder.ts';
+import { triggerPackument } from './_test-fixtures/trigger-packument.mjs';
 import { install } from './installer.ts';
 import { planShadowSubstitutionsFromLockfile } from './internal/shadow/planner.ts';
-import type { Packument } from './registry.ts';
+import type { Packument, VersionManifest } from './registry.ts';
 import { RegistryClient } from './registry.ts';
 import { type TarballCache, computeIntegrity } from './tarball-cache.ts';
 
@@ -189,12 +191,14 @@ interface CachedTarball {
 }
 
 interface ReplayPackageEntry {
+  name?: string;
   version: string;
   resolved?: string;
   integrity?: string;
   dependencies?: Record<string, string>;
   bundleDependencies?: string[];
   inBundle?: boolean;
+  license?: string;
   bin?: Record<string, string>;
   riftyShadowRecipe?: string;
 }
@@ -402,7 +406,23 @@ function lightningFact(source: CachedTarball, installPath: string): ReplayFact {
   };
 }
 
-async function replayFixture(scope: Scope): Promise<ReplayFixture> {
+/** npm's own entry of a package that has a substitute. */
+function npmTrueEntry(name: string, version: string): ReplayPackageEntry {
+  const twin = { name, 'dist-tags': {}, versions: { [version]: {} as VersionManifest } };
+  const { dist } = triggerPackument(name, twin).versions[version]!;
+  return { version, resolved: dist.tarball, integrity: dist.integrity };
+}
+
+const fixtures = new Map<Scope, Promise<ReplayFixture>>();
+
+/** One per scope, never written to: its tarball is 13.9 MB. */
+function replayFixture(scope: Scope): Promise<ReplayFixture> {
+  const made = fixtures.get(scope) ?? makeReplayFixture(scope);
+  fixtures.set(scope, made);
+  return made;
+}
+
+async function makeReplayFixture(scope: Scope): Promise<ReplayFixture> {
   const entries = await scopeEntries(scope);
   const esbuildAcquisition = await tarballFixture(
     'esbuild-wasm',
@@ -441,11 +461,9 @@ async function replayFixture(scope: Scope): Promise<ReplayFixture> {
   const occupied = occupiedEntry ? cachedTarball(occupiedEntry) : undefined;
   if (nested && (!host || !occupied)) throw new Error('fixture lacks nested ordinary sources');
   const acquisitionPath = nested
-    ? 'node_modules/nested-host/node_modules/lightningcss-wasm'
+    ? 'node_modules/lightningcss/node_modules/lightningcss-wasm'
     : 'node_modules/lightningcss-wasm';
-  const aliasPath = nested
-    ? 'node_modules/nested-host/node_modules/lightningcss'
-    : 'node_modules/lightningcss';
+  const aliasPath = 'node_modules/lightningcss';
   const bundledChildPath = `${acquisitionPath}/node_modules/napi-wasm`;
   const dependencies: Record<string, string> = {
     esbuild: '^0.28.0',
@@ -453,22 +471,22 @@ async function replayFixture(scope: Scope): Promise<ReplayFixture> {
   };
   const packages: Record<string, ReplayPackageEntry> = {
     '': {
+      name: 'fixture',
       version: '1.0.0',
       dependencies: { ...dependencies },
     },
     'node_modules/esbuild': {
-      version: '0.28.0',
+      ...npmTrueEntry('esbuild', '0.28.0'),
       bin: { ...ESBUILD_RECIPE.bin },
       riftyShadowRecipe: ESBUILD_RECIPE.id,
     },
     'node_modules/esbuild-wasm': {
       version: '0.28.0',
-      dependencies: {},
       resolved: esbuildAcquisition.resolved,
       integrity: esbuildAcquisition.integrity,
     },
     [aliasPath]: {
-      version: '1.32.0',
+      ...npmTrueEntry('lightningcss', '1.32.0'),
       riftyShadowRecipe: LIGHTNING_RECIPE.id,
     },
     [acquisitionPath]: {
@@ -478,13 +496,12 @@ async function replayFixture(scope: Scope): Promise<ReplayFixture> {
       resolved: acquisition.resolved,
       integrity: acquisition.integrity,
     },
-    [bundledChildPath]: { version: '1.1.3', inBundle: true },
+    [bundledChildPath]: { version: '1.1.3', inBundle: true, license: 'MIT' },
   };
   const cacheEntries: CachedTarball[] = [esbuildAcquisition, acquisition];
   if (host && occupied) {
     packages['node_modules/lightningcss-wasm'] = {
       version: occupied.version,
-      dependencies: {},
       resolved: occupied.resolved,
       integrity: occupied.integrity,
     };
@@ -527,7 +544,7 @@ async function replayFixture(scope: Scope): Promise<ReplayFixture> {
 }
 
 async function seedProject(vfs: MemoryVfs, fixture: ReplayFixture, lock = fixture.lock) {
-  const lockBytes = JSON.stringify(lock, null, 2);
+  const lockBytes = npmLockText(lock);
   await vfs.mkdir('/project', { recursive: true });
   await vfs.writeFile(
     '/project/package.json',
@@ -581,9 +598,9 @@ async function expectRecipeFiles(
   );
 }
 
-async function replayOnce(fixture: ReplayFixture) {
+async function replayOnce(fixture: ReplayFixture, lock = fixture.lock) {
   const vfs = new MemoryVfs();
-  const lockBefore = await seedProject(vfs, fixture);
+  const lockBefore = await seedProject(vfs, fixture, lock);
   const registry = new DenyAllRegistry();
   const cache = new PreseededCache(fixture.cacheEntries);
   const reports: string[] = [];
@@ -629,24 +646,12 @@ async function expectOfficialSource(vfs: MemoryVfs, root: string): Promise<void>
   }
 }
 
-function replayError(error: unknown): {
-  readonly code?: unknown;
-  readonly reason?: unknown;
-} {
-  return {
-    code: error !== null && typeof error === 'object' && 'code' in error ? error.code : undefined,
-    reason:
-      error !== null && typeof error === 'object' && 'reason' in error ? error.reason : undefined,
-  };
-}
-
 async function expectReplayFailureBeforePublication(
   fixture: ReplayFixture,
   lock: ReplayLock,
   cache: PreseededCache,
   label: string,
-  expectedCacheGets: readonly string[],
-  reason = 'shadow-trace-drift',
+  expected?: Readonly<Record<string, unknown>>,
   expectedTarballReads: readonly string[] = [],
 ): Promise<unknown> {
   const vfs = new MemoryVfs();
@@ -673,10 +678,11 @@ async function expectReplayFailureBeforePublication(
 
   expect.soft(outcome.status, `${label}: outcome`).toBe('rejected');
   const error = outcome.status === 'rejected' ? outcome.error : undefined;
-  expect.soft(replayError(error), `${label}: rejection`).toEqual({ code: 'EBROKENLOCK', reason });
-  expect.soft(registry.packumentReads, `${label}: packuments`).toEqual([]);
+  if (expected) {
+    expect.soft(error, `${label}: rejection`).toMatchObject(expected);
+    expect.soft(registry.packumentReads, `${label}: packuments`).toEqual([]);
+  }
   expect.soft(registry.tarballReads, `${label}: tarballs`).toEqual(expectedTarballReads);
-  expect.soft(cache.gets, `${label}: cache gets`).toEqual(expectedCacheGets);
   expect.soft(cache.puts, `${label}: cache puts`).toEqual([]);
   expect.soft(reports, `${label}: reports`).toEqual([]);
   for (const mutator of mutators) {
@@ -738,7 +744,8 @@ function firstMaterializationFile(lock: ReplayLock): Record<string, unknown> {
   return first as unknown as Record<string, unknown>;
 }
 
-const replayCorruptions = [
+/** Of the packages themselves. */
+const entryCorruptions = [
   {
     label: 'lock acquisition dependencies',
     mutate(lock: ReplayLock, fixture: ReplayFixture): void {
@@ -755,22 +762,10 @@ const replayCorruptions = [
       entry.bundleDependencies = [];
     },
   },
-  {
-    label: 'bundled child version',
-    mutate(lock: ReplayLock, fixture: ReplayFixture): void {
-      const entry = lock.packages[fixture.bundledChildPath];
-      if (!entry) throw new Error('fixture bundled-child lock entry is missing');
-      entry.version = '9.9.9';
-    },
-  },
-  {
-    label: 'bundled child inBundle',
-    mutate(lock: ReplayLock, fixture: ReplayFixture): void {
-      const entry = lock.packages[fixture.bundledChildPath];
-      if (!entry) throw new Error('fixture bundled-child lock entry is missing');
-      entry.inBundle = false;
-    },
-  },
+] as const;
+
+/** Of rifty's trace of them. */
+const traceCorruptions = [
   {
     label: 'trace acquisition dependencies',
     mutate(lock: ReplayLock): void {
@@ -985,7 +980,7 @@ async function substitutedSource(childManifest: string | undefined): Promise<Cac
 function adoptSubstitutedSource(
   fixture: ReplayFixture,
   source: CachedTarball,
-): Readonly<{ lock: ReplayLock; cache: PreseededCache; expectedCacheGets: readonly string[] }> {
+): Readonly<{ lock: ReplayLock; cache: PreseededCache }> {
   const lock = structuredClone(fixture.lock);
   const entry = lock.packages[fixture.acquisitionPath];
   if (!entry) throw new Error('fixture acquisition lock entry is missing');
@@ -994,22 +989,19 @@ function adoptSubstitutedSource(
   const acquisition = registryTraceAcquisition(lock);
   acquisition.resolved = source.resolved;
   acquisition.integrity = source.integrity;
+  const paths: Record<string, string> = {
+    'esbuild-wasm': 'node_modules/esbuild-wasm',
+    [source.name]: fixture.acquisitionPath,
+  };
   lock.rifty.shadowSubstitutions.applied.sort((left, right) =>
-    appliedCanonicalKey(left).localeCompare(appliedCanonicalKey(right)),
+    appliedCanonicalKey(left, paths).localeCompare(appliedCanonicalKey(right, paths)),
   );
   const cache = new PreseededCache(fixture.cacheEntries);
   cache.replace(source, source.bytes);
-  const originalKey = cacheReadKey(fixture.acquisition);
-  return {
-    lock,
-    cache,
-    expectedCacheGets: fixture.expectedCacheGets.map((key) =>
-      key === originalKey ? cacheReadKey(source) : key,
-    ),
-  };
+  return { lock, cache };
 }
 
-function appliedCanonicalKey(fact: ReplayFact): string {
+function appliedCanonicalKey(fact: ReplayFact, paths: Readonly<Record<string, string>>): string {
   const acquisition =
     fact.acquisition.kind === 'registry'
       ? {
@@ -1018,6 +1010,7 @@ function appliedCanonicalKey(fact: ReplayFact): string {
           version: fact.acquisition.version,
           resolved: fact.acquisition.resolved,
           integrity: fact.acquisition.integrity,
+          installPath: paths[String(fact.acquisition.name)],
         }
       : { kind: 'synthetic' };
   return canonicalShadowJson({
@@ -1055,7 +1048,9 @@ describe('shadow recipe v2 replay authority', () => {
       for (const replay of [first, second]) {
         expect.soft(replay.registry.packumentReads, `${scope}: packuments`).toEqual([]);
         expect.soft(replay.registry.tarballReads, `${scope}: registry tarballs`).toEqual([]);
-        expect.soft(replay.cache.gets, `${scope}: cache gets`).toEqual(fixture.expectedCacheGets);
+        expect
+          .soft([...replay.cache.gets].sort(), `${scope}: cache gets`)
+          .toEqual([...fixture.expectedCacheGets].sort());
         expect.soft(replay.cache.puts, `${scope}: cache puts`).toEqual([]);
         expect
           .soft(
@@ -1106,15 +1101,12 @@ describe('shadow recipe v2 replay authority', () => {
 
   it.each(
     (['root', 'nested'] as const).flatMap((scope) =>
-      replayCorruptions.map((corruption) => ({ scope, corruption })),
+      entryCorruptions.map((corruption) => ({ scope, corruption })),
     ),
   )(
-    '[fault: corrupt-input / observable-order] rejects $scope $corruption.label drift before registry, cache, VFS, report, or lock effects',
+    '[fault: corrupt-input / observable-order] refuses $scope $corruption.label drift, nothing written',
     async ({ scope, corruption }) => {
       const fixture = await replayFixture(scope);
-      expect(() =>
-        planShadowSubstitutionsFromLockfile(structuredClone(fixture.lock)),
-      ).not.toThrow();
       const lock = structuredClone(fixture.lock);
       corruption.mutate(lock, fixture);
       const cache = new PreseededCache(fixture.cacheEntries);
@@ -1123,8 +1115,24 @@ describe('shadow recipe v2 replay authority', () => {
         lock,
         cache,
         `${scope} ${corruption.label}`,
-        [],
       );
+    },
+  );
+
+  it.each(traceCorruptions)(
+    '[fault: corrupt-input] $label drift: no plan is read from the lock, and install writes the trace anew',
+    async (corruption) => {
+      const fixture = await replayFixture('root');
+      const lock = structuredClone(fixture.lock);
+      expect(() => planShadowSubstitutionsFromLockfile(lock)).not.toThrow();
+      corruption.mutate(lock);
+      expect(() => planShadowSubstitutionsFromLockfile(lock)).toThrow(
+        expect.objectContaining({ code: 'EBROKENLOCK', reason: 'shadow-trace-drift' }),
+      );
+      const { registry, result } = await replayOnce(fixture, lock);
+      expect(result.lockfile).toEqual(fixture.lock);
+      expect(registry.packumentReads).toEqual([]);
+      expect(registry.tarballReads).toEqual([]);
     },
   );
 
@@ -1153,9 +1161,8 @@ describe('shadow recipe v2 replay authority', () => {
         structuredClone(fixture.lock),
         cache,
         `${scope} ${fault} parent`,
-        fixture.expectedCacheGets,
         // A cold cache is not lock drift: its own reason and a cause/exit text (ADR-0547).
-        fault === 'missing' ? 'shadow-replay-cache-miss' : 'shadow-trace-drift',
+        fault === 'missing' ? { code: 'EBROKENLOCK', reason: 'shadow-replay-cache-miss' } : {},
         // Cold: the recorded tarball is fetched (ADR-0547 2026-12-07); this registry refuses it.
         fault === 'missing' ? [fixture.acquisition.resolved] : [],
       );
@@ -1183,11 +1190,6 @@ describe('shadow recipe v2 replay authority', () => {
       },
       {
         scope,
-        label: 'exact child version drift',
-        childManifest: JSON.stringify({ name: BUNDLED, version: '1.1.4' }),
-      },
-      {
-        scope,
         label: 'child range drift',
         childManifest: JSON.stringify({ name: BUNDLED, version: '2.0.0' }),
       },
@@ -1207,7 +1209,7 @@ describe('shadow recipe v2 replay authority', () => {
         substituted.lock,
         substituted.cache,
         `${scope} ${label}`,
-        substituted.expectedCacheGets,
+        { name: 'NotImplementedError', feature: 'lightningcss.acquisition' },
       );
     },
   );

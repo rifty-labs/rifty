@@ -42,12 +42,29 @@ export const linkEntry = (target: string): IndexEntry => ({
   metadata: createStatMetadata(),
 });
 
-/** Put the indexed `path` (normalized) in its parent's child set; its dirent cache is dropped. */
+/** Put the newly indexed `path` (normalized) in its parent's child set, once; its dirent cache is dropped. */
 export function linkChild(index: ReadonlyMap<string, IndexEntry>, path: string): void {
   const parent = index.get(dirnameNormalized(path));
   if (path === '/' || parent?.kind !== 'dir') return;
   parent.children?.add(basenameNormalized(path));
   parent.sortedDirents = null;
+  if (index.get(path)?.kind === 'dir') parent.subdirs = (parent.subdirs ?? 0) + 1;
+}
+
+/** Take the still indexed `path` (normalized) out of its parent's child set, as `linkChild` put it. */
+export function unlinkChild(index: ReadonlyMap<string, IndexEntry>, path: string): void {
+  const parent = index.get(dirnameNormalized(path));
+  if (path === '/' || parent?.kind !== 'dir') return;
+  uncountChild(index, path);
+  parent.children?.delete(basenameNormalized(path));
+  parent.sortedDirents = null;
+}
+
+/** The still indexed `path` (normalized) leaves the index; its parent may list the name on. */
+export function uncountChild(index: ReadonlyMap<string, IndexEntry>, path: string): void {
+  const parent = index.get(dirnameNormalized(path));
+  if (index.get(path)?.kind === 'dir' && parent?.children?.has(basenameNormalized(path)))
+    parent.subdirs = (parent.subdirs ?? 0) - 1;
 }
 
 /** The index entry a stored replica image is. */

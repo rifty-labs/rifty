@@ -442,8 +442,8 @@ require('fs').writeFileSync('rel/out.txt', require('path').relative(__dirname, _
     pinned: {
       owner: 'backlog/runtime-js/module-compile-error-node-syntax-error',
       stderr: [
-        `ModuleLoadError: Failed to compile CJS module /workspace/a.js: Unexpected token ';' {\n  code: 'SYNTAX_ERROR',\n  specifier: '/workspace/a.js',\n  importer: '/workspace/a.js',\n  requireStack: undefined\n}\n\nNode.js ${process.version}\n`,
-        `ModuleLoadError: Failed to compile CJS module /workspace/dep.js: Unexpected token ')'\n    at Object.<anonymous> (/workspace/b.js:1:1) {\n  code: 'SYNTAX_ERROR',\n  specifier: '/workspace/dep.js',\n  importer: '/workspace/dep.js',\n  requireStack: undefined\n}\n\nNode.js ${process.version}\n`,
+        `ModuleLoadError: Failed to compile CJS module /workspace/a.js: Unexpected token ';' {\n  code: 'SYNTAX_ERROR',\n  specifier: '/workspace/a.js',\n  importer: '/workspace/a.js'\n}\n\nNode.js ${process.version}\n`,
+        `ModuleLoadError: Failed to compile CJS module /workspace/dep.js: Unexpected token ')'\n    at Object.<anonymous> (/workspace/b.js:1:1) {\n  code: 'SYNTAX_ERROR',\n  specifier: '/workspace/dep.js',\n  importer: '/workspace/dep.js'\n}\n\nNode.js ${process.version}\n`,
       ],
     },
   },
@@ -458,7 +458,7 @@ require('fs').writeFileSync('rel/out.txt', require('path').relative(__dirname, _
     pinned: {
       owner: 'backlog/runtime-js/module-compile-error-node-syntax-error',
       stderr: [
-        `ModuleLoadError: Failed to compile CJS module /workspace/brace.js: Unexpected identifier 'console' {\n  code: 'SYNTAX_ERROR',\n  specifier: '/workspace/brace.js',\n  importer: '/workspace/brace.js',\n  requireStack: undefined\n}\n\nNode.js ${process.version}\n`,
+        `ModuleLoadError: Failed to compile CJS module /workspace/brace.js: Unexpected identifier 'console' {\n  code: 'SYNTAX_ERROR',\n  specifier: '/workspace/brace.js',\n  importer: '/workspace/brace.js'\n}\n\nNode.js ${process.version}\n`,
       ],
     },
   },
