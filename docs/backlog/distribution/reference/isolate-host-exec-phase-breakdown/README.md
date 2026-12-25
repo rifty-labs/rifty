@@ -147,6 +147,15 @@ Product code untouched; nothing of it is patched on disk.
   guest's own time, never a guest mark against a host clock.
 - **Cost:** e2e light − plain +1 … +11 % (median of different calls: pdf +43 ms, p10 407 vs 395), full +2 … +5 %;
   isolate CPU ≈ wall in runFile (pdf 322 / 322, xlsx 799 / 809): no waiting inside.
+- **Fixed 2026-12-24** (found by a macOS arm64 run of #993's head, the manager's input): since `a7ad19757` a worker's
+  first call per limit ≥ 128 makes a probe isolate (`youngRoom`) under that call, and `analyze.mjs` took the call's
+  first `iso` / `dispose` — the probe's — so the call was dropped (`events out of order`); now the last (the probe's
+  time falls in `w.parse`). And a retiring worker could exit before the exit frame's write callback (no `w:exit`, the
+  call dropped): that frame is now timed at dispatch, once. Tables touched: no warm row — §Results is `a68b13edd`,
+  before the probe isolate; in the later pairs every row runs at one limit (the template default, ≈ 503 MiB, README
+  §Sandbox template), so the probe isolate came with a worker's first call, always its cold call (the bundle's code cache
+  produced), counted apart; warm calls retire no worker here. The macOS run's ~100 ms «request / pipe» spans at
+  `light` (plain empty 69 ms, light 169): not on this machine (plain 118, light 119, §Results); not attributed.
 
 ## Candidates (upper bound = the phase removed entirely, light medians above)
 
@@ -294,6 +303,93 @@ Main's own `require` fell since `e8016fffe` (above; another hold): 263 / 690 / 2
 `pair.mjs`'s template-build line, 8 processes: 620 → 3 570 ms. `pack-cost.mjs` on head: the analysis 2 624 ms
 (2 273–2 888, n 3); the pack 87 709 612 → 88 126 546 B (+416 934, +0.5 %: es-abstract 237 KB, exceljs 34, pdf-lib 19,
 docx 2.8, pptxgenjs 1.3).
+
+## Own cost per exec (`t3/isolate-guest-own-cost-per-exec`, 2026-12-24)
+
+rifty's own per-`exec` code only (the user's hold above). Candidates ordered by `exec-vm.mjs` (header: a Node `vm`
+context with the worker's top-level-only code cache, profiled with `--cpu-prof`; isolated-vm's profiler slows a run
+~10× at ~30 samples) — an ordering, never a number of record. Steps, each its own commit:
+
+1. `readUtf16` (paths and link targets of the pack and the state) reads the bytes of its `DataView` through one
+   `Uint8Array` view into one `Uint16Array` scratch and `String.fromCharCode` over views of it, after the view's own
+   bounds checks at both ends (main's #1425, merged in: a prototype-less array filled by `getUint16` per unit): the
+   template-index row of `restoreLayered`. Cold `templateIndex` in Node, processes interleaved, n 15, unlocked: paired
+   −3.4 ms against main's (p25…p75 −5.5…−2.0).
+2. `cjs-module-lexer`'s wasm decoded at load by runtime-js `decodeBase64` (an esbuild patch of its `lexer.mjs`, one exact
+   match or the build fails), not by the shim's JS `atob` through `Uint8Array.from`: the bundle's top-level run.
+3. `normalizePath`'s already-normal check without splitting the path; the memory VFS's walk over segments without an
+   array: `require`'s `resolve`.
+4. **Tried, removed.** The guest's UTF-8 decode reading an ASCII run of 64+ bytes in place (`String.fromCharCode` over a
+   `Uint8Array` view of the input) instead of unit by unit, for `require`'s `read`. The manager's bar (2026-12-24): kept
+   only if, in the isolate, `read` of both `require pdf-lib` and `require exceljs` drops ≥ 3 ms beyond the cycle spread and
+   `mixed text (main)` stays within it of main. Three forms:
+   - every run scanned: against main (pair below, n 30), `mixed text` entry +2.0 [−3.0–21] ms, +1…1.5 in the quiet
+     cycles; one cold call in a fresh process, 423 KB: 8.0 → 10.3 ms (scanning short runs costs more than copying them
+     before V8 optimizes the loop);
+   - scanned only if the first KiB is under 1 in 16 non-ASCII: runs of 45 ASCII + `я` still scanned (review); harness only;
+   - scanned only if half the first KiB lies in runs of 64+ (`b726aac84`), against the same head with main's decoder
+     (`pair.mjs`, light, 6 × 5, n 30, load 2.5–10.9): `read` pdf-lib −2.0 [−6.0–3.0] ms, exceljs −5.0 [−10–16]; `mixed
+     text` entry 0.0 [−1.0–15], e2e +0.6 [−2.3–75]. A lead unlike its body (an ASCII licence over Cyrillic strings)
+     decoded at the first form's cost (~+23 %).
+
+   Under the bar: removed, the decoder is main's. Its rows (both sides of the choice, flush shapes behind an ASCII lead)
+   pin Node's answers and hold on main's decoder: kept. The rest of `read`'s drop against main is the other steps'.
+5. `templateIndex`'s path list and children lists are prototype-less plain arrays, not `NullArray`s (whose element
+   stores V8 13.6 runs several times slower, #1425): the template-index row again. `exec-vm.mjs`, empty file, three
+   interleaved pairs, n 11 each: `restoreLayered` 21.2 → 18.6 ms.
+
+**Paired** (`pair.mjs --level light --rounds 5 --cycles 6 --max-load 20`: main `7d772e099` vs the head (step 4 removed),
+2026-12-24, linux-x64 WSL2, Node v24.16.0, n 30 warm per row and build, load1 1.3–2.3 at block starts, 10.5 / 8.2 in the
+last cycle (its blocks hold the max column); `pair-deltas.mjs`: per cycle B − A of the two back-to-back blocks, median
+[min–max] over 6 cycles, ms. Each step owns a phase: 2 the top-level, 1 + 5 the template index, 3 `resolve` (its walk also
+serves `read`); `mixed text (main)` (423 KB of Cyrillic with short ASCII runs) watched step 4):
+
+| row | e2e | top-level | template index | `require` | resolve | read |
+|---|---:|---:|---:|---:|---:|---:|
+| empty | −6.9 [−32–99] | −1.4 [−2.4–17] | −5.0 [−7.0–6.0] | — | — | — |
+| mixed text (main) | −4.8 [−9.8–224] | −1.9 [−2.1–25] | −5.0 [−6.0–8.0] | — (entry 0.0 [−1.0–23]) | — | — |
+| require pdf-lib | −32 [−39–133] | −1.5 [−2.0–20] | −4.0 [−5.0–5.0] | −24 [−30–58] | −15 [−21–10] | −8.5 [−10–9.0] |
+| require exceljs | −68 [−139–304] | −1.6 [−4.2–22] | −4.0 [−6.0–8.0] | −63 [−117–183] | −39 [−57–15] | −15 [−35–35] |
+| require docx | −9.2 [−32–116] | −1.8 [−4.5–24] | −4.5 [−7.0–7.0] | −1.5 [−8.0–28] | 0.0 [−1.0–1.0] | −0.5 [−3.0–11] |
+| require pptxgenjs | −14 [−43–146] | −1.4 [−6.1–16] | −5.0 [−7.0–6.0] | −7.5 [−18–38] | −7.5 [−11–4.0] | −0.5 [−2.0–19] |
+| pdf (pdf-lib) | −31 [−78–191] | −1.9 [−5.2–14] | −5.0 [−8.0–5.0] | −24 [−45–57] | −14 [−18–−6.0] | −5.0 [−13–18] |
+| xlsx (exceljs) | −65 [−74–451] | −1.6 [−3.2–18] | −5.0 [−5.0–9.0] | −65 [−108–255] | −46 [−65–21] | −9.5 [−16–39] |
+| docx (docx) | −71 [−112–90]\* | −2.2 [−5.3–16] | −4.0 [−6.0–5.0] | −0.8 [−3.0–34] | −0.5 [−1.0–0.0] | −0.5 [−2.0–10] |
+| pptx (pptxgenjs) | −16 [−41–209] | −2.2 [−4.1–26] | −5.0 [−6.5–14] | −5.0 [−13–42] | −4.0 [−6.0–6.5] | 0.0 [−1.5–14] |
+
+setUp and entry 0 everywhere (±0.5). \* The worker's `settle()` wait (~100 ms in `wire.in` after an xlsx / docx / pdf run, then a
+retire: `distribution/isolate-host-worker-retires-after-each-template-run` 2026-12-24) fell on 17 of 29 main and 8 of 20 head
+docx calls, 1 / 10 xlsx: with `wire.in` taken out, docx −10.7 [−14–137], xlsx −69 [−151–443]. n below 30 there and in pptx: calls
+on a worker spawned after such a retire, counted cold. `registerTemplate` 3 744 → 3 754 ms (medians of 6 processes: equal).
+
+**Memory** (`mem.mjs`, same builds, one hold, order main, head, head, main; equal in both passes of each): the guest's
+`heapUsed` after set-up `runCode` 12.13 → 10.09–10.10 MB, `exec` 12.18 → 10.10 MB, `exec` over the template 19.53–19.54 →
+16.05–16.06 MB. Floors at 1 MiB steps (10 of 10 runs) `runCode` 11 / `exec` 14 MiB on both (13 / 13 on main `8a317e5c0`
+earlier the same day: main's or the edge's, not this change; the README's «about 13» is watched by `measure-edges.mjs`); the
+least `memoryLimitMb` over the template (bisection, 5 of 5 at the result) empty 98 / pdf 104 / xlsx 110 on both.
+
+**Measured, not built** (the manager, 2026-12-24: measure and name). By `exec-vm.mjs`'s profile (an indication, the
+`vm` path): `setUp`'s stream core (`createStreamCore`, Node's own stream sources wired per run, ADR-0575) about 4 ms of
+its ~8; `installPerformance` at the entry about 2 ms; `importNodeMain` of an empty main about 4 ms. Moving the stream
+core or `perf_hooks` to first use changes when Node's own modules evaluate in the guest (their errors, `require.cache`
+order) — not taken.
+
+**Held, isolated-vm layer: the bundle's code cache is taken before the bundle runs.** `child/main.ts` compiles
+`guest.js` with `produceCachedData` (the only cache isolated-vm 7.0.2 produces: a compile option, no
+`createCachedData` on a script that ran), so the cache holds the eagerly compiled top level only and every `exec`
+lazily compiles each function its run calls — the bundle's init, `setUp`, the loader. `exec-vm.mjs` vs
+`exec-vm.mjs --post-run-cache` (the cache taken from a script after its first run, V8's `createCachedData`; head
+`41ee6ff53`, n 11, unlocked, load ~1 — an indication): top-level 29 → 12 ms, empty `runFile` 22 → 9, `require('pdf-lib')`
+85 → 59. A post-run cache needs from the layer: a code cache produced from a script after it ran in an isolate
+(V8 `ScriptCompiler::CreateCodeCache` on the run script), handed to later compiles as today's `cachedData`. Not built
+(the user's hold); for the isotape thread.
+
+**Not taken**: the bundled TypeScript compiler (5.5 MB of `guest.js`; the manager's decision 2026-12-24: not in this
+PR) → `distribution/isolate-guest-bundle-typescript-per-isolate`. PR #764's lazy lexer init (the lexer's decode at
+first use reads the guest's `Buffer.from`). Tried and dropped: `readUtf16` over a `Uint8Array` argument (−5.6 ms
+cold against main's, −2 more than step 1) — it changes the decoder's signature main's own row calls; the UTF-8 decode's
+ASCII scan four bytes at a time — `decodeUtf8` is ~25 ms of `require('exceljs')` with the `fromCharCode` floor ~12
+(Node, warm); the scan's share, ~5 ms by estimate, is ~1 % of an `exec`, under the pair's noise: not built.
 
 ## Not verified
 

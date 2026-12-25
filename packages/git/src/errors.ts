@@ -6,6 +6,7 @@
  * browser page. Gaps throw a real {@link NotImplementedError} — never a stub.
  */
 import { NotImplementedError } from '@riftydev/io';
+import type { PushedRef } from './types.ts';
 
 /**
  * Typed git USER errors (normal git failures, NOT NotImplementedError ceilings).
@@ -56,6 +57,22 @@ export class MergeRefusedError extends Error {
   }
 }
 
+/** A commit by path met a directory where the file was: git takes one only as a repository. */
+export class NoCommitCheckedOutError extends Error {
+  constructor(readonly filepath: string) {
+    super(`'${filepath}' does not have a commit checked out`);
+    this.name = 'NoCommitCheckedOutError';
+  }
+}
+
+/** The branch HEAD is on has a file that gives no commit. */
+export class BrokenBranchError extends Error {
+  constructor(ref: string) {
+    super(`cannot lock ref 'HEAD': unable to resolve reference '${ref}': reference broken`);
+    this.name = 'BrokenBranchError';
+  }
+}
+
 /** `-f` would put a file where the caller stands, or drop one the index has there. */
 export class CallerDirectoryError extends Error {
   constructor(path: string) {
@@ -69,6 +86,25 @@ export class UnmergedIndexError extends Error {
   constructor(readonly files: readonly string[]) {
     super('you need to resolve your current index first');
     this.name = 'UnmergedIndexError';
+  }
+}
+
+/** Files to restore from the index that has them only as conflict stages. */
+export class UnmergedPathsError extends Error {
+  constructor(readonly paths: readonly string[]) {
+    super(`path '${paths[0]}' is unmerged`);
+    this.name = 'UnmergedPathsError';
+  }
+}
+
+/** Untracked content a restore with `keepUntracked` would delete to make room for `path`. */
+export class InTheWayError extends Error {
+  constructor(
+    readonly path: string,
+    readonly obstruction: string,
+  ) {
+    super(`restoring '${path}' would delete untracked '${obstruction}'`);
+    this.name = 'InTheWayError';
   }
 }
 
@@ -116,10 +152,33 @@ export class NotCommitError extends Error {
   }
 }
 
+/** `-u` or `--track` with a name nothing answers to. */
+export class MissingUpstreamError extends Error {
+  constructor(upstream: string) {
+    super(`the requested upstream branch '${upstream}' does not exist`);
+    this.name = 'MissingUpstreamError';
+  }
+}
+
+/** A push that broke off after the server had answered for some refs. */
+export class PushStopped extends Error {
+  constructor(
+    readonly refs: PushedRef[],
+    override readonly cause: unknown,
+  ) {
+    super(cause instanceof Error ? cause.message : String(cause));
+    this.name = 'PushStopped';
+  }
+}
+
 /** A push git does not begin: where to, or what, is not clear. */
 export class PushRefusal extends Error {
-  constructor(message: string) {
-    super(`fatal: ${message}`);
+  constructor(
+    message: string,
+    /** git ends before it asks the remote. */
+    readonly fatal = true,
+  ) {
+    super(message);
     this.name = 'PushRefusal';
   }
 }
@@ -129,6 +188,14 @@ export class BranchNameError extends Error {
   constructor(readonly branch: string) {
     super(`'${branch}' is not a valid branch name`);
     this.name = 'BranchNameError';
+  }
+}
+
+/** `git tag`: what git says instead of making the tag. */
+export class TagRefusal extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'TagRefusal';
   }
 }
 
@@ -183,7 +250,7 @@ export function isGitNotFound(error: unknown): boolean {
  * git shorthand for ssh → treated as `git.transport.ssh`.
  */
 export function assertSupportedTransport(url: string): void {
-  const scheme = transportScheme(url);
+  const scheme = transportScheme(escapedLogin(url));
   if (scheme === 'http' || scheme === 'https') return;
   if (scheme === 'ssh') {
     throw new NotImplementedError('git.transport.ssh', 'browser ceiling: no raw TCP/SSH');
@@ -204,13 +271,10 @@ export function assertSupportedTransport(url: string): void {
  */
 function transportScheme(url: string): string {
   if (!hasUrlScheme(url) && isScpLike(url)) return 'ssh';
-  try {
-    // `new URL` lowercases + keeps the trailing `:` on protocol → strip it.
-    return new URL(url).protocol.replace(/:$/, '').toLowerCase();
-  } catch {
-    // Unparseable + no `scheme://` + not scp-like → no known transport.
-    return 'unknown';
-  }
+  // No `scheme://` and not scp-like, or unparseable → no known transport. `URL` reads `http:/host` too.
+  if (!hasUrlScheme(url) || !URL.canParse(url)) return 'unknown';
+  // Not `protocol`, in small letters: to git `HTTP://` is another transport, and one it lacks.
+  return url.trim().replace(/:.*/s, '');
 }
 
 /** True when `url` carries a real `scheme://` (vs scp-like shorthand). */
@@ -239,7 +303,7 @@ export function assertCorsReachable(url: string, corsProxy: string): void {
   if (!loc?.origin) return; // Node — inert, real requests proceed.
   let target: URL;
   try {
-    target = new URL(url);
+    target = new URL(escapedLogin(url));
   } catch {
     return; // unparseable — let the transport guard / isomorphic-git surface it.
   }
@@ -251,13 +315,116 @@ export function assertCorsReachable(url: string, corsProxy: string): void {
   }
 }
 
+/** `git pull` that names no branch, where the current one follows none of that remote, or a `gone` one. */
+export class PullTargetError extends Error {
+  constructor(
+    branch: string,
+    remote: string | undefined,
+    remotes: { remote: string }[],
+    gone?: string,
+  ) {
+    const [only, more] = remotes;
+    super(
+      gone !== undefined
+        ? `Your configuration specifies to merge with the ref '${gone}'
+from the remote, but no such ref was fetched.
+`
+        : remote === undefined
+          ? `There is no tracking information for the current branch.
+Please specify which branch you want to merge with.
+See git-pull(1) for details.
+
+    git pull <remote> <branch>
+
+If you wish to set tracking information for this branch you can do so with:
+
+    git branch --set-upstream-to=${more ? '<remote>' : (only?.remote ?? '<remote>')}/<branch> ${branch}
+
+`
+          : `You asked to pull from the remote '${remote}', but did not specify
+a branch. Because this is not the default configured remote
+for your current branch, you must specify a branch on the command line.
+`,
+    );
+    this.name = 'PullTargetError';
+  }
+}
+
+/**
+ * `url` for isomorphic-git, which like a browser takes a bare `\` in the login for `/`, and would ask
+ * the host named before it for a path that holds the rest. A `%` that escapes nothing goes too: with
+ * one the login is sent encoded. A `?` or `#` ends the host to git as well: it finds none, or the one
+ * before it.
+ */
+export function escapedLogin(url: string): string {
+  if (/^\s*https?:\/{2,}[^/?#]*[?#][^/]*@/i.test(url)) {
+    throw new Error('a `?` or a `#` in the login of an address must be written `%3F` or `%23`');
+  }
+  return withEscapes(url);
+}
+
+function withEscapes(url: string): string {
+  const login = /^\s*https?:\/{2,}([^/?#]*[\\%][^/?#]*)@/i.exec(url)?.[1];
+  return login
+    ? url.replace(login, () => login.replace(/\\|%(?![\da-f]{2})/gi, encodeURIComponent))
+    : url;
+}
+
+/** The server asked for a login and refused the one it got. The address holds none. */
+export class AuthenticationFailedError extends Error {
+  constructor(address: string) {
+    super(`Authentication failed for '${address.replace(/\/?$/, '/')}'`);
+    this.name = 'AuthenticationFailedError';
+  }
+}
+
+/** `text` naming these addresses as git shows them: without the name and the password. */
+export function withoutLogins(text: string, addresses: readonly string[]): string {
+  // The same address as isomorphic-git gets it, and as `fetch` may write it.
+  const written = addresses
+    .flatMap((address) => [address, withEscapes(address)])
+    .flatMap((address) => [address, URL.parse(address)?.href ?? address]);
+  const logins = written.flatMap((address) => /:\/\/[^/]*@/.exec(address)?.[0] ?? []);
+  // The longest first: one may begin another.
+  logins.sort((a, b) => b.length - a.length);
+  return logins.reduce((shown, login) => shown.replaceAll(login, '://'), text);
+}
+
+/**
+ * {@link withoutLogins} for an error in place, and for all it holds: it stays the same object. A frozen
+ * one keeps its texts. Never throws: a property that does is left alone.
+ */
+function dropLogins(err: unknown, addresses: readonly string[]): void {
+  const seen = new Set<unknown>();
+  const clean = (holder: unknown): void => {
+    if (typeof holder !== 'object' || holder === null || seen.has(holder)) return;
+    seen.add(holder);
+    const isError = holder instanceof Error;
+    if (!isError && !Array.isArray(holder) && Object.getPrototypeOf(holder) !== Object.prototype)
+      return;
+    // A `DOMException` has its texts in the prototype.
+    const own = Object.getOwnPropertyNames(holder);
+    for (const key of isError ? new Set([...own, 'message', 'stack']) : own) {
+      try {
+        const value: unknown = Reflect.get(holder, key);
+        const shown = typeof value === 'string' ? withoutLogins(value, addresses) : value;
+        if (shown !== value) Reflect.defineProperty(holder, key, { value: shown });
+        clean(value);
+      } catch {}
+    }
+  };
+  clean(err);
+}
+
 /**
  * Map an isomorphic-git network error to a directed message, then RETHROW —
  * never swallow. Known case: pushing from a shallow clone (unsupported) gets an
- * enriched message; everything else rethrows the original instance unchanged so
- * the underlying cause (status code, connection error) is preserved.
+ * enriched message; everything else rethrows the original instance, so the
+ * underlying cause (status code, connection error) is preserved, but for the
+ * logins of `addresses`.
  */
-export function mapGitNetworkError(err: unknown): never {
+export function mapGitNetworkError(err: unknown, addresses: readonly string[] = []): never {
+  dropLogins(err, addresses);
   if (isShallowPushError(err)) {
     throw new Error(
       'git push from a shallow clone is not supported — re-clone without `depth` (a full clone) before pushing',
@@ -274,6 +441,8 @@ export function mapGitNetworkError(err: unknown): never {
  */
 function isShallowPushError(err: unknown): boolean {
   if (typeof err !== 'object' || err === null) return false;
+  // Its message holds the address, which may say it too.
+  if (err instanceof AuthenticationFailedError) return false;
   const { message } = err as { message?: unknown };
   return typeof message === 'string' && /shallow/i.test(message);
 }

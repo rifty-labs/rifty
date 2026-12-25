@@ -15,7 +15,7 @@ describe('mouse-demo optional command', () => {
       echo: (text) => {
         echo += text;
       },
-      interrupt: () => {},
+      signal: () => {},
       refuse: () => {},
     });
     const run = sh.run('mouse-demo', { isTTY: true, stdin: tty, terminalInput: tty });

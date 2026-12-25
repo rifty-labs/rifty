@@ -3,11 +3,13 @@
 // owner-protocol.ts (file-size ratchet; the family owns its own frame
 // vocabulary). Preview frames stay with the message owner.
 
+import { isSignalName } from '@riftydev/io';
 import type {
   OwnerToPageFrame,
   PageToOwnerFrame,
   PtyPreview,
   PtyPreviewReq,
+  PtySignalName,
 } from '../glue/pty-protocol.ts';
 import {
   boolean,
@@ -25,6 +27,8 @@ import {
   record,
   string,
 } from './owner-protocol-inspect.ts';
+
+const PTY_SIGNALS: ReadonlySet<unknown> = new Set<PtySignalName>(['SIGINT', 'SIGQUIT', 'SIGTERM']);
 
 export type PageProjectPtyFrame = Exclude<PageToOwnerFrame, PtyPreviewReq>;
 export type OwnerProjectPtyFrame = Exclude<OwnerToPageFrame, PtyPreview>;
@@ -77,7 +81,7 @@ export function inspectPagePtyFrame(value: unknown): PageProjectPtyFrame {
       exact(frame, ['type', 'sid', 'rid', 'signal'], 'pty:signal frame');
       nonEmptyString(frame.sid, 'pty:signal sid');
       nonEmptyString(frame.rid, 'pty:signal rid');
-      if (frame.signal !== 'SIGINT') throw invalid('pty:signal signal');
+      if (!PTY_SIGNALS.has(frame.signal)) throw invalid('pty:signal signal');
       break;
     case 'pty:resize':
       exact(frame, ['type', 'sid', 'rid', 'opId', 'cols', 'rows'], 'pty:resize frame');
@@ -231,7 +235,7 @@ function inspectCompletionResult(frame: Record<string, unknown>): void {
 function inspectProcessExit(value: unknown): void {
   const exit = record(value, 'physical process exit');
   exact(exit, ['code', 'signal'], 'physical process exit');
-  if (exit.code === null && (exit.signal === 'SIGINT' || exit.signal === 'SIGTERM')) return;
+  if (exit.code === null && isSignalName(exit.signal)) return;
   if (exit.signal === null && Number.isSafeInteger(exit.code)) return;
   throw invalid('physical process exit');
 }

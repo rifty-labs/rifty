@@ -28,6 +28,7 @@ async function prepare(name: InputName, mutate?: (lock: Lockfile) => void) {
     const { vfs } = createMemoryFs();
     await vfs.mkdir('/project', { recursive: true });
     await vfs.writeFile('/project/package.json', input.packageJsonText);
+    await vfs.writeFile('/project/package-lock.json', input.packageLockText);
     lock = (
       await install({
         vfs,
@@ -181,11 +182,9 @@ describe('public producer admits only actual declared companion acquisitions', R
     const { options } = await prepare('root', (lock) => {
       Reflect.deleteProperty(lock.packages, estree);
     });
-    await expect(produceDependencySnapshot(options)).rejects.toMatchObject({
-      code: 'EBROKENLOCK',
-      packageName: '@types/estree',
-      reason: 'missing-entry',
-    });
+    await expect(produceDependencySnapshot(options)).rejects.toThrow(
+      'Dependency snapshot requires a caller lockfile pin for node_modules/@types/estree',
+    );
   });
 
   it('[fault: provenance-lie] does not let a companion authorize its unpinned ordinary child', async () => {
@@ -214,7 +213,8 @@ describe('public producer admits only actual declared companion acquisitions', R
   it('[fault: lossy-aggregate] preserves nested caller pins while adding only declared companions', async () => {
     const { options, lock } = await prepare('nested');
     const output = await extract((await produceDependencySnapshot(options)).archive);
-    const nestedCompanion = `node_modules/vite/node_modules/rollup/${companion}`;
+    // Where npm puts what the nested rollup needs: beside it.
+    const nestedCompanion = `node_modules/vite/${companion}`;
     const additions = Object.keys(output.lock.packages).filter((path) => !lock.packages[path]);
     expect(additions.sort()).toEqual(
       [companion, 'node_modules/esbuild-wasm', nestedCompanion].sort(),

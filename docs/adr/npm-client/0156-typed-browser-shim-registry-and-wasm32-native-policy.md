@@ -6,6 +6,9 @@ Date: 2026-06
 > TL;DR: Vite-class browser shims are declared through a typed registry, and
 > `cpu:["wasm32"]` is accepted as a WASI/WebAssembly target.
 
+> Correction 2026-12-24 (ADR-0665): `bakedOverrides` is gone: every replaced package keeps its real
+> place and lock entry, and its recipe or internals shim is written there.
+
 ## Context
 
 Vite 8 adds two npm-shape requirements over the Vite 5 path:

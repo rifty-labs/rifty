@@ -1,0 +1,1 @@
+- A WASI module in shared memory (a threaded build: `@unrs/resolver-binding-wasm32-wasi`) reads and links files on a page without cross-origin isolation. A path argument threw `The provided ArrayBufferView value must not be shared`.

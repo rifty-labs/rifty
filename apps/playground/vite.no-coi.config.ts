@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { type Plugin, createLogger, defineConfig } from 'vite';
 import { buildSupportAssets, supportAssets } from '../../tools/publishing/build-support-assets.mjs';
+import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
 import { riftyRegistry } from '../../tools/registry/src/vite-plugin.ts';
 import { recordDepOptimize } from './build/dep-optimize-log.ts';
 import { rifySwPlugin } from './build/sw-plugin.ts';
@@ -17,6 +18,26 @@ function stalledRegistryPlugin(): Plugin {
     configureServer(server) {
       server.middlewares.use('/__no-coi-stall-registry', (_request, response) => {
         response.on('close', () => response.end());
+      });
+    },
+  };
+}
+
+/** The npm image on a slow line: steady progress, 35 s in all, past a Service Worker call's 30 s. */
+function slowNpmImagePlugin(): Plugin {
+  return {
+    name: 'rifty:no-coi-slow-npm-image',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use('/__no-coi-slow-npm-image', async (_request, response) => {
+        const image: Buffer = buildNpmImage();
+        const step = Math.ceil(image.length / 8);
+        response.setHeader('Content-Length', image.length);
+        for (let at = 0; at < image.length && !response.destroyed; at += step) {
+          if (at > 0) await new Promise((resolve) => setTimeout(resolve, 5_000));
+          response.write(image.subarray(at, at + step));
+        }
+        response.end();
       });
     },
   };
@@ -49,6 +70,7 @@ export default defineConfig({
     typescriptCjsNames(),
     rifySwPlugin(),
     stalledRegistryPlugin(),
+    slowNpmImagePlugin(),
     browserSupportProbes(),
     riftyRegistry(),
   ],

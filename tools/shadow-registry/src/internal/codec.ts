@@ -284,10 +284,18 @@ function decodeAdmission(value: unknown, path: string): ShadowRecipeAdmission {
   if (kind !== 'semver-admits' && kind !== 'exact-only' && kind !== 'requested-range') {
     throw new ShadowRegistryCodecError(`${path}.kind`, 'unsupported admission');
   }
-  const item = record(raw, ['kind', 'unsupportedFeature'], path);
+  const hasRange = kind === 'requested-range' && Object.hasOwn(raw, 'provenRange');
+  const item = record(
+    raw,
+    ['kind', 'unsupportedFeature', ...(hasRange ? ['provenRange'] : [])],
+    path,
+  );
+  if (hasRange && !/^\^\d+\.\d+\.\d+$/.test(String(item.provenRange)))
+    throw new ShadowRegistryCodecError(`${path}.provenRange`, 'must be a caret range');
   return {
     kind,
     unsupportedFeature: identifier(item.unsupportedFeature, `${path}.unsupportedFeature`),
+    ...(hasRange && { provenRange: item.provenRange as string }),
   };
 }
 

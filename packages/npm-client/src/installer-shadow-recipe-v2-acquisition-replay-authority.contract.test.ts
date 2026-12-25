@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { MemoryVfs } from '@riftydev/vfs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { npmLockText } from './_test-fixtures/npm-lock-text.ts';
 import {
   TAR_TRAILER,
   buildHeader,
@@ -9,6 +10,7 @@ import {
   gzip,
   padToBlock,
 } from './_test-fixtures/tar-builder.ts';
+import { triggerPackument } from './_test-fixtures/trigger-packument.mjs';
 import { closureHashOf } from './closure-hash.ts';
 import { EDDY_BUNDLE_FORMAT, bundleLockfile, packEddyBundle } from './eddy-bundle.ts';
 import { install } from './installer.ts';
@@ -17,6 +19,7 @@ import type { Packument, VersionManifest } from './registry.ts';
 import { RegistryClient } from './registry.ts';
 import { type TarballCache, computeIntegrity } from './tarball-cache.ts';
 
+const TRIGGER = 'lightningcss';
 const SOURCE = 'lightningcss-wasm';
 const SOURCE_VERSION = '1.32.0';
 const BUNDLED = 'napi-wasm';
@@ -189,15 +192,16 @@ class LedgerRegistry extends RegistryClient {
 
   override async getPackument(name: string): Promise<Packument> {
     this.packumentReads.push(name);
-    const entries = this.#entries.get(name);
+    const entries = this.#entries.get(name === TRIGGER ? SOURCE : name);
     if (!entries) throw new Error(`contract registry has no packument for ${name}`);
     const versions: Record<string, VersionManifest> = {};
     for (const [version, candidate] of entries) versions[version] = candidate.manifest;
-    return {
+    const packument = {
       name,
       'dist-tags': { latest: [...entries.keys()].sort().at(-1) ?? '0.0.0' },
       versions,
     };
+    return name === TRIGGER ? triggerPackument(name, packument) : packument;
   }
 
   override async getTarball(url: string): Promise<Uint8Array> {
@@ -325,7 +329,7 @@ async function writeProject(
     JSON.stringify({ name: 'fixture', version: '1.0.0', dependencies }),
   );
   if (lockfile === undefined) return undefined;
-  const bytes = new TextEncoder().encode(JSON.stringify(lockfile, null, 2));
+  const bytes = new TextEncoder().encode(npmLockText(lockfile));
   await vfs.writeFile('/project/package-lock.json', bytes);
   return bytes;
 }
@@ -343,6 +347,7 @@ async function eddyBundleFor(
   const seen = new Set<string>();
   for (const [installPath, pinned] of Object.entries(lockfile.packages)) {
     if (installPath === '' || !pinned.resolved || !pinned.integrity) continue;
+    if (pinned.riftyShadowRecipe) continue;
     const source = byUrl.get(pinned.resolved);
     if (!source) throw new Error(`Eddy fixture has no pinned bytes for ${pinned.resolved}`);
     const key = `${source.manifest.name}@${pinned.version}`;
@@ -376,7 +381,7 @@ async function eddyBundleFor(
 
 async function expectValidationIngress(vfs: MemoryVfs, scope: 'root' | 'nested'): Promise<void> {
   const acquisitionPath =
-    scope === 'root' ? `node_modules/${SOURCE}` : `node_modules/nested-host/node_modules/${SOURCE}`;
+    scope === 'root' ? `node_modules/${SOURCE}` : `node_modules/${TRIGGER}/node_modules/${SOURCE}`;
   const childPath = `${acquisitionPath}/node_modules/${BUNDLED}`;
 
   for (const file of REAL_FILES) {
@@ -515,7 +520,7 @@ describe('shadow recipe v2 acquisition validation ingress', () => {
       expect
         .soft(errorFact(outcome.kind === 'rejected' ? outcome.error : undefined), `${label}: error`)
         .toEqual({ name: 'NotImplementedError', feature: FEATURE });
-      expect.soft(registry.packumentReads, `${label}: packuments`).toEqual([SOURCE]);
+      expect.soft(registry.packumentReads, `${label}: packuments`).toEqual([TRIGGER, SOURCE]);
       expect.soft(registry.tarballReads, `${label}: tarballs`).toEqual([]);
       expect.soft(cache.gets, `${label}: cache gets`).toEqual([]);
       expect.soft(cache.puts, `${label}: cache puts`).toEqual([]);

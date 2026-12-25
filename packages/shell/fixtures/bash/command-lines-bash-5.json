@@ -2593,6 +2593,39 @@
       }
     },
     {
+      "id": "brace-numbers",
+      "command": "echo {1{1..3}..5} {..33},}",
+      "setup": {},
+      "bash": {
+        "stdout": "{1{1..3}..5} {..33},}\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "brace-empty",
+      "command": "printf '[%s]' {x,'',y} {x,,y} {Z..a} {,a}''",
+      "setup": {},
+      "bash": {
+        "stdout": "[x][][y][x][y][Z][[][][]][^][_][`][a][][a]",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "brace-name",
+      "command": "Xa=2 Xb=3; echo $X{a,b}c $X{a,b}",
+      "setup": {},
+      "bash": {
+        "stdout": "2 3\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
       "id": "brace-expansions",
       "command": "X=1 Y={a,b}; echo $X{a,b} \"$X y\"{a,b} {$X,$(echo s t)} $Y ${X},{a,b}",
       "setup": {},
@@ -2697,6 +2730,20 @@
         "exit": 0,
         "files": {
           "{e}": "d\n"
+        }
+      }
+    },
+    {
+      "id": "brace-redirect-text",
+      "command": "echo a > {1{1..3}..5}; echo c > {f,}; ls",
+      "setup": {},
+      "bash": {
+        "stdout": "f\n{1{1..3}..5}\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "c\n",
+          "{1{1..3}..5}": "a\n"
         }
       }
     },

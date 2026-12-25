@@ -17,6 +17,7 @@ import {
   retireEventEmitterListeners,
 } from '@riftydev/io';
 import { asyncContext, runInFrame } from '@riftydev/io/internal';
+import { assertGuestAlive } from '@riftydev/kernel/internal';
 import { dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import {
   assertCloneable,
@@ -120,6 +121,7 @@ export class Worker extends EventEmitter {
 
   constructor(script: WorkerScript, opts: WorkerOptions = {}) {
     super();
+    assertGuestAlive();
     this.ownerProcess = (globalThis as { process?: unknown }).process;
     this.ownerBootstrap = readActiveNodeProcessBootstrap();
     const entry = parseWorkerEntry(script, getProcessCwd(), opts.eval);
@@ -321,6 +323,7 @@ export class Worker extends EventEmitter {
    * exiting (#754). No running thread: 'exit' now. Names this adds are symbol-keyed, as Node's.
    */
   terminate(callback?: unknown): Promise<number | undefined> {
+    assertGuestAlive();
     this.ref();
     if (typeof callback === 'function') {
       const process = publicNodeProcess() as { emitWarning(...args: string[]): void };

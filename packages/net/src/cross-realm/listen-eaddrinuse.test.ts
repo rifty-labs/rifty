@@ -7,6 +7,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import http from '../http/index.ts';
 import { createServer } from '../http/server.ts';
 import net from '../net.ts';
 import { listPorts, unregisterPort } from '../registry.ts';
@@ -59,6 +60,19 @@ describe('listen() cross-realm EADDRINUSE (ADR-0186)', () => {
     expect(listened).toBe(false); // never fired 'listening' for the failed bind
     expect(s.address()).toBeNull(); // unregistered on loss
     sibling.close();
+  });
+
+  it('a request made in the turn of listen() reaches the server, as in Node', async () => {
+    const s = createServer((_req, res) => res.end('served')).listen(7419);
+    const body = await new Promise<string>((resolve, reject) => {
+      http
+        .get('http://localhost:7419', (res) => {
+          res.on('data', (chunk) => resolve(String(chunk)));
+        })
+        .on('error', reject);
+    });
+    expect(body).toBe('served');
+    s.close();
   });
 
   it('does not register or serve an http port while the cross-realm claim is pending', async () => {

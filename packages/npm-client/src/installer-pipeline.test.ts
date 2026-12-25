@@ -12,7 +12,7 @@
  *     registry (parity with the live-path on its first run).
  */
 import { MemoryVfs } from '@riftydev/vfs';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { makePackageTarball } from './_test-fixtures/tar-builder.ts';
 import { install } from './installer.ts';
 import type { Packument, VersionManifest } from './registry.ts';
@@ -50,7 +50,7 @@ class CountingFakeRegistry extends RegistryClient {
   }
   override async getTarball(tarballUrl: string): Promise<Uint8Array> {
     this.calls.tarball.push(tarballUrl);
-    const match = /^fake:\/\/([^/]+)\/(.+)$/.exec(tarballUrl);
+    const match = /^https:\/\/fake\.test\/([^/]+)\/(.+)$/.exec(tarballUrl);
     if (!match) throw new Error(`fake registry: bad tarball url ${tarballUrl}`);
     const [, name, version] = match;
     const key = `${name}@${version}`;
@@ -73,54 +73,15 @@ async function makeEntry(
       name,
       version,
       dependencies: {},
-      dist: { tarball: `fake://${name}/${version}`, integrity: await computeIntegrity(tarball) },
+      dist: {
+        tarball: `https://fake.test/${name}/${version}`,
+        integrity: await computeIntegrity(tarball),
+      },
       ...extra,
     },
     tarball,
   };
 }
-
-describe('D-F pipeline — peer warnings on fast-path', () => {
-  let warn: ReturnType<typeof vi.spyOn>;
-  beforeEach(() => {
-    warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-  });
-  afterEach(() => warn.mockRestore());
-
-  it('emits the missing-peer warning on the lockfile fast path too (not only on live-resolve)', async () => {
-    const db = new Map<string, Map<string, FakeRegistryEntry>>();
-    db.set(
-      'plugin',
-      new Map([
-        ['1.0.0', await makeEntry('plugin', '1.0.0', { peerDependencies: { host: '^2.0.0' } })],
-      ]),
-    );
-
-    const registry = new CountingFakeRegistry(db);
-    const vfs = new MemoryVfs();
-    await vfs.mkdir('/proj', { recursive: true });
-
-    // First install: live-resolve path. Peer warn fires here as before.
-    await install('root', '1.0.0', { plugin: '1.0.0' }, { vfs, cwd: '/proj', registry });
-    expect(warn).toHaveBeenCalled();
-    const liveWarnCount = warn.mock.calls.length;
-    warn.mockClear();
-
-    // Second install: lockfile fast path. The lockfile now carries
-    // `peerDependencies`, so the post-install warn pass must still fire.
-    const registry2 = new CountingFakeRegistry(db);
-    await install('root', '1.0.0', { plugin: '1.0.0' }, { vfs, cwd: '/proj', registry: registry2 });
-    // Sanity: fast path did skip the network (proves we're on the fast path).
-    expect(registry2.calls.packument).toEqual([]);
-    expect(registry2.calls.tarball).toEqual([]);
-    // And the warning is consistent across paths.
-    expect(warn.mock.calls.length).toBe(liveWarnCount);
-    const msg = warn.mock.calls[0]?.[0] as string;
-    expect(msg).toContain('peer dependency');
-    expect(msg).toContain('host');
-    expect(msg).toContain('plugin');
-  });
-});
 
 describe('D-F pipeline — network integrity verification (live-path divergence closed)', () => {
   it('throws EINTEGRITY on the live-resolve path when registry returns wrong tarball bytes', async () => {

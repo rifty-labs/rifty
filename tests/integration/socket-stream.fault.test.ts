@@ -43,7 +43,7 @@ it('emits a flowing upgrade frame inside push', () => {
   const s = serverSocket();
   const delivered: unknown[] = [];
   s.on('data', (d) => delivered.push(d));
-  s._receiveBridgeMessage('now');
+  WebSocketUpgradeSocket.receive(s, 'now');
   expect(delivered).toHaveLength(1);
   s.destroy();
 });
@@ -55,8 +55,8 @@ describe.each([
 
   it('drains in order for a late listener and honors pause inside data', async () => {
     const socket = open();
-    socket._receiveBridgeMessage('a');
-    socket._receiveBridgeMessage('b');
+    WebSocketUpgradeSocket.receive(socket, 'a');
+    WebSocketUpgradeSocket.receive(socket, 'b');
     const seen: string[] = [];
     socket.on('data', (value) => {
       const frame = value as Buffer;
@@ -64,7 +64,7 @@ describe.each([
       seen.push(String.fromCharCode(masked ? frame[6]! ^ frame[2]! : frame[2]!));
       if (seen.length === 1) socket.pause();
     });
-    socket._receiveBridgeMessage('c');
+    WebSocketUpgradeSocket.receive(socket, 'c');
     await new Promise<void>((resolve) => setImmediate(resolve));
     expect(seen).toEqual(['a']);
     socket.resume();
@@ -76,7 +76,7 @@ describe.each([
 
   it('prepends bytes before a partial read and never repeats them', () => {
     const socket = open().pause();
-    socket._receiveBridgeMessage('a');
+    WebSocketUpgradeSocket.receive(socket, 'a');
     const input = socket as unknown as import('node:stream').Duplex;
     input.unshift(Buffer.from('b'));
     input.unshift(Buffer.from('a'));
@@ -88,7 +88,7 @@ describe.each([
 
   it('drains incoming data after resume even with no listener', async () => {
     const socket = open().resume();
-    socket._receiveBridgeMessage('x');
+    WebSocketUpgradeSocket.receive(socket, 'x');
     await new Promise<void>((resolve) => setImmediate(resolve));
     expect(socket._readableState.length).toBe(0);
     socket.destroy();
@@ -140,10 +140,10 @@ describe.each([
       socket.on('finish', () => events.push('finish'));
       socket.on('end', () => events.push('end'));
       socket.on('close', () => events.push('close'));
-      socket._receiveBridgeMessage('hi');
-      socket._receiveBridgeClose(1000);
-      socket._receiveBridgeMessage('late');
-      socket._receiveBridgeClose(1000);
+      WebSocketUpgradeSocket.receive(socket, 'hi');
+      WebSocketUpgradeSocket.receiveClose(socket, 1000);
+      WebSocketUpgradeSocket.receive(socket, 'late');
+      WebSocketUpgradeSocket.receiveClose(socket, 1000);
       if (paused) {
         await new Promise<void>((resolve) => setImmediate(resolve));
         expect(events).toEqual([]);
@@ -165,10 +165,10 @@ describe.each([
     socket.on('data', (d) => events.push((d as Buffer)[0] === 0x81 ? 'message' : 'unexpected'));
     socket.on('end', () => events.push('end'));
     socket.on('close', () => events.push('close'));
-    socket._receiveBridgeMessage('hi');
-    socket._receiveBridgeClose(1006);
-    socket._receiveBridgeMessage('late');
-    socket._receiveBridgeClose(1006);
+    WebSocketUpgradeSocket.receive(socket, 'hi');
+    WebSocketUpgradeSocket.receiveClose(socket, 1006);
+    WebSocketUpgradeSocket.receive(socket, 'late');
+    WebSocketUpgradeSocket.receiveClose(socket, 1006);
     await new Promise<void>((resolve) => setImmediate(resolve));
     expect(events).toEqual([]);
     const ended = once(socket, 'end');
@@ -206,9 +206,9 @@ describe('WebSocket input retention faults', () => {
       const frame = d as Buffer;
       seen.push(frame[0] === 0x88 ? -1 : frame[8]! ^ frame[4]!);
     });
-    for (let i = 0; i < 130; i++) s._receiveBridgeMessage(new Uint8Array(1024).fill(i));
+    for (let i = 0; i < 130; i++) WebSocketUpgradeSocket.receive(s, new Uint8Array(1024).fill(i));
     expect(s._readableState.length).toBe(134160);
-    s._receiveBridgeClose();
+    WebSocketUpgradeSocket.receiveClose(s);
     s.once('end', () => seen.push(-2));
     s.resume();
     s.end();

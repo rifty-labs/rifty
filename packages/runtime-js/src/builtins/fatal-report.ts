@@ -337,22 +337,7 @@ function primitiveElements(array: readonly unknown[]): unknown[] | null {
 }
 
 /** Node `getConstructorName` without running guest getters: the first own data `constructor`. */
-/**
- * A CJS-loader `MODULE_NOT_FOUND` (it carries `requireStack`) printed in Node's
- * shape wherever it is thrown or nested: the same object, read as `Error` with
- * its loader-only `specifier`/`importer` hidden; descriptors only, no getter runs.
- */
-function nodeShapedLoaderError(error: object): boolean {
-  if (!(error instanceof ModuleLoadError)) return false;
-  const requireStack = objectGetOwnPropertyDescriptor(error, 'requireStack');
-  return (
-    requireStack !== undefined && !('value' in requireStack && requireStack.value === undefined)
-  );
-}
-const LOADER_ONLY_KEYS = ['specifier', 'importer'];
-
 function constructorName(error: object): string | null {
-  if (nodeShapedLoaderError(error)) return 'Error';
   for (let o: object | null = error; o !== null; o = objectGetPrototypeOf(o)) {
     const ctor = objectGetOwnPropertyDescriptor(o, 'constructor')?.value;
     if (typeof ctor !== 'function') continue;
@@ -363,14 +348,14 @@ function constructorName(error: object): string | null {
 }
 
 /**
- * Node's internal errors read `Error [CODE]: message`; rifty's loader raises
- * them as `ModuleLoadError` named `Error` (`ERR_REQUIRE_*`).
+ * Node's internal errors read `Error [CODE]: message`; the loader's do too, but in a realm whose
+ * `Error.prepareStackTrace` is not rifty's (removed by the guest, the in-process host; ADR-0581).
  */
 function nodeInternalHead(stack: string, error: object): string {
   if (!(error instanceof ModuleLoadError)) return stack;
   // Read as data: a guest accessor on `code` never runs.
   const code = objectGetOwnPropertyDescriptor(error, 'code')?.value;
-  if (typeof code !== 'string' || !code.startsWith('ERR_REQUIRE_')) return stack;
+  if (typeof code !== 'string' || !code.startsWith('ERR_')) return stack;
   // After `-e`'s own `[eval]:N` decoration too.
   return stack.replace(/^((?:\[eval\]:\d+\n[^\n]*\n *\^\n\n)?)Error: /u, `$1Error [${code}]: `);
 }
@@ -435,7 +420,6 @@ function inspectError(error: object, indent: number, state: InspectState, depth:
     stackOf(error) ?? (reflectApply(errorToString, error, []) as string),
     error,
   );
-  const shaped = nodeShapedLoaderError(error);
   state.ancestors.push(error);
   // Frames are projected once, over the whole report (`guestStack`).
   let base = improveStack(nodeInternalHead(raw, error), error);
@@ -453,7 +437,6 @@ function inspectError(error: object, indent: number, state: InspectState, depth:
   for (let k = 0; k < keys.length; k += 1) {
     const own = keys[k] as string | symbol;
     if (own === 'stack') continue;
-    if (shaped && typeof own === 'string' && LOADER_ONLY_KEYS.includes(own)) continue;
     // Node `formatProperty`: an identifier as is, any other string quoted.
     const key =
       typeof own === 'symbol'

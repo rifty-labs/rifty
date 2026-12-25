@@ -1,25 +1,53 @@
 ---
 area: npm-client
 status: draft
-title: Postinstall (lifecycle) scripts in npm-client
+title: What install scripts of packages still miss
 created: 2026-06-08
-why: postinstall execution unimplemented; core-js, protobufjs, NestJS, Prisma, husky and patch-package projects cannot finish `npm install`
-user_story: As a developer installing a package with a `postinstall`/`preinstall`/`install` hook, I want those lifecycle scripts to run, but today npm-client throws named `NotImplementedError('npm-client.lifecycle.<name>')` instead of silently pretending the hook ran (native-build hooks stay blocked by the spawn ceiling)
-sources: [TASKS Follow-ups, docs/backlog/npm-client/reference/install-script-cases.md]
+why: packages' and projects' install scripts run (ADR-0649); some of what npm gives them, or what they start, is not there
+user_story: As a developer whose project has `prepare` with husky, I want `npm install` to finish without COI too, but there husky's `spawnSync('git')` throws and the install exits 1
+sources: [docs/adr/npm-client/0649-install-scripts-run-inside-the-install-as-npm-runs-them.md]
+code: [packages/npm-client/src/install-scripts.ts, packages/workbench/src/glue/npm-lifecycle.ts, packages/workbench/src/glue/npm-install-scripts.ts]
 ---
-## Context
-npm-client does not run package lifecycle scripts. Root `preinstall`/`install`/`postinstall`/`prepare` and registry tarball `preinstall`/`install`/`postinstall` throw named `NotImplementedError`s; registry tarball `prepare` metadata is ignored because published tarballs are already prepared, matching npm's install path. Named as a follow-up; deferred because most packages in scope don't require hooks, and running arbitrary install scripts in-browser is itself constrained by the no-process-spawn ceiling (a postinstall that shells out to a native build would hit the same wall as the opencode tool-ceiling).
-The `--ignore-scripts` flag installs without them since 2026-12-23. Real projects that stop here: core-js, @nestjs/swagger, prisma, protobufjs, a root `prepare: husky`.
-`npm install -D jest` (30.5.2) stops here too: `jest-haste-map` requires `@parcel/watcher@2.6.0`, whose `install`
-(`node scripts/build-from-source.js`) does nothing unless `npm_config_build_from_source=true`. With
-`--ignore-scripts` the tree is the same as npm's run of that script leaves.
 
-Measured 2026-12-23: `reference/install-script-cases.md`, 55 script cases, Node vs
-the Workbench terminal. 37 answer as Node when run by hand. Most scripts need no
-native build; the table is the acceptance list for whichever carrier runs them.
-## Options / Next
-Two carriers, undecided: rifty's own runner, or the original npm (it runs scripts
-itself through `child_process`). Earlier note:
-Parked until a verified consumer needs it. When picked up: decide which lifecycle scripts to honour and how (in-realm JS-only postinstall vs the spawn ceiling for native build steps); a native-build postinstall is fundamentally blocked (ADR-0006 native-bindings limit / spawn ceiling), so scope would be JS-only lifecycle hooks.
-## Reversibility
-Gated — no work until a real need appears. Likely reversible at first (a JS-only hook runner), but interacts with the process-spawn ceiling for native builds (which is a hard platform limit, not patchable).
+## Context
+
+Oracle: npm 11.21.3, Node 24.16.0, 2026-12-23.
+
+| Gap | npm | rifty |
+|---|---|---|
+| husky 9 `prepare` without COI | writes `.husky/_`, sets `core.hooksPath` | refused: no synchronous start of a command there (compat process.md). With COI as npm |
+| settings from `.npmrc` and flags | `npm_config_<name>` of each one that is not the default | `npm_config_registry`, `npm_config_ignore_scripts` and `npm_config_loglevel` alone |
+| `allow-scripts` in `.npmrc` | as `allowScripts` | not read |
+| `ensure`, `toolchain.install` | — | no script host: a package with a script is refused by name |
+| the project's `predependencies`, `dependencies`, `postdependencies` | run when an install changed the tree, before `preinstall` | not run, by `install`, `ci` or `uninstall` |
+| `npm rebuild` | runs the scripts again | refused |
+| a package's script installs elsewhere with an emptied environment | installs | waits for the outer install, until Ctrl+C: `npm_package_optional` tells whose it is |
+| package.json while the scripts of `npm install x` run | without `x` | has `x`, as `*` when no range was given |
+| an optional package failed in `preinstall`, and another has the same command | the other's command is linked | the command goes |
+| `node_modules` without `.package-lock.json`, the lock in place | no script runs again | they run again |
+| packages without a decision in `allowScripts` | warned of after the project's scripts | before them |
+| a `bin` file that `install` or `postinstall` creates | no command, exit 0 | `ENOENT`, exit 1, as before this work |
+| the project's `predependencies`/`dependencies`/`postdependencies` | run when the tree changed | not run |
+| a signal while an install writes files, before its first script or with none | the step ends, undone, `npm error signal`, status 1 | status 143, undone only when packages have scripts |
+| a signal while a package's script runs, without COI; `SIGHUP` or `SIGQUIT` to the npm a program started | the scripts end, `npm error signal <name>`, status 1 | the script and npm end at once by the signal; undone |
+| a job that is more than `npm install` (`npm run x &`, `( … ) &`, `npm install x && y &`, `npm install x \| cat &`, a function), then `kill %1` | npm's report too | without the report |
+| `node …/npm-cli.js install x &`, then `kill %1`: the job is a program | the script gets the signal too, a failed script is reported, status 1 | npm alone gets it: the scripts run on, then `npm error signal SIGTERM`, status 1 |
+| Ctrl+C while a package's script runs, the install inside `npm run` or `sh -c` | npm's report (`npm error signal SIGINT`) | no report: the script was the line's last program, and `runInstallScripts` meets the abort before the script's failure. The line's end and the undoing are npm's |
+| Ctrl+C over a program whose npm runs a package's script | the script's `sh` gets it too: the line ends, a failed script is reported | npm and the script's program get it, the `sh` does not: a line in a command of the shell and the next scripts run on, then `npm error signal SIGINT`, status 1. `sleep 30`: the terminal waits 32 s; before #1538 it ended at once (1.7 s), without the report. Way out: a second Ctrl+C ends all at once |
+| `kill $!` of `npm install x &`: npm alone gets it | the script hears nothing and runs on, then `npm error signal SIGTERM`, status 1 | as `kill %1`: the script gets it, a failed script is reported, status 1 |
+| scripts of an install a program starts, without COI | below that npm in the process tree | children of the owner: `npm-install-route.ts` gets no pid there |
+| `process.ppid` of a script, with COI | npm's `sh`: a signal there ends that `sh` alone | npm, a script line's `sh` is not a process: a signal there ends the install |
+| the tab closes while a script runs | — | `node_modules/.<name>-<hash>` of a replaced package stays; of `npm install x` also `x`, as `*`, in package.json |
+
+A client older than this one installs such a package without its scripts and says nothing once Eddy
+serves it: release the client first.
+
+## Next
+
+`toolchain.install`: give it the script host of its tier, or keep the refusal; decide with the SDK's
+owner. The settings: when a real script is found that reads one.
+
+## Acceptance
+
+- `npm install` of a project with `prepare: husky` in a git repository exits 0; `.husky/_` and
+  `core.hooksPath` are npm's (with COI: checked 2026-12-24 with husky 9.1.7).

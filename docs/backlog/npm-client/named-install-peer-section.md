@@ -19,5 +19,5 @@ inside the peer range does the same downwards: npm takes it, rifty an older rele
 ## Next
 
 Read `peerDependencies` where `executeNpmInstallOperation` picks the section and the present range. Rows:
-the four sections against real npm, `-D` with a peer entry included. Installing peers of dependencies is
-`npm-11-peer-placement-authority`.
+the four sections against real npm, `-D` with a peer entry included. Peers of dependencies are
+installed (ADR-0665).

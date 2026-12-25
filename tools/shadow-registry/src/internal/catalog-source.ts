@@ -113,7 +113,7 @@ throw new NotImplementedError('sass-embedded.cli');
 
 export const SASS_EMBEDDED_FACADE_CJS = `'use strict';
 
-const sass = require('../../../sass/sass.node.js');
+const sass = require('sass');
 const {fileURLToPath} = require('node:url');
 
 const DEAD_EXPORTS = new Set(['cli_pkg_main_0_', 'load', 'loadParserExports_']);
@@ -564,7 +564,12 @@ export const builtinShadowCatalogSource: ShadowCatalogDefinition = {
       id: 'rifty.shadow-substitution.lightningcss.wasm.v1',
       runtimeTier: 'coi',
       trigger: { name: 'lightningcss', version: '$version' },
-      admission: { kind: 'requested-range', unsupportedFeature: 'lightningcss.version' },
+      // An older twin's node entry lacks what the facade re-exports (`node-entry.contract.test.ts`).
+      admission: {
+        kind: 'requested-range',
+        provenRange: '^1.32.0',
+        unsupportedFeature: 'lightningcss.version',
+      },
       acquisition: {
         kind: 'registry',
         name: 'lightningcss-wasm',

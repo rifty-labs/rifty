@@ -261,6 +261,52 @@ if (level === 3) {
   child.on('close', (code, signal) => console.log('level', level, 'saw', code, signal));
 }
 `,
+  // After a SIGKILL's 'close' nothing of the child lands: no write, no child of its own (ADR-0673). Run
+  // by the root and again by a child, whose kill waits for the owner.
+  'killed-writer.cjs': `
+const { spawn } = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
+const depth = process.argv[2] ?? 'top';
+const run = mode => new Promise(resolve => {
+  const dir = path.join(__dirname, 'killed', depth + '-' + mode);
+  fs.mkdirSync(dir, { recursive: true });
+  const child = spawn(process.execPath, ['node_modules/helper/writer.cjs', mode, dir]);
+  child.stdout.once('data', () => child.kill('SIGKILL'));
+  child.on('close', (code, signal) => {
+    const seen = fs.readdirSync(dir).length;
+    setTimeout(() => {
+      const later = fs.readdirSync(dir).length - seen;
+      console.log(depth, mode, code, signal, later === 0 ? 'nothing after close' : later + ' after close');
+      resolve();
+    }, 1000);
+  });
+});
+(async () => {
+  for (const mode of ['writes', 'busy']) await run(mode);
+  if (depth === 'top') spawn(process.execPath, [__filename, 'nested']).stdout.pipe(process.stdout);
+})();
+`,
+  'node_modules/helper/writer.cjs': `
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+const [mode, dir] = process.argv.slice(2);
+let n = 0;
+const mark = () => fs.writeFileSync(path.join(dir, mode + n++), '');
+if (mode === 'leaf') mark();
+else if (mode === 'writes') {
+  mark();
+  console.log('ready');
+  const loop = () => { mark(); setImmediate(loop); };
+  loop();
+} else {
+  console.log('ready');
+  for (const start = Date.now(); Date.now() - start < 500;);
+  mark();
+  spawn(process.execPath, [__filename, 'leaf', dir]);
+}
+`,
   // A tick's error is its own process's, whatever else runs when the tick does.
   'tick-owner.cjs': `
 const { exec, fork } = require('node:child_process');

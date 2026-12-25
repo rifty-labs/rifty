@@ -1,9 +1,9 @@
 /**
  * The guest build's stream core selection (ADR-0575 §7): Node's generated core in place of io's
  * hand-written streams and runtime-js's hand-written fs streams (§3, unit 9-i), in this bundle alone.
- * One realm, one core. Eight modules, and the readers of `node-crypto.wasm` (ADR-0630) and
- * `node-glob.js` (ADR-0640), by exact path; a path the build did not reach or an anchor it did not
- * find exactly once fails the build.
+ * One realm, one core. Eight modules, and the readers of `node-crypto.wasm` (ADR-0630),
+ * `node-glob.js` (ADR-0640) and `vm-engine.js` (ADR-0654), by exact path; a path the build did not
+ * reach or an anchor it did not find exactly once fails the build.
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -18,6 +18,8 @@ const ZLIB = `${ROOT}packages/runtime-js/src/builtins/zlib.ts`;
 const NODE_CRYPTO = `${ROOT}packages/runtime-js/src/node-crypto/load.ts`;
 const GLOB = `${ROOT}packages/runtime-js/src/builtins/node-glob/from-file.ts`;
 const GLOB_TEXT = `${ROOT}packages/runtime-js/src/builtins/node-glob/generated/node-glob.js`;
+const VM_ENGINE = `${ROOT}packages/runtime-js/src/builtins/vm/engine-from-file.ts`;
+const VM_ENGINE_TEXT = `${ROOT}packages/runtime-js/src/builtins/vm/generated/vm-engine.js`;
 const FS = `${ROOT}packages/runtime-js/src/builtins/fs.ts`;
 const FS_FD = `${ROOT}packages/runtime-js/src/builtins/fs-fd.ts`;
 const FS_FD_SYNC = `${ROOT}packages/runtime-js/src/builtins/fs-fd-sync.ts`;
@@ -50,6 +52,12 @@ export const withOpenedFile = (text) =>
 export const withLostFile = (text) =>
   `${cut(text, ON_FILE, FS_FD).join(`    if (lostItsFile(record)) record.replaced = true;\n${ON_FILE}`)}import { lostItsFile } from '${OPEN_FILE}';\n`;
 
+/** The file is a script over `host` and `module` (`loadScript`): here the bundle holds it. */
+const heldScript = (name, file) => () => ({
+  contents: `export function ${name}(host) {\nconst module = {};\n${readFileSync(file, 'utf8')}\nreturn module.exports;\n}\n`,
+  loader: 'js',
+});
+
 const LOADS = {
   [FS_FD_SYNC]: (text) => ({ contents: withOpenedFile(text), loader: 'ts' }),
   [FS_FD]: (text) => ({ contents: withLostFile(text), loader: 'ts' }),
@@ -70,11 +78,8 @@ const LOADS = {
     contents: 'export const nodeCryptoAvailable = false;\nexport const nodeCrypto = undefined;\n',
     loader: 'ts',
   }),
-  // The file is a script over `host` and `module` (`loadScript`): here the bundle holds it.
-  [GLOB]: () => ({
-    contents: `export function nodeGlobOver(host) {\nconst module = {};\n${readFileSync(GLOB_TEXT, 'utf8')}\nreturn module.exports;\n}\n`,
-    loader: 'js',
-  }),
+  [GLOB]: heldScript('nodeGlobOver', GLOB_TEXT),
+  [VM_ENGINE]: heldScript('vmEngineOver', VM_ENGINE_TEXT),
   // `withStreamCore` puts the text in: printed by esbuild, 40 of Node's functions are renamed.
   [CORE]: () => ({
     contents: `${IMPORT}const core = ${MARK}(setPrimordials);\nexport default core.createNodeStreamCore;\nexport const evaluateNodeZlib = core.evaluateNodeZlib;\n`,

@@ -62,6 +62,13 @@ afterEach(() => vi.restoreAllMocks());
 function fakeHandle({ drainsBeforeExit = false } = {}) {
   const listeners: Record<string, ((...args: unknown[]) => void)[]> = {};
   const dataCbs: Record<'stdout' | 'stderr', ((c: unknown) => void)[]> = { stdout: [], stderr: [] };
+  // Real WorkerHandle.kill() emits 'exit' synchronously — mirror that so the
+  // executor's pre-abort listener ordering is exercised.
+  const kill = vi.fn((_signal?: string) => {
+    if (drainsBeforeExit) return true;
+    for (const cb of listeners.exit ?? []) cb(null, 'SIGTERM');
+    return true;
+  });
   const h = {
     kind: 'worker',
     stdout: () => ({ on: (_: 'data', cb: (c: unknown) => void) => dataCbs.stdout.push(cb) }),
@@ -80,13 +87,8 @@ function fakeHandle({ drainsBeforeExit = false } = {}) {
       list.push(cb);
     },
     send: vi.fn(),
-    // Real WorkerHandle.kill() emits 'exit' synchronously — mirror that so the
-    // executor's pre-abort listener ordering is exercised.
-    kill: vi.fn((_signal?: string) => {
-      if (drainsBeforeExit) return true;
-      for (const cb of listeners.exit ?? []) cb(null, 'SIGTERM');
-      return true;
-    }),
+    kill,
+    signalTree: (signal: string) => kill(signal),
   } as unknown as NodeChildHandle;
   return {
     h,
@@ -337,6 +339,7 @@ describe('owner-child-node-executor', () => {
           }),
         }),
       }),
+      undefined, // no job
     );
   });
 
@@ -488,7 +491,7 @@ describe('owner-child-node-executor', () => {
     expect(onListening).toHaveBeenCalledWith('s1', 41, [3000], 'node-run-scope');
   });
 
-  it('Ctrl-C kills the child and still shows what the kernel drained before exit', async () => {
+  it('a stop ends the child and still shows what the kernel drained before exit', async () => {
     // The kernel holds `'exit'` until every byte admitted before the terminal
     // cut has been delivered (ADR-0332), so output arriving between the kill
     // and the exit is the child's real final say — a crash stack or shutdown

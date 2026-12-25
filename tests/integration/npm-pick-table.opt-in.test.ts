@@ -5,7 +5,7 @@
  *
  *     RIFTY_NPM_PICK_TABLE=1 pnpm vitest run npm-pick-table.opt-in
  *
- * `KNOWN` holds the cases that differ today. A case gone from it is an improvement: take it out.
+ * None may differ.
  */
 import { isDeepStrictEqual } from 'node:util';
 import { expect, it } from 'vitest';
@@ -25,38 +25,8 @@ const PROJECT = [RC, `^${RC}`, `~${RC}`, '*', 'latest', 'x', '>=1.0.0-0', undefi
 const DEPENDENCY = [undefined, '*', 'latest', '^1', `^${RC}`];
 const NAMED = ['pkg', 'pkg@latest', `pkg@${RC}`, `pkg@^${RC}`, 'pkg@*'];
 
-// All a second copy, or its version: backlog npm-client/compatible-root-transitive-reuse.
-const KNOWN: readonly string[] = [
-  'latest a prerelease: project 1.1.0-rc.1, dependency *',
-  'latest a prerelease: project 1.1.0-rc.1, dependency ^1.1.0-rc.1',
-  'latest a prerelease: project 1.1.0-rc.1, dependency latest',
-  'latest a prerelease: project >=1.0.0-0, dependency *',
-  'latest a prerelease: project >=1.0.0-0, dependency latest',
-  'latest a prerelease: project x, dependency *',
-  'latest a prerelease: project x, dependency latest',
-  'latest a release: project *, dependency ^1.1.0-rc.1',
-  'latest a release: project 1.1.0-rc.1, dependency *',
-  'latest a release: project 1.1.0-rc.1, dependency ^1.1.0-rc.1',
-  'latest a release: project 1.1.0-rc.1, dependency latest',
-  'latest a release: project ^1.1.0-rc.1, dependency *',
-  'latest a release: project ^1.1.0-rc.1, dependency latest',
-  'latest a release: project latest, dependency ^1.1.0-rc.1',
-  'latest a release: project ~1.1.0-rc.1, dependency *',
-  'latest a release: project ~1.1.0-rc.1, dependency latest',
-  'prereleases only, all deprecated: project 1.1.0-rc.1, dependency ^1.1.0-rc.1',
-  'prereleases only, all deprecated: project 1.1.0-rc.1, dependency latest',
-  'prereleases only, latest deprecated: project 1.1.0-rc.1, dependency latest',
-  'prereleases only, latest deprecated: project ^1.1.0-rc.1, dependency latest',
-  'prereleases only, latest deprecated: project latest, dependency ^1.1.0-rc.1',
-  'prereleases only, latest deprecated: project ~1.1.0-rc.1, dependency latest',
-  'prereleases only, no latest: project 1.1.0-rc.1, dependency ^1.1.0-rc.1',
-  'prereleases only: project 1.1.0-rc.1, dependency *',
-  'prereleases only: project 1.1.0-rc.1, dependency ^1.1.0-rc.1',
-  'prereleases only: project 1.1.0-rc.1, dependency latest',
-];
-
 it.runIf(process.env.RIFTY_NPM_PICK_TABLE)(
-  'the prerelease table differs from npm only where recorded',
+  'the prerelease table is npm’s',
   async () => {
     const cases = Object.entries(REGISTRIES).flatMap(([label, [versions, latest]]) => [
       ...PROJECT.flatMap((project) =>
@@ -89,7 +59,7 @@ it.runIf(process.env.RIFTY_NPM_PICK_TABLE)(
       }
     };
     await Promise.all([worker(), worker(), worker(), worker()]);
-    expect(differing.sort()).toEqual([...KNOWN].sort());
+    expect(differing).toEqual([]);
   },
   600_000,
 );

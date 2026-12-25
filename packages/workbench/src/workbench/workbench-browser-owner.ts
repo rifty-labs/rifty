@@ -530,7 +530,7 @@ export function startBrowserWorkspaceOwner(
     packageAcquisition: input.packageAcquisition,
     storage: input.storage,
     ...(legacyWorkspacePrefix === undefined ? {} : { legacyWorkspacePrefix }),
-    ...(npmImageUrl && { npmImageUrl }),
+    ...(npmImageUrl && { npmImageUrl, npmImageMode: input.npmImageMode }),
     ...(input.maxCpus && { maxCpus: input.maxCpus }),
     ...(publicProjectRoot === undefined ? {} : { publicProjectRoot }),
     ...(playgroundUrlContext === undefined ? {} : { playgroundUrlContext }),
@@ -689,7 +689,7 @@ export function startBrowserWorkspaceOwner(
         pty.resizeSession(sid, cols, rows),
       resize: (sid: string, rid: string, cols: number, rows: number) =>
         pty.resize(sid, rid, cols, rows),
-      signal: (sid: string, rid: string) => pty.signal(sid, rid),
+      signal: pty.signal,
       closeSession: (sid: string, cancellation?: Error) => pty.closeSession(sid, cancellation),
     }) satisfies ProjectTerminalPort;
 
@@ -899,7 +899,8 @@ export function startBrowserWorkspaceOwner(
       const content = await transport.content.ready;
       const { packageFailure } = opened;
       // ADR-0635: `run()` repeats, visibly in its terminal, the install the open could not do.
-      const installFirst = !!npmImageUrl || packageFailure !== undefined;
+      const installFirst =
+        (!!npmImageUrl && input.npmImageMode !== 'fallback') || packageFailure !== undefined;
       const session = createBrowserProject<TReady>(
         transport,
         definition,

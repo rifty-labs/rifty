@@ -6,8 +6,7 @@ import {
   serializePackageJson,
 } from '@riftydev/npm-client';
 import {
-  companionInstallPathsForInstallResult,
-  lockfileRootMatchesRequest,
+  ownTwinsForInstallResult,
   planShadowSubstitutionsFromLockfile,
   readExistingLockfile,
   registryAcquisitionInstallPath,
@@ -92,6 +91,17 @@ function assertLockPaths(lockfile: Lockfile): void {
   }
 }
 
+/** The three request sections of the root, whatever the order of names. */
+function requestsOf(manifest: Readonly<Record<string, unknown>>): string {
+  return JSON.stringify(
+    ['dependencies', 'devDependencies', 'optionalDependencies'].map((section) =>
+      Object.entries(dependencyMap(manifest[section], section)).sort(([a], [b]) =>
+        a < b ? -1 : 1,
+      ),
+    ),
+  );
+}
+
 /** Admission of output identities, not a second dependency resolver. */
 function assertCallerPins(original: Lockfile, result: InstallResult): void {
   const plan = shadowSubstitutionPlanForInstallResult(result);
@@ -99,7 +109,7 @@ function assertCallerPins(original: Lockfile, result: InstallResult): void {
   const materializations = new Set(
     plan.substitutions.map((item) => item.materialization.installPath),
   );
-  const additions = new Set(companionInstallPathsForInstallResult(result));
+  const additions = new Set(ownTwinsForInstallResult(result));
   for (const item of plan.substitutions) {
     if (item.acquisition.kind === 'registry') additions.add(registryAcquisitionInstallPath(item));
   }
@@ -156,13 +166,7 @@ export async function produceDependencySnapshot(
   const original = await readExistingLockfile(vfs, ROOT);
   if (!original) throw new TypeError('Dependency snapshot requires an npm v3 lockfile');
   assertLockPaths(original);
-  if (
-    !lockfileRootMatchesRequest(original, {
-      dependencies: dependencyMap(manifest.dependencies, 'dependencies'),
-      devDependencies: dependencyMap(manifest.devDependencies, 'devDependencies'),
-      optionalDependencies: dependencyMap(manifest.optionalDependencies, 'optionalDependencies'),
-    })
-  )
+  if (requestsOf({ ...original.packages[''] }) !== requestsOf(manifest))
     throw new Error('Dependency snapshot manifest does not match lockfile root requests');
 
   const result = await install({

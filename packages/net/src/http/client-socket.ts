@@ -120,10 +120,6 @@ export class HttpSocketStream extends Duplex {
   override end(..._args: unknown[]): never {
     throw new NotImplementedError('http.socket.end', 'end the HTTP message instead');
   }
-
-  protected finishMessage(): void {
-    super.end();
-  }
 }
 
 interface Target {
@@ -231,7 +227,7 @@ export class ClientSocket extends HttpSocketStream {
   destroySoon(): void {
     if (this.destroyed) return;
     if (this.writable) {
-      this.finishMessage();
+      (Duplex.prototype.end as () => void).call(this);
       this.#onWritableEnd?.();
     }
     if (this.writableFinished) this.destroy();

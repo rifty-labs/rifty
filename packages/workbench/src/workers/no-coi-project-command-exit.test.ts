@@ -1,3 +1,4 @@
+import { setTimeout as hostTimeout } from 'node:timers';
 import { installProcessGlobals, riftyProcess } from '@riftydev/runtime-js/builtins/process';
 import {
   clearInterval,
@@ -211,6 +212,121 @@ throw e;`,
       /^NotImplementedError: Not implemented: zlib\.brotliDecompressSync /u,
     );
     expect(result.stderr).toMatch(/\n {4}at \S+ \(\/project\/gap\.cjs:\d+:\d+\)\n/u);
+  });
+
+  // Node v24.16.0: `L|exit 0 undefined`, `L|tick`, `L|job`, `L|await` (20/20); w.txt `job`; status 4.
+  it("runs the work its 'exit' listeners queue before the command ends, as Node", async () => {
+    const { fs, run } = fixture({
+      '/project/late.cjs': `const fs = require('node:fs');
+process.on('exit', (c) => console.log('L|exit', c, process.exitCode));
+delete process._exiting;
+process.on('exit', () => process.nextTick(() => console.log('L|tick')));
+process.on('exit', () => Promise.resolve().then(() => { console.log('L|job'); fs.writeFileSync('/project/w.txt', 'job'); }));
+process.on('exit', async () => { await null; console.log('L|await'); process.exitCode = 4; });`,
+      '/project/ok.cjs': "console.log('next', process.exitCode);",
+    });
+
+    expect(await run('node late.cjs')).toMatchObject({
+      status: 'exited',
+      exitCode: 4,
+      stdout: 'L|exit 0 undefined\nL|tick\nL|job\nL|await\n',
+    });
+    expect(new TextDecoder().decode(fs.readFileBytesSync('/project/w.txt'))).toBe('job');
+    expect(await run('node ok.cjs')).toMatchObject({ exitCode: 0, stdout: 'next undefined\n' });
+  });
+
+  // The realm outlives its programs: a timer armed before a command is the realm's, not the
+  // command's. The program works past its due time, so it comes due while the command's process
+  // exits (after its 'exit' listener, or after a process.exit or fatal throw that ended the entry
+  // and retired the command's timers); the command's own, armed in its 'exit' listener, never
+  // runs (Node). Due 500 ms out: a slow start leaves the program's work before it (`before`).
+  it.each([
+    ['setTimeout', "'exit' listener"],
+    ['setInterval', "'exit' listener"],
+    ['setTimeout', 'process.exit in the entry'],
+    ['setInterval', 'process.exit in the entry'],
+    ['setTimeout', 'throw in the entry'],
+    ['setInterval', 'throw in the entry'],
+  ] as const)(
+    "a realm %s armed before the command, due while the command exits from its %s, still runs; the command's own does not",
+    async (method, ending) => {
+      const key = Symbol.for('rifty.test.realm-timer');
+      const work = `const realm = globalThis[Symbol.for('rifty.test.realm-timer')];
+  realm.before = realm.fired();
+  while (performance.now() < realm.due + 10);`;
+      const { fs, run } = fixture({
+        '/project/exit.cjs': `process.on('exit', () => {
+  require('node:timers').setTimeout(() => require('node:fs').writeFileSync('/project/late.txt', 'late'), 0);
+  ${ending === "'exit' listener" ? work : ''}
+});
+${ending === "'exit' listener" ? '' : `${work}\n${ending === 'throw in the entry' ? "throw new Error('entry failed');" : 'process.exit(0);'}`}`,
+      });
+      let fired = 0;
+      const timer =
+        method === 'setTimeout'
+          ? realmTimeout(() => fired++, 500).unref()
+          : setInterval(() => fired++, 500).unref();
+      const realm = { due: performance.now() + 500, fired: () => fired, before: -1 };
+      (globalThis as Record<symbol, unknown>)[key] = realm;
+      try {
+        expect(await run('node exit.cjs')).toMatchObject({
+          status: 'exited',
+          exitCode: ending === 'throw in the entry' ? 1 : 0,
+        });
+        await new Promise((resolve) => hostTimeout(resolve, method === 'setTimeout' ? 20 : 550));
+        expect({
+          before: realm.before,
+          fired: method === 'setTimeout' ? fired : fired >= 2,
+          late: fs.existsSync('/project/late.txt'),
+        }).toEqual({
+          before: 0,
+          fired: method === 'setTimeout' ? 1 : true,
+          late: false,
+        });
+      } finally {
+        clearInterval(timer);
+        delete (globalThis as Record<symbol, unknown>)[key];
+      }
+    },
+  );
+
+  // Node v24.16.0: a SIGINT while those jobs run reaches no listener (20/20: `L|exit`, `L|job`, 0).
+  it("a Stop while the 'exit' listeners' jobs run reaches no SIGINT listener, as Node", async () => {
+    const fs = new MemoryFsSync();
+    fs.mkdirSync('/project', { recursive: true });
+    fs.loadFixture({
+      '/project/sig.cjs': `process.on('SIGINT', () => { console.log('L|sig'); require('node:fs').writeFileSync('/project/sig.txt', 'sig'); });
+process.on('exit', () => console.log('L|exit'));
+process.on('exit', async () => { await null; console.log('L|job'); });`,
+    });
+    setSyncMirror(fs);
+    Object.defineProperty(globalThis, 'process', { configurable: true, value: riftyProcess });
+    const controller = new AbortController();
+    const before = riftyProcess.rawListeners('SIGINT');
+    let stdout = '';
+    try {
+      await runNoCoiProjectCommand(
+        { project: { root: '/project' }, command: 'node sig.cjs', cwd: '/project', env: {} },
+        controller.signal,
+        {
+          fs,
+          flush: async () => 'memory',
+          effects: () => 'unknown',
+          onOutput(chunk, stream) {
+            if (stream !== 'stdout') return;
+            stdout += chunk;
+            // Host task ahead of the exit's own: the Stop lands while the jobs are pending.
+            if (chunk === 'L|exit\n') hostTimeout(() => controller.abort(), 0);
+          },
+        },
+      );
+      expect(controller.signal.aborted).toBe(true);
+      expect(stdout).toBe('L|exit\nL|job\n');
+      expect(fs.existsSync('/project/sig.txt')).toBe(false);
+    } finally {
+      riftyProcess.removeAllListeners('SIGINT');
+      for (const listener of before) riftyProcess.on('SIGINT', listener as () => void);
+    }
   });
 });
 

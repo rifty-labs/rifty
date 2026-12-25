@@ -6,6 +6,8 @@ import solid from 'vite-plugin-solid';
 import { registryUpstream } from '../../tools/registry/src/registry-mode.ts';
 import { riftyRegistry } from '../../tools/registry/src/vite-plugin.ts';
 import { recordDepOptimize } from './build/dep-optimize-log.ts';
+import { immutableAssetsPlugin } from './build/immutable-assets-plugin.ts';
+import { npmImagePlugin } from './build/npm-image-plugin.ts';
 import { rifySwPlugin } from './build/sw-plugin.ts';
 import { typescriptCjsNames } from './build/typescript-cjs-names.ts';
 import { workbenchWorkersPlugin } from './build/workbench-workers-plugin.ts';
@@ -113,13 +115,17 @@ const crossOriginIsolationHeaders = {
 const port = Number(process.env.RIFTY_PLAYGROUND_PORT ?? 5273);
 const aiProxyTarget = process.env.RIFTY_AI_PROXY_TARGET;
 
+const hashedWorkerFiles = new Set<string>();
+
 export default defineConfig({
   customLogger: quietLogger,
   plugins: [
     solid(),
     typescriptCjsNames(),
-    workbenchWorkersPlugin(),
+    workbenchWorkersPlugin(hashedWorkerFiles),
+    immutableAssetsPlugin(hashedWorkerFiles),
     rifySwPlugin(),
+    npmImagePlugin(),
     e2eFixturesPlugin(),
     snapshotFaultPlugin(),
     // `/npm-registry` (D-004, ADR-0586): dev + preview; mode from RIFTY_REGISTRY.
