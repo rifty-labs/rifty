@@ -1,4 +1,4 @@
-/** Paths of `git log` and `git diff` that git may read as patterns. */
+/** Paths that git may read as patterns. */
 import type { BracketPath, makeGit } from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
 import type { PathspecMapper } from './_git-checkout.ts';
@@ -16,7 +16,7 @@ const onlyNames = (path: string): boolean =>
   !/[*?]|\[[!^]|\[:|[ -.]-/.test(path) && segmentsOf(path).some(hasGlobMeta);
 
 /** What git reads otherwise than as the name of a file. */
-const isPattern = (path: string): boolean =>
+export const isPattern = (path: string): boolean =>
   path.startsWith(':') || path.includes('\\') || (hasGlobMeta(path) && !onlyNames(path));
 
 export function assertNoPattern(path: string, verb: string): void {
@@ -24,20 +24,21 @@ export function assertNoPattern(path: string, verb: string): void {
 }
 
 /**
- * `app/[slug]/page.tsx` is the file of that name. git takes `app/s/page.tsx` too: where the index
- * or a tree of `revisions` has such a one, the command is refused.
+ * `app/[slug]/page.tsx` is the file of that name. git takes `app/s/page.tsx` too: where the index, a
+ * tree of `revisions` or, for `disk`, the worktree has such a one, the command is refused.
  */
 export async function assertOnlyNamed(
   g: Git,
   verb: string,
   typed: readonly string[],
   mapPathspec: PathspecMapper,
-  revisions: readonly string[],
+  from: { readonly revisions?: readonly string[]; readonly disk?: boolean } = {},
 ): Promise<void> {
   const bracketed = typed.filter((path) => hasGlobMeta(path) && !path.endsWith('/'));
   if (bracketed.length === 0) return;
   const known = [await g.listNamed()];
-  for (const revision of revisions) {
+  if (from.disk) known.push((await g.status()).map(({ filepath }) => filepath));
+  for (const revision of from.revisions ?? []) {
     // The command itself says what is wrong with a revision.
     const oid = await g.resolveRevision(revision).catch(storageFailureOr(undefined));
     if (oid === undefined) continue;

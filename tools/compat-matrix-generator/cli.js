@@ -524,7 +524,7 @@ const matrices = [
         '`git --version`, `-C <dir>`, `--no-pager`; `mv -v`, `mv -n`, `clone -q`; a verb from a subdirectory of the repo',
         '⚠️',
         "`git version 2.53.0`, the git whose text and codes rifty's are compared with. `-c`, `--git-dir`, `--work-tree`, `-p` and others → `NotImplementedError('git.<x>')`. A wrong line of `tag`, `mv` or `clone` is refused with git's text and code. `clone --depth` takes one branch, as git does; an annotated tag of a one-branch clone is two requests of its own. A clone of an empty repository is on `main`, whatever the server calls its branch. A server whose HEAD is detached at a tag: the clone fails. `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` that name another repository than the one found → `NotImplementedError('git.GIT_DIR')`. `mv` leaves what is not staged unstaged; `clone -b`, `--bare`, `-o` and others → `NotImplementedError('git.<verb>.<x>')`. " +
-          'Repo discovery walks up to `.git/HEAD`; cwd-relative pathspecs are translated to root-relative paths for add/diff/log/checkout/restore/reset/rm/mv. Output paths remain repo-root-relative like the existing porcelain surface',
+          'Repo discovery walks up to `.git/HEAD`; cwd-relative pathspecs are translated to root-relative paths for add/diff/log/checkout/restore/reset/rm/mv. Brackets around plain names are a name for every verb, as Next, SvelteKit and Astro write them (`app/[slug]/page.tsx`); where git would take another file too (`app/s/page.tsx`) the command is refused before it writes (`git.<verb>.glob-pathspec`). Output paths remain repo-root-relative like the existing porcelain surface',
       ],
       [
         'Shallow `depth` / `singleBranch` / tag flags',

@@ -12,7 +12,7 @@ code: [packages/shell/src/commands/_git-status.ts]
 
 - `git mv a b`, `git status -s`: git `R  a -> b`, rifty `D  a` and `A  b` (git's own `--no-renames` answer).
 - Refused by name: `--porcelain=v2`, `--ignored`, `-v`, `--show-stash`, `--column`,
-  `--find-renames`/`-M`, `--no-ahead-behind`, pathspecs with globs or magic; also the harmless
+  `--find-renames`/`-M`, `--no-ahead-behind`, pathspecs with globs or magic (`app/[slug]` is a name; git lists an untracked directory of that name by its files, rifty as `app/[slug]/`); also the harmless
   `--no-column`, `--no-verbose`, `--no-ignored`, `--no-show-stash`.
 - Not read: `status.short`, `status.branch`, `status.relativePaths`, `status.renames`,
   `advice.statusHints`.
