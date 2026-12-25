@@ -146,6 +146,8 @@ it('a hold outlasts the spacing of saves and its caps: what is held is a list of
   for (const { at, run } of timers) if (at <= now) run();
   await turn();
   expect(batches).toEqual([1]);
+  // No timer turns meanwhile: an endless delay is 1 ms to the real one.
+  expect(timers.filter(({ at }) => at === Number.POSITIVE_INFINITY)).toEqual([]);
   release();
   expect(batches).toEqual([1, 4097]);
 });
