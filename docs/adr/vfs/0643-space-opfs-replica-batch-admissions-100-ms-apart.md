@@ -138,10 +138,13 @@ microtask flags) schedule events, not persistence: nothing to reuse.
    as on main) when an op is pending
    - at the read's path or an ancestor — a write, a parent's `rm -r`, a rename
      whose source or destination is the path or an ancestor;
-   - for `stat`/`readdir`, directly inside the path — a create, remove or
-     rename end there changes the listing and the directory's mtime; a
-     grandchild changes neither, so the rule stops at direct children.
-     `exists` asks neither, so it skips this check.
+   - for `readdir`, directly inside the path — a create, remove or rename end
+     there changes the listing; a grandchild does not, so the rule stops at
+     direct children. For `stat` such an op changes only the directory's
+     mtime, which its commit takes from the live tree: `stat` answers kind,
+     size and mode from the store and, with an op pending directly inside,
+     the mtime from the live tree — it waits for no child (`exists` through
+     it).
    A link is followed by a second store call on its target path
    (`LinkResolvingVfs`), with its own check: a pending op on the target or on a
    directory of its resolved path is seen. Nothing pending → no barrier. Cost:
@@ -150,19 +153,20 @@ microtask flags) schedule events, not persistence: nothing to reuse.
    one commit of what gathered. Readers:
    - embedders (above);
    - Workbench owner storage proof: after its own `flush()`;
-   - no-COI installer equality (`InstallMirrorVfs`): only on a path
-     `isPersistenceClean` reports with nothing pending at or above it —
-     `readFile` for a write, `exists` for `mkdir -p`. A pending direct child
-     leaves a directory clean: every install's stamp demote removes
-     `node_modules/.rifty-install-stamp.json`, each bin claim's `mkdir -p .bin`
-     follows the last shim's write. So neither read waits, and a cached
-     install's `mkdir -p` enqueues no op: one would put a pending op above
-     every path under it and turn their skips into writes. Counted (no-COI
-     `vite@7.3.6`, 4 bins, cold + 2 repeat installs, 2 runs): commits 4/7/7,
-     0 reads waited. Earlier counts (base before #1083 merged): a pending
-     direct child making a directory unclean gave 5/7/7, 0 reads waited, but
-     put directory ops in the cached install; a directory `stat` under the
-     old clean check gave 5/10/10, 3 reads waited per repeat;
+   - no-COI installer equality (`InstallMirrorVfs`, as on main): only on a
+     path `isPersistenceClean` reports with nothing pending at or above it —
+     `readFile` for a write, `stat().isDirectory` for `mkdir -p`. A pending
+     direct child leaves a directory clean: every install's stamp demote
+     removes `node_modules/.rifty-install-stamp.json`, each bin claim's
+     `mkdir -p .bin` follows the last shim's write. So neither read waits,
+     and a cached install's `mkdir -p` enqueues no op (one would put a pending
+     op above every path under it and turn their skips into writes). Counted
+     (no-COI `vite@7.3.6`, 4 bins, cold + 2 repeat installs, 2 runs; ops /
+     commits / reads waited): this rule 344/4/0, 19/7/0, 19/7/0; main at the
+     same base the same. Before (other bases): a pending direct child making
+     a directory unclean added a directory op per claim (23 ops per repeat),
+     and with it the cached install's writes; a `stat` waiting for children
+     gave 5/10/10 commits, 3 reads waited per repeat;
    - Workbench and no-COI guest realms: none — kernel workers pair no async
      view (`sync-rpc-fs.ts`), the no-COI one is `SyncMirrorVfs`, the live tree;
    - a runtime Worker given `storage`: none on the guest stream path — guest
@@ -239,5 +243,7 @@ microtask flags) schedule events, not persistence: nothing to reuse.
   above makes it unclean); `replica-async-read.spec.ts` also runs a bin claim
   over the replica: `mkdir -p .bin` right after the last shim, behind a held
   commit, neither waits nor leaves the directory unclean;
+  `install-mirror-proof.spec.ts` (files layout) `kind`: another writer
+  replaced a clean directory with a file, `mkdir -p` does not skip;
   `tests/no-coi/no-coi-install-dedup.spec.ts` (a cached install writes neither
   `nanoid/` nor its `index.js`).

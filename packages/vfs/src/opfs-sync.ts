@@ -671,6 +671,11 @@ export class OpfsFsSync implements FsSync {
     return this.scheduler.afterMutations(apply);
   }
 
+  /** Replica `stat`: an op pending at `path`, above it or directly inside it (ADR-0643 §7). */
+  hasPendingInside(path: string): boolean {
+    return this.scheduler.hasPendingFor(path, true);
+  }
+
   /** A replica read sees the writes before it that can change its answer (ADR-0643 §7). */
   readBarrier(path: string, children: boolean): Promise<void> | undefined {
     if (this.scheduler.hasPendingFor(path, children)) return this.scheduler.reportingBarrier();

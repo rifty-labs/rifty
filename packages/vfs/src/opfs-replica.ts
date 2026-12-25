@@ -82,9 +82,14 @@ class ReplicaVfs implements Vfs {
     );
   }
 
+  /** A pending direct child changes only a directory's mtime, which its commit takes from the live
+   * tree: answered from there, so `stat` waits for no child (ADR-0643 §7). */
   async stat(path: string): Promise<VfsStat> {
     const normalized = normalizeAbsolute(path);
-    return this.read(normalized, 'file', () => this.store.stat(normalized), true);
+    const stat = await this.read(normalized, 'file', () => this.store.stat(normalized));
+    if (!stat.isDirectory || !this.sync().hasPendingInside(normalized)) return stat;
+    const live = this.sync().statSyncOrNull(normalized)?.mtime;
+    return live === undefined ? stat : { ...stat, mtime: live };
   }
 
   async readdir(path: string): Promise<readonly VfsDirent[]> {
@@ -92,11 +97,9 @@ class ReplicaVfs implements Vfs {
     return this.read(normalized, 'dir', () => this.store.readdir(normalized), true);
   }
 
-  /** Whether the path exists: a direct child changes a directory's listing and mtime, not that. */
   async exists(path: string): Promise<boolean> {
-    const normalized = normalizeAbsolute(path);
     try {
-      await this.read(normalized, 'file', () => this.store.stat(normalized));
+      await this.stat(path);
       return true;
     } catch (error) {
       if (error instanceof VfsError && error.code === 'ENOENT') return false;
