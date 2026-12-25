@@ -271,21 +271,17 @@ export async function runNodeEntryBootstrap(): Promise<void> {
       // (nodemon) whose referenced watcher/timer handles are its Node lifetime.
       // The owner signal/peer boundary remains the physical stop authority.
       drainFromLaunch: launch.kind !== 'eval',
-      awaitDrain: () => awaitDrain({ capMs: Number.POSITIVE_INFINITY, hasRef: portsHoldLoop }),
+      awaitDrain: () => awaitDrain({ hasRef: portsHoldLoop }),
       servePreview,
       postListening: (ports) => postNodeProcessListeningControl(proc, ports, previewScope),
       exit: (...code) => nodeExit(...code),
       exitNaturally: () => exitNodeProcessAfterJobs(proc),
     });
-  } else if (launch.kind === 'worker-thread') {
-    // ADR-0446 §5: a worker thread ends when its loop drains — no cap, as in Node
-    // (a referenced `parentPort` or a listening server keeps it until terminate()) — then Node's exit.
-    await runEntryToDrain({ capMs: Number.POSITIVE_INFINITY, hasRef: portsHoldLoop });
-    await exitNodeProcessAfterJobs(proc);
   } else {
-    // execSync `node <script>` child: Node's natural exit after the loop drains —
+    // ADR-0446 §5: a worker thread ends when its loop drains — no cap, as in Node
+    // (a referenced `parentPort` or a listening server keeps it until terminate()) — then Node's exit:
     // `'exit'` once, then `exitCode ?? 0` (ADR-0445 rule 6). The throw carries the code.
-    await runEntryToDrain();
+    await runEntryToDrain({ hasRef: portsHoldLoop });
     await exitNodeProcessAfterJobs(proc);
   }
 }
