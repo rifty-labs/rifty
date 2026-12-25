@@ -15,6 +15,7 @@ import {
 } from '@riftydev/io';
 import { asyncContext, bindFrame, enterTurn, runInFrame } from '@riftydev/io/internal';
 import type { ProcessHandle } from '@riftydev/kernel';
+import { assertGuestAlive, atGuestDeath, isGuestDead } from '@riftydev/kernel/internal';
 import { referenceChildPipe } from '../internal/child-pipe-reference.ts';
 import {
   type NodeIpcChannel,
@@ -63,6 +64,15 @@ export let retiredParentCleanup: (child: object) => ((release: () => void) => vo
 // Public construction ignores arguments. Only the runtime can supply a live handle.
 export const childStart = Symbol('childStart');
 
+interface ChildStreams {
+  readonly receiver?: SameRealmParent;
+  readonly stdout: Readable;
+  readonly stderr: Readable;
+  readonly stdin: Writable;
+  readonly expose: readonly [boolean, boolean, boolean];
+  readonly slots: number;
+}
+
 export class ChildProcess extends EventEmitter {
   /** Allocated by `ProcessManager` — PID space is unified across the runtime. */
   declare readonly pid: number;
@@ -102,14 +112,7 @@ export class ChildProcess extends EventEmitter {
           handle: ProcessHandle,
           /** The fork's IPC `serialization`; `null` without an IPC channel. */
           ipc: NodeIpcSerialization | null,
-          streams: {
-            readonly receiver?: SameRealmParent;
-            readonly stdout: Readable;
-            readonly stderr: Readable;
-            readonly stdin: Writable;
-            readonly expose: readonly [boolean, boolean, boolean];
-            readonly slots: number;
-          },
+          streams: ChildStreams,
         ]
   ) {
     super();
@@ -136,7 +139,10 @@ export class ChildProcess extends EventEmitter {
     const queued = receiver?.deliverQueued ?? direct;
     const inline = receiver?.deliverInline ?? direct;
     const tick = this.#tick;
-    const parentEnded = () => receiver?.retired() ?? isNodeProcessExiting(this.ownerProcess);
+    // A sh's child is the sh's: it goes on when the program here is dead of a signal.
+    const parentEnded = () =>
+      receiver?.retired() ??
+      (isNodeProcessExiting(this.ownerProcess) && (this.#isOwn(handle) || !isGuestDead()));
     const release = () => {
       const cleanup = this.#releaseLifetime;
       this.#releaseLifetime = undefined;
@@ -213,6 +219,7 @@ export class ChildProcess extends EventEmitter {
     for (const pipe of pipes) {
       pipe.once('close', settle);
     }
+    if (!receiver) this.#letGoAtDeath(handle, streams);
     const destroyStdin = streams.stdin.destroy;
     const exit = (code: unknown, signal: unknown): void => {
       // A same-realm fork already queued exit behind its spawn tick. A refused
@@ -347,6 +354,20 @@ export class ChildProcess extends EventEmitter {
     }
   }
 
+  /** A parent dead of a signal holds no end of a pipe: its child's input and IPC end. */
+  #letGoAtDeath(handle: ProcessHandle, { stdin, expose }: ChildStreams): void {
+    if (!this.#isOwn(handle)) return;
+    const cancel = atGuestDeath(() => {
+      if (expose[0]) stdin.end();
+      if (this.connected && handle.kind === 'worker') handle.disconnect();
+    });
+    handle.on('close', cancel);
+  }
+
+  #isOwn(handle: ProcessHandle): boolean {
+    return handle.ppid === (this.ownerProcess as { pid?: unknown }).pid;
+  }
+
   #announceSpawn(): void {
     if (this.#spawned) return;
     this.#spawned = true;
@@ -472,6 +493,7 @@ export class ChildProcess extends EventEmitter {
   }
 
   kill(sig: string | number = 'SIGTERM'): boolean {
+    assertGuestAlive();
     const signal = childSignal(sig);
     const handle = this.handle;
     if (!handle || this.#status !== null) return false;

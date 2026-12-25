@@ -1,0 +1,2 @@
+- `setImmediate()` handles have Node's `ref`, `unref`, `hasRef` and `[Symbol.dispose]`; Next.js 16 calls them while it prerenders. `setImmediate(x)` refuses what is not a function.
+- `require('timers').promises` is `timers/promises`; its `setImmediate(value, { ref: false })` does not hold the process.

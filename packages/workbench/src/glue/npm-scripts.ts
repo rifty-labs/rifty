@@ -198,10 +198,7 @@ async function installProject(
     const manifest = await readManifest(deps.vfs, ctx.cwd);
     const line = await projectScript(deps.vfs, ctx.cwd, manifest, event);
     if (line === undefined) continue;
-    const { name, version } = manifest;
-    log.output(
-      `\n> ${name && version ? `${name}@${version} ` : ''}${event}\n> ${line.trim().replaceAll('\n', '\n> ')}\n\n`,
-    );
+    log.output(scriptBanner(manifest, event, line));
     const { result, path } = await startScript(event, line, line, manifest, ctx, deps);
     const exit = typeof result === 'number' ? { code: result, signal: null } : result;
     // npm ends by the script's signal before it reports.
@@ -228,6 +225,18 @@ async function projectScript(
     manifest.gypfile !== false &&
     (await vfs.exists(`${cwd}/binding.gyp`));
   return builds ? 'node-gyp rebuild' : undefined;
+}
+
+/** What npm prints before a script: `@npmcli/run-script` `run-script-pkg.js`, the words as given. */
+function scriptBanner(
+  { name, version }: Manifest,
+  event: string,
+  command: string,
+  words: readonly string[] = [],
+): string {
+  const id = name && version ? `${name}@${version} ` : '';
+  const line = [command.trim().replaceAll('\n', '\n> '), ...words].join(' ');
+  return `\n> ${id}${event}\n> ${line}\n\n`;
 }
 
 /** `line`: the script's `command` with the arguments of `npm run`. */
@@ -288,15 +297,18 @@ async function runPackageScript(
   }
   // npm: `ignore-scripts` still runs the named script, without its pre and post.
   const hooks = (await npmIgnoreScripts(deps.vfs, ctx, ignoreScripts)) ? {} : packageScripts;
-  const steps: readonly (readonly [event: string, command?: string, line?: string])[] = [
+  // With `--json` stdout is the script's alone.
+  const print = flags.includes('--json') ? log.error : log.output;
+  const steps: readonly (readonly [event: string, command?: string, words?: string[]])[] = [
     [`pre${scriptName}`, hooks[`pre${scriptName}`]],
-    [scriptName, command, appendScriptArguments(command, operands)],
+    [scriptName, command, operands],
     [`post${scriptName}`, hooks[`post${scriptName}`]],
   ];
   let result: ShellCommandResult = 0;
-  for (const [event, script, line = script] of steps) {
-    if (script === undefined || line === undefined) continue;
-    log.output(`> ${line}\n`);
+  for (const [event, script, words = []] of steps) {
+    if (script === undefined) continue;
+    print(scriptBanner(manifest, event, script, words));
+    const line = appendScriptArguments(script, words);
     ({ result } = await startScript(event, script, line, manifest, ctx, deps));
     if (shellCommandExitCode(result) !== 0) return result;
   }

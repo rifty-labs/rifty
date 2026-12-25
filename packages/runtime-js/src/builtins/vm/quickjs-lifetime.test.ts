@@ -407,9 +407,9 @@ it('an object whose copy failed half way is copied whole by the next run', () =>
   const read =
     'JSON.stringify([tree.first.v, tree.trapped.last, tree.after.v, tree.self === tree])';
   try {
-    expect(() => quickjsEngine.runInContext(read, context)).toThrow('trap');
+    expect(() => quickjsEngine.run({ code: read }, context)).toThrow('trap');
     fail = false;
-    expect(quickjsEngine.runInContext(read, context)).toBe('[1,3,2,true]');
+    expect(quickjsEngine.run({ code: read }, context)).toBe('[1,3,2,true]');
   } finally {
     quickjsEngine.disposeContext(context);
   }
@@ -430,9 +430,9 @@ it('a getter that makes a new object on each read ends the copy, and the context
   });
   const context = { made: make() };
   try {
-    expect(() => quickjsEngine.runInContext('made.v', context)).toThrow(RangeError);
+    expect(() => quickjsEngine.run({ code: 'made.v' }, context)).toThrow(RangeError);
     endless = false;
-    expect(quickjsEngine.runInContext('made.v', context)).toBe(1);
+    expect(quickjsEngine.run({ code: 'made.v' }, context)).toBe(1);
   } finally {
     quickjsEngine.disposeContext(context);
   }
@@ -447,8 +447,8 @@ it('copies data 50,000 links deep and refuses one more', () => {
   const read = 'let n = 0; for (let o = head; o; o = o.next) n++; n';
   const [at, over] = [chain(50_000), chain(50_001)];
   try {
-    expect(quickjsEngine.runInContext(read, at)).toBe(50_000);
-    expect(() => quickjsEngine.runInContext(read, over)).toThrow(RangeError);
+    expect(quickjsEngine.run({ code: read }, at)).toBe(50_000);
+    expect(() => quickjsEngine.run({ code: read }, over)).toThrow(RangeError);
   } finally {
     quickjsEngine.disposeContext(at);
     quickjsEngine.disposeContext(over);
@@ -491,11 +491,11 @@ it('a copy that fails on every run keeps its seeds for the next, not a new set e
 
 it('a context made before the engine memory grew reads keys and lengths after it', () => {
   const before: Record<string, unknown> = { a: 1 };
-  const read = (code: string) => quickjsEngine.runInContext(code, before);
+  const read = (code: string) => quickjsEngine.run({ code }, before);
   try {
     expect(read('b = 2')).toBe(2);
     // Past the 16 MB the engine starts with: every earlier view of its memory is detached.
-    expect(quickjsEngine.runInContext('new Uint8Array(40 << 20).length', {})).toBe(40 << 20);
+    expect(quickjsEngine.run({ code: 'new Uint8Array(40 << 20).length' }, {})).toBe(40 << 20);
     expect(read('c = [1, 2, 3]')).toEqual([1, 2, 3]);
     expect(Object.keys(before)).toEqual(['a', 'b', 'c']);
     expect(Object.keys(read('({ d: 4, [Symbol.iterator]: 1 })') as object)).toEqual(['d']);

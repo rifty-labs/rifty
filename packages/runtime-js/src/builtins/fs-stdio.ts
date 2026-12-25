@@ -1,4 +1,5 @@
 import { NotImplementedError } from '@riftydev/io';
+import { assertGuestAlive } from '@riftydev/kernel/internal';
 import { fsError } from './fs-errors.ts';
 import { checkedSliceBounds, readPositionOf } from './fs-read-arguments.ts';
 import { Stats } from './fs-stats.ts';
@@ -14,6 +15,7 @@ import {
 } from './stdio-fd-source.ts';
 
 function descriptors(): ProcessFdSources {
+  assertGuestAlive();
   const source = (publicNodeProcess() as { [PROCESS_FDS]?: ProcessFdSources })[PROCESS_FDS];
   if (!source) throw new NotImplementedError('fs.stdio', 'process has no descriptor sources');
   return source;

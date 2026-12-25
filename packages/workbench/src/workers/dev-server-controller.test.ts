@@ -76,6 +76,47 @@ describe('createDevServerController', () => {
     expect(ctrl.status).toBe('stopped');
   });
 
+  it.each([
+    ['a stop', true],
+    ['a failure', false],
+  ] as const)('an exit by the program itself is %s when signalled=%s', async (_is, signalled) => {
+    let fail = (_failure: DevServerFailure): void => {};
+    const exit = { code: 0, signal: null } as const;
+    let deliver = (_signal: 'SIGINT'): void => {};
+    const { ctrl, dev } = wired(async (ctx) => {
+      ctx.foreground?.join(() => {});
+      return {
+        port: 5174,
+        failure: new Promise((resolve) => {
+          fail = resolve;
+        }),
+        stop: async () => exit,
+      };
+    });
+    const run = ctrl.run(
+      {
+        ...commandContext(new AbortController().signal),
+        foreground: {
+          ending: 'SIGTERM',
+          join: (next) => {
+            deliver = next;
+            return () => {};
+          },
+        },
+      },
+      HOST_PREVIEW_ORIGIN,
+    );
+    await vi.waitFor(() => expect(ctrl.status).toBe('running'));
+    if (signalled) deliver('SIGINT');
+    fail({ kind: 'exit', ...exit, error: new Error('dev-server child exited after listening') });
+    if (signalled) await expect(run).resolves.toEqual(exit);
+    else await expect(run).rejects.toThrow('exited after listening');
+    expect([dev().at(-1)?.status, dev().at(-1)?.error !== undefined]).toEqual([
+      'stopped',
+      !signalled,
+    ]);
+  });
+
   it('tags lifecycle frames with the owning pty session id when provided', async () => {
     const { boot } = fakeBoot(5174);
     const { ctrl, dev } = wired(boot);

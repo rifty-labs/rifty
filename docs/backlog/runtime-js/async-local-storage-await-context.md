@@ -51,7 +51,7 @@ Limits of the rewrite:
   a block too (0 of 15 754 in this repository's `node_modules`), or that calls `eval` beside one;
 - `eval` under another name (`const e = eval; e(text)`), and `Function` in the isolate: the text runs
   unrewritten;
-- code of `vm.runInContext`/`runInNewContext` after an `await`;
+- a `vm` context of the QuickJS engine, after an `await`;
 - a promise callback registered before the program first reads `AsyncLocalStorage`; an async
   generator's `next`/`throw`/`return` taken off it before that, and its caller after the call; a lazy
   thenable given to a queued `return()`; a yielded thenable that rejects.

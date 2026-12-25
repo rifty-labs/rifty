@@ -136,6 +136,18 @@ class DuplexImplementation extends DuplexReadableBase {
     return this.writableSide.writableLength;
   }
 
+  get writableCorked(): number {
+    return this.writableSide.writableCorked;
+  }
+
+  cork(): void {
+    this.writableSide.cork();
+  }
+
+  uncork(): void {
+    this.writableSide.uncork();
+  }
+
   get writableEnded(): boolean {
     return this.writableSide.writableEnded;
   }

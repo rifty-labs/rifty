@@ -1,0 +1,1 @@
+- `node:vm`'s `rewrite` engine (`process.env.__RIFTY_VM_ENGINE = 'rewrite'` in the program) is V8 with a scope over the context object, as elsewhere in rifty.

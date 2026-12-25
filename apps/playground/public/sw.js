@@ -956,7 +956,7 @@
   var OPEN = "rifty-sync-fs-open/v1";
   var REQUEST = "rifty-sync-fs-request/v1";
   var PATH = "__rifty_sync_fs/";
-  var TIMEOUT_MS = 3e4;
+  var SYNC_FS_TIMEOUT_MS = 3e4;
   var ANSWERED_BY = { "Rifty-Sync-Fs": "v1" };
   function installSyncFsInterceptor(scope) {
     const prefix = new URL(PATH, scope.registration.scope).pathname;
@@ -1002,7 +1002,7 @@
                   headers: ANSWERED_BY
                 })
               ),
-              TIMEOUT_MS
+              SYNC_FS_TIMEOUT_MS
             );
             channel.port1.onmessage = (reply) => {
               settle(

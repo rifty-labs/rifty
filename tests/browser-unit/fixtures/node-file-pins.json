@@ -545,7 +545,7 @@
     },
     "stack-vm-contexts": {
       "stdout": "typeof\t\"function\"\nlate\t\"Error: late\"\nhook\t\"ctx\"\nread-in-main\t\"ctx\"\nmain-hook\t\"main\"\n",
-      "stderr": "[rifty] node:vm is using the hardened-rewrite engine (opt-in). Known divergences vs the default QuickJS real realm: cross-realm identity (instanceof across contexts), direct eval leaks to host, no real global-object semantics. See docs.\n",
+      "stderr": "[rifty] node:vm runs contexts in the page's own V8 (the 'rewrite' engine, opt-in). Known divergence vs Node: contexts share the built-in classes (Array, Object, Error, …), so instanceof is true across contexts and a patched prototype is seen by all. See docs.\n",
       "exitCode": 0
     },
     "throw-late-message": {
