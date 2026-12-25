@@ -15,6 +15,8 @@ const LINES: readonly (readonly [line: string, shown: string])[] = [
   ['cat | wc -l', 'ab\n'],
   ['x=$(</dev/stdin)', 'ab\n'],
   ['while read x; do :; done', 'ab\n'],
+  ['timeout 9 wc -l', 'ab\n'],
+  ['timeout 9 cat', 'ab\nab\n'],
   ['sh -c "cat; echo in"', 'ab\nab\n'],
   [`cat | ${NODE}`, 'ab\n'],
 ];

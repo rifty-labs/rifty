@@ -1,4 +1,4 @@
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, type SignalName } from '@riftydev/io';
 import {
   resetNodeProcessExit,
   riftyProcess,
@@ -168,18 +168,23 @@ export async function runNoCoiProjectCommand(
     let cutShort = false;
     // Ends the wait for an entry that never settles; the drain then settles with the terminal.
     let killed = (): void => {};
-    const abort = () => {
+    const take = (sent: SignalName): void => {
       // Node: an exiting process runs no signal listener (its 'exit' jobs may still run).
       if (isNodeProcessExiting(riftyProcess)) return;
       try {
-        kill(riftyProcess.pid, 'SIGINT');
+        kill(riftyProcess.pid, sent);
       } catch {
         // No listener: the process ended there, as Node's, without `'exit'`.
         cutShort = evaluating;
         killed();
       }
     };
+    const abort = (): void => take('SIGINT');
     ctx.signal?.addEventListener('abort', abort, { once: true });
+    const leaveForeground = ctx.foreground?.join((sent) => {
+      invocation.signalChildren(sent);
+      take(sent);
+    });
     try {
       riftyProcess.env = { ...ctx.env };
       riftyProcess.argv = [riftyProcess.execPath, ...argv];
@@ -257,6 +262,7 @@ export async function runNoCoiProjectCommand(
     } finally {
       endHttp?.();
       ctx.signal?.removeEventListener('abort', abort);
+      leaveForeground?.(null);
       // A rejected drain leaves the realm owned until the host physically terminates it.
       if (!requiresTermination) {
         invocation.end();

@@ -529,22 +529,22 @@ export class ProcessManager {
   }
 
   /**
-   * kill(2) from any realm: the root ledger answers. A listener runs in its process's own time;
-   * the reply says only that the signal was sent.
+   * kill(2) from any realm, `tree`: to each descendant too. The root ledger answers that the signal
+   * was sent; a listener runs in its process's own time.
    */
-  signal(pid: number, signal: SignalName | null): SignalOutcome {
+  signal(pid: number, signal: SignalName | null, tree = false): SignalOutcome {
     const record = this.table.get(pid);
     const { exitCode = null, signalCode = null } = record?.handle ?? {};
     // Its `'exit'` event is running, the root may not know yet: Node has reaped it.
     if ((exitCode ?? signalCode) !== null || this.settlingPids.has(pid)) return 'ESRCH';
     const upstream = readKernelSyncApi();
     if (upstream !== null && !this[HAS_LOCAL_AUTHORITY]()) {
-      return upstream.call(PROCESS_SIGNAL_RPC, { pid, signal }) as SignalOutcome;
+      return upstream.call(PROCESS_SIGNAL_RPC, { pid, signal, tree }) as SignalOutcome;
     }
     if (pid === 1) return signal === null ? 'ok' : 'EPERM';
     if (record === undefined) return this.pendingRemote.has(pid) ? 'ok' : 'ESRCH';
     if (record.hostOwned) return 'EPERM';
-    if (signal !== null) this.signals.one(record, signal);
+    if (signal !== null) this.signals[tree ? 'tree' : 'one'](record, signal);
     return 'ok';
   }
 
@@ -1139,11 +1139,9 @@ export function installProcessFederation(manager: ProcessManager): void {
     return null;
   });
   handlers.register(PROCESS_SIGNAL_RPC, (payload) => {
-    const record = rpcRecord(payload, ['pid', 'signal'], PROCESS_SIGNAL_RPC);
-    return manager.signal(
-      positivePid(record.pid, 'process.signal pid'),
-      record.signal === null ? null : decodeSignal(record.signal, 'process.signal signal'),
-    );
+    const { pid, signal, tree } = rpcRecord(payload, ['pid', 'signal', 'tree'], PROCESS_SIGNAL_RPC);
+    const name = signal === null ? null : decodeSignal(signal, 'process.signal signal');
+    return manager.signal(positivePid(pid, 'process.signal pid'), name, tree === true);
   });
   handlers.register(PROCESS_SNAPSHOT_RPC, (payload) => {
     rpcRecord(payload, [], PROCESS_SNAPSHOT_RPC);
