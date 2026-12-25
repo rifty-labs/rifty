@@ -7,7 +7,7 @@ import { StashRefusal, isGitNotFound } from './errors.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { IgnoreRules } from './ignore-rules.ts';
 import { dropStash, logStash, mendStashLog } from './stash-log.ts';
-import { planWorktreeChanges, writeWorktreeEntry } from './worktree-entry.ts';
+import { placeEntry, removeEntries, removeFile } from './worktree-entry.ts';
 
 type Entry = WalkerEntry | null | undefined;
 async function same(a: Entry, b: Entry) {
@@ -38,7 +38,6 @@ export async function stashChanges(
   refIdx: number | undefined,
   abs: (path: string) => string,
   preflight: (refs: string[]) => Promise<void>,
-  ensureParentDirs: (path: string) => Promise<void>,
 ) {
   const io = fs.promises;
   // The adapter resolves relative gitdir pointers against the physical worktree.
@@ -245,20 +244,16 @@ export async function stashChanges(
     if (errors.length) throw new StashRefusal(`${errors.join('\n')}\nAborting`, 1, op === 'pop');
   }
 
-  const removed = edits.filter((edit) => !edit.target).map((edit) => edit.path);
-  const { unlink } = await planWorktreeChanges(io, abs, new Set(), removed);
-  for (const path of emptyDirs) await io.rmdir(abs(path));
+  await removeEntries(io, abs, [], { directories: emptyDirs });
   for (const { path, target, index } of edits) {
-    const at = abs(path);
     if (target) {
-      await ensureParentDirs(path);
-      await writeWorktreeEntry(io, at, target.mode, target.bytes);
+      await placeEntry(io, abs, path, target.mode, target.bytes);
       if (index) {
         const { oid, mode } = target;
         await git.updateIndex({ ...repo, filepath: path, add: true, oid, mode });
       }
     } else {
-      if (unlink.has(path)) await io.unlink(at);
+      await removeFile(io, abs, path);
       if (index) await git.remove({ ...repo, filepath: path });
     }
   }

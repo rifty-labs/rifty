@@ -17,7 +17,7 @@ export const httpMatrix = {
     [
       "`server.on('upgrade')` WebSocket",
       '⚠️',
-      'Bridge-backed RFC 6455 upgrade socket; browser Origin and target Host remain distinct; real npm `ws` server and client modes tested on registered local ports. Servers that validate Origin (webpack-dev-server, Angular CLI, Storybook on webpack-dev-server) must allow-list the exact Playground page hostname in their own visible config; the bridge does not rewrite Host or Origin. A base HTTP client upgrade can also reach a separate URL bridge and loses an explicit Host header (backlog `net/http-upgrade-destination-and-host`). A refused upgrade (`401` written to the socket, `ServerResponse#assignSocket`) fails the client with an error without a code: the status and body do not reach it (`net/upgrade-refusal-reply-lost`).',
+      'Bridge-backed RFC 6455 upgrade socket; browser Origin and target Host remain distinct; real npm `ws` server and client modes tested on registered local ports, also between two processes: when one is killed the other gets 1006. The no-COI tier reaches no server of another process: `NotImplementedError` `http.ClientRequest.upgrade` (backlog `net/no-coi-ws-between-processes`). With no server on the port `ECONNREFUSED` takes 0.5 s; Node gives it at once. Servers that validate Origin (webpack-dev-server, Angular CLI, Storybook on webpack-dev-server) must allow-list the exact Playground page hostname in their own visible config; the bridge does not rewrite Host or Origin. A base HTTP client upgrade can also reach a separate URL bridge and loses an explicit Host header (backlog `net/http-upgrade-destination-and-host`). A refused upgrade (`401` written to the socket, `ServerResponse#assignSocket`) fails the client with an error without a code: the status and body do not reach it (`net/upgrade-refusal-reply-lost`).',
     ],
     [
       'WebSocket bridge flow control',
@@ -27,7 +27,7 @@ export const httpMatrix = {
     [
       'WebSocket closing handshake and half-close',
       '⚠️',
-      'The bridge can report 1000 without a peer reply (Node with ws reports 1006 after timeout). A raw client that reads Close and never replies stays open until the client ends it. Node closes it when the server’s timeout expires. Raw client end sends no FIN. Server socket end closes both directions, so composition can finish early. See `net/ws-bridge-close`.',
+      'The bridge can report 1000 without a peer reply (Node with ws reports 1006 after timeout). A raw client that reads Close and never replies stays open, and keeps its process, until the client ends it or the server’s process is gone. Node closes it when the server’s timeout expires. Raw client end sends no FIN. Server socket end closes both directions, so composition can finish early. See `net/ws-bridge-close`.',
     ],
     [
       'Framed net.Server disconnection',

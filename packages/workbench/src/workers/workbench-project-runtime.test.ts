@@ -22,7 +22,7 @@ import {
   NODE_ENTRY_BOOTSTRAP_PROTOCOL,
   type NodeEntryBootstrapPayload,
 } from '@riftydev/runtime-js/builtins/node-entry-url';
-import type { VfsMutationGuard } from '@riftydev/vfs';
+import { type FsSync, OpfsFsSync, type VfsMutationGuard } from '@riftydev/vfs';
 import { createMemoryFs, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { npmSource } from '../../../../tools/publishing/npm-image.mjs';
@@ -648,13 +648,15 @@ async function harness(
     readonly registry?: RegistryClient;
     readonly install?: InstallFn;
   },
+  /** The owner's store; a memory pair by default. */
+  store?: FsSync,
 ) {
   const pair = createMemoryFs();
-  const { authority, installStampClaims } = createOwnerVfsAuthorityComposition(pair.fsSync, {
-    ownerEpoch: 'workbench-project-runtime-test',
-    initialRoots: ['/'],
-  });
-  setSyncMirror(authority, { async: pair.vfs });
+  const { authority, installStampClaims } = createOwnerVfsAuthorityComposition(
+    store ?? pair.fsSync,
+    { ownerEpoch: 'workbench-project-runtime-test', initialRoots: ['/'] },
+  );
+  setSyncMirror(authority, store ? {} : { async: pair.vfs });
   authority.mkdirSync(`${ROOT}/src`, { recursive: true });
   authority.mkdirSync(`${ROOT}/node_modules/.bin`, { recursive: true });
   authority.writeFileSync(
@@ -2746,6 +2748,68 @@ describe('Workbench project runtime', () => {
     }
     await expect(run).resolves.toBeUndefined();
     expect(timeline).toEqual(['barrier-entered', 'barrier-settled', 'exit']);
+    await h.runtime.close();
+  });
+
+  it('a command that wrote returns to the prompt with nothing still gathering for the OPFS replica (ADR-0643)', async () => {
+    // The real replica mirror; its native commit is the absent browser API: record what each carries.
+    vi.spyOn(OpfsFsSync, 'isSupported').mockReturnValue(true);
+    const committed: string[] = [];
+    // The command's commit stays wedged until the prompt is back: the command end must not wait.
+    const wedge = deferred<void>();
+    const refuse = () => Promise.reject(new Error('replica writes its image'));
+    const store = new OpfsFsSync(
+      {
+        kind: 'directory',
+        name: '',
+        getFileHandle: refuse,
+        getDirectoryHandle: refuse,
+        removeEntry: refuse,
+      } as unknown as FileSystemDirectoryHandle,
+      { readFile: refuse, writeFile: refuse, rm: refuse },
+      {
+        replica: {
+          assertWritable: () => {},
+          closeAfter: () => {},
+          commit: async (mutations) => {
+            const paths = mutations.flatMap((operation) => operation.paths);
+            committed.push(...paths);
+            if (paths.includes(`${ROOT}/out.txt`)) await wedge.promise;
+            return { base: false };
+          },
+        },
+      },
+    );
+    let atExit: string[] | null = null;
+    const h = await harness(
+      (frame) => {
+        if (frame.type === 'pty:exit' && frame.rid === 'run-write') atExit = [...committed];
+      },
+      packageConfig,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      store,
+    );
+    // Setup's writes are on disk: only the command's write can be gathering.
+    await h.authority.flush();
+    h.runtime.handlePtyFrame({ type: 'pty:open', sid: 'terminal-write' });
+    try {
+      await h.runtime.handlePtyFrame({
+        type: 'pty:exec',
+        sid: 'terminal-write',
+        rid: 'run-write',
+        line: 'echo written > out.txt',
+        cols: 80,
+        rows: 24,
+        isTTY: true,
+      });
+      // In a commit before the exit frame, well inside its 100 ms gather window.
+      expect(atExit).toContain(`${ROOT}/out.txt`);
+    } finally {
+      wedge.resolve(undefined);
+    }
     await h.runtime.close();
   });
 

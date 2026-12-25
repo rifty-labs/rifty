@@ -757,9 +757,6 @@ export class ClientRequest extends EventEmitter {
   #receive(socket: ClientSocket, result: TransportResult): void {
     if ('upgrade' in result) {
       this.#upgrade = result.upgrade;
-      // `_http_client.js:665` detaches the socket for the guest; here the guest
-      // gets the upgrade's own socket, so this one's idle timer ends with its role.
-      socket.setTimeout(0);
       if (this.destroyed) {
         result.upgrade.cleanup();
         result.upgrade.socket.destroy();

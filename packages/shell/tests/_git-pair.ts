@@ -1,12 +1,14 @@
+/** A repository in rifty beside one of the host's git. */
 import { spawnSync } from 'node:child_process';
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
   readlinkSync,
-  realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -55,8 +57,8 @@ export async function pair() {
     disk.writeFileSync(`/r/${name}`, new TextEncoder().encode(content));
   };
   const remove = (name: string) => {
-    rmSync(join(cwd, name));
-    disk.rmSync(`/r/${name}`, {});
+    rmSync(join(cwd, name), { recursive: true });
+    disk.rmSync(`/r/${name}`, { recursive: true });
   };
   /** Every file: the disk as somebody left it. */
   const files = (): Record<string, string> => {
@@ -75,15 +77,44 @@ export async function pair() {
   };
   const hostFiles = (): Record<string, string> => {
     const all: Record<string, string> = {};
-    for (const entry of readdirSync(cwd, { recursive: true, withFileTypes: true })) {
-      // Node goes on into a directory behind a link.
-      if (realpathSync(entry.parentPath) !== entry.parentPath) continue;
-      const path = join(entry.parentPath, entry.name).slice(cwd.length + 1);
-      if (entry.isSymbolicLink()) all[path] = `-> ${readlinkSync(join(cwd, path))}`;
-      if (entry.isFile() && !path.startsWith('.git/'))
-        all[path] = readFileSync(join(cwd, path), 'utf8');
-    }
+    const walk = (at: string): void => {
+      for (const entry of readdirSync(join(cwd, at), { withFileTypes: true })) {
+        const path = join(at, entry.name);
+        if (path === '.git') continue;
+        if (entry.isSymbolicLink()) all[path] = `-> ${readlinkSync(join(cwd, path))}`;
+        else if (entry.isDirectory()) walk(path);
+        else all[path] = readFileSync(join(cwd, path), 'utf8');
+      }
+    };
+    walk('');
     return all;
+  };
+  const link = (target: string, name: string) => {
+    symlinkSync(target, join(cwd, name));
+    disk.symlinkSync(target, `/r/${name}`);
+  };
+  const chmod = (name: string, mode: number) => {
+    chmodSync(join(cwd, name), mode);
+    disk.chmodSync(`/r/${name}`, mode);
+  };
+  const mkdir = (name: string) => {
+    mkdirSync(join(cwd, name), { recursive: true });
+    disk.mkdirSync(`/r/${name}`, { recursive: true });
+  };
+  /** rifty's repository becomes a copy of the host's, whatever git made of it. */
+  const takeOver = () => {
+    disk.rmSync('/r', { recursive: true });
+    const walk = (at: string): void => {
+      disk.mkdirSync(`/r${at}`, {});
+      for (const entry of readdirSync(join(cwd, at), { withFileTypes: true })) {
+        const path = `${at}/${entry.name}`;
+        if (entry.isDirectory()) walk(path);
+        else if (entry.isSymbolicLink())
+          disk.symlinkSync(readlinkSync(join(cwd, path)), `/r${path}`);
+        else disk.writeFileSync(`/r${path}`, readFileSync(join(cwd, path)));
+      }
+    };
+    walk('');
   };
   /** Files, index and HEAD, to the byte. */
   const state = () => ({
@@ -116,5 +147,32 @@ export async function pair() {
   for (const name of ['a', 'b', 'c', 'd/e']) write(name, `${name} base\n`);
   await both('add', '.');
   await both('commit', '-m', 'base');
-  return { cwd, disk, oracle, rifty, both, write, remove, files, hostFiles, state, reread };
+  return {
+    cwd,
+    disk,
+    oracle,
+    rifty,
+    both,
+    write,
+    remove,
+    link,
+    chmod,
+    mkdir,
+    files,
+    hostFiles,
+    state,
+    reread,
+    takeOver,
+    env,
+  };
+}
+
+export type Repo = Awaited<ReturnType<typeof pair>>;
+
+/** The guest's index, read by the host's git. */
+export function indexOf({ cwd, disk }: Repo): string {
+  const copy = join(cwd, '.git/guest-index');
+  writeFileSync(copy, disk.readFileBytesSync('/r/.git/index'));
+  const env = { PATH: process.env.PATH, GIT_INDEX_FILE: copy };
+  return spawnSync('git', ['ls-files', '-s'], { cwd, encoding: 'utf8', env }).stdout;
 }

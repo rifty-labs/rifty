@@ -14,8 +14,9 @@ import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { countLines, isBinary } from './line-count.ts';
 import { shallowCommits } from './shallow.ts';
-import { gitdirOf, parentsOf } from './switch-tree.ts';
+import { gitdirOf } from './switch-tree.ts';
 import type { GitIdentity } from './types.ts';
+import { parentsOf } from './worktree-entry.ts';
 
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 

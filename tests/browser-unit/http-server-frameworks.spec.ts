@@ -49,11 +49,24 @@ const EXPECTED = {
     'exits at once true',
   ],
   'unref.mjs': ['answered true', 'closed', 'exit'],
+  'ws-processes.mjs': [
+    'no server ECONNREFUSED',
+    'welcome /chat?room=1',
+    'echo hey',
+    'binary true 0102',
+    'pong p',
+    'client saw 4001 bye / server saw 4001 bye',
+    'client killed: server saw 1006 ',
+    'server killed: client saw 1006',
+    'restarted welcome /chat?room=1',
+    'busy server: welcome /chat?room=1',
+    'server quit at the connection: client saw 1006',
+  ],
 };
 
 const programs = new URL('./fixtures/http-servers/', import.meta.url);
 
-test('Fastify, NestJS, socket.io, inject(), supertest, response middleware and an unref()ed server run as in Node', async ({
+test('Fastify, NestJS, socket.io, inject(), supertest, response middleware, an unref()ed server and `ws` between processes run as in Node', async ({
   page,
 }) => {
   test.setTimeout(180_000);

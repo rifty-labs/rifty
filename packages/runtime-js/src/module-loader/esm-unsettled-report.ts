@@ -9,6 +9,7 @@ import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { currentJob } from './esm-job-state.ts';
 import type { EsmJob, EsmLoaderDeps } from './esm-job-types.ts';
 import { isLineTerminator, topLevelAwaitSites } from './esm-tla-sites.ts';
+import { moduleKey } from './resolved-module-read.ts';
 
 /** Node's `kUnderlineBufsize`. */
 const UNDERLINE_BUFSIZE = 1020;
@@ -25,7 +26,7 @@ export function unsettledTopLevelAwaitWarnings(root: EsmJob, deps: EsmLoaderDeps
     }
     for (const dependency of job.prepared?.dependencies ?? []) {
       if (dependency.resolved.kind !== 'esm') continue;
-      const record = deps.registry.get(dependency.resolved.id);
+      const record = deps.registry.get(moduleKey(dependency.resolved));
       const child = record === undefined ? undefined : currentJob(record, deps);
       if (child === undefined || visited.has(child)) continue;
       visited.add(child);

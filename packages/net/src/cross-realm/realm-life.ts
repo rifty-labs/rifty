@@ -44,21 +44,26 @@ export function onRealmDeath(realm: string, over: AbortSignal, died: () => void)
 }
 
 /**
- * This realm answers for `port` until the returned call. Its thread may be busy for any time: the
- * lock answers for it, as the kernel does for a listening socket.
+ * This realm answers on the channel `name` until the returned call. Its thread may be busy for any
+ * time: the lock answers for it, as the kernel does for a listening socket.
  */
-export function holdPort(port: number): () => void {
+export function holdChannel(name: string): () => void {
   let release!: () => void;
   const released = new Promise<void>((resolve) => {
     release = resolve;
   });
-  void locks?.request(PORT_LOCK_PREFIX + port, () => released);
+  void locks?.request(name, () => released);
   return release;
 }
 
-/** Whether a realm answers for `port`. No `query()`: Node 24.16's tells of its own thread alone. */
-export async function portHeld(port: number): Promise<boolean> {
+/** Whether a realm answers on the channel `name`. No `query()`: Node 24.16's tells of its own thread alone. */
+export async function channelHeld(name: string): Promise<boolean> {
   const options = { mode: 'shared', ifAvailable: true } as const;
   if (locks === undefined) return false;
-  return locks.request(PORT_LOCK_PREFIX + port, options, (lock) => lock === null);
+  return locks.request(name, options, (lock) => lock === null);
 }
+
+/** `holdChannel` for the HTTP requests to `port`. */
+export const holdPort = (port: number): (() => void) => holdChannel(PORT_LOCK_PREFIX + port);
+
+export const portHeld = (port: number): Promise<boolean> => channelHeld(PORT_LOCK_PREFIX + port);

@@ -29,11 +29,19 @@ export type ModuleRoute = 'import' | 'require' | 'main';
 // not a parity regression. opencode imports `.txt`/`.sql`/`.md`/`.prompt`.
 const TEXT_EXTENSIONS = ['.txt', '.sql', '.md', '.prompt'] as const;
 
+export const isTextFile = (path: string): boolean =>
+  TEXT_EXTENSIONS.some((extension) => path.endsWith(extension));
+
 export interface ResolvedModule {
   readonly id: string;
   readonly kind: ModuleKind;
   readonly source: string;
-  /** The module's own URL when that is not its path's file URL (`node -e`'s `[eval1]`). */
+  /** Query and hash of an ES module `import`ed under hooks: its URL has them, its path does not. */
+  readonly suffix?: string;
+  /**
+   * The module's own URL when that is not its path's file URL (`node -e`'s `[eval1]`, a query); equal
+   * to `id` for a module that is no file (`virtual:x` of a hook).
+   */
   readonly url?: string;
   /** The directory of the package the resolved file belongs to (for `__dirname` etc.). */
   readonly packageRoot: string | null;
@@ -48,6 +56,11 @@ export interface ResolvedModule {
   readonly packageType?: string | undefined;
   /** JavaScript a hook compiled, whatever its file's suffix: no source transform is due. */
   readonly compiled?: boolean;
+  /**
+   * Set on a module `import` loaded under hooks; true for CommonJS text a load hook gave in the
+   * file's place.
+   */
+  readonly hooked?: boolean;
   /** `compileCjsSource`'s analysis of exactly {@link source}, computed ahead ({@link ModuleAnalysis}). */
   readonly analysis?: CjsAnalysis;
 }
@@ -76,6 +89,20 @@ export function moduleTexts(bytes: Uint8Array): { raw: string; compiled: string;
   const kept = utf8KeepingBom.decode(bytes);
   const raw = kept.charCodeAt(0) === 0xfeff ? kept.slice(1) : kept;
   return { raw, compiled: withoutShebang(raw), cjs: withoutShebang(kept) };
+}
+
+/** One instance per URL (Node): what the registry and a graph know an ES module by. */
+export function moduleKey({ id, suffix }: ResolvedModule): string {
+  return suffix === undefined ? id : `${id}\0${suffix}`;
+}
+
+/** Drops `id`'s entries, those of its URLs with a query or hash included. */
+export function deleteInstances(
+  entries: { keys(): Iterable<string>; delete(key: string): boolean },
+  id: string,
+): void {
+  entries.delete(id);
+  for (const key of entries.keys()) if (key.startsWith(`${id}\0`)) entries.delete(key);
 }
 
 export interface PackageScopeRecord {

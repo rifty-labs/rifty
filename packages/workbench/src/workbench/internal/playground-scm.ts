@@ -340,7 +340,7 @@ export async function createPlaygroundScmAdapter(
       if ((await statusLines(relative)).includes('??')) {
         throw new Error(`Cannot discard untracked path ${path}`);
       }
-      await git.checkout({ op: 'restore', pathspecs: [relative] });
+      await git.checkout({ op: 'restore', pathspecs: [relative], keepUntracked: true });
       await refreshAfterMutation();
     },
 

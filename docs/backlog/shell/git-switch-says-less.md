@@ -19,6 +19,7 @@ code: [packages/git/src/switch-ref.ts, packages/git/src/left-behind.ts, packages
 | behind | `Your branch is behind 'origin/main' by 1 commit, and can be fast-forwarded.` + `  (use "git pull" to update your local branch)` | nothing |
 | upstream deleted | `Your branch is based on 'origin/main', but the upstream is gone.` + `  (use "git branch --unset-upstream" to fixup)` | nothing |
 | a carried-over file that became a link / got only another mode / has a non-ASCII name | `T`, `M`, the name quoted | `M`, no line, the name as is |
+| `git reset` lists a file that became a link / a directory | `T` | `M` / `D` |
 | leaving loose commits with `advice.detachedHead=false` / `core.abbrev=12` | no advice on `git branch`, 12 characters | the advice, 7 characters |
 | a new branch with `branch.autoSetupRebase=always` | `… by rebasing.`, `branch.<name>.rebase=true` | neither |
 | a new branch with `branch.autoSetupMerge=inherit` | stderr: `warning: asked to inherit tracking from …` | no warning; no upstream, as in git |
@@ -33,6 +34,7 @@ code: [packages/git/src/switch-ref.ts, packages/git/src/left-behind.ts, packages
 | `submodule.recurse=true` in `~/.gitconfig` (no global config is read), a changed submodule in a directory that becomes a file | refused, the change stays | switches, the change is gone |
 | `submodule.recurse = " 0"` or an empty directory alone in that submodule | switches | `git.submodule.recurse` |
 | `submodule.recurse` in a `config.worktree` without `extensions.worktreeConfig`, which git does not read | switches | `git.submodule.recurse` |
+| `submodule.recurse=true`, `reset --hard`, a changed and staged file in a submodule | puts the submodule's files back too | leaves the submodule alone, 0 |
 
 `git status` has the upstream lines too. Contract sketch: one count of commits on each side for both
 commands; RED rows go into the table test beside git.
