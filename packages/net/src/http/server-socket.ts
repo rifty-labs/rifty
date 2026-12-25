@@ -35,6 +35,9 @@ type Piece = Pick<WriteChunk, 'chunk' | 'encoding'>;
  */
 const UNREAD_MS = 2_000;
 
+/** Node hears that its client left about so long after it gave the last byte. */
+const LEAVE_MS = 2;
+
 export class ServerSocket extends Duplex implements MessageSocket {
   readonly remoteAddress = '127.0.0.1';
   readonly remoteFamily = 'IPv4';
@@ -77,8 +80,8 @@ export class ServerSocket extends Duplex implements MessageSocket {
       // Told by `end()` in its own async context if that brought the last byte, else in none.
       whole: () => {
         runInFrame(null, deferTick, undefined, [answered]);
-        // Written past the response, whose end would close it.
-        if (!this._httpMessage?._headerSent) deferTick(() => ServerSocket.release(this));
+        // Written past the response, whose end would close it: closed as by a client that left.
+        if (!this._httpMessage?._headerSent) setTimeout(() => ServerSocket.release(this), LEAVE_MS);
       },
       gone: () => this.destroy(),
     });
@@ -94,7 +97,7 @@ export class ServerSocket extends Duplex implements MessageSocket {
       const reply = socket.#reply;
       // It has all it wanted. Node hears of it later than of an `end()` that is on its way.
       if (reply.bodyWhole && socket._httpMessage?.finished === false)
-        setTimeout(() => socket.destroy(), 2);
+        setTimeout(() => socket.destroy(), LEAVE_MS);
       // A parked upload observes the reset at its next read or reply.
       else if (socket[demand] && !reply.started) req.once('close', () => socket.destroy());
       else socket.destroy();

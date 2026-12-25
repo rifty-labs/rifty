@@ -32,7 +32,7 @@ export default {
         const seen = [];
         const server = http.createServer((q, s) => {
           for (const e of ['finish', 'close']) s.on(e, () => seen.push(e + ' ' + S.getStore()));
-          program(q, s, (store, bytes) => S.run(store, () => s.write(bytes, () => seen.push(store + ' ' + S.getStore()))));
+          program(q, s, (store, bytes) => S.run(store, () => s.write(bytes, function () { seen.push(store + ' ' + S.getStore() + (this && 'run' in this ? ' holder' : '')); })));
         });
         await new Promise((ok) => server.listen(0, ok));
         const length = await new Promise((ok) => http.get({ port: server.address().port, agent: false }, (m) => {

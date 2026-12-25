@@ -9,6 +9,7 @@ const c: ParityCase = {
   drainCapMs: 20_000,
   code: `
     const http = require('node:http');
+    const { Readable, pipeline } = require('node:stream');
     const sized = { 'Content-Length': 2 };
     const programs = {
       'end() on its way': (q, s) => { s.writeHead(200, sized); s.write('ok'); setImmediate(() => s.end()); },
@@ -17,6 +18,14 @@ const c: ParityCase = {
       'chunked, last chunk on the socket': (q, s) => { s.write('ok'); setImmediate(() => q.socket.write('0\\r\\n\\r\\n')); },
       'body on the socket': (q, s) => { s.flushHeaders(); q.socket.write('2\\r\\nok\\r\\n0\\r\\n\\r\\n'); },
       'all on the socket': (q) => q.socket.write('HTTP/1.1 200 OK\\r\\nContent-Length: 2\\r\\n\\r\\nok'),
+      'piped to the socket, its end on its way': (q, s, seen) => {
+        async function* reply() {
+          yield 'HTTP/1.1 200 OK\\r\\nContent-Length: 2\\r\\n\\r\\nok';
+          await new Promise((ok) => setImmediate(ok));
+        }
+        // First in the row whenever it comes: here after 'close', on Node before.
+        pipeline(Readable.from(reply()), q.socket, (e) => seen.unshift('piped ' + (e?.code ?? 'ok')));
+      },
     };
     (async () => {
       const hold = setInterval(() => {}, 1000); // The runner's drain does not count an open connection.
@@ -25,7 +34,7 @@ const c: ParityCase = {
         const server = http.createServer((q, s) => {
           for (const e of ['finish', 'close']) s.on(e, () => seen.push(e));
           q.socket.on('close', () => seen.push('socket close'));
-          program(q, s);
+          program(q, s, seen);
         });
         await new Promise((ok) => server.listen(0, ok));
         const body = await new Promise((ok) => http.get({ port: server.address().port, agent: false }, (m) => {
