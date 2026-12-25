@@ -225,7 +225,7 @@ export function evaluateSyncJob(
         namespace = evaluateSyncJob(child, deps, stack, dfs);
         lowerCycleIndex(dfs, job, dfs.low.get(child));
       } else {
-        const record = deps.registry.get(moduleKey(dependency.resolved));
+        const record = deps.registry.get(dependency.resolved.id);
         if (record?.state === 'loading' && record.kind !== 'esm') {
           throw requireCycleError(dependency.resolved.id);
         }

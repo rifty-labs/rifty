@@ -19,11 +19,12 @@ for (const [from, to] of [
  */
 const c: ParityCase = {
   kind: 'child-worker',
-  expectedPhysicalWorkers: 12,
+  expectedPhysicalWorkers: 13,
   cwd: '/project',
   setup: { files },
   code: `
 const { spawn } = require('node:child_process');
+const root = require('node:url').pathToFileURL(process.cwd()).href;
 const run = (args) => new Promise((resolve) => {
   const child = spawn(process.execPath, args);
   let out = '';
@@ -34,11 +35,12 @@ const run = (args) => new Promise((resolve) => {
 (async () => {
   const programs = [['order.cjs'], ['chain.cjs'], ['fresh.cjs'], ['virtual.cjs'], ['meta.mjs'], ['instances.mjs'], ['patched.cjs'],
     ['-r', './pre.cjs', 'main.cjs'], ['-r', './pre.cjs', 'main.mjs'], ['-r', './pre.cjs', 'es.js'],
-    ['-r', './typed.cjs', 'typed-main.ts'], ['-r', './typed.cjs', 'typed-module.ts']];
+    ['-r', './typed.cjs', 'typed-main.ts'], ['-r', './typed.cjs', 'typed-module.ts'],
+    ['-r', './main-url.cjs', 'main-url.mjs']];
   for (const args of programs) {
     const [code, out] = await run(args);
     console.log('==', args.join(' '), code);
-    process.stdout.write(out);
+    process.stdout.write(out.replaceAll(root, ''));
   }
 })();
 `,

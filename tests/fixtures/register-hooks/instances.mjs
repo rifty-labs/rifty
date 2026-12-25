@@ -29,3 +29,6 @@ for (const [id, w] of ['3px', '5px'].entries()) {
 writeFileSync(at('./one.cjs'), 'module.exports = {};');
 const cjs = await Promise.all(['', '?1', '?2'].map((q) => import(`./one.cjs${q}`)));
 console.log('CommonJS', new Set(cjs.map((m) => m.default)).size);
+writeFileSync(at('./cycle.cjs'), "require('./cycle.mjs');");
+writeFileSync(at('./cycle.mjs'), "import './cycle.cjs?1';");
+console.log('cycle', await import('./cycle.cjs').catch((error) => error.code));

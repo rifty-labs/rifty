@@ -587,7 +587,11 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
       // A `.ts` is what the loader takes it for: it strips no CommonJS one.
       kind: asRead && isTypeScriptFormat(format as string) ? asRead.kind : kind,
       source: importedText(kind, text),
-      hooked: kind === 'cjs' && !result.shouldBeReloadedByCJSLoader && source != null,
+      hooked:
+        kind === 'cjs' &&
+        !result.shouldBeReloadedByCJSLoader &&
+        source != null &&
+        !isTypeScriptFormat(format as string),
     };
   }
 

@@ -55,6 +55,7 @@ import {
   importedMain,
   isEsmMain,
   isTextFile,
+  moduleKey,
   safeEndsWith,
 } from './resolved-module-read.ts';
 import { detectJavaScriptKind } from './resolver-profile.ts';
@@ -657,7 +658,7 @@ function createModuleLoaderCore(
   // warnings and 13; the entry is a pending import until it settles, as before.
   const trackEsmEntry = (resolved: ResolvedModule) =>
     trackEntryEvaluation(() => {
-      const record = registry.get(resolved.id);
+      const record = registry.get(moduleKey(resolved));
       const job = record === undefined ? undefined : currentJob(record, deps);
       return job === undefined ? '' : unsettledTopLevelAwaitWarnings(job, deps);
     });
@@ -672,7 +673,7 @@ function createModuleLoaderCore(
       // Claimed synchronously by the CJS execution; an ES module entry never is.
       pendingMain = { id: resolved.id, onMain };
       if (resolved.kind === 'esm') {
-        mainEsm = resolved.id;
+        mainEsm = moduleKey(resolved);
         onEsm?.();
       }
       const loaded = deps.loadAsyncResolved(resolved);
