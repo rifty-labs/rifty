@@ -1018,8 +1018,8 @@ if (import.meta.hot) import.meta.hot.accept();
   for (const closed of [result.previewA.close, result.reopenedPreviewA.close]) {
     expect(closed.order).toEqual(['run-exited', 'project-closed']);
     // The project's close hangs its terminals up; Vite has no SIGHUP listener:
-    // its shell status (ADR-0595).
-    expect(closed.exit).toEqual({ code: 129, signal: null });
+    // the signal is its physical exit (ADR-0257).
+    expect(closed.exit).toEqual({ code: null, signal: 'SIGHUP' });
     expect(closed.closeExit).toEqual(closed.exit);
     expect(closed.terminalClosure.default).toMatchObject({
       rejected: true,
