@@ -15,13 +15,13 @@ type LinkFiles = (
   vfs: Vfs,
   root: string,
   packages: readonly PreparedInstallPackage[],
-  checkpoint: () => void,
+  checkpoint: () => void | Promise<void>,
 ) => Promise<void>;
 type LinkBins = (
   vfs: Vfs,
   root: string,
   claims: readonly PackageBinClaim[],
-  checkpoint: () => void,
+  checkpoint: () => void | Promise<void>,
 ) => Promise<void>;
 
 interface PhaseApi {

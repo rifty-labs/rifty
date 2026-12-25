@@ -170,9 +170,9 @@ export async function pair() {
 export type Repo = Awaited<ReturnType<typeof pair>>;
 
 /** The guest's index, read by the host's git. */
-export function indexOf({ cwd, disk }: Repo): string {
+export function indexOf({ cwd, disk }: Repo, ...how: string[]): string {
   const copy = join(cwd, '.git/guest-index');
   writeFileSync(copy, disk.readFileBytesSync('/r/.git/index'));
   const env = { PATH: process.env.PATH, GIT_INDEX_FILE: copy };
-  return spawnSync('git', ['ls-files', '-s'], { cwd, encoding: 'utf8', env }).stdout;
+  return spawnSync('git', ['ls-files', '-s', ...how], { cwd, encoding: 'utf8', env }).stdout;
 }

@@ -1,0 +1,1 @@
+- `install()` gives the thread up about every 10 ms while it writes the tree; `InstallOptions.isAlone` answering that no program runs beside: every 100 ms.

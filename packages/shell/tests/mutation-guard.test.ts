@@ -258,6 +258,25 @@ describe('Shell VFS mutation guard', () => {
     }
   });
 
+  it('a git move of several plans each of them', async () => {
+    installMemoryFs();
+    const fs = syncMirror();
+    fs.mkdirSync('/repo/d/e', { recursive: true });
+    for (const file of ['/repo/a', '/repo/d/e/g']) fs.writeFileSync(file, enc.encode(file));
+    const batches: VfsMutationIntent[][] = [];
+    const shell = guardedShell(recordingGuard(batches), '/repo');
+    expect((await shell.run('git init; git add .; mkdir k')).exitCode).toBe(0);
+    batches.length = 0;
+    expect((await shell.run('git mv a d k')).exitCode).toBe(0);
+    expect(batches.flat().filter(({ kind }) => kind === 'rename')).toEqual([
+      { kind: 'rename', sourcePath: '/repo/a', targetPath: '/repo/k/a' },
+      { kind: 'rename', sourcePath: '/repo/d', targetPath: '/repo/k/d' },
+    ]);
+    batches.length = 0;
+    expect((await shell.run('git mv k/a k/d nowhere')).exitCode).toBe(128);
+    expect(batches.flat().filter(({ kind }) => kind === 'rename')).toEqual([]);
+  });
+
   it('guards git worktree moves once with the semantic rename paths', async () => {
     installMemoryFs();
     const vfs = asyncVfs();

@@ -63,6 +63,7 @@ import {
   type PackageInstallExecution,
 } from '../workers/package-acquisition-authority.ts';
 import { installArtifactIdentityForTier } from './install-artifact-identity.ts';
+import { installBesideOthers } from './install-beside-others.ts';
 
 export { installNotKeptReason };
 
@@ -141,6 +142,8 @@ export interface NpmShellCommandDeps {
    *  OPFS failed to hold); `undefined` means "no durability tier" (memory
    *  backend) and reads as clean. */
   readonly flush?: () => Promise<PersistFailureReport | undefined>;
+  readonly holdSaving?: () => () => void;
+  readonly isAlone?: () => boolean;
   /** An install completed and storage kept it. */
   readonly onInstallKept?: (root: string) => void;
   /** Single owner-realm package mutation authority shared with boot/restore. */
@@ -522,7 +525,7 @@ export async function executeNpmInstallOperation(
       ? undefined
       : prefetchCandidate;
   try {
-    const result = await installFn({
+    const options: InstallOptions = {
       vfs: deps.vfs,
       runtimeTier: deps.runtimeTier,
       cwd: ctx.cwd,
@@ -543,6 +546,7 @@ export async function executeNpmInstallOperation(
       ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
       ...(deps.assertPortablePaths ? { assertPortablePaths: deps.assertPortablePaths } : {}),
       ...(deps.beforeLink ? { beforeLink: deps.beforeLink } : {}),
+      ...(deps.isAlone ? { isAlone: deps.isAlone } : {}),
       ...(deps.replacesTree?.() ? { replacesTree: true } : {}),
       ...(deps.keptTree || execution?.keptTree ? { keptTree: true } : {}),
       ...(deps.foreignTree?.() ? { foreignTree: true } : {}),
@@ -562,7 +566,8 @@ export async function executeNpmInstallOperation(
       onWarning: (line) => {
         log.warn(`npm warn ${line}\n`);
       },
-    });
+    };
+    const result = await installBesideOthers(installFn, options, deps, execution);
     const elapsedMs = Math.round(performance.now() - start);
 
     if (ctx.signal?.aborted) throw ctx.signal.reason;

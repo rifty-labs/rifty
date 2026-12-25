@@ -48,6 +48,7 @@ export function followingOwnerAuthority(
     withPathPreflight: authority.withPathPreflight,
     assertPortablePaths: (paths) => authority.assertPortablePaths(paths),
     flush: (options) => authority.flush(options),
+    holdSaving: () => authority.holdSaving(),
     fence: async () => authority.fence?.(),
   } satisfies OwnerVfsAuthority);
 }
