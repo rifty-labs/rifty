@@ -36,7 +36,11 @@ values.
    built-in npm's script env (`glue/npm-lifecycle.ts`, ADR-0649; table vs npm
    11.21.3 in `workers/test-fixtures/npm-script-env-table.ts`). Pinned there:
    `PATH= npm run x` runs the line where npm's own `sh` spawn fails (PATH = the
-   prefix alone).
+   prefix alone). Open in the built-in npm: a script's line finds rifty's own
+   command (`node`, `uname`) before one of that name in `.bin`, and `.bin` where the
+   line's `PATH` lacks it (npm's `sh` reads `PATH` alone, as its nested `sh -c` does
+   here); `cd link && npm run x` looks for the package and its `.bin` up the path as
+   typed, npm up the physical one.
 6. Add shell unit tests and playground owner tests proving env survives PTY runs
    and reaches `node <file>`/npm scripts.
 

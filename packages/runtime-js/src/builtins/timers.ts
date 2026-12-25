@@ -611,18 +611,21 @@ const postTask = scheduler?.postTask?.bind(scheduler);
 /**
  * @internal Queues callbacks of the poll phase: before every timer and immediate an earlier one left.
  * Chromium runs a due timer between two messages, a `user-blocking` task before both. Elsewhere the
- * immediates of now: a clock the program fakes later holds none back.
+ * immediates of now: a clock the program fakes later holds none back. `holds`: the loop waits for it.
  */
-export function pollCallbackQueue(): (run: () => void) => void {
+export function pollCallbackQueue(): (run: () => void, holds?: boolean) => void {
   if (!postTask) {
     const { setImmediate } = globalThis;
-    return (run) => void setImmediate(run);
+    return (run, holds = true) => {
+      const turn = setImmediate(run) as { unref?(): void };
+      if (!holds) turn.unref?.();
+    };
   }
-  return (run) => {
-    keepaliveRef();
+  return (run, holds = true) => {
+    if (holds) keepaliveRef();
     postTask(
       () => {
-        keepaliveUnref();
+        if (holds) keepaliveUnref();
         if (isActiveProcessExiting() || turnMustWait(run)) return;
         const turn = openTurn();
         let returned = false;

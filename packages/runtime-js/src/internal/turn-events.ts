@@ -70,7 +70,7 @@ function withTurn(
   if (target === globalThis && OWN.has(type)) return args;
   if (typeof listener !== 'function' && (typeof listener !== 'object' || listener === null))
     return args;
-  const run = turnOf(listener);
+  const run = turnEvents.opensOwnTurn.has(listener) ? undefined : turnOf(listener);
   return run === undefined ? args : [type, run, ...rest];
 }
 

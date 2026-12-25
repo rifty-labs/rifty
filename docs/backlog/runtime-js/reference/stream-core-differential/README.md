@@ -27,7 +27,7 @@ here names the binding's owner, since the differential bypasses the wiring.
 | ownership rows | here |
 |---|---|
 | in-process `m1`, hook matrix, `m2`, `m3`, `m6`, `m7`, `m8` | equal |
-| in-process `m4`, `w1`, `c-*` (10 programs) | equal (`w1` `win-4.out`: a race) |
+| in-process `m4`, `w1`, `c-*` (10 programs) | equal |
 | `m5` | equal (`member types` since `fs.writev` landed, 2026-12-09); its 16 MiB row runs as `m5b-write-16mib` |
 | `m10` | 2 rows pinned: rifty's `getEventListeners` of a host signal throws |
 | `b1` | equal but fs.read vs timer (pinned in its race); «fs.writev / fs.fsync …» equal since 2026-12-09 |

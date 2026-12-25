@@ -14,7 +14,7 @@
 import { registerBuiltins } from '@riftydev/io';
 import { globalProcessManager, readKernelProcessSpec, readKernelSyncApi } from '@riftydev/kernel';
 import { atGuestDeath } from '@riftydev/kernel/internal';
-import { netBuiltins } from '@riftydev/net/internal/builtins';
+import { netBuiltins, realmHeld } from '@riftydev/net/internal/builtins';
 import { sqliteBuiltins } from '@riftydev/net/internal/sqlite-builtins';
 import {
   applyNodeProcessTerminalBootstrap,
@@ -120,6 +120,7 @@ async function bootstrapDevServerChild(): Promise<void> {
     const stopServing = onRegistryChange(() =>
       serveCurrentPorts({ listPorts, servePreview, served }),
     );
+    await realmHeld();
     await bootDevServer({
       cfg: c.cfg,
       publishSnapshot: () => send({ type: 'rifty:dev-snapshot' }),

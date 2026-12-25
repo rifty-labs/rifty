@@ -262,12 +262,15 @@ function readOnce(fs: GitFs): GitFs {
       lstat,
       async readdir(path) {
         // GitWalkerFs types every entry and fails on a missing one. An entry deleted since the
-        // listing is no entry.
+        // listing is no entry, nor is a path socket.
         const names = await inner.readdir(path);
         const found = await Promise.all(
           names.map((name) => lstat(joinPath(path, name)).catch(absentOnProbe)),
         );
-        return names.filter((_, i) => found[i]);
+        return names.filter((_, i) => {
+          const entry = found[i];
+          return entry && (entry.isFile() || entry.isDirectory() || entry.isSymbolicLink());
+        });
       },
     },
   };

@@ -3,7 +3,7 @@
  * dash 0.5.12's for `sh -c` (ADR-0618). An option known to that shell and missing here is refused by
  * name: with the whole line when it is literal (`missingOption`), else when it is reached.
  */
-import { NotImplementedError } from '@riftydev/io/internal/primitives';
+import { NotImplementedError, shellCommandExitCode } from '@riftydev/io/internal/primitives';
 import { VfsError } from '@riftydev/vfs/internal';
 import { bashNumber } from './bash-variables.ts';
 import {
@@ -18,9 +18,10 @@ import {
 } from './builtin-options.ts';
 import { type Builtin, parse } from './builtin.ts';
 import { isLineBuiltin } from './command-names.ts';
+import { encodeText } from './commands/_line-text.ts';
 import { resolve, strerror } from './commands/_shared.ts';
 import { DEFAULT_PATH } from './executable-file.ts';
-import { dashNumber, exitStatus } from './exit-status.ts';
+import { dashNumber, exactExit, exitStatus } from './exit-status.ts';
 import { deviceFd, openInput, writerOf } from './fds.ts';
 import { jobs, kill, wait } from './job-builtins.ts';
 import { type ReadChar, readFields, readRecord } from './read-fields.ts';
@@ -29,8 +30,29 @@ import { Exit, Jump, Return, Unassignable } from './shell-state.ts';
 import { evaluateTest } from './test-expression.ts';
 
 export function lineBuiltin(name: string, bash: boolean): Builtin | undefined {
+  if (!bash && name === 'echo') return dashEcho;
   return isLineBuiltin(name, bash) ? BUILTINS[name] : undefined;
 }
+
+const ESCAPES: Readonly<Record<string, string>> = {
+  ...{ a: '\x07', b: '\b', e: '\x1b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v', '\\': '\\' },
+};
+/** dash reads escapes in every word and knows `-n` alone; `\\c` ends the output. */
+const dashEcho: Builtin = ({ args, fds }) => {
+  const bare = args[0] === '-n';
+  const [text] = `${args.slice(bare ? 1 : 0).join(' ')}${bare ? '' : '\n'}`.split(
+    /(?<=(?<!\\)(?:\\\\)*)\\c/su,
+    1,
+  );
+  const read = text!.replace(/\\(?:0([0-7]{0,3})|([abefnrtv\\]))/gu, (_, octal, letter) => {
+    if (letter !== undefined) return ESCAPES[letter]!;
+    const byte = Number.parseInt(octal || '0', 8) & 0xff;
+    // A byte that is no character: `encodeText`'s spelling of it.
+    return String.fromCharCode(byte < 0x80 ? byte : 0xdc00 + byte);
+  });
+  writerOf(fds, 1).write(encodeText(read));
+  return 0;
+};
 
 const NAME = /^[a-zA-Z_]\w*$/u;
 
@@ -405,6 +427,18 @@ const command: Builtin = async (call, { bash, run, find }) => {
   return found ? 0 : bash ? 1 : 127;
 };
 
+const exec: Builtin = async (call, { bash, exec: start }) => {
+  const parsed = bash ? parse(call, bash) : { rest: call.args };
+  if (typeof parsed === 'number') return parsed;
+  const [name, ...args] = parsed.rest;
+  if (name === undefined) {
+    call.keep();
+    return 0;
+  }
+  const result = await start({ ...call, name, args });
+  throw new Exit(shellCommandExitCode(result), true, exactExit(result));
+};
+
 const test: Builtin = ({ name, args, state, fds, report, value }, { bash, fs, program }) => {
   const { status, message } = evaluateTest(name, args, {
     bash,
@@ -427,6 +461,7 @@ const BUILTINS: Readonly<Record<string, Builtin>> = {
   command,
   continue: jump('continue'),
   eval: evaluate,
+  exec,
   exit,
   export: exportCommand,
   jobs,

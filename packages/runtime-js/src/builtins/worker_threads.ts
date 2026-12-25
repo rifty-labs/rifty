@@ -155,7 +155,11 @@ export class Worker extends EventEmitter {
     try {
       // Node's workerData getter observes installed stdio and an allocated thread id.
       this.workerData = opts.workerData;
-      this.kernelThread?.takeWorkerData(this.workerData, opts.transferList);
+      this.kernelThread?.takeWorkerData(
+        this.workerData,
+        opts.transferList,
+        entry.kind === 'eval' ? entry.source : undefined,
+      );
     } catch (error) {
       this.kernelThread?.stdio.stdout.unpipe();
       this.kernelThread?.stdio.stderr.unpipe();
@@ -571,6 +575,7 @@ function readProcessWorkerContext(): WorkerThreadContext | null {
     return null;
   }
   const launch = bootstrap.launch;
+  if (launch.ports !== undefined) kernelWorkers().adoptThreadPorts(launch.ports);
   const context: WorkerThreadContext = {
     parentPort: kernelWorkers().threadPort(proc, (port, msg) =>
       withSameRealmWorkerContextSync(context, () => deliverToPort(port, msg)),
@@ -592,6 +597,8 @@ export function createWorkerThreadsModule(ctor = Worker): Record<string, unknown
     markAsUntransferable,
     isMarkedAsUntransferable,
     markAsUncloneable,
+    receiveMessageOnPort: (port: unknown) =>
+      kernelWorkers().receiveMessageOnPort(port, activeWorkerContext()?.parentPort),
   };
 
   Object.defineProperties(worker_threads, {

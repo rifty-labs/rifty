@@ -200,10 +200,11 @@ const colorKind = (e: Entry) => ({
  * size column GNU-style across the listing.
  */
 function longLine(fs: FsSync, e: Entry, color: boolean, sizeWidth: number): string {
-  const typeChar = e.isSymbolicLink ? 'l' : e.isDirectory ? 'd' : '-';
+  const typeChar =
+    e.stat?.socket !== undefined ? 's' : e.isSymbolicLink ? 'l' : e.isDirectory ? 'd' : '-';
   const size = String(entrySize(e)).padStart(sizeWidth, ' ');
   const name = colorize(e.name, colorKind(e), color);
-  const target = e.isSymbolicLink ? ` -> ${fs.readlinkSync(e.path)}` : '';
+  const target = typeChar === 'l' ? ` -> ${fs.readlinkSync(e.path)}` : '';
   return `${typeChar}${permString(modeOf(e))} 1 user user ${size} ${formatMtime(mtimeOf(e))} ${name}${target}`;
 }
 

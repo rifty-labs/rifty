@@ -1,12 +1,15 @@
 import { setTimeout as hostTimeout } from 'node:timers';
+import { writeFile } from '@riftydev/runtime-js/builtins/fs';
 import { installProcessGlobals, riftyProcess } from '@riftydev/runtime-js/builtins/process';
 import {
   clearInterval,
   setTimeout as realmTimeout,
   setInterval,
 } from '@riftydev/runtime-js/builtins/timers';
+import { activeRefs } from '@riftydev/runtime-js/internal';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { openNoCoiInvocationScope } from './no-coi-invocation-scope.ts';
 import { runNoCoiProjectCommand } from './no-coi-project-command.ts';
 import '@riftydev/runtime-js';
 
@@ -37,17 +40,19 @@ function fixture(files: Record<string, string>) {
   fs.loadFixture(files);
   setSyncMirror(fs);
   Object.defineProperty(globalThis, 'process', { configurable: true, value: riftyProcess });
-  const run = async (command: string) => {
+  /** `stop`: aborted at the first output. */
+  const run = async (command: string, stop?: AbortController) => {
     let stdout = '';
     let stderr = '';
     const result = await runNoCoiProjectCommand(
       { project: { root: '/project' }, command, cwd: '/project', env: {} },
-      new AbortController().signal,
+      (stop ?? new AbortController()).signal,
       {
         fs,
         flush: async () => 'memory',
         effects: () => 'unknown',
         onOutput(chunk, stream) {
+          if (stop) hostTimeout(() => stop.abort(), 0);
           if (stream === 'stdout') stdout += chunk;
           else stderr += chunk;
         },
@@ -382,5 +387,74 @@ describe('no-COI fs.watch across commands', () => {
       expect(await run('node first.cjs')).toMatchObject({ status: 'exited', exitCode });
       expect(await run('node second.cjs')).toMatchObject({ exitCode: 0, stdout: 'heard\n' });
     }
+  });
+});
+
+/** The requests of the realm's process not yet run or answered (`fs-io-submitted.ts`). */
+const inFlight = (): number =>
+  (Reflect.get(globalThis, Symbol.for('rifty.runtime-js.fs-io-turn.in-flight.v1')) as Set<unknown>)
+    .size;
+
+// Node ends without waiting for these; here the realm goes on to its next program (Node's: another process).
+describe('fs requests a program makes after its end joined the pool', () => {
+  const LATE = `const fs = require('node:fs');
+const late = () => { for (const f of ['late', 'next']) fs.writeFile(f, 'FROM A', () => console.log('late')); };
+process.on('exit', async () => { for (let i = 0; i < 100; i++) await null; late(); });
+`;
+  const ends = {
+    'its own end': { code: '', exitCode: 0 },
+    'process.exit': { code: 'process.exit(3);', exitCode: 3 },
+    'a fatal error': { code: "throw new Error('fatal');", exitCode: 1 },
+    'a Stop': {
+      code: "process.on('SIGINT', () => process.exit(5)); setInterval(() => {}, 1000); console.log('up');",
+      exitCode: 130, // the command's
+    },
+  };
+  for (const [name, { code, exitCode }] of Object.entries(ends))
+    it(`are dropped: ${name}`, async () => {
+      const { fs, run } = fixture({
+        '/project/a.cjs': `process.chdir('/a');\n${LATE}${code}`,
+        '/project/b.cjs':
+          "process.chdir('/b'); require('node:fs').writeFileSync('next', 'B'); process.exit(0);",
+      });
+      for (const dir of ['/a', '/b']) fs.mkdirSync(dir, { recursive: true });
+      const before = riftyProcess.rawListeners('SIGINT');
+      try {
+        const refs = activeRefs();
+        const stop = name === 'a Stop' ? new AbortController() : undefined;
+        const first = await run('node a.cjs', stop);
+        expect(first).toMatchObject({ exitCode, stdout: stop ? 'up\n' : '' });
+        expect([inFlight(), activeRefs() - refs]).toEqual([0, 0]);
+        const landed = () => ['/a/late', '/a/next'].filter((path) => fs.existsSync(path));
+        const left = landed();
+        expect(await run('node b.cjs')).toMatchObject({ exitCode: 0, stdout: '' });
+        expect([landed(), fs.existsSync('/b/late')]).toEqual([left, false]);
+        expect(new TextDecoder().decode(fs.readFileBytesSync('/b/next'))).toBe('B');
+      } finally {
+        riftyProcess.removeAllListeners('SIGINT');
+        for (const listener of before) riftyProcess.on('SIGINT', listener as () => void);
+      }
+    });
+
+  // `runtime.eval` shares the realm: its request may be in flight when a bin or a command starts.
+  it('are dropped, a request in flight before the program is not', async () => {
+    const { fs } = fixture({});
+    const write = (path: string) =>
+      new Promise<string>((done) => writeFile(path, 'x', () => done(path)));
+    const start = [inFlight(), activeRefs()];
+    const outer = write('/project/outer');
+    const scope = openNoCoiInvocationScope();
+    const heard: string[] = [];
+    void write('/project/own').then((path) => heard.push(path));
+    scope.end();
+    expect(inFlight()).toBe((start[0] ?? 0) + 1);
+    expect(await outer).toBe('/project/outer');
+    await new Promise((done) => hostTimeout(done, 20));
+    expect([fs.existsSync('/project/outer'), fs.existsSync('/project/own'), heard]).toEqual([
+      true,
+      false,
+      [],
+    ]);
+    expect([inFlight(), activeRefs()]).toEqual(start);
   });
 });

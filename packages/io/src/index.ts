@@ -31,6 +31,13 @@ export {
   type HttpExchangeRequest,
 } from './loopback.ts';
 export {
+  type SocketFiles,
+  endSockets,
+  registerSocketEnd,
+  registerSocketFiles,
+  socketFiles,
+} from './socket-files.ts';
+export {
   EventEmitter,
   captureEventEmitterListenerScope,
   kEnhanceStackBeforeInspector,

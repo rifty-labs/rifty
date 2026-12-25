@@ -4,7 +4,7 @@
  * has no registry route, no resident bin and no port to wait for.
  */
 import { installHttpRegistry, listPorts, portsHoldLoop } from '@riftydev/net';
-import { openProgramNet } from '@riftydev/net/internal/builtins';
+import { openProgramNet, realmHeld } from '@riftydev/net/internal/builtins';
 import { riftyProcess } from '@riftydev/runtime-js/builtins/process';
 import {
   type RunNodeEntryOptions,
@@ -22,6 +22,7 @@ export const noCoiNet = {
   listPorts,
   openProgramNet,
   portsHoldLoop,
+  realmHeld,
   serveProgramPorts,
   startBin,
 };

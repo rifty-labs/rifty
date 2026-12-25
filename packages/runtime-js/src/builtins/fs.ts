@@ -4,6 +4,7 @@ import {
   deferPool,
   loadBuiltin,
   primordials,
+  registerSocketFiles,
   unpooledFromString,
 } from '@riftydev/io';
 import { invalidArgType } from '../internal/node-received.ts';
@@ -96,6 +97,7 @@ import {
 import { readdirRecursive } from './fs-readdir.ts';
 import { STORE_BYTES, calledBack, ownedBuffer, poolBuffer } from './fs-signal.ts';
 import { readChecks, unaborted, writeChecks } from './fs-signal.ts';
+import { fsSocketFiles } from './fs-socket-files.ts';
 import { type BigIntStats, Dirent, Stats, shapeStats } from './fs-stats.ts';
 import { readStdin } from './fs-stdio.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
@@ -104,6 +106,7 @@ import { statfsSync } from './loud-members.ts';
 import { runNodeCallback } from './node-callback.ts';
 import { masked, parseFileMode } from './process-umask.ts';
 import { bytesOf, copyBytes, isAnyArrayBuffer, isView, jsViewBytes } from './view-bytes.ts';
+registerSocketFiles(fsSocketFiles);
 const { Uint8Array } = globalThis; // as at load: a program replacing the global changes no write
 
 type Options = Record<string, unknown>;

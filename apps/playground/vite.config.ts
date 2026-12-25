@@ -9,6 +9,7 @@ import { recordDepOptimize } from './build/dep-optimize-log.ts';
 import { immutableAssetsPlugin } from './build/immutable-assets-plugin.ts';
 import { npmImagePlugin } from './build/npm-image-plugin.ts';
 import { rifySwPlugin } from './build/sw-plugin.ts';
+import { typescriptCjsNames } from './build/typescript-cjs-names.ts';
 import { workbenchWorkersPlugin } from './build/workbench-workers-plugin.ts';
 
 /**
@@ -122,6 +123,7 @@ export default defineConfig({
   customLogger: quietLogger,
   plugins: [
     solid(),
+    typescriptCjsNames(),
     workbenchWorkersPlugin(hashedWorkerFiles),
     immutableAssetsPlugin(hashedWorkerFiles),
     rifySwPlugin(),
@@ -177,14 +179,6 @@ export default defineConfig({
     'import.meta.env.VITE_RIFTY_REGISTRY_ORIGIN': JSON.stringify(
       new URL(registryUpstream(process.env)).origin,
     ),
-    // The `typescript` UMD references CJS module globals (`__filename`/`__dirname`)
-    // at eval; Vite's ESM worker output leaves them undefined → `ReferenceError:
-    // __filename is not defined` crashes the LS worker. Define harmless POSIX
-    // placeholders (TS only uses them for diagnostic path strings, never real fs
-    // — the VFS host serves files). Textual replacement, so scoped to where the
-    // identifiers actually appear (the bundled compiler).
-    __filename: '"/typescript.js"',
-    __dirname: '"/"',
   },
   optimizeDeps: {
     // Pre-bundle at the shipped ES2022 floor (ADR-0469), not Vite's es2020 default: esbuild's

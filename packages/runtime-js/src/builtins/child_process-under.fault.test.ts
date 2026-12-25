@@ -7,7 +7,7 @@ function refused(code: string | undefined, signal: AbortSignal) {
   const write = (): never => expect.unreachable('it wrote');
   const stdio = { cwd: '/', env: {}, stdout: { write }, stderr: { write }, signal };
   return async () =>
-    spawnUnder(1, 'node', ['a.js'], stdio, undefined, () => {
+    spawnUnder(1, 'node', ['a.js'], stdio, undefined, false, () => {
       throw Object.assign(new Error('refused'), code && { code });
     });
 }

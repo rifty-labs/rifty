@@ -26,7 +26,7 @@ export function localServer(port: number): PortRegistration | undefined {
 /** Settles once the connection of a request closed: later than its answer, a head can go out alone. */
 export const connectionClosed = new WeakMap<Request, Promise<void>>();
 
-const holds = new Set<LoopHandle>();
+const holds = new Set<{ hasRef(): boolean }>();
 
 /** What a socket is to its process's event loop: it holds it until `unref()` or `end()`. */
 export class LoopHandle {
@@ -53,10 +53,14 @@ export class LoopHandle {
   }
 }
 
-/** An open connection, or a reply still on its way out, keeps the process past `server.close()`. */
-export function holdLoop(): () => void {
-  const handle = new LoopHandle();
-  return () => handle.end();
+/**
+ * An open connection, or a reply still on its way out, keeps the process past `server.close()`.
+ * `hasRef`: whether it does now.
+ */
+export function holdLoop(hasRef: () => boolean = () => true): () => void {
+  const hold = { hasRef };
+  holds.add(hold);
+  return () => void holds.delete(hold);
 }
 
 /** Of a request from another process: ends the hold its bridge has on this one before the answer is out. */

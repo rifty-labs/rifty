@@ -95,6 +95,13 @@ hostPort.once('message', async (msg: WorkerInitMessage) => {
   );
   publishKernelProcessSpec({
     awaitTermination: awaitWorkerTermination,
+    hostWorker: (host) =>
+      hostPort.postMessage(
+        { host, attestation: workerOutputAttestation(spec.outputState) },
+        (host === null ? [] : [...host.transfer, host.events]) as never,
+      ),
+    relayed: spec.relayed,
+    ...(spec.hostControl === undefined ? {} : { hostControl: spec.hostControl }),
     pid: spec.pid,
     ppid: spec.ppid,
     argv: spec.argv,
