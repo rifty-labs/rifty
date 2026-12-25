@@ -169,11 +169,14 @@ test('first project open publishes durability progress over owner ipc (#256 — 
       expect(next.persisted).toBeGreaterThanOrEqual(prev.persisted);
     }
   }
-  // ≥1 MID-DRAIN snapshot (not only terminal), and the final drain terminates
-  // clean: persisted === total. Universe durability is pinned separately by
-  // the real-OPFS walk (persistedProjectFiles >= fileCount above) — the
-  // watermark SIZE is not an I1 clause (write-through settles ops eagerly).
-  expect(result.progress.some((snapshot) => snapshot.persisted < snapshot.total)).toBe(true);
+  // ≥1 MID-DRAIN snapshot when the drain spans more than one batch settle (a
+  // replica drain that fits one batch reports one terminal step, ADR-0643),
+  // and the final drain terminates clean: persisted === total. Universe
+  // durability is pinned separately by the real-OPFS walk (persistedProjectFiles
+  // >= fileCount above) — the watermark SIZE is not an I1 clause (write-through
+  // settles ops eagerly).
+  if (result.progress.length > 1)
+    expect(result.progress.some((snapshot) => snapshot.persisted < snapshot.total)).toBe(true);
   const terminal = result.progress[result.progress.length - 1] as ProgressRecord;
   expect(terminal.persisted).toBe(terminal.total);
 });

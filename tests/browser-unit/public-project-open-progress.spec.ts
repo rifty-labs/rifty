@@ -114,7 +114,9 @@ for (const legacy of [false, true])
       expect(result.settled.issues.some((issue) => issue.scope === 'storage-layout')).toBe(true);
     expect(result.file).toBe('file 99');
     expect(result.events.length).toBeGreaterThan(0);
-    expect(result.events.some(({ persisted, total }) => persisted < total)).toBe(true);
+    // A partial step when the drain spans more than one batch settle (ADR-0643).
+    if (result.events.length > 1)
+      expect(result.events.some(({ persisted, total }) => persisted < total)).toBe(true);
     expect(
       result.events.every(
         ({ projectId, persisted, total }) =>
