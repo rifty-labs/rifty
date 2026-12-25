@@ -159,6 +159,8 @@ export function state(dir: string) {
     head: readFileSync(join(dir, '.git/HEAD'), 'utf8'),
     config: read('config', '--local', '--list'),
     refs: read('for-each-ref', '--format=%(refname) %(objectname) %(upstream)'),
+    // A merge by its parents: rifty's message can name the branch merged into.
+    tip: read('log', '-1', '--format=%T %P'),
     index: read('ls-files', '-s'),
     status: read('status', '--short', '-uall', '--ignored'),
     files,

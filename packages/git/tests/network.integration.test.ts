@@ -717,6 +717,8 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
       await vfs.writeFile('/p/a.txt', 'mine\n');
       await g.add('a.txt');
       const mine = await g.commit({ message: 'mine', author: AUTHOR });
+      await expect(pull()).rejects.toMatchObject({ reason: 'diverged' });
+      await g.setConfig('pull.rebase', 'false');
       await expect(pull()).rejects.toThrow(
         'git.pull.conflict (the merge was not started and your files are as they were: rifty cannot stop at a conflict. Conflicts: a.txt)',
       );
@@ -785,7 +787,7 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
         await vfs.writeFile('/p/mine', 'mine\n');
         await g.add('mine');
         await g.commit({ message: 'mine', author: AUTHOR });
-        await g.pull({ url: address, ref, author: AUTHOR });
+        await g.pull({ url: address, ref, author: AUTHOR, rebase: false });
         const [last] = await g.log({ depth: 1 });
         const theirs = await native('log', '-1', '--format=%s');
         // The branch's name after it is not this row's.

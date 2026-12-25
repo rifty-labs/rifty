@@ -118,7 +118,7 @@ async function runBin(
       bin: true,
       twinSubstitution,
     });
-    await awaitDrain({ capMs: 600_000, hasRef: own?.holdLoop });
+    await awaitDrain({ hasRef: own?.holdLoop });
     // Natural exit (ADR-0445 rule 6): `'exit'` once, the jobs its listeners queued, then
     // `exitCode ?? 0`; it rejects with its signal.
     await exitNodeProcessAfterJobs(riftyProcess);
