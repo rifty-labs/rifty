@@ -195,12 +195,12 @@ function spawnCommand(
   ipc: NodeIpcSerialization | null,
 ): ChildProcess {
   const parent = activeChildProcessContext();
-  const command = [file, ...args].join(' ');
   const cwd = buildChildExecutionPlan(activeGuestCwd(), opts.cwd).cwd;
   const env = snapshotChildEnvironment(opts.env, parent.env);
   // The child runs on the pairs its lookup saw: Node coerces each value once.
   const taken: StartOptions = { ...opts, env };
   const argv = Array.from(args, String);
+  const command = [file, ...argv].join(' ');
   const found = handed.get(opts) ?? lookupChildCommand(file, argv, { cwd, env });
   if (found.kind === 'machine') {
     if (found.name === 'node') {
