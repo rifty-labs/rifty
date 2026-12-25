@@ -192,6 +192,7 @@ export function kernelThreadPort(
     }
   });
   const waiting: unknown[] = [];
+  let closed = false;
   const heard = (): boolean =>
     port.listenerCount('message') > 0 || typeof port.onmessage === 'function';
   const deliverWaiting = (): void => {
@@ -201,7 +202,15 @@ export function kernelThreadPort(
   referenceParentPort(port, () => {
     for (const _ of waiting) hostSetTimeout(deliverWaiting, 0);
   });
+  // What still waits is lost, whoever listens then.
+  const { close } = port;
+  port.close = () => {
+    closed = true;
+    waiting.length = 0;
+    close();
+  };
   ipc.onMessage((msg) => {
+    if (closed) return;
     if (waiting.length === 0 && heard()) return deliver(port, msg);
     waiting.push(msg);
     if (heard()) hostSetTimeout(deliverWaiting, 0);

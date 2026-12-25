@@ -22,6 +22,20 @@ setTimeout(() => port.on('message', (m) => { log('on', m); if (m === 'c') port.c
   port.on('message', (m) => { log(m); if (m === 'c') port.close(); else throw new Error(m); });
 }, 30);`,
   closes: "setTimeout(() => port.on('message', (m) => { log(m); port.close(); }), 30);",
+  closesOnmessage:
+    'setTimeout(() => { port.onmessage = (e) => { log(e.data); port.close(); }; }, 30);',
+  listensAgain: `setTimeout(() => port.on('message', (m) => {
+  log(m);
+  port.close();
+  port.on('message', (n) => log('again', n));
+  setTimeout(() => port.on('message', (n) => log('later', n)), 20);
+}), 30);`,
+  listensClosed: `setTimeout(() => {
+  port.close();
+  port.on('message', (m) => log(m));
+  port.onmessage = (e) => log(e.data);
+  setTimeout(() => {}, 40);
+}, 30);`,
   none: 'setTimeout(() => {}, 30);',
 };
 const PORT = `const { parentPort: port } = require('node:worker_threads');
@@ -30,7 +44,7 @@ const log = (...parts) => port.postMessage(parts.join(' '));
 
 export default {
   kind: 'worker-env',
-  expectedPhysicalWorkers: 8,
+  expectedPhysicalWorkers: 11,
   setup: {
     files: {
       ...Object.fromEntries(
