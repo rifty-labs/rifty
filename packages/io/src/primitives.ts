@@ -16,15 +16,6 @@ export { shellCommandExitCode, type ProcessExit, type ProcessExitSignal } from '
 export type { StdinState } from './stdin-state.ts';
 export { SIGNALS, type SignalName, isSignalName, signalName, signalNames } from './signals.ts';
 export {
-  httpExchange,
-  isLoopbackHost,
-  isLoopbackUrl,
-  registerHttpExchange,
-  type HttpExchange,
-  type HttpExchangeAnswer,
-  type HttpExchangeRequest,
-} from './loopback.ts';
-export {
   HOST_BROADCAST_CHANNEL,
   channelNameFor,
   openHostBroadcastChannel,

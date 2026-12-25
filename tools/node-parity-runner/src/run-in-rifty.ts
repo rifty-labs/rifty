@@ -48,8 +48,7 @@ import {
   type PhysicalWorkerProgress,
   isPhysicalWorkerProgress,
 } from './case-bounds.ts';
-import { installCaseNetworkTransport } from './case-network-transport.ts';
-import { changesItsRealm, installCaseFetch } from './case-realm.ts';
+import { installCaseFetch, installCaseNetworkTransport } from './case-network-transport.ts';
 import * as hostMachine from './host-machine.ts';
 import { kernelWorkerEnv, workerBundle } from './kernel-worker-bundle.ts';
 import {
@@ -78,6 +77,7 @@ import {
   type NodeCliEvalVfsProbe,
   type PhysicalStdioDeliveryFault,
   type RunInRiftyOptions,
+  changesItsRealm,
 } from './run-in-rifty-options.ts';
 import { caseStore } from './run-in-rifty-store.ts';
 import { runInRiftyWorker, tapStdout, tapStdoutText } from './run-stdout.ts';

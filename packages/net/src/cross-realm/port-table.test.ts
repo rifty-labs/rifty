@@ -94,15 +94,19 @@ it('a port of another process is refused without a wait', async () => {
 it('a port that changes hands as the request goes out is reset, the next server hears nothing', async () => {
   const owner = inAnother(() => takePort(3004));
   const next = new BroadcastChannel(portName(3004));
-  let heard = 0;
-  next.onmessage = () => heard++;
+  const heard: unknown[] = [];
+  next.onmessage = ({ data }) => heard.push(data);
   const answer = ask(3004, 'POST');
   endRun(owner);
   inAnother(() => takePort(3004));
   await expect(answer).rejects.toMatchObject({ code: 'ECONNRESET' });
-  await new Promise((resolve) => setTimeout(resolve, 20));
-  expect(heard).toBe(0);
+  // Whatever the client posted before has come too.
+  const last = new BroadcastChannel(portName(3004));
+  last.postMessage('last');
+  await once(next as never, 'message');
+  expect(heard).toEqual(['last']);
   next.close();
+  last.close();
 });
 
 it('a server that has the port but did not hear the request yet gets it once', async () => {
@@ -112,7 +116,6 @@ it('a server that has the port but did not hear the request yet gets it once', a
   let served = 0;
   const stop = serveSiblingRealms(3006, () => new Response(`${++served}`));
   expect(await (await answer).text()).toBe('1');
-  await new Promise((resolve) => setTimeout(resolve, 60));
-  expect(served).toBe(1);
+  expect(await (await ask(3006)).text()).toBe('2');
   stop();
 });
