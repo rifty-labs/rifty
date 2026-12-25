@@ -1,10 +1,12 @@
-import git from 'isomorphic-git';
+import { NotImplementedError } from '@riftydev/io';
+import git, { type TreeEntry } from 'isomorphic-git';
 import { FileSystem } from 'isomorphic-git/models';
 import { LostHistoryError, LostTipError, NotCommitError, isGitNotFound } from './errors.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { mergeBases } from './merge-base.ts';
 import { shallowCommits } from './shallow.ts';
 import { type StoredCommit, readStoredCommit } from './stored-commit.ts';
+import type { BracketPath } from './types.ts';
 
 export interface HistoryEntry {
   readonly oid: string;
@@ -28,7 +30,7 @@ export interface HistoryInput {
   /** Commits passed over before the first listed. */
   readonly skip?: number | undefined;
   /** Only commits that change one of these files or directories; '' is the root, `a/` no file. */
-  readonly paths?: readonly string[] | undefined;
+  readonly paths?: readonly (string | BracketPath)[] | undefined;
   /** Goes on through the first parent of a merge only; what a tip leaves out is all it reaches. */
   readonly firstParent?: boolean | undefined;
   /** Merges only, or none. */
@@ -77,11 +79,14 @@ export interface Path {
   /** None: the root. */
   readonly names: readonly string[];
   readonly directory: boolean;
+  readonly level?: number;
+  readonly pattern?: RegExp;
 }
-export const pathOf = (path: string): Path => ({
-  names: path.split('/').filter((name) => name !== '' && name !== '.'),
-  directory: path.endsWith('/'),
-});
+export function pathOf(given: string | BracketPath): Path {
+  const { path, ...brackets } = typeof given === 'string' ? { path: given } : given;
+  const names = path.split('/').filter((name) => name !== '' && name !== '.');
+  return { names, directory: path.endsWith('/'), ...brackets };
+}
 
 export async function history(
   repo: { fs: GitFs; dir: string },
@@ -124,10 +129,18 @@ export async function history(
     if (found.has(key)) return found.get(key);
     const entries = (await git.readTree({ ...at, oid: tree })).tree;
     const entry = entries.find((each) => each.path === names[level]);
+    const last = level === names.length - 1;
+    const fits = (each: TreeEntry): boolean =>
+      each !== entry && (each.type === 'tree') !== last && path.pattern?.test(each.path) === true;
+    const other = level === path.level ? entries.find(fits) : undefined;
+    if (other)
+      throw new NotImplementedError(
+        'git.log.glob-pathspec',
+        `${names.join('/')} is also ${other.path}`,
+      );
     let content: string | undefined;
     if (entry?.type === 'tree') content = await lookUp(entry.oid, path, level + 1);
-    else if (entry && level === names.length - 1 && !directory)
-      content = `${entry.mode} ${entry.oid}`;
+    else if (entry && last && !directory) content = `${entry.mode} ${entry.oid}`;
     found.set(key, content);
     return content;
   };

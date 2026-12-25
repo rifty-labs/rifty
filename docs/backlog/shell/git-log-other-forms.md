@@ -19,12 +19,22 @@ code: [packages/shell/src/commands/_git-log.ts, packages/shell/src/commands/_git
 - `git stash list` takes the options of `git log`, but no path and no name of a stash.
 - `refs/replace` and `.git/info/grafts` are not read: `git log` lists the history as it was committed. `%x80` to `%xff`
   are refused by name.
-- `git log --first-parent a..b -- <path>`: rifty lists a merge whose parents `a` reaches, git does not.
+- `git log --first-parent a..b -- <path>`, also with `a...b`: rifty lists a merge whose parents `a` reaches, git does not.
 - `git commit`, `checkout`, `branch -v`, `push`, `reset`, `tag -d`, `stash` print short names of 7 digits, git as many as
   `shortIds` in `packages/git/src/short-ids.ts` gives.
 - `git log --not a...b`: refused by name.
 - `[include]` in a configuration is not followed: `log.date` or `core.abbrev` in such a file has no effect.
-- A pack index of version 1 (`pack.indexVersion=1`): refused by name.
+- A pack index of version 1 (`pack.indexVersion=1`): refused by name; `main~1`, `show` and other commands end there
+  with an error of isomorphic-git, and so they all do, where git goes on, with a broken `.idx` beside packed commits.
+- An option after a path (`git log a -1`) is taken; git refuses most of them.
+- `app/[slug]/page.tsx` is the file of that name. git lists `app/s/page.tsx` too, which fits the pattern: beside a directory
+  `app/s` rifty refuses by name (`git.log.glob-pathspec`).
+- Not as git: `core.abbrev=010` is ten (git: octal), `--merges --no-merges` does not report a lost commit, `:/text --` and
+  `a..:/text` are refused as unknown revisions.
+- `git log main:a` lists nothing in git; rifty says the revision is unknown.
+- `--pretty=r` is `raw`, whatever `pretty.r…` is configured.
 - `:/text`, `a^!`, `a^@`, `a^-`: refused by name.
 - `.mailmap` is not read: `%aN` is `%an`. `log.showSignature`, `log.mailmap`, `log.follow`,
   `log.excludeDecoration` neither.
+- `git diff`: `--diff-filter`, `-z`, `--exit-code`, `--quiet`, `--color=never`, patterns and `a...b` with several merge
+  bases are refused by name; lint-staged calls the first two. So is `git show --stat` and its like.

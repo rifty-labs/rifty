@@ -69,6 +69,17 @@ const packed = (r: Repo, count: number): Repo => {
   if (status !== 0) throw new Error('git fast-import');
   return r.rm('.git/IN');
 };
+const ROUTES = [
+  'app/[slug]/page.tsx',
+  'app/about/page.tsx',
+  'app/[[...slug]]/page.tsx',
+  'app/[...rest]/page.tsx',
+  'app/[post-id]/page.tsx',
+  'app/[id=int]/+page.ts',
+  'app/(g)/[lang]/page.tsx',
+  'app/[slug]/[id]/page.tsx',
+  'src/pages/[name].astro',
+];
 const EVERY = [
   '%H|%h|%T|%t|%P|%p|%an|%aN|%ae|%aE|%al|%aL|%ad|%aD|%at|%ai|%aI|%as',
   '%cn|%cN|%ce|%cE|%cl|%cL|%cd|%cD|%ct|%ci|%cI|%cs|%cr|%ar',
@@ -434,6 +445,15 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
     [
       ...['raw', 'r', 'mine', 're'].map((style) => log('-1', `--pretty=${style}`)),
       log('-1', '--format=raw', '--decorate', '--abbrev-commit'),
+      ...[
+        ['--oneline', '--pretty=raw'],
+        ['--oneline', '--pretty=raw', '--pretty=medium'],
+        ['--abbrev-commit', '--oneline', '--pretty=raw'],
+        ['--no-abbrev-commit', '--oneline', '--pretty=raw'],
+        ['--no-abbrev-commit', '--oneline'],
+        ['--oneline', '--no-abbrev-commit'],
+        ['--pretty=raw', '--oneline'],
+      ].map((options) => log('-1', ...options)),
       ['stash', 'list', '--pretty=raw'],
     ],
   ],
@@ -473,12 +493,35 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
       ['stash', 'list', '--no-merges'],
     ],
   ],
-  'options after a path': [
+  // As Next, SvelteKit and Astro name the files of a route.
+  'names with brackets': [
+    (r) => {
+      for (const path of ROUTES) commit(r.write(path, `${path}\n`), path);
+      commit(r.write('app/[slug]/page.tsx', '2\n'), 'again');
+    },
+    [
+      ['log', '--oneline', '--', 'app/[slug]/page.tsx'],
+      log('--', 'app/[slug]/page.tsx'),
+      s('app/[slug]/page.tsx'),
+      s('-1', 'main~1', 'app/[slug]'),
+      s('app/[slug]/', 'a'),
+      s('--', 'app/[nope]/page.tsx'),
+      s('app/[nope]/page.tsx'),
+      ...ROUTES.map((path) => s('--', path)),
+    ],
+  ],
+  'names with brackets from a directory': [
+    (r) => {
+      for (const path of ROUTES) commit(r.write(path, `${path}\n`), path);
+    },
+    [s('page.tsx'), s('[id]/page.tsx'), s('../[slug]/page.tsx'), s('.'), s('../[...rest]')],
+    'app/[slug]',
+  ],
+  'words that are paths': [
     same,
     [
-      s('a', '-1'),
-      s('main', 'a', '--oneline'),
-      s('--not', 'a', '--all'),
+      log('--oneline', 'a', '--decorate'),
+      s('a', '--no-decorate'),
       s('a', 'nope', '-1'),
       s('a', 'nope'),
       s('a', 'main'),
@@ -690,6 +733,26 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
     (r) => r.write('.git/shallow', native(r.dir, ['rev-parse', 'main~2']).out),
     [s('--stat')],
   ],
+  'git diff of a range': [
+    (r) => {
+      r.git('checkout', '-qb', 'apart', 'v1');
+      commit(r.write('a', 'apart\n'), 'apart').git('checkout', '-q', 'main');
+      return commit(r.write('app/[slug]/page.tsx', 'page\n'), 'route').write('b', '2\n');
+    },
+    [
+      ...['--stat', '--name-only', '--name-status', '--numstat'].flatMap((kind) => [
+        ['diff', kind, 'apart..main'],
+        ['diff', kind, 'apart...main'],
+        ['diff', kind, 'main...', '--', 'a'],
+      ]),
+      ['diff', '--name-only', '..apart'],
+      ['diff', '--name-only', 'apart...HEAD', 'app/[slug]/page.tsx'],
+      ['diff', '--name-only', 'main~1..HEAD', '--', 'app/[slug]/page.tsx'],
+      ['diff', '--name-only', 'main..nope'],
+      ['diff', '--name-only', 'nope...main'],
+      ['diff', 'main..main'],
+    ],
+  ],
   'git diff in numbers': [
     (r) => {
       r.write('bin', '\0a').write('é', 'x\n').write('d/deep/long/n', 'y\n'.repeat(300));
@@ -819,7 +882,16 @@ describe('git log beside git', () => {
   });
 
   it('a pattern, magic and a search are refused by name without `--` too', async () => {
-    const words = [['*.ts'], ['main', 'd/*'], ['.', ':!d'], ['main', '--', '[ad]'], [':/three']];
+    const words = [
+      ['*.ts'],
+      ['main', 'd/*'],
+      ['.', ':!d'],
+      ['--', 'd/[!a]'],
+      ['--', '[ad]'],
+      ['main', '--', '[d]/c'],
+      ['--', 'd\\/c'],
+      [':/three'],
+    ];
     const { rifty } = await session(
       same,
       [...words, ['main^!'], ['v1~1^!'], ['main^@']].map((each) => s(...each)),
@@ -827,19 +899,34 @@ describe('git log beside git', () => {
     expect(
       (rifty.said as { err: string }[]).map(({ err }) => /git\.[\w.-]+/.exec(err)?.[0]),
     ).toEqual([
-      ...Array(4).fill('git.log.glob-pathspec'),
+      ...Array(7).fill('git.log.glob-pathspec'),
       'git.revspec.message',
       ...Array(3).fill('git.revspec.syntax'),
     ]);
   });
 
+  it('a pattern is refused by name in git diff', async () => {
+    const lines = [
+      ['--', '*.ts'],
+      ['HEAD', '--', 'd/*'],
+      ['HEAD~1', '--', ':!d'],
+    ];
+    const { rifty } = await session(
+      same,
+      lines.map((words) => ['diff', '--name-only', ...words]),
+    );
+    const err = expect.stringContaining('git.diff.glob-pathspec');
+    expect(rifty.said).toMatchObject(lines.map(() => ({ code: 128, err })));
+  });
+
   it('a pack index of version 1 is refused by name', async () => {
     const { rifty } = await session(
       (r) => r.git('-c', 'pack.indexVersion=1', 'repack', '-qad'),
-      [['rev-parse', '--short', 'HEAD'], log('-1')],
+      [['rev-parse', '--short', 'HEAD'], log('-1'), log('-1', '--decorate')],
     );
     const err = expect.stringContaining('git.pack-index');
     expect(rifty.said).toMatchObject([
+      { code: 128, err },
       { code: 128, err },
       { code: 128, err },
     ]);

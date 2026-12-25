@@ -4,6 +4,7 @@ import { byBytes } from './branch.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { pathOf } from './history.ts';
 import { countLines, isBinary } from './line-count.ts';
+import type { BracketPath } from './types.ts';
 
 type Leaf = Pick<TreeEntry, 'mode' | 'oid' | 'type'>;
 
@@ -22,7 +23,7 @@ export async function changedFiles(
   { fs, dir, cache }: { fs: GitFs; dir: string; cache: object },
   from: string | undefined,
   to: string,
-  paths: readonly string[],
+  paths: readonly (string | BracketPath)[],
   counted: boolean,
 ): Promise<FileStat[]> {
   // Wrapped once: isomorphic-git would do it for every object.

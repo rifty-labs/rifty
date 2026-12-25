@@ -57,10 +57,12 @@ import {
   takeMergeFlag,
 } from './_git-merge.ts';
 import { doMv, movesOf, parseMv } from './_git-mv.ts';
+import { assertNoPattern } from './_git-pathspec.ts';
 import { splitMessage } from './_git-pretty.ts';
 import { doPush } from './_git-push.ts';
 import { quotePath, quotesHigh } from './_git-quote.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
+import { rangeOf } from './_git-revision.ts';
 import { parseRm, rmRefusal, submoduleRefusal, unlinkAll } from './_git-rm.ts';
 import { type ChangesPlan, assertOneKind, changesText, readChangesOption } from './_git-stat.ts';
 import { doStatus } from './_git-status.ts';
@@ -402,7 +404,12 @@ async function doDiff(
   let implicitPathspecs = false;
   let entries: Awaited<ReturnType<Git['diff']>>;
   try {
-    if (dashDash === -1 && positionals.length > 0) {
+    const range = await rangeOf(g, positionals[0]);
+    if (range) {
+      refs = [...range.refs, ...(dashDash === -1 ? [] : positionals.slice(1))];
+      if (dashDash === -1) pathspecs = positionals.slice(1);
+      implicitPathspecs = dashDash === -1 && pathspecs.length > 0;
+    } else if (dashDash === -1 && positionals.length > 0) {
       const first = positionals[0] as string;
       const firstIsRev = await revisionExists(g, first);
       if (!firstIsRev) {
@@ -428,6 +435,7 @@ async function doDiff(
       }
     }
     const rawPathspecs = pathspecs;
+    for (const path of rawPathspecs) assertNoPattern(path, 'diff');
     if (implicitPathspecs) {
       for (const token of rawPathspecs) {
         const ambiguity = await renderIfRevisionAndPath(g, token, ctx, mapPathspec);
@@ -457,6 +465,7 @@ async function doDiff(
         kind: 'refs',
         oldRef: refs[0] as string,
         newRef: refs[1] as string,
+        parted: range?.parted ?? false,
         pathspecs,
       });
     } else {

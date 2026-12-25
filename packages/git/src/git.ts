@@ -47,6 +47,7 @@ import { type StashAuthor, withShownConfig } from './isomorphic-config.ts';
 import { countLines, isBinary } from './line-count.ts';
 import { lineDiff } from './line-diff.ts';
 import { loginWhenAsked } from './login-when-asked.ts';
+import { onlyMergeBase } from './merge-base.ts';
 import { EMPTY_TREE, cherryPick, mergeRef, pullInto } from './merge.ts';
 import { moveEntries } from './move-entry.ts';
 import { firstUnmatched, named, pathspecMatch } from './pathspec.ts';
@@ -69,6 +70,7 @@ import { ignoredPaths, isGitStatusMatrixCode, statusMatrix, statusSkips } from '
 import { follow, guessRemoteBranch, switchRef } from './switch-ref.ts';
 import { insideOf, switchTree } from './switch-tree.ts';
 import type {
+  BracketPath,
   BranchEntry,
   BranchInput,
   BranchQuery,
@@ -160,7 +162,7 @@ export interface Git {
   changedFiles(
     from: string | undefined,
     to: string,
-    paths?: readonly string[],
+    paths?: readonly (string | BracketPath)[],
     counted?: boolean,
   ): Promise<FileStat[]>;
   /** Puts a commit together; index and refs stay as they are. */
@@ -682,12 +684,12 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
           return diffWalk(input.pathspecs, 'HEAD');
         case 'ref-workdir':
           return diffWalk(input.pathspecs, await resolveRevision(input.ref));
-        case 'refs':
-          return blobMapDiff(
-            await allTreeBlobs(await resolveRevision(input.oldRef)),
-            await allTreeBlobs(await resolveRevision(input.newRef)),
-            input.pathspecs,
-          );
+        case 'refs': {
+          const { oldRef, newRef, parted, pathspecs } = input;
+          const [one, two] = [await resolveRevision(oldRef), await resolveRevision(newRef)];
+          const from = parted ? await onlyMergeBase(repo, one, two, `${oldRef}...${newRef}`) : one;
+          return blobMapDiff(await allTreeBlobs(from), await allTreeBlobs(two), pathspecs);
+        }
       }
     },
     async reset(input) {

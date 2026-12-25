@@ -84,6 +84,7 @@ export type {
   GitIdentity,
   GitRef,
   LogEntry,
+  BracketPath,
   LogOptions,
   MakeGitOptions,
   FastForward,

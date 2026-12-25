@@ -40,6 +40,16 @@ async function isRevision(g: Git, word: string): Promise<boolean> {
   return true;
 }
 
+/** The two ends of `a..b`; `parted`: `a...b`, from where they parted. */
+export async function rangeOf(
+  g: Git,
+  word = '',
+): Promise<{ readonly refs: [string, string]; readonly parted: boolean } | undefined> {
+  const [, left = '', dots, right = ''] = /^(.*?)(\.{2,3})(.*)$/.exec(word) ?? [];
+  if (dots === undefined || !(await isRevision(g, word))) return undefined;
+  return { refs: [left || 'HEAD', right || 'HEAD'], parted: dots === '...' };
+}
+
 /** Revisions first, then files; `dashed`: a `--` came after `words`, and they are no files. */
 export async function splitRevisions(
   g: Git,

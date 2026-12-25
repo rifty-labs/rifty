@@ -4,4 +4,5 @@
 
 ### Changed
 
+- `git diff` takes `a..b` and `a...b`; a pattern, which it took for a name, it refuses.
 - `git diff --stat` lays out names, numbers and bars as git does, with the sizes of binary files.
