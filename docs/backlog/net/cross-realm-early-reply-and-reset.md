@@ -21,5 +21,8 @@ Node's gets `ECONNRESET` at once. The table of ports (ADR-0671) knows of the dea
 A server that closes and listens again in one turn, computing in between, over and over: a waiting request
 reaches it once, but late (17.6 s seen, PR #1526). Node's gets `ECONNRESET` at the first close.
 
+A WebSocket client of a busy server that is killed before it took the connection gets `ECONNREFUSED`,
+Node's `ECONNRESET` (`http/client-upgrade.ts`: the lock was held at the dial, then is free).
+
 Declared in `tools/node-parity-runner/cases/http/server-close-matrix.declared.ts`; compat
 `http.md`, row Cross-realm `http.request` loopback.

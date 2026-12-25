@@ -12,9 +12,11 @@ import {
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { request } from '../http/client.ts';
 import { createServer } from '../http/server.ts';
-import { channelNameFor } from '../ws/channel.ts';
+import { channelNameFor, portChannelNameForPort } from '../ws/channel.ts';
 import { dispatchCrossRealmLoopback, previewPortChannelUrl } from './preview-port.ts';
+import { holdChannel } from './realm-life.ts';
 
+const KEY = 'dGhlIHNhbXBsZSBub25jZQ==';
 const TABLE = Symbol.for('rifty.host.port-table.v1');
 beforeEach(() => createPortTable());
 afterEach(() => Reflect.deleteProperty(globalThis, TABLE));
@@ -52,6 +54,15 @@ it('a client of a port nobody has is refused before its upload is over', async (
   req.write('a');
   const [err] = await once(req as never, 'error');
   expect(err).toMatchObject({ code: 'ECONNREFUSED' });
+});
+
+it('a WebSocket client is refused at once where a killed process still has the lock', async () => {
+  // Chromium keeps it for 2 s if the process was computing.
+  const release = holdChannel(portChannelNameForPort(3005));
+  const headers = { connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-key': KEY };
+  const [err] = await once(request({ port: 3005, headers }).end() as never, 'error');
+  expect(err).toMatchObject({ code: 'ECONNREFUSED' });
+  release();
 });
 
 /** `take` as another process does. */

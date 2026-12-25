@@ -129,6 +129,9 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
   let route = out.socket instanceof DirectSocket ? out.socket.route() : routeClientRequest(out.url);
   if (!route) throw connResetException('socket hang up');
   if (route.kind === 'refused' && (await claimWon(route.port))) route = routeClientRequest(out.url);
+  // The table knows every server (ADR-0671): refused at once, an upload still arriving or not.
+  const owner = route.kind === 'refused' && hasPortTable() ? portOwner(route.port) : undefined;
+  if (route.kind === 'refused' && owner === 0) throw connRefusedError(route.address, route.port);
   const headers = headerRecord(out.headers);
   if (out.socket instanceof DirectSocket && headers.upgrade) {
     throw socketRefusal('upgrade', 'a direct local connection carries plain HTTP only');
@@ -184,9 +187,6 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
     // before refusing (ADR-0180): an owning realm serves the reply (streamed
     // bodies stay live, chunk-by-chunk); no owner → Node-shaped ECONNREFUSED.
     // The local registry was consulted first.
-    // The table knows every server (ADR-0671): refused at once, an upload still arriving or not.
-    const owner = hasPortTable() ? portOwner(route.port) : undefined;
-    if (owner === 0) throw connRefusedError(route.address, route.port);
     const body = out.body === null ? null : await drainRequestBodyChunks(out.body);
     const crossRealm = await dispatchCrossRealmLoopback(
       route.port,
