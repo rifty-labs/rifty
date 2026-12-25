@@ -76,8 +76,12 @@ function published(origin: string, name: string): object {
     const of = ASKED.get(name)!;
     return packument(origin, name, ['1.0.0'], { dependencies: { [of]: VERSIONS[of]![0] } });
   }
-  return packument(origin, name, VERSIONS[name] ?? OTHERS[name]!, fieldsOf(name));
+  const own = PAIRS.has(name) && { dependencies: { [OWN]: '1.0.0' } };
+  return packument(origin, name, VERSIONS[name] ?? OTHERS[name]!, { ...fieldsOf(name), ...own });
 }
+/** What the package itself depends on: in the lock alone where none of its own code runs. */
+const OWN = 'its-own';
+const REPLACED = new Set(recipes.map(({ trigger }) => trigger.name));
 /** What the twins depend on. */
 const OTHERS: Readonly<Record<string, readonly string[]>> = {
   'napi-wasm': ['1.1.3'],
@@ -85,6 +89,7 @@ const OTHERS: Readonly<Record<string, readonly string[]>> = {
   immutable: ['5.1.5', '4.3.7'],
   'source-map-js': ['1.2.1', '0.6.1'],
   '@parcel/watcher': ['2.4.1'],
+  [OWN]: ['1.0.0'],
 };
 
 /** Rifty reads what is inside this one. */
@@ -205,6 +210,7 @@ it.each([...PAIRS])('%s beside %s', { timeout: 60_000 }, async (name, twin) => {
           const version = rifty[`node_modules/${name}`]!;
           const own = rifty[`node_modules/${name}/node_modules/${twin}`];
           expect(own ?? rifty[`node_modules/${twin}`], row).toBe(FIXED[twin] ?? version);
+          expect(await vfs.exists(`/app/node_modules/${OWN}`), row).toBe(!REPLACED.has(name));
           expect(await again(), row).toBe('installed');
           expect(await vfs.readFileText('/app/package-lock.json'), row).toBe(lock);
         }

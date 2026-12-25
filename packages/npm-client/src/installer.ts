@@ -452,6 +452,7 @@ export async function install(
     currentBinSources,
     replacesTree ? null : priorLockfile,
     lockfile,
+    recorded,
   );
   throwIfAborted(opts.signal);
   opts.beforeLink?.();
@@ -618,7 +619,8 @@ export async function install(
 /** What goes with an optional package whose script failed. */
 function optionalPaths({ tree, npm }: ResolvedProject, path: string): readonly string[] {
   const node = placedPackages(tree.root).find(({ location }) => location === path);
-  return node ? [...npm.dropOptional(node)].map(({ location }) => location) : [path];
+  if (!node) return [path];
+  return [...[...npm.dropOptional(node)].map(({ location }) => location), ...tree.leaveOut()];
 }
 
 function skippedOptionals(
