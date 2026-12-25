@@ -2,7 +2,7 @@ import { type RuntimeFs, abortedBy, createRuntimeFs, deserializeRuntimeError } f
 import type { RuntimeProgressEvent } from './protocol.ts';
 export type { RuntimeFs } from './host-fs.ts';
 import { NotImplementedError, type PageMemory, pageMemoryForWorker } from '@riftydev/io';
-import { applyRecoveryFsOperation } from './host-fs-recovery.ts';
+import { applyRecoveryFsOperation, recoveryStart } from './host-fs-recovery.ts';
 import {
   projectFsOperation,
   validateCommandInput,
@@ -119,8 +119,7 @@ export interface RuntimeToolchain {
 
 export interface RuntimeCommandObserver {
   started(): void;
-  /** The Worker answered a stop. */
-  stopping(): void;
+  stopping(): void; // the Worker answered a stop
   output(chunk: string, stream: 'stdout' | 'stderr'): void;
 }
 
@@ -217,11 +216,9 @@ function createRuntimeController(
   let startedAt = 0;
   let activationState: ToolchainActivationState | null = null;
   let residentRequest: ToolchainStartBinRequest | null = null;
-  /** Memory starts empty: what the host writes before a first install or command is known too. */
   const recordFsOperation = (operation: FsOperation, times?: ToolchainRecoveryTimes): void => {
-    if (activationState === null && toolchainBackend === 'memory')
-      activationState = { cwd: '/', bindings: [], files: [], vfsBackend: 'memory' };
-    activationState = applyRecoveryFsOperation(activationState, operation, times);
+    const known = activationState ?? recoveryStart(toolchainBackend);
+    activationState = applyRecoveryFsOperation(known, operation, times);
   };
 
   function toolchainHandshakeError(message: string): NotImplementedError {

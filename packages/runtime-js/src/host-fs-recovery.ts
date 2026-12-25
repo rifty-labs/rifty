@@ -29,6 +29,11 @@ function through(links: ReadonlyMap<string, string>, path: string): string {
   return `/${walked.join('/')}`;
 }
 
+/** Memory starts empty: what the host writes before a first install or command is known too. */
+export function recoveryStart(backend: 'opfs' | 'memory' | null): ToolchainActivationState | null {
+  return backend === 'memory' ? { cwd: '/', bindings: [], files: [], vfsBackend: 'memory' } : null;
+}
+
 /** Update the existing acknowledged recovery image, never infer failed effects. */
 export function applyRecoveryFsOperation(
   state: ToolchainActivationState | null,
