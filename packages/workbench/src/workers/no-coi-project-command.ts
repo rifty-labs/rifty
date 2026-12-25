@@ -86,19 +86,20 @@ function processExitCode(error: unknown): number | null {
 
 /**
  * ADR-0445: the drain settled with the process's terminal, Node's status. Its
- * timers and children die with it; a pending import/fetch outlives it in this reused realm:
- * `live`, the realm is retired after the command.
+ * timers and children die with it; a pending import/fetch, or an entry not evaluated yet, outlives
+ * it in this reused realm: `live`, the realm is retired after the command.
  */
 function terminalExit(
   settlement: unknown,
   invocation: NoCoiInvocationScope,
+  evaluating: boolean,
 ): { readonly exitCode: number; readonly live: boolean } | null {
   const exitCode = processExitCode(settlement);
   if (exitCode === null || declaredGapCause(settlement) !== null) return null;
   invocation.clearTimers();
   invocation.killChildren();
   takeUnhandledRejection();
-  return { exitCode, live: activeRefs() > 0 };
+  return { exitCode, live: evaluating || activeRefs() > 0 };
 }
 
 function serializeError(error: unknown): SerializedRuntimeError {
@@ -155,6 +156,7 @@ export async function runNoCoiProjectCommand(
     );
     let executionError: unknown;
     let executionFailed = false;
+    let evaluating = true;
     // Ends the wait for an entry that never settles; the drain then settles with the terminal.
     let killed = (): void => {};
     const ended = new Promise<void>((resolve) => {
@@ -181,7 +183,10 @@ export async function runNoCoiProjectCommand(
       try {
         // ADR-0594 §7: this shared realm keeps main's sequential drain (the entry's evaluation
         // first): ended at its drain, the evaluation could resume in a later run.
-        await Promise.race([runNodeEntry(entry), ended]);
+        const evaluated = runNodeEntry(entry).finally(() => {
+          evaluating = false;
+        });
+        await Promise.race([evaluated, ended]);
       } catch (error) {
         executionFailed = true;
         // ADR-0445 (2026-11-18): Node prints a no-listener entry/eval throw and
@@ -199,7 +204,7 @@ export async function runNoCoiProjectCommand(
         await awaitDrain({ capMs: 600_000, hasRef: net?.holdLoop });
       } catch (error) {
         endHttp?.();
-        terminal = terminalExit(error, invocation);
+        terminal = terminalExit(error, invocation, evaluating);
         if (terminal === null) {
           requiresTermination = true;
           failure = error;

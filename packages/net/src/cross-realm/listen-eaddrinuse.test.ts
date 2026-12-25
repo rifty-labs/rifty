@@ -70,6 +70,11 @@ describe('listen() cross-realm EADDRINUSE (ADR-0186)', () => {
     const dead = createServer();
     for (const name of ['listening', 'error', 'close']) dead.on(name, () => heard.push(name));
     dead.listen(port);
+    // Its second `listen` of the port waits for the first one's outcome.
+    createServer()
+      .on('error', () => heard.push('second'))
+      .listen(port);
+    expect(program.holdLoop()).toBe(true);
     expect(program.end()).toBe(false);
 
     const next = createServer();

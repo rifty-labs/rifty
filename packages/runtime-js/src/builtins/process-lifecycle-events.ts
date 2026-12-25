@@ -116,7 +116,8 @@ export class NodeProcessExit {
   }
 
   get exiting(): boolean {
-    return this.#exiting || isGuestDead();
+    // A signal's default action ends in `reallyExit` alone: a terminal without `exit()`.
+    return this.#exiting || this.#terminal !== null || isGuestDead();
   }
 
   get fatalStatus(): number | null {

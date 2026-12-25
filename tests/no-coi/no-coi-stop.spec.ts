@@ -24,7 +24,7 @@ const programs: Readonly<Record<string, Program>> = {
   'a server': { source: `${MADE} ${SERVE}` },
   'a server in a child': {
     source: `${MADE} const child = require('node:child_process').spawn('node', ['-e', ${JSON.stringify(SERVE)}]);
-child.stdout.on('data', (d) => process.stdout.write(d));`,
+child.stdout.on('data', (d) => process.stdout.write(d)); child.on('exit', () => console.log('heard its end'));`,
   },
   'a timer, no exit event': {
     source: `${MADE} process.on('exit', () => console.log('exit')); setInterval(() => {}, 1000); console.log('up');`,
@@ -208,7 +208,8 @@ test("no-COI Stop: the page's own server outlives a command and holds none", asy
     // Ends while its port is still being bound, and with a request open.
     await project.fs.writeFile(
       'early.cjs',
-      `require('node:http').createServer(() => {}).listen(4583); process.exit(6);`,
+      `const http = require('node:http'); http.createServer(() => {}).listen(4583);
+http.createServer().on('error', () => {}).listen(4583); process.exit(6);`,
     );
     await project.fs.writeFile(
       'again.cjs',
@@ -257,6 +258,55 @@ test("no-COI Stop: the page's own server outlives a command and holds none", asy
     [4, 'replaced', ''],
     [0, 'retained', 'up\n'],
     [1, 'replaced', '', 'no-coi.nodeAfterLiveExit'],
+  ]);
+});
+
+test('no-COI Stop: a program that is still loading never starts in the next one', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  // `-e` with types waits for the compiler's chunk: held until the program is stopped.
+  let release = (): void => {};
+  const stopped = new Promise<void>((done) => {
+    release = done;
+  });
+  const loading = new Promise<void>((asked) => {
+    void page.route(/node-eval-typescript/, async (route) => {
+      asked();
+      await stopped;
+      await route.continue().catch(() => {}); // its Worker is gone
+    });
+  });
+  await page.goto('/no-coi-harness.html');
+  await page.exposeFunction('chunkAsked', () => loading);
+  await page.exposeFunction('releaseChunk', () => release());
+  const result = await page.evaluate(async (root) => {
+    const { chunkAsked, releaseChunk } = window as unknown as Record<string, () => Promise<void>>;
+    const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+    const sandbox = await createSandbox({
+      requireCrossOriginIsolation: false,
+      skipServiceWorker: true,
+      storage: { persistence: 'ephemeral' },
+      toolchain: {
+        workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+      },
+    });
+    const project = sandbox.project({ root: '/app' });
+    await project.fs.writeFile('kept.txt', 'kept');
+    const run = project.run(`node -e "const n: number = 1; console.log('late', n)"`);
+    await chunkAsked?.();
+    const first = await run.stop();
+    const next = project.run(
+      `cat kept.txt && node -e "setTimeout(() => console.log(' next'), 1500)"`,
+    );
+    await releaseChunk?.();
+    const second = await next.completion;
+    sandbox.dispose();
+    return [first, second].map((end) => [end.exitCode, end.worker, end.stdout, end.stderr]);
+  }, root);
+  expect(result).toEqual([
+    [130, 'replaced', '', ''],
+    [0, 'retained', 'kept next\n', ''],
   ]);
 });
 

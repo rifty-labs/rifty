@@ -79,6 +79,7 @@ const claiming = new Map<
     readonly won: Promise<boolean>;
     readonly abandon: () => void;
     readonly drop: () => void;
+    readonly onDrop: Set<() => void>;
     readonly handler: unknown;
   }
 >();
@@ -105,10 +106,13 @@ export function abandonClaim(port: number): void {
 
 /**
  * Node binds inside `listen()`: a request made right after it finds the server. Here it waits
- * for this realm's open claim. `false`: none is open, or it was lost.
+ * for this realm's open claim. `false`: none is open, or it was lost. A dropped one never settles:
+ * `onDrop` is called instead.
  */
-export async function claimWon(port: number): Promise<boolean> {
-  return (await claiming.get(port)?.won) ?? false;
+export async function claimWon(port: number, onDrop?: () => void): Promise<boolean> {
+  const claim = claiming.get(port);
+  if (onDrop) claim?.onDrop.add(onDrop);
+  return (await claim?.won) ?? false;
 }
 
 /**
@@ -127,6 +131,7 @@ export function claimPort(
 
   let abandon!: () => void;
   let drop!: () => void;
+  const onDrop = new Set<() => void>();
   const won = new Promise<boolean>((resolve) => {
     let settled = false;
 
@@ -159,6 +164,7 @@ export function claimPort(
     drop = () => {
       stop();
       channel.close();
+      for (const dropped of onDrop) dropped();
     };
     channel.addEventListener('message', onMessage as EventListener);
     const timer = setTimeout(() => finish(true), windowMs);
@@ -169,7 +175,7 @@ export function claimPort(
       id: myId,
     } satisfies PreviewPortFrame);
   });
-  claiming.set(port, { won, abandon, drop, handler: opts.handler });
+  claiming.set(port, { won, abandon, drop, onDrop, handler: opts.handler });
   return won;
 }
 
