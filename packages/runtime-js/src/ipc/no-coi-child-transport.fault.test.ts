@@ -163,6 +163,17 @@ describe('a process a child started', () => {
     port1.close();
     port2.close();
   });
+
+  it('whose end its owner does not answer closes without a throw into its parent', async () => {
+    vi.resetModules();
+    const child = await import('./no-coi-child-transport.ts');
+    child.setNoCoiChildTransport({ endpoint: 'https://h/s/t?caller=p', workerUrl: 'w' }, (_, p) => {
+      if ((p as { ended?: true }).ended) throw new Error('child filesystem transport failed (503)');
+      return null;
+    });
+    const route = child.openNoCoiChildRoute(true);
+    expect(() => route.close()).not.toThrow();
+  });
 });
 
 describe('the sandbox id', () => {

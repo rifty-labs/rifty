@@ -26,11 +26,12 @@ none answering `evaluate`.
    realm). The owner ends the Worker and those it started, ends its caller (and the callers within
    it), so a request still on its way is refused, and closes its host port, so a start it sent is
    not served. A start refused never had a Worker; its caller ends when the parent closes the route
-   it opened for it. The parent calls the end before `io.complete()` and on a kill before its
-   `'exit'`: after `'close'` nothing of it lands.
-   The owner or the page blocked ≥ 30 s (the SW's 504): asked again until answered, where an `fs`
-   call fails: no `'exit'` before the owner ended the child, and the child's write queued before
-   is applied before `'close'` (`no-coi-blocked-owner.spec.ts`). What the user sees: a nested
+   it opened for it (that call unanswered: with the parent's own caller, no throw). The parent
+   calls the end before `io.complete()` and on a kill before its `'exit'`: after `'close'` nothing
+   of it lands. The owner or the page blocked ≥ 30 s (the marking SW's 504; an older SW's unmarked
+   one may be a proxy's, so it falls back as below): asked again until answered, where an `fs` call
+   fails: no `'exit'` before the owner ended the child, and the child's write queued before is
+   applied before `'close'` (`no-coi-blocked-owner.spec.ts`). What the user sees: a nested
    parent's `kill()` (or its child's `'exit'`) blocks that parent until the owner answers, and the
    killed child runs on meanwhile (timers, its own `fetch`): Node stops it at `kill()`. No upper
    limit while the owner is blocked (one SW timeout per attempt); the page gone answers 503, which

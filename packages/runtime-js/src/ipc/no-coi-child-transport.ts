@@ -128,7 +128,12 @@ export function openNoCoiChildRoute(inherited: boolean): {
     context,
     close: () => {
       end();
-      tell(CHILD_CALLER, { token, ended: true });
+      try {
+        tell(CHILD_CALLER, { token, ended: true });
+      } catch {
+        // Unanswered: the owner ends it with the child's Worker, or with the caller it is within;
+        // never a throw into the parent's guest (ADR-0673).
+      }
     },
   };
 }
