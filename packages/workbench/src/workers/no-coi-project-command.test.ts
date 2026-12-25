@@ -393,7 +393,8 @@ fs.writeSync(1, 'out\\n'); fs.writeSync(1, 'part'); fs.writeSync(2, 'err\\n');`,
     });
     expect(await run("npm run build -- 'two words'", { cwd: '/project/sub' })).toMatchObject({
       exitCode: 0,
-      stdout: '> echo pre\npre\n> cli \'two words\'\n["two words"]\n> echo post\npost\n',
+      stdout:
+        '\n> prebuild\n> echo pre\n\npre\n\n> build\n> cli two words\n\n["two words"]\n\n> postbuild\n> echo post\n\npost\n',
     });
     const denied = await run('npm --prefix /project run build', {
       project: { root: '/project', allowedCommands: ['npm'] },
@@ -417,7 +418,8 @@ fs.writeSync(1, 'out\\n'); fs.writeSync(1, 'part'); fs.writeSync(2, 'err\\n');`,
     });
     expect(await run('npm test')).toMatchObject({
       exitCode: 1,
-      stdout: '> echo "Error: no test specified" && exit 1; echo no\nError: no test specified\n',
+      stdout:
+        '\n> test\n> echo "Error: no test specified" && exit 1; echo no\n\nError: no test specified\n',
       stderr: '',
     });
   });

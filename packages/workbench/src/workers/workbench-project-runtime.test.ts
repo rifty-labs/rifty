@@ -2514,7 +2514,7 @@ describe('Workbench project runtime', () => {
       )
       .map((frame) => new TextDecoder().decode(frame.data))
       .join('');
-    expect(output).toBe('> pwd\n/\n');
+    expect(output).toBe('\n> workbench-project-a@1.0.0 where\n> pwd\n\n/\n');
     expect(output).not.toContain(ROOT);
     expect(h.frames).toContainEqual(
       expect.objectContaining({
@@ -2554,7 +2554,7 @@ describe('Workbench project runtime', () => {
       .map((frame) => new TextDecoder().decode(frame.data))
       .join('');
     expect(output).toBe(
-      '> echo "Error: no test specified" && exit 1; echo no\nError: no test specified\n',
+      '\n> test\n> echo "Error: no test specified" && exit 1; echo no\n\nError: no test specified\n',
     );
     expect(h.frames).toContainEqual(
       expect.objectContaining({ type: 'pty:exit', rid: 'run-npm-test', code: 1 }),
