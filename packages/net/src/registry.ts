@@ -40,14 +40,21 @@ export function registerPort(
   handler: PortHandler,
   owner?: PortRegistrationOwner,
   holdsLoop?: () => boolean,
+  closed?: () => void,
 ): void {
-  registrations.set(port, { handler, holdsLoop, ...(owner === undefined ? {} : { owner }) });
+  registrations.set(port, {
+    handler,
+    holdsLoop,
+    closed,
+    ...(owner === undefined ? {} : { owner }),
+  });
   events.dispatchEvent(new CustomEvent('register', { detail: { port, owner } }));
 }
 
 export function unregisterPort(port: number): void {
-  const owner = registrations.get(port)?.owner;
+  const { owner, closed } = registrations.get(port) ?? {};
   registrations.delete(port);
+  closed?.();
   events.dispatchEvent(new CustomEvent('unregister', { detail: { port, owner } }));
 }
 

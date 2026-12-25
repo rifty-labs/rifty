@@ -22,6 +22,11 @@ client in one program:
 - `startBin` that waits for a message before it listens: `exited with code 0 before it listened`
   (measured in #1377).
 
+`openProgramNet().end()` does not see, so the bin's Worker goes on with them (review of #1475):
+
+- an upgrade to an external host: its socket has no `LoopHandle`, and `unref()` on it does nothing.
+- a request answered in full whose body still arrives: its listeners run in the next program.
+
 ## Next
 
 The rule of `runBin` (`openProgramNet()`) for project commands and `startBin` too. Then the refusal in `client.ts` goes. Rows: one per line above.

@@ -145,7 +145,7 @@ test('no-COI: a bin that ends with its server open closes the port; one that lis
   const files = {
     'same.cjs': `const http = require('http'), { Server } = require('net');
 process.exitCode = process.getBuiltinModule('http') === http && http.createServer() instanceof Server ? 14 : 15;`,
-    'left.cjs': `require('node:http').createServer((q, s) => s.end('left')).listen(4575, () => process.exit(5));`,
+    'left.cjs': `require('node:http').createServer((q, s) => s.end('left')).on('upgrade', () => process.exit(9)).listen(4575, () => process.exit(5));`,
     'ask.cjs': `require('node:http').get('http://localhost:4575', (r) => { r.resume(); console.log('answered'); }).on('error', (e) => console.log(e.code));`,
     'next.cjs': `require('node:child_process').execFile('node', ['ask.cjs'], (e, out) => { process.exitCode = out.trim() === 'ECONNREFUSED' ? 3 : 7; });`,
     'serve.cjs': `const s = require('node:http').createServer((q, r) => r.end()).listen(4575, () => setTimeout(() => s.close(() => { process.exitCode = 4; }), 300).unref());`,
@@ -236,7 +236,8 @@ http.get('http://localhost:4577', (r) => r.resume().on('end', () => {
       await listen('p.close();');
       const reused = [await run('reuse'), await run('page')];
       await listen();
-      const sockets = [await run('sockets'), await run('page')];
+      // The upgrade is `sockets`' own: the server `left` left hears none.
+      const sockets = [await run('left'), await run('sockets'), await run('page')];
       sandbox.dispose();
       return { codes, refused, beside, reused, sockets };
     },
@@ -247,7 +248,7 @@ http.get('http://localhost:4577', (r) => r.resume().on('end', () => {
     refused: [5, 0],
     beside: [0, 10, 5, 10, 12, 11],
     reused: [6, 11],
-    sockets: [16, 11],
+    sockets: [5, 16, 11],
   });
 });
 

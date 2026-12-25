@@ -10,6 +10,8 @@ import { PREVIEW_TRANSPORT_ERROR_HEADER } from '@riftydev/io';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openProgramNet } from './builtins.ts';
 import { getPreviewTransportError } from './cross-realm/preview-transport-error.ts';
+import { createServer, request } from './http/index.ts';
+import { connect } from './net.ts';
 import {
   LoopHandle,
   addrInUseError,
@@ -21,6 +23,7 @@ import {
   registerPort,
   unregisterPort,
 } from './registry.ts';
+import type { AddressInfo } from './server-address.ts';
 
 afterEach(() => {
   for (const p of listPorts()) unregisterPort(p);
@@ -69,6 +72,26 @@ describe('the connections of one program of a realm', () => {
     earlier.ref();
     expect([program.holdLoop(), program.end()]).toEqual([false, false]);
     earlier.end();
+  });
+
+  it("its server hears no WebSocket upgrade after the program's end", async () => {
+    const program = openProgramNet();
+    const heard: string[] = [];
+    const left = createServer().on('upgrade', () => heard.push('left'));
+    const { port } = await new Promise<AddressInfo>((listening) =>
+      left.listen(0, () => listening(left.address() as AddressInfo)),
+    );
+    expect(program.end()).toBe(false);
+    const headers = {
+      connection: 'Upgrade',
+      upgrade: 'websocket',
+      'sec-websocket-key': 'AQIDBAUGBwgJCgsMDQ4PEA==',
+    };
+    const failed = new Promise((done) =>
+      request({ port, headers, createConnection: connect }).on('error', done).end(),
+    );
+    expect(await failed).toMatchObject({ code: 'ECONNREFUSED' });
+    expect(heard).toEqual([]);
   });
 });
 

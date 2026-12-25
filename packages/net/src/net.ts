@@ -276,7 +276,13 @@ function bind(server: Server, requested: number): void {
   const serve = bindFrame((request: Request) => server[serveRequest](request));
   const open = (): void => {
     handle.bound = true;
-    registerPort(handle.port, serve, portRegistrationOwner(server), () => !server._unref);
+    registerPort(
+      handle.port,
+      serve,
+      portRegistrationOwner(server),
+      () => !server._unref,
+      () => server[portChanged]?.(false),
+    );
     server[portChanged]?.(true);
   };
   if (requested === 0) {
@@ -473,7 +479,6 @@ function defineServer(): ServerConstructor {
     if (handle?.bound) {
       releasePort(handle.port); // stop answering cross-realm claims (ADR-0186 D4)
       unregisterPort(handle.port);
-      this[portChanged]?.(false);
     }
     // Node tells it as the last open connection closes, never in the closer's store: here in none.
     const frame = this._connections > 0 ? null : asyncContext.c;
