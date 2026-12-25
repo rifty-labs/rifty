@@ -127,6 +127,7 @@ describe('node:vm — webpack magic-comment context options', () => {
   });
 
   it('accepts Webpack 5.109.2 createContext options and enforces disabled code generation', () => {
+    setVmEngineOverride('quickjs'); // `host` shares `WebAssembly.Module.prototype` (compat)
     const unrestrictedContext = vm.createContext();
     const context = vm.createContext(undefined, {
       name: 'Webpack Magic Comment Parser',
@@ -211,8 +212,8 @@ describe('node:vm — webpack magic-comment context options', () => {
     expect(wasmGenerated).toBe(false);
   });
 
-  it('enforces both policies on the rewrite engine', () => {
-    setVmEngineOverride('rewrite');
+  it('enforces both policies on the `host` engine', () => {
+    setVmEngineOverride('host');
 
     const context = vm.createContext({}, { codeGeneration: { strings: false, wasm: false } });
     expect(() => vm.runInContext('eval("1")', context)).toThrow(EvalError);

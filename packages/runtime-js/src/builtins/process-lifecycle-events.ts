@@ -3,6 +3,7 @@
  * listeners before any terminal path. Another bundle reaches the state via the `Symbol.for` slot.
  */
 import { kEnhanceStackBeforeInspector, primordials, setProcessEndingProbe } from '@riftydev/io';
+import { closeTurn, openTurn } from '@riftydev/io/internal';
 import { assertGuestAlive, isGuestDead } from '@riftydev/kernel/internal';
 import { defineData } from '../internal/primordial-error.ts';
 import { endUnsettledEntry } from './entry-unsettled-await.ts';
@@ -188,7 +189,15 @@ export class NodeProcessExit {
     this.#exiting = true;
     completeSubmittedIo(this.#host.process);
     if (!sameRealmCallbacks(this.#host.process)) endUnsettledEntry(this.#host);
-    this.#host.process.emit('exit', this.#host.readExitCode() ?? 0);
+    // A turn: a tick a listener queues (`_exiting` cleared) runs before the realm ends.
+    const turn = openTurn();
+    let returned = false;
+    try {
+      this.#host.process.emit('exit', this.#host.readExitCode() ?? 0);
+      returned = true;
+    } finally {
+      closeTurn(turn, returned);
+    }
     completeSubmittedIo(this.#host.process);
   }
 
@@ -606,20 +615,6 @@ export function completeNodeProcessFatal(
 export function terminateFatalToParent(error: unknown): RiftyProcessExitSignal | null {
   const active = lifecycleTarget(undefined);
   return active?.exit.reportsToParent ? terminateFatal(error) : null;
-}
-
-/** Run an async-API callback so its throw hits the realm `error` trap, not a promise rejection. */
-export function runNodeCallback<A extends unknown[]>(
-  callback: (...args: A) => unknown,
-  ...args: A
-): void {
-  try {
-    callback(...args);
-  } catch (error) {
-    queueMicrotaskPrimordial(() => {
-      throw error;
-    });
-  }
 }
 
 interface UndispatchedRethrowSlot {

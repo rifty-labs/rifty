@@ -488,6 +488,96 @@ const turn = () => new Promise((done) => setTimeout(done, 60));
 })();
 `;
 
+// A message is one turn of the loop: every listener, then the ticks, then the promise jobs, then the
+// next message; one read synchronously opens none.
+const TURNS_THREAD = `const { workerData: { port, cell, what } } = require('node:worker_threads');
+const seen = [];
+const log = (name) => {
+  seen.push(name);
+  process.nextTick(() => seen.push(name + ' tick'));
+  Promise.resolve().then(() => { seen.push(name + ' job'); process.nextTick(() => seen.push(name + ' tick of a job')); });
+};
+if (what === 'four') { for (let i = 1; i < 5; i++) port.postMessage(i); Atomics.add(cell, 0, 1); Atomics.notify(cell, 0); }
+if (what === 'listens') {
+  port.on('message', (v) => { log('a' + v); if (v === 3) setTimeout(() => { port.postMessage(seen.join()); port.close(); }, 50); });
+  port.addEventListener('message', ({ data }) => log('b' + data));
+}
+`;
+
+const TURNS_MAIN = `const { MessageChannel, Worker, receiveMessageOnPort } = require('node:worker_threads');
+const turn = (ms = 80) => new Promise((done) => setTimeout(done, ms));
+let seen = [];
+const log = (name) => {
+  seen.push(name);
+  process.nextTick(() => seen.push(name + ' tick'));
+  Promise.resolve().then(() => { seen.push(name + ' job'); process.nextTick(() => seen.push(name + ' tick of a job')); });
+};
+const show = (name) => { console.log(name); for (const line of seen.splice(0)) console.log('  ' + line); };
+const start = (what) => {
+  const { port1, port2 } = new MessageChannel();
+  const cell = new Int32Array(new SharedArrayBuffer(4));
+  const worker = new Worker('./w.cjs', { workerData: { port: port2, cell, what }, transferList: [port2] });
+  if (what === 'four') Atomics.wait(cell, 0, 0);
+  return { port: port1, end: new Promise((done) => worker.on('exit', done)) };
+};
+const read = (port) => receiveMessageOnPort(port)?.message;
+(async () => {
+  let t = start('four');
+  t.port.on('message', (v) => { log('got ' + v); if (v % 2) log('read ' + read(t.port)); });
+  await t.end; await turn(); show('read in a listener');
+  t = start('four');
+  t.port.on('message', (v) => log('a' + v));
+  t.port.addEventListener('message', ({ data }) => log('b' + data));
+  t.port.onmessage = ({ data }) => log('c' + data);
+  await t.end; await turn(); show('three listeners');
+  t = start('four');
+  log('before'); log('read ' + read(t.port)); log('after');
+  await null;
+  log('job'); log('read ' + read(t.port));
+  await t.end; await turn(); show('read outside a listener');
+  t.port.on('message', (v) => { log('held ' + v); if (v === 3) log('read ' + read(t.port)); });
+  await turn(); show('held, read in a listener');
+  t = start('listens');
+  for (let i = 1; i < 4; i++) t.port.postMessage(i);
+  t.port.on('message', (v) => seen.push(...v.split(',')));
+  await t.end; await turn(); show('in the thread');
+  const { port1, port2 } = new MessageChannel();
+  port1.on('message', (v) => log('a' + v)); port1.on('message', (v) => log('b' + v));
+  port2.postMessage(1); port2.postMessage(2);
+  Promise.resolve().then(() => log('job beside'));
+  await turn(); port1.close(); show('a pair that stays here');
+  const c = new MessageChannel();
+  const errors = []; // apart: when they are reported differs (compat process.md)
+  process.on('uncaughtException', (e) => errors.push(e.message));
+  c.port1.once('message', (v) => { seen.push('once ' + v); throw new Error('of once ' + v); });
+  c.port1.on('message', (v) => { seen.push('a' + v); if (v < 3) throw new Error('of a' + v); });
+  c.port1.on('message', function b(v) { seen.push('b' + v); if (v === 2) c.port1.off('message', b); });
+  c.port1.on('message', (v) => seen.push('c' + v));
+  for (let i = 1; i < 5; i++) c.port2.postMessage(i);
+  await turn(); c.port1.close(); show('listeners that throw and leave'); console.log(errors);
+})();
+`;
+
+// A listener's error nobody takes: no `on` listener runs once `'exit'` was heard, on a fresh message or a waiting one.
+const FATAL_CHILD = `const { MessageChannel } = require('node:worker_threads');
+const { port1, port2 } = new MessageChannel();
+let ended = false;
+process.on('exit', (code) => { ended = true; console.log('exit ' + code); });
+const listen = () => {
+  port1.on('message', (v) => { console.log('a' + v); throw new Error('thrown'); });
+  port1.on('message', (v) => { if (ended) console.log('b' + v + ' after exit'); });
+};
+if (process.argv[2] === 'waiting') setTimeout(listen, 50);
+else listen();
+port2.postMessage(1); port2.postMessage(2);
+`;
+const FATAL_MAIN = `const { execFile } = require('node:child_process');
+const run = (how) => new Promise((done) => execFile(process.execPath, ['child.js', how], (error, out) => {
+  console.log(how, error.code, out.trim().split('\\n')); done();
+}));
+run('fresh').then(() => run('waiting'));
+`;
+
 export const receiveMessagePrograms: readonly NodeFileProgram[] = [
   {
     name: 'worker-threads-receive-message-on-port',
@@ -503,6 +593,16 @@ export const receiveMessagePrograms: readonly NodeFileProgram[] = [
   {
     name: 'worker-threads-port-listeners',
     files: { 'main.js': LISTENERS_MAIN, 'w.cjs': LISTENERS_THREAD },
+    argv: ['main.js'],
+  },
+  {
+    name: 'worker-threads-port-turns',
+    files: { 'main.js': TURNS_MAIN, 'w.cjs': TURNS_THREAD },
+    argv: ['main.js'],
+  },
+  {
+    name: 'worker-threads-port-fatal-listener',
+    files: { 'main.js': FATAL_MAIN, 'child.js': FATAL_CHILD },
     argv: ['main.js'],
   },
   {

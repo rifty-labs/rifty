@@ -1,0 +1,1 @@
+- A load-time twin's size limit is its catalogue entry's (`maxBytes`, default 32 MiB).

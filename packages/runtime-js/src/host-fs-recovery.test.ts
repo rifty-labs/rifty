@@ -1,7 +1,7 @@
 import { MemoryFsSync, linkView } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import { applyRecoveryFsOperation } from './host-fs-recovery.ts';
-import type { FsOperation, ToolchainActivationState } from './protocol.ts';
+import type { FsOperation, ToolchainActivationState, ToolchainRecoveryTimes } from './protocol.ts';
 import { handleWorkerFsRequest } from './worker-fs-rpc.ts';
 
 const enc = (s: string) => new TextEncoder().encode(s);
@@ -55,6 +55,48 @@ describe('recovery image: links and modes follow host fs operations (ADR-0596)',
       targetPath: '/p/nm',
     } as never);
     expect(moved?.links?.map((l) => l.path)).toEqual(['/p/lx', '/p/nm/.bin/x']);
+  });
+
+  const data = enc('B');
+  it.each<FsOperation>([
+    { op: 'writeFile', path: '/p/x/cli.js', data },
+    { op: 'writeFile', path: '/p/node_modules/.bin/x', data },
+    { op: 'writeFile', path: '/p/lx/new.js', data },
+    { op: 'writeFile', path: '/p/new/dir/a.js', data },
+    { op: 'mkdir', path: '/p/lx/a/b', options: { recursive: true } },
+    { op: 'mkdir', path: '/p/x', options: { recursive: true } },
+    { op: 'rm', path: '/p/lx/cli.js' },
+    { op: 'rm', path: '/p/lx' },
+    { op: 'rm', path: '/p/x/none.js', options: { force: true } },
+    { op: 'rename', sourcePath: '/p/lx/cli.js', targetPath: '/p/node_modules/b.js' },
+    { op: 'rename', sourcePath: '/p/x', targetPath: '/p/node_modules/x' },
+    { op: 'rename', sourcePath: '/p/lx', targetPath: '/p/x/lx' },
+  ])('times stay the disk’s: %o', async (op) => {
+    const realm = linkView(new MemoryFsSync());
+    for (const dir of base.directories ?? []) realm.mkdirSync(dir, { recursive: true });
+    for (const file of base.files) realm.writeFileSync(file.path, file.data);
+    for (const link of base.links ?? []) realm.symlinkSync(link.target, link.path);
+    const paths = [base.files, base.links ?? []].flat().map(({ path }) => path);
+    paths.push(...(base.directories ?? []));
+    paths.forEach((path, i) => realm.lutimesSync(path, 1000 + i, 2000 + i));
+    const onDisk = (image: ToolchainActivationState): ToolchainRecoveryTimes =>
+      Object.fromEntries(
+        [...image.files, ...(image.links ?? [])]
+          .map(({ path }) => path)
+          .concat(image.directories ?? [])
+          .map((path) => [
+            path,
+            [realm.lstatSync(path).atime ?? 0, realm.lstatSync(path).mtime ?? 0],
+          ]),
+      );
+    const before = { ...base, times: onDisk(base) };
+    const result = await handleWorkerFsRequest(
+      { ...op, id: 1 },
+      { fs: realm, invalidate: () => {}, times: true },
+    );
+    if (!result.ok) throw new Error(result.error.message);
+    const after = applyRecoveryFsOperation(before, op, result.times);
+    expect(after?.times).toEqual(onDisk(after as ToolchainActivationState));
   });
 
   it('a link target with `..` after a link in it resolves as the realm walks it', async () => {

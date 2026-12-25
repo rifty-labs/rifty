@@ -3,8 +3,13 @@ import { primordials, resistingOnceOptions } from '@riftydev/io';
 import {
   asyncContext,
   bindFrame,
+  closeTurn,
   installedProxyIdentity,
+  openTurn,
+  runInFrame,
   timeoutInspect,
+  turnEvents,
+  turnMustWait,
 } from '@riftydev/io/internal';
 import { AbortError } from '../internal/abort-error.ts';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
@@ -65,6 +70,8 @@ const refed = Symbol('refed');
 const hasPrimitive = Symbol('kHasPrimitive');
 const triggerId = Symbol('triggerId');
 const contextFrame = Symbol('kAsyncContextFrame');
+const frameOf = (timer: Timeout): object | null =>
+  (timer[contextFrame] as object | undefined) ?? null;
 type Callback = (...args: unknown[]) => void;
 const customInspect = Symbol.for('nodejs.util.inspect.custom');
 type Link = TimersList | Timeout;
@@ -88,7 +95,11 @@ export function createTimerScope(child?: ChildTimers) {
   const known: Record<string, Timeout> = create(null);
   const scope = {
     child,
-    dispatch: child ? (timer: Timeout) => child.invoke(() => fire(timer)) : fire,
+    // The frame outside `invoke`: the child's `'uncaughtException'` listeners run in it too.
+    dispatch: child
+      ? (timer: Timeout) =>
+          runInFrame(frameOf(timer), () => child.invoke(() => fire(timer)), undefined, [])
+      : fire,
     known,
     armed: new SafeSet<Timeout>(),
     refs: 0,
@@ -331,6 +342,7 @@ class Timeout {
     function createDispatch() {
       return (timer: Timeout) => {
         const scope = timer.#scope;
+        if (turnMustWait(() => scope.dispatch(timer))) return;
         timer.#disarm();
         timer._idlePrev = timer._idleNext = null;
         const callback = timer._onTimeout;
@@ -341,13 +353,16 @@ class Timeout {
         const start = timer._repeat ? trunc(now()) : undefined;
         const previous = scope.currentId;
         scope.currentId = timer.#id;
+        const turn = openTurn();
+        let returned = false;
         const frame = asyncContext.c;
-        asyncContext.c = (timer[contextFrame] as object | undefined) ?? null;
+        asyncContext.c = frameOf(timer);
         try {
           const args = timer._timerArgs;
           if (args === undefined && typeof callback !== 'function')
             throw new primordials.TypeError('timer._onTimeout is not a function');
           reflectApply(callback, timer, args === undefined ? [] : args);
+          returned = true;
         } finally {
           asyncContext.c = frame;
           scope.currentId = previous;
@@ -356,6 +371,7 @@ class Timeout {
             timer._idleTimeout = repeat;
             timer.#arm(trunc(repeat), start);
           } else if (timer.#raw === undefined) destroy(timer);
+          closeTurn(turn, returned);
         }
       };
     }
@@ -481,6 +497,8 @@ function holdLoop(item: ImmediateItem | undefined, to: boolean): void {
 function runImmediate(item: ImmediateItem): void {
   const callback = item.handle._onImmediate;
   if (callback === null) return;
+  const turn = openTurn();
+  let returned = false;
   const previous = asyncContext.c;
   asyncContext.c = item.frame;
   try {
@@ -488,9 +506,11 @@ function runImmediate(item: ImmediateItem): void {
     // Inside the frame: the child's `'uncaughtException'` listeners run in it too.
     if (child) child.invoke(() => reflectApply(callback, item.handle, item.args));
     else reflectApply(callback, item.handle, item.args);
+    returned = true;
   } finally {
     asyncContext.c = previous;
     item.handle._onImmediate = null;
+    closeTurn(turn, returned);
   }
 }
 let nextImmediateId = 1;
@@ -511,7 +531,7 @@ const unrefImmediateHost = nativeImmediatePort?.unref?.bind(nativeImmediatePort)
 /** One host turn per immediate, bound to its id: a cleared immediate's turn runs nothing. */
 function runImmediateTurn(id: number): void {
   const item = immediates.get(id);
-  if (item === undefined) return;
+  if (item === undefined || turnMustWait(() => runImmediateTurn(id))) return;
   immediates.delete(id);
   holdLoop(item, false);
   // A dying process runs no later task (a host turn can come before its terminal lands).
@@ -520,6 +540,7 @@ function runImmediateTurn(id: number): void {
 }
 
 if (channel) {
+  turnEvents.opensOwnTurn.add(channel.port1);
   channel.port1.onmessage = (event: MessageEvent<number>) => runImmediateTurn(event.data);
   unrefImmediateHost?.();
 }
@@ -605,12 +626,17 @@ export function pollCallbackQueue(): (run: () => void, holds?: boolean) => void 
     postTask(
       () => {
         if (holds) keepaliveUnref();
-        if (isActiveProcessExiting()) return;
+        if (isActiveProcessExiting() || turnMustWait(run)) return;
+        const turn = openTurn();
+        let returned = false;
         try {
           run();
+          returned = true;
         } catch (error) {
           // A task's throw would be a rejection.
           reportError(error);
+        } finally {
+          closeTurn(turn, returned);
         }
       },
       { priority: 'user-blocking' },

@@ -9,7 +9,19 @@ import { syncMirror } from '@riftydev/vfs';
 import { installMemoryFs, resetSyncMirror } from '@riftydev/vfs/internal';
 import { beforeAll, expect, it, vi } from 'vitest';
 import { Shell } from '../src/index.ts';
-import { ENV, Repo, base, both, load, native, root, save, state, typed } from './_host-git.ts';
+import {
+  ENV,
+  Repo,
+  base,
+  both,
+  load,
+  native,
+  root,
+  save,
+  session,
+  state,
+  typed,
+} from './_host-git.ts';
 
 const commit = (r: Repo, message: string) =>
   r.write('f', message).git('add', 'f').git('commit', '-qm', message);
@@ -44,7 +56,7 @@ beforeAll(() => {
     .git('config', 'user.name', 'T');
 });
 
-/** Keys of a section stand in another order after isomorphic-git writes one. */
+/** Over an upstream that is there git writes `merge` as the last key, rifty in its place. */
 const byKey = <T extends { config: string }>(at: T): T => ({
   ...at,
   config: at.config.split('\n').sort().join('\n'),
@@ -76,7 +88,9 @@ async function same(line: string, setup: (r: Repo) => void = () => {}) {
   const born = setup !== unborn;
   const git = born ? pair.git : withoutHeadWarning(pair.git);
   const rifty = born ? pair.rifty : withoutHeadWarning(pair.rifty);
-  expect(byKey(plain(rifty))).toEqual(byKey(plain(withoutReadError(git))));
+  const sides = [rifty, withoutReadError(git)].map(plain);
+  const [ours, theirs] = / (--force|-u|--track -f) /.test(line) ? sides.map(byKey) : sides;
+  expect(ours).toEqual(theirs);
   return { git, rifty };
 }
 
@@ -509,9 +523,8 @@ it.each([
   lines.push('-u origin/far side', '--track new origin/far', '-a --format=%(upstream)');
   for (const line of lines) {
     const { git, rifty } = await both(setup, `branch ${line}`);
-    const refused = rifty.err.startsWith('Not implemented: git.config ');
-    if (!refused || (line === '-vv' && !text.startsWith('[include]'))) {
-      expect([line, byKey(plain(rifty))]).toEqual([line, byKey(plain(git))]);
+    if (!text.startsWith('[include]') || !rifty.err.startsWith('Not implemented: git.config ')) {
+      expect([line, plain(rifty)]).toEqual([line, plain(git)]);
     } else expect([line, rifty]).toEqual([line, { ...before, code: 128, out: '', err: rifty.err }]);
   }
 });
@@ -556,23 +569,19 @@ it.each(['-u origin/far side', '--track new origin/far'])(
     expect(rifty).toEqual({ ...before, code: 128, out: '', err });
   },
 );
-it('a name .git/config cannot hold gets no upstream', async () => {
-  cpSync(base, join(root, 'quote'), { recursive: true });
-  new Repo(join(root, 'quote')).git('branch', 'a"b', 'old');
-  installMemoryFs();
-  load(join(root, 'quote'), '/r');
-  const shell = new Shell({ cwd: '/r' });
-  const config = syncMirror().readFileBytesSync('/r/.git/config');
-  for (const line of [`-u main 'a"b'`, `-u 'a"b' side`, `--track 'c"d' main`]) {
-    const { exitCode, stderr } = await shell.run(`git branch ${line}`);
-    expect([line, exitCode, stderr]).toEqual([
-      line,
-      128,
-      expect.stringContaining('Not implemented: git.config.quote'),
-    ]);
-  }
-  expect(syncMirror().readFileBytesSync('/r/.git/config')).toEqual(config);
-  expect(syncMirror().existsSync('/r/.git/refs/heads/c"d')).toBe(false);
+it.each([
+  ['-u', 'main', 'a"b'],
+  ['-u', 'a"b', 'side'],
+  ['--track', 'c"d', 'main'],
+])('a quote in a name: branch %s %s %s', async (...words) => {
+  const { git, rifty } = await session(
+    (r) => r.git('branch', 'a"b', 'old'),
+    [
+      ['branch', ...words],
+      ['branch', '-vv'],
+    ],
+  );
+  expect(rifty.said).toEqual(git.said);
 });
 it('a config with [Remote …]: read as git does, or refused before a write', async () => {
   const setup = (r: Repo) => {
@@ -581,7 +590,7 @@ it('a config with [Remote …]: read as git does, or refused before a write', as
     r.git('branch', '-f', 'side', 'main').git('config', 'branch.side.merge', 'refs/heads/side');
   };
   const { git, rifty } = await both(setup, 'branch -d side');
-  expect([git.code, rifty.code, rifty.refs]).toEqual([1, 128, git.refs]);
+  expect(plain(rifty)).toEqual(plain(git));
 });
 it('digits, dots and comments in a config are read', async () => {
   const text = `[branch "v1.2"] \n\tremote = "origin" ; one\n\tgh-merge-base = main\n\n\tmerge=refs/heads/far # two\n`;
@@ -1003,7 +1012,7 @@ it.each([
     way.map((line) => line.slice('git '.length)),
   );
   const { git } = await both(taken, `branch -m ${from} ${to}`);
-  expect(byKey(state(back))).toEqual(byKey({ ...state(back), refs: git.refs, config: git.config }));
+  expect(state(back)).toEqual({ ...state(back), refs: git.refs, config: git.config });
 });
 
 it('a branch behind a link to a directory of refs is not written over', async () => {
@@ -1018,26 +1027,25 @@ it('a branch behind a link to a directory of refs is not written over', async ()
   }
 });
 
-it('a branch named as a key of another one does not take its upstream', async () => {
-  const none = () => {};
+it('a branch named as a key of another one keeps its upstream apart', async () => {
   const theirs = (r: Repo) =>
     r.git('branch', '-q', 'x.remote', 'origin/far').git('branch', '-q', 'y.merge', 'origin/far');
-  for (const [setup, line] of [
-    [none, 'branch main.remote origin/far'],
-    [none, 'checkout -b main.merge origin/far'],
-    [theirs, 'branch x origin/far'],
-    [theirs, 'switch -c y origin/far'],
+  for (const [line, setup] of [
+    ['branch main.remote origin/far'],
+    ['checkout -b main.merge origin/far'],
+    ['branch x origin/far', theirs],
+    ['switch -c y origin/far', theirs],
   ] as const) {
-    const { git, rifty } = await both(setup, line);
-    expect(rifty.err).toMatch(/^Not implemented: git\.config/);
-    const { git: before } = await both(setup, 'rev-parse HEAD');
-    expect(git.code).toBe(0);
-    expect(byKey(rifty)).toMatchObject({
-      code: 128,
-      config: byKey(before).config,
-      refs: before.refs,
-    });
+    await same(line, setup);
   }
+});
+
+it('a quote in the name of a branch with an upstream', async () => {
+  // The harness gives git the quotes too: here git has the name from the setup.
+  const { rifty } = await both(() => {}, `branch 'a"b' origin/far`);
+  const { git } = await both((r) => r.git('branch', 'a"b', 'origin/far'), 'rev-parse HEAD');
+  const out = `branch 'a"b' set up to track 'origin/far'.\n`;
+  expect(rifty).toEqual({ ...git, code: 0, out, err: '' });
 });
 
 it('the advice under a refused delete and a refused name', async () => {
@@ -1070,8 +1078,8 @@ it.each(['refs/heads/old', 'packed-refs'])(
       const { git, rifty } = await both((r) => r.write(`.git/${path}.lock`, ''), line);
       const { err, ...rest } = git;
       expect([err.split(':')[0], rest.code, rest.out]).toEqual(['error', 1, '']);
-      expect(byKey(rifty)).toEqual({
-        ...byKey(rest as typeof git),
+      expect(rifty).toEqual({
+        ...(rest as typeof git),
         err: expect.stringContaining(`${path}.lock`),
       });
     }
@@ -1159,10 +1167,10 @@ async function played(setup: (r: Repo) => void, lines: readonly string[]) {
     const answer = plain({ code: res.exitCode, out: res.stdout, err: res.stderr });
     // What a switch says is git-switch-tree's.
     const theirs = line.startsWith('branch') ? plain(git) : { ...answer, code: git.code };
-    expect({ said, ...answer, ...byKey(state(back)) }).toEqual({
+    expect({ said, ...answer, ...state(back) }).toEqual({
       said,
       ...theirs,
-      ...byKey(state(host)),
+      ...state(host),
     });
   }
   resetSyncMirror();
@@ -1295,6 +1303,55 @@ it.each(Array.from({ length: RUNS }, (_, i) => SEED * 1000 + i))(
     await played(() => {}, lines);
   },
 );
+
+const more = (text: string) => (r: Repo) => {
+  const path = join(r.dir, '.git/config');
+  r.write('.git/config', readFileSync(path, 'utf8') + text);
+};
+it.each([
+  ['[branch "side"]\n\tremote\n'],
+  ['[branch "side"] # mine\n\tmerge\n'],
+  ['[remote "origin"]\n\tfetch\n'],
+  ['[remote "origin"]\n\turl\n'],
+])('a config with %j, a key without a value, refuses as git does', async (text) => {
+  // Merged, so that git's own check would let it go.
+  const setup = (r: Repo) => more(text)(r.git('update-ref', 'refs/remotes/origin/side', 'side'));
+  for (const line of [
+    'branch -d side',
+    'branch -vv',
+    'branch new origin/far',
+    'checkout far',
+    'remote -v',
+  ]) {
+    const { git, rifty } = await both(setup, line);
+    const { out, code, refs, config, err } = rifty;
+    expect([line, { out, code, refs, config }]).toEqual([
+      line,
+      { out: '', code: 128, refs: git.refs, config: git.config },
+    ]);
+    expect(err).toContain('missing value for');
+  }
+});
+it('remotes and a quoted name under commented headers: the upstream goes where git puts it', async () => {
+  await same('checkout far', (r) => {
+    for (const name of ['branch.main', 'remote.origin']) r.git('config', '--remove-section', name);
+    more(`[remote "origin"] # c
+\turl = u
+\tfetch = +refs/heads/*:refs/remotes/origin/*
+[branch "far"]
+\tdescription = d
+[branch "main"] # c
+\tremote = origin
+\tmerge = refs/heads/main
+`)(r);
+  });
+  await same('checkout zed', (r) => {
+    r.git('update-ref', 'refs/remotes/ori"gin/zed', 'side');
+    more('[remote "ori\\"gin"]\n\turl = u\n\tfetch = +refs/heads/*:refs/remotes/ori\\"gin/*\n')(r);
+  });
+  await same('checkout far', more('[checkout]\n\tguess\t= false\n'));
+  await same('branch new origin/far', more('[branch]\n\tautoSetupMerge\t= false\n'));
+});
 
 it.each<[string, string, (r: Repo) => void]>([
   ['HEAD and a tag', 'HEAD', (r) => r.git('update-ref', 'refs/tags/HEAD', 'side')],

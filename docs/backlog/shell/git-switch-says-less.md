@@ -22,9 +22,9 @@ code: [packages/git/src/switch-ref.ts, packages/git/src/left-behind.ts, packages
 | `git reset` lists a file that became a link / a directory | `T` | `M` / `D` |
 | leaving loose commits with `advice.detachedHead=false` / `core.abbrev=12` | no advice on `git branch`, 12 characters | the advice, 7 characters |
 | a new branch with `branch.autoSetupRebase=always` | `… by rebasing.`, `branch.<name>.rebase=true` | neither |
+| `switch -c <name>`, `checkout -b <name>` without a start, with `branch.autoSetupMerge=always` | the new branch follows the one HEAD is on | no upstream |
 | a new branch with `branch.autoSetupMerge=inherit` | stderr: `warning: asked to inherit tracking from …` | no warning; no upstream, as in git |
-| `checkout <name>` with a name isomorphic-git cannot write (`v2./x`, `a"b` with an upstream) | makes the branch | refused, nothing changes |
-| a followed branch `main.merge` beside `main` | keys of its own | written under `branch.main` (isomorphic-git reads the name as section and key) |
+| `checkout <name>` with a name isomorphic-git cannot write (`v2./x`) | makes the branch | refused, nothing changes |
 | a remote with a `^refs/heads/<name>` fetch line | makes `<name>` without an upstream | `Not implemented: git.fetch.negative-refspec`, nothing changes |
 | `switch <name> --` | switches | `Not implemented: git.switch.` |
 | `checkout -f` on an unborn branch | `fatal: You are on a branch yet to be born` | `fatal: Could not find refs/heads/<name>.` |

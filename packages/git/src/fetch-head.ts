@@ -2,7 +2,7 @@
 import { joinPath } from '@riftydev/vfs/internal';
 import git from 'isomorphic-git';
 import type { GitFs } from './fs-adapter.ts';
-import { gitdirOf } from './switch-tree.ts';
+import { gitdirOf } from './repo-config.ts';
 
 interface Repo {
   readonly fs: GitFs;

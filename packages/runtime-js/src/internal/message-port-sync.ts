@@ -8,6 +8,8 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
+import { enterTurn, turnEvents } from '@riftydev/io/internal';
+import { isActiveProcessExiting } from '../builtins/process-lifecycle-events.ts';
 import { pollCallbackQueue } from '../builtins/timers.ts';
 import { PortLogReader, PortLogWriter } from './message-port-log.ts';
 import { invalidArgType } from './node-received.ts';
@@ -73,7 +75,7 @@ const addOptions = (options: unknown): AddOptions =>
 interface PortState {
   /** `on`'s listeners, and `addEventListener`'s of `'message'`: one list, as in Node. */
   readonly added: Added[];
-  /** Messages that arrived while nobody listened, for the next listener or synchronous read. */
+  /** Messages that arrived and no listener or synchronous read has taken yet. */
   readonly held: MessageEvent[];
   /** Turns posted for them. */
   due: number;
@@ -140,28 +142,27 @@ export function installMessagePortSync(
       end: null,
     };
     state = created;
-    // Capture runs first at the target too: before every guest listener.
+    // Capture runs first at the target too: before every guest listener. They hear the message from
+    // `give`: the browser runs ticks and promise jobs between two listeners, Node after the last.
     const arrive = (event: Event): void => {
       const { inbox, end } = created;
       if (!event.isTrusted) return; // the program's own, or a held one's turn
+      event.stopImmediatePropagation();
       if (end !== null && (event as MessageEvent).data === end.closed) {
-        event.stopImmediatePropagation();
         end.release();
         return;
       }
       if (inbox !== null) {
         inbox.delivered += 1;
-        if (inbox.delivered <= inbox.reader.taken) {
-          event.stopImmediatePropagation(); // read synchronously already
-          return;
-        }
+        if (inbox.delivered <= inbox.reader.taken) return; // read synchronously already
         inbox.reader.skip();
       }
-      if (listened(port, created) && created.held.length === 0) return;
-      event.stopImmediatePropagation();
       created.held.push(event as MessageEvent);
-      if (listened(port, created)) replay(port, created);
+      if (!listened(port, created)) return;
+      if (created.held.length === 1) enterTurn(() => give(port, created));
+      else replay(port, created);
     };
+    turnEvents.opensOwnTurn.add(arrive); // put off, it could not stop the event
     addEventListener.call(port, 'message', arrive, { capture: true });
     states.set(port, created);
     return created;
@@ -169,19 +170,24 @@ export function installMessagePortSync(
 
   const turn = pollCallbackQueue();
 
+  /** The oldest message, to every listener there is. */
+  const give = (port: MessagePort, state: PortState): void => {
+    if (realm.detached(port) || !listened(port, state)) return;
+    const held = state.held.shift();
+    if (held !== undefined)
+      dispatchEvent.call(
+        port,
+        new MessageEvent('message', { data: held.data, ports: [...held.ports] }),
+      );
+  };
+
   /** The messages a stopped port held, each in a task of its own, while somebody listens. */
   const replay = (port: MessagePort, state: PortState): void => {
     const holds = state.end === null; // in a thread its listener holds the port, or was told not to
     for (; state.due < state.held.length; state.due += 1)
       turn(() => {
         state.due -= 1;
-        if (realm.detached(port) || !listened(port, state)) return;
-        const held = state.held.shift();
-        if (held !== undefined)
-          dispatchEvent.call(
-            port,
-            new MessageEvent('message', { data: held.data, ports: [...held.ports] }),
-          );
+        give(port, state);
       }, holds);
   };
 
@@ -212,6 +218,7 @@ export function installMessagePortSync(
     signal?.addEventListener('abort', () => remove(port, type, listener, capture), { once: true });
     if (state.added.some(same)) return;
     const native = (event: Event): void => {
+      if (isActiveProcessExiting()) return; // the listener before it threw, and that was fatal
       if (once) remove(port, type, listener, capture);
       const value = !web && event instanceof MessageEvent ? event.data : event;
       if (typeof listener === 'function') Reflect.apply(listener, port, [value]);

@@ -3,8 +3,8 @@
 `@riftydev/workbench` exports `checkSandboxSupport()`. It runs disposable browser
 operations before a sandbox opens and reports two existing compositions:
 
-- `modes.coi`: `openWorkbench`, with COI and its normal QuickJS runtime.
-- `modes.nonCoi`: the SDK's shared-memory-free Workbench toolchain, default rewrite VM.
+- `modes.coi`: `openWorkbench`, with COI.
+- `modes.nonCoi`: the SDK's shared-memory-free Workbench toolchain, default `host` VM.
 
 Browser-version companion: [browser support matrix](compat/browsers.md) (computed
 floors + executed runs); this probe stays the verdict for the actual host.
@@ -15,7 +15,7 @@ import { checkSandboxSupport } from '@riftydev/workbench';
 const report = await checkSandboxSupport({
   probeBaseUrl: '/rifty-assets/',
   persistence: 'preferred', // required | preferred | ephemeral
-  nonCoiVmEngine: 'rewrite', // rewrite | quickjs
+  nonCoiVmEngine: 'host', // host | quickjs
   wasm: false, // true when non-COI workloads also need WASM
   timeoutMs: 5000,
 });
@@ -91,8 +91,8 @@ not by looking for sync handles on Window.
 
 Both compositions require cryptographic UUID generation. COI also requires
 isolation, SAB/Atomics, a private Window Web Lock, nested module
-Workers, JS eval, QuickJS WASM and SW registration. Non-COI has no COI/SAB gate,
-uses rewrite by default, and reports SW/preview loss as optional limitations.
+Workers, JS eval, WASM and SW registration. Non-COI has no COI/SAB gate,
+uses the `host` VM by default, and reports SW/preview loss as optional limitations.
 No-COI Node children (`child_process.spawn('node', [script])` / `fork`) require
 the rifty SW (`serviceWorkerUrl`, default `/sw.js`) to intercept the child Worker:
 by default it controls the page at scope `/`. `serviceWorkerScope` narrows the

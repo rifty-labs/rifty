@@ -19,11 +19,18 @@ rifty's own schedulers, each fixable by `bindFrame`/`runInFrame` at the call tha
   (a `ws` client's events), `diagnostics_channel` subscribers of `runStores` and `tracingChannel`,
   `unhandledRejection` handlers (Node: the rejected promise's frame), `'drain'` of an HTTP
   message whose buffer was full (Node: the first writer's);
+- `uncaughtException` handlers of the main process (Node 24.16.0: the store of the callback that threw).
+  Workbench and SDK, 2026-12-25, main 55c70c891 the same: lost after a throw in `setTimeout`,
+  `setInterval`, `setImmediate`, `queueMicrotask`, an `fs` callback; kept after one in `nextTick`. The
+  callback's frame is taken back before the realm's `error` event calls the handlers. Not one line: every
+  scheduler has to leave its frame to that event, or dispatch the throw itself, as the tick queue does;
 - `'finish'`, the end callback and `'close'` of a response ended while a write of an earlier turn waits
   for the client read `end()`'s store; Node's do too up to 1 MB written, at 8 MB (more than the kernel
   took) the waiting write's, and so do callbacks of later writes;
 - write callbacks of an HTTP response, one turn's writes: an `enterWith` in one is not seen by the next
   (Node: seen); a `destroy()` in the same turn runs them with no store when the buffer is full (Node: its own);
+  a program that creates its first `AsyncLocalStorage` between two writes of one turn: the second's
+  callback reads its own store (Node: none, the first writer's);
 - `dns.lookup` calls back inside the call: an `enterWith` there stays for the caller;
 - `'close'` of a server closed while a connection is open: an answer being written or just given, an
   upgraded socket, one of a raw `net.Server` (Node: the store of the last one to end);

@@ -1,11 +1,12 @@
 /** `git fetch`, and what `git pull` merges. */
-import git, { type AuthCallback, type AuthFailureCallback, type HttpClient } from 'isomorphic-git';
+import type { AuthCallback, AuthFailureCallback, HttpClient } from 'isomorphic-git';
 import { escapedLogin, withoutLogins } from './errors.ts';
 import { readFetchHead, writeFetchHead } from './fetch-head.ts';
 import { isMissingThere, planFetch } from './fetch-plan.ts';
 import { dropTagsBut, fetchWhole } from './fetch-store.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { tellsWhatIsHere } from './haves.ts';
+import { assertFetchable, getSetting, listRemotes } from './repo-config.ts';
 import { orAbsent } from './switch-ref.ts';
 import type { FetchArgs } from './types.ts';
 
@@ -39,12 +40,12 @@ export async function fetchFrom(
   args: FetchArgs,
   { http, corsProxy, onAuth, onAuthFailure, serverRefs, addresses }: Transport,
 ): Promise<Fetched> {
+  assertFetchable((await listRemotes(repo.fs, repo.dir)).map(({ remote }) => remote));
   const { main, also, otherwise, tags, dropTags, ...plan } = await planFetch(repo, args);
   // What was brought last may be held by no ref.
   const [last] = (await readFetchHead(repo).catch(orAbsent)) ?? [];
-  const from: unknown =
-    args.url ?? (await git.getConfig({ ...repo, path: `remote.${main.remote}.url` }));
-  const url = from === undefined ? undefined : escapedLogin(String(from));
+  const from = args.url ?? (await getSetting(repo.fs, repo.dir, `remote.${main.remote}.url`));
+  const url = from === undefined ? undefined : escapedLogin(from);
   const net = {
     http: tellsWhatIsHere(http, repo.fs, repo.dir, last?.oid),
     ...{ corsProxy, onAuth, onAuthFailure, url, depth: args.depth },

@@ -338,7 +338,8 @@ function createRuntimeController(
 
   const fs: RuntimeFs = createRuntimeFs(async (operation) => {
     const result = await requestFs({ ...operation, id: nextId++ });
-    if (result.ok) activationState = applyRecoveryFsOperation(activationState, operation);
+    if (result.ok)
+      activationState = applyRecoveryFsOperation(activationState, operation, result.times);
     return result;
   });
 
@@ -692,7 +693,11 @@ function createRuntimeController(
         if (result.value === undefined || !('fsResult' in result.value))
           throw new Error('Invalid project fs response');
         if (result.value.fsResult.ok)
-          activationState = applyRecoveryFsOperation(activationState, scoped);
+          activationState = applyRecoveryFsOperation(
+            activationState,
+            scoped,
+            result.value.fsResult.times,
+          );
         return result.value.fsResult;
       });
     },

@@ -19,7 +19,7 @@ import { joinPath } from '@riftydev/vfs/internal';
 import git, { type WalkerEntry } from 'isomorphic-git';
 import { GitIndexManager } from 'isomorphic-git/managers';
 import { FileSystem } from 'isomorphic-git/models';
-import { configEntries } from './config-text.ts';
+import { configBoolean, configEntries } from './config-text.ts';
 import {
   CallerDirectoryError,
   CheckoutConflictError,
@@ -29,6 +29,7 @@ import {
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { type Why, type Worktree, inTheWay } from './in-the-way.ts';
+import { getSwitch, gitdirOf } from './repo-config.ts';
 import { NO_FILE, entryAt, parentsOf, placeEntry, removeEntries } from './worktree-entry.ts';
 
 export interface Entry {
@@ -96,14 +97,6 @@ export function insideOf(dir: string, cwd: string | undefined): string | undefin
   return cwd?.startsWith(root) ? cwd.slice(root.length) : undefined;
 }
 
-export async function gitdirOf(fs: GitFs, dir: string): Promise<string> {
-  const dotgit = joinPath(dir, '.git');
-  // The adapter resolves relative gitdir pointers against the physical worktree.
-  return (await fs.promises.stat(dotgit)).isFile()
-    ? String(await fs.promises.readFile(dotgit, 'utf8')).slice('gitdir: '.length)
-    : dotgit;
-}
-
 /** `submodule.recurse`, by git's grammar; a file `[include]` names may set it, and is not read. */
 async function recursesInto(io: GitFs['promises'], gitdir: string): Promise<boolean> {
   const texts: string[] = [];
@@ -140,7 +133,7 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
   if (unmerged.length > 0 && !force) throw new UnmergedIndexError(unmerged);
   // `git init` here writes `filemode = false`: with `-f` the bit is put right all the same.
   const fileMode =
-    force || String(await git.getConfig({ fs, dir, path: 'core.filemode' })) !== 'false';
+    force || configBoolean((await getSwitch(fs, dir, 'core.filemode')) ?? 'true') !== false;
 
   const lstat = (path: string) => io.lstat(abs(path)).catch(absentOnProbe);
   const at = (path: string) => entryAt(io, abs, path);

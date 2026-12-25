@@ -5,8 +5,8 @@ import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { type ReadCommit, apart, leftBehind } from './only-in.ts';
 import { type RefValue, looseRefs, readRefs } from './refs.ts';
+import { gitdirOf } from './repo-config.ts';
 import { shallowText } from './shallow.ts';
-import { gitdirOf } from './switch-tree.ts';
 
 interface Changes {
   readonly shallow: ReadonlySet<string>;

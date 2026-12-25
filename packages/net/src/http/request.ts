@@ -10,7 +10,7 @@
  */
 
 import { NotImplementedError, Readable, deferTick, unpooledCopy } from '@riftydev/io';
-import { asyncContext, runInFrame } from '@riftydev/io/internal';
+import { asyncContext, runInFrame, runTurn } from '@riftydev/io/internal';
 import { type ClientSocket, HttpSocketStream } from './client-socket.ts';
 import { IncomingMessage, type MessageSocket } from './node-messages.ts';
 
@@ -238,7 +238,7 @@ async function pipeBodyStream(
       if (target.destroyed || target._dumped || !value?.byteLength) continue;
       // A pending read can finish after destroy. Never start a second read
       // just to discover whether a full buffer is the last one.
-      if (!push(unpooledCopy(value)) && left > 0 && !terminal && !target.destroyed) {
+      if (!runTurn(() => push(unpooledCopy(value))) && left > 0 && !terminal && !target.destroyed) {
         await new Promise<void>((resolve) => {
           parked[demand] = resolve;
         });

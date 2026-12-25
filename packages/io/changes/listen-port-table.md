@@ -1,0 +1,1 @@
+- `createPortTable`, `inheritPortTable`, `portTableForWorker`, `endRun`, `takePort`, `leavePort`, `portOwner`: who listens on a port, in memory the processes of a project share. (ADR-0671)

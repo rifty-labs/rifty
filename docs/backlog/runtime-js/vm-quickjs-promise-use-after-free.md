@@ -11,13 +11,13 @@ code: [packages/runtime-js/src/builtins/vm/membrane.ts]
 ## Context
 
 Probe 2026-11-25, live `node -e` v24.16.0 vs rifty parity-runner (in-process, QuickJS vm —
-the generic-tier default; the no-COI toolchain defaults to `rewrite`, modules.md):
+opt-in since ADR-0674):
 `typeof vm.runInNewContext(src)` → Node `"object"`, rifty `throw QuickJSUseAfterFree:
 Lifetime not alive` for `Promise.resolve(1)`, `new Promise(() => {})`, `(async () => 1)()`,
 `({ p: Promise.resolve(1) }).p`, `Promise.resolve(1).then((x) => x)` — every Promise
 crossing the membrane, not one shape. Inside the context Promises work
 (`typeof Promise.resolve(1)` → `"object"` both). Reviewer reports the same in a live
-Workbench page (not re-measured here). Not probed: the `rewrite` engine. A loud throw, but an
+Workbench page (not re-measured here). Not probed: the `host` engine. A loud throw, but an
 internal one: neither Node's result nor a named `NotImplementedError`. Compat modules.md
 row "`node:vm` value crossing as a Promise" ❌ added with this capture. Dedup: no
 backlog/trap/declined match for `QuickJSUseAfterFree`/`Lifetime not alive`; neighbours

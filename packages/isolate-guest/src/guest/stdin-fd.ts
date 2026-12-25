@@ -5,6 +5,7 @@
  * Thrown in the call: `fs.read` hands a source's throw to its callback through the deferral gate (`deferPool`), so an
  * ending process never runs it, as Node's never does.
  */
+import type { StdinState } from '@riftydev/io';
 import { notImplemented } from './loud.ts';
 
 /** `runtime-js` `stdio-fd-source.ts`, registered across bundles. */
@@ -13,6 +14,7 @@ type Bytes = (error: Error | null, bytes?: Uint8Array) => void;
 interface Source {
   readonly closed: boolean;
   readSync(length: number): Uint8Array;
+  waitSync(ms: number): StdinState;
   read(length: number, callback: Bytes): void;
   close(): void;
 }
@@ -26,6 +28,7 @@ export function refuseStdinRead(process: object): void {
       return stdin.closed;
     },
     readSync: (length) => stdin.readSync(length),
+    waitSync: (ms) => stdin.waitSync(ms),
     read(length, callback) {
       // A closed fd's `EBADF` and an empty read are the source's own.
       if (stdin.closed || length === 0) return stdin.read(length, callback);

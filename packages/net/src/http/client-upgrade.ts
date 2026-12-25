@@ -8,6 +8,7 @@ import {
   openHostBroadcastChannel,
   unpooledFromString,
 } from '@riftydev/io';
+import { runTurn } from '@riftydev/io/internal';
 import { REALM, channelHeld, holdRealm, onRealmDeath } from '../cross-realm/realm-life.ts';
 import { LoopHandle } from '../registry.ts';
 import { channelNameFor, portChannelNameFor } from '../ws/channel.ts';
@@ -301,7 +302,7 @@ export function openNativeWebSocketClientUpgrade(opts: UpgradeOptions): {
 
   const onMessage = (event: MessageEvent): void => {
     void normaliseNativeWebSocketMessage(event.data).then(
-      (data) => WebSocketClientSocket.receive(socket, data),
+      (data) => runTurn(() => WebSocketClientSocket.receive(socket, data)),
       (err) => socket.destroy(err as Error),
     );
   };

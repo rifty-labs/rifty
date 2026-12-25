@@ -3,6 +3,8 @@
  * its Web Locks go: a realm that talks to another holds one for life, and the peer waits for it.
  * A client that leaves while its realm lives says so in a frame.
  */
+import { hasPortTable, portOwner } from '@riftydev/io';
+
 export const REALM_LOCK_PREFIX = 'rifty:realm:';
 const PORT_LOCK_PREFIX = 'rifty:port:';
 
@@ -63,7 +65,16 @@ export async function channelHeld(name: string): Promise<boolean> {
   return locks.request(name, options, (lock) => lock === null);
 }
 
-/** `holdChannel` for the HTTP requests to `port`. */
-export const holdPort = (port: number): (() => void) => holdChannel(PORT_LOCK_PREFIX + port);
+/** `holdChannel` for the HTTP requests to `port`; the table of ports, where there is one, does it. */
+export function holdPort(port: number): () => void {
+  return hasPortTable() ? () => {} : holdChannel(PORT_LOCK_PREFIX + port);
+}
 
-export const portHeld = (port: number): Promise<boolean> => channelHeld(PORT_LOCK_PREFIX + port);
+/**
+ * Who answers for `port`; 0: nobody. The table knows from the `listen` on, and which one. Without it
+ * the lock says that there is one.
+ */
+export async function portHolder(port: number): Promise<number> {
+  if (hasPortTable()) return portOwner(port);
+  return (await channelHeld(PORT_LOCK_PREFIX + port)) ? 1 : 0;
+}
