@@ -20,7 +20,7 @@ or on a saved open, runBin and restore at run time. Left:
   lightningcss in npm's hidden lock `node_modules/.package-lock.json`, or `esbuild/bin/esbuild` as
   the entry), `no-coi-twin-preparation.ts` imports `@riftydev/npm-client/internal` and
   `loadTwinDelivery()` before it checks for a registry. A dynamic import keeps every export of
-  `internal.js`, so this fetches the `installer-lockfile-reader` / `installer-lockfile-replay` /
+  `internal.js`, so this fetches the `installer-lockfile-reader` /
   `shadow-shims` / `shadow/install-result` chunk, which twin preparation never calls, and twin
   delivery's `bounded-fetch` / `unpacker` / `tarball-cache` chunk, which only acquisition needs.
   With a registry configured it also imports `glue/registry-fetch.ts`, and with it the root

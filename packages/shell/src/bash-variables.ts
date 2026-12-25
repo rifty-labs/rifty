@@ -30,7 +30,7 @@ export function bashNumber(word: string): bigint | undefined {
 const now = (): number => Math.floor(Date.now() / 1000);
 
 export class BashNumbers {
-  /** Of the generator, 32 bits; bash's own steps (Park and Miller), so a seed gives its numbers. */
+  /** Of the generator, 32 bits: a seed gives the numbers live bash gives. */
   private seed = Math.floor(Math.random() * 2 ** 32);
   private last = 0;
   private since = now();
@@ -46,9 +46,7 @@ export class BashNumbers {
     const { last } = this;
     // Never the same number twice.
     while (this.last === last) {
-      const seed = this.seed || 123_459_876;
-      const next = 16_807 * (seed % 127_773) - 2_836 * Math.floor(seed / 127_773);
-      this.seed = next < 0 ? next + 0x7fff_ffff : next;
+      this.seed = (16_807 * (this.seed || 123_459_876)) % 0x7fff_ffff;
       this.last = ((this.seed >>> 16) ^ (this.seed & 0xffff)) & 0x7fff;
     }
     return this.last;

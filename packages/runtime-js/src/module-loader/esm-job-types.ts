@@ -1,4 +1,5 @@
 import type { TransformResult } from './esm-ast.ts';
+import type { ImportAttributes } from './module-hooks.ts';
 import type { NamespaceBox } from './namespace-box.ts';
 import type { ModuleRecord, ModuleRegistry } from './registry.ts';
 import type { ResolvedModule, Resolver } from './resolver.ts';
@@ -19,7 +20,20 @@ export interface EsmLoaderDeps {
   staticImportNames(resolved: ResolvedModule): ReadonlySet<string> | null;
   primeSyncImport(resolved: ResolvedModule): Record<string, unknown>;
   loadSyncForImport(resolved: ResolvedModule): Record<string, unknown>;
-  resolve(specifier: string, fromFile: string, esm: boolean): ResolvedModule;
+  resolve(
+    specifier: string,
+    fromFile: string,
+    esm: boolean,
+    importer?: ResolvedModule,
+    attributes?: ImportAttributes,
+  ): ResolvedModule;
+  /** `module.registerHooks()`: absent where no hooks can be registered. */
+  readonly hooks?: {
+    readonly active: boolean;
+    staticAttributes(source: string): ReadonlyMap<string, ImportAttributes>;
+    /** The module's own `resolve`. */
+    resolveUrl(specifier: string, importer: ResolvedModule, parent: unknown): string;
+  };
   readonly prepareEsmTransform: (source: string, id: string) => PreparedEsmTransform;
 }
 
@@ -28,7 +42,7 @@ export interface EsmEvaluationIterator {
 }
 
 export type EsmFactory = (
-  importer: (s: unknown) => Promise<Record<string, unknown>>,
+  importer: (s: unknown, options?: unknown) => Promise<Record<string, unknown>>,
   importStatic: (s: string) => Record<string, unknown>,
   slots: Record<string, unknown>,
   resolveStatic: (s: string) => Record<string, unknown>,

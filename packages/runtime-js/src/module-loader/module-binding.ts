@@ -2,6 +2,7 @@ import { NotImplementedError } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
 import { dirname, joinPath } from '@riftydev/vfs/internal';
 import {
+  type ModuleBinding,
   type ModuleInstance,
   type NodeModule,
   createNodeModule,
@@ -50,6 +51,8 @@ export interface LoaderModuleSeams {
   /** Whether Node would compile `text`, given without a format, as an ES module. */
   isEsmText(text: string): boolean;
   syncBuiltinESMExports(): void;
+  readonly registerHooks: ModuleBinding['registerHooks'];
+  readonly hooked: NonNullable<ModuleBinding['hooked']>;
 }
 
 /** This generation's `require('node:module')`: Node's `Module` over the loader's own records. */
@@ -128,6 +131,8 @@ export function createLoaderModule(seams: LoaderModuleSeams): NodeModule {
     },
     importMain: seams.importMain,
     syncBuiltinESMExports: seams.syncBuiltinESMExports,
+    registerHooks: seams.registerHooks,
+    hooked: seams.hooked,
   });
   return nodeModule;
 }

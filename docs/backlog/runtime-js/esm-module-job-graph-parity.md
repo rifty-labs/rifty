@@ -47,7 +47,7 @@ Residuals:
    throw after an `await`: `import(R)`, `import(b)` → Node R fails with b's
    error, rifty with a's. Three cells of the ESM graph matrix (`diamond+b@0ms`,
    `diamond+d@0ms`), declared in `esm-graph-matrix-cli.ts`; seen since the
-   matrix runs without an asynchronous preparation (ADR-0643), the same on the
+   matrix runs without an asynchronous preparation (ADR-0680), the same on the
    loader before it.
 6. Resume order after an awaiting module settles. Node runs the gathered
    ancestors sorted by `[[AsyncEvaluationOrder]]`, synchronously, and

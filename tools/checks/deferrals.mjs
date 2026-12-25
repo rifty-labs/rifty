@@ -76,7 +76,7 @@ export const ALLOWED = [
     2,
     'marks the end of a settled reaction; runs no guest code',
   ],
-  ['packages/io/src/deferral.ts', 1, 'the helper itself'],
+  ['packages/io/src/util/turn.ts', 3, 'the queues deferral.ts schedules on'],
   [
     'packages/io/src/streams/pipeline.ts',
     2,
@@ -113,12 +113,17 @@ export const ALLOWED = [
     'rethrows, as uncaught, a throw inside a completion already delivered',
   ],
   [
+    'packages/runtime-js/src/builtins/node-callback.ts',
+    2,
+    'a callback’s throw, reported to the realm',
+  ],
+  [
     'packages/runtime-js/src/builtins/process-lifecycle-events.ts',
-    4,
+    3,
     'rethrows, as uncaught, a throw inside a callback already delivered; reads, after every realm `error` listener, whether a guest canceled a fatal’s report (`event.defaultPrevented`)',
   ],
   [
-    'packages/runtime-js/src/builtins/process.ts',
+    'packages/runtime-js/src/builtins/next-tick.ts',
     1,
     'the tick queue’s drain; `nextTick` refuses before it',
   ],
@@ -128,8 +133,7 @@ export const ALLOWED = [
 /** Hosts whose process ends at once: counted, not classified (burn-down). */
 export const UNCLASSIFIED = {
   'packages/net/src/http/request.ts': 2,
-  'packages/net/src/http/server.ts': 5,
-  'packages/net/src/net.ts': 3,
+  'packages/net/src/http/client-upgrade.ts': 2,
   'packages/net/src/ws/bridge.ts': 3,
   'packages/net/src/ws/in-process.ts': 10,
   'packages/kernel/src/process-manager.ts': 2,

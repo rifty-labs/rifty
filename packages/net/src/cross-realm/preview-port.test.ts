@@ -18,6 +18,8 @@
 
 import { PREVIEW_TRANSPORT_ERROR_HEADER } from '@riftydev/io';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createServer } from '../net.ts';
+import { dispatchToPort, portsHoldLoop } from '../registry.ts';
 import { channelNameFor } from '../ws/bridge.ts';
 import {
   type CrossRealmPortHandler,
@@ -397,6 +399,56 @@ describe('cross-realm preview port — happy path', () => {
   });
 });
 
+describe('cross-realm preview port — a port given up while a request is answered', () => {
+  it('delivers that reply, holds the process until it is out, answers nothing new', async () => {
+    let reply!: (body: string) => void;
+    let asked = 0;
+    const teardown = serveCrossRealmPreview(5106, async () => {
+      asked++;
+      teardown();
+      return new Response(
+        await new Promise<string>((resolve) => {
+          reply = resolve;
+        }),
+      );
+    });
+    cleanup.add(teardown);
+    const client = bridgeCrossRealmPreview(5106);
+    cleanup.add(client.dispose);
+
+    const response = client(new Request('http://preview.local/quit'));
+    await vi.waitFor(() => expect(asked).toBe(1));
+    expect(portsHoldLoop()).toBe(true);
+    reply('bye');
+    expect(await (await response).text()).toBe('bye');
+    await vi.waitFor(() => expect(portsHoldLoop()).toBe(false));
+
+    const late = bridgeCrossRealmPreview(5106, { timeoutMs: 100 });
+    cleanup.add(late.dispose);
+    expect((await late(new Request('http://preview.local/late'))).status).toBe(502);
+    expect(asked).toBe(1);
+  });
+
+  // Whether its reply is whole only the end of the socket tells.
+  it('waits for no net.Server connection that its program leaves open', async () => {
+    const closed = vi.fn();
+    const server = createServer((socket) => {
+      socket.once('data', () => {
+        socket.write('HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nwhole');
+        server.close(closed);
+      });
+    }).listen(0);
+    const { port } = server.address() as { port: number };
+    cleanup.add(serveCrossRealmPreview(port, (request) => dispatchToPort(port, request)));
+    const client = bridgeCrossRealmPreview(port, { timeoutMs: 10_000 });
+    cleanup.add(client.dispose);
+
+    void client(new Request('http://preview.local/'));
+    await vi.waitFor(() => expect(closed).toHaveBeenCalledTimes(1));
+    expect(portsHoldLoop()).toBe(false);
+  });
+});
+
 describe('cross-realm preview port — error paths', () => {
   it('surfaces a worker-side throw as a 502 carrying the message', async () => {
     cleanup.add(
@@ -539,6 +591,29 @@ describe('cross-realm preview port — ADR-0086 dispatchStruct fast-path', () =>
     });
     expect(response.status).toBe(200);
     expect(await response.text()).toBe('current-worker');
+  });
+
+  it('live loopback carries a page and accept-encoding as they were sent', async () => {
+    const page = '<!doctype html><head></head><p>page';
+    let accepted: string | null = null;
+    cleanup.add(
+      serveCrossRealmPreview(5308, async (req) => {
+        accepted = req.headers.get('accept-encoding');
+        const headers = { 'content-type': 'text/html', 'content-length': String(page.length) };
+        return new Response(page, { headers });
+      }),
+    );
+
+    const response = await dispatchCrossRealmLoopback(5308, {
+      url: 'http://localhost:5308/',
+      method: 'GET',
+      headers: { 'accept-encoding': 'gzip' },
+      body: null,
+    });
+
+    expect(await response?.text()).toBe(page);
+    expect(response?.headers.get('content-length')).toBe(String(page.length));
+    expect(accepted).toBe('gzip');
   });
 
   it('live loopback reaches a scoped port owner without page-preview scope', async () => {

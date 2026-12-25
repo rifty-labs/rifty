@@ -4,7 +4,7 @@ status: draft
 title: Plain ESM stack frames report Node's line, column and file URL
 created: 2026-10-25
 why: ESM frames (.mjs, .js, .ts) are shifted by the loader's rewrite (non-uniform: +5 lines nested, +7 top-level, top-level column changed) and named by bare path with `eval`, where Node reports the source position under a file:// URL
-sources: [ADR-0450, ADR-0643, PR-158-salvage-probe-2026-10-25]
+sources: [ADR-0450, ADR-0680, PR-158-salvage-probe-2026-10-25]
 code: [packages/runtime-js/src/module-loader/esm-job-types.ts, packages/runtime-js/src/module-loader/esm-job-preparation.ts, packages/runtime-js/src/module-loader/esm-job-evaluation.ts]
 ---
 
@@ -18,7 +18,7 @@ Discovered while re-verifying PR #158's plain-ESM source-map draft on main
 - rifty (`createModuleLoader` over MemoryFsSync, vitest/V8):
   `at origin (/work/gen.mjs:8:10) | at eval (/work/gen.mjs:12:11)`
 
-The ESM rewrite adds lines and nothing maps them back (ADR-0643 removed the
+The ESM rewrite adds lines and nothing maps them back (ADR-0680 removed the
 remap of transformed modules; a stripped `.ts` keeps its positions up to this
 rewrite, so its frames shift alike). Frame file identity is the bare module id, not Node's
 `file://` URL; top-level frames are `eval`, not anonymous.

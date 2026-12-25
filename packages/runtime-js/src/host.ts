@@ -23,6 +23,7 @@ import {
   captureRuntimeStartupOptions,
   runtimeWorkerName,
 } from './internal/worker-startup-options.ts';
+import type { NoCoiNpmFallback } from './ipc/no-coi-child-transport.ts';
 import type {
   EvalResult,
   FsRequest,
@@ -61,7 +62,11 @@ export interface RuntimeOptions {
 }
 
 export type ToolchainRuntimeOptions = RuntimeOptions &
-  RuntimeStartupOptions & { readonly httpRegistry?: string; readonly npmImageUrl?: string };
+  RuntimeStartupOptions & {
+    readonly httpRegistry?: string;
+    readonly npmImageUrl?: string;
+    readonly npmFallback?: NoCoiNpmFallback;
+  };
 
 export type RuntimeEvent =
   | RuntimeProgressEvent
@@ -333,7 +338,8 @@ function createRuntimeController(
 
   const fs: RuntimeFs = createRuntimeFs(async (operation) => {
     const result = await requestFs({ ...operation, id: nextId++ });
-    if (result.ok) activationState = applyRecoveryFsOperation(activationState, operation);
+    if (result.ok)
+      activationState = applyRecoveryFsOperation(activationState, operation, result.times);
     return result;
   });
 
@@ -398,6 +404,7 @@ function createRuntimeController(
               type: 'no-coi-http-registry',
               config: opts.httpRegistry,
               npmImageUrl: opts.npmImageUrl,
+              npmFallback: opts.npmFallback,
             });
           toolchainBackend = decoded;
           toolchainReason = msg.vfsReason;
@@ -686,7 +693,11 @@ function createRuntimeController(
         if (result.value === undefined || !('fsResult' in result.value))
           throw new Error('Invalid project fs response');
         if (result.value.fsResult.ok)
-          activationState = applyRecoveryFsOperation(activationState, scoped);
+          activationState = applyRecoveryFsOperation(
+            activationState,
+            scoped,
+            result.value.fsResult.times,
+          );
         return result.value.fsResult;
       });
     },

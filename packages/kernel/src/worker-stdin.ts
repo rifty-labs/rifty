@@ -1,3 +1,5 @@
+import { NotImplementedError, type StdinState } from '@riftydev/io';
+
 /** One physical child's bounded input pipe; SAB reads and notifications share it. */
 export const WORKER_INPUT_CAPACITY = 64 * 1024;
 
@@ -26,6 +28,10 @@ interface PendingWrite {
  */
 export interface WorkerInputSource {
   read(signal: AbortSignal, length: number): Promise<Uint8Array | null>;
+  /** Asked now, taking nothing: the source stays every reader's. */
+  ready?(): StdinState | Promise<StdinState>;
+  /** It is one (`/dev/null`), which a poll refuses: known without asking {@link ready}. */
+  readonly file?: true;
 }
 
 interface PendingRead {
@@ -116,6 +122,27 @@ export class WorkerInput {
     if (this.#write !== null) throw new Error('worker stdin: EOF before pending write settled');
     this.#ended = true;
     this.#wake();
+  }
+
+  /** `poll(2)`: what a read would find, here or at the source; no byte moves for the asking. */
+  ready(): StdinState | Promise<StdinState> {
+    if (this.#closed) throw inputError('EBADF');
+    const source = this.#source;
+    if (source?.file) return 'file';
+    if (source && !source.ready)
+      throw new NotImplementedError('worker stdin poll', 'this input does not say what it holds');
+    const beyond = source?.ready?.() ?? 'none';
+    return typeof beyond === 'string'
+      ? this.#state(beyond)
+      : beyond.then((state) => this.#state(state));
+  }
+
+  #state(beyond: StdinState): StdinState {
+    if (this.#closed) throw inputError('EBADF');
+    if (beyond === 'file') return beyond;
+    if (this.#size > 0) return this.#ended ? 'last' : 'data';
+    if (this.#ended) return 'end';
+    return this.#eof ? 'data' : beyond;
   }
 
   read(length: number, wait: boolean): Uint8Array | null | Promise<Uint8Array> {
@@ -229,20 +256,32 @@ export class WorkerInput {
     }
   }
 
+  /**
+   * All that is there, up to `length`, as read(2) of a pipe. A terminal still gives a line a read:
+   * its source is asked only while nothing is here.
+   */
   #take(length: number): Uint8Array {
-    const chunk = this.#chunks[0];
-    if (!chunk) {
+    if (this.#size === 0) {
       this.#eof = false;
       return new Uint8Array();
     }
-    const count = Math.min(length, chunk.length - this.#offset);
-    const bytes = new Uint8Array(chunk.subarray(this.#offset, this.#offset + count));
-    this.#offset += count;
-    this.#size -= count;
-    if (this.#offset === chunk.length) {
-      this.#chunks.shift();
+    const bytes = new Uint8Array(Math.min(length, this.#size));
+    let taken = 0;
+    let done = 0;
+    while (taken < bytes.length) {
+      const chunk = this.#chunks[done] as Uint8Array;
+      const part = chunk.subarray(this.#offset, this.#offset + bytes.length - taken);
+      bytes.set(part, taken);
+      taken += part.length;
+      this.#offset += part.length;
+      if (this.#offset < chunk.length) break;
+      done += 1;
       this.#offset = 0;
     }
+    // A read byte by byte of a full pipe: `splice` costs more than the read, even of nothing.
+    if (done === 1) this.#chunks.shift();
+    else if (done > 1) this.#chunks.splice(0, done);
+    this.#size -= taken;
     this.#fill();
     return bytes;
   }

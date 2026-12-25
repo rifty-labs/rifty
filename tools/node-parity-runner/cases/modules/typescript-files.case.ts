@@ -1,6 +1,6 @@
 import type { ParityCase } from '../../src/types.ts';
 
-/** Node runs `.ts`, `.mts` and `.cts` by stripping their types (ADR-0643), each by its format. */
+/** Node runs `.ts`, `.mts` and `.cts` by stripping their types (ADR-0680), each by its format. */
 const c: ParityCase = {
   kind: 'cjs',
   setup: {

@@ -164,7 +164,7 @@ beforeEach(() => {
 
 interface Recorder {
   lines: string[];
-  signals: 'SIGINT'[];
+  signals: ('SIGINT' | 'SIGQUIT')[];
   // Resolves the next `onInput` call to simulate a long-running command.
   resolveNextInput: (() => void) | null;
 }
@@ -295,6 +295,12 @@ describe('RiftyTerminal — no blank row between output and prompt', () => {
     expect(last.startsWith('\r\n')).toBe(false);
     expect(last).toContain('> ');
     expect(writes.join('')).not.toContain('v24.0.0\r\n\r\n');
+  });
+
+  it('puts what an empty Enter prints under the prompt, not beside it', async () => {
+    const { term, writes } = terminalWithOutput('[1]+  Done\n');
+    await runLine(term, '');
+    expect(writes.join('')).toMatch(/\r\n\[1\]\+ {2}Done\r\n[^\r\n]*> /u);
   });
 
   it('still separates the prompt with one newline when output has no trailing newline', async () => {
@@ -1375,6 +1381,28 @@ describe('RiftyTerminal — Ctrl+C', () => {
     // Unblock the command so the test doesn't leak a promise.
     slot.resolve?.();
     await enterPromise;
+  });
+
+  it('Ctrl+\\ is SIGQUIT for a busy run, and unechoed for a run the host started itself', async () => {
+    const { term, rec } = createTerminal();
+    const writes = tapWrites(term);
+    await term.handleInput('\x1c');
+    expect(rec.signals.splice(0)).toEqual(['SIGQUIT']);
+    expect(writes).toEqual([]);
+    let finish = (_code: number): void => {};
+    const running = term.executeLine(
+      'serve',
+      () =>
+        new Promise<number>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await vi.waitFor(async () => {
+      await term.handleInput('\x1c');
+      expect(rec.signals).toContain('SIGQUIT');
+    });
+    finish(131);
+    await running;
   });
 
   it('does not add a blank row after the Ctrl+C echo when a busy command resolves', async () => {

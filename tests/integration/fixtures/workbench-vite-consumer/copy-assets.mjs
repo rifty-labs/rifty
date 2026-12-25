@@ -19,6 +19,7 @@ for (const name of [
   'node-crypto.wasm',
   'zlib.wasm',
   'node-glob.js',
+  'vm-engine.js',
 ]) {
   assert.ok((await stat(new URL(name, source))).isFile(), `packed runtime asset ${name}`);
 }

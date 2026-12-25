@@ -24,7 +24,7 @@ const decode = new TextDecoder();
 const marker = '.rifty-twin-ready.json';
 // npm 11 fetch-timeout applies separately to each HTTP request.
 const fetchTimeoutMs = 5 * 60_000;
-const limit = 32 * 1024 * 1024;
+const limitOf = (rule: TwinCatalogueEntry) => rule.maxBytes ?? 32 * 1024 * 1024;
 
 function checkEntries(
   files: Record<string, Uint8Array>,
@@ -63,7 +63,7 @@ async function verified(
   if (!fs.statSyncOrNull(ready)?.isFile) return false;
   const record = decode.decode(fs.readFileBytesSync(ready));
   const files: Record<string, Uint8Array> = Object.create(null);
-  let remaining = limit;
+  let remaining = limitOf(rule);
   const walk = (path: string, prefix: string): boolean => {
     for (const entry of fs.readdirSync(path)) {
       const child = `${path}/${entry.name}`;
@@ -130,6 +130,7 @@ async function fetchPackage(
     !integrity?.startsWith('sha512-')
   )
     throw Error('invalid twin registry metadata');
+  const limit = limitOf(rule);
   const bytes = await download((signal) =>
     registry.getTarball(item.dist.tarball, { signal, host, maxBytes: limit }),
   );
@@ -155,7 +156,7 @@ export function createTwinDelivery(options: Delivery): TwinDelivery {
   const { fs, flush, cachePrefix } = options;
   const { AbortController } = options.host ?? globalThis;
   const session = new AbortController();
-  // A lock can request many different versions. Match installer-walk's fetch concurrency.
+  // A lock can request many different versions. Same fetch concurrency as the installer's.
   const slots = new Semaphore(8, options.host?.Promise);
   // One async owner serves all children. A failed attempt leaves no fulfilled entry.
   const roots = new Map<string, Promise<string>>();

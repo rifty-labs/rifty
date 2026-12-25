@@ -3,6 +3,7 @@ import { HostFunction } from '../internal/host-function.ts';
 import { publishRuntimeGlobal, readRuntimeGlobal } from '../internal/worker-globals.ts';
 import { CHILD_GLOBALS } from './cjs-source-rewrite.ts';
 import { ModuleLoadError } from './errors.ts';
+import type { TransformHelperNames } from './esm-declaration-plan.ts';
 import type {
   EsmDirectFactory,
   EsmFactory,
@@ -13,10 +14,17 @@ import type {
 import { refuseImportFormat } from './import-format-gap.ts';
 import type { ResolvedModule } from './resolver.ts';
 
+/**
+ * Under hooks a dependency is prepared before the next one is resolved, as Node links (their call
+ * order is visible); its failure ends the module's own preparation.
+ */
+export type OnResolved = (dependency: ResolvedModule) => { readonly error: unknown } | undefined;
+
 export function finishPreparation(
   resolved: ResolvedModule,
   deps: EsmLoaderDeps,
   mode: 'async' | 'sync',
+  onResolved?: OnResolved,
 ): PreparedEsm {
   const { source } = resolved;
   // Call detached to keep V8's `at cachedTransformEsm` frame on syntax errors.
@@ -28,14 +36,18 @@ export function finishPreparation(
 
   const globals = deps.childGlobal ? [CHILD_GLOBALS] : [];
   const dependencies: PreparedDependency[] = [];
+  const attributes = onResolved && deps.hooks?.staticAttributes(source);
   for (const specifier of transformed.staticImports) {
+    let dependency: ResolvedModule;
     try {
-      const dependency = deps.resolve(specifier, resolved.id, true);
+      dependency = deps.resolve(specifier, resolved.id, true, resolved, attributes?.get(specifier));
       refuseImportFormat(dependency);
       dependencies.push({ specifier, resolved: dependency });
     } catch (error) {
       return { resolved, source, transformed, dependencies, unresolved: { error } };
     }
+    const unresolved = onResolved?.(dependency);
+    if (unresolved) return { resolved, source, transformed, dependencies, unresolved };
   }
   if (mode === 'sync' && transformed.hasTopLevelAwait) {
     return { resolved, source, transformed, dependencies };
@@ -68,6 +80,12 @@ export function finishPreparation(
   };
 }
 
+/** `import.meta` of a module that is no file has neither. */
+const metaPath = (resolved: ResolvedModule, helper: TransformHelperNames): string =>
+  resolved.url === resolved.id
+    ? ''
+    : `dirname: ${helper.metaDirname}, filename: ${helper.metaFilename}, `;
+
 function compileEsmFactory(
   resolved: ResolvedModule,
   transformed: PreparedEsm['transformed'],
@@ -77,7 +95,7 @@ function compileEsmFactory(
 ): EsmFactory {
   const helper = transformed.helpers;
   const [open, close] = transformed.asyncContext ?? ['', ''];
-  const head = `const ${helper.runtimeObject} = Object; return (${asyncBody ? 'async ' : ''}function* () {\nconst ${helper.importMeta} = { dirname: ${helper.metaDirname}, filename: ${helper.metaFilename}, main: ${helper.metaMain}, resolve: ${helper.metaResolve}, url: ${helper.importMetaUrl} }; ${open}${transformed.instantiationBody} yield;\n`;
+  const head = `const ${helper.runtimeObject} = Object; return (${asyncBody ? 'async ' : ''}function* () {\nconst ${helper.importMeta} = { ${metaPath(resolved, helper)}main: ${helper.metaMain}, resolve: ${helper.metaResolve}, url: ${helper.importMetaUrl} }; ${open}${transformed.instantiationBody} yield;\n`;
   setBodyShifts(resolved.id, head, transformed.columnShifts);
   try {
     return new HostFunction(
@@ -124,7 +142,7 @@ function compileDirectEsmFactory(
   const helper = transformed.helpers;
   const [open, close] = transformed.asyncContext ?? ['', ''];
   const head = `const ${helper.runtimeObject} = Object; return (async function () {
-const ${helper.importMeta} = { dirname: ${helper.metaDirname}, filename: ${helper.metaFilename}, main: ${helper.metaMain}, resolve: ${helper.metaResolve}, url: ${helper.importMetaUrl} }; ${open}${transformed.instantiationBody}
+const ${helper.importMeta} = { ${metaPath(resolved, helper)}main: ${helper.metaMain}, resolve: ${helper.metaResolve}, url: ${helper.importMetaUrl} }; ${open}${transformed.instantiationBody}
 `;
   setBodyShifts(resolved.id, head, transformed.columnShifts);
   try {

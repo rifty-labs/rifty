@@ -622,19 +622,13 @@ function installSeededProcessMode(
 async function installHttpMode(): Promise<() => void> {
   await import('@riftydev/net/register-builtins');
   const { dispatchToPort, listPorts, unregisterPort } = await import('@riftydev/net/registry');
-  // The cross-realm bind-claim (ADR-0186) defers `listen()`'s `'listening'`/cb by
-  // a window so a sibling realm can deny. The parity harness is single-realm (no
-  // denier), and these cases issue the request INSIDE the listen callback — run
-  // the claim at 0 so the cb fires within the harness host-timer grace instead of
-  // after `__riftyHttpRequest` is cleared. Restored on teardown.
-  const { getDefaultClaimWindowMs, setDefaultClaimWindowMs, releasePort } = await import(
-    '@riftydev/net'
-  );
-  const prevClaimWindow = getDefaultClaimWindowMs();
+  const { releasePort } = await import('@riftydev/net');
+  // As in COI: `listen` has its port at once (ADR-0671).
+  (await import('../../../packages/io/src/port-table.ts')).createPortTable();
   const priorRequest = Object.getOwnPropertyDescriptor(globalThis, '__riftyHttpRequest');
   const priorPorts = new Set(listPorts());
   const cleanups = new CleanupStack();
-  cleanups.defer(() => setDefaultClaimWindowMs(prevClaimWindow));
+  cleanups.defer(() => Reflect.deleteProperty(globalThis, Symbol.for('rifty.host.port-table.v1')));
   cleanups.defer(() => restoreGlobalDescriptor('__riftyHttpRequest', priorRequest));
   cleanups.defer(() => {
     // Only this case's binds are owned here. A pre-existing registry entry is
@@ -647,7 +641,6 @@ async function installHttpMode(): Promise<() => void> {
   });
   let failure: unknown | typeof NO_FAILURE = NO_FAILURE;
   try {
-    setDefaultClaimWindowMs(0);
     globalThis.__riftyHttpRequest = async (port, path, init) => {
       const resp = await dispatchToPort(
         port,

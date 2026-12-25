@@ -1,0 +1,1 @@
+- The no-COI toolchain reads `vm-engine.js` (11 KB gzipped) at a program's first `node:vm` context: serve it with `zlib.wasm` (README, "Files read on first use").

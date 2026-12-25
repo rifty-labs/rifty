@@ -6,22 +6,50 @@ import type * as HostAssets from '../../apps/playground/src/browser-unit/workben
 import { gotoHarness } from './fixtures.ts';
 import type { bakeApplicationPackage } from './fixtures/snapshot-application-package.ts';
 
-for (const legacy of [false, true])
-  test(`public Workbench reports actual first-open persistence and clears it at settlement${legacy ? ' with legacy layout notice' : ''}`, async ({
+type Snapshot = { readonly persisted: number; readonly total: number };
+
+/** Progress in drains: one per owner flush, its `total` fixed and its `persisted` rising
+ * (ADR-0359); a drain starts after a terminal step or on another `total`. A health
+ * publication repeating the current step is not a step. */
+function drains(events: readonly Snapshot[]): Snapshot[][] {
+  const out: Snapshot[][] = [];
+  for (const event of events) {
+    const drain = out.at(-1);
+    const last = drain?.at(-1);
+    if (last?.persisted === event.persisted && last.total === event.total) continue;
+    if (
+      drain === undefined ||
+      last === undefined ||
+      last.persisted === last.total ||
+      last.total !== event.total ||
+      event.persisted < last.persisted
+    )
+      out.push([event]);
+    else drain.push(event);
+  }
+  return out;
+}
+
+for (const { legacy, scale } of [
+  { legacy: false, scale: false },
+  { legacy: true, scale: false },
+  { legacy: false, scale: true },
+])
+  test(`public Workbench reports actual first-open persistence and clears it at settlement${legacy ? ' with legacy layout notice' : ''}${scale ? ' over a 48 MiB payload' : ''}`, async ({
     page,
   }) => {
     test.setTimeout(240_000);
+    const fixture = scale ? 'snapshot-scale-payload.ts' : 'snapshot-application-package.ts';
     const snapshot = JSON.parse(
       execFileSync(
         process.execPath,
-        [
-          '--import',
-          'tsx',
-          fileURLToPath(new URL('./fixtures/snapshot-application-package.ts', import.meta.url)),
-        ],
-        { encoding: 'utf8' },
+        ['--import', 'tsx', fileURLToPath(new URL(`./fixtures/${fixture}`, import.meta.url))],
+        { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 },
       ),
-    ) as Awaited<ReturnType<typeof bakeApplicationPackage>>;
+    ) as Pick<
+      Awaited<ReturnType<typeof bakeApplicationPackage>>,
+      'archive' | 'snapshotId' | 'manifestText'
+    >;
     await page.route('**/pr323-snapshot.tar.gz', (route) =>
       route.fulfill({ body: Buffer.from(snapshot.archive), contentType: 'application/gzip' }),
     );
@@ -114,7 +142,18 @@ for (const legacy of [false, true])
       expect(result.settled.issues.some((issue) => issue.scope === 'storage-layout')).toBe(true);
     expect(result.file).toBe('file 99');
     expect(result.events.length).toBeGreaterThan(0);
-    expect(result.events.some(({ persisted, total }) => persisted < total)).toBe(true);
+    const steps = drains(result.events);
+    // Every drain ends clean.
+    for (const drain of steps) expect(drain.at(-1)?.persisted).toBe(drain.at(-1)?.total);
+    // The payload leaves in one batch (past the 16 MiB cap, or 100 ms after the batch before it);
+    // the open's writes after it gather behind its commit, so the flush awaiting both reports it
+    // before its terminal step (ADR-0643). physical: observed the batch settling 185 ms+ after
+    // that flush registers, 330–380 ms after the payload, margin 2.1× (linux-x64 WSL2, 7 runs at
+    // load average 2–4, 2026-12-25).
+    if (scale)
+      expect(steps.some((drain) => drain.some(({ persisted, total }) => persisted < total))).toBe(
+        true,
+      );
     expect(
       result.events.every(
         ({ projectId, persisted, total }) =>

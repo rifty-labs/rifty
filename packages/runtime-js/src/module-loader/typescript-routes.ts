@@ -1,5 +1,5 @@
 /**
- * Where the loader takes a `.ts` another way than a `.js`, as Node v24.16.0 (ADR-0643): a hook of the
+ * Where the loader takes a `.ts` another way than a `.js`, as Node v24.16.0 (ADR-0680): a hook of the
  * suffix gets the file as written, `import` strips it itself and asks no hook.
  */
 import {
@@ -59,7 +59,7 @@ export function compiledTypeScript(
  * Node compiles a `.ts` that `import` read itself, past `require.extensions` and `_compile`; the
  * process's CommonJS main goes through them.
  */
-export function importedCjsDeps<Deps extends CjsLoaderDeps>(
+export function importedTypeScriptDeps<Deps extends CjsLoaderDeps>(
   { id, source }: ResolvedModule,
   deps: Deps,
   isMain: boolean,

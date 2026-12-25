@@ -1,6 +1,6 @@
 /**
  * `amaro.wasm`: the type stripper Node v24.16.0 carries (`deps/amaro`, swc), one file read by the
- * first TypeScript a program runs (ADR-0643). Its `rifty:lib` section is amaro's own JS.
+ * first TypeScript a program runs (ADR-0680). Its `rifty:lib` section is amaro's own JS.
  */
 import { type AssetFile, loadAsset } from '../internal/asset-file.ts';
 import { HostFunction } from '../internal/host-function.ts';

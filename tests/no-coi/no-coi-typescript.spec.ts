@@ -10,7 +10,7 @@ import {
 import { type Page, expect, test } from './fixtures/test.ts';
 
 /**
- * TypeScript on the headerless host (ADR-0643): a program, its imports and a child process as real
+ * TypeScript on the headerless host (ADR-0680): a program, its imports and a child process as real
  * Node; JavaScript asks for no `amaro.wasm`; a file that does not come fails the `.ts` by name.
  */
 const root = process.cwd().replaceAll('\\', '/');

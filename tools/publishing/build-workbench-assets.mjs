@@ -46,6 +46,7 @@ export const WORKBENCH_WASM_SOURCES = Object.freeze({
   'node-crypto.wasm': requireRuntime.resolve('@riftydev/runtime-js/node-crypto.wasm'),
   'zlib.wasm': requireRuntime.resolve('@riftydev/runtime-js/zlib.wasm'),
   'node-glob.js': requireRuntime.resolve('@riftydev/runtime-js/node-glob.js'),
+  'vm-engine.js': requireRuntime.resolve('@riftydev/runtime-js/vm-engine.js'),
 });
 
 /** Outputs the entries' outputs load without an `import()`; each entry must be in the graph. */
@@ -119,6 +120,8 @@ export async function buildWorkbenchWorkerGraph({
     // The kernel wrapper here resolves what workbench does. No alias: it would catch `/internal/*` too.
     nodePaths: [resolve(workbench, 'node_modules')],
     define: { __filename: '"/typescript.js"', __dirname: '"/"' },
+    // A module imported for what it does, dropped by its package's `sideEffects`.
+    logOverride: { 'ignored-bare-import': 'error' },
     // Node-only fallbacks must disappear from the emitted graph below.
     external: ['node:*'],
     ...(footer ? { footer: { js: footer } } : {}),

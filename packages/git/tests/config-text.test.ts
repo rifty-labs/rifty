@@ -4,7 +4,15 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, onTestFinished } from 'vitest';
-import { configEntries, configValue, configWith, configWithout } from '../src/config-text.ts';
+import {
+  configEntries,
+  configValue,
+  configWith,
+  configWithout,
+  linkEntries,
+} from '../src/config-text.ts';
+import { makeGit } from '../src/git.ts';
+import { gitFsOf, memoryVfs } from './memory-fs.ts';
 
 /** `undefined`: git calls the text bad. */
 function native(config: string): string[] | undefined {
@@ -105,12 +113,6 @@ it('300 random texts after `git config <key> <value>`', () => {
   ];
   const keys = ['gui.name', 'Gui.NAME', 'gui.l1', 'gui.l1.name', 'branch.a"b.l1'];
   const wrong = ['name', 'gui.', '.name', 'gui.a_b', 'gui.1l', 'g_i.name', 'gui.a\nb.name'];
-  // Beside a header isomorphic-git does not know the setting gets a section of its own; git uses the old one.
-  const byKey = (list?: string[]) =>
-    list
-      ?.map((entry) => ({ entry, name: entry.split('\n')[0] ?? '' }))
-      .sort((a, b) => (a.name < b.name ? -1 : Number(a.name > b.name)))
-      .map(({ entry }) => entry);
   let written = 0;
   for (let i = 0; i < 300; i++) {
     const text =
@@ -136,7 +138,7 @@ it('300 random texts after `git config <key> <value>`', () => {
     // A `\` at the end of the file takes git's new line into its own value.
     if (/\\\n?$/.test(text)) continue;
     expect(configValue(ours, key), label).toBe(value);
-    expect(byKey(native(ours)), label).toEqual(byKey(native(expected)));
+    expect(native(ours), label).toEqual(native(expected));
   }
   expect(written).toBeGreaterThan(120);
 }, 60_000);
@@ -153,13 +155,10 @@ it('a new setting goes last in its section: git has pairs of keys where the late
   expect(configWith(text, 'core.commentString', '#')).toBe(expected);
 });
 
-it('beside a header isomorphic-git does not know the setting goes under one of its own', () => {
+it('a new setting goes under the last header of its section, whatever stands beside it', () => {
   const set = (text: string) => configWith(text, 'core.x', '1');
-  const own = '[core]\n\tx = 1\n';
-  // Nothing else comes into its sight.
-  expect(set('[core] # c\n\ty = 2\n')).toBe(`[core] # c\n\ty = 2\n${own}`);
-  expect(set('[core] # c\r\n\tx = 2\r\n\ty = 2\r\n')).toBe(`[core] # c\r\n\ty = 2\r\n${own}`);
-  expect(set('[core] x = 2\n\ty = 2')).toBe(`[core] \n\ty = 2\n${own}`);
+  expect(set('[core] # c\n\ty = 2\n')).toBe('[core] # c\n\ty = 2\n\tx = 1\n');
+  expect(set('[a][core][b]\n')).toBe('[a][core]\n\tx = 1\n[b]\n');
 });
 
 it('a section goes from its header to the next one, by the case it is written in, as in git', () => {
@@ -197,6 +196,43 @@ it('a long run of blanks is passed once', () => {
 });
 
 it('a `\\` before no escape is kept, as older texts have it', () => {
-  const [entry] = configEntries('[alias]\n\tx = a\\d');
-  expect(entry?.value).toBe('a\\d');
+  const [name, url] = configEntries('[alias]\n\tx = a\\d\n\ty = C:\\Nets\\Tab');
+  expect([name?.value, url?.value]).toEqual(['a\\d', 'C:\\Nets\\Tab']);
+});
+
+it('git and rifty read the address of a remote as it was given', async () => {
+  const pieces = ['"', '#', ';', ' ', '\\', 'a'];
+  const urls = pieces.flatMap((a) => pieces.flatMap((b) => pieces.map((c) => `${a}${b}x:${c}`)));
+  const vfs = memoryVfs();
+  const git = makeGit({ fs: gitFsOf(vfs), dir: '/r' });
+  await git.init();
+  for (const [i, url] of urls.entries()) {
+    await git.addRemote(`r${i}`, url);
+    const config = await vfs.readFileText('/r/.git/config');
+    expect(configValue(config, `remote.r${i}.url`), url).toBe(url);
+  }
+  expect(native(await vfs.readFileText('/r/.git/config'))).toEqual(
+    expect.arrayContaining(urls.map((url, i) => `remote.r${i}.url\n${url}`)),
+  );
+});
+
+it('a file that is not .git/config: an escape git does not know is a bad line, others are not', () => {
+  const pieces = ['\\', '\\\\', '\\"', '"', '\\t', '\\q', '\\\n', '\\\r\n', '\\\rx', 'a', ' ', '#'];
+  const { below, pick } = random(7);
+  let refused = 0;
+  const texts = Array.from(
+    { length: 300 },
+    () => `[a]\nx = ${Array.from({ length: 1 + below(5) }, () => pick(pieces)).join('')}\ny = z\n`,
+  );
+  for (const text of texts) {
+    const read = () => linkEntries(text, 'config.worktree').map(({ value }) => value);
+    const real = native(text)?.map((entry) => /\n(.*)/s.exec(entry)?.[1]);
+    if (real) expect(read(), text).toEqual(real);
+    else {
+      refused++;
+      expect(read, text).toThrow('in file config.worktree');
+    }
+  }
+  expect(refused).toBeGreaterThan(50);
+  expect(refused).toBeLessThan(250);
 });

@@ -8,6 +8,7 @@ import {
 } from '../../../tests/integration/fixtures/registry/rollup-companions/fixture.mjs';
 import { install } from './installer.ts';
 import type { Lockfile } from './linker.ts';
+import { pinnedEntryForParent } from './lockfile-lookup.ts';
 import { RegistryClient } from './registry.ts';
 
 type InputName = Parameters<typeof inputFixture>[0];
@@ -27,6 +28,7 @@ async function prepare(name: InputName, mutate?: (lock: Lockfile) => void) {
     const seed = createMemoryFs();
     await seed.vfs.mkdir('/project', { recursive: true });
     await seed.vfs.writeFile('/project/package.json', input.packageJsonText);
+    await seed.vfs.writeFile('/project/package-lock.json', input.packageLockText);
     lock = (await install({ vfs: seed.vfs, cwd: '/project', registry })).lockfile;
     http.requests.length = 0;
   }
@@ -101,8 +103,11 @@ describe('declared companion source frontier from real npm locks', () => {
         .map(({ version }) => version)
         .sort(),
     ).toEqual(['4.42.0', '4.63.1']);
-    expect(result.lockfile.packages[companion]?.version).toBe('4.63.1');
-    expect(result.lockfile.packages[`node_modules/rollup/${companion}`]?.version).toBe('4.42.0');
+    for (const path of ['node_modules/rollup', 'node_modules/vite/node_modules/rollup'])
+      expect(
+        pinnedEntryForParent(result.lockfile, '@rollup/wasm-node', path)?.entry.version,
+        path,
+      ).toBe(result.lockfile.packages[path]?.version);
   }, 90_000);
 
   it('retains an existing companion source identity without metadata refresh', async () => {
@@ -126,17 +131,6 @@ describe('declared companion source frontier from real npm locks', () => {
     );
   });
 
-  it('[fault: corrupt-input] keeps a missing ordinary child of a retained trigger loud', async () => {
-    const { vfs, registry } = await prepare('root', (lock) => {
-      Reflect.deleteProperty(lock.packages, 'node_modules/@types/estree');
-    });
-    await expect(install({ vfs, cwd: '/project', registry })).rejects.toMatchObject({
-      code: 'EBROKENLOCK',
-      reason: 'missing-entry',
-      packageName: '@types/estree',
-    });
-  });
-
   it('[fault: corrupt-input] refuses corrupt acquired companion bytes before publishing a lock', async () => {
     const { vfs, lock, http } = await prepare('root');
     const registry = new RegistryClient({
@@ -154,7 +148,7 @@ describe('declared companion source frontier from real npm locks', () => {
     expect(JSON.parse(await vfs.readFileText('/project/package-lock.json'))).toEqual(lock);
   });
 
-  it('[fault: sibling-drift] lets Eddy attempt the same policy frontier, then verifies registry fallback', async () => {
+  it('[fault: sibling-drift] a lock that lacks only the companion needs no Eddy: the registry has it', async () => {
     const { vfs, registry } = await prepare('root');
     const eddyCalls: string[] = [];
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
@@ -170,29 +164,37 @@ describe('declared companion source frontier from real npm locks', () => {
       (result) => ({ result }),
       (error: unknown) => ({ error }),
     );
-    expect(eddyCalls).toEqual(['POST https://companion-eddy.test/resolve']);
+    expect(eddyCalls).toEqual([]);
     expect(outcome).not.toHaveProperty('error');
-    if (!('result' in outcome)) throw new Error('Expected verified registry fallback');
-    expect(outcome.result.provenance.eddyFallback?.reason).toContain('fixture Eddy unavailable');
+    if (!('result' in outcome)) throw new Error('Expected an install');
+    expect(outcome.result.provenance.eddyFallback).toBeUndefined();
     expect(outcome.result.lockfile.packages[companion]?.version).toBe('4.63.1');
   });
 
-  it('[fault: corrupt-input] does not ask Eddy to repair a missing ordinary retained edge', async () => {
-    const { vfs, registry } = await prepare('root', (lock) => {
-      Reflect.deleteProperty(lock.packages, 'node_modules/@types/estree');
-    });
-    const eddy = vi.fn(async () => {
-      throw new Error('ordinary lock hole reached Eddy');
-    });
-    vi.stubGlobal('fetch', eddy);
-    await expect(
-      install({
-        vfs,
-        cwd: '/project',
-        registry,
-        resolverUrl: 'https://companion-eddy.test/resolve',
-      }),
-    ).rejects.toMatchObject({ code: 'EBROKENLOCK', packageName: '@types/estree' });
-    expect(eddy).not.toHaveBeenCalled();
-  });
+  it.each([
+    { with: 'the registry alone', resolver: {} },
+    {
+      with: 'an unreachable Eddy',
+      resolver: { resolverUrl: 'https://companion-eddy.test/resolve' },
+    },
+  ])(
+    '[fault: corrupt-input] a lock that lacks an ordinary package is completed, as by npm: $with',
+    async ({ resolver }) => {
+      vi.stubGlobal('fetch', async () => {
+        throw new Error('unreachable');
+      });
+      const path = 'node_modules/@types/estree';
+      const whole = await prepare('root');
+      const damaged = await prepare('root', (lock) => {
+        Reflect.deleteProperty(lock.packages, path);
+      });
+      const [expected, repaired] = await Promise.all(
+        [whole, damaged].map(({ vfs, registry }) =>
+          install({ vfs, cwd: '/project', registry, ...resolver }),
+        ),
+      );
+      expect(repaired!.lockfile.packages).toHaveProperty([path]);
+      expect(repaired!.lockfile.packages).toEqual(expected!.lockfile.packages);
+    },
+  );
 });

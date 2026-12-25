@@ -38,6 +38,9 @@ describe('getQuickjsWasmUrl', () => {
 });
 
 describe('quickjs preload', () => {
+  beforeEach(() => setVmEngineOverride('quickjs'));
+  afterEach(() => setVmEngineOverride(undefined));
+
   it('preloads once and is then sync-available', async () => {
     // First assertion: only valid before any preload in this file's module
     // instance. Vitest isolates module graph per test file, so this is the
@@ -61,15 +64,11 @@ describe('quickjs preload', () => {
     ctx.dispose();
   });
 
-  it('a switch back from rewrite mid-program finds the engine still loaded', () => {
-    try {
-      setVmEngineOverride('rewrite');
-      expect(vm.runInNewContext('({})') instanceof Object).toBe(true);
-      setVmEngineOverride('quickjs');
-      expect(vm.runInNewContext('({})') instanceof Object).toBe(false);
-    } finally {
-      setVmEngineOverride(undefined);
-    }
+  it('a switch back from `host` mid-program finds the engine still loaded', () => {
+    setVmEngineOverride('host');
+    expect(vm.runInNewContext('({})') instanceof Object).toBe(true);
+    setVmEngineOverride('quickjs');
+    expect(vm.runInNewContext('({})') instanceof Object).toBe(false);
   });
 
   it('throws a guiding error when not yet preloaded', () => {

@@ -1,4 +1,4 @@
-// A custom section to append to a wasm module: `rifty:lib`, the JS that drives it (ADR-0630, ADR-0643).
+// A custom section to append to a wasm module: `rifty:lib`, the JS that drives it (ADR-0630, ADR-0680).
 const leb = (value) => {
   const bytes = [];
   let rest = value;

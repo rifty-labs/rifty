@@ -68,8 +68,22 @@ let userConditionsFor: readonly string[] = [];
 let userEsmConditions = ESM_CONDITIONS;
 let userCjsConditions = CJS_CONDITIONS;
 
+/** The `context.conditions` a resolve hook passed on, during the resolution it asked for. */
+let imposedConditions: readonly string[] | undefined;
+export const conditionsImposed = (): boolean => imposedConditions !== undefined;
+export function withConditions<T>(conditions: readonly string[], resolve: () => T): T {
+  const outer = imposedConditions;
+  imposedConditions = [...conditions, 'default'];
+  try {
+    return resolve();
+  } finally {
+    imposedConditions = outer;
+  }
+}
+
 /** Node's defaults plus the realm's `--conditions` (ADR-0449), for every resolution. */
 export function activeConditions(esm: boolean): readonly string[] {
+  if (imposedConditions !== undefined) return imposedConditions;
   const user = nodeStartupOptions().conditions;
   if (user !== userConditionsFor) {
     userConditionsFor = user;

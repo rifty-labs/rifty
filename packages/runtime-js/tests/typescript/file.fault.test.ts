@@ -1,5 +1,5 @@
 /**
- * `amaro.wasm` as a file (ADR-0643): only TypeScript reads it, a missing or broken one fails that
+ * `amaro.wasm` as a file (ADR-0680): only TypeScript reads it, a missing or broken one fails that
  * module by name, the program and its next `.ts` live on. Oracle for the text: `module.stripTypeScriptTypes`.
  */
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

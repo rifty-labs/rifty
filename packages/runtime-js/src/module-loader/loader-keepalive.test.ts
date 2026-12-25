@@ -1,6 +1,6 @@
 /**
  * The event loop across an import job (ADR-0152, ADR-0594): every module loads synchronously
- * (ADR-0643), so the job itself holds nothing, and an evaluation suspended in top-level await is
+ * (ADR-0680), so the job itself holds nothing, and an evaluation suspended in top-level await is
  * pending work only through what it awaits (Node's rule).
  */
 import { MemoryFsSync } from '@riftydev/vfs/internal';

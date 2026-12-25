@@ -24,10 +24,11 @@ import {
   OFLAGS_DIRECTORY as DIR,
   OFLAGS_EXCL as EXCL,
   LOOKUPFLAGS_SYMLINK_FOLLOW as F,
+  type FileDescriptor,
   OFLAGS_TRUNC as TRUNC,
 } from './shared.ts';
 
-/** `{root}` = the tree's root on each side (host temp dir / VFS `/`). */
+/** `{root}` = the tree's root on each side (host temp dir / VFS `/host`), which no guest path names. */
 const CHAIN = 32;
 const TREE: readonly (readonly [string, 'dir' | 'file' | 'link', string?])[] = [
   ['work', 'dir'],
@@ -50,6 +51,11 @@ const TREE: readonly (readonly [string, 'dir' | 'file' | 'link', string?])[] = [
   ['work/escf', 'link', '../outside/f'],
   ['work/abs-in', 'link', '{root}/work/target.txt'],
   ['work/abs-out', 'link', '{root}/outside/f'],
+  ['work/abs-guest', 'link', '/work/target.txt'],
+  ['work/abs-guest-dots', 'link', '/work/d/sub/../f'],
+  ['work/abs-guest-base', 'link', '/work'],
+  ['work/abs-guest-out', 'link', '/outside/f'],
+  ['work/d/abs-guest', 'link', '/work/d/f'],
   ['work/loop-a', 'link', 'loop-b'],
   ['work/loop-b', 'link', 'loop-a'],
   ...Array.from({ length: CHAIN }, (_, i) => [`work/c${i}`, 'link', `c${i + 1}`] as const),
@@ -171,20 +177,23 @@ function nodeSide(): Side {
 
 function riftySide(): Side {
   const store = new MemoryFsSync();
+  const root = '/host';
+  store.mkdirSync(root, {});
   for (const [path, kind, value] of TREE) {
-    const at = `/${path}`;
+    const at = `${root}/${path}`;
     if (kind === 'dir') store.mkdirSync(at, {});
     else if (kind === 'file') store.writeFileSync(at, new TextEncoder().encode(value ?? ''));
-    else store.symlinkSync((value ?? '').replace('{root}', ''), at);
+    else store.symlinkSync((value ?? '').replace('{root}', root), at);
   }
   setSyncMirror(store);
   const t = setupPathCtx();
+  (t.fds.get(3) as FileDescriptor).path = `${root}/work`;
   return {
     imports: t.ns as unknown as Side['imports'],
     memory: () => t.memory.buffer,
     exists: (name) => {
       try {
-        store.lstatSync(`/work/${name}`);
+        store.lstatSync(`${root}/work/${name}`);
         return true;
       } catch {
         return false;
@@ -192,14 +201,14 @@ function riftySide(): Side {
     },
     target: (name) => {
       try {
-        return store.readlinkSync(`/work/${name}`);
+        return store.readlinkSync(`${root}/work/${name}`);
       } catch {
         return null;
       }
     },
     relink: (name, target) => {
-      store.rmSync(`/work/${name}`, {});
-      store.symlinkSync(target, `/work/${name}`);
+      store.rmSync(`${root}/work/${name}`, {});
+      store.symlinkSync(target, `${root}/work/${name}`);
     },
   };
 }
@@ -290,12 +299,23 @@ const rows: readonly (readonly [string, Call])[] = [
   ['`..` above the base after a name', { op: 'filestat', path: 'd/../../outside/f', lookup: F }],
   ['absolute guest path', { op: 'filestat', path: '/work/target.txt', lookup: F }],
   [
+    'guest target, from a sub-directory fd',
+    { op: 'filestat', path: 'abs-guest', lookup: F, fromSub: true },
+  ],
+  [
     '`..` from a sub-directory fd',
     { op: 'filestat', path: '../target.txt', lookup: F, fromSub: true },
   ],
   ['final link out, followed', { op: 'filestat', path: 'escf', lookup: F }],
   ['final link out, not followed', { op: 'filestat', path: 'escf', lookup: 0 }],
   ['absolute target, followed', { op: 'filestat', path: 'abs-in', lookup: F }],
+  // An absolute target is a guest path: inside the preopen's own name it is followed.
+  ['guest target, followed', { op: 'filestat', path: 'abs-guest', lookup: F }],
+  ['guest target with `..`', { op: 'filestat', path: 'abs-guest-dots', lookup: F }],
+  ['guest target: the preopen', { op: 'filestat', path: 'abs-guest-base', lookup: F }],
+  ['guest target outside', { op: 'filestat', path: 'abs-guest-out', lookup: F }],
+  ['guest target of a deeper link', { op: 'filestat', path: 'd/abs-guest', lookup: F }],
+  ['open guest target follow', { op: 'open', path: 'abs-guest', lookup: F, oflags: 0 }],
   ['intermediate link out (kernel)', { op: 'filestat', path: 'esc/f', lookup: 0 }],
   ['intermediate link out, followed (kernel)', { op: 'filestat', path: 'esc/f', lookup: F }],
   // path_open.

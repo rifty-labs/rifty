@@ -1,8 +1,8 @@
-import { riftyProcess } from '@riftydev/runtime-js/builtins/process';
+import { installProcessGlobals, riftyProcess } from '@riftydev/runtime-js/builtins/process';
 import { clearTimeout, setTimeout } from '@riftydev/runtime-js/builtins/timers';
 import { RIFTY_ACCOUNT, type ToolchainCommandInput } from '@riftydev/runtime-js/internal';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { runNoCoiProjectCommand } from './no-coi-project-command.ts';
 import {
   NPM_SCRIPT_ENV_PACKAGE,
@@ -13,6 +13,12 @@ import '@riftydev/runtime-js';
 
 const nativeProcess = Object.getOwnPropertyDescriptor(globalThis, 'process');
 const decoder = new TextDecoder();
+
+// The realm's active process, which the no-COI worker has (`installRuntimeGlobals`): an entry
+// throw is fatal there (none of the program's timers runs after it), not left to the drain (#935).
+beforeAll(() => {
+  installProcessGlobals();
+});
 
 afterEach(() => {
   if (nativeProcess) Object.defineProperty(globalThis, 'process', nativeProcess);
@@ -70,7 +76,7 @@ describe('no-COI invocation command', () => {
     });
   });
 
-  it('`sh -c` runs its line, from `xargs` too; a sh file is refused by name', async () => {
+  it('`sh -c` runs its line, from `xargs` too, `sh` a file', async () => {
     const { run } = fixture({
       '/project/argv.cjs': 'console.log(process.argv[2]);',
       '/project/x.sh': 'echo x\n',
@@ -78,10 +84,7 @@ describe('no-COI invocation command', () => {
     expect(
       await run(`sh -c 'node argv.cjs "$1"' _ a; echo b c | xargs -n1 sh -c 'echo "$0 $1"' _`),
     ).toMatchObject({ exitCode: 0, stdout: 'a\n_ b\n_ c\n', stderr: '' });
-    expect(await run('sh x.sh')).toMatchObject({
-      exitCode: 1,
-      stderr: expect.stringContaining('shell.script.host'),
-    });
+    expect(await run('sh x.sh')).toMatchObject({ exitCode: 0, stdout: 'x\n', stderr: '' });
     const only = { project: { root: '/project', allowedCommands: ['sh', 'echo'] } };
     expect(await run("sh -c 'echo a'", only)).toMatchObject({ exitCode: 0, stdout: 'a\n' });
     expect(await run("sh -c 'node argv.cjs a'", only)).not.toMatchObject({ exitCode: 0 });
@@ -228,6 +231,8 @@ describe('no-COI invocation command', () => {
   });
 
   it.each([
+    // A natural end's red here (the 20 ms timer runs while the drain confirms idleness) is
+    // backlog `runtime-js/node-eval-unref-timer-fires-during-drain`, not this harness.
     ['setTimeout', ''],
     ['setInterval', ''],
     ['setTimeout', "throw new Error('entry failed')"],
@@ -246,6 +251,22 @@ describe('no-COI invocation command', () => {
       status: 'exited',
       exitCode: ending === '' ? 0 : 1,
     });
+    expect(fs.existsSync('/project/escaped.txt')).toBe(false);
+    await run('sleep 0.05');
+    expect(fs.existsSync('/project/escaped.txt')).toBe(false);
+  });
+
+  it('does not let a 1 ms unref setTimeout run after an entry throw', async () => {
+    // Due before the drain's first turn: only the throw's own end keeps it in — Node exits inside
+    // TriggerUncaughtException and runs no timer (#935).
+    const { fs, run } = fixture({
+      '/project/unref.cjs': `
+        const timers = require('node:timers');
+        timers.setTimeout(() => require('node:fs').writeFileSync('/project/escaped.txt', 'late'), 1).unref();
+        throw new Error('entry failed');
+      `,
+    });
+    expect(await run('node unref.cjs')).toMatchObject({ status: 'exited', exitCode: 1 });
     expect(fs.existsSync('/project/escaped.txt')).toBe(false);
     await run('sleep 0.05');
     expect(fs.existsSync('/project/escaped.txt')).toBe(false);
@@ -393,7 +414,8 @@ fs.writeSync(1, 'out\\n'); fs.writeSync(1, 'part'); fs.writeSync(2, 'err\\n');`,
     });
     expect(await run("npm run build -- 'two words'", { cwd: '/project/sub' })).toMatchObject({
       exitCode: 0,
-      stdout: '> echo pre\npre\n> cli \'two words\'\n["two words"]\n> echo post\npost\n',
+      stdout:
+        '\n> prebuild\n> echo pre\n\npre\n\n> build\n> cli two words\n\n["two words"]\n\n> postbuild\n> echo post\n\npost\n',
     });
     const denied = await run('npm --prefix /project run build', {
       project: { root: '/project', allowedCommands: ['npm'] },
@@ -408,6 +430,44 @@ fs.writeSync(1, 'out\\n'); fs.writeSync(1, 'part'); fs.writeSync(2, 'err\\n');`,
     expect(fs.existsSync('/project/escaped')).toBe(false);
   });
 
+  // npm puts every `node_modules/.bin` from the package's directory up before the `PATH` it got.
+  it("gives a script's own sh the installed programs, the nearest first", async () => {
+    const bin = (name: string) => `#!/bin/sh\necho "${name} $*"\n`;
+    const { fs, run } = fixture({
+      '/project/app/package.json': JSON.stringify({
+        scripts: {
+          line: "sh -c 'tool a && up b'",
+          xargs: `echo q | xargs sh -c 'tool "$0"'`,
+          file: './build.sh',
+          over: 'tool; which tool; mine',
+        },
+      }),
+      '/project/app/build.sh': '#!/bin/sh\nset -e\ntool c\necho built\n',
+      '/project/app/node_modules/.bin/tool': bin('local'),
+      '/project/node_modules/.bin/tool': bin('parent'),
+      '/project/node_modules/.bin/up': bin('up'),
+      '/project/global/tool': bin('global'),
+      '/project/global/mine': bin('mine'),
+    });
+    for (const file of ['app/build.sh', 'app/node_modules/.bin/tool']) {
+      const bytes = fs.readFileBytesSync(`/project/${file}`);
+      fs.writeFileSync(`/project/${file}`, bytes, 0o755);
+    }
+    const env = { PATH: '/project/global:/usr/bin:/bin' };
+    const script = async (name: string) => {
+      const ran = await run(`npm run -s ${name}`, { cwd: '/project/app', env });
+      return [ran.exitCode, ran.stdout, ran.stderr];
+    };
+    expect(await script('line')).toEqual([0, 'local a\nup b\n', '']);
+    expect(await script('xargs')).toEqual([0, 'local q\n', '']);
+    expect(await script('file')).toEqual([0, 'local c\nbuilt\n', '']);
+    expect(await script('over')).toEqual([
+      0,
+      'local \n/project/app/node_modules/.bin/tool\nmine \n',
+      '',
+    ]);
+  });
+
   // Built-in npm (no npm image): a script line is npm's `sh -c` line, so its `exit` runs.
   it("ends npm init -y's test script at its exit 1 in the built-in npm", async () => {
     const { run } = fixture({
@@ -417,7 +477,8 @@ fs.writeSync(1, 'out\\n'); fs.writeSync(1, 'part'); fs.writeSync(2, 'err\\n');`,
     });
     expect(await run('npm test')).toMatchObject({
       exitCode: 1,
-      stdout: '> echo "Error: no test specified" && exit 1; echo no\nError: no test specified\n',
+      stdout:
+        '\n> test\n> echo "Error: no test specified" && exit 1; echo no\n\nError: no test specified\n',
       stderr: '',
     });
   });

@@ -1,7 +1,7 @@
 /**
  * When a TypeScript module becomes JavaScript, as Node v24.16.0: in `import`'s load and in
  * `Module.prototype._compile` — past `require.extensions`, so a hook registered for the suffix
- * (ts-node, tsx) reads the file as it is (ADR-0643).
+ * (ts-node, tsx) reads the file as it is (ADR-0680).
  */
 import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { stripModuleTypes } from '../typescript/strip.ts';
@@ -32,7 +32,9 @@ export class TypeScriptSources {
     const { id, kind } = resolved;
     // Node names it by path where the types are stripped to detect the format.
     const named =
-      route === 'import' && kind !== 'typescript' ? fileURLFromResolvedPath(id).href : id;
+      route === 'import' && kind !== 'typescript'
+        ? (resolved.url ?? fileURLFromResolvedPath(id).href)
+        : id;
     const source = this.strip(resolved.source, id, named).replace(/^#![^\n]*/, '');
     return {
       ...resolved,

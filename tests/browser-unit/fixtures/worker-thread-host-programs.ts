@@ -335,7 +335,7 @@ const FREE = {
     return cell[1] === 0;
   },
 };
-// One of its own: a listen(0) port is not claimed across realms.
+// Closed again: the thread asks for it by number.
 const freePort = () => new Promise((done) => {
   const server = http.createServer(() => {}).listen(0, () => {
     const { port } = server.address();
@@ -422,7 +422,7 @@ if (!isMainThread) {
   thread.on('message', () => { console.log('up'); setTimeout(() => thread.terminate(), 400); });
 } else {
   const db = new DatabaseSync('busy.db', { timeout: 15000 });
-  const child = require('node:child_process').spawn(process.execPath, [__filename, 'child']);
+  const child = require('node:child_process').spawn(process.execPath, [__filename, 'child'], { stdio: ['pipe', 'pipe', 'inherit'] });
   child.stdout.once('data', () => {
     try { db.exec('BEGIN IMMEDIATE; ROLLBACK'); console.log('got the lock'); } catch (error) { console.log(error.message); }
   });
@@ -436,13 +436,14 @@ const { DatabaseSync } = require('node:sqlite');
 if (!isMainThread) {
   parentPort.postMessage(1);
 } else if (process.argv[2] === 'child') {
-  const db = new DatabaseSync('start.db');
+  // The waiting parent holds SHARED for a moment at each try: COMMIT without a timeout throws then.
+  const db = new DatabaseSync('start.db', { timeout: 6000 });
   db.exec('BEGIN IMMEDIATE');
   console.log('held');
   setTimeout(() => new Worker(__filename).once('message', () => db.exec('COMMIT')), 300);
 } else {
   const db = new DatabaseSync('start.db', { timeout: 6000 });
-  const child = require('node:child_process').spawn(process.execPath, [__filename, 'child']);
+  const child = require('node:child_process').spawn(process.execPath, [__filename, 'child'], { stdio: ['pipe', 'pipe', 'inherit'] });
   child.stdout.once('data', () => {
     try { db.exec('BEGIN IMMEDIATE; ROLLBACK'); console.log('got the lock'); } catch (error) { console.log(error.message); }
   });

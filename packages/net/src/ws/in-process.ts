@@ -17,6 +17,7 @@ import {
   unpooledCopy,
   unpooledFromString,
 } from '@riftydev/io';
+import { REALM, holdRealm } from '../cross-realm/realm-life.ts';
 import { channelNameFor, portChannelNameFor } from './channel.ts';
 import { CloseEventCtor } from './close-event.ts';
 
@@ -56,6 +57,8 @@ interface BridgeFrame {
   url?: string;
   protocols?: readonly string[];
   protocol?: string;
+  /** On `open`: the client's realm, whose lock is held (`cross-realm/realm-life.ts`). */
+  realm?: string;
 }
 
 function parseWsUrl(url: string): { host: string; port: number; path: string } {
@@ -504,9 +507,10 @@ export class WebSocket extends EventTarget {
       channel.addEventListener('message', this.onBridgeMessage);
       this.bridgeChannels.push(channel);
     }
-    for (const channel of this.bridgeChannels) {
-      channel.postMessage({ type: 'open', cid: this.bridgeCid, url, protocols });
-    }
+    void holdRealm().then(() => {
+      for (const channel of this.bridgeChannels)
+        channel.postMessage({ type: 'open', cid: this.bridgeCid, url, protocols, realm: REALM });
+    });
     this.bridgeConnectTimeout = setTimeout(() => {
       if (this.readyState !== State.CONNECTING) return;
       this.failBridgeConnection();
@@ -581,6 +585,9 @@ export class WebSocket extends EventTarget {
     }
     for (const channel of this.bridgeChannels) {
       channel.removeEventListener('message', this.onBridgeMessage);
+      // Given up before an answer: a server that still ponders the upgrade learns it.
+      if (!this.activeBridgeChannel)
+        channel.postMessage({ type: 'close', cid: this.bridgeCid, code: 1006, from: 'client' });
       channel.close();
     }
     this.bridgeChannels.length = 0;

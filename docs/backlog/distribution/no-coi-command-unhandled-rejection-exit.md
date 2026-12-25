@@ -29,7 +29,7 @@ rejection 1, natural `exitCode`, on both hosts.
 Still not Node's status (probe 2026-09-25, `sandbox.project().run` / `runBin`),
 all loud:
 
-- No-listener uncaught throw (`setTimeout(() => { throw … })`; a file, `-e`, a program on stdin, ES module source alike): ADR-0445 rule
+- No-listener uncaught throw (`setTimeout(() => { throw … })`, or a microtask an `'exit'` listener queued; a file, `-e`, a program on stdin, ES module source alike): ADR-0445 rule
   3 keeps the realm's default report, so the toolchain Worker crashes —
   command `failed`, `Worker crashed: Uncaught Error: …`, replaced; runBin
   rejects. Node: stderr + 1. Measured 2026-11-23 on PR #421's tree (same as
@@ -110,10 +110,14 @@ reset point must keep the exited guest's callbacks from running.
   its existing `terminateUnhandled`.
 - Live handles: a host-owned retirement of ports/imports/fetches, or a
   terminal-aware result (`exited`, status, `requiresTermination`) that keeps
-  the status while replacing the realm; runBin needs the same.
-- When runBin's live-handle gap closes, move the `late createRequire` runBin
-  carrier in `tests/no-coi/no-coi-dev-hmr.spec.ts`: it rides a server the rival
-  leaves listening after runBin returns.
+  the status while replacing the realm. A runBin that exits has it: its ports
+  close, an open bind or request retires the realm. One that rejects keeps the
+  realm for its unsaved files. Seen 2026-12-25: a bin that throws with a request
+  open holds the next `project.run` until a Stop (main: a left port too), and
+  `process.exit(40)` in that response's `'close'` is the next bin's status.
+- A child's uncaught error goes to its parent by two ways, the browser's report through the owner and its
+  own exit frame. When the first wins, a throw in a job of an `'exit'` listener that set
+  `process.exitCode = 4` ends the child with 1 (Node v24.16.0: 4), with the browser's text on stderr.
 
 ## Reversibility
 

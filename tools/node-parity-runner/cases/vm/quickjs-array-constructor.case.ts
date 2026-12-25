@@ -7,7 +7,8 @@ import type { ParityCase } from '../../src/types.ts';
  * (`backlog/runtime-js/vm-membrane-array-host-constructor`).
  */
 const c: ParityCase = {
-  code: `const vm = require('vm');
+  code: `globalThis.__RIFTY_VM_ENGINE = 'quickjs';
+const vm = require('vm');
 const util = require('util');
 const assert = require('assert');
 const a = vm.runInNewContext('[1]');

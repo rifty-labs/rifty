@@ -16,6 +16,16 @@ export { hostBuiltinModule } from './host-builtin-module.ts';
 export * from './node-received.ts';
 export * from './primordial-error.ts';
 export * from './proxy-identity.ts';
+export {
+  closeTurn,
+  enterTurn,
+  installTickQueue,
+  openTurn,
+  runTurn,
+  tickQueued,
+  turnEvents,
+  turnMustWait,
+} from './turn.ts';
 export { StringDecoder, default as stringDecoderModule } from './string_decoder.ts';
 export * from './util-types.ts';
 export {

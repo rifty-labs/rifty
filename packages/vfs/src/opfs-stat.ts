@@ -3,8 +3,6 @@ import type { FsStat } from './stat-metadata.ts';
 
 export function opfsStat(
   entry: IndexEntry,
-  path: string,
-  index: ReadonlyMap<string, IndexEntry>,
   times: { readonly atime: number; readonly mtime: number },
 ): FsStat {
   const directory = entry.kind === 'dir';
@@ -16,11 +14,6 @@ export function opfsStat(
     size: directory ? 0 : entry.size,
     ...times,
     metadata: { ...entry.metadata },
-    nlink: directory
-      ? 2 +
-        [...(entry.children ?? [])].filter(
-          (name) => index.get(path === '/' ? `/${name}` : `${path}/${name}`)?.kind === 'dir',
-        ).length
-      : 1,
+    nlink: directory ? 2 + (entry.subdirs ?? 0) : 1,
   };
 }

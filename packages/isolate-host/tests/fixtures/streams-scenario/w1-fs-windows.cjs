@@ -26,7 +26,7 @@ row('callback pipeline(rs, ws): cb, destroyed/closed, bytes', async (L) => {
       res();
     }),
   );
-  await settle(20);
+  // Read at the callback: pipeline calls back after ws's 'close'.
   L.push(`destroyed=${ws.destroyed}`, `closed=${ws.closed}`, `bytes=${fs.readFileSync(f).length}`);
 });
 row('callback pipeline(rs, PassThrough, ws): cb, bytes', async (L) => {
@@ -42,7 +42,6 @@ row('callback pipeline(rs, PassThrough, ws): cb, bytes', async (L) => {
       },
     ),
   );
-  await settle(20);
   L.push(`bytes=${fs.readFileSync(f).length}`);
 });
 row('promises.pipeline(rs, async gen, ws)', async (L) => {
@@ -66,26 +65,40 @@ row('promises.pipeline(rs, async gen, ws)', async (L) => {
   }
 });
 row('ws.destroy(err) mid-pipe: error event on ws', async (L) => {
-  const rs = fs.createReadStream(src, { highWaterMark: 1024 });
   const ws = fs.createWriteStream(out());
   ws.on('error', (e) => L.push(`ws error ${e2s(e)}`));
+  // Piped once open: the first chunk's write is started at the destroy, which lets it land (win-4.out:
+  // 1024 B). Before the open it would be buffered and dropped: which comes first is the pool's.
+  await new Promise((r) => ws.once('open', r));
+  const rs = fs.createReadStream(src, { highWaterMark: 1024 });
   rs.pipe(ws);
   rs.once('data', () => ws.destroy(Object.assign(new Error('x'), { code: 'EX' })));
   // 'close' follows the error: a clock would race the pool's close.
+  await new Promise((r) => ws.on('close', r));
+});
+row('ws.destroy(err) before open: error event on ws', async (L) => {
+  const ws = fs.createWriteStream(out());
+  ws.on('error', (e) => L.push(`ws error ${e2s(e)}`));
+  // Buffered, never started: the open still creates the file, the write is dropped (empty).
+  ws.write('x');
+  ws.destroy(Object.assign(new Error('y'), { code: 'EY' }));
   await new Promise((r) => ws.on('close', r));
 });
 row('late finished(ws) after close', async (L) => {
   const ws = fs.createWriteStream(out());
   ws.end('x');
   await new Promise((r) => ws.on('close', r));
+  let called = false;
   await Promise.race([
     new Promise((res) =>
       stream.finished(ws, (e) => {
+        called = true;
         L.push(`cb ${e2s(e)}`);
         res();
       }),
     ),
-    settle(300).then(() => L.push('no cb')),
+    // Names a missing callback; once it came, a stalled loop must not append this.
+    settle(300).then(() => called || L.push('no cb')),
   ]);
 });
 (async () => {

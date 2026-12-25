@@ -6,7 +6,7 @@ import {
   UNINITIALIZED_EXPORT,
 } from './esm-job-types.ts';
 import { type NamespaceBox, boxNamespace } from './namespace-box.ts';
-import type { ModuleRecord } from './registry.ts';
+import type { ModuleRecord, ModuleRegistry } from './registry.ts';
 import type { ResolvedModule } from './resolver.ts';
 
 const esmJobs = new WeakMap<ModuleRecord, EsmJob>();
@@ -20,9 +20,9 @@ export function currentJob(record: ModuleRecord, deps: EsmLoaderDeps): EsmJob | 
   return esmJobs.get(record);
 }
 
-/** The record is an ES module job's (never trusts the guest-writable `kind`). */
-export function hasEsmJob(record: ModuleRecord): boolean {
-  return safeReflectApply(weakMapHas, esmJobs, [record]) as boolean;
+/** The module's record is an ES module job's (never trusts the guest-writable `kind`). */
+export function hasEsmJob(registry: ModuleRegistry, id: string): boolean {
+  return safeReflectApply(weakMapHas, esmJobs, [registry.get(id)]) as boolean;
 }
 
 export function createEsmJob(

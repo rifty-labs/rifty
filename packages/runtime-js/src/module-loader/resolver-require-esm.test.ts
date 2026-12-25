@@ -75,7 +75,7 @@ describe('Node 24 require resolution profile', () => {
 
     expect(resolver.resolve('./esm', opts).id).toBe('/app/esm.mjs');
     expect(resolver.resolve('./cjs', opts).id).toBe('/app/cjs.cjs');
-    // TypeScript is imported by its whole name, as in Node (ADR-0643).
+    // TypeScript is imported by its whole name, as in Node (ADR-0680).
     for (const id of ['./typed', './view', './typed-dir'])
       expect(() => resolver.resolve(id, opts)).toThrow(/imported from \/app\/entry\.mjs$/);
   });

@@ -20,8 +20,10 @@ import { STACK_HOOK_OWNER, kIsNodeError } from '@riftydev/io/errors';
 import {
   SCHEME,
   type ShiftedScripts,
+  type SourceColumn,
   encodeFilename,
   projectTrace,
+  sourceColumn,
 } from '../builtins/vm/callsite-projection.ts';
 import { withoutNames } from './async-context-text.ts';
 
@@ -32,8 +34,13 @@ interface StackHookOwner {
   readonly format: (error: object, trace: readonly unknown[]) => string;
   readonly read: () => unknown;
   readonly installProjection: () => boolean;
-  /** Scripts whose columns the loader's rewrite moved. */
+  /** Scripts whose columns a rewrite moved. */
   readonly shifted: ShiftedScripts;
+  /** Undo a rewrite in the engine's message, which quotes the running text. */
+  readonly messages: ((message: string) => string)[];
+  readonly restoreMessage: (error: unknown) => void;
+  /** An id no other context script of the realm has. */
+  readonly scriptId: () => number;
 }
 
 const owner: StackHookOwner =
@@ -63,11 +70,20 @@ export function installRealmStackHook(): void {
 
 /** The loader compiled `url` from a rewrite that moved these columns (none: the source's own). */
 export function setColumnShifts(url: string, shifts: readonly number[]): void {
-  if (shifts.length === 0) {
+  const table = Int32Array.from(shifts);
+  setSourceColumn(
+    url,
+    table.length === 0 ? undefined : (line, column) => sourceColumn(table, line, column),
+  );
+}
+
+/** Where the columns of the script `url` were in its source; none: there. */
+export function setSourceColumn(url: string, column: SourceColumn | undefined): void {
+  if (column === undefined) {
     owner.shifted.delete(url);
     return;
   }
-  owner.shifted.set(url, Int32Array.from(shifts));
+  owner.shifted.set(url, column);
   // A guest's own hook (source-map-support) reads the columns too.
   owner.installProjection();
 }
@@ -84,6 +100,18 @@ export function readPrepareStackTrace(): unknown {
 export function installStackProjection(): boolean {
   return owner.installProjection();
 }
+
+/** Every message the engine makes from now on is read back by `original` too. */
+export function addMessageRewrite(original: (message: string) => string): void {
+  owner.messages.push(original);
+}
+
+/** The engine quotes the running text in `error`'s message: quote the source's. */
+export function restoreMessage(error: unknown): void {
+  owner.restoreMessage(error);
+}
+
+export const nextScriptId = (): number => owner.scriptId();
 
 /**
  * For a name V8 drops (`sourceURL` admits no whitespace): an identity stack frames read back as it.
@@ -110,21 +138,24 @@ function createOwner(): StackHookOwner {
   /** Set by the first offset script; only offset identities are projected. */
   let projecting = false;
   const shifted: ShiftedScripts = new Map();
+  const messages = [withoutNames];
+  let lastScript = 0;
 
-  /** The trace at the source's positions; the engine's message for a rewritten `await` read back. */
+  function restoreMessage(error: unknown): void {
+    if (typeof error !== 'object' || error === null) return;
+    const message = getOwnPropertyDescriptor(error, 'message');
+    // An accessor's descriptor would read a guest's `Object.prototype.value`.
+    if (message === undefined || !hasOwn(message, 'value') || typeof message.value !== 'string')
+      return;
+    let value: string = message.value;
+    for (let i = 0; i < messages.length; i++) value = messages[i]?.(value) ?? value;
+    if (value !== message.value)
+      defineProperty(error, 'message', { __proto__: null, value } as PropertyDescriptor);
+  }
+
+  /** The trace at the source's positions, the message in the source's words. */
   function project(error: unknown, trace: unknown): unknown {
-    if (shifted.size > 0 && typeof error === 'object' && error !== null) {
-      const message = getOwnPropertyDescriptor(error, 'message');
-      // An accessor's descriptor would read a guest's `Object.prototype.value`.
-      if (message !== undefined && hasOwn(message, 'value') && typeof message.value === 'string') {
-        const value = withoutNames(message.value);
-        if (value !== message.value)
-          defineProperty(error, 'message', {
-            __proto__: null,
-            value,
-          } as PropertyDescriptor);
-      }
-    }
+    if (shifted.size > 0) restoreMessage(error);
     return projectTrace(trace, shifted);
   }
 
@@ -193,6 +224,9 @@ function createOwner(): StackHookOwner {
 
   return {
     shifted,
+    messages,
+    restoreMessage,
+    scriptId: () => ++lastScript,
     format: defaultPrepareStackTrace,
     install() {
       if (getOwnPropertyDescriptor(ErrorCtor, 'prepareStackTrace') !== undefined) return;

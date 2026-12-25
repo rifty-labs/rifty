@@ -7,7 +7,7 @@
  * analog → loud {@link NotImplementedError} (exit 128). Bounded v1, never a
  * silent partial.
  */
-import type { makeGit } from '@riftydev/git';
+import { SeveralValuesError, type makeGit } from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
 import type { CommandContext } from '../types.ts';
 import { renderCheckoutError } from './_git-checkout.ts';
@@ -28,6 +28,12 @@ export async function doConfig(g: Git, args: string[], ctx: CommandContext): Pro
   try {
     return await runConfig(g, args, ctx);
   } catch (e) {
+    if (e instanceof SeveralValuesError) {
+      const advice = `Use a regexp, --add or --replace-all to change ${e.key}.`;
+      ctx.stderr.write(`warning: ${e.keyName} has multiple values\n`);
+      ctx.stderr.write(`error: ${e.message}\n       ${advice}\n`);
+      return 5;
+    }
     // Ceilings throw the typed NotImplementedError → exit 128 + bare message
     // (cluster-consistent with checkout/restore), never a leaked generic exit-1.
     return renderCheckoutError(e, ctx);

@@ -259,7 +259,7 @@ export class OpfsReplicaStore implements ReplicaPersistence {
     mutations: readonly PersistOperation[],
     records: readonly ReplicaRecord[],
     unsaved: boolean,
-    capture: () => readonly ReplicaImage[],
+    capture: (held: ReadonlyMap<string, ReplicaImage>) => readonly ReplicaImage[],
   ): Promise<{ readonly base: boolean }> {
     if (this.#guard === null) throw new VfsError('EPERM', '/', 'OPFS replica writer was closed');
     const nextBytes = records.reduce(
@@ -285,7 +285,11 @@ export class OpfsReplicaStore implements ReplicaPersistence {
       (unsaved && (many || grown || !this.fits(records)));
     const paths = [...new Set(mutations.flatMap((operation) => operation.paths))];
     // The only capture, before the first await: later the program is in the middle of the next batch.
-    const images = due ? capture() : null;
+    const held = () =>
+      records.flatMap((record) =>
+        record.kind === 'delete' ? [] : ([[record.path, record]] as const),
+      );
+    const images = due ? capture(new Map(held())) : null;
     // HEAD is not touched before one of these is on the disk.
     const write = async (base: boolean, content: readonly ReplicaRecord[]) => {
       const encoded = await encodeSegment(content, paths);
@@ -298,6 +302,9 @@ export class OpfsReplicaStore implements ReplicaPersistence {
     let until = 0;
     const patiently = async <T>(step: () => Promise<T>): Promise<T> => {
       for (;;) {
+        // Nothing goes beside a segment a reader has found damaged since the tree was refused.
+        if (until > 0 && this.#forceBase)
+          throw new ReplicaCorruptionError('A listed segment is damaged');
         try {
           return await step();
         } catch (error) {

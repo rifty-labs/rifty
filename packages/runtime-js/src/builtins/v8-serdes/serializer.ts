@@ -36,6 +36,8 @@ interface Delegate {
   _getDataCloneError(message: string): unknown;
   _writeHostObject?: unknown;
   _getSharedArrayBufferId?: unknown;
+  /** Ours, for a message: a platform object is refused, where `v8.serialize` writes `{}` as Node. */
+  _refusesPlatformObjects?: boolean;
 }
 
 const isSmi = (value: number): boolean => (value | 0) === value && !Object.is(value, -0);
@@ -201,6 +203,8 @@ export class Serializer {
     const keys = Object.keys(value);
     const proto = Object.getPrototypeOf(value);
     if (keys.length === 0 && proto !== Object.prototype && proto !== null) {
+      if ((this as unknown as Delegate)._refusesPlatformObjects)
+        this.#refuse(`${P.ObjectPrototypeToString(value)} is a platform object.`);
       const message = refusal(value); // no property to read: the probe runs no guest code
       // V8 names a refused kind so; a host class (`URL`) is Blink's refusal, a plain object to Node.
       if (message !== undefined && /^(?:#<|\[object )/u.test(message)) this.#refuse(message);
@@ -282,6 +286,12 @@ export class Serializer {
   }
 
   #error(value: Error): void {
+    // A `DOMException` is an Error to V8, a class of its own to a clone.
+    if (
+      (this as unknown as Delegate)._refusesPlatformObjects &&
+      P.ObjectPrototypeToString(value) === '[object DOMException]'
+    )
+      this.#refuse('DOMException is a platform object.');
     const message = Object.getOwnPropertyDescriptor(value, 'message');
     const cause = Object.getOwnPropertyDescriptor(value, 'cause');
     this.#byte(TAG.error);

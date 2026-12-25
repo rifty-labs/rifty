@@ -9,6 +9,7 @@ import {
   gzip,
   padToBlock,
 } from './_test-fixtures/tar-builder.ts';
+import { triggerPackument, twinOf } from './_test-fixtures/trigger-packument.mjs';
 import { install } from './index.ts';
 import type { Packument, VersionManifest } from './registry.ts';
 import { RegistryClient } from './registry.ts';
@@ -37,6 +38,9 @@ class FixtureRegistry extends RegistryClient {
   }
 
   override async getPackument(name: string): Promise<Packument> {
+    const twin = twinOf(name);
+    if (twin && !this.entries.has(name))
+      return triggerPackument(name, await this.getPackument(twin));
     const versions =
       this.entries.get(name) ??
       (name === 'esbuild-wasm'
@@ -52,7 +56,7 @@ class FixtureRegistry extends RegistryClient {
   }
 
   override async getTarball(url: string): Promise<Uint8Array> {
-    const match = /^fixture:\/\/([^|]+)\|(.+)$/.exec(url);
+    const match = /^https:\/\/fixture\.test\/([^/]+)\/(.+)$/.exec(url);
     const name = match ? decodeURIComponent(match[1] ?? '') : '';
     const version = match?.[2] ?? '';
     const entry =
@@ -96,7 +100,7 @@ async function registryEntry(
   return {
     manifest: {
       ...manifestFields,
-      dist: { tarball: `fixture://${encodeURIComponent(name)}|${version}` },
+      dist: { tarball: `https://fixture.test/${encodeURIComponent(name)}/${version}` },
     },
     tarball: await gzip(concat(...chunks, TAR_TRAILER)),
   };
@@ -219,7 +223,8 @@ async function registryAliasFixture(scope: RegistryAliasScope): Promise<Registry
   });
   const entries = [...baseEntries, occupiedAcquisitionName, nestedHost];
   return {
-    aliasRoot: '/project/node_modules/nested-host/node_modules/lightningcss',
+    // npm hoists the package; its twin goes under it, the name above being taken.
+    aliasRoot: '/project/node_modules/lightningcss',
     dependencies: {
       'lightningcss-wasm': '1.32.1',
       'nested-host': '1.0.0',
@@ -238,13 +243,10 @@ async function rollupEntries(): Promise<readonly [RegistryEntry, RegistryEntry]>
   ];
 }
 
-function expectedLightningReports(scope: RegistryAliasScope): string[] {
+function expectedLightningReports(): string[] {
   return [
     'npm: lightningcss@^1.32.0 → lightningcss-wasm@1.32.0 (substituted from shadow registry, ADR-0051)',
     `npm: lightningcss@^1.32.0 materialized from shadow registry (${lightningRecipe.id})`,
-    ...(scope === 'nested'
-      ? ['npm: lightningcss@1.32.1 internals patched from shadow registry']
-      : []),
   ];
 }
 
@@ -290,7 +292,7 @@ describe('shadow materialized-bin commit authority', () => {
     ].sort();
     const binPaths = ['/project/node_modules/.bin/esbuild'];
     const shimPaths = ['/project/node_modules/rollup/dist/native.js'];
-    const [lightningRedirectReport, lightningMaterializedReport] = expectedLightningReports('root');
+    const [lightningRedirectReport, lightningMaterializedReport] = expectedLightningReports();
     const expectedReports = [
       ESBUILD_REDIRECT_REPORT,
       lightningRedirectReport,
@@ -533,7 +535,7 @@ describe('shadow materialized-bin commit authority', () => {
     expect(await vfs.readdir('/project/node_modules/.bin')).toEqual([]);
   });
 
-  it('[fault: provenance-lie] excludes a unique acquired-twin command from disk, result, and acquisition lock entry', async () => {
+  it('[fault: provenance-lie] excludes a unique acquired-twin command from disk and result, not from the lock', async () => {
     const lightning = await lightningEntries({ lightningcss: 'bin/twin.js' });
     const vfs = await project();
 
@@ -553,7 +555,9 @@ describe('shadow materialized-bin commit authority', () => {
     expect
       .soft(result.packages.find(({ name }) => name === 'lightningcss-wasm')?.bin)
       .toBeUndefined();
-    expect(result.lockfile.packages['node_modules/lightningcss-wasm']?.bin).toBeUndefined();
+    expect(result.lockfile.packages['node_modules/lightningcss-wasm']?.bin).toEqual({
+      lightningcss: 'bin/twin.js',
+    });
   });
 
   it.each([
@@ -582,25 +586,27 @@ describe('shadow materialized-bin commit authority', () => {
       expect
         .soft(result.packages.find(({ name }) => name === 'lightningcss-wasm')?.bin)
         .toBeUndefined();
-      expect.soft(result.lockfile.packages['node_modules/lightningcss-wasm']?.bin).toBeUndefined();
+      expect
+        .soft(result.lockfile.packages['node_modules/lightningcss-wasm']?.bin)
+        .toEqual({ shared: 'bin/twin.js' });
       expect(result.lockfile.packages['node_modules/provider-z']?.bin).toEqual({
         shared: 'bin/provider.js',
       });
     },
   );
 
-  it('[fault: corrupt-input] keeps a missing real esbuild recipe target loud and repairs exactly on retry', async () => {
+  it('[fault: quota-perm-fail] keeps a refused real esbuild recipe target loud and repairs exactly on retry', async () => {
     const vfs = await project();
     const target = '/project/node_modules/esbuild/bin/esbuild';
-    const failure = Object.assign(new Error(`ENOENT: no such file, open '${target}'`), {
-      code: 'ENOENT',
+    const failure = Object.assign(new Error(`EACCES: chmod '${target}'`), {
+      code: 'EACCES',
       path: target,
     });
     const reports: string[] = [];
-    const readFile = vfs.readFile.bind(vfs);
-    const read = vi.spyOn(vfs, 'readFile').mockImplementation(async (path) => {
+    const chmod = vfs.chmod.bind(vfs);
+    const chmodSpy = vi.spyOn(vfs, 'chmod').mockImplementation(async (path, mode) => {
       if (path === target) throw failure;
-      return await readFile(path);
+      await chmod(path, mode);
     });
 
     await expect(
@@ -620,7 +626,7 @@ describe('shadow materialized-bin commit authority', () => {
     expect.soft(await vfs.exists('/project/node_modules/.bin/esbuild')).toBe(false);
     expect.soft(await vfs.exists('/project/package-lock.json')).toBe(false);
 
-    read.mockRestore();
+    chmodSpy.mockRestore();
     await install(
       'fixture',
       '1.0.0',
@@ -646,16 +652,16 @@ describe('shadow materialized-bin commit authority', () => {
   it('[fault: torn-state] keeps a parked esbuild bin abort unpublished and exact on retry', async () => {
     const vfs = await project();
     const target = '/project/node_modules/esbuild/bin/esbuild';
-    const readStarted = deferred<void>();
-    const releaseRead = deferred<void>();
+    const chmodStarted = deferred<void>();
+    const releaseChmod = deferred<void>();
     const reports: string[] = [];
-    const readFile = vfs.readFile.bind(vfs);
-    const read = vi.spyOn(vfs, 'readFile').mockImplementation(async (path) => {
+    const chmod = vfs.chmod.bind(vfs);
+    const chmodSpy = vi.spyOn(vfs, 'chmod').mockImplementation(async (path, mode) => {
       if (path === target) {
-        readStarted.resolve();
-        await releaseRead.promise;
+        chmodStarted.resolve();
+        await releaseChmod.promise;
       }
-      return await readFile(path);
+      await chmod(path, mode);
     });
     const controller = new AbortController();
     const reason = new Error('cancel exact esbuild bin materialization');
@@ -672,15 +678,15 @@ describe('shadow materialized-bin commit authority', () => {
       },
     );
 
-    await readStarted.promise;
+    await chmodStarted.promise;
     controller.abort(reason);
-    releaseRead.resolve();
+    releaseChmod.resolve();
     await expect(installing).rejects.toBe(reason);
     expect.soft(reports).toEqual([]);
     expect.soft(await vfs.exists('/project/node_modules/.bin/esbuild')).toBe(false);
     expect.soft(await vfs.exists('/project/package-lock.json')).toBe(false);
 
-    read.mockRestore();
+    chmodSpy.mockRestore();
     await install(
       'fixture',
       '1.0.0',
@@ -803,7 +809,7 @@ describe('shadow materialized-bin commit authority', () => {
       });
       await expectExactRecipeFiles(vfs, fixture.aliasRoot, lightningRecipe.materialization.files);
       expect.soft(await vfs.exists('/project/package-lock.json')).toBe(true);
-      expect(reports).toEqual(expectedLightningReports(scope));
+      expect(reports).toEqual(expectedLightningReports());
     },
   );
 
@@ -851,7 +857,7 @@ describe('shadow materialized-bin commit authority', () => {
       });
       await expectExactRecipeFiles(vfs, fixture.aliasRoot, lightningRecipe.materialization.files);
       expect.soft(await vfs.exists('/project/package-lock.json')).toBe(true);
-      expect(reports).toEqual(expectedLightningReports(scope));
+      expect(reports).toEqual(expectedLightningReports());
     },
   );
 

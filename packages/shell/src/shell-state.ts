@@ -3,6 +3,8 @@ import { shellCommandExitCode } from '@riftydev/io/internal/primitives';
 import { ArithmeticError, evaluate } from './arithmetic.ts';
 import { BashNumbers, COMPUTED, bashNumber, refuseKept } from './bash-variables.ts';
 import type { Flag } from './builtin-options.ts';
+import type { ChildCommandFound } from './exec-commands.ts';
+import { Jobs } from './jobs.ts';
 import type { Command, Source } from './script-tree.ts';
 import type { ProcessExit } from './types.ts';
 
@@ -12,6 +14,21 @@ export class Exit {
     readonly code: number,
     /** False: an error; only the line ends, an interactive shell goes on. */
     readonly ends = true,
+    /** How the program `exec` ran ended, when not by a status. */
+    readonly by?: ProcessExit,
+  ) {}
+
+  get exit(): ProcessExit {
+    return this.by ?? { code: this.code & 255, signal: null };
+  }
+}
+
+/** `exec` in a process of the shell's own: this program takes it. */
+export class Replaced {
+  constructor(
+    readonly program: ChildCommandFound,
+    readonly argv: readonly string[],
+    readonly at: { readonly cwd: string; readonly env: Readonly<Record<string, string>> },
   ) {}
 }
 
@@ -82,6 +99,8 @@ export class State {
   inner = false;
   /** Made for one command, a pipeline's stage or a job: its redirects are read before it is `inner`. */
   alone = false;
+  /** Its one command's words are read with the shell's jobs, then it runs without them. */
+  sheds?: 'stage' | 'job' | undefined;
   /** The shell whose command's assignments are being read: `${x:=…}` and `$((x = …))` set it there too, but for the names in `own`. */
   outer?: { readonly state: State; readonly own: ReadonlySet<string> };
   /** Read from `numbers`, not `vars`. */
@@ -93,6 +112,7 @@ export class State {
     readonly exported: Set<string>,
     public cwd: string,
     public params: readonly string[] = [],
+    readonly jobs = new Jobs(),
   ) {}
 
   /** The variables bash keeps itself, a terminal's shell among them; `uid`: whose it is. */
@@ -335,9 +355,16 @@ export class State {
     }
   }
 
-  /** `here`: in the shell's own process, its random numbers the shell's. */
+  /** A pipeline's stage or a job lists no job of its shell; a simple command's words still do. */
+  shed(as: 'stage' | 'job', command: { readonly kind: string } | undefined): void {
+    if (command?.kind === 'simple') this.sheds = as;
+    else this.jobs.clear();
+  }
+
+  /** `here`: in the shell's own process, its random numbers and jobs the shell's. */
   clone(here = false): State {
-    const own = new State(new Map(this.vars), new Set(this.exported), this.cwd, this.params);
+    const { vars, exported, cwd, params, jobs } = this;
+    const own = new State(new Map(vars), new Set(exported), cwd, params, here ? jobs : jobs.copy());
     for (const [name, each] of this.functions) own.functions.set(name, each);
     const { exit, tested, loops, returns, running, depth, level, frame, options } = this;
     own.computed = this.computed;

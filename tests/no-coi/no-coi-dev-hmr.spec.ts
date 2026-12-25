@@ -522,18 +522,24 @@ test('resident readiness ignores selected auxiliary ports and refuses a delayed 
       }),
       '/port-proof/node_modules/plain-dev/server.cjs': `const http = require('node:http');
 http.createServer((_req, res) => res.end('aux')).listen(5194, '127.0.0.1', () => {
-  setTimeout(() => http.createServer((_req, res) => { res.setHeader('content-type', 'text/html'); res.end('<output id="hmr-marker" data-boot-id="aux-target">aux-target</output>'); }).listen(5195, '127.0.0.1'), 100);
+  console.log('auxiliary port open');
+  process.stdin.once('data', () => http.createServer((_req, res) => { res.setHeader('content-type', 'text/html'); res.end('<output id="hmr-marker" data-boot-id="aux-target">aux-target</output>'); }).listen(5195, '127.0.0.1'));
 });`,
     });
     const resident = await page.evaluate(async () => {
       const sandbox = Reflect.get(globalThis, '__riftyDevSandbox') as DevSandbox;
+      const auxiliary = new Promise<void>((resolve) => {
+        sandbox.runtime.on((event) => {
+          if (event.type === 'stdout' && event.chunk.includes('auxiliary port open')) resolve();
+        });
+      });
       const starting = sandbox.toolchain.startBin({
         cwd: '/port-proof',
         binPath: '/port-proof/node_modules/.bin/plain-dev',
         args: [],
         port: 5195,
       });
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await Promise.race([auxiliary, starting]);
       const inspect = async (operation: Promise<unknown>) => {
         try {
           await operation;
@@ -542,11 +548,13 @@ http.createServer((_req, res) => res.end('aux')).listen(5194, '127.0.0.1', () =>
           return { status: 'rejected', name: (error as Error).name };
         }
       };
-      const [evalResult, fsDuringStart, started] = await Promise.all([
+      const [evalResult, fsDuringStart] = await Promise.all([
         sandbox.runtime.eval('42'),
         inspect(sandbox.fs.readFile('/port-proof/node_modules/plain-dev/package.json')),
-        starting,
       ]);
+      // The bin opens its own port only now: the start was still under way above.
+      sandbox.runtime.writeStdin('listen\n');
+      const started = await starting;
       const evalDuringStart = evalResult.ok
         ? { ok: true }
         : { ok: false, name: evalResult.error.name };
@@ -736,20 +744,10 @@ test('late createRequire cannot borrow resident ownership across prior loaders',
         testCase.builtin === 'node:http'
           ? `.createServer((_req, res) => res.end('rival'))`
           : `.createServer((socket) => socket.end('rival'))`;
-      // runBin origin: its timers die with its process (ADR-0445), so the late
-      // listen rides the server the rival leaves listening (runBin gap, draft
-      // `distribution/no-coi-command-unhandled-rejection-exit`); the selected
-      // entry's request runs that prior-loader callback after admission.
-      const helperPort = targetPort + 100;
+      // runBin origin: its timers and ports end with its process (ADR-0445), a global it set
+      // stays; the page's interval calls that prior-loader function after admission.
       const schedule = `const lateRequire = createRequire;
-lateRequire('/port-proof/gate.cjs')('node:http').createServer((_req, res) => {
-  res.end('armed');
-  setTimeout(() => lateRequire('/port-proof/late.cjs')('${testCase.builtin}')${createServer}.listen(${targetPort}, '127.0.0.1'), 20);
-}).listen(${helperPort}, '127.0.0.1');`;
-      const trigger =
-        testCase.origin === 'runBin'
-          ? `\nhttp.get('http://127.0.0.1:${helperPort}/', (res) => res.resume());`
-          : '';
+globalThis.lateListen = () => lateRequire('/port-proof/late.cjs')('${testCase.builtin}')${createServer}.listen(${targetPort}, '127.0.0.1');`;
       const rivalSource =
         testCase.format === 'cjs'
           ? `const { createRequire } = require('node:module');\n${schedule}`
@@ -763,7 +761,7 @@ lateRequire('/port-proof/gate.cjs')('node:http').createServer((_req, res) => {
         }),
         '/port-proof/node_modules/plain-dev/server.cjs': `const http = require('node:http');
 const selected = http.createServer((_req, res) => res.end('selected'));
-require('node:fs').writeFileSync('/port-proof/selected-entered-${targetPort}', 'ready');${trigger}
+require('node:fs').writeFileSync('/port-proof/selected-entered-${targetPort}', 'ready');
 setTimeout(() => selected.listen(${targetPort}, '127.0.0.1'), 100);`,
         '/port-proof/node_modules/.bin/rival': `#!/usr/bin/env node
 import('../rival/index.${testCase.format === 'cjs' ? 'cjs' : 'mjs'}');
@@ -798,6 +796,14 @@ afterSelectedEntry();
             const scheduled = await sandbox.runtime.eval(source);
             if (!scheduled.ok) throw new Error(scheduled.error.message);
           } else {
+            const scheduled = await sandbox.runtime.eval(`const fs = require('node:fs');
+const poll = setInterval(() => {
+  if (!fs.existsSync('/port-proof/selected-entered-${port}')) return;
+  clearInterval(poll);
+  setTimeout(() => globalThis.lateListen(), 20).unref();
+}, 5);
+poll.unref();`);
+            if (!scheduled.ok) throw new Error(scheduled.error.message);
             const result = await sandbox.toolchain.runBin({
               cwd: '/port-proof',
               binPath: '/port-proof/node_modules/.bin/rival',

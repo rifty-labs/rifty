@@ -1,0 +1,1 @@
+- `node:vm`'s default engine is `host` (was `quickjs`; `host` replaces `rewrite`: that name, as any unknown one, is a `TypeError` as `vmEngine`, and in `__RIFTY_VM_ENGINE` at the first `vm.Script` or context). `quickjs` stays, selected by `vmEngine` or `__RIFTY_VM_ENGINE`.

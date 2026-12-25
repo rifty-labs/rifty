@@ -31,6 +31,7 @@ export type KeyEvent =
   | { readonly kind: 'end' }
   | { readonly kind: 'delete' }
   | { readonly kind: 'ctrl-c' }
+  | { readonly kind: 'quit' }
   | { readonly kind: 'kill-before-cursor' }
   | { readonly kind: 'kill-after-cursor' }
   | { readonly kind: 'kill-word-left' }
@@ -67,6 +68,7 @@ export function classifyKey(data: string): KeyEvent {
   if (data === '\t') return { kind: 'tab' };
   if (data === '\x00') return { kind: 'tab' }; // Ctrl+Space
   if (data === '\x03') return { kind: 'ctrl-c' };
+  if (data === '\x1c') return { kind: 'quit' };
   if (data === '\x07') return { kind: 'search-cancel' };
   if (data === '\x0b') return { kind: 'kill-after-cursor' };
   if (data === '\x0c') return { kind: 'clear-screen' };

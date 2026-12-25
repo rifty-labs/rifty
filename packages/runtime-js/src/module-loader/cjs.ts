@@ -15,6 +15,8 @@ import { ModuleLoadError } from './errors.ts';
 import { type EsmEdit, applyEdits } from './esm-edits.ts';
 import { collectRoutingEdits } from './function-construct-sites.ts';
 import { routeConstructor } from './function-import-routing.ts';
+import { dynamicImportAttributes } from './import-attributes.ts';
+import type { ImportAttributes } from './module-hooks.ts';
 import { guestFunction } from './realm-function.ts';
 import {
   type CjsModule,
@@ -71,7 +73,14 @@ export interface CjsLoaderDeps {
    */
   loadSync(resolved: ResolvedModule, parent?: CjsModule): unknown;
   loadAsync(id: string): Promise<import('./namespace-box.ts').NamespaceBox>;
-  resolve(specifier: string, fromFile: string, esm: boolean): ResolvedModule;
+  loadAsyncResolved(resolved: ResolvedModule): Promise<import('./namespace-box.ts').NamespaceBox>;
+  resolve(
+    specifier: string,
+    fromFile: string,
+    esm: boolean,
+    importer?: ResolvedModule,
+    attributes?: ImportAttributes,
+  ): ResolvedModule;
   /** Node's `Module._cache`: the one `require.cache` object, keyed by filename. */
   readonly cjsCache: Record<string, CjsModule>;
   /** The entry `id` runs as Node's main module: returns its installer once. */
@@ -177,11 +186,13 @@ export function analyzeCjsSource(sourceText: string, filename: string): CjsAnaly
 /** `import()` of the CommonJS code in `filename`. */
 export function createDynamicImport(filename: string, deps: CjsLoaderDeps) {
   // ADR-0594: pending until it settles (it holds the loop only where rifty keeps main's outcome).
-  return async (specifier: unknown): Promise<Record<string, unknown>> => {
+  return async (specifier: unknown, options?: unknown): Promise<Record<string, unknown>> => {
     importStarted();
     try {
-      const dep = deps.resolve(toDynamicImportSpecifier(specifier), filename, true);
-      return (await deps.loadAsync(dep.id)).namespace;
+      const name = toDynamicImportSpecifier(specifier);
+      const dep = deps.resolve(name, filename, true, undefined, dynamicImportAttributes(options));
+      const box = dep.hooked === undefined ? deps.loadAsync(dep.id) : deps.loadAsyncResolved(dep);
+      return (await box).namespace;
     } finally {
       importSettled();
     }
@@ -348,6 +359,10 @@ export function hasGuestHook(filename: string, deps: CjsLoaderDeps): boolean {
   const { key, hook } = selectCjsExtension(filename, deps);
   return key !== '.js' || hook !== deps.defaultJsExtension;
 }
+
+/** Node `findLongestRegisteredExtension`. */
+export const registeredExtension = (filename: string, deps: CjsLoaderDeps): string =>
+  selectCjsExtension(filename, deps).key;
 
 function assertCjsExtensionHook(hook: unknown, key: string): asserts hook is CjsExtensionHook {
   if (typeof hook !== 'function') {

@@ -39,8 +39,15 @@ export interface PackageMutationExecutor {
     intents: PackageMutationIntents,
     mutate: (preflight?: VfsPathPreflight) => Promise<T>,
     preflight?: PackageEditPreflight<T>,
+    /** Told that a running install keeps it waiting; `preflight` ends that. */
+    waits?: () => void,
   ): Promise<T>;
-  reset(target: PackageMutationTarget, prepare: PackageResetPreparation): Promise<void>;
+  reset(
+    target: PackageMutationTarget,
+    prepare: PackageResetPreparation,
+    /** As of `guardedMutation`; `prepare` ends that. */
+    waits?: () => void,
+  ): Promise<void>;
   packageJsonEdit<T>(
     target: PackageMutationTarget,
     mutate: () => Promise<T>,
@@ -103,12 +110,16 @@ export function createPackageMutationExecutor(
       intents: PackageMutationIntents,
       mutate: (preflight?: VfsPathPreflight) => Promise<T>,
       check?: PackageEditPreflight<T>,
+      waits?: () => void,
     ) =>
       settled<T>((settle) => {
         let scope: Extract<VfsMutationIntent, { kind: 'replace-contents' }> | undefined;
         return options.packages.dispatch({
           type: 'guarded-mutation',
           ...(check ? { preflight: () => preflight(check, settle) } : {}),
+          ...(waits ? { waits } : {}),
+          staysOutOf: (root) =>
+            typeof intents !== 'function' && staysOutOfInstall(options.fs, intents, root),
           resolveTransitions: () => {
             const batch = typeof intents === 'function' ? intents() : intents;
             const scopes = batch.filter((i) => i.kind === 'replace-contents');
@@ -137,11 +148,12 @@ export function createPackageMutationExecutor(
           },
         });
       }, 'guarded package mutation did not settle'),
-    reset: (target, prepare) =>
+    reset: (target, prepare, waits) =>
       options.packages.dispatch({
         type: 'reset',
         target,
         prepare,
+        ...(waits ? { waits } : {}),
         resolveTransitions: () => transitions([{ kind: 'rm', path: target.root }]),
       }),
     packageJsonEdit: <T>(
@@ -393,6 +405,41 @@ function physicalIntent(fs: FsSync, intent: VfsMutationIntent): VfsMutationInten
   return sourcePath === null || targetPath === null ? null : { ...intent, sourcePath, targetPath };
 }
 
+/**
+ * Whether none of `intents` changes what an install in `root` writes. Links are not traced: a path
+ * with one on its way, on either side, does not stay out, nor does one that leads nowhere. Neither
+ * does what may write through links inside: a tree written onto a directory that is there; nor a
+ * move to or from another mount, whose other side may lead back here.
+ */
+export function staysOutOfInstall(
+  fs: FsSync,
+  intents: readonly VfsMutationIntent[],
+  root: string,
+): boolean {
+  const written = ['package.json', 'package-lock.json', 'node_modules'].map((name) =>
+    joinPath(root, name),
+  );
+  const isPlain = (path: string) => physicalPath(fs, path, true) === normalizePath(path);
+  return (
+    written.every(isPlain) &&
+    intents.every(
+      (intent) =>
+        // Its paths are known only when it runs.
+        intent.kind !== 'replace-contents' &&
+        !('crossMount' in intent) &&
+        mutationPaths(intent).every((path) => {
+          const own = normalizePath(path);
+          const fills = ['write', 'replace', 'copy'].includes(intent.kind);
+          return (
+            isPlain(path) &&
+            !(fills && lstatOrNull(fs, own)?.isDirectory) &&
+            !written.some((other) => containsPath(own, other) || containsPath(other, own))
+          );
+        }),
+    )
+  );
+}
+
 // A canonical path unchanged by the walk has no linked parent. mkdir and rm
 // may still name a final link. Only a creation can lack its last entry.
 function plainPath(fs: FsSync, op: VfsMutationIntent, actual?: VfsMutationIntent) {
@@ -554,7 +601,7 @@ export function hostCommitTouchesPath(request: HostCommitRequest, path: string):
 
 export interface PackageAwareHostCommitAuthority {
   validateHostCommit(request: HostCommitRequest): void;
-  applyHostCommit(request: HostCommitRequest): HostCommitAck;
+  applyHostCommit(request: HostCommitRequest): HostCommitAck | Promise<HostCommitAck>;
 }
 
 /** Synchronous preflight preserves exact CAS errors before stamp transition. */

@@ -97,6 +97,11 @@ still keeps the drain path (its print first).
 
 2026-12-12 (#763). A queued throw in a started Worker's message handler can escape the stdout and stderr seal through a browser error event. A committed explicit end now stops fatal dispatch too. COI rows `exit-output-seal-queued-*` queue throws and rejections before exit and in the listener. Natural and called-off exits retain their own dispatch.
 
+2026-12-25 (#1485): the fatal path, COI Workbench `node main.js`, with and without #1400 (ADR-0664) alike:
+`setTimeout(() => { process.nextTick(tick); Promise.resolve().then(job); throw new Error('E'); }, 5)` with no
+`'uncaughtException'` listener → rifty runs `tick` and `job` after `'exit'`, Node v24.16.0 neither. From an `EventTarget`
+listener (a `MessagePort`'s too) Node runs the tick before `'exit'`, the job never.
+
 ## Challenge
 
 challenge: 2026-11-22 — finding capture; no premise critic (README §Challenge)

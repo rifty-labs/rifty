@@ -102,6 +102,7 @@ const SPEC = {
   },
   '@riftydev/net': {
     dir: 'packages/net',
+    noticesLink: true, // bundles third-party code (Node's lib/_http_*.js): dist/THIRD_PARTY_NOTICES.md
     dropExports: ['./sql.wasm'], // static asset, excluded from tsup entries
     assetExports: { './sql.wasm': './vendor/sql-wasm.wasm' },
     extraFiles: ['vendor'],
@@ -126,12 +127,17 @@ const SPEC = {
       './node-crypto.wasm',
       './zlib.wasm',
       './node-glob.js',
+      './vm-engine.js',
     ],
     // Beside the module that asks for it, in src and in dist (ADR-0640).
     assetExports: {
       './amaro.wasm': {
         dev: './src/typescript/generated/amaro.wasm',
         published: './dist/amaro.wasm',
+      },
+      './vm-engine.js': {
+        dev: './src/builtins/vm/generated/vm-engine.js',
+        published: './dist/vm-engine.js',
       },
       './node-crypto.wasm': {
         dev: './src/node-crypto/generated/node-crypto.wasm',
@@ -201,6 +207,7 @@ const SPEC = {
   },
   '@riftydev/npm-client': {
     dir: 'packages/npm-client',
+    noticesLink: true, // bundles third-party code (npm's Arborist): dist/THIRD_PARTY_NOTICES.md
     sideEffects: false,
     // `./installed`: snapshot apply and a saved open without the installer.
     addExports: { './internal': './src/internal/index.ts', './installed': './src/installed.ts' },

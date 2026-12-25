@@ -24,7 +24,7 @@ import {
 } from './helpers/playground.ts';
 import { seedRegistryScenario } from './helpers/registry-lock.ts';
 
-/** `node` runs TypeScript as Node 24 does (ADR-0643), from the terminal, beside real Node. */
+/** `node` runs TypeScript as Node 24 does (ADR-0680), from the terminal, beside real Node. */
 
 const path = (relative: string) => fileURLToPath(new URL(relative, import.meta.url));
 const LOCK = path('../registry-locks/e2e-typescript-hooks');

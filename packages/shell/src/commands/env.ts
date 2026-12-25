@@ -25,8 +25,8 @@ export interface EnvPrograms {
   readonly shell: (name: string) => ShellCommand | undefined;
   readonly fileSystem: () => FsSync;
   readonly execBin?: FileExecutor;
-  /** Starts this machine's `sh` on a file (`$0`, args). */
-  readonly execSh?: FileExecutor;
+  /** Runs this machine's `sh` on a file (`$0`, args). */
+  readonly execSh: FileExecutor;
   readonly assertCommand?: (name: string, args: readonly string[]) => void;
 }
 
@@ -50,15 +50,17 @@ export function findProgram(
     (path: string, spelled: string): ShellCommand =>
     async (args, ctx) => {
       if (programs.execBin) {
-        const node = programs.host('node') ?? programs.shell('node');
+        const own = {
+          node: programs.host('node') ?? programs.shell('node'),
+          sh: programs.shell('sh')!,
+        };
         const { execBin, execSh } = programs;
         const at = { path, spelled };
-        return runFile(fs, execBin, execSh, node, name, at, args, ctx, !programs.shell('npx'));
+        return runFile(fs, execBin, execSh, own, name, at, args, ctx, !programs.shell('npx'));
       }
       ctx.stderr.write(`${who}: '${name}': no Node executor configured\n`);
       return 126;
     };
-  // `sh` is this machine's sh where the shell has one (`execSh`).
   const program = (own: string): ShellCommand | undefined =>
     programs.host(own) ??
     (SHELL_RUN_PROGRAM_NAMES.has(own) || own === 'sh' ? programs.shell(own) : undefined);

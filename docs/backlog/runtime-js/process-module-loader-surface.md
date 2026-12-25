@@ -16,7 +16,7 @@ Self-contained process/module/loader methods absent. Each = pure-JS over existin
 | feature (+since) | real path | anchor |
 |---|---|---|
 | Warning-file redirection | formatted warnings append to the configured file | process-warnings.ts |
-| `module.SourceMap` + `findSourceMap(p)` v13.7 | surface class (`.payload`/`.findEntry`/`.findOrigin`) over a decoder of its own (none since ADR-0643) | — |
+| `module.SourceMap` + `findSourceMap(p)` v13.7 | surface class (`.payload`/`.findEntry`/`.findOrigin`) over a decoder of its own (none since ADR-0680) | — |
 | `process.setSourceMapsEnabled`/`sourceMapsEnabled`/`getSourceMapsSupport()` v16.6/v23 | module bool the default stack hook reads | internal/error-stack-hook.ts |
 | `data:` URL ESM import v12.10 | parse mediatype, `;base64`→atob else %-decode+TextDecoder, route executeEsm; no network | resolver.ts:129 |
 
@@ -61,6 +61,9 @@ console.log(await runCase('sqlite-bare',{kind:'sqlite',setup:{files:{'node_modul
 process.exit(0);
 JS
 ```
+2026-12-25 — source maps (branch `t3/source-maps`), to measure before it lands: the start of
+`next dev --webpack` with maps on against off; Next turns them on itself, and each `.map` is a synchronous read.
+
 2026-12-19 (PR #936 review, Node v24.16.0: `isBuiltin('sqlite')` false, `builtinModules` has only
 `node:sqlite`): `sqliteAbsent` (ADR-0621, `packages/io/src/absent-builtins.ts`) mirrors the composed
 group's keys, so an entry listing it claims bare `sqlite` too; one fix covers both.

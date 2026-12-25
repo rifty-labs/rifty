@@ -5,15 +5,14 @@ title: With about 70 `worker_threads` Workers alive, one dies without a message
 created: 2026-12-23
 why: A program that keeps many Workers (a wasm thread pool) loses one to an error with no text, and the run with it; in Node it finishes
 user_story: As a dev running pnpm 12 (`@pnpm/wasm`) in rifty, I want `add express` to finish, but today a Worker dies while packages download and the command hangs
-blocked_by: [runtime-js/fs-fd-keeps-the-opened-file]
-sources: [docs/backlog/net/server-ref-unref.md]
+sources: ["pnpm 12 survey stop 2 (`server.unref()`, closed by PR #1027)"]
 code: [packages/kernel/src/spawn-worker.ts, packages/runtime-js/src/builtins/worker_threads-kernel.ts]
 ---
 
 ## Context
 
 Chromium Workbench, 2026-12-23, `@pnpm/wasm` 12.30.1 `add express`, on `main` 07a9ef608 with `fs.link` `EPERM`, #1027 and #1046
-merged; the probe dropped the `user-agent` header (#1029) and reopened a file after `rename` (`fs-fd-keeps-the-opened-file`).
+merged; the probe dropped the `user-agent` header (#1029) and reopened a file after `rename`.
 
 ```
 [30016] fs {"openSync":487,…,"writeSync":337,"renameSync":41,…}

@@ -30,6 +30,8 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0576 | FsSync positional read and write by range |
 | 0596 | Symbolic links and permission bits in the VFS |
 | 0628 | Owner-published shared-memory metadata mirror answers guest metadata reads |
+| 0643 | Space OPFS replica batch admissions 100 ms apart |
+| 0645 | An open file in FsSync is the file, not its path |
 
 ### kernel
 
@@ -53,6 +55,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0634 | A pid names a live process of the project, and is not used again in a stored one |
 | 0647 | A worker_threads Worker is created and served by the realm that serves its creator's ring |
 | 0666 | A spawn child's Worker is created, served and ended by the realm that answers its parent's requests |
+| 0673 | A no-COI child's Worker is created, served and ended by the owner |
 
 ### runtime-js
 
@@ -144,8 +147,13 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0639 | process.memoryUsage() reads measured memory: the tab or the isolate |
 | 0640 | Files a program's first use reads: one reader, one place, one override |
 | 0641 | A guest realm has rifty's own Function |
-| 0643 | TypeScript runs as Node 24 runs it: types stripped by amaro |
+| 0652 | module.registerHooks runs Node's loading steps beside the loader's own |
+| 0653 | receiveMessageOnPort reads a byte log beside a port moved at construction |
+| 0654 | node:vm's rewrite engine is V8 with scope over the context object |
 | 0661 | One copy of Node's internal errors, validators and assert per realm |
+| 0664 | Browser hosts run process.nextTick in Node's order: a turn around every loop entry, a postTask hop past the microtasks |
+| 0674 | node:vm runs on the page's own engine by default |
+| 0680 | TypeScript runs as Node 24 runs it: types stripped by amaro |
 
 ### runtime-wasi
 
@@ -177,6 +185,10 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0354 | Preview WebSocket browser Origin propagation |
 | 0600 | http.Agent and https.Agent run as in Node; the transport takes the connection Node would make |
 | 0615 | Build sql.js with public SQLite VFS exports |
+| 0637 | A served reply is the bytes Node's ServerResponse writes, parsed on the connection |
+| 0644 | An exchange is one connection of an ordinary http.Server |
+| 0660 | A path socket is a link in the project file system and a channel per connection |
+| 0671 | The processes of a project share a table of ports |
 
 ### service-worker
 
@@ -239,6 +251,8 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0534 | napi-rs packages launch with NAPI_RS_FORCE_WASI=1 |
 | 0543 | Resolve COI esbuild ranges to unmodified upstream Node twins |
 | 0633 | npm ranges are node-semver's and a shared command follows npm's reify |
+| 0649 | Install scripts run inside the install, as npm runs them |
+| 0665 | npm's own Arborist decides the tree and writes the lock |
 
 ### playground
 
@@ -390,6 +404,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0431 | Present owned commands through the existing input lifetime |
 | 0619 | Owner line discipline makes terminal stdin a Node TTY |
 | 0624 | Terminal session environment: TERM, COLORTERM, LANG |
+| 0651 | A terminal's signals go to the programs in its foreground, which decide how the line ends |
 
 ### distribution
 
@@ -491,6 +506,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0622 | The no-COI owner's entry holds its composition |
 | 0625 | Isolate guest crypto.subtle runs over Node WebCrypto through per-call opaque host key handles |
 | 0626 | Capture sandbox end state through load-time primordials over private closure state |
+| 0650 | Rifty npm first, the original npm answers the rest |
 
 ## Superseded (removed)
 
@@ -544,10 +560,10 @@ ADRs below were removed; load-bearing context grafted into the successor. See gi
 | 0522 | 0535 | persisted-effect record observation retired; judges are ordinary tests against a stated API |
 | 0523 | 0535 | independent reservation display observation retired with the booking case |
 | 0524 | 0535 | reservation field projection retired with the booking case |
-| 0052 | 0643 | the loader takes no transform option; types are stripped as Node does |
-| 0053 | 0643 | `.ts` is loaded by its name with Node's formats; no probing of `.ts`/`.tsx`, as in Node |
-| 0132 | 0643 | no `ts-esm` parity kind: rifty and Node run the same `.ts` |
-| 0136 | 0643 | stripping keeps positions: no source map, no remap of stacks |
+| 0052 | 0680 | the loader takes no transform option; types are stripped as Node does |
+| 0053 | 0680 | `.ts` is loaded by its name with Node's formats; no probing of `.ts`/`.tsx`, as in Node |
+| 0132 | 0680 | no `ts-esm` parity kind: rifty and Node run the same `.ts` |
+| 0136 | 0680 | stripping keeps positions: no source map, no remap of stacks |
 | 0444 | 0641 | static and run-time checks of global-write keys: the global `Function` is rifty's, a write to it is the guest's |
 | 0525 | 0535 | record observation settlement retired with the engine |
 
@@ -559,6 +575,7 @@ superseded.
 
 | ADR | corrected by | note |
 |---|---|---|
+| 0652 §5 (TypeScript text from a hook is a named gap) | 0680 / note 2026-12-25 (§Corrections) | the loader strips it, as Node does |
 | 0345 «Node v24.0.0 values»; §Consequences «honesty question remains» | note 2026-12-23 (§Corrections) | the claimed release is v24.16.0, the parity oracle; the question is closed |
 | 0164 «impersonation tracks the target (`24.0.0`)», honesty question pending | 0345 / note 2026-12-23 (§Corrections) | the oracle's exact release, v24.16.0 |
 | 0571 P2 (trailer version projected) | 0345 / note 2026-12-23 (§Corrections) | the trailer is compared as Node printed it |
@@ -600,6 +617,7 @@ superseded.
 | 0153 §3 «`COPYFILE_FICLONE_FORCE` → `NotImplementedError`» | note 2026-12-09 (§Corrections) | `ENOTSUP`, destination removed, as Node on ext4 |
 | 0576 §2 «Open» (pieces, staging) and the FsSync method set | note 2026-12-09 (§Corrections) | delivered: pieces with a prefix visible mid-write; `syncFile` added; OPFS persist residual |
 | 0576 §2 (fs.ts's side) and Consequences «rename-over … sees the new file», for `cp` | notes 2026-12-05 (§Corrections) | zero-length and append-fd writes as Linux; `cp` over an open file leaves the realm's fd `ENOENT`, never the new file (PR #520) |
+| 0576 §Consequences «Unlink, rename-away or rename-over while open stays ⚠️» | 0645 / note 2026-12-23 (§Corrections) | an fd is the file it opened, on every host; a `cp` over it still loses it |
 | 0532 §1 «`report.json.gz` (producer report, immutable)» | 0583 / note 2026-12-03 | immutable bar redaction of internal names and developer-machine listings; previous hash kept in ADR-0583 |
 | 0424 §1 «Export only `src/index.ts`» | note 2026-12-03 | plus `@riftydev/agent/project-tools` (patch/glob/grep, no Pi, no session; issue #521; ADR-0582) |
 | 0580 Consequences «An unhandled `'error'` … 8 MiB or more ends an isolate run by memory» and its Declared row | note 2026-12-01 | closed by PR #515: inspect lists no string keys of a typed array past 2^16 elements; own extra keys there not printed (declared, `runtime-js/inspect-long-typed-array-extra-keys`) |
@@ -680,6 +698,8 @@ superseded.
 | 0276 exact-preplan-or-loud-throw Git clause | 0276 note 2026-07-15 | opaque lower-level worktree plans may use a repo replacement candidate; applied owner endpoints remain the only reset evidence |
 | 0276 Git replacement scope | 0276 note 2026-12-17 | Workbench admits one resolved batch inside the mount before claims and writes |
 | 0010 every-method-throws / terminal-state clause | 0181 | client `request`/`get` route over host `fetch()`; `createServer`/`Agent`/TLS options still loud-throw |
+| 0142 rewrite implementation and its eval / host-global leaks; 0383 D2 degraded-row text | 0654 | V8 with scope over the context object; engine selection unchanged |
+| 0142 D1 default engine; 0383 D1 one-tier exception; 0654 name `rewrite` and point 6 (stderr line) | 0674 | `host` is the default in every tier, silent; quickjs selected |
 | 0142 D1 no-COI toolchain default | 0383 | Tier defaults to rewrite with explicit quickjs opt-in; generic default and engine limits unchanged |
 | 0380 D1 discovery removal | 0382 | Missed example consumer retained; explicit compiler preload prepares synchronous discovery |
 | 0170 synchronous discovery prerequisite | 0382 | preloadTsconfigPaths before opt-in construction; explicit maps/default paths remain immediate |

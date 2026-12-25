@@ -56,11 +56,10 @@ export {
 } from './node-cli-invocation.ts';
 export { installRuntimeJsFsHandlers } from './ipc/fs-handlers.ts';
 export {
-  type ReadFileHeadSource,
   SyncRpcFsSync,
   installRemoteSyncFs,
-  readFileHeadReplyOf,
 } from './ipc/sync-rpc-fs.ts';
+export { type ReadFileHeadSource, readFileHeadReplyOf } from './ipc/fs-rpc-protocol.ts';
 export type { SyncBinaryCall, SyncCall } from './ipc/sync-rpc-fs.ts';
 export {} from './internal/worker-globals.ts';
 export {

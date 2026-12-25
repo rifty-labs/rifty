@@ -1,0 +1,3 @@
+- `fs` shows a path socket as Node does: `isSocket()`, mode, `ENXIO` on open, `EINVAL` on `readlink`.
+- `process.exit()` closes the program's path sockets: their peers hear it at once.
+- A child process without cross-origin isolation runs while its path socket is open; it ended at once.

@@ -17,6 +17,7 @@ import {
   retireEventEmitterListeners,
 } from '@riftydev/io';
 import { asyncContext, runInFrame } from '@riftydev/io/internal';
+import { assertGuestAlive } from '@riftydev/kernel/internal';
 import { dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import {
   assertCloneable,
@@ -121,6 +122,7 @@ export class Worker extends EventEmitter {
 
   constructor(script: WorkerScript, opts: WorkerOptions = {}) {
     super();
+    assertGuestAlive();
     this.ownerProcess = (globalThis as { process?: unknown }).process;
     this.ownerBootstrap = readActiveNodeProcessBootstrap();
     const entry = parseWorkerEntry(script, getProcessCwd(), opts.eval);
@@ -154,7 +156,11 @@ export class Worker extends EventEmitter {
     try {
       // Node's workerData getter observes installed stdio and an allocated thread id.
       this.workerData = opts.workerData;
-      this.kernelThread?.takeWorkerData(this.workerData, opts.transferList);
+      this.kernelThread?.takeWorkerData(
+        this.workerData,
+        opts.transferList,
+        entry.kind === 'eval' ? entry.source : undefined,
+      );
     } catch (error) {
       this.kernelThread?.stdio.stdout.unpipe();
       this.kernelThread?.stdio.stderr.unpipe();
@@ -318,6 +324,7 @@ export class Worker extends EventEmitter {
    * exiting (#754). No running thread: 'exit' now. Names this adds are symbol-keyed, as Node's.
    */
   terminate(callback?: unknown): Promise<number | undefined> {
+    assertGuestAlive();
     this.ref();
     if (typeof callback === 'function') {
       const process = publicNodeProcess() as { emitWarning(...args: string[]): void };
@@ -571,6 +578,7 @@ function readProcessWorkerContext(): WorkerThreadContext | null {
     return null;
   }
   const launch = bootstrap.launch;
+  if (launch.ports !== undefined) kernelWorkers().adoptThreadPorts(launch.ports);
   const context: WorkerThreadContext = {
     parentPort: kernelWorkers().threadPort(proc, (port, msg) =>
       withSameRealmWorkerContextSync(context, () => deliverToPort(port, msg)),
@@ -592,6 +600,8 @@ export function createWorkerThreadsModule(ctor = Worker): Record<string, unknown
     markAsUntransferable,
     isMarkedAsUntransferable,
     markAsUncloneable,
+    receiveMessageOnPort: (port: unknown) =>
+      kernelWorkers().receiveMessageOnPort(port, activeWorkerContext()?.parentPort),
   };
 
   Object.defineProperties(worker_threads, {

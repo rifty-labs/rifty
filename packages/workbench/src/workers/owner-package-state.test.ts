@@ -312,7 +312,13 @@ it('admits a known nested root with no bindings when its node_modules lacks an i
   nested.commit();
 });
 
-it.each(['npm install', 'npm --silent install', 'npm install --quiet'])(
+it.each([
+  'npm install',
+  'npm --silent install',
+  'npm install --quiet',
+  // As the owner gets one a program started.
+  `npm --prefix ${ROOT} install`,
+])(
   '%s: classifies first dependency arrival separately from user package manifest/lock edits',
   async (line) => {
     const { authority, amendGeneratedBaseline, recordMutation, shell } =
@@ -722,6 +728,68 @@ it('uses exact session project identity while a full install enters during promo
   expect(secondSawInstalledTree).toBe(true);
   expect(secondSawExactManifest).toBe(true);
 });
+
+it.each(['a failed install', 'an edit of package.json'])(
+  'npm install after %s and a reload leaves an unchanged package as it stands',
+  async (cause) => {
+    const packageJson = JSON.stringify({
+      ...{ name: 'app', version: '1.0.0', dependencies: { kleur: '4.1.5' } },
+    });
+    const pair = createMemoryFs();
+    const { authority, installStampClaims } = createOwnerVfsAuthorityComposition(pair.fsSync, {
+      ownerEpoch: 'owner-package-kept-tree-test',
+      initialRoots: ['/'],
+    });
+    setSyncMirror(authority, { async: pair.vfs });
+    authority.mkdirSync(ROOT, { recursive: true });
+    const write = (path: string, text: string) =>
+      authority.writeFileSync(`${ROOT}/${path}`, new TextEncoder().encode(text));
+    write('package.json', packageJson);
+    const none = () => Promise.reject(new Error('no scripts here'));
+    const session = () => {
+      const state = createOwnerPackageState({
+        initial: {
+          cfg: { ...config, installDeps: { kleur: '4.1.5' }, packageJson },
+          ...{ templateId: 'vite', slug: 'scratch', fromScratch: true },
+        },
+        primeInitialPrefetch: false,
+        vfs: new SyncMirrorVfs(),
+        fsSync: authority,
+        installStampClaims,
+        flush: async () => ({ failures: [], total: 0 }),
+        nodeWorkerRuntimeEnv: {},
+        log: () => {},
+        registry: vendoredRegistry(),
+        resolverUrl: () => undefined,
+        resolverBundleBaseUrl: () => undefined,
+        resolverPin: () => undefined,
+      });
+      const shell = new Shell({ cwd: ROOT });
+      shell.registerCommand(
+        'npm',
+        state.createNpmCommand(async () => 0, {
+          // Its packages have none: with a host npm's record of the tree is kept, as in a terminal.
+          packageScripts: { run: none, rename: none, remove: none, toGuestPath: (path) => path },
+        }),
+      );
+      return { state, npm: async (line: string) => (await shell.run(`npm ${line}`)).exitCode };
+    };
+    const first = session();
+    expect(await first.npm('install')).toBe(0);
+    write('node_modules/kleur/note.txt', 'mine');
+    if (cause === 'a failed install') expect(await first.npm('install ms@99.0.0')).not.toBe(0);
+    else
+      await first.state.mutations.guardedMutation(
+        [{ kind: 'write', path: `${ROOT}/package.json` }],
+        async () => write('package.json', packageJson.replace('kleur":', 'ms":"2.0.0","kleur":')),
+      );
+    await first.state.quiesce();
+
+    expect(await session().npm('install')).toBe(0);
+    expect(authority.existsSync(`${ROOT}/node_modules/kleur/note.txt`)).toBe(true);
+    expect(authority.existsSync(`${ROOT}/node_modules/ms`)).toBe(cause !== 'a failed install');
+  },
+);
 
 it('activates and ensures independent real project configs without an initial placeholder', async () => {
   const pair = createMemoryFs();
