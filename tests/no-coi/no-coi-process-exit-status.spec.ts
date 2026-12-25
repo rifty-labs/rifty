@@ -599,6 +599,44 @@ test('project command replaces the realm when an exited process leaves a listeni
   });
 });
 
+test('a connection open at exit() holds neither its command nor the next one', async ({ page }) => {
+  await page.goto('/no-coi-harness.html');
+  const observed = await page.evaluate(
+    async ({ root }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        skipServiceWorker: true,
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      });
+      try {
+        await sandbox.fs.writeFile(
+          '/exit-status/connection-exit.cjs',
+          `const req = require('node:http').request({ port: 5198, headers: {
+             connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-key': 'AQIDBAUGBwgJCgsMDQ4PEA==' } });
+           req.on('error', error => console.log(error.code));
+           req.end();
+           setTimeout(() => process.exit(3), 50);`,
+        );
+        await sandbox.fs.writeFile('/exit-status/next.cjs', "console.log('next');");
+        const project = sandbox.project({ root: '/exit-status' });
+        const exited = await project.run('node connection-exit.cjs').completion;
+        const next = await project.run('node next.cjs').completion;
+        return [exited, next].map(({ status, exitCode, stdout }) => ({ status, exitCode, stdout }));
+      } finally {
+        sandbox.dispose();
+      }
+    },
+    { root },
+  );
+  expect(observed).toEqual([
+    { status: 'exited', exitCode: 3, stdout: '' },
+    { status: 'exited', exitCode: 0, stdout: 'next\n' },
+  ]);
+});
+
 // distribution/no-coi-command-unhandled-rejection-exit: a no-listener callback
 // throw crashes the worker. A handled throw must drain and retain it.
 test('zlib callback throws with and without an uncaughtException listener', async ({ page }) => {

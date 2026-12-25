@@ -15,7 +15,7 @@ import {
   openHostBroadcastChannel,
   rootStreamTick,
 } from '@riftydev/io';
-import { REALM, holdRealm, onRealmDeath } from '../cross-realm/realm-life.ts';
+import { REALM, holdChannel, holdRealm, onRealmDeath } from '../cross-realm/realm-life.ts';
 import {
   Server as NetServer,
   type ServerOptions,
@@ -340,6 +340,7 @@ interface Upgraded {
 function serveUpgrades(server: HttpServer, port: number): () => void {
   if (typeof BroadcastChannel === 'undefined') return () => {};
   const channel = openHostBroadcastChannel(portChannelNameForPort(port));
+  const release = holdChannel(channel.name);
   // Until the peer is gone.
   const sockets = new Map<string, Upgraded>();
   let stopped = false;
@@ -459,6 +460,7 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
 
   return () => {
     stopped = true;
+    release();
     closeIfDrained();
   };
 }

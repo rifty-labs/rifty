@@ -128,10 +128,10 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
     throw socketRefusal('upgrade', 'a direct local connection carries plain HTTP only');
   }
   if (isWebSocketUpgradeHeaders(headers)) {
+    out.signal.throwIfAborted();
     const opts = {
       url: out.url,
       headers,
-      signal: out.signal,
       onUpgrade: handoffUpgrade.bind(null, req),
       onFailure: (err: Error) => req.socket?.destroy(err),
     };
@@ -144,6 +144,11 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
             ...route,
             probeTimeoutMs: CROSS_REALM_PROBE_MS,
           });
+    // The request's socket was destroyed.
+    out.signal.addEventListener('abort', () => {
+      opened.socket.destroy();
+      opened.cleanup();
+    });
     return { upgrade: opened };
   }
   if (out.body !== null && (out.method === 'GET' || out.method === 'HEAD')) {

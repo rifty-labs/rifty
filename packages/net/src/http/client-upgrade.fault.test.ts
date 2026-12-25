@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { portsHoldLoop } from '../registry.ts';
 import http from './index.ts';
 
-type Mode = 'accept' | 'busy' | 'compute' | 'exit' | 'plain' | 'silent';
+type Mode = 'accept' | 'busy' | 'compute' | 'exit' | 'plain' | 'raw' | 'silent' | 'unnamed';
 interface Upgraded {
   on(event: string, listener: () => void): this;
   ref(): this;
@@ -88,6 +88,12 @@ describe('a WebSocket client of a server in another process', () => {
     expect(portsHoldLoop()).toBe(false);
   });
 
+  it('is refused where a server speaks no HTTP', async () => {
+    const { port } = await serve('raw');
+    expect(await dial(port).outcome).toMatchObject({ code: 'ECONNREFUSED' });
+    expect(portsHoldLoop()).toBe(false);
+  });
+
   it('is refused where nobody listens', async () => {
     expect(await dial(4390).outcome).toMatchObject({ code: 'ECONNREFUSED', port: 4390 });
     expect(portsHoldLoop()).toBe(false);
@@ -98,6 +104,15 @@ describe('a WebSocket client of a server in another process', () => {
     const { request, outcome } = dial(port, { timeout: 200 });
     request.on('timeout', () => request.destroy(new Error('timed out')));
     expect(await outcome).toMatchObject({ message: 'timed out' });
+    await released();
+  });
+
+  it('gets no answer before the lock that tells of its server’s death is held', async () => {
+    const { worker, port } = await serve('unnamed');
+    const { outcome } = dial(port);
+    const first = await Promise.race([once(worker, 'message'), outcome]);
+    expect(first).toEqual(['free']);
+    ((await outcome) as Upgraded).destroy();
     await released();
   });
 

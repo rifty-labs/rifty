@@ -145,7 +145,11 @@ const hear = (port, heard) => {
   req.end();
 };
 if (role === 'client') hear(port, text => console.log('client heard', text));
-else if (role === 'server') serve(() => process.send('up', () => process.disconnect()));
+else if (role === 'server') serve(() => {
+  process.send('up', () => process.disconnect());
+  // Busy as its client comes.
+  setTimeout(() => { for (const end = Date.now() + 1500; Date.now() < end;); }, 600);
+});
 else {
   const server = serve(() => {
     fork(__filename, ['client', 4512]).on('exit', code => {
@@ -155,7 +159,7 @@ else {
       child.on('message', () => setTimeout(() => hear(4513, text => {
         console.log('heard', text);
         child.on('exit', (code, signal) => console.log('server exit', code, signal)).kill();
-      }), 700));
+      }), 900));
     });
   });
 }

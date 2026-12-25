@@ -8,8 +8,8 @@ import {
   openHostBroadcastChannel,
   unpooledFromString,
 } from '@riftydev/io';
-import { REALM, holdRealm, onRealmDeath, portHeld } from '../cross-realm/realm-life.ts';
-import { getHandler, holdLoop } from '../registry.ts';
+import { REALM, channelHeld, holdRealm, onRealmDeath } from '../cross-realm/realm-life.ts';
+import { holdLoop } from '../registry.ts';
 import { channelNameFor, portChannelNameFor } from '../ws/channel.ts';
 import type { WsMessage } from '../ws/in-process.ts';
 import { connResetException } from './client-connection.ts';
@@ -52,19 +52,12 @@ interface UpgradeOptions {
   readonly headers: Record<string, string>;
   readonly onUpgrade: (response: object, socket: WebSocketClientSocket, head: Uint8Array) => void;
   readonly onFailure: (error: Error) => void;
-  /** Aborted when the request's socket is destroyed. */
-  readonly signal: AbortSignal;
 }
 
-/** Holds its process, as a socket's handle does, until `unref()`, EOF or its end. */
+/** Holds its process, as a socket's handle does, until `unref()` or its end. */
 class HeldClientSocket extends WebSocketClientSocket {
   #over = false;
   #release: (() => void) | undefined = holdLoop();
-
-  constructor(options: ConstructorParameters<typeof WebSocketClientSocket>[0]) {
-    super(options);
-    this.once('end', () => this.#end());
-  }
 
   override ref(): this {
     if (!this.#over) this.#release ??= holdLoop();
@@ -78,14 +71,9 @@ class HeldClientSocket extends WebSocketClientSocket {
   }
 
   override _destroy(err: Error | null, cb: (err: Error | null) => void): void {
-    this.#end();
-    super._destroy(err, cb);
-  }
-
-  #end(): void {
+    this.unref();
     this.#over = true;
-    this.#release?.();
-    this.#release = undefined;
+    super._destroy(err, cb);
   }
 }
 
@@ -116,10 +104,10 @@ export function openWebSocketClientUpgrade(
   let opened = false;
   let closed = false;
   let timer: ReturnType<typeof setTimeout>;
-  // As in `dispatchCrossRealmLoopback`: the port's holder tells who is there, not the clock.
+  // As in `dispatchCrossRealmLoopback`: the lock tells whether a server is there, not the clock.
   const ask = (): void => {
     timer = setTimeout(async () => {
-      const held = getHandler(opts.port) !== null || (await portHeld(opts.port));
+      const held = await channelHeld(portChannelNameFor(wsUrl));
       if (accepted || closed) return;
       if (held) {
         post({ type: 'probe', cid });
@@ -220,14 +208,6 @@ export function openWebSocketClientUpgrade(
   };
 
   for (const channel of channels) channel.addEventListener('message', onMessage);
-  opts.signal.addEventListener(
-    'abort',
-    () => {
-      socket.destroy();
-      cleanup();
-    },
-    { signal: over.signal },
-  );
   ask();
   void holdRealm().then(() =>
     post({
@@ -312,10 +292,6 @@ export function openNativeWebSocketClientUpgrade(opts: UpgradeOptions): {
   };
 
   const onOpen = (): void => {
-    if (opts.signal.aborted) {
-      cleanup();
-      return;
-    }
     opened = true;
     const responseHeaders: Record<string, string> = {
       connection: 'Upgrade',
@@ -335,7 +311,6 @@ export function openNativeWebSocketClientUpgrade(opts: UpgradeOptions): {
   };
 
   const onMessage = (event: MessageEvent): void => {
-    if (opts.signal.aborted) return;
     void normaliseNativeWebSocketMessage(event.data).then(
       (data) => WebSocketClientSocket.receive(socket, data),
       (err) => socket.destroy(err as Error),

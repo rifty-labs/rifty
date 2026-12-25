@@ -2,11 +2,12 @@
 import { createHash } from 'node:crypto';
 import { parentPort, workerData } from 'node:worker_threads';
 import { serveCrossRealmPreview } from '../cross-realm/preview-port.ts';
+import { REALM, REALM_LOCK_PREFIX } from '../cross-realm/realm-life.ts';
+import { createServer as createNetServer } from '../net.ts';
 import { dispatchToPort } from '../registry.ts';
 import { createServer } from './server.ts';
 
 const block = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-const server = createServer((_req, res) => res.end('page'));
 const accept = (req, socket) => {
   const key = `${req.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`;
   socket.on('error', () => {}).resume();
@@ -15,6 +16,15 @@ const accept = (req, socket) => {
   );
 };
 const { mode } = workerData;
+if (mode === 'unnamed')
+  void navigator.locks.request(
+    REALM_LOCK_PREFIX + REALM,
+    () => new Promise((free) => setTimeout(() => free(parentPort.postMessage('free')), 700)),
+  );
+const server =
+  mode === 'raw'
+    ? createNetServer((socket) => socket.destroy())
+    : createServer((_req, res) => res.end('page'));
 if (mode !== 'plain')
   server.on('upgrade', (req, socket) => {
     if (mode === 'silent') return void parentPort.postMessage('asked');
