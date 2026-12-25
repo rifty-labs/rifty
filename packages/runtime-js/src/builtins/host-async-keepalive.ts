@@ -133,8 +133,7 @@ export function installBlobKeepalive(target: HostAsyncTarget): void {
 }
 
 /**
- * What a program dead of a signal had open closes: its ports are free. A request it had accepted hears
- * nothing and ends by the idle limit (Node: a reset). Returns the cancel.
+ * What a program dead of a signal had open closes: its ports are free. Returns the cancel.
  */
 function closeAtDeath(connection: { close(): void }): () => void {
   return atGuestDeath(() => connection.close());

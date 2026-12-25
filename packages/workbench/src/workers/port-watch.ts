@@ -10,8 +10,8 @@ import { atGuestDeath } from '@riftydev/kernel/internal';
 import { dispatchToPort, releasePort, serveCrossRealmPreview } from '@riftydev/net';
 
 /**
- * The program's `port` for the other realms, until the returned call. A program dead of a signal gives
- * it up, as Linux closes its socket, though its realm stays for its children: they are refused.
+ * The preview of the program's `port`, until the returned call. A program dead of a signal gives the
+ * port up, as Linux closes its socket, though its realm stays for its children: they are refused.
  */
 export function serveProgramPort(port: number, scope: string | undefined): () => void {
   const stop = serveCrossRealmPreview(

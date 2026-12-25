@@ -22,6 +22,7 @@
  * rewritten through the dev `/npm-registry` proxy (registry-fetch glue).
  */
 import { type Page, expect, test } from '@playwright/test';
+import { outsideOrigin } from '../outside-origin.ts';
 import {
   bootProjectFiles,
   expectTerminalContains,
@@ -40,7 +41,7 @@ async function seedFixtureProject(
   // `npm install` publishes — run one against the starter manifest first, then
   // seed the fixture project over it and drop the starter tree.
   await runTerminalLineSettled(page, 'npm install', 180_000);
-  const origin = new URL(page.url()).origin;
+  const origin = outsideOrigin(new URL(page.url()).origin);
   const seedUrl = `${origin}/__e2e-fixtures/npm-lock-replay/seed.mjs`;
   await runTerminalLineSettled(
     page,

@@ -1,7 +1,7 @@
 import { dispatchToPort, listPorts, onRegistryChange, serveCrossRealmPreview } from '@riftydev/net';
 import { watchServedPorts } from './port-watch.ts';
 
-/** Every port a program of this realm opens answers the project's other processes. Once a realm. */
+/** The preview of every port a program of the owner opens. Once a realm. */
 export function serveProgramPorts(): void {
   watchServedPorts({
     listPorts,

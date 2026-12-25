@@ -1,0 +1,2 @@
+- A request to a server in another process of the project streams both bodies with backpressure and carries every header; a killed server process is `ECONNRESET` (it hung). `process.exit()` ends its requests at once; what a program sent before it is read to its end. Every bound port answers sibling realms, a no-COI child's too. ADR-0676.
+- A request made right after `listen(port)`, before its callback, reaches the server, as in Node; it was refused.

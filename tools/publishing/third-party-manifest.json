@@ -52,11 +52,11 @@
       "changes": "@npmcli/arborist 9.9.4 bundled and minified by esbuild with reify, audit, git, glob, SPDX and script-running modules left out, fs, pacote and process given by the host, over Node v24.16.0's lib/path.js, tools/publishing/generate-npm-arborist.mjs (ADR-0665)"
     },
     "packages/runtime-js/src/builtins/fetch/generated": {
-      "files": ["classes.js", "undici.LICENSE"],
+      "files": ["algorithm.js", "classes.js", "undici.LICENSE"],
       "package": "undici",
       "version": "7.25.0",
       "resolveFrom": ".",
-      "changes": "Request/Response/Headers/FormData graph patched at exact anchors and minified by esbuild, tools/publishing/generate-fetch-classes.mjs",
+      "changes": "Request/Response/Headers/FormData graph and fetch algorithm patched at exact anchors and minified by esbuild, tools/publishing/generate-fetch-classes.mjs",
       "sourcesKey": "version"
     },
     "packages/runtime-js/src/builtins/url-legacy/generated": {
@@ -299,6 +299,7 @@
     "packages/io/src/generated/node-builtin-exports.ts",
     "packages/runtime-js/src/builtins/deep-equal/generated/node-comparisons.d.ts",
     "packages/runtime-js/src/builtins/deep-equal/generated/sources.json",
+    "packages/runtime-js/src/builtins/fetch/generated/algorithm.d.ts",
     "packages/runtime-js/src/builtins/fetch/generated/classes.d.ts",
     "packages/runtime-js/src/builtins/fetch/generated/sources.json",
     "packages/runtime-js/src/builtins/url-legacy/generated/legacy.d.ts",
