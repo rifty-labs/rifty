@@ -10,9 +10,9 @@ for (const hook of [false, true]) {
   const unhandled: unknown[] = [];
   const observe = (error: unknown) => unhandled.push(error);
   process.on('unhandledRejection', observe);
-  let releaseMetadata!: () => void;
-  const heldMetadata = new Promise<void>((resolve) => {
-    releaseMetadata = resolve;
+  let releaseTarball!: () => void;
+  const heldTarball = new Promise<void>((resolve) => {
+    releaseTarball = resolve;
   });
   let notifyRejection!: () => void;
   const rejectedTarball = new Promise<void>((resolve) => {
@@ -28,12 +28,12 @@ for (const hook of [false, true]) {
         throw fault;
       }
       const archive = entries.find((entry) => entry.manifest.dist.tarball === url);
+      if (archive?.manifest.name === 'chokidar') await heldTarball;
       if (archive) return new Response(archive.tarball as Uint8Array<ArrayBuffer>);
       const entry = entries.find(
         (entry) => url === `https://registry.fixture/${entry.manifest.name}`,
       );
       if (!entry) return new Response('optional dependency absent', { status: 404 });
-      if (entry.manifest.name === 'chokidar') await heldMetadata;
       return new Response(
         JSON.stringify({
           name: entry.manifest.name,
@@ -59,10 +59,10 @@ for (const hook of [false, true]) {
     (error: unknown) => ({ sameFailure: error === fault }),
   );
   await rejectedTarball;
-  // Allow the host's unhandled-rejection turn while descendant metadata is held.
+  // Allow the host's unhandled-rejection turn while a descendant's tarball is held.
   await setImmediate();
   await setImmediate();
-  releaseMetadata();
+  releaseTarball();
   const result = await outcome;
   await setImmediate();
   process.removeListener('unhandledRejection', observe);

@@ -82,7 +82,7 @@ async function makeCountingFetcher(
 ): Promise<{ fetch: Fetcher; calls: CallCounters }> {
   const calls: CallCounters = { packument: 0, tarball: 0 };
   const fetch: Fetcher = async (url: string): Promise<Response> => {
-    if (url.startsWith('tarball:')) {
+    if (url.startsWith('https://registry.fixture.test/-/')) {
       calls.tarball++;
       const data = tarballs[url];
       if (!data) return new Response('', { status: 404 });
@@ -192,22 +192,39 @@ function installedCount(summary: InstalledTreeSummary): number {
   return Object.keys(summary).length;
 }
 
+/**
+ * Told by the write itself, right after the first `package.json`: the installer gives the event loop
+ * turns, so a wait that holds the loop stops it, and one that looks once a turn may miss the tree.
+ */
 async function waitForRiftyPartialTree(
   vfs: MemoryVfs,
   root: string,
   packageJsonPaths: readonly string[],
+  installing: Promise<unknown>,
 ): Promise<InstalledTreeSummary> {
-  for (let attempt = 0; attempt < 100_000; attempt++) {
-    const summary = await readRiftyInstalledTree(vfs, root, packageJsonPaths);
-    const count = installedCount(summary);
-    if (count > 0 && count < packageJsonPaths.length) return summary;
-    if (count === packageJsonPaths.length) {
-      throw new Error('rifty completed the package tree before cancellation could interrupt it');
-    }
-    await Promise.resolve();
+  const manifests = new Set(packageJsonPaths.map((path) => `${root}/${path}`));
+  const write = vfs.writeFile;
+  const written = new Promise<void>((resolve) => {
+    vfs.writeFile = async (path, data) => {
+      await write.call(vfs, path, data);
+      if (manifests.has(path)) resolve();
+    };
+  });
+  try {
+    await Promise.race([written, installing]);
+  } finally {
+    vfs.writeFile = write;
   }
-  throw new Error('rifty did not expose a partial package tree');
+  const summary = await readRiftyInstalledTree(vfs, root, packageJsonPaths);
+  const count = installedCount(summary);
+  if (count === 0) throw new Error('rifty did not expose a partial package tree');
+  if (count === packageJsonPaths.length) {
+    throw new Error('rifty completed the package tree before cancellation could interrupt it');
+  }
+  return summary;
 }
+
+const FIXTURE_ORIGIN = 'https://registry.fixture.test';
 
 async function startFixtureRegistry() {
   const fixtureFetch = makeLocalFetcher().fetch;
@@ -218,15 +235,14 @@ async function startFixtureRegistry() {
     void (async () => {
       const path = decodeURIComponent(new URL(request.url ?? '/', 'http://fixture').pathname);
       const served = await fixtureFetch(
-        path.startsWith('/tarball:') ? path.slice(1) : `packument:${path}`,
+        path.startsWith('/-/') ? `${FIXTURE_ORIGIN}${path}` : `packument:${path}`,
       );
       response.statusCode = served.status;
       if (!served.ok) return response.end();
-      if (path.startsWith('/tarball:'))
-        return response.end(Buffer.from(await served.arrayBuffer()));
+      if (path.startsWith('/-/')) return response.end(Buffer.from(await served.arrayBuffer()));
       const packument = (await served.json()) as Packument;
       for (const manifest of Object.values(packument.versions)) {
-        manifest.dist.tarball = `${origin}/${manifest.dist.tarball}`;
+        manifest.dist.tarball = manifest.dist.tarball.replace(FIXTURE_ORIGIN, origin);
       }
       response.setHeader('content-type', 'application/json');
       response.end(JSON.stringify(packument));
@@ -288,10 +304,10 @@ describe('install — lockfile reuse (ADR-0023)', () => {
       'index.js': 'module.exports = 3;',
     });
     tarballs = {
-      'tarball:tiny-1.0.0.tgz': tinyV1,
-      'tarball:wrapper-2.0.0.tgz': wrapperV2,
-      'tarball:wrapper-3.0.0.tgz': wrapperV3,
-      'tarball:added-1.0.0.tgz': addedV1,
+      'https://registry.fixture.test/-/tiny-1.0.0.tgz': tinyV1,
+      'https://registry.fixture.test/-/wrapper-2.0.0.tgz': wrapperV2,
+      'https://registry.fixture.test/-/wrapper-3.0.0.tgz': wrapperV3,
+      'https://registry.fixture.test/-/added-1.0.0.tgz': addedV1,
     };
     packuments = {
       tiny: {
@@ -300,7 +316,7 @@ describe('install — lockfile reuse (ADR-0023)', () => {
           '1.0.0': {
             name: 'tiny',
             version: '1.0.0',
-            dist: { tarball: 'tarball:tiny-1.0.0.tgz' },
+            dist: { tarball: 'https://registry.fixture.test/-/tiny-1.0.0.tgz' },
           },
         },
       },
@@ -311,13 +327,13 @@ describe('install — lockfile reuse (ADR-0023)', () => {
             name: 'wrapper',
             version: '2.0.0',
             dependencies: { tiny: '^1.0.0' },
-            dist: { tarball: 'tarball:wrapper-2.0.0.tgz' },
+            dist: { tarball: 'https://registry.fixture.test/-/wrapper-2.0.0.tgz' },
           },
           '3.0.0': {
             name: 'wrapper',
             version: '3.0.0',
             dependencies: { tiny: '^1.0.0' },
-            dist: { tarball: 'tarball:wrapper-3.0.0.tgz' },
+            dist: { tarball: 'https://registry.fixture.test/-/wrapper-3.0.0.tgz' },
           },
         },
       },
@@ -327,7 +343,7 @@ describe('install — lockfile reuse (ADR-0023)', () => {
           '1.0.0': {
             name: 'added',
             version: '1.0.0',
-            dist: { tarball: 'tarball:added-1.0.0.tgz' },
+            dist: { tarball: 'https://registry.fixture.test/-/added-1.0.0.tgz' },
           },
         },
       },
@@ -567,7 +583,7 @@ describe('install — interrupted tree repair parity', () => {
         assertPortablePaths: () => markLinkReady(),
       });
       await linkReady;
-      await waitForRiftyPartialTree(vfs, root, packageJsonPaths);
+      await waitForRiftyPartialTree(vfs, root, packageJsonPaths, interruptedRifty);
       controller.abort(reason);
       await expect(interruptedRifty).rejects.toBe(reason);
       const riftyPartial = await readRiftyInstalledTree(vfs, root, packageJsonPaths);

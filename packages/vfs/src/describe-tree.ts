@@ -24,6 +24,7 @@ import {
   isFileNode,
   isLinkNode,
   ownData,
+  place,
   readFileNodeBytes,
   readFileNodeBytesForExport,
 } from './vfs-nodes.ts';
@@ -336,17 +337,11 @@ export function materializeLayeredDir(dir: DirNode, state: LayeredTreeState): vo
   if (!VFS_P.weakSetDelete(state.lazy, dir)) return;
   const low = VFS_P.weakMapGet(state.origin, dir) as string;
   const kids = state.lower.children(low);
-  const children = readDirChildren(dir);
   for (let i = 0; i < kids.length; i++) {
     const name = kids[i] as string;
     const path = join(low, name);
-    VFS_P.mapSet(
-      children,
-      name,
-      makeTemplateNode(path, state.lower.get(path) as LayeredTemplateEntry, state),
-    );
+    place(dir, name, makeTemplateNode(path, state.lower.get(path) as LayeredTemplateEntry, state));
   }
-  dir.sortedDirents = null;
 }
 
 function untouchedFile(n: Node, state: LayeredTreeState): string | undefined {

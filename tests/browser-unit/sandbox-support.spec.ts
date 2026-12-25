@@ -33,7 +33,7 @@ interface Report {
 interface Options {
   probeBaseUrl: string;
   persistence?: 'required' | 'preferred' | 'ephemeral';
-  nonCoiVmEngine?: 'rewrite' | 'quickjs';
+  nonCoiVmEngine?: 'host' | 'quickjs';
   wasm?: boolean;
   timeoutMs?: number;
 }
@@ -458,10 +458,10 @@ test('WASM requiredness follows VM/workload selection independently of JS eval',
   page,
 }) => {
   const probeBaseUrl = await open(page);
-  const rewrite = await check(page, { probeBaseUrl, nonCoiVmEngine: 'rewrite' });
+  const host = await check(page, { probeBaseUrl, nonCoiVmEngine: 'host' });
   const quickjs = await check(page, { probeBaseUrl, nonCoiVmEngine: 'quickjs' });
   const wasm = await check(page, { probeBaseUrl, wasm: true });
-  expect(rewrite.modes.nonCoi.required).not.toContain('wasm');
+  expect(host.modes.nonCoi.required).not.toContain('wasm');
   expect(quickjs.modes.nonCoi.required).toContain('wasm');
   expect(wasm.modes.nonCoi.required).toContain('wasm');
   expect(quickjs.modes.nonCoi.required).toContain('js-eval');
@@ -639,10 +639,10 @@ test('[fault: false-fallback] WASM denial follows selected engine and workload',
   page,
 }) => {
   const probeBaseUrl = await open(page, 'wasm-denied');
-  const rewrite = await check(page, { probeBaseUrl });
-  expect(row(rewrite, 'wasm').status).toBe('failed');
-  expect(rewrite.modes.coi.conclusion).toBe('unsupported');
-  expect(rewrite.modes.nonCoi.conclusion).toBe('supported');
+  const host = await check(page, { probeBaseUrl });
+  expect(row(host, 'wasm').status).toBe('failed');
+  expect(host.modes.coi.conclusion).toBe('unsupported');
+  expect(host.modes.nonCoi.conclusion).toBe('supported');
   const quickjs = await check(page, { probeBaseUrl, nonCoiVmEngine: 'quickjs' });
   expect(quickjs.modes.nonCoi.conclusion).toBe('unsupported');
   const workload = await check(page, { probeBaseUrl, wasm: true });

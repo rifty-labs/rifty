@@ -1,8 +1,9 @@
 import { spawnSync } from 'node:child_process';
 import { execPath } from 'node:process';
 import { NotImplementedError } from '@riftydev/io';
-import type { IpcFrame, KernelProcessSpec } from '@riftydev/kernel';
-import { afterEach, describe, expect, it } from 'vitest';
+import { type IpcFrame, KERNEL_PROCESS_SPEC_KEY, type KernelProcessSpec } from '@riftydev/kernel';
+import { isGuestDead } from '@riftydev/kernel/internal';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   awaitDrain,
   exitNodeProcessAfterJobs,
@@ -15,11 +16,13 @@ import {
 import { installNodeProcessShim } from '../ipc/install-process.ts';
 import { setActiveNodeProcessBootstrap } from './process-bootstrap-identity.ts';
 import {
+  beginNodeProcessNaturalExit,
   dispatchUncaughtException,
   dispatchUnhandledRejection,
-  exitNodeProcessNaturally,
   forgetNodeProcessFatal,
+  isNodeProcessExiting,
   terminateFatal,
+  terminateNodeProcess,
 } from './process-lifecycle-events.ts';
 import { NodeProcess, resetNodeProcessExit, riftyProcess } from './process.ts';
 import { setTimeout as riftySetTimeout } from './timers.ts';
@@ -283,6 +286,62 @@ describe('process.exit re-entry (ADR-0445)', () => {
     expect(frames.at(-1)).toEqual({ kind: 'control:self-exit', code: 0 });
   });
 
+  it("the host hears a throw of an 'exit' listener's job, with its status, before the exit request", async () => {
+    const { process, frames } = processWithControl();
+    const realm = new EventTarget();
+    installUnhandledErrorTrap(realm as unknown as Parameters<typeof installUnhandledErrorTrap>[0]);
+    const error = new Error('job');
+    process.on('exit', () => {
+      process.exitCode = 4;
+      queueMicrotask(() => {
+        realm.dispatchEvent(Object.assign(new Event('error', { cancelable: true }), { error }));
+      });
+    });
+    const heard: unknown[] = [];
+    const ended = exitNodeProcessAfterJobs(process, (...fatal) => heard.push(fatal, [...frames]));
+    await expect(ended).rejects.toEqual(exitSignal(4));
+    expect(heard).toEqual([[error, 4], []]);
+  });
+
+  it("a program dead of a signal still passes the terminal's size on to its children", async () => {
+    const { process, send } = processWithControl();
+    Object.defineProperty(process.stdout, 'isTTY', { value: true });
+    // Where a child on this terminal listens (`bindChildTerminal`).
+    const resized = new Promise((resolve) => process.stdout.on('resize', () => resolve('resized')));
+    Object.defineProperty(globalThis, KERNEL_PROCESS_SPEC_KEY, {
+      value: { pid: process.pid },
+      configurable: true,
+    });
+    try {
+      send({ kind: 'control:signal', signal: 'SIGINT', pid: process.pid, dying: true });
+      await vi.waitFor(() => expect(isGuestDead()).toBe(true));
+      send({ kind: 'ipc:tty-resize', cols: 119, rows: 42 });
+      await expect(Promise.race([resized, tick().then(tick)])).resolves.toBe('resized');
+    } finally {
+      for (const key of [KERNEL_PROCESS_SPEC_KEY, '__riftyGuestDeath__'])
+        Reflect.deleteProperty(globalThis, key);
+    }
+  });
+
+  it("a program dead of a signal hears no 'beforeExit' when its loop drains, as Node", async () => {
+    const { process, send } = processWithControl();
+    const heard: string[] = [];
+    process.on('beforeExit', () => heard.push('beforeExit'));
+    Object.defineProperty(globalThis, KERNEL_PROCESS_SPEC_KEY, {
+      value: { pid: process.pid },
+      configurable: true,
+    });
+    try {
+      send({ kind: 'control:signal', signal: 'SIGINT', pid: process.pid, dying: true });
+      await vi.waitFor(() => expect(isGuestDead()).toBe(true));
+      await awaitDrain();
+      expect(heard).toEqual([]);
+    } finally {
+      for (const key of [KERNEL_PROCESS_SPEC_KEY, '__riftyGuestDeath__'])
+        Reflect.deleteProperty(globalThis, key);
+    }
+  });
+
   it("a message and a disconnect that arrived before 'exit' do not reach a listener after it began", async () => {
     const { process, send } = processWithControl();
     const seen: string[] = [];
@@ -335,8 +394,10 @@ describe('process.exit re-entry (ADR-0445)', () => {
         const { process } = processWithControl(undefined, () => {
           seals++;
         });
-        if (end === 'natural')
-          expect(() => exitNodeProcessNaturally(process)).toThrow(exitSignal(0));
+        if (end === 'natural') {
+          beginNodeProcessNaturalExit(process);
+          expect(() => terminateNodeProcess(process, 0)).toThrow(exitSignal(0));
+        }
         if (end === 'listener threw') {
           process.once('exit', () => {
             throw new Error('called off');
@@ -375,6 +436,23 @@ describe('process.exit re-entry (ADR-0445)', () => {
 
     expect(seen).toEqual([3]);
     expect(frames).toEqual([{ kind: 'control:self-exit', code: 3 }]);
+  });
+
+  it.each(['a signal', 'reallyExit'])('%s ends it as exit() does: no later tick', async (end) => {
+    const { process } = processWithControl();
+    const seen: string[] = [];
+    process.on('exit', () => seen.push('exit'));
+    expect(isNodeProcessExiting(process)).toBe(false);
+    process.nextTick(() => seen.push('tick before'));
+    const ended = () =>
+      end === 'a signal'
+        ? process.kill(process.pid, 'SIGINT')
+        : Reflect.apply(Reflect.get(process, 'reallyExit'), process, [130]);
+    expect(ended).toThrow(exitSignal(130));
+    expect(isNodeProcessExiting(process)).toBe(true);
+    process.nextTick(() => seen.push('tick'));
+    await tick();
+    expect(seen).toEqual([]);
   });
 
   it('exit() inside an exit listener runs the listeners once and requests only its code', async () => {

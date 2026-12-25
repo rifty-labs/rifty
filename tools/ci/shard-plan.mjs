@@ -17,6 +17,19 @@ export function unitsOf(tests) {
 }
 
 /**
+ * Planning weight per unit: its recorded seconds, else the mean of the lane's recorded ones
+ * (1 with none recorded).
+ * @param {string[]} units
+ * @param {Record<string, number>} durations seconds per unit
+ */
+export function unitWeights(units, durations) {
+  const recorded = (u) => typeof durations[u] === 'number' && durations[u] > 0;
+  const known = units.filter(recorded).map((u) => durations[u]);
+  const fallback = known.length > 0 ? known.reduce((a, b) => a + b, 0) / known.length : 1;
+  return { fallback, weight: (u) => (recorded(u) ? durations[u] : fallback), recorded };
+}
+
+/**
  * @param {string[]} units
  * @param {Record<string, number>} durations seconds per unit
  * @param {number} total
@@ -24,10 +37,7 @@ export function unitsOf(tests) {
  */
 export function planShards(units, durations, total) {
   if (!Number.isInteger(total) || total < 1) throw new Error(`shard total must be ≥ 1: ${total}`);
-  const known = units.map((u) => durations[u]).filter((d) => typeof d === 'number' && d > 0);
-  const fallback = known.length > 0 ? known.reduce((a, b) => a + b, 0) / known.length : 1;
-  const weight = (u) =>
-    typeof durations[u] === 'number' && durations[u] > 0 ? durations[u] : fallback;
+  const { weight } = unitWeights(units, durations);
   const ordered = [...new Set(units)].sort((a, b) => weight(b) - weight(a) || (a < b ? -1 : 1));
   const shards = Array.from({ length: total }, () => ({ load: 0, units: [] }));
   for (const unit of ordered) {
@@ -39,6 +49,28 @@ export function planShards(units, durations, total) {
   return shards.map((s) => s.units.sort());
 }
 
+/**
+ * The plan step's printout of one shard: its planned seconds, and a notice (never red) per unit of
+ * it planned at the fallback weight, naming that weight.
+ * @param {string} lane @param {string} spec `<i>/<N>`
+ * @param {string[]} units the lane's units @param {string[]} mine this shard's
+ * @param {Record<string, number>} durations
+ */
+export function planNotes(lane, spec, units, mine, durations) {
+  const { fallback, weight, recorded } = unitWeights(units, durations);
+  const planned = mine.reduce((s, u) => s + weight(u), 0);
+  const value = `${fallback.toFixed(1)} s`;
+  return {
+    planned: `${planned.toFixed(0)} s planned`,
+    notices: mine
+      .filter((u) => !recorded(u))
+      .map(
+        (u) =>
+          `::notice title=no recorded duration::${lane} ${spec}: ${u} planned at ${value}, the mean of the lane's recorded units (tools/ci/test-durations.json)`,
+      ),
+  };
+}
+
 /** Seconds per unit from one run's test attempts (summed, retries included). */
 export function unitDurations(tests) {
   const out = {};
@@ -47,32 +79,53 @@ export function unitDurations(tests) {
 }
 
 /**
- * Replace each lane's recorded durations with one run's (CI artifacts `test-ids-*`, downloaded
- * into `dir`). Lanes absent from the run keep theirs. usage: shard-plan.mjs record <dir>
+ * Replace each lane's recorded durations with the median over runs (CI artifacts `test-ids-*`,
+ * one downloaded dir per run) of each unit the runs ran. Lanes absent from the runs keep theirs.
+ * usage: shard-plan.mjs record <run dir>...
+ * @param {Record<string, Record<string, number>>} recorded
+ * @param {{ lane: string, durations: Record<string, number> }[][]} runs reports per run
  */
-export function recordDurations(recorded, reports) {
-  const next = { ...recorded };
+export function recordDurations(recorded, runs) {
+  /** @type {Map<string, Map<string, number[]>>} lane → unit → seconds per run */
   const lanes = new Map();
-  for (const r of reports) lanes.set(r.lane, { ...lanes.get(r.lane), ...r.durations });
-  for (const [lane, durations] of lanes) {
+  for (const reports of runs) {
+    const run = new Map();
+    for (const r of reports) run.set(r.lane, { ...run.get(r.lane), ...r.durations });
+    for (const [lane, durations] of run) {
+      const units = lanes.get(lane) ?? new Map();
+      lanes.set(lane, units);
+      for (const [unit, s] of Object.entries(durations))
+        units.set(unit, [...(units.get(unit) ?? []), s]);
+    }
+  }
+  const median = (xs) => {
+    const v = [...xs].sort((a, b) => a - b);
+    const m = v.length >> 1;
+    return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+  };
+  const next = { ...recorded };
+  for (const [lane, units] of lanes) {
     next[lane] = Object.fromEntries(
-      Object.entries(durations)
+      [...units]
         .sort(([a], [b]) => (a < b ? -1 : 1))
-        .map(([unit, s]) => [unit, Math.round(s * 10) / 10]),
+        .map(([unit, xs]) => [unit, Math.round(median(xs) * 10) / 10]),
     );
   }
   return Object.fromEntries(Object.entries(next).sort(([a], [b]) => (a < b ? -1 : 1)));
 }
 
 function main() {
-  const [command, dir] = process.argv.slice(2);
-  if (command !== 'record' || !dir) throw new Error('usage: shard-plan.mjs record <test-ids dir>');
+  const [command, ...dirs] = process.argv.slice(2);
+  if (command !== 'record' || dirs.length === 0)
+    throw new Error('usage: shard-plan.mjs record <run dir>...');
   const file = fileURLToPath(new URL('./test-durations.json', import.meta.url));
-  const reports = readdirSync(dir, { recursive: true })
-    .filter((f) => /(?:^|\/)[^/]+-\d+\.json$/.test(f))
-    .map((f) => JSON.parse(readFileSync(join(dir, f), 'utf8')))
-    .filter((r) => r.lane && r.durations);
-  const next = recordDurations(JSON.parse(readFileSync(file, 'utf8')), reports);
+  const runs = dirs.map((dir) =>
+    readdirSync(dir, { recursive: true })
+      .filter((f) => /(?:^|\/)[^/]+-\d+\.json$/.test(f))
+      .map((f) => JSON.parse(readFileSync(join(dir, f), 'utf8')))
+      .filter((r) => r.lane && r.durations),
+  );
+  const next = recordDurations(JSON.parse(readFileSync(file, 'utf8')), runs);
   writeFileSync(file, `${JSON.stringify(next, null, 2)}\n`);
 }
 

@@ -113,23 +113,6 @@ export function cjsNamespaceFor(
 }
 
 /**
- * The namespace of an ES module source its hook compiled to CommonJS (ts-node): each own property
- * of `exports` is an export of the source, read live. Undefined without the compilers' `__esModule`.
- */
-export function compiledNamespaceFor(record: ModuleRecord): Record<string, unknown> | undefined {
-  if (record.cjsNamespace) return record.cjsNamespace;
-  const outer = record.exports as Record<string, unknown> | null | undefined;
-  if (!outer?.__esModule) return undefined;
-  const namespace: Record<string, unknown> = markModuleNamespace(Object.create(null));
-  Object.defineProperty(namespace, Symbol.toStringTag, { value: 'Module' });
-  for (const name of Object.keys(outer).sort()) {
-    if (name !== '__esModule') defineGetter(namespace, name, () => outer[name]);
-  }
-  record.cjsNamespace = Object.preventExtensions(namespace);
-  return namespace;
-}
-
-/**
  * Node `syncBuiltinESMExports` for one builtin's namespace: each named export takes its object's
  * current own value (`undefined` once deleted); names stay those the namespace was linked with.
  */

@@ -27,6 +27,8 @@ const SYNOPSIS: Record<string, string> = {
   touch: 'create empty files or bump mtime',
   head: 'print the leading lines of files or stdin',
   jobs: 'list background jobs',
+  kill: 'send a signal to a job or a process',
+  wait: 'wait for background jobs to end',
   tail: 'print the trailing lines of files',
   wc: 'count lines, words and bytes',
   basename: 'strip directory and suffix from a path',

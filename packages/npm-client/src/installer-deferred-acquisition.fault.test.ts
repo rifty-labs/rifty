@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { expect, it } from 'vitest';
 
-it('owns early required-tarball failures while descendant metadata is pending', async () => {
+it("owns early required-tarball failures while a descendant's tarball is pending", async () => {
   const { stdout } = await promisify(execFile)(
     process.execPath,
     [

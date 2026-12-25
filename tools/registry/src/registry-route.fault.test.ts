@@ -143,10 +143,11 @@ describe('mode', () => {
     expect(registryMode({ CI: 'true', RIFTY_REGISTRY: 'lock' })).toBe('lock');
   });
 
-  it('the committed allowlist is the four measured packuments (3 substitutes + 1 optional dep), nothing wider', () => {
+  it('the committed allowlist is the five measured packuments (3 substitutes, 1 optional dep, 1 refused by name), nothing wider', () => {
     expect([...readAllowlist()].sort()).toEqual([
       '@napi-rs/lzma-linux-x64-gnu',
       '@rollup/wasm-node',
+      'esbuild',
       'esbuild-wasm',
       'lightningcss-wasm',
     ]);

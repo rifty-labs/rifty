@@ -2,4 +2,4 @@
 - `sh -c 'line' name a b` gives the line its `$0`, `$1`…; `sh -ec`, `-uc`, `-xc`, `-o pipefail -c` turn the options on.
 - `cd -`, `cd -P`, `pwd -P`, `command -p name` and `[ -o xtrace ]` answer as the shell's. `cd nope` in a `sh -c` line is status 2 in dash's words.
 - `$FUNCNAME`, `$BASH_SOURCE` and `$LINENO` have bash's values on a typed line, `${BASH_SOURCE[0]}` too; an array operand (`local a=(x y)`) is `shell.array`.
-- `sh -c 'line'` runs in a shell whose host has no `sh` process (a no-COI project command and its npm scripts), from `xargs` too; there a sh file is `shell.script.host`. It was `command not found`.
+- `sh -c 'line'` runs in a shell whose host has no `sh` process (a no-COI project command and its npm scripts), from `xargs` too. It was `command not found`.

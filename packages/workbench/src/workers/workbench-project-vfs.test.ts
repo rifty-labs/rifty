@@ -2584,13 +2584,7 @@ it('hard reset never unlinks a removed child through an obstructing parent link'
   expect(fs.readFileBytesSync(`${cwd}/a`)).toEqual(encoder.encode('base'));
 });
 
-it.each([
-  'reset --hard feature',
-  'restore --source feature -- .',
-  'merge feature',
-  'stash apply',
-  'stash pop',
-])(
+it.each(['merge feature', 'stash apply', 'stash pop'])(
   'refuses git %s through a link to a missing node_modules before the first file',
   async (command) => {
     const h = harness();
@@ -2633,6 +2627,64 @@ it.each([
   },
 );
 
+it.each(['restore --source feature -- .', 'reset --hard feature', 'checkout -f feature'])(
+  'git %s replaces a link to node_modules and writes nothing through it',
+  async (command) => {
+    const h = harness();
+    h.vfs.publishSnapshot();
+    const { shell, fs, cwd } = gitTerminal(h);
+    const run = async (args: string) => {
+      const result = await shell.run(`git ${args}`);
+      expect(result.exitCode, result.stderr).toBe(0);
+    };
+    const dir = `${cwd}/sub`;
+    await run('init');
+    fs.writeFileSync(`${cwd}/first`, encoder.encode('base'));
+    await run('add first');
+    await run('commit -m base');
+    await run('checkout -b feature');
+    fs.mkdirSync(dir, {});
+    fs.writeFileSync(`${dir}/.rifty-install-stamp.json`, encoder.encode('foreign'));
+    await run('add sub');
+    await run('commit -m feature');
+    await run('checkout main');
+    fs.mkdirSync(`${cwd}/node_modules`, { recursive: true });
+    fs.symlinkSync(`${cwd}/node_modules`, dir);
+    h.installStampClaims.write(ROOT, encoder.encode('stamp'), { mkdirTree: false });
+    await run(command);
+    expect(fs.lstatSync(dir).isDirectory).toBe(true);
+    expect(fs.readFileBytesSync(`${dir}/.rifty-install-stamp.json`)).toEqual(
+      encoder.encode('foreign'),
+    );
+    expect(h.installStampClaims.read(ROOT)).toEqual(encoder.encode('stamp'));
+  },
+);
+
+it.each(['restore .', 'checkout -- .', 'checkout HEAD -- .', 'reset --hard', 'checkout -f'])(
+  'git %s puts a file back in the place of an installed node_modules',
+  async (command) => {
+    const h = harness();
+    h.vfs.publishSnapshot();
+    const { shell, fs, cwd } = gitTerminal(h);
+    const run = async (args: string) => {
+      const result = await shell.run(`git ${args}`);
+      expect(result.exitCode, result.stderr).toBe(0);
+    };
+    const modules = `${cwd}/node_modules`;
+    await run('init');
+    fs.rmSync(modules, { recursive: true, force: true });
+    fs.writeFileSync(modules, encoder.encode('a file'));
+    await run('add -f node_modules');
+    await run('commit -m base');
+    fs.rmSync(modules, {});
+    fs.mkdirSync(`${modules}/ms`, { recursive: true });
+    h.installStampClaims.write(ROOT, encoder.encode('stamp'), { mkdirTree: false });
+    await run(command);
+    expect(fs.readFileBytesSync(modules)).toEqual(encoder.encode('a file'));
+    expect(h.installStampClaims.read(ROOT)).toBeNull();
+  },
+);
+
 it('git mv through a private alias publishes project facts', async () => {
   const h = harness();
   const { shell, fs, cwd } = gitTerminal(h);
@@ -2670,19 +2722,30 @@ it.each(['/tmp', '/home/rifty'])(
     fs.writeFileSync(first, encoder.encode('base'));
     fs.mkdirSync(dir, {});
     fs.writeFileSync(`${dir}/${stamp}`, encoder.encode('foreign'));
-    for (const command of ['git init', 'git add 00-first sub', 'git commit -m base']) {
-      const result = await shell.run(command);
+    const run = async (command: string) => {
+      const result = await shell.run(`git ${command}`);
       expect(result.exitCode, result.stderr).toBe(0);
-    }
-    fs.writeFileSync(first, encoder.encode('edit'));
+    };
+    await run('init');
+    await run('add 00-first sub');
+    await run('commit -m base');
+    fs.writeFileSync(first, encoder.encode('stashed'));
+    fs.writeFileSync(`${dir}/${stamp}`, encoder.encode('stashed'));
+    await run('stash push -m work');
+    fs.writeFileSync(first, encoder.encode('base'));
     fs.rmSync(dir, { recursive: true });
     fs.mkdirSync(`${mount}/node_modules`, { recursive: true });
     fs.symlinkSync(`${mount}/node_modules`, dir);
     const before = fs.readFileBytesSync(`${cwd}/.git/index`).slice();
-    const result = await shell.run('git reset --hard HEAD');
+    const result = await shell.run('git stash apply');
     expect(result.stderr).toContain(`${mount}/node_modules/${stamp}`);
-    expect(fs.readFileBytesSync(first)).toEqual(encoder.encode('edit'));
+    expect(fs.readFileBytesSync(first)).toEqual(encoder.encode('base'));
     expect(fs.readFileBytesSync(`${cwd}/.git/index`)).toEqual(before);
+    // It replaces the link, as git does: nothing goes through.
+    await run('reset --hard HEAD');
+    expect(fs.lstatSync(dir).isDirectory).toBe(true);
+    expect(fs.readFileBytesSync(`${dir}/${stamp}`)).toEqual(encoder.encode('foreign'));
+    expect(fs.readdirSync(`${mount}/node_modules`)).toEqual([]);
   },
 );
 

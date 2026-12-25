@@ -1,6 +1,14 @@
-import { Buffer, deferPool, deferTask, unpooledCopy } from '@riftydev/io';
+import {
+  Buffer,
+  type StdinState,
+  deferPool,
+  deferTask,
+  sleepSync,
+  unpooledCopy,
+} from '@riftydev/io';
 import { bindFrame } from '@riftydev/io/internal';
 import type { KernelStdioInputReader, TtyMode } from '@riftydev/kernel';
+import { assertGuestAlive, atGuestDeath } from '@riftydev/kernel/internal';
 import { NotImplementedError } from '@riftydev/vfs/internal';
 import { ref as refEventLoop, unref as unrefEventLoop } from '../internal/event-loop-keepalive.ts';
 import { EventEmitter } from './events.ts';
@@ -46,6 +54,8 @@ export interface NodeStdin extends EventEmitter {
 
 type StdinListener = (...args: unknown[]) => void;
 const MAX_PULL = 64 * 1024;
+/** `waitSync` asks again this often: a look at another process's input has no wake-up. */
+const WAIT_STEP_MS = 5;
 const fromStore = Buffer.from;
 
 function throwStdinGap(feature: string): never {
@@ -212,7 +222,9 @@ export function makeStdinReader(
     while (reads.length > 0 && (pending.length > 0 || eofReceived)) {
       const request = reads.shift()!;
       const bytes = take(request.length);
-      deferPool(() => request.callback(null, bytes));
+      // A child's read is this realm's work: a program dead of a signal has no turns.
+      if (request.held) deferPool(() => request.callback(null, bytes));
+      else request.callback(null, bytes);
     }
     syncKeepalive();
     while (handle.reading && pending.length > 0) {
@@ -345,6 +357,12 @@ export function makeStdinReader(
       return stdin;
     },
   });
+  /** What a read would find: bytes this process holds, else its input's; nothing moves. */
+  const ready = (ms = 0): StdinState => {
+    const beyond = input?.ready(ms) ?? 'none';
+    if (pending.length > 0 && beyond !== 'file') return 'data';
+    return beyond === 'none' && eofReceived ? 'end' : beyond;
+  };
   const inherit: InheritedStdin = {
     read: (signal, length) =>
       new Promise((resolve, reject) => {
@@ -379,8 +397,32 @@ export function makeStdinReader(
         reads.push(request);
         pump();
       }),
+    // Closed: the child's input ends (declared, ADR-0619).
+    ready: () => (closed ? 'end' : ready()),
   };
   Object.defineProperty(stdin, INHERIT_STDIN, { value: inherit });
+  // What a program dead of a signal has not read is the next reader's; a child on its fd 0 reads on.
+  if (input)
+    atGuestDeath(() => {
+      const inherited = reads.filter((read) => !read.held);
+      reads.splice(0, reads.length, ...inherited);
+      if (!wanting) return;
+      // The demand was made at the dead reader's length.
+      wanting = false;
+      input?.unwant();
+      pump();
+    });
+  /** A poll left fd 0 non-blocking, as uvwasi's does (`uv_poll_init`): a read that would wait fails. */
+  let polled = false;
+  const wouldBlock = (): Error | null =>
+    // The definite answer, however long its holder is busy: a poll may just have found input.
+    polled && input && ready(Number.POSITIVE_INFINITY) === 'none'
+      ? Object.assign(new Error('EAGAIN: resource temporarily unavailable, read'), {
+          errno: -11,
+          code: 'EAGAIN',
+          syscall: 'read',
+        })
+      : null;
   const fd: StdinFdSource = {
     get closed() {
       return closed;
@@ -398,6 +440,8 @@ export function makeStdinReader(
           'fs.readSync.stdin',
           'synchronous input requires kernel pull stdin',
         );
+      const empty = wouldBlock();
+      if (empty) throw empty;
       const bytes = input.read(Math.min(length, MAX_PULL), true);
       if (bytes === null) throw new Error('blocking stdin read returned no result');
       wanting = false;
@@ -405,13 +449,30 @@ export function makeStdinReader(
       if (bytes.length === 0 && !isTTY) end();
       return bytes;
     },
+    waitSync(ms) {
+      if (closed) throw badFd();
+      polled = true;
+      const until = performance.now() + ms;
+      for (;;) {
+        const state = ready(Math.max(until - performance.now(), 0));
+        if (state !== 'none') return state;
+        // Only the kernel's input moves while this thread waits.
+        if (!input) return 'end';
+        const left = until - performance.now();
+        if (left <= 0) return state;
+        sleepSync(Math.min(left, WAIT_STEP_MS));
+        // A key may have ended this program: its realm then relays its children's output and end.
+        assertGuestAlive();
+      }
+    },
     read(length, callback) {
       if (closed) {
         deferPool(() => callback(badFd()));
         return;
       }
-      if (length === 0) {
-        deferPool(() => callback(null, new Uint8Array()));
+      const empty = length > 0 ? wouldBlock() : null;
+      if (length === 0 || empty) {
+        deferPool(() => callback(empty, empty ? undefined : new Uint8Array()));
         return;
       }
       reads.push({ length, held: true, callback });
@@ -467,6 +528,7 @@ export function installInputStream(
       if (!handle.reading) handle.readStart();
     },
     write(chunk: Uint8Array, _encoding: string, done: (error?: Error | null) => void) {
+      assertGuestAlive();
       try {
         const terminal = terminalInputWriter(target);
         if (!terminal) throw new NotImplementedError('process.stdin.write', 'stdin is not a TTY');

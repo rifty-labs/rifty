@@ -37,8 +37,8 @@ any option. The port registry has requests, not TCP connections.
 4. `listen` takes every Node form (promotes Q-2026-05-30-101, `listen({ port, host })`); a pipe path, `fd` or
    `handle` throws by name — before, a path bound a port nobody asked for.
 5. A server holds the process while referenced; an open connection (2), or a reply on its way to
-   another realm, holds it past `close()` too (`holdLoop`, `portsHoldLoop`). In no-COI a server left listening at the program's end retires
-   the realm.
+   another realm, holds it past `close()` too (`holdLoop`, `portsHoldLoop`). In no-COI a server left listening at the program's end
+   closes with it (`openProgramNet`); an open request retires the realm.
 6. A client in another realm leaves as a TCP peer does, and its connection ends. While its realm lives it says so
    (`cancel`, a WebSocket `close`), until the connection closed, not the answer: a head can go out alone. A killed process or a closed page cannot: each realm holds one Web Lock for life
    and the server waits for it (`realm-life.ts`). An idle timer would cut a quiet stream; a lock per exchange would

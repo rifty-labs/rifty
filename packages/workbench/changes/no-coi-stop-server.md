@@ -1,0 +1,3 @@
+- No-COI project commands: Stop is Node's SIGINT default action, `exit()` beside a listening server reports its status, and files survive the Worker's replacement.
+- No-COI: after a `runBin` that exited, the page's `runtime.eval` starts servers, requests and ticks again.
+- No-COI project commands: a server the page opened with `runtime.eval` no longer holds every command open, and a command that ends closes only its own ports.

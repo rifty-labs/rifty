@@ -48,7 +48,7 @@ import {
   type PhysicalWorkerProgress,
   isPhysicalWorkerProgress,
 } from './case-bounds.ts';
-import { installCaseNetworkTransport } from './case-network-transport.ts';
+import { installCaseFetch, installCaseNetworkTransport } from './case-network-transport.ts';
 import * as hostMachine from './host-machine.ts';
 import { kernelWorkerEnv, workerBundle } from './kernel-worker-bundle.ts';
 import {
@@ -77,11 +77,11 @@ import {
   type NodeCliEvalVfsProbe,
   type PhysicalStdioDeliveryFault,
   type RunInRiftyOptions,
+  changesItsRealm,
 } from './run-in-rifty-options.ts';
 import { caseStore } from './run-in-rifty-store.ts';
 import { runInRiftyWorker, tapStdout, tapStdoutText } from './run-stdout.ts';
 import { rootedFiles, writeSetupLinks } from './setup-links.ts';
-import { buildTsTransform } from './ts-esm-transform.ts';
 import { ttyKeysTranscript } from './tty-keys-transcript.ts';
 import { attachRiftyTtyKeys, installTtyResizeGlobal, isTtyCase } from './tty-keys.ts';
 import {
@@ -623,19 +623,13 @@ function installSeededProcessMode(
 async function installHttpMode(): Promise<() => void> {
   await import('@riftydev/net/register-builtins');
   const { dispatchToPort, listPorts, unregisterPort } = await import('@riftydev/net/registry');
-  // The cross-realm bind-claim (ADR-0186) defers `listen()`'s `'listening'`/cb by
-  // a window so a sibling realm can deny. The parity harness is single-realm (no
-  // denier), and these cases issue the request INSIDE the listen callback — run
-  // the claim at 0 so the cb fires within the harness host-timer grace instead of
-  // after `__riftyHttpRequest` is cleared. Restored on teardown.
-  const { getDefaultClaimWindowMs, setDefaultClaimWindowMs, releasePort } = await import(
-    '@riftydev/net'
-  );
-  const prevClaimWindow = getDefaultClaimWindowMs();
+  const { releasePort } = await import('@riftydev/net');
+  // As in COI: `listen` has its port at once (ADR-0671).
+  (await import('../../../packages/io/src/port-table.ts')).createPortTable();
   const priorRequest = Object.getOwnPropertyDescriptor(globalThis, '__riftyHttpRequest');
   const priorPorts = new Set(listPorts());
   const cleanups = new CleanupStack();
-  cleanups.defer(() => setDefaultClaimWindowMs(prevClaimWindow));
+  cleanups.defer(() => Reflect.deleteProperty(globalThis, Symbol.for('rifty.host.port-table.v1')));
   cleanups.defer(() => restoreGlobalDescriptor('__riftyHttpRequest', priorRequest));
   cleanups.defer(() => {
     // Only this case's binds are owned here. A pre-existing registry entry is
@@ -648,7 +642,6 @@ async function installHttpMode(): Promise<() => void> {
   });
   let failure: unknown | typeof NO_FAILURE = NO_FAILURE;
   try {
-    setDefaultClaimWindowMs(0);
     globalThis.__riftyHttpRequest = async (port, path, init) => {
       const resp = await dispatchToPort(
         port,
@@ -1364,18 +1357,8 @@ export async function runInRiftyInCurrentRealm(
       files[`/work/${rel}`] = content;
     }
   }
-  const ext = testCase.kind === 'esm' || testCase.kind === 'ts-esm' ? 'mjs' : 'js';
-  // `ts-esm` writes the entry (and setup files) as `.ts` so the loader resolves
-  // and strips them; every other kind keeps the historical `.js`/`.mjs` ext.
-  const entryExt = testCase.kind === 'ts-esm' ? 'ts' : ext;
-  files[`/work/main.${entryExt}`] = testCase.code;
-  // `ts-esm` needs `/work` to be a `type:module` package scope so the resolver
-  // classifies `.ts` as ESM (F02-T1 `detectKind`) and `import()` strips it —
-  // otherwise it falls to CJS and `require()` of a `.ts` throws the directed
-  // F02-T4 NotImplementedError. The case author never writes this package.json.
-  if (testCase.kind === 'ts-esm' && !('/work/package.json' in files)) {
-    files['/work/package.json'] = JSON.stringify({ type: 'module' });
-  }
+  const ext = testCase.kind === 'esm' ? 'mjs' : 'js';
+  files[`/work/main.${ext}`] = testCase.code;
   vfs.loadFixture(files);
 
   // Replace the global sync mirror so `fs.readFileSync` / `fs.writeFileSync`
@@ -1421,19 +1404,11 @@ export async function runInRiftyInCurrentRealm(
     // The HTTP factory binds each guest's agents at loader construction.
     if (testCase.kind === 'http') cleanups.defer(await installHttpMode());
     if (testCase.composedWithoutNet) registerBuiltins([netAbsent]);
+    if (testCase.nodeFetch) await installCaseFetch();
 
     // As every realm rifty runs guests in (ADR-0641); a case that replaces `Function` restores it.
     installRealmFunction();
-    // `ts-esm` threads a real esbuild type-strip hook (ADR-0052) so `.ts`
-    // resolves and its types are stripped before the AST ESM rewrite.
-    const loader =
-      testCase.kind === 'ts-esm'
-        ? createModuleLoader(vfs, {
-            cwd: '/work',
-            workspace: '/work',
-            transformSource: buildTsTransform(),
-          })
-        : createModuleLoader(vfs, { cwd: '/work' });
+    const loader = createModuleLoader(vfs, { cwd: '/work' });
 
     // Opt-in sqlite mode: register `node:sqlite` and bring up the sql.js engine so
     // the synchronous `DatabaseSync` constructor in the case `code` resolves and
@@ -1619,9 +1594,7 @@ export async function runInRiftyInCurrentRealm(
         : (seededProcess?.feedStdin(stdinChunks) ??
           Promise.reject(new Error('stdin parity case has no seeded process')));
     const entryEvaluation = Promise.resolve().then(async () => {
-      if (testCase.kind === 'ts-esm') {
-        await loader.import('./main.ts', '/work/__entry.ts');
-      } else if (testCase.kind === 'esm') {
+      if (testCase.kind === 'esm') {
         await loader.import('./main.mjs', '/work/__entry.mjs');
       } else {
         loader.require('./main.js', '/work/__entry.js');
@@ -1778,7 +1751,7 @@ export async function runInRifty(
   );
   validateRunOptions(testCase, options);
   if (
-    (isSeededProcessCase(testCase) || testCase.patchesSharedRealm || testCase.composedWithoutNet) &&
+    (isSeededProcessCase(testCase) || changesItsRealm(testCase)) &&
     options.createMessageChannel === undefined
   ) {
     return runInDisposableWorker(

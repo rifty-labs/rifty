@@ -1,6 +1,6 @@
 /**
- * Files a program's first use reads (`node-crypto.wasm`, `zlib.wasm`, `node-glob.js`; ADR-0640): the
- * start bundle carries their readers only. One place, one override and one failure text for all of them.
+ * Files a program's first use reads (`node-crypto.wasm`, `zlib.wasm`, `amaro.wasm`, `node-glob.js`; ADR-0640):
+ * the start bundle carries their readers only. One place, one override and one failure text for all of them.
  */
 import { hostBuiltinModule } from '@riftydev/io/internal';
 

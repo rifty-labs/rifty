@@ -139,10 +139,11 @@ describe('preopen boundary (E_NOTCAPABLE as Node uvwasi; wasmtime: EPERM)', () =
     expect(filestat(t, 'esc', 0)).toMatchObject({ rc: E_SUCCESS, type: FILETYPE_SYMBOLIC_LINK });
   });
 
-  it('refuses an absolute link target even one naming a path inside', () => {
+  it('follows an absolute link target as a guest path, inside the preopen only', () => {
     const t = setupPathCtx();
-    // uvwasi: an absolute host-path target inside the preopen → 76; cap-std refuses every one.
-    expect(filestat(t, 'abs-in', FOLLOW).rc).toBe(E_NOTCAPABLE);
+    // uvwasi (live: path-uvwasi.test.ts, `guest target`): under the preopen's guest name → 0; a
+    // host path no guest name covers → 76. cap-std refuses every one.
+    expect(filestat(t, 'abs-in', FOLLOW).rc).toBe(E_SUCCESS);
   });
 
   it('refuses an absolute guest path', () => {

@@ -207,7 +207,7 @@ describe.each(OVERLOADS)('registry-free install overload: %s', (kind) => {
     },
   );
 
-  it('preserves loud rejection of incomplete required lock metadata', async () => {
+  it('a lock without an address for a package needs the registry', async () => {
     const h = await seeded();
     const lock = structuredClone(h.installed.lockfile);
     const pin = lock.packages['node_modules/ms'];
@@ -215,8 +215,7 @@ describe.each(OVERLOADS)('registry-free install overload: %s', (kind) => {
     pin.resolved = undefined;
     await h.vfs.writeFile(`${ROOT}/package-lock.json`, JSON.stringify(lock));
     const error = await observedFailure(invoke(kind, { vfs: h.vfs, cwd: ROOT }));
-    expect(error.message).toMatch(/lock|resolved/i);
-    expect(error.message).not.toMatch(/Cannot read properties|missing InstallOptions/i);
+    expectUnavailable(error);
   });
 
   it('does not turn an incomplete cached packument into successful installation', async () => {

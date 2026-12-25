@@ -4,8 +4,9 @@ import { isGitNotFound } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { type ReadCommit, apart, leftBehind } from './only-in.ts';
-import { type RefValue, readRefs } from './refs.ts';
-import { gitdirOf } from './switch-tree.ts';
+import { type RefValue, looseRefs, readRefs } from './refs.ts';
+import { gitdirOf } from './repo-config.ts';
+import { shallowText } from './shallow.ts';
 
 interface Changes {
   readonly shallow: ReadonlySet<string>;
@@ -51,12 +52,6 @@ export async function commitUnder(repo: History, oid: string): Promise<string | 
 
 const linesOf = (text: string): string[] => (text ? text.replace(/\n$/, '').split('\n') : []);
 
-/** Commits whose parents were not fetched, one a line: git reads them as having none. */
-export async function shallowOf({ fs, dir }: { fs: GitFs; dir: string }): Promise<string> {
-  const path = `${await gitdirOf(fs, dir)}/shallow`;
-  return String((await fs.promises.readFile(path, 'utf8').catch(absentOnProbe)) || '');
-}
-
 const refuse = (name: string): never => {
   throw new NotImplementedError('git.history', `what .git/${name} makes of it`);
 };
@@ -66,7 +61,7 @@ const refuse = (name: string): never => {
  * reads another commit for. In a form rifty may read otherwise it is refused: a wrong history loses
  * a branch.
  */
-async function changesOf(repo: History): Promise<Changes> {
+async function changesOf(repo: Pick<History, 'fs' | 'dir'>): Promise<Changes> {
   const io = repo.fs.promises;
   const gitdir = await gitdirOf(repo.fs, repo.dir);
   for (const name of ['commondir', 'info/grafts']) {
@@ -77,18 +72,24 @@ async function changesOf(repo: History): Promise<Changes> {
   );
   if (!packed.every((line) => /^(#.*|[0-9a-f]{40} refs\/.+|\^[0-9a-f]{40})$/.test(line)))
     refuse('packed-refs');
-  const shallow = linesOf(await shallowOf(repo));
+  const shallow = linesOf(await shallowText(repo));
   if (!shallow.every((line) => /^[0-9a-f]{40}$/.test(line))) refuse('shallow');
-  const loose = (await io.readdir(`${gitdir}/refs/replace`).catch(absentOnProbe)) || [];
-  const replaced = [...loose, ...packed.map((line) => line.split(' refs/replace/')[1] ?? '')];
+  const names = [
+    ...(await looseRefs(repo.fs, gitdir, 'refs/replace')),
+    ...packed.map((line) => line.slice(41)).filter((ref) => ref.startsWith('refs/replace/')),
+  ];
   return {
     shallow: new Set(shallow),
-    replaced: new Set(replaced.map((oid) => oid.toLowerCase())),
+    // At any depth: git goes by the last part.
+    replaced: new Set(names.map((ref) => ref.slice(ref.lastIndexOf('/') + 1).toLowerCase())),
   };
 }
 
 /** Refused, if git reads another object for `oid`. */
-async function changesFor(repo: History, oid: string): Promise<Changes> {
+export async function changesFor(
+  repo: Pick<History, 'fs' | 'dir' | 'cache'>,
+  oid: string,
+): Promise<Changes> {
   repo.cache.changes ??= changesOf(repo);
   const changes = await repo.cache.changes;
   if (changes.replaced.has(oid)) refuse(`refs/replace/${oid}`);
@@ -121,6 +122,45 @@ function reader(repo: History): ReadCommit {
       throw error;
     }
   };
+}
+
+/**
+ * Those of `tips` that are `oid` or have it behind them, in one walk. It ends
+ * when nothing is left to visit but commits behind `oid`. Dates only order it, so wrong ones do not
+ * change the answer.
+ */
+export async function tipsWith(
+  repo: History,
+  oid: string,
+  tips: readonly string[],
+): Promise<ReadonlySet<string>> {
+  const read = reader(repo);
+  /** Seen from a tip (`false`) or behind `oid` (`true`). */
+  const seen = new Map<string, boolean>();
+  const children = new Map<string, string[]>();
+  const queue: { oid: string; date: number; parents: readonly string[] }[] = [];
+  const visit = async (at: string, behind: boolean): Promise<void> => {
+    const was = seen.get(at);
+    if (was === behind || was) return;
+    seen.set(at, behind);
+    const commit = await read(at, true);
+    if (!commit) return;
+    const older = queue.findIndex((other) => other.date < commit.date);
+    queue.splice(older < 0 ? queue.length : older, 0, { oid: at, ...commit });
+  };
+  await visit(oid, true);
+  for (const tip of tips) await visit(tip, false);
+  // What stands between a tip and `oid` is not behind `oid`.
+  while (queue.some((at) => !seen.get(at.oid))) {
+    const at = queue.shift();
+    for (const parent of at?.parents ?? []) {
+      children.set(parent, [...(children.get(parent) ?? []), at?.oid as string]);
+      await visit(parent, seen.get(at?.oid as string) as boolean);
+    }
+  }
+  const having = new Set([oid]);
+  for (const at of having) for (const child of children.get(at) ?? []) having.add(child);
+  return having;
 }
 
 /** git's one-line form of a message: its first paragraph. */

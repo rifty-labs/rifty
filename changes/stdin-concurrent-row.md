@@ -1,0 +1,1 @@
+- Tests: the parity runner's `feeds stdin concurrently with ESM top-level evaluation` row settles on stdin's `'end'` alone; its 75 ms guest timer, which named `fallback` when a starved runner was late, is gone. Stdin fed only after evaluation leaves the await unsettled: the case deadline (30 s) names it.

@@ -18,7 +18,11 @@ test('Stop retains an applied mutation through the pending native flush', async 
   await page.route('**/agent-flush-barrier', async (route) => {
     requested();
     await held;
-    await route.fulfill({ status: 200, body: 'released' });
+    await route.fulfill({
+      status: 200,
+      headers: { 'access-control-allow-origin': '*' },
+      body: 'released',
+    });
   });
   await page.goto('/no-coi-harness.html');
   try {
@@ -36,8 +40,8 @@ test('Stop retains an applied mutation through the pending native flush', async 
         if (typeof sandbox.project !== 'function')
           throw new Error('Missing public sandbox.project method');
         await sandbox.fs.writeFile('/mutation/seed', 'seed');
-        // Console eval uses Node fetch: resolve the host URL before serializing it.
-        const barrierUrl = new URL('/agent-flush-barrier', location.href).href;
+        // Node's fetch takes an absolute URL, and `localhost` is the guest's own.
+        const barrierUrl = 'http://outside.test/agent-flush-barrier';
         const patched = await sandbox.runtime.eval(`
         ${nativeReplicaProbeSource}
         observeNativeReplicaWrites(async records => {

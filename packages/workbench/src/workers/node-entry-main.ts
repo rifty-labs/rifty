@@ -32,14 +32,9 @@
 
 import { registerBuiltins } from '@riftydev/io';
 import { globalProcessManager, readKernelSyncApi } from '@riftydev/kernel';
-import {
-  dispatchToPort,
-  listPorts,
-  onRegistryChange,
-  portsHoldLoop,
-  serveCrossRealmPreview,
-} from '@riftydev/net';
-import { netBuiltins } from '@riftydev/net/internal/builtins';
+import { atGuestDeath } from '@riftydev/kernel/internal';
+import { leaveRealm, listPorts, onRegistryChange, portsHoldLoop } from '@riftydev/net';
+import { netBuiltins, realmHeld } from '@riftydev/net/internal/builtins';
 import { sqliteBuiltins } from '@riftydev/net/internal/sqlite-builtins';
 import { readNodeEntryBootstrap } from '@riftydev/runtime-js/builtins/node-entry-url';
 import {
@@ -62,8 +57,12 @@ import {
   type TwinSubstitution,
   createTwinSubstitutionHook,
 } from '@riftydev/runtime-js/internal/twin-substitution';
-import { createShellChildCommands } from '@riftydev/shell/child-commands';
+import {
+  type ShellChildCommandOptions,
+  createShellChildCommands,
+} from '@riftydev/shell/child-commands';
 import { syncMirror } from '@riftydev/vfs/internal';
+import { NPM_INSTALL, NPM_MOUNT, isNpmEntry, npmCommands } from '../glue/npm-entry.ts';
 import { installSqliteFiles } from '../glue/sqlite-files.ts';
 import { sqliteCall } from '../glue/sqlite-owner.ts';
 import { installSqliteWasmSyncProvider } from '../glue/sqlite-wasm-provider.ts';
@@ -76,6 +75,8 @@ import {
   installNodeWorkerRuntimeConfig,
   readNodeWorkerRuntimeConfig,
 } from './node-worker-runtime-config.ts';
+import { enterNpm } from './npm-process.ts';
+import { serveCurrentPorts, serveProgramPort } from './port-watch.ts';
 import { assertSingleRuntimeRealm } from './worker-runtime-globals.ts';
 
 // The rest came with this realm's kernel worker entry.
@@ -89,6 +90,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
   // `process.exit` (vitest's pool workers do); a natural exit is `exitNodeProcessAfterJobs`.
   const nodeExit = proc.exit;
   adoptNodeProcessBootstrap(proc, globalProcessManager);
+  atGuestDeath(leaveRealm);
   const nodeEntryBootstrap = readNodeEntryBootstrap();
   const launch = nodeEntryBootstrap.launch;
   const nodeWorkerRuntimeConfig = readNodeWorkerRuntimeConfig(
@@ -153,18 +155,31 @@ export async function runNodeEntryBootstrap(): Promise<void> {
 
   // This machine's `/bin/sh` is the rifty shell over this realm's sync mirror (ADR-0595);
   // the Shell itself loads on the first `sh` a guest runs.
-  installChildCommandExecutor(
-    createShellChildCommands({ externalNpx: () => !!nodeWorkerRuntimeConfig.npmImageUrl }),
-  );
+  const shell: ShellChildCommandOptions = {
+    ...npmCommands(() => nodeWorkerRuntimeConfig),
+    signal: (pid, signal) => globalProcessManager.signal(pid, signal),
+  };
+  installChildCommandExecutor(createShellChildCommands(shell));
 
   // ADR-0618: a sh file runs first; its `exec node <file>` continues as this same process.
   if (launch.kind === 'program' && launch.sh !== undefined) {
-    const next = await runShProcess(proc, launch.sh);
+    const next = await runShProcess(proc, launch.sh, shell);
     if (next.kind === 'exit') return nodeExit(next.code);
     entryPath = next.entry;
     proc.argv = [proc.execPath, next.entry, ...next.args];
     proc.execArgv = [...next.execArgv];
     startTtyMode(proc);
+  }
+
+  const { npmImageUrl, npmImageMode } = nodeWorkerRuntimeConfig;
+  const npmFallback = !!npmImageUrl && npmImageMode === 'fallback';
+  const originalNpm = !!npmImageUrl && !npmFallback;
+  if (launch.kind === 'program' && !originalNpm && isNpmEntry(requiredEntryPath(entryPath))) {
+    const code = await enterNpm(requiredEntryPath(entryPath), proc, {
+      install: (message) => readKernelSyncApi()!.call(NPM_INSTALL, message),
+      ...(npmFallback ? { mount: () => void readKernelSyncApi()!.call(NPM_MOUNT, {}) } : {}),
+    });
+    if (code !== undefined) return nodeExit(code);
   }
 
   // Every recursive Node entry gets the same host-provided sqlite engine source.
@@ -239,6 +254,13 @@ export async function runNodeEntryBootstrap(): Promise<void> {
   // same runtime-owned flowing stdin and its loud unsupported pull/raw surfaces.
   // The worker-thread and execSync branches already have Buffer + nextTick from pre-entry;
   // a server-capable launch additionally serves its ports.
+  const servePreview = (port: number): (() => void) => serveProgramPort(port, previewScope);
+  if (!nodeServe) {
+    // They are given up if a signal kills it.
+    const served = new Map<number, () => void>();
+    onRegistryChange(() => serveCurrentPorts({ listPorts, servePreview, served }));
+  }
+  await realmHeld();
   if (nodeServe) {
     await runNodeProgramLifecycle({
       runEntry,
@@ -250,12 +272,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
       // The owner signal/peer boundary remains the physical stop authority.
       drainFromLaunch: launch.kind !== 'eval',
       awaitDrain: () => awaitDrain({ capMs: Number.POSITIVE_INFINITY, hasRef: portsHoldLoop }),
-      servePreview: (port) =>
-        serveCrossRealmPreview(
-          port,
-          async (request) => dispatchToPort(port, request),
-          previewScope === undefined ? {} : { scope: previewScope },
-        ),
+      servePreview,
       postListening: (ports) => postNodeProcessListeningControl(proc, ports, previewScope),
       exit: (...code) => nodeExit(...code),
       exitNaturally: () => exitNodeProcessAfterJobs(proc),

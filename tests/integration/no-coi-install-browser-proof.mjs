@@ -202,7 +202,10 @@ async function proveShellLoadsOnCommand(browser, base, host, worker) {
     });
     assert(shellRequests().length > 0, 'the first command fetched no shell');
     assert.equal(runs[0].exitCode, 0, runs[0].output);
-    assert.match(runs[0].output, /^one\nInitialized empty Git repository\n/u);
+    assert.match(
+      runs[0].output,
+      /^one\nInitialized empty Git repository in \/workspace\/\.git\/\n/u,
+    );
     assert.match(runs[0].output, /^\?\? package\.json$/mu);
     assert.equal(runs[1].status, 'exited');
     assert.equal(runs[1].exitCode, 127);
@@ -334,7 +337,8 @@ async function provePartsLoadOnUse(browser, base, host, worker) {
     };
     const plain = await saved.run(exec, { command: 'node bin.js', registryUrl });
     assert.equal(plain.exitCode, 7, plain.output);
-    assert.deepEqual(saved.fetched(), ['npmCommand', 'semver'], 'a command that installs nothing');
+    // `npm run` and the table live in npm-scripts.ts: a shell without an install asks for no installer.
+    assert.deepEqual(saved.fetched(), ['semver'], 'a command that installs nothing');
     const command = await saved.run(exec, { command: 'npm install', registryUrl });
     assert.equal(command.exitCode, 0, command.output);
     assert.deepEqual(

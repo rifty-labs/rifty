@@ -1,0 +1,13 @@
+{
+  "name": "typescript-hooks",
+  "private": true,
+  "dependencies": {
+    "@babel/core": "7.29.21",
+    "@babel/plugin-transform-modules-commonjs": "7.29.17",
+    "@babel/preset-typescript": "7.29.17",
+    "@babel/register": "7.29.17",
+    "@types/node": "24.19.5",
+    "ts-node": "10.9.2",
+    "typescript": "5.9.3"
+  }
+}

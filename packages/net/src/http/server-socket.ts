@@ -1,38 +1,33 @@
 /**
  * `req.socket` of a served request. A registry exchange is one connection: it opens with the
- * request and closes once the reply is out and the upload here, so Node's per-connection parts
- * (`'connection'`, the idle timeout, `closeAllConnections`) act on it. `server.close()` and the
- * process wait for it only until the program gave the whole answer (ADR-0644).
+ * request, carries the reply's bytes (`reply.ts`) and closes once the reply is out and the upload
+ * here, so Node's per-connection parts (`'connection'`, the idle timeout, `closeAllConnections`) act
+ * on it. `server.close()` and the process wait for it only until the program gave the whole answer
+ * (ADR-0644).
  */
 import {
   Duplex,
   type EventEmitter,
   NotImplementedError,
+  type WriteChunk,
   deferTick,
-  unpooledCopy,
+  unpooledFromString,
 } from '@riftydev/io';
-import { asyncContext, runInFrame } from '@riftydev/io/internal';
-import { framedReply } from '../net.ts';
+import { asyncContext, bindFrame, runInFrame } from '@riftydev/io/internal';
 import { nodeError } from './client-headers.ts';
-import { responseTick, timerDuration } from './client-socket.ts';
-import { type IncomingMessage, type IncomingMessageSocket, demand } from './request.ts';
-import type { ServerResponse } from './response.ts';
+import { handleCompletion, responseTick, timerDuration } from './client-socket.ts';
+import {
+  type IncomingMessage,
+  type MessageSocket,
+  type OutgoingMessage,
+  refusesTrailers,
+} from './node-messages.ts';
+import { Reply, connectionReset, refuseHead } from './reply.ts';
+import { demand } from './request.ts';
 import { WebSocketUpgradeSocket } from './upgrade-socket.ts';
 
-/** How the socket reaches the response it carries (`ServerResponse.tie`). */
-export interface ServerExchange {
-  readonly req: IncomingMessage;
-  /** Aborts once the client left. */
-  readonly signal: AbortSignal;
-  /** The answer's head went out. */
-  sent(): boolean;
-  /** The client has the whole body, the program has not ended it. */
-  unended(): boolean;
-  /** The connection is gone: request aborted, response closed. */
-  reset(): void;
-  /** Answer in the program's place, if nothing was sent. */
-  answer(response: Response): void;
-}
+type Done = (err?: Error | null) => void;
+type Piece = Pick<WriteChunk, 'chunk' | 'encoding'>;
 
 /**
  * A reader that took nothing for so long is not coming. Node's kernel takes about 2.6 MB in its
@@ -40,13 +35,10 @@ export interface ServerExchange {
  */
 const UNREAD_MS = 2_000;
 
-/** What its server hears of it. */
-export interface ServerSocketHooks {
-  readonly answered: () => void;
-  readonly closed: () => void;
-}
+/** Node hears that its client left about so long after it gave the last byte. */
+const LEAVE_MS = 2;
 
-export class ServerSocket extends Duplex implements IncomingMessageSocket {
+export class ServerSocket extends Duplex implements MessageSocket {
   readonly remoteAddress = '127.0.0.1';
   readonly remoteFamily = 'IPv4';
   readonly remotePort = 0;
@@ -54,147 +46,190 @@ export class ServerSocket extends Duplex implements IncomingMessageSocket {
   readonly localPort: number;
   /** Set by the server right after, as in Node. */
   server!: EventEmitter;
-  _httpMessage: ServerResponse | null = null;
+  _httpMessage: OutgoingMessage | null = null;
   /** Unset until `setTimeout`, as in Node. */
   declare timeout?: number;
+  /** The upload waits for a reader (`request.ts`). */
+  declare [demand]?: (() => void) | undefined;
+  declare readonly [refusesTrailers]: boolean;
   readonly #openedAt = performance.now();
   #expired = false;
-  readonly #raw: Uint8Array[] = [];
-  readonly #hooks: ServerSocketHooks;
-  #exchange: ServerExchange | undefined;
-  /** Outlives the exchange while its upload still arrives. */
+  readonly #reply: Reply;
+  /** Held: undici's Request owns the controller its signal follows. */
+  readonly #request: Request;
+  readonly #answered: () => void;
   #req: IncomingMessage | undefined;
-  /** The upload is here, read by the program or not. */
-  #arrived = false;
+  /** The response is closed; the program may read its upload on. */
+  #released = false;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #unread: ReturnType<typeof setTimeout> | undefined;
+  /** Callbacks of pieces that wait behind a blocked write, until they leave (`uncork`). */
+  readonly #held: { run: Done }[] = [];
   /** Stops hearing the client. */
   #unwatch: (() => void) | undefined;
-  /** In a `'clientError'` listener. */
-  #failing = false;
-  /** Its raw reply came in the middle of a response. */
-  #broken = false;
 
-  constructor(localPort: number, highWaterMark: number, hooks: ServerSocketHooks) {
-    const options = { allowHalfOpen: true, emitClose: false, highWaterMark };
+  /** `answered`: the program gave the whole answer, neither its reader nor an upload holds the server. */
+  constructor(localPort: number, request: Request, answered: () => void, highWaterMark?: number) {
+    const options = { allowHalfOpen: true, emitClose: false, decodeStrings: false, highWaterMark };
     super(options);
     this.localPort = localPort;
-    this.#hooks = hooks;
+    Object.defineProperty(this, refusesTrailers, { value: true });
+    this.#request = request;
+    this.#answered = answered;
+    this.#reply = new Reply(request.method, this.writableHighWaterMark, {
+      // Told by `end()` in its own async context if that brought the last byte, else in none.
+      whole: () => {
+        runInFrame(null, deferTick, undefined, [answered]);
+        // Written past the response, whose end would close it: closed as by a client that left.
+        if (!this._httpMessage?._headerSent) setTimeout(() => ServerSocket.release(this), LEAVE_MS);
+      },
+      gone: () => this.destroy(),
+    });
   }
 
-  override _read(): void {}
+  // What the server does with a connection is not on the object the program gets.
 
-  // Before a response starts, bytes are the reply in its place (`'clientError'` handlers); it goes
-  // out when the program ends or destroys the socket. After a whole response the client hears none;
-  // in the middle of one a `'clientError'` handler's bytes break it, here with the connection.
-  override write(...args: unknown[]): boolean {
-    this.#assertRaw();
-    return Reflect.apply(super.write, this, args);
-  }
-
-  override end(...args: unknown[]): this {
-    if (args[0] != null && typeof args[0] !== 'function') this.#assertRaw();
-    return Reflect.apply(super.end, this, args);
-  }
-
-  #assertRaw(): void {
-    if (this.#req && !this._httpMessage?.headersSent) return;
-    if (!this.#failing)
-      throw new NotImplementedError('http.socket.write', 'write to the HTTP message instead');
-    this.#broken = true;
-  }
-
-  override _write(chunk: Uint8Array, _encoding: string, cb: () => void): void {
-    this.#raw.push(unpooledCopy(chunk));
-    cb();
-  }
-
-  override _final(cb: () => void): void {
-    cb();
-    // A finished response closes the connection itself, once its bytes are out.
-    if (!this._httpMessage?.finished) this.destroy();
-  }
-
-  // What the server and the response do with a connection is not on the object the program gets.
-  static carry(socket: ServerSocket, exchange: ServerExchange): void {
-    socket.#exchange = exchange;
-    socket.#req = exchange.req;
-    const { signal } = exchange;
+  /** The request it brought; the client leaving ends both. */
+  static carry(socket: ServerSocket, req: IncomingMessage): Promise<Response> {
+    socket.#req = req;
+    const { signal } = socket.#request;
     const left = (): void => {
-      // It has all it wanted. Node's leaves later than an `end()` that is on its way: that one closes.
-      if (socket.#exchange && exchange.unended()) return;
+      const reply = socket.#reply;
+      // It has all it wanted. Node hears of it later than of an `end()` that is on its way.
+      if (reply.bodyWhole && socket._httpMessage?.finished === false)
+        setTimeout(() => socket.destroy(), LEAVE_MS);
       // A parked upload observes the reset at its next read or reply.
-      if (exchange.req[demand] && socket.#exchange && !exchange.sent())
-        exchange.req.once('close', () => socket.destroy());
+      else if (socket[demand] && !reply.started) req.once('close', () => socket.destroy());
       else socket.destroy();
     };
     socket.#unwatch = () => signal.removeEventListener('abort', left);
     if (signal.aborted) left();
     else signal.addEventListener('abort', left, { once: true });
+    return socket.#reply.response;
   }
 
   /**
-   * The program gave the whole answer: neither its reader nor an upload holds the server, which may
-   * tell its `'close'` now, in `frame`.
+   * The reply is out: the connection closes, but for the program that reads its upload on. `idleMs`:
+   * the server's keep-alive limit, which ends it where the program does not.
    */
-  static answered(socket: ServerSocket, frame: typeof asyncContext.c = null): void {
-    runInFrame(frame, socket.#hooks.answered, undefined, []);
+  static release(socket: ServerSocket, idleMs = 0): void {
+    socket.#released = true;
+    if (socket.#req?.complete || socket.writableEnded) socket.destroy();
+    else {
+      if (idleMs) socket.setTimeout(idleMs);
+      socket.#answered();
+    }
   }
 
-  /**
-   * The program waits for the reader (`'drain'`), which took so many bytes: one that stays away holds
-   * no server. Without `taken` it waits no longer.
-   */
-  static blocked(socket: ServerSocket, taken?: () => number): void {
-    clearTimeout(socket.#unread);
-    if (!taken || socket.destroyed) return;
-    const before = taken();
+  /** The upload is here in full, read by the program or not. */
+  static arrived(socket: ServerSocket): void {
+    if (socket.#released) socket.destroy();
+  }
+
+  /** The program waits for the reader (`'drain'`): one that stays away holds no server. */
+  static #awaitReader(socket: ServerSocket): void {
+    const before = socket.#reply.taken;
     socket.#unread = setTimeout(() => {
-      if (taken() > before) ServerSocket.blocked(socket, taken);
-      else ServerSocket.answered(socket);
+      if (socket.#reply.taken > before) ServerSocket.#awaitReader(socket);
+      else socket.#answered();
     }, UNREAD_MS);
     socket.#unread.unref?.();
   }
 
-  /** The response is closed: so is the connection, but for the program that reads its upload on. */
-  static release(socket: ServerSocket): void {
-    socket.#exchange = undefined;
-    socket._httpMessage = null;
-    if (socket.#arrived || socket.writableEnded) socket.destroy();
-    else ServerSocket.answered(socket, asyncContext.c);
+  override _read(): void {}
+
+  override resume(): this {
+    this[demand]?.();
+    return super.resume();
   }
 
-  /** The upload is here in full. */
-  static arrived(socket: ServerSocket): void {
-    socket.#arrived = true;
-    if (!socket.#exchange) socket.destroy();
+  // Refused before the stream takes it: after an interim head the response stays usable.
+  override write(chunk: unknown, ...rest: unknown[]): boolean {
+    if (typeof chunk === 'string' && !this.#reply.started && !this.writableLength)
+      refuseHead(chunk);
+    const cb = rest.at(-1);
+    if (typeof cb === 'function' && asyncContext.active && this.#reply.blocked) {
+      const held = { run: cb as Done };
+      this.#held.push(held);
+      rest[rest.length - 1] = function (this: unknown, err?: Error | null) {
+        held.run.call(this, err);
+      };
+    }
+    const room = super.write(chunk, ...(rest as never[]));
+    if (this.writableCorked === 0) this.#bindHeld();
+    return room;
+  }
+
+  override uncork(): void {
+    if (this.writableCorked === 1) this.#bindHeld();
+    super.uncork();
+  }
+
+  /** Node's kernel takes a piece as it leaves: its callback runs in that context, not the reader's. */
+  #bindHeld(): void {
+    for (const held of this.#held.splice(0)) held.run = bindFrame(held.run);
+  }
+
+  override _write(chunk: string | Uint8Array, encoding: string, done: Done): void {
+    this._writev([{ chunk, encoding }], done);
+  }
+
+  override _writev(pieces: readonly Piece[], done: Done): void {
+    ServerSocket.activity(this);
+    if (this.#request.signal.aborted && !this.#reply.started) {
+      done(connectionReset());
+      return;
+    }
+    for (const { chunk, encoding } of pieces) {
+      this.#reply.write(
+        typeof chunk === 'string'
+          ? unpooledFromString(chunk, encoding === 'buffer' ? 'utf8' : (encoding as 'utf8'))
+          : (chunk as Uint8Array),
+      );
+    }
+    this.#reply.whenReady(
+      bindFrame((err) => {
+        clearTimeout(this.#unread);
+        done(err);
+      }),
+    );
+    if (this.#reply.blocked) ServerSocket.#awaitReader(this);
+  }
+
+  override _final(done: Done): void {
+    this.#reply.end();
+    // The client closes its side in answer.
+    this.once('finish', () => this.destroy());
+    done();
   }
 
   _destroy(err: Error | null, cb: (err: Error | null) => void): void {
     clearTimeout(this.#timer);
     clearTimeout(this.#unread);
     this.#unwatch?.();
-    const exchange = this.#exchange;
-    this.#exchange = undefined;
-    if (this.#raw.length > 0)
-      try {
-        exchange?.answer(framedReply(this.#raw));
-      } catch {
-        // Not HTTP a client can take: it sees the connection end.
-      }
+    this.#reply.end();
     cb(err);
-    const closed = (): void => {
-      // First: a listener of the program may throw.
-      this.#hooks.closed();
-      this.emit('close', !!err);
-    };
-    // `_http_server.js` `socketOnClose`: the exchange hears it before the program's listeners.
+    const closed = (): void => responseTick(() => this.emit('close', !!err));
+    const { blocked } = this.#reply;
     const over = (): void => {
-      exchange?.reset();
-      deferTick(closed);
+      // `net.js`: a write still under way is cancelled as the handle closes.
+      if (blocked)
+        handleCompletion(() => {
+          this.#reply.settle(canceled());
+          closed();
+        });
+      // A handle closes after the ticks under way: a message destroyed with it takes two.
+      else responseTick(() => deferTick(() => deferTick(closed)));
     };
     // In no request's async context, whoever ended the connection (Node).
-    runInFrame(null, responseTick, undefined, [over]);
+    runInFrame(null, over, undefined, []);
+  }
+
+  /** `net.Socket.destroySoon` */
+  destroySoon(): void {
+    if (this.writable) this.end();
+    if (this.writableFinished) this.destroy();
+    else this.once('finish', () => this.destroy());
   }
 
   setTimeout(msecs: unknown, callback?: () => void): this {
@@ -228,42 +263,14 @@ export class ServerSocket extends Duplex implements IncomingMessageSocket {
     if (!heard.includes(true)) socket.destroy();
   }
 
-  /** `requestTimeout` (`checkConnections` → `socketOnError`): the request has not arrived in full. */
+  /** `requestTimeout` (`checkConnections`): the request has not arrived in full. */
   static expire(socket: ServerSocket, requestTimeout: number): void {
     const req = socket.#req;
     if (socket.#expired || !req || req.complete) return;
     if (performance.now() - socket.#openedAt < requestTimeout) return;
     socket.#expired = true;
-    socket.#onError(nodeError(new Error('Request timeout'), 'ERR_HTTP_REQUEST_TIMEOUT'));
+    socketOnError.call(socket, nodeError(new Error('Request timeout'), 'ERR_HTTP_REQUEST_TIMEOUT'));
   }
-
-  /** `_http_server.js` `connectionListenerInternal`: the server hears its connection's errors. */
-  static serve(socket: ServerSocket, server: EventEmitter): void {
-    socket.server = server;
-    socket.on('error', socket.#onError as never);
-    socket.on('timeout', () => ServerSocket.onIdle(socket));
-  }
-
-  /** `_http_server.js` `socketOnError` */
-  readonly #onError = (err: Error & { code?: string }): void => {
-    this.removeListener('error', this.#onError as never);
-    if (this.listenerCount('error') === 0) this.on('error', () => {});
-    let heard: boolean;
-    this.#failing = true;
-    try {
-      heard = this.server.emit('clientError', err, this);
-    } finally {
-      this.#failing = false;
-    }
-    if (heard) return void (this.#broken && this.destroy());
-    if (!this.destroyed) {
-      const [status, statusText] =
-        err.code === 'ERR_HTTP_REQUEST_TIMEOUT' ? [408, 'Request Timeout'] : [400, 'Bad Request'];
-      const headers = { connection: 'close' };
-      this.#exchange?.answer(new Response(null, { status, statusText, headers }));
-    }
-    this.destroy(err);
-  };
 
   // The registry has no TCP connection for these to act on, nor one that holds the loop.
   setNoDelay(_enable?: unknown): this {
@@ -278,6 +285,23 @@ export class ServerSocket extends Duplex implements IncomingMessageSocket {
   unref(): this {
     return this;
   }
+}
+
+/** `_http_server.js` `socketOnError`: the program's to answer, or answered and closed here. */
+export function socketOnError(this: ServerSocket, err: unknown): void {
+  this.removeListener('error', socketOnError);
+  if (this.listenerCount('error') === 0) this.on('error', () => {});
+  if (this.server.emit('clientError', err, this)) return;
+  if (this.writable && !this._httpMessage?._headerSent) {
+    const timedOut = (err as { code?: string }).code === 'ERR_HTTP_REQUEST_TIMEOUT';
+    const status = timedOut ? '408 Request Timeout' : '400 Bad Request';
+    this.write(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`);
+  }
+  this.destroy(err as Error);
+}
+
+function canceled(): Error {
+  return Object.assign(new Error('write ECANCELED'), { code: 'ECANCELED' });
 }
 
 /** A connection event with a socket the program made itself: Node parses HTTP off it. */

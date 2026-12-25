@@ -10,6 +10,7 @@ import type { ParityCase } from '../../src/types.ts';
 // byte-for-byte oracle. Default (quickjs) engine.
 const c: ParityCase = {
   code: `
+    globalThis.__RIFTY_VM_ENGINE = 'quickjs';
     const vm = require('node:vm');
     const ctx = vm.createContext({ items: ['x', 'y', 'z'], obj: { a: 1, b: 2 } });
     const p = (label, src) => {

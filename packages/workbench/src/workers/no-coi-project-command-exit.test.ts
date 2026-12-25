@@ -1,12 +1,15 @@
 import { setTimeout as hostTimeout } from 'node:timers';
+import { writeFile } from '@riftydev/runtime-js/builtins/fs';
 import { installProcessGlobals, riftyProcess } from '@riftydev/runtime-js/builtins/process';
 import {
   clearInterval,
   setTimeout as realmTimeout,
   setInterval,
 } from '@riftydev/runtime-js/builtins/timers';
+import { activeRefs } from '@riftydev/runtime-js/internal';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { openNoCoiInvocationScope } from './no-coi-invocation-scope.ts';
 import { runNoCoiProjectCommand } from './no-coi-project-command.ts';
 import '@riftydev/runtime-js';
 
@@ -37,17 +40,19 @@ function fixture(files: Record<string, string>) {
   fs.loadFixture(files);
   setSyncMirror(fs);
   Object.defineProperty(globalThis, 'process', { configurable: true, value: riftyProcess });
-  const run = async (command: string) => {
+  /** `stop`: aborted at the first output. */
+  const run = async (command: string, stop?: AbortController) => {
     let stdout = '';
     let stderr = '';
     const result = await runNoCoiProjectCommand(
       { project: { root: '/project' }, command, cwd: '/project', env: {} },
-      new AbortController().signal,
+      (stop ?? new AbortController()).signal,
       {
         fs,
         flush: async () => 'memory',
         effects: () => 'unknown',
         onOutput(chunk, stream) {
+          if (stop) hostTimeout(() => stop.abort(), 0);
           if (stream === 'stdout') stdout += chunk;
           else stderr += chunk;
         },
@@ -235,6 +240,61 @@ process.on('exit', async () => { await null; console.log('L|await'); process.exi
     expect(await run('node ok.cjs')).toMatchObject({ exitCode: 0, stdout: 'next undefined\n' });
   });
 
+  // The realm outlives its programs: a timer armed before a command is the realm's, not the
+  // command's. The program works past its due time, so it comes due while the command's process
+  // exits (after its 'exit' listener, or after a process.exit or fatal throw that ended the entry
+  // and retired the command's timers); the command's own, armed in its 'exit' listener, never
+  // runs (Node). Due 500 ms out: a slow start leaves the program's work before it (`before`).
+  it.each([
+    ['setTimeout', "'exit' listener"],
+    ['setInterval', "'exit' listener"],
+    ['setTimeout', 'process.exit in the entry'],
+    ['setInterval', 'process.exit in the entry'],
+    ['setTimeout', 'throw in the entry'],
+    ['setInterval', 'throw in the entry'],
+  ] as const)(
+    "a realm %s armed before the command, due while the command exits from its %s, still runs; the command's own does not",
+    async (method, ending) => {
+      const key = Symbol.for('rifty.test.realm-timer');
+      const work = `const realm = globalThis[Symbol.for('rifty.test.realm-timer')];
+  realm.before = realm.fired();
+  while (performance.now() < realm.due + 10);`;
+      const { fs, run } = fixture({
+        '/project/exit.cjs': `process.on('exit', () => {
+  require('node:timers').setTimeout(() => require('node:fs').writeFileSync('/project/late.txt', 'late'), 0);
+  ${ending === "'exit' listener" ? work : ''}
+});
+${ending === "'exit' listener" ? '' : `${work}\n${ending === 'throw in the entry' ? "throw new Error('entry failed');" : 'process.exit(0);'}`}`,
+      });
+      let fired = 0;
+      const timer =
+        method === 'setTimeout'
+          ? realmTimeout(() => fired++, 500).unref()
+          : setInterval(() => fired++, 500).unref();
+      const realm = { due: performance.now() + 500, fired: () => fired, before: -1 };
+      (globalThis as Record<symbol, unknown>)[key] = realm;
+      try {
+        expect(await run('node exit.cjs')).toMatchObject({
+          status: 'exited',
+          exitCode: ending === 'throw in the entry' ? 1 : 0,
+        });
+        await new Promise((resolve) => hostTimeout(resolve, method === 'setTimeout' ? 20 : 550));
+        expect({
+          before: realm.before,
+          fired: method === 'setTimeout' ? fired : fired >= 2,
+          late: fs.existsSync('/project/late.txt'),
+        }).toEqual({
+          before: 0,
+          fired: method === 'setTimeout' ? 1 : true,
+          late: false,
+        });
+      } finally {
+        clearInterval(timer);
+        delete (globalThis as Record<symbol, unknown>)[key];
+      }
+    },
+  );
+
   // Node v24.16.0: a SIGINT while those jobs run reaches no listener (20/20: `L|exit`, `L|job`, 0).
   it("a Stop while the 'exit' listeners' jobs run reaches no SIGINT listener, as Node", async () => {
     const fs = new MemoryFsSync();
@@ -327,5 +387,74 @@ describe('no-COI fs.watch across commands', () => {
       expect(await run('node first.cjs')).toMatchObject({ status: 'exited', exitCode });
       expect(await run('node second.cjs')).toMatchObject({ exitCode: 0, stdout: 'heard\n' });
     }
+  });
+});
+
+/** The requests of the realm's process not yet run or answered (`fs-io-submitted.ts`). */
+const inFlight = (): number =>
+  (Reflect.get(globalThis, Symbol.for('rifty.runtime-js.fs-io-turn.in-flight.v1')) as Set<unknown>)
+    .size;
+
+// Node ends without waiting for these; here the realm goes on to its next program (Node's: another process).
+describe('fs requests a program makes after its end joined the pool', () => {
+  const LATE = `const fs = require('node:fs');
+const late = () => { for (const f of ['late', 'next']) fs.writeFile(f, 'FROM A', () => console.log('late')); };
+process.on('exit', async () => { for (let i = 0; i < 100; i++) await null; late(); });
+`;
+  const ends = {
+    'its own end': { code: '', exitCode: 0 },
+    'process.exit': { code: 'process.exit(3);', exitCode: 3 },
+    'a fatal error': { code: "throw new Error('fatal');", exitCode: 1 },
+    'a Stop': {
+      code: "process.on('SIGINT', () => { try { process.exit(5); } catch {} }); setInterval(() => {}, 1000); console.log('up');",
+      exitCode: 5, // its own, as Node
+    },
+  };
+  for (const [name, { code, exitCode }] of Object.entries(ends))
+    it(`are dropped: ${name}`, async () => {
+      const { fs, run } = fixture({
+        '/project/a.cjs': `process.chdir('/a');\n${LATE}${code}`,
+        '/project/b.cjs':
+          "process.chdir('/b'); require('node:fs').writeFileSync('next', 'B'); process.exit(0);",
+      });
+      for (const dir of ['/a', '/b']) fs.mkdirSync(dir, { recursive: true });
+      const before = riftyProcess.rawListeners('SIGINT');
+      try {
+        const refs = activeRefs();
+        const stop = name === 'a Stop' ? new AbortController() : undefined;
+        const first = await run('node a.cjs', stop);
+        expect(first).toMatchObject({ exitCode, stdout: stop ? 'up\n' : '' });
+        expect([inFlight(), activeRefs() - refs]).toEqual([0, 0]);
+        const landed = () => ['/a/late', '/a/next'].filter((path) => fs.existsSync(path));
+        const left = landed();
+        expect(await run('node b.cjs')).toMatchObject({ exitCode: 0, stdout: '' });
+        expect([landed(), fs.existsSync('/b/late')]).toEqual([left, false]);
+        expect(new TextDecoder().decode(fs.readFileBytesSync('/b/next'))).toBe('B');
+      } finally {
+        riftyProcess.removeAllListeners('SIGINT');
+        for (const listener of before) riftyProcess.on('SIGINT', listener as () => void);
+      }
+    });
+
+  // `runtime.eval` shares the realm: its request may be in flight when a bin or a command starts.
+  it('are dropped, a request in flight before the program is not', async () => {
+    const { fs } = fixture({});
+    const write = (path: string) =>
+      new Promise<string>((done) => writeFile(path, 'x', () => done(path)));
+    const start = [inFlight(), activeRefs()];
+    const outer = write('/project/outer');
+    const scope = openNoCoiInvocationScope();
+    const heard: string[] = [];
+    void write('/project/own').then((path) => heard.push(path));
+    scope.end();
+    expect(inFlight()).toBe((start[0] ?? 0) + 1);
+    expect(await outer).toBe('/project/outer');
+    await new Promise((done) => hostTimeout(done, 20));
+    expect([fs.existsSync('/project/outer'), fs.existsSync('/project/own'), heard]).toEqual([
+      true,
+      false,
+      [],
+    ]);
+    expect([inFlight(), activeRefs()]).toEqual(start);
   });
 });

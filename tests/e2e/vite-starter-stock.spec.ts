@@ -3,6 +3,7 @@
  * (CommonJS `react` is pre-bundled), an edit is a hot update.
  */
 import { expect, test } from '@playwright/test';
+import { outsideOrigin } from '../outside-origin.ts';
 import {
   expectTerminalContains,
   expectViteDevServerReady,
@@ -33,7 +34,7 @@ for (const [starter, vite] of [
     await settled('ls vite.config.* || echo NO-CONFIG');
     await expectTerminalContains(page, /\nNO-CONFIG/u);
 
-    const base = `${new URL(page.url()).origin}/__e2e-fixtures/starter-react/`;
+    const base = `${outsideOrigin(new URL(page.url()).origin)}/__e2e-fixtures/starter-react/`;
     const files = [
       [`${starter}/package.json`, 'package.json'],
       [`${starter}/package-lock.json`, 'package-lock.json'],

@@ -1,0 +1,4 @@
+- A program that died of a signal while its children still handle theirs does nothing more: its calls to `fs`, `process.stdout`, `child_process`, `process.kill`, `process.send`, `process.exit`, `listen` and `fetch` do not return, and its uncaught errors are not reported; its ports, `WebSocket`s and `BroadcastChannel`s close at once (ADR-0651).
+- What such a program held goes to its children: the log file behind a child's stdio (`spawn` with a `fs.WriteStream`), the input it was waiting for, the locks of its `node:sqlite` files.
+- `spawn` with `process.stdout` or `process.stderr` as a child's stdio gives the child the descriptor, not the stream: a replaced `write` does not see the child's output, as in Node.
+- A child whose parent died of a signal gets `'disconnect'` and the end of its piped stdin, as in Node.

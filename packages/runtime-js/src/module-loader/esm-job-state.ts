@@ -1,4 +1,3 @@
-import { NotImplementedError } from '@riftydev/io';
 import { markModuleNamespace } from '@riftydev/io/internal';
 import { ModuleLoadError } from './errors.ts';
 import {
@@ -8,7 +7,7 @@ import {
   UNINITIALIZED_EXPORT,
 } from './esm-job-types.ts';
 import { type NamespaceBox, boxNamespace } from './namespace-box.ts';
-import type { ModuleRecord } from './registry.ts';
+import type { ModuleRecord, ModuleRegistry } from './registry.ts';
 import type { ResolvedModule } from './resolver.ts';
 
 const esmJobs = new WeakMap<ModuleRecord, EsmJob>();
@@ -22,9 +21,9 @@ export function currentJob(record: ModuleRecord, deps: EsmLoaderDeps): EsmJob | 
   return esmJobs.get(record);
 }
 
-/** The record is an ES module job's (never trusts the guest-writable `kind`). */
-export function hasEsmJob(record: ModuleRecord): boolean {
-  return safeReflectApply(weakMapHas, esmJobs, [record]) as boolean;
+/** The module's record is an ES module job's (never trusts the guest-writable `kind`). */
+export function hasEsmJob(registry: ModuleRegistry, id: string): boolean {
+  return safeReflectApply(weakMapHas, esmJobs, [registry.get(id)]) as boolean;
 }
 
 export function createEsmJob(
@@ -156,13 +155,6 @@ export function requireRaceError(id: string): ModuleLoadError {
     id,
     `Cannot require() ES Module ${id} because it is not yet fully loaded.`,
     id,
-  );
-}
-
-export function syncTransformCeiling(id: string): NotImplementedError {
-  return new NotImplementedError(
-    'module-loader.transformed-esm-via-require',
-    `Synchronous require() cannot run transformed ESM ${id}; the configured TS/TSX/JSX transform is Promise-based (ADR-0052).`,
   );
 }
 

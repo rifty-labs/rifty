@@ -48,7 +48,7 @@ export interface CreateOwnerPlaygroundSessionToolsOptions {
   readonly projectVfs: WorkbenchProjectVfs;
   readonly vfs: Vfs;
   readonly git: ReturnType<typeof makeGit>;
-  readonly commitIdentity: GitIdentity;
+  readonly commitIdentity: () => Promise<GitIdentity>;
   readonly tsWorkerUrl: string;
   readonly nodeWorkerRuntimeEnv: Readonly<Record<string, string>>;
   readonly send: (frame: OwnerPlaygroundSessionToolsFrame) => boolean | undefined;

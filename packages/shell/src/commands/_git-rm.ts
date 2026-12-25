@@ -2,6 +2,7 @@ import type { SupportedStatusEntry } from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
 import type { FsSync, Vfs } from '@riftydev/vfs';
 import { VfsError, dirname, joinPath } from '@riftydev/vfs/internal';
+import { lstatOrNull } from './_shared.ts';
 
 /** `args[0]` is `rm`. What follows `--` is a name. */
 export function parseRm(args: readonly string[]) {
@@ -65,26 +66,65 @@ export function rmRefusal(
   return text;
 }
 
-/** Deletes the file and the directories that empties, short of the caller's own. */
-export async function unlinkTracked(
-  vfs: Vfs,
-  disk: Pick<FsSync, 'lstatSync'>,
-  root: string,
+interface Worktree {
+  readonly vfs: Vfs;
+  readonly disk: Pick<FsSync, 'lstatSync'>;
+  readonly root: string;
+  readonly cwd: string;
+}
+
+/** What stands in the place of a submodule and is none: it stays, and so does all else. `''`: nothing. */
+export function submoduleRefusal(
+  { disk, root }: Worktree,
+  paths: readonly string[],
+  submodules: readonly string[],
+): string {
+  for (const path of paths.filter((p) => submodules.includes(p))) {
+    const stat = lstatOrNull(disk, joinPath(root, path));
+    if (stat?.isSymbolicLink)
+      return `error: expected submodule path '${path}' not to be a symbolic link\n`;
+    if (stat && !stat.isDirectory) return `fatal: could not remove '${path}'\n`;
+  }
+  return '';
+}
+
+/** Deletes `paths`. If the first cannot go none does, and the answer says why. */
+export async function unlinkAll(
+  worktree: Worktree,
+  paths: readonly string[],
+  submodules: readonly string[],
+): Promise<string> {
+  let removed = false;
+  for (const path of paths) {
+    const barred = await unlinkTracked(worktree, path, submodules.includes(path));
+    if (barred === undefined) removed = true;
+    else if (!removed) return `fatal: git rm: '${path}': ${barred}\n`;
+  }
+  return '';
+}
+
+/** Deletes the file and the directories that empties, short of the caller's own. Answers why it cannot. */
+async function unlinkTracked(
+  { vfs, disk, root, cwd }: Worktree,
   path: string,
-  cwd: string,
-): Promise<void> {
+  submodule: boolean,
+): Promise<string | undefined> {
   try {
+    const directory = lstatOrNull(disk, joinPath(root, path))?.isDirectory;
+    if (directory && !submodule) return 'Is a directory';
     await vfs.rm(joinPath(root, path), { force: true });
     for (let at = dirname(path); at !== '.'; at = dirname(at)) {
       const directory = joinPath(root, at);
-      if (`${cwd}/`.startsWith(`${directory}/`)) return;
-      if (disk.lstatSync(directory).isSymbolicLink) return;
-      if ((await vfs.readdir(directory)).length > 0) return;
+      if (`${cwd}/`.startsWith(`${directory}/`)) return undefined;
+      if (disk.lstatSync(directory).isSymbolicLink) return undefined;
+      if ((await vfs.readdir(directory)).length > 0) return undefined;
       await vfs.rm(directory);
     }
   } catch (error) {
-    // Its directory is gone, a file or a link to itself; or a directory with other files has its place.
-    const gone = ['ENOENT', 'ENOTDIR', 'ELOOP', 'ENOTEMPTY'];
-    if (!(error instanceof VfsError && gone.includes(error.code))) throw error;
+    const code = error instanceof VfsError ? error.code : '';
+    if (code === 'ELOOP') return 'Too many levels of symbolic links';
+    // It is gone, or its directory is, or is a file; or a directory got a file meanwhile.
+    if (!['ENOENT', 'ENOTDIR', 'ENOTEMPTY'].includes(code)) throw error;
   }
+  return undefined;
 }

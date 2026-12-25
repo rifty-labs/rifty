@@ -5,7 +5,7 @@ import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { IgnoreRules } from './ignore-rules.ts';
 import { pathspecMatch } from './pathspec.ts';
-import { gitdirOf } from './switch-tree.ts';
+import { gitdirOf } from './repo-config.ts';
 import type { StatusEntry, SupportedStatusEntry } from './types.ts';
 
 /** Reachable isomorphic-git `${head}${workdir}${stage}` statusMatrix states. */
@@ -162,7 +162,7 @@ export async function statusSkips(fs: GitFs, dir: string, path: string): Promise
   return (await rules.cover(path, false)) && (await rules.cover(path, true));
 }
 
-/** Those of the repo-relative `paths` that a rule covers, each as the file or directory it is. */
+/** Those of the repo-relative `paths` that a rule covers, each as the file or directory it is, `d/` as `d`. */
 export async function ignoredPaths(
   fs: GitFs,
   dir: string,
@@ -173,7 +173,8 @@ export async function ignoredPaths(
   for (const path of paths) {
     if (path === '.' || path.split('/').includes('.git')) continue;
     const entry = await fs.promises.lstat(joinPath(dir, path)).catch(absentOnProbe);
-    if (entry && (await rules.cover(path, entry.isDirectory()))) found.push(path);
+    const name = path.replace(/\/$/, '');
+    if (entry && (await rules.cover(name, entry.isDirectory()))) found.push(path);
   }
   return found;
 }
@@ -261,12 +262,15 @@ function readOnce(fs: GitFs): GitFs {
       lstat,
       async readdir(path) {
         // GitWalkerFs types every entry and fails on a missing one. An entry deleted since the
-        // listing is no entry.
+        // listing is no entry, nor is a path socket.
         const names = await inner.readdir(path);
         const found = await Promise.all(
           names.map((name) => lstat(joinPath(path, name)).catch(absentOnProbe)),
         );
-        return names.filter((_, i) => found[i]);
+        return names.filter((_, i) => {
+          const entry = found[i];
+          return entry && (entry.isFile() || entry.isDirectory() || entry.isSymbolicLink());
+        });
       },
     },
   };

@@ -61,10 +61,6 @@
       "Worker terminal drain fault matrix › turns corrupt output control on private peer-close into a finite loud failure ⟫ await closesWithin(closed) ⟨50 ms⟩",
       "Worker terminal drain fault matrix › uses one child seal even when closing one raw output port fails ⟫ await closesWithin(observed.closed) ⟨50 ms⟩"
     ],
-    "packages/net/src/cross-realm/cross-realm-loopback.test.ts": [
-      "cross-realm loopback client — ownership accept + refuse (ADR-0180) › delivers a streamed SSE body chunk-by-chunk (readable before the server ends) ⟫ await new Promise((r) => setTimeout(r, 20)) ⟨20 ms⟩",
-      "cross-realm loopback client — ownership accept + refuse (ADR-0180) › emits an accept frame IMMEDIATELY on a request, before the (slow) reply ⟫ await new Promise((r) => setTimeout(r, 60)) ⟨60 ms⟩"
-    ],
     "packages/net/src/cross-realm/preview-port.test.ts": [
       "cross-realm preview port — ADR-0048 streaming › idle timer re-arms per chunk — a slow live stream does NOT time out ⟫ await delay(60) ⟨60 ms⟩",
       "cross-realm preview port — ADR-0086 dispatchStruct fast-path › dispatchStruct ignores unscoped stale responders for scoped requests ⟫ await new Promise((resolve) => setTimeout(resolve, 20)) ⟨20 ms⟩",
@@ -399,9 +395,6 @@
     ],
     "packages/kernel/src/ipc/sync-dispatch.test.ts": [
       "SyncRpcDispatcher — event-driven responder (ADR-0084 #17) › wakes on Atomics.notify, not on a timer tick (huge backstop) ⟫ expect(elapsed).toBeLessThan(2000) #73ad75e7"
-    ],
-    "packages/net/src/cross-realm/cross-realm-loopback.test.ts": [
-      "cross-realm loopback client — ownership accept + refuse (ADR-0180) › resolves null (→ ECONNREFUSED) when no realm owns the port, within the probe window ⟫ expect(elapsed).toBeLessThan(2000) #a03ae3d1"
     ],
     "packages/net/src/cross-realm/preview-port.test.ts": [
       "cross-realm preview port — error paths › times out with a 502 when no worker is listening ⟫ expect(elapsed).toBeLessThan(2000) #6aff6d9f"

@@ -74,15 +74,10 @@ test('sh files and #!/bin/sh or pnpm launchers pass the Workbench terminal on as
       const oracle = await runTtyInheritOracle(row);
       expect(oracle.version).toBe('v24.16.0');
       const rifty = await execLineKeys(page, line, row.steps);
-      if (row.declared) {
-        expect.soft({ out: oracle.out, status: oracle.status }, line).toEqual(row.declared.node);
-        expect
-          .soft({ out: ttyTranscript(rifty.out), exit: rifty.exit }, line)
-          .toEqual(row.declared.rifty);
-      } else {
-        expect.soft(ttyTranscript(rifty.out), line).toBe(oracle.out);
-        expect.soft(rifty.exit, line).toEqual({ code: oracle.status, signal: null });
-      }
+      expect.soft(ttyTranscript(rifty.out), line).toBe(oracle.out);
+      // Ctrl+C reaches every program of the tree (Node: the process group's SIGINT): bash's 130.
+      const { code, signal } = rifty.exit;
+      expect.soft(signal === 'SIGINT' ? 130 : code, line).toBe(oracle.status);
       await resizeTerminal(page, 80, 24);
     }
     // A child's inherited TTY stdin has its parent's members (parity `process/tty-stdin-surface`).

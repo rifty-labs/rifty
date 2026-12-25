@@ -9,6 +9,9 @@ Date: 2026-08
 > stays the sole substitution authority. Supersedes ADR-0335 (grafts its
 > decisions verbatim, amends the two admission/replay clauses).
 
+> Correction (2026-12-24, ADR-0665): `install()` reads the recipe id on the lock's entry, not the
+> trace; the trace still decides where there is no resolver.
+
 ## Context
 
 ADR-0335 (superseding ADR-0328) made admission data: `exact-only` accepts only

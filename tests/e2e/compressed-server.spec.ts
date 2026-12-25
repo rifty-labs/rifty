@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
+import { outsideOrigin } from '../outside-origin.ts';
 import { registryLock } from '../registry-locks/locks.ts';
 import {
   bootShell,
@@ -67,7 +68,7 @@ test('npm-installed express and compression answer from the terminal as Node, a 
     seedFile,
     JSON.stringify(Object.fromEntries(FILES.map((f) => [basename(f), readFileSync(f, 'utf8')]))),
   );
-  const seed = `node -e "fetch('${new URL(page.url()).origin}/@fs${seedFile}').then((r)=>r.json()).then((files)=>{for(const f in files)require('fs').writeFileSync(f,files[f]);console.log('SEEDED')})"`;
+  const seed = `node -e "fetch('${outsideOrigin(new URL(page.url()).origin)}/@fs${seedFile}').then((r)=>r.json()).then((files)=>{for(const f in files)require('fs').writeFileSync(f,files[f]);console.log('SEEDED')})"`;
   await runTerminalLineSettled(page, seed, 60_000);
   expect(await terminalHistoryExitCode(page, seed)).toBe(0);
   await seedRegistryScenario(page, 'e2e-compressed-server');

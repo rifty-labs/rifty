@@ -64,6 +64,8 @@ export interface FsStat {
   readonly isDirectory: boolean;
   /** `lstat` of a link; absent = false. */
   readonly isSymbolicLink?: boolean;
+  /** Of a path socket alone (ADR-0660): which one. */
+  readonly socket?: string;
   /** Permission bits (no type bits); absent from a provider that keeps none. */
   readonly mode?: number;
   readonly size?: number;

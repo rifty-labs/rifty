@@ -17,7 +17,8 @@ objects, argument types, cwd anchoring, error priority, and thread-id allocation
 match Node. A CommonJS `{ eval: true }` source runs as Node's `[worker eval]`. The remaining gaps:
 
 - `new Worker(source, { eval: true })` with ES module syntax emits
-  `NotImplementedError('worker_threads.Worker.eval.module')` and exits 1; TypeScript source
+  `NotImplementedError('worker_threads.Worker.eval.module')` and exits 1 (with a port in its
+  `transferList`, `new Worker` throws it: `make-synchronous` 3 waits next); TypeScript source
   stops at `runtime-js.node-eval-typescript-context`, as `node -e` does
   (`runtime-js/node-cli-typescript-eval-context`). `node -e` runs ES module source on the browser
   hosts since 2026-12-23 (`importNodeEvalModule`): the way for a Worker too.

@@ -1,4 +1,6 @@
 export interface ProxyIdentity {
+  /** The realm's recording `Proxy`, whatever a guest puts on the global later. */
+  readonly Proxy: ProxyConstructor;
   isProxy(value: unknown): boolean;
   record(value: object, isProxy: boolean): void;
   /** A guest Proxy's target (`null` once revoked: V8 reads `[[ProxyTarget]]`); else `undefined`. */
@@ -67,6 +69,7 @@ export function createProxyIdentity(): ProxyIdentity {
     return [apply(deref, refs[0], []) as object, apply(deref, refs[1], []) as object];
   };
   return freeze({
+    Proxy: globalThis.Proxy,
     isProxy(value: unknown): boolean {
       return (
         ((typeof value === 'object' && value !== null) || typeof value === 'function') &&

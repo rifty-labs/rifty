@@ -25,9 +25,9 @@ Silent:
 
 Loud:
 
-- a relative string specifier with `?`/`#` (`import('./m.mjs?x=1')`): `MODULE_NOT_FOUND`; Node: one
+- a relative string specifier with `?`/`#` (`import('./m.mjs?x=1')`): `ERR_MODULE_NOT_FOUND`; Node: one
   instance per URL (3 for none, `?x=1`, `#h`).
-- `import.meta.resolve('./m.mjs?x')`: `MODULE_NOT_FOUND`; Node `file:///…/m.mjs?x`.
+- `import.meta.resolve('./m.mjs?x')`: `ERR_MODULE_NOT_FOUND`; Node `file:///…/m.mjs?x`.
 
 Equal to Node: a CommonJS target imported by two queried `file:` URLs evaluates once (Node's CJS cache
 is by filename); entry paths holding `#`/`?` (`node 'a#b.js'`, `c#d/a#b.mjs`, `q?.js`) run as files.
@@ -37,6 +37,11 @@ check inside `resolver.resolve` for `?`/`#` in relative, absolute and `file:` sp
 Node runs: entry paths holding `#`/`?` (CommonJS and ES module entries), `import.meta.resolve` with a
 query, and a CommonJS target with a query. Reverted; the manager kept main's behaviour declared (A) and
 sent per-URL identity here (2026-12-07).
+
+Under `module.registerHooks()` an ES module is one per URL since ADR-0652 (`ResolvedModule.suffix`,
+`moduleKey`; parity `modules/register-hooks`, `instances.mjs`); a second URL of a JSON file still gives
+the first value there, silently (Node: the file read anew). Stack columns of an instance loaded
+before an edit are read with the shifts of the later one (`setBodyShifts` keys by path).
 
 ## Question
 

@@ -173,7 +173,7 @@ async function buildKernelWorkerBundle(coreJsCode: string): Promise<string> {
           argv: ['node', '/first.cjs'],
           env: isWasi
             ? { __RIFTY_WASI_WASM_URL: 'https://example.invalid/app.wasm' }
-            : { __RIFTY_VM_ENGINE: event.data.kind === 'vm' ? 'quickjs' : 'rewrite' },
+            : { __RIFTY_VM_ENGINE: event.data.kind === 'vm' ? 'quickjs' : 'host' },
           cwd: '/',
           stdio: {
             stdout: { write() {} },
@@ -419,7 +419,7 @@ async function buildNoCoiChildWorkerBundle(): Promise<string> {
     `
       import { installNoCoiChildWorker } from ${JSON.stringify(resolve(root, 'packages/runtime-js/src/ipc/no-coi-child-worker.ts'))};
       import { nodeFetch } from ${JSON.stringify(resolve(root, 'packages/runtime-js/src/builtins/fetch/install.ts'))};
-      installNoCoiChildWorker(undefined, nodeFetch);
+      installNoCoiChildWorker(undefined, nodeFetch, undefined);
     `,
     { format: 'esm' },
   );
@@ -435,7 +435,7 @@ async function buildPageSdkBundle(): Promise<string> {
       import { installNodeRuntime } from ${JSON.stringify(resolve(root, 'packages/runtime-js/src/ipc/install-process.ts'))};
       export function installInPage() {
         const ch = new MessageChannel();
-        const spec = { pid: 2, ppid: 1, argv: ['node'], env: { __RIFTY_VM_ENGINE: 'rewrite' }, cwd: '/',
+        const spec = { pid: 2, ppid: 1, argv: ['node'], env: { __RIFTY_VM_ENGINE: 'host' }, cwd: '/',
           stdio: { stdin: ch.port1, ipc: ch.port2, stdout: {write() {}}, stderr: {write() {}} } };
         publishKernelProcessSpec(spec);
         installNodeRuntime(spec);
@@ -874,7 +874,7 @@ test.describe('Chromium 108 guest global Symbol.dispose / Symbol.asyncDispose', 
 
     await page.goto(baseUrl);
     const workerName =
-      'rifty-worker-config={"vmEngine":"rewrite","storage":{"persistence":"ephemeral"}}';
+      'rifty-worker-config={"vmEngine":"host","storage":{"persistence":"ephemeral"}}';
 
     // 2. Generic SDK / Playground REPL worker (`packages/runtime-js/src/worker-entry.ts`).
     const replResult = await page.evaluate(
@@ -959,6 +959,8 @@ test.describe('Chromium 108 guest global Symbol.dispose / Symbol.asyncDispose', 
           const worker = new Worker('/no-coi-child.js', { type: 'module' });
           const control = new MessageChannel();
           const stdin = new MessageChannel();
+          // Its owner's end: what the child would ask its own children by (ADR-0673).
+          const host = new MessageChannel();
           const decoder = new TextDecoder();
           let stdout = '';
           let stderr = '';
@@ -993,9 +995,9 @@ test.describe('Chromium 108 guest global Symbol.dispose / Symbol.asyncDispose', 
                   ipc: 'none',
                   execArgv: [],
                   eval: { source: code, print: false, execArgv: [] },
-                  vmEngine: 'rewrite',
+                  vmEngine: 'host',
                 },
-                [control.port2, stdin.port2],
+                [control.port2, stdin.port2, host.port2],
               );
             }
           };

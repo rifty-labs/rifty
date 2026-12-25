@@ -67,3 +67,4 @@ remain explicit. Non-COI does not enable `openWorkbench` without COI.
   `probeBaseUrl` and the decision 1 `options` argument are required. Decision 1's
   report sections/states remain; mode `unmet`/`limitations` carry check IDs.
   Remaining decisions unchanged.
+- 2026-12-25 — ADR-0674 renames decision 3's `rewrite` to `host`; still the default.
