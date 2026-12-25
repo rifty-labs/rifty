@@ -23,8 +23,8 @@ export class DrainedLoop {
   }
 
   /** It goes on. Each a task of its own: a listener's throw is not the drain's. */
-  goOn(): void {
-    for (const run of this.#unread.splice(0)) this.#schedule(run);
+  goOn(schedule = this.#schedule): void {
+    for (const run of this.#unread.splice(0)) schedule(run);
   }
 
   /** The drain stops judging it, and it lives on: a server listens. */

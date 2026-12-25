@@ -433,10 +433,10 @@ function beforeExitTurn(held: () => boolean, alive: () => void): boolean {
     try {
       return emitProcessBeforeExit();
     } catch (error) {
-      alive(); // Node's handled uncaught error holds the loop for one turn
       queueMicrotaskPrimordial(() => {
         throw error;
       });
+      alive(); // Node's handled uncaught error holds the loop for one turn
       return undefined;
     }
   });
@@ -573,6 +573,8 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
             beforeExitDue = false;
             const alive = (): void => {
               beforeExitDue = true;
+              // Ahead of the work the listener started, which may end before the next tick sees it.
+              loop.goOn(queueMicrotaskPrimordial);
             };
             if (beforeExitTurn(held, alive)) {
               schedule(tick);
