@@ -69,27 +69,32 @@ async function read(id) {
         .replace('maybeIncrementObserverCount(type);', 'this.#entryTypes.add(type);')
     );
   if (id === 'internal/perf/performance')
-    return source
-      .replace(
-        /return ReflectConstruct\(function Performance\(\) \{[\s\S]*?\}, \[\], Performance\);/u,
-        'const target = ReflectConstruct(EventTarget, [], Performance); target[kPerformanceBrand] = true; return target;',
-      )
-      .replace('  initEventTarget,', '')
-      .replace('  ERR_ILLEGAL_CONSTRUCTOR,', '  ERR_ILLEGAL_CONSTRUCTOR, ERR_INVALID_THIS,')
-      .replace(
-        "defineEventHandler(Performance.prototype, 'resourcetimingbufferfull');",
-        "defineEventHandler(Performance.prototype, 'resourcetimingbufferfull', 'resourcetimingbufferfull', ERR_INVALID_THIS);",
-      )
-      .replace(/writable: true,\s+value: nodeTiming,/u, 'get() { return nodeTiming.nodeTiming; },')
-      // Printing reads no missing reading: the member shows as the accessor it is.
-      .replace(
-        /(inspect\(\{\s+)nodeTiming: this.nodeTiming,/u,
-        '$1get nodeTiming() { return nodeTiming.nodeTiming; },',
-      )
-      .replace(
-        /return \{\s+nodeTiming: this.nodeTiming,[\s\S]*?\};/u,
-        'return { timeOrigin: this.timeOrigin };',
-      );
+    return (
+      source
+        .replace(
+          /return ReflectConstruct\(function Performance\(\) \{[\s\S]*?\}, \[\], Performance\);/u,
+          'const target = ReflectConstruct(EventTarget, [], Performance); target[kPerformanceBrand] = true; return target;',
+        )
+        .replace('  initEventTarget,', '')
+        .replace('  ERR_ILLEGAL_CONSTRUCTOR,', '  ERR_ILLEGAL_CONSTRUCTOR, ERR_INVALID_THIS,')
+        .replace(
+          "defineEventHandler(Performance.prototype, 'resourcetimingbufferfull');",
+          "defineEventHandler(Performance.prototype, 'resourcetimingbufferfull', 'resourcetimingbufferfull', ERR_INVALID_THIS);",
+        )
+        .replace(
+          /writable: true,\s+value: nodeTiming,/u,
+          'get() { return nodeTiming.nodeTiming; },',
+        )
+        // Printing reads no missing reading: the member shows as the accessor it is.
+        .replace(
+          /(inspect\(\{\s+)nodeTiming: this.nodeTiming,/u,
+          '$1get nodeTiming() { return nodeTiming.nodeTiming; },',
+        )
+        .replace(
+          /return \{\s+nodeTiming: this.nodeTiming,[\s\S]*?\};/u,
+          'return { timeOrigin: this.timeOrigin };',
+        )
+    );
   return source;
 }
 const set = await buildModuleSet({
