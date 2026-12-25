@@ -1,9 +1,9 @@
 ---
 area: runtime-js
 status: draft
-title: "`util.types.isPromise` answers by the tag of the value's prototypes: `Object.create(Promise.prototype)` compares as a promise, a promise with an own tag by its keys"
+title: "`util.types.isPromise` answers by the tag of the value's prototypes: `Object.create(Promise.prototype)` compares as a promise"
 created: 2026-12-09
-why: Node's `isPromise` is V8's internal check; rifty's reads the `Symbol.toStringTag` of the value's prototypes, so `Object.create(Promise.prototype)` is a promise to rifty and a promise with an own tag is none — silently, in `util.types` and in deep equality (compared by identity)
+why: Node's `isPromise` is V8's internal check; rifty's reads the `Symbol.toStringTag` of the value's prototypes, so `Object.create(Promise.prototype)` is a promise to rifty — silently, in `util.types` and in deep equality (compared by identity)
 sources: [PR-721, ADR-0593, docs/public/compat/modules.md]
 code: [packages/runtime-js/src/builtins/util-types.ts, packages/runtime-js/tests/fixtures/deep-equal/declared.cjs]
 ---
@@ -17,9 +17,8 @@ Since ADR-0593 deep equality is Node's file; for an object it ends with `isPromi
 | call | Node | rifty |
 |---|---|---|
 | same, two `Object.create(Promise.prototype)` | `true` | `false` |
-| `p = () => Object.defineProperty(Promise.resolve(1), Symbol.toStringTag, { value: 'X' })`: `util.types.isPromise(p())` | `true` | `false` |
-| `util.isDeepStrictEqual(p(), p())` | `false` | `true` |
 
+A promise with a tag of its own is one since #1533 (the value's own tag is skipped).
 Pinned both sides: `tests/fixtures/deep-equal/declared.cjs` + `declared.json`. On main before ADR-0593
 deep equality answered as Node for these (it compared keys) and wrongly for two distinct real promises.
 

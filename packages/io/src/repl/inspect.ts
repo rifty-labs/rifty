@@ -12,7 +12,7 @@ import createNodeInspect from './generated/node-inspect.js';
 import { inspectTypes } from './slot-class.ts';
 import { icuStringWidth } from './string-width.ts';
 
-export { notePromise } from './engine-details.ts';
+export { followPromise, notePromise } from './engine-details.ts';
 export { noteBuiltInPrototype } from './slot-class.ts';
 
 export type Stylize = (text: string, styleType: string) => string;
@@ -238,16 +238,16 @@ const resolved = Promise.resolve();
 const EVAL_FRAMES = /(\n +)at (?:eval \()?(\[(?:eval|stdin)\]:\d+:\d+)\)?(?:\n.*? at .*)*/u;
 
 /**
- * Node CLI `-p`'s line for a promise, `options` the console's for stdout: Node's `log` reads its
- * state at once, rifty in a snapshot turn. Any other value goes to the console's `log` itself.
+ * Node CLI `-p`'s line for a promise, or a Proxy of one, `options` the console's for stdout: Node's
+ * `log` reads its state at once, rifty in a snapshot turn. Any other value goes to the console's `log` itself.
  */
 export async function formatNodeEvalPrintValue(
-  promise: Promise<unknown>,
+  value: unknown,
   options: InspectOptions,
 ): Promise<string> {
-  followPromise(promise);
+  followPromise(value);
   await resolved;
-  const text = inspect(promise, options);
+  const text = inspect(value, options);
   return P.StringPrototypeIndexOf(text, '<rejected>') === -1
     ? text
     : P.StringPrototypeReplace(text, EVAL_FRAMES, '$1at $2');

@@ -23,7 +23,7 @@ export const PLAIN = `
 export const HIDDEN = `
       '(function f() {})', '(class K {})', '() => 1', 'new Map([[1, { a: 1 }]])', 'new Set([1])',
       'Object.assign([1], { k: 1 })', 'Array.prototype', 'Object', 'new Number(3)', 'new Array(3)',
-      'new (class D extends Date {})(0)',
+      'new (class D extends Date {})(0)', 'Object.assign(new Date(0), { x: 1 })',
 `;
 const c: ParityCase = { code: inspectVmValues(`${PLAIN}${HIDDEN}`) };
 

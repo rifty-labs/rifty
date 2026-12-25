@@ -24,16 +24,20 @@ const { toStringTag } = Symbol;
 const sliceTag = P.StringPrototypeSlice as (text: string, from: number, to: number) => string;
 /**
  * The `Symbol.toStringTag` a value's prototypes give it, else V8's `[[Class]]`: `"Map Iterator"`,
- * `"Arguments"`. No guest code runs: a getter or a Proxy on the way answers `""`.
+ * `"Arguments"`. The value's own tag says nothing of its class. No guest code runs: a getter or a
+ * Proxy on the way answers `""`.
  */
 function brand(value: unknown): string {
   if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return '';
+  let tagged = false;
   for (let link: object | null = value; link !== null; link = getPrototypeOf(link)) {
     if (isProxy(link)) return '';
     const own = getOwnPropertyDescriptor(link, toStringTag);
     if (own === undefined) continue;
-    return link !== value && typeof own.value === 'string' ? own.value : '';
+    if (link !== value) return typeof own.value === 'string' ? own.value : '';
+    tagged = true;
   }
+  if (tagged) return '';
   return sliceTag(call(objToString as Fn, value, []) as string, 8, -1);
 }
 

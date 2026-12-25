@@ -251,6 +251,10 @@ const ROWS = [
   ['weakmap-diff', () => [new WeakMap(), new WeakMap()]],
   ['weakset-diff', () => [new WeakSet(), new WeakSet()]],
   ['promise-diff', () => [Promise.resolve(1), Promise.resolve(1)]],
+  ['promise-other-tag', () => {
+    const tagged = () => Object.defineProperty(Promise.resolve(1), Symbol.toStringTag, { value: 'X' });
+    return [tagged(), tagged()];
+  }],
   ['promise-forged-tag', () => [{ [Symbol.toStringTag]: 'Promise' }, { [Symbol.toStringTag]: 'Promise' }]],
   ['promise-proxy', () => {
     const p = Promise.resolve(1);

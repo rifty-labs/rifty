@@ -25,7 +25,7 @@ More membrane shapes reached by `%s` (PR #449 review round 2, verified in-proces
   own key read `undefined` in the host (Node: the context's values); the same before PR #1393.
 
 What inspect prints otherwise is declared row by row in parity `vm/quickjs-inspect-values-declared` (`Map {}`, `Number {}`,
-`[Function: K]`, holes as `undefined`, no extra keys of an array). Compat modules.md "Class, prototype and text of a
+`[Function: K]`, holes as `undefined`, no extra keys of an array or a `Date`; a Proxy's target under `showProxy`). Compat modules.md "Class, prototype and text of a
 `node:vm` value" ⚠️. Neighbour: `runtime-js/vm-quickjs-seed-readonly-and-brand` (membrane
 brand), not a duplicate.
 

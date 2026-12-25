@@ -5,6 +5,7 @@
  * array longer than {@link DENSE_KEYS_LIMIT}.
  */
 import { primordials } from '../primordials/node-primordials.ts';
+import { withCode } from '../util/primordial-error.ts';
 import { installedProxyIdentity } from '../util/proxy-identity.ts';
 import { isDataView, isNativeError, isPromise, isProxy, isTypedArray } from '../util/util-types.ts';
 import { slotName } from './slot-class.ts';
@@ -17,6 +18,9 @@ const P = primordials as typeof primordials & {
   readonly ObjectGetOwnPropertySymbols: (value: object) => symbol[];
   readonly ObjectPrototypeHasOwnProperty: Uncurried<boolean, [key: PropertyKey]>;
   readonly ObjectPrototypePropertyIsEnumerable: Uncurried<boolean, [key: PropertyKey]>;
+  readonly RangeError: RangeErrorConstructor;
+  readonly ReflectDefineProperty: (o: object, key: PropertyKey, d: PropertyDescriptor) => boolean;
+  readonly ReflectDeleteProperty: (o: object, key: PropertyKey) => boolean;
   readonly RegExpPrototypeExec: (re: RegExp, text: string) => RegExpExecArray | null;
   readonly SymbolToStringTag: symbol;
   readonly TypedArrayPrototypeGetLength: Uncurried<number>;
@@ -67,10 +71,11 @@ export function getOwnNonIndexProperties(value: object, filter: number): (string
   return out;
 }
 
-/** The first `count` bytes as hex. */
+/** The first `count` bytes as hex, `count` read as Node's `hexSlice` reads an index. */
 export function hexOf(bytes: Uint8Array, count: number, separator = ''): string {
+  if (count <= -1) throw withCode(new P.RangeError('Index out of range'), 'ERR_OUT_OF_RANGE');
   let text = '';
-  for (let i = 0; i < count; i++) {
+  for (let i = 0; i + 1 <= count; i++) {
     const byte = bytes[i] as number;
     text += `${i > 0 ? separator : ''}${byte < 16 ? '0' : ''}${P.NumberPrototypeToString(byte, 16)}`;
   }
@@ -101,14 +106,37 @@ export function notePromise(
     result,
   ]);
 }
-/** {@link notePromise} of its state from here on, pending until told otherwise. */
-export function followPromise(promise: Promise<unknown>): void {
+/**
+ * {@link notePromise} of `value` from here on, pending until told otherwise; `false` where it is no
+ * promise, nor a Proxy of one. No guest code runs: `then` asks the promise's class for the promise it
+ * returns, so an own `constructor` hides that class meanwhile (a frozen promise cannot take one).
+ */
+export function followPromise(value: unknown): boolean {
+  let promise = value;
+  for (let of = getProxyDetails(promise, false); of !== undefined; of = getProxyDetails(of, false))
+    promise = of;
+  if (!isPromise(promise)) return false;
+  if (promises.has(promise)) return true;
+  const own = P.ObjectGetOwnPropertyDescriptor(promise, 'constructor');
+  const hidden = P.ReflectDefineProperty(promise, 'constructor', {
+    __proto__: null,
+    configurable: true,
+    value: undefined,
+  } as PropertyDescriptor);
+  try {
+    P.PromisePrototypeThen(
+      promise,
+      (result) => notePromise(promise, 'fulfilled', result),
+      (reason) => notePromise(promise, 'rejected', reason),
+    );
+  } catch {
+    return false; // its prototypes say `Promise`, V8 does not
+  } finally {
+    if (hidden && own === undefined) P.ReflectDeleteProperty(promise, 'constructor');
+    else if (hidden) P.ObjectDefineProperty(promise, 'constructor', own as PropertyDescriptor);
+  }
   promises.set(promise, [constants.kPending, '<pending>']);
-  P.PromisePrototypeThen(
-    promise,
-    (value) => notePromise(promise, 'fulfilled', value),
-    (reason) => notePromise(promise, 'rejected', reason),
-  );
+  return true;
 }
 const unknownState: PromiseDetails = [constants.kPending, '<state unknown>'];
 const getPromiseDetails = (promise: object): PromiseDetails =>

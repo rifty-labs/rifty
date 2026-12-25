@@ -43,13 +43,11 @@ const {
   ArrayIsArray,
   ArrayPrototypeUnshift,
   ErrorCaptureStackTrace,
-  MapPrototypeForEach,
   MapPrototypeGet,
   MapPrototypeValues,
   ObjectKeys,
   ObjectPrototypeHasOwnProperty,
   SafeMap,
-  SetPrototypeForEach,
 } = primordials as unknown as {
   ArrayIsArray(value: unknown): boolean;
   ObjectKeys(value: object): string[];
@@ -58,8 +56,6 @@ const {
   MapPrototypeGet<V>(map: Map<unknown, V>, key: unknown): V | undefined;
   MapPrototypeValues<V>(map: Map<unknown, V>): Iterable<V>;
   ErrorCaptureStackTrace(target: object, above: unknown): void;
-  MapPrototypeForEach(list: object, each: (value: unknown, key: unknown) => void): void;
-  SetPrototypeForEach(list: object, each: (value: unknown, key: unknown) => void): void;
   SafeMap: new <K, V>(entries: readonly (readonly [K, V])[]) => Map<K, V>;
 };
 const { ReflectApply } = primordials;
@@ -323,18 +319,19 @@ export class Console {
   };
 
   time = (label: unknown = 'default'): void => {
-    const name = `${label}`;
+    const name = timerLabel(label);
     if (this.#times.has(name)) warn(`Label '${name}' already exists for console.time()`);
     else this.#times.set(name, performanceNow());
   };
 
   timeEnd = (label: unknown = 'default'): void => {
-    this.#logTime(`${label}`, 'console.timeEnd()', []);
-    this.#times.delete(`${label}`);
+    const name = timerLabel(label);
+    this.#logTime(name, 'console.timeEnd()', []);
+    this.#times.delete(name);
   };
 
   timeLog = (label: unknown = 'default', ...data: unknown[]): void => {
-    this.#logTime(`${label}`, 'console.timeLog()', data);
+    this.#logTime(timerLabel(label), 'console.timeLog()', data);
   };
 
   #logTime(name: string, caller: string, data: readonly unknown[]): void {
@@ -379,12 +376,11 @@ export class Console {
       const at: string[] = [];
       const keys: string[] = [];
       const values: string[] = [];
-      const each = isMap(data) ? MapPrototypeForEach : SetPrototypeForEach;
-      each(data, (value, key) => {
+      for (const item of data) {
+        if (isMap(data)) keys[keys.length] = cell((item as [unknown, unknown])[0]);
+        values[values.length] = cell(isMap(data) ? (item as [unknown, unknown])[1] : item);
         at[at.length] = cell(at.length);
-        keys[keys.length] = cell(key);
-        values[values.length] = cell(value);
-      });
+      }
       return isMap(data)
         ? final(['(iteration index)', 'Key', 'Values'], [at, keys, values])
         : final(['(iteration index)', 'Values'], [at, values]);
@@ -419,6 +415,13 @@ export class Console {
     }
     return final(head, columns);
   };
+}
+
+/** Node reads a timer's label a second time, for its trace event's name. */
+function timerLabel(label: unknown): string {
+  const name = `${label}`;
+  void `${label}`;
+  return name;
 }
 
 const warn = (message: string): void => {

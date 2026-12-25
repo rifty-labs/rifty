@@ -4,8 +4,8 @@ Status: Accepted
 Date: 2026-12
 
 > TL;DR: rifty's hand-written inspector is deleted; `util.inspect`, `console.*`, `util.format`, the REPL, `node -p` and
-> every message that prints a value use Node v24.16.0's `lib/internal/util/inspect.js`, one copy per realm. What only V8
-> can answer prints as unknown, never as a guess.
+> the messages of Node's generated files and of rifty's shared error helpers use Node v24.16.0's
+> `lib/internal/util/inspect.js`, one copy per realm. What only V8 can answer prints as unknown, never as a guess.
 
 ## Context
 

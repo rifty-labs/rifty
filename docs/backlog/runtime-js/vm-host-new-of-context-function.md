@@ -18,7 +18,8 @@ Parity-runner, in-process, QuickJS vm, Node v24.16.0; the same on `main` before 
 - A method called on such an object (`x.inc()` with `this.a++`) loses its writes too.
 - `vm.runInNewContext('class K {}; K')`, `new K()` and `class L extends K {}`: Node constructs,
   rifty throws the `TypeError` above.
-- `K.prototype` is the thunk's own empty object: `k instanceof K` is `false` for the context's `k`, a
+- `K.prototype` is the thunk's own empty object: `Object.getPrototypeOf(k) === K.prototype` is
+  `false` for the context's `k` (`k instanceof K` is `true`), a
   method of the context's class is not on it, `F.prototype = { n: 7 }` is not told to the context.
 - `Object.create(ctxObject).a = 2` writes to `ctxObject` (Node: to the new object);
   `Object.setPrototypeOf(ctxObject, p)` is lost.

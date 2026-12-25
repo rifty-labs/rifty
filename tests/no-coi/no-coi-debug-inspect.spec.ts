@@ -84,6 +84,7 @@ test('a value of runtime.eval prints as in the REPL of native Node', async ({ pa
     '[new Proxy({ a: 1 }, {}), "it\'s", 10n, Symbol("s"), null]',
     'Object.assign(new RangeError("m"), { stack: "RangeError: m", code: "E" })',
     '[new URL("http://u:p@a.b/c?d=1#e"), new URLSearchParams("a=1&b=2")]',
+    'require("node:util").format("%o", new URL("http://u:p@a.b:81/c?d=1#e"))',
     '[new Headers({ a: "1", "x-b": "2" }), new Response(null, { status: 201 }).headers]',
     '[Buffer.from("hi"), new Map([[1, new Set([2])]]), class K {}, new Uint8Array(2)]',
     '"text"',

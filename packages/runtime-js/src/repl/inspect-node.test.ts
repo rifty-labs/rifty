@@ -7,6 +7,7 @@ import nodeUtil from 'node:util';
 import { Buffer as RiftyBuffer } from '@riftydev/io';
 import {
   type InspectOptions,
+  followPromise,
   formatNodeEvalPrintValue,
   inspect,
   proxyIdentity,
@@ -182,5 +183,7 @@ describe('inspect prints what Node prints', () => {
     await formatNodeEvalPrintValue(pending, {});
     for (const each of [promise, rejected, pending, { a: [promise] }])
       expect(inspect(each)).toBe(nodeUtil.inspect(each));
+    // No promise to follow: the console prints it, as Node's `log`.
+    expect(followPromise(Object.create(Promise.prototype))).toBe(false);
   });
 });
