@@ -13,6 +13,7 @@
  */
 import { registerBuiltins } from '@riftydev/io';
 import { globalProcessManager, readKernelProcessSpec, readKernelSyncApi } from '@riftydev/kernel';
+import { atGuestDeath } from '@riftydev/kernel/internal';
 import { netBuiltins, realmHeld } from '@riftydev/net/internal/builtins';
 import { sqliteBuiltins } from '@riftydev/net/internal/sqlite-builtins';
 import {
@@ -107,7 +108,8 @@ async function bootstrapDevServerChild(): Promise<void> {
   };
 
   try {
-    const { onRegistryChange, listPorts } = await import('@riftydev/net');
+    const { leaveRealm, onRegistryChange, listPorts } = await import('@riftydev/net');
+    atGuestDeath(leaveRealm);
     const { serveCurrentPorts, serveProgramPort, watchServedPorts } = await import(
       './port-watch.ts'
     );

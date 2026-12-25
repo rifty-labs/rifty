@@ -21,15 +21,6 @@ const received = (text: string): string => text.replace(new RegExp(` ?${LOST}$`)
 
 export const DECLARED: readonly Declared[] = [
   {
-    why: 'a request of another process reaches its server when its body is whole: no answer before',
-    applies: (cell, _node, rifty) => cell.two && cell.upload === 'half' && received(rifty) === '',
-  },
-  {
-    why: 'a connection another process ends without an answer is a 502 of the bridge',
-    applies: (cell, node, rifty) =>
-      cell.two && /^502 data end/.test(rifty) && (node === LOST || cell.server === 'net'),
-  },
-  {
     why: "a net.Server's raw reply is sent when its socket ends (backlog net/net-framed-reply-framing)",
     applies: (cell, _node, rifty) =>
       cell.server === 'net' && cell.answer.endsWith('-open') && received(rifty) === '',

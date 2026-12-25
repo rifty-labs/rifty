@@ -82,7 +82,7 @@ export function openWebSocketClientUpgrade(
   let opened = false;
   let closed = false;
   let timer: ReturnType<typeof setTimeout>;
-  // As in `dispatchCrossRealmLoopback`: the lock tells whether a server is there, not the clock.
+  // As in `requestSiblingRealm`: the lock tells whether a server is there, not the clock.
   // One that began to listen after the dial never got its `open`: Node had refused by then.
   const server = portChannelNameFor(wsUrl);
   const listened = channelHeld(server);

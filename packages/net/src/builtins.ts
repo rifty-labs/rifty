@@ -6,12 +6,14 @@ import {
   type BuiltinGroup,
   endSockets,
   registerHttpBuiltinFactory,
+  registerHttpExchange,
   registerHttpTls,
 } from '@riftydev/io';
 import { claimedHandlers, dropClaims, releasePort } from './cross-realm/port-claim.ts';
 import { holdRealm } from './cross-realm/realm-life.ts';
 import { connectHttp, hasIntent } from './http/agent-connect.ts';
 import { requestWithAgent } from './http/client.ts';
+import { exchangeHttp } from './http/exchange.ts';
 import http from './http/index.ts';
 import { connectOptions, registryConnect } from './http/registry-socket.ts';
 import https from './https.ts';
@@ -44,6 +46,7 @@ export const netBuiltins: BuiltinGroup = {
   install() {
     void realmHeld();
     registerHttpBuiltinFactory(guestHttpBuiltins);
+    registerHttpExchange(exchangeHttp);
     registerHttpTls((...args) => {
       const options = connectOptions(args, true);
       if (!hasIntent(options)) {

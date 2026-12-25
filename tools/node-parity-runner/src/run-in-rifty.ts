@@ -48,7 +48,7 @@ import {
   type PhysicalWorkerProgress,
   isPhysicalWorkerProgress,
 } from './case-bounds.ts';
-import { installCaseNetworkTransport } from './case-network-transport.ts';
+import { installCaseFetch, installCaseNetworkTransport } from './case-network-transport.ts';
 import * as hostMachine from './host-machine.ts';
 import { kernelWorkerEnv, workerBundle } from './kernel-worker-bundle.ts';
 import {
@@ -77,6 +77,7 @@ import {
   type NodeCliEvalVfsProbe,
   type PhysicalStdioDeliveryFault,
   type RunInRiftyOptions,
+  changesItsRealm,
 } from './run-in-rifty-options.ts';
 import { caseStore } from './run-in-rifty-store.ts';
 import { runInRiftyWorker, tapStdout, tapStdoutText } from './run-stdout.ts';
@@ -1414,6 +1415,7 @@ export async function runInRiftyInCurrentRealm(
     // The HTTP factory binds each guest's agents at loader construction.
     if (testCase.kind === 'http') cleanups.defer(await installHttpMode());
     if (testCase.composedWithoutNet) registerBuiltins([netAbsent]);
+    if (testCase.nodeFetch) await installCaseFetch();
 
     // As every realm rifty runs guests in (ADR-0641); a case that replaces `Function` restores it.
     installRealmFunction();
@@ -1771,7 +1773,7 @@ export async function runInRifty(
   );
   validateRunOptions(testCase, options);
   if (
-    (isSeededProcessCase(testCase) || testCase.patchesSharedRealm || testCase.composedWithoutNet) &&
+    (isSeededProcessCase(testCase) || changesItsRealm(testCase)) &&
     options.createMessageChannel === undefined
   ) {
     return runInDisposableWorker(

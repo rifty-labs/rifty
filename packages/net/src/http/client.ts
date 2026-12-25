@@ -9,11 +9,10 @@
  * cannot get the wire bytes on this transport (compat `http.md`). A length the
  * transport cannot vouch for (CORS hid the coding) is not shown.
  */
-import { hasPortTable, portOwner } from '@riftydev/io';
+import { hasPortTable, isLoopbackHost, portOwner } from '@riftydev/io';
 import { claimWon } from '../cross-realm/port-claim.ts';
-import { dispatchCrossRealmLoopback } from '../cross-realm/preview-port.ts';
 import { channelHeld } from '../cross-realm/realm-life.ts';
-import { dispatchToPort, getHandler } from '../registry.ts';
+import { getHandler } from '../registry.ts';
 import { portChannelNameForPort } from '../ws/channel.ts';
 import { type AgentInstance as Agent, Agent as HttpAgent } from './agent.ts';
 import { connResetException, handoffUpgrade } from './client-connection.ts';
@@ -27,7 +26,7 @@ import {
   openWebSocketClientUpgrade,
 } from './client-upgrade.ts';
 import { transportDecodedHeaders } from './decoded-headers.ts';
-import { isLoopbackHost } from './loopback.ts';
+import { CROSS_REALM_PROBE_MS, exchangeWithPort, loopbackAddress } from './exchange.ts';
 import { fetchHttp } from './registry-route.ts';
 import type { IncomingMessageFromFetch } from './request.ts';
 
@@ -58,10 +57,6 @@ export interface RequestOptions {
 type RequestUrlInput = string | URL;
 
 export type ClientResponse = IncomingMessageFromFetch;
-
-// Where no realm holds the port (ADR-0180): one that has just begun to listen may still accept. Then
-// ECONNREFUSED, which Node gives at once. A realm that holds it is waited for.
-const CROSS_REALM_PROBE_MS = 500;
 
 function bracketIpv6Host(host: string): string {
   if (host.startsWith('[')) return host;
@@ -109,8 +104,7 @@ function routeClientRequest(url: string): ClientRoute {
   const port = parsed.port === '' ? 80 : Number(parsed.port);
   if (!Number.isInteger(port)) return { kind: 'fetch' };
   if (getHandler(port) !== null) return { kind: 'local', port };
-  const address = parsed.hostname.includes(':') ? '::1' : '127.0.0.1';
-  return { kind: 'refused', address, port };
+  return { kind: 'refused', address: loopbackAddress(parsed.hostname), port };
 }
 
 function headerRecord(pairs: readonly [string, string][]): Record<string, string> {
@@ -130,8 +124,8 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
   if (!route) throw connResetException('socket hang up');
   if (route.kind === 'refused' && (await claimWon(route.port))) route = routeClientRequest(out.url);
   // The table knows every server (ADR-0671): refused at once, an upload still arriving or not.
-  const owner = route.kind === 'refused' && hasPortTable() ? portOwner(route.port) : undefined;
-  if (route.kind === 'refused' && owner === 0) throw connRefusedError(route.address, route.port);
+  if (route.kind === 'refused' && hasPortTable() && portOwner(route.port) === 0)
+    throw connRefusedError(route.address, route.port);
   const headers = headerRecord(out.headers);
   if (out.socket instanceof DirectSocket && headers.upgrade) {
     throw socketRefusal('upgrade', 'a direct local connection carries plain HTTP only');
@@ -173,6 +167,11 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
   if (out.body !== null && (out.method === 'GET' || out.method === 'HEAD')) {
     throw new TypeError(`Request with ${out.method} method cannot have a body`);
   }
+  if (route.kind !== 'fetch') {
+    // Not bound in this realm: a sibling's port, or refused.
+    const address = route.kind === 'refused' ? route.address : '127.0.0.1';
+    return { response: await exchangeWithPort(route.port, address, out) };
+  }
   const init: RequestInit & { duplex?: 'half' } = {
     method: out.method,
     headers: out.headers as [string, string][],
@@ -181,23 +180,6 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
   if (out.body !== null) {
     init.body = out.body as unknown as BodyInit;
     init.duplex = 'half';
-  }
-  if (route.kind === 'refused') {
-    // Loopback miss in THIS realm. Probe sibling realms via the preview broker
-    // before refusing (ADR-0180): an owning realm serves the reply (streamed
-    // bodies stay live, chunk-by-chunk); no owner → Node-shaped ECONNREFUSED.
-    // The local registry was consulted first.
-    const body = out.body === null ? null : await drainRequestBodyChunks(out.body);
-    const crossRealm = await dispatchCrossRealmLoopback(
-      route.port,
-      { url: out.url, method: out.method, headers, body },
-      { probeTimeoutMs: CROSS_REALM_PROBE_MS, signal: out.signal, owner },
-    );
-    if (crossRealm === null) throw connRefusedError(route.address, route.port);
-    return { response: crossRealm };
-  }
-  if (route.kind === 'local') {
-    return { response: await dispatchToPort(route.port, new Request(out.url, init)) };
   }
   // Sending the headers counts as activity on an idle-timed connection.
   out.socket.activity();
@@ -345,26 +327,6 @@ function resolveAgent(opts: RequestOptions, globalAgent: () => unknown) {
 function agentOptions(opts: RequestOptions, host: string, port: number): Record<string, unknown> {
   const { signal: _signal, ...rest } = opts;
   return { __proto__: null, ...rest, host, port };
-}
-
-async function drainRequestBodyChunks(
-  body: ReadableStream<Uint8Array>,
-): Promise<readonly Uint8Array[]> {
-  const reader = body.getReader();
-  const chunks: Uint8Array[] = [];
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (value === undefined || value.byteLength === 0) continue;
-      const copy = new Uint8Array(value.byteLength);
-      copy.set(value);
-      chunks.push(copy);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  return chunks;
 }
 
 /** Node urlToHttpOptions: own properties, then URL fields, then request overrides. */

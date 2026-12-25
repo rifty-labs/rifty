@@ -22,6 +22,15 @@
 // What the no-COI owner's start graph takes: `./internal/primitives`. The rest only the root has.
 export * from './primitives.ts';
 export {
+  httpExchange,
+  isLoopbackHost,
+  isLoopbackUrl,
+  registerHttpExchange,
+  type HttpExchange,
+  type HttpExchangeAnswer,
+  type HttpExchangeRequest,
+} from './loopback.ts';
+export {
   type SocketFiles,
   endSockets,
   registerSocketEnd,

@@ -12,8 +12,8 @@ import {
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { request } from '../http/client.ts';
 import { createServer } from '../http/server.ts';
-import { channelNameFor, portChannelNameForPort } from '../ws/channel.ts';
-import { dispatchCrossRealmLoopback, previewPortChannelUrl } from './preview-port.ts';
+import { portChannelNameForPort } from '../ws/channel.ts';
+import { portName, requestSiblingRealm, serveSiblingRealms } from './loopback.ts';
 import { holdChannel } from './realm-life.ts';
 
 const KEY = 'dGhlIHNhbXBsZSBub25jZQ==';
@@ -44,9 +44,14 @@ it('`listen(0)` with every port of the range taken is EADDRINUSE, as in Node', a
   server.close();
 });
 
+const ask = (port: number, method = 'GET', probeMs = 60_000) => {
+  const signal = new AbortController().signal;
+  const exchange = { url: `http://localhost:${port}/`, method, headers: [], body: null, signal };
+  return requestSiblingRealm(port, exchange, probeMs, new Error('refused'));
+};
+
 it('a client of a port nobody has is refused at once', async () => {
-  const request = { url: 'http://localhost:3002/', method: 'GET', headers: {}, body: null };
-  expect(await dispatchCrossRealmLoopback(3002, request, { probeTimeoutMs: 60_000 })).toBe(null);
+  await expect(ask(3002)).rejects.toThrow('refused');
 });
 
 it('a client of a port nobody has is refused before its upload is over', async () => {
@@ -86,23 +91,31 @@ it('a port of another process is refused without a wait', async () => {
   expect(await refused).toEqual(['EADDRINUSE', false]);
 });
 
-it('an upload whose server is replaced as it goes out is reset, the next server hears nothing', async () => {
+it('a port that changes hands as the request goes out is reset, the next server hears nothing', async () => {
   const owner = inAnother(() => takePort(3004));
-  const next = new BroadcastChannel(channelNameFor(previewPortChannelUrl(3004)));
-  const heard: string[] = [];
-  // The client's last frame: whatever it sent before has come too.
-  const left = new Promise<void>((resolve) => {
-    next.onmessage = ({ data }) => {
-      heard.push(data.type);
-      if (data.type === 'cancel') resolve();
-    };
-  });
-  const upload = { url: 'http://localhost:3004/', method: 'POST', headers: {}, body: null };
-  const answer = dispatchCrossRealmLoopback(3004, upload, { owner });
+  const next = new BroadcastChannel(portName(3004));
+  const heard: unknown[] = [];
+  next.onmessage = ({ data }) => heard.push(data);
+  const answer = ask(3004, 'POST');
   endRun(owner);
   inAnother(() => takePort(3004));
   await expect(answer).rejects.toMatchObject({ code: 'ECONNRESET' });
-  await left;
-  expect(heard).toEqual(['cancel']);
+  // Whatever the client posted before has come too.
+  const last = new BroadcastChannel(portName(3004));
+  last.postMessage('last');
+  await once(next as never, 'message');
+  expect(heard).toEqual(['last']);
   next.close();
+  last.close();
+});
+
+it('a server that has the port but did not hear the request yet gets it once', async () => {
+  inAnother(() => takePort(3006));
+  const answer = ask(3006, 'POST', 20);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  let served = 0;
+  const stop = serveSiblingRealms(3006, () => new Response(`${++served}`));
+  expect(await (await answer).text()).toBe('1');
+  expect(await (await ask(3006)).text()).toBe('2');
+  stop();
 });

@@ -108,11 +108,17 @@ export class ServerSocket extends Duplex implements MessageSocket {
     return socket.#reply.response;
   }
 
-  /** The reply is out: the connection closes, but for the program that reads its upload on. */
-  static release(socket: ServerSocket): void {
+  /**
+   * The reply is out: the connection closes, but for the program that reads its upload on. `idleMs`:
+   * the server's keep-alive limit, which ends it where the program does not.
+   */
+  static release(socket: ServerSocket, idleMs = 0): void {
     socket.#released = true;
     if (socket.#req?.complete || socket.writableEnded) socket.destroy();
-    else socket.#answered();
+    else {
+      if (idleMs) socket.setTimeout(idleMs);
+      socket.#answered();
+    }
   }
 
   /** The upload is here in full, read by the program or not. */

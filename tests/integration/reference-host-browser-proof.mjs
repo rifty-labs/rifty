@@ -151,7 +151,7 @@ export async function provePackedReferenceHost(root, registryUrl) {
           'src/route.js': originalRoute,
           'verify.mjs':
             "import {route} from './src/route.js'; const response=route(new Request('http://project.test/health')); console.log(response.status,await response.text());",
-          'build-log.mjs': `console.log('out-a'); console.error('err-b'); console.log('out-c'); await (await fetch(${JSON.stringify(`${modelOrigin}/hold-build`)})).text();`,
+          'build-log.mjs': `console.log('out-a'); console.error('err-b'); console.log('out-c'); await (await fetch(${JSON.stringify(`${modelOrigin.replace('127.0.0.1', 'outside.localhost')}/hold-build`)})).text();`,
           'vite.config.js': 'export default {build:{minify:false,sourcemap:false}};',
         });
         for (const phase of ['fetch', 'entries', 'flush-cache', 'flush-payload'])
