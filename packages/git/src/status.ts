@@ -5,7 +5,7 @@ import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { IgnoreRules } from './ignore-rules.ts';
 import { pathspecMatch } from './pathspec.ts';
-import { gitdirOf } from './switch-tree.ts';
+import { gitdirOf } from './repo-config.ts';
 import type { StatusEntry, SupportedStatusEntry } from './types.ts';
 
 /** Reachable isomorphic-git `${head}${workdir}${stage}` statusMatrix states. */

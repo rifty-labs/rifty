@@ -1,4 +1,4 @@
-import { openHostBroadcastChannel } from '@riftydev/io';
+import { leavePort, openHostBroadcastChannel } from '@riftydev/io';
 /**
  * Cross-realm bind-claim for `listen(port)` (ADR-0186).
  *
@@ -162,6 +162,7 @@ export function claimPort(
  * this realm never owned (e.g. a server that lost its claim).
  */
 export function releasePort(port: number): void {
+  leavePort(port);
   const channel = owned.get(port);
   if (!channel) return;
   owned.delete(port);

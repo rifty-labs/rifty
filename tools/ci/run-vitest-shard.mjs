@@ -13,7 +13,7 @@ import { createRequire } from 'node:module';
 import { cpus } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { planShards, vitestUnit } from './shard-plan.mjs';
+import { planNotes, planShards, vitestUnit } from './shard-plan.mjs';
 
 const REPORTER = fileURLToPath(new URL('./vitest-ids-reporter.mjs', import.meta.url));
 /** CLI reporters replace the config's: the registry lane reporter (ADR-0586) is named here too. */
@@ -73,7 +73,11 @@ function main() {
   const listed = [...fileOf.keys()].sort();
   const durations = JSON.parse(readFileSync(DURATIONS, 'utf8'))[lane] ?? {};
   const mine = planShards(listed, durations, total)[shard - 1];
-  console.log(`${lane} ${spec}: ${mine.length} of ${listed.length} files\n  ${mine.join('\n  ')}`);
+  const notes = planNotes(lane, spec, listed, mine, durations);
+  console.log(
+    `${lane} ${spec}: ${mine.length} of ${listed.length} files, ${notes.planned}\n  ${mine.join('\n  ')}`,
+  );
+  for (const n of notes.notices) process.stdout.write(`${n}\n`);
 
   const errors = [];
   let status = 1;

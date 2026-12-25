@@ -1,5 +1,5 @@
 /**
- * The `rewrite` engine as the dispatcher sees it: `vm-engine.js` (`scope-engine.ts` and what it
+ * The `host` engine as the dispatcher sees it: `vm-engine.js` (`scope-engine.ts` and what it
  * imports, by `tools/publishing/generate-vm-engine.mjs`), one file the program's first context or
  * script reads (ADR-0640). This is the part every bundle with `node:vm` carries.
  */
@@ -53,7 +53,7 @@ function engine(): VmEngine {
 }
 
 export const scopeEngine: VmEngine = {
-  name: 'rewrite',
+  name: 'host',
   checkSyntax: (script) => engine().checkSyntax?.(script),
   initContext: (context, codeGeneration) => engine().initContext(context, codeGeneration),
   run: (script, context) => engine().run(script, context),

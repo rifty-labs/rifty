@@ -7,7 +7,7 @@ export const httpMatrix = {
     [
       '`http.createServer` / `http.Server`',
       '✅',
-      "Node's constructor function and emitter: the handler is a `'request'` listener; every `listen` form with a port; `'connection'`, `'drop'`, `maxConnections`, `getConnections` (parity `http/server-*`, ADR-0644). A port is claimed first (row Cross-realm `EADDRINUSE`): `listening` and `address()` turn on with `'listening'`, not inside `listen(port)`, but a `node:http` request the same process makes in that window waits for the claim; one of another process can be refused (backlog `net/listen-claim-window-busy-owner`). `listen` on a pipe path, `fd` or `handle` and `emit('connection', socket)` with your own socket throw `NotImplementedError`",
+      "Node's constructor function and emitter: the handler is a `'request'` listener; every `listen` form with a port; `'connection'`, `'drop'`, `maxConnections`, `getConnections` (parity `http/server-*`, ADR-0644). In no-COI a port is claimed first (row Cross-realm `EADDRINUSE`): `listening` and `address()` turn on with `'listening'`, not inside `listen(port)`, but a `node:http` request the same process makes in that window waits for the claim; one of another process can be refused (backlog `net/listen-claim-window-busy-owner`). `listen` on a pipe path, `fd` or `handle` and `emit('connection', socket)` with your own socket throw `NotImplementedError`",
     ],
     [
       '`createServer` options and server timeouts',
@@ -17,7 +17,7 @@ export const httpMatrix = {
     [
       "`server.on('upgrade')` WebSocket",
       '⚠️',
-      'Bridge-backed RFC 6455 upgrade socket; browser Origin and target Host remain distinct; real npm `ws` server and client modes tested on registered local ports, also between two processes: when one is killed the other gets 1006. The no-COI tier reaches no server of another process: `NotImplementedError` `http.ClientRequest.upgrade` (backlog `net/no-coi-ws-between-processes`). With no server on the port `ECONNREFUSED` takes 0.5 s; Node gives it at once. Servers that validate Origin (webpack-dev-server, Angular CLI, Storybook on webpack-dev-server) must allow-list the exact Playground page hostname in their own visible config; the bridge does not rewrite Host or Origin. A base HTTP client upgrade can also reach a separate URL bridge and loses an explicit Host header (backlog `net/http-upgrade-destination-and-host`). A refused upgrade (`401` written to the socket, `ServerResponse#assignSocket`) fails the client with an error without a code: the status and body do not reach it (`net/upgrade-refusal-reply-lost`).',
+      'Bridge-backed RFC 6455 upgrade socket; browser Origin and target Host remain distinct; real npm `ws` server and client modes tested on registered local ports, also between two processes: when one is killed the other gets 1006. The no-COI tier reaches no server of another process: `NotImplementedError` `http.ClientRequest.upgrade` (backlog `net/no-coi-ws-between-processes`). Servers that validate Origin (webpack-dev-server, Angular CLI, Storybook on webpack-dev-server) must allow-list the exact Playground page hostname in their own visible config; the bridge does not rewrite Host or Origin. A base HTTP client upgrade can also reach a separate URL bridge and loses an explicit Host header (backlog `net/http-upgrade-destination-and-host`). A refused upgrade (`401` written to the socket, `ServerResponse#assignSocket`) fails the client with an error without a code: the status and body do not reach it (`net/upgrade-refusal-reply-lost`).',
     ],
     [
       'WebSocket bridge flow control',
@@ -59,17 +59,17 @@ export const httpMatrix = {
     [
       '`listen` on a bound port',
       '✅',
-      'Emits an async `error` `EADDRINUSE` (errno -98, syscall `listen`) — server not bound, no `listening`. Catches an intra-realm double-listen (ADR-0157) AND a cross-realm one (ADR-0186): a bind-claim broadcast over the per-port BroadcastChannel refuses a port a sibling Worker realm already owns, unless that one computes (row Cross-realm `EADDRINUSE`)',
+      'Emits an async `error` `EADDRINUSE` (errno -98, syscall `listen`) — server not bound, no `listening`. Catches an intra-realm double-listen (ADR-0157) AND a cross-realm one (row Cross-realm `EADDRINUSE`)',
     ],
     [
       '`listen(0)` / `listen({ port: 0 })` ephemeral',
       '⚠️',
-      'Allocates a free virtual port from the realm registry; `address().port` reflects it until `close()`; distinct per concurrent server of one process (parity-pinned). Two processes can get the same port, and both then handle a request to it (ADR-0186 D5, `backlog/net/listen-zero-one-port-in-two-processes`)',
+      'Allocates a free port of 49152–65535; `address().port` reflects it until `close()`; distinct per concurrent server (parity-pinned), of all processes of the project in COI. With all of them taken: `EADDRINUSE`, as in Node. no-COI: two processes can get the same port, and both then handle a request to it (`backlog/net/listen-zero-one-port-in-two-processes`)',
     ],
     [
       '`http.Server.address()` / `net.Server.address()`',
       '⚠️',
-      'Full `{ address, family, port }` while bound and `null` before/pending/after; exact Node v24 parity for explicit `127.0.0.1`. The host-agnostic virtual registry reports its effective `127.0.0.1` / `IPv4` endpoint when another host was requested (ADR-0315)',
+      'Full `{ address, family, port }` while bound and `null` before/pending/after; exact Node v24 parity for explicit `127.0.0.1`. The host-agnostic virtual registry reports its effective `127.0.0.1` / `IPv4` endpoint when another host was requested (ADR-0315). `listen(port, host)` has it as it returns, as `listen(port)` does in both; Node, which looks the host up first, from the next tick',
     ],
     [
       '`server.ref()` / `server.unref()` (`net.Server`, `http.Server`)',
@@ -111,12 +111,12 @@ export const httpMatrix = {
     [
       'Cross-realm `http.request` loopback',
       '⚠️',
-      'A loopback request to a port owned by ANOTHER Worker realm reaches it via the preview broker — a Web Lock per port tells who holds it, so a server whose thread is busy is waited for as in Node, one that gives the port up or dies before it accepts resets the connection (`read ECONNRESET`), and where nobody holds it the client gets `ECONNREFUSED`, after 500 ms (Node: at once; parity `http/server-busy`). A server whose own child process has just ended gives no answer while the parent of both the server and its client waits in `spawnSync` for that client (#1412; it was `ECONNREFUSED`). A server that calls `close()` and keeps its thread busy in the same turn is still waited for until that turn ends; streamed replies (SSE/NDJSON) stay live chunk-by-chunk; the same-realm registry is consulted first (ADR-0180). The server gets the request when its body is whole, so an early reply waits for the upload; a connection dropped without an answer is a 502, Node: `ECONNRESET` (`net/cross-realm-early-reply-and-reset`)',
+      'A loopback request to a port owned by ANOTHER Worker realm reaches it via the preview broker — the table of ports (ADR-0671; in no-COI a Web Lock per port) tells who holds it, so a server whose thread is busy is waited for as in Node, one that gives the port up or dies before it accepts resets the connection (`read ECONNRESET`), and where nobody holds it the client gets `ECONNREFUSED`, at once as in Node, in no-COI after 500 ms (parity `http/server-busy`). In no-COI a server that calls `close()` and keeps its thread busy in the same turn is still waited for until that turn ends; streamed replies (SSE/NDJSON) stay live chunk-by-chunk; the same-realm registry is consulted first (ADR-0180). The server gets the request when its body is whole, so an early reply waits for the upload; a connection dropped without an answer is a 502, Node: `ECONNRESET` (`net/cross-realm-early-reply-and-reset`)',
     ],
     [
       'Cross-realm `EADDRINUSE` at `listen()`',
       '⚠️',
-      '`listen(port)` broadcasts a bind-claim on the per-port BroadcastChannel and the existing owner (or a lower-id concurrent claimant) wins, the loser gets Node-shaped `EADDRINUSE` (ADR-0186). An owner that computes through the 100 ms of the claim does not answer: both listen (backlog `net/listen-claim-window-busy-owner`). Explicit ports only — ephemeral `listen(0)` and non-`listen` owners (the Vite preview) stay unclaimed',
+      'COI: as Node. The processes and threads of a project share a table of ports (ADR-0671, against live Node: `tests/browser-unit/port-owner.spec.ts`): one has the port from `listen` until `close()`, exit or kill, also while it computes. No more than 4095 of them run at one time, then `spawn EAGAIN`. no-COI, without shared memory: `listen(port)` broadcasts a claim and waits 100 ms for a refusal by the owner (ADR-0186); an owner that computes for longer does not answer, and both listen (backlog `net/listen-claim-window-busy-owner`); `listen(0)` claims nothing; tabs of one origin share ports (`net/ports-shared-by-tabs`)',
     ],
     [
       'A server in a child process, no-COI SDK',

@@ -1,11 +1,10 @@
 import type { ParityCase } from '../../src/types.ts';
 
-// ADR-0636 inside a context of the `rewrite` engine (ADR-0654): both rewrites of one script, what a
+// ADR-0636 inside a context of the `host` engine (ADR-0654): both rewrites of one script, what a
 // reader sees of them (source text, frames, messages), and a script that uses the insertions' own name.
 export default {
   patchesSharedRealm: true,
   code: `
-    globalThis.__RIFTY_VM_ENGINE = 'rewrite';
     const vm = require('node:vm');
     const { AsyncLocalStorage } = require('node:async_hooks');
     const storage = new AsyncLocalStorage();

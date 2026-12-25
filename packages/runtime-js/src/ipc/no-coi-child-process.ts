@@ -14,7 +14,7 @@ import {
 } from '../builtins/child_process-worker.ts';
 import { nodeChildSpawnOptions } from '../builtins/node-entry-runtime-config.ts';
 import { NODE_PROCESS_IDENTITY } from '../builtins/process-identity.ts';
-import { resolveVmEngineName } from '../builtins/vm/engine-name.ts';
+import { selectedVmEngineName } from '../builtins/vm/engine-name.ts';
 import { buildChildExecutionPlan } from '../internal/node-entry-path.ts';
 import { noCoiChildHost } from './no-coi-child-host.ts';
 import { openNoCoiChildRoute } from './no-coi-child-transport.ts';
@@ -44,7 +44,7 @@ export function spawnNoCoiChild(
       ? [NODE_PROCESS_IDENTITY.execPath, plan.entryPath as string, ...args.slice(1)]
       : [NODE_PROCESS_IDENTITY.execPath, ...args];
   const env = snapshotChildEnvironment(options.env, parent.env);
-  const vmEngine = resolveVmEngineName();
+  const vmEngine = selectedVmEngineName();
   const route = openNoCoiChildRoute(parent.federated);
   const transport = route.transport;
   const control = new MessageChannel();

@@ -10,7 +10,7 @@ import {
 } from './helpers/playground.ts';
 import { seedRegistryScenario } from './helpers/registry-lock.ts';
 
-// Workbench terminal (COI, the QuickJS vm engine).
+// Workbench terminal (COI), on the default vm engine and on QuickJS.
 test('happy-dom builds a window and its document in a script', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'workspace owner is COI/SAB-gated — chromium only');
   test.setTimeout(400_000);
@@ -41,4 +41,9 @@ test('happy-dom builds a window and its document in a script', async ({ page, br
   await run('node main.js', 0, 120_000);
   for (const line of HAPPY_DOM_OUTPUT.trim().split('\n'))
     await expectTerminalContains(page, line, 10_000);
+  await run('node main.js > host.txt', 0, 120_000);
+  await run('__RIFTY_VM_ENGINE=quickjs node main.js > quickjs.txt', 0, 120_000);
+  await run(
+    `node -e "const read = require('fs').readFileSync; process.exit(read('host.txt', 'utf8') === read('quickjs.txt', 'utf8') ? 0 : 1)"`,
+  );
 });

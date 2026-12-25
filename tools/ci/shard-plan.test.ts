@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain .mjs module without type declarations
 import { depOptimizeErrors, shardErrors } from './run-shard.mjs';
 // @ts-expect-error plain .mjs module without type declarations
-import { planShards, recordDurations, unitDurations } from './shard-plan.mjs';
+import { planNotes, planShards, recordDurations, unitDurations } from './shard-plan.mjs';
 
 const units = (n: number) => Array.from({ length: n }, (_, i) => `[p] › f${i}.spec.ts`);
 
@@ -26,6 +26,25 @@ describe('planShards (LPT)', () => {
       2,
     );
     expect(plan.flat().sort()).toEqual(['[p] › new.spec.ts', '[p] › old.spec.ts']);
+  });
+
+  it('prints each unit of the shard planned at the fallback and the value used, not as an error', () => {
+    const durations = { '[p] › a.spec.ts': 10, '[p] › b.spec.ts': 30 };
+    const all = ['[p] › a.spec.ts', '[p] › b.spec.ts', '[p] › new1.spec.ts', '[p] › new2.spec.ts'];
+    const plan: string[][] = planShards(all, durations, 2);
+    const notes = plan.map((mine, i) => planNotes('lane', `${i + 1}/2`, all, mine, durations));
+    const notices: string[] = notes.flatMap((n) => n.notices);
+    expect(notices).toHaveLength(2);
+    for (const unit of ['[p] › new1.spec.ts', '[p] › new2.spec.ts']) {
+      const i = plan.findIndex((s) => s.includes(unit));
+      expect(notes[i].notices.join('\n')).toContain(`lane ${i + 1}/2: ${unit} planned at 20.0 s`);
+    }
+    for (const n of notices) expect(n).toMatch(/^::notice /);
+    expect(notes.map((n) => n.planned)).toEqual(['40 s planned', '40 s planned']);
+    expect(planNotes('lane', '1/1', all, all, {}).notices[0]).toContain('planned at 1.0 s');
+    expect(planNotes('lane', '1/1', all.slice(0, 2), all.slice(0, 2), durations).notices).toEqual(
+      [],
+    );
   });
 
   it('balances by duration, not by file count', () => {
@@ -59,13 +78,25 @@ describe('recorded durations', () => {
     ];
     expect(unitDurations(tests)).toEqual({ '[p] › a.spec.ts': 2, '[p] › b.spec.ts': 0.25 });
     const next = recordDurations({ lane: { '[p] › gone.spec.ts': 9 }, other: { x: 1 } }, [
-      { lane: 'lane', durations: { '[p] › a.spec.ts': 2 } },
-      { lane: 'lane', durations: { '[p] › b.spec.ts': 0.25 } },
+      [
+        { lane: 'lane', durations: { '[p] › a.spec.ts': 2 } },
+        { lane: 'lane', durations: { '[p] › b.spec.ts': 0.25 } },
+      ],
     ]);
     expect(next).toEqual({
       lane: { '[p] › a.spec.ts': 2, '[p] › b.spec.ts': 0.3 },
       other: { x: 1 },
     });
+  });
+
+  it('records the median per unit over several runs, over the runs that ran it', () => {
+    const run = (durations: Record<string, number>) => [{ lane: 'lane', durations }];
+    const next = recordDurations({}, [
+      run({ '[p] › a.spec.ts': 10, '[p] › b.spec.ts': 4 }),
+      run({ '[p] › a.spec.ts': 90, '[p] › b.spec.ts': 6 }),
+      run({ '[p] › a.spec.ts': 20 }),
+    ]);
+    expect(next).toEqual({ lane: { '[p] › a.spec.ts': 20, '[p] › b.spec.ts': 5 } });
   });
 });
 

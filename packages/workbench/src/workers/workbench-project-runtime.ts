@@ -27,7 +27,7 @@ import {
   runCapturedShellCommand,
   runNestedShellCommand,
 } from '../glue/run-nested-shell-command.ts';
-import { shellProcesses } from '../glue/shell-processes.ts';
+import { onNpmSignal, shellProcesses } from '../glue/shell-processes.ts';
 import { nodeProjectRootShellCommand } from '../workbench/internal/node-command.ts';
 import type { NodeServerPackageConfig } from '../workbench/internal/project-package-config.ts';
 import { toProjectPath } from '../workbench/project-file-boundary.ts';
@@ -456,7 +456,7 @@ export function createWorkbenchProjectRuntime(
     return shell;
   };
 
-  const npmHost: OwnerNpmCommandOptions = {
+  const npmHost = {
     mapInvocationContext: namespace.toOwnerContext,
     toGuestPath: namespace.toGuestPath,
     packageScripts: {
@@ -465,8 +465,9 @@ export function createWorkbenchProjectRuntime(
       remove: async (path) => options.authority.rmSync(path, { recursive: true, force: true }),
       run: (line, at) =>
         runCapturedShellCommand(makeShell(at.cwd, { ...at.env }, undefined, 'sh'), line, at),
+      onSignal: onNpmSignal,
     },
-  };
+  } satisfies OwnerNpmCommandOptions;
 
   const ptyServer = createPtyServer({
     send,
@@ -543,6 +544,11 @@ export function createWorkbenchProjectRuntime(
   const noScripts = () => Promise.reject(new Error('an npm script reached the owner'));
   const programNpm = options.packageState.createNpmCommand(noScripts, {
     ...npmHost,
+    packageScripts: {
+      ...npmHost.packageScripts,
+      // The program's process is all npm, though its scripts do not replace it.
+      onSignal: ({ pid }, listener) => onNpmSignal({ pid, replace: true }, listener),
+    },
     relayed: true,
     ...(options.observeNpmOperation === undefined
       ? {}

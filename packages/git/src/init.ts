@@ -3,13 +3,14 @@ import { joinPath } from '@riftydev/vfs/internal';
 import git from 'isomorphic-git';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
+import { setSettings } from './repo-config.ts';
 import { assertNewName } from './switch-ref.ts';
 
 /** What git finds out about the disk; isomorphic-git writes the opposite of both. */
-export async function tellOfDisk(fs: GitFs, dir: string): Promise<void> {
-  await git.setConfig({ fs, dir, path: 'core.ignorecase', value: 'false' });
-  await git.setConfig({ fs, dir, path: 'core.filemode', value: 'true' });
-}
+const DISK = [
+  ['core.ignorecase', 'false'],
+  ['core.filemode', 'true'],
+] as const;
 
 /** `gitdir`: the repository, which a file `.git` can name elsewhere; git leaves that one as it is. */
 export async function initRepository(
@@ -30,6 +31,6 @@ export async function initRepository(
   const fresh = (await io.lstat(`${dotgit}/config`).catch(absentOnProbe)) === false;
   if (fresh) assertNewName(branch);
   await git.init({ fs, dir, defaultBranch: branch });
-  if (fresh) await tellOfDisk(fs, dir);
+  if (fresh) await (await setSettings(fs, dir, DISK))();
   return { fresh, gitdir: dotgit };
 }

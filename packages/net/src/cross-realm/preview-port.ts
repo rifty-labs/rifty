@@ -22,7 +22,9 @@ import {
   NotImplementedError,
   type PreviewTransportErrorSource,
   decompressHost,
+  hasPortTable,
   normalizePreviewPrefix,
+  portOwner,
 } from '@riftydev/io';
 import { type PortHandler, kPreviewBridge } from '../port-registrations.ts';
 import { channelNameFor, openHostBroadcastChannel } from '../ws/bridge.ts';
@@ -41,7 +43,7 @@ import {
   markPreviewTransportError,
   plainPreviewResponse,
 } from './preview-transport-error.ts';
-import { LAST_FRAMES_MS, REALM, holdPort, holdRealm, portHeld } from './realm-life.ts';
+import { LAST_FRAMES_MS, REALM, holdPort, holdRealm, portHolder } from './realm-life.ts';
 
 /**
  * Version of the page↔worker preview-port wire-frame. Net-local — see the
@@ -394,11 +396,9 @@ export function serveCrossRealmPreview(
     // bridge script injected (buffered v1 — the body must be whole to rewrite,
     // so html always takes the buffered `reply`, which every peer decodes).
     // A `live` client is a process, not a page: its html passes as sent.
-    // The request hop already strips accept-encoding, so a content-encoded
-    // html body means an unconditional compressor: decodable codings
-    // (gzip/deflate) are decompressed and re-served identity so the injection
-    // still lands; anything else is refused LOUD — a silent uninjected pass
-    // would strand the page's loopback WS with no cause in sight.
+    // A page's accept-encoding was stripped: a coded html body is an unconditional
+    // compressor's. gzip/deflate are decoded, so the injection lands; another coding is
+    // refused LOUD: uninjected, the page's loopback WS would strand with no cause in sight.
     if (response.body !== null && isHtml(response.headers) && !live) {
       const refuse = (feature: string, hint: string): void => {
         const ceiling = new NotImplementedError(feature, hint);
@@ -842,8 +842,8 @@ export function bridgeCrossRealmPreview(
  *
  *  - the owning realm's `Response`. A streamed reply's body is a LIVE `ReadableStream` fed from
  *    `reply-stream-*` frames AS THEY ARRIVE; or
- *  - `null` when no realm held the port as it asked, nor accepts within `probeTimeoutMs` (one that
- *    has just begun to listen): `ECONNREFUSED`.
+ *  - `null` when no realm held the port as it asked: `ECONNREFUSED`. Without a table of ports
+ *    (ADR-0671) one that has just begun to listen may still accept within `probeTimeoutMs`.
  *
  * A realm that holds the port is waited for without a clock, as a connection in the kernel's
  * backlog is; if it gives the port up or dies before it accepts, the connection is reset.
@@ -858,12 +858,14 @@ export function dispatchCrossRealmLoopback(
     readonly probeTimeoutMs?: number;
     readonly idleTimeoutMs?: number;
     readonly signal?: AbortSignal;
+    /** Who had the port as the caller connected; whoever has it now, if not given. */
+    readonly owner?: number | undefined;
   } = {},
 ): Promise<Response | null> {
   const probeTimeoutMs = opts.probeTimeoutMs ?? 1000;
   const idleTimeoutMs = opts.idleTimeoutMs ?? 30_000;
   const channel = openHostBroadcastChannel(channelNameFor(previewPortChannelUrl(port)));
-  const requestId = nextRequestId();
+  let requestId = nextRequestId();
   const bodyBytes = req.method === 'GET' || req.method === 'HEAD' ? null : req.body;
 
   return new Promise<Response | null>((resolve, reject) => {
@@ -874,6 +876,7 @@ export function dispatchCrossRealmLoopback(
     // The ownership probe; once accepted, the no-progress timer (re-armed per frame).
     let timer: ReturnType<typeof setTimeout> | undefined;
     let taken = false; // By the owner; or over.
+    let owner = 0; // Who had the port as it asked.
 
     const teardown = (): void => {
       if (timer) clearTimeout(timer);
@@ -924,16 +927,16 @@ export function dispatchCrossRealmLoopback(
     const ask = (): void => {
       timer = setTimeout(() => void probe().catch(fail), probeTimeoutMs);
     };
-    // The port's lock tells who is there, not the clock: that one only asks. Its timer holds the
+    // The port's holder tells who is there, not the clock: that one only asks. Its timer holds the
     // process until the owner accepts.
     const probe = async (): Promise<void> => {
       ask();
-      const held = await asked;
-      const still = held && (await portHeld(port));
+      await asked;
+      const still = owner !== 0 && (await portHolder(port)) === owner;
       if (taken) return;
       if (still) {
         channel.postMessage({ type: 'probe', requestId } satisfies PreviewPortFrame);
-      } else if (held) {
+      } else if (owner !== 0) {
         clearTimeout(timer);
         timer = setTimeout(reset, LAST_FRAMES_MS);
       } else {
@@ -955,7 +958,12 @@ export function dispatchCrossRealmLoopback(
           armIdle();
           return;
         case 'unseen':
-          reset();
+          if (taken) return; // It had heard the request: this is to a probe sent before `accept`.
+          // Only here is a request sent again (ADR-0671): its run has the port, but never heard it.
+          if (hasPortTable() && portOwner(port) === owner) {
+            requestId = nextRequestId(); // It may say `unseen` to more probes of the first.
+            channel.postMessage({ ...request, requestId } satisfies PreviewPortFrame);
+          } else reset();
           return;
         case 'reply':
           settleWith(bufferedResponse(frame));
@@ -1022,7 +1030,7 @@ export function dispatchCrossRealmLoopback(
     };
 
     channel.addEventListener('message', onMessage as unknown as EventListener);
-    const frame: PreviewPortFrame = {
+    const request: PreviewPortFrame & { type: 'request' } = {
       type: 'request',
       v: PREVIEW_PORT_FRAME_VERSION,
       requestId,
@@ -1034,9 +1042,16 @@ export function dispatchCrossRealmLoopback(
       realm: REALM,
     };
     ask();
-    const asked = Promise.all([portHeld(port), holdRealm()]).then(([held]) => {
-      if (!left) channel.postMessage(frame);
-      return held;
+    const holder = holdRealm().then(() => portHolder(port)); // Read last: it may change.
+    const asked = holder.then((held) => {
+      owner = opts.owner ?? held;
+      if (left) return;
+      if (held !== owner) reset();
+      else if (held !== 0 || !hasPortTable()) channel.postMessage(request);
+      else {
+        settleWith(null); // The table knows every server.
+        leave();
+      }
     });
     asked.catch(fail);
     if (opts.signal?.aborted) giveUp();

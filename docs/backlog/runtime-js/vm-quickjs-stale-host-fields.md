@@ -44,7 +44,7 @@ The same behavior occurs with the merge-base membrane at `92efd5ea6`. Cached ord
 seeds retain their first values. The sweep writes stale fields back. Top-level binding
 replacement and the direct fields of disposable receivers have separate refresh paths.
 `vm-test-pinning` covers missing tests for structural deletion and callbacks. This finding
-concerns changes to existing values and array growth. No rewrite-engine measurement.
+concerns changes to existing values and array growth. Not measured on the `host` engine.
 
 A key the host deletes from the context object between runs (`delete sb.a`) comes back: the next run
 reads the old value and the sweep restores it (Node: gone). Measured 2026-12-23, same on main.

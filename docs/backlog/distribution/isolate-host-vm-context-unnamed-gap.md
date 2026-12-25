@@ -24,9 +24,8 @@ it should (cost, ADR-0557 isolate limits) or name the gap
 question, not prescribed here. Compat isolate-host.md row "`node:vm`" ⚠️ added with this
 capture. Dedup: no backlog/trap/declined match for the message.
 
-2026-12-24 (ADR-0654): a program that sets `process.env.__RIFTY_VM_ENGINE = 'rewrite'` runs contexts in
-the isolate: the guest bundle holds `vm-engine.js` (`isolate-host/tests/vm-rewrite-engine.test.ts`). The
-default is still QuickJS, not preloaded.
+2026-12-24 (ADR-0674): contexts run in the isolate, on the `host` engine (`isolate-host/tests/vm-host-engine.test.ts`).
+The gap is left where a program selects `quickjs`.
 
 ## Question
 
