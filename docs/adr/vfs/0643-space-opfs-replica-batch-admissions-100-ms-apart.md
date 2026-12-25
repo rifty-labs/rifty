@@ -187,13 +187,19 @@ microtask flags) schedule events, not persistence: nothing to reuse.
   step. A first open's progress flush is its 4 acquisition ops: main admits
   the first alone (`[1/4, 4/4]`); the spacing holds it when it follows the
   open's earlier admissions by < 100 ms, and the barrier admits all 4
-  (`[4/4]`, 8 of 9 runs). Decided (user, 2026-12-25): a mid-drain step is
-  required only when the drain spans more than one batch settle —
-  `first-open-progress.spec.ts` and `public-project-open-progress.spec.ts`
-  require it then. ADR-0359's decisions stand (real counts, monotone,
-  terminal `persisted === total`); they never required a partial step, so
-  it carries no correction. A drain past a cap reports a mid-drain step,
-  guarded by `replica-flush-progress.spec.ts`.
+  (`[4/4]`, 8 of 9 runs). The public first open of the ms snapshot drains
+  three flushes: `[1/1] [9/9] [1/1]`, main `[1/1] [7/9, 9/9] [1/1]`.
+  Decided (user, 2026-12-25): a mid-drain step is required only when the
+  drain spans more than one batch settle. ADR-0359's decisions stand (real
+  counts, monotone, terminal `persisted === total`); they never required a
+  partial step, so it carries no correction. Rows:
+  `first-open-progress.spec.ts` (owner ipc) and
+  `public-project-open-progress.spec.ts` (public health, ms snapshot) guard
+  bounds, every drain ending terminal, nothing after the open resolves, and
+  settlement clearing it. The mid-drain step: the same public row over a
+  48 MiB snapshot payload, whose batch commits while the open's next writes
+  gather (`[20/22, 22/22]`), and `replica-flush-progress.spec.ts` (owner
+  port, a burst past the cap).
 - Fewer commits and base compactions per install (PR counts); fsync and
   flush cost one commit of what gathered since the last admission, plus the
   one in flight.
