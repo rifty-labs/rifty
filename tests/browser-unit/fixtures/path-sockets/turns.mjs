@@ -55,8 +55,23 @@ log = [];
 setTimeout(() => client.resume());
 await show('resumed');
 
-// The connection's store, and a listener that throws twice.
+// The store what waited comes in: an accepted socket's none, a client's its connect's.
 const store = new AsyncLocalStorage();
+client = await pair();
+server.pause();
+for (let i = 0; i < 2; i++) client.write(Buffer.alloc(65536));
+client.end('z');
+await wait(100);
+log = [];
+for (const name of ['data', 'end']) server.on(name, () => log.push(name, String(store.getStore())));
+server.pause();
+store.run('resume', () => server.resume());
+await wait(100);
+log = log.filter((name) => !/tick|job/.test(name));
+await show('served', 0);
+server.end();
+
+// Its listener throws twice. Node loses its own store after that: the last row with one.
 client = await store.run('connect', () => pair());
 client.pause();
 for (let i = 0; i < 3; i++) server.write(Buffer.alloc(65536));
@@ -76,20 +91,6 @@ await wait(100);
 log = log.filter((name) => !/tick|job/.test(name));
 await show('thrown', 0);
 process.off('uncaughtException', caught);
-
-client = await pair();
-server.pause();
-for (let i = 0; i < 2; i++) client.write(Buffer.alloc(65536));
-client.end('z');
-await wait(100);
-log = [];
-for (const name of ['data', 'end']) server.on(name, () => log.push(name, String(store.getStore())));
-server.pause();
-store.run('resume', () => server.resume());
-await wait(100);
-log = log.filter((name) => !/tick|job/.test(name));
-await show('served', 0);
-server.end();
 
 client = await pair();
 log = [];
