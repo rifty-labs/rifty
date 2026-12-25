@@ -18,16 +18,23 @@ const c: ParityCase = {
         const { AsyncLocalStorage } = require('node:async_hooks');
         const store = new AsyncLocalStorage();
         process.channel?.unref();
+        const fail = (name) => () => { throw new Error(name); };
+        // Each step arms the next: the order is the program's, never a gap between two clocks.
+        const next = {
+          timeout: () => store.run('interval store', () => {
+            const timer = setInterval(() => { clearInterval(timer); fail('interval')(); }, 1);
+          }),
+          // Armed outside any store, as at the top level.
+          interval: () => store.exit(() => setTimeout(fail('none'), 1)),
+        };
         process.on('uncaughtException', (error) => {
           console.log(error.message, store.getStore());
-          setTimeout(() => console.log('after', error.message, store.getStore()), 1);
+          setTimeout(() => {
+            console.log('after', error.message, store.getStore());
+            next[error.message]?.();
+          }, 1);
         });
-        const fail = (name) => () => { throw new Error(name); };
         store.run('timeout store', () => setTimeout(fail('timeout'), 1));
-        store.run('interval store', () => {
-          const timer = setInterval(() => { clearInterval(timer); fail('interval')(); }, 30);
-        });
-        setTimeout(fail('none'), 60);
       `,
     },
   },
