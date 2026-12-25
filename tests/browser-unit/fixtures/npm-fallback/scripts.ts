@@ -133,6 +133,38 @@ console.log(pid ? 'below its npm' : 'not below it');
 `,
     },
   },
+  // Tells what it hears, and ends by itself; `after` is npm's next script.
+  hears: {
+    manifest: {
+      dependencies: { needed: '1.0.0' },
+      scripts: { install: 'node hears.cjs', postinstall: 'echo after >> ../../heard' },
+    },
+    files: {
+      'hears.cjs': `const say = (text) => require('node:fs').appendFileSync('../../heard', text + '\\n');
+process.on('SIGINT', () => say('INT'));
+process.on('SIGTERM', () => { say('TERM'); process.exit(0); });
+say('ready');
+setTimeout(() => { say('own end'); process.exit(0); }, 1500);
+`,
+    },
+  },
+  dozes: { manifest: { scripts: { postinstall: 'echo ready > ../../heard; sleep 30' } } },
+  // The shell's own command runs when the signal comes.
+  naps: {
+    manifest: {
+      scripts: { postinstall: 'echo ready > ../../heard; sleep 1; echo slept >> ../../heard' },
+    },
+  },
+  // Lives with the failure of an npm of its own; `inside` is the package that one installs.
+  hosts: {
+    manifest: {
+      scripts: {
+        postinstall:
+          'mkdir own && cd own && echo {} > package.json && npm install inside; echo inner $? >> ../../../heard',
+      },
+    },
+  },
+  inside: { manifest: { scripts: { install: 'echo ready > ../../../../../heard; sleep 1' } } },
   stays: {
     manifest: { scripts: { postinstall: 'node stays.cjs 2>../../errors' } },
     files: {
@@ -377,7 +409,31 @@ npm.on('exit', (code, by) => setTimeout(() =>
   console.log('state ' + JSON.stringify({ code, by, errors: fs.readFileSync('errors', 'utf8') })), 1000));
 `;
 
+/** `node signal-npm.cjs npm|group <package> <signal…>`: while the package's script runs. */
+const SIGNAL_NPM = `const cp = require('node:child_process');
+const fs = require('node:fs');
+const [to, name, ...signals] = process.argv.slice(2);
+const dir = ['signal', to, name, ...signals].join('-');
+fs.mkdirSync(dir);
+process.chdir(dir);
+fs.writeFileSync('package.json', '{"name":"signalled","version":"1.0.0"}');
+const npm = cp.spawn(process.execPath, [process.env.NPM_CLI ?? '/usr/local/lib/node_modules/npm/bin/npm-cli.js', 'install', name], { detached: to === 'group' });
+let stderr = '';
+npm.stderr.on('data', (text) => (stderr += text));
+const look = setInterval(() => {
+  if (!fs.existsSync('heard')) return;
+  clearInterval(look);
+  signals.forEach((signal, i) => setTimeout(() => (to === 'group' ? process.kill(-npm.pid, signal) : npm.kill(signal)), i * 300));
+}, 20);
+npm.on('close', (code, by) => console.log('state ' + JSON.stringify({
+  code, by, heard: fs.readFileSync('heard', 'utf8'), files: fs.readdirSync('.').sort(),
+  manifest: fs.readFileSync('package.json', 'utf8'), said: stderr.split('\\n').filter((line) => /error (?:process|path|command|signal)/.test(line)).map((line) => line.replaceAll(process.cwd(), '<here>')),
+  tree: fs.existsSync('node_modules') ? fs.readdirSync('node_modules').filter((name) => !name.startsWith('.')) : null,
+})));
+`;
+
 export const FILES = {
+  'signal-npm.cjs': SIGNAL_NPM,
   'package.json': '{"name":"around","version":"1.0.0"}',
   'cases.json': JSON.stringify(CASES),
   'case.cjs': CASE,

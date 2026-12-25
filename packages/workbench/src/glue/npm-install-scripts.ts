@@ -8,6 +8,7 @@ import {
 import type { CommandContext, CommandProcess, ForegroundSignals } from '@riftydev/shell';
 import { lifecycleEnv, scriptFailureReport } from './npm-lifecycle.ts';
 import { npmLog } from './npm-log.ts';
+import type { NpmSignalListener } from './shell-processes.ts';
 
 /** What a host that starts processes brings. */
 export interface PackageScriptStarter {
@@ -29,6 +30,15 @@ export interface PackageScriptStarter {
   /** A directory as the script sees it. */
   toGuestPath(path: string): string;
   readonly during?: InstallScriptHost['during'];
+  /** The first signal of the npm that is `npm` goes to `listener`, until the returned call. */
+  onSignal?(npm: CommandProcess, listener: NpmSignalListener): () => void;
+}
+
+/** npm got a signal while packages' scripts ran: they end, then the install is undone. */
+class InstallTerminated extends Error {
+  constructor(readonly signal: string) {
+    super('process terminated');
+  }
 }
 
 export function installScriptHost(
@@ -42,27 +52,59 @@ export function installScriptHost(
 ): InstallScriptHost {
   const { context } = options;
   const policy = readPolicy(options.allowScripts).entries;
+  /** The script that runs: `end` ends its `sh`. */
+  let line: { diedOf?: string; end(): void } | undefined;
   return {
-    run: ({ event, command, path, manifest, env }) =>
-      starter.run(command, {
-        cwd: path,
-        env: {
-          ...lifecycleEnv(context.env, {
-            event,
-            command,
-            path: starter.toGuestPath(path),
-            manifest,
-          }),
-          ...env,
-        },
-        ...(context.signal === undefined ? {} : { signal: context.signal }),
-        ...(context.foreground === undefined ? {} : { foreground: context.foreground }),
-        ...(context.process === undefined ? {} : { process: context.process }),
-      }),
+    async run({ event, command, path, manifest, env }) {
+      const sh = new AbortController();
+      const end = () => sh.abort(context.signal?.reason);
+      const mine: typeof line = { end };
+      line = mine;
+      if (context.signal?.aborted) end();
+      context.signal?.addEventListener('abort', end, { once: true });
+      const exit = await starter
+        .run(command, {
+          cwd: path,
+          env: {
+            ...lifecycleEnv(context.env, {
+              event,
+              command,
+              path: starter.toGuestPath(path),
+              manifest,
+            }),
+            ...env,
+          },
+          signal: sh.signal,
+          ...(context.foreground === undefined ? {} : { foreground: context.foreground }),
+          ...(context.process === undefined ? {} : { process: context.process }),
+        })
+        .finally(() => {
+          line = undefined;
+          context.signal?.removeEventListener('abort', end);
+        });
+      return mine.diedOf === undefined ? exit : { ...exit, code: null, signal: mine.diedOf };
+    },
     rename: starter.rename,
     remove: starter.remove,
     denies: (pkg) => allowed(pkg, policy) === false,
-    ...(starter.during === undefined ? {} : { during: starter.during }),
+    async during(plan, work) {
+      let terminated: string | undefined;
+      const release =
+        context.process &&
+        starter.onSignal?.(context.process, (signal, sh) => {
+          terminated = signal;
+          if (!sh || line === undefined) return;
+          line.diedOf = signal;
+          line.end();
+        });
+      try {
+        const done = await (starter.during ? starter.during(plan, work) : work());
+        if (terminated !== undefined) throw new InstallTerminated(terminated);
+        return done;
+      } finally {
+        release?.();
+      }
+    },
   };
 }
 
@@ -142,6 +184,10 @@ export function reportAsNpm(error: unknown, context: CommandContext): number | u
   if (error instanceof Error && (error as { code?: unknown }).code === 'EUSAGE') {
     const lines = ['code EUSAGE', '', ...error.message.split('\n')];
     npmLog(context).error(lines.map((line) => `npm error ${line}`.trimEnd().concat('\n')).join(''));
+    return 1;
+  }
+  if (error instanceof InstallTerminated) {
+    npmLog(context).error(`npm error ${error.message}\nnpm error signal ${error.signal}\n`);
     return 1;
   }
   if (!(error instanceof InstallScriptError)) return undefined;
