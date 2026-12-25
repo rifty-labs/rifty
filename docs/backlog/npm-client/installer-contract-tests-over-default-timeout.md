@@ -30,8 +30,9 @@ vitest's limit is a `setTimeout` raced with the test's promise (`@vitest/runner`
 only when the test lets a timer run. That a test of 8–12 s passes is consistent with that; which of its
 steps yields under load is not established. Trap `default-timeout-load-flake` names the class.
 
-Since 2026-12-25 the project's limit is 30 s (`HANG_GUARD_MS`, `vitest.config.ts`): the first three runs above
-fit it, the last two (up to 35.7 s) do not.
+Since 2026-12-25 the project's limit is 30 s (`HANG_GUARD_MS`, `vitest.config.ts`). The same day, on CI (run
+51848648845), the whole file took 6.05 s. vitest 3.2.7 reds a row that ends past its limit even when no timer ran
+(`@vitest/runner` `withTimeout`: `now() - startTime >= timeout`), so the paragraph above does not hold for it.
 
 ## Question
 
