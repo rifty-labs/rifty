@@ -2,14 +2,26 @@
 import { once } from 'node:events';
 import { Worker } from 'node:worker_threads';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { REALM, REALM_LOCK_PREFIX } from '../cross-realm/realm-life.ts';
 import { portsHoldLoop } from '../registry.ts';
 import http from './index.ts';
 
-type Mode = 'accept' | 'busy' | 'compute' | 'exit' | 'plain' | 'raw' | 'silent' | 'unnamed';
+type Mode =
+  | 'accept'
+  | 'busy'
+  | 'compute'
+  | 'exit'
+  | 'late'
+  | 'plain'
+  | 'raw'
+  | 'silent'
+  | 'unnamed'
+  | 'unref';
 interface Upgraded {
   on(event: string, listener: () => void): this;
   ref(): this;
   unref(): this;
+  setTimeout(ms: number): this;
   destroy(): void;
 }
 
@@ -59,6 +71,23 @@ const ended = (socket: Upgraded) => new Promise<void>((resolve) => socket.on('en
 const released = () => vi.waitFor(() => expect(portsHoldLoop()).toBe(false), { timeout: 5_000 });
 
 describe('a WebSocket client of a server in another process', () => {
+  // First: a realm takes its lock once.
+  it('asks who is there only after its own lock let it dial', async () => {
+    let free!: () => void;
+    const taken = new Promise<void>((resolve) => {
+      free = resolve;
+    });
+    void navigator.locks.request(REALM_LOCK_PREFIX + REALM, () => taken);
+    const { port } = await serve('accept');
+    // Later than the client's first question.
+    const { request, outcome } = dial(port, { timeout: 800 });
+    request.on('timeout', free);
+    const socket = await outcome;
+    expect(socket).not.toBeInstanceOf(Error);
+    (socket as Upgraded).destroy();
+    await released();
+  });
+
   it('hears a server that dies in the task that accepted it', async () => {
     const { worker, port } = await serve('exit');
     const over = once(worker, 'exit');
@@ -99,6 +128,16 @@ describe('a WebSocket client of a server in another process', () => {
     expect(portsHoldLoop()).toBe(false);
   });
 
+  it('is refused by a port that began to listen only after it dialled', async () => {
+    const { worker, port } = await serve('late');
+    const { outcome } = dial(port);
+    worker.postMessage('listen');
+    const first = await Promise.race([once(worker, 'message'), outcome]);
+    expect(first).toEqual(['listening']);
+    expect(await outcome).toMatchObject({ code: 'ECONNREFUSED' });
+    expect(portsHoldLoop()).toBe(false);
+  });
+
   it("times out as its request's `timeout` says", async () => {
     const { port } = await serve('silent');
     const { request, outcome } = dial(port, { timeout: 200 });
@@ -128,6 +167,27 @@ describe('a WebSocket client of a server in another process', () => {
     await released();
     socket.ref();
     expect(portsHoldLoop()).toBe(false);
+  });
+
+  it('leaves its idle timer out of what holds the process', async () => {
+    const { port } = await serve('accept');
+    const socket = await open(port);
+    const timers = () =>
+      process.getActiveResourcesInfo().filter((name) => name === 'Timeout').length;
+    const before = timers();
+    socket.setTimeout(60_000);
+    expect(timers()).toBe(before);
+    socket.destroy();
+    await released();
+  });
+
+  it('is let go by a server that unref()s its end', async () => {
+    const { worker, port } = await serve('unref');
+    const held = once(worker, 'message');
+    const socket = await open(port);
+    expect(await held).toEqual([[true, false, true]]);
+    socket.destroy();
+    await released();
   });
 
   it('holds its process no longer than the attempt', async () => {

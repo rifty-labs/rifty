@@ -4,7 +4,7 @@ import { parentPort, workerData } from 'node:worker_threads';
 import { serveCrossRealmPreview } from '../cross-realm/preview-port.ts';
 import { REALM, REALM_LOCK_PREFIX } from '../cross-realm/realm-life.ts';
 import { createServer as createNetServer } from '../net.ts';
-import { dispatchToPort } from '../registry.ts';
+import { dispatchToPort, portsHoldLoop } from '../registry.ts';
 import { createServer } from './server.ts';
 
 const block = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -29,17 +29,30 @@ if (mode !== 'plain')
   server.on('upgrade', (req, socket) => {
     if (mode === 'silent') return void parentPort.postMessage('asked');
     accept(req, socket);
+    if (mode === 'unref') {
+      server.unref();
+      parentPort.postMessage([
+        portsHoldLoop(),
+        socket.unref() && portsHoldLoop(),
+        socket.ref() && portsHoldLoop(),
+      ]);
+    }
     if (mode === 'exit') process.exit(0);
     if (mode === 'compute') block(60_000);
   });
-server.listen(0, () => {
-  const { port } = server.address();
-  serveCrossRealmPreview(port, (request) => dispatchToPort(port, request));
-  if (mode !== 'busy') parentPort.postMessage(port);
-  // Once the port's lock is held.
-  else
-    setTimeout(() => {
-      parentPort.postMessage(port);
-      block(1_500);
-    }, 50);
-});
+const late = 4391;
+if (mode === 'late') {
+  parentPort.once('message', () => server.listen(late, () => parentPort.postMessage('listening')));
+  parentPort.postMessage(late);
+} else
+  server.listen(0, () => {
+    const { port } = server.address();
+    serveCrossRealmPreview(port, (request) => dispatchToPort(port, request));
+    if (mode !== 'busy') parentPort.postMessage(port);
+    // Once the port's lock is held.
+    else
+      setTimeout(() => {
+        parentPort.postMessage(port);
+        block(1_500);
+      }, 50);
+  });

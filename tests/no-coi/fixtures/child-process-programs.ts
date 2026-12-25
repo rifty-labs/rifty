@@ -121,49 +121,6 @@ child.stderr.on('data',chunk=>process.stderr.write(chunk));
 child.unref();
 `,
   'node_modules/helper/delayed.cjs': "setTimeout(()=>console.log('pipe-keeps-parent'),60);",
-  // A listening server and an open client connection hold their process: nothing else does here.
-  'upgrade.cjs': `
-const { createHash } = require('node:crypto');
-const { fork } = require('node:child_process');
-const http = require('node:http');
-const [, , role, port] = process.argv;
-const serve = listening => {
-  const server = http.createServer();
-  server.on('upgrade', (req, socket) => {
-    const accept = createHash('sha1').update(req.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
-    socket.on('error', () => {}).on('end', () => socket.end()).resume();
-    socket.write('HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\nSec-WebSocket-Accept: ' + accept + '\\r\\n\\r\\n');
-    setTimeout(() => socket.write(Buffer.from([0x81, 2, 104, 105])), 700);
-  });
-  server.listen(role === 'server' ? 4513 : 4512, listening);
-  return server;
-};
-const hear = (port, heard) => {
-  const req = http.request({ port, headers: { connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-version': '13', 'sec-websocket-key': 'AQIDBAUGBwgJCgsMDQ4PEA==' } });
-  req.on('upgrade', (res, socket) => socket.on('data', data => { heard(data.subarray(2).toString()); socket.destroy(); }));
-  req.on('error', error => console.log(error.code));
-  req.end();
-};
-if (role === 'client') hear(port, text => console.log('client heard', text));
-else if (role === 'server') serve(() => {
-  process.send('up', () => process.disconnect());
-  // Busy as its client comes.
-  setTimeout(() => { for (const end = Date.now() + 1500; Date.now() < end;); }, 600);
-});
-else {
-  const server = serve(() => {
-    fork(__filename, ['client', 4512]).on('exit', code => {
-      console.log('client exit', code);
-      server.close();
-      const child = fork(__filename, ['server']);
-      child.on('message', () => setTimeout(() => hear(4513, text => {
-        console.log('heard', text);
-        child.on('exit', (code, signal) => console.log('server exit', code, signal)).kill();
-      }), 900));
-    });
-  });
-}
-`,
   'fork.cjs': `
 const { fork } = require('node:child_process');
 const child = fork('node_modules/helper/fork.cjs', [], {silent:true});

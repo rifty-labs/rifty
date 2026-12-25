@@ -42,7 +42,6 @@ const cases: {
     'kill.cjs',
     'nested.cjs',
     'fork.cjs',
-    'upgrade.cjs',
     'disconnect.cjs',
     'send-disconnect.cjs',
     'signal.cjs',
@@ -221,6 +220,42 @@ for (const call of [() => execSync('node x.cjs'), () => spawnSync('node', ['x.cj
     );
   });
 }
+
+test('a WebSocket client names the gap to a server of another process, and refuses where none is', async ({
+  page,
+}) => {
+  await page.goto('/no-coi-harness.html');
+  const stdout = await page.evaluate(async (root) => {
+    const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+    const sandbox = await createSandbox({
+      requireCrossOriginIsolation: false,
+      serviceWorkerUrl: '/sw.js',
+      storage: { persistence: 'ephemeral' },
+      toolchain: {
+        workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+      },
+    });
+    try {
+      await sandbox.fs.writeFile(
+        '/children/parent.cjs',
+        `const server = require('node:http').createServer().on('upgrade', () => console.log('upgrade'));
+server.listen(4512, () => require('node:child_process').fork('./child.cjs').on('exit', () => server.close()));`,
+      );
+      await sandbox.fs.writeFile(
+        '/children/child.cjs',
+        `const headers = { connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-key': 'AQIDBAUGBwgJCgsMDQ4PEA==' };
+const dial = (port, next) => require('node:http').request({ port, headers })
+  .on('error', error => { console.log(error.name, error.feature ?? error.code); next?.(); }).end();
+dial(4512, () => dial(4513));`,
+      );
+      const run = sandbox.project({ root: '/children' }).run('node parent.cjs');
+      return (await run.completion).stdout;
+    } finally {
+      await sandbox.dispose();
+    }
+  }, root);
+  expect(stdout).toBe('NotImplementedError http.ClientRequest.upgrade\nError ECONNREFUSED\n');
+});
 
 test('no SW refuses children while ordinary SDK functions remain usable', async ({ page }) => {
   await page.goto('/no-coi-harness.html');

@@ -250,11 +250,10 @@ export async function runNoCoiProjectCommand(
       (error: unknown) => ({ ok: false as const, error }),
     );
     const restored = requiresTermination ? null : restoreGlobals();
-    // An `unref()`ed server, or a connection open at `exit()`, outlives its process here: only a new
-    // realm drops it.
-    if (!requiresTermination && (portOpen() || hooks.portsHoldLoop?.() === true)) {
+    // An `unref()`ed server outlives its process here: only a new realm drops it.
+    if (!requiresTermination && portOpen()) {
       retireRealm = true;
-      lostSlot ??= 'a server or a connection open';
+      lostSlot ??= 'a server listening';
     }
     // A process or Error slot that cannot go back: the program's status
     // stands; the realm is retired after this command (ADR-0581).

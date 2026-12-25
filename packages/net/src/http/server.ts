@@ -417,6 +417,7 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
       protocols,
       encrypted: url.protocol === 'wss:',
       key,
+      handle: connection.handle,
       sendBridgeFrame: (reply) => {
         if (sockets.has(cid)) channel.postMessage(reply);
       },
@@ -425,7 +426,7 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
     const gone = (): void => {
       over.abort();
       sockets.delete(cid);
-      connection.release();
+      connection.handle.end();
       closeIfDrained();
     };
     const upgraded = { socket, gone };

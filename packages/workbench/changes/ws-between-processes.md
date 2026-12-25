@@ -1,2 +1,0 @@
-- no-COI: a forked process with a listening server or an open client WebSocket stays, as in Node; before, it exited with code 0.
-- no-COI: a project command that calls `process.exit()` with a client WebSocket open or on its way no longer stops the next command from finishing.

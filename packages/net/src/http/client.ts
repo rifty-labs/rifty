@@ -11,7 +11,9 @@
  */
 import { claimWon } from '../cross-realm/port-claim.ts';
 import { dispatchCrossRealmLoopback } from '../cross-realm/preview-port.ts';
+import { channelHeld } from '../cross-realm/realm-life.ts';
 import { dispatchToPort, getHandler } from '../registry.ts';
+import { portChannelNameForPort } from '../ws/channel.ts';
 import { type AgentInstance as Agent, Agent as HttpAgent } from './agent.ts';
 import { connResetException, handoffUpgrade } from './client-connection.ts';
 import { type OutgoingHeaderValue, invalidArgType, nodeError } from './client-headers.ts';
@@ -119,6 +121,9 @@ function headerRecord(pairs: readonly [string, string][]): Record<string, string
   return record;
 }
 
+/** The no-COI tier's mark on its realms (`runtime-js` `sandbox-toolchain-realm.ts`). */
+const NO_COI_REALM = Symbol.for('rifty.runtime-js.sandbox-toolchain.v1');
+
 const transport: ClientTransport = async (req, out): Promise<TransportResult> => {
   let route = out.socket instanceof DirectSocket ? out.socket.route() : routeClientRequest(out.url);
   if (!route) throw connResetException('socket hang up');
@@ -128,6 +133,12 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
     throw socketRefusal('upgrade', 'a direct local connection carries plain HTTP only');
   }
   if (isWebSocketUpgradeHeaders(headers)) {
+    if (route.kind === 'refused' && Reflect.get(globalThis, NO_COI_REALM) === true) {
+      // Commands share a realm there, and their drains do not count a connection.
+      throw (await channelHeld(portChannelNameForPort(route.port)))
+        ? socketRefusal('upgrade', 'the no-COI tier reaches no WebSocket server of another process')
+        : connRefusedError(route.address, route.port);
+    }
     out.signal.throwIfAborted();
     const opts = {
       url: out.url,
