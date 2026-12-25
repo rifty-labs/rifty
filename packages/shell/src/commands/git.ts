@@ -50,8 +50,9 @@ import {
 } from './_git-checkout.ts';
 import { doConfig } from './_git-config.ts';
 import { isNotFound, storageFailureOr, throwIfStorageFailure } from './_git-errors.ts';
+import { GitfileError, initAt, refuseGitfile } from './_git-gitfile.ts';
 import { warnSkippedHooks } from './_git-hooks.ts';
-import { renderMergeError } from './_git-merge.ts';
+import { renderMergeError, renderNetworkError } from './_git-merge.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
 import { parseRm, rmRefusal, unlinkTracked } from './_git-rm.ts';
 import { withStashAuthor } from './_git-stash-config.ts';
@@ -2086,8 +2087,7 @@ async function doLsRemote(
     for (const ref of refs) ctx.stdout.write(`${ref.oid}\t${ref.ref}\n`);
     return 0;
   } catch (e) {
-    ctx.stderr.write(`${e instanceof Error ? e.message : String(e)}\n`);
-    return 128;
+    return renderNetworkError(e, ctx);
   }
 }
 
@@ -2130,18 +2130,6 @@ function pushRefspec(refspec: string): { ref?: string; remoteRef?: string; delet
   if (remoteRef === '' || more !== undefined) throw new NotImplementedError('git.push.refspec');
   if (ref === '') return { remoteRef, delete: true };
   return { ref, remoteRef };
-}
-
-async function assertPushTagsRemoteReachable(
-  g: Git,
-  target: { url?: string; remote?: string },
-): Promise<void> {
-  const url =
-    target.url ??
-    (await g.listRemotes()).find((r) => r.remote === (target.remote ?? 'origin'))?.url;
-  if (url === undefined) throw new Error('No configured push destination.');
-  assertSupportedTransport(url);
-  await g.lsRemote({ url, forPush: true });
 }
 
 async function doNetwork(
@@ -2233,45 +2221,31 @@ async function doNetwork(
     ...(refspec.remoteRef !== undefined ? { remoteRef: refspec.remoteRef } : {}),
     ...(depth !== undefined ? { depth } : {}),
     ...(singleBranch || refspec.singleBranch ? { singleBranch: true } : {}),
-    ...(tags ? { tags: true } : {}),
     ...(prune ? { prune: true } : {}),
     ...(pruneTags ? { pruneTags: true } : {}),
   };
   try {
     switch (verb) {
       case 'fetch':
-        await g.fetch(target);
+        await g.fetch({ ...target, ...(tags ? { tags: true } : {}) });
         break;
       case 'pull':
         await g.pull({ ...target, author: await identityFrom(g, ctx.env), cwd: ctx.cwd });
         break;
       case 'push': {
-        const forced = force ? { force: true } : {};
-        // `--tags` adds the tags to the ref named; alone it is all there is to send.
-        let sent: string[] = [];
-        if (!pushTags || rawRefspec !== undefined) {
-          sent = await g.push({
-            ...target,
-            ...(refspec.delete ? { delete: true } : {}),
-            ...forced,
-          });
-        }
-        if (pushTags) {
-          const tagNames = await g.listTags();
-          if (tagNames.length === 0 && rawRefspec === undefined) {
-            await assertPushTagsRemoteReachable(g, target);
-          }
-          for (const tag of tagNames) {
-            const ref = `refs/tags/${tag}`;
-            if (!sent.includes(ref)) await g.push({ ...target, ref, remoteRef: ref, ...forced });
-          }
-        }
+        const tags = pushTags && (await g.listTags()).map((tag) => `refs/tags/${tag}`);
+        await g.push({
+          ...target,
+          ...(tags ? { tags } : {}),
+          ...(refspec.delete ? { delete: true } : {}),
+          ...(force ? { force: true } : {}),
+        });
         break;
       }
     }
     return 0;
   } catch (e) {
-    return renderMergeError(e, ctx, '');
+    return renderNetworkError(e, ctx, verb);
   }
 }
 
@@ -2391,8 +2365,7 @@ async function doClone(vfs: Vfs, args: string[], ctx: CommandContext): Promise<n
     });
     return 0;
   } catch (e) {
-    ctx.stderr.write(`${e instanceof Error ? e.message : String(e)}\n`);
-    return 128;
+    return renderNetworkError(e, ctx);
   }
 }
 
@@ -2405,14 +2378,15 @@ function parentDir(p: string): string {
 /**
  * Walk up from `start` for the directory that holds a VALID `.git` (real git's
  * repository discovery). Validity = `.git/HEAD` exists — a bare `mkdir .git`,
- * an empty/partial `.git`, or a `.git` FILE (gitlink, which rifty never creates)
- * is NOT a repo, so discovery keeps walking up (else a stray `.git` would make a
- * non-repo falsely look clean). Returns the repo root, or `null` if none governs.
+ * an empty/partial `.git` is NOT a repo, so discovery keeps walking up (else a
+ * stray `.git` would make a non-repo falsely look clean). A `.git` FILE ends the
+ * search: `GitfileError`. Returns the repo root, or `null` if none governs.
  */
 async function findRepoRoot(vfs: Vfs, start: string): Promise<string | null> {
   let dir = normalizePath(start);
   for (;;) {
     if (await vfs.exists(joinPath(dir, '.git/HEAD'))) return dir;
+    await refuseGitfile(vfs, dir);
     const parent = parentDir(dir);
     if (parent === dir) return null; // reached `/` without finding a valid `.git`
     dir = parent;
@@ -2819,8 +2793,7 @@ async function runGit(
       ctx.stderr.write('fatal: cannot mkdir : No such file or directory\n');
       return 128;
     }
-    const g = makeShellGit(ctx.cwd, ctx).client;
-    await g.init();
+    await initAt(vfs, ctx.cwd, () => makeShellGit(ctx.cwd, ctx).client.init());
     ctx.stdout.write('Initialized empty Git repository\n');
     return 0;
   }
@@ -2969,6 +2942,10 @@ export const git: ShellCommand = async (args, outer) => {
     return await repositoryTurn(at(ctx, root), verb, ctx.signal);
   } catch (error) {
     if (ctx.signal?.aborted) return 130;
+    if (error instanceof GitfileError) {
+      ctx.stderr.write(`${error.message}\n`);
+      return 128;
+    }
     if (!(error instanceof RepositoryBusyError)) throw error;
     ctx.stderr.write(`fatal: ${error.message}\n`);
     return 128;

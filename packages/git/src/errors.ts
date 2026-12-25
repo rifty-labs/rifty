@@ -268,6 +268,14 @@ function withEscapes(url: string): string {
     : url;
 }
 
+/** The server asked for a login and refused the one it got. The address holds none. */
+export class AuthenticationFailedError extends Error {
+  constructor(address: string) {
+    super(`Authentication failed for '${address.replace(/\/?$/, '/')}'`);
+    this.name = 'AuthenticationFailedError';
+  }
+}
+
 /** `text` naming these addresses as git shows them: without the name and the password. */
 export function withoutLogins(text: string, addresses: readonly string[]): string {
   // The same address as isomorphic-git gets it, and as `fetch` may write it.
@@ -331,6 +339,8 @@ export function mapGitNetworkError(err: unknown, addresses: readonly string[] = 
  */
 function isShallowPushError(err: unknown): boolean {
   if (typeof err !== 'object' || err === null) return false;
+  // Its message holds the address, which may say it too.
+  if (err instanceof AuthenticationFailedError) return false;
   const { message } = err as { message?: unknown };
   return typeof message === 'string' && /shallow/i.test(message);
 }

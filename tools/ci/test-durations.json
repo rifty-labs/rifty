@@ -313,6 +313,7 @@
     "[chromium] › no-coi-agent-network.spec.ts": 2.5,
     "[chromium] › no-coi-agent-sdk.spec.ts": 19.4,
     "[chromium] › no-coi-async-local-storage.spec.ts": 7.2,
+    "[chromium] › no-coi-blocked-owner.spec.ts": 75,
     "[chromium] › no-coi-child-process-commands.spec.ts": 7.6,
     "[chromium] › no-coi-child-processes.spec.ts": 208.2,
     "[chromium] › no-coi-configured-startup.spec.ts": 37.2,
