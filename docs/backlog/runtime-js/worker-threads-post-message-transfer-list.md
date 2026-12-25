@@ -13,9 +13,8 @@ code: [packages/runtime-js/src/builtins/worker_threads-transfer-list.ts, package
 The rest of the kernel `transferList` (both directions, the constructor's
 option, Node's list errors in Node's order) is Node's since 2026-12-08: rows
 `worker-post-transfer-buffer`, `worker-post-transfer-port`,
-`worker-transfer-list-forms`, `worker-data-transfer-list` vs live Node. The
-constructor's `MessagePort` is a declared ceiling, held by
-`worker-threads-receive-message-on-port` (compat process.md).
+`worker-transfer-list-forms`, `worker-data-transfer-list` vs live Node, the
+constructor's `MessagePort` too since ADR-0653.
 
 Residue 1, web streams. Node v24.16.0 moves a listed `ReadableStream`,
 `WritableStream` or `TransformStream` (both directions, the constructor's

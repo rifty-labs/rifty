@@ -823,17 +823,9 @@ function comparePolicySoft(
 ): void {
   for (const rowId of ESBUILD_GUEST_POLICY_ROW_IDS) {
     for (const caseId of Object.keys(expected.rows[rowId])) {
-      const actualCase = actual.rows[rowId][caseId];
-      if (rowId === 'gap-sync-family') {
-        expect.soft(actualCase?.outcome, `${rowId}/${caseId} named capability gap`).toMatchObject({
-          phase: 'sync-throw',
-          error: { name: 'NotImplementedError' },
-        });
-      } else {
-        expect
-          .soft(actualCase, `${rowId}/${caseId} stock Node`)
-          .toEqual(expected.rows[rowId][caseId]);
-      }
+      expect
+        .soft(actual.rows[rowId][caseId], `${rowId}/${caseId} stock Node`)
+        .toEqual(expected.rows[rowId][caseId]);
     }
   }
 }
