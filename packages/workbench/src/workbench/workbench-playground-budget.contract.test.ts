@@ -38,6 +38,8 @@ class LocalOwnerWorker extends EventEmitter {
   hold: (message: OwnerMessage) => boolean = () => false;
   receive: ((message: unknown) => void) | undefined;
   killed = false;
+  /** The next owner→page post throws, as a native `postMessage` may. */
+  failNextSend = false;
   readonly lifetime: Promise<void>;
   constructor() {
     super();
@@ -46,6 +48,10 @@ class LocalOwnerWorker extends EventEmitter {
         this.receive = listener;
       },
       send: (message) => {
+        if (this.failNextSend) {
+          this.failNextSend = false;
+          throw new DOMException('owner post failed', 'DataCloneError');
+        }
         const owned = structuredClone(message) as OwnerMessage;
         this.emitted.push(owned);
         if (this.hold(owned)) this.held.push(owned);
@@ -113,8 +119,15 @@ function watch<T>(promise: Promise<T>) {
   return Object.assign(result, { settled });
 }
 const cleanups: Array<() => Promise<void>> = [];
+/** The kernel's realm mark (`markRealmEnding`), read where `endRealmWorker` reads it. */
+const REALM_ENDING = '__riftyRealmEnding__';
+const realmEnding = () => (globalThis as Record<string, unknown>)[REALM_ENDING] === true;
+const ownerTurns = () =>
+  new Promise<void>((resolve) => nativeImmediate(() => nativeImmediate(resolve)));
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup();
+  // An owner's shutdown marks this realm, the test's own (ADR-0548): no row inherits it.
+  delete (globalThis as Record<string, unknown>)[REALM_ENDING];
   clearKernelDispatcher();
   vi.useRealTimers();
 });
@@ -547,5 +560,42 @@ describe('public Playground request budget with real owner composition', () => {
     const failure = outcome.error;
     await h.worker.release();
     expect(outcome.error).toBe(failure);
+  });
+});
+
+// ADR-0548: from these on, the owner's Workers end with its realm, never by its terminate().
+describe('the owner realm ends its Workers with itself (ADR-0548)', () => {
+  it('a Workbench closing marks the live owner realm; the owner keeps serving', async () => {
+    const { worker, raw } = await boot();
+    expect(realmEnding()).toBe(false);
+    const before = worker.emitted.length;
+    raw.closing?.();
+    await ownerTurns();
+    expect(realmEnding()).toBe(true);
+    expect(worker.emitted.slice(before)).toEqual([]);
+    expect(worker.killed).toBe(false);
+  });
+
+  it('shutdown alone marks it', async () => {
+    const { worker, raw } = await boot();
+    expect(realmEnding()).toBe(false);
+    raw.close();
+    await worker.lifetime;
+    expect(realmEnding()).toBe(true);
+  });
+
+  it('a fatal owner marks it before its cleanup shutdown', async () => {
+    const { worker } = await boot();
+    expect(realmEnding()).toBe(false);
+    const lifetime = worker.lifetime.then(
+      () => null,
+      (error: unknown) => error,
+    );
+    worker.failNextSend = true;
+    worker.send({ type: 'workbench:unknown' });
+    expect(await lifetime).toBeInstanceOf(DOMException);
+    expect(realmEnding()).toBe(true);
+    // Its owner ended: nothing of this boot is left to close.
+    cleanups.splice(0);
   });
 });

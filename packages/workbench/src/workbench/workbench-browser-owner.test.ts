@@ -1310,6 +1310,31 @@ describe('browser Workbench owner transport', () => {
     await raw.closed;
   });
 
+  // ADR-0548: closing reaches a live owner before its shutdown; past its exit bound, the page ends it.
+  it('tells a live owner its Workbench is closing, then kills one whose exit is overdue', async () => {
+    const worker = new FakeOwnerWorker(false);
+    const raw = startBrowserWorkspaceOwner(input, dependencies(worker));
+    void raw.closed.catch(() => {});
+    worker.emit('message', {
+      type: 'workbench:owner-ready',
+      storage: { policy: 'ephemeral', backend: 'memory', durability: 'ephemeral' },
+    });
+    await raw.ready;
+
+    raw.closing?.();
+    expect(worker.sent.at(-1)).toEqual({ type: 'workbench:closing' });
+    raw.close();
+    expect(worker.sent.at(-1)).toEqual({ type: 'workbench:shutdown' });
+    raw.closing?.();
+    expect(worker.sent.at(-1)).toEqual({ type: 'workbench:shutdown' });
+    expect(worker.killedWith).toBeNull();
+
+    raw.close();
+    expect(worker.killedWith).toBe('SIGKILL');
+    worker.emit('exit', null, 'SIGKILL');
+    await expect(raw.closed).rejects.toThrow(/exited/);
+  });
+
   it('uses owner-born root and token for PTY lifecycle, then awaits physical shutdown', async () => {
     const worker = new FakeOwnerWorker();
     const deps = dependencies(worker);
