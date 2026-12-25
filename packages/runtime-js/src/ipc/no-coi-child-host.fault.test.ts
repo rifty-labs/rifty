@@ -25,12 +25,14 @@ class RecordingWorker extends EventTarget {
   constructor(readonly url: string) {
     super();
     RecordingWorker.made.push(this);
+    for (const check of [...checks]) check();
   }
   postMessage(data: NoCoiChildInit, transfer: MessagePort[]): void {
     this.posted.push({ data, transfer });
   }
   terminate(): void {
     this.terminated = true;
+    for (const check of [...checks]) check();
   }
   ready(): void {
     this.dispatchEvent(new MessageEvent('message', { data: { type: 'no-coi-child-ready' } }));
@@ -43,7 +45,21 @@ class RecordingWorker extends EventTarget {
   }
 }
 
-const turn = () => new Promise((resolve) => setTimeout(resolve, 10));
+const checks = new Set<() => void>();
+/** Settles at the Worker construction or end that meets it: a port's message is read in its own time. */
+const until = (met: () => boolean) =>
+  new Promise<void>((resolve) => {
+    const check = () => {
+      if (!met()) return;
+      checks.delete(check);
+      resolve();
+    };
+    checks.add(check);
+    check();
+  });
+/** The other end closed it, or dropped it undelivered: all it sent before is heard. */
+const closed = (port: MessagePort) =>
+  new Promise<void>((resolve) => port.addEventListener('close', () => resolve(), { once: true }));
 const open: MessagePort[] = [];
 const routes: ReturnType<typeof openNoCoiChildRoute>[] = [];
 
@@ -56,6 +72,7 @@ function request(token: string, endpoint?: string) {
   const stdin = new MessageChannel();
   const heard: unknown[] = [];
   events.port1.onmessage = (event) => heard.push(event.data);
+  const over = closed(events.port1);
   open.push(events.port1, control.port1, stdin.port1);
   const init = {
     type: 'no-coi-child-init',
@@ -63,6 +80,8 @@ function request(token: string, endpoint?: string) {
   };
   return {
     heard,
+    /** The owner is done with its lane. */
+    over,
     request: {
       token,
       init: init as unknown as NoCoiChildInit,
@@ -84,6 +103,7 @@ beforeEach(() => {
 afterEach(() => {
   for (const route of routes.splice(0)) route.close();
   for (const port of open.splice(0)) port.close();
+  checks.clear();
   vi.unstubAllGlobals();
 });
 
@@ -105,7 +125,7 @@ describe('a no-COI child at the owner', () => {
     // Its route is gone: what it still asks by it, a child here, is refused.
     const late = request('a-late', endpoint.href);
     hostNoCoiChild(late.request);
-    await turn();
+    await late.over;
     expect([RecordingWorker.made, late.heard]).toEqual([
       [worker],
       [{ type: 'error', message: "the no-COI child's route is refused" }],
@@ -114,9 +134,9 @@ describe('a no-COI child at the owner', () => {
 
   it('an end before its start: that start starts nothing', async () => {
     endNoCoiChild('early');
-    const { heard, request: asked } = request('early');
+    const { heard, over, request: asked } = request('early');
     hostNoCoiChild(asked);
-    await turn();
+    await over;
     expect([RecordingWorker.made, heard]).toEqual([[], []]);
     // Kept once only: the token can start a child again.
     hostNoCoiChild(request('early').request);
@@ -140,7 +160,7 @@ describe('a no-COI child at the owner', () => {
     hostNoCoiChild(request('same').request);
     const again = request('same');
     hostNoCoiChild(again.request);
-    await turn();
+    await again.over;
     expect(RecordingWorker.made).toHaveLength(1);
     expect(again.heard).toEqual([{ type: 'error', message: 'no-COI child token is taken' }]);
     expect(RecordingWorker.made[0]?.terminated).toBe(false);
@@ -153,7 +173,7 @@ describe('a no-COI child at the owner', () => {
     gone.close();
     const orphan = request('orphan', gone.transport.endpoint);
     hostNoCoiChild(orphan.request);
-    await turn();
+    await orphan.over;
     expect(RecordingWorker.made).toEqual([]);
     expect(orphan.heard).toEqual([
       { type: 'error', message: "the no-COI child's route is refused" },
@@ -168,7 +188,7 @@ describe('a no-COI child at the owner', () => {
     parent
       ?.host()
       .postMessage({ token: asked.token, init: asked.init }, [asked.events, ...asked.transfer]);
-    await turn();
+    await until(() => RecordingWorker.made.length === 2);
     const child = RecordingWorker.made[1];
     expect(child?.url).toBe('/c.js');
     endNoCoiChild('parent');
@@ -181,14 +201,15 @@ describe('a no-COI child at the owner', () => {
     const [sender] = RecordingWorker.made;
     sender?.ready();
     const port = sender?.host() as MessagePort;
-    port.postMessage({ token: 7, init: {} }, [new MessageChannel().port1]);
     port.postMessage({ token: 'x', init: {} });
-    await turn();
+    const lane = new MessageChannel();
+    port.postMessage({ token: 7, init: {} }, [lane.port1]);
+    await closed(lane.port2);
     expect(RecordingWorker.made).toHaveLength(1);
-    const late = request('late').request;
+    const { over, request: late } = request('late');
     port.postMessage({ token: late.token, init: late.init }, [late.events, ...late.transfer]);
     endNoCoiChild('sender');
-    await turn();
+    await over;
     expect(RecordingWorker.made).toHaveLength(1);
     // The token it named is not taken: it was never started.
     hostNoCoiChild(request('late').request);
@@ -209,7 +230,7 @@ describe('a no-COI child at the owner', () => {
         .host()
         .postMessage({ token: asked.token, init: asked.init }, [asked.events, ...asked.transfer]);
     }
-    await turn();
+    await until(() => RecordingWorker.made.length === 4);
     const [, , c1, c2] = RecordingWorker.made;
     endNoCoiChild('p1');
     expect([c1?.terminated, c2?.terminated]).toEqual([true, false]);
@@ -219,16 +240,15 @@ describe('a no-COI child at the owner', () => {
   });
 
   it('a Worker error reaches its parent until its end, not after', async () => {
-    const { heard, request: asked } = request('failing');
+    const { heard, over, request: asked } = request('failing');
     hostNoCoiChild(asked);
     const [worker] = RecordingWorker.made;
     const fail = (message: string) =>
       worker?.dispatchEvent(Object.assign(new Event('error', { cancelable: true }), { message }));
     fail('boom');
-    await turn();
     endNoCoiChild('failing');
     fail('late');
-    await turn();
+    await over;
     expect(heard).toEqual([{ type: 'error', message: 'boom' }]);
   });
 });
@@ -242,14 +262,15 @@ describe('a nested parent ends its child', () => {
     setNoCoiChildHostPort(parent?.host() as MessagePort);
     const host = noCoiChildHost();
     const child = async (token: string) => {
+      const before = RecordingWorker.made.length;
       host.start(request(token).request);
-      await turn();
+      await until(() => RecordingWorker.made.length > before);
       return RecordingWorker.made.at(-1) as RecordingWorker;
     };
     // No sync API at all (the bootstrap never ran).
     const first = await child('n1');
     expect(() => host.end('n1')).not.toThrow();
-    await turn();
+    await until(() => first.terminated);
     expect(first.terminated).toBe(true);
     // The owner is unreachable: the page gone (the SW's 503), no Service Worker, a refused route.
     // What the child's transport throws when the marking SW answers `code` (XHR: absent in Node).
@@ -281,7 +302,7 @@ describe('a nested parent ends its child', () => {
     const second = await child('n2');
     expect(() => host.end('n2')).not.toThrow();
     expect(second.terminated).toBe(false);
-    await turn();
+    await until(() => second.terminated);
     expect(second.terminated).toBe(true);
     // Answered, as the owner's handler does.
     answer = (method, token) => {
