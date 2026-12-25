@@ -4,7 +4,7 @@ status: draft
 title: At 8 template runs at once a worker retires after two of three rounds of four
 created: 2026-11-29
 why: After four sandbox `exec`s at once over the four-library template a worker retires in 21 of 32 rounds of four (24 of 32 in the review), 1–28 MiB over the 256 MiB line, so one or both workers of each round of 8 are new (spawn, the template again, a cold compile): ~865–985 ms there against ~515–570 on a kept one.
-sources: [docs/backlog/distribution/reference/isolate-host-exec-phase-breakdown/README.md, docs/backlog/distribution/reference/isolate-host-template-layer/README.md, docs/backlog/distribution/reference/isolate-host-exec-phases/README.md, ADR-0563, ADR-0572]
+sources: [docs/backlog/distribution/reference/isolate-host-worker-retire-cost/README.md, docs/backlog/distribution/reference/isolate-host-exec-phase-breakdown/README.md, docs/backlog/distribution/reference/isolate-host-template-layer/README.md, docs/backlog/distribution/reference/isolate-host-exec-phases/README.md, ADR-0563, ADR-0572]
 code: [packages/isolate-host/src/child/main.ts, packages/isolate-host/src/protocol.ts, packages/isolate-host/src/pool.ts]
 ---
 
@@ -102,6 +102,48 @@ The isolates of a worker wait for each other's arena: the switches and the CPU r
 arena: 27 % of run 2's steps took over 1.5 × the pair's time, none of «same». The gain was real: with 2, 1 new worker over 5 200 calls instead of
 14, and RSS after the small-buffer class 643 / 751 / 945 MiB at 2 / 4 / 8 against 2 375. Not measured: replacements at the line with 8 over a long
 run, other values, musl, macOS. So the variable is not set: a replaced worker is an honest cost, isolates waiting for each other a slower warm call.
+
+2026-12-25 (the decision sheet: `reference/isolate-host-worker-retire-cost/`, its README has the tables, method and raw runs; main `bf53b9044`,
+product source unchanged since. linux-x64 WSL2, 20 threads, glibc 2.39, Node v24.16.0; three lock holds, load1 1.1–11.4, mostly 1.2–2.5;
+every option a patch or spawn setting on a copy of the build, logging identical in all builds, `plain` without it counted the same: 69 / 68
+per 1000):
+
+- **The line against the work.** Main, one at a time, the agent-turn rotation (empty, pdf, xlsx, docx, pptx, `runCode`):
+  - per 1000 calls: 67–70 retirements, 72–81 waits of ~100 ms, 67–70 colds (n 600 + 7 × 360);
+  - a worker lives 12–16 calls;
+  - a cold call pays +348 ms (n 169), a wait +99 (n 192). Computed: ≈ 31 ms a call on average.
+
+  Rows alone, per 1000: xlsx 53, docx 67, pdf 20, pptx 13, `runCode` 100, empty 0. At 4 and 8 at once a worker is almost never
+  idle: 0–1 retirements in 1000 calls, own RSS 664–695 MiB a worker, pool peak 2 250 MiB at 8.
+- **Plateau, line moved away** (own RSS after the free): empty 187, pptx ~264, xlsx ~320, pdf ~364, `runCode` 445, docx 339–429.
+  The rotation is still rising at call 600 (519 median at 400–600). Every heavy row sits above 256.
+- **What stays: glibc's free memory.**
+  - At the median judgement on main: arenas 108 MiB, 96 of it free, 11 in use.
+  - At call 600 without the line: arenas 450 MiB, 437 free, 13 in use; 44 arenas. None of it returns in 30 s idle.
+  - V8 pages of disposed isolates, ~57 MiB, return by themselves after ~9–10 s idle. A shorter memory-reducer delay changed nothing.
+  - The worker's own heap (17–20) and malloc in use (11–13) do not grow.
+  - Each run's 84 MiB template copy is freed by isolated-vm 2–10 ms after `dispose()`: that is every short wait.
+
+  Mechanism, from `mallopt(3)`: glibc's dynamic mmap threshold rises to 32 MiB after the first free of a large chunk, so buffers of
+  128 KiB–32 MiB land in the arenas and stay there.
+- **Options**, the rotation, one at a time, n 360 each, against neighbouring main blocks:
+  - (d) `GLIBC_TUNABLES=glibc.malloc.mmap_threshold=131072` in the worker's env at spawn: 0 retirements, 0 waits, 0 colds. Plateau
+    238 (p90 245) over 1 500 calls. 4 at once: 484 a worker against 685; 8 at once: pool peak 1 746 against 2 250. Own price, 4
+    paired cycles: warm +1.6…+6.1 ms a row, worker CPU +4 ms a call. At 32 KiB: plateau 200, warm +6…+11, CPU +22. `trim_threshold=0`
+    also pins the threshold: plateau 225, CPU +10. Touches README §Security «Workers start with an empty environment»; glibc only.
+  - (b) `RELEASE_WAIT_MS` 20: retirements unchanged (67 against 67). Every free inside 100 ms came inside 20. The waiting call
+    −80 ms. Touches README's 100 ms.
+  - (c) replacement spawned at the `retire` frame, and also sent the template: a cold costs +232 / +163 ms instead of +348. Price:
+    pool peak +61 / +136 MiB, ~0.24 s of overlap a retirement.
+  - (a) line 288 / 320 / 384: retirements 50 / 31 / 14 per 1000; worker peak +29 / +52 / +116 MiB. Every bound with B rises by
+    L − 256, and the line does nothing at 8 at once.
+  - What a dispose-complete signal from isolated-vm would save (named, not built): +5 ms on 18–28 % of rotation calls (85 % of pdf).
+- Ranked: d (128 KiB, or 32 KiB for margin), then b; they combine. c only where d does nothing (musl, macOS) or above d's plateau.
+  a is dominated.
+- Not measured:
+  - other glibc versions, musl, macOS;
+  - series past 1 500 calls, and other workloads. d's margin under the line is 11–18 MiB at p90;
+  - d under memory pressure or sustained load, and over a long run at 8 at once.
 
 ## Challenge
 
