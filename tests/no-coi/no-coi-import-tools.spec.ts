@@ -1,11 +1,17 @@
-/** tsx, mocha and Sentry, installed from npm, run by no-COI project commands. */
+/** dotenv and mocha, installed from npm, run by no-COI project commands; what tsx and Sentry lack. */
 import { readFileSync } from 'node:fs';
 import { dense, importToolsFiles, importToolsRuns, toldCount } from '../fixtures/import-tools.ts';
 import { registryLockFile } from '../registry-locks/locks.ts';
 import { expect, test } from './fixtures/test.ts';
 
-// drizzle-kit does not install here: it asks for esbuild 0.18 (compat/package-tooling.md).
-const runs = [...importToolsRuns].filter(([line]) => !/drizzle|\.sql/u.test(line));
+const runs = [...importToolsRuns].filter(([line]) => /dotenv|setup\.mjs/u.test(line));
+// Not run here, by name (compat/process.md, `node --import`). drizzle-kit does not install: esbuild 0.18.
+const refusals = [
+  // tsx compiles by esbuild's `transformSync`, which waits for a thread.
+  ['node --import tsx main.cts', 'worker_threads.Worker'],
+  // Sentry's `init` reads it.
+  ['node --import ./instrument.mjs server.mjs', 'process.memoryUsage'],
+] as const;
 
 test('no-COI: programs started with node --import run as in Node', async ({ page }) => {
   test.setTimeout(300_000);
@@ -44,7 +50,7 @@ test('no-COI: programs started with node --import run as in Node', async ({ page
         sandbox.dispose();
       }
     },
-    { root, files, lines: runs.map(([line]) => line) },
+    { root, files, lines: [...runs, ...refusals].map(([line]) => line) },
   );
   expect(observed.coi).toBe(false);
   const [install, ...ends] = observed.ends;
@@ -54,5 +60,10 @@ test('no-COI: programs started with node --import run as in Node', async ({ page
     expect.soft(exitCode, `${line}\n${out}`).toBe(0);
     expect.soft(dense(out), line).toContain(dense(text));
     expect.soft(toldCount(out), `${line}\n${out}`).toBe(told);
+  }
+  for (const [i, [line, feature]] of refusals.entries()) {
+    const { exitCode, out } = ends[runs.length + i] as { exitCode: number | null; out: string };
+    expect.soft(exitCode, `${line}\n${out}`).toBe(1);
+    expect.soft(out, line).toContain(`Not implemented: ${feature}`);
   }
 });

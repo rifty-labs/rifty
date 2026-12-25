@@ -36,6 +36,7 @@ import {
   ServerResponse,
   kNeedDrain,
   kUniqueHeaders,
+  lateChannel,
   parseUniqueHeadersOption,
 } from './node-messages.ts';
 import { connectionReset } from './reply.ts';
@@ -47,6 +48,9 @@ import {
   createWebSocketKey,
   createWebSocketUpgradeHeaders,
 } from './upgrade-socket.ts';
+
+const requestStart = lateChannel('http.server.request.start');
+const responseFinish = lateChannel('http.server.response.finish');
 
 export type RequestListener = (
   req: IncomingMessage & { readonly [K in 'socket' | 'connection']: ServerSocket },
@@ -288,6 +292,8 @@ function defineHttpServer(): HttpServerConstructor {
           res.on('prefinish', connection.answered);
           // `resOnFinish`: an unread upload is dumped, the socket is the connection's again.
           res.on('finish', () => {
+            if (responseFinish.hasSubscribers)
+              responseFinish.publish({ request: req, response: res, socket, server: this });
             incoming = undefined;
             if (!req._consuming && !req._readableState.resumeScheduled) req._dump();
             res.detachSocket(socket);
@@ -304,6 +310,8 @@ function defineHttpServer(): HttpServerConstructor {
             });
           });
           reply = ServerSocket.carry(socket, req);
+          if (requestStart.hasSubscribers)
+            requestStart.publish({ request: req, response: res, socket, server: this });
           this.emit('request', req, res);
         }
       } catch (err) {
