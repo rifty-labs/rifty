@@ -7,12 +7,11 @@
  * without a process exit). Event-sourced — no polling.
  */
 import { atGuestDeath } from '@riftydev/kernel/internal';
-import { dispatchToPort, leaveRealm, releasePort, serveCrossRealmPreview } from '@riftydev/net';
+import { dispatchToPort, releasePort, serveCrossRealmPreview } from '@riftydev/net';
 
 /**
  * The preview of the program's `port`, until the returned call. A program dead of a signal gives the
- * port up, as Linux closes its socket, though its realm stays for its children: they are refused, and
- * the requests it had taken are reset.
+ * port up, as Linux closes its socket, though its realm stays for its children: they are refused.
  */
 export function serveProgramPort(port: number, scope: string | undefined): () => void {
   const stop = serveCrossRealmPreview(
@@ -23,7 +22,6 @@ export function serveProgramPort(port: number, scope: string | undefined): () =>
   const forget = atGuestDeath(() => {
     stop();
     releasePort(port); // Its run lives on, and with it the port in the table (ADR-0671).
-    leaveRealm();
   });
   return () => {
     forget();

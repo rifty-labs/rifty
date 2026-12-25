@@ -37,7 +37,7 @@ export function holdRealm(): Promise<void> {
   return held;
 }
 
-/** Its program died of a signal and the realm stays for its children: to its peers it is dead. */
+/** Its program died of a signal and the realm stays for its children: its peers' connections end. */
 export function leaveRealm(): void {
   leave();
 }

@@ -464,7 +464,12 @@ export async function requestSiblingRealm(
     const abort = (): void => {
       if (broken) return;
       if (exchange.over.aborted) postOnce(requestId, { type: 'reset' });
-      else exchange.reset(signal.reason);
+      else if (owner !== undefined) exchange.reset(signal.reason);
+      else {
+        // Its server has the request before it and hears of the end once it accepts.
+        reject(signal.reason);
+        (socket as SocketTimer).unref?.();
+      }
     };
     signal.addEventListener('abort', abort, { once: true });
     failed = (err) => exchange.reset(err);
@@ -485,6 +490,7 @@ export async function requestSiblingRealm(
     exchange.onAccept = (realm) => {
       owner = realm;
       portChannel.close();
+      if (signal.aborted) exchange.reset(signal.reason);
     };
     exchange.onUnseen = (of) => {
       // It had heard the request, or this is to an earlier one.

@@ -62,7 +62,8 @@ flattened to an object, a server process's death unseen.
 - no-COI: a request in the turn of `listen(port)` waits for this realm's open claim (ADR-0186); one
   from another realm inside that 100 ms window is refused, where Node has bound already.
 - Not carried: undici's 300 s header and body timeouts, its connection pool, `upgrade`/`connect`
-  (`undici.upgrade`), `FormData`/`Blob` bodies of `undici.request` (`undici.request.body`).
+  (`undici.upgrade`), `FormData`/`Blob` bodies of `undici.request` (`undici.request.body`). A streamed
+  upload connects once it has its first bytes: undici connects first, so its refusal does not wait.
 
 ## Mechanism sweep (`fault-classes.md` §Class-kill)
 

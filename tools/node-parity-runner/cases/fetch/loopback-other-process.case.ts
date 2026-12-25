@@ -5,6 +5,8 @@ const server = `
 const http = require('node:http');
 const log = (line) => process.send({ line });
 let late;
+let given = 0;
+const block = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const server = http.createServer(async (req, res) => {
   const url = req.url;
   const headers = Object.fromEntries(['host', 'user-agent', 'cookie', 'accept-encoding', 'content-length', 'transfer-encoding'].map((name) => [name, req.headers[name]]));
@@ -39,7 +41,16 @@ const server = http.createServer(async (req, res) => {
     setTimeout(() => late.end('late'), 50);
   } else if (url === '/busy') {
     res.end();
-    setTimeout(() => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000), 0);
+    setTimeout(block, 0, 1000);
+  } else if (url === '/given-up') {
+    res.on('close', () => { given++; });
+  } else if (url === '/given') {
+    res.end(String(given));
+  } else if (url === '/closes') {
+    const next = http.createServer().listen(0, () => {
+      res.end(String(next.address().port));
+      setTimeout(() => { block(1000); next.close(); }, 20);
+    });
   } else {
     res.writeHead(302, { location: '/echo' });
     res.end();
@@ -95,6 +106,21 @@ const get = (path) => new Promise((resolve, reject) => {
     await (await fetch(base + '/busy')).text();
     await new Promise((resolve) => setTimeout(resolve, 100));
     return [(await fetch(base + '/echo')).status, (await get('/echo'))[0]];
+  });
+  await row('given up while the server is busy', async () => {
+    await (await fetch(base + '/busy')).text();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const error = await fetch(base + '/given-up', { signal: AbortSignal.timeout(100) }).catch((error) => error);
+    for (let i = 0; i < 100; i++) {
+      if (await (await fetch(base + '/given')).text() === '1') return [error.name, 'heard'];
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    return [error.name, 'never heard'];
+  });
+  await row('a busy server closes', async () => {
+    const port = await (await fetch(base + '/closes')).text();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await fetch('http://localhost:' + port);
   });
   await row('endless', async () => {
     const reader = (await fetch(base + '/endless')).body.getReader();

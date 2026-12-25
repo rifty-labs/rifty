@@ -56,6 +56,7 @@ const c: ParityCase = {
       for (const host of ['localhost', '127.0.0.1', '[::1]', '0.0.0.0'])
         await row(host, async () => (await fetch('http://' + host + ':' + port + '/host')).json());
       await row('defaults', () => echo());
+      await row('a path of two slashes', () => echo({}, '//127.0.0.1:1/x'));
       await row('own headers', () => echo({ headers: {
         'user-agent': 'sdk/1', cookie: 'a=1', 'accept-encoding': 'identity', connection: 'close',
         origin: 'http://o', referer: 'http://r', date: 'today', te: 'trailers', dnt: '1', 'x-two': 'a, b',

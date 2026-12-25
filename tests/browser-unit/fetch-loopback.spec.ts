@@ -1,6 +1,13 @@
 import { expect, test } from '@playwright/test';
 import { loopbackClients } from '../fixtures/loopback-clients.ts';
-import { bootOwner, closeOwner, execLine, gotoHarness, writeOwnerFile } from './fixtures.ts';
+import {
+  bootOwner,
+  closeOwner,
+  execLine,
+  execLineKeys,
+  gotoHarness,
+  writeOwnerFile,
+} from './fixtures.ts';
 
 // COI Workbench terminal: SDKs call the project's own servers with `fetch` (ADR-0676).
 test('openai, anthropic, ai, trpc, mcp and undici reach servers of the project as in Node', async ({
@@ -71,46 +78,59 @@ test('a process with nothing but a request to another one waits for its answer',
   }
 });
 
-// The killed server's child lives on, and with it the server's Worker: its connections end all the same.
-const KILLED_WITH_A_CHILD = {
-  'server.mjs': `import { spawn } from 'node:child_process';
+// Ctrl-C ends the parent; its child caught the signal and lives on, and with it the parent's Worker.
+const DEAD_PARENT = {
+  'parent.mjs': `import { fork } from 'node:child_process';
 import http from 'node:http';
-const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20_000)'], { stdio: 'ignore' });
-http.createServer(() => process.send('asked')).listen(3422, () => process.send(child.pid));`,
-  'main.mjs': `import { fork } from 'node:child_process';
-import { once } from 'node:events';
-import http from 'node:http';
+const child = fork('child.mjs');
+const server = http.createServer(() => {
+  if (process.argv[2] === 'closed') server.close();
+  child.send('asked');
+}).listen(3422, () => child.send('up'));
+child.on('message', () => http.get({ port: 3423 }).on('error', () => {}));`,
+  'child.mjs': `import http from 'node:http';
+const seen = [];
+const see = (line) => {
+  seen.push(line);
+  if (seen.length === 3) done();
+};
+const done = () => {
+  console.log(seen.sort().join(', '));
+  process.exit();
+};
+process.on('SIGINT', () => setTimeout(done, 5000));
 const url = 'http://localhost:3422/';
-const clients = {
-  http: () => new Promise((resolve) => http.get(url, resolve).on('error', (err) => resolve(err.code))),
-  fetch: () => fetch(url).catch((err) => err.message + ' ' + err.cause.code),
+let asked = 0;
+const accepted = () => ++asked === 3 && console.log('ready');
+http.createServer((req, res) => {
+  res.on('close', () => see('client left'));
+  accepted();
+}).listen(3423, () => process.send('up'));
+process.on('message', (message) => {
+  if (message === 'asked') return accepted();
+  http.get(url).on('error', (err) => see('http ' + err.code));
+  fetch(url).catch((err) => see('fetch ' + err.cause.code));
+});`,
 };
-for (const [name, ask] of Object.entries(clients)) {
-  const server = fork('server.mjs');
-  const [child] = await once(server, 'message');
-  const answer = ask();
-  await once(server, 'message');
-  server.kill();
-  const late = new Promise((resolve) => setTimeout(resolve, 5000, 'waits').unref());
-  console.log(name + ' ' + (await Promise.race([answer, late])));
-  process.kill(child);
-}`,
-};
-const KILLED_WITH_A_CHILD_NODE = 'http ECONNRESET\nfetch fetch failed UND_ERR_SOCKET\n';
+const DEAD_PARENT_NODE = 'client left, fetch UND_ERR_SOCKET, http ECONNRESET';
 
-test('a server killed during a request resets it, though its child lives on', async ({ page }) => {
+test('the connections of a program dead of Ctrl-C end, though its child lives on', async ({
+  page,
+}) => {
   await gotoHarness(page);
   await bootOwner(page, {
-    workspaceId: 'killed-with-a-child',
+    workspaceId: 'dead-parent',
     template: 'hidden-empty',
     persistence: 'ephemeral',
   });
   try {
-    for (const [path, body] of Object.entries(KILLED_WITH_A_CHILD))
+    for (const [path, body] of Object.entries(DEAD_PARENT))
       await writeOwnerFile(page, `/scratch/${path}`, body);
-    const run = await execLine(page, 'node main.mjs');
-    expect(run.out.replaceAll('\r\n', '\n')).toBe(KILLED_WITH_A_CHILD_NODE);
-    expect(run.exit).toBe(0);
+    for (const port of ['open', 'closed']) {
+      const line = `node parent.mjs ${port}`;
+      const run = await execLineKeys(page, line, [{ after: 'ready', key: '\x03' }]);
+      expect(run.out, line).toContain(`${DEAD_PARENT_NODE}\r\n`);
+    }
   } finally {
     await closeOwner(page);
   }

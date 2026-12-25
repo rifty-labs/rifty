@@ -94,9 +94,10 @@ class Exchange {
       if (request.aborted) return;
       if (request.upgrade || request.method === 'CONNECT')
         throw new NotImplementedError('undici.upgrade');
-      const url = new URL(request.path, request.origin);
+      // Not relative to the origin: a path of `//name/` is a path.
+      const url = new URL(new URL(request.origin).origin + request.path);
       const body = await this.#body();
-      if (request.aborted) return;
+      if (request.aborted || this.#connection.signal.aborted) return;
       const answer = await send({
         url: url.href,
         method: request.method,
@@ -109,8 +110,10 @@ class Exchange {
       // The connection goes with its exchange, an upload it did not wait for too.
       close();
     } catch (error) {
-      const reset = (error as { code?: unknown } | null)?.code === 'ECONNRESET';
-      this.#fail(reset ? new this.#errors.SocketError('other side closed') : error);
+      const { code, syscall } = Object(error) as NodeJS.ErrnoException;
+      // One with a syscall is the system's, of a connection its server never accepted.
+      const closed = code === 'ECONNRESET' && syscall === undefined;
+      this.#fail(closed ? new this.#errors.SocketError('other side closed') : error);
     } finally {
       release();
       this.#processEnd?.removeEventListener('abort', close);
@@ -153,7 +156,12 @@ class Exchange {
         throw new this.#errors.RequestContentLengthMismatchError();
       return chunk;
     };
-    let first = await next();
+    // The first bytes may never come.
+    const { signal } = this.#connection;
+    let first = await new Promise<Uint8Array | undefined>((resolve, reject) => {
+      signal.addEventListener('abort', () => resolve(undefined), { once: true });
+      next().then(resolve, reject);
+    });
     if (first === undefined) return empty;
     const stream = new ReadableStream<Uint8Array>(
       {
@@ -161,8 +169,10 @@ class Exchange {
           try {
             const chunk = first ?? (await next());
             first = undefined;
-            if (chunk === undefined) controller.close();
-            else controller.enqueue(chunk);
+            if (chunk !== undefined) controller.enqueue(chunk);
+            // The server reads no more than the stated length: what follows it is looked at here.
+            if (chunk === undefined || (written === length && (await next()) === undefined))
+              controller.close();
           } catch (error) {
             this.#fail(error);
             controller.error(error);

@@ -56,6 +56,23 @@ const c: ParityCase = {
           cancel: (reason) => { seen.push('upload cancelled ' + reason.name); },
         }),
       }));
+      await row('aborted before the first byte of the upload', () => later('/hang', {
+        method: 'POST',
+        duplex: 'half',
+        body: new ReadableStream(),
+      }));
+      await row('upload past its content-length', () => fetch(base, {
+        method: 'POST',
+        duplex: 'half',
+        headers: { 'content-length': '4' },
+        body: new ReadableStream({
+          start(controller) {
+            controller.enqueue(Buffer.from('abcd'));
+            controller.enqueue(Buffer.from('efgh'));
+            controller.close();
+          },
+        }),
+      }).then((answer) => answer.text()));
       await row('upload fails', () => fetch(base + '/hang', {
         method: 'POST',
         duplex: 'half',
