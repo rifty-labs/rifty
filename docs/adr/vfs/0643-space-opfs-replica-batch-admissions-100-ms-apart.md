@@ -146,8 +146,10 @@ microtask flags) schedule events, not persistence: nothing to reuse.
      above the path, `stat` answers kind, size and mode from the store and,
      when an op was pending directly inside at the call, the mtime the live
      tree had then — taken before the store read, which that child's commit
-     may outrun. It waits for no child (`exists` through it). With an op
-     pending at or above, the store answers after the barrier.
+     may outrun. It waits for no child (`exists` through it). That child's
+     commit failing (§4, a dirty `flush()`) leaves the store's older mtime
+     until a later commit under the directory heals it. With an op pending at
+     or above, the store answers after the barrier.
    A link is followed by a second store call on its target path
    (`LinkResolvingVfs`), with its own check: a pending op on the target or on a
    directory of its resolved path is seen. A barrier's commit captures the live
@@ -155,7 +157,8 @@ microtask flags) schedule events, not persistence: nothing to reuse.
    made before. Nothing pending → no barrier, and the store read starts in the
    call's turn, as on main. Cost:
    a lookup per path prefix in the scheduler's registry and per-directory
-   child index (`/`'s children: a registry walk, ≤ 4096 ops); a barrier costs
+   child index (`/`'s children: a registry walk, stopping at the first; the
+   registry is unbounded behind a commit, §3); a barrier costs
    one commit of what gathered. Readers:
    - embedders (above);
    - Workbench owner storage proof: after its own `flush()`;
