@@ -8,7 +8,7 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
-import { enterTurn, turnEvents } from '@riftydev/io/internal';
+import { runTurn, turnEvents, turnMustWait } from '@riftydev/io/internal';
 import { isActiveProcessExiting } from '../builtins/process-lifecycle-events.ts';
 import { pollCallbackQueue } from '../builtins/timers.ts';
 import { PortLogReader, PortLogWriter } from './message-port-log.ts';
@@ -127,8 +127,10 @@ export function installMessagePortSync(
     set(this: MessagePort, value: unknown): void;
   };
 
-  const listened = (port: MessagePort, state: PortState): boolean =>
-    state.added.some(({ type }) => type === 'message') || onmessage.get.call(port) !== null;
+  const listeners = (port: MessagePort, state: PortState): number =>
+    state.added.filter(({ type }) => type === 'message').length +
+    (onmessage.get.call(port) === null ? 0 : 1);
+  const listened = (port: MessagePort, state: PortState): boolean => listeners(port, state) > 0;
 
   const stateOf = (port: MessagePort): PortState => {
     let state = states.get(port);
@@ -142,28 +144,39 @@ export function installMessagePortSync(
       end: null,
     };
     state = created;
-    // Capture runs first at the target too: before every guest listener. They hear the message from
-    // `give`: the browser runs ticks and promise jobs between two listeners, Node after the last.
+    // Added before every other listener, so called first (a port has no capture phase). Two or more hear
+    // the message from `give`: the browser runs ticks and promise jobs between them, Node after the last.
+    // One alone (each port of rifty's own) hears the browser's event.
     const arrive = (event: Event): void => {
       const { inbox, end } = created;
       if (!event.isTrusted) return; // the program's own, or a held one's turn
-      event.stopImmediatePropagation();
-      if (end !== null && (event as MessageEvent).data === end.closed) {
-        end.release();
+      const over = end !== null && (event as MessageEvent).data === end.closed;
+      if (inbox !== null && !over) inbox.delivered += 1;
+      const read = inbox !== null && inbox.delivered <= inbox.reader.taken; // synchronously already
+      if (over || read) {
+        event.stopImmediatePropagation();
+        if (over) end.release();
         return;
       }
-      if (inbox !== null) {
-        inbox.delivered += 1;
-        if (inbox.delivered <= inbox.reader.taken) return; // read synchronously already
-        inbox.reader.skip();
+      inbox?.reader.skip();
+      const hear = listeners(port, created);
+      const next = () => give(port, created);
+      const first = created.held.push(event as MessageEvent) === 1;
+      const waits = hear === 0 || !first || turnMustWait(next);
+      if (!waits && hear === 1) {
+        created.held.pop();
+        return;
       }
-      created.held.push(event as MessageEvent);
-      if (!listened(port, created)) return;
-      if (created.held.length === 1) enterTurn(() => give(port, created));
-      else replay(port, created);
+      event.stopImmediatePropagation();
+      if (!waits) runTurn(next);
+      else if (hear > 0 && !first) replay(port, created);
     };
     turnEvents.opensOwnTurn.add(arrive); // put off, it could not stop the event
-    addEventListener.call(port, 'message', arrive, { capture: true });
+    // Set before this module was installed (the process's own port): it moves behind.
+    const handler = onmessage.get.call(port);
+    if (handler !== null) onmessage.set.call(port, null);
+    addEventListener.call(port, 'message', arrive);
+    if (handler !== null) onmessage.set.call(port, handler);
     states.set(port, created);
     return created;
   };
@@ -218,7 +231,9 @@ export function installMessagePortSync(
     signal?.addEventListener('abort', () => remove(port, type, listener, capture), { once: true });
     if (state.added.some(same)) return;
     const native = (event: Event): void => {
-      if (isActiveProcessExiting()) return; // the listener before it threw, and that was fatal
+      // The listener before it threw, and that was fatal. Not `addEventListener`'s: rifty's own ports
+      // work on while the process ends (its children's output).
+      if (!web && isActiveProcessExiting()) return;
       if (once) remove(port, type, listener, capture);
       const value = !web && event instanceof MessageEvent ? event.data : event;
       if (typeof listener === 'function') Reflect.apply(listener, port, [value]);
