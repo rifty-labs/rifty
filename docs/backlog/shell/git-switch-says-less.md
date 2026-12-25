@@ -34,6 +34,7 @@ code: [packages/git/src/switch-ref.ts, packages/git/src/left-behind.ts, packages
 | `submodule.recurse=true` in `~/.gitconfig` (no global config is read), a changed submodule in a directory that becomes a file | refused, the change stays | switches, the change is gone |
 | `submodule.recurse = " 0"` or an empty directory alone in that submodule | switches | `git.submodule.recurse` |
 | `submodule.recurse` in a `config.worktree` without `extensions.worktreeConfig`, which git does not read | switches | `git.submodule.recurse` |
+| `submodule.recurse=true`, `reset --hard`, a changed and staged file in a submodule | puts the submodule's files back too | leaves the submodule alone, 0 |
 
 `git status` has the upstream lines too. Contract sketch: one count of commits on each side for both
 commands; RED rows go into the table test beside git.

@@ -56,6 +56,45 @@ describe.each(PATHS)('%s', (path) => {
   });
 });
 
+describe.each(['new/*\n!new/keep\n', 'new/**\n!new/keep\n', 'new\n', 'new/\n', 'new/*\n'])(
+  'with the rules %j',
+  (rules) => {
+    it.each([
+      ['new'],
+      ['new/'],
+      ['new/.'],
+      ['./new/'],
+      ['-A', 'new/'],
+      ['-u', 'new/'],
+      ['-f', 'new/'],
+      ['new/x/'],
+      ['d/', 'new/'],
+    ])('git add %s %s', async (...words) => {
+      const r = await changed();
+      r.write('new/keep', 'k\n');
+      r.write('.gitignore', rules);
+      const args = ['add', ...words.filter((word) => word !== undefined)];
+      const host = r.oracle(...args);
+      expect((await r.rifty(...args)).status).toBe(host.status);
+      expect(indexOf(r)).toBe(r.oracle('ls-files', '-s').stdout);
+    });
+  },
+);
+
+it.each([['-u', 's/'], ['-u', 's'], ['-A', 's/'], ['s/']])(
+  'git add %s %s of a submodule',
+  async (...words) => {
+    const r = await changed();
+    const { stdout } = r.oracle('rev-parse', 'HEAD');
+    r.oracle('update-index', '--add', '--cacheinfo', `160000,${stdout.trim()},s`);
+    r.takeOver();
+    r.mkdir('s');
+    const args = ['add', ...words.filter((word) => word !== undefined)];
+    expect(await r.rifty(...args)).toEqual(r.oracle(...args));
+    expect(indexOf(r)).toBe(r.oracle('ls-files', '-s').stdout);
+  },
+);
+
 it.each(['a/ z', 'a z/', 'd/e/ z', 'a d/', 'a/ d', 'a d/.', 'new/x/ z', 'a d/e/'])(
   'git mv %s',
   async (line) => {
@@ -69,7 +108,7 @@ it.each(['a/ z', 'a z/', 'd/e/ z', 'a d/', 'a/ d', 'a d/.', 'new/x/ z', 'a d/e/'
   },
 );
 
-describe('git status from a directory below', () => {
+describe('from a directory below', () => {
   beforeAll(() => {
     const repo = new HostRepo(base);
     repo.mkdir('.').git('init', '-q', '-b', 'main');
@@ -78,11 +117,26 @@ describe('git status from a directory below', () => {
     repo.write('a', 'x\n').write('d/e', 'x\n').write('d/f/g', 'x\n');
     repo.write('new/x', 'x\n').write('d/new/y', 'y\n');
   });
-  it.each(['', '.', './', '..', '../', 'f/', 'new/', '../new/', '../a'])('%s', async (path) => {
-    const lines = [['status', '-s'], ['status'], ['status', '--porcelain']].map((line) =>
-      path === '' ? line : [...line, path],
+  it.each(['', '.', './', '..', '../', 'f/', 'new/', '../new/', '../a'])(
+    'git status %s',
+    async (path) => {
+      const lines = [['status', '-s'], ['status'], ['status', '--porcelain']].map((line) =>
+        path === '' ? line : [...line, path],
+      );
+      const { git, rifty } = await session((r) => r, lines, 'd');
+      expect(rifty.said).toEqual(git.said);
+    },
+  );
+
+  it('git add . where a rule covers what is in it, but one file', async () => {
+    const { git, rifty } = await session(
+      (repo) => repo.write('.gitignore', 'new/*\n!new/keep\n').write('new/keep', 'k\n'),
+      [
+        ['add', '.'],
+        ['status', '--porcelain'],
+      ],
+      'new',
     );
-    const { git, rifty } = await session((r) => r, lines, 'd');
     expect(rifty.said).toEqual(git.said);
   });
 });

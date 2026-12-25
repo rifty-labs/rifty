@@ -314,7 +314,7 @@ async function doAdd(
   // As git: a pathspec neither on the disk nor in the index is fatal before anything is staged;
   // an ignored one is left out unless `-f`, and the exit code is 1. Ignored is a path on the disk
   // that is not tracked and that the rules cover.
-  const [tracked, changed] = await Promise.all([g.listFiles(), strictStatus(g)]);
+  const [tracked, changed] = await Promise.all([g.listNamed(), strictStatus(g)]);
   const resolved: { spec: string; exists: boolean }[] = [];
   const covered = new Set(plan.force ? [] : await g.ignored(pathspecs));
   const ignored: string[] = [];
