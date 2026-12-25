@@ -32,7 +32,8 @@
 
 import { registerBuiltins } from '@riftydev/io';
 import { globalProcessManager, readKernelSyncApi } from '@riftydev/kernel';
-import { listPorts, onRegistryChange, portsHoldLoop } from '@riftydev/net';
+import { atGuestDeath } from '@riftydev/kernel/internal';
+import { leaveRealm, listPorts, onRegistryChange, portsHoldLoop } from '@riftydev/net';
 import { netBuiltins, realmHeld } from '@riftydev/net/internal/builtins';
 import { sqliteBuiltins } from '@riftydev/net/internal/sqlite-builtins';
 import { readNodeEntryBootstrap } from '@riftydev/runtime-js/builtins/node-entry-url';
@@ -89,6 +90,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
   // `process.exit` (vitest's pool workers do); a natural exit is `exitNodeProcessAfterJobs`.
   const nodeExit = proc.exit;
   adoptNodeProcessBootstrap(proc, globalProcessManager);
+  atGuestDeath(leaveRealm);
   const nodeEntryBootstrap = readNodeEntryBootstrap();
   const launch = nodeEntryBootstrap.launch;
   const nodeWorkerRuntimeConfig = readNodeWorkerRuntimeConfig(
@@ -254,7 +256,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
   // a server-capable launch additionally serves its ports.
   const servePreview = (port: number): (() => void) => serveProgramPort(port, previewScope);
   if (!nodeServe) {
-    // Its ports are taken for the whole project: a client elsewhere waits for an answer.
+    // They are given up if a signal kills it.
     const served = new Map<number, () => void>();
     onRegistryChange(() => serveCurrentPorts({ listPorts, servePreview, served }));
   }

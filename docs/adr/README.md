@@ -191,6 +191,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0644 | An exchange is one connection of an ordinary http.Server |
 | 0660 | A path socket is a link in the project file system and a channel per connection |
 | 0671 | The processes of a project share a table of ports |
+| 0676 | A guest request to a loopback host reaches the project's own ports only, over one exchange for fetch and node:http |
 
 ### service-worker
 

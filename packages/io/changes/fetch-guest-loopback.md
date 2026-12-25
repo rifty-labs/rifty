@@ -1,0 +1,1 @@
+- `registerHttpExchange`/`httpExchange`: net's route to a port of the project as a seam for Node's `fetch`; `isLoopbackHost` moves here from net. A realm composed without net names the capability.

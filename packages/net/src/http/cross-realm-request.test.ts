@@ -1,14 +1,13 @@
 /**
  * Integration: `http.request`/`http.get` reaching a server in ANOTHER Worker
- * realm via the preview broker (ADR-0180). A loopback miss in this realm's port
- * registry probes the per-port BroadcastChannel; a realm that owns the port
- * (here a `serveCrossRealmPreview` on the same channel, as every served
- * `node <file>` registers) answers. Both ends share one Node realm over
+ * realm (ADR-0180, ADR-0676). A loopback miss in this realm's port registry
+ * probes the per-port BroadcastChannel; a realm that owns the port (here a
+ * `serveSiblingRealms`, as every bound port has) answers. Both ends share one Node realm over
  * BroadcastChannel — same primitive the playground uses page↔worker.
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { serveCrossRealmPreview } from '../cross-realm/preview-port.ts';
+import { serveSiblingRealms } from '../cross-realm/loopback.ts';
 import { listPorts, unregisterPort } from '../registry.ts';
 import { type ClientRequest, get, request } from './client.ts';
 import { createServer } from './server.ts';
@@ -17,7 +16,7 @@ const decoder = new TextDecoder();
 const serveTeardowns: Array<() => void> = [];
 
 function serve(port: number, dispatch: (req: Request) => Promise<Response>): void {
-  serveTeardowns.push(serveCrossRealmPreview(port, dispatch));
+  serveTeardowns.push(serveSiblingRealms(port, dispatch));
 }
 
 function listenOn(server: ReturnType<typeof createServer>, port: number): Promise<void> {

@@ -22,6 +22,12 @@ export const REALM_LOCKS = locks !== undefined;
 export const REALM: string = Math.random().toString(36).slice(2);
 
 let held: Promise<void> | undefined;
+/** This realm's lock is granted. A host has that before a program starts (`realmHeld`). */
+export let realmIsHeld = locks === undefined;
+let leave!: () => void;
+const left = new Promise<void>((resolve) => {
+  leave = resolve;
+});
 
 /** Settles once this realm's lock is held: before a frame that names it. */
 export function holdRealm(): Promise<void> {
@@ -29,12 +35,18 @@ export function holdRealm(): Promise<void> {
     if (locks === undefined) return resolve();
     locks
       .request(REALM_LOCK_PREFIX + REALM, () => {
+        realmIsHeld = true;
         resolve();
-        return new Promise(() => {});
+        return left;
       })
       .catch(reject);
   });
   return held;
+}
+
+/** Its program died of a signal and the realm stays for its children: its peers' connections end. */
+export function leaveRealm(): void {
+  leave();
 }
 
 /** Calls `died` after `realm` is gone and its last frames are in, unless `over` aborts first. */
@@ -81,3 +93,10 @@ export async function portHolder(port: number): Promise<number> {
   if (hasPortTable()) return portOwner(port);
   return (await channelHeld(PORT_LOCK_PREFIX + port)) ? 1 : 0;
 }
+
+/**
+ * Whether `realm` lives: for a side that has a clock running. Node 24.16 spins while two threads each
+ * wait for a lock, so of two peers only one may use {@link onRealmDeath}.
+ */
+export const realmAlive = async (realm: string): Promise<boolean> =>
+  locks === undefined || channelHeld(REALM_LOCK_PREFIX + realm);

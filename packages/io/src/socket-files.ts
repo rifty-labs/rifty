@@ -13,8 +13,13 @@ export function registerSocketFiles(files: SocketFiles): void {
   socketFiles = files;
 }
 
-/** Closes the ended program's path sockets, so that its peers hear it now. `net` registers it with the first one. */
-export let endSockets: () => void = () => {};
-export function registerSocketEnd(end: () => void): void {
-  endSockets = end;
+const ends = new Set<() => void>();
+/** Closes the ended program's sockets, so that its peers hear it now. */
+export function endSockets(): void {
+  for (const end of ends) end();
+}
+/** Net's: `end` runs with every {@link endSockets}, until the returned call. */
+export function registerSocketEnd(end: () => void): () => void {
+  ends.add(end);
+  return () => void ends.delete(end);
 }

@@ -2798,7 +2798,8 @@ test('host stays interactive while admitted install and run wait at network boun
         __riftyPendingToolchain?: Promise<unknown>;
       };
       const root = '/interactive-run';
-      const runUrl = new URL('/favicon.svg?toolchain-run-boundary=admitted', location.href).href;
+      // `localhost` is the guest's own.
+      const runUrl = 'http://outside.test/favicon.svg?toolchain-run-boundary=admitted';
       await holder.__riftyNoCoiSandbox.fs.writeFile(
         `${root}/node_modules/.bin/network-boundary`,
         "#!/usr/bin/env node\nimport('../network-boundary/cli.js');\n",
@@ -2852,7 +2853,7 @@ test('host stays interactive while admitted install and run wait at network boun
     assertHostSnapshot(await hostSnapshot(host), baseline);
     expect(await openerRoundTrip(host)).toBe(true);
     await assertCrossOriginSubresource(host, baseline, 'during-admitted-build');
-    await heldRun.continue();
+    await heldRun.fulfill({ headers: { 'access-control-allow-origin': '*' }, body: 'icon' });
     const run = await host.evaluate(async () => {
       const pending = (
         globalThis as typeof globalThis & { __riftyPendingToolchain?: Promise<unknown> }

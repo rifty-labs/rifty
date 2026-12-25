@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import { buildSync } from 'esbuild';
+import { outsideOrigin } from '../outside-origin.ts';
 import { bootOwner, closeOwner, execLine, gotoHarness, writeOwnerFile } from './fixtures.ts';
 import { runNodeOracle, runOwnerCommand } from './fixtures/message-port-ref-cases.ts';
 import {
@@ -185,6 +186,9 @@ test('Node Fetch goal: multipart network response has one body state', async ({ 
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/upload`;
+  // The guest's own `localhost` is the project's ports: it reaches this server by another name.
+  const writeGuest = (path: string, source: string): Promise<void> =>
+    writeOwnerFile(page, path, source.replaceAll(url, outsideOrigin(url)));
   try {
     const source = networkFetchCase(url);
     const oracle = await runNodeOracle(source);
@@ -198,7 +202,7 @@ test('Node Fetch goal: multipart network response has one body state', async ({ 
     try {
       const install = await execLine(page, 'npm install');
       expect(install.exit, install.out).toBe(0);
-      await writeOwnerFile(page, '/scratch/network.cjs', source);
+      await writeGuest('/scratch/network.cjs', source);
       const run = await runOwnerCommand(page, 'node network.cjs', 40_000);
       expect.soft(run.timedOut, run.out).toBe(false);
       expect.soft(rows(run.out), run.out).toEqual(rows(oracle.stdout));
@@ -214,7 +218,7 @@ test('Node Fetch goal: multipart network response has one body state', async ({ 
       const cacheOracle = await runNodeOracle(cacheSource);
       expect(cacheOracle.code, cacheOracle.stderr).toBe(0);
       cacheHits = 0;
-      await writeOwnerFile(page, '/scratch/cache.cjs', cacheSource);
+      await writeGuest('/scratch/cache.cjs', cacheSource);
       const cacheRun = await runOwnerCommand(page, 'node cache.cjs', 20_000);
       expect.soft(cacheRun.exit, cacheRun.out).toBe(0);
       expect.soft(rows(cacheRun.out), cacheRun.out).toEqual(rows(cacheOracle.stdout));
@@ -225,12 +229,11 @@ test('Node Fetch goal: multipart network response has one body state', async ({ 
       })().catch(e=>{console.error(e);process.exitCode=1;});`;
       const referrerOracle = await runNodeOracle(referrerSource);
       expect(referrerOracle.code, referrerOracle.stderr).toBe(0);
-      await writeOwnerFile(page, '/scratch/referrer.cjs', referrerSource);
+      await writeGuest('/scratch/referrer.cjs', referrerSource);
       const referrerRun = await runOwnerCommand(page, 'node referrer.cjs', 20_000);
       expect.soft(referrerRun.exit, referrerRun.out).toBe(0);
       expect.soft(rows(referrerRun.out), referrerRun.out).toEqual(rows(referrerOracle.stdout));
       for (const [name, init, setup, feature] of [
-        ['user-agent', "{headers:{'user-agent':'guest'}}", '', 'fetch.requestHeaders'],
         ['dispatcher', '{dispatcher:{}}', '', 'fetch.dispatcher'],
         [
           'referrer',
@@ -245,8 +248,7 @@ test('Node Fetch goal: multipart network response has one body state', async ({ 
           'fetch.dispatcher',
         ],
       ]) {
-        await writeOwnerFile(
-          page,
+        await writeGuest(
           '/scratch/ceiling.cjs',
           `${setup}
           fetch(${JSON.stringify(url)},${init}).then(()=>console.log('FETCH|accepted'),e=>console.log('FETCH|'+e.name+':'+e.feature));`,
@@ -255,6 +257,16 @@ test('Node Fetch goal: multipart network response has one body state', async ({ 
         expect.soft(ceiling.exit, `${name}: ${ceiling.out}`).toBe(0);
         expect.soft(rows(ceiling.out), name).toEqual([`FETCH|NotImplementedError:${feature}`]);
       }
+      // SDKs always set `user-agent`: the browser sends its own, and says so once.
+      await writeGuest(
+        '/scratch/user-agent.cjs',
+        `(async()=>{for(let i=0;i<2;i++)console.log('FETCH|'+(await fetch(${JSON.stringify(url)},{headers:{'User-Agent':'guest'}})).status);})();`,
+      );
+      const userAgent = await runOwnerCommand(page, 'node user-agent.cjs', 20_000);
+      expect.soft(rows(userAgent.out), userAgent.out).toEqual(['FETCH|200', 'FETCH|200']);
+      expect
+        .soft(userAgent.out.split("[RIFTY_FETCH_HEADER] Warning: fetch: the 'user-agent' header"))
+        .toHaveLength(2);
       const lockedOverrideSource = `(async()=>{
         const aborter=new AbortController();aborter.abort(new Error('stop'));
         let calls=0,reader,stream;const blob=new Blob(['x']);
@@ -268,13 +280,12 @@ test('Node Fetch goal: multipart network response has one body state', async ({ 
       const lockedOracle = await runNodeOracle(lockedOverrideSource);
       expect(lockedOracle.code, lockedOracle.stderr).toBe(0);
       expect(rows(lockedOracle.stdout)).toEqual(['FETCH|locked-override=["Error",null,1,true,65]']);
-      await writeOwnerFile(page, '/scratch/locked-override.cjs', lockedOverrideSource);
+      await writeGuest('/scratch/locked-override.cjs', lockedOverrideSource);
       const lockedOverride = await runOwnerCommand(page, 'node locked-override.cjs', 20_000);
       expect(lockedOverride.exit, lockedOverride.out).toBe(0);
       expect(rows(lockedOverride.out)).toEqual(rows(lockedOracle.stdout));
       // User-approved browser transport ceiling, deliberately distinct from Node's wire behavior.
-      await writeOwnerFile(
-        page,
+      await writeGuest(
         '/scratch/cookie.cjs',
         `fetch(${JSON.stringify(url)}, {headers:{cookie:'a=1'}})
         .then(() => console.log('FETCH|cookie=accepted'), e => console.log('FETCH|cookie='+e.name+':'+e.feature));`,
@@ -285,8 +296,7 @@ test('Node Fetch goal: multipart network response has one body state', async ({ 
       expect
         .soft(rows(cookie.out), cookie.out)
         .toEqual(['FETCH|cookie=NotImplementedError:fetch.requestHeaders']);
-      await writeOwnerFile(
-        page,
+      await writeGuest(
         '/scratch/stream-upload.cjs',
         `fetch(${JSON.stringify(url)}, {
         method:'POST',duplex:'half',body:new ReadableStream({start(c){c.enqueue(new Uint8Array([65]));c.close();}})
@@ -305,7 +315,7 @@ test('Node Fetch goal: multipart network response has one body state', async ({ 
       expect(unreadOracle.code, unreadOracle.stderr).toBe(0);
       expect(unreadEnded, 'Node exits after the unread network response reaches EOF').toBe(true);
       unreadEnded = false;
-      await writeOwnerFile(page, '/scratch/unread.cjs', unread);
+      await writeGuest('/scratch/unread.cjs', unread);
       const unreadRun = await runOwnerCommand(page, 'node unread.cjs', 20_000);
       expect(unreadRun.timedOut, unreadRun.out).toBe(false);
       expect(unreadRun.exit, unreadRun.out).toBe(0);
