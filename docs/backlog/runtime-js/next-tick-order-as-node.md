@@ -314,6 +314,11 @@ host. Rows left on the browser hosts:
 `queueMicrotask` ran).** Rejected: native `await` and async iterator steps are invisible to it, so
 the place is approximate by construction (AGENTS §Fidelity).
 
+## Browser half: shipped (ADR-0664)
+
+Candidate B on Workbench and SDK, carriers: node-file rows `next-tick-*` and `loop-entries*`, `next-tick-turn.test.ts`.
+Programs: `reference/next-tick-order/browser-turns/`. Open here: the isolate (question 1) and in-process hosts.
+
 ## Decisions
 
 - 2026-11-29 — manager (not the user): until the user answers the owner questions below, A stands
@@ -358,6 +363,9 @@ the place is approximate by construction (AGENTS §Fidelity).
   were reported to the user in the same thread as separate defects; they are not part of this
   question or this answer.
 
+- 2026-12-24 — the user (relayed by the manager): yes to Node's `nextTick` order on the browser hosts, having seen the
+  price: about 2 µs for a tick queued from a promise, 25–38 against 5–13 ms per 10 000. This answers question 2. ADR-0664.
+
 ## Question
 
 B is the only candidate that reaches the kind-1 and kind-2 rows (in-process and isolate as measured;
@@ -370,7 +378,7 @@ goal's carrier programs and the office libraries show once the core is wired.
    cancel and every other isolate in that worker; the pool kills the worker 1 s after that deadline
    once the blocked calls reach theirs) or asynchronous (no hold; adds ≈ 0.56–1.42 s to that loop, ≈ 50–130× Node's 11 ms; a
    stream not measured)?
-2. browser hosts: is Node's order there worth ≈ 1.7–2.9 µs per tick batch queued in a microtask
+2. (answered 2026-12-24: yes) browser hosts: is Node's order there worth ≈ 1.7–2.9 µs per tick batch queued in a microtask
    (1e4 await-on-tick 25–34 ms vs 5–10), with these residuals as compat ⚠️ — a guest turn the browser
    enters directly (to be listed by a sweep first); the reliance on Chromium's task priority (a
    fallback may be needed on Firefox 114/115 and WebKit, not probed); R3 against a foreign message

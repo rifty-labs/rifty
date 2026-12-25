@@ -3,6 +3,7 @@
  * the head resolves it, the body streams under backpressure, framing is taken off.
  */
 import { NotImplementedError, bytesToString, unpooledConcat, unpooledCopy } from '@riftydev/io';
+import { runTurn } from '@riftydev/io/internal';
 
 export function connectionReset(): Error {
   return Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' });
@@ -69,7 +70,7 @@ export class Reply {
         pull: (controller) => {
           if (controller.desiredSize !== limit) return;
           if (this.#broken) controller.error(this.#broken);
-          else this.settle();
+          else runTurn(() => this.settle());
         },
         cancel: () => {
           this.#framing = 'done';
