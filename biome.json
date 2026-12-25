@@ -45,6 +45,7 @@
       "packages/runtime-js/src/zlib-engine/generated/**",
       "packages/runtime-js/src/node-crypto/generated/**",
       "packages/runtime-js/src/builtins/node-glob/generated/**",
+      "packages/runtime-js/src/builtins/vm/generated/**",
       "packages/runtime-js/tests/fixtures/node-crypto/**",
       "tools/publishing/node-crypto/vendor/**",
       "packages/runtime-js/tests/fixtures/url-legacy/*-calls.json",

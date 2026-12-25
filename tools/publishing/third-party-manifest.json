@@ -294,6 +294,8 @@
     "packages/runtime-js/src/builtins/fetch/generated/sources.json",
     "packages/runtime-js/src/builtins/url-legacy/generated/legacy.d.ts",
     "packages/runtime-js/src/builtins/url-legacy/generated/sources.json",
+    "packages/runtime-js/src/builtins/vm/generated/asset-url.ts",
+    "packages/runtime-js/src/builtins/vm/generated/vm-engine.js",
     "packages/runtime-js/src/internal/generated/proxy-identity.d.ts",
     "packages/runtime-js/src/internal/generated/proxy-identity.js",
     "packages/runtime-js/src/module-loader/generated/README.md",

@@ -32,7 +32,7 @@ const files = {
   'plain.cjs': "console.log('plain');",
 };
 const isolated = 'false undefined\n';
-const rewritten = 'true number\n';
+const rewritten = 'true undefined\n';
 
 interface Run {
   readonly status: string;
