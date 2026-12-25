@@ -150,6 +150,43 @@ describe('check:third-party-notices', () => {
     ]);
   });
 
+  it('an input that states LGPL in a comment the build dropped → red, with the input and its bundles', () => {
+    put('node_modules/dep/index.js', '1;\n// SPDX-License-Identifier: LGPL-3.0-or-later\n');
+    const f: Record<string, string> = { ...files(), 'dist/c.js': `${LINK}\ncode` };
+    const more = { ...inputs, 'dist/c.js': ['node_modules/dep/index.js'] };
+    expect(Object.values(f).join('')).not.toContain('SPDX');
+    expect(built(more, f)().violations).toEqual([
+      '@riftydev/pkg node_modules/dep/index.js:2: SPDX-License-Identifier: LGPL-3.0-or-later: GPL, LGPL or AGPL code must not be published (bundled into dist/a.js, dist/c.js)',
+    ]);
+    // Of a bundle that is not packed: nothing is published.
+    const unpacked = { ...inputs, 'dist/a.js': ['pkg/src/a.ts'], 'dist/d.js': more['dist/c.js'] };
+    expect(built(unpacked, files())().violations.join('\n')).not.toContain('SPDX');
+  });
+
+  it('a file with code and an empty or missing input list → red', () => {
+    const empty = built({ ...inputs, 'dist/b.js': [] }, files());
+    expect(empty().violations).toEqual([
+      '@riftydev/pkg dist/b.js: has code and an empty input list',
+    ]);
+    const { 'dist/b.js': _, ...missing } = inputs;
+    expect(built(missing, files())().violations).toEqual([
+      expect.stringContaining('@riftydev/pkg dist/b.js: not accounted'),
+    ]);
+  });
+
+  it.each([
+    'import"./a.js";export{x as y}from"./a.js";export*from"./b.js";',
+    `import {\n  x\n} from "./chunk-A.js";\nimport "./chunk-B.js";\nexport {\n  x\n};\n${LINK}\n//# sourceMappingURL=b.js.map`,
+    'var __create=Object.create;var __toESM=(mod)=>mod;export{__toESM as a};',
+    '',
+  ])('only re-exports or esbuild helpers and an empty input list: %j is green', (text) => {
+    expect(
+      built({ ...inputs, 'dist/b.js': [] }, { ...files(), 'dist/b.js': text })(),
+    ).toMatchObject({
+      violations: [],
+    });
+  });
+
   it('a source map that holds a file stating it → red, its tabs escaped', () => {
     const f: Record<string, string> = files();
     const sourcesContent = ['// SPDX-License-Identifier:\tMIT AND\tLGPL-2.1-only\n'];
