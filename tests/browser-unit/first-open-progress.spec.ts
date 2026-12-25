@@ -150,13 +150,21 @@ test('first project open publishes durability progress over owner ipc (#256 — 
   for (const snapshot of result.progress) {
     expect(snapshot.seq).toBeLessThan(result.replySeq);
   }
-  // `total` is fixed per drain (flush watermark) — a total change starts a new
-  // drain's stream; within each stream `persisted` is monotone non-decreasing.
+  // `total` is fixed per drain (flush watermark) — a terminal step or a total
+  // change starts a new drain's stream; within each stream `persisted` is
+  // monotone non-decreasing.
   const segments: ProgressRecord[][] = [];
   for (const snapshot of result.progress) {
+    expect(snapshot.persisted).toBeGreaterThanOrEqual(0);
+    expect(snapshot.persisted).toBeLessThanOrEqual(snapshot.total);
     const current = segments[segments.length - 1];
     const last = current?.[current.length - 1];
-    if (current === undefined || last === undefined || last.total !== snapshot.total) {
+    if (
+      current === undefined ||
+      last === undefined ||
+      last.persisted === last.total ||
+      last.total !== snapshot.total
+    ) {
       segments.push([snapshot]);
     } else {
       current.push(snapshot);
@@ -169,14 +177,14 @@ test('first project open publishes durability progress over owner ipc (#256 — 
       expect(next.persisted).toBeGreaterThanOrEqual(prev.persisted);
     }
   }
-  // ≥1 MID-DRAIN snapshot when the drain spans more than one batch settle (a
-  // replica drain that fits one batch reports one terminal step, ADR-0643),
-  // and the final drain terminates clean: persisted === total. Universe
+  // Every drain terminates clean: persisted === total. A mid-drain step is
+  // guarded where a drain spans more than one batch (ADR-0643:
+  // public-project-open-progress.spec.ts over a 48 MiB payload). Universe
   // durability is pinned separately by the real-OPFS walk (persistedProjectFiles
   // >= fileCount above) — the watermark SIZE is not an I1 clause (write-through
   // settles ops eagerly).
-  if (result.progress.length > 1)
-    expect(result.progress.some((snapshot) => snapshot.persisted < snapshot.total)).toBe(true);
-  const terminal = result.progress[result.progress.length - 1] as ProgressRecord;
-  expect(terminal.persisted).toBe(terminal.total);
+  for (const segment of segments) {
+    const terminal = segment[segment.length - 1] as ProgressRecord;
+    expect(terminal.persisted).toBe(terminal.total);
+  }
 });
