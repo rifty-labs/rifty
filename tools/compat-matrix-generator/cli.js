@@ -569,7 +569,7 @@ const matrices = [
       [
         'Two writers at once',
         '⚠️',
-        'The second waits for its turn, then runs; after 5 s of waiting for all writers before it, it is refused, status 128. Also between a program, the terminal and the Source Control panel. The terminal and the panel first wait for each other, and for an install, without a limit. git refuses it at once by `.git/index.lock` or `.git/config.lock`: rifty makes no such files and does not read them. A `.git` link pointed at another repository during the wait: the write goes there out of turn. `pull` holds the repository while the network answers, git does not. `fetch`, `push` and `apply` do not wait. Two `clone`s into one directory at once can both report success. `git-lock.fault.test.ts`, `git-writers.contract.test.ts`, browser spec `child-process-commands`',
+        'The second waits for its turn, then runs; after 5 s of waiting for all writers before it, it is refused, status 128. Also between a program, the terminal and the Source Control panel. The terminal and the panel first wait for each other, and one that changes the working tree (`checkout`, `stash`) for an install, without a limit. git refuses it at once by `.git/index.lock` or `.git/config.lock`: rifty makes no such files and does not read them. A `.git` link pointed at another repository during the wait: the write goes there out of turn. `pull` holds the repository while the network answers, git does not. `fetch`, `push` and `apply` do not wait. Two `clone`s into one directory at once can both report success. `git-lock.fault.test.ts`, `git-writers.contract.test.ts`, browser spec `child-process-commands`',
       ],
       [
         'A killed git (`kill()`, `timeout`, Ctrl-C)',

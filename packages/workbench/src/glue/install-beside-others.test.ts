@@ -352,12 +352,14 @@ describe('beside an install', () => {
     [false, 'the project renamed', two('rename', '', '/moved')],
     [false, 'a rename into the tree', two('rename', 'src/a.js', 'node_modules/a.js')],
     [false, 'a rename out of the tree', two('rename', 'node_modules/mine', 'mine')],
-    [false, 'a copy of the tree', two('copy', 'node_modules', '/copy')],
+    [true, 'a copy of the tree', two('copy', 'node_modules', '/copy')],
+    [true, 'a copy of package.json', two('copy', 'package.json', 'src/backup.json')],
+    [false, 'a copy into the tree', two('copy', 'src/a.js', 'node_modules/a.js')],
+    [false, 'a copy over package.json', two('copy', 'src/a.js', 'package.json')],
     [false, 'the tree through a link', one('write', 'deps/x.js')],
     [false, 'the tree through `..`', one('write', 'deps/mine/../x.js')],
     [false, 'package.json through a link', one('write', 'manifest')],
     [false, 'a package not there yet, through a link', one('write', 'soon/x.js')],
-    [false, 'the file the lock is a link to', one('write', '/shared/lock.json')],
   ];
   it.each(
     (['download', 'placing'] as const).flatMap((part) =>
@@ -367,8 +369,6 @@ describe('beside an install', () => {
     const run = await app();
     const { fsSync } = run;
     fsSync.mkdirSync(`${ROOT}/node_modules/mine`, { recursive: true });
-    fsSync.mkdirSync('/shared', {});
-    fsSync.writeFileSync('/shared/lock.json', new Uint8Array());
     for (const [link, target] of [
       ['deps', 'node_modules'],
       ['manifest', 'package.json'],
@@ -377,7 +377,6 @@ describe('beside an install', () => {
       fsSync.symlinkSync(target, `${ROOT}/${link}`);
     const install = run.npm('install');
     await run.download.there;
-    run.fsSync.symlinkSync('/shared/lock.json', `${ROOT}/package-lock.json`);
     if (part === 'placing') run.download.goOn();
     await run[part].there;
     let ran = false;
@@ -408,20 +407,38 @@ describe('beside an install', () => {
     expect(out('/work/tea')).toBe(true);
   });
 
-  it('the lock is a link the owner cannot follow: what may be its file waits', async () => {
+  // Behind a link, its own or a parent's, what a write reaches may change meanwhile: all wait.
+  it.each<[string, string, string]>([
+    ['package-lock.json', 'src/lock.json', ''],
+    ['package-lock.json', 'src/current', 'lock.json'],
+    // As a program sees its own files: the owner has no such path.
+    ['package-lock.json', '/home/project/src/lock.json', ''],
+    ['package.json', 'src/current', 'package.json'],
+    ['node_modules', 'src/current', 'modules'],
+  ])('%s is a link to %s (%s): every write waits', async (name, target, further) => {
     const run = await app();
+    const { fsSync } = run;
+    const text = new TextEncoder().encode(JSON.stringify(MANIFEST));
+    fsSync.mkdirSync(`${ROOT}/src/modules`, {});
+    fsSync.writeFileSync(`${ROOT}/src/package.json`, text);
+    if (further) fsSync.symlinkSync(further, `${ROOT}/src/current`);
     const install = run.npm('install');
     await run.download.there;
-    // As a program sees its own files: the owner has no such path.
-    run.fsSync.symlinkSync('/home/project/src/lock.json', `${ROOT}/package-lock.json`);
+    fsSync.rmSync(`${ROOT}/${name}`, { force: true });
+    fsSync.symlinkSync(target, `${ROOT}/${name}`);
+    const sourcePath = `${ROOT}/src/next`;
+    fsSync.symlinkSync('other', sourcePath);
+    const targetPath = `${ROOT}/src/current`;
+    const turned = run.mutations.guardedMutation(
+      [{ kind: 'rename', sourcePath, targetPath }],
+      async () => {},
+    );
+    const written = run.write(`${ROOT}/src/a.js`, 'a');
+    await waits(Promise.race([turned, written]));
     run.download.goOn();
-    await run.placing.there;
-    const asked = run.write(`${ROOT}/src/lock.json`, 'mine');
-    await waits(asked);
     run.placing.goOn();
     await install;
-    await asked;
-    expect(await run.vfs.readFileText(`${ROOT}/src/lock.json`)).toBe('mine');
+    await Promise.all([turned, written]);
   });
 
   it.each([

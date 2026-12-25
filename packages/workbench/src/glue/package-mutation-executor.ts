@@ -406,19 +406,19 @@ function physicalIntent(fs: FsSync, intent: VfsMutationIntent): VfsMutationInten
 }
 
 /**
- * Whether none of `intents` reaches what an install in `root` writes, where the bytes live: either
- * side may be a link. A walk that fails says nothing: the install may still make what it lacks, or
- * a program's link names a place the owner knows under another path.
+ * Whether none of `intents` changes what an install in `root` writes, where the bytes of `intents`
+ * live. Behind a link, its own or a parent's, that place may change meanwhile: then none does. Nor
+ * does one whose walk fails: the install may still make what it lacks.
  */
 export function staysOutOfInstall(
   fs: FsSync,
   intents: readonly VfsMutationIntent[],
   root: string,
 ): boolean {
-  const written = ['package.json', 'package-lock.json', 'node_modules'].flatMap((name) => {
-    const own = joinPath(root, name);
-    return [own, physicalPath(fs, own, false), physicalPath(fs, own, true)];
-  });
+  const written = ['package.json', 'package-lock.json', 'node_modules'].map((name) =>
+    joinPath(root, name),
+  );
+  if (written.some((own) => physicalPath(fs, own, true) !== own)) return false;
   return intents.every((intent) => {
     // Its paths are known only when it runs.
     if (intent.kind === 'replace-contents') return false;
@@ -426,12 +426,8 @@ export function staysOutOfInstall(
     return (
       actual !== null &&
       [intent, actual]
-        .flatMap(vfsMutationIntentPaths)
-        .every((path) =>
-          written.every(
-            (own) => own !== null && !(containsPath(path, own) || containsPath(own, path)),
-          ),
-        )
+        .flatMap(mutationPaths)
+        .every((path) => !written.some((own) => containsPath(path, own) || containsPath(own, path)))
     );
   });
 }
