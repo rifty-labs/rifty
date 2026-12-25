@@ -15,7 +15,7 @@ const nativeProcess = Object.getOwnPropertyDescriptor(globalThis, 'process');
 const decoder = new TextDecoder();
 
 // The realm's active process, which the no-COI worker has (`installRuntimeGlobals`): an entry
-// throw is fatal there (no timer runs after it), not left to the drain (#935).
+// throw is fatal there (none of the program's timers runs after it), not left to the drain (#935).
 beforeAll(() => {
   installProcessGlobals();
 });
