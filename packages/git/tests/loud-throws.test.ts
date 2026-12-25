@@ -307,8 +307,10 @@ describe('mapGitNetworkError: the login in an address', () => {
   )('%s asks the host of the address, as %s', async (verb, written, sent) => {
     const asked: unknown[] = [];
     const request = (req: { url: string; headers?: Record<string, string> }) => {
-      asked.push([new URL(req.url).host, req.headers?.Authorization]);
-      return Promise.reject(new Error('asked'));
+      const login = req.headers?.Authorization;
+      asked.push([new URL(req.url).host, login]);
+      if (login !== undefined) return Promise.reject(new Error('asked'));
+      return Promise.resolve({ statusCode: 401, headers: {}, body: [] });
     };
     const git = await freshGit({ http: { request } });
     const url = `http://${written}@host/x.git`;
@@ -336,7 +338,10 @@ describe('mapGitNetworkError: the login in an address', () => {
       return verb === 'pull' ? git.pull({ author }) : git.push({ ref: 'HEAD' });
     };
     await expect(run()).rejects.toThrow('asked');
-    expect(asked).toEqual([['host', `Basic ${btoa(sent)}`]]);
+    expect(asked).toEqual([
+      ['host', undefined],
+      ['host', `Basic ${btoa(sent)}`],
+    ]);
   });
 
   // git takes the name before the `:` for a host to reach by ssh.
