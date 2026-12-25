@@ -70,8 +70,9 @@ export async function mergeRef(
   const into = branch === 'main' || branch === 'master' ? '' : ` into ${branch}`;
   const subject = `${input.message ?? `Merge ${described(input.theirs, named?.ref)}`}${into}`;
   // An annotated tag brings its own message.
-  const read = named && (await git.readObject({ fs, dir, oid: named.oid, format: 'parsed' }));
-  const tag = read?.type === 'tag' ? (read.object as { message: string }) : undefined;
+  const id = named?.oid ?? (/^[0-9a-f]{40}$/.test(input.theirs) ? input.theirs : undefined);
+  const read = id && (await git.readObject({ fs, dir, oid: id, format: 'parsed' }));
+  const tag = read && read.type === 'tag' ? (read.object as { message: string }) : undefined;
   const message = tag ? `${subject}\n\n${tag.message}` : subject;
   const parent = [ours, theirs];
   const oid = await git.commit({
@@ -96,7 +97,8 @@ async function mergeFetched(repo: MergeRepo, input: MergeInput): Promise<MergeSu
       `the merge was not started and your files are as they were: the last fetch brought ${more.length + 1} branches to merge at once; merge them one by one`,
     );
   }
-  const message = input.message ?? `Merge ${one.description}`;
+  // git leaves out that it came from here.
+  const message = input.message ?? `Merge ${one.description.replace(/ of \.$/, '')}`;
   return mergeRef(repo, { ...input, theirs: one.oid, message });
 }
 

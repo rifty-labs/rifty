@@ -448,7 +448,7 @@ async function linksOf(repo: Repo): Promise<ReturnType<typeof linkEntries>> {
   if (!on || !isOn('extensions.worktreeConfig', on.value ?? 'true')) return entries;
   const path = joinPath(await gitdirOf(repo.fs, repo.dir), 'config.worktree');
   const more = await repo.fs.promises.readFile(path, 'utf8').catch(absentOnProbe);
-  return [...entries, ...linkEntries(String(more || ''))];
+  return [...entries, ...linkEntries(String(more || ''), '.git/config.worktree')];
 }
 
 /**

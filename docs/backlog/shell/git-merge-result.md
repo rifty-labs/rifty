@@ -52,7 +52,8 @@ short name (`follow` in `refs.ts` does not).
 `merge` before the first commit, refused over a file in the way: git says `fatal: read-tree failed`, 128; rifty as for a
 fast-forward, `Aborting`, 1. `pull origin` on a detached HEAD: git fetches, then stops with 1 and advice; rifty without the advice, 128.
 
-`pull <url> v2` of an annotated tag: git puts the tag's message below `Merge tag 'v2' of …`, rifty only that line.
+`pull <url> v2` of an annotated tag not here, where the branch could fast-forward: git makes a merge commit with the
+tag's message, rifty moves the branch.
 `pull up` on a detached HEAD, `up` without `remote.up.fetch`: git merges its HEAD, rifty refuses (`You are not currently on
 a branch.`), 128.
 

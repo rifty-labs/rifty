@@ -36,11 +36,13 @@ function plain(written: string): string {
     .replace(/"|\\(.)/gs, (part, char?: string) => (char ? (ESCAPED[char] ?? part) : ''));
 }
 
+const SHARED = '.git/config';
+
 /**
- * Text git calls a bad config line is refused, but for a `\` before another letter: isomorphic-git
- * before 1.45 wrote the url of a remote without escapes.
+ * Text git calls a bad config line is refused. In `.git/config` not a `\` before another letter:
+ * isomorphic-git before 1.45 wrote the url of a remote without escapes.
  */
-function configItems(config: string): ConfigItem[] {
+function configItems(config: string, file = SHARED): ConfigItem[] {
   // The second one ends a line that a `\` at the end of the file goes on with.
   const text = `${config}\n\n`;
   const items: ConfigItem[] = [];
@@ -50,9 +52,10 @@ function configItems(config: string): ConfigItem[] {
     ITEM.lastIndex = start;
     const item = ITEM.exec(text);
     // By its number, as git: the address in it may have a password.
-    if (!item) {
+    const unknown = file !== SHARED && /^(?:\\["\\ntb\r\n]|[^\\])*\\/.test(item?.[4] ?? '');
+    if (!item || unknown) {
       const line = text.slice(0, start).split('\n').length;
-      throw new NotImplementedError('git.config', `bad config line ${line} in file .git/config`);
+      throw new NotImplementedError('git.config', `bad config line ${line} in file ${file}`);
     }
     const [, header, inner, name, written] = item;
     if (header !== undefined) {
@@ -74,22 +77,23 @@ function configItems(config: string): ConfigItem[] {
 
 /** Every setting, in the order of the file. */
 export function configEntries(config: string): ConfigEntry[] {
-  return configItems(config).flatMap(({ section, subsection, name, value }) =>
+  return settingsOf(configItems(config));
+}
+const settingsOf = (items: ConfigItem[]): ConfigEntry[] =>
+  items.flatMap(({ section, subsection, name, value }) =>
     name === undefined ? [] : [{ section, subsection, name, value }],
   );
-}
+
+/** What git wants a value of when it reads remotes and upstreams. */
+const VALUED =
+  /^(branch\..*\.(remote|merge|pushremote)|remote\..*\.(url|pushurl|fetch|push|receivepack|uploadpack|tagopt|proxy|proxyauthmethod|vcs|followremotehead)|remote\.pushdefault)$/s;
 
 /** {@link configEntries} for what reads remotes and upstreams: one of theirs without a value stops git. */
-export function linkEntries(config: string): ConfigEntry[] {
-  const entries = configEntries(config);
-  const bare = entries.find(
-    ({ section, subsection, name, value }) =>
-      value === undefined &&
-      subsection !== undefined &&
-      ((section === 'branch' && /^(remote|merge)$/.test(name)) ||
-        (section === 'remote' && /^(url|fetch)$/.test(name))),
-  );
-  if (bare) throw new Error(`missing value for '${sectionOf(bare)}.${bare.name}'`);
+export function linkEntries(config: string, file?: string): ConfigEntry[] {
+  const entries = settingsOf(configItems(config, file));
+  const keys = entries.map((entry) => `${sectionOf(entry)}.${entry.name}`);
+  const bare = keys.find((key, i) => entries[i]?.value === undefined && VALUED.test(key));
+  if (bare) throw new Error(`missing value for '${bare}'`);
   return entries;
 }
 

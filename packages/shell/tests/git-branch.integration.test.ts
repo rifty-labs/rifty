@@ -861,6 +861,25 @@ it.each(['true', 'false'])('.git/config.worktree, extensions.worktreeConfig %s',
   }
 });
 
+it.each([
+  '[branch.topic]\nremote',
+  '[branch "topic"]\npushRemote',
+  '[remote "up"]\npushurl',
+  '[remote]\npushDefault',
+  '[branch "topic"]\nmerge = refs/heads/old\\q',
+  '[branch "topic"]\nmerge = "refs/heads/\\\\old\\q"',
+])('a .git/config.worktree git refuses, %j: no branch is deleted', async (text) => {
+  const setup = (r: Repo) => {
+    apart(r);
+    r.git('branch', 'merged').git('config', 'extensions.worktreeConfig', 'true');
+    r.write('.git/config.worktree', `${text}\n`);
+  };
+  const { git, rifty } = await both(setup, 'branch -d merged');
+  expect([git.code, rifty.code]).toEqual([128, 128]);
+  // git lists no refs with such a file.
+  expect(syncMirror().existsSync('/r/.git/refs/heads/merged')).toBe(true);
+});
+
 const TORN: Record<string, [refused: string, setup: (r: Repo) => void]> = {
   'the parent of topic, main on topic': ['-d', history({ e: [1], f: [2, 'e'] }, 'f', 'f', 'e')],
   'the parent of topic, main over it': [

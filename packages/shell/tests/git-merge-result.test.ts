@@ -317,13 +317,16 @@ it.each([
 });
 
 /** `FETCH_HEAD` on both sides, whose ids differ: the branch and what git says of it, line by line. */
-async function fetchedBoth(repo: Repo, lines: readonly (readonly [string, string])[]) {
+async function fetchedBoth(
+  repo: Repo,
+  lines: readonly (readonly [branch: string, mark: string, from?: string])[],
+) {
   const tip = ['log', '-n', '1', '--format=%H'];
   const sides: [string, string] = ['', ''];
-  for (const [branch, mark] of lines) {
+  for (const [branch, mark, from = 'y'] of lines) {
     const ids = [(await repo.rifty(...tip, branch)).stdout, repo.oracle(...tip, branch).stdout];
     for (const i of [0, 1] as const)
-      sides[i] += `${ids[i]?.trim()}\t${mark}\tbranch '${branch}' of y\n`;
+      sides[i] += `${ids[i]?.trim()}\t${mark}\tbranch '${branch}' of ${from}\n`;
   }
   repo.disk.writeFileSync('/r/.git/FETCH_HEAD', new TextEncoder().encode(sides[0]));
   writeFileSync(`${repo.cwd}/.git/FETCH_HEAD`, sides[1]);
@@ -333,6 +336,7 @@ it.each([
   ['for a merge', [['side', '']]],
   ['not for a merge', [['side', 'not-for-merge']]],
   ['of nothing', []],
+  ['from here', [['side', '', '.']]],
   [
     'with the one for a merge below',
     [
@@ -344,6 +348,17 @@ it.each([
   const repo = await diverged();
   await repo.both('branch', 'FETCH_HEAD', 'main');
   await fetchedBoth(repo, lines);
+  await expectSame(repo, 'merge', 'FETCH_HEAD');
+});
+
+it('merge of a FETCH_HEAD that is an annotated tag', async () => {
+  const repo = await diverged();
+  await repo.both('tag', '-a', 'v1', '-m', 'one', 'side');
+  const line = "\t\ttag 'v1' of y\n";
+  const mine = new TextDecoder().decode(repo.disk.readFileBytesSync('/r/.git/refs/tags/v1'));
+  repo.disk.writeFileSync('/r/.git/FETCH_HEAD', new TextEncoder().encode(mine.trim() + line));
+  const real = repo.oracle('rev-parse', 'v1').stdout.trim();
+  writeFileSync(`${repo.cwd}/.git/FETCH_HEAD`, real + line);
   await expectSame(repo, 'merge', 'FETCH_HEAD');
 });
 
