@@ -40,6 +40,14 @@ export async function exchangeWithPort(
   return requestSiblingRealm(port, request, CROSS_REALM_PROBE_MS, refused);
 }
 
+/** Chromium streams no upload over HTTP/1.1. An abort does not wait for the rest of it. */
+function wholeBody(body: ReadableStream<Uint8Array>, signal: AbortSignal): Promise<ArrayBuffer> {
+  return new Promise((resolve, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    new Response(body).arrayBuffer().then(resolve, reject);
+  });
+}
+
 export const exchangeHttp: HttpExchange = async (request) => {
   const { url, method, headers, body, signal } = request;
   const target = new URL(url);
@@ -48,8 +56,7 @@ export const exchangeHttp: HttpExchange = async (request) => {
   const response = await fetchHttp(url, {
     method,
     headers: headers as [string, string][],
-    // Chromium streams no upload over HTTP/1.1.
-    body: body && (await new Response(body).arrayBuffer()),
+    body: body && (await wholeBody(body, signal)),
     signal,
   });
   const { status, statusText } = response;

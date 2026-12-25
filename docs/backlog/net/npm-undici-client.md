@@ -3,7 +3,7 @@ area: net
 status: draft
 title: "npm `undici` makes no request, and `fetch` rejects once it is loaded"
 created: 2026-12-25
-why: "`undici.request()` is common in servers and SDKs; here it rejects `net.connect`, and `require('undici')` alone makes the global `fetch` reject `fetch.dispatcher`"
+why: "`undici.request()` is common in servers and SDKs; here it rejects (`http.Agent.highWaterMark` to a project server, `net.connect` outside), and `require('undici')` alone makes the global `fetch` reject `fetch.dispatcher`"
 sources: ["PR #1029, 2026-12-25"]
 code: [packages/runtime-js/src/builtins/fetch/network.ts, packages/runtime-js/src/builtins/fetch/dispatcher.ts]
 ---
@@ -11,7 +11,8 @@ code: [packages/runtime-js/src/builtins/fetch/network.ts, packages/runtime-js/sr
 ## Context
 
 At load npm `undici` 7 puts its own `Agent` into `Symbol.for('undici.globalDispatcher.1')` if the slot is empty.
-An `Agent` dials TCP, which rifty refuses (`net.connect`); Node's global `fetch` reads the same slot, and rifty's
+An `Agent` dials with `net.connect` and options of its own: rifty refuses the first of them to a project's port
+(`http.Agent.highWaterMark`) and TCP to the outside (`net.connect`); Node's global `fetch` reads the same slot, and rifty's
 refuses a dispatcher it cannot follow.
 
 A dispatcher of rifty's in the slot makes `request`, `stream` and `fetch` of 7 and 8 work, on the project's servers and

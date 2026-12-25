@@ -24,7 +24,7 @@ flattened to an object, a server process's death unseen.
    modules, and loaded by the first loopback request: 10 KB gzip no boot pays. `dispatcher.ts`
    is the only rifty part: it plays undici's `Dispatcher`. Redirects, decoding, CORS mode, errors
    (`fetch failed`, `terminated` and their causes) and body rules are upstream's. npm
-   `undici` is not on this route: its own `Agent` wants a socket (`net.connect`).
+   `undici` is not on this route: its own `Agent` wants a socket of `net.connect`.
 3. **Sibling realms.** Replaces ADR-0180 D1–D3 (the preview frames; the probe window and
    first-acceptor rule stay). The request goes out on the port's own channel, everything after on
    the exchange's: no correlation ids in body frames. A sender is at most 2.5 MiB ahead of its

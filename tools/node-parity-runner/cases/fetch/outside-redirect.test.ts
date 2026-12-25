@@ -58,6 +58,18 @@ it('keeps the final URL and the body', async () => {
   expect(await runInRifty(both)).toEqual(node);
 });
 
+it('does not wait for the rest of an aborted upload', async () => {
+  const both = program(`
+    const blob = new Blob(['12']);
+    Object.defineProperty(blob, 'stream', { value: () => new ReadableStream({ start: (c) => c.enqueue(Buffer.from('1')) }) });
+    const init = { method: 'POST', body: blob, signal: AbortSignal.timeout(100) };
+    await fetch(base + '/dest', init).catch((error) => console.log(error.name));
+  `);
+  const node = await runInNode(both);
+  expect(node.trim()).toBe('TimeoutError');
+  expect(await runInRifty(both)).toEqual(node);
+});
+
 it('says which headers of the caller the browser does not send, not which undici adds', async () => {
   const output = await runInRifty(
     program(`
