@@ -68,13 +68,13 @@ export interface LogPlan extends Pick<LogOptions, 'firstParent' | 'skip'> {
   /** Of the repository, if `auto`. */
   abbrev?: number | 'auto';
   abbrevCommit?: boolean;
+  /** `--oneline` shortens too, but not what a later `--pretty=raw` prints. */
+  oneline?: boolean;
   decorate?: string;
   reverse?: boolean;
   z?: boolean;
   /** `--all` and the like, `--not`, and revisions, in their order. */
   words: string[];
-  /** Each option, by how many words that are none came before it. */
-  readonly options: (readonly [after: number, option: string])[];
   readonly dashed: boolean;
   readonly files: readonly string[];
 }
@@ -96,23 +96,19 @@ export function parseLog(args: readonly string[], style: string): LogPlan {
     style,
     depth: -1,
     words: [],
-    options: [],
     dashed: dash >= 0,
     files: dash < 0 ? [] : args.slice(dash + 1),
   };
   const rest = dash < 0 ? [...args] : args.slice(0, dash);
   let ended = false;
-  let typed = 0;
   const most = (value: string): void => {
     plan.depth = integer(value);
   };
   for (let arg = rest.shift(); arg !== undefined; arg = rest.shift()) {
     if (!arg.startsWith('-')) {
       plan.words.push(arg);
-      typed++;
       continue;
     }
-    plan.options.push([typed, arg]);
     if (ended)
       throw new GitUsageError(`option '${arg}' must come before non-option arguments`, 128);
     if (arg === '--end-of-options') {
@@ -135,7 +131,8 @@ export function parseLog(args: readonly string[], style: string): LogPlan {
     else if (arg === '--oneline') {
       plan.style = 'oneline';
       plan.styled = true;
-      plan.abbrevCommit = true;
+      plan.oneline = true;
+      plan.abbrevCommit ||= undefined;
     } else if (arg === '--pretty') {
       plan.style = 'medium';
       plan.styled = true;
@@ -210,11 +207,12 @@ export async function prettyFor(g: Git, plan: LogPlan, ctx: CommandContext): Pro
         : undefined;
   if (decorate === undefined && !off.test(wanted))
     throw new GitUsageError(`invalid --decorate option: ${wanted}`, 128);
+  // Before any commit is read: it refuses a pack index that isomorphic-git cannot read.
+  const shorten = await g.shortIds();
   const named = decorate !== undefined || /%[-+ ]?[dD]/.test(style);
   const [refs, head, branch] = named
     ? [await g.refs(), await g.resolveRevision('HEAD').catch(absent), await g.currentBranch()]
     : [[]];
-  const shorten = await g.shortIds();
   const abbreviated = (await g.getConfig('log.abbrevCommit', 'true')) ?? 'false';
   const short = configBoolean(abbreviated);
   if (short === undefined)
@@ -234,7 +232,7 @@ export async function prettyFor(g: Git, plan: LogPlan, ctx: CommandContext): Pro
     date: plan.date,
     configuredDate,
     short: (oid) => shorten(oid, plan.abbrev === 'auto' ? undefined : plan.abbrev),
-    abbrevCommit: plan.abbrevCommit ?? (short && !raw),
+    abbrevCommit: plan.abbrevCommit ?? ((plan.oneline || short) && !raw),
     ...(decorate === undefined ? {} : { decorate }),
     names: namesOf(refs, head, branch),
     z: plan.z ?? false,
@@ -309,11 +307,8 @@ export async function doLog(
     const { words, dashed, reverse, depth, skip, firstParent, merges, noMerges } = plan;
     const typed = words.filter((word) => !word.startsWith('--'));
     const { revisions, files } = await splitRevisions(g, typed, dashed, ctx);
-    const late = plan.options.find(([after]) => files.length > 0 && after > revisions.length);
-    if (late)
-      throw new GitUsageError(`option '${late[1]}' must come before non-option arguments`, 128);
     const paths = [...files, ...plan.files];
-    if (paths.some((path) => path.startsWith(':') || hasGlobMeta(path)))
+    if (paths.some((path) => path.startsWith(':') || path.includes('\\') || hasGlobMeta(path)))
       throw new NotImplementedError('git.log.glob-pathspec');
     const pretty = await prettyFor(g, plan, ctx);
     const kept = words.filter((word) => word.startsWith('--') || revisions.includes(word));

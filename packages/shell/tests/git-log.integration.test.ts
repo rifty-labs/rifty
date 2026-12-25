@@ -434,6 +434,15 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
     [
       ...['raw', 'r', 'mine', 're'].map((style) => log('-1', `--pretty=${style}`)),
       log('-1', '--format=raw', '--decorate', '--abbrev-commit'),
+      ...[
+        ['--oneline', '--pretty=raw'],
+        ['--oneline', '--pretty=raw', '--pretty=medium'],
+        ['--abbrev-commit', '--oneline', '--pretty=raw'],
+        ['--no-abbrev-commit', '--oneline', '--pretty=raw'],
+        ['--no-abbrev-commit', '--oneline'],
+        ['--oneline', '--no-abbrev-commit'],
+        ['--pretty=raw', '--oneline'],
+      ].map((options) => log('-1', ...options)),
       ['stash', 'list', '--pretty=raw'],
     ],
   ],
@@ -473,12 +482,11 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
       ['stash', 'list', '--no-merges'],
     ],
   ],
-  'options after a path': [
+  'words that are paths': [
     same,
     [
-      s('a', '-1'),
-      s('main', 'a', '--oneline'),
-      s('--not', 'a', '--all'),
+      log('--oneline', 'a', '--decorate'),
+      s('a', '--no-decorate'),
       s('a', 'nope', '-1'),
       s('a', 'nope'),
       s('a', 'main'),
@@ -676,7 +684,14 @@ describe('git log beside git', () => {
   });
 
   it('a pattern, magic and a search are refused by name without `--` too', async () => {
-    const words = [['*.ts'], ['main', 'd/*'], ['.', ':!d'], ['main', '--', '[ad]'], [':/three']];
+    const words = [
+      ['*.ts'],
+      ['main', 'd/*'],
+      ['.', ':!d'],
+      ['main', '--', '[ad]'],
+      ['--', 'd\\/c'],
+      [':/three'],
+    ];
     const { rifty } = await session(
       same,
       [...words, ['main^!'], ['v1~1^!'], ['main^@']].map((each) => s(...each)),
@@ -684,7 +699,7 @@ describe('git log beside git', () => {
     expect(
       (rifty.said as { err: string }[]).map(({ err }) => /git\.[\w.-]+/.exec(err)?.[0]),
     ).toEqual([
-      ...Array(4).fill('git.log.glob-pathspec'),
+      ...Array(5).fill('git.log.glob-pathspec'),
       'git.revspec.message',
       ...Array(3).fill('git.revspec.syntax'),
     ]);
@@ -693,10 +708,11 @@ describe('git log beside git', () => {
   it('a pack index of version 1 is refused by name', async () => {
     const { rifty } = await session(
       (r) => r.git('-c', 'pack.indexVersion=1', 'repack', '-qad'),
-      [['rev-parse', '--short', 'HEAD'], log('-1')],
+      [['rev-parse', '--short', 'HEAD'], log('-1'), log('-1', '--decorate')],
     );
     const err = expect.stringContaining('git.pack-index');
     expect(rifty.said).toMatchObject([
+      { code: 128, err },
       { code: 128, err },
       { code: 128, err },
     ]);
