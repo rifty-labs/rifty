@@ -63,6 +63,8 @@ async function deploy(version: string, output: Rollup.OutputOptions = {}) {
     configFile: false,
     logLevel: 'silent',
     build: { outDir, assetsInlineLimit: 0, sourcemap: true, rollupOptions: { output } },
+    // Vite builds `editor.worker.js` apart.
+    worker: { rollupOptions: { output } },
     plugins: [workers, immutableAssetsPlugin(new Set([worker]))],
   });
   const headers = readFileSync(join(outDir, '_headers'), 'utf8');
@@ -103,9 +105,6 @@ it('a chunk whose configured name has no hash is not immutable', async () => {
     chunkFileNames: 'assets/[name]-fallback.js',
     entryFileNames: 'assets/[name]-fallback.js',
   });
-  // Vite names the worker it builds apart; the worker graph states its hash.
-  expect(kept.filter((name) => name.endsWith('.js')).sort()).toEqual([
-    expect.stringMatching(/^assets\/editor\.worker-[\w-]{8}\.js$/u),
-    'assets/kernel-worker-oneHASH.js',
-  ]);
+  // The worker graph states its hash.
+  expect(kept.filter((name) => name.endsWith('.js'))).toEqual(['assets/kernel-worker-oneHASH.js']);
 });
