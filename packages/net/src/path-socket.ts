@@ -151,6 +151,8 @@ export class PathSocket extends Duplex {
   readonly #unread: Uint8Array[] = [];
   /** Reading: the stream asked and has not said stop. What comes, an end too, waits for that. */
   #wants = false;
+  /** A turn is on its way. */
+  #due = false;
   #peerEnded = false;
   #peerGone = false;
   /** Gone with bytes of ours unread. */
@@ -242,39 +244,62 @@ export class PathSocket extends Duplex {
     if (this.destroyed) return;
     if ('data' in frame) {
       this.#unread.push(frame.data);
-      this.#deliver();
+      this.#turn();
     } else if ('read' in frame) {
       this.#room += frame.read;
       this.#activity();
       if (this.#room >= WRITABLE) this.#blocked?.();
     } else if ('end' in frame) {
       this.#peerEnded = true;
-      this.#deliver();
+      this.#turn();
     } else {
       this.#peerGone = this.#peerEnded = true;
       this.#reset = this.#room < WINDOW;
-      this.#deliver();
-      if (!this.destroyed) this.#blocked?.(systemError('write', 'EPIPE'));
+      this.#turn();
     }
   }
 
-  #deliver(): void {
-    while (this.#wants && this.#unread.length > 0) {
-      const bytes = this.#unread.shift() as Uint8Array;
-      this.bytesRead += bytes.length;
-      this.#activity();
-      this.#post({ read: bytes.length });
-      this.#wants = this.push(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length));
-      if (this.destroyed) return;
+  /** What the loop has for this socket next: one callback of libuv's. */
+  #event(): (() => void) | undefined {
+    if (this.destroyed) return;
+    if (this.#wants && !this._readableState.ended) {
+      if (this.#unread.length > 0) return () => this.#take();
+      if (this.#peerEnded)
+        return () => {
+          if (this.#reset) this.destroy(systemError('read', 'ECONNRESET'));
+          else peerEOF(this);
+        };
     }
-    if (!this.#wants || !this.#peerEnded || this._readableState.ended) return;
-    if (this.#reset) this.destroy(systemError('read', 'ECONNRESET'));
-    else peerEOF(this);
+    if (this.#peerGone && this.#blocked)
+      return () => this.#blocked?.(systemError('write', 'EPIPE'));
+  }
+
+  #turn(): void {
+    this.#event()?.();
+    this.#later();
+  }
+
+  /** The rest, each in a turn of its own: ticks and promise jobs run between. */
+  #later(): void {
+    if (this.#due || !this.#event()) return;
+    this.#due = true;
+    handleCompletion(() => {
+      this.#due = false;
+      this.#turn();
+    });
+  }
+
+  #take(): void {
+    const bytes = this.#unread.shift() as Uint8Array;
+    this.bytesRead += bytes.length;
+    this.#activity();
+    this.#post({ read: bytes.length });
+    this.#wants = this.push(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length));
   }
 
   override _read(): void {
     this.#wants = true;
-    if (!this.connecting) this.#deliver();
+    if (!this.connecting) this.#later();
   }
 
   /** Runs `run` once connected; `cb` hears of a socket closed before. */
@@ -349,9 +374,11 @@ export class PathSocket extends Duplex {
     cb(err);
     this.#closed?.();
     if (this.#programOver) return;
+    const closed = (): void => responseTick(() => this.emit('close', !!err));
     handleCompletion(() => {
-      this.#blocked?.(systemError('write', 'ECANCELED'));
-      responseTick(() => this.emit('close', !!err));
+      if (!this.#blocked) return closed();
+      this.#blocked(systemError('write', 'ECANCELED'));
+      handleCompletion(closed);
     });
   }
 

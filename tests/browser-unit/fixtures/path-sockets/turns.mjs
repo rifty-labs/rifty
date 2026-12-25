@@ -1,0 +1,87 @@
+// Each event of a path socket is a turn of the event loop: its ticks, then its promise jobs, come
+// before the next event.
+import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'turns-'));
+const file = path.join(dir, 'a.sock');
+const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+let log = [];
+const mark = (name) => {
+  log.push(name);
+  process.nextTick(() => log.push('tick'));
+  Promise.resolve()
+    .then(() => log.push('job'))
+    .then(() => {})
+    .then(() => log.push('last job'));
+};
+const show = async (name, ms = 100) => {
+  await wait(ms);
+  console.log(`${name}: ${log.join(', ')}`);
+  log = [];
+};
+let server;
+/** Both ends, connected; the client's events are told. */
+const pair = async (path = file) => {
+  const client = net.connect(path);
+  for (const name of ['connect', 'ready', 'end', 'finish', 'drain', 'close', 'error'])
+    client.on(name, (e) => mark(e?.code ?? name));
+  client.on('data', (d) => mark(`data ${d.length}`));
+  await wait(100);
+  return client;
+};
+const listener = net.createServer({ allowHalfOpen: true }, (socket) => {
+  server = socket;
+  mark('connection');
+});
+await new Promise((ok) => listener.listen(file, ok));
+
+await pair();
+await show('connected', 0);
+server.write('a');
+await wait(50);
+server.end('bb');
+await show('flowing');
+
+let client = await pair();
+client.pause();
+for (let i = 0; i < 3; i++) server.write(Buffer.alloc(65536));
+server.end('z');
+await wait(100);
+log = [];
+setTimeout(() => client.resume());
+await show('resumed');
+
+client = await pair();
+log = [];
+client.write('1', () => mark('written 1'));
+client.write('2', () => mark('written 2'));
+client.end(() => mark('ended'));
+await wait(50);
+server.on('end', () => mark('server end')).resume();
+await wait(50);
+server.end();
+await show('writes');
+
+client = await pair();
+log = [];
+client.write(Buffer.alloc(300_000), () => mark('written'));
+await wait(100);
+server.resume();
+await show('room');
+server.pause();
+await wait(50);
+client.write(Buffer.alloc(900_000), () => mark('failed'));
+await wait(100);
+log = [];
+server.on('error', () => {}).destroy();
+await show('left');
+
+listener.close();
+await wait(50);
+log = [];
+await pair();
+await show('nobody');
+fs.rmSync(dir, { recursive: true });

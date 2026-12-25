@@ -1,0 +1,7 @@
+connected: connection, tick, job, last job, connect, ready, tick, tick, job, job, last job, last job
+flowing: data 1, tick, job, last job, data 2, tick, job, last job, end, tick, job, last job, finish, tick, job, last job, close, tick, job, last job
+resumed: data 65536, tick, job, last job, data 65536, tick, job, last job, data 65536, tick, job, last job, data 1, tick, job, last job, end, tick, job, last job, finish, tick, job, last job, close, tick, job, last job
+writes: written 1, written 2, tick, tick, job, job, last job, last job, ended, finish, tick, tick, job, job, last job, last job, server end, tick, job, last job, end, tick, job, last job, close, tick, job, last job
+room: drain, written, tick, tick, job, job, last job, last job
+left: ECONNRESET, tick, job, last job, failed, tick, job, last job, close, tick, job, last job
+nobody: ENOENT, tick, job, last job, close, tick, job, last job
