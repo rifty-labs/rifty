@@ -1,7 +1,6 @@
 ### Added
 
 - `AuthenticationFailedError`: the server refused the login of the address. Its message is git's and holds no login.
-- `push({ tags })` sends tags after `ref`, or alone, in one command: the server asks for the login of the address once.
 
 ### Fixed
 
