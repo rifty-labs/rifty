@@ -187,6 +187,55 @@ describe('a program under timeout', () => {
     expect(await run).toMatchObject({ exitCode: 143, stdout: '137\n' });
   });
 
+  it.each([
+    ['CONT', ['SIGCONT']],
+    ['KILL', ['SIGKILL']],
+  ])('no SIGCONT comes after -s %s', async (signal, all) => {
+    const { sh, heard } = host((_signal, end) => setTimeout(() => end(137), 100));
+    const run = sh.run(`timeout -s ${signal} 5 node server.js`);
+    await vi.advanceTimersByTimeAsync(5_050);
+    expect(heard).toEqual(all);
+    await vi.advanceTimersByTimeAsync(60);
+    if (signal === 'KILL') expect((await run).exitCode).toBe(137);
+  });
+
+  it.each(['true', 'nosuch', 'refused', 'node'])(
+    'leaves nothing behind: timeout 5 %s',
+    async (name) => {
+      const sh = new Shell({
+        env: { PATH },
+        fileSystem: new MemoryFsSync(),
+        assertCommand: (command) => {
+          if (command === 'refused') throw new Error('refused');
+        },
+      });
+      sh.registerCommand('node', async () => {
+        throw new Error('no such worker');
+      });
+      let joined = 0;
+      const foreground: ForegroundSignals = {
+        ending: 'SIGTERM',
+        join: () => {
+          joined++;
+          return () => joined--;
+        },
+      };
+      /** Listeners of any signal a line leaves. */
+      const listeners = async (line: string): Promise<number> => {
+        const add = vi.spyOn(EventTarget.prototype, 'addEventListener');
+        const remove = vi.spyOn(EventTarget.prototype, 'removeEventListener');
+        const { signal } = new AbortController();
+        await sh.run(line, { foreground, signal }).catch(() => {});
+        const left = add.mock.calls.length - remove.mock.calls.length;
+        vi.restoreAllMocks();
+        return left;
+      };
+      const plain = await listeners('true');
+      expect(await listeners(`timeout -k 1 5 ${name}`)).toBe(plain);
+      expect([joined, vi.getTimerCount()]).toEqual([0, 0]);
+    },
+  );
+
   it('Stop sets -k going for a program, and nothing for a command of the shell', async () => {
     const { sh, heard } = host((signal, end) => {
       if (signal === 'SIGKILL') end(137);

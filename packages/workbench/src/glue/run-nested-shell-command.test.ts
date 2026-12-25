@@ -78,6 +78,8 @@ describe('runNestedShellCommand', () => {
 
 it.each([
   ['SIGWINCH', { code: 0, signal: null, stdout: 'done\n', stderr: '' }],
+  // Node alone ignores it.
+  ['SIGPIPE', { code: null, signal: 'SIGPIPE', stdout: '', stderr: '' }],
   ['SIGTERM', { code: null, signal: 'SIGTERM', stdout: '', stderr: '' }],
 ] as const)("a package's script goes on after %s as its signal lets it", async (sent, exit) => {
   let deliver: Parameters<ForegroundSignals['join']>[0] = () => {};

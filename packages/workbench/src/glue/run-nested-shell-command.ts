@@ -1,11 +1,11 @@
 import type { SignalName } from '@riftydev/io';
-import { isIgnoredByDefault } from '@riftydev/kernel/internal';
 import type { InstallScriptExit } from '@riftydev/npm-client';
 import {
   type CommandContext,
   type CommandProcess,
   type ForegroundSignals,
   type ProcessExit,
+  SHELL_IGNORES,
   type Shell,
   runForegroundSh,
 } from '@riftydev/shell';
@@ -65,7 +65,7 @@ export async function runCapturedShellCommand(
   else at.signal?.addEventListener('abort', stop, { once: true });
   let key: SignalName | undefined;
   const leave = at.foreground?.join((sent) => {
-    if (!isIgnoredByDefault(sent)) key ??= sent;
+    if (!SHELL_IGNORES.has(sent)) key ??= sent;
     programs.send(sent);
   });
   try {

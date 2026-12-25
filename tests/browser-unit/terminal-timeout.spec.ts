@@ -133,6 +133,7 @@ test('timeout ends a program and its children as GNU does', async ({ page }) => 
       { after: 'got', key: '\x03' },
     ]);
     expect.soft(seen(pressed.out.replaceAll('^C', ''))).toEqual(['got', 'st 137', 'up']);
+    expect.soft(pressed.out.split('got')).toHaveLength(3);
     const cut = await execLineKeys(page, 'echo up; timeout 60 sleep 30; echo after', [
       { after: 'up', key: '\x03' },
     ]);
