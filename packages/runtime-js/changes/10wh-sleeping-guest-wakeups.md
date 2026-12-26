@@ -1,0 +1,1 @@
+- Uncapped browser Worker programs waiting on a referenced timer or other runtime handle avoid repeated host timer checks. Drains with a custom scheduler or release probe keep polling.

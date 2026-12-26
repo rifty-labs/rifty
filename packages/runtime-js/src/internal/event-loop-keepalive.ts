@@ -11,7 +11,7 @@
  * child's safety-net, not Node's, which has none (see ADR + compat matrix).
  */
 
-import { realmRecord } from '@riftydev/io';
+import { isWorker, primordials, realmRecord } from '@riftydev/io';
 import { enqueueMicrotask, runTurn } from '@riftydev/io/internal';
 import {
   beginNodeProcessNaturalExit,
@@ -25,6 +25,7 @@ import {
 } from '../builtins/process-lifecycle-events.ts';
 import { DrainedLoop } from './drained-loop.ts';
 
+const NO_CAP = Number.POSITIVE_INFINITY;
 const PromiseConstructorPrimordial = Promise;
 const promiseResolvePrimordial = Promise.resolve;
 const promiseThenPrimordial = Promise.prototype.then;
@@ -36,6 +37,8 @@ interface KeepaliveState {
   tickHops: number;
   onHopsDone: (() => void)[];
   loop: DrainedLoop | null;
+  /** All sleeping drains, including a launcher's alongside its entry's own drain. */
+  readonly parked: Set<() => void> | null;
   rejection: { reason: unknown; origin: NodeEvalTerminalOrigin } | null;
   nodeEvalLifecycle: NodeEvalLifecycleRecord | null;
   nodeEvalDrainOwner: object | null;
@@ -87,6 +90,9 @@ function createKeepaliveState(): KeepaliveState {
         tickHops: 0,
         onHopsDone: [],
         loop: null,
+        // Workers receive rejection events independently. In isolated-vm a V8
+        // task's rejection may wait for the next host task (ADR-0557).
+        parked: isWorker() ? new (primordials.SafeSet as SetConstructor)<() => void>() : null,
         rejection: null,
         nodeEvalLifecycle: null,
         nodeEvalDrainOwner: null,
@@ -116,6 +122,13 @@ export function readByLoop(run: () => void, kept = run): void {
   else loop.read(run, kept);
 }
 
+/** Resume on the host task queue, never inside the handle or terminal that woke us. */
+function wakeDrains(state: KeepaliveState): void {
+  if (state.parked === null || state.parked.size === 0) return;
+  for (const tick of state.parked) state.hostSetTimeout(tick, 0);
+  state.parked.clear();
+}
+
 /** Increment the active-handle count (timer/immediate/import scheduled). */
 export function ref(): void {
   keepaliveState().refCount += 1;
@@ -124,7 +137,8 @@ export function ref(): void {
 /** Decrement the active-handle count (handle fired/cleared/settled). Floors at 0. */
 export function unref(): void {
   const state = keepaliveState();
-  if (state.refCount > 0) state.refCount -= 1;
+  if (state.refCount === 0) return;
+  if (--state.refCount === 0) wakeDrains(state);
 }
 
 /** Ticks (or a turn behind them) wait for their hop: the drain waits, the loop is not held. */
@@ -149,6 +163,15 @@ export function countRejectionEvent(): void {
   keepaliveState().rejectionEvents += 1;
 }
 
+function setRejection(
+  state: KeepaliveState,
+  reason: unknown,
+  origin: NodeEvalTerminalOrigin,
+): void {
+  state.rejection = { reason, origin };
+  wakeDrains(state);
+}
+
 /** Record the first unhandled rejection so `awaitDrain` surfaces it loudly. */
 export function recordRejection(
   reason: unknown,
@@ -156,7 +179,7 @@ export function recordRejection(
 ): void {
   if (beginNodeEvalUnhandled(reason, origin)) return;
   const state = keepaliveState();
-  if (currentRejection(state) === null) state.rejection = { reason, origin };
+  if (currentRejection(state) === null) setRejection(state, reason, origin);
 }
 
 /** A serialized invocation reports this failure once; live handles and eval lifecycle remain. */
@@ -259,6 +282,9 @@ export function beginNodeEvalExplicitExit(
 ): boolean {
   const state = keepaliveState();
   const record = state.nodeEvalLifecycle;
+  // NodeProcess.requestExit comes through here for file entries too. Even a caught
+  // exit signal ends the drain through readNodeProcessTerminal on its next task.
+  wakeDrains(state);
   if (record === null) return false;
   if (record.terminalClaimed) return true;
   record.terminalClaimed = true;
@@ -315,7 +341,7 @@ function settleNodeEvalExplicitExit(
     if (!isRiftyProcessExit(terminal)) {
       throw new Error('node eval explicit exit callback did not terminate the process');
     }
-    state.rejection = { reason: terminal, origin: 'explicit-exit' };
+    setRejection(state, terminal, 'explicit-exit');
   } catch (error) {
     terminateNodeEvalWithoutDrain(state, record, error, 'lifecycle-failure');
   }
@@ -346,7 +372,7 @@ function terminateNodeEvalWithoutDrain(
     if (!isRiftyProcessExit(terminal)) {
       throw new Error('node eval lifecycle terminator did not terminate the process');
     }
-    state.rejection = { reason: terminal, origin: 'explicit-exit' };
+    setRejection(state, terminal, 'explicit-exit');
   } catch (error) {
     if (origin !== 'lifecycle-failure') {
       terminateNodeEvalWithoutDrain(state, record, error, 'lifecycle-failure');
@@ -365,7 +391,7 @@ export function beginNodeEvalUnhandled(reason: unknown, origin: NodeEvalUnhandle
   record.terminalClaimed = true;
   const pending = { kind: 'unhandled', reason, origin } satisfies NodeEvalPendingTerminal;
   record.pendingTerminal = pending;
-  state.rejection = { reason, origin };
+  setRejection(state, reason, origin);
   if (state.nodeEvalDrainOwner !== null) return true;
   completeNodeEvalTerminalWithoutDrain(state, record, pending);
   return true;
@@ -375,6 +401,7 @@ export function beginNodeEvalUnhandled(reason: unknown, origin: NodeEvalUnhandle
 export function resetKeepalive(): void {
   const state = keepaliveState();
   state.refCount = 0;
+  state.parked?.clear();
   state.rejection = null;
   state.nodeEvalLifecycle = null;
   state.nodeEvalDrainOwner = null;
@@ -390,6 +417,7 @@ export function releaseNodeEvalDrainOwnership(): void {
   const state = keepaliveState();
   if (state.nodeEvalDrainOwner === null) return;
   state.nodeEvalDrainOwner = null;
+  wakeDrains(state);
   const record = state.nodeEvalLifecycle;
   if (record?.pendingTerminal !== null && record?.pendingTerminal !== undefined) {
     completeNodeEvalTerminalWithoutDrain(state, record, record.pendingTerminal);
@@ -466,10 +494,20 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
     return new PromiseConstructorPrimordial<void>(() => {});
   }
   const nodeEvalDrainLease = initialState.nodeEvalLifecycle === null ? null : {};
-  if (nodeEvalDrainLease !== null) initialState.nodeEvalDrainOwner = nodeEvalDrainLease;
-  const { capMs } = opts;
+  if (nodeEvalDrainLease !== null) {
+    if (initialState.nodeEvalDrainOwner !== null) wakeDrains(initialState);
+    initialState.nodeEvalDrainOwner = nodeEvalDrainLease;
+  }
+  const { capMs, scheduleMacrotask } = opts;
+  // Caller-scheduled rounds, a finite cap and a release probe keep their own cadence.
+  const parked =
+    scheduleMacrotask === undefined &&
+    (capMs === undefined || capMs === NO_CAP) &&
+    opts.released === undefined
+      ? initialState.parked
+      : null;
   const schedule =
-    opts.scheduleMacrotask ??
+    scheduleMacrotask ??
     ((cb: () => void) => {
       keepaliveState().hostSetTimeout(cb, 0);
     });
@@ -556,6 +594,9 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
         finish({ kind: 'rejected', reason: exited, origin: 'explicit-exit' });
         return;
       }
+      // A runtime ref short-circuits hasRef. Only its last release or a terminal
+      // can change the verdict. A caller-only hold or a hop still needs checks.
+      const park = parked !== null && state.refCount > 0;
       if (state.tickHops === 0 && !held()) {
         // ADR-0445 rule 7: Chromium queues `unhandledrejection` as its own task,
         // possibly behind this sample — settle only when the next host task
@@ -584,7 +625,9 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
       idleConfirmed = false;
       if (held()) {
         beforeExitDue = true;
+        if (park) parked.add(tick);
         loop.goOn();
+        if (park) return;
       }
       if (opts.entryPending?.()) start = now();
       if (capMs !== undefined && now() - start > capMs) {
