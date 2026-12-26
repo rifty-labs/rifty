@@ -35,5 +35,6 @@ Workbench terminal (Chromium COI, `d6eca04747`):
   `clean exit - waiting for changes before restart`.
 - In a fresh session the nodemon command alone prints the same.
 
-Both times, a minute later there is no `ts up`, `pgrep -af` lists only nodemon, `http.get` from a
-second terminal gives `ECONNREFUSED` and the preview 503. Cause not established.
+Both times, a minute later there is no `ts up`, `pgrep -af "nodemon|ts-node|index.ts"` in a second
+terminal lists only nodemon, `http.get` there gives `ECONNREFUSED` and the preview 503. Cause not
+established.
