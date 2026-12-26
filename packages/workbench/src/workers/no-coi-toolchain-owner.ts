@@ -12,6 +12,7 @@ startNoCoiOwner({
   install: {
     installer: () => import('./no-coi-toolchain-install.ts'),
     claims: () => import('./no-coi-install-claims.ts'),
+    report: () => import('../glue/npm-shell-command.ts'),
   },
   projectCommand: () => import('./no-coi-project-command.ts'),
   twins: () => import('./no-coi-twin-preparation.ts'),

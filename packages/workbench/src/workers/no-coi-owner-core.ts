@@ -296,7 +296,7 @@ async function installManifest(
   });
   if (npm && promotion.status === 'refused' && promotion.reason === 'identity-drift') {
     // A script changed package.json: installed, but not known to be of what it says now.
-    const { installNotKeptReason } = await import('../glue/npm-shell-command.ts');
+    const { installNotKeptReason } = await loaders.report();
     const reason = installNotKeptReason(promotion, input.cwd);
     npm.context.stderr.write(`npm: WARNING: ${reason}\n`);
   } else if (promotion.status !== 'trusted') {
