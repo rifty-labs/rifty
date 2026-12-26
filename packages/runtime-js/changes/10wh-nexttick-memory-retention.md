@@ -1,0 +1,1 @@
+- Long `process.nextTick` chains release completed callbacks, arguments and async context as they run. A chain passing one 4 KiB buffer at a time previously held 64 MiB after 16,384 callbacks.
