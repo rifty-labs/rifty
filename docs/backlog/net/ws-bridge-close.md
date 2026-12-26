@@ -47,6 +47,21 @@ A socket that fails on a bad frame has sent its Close already: its `destroy()` p
 both ends in one process the other stays open (review of #1475, vitest). Under no-COI a bin that ends
 there costs its Worker.
 
+Same bad-frame path, raw client writing reserved Close code 1006. The socket
+reports an error before its write callback reports success. Node 24.16.0
+running rifty at both `3a3ec1b70c` and `e961a47551` prints
+`1002 → error → write ok → close`. Check sender and peer separately when
+changing teardown. The sender's write callback observes transport completion.
+
+```sh
+node --import tsx --input-type=module <<'JS'
+import { WebSocketClientSocket } from './packages/net/src/http/upgrade-socket.ts';
+const s = new WebSocketClientSocket({ cid: 'x', sendBridgeFrame: f => console.log(f.code) });
+s.on('error', () => console.log('error')).on('close', () => console.log('close'));
+s.write(Buffer.from('88820000000003ee', 'hex'), e => console.log('write', e?.message ?? 'ok'));
+JS
+```
+
 The generated core's `composeIntoEnd WebSocketUpgradeSocket` calls back
 with `null` where Node stays pending. In `g-http-upgrade`, piping a frame
 and ending the server socket closes it without peer EOF. The generated

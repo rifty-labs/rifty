@@ -1,3 +1,4 @@
+import { Buffer as RiftyBuffer } from '@riftydev/io';
 import { describe, expect, it } from 'vitest';
 import {
   type WebSocketBridgeFrame,
@@ -355,5 +356,161 @@ describe('WebSocketUpgradeSocket.setTimeout', () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(fired).toBe(false);
     s.destroy();
+  });
+});
+
+describe.each(['server', 'client'] as const)('%s WebSocket frame buffering faults', (side) => {
+  const masked = side === 'client';
+  const binary = (data: Buffer) => encodeTestFrame(0x2, data, { masked });
+  function open(onMessage?: () => void, maxPayload?: number) {
+    const bridge: WebSocketBridgeFrame[] = [];
+    const errors: Error[] = [];
+    const opts = {
+      cid: 'c1',
+      maxPayload,
+      sendBridgeFrame(frame: WebSocketBridgeFrame) {
+        if (frame.type === 'open-ack') return;
+        bridge.push(frame);
+        if (frame.type === 'msg') onMessage?.();
+      },
+    };
+    const socket = masked
+      ? new WebSocketClientSocket(opts)
+      : new WebSocketUpgradeSocket({ ...opts, url: 'ws://localhost/', protocols: [] });
+    socket.on('error', (error) => errors.push(error as Error));
+    const closed = new Promise((resolve) => socket.once('close', resolve));
+    if (!masked) socket.write(HANDSHAKE_101);
+    return { socket, bridge, errors, closed };
+  }
+
+  // Node ws Receiver stops at Close or invalid UTF-8 even within one write.
+  for (const [opcode, data, code] of [
+    [0x8, Buffer.alloc(0), 1005],
+    [0x1, Buffer.from([255]), 1007],
+  ] as const) {
+    it(`does not forward a coalesced suffix after close ${code}`, async () => {
+      const { socket, bridge, errors, closed } = open();
+      socket.write(
+        Buffer.concat([encodeTestFrame(opcode, data, { masked }), binary(Buffer.of(42))]),
+      );
+      expect(bridge).toMatchObject([{ type: 'close', code }]);
+      if (code === 1005) WebSocketUpgradeSocket.receiveClose(socket, code);
+      socket.resume();
+      expect(await closed).toBe(code === 1007);
+      expect(errors.map((e) => e.message)).toEqual(
+        code === 1007 ? ['invalid utf-8 websocket text frame'] : [],
+      );
+    });
+  }
+
+  it('owns slow split headers, masks and payloads until the last byte', async () => {
+    const { socket, bridge } = open();
+    const payload = Buffer.alloc(65536, 'abcdef');
+    const wire = binary(payload);
+    for (let start = 0; start < wire.length; ) {
+      const end = Math.min(start + (start < 14 ? 1 : 1001), wire.length);
+      const part = wire.subarray(start, end);
+      expect(bridge).toEqual([]);
+      socket.write(part);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      part.fill(0);
+      start = end;
+    }
+    expect(bridge).toHaveLength(1);
+    const data = bridge[0]!.data as Uint8Array;
+    expect(data.buffer.byteLength).toBe(payload.length);
+    expect(payload.equals(data)).toBe(true);
+    socket.destroy();
+  });
+
+  it('drops a split payload on socket loss', async () => {
+    const { socket, bridge, closed } = open();
+    const wire = binary(Buffer.alloc(4096));
+    socket.write(wire.subarray(0, 1));
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    socket.write(wire.subarray(1, -1));
+    socket.destroy();
+    expect(await closed).toBe(false);
+    expect(bridge).toMatchObject([{ type: 'close', code: 1006 }]);
+  });
+
+  it('keeps the unread batch ahead of a reentrant write and isolates every payload', () => {
+    const wire = RiftyBuffer.concat([
+      binary(Buffer.of(1)),
+      binary(Buffer.of(2)),
+      binary(Buffer.of(3)),
+    ]);
+    const { socket, bridge } = open(() => {
+      if (bridge.length === 1) {
+        wire.fill(0);
+        socket.write(binary(Buffer.of(4)));
+      }
+    });
+    socket.write(wire);
+    expect(bridge.map(({ data }) => [...new Uint8Array((data as Uint8Array).buffer)])).toEqual([
+      [1],
+      [2],
+      [3],
+      [4],
+    ]);
+    socket.destroy();
+  });
+
+  it('finishes a split Close from a reentrant write without accepting the next message', async () => {
+    const close = encodeTestFrame(0x8, Buffer.from([3, 232]), { masked });
+    const batch = RiftyBuffer.concat([binary(Buffer.of(1)), close.subarray(0, -1)]);
+    const { socket, bridge, closed } = open(() => {
+      batch.fill(0);
+      socket.write(Buffer.concat([close.subarray(-1), binary(Buffer.of(2))]));
+    });
+    socket.write(batch);
+    WebSocketUpgradeSocket.receiveClose(socket, 1000);
+    socket.resume();
+    expect(await closed).toBe(false);
+    expect(bridge).toMatchObject([{ type: 'msg' }, { type: 'close', code: 1000 }]);
+  });
+
+  it('stops draining if a bridge callback destroys the socket', async () => {
+    const { socket, bridge, closed } = open(() => socket.destroy());
+    socket.write(Buffer.concat([binary(Buffer.of(1)), binary(Buffer.of(2))]));
+    expect(await closed).toBe(false);
+    expect(bridge).toMatchObject([{ type: 'msg' }, { type: 'close', code: 1006 }]);
+  });
+
+  it.each(['close', 'loss', 'end'])('releases unfinished message bytes on %s', async (terminal) => {
+    const { socket, bridge } = open();
+    socket.write(encodeTestFrame(0x2, Buffer.alloc(65536), { masked, fin: false }));
+    const state = WebSocketUpgradeSocket.bridge(socket);
+    expect(state.fragments?.size).toBe(65536);
+    if (terminal === 'close') socket.write(encodeTestFrame(0x8, Buffer.alloc(0), { masked }));
+    else if (terminal === 'loss') WebSocketUpgradeSocket.receiveClose(socket, 1006);
+    else await new Promise<void>((resolve) => socket.end(() => resolve()));
+    expect(state.fragments).toBeNull();
+    expect(bridge.filter((f) => f.type === 'msg')).toEqual([]);
+    socket.destroy();
+  });
+
+  it('drains a batch between two split frames without losing the tail', () => {
+    const { socket, bridge } = open();
+    const frames = Array.from({ length: 1024 }, (_, i) => binary(Buffer.of(i >> 8, i & 255)));
+    const wire = Buffer.concat(frames);
+    socket.write(wire.subarray(0, 1));
+    socket.write(wire.subarray(1, -1));
+    expect(bridge).toHaveLength(frames.length - 1);
+    socket.write(wire.subarray(-1));
+    expect(bridge.map(({ data }) => Buffer.from(data as Uint8Array).readUInt16BE())).toEqual(
+      frames.map((_, i) => i),
+    );
+    socket.destroy();
+  });
+
+  it('rejects an oversize split length before the mask or body arrives', async () => {
+    const { socket, bridge, closed } = open(undefined, 65535);
+    const header = encodeTestFrame(0x2, Buffer.alloc(0), { masked, declaredLength: 65536 });
+    socket.write(Buffer.concat([binary(Buffer.of(1)), header.subarray(0, 9)]));
+    expect(bridge).toMatchObject([{ type: 'msg' }]);
+    socket.write(header.subarray(9, 10));
+    expect(await closed).toBe(true);
+    expect(bridge).toMatchObject([{ type: 'msg' }, { type: 'close', code: 1009 }]);
   });
 });

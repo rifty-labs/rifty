@@ -1,0 +1,1 @@
+- WebSocket upgrade sockets now buffer split frames and drain batches in linear time. Close and protocol errors stop delivery of trailing frames. Unfinished messages are released on shutdown. The payload limit applies to data messages at header time and excludes control frames.

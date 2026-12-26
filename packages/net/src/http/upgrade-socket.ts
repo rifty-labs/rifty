@@ -48,7 +48,7 @@ const textEncoder = new TextEncoder();
 
 type ParsedFrame =
   | { kind: 'frame'; fin: boolean; opcode: number; payload: Buffer; byteLength: number }
-  | { kind: 'need-more' }
+  | { kind: 'need-more'; frameSize?: number }
   | { kind: 'protocol-error'; reason: string; code?: number };
 
 type FragmentedMessage = {
@@ -74,6 +74,7 @@ abstract class UpgradeSocket extends Duplex {
   readonly localPort = 0;
   readonly #bridge: Bridge;
   #closeFrameReceived = false;
+  #partial: { buffer: Buffer; used: number; frameSize?: number } | null = null;
   #timeoutTimer: ReturnType<typeof setTimeout> | null = null;
   readonly #closed = bindFrame((failed: boolean) => this.emit('close', failed));
 
@@ -118,7 +119,13 @@ abstract class UpgradeSocket extends Duplex {
 
   override _read(): void {}
 
+  #discardFrames(): void {
+    this.#partial = null;
+    this.#bridge.fragments = null;
+  }
+
   override _final(cb: () => void): void {
+    this.#discardFrames();
     handleCompletion(() => {
       cb();
       handleCompletion(() => {
@@ -136,7 +143,7 @@ abstract class UpgradeSocket extends Duplex {
       this.#side === 'client' && !this.#closeFrameReceived && !this._readableState.ended;
     if (!this.#bridge.closeSent || (waiting && !err))
       this.#postClose(1006, err?.message ?? 'socket destroyed');
-    this.#bridge.fragments = null;
+    this.#discardFrames();
     // Not at 'close': the program may have dropped every listener.
     this.#bridge.handle?.end();
     cb(err);
@@ -146,6 +153,54 @@ abstract class UpgradeSocket extends Duplex {
   // The bridge's side of a socket is not on the object the program gets.
   static bridge(socket: UpgradeSocket): Bridge {
     return socket.#bridge;
+  }
+
+  protected static consumeFrames(
+    socket: UpgradeSocket,
+    bytes: Buffer,
+    handle: (fin: boolean, opcode: number, payload: Buffer) => void,
+  ): void {
+    const bridge = socket.#bridge;
+    if (socket.destroyed || bridge.closeSent || !bytes.length) return;
+    // Snapshot the write before any bridge callback. Grow only as bytes arrive.
+    const partial = socket.#partial;
+    socket.#partial = null;
+    const used = partial?.used ?? 0;
+    const size = used + bytes.length;
+    let buffer: Buffer;
+    if (!partial) buffer = unpooledCopy(bytes);
+    else {
+      buffer = partial.buffer;
+      if (size > buffer.length) {
+        buffer = Buffer.alloc(
+          Math.max(size, Math.min(used * 2, partial.frameSize ?? Number.POSITIVE_INFINITY)),
+        );
+        buffer.set(partial.buffer.subarray(0, used));
+      }
+      buffer.set(bytes, used);
+    }
+
+    const mask = socket.#side === 'client' ? 'required' : 'forbidden';
+    let unread = size === buffer.length ? buffer : buffer.subarray(0, size);
+    while (!socket.destroyed && !bridge.closeSent) {
+      const parsed = parseFrame(unread, mask, bridge);
+      if (parsed.kind === 'need-more') {
+        // A short tail must not pin the whole batch across writes.
+        socket.#partial = {
+          buffer: unread.length === size ? buffer : unpooledCopy(unread),
+          used: unread.length,
+          frameSize: parsed.frameSize,
+        };
+        return;
+      }
+      if (parsed.kind === 'protocol-error') {
+        UpgradeSocket.fail(socket, parsed.reason, parsed.code);
+        return;
+      }
+      handle.call(socket, parsed.fin, parsed.opcode, parsed.payload);
+      if (parsed.byteLength === unread.length) return;
+      unread = unread.subarray(parsed.byteLength);
+    }
   }
 
   static receive(socket: UpgradeSocket, data: WsMessage, opcode?: number): void {
@@ -161,6 +216,7 @@ abstract class UpgradeSocket extends Duplex {
     if (socket.destroyed || socket._readableState.ended) return;
     if (code === 1006) {
       socket.#bridge.closeSent = true;
+      socket.#discardFrames();
       peerEOF(socket);
     } else if (!socket.#closeFrameReceived) {
       UpgradeSocket.receive(socket, closeFrameBody(code, reason), 0x8);
@@ -172,6 +228,7 @@ abstract class UpgradeSocket extends Duplex {
   static sendClose(socket: UpgradeSocket, code: number, reason: string): void {
     if (socket.#bridge.closeSent) return;
     socket.#bridge.closeSent = true;
+    socket.#discardFrames();
     socket.#postClose(code, reason);
     if (socket.#closeFrameReceived) socket.#finishClose();
   }
@@ -206,7 +263,6 @@ export class WebSocketUpgradeSocket extends UpgradeSocket {
   readonly #protocols: readonly string[];
   readonly #key: string | undefined;
   #handshakeBuffer = Buffer.alloc(0);
-  #serverFrameBuffer = Buffer.alloc(0);
   #handshakeState: 'pending' | 'accepted' | 'failed' = 'pending';
   #selectedProtocol = '';
 
@@ -223,7 +279,8 @@ export class WebSocketUpgradeSocket extends UpgradeSocket {
 
   override _write(bytes: Buffer, _encoding: string, cb: () => void): void {
     if (this.#handshakeState === 'pending') this.#consumeHandshakeBytes(bytes);
-    else if (this.#handshakeState === 'accepted') this.#consumeServerFrameBytes(bytes);
+    else if (this.#handshakeState === 'accepted')
+      UpgradeSocket.consumeFrames(this, bytes, this.#handleServerFrame);
     cb();
   }
 
@@ -258,7 +315,7 @@ export class WebSocketUpgradeSocket extends UpgradeSocket {
       cid: this.#bridge.cid,
       protocol: this.#selectedProtocol,
     });
-    if (tail.byteLength > 0) this.#consumeServerFrameBytes(tail);
+    if (tail.byteLength > 0) UpgradeSocket.consumeFrames(this, tail, this.#handleServerFrame);
   }
 
   #failHandshake(reason: string): void {
@@ -266,23 +323,6 @@ export class WebSocketUpgradeSocket extends UpgradeSocket {
     UpgradeSocket.sendClose(this, 1006, reason);
     // The client leaves on a refusal; to the program that is a peer gone, not a socket error.
     deferTask(() => this.destroy());
-  }
-
-  #consumeServerFrameBytes(bytes: Buffer): void {
-    this.#serverFrameBuffer = unpooledConcat([this.#serverFrameBuffer, bytes]);
-    for (;;) {
-      const parsed = parseFrame(this.#serverFrameBuffer, {
-        mask: 'forbidden',
-        maxPayload: this.#bridge.maxPayload,
-      });
-      if (parsed.kind === 'need-more') return;
-      if (parsed.kind === 'protocol-error') {
-        UpgradeSocket.fail(this, parsed.reason, parsed.code ?? 1002);
-        return;
-      }
-      this.#serverFrameBuffer = unpooledCopy(this.#serverFrameBuffer.subarray(parsed.byteLength));
-      this.#handleServerFrame(parsed.fin, parsed.opcode, parsed.payload);
-    }
   }
 
   #handleServerFrame(fin: boolean, opcode: number, payload: Buffer): void {
@@ -325,10 +365,6 @@ export class WebSocketUpgradeSocket extends UpgradeSocket {
       UpgradeSocket.fail(this, 'new websocket data frame before fragmented message completed');
       return;
     }
-    if (payload.byteLength > this.#bridge.maxPayload) {
-      UpgradeSocket.fail(this, MESSAGE_TOO_BIG_REASON, 1009);
-      return;
-    }
     if (!fin) {
       this.#bridge.fragments = { opcode, chunks: [payload], size: payload.byteLength };
       return;
@@ -341,14 +377,8 @@ export class WebSocketUpgradeSocket extends UpgradeSocket {
       UpgradeSocket.fail(this, 'unexpected websocket continuation frame');
       return;
     }
-    const nextSize = this.#bridge.fragments.size + payload.byteLength;
-    if (nextSize > this.#bridge.maxPayload) {
-      this.#bridge.fragments = null;
-      UpgradeSocket.fail(this, MESSAGE_TOO_BIG_REASON, 1009);
-      return;
-    }
     this.#bridge.fragments.chunks.push(payload);
-    this.#bridge.fragments.size = nextSize;
+    this.#bridge.fragments.size += payload.byteLength;
     if (!fin) return;
     const message = this.#bridge.fragments;
     this.#bridge.fragments = null;
@@ -373,7 +403,6 @@ export class WebSocketUpgradeSocket extends UpgradeSocket {
 
 export class WebSocketClientSocket extends UpgradeSocket {
   readonly encrypted = false;
-  #clientFrameBuffer = Buffer.alloc(0);
 
   constructor(opts: WebSocketClientSocketOptions) {
     super(opts, 'client');
@@ -385,25 +414,8 @@ export class WebSocketClientSocket extends UpgradeSocket {
   }
 
   override _write(bytes: Buffer, _encoding: string, cb: () => void): void {
-    this.#consumeClientFrameBytes(bytes);
+    UpgradeSocket.consumeFrames(this, bytes, this.#handleClientFrame);
     cb();
-  }
-
-  #consumeClientFrameBytes(bytes: Buffer): void {
-    this.#clientFrameBuffer = unpooledConcat([this.#clientFrameBuffer, bytes]);
-    for (;;) {
-      const parsed = parseFrame(this.#clientFrameBuffer, {
-        mask: 'required',
-        maxPayload: this.#bridge.maxPayload,
-      });
-      if (parsed.kind === 'need-more') return;
-      if (parsed.kind === 'protocol-error') {
-        UpgradeSocket.fail(this, parsed.reason, parsed.code ?? 1002);
-        return;
-      }
-      this.#clientFrameBuffer = unpooledCopy(this.#clientFrameBuffer.subarray(parsed.byteLength));
-      this.#handleClientFrame(parsed.fin, parsed.opcode, parsed.payload);
-    }
   }
 
   #handleClientFrame(fin: boolean, opcode: number, payload: Buffer): void {
@@ -440,10 +452,6 @@ export class WebSocketClientSocket extends UpgradeSocket {
       this.destroy(new Error('new websocket data frame before fragmented message completed'));
       return;
     }
-    if (payload.byteLength > this.#bridge.maxPayload) {
-      UpgradeSocket.fail(this, MESSAGE_TOO_BIG_REASON, 1009);
-      return;
-    }
     if (!fin) {
       this.#bridge.fragments = { opcode, chunks: [payload], size: payload.byteLength };
       return;
@@ -456,14 +464,8 @@ export class WebSocketClientSocket extends UpgradeSocket {
       this.destroy(new Error('unexpected websocket continuation frame'));
       return;
     }
-    const nextSize = this.#bridge.fragments.size + payload.byteLength;
-    if (nextSize > this.#bridge.maxPayload) {
-      this.#bridge.fragments = null;
-      UpgradeSocket.fail(this, MESSAGE_TOO_BIG_REASON, 1009);
-      return;
-    }
     this.#bridge.fragments.chunks.push(payload);
-    this.#bridge.fragments.size = nextSize;
+    this.#bridge.fragments.size += payload.byteLength;
     if (!fin) return;
     const message = this.#bridge.fragments;
     this.#bridge.fragments = null;
@@ -554,10 +556,7 @@ function connectionHasUpgrade(value: string | undefined): boolean {
     : false;
 }
 
-function parseFrame(
-  buf: Buffer,
-  opts: { readonly mask: 'forbidden' | 'required'; readonly maxPayload: number },
-): ParsedFrame {
+function parseFrame(buf: Uint8Array, mask: 'forbidden' | 'required', bridge: Bridge): ParsedFrame {
   if (buf.byteLength < 2) return { kind: 'need-more' };
   const b0 = buf[0]!;
   const b1 = buf[1]!;
@@ -570,10 +569,10 @@ function parseFrame(
   const isControlFrame = opcode >= 0x8;
   if (rsv !== 0)
     return { kind: 'protocol-error', reason: 'websocket extensions are not negotiated' };
-  if (opts.mask === 'forbidden' && masked) {
+  if (mask === 'forbidden' && masked) {
     return { kind: 'protocol-error', reason: 'masked websocket frame from server' };
   }
-  if (opts.mask === 'required' && !masked) {
+  if (mask === 'required' && !masked) {
     return { kind: 'protocol-error', reason: 'unmasked websocket frame from client' };
   }
   if (isControlFrame && !fin) {
@@ -582,12 +581,12 @@ function parseFrame(
   if (isControlFrame && len > 125) {
     return { kind: 'protocol-error', reason: 'websocket control frame too large' };
   }
+  if (opcode === 0x8 && len === 1) {
+    return { kind: 'protocol-error', reason: 'invalid websocket close payload' };
+  }
   if (len === 126) {
     if (buf.byteLength < off + 2) return { kind: 'need-more' };
     len = (buf[off]! << 8) | buf[off + 1]!;
-    if (isControlFrame) {
-      return { kind: 'protocol-error', reason: 'websocket control frame too large' };
-    }
     off += 2;
   } else if (len === 127) {
     if (buf.byteLength < off + 8) return { kind: 'need-more' };
@@ -601,17 +600,16 @@ function parseFrame(
       return { kind: 'protocol-error', reason: 'websocket frame too large' };
     }
     len = total;
-    if (isControlFrame) {
-      return { kind: 'protocol-error', reason: 'websocket control frame too large' };
-    }
     off += 8;
   }
-  if (len > opts.maxPayload) {
+  // ws limits the whole data message as soon as the length is known, before mask or body.
+  const prior = opcode === 0x0 ? (bridge.fragments?.size ?? 0) : 0;
+  if (!isControlFrame && prior + len > bridge.maxPayload) {
     return { kind: 'protocol-error', code: 1009, reason: MESSAGE_TOO_BIG_REASON };
   }
   const maskOff = off;
   if (masked) off += 4;
-  if (buf.byteLength < off + len) return { kind: 'need-more' };
+  if (buf.byteLength < off + len) return { kind: 'need-more', frameSize: off + len };
   const payload = unpooledCopy(buf.subarray(off, off + len));
   if (masked) {
     for (let i = 0; i < payload.byteLength; i++) payload[i] = payload[i]! ^ buf[maskOff + (i % 4)]!;
@@ -717,9 +715,6 @@ function parseClosePayload(
   | { kind: 'ok'; code: number; reason: string }
   | { kind: 'protocol-error'; code: number; reason: string } {
   if (payload.byteLength === 0) return { kind: 'ok', code: 1005, reason: '' };
-  if (payload.byteLength === 1) {
-    return { kind: 'protocol-error', code: 1002, reason: 'invalid websocket close payload' };
-  }
   const code = (payload[0]! << 8) | payload[1]!;
   if (!isValidReceivedCloseCode(code)) {
     return { kind: 'protocol-error', code: 1002, reason: 'invalid websocket close code' };
