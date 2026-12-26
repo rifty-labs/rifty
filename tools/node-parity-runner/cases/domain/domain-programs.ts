@@ -1,8 +1,10 @@
 /**
  * A seeded program of domain scenarios, one at a time: a body logs the domain it runs in, enters and
  * leaves domains, throws, and goes on in at most one callback, so every line's order is given.
+ * `apart`: for a host that tells a rejection some task later than Node. Who heard each one is said at
+ * the end, and hearing it does nothing.
  */
-export const domainProgram = (seed: number, scenarios: number): string => `
+export const domainProgram = (seed: number, scenarios: number, apart = false): string => `
 const domain = require('node:domain');
 const EventEmitter = require('node:events');
 const fs = require('node:fs');
@@ -22,11 +24,14 @@ let pending = 0;
 let depth = 0;
 const later = (body) => { pending++; return (...args) => { pending--; body(...args); }; };
 const domains = [];
+const told = [];
 const heard = ${seed} % 8 === 0 ? undefined : () => {};
 const make = (name, handler) => {
   const d = domain.create();
   d.id = name;
   if (handler) d.on('error', (error) => {
+    // Neither thrown nor emitted: rejected.
+    if (${apart} && error?.domainThrown === undefined) { told.push(error.message + ' ' + name); return; }
     say(name, 'got', error?.message ?? error, error?.domainThrown, id(error?.domain), 'in', where());
     handler();
   });
@@ -115,7 +120,7 @@ make('c', () => { // goes on, outside the store; its own error ends a process no
   try { store.exit(body); } catch (e) { say('c threw', e.message, nested); if (nested) throw e; }
 });
 make('d', heard); // no handler: its error ends the process
-process.on('unhandledRejection', (e) => { say('unhandled', e?.message, where()); });
+process.on('unhandledRejection', (e) => { if (${apart}) told.push(e.message + ' nobody'); else say('unhandled', e?.message, where()); });
 process.on('uncaughtException', (e, origin) => { say('uncaught', e?.message, origin, where()); });
 let idle = 0;
 let left = ${scenarios};
@@ -127,5 +132,5 @@ const timer = setInterval(() => {
   say('# ' + left);
   setTimeout(later(inner('main')), 1);
 }, 2);
-process.on('exit', (code) => { say('exit', code); });
+process.on('exit', (code) => { if (${apart}) say(told.sort().join('\\n')); say('exit', code); });
 `;

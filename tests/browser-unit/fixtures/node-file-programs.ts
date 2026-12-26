@@ -463,9 +463,9 @@ export const builtinPrograms: readonly NodeFileProgram[] = [
       files: { 'main.js': text as string },
       argv: ['main.js'],
     })),
-  ...[1, 2, 3, 5].map((seed) => ({
+  ...[2, 3, 7, 11, 12, 13].map((seed) => ({
     name: `domain-random-${seed}`,
-    files: { 'main.js': domainProgram(seed, 40) },
+    files: { 'main.js': domainProgram(seed, 40, true) },
     argv: ['main.js'],
   })),
   {

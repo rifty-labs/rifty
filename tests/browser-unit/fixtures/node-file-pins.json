@@ -776,10 +776,12 @@
     "domain-rejections-tick-after-jobs.js": "node",
     "domain-rejections-marks.js": "node",
     "domain-in-a-kept-realm": "node",
-    "domain-random-1": "node",
     "domain-random-2": "node",
     "domain-random-3": "node",
-    "domain-random-5": "node"
+    "domain-random-7": "node",
+    "domain-random-11": "node",
+    "domain-random-12": "node",
+    "domain-random-13": "node"
   },
   "COI": {
     "register-hooks": "node",
@@ -1693,10 +1695,12 @@
     "domain-rejections-tick-after-jobs.js": "node",
     "domain-rejections-marks.js": "node",
     "domain-in-a-kept-realm": "node",
-    "domain-random-1": "node",
     "domain-random-2": "node",
     "domain-random-3": "node",
-    "domain-random-5": "node"
+    "domain-random-7": "node",
+    "domain-random-11": "node",
+    "domain-random-12": "node",
+    "domain-random-13": "node"
   },
   "isolate": {
     "first-line-html-close": "node",
