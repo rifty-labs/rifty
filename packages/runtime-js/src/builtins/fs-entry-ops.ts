@@ -173,7 +173,8 @@ export function rmLater(p: string, opts?: RmOptions): void {
  * A recursive remove of a plain path (`removed`'s test): the store's own walk, one call. A store layer
  * either removes the whole tree or refuses before removing anything (each layer's row:
  * workbench `rm-recursive-refusals.fault.test.ts`); on a refusal (`false`) the step-by-step walk starts
- * from the same tree and gives the program its error.
+ * from the same tree and gives the program its error. The root however spelled (`/.`: `rmdir(2)`
+ * `EINVAL`) and a name the walk would not find (no remove reaches the host's guards) walk.
  */
 function removedAtOnce(p: string, force: boolean): boolean {
   let a: AskedPath;
@@ -183,8 +184,9 @@ function removedAtOnce(p: string, force: boolean): boolean {
   } catch {
     return false;
   }
-  if (a.name === '' || a.slashed || climbs(a.entry) || a.entry.endsWith('/.')) return false;
+  if (a.entry === '/' || a.slashed || climbs(a.entry) || a.entry.endsWith('/.')) return false;
   try {
+    linked().lookup(a, false);
     syncMirror().rmSync(a.entry, { recursive: true, force });
     return true;
   } catch (error) {
