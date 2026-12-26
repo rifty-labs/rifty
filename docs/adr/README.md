@@ -157,7 +157,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0674 | node:vm runs on the page's own engine by default |
 | 0680 | TypeScript runs as Node 24 runs it: types stripped by amaro |
 | 0681 | process.cpuUsage() sums a program's running time |
-| 0682 | A module's rewrite keeps its lines, and one record gives its frames Node's columns and names |
+| 0683 | A module's rewrite keeps its lines, and one record gives its frames Node's columns and names |
 
 ### runtime-wasi
 

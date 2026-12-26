@@ -1,4 +1,4 @@
-# ADR 0682: A module's rewrite keeps its lines, and one record gives its frames Node's columns and names
+# ADR 0683: A module's rewrite keeps its lines, and one record gives its frames Node's columns and names
 
 Status: Accepted
 Date: 2026-12-26

@@ -29,7 +29,7 @@ tell V8's read from a guest's.
    properties of V8's CallSite, not a Proxy: its prototype's methods and `structuredClone` take it.
    Each instance of a file (`?a`, `?b`) is a script named by its URL, as in Node.
 4. The default stack text and the fatal report stay as they were, but for the name of such an
-   instance (2026-12-26: they read as the hook's, ADR-0682).
+   instance (2026-12-26: they read as the hook's, ADR-0683).
 5. A frozen `Error` refuses the assignment; the next in-place `node` starts with Node's hook in a
    sealed one.
 
@@ -53,5 +53,5 @@ tell V8's read from a guest's.
 - (-) Told apart by name only: a guest function whose own `sourceURL` is a loaded module's path reads
   as that module (V8 gives its `sourceURL` for the eval origin too).
 - (-) Not covered: `vm` scripts (`backlog/runtime-js/vm-host-realm-frame-naming`). A CommonJS module's first line and
-  a path with whitespace: ADR-0682.
+  a path with whitespace: ADR-0683.
 - Guard: parity `modules/callsite-file-names`, `modules/callsite-slot`; browser-unit `callsites`; no-COI `no-coi-callsites`.
