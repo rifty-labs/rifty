@@ -194,12 +194,12 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   without it. Cost against removing both parts outright (snapshot · memory): +4.05 KB min until
   built (esbuild fingerprints 3.1, trigger table 0.6, absence 0.4, detection 0.3). The npm installer
   leaves the set too (`toolchain.install` refuses naming 'npm-install', §4's table). Set, base
-  a96a42ce5: before ready −2.55 KB min / −1.19 gzip, until built −11.5 / −7.4 (36 → 28 files),
-  child −22.0 / −8.9 (15 → 11); `?zlib=none` alike; `dist` equal to Node's. Not 02946fa3d's −28.6:
-  main since brought semver (~18 KB) into the set's worker graph through npm-client, so twin
-  substitution is no longer its only importer. Stock: same files per stage, start set +20 B min /
-  +12 gzip (the loader), until built +54 / +36 (install +41), child +34 / +18; `dist` 0; no refusal
-  text.
+  ce5ab82e0: before ready −2.70 KB min / −1.21 gzip (20 → 19 files), until built −10.9 / −5.7
+  (44 → 37), child −20.9 / −7.3 (18 → 15); `?zlib=none` alike; `dist` equal to Node's. Not
+  02946fa3d's −28.6: main since brought semver (~18 KB) into the set's worker graph through
+  npm-client, so twin substitution is no longer its only importer. Stock: same files per stage,
+  start set +20 B min (the loader), until built +46 (snapshot and install), child +26; `dist` 0; no
+  refusal text.
   Ruled out: absence in the core or REFUSALS (stock start bytes / one more set start file);
   detection inside `no-coi-twin-rules.ts` (the set emits unfetched substitution and semver chunks);
   an optional field (bare errors).
