@@ -6,7 +6,8 @@ import type { ParityCase } from '../../src/types.ts';
  * after a timer `'beforeExit'` armed that is due when the loop goes on (`exit-due`: libuv runs due
  * timers before its first poll reads the signal), before one that is not (`exit-timer`).
  * `exit-due-turn`: after that timer's turn (its tick) or its skip, not after one it armed (not due
- * then). `exit-due-gone`: after it is cleared before it ran.
+ * then). `exit-due-gone`: not after one cleared or refreshed before it ran; only rifty runs the
+ * immediate that does so first (#1624), Node runs those timers before it.
  */
 const c: ParityCase = {
   kind: 'child-worker',
@@ -47,9 +48,14 @@ const c: ParityCase = {
         });
         if (how === 'exit-due-gone') process.once('beforeExit', () => {
           console.log('beforeExit');
-          const timer = setTimeout(() => {}, 1);
-          setImmediate(() => clearTimeout(timer)); // In Node a no-op, the timer ran; rifty runs it first.
-          until(10);
+          const cleared = setTimeout(() => {}, 1);
+          const refreshed = setTimeout(() => {}, 100);
+          setImmediate(() => {
+            clearTimeout(cleared);
+            refreshed.refresh();
+            setTimeout(() => console.log('later'), 50);
+          });
+          until(110);
         });
       `,
     },
