@@ -63,12 +63,12 @@ test('npm of the image asks the registry of .npmrc: view, outdated, audit', asyn
   await playImageNpm(page, await withImage(page));
 });
 
-test('ps of a running npm of the image has no key of its command line', async ({ page }) => {
+test('pgrep of a running npm of the image has no key of its command line', async ({ page }) => {
   let release = () => {};
   const asked = new Promise<void>((resolve) => {
     release = resolve;
   });
-  // Both run until `ps` is read.
+  // Both run until `pgrep` is read.
   await page.context().route('https://npm.acme.test/**', async (route) => {
     await asked;
     await route.abort();
@@ -81,7 +81,7 @@ test('ps of a running npm of the image has no key of its command line', async ({
     for (const by of ['=', ' ']) await execLineKeys(page, `${view(by)} &`, []);
     let listed = '';
     await expect(async () => {
-      listed = (await lines(['ps']))[0]!.out;
+      listed = (await lines(['pgrep -af plain']))[0]!.out;
       expect(listed.match(/ npm view plain version /g), listed).toHaveLength(2);
     }).toPass({ timeout: 20_000 });
     expect(listed).not.toContain(TOKEN);

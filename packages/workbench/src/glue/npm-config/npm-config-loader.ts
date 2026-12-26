@@ -51,7 +51,7 @@ export async function loadNpmConfig(vfs: Vfs, source: NpmConfigSource): Promise<
     buffer: { Buffer },
     fs: { readFileSync },
     'fs/promises': { readFile },
-    os: { homedir: () => RIFTY_ACCOUNT.homedir },
+    os: { homedir: () => env.HOME ?? RIFTY_ACCOUNT.homedir },
     url: { URL, parse: parseUrl },
     [`${NPM_ROOT}/package.json`]: { version: NPM_VERSION },
   };

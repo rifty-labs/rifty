@@ -107,7 +107,7 @@ export async function playPrivateRegistry(
   };
   const files: Record<string, string> = {
     'user.npmrc': npmrc('open'),
-    'home/npm.cjs': `require('child_process').execSync('npm install', { stdio: 'inherit' });\n`,
+    'home/npm.cjs': `require('child_process').spawn('npm', ['install'], { stdio: 'inherit' }).on('exit', (code) => process.exit(code));\n`,
   };
   for (const [name, text] of Object.entries(projects)) {
     files[`${name}/package.json`] = manifest;

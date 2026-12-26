@@ -136,10 +136,10 @@ export function projectRegistry(
       const at = replaced(url);
       const from = registryOf(options.packageName ?? '').url;
       const key = authorizationOf({ url: at, basic }, options.packageName);
-      const viaProxy = proxied(at);
-      // The connected registry may name another host: its client knows the way there.
-      const isDirect = viaProxy === undefined && (key || !isConnected(from));
-      const client = isDirect ? direct(at.href, key) : connected;
+      // An address the connected registry itself names: its client knows the way there.
+      const isItsOwn = !key && isConnected(from) && at.href === url.href;
+      const viaProxy = isItsOwn ? at.href : proxied(at);
+      const client = viaProxy === undefined ? direct(at.href, key) : connected;
       return await client.getTarball(viaProxy ?? at.href, options).catch((error) => {
         throw explained(error, new URL('/', at), key, viaProxy);
       });

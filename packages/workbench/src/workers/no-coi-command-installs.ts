@@ -1,8 +1,9 @@
 /** `npm install`, `ci` and `uninstall` of one no-COI project command, typed or started by a program. */
 import type { NpmContext } from '../glue/npm-config.ts';
 import type { PackageScriptStarter } from '../glue/npm-install-scripts.ts';
-import type { NpmInstallCommand } from '../glue/npm-scripts.ts';
+import { type NpmInstallCommand, createNpmScriptShellCommand } from '../glue/npm-scripts.ts';
 import type { ParsedNpmInstallRequest } from '../glue/npm-shell-command.ts';
+import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { type NoCoiInstallTurns, createNoCoiInstallTurns } from './no-coi-install-turns.ts';
 import { createNpmInstalls } from './npm-install-route.ts';
 
@@ -77,12 +78,19 @@ export function createNoCoiCommandInstalls(
     }
   };
   /** Those a program started (npm-install-route.ts). */
-  const programs = createNpmInstalls(({ args, cwd, env }, write, signal) => {
-    const [command, ...specs] = args as [NpmInstallCommand, ...string[]];
+  const programs = createNpmInstalls(async ({ args, cwd, env }, write, signal) => {
+    const npm = createNpmScriptShellCommand(
+      { vfs: new SyncMirrorVfs(), relayed: true },
+      (specs, context, command) => install(specs, context, command, runScriptChild),
+    );
     const stdout = { write: (text: string) => write(1, text) };
     const stderr = { write: (text: string) => write(2, text) };
-    const context = { cwd, env: { ...env }, stdout, stderr, signal };
-    return install(specs, context, command, runScriptChild);
+    // The program's npm has found the directory: only `--prefix` keeps it from another search.
+    const exit = await npm(['--prefix', cwd, ...args], {
+      ...{ cwd, env: { ...env }, stdout, stderr },
+      signal,
+    });
+    return typeof exit === 'number' ? exit : (exit.code ?? 1);
   });
   return { install, programs };
 }

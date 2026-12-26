@@ -31,7 +31,7 @@ proxy of the embedder has no such limit, and is someone else's server.
   gzip, loaded by a command that is npm; the start does not grow.
 - The settings are read where they lie, on each command; a key is in no lock, log, error or environment
   that npm keeps it out of.
-- The stored terminal history and `ps` have `***` for a key given in a command (`--//host/:_authToken`,
+- The stored terminal history and process list (`pgrep -a`) have `***` for a key given in a command (`--//host/:_authToken`,
   `user:pass@`). bash writes the line to its history file as typed. Here that file is the site's
   storage: any script of the origin reads it, and the user does not see it is there. The cost: after a
   reload the key is typed again.
