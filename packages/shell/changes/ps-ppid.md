@@ -1,0 +1,1 @@
+- `CommandContext.replaces` is `'process'` or `'place'` (`exec` in a `sh -c` line): the program takes the signals of the `sh` it stands for.

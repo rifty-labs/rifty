@@ -28,6 +28,8 @@ console.log(Object.assign(new Error('declined'), { stack: 'Error: declined', cod
 console.log('%s ordered %d items: %j', order.customer.name, order.lines.length, { ok: 1 }, Buffer.from('rifty'));
 const { Console } = console;
 new Console(process.stdout).log('own console %s', new console.Console(process.stdout) instanceof Console);
+class Logger extends Console { log(...args) { super.log('[shop]', ...args); } }
+new Logger(process.stdout).group('a logger of its own');
 `;
 
 /** Node v24.16.0's output, checked against the live one in `no-coi/no-coi-debug-inspect.spec.ts`. */
@@ -55,4 +57,5 @@ shop inline { ok: true, list: [ 1, 2, 3 ] }
 [Error: declined] { code: 'E_CARD', cause: { status: 402 } }
 Ada ordered 2 items: {"ok":1} <Buffer 72 69 66 74 79>
 own console true
+[shop] a logger of its own
 `;

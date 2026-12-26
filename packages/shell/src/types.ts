@@ -108,8 +108,8 @@ export interface CommandContext {
   readonly process?: CommandProcess;
   /** {@link RunOptions.hostRun} of the line this command is in; a background job keeps it. */
   readonly hostRun?: unknown;
-  /** `exec`: the program takes the shell's process, where a host can do that. */
-  readonly replaces?: boolean;
+  /** `exec`: the program takes the shell's `process`, where a host can do that, or its `place` alone. */
+  readonly replaces?: 'process' | 'place';
   /** Host policy boundary for authoritative VFS mutations. */
   readonly mutationGuard?: VfsMutationGuard;
   /** Namespace policy over one complete absolute-path plan. */

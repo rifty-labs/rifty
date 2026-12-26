@@ -1,0 +1,1 @@
+- `process.cpuUsage()` returns an approximate value instead of throwing: the time the program's thread runs its code, and the time its synchronous file calls wait as `system`. `@opentelemetry/auto-instrumentations-node/register` starts, prom-client's CPU metrics count. A program that never calls it pays one task at its start and one check a turn (ADR-0681).

@@ -1,4 +1,7 @@
 /// <reference lib="webworker" />
+// First: before the vfs loads.
+import { blobRead } from './blob-read-seam.ts';
+
 import { OpfsFsSync, OpfsVfs, initBackend, syncStore } from '@riftydev/vfs';
 
 declare const self: DedicatedWorkerGlobalScope;
@@ -58,9 +61,9 @@ async function run(mode: Mode) {
   instrument(FileSystemDirectoryHandle.prototype, 'getFileHandle', 'fileHandle');
   instrument(FileSystemFileHandle.prototype, 'getFile', 'getFile');
   if (mode === 'unreadable-bytes') {
-    const descriptor = Object.getOwnPropertyDescriptor(Blob.prototype, 'arrayBuffer');
+    const descriptor = Object.getOwnPropertyDescriptor(blobRead, 'arrayBuffer');
     if (!descriptor) throw new Error('missing native arrayBuffer boundary');
-    Object.defineProperty(Blob.prototype, 'arrayBuffer', {
+    Object.defineProperty(blobRead, 'arrayBuffer', {
       ...descriptor,
       value: function (this: Blob) {
         return denyReads
@@ -68,7 +71,7 @@ async function run(mode: Mode) {
           : Reflect.apply(descriptor.value, this, []);
       },
     });
-    restorers.push(() => Object.defineProperty(Blob.prototype, 'arrayBuffer', descriptor));
+    restorers.push(() => Object.defineProperty(blobRead, 'arrayBuffer', descriptor));
   }
   try {
     if (mode === 'preload') {

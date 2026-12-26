@@ -1,3 +1,4 @@
+import { cpuWaits } from '@riftydev/io/internal/primitives';
 import type { KernelSyncApi } from '@riftydev/kernel';
 import { assertGuestAlive, atGuestDeath } from '@riftydev/kernel/internal';
 import { setSqliteFileHost } from '@riftydev/net/sqlite/engine';
@@ -35,7 +36,7 @@ export function installSqliteFiles(
   const pause = new Int32Array(new SharedArrayBuffer(4));
   setSqliteFileHost({
     sleep(us) {
-      Atomics.wait(pause, 0, 0, us / 1000);
+      cpuWaits(false, () => Atomics.wait(pause, 0, 0, us / 1000));
     },
     fs,
     canonical: (path) =>

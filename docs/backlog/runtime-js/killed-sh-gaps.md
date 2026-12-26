@@ -1,0 +1,29 @@
+---
+area: runtime-js
+status: draft
+title: What a killed `sh` leaves behind differs from Node's in a few cases
+created: 2026-12-26
+why: "a signal ends `sh` alone since PR #1492; where rifty's `sh` is not dash's process, or does not know who holds its pipes, the parent sees another end"
+user_story: "As a program that runs `spawn('node server.js > server.log 2>&1', {shell: true})`, I want `'close'` right after `kill()`, but today it waits for the server."
+sources: [docs/public/compat/process.md, docs/adr/kernel/0634-a-pid-names-a-live-process-of-the-project-and-is-not-used-again-in-a-stored-one.md]
+code: [packages/runtime-js/src/builtins/child_process-child.ts, packages/runtime-js/src/ipc/exec-sync-handler.ts, packages/shell/src/fds.ts]
+---
+
+## Context
+
+Found by the review of PR #1492 (2026-12-26) against Node 24.16.0 and dash 0.5.12.
+
+| case | Node | rifty |
+|---|---|---|
+| `node out.cjs > log 2>&1; echo after`, `sh` killed | `'close'` 2 ms after the kill | with the program's end (2.2 s), COI and no-COI. `main` before the PR: 6 ms, the program cut with `sh` |
+| `spawn('sh', ['script.sh'])` killed, COI | the program under it goes on | ends with it: the `sh` is a Worker (`child_process-worker-route.ts`), no `childrenOutlive` |
+| `spawnSync(line, {shell: true, stdio: 'ignore', timeout: 1700})`, the program kills its `sh` | returns at once, no error | returns at the timeout with `ETIMEDOUT` |
+| `child.kill('SIGINT')` on `node plain.js; echo after` | dash waits for its program, no `'exit'` yet | `'exit'` SIGINT at once |
+| the program probes its dead `sh` with `process.kill(pid, 0)`, COI | `ESRCH` | `true`: the root ledger keeps the record for the tree's end |
+| `spawn('timeout', ['10', 'node', 'x.js'])` ended by `SIGKILL` (GNU 9.7) | the program goes on | it ends too, as on `main` |
+| the program writes to a pipe `exec` closed at its `timeout` | `EPIPE` | the bytes are dropped |
+
+## Next
+
+First row: `Fd.own` (shell `fds.ts`) knows which outputs of `sh` a program holds; `ChildProcess` counts every pipe
+as held (`orphans`). `streams.expose` is the parent's view and does not answer it.

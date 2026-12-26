@@ -1,0 +1,1 @@
+- SQLite's wait for a lock is no work in `process.cpuUsage()` (ADR-0681).

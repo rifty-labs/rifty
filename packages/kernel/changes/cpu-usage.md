@@ -1,0 +1,1 @@
+- The time a synchronous file call waits is `system` in `process.cpuUsage()`; any other call's wait is in neither field (ADR-0681).

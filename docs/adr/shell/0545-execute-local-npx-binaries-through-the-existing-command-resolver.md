@@ -29,3 +29,8 @@ Chromium Acorn CLI carriers distinguish lookup from a missing/broken bin.
 preflight, cwd walk-up, quoted filename/flags and unchanged registry request
 count. `npx-refusals.test.ts`: real empty VFS, including a registered shell
 builtin which must not impersonate an installed package.
+
+Note 2026-12-25: a name that is no local bin but a package installed in the project (nearest
+`package.json` or `node_modules` above the cwd, as npm's prefix) runs the bin npm 11's
+`getBinFromManifest` picks, through the same resolver: `npx @tailwindcss/cli`. Oracle: live
+`npx`, `npx-installed-package.test.ts`.

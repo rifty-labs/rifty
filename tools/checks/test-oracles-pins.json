@@ -62,7 +62,6 @@
       "Worker terminal drain fault matrix › uses one child seal even when closing one raw output port fails ⟫ await closesWithin(observed.closed) ⟨50 ms⟩"
     ],
     "packages/net/src/cross-realm/preview-port.test.ts": [
-      "cross-realm preview port — ADR-0048 streaming › idle timer re-arms per chunk — a slow live stream does NOT time out ⟫ await delay(60) ⟨60 ms⟩",
       "cross-realm preview port — ADR-0086 dispatchStruct fast-path › dispatchStruct ignores unscoped stale responders for scoped requests ⟫ await new Promise((resolve) => setTimeout(resolve, 20)) ⟨20 ms⟩",
       "cross-realm preview port — SSE ceiling (ADR-0048) › fails loud for an unending non-SSE body even while chunks keep arriving ⟫ await Promise.race([Promise.resolve(handler(new Request('http://preview.local/feed'))).then((r) => ({ kind: 'response' as const, r})), delay(500).then(() => ({ kind: 'pending' as const }))]) ⟨500 ms⟩",
       "cross-realm preview port — SSE ceiling (ADR-0048) › refuses to drain an unending text/event-stream body → fast 502 naming the ceiling (no silent hang) ⟫ await Promise.race([Promise.resolve(handler(new Request('http://preview.local/events'))).then((r) => ({ kind: 'response' as const, r})), delay(300).then(() => ({ kind: 'pending' as const }))]) ⟨300 ms⟩"
