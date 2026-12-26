@@ -63,6 +63,12 @@ describe("the realm default's text of what a program hands it", () => {
     );
   });
 
+  it('frames a frame adds are not read, a symbol is no text, as `join` has it (Node)', () => {
+    const trace: unknown[] = [{ toString: () => `one${trace.push('two') > 2 ? '!' : ''}` }];
+    expect(formatStackTrace(new Error('s'), trace)).toBe('Error: s\n    at one');
+    expect(() => formatStackTrace(new Error('s'), [Symbol('guest')])).toThrow(TypeError);
+  });
+
   it("a message that holds the loader's own mark stays: nothing was rewritten", () => {
     setModuleFrames('/p/plain.js', '/p/plain.js', "module.exports = 'x';", 80, []);
     const error = new Error('ªc.r;abc');

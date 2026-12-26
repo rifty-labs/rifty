@@ -237,7 +237,8 @@ export function traceText(
   modules: ModuleFiles,
 ): string {
   let text = '';
-  for (let index = 0; index < trace.length; index++) {
+  const { length } = trace;
+  for (let index = 0; index < length; index++) {
     const site = trace[index];
     const url = nativeURL(site);
     const file =
@@ -247,7 +248,7 @@ export function traceText(
     let line: string;
     // As `join` writes a trace a program made up.
     if (site === undefined || site === null) line = '';
-    else if (file === undefined) line = StringCtor(projectCallSite(site, shifted, modules));
+    else if (file === undefined) line = `${projectCallSite(site, shifted, modules)}`;
     else if (isExportRead(site as CallSiteLike, file)) continue;
     else {
       const columnOf = apply(MapPrototypeGet, shifted, [url]) as SourceColumn | undefined;

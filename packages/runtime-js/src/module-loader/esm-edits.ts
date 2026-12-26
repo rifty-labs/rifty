@@ -147,6 +147,8 @@ const exec = primordials.RegExpPrototypeExec as (
  */
 class Output {
   body = '';
+  /** `body` ends in a CR. Kept, not read off it: an index would flatten the growing string. */
+  private afterCR = false;
   readonly columnShifts = list<number>();
   private cursor = 0;
   /** The current line, 1-based, the same in the body and in the source, and where each starts it. */
@@ -168,12 +170,13 @@ class Output {
     this.separate(this.text[this.cursor]);
     const base = this.body.length - this.cursor;
     this.body += this.text.slice(this.cursor, to);
+    this.afterCR = this.text[to - 1] === '\r';
     this.advance(to, (end) => base + end.index + end[0].length);
   }
 
   /** A CR and an LF the source had apart stay two line ends. */
   private separate(next: string | undefined): void {
-    if (next === '\n' && this.body[this.body.length - 1] === '\r') this.body += ' ';
+    if (next === '\n' && this.afterCR) this.body += ' ';
   }
 
   /** Text of the transform's own. */
@@ -181,6 +184,7 @@ class Output {
     if (lineEndFrom(text, 0) !== null)
       throw new Error(`internal: ESM edit ${JSON.stringify(text)} moves lines`);
     this.body += text;
+    if (text !== '') this.afterCR = false;
   }
 
   /** `text`, whose last character is at the source's `start` when that is on this line. */
@@ -205,6 +209,7 @@ class Output {
     this.advance(to, (end) => {
       this.separate(end[0]);
       this.body += end[0];
+      this.afterCR = end[0] === '\r';
       return this.body.length;
     });
   }
