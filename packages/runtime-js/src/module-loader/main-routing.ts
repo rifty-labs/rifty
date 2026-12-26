@@ -1,12 +1,15 @@
 /** Which of Node's two loaders takes the process's main module (`internal/modules/run_main`), and how. */
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
-import type { CjsLoaderDeps } from './cjs.ts';
 import type { HookedLoading } from './hooked-loading.ts';
 import { filenameToUrl, mainImporter } from './module-url.ts';
 import type { CjsModule } from './registry.ts';
-import { type ResolvedModule, isTypeScriptFile, safeEndsWith } from './resolved-module-read.ts';
+import {
+  type ResolvedModule,
+  isTextFile,
+  isTypeScriptFile,
+  safeEndsWith,
+} from './resolved-module-read.ts';
 import type { Resolver } from './resolver.ts';
-import { mainTypeScript } from './typescript-routes.ts';
 import type { TypeScriptSources } from './typescript-source.ts';
 
 /** After `--import`, Node hands its ES module loader every main: a module as any other to it. */
@@ -47,23 +50,20 @@ export function mainByUrl(
   hooked: HookedLoading | false,
 ): ResolvedModule {
   if (hooked) return hooked.import(filenameToUrl(main.id), undefined);
-  if (!importsEveryMain()) return main;
+  if (!importsEveryMain()) return importedMain(main);
   const at = { fromFile: mainImporter(), esm: true, exact: true };
-  return resolver.resolve(filenameToUrl(main.id), at);
+  return importedMain(resolver.resolve(filenameToUrl(main.id), at));
 }
 
-/** A main whose hook gave ES module text, as Node's `import` then reads the file: no format for `.tsx`, `.jsx`. */
+/** A main as Node's `import` reads the file: no format for `.tsx`, `.jsx`, a text file. */
 export function importedMain(main: ResolvedModule): ResolvedModule {
-  const unknown = safeEndsWith(main.id, '.tsx') || safeEndsWith(main.id, '.jsx');
+  const unknown =
+    safeEndsWith(main.id, '.tsx') || safeEndsWith(main.id, '.jsx') || isTextFile(main.id);
   return unknown ? { ...main, kind: 'unknown' } : main;
 }
 
-export const readMain = (
-  main: ResolvedModule,
-  sources: TypeScriptSources,
-  deps: CjsLoaderDeps,
-): ResolvedModule =>
-  importsEveryMain() ? sources.read(main, 'import') : mainTypeScript(main, sources, deps);
+export const readMain = (main: ResolvedModule, sources: TypeScriptSources): ResolvedModule =>
+  sources.read(main, importsEveryMain() || main.kind === 'esm' ? 'import' : 'require');
 
 /** The CommonJS record being made is the main's. `imported`: by the ES module loader, after `--import`. */
 export interface MainClaim {
