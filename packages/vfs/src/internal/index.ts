@@ -71,11 +71,10 @@ export {
   normalizePath,
 } from '../path.ts';
 export {
-  assertProgramRealm,
   assertReadWindow,
-  markHostlessRealm,
   NotImplementedError,
   VfsError,
+  withFramelessVfsErrors,
 } from '../errors.ts';
 export { isNodeInterpreter, parseInterpreterLine, splitEnvArguments } from '../interpreter-line.ts';
 export { guardVfsMutations } from '../mutation-intent.ts';

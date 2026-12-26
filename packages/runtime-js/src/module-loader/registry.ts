@@ -1,4 +1,3 @@
-import { assertProgramRealm } from '@riftydev/vfs/internal';
 import { deleteInstances } from './resolved-module-read.ts';
 import type { ModuleKind } from './resolver.ts';
 
@@ -62,11 +61,6 @@ export function createModuleRecord(id: string, kind: ModuleKind): ModuleRecord {
 
 export class ModuleRegistry {
   private readonly records: Map<string, ModuleRecord> = new Map();
-
-  /** Every loader makes one: none in a hostless realm, whose `VfsError`s carry no frames. */
-  constructor() {
-    assertProgramRealm();
-  }
 
   has(id: string): boolean {
     return this.records.has(id);

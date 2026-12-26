@@ -1,37 +1,26 @@
 import type { VfsErrorCode } from './types.ts';
 
-// io's realm record (`io/src/realm-record.ts`): one per realm, whichever bundle's copy of this module asks.
-const RECORD = Symbol.for('rifty.realm.v1');
-const HOSTLESS = 'vfs.hostless';
-type RealmRecord = Record<PropertyKey, unknown>;
 const ErrorCtor = Error as { stackTraceLimit?: unknown };
-const { defineProperty, getOwnPropertyDescriptor } = Reflect;
-const realmRecord = (): RealmRecord | undefined =>
-  (globalThis as { [RECORD]?: RealmRecord })[RECORD];
+/** Open {@link withFramelessVfsErrors} calls: one inside another counts twice. */
+let frameless = 0;
 
 /**
- * This realm runs no program and no host code: rifty alone reads its `VfsError`s, and only their
- * fields (a sync-RPC reply, a page frame's message) or nothing (a probe). They take no stack frames
- * from here on. For a realm's entry, before its first store call; a loader then refuses to start.
+ * `call`, its `VfsError`s made without stack frames while it runs synchronously. For a reply that
+ * carries an error's fields alone (a sync-RPC fs handler's): nothing reads their frames. What
+ * `call` starts and runs after it returns (a thenable's continuation) takes frames.
  */
-export function markHostlessRealm(): void {
-  let record = realmRecord();
-  if (record === undefined) {
-    record = Object.create(null) as RealmRecord;
-    defineProperty(globalThis, RECORD, { value: record });
+export function withFramelessVfsErrors<T>(call: () => T): T {
+  frameless++;
+  try {
+    return call();
+  } finally {
+    frameless--;
   }
-  record[HOSTLESS] = true;
-}
-
-/** Loud where {@link markHostlessRealm} ran: a program's errors there would carry no frames. */
-export function assertProgramRealm(): void {
-  if (realmRecord()?.[HOSTLESS] === true)
-    throw new Error('A program cannot start in a hostless realm (markHostlessRealm)');
 }
 
 /** Node's `isErrorStackTraceLimitWritable`: a frozen `Error` keeps its frames, never throws. */
 function framesSettable(): boolean {
-  const desc = getOwnPropertyDescriptor(ErrorCtor, 'stackTraceLimit');
+  const desc = Reflect.getOwnPropertyDescriptor(ErrorCtor, 'stackTraceLimit');
   return desc !== undefined && desc.writable === true;
 }
 
@@ -40,13 +29,17 @@ export class VfsError extends Error {
   readonly path: string;
 
   constructor(code: VfsErrorCode, path: string, message?: string, options?: { cause?: unknown }) {
-    // Node's `makeNodeErrorForHideStackFrame`: no frames, the limit back before any other code runs.
-    if (realmRecord()?.[HOSTLESS] === true && framesSettable()) {
+    const text = message ?? `${code}: ${path}`;
+    if (frameless > 0 && framesSettable()) {
+      // Node's `makeNodeErrorForHideStackFrame`: no frames, the limit back whatever `super` does.
       const limit = ErrorCtor.stackTraceLimit;
       ErrorCtor.stackTraceLimit = 0;
-      super(message ?? `${code}: ${path}`, options);
-      ErrorCtor.stackTraceLimit = limit;
-    } else super(message ?? `${code}: ${path}`, options);
+      try {
+        super(text, options);
+      } finally {
+        ErrorCtor.stackTraceLimit = limit;
+      }
+    } else super(text, options);
     this.name = 'VfsError';
     this.code = code;
     this.path = path;

@@ -4,6 +4,9 @@
  * probe's accessors on `Error.prototype` see that assignment and read the new error's stack.
  */
 const proto = Error.prototype as unknown as Record<string, unknown>;
+const original = (['name', 'code'] as const).map(
+  (key) => [key, Object.getOwnPropertyDescriptor(proto, key)] as const,
+);
 const seen = new WeakSet<object>();
 let counting = false;
 let framed = 0;
@@ -31,6 +34,14 @@ for (const key of ['name', 'code'] as const) {
       });
     },
   });
+}
+
+/** `Error.prototype` as it was before this module: for the realm's later files. */
+export function restoreErrorPrototype(): void {
+  for (const [key, descriptor] of original) {
+    if (descriptor === undefined) Reflect.deleteProperty(proto, key);
+    else Object.defineProperty(proto, key, descriptor);
+  }
 }
 
 export interface Frames {

@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, statSync } from '@riftydev/runtime-js/builtins/f
 import { installRemoteSyncFs } from '@riftydev/runtime-js/internal';
 import { framesOf } from './error-frames-probe.ts';
 
-const data = workerData as { sab: SharedArrayBuffer; capacity: number };
+const data = workerData as { sab: SharedArrayBuffer; capacity: number; beside: string };
 const scope = globalThis as unknown as Record<string, unknown>;
 scope.WorkerGlobalScope = function WorkerGlobalScope() {};
 scope.postMessage = () => {};
@@ -24,6 +24,8 @@ const MISSES: Record<string, () => unknown> = {
   'statSync throwIfNoEntry: false': () => statSync('/w/nope/deeper', { throwIfNoEntry: false }),
   'mkdirSync -p of a present directory': () => mkdirSync('/w/dir/sub', { recursive: true }),
   'statSync of a missing file': () => statSync('/w/nope'),
+  'mkdirSync of a present directory': () => mkdirSync('/w/dir'),
+  'a method beside fs': () => client.call(data.beside, null),
 };
 
 parentPort?.on('message', (name: string) => {

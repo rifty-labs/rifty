@@ -5,7 +5,8 @@ import type { ParityCase } from '../../src/types.ts';
  * a stream's `'error'`, `require` of a missing file, `process.chdir` to a missing directory, a
  * closed `FileHandle`): class and brand (`Error.isError`, `util.types.isNativeError`, the
  * prototype), own keys in order, fields, message, the stack's first line and whether the program's
- * own frame is in it. And the misses a program never sees thrown: `existsSync`, `throwIfNoEntry`.
+ * own frame is in it (an awaited one: `opendir`, a closed `FileHandle`). And the misses a program
+ * never sees thrown: `existsSync`, `throwIfNoEntry`.
  * Stack frames themselves are rifty's (`no-signal-stacks.test.ts` pins them per host). `require`
  * prints brand, code and stack only: its prototype and own names are rifty's (backlog
  * `runtime-js/module-not-found-error-shape`); a closed `fs.Dir` is left out (`runtime-js/fs-dir-closed-error-shape`).
@@ -24,9 +25,10 @@ const c: ParityCase = {
       console.log(label, Error.isError(e), util.types.isNativeError(e), e instanceof Error,
         Object.getPrototypeOf(e) === Error.prototype, Object.getOwnPropertyNames(e).join(),
         e.code, e.errno, e.syscall, cwd(e.path), cwd(e.dest));
-      console.log('  ', cwd(head[0]), '| own frame:', head.some((l) => /\\bguestFrame\\b/.test(l)));
+      console.log('  ', cwd(head[0]), '| own frame:', head.some((l) => /\\bguestFrame(Async)?\\b/.test(l)));
     };
     function guestFrame(f) { try { f(); } catch (e) { return e; } }
+    async function guestFrameAsync(f) { try { await f(); } catch (e) { return e; } }
     show('statSync', guestFrame(() => fs.statSync('nope')));
     show('lstatSync', guestFrame(() => fs.lstatSync('nope/deeper')));
     show('readFileSync', guestFrame(() => fs.readFileSync('nope')));
@@ -51,16 +53,17 @@ const c: ParityCase = {
       await step('cb mkdir', (done) => fs.mkdir('nope/a', done));
       await step('cb access', (done) => fs.access('nope', done));
       await step('cb exists', (done) => fs.exists('nope', (b) => { console.log('cb exists', b); done(null); }));
+      // Their program's async frame is not in rifty's stack (backlog runtime-js/fs-promises-error-async-frame).
       await step('promises.stat', (done) => fs.promises.stat('nope').then(() => done(null), done));
       await step('promises.open', (done) => fs.promises.open('nope').then(() => done(null), done));
       await step('promises.readdir', (done) => fs.promises.readdir('nope').then(() => done(null), done));
-      await step('promises.opendir', (done) => fs.promises.opendir('nope').then(() => done(null), done));
       try { await fs.promises.readFile('nope'); } catch (e) { show('await readFile', e); }
+      show('promises.opendir', await guestFrameAsync(() => fs.promises.opendir('nope')));
       await step('readStream', (done) => fs.createReadStream('nope').on('error', done));
       await step('writeStream', (done) => fs.createWriteStream('nope/a').on('error', done));
       const fh = await fs.promises.open('f.txt');
       await fh.close();
-      await step('FileHandle closed', (done) => fh.stat().then(() => done(null), done));
+      show('FileHandle closed', await guestFrameAsync(() => fh.stat()));
     })();
   `,
 };
