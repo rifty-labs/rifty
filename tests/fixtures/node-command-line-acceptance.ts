@@ -15,12 +15,23 @@ console.log(PORT, NAME, LOG, globalThis.instrumented, process.execArgv.join(' ')
   'prod.js': "module.exports = 'prod';\n",
   'broken.js': "const http = require('http');\nconst port = ;\n",
   'open.js': 'function serve() {\n  if (process.env.PORT) {\n}\n',
+  'tracing.mjs': `import { hostname } from 'node:os';
+await new Promise((resolve) => setTimeout(resolve, 5));
+globalThis.instrumented = typeof hostname();
+`,
   'old.js': "require('util').deprecate(() => console.log('ran'), 'old call', 'DEP0998')();\n",
   'warn.js': `process.emitWarning('old call', 'DeprecationWarning', 'DEP0999');
 console.log(process.noDeprecation, process.listenerCount('warning'));
 `,
   'mapped.js': `require('child_process').fork('./app.js', ['forked'], { execArgv: [] })
   .on('exit', (code) => console.log('fork', code));
+`,
+  // Source maps on: by the program, by a Worker's option, in a Worker of that one.
+  'threads.js': `const { Worker, isMainThread, workerData } = require('worker_threads');
+process.setSourceMapsEnabled(true);
+console.log(String(isMainThread), String(process.sourceMapsEnabled));
+const next = { workerData: 'inner', execArgv: ['--enable-source-maps'] };
+if (workerData !== 'inner') new Worker(__filename, isMainThread ? { ...next, workerData: 'outer' } : next);
 `,
   // What `v8flags` (gulp, babel-node) reads.
   'v8flags.js': `const node = Array.from(process.allowedNodeEnvironmentFlags);
@@ -40,6 +51,12 @@ fork('./app.js', ['forked'], { execArgv: ['--env-file=.env'] }).on('exit', (code
   });
 });
 `,
+  // A preload that is not there; the frames under the error are not compared.
+  'untraced.js': `let err = '';
+const child = require('child_process').spawn('node', ['--import', './tracing.js', 'app.js']);
+child.stderr.on('data', (data) => { err += data; });
+child.on('close', (code) => console.log(code, err.replaceAll(__dirname, '').match(/^\\w*Error.*$/m)[0]));
+`,
 };
 
 const SOURCE_MAPS = 'rifty: --enable-source-maps: stack traces are not mapped yet';
@@ -55,6 +72,11 @@ export const UNDELIVERED_LINES: ReadonlyMap<string, readonly string[]> = new Map
     ['rifty: --experimental-vm-modules: vm.SourceTextModule is not implemented'],
   ],
   ['node --expose-gc app.js', ['rifty: --expose-gc: gc is not defined']],
+  // A process's own setting is not the next one's: on no-COI both run in one realm.
+  [
+    'node -e "process.setSourceMapsEnabled(false)" && node --enable-source-maps -p process.sourceMapsEnabled',
+    [SOURCE_MAPS],
+  ],
   // The parent and its child.
   ['NODE_OPTIONS=--enable-source-maps node mapped.js', [SOURCE_MAPS, SOURCE_MAPS]],
 ]);
@@ -81,6 +103,10 @@ export const COMMAND_LINES: readonly string[] = [
   'NODE_OPTIONS=--bogus node app.js',
   'node -r ./instrument.js --max-old-space-size=4096 --no-warnings app.js',
   'node -C development db.js',
+  'node --import ./tracing.mjs --env-file=.env app.js',
+  'NODE_OPTIONS="--import ./tracing.mjs" node app.js',
+  'node --import=./tracing.mjs -p instrumented',
+  'node untraced.js',
   'node db.js',
   'node --check app.js && echo compiles',
   'node --check broken.js',

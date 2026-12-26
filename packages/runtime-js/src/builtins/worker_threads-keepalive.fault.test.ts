@@ -15,11 +15,12 @@ import {
   setKernelWorkerUrl,
 } from '@riftydev/kernel';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { activeRefs, installUnhandledErrorTrap } from '../internal/event-loop-keepalive.ts';
+import { activeRefs } from '../internal/event-loop-keepalive.ts';
 import {
   closeKernelWorkerPeer,
   installKernelWorkerBoundary,
 } from '../internal/kernel-worker-boundary.test-helper.ts';
+import { installUnhandledErrorTrap } from '../internal/realm-error-traps.ts';
 import type { EventEmitter } from './events.ts';
 import { resetSyncMirror } from './fs-sync-mirror.ts';
 import * as nodeEntryUrl from './node-entry-url.ts';

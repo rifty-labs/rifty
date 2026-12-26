@@ -25,9 +25,9 @@ import {
   awaitDrain,
   drainProgramEntry,
   exitNodeProcessAfterJobs,
-  installEventLoopKeepalive,
 } from '../internal/event-loop-keepalive.ts';
 import { installGuestRealm } from '../internal/guest-realm.ts';
+import { installEventLoopKeepalive } from '../internal/realm-error-traps.ts';
 import type { TwinSubstitution } from '../module-loader/twin-substitution.ts';
 import { nodeEvalEntryOptions } from '../node-cli-invocation.ts';
 import { installConsole } from '../repl/console.ts';

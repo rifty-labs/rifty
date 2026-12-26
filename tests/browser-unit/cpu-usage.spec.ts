@@ -94,11 +94,21 @@ test('one reading of process.cpuUsage() has the main script, never the time it w
     for (const [name, text] of Object.entries(READINGS))
       await writeOwnerFile(page, `/scratch/${name}`, text);
     await writeOwnerFile(page, '/scratch/spin.cjs', SPIN);
+    await writeOwnerFile(
+      page,
+      '/scratch/wait.mjs',
+      'await new Promise((done) => setTimeout(done, 1000));',
+    );
     const seen: Record<string, string> = {};
     for (const line of [
       ...Object.keys(READINGS).map((name) =>
         name === 'behind-preload.cjs' ? `node -r ./spin.cjs ${name}` : `node ${name}`,
       ),
+      'node --import ./spin.cjs behind-preload.cjs',
+      'node --import ./wait.mjs --import ./spin.cjs behind-preload.cjs',
+      'node --import ./wait.mjs at-the-end.cjs',
+      `node --import ./wait.mjs -e "${SPIN} ${PRINT}"`,
+      `node --import ./wait.mjs --input-type=module -e "${SPIN} ${PRINT}"`,
       `node -e "${SPIN} ${PRINT}"`,
     ])
       seen[line] = (await execLine(page, line)).out.trim();
@@ -251,13 +261,15 @@ setTimeout(async () => {
 
     const env =
       'OTEL_LOG_LEVEL=info OTEL_NODE_RESOURCE_DETECTORS=none OTEL_TRACES_EXPORTER=none OTEL_METRICS_EXPORTER=none OTEL_LOGS_EXPORTER=none';
-    const started = await execLine(
-      page,
-      `${env} node -r @opentelemetry/auto-instrumentations-node/register -p "'the program ran'"`,
-    );
-    expect(started.exit, started.out).toBe(0);
-    expect(started.out).toContain('OpenTelemetry automatic instrumentation started successfully');
-    expect(started.out).toContain('the program ran');
+    for (const flag of ['-r', '--import']) {
+      const started = await execLine(
+        page,
+        `${env} node ${flag} @opentelemetry/auto-instrumentations-node/register -p "'the program ran'"`,
+      );
+      expect(started.exit, started.out).toBe(0);
+      expect(started.out).toContain('OpenTelemetry automatic instrumentation started successfully');
+      expect(started.out).toContain('the program ran');
+    }
   } finally {
     await closeOwner(page);
   }

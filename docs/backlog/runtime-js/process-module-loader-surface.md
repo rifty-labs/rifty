@@ -17,8 +17,8 @@ Self-contained process/module/loader methods absent. Each = pure-JS over existin
 |---|---|---|
 | Warning-file redirection | formatted warnings append to the configured file | process-warnings.ts |
 | `module.SourceMap` + `findSourceMap(p)` v13.7 | surface class (`.payload`/`.findEntry`/`.findOrigin`) over a decoder of its own (none since ADR-0680) | — |
-| `process.setSourceMapsEnabled`/`sourceMapsEnabled`/`getSourceMapsSupport()` v16.6/v23 | module bool the default stack hook reads | internal/error-stack-hook.ts |
-| `data:` URL ESM import v12.10 | parse mediatype, `;base64`→atob else %-decode+TextDecoder, route executeEsm; no network | resolver.ts:129 |
+| mapped stack traces under `process.setSourceMapsEnabled(true)`/`--enable-source-maps` (the switch exists, `[RIFTY_SOURCE_MAPS]` says that nothing is mapped); `module.getSourceMapsSupport()`/`setSourceMapsSupport()` v23 | the switch the default stack hook reads | builtins/process-source-maps.ts, internal/error-stack-hook.ts |
+| `data:` URL ESM import v12.10 | parse mediatype, `;base64`→atob else %-decode+TextDecoder, route executeEsm; no network; frees pnpm 11.29.1's `pnpm dlx`/`pnpx`, which give every bin `NODE_OPTIONS=--import=data:…` | resolver.ts:129 |
 
 2026-10-20 — ADR-0541 adds ordinary `emitWarning`: string/Error overloads,
 nextTick warning events and default stderr. Undici's lowercase `patch`
@@ -74,9 +74,21 @@ not kept as its own item): Node 24.16.0 applies inline maps only with
 frame becomes `(<dir>/orig/src.ts:10:5)`, `sourceRoot` honoured; flag off it
 stays the generated file, as rifty does. So the residual is enabled mode, owned
 here: when it lands, read the inline maps of plain JS and
-CommonJS, keep `sources`/`sourceRoot` and name the frame by its source. Today `--enable-source-maps` runs the program and says on
-stderr that traces are not mapped (ADR-0632);
-`process.setSourceMapsEnabled` is absent (`TypeError` on call).
+CommonJS, keep `sources`/`sourceRoot` and name the frame by its source. Today `--enable-source-maps` (ADR-0632) and `process.setSourceMapsEnabled(true)`
+run the program and say on stderr that traces are not mapped.
+
+2026-12-25 — closing criterion of mapped stacks, tsx 4.23.16 (it minifies a file to one line and turns
+maps on) with `node --import tsx app.ts`, `npx tsx app.ts` and mocha's `--import=tsx`. Node v24.16.0
+against rifty now:
+
+| program | Node | rifty |
+|---|---|---|
+| `app.ts` calls `greet(user)`, which throws | `at greet (lib/greet.ts:7:15)`, `at <anonymous> (app.ts:13:1)` | `greet.ts:6:148`, `app.ts:6:144` |
+| a failing `assert.equal` in `a.test.ts` | `at Context.<anonymous> (a.test.ts:10:12)` | `a.test.ts:2:882` |
+
+Node also prints the source line above the error (`lib/greet.ts:7`, the text, a caret); a program's own
+`Error.prepareStackTrace` and `source-map-support` keep working beside it; without the switch stacks do
+not change. The warning goes when this holds.
 
 EXCLUDE `import.meta.resolve` — owned by `runtime-js/import-meta-resolve-node-results` (Node's absent-file URL, non-`file:` parent errors) and ADR-0449 (parent argument). `file://` import is shipped and covered in `tests/conformance/modules/resolver.test.ts`.
 
