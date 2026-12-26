@@ -21,7 +21,6 @@ import {
 } from './opfs-errors.ts';
 import { basename, dirname, normalizeAbsolute, segments } from './path.ts';
 import type { Vfs, VfsDirent, VfsStat } from './types.ts';
-import { HostReadableStream } from './vfs-nodes.ts';
 
 declare const navigator: { storage?: { getDirectory(): Promise<FileSystemDirectoryHandle> } };
 
@@ -387,7 +386,7 @@ export function chunkedFileStream(
   const end = Math.min(opts?.end ?? file.size, file.size);
   const chunkSize = opts?.chunkSize ?? 64 * 1024;
   let offset = start;
-  return new HostReadableStream<Uint8Array>({
+  return new ReadableStream<Uint8Array>({
     async pull(controller) {
       if (offset >= end) {
         controller.close();

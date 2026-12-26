@@ -142,13 +142,6 @@ function capturePrimordials() {
 
 export const VFS_P = capturePrimordials();
 
-/**
- * The host's `ReadableStream`, taken at load: a program's realm replaces the global with Node's
- * (ADR-0613) or its absence's stand-in (ADR-0621); `openReadable` is rifty's own I/O. The isolate
- * has none (ADR-0557 ceiling) and reads no VFS stream: its fs streams are `node-fs-streams.ts`.
- */
-export const HostReadableStream = globalThis.ReadableStream;
-
 /** True iff `value` is a genuine `Uint8Array` (checked by internal slot; no Proxy trap runs). */
 export function isRealUint8Array(value: unknown): value is Uint8Array {
   return value !== null && typeof value === 'object' && VFS_P.taTag(value) === 'Uint8Array';

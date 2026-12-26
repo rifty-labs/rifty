@@ -38,8 +38,7 @@ import { expect, test } from './fixtures/test.ts';
  * 2026-12-19: zlib is the host's choice): a project with `build.reportCompressedSize: false` builds
  * as Node's; under Vite's default config the build ends as Node's does when `zlib.gzip` throws there.
  * Web streams are left out of every run: rifty's own I/O reads the host's classes (ADR-0621
- * amendment 2026-12-26), the snapshot as gzip rifty decompresses and as the tar a Brotli one decodes to,
- * and each VFS's `openReadable` the owner realm reads to the end once built.
+ * amendment 2026-12-26), the snapshot as gzip rifty decompresses and as the tar a Brotli one decodes to.
  */
 const root = process.cwd().replaceAll('\\', '/');
 const CHILD_MODULE = 'tests/no-coi/fixtures/no-coi-frontend-build-child.ts';
@@ -292,49 +291,9 @@ async function buildSet(
           ?.startTime,
       };
     });
-    // Rifty's own I/O in the owner realm once built, beside the program's globals: each VFS's
-    // `openReadable` read to the end, in `chunkSize` chunks (rifty's own reader of the VFS API; a
-    // guest's `fs.createReadStream` is Node's over `fs.read`). The realm's own module instances
-    // (its async VFS is set).
-    const readable = await workers[0]?.evaluate(async (root) => {
-      const load = (path: string) => import(`/@fs${root}/${path}`);
-      const { asyncVfs, createMemoryFs } = await load('packages/vfs/src/internal/index.ts');
-      const { SyncMirrorVfs } = await load('packages/workbench/src/glue/sync-mirror-vfs.ts');
-      const { OpfsVfs } = await load('packages/vfs/src/opfs.ts');
-      const bytes = Uint8Array.from({ length: 200_000 }, (_, i) => i % 251);
-      type Readable = {
-        writeFile(path: string, bytes: Uint8Array): Promise<void>;
-        openReadable(path: string, opts: object): Promise<ReadableStream<Uint8Array>>;
-      };
-      const readToEnd = async (vfs: Readable, path: string) => {
-        try {
-          await vfs.writeFile(path, bytes);
-          const reader = (await vfs.openReadable(path, { chunkSize: 65_536 })).getReader();
-          let read = 0;
-          let same = true;
-          const chunks: number[] = [];
-          for (;;) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            same &&= value.every((byte, i) => byte === bytes[read + i]);
-            read += value.byteLength;
-            chunks.push(value.byteLength);
-          }
-          return `${read} ${same} ${chunks.join(',')}`;
-        } catch (error) {
-          return `${(error as Error).name} ${(error as Error).message}`;
-        }
-      };
-      return {
-        instance: asyncVfs() !== null,
-        memory: await readToEnd(createMemoryFs().vfs, '/readable.bin'),
-        syncMirror: await readToEnd(new SyncMirrorVfs(), '/app/readable.bin'),
-        opfs: await readToEnd(new OpfsVfs(), '/rifty-set-readable.bin'),
-      };
-    }, root);
-    return { result, ownerRealm, readable };
+    return { result, ownerRealm };
   };
-  const { result, ownerRealm, readable } = await run().finally(() =>
+  const { result, ownerRealm } = await run().finally(() =>
     sandbox.evaluate((sandbox) => sandbox.dispose()),
   );
   expect(result.coi).toBe(false);
@@ -343,12 +302,6 @@ async function buildSet(
   if (set.node.stderr) expect(stderrHead(result.stderr)).toEqual(set.node.stderr);
   expect(result.dist).toEqual(set.node.dist);
   expect(wire.filter((url) => /npm-registry|registry\.npmjs/.test(url))).toEqual([]);
-  expect(readable).toEqual({
-    instance: true,
-    memory: '200000 true 65536,65536,65536,3392',
-    syncMirror: '200000 true 65536,65536,65536,3392',
-    opfs: '200000 true 65536,65536,65536,3392',
-  });
 
   expect(ownerRealm?.name).toMatch(/^(?!rifty-no-coi-node-child\/v1$)/);
   const owner = (ownerRealm?.requested ?? []).map(repoPath);

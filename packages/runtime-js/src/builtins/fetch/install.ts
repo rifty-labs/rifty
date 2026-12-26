@@ -66,7 +66,7 @@ export function nodeFetch(target: FetchTarget, nativeFetch: typeof fetch): void 
   // Its bodies are Node's web streams: a realm with their stand-ins cannot have it.
   if (webStreams?.absent)
     throw new TypeError(
-      "Node's fetch needs Node's web streams: list webStreamsBuiltins ('web-streams') with nodeFetch ('fetch'), or fetchAbsent",
+      "Node's fetch needs Node's web streams: list webStreamsBuiltins (@riftydev/runtime-js/internal/builtins/web-streams) with nodeFetch, or fetchAbsent (@riftydev/io) for no fetch: capabilities 'web-streams', 'fetch'",
     );
   const { classes, bindings } = nodeFetchClasses();
   Object.assign(target, {

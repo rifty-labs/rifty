@@ -39,7 +39,7 @@ describe('web streams in a realm', () => {
     const target = { fetch: globalThis.fetch };
     expect(() => nodeFetch(target, globalThis.fetch)).toThrow(
       new TypeError(
-        "Node's fetch needs Node's web streams: list webStreamsBuiltins ('web-streams') with nodeFetch ('fetch'), or fetchAbsent",
+        "Node's fetch needs Node's web streams: list webStreamsBuiltins (@riftydev/runtime-js/internal/builtins/web-streams) with nodeFetch, or fetchAbsent (@riftydev/io) for no fetch: capabilities 'web-streams', 'fetch'",
       ),
     );
     expect(Object.keys(target)).toEqual(['fetch']);

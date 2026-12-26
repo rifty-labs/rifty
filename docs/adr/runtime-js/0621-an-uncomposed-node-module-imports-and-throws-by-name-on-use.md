@@ -93,15 +93,17 @@ Amended: 2026-12-20 — §2, §5, §6: a member that is a function in Node reads
 > reached, and neither can `MessageEvent.data` carrying one or `stream/consumers` over one. A stand-in in a
 > transfer list fails as any function does (DataCloneError, in Chromium's wording). Rifty's own I/O
 > reads the host's classes, captured before the realm's install: snapshot fetch and decompression
-> (`host-fetch.ts`), the unpacker, and each VFS's `openReadable` (`HostReadableStream`). Differences
+> (`host-fetch.ts`), the unpacker. A VFS's `openReadable` makes the realm's global, as before: no
+> product code calls it in a program realm (a guest's file streams are Node's over `fs.read`), and
+> without the capability it refuses naming it. Differences
 > that stay: `FileHandle.readableWebStream` remains the base's ceiling whether the group is composed
 > or not. A browser-only global whose class derives from the browser's stream classes is not
-> touched, stock or set: through it a guest reaches the browser's own (`Object.getPrototypeOf(
-> FileSystemWritableFileStream)` is the native `WritableStream`; `createWritable()` on an OPFS
-> handle makes one), which clone, transfer and consumers take as the host's; the spec attaches the
-> list. Rows: unit `absent-builtins-node.test.ts` (web streams
+> touched, stock or set: browser-derived globals reach the host's streams (the list: map item 7's
+> open question). Rows: unit `absent-builtins-node.test.ts` (web streams
 > absent: shared identity, members against live Node), runtime-js `groups/web-streams-absent.test.ts`,
-> `groups/web-streams-absent-host-io.test.ts` (host classes taken before the stand-ins);
+> `groups/web-streams-absent-host-io.test.ts` (host classes taken before the stand-ins; `openReadable`
+> refuses by name), `groups/web-streams-transfer.test.ts`, workbench
+> `glue/dep-snapshot-without-web-streams.test.ts` (a gzip snapshot past the stand-ins);
 > no-COI `no-coi-uncomposed-module.spec.ts` (every way in, owner and child, with zlib and without),
 > `no-coi-frontend-build-set.spec.ts`.
 
