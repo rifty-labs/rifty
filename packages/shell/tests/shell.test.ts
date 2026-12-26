@@ -117,10 +117,10 @@ describe('Shell — builtins', () => {
   it('a builtin the shell lacks refuses the whole line before anything runs', async () => {
     const sh = new Shell();
     for (const [line, name] of [
-      ['A=1 trap - EXIT', 'trap'],
+      ['A=1 umask 022', 'umask'],
       ['echo first; times && echo yes || echo no', 'times'],
       ['echo x > out.txt && f() { times; }', 'times'],
-      ['"trap" 3>f', 'trap'],
+      ['"umask" 3>f', 'umask'],
       ['for i in 1; do command -- type f; done', 'type'],
       ['npm run dev > dev.log 2>&1 & disown', 'disown'],
     ] as const) {
@@ -150,7 +150,7 @@ describe('Shell — builtins', () => {
     await expect(sh.run('C=type; $C ls || echo wrong')).rejects.toMatchObject({
       feature: 'shell.builtin',
     });
-    await expect(sh.run('echo $$')).rejects.toMatchObject({ feature: 'shell.special-parameter' });
+    await expect(sh.run('echo $-')).rejects.toMatchObject({ feature: 'shell.special-parameter' });
     expect((await sh.run("echo '$?' $ a$")).stdout).toBe('$? $ a$\n');
     // A word in argument or redirect-target position is no command name.
     expect((await sh.run('echo exit test')).stdout).toBe('exit test\n');

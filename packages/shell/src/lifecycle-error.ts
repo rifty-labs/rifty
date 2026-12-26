@@ -5,3 +5,11 @@
 export class ShellCommandLifecycleError extends Error {
   override readonly name = 'ShellCommandLifecycleError';
 }
+
+export function isShellCommandLifecycleFailure(error: unknown): boolean {
+  if (error instanceof ShellCommandLifecycleError) return true;
+  return (
+    error instanceof AggregateError &&
+    (error.errors as readonly unknown[]).some((entry) => isShellCommandLifecycleFailure(entry))
+  );
+}

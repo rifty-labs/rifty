@@ -11,6 +11,7 @@ import { writerOf } from './fds.ts';
 import { type Job, type Jobs, describe } from './jobs.ts';
 import type { ShellProcesses } from './processes.ts';
 import type { Call } from './runner.ts';
+import { Interrupted } from './shell-state.ts';
 
 const KILL_USAGE =
   'kill [-s sigspec | -n signum | -sigspec] pid | jobspec ... or kill -l [sigspec]';
@@ -82,6 +83,27 @@ export function sendSignal(
 
 export const kill: Builtin = (call, host) => (host.bash ? bashKill : dashKill)(call, host);
 
+/** `kill -INT $$` takes effect at the command boundary, before the next word is read. */
+function send(
+  host: BuiltinHost,
+  { owner }: Call['state'],
+  pid: number,
+  number: number,
+): string | undefined {
+  if (pid === owner.pid()) {
+    if (number === 0) return;
+    if (number === SIGNALS.SIGINT) {
+      if (owner.onInt === undefined) {
+        if (owner.listen) sendSignal(host.processes, pid, number);
+        throw new Interrupted();
+      }
+      owner.pendingInt = !!owner.onInt;
+      return;
+    }
+  }
+  return sendSignal(host.processes, pid, number);
+}
+
 const bashKill = ({ args, state, fds, report }: Call, host: BuiltinHost): number => {
   const usage = (): number => {
     writerOf(fds, 2).write(`kill: usage: ${KILL_USAGE}\n`);
@@ -134,7 +156,7 @@ const bashKill = ({ args, state, fds, report }: Call, host: BuiltinHost): number
       refused(`\`${word}': not a pid or valid job spec`);
       continue;
     }
-    const error = sendSignal(host.processes, pid, number);
+    const error = send(host, state, pid, number);
     if (error === undefined) sent = true;
     else refused(`(${pid}) - ${error}`);
   }
@@ -207,8 +229,7 @@ const dashKill = ({ args, state, fds, report }: Call, host: BuiltinHost): number
       if (typeof job === 'string') return refused(noJob(word));
       // Without job control its jobs lead no group, and a group is what dash signals here.
       error = 'No such process';
-    } else if (/^\s*[+-]?\d+$/u.test(word))
-      error = sendSignal(host.processes, Number(word), number ?? 15);
+    } else if (/^\s*[+-]?\d+$/u.test(word)) error = send(host, state, Number(word), number ?? 15);
     else return refused(`Illegal number: ${word.startsWith('-') ? word.slice(1) || word : word}`);
     if (error === undefined) continue;
     report(`kill: ${error}\n`);

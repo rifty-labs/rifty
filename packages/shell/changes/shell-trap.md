@@ -1,0 +1,1 @@
+- Cleanup scripts can use `trap` for INT and EXIT, inspect `$?` in the action and use `$$` for a per-shell filename. A terminal's `sh -c` now has a PID of its own.

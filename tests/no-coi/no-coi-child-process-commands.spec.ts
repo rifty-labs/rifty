@@ -53,6 +53,7 @@ test('no-COI: a script runner guest runs sh -c with PATH bins as Node does', asy
 
 // No Worker takes a sh file here: the shell of the starting realm runs it, its programs its children.
 const SH_FILES: Readonly<Record<string, string>> = {
+  'cleanup.sh': "file=lock.$$; echo busy > $file; trap 'echo clean:$?; rm $file' EXIT; exit 7",
   'tool.sh': `#!/bin/sh -e
 name() { basename "$0"; }
 for a in "$@"; do echo "$(name) $a"; done
@@ -80,7 +81,12 @@ const run = (file, args, input) => new Promise((resolve) => {
 })();
 `,
 };
-const SH_LINES = ['./tool.sh a "b c"', 'printf "x\\ny\\n" | sh count.sh', 'node main.cjs'];
+const SH_LINES = [
+  'sh cleanup.sh; echo status:$?; echo lock.*',
+  './tool.sh a "b c"',
+  'printf "x\\ny\\n" | sh count.sh',
+  'node main.cjs',
+];
 
 test('no-COI: sh files run typed and from a program as under dash', async ({ page }) => {
   test.setTimeout(120_000);

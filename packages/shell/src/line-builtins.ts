@@ -28,6 +28,7 @@ import { type ReadChar, readFields, readRecord } from './read-fields.ts';
 import type { Call } from './runner.ts';
 import { Exit, Jump, Return, Unassignable } from './shell-state.ts';
 import { evaluateTest } from './test-expression.ts';
+import { trap } from './traps.ts';
 
 export function lineBuiltin(name: string, bash: boolean): Builtin | undefined {
   if (!bash && name === 'echo') return dashEcho;
@@ -463,6 +464,7 @@ const BUILTINS: Readonly<Record<string, Builtin>> = {
   eval: evaluate,
   exec,
   exit,
+  trap,
   export: exportCommand,
   jobs,
   kill,

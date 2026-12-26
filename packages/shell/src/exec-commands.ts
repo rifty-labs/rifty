@@ -21,6 +21,15 @@ import type {
   TerminalResizeSource,
 } from './types.ts';
 
+/** `exec` in a process of the shell's own: this program takes it. */
+export class Replaced {
+  constructor(
+    readonly program: ChildCommandFound,
+    readonly argv: readonly string[],
+    readonly at: { readonly cwd: string; readonly env: Readonly<Record<string, string>> },
+  ) {}
+}
+
 export interface ChildCommandOutput {
   write(chunk: Uint8Array | string): void;
 }
@@ -54,6 +63,7 @@ export type ChildCommandExit =
 export interface ChildCommandIo extends ChildCommandStdio {
   /** The process the program is. */
   readonly pid?: number;
+  readonly listenInt?: (listener: (() => void) | undefined) => void;
   /** Start `file <argv>` as a child of this process, as it found it (`found`: no search again); resolves its exit. */
   spawn(
     file: string,

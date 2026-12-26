@@ -61,6 +61,7 @@ export type ChildCommandExit =
 export interface ChildCommandIo extends ChildCommandStdio {
   /** The process the program is. */
   readonly pid?: number;
+  readonly listenInt?: (listener: (() => void) | undefined) => void;
   /** Start `file <argv>` as a child of this process, as it found it (`found`: no search again); resolves its exit. */
   spawn(
     file: string,
@@ -318,6 +319,12 @@ export function startHostProcess(
       const host = hostTerminalStdio(terminal, () => own.pid);
       const exit = await run({
         pid: own.pid,
+        listenInt: (listener) =>
+          io.onSignal((signal) => {
+            if (!listener || signal !== 'SIGINT') return false;
+            listener();
+            return true;
+          }),
         cwd: at.cwd,
         env: at.env,
         // A read without a signal is the program's own (its commands run in its process): killed,

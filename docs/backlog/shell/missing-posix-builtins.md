@@ -1,9 +1,9 @@
 ---
 area: shell
 status: draft
-title: Builtins a line still refuses (`type`, `trap`, `umask` …) run as the shell's
+title: Builtins a line still refuses (`type`, `umask` …) run as the shell's
 created: 2026-12-09
-why: "`type`, `trap … EXIT` and `read -n 1` refuse the whole line by name where bash and dash run it"
+why: "`type` and `read -n 1` refuse the whole line by name where bash and dash run it"
 sources: [docs/public/compat/shell.md, docs/backlog/shell/shell-script-support-surface.md]
 code: [packages/shell/src/line-builtins.ts, packages/shell/src/builtin-options.ts, packages/shell/src/command-names.ts]
 ---
@@ -17,9 +17,7 @@ commands use `type` and `trap` most.
 Line builtins run before command lookup, so `hasCommand('[')`/`commandNames()` do not list them
 (ADR-0362's one inventory: open).
 
-`trap … INT`/`EXIT` with `$$` are one task, after the terminal's Ctrl+C reaches a whole job: pnpm
-11.28.1 to 11.29.1 puts `trap '… kill -s INT $$ …' INT;` before every script it runs (5 of 98
-repositories that pin pnpm; later and v10 releases do not).
+Remaining for `trap`: signals beyond INT and EXIT, full option handling.
 
 Counted 2026-12-24 (uses of a construct, one per line):
 

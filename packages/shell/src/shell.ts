@@ -27,6 +27,7 @@ import { killCmd, pgrepCmd } from './commands/procps.ts';
 import { shCmd, shFileHere } from './commands/sh.ts';
 import { timeoutCmd } from './commands/timeout.ts';
 import { xargsCmd } from './commands/xargs.ts';
+import { Replaced } from './exec-commands.ts';
 import { DEFAULT_PATH, lacksInterpreter } from './executable-file.ts';
 import {
   Display,
@@ -41,12 +42,12 @@ import {
   untouched,
   writerOf,
 } from './fds.ts';
-import { runForegroundSh } from './foreground-sh.ts';
+import { runShellProcess } from './foreground-sh.ts';
 import { interruptible } from './interruptible.ts';
 import { tell } from './job-builtins.ts';
 import { type Job, Jobs, programOf } from './jobs.ts';
 import { type ShellCompletionResult, createShellCompleter } from './language-service.ts';
-import { ShellCommandLifecycleError } from './lifecycle-error.ts';
+import { isShellCommandLifecycleFailure } from './lifecycle-error.ts';
 import { lineBuiltin } from './line-builtins.ts';
 import { type JobProcess, type ShellProcesses, ownProcesses } from './processes.ts';
 import { physicalCwd, programDirName } from './program-dirs.ts';
@@ -61,7 +62,8 @@ import {
 import type { Command, Source } from './script-tree.ts';
 import { type FileExecutor, runFile } from './sh-file.ts';
 import type { ShLine } from './sh-invocation.ts';
-import { Exit, Interrupted, Jump, Replaced, Return, State } from './shell-state.ts';
+import { Exit, Interrupted, Jump, Return, State } from './shell-state.ts';
+import { interruptibleCommand } from './traps.ts';
 import type {
   CommandContext,
   ProcessExit,
@@ -79,6 +81,7 @@ import { refusedPrompts } from './xtrace.ts';
  * compatibility with existing hosts.
  */
 export type BinExecutor = FileExecutor;
+export { ownProcesses };
 
 export interface ShellOptions {
   cwd?: string;
@@ -138,16 +141,8 @@ export interface RunResult {
   stderr: string;
 }
 
-function isShellCommandLifecycleFailure(error: unknown): boolean {
-  if (error instanceof ShellCommandLifecycleError) return true;
-  return (
-    error instanceof AggregateError &&
-    (error.errors as readonly unknown[]).some((entry) => isShellCommandLifecycleFailure(entry))
-  );
-}
-
 /** One run of a line, or of a job it started. */
-interface Scope {
+export interface Scope {
   readonly options: RunOptions;
   readonly display: Display;
   readonly signal: AbortSignal;
@@ -395,10 +390,13 @@ export class Shell {
     };
     for (const warning of parsed.warnings) display.write(`${this.name}: ${warning}\n`, 'stderr');
     try {
+      const pid = options.process;
+      state.pid = () => pid ?? this.processes.rootPid?.() ?? 1;
+      state.listen = options.listenInt;
       const root = rootFds(display, options);
       const fds = redirected(root, this.moved);
       try {
-        await new Runner(this.host(scope), fds, { text: line }).list(
+        await new Runner(this.host(scope), fds, { text: line }).run(
           parsed.program,
           state,
           fds,
@@ -433,6 +431,8 @@ export class Shell {
       if (error instanceof NotImplementedError && refusedPrompts.has(error)) state.xtrace = false;
       throw error;
     } finally {
+      if (state.onInt !== undefined) state.listen?.(undefined);
+      state.listen = undefined;
       abort.cleanup();
       options.signal?.removeEventListener('abort', forwardAbort);
     }
@@ -468,7 +468,10 @@ export class Shell {
       ...(this.mutationGuard ? { guard: this.mutationGuard } : {}),
       special: (name) => SPECIAL.has(name),
       check: (name, args) => this.assertCommand?.(name, args),
-      run: (call) => this.execute(call, scope),
+      run: (call) =>
+        interruptibleCommand(call, this.shName === undefined, scope, (inner) =>
+          this.execute(call, inner),
+        ),
       runsOwn: (call) => {
         const { name } = call;
         const found = this.find(name, call);
@@ -513,6 +516,7 @@ export class Shell {
         controller.abort();
       },
     );
+    own.listen = process.listenInt;
     // A job never reads the terminal: its stdin is /dev/null.
     const jobFds = new Map(fds).set(0, NULL_FD);
     const abort = abortRace(controller.signal);
@@ -537,7 +541,7 @@ export class Shell {
       },
     };
     const done = new Runner(host, jobFds, source)
-      .list(body, own, jobFds, false)
+      .run(body, own, jobFds, false)
       .then(
         (): ProcessExit => own.ended,
         (error: unknown): ProcessExit => {
@@ -567,14 +571,14 @@ export class Shell {
   private async runShLine(line: string, sh: ShLine, ctx: CommandContext): Promise<ProcessExit> {
     const shell = this.fork(ctx.cwd, { ...ctx.env }, sh.zero ?? ctx.argv0 ?? 'sh', sh);
     try {
-      // The line runs on this command's terminal: its cancel, TTY and size.
-      return await runForegroundSh(ctx, async (scope) => {
-        const result = await shell.run(line, {
-          onOutput: (bytes, stream) => (stream === 'stdout' ? ctx.stdout : ctx.stderr).write(bytes),
-          ...scope,
-        });
-        return result.exit;
-      });
+      return await runShellProcess(
+        ctx,
+        this.processes,
+        shell,
+        line,
+        () => shell.state.onInt !== undefined,
+        this.states.get(ctx)?.listen,
+      );
     } finally {
       await shell.dispose();
     }
