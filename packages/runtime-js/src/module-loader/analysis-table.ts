@@ -1,27 +1,27 @@
 /**
  * The loader's analyses of a read-only image's files, computed at the image's build
- * (`analyzeModule`) and shipped in it as one JSON line: `{ path: [SHA-512 of the bytes (base64),
- * byte length, ModuleAnalysis] }`. A lookup answers only for a path under the image's root whose
- * bytes, just read, have that length and digest (ADR-0684); anything else computes as without one.
+ * (`analysis-table-text.ts`) and shipped in it as one JSON line: `{ path: [SHA-512 of the bytes
+ * (base64), byte length, ModuleAnalysis] }`. A lookup answers only for a path under the image's root
+ * whose bytes, just read, have that length and digest (ADR-0684); anything else computes as without
+ * one. Nothing at load has an effect: a bundle that never looks up (the page's) keeps none of it.
  */
 import { primordials } from '@riftydev/io';
 import { Sha512 } from '../builtins/crypto-sha512.ts';
-import { analyzeModule } from './module-analysis.ts';
 import type { ModuleAnalysis, ModuleAnalysisLookup } from './resolved-module-read.ts';
 
 // Captured at load: a guest's later `JSON.parse`, `Object.*` or decoder is none of these.
 const jsonParse = JSON.parse;
-const jsonStringify = JSON.stringify;
-const { freeze, keys, setPrototypeOf } = Object;
+const freeze = Object.freeze;
+const keys = Object.keys;
+const setPrototypeOf = Object.setPrototypeOf;
 const isArray = Array.isArray;
-const startsWith = primordials.StringPrototypeStartsWith;
-const utf8 = new TextDecoder();
-const decode = utf8.decode.bind(utf8);
+const utf8 = /* @__PURE__ */ new TextDecoder();
+const decode = /* @__PURE__ */ utf8.decode.bind(utf8);
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
 type Row = readonly [digest: string, length: number, analysis: ModuleAnalysis];
 
-function sha512Base64(bytes: Uint8Array): string {
+export function sha512Base64(bytes: Uint8Array): string {
   const hash = new Sha512(64);
   hash.update(bytes);
   const d = hash.digest();
@@ -33,18 +33,6 @@ function sha512Base64(bytes: Uint8Array): string {
   }
   const last = d[63] as number;
   return `${out}${B64[last >> 2]!}${B64[(last & 3) << 4]!}==`;
-}
-
-/** The table line of `files` (absolute guest paths): every `.js` / `.cjs` with an analysis. */
-export function analysisTableText(
-  files: Iterable<readonly [path: string, bytes: Uint8Array]>,
-): string {
-  const table: Record<string, Row> = {};
-  for (const [path, bytes] of files) {
-    const analysis = analyzeModule(path, bytes);
-    if (analysis !== undefined) table[path] = [sha512Base64(bytes), bytes.length, analysis];
-  }
-  return jsonStringify(table);
 }
 
 /** Own properties only: every object of the parsed line loses its prototype, then freezes. */
@@ -78,6 +66,8 @@ export function analysisTableLookup(
   load: () => Uint8Array | undefined,
 ): ModuleAnalysisLookup {
   const prefix = `${root}/`;
+  // `primordials` is frozen at io's load: read here, it is the same function.
+  const startsWith = primordials.StringPrototypeStartsWith;
   let table: Record<string, Row> | null | undefined;
   return (bytes, path) => {
     if (!startsWith(path, prefix)) return undefined;

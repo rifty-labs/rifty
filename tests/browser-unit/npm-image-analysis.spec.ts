@@ -255,8 +255,9 @@ test('measured: what the table costs an npm process and the pass time it removes
 
 /**
  * In a held guest's own Worker: every `.js` / `.cjs` file under the image's root, read from the
- * mounted image, against its row of the table `npm.analysis` gives this realm — the length, and the
- * record deep-equal to what this realm's `analyzeModule` (the passes main's loader runs) computes.
+ * mounted image, against its row of the table `npm.analysis` gives this realm — the digest, the
+ * length, and the record deep-equal to what this realm's `analyzeModule` (the passes main's loader
+ * runs) computes.
  */
 const RECORDS = (root: string, entry: string) => `(async () => {
   const mod = globalThis.process?.mainModule;
@@ -283,7 +284,11 @@ const RECORDS = (root: string, entry: string) => `(async () => {
     const bytes = new Uint8Array(fs.readFileSync(path));
     const row = table[path];
     const computed = JSON.stringify(analyzeModule(path, bytes));
-    if (row?.[1] !== bytes.length || JSON.stringify(row[2]) !== computed) differ.push(path);
+    // The digest by WebCrypto, not the table's own SHA-512.
+    const sha = new Uint8Array(await crypto.subtle.digest('SHA-512', bytes));
+    const digest = btoa(String.fromCharCode(...sha));
+    if (row?.[0] !== digest || row[1] !== bytes.length || JSON.stringify(row[2]) !== computed)
+      differ.push(path);
   }
   const ms = performance.now() - t;
   const extra = Object.keys(table).filter((path) => !files.includes(path));

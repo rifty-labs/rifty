@@ -13,7 +13,7 @@ export const npmSource = 'tools/node-parity-runner/fixtures/npm/vendor/npm-11.21
 export const npmAsset = 'npm-11.21.3.bin';
 
 const TABLE = fileURLToPath(
-  new URL('../../packages/runtime-js/src/module-loader/analysis-table.ts', import.meta.url),
+  new URL('../../packages/runtime-js/src/module-loader/analysis-table-text.ts', import.meta.url),
 );
 
 /** The exports of this tree's TypeScript module at `path`, bundled for Node. */

@@ -8,7 +8,8 @@ import { createHash } from 'node:crypto';
 import { Session } from 'node:inspector';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { analysisTableLookup, analysisTableText } from './analysis-table.ts';
+import { analysisTableText } from './analysis-table-text.ts';
+import { analysisTableLookup } from './analysis-table.ts';
 import { cjsHelperNames } from './cjs-source-rewrite.ts';
 import { createModuleLoader } from './loader.ts';
 import { analyzeModule } from './module-analysis.ts';
@@ -72,6 +73,13 @@ describe('image analysis table', () => {
     const other = TEXT.replace('file', 'fild');
     const table = line([`${ROOT}/a.js`, encode(TEXT), RECORD]);
     expect(load({ [`${ROOT}/a.js`]: other }, table, `${ROOT}/a.js`).value).toBe('from fild');
+  });
+
+  it('computes its own for a row of the bytes’ digest but another length', () => {
+    const bytes = encode(TEXT);
+    const row = [sha512(bytes), bytes.length + 1, RECORD];
+    const table = encode(JSON.stringify({ [`${ROOT}/a.js`]: row }));
+    expect(load({ [`${ROOT}/a.js`]: TEXT }, table, `${ROOT}/a.js`).value).toBe('from file');
   });
 
   it('computes its own for a record of other bytes: a foreign table at the path', () => {

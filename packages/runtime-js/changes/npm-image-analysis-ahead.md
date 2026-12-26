@@ -1,1 +1,1 @@
-- Image files load without the three source passes when a lookup holds this tree's record for the exact bytes read: `analysisTableLookup`, `analysisTableText` (internal entry, ADR-0684).
+- Image files load without the three source passes when a lookup holds this tree's record for the exact bytes read: `analysisTableLookup` (internal entry, ADR-0684); the page bundle keeps none of it.

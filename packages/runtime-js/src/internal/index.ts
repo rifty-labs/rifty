@@ -147,7 +147,7 @@ export { installRealmFunction } from '../module-loader/realm-function.ts';
 // The loader's analysis of a template file, computed by the isolate host's template build (ADR-0572
 // Corrections 2026-12-21).
 export { type ModuleAnalysis, analyzeModule } from '../module-loader/module-analysis.ts';
-export { analysisTableLookup, analysisTableText } from '../module-loader/analysis-table.ts';
+export { analysisTableLookup } from '../module-loader/analysis-table.ts';
 export type { ModuleAnalysisLookup } from '../module-loader/resolved-module-read.ts';
 export {
   installChildCommandExecutor,
