@@ -13,13 +13,7 @@ import {
   type ITheme,
   Terminal,
 } from '@xterm/xterm';
-import {
-  type LineSegment,
-  cellWidth,
-  lineSegments,
-  nextSegment,
-  previousSegment,
-} from './cell-width.ts';
+import { cellWidth, lineSegments, nextSegment, previousSegment } from './cell-width.ts';
 import { classifyClipboardKey } from './clipboard-keys.ts';
 import { classifyCommandNavKey } from './command-nav-keys.ts';
 import { isEditRedoKey } from './edit-redo-keys.ts';
@@ -27,6 +21,7 @@ import { type KeyEvent, classifyKey } from './keys.ts';
 import { extractOsc52Writes } from './osc52.ts';
 import { type TerminalTypeahead, TypeaheadQueue } from './typeahead.ts';
 import type { TerminalStream } from './types.ts';
+import { wordBoundary } from './word-boundary.ts';
 
 import {
   type TerminalWebLinksOptions,
@@ -300,14 +295,6 @@ function clearWrappedInputRegion(buffer: string, cols: number): string {
     out += `${CURSOR_DOWN}\r${CLEAR_TO_EOL}`;
   }
   return `${out}${cursorMovePosition({ row: rows, col: 0 }, { row: 0, col: PROMPT_CELLS })}`;
-}
-
-function isWhitespaceSegment(segment: LineSegment): boolean {
-  return /^\s+$/u.test(segment.text);
-}
-
-function isWordSegment(segment: LineSegment): boolean {
-  return /^[\p{L}\p{M}\p{N}_]+$/u.test(segment.text);
 }
 
 function isMacPlatform(): boolean {
@@ -1505,43 +1492,13 @@ export class RiftyTerminal {
   private moveWordLeft(): void {
     if (this.cursorPos === 0) return;
     this.clearSuggestion();
-    let nextOffset = this.cursorPos;
-    let segment = previousSegment(this.buffer, nextOffset);
-    while (segment != null && isWhitespaceSegment(segment)) {
-      nextOffset = segment.start;
-      segment = previousSegment(this.buffer, nextOffset);
-    }
-    if (segment == null) {
-      this.moveToStart();
-      return;
-    }
-    const word = isWordSegment(segment);
-    while (segment != null && (word ? isWordSegment(segment) : !isWhitespaceSegment(segment))) {
-      nextOffset = segment.start;
-      segment = previousSegment(this.buffer, nextOffset);
-    }
-    this.writeCursorMove(nextOffset);
+    this.writeCursorMove(wordBoundary(this.buffer, this.cursorPos, 'left', 'move'));
   }
 
   private moveWordRight(): void {
     if (this.cursorPos >= this.buffer.length) return;
     this.clearSuggestion();
-    let nextOffset = this.cursorPos;
-    let segment = nextSegment(this.buffer, nextOffset);
-    while (segment != null && isWhitespaceSegment(segment)) {
-      nextOffset = segment.end;
-      segment = nextSegment(this.buffer, nextOffset);
-    }
-    if (segment == null) {
-      this.moveToEnd();
-      return;
-    }
-    const word = isWordSegment(segment);
-    while (segment != null && (word ? isWordSegment(segment) : !isWhitespaceSegment(segment))) {
-      nextOffset = segment.end;
-      segment = nextSegment(this.buffer, nextOffset);
-    }
-    this.writeCursorMove(nextOffset);
+    this.writeCursorMove(wordBoundary(this.buffer, this.cursorPos, 'right', 'move'));
   }
 
   private handleCtrlC(): void {
@@ -1708,16 +1665,7 @@ export class RiftyTerminal {
     this.clearSuggestion();
     this.recordUndo();
     this.lastYank = null;
-    let start = this.cursorPos;
-    let segment = previousSegment(this.buffer, start);
-    while (segment != null && isWhitespaceSegment(segment)) {
-      start = segment.start;
-      segment = previousSegment(this.buffer, start);
-    }
-    while (segment != null && !isWhitespaceSegment(segment)) {
-      start = segment.start;
-      segment = previousSegment(this.buffer, start);
-    }
+    const start = wordBoundary(this.buffer, this.cursorPos, 'left', 'kill');
     const killed = this.buffer.slice(start, this.cursorPos);
     const tail = this.buffer.slice(this.cursorPos);
     this.rememberKill(killed);
@@ -1743,16 +1691,7 @@ export class RiftyTerminal {
     this.clearSuggestion();
     this.recordUndo();
     this.lastYank = null;
-    let end = this.cursorPos;
-    let segment = nextSegment(this.buffer, end);
-    while (segment != null && isWhitespaceSegment(segment)) {
-      end = segment.end;
-      segment = nextSegment(this.buffer, end);
-    }
-    while (segment != null && !isWhitespaceSegment(segment)) {
-      end = segment.end;
-      segment = nextSegment(this.buffer, end);
-    }
+    const end = wordBoundary(this.buffer, this.cursorPos, 'right', 'kill');
     const killed = this.buffer.slice(this.cursorPos, end);
     const tail = this.buffer.slice(end);
     this.rememberKill(killed);
