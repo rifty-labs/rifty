@@ -17,8 +17,10 @@ const scope = {
 /**
  * What a module runs `with` in a realm that keeps the browser's names (ADR-0675 §7): axios sends its
  * requests past rifty's network where it finds an `XMLHttpRequest`. Only a module that tests for one:
- * inside `with` each read of a free name is a lookup.
+ * inside `with` each read of a free name is a lookup. None in Node or an isolate, which have no such class.
  */
 export function embedderScope(source: string): object | undefined {
-  return browserGlobals() === globalThis && TESTED.test(source) ? scope : undefined;
+  return browsers !== undefined && browserGlobals() === globalThis && TESTED.test(source)
+    ? scope
+    : undefined;
 }
