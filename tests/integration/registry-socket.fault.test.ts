@@ -85,9 +85,12 @@ it.each(['options', 'override'])('TLS uses the effective host and port (%s)', as
   expect(await trace(registry(...args(host, 443, b.signal)), b, 'connect')).toEqual(expected);
 });
 it.each([{ host: 'other.test' }, { port: 8443 }])(
-  'a TLS override cannot select a different target %j',
-  (options) => {
-    expect(() => registry(443, host, options).destroy()).toThrow(/tls.connect/);
+  'a TLS override selects its own target, never the mapped registry %j',
+  async (options) => {
+    const socket = registry(443, host, options);
+    const failed = new Promise((resolve) => socket.once('error', resolve));
+    socket.end(get('/one'));
+    expect(await failed).toMatchObject({ code: 'ENOTFOUND', hostname: options.host ?? host });
   },
 );
 it.each([{ highWaterMark: -1 }, { signal: false }, { ALPNProtocols: 123 }])(

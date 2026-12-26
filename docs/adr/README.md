@@ -199,6 +199,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0660 | A path socket is a link in the project file system and a channel per connection |
 | 0671 | The processes of a project share a table of ports |
 | 0676 | A guest request to a loopback host reaches the project's own ports only, over one exchange for fetch and node:http |
+| 0689 | A net.Socket carries HTTP/1.1 and reads the bytes a program writes as requests |
 
 ### service-worker
 

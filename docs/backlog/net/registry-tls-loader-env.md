@@ -5,7 +5,7 @@ title: Retained registry TLS module reads the next loader's environment
 created: 2026-12-17
 why: A retained client can miss the named refusal of an unsupported TLS default.
 sources: [docs/adr/net/0600-http-agent-and-https-agent-run-as-in-node-the-transport-takes-the-connection-node-would-make.md, docs/public/compat/http.md, tests/integration/registry-socket-tls.fault.test.ts]
-code: [packages/net/src/http/registry-socket.ts, packages/runtime-js/src/builtins/null-net-stubs.ts]
+code: [packages/net/src/http/socket.ts, packages/runtime-js/src/builtins/null-net-stubs.ts]
 ---
 
 ## Context

@@ -14,6 +14,7 @@ import { holdHostIo } from '../host-async-hold.ts';
 import { sameRealmCallbacks } from '../process-bootstrap-identity.ts';
 import { publicNodeProcess } from '../process-public.ts';
 import { type FetchCaller, type FetchTransport, createTransport } from './dispatcher.ts';
+import type { Dispatcher, FetchAlgorithm } from './generated/algorithm.js';
 import type { BodyState, FetchClasses, RequestState, UndiciBindings } from './generated/classes.js';
 import { installFetchPlatformBindings } from './platform.ts';
 
@@ -115,17 +116,20 @@ const fetchCaller = (): FetchCaller => {
  * no boot pays, and a module that imports nothing — a bundler that keeps one file (the isolate's)
  * wraps in a call all that an `import()` reaches.
  */
-function lazyTransport(bindings: UndiciBindings, classes: FetchClasses): FetchTransport {
+function lazyTransport(bindings: UndiciBindings, classes: FetchClasses) {
+  let algorithm: FetchAlgorithm | undefined;
   let transport: FetchTransport | undefined;
-  return async (caller, request) => {
-    if (transport !== undefined) return transport(caller, request);
-    const release = holdHostIo(caller.owner);
+  /** `given`: the program's own dispatcher connects by itself, whoever it asks. */
+  return async (request: Request, given?: Dispatcher): Promise<Response> => {
+    const caller = fetchCaller();
+    const release = algorithm === undefined ? holdHostIo(caller.owner) : undefined;
     try {
-      const { default: createFetchAlgorithm } = await import('./generated/algorithm.js');
-      transport ??= createTransport(createFetchAlgorithm(...bindings), classes, outsideHeaders);
-      if (!caller.end?.aborted) return await transport(caller, request);
+      algorithm ??= (await import('./generated/algorithm.js')).default(...bindings);
+      transport ??= createTransport(algorithm, classes, outsideHeaders);
+      if (!caller.end?.aborted)
+        return await (given ? algorithm.dispatchFetch(request, given) : transport(caller, request));
     } finally {
-      release();
+      release?.();
     }
     return new Promise(() => {}); // Its process ended meanwhile.
   };
@@ -271,9 +275,9 @@ export function createGuestFetch(
     }
     const chosen = classes.getRequestDispatcher(requestObject) ?? realm[dispatcherKey];
     if (chosen !== undefined && chosen !== hostDispatcher)
-      throw new NotImplementedError('fetch.dispatcher');
+      return loopbackFetch(requestObject, chosen as Dispatcher);
     const url = request.urlList[request.urlList.length - 1] as URL;
-    if (isLoopbackUrl(url)) return loopbackFetch(fetchCaller(), requestObject);
+    if (isLoopbackUrl(url)) return loopbackFetch(requestObject);
     if (request.body?.source === null) throw new NotImplementedError('fetch.streamingUpload');
     const headers = browserHeaders(request.headersList.entriesList);
     const referrer = transportReferrer(request);
@@ -396,7 +400,7 @@ export function createNodeNetworkFetch(
   const transport: NodeNetworkFetch = (url, init, lifetime) =>
     holdNetwork(
       async (release, holdRead, childEnd) => {
-        // RegistrySocket owns both the loop ref and the exchange abort controller.
+        // A socket (net, `http/socket.ts`) owns both the loop ref and the exchange abort controller.
         const end = lifetime ? undefined : commandHttpEnd();
         const receive = (response: Response, finish: () => void) =>
           responseFromHost(

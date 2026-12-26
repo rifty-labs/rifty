@@ -36,4 +36,4 @@ Node 24.16.0 and rifty, the same programs, 2026-12-25:
 
 ## Next
 
-`new net.Socket()` first: `pg` and other clients connect so. It waits for `net/net-socket-not-a-duplex`.
+`new net.Socket().connect(path)` first: `pg`, `pm2` and other clients connect so. It throws `net.Socket.connect.path`.

@@ -1,0 +1,48 @@
+undici 6
+  request 200 "application/json" {"method":"GET","url":"/json?a=1","id":"1"}
+  post {"hello":"мир"}
+  stream up "one two three"
+  big 3000000 "2d49ad7248c7"
+  connections 1
+  stream "GET"
+  its fetch 200 "x"
+  its fetch, its own agent {"method":"GET","url":"/json"}
+  open "first"
+  drop "SocketError" "UND_ERR_SOCKET" "other side closed"
+  cut "SocketError" "UND_ERR_SOCKET" "other side closed"
+  nobody "Error" "ECONNREFUSED" "connect ECONNREFUSED 127.0.0.1:1"
+  mock 201 {"mocked":true}
+undici 7
+  request 200 "application/json" {"method":"GET","url":"/json?a=1","id":"1"}
+  post {"hello":"мир"}
+  stream up "one two three"
+  big 3000000 "2d49ad7248c7"
+  connections 1
+  stream "GET"
+  its fetch 200 "x"
+  its fetch, its own agent {"method":"GET","url":"/json"}
+  open "first"
+  drop "SocketError" "UND_ERR_SOCKET" "other side closed"
+  cut "SocketError" "UND_ERR_SOCKET" "other side closed"
+  nobody "Error" "ECONNREFUSED" "connect ECONNREFUSED 127.0.0.1:1"
+  mock 201 {"mocked":true}
+undici 8
+  request 200 "application/json" {"method":"GET","url":"/json?a=1","id":"1"}
+  post {"hello":"мир"}
+  stream up "one two three"
+  big 3000000 "2d49ad7248c7"
+  connections 1
+  stream "GET"
+  its fetch 200 "x"
+  its fetch, its own agent {"method":"GET","url":"/json"}
+  open "first"
+  drop "SocketError" "UND_ERR_SOCKET" "other side closed"
+  cut "SocketError" "UND_ERR_SOCKET" "other side closed"
+  nobody "Error" "ECONNREFUSED" "connect ECONNREFUSED 127.0.0.1:1"
+  mock 201 {"mocked":true}
+left 3
+fetch, dispatcher {"method":"GET","url":"/json"}
+fetch, global dispatcher {"method":"GET","url":"/json"}
+discord.js get {"id":"1","username":"bot"}
+discord.js post {"id":"7","content":"hi","auth":"Bot token","reason":"why"}
+discord.js error "DiscordAPIError[50035]" 50035 "Invalid Form Body"

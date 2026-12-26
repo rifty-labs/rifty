@@ -213,11 +213,11 @@ const INPROC_OTHERS: Readonly<
   },
   'net.Server socket': {
     entries: ['net.createServer() socket'],
-    owner: 'PR-2 (http/socket shapes / net/net-socket-not-a-duplex)',
+    owner: 'PR-2 (http/socket shapes)',
   },
   'net.Socket': {
     entries: ['net Socket', 'new net.Socket()'],
-    owner: 'PR-2 (http/socket shapes / net/net-socket-not-a-duplex)',
+    owner: 'PR-2 (http/socket shapes)',
   },
   'stream/web.ReadableStream': {
     entries: [

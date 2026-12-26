@@ -233,30 +233,27 @@ test('Node Fetch goal: multipart network response has one body state', async ({ 
       const referrerRun = await runOwnerCommand(page, 'node referrer.cjs', 20_000);
       expect.soft(referrerRun.exit, referrerRun.out).toBe(0);
       expect.soft(rows(referrerRun.out), referrerRun.out).toEqual(rows(referrerOracle.stdout));
-      for (const [name, init, setup, feature] of [
-        ['dispatcher', '{dispatcher:{}}', '', 'fetch.dispatcher'],
-        [
-          'referrer',
-          "{referrer:'https://example.test/source',referrerPolicy:'unsafe-url'}",
-          '',
-          'fetch.referrer',
-        ],
-        [
-          'global-dispatcher',
-          '{}',
-          "globalThis[Symbol.for('undici.globalDispatcher.1')]={};",
-          'fetch.dispatcher',
-        ],
-      ]) {
-        await writeGuest(
-          '/scratch/ceiling.cjs',
-          `${setup}
-          fetch(${JSON.stringify(url)},${init}).then(()=>console.log('FETCH|accepted'),e=>console.log('FETCH|'+e.name+':'+e.feature));`,
-        );
-        const ceiling = await runOwnerCommand(page, 'node ceiling.cjs', 20_000);
-        expect.soft(ceiling.exit, `${name}: ${ceiling.out}`).toBe(0);
-        expect.soft(rows(ceiling.out), name).toEqual([`FETCH|NotImplementedError:${feature}`]);
-      }
+      // The program's own dispatcher is asked, for this call or for all of them, whatever it is
+      // (`agent.dispatch is not a function`; rifty's algorithm is minified).
+      const dispatcherSource = `(async()=>{
+        const told=(init)=>fetch(${JSON.stringify(url)},init).then(()=>console.log('FETCH|accepted'),e=>console.log('FETCH|'+e.message+':'+e.cause.message.replace(/^\\w+/,'')));
+        await told({dispatcher:{}});
+        globalThis[Symbol.for('undici.globalDispatcher.1')]={};
+        await told();
+      })().catch(e=>{console.error(e);process.exitCode=1;});`;
+      const dispatcherOracle = await runNodeOracle(dispatcherSource);
+      expect(dispatcherOracle.code, dispatcherOracle.stderr).toBe(0);
+      await writeGuest('/scratch/dispatcher.cjs', dispatcherSource);
+      const dispatcherRun = await runOwnerCommand(page, 'node dispatcher.cjs', 20_000);
+      expect.soft(dispatcherRun.exit, dispatcherRun.out).toBe(0);
+      expect.soft(rows(dispatcherRun.out)).toEqual(rows(dispatcherOracle.stdout));
+      await writeGuest(
+        '/scratch/ceiling.cjs',
+        `fetch(${JSON.stringify(url)},{referrer:'https://example.test/source',referrerPolicy:'unsafe-url'}).then(()=>console.log('FETCH|accepted'),e=>console.log('FETCH|'+e.name+':'+e.feature));`,
+      );
+      const ceiling = await runOwnerCommand(page, 'node ceiling.cjs', 20_000);
+      expect.soft(ceiling.exit, ceiling.out).toBe(0);
+      expect.soft(rows(ceiling.out)).toEqual(['FETCH|NotImplementedError:fetch.referrer']);
       // SDKs always set `user-agent`: the browser sends its own, and says so once.
       await writeGuest(
         '/scratch/user-agent.cjs',
