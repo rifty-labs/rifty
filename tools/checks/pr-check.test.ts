@@ -21,6 +21,12 @@ import {
 } from './pr-check.mjs';
 
 describe('pr:check lanes follow the diff class', () => {
+  it('starts the oracle scan alongside typecheck in the first static batch', () => {
+    expect(STAGES.static.slice(0, PARALLEL.static)).toEqual(
+      expect.arrayContaining(['typecheck', 'check:test-oracles']),
+    );
+  });
+
   it('checks package and playground outputs after both builds', () => {
     const names = TASKS.map((task: { name: string }) => task.name);
     expect(names.indexOf('check:es-floor')).toBeGreaterThan(names.indexOf('build:libs'));
