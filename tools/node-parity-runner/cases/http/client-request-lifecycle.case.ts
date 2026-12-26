@@ -83,9 +83,11 @@ const c: ParityCase = {
 
       await new Promise((done) => {
         let timeouts = 0;
+        let printed = false;
         const req = http.request({ port, path: '/slow', timeout: 30 });
         console.log('timeout prop', req.timeout);
         req.on('timeout', () => {
+          if (printed) return void console.log('late: timeout');
           timeouts++;
           if (timeouts === 1) {
             console.log('timeout fired, destroyed', req.destroyed);
@@ -97,10 +99,10 @@ const c: ParityCase = {
           res.resume();
           res.on('end', () => {
             console.log('after end setTimeout returns req', req.setTimeout(10) === req);
-            setTimeout(() => {
-              console.log('timeouts', timeouts);
-              done();
-            }, 30);
+            // One more, from that timer or any other, is printed however late it comes.
+            console.log('timeouts', timeouts);
+            printed = true;
+            done();
           });
         });
         req.end();
@@ -109,18 +111,20 @@ const c: ParityCase = {
       await new Promise((done) => {
         const seen = [];
         let told = 0;
+        let printed = false;
         const req = http.request({ port, path: '/drip' });
-        // Armed before the socket. It may run out before the response: the request's alone, counted apart.
+        // Armed before the socket. It may run out before the response, so the request's is counted, not ordered.
         req.setTimeout(10);
-        req.on('timeout', () => told++);
+        req.on('timeout', () => (printed ? console.log('late: request timeout') : told++));
         req.on('response', (res) => {
           res.on('timeout', () => {
-            seen.push('res timeout');
+            seen.push('res timeout told=' + told);
             drip();
           });
           res.on('data', (c) => seen.push('data ' + c));
           res.on('end', () => {
             console.log('idle timer re-armed by body chunks:', seen.join(', '), '; the request told', told);
+            printed = true;
             done();
           });
         });
