@@ -341,6 +341,41 @@ describe('public producer admits only actual declared companion acquisitions', R
     );
   });
 
+  it('[fault: provenance-lie] what only the twin asks for needs a caller pin when the project asks for the twin too', async () => {
+    // npm's own entry for the twin, as the producer writes it for this project.
+    const { lock: made } = await extract(
+      (await produceDependencySnapshot((await prepare('twin-optional')).options)).archive,
+    );
+    const asked = { '@rollup/wasm-node': '4.71.1' };
+    const { options } = await prepare('twin-optional', (lock) => {
+      Object.assign(lock.packages['']!.dependencies!, asked);
+      lock.packages[companion] = { ...made.packages[companion]! };
+      Reflect.deleteProperty(lock.packages[companion]!, 'peer');
+    });
+    const manifest = JSON.parse(options.packageJsonText);
+    Object.assign(manifest.dependencies, asked);
+    expect(await refusal({ ...options, packageJsonText: JSON.stringify(manifest) })).toContain(
+      `Dependency snapshot requires a caller lockfile pin for ${lzma}`,
+    );
+  });
+
+  it('[fault: provenance-lie] what only a twin-only entry asks for needs a caller pin', async () => {
+    const platform = 'node_modules/@esbuild/linux-x64';
+    const { options, http } = await prepare('twin-optional');
+    vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
+      const response = await http.fetch(input, init);
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (decodeURIComponent(new URL(url).pathname) !== `/${lzmaName}`) return response;
+      // The registry gives the twin's optional package a dependency of its own.
+      const answer = await response.json();
+      answer.versions['1.5.3'].dependencies = { '@esbuild/linux-x64': '0.28.0' };
+      return Response.json(answer);
+    });
+    expect(await refusal(options)).toContain(
+      `Dependency snapshot requires a caller lockfile pin for ${platform}`,
+    );
+  });
+
   it('[fault: provenance-lie] a platform package of a substituted esbuild the caller does not pin needs a caller pin', async () => {
     const platform = 'node_modules/@esbuild/linux-x64';
     const { options } = await prepare('nested', (lock) => {
