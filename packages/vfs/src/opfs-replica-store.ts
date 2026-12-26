@@ -1,5 +1,6 @@
 /// <reference lib="webworker" />
 import { VfsError, linkAt } from './errors.ts';
+import { blobBytes } from './host-bytes.ts';
 import {
   PERSIST_OPERATION_REPORT_TIMEOUT_MS,
   type PersistOperation,
@@ -137,7 +138,7 @@ async function load(root: FileSystemDirectoryHandle): Promise<LoadedReplica> {
     if (!absent(error)) throw error;
     return { segments: [], sizes: [], entries: emptyReplicaEntries(), images: [] };
   }
-  const bytes = new Uint8Array(await (await head.getFile()).arrayBuffer());
+  const bytes = await blobBytes(await head.getFile());
   // Creating the first HEAD precedes atomic close; death can leave it empty.
   const segments = bytes.length === 0 ? [] : await decodeHead(bytes);
   const entries = emptyReplicaEntries();
@@ -152,7 +153,7 @@ async function load(root: FileSystemDirectoryHandle): Promise<LoadedReplica> {
       throw error;
     }
     sizes.push(file.size);
-    const records = await decodeSegment(new Uint8Array(await file.arrayBuffer()), digest);
+    const records = await decodeSegment(await blobBytes(file), digest);
     applyReplicaRecords(entries, records, images);
   }
   return { segments, sizes, entries, images: [...images.values()] };
@@ -398,10 +399,8 @@ export class OpfsReplicaStore implements ReplicaPersistence {
     if (!location) return null; // Empty mounted root has no persisted record yet.
     try {
       const file = await (await this.root.getFileHandle(segmentName(location.segment))).getFile();
-      const metadata = new Uint8Array(
-        await file
-          .slice(location.metadataOffset, location.metadataOffset + location.metadata.length)
-          .arrayBuffer(),
+      const metadata = await blobBytes(
+        file.slice(location.metadataOffset, location.metadataOffset + location.metadata.length),
       );
       if (
         metadata.length !== location.metadata.length ||
@@ -424,9 +423,7 @@ export class OpfsReplicaStore implements ReplicaPersistence {
       const location = entry.location;
       if (!file || !location || location.digest === null)
         throw new VfsError('EIO', path, 'Missing native file record');
-      const bytes = new Uint8Array(
-        await file.slice(location.offset, location.offset + location.size).arrayBuffer(),
-      );
+      const bytes = await blobBytes(file.slice(location.offset, location.offset + location.size));
       if (bytes.length !== location.size || (await replicaDigest(bytes)) !== location.digest) {
         this.#forceBase = true;
         throw new VfsError('EIO', path, 'Native replica content checksum mismatch');
