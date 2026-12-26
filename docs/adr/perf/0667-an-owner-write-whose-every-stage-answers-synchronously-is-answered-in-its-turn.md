@@ -24,6 +24,12 @@ Even with every queue empty, each stage awaited, so an idle write took 19 microt
   publish, reply); only the turns between them go when no step waits.
 - Sync throw vs rejection is one class: a `*Now` result is only returned or handed to a helper,
   never awaited, chained or bound (`pnpm check:maybe-sync`); callers wanting a Promise use `later`.
+  The check reads names: it does not see a result under another name (an unannotated wrapper, a
+  `VfsMutationGuard`-typed value, a destructured alias, a call inside a callback) or outside
+  `packages/workbench/src`; there each caller takes both (`guardVfsMutations`, the dispatcher).
+- Idle is "nothing ahead, nothing in transit": a barrier's held writes run when it opens, in
+  arrival order, in that turn up to their FIFO entry, so none arrives at an empty FIFO behind a
+  released one (`owner-inline-write.fault.test.ts` › a write held at a barrier …).
 - `VfsMutationGuard` (vfs package) already allowed `T | Promise<T>`; the sync-RPC dispatcher
   replies in the turn to a non-thenable.
 
@@ -40,7 +46,8 @@ Even with every queue empty, each stage awaited, so an idle write took 19 microt
 - An idle guard opens its journal scope in the call's turn. An owner write issued after the
   call, while the guard's async apply runs, lands inside that scope: the page sees it only in
   the scope's one state frame (from before the scope through the last revision), as an ordinary
-  write — the scope's resets name only the guest's applied endpoints. A failed guest apply
+  write — unless its path is under the scope's intents: then the scope's reset names it (an open
+  document there reopens), as for such a write during the async apply before. A failed guest apply
   rolls nothing back (applied evidence only, ADR-0276): the owner write's bytes and publication
   stand. Before, the same held for an owner write during an async apply; only the turn of
   the call is new.
@@ -52,5 +59,7 @@ Even with every queue empty, each stage awaited, so an idle write took 19 microt
   read the tree right after the barrier and exported a two-step write issued during it half
   applied; it now reads inside `readConsistent` (`playground-archive-integration.contract.test.ts`
   › never exports a two-step mutation … half applied).
+- A shell redirect behind a guard writes what arrives in one turn as one mutation (`FileSink`);
+  before, the pending guard batched it. A 1000-chunk `cat … > f`: 2 frames, as on main.
 - `InstallWindows` (ADR-0309) drains by the same `loop`; a write an install keeps waiting is
   told `waits` in the turn its window drain finds nothing to pass, as before.

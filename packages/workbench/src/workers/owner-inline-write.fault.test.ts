@@ -1,4 +1,5 @@
 import { planShadowSubstitutionsFromLockfile } from '@riftydev/npm-client/internal';
+import { Shell } from '@riftydev/shell';
 import { type VfsMutationIntent, guardVfsMutations } from '@riftydev/vfs';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
@@ -7,6 +8,7 @@ import { createInstallStampAuthority } from '../glue/install-stamp-authority.ts'
 import { createPackageMutationExecutor } from '../glue/package-mutation-executor.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { definePlaygroundProject } from '../workbench/internal/playground-project-definition.ts';
+import type { OwnerProjectVfsFrame } from '../workbench/project-vfs-protocol.ts';
 import { createOwnerVfsAuthorityComposition } from './owner-vfs-authority.ts';
 import {
   type PackageAcquisitionAdapter,
@@ -174,6 +176,7 @@ async function stack(options: { readonly warm?: false } = {}) {
     activeProject: () => project,
   });
   const fatal: Error[] = [];
+  const frames: OwnerProjectVfsFrame[] = [];
   const vfs = createWorkbenchProjectVfs({
     projectRoot: root,
     publicRoot: '/home/project',
@@ -181,7 +184,7 @@ async function stack(options: { readonly warm?: false } = {}) {
     appliedMutations,
     packageMutations: mutations,
     durability: 'ephemeral',
-    emit: () => {},
+    emit: (frame) => void frames.push(frame),
     recordMutationNow: (kind, treeRevision, intents) =>
       playground.recordMutationNow({
         kind,
@@ -227,6 +230,7 @@ async function stack(options: { readonly warm?: false } = {}) {
     vfs,
     root,
     fatal,
+    frames,
     ahead,
     order,
     write,
@@ -406,6 +410,49 @@ describe('owner inline write (ADR-0667)', () => {
       await barrier;
       await expect(reply).resolves.toBeNull();
     });
+  });
+
+  it('a write held at a barrier is applied before one that arrives as the barrier opens', async () => {
+    for (let offset = 0; offset <= 12; offset += 1) {
+      const h = await stack();
+      await nextTask();
+      h.order.length = 0;
+      const held = gate();
+      const consistent = h.vfs.readConsistent(() => held.hold());
+      await held.entered;
+      const first = h.write('first.txt');
+      expect(first).toBeInstanceOf(Promise);
+      held.open();
+      for (let turn = 0; turn < offset; turn += 1) await Promise.resolve();
+      const second = h.write('second.txt');
+      await Promise.all([consistent, first, second]);
+      expect(h.order, `offset ${String(offset)}`).toEqual([
+        'first.txt applied',
+        'second.txt applied',
+      ]);
+      expect(h.fatal).toEqual([]);
+    }
+  });
+
+  it('a terminal redirect of many chunks in one turn is one mutation, as behind a pending guard', async () => {
+    const h = await stack();
+    await nextTask();
+    h.authority.writeFileSync(`${h.root}/src/chunk.txt`, encoder.encode('abc'));
+    await h.vfs.publicationBarrier();
+    const shell = new Shell({
+      cwd: h.root,
+      fileSystem: h.authority,
+      mutationGuard: h.vfs.mutationGuard,
+    });
+    const before = h.frames.length;
+    const result = await shell.run(`cat ${'src/chunk.txt '.repeat(1000)}> blob.txt`);
+    expect(result.exitCode).toBe(0);
+    expect(h.authority.readFileBytesSync(`${h.root}/blob.txt`)).toEqual(
+      encoder.encode('abc'.repeat(1000)),
+    );
+    // main: the truncation, then every chunk written while its guard was pending (2 frames).
+    expect(h.frames.length - before).toBeLessThanOrEqual(2);
+    expect(h.fatal).toEqual([]);
   });
 
   it('a write during install scripts passes the install in its turn; a settled-tree one waits', async () => {

@@ -128,8 +128,8 @@ export function createWorkbenchProjectVfs(
   let consumedRevision: number | null = null;
   const publicationAdmissions = new Set<PublicationAdmission>();
   let resolvePublicationIdle: (() => void) | null = null;
-  let admissionGate: Promise<void> | null = null;
-  let resolveAdmissionGate: (() => void) | null = null;
+  /** While a barrier holds admission: what arrived, in arrival order. */
+  let gated: (() => void)[] | null = null;
   let barrierRequests = 0;
   let barrierTail: Promise<void> = Promise.resolve();
   let fatalError: Error | null = null;
@@ -264,11 +264,7 @@ export function createWorkbenchProjectVfs(
   ): Promise<T> => {
     assertAccepting();
     barrierRequests += 1;
-    if (barrierRequests === 1) {
-      admissionGate = new Promise<void>((resolve) => {
-        resolveAdmissionGate = resolve;
-      });
-    }
+    if (barrierRequests === 1) gated = [];
     const operation = barrierTail.then(async () => {
       assertAccepting();
       while (publicationAdmissions.size > 0) {
@@ -285,10 +281,30 @@ export function createWorkbenchProjectVfs(
     return operation.finally(() => {
       barrierRequests -= 1;
       if (barrierRequests !== 0) return;
-      const resolve = resolveAdmissionGate;
-      resolveAdmissionGate = null;
-      admissionGate = null;
-      resolve?.();
+      openGate();
+    });
+  };
+
+  /** Each waiter in this turn, in order, so it reaches the package FIFO before anything that
+   * arrives after the gate opens; a barrier one of them requests holds the rest again. */
+  const openGate = (): void => {
+    const waiting = gated ?? [];
+    gated = null;
+    for (let next = waiting.shift(); next !== undefined; next = waiting.shift()) {
+      next();
+      if (gated !== null) {
+        gated.unshift(...waiting);
+        return;
+      }
+    }
+  };
+
+  /** `work` now, or once the barrier holding admission opens (ADR-0667). */
+  const afterGate = <R>(work: () => MaybeSync<R>): MaybeSync<R> => {
+    const waiting = gated;
+    if (waiting === null) return work();
+    return new Promise<R>((resolve) => {
+      waiting.push(() => resolve(later(work)));
     });
   };
 
@@ -308,8 +324,7 @@ export function createWorkbenchProjectVfs(
 
   /** Counted till `leave`, but not while a running install keeps it in the package queue: a barrier
    * that waits for it would stop every other writer too. */
-  const admitNow = (): MaybeSync<PublicationAdmission> => {
-    if (admissionGate !== null) return admissionGate.then(admitNow);
+  const enterAdmission = (): PublicationAdmission => {
     assertAccepting();
     const admission: PublicationAdmission = {
       enter: () => void publicationAdmissions.add(admission),
@@ -318,7 +333,8 @@ export function createWorkbenchProjectVfs(
     admission.enter();
     return admission;
   };
-  const startPublicationAdmission = (): Promise<PublicationAdmission> => later(admitNow);
+  const startPublicationAdmission = (): Promise<PublicationAdmission> =>
+    later(() => afterGate(enterAdmission));
 
   const awaitPublicationIdle = (): Promise<void> => {
     if (publicationAdmissions.size === 0) return Promise.resolve();
@@ -462,21 +478,25 @@ export function createWorkbenchProjectVfs(
     if (fatalError !== null) throw fatalError;
     return onLater(
       () =>
-        chain(admitNow, (admission) =>
-          always(
-            () =>
-              chain(
-                () =>
-                  queueOf(admission).guardedMutationNow(intents, (preflight) => {
-                    const check: VfsPathPreflight = async (paths) => {
-                      if (fatalError !== null) throw fatalError;
-                      await preflight?.(paths);
-                    };
-                    return applyMutationNow(intents, mutationKind, () => apply(preflight && check));
-                  }),
-                settleMutationOutcome,
-              ),
-            () => admission.leave(),
+        afterGate(() =>
+          chain(enterAdmission, (admission) =>
+            always(
+              () =>
+                chain(
+                  () =>
+                    queueOf(admission).guardedMutationNow(intents, (preflight) => {
+                      const check: VfsPathPreflight = async (paths) => {
+                        if (fatalError !== null) throw fatalError;
+                        await preflight?.(paths);
+                      };
+                      return applyMutationNow(intents, mutationKind, () =>
+                        apply(preflight && check),
+                      );
+                    }),
+                  settleMutationOutcome,
+                ),
+              () => admission.leave(),
+            ),
           ),
         ),
       (pending) => track(pending.then(() => undefined)),

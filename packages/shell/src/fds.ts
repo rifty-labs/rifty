@@ -113,7 +113,8 @@ export interface FileAccess {
 
 /**
  * A file open for writing. Writes go to the store as they come; behind a host guard those that
- * arrive while it holds one go together. A failure surfaces at `settle`, once.
+ * arrive in one turn, or while it holds one, go together (a guard may answer in its turn).
+ * A failure surfaces at `settle`, once.
  */
 class FileSink implements Writer {
   private queue: Uint8Array[] = [];
@@ -131,7 +132,13 @@ class FileSink implements Writer {
   write(chunk: string | Uint8Array): void {
     if (this.failed) return;
     this.queue.push(toBytes(chunk));
-    if (this.draining === undefined) this.drain();
+    if (this.draining !== undefined) return;
+    if (this.at.guard === undefined) this.drain();
+    else
+      this.draining = Promise.resolve().then(() => {
+        this.draining = undefined;
+        this.drain();
+      });
   }
 
   private drain(): void {
