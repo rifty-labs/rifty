@@ -10,7 +10,7 @@
  * unsupported (the run would silently re-contextify under the other engine).
  */
 
-import { browserGlobals } from '@riftydev/io';
+import { browserGlobals } from '@riftydev/io/internal/primitives';
 import { groupHooks } from '../../internal/group-hooks.ts';
 import { isSandboxToolchainRealm } from '../../internal/sandbox-toolchain-realm.ts';
 
