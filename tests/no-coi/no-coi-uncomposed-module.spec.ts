@@ -420,6 +420,183 @@ test('the frontend-build set without net: startBin refuses before it claims; a c
   });
 });
 
+/** The set's service worker: the stock one less preview routing (`no-coi-frontend-build-sw.ts`). */
+const SET_SW = '/no-coi-frontend-build-sw.js';
+const NO_PREVIEW_ROUTING = `Not implemented: sandbox.toolchain.startBin (the service worker's preview routing is not in this sandbox: add the 'net' capability)`;
+/** What a page opens beside the set's service worker: a resident it would start, a fork child, the refusals. */
+const besideSetSw = async (
+  page: import('@playwright/test').Page,
+  worker: string,
+): Promise<Record<string, unknown>> => {
+  await page.goto('/no-coi-harness.html');
+  return await page.evaluate(
+    async ({ root, worker, server, sw }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: sw,
+        storage: { persistence: 'ephemeral' },
+        toolchain: { workerUrl: `/@fs${root}/${worker}` },
+      });
+      try {
+        const text = (path: string) =>
+          sandbox.fs.readFile(path).then(
+            (bytes: Uint8Array) => new TextDecoder().decode(bytes),
+            () => 'missing',
+          );
+        const files = {
+          'server.cjs': server,
+          'node_modules/.bin/serve': "import('../../server.cjs');\n",
+          'fork.cjs':
+            "const fs = require('node:fs');\nrequire('node:child_process').fork('./child.cjs').on('close', (code) => fs.writeFileSync('/absent/closed.txt', String(code)));\n",
+          'node_modules/.bin/fork': "import('../../fork.cjs');\n",
+          'child.cjs': "require('node:fs').writeFileSync('/absent/child.txt', 'child');\n",
+        };
+        for (const [path, source] of Object.entries(files))
+          await sandbox.fs.writeFile(`/absent/${path}`, source);
+        const failed = (error: Error) => `${error.name}: ${error.message}`;
+        const fork = () =>
+          sandbox.toolchain
+            .runBin({ cwd: '/absent', binPath: '/absent/node_modules/.bin/fork', args: [] })
+            .then((outcome: { exitCode: number }) => outcome.exitCode, failed);
+        const serve = () =>
+          sandbox.toolchain
+            .startBin({
+              cwd: '/absent',
+              binPath: '/absent/node_modules/.bin/serve',
+              args: [],
+              port: 5197,
+            })
+            .then(
+              () => 'started',
+              (error: Error) => ({ name: error.name, message: error.message }),
+            );
+        // A child reaches the owner's files through the sync-fs bridge.
+        const exitCode = await fork();
+        const together = await Promise.all([serve(), serve()]);
+        const started = await text('/absent/started.txt');
+        // Nothing claimed: the realm takes an eval and a runBin next.
+        const evaluated = await sandbox.runtime
+          .eval('1')
+          .then((outcome: { ok: boolean }) => outcome.ok, failed);
+        const after = await fork();
+        return {
+          swError: sandbox.swError ?? null,
+          hmr: sandbox.capabilityReport.features.find(
+            (row: { feature: string }) => row.feature === 'toolchain.dev-hmr',
+          ),
+          together,
+          started,
+          evaluated,
+          after,
+          forked: {
+            exitCode,
+            child: await text('/absent/child.txt'),
+            closed: await text('/absent/closed.txt'),
+          },
+        };
+      } finally {
+        sandbox.dispose();
+      }
+    },
+    { root, worker, server, sw: SET_SW },
+  );
+};
+const refusedBesideSetSw = {
+  swError: null,
+  hmr: {
+    feature: 'toolchain.dev-hmr',
+    status: 'throwing',
+    error: { name: 'NotImplementedError', feature: 'sandbox.toolchain.startBin' },
+  },
+  together: [
+    { name: 'NotImplementedError', message: NO_PREVIEW_ROUTING },
+    { name: 'NotImplementedError', message: NO_PREVIEW_ROUTING },
+  ],
+  started: 'missing',
+  evaluated: true,
+  after: 0,
+  forked: { exitCode: 0, child: 'child', closed: '0' },
+};
+
+test("a composition with net beside a service worker without preview routing: the page's startBin refuses naming the part and 'net', dev-hmr reports it; children run", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const result = await besideSetSw(
+    page,
+    'packages/workbench/src/workers/no-coi-toolchain-worker.ts',
+  );
+  expect(result, JSON.stringify(result)).toEqual(refusedBesideSetSw);
+});
+
+test("the frontend-build set beside its service worker: the page's check of the SW's parts comes before the owner's net check; children run", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const result = await besideSetSw(page, SET_WORKER);
+  expect(result, JSON.stringify(result)).toEqual(refusedBesideSetSw);
+});
+
+test("[fault: observable-order] a restart after a service worker without preview routing took the page: the relaunch refuses as startBin does, the preview's src kept", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.goto('/no-coi-harness.html');
+  const result = await page.evaluate(
+    async ({ root, server, sw }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: '/sw.js',
+        storage: { persistence: 'ephemeral' },
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      });
+      try {
+        await sandbox.fs.writeFile('/absent/server.cjs', server);
+        await sandbox.fs.writeFile(
+          '/absent/node_modules/.bin/serve',
+          "import('../../server.cjs');\n",
+        );
+        const said = (error: Error) => ({ name: error.name, message: error.message });
+        const started = await sandbox.toolchain
+          .startBin({
+            cwd: '/absent',
+            binPath: '/absent/node_modules/.bin/serve',
+            args: [],
+            port: 5197,
+          })
+          .then(() => 'started', said);
+        // The same scope's registration takes the other script: it skips waiting and claims the page.
+        await navigator.serviceWorker.register(sw);
+        while (!navigator.serviceWorker.controller?.scriptURL.endsWith(sw))
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        const preview = { src: 'kept' };
+        const restarted = await sandbox.restart({ preview }).then(() => 'relaunched', said);
+        return {
+          started,
+          restarted,
+          src: preview.src,
+          hmr: sandbox.capabilityReport.features.find(
+            (row: { feature: string }) => row.feature === 'toolchain.dev-hmr',
+          ),
+        };
+      } finally {
+        sandbox.dispose();
+      }
+    },
+    { root, server, sw: SET_SW },
+  );
+  expect(result, JSON.stringify(result)).toEqual({
+    started: 'started',
+    restarted: { name: 'NotImplementedError', message: NO_PREVIEW_ROUTING },
+    src: 'kept',
+    hmr: refusedBesideSetSw.hmr,
+  });
+});
+
 /** `node:zlib` in both realms of the set without zlib: as `probe` above, a file per realm. */
 const zlibProbe = `
 import zlib, { gzipSync, createGzip } from 'node:zlib';
