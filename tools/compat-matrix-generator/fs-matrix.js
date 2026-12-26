@@ -83,7 +83,7 @@ export const fsMatrix = {
     [
       'Callback `fs.appendFile` / `fs.rm`',
       '⚠️',
-      'Over their `fs.promises` forms, in the I/O turn shape above; `rm` checks its options at the call. Declared: a `data` that is not a string or view (`appendFile(p, 123, cb)`) is not refused (Node `ERR_INVALID_ARG_TYPE`): `backlog/runtime-js/fs-write-data-argument-types`; an fd instead of the path (`appendFile(fd, data, cb)`, `writeFile(fd, …)`, their sync forms) writes through the fd at its offset (`O_APPEND`: its end), no open, no truncation; zero bytes to a read-only fd are `EBADF` in the callback forms, nothing in the sync ones, as Node. Parity `fs/append-file-rm-callbacks`, `fs/module-members-real`, `fs/file-signal-live-equals-none`',
+      'Over their `fs.promises` forms, in the I/O turn shape above; `rm` checks its options at the call. Declared: a `data` that is not a string or view (`appendFile(p, 123, cb)`) is not refused (Node `ERR_INVALID_ARG_TYPE`): `backlog/runtime-js/fs-write-data-argument-types`; an fd instead of the path (`appendFile(fd, data, cb)`, `writeFile(fd, …)`, their sync forms) writes through the fd at its offset (`O_APPEND`: its end), no open, no truncation; zero bytes to a read-only fd are `EBADF` in the callback forms, nothing in the sync ones, as Node. A recursive `rm`/`promises.rm`/`rmdir` of a plain path that exists is one `lstat` (`rmdir`: after its own) and one store remove; a missing name, the root (`/.`) and a refused tree go to the `rimraf` walk of Node, which gives its error and leftovers (a layer refuses before removing anything). On the SDK host a tree holding an install claim goes whole, as with `rmSync`. Declared, as on main: `d/..` leaves the entries of the parent after `d` (`backlog/runtime-js/fs-rm-async-dotdot-operand-not-node`); `rmSync` of a refused tree removes nothing (`backlog/runtime-js/fs-rm-sync-refused-subtree-all-or-nothing`). Parity `fs/append-file-rm-callbacks`, `fs/module-members-real`, `fs/file-signal-live-equals-none`, `fs/rm-recursive-forms`, `fs/rm-recursive-open-file`, `fs/rm-recursive-watch`',
     ],
     [
       '`signal` of `readFile` / `writeFile` / `appendFile` and their `fs.promises` forms',
@@ -149,7 +149,7 @@ export const fsMatrix = {
     [
       '`fs.watch`',
       '⚠️',
-      'Conformance covered as cooperative VFS watch subset, not OS-native watcher semantics; polled every 250 ms by default (a watched file also halfway), one write reported in one turn to all watchers of a process with one interval; on a host without `scheduler.postTask` (isolate host, older Chromium) a zero-delay timer set by one listener can run before the next watcher hears the write; `null` options accepted, invalid encoding value rejected before target existence (Node order)',
+      'Conformance covered as cooperative VFS watch subset, not OS-native watcher semantics; polled every 250 ms by default (a watched file also halfway), one write reported in one turn to all watchers of a process with one interval; on a host without `scheduler.postTask` (isolate host, older Chromium) a zero-delay timer set by one listener can run before the next watcher hears the write; a watched directory removed reports its lost entries, not `rename` with its own name (`backlog/runtime-js/fs-watch-removed-directory-own-rename`); `null` options accepted, invalid encoding value rejected before target existence (Node order)',
     ],
     [
       '`fs.watchFile` / `fs.unwatchFile`',
