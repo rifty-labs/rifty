@@ -23,9 +23,3 @@ export const mayHaveOwnRegistry = (files: OwnerVfsAuthority, root: string): bool
   [`${root}/.npmrc`, inHome(root, '/.npmrc')].some((path) =>
     /registry|userconfig/.test(new TextDecoder().decode(optionalFile(files, path) ?? undefined)),
   );
-
-/** The words of a command for the log: no value of a `--//host/:<key>`, no `user:pass@`. */
-export const withoutKeys = (words: readonly string[]): string[] =>
-  words.map((word) =>
-    word.replace(/^(--\/\/[^=]*=).*/s, '$1***').replace(/:\/\/[^/]*@/, '://***@'),
-  );

@@ -19,7 +19,7 @@ import {
 import { installArtifactIdentityForTier } from '../glue/install-artifact-identity.ts';
 import { decideInstallPrefetch, startInstallPrefetch } from '../glue/install-prefetch.ts';
 import { createInstallStampAuthority } from '../glue/install-stamp-authority.ts';
-import type { NpmContext } from '../glue/npm-config.ts';
+import { type NpmContext, withoutKey } from '../glue/npm-config.ts';
 import { npmLog } from '../glue/npm-log.ts';
 import {
   type NpmShellCommandDeps,
@@ -58,7 +58,7 @@ import {
   planOwnerSnapshotApplication,
   snapshotManifestConfig,
 } from './owner-snapshot-application.ts';
-import { mayHaveOwnRegistry, userconfigOf, withoutKeys } from './owner-userconfig.ts';
+import { mayHaveOwnRegistry, userconfigOf } from './owner-userconfig.ts';
 import {
   type AcquisitionProvenance,
   type PackageAcquisitionProject,
@@ -448,7 +448,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
           config !== undefined &&
           hasFirstMaterialization(config)
         ) {
-          const words = [request.command ?? 'install', ...withoutKeys(request.argv)];
+          const words = [request.command ?? 'install', ...request.argv.map(withoutKey)];
           npmLog(context).output(`$ npm ${words.join(' ')}\n`);
         }
         const firstMaterializationKey =

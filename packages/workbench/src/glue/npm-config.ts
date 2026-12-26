@@ -7,7 +7,7 @@ import { normalizePath } from '@riftydev/vfs/internal';
 /** nopt's Boolean reading of a config string, which `.npmrc` and `npm_config_*` share. */
 export function npmBoolean(text: string): boolean {
   const value = text.trim();
-  if (['null', 'false', 'undefined'].includes(value)) return false;
+  if (value === 'null' || value === 'false') return false;
   return Number.isNaN(Number(value)) || Number(value) !== 0;
 }
 
@@ -177,6 +177,7 @@ function npmrcEntries(text: string, env: Readonly<Record<string, string>>): Map<
 function npmField(raw: string, key: string, env: Readonly<Record<string, string>>): string {
   const text = raw.trim();
   if (isBoolean(key) && text === '') return 'true';
+  if (isBoolean(key) && text === 'undefined') return 'false';
   return expand(text, env);
 }
 
@@ -262,6 +263,10 @@ export function takeRegistryFlags(args: readonly string[]): {
   }
   return { registry, rest };
 }
+
+/** A word of the command line as a message may have it: no value of a key, no `user:pass@`. */
+export const withoutKey = (word: string): string =>
+  word.replace(/^(--(?:.*:)?_[^=]*=).*/s, '$1***').replace(/:\/\/[^/]*@/, '://***@');
 
 /** npm takes the value of `--cpu` after `=` or as the next word. */
 export function joinFlagValues(args: readonly string[]): string[] {

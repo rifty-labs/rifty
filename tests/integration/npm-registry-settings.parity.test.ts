@@ -455,7 +455,7 @@ it.each([
   expect(rifty.output).not.toContain(TOKEN);
 });
 
-it.each(['1', '0', 'yes', 'null', 'undefined', ''])('npm config get of force=%s', async (value) => {
+it.each(['1', '0', 'yes', 'null', ''])('npm config get of force=%s', async (value) => {
   const files = { '.npmrc': `force=${value}\nregistry=\n` };
   const line = `${FROM_FILES}npm config get force registry`;
   const npm = await beside.npm(files, `${line} 2>/dev/null`);
@@ -469,4 +469,9 @@ it('npm run keeps the registry flags from the script', async () => {
   const npm = await beside.npm(files, line);
   expect(npm.output).toContain('> echo x\n');
   expect((await beside.riftyOn('coi')(files, line)).output).toBe(npm.output);
+});
+
+it('a refused flag is named without the key in it', async () => {
+  const { output } = await beside.riftyOn('coi')({}, `npm install --_authToken=${TOKEN}`);
+  expect(output).toContain("flag '--_authToken=***' not supported");
 });

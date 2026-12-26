@@ -6,6 +6,7 @@ import {
   npmTreeOptions,
   takeNpmFlags,
   takeRegistryFlags,
+  withoutKey,
 } from './npm-config.ts';
 import { installNotKeptReason, reportInstallError } from './npm-install-report.ts';
 import {
@@ -300,7 +301,7 @@ export function parseNpmInstallRequest(
       else if (kind === 'unknown') {
         return {
           status: 'rejected',
-          message: `npm: flag '${spec.split('=')[0]}' not supported (M9 scope)\n`,
+          message: `npm: flag '${withoutKey(spec)}' not supported (M9 scope)\n`,
         };
       }
       // -S/--save keeps npm's existing dependency section.
