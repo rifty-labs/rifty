@@ -49,8 +49,8 @@ const NON_PROD_RE = /\.(?:test|spec|fault|contract)\.[cm]?[jt]sx?$|\.d\.ts$/;
  *  {@link THRESHOLD} is deleted. Burn-down plan:
  *  `docs/backlog/toolchain-build/oversized-source-burndown.md`. */
 export const BASELINE = [
-  { file: 'packages/shell/src/commands/git.ts', max: 2259 },
   { file: 'packages/workbench/src/workers/playground-project-authority.ts', max: 2356 },
+  { file: 'packages/shell/src/commands/git.ts', max: 2259 },
   { file: 'packages/runtime-js/src/builtins/vm/membrane.ts', max: 1942 },
   { file: 'packages/terminal/src/terminal.ts', max: 1941 },
   { file: 'apps/playground/src/adapters/playground-app.tsx', max: 1874 },
@@ -75,11 +75,11 @@ export const BASELINE = [
   { file: 'packages/runtime-js/src/builtins/fs-streams.ts', max: 1016 },
   { file: 'packages/workbench/src/glue/pty-client.ts', max: 999 },
   { file: 'packages/runtime-js/src/builtins/process.ts', max: 995 },
-  { file: 'packages/git/src/git.ts', max: 845 },
   { file: 'apps/playground/src/templates/socket-lab.ts', max: 968 },
   { file: 'packages/runtime-js/src/module-loader/resolver.ts', max: 953 },
   { file: 'packages/workbench/src/glue/install-stamp-authority.ts', max: 904 },
   { file: 'packages/ts-language-service/src/worker/protocol.ts', max: 890 },
+  { file: 'packages/git/src/git.ts', max: 845 },
 ];
 
 /** @returns {{ file: string, lines: number }[]} every prod source file under `rel` */
