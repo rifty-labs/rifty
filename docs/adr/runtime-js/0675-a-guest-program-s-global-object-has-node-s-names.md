@@ -32,10 +32,11 @@ Each new Chromium adds names. rifty itself needs many of them after the program 
    (compat; `backlog/runtime-js/guest-browser-only-globals`), bar what §7 hides.
 7. There, one name is hidden from the programs: `XMLHttpRequest`, by which alone axios picks its browser adapter, and
    its request for the project's own server goes to the user's real `localhost`. rifty's loader runs a module that has
-   `typeof XMLHttpRequest` or `new XMLHttpRequest` `with` an object (`module-loader/embedder-scope.ts`): it reads
+   `typeof XMLHttpRequest` `with` an object (`module-loader/embedder-scope.ts`): it reads
    `undefined` while the global holds the browser's own class, and the global's value once a polyfill is there; an
    assignment goes to the global, which stays as it was. Another name joins when a program breaks by it. Only such a
-   module pays: a read of a free global name in it costs ~65 ns, not ~0.6 (axios: 20 to 70 µs a request).
+   module pays: a read of a free global name in it costs ~65 ns, not ~0.6 (axios: 20 to 70 µs a request). So one that only has
+   `new XMLHttpRequest` is left alone: sql.js and pdfmake ran 2 to 4 times slower, and neither uses it in Node.
 
 ## Alternatives
 
