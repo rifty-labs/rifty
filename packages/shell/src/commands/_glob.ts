@@ -27,6 +27,8 @@ export interface PatternOptions {
   readonly dash?: boolean;
   /** bash's own classes too: `[:word:]`, `[:ascii:]`. */
   readonly bash?: boolean;
+  /** git's: `[t-i]`, a range that runs backwards, holds its first character. */
+  readonly git?: boolean;
   /**
    * For a search from any start: where the text before the first `*` matches and the rest does not,
    * the group `none` is set. No later start can match then. `$`: up to the end.
@@ -155,7 +157,7 @@ function classToRegExp(
   pattern: string,
   start: number,
   end: number,
-  { path, dash, bash }: PatternOptions,
+  { path, dash, bash, git }: PatternOptions,
 ): string {
   let i = start;
   let negate = false;
@@ -189,6 +191,7 @@ function classToRegExp(
       // A range that runs backwards holds nothing.
       if (first.codePointAt(0)! <= last.codePointAt(0)!)
         inner += `${escapeClassChar(first)}-${escapeClassChar(last)}`;
+      else if (git) inner += escapeClassChar(first);
       continue;
     }
     inner += escapeClassChar(first);
