@@ -1,0 +1,1 @@
+- Eddy installs spend less time assembling large tarballs delivered in many small chunks.
