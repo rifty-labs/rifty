@@ -1,11 +1,37 @@
 /** What a builtin of a line is given, and how its options are read. */
 import type { FsSync } from '@riftydev/vfs';
 import { OPTIONS, optionsOf, spec } from './builtin-options.ts';
-import { writerOf } from './fds.ts';
+import { type Fds, writerOf } from './fds.ts';
 import type { ShellProcesses } from './processes.ts';
-import type { Call } from './runner.ts';
-import { Exit } from './shell-state.ts';
+import type { Source } from './script-tree.ts';
+import { Exit, type State } from './shell-state.ts';
 import type { ShellCommandResult } from './types.ts';
+
+/** One command, expanded, its descriptors open. */
+export interface Call {
+  readonly name: string;
+  readonly args: readonly string[];
+  readonly state: State;
+  readonly fds: Fds;
+  /** The command's own assignments: a builtin's go with it, but those `export` takes out. */
+  readonly assigned: Map<string, string>;
+  /** The shell's exported variables and `assigned`. */
+  readonly env: Record<string, string>;
+  /** The `PATH` it is found on. */
+  readonly search: string | undefined;
+  /** `command -p`: there only, not in the project's `node_modules/.bin`. */
+  readonly standard?: true;
+  /** Before a diagnostic that names no shell: the line of the file `.` reads, else nothing. */
+  readonly where: string;
+  /** The shell's own diagnostic about it. */
+  report(message: string): void;
+  /** `exec`: the command's descriptors are the shell's from here. */
+  keep(): void;
+  /** A variable's or a parameter's value. */
+  value(name: string): string | undefined;
+  /** `eval`, `.`: runs the text as if it stood here; one that is no syntax does not, and ends a dash. */
+  evaluate(source: Source): Promise<void>;
+}
 
 export interface BuiltinHost {
   readonly bash: boolean;

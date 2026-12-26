@@ -341,6 +341,7 @@ export class Expansion {
     const { state } = from;
     const [, place] = (this.bash && PLACE.exec(name)) || [];
     if (place) return this.host.place(place, from);
+    if (name === '$') return String(state.owner.pid());
     if (name === '?') return String(state.status);
     if (name === '!') return state.jobs.last?.toString();
     if (name === '#') return String(state.params.length);

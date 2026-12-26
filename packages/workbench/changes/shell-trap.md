@@ -1,0 +1,1 @@
+- A shell started by the terminal can catch SIGINT sent to its PID.

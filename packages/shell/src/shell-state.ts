@@ -3,7 +3,6 @@ import { shellCommandExitCode } from '@riftydev/io/internal/primitives';
 import { ArithmeticError, evaluate } from './arithmetic.ts';
 import { BashNumbers, COMPUTED, bashNumber, refuseKept } from './bash-variables.ts';
 import type { Flag } from './builtin-options.ts';
-import type { ChildCommandFound } from './exec-commands.ts';
 import { Jobs } from './jobs.ts';
 import type { Command, Source } from './script-tree.ts';
 import type { ProcessExit } from './types.ts';
@@ -21,15 +20,6 @@ export class Exit {
   get exit(): ProcessExit {
     return this.by ?? { code: this.code & 255, signal: null };
   }
-}
-
-/** `exec` in a process of the shell's own: this program takes it. */
-export class Replaced {
-  constructor(
-    readonly program: ChildCommandFound,
-    readonly argv: readonly string[],
-    readonly at: { readonly cwd: string; readonly env: Readonly<Record<string, string>> },
-  ) {}
 }
 
 /** `break n` / `continue n`: leaves `levels` loops, or its subshell. */
@@ -72,6 +62,24 @@ type Options = Pick<State, Flag>;
 export class Unassignable extends Error {}
 
 export class State {
+  /** The invoking shell's pid, unchanged in ( ) and substitutions. */
+  pid: () => number = () => 1;
+  owner: State = this;
+  onExit: string | undefined;
+  onInt: string | undefined;
+  pendingInt = false;
+  interrupt: (() => void) | undefined;
+  listen: ((listener: (() => void) | undefined) => void) | undefined;
+  setInt(action: string | undefined): void {
+    this.onInt = action;
+    this.listen?.(action === undefined ? undefined : () => this.receiveInt());
+  }
+  receiveInt(): void {
+    if (!this.onInt) return;
+    this.pendingInt = true;
+    this.interrupt?.();
+  }
+
   exit: ProcessExit = { code: 0, signal: null };
   /** `set -e`, `-u`, `-a`, `-f`, `-x`, `-o pipefail`. */
   errexit = false;
@@ -367,6 +375,9 @@ export class State {
     const own = new State(new Map(vars), new Set(exported), cwd, params, here ? jobs : jobs.copy());
     for (const [name, each] of this.functions) own.functions.set(name, each);
     const { exit, tested, loops, returns, running, depth, level, frame, options } = this;
+    own.owner = this.owner;
+    if (here || this.onInt === '') own.onInt = this.onInt;
+    if (here) own.onExit = this.onExit;
     own.computed = this.computed;
     own.numbers = here ? this.numbers : this.numbers?.fork();
     own.readonly = this.readonly;

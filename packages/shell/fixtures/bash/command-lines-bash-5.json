@@ -3142,6 +3142,41 @@
       }
     },
     {
+      "id": "gap-umask-in-function",
+      "command": "echo pre > pre.txt; f() { umask 022; }; echo a",
+      "setup": {},
+      "bash": {
+        "stdout": "a\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "pre.txt": "pre\n"
+        }
+      }
+    },
+    {
+      "id": "trap-missing-signal",
+      "command": "trap 'echo clean:$?' EXIT; true; trap -; echo result:$?; false; exit",
+      "setup": {},
+      "bash": {
+        "stdout": "result:2\nclean:1\n",
+        "stderr": "trap: usage: trap [-Plp] [[action] signal_spec ...]\n",
+        "exit": 1,
+        "files": {}
+      }
+    },
+    {
+      "id": "trap-invalid-option",
+      "command": "trap 'echo clean:$?' EXIT; trap -x; exit",
+      "setup": {},
+      "bash": {
+        "stdout": "clean:2\n",
+        "stderr": "bash: trap: -x: invalid option\ntrap: usage: trap [-Plp] [[action] signal_spec ...]\n",
+        "exit": 2,
+        "files": {}
+      }
+    },
+    {
       "id": "gap-verbose",
       "command": "echo pre > pre.txt; set -v; echo a",
       "setup": {},

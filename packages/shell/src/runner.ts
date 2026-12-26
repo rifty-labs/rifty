@@ -7,6 +7,7 @@ import { shellCommandExitCode } from '@riftydev/io/internal/primitives';
 import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
 import { ArithmeticError } from './arithmetic.ts';
 import { expandBraces } from './brace-expand.ts';
+import type { Call } from './builtin.ts';
 import { runsProgram } from './command-names.ts';
 import { exactExit } from './exit-status.ts';
 import { Expansion, type Reading } from './expansion.ts';
@@ -22,37 +23,15 @@ import {
   literalText,
 } from './script-tree.ts';
 import { Exit, Interrupted, Jump, Return, type State, Unassignable } from './shell-state.ts';
+import { action, finish } from './traps.ts';
 import type { ProcessExit, ShellCommandResult } from './types.ts';
 import { ScriptSyntaxError } from './word-syntax.ts';
 import { Xtrace, quoteAssignment } from './xtrace.ts';
 
+export type { Call };
+
 const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
 
-/** One command, expanded, its descriptors open. */
-export interface Call {
-  readonly name: string;
-  readonly args: readonly string[];
-  readonly state: State;
-  readonly fds: Fds;
-  /** The command's own assignments: a builtin's go with it, but those `export` takes out. */
-  readonly assigned: Map<string, string>;
-  /** The shell's exported variables and `assigned`. */
-  readonly env: Record<string, string>;
-  /** The `PATH` it is found on. */
-  readonly search: string | undefined;
-  /** `command -p`: there only, not in the project's `node_modules/.bin`. */
-  readonly standard?: true;
-  /** Before a diagnostic that names no shell: the line of the file `.` reads, else nothing. */
-  readonly where: string;
-  /** The shell's own diagnostic about it. */
-  report(message: string): void;
-  /** `exec`: the command's descriptors are the shell's from here. */
-  keep(): void;
-  /** A variable's or a parameter's value. */
-  value(name: string): string | undefined;
-  /** `eval`, `.`: runs the text as if it stood here; one that is no syntax does not, and ends a dash. */
-  evaluate(source: Source): Promise<void>;
-}
 /** One a program needs is far below; one that never ends would take the shell's memory. */
 const DEEPEST = 5000;
 
@@ -153,16 +132,37 @@ export class Runner {
     return source === this.source ? this : new Runner(this.host, this.root, source, this.clock);
   }
 
+  run(program: Program, state: State, fds: Fds, main: boolean): Promise<void> {
+    return this.finish(() => this.list(program, state, fds, main), state, fds, main);
+  }
+
+  private finish(run: () => Promise<void>, state: State, fds: Fds, main: boolean): Promise<void> {
+    return finish(
+      state,
+      run,
+      (text) => this.evaluate({ text }, state, fds, 0, main),
+      main && this.bash,
+    );
+  }
+
   /** `main`: the program's own shell, not a subshell of it. */
   async list(program: Program, state: State, fds: Fds, main: boolean): Promise<void> {
     for (const [index, { join, stages, negate }] of program.entries()) {
       if ((join === '&&' && state.status !== 0) || (join === '||' && state.status === 0)) continue;
       this.host.checkpoint?.();
       const next = program[index + 1]?.join ?? ';';
-      const run = (): Promise<void> =>
-        stages.length === 1
+      const run = async (): Promise<void> => {
+        await (stages.length === 1
           ? this.command(stages[0]!, state, fds, main)
-          : this.pipeline(stages, state, fds);
+          : this.pipeline(stages, state, fds));
+        if (state.pendingInt) {
+          state.pendingInt = false;
+          if (state.onInt)
+            await action(state, state.onInt, (text) =>
+              this.evaluate({ text }, state, fds, 0, main),
+            );
+        }
+      };
       if (negate || next !== ';') {
         try {
           await this.testing(state, run);
@@ -208,13 +208,13 @@ export class Runner {
       const own = new Map(fds);
       if (input) own.set(0, input);
       if (next) own.set(1, next.output);
-      exit = await this.subshell((s) => {
+      exit = await this.subshell(state, own, (s) => {
         s.inner = state.inner;
         if (this.bash && stage.kind !== 'simple') s.loops = 0;
         s.alone = true;
         s.shed('stage', stage);
         return this.command(stage, s, own, false);
-      }, state).catch((error) => {
+      }).catch((error) => {
         // The later stages would end by the key too.
         throw next && error instanceof Interrupted ? new Interrupted() : error;
       });
@@ -231,12 +231,16 @@ export class Runner {
     while (held.length > 0) await this.host.wait?.(held.splice(0));
   }
 
-  private async subshell(run: (state: State) => Promise<void>, state: State): Promise<ProcessExit> {
+  private async subshell(
+    state: State,
+    fds: Fds,
+    run: (state: State) => Promise<void>,
+  ): Promise<ProcessExit> {
     state.jobs.forked(this.bash);
     const own = state.clone();
     if (!this.bash) own.jobs.clear();
     try {
-      await run(own);
+      await this.finish(() => run(own), own, fds, false);
       return own.ended;
     } catch (error) {
       if (error instanceof Exit) return error.exit;
@@ -307,12 +311,13 @@ export class Runner {
     main: boolean,
   ): Promise<void> {
     if (command.kind === 'subshell') {
-      state.exit = await this.subshell((s) => {
+      const fds = new Map(own);
+      state.exit = await this.subshell(state, fds, (s) => {
         // `break` knows no loop outside `( )`; in dash it ends the subshell.
         if (this.bash) s.loops = 0;
         s.jobs.clear();
-        return this.list(command.body, s, new Map(own), false);
-      }, state);
+        return this.list(command.body, s, fds, false);
+      });
     } else if (command.kind === 'group') {
       await this.list(command.body, state, own, main);
     } else if (command.kind === 'if') {
@@ -745,13 +750,13 @@ export class Runner {
   private async substitute(body: Program, { state, fds, track }: Reading): Promise<string> {
     const file = this.bash ? loneInput(body) : undefined;
     const output = pipe();
-    const exit = await this.subshell(async (own) => {
+    const inner = new Map(fds).set(1, output.output);
+    const exit = await this.subshell(state, inner, async (own) => {
       // bash starts it without `set -e`; dash without the test around it.
       if (this.bash) own.errexit = false;
       else own.tested = false;
       own.level++;
       if (body.length === 0) own.status = 0;
-      const inner = new Map(fds).set(1, output.output);
       if (!file) return this.list(body, own, inner, false);
       const { reader } = (await this.redirects.open(file, own, inner)).fds.get(0) ?? {};
       for (;;) {
@@ -761,7 +766,7 @@ export class Runner {
         output.output.writer!.write(chunk);
       }
       own.status = 0;
-    }, state).catch((error: unknown) => {
+    }).catch((error: unknown) => {
       if (error instanceof RedirectFailed) return { code: 1, signal: null } as const;
       throw error;
     });

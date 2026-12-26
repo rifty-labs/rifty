@@ -18,14 +18,14 @@ import {
   type ChildCommandStdio,
   type ExecCommandOptions,
   type LookupAt,
+  Replaced,
   execCommands,
   nodeProgram,
 } from './exec-commands.ts';
-import { type ShellProcesses, ownProcesses } from './processes.ts';
+import type { ShellProcesses } from './processes.ts';
 import { physicalCwd } from './program-dirs.ts';
 import { checkShFile, openShFile, readShFile } from './sh-file.ts';
 import { type ShInvocation, type ShLine, fileArgv, parseShInvocation } from './sh-invocation.ts';
-import { Replaced } from './shell-state.ts';
 import type { ShellOptions } from './shell.ts';
 import type { CommandContext, ProcessExit, ShellCommand } from './types.ts';
 
@@ -113,7 +113,7 @@ async function runSh(
 ): Promise<ProcessExit> {
   const { fileSystem, externalNpx, assertCommand, processes, writes } = options;
   const fs = fileSystem?.() ?? syncMirror();
-  const { Shell } = await import('./shell.ts');
+  const { Shell, ownProcesses } = await import('./shell.ts');
   const nodePrograms = options.nodePrograms?.() ?? {};
   const runNode = (args: readonly string[], ctx: CommandContext): Promise<ProcessExit> => {
     const cwd = physicalCwd(fs, ctx.cwd); // getcwd's
@@ -164,6 +164,7 @@ async function runSh(
   }
   try {
     const result = await shell.run(text, {
+      ...(io.listenInt && { listenInt: io.listenInt }),
       ...(io.pid === undefined ? {} : { process: io.pid }),
       ...(io.signal === undefined ? {} : { signal: io.signal }),
       ...(io.stdin === undefined ? {} : { stdin: io.stdin }),

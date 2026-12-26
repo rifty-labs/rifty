@@ -71,6 +71,7 @@ export const processTable: Pick<ShellProcesses, 'list' | 'signal'> = {
 export const shellProcesses: ShellProcesses = {
   ...processTable,
   start(command, parent, end) {
+    let interrupt: (() => void) | undefined;
     let settle = (): void => {};
     const handle = globalProcessManager.spawn(
       command,
@@ -79,6 +80,10 @@ export const shellProcesses: ShellProcesses = {
         // Its programs get the signal, as npm passes it on and as a terminal's job gets it whole;
         // the job ends of it once they have.
         io.onSignal?.((signal) => {
+          if (signal === 'SIGINT' && interrupt) {
+            interrupt();
+            return true;
+          }
           const programs = childrenOf(handle.pid);
           const ends = !isIgnoredByDefault(signal);
           const npm = ends ? catchOnce(handle.pid) : undefined;
@@ -104,6 +109,9 @@ export const shellProcesses: ShellProcesses = {
     });
     return {
       pid: handle.pid,
+      listenInt: (listener) => {
+        interrupt = listener;
+      },
       runs: (command) => {
         if (handle.kind === 'same-realm') handle.command = command;
       },

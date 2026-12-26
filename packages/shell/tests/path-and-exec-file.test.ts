@@ -136,7 +136,7 @@ describe('Shell runs a file by its #! line', () => {
   // ADR-0618: the whole file is checked before sh starts; a refusal starts no sh process.
   it('a typed sh file is preflighted before sh starts', async () => {
     const fileSystem = new MemoryFsSync();
-    fileSystem.loadFixture({ '/p/bad': '#!/bin/sh\nif false; then trap x 0; fi\n' });
+    fileSystem.loadFixture({ '/p/bad': '#!/bin/sh\nif false; then umask 022; fi\n' });
     const sh = recording();
     const shell = new Shell({
       cwd: '/p',
@@ -146,7 +146,7 @@ describe('Shell runs a file by its #! line', () => {
     });
     expect(await shell.run('./bad')).toMatchObject({
       exitCode: 1,
-      stderr: expect.stringContaining('shell.builtin (/p/bad: line 2: `trap`'),
+      stderr: expect.stringContaining('shell.builtin (/p/bad: line 2: `umask`'),
     });
     expect(sh.calls).toEqual([]);
   });
