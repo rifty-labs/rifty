@@ -22,7 +22,7 @@ export function diffEntry(filepath: string, before?: DiffSide, after?: DiffSide)
   let hunks: DiffHunk[] | undefined;
   return {
     ...file,
-    // Asked for by a patch alone: it takes memory of lines before × lines after.
+    // Made for a patch alone: a list has no use for them.
     get hunks() {
       const decoder = new TextDecoder();
       hunks ??= lineDiff(decoder.decode(was), decoder.decode(is));
