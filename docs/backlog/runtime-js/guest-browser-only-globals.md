@@ -31,6 +31,10 @@ browser's own names (`name`, `onmessage`, `postMessage`, `requestAnimationFrame`
 `__riftyImport` and `Symbol(rifty.runtime-js.sandbox-toolchain.resident-transition.v1)`. Not enumerable, so not
 printed: `queueMicrotask`, `structuredClone`, `atob`, `btoa`, `crypto`, `navigator` (Node prints them).
 
+2026-12-26: jest 30.5.2's node environment is such a package. Its global inherits from the realm's, so
+`_global.scheduler` in `@sinonjs/fake-timers` 15.5.0 runs the browser's getter on another object: `Illegal invocation`,
+every test file of that environment (`npm-client/jest-30-native-resolver`).
+
 ## Question
 
 Can a no-COI main program run in a Worker of rifty's, as its children do

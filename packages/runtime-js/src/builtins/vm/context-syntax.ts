@@ -26,18 +26,39 @@ export function checkSyntax(code: string): void {
   if (DIRECTIVES.test(text)) new HostFunction(text);
 }
 
-/** Node's head of a `SyntaxError`'s stack: where acorn stopped, the line and a mark under it. */
-function place(error: unknown, code: string, at: { line: number; column: number }, script: Place) {
+const TOKEN = /^(?:[\w$]+|"[^"]*"|'[^']*'|["'].*|\/\*.*|.)/;
+const LAST_TOKEN = /(?:[\w$]+|"[^"]*"|'[^']*'|\S)(?=\s*$)/;
+const REGEXP = /^\/(?:\\.|\[(?:\\.|[^\]\\])*\]|[^/\\])+\/\w*/;
+
+/** What V8 marks of `code` for `message`, where acorn stopped at `pos`: start and length. */
+function marked(message: string, code: string, pos: number): readonly [number, number] {
+  if (message === 'Unexpected end of input') return [code.length, 0];
+  // V8 is still at the token before.
+  if (/^(?:missing \) after argument list|await is only valid)/.test(message)) {
+    const last = LAST_TOKEN.exec(code.slice(0, pos));
+    if (last) return [last.index, last[0].length];
+  }
+  let at = pos;
+  let token = TOKEN;
+  if (/^Cannot use 'import\.meta'/.test(message)) at = code.indexOf('meta', pos);
+  // One character of a name declared twice.
+  else if (/already been declared$/.test(message)) token = /^./;
+  else if (/^Invalid regular expression/.test(message)) {
+    at = pos - 1;
+    token = REGEXP;
+  }
+  return [at, token.exec(code.slice(at))?.[0].length ?? 0];
+}
+
+/** Node's head of a `SyntaxError`'s stack: the line acorn stopped on, at `pos`, and a mark under it. */
+export function place(error: unknown, code: string, pos: number, script: Place): void {
   if (!(error instanceof SyntaxError)) return;
-  const line = code.split(/\r\n|[\n\r\u2028\u2029]/)[at.line - 1] ?? '';
-  // V8 marks one character of a name declared twice, and nothing at the end of the code.
-  const token = /already been declared$/.test(error.message)
-    ? /^./
-    : /^(?:[\w$]+|"[^"]*"|'[^']*'|.)/;
-  const mark =
-    line.slice(0, at.column).replace(/[^\t]/g, ' ') +
-    '^'.repeat(token.exec(line.slice(at.column))?.[0].length ?? 0);
-  const head = `${script.filename ?? 'evalmachine.<anonymous>'}:${at.line + (script.lineOffset ?? 0)}`;
+  const [start, length] = marked(error.message, code, pos);
+  const before = code.slice(0, start).split(/\r\n|[\n\r\u2028\u2029]/);
+  const own = before[before.length - 1] ?? '';
+  const line = own + (/^.*/.exec(code.slice(start))?.[0] ?? '');
+  const mark = own.replace(/[^\t]/g, ' ') + '^'.repeat(length);
+  const head = `${script.filename ?? 'evalmachine.<anonymous>'}:${before.length + (script.lineOffset ?? 0)}`;
   Object.defineProperty(error, 'stack', {
     value: `${head}\n${line}\n${mark}\n\n${error.stack}`,
     writable: true,
@@ -47,12 +68,12 @@ function place(error: unknown, code: string, at: { line: number; column: number 
 
 /** `code` acorn refused: the engine's `SyntaxError`, or syntax only the engine knows. */
 export function unknownSyntax(code: string, error: unknown, script?: Place): unknown {
-  const { loc, message } = error as { loc?: { line: number; column: number }; message: string };
+  const { pos, message } = error as { pos?: number; message: string };
   try {
     checkSyntax(code);
   } catch (refused) {
     // Node adds the head as an error leaves a script: one of `eval` may be caught in it.
-    if (loc && script) place(refused, code, loc, script);
+    if (pos !== undefined && script) place(refused, code, pos, script);
     return refused;
   }
   // Too deep for the parser.

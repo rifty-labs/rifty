@@ -14,6 +14,7 @@ import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { importSettled, importStarted } from '../internal/pending-imports.ts';
 import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { type BuiltinOverrides, setSameRealmLoader } from '../internal/same-realm-loader.ts';
+import { publishRuntimeGlobal } from '../internal/worker-globals.ts';
 import { CJS_CACHE_MISS, tryLoadCachedCjs } from './cjs-cache.ts';
 import { createCjsInteropAuthority } from './cjs-interop-authority.ts';
 import type { CjsAnalysis } from './cjs-source-rewrite.ts';
@@ -582,7 +583,10 @@ function createModuleLoaderCore(
   }
 
   const detachedRequire = (from: string) => makeRequire(from, createRequireParent(from, deps));
-  if (builtinOverrides === undefined) __setCreateRequireImpl(detachedRequire);
+  if (builtinOverrides === undefined) {
+    __setCreateRequireImpl(detachedRequire);
+    publishRuntimeGlobal('importFrom', (file) => createDynamicImport(file, deps));
+  }
 
   const loader: ModuleLoader = {
     require(specifier, from = cwd) {
