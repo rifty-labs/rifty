@@ -78,9 +78,9 @@ export const ALLOWLIST = [
   },
   {
     file: 'packages/workbench/src/workers/project-vfs-arrival-order.fault.test.ts',
-    count: 2,
-    digest: 'c1225e055c19',
-    why: 'completeness tripwire for ADR-0667 §Entry points, not acceptance (the 720-cell matrix is): a new admission path or a new writer into the package FIFO beside the gate is no behavior a test can find before it has its row',
+    count: 1,
+    digest: 'b892917820ab',
+    why: 'completeness tripwire for ADR-0667 §Entry points, not acceptance (the 696-cell matrix is): a new admission path or a new writer into the package FIFO beside the gate is no behavior a test can find before it has its row',
   },
   {
     file: 'packages/workbench/src/workers/kernel-worker-entry.test.ts',

@@ -123,7 +123,7 @@ async function run(c: Case, guarded: boolean): Promise<Observed> {
     kind === 'none'
       ? undefined
       : (intents, apply) => {
-          const script = intents.some((intent) => intent.path !== '/audit');
+          const script = intents.some((intent) => 'path' in intent && intent.path !== '/audit');
           if (script) mutations++;
           if (kind === 'sync') return apply();
           if (kind === 'mutates') {
