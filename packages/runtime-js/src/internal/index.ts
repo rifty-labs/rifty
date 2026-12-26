@@ -168,6 +168,7 @@ export {
 export { type ReadFileHeadSource, readFileHeadReplyOf } from '../ipc/fs-rpc-protocol.ts';
 export {
   awaitDrain,
+  awaitProgramDrain,
   drainProgramEntry,
   releaseNodeEvalDrainOwnership,
 } from './event-loop-keepalive.ts';

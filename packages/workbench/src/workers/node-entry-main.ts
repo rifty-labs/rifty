@@ -43,7 +43,7 @@ import {
 } from '@riftydev/runtime-js/builtins/process';
 import {
   type EsmTransformStore,
-  awaitDrain,
+  awaitProgramDrain,
   drainProgramEntry,
   exitNodeProcessAfterJobs,
   installChildCommandExecutor,
@@ -213,8 +213,10 @@ export async function runNodeEntryBootstrap(): Promise<void> {
    * ES module entry whose evaluation stalls ends; a source without a file (`-e`, an eval Worker)
    * drains after its run: it may first wait for the TypeScript compiler chunk.
    */
-  const runEntryToDrain = (options?: Parameters<typeof awaitDrain>[0]): Promise<void> =>
-    hasNoFile ? runEntry().then(() => awaitDrain(options)) : drainProgramEntry(runEntry(), options);
+  const runEntryToDrain = (): Promise<void> =>
+    hasNoFile
+      ? runEntry().then(() => awaitProgramDrain(portsHoldLoop))
+      : drainProgramEntry(runEntry(), { hasRef: portsHoldLoop });
 
   const runEntry = (): Promise<void> =>
     launch.kind === 'eval'
@@ -246,7 +248,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
   // The unhandledrejection trap + drain hook are ALREADY installed in this realm at
   // module top-level in kernel-worker-entry.ts (`installEventLoopKeepalive()`, beside
   // `installTimerGlobals()` — runs at worker module load, before any spawn; NOT in the
-  // pre-entry hook). For a run-to-completion script (no listen) `awaitDrain` surfaces a
+  // pre-entry hook). For a run-to-completion script (no listen) the drain surfaces a
   // detached async rejection loudly (stderr + exit 1). The same drain remains
   // active while listening; a pending entry retains browser error reporting.
   //
@@ -272,7 +274,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
       // (nodemon) whose referenced watcher/timer handles are its Node lifetime.
       // The owner signal/peer boundary remains the physical stop authority.
       drainFromLaunch: launch.kind !== 'eval',
-      awaitDrain: () => awaitDrain({ hasRef: portsHoldLoop }),
+      awaitDrain: () => awaitProgramDrain(portsHoldLoop),
       servePreview,
       postListening: (ports) => postNodeProcessListeningControl(proc, ports, previewScope),
       exit: (...code) => nodeExit(...code),
@@ -282,7 +284,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
     // ADR-0446 §5: a worker thread ends when its loop drains — no cap, as in Node
     // (a referenced `parentPort` or a listening server keeps it until terminate()) — then Node's exit:
     // `'exit'` once, then `exitCode ?? 0` (ADR-0445 rule 6). The throw carries the code.
-    await runEntryToDrain({ hasRef: portsHoldLoop });
+    await runEntryToDrain();
     await exitNodeProcessAfterJobs(proc);
   }
 }

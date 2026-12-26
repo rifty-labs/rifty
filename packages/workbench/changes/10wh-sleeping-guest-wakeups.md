@@ -1,0 +1,1 @@
+- Node programs in browser Workers can wait for a referenced timer without repeatedly scheduling host timers to check for exit.

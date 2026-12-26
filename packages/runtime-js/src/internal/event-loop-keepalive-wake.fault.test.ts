@@ -5,6 +5,7 @@ import { NodeProcess, resetNodeProcessExit } from '../builtins/process.ts';
 import { clearTimeout as cancel, setTimeout as timeout } from '../builtins/timers.ts';
 import {
   awaitDrain,
+  awaitProgramDrain,
   drainProgramEntry,
   holdForHop,
   readByLoop,
@@ -28,7 +29,11 @@ afterEach(() => {
   resetKeepalive();
 });
 
-it('the first host check starts no more timers while a runtime handle holds the loop', async () => {
+it.each([
+  ['program entry', () => drainProgramEntry(Promise.resolve(), { hasRef: () => false })],
+  ['foreground', () => awaitProgramDrain(() => false)],
+  ['without options', () => awaitDrain()],
+] as const)('%s starts no more timers while a runtime handle holds the loop', async (_, start) => {
   const timer = timeout(() => {}, 60_000);
   // Observe the real host scheduler. Count only the drain's first timer and its descendants.
   const checks = new Set<number>();
@@ -38,7 +43,7 @@ it('the first host check starts no more timers while a runtime handle holds the 
       if (type === 'Timeout' && (starting || checks.has(trigger))) checks.add(id);
     },
   }).enable();
-  const drain = drainProgramEntry(Promise.resolve(), { hasRef: () => false });
+  const drain = start();
   starting = false;
   try {
     await task();
@@ -50,33 +55,40 @@ it('the first host check starts no more timers while a runtime handle holds the 
   }
 });
 
-it('wakes both drains, resamples after ref churn, then waits for the hop and caller', async () => {
-  ref();
-  let listening = true;
-  const seen: string[] = [];
-  const outer = awaitDrain({ hasRef: () => listening }).then(() => seen.push('outer'));
-  const inner = awaitDrain({ capMs: Number.POSITIVE_INFINITY, followed: true }).then(() =>
-    seen.push('inner'),
-  );
-  await task();
-  unref();
-  readByLoop(() => seen.push('signal'));
-  ref();
-  await task();
-  await task();
-  expect(seen).toEqual(['signal']);
-  const hopped = holdForHop();
-  unref();
-  await task();
-  await task();
-  expect(seen).toEqual(['signal']);
-  hopped();
-  await inner;
-  expect(seen).toEqual(['signal', 'inner']);
-  listening = false;
-  await outer;
-  expect(seen).toEqual(['signal', 'inner', 'outer']);
-});
+it.each(['private', 'caller-owned'])(
+  '%s options: both drains resample after ref churn, then wait for the hop and caller',
+  async (owner) => {
+    ref();
+    let listening = true;
+    const seen: string[] = [];
+    const hasRef = () => listening;
+    const opts = { capMs: Number.POSITIVE_INFINITY, followed: true } as const;
+    const outer = (owner === 'private' ? awaitProgramDrain(hasRef) : awaitDrain({ hasRef })).then(
+      () => seen.push('outer'),
+    );
+    const inner = (
+      owner === 'private' ? drainProgramEntry(Promise.resolve(), opts) : awaitDrain(opts)
+    ).then(() => seen.push('inner'));
+    await task();
+    unref();
+    readByLoop(() => seen.push('signal'));
+    ref();
+    await task();
+    await task();
+    expect(seen).toEqual(['signal']);
+    const hopped = holdForHop();
+    unref();
+    await task();
+    await task();
+    expect(seen).toEqual(['signal']);
+    hopped();
+    await inner;
+    expect(seen).toEqual(['signal', 'inner']);
+    listening = false;
+    await outer;
+    expect(seen).toEqual(['signal', 'inner', 'outer']);
+  },
+);
 
 it('a rejection wakes a held drain and also wins behind its first idle sample', async () => {
   for (const idle of [false, true]) {
@@ -209,19 +221,23 @@ it.each(['at launch', 'before the first check', 'by proxy'])(
   },
 );
 
-it('reset wakes every parked drain and leaves no abandoned signal reader', async () => {
-  ref();
-  const events: string[] = [];
-  for (const id of ['first', 'second']) {
-    void awaitDrain({ followed: true }).then(() => events.push(id));
-  }
-  await task();
-  resetKeepalive();
-  await task();
-  await task();
-  readByLoop(() => events.push('delivered'));
-  expect(events).toEqual(['first', 'second', 'delivered']);
-});
+it.each([1, 2])(
+  'reset wakes the loop with %i drain(s) and leaves no abandoned signal reader',
+  async (count) => {
+    ref();
+    const events: string[] = [];
+    const ids = ['first', 'second'].slice(0, count);
+    for (const id of ids) {
+      void drainProgramEntry(Promise.resolve(), { followed: true }).then(() => events.push(id));
+    }
+    await task();
+    resetKeepalive();
+    await task();
+    await task();
+    readByLoop(() => events.push('delivered'));
+    expect(events).toEqual([...ids, 'delivered']);
+  },
+);
 
 it('a lease released while inspecting a stale exit signal cannot park afterwards', async () => {
   const process = new NodeProcess();
@@ -257,4 +273,94 @@ it('a lease released while inspecting a stale exit signal cannot park afterwards
   unref();
   await drain;
   expect(whileHeld).toBe(true);
+});
+
+it('honors a release added after the first held check, before a competing rejection', async () => {
+  ref();
+  const options: { released?: () => boolean } = {};
+  const caller = awaitDrain(options);
+  const other = awaitDrain();
+  await task();
+  options.released = () => true;
+  let released = false;
+  void caller.then(() => {
+    released = true;
+  });
+  await task();
+  const whileHeld = released;
+  const error = new Error('other drain');
+  recordRejection(error);
+  await expect(other).rejects.toBe(error);
+  await caller;
+  expect(whileHeld).toBe(true);
+});
+
+it('a caller can supply a release method through a proxy after the first check', async () => {
+  ref();
+  let probe = false;
+  const lookedUp: PropertyKey[] = [];
+  const options = new Proxy(
+    {},
+    {
+      get(target, key, receiver) {
+        if (key === 'released' && probe) return () => true;
+        return Reflect.get(target, key, receiver);
+      },
+      has(target, key) {
+        lookedUp.push(key);
+        return Reflect.has(target, key);
+      },
+    },
+  );
+  let released = false;
+  const drain = awaitDrain(options).then(() => {
+    released = true;
+  });
+  await task();
+  probe = true;
+  await task();
+  const whileHeld = released;
+  unref();
+  await drain;
+  expect({ whileHeld, lookedUp }).toEqual({ whileHeld: true, lookedUp: [] });
+});
+
+it('the program entry options remain live once hasRef has received the copy', async () => {
+  let receiver!: { released?: () => boolean };
+  let released = false;
+  const drain = drainProgramEntry(Promise.resolve(), {
+    hasRef() {
+      receiver = this;
+      return true;
+    },
+  }).then(() => {
+    released = true;
+  });
+  await task();
+  ref();
+  await task();
+  receiver.released = () => true;
+  await task();
+  const whileHeld = released;
+  unref();
+  await drain;
+  expect(whileHeld).toBe(true);
+});
+
+it('a signal in a transient idle gap does not reorder foreground drains', async () => {
+  ref();
+  const seen: string[] = [];
+  const start = (id: string) => awaitProgramDrain(() => false).then(() => seen.push(id));
+  const a = start('a');
+  await task(); // Already asleep when the second drain starts.
+  const b = start('b');
+  await task();
+  unref();
+  readByLoop(() => seen.push('signal'));
+  ref();
+  await task();
+  await task();
+  unref();
+  await Promise.all([a, b]);
+  expect(seen).toEqual(['signal', 'a', 'b']);
 });

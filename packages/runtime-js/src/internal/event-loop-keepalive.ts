@@ -11,7 +11,7 @@
  * child's safety-net, not Node's, which has none (see ADR + compat matrix).
  */
 
-import { isWorker, primordials, realmRecord } from '@riftydev/io';
+import { isWorker, realmRecord } from '@riftydev/io';
 import { enqueueMicrotask, runTurn } from '@riftydev/io/internal';
 import {
   beginNodeProcessNaturalExit,
@@ -37,8 +37,7 @@ interface KeepaliveState {
   tickHops: number;
   onHopsDone: (() => void)[];
   loop: DrainedLoop | null;
-  /** All sleeping drains, including a launcher's alongside its entry's own drain. */
-  readonly parked: Set<() => void> | null;
+  readonly worker: boolean;
   rejection: { reason: unknown; origin: NodeEvalTerminalOrigin } | null;
   nodeEvalLifecycle: NodeEvalLifecycleRecord | null;
   nodeEvalDrainOwner: object | null;
@@ -92,7 +91,7 @@ function createKeepaliveState(): KeepaliveState {
         loop: null,
         // Workers receive rejection events independently. In isolated-vm a V8
         // task's rejection may wait for the next host task (ADR-0557).
-        parked: isWorker() ? new (primordials.SafeSet as SetConstructor)<() => void>() : null,
+        worker: isWorker(),
         rejection: null,
         nodeEvalLifecycle: null,
         nodeEvalDrainOwner: null,
@@ -122,13 +121,6 @@ export function readByLoop(run: () => void, kept = run): void {
   else loop.read(run, kept);
 }
 
-/** Resume on the host task queue, never inside the handle or terminal that woke us. */
-function wakeDrains(state: KeepaliveState): void {
-  if (state.parked === null || state.parked.size === 0) return;
-  for (const tick of state.parked) state.hostSetTimeout(tick, 0);
-  state.parked.clear();
-}
-
 /** Increment the active-handle count (timer/immediate/import scheduled). */
 export function ref(): void {
   keepaliveState().refCount += 1;
@@ -138,7 +130,7 @@ export function ref(): void {
 export function unref(): void {
   const state = keepaliveState();
   if (state.refCount === 0) return;
-  if (--state.refCount === 0) wakeDrains(state);
+  if (--state.refCount === 0) state.loop?.wake();
 }
 
 /** Ticks (or a turn behind them) wait for their hop: the drain waits, the loop is not held. */
@@ -169,7 +161,7 @@ function setRejection(
   origin: NodeEvalTerminalOrigin,
 ): void {
   state.rejection = { reason, origin };
-  wakeDrains(state);
+  state.loop?.wake();
 }
 
 /** Record the first unhandled rejection so `awaitDrain` surfaces it loudly. */
@@ -284,7 +276,7 @@ export function beginNodeEvalExplicitExit(
   const record = state.nodeEvalLifecycle;
   // NodeProcess.requestExit comes through here for file entries too. Even a caught
   // exit signal ends the drain through readNodeProcessTerminal on its next task.
-  wakeDrains(state);
+  state.loop?.wake();
   if (record === null) return false;
   if (record.terminalClaimed) return true;
   record.terminalClaimed = true;
@@ -405,7 +397,7 @@ export function resetKeepalive(): void {
   state.nodeEvalLifecycle = null;
   state.nodeEvalDrainOwner = null;
   state.nodeEvalDirectTerminalPending = false;
-  wakeDrains(state);
+  state.loop?.wake();
 }
 
 /**
@@ -417,7 +409,7 @@ export function releaseNodeEvalDrainOwnership(): void {
   const state = keepaliveState();
   if (state.nodeEvalDrainOwner === null) return;
   state.nodeEvalDrainOwner = null;
-  wakeDrains(state);
+  state.loop?.wake();
   const record = state.nodeEvalLifecycle;
   if (record?.pendingTerminal !== null && record?.pendingTerminal !== undefined) {
     completeNodeEvalTerminalWithoutDrain(state, record, record.pendingTerminal);
@@ -486,7 +478,17 @@ function beforeExitTurn(held: () => boolean, alive: () => void): boolean {
  * complete before refCount is first sampled — that is what makes the prettier-
  * class detached promise reach `run()` before the realm is reaped.
  */
-export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
+export function awaitDrain(opts: DrainOptions | undefined = undefined): Promise<void> {
+  // A caller can install a release probe even after the first held check.
+  return opts === undefined ? drain({}, true) : drain(opts, false);
+}
+
+/** A launcher's uncapped drain. The only external input is the current port query. */
+export function awaitProgramDrain(hasRef?: () => boolean): Promise<void> {
+  return drain({ hasRef }, true);
+}
+
+function drain(opts: DrainOptions, ownsOptions: boolean): Promise<void> {
   const initialState = keepaliveState();
   if (initialState.nodeEvalDirectTerminalPending) {
     // A direct terminal already owns print + diagnostic/control. Resolving or
@@ -495,17 +497,21 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
   }
   const nodeEvalDrainLease = initialState.nodeEvalLifecycle === null ? null : {};
   if (nodeEvalDrainLease !== null) {
-    if (initialState.nodeEvalDrainOwner !== null) wakeDrains(initialState);
+    if (initialState.nodeEvalDrainOwner !== null) initialState.loop?.wake();
     initialState.nodeEvalDrainOwner = nodeEvalDrainLease;
   }
   const leaseLost = () =>
     nodeEvalDrainLease !== null && initialState.nodeEvalDrainOwner !== nodeEvalDrainLease;
   const { capMs, scheduleMacrotask } = opts;
-  // Caller-scheduled rounds and a finite cap keep their own cadence.
-  const parked =
-    scheduleMacrotask === undefined && (capMs === undefined || capMs === NO_CAP)
-      ? initialState.parked
-      : null;
+  // Overlapping drains retain task order by polling. Only private options can
+  // be inspected without calling a getter or Proxy trap.
+  let canPark =
+    initialState.worker &&
+    initialState.loop === null &&
+    ownsOptions &&
+    scheduleMacrotask === undefined &&
+    (capMs === undefined || capMs === NO_CAP) &&
+    !('released' in opts);
   const schedule =
     scheduleMacrotask ??
     ((cb: () => void) => {
@@ -571,21 +577,22 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
         reject,
       ]);
     };
-    const held = (): boolean => keepaliveState().refCount > 0 || opts.hasRef?.() === true;
+    const held = (): boolean => {
+      if (initialState.refCount > 0) return true;
+      // The first hasRef call exposes our copy as its receiver. From then on
+      // it too can acquire a release probe between checks.
+      if (canPark && 'hasRef' in opts) canPark = false;
+      return opts.hasRef?.() === true;
+    };
     const loop = new DrainedLoop(initialState, held, schedule);
     const tick = (): void => {
       const state = keepaliveState();
-      const taken = leaseLost();
-      const release = taken ? undefined : opts.released;
-      if (taken || (release != null && reflectApplyPrimordial(release, opts, []))) {
+      if (leaseLost() || opts.released?.()) {
         terminal = true;
         loop.release();
         resolve();
         return;
       }
-      // A getter may return a probe only later, a Proxy may supply one without
-      // declaring the property. Sample once on the host task, as before parking.
-      const canPark = parked !== null && release === undefined && !('released' in opts);
       const rejection = currentRejection(state);
       if (rejection !== null) {
         finish({ kind: 'rejected', reason: rejection.reason, origin: rejection.origin });
@@ -598,9 +605,6 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
         finish({ kind: 'rejected', reason: exited, origin: 'explicit-exit' });
         return;
       }
-      // A runtime ref short-circuits hasRef. Recheck the lease: currentRejection
-      // can run a getter on a stale signal before we subscribe.
-      const park = canPark && state.refCount > 0 && !leaseLost();
       if (state.tickHops === 0 && !held()) {
         // ADR-0445 rule 7: Chromium queues `unhandledrejection` as its own task,
         // possibly behind this sample — settle only when the next host task
@@ -629,9 +633,10 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
       idleConfirmed = false;
       if (held()) {
         beforeExitDue = true;
-        if (park) parked.add(tick);
+        // currentRejection can run a getter on a stale signal. Recheck ownership.
+        const parked = canPark && state.refCount > 0 && !leaseLost() && loop.park(tick);
         loop.goOn();
-        if (park) return;
+        if (parked) return;
       }
       if (opts.entryPending?.()) start = now();
       if (capMs !== undefined && now() - start > capMs) {
@@ -671,7 +676,7 @@ export function drainProgramEntry(entry: Promise<void>, opts: DrainOptions = {})
         reject(error);
       },
     ]);
-    const drained = awaitDrain({ ...opts, entryPending: () => pending });
+    const drained = drain({ ...opts, entryPending: () => pending }, true);
     void reflectApplyPrimordial(promiseThenPrimordial, drained, [resolve, reject]);
   });
 }

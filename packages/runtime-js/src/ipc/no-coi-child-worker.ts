@@ -25,7 +25,7 @@ import { type NodeProcess, bindNodeProcessDescendantAuthority } from '../builtin
 import { installTimerGlobals } from '../builtins/timers.ts';
 import { setVmEngineOverride } from '../builtins/vm/engine-name.ts';
 import {
-  awaitDrain,
+  awaitProgramDrain,
   drainProgramEntry,
   exitNodeProcessAfterJobs,
 } from '../internal/event-loop-keepalive.ts';
@@ -168,7 +168,6 @@ export function installNoCoiChildWorker(
         stderr: (text) => proc.stderr.write(text),
       });
       installGuestRealm();
-      const drain = { hasRef: portsHoldLoop };
       if (init.eval !== undefined) {
         await runNodeEntry({
           ...nodeEvalEntryOptions(init.eval),
@@ -176,14 +175,16 @@ export function installNoCoiChildWorker(
           vfs,
           cwd: init.cwd,
         });
-        await awaitDrain(drain);
+        await awaitProgramDrain(portsHoldLoop);
       } else {
         const entryPath = init.argv[1];
         if (entryPath === undefined) throw new Error('child entry is missing');
         const code = await enterProgram?.(entryPath, api.call);
         if (code !== undefined) proc.exit(code);
         // ADR-0594: the drain runs from launch; a stalled ES module entry ends at it.
-        await drainProgramEntry(runNodeEntry({ vfs, entryPath, cwd: init.cwd, ...twins }), drain);
+        await drainProgramEntry(runNodeEntry({ vfs, entryPath, cwd: init.cwd, ...twins }), {
+          hasRef: portsHoldLoop,
+        });
       }
       // In one frame: the browser's own report goes by the owner, and may come after the exit.
       await exitNodeProcessAfterJobs(proc, (error, code) => {

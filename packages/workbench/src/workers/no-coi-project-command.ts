@@ -12,7 +12,7 @@ import {
   type ToolchainCommandResult,
   activeRefs,
   assertProjectCommand,
-  awaitDrain,
+  awaitProgramDrain,
   captureNodeProcessGlobals,
   classifyNodeInvocation,
   exitNodeProcessAfterJobs,
@@ -224,7 +224,7 @@ export async function runNoCoiProjectCommand(
       // The drain settles with the terminal, else runs the entry's scheduled work.
       let terminal: ReturnType<typeof terminalExit> = null;
       try {
-        await awaitDrain({ hasRef: net?.holdLoop });
+        await awaitProgramDrain(net?.holdLoop);
       } catch (error) {
         endHttp?.();
         terminal = terminalExit(error, invocation, evaluating || cutShort);
