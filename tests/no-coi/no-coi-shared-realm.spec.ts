@@ -943,8 +943,8 @@ test('a domain a program left entered is not the next command’s', async ({ pag
     '-e',
     `const d = require('domain').create();
     d.on('error', (e) => console.log('caught ' + e.message));
-    process.on('unhandledRejection', (e) => console.log('nobody caught ' + e.message));
-    d.run(() => { Promise.reject(new Error('rejected')) });`,
+    process.on('uncaughtException', (e) => console.log('nobody caught ' + e.message));
+    d.run(() => setTimeout(() => { throw new Error('timer') }));`,
   );
   const steps = [
     evalStep(
@@ -969,8 +969,7 @@ test('a domain a program left entered is not the next command’s', async ({ pag
       console.log(require('events').usingDomains);
       try { process.setUncaughtExceptionCaptureCallback(() => {}) } catch (e) { console.log(e.code) }
       d.on('error', (e) => console.log('caught ' + e.message));
-      d.run(() => { new Promise((_, reject) => setTimeout(reject, 1, new Error('rejected'))) });
-      d.run(() => setTimeout(() => { throw new Error('timer') }, 20));`,
+      d.run(() => setTimeout(() => { throw new Error('timer') }));`,
     ),
     // A program's own `queueMicrotask` is not locked, so this realm stays: two programs of one realm,
     // as in `node a && node b`, where the first one's end took `process.domain`'s accessor away.

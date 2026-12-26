@@ -78,16 +78,6 @@ export const ALLOWED = [
   ],
   ['packages/io/src/util/turn.ts', 4, 'the queues deferral.ts schedules on'],
   [
-    'packages/runtime-js/src/builtins/node-domain/domain-context.ts',
-    2,
-    'marks the end of a promise job; runs no guest code',
-  ],
-  [
-    'packages/runtime-js/src/builtins/node-domain/index.ts',
-    2,
-    'handed to node-domain.js for the mark above; no call',
-  ],
-  [
     'packages/io/src/streams/pipeline.ts',
     2,
     'detaches rifty’s own error absorbers; runs no guest code',

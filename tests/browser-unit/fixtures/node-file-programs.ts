@@ -454,10 +454,9 @@ export const builtinPrograms: readonly NodeFileProgram[] = [
     files: { 'main.js': 'globalThis.queueMicrotask = queueMicrotask;' },
     argv: ['main.js'],
   },
-  // The browser tells rejections by an event: their order, and the domains it gives them (ADR-0672).
-  // Not `no-handler.js`: its stderr is main's fatal text (process.md "Fatal error stderr bytes").
+  // Not `outside.js`: its stderr is main's fatal text (process.md "Fatal error stderr bytes").
   ...Object.entries(domainRejectionsCase.setup?.files ?? {})
-    .filter(([name]) => name.endsWith('.js') && name !== 'no-handler.js')
+    .filter(([name]) => name.endsWith('.js') && name !== 'outside.js')
     .map(([name, text]) => ({
       name: `domain-rejections-${name}`,
       files: { 'main.js': text as string },
@@ -465,7 +464,7 @@ export const builtinPrograms: readonly NodeFileProgram[] = [
     })),
   ...[2, 3, 7, 11, 12, 13].map((seed) => ({
     name: `domain-random-${seed}`,
-    files: { 'main.js': domainProgram(seed, 40, true) },
+    files: { 'main.js': domainProgram(seed, 40) },
     argv: ['main.js'],
   })),
   {

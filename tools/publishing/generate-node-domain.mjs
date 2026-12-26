@@ -44,7 +44,7 @@ if (JSON.stringify(ids) !== JSON.stringify(IMPORTS))
 /** What the file takes from the bundle (`builtins/node-domain/index.ts` `host`), by the module it is imported from. */
 const HOST = {
   '@riftydev/io': ['NotImplementedError', 'nodeEventsShared', 'primordials'],
-  '@riftydev/io/internal': ['asyncContext', 'asyncLocalStorage', 'enqueueMicrotask'],
+  '@riftydev/io/internal': ['asyncContext', 'asyncLocalStorage'],
   '../../internal/node-validators.ts': ['nodeError'],
   '../process-bootstrap-identity.ts': ['sameRealmCallbacks'],
   '../process-lifecycle-events.ts': ['exitStateOf', 'isRiftyProcessExit'],

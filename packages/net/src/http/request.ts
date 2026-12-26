@@ -138,11 +138,6 @@ interface Parked {
   readonly destroyed: boolean;
 }
 
-/** `resume` was called and its tick is still to come. */
-const resumes = (message: object): boolean =>
-  (message as { readonly _readableState: { readonly resumeScheduled: boolean } })._readableState
-    .resumeScheduled;
-
 async function pipeBodyStream(
   body: ReadableStream<Uint8Array> | null,
   target: IncomingMessage | IncomingMessageFromFetch,
@@ -186,39 +181,19 @@ async function pipeBodyStream(
   const reader = body.getReader();
   // The message's events run in the async context it was made in.
   const frame = asyncContext.c;
-  // The first chunk came with the head: Node gives it from `resume`, in the context that called it.
-  let reading: object | null | undefined;
-  const onReading = (): void => {
-    reading = asyncContext.c;
-  };
-  target.once('resume', onReading);
-  let first = true;
-  let stopped = false;
-  /** Settles once a listener's throw is reported: what comes next comes after it. */
-  let reported: Promise<void> | undefined;
+  /** A listener's throw is the program's uncaught error, not this pump's; the message ends there. */
   const deliver = (chunk: Uint8Array | null): boolean => {
     try {
       return target.push(chunk);
     } catch (error) {
-      stopped = !first || target instanceof IncomingMessage;
       deferTask(() => {
         throw error;
       });
-      reported = new Promise((resolve) => deferTask(resolve));
-      return first;
+      throw responseAbortedError();
     }
   };
-  /**
-   * A listener's throw is the program's uncaught error, and Node's parser stops: a response ends there
-   * (one whose first chunk it was goes on), a request at the next bytes, so its handler can still reply.
-   */
-  const push = (chunk: Uint8Array | null): boolean => {
-    const at = first && reading !== undefined ? reading : frame;
-    const more = runInFrame(at, deliver, undefined, [chunk]) as boolean;
-    first = false;
-    if (stopped && !(target instanceof IncomingMessage)) throw responseAbortedError();
-    return more || stopped;
-  };
+  const push = (chunk: Uint8Array | null): boolean =>
+    runInFrame(frame, deliver, undefined, [chunk]) as boolean;
   // A failed server pipeline detaches its socket so the handler can reply.
   // Its message is closed, but the exchange still owns the rest of the upload.
   const detached = (): boolean => target instanceof IncomingMessage && !target.socket;
@@ -268,14 +243,9 @@ async function pipeBodyStream(
         void reader.cancel().catch(() => {});
         return;
       }
-      if (stopped && !terminal) throw responseAbortedError();
       if (result.done) break;
       const { value } = result;
       left -= value?.byteLength ?? 0;
-      // A request read from its handler on: not into the buffer, whose reader's throw nobody hears here.
-      // The tick `resume` queued starts the reading: this one comes after it.
-      if (first && target instanceof IncomingMessage && resumes(target))
-        await new Promise<void>((resolve) => deferTick(resolve));
       if (target.destroyed || target._dumped || !value?.byteLength) continue;
       // A pending read can finish after destroy. Never start a second read
       // just to discover whether a full buffer is the last one.
@@ -285,9 +255,8 @@ async function pipeBodyStream(
         });
         parked[demand] = undefined;
       }
-      if (reported !== undefined) await reported;
     }
-    if (terminal === 'cancelled' || stopped) return;
+    if (terminal === 'cancelled') return;
     if (target.destroyed && !detached()) {
       onClose();
       return;
@@ -306,7 +275,6 @@ async function pipeBodyStream(
   } finally {
     hooks.request?.signal.removeEventListener('abort', onClose);
     target.off('close', onClose);
-    target.off('resume', onReading);
     reader.releaseLock();
   }
 }

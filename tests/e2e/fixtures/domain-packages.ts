@@ -39,15 +39,13 @@ const http = require('node:http');
 const fs = require('node:fs');
 const server = new Hapi.Server({ debug: false });
 server.connection({ port: 0, host: '127.0.0.1' });
+// Not a promise nobody handles: that ends the server (compat modules.md); Node answers 500.
 const handlers = {
   '/ok': (request, reply) => reply('ok'),
   '/throw': () => { throw new Error('throw'); },
   '/timer': () => { setTimeout(() => { throw new Error('timer'); }, 5); },
   '/immediate': () => { setImmediate(() => { throw new Error('immediate'); }); },
   '/tick': () => { process.nextTick(() => { throw new Error('tick'); }); },
-  '/promise': () => { Promise.reject(new Error('promise')); },
-  '/rejected': () => { new Promise((_, reject) => setTimeout(reject, 5, new Error('rejected'))); },
-  '/async': () => { (async () => { await fs.promises.readFile('missing'); })(); },
   '/file': () => { fs.readFile('missing', (error) => { throw error; }); },
   '/request': () => { get('/ok', () => { throw new Error('request'); }); },
   '/body': () => { get('/ok', (res) => res.on('data', () => { throw new Error('body'); })); },
@@ -143,7 +141,7 @@ Error: File not found with singular glob: missing.js (if this was purposeful, us
     'node service.cjs',
     0,
     `/ok 200 ok
-${broken('/throw', 'throw')}${broken('/timer', 'timer')}${broken('/immediate', 'immediate')}${broken('/tick', 'tick')}${broken('/promise', 'promise')}${broken('/rejected', 'rejected')}${broken('/async', MISSING)}${broken('/file', MISSING)}${broken('/request', 'request')}${broken('/body', 'body')}/ok 200 ok
+${broken('/throw', 'throw')}${broken('/timer', 'timer')}${broken('/immediate', 'immediate')}${broken('/tick', 'tick')}${broken('/file', MISSING)}${broken('/request', 'request')}${broken('/body', 'body')}/ok 200 ok
 stopped
 `,
   ],

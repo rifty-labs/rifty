@@ -3,7 +3,7 @@
  * and the answer behind them, which a host with a delivery of its own (the isolate) calls itself.
  * The loop they report to: `event-loop-keepalive.ts`.
  */
-import { asyncContext, closeTurn, openTurn } from '@riftydev/io/internal';
+import { closeTurn, openTurn } from '@riftydev/io/internal';
 import { setKernelDrainHook, setKernelFatalStatusHook } from '@riftydev/kernel';
 import { projectFatalEvalRejection } from '../builtins/fatal-report.ts';
 import {
@@ -33,7 +33,6 @@ interface RejectionEventLike {
   reason: unknown;
   promise?: unknown;
   preventDefault?(): void;
-  stopImmediatePropagation?(): void;
 }
 interface RejectionTarget {
   addEventListener(type: 'unhandledrejection', cb: (ev: RejectionEventLike) => void): void;
@@ -72,7 +71,6 @@ export function handleRealmUncaughtError(reason: unknown, guestValue = false): b
  * browser report. An exit signal is never dispatched: the drain carries its code.
  */
 export function handleRealmUnhandledRejection(reason: unknown, promise: unknown): boolean {
-  if (asyncContext.domains?.marked(reason)) return true;
   countRejectionEvent();
   // An exit signal requested its exit when thrown; one that is not this run's
   // terminal belongs to an earlier invocation of a reused process (no-COI) and
@@ -134,12 +132,6 @@ export function installUnhandledRejectionTrap(
   target: RejectionTarget = self as unknown as RejectionTarget,
 ): void {
   target.addEventListener('unhandledrejection', (ev: RejectionEventLike) => {
-    if (asyncContext.domains?.marked(ev.reason)) {
-      // rifty's own: no listener of the program sees it.
-      ev.preventDefault?.();
-      ev.stopImmediatePropagation?.();
-      return;
-    }
     const turn = openTurn();
     try {
       if (handleRealmUnhandledRejection(ev.reason, ev.promise)) ev.preventDefault?.();

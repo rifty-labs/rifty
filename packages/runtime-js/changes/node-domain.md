@@ -1,4 +1,4 @@
-- `node:domain` works: Node v24.16.0's own `lib/domain.js`. An error thrown in a timer, `setImmediate`, `nextTick`, file, HTTP, child process or stream callback, or left in a promise, reaches its domain; gulp 5, hapi 16 and raven 2 run. `require('domain')` threw `Cannot find module 'domain'`.
+- `node:domain` works: Node v24.16.0's own `lib/domain.js`. An error thrown in a timer, `setImmediate`, `nextTick`, file, HTTP, child process or stream callback reaches its domain; gulp 5, hapi 16 and raven 2 run. A promise rejection nobody handles goes to the process (`unhandledRejection` or exit code 1), in Node to the domain: compat `modules.md`. `require('domain')` threw `Cannot find module 'domain'`.
 - `process.domain` is `null` before `node:domain` loads, as in Node; it was missing.
 - `process.setUncaughtExceptionCaptureCallback` and `process.hasUncaughtExceptionCaptureCallback`.
 - `atime`, `mtime`, `ctime` and `birthtime` of `fs.Stats` can be assigned, as vinyl-fs does (gulp's `dest`); they threw.

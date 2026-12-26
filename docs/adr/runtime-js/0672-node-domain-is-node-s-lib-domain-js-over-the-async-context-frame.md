@@ -25,16 +25,24 @@ uncaught-exception capture callback, and the domain of a promise that nobody han
 3. **An error leaves a run**: its domain stays entered until the error's handlers ran, as Node skips the
    `after` hook. A promise job is over before its error is reported, as in Node: a throw in a
    `queueMicrotask` callback is no domain's.
-4. **Nobody's rejection goes to the domain active when the promise was rejected**, as in Node. No JavaScript
-   sees that moment: a `new Promise`, an async function and the engine reject by themselves. But the host
-   tells unhandled rejections in the order they happened, so wherever the active domain changes rifty rejects
-   a promise of its own (`mark`, taken at `handleRealmUnhandledRejection`): the last mark told before a
-   rejection names its domain. No listener of the program hears a mark. It costs about 6 µs to make and 1 µs
-   to tell in Chromium, only in a program with a domain. The engine rejects a job's promise after rifty's last
-   step in that job, so that change is marked a microtask later, or by the first callback that runs before it.
-   Jobs without JavaScript of the program get some there: a `.then` without a rejection handler, a promise
-   returned to another. Not taken: the domain of whoever made the promise, by patching `then`, `reject`,
-   `all` …: it misses `new Promise` and async functions, and is not Node's rule.
+4. **A rejection nobody handles is the process's**, in every domain: `unhandledRejection`, or exit 1. Node
+   gives it to the domain active when the promise was rejected. No JavaScript sees that moment: a
+   `new Promise`, an async function and the engine reject by themselves. Two ways to infer it were built,
+   measured on 27 sources of rejections and dropped (backlog `runtime-js/domain-unhandled-rejections`):
+   - *Wrappers* of `then`, `reject`, `all` … that note who made the promise: 10 of 27 as in Node; `new Promise`
+     and async functions are missed, and 2 went to a wrong domain.
+   - *Marks*: rifty rejects a promise of its own wherever the active domain changes, and the last mark told
+     before a rejection names its domain. 27 of 27, but wrong where the engine runs a job with no JavaScript of
+     rifty's in it, and silently:
+     - `d.run(() => queueMicrotask(() => {})); Promise.try(() => ({ then(_, no) { no(Error('outside')) } }))`:
+       of nobody, so Node exits 1; `d` heard it, exit 0;
+     - `async function* f() { yield* [Promise.reject(Error('bad'))] } d.run(() => f().next())`: `d`'s in Node;
+       the process ended with 1;
+     - `a.run(async () => { await null; b.enter(); return Promise.reject(Error('returned')) })`: `a`'s in
+       Node; `b` heard it.
+
+   Without either 3 of 27 are as in Node, those that are of no domain there. The rest differ in one way, which
+   a program sees at once, and none reaches a wrong domain.
 5. **`AsyncResource`** calls the `init`/`before`/`after`/`destroy` the file gave `createHook`; its ids stay
    hidden.
 6. **`process.setUncaughtExceptionCaptureCallback`** and `has…` are public, as Node's file uses them.
@@ -49,12 +57,13 @@ uncaught-exception capture callback, and the domain of a promise that nobody han
 
 ## Consequences
 
-- (+) gulp 5, hapi 16 and raven 2 print and exit as in Node (Chromium terminal, no-COI).
-- (+) Seeded random programs enter the domains Node enters at every step (parity
+- (+) gulp 5, hapi 16 and raven 2 print and exit as in Node for a thrown error or an `'error'` event (Chromium
+  terminal, COI and no-COI).
+- (+) Seeded random programs, whose rejections are all handled, enter the domains Node enters at every step (parity
   `domain/random-programs`); every other source of callbacks: `domain/callbacks`.
 - (+) Without a domain, best of three, main and this (2026-12-26): a `nextTick` 44 and 44 ns, a `setImmediate`
   555 and 571 ns, a timer 235 and 249 ns.
-- (-) A promise rejected in a job neither rifty nor the program has a step in (`fetch`'s, a `FileHandle`'s, with
-  no `await` or `.then` on it) has no domain: its rejection is the process's. Compat `modules.md`.
+- (-) A hapi 16 handler that leaves a promise rejected and unhandled (`Promise.reject()`, a throw in an async
+  function) ends the server; Node answers 500. Compat `modules.md`, parity `domain/rejections-to-process`.
 - (-) A program that catches in its own `try` an error thrown in a nested `domain.run` keeps, as in Node,
   that domain entered.

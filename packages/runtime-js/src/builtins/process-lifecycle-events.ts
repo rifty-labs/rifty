@@ -596,13 +596,7 @@ export function dispatchUnhandledRejection(
   if (active.exit.alreadyDead) return HANDLED;
   try {
     if (typeof promise === 'object' && promise !== null) notePromise(promise, 'rejected', reason);
-    const domain = active.exit.uncaught.domains?.rejectedIn();
-    if (
-      domain
-        ? domain.emit('error', reason)
-        : active.process.emit('unhandledRejection', reason, promise)
-    )
-      return HANDLED;
+    if (active.process.emit('unhandledRejection', reason, promise)) return HANDLED;
   } catch (thrown) {
     if (isRiftyProcessExit(thrown)) return { kind: 'exited', signal: thrown };
     return dispatchUncaughtException(thrown, 'uncaughtException', target);

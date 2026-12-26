@@ -11,7 +11,7 @@ describe('node:domain: the isolate equals node -e', () => {
   );
   // `apart`: isolated-vm tells a rejection a task later, behind what the program does next.
   const random = [2, 3, 7, 11, 12, 13].map(
-    (seed) => [`random ${seed}`, domainProgram(seed, 40, true)] as const,
+    (seed) => [`random ${seed}`, domainProgram(seed, 40)] as const,
   );
   it.each([...programs, ...random])('%s', { timeout: 60_000 }, async (_name, program) => {
     const node = await nodeEval(program as string);

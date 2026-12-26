@@ -62,10 +62,6 @@ export function nodeDomain(): object {
   const { init, usingDomains } = events;
   const { emit } = events.prototype;
   let enabled = false;
-  let changed = (): void => {};
-  let accessor: PropertyDescriptor;
-  /** The host took `process.domain`'s accessor away after a program; the realm runs the next one. */
-  let taken = false;
   /** `new Domain` enables it, as in Node: a program that only loads the module pays nothing. */
   const enable = (hook: DomainCallbacks): void => {
     // One module a realm, as `events`, which it changes; it is over one process. After an `await` of a
@@ -76,22 +72,13 @@ export function nodeDomain(): object {
         'child_process.same-realm.domain',
         'node:domain belongs to the first process of this realm that loaded it',
       );
-    if (taken) {
-      taken = false;
-      primordials.ObjectDefineProperty(process, 'domain', accessor);
-      changed();
-    }
     if (hooks === undefined || enabled) return;
     enabled = true;
-    const carrier = carryDomains(() => process.domain, isRiftyProcessExit, hook);
-    changed = carrier.changed;
     hooks.domains = {
-      rejectedIn: carrier.rejectedIn as () => DomainEmitter | null | undefined,
-      settle: carrier.settle,
+      settle: carryDomains(() => process.domain, isRiftyProcessExit, hook),
       reset() {
         module._stack.length = 0;
         module.active = process.domain = null;
-        taken = true;
       },
     };
   };
@@ -106,29 +93,12 @@ export function nodeDomain(): object {
     'internal/util': { WeakReference },
   };
   const module = createNodeDomain(
-    {
-      __proto__: primordials,
-      ObjectDefineProperty(target: object, name: PropertyKey, descriptor: PropertyDescriptor) {
-        const { set } = descriptor;
-        if (!set) return primordials.ObjectDefineProperty(target, name, descriptor);
-        // `process.domain`'s, the only accessor
-        accessor = {
-          __proto__: null,
-          ...descriptor,
-          set(value: unknown) {
-            set(value);
-            changed();
-          },
-        } as PropertyDescriptor;
-        return primordials.ObjectDefineProperty(target, name, accessor);
-      },
-    },
+    primordials,
     (id) => modules[id],
     process,
   ) as unknown as DomainModule;
   if (hooks !== undefined)
     hooks.domains = {
-      rejectedIn: () => undefined,
       settle() {},
       // The host puts `process` back after a program that only loaded the module; the next one's load
       // is a first one again.

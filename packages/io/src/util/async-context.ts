@@ -5,8 +5,6 @@ export interface DomainRuns {
   readonly run: typeof runInFrame;
   /** `enterFrame`'s: a store changed, the domain did not. */
   readonly put: (frame: object | null) => void;
-  /** `reason`, of an unhandled rejection, is a mark of `node:domain`'s own, taken here. */
-  readonly marked: (reason: unknown) => boolean;
   /** A `queueMicrotask` callback in the frame of now: a job of its own, over before its error is reported. */
   readonly microtask: (callback: Callback) => Callback;
   /** What `AsyncResource` calls of Node's `internal/async_hooks`. */
@@ -176,9 +174,7 @@ function suspend(state: State): void {
 }
 
 function leave(state: State): void {
-  if (state.f === undefined || cell.n !== 0) return;
-  if (cell.domains) recover(state); // an `await` threw: the function's promise is rejected in its domain
-  cell.c = null;
+  if (state.f !== undefined && cell.n === 0) cell.c = null;
 }
 
 /**
@@ -189,7 +185,7 @@ function leave(state: State): void {
 class Operand {
   ª: unknown;
   constructor(value: unknown, state?: State, yields?: 1) {
-    this.ª = cell.active ? (state === undefined ? adopted(value) : inFrame(value)) : value;
+    this.ª = cell.active ? inFrame(value) : value;
     if (state !== undefined) suspend(state);
     if (yields) yielded(state as GeneratorState, this.ª);
   }
@@ -332,11 +328,11 @@ const cell = asyncContext;
 const isPromise = (value: unknown): value is object => hasInstance(NativePromise, value);
 
 /** `at`: the frame, which its giver may still take back. */
-export function inFrame(value: unknown, at?: { f: object | null }, adopts?: true): unknown {
+export function inFrame(value: unknown, at?: { f: object | null }): unknown {
   if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return value;
   let then: unknown;
   try {
-    if (!adopts && isPromise(value) && value.constructor === NativePromise) return value;
+    if (isPromise(value) && value.constructor === NativePromise) return value;
     then = (value as { then?: unknown }).then;
   } catch (error) {
     // Read once: the engine's own read reports it.
@@ -359,10 +355,6 @@ export function inFrame(value: unknown, at?: { f: object | null }, adopts?: true
     },
   };
 }
-
-/** What another promise takes on. The engine asks a native one too in a job of its own: its rejection's domain. */
-const adopted = (value: unknown, frame: object | null = cell.c): unknown =>
-  cell.domains ? inFrame(value, { f: frame }, true) : inFrame(value);
 
 // The engine compiles a helper at its first call, which takes 40 KB of stack: not in a deep recursion.
 const warm = (): void => {
@@ -429,28 +421,25 @@ function reaction(fn: Callback): Callback {
   return (value) => {
     cell.c = frame;
     try {
-      return adopted(fn(value), frame);
+      return inFrame(fn(value));
     } finally {
       cell.c = null;
     }
   };
 }
 
-const passOn = (error: unknown): never => {
-  throw error;
-};
-const fulfilled = (fn: unknown): unknown =>
-  typeof fn === 'function' ? reaction(fn as Callback) : fn;
-/** None: the engine rejects the next promise in a job of its own, which has a domain too. */
-const rejected = (fn: unknown): unknown =>
-  typeof fn === 'function' ? reaction(fn as Callback) : cell.domains ? reaction(passOn) : fn;
-
 /** Node's modules hold the engine's `then`: its reactions keep the frame here. */
 function carriedThen(then: Callback): Callback {
   return (promise, onFulfilled, onRejected) =>
-    cell.active
-      ? then(promise, fulfilled(onFulfilled), rejected(onRejected))
-      : then(promise, onFulfilled, onRejected);
+    then(
+      promise,
+      cell.active && typeof onFulfilled === 'function'
+        ? reaction(onFulfilled as Callback)
+        : onFulfilled,
+      cell.active && typeof onRejected === 'function'
+        ? reaction(onRejected as Callback)
+        : onRejected,
+    );
 }
 
 /** The first `AsyncLocalStorage`: from here promise reactions and generators keep the frame. */
@@ -468,7 +457,10 @@ export function activateAsyncContext(): void {
     'then',
     {
       then(this: Promise<unknown>, onFulfilled: unknown, onRejected: unknown) {
-        return apply(then as Callback, this, [fulfilled(onFulfilled), rejected(onRejected)]);
+        return apply(then as Callback, this, [
+          typeof onFulfilled === 'function' ? reaction(onFulfilled as Callback) : onFulfilled,
+          typeof onRejected === 'function' ? reaction(onRejected as Callback) : onRejected,
+        ]);
       },
     }.then,
   );

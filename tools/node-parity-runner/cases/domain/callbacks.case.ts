@@ -16,6 +16,8 @@ process.on('uncaughtException', (e) => { log(' uncaught', e.message); next(); })
 process.on('unhandledRejection', (e) => { log(' unhandled', e.message); next(); });
 const at = () => (process.domain === d ? 'd' : process.domain === other ? 'other' : 'none');
 const boom = (name) => () => { log(' ' + name, at()); throw new Error(name); };
+// A promise job: what it throws and nobody handles is another case: rejections-to-process.case.ts.
+const heard = (name) => () => { log(' ' + name, at()); next(); };
 const s = http.createServer((req, res) => { req.resume(); res.end('body'); });
 const sources = {
   readFile: () => fs.readFile(__filename, boom('readFile')),
@@ -40,17 +42,18 @@ const sources = {
   writeCallback: () => new Writable({ write(c, e, cb) { setImmediate(cb); } }).write('x', boom('writeCallback')),
   transformError: () => new Writable({ write(c, e, cb) { cb(new Error('from write')); } }).write('x'),
   httpResponse: () => http.get({ port: s.address().port, agent: false }, boom('httpResponse')),
+  httpData: () => http.get({ port: s.address().port, agent: false }, (r) => r.on('data', boom('httpData'))),
   httpEnd: () => http.get({ port: s.address().port, agent: false }, (r) => r.on('end', boom('httpEnd')).resume()),
   httpRefused: () => http.get({ host: '127.0.0.1', port: 1, agent: false }),
   httpListen: () => { const l = http.createServer(); l.listen(0, () => { l.close(); boom('httpListen')(); }); },
   httpRequest: () => { const l = http.createServer((req, res) => { res.end(); l.close(); boom('httpRequest')(); }); l.listen(0, () => other.run(() => http.get({ port: l.address().port, agent: false }, (r) => r.resume()))); },
   httpRequestEnd: () => { const l = http.createServer((req, res) => { req.on('end', () => { res.end(); l.close(); boom('httpRequestEnd')(); }).resume(); }); l.listen(0, () => other.run(() => http.get({ port: l.address().port, agent: false }, (r) => r.resume()))); },
   readline: () => readline.createInterface({ input: Readable.from(['a\\n']) }).on('line', boom('readline')),
-  fetchBody: () => promisify(fs.readFile)(__filename).then(boom('fetchBody')),
-  fsPromises: () => fs.promises.readFile(__filename).then(boom('fsPromises')),
-  asyncFunction: async () => { await fs.promises.stat(__filename); boom('asyncFunction')(); },
+  fetchBody: () => promisify(fs.readFile)(__filename).then(heard('fetchBody')),
+  fsPromises: () => fs.promises.readFile(__filename).then(heard('fsPromises')),
+  asyncFunction: async () => { await fs.promises.stat(__filename); heard('asyncFunction')(); },
   interval: () => { const t = setInterval(() => { clearInterval(t); boom('interval')(); }, 1); },
-  timersPromises: () => require('node:timers/promises').setTimeout(1).then(boom('timersPromises')),
+  timersPromises: () => require('node:timers/promises').setTimeout(1).then(heard('timersPromises')),
 };
 const names = Object.keys(sources);
 const run = () => {
