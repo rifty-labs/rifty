@@ -258,6 +258,37 @@ test('install scripts of a typed npm run as those of a program’s', async ({ pa
   }
 });
 
+test('an install whose script changes package.json is as npm’s, and says the next boot re-installs', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const node = scripts.onNode(['edits']);
+  await install.routeRegistry(page, scripts.answer);
+  const { results } = await runLines(
+    page,
+    ['node case.cjs make edits', 'cd edits && npm install edits', 'node case.cjs state edits'],
+    () => undefined,
+    scripts.FILES,
+  );
+  const [, typed, state] = results;
+  const native = (await node)[0]![0]!;
+  expect(native.line).toBe('install edits');
+  scripts.expectTyped(
+    {
+      exit: typed!.exitCode,
+      out: typed!.stdout + typed!.stderr,
+      state: scripts.stateIn(state!.stdout),
+    },
+    native,
+    '/app',
+  );
+  // rifty's own (the no-COI core, its install part's module): the tree is not stamped as of a
+  // package.json that changed under it.
+  expect(typed!.stderr).toContain(
+    'npm: WARNING: package.json changed during the install — install stamp skipped; the next boot re-installs\n',
+  );
+});
+
 test('Stop ends the install of a program, and package.json is as before it', async ({ page }) => {
   await install.routeRegistry(page);
   await page.goto('/no-coi-harness.html');

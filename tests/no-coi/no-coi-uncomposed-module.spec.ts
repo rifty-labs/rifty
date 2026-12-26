@@ -13,9 +13,9 @@ import { expect, test } from './fixtures/test.ts';
  * net in its owner and its child: both realms take `node:vm`, `node:wasi`, `node:http`, `node:net`,
  * `node:https` and throw by name on use; with `vmEngine: 'quickjs'` too, where nothing of the
  * engine is fetched and a program that only imports them runs. Without net: `startBin` refuses by
- * name before it claims anything; with the project command (`?command`), a command drains with no
+ * name before it claims anything; with the project command (`no-coi-frontend-build-command-worker.ts`), a command drains with no
  * port to wait for, a listen throws by name, a child starts with the host's registry configured
- * (ADR-0622). The set without zlib (that worker's `?zlib=none`): both realms take `node:zlib` and
+ * (ADR-0622). The set without zlib (`no-coi-frontend-build-no-zlib-worker.ts`): both realms take `node:zlib` and
  * throw by name on a call and on a constants read. And without the shell: both realms exec a file
  * as stock and Node, and refuse `sh` by every way in and sh's commands by name (ADR-0622 row 5).
  * Without Node's fetch: both realms read its globals in Node's shape, each use fails by name, a
@@ -174,6 +174,8 @@ const realmLines = [
   "rejects NotImplementedError Not implemented: vm.measureMemory (node:vm is not in this sandbox: add the 'vm' capability)",
 ];
 const SET_WORKER = 'tests/no-coi/fixtures/no-coi-frontend-build-worker.ts';
+const SET_NO_ZLIB_WORKER = 'tests/no-coi/fixtures/no-coi-frontend-build-no-zlib-worker.ts';
+const SET_COMMAND_WORKER = 'tests/no-coi/fixtures/no-coi-frontend-build-command-worker.ts';
 /** vm's code bar the two base files every realm keeps (ADR-0616), QuickJS, WASI's code. */
 const VM_OR_WASI =
   /quickjs|\/builtins\/vm\/(?!(?:callsite-projection|engine-name)\.ts)|\/builtins\/(?:groups\/(?:vm|wasi)|wasi)\.ts|\/runtime-wasi\/src\//u;
@@ -290,18 +292,18 @@ test('the frontend-build set without net: startBin refuses before it claims; a c
   test.setTimeout(120_000);
   await page.goto('/no-coi-harness.html');
   const result = await page.evaluate(
-    async ({ root, worker, server }) => {
+    async ({ root, worker, commandWorker, server }) => {
       const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
       // What a realm prints outside a command: a registry it cannot route is no error.
       const stderr: string[] = [];
       // A registry with an origin: the page hands it to the owner and the owner to each child.
-      const open = async (query: string) => {
+      const open = async (entry: string) => {
         const opened = await createSandbox({
           requireCrossOriginIsolation: false,
           serviceWorkerUrl: '/sw.js',
           storage: { persistence: 'ephemeral' },
           toolchain: {
-            workerUrl: `/@fs${root}/${worker}${query}`,
+            workerUrl: `/@fs${root}/${entry}`,
             registryUrl: '/npm-registry',
             registryOrigin: 'https://registry.npmjs.org',
           },
@@ -311,7 +313,7 @@ test('the frontend-build set without net: startBin refuses before it claims; a c
         });
         return opened;
       };
-      let sandbox = await open('');
+      let sandbox = await open(worker);
       try {
         const text = (path: string) =>
           sandbox.fs.readFile(path).then(
@@ -365,9 +367,9 @@ test('the frontend-build set without net: startBin refuses before it claims; a c
           eval: await text('/absent/eval.txt'),
           plain: await text('/absent/plain.txt'),
         };
-        // The set composes no project command (row 5): its runs take the set with it (`?command`).
+        // The set composes no project command (row 5): its runs take the set with it.
         sandbox.dispose();
-        sandbox = await open('?command');
+        sandbox = await open(commandWorker);
         for (const [path, source] of Object.entries(files))
           await sandbox.fs.writeFile(`/absent/${path}`, source);
         const project = sandbox.project({ root: '/absent' });
@@ -394,7 +396,7 @@ test('the frontend-build set without net: startBin refuses before it claims; a c
         sandbox.dispose();
       }
     },
-    { root, worker: SET_WORKER, server },
+    { root, worker: SET_WORKER, commandWorker: SET_COMMAND_WORKER, server },
   );
   expect(result.together).toEqual([
     { name: 'NotImplementedError', message: NO_NET },
@@ -629,7 +631,7 @@ test('the frontend-build set without zlib: owner and child throw by name on use'
         serviceWorkerUrl: '/sw.js',
         storage: { persistence: 'ephemeral' },
         toolchain: {
-          workerUrl: `/@fs${root}/tests/no-coi/fixtures/no-coi-frontend-build-worker.ts?zlib=none`,
+          workerUrl: `/@fs${root}/tests/no-coi/fixtures/no-coi-frontend-build-no-zlib-worker.ts`,
         },
       });
       try {
@@ -1402,8 +1404,8 @@ const webStreamsLines = [
 const WEB_STREAMS_SOURCE =
   /^packages\/(?:io\/src\/streams\/(?:web-streams\.ts|node\/web\.ts|node\/generated\/node-webstreams\.js)|runtime-js\/src\/(?:internal\/web-stream-transfer\.ts|builtins\/(?:stream-web|groups\/web-streams)\.ts))$/u;
 
-for (const query of ['', '?zlib=none'])
-  test(`the frontend-build set without web streams${query ? ' and zlib' : ''}: owner and child link node:stream/web and its globals as one stand-in, every way to a web stream throws by name`, async ({
+for (const setWorker of [SET_WORKER, SET_NO_ZLIB_WORKER])
+  test(`the frontend-build set without web streams${setWorker === SET_NO_ZLIB_WORKER ? ' and zlib' : ''}: owner and child link node:stream/web and its globals as one stand-in, every way to a web stream throws by name`, async ({
     page,
     browserName,
   }) => {
@@ -1411,7 +1413,7 @@ for (const query of ['', '?zlib=none'])
     test.setTimeout(120_000);
     const workers: Worker[] = [];
     page.on('worker', (worker) => {
-      if (repoPath(worker.url()) === SET_WORKER) workers.push(worker);
+      if (repoPath(worker.url()) === setWorker) workers.push(worker);
     });
     await page.goto('/no-coi-harness.html');
     const sandbox = await page.evaluateHandle(
@@ -1424,7 +1426,7 @@ for (const query of ['', '?zlib=none'])
           toolchain: { workerUrl: `/@fs${root}/${worker}` },
         });
       },
-      { root, worker: `${SET_WORKER}${query}` },
+      { root, worker: setWorker },
     );
     const run = async () => {
       const result = await sandbox.evaluate(
