@@ -1,0 +1,14 @@
+{
+  "name": "callsites-app",
+  "private": true,
+  "dependencies": {
+    "callsites": "3.1.0",
+    "depd": "2.0.0",
+    "fastify": "5.12.10",
+    "get-caller-file": "2.0.5",
+    "import-fresh": "3.3.1",
+    "parent-module": "1.0.1",
+    "pino": "10.4.0",
+    "pino-pretty": "13.2.0"
+  }
+}

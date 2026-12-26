@@ -1,5 +1,6 @@
-import { setColumnShifts } from '../internal/error-stack-hook.ts';
+import { setColumnShifts, setModuleFile } from '../internal/error-stack-hook.ts';
 import { HostFunction } from '../internal/host-function.ts';
+import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { publishRuntimeGlobal, readRuntimeGlobal } from '../internal/worker-globals.ts';
 import { CHILD_GLOBALS } from './cjs-source-rewrite.ts';
 import { ModuleLoadError } from './errors.ts';
@@ -30,6 +31,11 @@ export function finishPreparation(
   // Call detached to keep V8's `at cachedTransformEsm` frame on syntax errors.
   const { prepareEsmTransform } = deps;
   const { transformed, functionHelper } = prepareEsmTransform(source, resolved.id);
+  setModuleFile(
+    scriptURL(resolved),
+    resolved.url ?? fileURLFromResolvedPath(resolved.id).href,
+    source,
+  );
   const stash: Record<string, string> = readRuntimeGlobal('esmStash') ?? {};
   stash[resolved.id] = transformed.body;
   publishRuntimeGlobal('esmStash', stash);
@@ -80,6 +86,10 @@ export function finishPreparation(
   };
 }
 
+/** Instances of one file (`?a`, `?b`) are scripts of their own. */
+const scriptURL = ({ id, url }: ResolvedModule): string =>
+  url !== undefined && /[?#]/.test(url) ? url : id;
+
 /** `import.meta` of a module that is no file has neither. */
 const metaPath = (resolved: ResolvedModule, helper: TransformHelperNames): string =>
   resolved.url === resolved.id
@@ -96,7 +106,7 @@ function compileEsmFactory(
   const helper = transformed.helpers;
   const [open, close] = transformed.asyncContext ?? ['', ''];
   const head = `const ${helper.runtimeObject} = Object; return (${asyncBody ? 'async ' : ''}function* () {\nconst ${helper.importMeta} = { ${metaPath(resolved, helper)}main: ${helper.metaMain}, resolve: ${helper.metaResolve}, url: ${helper.importMetaUrl} }; ${open}${transformed.instantiationBody} yield;\n`;
-  setBodyShifts(resolved.id, head, transformed.columnShifts);
+  setBodyShifts(scriptURL(resolved), head, transformed.columnShifts);
   try {
     return new HostFunction(
       helper.dynamicImport,
@@ -113,7 +123,7 @@ function compileEsmFactory(
       functionHelper,
       helper.topLevelAwait,
       ...globals,
-      `${head}${transformed.body}\n${close}})();\n//# sourceURL=${resolved.id}`,
+      `${head}${transformed.body}\n${close}})();\n//# sourceURL=${scriptURL(resolved)}`,
     ) as EsmFactory;
   } catch (error) {
     const message = (error as Error).message ?? String(error);
@@ -144,7 +154,7 @@ function compileDirectEsmFactory(
   const head = `const ${helper.runtimeObject} = Object; return (async function () {
 const ${helper.importMeta} = { ${metaPath(resolved, helper)}main: ${helper.metaMain}, resolve: ${helper.metaResolve}, url: ${helper.importMetaUrl} }; ${open}${transformed.instantiationBody}
 `;
-  setBodyShifts(resolved.id, head, transformed.columnShifts);
+  setBodyShifts(scriptURL(resolved), head, transformed.columnShifts);
   try {
     return new HostFunction(
       helper.dynamicImport,
@@ -163,7 +173,7 @@ const ${helper.importMeta} = { ${metaPath(resolved, helper)}main: ${helper.metaM
       ...globals,
       `${head}${transformed.body}
 ${close}})();
-//# sourceURL=${resolved.id}`,
+//# sourceURL=${scriptURL(resolved)}`,
     ) as EsmDirectFactory;
   } catch (error) {
     const message = (error as Error).message ?? String(error);

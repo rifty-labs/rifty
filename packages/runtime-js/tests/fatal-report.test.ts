@@ -269,6 +269,17 @@ it.each([
   expect(rifty).toBe(node.slice(node.indexOf('\n\n') + 2));
 });
 
+it('a frame of one instance of a file (`?a`) is the program’s; one of no file is not', () => {
+  const vfs = new MemoryFsSync();
+  vfs.loadFixture({ '/p/lib.mjs': 'export {};\n' });
+  setSyncMirror(vfs);
+  const frames = ['file:///p/lib.mjs?a:3:7', 'file:///p/lib.mjs?b#c:1:1'];
+  const error = Object.assign(new Error('x'), {
+    stack: ['Error: x', ...frames, 'file:///p/none.mjs?a:1:1'].join('\n    at '),
+  });
+  expect(headerOf(fatalReportText(error))).toBe(['Error: x', ...frames].join('\n    at '));
+});
+
 it('code compiled from a string keeps its frame, never a rifty path', () => {
   const report = riftyReport(
     "const n = 1;\nconst f = new Function('a', 'const b = 1;\\nthrow new Error(a);');\nf('x');\n",

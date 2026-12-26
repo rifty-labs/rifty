@@ -134,8 +134,7 @@ row('restore', () => { const prev = Error.prepareStackTrace; Error.prepareStackT
 `,
   ),
   program(
-    // A CJS module's CallSites as a depd/callsites-style hook reads them (owner backlog
-    // runtime-js/cjs-module-callsite-eval-shape).
+    // A CJS module's CallSites as a depd/callsites-style hook reads them (ADR-0638).
     'stack-callsite-shape',
     `Error.prepareStackTrace = (_, s) => s;
 const f = () => new Error('x').stack;
