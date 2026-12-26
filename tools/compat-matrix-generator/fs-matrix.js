@@ -34,7 +34,7 @@ export const fsMatrix = {
     [
       'modes on the per-file OPFS layout (`files`: SDK `initBackend()` without storage, worker boot without storage)',
       '⚠️',
-      "Kept in memory, lost on reload; `symlink` throws `NotImplementedError('opfs.files.symlink')`. The replica layout (Workbench, playground) persists modes and links — `backlog/vfs/opfs-files-layout-modes-links`",
+      "Modes are lost on reload. Both `symlinkSync` and async `Vfs.symlink` refuse with `NotImplementedError('opfs.files.symlink')`. The replica persists modes and links. Its paired `Vfs.readlink` reads the committed target even after a failed write (Chromium COI and no-COI, `async-links` specs). `backlog/vfs/opfs-files-layout-modes-links`",
     ],
     [
       '`readdirSync` / `Dirent[]`',

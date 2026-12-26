@@ -66,6 +66,15 @@ function assertString(p: string): void {
   if (typeof p !== 'string') throw new NativeTypeError('VFS path must be a string');
 }
 
+export function assertLinkTarget(target: string, path: string): void {
+  assertString(target);
+  if (target === '') throw new VfsError('ENOENT', path);
+  if (strIncludes(target, '\0') || strIncludes(path, '\0'))
+    throw Object.assign(new NativeTypeError('Link target and path must not contain null bytes'), {
+      code: 'ERR_INVALID_ARG_VALUE',
+    });
+}
+
 export function isAbsolute(p: string): boolean {
   assertString(p);
   return strStartsWith(p, '/');

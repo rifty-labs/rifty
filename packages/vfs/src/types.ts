@@ -61,6 +61,10 @@ export interface Vfs {
   readdir(path: string): Promise<readonly VfsDirent[]>;
   mkdir(path: string, options?: { recursive?: boolean }): Promise<void>;
   rm(path: string, options?: { recursive?: boolean; force?: boolean }): Promise<void>;
+  /** Create a link at an unused name. An absolute `path`, a verbatim `target` (relative or absolute). */
+  symlink(target: string, path: string): Promise<void>;
+  /** The final link's own target, including when dangling. */
+  readlink(path: string): Promise<string>;
   stat(path: string): Promise<VfsStat>;
   exists(path: string): Promise<boolean>;
   /**

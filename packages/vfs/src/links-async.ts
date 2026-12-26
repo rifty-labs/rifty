@@ -55,6 +55,12 @@ export class LinkResolvingVfs implements Vfs {
   rm(path: string, options?: { recursive?: boolean; force?: boolean }): Promise<void> {
     return this.#at(path, (p) => this.store.rm(p, options));
   }
+  symlink(target: string, path: string): Promise<void> {
+    return this.#at(path, (p) => this.store.symlink(target, p));
+  }
+  readlink(path: string): Promise<string> {
+    return this.#at(path, (p) => this.store.readlink(p));
+  }
   stat(path: string): Promise<VfsStat> {
     return this.#at(path, (p) => this.store.stat(p)).catch((error: unknown) => {
       const entry = socketEntry(error);

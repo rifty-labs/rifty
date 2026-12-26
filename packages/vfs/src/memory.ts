@@ -13,7 +13,7 @@
  */
 import { assertReadWindow } from './errors.ts';
 import { MemoryBackend } from './memory-backend.ts';
-import { normalizeAbsolute } from './path.ts';
+import { assertLinkTarget, normalizeAbsolute } from './path.ts';
 import type { Vfs, VfsDirent, VfsStat } from './types.ts';
 import { VFS_P, viewOf } from './vfs-nodes.ts';
 
@@ -48,6 +48,15 @@ export class MemoryVfs implements Vfs {
 
   async rm(path: string, options?: { recursive?: boolean; force?: boolean }): Promise<void> {
     this.#backend.rm(normalizeAbsolute(path), options);
+  }
+
+  async symlink(target: string, path: string): Promise<void> {
+    assertLinkTarget(target, path);
+    this.#backend.symlink(target, normalizeAbsolute(path));
+  }
+
+  async readlink(path: string): Promise<string> {
+    return this.#backend.readlink(normalizeAbsolute(path));
   }
 
   async stat(path: string): Promise<VfsStat> {

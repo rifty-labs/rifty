@@ -192,6 +192,12 @@ export class ScopedVfs implements Vfs {
   rm(path: string, options?: { recursive?: boolean; force?: boolean }): Promise<void> {
     return this.inner.rm(this.map(path), options);
   }
+  symlink(target: string, path: string): Promise<void> {
+    return this.inner.symlink(target, this.map(path));
+  }
+  readlink(path: string): Promise<string> {
+    return this.inner.readlink(this.map(path));
+  }
   stat(path: string): Promise<VfsStat> {
     return this.inner.stat(this.map(path));
   }

@@ -1,0 +1,1 @@
+- The installer's async filesystem can create and read symbolic links through the Workbench's existing write guards.

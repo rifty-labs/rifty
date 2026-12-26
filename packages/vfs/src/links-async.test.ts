@@ -58,3 +58,55 @@ describe('LinkResolvingVfs', () => {
     expect(syncMirror().existsSync('/p/a')).toBe(false);
   });
 });
+
+it('creates and reads the last link, walking its parents as node:fs does', async () => {
+  const host = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const root = await host.mkdtemp(`${tmpdir()}/async-link-`);
+  const { vfs: store, fsSync } = createMemoryFs();
+  setSyncMirror(fsSync, { async: store });
+  const vfs = asyncVfs() ?? expect.unreachable();
+  const probe = async (fs: Pick<typeof vfs, 'symlink' | 'readlink'>, dir: string) => {
+    const answer = async (operation: Promise<unknown>) =>
+      operation.catch((error: NodeJS.ErrnoException) => error.code);
+    await fs.symlink('real/sub', `${dir}/alias`);
+    await fs.symlink('./sub/../cli', `${dir}/alias/../bin`);
+    await fs.symlink('../missing', `${dir}/alias/broken`);
+    await fs.symlink('cycle', `${dir}/cycle`);
+    return [
+      await fs.readlink(`${dir}/real/bin`),
+      await fs.readlink(`${dir}/alias/../bin`),
+      await fs.readlink(`${dir}/alias/broken`),
+      await fs.readlink(`${dir}/cycle`),
+      await answer(fs.symlink('x', `${dir}/alias/broken`)),
+      await answer(fs.symlink('x', `${dir}/alias`)),
+      await answer(fs.symlink('x', `${dir}/missing/bin`)),
+      await answer(fs.symlink('x', `${dir}/cycle/bin`)),
+      await answer(fs.readlink(`${dir}/cycle/bin`)),
+      await answer(fs.readlink(`${dir}/missing`)),
+      await answer(fs.readlink(`${dir}/real/cli`)),
+      await answer(fs.readlink(`${dir}/real/cli/bin`)),
+      await answer(fs.symlink('', `${dir}/empty`)),
+      await answer(fs.symlink('x\0y', `${dir}/nul`)),
+    ];
+  };
+  try {
+    await host.mkdir(`${root}/real/sub`, { recursive: true });
+    await host.writeFile(`${root}/real/cli`, 'cli');
+    await vfs.mkdir('/p/real/sub', { recursive: true });
+    await vfs.writeFile('/p/real/cli', 'cli');
+    const expected = await probe(host, root);
+    expect(await probe(vfs, '/p')).toEqual(expected);
+    expect(fsSync.lstatSync('/p/real/bin').isSymbolicLink).toBe(true);
+    expect(await vfs.readFileText('/p/real/bin')).toBe('cli');
+    expect(await vfs.exists('/p/alias/broken')).toBe(false);
+    await expect(store.readlink('/p/alias/broken')).rejects.toMatchObject({ code: 'ELINK' });
+    await expect(store.symlink('x', '/p/alias/b')).rejects.toMatchObject({ code: 'ELINK' });
+    await vfs.rm('/p/alias/../bin');
+    expect(await vfs.readFileText('/p/real/cli')).toBe('cli');
+    await expect(vfs.readlink('/p/real/bin')).rejects.toMatchObject({ code: 'ENOENT' });
+  } finally {
+    resetSyncMirror();
+    await host.rm(root, { recursive: true });
+  }
+});

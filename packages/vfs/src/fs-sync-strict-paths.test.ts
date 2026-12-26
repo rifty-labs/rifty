@@ -193,6 +193,8 @@ describe('OpfsVfs async surface rejects relative paths before touching OPFS (ADR
     ['readdir', (v: OpfsVfs) => v.readdir('dir')],
     ['mkdir', (v: OpfsVfs) => v.mkdir('rel')],
     ['rm', (v: OpfsVfs) => v.rm('rel.txt')],
+    ['readlink', (v: OpfsVfs) => v.readlink('rel.txt')],
+    ['symlink', (v: OpfsVfs) => v.symlink('../ok', 'rel.txt')],
     ['stat', (v: OpfsVfs) => v.stat('rel.txt')],
     ['exists', (v: OpfsVfs) => v.exists('rel.txt')],
     ['utimes', (v: OpfsVfs) => v.utimes('rel.txt', 1, 1)],

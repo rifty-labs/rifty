@@ -1,7 +1,6 @@
 import { vfsToGitFs } from '@riftydev/git';
 import type { FsSync, Vfs } from '@riftydev/vfs';
-import { syncMirror } from '@riftydev/vfs/internal';
-import { linkView } from '@riftydev/vfs/internal';
+import { assertLinkTarget, linkView, syncMirror } from '@riftydev/vfs/internal';
 import type { CommandContext } from '../types.ts';
 
 const enc = new TextEncoder();
@@ -53,6 +52,13 @@ export function syncVfs(namespace: FsSync): Vfs {
     },
     async rm(path, options = {}) {
       fs.rmSync(path, options);
+    },
+    async symlink(target, path) {
+      assertLinkTarget(target, path);
+      fs.symlinkSync(target, path);
+    },
+    async readlink(path) {
+      return fs.readlinkSync(path);
     },
     async stat(path) {
       const stat = fs.statSync(path);

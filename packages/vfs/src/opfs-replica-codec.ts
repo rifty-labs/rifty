@@ -310,15 +310,12 @@ export async function decodeSegment(
   );
 }
 
-export interface CommittedReplicaEntry {
-  readonly kind: 'file' | 'dir' | 'link';
-  readonly path: string;
-  readonly atime: number;
-  readonly mtime: number;
-  /** Permission bits of a file or directory (a link has none of its own). */
-  readonly mode?: number;
+export type CommittedReplicaEntry = Pick<ReplicaImage, 'path' | 'atime' | 'mtime'> & {
   readonly location: ReplicaLocation | null;
-}
+} & (
+    | { readonly kind: 'file' | 'dir'; readonly mode: number }
+    | { readonly kind: 'link'; readonly target: string }
+  );
 
 /** Apply ordered images/tombstones; never retain a second live content cache. */
 export function applyReplicaRecords(
@@ -344,11 +341,12 @@ export function applyReplicaRecords(
       corrupt(`Kind replacement without deletion at ${record.path}`);
     if (record.path === '/' && record.kind !== 'dir') corrupt('Replica root is not a directory');
     entries.set(record.path, {
-      kind: record.kind,
       path: record.path,
       atime: record.atime,
       mtime: record.mtime,
-      ...(record.kind === 'link' ? {} : { mode: record.mode }),
+      ...(record.kind === 'link'
+        ? { kind: record.kind, target: record.target }
+        : { kind: record.kind, mode: record.mode }),
       location,
     });
     content?.set(record.path, record);

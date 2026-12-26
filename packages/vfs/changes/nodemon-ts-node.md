@@ -1,0 +1,1 @@
+- Breaking for custom backends. `Vfs` now requires asynchronous `symlink(target, path)` and `readlink(path)`. Memory and the OPFS replica store links. Per-file OPFS rejects creation with `NotImplementedError('opfs.files.symlink')`.

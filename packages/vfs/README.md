@@ -5,11 +5,22 @@ Virtual filesystem interface + backends. Pure TypeScript, no framework deps.
 ## Backends
 
 - **Memory** (`MemoryVfs`) — in-memory, for tests and dev (current).
-- **OPFS** (`OpfsVfs`) — Origin Private File System, sync API via `FileSystemSyncAccessHandle` inside Workers (M4, TBD).
+- **OPFS** — the replica for configured storage, per-file (`OpfsVfs`) for standalone use.
 
 ## Public API
 
 See `src/types.ts`. Importable only via `@riftydev/vfs` (the package root); internals under `src/internal/` are private.
+
+## Symbolic links
+
+`await vfs.symlink(target, path)` creates a new entry at an absolute path.
+`await vfs.readlink(path)` returns the target verbatim, even if dangling.
+An occupied name gives `EEXIST`. Reading a non-link gives `EINVAL`, a missing entry `ENOENT`.
+The realm view (`asyncVfs()`) follows parent links. Raw stores report `ELINK` for those parents (ADR-0596).
+
+The paired replica persists a link before its creation promise resolves. Its
+`readlink` reads committed metadata. Standalone per-file OPFS rejects creation
+with `NotImplementedError('opfs.files.symlink')`.
 
 ## `#!` lines
 

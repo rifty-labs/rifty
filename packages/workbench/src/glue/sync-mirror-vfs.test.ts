@@ -175,3 +175,27 @@ describe('npm-client over a tree real npm wrote', () => {
     expect(text('/p/node_modules/.bin/x')).toContain('../new/cli.js');
   });
 });
+
+it('exports and restores links made by the async installer, including a dangling link', async () => {
+  const { exportWorkspaceArchive, importWorkspaceArchive } = await import('./workspace-archive.ts');
+  resetSyncMirror();
+  const fs = new SyncMirrorVfs();
+  await fs.mkdir('/p/node_modules/.bin', { recursive: true });
+  await fs.mkdir('/p/node_modules/cli');
+  await fs.writeFile('/p/node_modules/cli/main', 'text');
+  await fs.chmod('/p/node_modules/cli/main', 0o755);
+  await fs.symlink('node_modules/.bin', '/p/commands');
+  await fs.symlink('../cli/main', '/p/commands/tool');
+  await fs.symlink('../gone', '/p/commands/missing');
+  const archive = exportWorkspaceArchive(syncMirror(), '/p', { exclude: [] });
+  resetSyncMirror();
+  expect(() => importWorkspaceArchive(syncMirror(), archive)).toThrow(/derived node_modules/);
+  // Dependency snapshots opt in to restoring the derived tree (ADR-0165).
+  importWorkspaceArchive(syncMirror(), archive, { rebase: true });
+  expect(await fs.readlink('/p/commands/tool')).toBe('../cli/main');
+  expect(await fs.readlink('/p/commands/missing')).toBe('../gone');
+  expect(await fs.readFileText('/p/commands/tool')).toBe('text');
+  expect((await fs.stat('/p/commands/tool')).mode).toBe(0o755);
+  await fs.rm('/p/commands/tool');
+  expect(await fs.readFileText('/p/node_modules/cli/main')).toBe('text');
+});
