@@ -28,7 +28,6 @@ import {
   installNotKeptReason,
   parseNpmInstallRequest,
 } from '../glue/npm-shell-command.ts';
-import { withoutKey } from '../glue/npm-without-key.ts';
 import {
   createPackageMutationExecutor,
   discoverPackageAcquisitionGuardTransitions,
@@ -47,8 +46,9 @@ import {
   normalizeProjectSnapshotApplication,
   packageRestoreFailure,
 } from '../workbench/project-materialization.ts';
-import { guestPrivateRoot } from './guest-layout.ts';
+import { DEFAULT_PUBLIC_PROJECT_ROOT, guestPrivateRoot } from './guest-layout.ts';
 import { assertFreshSandbox, scriptsOfInstall } from './install-claim-guard.ts';
+import { openedProjectNpm } from './opened-project-npm.ts';
 import {
   assertInputsNotLinks,
   assertRestorableInputs,
@@ -59,7 +59,6 @@ import {
   planOwnerSnapshotApplication,
   snapshotManifestConfig,
 } from './owner-snapshot-application.ts';
-import { mayHaveOwnRegistry, settingsOfOpened } from './owner-userconfig.ts';
 import {
   type AcquisitionProvenance,
   type PackageAcquisitionProject,
@@ -152,9 +151,18 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
     return found;
   };
 
+  const openedNpm = (root: string, write: (text: string | Uint8Array) => void) =>
+    openedProjectNpm(
+      {
+        ...{ vfs: options.vfs, fsSync: options.fsSync, root, hasNpmImage: !!RIFTY_NPM_IMAGE },
+        publicRoot: options.publicRoot ?? DEFAULT_PUBLIC_PROJECT_ROOT,
+      },
+      { write },
+    );
+
   const primePrefetch = (config: OwnerPackageConfig): void => {
     if (registry === undefined || originalNpm) return;
-    const url = mayHaveOwnRegistry(options.fsSync, config.cfg.root) ? undefined : resolverUrl?.();
+    const url = resolverUrl?.();
     const identity = JSON.stringify([
       config.templateId,
       config.cfg.root,
@@ -196,6 +204,13 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
             resolverUrl: url as string,
             closureHash: decision.closureHash,
             bundleBaseUrl: resolverBundleBaseUrl?.(),
+            // Another registry's packages are none of the resolver's.
+            fetchImpl: async (...request) => {
+              const { config: settings } = await openedNpm(config.cfg.root, () => {});
+              const { projectRegistry } = await import('../glue/npm-registries.ts');
+              if (projectRegistry(settings, registry).own) throw new Error('a registry of its own');
+              return fetch(...request);
+            },
           })
         : undefined;
   };
@@ -428,30 +443,21 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
                   }),
             }
           : operationBase;
-        const sink = {
-          write: (chunk: string | Uint8Array): void => options.log(decodeChunk(chunk)),
-        };
         const context: NpmContext =
           request.type === 'terminal-install'
             ? (request.context ??
               (() => {
                 throw new Error('terminal package acquisition requires its shell context');
               })())
-            : {
-                cwd: request.project.root,
-                env: { ...options.nodeWorkerRuntimeEnv },
-                stdout: sink,
-                stderr: sink,
-                config: await settingsOfOpened(options.vfs, request.project.root),
-              };
+            : await openedNpm(root, (chunk) => options.log(decodeChunk(chunk)));
         if (
           request.type === 'terminal-install' &&
           config !== undefined &&
           hasFirstMaterialization(config)
         ) {
-          const flags = context.config?.args ?? [];
-          const words = [request.command ?? 'install', ...flags, ...request.argv];
-          npmLog(context).output(`$ npm ${withoutKey(words.join(' '))}\n`);
+          const words = request.argv.filter((word) => !word.startsWith('-'));
+          const line = ['$ npm', request.command ?? 'install', ...words].join(' ');
+          npmLog(context).output(`${context.config.npm.redactLog(line)}\n`);
         }
         const firstMaterializationKey =
           config !== undefined && hasFirstMaterialization(config)

@@ -1,14 +1,18 @@
-/** The installs nobody typed ask the registry of `.npmrc` too, and the resolver nothing. */
 import { readFile } from 'node:fs/promises';
+/** The installs nobody typed ask the registry of `.npmrc` too, and the resolver nothing. */
+import { registerBuiltins } from '@riftydev/io';
 import { RIFTY_ACCOUNT } from '@riftydev/runtime-js/internal';
+import { baseBuiltins } from '@riftydev/runtime-js/internal/builtins/base';
 import { createMemoryFs, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createProxiedRegistryClient } from '../glue/registry-fetch.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { installToolchainPackages } from './no-coi-toolchain-install.ts';
 import { createOwnerPackageState } from './owner-package-state.ts';
-import { settingsOfOpened } from './owner-userconfig.ts';
 import { createOwnerVfsAuthorityComposition } from './owner-vfs-authority.ts';
+
+// As every worker entry does.
+registerBuiltins([baseBuiltins]);
 
 const ROOT = '/work/project';
 const registryUrl = 'https://host.test/npm-registry';
@@ -110,15 +114,3 @@ it.each([
   await installToolchainPackages({ cwd: ROOT, registryUrl }, new SyncMirrorVfs());
   expect(asked).toEqual(FROM_OWN);
 });
-
-it.each(['/elsewhere/user.npmrc', '${NOT_IN_A_LOGIN}/user.npmrc'])(
-  'COI: opening a project whose userconfig is out of its reach is refused by name: %s',
-  async (userconfig) => {
-    const { vfs } = createMemoryFs();
-    await vfs.mkdir(ROOT, { recursive: true });
-    await vfs.writeFile(`${ROOT}/.npmrc`, `userconfig=${userconfig}\n`);
-    await expect(settingsOfOpened(vfs, ROOT)).rejects.toThrow(
-      'Not implemented: npm.config.userconfig',
-    );
-  },
-);

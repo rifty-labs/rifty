@@ -16,6 +16,8 @@ interface Address {
 function addressOf(text: string, setting: string): Address {
   if (!URL.canParse(text)) throw new Error(`the ${setting} of npm's settings is not a URL`);
   const url = new URL(text);
+  if (!/^https?:$/.test(url.protocol))
+    throw new Error(`the ${setting} of npm's settings is not an HTTP(S) address`);
   const { username, password } = url;
   url.username = url.password = '';
   return username || password
@@ -28,9 +30,10 @@ export function projectRegistry(
   config: NpmSettings,
   connected: RegistryClient,
 ): { readonly registry: PackageRegistry; readonly own: boolean } {
-  const setting = (key: string) => (config.get(key) as string | null | undefined) || undefined;
+  const settings = config.flat;
+  const setting = (key: string) => (settings[key] as string | null | undefined) || undefined;
   const home = (config.get('registry', 'builtin') as string | undefined) ?? NPM_REGISTRY;
-  const common = addressOf(setting('registry') ?? NPM_REGISTRY, 'registry');
+  const common = setting('registry') ?? NPM_REGISTRY;
 
   const served = [NPM_REGISTRY, home].map((address) => new URL(address).host);
   /** Where the proxy has it. */
@@ -47,10 +50,9 @@ export function projectRegistry(
       const own = key && setting(key);
       if (own) return addressOf(own, key);
     }
-    return common;
+    return addressOf(common, 'registry');
   };
 
-  const settings = config.list[0]!;
   /** A key no header can carry is refused here, by node-fetch's rule: the browser's error may quote it. */
   const authorizationOf = ({ url, basic }: Address, name = ''): string | undefined => {
     const spec = { scope: name.startsWith('@') ? name.split('/')[0] : undefined };
@@ -63,29 +65,28 @@ export function projectRegistry(
     throw new Error(`the key for ${url.origin}/ has a character no HTTP header can carry`);
   };
 
-  /** Arborist's, then pacote's `remote.js`: a lock names npm's registry for whichever is the common one. */
-  const replaced = (resolved: URL): URL => {
+  /** Arborist's, then pacote's `remote.js`: a lock names npm's registry for whichever is the common
+   * one. Each has its login or leaves it as npm does. */
+  const replaced = (resolved: string): string => {
+    addressOf(common, 'registry');
+    const registry = new URL(common);
     const set = setting('replace-registry-host') ?? 'npmjs';
     const host = set === 'npmjs' ? 'registry.npmjs.org' : set;
     const from = URL.canParse(set) ? new URL(set) : undefined;
     const under = (path: string, prefix: string) =>
       path === prefix || path.startsWith(`${prefix}/`);
-    const [prefix, path] = [from?.pathname, common.url.pathname].map((it) =>
-      it?.replace(/\/$/, ''),
-    );
+    const [prefix, path] = [from?.pathname, registry.pathname].map((it) => it?.replace(/\/$/, ''));
     const url = new URL(resolved);
     const isHost = set === 'always' || (from?.hostname ?? host) === url.hostname;
     if (isHost && (!prefix || under(url.pathname, prefix))) {
-      url.protocol = common.url.protocol;
-      url.hostname = common.url.hostname;
-      url.port = common.url.port;
+      url.protocol = registry.protocol;
+      url.hostname = registry.hostname;
+      url.port = registry.port;
       if (prefix) url.pathname = path + url.pathname.slice(prefix.length);
       else if (path && !under(url.pathname, path)) url.pathname = path + url.pathname;
     }
-    if (set !== 'always' && host !== url.host) return url;
-    const at = new URL(common.url);
-    at.pathname = url.pathname;
-    return at;
+    if (set === 'never' || (set !== 'always' && host !== url.host)) return url.href;
+    return new URL(url.pathname, registry).href;
   };
 
   const direct = (baseUrl: string, authorization: string | undefined) =>
@@ -132,8 +133,8 @@ export function projectRegistry(
       });
     },
     async getTarball(resolved, options = {}) {
-      const { url, basic } = addressOf(resolved, 'package address');
-      const at = replaced(url);
+      const { url } = addressOf(resolved, 'package address');
+      const { url: at, basic } = addressOf(replaced(resolved), 'registry');
       const from = registryOf(options.packageName ?? '').url;
       const key = authorizationOf({ url: at, basic }, options.packageName);
       // An address the connected registry itself names: its client knows the way there.
@@ -145,12 +146,11 @@ export function projectRegistry(
       });
     },
   };
-  let own = !isConnected(common.url);
-  // All of them: each source inherits from the one below.
+  const isOwn = (address: string) => !URL.canParse(address) || !isConnected(new URL(address));
+  let own = isOwn(common);
   for (const key in settings) {
     const address = /^@.+:registry$/.test(key) ? setting(key) : undefined;
-    // One that is not an address fails a package of its scope alone.
-    own ||= !!address && !(URL.canParse(address) && isConnected(new URL(address)));
+    own ||= address !== undefined && isOwn(address);
   }
   return { registry, own };
 }

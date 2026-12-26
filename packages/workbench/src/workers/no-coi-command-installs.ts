@@ -85,8 +85,7 @@ export function createNoCoiCommandInstalls(
     );
     const stdout = { write: (text: string) => write(1, text) };
     const stderr = { write: (text: string) => write(2, text) };
-    // The program's npm has found the directory: only `--prefix` keeps it from another search.
-    const exit = await npm(['--prefix', cwd, ...args], {
+    const exit = await npm([...args], {
       ...{ cwd, env: { ...env }, stdout, stderr },
       signal,
     });

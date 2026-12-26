@@ -4,7 +4,13 @@ export interface NpmConfig {
   readonly env: Readonly<Record<string, string>>;
   /** By source, the strongest first; each inherits from the next. */
   readonly list: readonly Readonly<Record<string, unknown>>[];
+  readonly data: ReadonlyMap<string, { readonly data: Readonly<Record<string, unknown>> }>;
+  /** nopt's: the command and its operands. */
+  readonly parsedArgv: { readonly remain: readonly string[] };
+  /** The values npm's commands run with; read once, kept until `set`. */
+  readonly flat: Readonly<Record<string, unknown>>;
   get(key: string, where?: string): unknown;
+  set(key: string, value: unknown, where: string): void;
   find(key: string): string | null;
   load(): Promise<void>;
   loadLocalPrefix(): Promise<void>;
@@ -26,6 +32,8 @@ export interface NpmConfigModules {
   getAuth(uri: string, options: object): { token: string | null; auth: string | null };
   /** Without the secrets npm knows by their look. */
   redact(value: unknown): unknown;
+  /** Each word of a line so. */
+  redactLog(value: string): string;
 }
 
 /** npm's own modules over what the host gives them as `require`. */

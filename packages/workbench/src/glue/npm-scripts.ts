@@ -8,37 +8,28 @@ import type { Vfs } from '@riftydev/vfs';
 import { normalizePath } from '@riftydev/vfs/internal';
 import {
   type NpmContext,
-  type NpmSettings,
-  joinFlagValues,
+  type NpmWords,
   npmSettings,
-  splitSettings,
+  npmWords,
   validateSettings,
 } from './npm-config.ts';
+import { NPM_VERSION } from './npm-entry.ts';
 import { lifecycleEnv, npmCommandEnv, scriptFailureReport } from './npm-lifecycle.ts';
-import { isNpmFailure, npmLog, refusesLogLevel } from './npm-log.ts';
+import { type NpmLog, isNpmFailure, npmLog, refusesLogLevel } from './npm-log.ts';
 import { readPackageJsonScripts } from './npm-package-json.ts';
-import { appendScriptArguments, scriptWords } from './npm-script-arguments.ts';
+import { npmCommandName } from './npm-route.ts';
+import { appendScriptArguments } from './npm-script-arguments.ts';
 import type { NpmShellCommandDeps } from './npm-shell-command.ts';
-import { UNINSTALL_ALIASES } from './npm-uninstall.ts';
-import { withoutKey } from './npm-without-key.ts';
 
 export type NpmInstallCommand = 'install' | 'ci' | 'uninstall';
-/** npm's names for `ci` (`npm help ci`). */
-const CI_ALIASES: ReadonlySet<string> = new Set([
-  'ci',
-  'clean-install',
-  'ic',
-  'install-clean',
-  'isntall-clean',
-]);
-type NpmCommandContext = NpmContext & { readonly config: NpmSettings };
+/** `args`: the options, then the operands. */
 export type NpmInstallHandler = (
-  args: string[],
-  ctx: NpmCommandContext,
+  args: readonly string[],
+  ctx: NpmContext,
   command: NpmInstallCommand,
 ) => ShellCommandResult | Promise<ShellCommandResult>;
 
-type NpmScriptCommandDeps = Pick<
+export type NpmScriptCommandDeps = Pick<
   NpmShellCommandDeps,
   'vfs' | 'runScript' | 'mapInvocationContext' | 'toGuestPath' | 'relayed'
 >;
@@ -57,100 +48,114 @@ export function createNpmScriptShellCommand(
   );
 }
 
+/**
+ * The one reading of an `npm …`: its words, its environment and the files they name. A typed npm, a
+ * program's and the install of an opened project all begin here, with what they were given.
+ */
+export async function readNpm(
+  deps: Pick<NpmScriptCommandDeps, 'vfs' | 'mapInvocationContext' | 'toGuestPath'>,
+  typed: readonly string[],
+  given: CommandContext,
+  /** The connected registry, where the realm does not know it yet. */
+  registry?: string,
+): Promise<{ readonly words: NpmWords; readonly ctx: NpmContext }> {
+  const at = (cwd: string) => {
+    const context = { ...given, cwd };
+    return deps.mapInvocationContext?.(context) ?? context;
+  };
+  let mapped = given;
+  const config = await npmSettings(deps.vfs, {
+    cwd: given.cwd,
+    env: given.env,
+    args: typed,
+    registry,
+    toOwner(path) {
+      try {
+        return at(path).cwd;
+      } catch {
+        // No program can write there.
+        return null;
+      }
+    },
+    async findPrefix(named) {
+      mapped = at(named ?? given.cwd);
+      if (named !== undefined) await rejectNpmWorkspacesAt(deps.vfs, mapped.cwd);
+      else mapped = { ...mapped, cwd: await nearestNpmPrefix(deps.vfs, mapped.cwd) };
+      return deps.toGuestPath?.(mapped.cwd) ?? mapped.cwd;
+    },
+  });
+  return { words: npmWords(config), ctx: { ...mapped, env: { ...config.env }, config } };
+}
+
+/** What npm says of its settings, then its refusal of them. */
+export function checkSettings({ config }: NpmContext, log: NpmLog): void {
+  try {
+    validateSettings(config);
+  } finally {
+    for (const { level, text } of config.said) log[level](text);
+  }
+}
+
 export function npmCommand(deps: NpmScriptCommandDeps, install: NpmInstallHandler): ShellCommand {
-  return async (typed, rawContext) => {
-    const { settings, rest } = splitSettings(typed);
-    const invocation = npmPrefixInvocation(rest, rawContext);
-    if (invocation === null) return 1;
-    const { args, explicitPrefix } = invocation;
-    const mapped = deps.mapInvocationContext?.(invocation.context) ?? invocation.context;
-    if (explicitPrefix) await rejectNpmWorkspacesAt(deps.vfs, mapped.cwd);
-    const cwd = explicitPrefix ? mapped.cwd : await nearestNpmPrefix(deps.vfs, mapped.cwd);
-    const config = await npmSettings(deps.vfs, {
-      cwd: rawContext.cwd,
-      prefix: deps.toGuestPath?.(cwd) ?? cwd,
-      isGlobalPrefix: explicitPrefix,
-      env: mapped.env,
-      args: settings,
-      toOwner: (path) => ownerPath(path, rawContext, deps.mapInvocationContext),
-    });
-    // A program's npm has it all in its environment, and has said what it had to.
-    const env = deps.relayed ? mapped.env : { ...config.env };
-    const ctx = { ...mapped, cwd, env, config };
+  return async (typed, given) => {
+    const { words, ctx } = await readNpm(deps, typed, given);
+    const { config } = ctx;
     if (refusesLogLevel(ctx)) return 1;
-    const log = npmLog(ctx);
-    const warn = () => {
-      if (!deps.relayed) for (const { level, text } of config.said) log[level](text);
-    };
-    const asNpm = (command: string) =>
-      deps.relayed ? ctx : { ...ctx, env: npmCommandEnv(env, command) };
-    const sub = args[0];
+    // A program's npm has said it.
+    const log = deps.relayed ? { ...npmLog(ctx), warn() {}, error() {} } : npmLog(ctx);
+    const asNpm = (command: string) => ({ ...ctx, env: npmCommandEnv(ctx.env, command) });
+    if (config.get('version', 'cli')) {
+      ctx.stdout.write(`${NPM_VERSION}\n`);
+      return 0;
+    }
+    const [name] = config.parsedArgv.remain;
     // Bare `npm` and the help flags print the command list (one per line), but
     // keep npm's observable usage-exit contract: these forms return 1.
-    if (!sub || sub === '-h' || sub === '--help') {
+    if (!name) {
       printNpmHelp(ctx);
       return 1;
     }
-    if (sub === 'help') {
-      if (args.length === 1) {
-        printNpmHelp(ctx);
-        return 0;
-      }
+    const command = npmCommandName(name);
+    if (command === 'help' && words.operands.length === 0) {
+      printNpmHelp(ctx);
+      return 0;
+    }
+    if (command === 'help' || config.get('usage'))
       throw new NotImplementedError(
         'npm.help.topic',
-        `${args.slice(1).join(' ')} help is outside the browser npm subset`,
+        `${command === 'help' ? words.operands.join(' ') : command} help is outside the browser npm subset`,
       );
-    }
-    if (sub === 'config' || sub === 'c' || sub === 'get') {
+    if (command === 'config' || command === 'get') {
       const { npmConfigGet } = await import('./npm-config-get.ts');
-      warn();
-      return npmConfigGet(args, ctx);
+      for (const { level, text } of config.said) log[level](text);
+      return npmConfigGet(command, words.operands, ctx);
     }
     try {
-      validateSettings(config);
+      checkSettings(ctx, log);
     } catch (error) {
       if (log.silent) return 1;
       throw error;
     }
-    warn();
-    const isUninstall = UNINSTALL_ALIASES.has(sub);
-    const isCi = CI_ALIASES.has(sub);
-    if (isUninstall || isCi || sub === 'install' || sub === 'i' || sub === 'add') {
+    if (command === 'install' || command === 'ci' || command === 'uninstall') {
       try {
-        if (isUninstall) return await install(args.slice(1), asNpm('uninstall'), 'uninstall');
-        const command = isCi ? 'ci' : 'install';
-        return await installProject(args.slice(1), asNpm(command), deps, install, command);
+        return await installProject(words, asNpm(command), deps, install, command);
       } catch (error) {
         if (log.silent && isNpmFailure(error)) return 1;
         throw error;
       }
     }
-    if (sub === 'run' || sub === 'run-script') {
-      return runPackageScript(args.slice(1), asNpm('run'), deps);
-    }
+    if (command === 'run') return runPackageScript(words, asNpm('run'), deps);
     // Lifecycle aliases: real npm runs `npm test/start/stop/restart` as the
     // matching script (the `node server.js` default for `start` is out of scope).
-    if (sub === 'test' || sub === 'start' || sub === 'stop' || sub === 'restart') {
-      return runPackageScript([sub, ...args.slice(1)], asNpm(sub), deps);
+    if (command === 'test' || command === 'start' || command === 'stop' || command === 'restart') {
+      const operands = [command, ...words.operands];
+      return runPackageScript({ ...words, operands }, asNpm(command), deps);
     }
     ctx.stderr.write(
-      `npm: unknown subcommand '${withoutKey(sub)}' — run \`npm help\` for a list of commands\n`,
+      `npm: unknown subcommand '${config.npm.redactLog(name)}' — run \`npm help\` for a list of commands\n`,
     );
     return 1;
   };
-}
-
-/** Where the owner stores it; null: no program can write there. */
-function ownerPath(
-  path: string,
-  ctx: CommandContext,
-  toOwner: NpmScriptCommandDeps['mapInvocationContext'],
-): string | null {
-  try {
-    return toOwner?.({ ...ctx, cwd: path }).cwd ?? path;
-  } catch {
-    return null;
-  }
 }
 
 /** Supported subcommands, one row per help line. Aliases fold into the summary
@@ -210,17 +215,16 @@ const PROJECT_SCRIPTS = [
 ];
 
 async function installProject(
-  args: string[],
-  ctx: NpmCommandContext,
+  words: NpmWords,
+  ctx: NpmContext,
   deps: NpmScriptCommandDeps,
   install: NpmInstallHandler,
-  command: 'install' | 'ci',
+  command: NpmInstallCommand,
 ): Promise<ShellCommandResult> {
-  const installed = await install(args, ctx, command);
-  const ignored = ctx.config.get('ignore-scripts');
+  const installed = await install([...words.flags, ...words.operands], ctx, command);
+  const ignored = command === 'uninstall' || ctx.config.get('ignore-scripts');
   if (deps.relayed || ignored || shellCommandExitCode(installed) !== 0) return installed;
-  const named = command === 'install' && joinFlagValues(args).some((arg) => !arg.startsWith('-'));
-  if (named) return installed;
+  if (command === 'install' && words.operands.length > 0) return installed;
   const log = npmLog(ctx);
   for (const event of PROJECT_SCRIPTS) {
     // npm reads it before each: a script may have changed it.
@@ -287,12 +291,11 @@ async function startScript(
 }
 
 async function runPackageScript(
-  args: readonly string[],
-  ctx: NpmCommandContext,
+  { operands: [scriptName, ...operands], flags }: NpmWords,
+  ctx: NpmContext,
   deps: NpmScriptCommandDeps,
 ): Promise<ShellCommandResult> {
   const log = npmLog(ctx);
-  const scriptName = args[0];
   let manifest: Manifest;
   let packageScripts: Record<string, string>;
   try {
@@ -308,13 +311,9 @@ async function runPackageScript(
     ctx.stderr.write('npm: missing script name (try `npm run dev`)\n');
     return 1;
   }
-  const { flags, operands } = scriptWords(args.slice(1));
-  // Each would run the script in another directory, and the next word is its value.
-  const refused = scriptName.startsWith('-')
-    ? scriptName
-    : flags.find((flag) => /^(?:--prefix|-C|--workspace|-w)(?:=|$)/.test(flag));
-  if (refused !== undefined) {
-    ctx.stderr.write(`npm: flag '${refused.split('=')[0]}' not supported for run\n`);
+  // It would run the script in another directory.
+  if (flags.some((flag) => flag.startsWith('--workspace'))) {
+    ctx.stderr.write("npm: flag '--workspace' not supported for run\n");
     return 1;
   }
 
@@ -341,32 +340,6 @@ async function runPackageScript(
     if (shellCommandExitCode(result) !== 0) return result;
   }
   return result;
-}
-
-function npmPrefixInvocation(
-  args: readonly string[],
-  context: CommandContext,
-): {
-  readonly args: readonly string[];
-  readonly context: CommandContext;
-  readonly explicitPrefix: boolean;
-} | null {
-  const first = args[0];
-  if (first !== '--prefix' && !first?.startsWith('--prefix=')) {
-    return { args, context, explicitPrefix: false };
-  }
-  const inline = first.startsWith('--prefix=');
-  const prefix = inline ? first.slice('--prefix='.length) : args[1];
-  if (prefix === undefined || prefix.length === 0 || prefix.includes('\0')) {
-    context.stderr.write('npm: --prefix requires a non-empty path\n');
-    return null;
-  }
-  const cwd = normalizePath(prefix.startsWith('/') ? prefix : `${context.cwd}/${prefix}`);
-  return {
-    args: args.slice(inline ? 1 : 2),
-    context: { ...context, cwd },
-    explicitPrefix: true,
-  };
 }
 
 async function nearestNpmPrefix(vfs: Vfs, cwd: string): Promise<string> {

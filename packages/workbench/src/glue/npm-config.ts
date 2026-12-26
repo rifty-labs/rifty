@@ -5,28 +5,27 @@ import type { NpmConfig, NpmConfigModules } from './npm-config/generated/npm-con
 
 export const NPM_REGISTRY = 'https://registry.npmjs.org/';
 
-/** Where npm runs; its paths are a program's. */
+/** One `npm …`; its paths are a program's. */
 export interface NpmConfigSource {
   readonly cwd: string;
-  /** The project; default: `cwd`. */
-  readonly prefix?: string;
-  /** `--prefix`: npm takes it for the global one too. */
-  readonly isGlobalPrefix?: boolean;
   readonly env?: Readonly<Record<string, string>>;
-  /** The flags of {@link splitSettings}. */
+  /** npm's words, as they were given. */
   readonly args?: readonly string[];
   /** Where a file is in `vfs`; null: out of reach. */
   readonly toOwner?: (path: string) => string | null;
+  /** The project's directory; `named`: that of `--prefix`. Default: `cwd`. */
+  readonly findPrefix?: (named: string | undefined) => Promise<string>;
+  /** The connected registry by its own name; default: that of the realm. */
+  readonly registry?: string;
 }
 
 /** npm's settings of one command. */
 export interface NpmSettings extends NpmConfig {
-  readonly args: readonly string[];
   /** What npm said while it read them. */
   readonly said: readonly { readonly level: 'warn' | 'error'; readonly text: string }[];
-  readonly npm: Pick<NpmConfigModules, 'getAuth' | 'redact'>;
+  readonly npm: Pick<NpmConfigModules, 'getAuth' | 'redact' | 'redactLog'>;
 }
-export type NpmContext = CommandContext & { readonly config?: NpmSettings };
+export type NpmContext = CommandContext & { readonly config: NpmSettings };
 
 /** On demand: only a command that is npm reads them. */
 export async function npmSettings(vfs: Vfs, source: NpmConfigSource): Promise<NpmSettings> {
@@ -34,20 +33,35 @@ export async function npmSettings(vfs: Vfs, source: NpmConfigSource): Promise<Np
   return await loadNpmConfig(vfs, source);
 }
 
-/** Those the command was started with. */
-export const settingsOf = async (vfs: Vfs, { config, cwd, env }: NpmContext) =>
-  config ?? (await npmSettings(vfs, { cwd, env }));
+const READ = new Set([
+  ...['registry', 'replace-registry-host', 'scope', 'userconfig', 'globalconfig', 'prefix'],
+  ...['loglevel', 'ignore-scripts', 'legacy-peer-deps', 'strict-peer-deps', 'force'],
+]);
+const isAddressed = (name: string) => /^(?:@.+:registry|\/\/.+)$/.test(name);
+/** Whether rifty's npm does what this option of npm says; a command may have some of its own. */
+export const isReadSetting = (name: string): boolean => READ.has(name) || isAddressed(name);
 
-/** npm takes no key that does not say whose it is, and no registry that is not a URL. */
-export function validateSettings(config: NpmSettings): void {
-  try {
-    config.validate();
-  } catch (error) {
-    // Not Node's own words: they quote the text.
-    if (!(error instanceof TypeError)) throw error;
-    throw new Error("the registry of npm's settings is not a URL");
-  }
+export interface NpmWords {
+  readonly operands: readonly string[];
+  /** Each option of the command line that is no setting, by its whole name. */
+  readonly flags: readonly string[];
 }
+
+/** The command line as npm has read it, without the command. */
+export function npmWords(config: NpmSettings): NpmWords {
+  const flags: string[] = [];
+  for (const [name, value] of Object.entries(config.data.get('cli')!.data)) {
+    // npm takes the next word for an operand here, and may show it.
+    if (isAddressed(name) && value === true) throw new Error(`--${name} needs its value after =`);
+    if (isReadSetting(name)) continue;
+    if (typeof value === 'boolean') flags.push(value ? `--${name}` : `--no-${name}`);
+    else for (const one of [value].flat()) flags.push(`--${name}=${String(one)}`);
+  }
+  return { operands: config.parsedArgv.remain.slice(1), flags };
+}
+
+/** npm takes no key that does not say whose it is. */
+export const validateSettings = (config: NpmSettings): void => void config.validate();
 
 /** How the project wants its peers placed; undefined: as npm does by itself. */
 export function npmTreeOptions(config: NpmSettings): NpmTreeOptions | undefined {
@@ -57,59 +71,4 @@ export function npmTreeOptions(config: NpmSettings): NpmTreeOptions | undefined 
     force: !!config.get('force'),
   };
   return Object.values(options).includes(true) ? options : undefined;
-}
-
-/** nopt's reading of the options {@link NpmSettings} has the values of; the shorthands of `loglevel`
- * are options here. */
-const BOOLEANS = /^(?:no-)*(?:ignore-scripts|legacy-peer-deps|strict-peer-deps|force)$/;
-const LOG_LEVEL = /^(?:s|silent|q|quiet|d|dd|ddd|verbose)$/;
-const WITH_VALUE =
-  /^(?:loglevel|reg|registry|replace-registry-host|scope|userconfig|globalconfig)$/;
-/** npm takes a key that is not its own only with `=`. */
-const ANY_KEY = /^(?:@[^=]+:registry|\/\/[^=]+)$/;
-
-/** The settings rifty reads, each with its value in one word, and the other arguments. npm finds them
- * anywhere before `--`. */
-export function splitSettings(args: readonly string[]): {
-  readonly settings: readonly string[];
-  readonly rest: readonly string[];
-} {
-  const settings: string[] = [];
-  const rest: string[] = [];
-  for (let index = 0; index < args.length; index += 1) {
-    const arg = args[index]!;
-    if (arg === '--') {
-      rest.push(...args.slice(index));
-      break;
-    }
-    const [, name = '', value] = /^-+([^=]+)(?:=(.*))?$/s.exec(arg) ?? [];
-    const next = args[index + 1];
-    const isFlag = (text?: string) => text === 'true' || text === 'false';
-    if (BOOLEANS.test(name) || arg === '-f') {
-      const isNext = value === undefined && isFlag(next);
-      if (isNext) index += 1;
-      // Any other text after `=` is the next word.
-      if (value && !isFlag(value)) rest.push(value);
-      const said = isNext ? next : isFlag(value) ? value : true;
-      settings.push(`--${arg === '-f' ? 'force' : name}=${said}`);
-    } else if (WITH_VALUE.test(name) && value === undefined) {
-      const isAlone =
-        next === undefined || next === '--' || (name === 'scope' && next.startsWith('-'));
-      settings.push(isAlone ? arg : `${arg}=${args[++index]}`);
-    } else if (
-      (value === undefined ? LOG_LEVEL : ANY_KEY).test(name) ||
-      (value !== undefined && WITH_VALUE.test(name))
-    )
-      settings.push(arg);
-    else rest.push(arg);
-  }
-  return { settings, rest };
-}
-
-/** npm takes the value of `--cpu` after `=` or as the next word. */
-export function joinFlagValues(args: readonly string[]): string[] {
-  return args.flatMap((word, index) => {
-    if (args[index - 1] === '--cpu') return [];
-    return word === '--cpu' ? [`--cpu=${args[index + 1] ?? ''}`] : [word];
-  });
 }

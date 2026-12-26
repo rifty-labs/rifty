@@ -96,7 +96,7 @@ const CONFIG_ENTRY = `
 exports.Config = require('@npmcli/config');
 exports.settings = require('@npmcli/config/lib/definitions');
 exports.getAuth = require('npm-registry-fetch/lib/auth.js');
-exports.redact = require('@npmcli/redact').redact;`;
+Object.assign(exports, require('@npmcli/redact'));`;
 
 /** What `@npmcli/config` loads beside `HOST`; the workspaces of a prefix are left out. */
 const CONFIG_HOST = new Set(['buffer', 'fs', 'fs/promises', 'os', 'url']);

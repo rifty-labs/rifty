@@ -69,19 +69,13 @@ function normalizeRecords(
 ): TerminalHistoryRecord[] {
   return values
     .map(parseRecord)
-    .filter((item): item is TerminalHistoryRecord => item != null)
-    .map((item) => ({ ...item, command: withoutKeys(item.command) }))
+    .filter((item): item is TerminalHistoryRecord => item != null && !mayHoldKey(item.command))
     .slice(0, limit);
 }
 
-/** A key in an npm flag or variable, and `user:pass@`: used once, never kept. */
-const withoutKeys = (command: string): string =>
-  command
-    .replace(
-      /((?:(?<![^\s"'])-+|npm_config_)(?:[^\s=]*:)?_\w+(?:=|\s+))("[^"]*"|'[^']*'|\S+)/gi,
-      '$1***',
-    )
-    .replace(/:\/\/[^/\s@]*@/g, '://***@');
+/** An npm key or `user:pass@` (`localhost:3000/@vite` is none): such a line is not kept at all. */
+const mayHoldKey = (command: string): boolean =>
+  /:_|_auth|_password|:\/\/(?:[^\s/]*|[^\s/]*:(?!\d{1,5}\/)\S*)@/i.test(command);
 
 function parseHistory(raw: string): TerminalHistoryRecord[] {
   const parsed = JSON.parse(raw) as unknown;

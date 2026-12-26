@@ -11,7 +11,8 @@ import {
 import { createMemoryFs } from '@riftydev/vfs/internal';
 import { expect, it, vi } from 'vitest';
 import { createInstallStampAuthority } from '../glue/install-stamp-authority.ts';
-import { executeNpmInstallOperation, parseNpmInstallRequest } from '../glue/npm-shell-command.ts';
+import { readInstall } from '../glue/npm-shell-command.test-fixture.ts';
+import { executeNpmInstallOperation } from '../glue/npm-shell-command.ts';
 import { createOwnerVfsAuthorityComposition } from './owner-vfs-authority.ts';
 
 const enc = new TextEncoder();
@@ -171,14 +172,12 @@ it('rejects a mixed good/forged tar plan through real OwnerVfs before link write
     });
   }
 
-  const parsed = parseNpmInstallRequest(['good@1.0.0', 'evil@1.0.0'], 'install');
-  if (parsed.status === 'rejected') throw new Error(parsed.message);
-  const sink = { write: (_chunk: string | Uint8Array): void => {} };
+  const npm = await readInstall(vfs, '/proj', ['good@1.0.0', 'evil@1.0.0']);
 
   await expect(
     executeNpmInstallOperation(
-      parsed.request,
-      { cwd: '/proj', env: {}, stdout: sink, stderr: sink },
+      npm.request,
+      npm.context,
       {
         vfs,
         registry: new OwnerPolicyRegistry(entries),

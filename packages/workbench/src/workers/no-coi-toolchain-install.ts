@@ -23,6 +23,8 @@ export async function installToolchainPackages(
     readonly packageScripts?: PackageScriptStarter;
     readonly keptTree?: boolean;
   },
+  /** The connected registry's own name (`registryOrigin`). */
+  registryOrigin?: string,
 ): Promise<{
   readonly bindings: readonly WorkbenchRuntimeBinding[];
   readonly packages: number;
@@ -34,12 +36,20 @@ export async function installToolchainPackages(
   let packageJsonText: string | undefined;
   if (npm === undefined) {
     const { projectRegistry } = await import('../glue/npm-registries.ts');
-    const { npmSettings, validateSettings } = await import('../glue/npm-config.ts');
+    const { npmLog } = await import('../glue/npm-log.ts');
+    const { npmTreeOptions } = await import('../glue/npm-config.ts');
+    const { checkSettings, readNpm } = await import('../glue/npm-scripts.ts');
     const { cwd } = input;
-    const settings = await npmSettings(vfs, { cwd, env: RIFTY_LOGIN_ENV });
-    validateSettings(settings);
-    const project = projectRegistry(settings, registry);
-    result = await install({ vfs, cwd, registry: project.registry, runtimeTier: 'no-coi' });
+    const stdout = { write: (text: string | Uint8Array) => console.warn(String(text).trimEnd()) };
+    const shell = { cwd, env: { ...RIFTY_LOGIN_ENV }, stdout, stderr: stdout };
+    const { ctx } = await readNpm({ vfs }, ['install'], shell, registryOrigin);
+    checkSettings(ctx, npmLog(ctx));
+    const { registry: own } = projectRegistry(ctx.config, registry);
+    const npmOptions = npmTreeOptions(ctx.config);
+    result = await install({
+      ...{ vfs, cwd, registry: own, runtimeTier: 'no-coi' },
+      ...(npmOptions && { npmOptions }),
+    });
   } else {
     // The project command that parsed the request loaded this module: no request here.
     const { executeNpmInstallOperation } = await import('../glue/npm-shell-command.ts');

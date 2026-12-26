@@ -21,14 +21,13 @@ import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
 import { NPM_CLI, NPX_CLI } from '../glue/npm-entry.ts';
 import type { NpmImageMode } from '../glue/npm-image-mode.ts';
 import { routeNpm } from '../glue/npm-route.ts';
-import { withoutKey } from '../glue/npm-without-key.ts';
 import type { OwnerToPageFrame, PageToOwnerFrame } from '../glue/pty-protocol.ts';
 import { reachableCwd } from '../glue/reachable-cwd.ts';
 import {
   runCapturedShellCommand,
   runNestedShellCommand,
 } from '../glue/run-nested-shell-command.ts';
-import { onNpmSignal, shellProcesses } from '../glue/shell-processes.ts';
+import { npmTitle, onNpmSignal, shellProcesses } from '../glue/shell-processes.ts';
 import { nodeProjectRootShellCommand } from '../workbench/internal/node-command.ts';
 import type { NodeServerPackageConfig } from '../workbench/internal/project-package-config.ts';
 import { toProjectPath } from '../workbench/project-file-boundary.ts';
@@ -348,7 +347,7 @@ export function createWorkbenchProjectRuntime(
         { kind: 'program', entryPath, execArgv: [] },
         [...args],
         ctx,
-        withoutKey([line, ...args].join(' ')),
+        npmTitle([line, ...args].join(' ')),
       );
     const shell = new Shell({
       shName,
@@ -406,7 +405,7 @@ export function createWorkbenchProjectRuntime(
         if (route.by === 'refusal') throw npmRefusal(route.command, route.instead);
         if (route.by === 'original' && options.npm) return spawnNpm(NPM_CLI, 'npm', args, ctx);
         try {
-          return await npm(route.by === 'rifty' ? [...route.args] : args, ctx);
+          return await npm(args, ctx);
         } catch (error) {
           return namespace.rethrowOwnerError(error);
         }
@@ -580,8 +579,7 @@ export function createWorkbenchProjectRuntime(
     const stdout = { write: (text: string) => write(1, text) };
     const stderr = { write: (text: string) => write(2, text) };
     try {
-      // The program's npm has found the directory: only `--prefix` keeps it from another search.
-      const exit = await programNpm(['--prefix', cwd, ...args], {
+      const exit = await programNpm([...args], {
         cwd,
         env: { ...env },
         stdout,

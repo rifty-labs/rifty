@@ -62,9 +62,29 @@ export function signalNpm(pid: number, signal: SignalName): boolean {
   return Boolean(listener);
 }
 
+/**
+ * npm names its process by the words that are no options: they may hold a key. A value given as the
+ * next word stays here; npm has the table that tells it from an operand.
+ */
+export function npmTitle(command: string): string {
+  const npm = /^(?:npm|node \S*\/np([mx])-cli\.js)(?= |$)/.exec(command);
+  if (npm === null) return command;
+  const words = command.slice(npm[0].length + 1).split(' ');
+  const key = words.findIndex((word) => /:_|_auth|_password/i.test(word));
+  const shown = words
+    .slice(0, key < 0 ? undefined : key)
+    .filter((word) => word !== '' && !word.startsWith('-'))
+    .map((word) =>
+      word
+        .replace(/:\/\/(?:[^/]*|[^/]*:(?!\d+\/).*)@/, '://***@')
+        .replace(/(npms?_)\w{36,}/gi, '$1***'),
+    );
+  return ['npm', ...(npm[1] === 'x' ? ['exec'] : []), ...shown].join(' ');
+}
+
 /** What any realm of the project sees of the table. */
 export const processTable: Pick<ShellProcesses, 'list' | 'signal'> = {
-  list: readRootProcessSnapshot,
+  list: () => readRootProcessSnapshot().map((row) => ({ ...row, command: npmTitle(row.command) })),
   signal: (pid, signal) => globalProcessManager.signal(pid, signal),
 };
 

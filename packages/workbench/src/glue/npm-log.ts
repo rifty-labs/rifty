@@ -12,14 +12,17 @@ const SOURCES: Readonly<Record<string, string>> = {
 
 /** Refused, and said so: npm exits 1 here too, without a word: it has no level to print the error at. */
 export function refusesLogLevel({ config, stderr }: NpmContext): boolean {
-  const level = String(config?.get('loglevel') ?? DEFAULT);
+  const level = String(config.get('loglevel') ?? DEFAULT);
   if (LEVELS.includes(level)) return false;
-  const from = config?.find('loglevel') ?? '';
+  const from = config.find('loglevel') ?? '';
   stderr.write(
     `npm: invalid loglevel '${level}' in ${SOURCES[from] ?? from}; it is one of ${LEVELS.join(', ')}\n`,
   );
   return true;
 }
+
+/** What prints; no settings: npm's default level. */
+export type NpmOutput = CommandContext & Partial<Pick<NpmContext, 'config'>>;
 
 export interface NpmLog {
   readonly silent: boolean;
@@ -31,7 +34,7 @@ export interface NpmLog {
 }
 
 /** What the built-in npm prints at its `loglevel`. */
-export function npmLog(ctx: Pick<NpmContext, 'config' | 'stdout' | 'stderr'>): NpmLog {
+export function npmLog(ctx: NpmOutput): NpmLog {
   const level = LEVELS.indexOf(String(ctx.config?.get('loglevel') ?? DEFAULT));
   const from = (least: string, stream: CommandContext['stdout']) => (text: string) => {
     if (level >= LEVELS.indexOf(least)) stream.write(text);

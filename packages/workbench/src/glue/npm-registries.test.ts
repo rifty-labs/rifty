@@ -1,11 +1,16 @@
 import { type Server, createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { registerBuiltins } from '@riftydev/io';
 import { installHttpRegistry } from '@riftydev/net';
+import { baseBuiltins } from '@riftydev/runtime-js/internal/builtins/base';
 import { MemoryVfs } from '@riftydev/vfs';
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
-import { npmSettings, splitSettings } from './npm-config.ts';
+import { npmSettings } from './npm-config.ts';
 import { projectRegistry } from './npm-registries.ts';
 import { createProxiedRegistryClient } from './registry-fetch.ts';
+
+// As every worker entry does.
+registerBuiltins([baseBuiltins]);
 
 /** The embedder's proxy of `https://packages.test`: it answers `/registry/…`, 404 but for `open`. */
 const seen: { readonly url: string; readonly headers: string }[] = [];
@@ -86,7 +91,9 @@ it('a private package of the connected registry: says that the key was not sent'
 });
 
 it('an address that is not one is named without its text', async () => {
-  await expect(registryWith(`registry=${SECRET}\n`)).rejects.toThrow(
+  const { registry, own } = await registryWith(`registry=${SECRET}\n`);
+  expect(own).toBe(true);
+  await expect(registry.getPackument('open')).rejects.toThrow(
     /^the registry of npm's settings is not a URL$/,
   );
 });
@@ -104,11 +111,3 @@ it.each([`_authToken=${SECRET}я`, `_authToken=${SECRET}\u0001`])(
     expect(error.cause).toBeUndefined();
   },
 );
-
-// npm 11.21.3: `npm install --@acme:registry <url>` installs the package at that address.
-it('a key that is not npm’s own has its value after = only', () => {
-  expect(splitSettings(['--@acme:registry', 'http://own.test/', '--reg', 'u'])).toEqual({
-    settings: ['--reg=u'],
-    rest: ['--@acme:registry', 'http://own.test/'],
-  });
-});

@@ -3,8 +3,7 @@ import type { ShellCommandResult } from '@riftydev/shell';
 import type { VfsMutationIntent } from '@riftydev/vfs';
 import { normalizePath } from '@riftydev/vfs/internal';
 import { isInsideInstallTree } from '../glue/install-stamp.ts';
-import { splitSettings } from '../glue/npm-config.ts';
-import { parseNpmInstallRequest } from '../glue/npm-shell-command.ts';
+import { npmCommandName, parseNpmArguments } from '../glue/npm-route.ts';
 import { vfsMutationIntentPaths } from '../glue/package-mutation-executor.ts';
 import type { OwnerInitialInstall, OwnerNpmOperation } from './owner-package-types.ts';
 import type { OwnerVfsAuthority } from './owner-vfs-authority.ts';
@@ -21,12 +20,8 @@ function equalBytes(left: Uint8Array | null, right: Uint8Array | null): boolean 
 }
 
 function bareInstall(typed: readonly string[]): boolean {
-  const args = [...splitSettings(typed).rest];
-  // An install a program started names its directory first.
-  if (args[0] === '--prefix') args.splice(0, 2);
-  if (!['install', 'i', 'add'].includes(args[0] ?? '')) return false;
-  const parsed = parseNpmInstallRequest(args.slice(1), 'install');
-  return parsed.status === 'ready' && parsed.request.packageSpecs.length === 0;
+  const { remain } = parseNpmArguments(typed);
+  return remain.length === 1 && npmCommandName(remain[0]!) === 'install';
 }
 
 /** The companion alone decides whether a first generated lock belongs to its starter baseline. */

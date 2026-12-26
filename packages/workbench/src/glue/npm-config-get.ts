@@ -1,32 +1,24 @@
 /**
- * `npm config get <key>…` as npm 11.21.3 prints it. Any other flag or `npm config` command is refused
- * by name.
+ * `npm config get <key>…` as npm 11.21.3 prints it. Any other `npm config` command is refused by name.
  */
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
-import type { NpmContext, NpmSettings } from './npm-config.ts';
+import type { NpmContext } from './npm-config.ts';
 import { npmLog } from './npm-log.ts';
-import { withoutKey } from './npm-without-key.ts';
 
 /** npm takes their defaults from the terminal and the environment. */
 const NOT_KNOWN = ['color', 'omit', 'progress', 'shell', 'unicode', 'user-agent'];
 /** What npm calls protected; `npm-registry-settings.parity.test.ts`. */
 const SECRET_KEY =
-  /^_|^(?:.*:)?(?:auth|authToken|certfile|email|keyfile|password|username)$|^\/\/.*:_/;
+  /^_|^(?:\/\/.*:)?(?:auth|authToken|certfile|email|keyfile|password|username)$|^\/\/.*:_/;
 
+/** `words`: those after `npm config`, or after `npm get`. */
 export function npmConfigGet(
-  args: readonly string[],
-  ctx: NpmContext & { readonly config: NpmSettings },
+  command: 'config' | 'get',
+  words: readonly string[],
+  ctx: NpmContext,
 ): number {
-  const [command, ...words] = args;
-  const sub = command === 'get' ? command : words.shift();
+  const [sub, ...keys] = command === 'get' ? ['get', ...words] : words;
   if (sub !== 'get') throw new NotImplementedError(`npm.config.${sub ?? 'help'}`);
-  const keys = words.filter((word) => !word.startsWith('-'));
-  const refused = words.find(
-    (word) =>
-      word.startsWith('-') &&
-      !/^--(?:no-workspaces|workspaces=false|include-workspace-root)$/.test(word),
-  );
-  if (refused) throw new NotImplementedError('npm.config.get.flag', withoutKey(refused));
   if (keys.length === 0) throw new NotImplementedError('npm.config.list');
   const values: string[] = [];
   for (const key of keys) {
