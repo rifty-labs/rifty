@@ -365,6 +365,7 @@ export function hasGuestHook(
   filename: string,
   { extensions, defaultJsExtension }: CjsLoaderDeps,
 ): boolean {
+  if (getPrototypeOf(extensions) !== null) return true; // It may hold accessors too.
   for (let suffix = nextSuffix(filename); suffix; suffix = nextSuffix(suffix)) {
     if (hasExtensionAccessor(extensions, suffix)) return true;
     if (extensions[suffix]) return suffix !== '.js' || extensions[suffix] !== defaultJsExtension;
@@ -373,8 +374,11 @@ export function hasGuestHook(
 }
 
 /** Node `findLongestRegisteredExtension`. */
-export const registeredExtension = (filename: string, deps: CjsLoaderDeps): string =>
-  selectCjsExtension(filename, deps).key;
+export function registeredExtension(filename: string, { extensions }: CjsLoaderDeps): string {
+  for (let suffix = nextSuffix(filename); suffix; suffix = nextSuffix(suffix))
+    if (extensions[suffix]) return suffix;
+  return '.js';
+}
 
 function assertCjsExtensionHook(hook: unknown, key: string): asserts hook is CjsExtensionHook {
   if (typeof hook !== 'function') {

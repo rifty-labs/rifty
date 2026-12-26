@@ -48,7 +48,6 @@ import {
   importedMain,
   importsEveryMain,
   isEsmMain,
-  isHookedMain,
   mainAt,
   mainByUrl,
   markMain,
@@ -125,6 +124,8 @@ function createModuleLoaderCore(
   // Node `Module._cache`, the object every `require.cache` is (null prototype).
   const cjsCache = Object.create(null) as Record<string, CjsModule>;
   let mainModule: CjsModule | undefined;
+  // Node's mark on the record itself: it stays when an ES module takes `process.mainModule` away.
+  let markedMain: CjsModule | undefined;
   // The claimed main's own file. Guest code can rewrite `module.filename`.
   let mainId: string | undefined;
   let mainEsm: string | undefined;
@@ -182,7 +183,8 @@ function createModuleLoaderCore(
     defaultRequiredEsm.add(resolved.id);
     return value;
   };
-  const isLoaded = (id: string) => id in cjsCache || defaultRequiredEsm.has(id);
+  const isLoaded = (id: string) =>
+    id in cjsCache || defaultRequiredEsm.has(id) || hasEsmJob(registry, id);
   /** Node's load cache, an ES module `require`d before included. */
   const required = (filename: string, parent?: CjsModule): unknown => {
     const cached = tryLoadCachedCjs(filename, registry, cjsCache, parent);
@@ -254,16 +256,13 @@ function createModuleLoaderCore(
       return true;
     },
     importCompiledMain: (module, compiled) => {
-      if ((module as object) !== mainModule) return false;
-      mainModule = undefined;
-      publishMainModule(undefined);
+      if ((module as object) !== markedMain) return false;
       // Node imports the file anew: a CommonJS one is this record, already run.
       const { id } = compiled;
       const read = () => {
-        const found = hooks.active
+        const main = hooks.active
           ? hooks.loading.import(filenameToUrl(id), undefined)
-          : typeScript.read(resolver.resolve(id, { fromFile: id, esm: true }), 'import');
-        const main = importedMain(found);
+          : importedMain(resolveModuleUnhooked(id, id, true));
         if (main.kind === 'esm') {
           // The ES module takes the name from the CommonJS record, `Module._cache` keeps that one.
           if (registry.get(id)?.kind !== 'esm') registry.invalidate(id);
@@ -272,6 +271,8 @@ function createModuleLoaderCore(
         return main;
       };
       void runEsmMain(loader, () => importMain(read, publishMainModule));
+      mainModule = undefined;
+      publishMainModule(undefined);
       return true;
     },
     readTypeScript: (source, id, format) => compiledTypeScript(source, id, format, typeScript),
@@ -280,7 +281,7 @@ function createModuleLoaderCore(
       detected = undefined;
       if ((known ?? detectJavaScriptKind(undefined, text, true)) === 'esm') return true;
       // A main broken past its module syntax: `import` refuses its extension before it reads the text.
-      if (module !== mainModule || mainId === undefined) return false;
+      if (module !== markedMain || mainId === undefined) return false;
       return !['.js', ''].includes(nodeExtname(mainId)) && isBrokenEsModule(text);
     },
     syncBuiltinESMExports: () => cjsInterop.syncBuiltinExports(),
@@ -312,9 +313,7 @@ function createModuleLoaderCore(
     try {
       if (resolved.kind !== 'esm' && resolved.kind !== 'typescript') return deps.loadSync(resolved);
       // Beside the ES module this file is already, running or done: its body runs once.
-      const beside = resolved.kind === 'esm' || registry.get(resolved.id)?.kind === 'esm';
-      const target = beside ? { ...deps, registry: customJsRegistry } : deps;
-      return executeCjs({ ...resolved, kind: 'cjs' }, target);
+      return executeCjs({ ...resolved, kind: 'cjs' }, { ...deps, registry: customJsRegistry });
     } finally {
       pendingMain = undefined;
     }
@@ -345,7 +344,7 @@ function createModuleLoaderCore(
     }
     const resolved = consumePendingResolved(filename);
     // An `import` that read the file as CommonJS holds this record (extensionless, `"type": "commonjs"`).
-    if (resolved.kind === 'esm' && registry.get(filename) === module && module !== mainModule) {
+    if (resolved.kind === 'esm' && registry.get(filename) === module && module !== markedMain) {
       throw requireCycleError(filename);
     }
     const source =
@@ -364,7 +363,7 @@ function createModuleLoaderCore(
   };
   const defaultJsonExtension: CjsExtensionHook = (module, filename) => {
     const text = hooks.active
-      ? hooks.loading.loadSource(module, filename).source
+      ? hooks.loading.loadSource(module, filename, true).source
       : consumePendingResolved(filename).source;
     module.exports = jsonParsePrimordial(text) as Record<string, unknown>;
   };
@@ -467,7 +466,7 @@ function createModuleLoaderCore(
       pendingMain = undefined;
       // Node Module._load(isMain): process.mainModule, then `id` '.'.
       return (module) => {
-        mainModule = module;
+        mainModule = markedMain = module;
         mainId = id;
         markMain(module, claim);
         claim.onMain(module);
@@ -690,10 +689,8 @@ function createModuleLoaderCore(
       let loaded: Promise<NamespaceBox>;
       const main = importsEveryMain() ? mainAt(specifier) : resolver.resolve(specifier, at);
       if (isEsmMain(main)) loaded = importMain(() => urlMain(main), onMain, onEsm);
-      else if (hooks.active || isLoaded(main.id) || isHookedMain(main, deps))
-        loaded = new Promise((resolve) =>
-          resolve(boxNamespace({ default: loadMain(main.id, onMain) })),
-        );
+      else if (hooks.active || isLoaded(main.id) || hasGuestHook(main.id, deps))
+        loaded = Promise.resolve(boxNamespace({ default: loadMain(main.id, onMain) }));
       else loaded = importMain(() => main, onMain, onEsm);
       returned = true;
       return loaded;

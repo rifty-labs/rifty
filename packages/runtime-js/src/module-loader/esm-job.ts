@@ -301,7 +301,8 @@ async function runAsyncGraph(root: EsmJob, deps: EsmLoaderDeps, own: boolean): P
       crossedAsyncBoundary = true;
       await owner;
     }
-    if (!crossedAsyncBoundary) await Promise.resolve();
+    // Node 24.16.0: an import evaluates on its fifth turn, behind the jobs queued since it began.
+    if (!crossedAsyncBoundary) for (let turn = 0; turn < 5; turn += 1) await undefined;
     await evaluatePreparedAsyncGraph(root, deps, graph);
   } finally {
     releaseAsyncGraph(graph);

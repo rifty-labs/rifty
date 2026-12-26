@@ -1,6 +1,5 @@
 /** Which of Node's two loaders takes the process's main module (`internal/modules/run_main`), and how. */
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
-import { type CjsLoaderDeps, hasGuestHook } from './cjs.ts';
 import type { HookedLoading } from './hooked-loading.ts';
 import { filenameToUrl, mainImporter } from './module-url.ts';
 import type { CjsModule } from './registry.ts';
@@ -24,11 +23,6 @@ export function isEsmMain({ id, kind, packageType }: ResolvedModule): boolean {
     ? !safeEndsWith(id, '.cjs') && !(typeScript && safeEndsWith(id, '.cts'))
     : safeEndsWith(id, '.mjs') || (typeScript && safeEndsWith(id, '.mts'));
 }
-
-/** Of the rest, one that is no plain CommonJS and has a guest's `require.extensions` hook: `Module._load` calls it. */
-export const isHookedMain = (main: ResolvedModule, deps: CjsLoaderDeps): boolean =>
-  (main.typescript === true || main.kind === 'esm' || main.kind === 'unknown') &&
-  hasGuestHook(main.id, deps);
 
 /** A main by its path alone: after `--import` one that is not there is the ES module loader's to refuse. */
 export const mainAt = (path: string): ResolvedModule => ({
@@ -56,12 +50,12 @@ export function mainByUrl(
   hooked: HookedLoading | false,
 ): ResolvedModule {
   if (hooked) return hooked.import(filenameToUrl(main.id), undefined);
-  if (!importsEveryMain()) return main;
+  if (!importsEveryMain()) return importedMain(main);
   const at = { fromFile: mainImporter(), esm: true, exact: true };
-  return resolver.resolve(filenameToUrl(main.id), at);
+  return importedMain(resolver.resolve(filenameToUrl(main.id), at));
 }
 
-/** A main whose hook gave ES module text, as Node's `import` then reads the file: no format for `.tsx`, `.jsx`, a text file. */
+/** A main as Node's `import` reads the file: no format for `.tsx`, `.jsx`, a text file. */
 export function importedMain(main: ResolvedModule): ResolvedModule {
   const unknown =
     safeEndsWith(main.id, '.tsx') || safeEndsWith(main.id, '.jsx') || isTextFile(main.id);
