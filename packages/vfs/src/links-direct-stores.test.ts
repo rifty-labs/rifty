@@ -1,10 +1,10 @@
 /**
- * The proof `LinkResolvingFsSync` takes for a path's directory (`physical` for `x/.`, the walk of an
- * exclusive create, a rename, a hard link): the store's `statSync(dir)` answers a directory only
- * when no link and no file is on the way. A walking store refuses one there (ADR-0596); OPFS keys
- * its index by path, so for it the proof rests on no mutation leaving an entry under a link or a
- * file — here every such sequence, on the live store and on one reopened from its replica
- * records, against the real file system under the same calls.
+ * The proofs `LinkResolvingFsSync` takes for a path's directory — `statSync(dir)` (`physical` for
+ * `x/.`), `lstatSync(dir)` (the walk of an exclusive create, a rename, a hard link): the store
+ * answers a directory only when no link and no file is on the way. A walking store refuses one
+ * there (ADR-0596); OPFS keys its index by path, so for it the proof rests on no mutation leaving
+ * an entry under a link or a file — here every such sequence, on the live store and on one
+ * reopened from its replica records, against the real file system under the same calls.
  */
 import * as node from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -200,13 +200,15 @@ function realWalkHolds(dir: string, path: string): boolean {
   return true;
 }
 
-/** The store's proof for `path`'s directory, as the view takes it. */
-function storeProof(fs: FsSync, path: string): boolean {
-  try {
-    return fs.statSync(dirnameNormalized(path)).isDirectory;
-  } catch {
-    return false;
-  }
+/** The store's proofs for `path`'s directory, as the view takes them: `stat`, `lstat`. */
+function storeProof(fs: FsSync, path: string): boolean[] {
+  return [fs.statSync, fs.lstatSync].map((call) => {
+    try {
+      return call.call(fs, dirnameNormalized(path)).isDirectory;
+    } catch {
+      return false;
+    }
+  });
 }
 
 let real: string;
@@ -243,7 +245,7 @@ describe("a store's directory proof holds exactly when the real walk does", () =
       for (const path of probes(steps)) {
         const holds = realWalkHolds(real, path);
         for (const [store, fs] of stores)
-          expect(storeProof(fs, path), `${store} ${path}`).toBe(holds);
+          expect(storeProof(fs, path), `${store} ${path}`).toEqual([holds, holds]);
       }
     });
   }

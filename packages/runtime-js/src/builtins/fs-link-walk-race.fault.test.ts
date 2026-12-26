@@ -15,7 +15,13 @@ import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/inte
 import { afterEach, describe, expect, it } from 'vitest';
 import fs from './fs.ts';
 
-afterEach(() => resetSyncMirror());
+/** The other writer's acts in this row: each row's moment must come, exactly once. */
+let acted = 0;
+afterEach(() => {
+  resetSyncMirror();
+  expect(acted).toBe(1);
+  acted = 0;
+});
 
 const DIR = '/w/a/b/c';
 const bytes = (text: string) => new TextEncoder().encode(text);
@@ -35,10 +41,9 @@ function shared(
   raw.mkdirSync('/w/elsewhere', { recursive: true });
   raw.writeFileSync('/w/src', bytes('S'));
   raw.writeFileSync(`${DIR}/f`, bytes('F'));
-  let done = false;
   const act = (prop: string, args: unknown[]) => {
-    if (done || prop !== name || args[0] !== path) return;
-    done = true;
+    if (acted > 0 || prop !== name || args[0] !== path) return;
+    acted++;
     other(raw);
   };
   setSyncMirror(
@@ -113,6 +118,11 @@ describe('the directory replaced by a link to another', () => {
   it("before the name is answered: writeFile 'wx' meets the store's ELINK", () => {
     shared('lstatSync', `${DIR}/n`, 'before', swapDirForLink);
     expect(outcome(() => fs.writeFileSync(`${DIR}/n`, 'W', { flag: 'wx' }))).toBe('ELINK open');
+  });
+
+  it("before the new name is answered: link meets the store's ELINK", () => {
+    shared('lstatSync', `${DIR}/n`, 'before', swapDirForLink);
+    expect(outcome(() => fs.linkSync(`${DIR}/f`, `${DIR}/n`))).toBe('ELINK link');
   });
 
   it("before the rename: the store's ELINK, nothing moved", () => {

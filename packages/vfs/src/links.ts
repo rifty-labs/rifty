@@ -286,6 +286,7 @@ export class LinkResolvingFsSync implements FsSync {
   /**
    * `canonical(entry, false)`: the entry itself in one store call when the store reaches its
    * directory (it refuses a link on the way, ADR-0596) and no `.`/`..` is left to take; else the walk.
+   * The walk's own `lstat`: a guest's `stat` travels another route (a lone surrogate → U+FFFD).
    */
   walkedEntry({ entry, name }: AskedPath): string {
     if (name === '' || name === '.' || name === '..') return this.canonical(entry, false);
@@ -293,7 +294,7 @@ export class LinkResolvingFsSync implements FsSync {
     if (
       dir === '/' ||
       (entry.includes('..') && dotDotAfterName(entry)) ||
-      !this.#storeDirectory(dir)
+      !this.#storeDirectory(dir, true)
     )
       return this.canonical(entry, false);
     return entry;
@@ -553,9 +554,9 @@ export class LinkResolvingFsSync implements FsSync {
   }
 
   /** `dir` is a directory the store reaches itself (no link on the way); any failure: not known. */
-  #storeDirectory(dir: string): boolean {
+  #storeDirectory(dir: string, lstat = false): boolean {
     try {
-      return this.store.statSync(dir).isDirectory;
+      return (lstat ? this.store.lstatSync(dir) : this.store.statSync(dir)).isDirectory;
     } catch {
       return false;
     }

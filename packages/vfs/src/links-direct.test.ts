@@ -3,7 +3,7 @@
  * (in a guest each is an exchange with the owner): with no link before the final name, one call
  * proves the walk of a path's directory (a store refuses a link on its way, ADR-0596); a link on
  * it takes the walk, as before. Errors: `link-direct-walks.case.ts` (parity), races:
- * `links-direct.fault.test.ts`.
+ * runtime-js `fs-link-walk-race.fault.test.ts`; over the guest bridge: `fs-link-direct-guest.test.ts`.
  */
 import { describe, expect, it } from 'vitest';
 import { hardLink } from './hard-link.ts';
@@ -47,21 +47,21 @@ describe('a path with no link before its final name: one store call for its dire
   it('exclusive create, depth 6: the directory, the name, then the create', () => {
     const { view, calls } = counted();
     view.create(at(`${DIR}/new`), (entry) => calls.push(`call ${entry}`), true);
-    expect(calls).toEqual([`statSync ${DIR}`, `lstatSync ${DIR}/new`, `call ${DIR}/new`]);
+    expect(calls).toEqual([`lstatSync ${DIR}`, `lstatSync ${DIR}/new`, `call ${DIR}/new`]);
   });
 
   it('exclusive create of a name taken: EEXIST after the same two calls', () => {
     const { view, calls } = counted();
     expect(code(() => view.create(at(`${DIR}/f`), () => calls.push('call'), true))).toBe('EEXIST');
-    expect(calls).toEqual([`statSync ${DIR}`, `lstatSync ${DIR}/f`]);
+    expect(calls).toEqual([`lstatSync ${DIR}`, `lstatSync ${DIR}/f`]);
   });
 
   it('rename, depth 6: each directory once, then the rename', () => {
     const { view, calls } = counted();
     view.rename(at(`${DIR}/f`), at(`${DIR}/sub/g`));
     expect(calls).toEqual([
-      `statSync ${DIR}`,
-      `statSync ${DIR}/sub`,
+      `lstatSync ${DIR}`,
+      `lstatSync ${DIR}/sub`,
       `renameSync ${DIR}/f ${DIR}/sub/g`,
     ]);
   });
@@ -69,7 +69,7 @@ describe('a path with no link before its final name: one store call for its dire
   it('hard link, depth 6: the existing name, the new name’s directory, the new name', () => {
     const { view, calls } = counted();
     expect(code(() => hardLink(view, at(`${DIR}/f`), at(`${DIR}/n`)))).toBe('EPERM');
-    expect(calls).toEqual([`lstatSync ${DIR}/f`, `statSync ${DIR}`, `lstatSync ${DIR}/n`]);
+    expect(calls).toEqual([`lstatSync ${DIR}/f`, `lstatSync ${DIR}`, `lstatSync ${DIR}/n`]);
   });
 
   it('a name in the root: no directory call, as the walk makes none', () => {
@@ -83,7 +83,7 @@ describe('a path with no link before its final name: one store call for its dire
     const { view, calls } = counted();
     view.create(at('/m/c/d/e/new'), (entry) => calls.push(`call ${entry}`), true);
     expect(calls).toEqual([
-      'statSync /m/c/d/e',
+      'lstatSync /m/c/d/e',
       'lstatSync /m',
       'readlinkSync /m',
       'lstatSync /a',
