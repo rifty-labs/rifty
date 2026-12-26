@@ -17,7 +17,7 @@ Each new Chromium adds names. rifty itself needs many of them after the program 
 ## Decision
 
 1. `installGuestRealm()` (`runtime-js/src/internal/guest-realm.ts`) runs once in a Worker rifty makes, before its first program: the realm's `Function` and its names. The rule is an allow-list, Node's names
-   (the language's in `primordials`, the rest in `KEPT`) and the exceptions, so a name of a later Chromium goes without a change here.
+   and the exceptions (`KEPT`), so a name of a later Chromium goes without a change here.
 2. A removed name moves to one object over the realm, `browserGlobals()` (`@riftydev/io`), operations and accessors
    bound to the realm. rifty's code that runs once programs can reads the browser's names there; a constructor or a value is the same object.
 3. State rifty keeps per realm lives in one record under one non-enumerable symbol, `Symbol.for('rifty.realm.v1')`
@@ -33,7 +33,7 @@ Each new Chromium adds names. rifty itself needs many of them after the program 
 7. There, one name is hidden from the programs: `XMLHttpRequest`, by which alone axios picks its browser adapter, and
    its request for the project's own server goes to the user's real `localhost`. rifty's loader runs a module that has
    `typeof XMLHttpRequest` `with` an object (`module-loader/embedder-scope.ts`): it reads
-   `undefined` while the global holds the browser's own class, and the global's value once a polyfill is there; an
+   `undefined` while the global holds the class it had when rifty loaded (the browser's, or the embedder's over it, whose requests leave too), and the global's value once a program puts a polyfill there; an
    assignment goes to the global, which stays as it was. Another name joins when a program breaks by it. Only such a
    module pays: a read of a free global name in it costs ~65 ns, not ~0.6 (axios: 20 to 70 µs a request). So one that only has
    `new XMLHttpRequest` is left alone: sql.js and pdfmake ran 2 to 4 times slower, and neither uses it in Node.

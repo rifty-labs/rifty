@@ -27,7 +27,7 @@ export function isWorker(): boolean {
  * Once, in a Worker that runs programs, before the first: every name the global has and Node's lacks
  * moves to {@link browserGlobals}, so a name a later Chromium adds goes too, and one the embedder put there.
  */
-export function hideBrowserGlobals(isNodes: (name: string) => boolean): void {
+export function hideBrowserGlobals(nodeNames: ReadonlySet<string>): void {
   const realm = globalThis;
   if (!isWorker() || realmRecord[KEY] !== undefined) return;
   // An operation or accessor of the global runs on it; a constructor stays itself.
@@ -38,7 +38,7 @@ export function hideBrowserGlobals(isNodes: (name: string) => boolean): void {
   let owner: object = realm;
   while (owner !== Object.prototype) {
     for (const name of Object.getOwnPropertyNames(owner)) {
-      if (isNodes(name)) continue;
+      if (nodeNames.has(name)) continue;
       const descriptor = Object.getOwnPropertyDescriptor(owner, name) as PropertyDescriptor;
       const everyTargets = owner === EventTarget.prototype && NODE_EVENT_TARGET.has(name);
       if (!everyTargets && !Reflect.deleteProperty(owner, name)) continue;
