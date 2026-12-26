@@ -2,7 +2,7 @@ import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import { VfsError } from '@riftydev/vfs/internal';
 import type { ShellCommand, StdinReader } from '../types.ts';
 import { tryHelp } from './_getopt.ts';
-import { compare, options, records } from './_records.ts';
+import { compare, options, records, turns } from './_records.ts';
 import { commandFileSystem, readPath, strerror } from './_shared.ts';
 
 const OPTIONS = {
@@ -59,7 +59,7 @@ export const uniq: ShellCommand = async (args, ctx) => {
     ctx.stdout.write(previous);
     ctx.stdout.write(separator);
   };
-  for await (const line of records(input, separator)) {
+  for await (const line of records(input, separator, turns(ctx.signal))) {
     if (previous && !compare(previous, line)) {
       count++;
       continue;

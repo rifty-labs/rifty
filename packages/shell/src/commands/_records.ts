@@ -52,16 +52,36 @@ export function compare(a: Uint8Array, b: Uint8Array): number {
   return a.length - b.length;
 }
 
-/** A file is a single chunk. For a pipe retain only the unfinished line between reads. */
-export async function* records(input: Uint8Array | StdinReader, separator: string) {
+/** To await at each record: every 50 ms lets a signal arrive; an aborted line ends as its stdin does. */
+export function turns(signal: AbortSignal | undefined): () => Promise<void> | undefined {
+  let turned = Date.now();
+  const turn = async () => {
+    await new Promise((resume) => setTimeout(resume));
+    turned = Date.now();
+    signal?.throwIfAborted();
+  };
+  return () => {
+    signal?.throwIfAborted();
+    return Date.now() - turned > 50 ? turn() : undefined;
+  };
+}
+
+/** A file is a single chunk. A pipe's is copied: its reader may fill the same buffer again. */
+export async function* records(
+  input: Uint8Array | StdinReader,
+  separator: string,
+  turn: ReturnType<typeof turns>,
+) {
   const end = separator.charCodeAt(0);
   const pending: number[] = [];
   const file = input instanceof Uint8Array;
   for (;;) {
-    const chunk = file ? input : await input.read();
-    if (chunk === null) break;
+    const read = file ? input : await input.read();
+    if (read === null) break;
+    const chunk = file ? read : new Uint8Array(read);
     let start = 0;
     for (let at = chunk.indexOf(end); at !== -1; at = chunk.indexOf(end, start)) {
+      await turn();
       if (pending.length) {
         for (let i = start; i < at; i++) pending.push(chunk[i]!);
         yield Uint8Array.from(pending);

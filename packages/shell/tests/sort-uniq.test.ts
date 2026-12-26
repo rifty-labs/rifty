@@ -1,4 +1,7 @@
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { open } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { expect, it } from 'vitest';
 import { Shell } from '../src/index.ts';
@@ -48,6 +51,87 @@ for (const [cmd, locale, args, input, status, out, stderr] of fixture.rows) {
     ]);
   });
 }
+
+for (const [line, stdout] of [
+  ['sort', 'a\nb\nc\n'],
+  ['uniq', 'b\na\nc\n'],
+  ['uniq -c', '      1 b\n      1 a\n      1 c\n'],
+] as const) {
+  it(`${line} keeps its lines when a FileHandle reads into one buffer`, async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sort-uniq-'));
+    writeFileSync(join(dir, 'f'), 'b\na\nc\n');
+    const file = await open(join(dir, 'f'));
+    try {
+      const buffer = Buffer.alloc(2);
+      const read = async () => {
+        const { bytesRead } = await file.read(buffer, 0, 2, null);
+        return bytesRead ? buffer.subarray(0, bytesRead) : null;
+      };
+      const result = await new Shell({ cwd: '/', fileSystem: new MemoryFsSync() }).run(line, {
+        stdin: { read },
+      });
+      expect(result).toMatchObject({ exitCode: 0, stdout, stderr: '' });
+    } finally {
+      await file.close();
+      rmSync(dir, { recursive: true });
+    }
+  });
+}
+
+// 400 000 lines take far longer than the 50 ms between turns.
+const long = new TextEncoder().encode(
+  Array.from({ length: 400_000 }, (_, i) => `${(i * 7919) % 400_009}\n`).join(''),
+);
+const longShell = () => {
+  const fs = new MemoryFsSync();
+  fs.writeFileSync('/long', long);
+  return new Shell({ cwd: '/', fileSystem: fs });
+};
+for (const line of [
+  'sort long',
+  'sort -n long',
+  'uniq long',
+  'uniq -c long',
+  'sort < long',
+  'uniq < long',
+]) {
+  it(`${line}: an abort at the first output stops the rest`, async () => {
+    const stop = new AbortController();
+    let chunks = 0;
+    const result = await longShell().run(line, {
+      signal: stop.signal,
+      onOutput: () => {
+        chunks++;
+        stop.abort();
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(result).toMatchObject({ exitCode: 130, stderr: '' });
+    expect(chunks).toBeLessThanOrEqual(3); // one record: count, line, separator
+  });
+
+  it(`${line}: a timer's abort arrives before the end`, async () => {
+    const stop = new AbortController();
+    setTimeout(() => stop.abort(), 1);
+    let bytes = 0;
+    const result = await longShell().run(line, {
+      signal: stop.signal,
+      onOutput: (chunk) => {
+        bytes += chunk.length;
+      },
+    });
+    const atEnd = bytes;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(result).toMatchObject({ exitCode: 130, stderr: '' });
+    expect(bytes).toBe(atEnd);
+    expect(bytes).toBeLessThan(long.length);
+  });
+}
+
+it('timeout ends sort and uniq of a long file', async () => {
+  for (const cmd of ['sort', 'uniq'])
+    expect((await longShell().run(`timeout 0.001 ${cmd} long`)).exitCode).toBe(124);
+});
 
 for (const [line, feature] of [
   ['sort -k2', 'sort.-k'],

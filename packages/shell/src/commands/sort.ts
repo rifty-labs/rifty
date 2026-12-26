@@ -1,7 +1,7 @@
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import { VfsError } from '@riftydev/vfs/internal';
 import type { ShellCommand } from '../types.ts';
-import { compare, options, records } from './_records.ts';
+import { compare, options, records, turns } from './_records.ts';
 import { commandFileSystem, readPath, strerror } from './_shared.ts';
 
 // Include the refused names: GNU accepts unambiguous prefixes.
@@ -101,10 +101,11 @@ export const sort: ShellCommand = async (args, ctx) => {
   }
   if (directory !== undefined)
     return fail(`sort: read failed: ${opts.quote(directory)}: Is a directory`);
+  const turn = turns(ctx.signal);
   const lines = [];
   for (const source of sources) {
     if (!source) throw new NotImplementedError('shell.sort.stdin');
-    for await (const bytes of records(source, separator)) {
+    for await (const bytes of records(source, separator, turn)) {
       lines.push({ bytes, key: flags.has('n') ? decimal(bytes) : null });
     }
   }
@@ -122,6 +123,7 @@ export const sort: ShellCommand = async (args, ctx) => {
   lines.sort(order);
   let last: Line | undefined;
   for (const line of lines) {
+    await turn();
     if (unique && last && !order(last, line)) continue;
     ctx.stdout.write(line.bytes);
     ctx.stdout.write(separator);
