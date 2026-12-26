@@ -46,7 +46,7 @@ const digit = (c: number) => c >= 48 && c <= 57;
 // -n reads a decimal prefix: no leading + or exponent. Keep every significant digit.
 function decimal(bytes: Uint8Array) {
   let i = 0;
-  while (bytes[i] === 32 || bytes[i] === 9) i++;
+  while (bytes[i] === 32 || bytes[i] === 9 || bytes[i] === 10) i++;
   const negative = bytes[i] === 45;
   if (negative) i++;
   while (bytes[i] === 48) i++;

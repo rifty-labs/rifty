@@ -67,6 +67,7 @@ const inputs = {
   raw: '\xff\n\xfe\n\xff\n\xff\n\n\nb\0z\nb\0a\nb\n\xef\xbb\xbf\n\r\n\xf0\x90\x80\x80\n\xee\x80\x80\n\xc3',
   groups: '\n\na\na\nb\nc\nc\nc\na\nb\nb',
   nul: 'b\nz\0\0a\0a\0b\nz\0a',
+  'nul-numbers': '10\0\n7\0 5\0\r4\0\t\n3\0-\n2\x000\0\n-1',
   '-x': 'z\nz\na',
   empty: '',
 };
@@ -82,6 +83,8 @@ const cases = {
     ['--stable -n', 'numbers'],
     ['--zero-terminated -u', 'nul'],
     ['-rz', 'nul'],
+    ['-zn', 'nul-numbers'],
+    ['-znu', 'nul-numbers'],
     ['-n', 'raw'],
     ['-u', 'raw'],
     ['numbers -n - groups -'],

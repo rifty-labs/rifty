@@ -40,6 +40,7 @@
     "raw": "ÿ\nþ\nÿ\nÿ\n\n\nb\u0000z\nb\u0000a\nb\nï»¿\n\r\nð\nî\nÃ",
     "groups": "\n\na\na\nb\nc\nc\nc\na\nb\nb",
     "nul": "b\nz\u0000\u0000a\u0000a\u0000b\nz\u0000a",
+    "nul-numbers": "10\u0000\n7\u0000 5\u0000\r4\u0000\t\n3\u0000-\n2\u00000\u0000\n-1",
     "-x": "z\nz\na",
     "empty": ""
   },
@@ -154,6 +155,24 @@
     ],
     ["sort", "C", ["--zero-terminated", "-u"], "nul", 0, "\u0000a\u0000b\nz\u0000", ""],
     ["sort", "C", ["-rz"], "nul", 0, "b\nz\u0000b\nz\u0000a\u0000a\u0000a\u0000\u0000", ""],
+    [
+      "sort",
+      "C",
+      ["-zn"],
+      "nul-numbers",
+      0,
+      "\n-1\u0000\r4\u0000-\n2\u00000\u0000\t\n3\u0000 5\u0000\n7\u000010\u0000",
+      ""
+    ],
+    [
+      "sort",
+      "C",
+      ["-znu"],
+      "nul-numbers",
+      0,
+      "\n-1\u0000\r4\u0000\t\n3\u0000 5\u0000\n7\u000010\u0000",
+      ""
+    ],
     [
       "sort",
       "C",
@@ -469,6 +488,24 @@
     ],
     ["sort", "C.UTF-8", ["--zero-terminated", "-u"], "nul", 0, "\u0000a\u0000b\nz\u0000", ""],
     ["sort", "C.UTF-8", ["-rz"], "nul", 0, "b\nz\u0000b\nz\u0000a\u0000a\u0000a\u0000\u0000", ""],
+    [
+      "sort",
+      "C.UTF-8",
+      ["-zn"],
+      "nul-numbers",
+      0,
+      "\n-1\u0000\r4\u0000-\n2\u00000\u0000\t\n3\u0000 5\u0000\n7\u000010\u0000",
+      ""
+    ],
+    [
+      "sort",
+      "C.UTF-8",
+      ["-znu"],
+      "nul-numbers",
+      0,
+      "\n-1\u0000\r4\u0000\t\n3\u0000 5\u0000\n7\u000010\u0000",
+      ""
+    ],
     [
       "sort",
       "C.UTF-8",
