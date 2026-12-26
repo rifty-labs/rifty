@@ -155,6 +155,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0664 | Browser hosts run process.nextTick in Node's order: a turn around every loop entry, a postTask hop past the microtasks |
 | 0674 | node:vm runs on the page's own engine by default |
 | 0680 | TypeScript runs as Node 24 runs it: types stripped by amaro |
+| 0681 | process.cpuUsage() sums a program's running time |
 
 ### runtime-wasi
 
@@ -648,6 +649,7 @@ superseded.
 | 0416 active node-entry v4 version | 0448 / note 2026-09-23 | v5 carries program launch `ipc: 'advanced'`; SQLite absence semantics unchanged |
 | 0448 active node-entry v5 version | 0449 / note 2026-09-25 | v6 carries program and worker-thread `execArgv` (`-r`/`-C`/`--experimental-import-meta-resolve`); advanced IPC unchanged |
 | 0443 `process.memoryUsage` (+ `rss`) as a named-loud member; its rejected `performance.memory` row | 0639 / note 2026-12-23 | measured memory: the tab on a cross-origin isolated page, the isolate in the isolate host; a named throw elsewhere |
+| 0443 `process.cpuUsage` as a named-loud member | 0681 | the program's running time in a browser Worker; a named throw elsewhere |
 | 0443 §2 "stay absent" clause | 0464 / note 2026-09-25 | a member a ❌-listed mode reaches first with a bare `TypeError` ships with Node's shape — real data or a named `NotImplementedError` (`vm.constants`, `http.Agent`) |
 | 0348 §2 link-only-placeholder clause | 0443 + 0464 / notes 2026-09-23, 2026-09-25 | an observed link/load-time edge whose real behavior rifty cannot supply ships as a named `NotImplementedError` member; 0464 adds a member a ❌-listed mode reaches first with a bare `TypeError` (`http.Agent`); called edges on the claimed path still need the real contract |
 | 0007 D-006 best-effort tiers / §Infrastructure weekly cron | 0469 / note 2026-09-27 | evidence tiers: Chromium supported/gating, Firefox verified, WebKit capability-verified; cross-engine lanes manual dispatch only, no schedule/release gate; PR blocking stays declined |

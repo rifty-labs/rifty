@@ -18,6 +18,7 @@
  */
 
 import { NotImplementedError, primordials } from '@riftydev/io';
+import { resetCpuTime, startCpuTime } from '@riftydev/io/internal';
 import type { FsSync } from '@riftydev/vfs';
 import { linkView } from '@riftydev/vfs/internal';
 import {
@@ -329,6 +330,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   forgetEntryEvaluation();
   forgetUncountedSources();
   startNodeProcess(opts.vfs, opts.cwd);
+  resetCpuTime();
   const options = nodeStartupOptions();
   if (opts.kind === 'eval') {
     // Capture the installed process capabilities before guest code can replace
@@ -375,6 +377,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     }
     if (!opts.fromStdin)
       installNodeEvalBuiltinGlobals((builtin) => runner.loader.require(builtin, opts.cwd));
+    startCpuTime();
     const source = opts.fromStdin || module ? given : nodeEvalSource(given, opts.print);
     // Node's detection for eval source has no CommonJS wrapper: a script that redeclares
     // `module` or `require` stays one.
@@ -495,6 +498,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
       // No turn between the preloads and the program unless its compiler is still to load.
       const preparation = prepareNodeEvalCompiler(source);
       const compiler = preparation === undefined ? undefined : await preparation;
+      startCpuTime();
       (evalRunner as NodeEvalScriptRunner).run(source, compiler);
       return;
     }
@@ -567,6 +571,7 @@ async function runNodeEvalModule(
 
 /** ADR-0449 §5: `--require` preloads, in order, from the cwd, before the program. */
 function requirePreloads(loader: ModuleLoader, cwd: string): void {
+  startCpuTime();
   for (const preload of nodeStartupOptions().preloads) requirePreload(loader, preload, cwd);
 }
 

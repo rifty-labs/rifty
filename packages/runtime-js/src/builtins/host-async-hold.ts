@@ -4,6 +4,7 @@
  * carries no Blob/WebSocket/BroadcastChannel code.
  */
 import { primordials } from '@riftydev/io';
+import { cpuResumes } from '@riftydev/io/internal';
 import { withoutInsertions } from '../internal/async-context-text.ts';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
@@ -78,7 +79,11 @@ export function hold<T>(value: T, plain: boolean, owner?: SameRealmCallbacks): T
     // `text`/`bytes` would throw it synchronously (`backlog/runtime-js/post-guest-paths-use-replaceable-intrinsics`).
     return value;
   }
-  const release = holdHostIo(owner);
+  const settled = holdHostIo(owner);
+  const release = (): void => {
+    cpuResumes();
+    settled();
+  };
   return tracked;
 }
 

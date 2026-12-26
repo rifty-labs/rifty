@@ -5,6 +5,7 @@ import {
   isLoopbackUrl,
   primordials,
 } from '@riftydev/io';
+import { cpuResumes } from '@riftydev/io/internal';
 import { assertGuestAlive } from '@riftydev/kernel/internal';
 import { commandHttpEnd } from '../../internal/command-http.ts';
 import { ref, unref } from '../../internal/event-loop-keepalive.ts';
@@ -219,6 +220,7 @@ function networkBody(
           controller.error(error);
           release();
         } finally {
+          cpuResumes();
           finish?.();
         }
       },
@@ -338,10 +340,12 @@ function holdNetwork(
   if (end?.aborted) release();
   return run(release, holdRead, end).then(
     (response) => {
+      cpuResumes();
       headers?.();
       return response;
     },
     (error) => {
+      cpuResumes();
       release();
       throw error;
     },

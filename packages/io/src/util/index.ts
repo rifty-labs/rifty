@@ -8,6 +8,7 @@ export {
   type AsyncResourceInstance,
   asyncLocalStorage,
 } from './async-resource.ts';
+export { resetCpuTime } from './cpu-time.ts';
 export * from './debuglog.ts';
 export * from '../repl/inspect.ts';
 export { hostBuiltinModule } from './host-builtin-module.ts';
@@ -16,10 +17,13 @@ export * from './primordial-error.ts';
 export * from './proxy-identity.ts';
 export {
   closeTurn,
+  cpuResumes,
+  cpuTime,
   enterTurn,
   installTickQueue,
   openTurn,
   runTurn,
+  startCpuTime,
   tickQueued,
   turnEvents,
   turnMustWait,

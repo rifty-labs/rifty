@@ -33,9 +33,9 @@ import {
 import { WorkerReference } from '../internal/worker-reference.ts';
 import { installGlobalAlias } from '../ipc/worker-realm-compat.ts';
 import { getegid, geteuid, getgid, getgroups, getuid } from './account.ts';
+import { cpuUsage } from './cpu-usage.ts';
 import { envFileLoader } from './dotenv.ts';
 import { EventEmitter } from './events.ts';
-import { cpuUsage } from './loud-members.ts';
 import { memoryUsage } from './memory-usage.ts';
 import { enqueueTick, patchPromiseForNextTick, setTickRootProcess } from './next-tick.ts';
 import {

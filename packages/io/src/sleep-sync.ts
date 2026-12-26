@@ -1,8 +1,14 @@
+import { cpuWaits } from './util/cpu-time.ts';
+
 /**
  * Block this thread for `ms`. A Worker with `SharedArrayBuffer` sleeps; elsewhere (no-COI, a
  * thread that may not wait) nothing can block without running, so it spins on the clock.
  */
 export function sleepSync(ms: number): void {
+  cpuWaits(false, () => block(ms));
+}
+
+function block(ms: number): void {
   const until = performance.now() + ms;
   if (typeof SharedArrayBuffer === 'function') {
     try {

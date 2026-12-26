@@ -5,6 +5,7 @@
  * after opening.
  */
 import { installAbortSignalPatch } from '@riftydev/io';
+import { startCpuTime } from '@riftydev/io/internal';
 import { syncMirror } from '@riftydev/vfs/internal';
 import { Buffer } from './builtins/buffer.ts';
 import type { NodeFetch } from './builtins/fetch-globals.ts';
@@ -97,6 +98,7 @@ async function evaluate(
   if (req.cwd !== undefined) {
     setProcessCwd(req.cwd);
   }
+  startCpuTime();
   try {
     const value = await evalInRepl(req.code);
     if (value !== undefined) {
