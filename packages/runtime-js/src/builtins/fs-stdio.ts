@@ -10,9 +10,12 @@ import { bytesOf } from './view-bytes.ts';
 
 import {
   NULL_DEVICE,
+  PIPE,
   PROCESS_FDS,
   type ProcessFdSources,
   type StdinFdSource,
+  TTY,
+  outputsOf,
   terminalInputWriter,
 } from './stdio-fd-source.ts';
 import { TTY_FDS } from './tty-classes.ts';
@@ -85,21 +88,19 @@ export function writeStdio(fd: number, bytes: Uint8Array, position: number | nul
   source.write(bytes);
   return bytes.length;
 }
-const isTty = (fd: number): boolean =>
-  (publicNodeProcess() as { [TTY_FDS]?: readonly boolean[] })[TTY_FDS]?.[fd] === true;
 export function statStdin(): Stats {
   assertInput('fstat');
-  return streamStats(isTty(0) ? 0o20600 : 0o10600, 1);
+  const tty = (publicNodeProcess() as { [TTY_FDS]?: readonly boolean[] })[TTY_FDS]?.[0];
+  return streamStats(tty ? TTY : PIPE, 1);
 }
 /** `fs.fstat` of fd 1 or 2. */
 export function statOutput(fd: 1 | 2): Stats {
   const source = fd === 1 ? descriptors().stdout : descriptors().stderr;
   if (!source || source.closed) throw fsError('EBADF', undefined, 'fstat');
-  if (isTty(fd)) return streamStats(0o20600, 1);
-  const { on } = source;
+  const on = outputsOf(publicNodeProcess())[fd - 1];
   if (on === NULL_DEVICE)
     return Object.assign(streamStats(0o20666, 5), { uid: 0, gid: 0, rdev: 0x103 });
-  if (on && typeof on === 'number') return streamStats(on, fd + 1);
+  if (on && typeof on === 'number') return streamStats(on, on === TTY ? 1 : fd + 1);
   const file = typeof on === 'object' && syncMirror().statSyncOrNull(on[0]);
   if (!file || file.metadata?.ino !== on[1])
     throw new NotImplementedError('fs.fstat', `fd ${fd}: unknown here, or its file was renamed`);

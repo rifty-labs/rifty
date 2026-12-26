@@ -20,11 +20,12 @@ export const OUTPUT_FD = Symbol.for('rifty.runtime-js.output-fd.v1');
 export const PROCESS_FDS = Symbol.for('rifty.runtime-js.process-fds.v1');
 export const NULL_DEVICE = '/dev/null';
 /** Modes as Node's: `child_process` makes socket pairs, a shell and other hosts pipes. */
+export const TTY = 0o20600;
 export const PIPE = 0o10600;
 export const SOCKET = 0o140777;
 /** What an output is open on: a stream's mode, 0 when it is not known; a file, by path and `ino`. */
 export type Output = number | typeof NULL_DEVICE | readonly [path: string, ino: number];
-/** Of fds 1 and 2; a terminal's says nothing. */
+/** Of fds 1 and 2. To a program, not a thread: a terminal's says nothing, its bootstrap does. */
 export type Outputs = readonly [stdout: Output, stderr: Output];
 export interface OutputFdSource {
   /** Absent: this realm was not told. */
@@ -100,6 +101,12 @@ export function captureProcessStdio(
     if (before) Object.defineProperty(process, PROCESS_FDS, before);
     else Reflect.deleteProperty(process, PROCESS_FDS);
   };
+}
+
+export function outputsOf(process: object): Outputs {
+  const tty = (process as { [TTY_FDS]?: readonly boolean[] })[TTY_FDS];
+  const fds = (process as { [PROCESS_FDS]?: ProcessFdSources })[PROCESS_FDS];
+  return [tty?.[1] ? TTY : (fds?.stdout?.on ?? 0), tty?.[2] ? TTY : (fds?.stderr?.on ?? 0)];
 }
 
 /** The process reads fd 0. The host's input holds no loop: whoever ends the process on it asks. */

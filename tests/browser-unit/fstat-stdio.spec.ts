@@ -15,6 +15,11 @@ const LINES = [
   'node probe.cjs r17 g17 2> g17',
   'npm run probe --silent -- r18 f18 > f18',
   `node -e "require('child_process').exec('node probe.cjs r19 g19 2> g19')"`,
+  // A thread's are its process's, for its children too.
+  'node thread.cjs r20',
+  'node thread.cjs r21 f21 g21 > f21 2> g21',
+  'node thread.cjs child r22 2> /dev/null',
+  'node thread.cjs child r23 f23 g23 > f23 2> g23',
 ];
 const FILES = {
   ...FSTAT_STDIO_FILES,
@@ -40,7 +45,14 @@ const out = fs.createWriteStream('c').on('open', () => {
 });
 `,
   'thread.cjs': `const { Worker } = require('node:worker_threads');
-new Worker("require('node:child_process').spawn('node', ['say.cjs', 's2'], { stdio: 'inherit' })", { eval: true });
+const [child, ...args] = process.argv.slice(2);
+const code = child === 'child'
+  ? "require('node:child_process').spawn('node', ['probe.cjs', ...workerData], { stdio: 'inherit' })"
+  : "process.argv = ['node', 'probe.cjs', ...workerData]; require('./probe.cjs')";
+new Worker("const { workerData } = require('node:worker_threads');" + code, {
+  eval: true,
+  workerData: child === 'child' ? args : [child, ...args],
+});
 `,
   'server.cjs': `const fs = require('node:fs');
 require('node:http').createServer().listen(4100, () => {
@@ -51,7 +63,7 @@ require('node:http').createServer().listen(4100, () => {
 `,
 };
 /** Rifty does not know, and says so; Node: `a file`. */
-const UNKNOWN = ['node replaced.cjs s0 > a', 'node removed.cjs', 'node thread.cjs > d'];
+const UNKNOWN = ['node replaced.cjs s0 > a', 'node removed.cjs'];
 
 async function boot(page: Page, kind: 'node-cli' | 'node-server'): Promise<void> {
   await gotoHarness(page);

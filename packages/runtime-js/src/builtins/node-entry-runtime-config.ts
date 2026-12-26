@@ -72,6 +72,8 @@ export interface NodeEntryThreadPort extends PortLink {
 
 export interface NodeEntryWorkerThreadLaunch {
   readonly kind: 'worker-thread';
+  /** Its process's. */
+  readonly outputs: Outputs;
   readonly remoteFs: boolean;
   /** Inherited host-only physical root of the project in the worker's guest namespace. */
   readonly remoteFsRoot?: string;
@@ -474,6 +476,7 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
       record,
       [
         'kind',
+        'outputs',
         'remoteFs',
         'remoteFsRoot',
         'publicRoot',
@@ -509,6 +512,7 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
     }
     return Object.freeze({
       kind: 'worker-thread',
+      outputs: outputsValue(optionalOwnField(record, 'outputs'), 'node-entry bootstrap launch'),
       remoteFs,
       ...(remoteFsRoot === undefined ? {} : { remoteFsRoot }),
       ...(publicRoot === undefined ? {} : { publicRoot }),

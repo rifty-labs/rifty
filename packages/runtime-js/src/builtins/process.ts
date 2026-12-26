@@ -445,9 +445,10 @@ export class NodeProcess extends EventEmitter {
     }
     if (!this.#workerThread) this.#signals.watchListeners();
     captureProcessStdio(this, this, spec?.stdio.processOutput);
-    // Neither a thread nor a host realm is told what its fds are.
+    // A host realm is not told what its fds are.
     const launch = spec && readNodeEntryBootstrapIfPresent()?.launch;
-    if (launch !== undefined && launch.kind !== 'worker-thread')
+    if (launch?.kind === 'worker-thread') nameOutputs(this, launch.outputs);
+    else if (launch)
       this.#nameOutputs(launch.terminal ? launch.terminal.outputs : [SOCKET, SOCKET]);
     installProcessWarnings(this);
   }

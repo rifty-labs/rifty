@@ -9,7 +9,8 @@ const describe = (s) => {
   const file = names.find((name) => fs.statSync(name).ino === Number(s.ino));
   const kind = kinds.filter((name) => s[name]()).join();
   // A tty's mode is the terminal emulator's, a file's the umask's.
-  const mode = file || process.stdout.isTTY || process.stderr.isTTY ? '' : ' ' + Number(s.mode).toString(8);
+  const tty = s.isCharacterDevice() && Number(s.rdev) !== 259;
+  const mode = file || tty ? '' : ' ' + Number(s.mode).toString(8);
   const old = file && Number(s.size) >= 4 ? ' has its text' : '';
   return kind + mode + (file ? ' =' + file : '') + old + (Number(s.rdev) === 259 ? ' null' : '');
 };
