@@ -50,23 +50,21 @@ const cp = require('child_process');
 if (process.argv[2] === 'spawnSync') cp.spawnSync(process.execPath, ['stays.cjs']);
 else cp.execSync('node stays.cjs');
 `,
-  /** Stops its npm, and stops it again; before that a program waits for that npm. */
+  /** Stops its npm, and stops it again; before that a program waits for that npm.
+   * The page writes `downloading.txt` once that npm downloads. */
   'stopped.cjs': `
 const fs = require('fs'), cp = require('child_process');
 const npm = cp.spawn('npm', ['install'], { stdio: 'ignore' });
 npm.on('exit', (code, signal) => console.log(code !== 0 || signal !== null ? 'npm stopped' : 'npm installed'));
-setTimeout(() => {
+const once = (file, then) => (fs.existsSync(file) ? then() : setTimeout(once, 10, file, then));
+once('downloading.txt', () => {
   cp.exec('node cache.cjs waited', (error, stdout) => console.log('waited:', error ? 'failed' : stdout.trim()));
-  const look = () => {
-    if (!fs.existsSync('began.txt')) return setTimeout(look, 10);
-    setTimeout(() => {
-      console.log(fs.existsSync('node_modules/.vite/waited') ? 'written meanwhile' : 'it waits');
-      npm.kill('SIGTERM');
-      npm.kill('SIGKILL');
-    }, 300);
-  };
-  look();
-}, 1500);
+  once('began.txt', () => setTimeout(() => {
+    console.log(fs.existsSync('node_modules/.vite/waited') ? 'written meanwhile' : 'it waits');
+    npm.kill('SIGTERM');
+    npm.kill('SIGKILL');
+  }, 300));
+});
 `,
 };
 
@@ -107,8 +105,8 @@ export async function holdMs(
   return { downloading };
 }
 
-/** It installs `many` and counts on in a file; `late` writes into the tree once that is being placed,
- * and says how far the count went while it stood. */
+/** It installs `many` once `late` looks, and counts on in a file; `late` writes into the tree once that
+ * is being placed, and says how far the count went while it stood. */
 export const PLACING = {
   'package.json': JSON.stringify({ name: 'app', dependencies: { many: '1.0.0' } }),
   'late.cjs': `
@@ -120,6 +118,7 @@ const look = () => {
   fs.writeFileSync('node_modules/cache.json', '{}');
   console.log(count() - before > 5 ? 'the others went on' : 'all stood: ' + (count() - before));
 };
+fs.writeFileSync('looks.txt', '');
 look();
 `,
   'app.cjs': `
@@ -136,7 +135,10 @@ const ended = (error, stdout, stderr) => {
   else if (stdout.includes('others') || stdout.includes('stood')) console.log(stdout.trim());
 };
 cp.exec('node late.cjs', ended);
-cp.exec('npm install', ended);
+// Or once late.cjs is over: how it broke is said at the end.
+const install = () =>
+  fs.existsSync('looks.txt') || running < 2 ? cp.exec('npm install', ended) : setTimeout(install, 10);
+install();
 `,
 };
 
