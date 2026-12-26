@@ -73,7 +73,8 @@ const TIMEOUT_MS = 300_000;
 
 // As a socket roots undici's request: the exchange reaches the caller's Request, whose
 // AbortController the caller's signal holds only weakly. One waiting on the guest alone (an upload
-// that stalls) has no other root, and a GC would take the abort with it.
+// that stalls) has no other root, and a GC would take the abort with it. Out through the browser:
+// `activeRequests` (`network.ts`).
 const inFlight = new (primordials.SafeSet as SetConstructor)<Exchange>();
 
 class Exchange {
