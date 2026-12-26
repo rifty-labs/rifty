@@ -37,7 +37,7 @@ export const FILES = {
   'packages/io/src/node-event-target-symbols.ts': [],
   'packages/io/src/events/bindings.ts': [],
   'packages/io/src/internals/bindings.ts': ['captureHost'],
-  'packages/io/src/util/async-context.ts': ['holder', 'enqueue'],
+  'packages/io/src/util/async-context.ts': ['holder', 'enqueueMicrotask'],
   'packages/io/src/streams/node/bindings.ts': ['captureHost', 'sharedArrayBufferByteLength'],
   'packages/io/src/builtin-registry.ts': [],
   'packages/runtime-js/src/builtins/process-bootstrap-identity.ts': [],
