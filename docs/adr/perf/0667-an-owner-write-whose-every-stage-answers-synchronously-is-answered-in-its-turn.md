@@ -24,8 +24,9 @@ Even with every queue empty, each stage awaited, so an idle write took 19 microt
   publish, reply); only the turns between them go when no step waits.
 - Sync throw vs rejection is one class: a `*Now` result is only returned or handed to a helper,
   never awaited, chained or bound (`pnpm check:maybe-sync`); callers wanting a Promise use `later`.
-  A return inside a `try` block is refused (its catch sees the throw, never the rejection; its
-  `finally` runs before a Promise settles). The check reads names: it does not see a result
+  A return inside a `try` block, or in a `catch` a `finally` follows, is refused (its catch sees
+  the throw, never the rejection; its `finally` runs before a Promise settles); a parenthesized
+  callee is the callee. The check reads names: it does not see a result
   under another name (an unannotated wrapper, a `VfsMutationGuard`-typed value, a destructured
   alias, a namespace import, a call inside a callback, a `*Now` handed to a helper's `final`) or
   outside `packages/workbench/src`; there each caller takes both (`guardVfsMutations`, the
@@ -35,11 +36,32 @@ Even with every queue empty, each stage awaited, so an idle write took 19 microt
   in the turn it is admitted, so FIFO order is arrival order at the gate. A barrier's held ones
   run when it opens, in arrival order, in that turn; one arriving meanwhile (a revision listener)
   joins the end of that list; an operation that takes its own barrier first (recoverable
-  mutation, project replace) enters the FIFO in the barrier's critical step, ahead of what the
-  barrier held (`owner-inline-write.fault.test.ts` › the barrier gate …). Main's gate (a Promise
+  mutation, project replace) takes its place in that list at its call, its barrier holding the
+  gate: after what is held already, before what arrives after (`owner-inline-write.fault.test.ts`
+  › the barrier gate …). A consistent read takes its FIFO slot in its barrier's critical step: a
+  write held at the gate is not admitted, the read does not see it (as on main). Main's gate (a Promise
   each waiter awaited, admission a turn before the FIFO) released them by jobs; a write arriving
   in between overtook them there too at some offsets, an idle write made it reachable by two
   terminals.
+
+## Entry points into the project VFS
+
+Rows: `owner-inline-write.fault.test.ts` (F) › the barrier gate … unless named.
+
+| Entry | Where | Reaches the FIFO | Row |
+|---|---|---|---|
+| guest / child-guard write | `workbench-owner-child-vfs.ts:67` → `mutationGuard` (`workbench-project-vfs.ts:483`) | in its admission's turn, through the gate | F › a write held at a barrier is applied before one that arrives as the barrier opens |
+| owner PTY shell, session `sh` | `workbench-project-runtime.ts:354` → `mutationGuard` | same | F › a redirect keeps exactly the lines its loop wrote … |
+| page commit | `handleCommit` (`workbench-project-vfs.ts:613`, gate at `:695`) | in its admission's turn, through the gate | F › a page commit held at a barrier enters the FIFO before a write held after it |
+| recoverable mutation | `workbench-project-vfs.ts:495` (no prod caller) | its place at the gate taken at the call | F › a recoverable mutation held at a barrier …; › a write held at a barrier enters the FIFO before a replacement or recoverable mutation requested after it |
+| project replace = archive import | `playground-archive-integration.ts:430` → `workbench-project-vfs.ts:514` | same | F › a project replacement held at a barrier …; › a write held at a barrier enters the FIFO before a replacement … |
+| archive export, SCM reads | `playground-archive-integration.ts:416`, `playground-session-tools-owner.ts:229` → `readConsistent` (`:292`) | its barrier's critical step | `playground-archive-integration.contract.test.ts` › never exports a two-step mutation …; F › a consistent read requested while a write is held … |
+| SCM writes | `playground-session-tools-owner.ts:347` `mutateScm` | package FIFO at its call; not through the gate (as on main) | — not a project-VFS admission; backlog `scm-mutations-bypass-publication-admission` |
+| session tools flush / SCM settle / `beforeExit` | `playground-session-tools-owner.ts:215,219,426`, `workbench-project-runtime.ts:480` | barrier only, no FIFO slot | F › stays queued … › a publication barrier and a consistent read |
+| install, ensure, reset, project switch | package FIFO `dispatch` (`package-acquisition-authority.ts`) | at dispatch; not through the gate (as on main) | F › stays queued behind … (each kind) |
+| writes beside install scripts | `InstallWindows` inside the FIFO entry | in the turn the window passes them | F › a write during install scripts passes the install in its turn … |
+| close | `workbench-project-vfs.ts:764` | refuses; held writes refused as the gate opens | F › close while writes are held …; › close waits for an admitted queued write … |
+| durability, snapshot, reads | `handleFrame` (`:718`…) | no admission | — |
 
 ## Mechanism sweep (`fault-classes.md` §Class-kill)
 
@@ -55,8 +77,9 @@ The gate is not new: main's admission gate, now a list of waiters instead of a P
 
 Rows for the gate's own classes (`owner-inline-write.fault.test.ts` › the barrier gate …): a
 held write that throws (fails alone, the next applies); a barrier a released write requests
-(holds the rest again, in order); a write a released write issues (after the rest); a project
-replacement held at a barrier (enters the FIFO before a write held after it); close while
+(holds the rest again, in order; one arriving meanwhile after them); a write a released write
+issues (after the rest); a commit, replacement or recoverable mutation held at a barrier
+(enters the FIFO before a write held after it, after one held before it); close while
 writes are held (refused as it opens, close settles); overlapping writes (do not starve a
 barrier). Not new: back-to-back barriers keep
 writes held, as on main.
@@ -91,7 +114,12 @@ writes held, as on main.
   › never exports a two-step mutation … half applied).
 - A shell redirect behind a guard writes what arrives in one turn as one mutation (`FileSink`);
   before, the pending guard batched it. A 1000-chunk `cat … > f`: 2 frames, as on main. A write
-  to another redirect first sends the deferred one, so bytes keep the order they were written
-  (`cat a missing b >> log 2>> log` as bash).
+  to another redirect first sends the deferred one (and one that sending made deferred), so bytes
+  keep the order they were written (`cat a missing b >> log 2>> log` as bash). Killed or ended,
+  idle or behind a guard, the file holds exactly the lines written (`owner-inline-write.fault.test.ts`
+  › a redirect keeps exactly the lines …). Not bash: a read in the same command's turn does not
+  see that turn's deferred bytes (`cat missing log 2>log` prints nothing); main's guard never
+  answered in its turn, so it did not either; under a guard that does (shell embedders), main
+  did. Backlog `redirect-bytes-visible-to-same-command-read`.
 - `InstallWindows` (ADR-0309) drains by the same `loop`; a write an install keeps waiting is
   told `waits` in the turn its window drain finds nothing to pass, as before.
