@@ -73,10 +73,9 @@
  * together, no leak. main 1831293/612398 (queue job 160372659082); #1492 +1268/+361, #1590 +2842/+1065,
  * #1471 about +909. The first three, not a run: 1835403/613824.
  * 2026-12-26, start set + runner: 1840000/616000 → 1843000/617500 (the manager's decision). Cause: three PRs in
- * work together, no leak. #1522, Node's global names in a program's realm: main 1836539/614697 (queue
- * 51902546869), with it gzip 616172 (probe 51904605346 at b60bd8b376, min not printed, within 1840000), then
- * about 615960 by estimate, its list shortened; #1488 +1300/+500, CallSites +1663/+595. Sums, not a run:
- * at most 1842963, about 617055.
+ * work together, no leak. main 1836539/614697 (queue 51902546869); #1522, Node's global names in a program's
+ * realm, +2973/+1501 (probe 51910552157: 1839512/616198); #1620, CallSites, +2147/+854; #1488 +1300/+500.
+ * Sums, not a run: with the first two 1841659/617052; #1488 lands after a PR that takes 1658/396 off.
  * Raw reports/requests: docs/backlog/toolchain-build/reference/client-bundle-budget-evidence.json.
  */
 export const CLIENT_BUNDLE_BUDGETS = {
