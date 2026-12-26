@@ -156,6 +156,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0664 | Browser hosts run process.nextTick in Node's order: a turn around every loop entry, a postTask hop past the microtasks |
 | 0670 | Source maps are Node's own reader, behind the one stack hook, read by the first stack that has a map |
 | 0674 | node:vm runs on the page's own engine by default |
+| 0675 | A guest program's global object has Node's names |
 | 0680 | TypeScript runs as Node 24 runs it: types stripped by amaro |
 | 0681 | process.cpuUsage() sums a program's running time |
 | 0683 | A module's rewrite keeps its lines, and one record gives its frames Node's columns and names |
@@ -366,6 +367,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0085 | `setImmediate` Map rep + check-phase drain-order contract |
 | 0086 | Optional `dispatchStruct` on `CrossRealmPortHandler` |
 | 0087 | Honest execSync-over-SAB COI-Worker e2e — public handler seams + SAB JSON-frame decode fix |
+| 0667 | An owner write whose every stage answers synchronously is answered in its turn |
 
 ### shell
 
@@ -581,6 +583,8 @@ superseded.
 
 | ADR | corrected by | note |
 |---|---|---|
+| 0399 §3 «Ordinary transitive children receive no addition exemption» | note 2026-12-26 (§Corrections) | a lock entry not on disk that only rifty's twins and picks ask for is admitted; on disk, still refused |
+| 0387 «New paths are permitted only for …» | 0399 / note 2026-12-26 (§Corrections) | plus that entry; caller pins stay exact |
 | 0652 §5 (TypeScript text from a hook is a named gap) | 0680 / note 2026-12-25 (§Corrections) | the loader strips it, as Node does |
 | 0345 «Node v24.0.0 values»; §Consequences «honesty question remains» | note 2026-12-23 (§Corrections) | the claimed release is v24.16.0, the parity oracle; the question is closed |
 | 0164 «impersonation tracks the target (`24.0.0`)», honesty question pending | 0345 / note 2026-12-23 (§Corrections) | the oracle's exact release, v24.16.0 |

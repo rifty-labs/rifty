@@ -18,6 +18,7 @@
  * to it. A guest can reach that object too: it holds nothing a guest cannot do
  * through `Error` and `vm` already (no caller-supplied projection, no setters).
  */
+import { realmRecord } from '@riftydev/io';
 import { STACK_HOOK_OWNER, kIsNodeError } from '@riftydev/io/errors';
 import {
   type ModuleFiles,
@@ -55,12 +56,12 @@ interface StackHookOwner {
 }
 
 const owner: StackHookOwner =
-  (Reflect.get(globalThis, STACK_HOOK_OWNER) as StackHookOwner | undefined) ??
+  (Reflect.get(realmRecord, STACK_HOOK_OWNER) as StackHookOwner | undefined) ??
   publish(createOwner());
 
 function publish(created: StackHookOwner): StackHookOwner {
   Object.freeze(created);
-  Reflect.defineProperty(globalThis, STACK_HOOK_OWNER, {
+  Reflect.defineProperty(realmRecord, STACK_HOOK_OWNER, {
     value: created,
     configurable: false,
     enumerable: false,
@@ -160,7 +161,7 @@ export function captureStackHook(): () => boolean {
   return owner.capture();
 }
 
-/** `slot` is the owner's accessor and stands for `value`. */
+/** `slot` is the owner's accessor, or holds its wrapper (`projectHostHook`), and stands for `value`. */
 export function isStackProjectionOf(slot: PropertyDescriptor | undefined, value: unknown): boolean {
   return owner.projects(slot, value);
 }
@@ -345,7 +346,10 @@ function createOwner(): StackHookOwner {
     formatWith(format) {
       mapped = format;
     },
-    projects: (slot, value) => isProjection(slot) && unwrap(value) === assigned,
+    projects: (slot, value) =>
+      isProjection(slot)
+        ? unwrap(value) === assigned
+        : slot !== undefined && slot.value !== value && unwrap(slot.value) === value,
     projectHostHook() {
       if (typeof hostHook !== 'function') return;
       if (getOwnPropertyDescriptor(ErrorCtor, 'prepareStackTrace')?.value === hostHook)

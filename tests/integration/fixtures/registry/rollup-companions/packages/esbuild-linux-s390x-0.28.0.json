@@ -1,0 +1,63 @@
+{
+  "os": ["linux"],
+  "cpu": ["s390x"],
+  "bugs": {
+    "url": "https://github.com/evanw/esbuild/issues"
+  },
+  "dist": {
+    "shasum": "aac6061634872e4677de693bce8030d73b1fd055",
+    "tarball": "https://registry.npmjs.org/@esbuild/linux-s390x/-/linux-s390x-0.28.0.tgz",
+    "fileCount": 3,
+    "integrity": "sha512-SCfR0HN8CEEjnYnySJTd2cw0k9OHB/YFzt5zgJEwa+wL/T/raGWYMBqwDNAC6dqFKmJYZoQBRfHjgwLHGSrn3Q==",
+    "signatures": [
+      {
+        "sig": "MEUCIHyIISwW5jodDXmUtE85kUTyW8kEt4zonCzaj+A3exl5AiEAu4G8ZAzuJX32dulik6v9NWNyTCT9wBBwXBrQIpDksMg=",
+        "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+      }
+    ],
+    "attestations": {
+      "url": "https://registry.npmjs.org/-/npm/v1/attestations/@esbuild%2flinux-s390x@0.28.0",
+      "provenance": {
+        "predicateType": "https://slsa.dev/provenance/v1"
+      }
+    },
+    "unpackedSize": 11469463
+  },
+  "name": "@esbuild/linux-s390x",
+  "engines": {
+    "node": ">=18"
+  },
+  "gitHead": "6a794dff68e6a43539f6da671e3080efdf11ca70",
+  "license": "MIT",
+  "_npmUser": {
+    "name": "GitHub Actions",
+    "email": "npm-oidc-no-reply@github.com",
+    "trustedPublisher": {
+      "id": "github",
+      "oidcConfigId": "oidc:185bc40f-4cf7-41b6-9670-103b467cf136"
+    }
+  },
+  "homepage": "https://github.com/evanw/esbuild#readme",
+  "repository": {
+    "url": "git+https://github.com/evanw/esbuild.git",
+    "type": "git"
+  },
+  "_npmVersion": "11.5.1",
+  "description": "The Linux IBM Z 64-bit Big Endian binary for esbuild, a JavaScript bundler.",
+  "directories": {},
+  "maintainers": [
+    {
+      "name": "esbuild",
+      "email": "evan.exe+esbuild@gmail.com"
+    }
+  ],
+  "_nodeVersion": "24.14.1",
+  "_hasShrinkwrap": false,
+  "preferUnplugged": true,
+  "_npmOperationalInternal": {
+    "tmp": "tmp/linux-s390x_0.28.0_1775162255711_0.06782019791144878",
+    "host": "s3://npm-registry-packages-npm-production"
+  },
+  "_id": "@esbuild/linux-s390x@0.28.0",
+  "version": "0.28.0"
+}

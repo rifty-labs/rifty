@@ -216,7 +216,7 @@ describe('Workbench owner controller', () => {
     });
     const authority = {
       openProject: vi.fn(async () => openedProject),
-      recordMutation: vi.fn(async () => {}),
+      recordMutationNow: vi.fn(async () => {}),
       rename: vi.fn(async () => ({ active: null, scratch: null, projects: [] })),
     } as unknown as PlaygroundProjectAuthority;
     const coreMessages: WorkbenchOwnerToPageMessage[] = [];
@@ -287,11 +287,11 @@ describe('Workbench owner controller', () => {
     expect(coreMessages).toEqual([]);
 
     if (createdInput === undefined) throw new Error('Companion project input was not captured');
-    if (createdInput.recordMutation === undefined) {
+    if (createdInput.recordMutationNow === undefined) {
       throw new Error('Companion project mutation recorder was not captured');
     }
-    await createdInput.recordMutation('file', 42);
-    expect(authority.recordMutation).toHaveBeenCalledWith({
+    await createdInput.recordMutationNow('file', 42);
+    expect(authority.recordMutationNow).toHaveBeenCalledWith({
       kind: 'file',
       project: openedProject,
       treeRevision: 42,

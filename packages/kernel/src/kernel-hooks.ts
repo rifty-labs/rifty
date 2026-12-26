@@ -3,14 +3,13 @@
  * realm runs registers a hook, and only a kernel Worker holds the bootstrap that calls them.
  */
 
+import { browserGlobals, isWorker } from '@riftydev/io';
 import type { WorkerSpawnSpec } from './worker-entry.ts';
-
-declare const WorkerGlobalScope: unknown;
 
 /** A dedicated Worker: has `postMessage`, lacks `window`. A Service or shared Worker has no parent. */
 export const isDedicatedWorker =
-  typeof WorkerGlobalScope !== 'undefined' &&
-  typeof (globalThis as { postMessage?: unknown }).postMessage === 'function' &&
+  isWorker() &&
+  typeof (browserGlobals() as { postMessage?: unknown }).postMessage === 'function' &&
   typeof (globalThis as { window?: unknown }).window === 'undefined';
 
 /**
@@ -103,9 +102,9 @@ function refuseInitWithoutBootstrap(event: Event): void {
   );
 }
 
-if (isDedicatedWorker) globalThis.addEventListener('message', refuseInitWithoutBootstrap);
+if (isDedicatedWorker) browserGlobals().addEventListener('message', refuseInitWithoutBootstrap);
 
 /** The bootstrap answers `init` from here on. */
 export function bootstrapInstalled(): void {
-  globalThis.removeEventListener?.('message', refuseInitWithoutBootstrap);
+  browserGlobals().removeEventListener?.('message', refuseInitWithoutBootstrap);
 }

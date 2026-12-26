@@ -1,3 +1,4 @@
+import { realmRecord } from '@riftydev/io';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 interface ModuleOptions {
@@ -50,7 +51,7 @@ const nativeWorkerGlobalScopeDescriptor = Object.getOwnPropertyDescriptor(
 
 beforeEach(() => {
   vi.resetModules();
-  Reflect.deleteProperty(globalThis, runtimeRoot);
+  Reflect.deleteProperty(realmRecord, runtimeRoot);
   (globalThis as Record<string, unknown>)[quickjsGlobal] = undefined;
   vi.stubGlobal('__RIFTY_VM_ENGINE', 'quickjs');
   Reflect.deleteProperty(process.env, 'RIFTY_QUICKJS_WASM_URL');
@@ -63,7 +64,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  Reflect.deleteProperty(globalThis, runtimeRoot);
+  Reflect.deleteProperty(realmRecord, runtimeRoot);
   (globalThis as Record<string, unknown>)[quickjsGlobal] = undefined;
   Reflect.deleteProperty(globalThis, 'WorkerGlobalScope');
   if (nativeWorkerGlobalScopeDescriptor !== undefined) {

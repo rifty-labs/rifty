@@ -1,4 +1,5 @@
 /** `child_process` in a realm whose entry did not bring the code for kernel Workers (a fresh module graph). */
+import { realmRecord } from '@riftydev/io';
 import type { Buffer } from '@riftydev/io';
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 
@@ -14,7 +15,7 @@ describe('child_process without the kernel Worker code', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     for (const key of ['__riftyKernelSyncCall', '__riftyKernelSyncBinaryCall'])
-      Reflect.deleteProperty(globalThis, key);
+      Reflect.deleteProperty(realmRecord, key);
   });
 
   it.each([

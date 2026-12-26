@@ -3,6 +3,7 @@
  * and the answer behind them, which a host with a delivery of its own (the isolate) calls itself.
  * The loop they report to: `event-loop-keepalive.ts`.
  */
+import { browserGlobals } from '@riftydev/io';
 import { closeTurn, openTurn } from '@riftydev/io/internal';
 import { setKernelDrainHook, setKernelFatalStatusHook } from '@riftydev/kernel';
 import { projectFatalEvalRejection } from '../builtins/fatal-report.ts';
@@ -98,7 +99,7 @@ export function handleRealmUnhandledRejection(reason: unknown, promise: unknown)
 }
 
 export function installUnhandledErrorTrap(
-  target: ErrorTarget = self as unknown as ErrorTarget,
+  target: ErrorTarget = browserGlobals() as unknown as ErrorTarget,
 ): void {
   target.addEventListener('error', (event) => {
     const reason =
@@ -129,7 +130,7 @@ export function installUnhandledErrorTrap(
  * keeps default reporting while its run-to-completion drain records the reason.
  */
 export function installUnhandledRejectionTrap(
-  target: RejectionTarget = self as unknown as RejectionTarget,
+  target: RejectionTarget = browserGlobals() as unknown as RejectionTarget,
 ): void {
   target.addEventListener('unhandledrejection', (ev: RejectionEventLike) => {
     const turn = openTurn();

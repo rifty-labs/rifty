@@ -338,6 +338,7 @@ export const STAGES = {
     'check:dir-owner',
     'check:file-size',
     'check:install-stamp-writers',
+    'check:maybe-sync', // ADR-0667
     'check:runtime-adapter-boundary', // ADR-0308
     'check:no-coi-start-io', // ADR-0620: sources only, in memory
     // manifest rules, no build: an `unshipped` mark names a docs/backlog unit (a process file)
@@ -419,6 +420,7 @@ export const PROCESS_BLIND = new Set([
   'check:dir-owner',
   'check:file-size',
   'check:install-stamp-writers',
+  'check:maybe-sync',
   'check:runtime-adapter-boundary',
   'check:no-coi-start-io',
   'build:libs',

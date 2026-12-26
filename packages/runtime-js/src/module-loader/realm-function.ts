@@ -1,4 +1,4 @@
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, realmRecord } from '@riftydev/io';
 import { installToStringMask, maskSource } from '../builtins/host-async-hold.ts';
 import {
   HostFunction,
@@ -36,7 +36,7 @@ export function installRealmFunction(): void {
   installToStringMask({ Function: HostFunction });
   const shared = route(HostFunction, 'function');
   const record: RealmFunctionRecord = { host: HostFunction, shared };
-  defineProperty(globalThis, REALM_FUNCTION_KEY, { value: record });
+  defineProperty(realmRecord, REALM_FUNCTION_KEY, { value: record });
   // A value-only descriptor keeps each property's own attributes.
   defineProperty(globalThis, 'Function', { value: shared });
   defineProperty(HostFunction.prototype, 'constructor', { value: shared });

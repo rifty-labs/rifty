@@ -4,6 +4,7 @@
  * Vite import.meta.env > process.env) and the empty-string default ("no proxy
  * configured"). NEVER a hardcoded URL.
  */
+import { realmRecord } from '@riftydev/io';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getGitCorsProxyUrl } from '../src/cors-proxy.ts';
 
@@ -34,6 +35,15 @@ describe('getGitCorsProxyUrl', () => {
 
   it('defaults to "" (no proxy configured) when nothing is set', () => {
     expect(getGitCorsProxyUrl()).toBe('');
+  });
+
+  it("reads the host's settings where a program's realm keeps them (ADR-0675)", () => {
+    realmRecord.browserGlobals = { __RIFTY_GIT_CORS_PROXY__: 'https://proxy.host.example/git' };
+    try {
+      expect(getGitCorsProxyUrl()).toBe('https://proxy.host.example/git');
+    } finally {
+      Reflect.deleteProperty(realmRecord, 'browserGlobals');
+    }
   });
 
   it('reads process.env.RIFTY_GIT_CORS_PROXY (Node/test tier)', () => {

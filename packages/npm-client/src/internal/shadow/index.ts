@@ -7,7 +7,7 @@ export {
   type ShadowSubstitutionPlan,
 } from './planner.ts';
 export {
-  ownTwinsForInstallResult,
+  ownPathsForInstallResult,
   shadowSubstitutionPlanForInstallResult,
 } from './install-result.ts';
 export { reprojectShadowLockfile } from './runtime-tier.ts';

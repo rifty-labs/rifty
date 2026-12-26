@@ -1,8 +1,12 @@
-import { VfsError, basename } from '@riftydev/vfs/internal';
+import { VfsError, basename, isAbsolute, normalizePath } from '@riftydev/vfs/internal';
 import { LinkResolvingFsSync } from '@riftydev/vfs/internal';
 import type { OwnerVfsSnapshotEntry } from '../glue/owner-vfs-protocol.ts';
 import { lstatOrNull } from '../glue/vfs-entries.ts';
-import type { ProjectVfsDirectoryEntry } from '../workbench/project-vfs-protocol.ts';
+import type {
+  OwnerProjectVfsFrame,
+  PageProjectVfsFrame,
+  ProjectVfsDirectoryEntry,
+} from '../workbench/project-vfs-protocol.ts';
 import { createGuestLayout } from './guest-layout.ts';
 import { ownerLinkRealm } from './owner-link-realm.ts';
 import type { OwnerVfsAuthority } from './owner-vfs-authority.ts';
@@ -107,4 +111,83 @@ export function atomicDirectory(
           ? 1
           : left.path.localeCompare(right.path);
     });
+}
+
+export function errorFrom(error: unknown): Error {
+  return error instanceof Error ? error : new Error(String(error));
+}
+
+export function assertProjectPath(projectRoot: string, path: string, allowRoot: boolean): void {
+  if (
+    typeof path !== 'string' ||
+    !isAbsolute(path) ||
+    path.includes('\0') ||
+    normalizePath(path) !== path ||
+    (path !== projectRoot && !path.startsWith(`${projectRoot}/`)) ||
+    (!allowRoot && path === projectRoot)
+  ) {
+    throw new TypeError('Project VFS path is outside the active project');
+  }
+}
+
+export function readError(error: unknown): { readonly name: string; readonly message: string } {
+  const failure = errorFrom(error);
+  return {
+    name: failure.name.length > 0 ? failure.name : 'Error',
+    message: failure.message,
+  };
+}
+
+export function readFileResult(
+  reads: ProjectReads,
+  projectRoot: string,
+  frame: Extract<PageProjectVfsFrame, { readonly type: 'workbench:project-vfs-read-file' }>,
+): OwnerProjectVfsFrame {
+  assertProjectPath(projectRoot, frame.path, true);
+  let result: OwnerProjectVfsFrame;
+  try {
+    result = {
+      type: 'workbench:project-vfs-read-file-result',
+      requestId: frame.requestId,
+      ok: true,
+      ownerEpoch: reads.authority.ownerEpoch,
+      treeRevision: reads.authority.treeRevision,
+      entry: atomicFile(reads, frame.path),
+    };
+  } catch (error) {
+    result = {
+      type: 'workbench:project-vfs-read-file-result',
+      requestId: frame.requestId,
+      ok: false,
+      error: readError(error),
+    };
+  }
+  return result;
+}
+
+export function readDirectoryResult(
+  reads: ProjectReads,
+  projectRoot: string,
+  frame: Extract<PageProjectVfsFrame, { readonly type: 'workbench:project-vfs-read-directory' }>,
+): OwnerProjectVfsFrame {
+  assertProjectPath(projectRoot, frame.path, true);
+  let result: OwnerProjectVfsFrame;
+  try {
+    result = {
+      type: 'workbench:project-vfs-read-directory-result',
+      requestId: frame.requestId,
+      ok: true,
+      ownerEpoch: reads.authority.ownerEpoch,
+      treeRevision: reads.authority.treeRevision,
+      entries: Object.freeze(atomicDirectory(reads, frame.path)),
+    };
+  } catch (error) {
+    result = {
+      type: 'workbench:project-vfs-read-directory-result',
+      requestId: frame.requestId,
+      ok: false,
+      error: readError(error),
+    };
+  }
+  return result;
 }

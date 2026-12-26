@@ -1,0 +1,1 @@
+- **Breaking:** children of a no-COI program see Node's global names only: no `self`, `postMessage`, `XMLHttpRequest`; what is left beside Node's is listed in compat process.md, "Global names". Your own page and Worker keep their global (ADR-0675).

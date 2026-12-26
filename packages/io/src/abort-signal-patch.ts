@@ -6,6 +6,7 @@
  * `stopImmediatePropagation`. All structures hold weakly; empty buckets/maps and `{signal}` cleanups
  * are pruned on drop even after the signal is collected. Zero top-level side effects (0 B in main/sw).
  */
+import { browserGlobals } from './browser-globals.ts';
 import { bindHostEventTargetResistSymbol } from './events/bindings.ts';
 import {
   bindNodeEventTargetSymbols,
@@ -101,7 +102,7 @@ function captureHost() {
     cancelBubble: get(EP, 'cancelBubble'),
     eventType: get(EP, 'type'),
     signalAborted: get(ASP, 'aborted'),
-    report: g.reportError as Fn | undefined,
+    report: browserGlobals().reportError as Fn | undefined,
   };
 }
 

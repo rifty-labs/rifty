@@ -1,6 +1,8 @@
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import { createEsbuildCallbackFs } from "../esbuild-runtime-fs.ts";
 const module = { exports: {} };
+// The upstream names the Worker by it; a guest realm has none.
+const self = globalThis;
 let startEsbuildRuntime;
 let setEsbuildRuntimeCwd;
 (module=>{

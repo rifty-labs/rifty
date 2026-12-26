@@ -1,0 +1,1 @@
+- A redirect behind a host mutation guard writes the chunks that arrive in one turn as one mutation, also when the guard answers in its turn (ADR-0667).

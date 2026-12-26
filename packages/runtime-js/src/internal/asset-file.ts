@@ -3,6 +3,7 @@
  * `vm-engine.js`, `module-hooks.js`, `node-source-map.js`; ADR-0640):
  * the start bundle carries their readers only. One place, one override and one failure text for all of them.
  */
+import { browserGlobals } from '@riftydev/io';
 import { hostBuiltinModule } from '@riftydev/io/internal';
 import { cpuWaits } from '@riftydev/io/internal/primitives';
 import { HostFunction } from './host-function.ts';
@@ -20,7 +21,7 @@ export interface AssetFile {
 
 type ReadFile = (path: string | URL) => Uint8Array<ArrayBuffer>;
 // Captured at load, before a program's globals. Node with a DOM (Vitest's jsdom) has both.
-const HostXhr = typeof XMLHttpRequest === 'function' ? XMLHttpRequest : undefined;
+const HostXhr: typeof XMLHttpRequest | undefined = browserGlobals().XMLHttpRequest;
 const readNodeFile = ((): ReadFile | undefined => {
   // unenv's `process` in a browser bundle has the method; it answers undefined.
   return (hostBuiltinModule?.('node:fs') as { readFileSync: ReadFile } | undefined)?.readFileSync;
@@ -31,7 +32,7 @@ const HostTextDecoder = TextDecoder;
 const inDocument = typeof document === 'object';
 
 function assetUrl({ name, sibling }: AssetFile): string {
-  const directory = (globalThis as Record<string, unknown>)[ASSETS_URL_ENV];
+  const directory = (browserGlobals() as unknown as Record<string, unknown>)[ASSETS_URL_ENV];
   if (typeof directory !== 'string' || directory.length === 0) return sibling();
   return directory[directory.length - 1] === '/' ? directory + name : `${directory}/${name}`;
 }

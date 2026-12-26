@@ -592,8 +592,9 @@ any locked changes until a command or `runBin` flushes successfully. The
 existing retirement rules for lost process identity and Error stack slots
 still apply (ADR-0601, ADR-0581).
 Configurable globals, builtin patches, intrinsics and nested state can persist
-across commands. Rifty's `__rifty` / `__riftyImport` globals are visible (compat process.md, "Shared realm across
-no-COI `node` invocations"). Relative file paths,
+across commands (compat process.md, "Shared realm across no-COI `node` invocations"). They
+see the browser's names (`self`, `XMLHttpRequest`, …) of your Worker, whose global rifty leaves as it was; their
+children see Node's only ("Global names" there). Relative file paths,
 cwd and readonly paths resolve from root; absolute paths retain their VFS
 meaning. Root is a path origin, not a filesystem jail. Optional allowedCommands
 permits only exact names at Shell dispatch, including nested npm scripts.

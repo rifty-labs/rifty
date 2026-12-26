@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { execPath } from 'node:process';
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, realmRecord } from '@riftydev/io';
 import { type IpcFrame, KERNEL_PROCESS_SPEC_KEY, type KernelProcessSpec } from '@riftydev/kernel';
 import { isGuestDead } from '@riftydev/kernel/internal';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -310,7 +310,7 @@ describe('process.exit re-entry (ADR-0445)', () => {
     Object.defineProperty(process.stdout, 'isTTY', { value: true });
     // Where a child on this terminal listens (`bindChildTerminal`).
     const resized = new Promise((resolve) => process.stdout.on('resize', () => resolve('resized')));
-    Object.defineProperty(globalThis, KERNEL_PROCESS_SPEC_KEY, {
+    Object.defineProperty(realmRecord, KERNEL_PROCESS_SPEC_KEY, {
       value: { pid: process.pid },
       configurable: true,
     });
@@ -321,7 +321,7 @@ describe('process.exit re-entry (ADR-0445)', () => {
       await expect(Promise.race([resized, tick().then(tick)])).resolves.toBe('resized');
     } finally {
       for (const key of [KERNEL_PROCESS_SPEC_KEY, '__riftyGuestDeath__'])
-        Reflect.deleteProperty(globalThis, key);
+        Reflect.deleteProperty(realmRecord, key);
     }
   });
 
@@ -329,7 +329,7 @@ describe('process.exit re-entry (ADR-0445)', () => {
     const { process, send } = processWithControl();
     const heard: string[] = [];
     process.on('beforeExit', () => heard.push('beforeExit'));
-    Object.defineProperty(globalThis, KERNEL_PROCESS_SPEC_KEY, {
+    Object.defineProperty(realmRecord, KERNEL_PROCESS_SPEC_KEY, {
       value: { pid: process.pid },
       configurable: true,
     });
@@ -340,7 +340,7 @@ describe('process.exit re-entry (ADR-0445)', () => {
       expect(heard).toEqual([]);
     } finally {
       for (const key of [KERNEL_PROCESS_SPEC_KEY, '__riftyGuestDeath__'])
-        Reflect.deleteProperty(globalThis, key);
+        Reflect.deleteProperty(realmRecord, key);
     }
   });
 

@@ -4,6 +4,7 @@
  * every bundle copy in the realm reads one record.
  */
 
+import { realmRecord } from '@riftydev/io';
 import type { NodeCommandLine } from './node-command-line.ts';
 
 export interface NodeStartupOptions {
@@ -50,12 +51,12 @@ function compile(values: NodeCommandLine['values']): NodeStartupOptions {
 const NONE = compile(new Map());
 
 export function installNodeStartupOptions(values: NodeCommandLine['values']): void {
-  Object.defineProperty(globalThis, RECORD, { value: compile(values), configurable: true });
+  Object.defineProperty(realmRecord, RECORD, { value: compile(values), configurable: true });
 }
 
 /** This realm's startup options; none outside a started Node program. */
 export function nodeStartupOptions(): NodeStartupOptions {
-  return (globalThis as { [RECORD]?: NodeStartupOptions })[RECORD] ?? NONE;
+  return (realmRecord as { [RECORD]?: NodeStartupOptions })[RECORD] ?? NONE;
 }
 
 /** Names, once a program, what it runs without and the option that asked for it. */

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { types } from 'node:util';
+import { realmRecord } from '@riftydev/io';
 import {
   KERNEL_PROCESS_SPEC_KEY,
   type KernelProcessSpec,
@@ -144,8 +145,8 @@ describe('assertSingleRuntimeRealm — refuses dual-copy worker bundles loudly',
       expect(types.isModuleNamespaceObject(sepHost)).toBe(true);
 
       const specKey = KERNEL_PROCESS_SPEC_KEY;
-      const hadSpec = Object.prototype.hasOwnProperty.call(globalThis, specKey);
-      const savedSpec = Reflect.get(globalThis, specKey);
+      const hadSpec = Object.prototype.hasOwnProperty.call(realmRecord, specKey);
+      const savedSpec = Reflect.get(realmRecord, specKey);
       let childError: unknown;
       let nodeMainError: unknown;
       let ownerError: unknown;
@@ -193,14 +194,14 @@ describe('assertSingleRuntimeRealm — refuses dual-copy worker bundles loudly',
       } finally {
         (globalThis as { Buffer?: unknown }).Buffer = saved;
         if (hadSpec) {
-          Object.defineProperty(globalThis, specKey, {
+          Object.defineProperty(realmRecord, specKey, {
             value: savedSpec,
             writable: false,
             configurable: true,
             enumerable: false,
           });
         } else {
-          Reflect.deleteProperty(globalThis, specKey);
+          Reflect.deleteProperty(realmRecord, specKey);
         }
       }
 

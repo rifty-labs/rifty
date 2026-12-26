@@ -9,6 +9,7 @@
  * unsupported (the run would silently re-contextify under the other engine).
  */
 
+import { browserGlobals } from '@riftydev/io/internal/primitives';
 import { groupHooks } from '../../internal/group-hooks.ts';
 import { unsupportedVmEngine } from '../../internal/worker-vm-engine.ts';
 import type { VmEngineName } from '../../protocol.ts';
@@ -25,7 +26,8 @@ export function setVmEngineOverride(name: string | undefined): void {
 
 function environmentName(): string | undefined {
   const fromEnv = typeof process === 'undefined' ? undefined : process.env?.__RIFTY_VM_ENGINE;
-  const name = fromEnv || (globalThis as Record<string, unknown>).__RIFTY_VM_ENGINE;
+  const name =
+    fromEnv || (browserGlobals() as unknown as Record<string, unknown>).__RIFTY_VM_ENGINE;
   return name ? String(name) : undefined;
 }
 

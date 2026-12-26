@@ -1,4 +1,4 @@
-import { inheritGuestMaxCpus } from '@riftydev/io';
+import { inheritGuestMaxCpus, realmRecord } from '@riftydev/io';
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import {
   KERNEL_ENTRY_BOOTSTRAP_KEY,
@@ -73,7 +73,7 @@ describe('entry-scoped bootstrap envelope', () => {
   let worker: RecordingWorker | null = null;
 
   beforeEach(() => {
-    Reflect.deleteProperty(globalThis, KERNEL_ENTRY_BOOTSTRAP_KEY);
+    Reflect.deleteProperty(realmRecord, KERNEL_ENTRY_BOOTSTRAP_KEY);
     setKernelWorkerUrl('https://example.invalid/kernel-worker.js');
     setWorkerFactoryForTests(() => {
       worker = new RecordingWorker();
@@ -82,7 +82,7 @@ describe('entry-scoped bootstrap envelope', () => {
   });
 
   afterEach(() => {
-    Reflect.deleteProperty(globalThis, KERNEL_ENTRY_BOOTSTRAP_KEY);
+    Reflect.deleteProperty(realmRecord, KERNEL_ENTRY_BOOTSTRAP_KEY);
     clearWorkerFactoryForTests();
     clearKernelWorkerUrl();
     clearKernelDispatcher();
@@ -136,8 +136,8 @@ describe('entry-scoped bootstrap envelope', () => {
     publishKernelEntryBootstrap(bootstrap);
 
     expect(readKernelEntryBootstrap()).toBe(bootstrap);
-    expect(Object.keys(globalThis)).not.toContain(KERNEL_ENTRY_BOOTSTRAP_KEY);
-    expect(Object.getOwnPropertyDescriptor(globalThis, KERNEL_ENTRY_BOOTSTRAP_KEY)).toMatchObject({
+    expect(Object.keys(realmRecord)).not.toContain(KERNEL_ENTRY_BOOTSTRAP_KEY);
+    expect(Object.getOwnPropertyDescriptor(realmRecord, KERNEL_ENTRY_BOOTSTRAP_KEY)).toMatchObject({
       enumerable: false,
       writable: false,
       configurable: true,

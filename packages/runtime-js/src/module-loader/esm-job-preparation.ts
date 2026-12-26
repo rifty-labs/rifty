@@ -4,6 +4,7 @@ import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { publishRuntimeGlobal, readRuntimeGlobal } from '../internal/worker-globals.ts';
 import { keepSourceMap } from '../source-maps/index.ts';
 import { CHILD_GLOBALS } from './cjs-source-rewrite.ts';
+import { embedderScope } from './embedder-scope.ts';
 import { ModuleLoadError } from './errors.ts';
 import type { TransformResult } from './esm-ast.ts';
 import type { TransformHelperNames } from './esm-declaration-plan.ts';
@@ -132,13 +133,17 @@ function compileEsmBody(
     ...globals,
   ];
   const [open, close] = asyncContext ?? ['', ''];
+  const scope = embedderScope(body);
+  // The last argument: the caller may give one more than `globals` names.
+  const names = scope ? 'with(arguments[arguments.length-1])' : '';
   const meta = `const ${helper.importMeta} = { ${metaPath(resolved, helper)}main: ${helper.metaMain}, resolve: ${helper.metaResolve}, url: ${helper.importMetaUrl} };`;
-  const head = `(function(${params.join(',')}){const ${helper.runtimeObject} = Object; return (${kind}(){${meta} ${open}${instantiationBody}${kind === 'async function' ? '' : ' yield;'} ${helper.rebuildExports}(); `;
+  const head = `(function(${params.join(',')}){const ${helper.runtimeObject} = Object; ${names}return (${kind}(){${meta} ${open}${instantiationBody}${kind === 'async function' ? '' : ' yield;'} ${helper.rebuildExports}(); `;
   const url = urlOf(resolved);
   const name = sourceURLOf(url);
   setModuleFrames(name, url, resolved.source, head.length, columnShifts);
   try {
-    return indirectEval(`${head}${body}\n${close}})})\n//# sourceURL=${name}`);
+    const factory = indirectEval(`${head}${body}\n${close}})})\n//# sourceURL=${name}`);
+    return scope ? (...values: unknown[]) => factory(...values, scope) : factory;
   } catch (error) {
     publishRuntimeGlobal('esmLastBody', body);
     publishRuntimeGlobal('esmLastFile', resolved.id);

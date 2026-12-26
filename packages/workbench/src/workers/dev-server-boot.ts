@@ -8,7 +8,7 @@
  */
 import { listPorts, onRegistryChange } from '@riftydev/net';
 import { Console } from '@riftydev/runtime-js/builtins/console';
-import { createModuleLoader, installRealmFunction } from '@riftydev/runtime-js/internal';
+import { createModuleLoader, installGuestRealm } from '@riftydev/runtime-js/internal';
 import { dirname, normalizePath, syncMirror } from '@riftydev/vfs/internal';
 import type { NodeServerPackageConfig } from '../workbench/internal/project-package-config.ts';
 
@@ -85,7 +85,7 @@ export async function bootDevServer(opts: {
   }
   publishSnapshot();
 
-  installRealmFunction();
+  installGuestRealm();
   const loader = createModuleLoader(seedFs, { cwd: root });
 
   globalThis.process.env.PORT = String(port);

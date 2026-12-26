@@ -6,7 +6,7 @@ import {
   serializePackageJson,
 } from '@riftydev/npm-client';
 import {
-  ownTwinsForInstallResult,
+  ownPathsForInstallResult,
   planShadowSubstitutionsFromLockfile,
   readExistingLockfile,
   registryAcquisitionInstallPath,
@@ -109,7 +109,7 @@ function assertCallerPins(original: Lockfile, result: InstallResult): void {
   const materializations = new Set(
     plan.substitutions.map((item) => item.materialization.installPath),
   );
-  const additions = new Set(ownTwinsForInstallResult(result));
+  const additions = new Set(ownPathsForInstallResult(result));
   for (const item of plan.substitutions) {
     if (item.acquisition.kind === 'registry') additions.add(registryAcquisitionInstallPath(item));
   }

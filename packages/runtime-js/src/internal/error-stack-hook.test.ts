@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { realmRecord } from '@riftydev/io';
 import { STACK_HOOK_OWNER, kIsNodeError } from '@riftydev/io/errors';
 import { describe, expect, it } from 'vitest';
 import url from '../builtins/url.ts';
@@ -113,7 +114,7 @@ describe('a second module copy in the same realm', () => {
 describe('the published owner, as a guest reaches it', () => {
   it('is frozen and ignores an injected projection', () => {
     const before = Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace');
-    const reached = Reflect.get(globalThis, STACK_HOOK_OWNER) as Record<string, unknown> & {
+    const reached = Reflect.get(realmRecord, STACK_HOOK_OWNER) as Record<string, unknown> & {
       installProjection: (poison: unknown) => boolean;
     };
     try {

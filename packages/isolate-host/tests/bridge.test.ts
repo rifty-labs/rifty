@@ -46,9 +46,7 @@ describe('host bridge reachability from the guest (I3)', () => {
     expect(result.exitCode).toBe(0);
     expect(JSON.parse(result.stdout)).toEqual({
       bridge: 'undefined',
-      // `__rifty` is rifty's own runtime table: breaking its own rifty is the
-      // guest's business (goal.md Decisions, manager 2026-11-18), and it holds no host function.
-      extras: ['__rifty'],
+      extras: [],
       bad: [],
     });
   });
