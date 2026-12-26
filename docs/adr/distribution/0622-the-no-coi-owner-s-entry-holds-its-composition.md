@@ -239,6 +239,6 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   a restart's relaunch refuses as `startBin` does); a SW of another composition that takes the page
   between handshakes is not seen until the next restart;
   owner protocol and worker graph unchanged. No new request, message, `import()` or await. Bytes, esbuild from sources (min, chrome148), min/gzip:
-  `./sw` 17072/6042 → 17261/6065 (the stated parts, the lifecycle's preview argument);
+  `./sw` 17072/6043 → 17261/6065 (the stated parts, the lifecycle's preview argument);
   without preview routing 2860/1376 (−14401/−4689 against `./sw`). Weak spot: a workbench page's
   control proof does not name the missing part (it times out on a PONG with no token).
