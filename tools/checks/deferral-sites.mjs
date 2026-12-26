@@ -220,6 +220,14 @@ export const SITES = [
     unreachable: OTHER_HOSTS,
   },
   {
+    file: 'packages/runtime-js/src/builtins/timers-due.ts',
+    site: "a signal an idle loop kept, read once 'beforeExit' started work, after the timers due then",
+    node: 'the signal handle, read in the poll phase after the timers phase',
+    gates: 1,
+    unreachable:
+      'no signal comes to a process from outside on the isolate host; browser hosts only',
+  },
+  {
     file: 'packages/runtime-js/src/builtins/worker_threads.ts',
     site: "a data: URL's or same-realm Worker's start, 'online', 'message', 'error' (a failed start, a thread's fatal error), 'exit' (the thread's end)",
     node: 'the worker’s message port',

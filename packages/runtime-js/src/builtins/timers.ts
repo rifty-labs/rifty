@@ -17,6 +17,7 @@ import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-
 import { invalidCallback } from '../internal/node-received.ts';
 import { type SameRealmCallbacks, sameRealmCallbacks } from './process-bootstrap-identity.ts';
 import { isActiveProcessExiting } from './process-lifecycle-events.ts';
+import { createDueReads } from './timers-due.ts';
 
 const { SymbolDispose: dispose } = primordials;
 const asyncId = Symbol('asyncId');
@@ -121,8 +122,10 @@ export function createTimerScope(child?: ChildTimers) {
       if (!item || (!id && !item._onTimeout)) return;
       item._onTimeout = null;
       const handle = timeoutOf(item);
-      if (handle) destroy(handle, true);
-      else if (!item._destroyed) {
+      if (handle) {
+        destroy(handle, true);
+        dueReads.settle();
+      } else if (!item._destroyed) {
         item._destroyed = true;
         if (item._idleNext) item._idleNext._idlePrev = item._idlePrev!;
         if (item._idlePrev) item._idlePrev._idleNext = item._idleNext!;
@@ -168,6 +171,7 @@ export function clearTimersSince(boundary: number): void {
   }
   root.retiredSince = boundary;
   root.retire(boundary);
+  dueReads.drop();
 }
 
 /** @internal — one key per process, a run of a reused realm too: what retires the timers it arms now. */
@@ -349,11 +353,13 @@ class Timeout {
         const callback = timer._onTimeout;
         if (!callback || dying(timer)) {
           if (timer.#raw === undefined) destroy(timer);
+          dueReads.settle();
           return;
         }
         const start = timer._repeat ? trunc(now()) : undefined;
         const previous = scope.currentId;
         scope.currentId = timer.#id;
+        dueReads.enter();
         const turn = openTurn();
         let returned = false;
         const frame = asyncContext.c;
@@ -373,6 +379,7 @@ class Timeout {
             timer.#arm(trunc(repeat), start);
           } else if (timer.#raw === undefined) destroy(timer);
           closeTurn(turn, returned);
+          dueReads.ran();
         }
       };
     }
@@ -449,6 +456,9 @@ Object.defineProperty(Timeout.prototype, 'close', { enumerable: true });
 
 const root = createTimerScope();
 export const { setTimeout, setInterval, clearTimeout, clearInterval } = root;
+const dueReads = createDueReads(root.armed, () => trunc(now()));
+/** @internal `read` once the timers due now have run: a signal kept for a loop that goes on. */
+export const afterDueTimers = dueReads.after;
 
 // ADR-0085: setImmediate queue rep + check-phase drain-order contract.
 // `./builtins/timers` is a PUBLIC cross-package subpath export (ADR-0018), so

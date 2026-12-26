@@ -34,6 +34,14 @@ import { setTimeout as riftySetTimeout } from './timers.ts';
 
 const originalProcess = (globalThis as { process?: unknown }).process;
 
+// The loop's clock, read from the OS: a row moves it past a timer's ms (AGENTS §Fidelity, OS readings).
+const clock = vi.hoisted(() => {
+  const read = performance.now.bind(performance);
+  const clock = { ahead: 0 };
+  performance.now = () => read() + clock.ahead;
+  return clock;
+});
+
 afterEach(() => {
   resetKeepalive();
   Object.defineProperty(globalThis, 'process', {
@@ -341,6 +349,39 @@ describe('process.exit re-entry (ADR-0445)', () => {
         Reflect.deleteProperty(globalThis, key);
     }
   });
+
+  // Node's loop runs the timers due when it goes on, then polls the signal; one not yet due runs after.
+  for (const [timer, delay, order] of [
+    ['due', 1, ['task', 'caught']],
+    ['not yet due', 100, ['caught', 'task']],
+  ] as const) {
+    it(`a signal kept for an idle loop is read after the timer 'beforeExit' armed, if ${timer}`, async () => {
+      const { process, send } = processWithControl();
+      Object.defineProperty(process.stdout, 'isTTY', { value: true });
+      const heard: string[] = [];
+      const both = new Promise<void>((resolve) => {
+        const hear = (what: string) => heard.push(what) === 2 && resolve();
+        process.on('SIGTERM', () => hear('caught'));
+        process.once('beforeExit', () => {
+          riftySetTimeout(() => hear('task'), delay);
+          clock.ahead += 2; // the listener's work took 2 ms
+        });
+      });
+      const queue: Array<() => void> = [];
+      const drained = awaitDrain({ scheduleMacrotask: (task) => queue.push(task) });
+      // Frames come in order: the signal has come to the idle loop once the resize has.
+      const resized = new Promise((resolve) => process.stdout.on('resize', resolve));
+      send({ kind: 'control:signal', signal: 'SIGTERM' });
+      send({ kind: 'ipc:tty-resize', cols: 80, rows: 24 });
+      await resized;
+      queue.shift()!();
+      queue.shift()!(); // idle confirmed: 'beforeExit'
+      await both;
+      expect(heard).toEqual(order);
+      while (queue.length > 0) queue.shift()!();
+      await expect(drained).resolves.toBeUndefined();
+    });
+  }
 
   it("a message and a disconnect that arrived before 'exit' do not reach a listener after it began", async () => {
     const { process, send } = processWithControl();
