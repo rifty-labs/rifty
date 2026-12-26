@@ -127,10 +127,11 @@ export interface HookedLoading {
     parentURL: string | undefined,
     attributes?: ImportAttributes,
   ): HookResolveResult;
+  /** `from`: the requiring file, or its lookup. */
   require(
     request: string,
     parent: CjsModule | undefined,
-    locate: LocateFile,
+    from: string | LocateFile,
     onMain?: MainInstaller,
   ): unknown;
   /** `require.resolve`. */
@@ -355,9 +356,10 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
   function requireHooked(
     request: string,
     parent: CjsModule | undefined,
-    locate: LocateFile,
+    from: string | LocateFile,
     onMain?: MainInstaller,
   ): unknown {
+    const locate = typeof from === 'string' ? locateFrom(from) : from;
     const again = parent && `${parent.path}\0${request}`;
     const before = again === undefined ? undefined : required.get(again);
     if (before !== undefined) {

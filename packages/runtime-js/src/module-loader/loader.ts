@@ -565,8 +565,7 @@ function createModuleLoaderCore(
     // Keep cache check inline here (no extra wrapper frame) so V8's 10-frame
     // stackTraceLimit retains the caller frame on uncaught errors in required modules.
     const req = ((specifier: string): unknown => {
-      if (hooks.active)
-        return hooks.loading.require(specifier, parent, hooks.loading.locateFrom(from));
+      if (hooks.active) return hooks.loading.require(specifier, parent, from);
       const target = resolver.resolvePath(specifier, { fromFile: from, esm: false });
       if (target.kind === 'builtin') return loadBuiltinForLoader(target.id);
       if (target.canonical && pendingMain?.id !== target.path) {
@@ -588,8 +587,7 @@ function createModuleLoaderCore(
 
   const loader: ModuleLoader = {
     require(specifier, from = cwd) {
-      if (hooks.active)
-        return hooks.loading.require(specifier, undefined, hooks.loading.locateFrom(from));
+      if (hooks.active) return hooks.loading.require(specifier, undefined, from);
       const target = resolver.resolvePath(specifier, { fromFile: from, esm: false });
       if (target.kind === 'builtin') return loadBuiltinForLoader(target.id);
       if (target.canonical && pendingMain?.id !== target.path) {
@@ -690,10 +688,8 @@ function createModuleLoaderCore(
       else if (isEsmMain(main)) loaded = importMain(() => urlMain(main), onMain, onEsm);
       else
         loaded = new Promise((resolve) => {
-          const locate = hooks.loading.locateFrom(main.id);
-          resolve(
-            boxNamespace({ default: hooks.loading.require(main.id, undefined, locate, onMain) }),
-          );
+          const value = hooks.loading.require(main.id, undefined, main.id, onMain);
+          resolve(boxNamespace({ default: value }));
         });
       returned = true;
       return loaded;
