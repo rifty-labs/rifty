@@ -328,17 +328,18 @@ function hasExtensionAccessor(extensions: CjsExtensions, key: string): boolean {
   return entry !== undefined && !objectHasOwn(entry, 'value');
 }
 
+/** The longest `.` suffix of a file's name, or of a suffix: no leading dot counts. */
+function nextSuffix(path: string): string | undefined {
+  const name = stringSlice(path, stringLastIndexOf(path, '/') + 1);
+  const index = stringIndexOf(name, '.', 1);
+  return index === -1 ? undefined : stringSlice(name, index);
+}
+
 function selectCjsExtension(filename: string, deps: CjsLoaderDeps) {
   // Even a getter returning the default may rewrite the file before dispatch.
   let reuseSource = getPrototypeOf(deps.extensions) === null;
-  const name = stringSlice(filename, stringLastIndexOf(filename, '/') + 1);
   let registered: string | undefined;
-  for (
-    let index = stringIndexOf(name, '.', 1);
-    index !== -1;
-    index = stringIndexOf(name, '.', index + 1)
-  ) {
-    const suffix = stringSlice(name, index);
+  for (let suffix = nextSuffix(filename); suffix; suffix = nextSuffix(suffix)) {
     reuseSource &&= !hasExtensionAccessor(deps.extensions, suffix);
     if (deps.extensions[suffix]) {
       registered = suffix;
@@ -356,10 +357,19 @@ function selectCjsExtension(filename: string, deps: CjsLoaderDeps) {
   };
 }
 
-/** Node `findLongestRegisteredExtension` lands on a hook other than the loader's own `.js` one. */
-export function hasGuestHook(filename: string, deps: CjsLoaderDeps): boolean {
-  const { key, hook } = selectCjsExtension(filename, deps);
-  return key !== '.js' || hook !== deps.defaultJsExtension;
+/**
+ * Node `findLongestRegisteredExtension` lands on a hook other than the loader's own `.js` one. An
+ * accessor counts as one unread: Node reads it once the module is in `require.cache`.
+ */
+export function hasGuestHook(
+  filename: string,
+  { extensions, defaultJsExtension }: CjsLoaderDeps,
+): boolean {
+  for (let suffix = nextSuffix(filename); suffix; suffix = nextSuffix(suffix)) {
+    if (hasExtensionAccessor(extensions, suffix)) return true;
+    if (extensions[suffix]) return suffix !== '.js' || extensions[suffix] !== defaultJsExtension;
+  }
+  return hasExtensionAccessor(extensions, '.js') || extensions['.js'] !== defaultJsExtension;
 }
 
 /** Node `findLongestRegisteredExtension`. */

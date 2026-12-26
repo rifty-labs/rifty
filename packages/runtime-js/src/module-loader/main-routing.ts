@@ -4,7 +4,12 @@ import { type CjsLoaderDeps, hasGuestHook } from './cjs.ts';
 import type { HookedLoading } from './hooked-loading.ts';
 import { filenameToUrl, mainImporter } from './module-url.ts';
 import type { CjsModule } from './registry.ts';
-import { type ResolvedModule, isTypeScriptFile, safeEndsWith } from './resolved-module-read.ts';
+import {
+  type ResolvedModule,
+  isTextFile,
+  isTypeScriptFile,
+  safeEndsWith,
+} from './resolved-module-read.ts';
 import type { Resolver } from './resolver.ts';
 import type { TypeScriptSources } from './typescript-source.ts';
 
@@ -56,9 +61,10 @@ export function mainByUrl(
   return resolver.resolve(filenameToUrl(main.id), at);
 }
 
-/** A main whose hook gave ES module text, as Node's `import` then reads the file: no format for `.tsx`, `.jsx`. */
+/** A main whose hook gave ES module text, as Node's `import` then reads the file: no format for `.tsx`, `.jsx`, a text file. */
 export function importedMain(main: ResolvedModule): ResolvedModule {
-  const unknown = safeEndsWith(main.id, '.tsx') || safeEndsWith(main.id, '.jsx');
+  const unknown =
+    safeEndsWith(main.id, '.tsx') || safeEndsWith(main.id, '.jsx') || isTextFile(main.id);
   return unknown ? { ...main, kind: 'unknown' } : main;
 }
 

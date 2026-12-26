@@ -182,6 +182,7 @@ function createModuleLoaderCore(
     defaultRequiredEsm.add(resolved.id);
     return value;
   };
+  const isLoaded = (id: string) => id in cjsCache || defaultRequiredEsm.has(id);
   /** Node's load cache, an ES module `require`d before included. */
   const required = (filename: string, parent?: CjsModule): unknown => {
     const cached = tryLoadCachedCjs(filename, registry, cjsCache, parent);
@@ -270,10 +271,7 @@ function createModuleLoaderCore(
         }
         return main;
       };
-      // Once the record's own load has ended: an entry's import job reads it there.
-      void Promise.resolve().then(() =>
-        runEsmMain(loader, () => importMain(read, publishMainModule)),
-      );
+      void runEsmMain(loader, () => importMain(read, publishMainModule));
       return true;
     },
     readTypeScript: (source, id, format) => compiledTypeScript(source, id, format, typeScript),
@@ -692,7 +690,7 @@ function createModuleLoaderCore(
       let loaded: Promise<NamespaceBox>;
       const main = importsEveryMain() ? mainAt(specifier) : resolver.resolve(specifier, at);
       if (isEsmMain(main)) loaded = importMain(() => urlMain(main), onMain, onEsm);
-      else if (hooks.active || defaultRequiredEsm.has(main.id) || isHookedMain(main, deps))
+      else if (hooks.active || isLoaded(main.id) || isHookedMain(main, deps))
         loaded = new Promise((resolve) =>
           resolve(boxNamespace({ default: loadMain(main.id, onMain) })),
         );

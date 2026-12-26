@@ -24,6 +24,30 @@ const files: Record<string, string> = {
   'project/wrap.cjs': `globalThis.js = require.extensions[".js"]; ${WRAP}`,
   'project/second.cjs': WRAP.replace('"hook"', '"second"'),
   'project/restore.cjs': 'require.extensions[".js"] = globalThis.js;',
+  // The table is read once the main is in `require.cache`, and twice as Node does.
+  'project/getter.cjs': `let reads = 0;
+Object.defineProperty(require.extensions, ".js", { get() {
+  reads += 1;
+  if (!require.cache[process.argv[1]]) throw new Error("early");
+  return (m) => console.log("hook", m.id, reads);
+} });`,
+  'project/cached.cjs': `const js = require.extensions[".js"];
+require.extensions[".js"] = require.extensions[".foo"] = (m) => { console.log("cached"); m.exports = 42; };
+require(process.argv[1]);
+require.extensions[".js"] = js;
+delete require.extensions[".foo"];`,
+  'project/entry.cjs':
+    'require.cache[process.argv[1]] = { exports: 1, loaded: true }; console.log("entry");',
+  // The wrapper imports the main while its own `import` of it is under way.
+  'project/again.cjs': `const js = require.extensions[".js"];
+require.extensions[".js"] = require.extensions[".ts"] = (m, f) => {
+  console.log("hook");
+  js(m, f);
+  import(f).then((ns) => console.log("ns", ns.v));
+};`,
+  'project/none/again.ts': 'export const v: number = 1; console.log("again", import.meta.main);',
+  'project/none/again.js': 'export const v = 1; console.log("again", import.meta.main);',
+  'project/none/esm.txt': 'export const v = 1; console.log("text");',
   'project/drop.cjs': 'delete require.extensions[".js"];',
   // @babel/register: the ES module text comes out as CommonJS.
   'project/compile.cjs': `require.extensions[".js"] = (m, f) => {
@@ -65,6 +89,14 @@ const runs = [
   [...wrap, '-r', './refused.cjs', 'none/tla.js'],
   ['-r', './failed.cjs', 'none/fail.js'],
   [...wrap, '-r', './failed.cjs', 'none/fail.js'],
+  ['-r', './cached.cjs', 'none/esm.js'],
+  ['-r', './cached.cjs', 'commonjs/esm.foo'],
+  ['-r', './entry.cjs', 'none/esm.js'],
+  ['-r', './getter.cjs', 'none/esm.js'],
+  ['-r', './again.cjs', 'none/again.js'],
+  ['-r', './again.cjs', 'none/again.ts'],
+  // Not a text to `import`.
+  [...wrap, 'none/esm.txt'],
   // The table as it is when the main starts.
   [...wrap, '-r', './restore.cjs', 'none/esm.js'],
   [...wrap, '-r', './second.cjs', 'none/esm.js'],

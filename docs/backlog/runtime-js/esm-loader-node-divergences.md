@@ -47,7 +47,7 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
 - `process.on('uncaughtException', (e, origin) => …)` for an ES module `.ts` main whose types are refused: origin
   `uncaughtException`; Node `unhandledRejection` (PR #1208 review).
 - `import.meta.main` of a main with top-level `await` that a `-r` preload `require`d (`ERR_REQUIRE_ASYNC_MODULE`,
-  caught): `true`; Node keeps the job that `require` made, `false` (2026-12-26, live Node v24.16.0).
+  caught) or is still importing: `true`; Node keeps the preload's job, `false` (2026-12-26, live Node v24.16.0).
 - `import('./dep%20name.mjs')`: the file named `dep%20name.mjs` (Node decodes: `dep name.mjs`).
 - a `.cts` file that `import` loaded names its frames by path; Node by `file://` URL (a `.cjs` one: path, both).
 - a nameless function inside an `export default` expression (`[() => {}]`, `(0, () => {})`) reads `__slots.default` in
@@ -71,7 +71,12 @@ Loud (throws where Node loads, or Node's error under another text):
   slash (`ERR_UNSUPPORTED_DIR_IMPORT`): `ERR_MODULE_NOT_FOUND` (PR #1208 review).
 - a CommonJS file's re-export names behind a suffix with a registered hook: linked; Node does not look there
   (PR #1208 review).
-- a replaced `Module.prototype._compile` is not called for an ES module that `require` loads (PR #1208 review).
+- a replaced `Module.prototype._compile` is not called for an ES module that `require` loads
+  (PR #1208 review), nor for an ES module main without a `require.extensions` hook; a replaced `Module._load` for no main.
+- `node esm.txt` (`.md`, `.sql`, `.prompt`), ES module syntax, no hook: exit 0, nothing runs; Node
+  `ERR_UNKNOWN_FILE_EXTENSION` (2026-12-26).
+- a `-r` preload importing `commonjs/esm` (`"type": "commonjs"`, no extension), then a `.js` hook, then that file as
+  the main: the cycle error comes before the hook; Node calls it, `ERR_REQUIRE_ESM_RACE_CONDITION`.
 - `require`'s modules live in two registries, an ES module it loaded has no `require.cache` entry; Node has one
   `Module._cache` and asks it first. Paths that miss it (PR #1208 review, rounds 1–3), each a stale module: after `delete require.cache[es]` a `.ts` hook
   registered since is not called and `require` gives the old module (`.mjs` alike). Fix the class, not a path:
@@ -120,13 +125,6 @@ Loud (throws where Node loads, or Node's error under another text):
   Node's `Use import() instead…` text), `ERR_UNKNOWN_BUILTIN_MODULE` (`import('node:nope')`) is `MODULE_NOT_FOUND`,
   `ERR_UNSUPPORTED_ESM_URL_SCHEME` (`import('nope:x')`) is `ERR_MODULE_NOT_FOUND: Cannot find package …`, `ERR_REQUIRE_CYCLE_MODULE` (no `(from <parent>) A cycle
   involving require(esm) is not allowed…` tail).
-- `node <file>` of an extensionless ESM-syntax file under `"type": "commonjs"` (2026-12-20, row
-  `extensionless ESM-syntax entry in a "type": "commonjs" package`): `ERR_REQUIRE_CYCLE_MODULE`,
-  exit 1. Node 24.16.0: nothing runs, exit 0 — the CommonJS loader detects ESM, its ES module
-  loader reads the scope's `commonjs` and returns the main's own still-empty CommonJS record
-  (`cjs/loader.js` `loadESMFromCJS` → `esm/get_format.js`); `import()` of that file in Node is
-  `ERR_REQUIRE_CYCLE_MODULE` too.
-
 - an extensionless ESM-syntax file under `"type": "commonjs"`, `import` first (PR #971 review r2,
   2026-12-20; parity `modules/extensionless-two-routes` cells `commonjs esm si`/`di`, pinned): rifty
   runs the ES module once, the import fails `ERR_REQUIRE_CYCLE_MODULE`, a later
