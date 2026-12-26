@@ -120,8 +120,12 @@ export function planEsmDeclarations(
   const hoistedModuleBindings = moduleVarBindings(program);
   const importedBindings = new Map<string, EsmImportBinding>();
   let importCounter = 0;
+  let previousLiteral = false;
 
   for (const node of program.body) {
+    const literal = isLiteralExport(node);
+    const continuesRun = previousLiteral && literal;
+    previousLiteral = literal;
     collectHoistedDeclaration(node, hoistedModuleBindings);
     if (node.type === 'ImportDeclaration') {
       if (isFileAttributeImport(node)) {
@@ -146,6 +150,10 @@ export function planEsmDeclarations(
         const ns = allocateName(`__m${importCounter++}`);
         handleReExportNamed(node, ns, edits, sourceLit, helpers);
         staticImports.add(sourceLit);
+      } else if (continuesRun) {
+        // Instantiation installed live slot getters. Keep the first refresh after guest code
+        // (it may have changed the namespace), then no guest can observe another until the run ends.
+        exportAround(node, node.declaration, edits, '', ';');
       } else {
         handleExportNamed(node, edits, importedBindings, helpers);
       }
@@ -459,6 +467,19 @@ function handleReExportNamed(
   }
   lines.push(`${helpers.rebuildExports}(); }`);
   edits.push({ start: node.start, end: node.end, text: lines.join(' ') });
+}
+
+function isLiteralExport(
+  node: Program['body'][number],
+): node is ExportNamedDeclaration & { declaration: VariableDeclaration } {
+  if (node.type !== 'ExportNamedDeclaration' || node.declaration?.type !== 'VariableDeclaration')
+    return false;
+  const { kind, declarations } = node.declaration;
+  if (kind !== 'var' && kind !== 'let' && kind !== 'const') return false;
+  for (const { id, init } of declarations) {
+    if (id.type !== 'Identifier' || init?.type !== 'Literal') return false;
+  }
+  return true;
 }
 
 function handleExportNamed(
