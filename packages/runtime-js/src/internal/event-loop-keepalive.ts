@@ -111,10 +111,10 @@ const STATE = createKeepaliveState();
 const keepaliveState = (): KeepaliveState => STATE;
 
 /** What came to the process from outside (a signal): its loop reads it, or ends without. */
-export function readByLoop(run: () => void): void {
+export function readByLoop(run: () => void, kept = run): void {
   const { loop } = keepaliveState();
   if (loop === null) run();
-  else loop.read(run);
+  else loop.read(run, kept);
 }
 
 /** Increment the active-handle count (timer/immediate/import scheduled). */
