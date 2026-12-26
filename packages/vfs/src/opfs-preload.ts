@@ -1,5 +1,6 @@
 /// <reference lib="webworker" />
 import type { OpenFile } from './fs-sync.ts';
+import { blobBytes } from './host-bytes.ts';
 import { isCrswapArtifactName } from './opfs-errors.ts';
 import {
   DEFAULT_DIR_MODE,
@@ -87,7 +88,7 @@ export async function walkOpfsTree(
           mode: DEFAULT_FILE_MODE,
           metadata: createStatMetadata(0),
         });
-        if (content) content.set(path, new Uint8Array(await file.arrayBuffer()));
+        if (content) content.set(path, await blobBytes(file));
       } else if (handle.kind === 'directory') {
         parent.subdirs = (parent.subdirs ?? 0) + 1;
         out.set(path, {

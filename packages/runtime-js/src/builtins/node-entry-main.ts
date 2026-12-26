@@ -1,3 +1,4 @@
+import { startCpuTime } from '@riftydev/io/internal';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import type { ModuleLoader } from '../module-loader/loader.ts';
 import type { NamespaceBox } from '../module-loader/namespace-box.ts';
@@ -67,5 +68,6 @@ export function importNodeMain(
 ): Promise<NamespaceBox> {
   const run = nodeMainImports.get(loader);
   if (run === undefined) throw new TypeError('importNodeMain needs a createModuleLoader loader');
+  startCpuTime();
   return run(specifier, from, onMain, onEsm);
 }

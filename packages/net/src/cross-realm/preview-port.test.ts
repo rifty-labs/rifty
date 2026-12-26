@@ -801,37 +801,73 @@ describe('cross-realm preview port — ADR-0048 streaming', () => {
     );
   });
 
-  it('idle timer re-arms per chunk — a slow live stream does NOT time out', async () => {
+  /** A live stream: a chunk whenever `next` resolves, `count` of them. */
+  const streaming = (port: number, count: number, next: (sent: number) => Promise<void>): void =>
     cleanup.add(
-      rawWorker(5204, async (req, ch) => {
-        const id = req.requestId;
+      rawWorker(port, async (req, ch) => {
+        const frame = { v: '2', requestId: req.requestId } as const;
+        if (req.url.endsWith('/heard')) {
+          ch.postMessage({ type: 'error', ...frame, message: 'heard' });
+          return;
+        }
         ch.postMessage({
           type: 'reply-stream-start',
-          v: '2',
-          requestId: id,
+          ...frame,
           status: 200,
           statusText: 'OK',
           headers: {},
         });
-        for (let i = 0; i < 5; i++) {
-          await delay(60); // < timeoutMs each, but 5×60 > timeoutMs total
+        for (let seq = 0; seq < count; seq++) {
+          await next(seq);
           ch.postMessage({
             type: 'reply-stream-chunk',
-            v: '2',
-            requestId: id,
-            seq: i,
-            data: new Uint8Array([48 + i]),
+            ...frame,
+            seq,
+            data: new Uint8Array([120]),
           });
         }
-        ch.postMessage({ type: 'reply-stream-end', v: '2', requestId: id, seq: 5 });
+        await next(count);
+        ch.postMessage({ type: 'reply-stream-end', ...frame, seq: count });
       }),
     );
+
+  it('idle timer re-arms per chunk: chunks 99 ms apart on a 100 ms limit (supplied clock)', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    cleanup.add(() => vi.useRealTimers());
     const handler = bridgeCrossRealmPreview(5204, { timeoutMs: 100 });
     cleanup.add(handler.dispose);
-
+    // One channel, in order: the bridge has the frames before this answer once it has the answer.
+    const heard = () => handler(new Request('http://preview.local/heard'));
+    streaming(5204, 5, async () => {
+      await heard();
+      vi.advanceTimersByTime(99);
+    });
     const r = await handler(new Request('http://preview.local/'));
-    expect(r.status).toBe(200);
-    expect(await r.text()).toBe('01234');
+    expect([r.status, await r.text()]).toEqual([200, 'xxxxx']);
+  });
+
+  it('idle timer re-arms per chunk: a stream longer than the limit does NOT time out (real clock)', async () => {
+    streaming(5213, 30, () => delay(40)); // 1 240 ms on a 500 ms limit
+    const handler = bridgeCrossRealmPreview(5213, { timeoutMs: 500 });
+    cleanup.add(handler.dispose);
+    const r = await handler(new Request('http://preview.local/'));
+    expect([r.status, await r.text()]).toEqual([200, 'x'.repeat(30)]);
+  });
+
+  it('a stream silent after its chunks ends 502 no sooner than the limit after the request (real clock, by timer order)', async () => {
+    streaming(5214, 3, (sent) => (sent === 3 ? new Promise<void>(() => {}) : Promise.resolve()));
+    const handler = bridgeCrossRealmPreview(5214, { timeoutMs: 2000 });
+    cleanup.add(handler.dispose);
+    // A timer 1 ms shorter, armed before the request: every arm and re-arm of the bridge reads the same
+    // loop clock no earlier, so this one is due first, and Node runs due timers in that order. An order,
+    // not an amount: a late turn, frame or sender only puts the 502 later.
+    // Holds while no older 2000 ms timer is pending: Node drains a duration's list whole, in its first's turn.
+    let shorter = false;
+    setTimeout(() => {
+      shorter = true;
+    }, 1999);
+    const r = await handler(new Request('http://preview.local/'));
+    expect([r.status, (await r.text()).includes('timeout'), shorter]).toEqual([502, true, true]);
   });
 
   it('start then worker goes silent → idle 502', async () => {

@@ -12,6 +12,7 @@
  */
 
 import { VfsError, assertReadWindow } from './errors.ts';
+import { blobBytes } from './host-bytes.ts';
 import {
   type OpfsErrorContext,
   assertNotCrswapReserved,
@@ -133,7 +134,7 @@ export class OpfsVfs implements Vfs {
     } catch (err) {
       throw mapOpfsError(err, np, 'file');
     }
-    const bytes = new Uint8Array(await file.arrayBuffer());
+    const bytes = await blobBytes(file);
     return encoding === undefined ? bytes : decodeBytes(bytes, encoding);
   }
 
@@ -392,7 +393,7 @@ export function chunkedFileStream(
         return;
       }
       const next = Math.min(offset + chunkSize, end);
-      const bytes = new Uint8Array(await file.slice(offset, next).arrayBuffer());
+      const bytes = await blobBytes(file.slice(offset, next));
       offset = next;
       controller.enqueue(bytes);
     },
