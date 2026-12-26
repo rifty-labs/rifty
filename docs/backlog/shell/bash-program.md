@@ -13,7 +13,7 @@ code: [packages/shell/src/exec-commands.ts, packages/shell/src/sh-file.ts]
 Workbench terminal (Chromium COI, `d6eca04747`) against Linux (Node 24.16.0, bash 5.3.9):
 
 `require('child_process').spawn('bash', ['-c', 'echo x'])` emits `error` with
-`spawn bash ENOENT`. On Linux the child prints `x` and exits 0.
+`spawn bash ENOENT`. On Linux the child writes `x` to its stdout pipe and exits 0.
 
 Save these lines as `run.sh` (executable on Linux):
 

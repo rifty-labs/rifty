@@ -1,11 +1,11 @@
 ---
 area: runtime-js
 status: draft
-title: "`process.execPath` names no file, and only `child_process`'s async routes and inherited `spawnSync` start it"
+title: "`process.execPath` names no file, and the terminal, a `#!` line and a sh file's `exec` do not find it"
 created: 2026-12-23
-why: "Node's `execPath` is a file a program can stat, resolve or link to; rifty's `/usr/local/bin/rifty` is a name `child_process` knows: the file system has nothing there, and the shell and `execSync` do not find it"
+why: "Node's `execPath` is a file a program can stat, resolve or link to; rifty's `/usr/local/bin/rifty` is a name only `child_process` knows: the file system has nothing there"
 sources: [docs/public/compat/process.md]
-code: [packages/runtime-js/src/builtins/machine-identity.ts, packages/shell/src/program-dirs.ts, packages/runtime-js/src/ipc/handlers.ts]
+code: [packages/runtime-js/src/builtins/machine-identity.ts, packages/shell/src/program-dirs.ts]
 ---
 
 ## Context
@@ -25,6 +25,7 @@ Same day, PR #1044 review; Node runs each:
 No program of the 2026-12-23 ecosystem run stopped on it. Trigger: a program that stats
 `execPath` before starting it (`which`), or the next machine-files unit.
 
-ShellJS 0.10.0 (`import s from 'shelljs'`, `s.config.silent = true`):
-`s.which('node') ? 1 : 0` yields 1 on Linux Node 24.16.0 and 0 in Workbench (Chromium COI,
-`d6eca04747`). In a separate terminal check there, `command -v node` succeeds and `which node` prints `node`.
+By the name `node`, cause not traced: ShellJS 0.10.0 (`import s from 'shelljs'`,
+`s.config.silent = true`): `s.which('node') ? 1 : 0` yields 1 on Linux Node 24.16.0 and 0 in
+Workbench (Chromium COI, `d6eca04747`). In a separate terminal check there, `command -v node`
+succeeds and `which node` prints `node`.
