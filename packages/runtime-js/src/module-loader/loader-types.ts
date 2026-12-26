@@ -1,6 +1,6 @@
 import type { EsmTransformStore } from './esm-transform-store.ts';
 import type { NamespaceBox } from './namespace-box.ts';
-import type { NodeEvalCompiler, NodeEvalName } from './node-eval-error.ts';
+import type { NodeEvalName } from './node-eval-error.ts';
 import type { ModuleRegistry } from './registry.ts';
 import type { ModuleAnalysisLookup } from './resolved-module-read.ts';
 import type { PathAliases, Resolver } from './resolver.ts';
@@ -57,19 +57,13 @@ export interface NodeEvalScriptRunner {
   readonly registry: ModuleRegistry;
   /** Its cache is the program's: `--require` preloads go through it. */
   readonly loader: ModuleLoader;
-  run(source: string, compiler?: NodeEvalCompiler): unknown;
+  run(source: string): unknown;
   /** The source as Node's `--input-type=module` (or ES module syntax) entry, `<cwd>/[eval1]`. */
   importModule(source: string): Promise<unknown>;
 }
 
 export interface ModuleLoaderCore {
   readonly loader: ModuleLoader;
-  runNodeEvalScript(
-    source: string,
-    explicitCommonJs: boolean,
-    compiler?: NodeEvalCompiler,
-    name?: NodeEvalName,
-    imports?: boolean,
-  ): unknown;
+  runNodeEvalScript(source: string, name?: NodeEvalName, imports?: boolean): unknown;
   importNodeEvalModule(source: string): Promise<NamespaceBox>;
 }

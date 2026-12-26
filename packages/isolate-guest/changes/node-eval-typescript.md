@@ -1,0 +1,1 @@
+- `guest.js` no longer carries the TypeScript compiler: 3.9 MB (was 9.3).

@@ -41,8 +41,8 @@ import { fileURLToPath } from 'node:url';
 
 /** What README §API (zlib: §Cost) states; change both together. */
 const STATED = {
-  runCode: 12,
-  exec: 14,
+  runCode: 8,
+  exec: 9,
   qAscii: 4.0,
   qWide: 6.0,
   s: 500,

@@ -37,24 +37,27 @@ import {
   type NodeEvalScriptRunner,
   createModuleLoader,
   createNodeEvalScriptRunner,
-  prepareNodeEvalCompiler,
   projectNodeEvalError,
 } from '../module-loader/loader.ts';
 import { mainAt, mainByUrl } from '../module-loader/main-routing.ts';
-import { isBrokenEsModule, parsesAsJavaScriptScript } from '../module-loader/node-eval-error.ts';
+import { parsesAsJavaScriptScript } from '../module-loader/node-eval-error.ts';
 import {
   installNodeEvalBuiltinGlobals,
   nodeEvalSource,
 } from '../module-loader/node-eval-globals.ts';
+import {
+  type NodeEvalProgram,
+  nodeEvalModule,
+  nodeEvalProgram,
+} from '../module-loader/node-eval-typescript.ts';
 import type { ModuleAnalysisLookup } from '../module-loader/resolved-module-read.ts';
-import { detectJavaScriptKind } from '../module-loader/resolver-profile.ts';
 import type { TwinSubstitution } from '../module-loader/twin-substitution.ts';
 import { type InspectOptions, followPromise, formatNodeEvalPrintValue } from '../repl/inspect.ts';
 import { autoInspectOptions } from './console.ts';
 import { forgetEntryEvaluation } from './entry-unsettled-await.ts';
 import { setFatalEvalRejection, setFatalEvalSource } from './fatal-report.ts';
 import { refreshRuntimeJsProcessBuiltin } from './groups/base.ts';
-import { WORKER_EVAL, evalModuleGap, isModuleSource } from './node-entry-eval-name.ts';
+import { WORKER_EVAL, evalModuleGap } from './node-entry-eval-name.ts';
 import {
   importNodeMain,
   importPreloads,
@@ -343,21 +346,18 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     // work and must not trust guest-mutated globals.
     const terminalProcess = captureNodeEvalTerminalProcess();
     const name = opts.fromStdin ? '[stdin]' : '[eval]';
-    const module = options.inputType === 'module';
-    const commonJs = opts.explicitCommonJs === true || options.inputType === 'commonjs';
-    if (module && !opts.esModule) throw nodeOptionGap('--input-type=module');
+    const inputType = opts.explicitCommonJs ? 'commonjs' : options.inputType;
+    const module = inputType === 'module';
+    const esm = module || (inputType === 'module-typescript' && options.stripTypes);
+    if (esm && !opts.esModule) throw nodeOptionGap(`--input-type=${inputType}`);
     // Read before the preloads run: nothing they queue comes before the text.
     const help = options.help && {
       given: options.help,
       ...(await import('../node-cli-info/text.ts')),
     };
-    // TODO(backlog: runtime-js/node-cli-typescript-eval-context)
-    if (help === undefined && options.inputType?.endsWith('-typescript'))
-      throw new NotImplementedError('runtime-js.node-eval-typescript-context');
     const runner = createNodeEvalScriptRunner({
       vfs: opts.vfs,
       cwd: opts.cwd,
-      explicitCommonJs: commonJs,
       name,
       imports: opts.esModule === true,
       ...(opts.twinSubstitution === undefined ? {} : { twinSubstitution: opts.twinSubstitution }),
@@ -385,44 +385,39 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
       );
     }
     const given = opts.fromStdin ? await readStdinProgram() : opts.source;
-    const source = opts.fromStdin || module ? given : nodeEvalSource(given, opts.print);
-    // Node's detection for eval source has no CommonJS wrapper: a script that redeclares
-    // `module` or `require` stays one.
-    const detect =
-      opts.esModule === true &&
-      !commonJs &&
-      options.inputType === undefined &&
-      !parsesAsJavaScriptScript(source);
-    if (module || (detect && detectJavaScriptKind(undefined, source, true) === 'esm')) {
-      return runNodeEvalModule(opts, runner, source);
+    const text = opts.fromStdin || esm ? given : nodeEvalSource(given, opts.print);
+    let program: NodeEvalProgram;
+    try {
+      program = nodeEvalProgram(text, { ...options, inputType }, opts.esModule === true);
+    } catch (error) {
+      return entryFailed(error, 'uncaughtException');
     }
-    // Undefined: the text is JavaScript.
-    const preparation = prepareNodeEvalCompiler(source);
-    const compiler = preparation === undefined ? undefined : await preparation;
-    if (
-      detect &&
-      isBrokenEsModule(source) &&
-      !compiler?.requiresTypeScriptEvalContext(source, parsesAsJavaScriptScript)
-    ) {
-      return runNodeEvalModule(opts, runner, source);
-    }
+    if (program.module) return runNodeEvalModule(opts, runner, program);
+    const { source, refusal } = program;
     // No promise here: `return` of one would ask the program's `Promise.prototype.then`.
     const run = (): undefined => {
       startCpuTime();
       setFatalEvalSource(source);
       setFatalEvalRejection((reason) =>
-        projectNodeEvalError(reason, source, 'unhandled', compiler, name),
+        projectNodeEvalError(reason, source, 'unhandled', name, refusal),
       );
       let completion: unknown;
       let printCompletion = opts.print;
       try {
-        completion = runner.run(source, compiler);
+        completion = runner.run(source);
       } catch (error) {
         // ADR-0445: a listener-handled eval throw continues with no `-p` result.
+        // What does not compile has its place in the text by then.
+        const project = () => projectNodeEvalError(error, source, 'sync', name, refusal);
+        const compiled = parsesAsJavaScriptScript(source);
+        try {
+          if (!compiled) project();
+        } catch {
+          // The program's `prepareStackTrace` threw: its listener gets the error as it is.
+        }
         const outcome = dispatchUncaughtException(error, origin);
         if (outcome.kind === 'exited') throw outcome.signal;
-        if (outcome.kind !== 'handled')
-          throw projectNodeEvalError(error, source, 'sync', compiler, name);
+        if (outcome.kind !== 'handled') throw compiled ? project() : error;
         printCompletion = false;
       }
       const print = printCompletion ? terminalProcess.printer() : undefined;
@@ -441,8 +436,8 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
             reason,
             source,
             origin === 'uncaught-error' ? 'uncaught' : 'unhandled',
-            compiler,
             name,
+            refusal,
           ),
         terminateUnhandled: (reason) => {
           terminalProcess.writeStderr(
@@ -461,8 +456,8 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
         },
       });
     };
-    if (compiler === undefined || commonJs) return afterPreloads(runner.loader, run);
-    // Node compiles the text before the preloads run, unless it is told that it is CommonJS.
+    if (!program.broken) return afterPreloads(runner.loader, run);
+    // Node compiles a text of no stated type before the preloads run.
     origin = 'uncaughtException';
     return run();
   }
@@ -476,7 +471,6 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
           ...loaderOptions,
           vfs: opts.vfs,
           name: WORKER_EVAL,
-          explicitCommonJs: options.inputType === 'commonjs',
           imports: true,
         })
       : undefined;
@@ -515,17 +509,10 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   try {
     if (opts.kind === 'worker-eval') {
       const { source } = opts;
-      const { inputType } = options;
-      // TODO(backlog: runtime-js/node-cli-typescript-eval-context)
-      if (inputType?.endsWith('-typescript'))
-        throw new NotImplementedError('runtime-js.node-eval-typescript-context');
-      if (inputType === 'module' || (inputType === undefined && isModuleSource(source)))
-        throw evalModuleGap();
-      // No turn between the preloads and the program unless its compiler is still to load.
-      const preparation = prepareNodeEvalCompiler(source);
-      const compiler = preparation === undefined ? undefined : await preparation;
+      const program = nodeEvalProgram(source, options, true);
+      if (program.module) throw evalModuleGap();
       startCpuTime();
-      (evalRunner as NodeEvalScriptRunner).run(source, compiler);
+      (evalRunner as NodeEvalScriptRunner).run(program.source);
       return;
     }
     if (checked !== undefined) {
@@ -557,17 +544,26 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
 async function runNodeEvalModule(
   opts: RunNodeEvalEntryOptions,
   runner: NodeEvalScriptRunner,
-  source: string,
+  program: NodeEvalProgram,
 ): Promise<void> {
   if (opts.print) {
     return entryFailed(cannotPrintEsm(), 'uncaughtException');
   }
   await afterPreloads(runner.loader, () => {
-    startCpuTime();
-    const evaluation = runner.importModule(source).then(
-      () => {},
-      (error: unknown) => entryFailed(error, 'unhandledRejection'),
-    );
+    const evaluate = async () => {
+      let refusal: string | undefined;
+      try {
+        const text = nodeEvalModule(program);
+        refusal = text.refusal;
+        startCpuTime();
+        await runner.importModule(text.source);
+      } catch (error) {
+        if (refusal !== undefined && error instanceof Error)
+          error.stack = `${refusal}\n\n${error.stack}`;
+        entryFailed(error, 'unhandledRejection');
+      }
+    };
+    const evaluation = evaluate();
     return isSharedRealm()
       ? evaluation
       : drainProgramEntry(evaluation, { capMs: Number.POSITIVE_INFINITY, followed: true });

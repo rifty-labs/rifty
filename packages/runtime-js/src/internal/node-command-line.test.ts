@@ -144,20 +144,16 @@ it('runs without what no program loses silently, and says which option asked for
   expect(undelivered(['--report-on-signal'])).toEqual([
     '--report-on-signal: the signal writes no report and keeps its default effect',
   ]);
-  expect(undelivered(['--no-experimental-strip-types'])).toEqual([
-    '--no-strip-types: types are still stripped',
-  ]);
-  expect(undelivered(['--experimental-strip-types'])).toEqual([]);
+  expect(undelivered(['--no-experimental-strip-types'])).toEqual([]);
   // NODE_OPTIONS may give the flag this belongs to; a launcher does not read it.
   expect(undelivered(['--cpu-prof-dir=x'])).toEqual([]);
   expect(undelivered(['--experimental-eventsource', '--experimental-transform-types'])).toEqual([
     '--experimental-eventsource: EventSource is there only where the browser has it',
-    '--experimental-transform-types: enum, namespace and parameter properties are not transformed yet',
   ]);
   expect(undelivered(['--no-extra-info-on-fatal-exception'])).toHaveLength(1);
   expect(undelivered(['--enable-source-maps', '--no-inspect', '--report-dir=x'])).toEqual([]);
   // Every listed name is an option of the table.
   const missing = [...NODE_OPTIONS.values()].filter((option) => option.missing !== undefined);
-  expect(missing).toHaveLength(76);
+  expect(missing).toHaveLength(74);
   for (const option of missing) expect(option.support).toBe('gap');
 });

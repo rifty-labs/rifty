@@ -1,3 +1,4 @@
+import { awaitDrain } from '@riftydev/runtime-js';
 import { runNodeEntry } from '@riftydev/runtime-js/builtins/node-entry';
 import { createModuleLoader, preloadTsconfigPaths } from '@riftydev/runtime-js/loader';
 import { runtimeWorkerBackend } from '@riftydev/runtime-js/worker';
@@ -49,6 +50,7 @@ self.addEventListener('message', async (event: MessageEvent) => {
         print: false,
         explicitCommonJs,
       });
+      await awaitDrain();
       result = { ok: true, value: Reflect.get(globalThis, '__compilerProbe') };
     }
   } catch (error) {

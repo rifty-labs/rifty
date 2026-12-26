@@ -721,6 +721,7 @@ superseded.
 | 0142 rewrite implementation and its eval / host-global leaks; 0383 D2 degraded-row text | 0654 | V8 with scope over the context object; engine selection unchanged |
 | 0142 D1 default engine; 0383 D1 one-tier exception; 0654 name `rewrite` and point 6 (stderr line) | 0674 | `host` is the default in every tier, silent; quickjs selected |
 | 0142 D1 no-COI toolchain default | 0383 | Tier defaults to rewrite with explicit quickjs opt-in; generic default and engine limits unchanged |
+| 0380 D2–4 eval source told apart by the TypeScript compiler | 0680 | the stripper decides; the compiler serves `tsconfig.json` discovery |
 | 0380 D1 discovery removal | 0382 | Missed example consumer retained; explicit compiler preload prepares synchronous discovery |
 | 0170 synchronous discovery prerequisite | 0382 | preloadTsconfigPaths before opt-in construction; explicit maps/default paths remain immediate |
 | 0017 A-025 deferral clause | 0147 | cross-realm WebSocket reachability shipped; M12 still owns streaming/backpressure |
