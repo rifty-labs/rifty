@@ -18,8 +18,15 @@ export interface StdinFdSource {
 
 export const OUTPUT_FD = Symbol.for('rifty.runtime-js.output-fd.v1');
 export const PROCESS_FDS = Symbol.for('rifty.runtime-js.process-fds.v1');
+/**
+ * fds 1 and 2 of a process: the absolute path each is open on (a redirect's file, `/dev/null`),
+ * null for a terminal or a pipe.
+ */
+export type OutputPaths = readonly [stdout: string | null, stderr: string | null];
+export const NULL_DEVICE = '/dev/null';
 export interface OutputFdSource {
-  isFile?: boolean;
+  /** Its {@link OutputPaths} entry; absent: this realm was not told what the fd is. */
+  path?: string | null;
   readonly closed: boolean;
   write(bytes: Uint8Array): void;
   close(): void;
@@ -47,10 +54,20 @@ export interface ProcessFdSources {
   /** Bound by the active builtin bundle; invoked only on the first stdout access. */
   createFileStdout?: () => NodeStdioWriter;
   readonly stdin?: StdinFdSource;
-  readonly stdinIsTTY: boolean;
   readonly stdout?: OutputFdSource;
   readonly stderr?: OutputFdSource;
 }
+
+/** A process's bootstrap told it what its outputs are. */
+export function nameOutputs(process: object, paths: OutputPaths = [null, null]): void {
+  const fds = (process as { [PROCESS_FDS]?: ProcessFdSources })[PROCESS_FDS];
+  if (fds?.stdout) fds.stdout.path = paths[0];
+  if (fds?.stderr) fds.stderr.path = paths[1];
+}
+
+/** Node writes such a stdout through `fs.writeSync`. `/dev/null` too: here it stays a plain sink. */
+export const isFilePath = (path: string | null | undefined): boolean =>
+  typeof path === 'string' && path !== NULL_DEVICE;
 
 interface Stdio {
   stdin?: unknown;
@@ -68,7 +85,7 @@ export function captureProcessStdio(
   output?: KernelProcessOutput,
 ): () => void {
   const before = Object.getOwnPropertyDescriptor(process, PROCESS_FDS);
-  const input = streams.stdin as { [STDIN_FD]?: StdinFdSource; isTTY?: boolean } | undefined;
+  const input = streams.stdin as { [STDIN_FD]?: StdinFdSource } | undefined;
   const host =
     streams !== process && streams.stdin === 'host'
       ? (before?.value as ProcessFdSources)
@@ -77,7 +94,6 @@ export function captureProcessStdio(
   const stderr = streams.stderr as { [OUTPUT_FD]?: OutputFdSource };
   const sources: ProcessFdSources = {
     stdin: host ? host.stdin : input?.[STDIN_FD],
-    stdinIsTTY: host ? host.stdinIsTTY : input?.isTTY === true,
     stdout: output ? outputFd(output.stdout) : stdout[OUTPUT_FD],
     stderr: output ? outputFd(output.stderr) : stderr[OUTPUT_FD],
   };

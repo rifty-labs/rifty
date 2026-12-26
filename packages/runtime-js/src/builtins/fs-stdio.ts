@@ -3,16 +3,19 @@ import { assertGuestAlive } from '@riftydev/kernel/internal';
 import { fsError } from './fs-errors.ts';
 import { checkedSliceBounds, readPositionOf } from './fs-read-arguments.ts';
 import { Stats } from './fs-stats.ts';
+import { syncMirror } from './fs-sync-mirror.ts';
 import { runNodeCallback } from './node-callback.ts';
 import { publicNodeProcess } from './process-public.ts';
 import { bytesOf } from './view-bytes.ts';
 
 import {
+  NULL_DEVICE,
   PROCESS_FDS,
   type ProcessFdSources,
   type StdinFdSource,
   terminalInputWriter,
 } from './stdio-fd-source.ts';
+import { TTY_FDS } from './tty-classes.ts';
 
 function descriptors(): ProcessFdSources {
   assertGuestAlive();
@@ -82,9 +85,32 @@ export function writeStdio(fd: number, bytes: Uint8Array, position: number | nul
   source.write(bytes);
   return bytes.length;
 }
+const isTty = (fd: number): boolean =>
+  (publicNodeProcess() as { [TTY_FDS]?: readonly boolean[] })[TTY_FDS]?.[fd] === true;
 export function statStdin(): Stats {
   assertInput('fstat');
-  const tty = descriptors().stdinIsTTY;
+  return streamStats(isTty(0) ? 0o20600 : 0o10600, 1);
+}
+/** `fs.fstat` of fd 1 or 2. */
+export function statOutput(fd: 1 | 2): Stats {
+  const source = fd === 1 ? descriptors().stdout : descriptors().stderr;
+  if (!source || source.closed) throw fsError('EBADF', undefined, 'fstat');
+  if (isTty(fd)) return streamStats(0o20600, 1);
+  const { path } = source;
+  if (path === undefined)
+    throw new NotImplementedError('fs.fstat', `this realm was not told what fd ${fd} is`);
+  if (path === null) return streamStats(0o10600, fd + 1);
+  if (path === NULL_DEVICE)
+    return Object.assign(streamStats(0o20666, 5), { uid: 0, gid: 0, rdev: 0x103 });
+  const file = syncMirror().statSyncOrNull(path);
+  if (!file)
+    throw new NotImplementedError(
+      'fs.fstat',
+      `the file fd ${fd} is open on lost its name: ${path}`,
+    );
+  return new Stats(file);
+}
+function streamStats(mode: number, ino: number): Stats {
   return new Stats({
     isFile: false,
     isDirectory: false,
@@ -92,7 +118,7 @@ export function statStdin(): Stats {
     mtime: 0,
     atime: 0,
     nlink: 1,
-    mode: (tty ? 0o20000 : 0o10000) | 0o600,
-    metadata: { ino: 1, birthtime: 0, ctime: 0 },
+    mode,
+    metadata: { ino, birthtime: 0, ctime: 0 },
   });
 }

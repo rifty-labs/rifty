@@ -7,7 +7,7 @@ import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
 import { VfsError, guardVfsMutations } from '@riftydev/vfs/internal';
 import { enc, readPath, resolve, strerror } from './commands/_shared.ts';
 import type { Program, Redirect, Word } from './script-tree.ts';
-import type { CommandContext, StdinReader, Writer } from './types.ts';
+import type { CommandContext, OutputPaths, StdinReader, Writer } from './types.ts';
 
 export interface Fd {
   readonly reader?: StdinReader;
@@ -18,6 +18,8 @@ export interface Fd {
   readonly own?: number;
   /** A file open for writing: what was written must land before the next command starts. */
   readonly sink?: FileSink;
+  /** What a writer writes to: a file's absolute path, `/dev/null`. */
+  readonly path?: string;
   /** A pipe's writing side: the background jobs that hold it. */
   readonly held?: Promise<void>[];
 }
@@ -90,7 +92,13 @@ export const textFd = (text: string): Fd => ({ reader: lazyReader(() => enc.enco
 export const NULL_FD: Fd = {
   reader: lazyReader(() => new Uint8Array(0), true),
   writer: { write() {} },
+  path: '/dev/null',
 };
+/** Of its outputs, when one has a path. */
+export function outputPathsOf(fds: Fds): OutputPaths | undefined {
+  const [out, err] = [1, 2].map((fd) => (fds.get(fd) ?? NULL_FD).path ?? null);
+  return out || err ? [out ?? null, err ?? null] : undefined;
+}
 export const writerOf = (fds: Fds, fd: number): Writer => fds.get(fd)?.writer ?? NULL_FD.writer!;
 
 /** A pipe: its bytes are read once the writing side ended. */
@@ -225,7 +233,7 @@ export async function openOutput(
       if (!existing()) at.fs.writeFileSync(path, whole);
     });
   const sink = new FileSink(at, path, target, append ? null : 0);
-  return { writer: sink, sink };
+  return { writer: sink, sink, path };
 }
 
 /** `< target`: read at the command's first read, so `cat < f > f` reads what `>` left. */
@@ -353,15 +361,19 @@ export function openDiagnostic(
 /** The run's own descriptors: its input and the display. */
 export function rootFds(
   display: Display,
-  run: Pick<CommandContext, 'stdin' | 'terminalInput' | 'isTTY' | 'stderrIsTTY'>,
+  run: Pick<CommandContext, 'stdin' | 'terminalInput' | 'isTTY' | 'stderrIsTTY' | 'outputPaths'>,
 ): Fds {
   const onTerminal = run.isTTY === true;
   const reads = run.terminalInput !== undefined;
+  const [out, error] = run.outputPaths ?? [];
   const err = run.stderrIsTTY ?? (onTerminal || reads);
   return new Map([
     ...(run.stdin ? [[0, { own: 0, reader: run.stdin, tty: reads }] as const] : []),
-    [1, { own: 1, writer: display.writer('stdout'), tty: onTerminal }] as const,
-    [2, { own: 2, writer: display.writer('stderr'), tty: err }],
+    [
+      1,
+      { own: 1, writer: display.writer('stdout'), tty: onTerminal, path: out ?? undefined },
+    ] as const,
+    [2, { own: 2, writer: display.writer('stderr'), tty: err, path: error ?? undefined }],
   ]);
 }
 /** The descriptors `exec` changed in one input, for the next: a file, one of the run's own by its number, closed. */

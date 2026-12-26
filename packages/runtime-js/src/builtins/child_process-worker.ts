@@ -23,6 +23,7 @@ import {
 } from './process-stdin-inherit.ts';
 import { refusesRawMode } from './process-stdin-reader.ts';
 import {
+  NULL_DEVICE,
   OUTPUT_FD,
   type OutputFdSource,
   PROCESS_FDS,
@@ -40,7 +41,8 @@ export interface ReadableSource {
 }
 
 export interface WritableTarget {
-  readonly isFile?: boolean;
+  /** The file it is, in this process's namespace. */
+  readonly path?: string | null;
   write(chunk: unknown): unknown;
   end?(): unknown;
   /** Keeps it open for a child, whoever else closes it; returns the release. */
@@ -204,7 +206,7 @@ export function snapshotChildEnvironment(
 function sharedOutput(source: OutputFdSource): WritableTarget {
   const target: WritableTarget & { readonly [OUTPUT_FD]: OutputFdSource } = {
     [OUTPUT_FD]: source,
-    isFile: source.isFile,
+    path: source.path,
     write(chunk) {
       if (typeof chunk !== 'string' && !(chunk instanceof Uint8Array))
         throw new TypeError('stdio chunk must be bytes or string');
@@ -240,7 +242,7 @@ type TtyProcess = ActiveProcess & {
 /**
  * The terminal a Worker child takes from `plan` (ADR-0619): an fd is the terminal when
  * it is this process's own terminal fd, as Node's inherited fd; `undefined` when none is
- * and stdout is no file.
+ * and no output is a file or `/dev/null`.
  */
 export function childTerminalOf(plan: WorkerStdioPlan): ChildTerminal | undefined {
   if (spawnParentPid !== null) return spawnParentTerminal;
@@ -259,8 +261,11 @@ export function childTerminalOf(plan: WorkerStdioPlan): ChildTerminal | undefine
   const stdinIsTTY = fds[0] === true && input !== undefined && input === sources?.stdin;
   const stdoutIsTTY = onTty(plan.stdout);
   const stderrIsTTY = onTty(plan.stderr);
-  const stdoutIsFile = plan.stdout?.isFile === true;
-  if (!stdinIsTTY && !stdoutIsTTY && !stderrIsTTY && !stdoutIsFile) return undefined;
+  // Neither exposed nor given: 'ignore'.
+  const pathOf = (fd: 1 | 2, target: WritableTarget | undefined): string | null =>
+    target ? (target.path ?? null) : plan.expose[fd] ? null : NULL_DEVICE;
+  const outputPaths = [pathOf(1, plan.stdout), pathOf(2, plan.stderr)] as const;
+  if (!stdinIsTTY && !stdoutIsTTY && !stderrIsTTY && !outputPaths.some(Boolean)) return undefined;
   // The process's own size, as the tty's winsize: no stream is read on a spawn.
   const screen = process?.[TTY_SCREEN];
   // Any TTY fd: Node's child resets the tty through it at exit.
@@ -272,7 +277,7 @@ export function childTerminalOf(plan: WorkerStdioPlan): ChildTerminal | undefine
     bootstrap: {
       stdinIsTTY,
       stdoutIsTTY,
-      ...(stdoutIsFile ? { stdoutIsFile } : {}),
+      ...(outputPaths.some(Boolean) ? { outputPaths } : {}),
       stderrIsTTY,
       cols: screen?.cols ?? 80,
       rows: screen?.rows ?? 24,
@@ -352,6 +357,7 @@ function output(
 /** A `fs.WriteStream` as a child's: its open file, at its offset, also when this program is dead. */
 function sharedFile(file: FdRecord): WritableTarget {
   return {
+    path: file.file.pathSync(),
     write: (chunk) => writeBytesAt(file, chunk as Uint8Array, null, onHeldFile),
     hold() {
       file.holders++;

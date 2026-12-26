@@ -79,7 +79,12 @@ import {
 } from './process-stdio-writer.ts';
 import { wrappedUmask } from './process-umask.ts';
 import { type EmitWarning, installProcessWarnings } from './process-warnings.ts';
-import { captureProcessStdio } from './stdio-fd-source.ts';
+import {
+  type OutputPaths,
+  captureProcessStdio,
+  isFilePath,
+  nameOutputs,
+} from './stdio-fd-source.ts';
 import { setTtyScreen } from './tty-classes.ts';
 import { serializeWorkerFatal } from './worker-error-serdes.ts';
 
@@ -167,7 +172,7 @@ function uptime(): number {
 export type { NodeStdin } from './process-stdin-reader.ts';
 
 interface ProcessTerminalBootstrap {
-  readonly stdoutIsFile?: boolean;
+  readonly outputPaths?: OutputPaths;
   readonly stdinIsTTY: boolean;
   readonly stdoutIsTTY: boolean;
   readonly stderrIsTTY: boolean;
@@ -407,7 +412,6 @@ export class NodeProcess extends EventEmitter {
       this.#hostWorker = spec.hostWorker;
       this.#catchSignals = spec.catchSignals;
       const terminal = processTerminalBootstrap(launch);
-      this.#stdoutIsFile = terminal.stdoutIsFile === true;
       const size = { cols: terminal.cols, rows: terminal.rows };
       this.stdout = makeStdioWriter(spec.stdio.stdout, 1, terminal.stdoutIsTTY, size, nextTick);
       this.stderr = makeStdioWriter(spec.stdio.stderr, 2, terminal.stderrIsTTY, size, nextTick);
@@ -446,7 +450,10 @@ export class NodeProcess extends EventEmitter {
     }
     if (!this.#workerThread) this.#signals.watchListeners();
     captureProcessStdio(this, this, spec?.stdio.processOutput);
-    if (this.#stdoutIsFile) installLazyFileStdout(this);
+    // Neither a thread nor a host realm is told what its fds are.
+    const launch = spec && readNodeEntryBootstrapIfPresent()?.launch;
+    if (launch !== undefined && launch.kind !== 'worker-thread')
+      this.#nameOutputs(launch.terminal?.outputPaths);
     installProcessWarnings(this);
   }
 
@@ -683,13 +690,19 @@ export class NodeProcess extends EventEmitter {
     if (changed) this.emit('SIGWINCH');
   }
 
+  #nameOutputs(paths: OutputPaths | undefined): void {
+    nameOutputs(this, paths);
+    const isFile = isFilePath(paths?.[0]);
+    if (isFile && !this.#stdoutIsFile) installLazyFileStdout(this);
+    this.#stdoutIsFile = isFile;
+  }
+
   #applyTerminalBootstrap(terminal: unknown): void {
     const snapshot = snapshotNodeEntryTerminalBootstrap(terminal, 'process terminal bootstrap');
     const size = this.#latestTtyControlSize ?? { cols: snapshot.cols, rows: snapshot.rows };
     shapeStdinTty(this.stdin, snapshot.stdinIsTTY);
     markTty(this, { ...snapshot, ...size });
-    if (snapshot.stdoutIsFile && !this.#stdoutIsFile) installLazyFileStdout(this);
-    this.#stdoutIsFile = snapshot.stdoutIsFile === true;
+    this.#nameOutputs(snapshot.outputPaths);
     if (!this.#stdoutIsFile) applyTtyShape(this.stdout, snapshot.stdoutIsTTY, size);
     applyTtyShape(this.stderr, snapshot.stderrIsTTY, size);
   }

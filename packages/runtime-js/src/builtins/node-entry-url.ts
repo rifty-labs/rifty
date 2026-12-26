@@ -20,6 +20,7 @@ import {
 export {
   NODE_ENTRY_BOOTSTRAP_PROTOCOL,
   buildNodeEntryWorkerEntry,
+  outputPathsValue,
   readNodeEntryBootstrap,
   snapshotNodeEntryRuntimeBindings,
   type NodeEntryBootstrapPayload,

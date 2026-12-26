@@ -161,7 +161,7 @@ export function buildNodeChildSpawnSpec(
   previewScope?: string,
   guestRoots?: GuestRoots,
   runtimeBindings: readonly NodeEntryRuntimeBinding[] = [],
-  stdoutIsFile?: boolean,
+  outputPaths?: CommandContext['outputPaths'],
   stdinIsTTY = false,
   stderrIsTTY?: boolean,
 ): SpawnWorkerSpec {
@@ -176,7 +176,7 @@ export function buildNodeChildSpawnSpec(
       stderrIsTTY,
       cols,
       rows,
-      stdoutIsFile,
+      outputPaths,
     }),
     runtimeBindings: projectedBindings,
   } as const;
@@ -290,7 +290,7 @@ export function createOwnerChildNodeExecutor(
           hooks.previewScope,
           hooks.guestRoots,
           reservation.snapshot.runtimeBindings,
-          ctx.stdoutIsFile,
+          ctx.outputPaths,
           ctx.terminalInput !== undefined,
           ctx.stderrIsTTY,
         ),

@@ -5,13 +5,14 @@ import {
 } from '@riftydev/kernel';
 import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
 import type { PortLink } from '../internal/message-port-sync.ts';
+import type { OutputPaths } from './stdio-fd-source.ts';
 
 export const NODE_ENTRY_BOOTSTRAP_PROTOCOL = 'rifty.node-entry/v6' as const;
 
 export interface NodeEntryTerminalBootstrap {
   readonly stdinIsTTY: boolean;
   readonly stdoutIsTTY: boolean;
-  readonly stdoutIsFile?: boolean;
+  readonly outputPaths?: OutputPaths;
   readonly stderrIsTTY: boolean;
   readonly cols: number;
   readonly rows: number;
@@ -306,10 +307,20 @@ function previewScopeValue(value: unknown): string | undefined {
   return value;
 }
 
+export function outputPathsValue(value: unknown, owner: string): OutputPaths {
+  const paths = Array.isArray(value) ? [...value] : [];
+  if (
+    paths.length !== 2 ||
+    !paths.every((p) => p === null || (typeof p === 'string' && isAbsolute(p)))
+  )
+    throw new TypeError(`${owner} outputPaths must be two absolute paths or nulls`);
+  return Object.freeze([paths[0], paths[1]] as const);
+}
+
 const TERMINAL_FIELDS = [
   'stdinIsTTY',
   'stdoutIsTTY',
-  'stdoutIsFile',
+  'outputPaths',
   'stderrIsTTY',
   'cols',
   'rows',
@@ -326,7 +337,7 @@ export function snapshotNodeEntryTerminalBootstrap(
   assertAllowedOwnFields(record, TERMINAL_FIELDS, owner);
   const stdinIsTTY = requiredOwnField(record, 'stdinIsTTY', owner);
   const stdoutIsTTY = requiredOwnField(record, 'stdoutIsTTY', owner);
-  const stdoutIsFile = optionalOwnField(record, 'stdoutIsFile');
+  const outputPaths = optionalOwnField(record, 'outputPaths');
   const stderrIsTTY = requiredOwnField(record, 'stderrIsTTY', owner);
   const cols = requiredOwnField(record, 'cols', owner);
   const rows = requiredOwnField(record, 'rows', owner);
@@ -335,9 +346,7 @@ export function snapshotNodeEntryTerminalBootstrap(
   return Object.freeze({
     stdinIsTTY: booleanValue(stdinIsTTY, 'stdinIsTTY', owner),
     stdoutIsTTY: booleanValue(stdoutIsTTY, 'stdoutIsTTY', owner),
-    ...(stdoutIsFile === undefined
-      ? {}
-      : { stdoutIsFile: booleanValue(stdoutIsFile, 'stdoutIsFile', owner) }),
+    ...(outputPaths === undefined ? {} : { outputPaths: outputPathsValue(outputPaths, owner) }),
     stderrIsTTY: booleanValue(stderrIsTTY, 'stderrIsTTY', owner),
     cols: positiveInteger(cols, `${owner} cols`),
     rows: positiveInteger(rows, `${owner} rows`),

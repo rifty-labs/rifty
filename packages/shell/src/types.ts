@@ -68,6 +68,8 @@ export type { ProcessExit, ProcessExitSignal };
 /** Built-ins return a status; process-backed commands preserve the exact exit. */
 export type ShellCommandResult = number | ProcessExit;
 
+export type OutputPaths = readonly [stdout: string | null, stderr: string | null];
+
 export interface CommandContext {
   cwd: string;
   /** The name the command was started by (its argv[0]: `./shlink` for sh through a link). */
@@ -87,8 +89,11 @@ export interface CommandContext {
   readonly isTTY?: boolean;
   /** `true` when its stderr is the terminal (`2>f`, `2>&1 | …`: not). */
   readonly stderrIsTTY?: boolean;
-  /** stdout targets a shell file redirect rather than a pipe. */
-  readonly stdoutIsFile?: boolean;
+  /**
+   * What its stdout and stderr are open on when that is a file or `/dev/null`: the absolute
+   * path; null: the terminal, a pipe. Absent: neither is.
+   */
+  readonly outputPaths?: OutputPaths;
   /** Terminal width / height when {@link isTTY}; consumers fall back to 80×24. */
   readonly cols?: number;
   readonly rows?: number;
@@ -155,6 +160,8 @@ export interface RunOptions {
   readonly isTTY?: boolean;
   /** The same for stderr; default: the run has a terminal at all (stdout's or stdin's). */
   readonly stderrIsTTY?: boolean;
+  /** {@link CommandContext.outputPaths} of the run's own stdout and stderr. */
+  readonly outputPaths?: OutputPaths;
   readonly cols?: number;
   readonly rows?: number;
   /** Run-scoped live terminal dimensions for foreground process propagation. */

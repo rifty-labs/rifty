@@ -10,6 +10,7 @@ type ShScope = Pick<
   | 'foreground'
   | 'isTTY'
   | 'stderrIsTTY'
+  | 'outputPaths'
   | 'cols'
   | 'rows'
   | 'stdin'
@@ -31,6 +32,7 @@ export async function runForegroundSh(
     signal,
     isTTY: ctx.isTTY,
     stderrIsTTY: ctx.stderrIsTTY,
+    outputPaths: ctx.outputPaths,
     cols: ctx.cols,
     rows: ctx.rows,
     stdin: ctx.stdin,
