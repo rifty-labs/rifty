@@ -70,8 +70,15 @@ function normalizeRecords(
   return values
     .map(parseRecord)
     .filter((item): item is TerminalHistoryRecord => item != null)
+    .map((item) => ({ ...item, command: withoutKeys(item.command) }))
     .slice(0, limit);
 }
+
+/** A key in an npm flag or variable, and `user:pass@`: used once, never kept. */
+const withoutKeys = (command: string): string =>
+  command
+    .replace(/((?:--|npm_config_)(?:[^\s=]*:)?_\w+(?:=|\s+))("[^"]*"|'[^']*'|\S+)/gi, '$1***')
+    .replace(/:\/\/[^/\s@]*@/g, '://***@');
 
 function parseHistory(raw: string): TerminalHistoryRecord[] {
   const parsed = JSON.parse(raw) as unknown;

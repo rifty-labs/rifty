@@ -264,9 +264,11 @@ export function takeRegistryFlags(args: readonly string[]): {
   return { registry, rest };
 }
 
-/** A word of the command line as a message may have it: no value of a key, no `user:pass@`. */
-export const withoutKey = (word: string): string =>
-  word.replace(/^(--(?:.*:)?_[^=]*=).*/s, '$1***').replace(/:\/\/[^/]*@/, '://***@');
+/** Of the command line, what may be printed: no value of a key, no `user:pass@`. */
+export const withoutKey = (text: string): string =>
+  text
+    .replace(/((?:--|npm_config_)(?:[^\s=]*:)?_\w+(?:=|\s+))("[^"]*"|'[^']*'|\S+)/gi, '$1***')
+    .replace(/:\/\/[^/\s@]*@/g, '://***@');
 
 /** npm takes the value of `--cpu` after `=` or as the next word. */
 export function joinFlagValues(args: readonly string[]): string[] {

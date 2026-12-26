@@ -448,8 +448,8 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
           config !== undefined &&
           hasFirstMaterialization(config)
         ) {
-          const words = [request.command ?? 'install', ...request.argv.map(withoutKey)];
-          npmLog(context).output(`$ npm ${words.join(' ')}\n`);
+          const words = [request.command ?? 'install', ...request.argv];
+          npmLog(context).output(`$ npm ${withoutKey(words.join(' '))}\n`);
         }
         const firstMaterializationKey =
           config !== undefined && hasFirstMaterialization(config)

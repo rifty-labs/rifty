@@ -16,6 +16,7 @@ import {
   takeIgnoreScripts,
   takeNpmFlags,
   takeRegistryFlags,
+  withoutKey,
 } from './npm-config.ts';
 import { lifecycleEnv, npmCommandEnv, scriptFailureReport } from './npm-lifecycle.ts';
 import { atLogLevel, isNpmFailure, npmLog, takeLogLevel } from './npm-log.ts';
@@ -132,7 +133,7 @@ export function npmCommand(deps: NpmScriptCommandDeps, install: NpmInstallHandle
       return runPackageScript([sub, ...args.slice(1)], await asNpm(sub), deps);
     }
     ctx.stderr.write(
-      `npm: unknown subcommand '${sub}' — run \`npm help\` for a list of commands\n`,
+      `npm: unknown subcommand '${withoutKey(sub)}' — run \`npm help\` for a list of commands\n`,
     );
     return 1;
   };

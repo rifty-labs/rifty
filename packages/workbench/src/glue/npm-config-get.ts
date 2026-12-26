@@ -4,7 +4,13 @@
  */
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { Vfs } from '@riftydev/vfs';
-import { NPM_REGISTRY, type NpmContext, isBoolean, readNpmConfig } from './npm-config.ts';
+import {
+  NPM_REGISTRY,
+  type NpmContext,
+  isBoolean,
+  readNpmConfig,
+  withoutKey,
+} from './npm-config.ts';
 import { npmLog } from './npm-log.ts';
 import { NPM_FLAGS, NPM_TEXT_OPTIONS, NPM_VALUE_OPTIONS } from './npm-names.ts';
 
@@ -35,7 +41,7 @@ export async function npmConfigGet(
       word.startsWith('-') &&
       !/^--(?:no-workspaces|workspaces=false|include-workspace-root)$/.test(word),
   );
-  if (refused) throw new NotImplementedError('npm.config.get.flag', refused);
+  if (refused) throw new NotImplementedError('npm.config.get.flag', withoutKey(refused));
   if (keys.length === 0) throw new NotImplementedError('npm.config.list');
   const config = await readNpmConfig(vfs, ctx);
   const { connectedRegistry } = await import('./connected-registry.ts');

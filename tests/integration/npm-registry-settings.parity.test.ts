@@ -471,7 +471,24 @@ it('npm run keeps the registry flags from the script', async () => {
   expect((await beside.riftyOn('coi')(files, line)).output).toBe(npm.output);
 });
 
-it('a refused flag is named without the key in it', async () => {
-  const { output } = await beside.riftyOn('coi')({}, `npm install --_authToken=${TOKEN}`);
-  expect(output).toContain("flag '--_authToken=***' not supported");
-});
+it.each(['=', ' '])(
+  'a refused command is named without the key in it: --key%svalue',
+  async (by) => {
+    const rifty = beside.riftyOn('coi');
+    const key = `--//own.test/:_authToken${by}${TOKEN}`;
+    for (const line of [
+      `npm install --_authToken${by}${TOKEN}`,
+      `npm install ${key}x --nope`,
+      `npm ci --_password${by}${TOKEN}`,
+      `npm uninstall plain --_auth${by}${TOKEN}`,
+      `npm config get registry --_authToken${by}${TOKEN}`,
+      `npm --_authToken${by}${TOKEN} install`,
+      `npm ${key} nope`,
+      `npm run --_authToken${by}${TOKEN} x`,
+    ]) {
+      const { code, output } = await rifty({}, line);
+      expect([line, code]).toEqual([line, 1]);
+      expect(output).not.toContain(TOKEN);
+    }
+  },
+);
