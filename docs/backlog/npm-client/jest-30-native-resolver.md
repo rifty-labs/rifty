@@ -28,3 +28,6 @@ Measured 2026-12-25 in Chromium, no-COI toolchain, `host` engine,
 2026-12-26, the binding added to the project's `devDependencies` by hand: it loads and resolves, jest runs, jsdom and
 happy-dom test files pass. One in the node environment fails with `TypeError: Illegal invocation` at
 `@sinonjs/fake-timers` 15.5.0 `fake-timers-src.js:617`, which reads `scheduler`: `runtime-js/guest-browser-only-globals`.
+
+1.13.0 is the first version since 1.3.0 that does not list it (registry, 2026-12-27). `oxc-parser` and
+`@node-rs/*` did the same: `npm-client/napi-wasm-binding-not-listed`.
