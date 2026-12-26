@@ -1,0 +1,62 @@
+{
+  "os": ["netbsd"],
+  "cpu": ["x64"],
+  "bugs": {
+    "url": "https://github.com/evanw/esbuild/issues"
+  },
+  "dist": {
+    "shasum": "e01bdf7e60fa1a08e46d46d960b0d9bb8ac210af",
+    "tarball": "https://registry.npmjs.org/@esbuild/netbsd-x64/-/netbsd-x64-0.28.0.tgz",
+    "fileCount": 3,
+    "integrity": "sha512-nU1yhmYutL+fQ71Kxnhg8uEOdC0pwEW9entHykTgEbna2pw2dkbFSMeqjjyHZoCmt8SBkOSvV+yNmm94aUrrqw==",
+    "signatures": [
+      {
+        "sig": "MEUCIH/eqx3mi2rMsJYiiZBR7Umm9Xpb+cugCHqt5XCreXxgAiEAlGZtNEb+5H0rcGFVs8AKwnioQbnzc3abimiSjOAdq2A=",
+        "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+      }
+    ],
+    "attestations": {
+      "url": "https://registry.npmjs.org/-/npm/v1/attestations/@esbuild%2fnetbsd-x64@0.28.0",
+      "provenance": {
+        "predicateType": "https://slsa.dev/provenance/v1"
+      }
+    },
+    "unpackedSize": 11277169
+  },
+  "name": "@esbuild/netbsd-x64",
+  "engines": {
+    "node": ">=18"
+  },
+  "gitHead": "6a794dff68e6a43539f6da671e3080efdf11ca70",
+  "license": "MIT",
+  "_npmUser": {
+    "name": "GitHub Actions",
+    "email": "npm-oidc-no-reply@github.com",
+    "trustedPublisher": {
+      "id": "github",
+      "oidcConfigId": "oidc:10a7dc27-0836-4eb4-85f2-57fbe39f1a4c"
+    }
+  },
+  "homepage": "https://github.com/evanw/esbuild#readme",
+  "repository": {
+    "url": "git+https://github.com/evanw/esbuild.git",
+    "type": "git"
+  },
+  "_npmVersion": "11.5.1",
+  "description": "The NetBSD AMD64 binary for esbuild, a JavaScript bundler.",
+  "directories": {},
+  "maintainers": [
+    {
+      "name": "esbuild",
+      "email": "evan.exe+esbuild@gmail.com"
+    }
+  ],
+  "_nodeVersion": "24.14.1",
+  "_hasShrinkwrap": false,
+  "_npmOperationalInternal": {
+    "tmp": "tmp/netbsd-x64_0.28.0_1775162270977_0.3776003078919836",
+    "host": "s3://npm-registry-packages-npm-production"
+  },
+  "_id": "@esbuild/netbsd-x64@0.28.0",
+  "version": "0.28.0"
+}

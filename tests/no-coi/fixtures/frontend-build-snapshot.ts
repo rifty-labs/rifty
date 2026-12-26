@@ -12,10 +12,10 @@ type Manifest = { name: string; version: string; dist?: Record<string, unknown> 
 /**
  * The scenario's dependency snapshot: rifty's producer, profile frozen, over the vendored lock. The
  * registry is the vendored archives, SRI-checked: packuments from each archive's own manifest;
- * esbuild-wasm 0.28.0 (the no-COI recipe's) with its original registry answer. Anything else
- * answers 404, as an absent package: the `@napi-rs/lzma-linux-x64-gnu` packument (skipped by its
- * `cpu` either way) and darwin-only `fsevents`, which a real registry adds to the payload
- * (+23.5 KB gzip; `dist` unchanged).
+ * esbuild-wasm 0.28.0 (the no-COI recipe's) with its original registry answer. Packages rifty never
+ * downloads answer as the real registry does, metadata only: the twin's `@napi-rs/lzma-linux-x64-gnu`
+ * and the platform packages of the esbuild picked again (`rollup-companions/provenance.json`
+ * `metadata`). Anything else answers 404, as an absent package.
  */
 export async function bake(out: string) {
   const tarballs = new Map<string, Buffer>();
@@ -52,6 +52,20 @@ export async function bake(out: string) {
     manifest.dist.tarball,
     manifest.dist.integrity,
   );
+  const companions = new URL('../rollup-companions/', tree);
+  const { metadata } = JSON.parse(
+    await readFile(new URL('provenance.json', companions), 'utf8'),
+  ) as { metadata: { file: string; integrity: string }[] };
+  for (const item of metadata) {
+    const answer = JSON.parse(
+      await readFile(new URL(`packages/${item.file}.json`, companions), 'utf8'),
+    ) as Manifest & { dist: { integrity: string } };
+    if (answer.dist.integrity !== item.integrity)
+      throw new Error(`${answer.name}@${answer.version}: integrity`);
+    const doc = packuments.get(answer.name) ?? { versions: {} };
+    doc.versions[answer.version] = answer;
+    packuments.set(answer.name, doc);
+  }
   // npm picks esbuild from its own packument; the recipe stands in for 0.28.0 alone.
   const twin = { 'dist-tags': {}, versions: { [manifest.version]: manifest } };
   Object.assign(packuments.get('esbuild')!.versions, triggerPackument('esbuild', twin).versions);

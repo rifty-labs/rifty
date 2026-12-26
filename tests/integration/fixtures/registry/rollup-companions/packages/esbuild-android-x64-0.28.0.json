@@ -1,0 +1,63 @@
+{
+  "os": ["android"],
+  "cpu": ["x64"],
+  "bugs": {
+    "url": "https://github.com/evanw/esbuild/issues"
+  },
+  "dist": {
+    "shasum": "390642175b88ef82bad4cce03f8ab13fe9b1912e",
+    "tarball": "https://registry.npmjs.org/@esbuild/android-x64/-/android-x64-0.28.0.tgz",
+    "fileCount": 6,
+    "integrity": "sha512-+VJggoaKhk2VNNqVL7f6S189UzShHC/mR9EE8rDdSkdpN0KflSwWY/gWjDrNxxisg8Fp1ZCD9jLMo4m0OUfeUA==",
+    "signatures": [
+      {
+        "sig": "MEUCIGkM7GI7yf3DdAxHQrh2h5FBWEcp7C+pf6INQq3QZKzuAiEApOLoRNLx34GfqCRkH6ls6n56qTc2mnI+3Y54NWN35nM=",
+        "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+      }
+    ],
+    "attestations": {
+      "url": "https://registry.npmjs.org/-/npm/v1/attestations/@esbuild%2fandroid-x64@0.28.0",
+      "provenance": {
+        "predicateType": "https://slsa.dev/provenance/v1"
+      }
+    },
+    "unpackedSize": 13940900
+  },
+  "name": "@esbuild/android-x64",
+  "engines": {
+    "node": ">=18"
+  },
+  "gitHead": "6a794dff68e6a43539f6da671e3080efdf11ca70",
+  "license": "MIT",
+  "_npmUser": {
+    "name": "GitHub Actions",
+    "email": "npm-oidc-no-reply@github.com",
+    "trustedPublisher": {
+      "id": "github",
+      "oidcConfigId": "oidc:96543647-c3bb-4d8d-9f98-255cae42164c"
+    }
+  },
+  "homepage": "https://github.com/evanw/esbuild#readme",
+  "repository": {
+    "url": "git+https://github.com/evanw/esbuild.git",
+    "type": "git"
+  },
+  "_npmVersion": "11.5.1",
+  "description": "A WebAssembly shim for esbuild on Android x64.",
+  "directories": {},
+  "maintainers": [
+    {
+      "name": "esbuild",
+      "email": "evan.exe+esbuild@gmail.com"
+    }
+  ],
+  "_nodeVersion": "24.14.1",
+  "_hasShrinkwrap": false,
+  "preferUnplugged": true,
+  "_npmOperationalInternal": {
+    "tmp": "tmp/android-x64_0.28.0_1775162193013_0.90060666027724",
+    "host": "s3://npm-registry-packages-npm-production"
+  },
+  "_id": "@esbuild/android-x64@0.28.0",
+  "version": "0.28.0"
+}

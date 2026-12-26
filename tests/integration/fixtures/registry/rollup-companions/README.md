@@ -47,3 +47,12 @@ Vite/TypeScript snapshots: Rollup/@rollup/wasm-node4.64.5, PostCSS8.5.30,
 nanoid3.3.20 and source-map-js1.2.2. URLs/SHA512/bytes checked against the
 committed Vite lock; prior fixtures remain byte-identical. The permanent
 browser-registry closure test rejects a bake whose required originals are absent.
+
+2026-12-26, Node24.16.0/npm11.21.3, same command: `twin-optional` (Rollup4.71.1:
+from 4.67.5 only `@rollup/wasm-node` asks for `@napi-rs/lzma-linux-x64-gnu`, so the npm lock has
+no pin for it) and `repick` (`esbuild@^0.28.0`, npm pins 0.28.2; no-COI rifty picks 0.28.0).
+Original exact-version responses added: Rollup/@rollup/wasm-node4.71.1, @types/estree1.0.11,
+esbuild0.28.2 (with tarballs). `provenance.json` `metadata`: original responses with no tarball, for
+packages rifty never downloads — lzma1.5.3, fsevents2.3.3, the 26 `@esbuild/*`0.28.0. The loader
+answers their packuments as the registry does; their tarballs stay unexpected HTTP. Before this,
+an unexpected packument threw, an optional failure that hid their lock entries.

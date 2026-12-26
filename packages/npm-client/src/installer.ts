@@ -619,7 +619,7 @@ export async function install(
     ...(eddyResolvedAt === undefined ? {} : { resolvedAt: eddyResolvedAt }),
     ...(eddyResolvedVia === undefined ? {} : { resolvedVia: eddyResolvedVia }),
   };
-  recordShadowSubstitutionPlanForInstallResult(result, shadowPlan, resolved.ownTwins);
+  recordShadowSubstitutionPlanForInstallResult(result, shadowPlan, resolved.ownPaths);
   return result;
 }
 

@@ -71,3 +71,24 @@ REDs use original npm locks/tarballs, retained and nested companion pins,
 unrelated ordinary misses and unauthorized child additions; old checking
 criteria change only with this scoped supersession and independent PR-4 review.
 Mandatory packed producer Vite build/dev proof closes the user scenario.
+
+## Corrections (active)
+
+- 2026-12-26 — §3 «Ordinary transitive children receive no addition exemption» holds for what
+  reaches the disk. Admitted as a new path without a caller pin: a lock entry not on disk that no
+  edge of the project's tree leads to. Arborist's edges decide, never a path: only rifty's own
+  twins, the packages it picked another version of, and entries like these ask for it. Cases:
+  `@napi-rs/lzma-linux-x64-gnu` of `@rollup/wasm-node` ≥4.67.5, which Rollup itself no longer asks
+  for; the `@esbuild/*` of an esbuild rifty picks again (0.28.0 for a caller's 0.28.2, no-COI).
+  npm 11.21.3 writes the same entry for a tree with the twin (ADR-0665). The caller's npm never sees
+  the twin or the pick, so its lock cannot pin it. Still refused: an entry a package of the project's
+  tree also asks for, one on disk, a different identity at a path the caller pins.
+  Rows: `dep-snapshot-companion-producer.contract.test.ts`.
+  Weak spot: the identity comes from the registry, not the caller. Both name it by exact version
+  (`@rollup/wasm-node` 4.67.5–5.2.1: `1.5.1`/`1.5.3`; esbuild 0.28.0: `0.28.0` ×26), and a
+  published manifest does not change, so one caller lock gives one lock text: two bakes of the
+  no-COI bench project gave the same bytes. The lock text enters `snapshotId` (the tar's hash) and
+  the workspace's `package-lock.json` after apply. The replay cache reads substitutions only;
+  nothing compares the text with a value the caller holds or bakes again on it. A twin asking by
+  range, or an unpublished version, changes the text and so `snapshotId`, though no installed byte
+  differs.

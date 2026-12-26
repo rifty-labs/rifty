@@ -1,0 +1,63 @@
+{
+  "os": ["freebsd"],
+  "cpu": ["x64"],
+  "bugs": {
+    "url": "https://github.com/evanw/esbuild/issues"
+  },
+  "dist": {
+    "shasum": "0399494c1c85e4388e9b7040bd60d48f2a5b0d2c",
+    "tarball": "https://registry.npmjs.org/@esbuild/freebsd-x64/-/freebsd-x64-0.28.0.tgz",
+    "fileCount": 3,
+    "integrity": "sha512-BXoQai/A0wPO6Es3yFJ7APCiKGc1tdAEOgeTNy3SsB491S3aHn4S4r3e976eUnPdU+NbdtmBuLncYir2tMU9Nw==",
+    "signatures": [
+      {
+        "sig": "MEUCIQDce+jrtxPAj1ChQUSWM4orxlnrt68jsUw5E116U5oBIwIgLvEnyqwdinR0pS+rWRxb2W2O8+ByeqLE4gPQwOQ028o=",
+        "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+      }
+    ],
+    "attestations": {
+      "url": "https://registry.npmjs.org/-/npm/v1/attestations/@esbuild%2ffreebsd-x64@0.28.0",
+      "provenance": {
+        "predicateType": "https://slsa.dev/provenance/v1"
+      }
+    },
+    "unpackedSize": 11313795
+  },
+  "name": "@esbuild/freebsd-x64",
+  "engines": {
+    "node": ">=18"
+  },
+  "gitHead": "6a794dff68e6a43539f6da671e3080efdf11ca70",
+  "license": "MIT",
+  "_npmUser": {
+    "name": "GitHub Actions",
+    "email": "npm-oidc-no-reply@github.com",
+    "trustedPublisher": {
+      "id": "github",
+      "oidcConfigId": "oidc:d785cd15-d409-4643-8419-107debd72892"
+    }
+  },
+  "homepage": "https://github.com/evanw/esbuild#readme",
+  "repository": {
+    "url": "git+https://github.com/evanw/esbuild.git",
+    "type": "git"
+  },
+  "_npmVersion": "11.5.1",
+  "description": "The FreeBSD 64-bit binary for esbuild, a JavaScript bundler.",
+  "directories": {},
+  "maintainers": [
+    {
+      "name": "esbuild",
+      "email": "evan.exe+esbuild@gmail.com"
+    }
+  ],
+  "_nodeVersion": "24.14.1",
+  "_hasShrinkwrap": false,
+  "preferUnplugged": true,
+  "_npmOperationalInternal": {
+    "tmp": "tmp/freebsd-x64_0.28.0_1775162213505_0.935905683167825",
+    "host": "s3://npm-registry-packages-npm-production"
+  },
+  "_id": "@esbuild/freebsd-x64@0.28.0",
+  "version": "0.28.0"
+}

@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Lockfile, RegistryClient, install } from '@riftydev/npm-client';
@@ -15,8 +15,23 @@ import { produceDependencySnapshot } from '../index.ts';
 
 const companion = 'node_modules/@rollup/wasm-node';
 const estree = 'node_modules/@types/estree';
+/** Only the twin asks for it: Rollup 4.67.5+ no longer does. */
+const lzma = 'node_modules/@napi-rs/lzma-linux-x64-gnu';
 const directories: string[] = [];
 type InputName = Parameters<typeof inputFixture>[0];
+
+const onDisk = (root: string, path: string) =>
+  access(join(root, 'payload', path)).then(
+    () => true,
+    () => false,
+  );
+
+/** Its refusal; a snapshot made anyway is not printed whole. */
+const refusal = (options: Parameters<typeof produceDependencySnapshot>[0]) =>
+  produceDependencySnapshot(options).then(
+    () => 'produced',
+    (error: Error) => error.message,
+  );
 
 async function prepare(name: InputName, mutate?: (lock: Lockfile) => void) {
   const input = await inputFixture(name === 'retained' ? 'root' : name);
@@ -235,6 +250,82 @@ describe('public producer admits only actual declared companion acquisitions', R
       companionVersion: '4.63.1',
     });
   }, 90_000);
+
+  it('[fault: sibling-drift] admits the optional native package only the twin asks for, not on disk', async () => {
+    const { options, lock } = await prepare('twin-optional');
+    const output = await extract((await produceDependencySnapshot(options)).archive);
+    const additions = Object.keys(output.lock.packages).filter((path) => !lock.packages[path]);
+    expect(additions.sort()).toEqual([lzma, companion]);
+    for (const path of Object.keys(lock.packages))
+      if (path !== '') expect(identity(output.lock, path)).toEqual(identity(lock, path));
+    // npm's own entry for the twin's request (its published manifest names exactly 1.5.3).
+    expect(output.lock.packages[lzma]).toMatchObject({
+      version: '1.5.3',
+      resolved:
+        'https://registry.npmjs.org/@napi-rs/lzma-linux-x64-gnu/-/lzma-linux-x64-gnu-1.5.3.tgz',
+      integrity:
+        'sha512-cqF0sRTngwVgnH0y7OV/5zWKWZomMYY71t3gzjtmJou4oPoWQHjxmO1Jo5E3GqUg2bPk+Fp3DcRw1xLAeKs1cg==',
+      optional: true,
+    });
+    expect(await onDisk(output.root, lzma)).toBe(false);
+    expect(await executeRollup(output.root, 'node_modules/rollup')).toEqual({
+      answer: 42,
+      companionVersion: '4.71.1',
+    });
+  });
+
+  it('[fault: sibling-drift] admits the platform packages of the esbuild rifty picks again, not on disk', async () => {
+    const { options, lock } = await prepare('repick');
+    const output = await extract((await produceDependencySnapshot(options)).archive);
+    const platforms = Object.keys(lock.packages).filter((path) =>
+      path.startsWith('node_modules/@esbuild/'),
+    );
+    expect(platforms).toHaveLength(26);
+    const additions = Object.keys(output.lock.packages).filter((path) => !lock.packages[path]);
+    expect(additions.sort()).toEqual(
+      [
+        'node_modules/esbuild-wasm',
+        ...platforms.map((path) => `node_modules/esbuild/${path}`),
+      ].sort(),
+    );
+    for (const path of additions.filter((path) => path.includes('/@esbuild/'))) {
+      expect(output.lock.packages[path]).toMatchObject({ version: '0.28.0', optional: true });
+      expect(await onDisk(output.root, path)).toBe(false);
+    }
+    expect(output.lock.packages['node_modules/esbuild']?.version).toBe('0.28.0');
+  });
+
+  it('[fault: provenance-lie] an optional package not on disk that a caller package also asks for needs a caller pin', async () => {
+    const { options } = await prepare('twin-optional', (lock) => {
+      // Rollup and its twin both ask for fsevents; the caller's pin is gone.
+      Reflect.deleteProperty(lock.packages, 'node_modules/fsevents');
+    });
+    expect(await refusal(options)).toContain(
+      'Dependency snapshot requires a caller lockfile pin for node_modules/fsevents',
+    );
+  });
+
+  it('[fault: corrupt-input] a caller pin where only the twin asks is still compared exactly', async () => {
+    const older = JSON.parse((await inputFixture('root')).packageLockText) as Lockfile;
+    const { options } = await prepare('twin-optional', (lock) => {
+      // Rollup 4.63.1's own request: 1.5.1, where the twin asks for 1.5.3.
+      lock.packages[lzma] = { ...older.packages[lzma]! };
+    });
+    expect(await refusal(options)).toContain(
+      `Dependency snapshot requires a caller lockfile pin for ${lzma}`,
+    );
+  });
+
+  it('[fault: provenance-lie] a platform package of the esbuild version the caller pins needs a caller pin', async () => {
+    const platform = 'node_modules/@esbuild/linux-x64';
+    const { options } = await prepare('nested', (lock) => {
+      // esbuild 0.28.0 is the caller's own pick: what it asks for is the caller's tree.
+      Reflect.deleteProperty(lock.packages, platform);
+    });
+    expect(await refusal(options)).toContain(
+      `Dependency snapshot requires a caller lockfile pin for ${platform}`,
+    );
+  });
 
   it('[fault: corrupt-input] refuses changed retained companion bytes before emitting an artifact', async () => {
     const { options, http } = await prepare('retained');

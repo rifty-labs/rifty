@@ -1,0 +1,63 @@
+{
+  "os": ["darwin"],
+  "cpu": ["arm64"],
+  "bugs": {
+    "url": "https://github.com/evanw/esbuild/issues"
+  },
+  "dist": {
+    "shasum": "ae45325960d5950cd6951e4f97396f4e1ff7d8d3",
+    "tarball": "https://registry.npmjs.org/@esbuild/darwin-arm64/-/darwin-arm64-0.28.0.tgz",
+    "fileCount": 3,
+    "integrity": "sha512-0T+A9WZm+bZ84nZBtk1ckYsOvyA3x7e2Acj1KdVfV4/2tdG4fzUp91YHx+GArWLtwqp77pBXVCPn2We7Letr0Q==",
+    "signatures": [
+      {
+        "sig": "MEUCIHgcB3AdnrtWmmP8twESX/RZPin1BEtA+Exra+Jqd6fjAiEAiahH5T4J5WkaGae6BmdaMWCY9FOYEheilR4sNmwFGQ8=",
+        "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+      }
+    ],
+    "attestations": {
+      "url": "https://registry.npmjs.org/-/npm/v1/attestations/@esbuild%2fdarwin-arm64@0.28.0",
+      "provenance": {
+        "predicateType": "https://slsa.dev/provenance/v1"
+      }
+    },
+    "unpackedSize": 10541249
+  },
+  "name": "@esbuild/darwin-arm64",
+  "engines": {
+    "node": ">=18"
+  },
+  "gitHead": "6a794dff68e6a43539f6da671e3080efdf11ca70",
+  "license": "MIT",
+  "_npmUser": {
+    "name": "GitHub Actions",
+    "email": "npm-oidc-no-reply@github.com",
+    "trustedPublisher": {
+      "id": "github",
+      "oidcConfigId": "oidc:ace8cb45-370d-4d0e-a4dd-1c01417c8e74"
+    }
+  },
+  "homepage": "https://github.com/evanw/esbuild#readme",
+  "repository": {
+    "url": "git+https://github.com/evanw/esbuild.git",
+    "type": "git"
+  },
+  "_npmVersion": "11.5.1",
+  "description": "The macOS ARM 64-bit binary for esbuild, a JavaScript bundler.",
+  "directories": {},
+  "maintainers": [
+    {
+      "name": "esbuild",
+      "email": "evan.exe+esbuild@gmail.com"
+    }
+  ],
+  "_nodeVersion": "24.14.1",
+  "_hasShrinkwrap": false,
+  "preferUnplugged": true,
+  "_npmOperationalInternal": {
+    "tmp": "tmp/darwin-arm64_0.28.0_1775162197869_0.6932936951682565",
+    "host": "s3://npm-registry-packages-npm-production"
+  },
+  "_id": "@esbuild/darwin-arm64@0.28.0",
+  "version": "0.28.0"
+}
