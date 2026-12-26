@@ -4,7 +4,7 @@ status: draft
 title: What a killed `sh` leaves behind differs from Node's in a few cases
 created: 2026-12-26
 why: "a signal ends `sh` alone since PR #1492; where rifty's `sh` is not dash's process, or does not know who holds its pipes, the parent sees another end"
-user_story: "As a program that runs `spawn('node server.js > server.log', {shell: true})`, I want `'close'` right after `kill()`, but today it waits for the server."
+user_story: "As a program that runs `spawn('node server.js > server.log 2>&1', {shell: true})`, I want `'close'` right after `kill()`, but today it waits for the server."
 sources: [docs/public/compat/process.md, docs/adr/kernel/0634-a-pid-names-a-live-process-of-the-project-and-is-not-used-again-in-a-stored-one.md]
 code: [packages/runtime-js/src/builtins/child_process-child.ts, packages/runtime-js/src/ipc/exec-sync-handler.ts, packages/shell/src/fds.ts]
 ---
