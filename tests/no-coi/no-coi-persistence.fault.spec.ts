@@ -256,3 +256,66 @@ for (const lock of [
     });
   });
 }
+
+test('after a refused save a program’s fsyncSync answers in the call: EIO for that file, another file synced; fs.fsync waits and is EIO', async ({
+  page,
+}) => {
+  await page.goto('/no-coi-harness.html');
+  const result = await page.evaluate(
+    async ({ root, nativeReplicaProbeSource }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        skipServiceWorker: true,
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      });
+      try {
+        while (!sandbox.runtime.isReady()) await new Promise((resolve) => setTimeout(resolve, 10));
+        await sandbox.fs.writeFile(
+          '/fault/sync.cjs',
+          `const fs = require('node:fs');
+const out = [];
+const sync = (name, fd) => {
+  try { fs.fsyncSync(fd); out.push(name + ' ok'); }
+  catch (e) { out.push(name + ' ' + (e.code ?? e.name) + ' ' + e.syscall); }
+};
+const bad = fs.openSync('bad', 'w');
+fs.writeSync(bad, 'x');
+sync('first', bad);
+setTimeout(() => {
+  sync('bad', bad);
+  fs.fsync(bad, (e) => {
+    out.push('fsync ' + (e ? e.code : 'ok'));
+    const good = fs.openSync('good', 'w');
+    fs.writeSync(good, 'y');
+    sync('good', good);
+    console.log(out.join('; '));
+  });
+}, 1000);
+`,
+        );
+        const injected = await sandbox.runtime.eval(`
+          ${nativeReplicaProbeSource}
+          const detach = observeNativeReplicaWrites(records => {
+            if (records.some(record => record.path === '/fault/bad' && record.kind === 'file')) {
+              detach();
+              throw new DOMException('quota probe', 'QuotaExceededError');
+            }
+          });
+        `);
+        if (!injected.ok) throw Error('fault setup failed');
+        const done = await sandbox.project({ root: '/fault' }).run('node sync.cjs').completion;
+        return { coi: crossOriginIsolated, stdout: done.stdout, stderr: done.stderr };
+      } finally {
+        sandbox.dispose();
+      }
+    },
+    { root, nativeReplicaProbeSource },
+  );
+  expect(result).toMatchObject({
+    coi: false,
+    stdout: 'first ok; bad EIO fsync; fsync EIO; good ok\n',
+  });
+});

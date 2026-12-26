@@ -9,6 +9,7 @@ import {
   writeOwnerFile,
 } from './fixtures.ts';
 import { PLACING, publishMany } from './fixtures/beside-install.ts';
+import { onDisk } from './fixtures/replica-on-disk.ts';
 
 // Fault classes: torn-state × crash-between-steps, storage (docs/process/rules/fault-classes.md).
 // What other programs write while npm writes the tree waits with it for the disk.
@@ -27,7 +28,8 @@ const PROGRAMS = {
   'package.json': PLACING['package.json'],
   'closed.cjs': `${once(`
   const file = fs.openSync('synced.txt', 'w');
-  fs.writeSync(file, 'synced beside npm');
+  // Not in one piece here: this source is on the disk too.
+  fs.writeSync(file, ['synced', 'beside', 'npm'].join(' '));
   fs.fsyncSync(file);
   fs.closeSync(file);
   fs.writeFileSync('told.txt', fs.existsSync('${LAST}') ? 'whole' : 'part');
@@ -78,23 +80,6 @@ async function installsWhole(page: Page): Promise<void> {
   expect(await text(`/scratch/${LAST}`)).toBe(`module.exports = ${COUNT - 1};`);
 }
 
-/** Whether some file of the origin's storage holds `text`: no question to the owner, so no flush. */
-const onDisk = (page: Page, text: string) =>
-  page.evaluate(async (wanted) => {
-    const walk = async (dir: FileSystemDirectoryHandle): Promise<boolean> => {
-      for await (const entry of dir.values()) {
-        if (entry.kind === 'directory') {
-          if (await walk(entry as FileSystemDirectoryHandle)) return true;
-          continue;
-        }
-        const file = await (entry as FileSystemFileHandle).getFile().catch(() => null);
-        if (file && (await file.text().catch(() => '')).includes(wanted)) return true;
-      }
-      return false;
-    };
-    return walk(await navigator.storage.getDirectory());
-  }, text);
-
 test('the tab closed while npm writes the tree: what was synced is there, the tree is made anew', async ({
   page,
 }) => {
@@ -103,6 +88,13 @@ test('the tab closed while npm writes the tree: what was synced is there, the tr
   const placed = async () => (await readOwnerFile(page, '/scratch/told.txt')).text;
   await expect.poll(placed, { intervals: [20], timeout: 60_000 }).not.toBe('');
   expect(await placed()).toBe('part');
+  // fsync answers at once (ADR-0682): its batch goes at the spacing, the install's hold notwithstanding —
+  // on the disk while npm still places, with the tree placed so far (as a barrier would save it).
+  await expect
+    .poll(() => onDisk(page, 'synced beside npm'), { intervals: [20], timeout: 30_000 })
+    .toBe(true);
+  expect((await readOwnerFile(page, `/scratch/${LAST}`)).text).toBe('');
+  expect(await onDisk(page, 'module.exports = 0;')).toBe(true); // f0.js, placed before the fsync
   const next = await reopen(page, 'cut-tab');
   expect((await readOwnerFile(next, '/scratch/synced.txt')).text).toBe('synced beside npm');
   await installsWhole(next);

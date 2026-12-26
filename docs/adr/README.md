@@ -32,6 +32,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0628 | Owner-published shared-memory metadata mirror answers guest metadata reads |
 | 0643 | Space OPFS replica batch admissions 100 ms apart |
 | 0645 | An open file in FsSync is the file, not its path |
+| 0682 | A sync request joins the replica's spaced batch |
 
 ### kernel
 
@@ -583,6 +584,9 @@ superseded.
 
 | ADR | corrected by | note |
 |---|---|---|
+| 0643 §2 «`syncFile` (both)» and Consequences «fsync … cost one commit» | 0682 / note 2026-12-26 (§Corrections) | a sync request is no barrier on the replica: the ops before it go at the spacing, a hold notwithstanding |
+| 0576 note 2026-12-09 «`OpfsFsSync`: the drain of every op before the call», the owner realm's `fsyncSync` refusal | 0682 / note 2026-12-26 (§Corrections) | replica with nothing unsaved: `undefined`; after a failed save the async forms wait, `fsyncSync` answers in the call (`EIO` for that file); `files` layout unchanged |
+| 0309 note 2026-12-24 «without `fsync` a tab closed before the scripts loses it» | 0682 / note 2026-12-26 (§Corrections) | a program's fsync lifts the hold for the ops before it: the next spaced batch, partial tree with it |
 | 0399 §3 «Ordinary transitive children receive no addition exemption» | note 2026-12-26 (§Corrections) | a lock entry not on disk that only rifty's twins and picks ask for is admitted; on disk, still refused |
 | 0387 «New paths are permitted only for …» | 0399 / note 2026-12-26 (§Corrections) | plus that entry; caller pins stay exact |
 | 0652 §5 (TypeScript text from a hook is a named gap) | 0680 / note 2026-12-25 (§Corrections) | the loader strips it, as Node does |

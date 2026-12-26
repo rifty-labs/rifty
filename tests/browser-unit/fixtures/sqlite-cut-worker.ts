@@ -29,16 +29,18 @@ async function owner(dir: string, cut: number) {
   const d = new SyncRpcDispatcher();
   let armed = false;
   let count = 0;
-  // Exercise the schedule where each mutation drains before the next one.
+  // The finest schedule: each mutation committed alone by an owner barrier before the next, so a
+  // commit (and a cut) falls at every op boundary — every place a spaced batch can end. A sync
+  // request commits nothing by itself (ADR-0682); `flush()` is the barrier `syncFile` was on main.
   const guard: VfsMutationGuard = async (_, apply) => {
     const result = await apply();
-    if (armed) await fs.syncFile(path);
+    if (armed) await fs.flush();
     return result;
   };
   installSqliteOwner(d, () => fs, guard);
   installRuntimeJsFsHandlers(d, () => fs, guard);
   d.register('arm', async () => {
-    await fs.syncFile(path);
+    await fs.flush();
     armed = true;
     return null;
   });
