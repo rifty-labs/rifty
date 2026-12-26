@@ -821,3 +821,26 @@ describe('CJS require cache hit skips re-reading bytes and first-load double rea
     expect(cached).toBe('real');
   });
 });
+
+describe('warm CommonJS import jobs', () => {
+  it('shares a job across importers without reading the source again', async () => {
+    const { fs, reads } = countingFs();
+    const id = '/app/node_modules/dep/index.js';
+    fs.loadFixture({
+      [id]: 'exports.value = 42;',
+      '/app/driver.cjs': "module.exports = () => import('dep');",
+      '/app/driver.mjs': "export const run = () => import('dep');",
+    });
+    const loader = createModuleLoader(fs, { cwd: '/app' });
+    type Run = () => Promise<unknown>;
+    const cjs = loader.require('./driver.cjs') as Run;
+    const esm = (await loader.import('./driver.mjs')).run as Run;
+    const first = await cjs();
+    expect(first).toMatchObject({ value: 42 });
+    reads.clear();
+    for (const run of [cjs, esm, () => loader.import('dep')]) {
+      expect(await run()).toBe(first);
+      expect(reads.has(id)).toBe(false);
+    }
+  });
+});

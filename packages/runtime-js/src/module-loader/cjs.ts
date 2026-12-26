@@ -17,7 +17,7 @@ import { type EsmEdit, applyEdits } from './esm-edits.ts';
 import { collectRoutingEdits } from './function-construct-sites.ts';
 import { routeConstructor } from './function-import-routing.ts';
 import { dynamicImportAttributes } from './import-attributes.ts';
-import type { ImportAttributes } from './module-hooks.ts';
+import type { LoadImport } from './loader-types.ts';
 import { guestFunction } from './realm-function.ts';
 import {
   type CjsModule,
@@ -73,15 +73,7 @@ export interface CjsLoaderDeps {
    * a synthetic default facade, or the exact `"module.exports"` binding.
    */
   loadSync(resolved: ResolvedModule, parent?: CjsModule): unknown;
-  loadAsync(id: string): Promise<import('./namespace-box.ts').NamespaceBox>;
-  loadAsyncResolved(resolved: ResolvedModule): Promise<import('./namespace-box.ts').NamespaceBox>;
-  resolve(
-    specifier: string,
-    fromFile: string,
-    esm: boolean,
-    importer?: ResolvedModule,
-    attributes?: ImportAttributes,
-  ): ResolvedModule;
+  loadImport: LoadImport;
   /** Node's `Module._cache`: the one `require.cache` object, keyed by filename. */
   readonly cjsCache: Record<string, CjsModule>;
   /** The entry `id` runs as Node's main module: returns its installer once. */
@@ -191,8 +183,7 @@ export function createDynamicImport(filename: string, deps: CjsLoaderDeps) {
     importStarted();
     try {
       const name = toDynamicImportSpecifier(specifier);
-      const dep = deps.resolve(name, filename, true, undefined, dynamicImportAttributes(options));
-      const box = dep.hooked === undefined ? deps.loadAsync(dep.id) : deps.loadAsyncResolved(dep);
+      const box = deps.loadImport(name, filename, 'cjs', dynamicImportAttributes(options));
       return (await box).namespace;
     } finally {
       importSettled();
