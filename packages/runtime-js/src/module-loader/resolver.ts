@@ -98,18 +98,13 @@ export type ResolvedPath =
 export interface Resolver {
   resolve(specifier: string, opts: ResolveOptions): ResolvedModule;
   resolvePath(specifier: string, opts: ResolveOptions): ResolvedPath;
-  readResolvedId(filePath: string): string;
+  readResolvedId(filePath: string, route?: 'require' | 'import'): string;
   readResolved(filePath: string, route?: ModuleRoute): ResolvedModule;
   scopeOf(filePath: string): PackageScopeRecord | null;
   readonly hasTwins: boolean;
   /** What `require` has resolved: `<directory>\0<request>` and the file. */
   requiredFrom(): [string, string][];
-  /**
-   * Drop the resolver-internal caches (package.json parses + resolution memo).
-   * Called by `loader.invalidate()` on BOTH the full-clear and targeted arms —
-   * the caches are input-keyed and cannot be pruned by module id, so any
-   * invalidate clears them whole (perf #5/#15). See Q-2026-06-06-320/321.
-   */
+  /** Both invalidate arms clear all input-keyed caches (perf #5/#15). */
   clearCaches(): void;
   /** The twin hook's replacement for a resolved CommonJS main, if any. */
   mainSource?(id: string, dir: string | null): string | undefined;
@@ -282,7 +277,10 @@ export function createResolver(
       mainSource: (id: string, dir: string | null) => twinHook.mainSource?.(id, dir),
     }),
     resolvePath,
-    readResolvedId: (p) => remember(p, read(p)),
+    readResolvedId(p, route = 'require') {
+      const file = read(p);
+      return route === 'require' ? remember(p, file) : file.id;
+    },
     readResolved: finish,
     scopeOf: findScope,
     hasTwins: twinHook !== undefined,

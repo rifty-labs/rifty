@@ -335,19 +335,20 @@ function factoryArguments(
       importSettled();
     }
   };
-  // Where a file is, never what it holds: no types are stripped.
-  const locate = (specifier: string, fromFile: string) =>
-    deps.resolver.resolve(specifier, { fromFile, esm: true });
-  const assetPath = (specifier: string): string => locate(specifier, resolved.id).id;
+  // Keep read errors and byte-dependent twin redirects, without classifying the source.
+  const locate = (specifier: string, fromFile: string, as: 'path' | 'url'): string => {
+    const target = deps.resolver.resolvePath(specifier, { fromFile, esm: true });
+    if (target.kind === 'builtin') return target.id;
+    const path = deps.resolver.readResolvedId(target.path, 'import');
+    return as === 'url' ? fileURLFromResolvedPath(path).href : path;
+  };
+  const assetPath = (specifier: string): string => locate(specifier, resolved.id, 'path');
   const metaResolve = (specifier: string, ...parent: unknown[]): string => {
     if (deps.hooks?.active) return deps.hooks.resolveUrl(`${specifier}`, resolved, parent[0]);
     if (hasURLScheme(specifier, 'node')) return specifier;
     const request = metaResolveRequest(specifier, parent, resolved.id);
     if ('href' in request) return request.href;
-    const dependency = locate(request.specifier, request.from);
-    return dependency.kind === 'builtin'
-      ? dependency.id
-      : fileURLFromResolvedPath(dependency.id).href;
+    return locate(request.specifier, request.from, 'url');
   };
   return [
     dynamicImport,

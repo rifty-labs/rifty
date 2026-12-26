@@ -264,7 +264,7 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
     isAbsolute(path) ? resolver.scopeOf(path)?.pkg.type : undefined;
   /** A module is its real path; a twin's (`twin-substitution.ts`) is where the twin redirects. */
   const realPath = (path: string): string =>
-    resolver.hasTwins ? resolver.readResolved(path).id : vfs.realpathSync(path);
+    resolver.hasTwins ? resolver.readResolvedId(path) : vfs.realpathSync(path);
 
   /** A URL that names no file is read as Node reads it: a path from the cwd, its error included. */
   const readBytes = (path: string): Uint8Array => {
