@@ -8,15 +8,19 @@
 
 import { createPreviewInterceptor } from './preview-bridge.ts';
 import { previewPrefixFromServiceWorkerUrl } from './preview-configuration.ts';
+import { createTransportErrorToken } from './protocol.ts';
 import { installServiceWorkerLifecycle } from './sw-lifecycle.ts';
 import { installSyncFsInterceptor } from './sync-fs-bridge.ts';
 
 declare const self: ServiceWorkerGlobalScope;
+const previewPrefix = previewPrefixFromServiceWorkerUrl(self.location.href);
+// Per-SW-instance nonce (regenerated on SW idle-thread restart; page probes refresh via SW_PING on mismatch).
+const transportErrorToken = createTransportErrorToken();
 
-// Its transport-error nonce is per SW instance (regenerated on an idle-thread restart; page probes
-// refresh via SW_PING on mismatch).
-const preview = createPreviewInterceptor(self, {
-  previewPrefix: previewPrefixFromServiceWorkerUrl(self.location.href),
+const preview = createPreviewInterceptor(self, { previewPrefix, transportErrorToken });
+installServiceWorkerLifecycle(self, {
+  previewPrefix,
+  transportErrorToken,
+  isPreviewDocumentClient: preview.isPreviewDocumentClient,
 });
-installServiceWorkerLifecycle(self, preview);
 installSyncFsInterceptor(self, ['sync-fs', 'preview']);
