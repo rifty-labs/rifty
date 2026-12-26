@@ -6,18 +6,14 @@
  * `process` shape. Installed by `installNodeRuntime` — which the host's
  * `kernel-worker-entry` registers as the kernel pre-entry hook
  * (`setKernelPreEntryHook`; the kernel ships no default) — and gated to NODE
- * worker realms (a raw WASI guest skips all three). So every Node worker realm —
+ * worker realms (a raw WASI guest skips both). So every Node worker realm —
  * owner shell, dev-server child, node-entry CLI, AND the worker_threads pthread
  * children Rolldown's `@emnapi/*` WASI binding spawns — is shaped before the
  * entry evaluates.
  *
- * Three shims, all forced by running real Rolldown-in-browser:
+ * Two shims, both forced by running real Rolldown-in-browser:
  *   - `global === globalThis` — Node parity; `@emnapi/*` references bare `global`
  *     and otherwise dies "global is not defined", hanging the bundler pool.
- *   - writable `self` — emnapi's `wasi-worker.mjs` does
- *     `Object.assign(globalThis, { self: globalThis, … })`; in a real
- *     `WorkerGlobalScope` `self` is a getter-only accessor, so that assignment
- *     THROWS. We shadow it with an own writable property (same value).
  *   - shared-memory-tolerant `TextDecoder.decode` — older Chromium REJECTS
  *     decoding a SharedArrayBuffer-backed view ("must not be shared"), which
  *     threaded WASI modules hand it straight from shared wasm memory. We copy a
@@ -32,22 +28,6 @@
 export function installGlobalAlias(): void {
   if ((globalThis as unknown as { global?: unknown }).global === undefined) {
     (globalThis as unknown as { global: typeof globalThis }).global = globalThis;
-  }
-}
-
-/** Shadow a getter-only `WorkerGlobalScope.self` with an own writable property
- * (value unchanged: `self === globalThis`) so emnapi's `globalThis.self = …`
- * is a harmless no-op instead of a throw. */
-export function installWritableSelf(): void {
-  try {
-    Object.defineProperty(globalThis, 'self', {
-      value: globalThis,
-      writable: true,
-      configurable: true,
-      enumerable: false,
-    });
-  } catch {
-    /* `self` non-configurable in this realm — leave it */
   }
 }
 
@@ -97,12 +77,11 @@ export function installSharedMemoryTolerantTextDecoder(
 }
 
 /**
- * Install all three realm-compat shims. Called by the kernel pre-entry hook
+ * Install both realm-compat shims. Called by the kernel pre-entry hook
  * (see {@link ./install-process.ts} and the host `kernel-worker-entry` chunk)
  * before the user entry evaluates.
  */
 export function installWorkerRealmCompat(): void {
   installGlobalAlias();
-  installWritableSelf();
   installSharedMemoryTolerantTextDecoder();
 }

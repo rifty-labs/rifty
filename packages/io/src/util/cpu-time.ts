@@ -3,6 +3,8 @@
  * thread spends in a program's stretches of work, less what it waits blocked. A stretch goes from
  * where the event loop enters the program (`turn.ts`) to the end of the promise jobs behind it.
  */
+import { realmRecord } from '../realm-record.ts';
+
 export interface CpuReading {
   /** Milliseconds. */
   user: number;
@@ -22,7 +24,7 @@ interface CpuTime extends CpuReading {
 const now = performance.now.bind(performance);
 // Realm-wide, as `turn.ts`: every bundle's copy adds to the one sum.
 const KEY = Symbol.for('rifty.io.cpu-time.v1');
-const realm = globalThis as { [KEY]?: CpuTime };
+const realm = realmRecord as { [KEY]?: CpuTime };
 const cpu: CpuTime = realm[KEY] ?? {
   user: 0,
   system: 0,

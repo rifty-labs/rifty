@@ -7,6 +7,7 @@
  *   rifty's spawn makes a channel); Node refs a port while it has a `'message'` listener, rifty
  *   cannot count that (ADR-0447 gap).
  */
+import { realmRecord } from '@riftydev/io';
 import { ref as keepaliveRef, unref as keepaliveUnref } from './event-loop-keepalive.ts';
 
 interface PendingImportsState {
@@ -17,7 +18,7 @@ interface PendingImportsState {
 }
 
 const SLOT = Symbol.for('rifty.runtime-js.pending-imports.v1');
-const realm = globalThis as typeof globalThis & { [SLOT]?: PendingImportsState };
+const realm = realmRecord as { [SLOT]?: PendingImportsState };
 // One per realm, created at load (before guest code): several bundles share a realm.
 if (realm[SLOT] === undefined) {
   Object.defineProperty(realm, SLOT, {

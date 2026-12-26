@@ -1,6 +1,6 @@
 /** kill(2) over the process table (ADR-0634): who a signal reaches and what ends. */
 import { execFileSync } from 'node:child_process';
-import type { SignalName } from '@riftydev/io';
+import { type SignalName, realmRecord } from '@riftydev/io';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getKernelDispatcher } from '../src/ipc/kernel-dispatcher.ts';
 import { SabRing, createSabRing } from '../src/ipc/sab-ring.ts';
@@ -118,7 +118,7 @@ describe('ProcessManager.signal', () => {
   beforeEach(() => setKernelWorkerUrl('https://example.invalid/kernel-worker.js'));
   afterEach(() => {
     for (const key of [KERNEL_GUEST_DEATH_KEY, KERNEL_PROCESS_SPEC_KEY])
-      Reflect.deleteProperty(globalThis, key);
+      Reflect.deleteProperty(realmRecord, key);
     clearWorkerFactoryForTests();
     clearKernelWorkerUrl();
     clearKernelDispatcher();

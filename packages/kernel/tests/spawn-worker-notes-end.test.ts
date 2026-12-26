@@ -2,6 +2,7 @@
  * ADR-0548: a realm notes when it last `terminate()`d a Worker it made; a creator that ends reads it
  * to outlive that Worker's termination notice. The Worker is the one stand-in (Node has no DOM Worker).
  */
+import { realmRecord } from '@riftydev/io';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { KERNEL_LAST_WORKER_END_KEY, lastWorkerEnd } from '../src/shared-globals.ts';
 import {
@@ -37,7 +38,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  Reflect.deleteProperty(globalThis, KERNEL_LAST_WORKER_END_KEY);
+  Reflect.deleteProperty(realmRecord, KERNEL_LAST_WORKER_END_KEY);
   clearWorkerFactoryForTests();
   clearKernelWorkerUrl();
   clearKernelDispatcher();

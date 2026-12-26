@@ -21,9 +21,9 @@ PR #408 review probe ran `sandbox.toolchain.runBin` and printed `typeof require`
 (recorded in `reference/pr-408-final-green.json`; not a committed carrier).
 Declared in compat process.md "Shared realm across no-COI `node` invocations".
 `startBin` (resident) is unmeasured. Same in-place-host drift as
-`distribution/no-coi-sibling-hosts-sync-fatal` (sync fatal terminal). Rifty's
-`__rifty` and `__riftyImport` globals are visible to every no-COI `node`
-(declared; Node has neither). Fault: `sibling-drift` between in-place hosts.
+`distribution/no-coi-sibling-hosts-sync-fatal` (sync fatal terminal). The console
+mirror `__riftyImport` goes with `require`: hidden from project commands, seen by
+`runBin` (ADR-0675). Fault: `sibling-drift` between in-place hosts.
 
 Greptile on PR #408 (code read, `captureNodeProcessGlobals` in
 `module-loader/loader.ts`): when console eval has made the mirror
@@ -37,6 +37,4 @@ that.
 Owner distribution (workbench toolchain). Probe `startBin`; extend
 `tests/no-coi/no-coi-shared-realm.spec.ts` with `runBin`/`startBin` rows vs live
 Node; choose with `no-coi-sibling-hosts-sync-fatal` whether the in-place hosts
-share one invocation wrapper (§Class-kill) before changing either. Whether
-`__rifty` / `__riftyImport` should also be hidden from guest processes is a
-design question for the same owner (console eval relies on `__riftyImport`).
+share one invocation wrapper (§Class-kill) before changing either.

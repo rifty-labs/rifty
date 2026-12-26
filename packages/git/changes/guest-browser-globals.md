@@ -1,0 +1,1 @@
+- Internal: the page's origin and the host's `__RIFTY_GIT_CORS_PROXY__` are read past a program's Node globals (ADR-0675).

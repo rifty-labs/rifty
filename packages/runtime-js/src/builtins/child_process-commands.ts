@@ -1,3 +1,4 @@
+import { realmRecord } from '@riftydev/io';
 import { createChildOutput } from '@riftydev/kernel/internal';
 /**
  * The host's command executor (ADR-0595): what this machine runs for a
@@ -111,7 +112,7 @@ const EXECUTOR = Symbol.for('rifty.runtime-js.child-command-executor.v1');
 
 /** Install (or with `null` remove) this realm's command executor. */
 export function installChildCommandExecutor(executor: ChildCommandExecutor | null): void {
-  Object.defineProperty(globalThis, EXECUTOR, {
+  Object.defineProperty(realmRecord, EXECUTOR, {
     value: executor,
     configurable: true,
     writable: true,
@@ -119,7 +120,7 @@ export function installChildCommandExecutor(executor: ChildCommandExecutor | nul
 }
 
 export function childCommandExecutor(): ChildCommandExecutor | null {
-  return (globalThis as { [EXECUTOR]?: ChildCommandExecutor | null })[EXECUTOR] ?? null;
+  return (realmRecord as { [EXECUTOR]?: ChildCommandExecutor | null })[EXECUTOR] ?? null;
 }
 
 const ERRNO = {

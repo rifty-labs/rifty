@@ -550,6 +550,10 @@ describe('installAbortSignalPatch (Cs)', () => {
     const resolveRel = (s: string) =>
       s
         .replace(
+          "'./browser-globals.ts'",
+          JSON.stringify(pathToFileURL(join(here, 'browser-globals.ts')).href),
+        )
+        .replace(
           "'./events/bindings.ts'",
           JSON.stringify(pathToFileURL(join(here, 'events/bindings.ts')).href),
         )

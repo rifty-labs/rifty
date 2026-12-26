@@ -155,6 +155,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0663 | Node's own util.inspect |
 | 0664 | Browser hosts run process.nextTick in Node's order: a turn around every loop entry, a postTask hop past the microtasks |
 | 0674 | node:vm runs on the page's own engine by default |
+| 0675 | A guest program's global object has Node's names |
 | 0680 | TypeScript runs as Node 24 runs it: types stripped by amaro |
 | 0681 | process.cpuUsage() sums a program's running time |
 

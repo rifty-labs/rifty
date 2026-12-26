@@ -357,7 +357,7 @@ describe('WebAssembly streaming entry points: Node shape, named gap', () => {
  * Release and drain order: `runtime-js` `host-async-keepalive.test.ts`.
  */
 const ACCOUNTING = `const STATE = Symbol.for('rifty.runtime-js.event-loop-keepalive.v1');
-const refs = () => globalThis[STATE]?.refCount ?? 0;
+const refs = () => globalThis[Symbol.for('rifty.realm.v1')]?.[STATE]?.refCount ?? 0;
 const tiny = moduleBytes({ functions: 1, adds: 1 });
 const delta = (call) => { const before = refs(); call().catch(() => {}); return refs() - before; };
 console.log('held', [

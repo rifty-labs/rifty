@@ -2,7 +2,7 @@
  * Fetch classes/bodies are JS-owned (ADR-0541); only actual host requests hold refs.
  */
 
-import { HOST_BROADCAST_CHANNEL } from '@riftydev/io';
+import { HOST_BROADCAST_CHANNEL, realmRecord } from '@riftydev/io';
 import { assertGuestAlive, atGuestDeath } from '@riftydev/kernel/internal';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import {
@@ -185,9 +185,9 @@ function installBroadcastChannelKeepalive(target: HostAsyncTarget): void {
   // rifty's own channels open the native constructor (`openHostBroadcastChannel`).
   if (
     typeof target.BroadcastChannel === 'function' &&
-    !Object.hasOwn(target, HOST_BROADCAST_CHANNEL)
+    !Object.hasOwn(realmRecord, HOST_BROADCAST_CHANNEL)
   ) {
-    Object.defineProperty(target, HOST_BROADCAST_CHANNEL, {
+    Object.defineProperty(realmRecord, HOST_BROADCAST_CHANNEL, {
       value: hostChannel(target.BroadcastChannel),
     });
   }

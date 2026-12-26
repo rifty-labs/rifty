@@ -5,6 +5,9 @@
  * Worker: a reader takes the last result and asks for the next. No reader, no measurement.
  */
 
+import { isWorker } from './browser-globals.ts';
+import { realmRecord } from './realm-record.ts';
+
 export type TabMemoryBuffer = SharedArrayBuffer;
 
 export interface TabMemory {
@@ -45,12 +48,12 @@ const PAGE_TAB = Symbol.for('rifty.host.page-tab-memory.v1');
 
 /** Page only: this page's buffer, served from the first call on; none where it cannot measure. */
 export function pageTabMemory(): TabMemoryBuffer | undefined {
-  const page = globalThis as { [PAGE_TAB]?: () => TabMemoryBuffer };
+  const page = realmRecord as { [PAGE_TAB]?: () => TabMemoryBuffer };
   const held = page[PAGE_TAB]?.();
   if (held !== undefined) return held;
   const performance = globalThis.performance as PagePerformance | undefined;
   if (
-    typeof WorkerGlobalScope !== 'undefined' ||
+    isWorker() ||
     globalThis.crossOriginIsolated !== true ||
     typeof performance?.measureUserAgentSpecificMemory !== 'function' ||
     performance.memory === undefined ||

@@ -1,5 +1,5 @@
 /** Node timers, scheduled one host turn at a time. */
-import { primordials, resistingOnceOptions } from '@riftydev/io';
+import { browserGlobals, isWorker, primordials, resistingOnceOptions } from '@riftydev/io';
 import {
   type InspectOptions,
   asyncContext,
@@ -527,10 +527,9 @@ const channel: MessageChannel | null =
   hostSetImmediate === null && typeof MessageChannel === 'function' ? new MessageChannel() : null;
 // Native Node test/embedding hosts auto-ref onmessage. Chromium lifetime is
 // already owned by keepaliveRef; never invoke the guest MessagePort ref shim.
-const nativeImmediatePort =
-  typeof WorkerGlobalScope === 'undefined'
-    ? (channel?.port1 as HostTimerRefHooks | undefined)
-    : undefined;
+const nativeImmediatePort = !isWorker()
+  ? (channel?.port1 as HostTimerRefHooks | undefined)
+  : undefined;
 const refImmediateHost = nativeImmediatePort?.ref?.bind(nativeImmediatePort);
 const unrefImmediateHost = nativeImmediatePort?.unref?.bind(nativeImmediatePort);
 
@@ -611,7 +610,7 @@ export function queueIoCompletion(run: () => void): () => void {
 }
 
 type PostTask = (run: () => void, options: { priority: 'user-blocking' }) => unknown;
-const scheduler = (globalThis as { scheduler?: { postTask?: PostTask } }).scheduler;
+const scheduler = (browserGlobals() as { scheduler?: { postTask?: PostTask } }).scheduler;
 const postTask = scheduler?.postTask?.bind(scheduler);
 
 /**
@@ -640,7 +639,7 @@ export function pollCallbackQueue(): (run: () => void, holds?: boolean) => void 
           returned = true;
         } catch (error) {
           // A task's throw would be a rejection.
-          reportError(error);
+          browserGlobals().reportError(error);
         } finally {
           closeTurn(turn, returned);
         }

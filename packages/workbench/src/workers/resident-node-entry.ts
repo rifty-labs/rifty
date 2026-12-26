@@ -1,3 +1,4 @@
+import { browserGlobals } from '@riftydev/io';
 import {
   type PortRegistrationOwner,
   isPortRegisteredBy,
@@ -99,7 +100,7 @@ async function rejectAtProcessEnd(
     event.preventDefault();
     fatal(event.error);
   };
-  globalThis.addEventListener('error', onUncaught);
+  browserGlobals().addEventListener('error', onUncaught);
   try {
     await drainProgramEntry(
       completion,
@@ -113,7 +114,7 @@ async function rejectAtProcessEnd(
   } catch (error) {
     throw isNodeProcessExiting(riftyProcess) && !released() ? fatal(error) : error;
   } finally {
-    globalThis.removeEventListener('error', onUncaught);
+    browserGlobals().removeEventListener('error', onUncaught);
   }
 }
 

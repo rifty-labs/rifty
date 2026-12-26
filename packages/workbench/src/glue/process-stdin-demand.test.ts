@@ -1,4 +1,4 @@
-import { Duplex, type StdinState } from '@riftydev/io';
+import { Duplex, type StdinState, realmRecord } from '@riftydev/io';
 import { WorkerInput } from '@riftydev/kernel/internal';
 import { installInputStream, makeStdinReader } from '@riftydev/runtime-js/internal';
 import { TerminalLineDiscipline } from '@riftydev/shell';
@@ -511,7 +511,7 @@ describe('a poll of stdin that blocks its thread', () => {
       KERNEL_GUEST_DEATH_KEY: string;
       watchGuestDeath(told: () => boolean): void;
     }>('../../../kernel/src/shared-globals.ts');
-    closers.push(() => Reflect.deleteProperty(globalThis, KERNEL_GUEST_DEATH_KEY));
+    closers.push(() => Reflect.deleteProperty(realmRecord, KERNEL_GUEST_DEATH_KEY));
     let dead = false;
     watchGuestDeath(() => dead);
     let asked = 0;

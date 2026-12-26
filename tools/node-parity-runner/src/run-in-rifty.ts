@@ -624,12 +624,13 @@ async function installHttpMode(): Promise<() => void> {
   await import('@riftydev/net/register-builtins');
   const { dispatchToPort, listPorts, unregisterPort } = await import('@riftydev/net/registry');
   const { releasePort } = await import('@riftydev/net');
+  const { realmRecord } = await import('../../../packages/io/src/realm-record.ts');
   // As in COI: `listen` has its port at once (ADR-0671).
   (await import('../../../packages/io/src/port-table.ts')).createPortTable();
   const priorRequest = Object.getOwnPropertyDescriptor(globalThis, '__riftyHttpRequest');
   const priorPorts = new Set(listPorts());
   const cleanups = new CleanupStack();
-  cleanups.defer(() => Reflect.deleteProperty(globalThis, Symbol.for('rifty.host.port-table.v1')));
+  cleanups.defer(() => Reflect.deleteProperty(realmRecord, Symbol.for('rifty.host.port-table.v1')));
   cleanups.defer(() => restoreGlobalDescriptor('__riftyHttpRequest', priorRequest));
   cleanups.defer(() => {
     // Only this case's binds are owned here. A pre-existing registry entry is

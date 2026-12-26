@@ -1,3 +1,4 @@
+import { realmRecord } from '@riftydev/io';
 import {
   KERNEL_PROCESS_SPEC_KEY,
   globalProcessManager,
@@ -23,7 +24,7 @@ import { NodeProcess, setProcessCwd } from './process.ts';
 
 afterEach(() => {
   vi.restoreAllMocks();
-  Reflect.deleteProperty(globalThis, KERNEL_PROCESS_SPEC_KEY);
+  Reflect.deleteProperty(realmRecord, KERNEL_PROCESS_SPEC_KEY);
   resetNodeEntryWorkerUrl();
   resetSyncMirror();
   setProcessCwd('/workspace');

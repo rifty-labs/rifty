@@ -11,6 +11,8 @@
  * Declared here so it's testable in Node (no `Worker` global) without a
  * `lib.dom`-wide dependency leak.
  */
+import { browserGlobals } from '@riftydev/io';
+
 export interface WorkerLike {
   postMessage(message: unknown, transfer?: ReadonlyArray<Transferable>): void;
   terminate(): void;
@@ -40,5 +42,6 @@ export function clearWorkerFactoryForTests(): void {
  */
 export function makeKernelWorker(url: string | URL): WorkerLike {
   if (workerFactoryForTests !== null) return workerFactoryForTests(url);
+  const { Worker } = browserGlobals();
   return new Worker(url, { type: 'module' }) as unknown as WorkerLike;
 }

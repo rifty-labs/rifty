@@ -1,3 +1,5 @@
+import { isWorker } from './browser-globals.ts';
+import { realmRecord } from './realm-record.ts';
 import { type TabMemoryBuffer, pageTabMemory } from './tab-memory.ts';
 
 /** What a page reads about memory for its Workers, which have no such API. */
@@ -16,7 +18,7 @@ function validLimit(value: unknown): value is number {
 
 /** A raw Worker can also be started by an external host. */
 export function inheritPageMemory(memory: unknown): void {
-  if (typeof memory !== 'object' || memory === null || Object.hasOwn(globalThis, PAGE_MEMORY))
+  if (typeof memory !== 'object' || memory === null || Object.hasOwn(realmRecord, PAGE_MEMORY))
     return;
   const { heapSizeLimit, tab } = memory as { [K in keyof PageMemory]: unknown };
   const value: PageMemory = {
@@ -25,17 +27,17 @@ export function inheritPageMemory(memory: unknown): void {
       ? { tab }
       : {}),
   };
-  Object.defineProperty(globalThis, PAGE_MEMORY, { value: () => value });
+  Object.defineProperty(realmRecord, PAGE_MEMORY, { value: () => value });
 }
 
 export function inheritedPageMemory(): PageMemory | undefined {
-  return (globalThis as { [PAGE_MEMORY]?: () => PageMemory })[PAGE_MEMORY]?.();
+  return (realmRecord as { [PAGE_MEMORY]?: () => PageMemory })[PAGE_MEMORY]?.();
 }
 
 /** Forward the page's reading, never the spawning realm's explicit engine reader. */
 export function pageMemoryForWorker(): PageMemory | undefined {
   const inherited = inheritedPageMemory();
-  if (inherited !== undefined || typeof WorkerGlobalScope !== 'undefined') return inherited;
+  if (inherited !== undefined || isWorker()) return inherited;
   const performance = globalThis.performance as
     | { memory?: { jsHeapSizeLimit?: unknown } }
     | undefined;
