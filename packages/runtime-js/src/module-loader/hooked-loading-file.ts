@@ -7,6 +7,7 @@ import { Buffer, NotImplementedError } from '@riftydev/io';
 import { isAbsolute, joinPath } from '@riftydev/vfs/internal';
 import { isLoaderBuiltin } from '../builtins/module.ts';
 import { getProcessCwd } from '../builtins/process.ts';
+import { setModuleFrames } from '../internal/error-stack-hook.ts';
 import { invalidArgValue } from '../internal/node-received.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { ERR_INVALID_ARG_TYPE, nodeError } from '../internal/node-validators.ts';
@@ -22,8 +23,13 @@ import { filenameToUrl, mainImporter } from './module-url.ts';
 import { nodeExtname } from './resolved-module-read.ts';
 import { withConditions } from './resolver-profile.ts';
 
+/** The file's `sourceURL`. */
+const NODE_FILE = 'node:internal/modules/customization_hooks';
+// Before a program can replace them.
+const globals = { Error, Map, RangeError, Set, TypeError, WeakMap };
 /** What the file takes from the bundle: `HOST` of the generator names each one's module. */
 const host = () => ({
+  ...globals,
   Buffer,
   NotImplementedError,
   isAbsolute,
@@ -49,6 +55,12 @@ const host = () => ({
 });
 
 let create: typeof createHookedLoading | undefined;
+function open(): typeof createHookedLoading {
+  const opened = hookedLoadingOver(host());
+  // Its frames under a hook are Node's file, not an `eval`.
+  setModuleFrames(NODE_FILE, NODE_FILE, '', 0, []);
+  return opened;
+}
 
 export interface LoaderHooks {
   /** The loader's one question on its fast path: whether any hook was ever registered. */
@@ -65,7 +77,7 @@ export function createLoaderHooks(seams: HookedLoadingSeams): LoaderHooks {
       return loading?.active === true;
     },
     get loading() {
-      create ??= hookedLoadingOver(host());
+      create ??= open();
       loading ??= create(seams);
       return loading;
     },

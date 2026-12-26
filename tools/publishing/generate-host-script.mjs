@@ -1,7 +1,8 @@
 /**
  * TypeScript modules as a file a program's first use reads (ADR-0640): `entry` and what it imports, by
  * the pinned esbuild, names kept, as a script over `host` and `module`. `host` names what it shares
- * with the bundle, by the module each is imported from. Beside it `asset-url.ts`, its URL.
+ * with the bundle, by the module each is imported from; `globals`, the built-ins it takes from there
+ * too: a program may have replaced its own before the file is read. Beside it `asset-url.ts`, its URL.
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -31,6 +32,7 @@ export async function generateHostScript({
   generator,
   command,
   notice = '',
+  globals = [],
 }) {
   const source = fileURLToPath(new URL(`../../packages/runtime-js/src/${entry}`, import.meta.url));
   const directory = dirname(source);
@@ -44,10 +46,14 @@ export async function generateHostScript({
     format: 'iife',
     globalName: 'engine',
     target: 'es2022',
-    minifySyntax: true,
+    // Not `minifySyntax`: it drops the names of function expressions, which stacks show.
     minifyWhitespace: true,
-    // The body of a function; its frames read as Node's own.
-    footer: { js: `module.exports = engine.${exported};\n//# sourceURL=${sourceURL}` },
+    // esbuild's own "use strict" is no directive behind a statement.
+    banner: {
+      js: globals.length > 0 ? `'use strict';\nconst { ${globals.join(', ')} } = host;` : '',
+    },
+    // The body of a function; its frames read as Node's own. In brackets: cut anywhere it does not parse.
+    footer: { js: `module.exports = (engine.${exported});\n//# sourceURL=${sourceURL}` },
     plugins: [fromHost(host)],
   });
   const outside = Object.keys(metafile.inputs).filter(

@@ -1,5 +1,5 @@
 /** `module-hooks.js` as a file (ADR-0640): what reads it, what a missing or broken one says, and that the next registration reads again. */
-import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,6 +9,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 const FILE = fileURLToPath(
   new URL('../../src/module-loader/generated/module-hooks.js', import.meta.url),
 );
+const TEXT = readFileSync(FILE, 'utf8');
 const realm = globalThis as Record<string, unknown>;
 
 let loader: import('../../src/module-loader/loader.ts').ModuleLoader;
@@ -70,6 +71,7 @@ it.each([
   ['an HTML fallback page', '<!doctype html>', 'Unexpected token'],
   ['a cut file', 'var engine=(()=>{', ''],
   ['another script', '1;', 'not the file'],
+  ['the file cut in its last statement', TEXT.slice(0, TEXT.lastIndexOf('engine.') + 6), ''],
 ])('%s fails by name', (_name, text, reason) => {
   const hooks = loader.require('./hooks.cjs') as Hooks;
   writeFileSync(join(directory, 'module-hooks.js'), text);
