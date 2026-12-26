@@ -31,15 +31,9 @@ const SOURCES = [
 
 const { apply } = Reflect;
 // A program may replace the global one; the browser's reasons are of this one.
-const { AbortController, AbortSignal, DOMException, Event: NativeEvent } = globalThis;
+const { AbortController, AbortSignal, DOMException, Event: NativeEvent, EventTarget } = globalThis;
 const turns = new WeakMap<object, Handler>();
 
-/**
- * Read through a receiver's traps, as Node reads the symbols it keeps listeners under: the getter
- * leaves in `read` whom it was called on. It returns nothing a trap could wrap into one more `Proxy`.
- */
-const kSelf = Symbol('kSelf');
-let read: unknown;
 /** Who `dispatchEvent` was called on, where the browser knows only the object behind. */
 const receivers = new WeakMap<object, object>();
 
@@ -49,6 +43,29 @@ let brand: NativeMethod;
 let phaseOf: NativeMethod;
 let targetOf: NativeMethod;
 
+/**
+ * Whom a read through `target`'s traps ends on, as Node's reads of the symbols it keeps listeners
+ * under. The getter stands for this one read: a global object inherits its key. It gives nothing a
+ * trap could wrap into one more `Proxy`.
+ */
+function readThrough(target: object): unknown {
+  const key = Symbol('kSelf');
+  let self: unknown;
+  Reflect.defineProperty(EventTarget.prototype, key, {
+    get(this: unknown) {
+      self = this;
+      return undefined;
+    },
+    configurable: true,
+  });
+  try {
+    void (target as { [key]?: undefined })[key];
+  } finally {
+    Reflect.deleteProperty(EventTarget.prototype, key);
+  }
+  return self;
+}
+
 /** The browser's own object behind `target`: its methods refuse any other (`Illegal invocation`). */
 function behind(target: unknown): unknown {
   let at = target;
@@ -57,12 +74,11 @@ function behind(target: unknown): unknown {
       apply(brand, at, ['', null]);
       return at;
     } catch {
-      read = undefined;
-      void (at as { [kSelf]?: undefined })[kSelf];
+      const self = readThrough(at);
       at =
-        read === undefined || read === at
+        self === undefined || self === at
           ? (installedProxyIdentity()?.targetOf(at) ?? Object.getPrototypeOf(at))
-          : read;
+          : self;
     }
   }
   return target;
@@ -225,12 +241,6 @@ export function installTurnEvents(): void {
   abortedOf = Object.getOwnPropertyDescriptor(AbortSignal.prototype, 'aborted')
     ?.get as NativeMethod;
   turnEvents.behind = behind;
-  Object.defineProperty(prototype, kSelf, {
-    get(this: unknown) {
-      read = this;
-      return undefined;
-    },
-  });
   wrapMethod(prototype, 'addEventListener', (native, target, args) =>
     apply(native, behind(target), withSignal(withTurn(target, args, asTurn))),
   );
