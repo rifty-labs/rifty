@@ -138,6 +138,9 @@ const SEQUENCES: Record<string, readonly Step[]> = {
   ],
 };
 
+/** A step's second name (a link's path, a rename's destination). */
+const to = (step: Step): string => (step.length === 3 ? step[2] : '');
+
 /** What a call answers: `ok` or the error's code. */
 const answer = (fn: () => unknown): string => {
   try {
@@ -156,8 +159,8 @@ function runStore(fs: FsSync, step: Step): string {
     else if (op === 'write') fs.writeFileSync(a, new Uint8Array([1]));
     else if (op === 'rm' || op === 'rmdir') fs.rmSync(a, {});
     else if (op === 'rmr') fs.rmSync(a, { recursive: true, force: true });
-    else if (op === 'symlink') fs.symlinkSync(a, step[2]);
-    else fs.renameSync(a, step[2]);
+    else if (op === 'symlink') fs.symlinkSync(a, to(step));
+    else fs.renameSync(a, to(step));
   });
 }
 
@@ -171,8 +174,8 @@ function runReal(dir: string, step: Step): string {
     else if (op === 'rm') node.unlinkSync(at(a));
     else if (op === 'rmdir') node.rmdirSync(at(a));
     else if (op === 'rmr') node.rmSync(at(a), { recursive: true, force: true });
-    else if (op === 'symlink') node.symlinkSync(a, at(step[2]));
-    else node.renameSync(at(a), at(step[2]));
+    else if (op === 'symlink') node.symlinkSync(a, at(to(step)));
+    else node.renameSync(at(a), at(to(step)));
   });
 }
 
