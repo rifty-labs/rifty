@@ -13,9 +13,9 @@ export function wordBoundary(
   const left = direction === 'left';
   const step = left ? -1 : 1;
   // As with previousSegment/nextSegment, a grapheme containing the cursor belongs to the right.
-  let index = left
-    ? segments.findLastIndex((segment) => segment.end <= cursor)
-    : segments.findIndex((segment) => segment.end > cursor);
+  let index = segments.findIndex((segment) => segment.end > cursor);
+  if (index === -1) index = segments.length;
+  if (left) index--;
   let segment = segments[index];
   let offset = cursor;
   while (segment && whitespace.test(segment.text)) {
