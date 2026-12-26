@@ -451,13 +451,11 @@ export function createWorkbenchProjectVfs(
     intents: readonly VfsMutationIntent[],
     mutationKind: 'guest' | null,
     apply: (preflight?: VfsPathPreflight) => MaybeSync<MutationOutcome<T>>,
-    /** Inside its own barrier's critical step: ahead of what that barrier holds. */
-    entryNow: <R>(work: () => MaybeSync<R>) => MaybeSync<R> = afterGateNow,
   ): MaybeSync<T> => {
     if (fatalError !== null) throw fatalError;
     return onLater(
       () =>
-        entryNow(() =>
+        afterGateNow(() =>
           chain(enterAdmission, (admission) =>
             always(
               () =>
@@ -500,23 +498,17 @@ export function createWorkbenchProjectVfs(
       | WorkbenchRecoverableMutationResult<T>
       | Promise<WorkbenchRecoverableMutationResult<T>>,
   ): Promise<T> => {
-    // Admitted in the barrier's critical step: ahead of the writes the barrier held.
-    const { result } = await withPublicationBarrier(() => ({
-      result: later(() =>
-        admitMutationNow(
-          intents,
-          null,
-          async () => {
-            const result = await apply();
-            return result.status === 'committed'
-              ? { kind: 'publish-success' as const, value: result.value }
-              : { kind: 'suppress-failure' as const, error: result.error };
-          },
-          (work) => work(),
-        ),
-      ),
-    }));
-    return result;
+    // Its place at the gate is taken now, its barrier holding it: after what is held already.
+    const barrier = withPublicationBarrier(() => undefined);
+    const result = later(() =>
+      admitMutationNow(intents, null, async () => {
+        const result = await apply();
+        return result.status === 'committed'
+          ? { kind: 'publish-success' as const, value: result.value }
+          : { kind: 'suppress-failure' as const, error: result.error };
+      }),
+    );
+    return (await Promise.all([barrier, result]))[1];
   };
 
   const recoverableProjectReplace = async <T>(
@@ -526,14 +518,16 @@ export function createWorkbenchProjectVfs(
       | Promise<WorkbenchRecoverableMutationResult<T>>,
   ): Promise<T> => {
     const intents = Object.freeze([{ kind: 'replace' as const, path: projectRoot }]);
-    // Admitted and in the package FIFO in the barrier's critical step: ahead of the writes the
-    // barrier held.
-    const { operation } = await withPublicationBarrier(() => {
-      const operation = replaceProject(enterAdmission());
-      track(operation.then(() => undefined));
-      return { operation };
-    });
-    return operation;
+    // Its place at the gate is taken now, its barrier holding it: after what is held already.
+    const barrier = withPublicationBarrier(() => undefined);
+    const operation = later(() =>
+      afterGateNow(() => {
+        const replaced = replaceProject(enterAdmission());
+        track(replaced.then(() => undefined));
+        return replaced;
+      }),
+    );
+    return (await Promise.all([barrier, operation]))[1];
 
     async function replaceProject(admission: PublicationAdmission): Promise<T> {
       let outcome: MutationOutcome<T> | undefined;
