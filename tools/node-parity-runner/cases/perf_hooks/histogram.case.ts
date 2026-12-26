@@ -72,6 +72,37 @@ const c: ParityCase = {
     attempt('bigint 0', () => wide.record(0n));
     attempt('bigint 2^63', () => wide.record(2n ** 63n));
 
+    const limit = 2n ** 63n - 1n;
+    wide.reset();
+    wide.record(limit);
+    console.log(readings(wide), big(wide));
+    wide.record(limit); // signed sum wraps
+    console.log(readings(wide), big(wide));
+    wide.record(1);
+    console.log(readings(wide), big(wide));
+
+    const coarse = createHistogram({ lowest: 1000 });
+    coarse.record(1);
+    const merged = createHistogram();
+    merged.add(coarse); // the source bucket's lower bound is zero
+    console.log(readings(merged), big(merged));
+    merged.record(2_000_000);
+    console.log(readings(merged), big(merged));
+    merged.reset();
+    console.log(readings(merged), big(merged));
+    merged.record(2_000_000);
+    merged.record(2_100_000);
+    console.log(readings(merged), big(merged));
+
+    // Guest iteration hooks cannot observe the native histogram's storage.
+    for (const key of ['forEach', 'findIndex']) {
+      attempt(key, () => {
+        Float64Array.prototype[key] = () => { throw new Error(key); };
+        try { return readings(merged); }
+        finally { delete Float64Array.prototype[key]; }
+      });
+    }
+
     const a = createHistogram();
     const b = createHistogram({ figures: 2 });
     const small = createHistogram({ highest: 100 });
