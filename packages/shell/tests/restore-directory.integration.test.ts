@@ -74,22 +74,20 @@ it.each(['entry/new', 'entry/nested/new'])(
     expect(Buffer.from(fs.readFileBytesSync('/r/entry')).toString()).toBe(
       readFileSync(join(cwd, 'entry'), 'utf8'),
     );
-    expect(plans).toEqual([
-      child.split('/').map((_, index, parts) => `/r/${parts.slice(0, index + 1).join('/')}`),
-    ]);
+    // The file that comes back names the directory it replaces, as in `reset --hard`.
+    expect(plans).toEqual([['/r/entry', `/r/${child}`]]);
   },
 );
 
-it('refuses untracked obstructions before deleting any staged child or changing the index', async () => {
-  const { fs, shell, write } = await stagedDirectory('entry/nested/new');
-  write('entry/untracked', 'keep');
-  const index = fs.readFileBytesSync('/r/.git/index').slice();
-  const result = await shell.run('git restore -S -W -- entry');
-  expect(result.exitCode).not.toBe(0);
-  expect(fs.readFileBytesSync('/r/.git/index')).toEqual(index);
-  expect(Buffer.from(fs.readFileBytesSync('/r/entry/nested/new')).toString()).toBe('edited');
-  expect(Buffer.from(fs.readFileBytesSync('/r/entry/untracked')).toString()).toBe('keep');
-  expect(result.stderr).toContain('entry/untracked');
+it('replaces a directory with an untracked file in it like Git', async () => {
+  const { cwd, fs, client, plans, native, both, write } = await stagedDirectory('entry/nested/new');
+  write('entry/untracked', 'lost');
+  await both('restore -S -W -- entry');
+  expect(await client.listFiles()).toEqual(native('ls-files').trim().split('\n'));
+  expect(Buffer.from(fs.readFileBytesSync('/r/entry')).toString()).toBe(
+    readFileSync(join(cwd, 'entry'), 'utf8'),
+  );
+  expect(plans).toEqual([['/r/entry', '/r/entry/nested/new']]);
 });
 
 it('keeps staged descendants when the blob replacing them cannot be read', async () => {

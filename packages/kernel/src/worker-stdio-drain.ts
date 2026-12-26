@@ -70,7 +70,8 @@ const CONTROL_SEALED_INDEX = 6;
 // Writes of the child's threads its host has posted to the parent, on a channel of their own: neither
 // a later write of the child nor its end is shown before them.
 const THREAD_WRITES_INDEX = 7;
-// The number of the signal that ends the child, from the moment its host takes it.
+// The number of the signal that ends the child, from the moment its host takes it: the child sees it in
+// the middle of a computation, also while its realm lives on for its descendants (ADR-0651).
 const SIGNAL_INDEX = 8;
 // 1: a report of an uncaught error of the child's is to come through its host, which ends its lane
 // behind it (`acceptLaneEnd`): the end waits for that.
@@ -351,12 +352,12 @@ export function admitThreadWrite(state: WorkerOutputState): number {
   return stdout + stderr;
 }
 
-/** The host's side: `signal` ends the child, whatever exit of its own it still reports. */
+/** The host's side: `signal` ends the child, whatever it still reports and whatever comes later. */
 export function markSignalled(state: WorkerOutputState, signal: string): void {
-  stateAccess(state).store(SIGNAL_INDEX, SIGNALS[signal as SignalName]);
+  Atomics.compareExchange(stateAccess(state).words, SIGNAL_INDEX, 0, SIGNALS[signal as SignalName]);
 }
 
-/** The parent's side of {@link markSignalled}. */
+/** The parent's side of {@link markSignalled}, and the child's. */
 export function signalledBy(state: WorkerOutputState): SignalName | undefined {
   return signalName(stateAccess(state).load(SIGNAL_INDEX));
 }

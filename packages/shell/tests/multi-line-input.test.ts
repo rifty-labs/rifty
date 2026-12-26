@@ -46,9 +46,11 @@ describe('Shell — multi-line input', () => {
         }),
     );
 
-    const run = await shell.run('# start\nslow &\n');
+    const run = await shell.run('# start\nslow &\n', {
+      terminalInput: { raw: false, setRaw: () => {} },
+    });
 
-    expect(run.stdout).toBe('[1] Running slow\n');
+    expect(run.stderr).toMatch(/^\[1\] \d+\n$/u);
     finish();
   });
 

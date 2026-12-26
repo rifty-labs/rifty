@@ -22,6 +22,8 @@ import type { VfsDirent } from './types.ts';
  * links before the final name.
  */
 export interface FsSync {
+  /** `open(2)` of an entry that exists, a directory too: the file itself (ADR-0645). Follows. @throws `ENOENT`. */
+  openFileSync(path: string): OpenFile;
   existsSync(path: string): boolean;
   readFileBytesSync(path: string): Uint8Array;
   /**
@@ -123,6 +125,31 @@ export interface FsSync {
    * for its link-free paths (a link met is `ELINK`).
    */
   realpathSync(path: string): string;
+}
+
+/**
+ * An open file (ADR-0645): the file, not its path. It stays that file through a rename, a rewrite, an
+ * unlink and another file at its path; with no name left it lives until the last close.
+ */
+export interface OpenFile {
+  /** The same for the file's life, unique among the files of the realm that stores it. */
+  readonly ino: number;
+  /** Its path in this store now; `null` once it has none. */
+  pathSync(): string | null;
+  /** {@link FsSync.readFileRangeSync}, the caller's own bytes; `EISDIR` for a directory. */
+  readRangeSync(position: number, length: number): Uint8Array;
+  /** {@link FsSync.writeFileRangeSync}. */
+  writeRangeSync(data: Uint8Array, position: number | null): number;
+  /** `ftruncate(2)`: cut, or extended with zeros. */
+  truncateSync(size: number): void;
+  /** `fstat(2)`: `nlink` 0 once it has no name. */
+  statSync(): FsStat;
+  utimes(atimeMs: number, mtimeMs: number): void;
+  chmodSync(mode: number): void;
+  /** {@link FsSync.syncFile}. */
+  syncFile(): Promise<void> | undefined;
+  /** The holder is done with it: no call after. */
+  closeSync(): void;
 }
 
 /** ADR-0576 argument check shared by every range-serving store. */

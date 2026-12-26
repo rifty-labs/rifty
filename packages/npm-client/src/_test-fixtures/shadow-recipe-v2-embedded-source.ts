@@ -7,7 +7,9 @@ import type { Lockfile, LockfileEntry } from '../linker.ts';
 import type { Packument, VersionManifest } from '../registry.ts';
 import { RegistryClient } from '../registry.ts';
 import { type TarballCache, computeIntegrity } from '../tarball-cache.ts';
+import { npmLockText } from './npm-lock-text.ts';
 import { TAR_TRAILER, buildHeader, concat, gzip, padToBlock } from './tar-builder.ts';
+import { triggerPackument, twinOf } from './trigger-packument.mjs';
 
 export const SOURCE = 'lightningcss-wasm';
 export const SOURCE_VERSION = '1.32.0';
@@ -63,6 +65,7 @@ export interface RegistryEntry {
 }
 
 type EmbeddedLockfileEntry = LockfileEntry & {
+  license?: string;
   bundleDependencies?: string[];
   inBundle?: boolean;
 };
@@ -78,12 +81,10 @@ export interface ScopePaths {
 }
 
 export function scopePaths(scope: Scope): ScopePaths {
+  const alias = 'node_modules/lightningcss';
+  // npm hoists the package; its twin goes under it where the name above is taken.
   const acquisition =
-    scope === 'root' ? `node_modules/${SOURCE}` : `node_modules/nested-host/node_modules/${SOURCE}`;
-  const alias =
-    scope === 'root'
-      ? 'node_modules/lightningcss'
-      : 'node_modules/nested-host/node_modules/lightningcss';
+    scope === 'root' ? `node_modules/${SOURCE}` : `${alias}/node_modules/${SOURCE}`;
   return { acquisition, alias, child: `${acquisition}/node_modules/${BUNDLED}` };
 }
 
@@ -224,6 +225,12 @@ export class LedgerRegistry extends RegistryClient {
 
   override async getPackument(name: string): Promise<Packument> {
     this.packumentReads.push(name);
+    return this.#packument(name);
+  }
+
+  #packument(name: string): Packument {
+    const twin = twinOf(name);
+    if (twin && !this.#entries.has(name)) return triggerPackument(name, this.#packument(twin));
     const entries = this.#entries.get(name);
     if (!entries) throw new Error(`embedded contract registry has no packument for ${name}`);
     const versions: Record<string, VersionManifest> = {};
@@ -280,7 +287,7 @@ export async function writeProject(
     JSON.stringify({ name: 'fixture', version: '1.0.0', dependencies }),
   );
   if (lockfile === undefined) return undefined;
-  const bytes = new TextEncoder().encode(JSON.stringify(lockfile, null, 2));
+  const bytes = new TextEncoder().encode(npmLockText(lockfile));
   await vfs.writeFile('/project/package-lock.json', bytes);
   return bytes;
 }
@@ -314,7 +321,7 @@ export function parentOnlyLockfile(lockfile: Lockfile, scope: Scope): Lockfile {
   const rootDependencies = { ...(root.dependencies ?? {}) };
   Reflect.deleteProperty(rootDependencies, BUNDLED);
   root.dependencies = rootDependencies;
-  next.packages[paths.child] = { version: BUNDLED_VERSION, inBundle: true };
+  next.packages[paths.child] = { version: BUNDLED_VERSION, inBundle: true, license: 'MIT' };
   return next;
 }
 
@@ -343,6 +350,7 @@ export async function eddyBundleFor(
   const seen = new Set<string>();
   for (const [installPath, pinned] of Object.entries(lockfile.packages)) {
     if (installPath === '' || !pinned.resolved || !pinned.integrity) continue;
+    if (pinned.riftyShadowRecipe) continue;
     const source = byUrl.get(pinned.resolved);
     if (!source) throw new Error(`Eddy fixture has no pinned bytes for ${pinned.resolved}`);
     const key = `${source.manifest.name}@${pinned.version}`;

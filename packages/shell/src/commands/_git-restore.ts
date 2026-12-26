@@ -140,7 +140,7 @@ export async function doRestore(
   try {
     if (plan.staged) {
       // Before the first commit the index has the only copy.
-      await g.resolveRef('HEAD').catch((error: unknown) => {
+      await g.resolveRevision('HEAD').catch((error: unknown) => {
         throw isGitNotFound(error) ? new Error("could not resolve 'HEAD'") : error;
       });
     }
@@ -153,7 +153,9 @@ export async function doRestore(
       await g.checkout({
         op: 'restore',
         pathspecs,
-        ...(plan.staged ? { source: 'HEAD', removeMissing: true } : { source: plan.source }),
+        ...(plan.staged ? { source: 'HEAD' } : { source: plan.source, worktreeOnly: true }),
+        removeMissing: true,
+        cwd: ctx.cwd,
       });
     }
     return 0; // restore is silent

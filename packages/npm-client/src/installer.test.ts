@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { NotImplementedError } from '@riftydev/io';
 import { MemoryVfs, type Vfs } from '@riftydev/vfs';
 import { createMemoryFs } from '@riftydev/vfs/internal';
@@ -10,6 +11,7 @@ import {
   makePackageTarball,
   padToBlock,
 } from './_test-fixtures/tar-builder.ts';
+import { triggerPackument, twinOf } from './_test-fixtures/trigger-packument.mjs';
 import { install } from './installer.ts';
 import type { Packument, VersionManifest } from './registry.ts';
 import { RegistryClient } from './registry.ts';
@@ -40,6 +42,8 @@ class FakeRegistry extends RegistryClient {
     this.onTarball = onTarball;
   }
   override async getPackument(name: string): Promise<Packument> {
+    const twin = twinOf(name);
+    if (twin && !this.db.has(name)) return triggerPackument(name, await this.getPackument(twin));
     const versions = this.db.get(name);
     if (!versions) throw new Error(`fake registry: no packument for ${name}`);
     const versionsMap: Record<string, VersionManifest> = {};
@@ -50,8 +54,8 @@ class FakeRegistry extends RegistryClient {
   }
   override async getTarball(tarballUrl: string): Promise<Uint8Array> {
     this.onTarball();
-    // tarballUrl format we use below: `fake://<name>/<version>`
-    const match = /^fake:\/\/([^/]+)\/(.+)$/.exec(tarballUrl);
+    // tarballUrl format we use below: `https://fake.test/<name>/<version>`
+    const match = /^https:\/\/fake\.test\/([^/]+)\/(.+)$/.exec(tarballUrl);
     if (!match) throw new Error(`fake registry: bad tarball url ${tarballUrl}`);
     const [, encodedName, version] = match;
     const name = decodeURIComponent(encodedName ?? '');
@@ -95,7 +99,7 @@ async function makeEntry(
       version,
       dependencies,
       ...manifestExtras,
-      dist: { tarball: `fake://${encodeURIComponent(name)}/${version}` },
+      dist: { tarball: `https://fake.test/${encodeURIComponent(name)}/${version}` },
     },
     tarball: files
       ? await makePackageTarballWithFiles(name, version, manifestExtras, files)
@@ -371,10 +375,7 @@ describe('install — package ingress preflight (ADR-0261)', () => {
           assertPortablePaths: () => {},
         },
       ),
-    ).rejects.toMatchObject({
-      code: 'EINVALIDPACKAGETAR',
-      path: `node_modules/${name}`,
-    });
+    ).rejects.toMatchObject({ code: 'EINVALIDPACKAGENAME' });
 
     expect(vfsCalls).toEqual([]);
     expect(await vfs.exists('/proj/node_modules')).toBe(false);
@@ -600,7 +601,7 @@ describe('install — package ingress preflight (ADR-0261)', () => {
     const beforeLink = vi.fn();
     await expect(
       install('root', '1.0.0', { bad: '1.0.0' }, { vfs, cwd: '/proj', registry, beforeLink }),
-    ).rejects.toThrow('npm-client.package-bin.non-string-array-entry');
+    ).rejects.toThrow('The "path" argument must be of type string');
     expect(beforeLink).not.toHaveBeenCalled();
   });
 
@@ -660,11 +661,13 @@ describe('install — package.json defaults', () => {
 
     expect(result.lockfile.name).toBe('app');
     expect(result.lockfile.version).toBe('2.3.4');
-    expect(result.packages.map((p) => p.name).sort()).toEqual(['dep', 'dev', 'opt', 'pure']);
+    expect(result.packages.map((p) => p.name).sort()).toEqual(['dep', 'dev', 'native', 'opt']);
     expect(await vfs.exists('/proj/node_modules/dep/package.json')).toBe(true);
     expect(await vfs.exists('/proj/node_modules/dev/package.json')).toBe(true);
     expect(await vfs.exists('/proj/node_modules/opt/package.json')).toBe(true);
-    expect(await vfs.exists('/proj/node_modules/pure/package.json')).toBe(true);
+    expect(JSON.parse(await vfs.readFileText('/proj/node_modules/native/package.json')).name).toBe(
+      'pure',
+    );
   });
 
   it('writes declared root dependency maps instead of the hoisted transitive closure', async () => {
@@ -690,6 +693,7 @@ describe('install — package.json defaults', () => {
     const result = await install({ vfs, cwd: '/proj', registry: new FakeRegistry(db) });
 
     expect(result.lockfile.packages['']).toEqual({
+      name: 'app',
       version: '2.3.4',
       dependencies: { direct: '^1.0.0' },
       devDependencies: { dev: '~1.0.0' },
@@ -1038,17 +1042,23 @@ describe('install — package.json defaults', () => {
         overrides: { foo: barTarget },
       });
 
-    // First install: override foo → bar@1.0.0 → lockfile pins node_modules/bar@1.0.0.
+    // First install: override foo → bar@1.0.0 → lockfile pins bar@1.0.0 at node_modules/foo.
     await vfs.writeFile('/proj/package.json', pkg('bar@1.0.0'));
     const first = await install({ vfs, cwd: '/proj', registry: new FakeRegistry(db) });
-    expect(first.lockfile.packages['node_modules/bar']?.version).toBe('1.0.0');
+    expect(first.lockfile.packages['node_modules/foo']).toMatchObject({
+      name: 'bar',
+      version: '1.0.0',
+    });
 
     // Second install: only the changed override edge re-resolves.
     await vfs.writeFile('/proj/package.json', pkg('bar@2.0.0'));
     const second = await install({ vfs, cwd: '/proj', registry: new FakeRegistry(db) });
-    expect(second.lockfile.packages['node_modules/bar']?.version).toBe('2.0.0');
+    expect(second.lockfile.packages['node_modules/foo']).toMatchObject({
+      name: 'bar',
+      version: '2.0.0',
+    });
     expect(second.packages.map((p) => `${p.name}@${p.version}`).sort()).toEqual([
-      'bar@2.0.0',
+      'foo@2.0.0',
       'host@1.0.0',
     ]);
   });
@@ -1204,7 +1214,7 @@ describe('install — explicit range never falls through to dist-tags.latest', (
       caught = err;
     }
     expect(caught).toBeInstanceOf(Error);
-    expect((caught as Error).message).toContain('No matching version for express@^5');
+    expect((caught as Error).message).toContain('No matching version found for express@^5');
   });
 
   it('still uses dist-tags.latest when the range is `*` (unconstrained)', async () => {
@@ -1309,7 +1319,7 @@ describe('install — nested install for conflicting transitive versions (M11)',
     expect(result.packages.filter((pkg) => pkg.name === 'shared')).toHaveLength(1);
   });
 
-  it('does not reserve a root slot for an optional direct dependency whose acquisition fails', async () => {
+  it('keeps the place of an optional direct dependency whose acquisition fails, as npm does', async () => {
     const db = new Map<string, Map<string, FakeRegistryEntry>>();
     db.set('parent', new Map([['1.0.0', await makeEntry('parent', '1.0.0', { shared: '1.0.0' })]]));
     db.set(
@@ -1321,7 +1331,7 @@ describe('install — nested install for conflicting transitive versions (M11)',
     );
     class FailingOptionalRegistry extends FakeRegistry {
       override async getTarball(tarballUrl: string): Promise<Uint8Array> {
-        if (tarballUrl === 'fake://shared/2.0.0') {
+        if (tarballUrl === 'https://fake.test/shared/2.0.0') {
           throw new Error('optional shared@2 acquisition failed');
         }
         return await super.getTarball(tarballUrl);
@@ -1341,11 +1351,16 @@ describe('install — nested install for conflicting transitive versions (M11)',
 
     const result = await install({ vfs, cwd: '/proj', registry: new FailingOptionalRegistry(db) });
 
-    expect(result.lockfile.packages['node_modules/shared']?.version).toBe('1.0.0');
-    expect(result.lockfile.packages['node_modules/parent/node_modules/shared']).toBeUndefined();
+    expect(result.lockfile.packages['node_modules/shared']?.version).toBe('2.0.0');
+    expect(await vfs.exists('/proj/node_modules/shared')).toBe(false);
+    expect(
+      JSON.parse(
+        await vfs.readFileText('/proj/node_modules/parent/node_modules/shared/package.json'),
+      ).version,
+    ).toBe('1.0.0');
   });
 
-  it('[fault: torn-state] does not reserve a root slot for an optional direct dependency whose archive is invalid', async () => {
+  it('[fault: torn-state] keeps the place of an optional direct dependency whose archive is invalid', async () => {
     const db = new Map<string, Map<string, FakeRegistryEntry>>();
     db.set('parent', new Map([['1.0.0', await makeEntry('parent', '1.0.0', { shared: '1.0.0' })]]));
     const invalidOptional = await makeEntry('shared', '2.0.0');
@@ -1371,8 +1386,13 @@ describe('install — nested install for conflicting transitive versions (M11)',
 
     const result = await install({ vfs, cwd: '/proj', registry: new FakeRegistry(db) });
 
-    expect(result.lockfile.packages['node_modules/shared']?.version).toBe('1.0.0');
-    expect(result.lockfile.packages['node_modules/parent/node_modules/shared']).toBeUndefined();
+    expect(result.lockfile.packages['node_modules/shared']?.version).toBe('2.0.0');
+    expect(await vfs.exists('/proj/node_modules/shared')).toBe(false);
+    expect(
+      JSON.parse(
+        await vfs.readFileText('/proj/node_modules/parent/node_modules/shared/package.json'),
+      ).version,
+    ).toBe('1.0.0');
   });
 
   it('[fault: torn-state] does not let a failed optional materialization suppress a later required visit', async () => {
@@ -1716,7 +1736,7 @@ describe('install — onPackage progress hook (ADR-0134)', () => {
   it('does not fire for a skipped optional dependency whose fetch fails', async () => {
     const db = new Map<string, Map<string, FakeRegistryEntry>>();
     const broken = await makeEntry('broken', '1.0.0');
-    broken.manifest.dist = { tarball: 'fake://missing/9.9.9' };
+    broken.manifest.dist = { tarball: 'https://fake.test/missing/9.9.9' };
     db.set(
       'host',
       new Map([
@@ -1785,5 +1805,53 @@ describe('install — file modes (ADR-0596)', () => {
     expect(mode('modes/cli.js')).toBe(0o755);
     expect(mode('.bin/modes')).toBe(0o755);
     expect(mode('modes/lib.js')).toBe(0o644);
+  });
+});
+
+describe('install — beside the thread’s other work (ADR-0309)', () => {
+  /** `count` files, each write of which holds the thread: about a millisecond, never much less. */
+  async function slowInstall(count: number, onWrite: () => void) {
+    const work = new Uint8Array(2 << 20);
+    const files = Object.fromEntries(
+      Array.from({ length: count }, (_, i) => [`f${i}.js`, String(i)]),
+    );
+    const entry = await makeEntry('many', '1.0.0', {}, {}, files);
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/proj', { recursive: true });
+    const writeFile = vfs.writeFile.bind(vfs);
+    vi.spyOn(vfs, 'writeFile').mockImplementation((path, data) => {
+      createHash('sha256').update(work).digest();
+      onWrite();
+      return writeFile(path, data);
+    });
+    const registry = new FakeRegistry(new Map([['many', new Map([['1.0.0', entry]])]]));
+    return { vfs, registry };
+  }
+
+  it.each([
+    ['beside a program', false, 100],
+    ['alone', true, 400],
+  ])('gives the thread up while it writes: %s', async (_name, alone, atMost) => {
+    let written = 0;
+    let longest = 0;
+    const run = await slowInstall(400, () => {
+      written += 1;
+      longest = Math.max(longest, written);
+    });
+    const tick = () => {
+      written = 0;
+      timer = setImmediate(tick);
+    };
+    let timer = setImmediate(tick);
+    await install(
+      'root',
+      '1.0.0',
+      { many: '1.0.0' },
+      { vfs: run.vfs, cwd: '/proj', registry: run.registry, isAlone: () => alone },
+    );
+    clearImmediate(timer);
+    // Files between two turns of the event loop; a slower machine writes fewer.
+    expect(longest).toBeGreaterThan(0);
+    expect(longest).toBeLessThan(atMost);
   });
 });

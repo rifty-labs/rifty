@@ -10,6 +10,10 @@ code: [packages/runtime-js/src/builtins/fetch/network.ts, packages/runtime-js/sr
 
 ## Context
 
+Chromium, 2026-12-25, main 33436c799d: `fetch(outside).then((r) => console.log(r.status))`, the answer 1 MB or 12 MB
+and complete: the process does not exit in 9 s; 20 B and 60 KB exit at once. Node exits in 31 ms with 12 MB.
+No deadline ends such a program: it runs until it is stopped (a no-COI command and `runBin` ended at 600 s before).
+
 Node 24.16.0, loopback server sends 512 KiB and never ends. Drop both
 Response and body without reading. On 1f3a518a3 and with the fetch abort fix,
 both objects collect, but the server sees no close and `activeRefs()` stays
@@ -26,8 +30,9 @@ for mode in node guest; do
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { setTimeout as wait } from 'node:timers/promises';
-let refs;
+let refs, host = '127.0.0.1';
 if (process.argv[2] === 'guest') {
+  host = (await import('./packages/runtime-js/tests/fetch/outside-host.mjs')).outsideHost;
   (await import('./packages/runtime-js/src/builtins/fetch/install.ts')).installNodeFetch();
   refs = (await import('./packages/runtime-js/src/internal/event-loop-keepalive.ts')).activeRefs;
 }
@@ -39,7 +44,7 @@ const server = createServer((_, res) => {
 server.listen(0, '127.0.0.1');
 await once(server, 'listening');
 const ac = new AbortController();
-const url = 'http://127.0.0.1:' + server.address().port;
+const url = 'http://' + host + ':' + server.address().port;
 const weak = await fetch(url, { signal: ac.signal }).then(r => [new WeakRef(r), new WeakRef(r.body)]);
 await wait(150);
 for (let i = 0; i < 10; i++) { globalThis.gc(); await wait(20) }

@@ -793,7 +793,7 @@ globalThis.onmessage = ({ data }) => {
     expect(new Int32Array(carried.sab)[0]).toBe(5);
   });
 
-  it('refuses at new Worker, before any spawn: an uncloneable workerData, a bad list, a listed port', () => {
+  it('refuses at new Worker, before any spawn: an uncloneable workerData, a bad list', () => {
     vi.spyOn(globalProcessManager, 'spawnWorker').mockImplementation((_command, _spec) =>
       makeFakeWorkerHandle([]),
     );
@@ -821,21 +821,6 @@ globalThis.onmessage = ({ data }) => {
         message: 'Found invalid value in transferList.',
       }),
     );
-    // Declared ceiling: a port moved at construction is the sync-bridge shape (esbuild *Sync).
-    const { port1, port2 } = new MessageChannel();
-    expect(
-      () =>
-        new Worker('/workspace/w.mjs', {
-          workerData: { port: port2, buffer },
-          transferList: [buffer, port2],
-        }),
-    ).toThrow(
-      expect.objectContaining({
-        name: 'NotImplementedError',
-        feature: 'worker_threads.Worker.transferList.MessagePort',
-      }),
-    );
-    port1.close();
     expect(buffer.byteLength).toBe(2);
     expect(globalProcessManager.spawnWorker).not.toHaveBeenCalled();
   });

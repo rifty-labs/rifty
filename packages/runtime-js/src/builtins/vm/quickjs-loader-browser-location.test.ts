@@ -53,6 +53,7 @@ beforeEach(() => {
   vi.resetModules();
   Reflect.deleteProperty(realmRecord, runtimeRoot);
   (globalThis as Record<string, unknown>)[quickjsGlobal] = undefined;
+  vi.stubGlobal('__RIFTY_VM_ENGINE', 'quickjs');
   Reflect.deleteProperty(process.env, 'RIFTY_QUICKJS_WASM_URL');
   h.loadedWasmBytes = undefined;
   h.moduleOptions = undefined;

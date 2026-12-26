@@ -1,0 +1,1 @@
+- `pkill -f vite` or `pgrep -f server.js | xargs kill` in any terminal, or from a program, ends another terminal's program and the dev server `project.run()` started.

@@ -22,7 +22,7 @@ import {
   NODE_ENTRY_BOOTSTRAP_PROTOCOL,
   type NodeEntryBootstrapPayload,
 } from '@riftydev/runtime-js/builtins/node-entry-url';
-import type { VfsMutationGuard } from '@riftydev/vfs';
+import { type FsSync, OpfsFsSync, type VfsMutationGuard } from '@riftydev/vfs';
 import { createMemoryFs, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { npmSource } from '../../../../tools/publishing/npm-image.mjs';
@@ -580,6 +580,9 @@ function boundaryWorker(): BoundaryWorker {
       control.port2.close();
       return true;
     },
+    signalTree(signal: string) {
+      return this.kill(signal);
+    },
     disconnect: () => undefined,
     setCwd: () => undefined,
   };
@@ -645,13 +648,15 @@ async function harness(
     readonly registry?: RegistryClient;
     readonly install?: InstallFn;
   },
+  /** The owner's store; a memory pair by default. */
+  store?: FsSync,
 ) {
   const pair = createMemoryFs();
-  const { authority, installStampClaims } = createOwnerVfsAuthorityComposition(pair.fsSync, {
-    ownerEpoch: 'workbench-project-runtime-test',
-    initialRoots: ['/'],
-  });
-  setSyncMirror(authority, { async: pair.vfs });
+  const { authority, installStampClaims } = createOwnerVfsAuthorityComposition(
+    store ?? pair.fsSync,
+    { ownerEpoch: 'workbench-project-runtime-test', initialRoots: ['/'] },
+  );
+  setSyncMirror(authority, store ? {} : { async: pair.vfs });
   authority.mkdirSync(`${ROOT}/src`, { recursive: true });
   authority.mkdirSync(`${ROOT}/node_modules/.bin`, { recursive: true });
   authority.writeFileSync(
@@ -863,7 +868,7 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
         opId: 'close-nodemon-session',
       }),
     );
-    await vi.waitFor(() => expect(worker.killedWith()).toBe('SIGTERM'));
+    await vi.waitFor(() => expect(worker.killedWith()).toBe('SIGHUP'));
     expect(
       h.frames.some(
         (frame) => frame.type === 'pty:close-ack' && frame.opId === 'close-nodemon-session',
@@ -872,7 +877,7 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
     worker.emitExit(null, 'SIGTERM');
     await Promise.all([running, close]);
 
-    expect(command).toBe('/node_modules/.bin/nodemon');
+    expect(command).toMatch(/^node \/node_modules\/\.bin\/nodemon /u);
     expect(spec).toMatchObject({
       env: {
         PORT: '4317',
@@ -942,7 +947,7 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
     );
     await vi.waitFor(() => expect(worker.spec()).not.toBeNull());
 
-    expect(worker.command()).toBe('/scripts/nodemon');
+    expect(worker.command()).toBe('node /scripts/nodemon --probe');
     expect(worker.spec()).toMatchObject({
       env: { PORT: '9999', USER_FLAG: 'preserved' },
       argv: ['rifty', '/scripts/nodemon', '--probe'],
@@ -1165,7 +1170,7 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
       }),
     );
     await vi.waitFor(() => expect(worker.spec()).not.toBeNull());
-    expect(worker.command()).toBe('dev-server');
+    expect(worker.command()).toBe('node src/server.mjs');
     expect(worker.spec()?.env).toMatchObject({ HOME: RIFTY_ACCOUNT.homedir });
     expect(worker.spec()?.env).not.toHaveProperty('TERM');
     worker.emitExit(0);
@@ -1201,7 +1206,7 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
     );
     await vi.waitFor(() => expect(worker.spec()).not.toBeNull());
 
-    expect(worker.command()).toBe('dev-server');
+    expect(worker.command()).toBe('node src/server.mjs');
     expect(worker.spec()).toMatchObject({
       cwd: '/',
       argv: ['rifty', '/src/server.mjs'],
@@ -1288,15 +1293,15 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
       rid: 'run-node-server',
       signal: 'SIGINT',
     });
-    await vi.waitFor(() => expect(worker.killedWith()).toBe('SIGTERM'));
-    worker.emitExit(null, 'SIGTERM');
+    await vi.waitFor(() => expect(worker.killedWith()).toBe('SIGINT'));
+    worker.emitExit(null, 'SIGINT');
     await running;
     expect(h.frames).toContainEqual({
       type: 'pty:exit',
       sid: 'terminal-node-server',
       rid: 'run-node-server',
       code: 130,
-      exit: { code: null, signal: 'SIGTERM' },
+      exit: { code: null, signal: 'SIGINT' },
       cwd: ROOT,
       // The unchanged login HOME stays out of the reported state (ADR-0531 §6).
       env: {
@@ -1325,11 +1330,15 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
         isTTY: true,
       }),
     );
-    await vi.waitFor(() => expect(worker.command()).not.toBeNull());
-
-    expect(worker.command()).toBe('node');
+    // One line three times; the realm it starts in tells them apart.
+    const realm = () => {
+      const entry = worker.spec()?.entry;
+      return entry?.kind === 'url' ? String(entry.url) : null;
+    };
+    await vi.waitFor(() => expect(worker.command()).toBe('node src/server.mjs'));
+    expect(realm()).toBe(NODE_ENTRY_WORKER_URL);
     worker.emitExit(0);
-    await vi.waitFor(() => expect(worker.command()).toBe('dev-server'));
+    await vi.waitFor(() => expect(realm()).toBe(DEV_SERVER_WORKER_URL));
     const entry = worker.spec()?.entry;
     if (entry?.kind !== 'url' || entry.bootstrap === undefined) {
       throw new Error('expected entry-scoped dev-server child bootstrap');
@@ -1344,7 +1353,7 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
       previewScope: payload.previewScope,
     });
     worker.emitExit(0);
-    await vi.waitFor(() => expect(worker.command()).toBe('node'));
+    await vi.waitFor(() => expect(realm()).toBe(NODE_ENTRY_WORKER_URL));
     worker.emitExit(0);
     await running;
 
@@ -1385,7 +1394,7 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
 
     expect(globalProcessManager.get(spec.pid)).toMatchObject({
       kind: 'worker',
-      command: 'node',
+      command: expect.stringMatching(/^node /u),
       pid: spec.pid,
     });
     expect(spec).toMatchObject({
@@ -1477,7 +1486,7 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
 
     expect(globalProcessManager.get(spec.pid)).toMatchObject({
       kind: 'worker',
-      command: 'node',
+      command: expect.stringMatching(/^node /u),
       pid: spec.pid,
     });
     expect(spec).toMatchObject({
@@ -1643,7 +1652,7 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
         });
         expect(globalProcessManager.get(spec.pid)).toMatchObject({
           kind: 'worker',
-          command: 'node',
+          command: expect.stringMatching(/^node /u),
         });
       } finally {
         worker?.finish(0);
@@ -1958,7 +1967,10 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
           },
         },
       });
-      expect(globalProcessManager.get(spec.pid)).toMatchObject({ kind: 'worker', command: 'node' });
+      expect(globalProcessManager.get(spec.pid)).toMatchObject({
+        kind: 'worker',
+        command: expect.stringMatching(/^node /u),
+      });
 
       worker.finish(0);
       await running;
@@ -2069,11 +2081,11 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
     expect(launchOf(firstWorker).previewScope).not.toBe(launchOf(secondWorker).previewScope);
     expect(globalProcessManager.get(firstSpec.pid)).toMatchObject({
       kind: 'worker',
-      command: 'node',
+      command: expect.stringMatching(/^node /u),
     });
     expect(globalProcessManager.get(secondSpec.pid)).toMatchObject({
       kind: 'worker',
-      command: 'node',
+      command: expect.stringMatching(/^node /u),
     });
     expect(reservationEvidence.paths).toEqual([`${ROOT}/a`, `${ROOT}/b`]);
     expect(reservationEvidence.events).toEqual(['commit', 'commit']);
@@ -2431,7 +2443,7 @@ describe('Workbench project runtime', () => {
 
     const closing = h.runtime.close();
     expect(h.runtime.close()).toBe(closing);
-    expect(worker.killedWith()).toBe('SIGTERM');
+    expect(worker.killedWith()).toBe('SIGHUP');
     expect(h.frames.slice(-2)).toEqual([
       { type: 'pty:preview', ports: [] },
       { type: 'pty:dev-server', status: 'stopped' },
@@ -2514,7 +2526,7 @@ describe('Workbench project runtime', () => {
       )
       .map((frame) => new TextDecoder().decode(frame.data))
       .join('');
-    expect(output).toBe('> pwd\n/\n');
+    expect(output).toBe('\n> workbench-project-a@1.0.0 where\n> pwd\n\n/\n');
     expect(output).not.toContain(ROOT);
     expect(h.frames).toContainEqual(
       expect.objectContaining({
@@ -2554,7 +2566,7 @@ describe('Workbench project runtime', () => {
       .map((frame) => new TextDecoder().decode(frame.data))
       .join('');
     expect(output).toBe(
-      '> echo "Error: no test specified" && exit 1; echo no\nError: no test specified\n',
+      '\n> test\n> echo "Error: no test specified" && exit 1; echo no\n\nError: no test specified\n',
     );
     expect(h.frames).toContainEqual(
       expect.objectContaining({ type: 'pty:exit', rid: 'run-npm-test', code: 1 }),
@@ -2607,10 +2619,7 @@ describe('Workbench project runtime', () => {
       JSON.parse(
         new TextDecoder().decode(h.authority.readFileBytesSync(`${nestedRoot}/package.json`)),
       ),
-    ).toMatchObject({
-      name: 'rifty-project',
-      dependencies: { ms: '2.0.0' },
-    });
+    ).toEqual({ dependencies: { ms: '2.0.0' } });
     expect(h.authority.existsSync(`${nestedRoot}/node_modules/ms/package.json`)).toBe(true);
     expect(h.authority.existsSync(`${ROOT}/node_modules/ms/package.json`)).toBe(false);
     expect(h.frames).toContainEqual(
@@ -2628,10 +2637,13 @@ describe('Workbench project runtime', () => {
 
     h.runtime.handlePtyFrame({ type: 'pty:open', sid: 'terminal-npm-mutations' });
 
-    expect(createNpmCommand).toHaveBeenCalledWith(expect.any(Function), {
-      observeOperation: expect.any(Function),
-      mapInvocationContext: expect.any(Function),
-    });
+    expect(createNpmCommand).toHaveBeenCalledWith(
+      expect.any(Function),
+      expect.objectContaining({
+        observeOperation: expect.any(Function),
+        mapInvocationContext: expect.any(Function),
+      }),
+    );
     await h.runtime.close();
   });
 
@@ -2743,6 +2755,68 @@ describe('Workbench project runtime', () => {
     }
     await expect(run).resolves.toBeUndefined();
     expect(timeline).toEqual(['barrier-entered', 'barrier-settled', 'exit']);
+    await h.runtime.close();
+  });
+
+  it('a command that wrote returns to the prompt with nothing still gathering for the OPFS replica (ADR-0643)', async () => {
+    // The real replica mirror; its native commit is the absent browser API: record what each carries.
+    vi.spyOn(OpfsFsSync, 'isSupported').mockReturnValue(true);
+    const committed: string[] = [];
+    // The command's commit stays wedged until the prompt is back: the command end must not wait.
+    const wedge = deferred<void>();
+    const refuse = () => Promise.reject(new Error('replica writes its image'));
+    const store = new OpfsFsSync(
+      {
+        kind: 'directory',
+        name: '',
+        getFileHandle: refuse,
+        getDirectoryHandle: refuse,
+        removeEntry: refuse,
+      } as unknown as FileSystemDirectoryHandle,
+      { readFile: refuse, writeFile: refuse, rm: refuse },
+      {
+        replica: {
+          assertWritable: () => {},
+          closeAfter: () => {},
+          commit: async (mutations) => {
+            const paths = mutations.flatMap((operation) => operation.paths);
+            committed.push(...paths);
+            if (paths.includes(`${ROOT}/out.txt`)) await wedge.promise;
+            return { base: false };
+          },
+        },
+      },
+    );
+    let atExit: string[] | null = null;
+    const h = await harness(
+      (frame) => {
+        if (frame.type === 'pty:exit' && frame.rid === 'run-write') atExit = [...committed];
+      },
+      packageConfig,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      store,
+    );
+    // Setup's writes are on disk: only the command's write can be gathering.
+    await h.authority.flush();
+    h.runtime.handlePtyFrame({ type: 'pty:open', sid: 'terminal-write' });
+    try {
+      await h.runtime.handlePtyFrame({
+        type: 'pty:exec',
+        sid: 'terminal-write',
+        rid: 'run-write',
+        line: 'echo written > out.txt',
+        cols: 80,
+        rows: 24,
+        isTTY: true,
+      });
+      // In a commit before the exit frame, well inside its 100 ms gather window.
+      expect(atExit).toContain(`${ROOT}/out.txt`);
+    } finally {
+      wedge.resolve(undefined);
+    }
     await h.runtime.close();
   });
 
@@ -2957,7 +3031,7 @@ describe('typed node file named -v', () => {
       }),
     );
     await vi.waitFor(() => expect(worker.spec()).not.toBeNull());
-    expect([worker.command(), worker.spec()?.argv]).toEqual(['/-v', ['rifty', '/-v']]);
+    expect([worker.command(), worker.spec()?.argv]).toEqual(['node -v', ['rifty', '/-v']]);
     worker.emitExit(0);
     await running;
     await h.runtime.close();

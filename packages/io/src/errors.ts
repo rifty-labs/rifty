@@ -32,9 +32,10 @@ export class NotImplementedError extends Error {
  * defines it with this symbol, never its own. Realm-wide: a second bundle's copy of this module
  * in the same realm reads the first one's symbol from its registry slot.
  */
-export const kIsNodeError: symbol = realmNodeErrorSymbol();
+export const kIsNodeError: symbol = /* @__PURE__ */ realmNodeErrorSymbol();
 
-function realmNodeErrorSymbol(): symbol {
+/** For a module that also loads outside a guest's realm: `kIsNodeError`, published on the first call, not on load. */
+export function realmNodeErrorSymbol(): symbol {
   const slot = Symbol.for('rifty.io.kIsNodeError.v1');
   const published: unknown = Reflect.get(realmRecord, slot);
   if (typeof published === 'symbol') return published;

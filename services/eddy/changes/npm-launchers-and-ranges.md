@@ -1,1 +1,0 @@
-- Resolves version ranges with `semver` 7.8.4, the library npm uses, and prefers `latest` inside a range as npm does. `semver` is bundled in; its license is in `dist/THIRD_PARTY_NOTICES.md`.

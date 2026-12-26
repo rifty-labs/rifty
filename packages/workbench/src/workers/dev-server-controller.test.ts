@@ -76,6 +76,47 @@ describe('createDevServerController', () => {
     expect(ctrl.status).toBe('stopped');
   });
 
+  it.each([
+    ['a stop', true],
+    ['a failure', false],
+  ] as const)('an exit by the program itself is %s when signalled=%s', async (_is, signalled) => {
+    let fail = (_failure: DevServerFailure): void => {};
+    const exit = { code: 0, signal: null } as const;
+    let deliver = (_signal: 'SIGINT'): void => {};
+    const { ctrl, dev } = wired(async (ctx) => {
+      ctx.foreground?.join(() => {});
+      return {
+        port: 5174,
+        failure: new Promise((resolve) => {
+          fail = resolve;
+        }),
+        stop: async () => exit,
+      };
+    });
+    const run = ctrl.run(
+      {
+        ...commandContext(new AbortController().signal),
+        foreground: {
+          ending: 'SIGTERM',
+          join: (next) => {
+            deliver = next;
+            return () => {};
+          },
+        },
+      },
+      HOST_PREVIEW_ORIGIN,
+    );
+    await vi.waitFor(() => expect(ctrl.status).toBe('running'));
+    if (signalled) deliver('SIGINT');
+    fail({ kind: 'exit', ...exit, error: new Error('dev-server child exited after listening') });
+    if (signalled) await expect(run).resolves.toEqual(exit);
+    else await expect(run).rejects.toThrow('exited after listening');
+    expect([dev().at(-1)?.status, dev().at(-1)?.error !== undefined]).toEqual([
+      'stopped',
+      !signalled,
+    ]);
+  });
+
   it('tags lifecycle frames with the owning pty session id when provided', async () => {
     const { boot } = fakeBoot(5174);
     const { ctrl, dev } = wired(boot);
@@ -315,6 +356,28 @@ describe('createDevServerController', () => {
       message: 'dev child exited after listening (code 7, signal null)',
       exit: { code: 7, signal: null },
     });
+  });
+
+  it('a child that ends of the signal its job got is stopped, not failed', async () => {
+    let reportFailure: ((failure: DevServerFailure) => void) | undefined;
+    const failure = new Promise<DevServerFailure>((resolve) => {
+      reportFailure = resolve;
+    });
+    const { ctrl, dev } = wired(async () => ({
+      port: 5174,
+      failure,
+      stop: async () => ({ code: 0, signal: null }) as const,
+    }));
+    const job = new AbortController();
+    const run = ctrl.run(commandContext(job.signal), HOST_PREVIEW_ORIGIN);
+    await vi.waitFor(() => expect(ctrl.status).toBe('running'));
+
+    // As `kill %1`: the child ends first, its job with it.
+    reportFailure?.({ kind: 'exit', code: 0, signal: null, error: new Error('exited') });
+    job.abort();
+
+    await expect(run).resolves.toEqual({ code: 0, signal: null });
+    expect(dev().at(-1)).toEqual({ type: 'pty:dev-server', status: 'stopped' });
   });
 
   it('owns stop failure: clears LIVE, reports the error, and stays recoverable', async () => {

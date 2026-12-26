@@ -10,6 +10,7 @@ import { installNodeFetch } from '../../src/builtins/fetch/install.ts';
 import { writeFileSync } from '../../src/builtins/fs.ts';
 import { installBlobKeepalive } from '../../src/builtins/host-async-keepalive.ts';
 import { activeRefs } from '../../src/internal/event-loop-keepalive.ts';
+import { outsideHost } from './outside-host.mjs';
 
 it(
   'backpressure neither holds the child open nor retains it after exit',
@@ -90,7 +91,7 @@ it('same-realm reads, failures and cancellation drain like Node', { timeout: 300
         const oracle = await promisify(execFile)(process.execPath, ['-e', source], {
           timeout: 5000,
         });
-        writeFileSync('/child.cjs', source);
+        writeFileSync('/child.cjs', source.replaceAll('127.0.0.1', outsideHost));
         const child = spawn('node', ['/child.cjs']);
         let out = '';
         for (const pipe of [child.stdout, child.stderr])

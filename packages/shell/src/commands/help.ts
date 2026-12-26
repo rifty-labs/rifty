@@ -27,6 +27,8 @@ const SYNOPSIS: Record<string, string> = {
   touch: 'create empty files or bump mtime',
   head: 'print the leading lines of files or stdin',
   jobs: 'list background jobs',
+  kill: 'send a signal to a job or a process',
+  wait: 'wait for background jobs to end',
   tail: 'print the trailing lines of files',
   wc: 'count lines, words and bytes',
   basename: 'strip directory and suffix from a path',
@@ -40,6 +42,8 @@ const SYNOPSIS: Record<string, string> = {
   cp: 'copy files and directories',
   mv: 'move or rename files',
   xargs: 'run a command with arguments from stdin',
+  pgrep: 'find processes by name or command line',
+  pkill: 'signal processes by name or command line',
   npx: 'run an installed local package executable',
   help: 'list commands and show per-command help',
 };

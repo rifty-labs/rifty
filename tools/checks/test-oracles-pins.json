@@ -61,12 +61,7 @@
       "Worker terminal drain fault matrix › turns corrupt output control on private peer-close into a finite loud failure ⟫ await closesWithin(closed) ⟨50 ms⟩",
       "Worker terminal drain fault matrix › uses one child seal even when closing one raw output port fails ⟫ await closesWithin(observed.closed) ⟨50 ms⟩"
     ],
-    "packages/net/src/cross-realm/cross-realm-loopback.test.ts": [
-      "cross-realm loopback client — ownership accept + refuse (ADR-0180) › delivers a streamed SSE body chunk-by-chunk (readable before the server ends) ⟫ await new Promise((r) => setTimeout(r, 20)) ⟨20 ms⟩",
-      "cross-realm loopback client — ownership accept + refuse (ADR-0180) › emits an accept frame IMMEDIATELY on a request, before the (slow) reply ⟫ await new Promise((r) => setTimeout(r, 60)) ⟨60 ms⟩"
-    ],
     "packages/net/src/cross-realm/preview-port.test.ts": [
-      "cross-realm preview port — ADR-0048 streaming › idle timer re-arms per chunk — a slow live stream does NOT time out ⟫ await delay(60) ⟨60 ms⟩",
       "cross-realm preview port — ADR-0086 dispatchStruct fast-path › dispatchStruct ignores unscoped stale responders for scoped requests ⟫ await new Promise((resolve) => setTimeout(resolve, 20)) ⟨20 ms⟩",
       "cross-realm preview port — SSE ceiling (ADR-0048) › fails loud for an unending non-SSE body even while chunks keep arriving ⟫ await Promise.race([Promise.resolve(handler(new Request('http://preview.local/feed'))).then((r) => ({ kind: 'response' as const, r})), delay(500).then(() => ({ kind: 'pending' as const }))]) ⟨500 ms⟩",
       "cross-realm preview port — SSE ceiling (ADR-0048) › refuses to drain an unending text/event-stream body → fast 502 naming the ceiling (no silent hang) ⟫ await Promise.race([Promise.resolve(handler(new Request('http://preview.local/events'))).then((r) => ({ kind: 'response' as const, r})), delay(300).then(() => ({ kind: 'pending' as const }))]) ⟨300 ms⟩"
@@ -329,9 +324,6 @@
     "tests/e2e/m0-boot.spec.ts": [
       "M0 — Foundation › reset first-run chooser does not reveal starter files or the default program tab ⟫ await page.waitForTimeout(2000) ⟨2000 ms⟩"
     ],
-    "tests/e2e/m1-terminal-shell.spec.ts": [
-      "M1 - terminal shell › empty Enter keeps the running Vite terminal quiet ⟫ await page.waitForTimeout(250) ⟨250 ms⟩"
-    ],
     "tests/e2e/owner-editor-write-exec-read.spec.ts": [
       "a page editor write is read back by exec in the owner › Monaco edit → cat reads the NEW bytes from the owner store ⟫ await page.waitForTimeout(1000) ⟨1000 ms⟩"
     ],
@@ -364,7 +356,6 @@
     "tests/no-coi/no-coi-dev-hmr.spec.ts": [
       "late createRequire cannot borrow resident ownership across prior loaders ⟫ await new Promise((resolve) => setTimeout(resolve, 50)) ⟨50 ms⟩",
       "real Vite HMR survives explicit wedge restart and reports the dirty boundary — designed RED ⟫ await Promise.race([pending.then(() => false, () => false), new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 500))]) ⟨500 ms⟩",
-      "real Vite HMR survives explicit wedge restart and reports the dirty boundary — designed RED ⟫ await new Promise((resolve) => setTimeout(resolve, 500)) ⟨500 ms⟩",
       "resident readiness ignores selected auxiliary ports and refuses a delayed rival ⟫ await new Promise((resolve) => setTimeout(resolve, 50)) ⟨50 ms⟩",
       "resident readiness rejects HTTP and net bind-close before settlement ⟫ await new Promise((resolve) => setTimeout(resolve, 50)) ⟨50 ms⟩",
       "resident readiness rejects native deferred target-port rivals ⟫ await new Promise((resolve) => setTimeout(resolve, 50)) ⟨50 ms⟩"
@@ -400,15 +391,11 @@
     "packages/kernel/src/ipc/sync-dispatch.test.ts": [
       "SyncRpcDispatcher — event-driven responder (ADR-0084 #17) › wakes on Atomics.notify, not on a timer tick (huge backstop) ⟫ expect(elapsed).toBeLessThan(2000) #73ad75e7"
     ],
-    "packages/net/src/cross-realm/cross-realm-loopback.test.ts": [
-      "cross-realm loopback client — ownership accept + refuse (ADR-0180) › resolves null (→ ECONNREFUSED) when no realm owns the port, within the probe window ⟫ expect(elapsed).toBeLessThan(2000) #a03ae3d1"
-    ],
     "packages/net/src/cross-realm/preview-port.test.ts": [
       "cross-realm preview port — error paths › times out with a 502 when no worker is listening ⟫ expect(elapsed).toBeLessThan(2000) #6aff6d9f"
     ],
     "packages/runtime-js/src/repl/inspect-sparse.test.ts": [
-      "%s: Node text, at once ⟫ expect(performance.now() - started).toBeLessThan(200) #140f908f",
-      "a long dense array prints at once (no own-key walk past the shown items) ⟫ expect(performance.now() - started).toBeLessThan(50) #b9dde55a"
+      "%s: Node text, at once ⟫ expect(performance.now() - started).toBeLessThan(200) #140f908f"
     ],
     "tests/browser-unit/owner-silence-deadline-recovery.fault.spec.ts": [
       "a silence-timeout fatality is recoverable in the same tab (#255) ⟫ expect(elapsedMs).toBeLessThan(STALL_MS) [STALL_MS=30000] #9a738688"

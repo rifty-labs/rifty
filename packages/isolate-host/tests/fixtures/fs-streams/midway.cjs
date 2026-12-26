@@ -37,7 +37,7 @@ const [name, waiterName, turnsArg] = process.argv.slice(2);
 const turns = Number(turnsArg ?? 0);
 /** Something the cell can see happened: a line, a request sent or answered. */
 let active = 0;
-/** Nothing is left to run: Node's 'beforeExit'; in the guest, which emits none, so many turns with nothing seen. */
+/** Nothing is left to run: Node's 'beforeExit'; in the guest so many turns with nothing seen (`lifecycle.cjs`). */
 const drained = () =>
   new Promise((done) => {
     let seen = active;

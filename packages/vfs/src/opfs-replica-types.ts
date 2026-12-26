@@ -32,7 +32,8 @@ export interface ReplicaPersistence {
     records: readonly ReplicaRecord[],
     /** Paths of earlier commits may still not be on the disk. */
     unsaved: boolean,
-    capture: () => readonly ReplicaImage[],
+    /** The whole tree; what `records` hold of it is not copied again. */
+    capture: (held: ReadonlyMap<string, ReplicaImage>) => readonly ReplicaImage[],
   ): Promise<{ readonly base: boolean }>;
   closeAfter(settled: Promise<void>): void;
 }

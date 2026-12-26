@@ -110,13 +110,16 @@ every implementation decide.
   guest «sees the new file» is a lost file, for every call by descriptor (the store's `ino` at open against the path's at the
   call); other hosts as written. 2026-12-06 (the manager): one point with PR #520's mark, `fs-fd.ts` `onFdFile` — a file a `cp`
   replaced, or (in the isolate guest) another file at the path, is lost to the descriptor: `ENOENT` from then on. The handle itself:
-  `runtime-js/fs-fd-keeps-the-opened-file`.
+  ADR-0645.
 - A breaking change of the public `FsSync` interface: every implementation, in tests and outside
   rifty, gains the method.
 - 4c adds `writeFileRangeSync` as above; base64 write inflation stays `perf/fs-rpc-chunk-perf`.
 
 ## Corrections (active)
 
+- 2026-12-23 — Consequences «Unlink, rename-away or rename-over while open stays ⚠️» and its notes of 2026-12-01/06: overturned by
+  ADR-0645, an fd is the file it opened on every host. Left of them: the mark a `cp` puts on the fds of the file it overwrites
+  (`fs-fd.ts` `replacingFile`; `runtime-js/fs-cp-replaced-file-identity`).
 - 2026-12-05 — §2, fs.ts's side (measured on Node v24.16.0/Linux, PR #520): fs.ts sends no zero-length
   write, and on an append fd takes the returned offset only for a call without a position (a `pwrite`
   leaves the fd's offset). A position that is not a safe integer >= 0 is the fd's offset.

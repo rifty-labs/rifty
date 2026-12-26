@@ -26,6 +26,9 @@ import { Shell } from '../src/index.ts';
 
 export const root = mkdtempSync(join(tmpdir(), 'rifty-switch-tree-'));
 export const base = join(root, 'base');
+// HOME of git here. Else it goes on in the background after a commit, and its lock file is gone while a
+// row copies the repository.
+writeFileSync(join(root, '.gitconfig'), '[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n');
 export const ENV = {
   GIT_AUTHOR_NAME: 'T',
   GIT_AUTHOR_EMAIL: 't@example.com',
@@ -35,7 +38,10 @@ export const ENV = {
   GIT_COMMITTER_DATE: '1600000000 +0000',
 };
 
-export function native(cwd: string, args: string[]) {
+/** A variable that is `undefined` is unset. */
+type Env = Record<string, string | undefined>;
+
+export function native(cwd: string, args: string[], env: Env = {}) {
   const run = spawnSync('git', args, {
     cwd,
     encoding: 'utf8',
@@ -51,10 +57,15 @@ export function native(cwd: string, args: string[]) {
       GIT_CONFIG_VALUE_0: 'false',
       LC_ALL: 'C',
       GIT_CEILING_DIRECTORIES: root,
+      ...env,
     },
   });
   return { code: run.status, out: run.stdout, err: run.stderr };
 }
+
+const [, major, minor] = /(\d+)\.(\d+)/.exec(native('/', ['--version']).out) ?? [];
+/** The host's git is older than 2.56, whose answers rifty gives where the two differ. */
+export const older = Number(major) === 2 && Number(minor) < 56;
 
 /** Host-side setup in a repository copy. */
 export class Repo {
@@ -152,6 +163,8 @@ export function state(dir: string) {
     head: readFileSync(join(dir, '.git/HEAD'), 'utf8'),
     config: read('config', '--local', '--list'),
     refs: read('for-each-ref', '--format=%(refname) %(objectname) %(upstream)'),
+    // A merge by its parents: rifty's message can name the branch merged into.
+    tip: read('log', '-1', '--format=%T %P'),
     index: read('ls-files', '-s'),
     status: read('status', '--short', '-uall', '--ignored'),
     files,
@@ -159,6 +172,10 @@ export function state(dir: string) {
 }
 
 let serial = 0;
+/** The line of git's own words as one types it: a word with `(` in quotes. */
+export const typed = (line: string): string =>
+  line.replace(/\S*[()]\S*/g, (word) => (/['"]/.test(word) ? word : `'${word}'`));
+
 export async function both(setup: (repo: Repo) => void, args: string, cwd = '') {
   const dir = join(root, `c${serial++}`);
   const [host, back] = [join(dir, 'host'), join(dir, 'back')];
@@ -167,12 +184,64 @@ export async function both(setup: (repo: Repo) => void, args: string, cwd = '') 
   installMemoryFs();
   load(host, '/r');
   const shell = new Shell({ cwd: join('/r', cwd), env: ENV });
-  const res = await shell.run(`git ${args}`);
+  const res = await shell.run(`git ${typed(args)}`);
   const git = native(join(host, cwd), args.split(' '));
   save('/r', back);
   const pair = {
     git: { ...git, ...state(host) },
     rifty: { code: res.exitCode, out: res.stdout, err: res.stderr, ...state(back) },
+  };
+  rmSync(dir, { recursive: true, force: true });
+  return pair;
+}
+
+const quote = (arg: string): string => `'${arg.replaceAll("'", "'\\''")}'`;
+/**
+ * Each line on the same repository, by the host's git and by rifty. `cols`: rifty's terminal; git
+ * answers `COLUMNS` as it does a terminal of that width.
+ */
+export async function session(
+  setup: (r: Repo) => unknown,
+  lines: readonly string[][],
+  cwd = '',
+  env: Env = {},
+  cols?: number,
+) {
+  const dir = join(root, `m${serial++}`);
+  const [host, back] = [join(dir, 'host'), join(dir, 'back')];
+  cpSync(base, host, { recursive: true, verbatimSymlinks: true });
+  setup(new Repo(host));
+  installMemoryFs();
+  load(host, '/r');
+  const shell = new Shell({
+    cwd: join('/r', cwd),
+    env: { ...ENV, ...env } as Record<string, string>,
+  });
+  const said: Record<'git' | 'rifty', unknown[]> = { git: [], rifty: [] };
+  for (const line of lines) {
+    const run = native(join(host, cwd), line, cols ? { ...env, COLUMNS: `${cols}` } : env);
+    // The usage under an error went to stdout before git 2.56.
+    const late = run.code === 129 && run.err !== '' && run.out.startsWith('usage: ');
+    const { code } = run;
+    const [out, err] = late ? ['', run.err + run.out] : [run.out, run.err];
+    // git prints its whole option table after the synopsis.
+    const [table, none] = [/\n\n {4}-[\s\S]*$/, '\n'];
+    said.git.push({
+      line,
+      code,
+      out: out.replace(table, none),
+      err: err.replace(table, none).replaceAll(host, '/r'),
+    });
+    const mine = await shell.run(
+      `git ${line.map(quote).join(' ')}`,
+      cols ? { isTTY: true, cols } : {},
+    );
+    said.rifty.push({ line, code: mine.exitCode, out: mine.stdout, err: mine.stderr });
+  }
+  save('/r', back);
+  const pair = {
+    git: { said: said.git, ...state(host) },
+    rifty: { said: said.rifty, ...state(back) },
   };
   rmSync(dir, { recursive: true, force: true });
   return pair;

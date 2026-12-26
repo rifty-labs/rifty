@@ -5,8 +5,7 @@ import { INSPECT_COLOR_CWD, INSPECT_COLOR_VALUES } from './inspect-colors-values
  * `util.inspect` `colors` as Node v24.16.0: every value class of the shared table, the option
  * forms (the legacy 4th argument), live `inspect.styles`/`inspect.colors`
  * (replaced entries, aliases, whole tables), guest-replaced intrinsics on the stack-frame path,
- * and `util.formatWithOptions`, which routes colours through inspect without a console. Rows stay
- * within Node's single-line width: rifty does not break lines (`util-surface-completions`).
+ * and `util.formatWithOptions`, which routes colours through inspect without a console.
  */
 const c: ParityCase = {
   cwd: INSPECT_COLOR_CWD,
@@ -16,7 +15,6 @@ const c: ParityCase = {
     show('getters', util.inspect({ get n() { return null; }, get v() { return 2; } }, { getters: true, colors: true }));
 
     // Legacy (value, showHidden, depth, colors): the 4th argument's colours; an option's \`colors\` wins.
-    // Its depth, an own \`stylize\`, an inherited \`colors\`: \`inspect-colors-declared\`.
     show('legacy-showHidden', util.inspect({ a: { b: 1 } }, true));
     show('legacy-colors-only', util.inspect(1, undefined, undefined, true));
     show('legacy-colors-array', util.inspect([1, 'a', null], false, undefined, true));
@@ -146,8 +144,18 @@ const c: ParityCase = {
     show('format-default', util.format('%o %O', { a: 1 }, { b: 'x' }));
     show('format-directives', util.formatWithOptions({ colors: true }, '%o|%O|%s|%s|%s|%d|%i|%f|%j|%c|', { a: 1 }, { b: 'x' }, { c: 1 }, 5, Symbol('q'), 6, 7, 1.5, { d: 1 }, 'css'));
     show('format-trailing', util.formatWithOptions({ colors: true }, 'x', 1, 'str', null, [true]));
+    // Greyed too: an \`internal/*\` id of Node's own. Legacy depth, an own stylize read as given, an inherited and a hidden \`colors\`.
+    const internal = new Error('x');
+    internal.stack = 'Error: x\\n    at Object.h (node:internal/modules/cjs/loader:1:1)';
+    show('internal-frame', util.inspect(internal, { colors: true }));
+    show('legacy-depth', util.inspect({ a: { b: 1 } }, false, 0));
+    show('own-stylize', util.inspect([1], { stylize: (t, st) => '<' + st + '|' + t + '>' }));
+    show('colors-inherited', util.inspect([1], Object.create({ colors: true })));
+    show('colors-hidden', util.inspect([1], Object.defineProperty({}, 'colors', { value: true })));
     show('format-first-value', util.formatWithOptions({ colors: true }, 1, 'a', { b: 2n }));
   `,
+  // JS cannot read a promise's state (compat process.md `util.inspect`).
+  nodeDeclared: (stdout) => stdout.replaceAll('<pending>', '<state unknown>'),
 };
 
 export default c;

@@ -1,1 +1,0 @@
-- The guest claims Node 24.16.0 instead of 24.0.0 (`process.version`, `process.versions`, `process.release`, a fatal report's last line; ADR-0345 correction 2026-12-23).

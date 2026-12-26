@@ -1,4 +1,6 @@
 /// <reference lib="webworker" />
+import type { OpenFile } from './fs-sync.ts';
+import { blobBytes } from './host-bytes.ts';
 import { isCrswapArtifactName } from './opfs-errors.ts';
 import {
   DEFAULT_DIR_MODE,
@@ -20,6 +22,13 @@ export class OpfsPreloadError extends Error {
 }
 
 export interface IndexEntry {
+  /**
+   * Set by the first open, kept by a rename. It and `unlinked` are own fields from the start: assigning
+   * one the entry lacks would run a program's setter on `Object.prototype`.
+   */
+  path: string | undefined;
+  /** An opened entry with no name left: the file itself (`open-file/opfs.ts`). */
+  unlinked: OpenFile | undefined;
   readonly metadata: StatMetadata;
   readonly kind: 'file' | 'dir' | 'link';
   /** Permission bits (a link's: 0o777). */
@@ -53,6 +62,8 @@ export async function walkOpfsTree(
 ): Promise<Map<string, IndexEntry>> {
   const out = new Map<string, IndexEntry>();
   out.set('/', {
+    path: undefined,
+    unlinked: undefined,
     kind: 'dir',
     size: 0,
     mode: DEFAULT_DIR_MODE,
@@ -70,15 +81,19 @@ export async function walkOpfsTree(
       if (handle.kind === 'file') {
         const file = await (handle as FileSystemFileHandle).getFile();
         out.set(path, {
+          path: undefined,
+          unlinked: undefined,
           kind: 'file',
           size: file.size,
           mode: DEFAULT_FILE_MODE,
           metadata: createStatMetadata(0),
         });
-        if (content) content.set(path, new Uint8Array(await file.arrayBuffer()));
+        if (content) content.set(path, await blobBytes(file));
       } else if (handle.kind === 'directory') {
         parent.subdirs = (parent.subdirs ?? 0) + 1;
         out.set(path, {
+          path: undefined,
+          unlinked: undefined,
           kind: 'dir',
           size: 0,
           mode: DEFAULT_DIR_MODE,

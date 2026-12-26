@@ -178,10 +178,7 @@ parentPort.postMessage('b ' + workerData.b.byteLength);
     argv: ['main.js'],
   },
   {
-    // A port in the constructor's transferList: Node moves it into the thread's workerData; rifty
-    // refuses it (declared ceiling, compat process.md): moved at construction it is the sync-bridge
-    // shape whose creator would hang in Atomics.wait. \`worker-post-transfer-port\` is the way that
-    // moves a port as Node does.
+    // A port in the constructor's transferList moves into the thread's workerData.
     name: 'worker-data-transfer-list-port',
     files: {
       'main.js': `const { Worker, MessageChannel } = require('node:worker_threads');

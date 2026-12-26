@@ -11,7 +11,7 @@ export function parseProgram(source: string, file: string): AcornNode | null {
     allowAwaitOutsideFunction: true,
     locations: true,
   } as const;
-  const esm = file.startsWith('file://') || file.endsWith('.mjs');
+  const esm = file.startsWith('file://') || /\.m[jt]s$/u.test(file);
   try {
     return acornParse(source, { ...options, sourceType: esm ? 'module' : 'script' });
   } catch {

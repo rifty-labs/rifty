@@ -3,13 +3,22 @@
  * that refuses, a tree copy that stops midway, an owner that does not answer. Loud, and no fd is left
  * on a file it did not open.
  */
-import { type FsSync, VfsError } from '@riftydev/vfs';
-import { MemoryFsSync } from '@riftydev/vfs/internal';
+import { type FsSync, type OpenFile, VfsError } from '@riftydev/vfs';
+import { MemoryFsSync, layeredFile } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it } from 'vitest';
 import { installRuntimeJsFsHandlers } from '../ipc/fs-handlers.ts';
 import { createTestSyncRpcFs } from '../ipc/sync-rpc-fs-test-api.ts';
 import { resetSyncMirror, setSyncMirror } from './fs-sync-mirror.ts';
-import { cpSync, fstatSync, openSync, promises, readFileSync, readSync, writeSync } from './fs.ts';
+import {
+  closeSync,
+  cpSync,
+  fstatSync,
+  openSync,
+  promises,
+  readFileSync,
+  readSync,
+  writeSync,
+} from './fs.ts';
 
 afterEach(() => resetSyncMirror());
 
@@ -51,22 +60,83 @@ const read = (fd: number): unknown =>
     return new TextDecoder().decode(b.subarray(0, readSync(fd, b, 0, 9, 0)));
   });
 
+/** `inner` whose open files have some methods replaced. */
+const overFiles = (inner: FsSync, methods: Partial<OpenFile>): FsSync =>
+  over(inner, {
+    openFileSync: (path) => ({ ...layeredFile(inner.openFileSync(path), {}), ...methods }),
+  });
+
+// Two processes: a peer renames its file over the path before each store call of `openSync`.
+it.each(['w', 'w+'])(
+  '`%s` empties the file it opened, never one put at the path later',
+  (flags) => {
+    for (const [at, left] of [
+      [1, 'me'], // before the look at the path
+      [2, 'me'], // before the file is taken
+      [3, 'theirs'], // before it is emptied
+    ] as const) {
+      const inner = store();
+      let calls = 0;
+      const then = <A extends unknown[], R>(call: (...a: A) => R) => {
+        return (...a: A): R => {
+          if (++calls === at) {
+            inner.writeFileSync('/s/n', enc.encode('theirs'));
+            inner.renameSync('/s/n', '/t/f');
+          }
+          return call(...a);
+        };
+      };
+      setSyncMirror(
+        over(inner, {
+          statSync: then((path: string) => inner.statSync(path)),
+          writeFileSync: then((path: string, data: Uint8Array) => inner.writeFileSync(path, data)),
+          openFileSync: then((path: string): OpenFile => {
+            const file = inner.openFileSync(path);
+            return {
+              ...layeredFile(file, {}),
+              truncateSync: then((size: number) => file.truncateSync(size)),
+            };
+          }),
+        }),
+      );
+      const fd = openSync('/t/f', flags);
+      expect([at, calls, fstatSync(fd).size]).toEqual([at, 3, 0]);
+      writeSync(fd, enc.encode('me'));
+      closeSync(fd);
+      expect(new TextDecoder().decode(inner.readFileBytesSync('/t/f'))).toBe(left);
+    }
+  },
+);
+
+it('a copy with no fd open looks for no fd’s file', () => {
+  const asked = () => {
+    const inner = store();
+    let stats = 0;
+    setSyncMirror(
+      over(inner, {
+        statSyncOrNull: (path) => {
+          stats++;
+          return inner.statSyncOrNull(path);
+        },
+      }),
+    );
+    cpSync('/s/f', '/t/f');
+    return stats;
+  };
+  const none = asked();
+  setSyncMirror(store());
+  const fd = openSync('/t/f', 'r');
+  expect(asked()).toBe(none + 2);
+  closeSync(fd);
+});
+
 describe('fd writes against a store that refuses the write (quota)', () => {
   it('the error is the write; the file and the offset are as before', () => {
     const inner = store();
-    let full = true;
-    setSyncMirror(
-      over(inner, {
-        writeFileSync: (path, data) => (full ? quota() : inner.writeFileSync(path, data)),
-        writeFileRangeSync: (path, data, position) =>
-          full ? quota() : inner.writeFileRangeSync(path, data, position),
-      }),
-    );
+    setSyncMirror(overFiles(inner, { writeRangeSync: quota }));
     for (const flags of ['r+', 'a+']) {
       inner.writeFileSync('/t/f', enc.encode('OLDER'));
-      full = false;
       const fd = openSync('/t/f', flags);
-      full = true;
       readSync(fd, new Uint8Array(2), 0, 2, null);
       for (const position of [null, Number.NaN, 1])
         expect(code(() => writeSync(fd, enc.encode('X'), 0, 1, position))).toBe('EDQUOT write');
@@ -79,16 +149,10 @@ describe('fd writes against a store that refuses the write (quota)', () => {
 
   it('a zero-length write asks the store nothing', () => {
     const inner = store();
-    setSyncMirror(over(inner, { writeFileSync: quota }));
-    const fd = openSync('/t/f', 'r+');
     setSyncMirror(
-      over(inner, {
-        writeFileSync: quota,
-        writeFileRangeSync: quota,
-        statSync: quota,
-        readFileBytesSync: quota,
-      }),
+      overFiles(inner, { writeRangeSync: quota, statSync: quota, readRangeSync: quota }),
     );
+    const fd = openSync('/t/f', 'r+');
     expect(code(() => writeSync(fd, enc.encode(''), 0, 0, 10))).toBe(0);
   });
 });

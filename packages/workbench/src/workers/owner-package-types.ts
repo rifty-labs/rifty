@@ -2,7 +2,7 @@ import type { RegistryClient } from '@riftydev/npm-client';
 import type { CommandContext, ShellCommand, ShellCommandResult } from '@riftydev/shell';
 import type { PersistFailureReport, Vfs } from '@riftydev/vfs';
 import type { InstallStampClaimIo } from '../glue/install-stamp-authority.ts';
-import type { InstallFn } from '../glue/npm-shell-command.ts';
+import type { InstallFn, NpmShellCommandDeps } from '../glue/npm-shell-command.ts';
 import type { PackageMutationExecutor } from '../glue/package-mutation-executor.ts';
 import type { ProjectPackageConfig } from '../workbench/internal/project-package-config.ts';
 import type {
@@ -36,7 +36,8 @@ export interface OwnerNpmOperation {
   execute(): Promise<ShellCommandResult>;
 }
 
-export interface OwnerNpmCommandOptions {
+export interface OwnerNpmCommandOptions
+  extends Pick<NpmShellCommandDeps, 'packageScripts' | 'toGuestPath' | 'relayed'> {
   readonly observeOperation?: (operation: OwnerNpmOperation) => Promise<ShellCommandResult>;
   readonly mapInvocationContext?: (context: CommandContext) => CommandContext;
 }

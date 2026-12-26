@@ -16,6 +16,7 @@ import { syncMirror } from '@riftydev/vfs/internal';
 import type { Node as AcornNode } from 'acorn';
 import { cjsLineOnePrefix } from '../module-loader/cjs-factory.ts';
 import { ModuleLoadError } from '../module-loader/errors.ts';
+import { javaScriptOf } from '../module-loader/typescript-source.ts';
 import { inspect } from '../repl/inspect.ts';
 import { enclosing, offsetOf, parseProgram } from './fatal-source.ts';
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
@@ -96,7 +97,7 @@ function readGuestSource(file: string): string | null {
   try {
     const vfs = syncMirror();
     if (!vfs.existsSync(path)) return null;
-    return new TextDecoder().decode(vfs.readFileBytesSync(path));
+    return javaScriptOf(new TextDecoder().decode(vfs.readFileBytesSync(path)), path);
   } catch {
     return null;
   }
@@ -306,53 +307,17 @@ function propValue(value: unknown, indent: number, state: InspectState, depth: n
   if (depth > REPORT_DEPTH && typeof value === 'object' && value !== null)
     return Array.isArray(value) ? '[Array]' : `[${constructorName(value) ?? 'Object'}]`;
   if (isErrorLike(value)) return inspectError(value, indent, state, depth);
-  // Node groups more than 6 entries into columns (rifty's inspect layout then).
-  // Elements are read by descriptor only: an accessor element never runs.
-  const primitives = Array.isArray(value) && value.length <= 6 ? primitiveElements(value) : null;
-  if (primitives !== null) {
-    const items = primitives.map((v) => inspect(v));
-    const start = items.length + indent + 1 + 10;
-    const total = items.reduce((sum, item) => sum + item.length, items.length + start);
-    if (items.length === 0) return '[]';
-    if (total <= 80) return `[ ${items.join(', ')} ]`;
-    const pad = ' '.repeat(indent);
-    return `[\n${pad}  ${items.join(`,\n${pad}  `)}\n${pad}]`;
-  }
-  return inspect(value, { depth: REPORT_DEPTH - depth, customInspect: false });
-}
-
-/** A dense array's elements when each is an own data primitive, else null. */
-function primitiveElements(array: readonly unknown[]): unknown[] | null {
-  // Non-index keys or symbols: inspect lists them after the elements.
-  if (objectKeys(array).length !== array.length || objectGetOwnPropertySymbols(array).length > 0)
-    return null;
-  const out: unknown[] = [];
-  for (let i = 0; i < array.length; i += 1) {
-    const d = objectGetOwnPropertyDescriptor(array, i);
-    if (d === undefined || !('value' in d)) return null;
-    if (typeof d.value === 'object' && d.value !== null) return null;
-    out.push(d.value);
-  }
-  return out;
+  // Node counts the outer indentation against the width: the same as a narrower line here.
+  const text = inspect(value, {
+    depth: REPORT_DEPTH - depth,
+    customInspect: false,
+    breakLength: 80 - indent,
+  });
+  return text.replaceAll('\n', `\n${' '.repeat(indent)}`);
 }
 
 /** Node `getConstructorName` without running guest getters: the first own data `constructor`. */
-/**
- * A CJS-loader `MODULE_NOT_FOUND` (it carries `requireStack`) printed in Node's
- * shape wherever it is thrown or nested: the same object, read as `Error` with
- * its loader-only `specifier`/`importer` hidden; descriptors only, no getter runs.
- */
-function nodeShapedLoaderError(error: object): boolean {
-  if (!(error instanceof ModuleLoadError)) return false;
-  const requireStack = objectGetOwnPropertyDescriptor(error, 'requireStack');
-  return (
-    requireStack !== undefined && !('value' in requireStack && requireStack.value === undefined)
-  );
-}
-const LOADER_ONLY_KEYS = ['specifier', 'importer'];
-
 function constructorName(error: object): string | null {
-  if (nodeShapedLoaderError(error)) return 'Error';
   for (let o: object | null = error; o !== null; o = objectGetPrototypeOf(o)) {
     const ctor = objectGetOwnPropertyDescriptor(o, 'constructor')?.value;
     if (typeof ctor !== 'function') continue;
@@ -363,14 +328,14 @@ function constructorName(error: object): string | null {
 }
 
 /**
- * Node's internal errors read `Error [CODE]: message`; rifty's loader raises
- * them as `ModuleLoadError` named `Error` (`ERR_REQUIRE_*`).
+ * Node's internal errors read `Error [CODE]: message`; the loader's do too, but in a realm whose
+ * `Error.prepareStackTrace` is not rifty's (removed by the guest, the in-process host; ADR-0581).
  */
 function nodeInternalHead(stack: string, error: object): string {
   if (!(error instanceof ModuleLoadError)) return stack;
   // Read as data: a guest accessor on `code` never runs.
   const code = objectGetOwnPropertyDescriptor(error, 'code')?.value;
-  if (typeof code !== 'string' || !code.startsWith('ERR_REQUIRE_')) return stack;
+  if (typeof code !== 'string' || !code.startsWith('ERR_')) return stack;
   // After `-e`'s own `[eval]:N` decoration too.
   return stack.replace(/^((?:\[eval\]:\d+\n[^\n]*\n *\^\n\n)?)Error: /u, `$1Error [${code}]: `);
 }
@@ -435,7 +400,6 @@ function inspectError(error: object, indent: number, state: InspectState, depth:
     stackOf(error) ?? (reflectApply(errorToString, error, []) as string),
     error,
   );
-  const shaped = nodeShapedLoaderError(error);
   state.ancestors.push(error);
   // Frames are projected once, over the whole report (`guestStack`).
   let base = improveStack(nodeInternalHead(raw, error), error);
@@ -453,7 +417,6 @@ function inspectError(error: object, indent: number, state: InspectState, depth:
   for (let k = 0; k < keys.length; k += 1) {
     const own = keys[k] as string | symbol;
     if (own === 'stack') continue;
-    if (shaped && typeof own === 'string' && LOADER_ONLY_KEYS.includes(own)) continue;
     // Node `formatProperty`: an identifier as is, any other string quoted.
     const key =
       typeof own === 'symbol'

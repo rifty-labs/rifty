@@ -62,7 +62,7 @@ function packument(
       name,
       version,
       dependencies,
-      dist: { tarball: `oracle://${encodeURIComponent(name)}/${version}` },
+      dist: { tarball: `https://oracle.test/${encodeURIComponent(name)}/${version}` },
     };
   }
   return { name, 'dist-tags': distTags, versions: out };
@@ -107,7 +107,7 @@ class OracleRegistry extends RegistryClient {
   }
 
   override async getTarball(tarballUrl: string): Promise<Uint8Array> {
-    const match = /^oracle:\/\/([^/]+)\/(.+)$/.exec(tarballUrl);
+    const match = /^https:\/\/oracle\.test\/([^/]+)\/(.+)$/.exec(tarballUrl);
     if (!match?.[1] || !match[2]) throw new Error(`bad oracle tarball url ${tarballUrl}`);
     return makePackageTarball(decodeURIComponent(match[1]), match[2]);
   }

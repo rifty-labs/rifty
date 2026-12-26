@@ -97,8 +97,6 @@ const BROWSER_FATAL = 'runtime-js/browser-host-realm-uncaught-fatal-report';
 const IDENTITY = 'runtime-js/process-argv0-in-warning-hint';
 // TODO(backlog: runtime-js/file-url-host-error-platform)
 const FILE_URL = 'runtime-js/file-url-host-error-platform';
-// TODO(backlog: runtime-js/inspect-default-format-gaps)
-const INSPECT = 'runtime-js/inspect-default-format-gaps';
 // TODO(backlog: runtime-js/process-stdio-writable-end-surface)
 interface Pinned {
   readonly owner: string;
@@ -235,19 +233,6 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
       'threw replaced isInteger called',
     ),
   },
-  // rifty's util.inspect prints a function without its own properties.
-  'p3-function-names': {
-    Readable: pin(
-      INSPECT,
-      '"Readable"/1 [Function: Readable] { ReadableState: [Function: ReadableState], _fromList: [Function: fromList], from: [Function (anonymous)], fromWeb: [Function (anonymous)], toWeb: [Function (anonymous)], wrap: [Function (anonymous)] }',
-      '"Readable"/1 [Function: Readable]',
-    ),
-    pipeline: pin(
-      INSPECT,
-      '"pipeline"/0 [Function: pipeline] { Symbol(nodejs.util.promisify.custom): [Getter] }',
-      '"pipeline"/0 [Function: pipeline]',
-    ),
-  },
   'p4-binding-paths': {
     stderr: pin(
       IDENTITY,
@@ -288,7 +273,7 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
     'Array.prototype.push marked': pin(
       LIVE,
       'A.B.C. 12 hello intrinsics finished:ok core=[core:Readable.pipe core:_addListener core:addChunk core:pipelineImpl core:pump] rifty=[]',
-      'A.B.C. 12 hello intrinsics finished:ok core=[core:Readable.pipe core:_addListener core:addChunk core:pipelineImpl core:pump] rifty=[rifty:process.ts:enqueueTick]',
+      'A.B.C. 12 hello intrinsics finished:ok core=[core:Readable.pipe core:_addListener core:addChunk core:pipelineImpl core:pump] rifty=[rifty:next-tick.ts:enqueueTick]',
     ),
   },
   // What is left of rifty's callers of the live intrinsic (Node's own text is `core=`, `events` included).
@@ -296,7 +281,7 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
     'Array.prototype[Symbol.iterator] marked': pin(
       LIVE,
       'A.B.C. 12 hello intrinsics finished:ok core=[core:PassThrough.<anonymous> core:ReadStream.<anonymous> core:Readable.<anonymous> core:Transform.<anonymous> core:Writable.<anonymous> core:from] rifty=[]',
-      'A.B.C. 12 hello intrinsics finished:ok core=[core:PassThrough.<anonymous> core:ReadStream.<anonymous> core:Readable.<anonymous> core:Transform.<anonymous> core:Writable.<anonymous> core:from] rifty=[rifty:fs.ts:Object.open rifty:fs.ts:Object.read rifty:process-lifecycle-events.ts:runNodeCallback]',
+      'A.B.C. 12 hello intrinsics finished:ok core=[core:PassThrough.<anonymous> core:ReadStream.<anonymous> core:Readable.<anonymous> core:Transform.<anonymous> core:Writable.<anonymous> core:from] rifty=[rifty:fs.ts:Object.open rifty:fs.ts:Object.read rifty:node-callback.ts:runNodeCallback]',
     ),
   },
   // What is left of rifty's callers of the live intrinsic (Node's own text is `core=`, `events` included).
@@ -304,7 +289,7 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
     'Function.prototype.call marked': pin(
       LIVE,
       'A.B.C. 12 hello intrinsics finished:ok core=[core:Object.onceWrapper core:PassThrough.Duplex core:PassThrough.EventEmitter core:PassThrough.Stream core:PassThrough.Transform core:PassThrough.onclose core:ReadStream.EventEmitter core:ReadStream.Readable core:ReadStream.Stream core:ReadStream.onclose core:Readable.EventEmitter core:Readable.Stream core:Readable.map core:Readable.on core:Readable.onclose core:Readable.removeListener core:Transform.Duplex core:Transform.EventEmitter core:Transform.Stream core:Transform.onclose core:Transform.onend core:Transform.onfinish core:Writable.EventEmitter core:Writable.Stream core:Writable.destroy core:Writable.onclose core:new PassThrough core:new Readable core:new Transform core:new Writable core:readable._destroy] rifty=[]',
-      'A.B.C. 12 hello intrinsics finished:ok core=[core:Object.onceWrapper core:PassThrough.Duplex core:PassThrough.EventEmitter core:PassThrough.Stream core:PassThrough.Transform core:PassThrough.onclose core:ReadStream.EventEmitter core:ReadStream.Readable core:ReadStream.Stream core:ReadStream.onclose core:Readable.EventEmitter core:Readable.Stream core:Readable.map core:Readable.on core:Readable.onclose core:Readable.removeListener core:Transform.Duplex core:Transform.EventEmitter core:Transform.Stream core:Transform.onclose core:Transform.onend core:Transform.onfinish core:Writable.EventEmitter core:Writable.Stream core:Writable.destroy core:Writable.onclose core:new PassThrough core:new Readable core:new Transform core:new Writable core:readable._destroy] rifty=[rifty:process.ts:Promise.Promise.then]',
+      'A.B.C. 12 hello intrinsics finished:ok core=[core:Object.onceWrapper core:PassThrough.Duplex core:PassThrough.EventEmitter core:PassThrough.Stream core:PassThrough.Transform core:PassThrough.onclose core:ReadStream.EventEmitter core:ReadStream.Readable core:ReadStream.Stream core:ReadStream.onclose core:Readable.EventEmitter core:Readable.Stream core:Readable.map core:Readable.on core:Readable.onclose core:Readable.removeListener core:Transform.Duplex core:Transform.EventEmitter core:Transform.Stream core:Transform.onclose core:Transform.onend core:Transform.onfinish core:Writable.EventEmitter core:Writable.Stream core:Writable.destroy core:Writable.onclose core:new PassThrough core:new Readable core:new Transform core:new Writable core:readable._destroy] rifty=[rifty:next-tick.ts:Promise.Promise.then]',
     ),
   },
   // rifty's `process.nextTick` schedules its drain with a live `queueMicrotask` (`process.ts`).
@@ -383,24 +368,6 @@ const RACES: Readonly<Record<string, readonly Race[]>> = {
         lines: [`fs.read callback vs a timer due now => ${v}`],
       })),
       rifty: { outcome: 1, owner: LOOP_PHASE },
-    },
-  ],
-  'w1-fs-windows': [
-    {
-      id: 'win-4',
-      why: 'ws.destroy(err) on the first data of a pipe: whether the chunk lands before the close is the open/write race in the libuv pool (live Node v24.16.0: 0 B in 1 of 300 sequential and 6 of 300 at 20 parallel, review round 2; 12 of 300 sequential on a machine at load >100, 2026-11-29; else the first 1024 B)',
-      // rifty: the open, then the write, in call order (`fs-io-turn.ts`): the chunk lands. 30 of 30,
-      // 10 of them on one stalled core.
-      rifty: { outcome: 1, owner: IO_TURN },
-      outcomes: [
-        { files: { 'win-4.out': SHA_EMPTY } },
-        // the first 1024 B of win.txt
-        {
-          files: {
-            'win-4.out': 'df6f952f2f8794b613eec11e48a3930ca44118919f7b525051a1b4f7b0d63196',
-          },
-        },
-      ],
     },
   ],
 };

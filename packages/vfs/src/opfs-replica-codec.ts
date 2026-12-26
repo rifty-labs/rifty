@@ -1,8 +1,10 @@
 import { NotImplementedError } from './errors.ts';
+import { hostDigest } from './host-bytes.ts';
 import { OpfsPreloadError } from './opfs-preload.ts';
 import type { ReplicaImage, ReplicaRecord } from './opfs-replica-types.ts';
 import { dirnameNormalized, normalizeAbsolute } from './path.ts';
 import { DEFAULT_DIR_MODE, DEFAULT_FILE_MODE, PERMISSION_BITS } from './stat-metadata.ts';
+import { takeTurns } from './turns.ts';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true });
@@ -25,7 +27,7 @@ function unsupported(feature: string): never {
 }
 
 export async function replicaDigest(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
-  return [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))]
+  return [...new Uint8Array(await hostDigest('SHA-256', bytes))]
     .map((byte) => byte.toString(16).padStart(2, '0'))
     .join('');
 }
@@ -137,39 +139,49 @@ export interface EncodedSegment {
   readonly records: readonly DecodedReplicaRecord[];
 }
 
-/** Metadata frames precede one content area; ranges permit targeted native reads. */
+/** Digests asked for at once. */
+const DIGESTS = 512;
+
+/**
+ * Metadata frames precede one content area; ranges permit targeted native reads. A large tree does
+ * not hold the thread: `records` are the caller's no more.
+ */
 export async function encodeSegment(
   records: readonly ReplicaRecord[],
   paths: readonly string[],
 ): Promise<EncodedSegment> {
+  const turn = takeTurns();
   let contentLength = 0;
-  const metadata = await Promise.all(
-    records.map(async (record) => {
-      const path = pathValue(record.path);
-      if (record.kind === 'delete') return encoder.encode(JSON.stringify({ kind: 'delete', path }));
-      const times = { atime: finite(record.atime), mtime: finite(record.mtime) };
-      if (record.kind === 'link')
-        return encoder.encode(
-          JSON.stringify({ kind: 'link', path, ...times, target: linkTarget(record.target) }),
-        );
-      const mode = modeValue(record.mode, record.kind);
-      if (record.kind === 'dir')
-        return encoder.encode(JSON.stringify({ kind: 'dir', path, ...times, mode }));
-      const offset = contentLength;
-      contentLength += record.bytes.length;
+  const encodeRecord = async (record: ReplicaRecord) => {
+    const path = pathValue(record.path);
+    if (record.kind === 'delete') return encoder.encode(JSON.stringify({ kind: 'delete', path }));
+    const times = { atime: finite(record.atime), mtime: finite(record.mtime) };
+    if (record.kind === 'link')
       return encoder.encode(
-        JSON.stringify({
-          kind: 'file',
-          path,
-          ...times,
-          mode,
-          offset,
-          size: record.bytes.length,
-          digest: await replicaDigest(record.bytes),
-        }),
+        JSON.stringify({ kind: 'link', path, ...times, target: linkTarget(record.target) }),
       );
-    }),
-  );
+    const mode = modeValue(record.mode, record.kind);
+    if (record.kind === 'dir')
+      return encoder.encode(JSON.stringify({ kind: 'dir', path, ...times, mode }));
+    const offset = contentLength;
+    contentLength += record.bytes.length;
+    return encoder.encode(
+      JSON.stringify({
+        kind: 'file',
+        path,
+        ...times,
+        mode,
+        offset,
+        size: record.bytes.length,
+        digest: await replicaDigest(record.bytes),
+      }),
+    );
+  };
+  const metadata: Uint8Array<ArrayBuffer>[] = [];
+  for (let start = 0; start < records.length; start += DIGESTS) {
+    metadata.push(...(await Promise.all(records.slice(start, start + DIGESTS).map(encodeRecord))));
+    await turn();
+  }
   const header = encoder.encode(
     JSON.stringify({ version: 1, paths: [...new Set(paths.map(pathValue))] }),
   );
@@ -196,10 +208,12 @@ export async function encodeSegment(
     if (record.kind !== 'file') continue;
     bytes.set(record.bytes, body);
     body += record.bytes.length;
+    await turn();
   }
   const digest = await replicaDigest(bytes);
   let offset = dataStart;
-  const decoded = records.map((record, index): DecodedReplicaRecord => {
+  const decoded: DecodedReplicaRecord[] = [];
+  for (const [index, record] of records.entries()) {
     const meta = locations[index];
     if (!meta) throw new Error('Replica encoder lost metadata');
     const value = object(parse(meta.bytes));
@@ -213,8 +227,9 @@ export async function encodeSegment(
       digest: record.kind === 'file' ? String(value.digest) : null,
     };
     offset += size;
-    return { record, location };
-  });
+    decoded.push({ record, location });
+    await turn();
+  }
   return { digest, bytes, records: decoded };
 }
 

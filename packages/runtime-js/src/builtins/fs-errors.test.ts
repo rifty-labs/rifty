@@ -23,6 +23,7 @@ const ALL_VFS_CODES: Record<VfsErrorCode, true> = {
   EDQUOT: true,
   EIO: true,
   ELOOP: true,
+  ENXIO: true,
   EBUSY: true,
   ELINK: true,
 };

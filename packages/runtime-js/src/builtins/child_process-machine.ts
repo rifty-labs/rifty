@@ -1,8 +1,8 @@
-/** Programs runtime-js itself runs for a started command: `ps`, `kill`, and `node` with no program to run. */
+/** Programs runtime-js itself runs for a started command: `ps`, and `node` with no program to run. */
 import { NotImplementedError } from '@riftydev/io';
 import {
+  type ProcessListing,
   formatProcessSnapshot,
-  globalProcessManager,
   readRootProcessSnapshot,
 } from '@riftydev/kernel';
 import { type NodeInvocation, nodeInfoText } from '../node-cli-invocation.ts';
@@ -26,39 +26,20 @@ export function nodeAnswer(
   };
 }
 
-/** `ps`, `kill`: they read the kernel's process table. */
+/** `ps`: it reads the kernel's process table. */
 export function machineProgram(name: string, args: readonly string[]): ChildCommandProgram {
   if (name === 'ps') {
     return async (io) => {
-      io.stdout.write(renderPs(args));
-      return { code: 0, signal: null };
-    };
-  }
-  if (name === 'kill') {
-    return async () => {
-      runKill(args);
-      return { code: 0, signal: null };
+      const { stdout, code } = await listProcesses(args);
+      io.stdout.write(stdout);
+      return { code, signal: null };
     };
   }
   throw new Error(`child_process: no machine program ${name}`);
 }
 
-function renderPs(args: readonly string[]): string {
-  const output = formatProcessSnapshot(args, readRootProcessSnapshot());
-  if (output !== null) return output;
+async function listProcesses(args: readonly string[]): Promise<ProcessListing> {
+  const listing = await formatProcessSnapshot(args, readRootProcessSnapshot);
+  if (listing !== null) return listing;
   throw new NotImplementedError('child_process.ps', `unsupported ps form: ps ${args.join(' ')}`);
-}
-
-function runKill(args: readonly string[]): void {
-  if (args.length !== 2 || args[0] !== '-USR2' || !/^[1-9]\d*$/u.test(args[1] ?? '')) {
-    throw new NotImplementedError(
-      'child_process.kill',
-      `unsupported kill form: kill ${args.join(' ')}`,
-    );
-  }
-  const code = globalProcessManager.signal(Number(args[1]), 'SIGUSR2');
-  if (code !== 'ok') {
-    const reason = code === 'ESRCH' ? 'No such process' : 'Operation not permitted';
-    throw Object.assign(new Error(`kill: (${String(args[1])}) - ${reason}`), { code });
-  }
 }

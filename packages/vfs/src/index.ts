@@ -28,7 +28,7 @@ export {
   parseInterpreterLine,
   splitEnvArguments,
 } from './interpreter-line.ts';
-export type { FsSync } from './sync-mirror.ts';
+export type { FsSync, OpenFile } from './sync-mirror.ts';
 export { detectVfsBackend, initBackend } from './opfs-storage.ts';
 export {
   type VfsStorageOptions,

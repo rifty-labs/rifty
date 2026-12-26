@@ -1,13 +1,14 @@
 import { NotImplementedError } from '@riftydev/io';
-import { basename, joinPath } from '@riftydev/vfs/internal';
+import { basename } from '@riftydev/vfs/internal';
 import git, { type TreeEntry, type WalkerEntry, type WalkerIterate } from 'isomorphic-git';
 import { GitStashManager } from 'isomorphic-git/managers';
 import { FileSystem } from 'isomorphic-git/models';
 import { StashRefusal, isGitNotFound } from './errors.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { IgnoreRules } from './ignore-rules.ts';
+import { gitdirOf } from './repo-config.ts';
 import { dropStash, logStash, mendStashLog } from './stash-log.ts';
-import { planWorktreeChanges, writeWorktreeEntry } from './worktree-entry.ts';
+import { placeEntry, removeEntries, removeFile } from './worktree-entry.ts';
 
 type Entry = WalkerEntry | null | undefined;
 async function same(a: Entry, b: Entry) {
@@ -29,24 +30,20 @@ interface Edit {
 }
 
 /** isomorphic-git's stash discards modes and filters tracked paths by .gitignore.
- * Save Git's two trees with their actual modes. */
+ * Save Git's two trees with their actual modes.
+ * `fs` shows isomorphic-git its config ({@link withShownConfig}), `fileFs` has the file itself. */
 export async function stashChanges(
   fs: GitFs,
+  fileFs: GitFs,
   dir: string,
   op: 'create' | 'push' | 'apply' | 'pop' | 'drop',
   message: string | undefined,
   refIdx: number | undefined,
   abs: (path: string) => string,
   preflight: (refs: string[]) => Promise<void>,
-  ensureParentDirs: (path: string) => Promise<void>,
 ) {
   const io = fs.promises;
-  // The adapter resolves relative gitdir pointers against the physical worktree.
-  const dotgit = joinPath(dir, '.git');
-  const gitdir = (await io.stat(dotgit)).isFile()
-    ? String(await io.readFile(dotgit, 'utf8')).slice('gitdir: '.length)
-    : dotgit;
-  const repo = { fs, dir, gitdir };
+  const repo = { fs, dir, gitdir: await gitdirOf(fs, dir) };
   const manager = new GitStashManager({ ...repo, fs: new FileSystem(fs) });
   await mendStashLog(repo);
   const edits: Edit[] = [];
@@ -151,7 +148,7 @@ export async function stashChanges(
     }
     if (commit.parent.length !== 2 || !marker.startsWith('index on '))
       throw new StashRefusal('Cannot safely apply an unrecognized stash format.');
-    const rules = new IgnoreRules(repo);
+    const rules = new IgnoreRules({ ...repo, fs: fileFs });
     const deletedByBoth = new Set<string>();
     const dirty: string[] = [];
     const untracked: string[] = [];
@@ -245,20 +242,16 @@ export async function stashChanges(
     if (errors.length) throw new StashRefusal(`${errors.join('\n')}\nAborting`, 1, op === 'pop');
   }
 
-  const removed = edits.filter((edit) => !edit.target).map((edit) => edit.path);
-  const { unlink } = await planWorktreeChanges(io, abs, new Set(), removed);
-  for (const path of emptyDirs) await io.rmdir(abs(path));
+  await removeEntries(io, abs, [], { directories: emptyDirs });
   for (const { path, target, index } of edits) {
-    const at = abs(path);
     if (target) {
-      await ensureParentDirs(path);
-      await writeWorktreeEntry(io, at, target.mode, target.bytes);
+      await placeEntry(io, abs, path, target.mode, target.bytes);
       if (index) {
         const { oid, mode } = target;
         await git.updateIndex({ ...repo, filepath: path, add: true, oid, mode });
       }
     } else {
-      if (unlink.has(path)) await io.unlink(at);
+      await removeFile(io, abs, path);
       if (index) await git.remove({ ...repo, filepath: path });
     }
   }

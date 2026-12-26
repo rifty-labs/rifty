@@ -21,6 +21,7 @@ import { isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import type { BinExecutorDeps, BinSpawnRequest, BinWorkerHandle } from '../glue/bin-executor.ts';
 import { childTerminalBootstrap } from '../glue/child-terminal.ts';
 import { runForegroundChild } from '../glue/run-foreground-child.ts';
+import { processPlace } from '../glue/shell-processes.ts';
 import { isBinShimPath } from './bin-entry-path.ts';
 import {
   type ReserveOwnerChildAdmission,
@@ -80,6 +81,7 @@ export function createOwnerChildBinExecutor(
     binPath: string,
     args: string[],
     ctx: Parameters<BinExecutor>[2],
+    spelled = binPath,
     sh?: string,
   ): ReturnType<BinExecutor> => {
     const req = prepareOwnerChildBinSpawnRequest(
@@ -104,14 +106,14 @@ export function createOwnerChildBinExecutor(
       admitOwnerChild(reservation, ctx.signal);
       hooks.onStart?.(req, ctx);
       const spawned = globalProcessManager.spawnWorker(
-        req.shimPath,
+        [sh === undefined ? 'node' : 'sh', spelled, ...req.args].join(' '),
         buildChildSpawnSpec(
           req,
           nodeEntryUrl,
           nodeWorkerRuntimeEnv,
           reservation.snapshot.runtimeBindings,
         ),
-        1,
+        ...processPlace(ctx.process),
       );
       if (spawned.kind !== 'worker') {
         throw new Error(`owner-child-bin-executor: expected worker handle, got ${spawned.kind}`);
@@ -147,10 +149,16 @@ export function createOwnerChildBinExecutor(
     return running;
   };
   return Object.assign(
-    (path: string, args: string[], ctx: Parameters<BinExecutor>[2]) => start(path, args, ctx),
+    ((path, args, ctx, spelled) => start(path, args, ctx, spelled)) satisfies BinExecutor,
     {
       sh: (zero: string, args: string[], ctx: Parameters<BinExecutor>[2]) =>
-        start(isAbsolute(zero) ? zero : normalizePath(joinPath(ctx.cwd, zero)), args, ctx, zero),
+        start(
+          isAbsolute(zero) ? zero : normalizePath(joinPath(ctx.cwd, zero)),
+          args,
+          ctx,
+          zero,
+          zero,
+        ),
     },
   );
 }

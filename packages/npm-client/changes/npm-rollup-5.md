@@ -1,4 +1,0 @@
-- `npm install rollup` with no version installs again: it gives rollup 5, which was refused as `shadow-registry.rollup@5.2.1`.
-- Fix: rollup installed under an `npm:` alias (`"r": "npm:rollup@5"`, an override to `npm:rollup@…`) gets the WebAssembly build of its own version; it was installed with the native binding a browser cannot load. Another package installed under the name `rollup` (`npm:@rollup/wasm-node`) is no longer patched.
-- Fix: with a resolver configured, a repeated install no longer refuses another package's `npm:` alias of `lightningcss-wasm` that the first install took.
-- Fix: an update that moves `@rollup/wasm-node` to the top of the tree (Vite 5 with rollup 5, then back to `^4`) removes the older copy nested in rollup; the build found it first and failed.

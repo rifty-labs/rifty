@@ -26,7 +26,7 @@ const files = {
 const at = {
   cwd: '/p',
   env: { PATH: '/p/node_modules/.bin:/usr/local/bin:/usr/bin:/bin' },
-  programs: ['node', 'ps', 'kill'],
+  programs: ['node', 'ps'],
 };
 // The shell-less executor reads the realm's sync mirror; the stock one is given the same.
 const mirror = syncMirror();
@@ -42,8 +42,8 @@ function lookup(file: string, args: readonly string[] = []) {
 }
 
 const ABSENT = "the shell is not in this sandbox: add the 'shell' capability";
-/** sh by any way in; that stock's own refusals (some invocations, a sh file) stay, said too. */
-const shAbsent = `Not implemented: sh (${ABSENT} (with it, sh answers as in the stock sandbox, which refuses some sh invocations and a sh file outside a COI Worker))`;
+/** sh by any way in; that stock's own refusals (some invocations) stay, said too. */
+const shAbsent = `Not implemented: sh (${ABSENT} (with it, sh answers as in the stock sandbox, which refuses some sh invocations))`;
 /** A command of sh: a program on stock, it needs the shell. */
 const commandAbsent = (name: string) =>
   `Not implemented: child_process.spawn.shell-command ('${name}' is a command of rifty's sh, and ${ABSENT})`;
@@ -108,7 +108,7 @@ describe('exec without the shell', () => {
     ['/p/hello', { kind: 'node', argv: ['/p/hello'], cwd: '/p' }],
     ['hello-bin', { kind: 'node', argv: ['/p/node_modules/.bin/hello-bin'], cwd: '/p' }],
     ['node', { kind: 'machine', name: 'node' }],
-    ['/bin/kill', { kind: 'machine', name: 'kill' }],
+    ['/bin/ps', { kind: 'machine', name: 'ps' }],
     ['missing', { kind: 'error', code: 'ENOENT' }],
     ['./missing', { kind: 'error', code: 'ENOENT' }],
     ['./bad', { kind: 'error', code: 'ENOENT' }],
@@ -137,6 +137,50 @@ describe('exec without the shell', () => {
       expect(stockNpm.lookup('npx', [], where)).toEqual({ kind: 'error', code: 'ENOENT' });
     } finally {
       mirror.rmSync(npx, { force: true });
+    }
+  });
+
+  it('a host program found by name is `node <its file>`, in PATH order beside the files', async () => {
+    const npm = '/usr/local/lib/node_modules/npm/bin/npm-cli.js';
+    const host = { nodePrograms: () => ({ npm }) };
+    const lessNpm = createExecChildCommands(host);
+    const stockNpm = createShellChildCommands({ fileSystem: () => mirror, ...host });
+    const found = { kind: 'node', argv: [npm, 'run', 'x'], cwd: '/p' };
+    for (const file of ['npm', '/usr/local/bin/npm']) {
+      expect(lessNpm.lookup(file, ['run', 'x'], at)).toEqual(found);
+      expect(stockNpm.lookup(file, ['run', 'x'], at)).toEqual(found);
+    }
+    const elsewhere = { ...at, env: { PATH: '/p' } };
+    expect(stockNpm.lookup('npm', [], elsewhere)).toEqual({ kind: 'error', code: 'ENOENT' });
+
+    /** What `sh -c 'npm run x'` starts. */
+    const throughSh = async () => {
+      const started: unknown[] = [];
+      const sh = stockNpm.lookup('sh', ['-c', 'npm run x'], at);
+      if (sh.kind !== 'program') throw new Error(sh.kind);
+      await sh.run({
+        cwd: '/p',
+        env: at.env,
+        stdout: { write: () => {} },
+        stderr: { write: () => {} },
+        spawn: async (_file, _args, target) => {
+          started.push(target);
+          return { code: 0, signal: null };
+        },
+        programs: [],
+      });
+      return started;
+    };
+    expect(await throughSh()).toEqual([found]);
+    // The project's own npm is earlier on PATH.
+    const own = '/p/node_modules/.bin/npm';
+    mirror.writeFileSync(own, new TextEncoder().encode(NODE_FILE));
+    try {
+      const local = { kind: 'node', argv: [own, 'run', 'x'], cwd: '/p' };
+      expect(stockNpm.lookup('npm', ['run', 'x'], at)).toEqual(local);
+      expect(await throughSh()).toEqual([local]);
+    } finally {
+      mirror.rmSync(own, {});
     }
   });
 

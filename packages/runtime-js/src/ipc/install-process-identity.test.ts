@@ -67,11 +67,11 @@ describe('installNodeProcessShim identity fields (ADR-0150: supervised child wor
     expect(proc.title).toBe('rifty');
   });
 
-  it('advertises synchronous require(ESM) on an isolated plain features object', () => {
+  it('advertises synchronous require(ESM) and type stripping on an isolated plain features object', () => {
     const first = installNodeProcessShim(spec());
     const second = installNodeProcessShim(spec());
 
-    expect(first.features).toStrictEqual({ require_module: true });
+    expect(first.features).toStrictEqual({ require_module: true, typescript: 'strip' });
     expect(Object.getPrototypeOf(first.features)).toBe(Object.prototype);
     expect(first.features).not.toBe(second.features);
   });

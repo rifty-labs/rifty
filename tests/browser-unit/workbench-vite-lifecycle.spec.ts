@@ -77,8 +77,8 @@ test('public Workbench keeps one ephemeral owner across exact Vite A to B to A l
     updatedHmrMarker: UPDATED_HMR_MARKER,
     hmrEventType: HMR_EVENT_TYPE,
     lockA: registryLockFile('/package-lock.json', 'bu-vite-7.3.6-dev'),
-    // B: the implicit default, Vite 8.4.1 (binding 1.3.4). B ends by SIGTERM (no `'exit'` listener
-    // runs; ADR-0548's latch, not its Correction); every kernel worker must still leave.
+    // B: the implicit default, Vite 8.4.1 (binding 1.3.4). B ends by its own
+    // SIGTERM listener; every kernel worker must still leave.
     lockB: registryLockFile('/package-lock.json', 'bu-vite-8.4.1'),
   });
   const result = await page.evaluate(async (serializedInput) => {
@@ -301,6 +301,57 @@ parent.postMessage({ type: ${JSON.stringify(hmrEventType)}, marker, generation }
 if (import.meta.hot) import.meta.hot.accept();
 `;
 
+    // #1598: when main.js and its directory were watched, what the watcher heard, when main.js was asked for.
+    const watchLogConfig = `
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+const log = [];
+const note = (what) => log.push([Date.now(), what]);
+const { watch } = fs;
+fs.watch = function (path, ...rest) {
+  const watcher = watch.call(this, path, ...rest);
+  if (/\\/src(\\/main\\.js)?$/.test(path)) note('watched ' + path);
+  return watcher;
+};
+syncBuiltinESMExports();
+export default { plugins: [{ name: 'watch-log', configureServer(server) {
+  server.watcher.on('all', (event, path) => note('watcher: ' + event + ' ' + path));
+  server.middlewares.use((req, res, next) => {
+    if (req.url.endsWith('/__watch-log')) return void res.end(JSON.stringify(log));
+    if (req.url.includes('/src/main.js')) note('GET ' + req.url);
+    next();
+  });
+} }] };
+`;
+
+    /** Why an edit of main.js did not reach the preview: read once it is late, the row is red. */
+    const lostUpdateReport = async (
+      project: Project,
+      root: URL,
+      edits: readonly (readonly [number, string])[],
+    ): Promise<string> => {
+      const marks = [...edits];
+      const mark = (what: string) => marks.push([Date.now(), what]);
+      const ask = async (path: string) => (await responseText(new URL(path, root).href, path)).body;
+      try {
+        const served = await ask('src/main.js');
+        const marker = [updatedHmrMarker, initialHmrMarker].find((each) => served.includes(each));
+        mark(`the server serves ${marker ?? JSON.stringify(served.slice(0, 200))}`);
+        const { version } = await project.files.readFile('/src/main.js');
+        const later = new TextEncoder().encode(hmrSource('later-edit'));
+        await project.files.writeFile('/src/main.js', later, { expectedVersion: version });
+        mark('later edit written');
+        const came = () => hmrEvents.some((event) => event.marker === 'later-edit');
+        await waitUntil(came, 'later edit', 10_000);
+        mark('later edit came');
+      } catch (error) {
+        mark(String(error));
+      }
+      const log = await ask('__watch-log').then(JSON.parse, (error) => [[Date.now(), `${error}`]]);
+      const all = [...(log as [number, string][]), ...marks].sort(([a], [b]) => a - b);
+      return all.map(([at, what]) => `${at - (all[0]?.[0] ?? 0)} ms ${what}`).join('\n');
+    };
+
     const runTerminal = async (project: Project, line: string, label: string) => {
       const terminal = project.terminals.open();
       let output = '';
@@ -452,6 +503,7 @@ if (import.meta.hot) import.meta.hot.accept();
           '/index.html':
             '<!doctype html><h1 hidden>workbench-owner-a</h1><div id="app"></div><script type="module" src="/src/main.js"></script>',
           '/src/main.js': hmrSource(initialHmrMarker),
+          '/vite.config.js': watchLogConfig,
           ...lockA,
         },
       });
@@ -669,6 +721,7 @@ if (import.meta.hot) import.meta.hot.accept();
         encoder.encode(remoteSource),
         { expectedVersion: openedDocument.version },
       );
+      const edits: [number, string][] = [[Date.now(), 'remote edit written']];
       const documentConflict = await expectFileConflict(conflictingDocument.save());
       const conflictedDocument = conflictingDocument.snapshot();
       await conflictingDocument.close({ dirty: 'discard' });
@@ -680,6 +733,7 @@ if (import.meta.hot) import.meta.hot.accept();
       projectDocument.replace(updatedSource);
       const dirtyBeforeSave = projectDocument.snapshot().dirty;
       await projectDocument.save();
+      edits.push([Date.now(), 'document saved']);
       const savedDocument = projectDocument.snapshot();
       const reflectedDocument = await projectA.files.readFile('/src/main.js');
       const reflectedSnapshotVersion = projectA.files
@@ -689,7 +743,15 @@ if (import.meta.hot) import.meta.hot.accept();
         () => hmrEvents.some((event) => event.marker === updatedHmrMarker && event.generation >= 2),
         'project A public document HMR update',
         30_000,
-      );
+      ).catch(async (error: Error) => {
+        // The report is best effort and short: neither its failure nor the test's timeout may replace this error.
+        const report = await withTimeout(
+          lostUpdateReport(projectA, previewARoot, edits),
+          'lost update report',
+          20_000,
+        ).catch((failure: unknown) => `report failed: ${failure}`);
+        throw new Error(`${error.message}\n${report}`, { cause: error });
+      });
       const hmrUpdate = hmrEvents.findLast(
         (event) => event.marker === updatedHmrMarker && event.generation >= 2,
       );
@@ -1017,7 +1079,9 @@ if (import.meta.hot) import.meta.hot.accept();
   expect(result.reopenedPreviewA.port).toBe(result.previewA.port);
   for (const closed of [result.previewA.close, result.reopenedPreviewA.close]) {
     expect(closed.order).toEqual(['run-exited', 'project-closed']);
-    expect(closed.exit).toEqual({ code: null, signal: 'SIGTERM' });
+    // The project's close hangs its terminals up; Vite has no SIGHUP listener:
+    // the signal is its physical exit (ADR-0257).
+    expect(closed.exit).toEqual({ code: null, signal: 'SIGHUP' });
     expect(closed.closeExit).toEqual(closed.exit);
     expect(closed.terminalClosure.default).toMatchObject({
       rejected: true,
@@ -1025,7 +1089,8 @@ if (import.meta.hot) import.meta.hot.accept();
     });
     expect(closed.revoked.status).toBe(503);
   }
-  expect(result.previewB.runClose.exit).toEqual({ code: null, signal: 'SIGTERM' });
+  // Vite's own SIGTERM listener, as Node 24.16.0.
+  expect(result.previewB.runClose.exit).toEqual({ code: 143, signal: null });
   expect(result.previewB.runClose.closeExit).toEqual(result.previewB.runClose.exit);
   expect(result.previewB.runClose.revoked.status).toBe(503);
   expect(result.previewB.projectStillOpen).toEqual({

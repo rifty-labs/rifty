@@ -1,4 +1,5 @@
 import type { NodeCliEvalVfsMutation } from './node-cli-eval-vfs-observer.ts';
+import type { ParityCase } from './types.ts';
 
 export type NodeCliEvalVfsFault =
   | 'child-local-transient-decoder-file'
@@ -67,3 +68,8 @@ export const NODE_CLI_EVAL_ONLY_OPTIONS = [
   'nodeCliEvalBootstrapFault',
   'nodeCliEvalPreEntryFault',
 ] as const satisfies readonly (keyof RunInRiftyOptions)[];
+
+/** The case leaves its realm changed for the next one: it runs in a disposable Worker. */
+export function changesItsRealm(testCase: ParityCase): boolean {
+  return Boolean(testCase.patchesSharedRealm || testCase.composedWithoutNet || testCase.nodeFetch);
+}

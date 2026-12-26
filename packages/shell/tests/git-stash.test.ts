@@ -1,65 +1,13 @@
-import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { syncMirror } from '@riftydev/vfs';
-import { installMemoryFs, resetSyncMirror } from '@riftydev/vfs/internal';
-import { afterEach, expect, it, onTestFinished } from 'vitest';
+import { resetSyncMirror } from '@riftydev/vfs/internal';
+import { afterEach, expect, it } from 'vitest';
 import { git } from '../src/commands/git.ts';
 import { makeCtx } from './_ctx.ts';
+import { pair } from './_git-config-pair.ts';
 
 afterEach(() => resetSyncMirror());
-
-// Git 2.56's cmd_stash reserves status 1 for merge conflicts. The shell follows Git 2.43.
-const version = execFileSync('git', ['--version'], { encoding: 'utf8' });
-const [, major, minor] = /^git version (\d+)\.(\d+)/.exec(version) ?? [];
-const nativeRefusal = Number(major) > 2 || (major === '2' && Number(minor) >= 56) ? 128 : 1;
-
-async function pair() {
-  installMemoryFs();
-  const home = mkdtempSync(join(tmpdir(), 'rifty-stash-cli-'));
-  onTestFinished(() => rmSync(home, { recursive: true }));
-  const cwd = join(home, 'r');
-  mkdirSync(cwd);
-  const disk = syncMirror();
-  disk.mkdirSync('/r', {});
-  const write = (path: string, text: string) => {
-    disk.writeFileSync(`/r/${path}`, Buffer.from(text));
-    writeFileSync(join(cwd, path), text);
-  };
-  const config = (text: string) => write('.git/config', text);
-  const oracle = (...args: string[]) =>
-    spawnSync('git', ['-c', 'user.name=Test', '-c', 'user.email=t@example.com', ...args], {
-      cwd,
-      encoding: 'utf8',
-      env: { HOME: home, PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1' },
-    });
-  const compare = async (expected: 0 | 1 | 128, ...args: string[]) => {
-    const result = makeCtx({ cwd: '/r' });
-    const status = await git(args, result.ctx);
-    const native = oracle(...args);
-    expect(native.status, args.join(' ')).toBe(expected === 1 ? nativeRefusal : expected);
-    expect({ status, stderr: result.err() }, args.join(' ')).toEqual({
-      status: expected,
-      stderr: native.stderr,
-    });
-    if (args[0] === 'config') expect(result.out()).toBe(native.stdout);
-    if (args[1] === 'pop' && native.stdout.includes('The stash entry is kept')) {
-      expect(result.out()).toContain(native.stdout.trimEnd().split('\n').at(-1));
-    }
-    return result.out();
-  };
-  const run = (...args: string[]) => compare(0, ...args);
-  const refuse = (code: 1 | 128, ...args: string[]) => compare(code, 'stash', ...args);
-  await run('init', '-b', 'main');
-  const seed = async () => {
-    write('first', 'one');
-    write('last', 'two');
-    await run('add', '.');
-    await run('commit', '-m', 'base');
-  };
-  return { write, config, run, compare, refuse, seed, disk, cwd, oracle };
-}
 
 it('stash refusals match Git for unborn HEAD and empty or out-of-range selectors', async () => {
   const { run, refuse, seed, write } = await pair();
@@ -284,60 +232,6 @@ it.each([
   expect(Buffer.from(disk.readFileBytesSync('/r/gone')).toString()).toBe('mine');
 });
 
-it('40 random configs after `git config`, `remote add` and `remote remove` hold what git holds', async () => {
-  const { config, run, disk, cwd, oracle } = await pair();
-  let state = 1;
-  const below = (n: number): number => {
-    state = (Math.imul(state ^ (state >>> 15), 0x2c1b3c6d) + 0x6d2b79f5) >>> 0;
-    return ((state ^ (state >>> 13)) >>> 0) % n;
-  };
-  const pick = <T>(from: readonly T[]): T => from[below(from.length)] as T;
-  const sections = [
-    ...['[core]\n\tbare = false', '[core] # mine\n\tignorecase = false', '[Core]\n# c\n\tx1 = 1'],
-    ...[
-      '[user]\t; me\n\tname\t= Jo',
-      '[user]\n\tname = "Jo # x"\n\n',
-      '[branch  "main"]\n\trebase',
-    ],
-    ...['[remote "p"]\n\turl = https://p.example', '[remote "p"] # c\n\tfetch = +a:b'],
-    ...['[alias] # c\n\tl1 = log \\\n\t\t-1 # c', '# [remote "o"]\n; c'],
-  ];
-  const remote = [
-    '[remote "o"]\n\turl = https://o.example\n\tfetch = +refs/heads/*:refs/remotes/o/*',
-    '[remote "o"] # c\n\turl\t= \\\n  https://o.example',
-    '[remote  "o"]\n; c\n\turl = "https://o.example"\n\t# c',
-  ];
-  const keys = ['core.ignorecase', 'core.x1', 'user.name', 'remote.o.url', 'remote.p.proxy'];
-  for (let i = 0; i < 40; i++) {
-    const some = () => Array.from({ length: below(4) }, () => pick(sections));
-    const text = [...some(), pick(remote), ...some()].join('\n') + pick(['', '\n']);
-    const steps = [
-      ...Array.from({ length: 1 + below(2) }, () => ['config', pick(keys), pick(['true', 'a #b'])]),
-      ...pick([[], [['remote', 'add', 'n', 'https://n.example']]]),
-      ['remote', 'remove', 'o'],
-      ...pick([[], [['remote', 'add', 'o', 'https://new.example']]]),
-    ];
-    config(pick([text, text, text.replaceAll('\n', '\r\n')]));
-    for (const step of steps) {
-      // Of several values git replaces none.
-      if (
-        step[0] === 'config' &&
-        oracle('config', '--get-all', step[1] ?? '').stdout.split('\n').length > 2
-      )
-        continue;
-      await run(...step);
-    }
-    const theirs = oracle('config', '--local', '--null', '--list').stdout;
-    writeFileSync(join(cwd, 'ours'), disk.readFileBytesSync('/r/.git/config'));
-    const ours = oracle('config', '--file', 'ours', '--null', '--list').stdout;
-    // `remote add` writes its two keys in the other order.
-    const key = (entry: string) => entry.split('\n', 1).join();
-    const byKey = (list: string) =>
-      list.split('\0').sort((x, y) => (key(x) < key(y) ? -1 : Number(key(x) > key(y))));
-    expect(byKey(ours), JSON.stringify({ text, steps })).toEqual(byKey(theirs));
-  }
-}, 60_000);
-
 it.each([
   '[core] # mine\n\tbare = false\n',
   '[core] # mine\n\tautocrlf = false\n',
@@ -353,18 +247,6 @@ it.each([
   const shown = makeCtx({ cwd: '/r' });
   await git(['show', ':new'], shown.ctx);
   expect(shown.out()).toBe('a\n');
-});
-
-it('git config does not bring other settings of a commented section into force', async () => {
-  const { write, config, run, seed, disk } = await pair();
-  await seed();
-  config('[core] # mine\n\tautocrlf = true\n\tignorecase = true\n');
-  await run('config', 'core.ignorecase', 'false');
-  // isomorphic-git's `autocrlf` takes the CR out of a binary file too.
-  write('first', 'x\0y\r\n');
-  await run('stash', 'push');
-  await run('stash', 'pop');
-  expect(Buffer.from(disk.readFileBytesSync('/r/first')).toString()).toBe('x\0y\r\n');
 });
 
 it.each([

@@ -4,11 +4,13 @@
  * After `pnpm build:libs`, per publishable package (`pnpm pack --dry-run`):
  * every packed file is in one closed category (CATEGORIES below) or red by
  * name; the packed `dist/THIRD_PARTY_NOTICES.md` equals the one derived from
- * the bundler's inputs; every file with a counted input carries LINK.
+ * the bundler's inputs; every file with a counted input carries LINK; no
+ * packed file and no input of one states a GPL, LGPL or AGPL license
+ * (`copyleftTags`).
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { dirname, isAbsolute, join } from 'node:path';
+import { basename, dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   LINK,
@@ -108,6 +110,87 @@ function account(root, dir, packed, all, read) {
   return out;
 }
 
+/** `\\t`: a tab as a source map's JSON writes it. */
+const SPDX_TAG_RE = /SPDX-License-Identifier:((?:[\w.+:() \t-]|\\t)+)/giu;
+const COPYLEFT_RE = /^[AL]?GPL(?:$|[-+.]|v?\d)/iu;
+/** Prose for `-or-later`: no choice. */
+const OR_LATER_RE = /\bor (?:\(at your option\) )?(?:any )?(?:later|newer)\b/giu;
+
+/** Whether an SPDX expression leaves no choice but (L/A)GPL. Text after the expression is not read. */
+function isCopyleft(expression) {
+  const text = expression.replaceAll('\\t', ' ').replace(OR_LATER_RE, '');
+  const tokens = text.match(/[()]|[\w.+:-]+/gu) ?? [];
+  let at = 0;
+  const next = (word) => tokens[at]?.toUpperCase() === word && ++at > 0;
+  const term = () => {
+    if (next('(')) {
+      const inner = either();
+      next(')');
+      return inner;
+    }
+    const id = tokens[at++] ?? '';
+    if (next('WITH')) at++;
+    return COPYLEFT_RE.test(id);
+  };
+  const both = () => {
+    let copyleft = term();
+    while (next('AND')) copyleft = term() || copyleft;
+    return copyleft;
+  };
+  const either = () => {
+    let copyleft = both();
+    while (next('OR')) copyleft = both() && copyleft;
+    return copyleft;
+  };
+  return either();
+}
+
+/**
+ * The narrow exception to «no search by content» (publishing.md §Trust boundary): the explicit SPDX
+ * tags of a packed file that allow no license but GPL, LGPL or AGPL, as `<line>: <tag>`.
+ */
+export function copyleftTags(text) {
+  return [...text.matchAll(SPDX_TAG_RE)]
+    .filter(([, expression]) => isCopyleft(expression))
+    .map(({ 0: tag, index }) => `${text.slice(0, index).split('\n').length}: ${tag.trim()}`);
+}
+
+/** What a file with no input may be: re-exports of other files, esbuild's own helpers. */
+function hasCode(js) {
+  const code = js
+    .replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gmu, '')
+    .replace(/(?:import|export)\s*(?:[\w$*{},\s]*?from\s*)?["'][^"']+["'];?/gu, '')
+    .replace(/export\s*\{[^}]*\};?/gu, '')
+    .trim();
+  return code !== '' && !code.split(/;\s*(?=var )/u).every((line) => /^var __\w+\s*=/u.test(line));
+}
+
+/**
+ * The files that state it, packed or bundled: esbuild drops an ordinary comment, so a bundle does
+ * not show its inputs' tags. An input list that says nothing about a file with code is red.
+ */
+function copyleft(root, packed, all, read) {
+  const out = [];
+  const bundles = new Map();
+  const no = 'GPL, LGPL or AGPL code must not be published';
+  for (const p of packed) {
+    // Prose may name a tag without stating it: the notices, a license text, at any depth.
+    if (META_RE.test(basename(p))) continue;
+    for (const found of copyleftTags(read(p))) out.push(`${p}:${found}: ${no}`);
+    if (JS_RE.test(p) && all[p]?.length === 0 && hasCode(read(p)))
+      out.push(`${p}: has code and an empty input list`);
+    for (const i of all[p] ?? []) bundles.set(i, [...(bundles.get(i) ?? []), p]);
+  }
+  for (const [input, into] of bundles) {
+    const path = join(root, input);
+    // A list that names no file is `account`'s red.
+    if (META_RE.test(basename(input)) || !existsSync(path) || !statSync(path).isFile()) continue;
+    for (const found of copyleftTags(readFileSync(path, 'utf8')))
+      out.push(`${input}:${found}: ${no} (bundled into ${into.join(', ')})`);
+  }
+  return out;
+}
+
 /**
  * @param {{ root: string, dir: string, name: string, packed: string[], read: (p: string) => string,
  *   inputs?: Record<string, string[]>, manifest?: object }} pkg
@@ -130,6 +213,7 @@ export function checkPackage({ root, dir, name, packed, read, inputs, manifest }
       violations: [`${name}: no dist/ in the tarball; run pnpm build:libs`],
     };
   out.push(...account(root, dir, packed, all, read).map(tag));
+  out.push(...copyleft(root, packed, all, read).map(tag));
   const linked = packed.filter((p) => JS_RE.test(p) && read(p).includes(LINK));
   if (entries.length === 0) {
     if (packed.includes(NOTICES))
@@ -188,7 +272,9 @@ function main() {
     for (const v of violations) console.error(`  ${v}`);
     process.exit(1);
   }
-  console.log('third-party-notices: every packed notices file matches its bundler inputs');
+  console.log(
+    'third-party-notices: every packed notices file matches its bundler inputs, no packed file or input states a GPL license',
+  );
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url) && existsSync(ROOT)) main();

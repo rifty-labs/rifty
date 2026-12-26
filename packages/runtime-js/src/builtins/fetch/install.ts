@@ -10,7 +10,7 @@ import { Buffer } from '../buffer.ts';
 import { type FetchTarget, installFetchGlobals } from '../fetch-globals.ts';
 import { baseBuiltins } from '../groups/base.ts';
 import { publicNodeProcess } from '../process-public.ts';
-import createFetchClasses, { type FetchClasses } from './generated/classes.js';
+import createFetchClasses, { type FetchClasses, type UndiciBindings } from './generated/classes.js';
 import { createGuestFetch, createNodeNetworkFetch } from './network.ts';
 import { installFetchPlatformBindings } from './platform.ts';
 
@@ -23,15 +23,21 @@ const codec =
     return z[name]!(...args);
   };
 
-function nodeFetchClasses(): FetchClasses {
+function nodeFetchClasses(): { classes: FetchClasses; bindings: UndiciBindings } {
   registerBuiltins([baseBuiltins]);
-  return createFetchClasses(
+  const bindings: UndiciBindings = [
     (id) => {
+      if (id.startsWith('undici/')) return classes.shared[id.slice('undici/'.length)];
       if (id === 'node:zlib')
         return {
+          createGunzip: codec('createGunzip'),
           createInflate: codec('createInflate'),
           createInflateRaw: codec('createInflateRaw'),
+          createBrotliDecompress: codec('createBrotliDecompress'),
           createZstdDecompress: codec('createZstdDecompress'),
+          get constants() {
+            return loadBuiltin('node:zlib')?.constants;
+          },
         };
       // Its one use of threads, the same function; a realm may carry no `worker_threads`.
       if (id === 'node:worker_threads') return { markAsUncloneable };
@@ -43,23 +49,25 @@ function nodeFetchClasses(): FetchClasses {
     publicNodeProcess(),
     Buffer,
     installFetchPlatformBindings(),
-  );
+  ];
+  const classes = createFetchClasses(...bindings);
+  return { classes, bindings };
 }
 
 /** The `node:http` egress `installNodeFetch` puts at `NODE_NETWORK_FETCH`, for a realm that mirrors it (the parity runner's in-realm cases). */
 export function createNodeNetworkTransport(nativeFetch: typeof fetch): NodeNetworkFetch {
-  return createNodeNetworkFetch(nodeFetchClasses(), nativeFetch);
+  return createNodeNetworkFetch(nodeFetchClasses().classes, nativeFetch);
 }
 
 /** Node's fetch globals, `NODE_NETWORK_FETCH` with them: the `fetch` part a composition hands in (ADR-0622). */
 export function nodeFetch(target: FetchTarget, nativeFetch: typeof fetch): void {
-  const classes = nodeFetchClasses();
+  const { classes, bindings } = nodeFetchClasses();
   Object.assign(target, {
     Request: classes.Request,
     Response: classes.Response,
     Headers: classes.Headers,
     FormData: classes.FormData,
-    fetch: createGuestFetch(classes, nativeFetch),
+    fetch: createGuestFetch(classes, bindings, nativeFetch),
   });
   if (target === globalThis)
     Object.defineProperty(realmRecord, NODE_NETWORK_FETCH, {

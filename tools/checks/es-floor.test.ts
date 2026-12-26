@@ -482,8 +482,9 @@ describe('shipped ES2022 floor', () => {
   });
 
   it('rejects the real port-ref install when it reads the Chrome 114 detached getter', () => {
-    const bundle = (contents: string) =>
-      buildSync({
+    // Judged as a shipped chunk is: its map says which code is the pinned primordials seed.
+    const bundled = (contents: string) => {
+      const [map, code] = buildSync({
         stdin: {
           contents,
           resolveDir: 'packages/runtime-js/src/internal',
@@ -496,17 +497,19 @@ describe('shipped ES2022 floor', () => {
         platform: 'browser',
         target: 'es2022',
         minify: true,
-      }).outputFiles[0].text;
+        sourcemap: 'external',
+        outfile: 'worker.js',
+      }).outputFiles;
+      return bundleViolations('worker.js', code.text, () => map.text);
+    };
     const source = readFileSync('packages/runtime-js/src/internal/message-port-ref.ts', 'utf8');
-    expect(violations(bundle(source))).toEqual([]);
+    expect(bundled(source)).toEqual([]);
     const mutant = source.replace(
       "nativeGetter(NativeArrayBuffer.prototype, 'byteLength')",
       "nativeGetter(NativeArrayBuffer.prototype, 'detached')",
     );
     expect(mutant).not.toBe(source);
-    expect(violations(bundle(mutant)).join('\n')).toContain(
-      'ArrayBuffer.prototype.detached (by name)',
-    );
+    expect(bundled(mutant).join('\n')).toContain('ArrayBuffer.prototype.detached (by name)');
   });
 
   it('admits the real blob store transfer probe only while every use checks presence', () => {

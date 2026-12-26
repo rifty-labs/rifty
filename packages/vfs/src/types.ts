@@ -17,6 +17,8 @@ export type VfsErrorCode =
   | 'ELOOP'
   /** `rename(2)` of a final `.`/`..` (Linux EBUSY). */
   | 'EBUSY'
+  /** A path socket opened as a file (Linux ENXIO); `path` is its entry. */
+  | 'ENXIO'
   /**
    * Store-internal signal, never a guest's error: the walk met the link at `path` where it must
    * follow it (a link mid-path, or one a following call names). The namespace's

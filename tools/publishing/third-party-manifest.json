@@ -43,12 +43,20 @@
       "changes": "lib/internal/encoding.js (line 37: lazy single-byte require), lib/internal/encoding/{single-byte,util}.js bundled and minified by esbuild, tools/publishing/generate-node-encoding.mjs",
       "sourcesKey": "node"
     },
+    "packages/npm-client/src/internal/arborist/generated": {
+      "files": ["arborist.js", "LICENSE"],
+      "name": "@npmcli/arborist and what it loads, from npm",
+      "version": "11.21.3",
+      "license": "Artistic-2.0 AND BSD-2-Clause AND BlueOak-1.0.0 AND ISC AND MIT",
+      "licenseFiles": ["packages/npm-client/src/internal/arborist/generated/LICENSE"],
+      "changes": "@npmcli/arborist 9.9.4 bundled and minified by esbuild with reify, audit, git, glob, SPDX and script-running modules left out, fs, pacote and process given by the host, over Node v24.16.0's lib/path.js, tools/publishing/generate-npm-arborist.mjs (ADR-0665)"
+    },
     "packages/runtime-js/src/builtins/fetch/generated": {
-      "files": ["classes.js", "undici.LICENSE"],
+      "files": ["algorithm.js", "classes.js", "undici.LICENSE"],
       "package": "undici",
       "version": "7.25.0",
       "resolveFrom": ".",
-      "changes": "Request/Response/Headers/FormData graph patched at exact anchors and minified by esbuild, tools/publishing/generate-fetch-classes.mjs",
+      "changes": "Request/Response/Headers/FormData graph and fetch algorithm patched at exact anchors and minified by esbuild, tools/publishing/generate-fetch-classes.mjs",
       "sourcesKey": "version"
     },
     "packages/runtime-js/src/builtins/url-legacy/generated": {
@@ -114,16 +122,34 @@
       "changes": "lib/events.js and lib/internal/{async_context_frame,async_local_storage/async_context_frame,events/abort_listener,events/symbols,fixed_queue}.js whole, the statements read of lib/async_hooks.js and lib/internal/{util,util/inspect}.js, wrapped as modules over rifty bindings and printed by esbuild with keepNames (not minified), tools/publishing/generate-node-events.mjs",
       "sourcesKey": "node"
     },
-    "packages/runtime-js/src/builtins/readline/generated": {
-      "files": ["node-readline.js", "string-width.js", "node.LICENSE"],
+    "packages/net/src/http/generated": {
+      "files": ["node-http.js", "node.LICENSE"],
+      "name": "node",
+      "version": "v24.16.0",
+      "license": "MIT",
+      "licenseFiles": ["packages/net/src/http/generated/node.LICENSE"],
+      "changes": "lib/{_http_outgoing,_http_incoming}.js whole, the statements read of lib/{_http_server,_http_common}.js and lib/internal/{http,util}.js, wrapped as modules over rifty bindings and printed by esbuild with keepNames (not minified), tools/publishing/generate-node-http.mjs",
+      "sourcesKey": "node"
+    },
+    "packages/io/src/repl/generated": {
+      "files": ["node-inspect.js", "string-width.js", "node.LICENSE"],
       "name": "node",
       "version": "v24.16.0",
       "license": "MIT AND Unicode-3.0",
       "licenseFiles": [
-        "packages/runtime-js/src/builtins/readline/generated/node.LICENSE",
+        "packages/io/src/repl/generated/node.LICENSE",
         "tools/publishing/third-party-licenses/icu@78.3.LICENSE"
       ],
-      "changes": "lib/readline.js, lib/readline/promises.js and lib/internal/{readline/*,repl/history}.js whole, the statements read of lib/internal/{util,util/inspect}.js, wrapped as modules over rifty bindings and printed by esbuild with keepNames (not minified); string-width.js is ICU 78.3's per-code-point width (Unicode data) read from Node's own icu binding, tools/publishing/generate-node-readline.mjs",
+      "changes": "lib/internal/util/inspect.js but five declarations rifty replaces, the statements read of lib/internal/util.js, wrapped as modules over rifty bindings and printed by esbuild with keepNames (not minified); string-width.js is ICU 78.3's per-code-point width (Unicode data) read from Node's own icu binding, tools/publishing/generate-node-inspect.mjs",
+      "sourcesKey": "node"
+    },
+    "packages/runtime-js/src/builtins/readline/generated": {
+      "files": ["node-readline.js", "node.LICENSE"],
+      "name": "node",
+      "version": "v24.16.0",
+      "license": "MIT",
+      "licenseFiles": ["packages/runtime-js/src/builtins/readline/generated/node.LICENSE"],
+      "changes": "lib/readline.js, lib/readline/promises.js and lib/internal/{readline/*,repl/history}.js whole, the statements read of lib/internal/util.js, wrapped as modules over rifty bindings and printed by esbuild with keepNames (not minified), tools/publishing/generate-node-readline.mjs",
       "sourcesKey": "node"
     },
     "packages/runtime-js/src/builtins/deep-equal/generated": {
@@ -190,6 +216,15 @@
       "resolveFrom": ".",
       "changes": "lib/typescript.js wrapped in a browser-scoped module (process, require undefined) and minified by esbuild, tools/publishing/generate-eval-compiler.mjs"
     },
+    "packages/runtime-js/src/typescript/generated": {
+      "files": ["amaro.wasm", "LICENSE"],
+      "name": "amaro",
+      "version": "1.1.9",
+      "license": "MIT AND Apache-2.0",
+      "licenseFiles": ["packages/runtime-js/src/typescript/generated/LICENSE"],
+      "changes": "npm amaro 1.1.9 dist/index.js, the file Node v24.16.0 carries in deps/amaro, cut in two by tools/publishing/generate-amaro.mjs: its inlined wasm (swc, Apache-2.0) as bytes, its JS unedited but for that text in the wasm's custom section (ADR-0680)",
+      "sourcesKey": "amaro.version"
+    },
     "packages/runtime-js/src/zlib-engine/generated": {
       "files": ["zlib.wasm", "zlib-wasm.js", "LICENSE"],
       "name": "node/deps/zlib",
@@ -231,10 +266,11 @@
         "packages/runtime-js/src/node-cli-info/generated/node.LICENSE",
         "packages/runtime-js/src/node-cli-info/generated/v8.LICENSE"
       ],
-      "changes": "lib/internal/main/print_help.js unedited in a function over its bindings; the option table and V8's option list (BSD-3-Clause) as Node prints them, without the list's processor line, tools/publishing/generate-node-cli-info.mjs"
+      "changes": "lib/internal/main/print_help.js unedited in a function over its bindings; the option table and V8's option list (BSD-3-Clause) as Node prints them, without the list's processor line, tools/publishing/generate-node-cli-info.mjs; module-loader/hooked-loading.ts and module-hooks.ts port lib/internal/modules/{customization_hooks,cjs/loader,esm/{load,resolve,translators}}.js (MIT) (ADR-0652)"
     }
   },
   "firstParty": [
+    "packages/npm-client/src/internal/arborist/generated/arborist.d.ts",
     "packages/runtime-js/src/builtins/path-node/generated/path.d.ts",
     "packages/runtime-js/src/builtins/path-node/generated/sources.json",
     "packages/io/src/streams/node/generated/node-streams.d.ts",
@@ -257,23 +293,30 @@
     "packages/isolate-guest/src/guest/node-url/generated/sources.json",
     "packages/runtime-js/src/builtins/perf/generated/node-perf.d.ts",
     "packages/runtime-js/src/builtins/perf/generated/sources.json",
+    "packages/net/src/http/generated/node-http.d.ts",
+    "packages/net/src/http/generated/sources.json",
     "packages/runtime-js/src/builtins/v8-serdes/generated/node-serdes.d.ts",
     "packages/runtime-js/src/builtins/v8-serdes/generated/sources.json",
     "packages/runtime-js/src/builtins/readline/generated/node-readline.d.ts",
-    "packages/runtime-js/src/builtins/readline/generated/string-width.d.ts",
     "packages/runtime-js/src/builtins/readline/generated/sources.json",
     "packages/io/src/internals/generated/node-errors.d.ts",
     "packages/io/src/internals/generated/sources.json",
     "packages/io/src/events/generated/node-events.d.ts",
     "packages/io/src/events/generated/sources.json",
+    "packages/io/src/repl/generated/node-inspect.d.ts",
+    "packages/io/src/repl/generated/sources.json",
+    "packages/io/src/repl/generated/string-width.d.ts",
     "packages/io/src/primordials/generated/primordials.d.ts",
     "packages/io/src/generated/node-builtin-exports.ts",
     "packages/runtime-js/src/builtins/deep-equal/generated/node-comparisons.d.ts",
     "packages/runtime-js/src/builtins/deep-equal/generated/sources.json",
+    "packages/runtime-js/src/builtins/fetch/generated/algorithm.d.ts",
     "packages/runtime-js/src/builtins/fetch/generated/classes.d.ts",
     "packages/runtime-js/src/builtins/fetch/generated/sources.json",
     "packages/runtime-js/src/builtins/url-legacy/generated/legacy.d.ts",
     "packages/runtime-js/src/builtins/url-legacy/generated/sources.json",
+    "packages/runtime-js/src/builtins/vm/generated/asset-url.ts",
+    "packages/runtime-js/src/builtins/vm/generated/vm-engine.js",
     "packages/runtime-js/src/internal/generated/proxy-identity.d.ts",
     "packages/runtime-js/src/internal/generated/proxy-identity.js",
     "packages/runtime-js/src/module-loader/generated/README.md",
@@ -284,6 +327,8 @@
     "packages/runtime-js/src/node-crypto/generated/asset-url.ts",
     "packages/runtime-js/src/node-crypto/generated/node-crypto-lib.d.ts",
     "packages/runtime-js/src/node-crypto/generated/sources.json",
+    "packages/runtime-js/src/typescript/generated/asset-url.ts",
+    "packages/runtime-js/src/typescript/generated/sources.json",
     "packages/runtime-js/src/builtins/node-glob/generated/asset-url.ts",
     "packages/runtime-js/src/builtins/node-glob/generated/sources.json",
     "packages/runtime-js/src/zlib-engine/generated/asset-url.ts",

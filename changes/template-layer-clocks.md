@@ -1,1 +1,0 @@
-- CI: `CI gate` and `e2e-deploy` try an artifact download three times (`.github/actions/download-artifact`): one lost connection to the artifact service no longer ejects a queued PR; an artifact missing after the third attempt stays red (#1432).

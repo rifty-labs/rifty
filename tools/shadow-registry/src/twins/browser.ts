@@ -8,6 +8,8 @@ export const BROWSER_TWINS = Object.freeze(
   TWIN_CATALOGUE.flatMap<
     TwinCatalogueEntry & {
       readonly requiredFiles: readonly string[];
+      /** Unpacked size this package may reach; default 32 MiB. */
+      readonly maxBytes?: number;
       readonly installedSource?: string;
     }
   >((rule) => {
@@ -29,6 +31,14 @@ export const BROWSER_TWINS = Object.freeze(
         Object.freeze({
           ...rule,
           requiredFiles: ['lightningcss_node.wasm', 'node_modules/napi-wasm/index.js'],
+        }),
+      ];
+    if (rule.packageName === 'typescript')
+      return [
+        Object.freeze({
+          ...rule,
+          requiredFiles: ['lib/tsc.wasm'],
+          maxBytes: 128 * 1024 * 1024, // 7.1.2: 57.6 MB unpacked, 14.1 MB tarball
         }),
       ];
     return [];

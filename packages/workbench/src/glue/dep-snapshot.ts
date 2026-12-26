@@ -18,7 +18,7 @@ import {
   tarballCachePath,
 } from '@riftydev/npm-client/installed';
 import type { ShadowRuntimeTier } from '@riftydev/shadow-registry/internal';
-import { joinPath } from '@riftydev/vfs/internal';
+import { hostDigest, joinPath } from '@riftydev/vfs/internal';
 import { base64ToBytes, bytesToBase64 } from './base64.ts';
 import { drainByteStreamBounded, fetchAssetBytesBounded } from './bounded-asset-fetch.ts';
 import {
@@ -443,7 +443,7 @@ function parseFetchedDepSnapshot(url: string, bytes: Uint8Array): DepSnapshot {
 }
 
 export async function sha256Identity(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
-  const digest = new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', bytes));
+  const digest = new Uint8Array(await hostDigest('SHA-256', bytes));
   let hex = '';
   for (const byte of digest) hex += byte.toString(16).padStart(2, '0');
   return `sha256:${hex}`;

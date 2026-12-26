@@ -34,14 +34,12 @@ Live plan: index, not store. Frontier = open children with `epic:` backlinks.
    **Slice 2 handoff:** `route-preview.ts` (`channel.port1.onmessage`, lines 122–191)
    remains the single unbounded reply-await when no reply arrives (worker kill, page
    close, lost frame). Transport-error provenance is currently scoped to iframe
-   preview transport; `dispatchCrossRealmLoopback`'s synthetic 502/503 branches
-   (`packages/net/src/cross-realm/preview-port.ts:944,985,991`) are replaced by
-   Node-shaped socket errors in Slice 2.
+   preview transport; loopback `http.request` between processes left it and fails with
+   Node's socket errors (ADR-0676).
 2. `service-worker/preview-dispatch-termination-chokepoint` — **termination-chokepoint** —
    settle on every terminal event (I2, I4, I5); ONE chokepoint, parity-first
-   synthesized page only when no response exists; covers loopback
-   `http.request` (replacing `dispatchCrossRealmLoopback` synthetic 502/503s with
-   Node-shaped socket errors). Unblocked by Slice 1 hop evidence.
+   synthesized page only when no response exists; loopback
+   `http.request` settles since ADR-0676. Unblocked by Slice 1 hop evidence.
 3. `net/preview-ws-bridge-termination` — **ws-termination** — WS/HMR sockets
    error/close under faults and vite's own reconnect UX works (I3); reuses the
    chokepoint's terminal-event reporting where the broker overlaps.

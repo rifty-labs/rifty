@@ -1,7 +1,6 @@
 /**
- * Node process lifecycle (ADR-0445): uncaught errors/unhandled rejections reach the realm's active
- * `NodeProcess` listeners before any terminal path (Node v24); `exit()` keeps `_exiting`, one
- * `'exit'` emission. Callers in another bundle reach the state via the `Symbol.for` slot.
+ * Node process lifecycle (ADR-0445): uncaught errors/unhandled rejections reach the active process's
+ * listeners before any terminal path. Another bundle reaches the state via the `Symbol.for` slot.
  */
 import {
   kEnhanceStackBeforeInspector,
@@ -9,6 +8,8 @@ import {
   realmRecord,
   setProcessEndingProbe,
 } from '@riftydev/io';
+import { closeTurn, notePromise, openTurn } from '@riftydev/io/internal';
+import { assertGuestAlive, isGuestDead } from '@riftydev/kernel/internal';
 import { defineData } from '../internal/primordial-error.ts';
 import { endUnsettledEntry } from './entry-unsettled-await.ts';
 import { FATAL_TRAILER, formatFatalReport, formatFatalStack } from './fatal-report.ts';
@@ -16,23 +17,16 @@ import { completeSubmittedIo } from './fs-io-submitted.ts';
 import { readActiveNodeProcess, sameRealmCallbacks } from './process-bootstrap-identity.ts';
 import { toUint8ExitCode } from './process-exit-code.ts';
 import { callReallyExit } from './process-really-exit.ts';
+import {
+  UnhandledPromiseRejection,
+  isErrorLike,
+  noSideEffectsToString,
+} from './rejection-reason-text.ts';
 
 const NODE_PROCESS_LIFECYCLE = Symbol.for('rifty.runtime-js.process-lifecycle.v1');
 const UNDISPATCHED_RETHROW = Symbol.for('rifty.runtime-js.process-undispatched-rethrow.v1');
 const RIFTY_PROCESS_EXIT = 'RIFTY_PROCESS_EXIT';
 
-const objectGetPrototypeOf = Object.getPrototypeOf;
-const objectGetOwnPropertyDescriptor = Object.getOwnPropertyDescriptor;
-const objectHasOwn = Object.hasOwn;
-const reflectApply = Reflect.apply;
-const arrayIsArray = Array.isArray;
-const functionToString = Function.prototype.toString;
-const symbolToString = Symbol.prototype.toString;
-const bigintToString = BigInt.prototype.toString;
-const objectPrototypeToString = Object.prototype.toString;
-const errorPrototypeToString = Error.prototype.toString;
-const dateGetTime = Date.prototype.getTime;
-const regexpSourceGetter = objectGetOwnPropertyDescriptor(RegExp.prototype, 'source')?.get;
 const queueMicrotaskPrimordial = globalThis.queueMicrotask.bind(globalThis);
 
 export type UncaughtOrigin = 'uncaughtException' | 'unhandledRejection';
@@ -93,17 +87,14 @@ export interface NodeProcessExitHost {
 }
 
 /**
- * `exiting` belongs to rifty. Guests may write Node's `_exiting`, read through
- * the property by `exit()`, the fatal handler and `nextTick`.
- * Only a terminal ends a control-port process. A drain-only host stops at its first fatal.
- * Natural and fatal exit join the pool around 'exit'. A nested exit wins.
- * A realm report stands unless the guest cancels all reports of that error
- * (ADR-0340). Settle after dispatch or before the next uncaught dispatch.
+ * `exiting` belongs to rifty. Guests may write Node's `_exiting`, read through the property by
+ * `exit()`, the fatal handler and `nextTick`. Only a terminal ends a control-port process. A
+ * drain-only host stops at its first fatal. Natural and fatal exit join the pool around 'exit'. A
+ * nested exit wins. A realm report stands unless the guest cancels all reports of that error (ADR-0340).
  * - `exitThrew`: an `exit()` whose `'exit'` listener threw has not ended the process (Node never
  *   reaches `reallyExit`); `takeExitSignal` re-ends it when rifty takes that very value for its exit
  *   signal (backlog/runtime-js/forgeable-process-exit-brand). No guest value is read for either.
- * - `afterReport`: Node reads the status after its report, whose own guest code (a
- *   `prepareStackTrace` hook) may set it; what ran since the `'exit'` listeners may not.
+ * - `afterReport`: the status is read after the report, whose `prepareStackTrace` hook may set it.
  */
 export class NodeProcessExit {
   readonly #host: NodeProcessExitHost;
@@ -130,15 +121,21 @@ export class NodeProcessExit {
   }
 
   get exiting(): boolean {
-    return this.#exiting;
+    // A signal's default action ends in `reallyExit` alone: a terminal without `exit()`.
+    return this.#exiting || this.#terminal !== null || isGuestDead();
   }
 
   get fatalStatus(): number | null {
     return this.#fatalExitCode === null ? null : (this.#fatalExitCode.value ?? 1);
   }
 
+  /** The fatal error whose report is the browser's, and stands. */
+  get realmFatal(): { readonly error: unknown } | null {
+    return this.#fatalFor?.stands === true ? this.#fatalFor : null;
+  }
+
   get nodeExiting(): boolean {
-    return this.#nodeExiting;
+    return this.#nodeExiting || this.#terminal !== null;
   }
 
   set nodeExiting(value: unknown) {
@@ -162,11 +159,13 @@ export class NodeProcessExit {
   }
 
   get alreadyDead(): boolean {
+    if (isGuestDead()) return true;
     return this.#host.explicitExitSent() || (this.fatalStatus !== null && !this.hasExitControl);
   }
 
   /** Node `per_thread.js` `exit()`: a guest `reallyExit` that never ends it calls the end off. */
   exit(hasCode: boolean, code: unknown): undefined {
+    assertGuestAlive();
     if (hasCode) this.#host.writeExitCode(code);
     const wasExiting = this.#exiting;
     this.#exiting = true;
@@ -195,12 +194,21 @@ export class NodeProcessExit {
   }
 
   beginNatural(): void {
+    assertGuestAlive();
     this.#nodeExiting = true;
     if (this.#exiting) return;
     this.#exiting = true;
     completeSubmittedIo(this.#host.process);
     if (!sameRealmCallbacks(this.#host.process)) endUnsettledEntry(this.#host);
-    this.#host.process.emit('exit', this.#host.readExitCode() ?? 0);
+    // A turn: a tick a listener queues (`_exiting` cleared) runs before the realm ends.
+    const turn = openTurn();
+    let returned = false;
+    try {
+      this.#host.process.emit('exit', this.#host.readExitCode() ?? 0);
+      returned = true;
+    } finally {
+      closeTurn(turn, returned);
+    }
     completeSubmittedIo(this.#host.process);
   }
 
@@ -357,6 +365,7 @@ export class NodeProcessExit {
     joinPool = true,
     explicit = false,
   ): never {
+    assertGuestAlive();
     if (joinPool) completeSubmittedIo(this.#host.process);
     const signal = this.#exitSignal(status, died);
     if (
@@ -449,6 +458,14 @@ export function isDrainOnlyNodeProcess(): boolean {
   return lifecycleTarget(undefined)?.exit.hasExitControl === false;
 }
 
+/** The loop drained: Node's `EmitProcessBeforeExit`. True = a listener heard it. */
+export function emitProcessBeforeExit(): boolean {
+  const active = lifecycleTarget(undefined);
+  if (active === null || isGuestDead()) return false;
+  const { exitCode } = active.process as { exitCode?: unknown };
+  return active.process.emit('beforeExit', (exitCode as number) | 0) === true;
+}
+
 /** Drain-only host's natural exit: `'exit'` behind `_exiting`, no terminal yet. */
 export function beginNodeProcessNaturalExit(process: unknown): void {
   naturalExitState(process).beginNatural();
@@ -459,10 +476,13 @@ export function terminateNodeProcess(process: unknown, fallback: 0 | 1): never {
   return naturalExitState(process).terminateAsIs(fallback, fallback === 1);
 }
 
-/** Natural exit once loop drained (Node `EmitProcessExitInternal`, then `exitCode ?? 0`). */
-export function exitNodeProcessNaturally(process: unknown): never {
-  beginNodeProcessNaturalExit(process);
-  return naturalExitState(process).terminateAsIs(0, false);
+/** `report` hears the fatal error of a natural exit that only the browser reported, and its status. */
+export function reportNaturalExitFatal(
+  process: unknown,
+  report: (error: unknown, status: number) => void,
+): void {
+  const fatal = naturalExitState(process).realmFatal;
+  if (fatal !== null) report(fatal.error, readActiveProcessFatalStatus());
 }
 
 function naturalExitState(process: unknown): NodeProcessExitLike {
@@ -572,6 +592,7 @@ export function dispatchUnhandledRejection(
   active.exit.settleReports();
   if (active.exit.alreadyDead) return HANDLED;
   try {
+    if (typeof promise === 'object' && promise !== null) notePromise(promise, 'rejected', reason);
     if (active.process.emit('unhandledRejection', reason, promise)) return HANDLED;
   } catch (thrown) {
     if (isRiftyProcessExit(thrown)) return { kind: 'exited', signal: thrown };
@@ -611,20 +632,6 @@ export function terminateFatalToParent(error: unknown): RiftyProcessExitSignal |
   return active?.exit.reportsToParent ? terminateFatal(error) : null;
 }
 
-/** Run an async-API callback so its throw hits the realm `error` trap, not a promise rejection. */
-export function runNodeCallback<A extends unknown[]>(
-  callback: (...args: A) => unknown,
-  ...args: A
-): void {
-  try {
-    callback(...args);
-  } catch (error) {
-    queueMicrotaskPrimordial(() => {
-      throw error;
-    });
-  }
-}
-
 interface UndispatchedRethrowSlot {
   pending: { readonly error: unknown } | null;
 }
@@ -660,87 +667,6 @@ export function takeUndispatchedRethrow(error: unknown): boolean {
   if (slot.pending === null || !primordials.ObjectIs(slot.pending.error, error)) return false;
   slot.pending = null;
   return true;
-}
-
-function isErrorLike(value: unknown): boolean {
-  return typeof value === 'object' && value !== null && objectHasOwn(value, 'stack');
-}
-
-const UNHANDLED_REJECTION_PREFIX =
-  'This error originated either by throwing inside of an async function without a catch block, ' +
-  'or by rejecting a promise which was not handled with .catch(). The promise rejected with the ' +
-  'reason ';
-
-/** Node v24 `lib/internal/process/promises.js` `UnhandledPromiseRejection`. */
-class UnhandledPromiseRejection extends Error {
-  code = 'ERR_UNHANDLED_REJECTION';
-  override name = 'UnhandledPromiseRejection';
-  constructor(reason: unknown) {
-    super(`${UNHANDLED_REJECTION_PREFIX}"${noSideEffectsToString(reason)}".`);
-  }
-}
-
-/** `[[Get]]` restricted to data properties: accessors and proxies are never run. */
-function dataProperty(value: object, key: PropertyKey): unknown {
-  let current: object | null = value;
-  while (current !== null) {
-    const descriptor = objectGetOwnPropertyDescriptor(current, key);
-    if (descriptor !== undefined) return 'value' in descriptor ? descriptor.value : undefined;
-    current = objectGetPrototypeOf(current) as object | null;
-  }
-  return undefined;
-}
-
-function brandChecks(value: object, method: ((...args: never[]) => unknown) | undefined): boolean {
-  if (method === undefined) return false;
-  try {
-    reflectApply(method, value, []);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** V8 `JSReceiver::class_name` for the builtins a reason can plausibly be. */
-function builtinTag(value: object): string {
-  if (arrayIsArray(value)) return 'Array';
-  if (brandChecks(value, dateGetTime)) return 'Date';
-  if (brandChecks(value, regexpSourceGetter)) return 'RegExp';
-  return 'Object';
-}
-
-function errorToString(value: object): string {
-  const name = dataProperty(value, 'name');
-  const message = dataProperty(value, 'message');
-  const nameText = typeof name === 'string' ? name : '';
-  const messageText = typeof message === 'string' ? message : '';
-  if (nameText === '') return messageText;
-  if (messageText === '') return nameText;
-  return `${nameText}: ${messageText}`;
-}
-
-/** V8 `Object::NoSideEffectsToString` (Node's rejection-reason rendering). */
-function noSideEffectsToString(value: unknown): string {
-  if (typeof value === 'symbol') return reflectApply(symbolToString, value, []) as string;
-  if (typeof value === 'bigint') return reflectApply(bigintToString, value, []) as string;
-  if (typeof value === 'function') {
-    const source = reflectApply(functionToString, value, []) as string;
-    return source.length > 128
-      ? `${source.slice(0, 111)}...<omitted>...${source.slice(source.length - 2)}`
-      : source;
-  }
-  if (typeof value !== 'object' || value === null) return String(value);
-  const toString = dataProperty(value, 'toString');
-  if (toString === errorPrototypeToString) return errorToString(value);
-  if (toString === objectPrototypeToString) {
-    const ctor = dataProperty(value, 'constructor');
-    if (typeof ctor === 'function') {
-      const name = objectGetOwnPropertyDescriptor(ctor, 'name')?.value;
-      if (typeof name === 'string' && name !== '') return `#<${name}>`;
-    }
-  }
-  const tag = dataProperty(value, Symbol.toStringTag);
-  return `[object ${typeof tag === 'string' ? tag : builtinTag(value)}]`;
 }
 
 /** main's fatal text for a thrown value (every host but the isolate guest). */

@@ -101,7 +101,7 @@ describe('createWasiProcess — spawn-worker wiring (ADR 0038)', () => {
     expect(c).toBeDefined();
     if (!c) return; // satisfies noUncheckedIndexedAccess
 
-    expect(c.command).toBe('--bundle'); // argv[0] of user args is the command label
+    expect(c.command).toBe('wasi-guest --bundle a.js');
     expect(c.ppid).toBe(1);
     expect(c.spec.entry).toEqual({
       kind: 'url',

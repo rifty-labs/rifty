@@ -24,6 +24,13 @@ ADR-0675 §7 hides `XMLHttpRequest` from a module there that asks for it by its 
 `importScripts`, `WorkerGlobalScope` and the rest, and `XMLHttpRequest` read off `globalThis` or by code run at global
 scope (`runtime.eval`'s text, `node -e`, `new Function`, `vm.runInThisContext`).
 
+2026-12-25 (#1533, Playwright's Chromium): `node main.js` with `console.log(globalThis)` shows the enumerable part.
+Node v24.16.0: `<ref *1> Object [global] {` and 15 names. rifty: `<ref *1> DedicatedWorkerGlobalScope {`, the
+browser's own names (`name`, `onmessage`, `postMessage`, `requestAnimationFrame`, `webkitRequestFileSystem`, …);
+`Buffer`, and no-COI `process`, are enumerable (Node's are not); COI also `__RIFTY_QUICKJS_WASM_URL`, no-COI
+`__riftyImport` and `Symbol(rifty.runtime-js.sandbox-toolchain.resident-transition.v1)`. Not enumerable, so not
+printed: `queueMicrotask`, `structuredClone`, `atob`, `btoa`, `crypto`, `navigator` (Node prints them).
+
 ## Question
 
 Can a no-COI main program run in a Worker of rifty's, as its children do

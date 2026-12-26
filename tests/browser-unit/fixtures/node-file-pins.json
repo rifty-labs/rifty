@@ -1,5 +1,6 @@
 {
   "no-COI": {
+    "register-hooks": "node",
     "entry-facts": "node",
     "entry-facts-extensionless": "node",
     "entry-main-guard": "node",
@@ -19,6 +20,12 @@
     "util-aborted-stop-propagation": "node",
     "util-types-is-proxy": "node",
     "util-types-is-native-error": "node",
+    "fs-open-file": "node",
+    "fs-open-file-calls": {
+      "stdout": "renamed [\"0123456789\",2,1,2,\"vwAB456789!\",null,null,null,null,\"undefined undefined\",\"undefined undefined\",\"9,1,416,7000,false\",true,\"vwAB45678\",null] d/ d/g=vwAB45678Z\nvwAB45678Z EBADF fstat\nrenamed handle [\"1234\",2,1,null,null,null,null,\"8,1,384,7000,false\",\"q12CD567\",null] d/ d/g=q12CD567+\nrenamed, another there [\"0123456789\",2,1,2,\"vwAB456789!\",null,null,null,null,\"undefined undefined\",\"undefined undefined\",\"9,1,416,7000,false\",true,\"vwAB45678\",null] d/ d/f=other d/g=vwAB45678Z\nvwAB45678Z EBADF fstat\nrenamed, another there handle [\"1234\",2,1,null,null,null,null,\"8,1,384,7000,false\",\"q12CD567\",null] d/ d/f=other d/g=q12CD567+\nits directory renamed [\"0123456789\",2,1,2,\"vwAB456789!\",null,null,null,null,\"undefined undefined\",\"undefined undefined\",\"9,1,416,7000,false\",true,\"vwAB45678\",null] d/ d/f=other e/ e/f=vwAB45678Z\nvwAB45678Z EBADF fstat\nits directory renamed handle [\"1234\",2,1,null,null,null,null,\"8,1,384,7000,false\",\"q12CD567\",null] d/ d/f=other e/ e/f=q12CD567+\nunlinked [\"0123456789\",2,1,2,\"vwAB456789!\",null,null,null,null,null,null,\"9,0,416,7000,false\",true,\"vwAB45678\",null] d/\nvwAB45678Z EBADF fstat\nunlinked handle [\"1234\",2,1,null,null,null,null,\"8,0,384,7000,false\",\"q12CD567\",null] d/\nunlinked, another there [\"0123456789\",2,1,2,\"vwAB456789!\",null,null,null,null,null,null,\"9,0,416,7000,false\",true,\"vwAB45678\",null] d/ d/f=other\nvwAB45678Z EBADF fstat\nunlinked, another there handle [\"1234\",2,1,null,null,null,null,\"8,0,384,7000,false\",\"q12CD567\",null] d/ d/f=other\nreplaced by a rename [\"0123456789\",2,1,2,\"vwAB456789!\",null,null,null,null,null,null,\"9,0,416,7000,false\",true,\"vwAB45678\",null] d/ d/f=other\nvwAB45678Z EBADF fstat\nreplaced by a rename handle [\"1234\",2,1,null,null,null,null,\"8,0,384,7000,false\",\"q12CD567\",null] d/ d/f=other\nits directory removed [\"0123456789\",2,1,2,\"vwAB456789!\",null,null,null,null,null,null,\"9,0,416,7000,false\",true,\"vwAB45678\",null] \nvwAB45678Z EBADF fstat\nits directory removed handle [\"1234\",2,1,null,null,null,null,\"8,0,384,7000,false\",\"q12CD567\",null] \nrewritten [\"other\",2,1,2,\"vwABr!\",null,null,null,null,\"undefined undefined\",\"undefined undefined\",\"9,1,416,7000,false\",true,\"vwABr!+\\u0000\\u0000\",null] d/ d/f=vwABr!+\u0000\u0000Z\nvwABr!+\u0000\u0000Z EBADF fstat\nrewritten handle [\"ther\",2,1,null,null,null,null,\"8,1,384,7000,false\",\"qthCD\\u0000\\u0000\\u0000\",null] d/ d/f=qthCD\u0000\u0000\u0000+\ndirectory true 0 EISDIR read false\n4 abcd 2 4 efgh d/\nreadSync EBADF read d/ d/f=0123456789\nwriteSync EBADF write d/ d/f=0123456789\nEBADF read\nERR_INVALID_ARG_TYPE undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
     "fs-file-signal": "node",
     "fs-signal-child-directory": {
       "stdout": "",
@@ -187,7 +194,7 @@
     },
     "throw-after-await-module": {
       "stdout": "",
-      "stderr": "TypeError: (intermediate value).missing is not a function\n    at run (<root>/main.mjs:6:72)\n    at async eval (<root>/main.mjs:7:1)\n    at async <runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts\n",
+      "stderr": "TypeError: (intermediate value).missing is not a function\n    at run (<root>/main.mjs:6:72)\n    at async eval (<root>/main.mjs:7:1)\n    at async run (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n",
       "exitCode": 1
     },
     "throw-in-awaited-executor": {
@@ -292,7 +299,7 @@
     },
     "throw-from-promise-reaction": {
       "stdout": "",
-      "stderr": "Error: reaction\n    at eval (<root>/main.js:2:9)\n    at wrapF (<runtime>/packages/runtime-js/src/builtins/process.ts)\n",
+      "stderr": "Error: reaction\n    at eval (<root>/main.js:2:9)\n",
       "exitCode": 1
     },
     "throw-in-emitter-listener": {
@@ -454,15 +461,16 @@
     },
     "esm-throw": {
       "stdout": "",
-      "stderr": "Error: esm\n    at eval (<root>/main.mjs:7:7)\n    at Generator.next (<anonymous>)\n    at <runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts\n    at withActiveEvaluation (<runtime>/packages/runtime-js/src/module-loader/esm-job-state.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts\n    at withStackRemapping (<runtime>/packages/runtime-js/src/module-loader/source-maps.ts)\n    at invokeAsyncFactory (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateBody (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateAsyncJob (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluatePreparedAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n",
+      "stderr": "Error: esm\n    at eval (<root>/main.mjs:7:7)\n    at Generator.next (<anonymous>)\n    at <runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts\n    at withActiveEvaluation (<runtime>/packages/runtime-js/src/module-loader/esm-job-state.ts)\n    at invokeSyncFactory (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at invokeAsyncFactory (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateBody (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateAsyncJob (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluatePreparedAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at runAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n",
       "exitCode": 1
     },
     "esm-syntax-error": {
       "stdout": "",
-      "stderr": "ModuleLoadError: Failed to parse ESM source for <root>/main.mjs: Unexpected token (2:8)\n    at transformEsm (<runtime>/packages/runtime-js/src/module-loader/esm-ast.ts)\n    at cachedTransformEsm (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at finishPreparation (<runtime>/packages/runtime-js/src/module-loader/esm-job-preparation.ts)\n    at runAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at executeEsm (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at importNodeMain (<runtime>/packages/runtime-js/src/builtins/node-entry-main.ts)\n    at runNodeEntry (<runtime>/packages/runtime-js/src/builtins/node-entry.ts)\n",
+      "stderr": "ModuleLoadError: Failed to parse ESM source for <root>/main.mjs: Unexpected token (2:8)\n    at transformEsm (<runtime>/packages/runtime-js/src/module-loader/esm-ast.ts)\n    at cachedTransformEsm (<runtime>/packages/runtime-js/src/module-loader/esm-transform-cache.ts)\n    at finishPreparation (<runtime>/packages/runtime-js/src/module-loader/esm-job-preparation.ts)\n    at startPreparation (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at runAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at executeEsm (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at importNodeMain (<runtime>/packages/runtime-js/src/builtins/node-entry-main.ts)\n",
       "exitCode": 1
     },
     "fs-callback-turn-order": "node",
+    "process-before-exit": "node",
     "fs-callback-chain-lifecycle": "node",
     "fs-promises-esm-await-loop": "node",
     "fs-exit-completes-submitted": {
@@ -481,6 +489,7 @@
     "fs-async-options-at-call": "node",
     "fs-write-read-buffer-ownership": "node",
     "fs-read-stream-chunk-ownership": "node",
+    "wasi-path-in-shared-memory": "node",
     "buffer-legacy-constructor": "node",
     "buffer-legacy-constructor-node-modules": "node",
     "buffer-slice-view": "node",
@@ -491,106 +500,36 @@
     "next-tick-top-tick-first": "node",
     "next-tick-top-then-first": "node",
     "next-tick-in-tick": "node",
-    "next-tick-in-promise-job": {
-      "stdout": "p1,t,p2,p3\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-in-queue-microtask": {
-      "stdout": "q1,t,q2,q3\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-after-await": {
-      "stdout": "a1,t,a2,a3\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-async-iterator": {
-      "stdout": "ita,ticka,pa,itb,tickb,pb,end\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "next-tick-in-promise-job": "node",
+    "next-tick-in-queue-microtask": "node",
+    "next-tick-after-await": "node",
+    "next-tick-async-iterator": "node",
     "next-tick-timer": "node",
     "next-tick-immediate": "node",
     "next-tick-fs-callback": "node",
-    "next-tick-fs-promise": {
-      "stdout": "cb,t,p\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-nested": {
-      "stdout": "t1,p0,p1,t2,p1b,p2\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "next-tick-fs-promise": "node",
+    "next-tick-nested": "node",
     "next-tick-args": "node",
     "next-tick-exit-in-tick": {
       "stdout": "t1\nexit\np\nwitness=before,p\n",
       "stderr": "",
       "exitCode": 0
     },
-    "next-tick-paused-no-read": {
-      "stdout": "ERR_METHOD_NOT_IMPLEMENTED,close\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "next-tick-paused-no-read": "node",
     "next-tick-paused-read": "node",
-    "next-tick-review-map": {
-      "stdout": "c0,c1,m1,c2,c3,c4,c5,c6,c7,c8,c9,c10,m2,c11,done1,2\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-review-pipeline": {
-      "stdout": "c0,got,c1,c2,done,c3,c4,c5,c6,c7,c8,c9,c10,c11\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-review-for-await": {
-      "stdout": "ita,tickaA,paA,itb,tickbA,pbA,end\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-promise-surface": {
-      "stdout": "name=,length=2,native=false,desc=true/false/true,species=true,receiver=TypeError:Method Promise.prototype.then called on incompatible receiver #<Object>,frames=cbFrame>wrapF\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-replaced-queue-microtask": {
-      "stdout": "guest-qm,t,p\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-esm-top": {
-      "stdout": "t,p\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-top-microtask-first": {
-      "stdout": "q,a,t\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-then-before-tick": {
-      "stdout": "p1,t,p2\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-finally-tick": {
-      "stdout": "f,t,p1,p2,p3,after\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-thenable-tick": {
-      "stdout": "then,t,p1,a,p2,p3\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-then-surface": {
-      "stdout": "ownPrototype=true,new=TypeError:Method Promise.prototype.then called on incompatible receiver [object Object]\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "next-tick-review-map": "node",
+    "next-tick-review-pipeline": "node",
+    "next-tick-review-for-await": "node",
+    "next-tick-promise-surface": "node",
+    "next-tick-replaced-queue-microtask": "node",
+    "next-tick-esm-top": "node",
+    "next-tick-run-main": "node",
+    "next-tick-file-handle-streams": "node",
+    "next-tick-top-microtask-first": "node",
+    "next-tick-then-before-tick": "node",
+    "next-tick-finally-tick": "node",
+    "next-tick-thenable-tick": "node",
+    "next-tick-then-surface": "node",
     "next-tick-tick-in-exit-listener": "node",
     "stack-default-hook": "node",
     "stack-header-lazy": "node",
@@ -615,7 +554,7 @@
     },
     "stack-vm-contexts": {
       "stdout": "typeof\t\"function\"\nlate\t\"Error: late\"\nhook\t\"ctx\"\nread-in-main\t\"ctx\"\nmain-hook\t\"main\"\n",
-      "stderr": "[rifty] node:vm is using the hardened-rewrite engine (opt-in). Known divergences vs the default QuickJS real realm: cross-realm identity (instanceof across contexts), direct eval leaks to host, no real global-object semantics. See docs.\n",
+      "stderr": "",
       "exitCode": 0
     },
     "throw-late-message": {
@@ -775,12 +714,12 @@
     "tla-message-channel-native-sender": "node",
     "tla-worker-port-unref": {
       "stdout": "",
-      "stderr": "NotImplementedError: Not implemented: worker_threads.Worker (no-COI toolchain Workers require a separate event loop; use cross-origin isolation and the kernel-backed runtime)\n    at new Worker (<runtime>/packages/runtime-js/src/builtins/worker_threads.ts)\n    at eval (<root>/main.mjs:8:11)\n    at eval (<root>/main.mjs:13:17)\n    at <runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts\n    at withStackRemapping (<runtime>/packages/runtime-js/src/module-loader/source-maps.ts)\n    at invokeAsyncFactory (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateBody (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateAsyncJob (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluatePreparedAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at runAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n",
+      "stderr": "NotImplementedError: Not implemented: worker_threads.Worker (no-COI toolchain Workers require a separate event loop; use cross-origin isolation and the kernel-backed runtime)\n    at new Worker (<runtime>/packages/runtime-js/src/builtins/worker_threads.ts)\n    at eval (<root>/main.mjs:8:11)\n    at eval (<root>/main.mjs:13:17)\n    at run (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at invokeAsyncFactory (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateBody (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateAsyncJob (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluatePreparedAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at runAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n",
       "exitCode": null
     },
     "tla-worker-received-port-unref": {
       "stdout": "",
-      "stderr": "NotImplementedError: Not implemented: worker_threads.Worker (no-COI toolchain Workers require a separate event loop; use cross-origin isolation and the kernel-backed runtime)\n    at new Worker (<runtime>/packages/runtime-js/src/builtins/worker_threads.ts)\n    at eval (<root>/main.mjs:8:11)\n    at eval (<root>/main.mjs:13:17)\n    at <runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts\n    at withStackRemapping (<runtime>/packages/runtime-js/src/module-loader/source-maps.ts)\n    at invokeAsyncFactory (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateBody (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateAsyncJob (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluatePreparedAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at runAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n",
+      "stderr": "NotImplementedError: Not implemented: worker_threads.Worker (no-COI toolchain Workers require a separate event loop; use cross-origin isolation and the kernel-backed runtime)\n    at new Worker (<runtime>/packages/runtime-js/src/builtins/worker_threads.ts)\n    at eval (<root>/main.mjs:8:11)\n    at eval (<root>/main.mjs:13:17)\n    at run (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at invokeAsyncFactory (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateBody (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateAsyncJob (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluatePreparedAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at runAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n",
       "exitCode": null
     },
     "tla-fs-read-stream": "node",
@@ -820,9 +759,20 @@
       "stdout": "at eval (<root>/main.mjs:10:15)\n",
       "stderr": "",
       "exitCode": 0
-    }
+    },
+    "next-tick-server-events": "node",
+    "next-tick-throwing-listeners": {
+      "stdout": "connection t U p\nrequest t U p\nbeforeExit t p U\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-before-exit-direct": "node",
+    "next-tick-before-exit-after-await": "node",
+    "next-tick-before-exit-tick-starts-work": "node",
+    "loop-entries": "node"
   },
   "COI": {
+    "register-hooks": "node",
     "entry-facts": "node",
     "entry-facts-extensionless": "node",
     "entry-main-guard": "node",
@@ -842,6 +792,9 @@
     "util-aborted-stop-propagation": "node",
     "util-types-is-proxy": "node",
     "util-types-is-native-error": "node",
+    "fs-open-file": "node",
+    "fs-open-file-calls": "node",
+    "fs-open-file-other-process": "node",
     "fs-file-signal": "node",
     "fs-signal-child-directory": "node",
     "fs-no-signal-altered-globals": "node",
@@ -1002,7 +955,7 @@
     },
     "throw-after-await-module": {
       "stdout": "",
-      "stderr": "TypeError: (intermediate value).missing is not a function\n    at run (<root>/main.mjs:6:72)\n    at async eval (<root>/main.mjs:7:1)\n    at async <runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts\n",
+      "stderr": "TypeError: (intermediate value).missing is not a function\n    at run (<root>/main.mjs:6:72)\n    at async eval (<root>/main.mjs:7:1)\n    at async run (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n",
       "exitCode": 1
     },
     "throw-in-awaited-executor": {
@@ -1107,7 +1060,7 @@
     },
     "throw-from-promise-reaction": {
       "stdout": "",
-      "stderr": "Error: reaction\n    at eval (<root>/main.js:2:9)\n    at wrapF (<runtime>/packages/runtime-js/src/builtins/process.ts)\n",
+      "stderr": "Error: reaction\n    at eval (<root>/main.js:2:9)\n",
       "exitCode": 1
     },
     "throw-in-emitter-listener": {
@@ -1117,7 +1070,7 @@
     },
     "throw-in-fs-callback": {
       "stdout": "",
-      "stderr": "Uncaught Error: fs (<runtime>/packages/runtime-js/src/builtins/process-lifecycle-events.ts)\n",
+      "stderr": "Uncaught Error: fs (<runtime>/packages/runtime-js/src/builtins/node-callback.ts)\n",
       "exitCode": 1
     },
     "throw-in-new-function": {
@@ -1269,15 +1222,16 @@
     },
     "esm-throw": {
       "stdout": "",
-      "stderr": "Error: esm\n    at eval (<root>/main.mjs:7:7)\n    at Generator.next (<anonymous>)\n    at <runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts\n    at withActiveEvaluation (<runtime>/packages/runtime-js/src/module-loader/esm-job-state.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts\n    at withStackRemapping (<runtime>/packages/runtime-js/src/module-loader/source-maps.ts)\n    at invokeAsyncFactory (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateBody (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateAsyncJob (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluatePreparedAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n",
+      "stderr": "Error: esm\n    at eval (<root>/main.mjs:7:7)\n    at Generator.next (<anonymous>)\n    at <runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts\n    at withActiveEvaluation (<runtime>/packages/runtime-js/src/module-loader/esm-job-state.ts)\n    at invokeSyncFactory (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at invokeAsyncFactory (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateBody (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateAsyncJob (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluatePreparedAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at runAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n",
       "exitCode": 1
     },
     "esm-syntax-error": {
       "stdout": "",
-      "stderr": "ModuleLoadError: Failed to parse ESM source for <root>/main.mjs: Unexpected token (2:8)\n    at transformEsm (<runtime>/packages/runtime-js/src/module-loader/esm-ast.ts)\n    at cachedTransformEsm (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at finishPreparation (<runtime>/packages/runtime-js/src/module-loader/esm-job-preparation.ts)\n    at runAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at executeEsm (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at importNodeMain (<runtime>/packages/runtime-js/src/builtins/node-entry-main.ts)\n    at runNodeEntry (<runtime>/packages/runtime-js/src/builtins/node-entry.ts)\n",
+      "stderr": "ModuleLoadError: Failed to parse ESM source for <root>/main.mjs: Unexpected token (2:8)\n    at transformEsm (<runtime>/packages/runtime-js/src/module-loader/esm-ast.ts)\n    at cachedTransformEsm (<runtime>/packages/runtime-js/src/module-loader/esm-transform-cache.ts)\n    at finishPreparation (<runtime>/packages/runtime-js/src/module-loader/esm-job-preparation.ts)\n    at startPreparation (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at runAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at executeEsm (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at importNodeMain (<runtime>/packages/runtime-js/src/builtins/node-entry-main.ts)\n",
       "exitCode": 1
     },
     "fs-callback-turn-order": "node",
+    "process-before-exit": "node",
     "fs-callback-chain-lifecycle": "node",
     "fs-promises-esm-await-loop": "node",
     "fs-exit-completes-submitted": "node",
@@ -1288,6 +1242,7 @@
     "fs-async-options-at-call": "node",
     "fs-write-read-buffer-ownership": "node",
     "fs-read-stream-chunk-ownership": "node",
+    "wasi-path-in-shared-memory": "node",
     "buffer-legacy-constructor": "node",
     "buffer-legacy-constructor-node-modules": "node",
     "buffer-slice-view": "node",
@@ -1299,112 +1254,34 @@
     "next-tick-top-tick-first": "node",
     "next-tick-top-then-first": "node",
     "next-tick-in-tick": "node",
-    "next-tick-in-promise-job": {
-      "stdout": "p1,t,p2,p3\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-in-queue-microtask": {
-      "stdout": "q1,t,q2,q3\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-after-await": {
-      "stdout": "a1,t,a2,a3\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-async-iterator": {
-      "stdout": "ita,ticka,pa,itb,tickb,pb,end\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "next-tick-in-promise-job": "node",
+    "next-tick-in-queue-microtask": "node",
+    "next-tick-after-await": "node",
+    "next-tick-async-iterator": "node",
     "next-tick-timer": "node",
     "next-tick-immediate": "node",
     "next-tick-fs-callback": "node",
-    "next-tick-fs-promise": {
-      "stdout": "cb,t,p\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-nested": {
-      "stdout": "t1,p0,p1,t2,p1b,p2\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "next-tick-fs-promise": "node",
+    "next-tick-nested": "node",
     "next-tick-args": "node",
     "next-tick-exit-in-tick": "node",
-    "next-tick-paused-no-read": {
-      "stdout": "ERR_METHOD_NOT_IMPLEMENTED,close\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "next-tick-paused-no-read": "node",
     "next-tick-paused-read": "node",
-    "next-tick-review-map": {
-      "stdout": "c0,c1,m1,c2,c3,c4,c5,c6,c7,c8,c9,c10,m2,c11,done1,2\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-review-pipeline": {
-      "stdout": "c0,got,c1,c2,done,c3,c4,c5,c6,c7,c8,c9,c10,c11\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-review-for-await": {
-      "stdout": "ita,tickaA,paA,itb,tickbA,pbA,end\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-promise-surface": {
-      "stdout": "name=,length=2,native=false,desc=true/false/true,species=true,receiver=TypeError:Method Promise.prototype.then called on incompatible receiver #<Object>,frames=cbFrame>wrapF\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-replaced-queue-microtask": {
-      "stdout": "guest-qm,t,p\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-esm-top": {
-      "stdout": "t,p\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-in-worker": {
-      "stdout": "top-tick-first=t,p in-promise-job=p1,t,p2,p3 after-await=a1,t,a2,a3 timer=A,tA,pA,B,tB,pB\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-in-child": {
-      "stdout": "top-tick-first=t,p in-promise-job=p1,t,p2,p3 after-await=a1,t,a2,a3 timer=A,tA,pA,B,tB,pB\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-top-microtask-first": {
-      "stdout": "q,a,t\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-then-before-tick": {
-      "stdout": "p1,t,p2\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-finally-tick": {
-      "stdout": "f,t,p1,p2,p3,after\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-thenable-tick": {
-      "stdout": "then,t,p1,a,p2,p3\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "next-tick-then-surface": {
-      "stdout": "ownPrototype=true,new=TypeError:Method Promise.prototype.then called on incompatible receiver [object Object]\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "next-tick-review-map": "node",
+    "next-tick-review-pipeline": "node",
+    "next-tick-review-for-await": "node",
+    "next-tick-promise-surface": "node",
+    "next-tick-replaced-queue-microtask": "node",
+    "next-tick-esm-top": "node",
+    "next-tick-run-main": "node",
+    "next-tick-file-handle-streams": "node",
+    "next-tick-in-worker": "node",
+    "next-tick-in-child": "node",
+    "next-tick-top-microtask-first": "node",
+    "next-tick-then-before-tick": "node",
+    "next-tick-finally-tick": "node",
+    "next-tick-thenable-tick": "node",
+    "next-tick-then-surface": "node",
     "next-tick-tick-in-exit-listener": "node",
     "stack-default-hook": "node",
     "stack-header-lazy": "node",
@@ -1424,7 +1301,7 @@
     },
     "stack-realms": "node",
     "stack-vm-contexts": {
-      "stdout": "typeof\t\"undefined\"\nlate\t\"    at E (eval.js:1:46)\"\nhook\t\"    at <eval> (eval.js:1:49)\\n\"\nread-in-main\t\"    at E (eval.js:1:46)\"\nmain-hook\t\"    at <eval> (eval.js:1:10)\\n\"\n",
+      "stdout": "typeof\t\"function\"\nlate\t\"Error: late\"\nhook\t\"ctx\"\nread-in-main\t\"ctx\"\nmain-hook\t\"main\"\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -1552,15 +1429,12 @@
     "worker-error-paths": "node",
     "worker-messages-before-exit": "node",
     "child-messages-before-exit": "node",
-    "worker-error-errors": {
-      "stdout": "type-error error TypeError true [object Error] \"TypeError\" \"bad type\"  - \"TypeError: bad type\"\ntype-error exit 1\ncustom error Error true [object Error] \"CustomName\" \"custom boom\" \"E_CUSTOM\" name|extra|code \"CustomName: custom boom\"\ncustom exit 1\nwasm error Error true [object Error] \"RuntimeError\" \"unreachable\"  - \"RuntimeError: unreachable\"\nwasm exit 1\nuncloneable-prop error Error true [object Error] \"Error\" \"with fn\"  - \"Error: with fn\"\nuncloneable-prop exit 1\ncause-cycle error Error true [object Error] \"Error\" \"cyclic\"  cause \"Error: cyclic\"\ncause-cycle cause {}\ncause-cycle exit 1\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "worker-error-errors": "node",
+    "worker-error-inspected": "node",
     "worker-error-non-errors": "node",
     "worker-error-serializer": "node",
     "worker-error-gaps": {
-      "stdout": "buffer-thrown error Buffer false [object Uint8Array]    0|1 undefined\nbuffer-thrown exit 1\nrevoked-proxy error Error true [object Error] \"Error\" \"Serializing an uncaught exception failed\" \"ERR_WORKER_UNSERIALIZABLE_ERROR\" code \"Error: Serializing an uncaught exception failed\"\nrevoked-proxy exit 1\nrevoked-proxy-timer error Error true [object Error] \"Error\" \"Serializing an uncaught exception failed\" \"ERR_WORKER_UNSERIALIZABLE_ERROR\" code \"Error: Serializing an uncaught exception failed\"\nrevoked-proxy-timer exit 1\naccessor-with-view error Error true [object Error] \"NotImplementedError\" \"Not implemented: child_process.serialization.advanced.accessor-with-view (a Buffer brand behind an accessor is unknowable after the clone)\"  name|feature \"NotImplementedError: Not implemented: child_process.serialization.advanced.accessor-with-view (a Buffer brand behind an accessor is unknowable after the clone)\"\naccessor-with-view exit 1\nurl-prop error Error true [object Error] \"NotImplementedError\" \"Not implemented: child_process.serialization.advanced.host-object (Node's serializer writes platform objects its own way)\"  name|feature \"NotImplementedError: Not implemented: child_process.serialization.advanced.host-object (Node's serializer writes platform objects its own way)\"\nurl-prop exit 1\npost-uncloneable error Error true [object Error] \"NotImplementedError\" \"Not implemented: child_process.serialization.advanced.host-object (Node's serializer writes platform objects its own way)\"  name|feature \"NotImplementedError: Not implemented: child_process.serialization.advanced.host-object (Node's serializer writes platform objects its own way)\"\npost-uncloneable exit 1\n",
+      "stdout": "accessor-with-view error Error true [object Error] \"NotImplementedError\" \"Not implemented: child_process.serialization.advanced.accessor-with-view (a Buffer brand behind an accessor is unknowable after the clone)\"  name|feature \"NotImplementedError: Not implemented: child_process.serialization.advanced.accessor-with-view (a Buffer brand behind an accessor is unknowable after the clone)\"\naccessor-with-view exit 1\nurl-prop error Error true [object Error] \"NotImplementedError\" \"Not implemented: child_process.serialization.advanced.host-object (Node's serializer writes platform objects its own way)\"  name|feature \"NotImplementedError: Not implemented: child_process.serialization.advanced.host-object (Node's serializer writes platform objects its own way)\"\nurl-prop exit 1\npost-uncloneable error Error true [object Error] \"NotImplementedError\" \"Not implemented: child_process.serialization.advanced.host-object (Node's serializer writes platform objects its own way)\"  name|feature \"NotImplementedError: Not implemented: child_process.serialization.advanced.host-object (Node's serializer writes platform objects its own way)\"\npost-uncloneable exit 1\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -1614,6 +1488,16 @@
       "exitCode": 0
     },
     "worker-threads-wait-on-eval-worker": "node",
+    "worker-threads-receive-message-on-port": "node",
+    "worker-threads-port-listeners": "node",
+    "worker-threads-port-turns": "node",
+    "worker-threads-port-fatal-listener": "node",
+    "message-port-events": "node",
+    "worker-threads-receive-message-refusals": {
+      "stdout": "a pair that stays here NotImplementedError worker_threads.receiveMessageOnPort\nthe thread's own port Not implemented: worker_threads.receiveMessageOnPort.parentPort to a thread of its own worker_threads.Worker.transferList.MessagePort an end it kept, posted here MessagePort.transfer.kept\nfirst 1\na port NotImplementedError worker_threads.receiveMessageOnPort.message\nthe port again NotImplementedError worker_threads.receiveMessageOnPort.message\nevents port,shared 2\n14 MB no. 0 bytes 0\n14 MB no. 1 bytes 1\n14 MB no. 2 bytes 2\n14 MB no. 3 bytes 3\n14 MB no. 4 NotImplementedError worker_threads.receiveMessageOnPort.unread\nevents bytes 4\none end by constructor after a post, the other by postMessage NotImplementedError MessagePort.transfer.kept\none end by constructor, the other by constructor NotImplementedError worker_threads.Worker.transferList.MessagePort\necho hi\none end by postMessage, the other by constructor NotImplementedError worker_threads.Worker.transferList.MessagePort\none end by constructor, the other by postMessage NotImplementedError MessagePort.transfer.kept\necho hi\none end by a getter of the other NotImplementedError MessagePort.transfer.kept\none end in a post, the other by its getter NotImplementedError worker_threads.Worker.transferList.MessagePort\ninside DataCloneError\nthe same after a post inside that failed NotImplementedError worker_threads.Worker.transferList.MessagePort\nan end without its prototype NotImplementedError MessagePort.transfer.kept\na constructor stopped by its getter Error undefined\nthen the end it left goes\nan end structuredClone moved, then the other NotImplementedError worker_threads.Worker.transferList.MessagePort\nboth ends to one Worker NotImplementedError worker_threads.Worker.transferList.MessagePort\nemit NotImplementedError MessagePort.emit\nan ES module in an eval Worker NotImplementedError worker_threads.Worker.eval.module\non('close') NotImplementedError MessagePort.close-event\n",
+      "stderr": "",
+      "exitCode": 0
+    },
     "worker-threads-wait-on-starting-worker": "node",
     "worker-threads-wait-while-worker-reads": "node",
     "worker-threads-wait-while-worker-computes": "node",
@@ -1660,21 +1544,13 @@
     "exit-output-seal-message-worker": "node",
     "exit-output-seal-really-exit-worker": "node",
     "exit-output-seal-twice-worker": "node",
-    "exit-output-seal-called-off-worker": {
-      "stdout": "before exit called-off\nexit listener 3\nexit threw called off\nmicrotask out\ntick out\ntimer out\nio out\n",
-      "stderr": "microtask err\ntick err\ntimer err\nio err\n",
-      "exitCode": 3
-    },
+    "exit-output-seal-called-off-worker": "node",
     "exit-output-seal-main-plain": "node",
     "exit-output-seal-timer-plain": "node",
     "exit-output-seal-promise-plain": "node",
     "exit-output-seal-really-exit-plain": "node",
     "exit-output-seal-twice-plain": "node",
-    "exit-output-seal-called-off-plain": {
-      "stdout": "before exit called-off\nexit listener 3\nexit threw called off\nmicrotask out\ntick out\ntimer out\nio out\n",
-      "stderr": "microtask err\ntick err\ntimer err\nio err\n",
-      "exitCode": 3
-    },
+    "exit-output-seal-called-off-plain": "node",
     "exit-output-seal-eval-main-child": "node",
     "exit-output-seal-eval-timer-child": "node",
     "exit-output-seal-eval-promise-child": "node",
@@ -1727,11 +1603,7 @@
       "exitCode": 0
     },
     "worker-data-transfer-list": "node",
-    "worker-data-transfer-list-port": {
-      "stdout": "port listed NotImplementedError NotImplementedError  \"Not implemented: worker_threads.Worker.transferList.MessagePort (receiveMessageOnPort, which reads the answer on such a port after Atomics.wait, is absent; move the port with worker.postMessage(port, [port]))\"\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "worker-data-transfer-list-port": "node",
     "worker-transfer-list-forms": "node",
     "worker-transfer-list-stream": {
       "stdout": "ctor NotImplementedError Not implemented: worker_threads.Worker.transferList.TransformStream (Node moves a web stream to the other thread; rifty does not carry it)\nparent NotImplementedError Not implemented: worker_threads.Worker.postMessage.transferList.ReadableStream (Node moves a web stream to the other thread; rifty does not carry it)\nparent got thread NotImplementedError Not implemented: worker_threads.parentPort.postMessage.transferList.WritableStream (Node moves a web stream to the other thread; rifty does not carry it)\nexit 0\n",
@@ -1754,11 +1626,7 @@
     "tla-worker-port-unref": "node",
     "tla-worker-received-port-unref": "node",
     "tla-fs-read-stream": "node",
-    "tla-before-exit": {
-      "stdout": "",
-      "stderr": "Warning: Detected unsettled top-level await at file://<root>/main.mjs:1\nlet r; process.on('beforeExit', () => { console.log('be'); r(); }); await new Promise((x) => { r = x; }); console.log('after');\n                                                                    ^\n\n\n\n",
-      "exitCode": 13
-    },
+    "tla-before-exit": "node",
     "tla-frame-await-line": {
       "stdout": "at eval (<root>/main.mjs:8:19)\n",
       "stderr": "",
@@ -1796,7 +1664,19 @@
       "stdout": "at eval (<root>/main.mjs:10:15)\n",
       "stderr": "",
       "exitCode": 0
-    }
+    },
+    "next-tick-server-events": "node",
+    "next-tick-throwing-listeners": {
+      "stdout": "connection t U p\nrequest t U p\nbeforeExit t p U\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-before-exit-direct": "node",
+    "next-tick-before-exit-after-await": "node",
+    "next-tick-before-exit-tick-starts-work": "node",
+    "loop-entries": "node",
+    "loop-entries-processes": "node",
+    "next-tick-preloads": "node"
   },
   "isolate": {
     "first-line-html-close": "node",
@@ -1931,7 +1811,7 @@
     "rejection-after-stack-read": "node",
     "error-hostile-props": {
       "stdout": "",
-      "stderr": "Error: x\n    at Object.<anonymous> (<root>/main.js:1:11)\n    at [eval]:1:399 {\n  detail: { ran: [Getter], a: { bad: [Getter] } },\n  holes: [ <100000 empty items> ],\n  list: [ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, ... 120 more items ]\n}\n\nNode.js v24.16.0\n",
+      "stderr": "Error: x\n    at Object.<anonymous> (<root>/main.js:1:11)\n    at [eval]:1:399 {\n  detail: { ran: [Getter], a: { bad: [Getter] } },\n  holes: [ <100000 empty items> ],\n  list: [\n     0,  1,  2,  3,  4,  5,  6,  7,  8,  9, 10, 11,\n    12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,\n    24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35,\n    36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47,\n    48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,\n    60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71,\n    72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83,\n    84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95,\n    96, 97, 98, 99,\n    ... 50 more items\n  ]\n}\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "error-deep-cause": {
@@ -2084,32 +1964,32 @@
     },
     "syntax-error-entry": {
       "stdout": "",
-      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: Unexpected token ';'\n    at [eval]:1:196 {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js',\n  requireStack: undefined\n}\n\nNode.js v24.16.0\n",
+      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: Unexpected token ';'\n    at [eval]:1:196 {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js'\n}\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "stray-closing-brace": {
       "stdout": "",
-      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: Unexpected identifier 'console'\n    at [eval]:1:279 {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js',\n  requireStack: undefined\n}\n\nNode.js v24.16.0\n",
+      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: Unexpected identifier 'console'\n    at [eval]:1:279 {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js'\n}\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "stray-brace-closed-later": {
       "stdout": "",
-      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: Unexpected identifier 'console'\n    at [eval]:1:227 {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js',\n  requireStack: undefined\n}\n\nNode.js v24.16.0\n",
+      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: Unexpected identifier 'console'\n    at [eval]:1:227 {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js'\n}\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "wrapper-escape": {
       "stdout": "",
-      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: Single function literal required\n    at [eval]:1:243 {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js',\n  requireStack: undefined\n}\n\nNode.js v24.16.0\n",
+      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: Single function literal required\n    at [eval]:1:243 {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js'\n}\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "syntax-error-dependency": {
       "stdout": "",
-      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/lib/broken.js: Function statements require a function name\n    at Object.<anonymous> (<root>/main.js:1:1) {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/lib/broken.js',\n  importer: '<root>/lib/broken.js',\n  requireStack: undefined\n}\n\nNode.js v24.16.0\n",
+      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/lib/broken.js: Function statements require a function name\n    at Object.<anonymous> (<root>/main.js:1:1) {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/lib/broken.js',\n  importer: '<root>/lib/broken.js'\n}\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "syntax-error-missing-paren": {
       "stdout": "",
-      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: missing ) after argument list\n    at [eval]:1:198 {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js',\n  requireStack: undefined\n}\n\nNode.js v24.16.0\n",
+      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: missing ) after argument list\n    at [eval]:1:198 {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js'\n}\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "module-not-found-dependency": {
@@ -2140,7 +2020,7 @@
       "exitCode": 1
     },
     "stack-vm-contexts": {
-      "stdout": "typeof\t\"THROW Error: QuickJS vm engine not preloaded. Call await ensureVmEngineReady() at boot (joined to the worker boot promise) before any synchronous vm.* sandbox call.\"\nlate\t\"THROW Error: QuickJS vm engine not preloaded. Call await ensureVmEngineReady() at boot (joined to the worker boot promise) before any synchronous vm.* sandbox call.\"\nhook\t\"THROW Error: QuickJS vm engine not preloaded. Call await ensureVmEngineReady() at boot (joined to the worker boot promise) before any synchronous vm.* sandbox call.\"\nread-in-main\t\"THROW Error: QuickJS vm engine not preloaded. Call await ensureVmEngineReady() at boot (joined to the worker boot promise) before any synchronous vm.* sandbox call.\"\nmain-hook\t\"THROW Error: QuickJS vm engine not preloaded. Call await ensureVmEngineReady() at boot (joined to the worker boot promise) before any synchronous vm.* sandbox call.\"\n",
+      "stdout": "typeof\t\"function\"\nlate\t\"Error: late\"\nhook\t\"ctx\"\nread-in-main\t\"ctx\"\nmain-hook\t\"main\"\n",
       "stderr": "",
       "exitCode": 0
     },

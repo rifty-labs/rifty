@@ -1,6 +1,6 @@
 /**
- * An fd whose file `cp` replaced. Node's keeps the unlinked file; rifty's is a path (ADR-0576), so it
- * answers `ENOENT` and never reaches the new file. `*Node` is live Node v24.16.0's stdout.
+ * An fd whose file `cp` replaced. Node's keeps the unlinked file; rifty's `cp` writes in place, so the fd
+ * has lost its file: `ENOENT`, never the new one (declared: runtime-js/fs-cp-replaced-file-identity). `*Node` is live Node v24.16.0's stdout.
  */
 export const cpReplacedFd = `const fs = require('node:fs');
 const show = (fn) => { try { return String(fn()); } catch (e) { return e.code + ' ' + e.syscall; } };
@@ -98,7 +98,7 @@ const IN_PLACE =
 export const cpIdentityNode = `${lines('new ino new birthtime NEW')}${IN_PLACE}`;
 export const cpIdentityRifty = `${lines('same ino same birthtime NEW')}${IN_PLACE}`;
 
-/** The copy in another process: that realm's fd table is not this one's (ADR-0576), Node's line beside it. */
+/** The copy in another process, in place there too: this one's fd table does not know (declared: the same). */
 export const cpOtherProcess = `const fs = require('node:fs');
 const { spawn } = require('node:child_process');
 fs.writeFileSync('a', 'NEW');

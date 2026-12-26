@@ -16,7 +16,7 @@ import { EventEmitter } from './internal/event-emitter.ts';
 import { getKernelHandlers } from './ipc/kernel-dispatcher.ts';
 import type { SyncRpcCallerContext } from './ipc/sync-handlers.ts';
 import { kernelWorker, kernelWorkerNotConfigured } from './kernel-worker.ts';
-import { decodeIpcFrame, positivePid, rpcRecord } from './process-control-frame.ts';
+import { positivePid, rpcRecord } from './process-control-frame.ts';
 import { endedReason } from './process-ended-reason.ts';
 import {
   PROCESS_ABORT_RPC,
@@ -28,7 +28,12 @@ import {
   PROCESS_SETTLE_RPC,
   PROCESS_SIGNAL_RPC,
   PROCESS_SNAPSHOT_RPC,
+  childRefused,
+  decodeCaughtSignals,
+  decodeProcessListening,
+  decodeProcessSettlement,
   reserveProcessFederation,
+  rpcOwner,
 } from './process-federation.ts';
 import type {
   ProcessHandle,
@@ -46,15 +51,16 @@ import {
   throwCollectedErrors,
 } from './process-record.ts';
 import {
+  ALL_SIGNALS,
   FIRST_PID,
+  SignalDelivery,
   type SignalOutcome,
   decodeSignal,
-  deliverSignal,
   firstPidAt,
   pidAfter,
 } from './process-signals.ts';
-import { decodeProcessSnapshot, rpcString } from './process-snapshot.ts';
-import { readKernelSyncApi } from './shared-globals.ts';
+import { decodeProcessSnapshot, rpcString, tableLine } from './process-snapshot.ts';
+import { guestDied, isRealmProcess, readKernelSyncApi } from './shared-globals.ts';
 import type { SpawnWorkerSpec } from './spawn-worker.ts';
 
 export { DESCENDANT_SETTLEMENT_DEADLINE_MS } from './process-record.ts';
@@ -78,8 +84,15 @@ export interface SpawnOptions {
   cwd?: string;
   threadIdentity?: { readonly pid: number; readonly ppid: number };
   federated?: boolean;
+  /** execve: the Worker takes the place and pid of `ppid`, a childless handler process. */
+  replace?: boolean;
   /** The host's own process, not a guest's: a guest's signal gets EPERM. */
   hostOwned?: boolean;
+  /**
+   * A program without a Worker (`sh`), whose code stops on `io.signal`: a signal ends it alone, as
+   * kill(2) does. Its children go on: this realm started them, not the program.
+   */
+  childrenOutlive?: boolean;
   /** A host-managed Worker uses the existing process federation authority. */
   remoteControl?: {
     readonly context: SyncRpcCallerContext;
@@ -121,12 +134,20 @@ export class ProcessManager {
     } & ProcessRouteOwner
   >();
   private readonly physicalRoutes = new WeakMap<SyncRpcCallerContext, ProcessRecord>();
+  readonly signals = new SignalDelivery({
+    processes: () => this.table.values(),
+    isLive: (record) => this.isLive(record),
+    end: (record, signal) => this.killRecordTree(record, signal),
+    send: (pid, signal) => this.signal(pid, signal),
+    threads: ({ pid }) => [...this.hiddenThreads].filter((thread) => thread.pid === pid),
+    caller: (context) => this.physicalRoutes.get(context),
+  });
   /** What a Worker process asks of this manager (`worker-process.ts`). */
   private readonly workerTable: WorkerProcessTable = {
     admit: (record) => this.admit(record),
     isLive: (record) => this.isLive(record),
     killRecordTree: (record, signal) => this.killRecordTree(record, signal),
-    signalRecord: (record, signal) => this.signalRecord(record, signal),
+    signals: this.signals,
     signal: (pid, signal) => this.signal(pid, signal),
     hostedProcess: (pid, creator) => this.hostedProcess(pid, creator),
     failRecord: (record, code) => this.failRecord(record, code),
@@ -178,7 +199,7 @@ export class ProcessManager {
       readonly kind = 'same-realm' as const;
       readonly pid = pid;
       readonly ppid = ppid;
-      readonly command = command;
+      command = command;
       exitCode: number | null = null;
       signalCode: string | null = null;
       readonly ports = undefined;
@@ -197,7 +218,10 @@ export class ProcessManager {
         return manager.killRecordTree(record, signal);
       }
       signal(signal: SignalName): boolean {
-        return manager.signalRecord(record, signal);
+        return manager.signals.one(record, signal);
+      }
+      signalTree(signal: SignalName): boolean {
+        return manager.signals.tree(record, signal);
       }
       readonly controlKill = options.remoteControl?.kill.bind(options.remoteControl);
       readonly controlSignal = options.remoteControl?.signal.bind(options.remoteControl);
@@ -209,8 +233,9 @@ export class ProcessManager {
       record.terminationRequested = true;
       const errors: unknown[] = [];
       const outcomePublished = handle.exitCode !== null || handle.signalCode !== null;
-      const exitCode = outcomePublished ? handle.exitCode : code;
-      const signalCode = outcomePublished ? handle.signalCode : signal;
+      // Dead of `dyingOf` already, whatever its program does while its descendants end.
+      const signalCode = outcomePublished ? handle.signalCode : (record.dyingOf ?? signal);
+      const exitCode = outcomePublished ? handle.exitCode : signalCode === null ? code : null;
       try {
         manager.terminateDescendants(pid, signalCode ?? 'SIGTERM', undefined, true);
       } catch (error) {
@@ -229,6 +254,8 @@ export class ProcessManager {
         } catch (error) {
           errors.push(error);
         }
+      }
+      if (!outcomePublished || record.dyingOf !== undefined) {
         try {
           handle.emit('close', exitCode, signalCode);
         } catch (error) {
@@ -253,7 +280,14 @@ export class ProcessManager {
       return true;
     };
     record.terminate = (signal) =>
-      handle.exitCode === null && handle.signalCode === null && settle(null, signal);
+      ((handle.exitCode === null && handle.signalCode === null) || record.dyingOf !== undefined) &&
+      settle(null, signal);
+    if (options.childrenOutlive) {
+      record.dieAlone = (signal) => {
+        handle.signalCode = signal;
+        handle.emit('exit', null, signal);
+      };
+    }
     record.fail = (code) =>
       handle.exitCode === null && handle.signalCode === null && settle(code, null);
     record.peerFail = (error) => {
@@ -293,6 +327,7 @@ export class ProcessManager {
     childToParent.on('stderr', (chunk) => handle.emit('stderr', chunk));
 
     record.handle = handle;
+    record.announceDying = () => abortController.abort(endedReason());
     this.admit(record);
     try {
       federation?.commit();
@@ -303,7 +338,7 @@ export class ProcessManager {
     }
 
     const io: ProcessIO = {
-      complete: (code) => settle(code, null),
+      complete: (code) => !this.signals.isWaiting(record) && settle(code, null),
       write(stream, chunk) {
         childToParent.emit(stream, chunk);
       },
@@ -315,7 +350,9 @@ export class ProcessManager {
         return () => parentToChild.off('message', h);
       },
       onSignal(catchSignal) {
-        if (manager.isLive(record)) record.catchSignal = catchSignal;
+        if (!manager.isLive(record)) return;
+        record.catchSignal = catchSignal;
+        federation?.caughtSignals(ALL_SIGNALS); // It answers when asked.
       },
       signal: abortController.signal,
     };
@@ -336,7 +373,7 @@ export class ProcessManager {
           errors.push(error);
         }
       }
-      if (manager.isLive(record)) {
+      if (manager.isLive(record) && !manager.signals.isWaiting(record)) {
         try {
           if (handle.exitCode !== null || handle.signalCode !== null) {
             settle(handle.exitCode, handle.signalCode);
@@ -359,11 +396,7 @@ export class ProcessManager {
     if (record.physicalRoute !== undefined) this.physicalRoutes.set(record.physicalRoute, record);
   }
 
-  /**
-   * Drop the per-PID record and clear listeners on `emitters` + `handle`.
-   * Called from both spawn paths (kill + natural exit). The handle object
-   * survives so callers can read `exitCode`. Idempotent.
-   */
+  /** Drop the record and all listeners; callers still read the handle's `exitCode`. Idempotent. */
   private finalize(
     record: ProcessRecord,
     handle: ProcessHandle | null,
@@ -377,6 +410,7 @@ export class ProcessManager {
   private retire(record: ProcessRecord, emitters: EventEmitter[]): boolean {
     if (!this.isLive(record)) return false;
     record.catchSignal = undefined; // It holds the program; a parent's handle holds the record.
+    this.signals.retired(record);
     const errors: unknown[] = [];
     if (record.physicalRoute !== undefined) {
       try {
@@ -421,7 +455,11 @@ export class ProcessManager {
    */
   private assertAdmitsChild(ppid: number): void {
     const parent = this.table.get(ppid);
-    if (parent?.terminationRequested === true || this.settlingPids.has(ppid)) {
+    if (
+      parent?.terminationRequested === true ||
+      parent?.handle?.signalCode ||
+      this.settlingPids.has(ppid)
+    ) {
       throw new Error(`spawn: PID ${String(ppid)} is terminating and cannot admit a new child`);
     }
   }
@@ -430,17 +468,19 @@ export class ProcessManager {
   spawnWorker(
     command: string,
     spec: SpawnWorkerSpec,
-    ppid = 1,
+    parent = 1,
     options: SpawnOptions = {},
   ): WorkerProcessHandle {
     const thread = options.threadIdentity;
-    if (thread === undefined) this.assertAdmitsChild(ppid);
+    if (thread === undefined) this.assertAdmitsChild(parent);
     const workers = this.workers();
+    const replaced = options.replace ? this.table.get(parent) : undefined;
+    const ppid = replaced?.ppid ?? parent;
     const { cwd, federation, pid } = this.identify(command, ppid, options, spec.cwd);
     return workers.start(this.workerTable, {
       command,
       spec: { ...spec, cwd },
-      pid,
+      pid: replaced?.pid ?? pid,
       ppid: thread?.ppid ?? ppid,
       treeParentPid: ppid,
       published: thread === undefined,
@@ -488,17 +528,15 @@ export class ProcessManager {
   }
 
   list(): ProcessHandle[] {
-    return [...this.table.values()]
-      .map((record) => record.handle)
-      .filter((handle): handle is ProcessHandle => handle !== null);
+    return [...this.table.values()].flatMap(({ handle }) => handle ?? []);
   }
 
   snapshot(): ProcessSnapshot[] {
     return [
       { pid: 1, ppid: 0, command: 'rifty' },
-      ...[...this.table.values()]
-        .filter((record) => record.published)
-        .map(({ pid, ppid, command }) => ({ pid, ppid, command })),
+      ...[...this.table.values()].flatMap(({ published, pid, ppid, command, handle }) =>
+        published ? [{ pid, ppid, command: tableLine(handle?.command ?? command) }] : [],
+      ),
     ];
   }
 
@@ -512,46 +550,46 @@ export class ProcessManager {
   }
 
   /**
-   * kill(2) from any realm: the root ledger answers. A listener runs in its process's own time;
-   * the reply says only that the signal was sent.
+   * kill(2) from any realm, `tree`: to each descendant too. The realm that runs the program answers,
+   * else the root ledger, that the signal was sent; a listener runs in its process's own time.
    */
-  signal(pid: number, signal: SignalName | null): SignalOutcome {
+  signal(pid: number, signal: SignalName | null, tree = false): SignalOutcome {
     const record = this.table.get(pid);
     const { exitCode = null, signalCode = null } = record?.handle ?? {};
     // Its `'exit'` event is running, the root may not know yet: Node has reaped it.
     if ((exitCode ?? signalCode) !== null || this.settlingPids.has(pid)) return 'ESRCH';
     const upstream = readKernelSyncApi();
-    if (upstream !== null && !this[HAS_LOCAL_AUTHORITY]()) {
-      return upstream.call(PROCESS_SIGNAL_RPC, { pid, signal }) as SignalOutcome;
+    // A program this realm runs gets it now, ahead of what an earlier signal in the same turn ended;
+    // a Worker of its is the host's (ADR-0666), and what a tree's processes catch the root knows.
+    const own = record?.handle?.kind === 'same-realm' && !tree;
+    if (upstream !== null && !own && !this[HAS_LOCAL_AUTHORITY]()) {
+      return upstream.call(PROCESS_SIGNAL_RPC, { pid, signal, tree }) as SignalOutcome;
     }
     if (pid === 1) return signal === null ? 'ok' : 'EPERM';
     if (record === undefined) return this.pendingRemote.has(pid) ? 'ok' : 'ESRCH';
     if (record.hostOwned) return 'EPERM';
-    if (signal !== null) this.signalRecord(record, signal);
+    if (signal !== null) this.signals[tree ? 'tree' : 'one'](record, signal);
     return 'ok';
   }
 
-  /** The root's signal for a process this realm runs itself. */
-  signalHosted(pid: number, signal: SignalName): void {
+  /**
+   * The root's signal for a process this realm runs itself; `dying`: what that process ends of once
+   * its descendants are gone, this realm's own process too.
+   */
+  signalHosted(pid: number, signal: SignalName, dying?: true): void {
     const record = this.table.get(pid);
-    if (record !== undefined) this.signalRecord(record, signal);
+    if (record !== undefined) this.signals[dying ? 'dying' : 'one'](record, signal);
+    else if (dying && isRealmProcess(pid)) guestDied();
     else {
       // A no-COI realm's children report to the root past it: the process, if it lives, is below.
-      for (const { handle } of this.table.values()) handle?.controlSignal?.(pid, signal);
+      for (const { handle } of this.table.values()) handle?.controlSignal?.(pid, signal, dying);
     }
   }
 
-  private signalRecord(record: ProcessRecord, signal: SignalName): boolean {
-    if (!this.isLive(record)) return false;
-    // Ending already, as a process not reaped yet: the signal is sent, nothing is left to run it.
-    if (record.terminationRequested && signal !== 'SIGKILL') return true;
-    if (record.remoteOwnerPid === undefined || record.hosted) {
-      deliverSignal(record, signal, (end) => this.killRecordTree(record, end));
-      return true;
-    }
-    // The physical owner knows the listeners: it decides.
-    const owner = this.physicalOwnerHandle(record.remoteOwnerPid, record.remoteOwnerRoute);
-    return owner?.controlSignal?.(record.pid, signal) ?? false;
+  /** `exec` in `pid`, a program this realm runs: its child `program` stands for it from here on. */
+  replaced(pid: number, program: number): void {
+    const record = this.table.get(pid);
+    if (record !== undefined) record.replacedBy = program;
   }
 
   /** The root ledger of a stored project: pids do not repeat those of its earlier sessions. */
@@ -574,7 +612,7 @@ export class ProcessManager {
     ownerRoute?: SyncRpcCallerContext,
   ): number {
     if (!this.ownsProcess(ownerPid, ppid)) {
-      throw new Error(`process.reserve: ppid ${ppid} is outside caller ${ownerPid}'s subtree`);
+      throw childRefused(PROCESS_RESERVE_RPC, ppid, ownerPid, this.table.get(ppid));
     }
     const pid = this.allocateLocalPid();
     this.pendingRemote.set(pid, {
@@ -601,7 +639,8 @@ export class ProcessManager {
     }
     if (!this.ownsProcess(ownerPid, pending.ppid)) {
       this.pendingRemote.delete(pid);
-      throw new Error(`process.commit: parent ${pending.ppid} is no longer owned by ${ownerPid}`);
+      const { ppid } = pending;
+      throw childRefused(PROCESS_COMMIT_RPC, ppid, ownerPid, this.table.get(ppid));
     }
     this.pendingRemote.delete(pid);
     const { command, cwd, ppid } = pending;
@@ -617,6 +656,7 @@ export class ProcessManager {
       remoteListening: false,
       command,
       hostOwned: false,
+      caughtSignals: 0,
       cwd,
       exitCode: null,
       signalCode: null,
@@ -643,6 +683,13 @@ export class ProcessManager {
       return true;
     };
     record.killPendingCut = () => record.terminate('SIGKILL');
+    if (!hosted) {
+      const tell = (signal: SignalName, dying?: true): boolean =>
+        this.physicalOwnerHandle(ownerPid, ownerRoute)?.controlSignal?.(pid, signal, dying) ??
+        false;
+      record.catchSignal = (signal) => tell(signal);
+      record.announceDying = (signal) => tell(signal, true);
+    }
     record.fail = () => false;
     record.peerFail = (error) => {
       if (!this.isLive(record)) return false;
@@ -683,9 +730,10 @@ export class ProcessManager {
     return this.table.get(pid) ?? null;
   }
 
-  /** What a process says its listeners take, before it runs on. */
-  catchSignals(process: SyncRpcCallerContext, mask: number): void {
-    const record = this.physicalRoutes.get(process);
+  /** What a process says its listeners take, before it runs on; `pid`: one its realm runs itself. */
+  catchSignals(process: SyncRpcCallerContext, mask: number, pid?: number): void {
+    const record = pid === undefined ? this.physicalRoutes.get(process) : this.table.get(pid);
+    if (pid !== undefined && record?.remoteOwnerRoute !== process) return;
     if (record?.published) record.caughtSignals = mask;
   }
 
@@ -1040,16 +1088,6 @@ export function readRootProcessSnapshot(): ProcessSnapshot[] {
     : decodeProcessSnapshot(upstream.call(PROCESS_SNAPSHOT_RPC, {}));
 }
 
-function rpcOwner(
-  context: SyncRpcCallerContext | undefined,
-  method: string,
-): { readonly pid: number; readonly route: SyncRpcCallerContext } {
-  return {
-    pid: positivePid(context?.callerPid, `${method} caller`),
-    route: context as SyncRpcCallerContext,
-  };
-}
-
 export function installProcessFederation(manager: ProcessManager): void {
   const handlers = getKernelHandlers();
   handlers.register(PROCESS_RESERVE_RPC, (payload, context) => {
@@ -1076,52 +1114,14 @@ export function installProcessFederation(manager: ProcessManager): void {
     return null;
   });
   handlers.register(PROCESS_SETTLE_RPC, (payload, context) => {
-    const record = rpcRecord(payload, ['pid', 'code', 'signal'], PROCESS_SETTLE_RPC);
-    const pid = positivePid(record.pid, 'process.settle pid');
-    const code =
-      record.code === null
-        ? null
-        : Number.isSafeInteger(record.code) && (record.code as number) >= 0
-          ? (record.code as number)
-          : (() => {
-              throw new TypeError('process.settle code must be null or a non-negative integer');
-            })();
-    const signal =
-      record.signal === null ? null : rpcString(record.signal, 'process.settle signal');
-    if ((code === null) === (signal === null)) {
-      throw new TypeError('process.settle requires exactly one of code or signal');
-    }
+    const { pid, code, signal } = decodeProcessSettlement(payload);
     const { pid: ownerPid, route: ownerRoute } = rpcOwner(context, PROCESS_SETTLE_RPC);
     manager.settleRemoteProcess(pid, ownerPid, code, signal, ownerRoute);
     return null;
   });
   handlers.register(PROCESS_LISTENING_RPC, (payload, context) => {
-    const record = rpcRecord(payload, ['pid', 'ports', 'previewScope'], PROCESS_LISTENING_RPC);
-    const pid = positivePid(record.pid, 'process.listening pid');
-    const previewScope =
-      record.previewScope === null
-        ? undefined
-        : rpcString(record.previewScope, 'process.listening previewScope');
-    let control: ProcessListeningControl;
-    try {
-      const frame = decodeIpcFrame({
-        kind: 'control:listening',
-        ports: record.ports,
-        ...(previewScope === undefined ? {} : { previewScope }),
-      });
-      if (frame.kind !== 'control:listening') throw new TypeError('unreachable frame kind');
-      control = {
-        pid,
-        ports: [...frame.ports],
-        ...(frame.previewScope
-          ? {
-              previewScope: frame.previewScope,
-            }
-          : {}),
-      };
-    } catch {
-      throw new TypeError('process.listening ports must be unique valid TCP ports');
-    }
+    const control = decodeProcessListening(payload);
+    const { pid } = control;
     const { pid: ownerPid, route: ownerRoute } = rpcOwner(context, PROCESS_LISTENING_RPC);
     manager[ROUTE_REMOTE_LISTENING](pid, ownerPid, ownerRoute, control);
     return null;
@@ -1135,22 +1135,17 @@ export function installProcessFederation(manager: ProcessManager): void {
     return null;
   });
   handlers.register(PROCESS_SIGNAL_RPC, (payload) => {
-    const record = rpcRecord(payload, ['pid', 'signal'], PROCESS_SIGNAL_RPC);
-    return manager.signal(
-      positivePid(record.pid, 'process.signal pid'),
-      record.signal === null ? null : decodeSignal(record.signal, 'process.signal signal'),
-    );
+    const { pid, signal, tree } = rpcRecord(payload, ['pid', 'signal', 'tree'], PROCESS_SIGNAL_RPC);
+    const name = signal === null ? null : decodeSignal(signal, 'process.signal signal');
+    return manager.signal(positivePid(pid, 'process.signal pid'), name, tree === true);
   });
   handlers.register(PROCESS_SNAPSHOT_RPC, (payload) => {
     rpcRecord(payload, [], PROCESS_SNAPSHOT_RPC);
     return manager.snapshot();
   });
   handlers.register(PROCESS_CAUGHT_SIGNALS_RPC, (payload, context) => {
-    const { mask } = rpcRecord(payload, ['mask'], PROCESS_CAUGHT_SIGNALS_RPC);
-    if (!Number.isInteger(mask) || (mask as number) < 0 || (mask as number) > 0x7fffffff) {
-      throw new RangeError('process.caught-signals must be a 31-bit mask');
-    }
-    manager.catchSignals(rpcOwner(context, PROCESS_CAUGHT_SIGNALS_RPC).route, mask as number);
+    const { mask, pid } = decodeCaughtSignals(payload);
+    manager.catchSignals(rpcOwner(context, PROCESS_CAUGHT_SIGNALS_RPC).route, mask, pid);
     return null;
   });
 }

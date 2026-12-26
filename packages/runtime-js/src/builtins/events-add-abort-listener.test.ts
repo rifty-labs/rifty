@@ -45,7 +45,7 @@ if (mode === 'guest') {
   const stdin = new MessageChannel(), ipc = new MessageChannel();
   const spec = {
     pid: 7, ppid: 3, argv: ['rifty', '/srv.js'], cwd: '/workspace/app',
-    env: { __RIFTY_VM_ENGINE: 'rewrite' },
+    env: { __RIFTY_VM_ENGINE: 'host' },
     stdio: { stdout: { write() {} }, stderr: { write() {} }, stdin: stdin.port1, ipc: ipc.port1 },
   };
   publishKernelProcessSpec(spec);

@@ -64,6 +64,14 @@ import { createWorkbenchProjectRuntime } from './workbench-project-runtime.ts';
 import { createWorkbenchProjectStore } from './workbench-project-store.ts';
 import { createWorkbenchProjectVfs } from './workbench-project-vfs.ts';
 
+// Taken by `@riftydev/vfs` at load: counted from before it.
+const digest = vi.hoisted(() => {
+  const { subtle } = globalThis.crypto;
+  const counted = vi.fn(subtle.digest.bind(subtle));
+  subtle.digest = counted;
+  return counted;
+});
+
 const VITE_PORT = 6_127;
 const OWNER_TOKEN = 'first-materialization-owner';
 const NODE_ENTRY_WORKER_URL = 'https://playground.test/workers/node-entry.js';
@@ -1281,7 +1289,10 @@ describe('Workbench companion first materialization Contract+RED', () => {
     const visibleInstall = eventIndex(h.timeline.events, 'terminal:stdout:$ npm install');
     const install = eventIndex(h.timeline.events, 'install:start:');
     const packageProgress = eventIndex(h.timeline.events, 'terminal:stdout:npm: + kleur@4.1.5');
-    const childSpawn = eventIndex(h.timeline.events, 'child:spawn:node:');
+    const childSpawn = eventIndex(
+      h.timeline.events,
+      'child:spawn:node ./src/cli.mjs --format json:',
+    );
     const cliOutput = eventIndex(h.timeline.events, 'terminal:stdout:cli: real output');
     expect(visibleInstall).toBeGreaterThan(exec);
     expect(install).toBeGreaterThan(visibleInstall);
@@ -1892,7 +1903,7 @@ describe('Workbench companion first materialization Contract+RED', () => {
       'fetch',
       vi.fn(async () => new Response(gzipped)),
     );
-    const digest = vi.spyOn(globalThis.crypto.subtle, 'digest');
+    digest.mockClear();
     const h = ownerHarness();
 
     const definition = withPlaygroundMetadata(
@@ -2100,7 +2111,7 @@ describe('first-install lockfile Contract+RED', () => {
     eventIndex(h.timeline.events, 'exec:npm install && node ./main.cjs');
     expect.soft(h.timeline.installs).toHaveLength(1);
     expect.soft(requests.filter((url) => url.startsWith('packument:'))).toEqual([]);
-    expect.soft(requests).toEqual(['tarball:ms-2.0.0']);
+    expect.soft(requests).toEqual(['https://registry.fixture.test/-/ms-2.0.0']);
     expect
       .soft(h.authority.existsSync(`${materialized.projectRoot}/node_modules/ms/package.json`))
       .toBe(true);

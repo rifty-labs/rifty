@@ -2,6 +2,29 @@
 
 ## [Unreleased]
 
+- Programs in `.ts` run as in Node 24. Serve `amaro.wasm` with the worker's other `.wasm` files; only a program with a `.ts` file reads it.
+- `project.run(...).stop()` ends a program without a SIGINT listener at once with 130, as Ctrl-C does in Node, and keeps the project's files in memory storage: a stopped `node server.js` no longer empties the project.
+- After `stop()`, `exitCode` is the program's own when its SIGINT listener let it finish or exit (`process.exit(5)` gives 5), as in Node; it was always 130.
+- In memory storage a replaced Worker has what the host wrote before the first install or command.
+- No-COI: an async `fs` call made after a program began to exit (a promise job of its `'exit'` listener, or one queued behind `process.exit()`) no longer runs at the end of the next program, where its relative path overwrote or deleted that program's file. It is dropped with the program that made it.
+- Without cross-origin isolation, a server in a child process (`spawn('node', ['server.js'])`, `concurrently`) stays up and answers the other processes, as in Node; it ended right after `listen()`.
+- Without cross-origin isolation, an `async` `'exit'` listener's output, files, `exitCode` and throw are no longer lost, as in Node.
+- `vmEngine: 'rewrite'` is now `vmEngine: 'host'`; the old name throws a `TypeError`.
+- OPFS storage commits writes in far fewer replica batches (ADR-0643); a write no barrier covered (a running resident bin's, `runtime.writeFile`'s) that follows the last commit admission by less than 100 ms is admitted when 100 ms have passed since that admission, on the Worker's timer (or when the commit then running lands, if later) — `restart()` waits for it within its bounds; `stopResident()`/`dispose()` before it lands loses it without a report (README).
+- The no-COI toolchain reads `vm-engine.js` (11 KB gzipped) at a program's first `node:vm` context: serve it with `zlib.wasm` (README, "Files read on first use").
+- `npm ci` in project commands and from programs, as `npm install`; it leaves `package-lock.json` as it is.
+- `toolchain.npmImageMode: 'fallback'`: the original npm answers only the commands the default client does not have, and its image is fetched by the first of them. Programs of a sandbox find `npm` on `PATH`.
+- Programs of a sandbox can run `npm install` and `npm uninstall`.
+- `npm install` in a sandbox runs install scripts of packages and of the project, as npm does; `toolchain.install` still refuses a package that has some.
+- `createSandbox` works after a hard reload (Shift+Reload): it asks the active service worker to take the page, and lets a deployed one replace it, before the toolchain Worker starts. Before, the opening took 3 s longer, child processes threw `child_process.spawn.service-worker` and a preview answered `No client to serve preview port …`. Serve the new `sw.js` with it. The same for a page opened after the service worker was unregistered while another tab lived.
+- `capabilityReport` says `toolchain.dev-hmr: degraded` on a page the rifty service worker does not control (it said `working`), and is read live: a service worker that takes the page later changes it.
+- `fs.glob` and `path.matchesGlob` work in programs. They read `node-glob.js` on first use: with a bundler other than Vite and webpack copy it with `zlib.wasm` and `node-crypto.wasm` (README, Files read on first use).
+- `restart()` on OPFS storage now waits for the old Worker's files to reach disk before replacing it, writes no flush covered included (`runtime.writeFile`, a running resident bin's): such a write is no longer lost by a `restart()` that came before its commit. Bounds from the call: 1 s for the Worker to answer (a CPU-wedged Worker is replaced then), 30 s in total for its files. Memory storage and `stopResident()` do not wait.
+- **Behavior change:** `restart().unflushedWrites` is now also `true` when a bound runs out, storage reports a failed write, a project command, a `startBin` launch or a `project.fs` call still owns the Worker, or the Worker crashed; these restarts reported `false` before. Code still running during the flush (an awaiting `eval`, `runBin`, `toolchain.install`, a resident bin) is terminated once it answers: what it had written when the flush was asked is kept, a later write may be lost without being counted.
+- A program in the SDK sandbox sees Node 24.16.0 instead of 24.0.0 (`process.version`, `process.versions`, `process.release`, `node -v`; ADR-0345 correction 2026-12-23).
+- Forward out-of-band `transportError` provenance (`getPreviewTransportError`) from `bridgeCrossRealmPreview` onto `SerializedResponse` in the no-COI SDK preview adapter (`mountToolchainPreview`) so rifty-synthesized bridge/no-listener 502/503 responses receive the controlling SW's per-SW-instance nonce while leaving real upstream guest headers untouched.
+- The no-COI SDK starts with 35 KB (gzipped) less: `zlib.wasm` is read by a program's first compression. Serve it with `node-crypto.wasm`; README names the one step for the Vite 5 and 7 dev servers.
+- **Breaking:** `globalThis.__RIFTY_ASSETS_URL`, the URL of the directory that has both files, replaces `__RIFTY_NODE_CRYPTO_WASM_URL`, which is no longer read.
 - `sandbox.toolchain.startBin` rejects as soon as the bin ends without listening, with `SandboxResidentExitError` (`exitCode`, `stdout`, `stderr`, the stderr also in the message). Fixes a start that never settled when the bin exited at startup, e.g. a Vite config that does not load.
 - Programs on the no-COI SDK sign and verify (`node:crypto` keys and signatures): serve `node-crypto.wasm` beside the worker chunk, or name its URL in `globalThis.__RIFTY_NODE_CRYPTO_WASM_URL`.
 - `createSandbox` (generic mode) takes `maxCpus`: guests see `min(host logical cores, maxCpus)` CPUs, default 4; invalid values reject before any effect; toolchain mode refuses it. ADR-0629.

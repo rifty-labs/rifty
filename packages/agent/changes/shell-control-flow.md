@@ -1,1 +1,0 @@
-- The default prompt says that loops, `[ … ]`, `export`, `read` and `set -e` run, and which shell syntax is still refused.

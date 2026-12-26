@@ -90,6 +90,8 @@ export type FsResult =
         | RuntimeFsStat
         | readonly RuntimeFsDirent[]
         | RuntimeEffects;
+      /** After a change, where the host keeps a recovery image: what it named, each directory on the way. */
+      readonly times?: ToolchainRecoveryTimes;
     }
   | { readonly id: number; readonly ok: false; readonly error: SerializedRuntimeError };
 
@@ -142,6 +144,8 @@ export interface ToolchainRecoveryLink {
   readonly target: string;
 }
 
+export type ToolchainRecoveryTimes = Readonly<Record<string, readonly [number, number]>>;
+
 export interface ToolchainActivationState {
   readonly cwd: string;
   readonly bindings: readonly ToolchainRuntimeBinding[];
@@ -152,6 +156,8 @@ export interface ToolchainActivationState {
   /** Additive: links (never followed) and each mode other than 0o644 / 0o755. */
   readonly links?: readonly ToolchainRecoveryLink[];
   readonly modes?: Readonly<Record<string, number>>;
+  /** Additive: `[atime, mtime]` in ms of each entry (a link's own); one absent here gets the restore's. */
+  readonly times?: ToolchainRecoveryTimes;
 }
 
 export interface ToolchainProjectOptions {
@@ -232,9 +238,9 @@ export type ToolchainResult =
 
 export const SANDBOX_TOOLCHAIN_PROTOCOL = 'rifty.sandbox-toolchain/v9' as const;
 
-/** `node:vm` sandbox engine (ADR-0142): the real-realm QuickJS engine (default
- * after the T17 cutover) or the opt-in hardened-rewrite engine. */
-export type VmEngineName = 'quickjs' | 'rewrite';
+/** `node:vm` sandbox engine (ADR-0674): the page's own engine (default, ADR-0654) or the
+ * real-realm QuickJS engine (ADR-0142). */
+export type VmEngineName = 'quickjs' | 'host';
 
 export type HostMessage =
   | { readonly type: 'eval'; readonly request: EvalRequest }
@@ -283,7 +289,8 @@ export type WorkerMessage =
 export type ToolchainHostMessage =
   | HostMessage
   | { readonly type: 'toolchain'; readonly request: ToolchainRequest }
-  | { readonly type: 'toolchain-command-stop'; readonly id: number }
+  /** `force`: the program outlived the first; the Worker saves the files and settles the command. */
+  | { readonly type: 'toolchain-command-stop'; readonly id: number; readonly force?: true }
   /** After opening: install what runs a program; fail it if not landed within `withinMs` (ADR-0620). */
   | { readonly type: 'toolchain-program'; readonly withinMs: number };
 
@@ -301,6 +308,8 @@ export type ToolchainWorkerMessage =
       readonly error?: SerializedRuntimeError;
     }
   | { readonly type: 'toolchain-command-started'; readonly id: number }
+  /** Answers a stop at once: this Worker's thread is not stuck. */
+  | { readonly type: 'toolchain-command-stopping'; readonly id: number }
   | {
       readonly type: 'toolchain-command-output';
       readonly id: number;

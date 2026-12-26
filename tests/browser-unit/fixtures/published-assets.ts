@@ -7,16 +7,17 @@ const BASE = '/published-assets/';
 
 /**
  * The bytes `dist/assets` publishes (both graphs, as `pnpm build:libs`), served as they are: no Vite
- * transform between them and the Worker. `before` sees each request first and may answer it (true).
+ * transform between them and the Worker. `before` sees each request first and may answer it (true);
+ * `coi: false` serves a host that sends no isolation headers.
  */
 export async function servePublishedAssets(
   page: Page,
   before: (route: Route, name: string) => Promise<boolean> = async () => false,
+  coi = true,
 ) {
-  const [{ workerResult, entryOutputs, wasmSources }, { workerResult: noCoi }] =
-    await buildPublishedWorkerGraphs();
+  const [{ workerResult, entryOutputs, wasmSources }, noCoi] = await buildPublishedWorkerGraphs();
   const files = new Map<string, Uint8Array>();
-  for (const file of [...workerResult.outputFiles, ...noCoi.outputFiles])
+  for (const file of [...workerResult.outputFiles, ...noCoi.workerResult.outputFiles])
     files.set(basename(file.path), file.contents);
   for (const [name, source] of Object.entries(wasmSources)) files.set(name, readFileSync(source));
   await page.context().route(`**${BASE}*`, async (route) => {
@@ -27,10 +28,12 @@ export async function servePublishedAssets(
     return route.fulfill({
       body: Buffer.from(body),
       contentType: name.endsWith('.wasm') ? 'application/wasm' : 'text/javascript',
-      headers: {
-        'Cross-Origin-Embedder-Policy': 'require-corp',
-        'Cross-Origin-Resource-Policy': 'same-origin',
-      },
+      headers: coi
+        ? {
+            'Cross-Origin-Embedder-Policy': 'require-corp',
+            'Cross-Origin-Resource-Policy': 'same-origin',
+          }
+        : {},
     });
   });
   return {
@@ -40,6 +43,7 @@ export async function servePublishedAssets(
       node: BASE + entryOutputs['node-worker'],
       devServer: BASE + entryOutputs['dev-server-worker'],
       typescript: BASE + entryOutputs['typescript-worker'],
+      noCoiToolchain: BASE + noCoi.entryOutputs['no-coi-toolchain-worker'],
     },
     wasm: { sqlite: `${BASE}sql-wasm.wasm` },
   };

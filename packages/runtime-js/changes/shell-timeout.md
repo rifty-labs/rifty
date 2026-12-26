@@ -1,0 +1,1 @@
+- A `child_process` command that runs programs (`timeout 5 node server.js`) can signal their whole tree.

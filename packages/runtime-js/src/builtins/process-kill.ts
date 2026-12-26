@@ -10,7 +10,8 @@ import {
 } from '@riftydev/io';
 import { asyncContext, runInFrame } from '@riftydev/io/internal';
 import type { IpcFrame, SignalOutcome } from '@riftydev/kernel';
-import { isIgnoredByDefault, signalBit } from '@riftydev/kernel/internal';
+import { assertGuestAlive, isIgnoredByDefault, signalBit } from '@riftydev/kernel/internal';
+import { readByLoop } from '../internal/event-loop-keepalive.ts';
 import { invalidArgType } from '../internal/node-received.ts';
 import { inspect } from '../repl/inspect.ts';
 import { setTimeout } from './timers.ts';
@@ -61,6 +62,7 @@ export function createKill(host: KillHost): (pid: number, signal?: string | numb
     if (outcome !== 'ok') throw errno(outcome, 'kill');
   };
   return function kill(pid, sig): true {
+    assertGuestAlive();
     const target = pid | 0;
     // biome-ignore lint/suspicious/noDoubleEquals: Node's own check: '12' is a pid.
     if (pid != target) throw invalidArgType('"pid" argument', 'of type number', pid);
@@ -108,7 +110,10 @@ export function emitSignal(
     runInFrame(frames?.get(name) ?? null, process.emit, process, [name, name, SIGNALS[name]]);
 }
 
-/** Node's stopped loop brings an exiting process nothing; a descendant's signal or kill still passes. */
+/**
+ * Node's stopped loop brings an exiting process nothing; a descendant's signal or kill still passes.
+ * One dead of a signal is not `exiting` here: it passes the terminal's size on to its children.
+ */
 export function admittedFrame(frame: IpcFrame, exiting: boolean): IpcFrame | null {
   const forDescendant =
     frame.kind === 'control:kill-tree' ||
@@ -131,7 +136,7 @@ export interface ProcessSignalsHost {
   caught(mask: number): void;
   table(): {
     signal(pid: number, signal: SignalName | null): SignalOutcome;
-    signalHosted(pid: number, signal: SignalName): void;
+    signalHosted(pid: number, signal: SignalName, dying?: true): void;
   };
   /** Nothing more runs after a signal that ends this process, where its thread can be held. */
   park(): void;
@@ -155,11 +160,15 @@ export class ProcessSignals {
     });
   }
 
-  /** `pid`: a descendant whose Worker this realm hosts. */
-  receive(signal: SignalName, pid?: number): void {
-    if (pid !== undefined) this.#host.table().signalHosted(pid, signal);
-    // Caught when sent, as in Node: nothing happens if its last listener has gone since.
-    else emitSignal(this.#host.process, signal, this.#frames);
+  /** `pid`: a descendant whose Worker this realm hosts; `dying`: this process too. */
+  receive(signal: SignalName, pid?: number, dying?: true): void {
+    if (pid !== undefined) this.#host.table().signalHosted(pid, signal, dying);
+    else readByLoop(() => this.#emit(signal));
+  }
+
+  /** Caught when sent, as in Node: nothing happens if its last listener has gone since. */
+  #emit(signal: SignalName): void {
+    emitSignal(this.#host.process, signal, this.#frames);
   }
 
   /** Node's `startListeningIfSignal` / `stopListeningIfSignal`: tells the kernel what is caught. */
@@ -188,7 +197,7 @@ export class ProcessSignals {
       return;
     }
     // As Node's, it waits for the event loop, and the loop does not wait for it.
-    setTimeout(() => this.receive(signal), 0).unref();
+    setTimeout(() => this.#emit(signal), 0).unref();
   }
 
   #defaultAction(signal: SignalName): void {

@@ -44,47 +44,43 @@ async function read(id) {
     return (
       source
         .replaceAll('maybeDecrementObserverCounts(this.#entryTypes);', '')
+        .replaceAll(/maybeIncrementObserverCount\((?:entryTypes\[n\]|type)\);/gu, '')
         .replace('  deprecate,', '')
-        // Only rifty's native-type refusal rolls back. Node keeps the mode on invalid input.
-        .replace(
-          'switch (this.#type)',
-          `
-        const previousMode = this.#type;
-        const previousTypes = this.#entryTypes;
-        const admit = (type) => {
-          if (type === 'resource' || type === 'mark' || type === 'measure') return;
-          this.#type = previousMode;
-          this.#entryTypes = previousTypes;
-          unsupportedObservation();
-        };
-        switch (this.#type)`,
+        // What rifty records. Node's other types are skipped as Node skips one it does not know, and said.
+        .replace(/ {2}'(?:dns|function|gc|http|http2|net)',\n/gu, '')
+        .replaceAll(
+          'ArrayPrototypeIncludes(kSupportedEntryTypes, ',
+          'observes(kSupportedEntryTypes, ',
         )
-        .replace('this.#entryTypes.clear();', 'this.#entryTypes = new SafeSet();')
-        .replace('this.#entryTypes.add(entryTypes[n]);', 'admit(entryTypes[n]);')
-        .replace(
-          'maybeIncrementObserverCount(entryTypes[n]);',
-          'this.#entryTypes.add(entryTypes[n]);',
-        )
-        .replace('this.#entryTypes.add(type);', 'admit(type);')
-        .replace('maybeIncrementObserverCount(type);', 'this.#entryTypes.add(type);')
     );
   if (id === 'internal/perf/performance')
-    return source
-      .replace(
-        /return ReflectConstruct\(function Performance\(\) \{[\s\S]*?\}, \[\], Performance\);/u,
-        'const target = ReflectConstruct(EventTarget, [], Performance); target[kPerformanceBrand] = true; return target;',
-      )
-      .replace('  initEventTarget,', '')
-      .replace('  ERR_ILLEGAL_CONSTRUCTOR,', '  ERR_ILLEGAL_CONSTRUCTOR, ERR_INVALID_THIS,')
-      .replace(
-        "defineEventHandler(Performance.prototype, 'resourcetimingbufferfull');",
-        "defineEventHandler(Performance.prototype, 'resourcetimingbufferfull', 'resourcetimingbufferfull', ERR_INVALID_THIS);",
-      )
-      .replace(/writable: true,\s+value: nodeTiming,/u, 'get() { return nodeTiming.nodeTiming; },')
-      .replace(
-        /return \{\s+nodeTiming: this.nodeTiming,[\s\S]*?\};/u,
-        'return { timeOrigin: this.timeOrigin };',
-      );
+    return (
+      source
+        .replace(
+          /return ReflectConstruct\(function Performance\(\) \{[\s\S]*?\}, \[\], Performance\);/u,
+          'const target = ReflectConstruct(EventTarget, [], Performance); target[kPerformanceBrand] = true; return target;',
+        )
+        .replace('  ObjectDefineProperties,', '  ObjectDefineProperties, ObjectHasOwn,')
+        .replace('  initEventTarget,', '')
+        .replace('  ERR_ILLEGAL_CONSTRUCTOR,', '  ERR_ILLEGAL_CONSTRUCTOR, ERR_INVALID_THIS,')
+        .replace(
+          "defineEventHandler(Performance.prototype, 'resourcetimingbufferfull');",
+          "defineEventHandler(Performance.prototype, 'resourcetimingbufferfull', 'resourcetimingbufferfull', ERR_INVALID_THIS);",
+        )
+        .replace(
+          /writable: true,\s+value: nodeTiming,/u,
+          'get() { return nodeTiming.nodeTiming; },',
+        )
+        // Printing reads no missing reading: the member shows as the accessor it is, a program's own as Node's.
+        .replace(
+          /(inspect\(\{\s+)nodeTiming: this.nodeTiming,/u,
+          '$1get nodeTiming() { return nodeTiming.nodeTiming; }, ...(ObjectHasOwn(this, "nodeTiming") && { nodeTiming: this.nodeTiming }),',
+        )
+        .replace(
+          /return \{\s+nodeTiming: this.nodeTiming,[\s\S]*?\};/u,
+          'return { timeOrigin: this.timeOrigin };',
+        )
+    );
   return source;
 }
 const set = await buildModuleSet({
@@ -105,7 +101,7 @@ const set = await buildModuleSet({
     ].includes(id),
   prelude: {
     'internal/util': `const {customInspectSymbol, kEmptyObject, kEnumerableProperty, lazyDOMException} = require('perf/util');\n`,
-    'internal/perf/observe': "const {unsupportedObservation} = require('perf/util');\n",
+    'internal/perf/observe': "const {observes} = require('perf/util');\n",
   },
   wants: {
     'internal/perf/observe': ['PerformanceObserver', 'PerformanceObserverEntryList'],
@@ -145,7 +141,7 @@ const set = await buildModuleSet({
         'kEmptyObject',
         'kEnumerableProperty',
         'lazyDOMException',
-        'unsupportedObservation',
+        'observes',
       ],
       timers: ['setImmediate'],
       util: ['inspect'],

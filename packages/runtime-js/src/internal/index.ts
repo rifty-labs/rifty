@@ -7,6 +7,8 @@ export {
 export {
   assertProjectCommand,
   installNoCoiChildFsOwner,
+  noCoiCaller,
+  noCoiNpmFallback,
   noCoiNpmImageUrl,
   noCoiSandboxId,
   NO_COI_CHILD_NAME,
@@ -27,7 +29,6 @@ export { setDefaultProcessOutputSink } from '../builtins/process-stdio-writer.ts
 // by a guest-thrown lookalike (isolate host, ADR-0557 §5).
 export {
   beginNodeProcessNaturalExit,
-  exitNodeProcessNaturally,
   fatalReportText,
   installNodeFatalReport,
   fatalStatusAfterReport,
@@ -40,6 +41,7 @@ export {
   handleRealmUnhandledRejection,
 } from './event-loop-keepalive.ts';
 export { captureInvocationEnvironment } from './loader-environment.ts';
+export { captureSubmittedIo } from '../builtins/fs-io-submitted.ts';
 export { captureTimerBoundary, clearTimersSince } from '../builtins/timers.ts';
 export { ref, unref } from './event-loop-keepalive.ts';
 export { installedProxyIdentity, proxyIdentity } from './proxy-identity.ts';
@@ -84,6 +86,7 @@ export type {
   ToolchainRequest,
   ToolchainRecoveryFile,
   ToolchainRecoveryLink,
+  ToolchainRecoveryTimes,
   ToolchainResult,
   ToolchainResultValue,
   ToolchainRunBinRequest,
@@ -119,7 +122,11 @@ export {
   startTtyMode,
 } from '../builtins/process-stdin-reader.ts';
 // For realms that list their builtins (`../builtins/groups`): the public entries register them all.
-export { runNodeEntry, type RunNodeEntryOptions } from '../builtins/node-entry.ts';
+export {
+  parseBinLauncherTarget,
+  runNodeEntry,
+  type RunNodeEntryOptions,
+} from '../builtins/node-entry.ts';
 // A no-COI realm's program install (ADR-0622): `fetch` is the entry's part.
 export {
   type NodeFetch,
@@ -148,6 +155,7 @@ export {
   installChildCommandExecutor,
   lookupChildCommand,
 } from '../builtins/child_process-commands.ts';
+export { groupHooks } from './group-hooks.ts';
 export { installEngineMemoryUsage } from '../builtins/memory-usage.ts';
 export { NODE_PROCESS_IDENTITY } from '../builtins/process-identity.ts';
 export { installRuntimeJsFsHandlers } from '../ipc/fs-handlers.ts';
@@ -157,11 +165,10 @@ export {
   encodeFsWriteRangeRequest,
 } from '../ipc/fs-rpc-protocol.ts';
 export {
-  type ReadFileHeadSource,
   SyncRpcFsSync,
   installRemoteSyncFs,
-  readFileHeadReplyOf,
 } from '../ipc/sync-rpc-fs.ts';
+export { type ReadFileHeadSource, readFileHeadReplyOf } from '../ipc/fs-rpc-protocol.ts';
 export {
   awaitDrain,
   drainProgramEntry,

@@ -11,6 +11,9 @@ Date: 2026-07
 > generic install-time application, version gates, companion pins, and
 > substitution-provenance rules remain.
 
+> Correction 2026-12-24 (ADR-0665): `bakedOverrides` is gone: every replaced package keeps its real
+> place and lock entry, and its recipe or internals shim is written there. Alias placement (`into`) goes with it.
+
 > TL;DR: shadow-registry internals shims move from playground boot-overlay to the npm-client install path — `install()` writes them into the ACTUAL installed package dir (nested/hoisted-aware), version-range-gated with a loud `NotImplementedError` outside the proven range; `rollup` gets a same-version companion pin (`@rollup/wasm-node`) injected into the dep walk so ONE mode-independent `dist/native.js` (real WASM parser) replaces the dev-stub/build split; every shadow substitution prints an `npm:`-prefixed provenance line naming the shadow registry, on fresh install AND lockfile replay.
 
 ## Context
@@ -36,3 +39,4 @@ Two shadow-registry mechanisms existed. (1) `bakedOverrides` package redirects (
 
 - 2026-12-23 — Version gate, shims applied in place (no `into`): a version outside `range` that names no native build (`@rollup/rollup-*` in `optionalDependencies`) installs as published, without shim or companion: rollup before 4 has nothing to replace.
 - 2026-09-08 — ADR-0399 supersedes pre-shim-lock missing-companion rejection: declared policy companions may acquire at their required version; ordinary missing children, nested placement and shim/bin/provenance rules remain.
+- 2026-12-26 (#1605) — `install()` no longer applies shims after `link()`: a shim's files are written with the package, in place of its own, so a program beside the install never loads the published ones.

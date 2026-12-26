@@ -5,9 +5,8 @@ import { spawn } from '../../src/builtins/child_process.ts';
 import { installNodeFetch } from '../../src/builtins/fetch/install.ts';
 import { writeFileSync } from '../../src/builtins/fs.ts';
 import { activeRefs } from '../../src/internal/event-loop-keepalive.ts';
+import { outsideHost } from './outside-host.mjs';
 
-// Initialize Node’s lazy host dispatcher before the guest captures it.
-await (await fetch('data:,')).text();
 installNodeFetch();
 globalThis.processes = [];
 // No guest continuation to keep the process alive while the host waits for headers.
@@ -40,7 +39,7 @@ writeFileSync(
   '/stall.cjs',
   `
   processes.push(new WeakRef(process));
-  fetch('http://127.0.0.1:${server.address().port}/');
+  fetch('http://${outsideHost}:${server.address().port}/');
 `,
 );
 const pending = spawn('node', ['/stall.cjs']);

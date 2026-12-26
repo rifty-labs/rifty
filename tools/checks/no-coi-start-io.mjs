@@ -30,11 +30,14 @@ export const NO_COI_START_IO = Object.freeze([
   'packages/io/src/errors.ts',
   'packages/io/src/buffer-limits.ts',
   'packages/io/src/process-exit.ts',
+  'packages/io/src/signals.ts',
   'packages/io/src/host-broadcast-channel.ts',
   'packages/io/src/guest-max-cpus.ts',
   'packages/io/src/page-memory.ts',
   'packages/io/src/tab-memory.ts',
+  'packages/io/src/port-table.ts',
   'packages/io/src/host-fetch.ts',
+  'packages/io/src/util/cpu-time.ts',
 ]);
 const SPECIFIER = /\b(import|export)\s+(type\s+)?([^;]*?)\s*from\s*['"]@riftydev\/io['"]/gu;
 

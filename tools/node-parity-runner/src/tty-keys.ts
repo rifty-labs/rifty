@@ -83,11 +83,11 @@ export function attachRiftyTtyKeys(
   const decoder = new TextDecoder();
   const tty = new TerminalLineDiscipline({
     echo: (text) => channels.stdout.port1.postMessage(encoder.encode(text)),
-    interrupt: () => {
-      if (endsByInterrupt && queued.length === 0 && sent === keys.length) {
+    signal: (signal) => {
+      if (signal === 'SIGINT' && endsByInterrupt && queued.length === 0 && sent === keys.length) {
         killed = true;
         queueMicrotask(() => tty.end(() => {}));
-      } else failures.push(new Error('tty-keys parity cannot deliver SIGINT in-process'));
+      } else failures.push(new Error('tty-keys parity cannot deliver a signal in-process'));
     },
     refuse: (message) => failures.push(new Error(message)),
   });

@@ -1,6 +1,6 @@
-import { type ProcessExit, Shell } from '@riftydev/shell';
+import { type ForegroundSignals, type ProcessExit, Shell } from '@riftydev/shell';
 import { describe, expect, it } from 'vitest';
-import { runNestedShellCommand } from './run-nested-shell-command.ts';
+import { runCapturedShellCommand, runNestedShellCommand } from './run-nested-shell-command.ts';
 
 function context(signal?: AbortSignal) {
   const stdout: string[] = [];
@@ -74,4 +74,24 @@ describe('runNestedShellCommand', () => {
       [false, false],
     ]);
   });
+});
+
+it.each([
+  ['SIGWINCH', { code: 0, signal: null, stdout: 'done\n', stderr: '' }],
+  // Node alone ignores it.
+  ['SIGPIPE', { code: null, signal: 'SIGPIPE', stdout: '', stderr: '' }],
+  ['SIGTERM', { code: null, signal: 'SIGTERM', stdout: '', stderr: '' }],
+] as const)("a package's script goes on after %s as its signal lets it", async (sent, exit) => {
+  let deliver: Parameters<ForegroundSignals['join']>[0] = () => {};
+  const foreground: ForegroundSignals = {
+    ending: 'SIGTERM',
+    join: (to) => {
+      deliver = to;
+      return () => {};
+    },
+  };
+  const at = { cwd: '/', env: {}, foreground };
+  const run = runCapturedShellCommand(new Shell(), 'sleep 0.05; echo done', at);
+  deliver(sent);
+  expect(await run).toEqual(exit);
 });

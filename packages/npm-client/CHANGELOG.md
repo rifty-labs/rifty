@@ -2,6 +2,54 @@
 
 ## [Unreleased]
 
+- `install()` gives the thread up about every 10 ms while it writes the tree; `InstallOptions.isAlone` answering that no program runs beside: every 100 ms.
+- What only a replaced package needs is no longer downloaded or written to `node_modules`: `sass-embedded` brought its own dependencies and `@parcel/watcher` (16 archives, 3.2 MB), `lightningcss` brought `detect-libc`. `package-lock.json` names them, as npm's does; a package something else needs too is installed.
+- When several replacements cannot be found, the error names the first one, as npm does, not the one whose answer came first.
+- The `sass` command beside `sass-embedded` is the replacement's again, also where Vite lists `sass` as an optional peer; it ran plain `sass`.
+- A load-time twin's size limit is its catalogue entry's (`maxBytes`, default 32 MiB).
+- `InstallOptions.frozenLockfile`: `npm ci`. Installs exactly what `package-lock.json` says and replaces `node_modules`; a missing lock, or one out of sync with `package.json`, rejects with `EUSAGE` and npm's text before anything changes. The lock is not written.
+- `node_modules/.package-lock.json` also names what stands in for which installed package (field `rifty`); a reopened project reads it there.
+- A lock entry with `integrity` and no `resolved` (`omit-lockfile-registry-resolved`) keeps what it says; the registry's dependencies and integrity replaced it. Under `npm ci` one without either keeps what it says too.
+- A package the last install recorded and the new tree lacks leaves `node_modules` also when the lock does not name it.
+- `install()` places packages and writes `package-lock.json` with npm 11.21.3's own code (`@npmcli/arborist`, a chunk of its own, loaded by the first install; ADR-0665): the same tree and the same lock text as `npm install`. Peer dependencies are installed, or the install stops with npm's `ERESOLVE`; an incomplete lock is repaired; `bundleDependencies` of the project and of packages are honoured; a dependency may name any dist-tag (`"react": "canary"`).
+- A package rifty replaces (`esbuild`, `lightningcss`, `sass-embedded`, `rollup`'s native part, `bcrypt`) keeps its real lock entry, and its replacement is one more package in the tree, which moves none of the project's own: a locked `bcryptjs` 2.4.3 stays beside `bcrypt`. `bcrypt` is the real package over `bcryptjs`; npm accepts these locks.
+- Metadata of several levels of dependencies is requested at once; large projects install faster.
+- **Breaking:** a `package-lock.json` an earlier rifty wrote is refused with `NotImplementedError('npm-client.lockfile.earlier-rifty')`: delete it and install again.
+- **Breaking:** a tree npm closes with a link is refused (`npm-client.linked-package`).
+- **Breaking:** removed `buildLockfile`, `resolveOverride` and `ResolvedOverrideTarget`. New: `jsonLayout`, `serializeWithLayout`, `JsonLayout`.
+- New `InstallOptions.npmOptions`: npm's `legacyPeerDeps`, `strictPeerDeps` and `force`.
+- `esbuild-wasm` installed beside `esbuild`, and `@rollup/wasm-node` beside `rollup`, take the shared command, as in npm.
+- A version whose `engines` refuse Node 24.16.0 is taken only when no other is in range, as npm does.
+- An entry in `overrides` for `esbuild-wasm`, `sass`, `@rollup/wasm-node`, `bcryptjs` or `lightningcss-wasm` is about the project's own packages; what rifty installs beside `esbuild` and the others keeps its version. Keys with a range (`"semver@>=5"`) are read as npm reads them.
+- An install cut off part-way is completed by the next one in the same place: a directory without `package.json` is no package. A damaged `node_modules/.package-lock.json` no longer stops an install.
+- `InstallOptions.scripts` (`InstallScriptHost`): `install()` runs packages’ `preinstall`, `install` and `postinstall` through the host in npm’s order, undoes the install when a required one fails and drops an optional package whose script fails. Without a host a package that has scripts is refused by name, now also when a lock pins it.
+- A finished tree is recorded in `node_modules/.package-lock.json`, as npm does. The next install leaves a package that did not change as it is, with what a script or a patch changed in it. `InstallOptions.keptTree`: a record another session wrote may be believed.
+- Fix: installing another version of a package removes the old version's files first, as npm does. Packages the new tree does not have, nested copies among them, are removed too. Before, files of both versions stayed, and a leftover nested copy could be loaded instead of the right one. This also works after `package-lock.json` was deleted or replaced, and after an interrupted install. Top-level entries of your own in `node_modules` stay.
+- Fix: installing over a linked package (`npm link`) replaces the link. Files in the linked directory are not touched.
+- Fix: npm accepts the first `package-lock.json` rifty writes for a project whose packages have optional peer dependencies: the lock now records `peerDependenciesMeta`. Optional peers no longer print "but not installed".
+- `InstallOptions.uninstall`: an install after these names left `package.json`. They leave `node_modules` and the lock unless another package needs them, the project's scripts do not run, and Eddy does not pick new versions for what stays.
+- An install over a lock no longer adds a copy of an optional peer whose range the lock's version does not meet (`typescript` of `tsconfck`), as npm.
+- A lock entry naming a package in both `dependencies` and `optionalDependencies` has it as optional, as npm reads it.
+- A required package that an optional one left without a dependency fails the install, as npm's; it was reported as installed.
+- `install({ ignoreScripts: true })` installs packages with install scripts without running them; the refusal without it names the package and `--ignore-scripts`. The lock records npm's `hasInstallScript`.
+- `bcrypt` installs: `bcryptjs@3.0.3` at `node_modules/bcrypt`; `InstallResult.substitutedVersions` carries the version to save.
+- With Eddy configured a failed install says why: the registry's error is in the message.
+- `npm install rollup` with no version installs again: it gives rollup 5, which was refused as `shadow-registry.rollup@5.2.1`.
+- Fix: rollup installed under an `npm:` alias (`"r": "npm:rollup@5"`, an override to `npm:rollup@…`) gets the WebAssembly build of its own version; it was installed with the native binding a browser cannot load. Another package installed under the name `rollup` (`npm:@rollup/wasm-node`) is no longer patched.
+- Fix: with a resolver configured, a repeated install no longer refuses another package's `npm:` alias of `lightningcss-wasm` that the first install took.
+- Fix: an update that moves `@rollup/wasm-node` to the top of the tree (Vite 5 with rollup 5, then back to `^4`) removes the older copy nested in rollup; the build found it first and failed.
+- `InstallOptions.beforeLink`: called once when every package is resolved, fetched and checked, right before the first tree write. A host that replaces `node_modules` clears it there, so an install that cannot complete keeps the old tree (ADR-0635).
+- `InstallOptions.replacesTree`: `beforeLink` clears `node_modules`, so a command several packages claim goes where a clean install puts it.
+- A substitute's companion that cannot be downloaded fails the install before its first tree write, and says so instead of blaming package-lock.json.
+- A range no longer takes a deprecated version when another one satisfies it, as in npm: `memfs@^3.4.3` (webpack-dev-middleware) installs 3.5.3, not the withdrawn 3.6.0. `*` leaves prereleases out when the package has no `latest`, and `latest` then fails.
+- `install()` with `resolverUrl` takes an Eddy bundle only for the request it was made for, overrides included. Bundles of an older Eddy do not name theirs and are declined.
+- An exact version with an `x` in its prerelease tag (`1.0.0-next.1`, or `@babel/preset-modules@0.1.6-no-external-plugins` under `@babel/preset-env` 7) matches itself; it used to stop with "No matching version".
+- Version ranges are read by `semver` 7.8.4, the library npm uses: hyphen ranges (`1 - 2`), `~>`, partial bounds (`<=8`), empty `||` branches and loose spacing match as in npm (ADR-0633). `d3` installs.
+- A range takes the `latest` version when it admits it, as npm does, not a higher one published beside it.
+- Two packages with one command (`jest` and `jest-cli`) no longer stop the install, and the launcher goes where npm 11 puts it. Updating or removing a package with a command no longer refuses with `npm-client.bin-collision-reify`; the launchers of a removed package are deleted. Replacing `sass-embedded` by `sass`, or `esbuild` by `esbuild-wasm`, links the new package's command.
+- Installing over a `node_modules` that real npm wrote replaces its `.bin` links; it used to write through them into the packages' own files.
+- Fix: rollup 2 and 3 install as published, and with them Vite 2, 3 and 4 (COI). They are plain JavaScript, but the installer refused every rollup outside `^4.0.0`. `vite build` works in Vite 2.6, 2.7, 3.1, 3.2 and 4; 2.0–2.5 and 2.8–3.0 install but do not build (reasons in `docs/public/compat/incompatible-packages.md`).
+- Fix: a package that a registry manifest lists in both `dependencies` and `optionalDependencies` is optional, as in npm. Such packages stopped the install at their install script: `fsevents` in most Vite 5.0–5.2 and in most rollup 2 and 3 versions.
 - Imports io's `internal/primitives` where nothing in the chunk takes a stream value, so bundlers keep io in one file per stage (ADR-0620). Unchanged behavior.
 - Take `@riftydev/vfs` values from `/internal`, which links no OPFS code: a no-COI owner without OPFS storage requests none.
 - New subpath `@riftydev/npm-client/installed`: tarball cache layout and integrity, the lockfile's shadow plan and its tier projection, the dependency-snapshot envelope — what reading an installed tree needs, without the installer. Root exports unchanged; `./internal` keeps its exports and re-exports `./installed`'s tarball cache names too.

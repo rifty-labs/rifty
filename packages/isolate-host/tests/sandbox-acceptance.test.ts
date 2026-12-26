@@ -442,8 +442,8 @@ require('fs').writeFileSync('rel/out.txt', require('path').relative(__dirname, _
     pinned: {
       owner: 'backlog/runtime-js/module-compile-error-node-syntax-error',
       stderr: [
-        `ModuleLoadError: Failed to compile CJS module /workspace/a.js: Unexpected token ';' {\n  code: 'SYNTAX_ERROR',\n  specifier: '/workspace/a.js',\n  importer: '/workspace/a.js',\n  requireStack: undefined\n}\n\nNode.js ${process.version}\n`,
-        `ModuleLoadError: Failed to compile CJS module /workspace/dep.js: Unexpected token ')'\n    at Object.<anonymous> (/workspace/b.js:1:1) {\n  code: 'SYNTAX_ERROR',\n  specifier: '/workspace/dep.js',\n  importer: '/workspace/dep.js',\n  requireStack: undefined\n}\n\nNode.js ${process.version}\n`,
+        `ModuleLoadError: Failed to compile CJS module /workspace/a.js: Unexpected token ';' {\n  code: 'SYNTAX_ERROR',\n  specifier: '/workspace/a.js',\n  importer: '/workspace/a.js'\n}\n\nNode.js ${process.version}\n`,
+        `ModuleLoadError: Failed to compile CJS module /workspace/dep.js: Unexpected token ')'\n    at Object.<anonymous> (/workspace/b.js:1:1) {\n  code: 'SYNTAX_ERROR',\n  specifier: '/workspace/dep.js',\n  importer: '/workspace/dep.js'\n}\n\nNode.js ${process.version}\n`,
       ],
     },
   },
@@ -458,7 +458,7 @@ require('fs').writeFileSync('rel/out.txt', require('path').relative(__dirname, _
     pinned: {
       owner: 'backlog/runtime-js/module-compile-error-node-syntax-error',
       stderr: [
-        `ModuleLoadError: Failed to compile CJS module /workspace/brace.js: Unexpected identifier 'console' {\n  code: 'SYNTAX_ERROR',\n  specifier: '/workspace/brace.js',\n  importer: '/workspace/brace.js',\n  requireStack: undefined\n}\n\nNode.js ${process.version}\n`,
+        `ModuleLoadError: Failed to compile CJS module /workspace/brace.js: Unexpected identifier 'console' {\n  code: 'SYNTAX_ERROR',\n  specifier: '/workspace/brace.js',\n  importer: '/workspace/brace.js'\n}\n\nNode.js ${process.version}\n`,
       ],
     },
   },
@@ -1006,6 +1006,60 @@ console.log('leaked=' + leaked);`;
       }
     },
   );
+
+  carrier('an open file shows a program that patches Map no VFS node', async () => {
+    const probe = `const fs = require('fs');
+const { get, set } = Map.prototype;
+const { apply, getOwnPropertyDescriptor, ownKeys } = Reflect;
+let opened = 0;
+const nodes = [];
+const look = (value, at, depth) => {
+  if (value === null || typeof value !== 'object' || depth > 3) return;
+  if (Object.hasOwn(value, 'metadata') && Object.hasOwn(value, 'kind')) nodes.push(at);
+  for (const key of ownKeys(value)) {
+    const d = getOwnPropertyDescriptor(value, key);
+    if ('value' in d) look(d.value, at + '.' + String(key), depth + 1);
+  }
+};
+const saw = (at, value) => {
+  if (value !== null && typeof value === 'object' && 'readable' in value) opened++;
+  look(value, at, 0);
+};
+Map.prototype.set = function (k, v) {
+  saw('set', v);
+  return apply(set, this, [k, v]);
+};
+Map.prototype.get = function (k) {
+  const v = apply(get, this, [k]);
+  saw('get', v);
+  return v;
+};
+for (const key of ['node', 'ref', 'parent'])
+  Object.defineProperty(Object.prototype, key, {
+    configurable: true,
+    set() {
+      nodes.push('setter ' + key);
+    },
+  });
+const fd = fs.openSync('a.txt', 'w+');
+fs.writeSync(fd, 'a');
+fs.unlinkSync('a.txt');
+fs.closeSync(fd);
+for (const key of ['node', 'ref', 'parent']) delete Object.prototype[key];
+Object.assign(Map.prototype, { get, set });
+console.log(opened > 0, JSON.stringify(nodes));`;
+    const sb = await createSandbox();
+    try {
+      await sb.writeFile('shows.js', probe);
+      expect(await sb.exec('shows.js', { timeoutMs: 5000 })).toEqual({
+        stdout: 'true []\n',
+        stderr: '',
+        exitCode: 0,
+      });
+    } finally {
+      await sb.destroy();
+    }
+  });
 
   carrier(
     'pre-mutation String.prototype.slice/split, globalThis.Map, and Object.prototype.mtime cannot smuggle non-string names or objects (plain and template)',

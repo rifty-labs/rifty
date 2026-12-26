@@ -1,1 +1,0 @@
-- The page shares its tab's measured memory with its Workers: `pageMemoryForWorker()`, `readTabMemory()` (ADR-0639); they replace the page heap limit's own functions.
