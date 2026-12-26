@@ -15,7 +15,7 @@ import type {
   VariableDeclaration,
 } from 'acorn';
 import { EXPORT_READ } from '../builtins/vm/callsite-projection.ts';
-import type { EsmEdit } from './esm-edits.ts';
+import { type EsmEdit, stringLiteral } from './esm-edits.ts';
 import { skipTrivia } from './source-trivia.ts';
 
 export interface TransformHelperNames {
@@ -89,10 +89,6 @@ export interface EsmDeclarationPlan {
 }
 
 type AllocateGeneratedName = (base: string) => string;
-
-/** A line of its own ends no string of the source's, but does end a line of the body. */
-const stringLiteral = (value: string): string =>
-  JSON.stringify(value).replaceAll('\u2028', '\\u2028').replaceAll('\u2029', '\\u2029');
 
 /** Defines the export `name` as a read of `value`, both expressions: no frame of a stack ({@link EXPORT_READ}). */
 const defineExport = (helpers: TransformHelperNames, name: string, value: string): string =>

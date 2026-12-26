@@ -245,7 +245,9 @@ export function traceText(
         ? (apply(MapPrototypeGet, modules, [url]) as string | undefined)
         : undefined;
     let line: string;
-    if (file === undefined) line = StringCtor(projectCallSite(site, shifted, modules));
+    // As `join` writes a trace a program made up.
+    if (site === undefined || site === null) line = '';
+    else if (file === undefined) line = StringCtor(projectCallSite(site, shifted, modules));
     else if (isExportRead(site as CallSiteLike, file)) continue;
     else {
       const columnOf = apply(MapPrototypeGet, shifted, [url]) as SourceColumn | undefined;

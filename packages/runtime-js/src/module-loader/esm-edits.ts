@@ -126,6 +126,15 @@ export function applyEdits(
   };
 }
 
+const { apply } = Reflect;
+const { stringify } = JSON;
+const { replaceAll } = String.prototype;
+/** A line end JSON leaves in a string would end a line of the body. */
+export function stringLiteral(value: string): string {
+  const text = apply(replaceAll, stringify(value), ['\u2028', '\\u2028']) as string;
+  return apply(replaceAll, text, ['\u2029', '\\u2029']) as string;
+}
+
 const LINE_END = /\r\n?|[\n\u2028\u2029]/g;
 const exec = primordials.RegExpPrototypeExec as (
   at: RegExp,
@@ -156,9 +165,15 @@ class Output {
   source(to: number): void {
     if (to <= this.cursor) return;
     if (this.columnShift(this.cursor, 0) !== this.shift) this.shiftTo(this.cursor, 0);
+    this.separate(this.text[this.cursor]);
     const base = this.body.length - this.cursor;
     this.body += this.text.slice(this.cursor, to);
     this.advance(to, (end) => base + end.index + end[0].length);
+  }
+
+  /** A CR and an LF the source had apart stay two line ends. */
+  private separate(next: string | undefined): void {
+    if (next === '\n' && this.body[this.body.length - 1] === '\r') this.body += ' ';
   }
 
   /** Text of the transform's own. */
@@ -188,6 +203,7 @@ class Output {
       this.generated(text.slice(call));
     }
     this.advance(to, (end) => {
+      this.separate(end[0]);
       this.body += end[0];
       return this.body.length;
     });

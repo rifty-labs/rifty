@@ -23,6 +23,12 @@ const modules: Record<string, string> = {
   'default async, comment': "export default async /* c */ function () {} throw new Error('here')",
   'default generator, comment': "export default function /* c */ * () {} throw new Error('here')",
   'default, line comment': "export default function // (\n  () {} throw new Error('here')",
+  'separator in what for await reads':
+    "for await (const c of 'a\\u2028b') {} throw new Error('here')",
+  'separator in eval text': "eval(\"void import('node:fs');\\u2029\"); throw new Error('here')",
+  'CR and LF apart in an import': "import /*\r \n */ 'node:fs'; throw new Error('here')",
+  'CR and LF apart at an export':
+    "const one = 1;\rexport\nconst two = new Error('here'); throw two",
   'hashbang, CR': "#!/usr/bin/env node\rthrow new Error('here')",
   'hashbang, separator': "#!/usr/bin/env node\u2028throw new Error('here')",
   'class first': 'export class A extends 1 {}',

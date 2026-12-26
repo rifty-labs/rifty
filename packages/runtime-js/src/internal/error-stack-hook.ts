@@ -82,6 +82,14 @@ function setColumns(url: string, column: SourceColumn | undefined): void {
   else owner.shifted.set(url, column);
 }
 
+/** From now on a message may quote what the async context rewrite put into a text. */
+function noteRewrite(): void {
+  const { messages } = owner;
+  let i = 0;
+  while (i < messages.length && messages[i] !== withoutNames) i++;
+  messages[i] = withoutNames;
+}
+
 function columnsOf(shifts: readonly number[]): SourceColumn | undefined {
   if (shifts.length === 0) return undefined;
   const table = Int32Array.from(shifts);
@@ -90,8 +98,10 @@ function columnsOf(shifts: readonly number[]): SourceColumn | undefined {
 
 export function setSourceColumn(url: string, column: SourceColumn | undefined): void {
   setColumns(url, column);
+  if (column === undefined) return;
+  noteRewrite();
   // A guest's own hook (source-map-support) reads the columns too.
-  if (column !== undefined) projectGuestHook();
+  projectGuestHook();
 }
 
 /** `url` was compiled from a rewrite that moved these columns (none: the source's own). */
@@ -134,6 +144,7 @@ export function setModuleFrames(
   setColumns(url, columnsOf(table));
   owner.modules.set(url, file);
   owner.projectHostHook();
+  if (shifts.length > 0) noteRewrite();
   if (shifts.length > 0 || (source.includes('prepareStackTrace') && ASSIGNS_HOOK.test(source)))
     projectGuestHook();
 }
@@ -198,12 +209,12 @@ function createOwner(): StackHookOwner {
 
   const shifted: ShiftedScripts = new Map();
   const modules: ModuleFiles = new Map();
-  const messages = [withoutNames];
+  const messages: ((message: string) => string)[] = [];
   const hostHook: unknown = getOwnPropertyDescriptor(ErrorCtor, 'prepareStackTrace')?.value;
   let lastScript = 0;
 
   function restoreMessage(error: unknown): void {
-    if (typeof error !== 'object' || error === null) return;
+    if (messages.length === 0 || typeof error !== 'object' || error === null) return;
     const message = getOwnPropertyDescriptor(error, 'message');
     // An accessor's descriptor would read a guest's `Object.prototype.value`.
     if (message === undefined || !hasOwn(message, 'value') || typeof message.value !== 'string')
@@ -214,14 +225,9 @@ function createOwner(): StackHookOwner {
       defineProperty(error, 'message', { __proto__: null, value } as PropertyDescriptor);
   }
 
-  /** The message in the source's words. */
-  function restore(error: unknown): void {
-    if (shifted.size > 0) restoreMessage(error);
-  }
-
   /** Node v24.16.0 `lib/internal/errors.js` `defaultPrepareStackTrace` with `projectTrace`'s frames. */
   function defaultPrepareStackTrace(error: object, rawTrace: readonly unknown[]): string {
-    restore(error);
+    restoreMessage(error);
     let errorString: string;
     if (kIsNodeError in error) {
       const { name, code, message } = error as unknown as Record<string, unknown>;
@@ -291,7 +297,7 @@ function createOwner(): StackHookOwner {
     let wrapper = apply(WeakMapPrototypeGet, wrapperOf, [hook]) as StackHook | undefined;
     if (!wrapper) {
       wrapper = function prepareStackTrace(this: unknown, error: unknown, trace: unknown) {
-        restore(error);
+        restoreMessage(error);
         // The modules' files, the source's positions.
         return apply(hook, this, [error, projectTrace(trace, shifted, modules)]);
       };
