@@ -478,30 +478,69 @@ function asBytes(value: number | string | Uint8Array, encoding: Encoding | undef
   return value;
 }
 
-function findIndex(haystack: Uint8Array, needle: Uint8Array, fromIndex: number): number {
-  if (needle.length === 0) return fromIndex >= haystack.length ? haystack.length : fromIndex;
-  const start = fromIndex < 0 ? Math.max(0, haystack.length + fromIndex) : fromIndex;
-  if (start > haystack.length - needle.length) return -1;
-  outer: for (let i = start; i <= haystack.length - needle.length; i++) {
-    for (let j = 0; j < needle.length; j++) {
-      if (haystack[i + j] !== needle[j]) continue outer;
+const byteIndexOf = Uint8Array.prototype.indexOf;
+const byteLastIndexOf = Uint8Array.prototype.lastIndexOf;
+
+function findIndex(
+  haystack: Uint8Array,
+  needle: Uint8Array,
+  fromIndex: number,
+  reverse: boolean,
+): number {
+  const length = haystack.length;
+  const size = needle.length;
+  let start = mathTrunc(fromIndex);
+  // biome-ignore lint/suspicious/noSelfCompare: NaN searches the whole buffer, without a live global.
+  if (start !== start) start = reverse ? length : 0;
+  if (start < 0) start += length;
+  if (start <= 0) {
+    if (start < 0 && reverse && size !== 0) return -1;
+    start = 0;
+  }
+  if (size === 0) return start > length ? length : start;
+
+  const max = length - size;
+  if (reverse && start > max) start = max;
+  if (start < 0 || start > max) return -1;
+  const first = needle[0];
+  const last = size - 1;
+  // Skip to the first possible match once. Re-entering native search at every
+  // repeated byte costs more than scanning candidates directly.
+  const probe = haystack[start] === first ? last : 0;
+  if (haystack[start + probe] !== needle[probe]) {
+    const scan = reverse ? byteLastIndexOf : byteIndexOf;
+    start = reflectApply(scan, haystack, [needle[probe], start + probe]) - probe;
+    if (start < 0 || start > max) return -1;
+  }
+  if (last === 0) return start;
+
+  // After a partial match, test the byte that rejected it before walking the
+  // same prefix again. Each position is still eligible, including overlaps.
+  // Advancing before the load keeps both loops fast in Chromium.
+  let check = last;
+  if (reverse) {
+    let i = start + 1;
+    while (i > 0) {
+      i--;
+      if (haystack[i] !== first || haystack[i + check] !== needle[check]) continue;
+      check = mismatch(haystack, needle, i);
+      if (check === -1) return i;
     }
-    return i;
+  } else {
+    let i = start - 1;
+    while (i < max) {
+      i++;
+      if (haystack[i] !== first || haystack[i + check] !== needle[check]) continue;
+      check = mismatch(haystack, needle, i);
+      if (check === -1) return i;
+    }
   }
   return -1;
 }
 
-function findLastIndex(haystack: Uint8Array, needle: Uint8Array, fromIndex: number): number {
-  if (needle.length === 0) return fromIndex >= 0 ? fromIndex : -1;
-  // Node-style `fromIndex`: highest start position for the match (default = length - needle.length).
-  let start = fromIndex < 0 ? Math.max(0, haystack.length + fromIndex) : fromIndex;
-  const max = haystack.length - needle.length;
-  if (start > max) start = max;
-  outer: for (let i = start; i >= 0; i--) {
-    for (let j = 0; j < needle.length; j++) {
-      if (haystack[i + j] !== needle[j]) continue outer;
-    }
-    return i;
+function mismatch(haystack: Uint8Array, needle: Uint8Array, start: number): number {
+  for (let j = 1; j < needle.length; j++) {
+    if (haystack[start + j] !== needle[j]) return j;
   }
   return -1;
 }
@@ -555,7 +594,7 @@ export function installExtraMethods(BufferClass: BufferLikeCtor): void {
       from = byteOffsetOrEncoding ?? 0;
       enc = encoding;
     }
-    return findIndex(this, asBytes(value, enc), from);
+    return findIndex(this, asBytes(value, enc), from, false);
   };
 
   p.lastIndexOf = function (
@@ -573,7 +612,7 @@ export function installExtraMethods(BufferClass: BufferLikeCtor): void {
       from = byteOffsetOrEncoding ?? this.length;
       enc = encoding;
     }
-    return findLastIndex(this, asBytes(value, enc), from);
+    return findIndex(this, asBytes(value, enc), from, true);
   };
 
   p.includes = function (
@@ -591,7 +630,7 @@ export function installExtraMethods(BufferClass: BufferLikeCtor): void {
       from = byteOffsetOrEncoding ?? 0;
       enc = encoding;
     }
-    return findIndex(this, asBytes(value, enc), from) !== -1;
+    return findIndex(this, asBytes(value, enc), from, false) !== -1;
   };
 
   // Overrides `Uint8Array.prototype.fill` to also accept strings / Uint8Array (Node semantics).
