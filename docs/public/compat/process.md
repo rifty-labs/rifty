@@ -268,7 +268,7 @@ A name the embedder puts on the global of such a Worker is not there either (a s
 non-enumerable ones, `Symbol.for('rifty.realm.v1')` and `ª`; importing `@riftydev/isolate-host` and using it adds none.
 The Worker behind the SDK's `workerUrl`, where `runtime.eval`, no-COI project commands and `runBin` run their programs in
 place, also gets what Node has and a Worker lacks: `Buffer`, `clearImmediate`, `global`, `process`, `setImmediate` (the
-same spec compares both whole sets, before and after).
+same spec compares both whole sets, before and after). A program that your page or Worker runs itself, by `createModuleLoader`, sees that realm's own names.
 
 | What such a program sees | Status | Notes |
 |---|---|---|

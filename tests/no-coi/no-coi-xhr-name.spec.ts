@@ -171,3 +171,30 @@ test("a module's bare XMLHttpRequest is Node's in the embedder's Worker, which k
   expect(commands).toEqual(native);
   expect([seen.before, seen.after]).toEqual(Array(2).fill('function XMLHttpRequest\n'));
 });
+
+test("a module's bare XMLHttpRequest is Node's on a page that runs programs by `createModuleLoader`", async ({
+  page,
+}) => {
+  await page.goto('/no-coi-harness.html');
+  const seen = await page.evaluate(
+    async (root) => {
+      const { createModuleLoader } = await import(
+        `/@fs${root}/packages/runtime-js/src/module-loader/index.ts`
+      );
+      const { MemoryFsSync } = await import(`/@fs${root}/packages/vfs/src/internal/index.ts`);
+      const vfs = new MemoryFsSync();
+      vfs.loadFixture({
+        '/a.cjs': 'exports.seen = typeof XMLHttpRequest;',
+        '/a.mjs': 'export const seen = typeof XMLHttpRequest;',
+      });
+      const loader = createModuleLoader(vfs);
+      return [
+        loader.require('/a.cjs', '/').seen,
+        (await loader.import('/a.mjs', '/')).seen,
+        typeof XMLHttpRequest,
+      ];
+    },
+    process.cwd().replaceAll('\\', '/'),
+  );
+  expect(seen).toEqual(['undefined', 'undefined', 'function']);
+});

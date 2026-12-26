@@ -2,8 +2,8 @@ import { browserGlobals, isWorker } from '@riftydev/io';
 
 const TESTED = /\btypeof[\s(]+XMLHttpRequest\b/;
 const realm = globalThis as { XMLHttpRequest?: unknown };
-// Outside a Worker there is none of the browser's: Node's global may have a polyfill by now.
-const browsers = isWorker() ? realm.XMLHttpRequest : undefined;
+// A Worker's or a page's. Node has none of the browser's: its global may have a polyfill by now.
+const browsers = isWorker() || 'document' in globalThis ? realm.XMLHttpRequest : undefined;
 const scope = {
   // Inherited: a module's `delete XMLHttpRequest` leaves it for the others.
   __proto__: {
