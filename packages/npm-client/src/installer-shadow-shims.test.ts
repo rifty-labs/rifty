@@ -246,6 +246,22 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
     expect(lines).toContain('npm: rollup@4.62.2 internals patched from shadow registry');
   });
 
+  // A program beside the install (the starter's Vite) that loads the file unpatched has the owner
+  // download the twin node_modules already has (#1605).
+  it('an install over an installed rollup never has its native.js unpatched on disk', async () => {
+    const { vfs } = await installFixture(await rollupDb(), { rollup: '4.62.2' });
+    const native = '/proj/node_modules/rollup/dist/native.js';
+    const patched = await readText(vfs, native);
+    const seen = new Set<string>();
+    const writeFile = vfs.writeFile.bind(vfs);
+    vi.spyOn(vfs, 'writeFile').mockImplementation(async (path, data) => {
+      await writeFile(path, data);
+      seen.add((await vfs.exists(native)) ? await readText(vfs, native) : 'absent');
+    });
+    await installFixture(await rollupDb(), { rollup: '4.62.2' }, vfs);
+    expect([...seen]).toEqual([patched]);
+  });
+
   // `"r": "npm:rollup@5"`, and what an override to `npm:rollup@…` resolves to. Without the shim
   // the alias's own native.js runs, and a browser has no binding for it.
   it('patches a rollup installed under an npm: alias, each version with its own companion', async () => {
