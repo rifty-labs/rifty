@@ -1,7 +1,8 @@
 /**
  * `@riftydev/io/internal/primitives`: io for code that runs before a program (ADR-0620): the no-COI
  * owner's start graph (`NotImplementedError`, the host's fetch, guest cpus, page memory) and the chunks
- * it fetches before one (install, snapshot: `shellCommandExitCode`, the host broadcast channel).
+ * it fetches before one (install, snapshot: `shellCommandExitCode`, the host broadcast channel) or for a
+ * preview page alone (the preview protocol, ADR-0690).
  * `buffer-limits.ts` too: its load-time probe of the engine's longest string has the engine throw
  * `RangeError`s two frames under its module's top level. Free without an inspector; under one
  * (Playwright) the first error's stack re-parses the file that frame sits in, once per realm: kept
@@ -13,6 +14,24 @@
 export { browserGlobals, hideBrowserGlobals, isWorker } from './browser-globals.ts';
 export { existingRealmRecord, realmRecord } from './realm-record.ts';
 export { NotImplementedError } from './errors.ts';
+export {
+  DEFAULT_PREVIEW_PREFIX,
+  PREVIEW_PREFIX_RE,
+  PREVIEW_LOCAL_HOST,
+  PREVIEW_TRANSPORT_ERROR_HEADER,
+  PREVIEW_ADDRESS_TIMING,
+  PREVIEW_OPENER_ASK,
+  PREVIEW_CHILD_CLAIM,
+  PREVIEW_PAGE_LISTENS,
+  isPreviewUpstreamResponse,
+  normalizePreviewPrefix,
+  previewPrefixPattern,
+  buildPreviewPath,
+  synthesizePreviewUrl,
+  parsePreviewPath,
+  type PreviewOpenerQuestion,
+  type PreviewTransportErrorSource,
+} from './preview-protocol.ts';
 export { cpuWaits } from './util/cpu-time.ts';
 export { bufferConstants, kMaxLength, kStringMaxLength } from './buffer-limits.ts';
 export {

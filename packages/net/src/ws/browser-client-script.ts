@@ -1,4 +1,4 @@
-import { buildPreviewPath } from '@riftydev/io';
+import { buildPreviewPath } from '@riftydev/io/internal/primitives';
 import { REALM_LOCK_PREFIX } from '../cross-realm/realm-life.ts';
 
 export interface WebSocketBridgeInstrumentation {

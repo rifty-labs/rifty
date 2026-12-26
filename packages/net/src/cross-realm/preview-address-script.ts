@@ -11,7 +11,7 @@ import {
   PREVIEW_OPENER_ASK,
   PREVIEW_PAGE_LISTENS,
   buildPreviewPath,
-} from '@riftydev/io';
+} from '@riftydev/io/internal/primitives';
 
 /**
  * Self-contained, before any script of the page. The SW marks the documents that take the prefix off:

@@ -3,7 +3,7 @@
  * its Web Locks go: a realm that talks to another holds one for life, and the peer waits for it.
  * A client that leaves while its realm lives says so in a frame.
  */
-import { hasPortTable, portOwner } from '@riftydev/io';
+import { hasPortTable, portOwner } from '@riftydev/io/internal/primitives';
 
 export const REALM_LOCK_PREFIX = 'rifty:realm:';
 const PORT_LOCK_PREFIX = 'rifty:port:';
