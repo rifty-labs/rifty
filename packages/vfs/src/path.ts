@@ -66,6 +66,19 @@ function assertString(p: string): void {
   if (typeof p !== 'string') throw new NativeTypeError('VFS path must be a string');
 }
 
+function assertAbsolute(p: string): void {
+  assertString(p);
+  if (!strStartsWith(p, '/')) {
+    throw new NativeError(`VFS path must be absolute (ADR-0199); got: '${p}'`);
+  }
+}
+
+/** Check the caller's path before a physical `..` walk can root it. */
+export function absoluteWalkPath(p: string): string {
+  assertAbsolute(p);
+  return walkPath(p);
+}
+
 export function assertLinkTarget(target: string, path: string): void {
   assertString(target);
   if (target === '') throw new VfsError('ENOENT', path);
@@ -301,9 +314,6 @@ export function segments(p: string): string[] {
  * forwarding to the backend.
  */
 export function normalizeAbsolute(p: string): string {
-  assertString(p);
-  if (!strStartsWith(p, '/')) {
-    throw new NativeError(`VFS path must be absolute (ADR-0199); got: '${p}'`);
-  }
+  assertAbsolute(p);
   return normalizePath(p);
 }

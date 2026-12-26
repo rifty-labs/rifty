@@ -1,6 +1,6 @@
 import { vfsToGitFs } from '@riftydev/git';
 import type { FsSync, Vfs } from '@riftydev/vfs';
-import { assertLinkTarget, linkView, syncMirror } from '@riftydev/vfs/internal';
+import { absoluteWalkPath, assertLinkTarget, linkView, syncMirror } from '@riftydev/vfs/internal';
 import type { CommandContext } from '../types.ts';
 
 const enc = new TextEncoder();
@@ -55,10 +55,10 @@ export function syncVfs(namespace: FsSync): Vfs {
     },
     async symlink(target, path) {
       assertLinkTarget(target, path);
-      fs.symlinkSync(target, path);
+      fs.symlinkSync(target, absoluteWalkPath(path));
     },
     async readlink(path) {
-      return fs.readlinkSync(path);
+      return fs.readlinkSync(absoluteWalkPath(path));
     },
     async stat(path) {
       const stat = fs.statSync(path);

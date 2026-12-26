@@ -11,7 +11,7 @@ import {
   dirname,
   normalizePath,
 } from '@riftydev/vfs';
-import { layeredFile, setSyncMirror, syncStore } from '@riftydev/vfs/internal';
+import { absoluteWalkPath, layeredFile, setSyncMirror, syncStore } from '@riftydev/vfs/internal';
 
 function workspaceSlug(workspaceId: string): string {
   const slug = workspaceId.replace(/[^A-Za-z0-9._-]/g, '_');
@@ -192,11 +192,11 @@ export class ScopedVfs implements Vfs {
   rm(path: string, options?: { recursive?: boolean; force?: boolean }): Promise<void> {
     return this.inner.rm(this.map(path), options);
   }
-  symlink(target: string, path: string): Promise<void> {
-    return this.inner.symlink(target, this.map(path));
+  async symlink(target: string, path: string): Promise<void> {
+    return this.inner.symlink(target, this.map(absoluteWalkPath(path)));
   }
-  readlink(path: string): Promise<string> {
-    return this.inner.readlink(this.map(path));
+  async readlink(path: string): Promise<string> {
+    return this.inner.readlink(this.map(absoluteWalkPath(path)));
   }
   stat(path: string): Promise<VfsStat> {
     return this.inner.stat(this.map(path));

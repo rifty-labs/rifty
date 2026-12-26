@@ -14,3 +14,16 @@ it('the shell async adapter walks the injected namespace and keeps a relative li
   await fs.writeFile('/tools/main.js', 'ok');
   expect(await fs.readFileText('/alias/start')).toBe('ok');
 });
+
+it('rejects relative link paths before the injected namespace walks ..', async () => {
+  const fs = syncVfs(new MemoryFsSync());
+  await fs.mkdir('/d');
+  await fs.symlink('first', '/a');
+  const both = await Promise.allSettled([fs.readlink('d/../a'), fs.symlink('second', 'd/../b')]);
+  const refusal = {
+    status: 'rejected',
+    reason: expect.objectContaining({ message: expect.stringMatching(/absolute/) }),
+  };
+  expect(both).toEqual([refusal, refusal]);
+  expect((await fs.readdir('/')).map(({ name }) => name)).toEqual(['a', 'd']);
+});

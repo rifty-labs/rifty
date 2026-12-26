@@ -110,3 +110,22 @@ it('creates and reads the last link, walking its parents as node:fs does', async
     await host.rm(root, { recursive: true });
   }
 });
+
+it('rejects a relative link path before walking .. (ADR-0199)', async () => {
+  const { vfs, fsSync } = createMemoryFs();
+  setSyncMirror(fsSync, { async: vfs });
+  try {
+    const fs = asyncVfs() ?? expect.unreachable();
+    await fs.mkdir('/d');
+    await fs.symlink('first', '/a');
+    const both = await Promise.allSettled([fs.readlink('d/../a'), fs.symlink('second', 'd/../b')]);
+    const refusal = {
+      status: 'rejected',
+      reason: expect.objectContaining({ message: expect.stringMatching(/absolute/) }),
+    };
+    expect(both).toEqual([refusal, refusal]);
+    expect((await fs.readdir('/')).map(({ name }) => name)).toEqual(['a', 'd']);
+  } finally {
+    resetSyncMirror();
+  }
+});

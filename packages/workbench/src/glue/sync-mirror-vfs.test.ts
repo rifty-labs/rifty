@@ -199,3 +199,17 @@ it('exports and restores links made by the async installer, including a dangling
   await fs.rm('/p/commands/tool');
   expect(await fs.readFileText('/p/node_modules/cli/main')).toBe('text');
 });
+
+it('rejects relative link paths before the mirror walks ..', async () => {
+  resetSyncMirror();
+  const fs = new SyncMirrorVfs();
+  await fs.mkdir('/d');
+  await fs.symlink('first', '/a');
+  const both = await Promise.allSettled([fs.readlink('d/../a'), fs.symlink('second', 'd/../b')]);
+  const refusal = {
+    status: 'rejected',
+    reason: expect.objectContaining({ message: expect.stringMatching(/absolute/) }),
+  };
+  expect(both).toEqual([refusal, refusal]);
+  expect((await fs.readdir('/')).map(({ name }) => name)).toEqual(['a', 'd']);
+});

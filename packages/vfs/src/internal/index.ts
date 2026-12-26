@@ -62,6 +62,7 @@ export {
 export { assertReadRange, assertWriteRange } from '../fs-sync.ts';
 export {
   type AskedPath,
+  absoluteWalkPath,
   assertLinkTarget,
   askedPath,
   walkPath,

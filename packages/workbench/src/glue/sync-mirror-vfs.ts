@@ -9,6 +9,7 @@
  */
 import type { Vfs, VfsDirent, VfsStat } from '@riftydev/vfs';
 import {
+  absoluteWalkPath,
   assertLinkTarget,
   assertReadWindow,
   normalizePath,
@@ -48,10 +49,10 @@ export class SyncMirrorVfs implements Vfs {
   }
   async symlink(target: string, path: string): Promise<void> {
     assertLinkTarget(target, path);
-    syncMirror().symlinkSync(target, path);
+    syncMirror().symlinkSync(target, absoluteWalkPath(path));
   }
   async readlink(path: string): Promise<string> {
-    return syncMirror().readlinkSync(path);
+    return syncMirror().readlinkSync(absoluteWalkPath(path));
   }
   async stat(path: string): Promise<VfsStat> {
     const st = syncMirror().statSync(normalizePath(path));
