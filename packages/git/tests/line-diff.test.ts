@@ -32,7 +32,7 @@ function gitDiffs(pairs: readonly Pair[]): DiffHunk[][] {
       .split(/^@@ /m)
       .slice(1)
       .map((hunk) => {
-        const [head, ...lines] = hunk.trimEnd().split('\n') as [string, ...string[]];
+        const [head, ...lines] = hunk.replace(/\n$/, '').split('\n') as [string, ...string[]];
         const [, a, b = '1', c, d = '1'] = /^-(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(
           head,
         ) as unknown as string[];
@@ -97,6 +97,14 @@ it('small files: the fewest lines, and the hunks of git', () => {
     expect(hunks, `pair ${n}`).toEqual(git[n]);
     expect(changed(hunks)).toHaveLength(before.length + after.length - 2 * common(before, after));
   }
+});
+
+it.each([
+  ['git does not look for the fewest', [...'aaaa=aaaa'], [...'====']],
+  ['an empty line below the change', ['x', ''], ['y', '']],
+  ['the end of a line', ['a', 'x\r', 'b'], ['a', 'x', 'b']],
+])('a few lines: %s', (_, before, after) => {
+  expect(lineDiff(text(before), text(after))).toEqual(gitDiffs([[before, after]])[0]);
 });
 
 const LONG = 25_000;
