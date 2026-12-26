@@ -48,9 +48,9 @@ Even with every queue empty, each stage awaited, so an idle write took 19 microt
   it is published when it settles. It does not promise that nothing later is applied by the
   time its caller runs: a mutation waiting at its gate is admitted as the gate opens and, idle,
   may apply before the caller resumes (probe: apply @16, caller @17; main: caller @24, apply
-  @26). A read that must exclude later writes uses `readConsistent` (FIFO slot). Caller reading
-  right after the barrier: archive export (`playground-archive-integration.ts`, quiesce →
-  barrier → sync tree read); a later multi-step guest write could be exported half applied.
-  Open finding.
+  @26). A read that must exclude later writes uses `readConsistent` (FIFO slot). Archive export
+  read the tree right after the barrier and exported a two-step write issued during it half
+  applied; it now reads inside `readConsistent` (`playground-archive-integration.contract.test.ts`
+  › never exports a two-step mutation … half applied).
 - `InstallWindows` (ADR-0309) drains by the same `loop`; a write an install keeps waiting is
   told `waits` in the turn its window drain finds nothing to pass, as before.
