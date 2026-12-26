@@ -19,6 +19,8 @@ import {
   keptPeer,
   messagePortSync,
 } from '../internal/message-port-ref.ts';
+import { hostSetTimeout } from '../internal/node-ipc-inbox.ts';
+import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { referenceParentPort } from '../internal/worker-reference.ts';
 import { evalModuleGap, isModuleSource } from './node-entry-eval-name.ts';
 import {
@@ -131,6 +133,7 @@ export class KernelThread {
       ...(workerData === undefined ? {} : { workerData }),
       ...(this.ports.length === 0 ? {} : { ports: this.ports }),
       ...(thread.execArgv.length === 0 ? {} : { execArgv: thread.execArgv }),
+      mapsTold: nodeStartupOptions().mapsTold(),
     });
     if (thread.process === null) {
       throw new Error('worker_threads.Worker: kernel Node process context is unavailable');
@@ -175,7 +178,7 @@ export class KernelThread {
   }
 }
 
-/** The thread's own side: `parentPort` over its process IPC. */
+/** The thread's own side: `parentPort` over its process IPC. A message nobody listens for waits, as Node's. */
 export function kernelThreadPort(
   process: unknown,
   deliver: (port: WorkerPort, msg: unknown) => void,
@@ -188,8 +191,30 @@ export function kernelThreadPort(
       throw new NotImplementedError(surface, 'kernel worker_threads IPC is closed');
     }
   });
-  referenceParentPort(port);
-  ipc.onMessage((msg) => deliver(port, msg));
+  const waiting: unknown[] = [];
+  let closed = false;
+  const heard = (): boolean =>
+    port.listenerCount('message') > 0 || typeof port.onmessage === 'function';
+  const deliverWaiting = (): void => {
+    if (waiting.length > 0 && heard()) deliver(port, waiting.shift());
+  };
+  // A turn for each, as the ones that come later have.
+  referenceParentPort(port, () => {
+    for (const _ of waiting) hostSetTimeout(deliverWaiting, 0);
+  });
+  // What still waits is lost, whoever listens then.
+  const { close } = port;
+  port.close = () => {
+    closed = true;
+    waiting.length = 0;
+    close();
+  };
+  ipc.onMessage((msg) => {
+    if (closed) return;
+    if (waiting.length === 0 && heard()) return deliver(port, msg);
+    waiting.push(msg);
+    if (heard()) hostSetTimeout(deliverWaiting, 0);
+  });
   return port;
 }
 

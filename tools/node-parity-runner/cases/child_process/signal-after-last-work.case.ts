@@ -20,7 +20,8 @@ const c: ParityCase = {
         console.log('after');
         if (how === 'later') setTimeout(() => console.log('timer'), 50);
         if (how === 'exit-listener') process.on('beforeExit', () => console.log('beforeExit'));
-        const start = { 'exit-immediate': setImmediate, 'exit-timer': setTimeout }[how];
+        // Not a bare setTimeout: whether its 1 ms is over by the next turn decides Node's order too.
+        const start = { 'exit-immediate': setImmediate, 'exit-timer': (task) => setTimeout(task, 50) }[how];
         if (start) process.once('beforeExit', () => { console.log('beforeExit'); start(() => console.log('task')); });
       `,
     },

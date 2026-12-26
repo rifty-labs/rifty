@@ -125,8 +125,9 @@ Node also emits the `HPE_*` error on the request, here only the response fails.
 After `res.destroy(); res.write('x', cb)`, an unread request emits
 `aborted` before `cb(ERR_STREAM_DESTROYED)` here and after it on Node.
 
-The server publishes `http.server.response.created` on `diagnostics_channel`, not
-`http.server.request.start` and `http.server.response.finish` (2026-12-25, PR #1065 review).
+A client request publishes nothing on `diagnostics_channel`: Node's `http.client.request.created`,
+`.start`, `.error` and `http.client.response.finish` (2026-12-25), so Sentry opens no span for an
+outgoing `http.request`. The server's three are Node's (parity `http/server-diagnostics-channels`).
 
 Registry client listener exceptions (2026-12-17, #847, 852ac6b).
 A caller parsing HTTP bytes in a flowing `data` listener throws. The registry

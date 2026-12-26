@@ -37,8 +37,8 @@ An earlier cut that summed every turn from the start: 311 against 283 in its own
    `WebAssembly` promise's settling, to the end of the promise jobs behind it. `system` = the time a
    synchronous file call waits for its answer. Any other blocked wait (`execSync`, a read of stdin,
    SQLite's for a lock, an engine file's load) is in neither: Node's process sleeps there, or has no such load.
-2. Counted from the first reading on. Before it, only the program's first stretch: its `-r` modules
-   and main script, or `-e` text, with the promise jobs behind it. Never asked, a program pays one task
+2. Counted from the first reading on. Before it, only the program's start: each `-r` and `--import`
+   module, then the main script or `-e` text, with the promise jobs behind it. Never asked, a program pays one task
    at its start (two behind an entry that loads asynchronously), a turn one check.
 3. Each process starts at zero, also where several run in one Worker (no-COI commands). A child in its
    parent's realm has the parent's sum: one thread runs both.

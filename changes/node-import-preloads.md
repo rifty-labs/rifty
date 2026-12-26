@@ -1,0 +1,1 @@
+- Client bundle budget: start set + what runs a program, 1830000/612000 → 1835000/614000 B: `node --import` and the source-map switch add 2.8 KB (1.1 KB gzip), the rest is for work in progress.

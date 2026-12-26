@@ -40,6 +40,14 @@ async function isRevision(g: Git, word: string): Promise<boolean> {
   return true;
 }
 
+/** The two commits `git diff a..b` compares; of `a...b` the first is where the two parted. */
+export async function rangeOf(g: Git, word = ''): Promise<[string, string] | undefined> {
+  const [, left = '', dots, right = ''] = /^(.*?)(\.{2,3})(.*)$/.exec(word) ?? [];
+  if (dots === undefined || !(await isRevision(g, word))) return undefined;
+  const [one, two] = [left || 'HEAD', right || 'HEAD'];
+  return [dots === '...' ? await g.mergeBase(one, two) : one, two];
+}
+
 /** Revisions first, then files; `dashed`: a `--` came after `words`, and they are no files. */
 export async function splitRevisions(
   g: Git,

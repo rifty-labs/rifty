@@ -291,17 +291,3 @@ export function formatOf({
   if (!safeEndsWith(id, '.js')) return undefined;
   return packageType === 'commonjs' || packageType === 'module' ? packageType : undefined;
 }
-
-/** `Module.runMain`: by name and package type alone, the ES module loader refuses an extension it does not know. */
-export function isEsmMain({ id, kind, packageType }: ResolvedModule): boolean {
-  if (kind === 'wasm') return true;
-  return packageType === 'module'
-    ? !safeEndsWith(id, '.cjs') && !safeEndsWith(id, '.cts')
-    : safeEndsWith(id, '.mjs') || safeEndsWith(id, '.mts');
-}
-
-/** A main whose hook gave ES module text, as Node's `import` then reads the file: no format for `.tsx`, `.jsx`. */
-export function importedMain(main: ResolvedModule): ResolvedModule {
-  const unknown = safeEndsWith(main.id, '.tsx') || safeEndsWith(main.id, '.jsx');
-  return unknown ? { ...main, kind: 'unknown' } : main;
-}

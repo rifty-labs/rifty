@@ -6,20 +6,20 @@ import git, {
   type WalkerEntry,
 } from 'isomorphic-git';
 import { addPaths } from './add.ts';
-import { branchUpstream, changeBranch, listBranchEntries } from './branch.ts';
+import { branchUpstream, byBytes, changeBranch, listBranchEntries } from './branch.ts';
+import { type FileStat, changedFiles } from './changed-files.ts';
 import { assertNothingIn, cloneInto } from './clone.ts';
 import {
   type CommitWords,
-  type FileStat,
   type NextCommit,
   type NextCommitInput,
-  commitStat,
   makeCommit,
   nextCommit,
 } from './commit-tree.ts';
 import { configEntries } from './config-text.ts';
 import { getGitCorsProxyUrl } from './cors-proxy.ts';
 import { createTag } from './create-tag.ts';
+import { type DiffSide, diffEntry } from './diff-entry.ts';
 import {
   AuthenticationFailedError,
   LostHistoryError,
@@ -45,9 +45,8 @@ import { type HistoryEntry, history, parseTips } from './history.ts';
 import { riftyGitHttp } from './http-plugin.ts';
 import { initRepository } from './init.ts';
 import { type StashAuthor, withShownConfig } from './isomorphic-config.ts';
-import { isBinary } from './line-count.ts';
-import { lineDiff } from './line-diff.ts';
 import { loginWhenAsked } from './login-when-asked.ts';
+import { onlyMergeBase } from './merge-base.ts';
 import { EMPTY_TREE, cherryPick, mergeRef, pullInto } from './merge.ts';
 import { moveEntries } from './move-entry.ts';
 import { firstUnmatched, named, pathspecMatch } from './pathspec.ts';
@@ -70,6 +69,7 @@ import { ignoredPaths, isGitStatusMatrixCode, statusMatrix, statusSkips } from '
 import { follow, guessRemoteBranch, switchRef } from './switch-ref.ts';
 import { insideOf, switchTree } from './switch-tree.ts';
 import type {
+  BracketPath,
   BranchEntry,
   BranchInput,
   BranchQuery,
@@ -130,14 +130,22 @@ export interface Git {
   /** Name many files in one call: each call reads and writes the whole index. */
   add(filepath: string | readonly string[], opts?: { force?: boolean }): Promise<void>;
   remove(filepath: string): Promise<void>;
-  status(): Promise<StatusEntry[]>;
+  status(scope?: { readonly ignored?: boolean }): Promise<StatusEntry[]>;
   commit(args: CommitArgs): Promise<string>;
+  /**
+   * What changed from one commit, or from nothing, to another; `paths`: files or directories.
+   * `counted`: with lines and sizes, for which the files themselves are read.
+   */
+  changedFiles(
+    from: string | undefined,
+    to: string,
+    paths?: readonly (string | BracketPath)[],
+    counted?: boolean,
+  ): Promise<FileStat[]>;
   /** Puts a commit together; index and refs stay as they are. */
   nextCommit(input: NextCommitInput): Promise<NextCommit>;
   /** Makes it, with the index that goes with it: all or nothing. */
   makeCommit(next: NextCommit, words: CommitWords): Promise<string>;
-  /** The files a commit changed since its first parent. */
-  commitStat(oid: string): Promise<FileStat[]>;
   log(args?: LogOptions): Promise<LogEntry[]>;
   refs(): Promise<GitRef[]>;
   /** Shortens names as the repository's size and `core.abbrev` say. */
@@ -178,6 +186,8 @@ export interface Git {
   move(moves: readonly (readonly [from: string, to: string])[]): Promise<void>;
   /** Paths a conflict left unmerged in the index. */
   unmergedPaths(): Promise<string[]>;
+  /** What `git diff one...two` starts from. */
+  mergeBase(one: string, two: string): Promise<string>;
   /** True only when `status()` provably skips repo-relative `path`. */
   statusSkips(path: string): Promise<boolean>;
   /** Those of the repo-relative `paths` that a rule covers as they stand on the disk, tracked or not. */
@@ -294,6 +304,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     await git.walk({
       fs,
       dir,
+      cache: bound.cache,
       trees: [git.TREE({ ref })],
       map: async (filepath, [entry]): Promise<void> => {
         if (filepath === '.' || !entry || !kinds.includes(await entry.type())) return;
@@ -346,47 +357,20 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     newBlobs: BlobRef[],
     pathspecs: string[] = [],
   ): Promise<DiffEntry[]> => {
-    const decoder = new TextDecoder();
-    const oldMap = new Map(oldBlobs.map((b) => [b.filepath, b.oid]));
-    const newMap = new Map(newBlobs.map((b) => [b.filepath, b.oid]));
-    const allPaths = [...new Set([...oldMap.keys(), ...newMap.keys()])].sort();
+    const oldMap = new Map(oldBlobs.map((b) => [b.filepath, b]));
+    const newMap = new Map(newBlobs.map((b) => [b.filepath, b]));
+    const side = async (blob?: BlobRef): Promise<DiffSide | undefined> =>
+      blob && {
+        mode: blob.mode,
+        bytes: (await git.readBlob({ fs, dir, cache: bound.cache, oid: blob.oid })).blob,
+      };
+    const allPaths = [...new Set([...oldMap.keys(), ...newMap.keys()])].sort(byBytes);
     const entries: DiffEntry[] = [];
     for (const filepath of allPaths) {
       if (pathspecs.length > 0 && !specMatches(filepath, pathspecs)) continue;
-      const oldOid = oldMap.get(filepath);
-      const newOid = newMap.get(filepath);
-      if (oldOid === newOid) continue;
-      const [oldBytes, newBytes] = await Promise.all([
-        oldOid === undefined
-          ? Promise.resolve(undefined)
-          : git.readBlob({ fs, dir, oid: oldOid }).then((r) => r.blob),
-        newOid === undefined
-          ? Promise.resolve(undefined)
-          : git.readBlob({ fs, dir, oid: newOid }).then((r) => r.blob),
-      ]);
-      if (oldBytes === undefined && newBytes !== undefined) {
-        entries.push(
-          isBinary(newBytes)
-            ? { filepath, change: 'add', hunks: [], binary: true }
-            : { filepath, change: 'add', hunks: lineDiff('', decoder.decode(newBytes)) },
-        );
-      } else if (oldBytes !== undefined && newBytes === undefined) {
-        entries.push(
-          isBinary(oldBytes)
-            ? { filepath, change: 'delete', hunks: [], binary: true }
-            : { filepath, change: 'delete', hunks: lineDiff(decoder.decode(oldBytes), '') },
-        );
-      } else if (oldBytes !== undefined && newBytes !== undefined) {
-        entries.push(
-          isBinary(oldBytes) || isBinary(newBytes)
-            ? { filepath, change: 'modify', hunks: [], binary: true }
-            : {
-                filepath,
-                change: 'modify',
-                hunks: lineDiff(decoder.decode(oldBytes), decoder.decode(newBytes)),
-              },
-        );
-      }
+      const [before, after] = [oldMap.get(filepath), newMap.get(filepath)];
+      if (before?.oid === after?.oid) continue;
+      entries.push(diffEntry(filepath, await side(before), await side(after)));
     }
     return entries;
   };
@@ -401,7 +385,6 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       return blob;
     };
 
-    const decoder = new TextDecoder();
     const trees = [git.STAGE(), git.WORKDIR({ refresh: false })];
     if (ref !== undefined) trees.push(git.TREE({ ref }));
     const entries = await git.walk({
@@ -430,36 +413,17 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
         const newBlob = newEntry && (await newEntry.type()) === 'blob';
         if (pathspecs.length > 0 && !specMatches(filepath, pathspecs)) return undefined;
 
-        if (oldBlob && newBlob && newEntry !== null) {
-          const [oldOid, newOid] = await Promise.all([oldEntry.oid(), newEntry.oid()]);
-          if (oldOid === newOid) return undefined;
-          const [oldBytes, newBytes] = await Promise.all([
-            entryBytes(oldEntry),
-            entryBytes(newEntry),
-          ]);
-          if (isBinary(oldBytes) || isBinary(newBytes)) {
-            return { filepath, change: 'modify', hunks: [], binary: true };
-          }
-          return {
-            filepath,
-            change: 'modify',
-            hunks: lineDiff(decoder.decode(oldBytes), decoder.decode(newBytes)),
-          };
-        }
-        if (oldBlob && !newBlob) {
-          const oldBytes = await entryBytes(oldEntry);
-          if (isBinary(oldBytes)) return { filepath, change: 'delete', hunks: [], binary: true };
-          return { filepath, change: 'delete', hunks: lineDiff(decoder.decode(oldBytes), '') };
-        }
-        if (!oldBlob && newBlob && newEntry !== null) {
-          const newBytes = await entryBytes(newEntry);
-          if (isBinary(newBytes)) return { filepath, change: 'add', hunks: [], binary: true };
-          return { filepath, change: 'add', hunks: lineDiff('', decoder.decode(newBytes)) };
-        }
-        return undefined;
+        const before = oldBlob ? oldEntry : undefined;
+        const after = newBlob ? newEntry : undefined;
+        if (!before && !after) return undefined;
+        if (before && after && (await before.oid()) === (await after.oid())) return undefined;
+        const side = async (entry?: WalkerEntry): Promise<DiffSide | undefined> =>
+          entry && { mode: await entry.mode(), bytes: await entryBytes(entry) };
+        return diffEntry(filepath, await side(before), await side(after));
       },
     });
-    return entries as DiffEntry[];
+    // The walk goes by directories: `d/e` before `d.txt`.
+    return (entries as DiffEntry[]).sort((a, b) => byBytes(a.filepath, b.filepath));
   };
 
   /** Conservative path-name closure for tree-merging porcelain; `forced`: it takes its place. */
@@ -595,8 +559,8 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     async remove(filepath) {
       await git.remove({ fs, dir, filepath });
     },
-    async status() {
-      const matrix = await statusMatrix(statusFs(), dir);
+    async status({ ignored } = {}) {
+      const matrix = await statusMatrix(statusFs(), dir, { ignored });
       return matrix.map(([filepath, head, workdir, stage]): StatusEntry => {
         const rawStatusMatrixCode = `${head}${workdir}${stage}`;
         return isGitStatusMatrixCode(rawStatusMatrixCode)
@@ -617,7 +581,6 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     },
     nextCommit: (input) => nextCommit(carrier.fs, dir, input),
     makeCommit: (next, words) => makeCommit(carrier.fs, dir, next, words),
-    commitStat: (oid) => commitStat(carrier.fs, dir, oid),
     getConfig(path, bare) {
       return getSetting(carrier.fs, dir, path, bare);
     },
@@ -630,6 +593,9 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     async unstage(pathspecs, noMatch) {
       const [head] = await refsMeant(repo, 'HEAD');
       await resetIndex(repo, head?.oid, { pathspecs: [pathspecs].flat(), noMatch });
+    },
+    changedFiles(from, to, paths = [], counted = true) {
+      return changedFiles({ fs: carrier.fs, dir, cache: bound.cache }, from, to, paths, counted);
     },
     refs,
     shortIds: () => shortIds(repo),
@@ -670,6 +636,10 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     listNamed: async () => (await allStageBlobs(ENTRIES)).map(named),
     move: (moves) => moveEntries({ fs: carrier.fs, dir }, moves),
     unmergedPaths: () => unmergedPaths(carrier.fs, dir),
+    async mergeBase(one, two) {
+      const [a, b] = [await resolveRevision(one), await resolveRevision(two)];
+      return onlyMergeBase(repo, a, b, `${one}...${two}`);
+    },
     statusSkips: (path) => statusSkips(carrier.fs, dir, path),
     ignored: (paths) => ignoredPaths(carrier.fs, dir, paths),
     branches: (which) => listBranchEntries({ fs: carrier.fs, dir, resolveRevision }, which),
@@ -697,12 +667,13 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
           return diffWalk(input.pathspecs, 'HEAD');
         case 'ref-workdir':
           return diffWalk(input.pathspecs, await resolveRevision(input.ref));
-        case 'refs':
-          return blobMapDiff(
-            await allTreeBlobs(await resolveRevision(input.oldRef)),
-            await allTreeBlobs(await resolveRevision(input.newRef)),
-            input.pathspecs,
-          );
+        case 'refs': {
+          const [from, to] = [
+            await resolveRevision(input.oldRef),
+            await resolveRevision(input.newRef),
+          ];
+          return blobMapDiff(await allTreeBlobs(from), await allTreeBlobs(to), input.pathspecs);
+        }
       }
     },
     async reset(input) {
