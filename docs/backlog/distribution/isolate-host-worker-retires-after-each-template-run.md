@@ -155,8 +155,30 @@ plus 44 s at load 13.6 → 9.5):
   - V8 and Node internals (JSON, string table, code-cache deserializer, parser): 43 / 70 %;
   - the guest's ArrayBuffers: 5 / 0 %;
   - spread over ~18 threads a worker.
-- Verdict: with a no-copy, one-thread bridge d still pays, less. That is roughly 85–170 MiB a worker by the 1-thread control, against
+- Verdict (withdrawn in the next entry: it assumed glibc stays under isotape): with a no-copy, one-thread bridge d still pays, less. That is roughly 85–170 MiB a worker by the 1-thread control, against
   today's 96 MiB at a median judgement and 437 MiB at the plateau. An estimate: isotape itself not measured.
+
+2026-12-26, decision (user, verbatim):
+- «Мне просто казалось, что в наш пакет выше границы слоя изолейтора, тот, который сейчас изолейт ВН, а позже будет изотейпа,
+  знания про такие штуки протекать не должно.»
+- «ок» — to the manager's recommendation «не делать ни d, ни b, выводы в backlog с пометкой: переезжает в isotape».
+
+Manager's reading: «изолейт ВН» = isolated-vm, «изотейпа» = isotape. How bytes cross the boundary (copies, memory a process keeps) is the
+isolation layer's to decide, not `@riftydev/isolate-host`'s.
+
+- **d (`GLIBC_TUNABLES` at spawn) and b (`RELEASE_WAIT_MS` 20) are rejected.** Both are knowledge of the layer below placed in our
+  package. Nothing changes in `packages/*`; the probe stays as the record.
+- **Mechanism:** glibc's dynamic mmap threshold under isolated-vm. Under isotape on PartitionAlloc it does not arise. This comes from
+  reading isotape's code (`origin/main` `a8f09b3`); nothing was measured:
+  - its default `ptrcomp` feature brings PartitionAlloc in place of `malloc` / `operator new` for the whole process
+    (`malloc/partition_alloc.rs`);
+  - a buffer over 960 KiB gets its own reservation, returned with it (`addresses.rs`);
+  - V8's pages are given back by a thread (`kept_pages.rs`).
+  What PartitionAlloc keeps of frees below 960 KiB is not measured.
+- **Moves to isotape**, out of isolate-host: `youngRoom`, the retirement by RSS, `settle()` and its `RELEASE_WAIT_MS`, and the guest
+  bundle's code cache.
+- This item stays open for that move. Until then a worker retires as measured on 2026-12-25: ~68 per 1000 calls one at a time, and
+  almost none at 4 or 8 at once, where RSS reaches ~690 MiB a worker.
 
 ## Challenge
 

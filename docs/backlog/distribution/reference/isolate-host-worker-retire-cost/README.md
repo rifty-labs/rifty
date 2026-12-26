@@ -182,21 +182,33 @@ Only 128 KiB–32 MiB feeds the arenas once glibc's threshold has risen; above 3
 | ArrayBuffers made by guest code | 0.8 (5 %) | 0 |
 | isolated-vm's copies into the isolate, the worker's template bytes | 0 (all > 32 MiB: 70 + 6 MiB a call, mmapped) | 0 |
 
-**3. Verdict.**
-- The mechanism is the OS's. Plain Node without isolated-vm keeps 84–171 MiB on one thread and 3.8–4.8 GiB on 16. The tunable takes
-  it to 1–6 MiB.
-- If isotape copied nothing and ran isolates on one thread, two things would go:
-  - isolated-vm's per-isolate copy of the 8.6 MiB source: 52 % of the bytes that feed the arenas on the rotation, 30 % on `runCode`;
-  - the spread over ~18 threads per worker.
-- What would stay is the V8 and guest half (48–70 % of those bytes) on one thread. By the 1-thread control that is roughly
-  85–170 MiB of retained free memory per worker. Today it is 96 MiB at a median judgement and 437 MiB at the plateau.
-- So d still pays with isotape, but less: about 100–170 MiB a worker instead of about 280+ (an estimate from the control, not measured
-  with isotape). At that level the 256 line would mostly hold without d. Retirements with isotape alone, without d, are not measured.
+**3. Verdict** (corrected 2026-12-26 with the manager's reading of isotape's source):
+- **Under isolated-vm the mechanism is glibc's.** Plain Node without isolated-vm keeps 84–171 MiB on one thread and 3.8–4.8 GiB on
+  16. The tunable takes it to 1–6 MiB. isolated-vm adds its own per-isolate copy of the 8.6 MiB source (52 % / 30 % of the bytes
+  that feed the arenas) and the spread over ~18 threads a worker.
+- **Under isotape it does not arise.** This comes from reading isotape's code (`origin/main` `a8f09b3`); nothing was measured:
+  - with `ptrcomp`, its default feature, V8 brings PartitionAlloc in place of `malloc` / `operator new` for the whole process
+    (`crates/isotape-core/src/malloc/partition_alloc.rs`). The V8 and guest half (48–70 % here) does not reach glibc's arenas either;
+  - a buffer over 960 KiB gets its own reservation, returned with it (`addresses.rs`);
+  - V8's pages are given back by a thread (`kept_pages.rs`).
+- What PartitionAlloc itself keeps of what was freed below 960 KiB is not measured.
+- An earlier version of this point estimated ~85–170 MiB kept under isotape. That estimate assumed glibc stays and is withdrawn.
 
-Not measured: isotape itself; a bridge that keeps several isolate threads; a guest whose own buffers dominate (zip output here is
-5 %).
+Not measured: isotape itself (its RSS over a long series, its retirements at the line); a guest whose own buffers dominate (zip
+output here is 5 %).
+
+**Decision** (user, 2026-12-26, verbatim):
+- «Мне просто казалось, что в наш пакет выше границы слоя изолейтора, тот, который сейчас изолейт ВН, а позже будет изотейпа,
+  знания про такие штуки протекать не должно.»
+- «ок» — to the manager's recommendation «не делать ни d, ни b, выводы в backlog с пометкой: переезжает в isotape».
+
+Manager's reading: «изолейт ВН» = isolated-vm, «изотейпа» = isotape. How bytes cross the boundary (copies, memory a process keeps)
+is the isolation layer's to decide, not `@riftydev/isolate-host`'s. Neither d nor b is built; the ranking below is the 2026-12-25
+sheet as measured.
 
 ## 4. Recommendation (ranked)
+
+Superseded by the decision above (2026-12-26): kept as the measured ranking, not as a plan.
 
 1. **d, 128 KiB** (or 32 KiB for margin, at ~+7 % worker CPU). It removes the cause rather than the symptom: retirements at c1 go
    from ~68 to 0 per 1000, and every worker at c4/c8 holds 200 MiB less, where the line never acts. Its own cost is +1–3 % warm.
