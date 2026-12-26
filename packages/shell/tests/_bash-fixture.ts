@@ -37,6 +37,7 @@ const GAPS: Readonly<Record<string, string>> = {
   'gap-ansi-c': 'shell.ansi-c-quoting',
   'gap-array': 'shell.array',
   'gap-array-element': 'shell.array',
+  'gap-umask-in-function': 'shell.builtin',
   'gap-verbose': 'shell.builtin-option',
   'gap-local-readonly': 'shell.builtin-option',
   'gap-export-list': 'shell.builtin-option',

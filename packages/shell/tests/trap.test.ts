@@ -96,3 +96,45 @@ it('refuses unsupported signals and options by name', async () => {
   });
   await expect(shell.run('trap -l INT')).rejects.toMatchObject({ feature: 'shell.trap.option' });
 });
+
+it.each([
+  'true; trap -; false',
+  'trap -; echo result:$?; false',
+  'trap -- -; echo result:$?',
+  "trap 'echo later' BAD EXIT; echo result:$?",
+  "trap 'echo earlier' EXIT BAD; echo result:$?",
+  "trap 'echo wrong' SIGINT",
+  "trap 'echo wrong' 65",
+  'trap -p; echo wrong',
+  'set -e; trap -; echo wrong',
+])('dash keeps EXIT on invalid trap operands: %s', async (command) => {
+  const line = `trap 'echo clean:$?' EXIT; ${command}`;
+  const oracle = spawnSync('/bin/dash', ['-c', line], { argv0: 'sh', encoding: 'utf8' });
+  const shell = new Shell({ fileSystem: new MemoryFsSync(), shName: 'sh' });
+  expect(await shell.run(line)).toMatchObject({
+    stdout: oracle.stdout,
+    stderr: oracle.stderr,
+    exitCode: oracle.status,
+  });
+});
+
+it('bash diagnoses all bad signals and continues through the list', async () => {
+  const line = "trap 'echo hit:$?' BAD EXIT 65; exit";
+  const oracle = spawnSync('/bin/bash', ['-c', line], { argv0: 'bash', encoding: 'utf8' });
+  const shell = new Shell({ fileSystem: new MemoryFsSync() });
+  expect(await shell.run(line)).toMatchObject({
+    stdout: oracle.stdout,
+    stderr: oracle.stderr.replace(/^bash: line 1: /gmu, 'bash: '),
+    exitCode: oracle.status,
+  });
+});
+
+it.each(['TERM', '15', 'RTMIN', 'KILL'])(
+  'known but unimplemented signal %s is a named refusal',
+  async (sig) => {
+    const shell = new Shell({ fileSystem: new MemoryFsSync(), shName: 'sh' });
+    await expect(shell.run(`trap 'echo x' ${sig}`)).rejects.toMatchObject({
+      feature: 'shell.trap.signal',
+    });
+  },
+);

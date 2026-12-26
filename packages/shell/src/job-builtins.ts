@@ -55,7 +55,7 @@ export function takeSignal(args: string[]): number | undefined {
   return at === -1 ? undefined : bashSignal(args.splice(at, 1)[0]!.slice(1));
 }
 
-const dashSignal = (word: string): number | undefined =>
+export const dashSignal = (word: string): number | undefined =>
   /^\d+$/u.test(word) && Number(word) <= LAST_SIGNAL ? Number(word) : numberOf(word);
 
 const ERRORS = { EPERM: 'Operation not permitted', ESRCH: 'No such process' } as const;

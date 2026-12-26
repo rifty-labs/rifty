@@ -1,26 +1,67 @@
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import { abortRace, eitherSignal } from './abort-race.ts';
+import { trapLetters } from './builtin-options.ts';
 import type { Builtin, Call } from './builtin.ts';
 import { writerOf } from './fds.ts';
+import { bashSignal, dashSignal } from './job-builtins.ts';
 import { IGNORED } from './processes.ts';
 import { Exit, Interrupted, Return, type State } from './shell-state.ts';
 import type { Scope } from './shell.ts';
 import type { ForegroundSignals, ShellCommandResult } from './types.ts';
 
-export const trap: Builtin = ({ args, state, fds }, { bash }) => {
-  const words = args[0] === '--' ? args.slice(1) : args;
-  const list = bash && words[0] === '-p';
-  const reset = words.length === 1 || /^\d+$/u.test(words[0] ?? '');
-  const action = reset || words[0] === '-' ? undefined : words[0];
-  if (!list && action?.startsWith('-') && args === words)
-    throw new NotImplementedError('shell.trap.option', action);
-  const names = list || !reset ? words.slice(1) : words;
-  const show = list || words.length === 0;
+const USAGE = 'trap: usage: trap [-Plp] [[action] signal_spec ...]\n';
+
+/** Invalid operands are shell errors. Only valid, unsupported signals are refusals. */
+function trapSignal(word: string, bash: boolean): number | undefined {
+  const name = word.toUpperCase();
+  if (name === 'EXIT') return 0;
+  if (!bash) return name === 'STKFLT' ? undefined : dashSignal(word);
+  if (name === 'SIGEXIT') return undefined;
+  if (name === 'DEBUG' || name === 'RETURN' || name === 'ERR')
+    throw new NotImplementedError('shell.trap.signal', word);
+  return bashSignal(/^\s*[+-]?\d+\s*$/u.test(word) ? String(Number(word)) : word);
+}
+
+export const trap: Builtin = ({ args, state, fds, report }, { bash }) => {
+  const stderr = writerOf(fds, 2);
+  const { options, rest } = trapLetters(args);
+  for (const { letter } of options) {
+    if (!bash) {
+      report(`trap: Illegal option -${letter}`);
+      throw new Exit(2, false);
+    }
+    if (letter === 'l' || letter === 'P')
+      throw new NotImplementedError('shell.trap.option', `-${letter}`);
+    if (letter !== 'p') {
+      report(`trap: -${letter}: invalid option`);
+      stderr.write(USAGE);
+      return 2;
+    }
+  }
+  const words = args.slice(rest);
+  const show = options.length > 0 || words.length === 0;
+  const [first = ''] = words;
+  const reset = words.length === 1 || (/^\d+$/u.test(first) && dashSignal(first) !== undefined);
+  const action = reset || first === '-' ? undefined : first;
+  const names = show || reset ? words : words.slice(1);
+  let status = 0;
   for (const word of show && !names.length ? ['EXIT', 'INT'] : names) {
-    const name = bash ? word.toUpperCase().replace(/^SIG/u, '') : word.toUpperCase();
-    const exit = name === 'EXIT' || name === '0';
-    if (!exit && name !== 'INT' && name !== '2')
-      throw new NotImplementedError('shell.trap.signal', word);
+    const number = trapSignal(word, bash);
+    if (number === undefined) {
+      if (!bash) {
+        stderr.write(`trap: ${word}: bad trap\n`);
+        return 1;
+      }
+      if (!show && words.length === 1) {
+        stderr.write(USAGE);
+        return 2;
+      }
+      report(`trap: ${word}: invalid signal specification`);
+      status = 1;
+      continue;
+    }
+    const exit = number === 0;
+    if (!exit && number !== 2) throw new NotImplementedError('shell.trap.signal', word);
     if (show) {
       const text = exit ? state.onExit : state.onInt;
       const sig = exit ? 'EXIT' : bash ? 'SIGINT' : 'INT';
@@ -29,7 +70,7 @@ export const trap: Builtin = ({ args, state, fds }, { bash }) => {
     } else if (exit) state.onExit = action;
     else state.setInt(action);
   }
-  return 0;
+  return status;
 };
 
 /** A trap's ordinary status is discarded. An explicit exit replaces it. */
