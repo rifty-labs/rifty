@@ -117,6 +117,9 @@ export class StatementSync {
   /** `true`: rows are bare value tuples; `false` (default): object-keyed. */
   #returnArrays = false;
 
+  // All iterators share one sql.js cursor. A nested call can reset a suspended iterator.
+  #rowNames: string[] | undefined;
+
   /**
    * `true` (default, matching Node): a named-param object may use BARE keys
    * (`{ id }`), prefixed with `:` for sql.js. `false`: bare keys throw the
@@ -127,6 +130,19 @@ export class StatementSync {
   constructor(db: Database, stmt: Statement) {
     this.#db = db;
     this.#stmt = stmt;
+  }
+
+  #reset(): void {
+    this.#rowNames = undefined;
+    this.#stmt.reset();
+  }
+
+  #bind(params: readonly StatementParam[]): void {
+    this.#reset();
+    const bindings = this.#bindParams(params);
+    // Parameter getters can open another cursor. sql.js bind resets it again.
+    this.#rowNames = undefined;
+    this.#stmt.bind(bindings);
   }
 
   /**
@@ -200,8 +216,7 @@ export class StatementSync {
    * @returns An iterator over rows in cursor order.
    */
   *iterate(...params: StatementParam[]): IterableIterator<ResultRow> {
-    this.#stmt.reset();
-    this.#stmt.bind(this.#bindParams(params));
+    this.#bind(params);
     try {
       while (this.#stmt.step()) {
         yield this.#readRow();
@@ -209,7 +224,7 @@ export class StatementSync {
     } finally {
       // Reset even on early abandon (`break`/`return` runs `finally`) to keep the
       // prepared statement reusable.
-      this.#stmt.reset();
+      this.#reset();
     }
   }
 
@@ -222,14 +237,13 @@ export class StatementSync {
    * @returns `{ lastInsertRowid, changes }`.
    */
   run(...params: StatementParam[]): RunResult {
-    this.#stmt.reset();
-    this.#stmt.bind(this.#bindParams(params));
+    this.#bind(params);
     // Step to completion, discarding rows: a single step suffices for DML, loop
     // defensively in case the statement yields rows.
     try {
       while (this.#stmt.step()) {}
     } finally {
-      this.#stmt.reset();
+      this.#reset();
     }
     const changes = this.#db.getRowsModified();
     const rowidResult = this.#db.exec('SELECT last_insert_rowid()');
@@ -334,8 +348,11 @@ export class StatementSync {
     }
     const row: Record<string, SqlValue> = Object.create(null);
     const values = this.#stmt.get();
-    for (const [i, name] of this.#stmt.getColumnNames().entries())
-      row[name] = guardSafeInteger(values[i] as SqlValue);
+    // The first step can reprepare the statement against a changed schema.
+    this.#rowNames ??= this.#stmt.getColumnNames();
+    const names = this.#rowNames;
+    for (let i = 0; i < names.length; i++)
+      row[names[i] as string] = guardSafeInteger(values[i] as SqlValue);
     return row;
   }
 }
