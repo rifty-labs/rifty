@@ -12,6 +12,7 @@ import poolSlicesCase from '../../../tools/node-parity-runner/cases/buffer/pool-
 import poolSpentByModulesCase from '../../../tools/node-parity-runner/cases/buffer/pool-spent-by-modules.case.ts';
 import sliceViewCase from '../../../tools/node-parity-runner/cases/buffer/slice-view.case.ts';
 import transcodeCase from '../../../tools/node-parity-runner/cases/buffer/transcode.case.ts';
+import domainRejectionsCase from '../../../tools/node-parity-runner/cases/domain/rejections.case.ts';
 import addAbortListenerCase from '../../../tools/node-parity-runner/cases/events/add-abort-listener.case.ts';
 import onceSignalCase from '../../../tools/node-parity-runner/cases/events/once-signal.case.ts';
 import asyncWriteBufferMomentCase from '../../../tools/node-parity-runner/cases/fs/async-write-buffer-moment.case.ts';
@@ -445,6 +446,15 @@ export const builtinPrograms: readonly NodeFileProgram[] = [
   ...fsIoTurnPrograms,
   ...nextTickNodeFilePrograms,
   ...openFilePrograms,
+  // The browser tells rejections by an event: their order, and the domains it gives them (ADR-0672).
+  // Not `no-handler.js`: its stderr is main's fatal text (process.md "Fatal error stderr bytes").
+  ...Object.entries(domainRejectionsCase.setup?.files ?? {})
+    .filter(([name]) => name === 'rejections.js' || name === 'store.js')
+    .map(([name, text]) => ({
+      name: `domain-rejections-${name}`,
+      files: { 'main.js': text as string },
+      argv: ['main.js'],
+    })),
   {
     // Paths in shared memory: a page without isolation has it too, though no `SharedArrayBuffer`.
     name: 'wasi-path-in-shared-memory',

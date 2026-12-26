@@ -769,7 +769,9 @@
     "next-tick-before-exit-direct": "node",
     "next-tick-before-exit-after-await": "node",
     "next-tick-before-exit-tick-starts-work": "node",
-    "loop-entries": "node"
+    "loop-entries": "node",
+    "domain-rejections-rejections.js": "node",
+    "domain-rejections-store.js": "node"
   },
   "COI": {
     "register-hooks": "node",
@@ -1676,7 +1678,9 @@
     "next-tick-before-exit-tick-starts-work": "node",
     "loop-entries": "node",
     "loop-entries-processes": "node",
-    "next-tick-preloads": "node"
+    "next-tick-preloads": "node",
+    "domain-rejections-rejections.js": "node",
+    "domain-rejections-store.js": "node"
   },
   "isolate": {
     "first-line-html-close": "node",

@@ -10,6 +10,7 @@ const d = domain.create(), other = domain.create();
 d.on('error', (e) => log(' d got', e.message));
 other.on('error', (e) => log(' other got', e.message));
 process.on('unhandledRejection', (e) => log(' unhandled', e.message));
+process.on('rejectionHandled', () => {}); // Node warns without a listener; rifty never emits it (process.md)
 const { promisify } = require('node:util');
 const missing = () => fs.promises.readFile('/none');
 const sources = {
@@ -41,6 +42,23 @@ const sources = {
     other.run(() => { Promise.resolve().then(() => { throw new Error('between 3'); }); });
     Promise.reject(new Error('between 0'));
   },
+  mixed: () => {
+    const fail = {};
+    const make = (name) => { new Promise((_, reject) => { fail[name] = () => reject(new Error('mixed ' + name)); }); };
+    d.run(() => make('1')); other.run(() => make('2')); make('3');
+    setImmediate(() => {
+      other.run(() => { fail[3](); Promise.reject(new Error('mixed 4')); });
+      fail[2]();
+      d.run(() => { (async () => { throw new Error('mixed 5'); })(); other.run(() => Promise.reject(new Error('mixed 6'))); fail[1](); });
+      Promise.reject(new Error('mixed 7'));
+    });
+  },
+  allOfTwo: () => {
+    d.run(() => { Promise.all([Promise.reject(new Error('all 1')), other.run(() => Promise.reject(new Error('all 2')))]); });
+    other.run(() => { Promise.any([Promise.reject(new Error('any'))]); });
+    d.run(() => { Promise.race([new Promise((_, reject) => setTimeout(reject, 2, new Error('race')))]); });
+  },
+  heardAfter: () => { let p; d.run(() => { p = Promise.reject(new Error('heardAfter')); }); setTimeout(() => p.catch(() => log(' caught after')), 5); },
   handledLater: () => { d.run(() => { const p = Promise.reject(new Error('handledLater')); process.nextTick(() => p.catch(() => log(' caught'))); }); },
 };
 const names = Object.keys(sources);
