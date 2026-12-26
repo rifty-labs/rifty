@@ -436,8 +436,8 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 237 → 238 (ADR-0645): workers/owner-epoch.ts, out of owner-vfs-authority.ts (≤ 800 lines).
     // 238 → 239 (ADR-0548): workers/owner-end.ts, the owner's end outlives the Workers it ended.
     // 239 → 241 (ADR-0622 row 7): workers/no-coi-twin-detection.ts, the trigger test a launch without
-    // a prepared twin and twin preparation's absence share; no-coi-child-twins.ts, the child's half of
-    // twin preparation every child module that composes it takes.
+    // a prepared twin and twin preparation's absence share; no-coi-child-twins.ts, the stock child's half of
+    // twin preparation.
     expect(packageProductionFiles).toHaveLength(241);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
