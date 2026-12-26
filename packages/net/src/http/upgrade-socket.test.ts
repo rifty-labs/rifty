@@ -456,11 +456,38 @@ describe.each(['server', 'client'] as const)('%s WebSocket frame buffering fault
     socket.destroy();
   });
 
+  it('finishes a split Close from a reentrant write without accepting the next message', async () => {
+    const close = encodeTestFrame(0x8, Buffer.from([3, 232]), { masked });
+    const batch = RiftyBuffer.concat([binary(Buffer.of(1)), close.subarray(0, -1)]);
+    const { socket, bridge, closed } = open(() => {
+      batch.fill(0);
+      socket.write(Buffer.concat([close.subarray(-1), binary(Buffer.of(2))]));
+    });
+    socket.write(batch);
+    WebSocketUpgradeSocket.receiveClose(socket, 1000);
+    socket.resume();
+    expect(await closed).toBe(false);
+    expect(bridge).toMatchObject([{ type: 'msg' }, { type: 'close', code: 1000 }]);
+  });
+
   it('stops draining if a bridge callback destroys the socket', async () => {
     const { socket, bridge, closed } = open(() => socket.destroy());
     socket.write(Buffer.concat([binary(Buffer.of(1)), binary(Buffer.of(2))]));
     expect(await closed).toBe(false);
     expect(bridge).toMatchObject([{ type: 'msg' }, { type: 'close', code: 1006 }]);
+  });
+
+  it.each(['close', 'loss', 'end'])('releases unfinished message bytes on %s', async (terminal) => {
+    const { socket, bridge } = open();
+    socket.write(encodeTestFrame(0x2, Buffer.alloc(65536), { masked, fin: false }));
+    const state = WebSocketUpgradeSocket.bridge(socket);
+    expect(state.fragments?.size).toBe(65536);
+    if (terminal === 'close') socket.write(encodeTestFrame(0x8, Buffer.alloc(0), { masked }));
+    else if (terminal === 'loss') WebSocketUpgradeSocket.receiveClose(socket, 1006);
+    else await new Promise<void>((resolve) => socket.end(() => resolve()));
+    expect(state.fragments).toBeNull();
+    expect(bridge.filter((f) => f.type === 'msg')).toEqual([]);
+    socket.destroy();
   });
 
   it('drains a batch between two split frames without losing the tail', () => {
