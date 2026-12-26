@@ -45,6 +45,7 @@ import {
   hostSignalProxy,
   hostSignalProxyNode,
 } from '../../../tools/node-parity-runner/cases/fs/host-signal-proxy-program.ts';
+import linkDirectPnpmLayoutCase from '../../../tools/node-parity-runner/cases/fs/link-direct-pnpm-layout.case.ts';
 import { noSignalAlteredGlobals } from '../../../tools/node-parity-runner/cases/fs/no-signal-altered-globals-program.ts';
 import { NO_SIGNAL_STACKS_PROGRAM } from '../../../tools/node-parity-runner/cases/fs/no-signal-stacks-program.ts';
 import readStreamChunkOwnershipCase from '../../../tools/node-parity-runner/cases/fs/read-stream-chunk-ownership.case.ts';
@@ -604,6 +605,11 @@ console.log(require('node:fs').readlinkSync(__dirname + '/link'));
   {
     name: 'fs-fd-append-positional-write',
     files: { 'main.js': fdAppendPositionalWriteCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'fs-link-direct-pnpm-layout',
+    files: { 'main.js': linkDirectPnpmLayoutCase.code },
     argv: ['main.js'],
   },
   {
