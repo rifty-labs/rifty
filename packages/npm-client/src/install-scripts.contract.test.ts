@@ -470,6 +470,26 @@ describe('install scripts of packages', () => {
     expect(after).toEqual(expected);
   });
 
+  it('of an install cancelled just before its lock leave everything as it was', async () => {
+    const p = await project({ dependencies: { writes: '1.0.0', needed: '1.0.0' } });
+    await p.run();
+    const before = await p.files();
+    const needed = { manifest: { version: '1.1.0', bin: 'x.js' }, files: { 'new.js': '' } };
+    await p.write({ dependencies: { writes: '1.0.0', needed: '1.1.0', outer: '1.0.0' } });
+    const cancel = new AbortController();
+    const cancelled = await p
+      .run({
+        registry: new Registry({ ...packages, needed }),
+        signal: cancel.signal,
+        beforeLock: async () => cancel.abort(new Error('^C')),
+      })
+      .catch((error) => error);
+    expect(String(cancelled)).toContain('^C');
+    const { [`${CWD}/package.json`]: _now, ...after } = await p.files();
+    const { [`${CWD}/package.json`]: _then, ...expected } = before;
+    expect(after).toEqual(expected);
+  });
+
   it('that fail bring back a link to nothing where a package or a command goes', async () => {
     const p = await project({ dependencies: { crate: '1.0.0', plain: '1.0.0' } });
     await p.vfs.mkdir(`${CWD}/node_modules/.bin`, { recursive: true });

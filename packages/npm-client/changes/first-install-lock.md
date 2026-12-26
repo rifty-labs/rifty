@@ -1,1 +1,1 @@
-- `install()` takes `beforeLock`: awaited once the tree stands and its scripts have run, right before the lock is written.
+- `install()` takes `beforeLock`: awaited once the tree stands and its scripts have run, before the lock; a cancel meanwhile takes the tree back, as one during the scripts.
