@@ -46,7 +46,7 @@ const turns: Turns = realm[KEY] ?? {
   hopping: false,
   deferring: false,
   deferred: [],
-  // A page runs no guest: the one that embeds the SDK keeps its listeners and its microtasks.
+  // None on a page, also where it runs programs (`createModuleLoader`): it keeps its listeners and microtasks.
   // Once per realm: a program may define a `document` later.
   postTask: 'document' in host ? undefined : host.scheduler?.postTask?.bind(host.scheduler),
   events: { installed: false, opensOwnTurn: new WeakSet() },
