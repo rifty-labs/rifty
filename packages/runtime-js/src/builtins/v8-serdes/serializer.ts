@@ -1,6 +1,6 @@
 /** `internalBinding('serdes').Serializer`: V8 13.6 `ValueSerializer` under Node's delegate (`src/node_serdes.cc`). */
 import { Buffer, primordials } from '@riftydev/io';
-import { types } from '../util-types.ts';
+import * as types from '../util-types.ts';
 import {
   ERROR_NAMES,
   ERROR_TAG,
@@ -22,6 +22,10 @@ const P = primordials as unknown as {
   StringPrototypeValueOf(value: object): string;
   TypedArrayPrototypeGetSymbolToStringTag(value: object): string;
   ObjectPrototypeToString(value: object): string;
+  ObjectGetPrototypeOf(value: object): object | null;
+  ObjectGetOwnPropertyDescriptor(value: object, key: symbol): PropertyDescriptor | undefined;
+  ObjectHasOwn(value: object, key: string): boolean;
+  SymbolToStringTag: symbol;
   ObjectPrototypePropertyIsEnumerable(value: object, key: number): boolean;
 };
 
@@ -46,6 +50,19 @@ const elementKey = (key: string): string | number => {
   const index = +key;
   return index >>> 0 === index && index < 4294967295 && `${index}` === key ? index : key;
 };
+/** V8 reads no @@toStringTag getter. Only an untagged Object can take the plain shortcut. */
+function receiverTag(value: object): string | undefined {
+  for (let link: object | null = value; link !== null; link = P.ObjectGetPrototypeOf(link)) {
+    if (link !== value && types.isProxy(link)) return;
+    const tag = P.ObjectGetOwnPropertyDescriptor(link, P.SymbolToStringTag);
+    if (!tag) continue;
+    if (!P.ObjectHasOwn(tag, 'value') || typeof tag.value !== 'string' || tag.value === 'Object')
+      return;
+    break;
+  }
+  return P.ObjectPrototypeToString(value);
+}
+
 /** Kinds V8 refuses that may hold own enumerable properties; the rest are found by `isRefusedLeaf`. */
 const isRefused = (value: object): boolean =>
   typeof value === 'function' ||
@@ -162,7 +179,7 @@ export class Serializer {
       this.#bigint(value);
     } else if (typeof value === 'symbol') this.#refuse(refusal(value) as string);
     else {
-      if (ArrayBuffer.isView(value) && !this.#viewsAsHostObjects && !this.#ids.has(value))
+      if (types.isArrayBufferView(value) && !this.#viewsAsHostObjects && !this.#ids.has(value))
         this.#receiver(value.buffer);
       this.#receiver(value as object);
     }
@@ -176,27 +193,46 @@ export class Serializer {
       return;
     }
     this.#ids.set(value, this.#ids.size);
-    // Plain data first: each brand check below costs a thrown TypeError.
     if (types.isProxy(value)) this.#refuse(refusal(value) as string);
     else if (Array.isArray(value)) this.#array(value);
-    else if (P.ObjectPrototypeToString(value) === '[object Object]') this.#plain(value);
+    else if (types.isArrayBufferView(value)) this.#arrayBufferView(value);
+    else this.#tagged(value);
+  }
+
+  #tagged(value: object): void {
+    // A hint only: try the likely slot before paying for unrelated throwing probes.
+    const tag = receiverTag(value);
+    if (tag === '[object Object]') this.#plain(value);
+    else if (tag === '[object Date]' && types.isDate(value)) this.#date(value);
+    else if (tag === '[object Map]' && types.isMap(value))
+      this.#collection(value, TAG.beginMap, TAG.endMap);
+    else if (tag === '[object Set]' && types.isSet(value))
+      this.#collection(value, TAG.beginSet, TAG.endSet);
+    else if (tag === '[object RegExp]' && types.isRegExp(value)) this.#regexp(value);
+    else if (tag === '[object ArrayBuffer]' && types.isArrayBuffer(value)) this.#arrayBuffer(value);
     else if (isRefused(value)) this.#refuse(refusal(value) as string);
-    else if (ArrayBuffer.isView(value)) this.#arrayBufferView(value);
-    else if (types.isAnyArrayBuffer(value)) this.#arrayBuffer(value as ArrayBuffer);
+    else if (types.isArrayBuffer(value)) this.#arrayBuffer(value);
+    else if (types.isSharedArrayBuffer(value)) this.#sharedArrayBuffer(value);
     else if (types.isMap(value)) this.#collection(value, TAG.beginMap, TAG.endMap);
     else if (types.isSet(value)) this.#collection(value, TAG.beginSet, TAG.endSet);
-    else if (types.isDate(value)) {
-      this.#byte(TAG.date);
-      this.#double(P.DatePrototypeGetTime(value));
-    } else if (types.isRegExp(value)) {
-      this.#byte(TAG.regexp);
-      this.#string(value.source);
-      let flags = 0;
-      for (const flag of value.flags) flags |= 1 << REGEXP_FLAGS.indexOf(flag);
-      this.#varint(flags);
-    } else if (types.isBoxedPrimitive(value)) this.#boxed(value);
+    else if (types.isDate(value)) this.#date(value);
+    else if (types.isRegExp(value)) this.#regexp(value);
+    else if (types.isBoxedPrimitive(value)) this.#boxed(value);
     else if (types.isNativeError(value)) this.#error(value);
     else this.#plain(value);
+  }
+
+  #date(value: Date): void {
+    this.#byte(TAG.date);
+    this.#double(P.DatePrototypeGetTime(value));
+  }
+
+  #regexp(value: RegExp): void {
+    this.#byte(TAG.regexp);
+    this.#string(value.source);
+    let flags = 0;
+    for (const flag of value.flags) flags |= 1 << REGEXP_FLAGS.indexOf(flag);
+    this.#varint(flags);
   }
 
   #plain(value: object): void {
@@ -314,15 +350,15 @@ export class Serializer {
     this.#byte(ERROR_TAG.end);
   }
 
+  #sharedArrayBuffer(value: SharedArrayBuffer): void {
+    const getId = (this as unknown as Delegate)._getSharedArrayBufferId;
+    if (typeof getId !== 'function') throw new Error('#<SharedArrayBuffer> could not be cloned.');
+    const id = getId.call(this, value) >>> 0;
+    this.#byte(TAG.sharedArrayBuffer);
+    this.#varint(id);
+  }
+
   #arrayBuffer(value: ArrayBuffer): void {
-    if (types.isSharedArrayBuffer(value)) {
-      const getId = (this as unknown as Delegate)._getSharedArrayBufferId;
-      if (typeof getId !== 'function') throw new Error('#<SharedArrayBuffer> could not be cloned.');
-      const id = getId.call(this, value) >>> 0;
-      this.#byte(TAG.sharedArrayBuffer);
-      this.#varint(id);
-      return;
-    }
     const transfer = this.#transfers.get(value);
     if (transfer !== undefined) {
       this.#byte(TAG.arrayBufferTransfer);

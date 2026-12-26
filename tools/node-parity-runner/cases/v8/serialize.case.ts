@@ -44,6 +44,37 @@ hex('sparse', [1, , 3]); hex('all holes', new Array(4)); hex('empty', []);
 hex('array with names', Object.assign([1, 'b'], { name: 'n' }));
 hex('map', new Map([['k', { v: 1 }], [{ o: 1 }, 'x']])); hex('set', new Set([1, 'two', [3]]));
 hex('dates', [new Date(0), new Date(NaN), new Date(1700000000000)]);
+const tag = Symbol.toStringTag;
+for (const name of ['Date', 'Map', 'Set', 'RegExp', 'ArrayBuffer']) {
+  hex('spoof ' + name, [{ [tag]: name, id: 1 }, { __proto__: { [tag]: name }, id: 2 }]);
+}
+hex('disguised weak map', Object.defineProperty(new WeakMap(), tag, { value: 'Map' }));
+hex('non-string tag', Object.defineProperty(new Map([[1, 2]]), tag, { value: 3 }));
+class Stamp extends Date { getTime() { throw new Error('guest getTime'); } }
+class Index extends Map { get size() { throw new Error('guest size'); } }
+class Group extends Set { forEach() { throw new Error('guest forEach'); } }
+const stamp = new Stamp(42), index = new Index(), group = new Group();
+index.set(stamp, group); group.add(index); group.add(group);
+hex('subclass cycle', [stamp, index, group, stamp]);
+const types = require('node:util/types');
+const original = types.isMap;
+try {
+  types.isMap = () => { throw new Error('guest isMap'); };
+  hex('captured map check', [index, { [tag]: 'Map', id: 3 }]);
+} finally { types.isMap = original; }
+Object.defineProperty(Stamp.prototype, tag, { value: 'Map' });
+Object.defineProperty(index, tag, { value: 'Set' });
+Object.defineProperty(group, tag, { value: 'Object' });
+hex('disguised cycle', [stamp, index, group, stamp]);
+let reads = 0;
+const trap = { get() { reads++; throw new Error('read tag'); } };
+hex('own accessor', Object.defineProperty({ x: 1 }, tag, trap));
+hex('inherited accessor', Object.create(Object.defineProperty({}, tag, trap)));
+hex('date accessor', Object.defineProperty(new Date(3), tag, trap));
+class Bytes extends Uint8Array { get [tag]() { reads++; return 'Uint8Array'; } }
+const bytes = new Bytes([1, 2]);
+hex('delegate tag', [bytes, bytes]);
+console.log('tag reads', reads);
 hex('regexps', [/a+/gimsuy, /[x]/v, /q/d, new RegExp('')]);
 hex('boxed', [Object(true), Object(false), Object(5), Object('str'), Object(9n)]);
 const shared = { s: 1 }; const loop = { shared, again: shared }; loop.self = loop;
