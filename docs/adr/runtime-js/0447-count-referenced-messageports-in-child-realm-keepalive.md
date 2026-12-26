@@ -83,10 +83,12 @@ Each gap is a named throw, or is listed in `docs/public/compat/process.md`:
   ADR. `hasRef()` reports only the manual flag. If the last ref is dropped while
   messages are still queued, those messages are not waited for. Node's listener
   hold would wait for them.
-- **NodeEventTarget surface.** Ports have no `on`/`once`/`off`/`emit`
-  (`addListener`, `removeListener`, `removeAllListeners`, `eventNames`,
-  `listenerCount`, `setMaxListeners`, `getMaxListeners`), and no `'close'` event
-  fires. Calling one of these methods is a `TypeError`. This was already the case.
+- **NodeEventTarget surface.** `on`/`once`/`off` are Node's since ADR-0653; the
+  other emitter methods throw by name. `'close'` (2026-12-27): of a pair whose both
+  ends are here the realm knows the end, so both are told, each after what the other
+  posted (posts and arrivals are counted, no message is added). Of a split pair it does
+  not: `on('close')` there, and a transfer that would split a pair with such a
+  listener, throw `NotImplementedError('MessagePort.close-event')`.
 - **Close timing.** After `close()`, Node's `hasRef()` stays `true` until its
   close-callback phase, and `ref()` can still set it in that window. Rifty's
   returns `false` at once. The program ends at the same point in both.

@@ -793,6 +793,35 @@ setTimeout(() => console.log('done'), 10);
     },
     argv: ['main.js'],
   },
+  {
+    // What a `node:` module names of the global object is that class, the realm's wrapper too, and
+    // stays it when the program replaces the global one.
+    name: 'global-classes-of-modules',
+    files: {
+      'main.mjs': `import { WebSocket, CloseEvent, MessageEvent } from 'node:http';
+import url, { URLPattern } from 'node:url';
+import threads, { BroadcastChannel, MessagePort } from 'node:worker_threads';
+import { createRequire } from 'node:module';
+const named = { WebSocket, CloseEvent, MessageEvent, URLPattern, BroadcastChannel, MessagePort };
+const { port1 } = new threads.MessageChannel();
+console.log(port1 instanceof MessagePort, port1 instanceof threads.MessagePort);
+port1.close();
+const channel = new BroadcastChannel('names');
+console.log(channel instanceof threads.BroadcastChannel, new URLPattern({ pathname: '/:id' }).test('http://h/a'));
+channel.close();
+const same = (label) => {
+  const require = createRequire(import.meta.url);
+  const modules = { ...require('http'), ...require('url'), ...require('worker_threads') };
+  for (const [name, value] of Object.entries(named))
+    console.log(label, name, typeof value, value === globalThis[name], value === modules[name], Object.keys(url).length > 0);
+};
+same('as loaded');
+for (const name of Object.keys(named)) globalThis[name] = class Other {};
+same('replaced');
+`,
+    },
+    argv: ['main.mjs'],
+  },
   { name: 'util-types-is-proxy', files: { 'main.js': isProxyCase.code }, argv: ['main.js'] },
   {
     name: 'util-types-is-native-error',

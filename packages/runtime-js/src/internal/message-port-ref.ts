@@ -11,7 +11,7 @@ import { runtimeProxy } from './proxy-identity.ts';
 
 import { NotImplementedError, browserGlobals, realmRecord } from '@riftydev/io';
 import { ref as keepaliveRef, unref as keepaliveUnref } from './event-loop-keepalive.ts';
-import { type MessagePortSync, installMessagePortSync } from './message-port-sync.ts';
+import { type MessagePortSync, type PairEnd, installMessagePortSync } from './message-port-sync.ts';
 import { markUncountedSource } from './pending-imports.ts';
 
 interface PortRecord {
@@ -24,8 +24,8 @@ interface PortRecord {
   leaving: Leaving | 'moved' | null;
   /** The other end went into a Worker by its constructor: this one stays (ADR-0653 §7). */
   stays: boolean;
-  /** It posted something here: its peer's messages did not all come from where it moved. */
-  posted: boolean;
+  /** What it posted here: its peer's messages did not all come from where it moved. */
+  posted: number;
   readonly port: MessagePort;
   peer: PortRecord;
 }
@@ -265,7 +265,7 @@ export function installMessagePortReference(
     moved: false,
     leaving: null,
     stays: false,
-    posted: false,
+    posted: 0,
   };
   const release = (record: PortRecord): void => {
     record.closed = true;
@@ -326,18 +326,25 @@ export function installMessagePortReference(
   const closedEnds = new WeakSet<object>();
   const detached = (port: object): boolean =>
     closedEnds.has(port) || records.get(port)?.moved === true;
+  const whole = (port: object): PairEnd | undefined => {
+    const record = records.get(port);
+    // One that came by `adopt` is its own peer here.
+    if (record === undefined || record.moved || record.peer.moved) return undefined;
+    return record.peer.port === record.port ? undefined : record;
+  };
   const sync = installMessagePortSync(Port, {
     detached,
+    whole,
     own(port) {
-      const record = { ...unheld, posted: true, port } as PortRecord;
-      record.peer = { ...unheld, posted: true, port } as PortRecord;
+      const record = { ...unheld, posted: 1, port } as PortRecord;
+      record.peer = { ...unheld, posted: 1, port } as PortRecord;
       records.set(port, record);
       return () => release(record);
     },
   });
   // Node: closing either end closes the pair. A moved end's close is a native no-op.
   wrapMethod(Port.prototype, 'close', (native, receiver, args) => {
-    if (isObject(receiver)) sync.closing(receiver);
+    if (isObject(receiver)) sync.closing(receiver, args[0]);
     const result = Reflect.apply(native, receiver, args);
     if (isObject(receiver)) closedEnds.add(receiver);
     const record = records.get(receiver as object);
@@ -345,6 +352,7 @@ export function installMessagePortReference(
       release(record);
       release(record.peer);
     }
+    if (isObject(receiver)) sync.closed(receiver, args[0]);
     return result;
   });
 
@@ -413,6 +421,11 @@ export function installMessagePortReference(
             'a referenced MessagePort pair cannot be transferred in rifty (ADR-0447)',
           );
         }
+        if (sync.hearsClose(record.port) || sync.hearsClose(record.peer.port))
+          throw new NotImplementedError(
+            'MessagePort.close-event',
+            "a port listens to 'close', and the browser does not tell it that an end in another thread closed",
+          );
         setOwn(moving, moving.length, record);
       }
       const forwarded = copyList(args);
@@ -455,7 +468,7 @@ export function installMessagePortReference(
     const outbox = sync.outbox(receiver as object);
     if (outbox === undefined || args.length === 0) {
       const result = apply(native, receiver, args);
-      if (record !== undefined) record.posted = true; // a refused post sent nothing
+      if (record?.closed === false) record.posted += 1; // a refused post, or a closed pair's, sent nothing
       return result;
     }
     // One clone for both ways: a getter runs once, and what the port refuses is never recorded.

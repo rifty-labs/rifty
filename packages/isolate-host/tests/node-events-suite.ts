@@ -52,8 +52,8 @@ export interface Declared {
 }
 const OUTSIDE: Readonly<Record<string, Declared>> = {
   'test-eventemitter-asyncresource.js': {
-    owner: 'runtime-js/async-hooks-silent-stubs (`AsyncResource#asyncId`)',
-    stderr: 'NotImplementedError: Not implemented: async_hooks.AsyncResource.asyncId',
+    owner: 'runtime-js/async-hooks-silent-stubs (`createHook`)',
+    stderr: 'AssertionError',
   },
 };
 /** Both browser hosts (Workbench, SDK). */

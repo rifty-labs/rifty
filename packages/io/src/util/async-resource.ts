@@ -30,16 +30,12 @@ function loadAsyncResource(): AsyncResourceConstructor {
   const { AsyncResource } = nodeEventsShared('async_hooks') as {
     AsyncResource: AsyncResourceConstructor;
   };
-  // rifty numbers no async resource (backlog runtime-js/async-hooks-silent-stubs).
-  const { asyncId, triggerAsyncId } = {
-    asyncId(): never {
-      throw new NotImplementedError('async_hooks.AsyncResource.asyncId');
-    },
+  // rifty does not know which resource runs (backlog runtime-js/async-hooks-silent-stubs).
+  const { triggerAsyncId } = {
     triggerAsyncId(): never {
       throw new NotImplementedError('async_hooks.AsyncResource.triggerAsyncId');
     },
   };
-  Object.defineProperty(AsyncResource.prototype, 'asyncId', { value: asyncId });
   Object.defineProperty(AsyncResource.prototype, 'triggerAsyncId', { value: triggerAsyncId });
   return AsyncResource;
 }
