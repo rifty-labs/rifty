@@ -118,7 +118,7 @@ export const fsMatrix = {
     [
       '`fs` on stdio descriptors 0–2',
       '⚠️',
-      'COI: `read`/`readSync`/`readFileSync(0)`, `fstatSync(0)` (FIFO/character mode), `closeSync(0)` and `write`/`writeSync(1\\|2)` use raw descriptors; writes bypass replaced `process.stdout.write`. Pipe positions throw `ESPIPE`. Redirected `fstatSync(1)` still gives `EBADF`. Kernel pull stdin (ADR-0542); `tests/browser-unit/fs-stdio-fds.spec.ts`, `tests/browser-unit/file-stdout.spec.ts`.',
+      "COI: `read`/`readSync`/`readFileSync(0)`, `fstat` of 0–2, callback and sync (a terminal: character device; a pipe: FIFO; `>`/`2>` a file: that file's stat; `/dev/null`: its device), `closeSync(0)` and `write`/`writeSync(1\\|2)` use raw descriptors; writes bypass replaced `process.stdout.write`. Pipe positions throw `ESPIPE`. Declared: a pipe `child_process` made is a FIFO (Node: a socket), a pipe's or terminal's `ino`, times and owner are not Node's. `NotImplementedError('fs.fstat')` for 1 and 2 in a worker thread and in the no-COI SDK, which are not told what these are, and for a file renamed or removed since. Kernel pull stdin (ADR-0542); `tests/browser-unit/fs-stdio-fds.spec.ts`, `tests/browser-unit/file-stdout.spec.ts`, `tests/browser-unit/fstat-stdio.spec.ts`; parity `fs/fstat-stdio`, `process/tty-fstat`.",
     ],
     [
       'No-COI synchronous stdin',
