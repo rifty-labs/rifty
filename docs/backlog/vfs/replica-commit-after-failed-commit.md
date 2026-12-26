@@ -22,14 +22,25 @@ syncs it again nor sees a `flush()` report learns nothing; the signal clears onc
 lands the path (ledger heal).
 
 Before ADR-0682 an `fsync` that returned had its batch landed, so a guest database's order rested on
-its own sync points; now it rests on the prefix. Closed for those: a failed batch holding ops a sync
-request covered is captured again with each next batch until one lands (ADR-0682 §4,
-`sqlite-replica-refused-batch.fault.test.ts`: a SQLite transaction reopened half applied without it).
+its own sync points; now it rests on the prefix. Closed for those: the ledger paths a failed batch
+lost, when a sync request covered one of its ops, are captured again with each next batch until one
+lands (ADR-0682 §4, `sqlite-replica-refused-batch.fault.test.ts`: a SQLite transaction reopened half
+applied without it; `opfs-replica-carry.fault.test.ts`).
 Left: ops no sync covered — a git object whose batch failed, its ref in a later one; write-file-atomic
 without `fsync` — as before ADR-0682. The epic's `goal.md` has no row for this case.
 
 Analogues (external, not verified here): Linux reports a write-back error at the next `fsync` and
 goes on (ADR-0682 §Context); ext4's `errors=remount-ro` stops writes after an error.
+
+Also open, same case (#1611 review, 2026-12-26):
+- A barrier with no op of its own (`flush()`, Save, `restart()`) does not retry the carried paths:
+  with the disk back and the program idle, they wait for the program's next write; the report stays
+  dirty. Retrying them in a batch of their own would make a barrier a `sync(1)`.
+- ADR-0359 progress over a flush that recovers: a batch that failed settles its ops unpersisted,
+  and the later batch that carries their paths counts only its own. Reading A: progress counts
+  operations settled clean, so an unclean drain never mints `persisted === total` (as shipped).
+  Reading B: progress follows what is on the disk, and a landing that carries earlier failures
+  completes them. The user picks.
 
 ## Question
 

@@ -458,20 +458,19 @@ export class OpfsFsSync implements FsSync {
     return end;
   }
 
-  /** `fsync`; `EIO` = a save of the file or a directory above it failed. Replica: answered now, the ops
-   * before it go in the next spaced batch (ADR-0682). Files: the drain of every op before it settled. */
+  /** `fsync`; `EIO` = a save of the file or a directory above it failed. Replica, nothing unsaved: answered
+   * now, the ops before it go in the next spaced batch (ADR-0682). Else: the drain of every op before it. */
   syncFile(path: string): Promise<void> | undefined {
-    const normalized = normalizeAbsolute(path);
-    const at = (p: string) => p === normalized || p === '/' || normalized.startsWith(`${p}/`);
-    const eio = () => new VfsError('EIO', path, `EIO: i/o error, fsync '${path}'`);
-    if (this.replica) {
-      this.scheduler.requestSync(); // first: a rewrite healing the failure goes, held or not
-      for (const failed of this.ledger.failures.keys()) if (at(failed)) throw eio();
+    if (this.replica && this.ledger.failures.size === 0) {
+      this.scheduler.requestSync();
       return undefined;
     }
+    const normalized = normalizeAbsolute(path);
+    const at = (p: string) => p === normalized || p === '/' || normalized.startsWith(`${p}/`);
     // Both barriers at the call: the ops before it, not the writes after.
     return Promise.all([this.fence(), this.flush()]).then(([, report]) => {
-      if (report.anyFailure?.(at)) throw eio();
+      if (report.anyFailure?.(at))
+        throw new VfsError('EIO', path, `EIO: i/o error, fsync '${path}'`);
     });
   }
 
@@ -592,29 +591,27 @@ export class OpfsFsSync implements FsSync {
     return entryImage(path, entry, times, () => new Uint8Array(this.readCachedContent(path, path)));
   }
 
-  private captureReplicaRecords(operations: readonly PersistOperation[]): readonly ReplicaRecord[] {
+  /** A batch's records and the ops its header lists: its own and the carried failures, none under a
+   * root it deletes. */
+  private captureReplicaRecords(own: readonly PersistOperation[], carried: PersistOperation[]) {
+    const operations = [...own, ...carried];
     const touched = new Set(operations.flatMap((operation) => operation.paths));
     const removed = new Set<string>();
-    for (const operation of operations) {
-      for (const path of operation.paths) {
-        if (operation.op === 'rm' || operation.op === 'rename' || !this.index.has(path))
-          removed.add(path);
-      }
-    }
+    for (const { op, paths } of operations)
+      for (const path of paths)
+        if (op === 'rm' || op === 'rename' || !this.index.has(path)) removed.add(path);
+    // A carried path moved into keeps its subtree failure past a later write's.
+    for (const [path = ''] of carried.map(({ paths }) => paths))
+      if (this.ledger.failures.get(path)?.subtreeSequence !== undefined) removed.add(path);
     const roots = new Set<string>();
-    for (const path of [...removed].sort((a, b) => a.length - b.length)) {
-      let parent = path;
-      let covered = false;
-      for (;;) {
-        if (roots.has(parent)) {
-          covered = true;
-          break;
-        }
-        if (parent === '/') break;
-        parent = dirnameNormalized(parent);
+    const covered = (path: string, self: boolean) => {
+      for (let parent = path; ; parent = dirnameNormalized(parent)) {
+        if ((self || parent !== path) && roots.has(parent)) return true;
+        if (parent === '/') return false;
       }
-      if (!covered) roots.add(path);
-    }
+    };
+    for (const path of [...removed].sort((a, b) => a.length - b.length))
+      if (!covered(path, true)) roots.add(path);
     const current = new Set<string>();
     for (const path of touched) {
       // A removal changes its parent's time: the nearest directory left is written too.
@@ -626,28 +623,31 @@ export class OpfsFsSync implements FsSync {
         parent = dirnameNormalized(parent);
       }
     }
-    return [
+    const records: ReplicaRecord[] = [
       ...[...roots].map((path) => ({ kind: 'delete' as const, path })),
       ...[...current]
         .sort((a, b) => a.length - b.length || a.localeCompare(b))
         .map((path) => this.replicaImage(path)),
     ];
+    const mutations = operations.map((op) => ({
+      ...op,
+      paths: op.paths.filter((path) => !covered(path, false)),
+    }));
+    return { records, mutations };
   }
 
   private async persistReplicaBatch(operations: readonly PersistOperation[]): Promise<void> {
     const replica = this.replica;
     const last = operations.at(-1);
     if (!replica || !last) throw new Error('Invalid replica batch');
-    const batch = [...this.ledger.carried, ...operations];
     try {
-      const records = this.captureReplicaRecords(batch);
+      const { records, mutations } = this.captureReplicaRecords(operations, this.ledger.carried());
       const unsaved = this.ledger.failures.size > 0;
-      const result = await replica.commit(batch, records, unsaved, (held) =>
+      const result = await replica.commit(mutations, records, unsaved, (held) =>
         [...this.index.keys()]
           .sort((a, b) => a.length - b.length || a.localeCompare(b))
           .map((path) => held.get(path) ?? this.replicaImage(path)),
       );
-      this.ledger.carried = [];
       if (result.base) {
         // A complete image also proves absent paths and earlier failed state.
         for (const path of this.ledger.failures.keys()) this.ledger.heal(path, last.sequence);
@@ -661,7 +661,7 @@ export class OpfsFsSync implements FsSync {
         }
       }
     } catch (error) {
-      this.ledger.recordBatch(batch, operations, error, this.scheduler.syncedThrough);
+      this.ledger.recordBatch(operations, error, this.scheduler.syncedThrough);
       throw error;
     }
   }

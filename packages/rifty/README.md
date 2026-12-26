@@ -663,9 +663,13 @@ when the commit then running lands if that is later, and is on OPFS when its
 own commit lands. `restart()` waits for it within its bounds (above);
 `stopResident()`, `dispose()` or a closed page before that loses it without a
 report, reopening at the last committed state. A guest `fsync` is no barrier on
-OPFS storage (ADR-0682): it answers at once (`fsyncSync` too; `EIO` for an
-earlier failed save), and the writes before it go in the next spaced batch, one
-batch interval after the previous admission plus the commits it queues behind —
+OPFS storage (ADR-0682): it answers at once (`fsyncSync` too), and the writes
+before it go in the next spaced batch, one batch interval after the previous
+admission plus the commits it queues behind (after a failed save it waits for
+the drain before it, `EIO` if that save was of its file, and `fsyncSync` throws
+`NotImplementedError` as before; the lost writes go
+again with each next batch, after `k` refused commits in a row min(100 ms ·
+2^`k`, 3.2 s) apart) —
 a write it covered is lost the same way, in order, never torn (a child's write
 over 256 KiB crosses in pieces and may land in part).
 

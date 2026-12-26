@@ -61,4 +61,6 @@ export interface TrackedPersistFailure {
   readonly operationSequence: number;
   /** Settled structural failure; timeouts instead retain the scheduler's real-operation fence. */
   subtreeSequence?: number;
+  /** Replica: lost by a batch a sync request covered, or by one after it (ADR-0682 §4). */
+  carried?: true;
 }

@@ -19,15 +19,17 @@ f878b6c0a0. `createWriteStream({ flush: true })` does call `fs.fsync`, as Node.
 
 WASI answers `fd_sync` and `fd_datasync` with success and no question to the store either (`fd.ts`), on OPFS too.
 
-Since ADR-0682 (2026-12-26) a persisted OPFS store (replica layout) answers `syncFile` in the call:
-`undefined`, or `EIO` for an earlier failed save of the file or a directory above it. So asking it costs
-nothing there, and what dropping the option and WASI's unasked success lose is that `EIO` report and the
-call's lift of an install hold (the bytes' durability is the spaced batch's either way; a failed batch of
-synced writes goes again with the next).
+Since ADR-0682 (2026-12-26) a persisted OPFS store (replica layout) with nothing unsaved answers
+`syncFile` in the call; after a failed save it waits for the drain before it, `EIO` for that save of the
+file or a directory above it. So asking it costs nothing there while healthy, and what dropping the
+option and WASI's unasked success lose is the call's lift of an install hold, and after a failure the
+wait and its `EIO` (the bytes' durability is the spaced batch's either way; the paths a failed batch of
+synced writes lost go again with the next).
 
 ## Question
 
-On the replica the option and `fd_sync` can ask the store (an immediate answer, `EIO` reported). On the
+On the replica the option and `fd_sync` can ask the store (an immediate answer while healthy; after a
+failure the wait, `EIO` reported). On the
 `files` layout the sync forms in the realm that owns the store cannot wait (`fs.fsyncSync` is a named
 refusal there): does `writeFileSync(path, data, { flush: true })` refuse as `fsyncSync` does, before or
 after the write? The same for `fd_sync`, a sync call in that realm.

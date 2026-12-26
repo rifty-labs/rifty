@@ -68,15 +68,17 @@ property — the `files` layout's parallel per-path lanes — keeps fsync strict
 
 ## Decision
 
-1. **One policy point**: `OpfsFsSync.syncFile`, replica layout. It calls
-   `scheduler.requestSync()`, then throws `EIO` when the failure ledger
-   holds the path, an ancestor or `/` (the predicate the strict path applies
-   to its report), else returns `undefined` — ADR-0576's "the store's
-   answer is now". So a guest over the sync RPC gets an immediate
-   reply and the owner realm's `fsyncSync`/`fdatasyncSync` answer (they threw
-   `NotImplementedError` on a promise). `files` layout: unchanged
-   (`fence` + `flush` at the call). Memory, layered, isolate: `undefined`, as
-   before (tmpfs).
+1. **One policy point**: `OpfsFsSync.syncFile`, replica layout, a store
+   with nothing unsaved (an empty failure ledger): `scheduler.requestSync()`,
+   then `undefined` — ADR-0576's "the store's answer is now". So a guest over
+   the sync RPC gets an immediate reply and the owner realm's
+   `fsyncSync`/`fdatasyncSync` answer (they threw `NotImplementedError` on a
+   promise). While the ledger holds a failure, main's wait (`fence` + `flush`
+   at the call, `EIO` when the report holds the path, an ancestor or `/`): a
+   program goes past a refused save only up to its next fsync, and a rewrite
+   that heals the failure answers success once it lands. `files` layout:
+   unchanged (the wait). Memory, layered, isolate: `undefined`, as before
+   (tmpfs).
 2. **`requestSync()`** sets a watermark `syncThrough` = the latest op's
    sequence; under a `hold()` (ADR-0309) `gatherWait` holds only ops past it,
    and an idle drain arms the spacing timer. It makes nothing due sooner: the
@@ -94,18 +96,24 @@ property — the `files` layout's parallel per-path lanes — keeps fsync strict
    ~330 ms commit (a 48 MiB batch, the `public-project-open-progress` row)
    the interval is that commit: admitted when it lands, ≤ ~330 ms after the
    request, on OPFS one own commit later (≤ ~0.66 s if as large).
-4. **Errors.** A batch's failure enters the ledger (ADR-0425, not retried):
-   the next fsync of that file or of a file under a failed directory is
-   `EIO`, and the `flush()` report — so the no-COI command-end flush and
+4. **Errors.** A batch's failure enters the ledger (ADR-0425): every
+   fsync then waits (§1) and is `EIO` for that file or a file under a failed
+   directory, and the `flush()` report — so the no-COI command-end flush and
    Workbench receipts — is dirty. `close` reports nothing, as Linux local
    filesystems. The fsync that was answered before the failure stays answered
-   (as Linux: the error goes to the next one). A failed batch holding ops a
-   sync request covered is carried (`PersistLedger.carried`): the program went
-   on past its sync, and a later batch alone (a journal's delete) would land
-   without them, so each next batch captures them again with its own — the
-   live tree after all, of the size of the loss — until one lands. Before
-   the call's `EIO` the request still lifts a hold: a rewrite that heals the
-   failure goes at the spacing, as the barrier saved it.
+   (as Linux: the error goes to the next one). The program went on past it,
+   and a later batch alone (a journal's delete) would land without the lost
+   writes: so a failed batch holding an op a sync request covered, or failing
+   while one is carried, marks its ledger entries carried, and each next batch
+   captures the marked paths again with its own, through the same capture
+   (a path under a root it deletes gives nothing; its header lists the
+   collapsed set) — the live tree of what was lost — until one lands; the
+   landing heals them with the ledger's own heal. Bound: the distinct paths
+   the ledger holds, as before. A refusing disk is asked less often: after
+   `k` commits refused in a row the next spaced batch waits min(100 · 2^`k`,
+   3200) ms from the last (`REPLICA_REFUSED_MAX_MS`, under ZFS's 5 s txg
+   timeout: never asked less often than a real filesystem commits), the
+   gather caps notwithstanding; a landing resets it; barriers go at once.
 5. **Still barriers, unchanged**: `flush()` and receipts, `fence()` (install
    stamp), `closeAll`/project close/Save, owner shutdown, SDK `restart()`'s
    bounded flush (#1399), the no-COI command/`runBin`/install-end flush,
@@ -118,8 +126,11 @@ property — the `files` layout's parallel per-path lanes — keeps fsync strict
 
 Mechanism sweep (fault-classes §Class-kill): no new correlation, FIFO, epoch,
 ledger or lock — `syncThrough` is a threshold of `dueThrough`'s kind in the
-one admission function; the ledger keeps the carried ops of §4, which the
-next landed batch clears.
+one admission function; the carry of §4 is a mark on the ledger's own entries
+(the one description of what is unsaved), healed as they are; the refusal
+spacing is a second threshold in the same function. (An earlier carried op
+list beside the ledger repeated a path per op, never collapsed under a removed
+root and grew while the disk refused: three review rounds of one class.)
 
 ## Consequences
 
@@ -134,17 +145,28 @@ next landed batch clears.
 - After a failed commit of ops no sync request covered, no prefix (ADR-0643 §4,
   unchanged): a later commit can land without it; reported by `EIO` and the
   dirty flush. Covered ops: carried by the next batch (§4). Backlog
-  `vfs/replica-commit-after-failed-commit` (the `errors=remount-ro` analogue).
+  `vfs/replica-commit-after-failed-commit` (the `errors=remount-ro` analogue;
+  also: a barrier with no new op does not retry the carried paths, and an
+  observed flush that recovers ends below `persisted === total`).
 - WASI `fd_sync`/`fd_datasync` stay `E_SUCCESS` without asking the store
   (no `EIO` report): backlog `runtime-js/fs-write-file-flush-ignored`.
 - Fewer commits: `pnpm add express` 250 → 55, create-vite + pnpm 93 → 65;
   loaded wall-time in-pair: `pnpm add express` 3/3 faster (PR body).
 - Proof: `opfs-sync-fsync.fault.test.ts` (supplied clock: answer in the call,
   admission exactly 100 ms after the last, kill before the land → absent,
-  under a hold the batch is the tree so far and the hold resumes, `EIO` for
-  the file and a failed directory, the next batch carries the failed ops and
-  its landing heals them; real clock: the same properties, two refusals in a
-  row, a rewrite under a hold after a failure);
+  under a hold the batch is the tree so far and the hold resumes, while a
+  failure stands a request waits and is `EIO` for the file and a failed
+  directory, the next batch carries the failed paths and its landing heals
+  them, a failed tree removed is one delete and one header path, a directory
+  removed and made again is deleted before its image, the refusal spacing
+  exactly 200…3200 ms and reset; real clock: the same properties, two
+  refusals in a row, a rewrite under a hold after a failure, the doubling to
+  3200 ms); `opfs-replica-carry.fault.test.ts` (a model over the real store:
+  random writes, mkdir, rm -r, rename, sync requests, holds and barriers
+  while the disk refuses commit k, two in a row, by size, then gives room —
+  every landed HEAD reopens to the live tree at its capture, an append holds
+  only touched paths and no header path under a root it deletes, a request
+  is answered in the call iff nothing is unsaved, the spacing after refusals);
   `sqlite-replica-crash.fault.test.ts` (real `node:sqlite` over the real
   replica store, cut at every changing op: `integrity_check` ok, rows whole
   transactions); `sqlite-replica-refused-batch.fault.test.ts` (the guest in

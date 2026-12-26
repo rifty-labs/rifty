@@ -181,10 +181,13 @@ reload. Both use a checksum-validated segmented OPFS replica; every writer share
 its persistence barrier, and reopen validates the full image before readiness.
 Durability is promised at barriers (a durability acknowledgment, project close,
 owner shutdown). A guest `fsync` is no barrier (ADR-0682, as ZFS
-`sync=disabled`): answered in the call, `EIO` for an earlier failed save; the
-writes before it go in the next spaced batch, an install's hold notwithstanding
-— one batch interval after the previous admission, plus the commits it queues
-behind. A kill before it lands reopens at an earlier state in order (a guest
+`sync=disabled`): answered in the call; the writes before it go in the next
+spaced batch, an install's hold notwithstanding — one batch interval after the
+previous admission, plus the commits it queues behind. After a failed save it
+waits for the drain before it (`EIO` if that save was of the file or a
+directory above it), the lost writes go again with each next batch until one
+lands, and after `k` refused commits in a row the next waits min(100 ms ·
+2^`k`, 3.2 s). A kill before it lands reopens at an earlier state in order (a guest
 database loses its last transactions, not its consistency). Without a barrier, OPFS commits are spaced 100 ms
 apart (ADR-0643): a write after a quiet 100 ms is admitted into a commit as
 before, one sooner after the last admission when 100 ms have passed since it,
