@@ -1,0 +1,1 @@
+- Small reads drain fragmented worker stdin in linear time, even when writes keep the pipe full.

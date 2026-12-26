@@ -41,7 +41,8 @@ interface PendingRead {
 }
 
 export class WorkerInput {
-  readonly #chunks: Uint8Array[] = [];
+  #chunks: (Uint8Array | undefined)[] = [];
+  #head = 0;
   #offset = 0;
   #size = 0;
   #ended = false;
@@ -181,6 +182,7 @@ export class WorkerInput {
     if (this.#closed) return;
     this.#closed = true;
     this.#chunks.length = 0;
+    this.#head = 0;
     this.#size = 0;
     const reader = this.#read;
     const writer = this.#write;
@@ -267,20 +269,28 @@ export class WorkerInput {
     }
     const bytes = new Uint8Array(Math.min(length, this.#size));
     let taken = 0;
-    let done = 0;
     while (taken < bytes.length) {
-      const chunk = this.#chunks[done] as Uint8Array;
-      const part = chunk.subarray(this.#offset, this.#offset + bytes.length - taken);
+      const chunk = this.#chunks[this.#head] as Uint8Array;
+      const remaining = bytes.length - taken;
+      const part =
+        this.#offset === 0 && chunk.length <= remaining
+          ? chunk
+          : chunk.subarray(this.#offset, this.#offset + remaining);
       bytes.set(part, taken);
       taken += part.length;
       this.#offset += part.length;
       if (this.#offset < chunk.length) break;
-      done += 1;
+      this.#chunks[this.#head++] = undefined;
       this.#offset = 0;
     }
-    // A read byte by byte of a full pipe: `splice` costs more than the read, even of nothing.
-    if (done === 1) this.#chunks.shift();
-    else if (done > 1) this.#chunks.splice(0, done);
+    // Move at most one live slot per retired slot, even if refills keep the pipe full.
+    if (this.#head === this.#chunks.length) {
+      this.#chunks.length = 0;
+      this.#head = 0;
+    } else if (this.#head * 2 >= this.#chunks.length) {
+      this.#chunks = this.#chunks.slice(this.#head);
+      this.#head = 0;
+    }
     this.#size -= taken;
     this.#fill();
     return bytes;

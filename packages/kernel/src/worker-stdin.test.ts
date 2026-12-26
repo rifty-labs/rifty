@@ -3,6 +3,58 @@ import { describe, expect, it } from 'vitest';
 import { WORKER_INPUT_CAPACITY, WorkerInput } from './worker-stdin.ts';
 
 describe('physical worker input ownership', () => {
+  it('joins whole writes without allocating a view per chunk', () => {
+    let views = 0;
+    class Fragment extends Uint8Array {
+      override subarray(start?: number, end?: number) {
+        views++;
+        return super.subarray(start, end);
+      }
+    }
+    const input = new WorkerInput(() => {});
+    const sent = Uint8Array.from({ length: 4096 }, (_, i) => i % 251);
+    for (const byte of sent) input.write(Fragment.of(byte), () => {});
+    expect(input.read(sent.length, false)).toEqual(sent);
+    expect(views).toBe(0);
+  });
+
+  it('drains tiny writes without reindexing the unread tail on every read', () => {
+    const input = new WorkerInput(() => {});
+    const sent = Uint8Array.from({ length: 4096 }, (_, i) => i % 251);
+    for (const byte of sent) input.write(Uint8Array.of(byte), () => {});
+    const got = new Uint8Array(sent.length);
+    // Count logical suffix moves by the real array operations, independent of engine timings.
+    let moved = 0;
+    const { shift, splice, slice } = Array.prototype;
+    const count = {
+      apply(
+        method: typeof shift | typeof splice | typeof slice,
+        queue: unknown[],
+        args: unknown[],
+      ) {
+        const result = Reflect.apply(method, queue, args);
+        moved += method === slice ? result.length : queue.length;
+        return result;
+      },
+    };
+    try {
+      Array.prototype.shift = new Proxy<typeof shift>(shift, count);
+      Array.prototype.splice = new Proxy<typeof splice>(splice, count);
+      Array.prototype.slice = new Proxy<typeof slice>(slice, count);
+      for (let i = 0; i < got.length; ) {
+        const length = i % 3 === 0 ? 1 : 2;
+        got.set(input.read(length, false) as Uint8Array, i);
+        i += length;
+      }
+    } finally {
+      Array.prototype.shift = shift;
+      Array.prototype.splice = splice;
+      Array.prototype.slice = slice;
+    }
+    expect(got).toEqual(sent);
+    expect(moved).toBeLessThanOrEqual(sent.length);
+  });
+
   it('keeps a large write pending until bounded input is consumed, then preserves EOF', async () => {
     const input = new WorkerInput(() => {});
     const bytes = Uint8Array.from({ length: WORKER_INPUT_CAPACITY + 3 }, (_, i) => i % 251);
