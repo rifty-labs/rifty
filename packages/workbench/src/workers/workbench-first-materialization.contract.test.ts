@@ -1289,7 +1289,10 @@ describe('Workbench companion first materialization Contract+RED', () => {
     const visibleInstall = eventIndex(h.timeline.events, 'terminal:stdout:$ npm install');
     const install = eventIndex(h.timeline.events, 'install:start:');
     const packageProgress = eventIndex(h.timeline.events, 'terminal:stdout:npm: + kleur@4.1.5');
-    const childSpawn = eventIndex(h.timeline.events, 'child:spawn:node:');
+    const childSpawn = eventIndex(
+      h.timeline.events,
+      'child:spawn:node ./src/cli.mjs --format json:',
+    );
     const cliOutput = eventIndex(h.timeline.events, 'terminal:stdout:cli: real output');
     expect(visibleInstall).toBeGreaterThan(exec);
     expect(install).toBeGreaterThan(visibleInstall);

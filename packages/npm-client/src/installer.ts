@@ -65,7 +65,7 @@ import {
 import type { OverrideMap } from './overrides.ts';
 import type { ResolvedProject } from './project-tree.ts';
 import type { Packument, RegistryClient } from './registry.ts';
-import { applyInternalsShims, isPatched } from './shadow-shims.ts';
+import { isPatched, reportInternalsShims, shimFilesOf } from './shadow-shims.ts';
 import { type TarballCache, VfsTarballCache } from './tarball-cache.ts';
 import { throwIfAborted } from './utils/abort-signal.ts';
 
@@ -491,6 +491,15 @@ export async function install(
   const toLink = preparedPackages.filter(
     ({ relativePath, package: pkg }) => !pkg.isInstalled && !finished.has(relativePath),
   );
+  const toWrite = preparedPackages.flatMap((prepared) => {
+    const { relativePath, package: pkg } = prepared;
+    if (pkg.isInstalled) return [];
+    const shim = twinPaths.has(relativePath) ? undefined : shimFilesOf(pkg);
+    if (!shim) return finished.has(relativePath) ? [] : [prepared];
+    // An unchanged package gets the files of this rifty's shim alone.
+    const own = finished.has(relativePath) ? { files: shim, modes: {} } : {};
+    return [{ ...prepared, package: { ...pkg, files: { ...pkg.files, ...shim }, ...own } }];
+  });
   const paths = [
     ...preparedPackages.map(({ relativePath }) => relativePath),
     ...shadowPlan.substitutions.map(({ materialization }) => materialization.installPath),
@@ -527,7 +536,7 @@ export async function install(
         step,
         changes?.discard ?? (scripts && ((path) => scripts.remove(joinPath(opts.cwd, path)))),
       );
-    await linkInstallPackageFiles(opts.vfs, opts.cwd, toLink, step);
+    await linkInstallPackageFiles(opts.vfs, opts.cwd, toWrite, step);
     await materializeRegistryShadowSubstitutions(
       opts.vfs,
       opts.cwd,
@@ -542,16 +551,11 @@ export async function install(
       );
       for (const claim of claims) await changes?.vacate(packageBinPath(claim));
       await linkInstallPackageBins(opts.vfs, opts.cwd, claims, step);
-      // ADR-0188: install-time internals shims into the actual installed dirs —
-      // AFTER package files, aliases, and bins. Both paths (+ eddy).
-      await applyInternalsShims(
-        opts.vfs,
-        opts.cwd,
+      reportInternalsShims(
         preparedPackages.flatMap(({ package: pkg, relativePath }) =>
           twinPaths.has(relativePath) || pkg.isInstalled || !isThere(relativePath) ? [] : [pkg],
         ),
         substitutions.line,
-        checkpoint,
       );
     };
     if (toRun.length === 0) await linkBins();

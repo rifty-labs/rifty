@@ -11,6 +11,10 @@ export function rpcString(value: unknown, owner: string): string {
   return value;
 }
 
+/** What `pgrep -f` (procps 4.0.4) reads of a command line; it crosses the ring, of 1 MiB, with the others. */
+const LINE_LIMIT = 131_072;
+export const tableLine = (command: string): string => command.slice(0, LINE_LIMIT);
+
 export function decodeProcessSnapshot(value: unknown): ProcessSnapshot[] {
   if (!Array.isArray(value)) throw new TypeError('process.snapshot reply must be an array');
   const seen = new Set<number>();
