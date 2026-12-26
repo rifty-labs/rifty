@@ -36,6 +36,7 @@ import {
   ServerResponse,
   kNeedDrain,
   kUniqueHeaders,
+  lateChannel,
   parseUniqueHeadersOption,
 } from './node-messages.ts';
 import { connectionReset } from './reply.ts';
@@ -173,6 +174,8 @@ function checkConnections(this: HttpServer): void {
 
 /** `_http_server.js:560`, a constructor function: `http.Server(app)` runs as in Node. */
 function defineHttpServer(): HttpServerConstructor {
+  const requestStart = lateChannel('http.server.request.start');
+  const responseFinish = lateChannel('http.server.response.finish');
   function Server(
     this: HttpServer,
     options?: ServerOptions | RequestListener | null,
@@ -283,11 +286,15 @@ function defineHttpServer(): HttpServerConstructor {
           res.maxRequestsOnConnectionReached = this.maxRequestsPerSocket === 1;
           res.shouldKeepAlive = !connectionHasToken(request.headers.get('connection'), 'close');
           (res as unknown as Record<symbol, unknown>)[kUniqueHeaders] = uniqueHeaders;
+          if (requestStart.hasSubscribers)
+            requestStart.publish({ request: req, response: res, socket, server: this });
           res.assignSocket(socket);
           // `end()`: Node's kernel takes what the client has not read yet.
           res.on('prefinish', connection.answered);
           // `resOnFinish`: an unread upload is dumped, the socket is the connection's again.
           res.on('finish', () => {
+            if (responseFinish.hasSubscribers)
+              responseFinish.publish({ request: req, response: res, socket, server: this });
             incoming = undefined;
             if (!req._consuming && !req._readableState.resumeScheduled) req._dump();
             res.detachSocket(socket);

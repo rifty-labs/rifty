@@ -9,7 +9,7 @@ import { closeTurn, openTurn, runtimeProxy, turnEvents, turnMustWait } from '@ri
 type NativeMethod = (...args: unknown[]) => unknown;
 type Handler = (this: unknown, event: Event) => unknown;
 /**
- * Not wrapped: the global scope's error traps (`event-loop-keepalive.ts`) answer before they return
+ * Not wrapped: the global scope's error traps (`realm-error-traps.ts`) answer before they return
  * and open their turn themselves.
  */
 const OWN = new Set<unknown>(['error', 'unhandledrejection']);

@@ -10,10 +10,28 @@ const c: ParityCase = {
   code: `
     const http = require('node:http');
     const { Readable, pipeline } = require('node:stream');
+    const { createReadStream, writeFileSync } = require('node:fs');
     const sized = { 'Content-Length': 2 };
+    writeFileSync('two', 'ok');
+    // Longer than any wait in milliseconds rifty could take for a turn.
+    const busy = () => { for (const until = Date.now() + 20; Date.now() < until; ); };
+    const turns = (left, run) => setImmediate(() => (left === 1 ? run() : turns(left - 1, run)));
     const programs = {
       'end() on its way': (q, s) => { s.writeHead(200, sized); s.write('ok'); setImmediate(() => s.end()); },
       'end() later': (q, s) => { s.writeHead(200, sized); s.write('ok'); setTimeout(() => s.end(), 60); },
+      'end() on its way, the thread busy': (q, s) => {
+        s.writeHead(200, sized);
+        s.write('ok');
+        setImmediate(() => { setImmediate(() => s.end()); busy(); });
+        busy();
+      },
+      'end() three turns away': (q, s) => { s.writeHead(200, sized); s.write('ok'); turns(3, () => s.end()); },
+      'end() ten turns away': (q, s) => { s.writeHead(200, sized); s.write('ok'); turns(10, () => s.end()); },
+      'a file': (q, s) => { s.writeHead(200, sized); createReadStream('two').pipe(s); },
+      'a file, the thread busy': (q, s) => {
+        s.writeHead(200, sized);
+        createReadStream('two').on('data', () => setImmediate(busy)).pipe(s);
+      },
       'no end()': (q, s) => { s.writeHead(200, sized); s.write('ok'); },
       'chunked, last chunk on the socket': (q, s) => { s.write('ok'); setImmediate(() => q.socket.write('0\\r\\n\\r\\n')); },
       'body on the socket': (q, s) => { s.flushHeaders(); q.socket.write('2\\r\\nok\\r\\n0\\r\\n\\r\\n'); },

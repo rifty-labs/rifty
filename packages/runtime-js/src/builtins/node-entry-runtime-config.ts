@@ -85,6 +85,8 @@ export interface NodeEntryWorkerThreadLaunch {
   readonly runtimeBindings?: readonly NodeEntryRuntimeBinding[];
   /** Exact Node startup tokens (ADR-0449); omitted ≡ `[]`. */
   readonly execArgv?: readonly string[];
+  /** The process's byte (`NodeStartupOptions.mapsTold`), shared. */
+  readonly mapsTold?: Uint8Array;
 }
 
 export type NodeEntryLaunch =
@@ -467,6 +469,7 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
         'ports',
         'runtimeBindings',
         'execArgv',
+        'mapsTold',
       ],
       'node-entry bootstrap worker-thread launch',
     );
@@ -486,6 +489,10 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
     const execArgv = Object.hasOwn(record, 'execArgv')
       ? stringArrayOwnField(record, 'execArgv', 'node-entry bootstrap launch')
       : undefined;
+    const mapsTold = optionalOwnField(record, 'mapsTold');
+    if (mapsTold !== undefined && !(mapsTold instanceof Uint8Array)) {
+      throw new TypeError('node-entry bootstrap launch.mapsTold must be a Uint8Array');
+    }
     return Object.freeze({
       kind: 'worker-thread',
       remoteFs,
@@ -499,6 +506,7 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
         ? {}
         : { runtimeBindings: snapshotNodeEntryRuntimeBindings(runtimeBindings) }),
       ...(execArgv === undefined ? {} : { execArgv }),
+      ...(mapsTold === undefined ? {} : { mapsTold }),
     });
   }
   throw new TypeError('node-entry bootstrap launch.kind must be program, eval, or worker-thread');

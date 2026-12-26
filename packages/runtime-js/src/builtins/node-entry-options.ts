@@ -35,7 +35,8 @@ export function startNodeProcess(vfs: FsSync, cwd: string): void {
   const execArgv = process?.execArgv ?? [];
   const env = process?.env ?? {};
   // A Worker takes no env file of its own (Node): its environment is its parent's.
-  const worker = readNodeEntryBootstrapIfPresent()?.launch.kind === 'worker-thread';
+  const launch = readNodeEntryBootstrapIfPresent()?.launch;
+  const worker = launch?.kind === 'worker-thread';
   const files = worker
     ? {}
     : readStartupEnvFiles(vfs, cwd, [...execArgv, ...(process?.argv?.slice(1) ?? [])], (text) =>
@@ -58,6 +59,7 @@ export function startNodeProcess(vfs: FsSync, cwd: string): void {
   // Node runs a Worker's program whatever `--check` says.
   installNodeStartupOptions(
     worker ? new Map([...values].filter(([name]) => name !== '--check')) : values,
+    worker ? launch.mapsTold : undefined,
   );
   // A Worker's own were told where it was made, its parent's by the parent.
   tellUndelivered(undelivered, (text) => worker || process?.stderr?.write(text));

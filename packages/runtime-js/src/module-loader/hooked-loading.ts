@@ -189,6 +189,9 @@ export function filenameToUrl(filename: string): string {
   return isAbsolute(filename) ? fileURLFromResolvedPath(filename).href : filename;
 }
 
+/** Who imports the main, in Node's errors. */
+export const mainImporter = (): string => `${getProcessCwd()}/`;
+
 /** The module's own URL. */
 export const moduleUrl = ({ id, url }: ResolvedModule): string => url ?? filenameToUrl(id);
 
@@ -423,7 +426,9 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
         throw new ERR_INVALID_URL(specifier);
       }
     }
-    const fromFile = parent?.protocol === 'file:' ? urlToPath(parent.href) : '/[module]';
+    // Without a parent: the process's main, by its URL.
+    const exact = parentURL === undefined;
+    const fromFile = parent?.protocol === 'file:' ? urlToPath(parent.href) : mainImporter();
     // The query and hash stay in the module's URL; the resolver takes the path.
     const url =
       isPathLike(specifier) || specifier.startsWith('file:')
@@ -435,7 +440,7 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
         ? url.href.slice(0, url.href.length - suffix.length)
         : specifier;
     const target = underConditions(context.conditions, 'import', () =>
-      resolver.resolvePath(named, { fromFile, esm: true }),
+      resolver.resolvePath(named, { fromFile, esm: true, exact }),
     );
     if (target.kind === 'builtin') return { __proto__: null, url: target.id, format: 'builtin' };
     const path = realPath(target.path);

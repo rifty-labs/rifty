@@ -11,9 +11,6 @@ import {
   awaitDrain,
   beginNodeEvalExplicitExit,
   beginNodeEvalUnhandled,
-  installEventLoopKeepalive,
-  installUnhandledErrorTrap,
-  installUnhandledRejectionTrap,
   readByLoop,
   recordRejection,
   ref,
@@ -22,6 +19,11 @@ import {
   resetKeepalive,
   unref,
 } from './event-loop-keepalive.ts';
+import {
+  installEventLoopKeepalive,
+  installUnhandledErrorTrap,
+  installUnhandledRejectionTrap,
+} from './realm-error-traps.ts';
 
 afterEach(() => {
   resetKeepalive();
