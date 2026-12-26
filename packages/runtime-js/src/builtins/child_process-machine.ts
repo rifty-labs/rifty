@@ -31,7 +31,7 @@ export function nodeAnswer(
 export function machineProgram(name: string, args: readonly string[]): ChildCommandProgram {
   if (name === 'ps') {
     return async (io) => {
-      const { stdout, code } = listProcesses(args);
+      const { stdout, code } = await listProcesses(args);
       io.stdout.write(stdout);
       return { code, signal: null };
     };
@@ -45,8 +45,8 @@ export function machineProgram(name: string, args: readonly string[]): ChildComm
   throw new Error(`child_process: no machine program ${name}`);
 }
 
-function listProcesses(args: readonly string[]): ProcessListing {
-  const listing = formatProcessSnapshot(args, readRootProcessSnapshot());
+async function listProcesses(args: readonly string[]): Promise<ProcessListing> {
+  const listing = await formatProcessSnapshot(args, readRootProcessSnapshot);
   if (listing !== null) return listing;
   throw new NotImplementedError('child_process.ps', `unsupported ps form: ps ${args.join(' ')}`);
 }

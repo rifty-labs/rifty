@@ -6,7 +6,7 @@ export function createOwnerProcessListCommand(
   snapshot: () => readonly ProcessSnapshot[],
 ): ShellCommand {
   return async (args, ctx) => {
-    const listing = formatProcessSnapshot(args, snapshot());
+    const listing = await formatProcessSnapshot(args, snapshot);
     if (listing === null) {
       throw new NotImplementedError('workbench.ps', `unsupported ps form: ps ${args.join(' ')}`);
     }
