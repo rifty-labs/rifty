@@ -1160,8 +1160,8 @@ const written = [];
 await pipeline(Readable.from(['c', 'd']), new Writable({ write(chunk, _, done) { written.push(String(chunk)); done(); } }));
 lines.push(\`works \${await text(Readable.from(['a', 'b']))} \${written.join('')} \${await new Blob(['x']).text()}\`);
 writeFileSync(\`/absent/web-streams-\${realm}.txt\`, lines.join('\\n'));
-// A browser global whose class derives from the browser's stream class: listed, not asserted (whether
-// I5 covers it is the user's open question, map.md).
+// A browser global whose class derives from the browser's stream class: listed, not asserted (outside I5,
+// which covers Node's surface: goal.md Decisions, user 2026-12-26).
 const derived = Object.getOwnPropertyNames(globalThis).filter((name) => {
   try {
     const own = globalThis[name];

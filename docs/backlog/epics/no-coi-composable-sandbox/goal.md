@@ -84,8 +84,8 @@ bytes (the set spec lists source paths; the bench measures stock). Last recorded
 commit not recorded in S3). Stock bytes on 1d68cb235: unchecked (I1, the bench stopped).
 status draft: README §FIT 5 — the scenario on the public composition as an executable e2e, committed red and marked
 expected-failure, does not exist (no `test.fail` under `tests/no-coi`; the set spec passes on a fixture); map item 3
-makes it the flip's condition, with the user's confirmation of what the manager took (Decisions): the git-refusal
-clause is the manager's, and item 1's artifacts clause has no user words (the 2026-12-18 quote is on bytes).
+makes it the flip's condition. The user's confirmation of what the manager took (Decisions: the git-refusal clause,
+item 1's artifacts clause), the flip's other condition, is given: 2026-12-26, «ок».
 Pre-epic reading, as recorded 2026-12-17/18 (the invariants and the map compare with it). Bytes: main 7fc96c152
 (raw: a81072fa0:perf/no-coi-build-baseline.json; its gitSha differs from main in no file of packages/). Times: one
 reading on 1051f1db3, load not recorded (raw:
@@ -119,7 +119,9 @@ distribution/no-coi-snapshot-apply-slower-than-install.md). -->
 - I4. One implementation: the full sandbox is the same code composed with everything, and
   every existing no-COI spec passes on it unchanged.
 - I5. Using anything uncomposed, by any way in (a Node module, `npm run`, storage, a child
-  process, a preview), throws an error naming the capability to add. Where Node's own function
+  process, a preview), throws an error naming the capability to add. It speaks of Node's surface: what
+  the browser's own APIs still give a program (the browser's streams by `navigator.storage`, by the kept
+  host fetch, by the browser names the toolchain Worker keeps, ADR-0675 §6) is not this invariant's. Where Node's own function
   returns a promise, the error is that promise's rejection. Importing an uncomposed Node
   module still works; a member that is a function in Node can be read, and calling or constructing
   it throws naming the module, the member and the capability; any other member throws on read. No
@@ -164,12 +166,12 @@ evidence, not the user's full conversation; the facts below were checked against
   a plain build. Partly supersedes ADR-0443 §2; the ADR comes with that PR.
 - PR #760 is a source of ideas and code for small PRs, closed when this goal is done (user,
   2026-12-17).
-- Taken by the manager, 2026-12-17, the user may overturn; the user's answers of 2026-12-18 in each, on what they
+- Taken by the manager, 2026-12-17; the user's answers of 2026-12-18 and 2026-12-26 in each, on what they
   quote:
   - «минимальный размер» is counted in bytes fetched until the build ends; code of an uncomposed
-    capability is also absent from the artifacts (Outcome). User, 2026-12-18, on bytes until the
+    capability is also absent from the artifacts (Outcome; user, 2026-12-26: «ок»). User, 2026-12-18, on bytes until the
     build ends: «и стартовый набор смотрим и финальный» — before ready and until built, both.
-  - OPFS storage is the embedder's choice beside the set. The smallest set, the one I2 speaks of, runs
+  - OPFS storage is the embedder's choice beside the set (user, 2026-12-26: «ок»). The smallest set, the one I2 speaks of, runs
     in memory; adding storage keeps the project across a page reload. Both are measured. User,
     2026-12-18: «ок если что-то значительно экономит».
   - The set runs tools with `runBin`. `npm run <script>` needs the shell capability and is measured as
@@ -184,9 +186,13 @@ evidence, not the user's full conversation; the facts below were checked against
   measurements holds the machine about three hours while `main` moves on (user, 2026-12-24: «ок»).
 - I5 covers every way in, not only Node modules. Weak spot: a little refusal code stays in the set
   (user, 2026-12-24: «ок»).
+- What the browser's own APIs give a program is not I5's: it covers Node's surface. Hiding browser-only
+  names lives in `backlog/runtime-js/guest-browser-only-globals` and
+  `backlog/runtime-js/browser-host-guest-navigator`. Weak spot: code written for the browser can use
+  streams in a set that has none of Node's (user, 2026-12-26: «ок»).
 - git is a capability of its own beside shell. Weak spot: a host with shell and git names two
   capabilities (user, 2026-12-24: «ок»). A shell without it answers `git` with the I5 error
-  (manager, 2026-12-17).
+  (manager, 2026-12-17; user, 2026-12-26: «ок»).
 - The scenario starts from a dependency snapshot; `npm install` is an optional capability, measured
   as its own route (user, 2026-12-18: «в сценарии install опционален. Хочется чтобы был минимальный
   размер при работе из снэпшота с зависимостями»).
