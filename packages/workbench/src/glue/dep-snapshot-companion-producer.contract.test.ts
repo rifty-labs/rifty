@@ -16,7 +16,8 @@ import { produceDependencySnapshot } from '../index.ts';
 const companion = 'node_modules/@rollup/wasm-node';
 const estree = 'node_modules/@types/estree';
 /** Only the twin asks for it: Rollup 4.67.5+ no longer does. */
-const lzma = 'node_modules/@napi-rs/lzma-linux-x64-gnu';
+const lzmaName = '@napi-rs/lzma-linux-x64-gnu';
+const lzma = `node_modules/${lzmaName}`;
 const directories: string[] = [];
 type InputName = Parameters<typeof inputFixture>[0];
 
@@ -302,6 +303,53 @@ describe('public producer admits only actual declared companion acquisitions', R
     });
     expect(await refusal(options)).toContain(
       'Dependency snapshot requires a caller lockfile pin for node_modules/fsevents',
+    );
+  });
+
+  it('[fault: provenance-lie] an entry not on disk that the project root also asks for needs a caller pin', async () => {
+    const requests = { [lzmaName]: '1.5.3' };
+    const { options } = await prepare('twin-optional', (lock) => {
+      lock.packages['']!.optionalDependencies = requests;
+    });
+    const manifest = { ...JSON.parse(options.packageJsonText), optionalDependencies: requests };
+    expect(await refusal({ ...options, packageJsonText: JSON.stringify(manifest) })).toContain(
+      `Dependency snapshot requires a caller lockfile pin for ${lzma}`,
+    );
+  });
+
+  it('[fault: provenance-lie] an entry not on disk that a caller package asks for as an optional peer needs a caller pin', async () => {
+    const { options } = await prepare('twin-optional', (lock) => {
+      Object.assign(lock.packages[estree]!, {
+        peerDependencies: { [lzmaName]: '1.5.3' },
+        peerDependenciesMeta: { [lzmaName]: { optional: true } },
+      });
+    });
+    expect(await refusal(options)).toContain(
+      `Dependency snapshot requires a caller lockfile pin for ${lzma}`,
+    );
+  });
+
+  it('[fault: provenance-lie] an entry not on disk that a caller package off disk asks for needs a caller pin', async () => {
+    const { options } = await prepare('twin-optional', (lock) => {
+      // darwin-only fsevents is inert here, yet the caller's.
+      lock.packages['node_modules/fsevents']!.dependencies = {
+        [lzmaName]: '1.5.3',
+      };
+    });
+    expect(await refusal(options)).toContain(
+      `Dependency snapshot requires a caller lockfile pin for ${lzma}`,
+    );
+  });
+
+  it('[fault: provenance-lie] a platform package of a substituted esbuild the caller does not pin needs a caller pin', async () => {
+    const platform = 'node_modules/@esbuild/linux-x64';
+    const { options } = await prepare('nested', (lock) => {
+      // No pin is no other version: nothing says rifty picked it.
+      Reflect.deleteProperty(lock.packages, 'node_modules/esbuild');
+      Reflect.deleteProperty(lock.packages, platform);
+    });
+    expect(await refusal(options)).toContain(
+      `Dependency snapshot requires a caller lockfile pin for ${platform}`,
     );
   });
 

@@ -253,15 +253,6 @@
       "tarball": "https://registry.npmjs.org/@rollup/wasm-node/-/wasm-node-4.71.1.tgz",
       "integrity": "sha512-J2IYdNaDNeOxJ8/Q5//26woN9GO9cAeiyaYET9HWN8Z9jA3UVjSAR0L5noVp/6qMj7uUlsEFxjKTGyc7lq9ZGw==",
       "bytes": 878228
-    },
-    {
-      "name": "esbuild",
-      "version": "0.28.2",
-      "file": "esbuild-0.28.2",
-      "metadataUrl": "https://registry.npmjs.org/esbuild/0.28.2",
-      "tarball": "https://registry.npmjs.org/esbuild/-/esbuild-0.28.2.tgz",
-      "integrity": "sha512-HKVLS8dvII+xoKW9kmqxbRKrnWEXfJJr/FZhhJmiqIB0e053QNYFqOBouTMO/k5sID4MvCiUCvv8b9M4h32wIA==",
-      "bytes": 34207
     }
   ],
   "metadata": [

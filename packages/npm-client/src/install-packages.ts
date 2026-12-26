@@ -330,24 +330,21 @@ export async function installPackages(
 }
 
 /**
- * Lock entries not on disk that no edge of the project's tree leads to: only `own` packages (rifty's
- * twins, those it picked another version of) and entries like these ask for them. Arborist's edges
- * decide, never a path.
+ * Lock entries not on disk that only `own` packages (rifty's twins, those it picked another version
+ * of) ask for: no edge of the project's tree leads to them. Arborist's edges decide, never a path.
+ * A bundled one is in its parent's tarball, so on disk.
  */
 export function askedOnlyBy(root: ArboristNode, own: Iterable<ArboristNode>): readonly string[] {
   const asking = new Set(own);
-  const alone: string[] = [];
-  for (let grew = true; grew; ) {
-    grew = false;
-    for (const node of root.inventory.values()) {
-      if (asking.has(node) || !node.inert || node.inDepBundle || node.edgesIn.size === 0) continue;
-      if (![...node.edgesIn].every(({ from }) => asking.has(from))) continue;
-      asking.add(node);
-      alone.push(node.location);
-      grew = true;
-    }
-  }
-  return alone;
+  return [...root.inventory.values()]
+    .filter(
+      ({ inert, inDepBundle, edgesIn }) =>
+        inert &&
+        !inDepBundle &&
+        edgesIn.size > 0 &&
+        [...edgesIn].every(({ from }) => asking.has(from)),
+    )
+    .map(({ location }) => location);
 }
 
 /** Of a package whose registry gives none: where npm has the field, before all but these three. */
