@@ -129,12 +129,17 @@ export {
   PREVIEW_PREFIX_RE,
   PREVIEW_LOCAL_HOST,
   PREVIEW_TRANSPORT_ERROR_HEADER,
+  PREVIEW_ADDRESS_TIMING,
+  PREVIEW_OPENER_ASK,
+  PREVIEW_CHILD_CLAIM,
+  PREVIEW_PAGE_LISTENS,
   isPreviewUpstreamResponse,
   normalizePreviewPrefix,
   previewPrefixPattern,
   buildPreviewPath,
   synthesizePreviewUrl,
   parsePreviewPath,
+  type PreviewOpenerQuestion,
   type PreviewTransportErrorSource,
 } from './preview-protocol.ts';
 export { type TabMemory, readTabMemory } from './tab-memory.ts';

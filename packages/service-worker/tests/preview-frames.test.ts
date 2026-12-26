@@ -1,0 +1,350 @@
+/**
+ * How the SW finds the port of a page that shows no prefix (ADR-0690), over `createPreviewInterceptor`
+ * with a scope of fake clients. The pages' side and the browser's client ids are proved in a browser:
+ * `tests/browser-unit/preview-page-address.spec.ts`.
+ */
+import {
+  PREVIEW_CHILD_CLAIM,
+  PREVIEW_OPENER_ASK,
+  PREVIEW_PAGE_LISTENS,
+  type PreviewOpenerQuestion,
+} from '@riftydev/io';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createPreviewInterceptor } from '../src/preview-bridge.ts';
+import { SW_FRAME_VERSION, SW_PREVIEW_READY, SW_ROUTING_VERSION } from '../src/protocol.ts';
+
+type Ask = PreviewOpenerQuestion & { readonly token: string };
+type Asked = (ask: Ask, port: MessagePort) => void;
+
+interface FakeClient {
+  readonly id: string;
+  readonly type: 'window';
+  readonly url: string;
+  readonly frameType: 'top-level' | 'nested';
+  postMessage(message: unknown, transfer?: Transferable[]): void;
+}
+
+/** The program's answer names what reached it. */
+function host(): FakeClient {
+  return {
+    id: 'host',
+    type: 'window',
+    url: 'http://x/',
+    frameType: 'top-level',
+    postMessage(message, transfer = []) {
+      const { request } = message as { request: { port: number; url: string } };
+      (transfer[0] as MessagePort).postMessage({
+        status: 200,
+        statusText: '',
+        headers: {},
+        body: new TextEncoder().encode(`${request.port} ${new URL(request.url).pathname}`),
+      });
+    },
+  };
+}
+
+function page(
+  id: string,
+  url: string,
+  asked: Asked = () => {},
+  frameType: FakeClient['frameType'] = 'nested',
+): FakeClient {
+  return {
+    id,
+    type: 'window',
+    url,
+    frameType,
+    postMessage(message, transfer = []) {
+      expect(message).toMatchObject({ type: PREVIEW_OPENER_ASK });
+      asked(message as Ask, transfer[0] as MessagePort);
+    },
+  };
+}
+
+interface Navigation {
+  readonly clientId?: string;
+  readonly resultingClientId?: string;
+  readonly mode?: RequestMode;
+  readonly destination?: RequestDestination;
+  readonly referrer?: string;
+}
+
+function install(clients: FakeClient[], registrationScope = 'http://x/', previewPrefix?: string) {
+  const listeners: Record<string, ((event: unknown) => void)[]> = {};
+  const scope = {
+    clients: {
+      matchAll: async () => clients,
+      get: async (id: string) => clients.find((client) => client.id === id),
+    },
+    location: { origin: 'http://x' },
+    registration: { scope: registrationScope },
+    addEventListener: (type: string, listener: (event: unknown) => void) => {
+      listeners[type] = [...(listeners[type] ?? []), listener];
+    },
+    removeEventListener: () => {},
+  };
+  const interceptor = createPreviewInterceptor(scope as unknown as ServiceWorkerGlobalScope, {
+    previewPrefix,
+  });
+  const send = (data: unknown, source: FakeClient | undefined, ports: MessagePort[] = []): void => {
+    for (const listener of listeners.message ?? []) listener({ data, source, ports });
+  };
+  const ready = (source: FakeClient, ports: number[]): void =>
+    send(
+      {
+        type: SW_PREVIEW_READY,
+        frameVersion: SW_FRAME_VERSION,
+        routingVersion: SW_ROUTING_VERSION,
+        ports,
+      },
+      source,
+    );
+  /** Undefined: the SW left the request alone. */
+  const fetchEvent = (path: string, init: Navigation = {}): Promise<Response> | undefined => {
+    const request = new Request(`http://x${path}`);
+    for (const [key, value] of Object.entries({
+      mode: init.mode ?? 'cors',
+      destination: init.destination ?? '',
+      referrer: init.referrer ?? '',
+    }))
+      Object.defineProperty(request, key, { value });
+    let response: Promise<Response> | undefined;
+    const event = {
+      request,
+      clientId: init.clientId ?? '',
+      resultingClientId: init.resultingClientId ?? '',
+      respondWith: (answer: Promise<Response>) => {
+        response = answer;
+      },
+    };
+    for (const listener of listeners.fetch ?? []) listener(event);
+    return response;
+  };
+  return { send, ready, fetchEvent, interceptor };
+}
+
+const yes: Asked = (_ask, port) => port.postMessage(true);
+const no: Asked = (_ask, port) => port.postMessage(false);
+/** A new frame or window: the browser gives its first navigation no client. */
+const opened = (destination: RequestDestination = 'iframe'): Navigation => ({
+  mode: 'navigate',
+  destination,
+  referrer: 'http://x/',
+  resultingClientId: 'new',
+});
+
+let network: ReturnType<typeof vi.spyOn>;
+beforeEach(() => {
+  network = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('network'));
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+describe('a client the SW does not know (it restarted)', () => {
+  it('is a page of the port its creation URL names, whatever its address is now', async () => {
+    const shell = host();
+    const sw = install([shell, page('guest', 'http://x/preview/5173/')]);
+    sw.ready(shell, [5173]);
+    const answer = await sw.fetchEvent('/api/x', { clientId: 'guest', referrer: 'http://x/p' });
+    expect(await answer?.text()).toBe('5173 /api/x');
+    expect(network).not.toHaveBeenCalled();
+  });
+
+  it('owns no bridge when its creation URL is a preview (ADR-0160)', async () => {
+    vi.useFakeTimers();
+    const taken = vi.fn();
+    const guest = { ...page('guest', 'http://x/preview/5173/'), postMessage: taken };
+    const sw = install([guest]);
+    sw.ready(guest, [3000]);
+    const answer = sw.fetchEvent('/preview/3000/', { mode: 'navigate', destination: 'document' });
+    await vi.advanceTimersByTimeAsync(3_001);
+    expect((await answer)?.status).toBe(503);
+    expect(taken).not.toHaveBeenCalled();
+    expect(sw.interceptor.isPreviewDocumentClient('guest', guest.url)).toBe(true);
+    expect(sw.interceptor.isPreviewDocumentClient('host', 'http://x/')).toBe(false);
+  });
+
+  it('a host page asks no program page', async () => {
+    const asked = vi.fn(no);
+    const sw = install([host(), page('guest', 'http://x/preview/5173/', asked)]);
+    const answer = await sw.fetchEvent('/account', {
+      mode: 'navigate',
+      destination: 'document',
+      clientId: 'host',
+      referrer: 'http://x/',
+    });
+    expect(await answer?.text()).toBe('network');
+    expect(asked).not.toHaveBeenCalled();
+  });
+});
+
+describe('a navigation without a client', () => {
+  it('of a frame the page made goes to the address with the prefix', async () => {
+    const asked = vi.fn(yes);
+    const sw = install([host(), page('guest', 'http://x/preview/5173/', asked)]);
+    const answer = await sw.fetchEvent('/inner?q=1', opened());
+    expect(answer?.status).toBe(307);
+    expect(answer?.headers.get('location')).toBe('http://x/preview/5173/inner?q=1');
+    expect(asked.mock.calls[0]?.[0]).toMatchObject({
+      navigation: { url: 'http://x/inner?q=1', referrer: 'http://x/', newWindow: false },
+      nameless: false,
+    });
+  });
+
+  it('knows and restores the host’s own prefix (ADR-0409)', async () => {
+    const guest = page('guest', 'http://x/sandbox/p/5173/', yes);
+    const sw = install([host(), guest], 'http://x/', '/sandbox/p/');
+    expect((await sw.fetchEvent('/inner', opened()))?.headers.get('location')).toBe(
+      'http://x/sandbox/p/5173/inner',
+    );
+  });
+
+  it('of a window the page opened is served at the address on show, its redirect too', async () => {
+    const shell = host();
+    const asked = vi.fn(yes);
+    const sw = install([shell, page('guest', 'http://x/preview/5173/', asked)]);
+    sw.ready(shell, [5173]);
+    expect(await (await sw.fetchEvent('/login', opened('document')))?.text()).toBe('5173 /login');
+    expect(await (await sw.fetchEvent('/done', opened('document')))?.text()).toBe('5173 /done');
+    expect(asked).toHaveBeenCalledTimes(1);
+  });
+
+  it('goes to the page that said yes, not to another port', async () => {
+    const sw = install([
+      host(),
+      page('one', 'http://x/preview/3000/', no),
+      page('two', 'http://x/preview/5173/', yes),
+    ]);
+    expect((await sw.fetchEvent('/inner', opened()))?.headers.get('location')).toBe(
+      'http://x/preview/5173/inner',
+    );
+  });
+
+  it('is the host’s when every page says no, or there is none', async () => {
+    for (const pages of [[page('guest', 'http://x/preview/5173/', no)], []]) {
+      const answer = await install([host(), ...pages]).fetchEvent('/inner', opened());
+      expect(await answer?.text()).toBe('network');
+    }
+  });
+
+  it('without a referrer of this origin (typed, from another site) passes the SW by', () => {
+    const sw = install([page('guest', 'http://x/preview/5173/', yes)]);
+    for (const referrer of ['', 'https://elsewhere.example/'])
+      expect(sw.fetchEvent('/', { ...opened('document'), referrer })).toBeUndefined();
+  });
+
+  it('waits 3 s for a hung page, says so, and does not wait for it again until it answers', async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const ports: MessagePort[] = [];
+    const hung = page('hung', 'http://x/preview/5173/', (_ask, port) => ports.push(port));
+    const sw = install([host(), hung]);
+    let answered = false;
+    const first = sw.fetchEvent('/inner', { ...opened(), resultingClientId: 'a' });
+    first?.then(() => {
+      answered = true;
+    });
+    await vi.advanceTimersByTimeAsync(2_999);
+    expect(answered).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await (await first)?.text()).toBe('network');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('http://x/inner goes to the host'));
+
+    const second = await sw.fetchEvent('/inner', { ...opened(), resultingClientId: 'b' });
+    expect(await second?.text()).toBe('network');
+    expect(ports).toHaveLength(1);
+
+    vi.useRealTimers();
+    ports[0]?.postMessage(true);
+    let frame = 0;
+    await vi.waitFor(async () => {
+      void sw.fetchEvent('/inner', { ...opened(), resultingClientId: `later-${frame++}` });
+      await Promise.resolve();
+      expect(ports.length).toBeGreaterThan(1);
+    });
+  });
+
+  it('does not wait for a page that never said it listens (JSON, a CSP without inline scripts)', async () => {
+    const shell = host();
+    const asked = vi.fn();
+    const guest = page('guest', 'http://x/preview/5173/data.json', asked);
+    const sw = install([shell, guest]);
+    sw.ready(shell, [5173]);
+    await sw.fetchEvent('/preview/5173/data.json', {
+      mode: 'navigate',
+      destination: 'iframe',
+      resultingClientId: 'guest',
+    });
+    expect(await (await sw.fetchEvent('/inner', opened()))?.text()).toBe('network');
+    expect(asked).not.toHaveBeenCalled();
+
+    sw.send({ type: PREVIEW_PAGE_LISTENS }, guest);
+    void sw.fetchEvent('/inner', { ...opened(), resultingClientId: 'later' });
+    await vi.waitFor(() => expect(asked).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('a document without an address (`about:srcdoc`)', () => {
+  const claim = (sw: ReturnType<typeof install>, source: FakeClient, token: string): void =>
+    sw.send({ type: PREVIEW_CHILD_CLAIM, token, port: 3000 }, source, [new MessageChannel().port2]);
+
+  it('is of the page whose token it names, whatever port the message states', async () => {
+    const shell = host();
+    const child = page('child', 'about:srcdoc');
+    const guest = page('guest', 'http://x/preview/5173/', (ask, port) => {
+      expect(ask).toMatchObject({ navigation: null, nameless: true });
+      claim(sw, child, ask.token);
+      port.postMessage(false);
+    });
+    const sw = install([shell, guest, child]);
+    sw.ready(shell, [5173, 3000]);
+    const answer = await sw.fetchEvent('/api/x', { clientId: 'child' });
+    expect(await answer?.text()).toBe('5173 /api/x');
+  });
+
+  it('is the host’s when it names no token of ours, and an addressed client claims nothing', async () => {
+    const shell = host();
+    const child = page('child', 'about:srcdoc');
+    const guest = page('guest', 'http://x/preview/5173/', (ask, port) => {
+      claim(sw, child, 'forged');
+      claim(sw, shell, ask.token);
+      port.postMessage(false);
+    });
+    const sw = install([shell, guest, child]);
+    sw.ready(shell, [5173]);
+    for (const clientId of ['child', 'host'])
+      expect(await (await sw.fetchEvent('/api/x', { clientId }))?.text()).toBe('network');
+  });
+});
+
+describe('the mark a page takes its prefix off by', () => {
+  const marks = async (scope: string, destination: RequestDestination): Promise<string | null> => {
+    const shell = host();
+    const sw = install([shell], scope);
+    sw.ready(shell, [5173]);
+    const answer = await sw.fetchEvent('/preview/5173/', { mode: 'navigate', destination });
+    return answer?.headers.get('server-timing') ?? null;
+  };
+
+  it('is on a frame’s document, not on a tab’s, and not under a scope narrower than the origin', async () => {
+    expect(await marks('http://x/', 'iframe')).toBe('rifty-preview-address-v1');
+    expect(await marks('http://x/', 'document')).toBeNull();
+    expect(await marks('http://x/preview/', 'iframe')).toBeNull();
+  });
+});
+
+it('keeps every live page past 256 others', async () => {
+  const shell = host();
+  const guest = page('guest', 'about:srcdoc');
+  const sw = install([shell, guest]);
+  sw.ready(shell, [5173]);
+  const load = (resultingClientId: string): Promise<Response> | undefined =>
+    sw.fetchEvent('/preview/5173/', { mode: 'navigate', destination: 'iframe', resultingClientId });
+  await load('guest');
+  vi.useFakeTimers({ now: Date.now() + 120_000, toFake: ['Date'] });
+  for (let i = 0; i < 300; i++) await load(`gone-${i}`);
+  expect(await (await sw.fetchEvent('/api/x', { clientId: 'guest' }))?.text()).toBe('5173 /api/x');
+  expect(sw.interceptor.isPreviewDocumentClient('guest')).toBe(true);
+});

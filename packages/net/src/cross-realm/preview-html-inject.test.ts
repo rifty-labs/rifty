@@ -4,7 +4,7 @@ import { PREVIEW_WS_BRIDGE_MARKER, injectPreviewWebSocketBridge } from './previe
 describe('injectPreviewWebSocketBridge (ADR-0189)', () => {
   it('head-prepends a marker-guarded bridge script carrying the preview-port remap', () => {
     const html = '<!doctype html><html><head><title>t</title></head><body>x</body></html>';
-    const out = injectPreviewWebSocketBridge(html);
+    const out = injectPreviewWebSocketBridge(html, 5173);
 
     const scriptAt = out.indexOf(`<script ${PREVIEW_WS_BRIDGE_MARKER}>`);
     expect(scriptAt).toBeGreaterThan(-1);
@@ -16,29 +16,29 @@ describe('injectPreviewWebSocketBridge (ADR-0189)', () => {
 
   it('injects into documents without a <head> tag', () => {
     const html = '<html><body>plain</body></html>';
-    const out = injectPreviewWebSocketBridge(html);
+    const out = injectPreviewWebSocketBridge(html, 5173);
 
     expect(out).toContain(`<script ${PREVIEW_WS_BRIDGE_MARKER}>`);
     expect(out.indexOf('<script')).toBeLessThan(out.indexOf('<body>'));
   });
 
   it('injects into fragment-only bodies (no <html>)', () => {
-    const out = injectPreviewWebSocketBridge('<p>bare</p>');
+    const out = injectPreviewWebSocketBridge('<p>bare</p>', 5173);
 
     expect(out.startsWith(`<script ${PREVIEW_WS_BRIDGE_MARKER}>`)).toBe(true);
     expect(out.endsWith('<p>bare</p>')).toBe(true);
   });
 
   it('is idempotent — marker-guarded against double injection', () => {
-    const once = injectPreviewWebSocketBridge('<html><head></head><body></body></html>');
-    const twice = injectPreviewWebSocketBridge(once);
+    const once = injectPreviewWebSocketBridge('<html><head></head><body></body></html>', 5173);
+    const twice = injectPreviewWebSocketBridge(once, 5173);
 
     expect(twice).toBe(once);
   });
 
   it('handles head tags with attributes and mixed case', () => {
     const html = '<HTML><HEAD lang="en"><meta charset="utf-8"></HEAD><body></body></HTML>';
-    const out = injectPreviewWebSocketBridge(html);
+    const out = injectPreviewWebSocketBridge(html, 5173);
 
     const scriptAt = out.indexOf(`<script ${PREVIEW_WS_BRIDGE_MARKER}>`);
     expect(scriptAt).toBeGreaterThan(-1);

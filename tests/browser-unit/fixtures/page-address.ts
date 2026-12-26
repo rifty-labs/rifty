@@ -1,0 +1,347 @@
+/**
+ * What a program's page sees of its address in the preview, and which page a navigation belongs to
+ * (ADR-0690). Shared by the COI and no-COI lanes: the host page serves `page-address/server.mjs` at
+ * 5173 and 3000 through the real Service Worker.
+ */
+import { readFileSync, readdirSync } from 'node:fs';
+import { type Frame, type Page, expect } from '@playwright/test';
+
+const root = new URL('./page-address/', import.meta.url);
+
+export function pageAddressFiles(dir: string): Record<string, string> {
+  const read = (path: string): [string, string][] =>
+    readdirSync(new URL(path, root), { withFileTypes: true }).flatMap((entry) =>
+      entry.isDirectory()
+        ? read(`${path}${entry.name}/`)
+        : [
+            [
+              `/${path}${entry.name}`.slice(dir.length),
+              readFileSync(new URL(`${path}${entry.name}`, root), 'utf8'),
+            ] as [string, string],
+          ],
+    );
+  return Object.fromEntries(read(dir));
+}
+
+/** `{seen, at}`: what the server answered to, and the address the page shows. */
+export const seen = (target: Frame | Page) =>
+  target.evaluate(() => ({
+    seen: document.querySelector('h1')?.textContent,
+    at: location.pathname + location.search + location.hash,
+  }));
+
+/** Opens `url` in a frame of the host page. */
+export async function openFrame(page: Page, url: string, name: string): Promise<Frame> {
+  await page.evaluate(
+    ([url, name]) =>
+      new Promise<void>((resolve) => {
+        document.querySelector(`iframe[name="${name}"]`)?.remove();
+        const frame = document.createElement('iframe');
+        frame.name = name as string;
+        frame.addEventListener('load', () => resolve(), { once: true });
+        frame.src = url as string;
+        document.body.append(frame);
+      }),
+    [url, name],
+  );
+  return frameOf(page, name);
+}
+
+const frameOf = (page: Page, name: string): Frame => {
+  const frame = page.frame({ name });
+  if (frame === null) throw new Error(`no frame ${name}`);
+  return frame;
+};
+
+/** Runs `source` in the page after this call returns: it may leave the document. */
+const act = (target: Frame | Page, source: string): Promise<void> =>
+  target.evaluate((text) => {
+    setTimeout(() => new Function(text)());
+  }, source);
+
+/** As the browser does after 30 s without an event: the SW forgets every page. */
+export async function stopServiceWorker(page: Page): Promise<void> {
+  const session = await page.context().newCDPSession(page);
+  const stopped = new Promise<void>((resolve) =>
+    session.on('ServiceWorker.workerVersionUpdated', ({ versions }) => {
+      if (versions.length > 0 && versions.every((version) => version.runningStatus === 'stopped'))
+        resolve();
+    }),
+  );
+  await session.send('ServiceWorker.enable');
+  await session.send('ServiceWorker.stopAllWorkers');
+  await stopped;
+  await session.detach();
+}
+
+export async function proveNavigations(page: Page, url: string): Promise<void> {
+  const steps: readonly [act: string, seen: string, at: string][] = [
+    ['location.reload()', '5173 GET /a/b?q=1', '/a/b?q=1#h'],
+    ["document.querySelector('#absolute').click()", '5173 GET /about/?x=1', '/about/?x=1#top'],
+    ["document.querySelector('#relative').click()", '5173 GET /a/next/page', '/a/next/page'],
+    ["location.href = '/x'", '5173 GET /x', '/x'],
+    ["document.querySelector('#get').submit()", '5173 GET /search?q=1', '/search?q=1'],
+    ["document.querySelector('#post').requestSubmit()", '5173 POST /submit q=2', '/submit'],
+    ["document.querySelector('#see-other').submit()", '5173 GET /done', '/done'],
+    ["history.pushState(1, '', '/p?z'); location.reload()", '5173 GET /p?z', '/p?z'],
+  ];
+  for (const restarted of [false, true])
+    for (const [source, server, at] of steps) {
+      await openFrame(page, `${url}a/b?q=1#h`, 'program');
+      if (restarted) await stopServiceWorker(page);
+      await act(frameOf(page, 'program'), source);
+      await expect
+        .poll(() => seen(frameOf(page, 'program')).catch(() => null), {
+          message: `${source}${restarted ? ' after a SW restart' : ''}`,
+          timeout: 15_000,
+        })
+        .toEqual({ seen: server, at });
+    }
+}
+
+export async function provePageStart(page: Page, url: string): Promise<void> {
+  const frame = await openFrame(page, `${url}a/b?q=1#h`, 'program');
+  const origin = new URL(page.url()).origin;
+  const start = () => frameOf(page, 'program').evaluate(() => Reflect.get(window, 'atStart'));
+  expect(await start()).toEqual({
+    path: '/a/b',
+    state: null,
+    length: await page.evaluate(() => history.length),
+    base: `${origin}/a/b?q=1#h`,
+  });
+  // Both states of the entry outlive the reload, as without the prefix.
+  await frame.evaluate(() => {
+    history.pushState({ mine: 1 }, '', '/p');
+    Reflect.get(window, 'navigation').updateCurrentEntry({ state: { entry: 2 } });
+  });
+  const length = await page.evaluate(() => history.length);
+  await act(frame, 'location.reload()');
+  await expect.poll(start).toEqual({ path: '/p', state: { mine: 1 }, length, base: `${origin}/p` });
+  expect(
+    await frameOf(page, 'program').evaluate(() =>
+      Reflect.get(window, 'navigation').currentEntry.getState(),
+    ),
+  ).toEqual({ entry: 2 });
+}
+
+export async function proveFramesAndWorkers(
+  page: Page,
+  url: string,
+  otherUrl?: string,
+): Promise<void> {
+  const text = (target: Frame, path: string) =>
+    target.evaluate(async (path) => (await fetch(path)).text(), path);
+  const other = otherUrl === undefined ? null : await openFrame(page, otherUrl, 'other');
+  const frame = await openFrame(page, `${url}frames`, 'program');
+  const inner = () => seen(frameOf(page, 'inner')).catch(() => null);
+  await expect.poll(inner).toEqual({ seen: '5173 GET /inner', at: '/inner' });
+  await expect(
+    page.frameLocator('[name=program]').frameLocator('[name=srcdoc]').locator('body'),
+  ).toContainText('5173 GET /api/srcdoc');
+  for (const restarted of [false, true]) {
+    if (restarted) await stopServiceWorker(page);
+    expect(await text(frame, '/api/x')).toBe('5173 GET /api/x');
+    if (other) expect(await text(other, '/api/x')).toBe('3000 GET /api/x');
+    expect(await text(frameOf(page, 'srcdoc'), '/api/y')).toBe('5173 GET /api/y');
+    expect(
+      await frame.evaluate(
+        () =>
+          new Promise((resolve) => {
+            new Worker('/worker.js').onmessage = ({ data }) => resolve(data);
+          }),
+      ),
+    ).toBe('5173 GET /api/worker');
+    // A frame made blank, then sent somewhere: it has no document of the program to be known by.
+    await frame.evaluate(() => {
+      document.querySelector('[name=late]')?.remove();
+      const late = document.createElement('iframe');
+      late.name = 'late';
+      document.body.append(late);
+      (late.contentWindow as Window).location.href = '/late';
+    });
+    await expect
+      .poll(() => seen(frameOf(page, 'late')).catch(() => null))
+      .toEqual({ seen: '5173 GET /late', at: '/late' });
+  }
+}
+
+export async function provePopups(page: Page, url: string): Promise<void> {
+  const frame = await openFrame(page, `${url}frames`, 'program');
+  const post = "const form = document.querySelector('#post'); form.target = '_blank'; ";
+  const cases: readonly [target: Frame, act: string, seen: string, at: string][] = [
+    [frame, "document.querySelector('#blank').click()", '5173 GET /blank', '/blank'],
+    [frame, "document.querySelector('#moved').click()", '5173 GET /login', '/login'],
+    [frame, "window.open('/opened')", '5173 GET /opened', '/opened'],
+    [frame, "window.open('/apart', '', 'noopener')", '5173 GET /apart', '/apart'],
+    [frame, "window.open('').location.href = '/later'", '5173 GET /later', '/later'],
+    [
+      frame,
+      "Object.assign(document.createElement('a'), { href: '/detached', target: '_blank' }).click()",
+      '5173 GET /detached',
+      '/detached',
+    ],
+    [frame, `${post}form.requestSubmit()`, '5173 POST /submit q=2', '/submit'],
+    [frame, `${post}form.submit()`, '5173 POST /submit q=2', '/submit'],
+    [
+      frameOf(page, 'srcdoc'),
+      "document.querySelector('#out').click()",
+      '5173 GET /from-srcdoc',
+      '/from-srcdoc',
+    ],
+  ];
+  for (const [target, source, server, at] of cases) {
+    const opened = page.context().waitForEvent('page');
+    await act(target, source);
+    const popup = await opened;
+    await expect
+      .poll(() => seen(popup).catch(() => null), { message: source })
+      .toEqual({ seen: server, at });
+    await popup.close();
+  }
+}
+
+/** The host keeps its own: beside a program at the same address, with the same URL, and hung. */
+export async function proveHostKeepsItsOwn(page: Page, url: string): Promise<void> {
+  const host = new URL(page.url()).pathname;
+  const isHost = (target: Frame | Page) =>
+    target.evaluate(() => document.querySelector('script[src*="harness"]') !== null);
+  const frame = await openFrame(page, url, 'program');
+  // The program stands at the host's address, links there and shows a frame of the same URL.
+  await frame.evaluate((host) => {
+    history.pushState(null, '', host);
+    const link = Object.assign(document.createElement('a'), { href: host });
+    link.addEventListener('click', (event) => event.preventDefault());
+    document.body.append(link);
+    link.click();
+    const same = document.createElement('iframe');
+    same.name = 'same';
+    same.src = host;
+    document.body.append(same);
+  }, host);
+  await expect
+    .poll(() => seen(frameOf(page, 'same')).catch(() => null))
+    .toEqual({ seen: `5173 GET ${host}`, at: host });
+  expect(await isHost(await openFrame(page, host, 'own'))).toBe(true);
+  const opened = page.context().waitForEvent('page');
+  await page.evaluate((host) => void window.open(host), host);
+  const popup = await opened;
+  await expect.poll(() => isHost(popup).catch(() => null)).toBe(true);
+  await popup.close();
+
+  // A program page of another tab that never answers.
+  const tab = await page.context().newPage();
+  await tab.goto(new URL(url, page.url()).href);
+  await expect.poll(() => seen(tab)).toMatchObject({ seen: '5173 GET /' });
+  await act(tab, 'for (;;);');
+  expect(await isHost(await openFrame(page, host, 'own'))).toBe(true);
+  expect(await isHost(await openFrame(page, host, 'own'))).toBe(true);
+  expect(await page.evaluate(async (host) => (await fetch(host)).status, host)).toBe(200);
+  await tab.close({ runBeforeUnload: false });
+}
+
+/** ADR-0160: what a program says of itself moves neither the host's requests nor another port's. */
+export async function proveForgeryFails(page: Page, url: string, otherUrl?: string): Promise<void> {
+  const other = otherUrl === undefined ? null : await openFrame(page, otherUrl, 'other');
+  const frame = await openFrame(page, `${url}frames`, 'program');
+  const forge = (target: Frame) =>
+    target.evaluate(() => {
+      const worker = navigator.serviceWorker.controller as ServiceWorker;
+      const versions = { frameVersion: '1', routingVersion: '9' };
+      for (const message of [
+        { type: 'rifty:preview:child/v1', token: 'forged', port: 3000 },
+        { type: 'rifty:preview:listens/v1', port: 3000 },
+        { type: 'rifty:preview:ready', ports: [3000], ...versions },
+        { type: 'rifty:preview:goodbye', ports: [3000], ...versions },
+      ])
+        worker.postMessage(message);
+    });
+  const text = (target: Frame | Page, path: string) =>
+    target.evaluate(async (path) => (await fetch(path)).text(), path);
+  for (const restarted of [false, true]) {
+    if (restarted) await stopServiceWorker(page);
+    await forge(frame);
+    await forge(frameOf(page, 'srcdoc'));
+    if (other) expect(await text(other, '/api/x')).toBe('3000 GET /api/x');
+    expect(await text(frame, '/api/x')).toBe('5173 GET /api/x');
+    expect(await text(page, '/api/x')).not.toContain('GET /api/x');
+  }
+}
+
+/** The script does not run there, so the page keeps its prefix and is routed by it, as before. */
+export async function proveBlockedScript(page: Page, url: string): Promise<void> {
+  const path = new URL(url, page.url()).pathname;
+  const frame = await openFrame(page, `${url}csp`, 'program');
+  expect(await seen(frame)).toEqual({ seen: '5173 GET /csp', at: `${path}csp` });
+  expect(await frame.evaluate(async () => (await fetch('/api/x')).text())).toBe('5173 GET /api/x');
+  await act(frame, "document.querySelector('#absolute').click()");
+  await expect
+    .poll(() => seen(frameOf(page, 'program')).catch(() => null))
+    .toEqual({ seen: '5173 GET /about/?x=1', at: '/about/?x=1#top' });
+}
+
+type Write = (path: string, text: string) => Promise<void>;
+
+/** React Router, Vue Router and TanStack Router on one page of a Vite dev server, and a nested HTML. */
+export async function proveRouters(page: Page, url: string, write: Write): Promise<void> {
+  const program = page.frameLocator('[name=program]');
+  const shows = (route: string) =>
+    expect(program.locator('body'), route).toContainText(
+      new RegExp(`react-router: ${route}.*vue-router: ${route}.*tanstack-router: ${route}`, 's'),
+      { timeout: 60_000 },
+    );
+  const title = (text: string) =>
+    expect
+      .poll(() => frameOf(page, 'program').title(), { message: text, timeout: 30_000 })
+      .toBe(text);
+  await openFrame(page, url, 'program');
+  await shows('home');
+  await act(frameOf(page, 'program'), "location.href = '/about'");
+  await shows('about');
+  await act(frameOf(page, 'program'), 'location.reload()');
+  await shows('about');
+  await openFrame(page, `${url}about`, 'program');
+  await shows('about');
+
+  await openFrame(page, url, 'program');
+  await shows('home');
+  for (const router of ['react-router', 'vue-router', 'tanstack-router']) {
+    await program.locator(`#${router} a`).click();
+    await expect(program.locator(`#${router}`)).toContainText(`${router}: about`);
+  }
+  expect(await frameOf(page, 'program').evaluate(() => location.pathname)).toBe('/about');
+  // The same document: hot updates, not reloads.
+  await frameOf(page, 'program').evaluate(() => Reflect.set(window, 'kept', true));
+  await write('/word.js', "export const word = 'second';\n");
+  await title('second');
+  await stopServiceWorker(page);
+  await write('/word.js', "export const word = 'third';\n");
+  await title('third');
+  expect(await frameOf(page, 'program').evaluate(() => Reflect.get(window, 'kept'))).toBe(true);
+
+  const nested = pageAddressFiles('spa/')['/nested/index.html'] as string;
+  await openFrame(page, `${url}nested/index.html`, 'program');
+  await title('nested ready');
+  await write('/nested/index.html', nested.replace('before', 'after'));
+  await expect(program.locator('#nested')).toHaveText('after', { timeout: 30_000 });
+}
+
+/** A framework whose server renders the page and whose client compares the address with it. */
+export async function proveFramework(
+  page: Page,
+  url: string,
+  text: { readonly home: string; readonly about: string },
+): Promise<void> {
+  const heading = page.frameLocator('[name=program]').locator('h1');
+  const shows = (wanted: string) => expect(heading).toHaveText(wanted, { timeout: 60_000 });
+  await openFrame(page, url, 'program');
+  await shows(text.home);
+  await heading.locator('a').click();
+  await shows(text.about);
+  await act(frameOf(page, 'program'), 'location.reload()');
+  await shows(text.about);
+  await openFrame(page, `${url}about`, 'program');
+  await shows(text.about);
+}
+
+export const REACT_ROUTER = { home: 'home / live about', about: 'about /about /about live' };
+export const NEXT = { home: 'path / live about', about: 'path /about live about' };

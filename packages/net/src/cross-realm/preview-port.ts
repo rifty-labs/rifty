@@ -35,7 +35,6 @@ import {
   drainBodyWithDeadline,
   unboundedBodyError,
 } from './frame-body.ts';
-import { injectPreviewWebSocketBridge } from './preview-html-inject.ts';
 import {
   getPreviewTransportError,
   markPreviewTransportError,
@@ -273,6 +272,9 @@ function bufferedResponse(frame: PreviewPortFrame & { type: 'reply' }): Response
   return new Response(frame.body as BodyInit | null, { status, statusText, headers });
 }
 
+/** What a page runs before its own scripts: no part of a project's start (ADR-0620). */
+const pageScript = () => import('./preview-html-inject.ts');
+
 /**
  * Worker side. Open the bridge channel and serve every `request` frame through
  * `dispatch`. Per ADR-0048 the reply mode is chosen PER REQUEST from the
@@ -289,6 +291,8 @@ export function serveCrossRealmPreview(
   dispatch: (request: Request) => Promise<Response>,
   opts: PreviewPortScopeOptions & { readonly streamDrainTimeoutMs?: number } = {},
 ): () => void {
+  // Asked for as the server listens; the first page that needs it waits, or asks again.
+  pageScript().catch(() => {});
   const channelName = channelNameFor(previewPortChannelUrl(port));
   const channel = openHostBroadcastChannel(channelName);
   const streamDrainTimeoutMs = opts.streamDrainTimeoutMs ?? DEFAULT_STREAM_DRAIN_TIMEOUT_MS;
@@ -409,7 +413,10 @@ export function serveCrossRealmPreview(
           );
           return;
         }
-        injected = new TextEncoder().encode(injectPreviewWebSocketBridge(text, previewPrefix));
+        const { injectPreviewWebSocketBridge } = await pageScript();
+        injected = new TextEncoder().encode(
+          injectPreviewWebSocketBridge(text, port, previewPrefix),
+        );
       } catch (err) {
         channel.postMessage({
           type: 'error',

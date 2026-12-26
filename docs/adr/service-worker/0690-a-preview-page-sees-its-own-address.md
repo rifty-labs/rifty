@@ -1,0 +1,74 @@
+# ADR 0690: A preview page sees its own address
+
+Status: Accepted
+Date: 2026-12-27
+
+> TL;DR: a program's page in a preview frame takes `/preview/<port>` off its own URL before any of its
+> scripts; the SW then finds the port by the client's creation URL, and for a navigation without a
+> client by asking the pages which of them started it. Refines ADR-0097, ADR-0160, ADR-0189.
+
+## Context
+
+A page was opened at `/preview/5173/about` and read that in `location.pathname`. React Router, Vue
+Router and TanStack Router showed their 404, `usePathname()` of Next carried the prefix, Vite did not
+reload a nested HTML file (its client compares paths). `location` cannot be replaced by a script, and
+package bytes are not edited.
+
+ADR-0097 finds the port by the client id, else by a prefixed referrer, and forbids `clients.get()` for
+an unknown request. Without the prefix the referrer says nothing; after a SW restart nothing is known.
+
+Measured, Chromium 148 (COI and not) and Firefox 150:
+
+- `WindowClient.url` is the URL the document was created with; `replaceState` does not change it.
+- A navigation's `clientId` is the document being replaced (reload, link, form, back). It is empty for
+  a new context: a nested frame, `_blank`, `window.open`. In Firefox it is always empty.
+- A page rewritten naively loses nested frames, new windows and everything after a SW restart.
+
+## Decision
+
+- **The page** (`net/src/cross-realm/preview-address-script.ts`, in the tag of the WebSocket bridge,
+  behind it): `history.replaceState` to the bare address, both states of the entry kept,
+  `history.length` unchanged. Only if the SW marked the document (`Server-Timing`, the one response
+  header a page reads synchronously) and the Navigation API exists. The SW marks a frame's document
+  when its scope is the whole origin: under a narrower one a bare reload would leave the SW.
+  No mark (an older SW, a tab, a narrow scope) or no script (a CSP without inline scripts; it blocked
+  the bridge before too, and `console.error` says so): the page keeps the prefix and its old routing.
+- **Port and prefix are given to the script**, not read from the address: `previewPortFromPath` of
+  `webSocketBridgeClientScript` became `previewPort`.
+- **The SW** (`service-worker/src/preview-frames.ts`): one map, client → page of a port, or host. An
+  unknown client is looked up once by its creation URL. A page's navigation of its frame is answered
+  with 307 to the prefixed address, so every document of a program has the port in its creation URL
+  and nothing is stored. One request per host client goes through `fetch(request)`; the rest pass by.
+- **A navigation without a client**, sent from this origin, is put to the pages. A page answers by
+  evidence: what it did in the last ten seconds that opens a window, its own navigation, a frame or a
+  window of its own that is still blank. Not by referrer alone: host and program can both be at `/`.
+  The first yes wins; the port is of the page asked, never of the message.
+- **Limit 3 s** (`PREVIEW_OPENER_TIMEOUT_MS`), then the request is the host's, with `console.warn`. A
+  page that missed it is not waited for again until it answers; one that never said it listens (JSON,
+  blocked script) is not asked. A host page's own navigations and requests ask nobody.
+- **ADR-0160**: an `about:` child claims itself, through its own controller, naming the token its
+  parent was asked under; a client with an address cannot. A page is refused as a bridge owner by its
+  creation URL too, so a SW restart no longer opens that door.
+- `SW_ROUTING_VERSION` `'9'`: old page and new SW, or the reverse, refuse each other as before.
+- The script loads when a server listens, not at the project's start (ADR-0620): it and the WebSocket
+  bridge leave the start set, −4.5 KB gzip.
+
+## Rejected
+
+- **An origin per port** (`5173.preview.example`), what StackBlitz does. Right by construction, but
+  every host would need a wildcard domain and certificate; storage is partitioned from the host, so a
+  tab of its own finds no owner; HMR, WebSocket and the owner need relays across origins.
+- **Putting the prefix back at `pagehide`.** The navigation has read the address by then.
+- **The referrer as the only evidence.** It takes the host's popups when both are at `/`.
+
+## Consequences
+
+- Hosts that read `frame.contentWindow.location` see the program's address: no prefix, no port.
+- A host's own `fetch` listener in the same SW goes before `createPreviewInterceptor`, as sync-fs does.
+- Differs from localhost, `docs/public/compat/http.md`: origin, cookies and storage shared with the
+  host, `performance` names the prefixed URL, a tab of its own.
+- Firefox gets it by the evidence path (every navigation asks); WebKit is not measured. Without the
+  Navigation API both stay as they were.
+- Not covered: links inside a closed shadow root; `blob:` documents, nested Workers and Workers that
+  outlive a SW restart go to the host, as before.
+- Next: a tab of its own (its address, `POST` into it).

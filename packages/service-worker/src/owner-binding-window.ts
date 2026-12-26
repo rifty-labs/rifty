@@ -22,7 +22,7 @@
  * Anti-hijack (ADR-0160): a previewed app's window is a SW-served preview
  * document; its `rifty:preview:ready`/`goodbye` frames are rejected (via
  * `isUntrustedSource`) so it cannot claim the bridge. Keyed on the SW-served-nav
- * fact, not `client.url`, so `history.pushState` cannot defeat it.
+ * fact and the client's creation URL, so `history.pushState` cannot defeat it.
  *
  * - ADR-0031 — prefer `event.resultingClientId`/`event.clientId`.
  * - ADR-0040 — owner-fallback rules pinned by `SW_ROUTING_VERSION`.
@@ -53,13 +53,13 @@ import {
 export interface FirstWindowOwnerBindingOptions {
   readonly resolver?: PreviewOwnerResolver;
   readonly logger?: ReadyClientsLogger;
-  readonly isUntrustedSource?: (id: string) => boolean;
+  readonly isUntrustedSource?: (id: string, url?: string) => boolean;
 }
 
 export class FirstWindowOwnerBinding implements PreviewOwnerBinding {
   readonly #resolver: PreviewOwnerResolver;
   readonly #logger: ReadyClientsLogger | undefined;
-  readonly #isUntrustedSource: ((id: string) => boolean) | undefined;
+  readonly #isUntrustedSource: ((id: string, url?: string) => boolean) | undefined;
   readonly #readiness = new WeakMap<ServiceWorkerGlobalScope, ReadinessSignal>();
   readonly #registries = new WeakMap<ServiceWorkerGlobalScope, ReadyClientsRegistry>();
 
@@ -167,7 +167,7 @@ export class FirstWindowOwnerBinding implements PreviewOwnerBinding {
       if (!sourceId) return;
       // ADR-0160 anti-hijack: reject ready AND goodbye from SW-served
       // preview-document clients — a previewed app must not claim the bridge.
-      if (this.#isUntrustedSource?.(sourceId)) {
+      if (this.#isUntrustedSource?.(sourceId, source?.url)) {
         if (!authWarned.has(sourceId)) {
           authWarned.add(sourceId);
           logger?.warn(

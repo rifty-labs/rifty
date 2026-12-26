@@ -1,0 +1,1 @@
+- A page in the preview sees the address it has on localhost, not `/preview/<port>/…`, so client-side routers find their routes. **Breaking:** `frame.contentWindow.location` of a preview has no `/preview/<port>/`; serve the `sw.js` of the same release (ADR-0690).

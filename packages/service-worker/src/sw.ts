@@ -17,10 +17,11 @@ const previewPrefix = previewPrefixFromServiceWorkerUrl(self.location.href);
 // Per-SW-instance nonce (regenerated on SW idle-thread restart; page probes refresh via SW_PING on mismatch).
 const transportErrorToken = createTransportErrorToken();
 
+// First: preview routing answers the first request of a client it does not know (ADR-0690).
+installSyncFsInterceptor(self, ['sync-fs', 'preview']);
 const preview = createPreviewInterceptor(self, { previewPrefix, transportErrorToken });
 installServiceWorkerLifecycle(self, {
   previewPrefix,
   transportErrorToken,
   isPreviewDocumentClient: preview.isPreviewDocumentClient,
 });
-installSyncFsInterceptor(self, ['sync-fs', 'preview']);

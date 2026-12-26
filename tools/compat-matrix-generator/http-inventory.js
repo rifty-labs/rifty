@@ -135,6 +135,11 @@ export const httpMatrix = {
     ],
     ['Streaming responses', '✅', 'SSE chunks, long-poll delay, one chunk per `write()`'],
     [
+      'Address of a page in the preview',
+      '⚠️',
+      "A page in a preview frame sees the address it has on localhost: `location.pathname`, `document.URL`, relative URLs, `history.state` and `history.length`. React Router, Vue Router, TanStack Router and `usePathname()` match it; links, forms, reload, back, frames and new windows of the program stay with it, and a reload of the browser's Service Worker changes nothing (ADR-0690; `tests/browser-unit/preview-page-address.spec.ts`, no-COI `tests/no-coi/no-coi-preview-page-address.spec.ts`). Not as on localhost: `location.origin` is the host page's, so cookies, `localStorage`, IndexedDB and caches are shared with it and between ports; the first `performance` navigation entry names `/preview/<port>/…`; a tab opened at `/preview/<port>/` shows and reads that prefix, and once it follows a link its address, copied elsewhere, opens the host's page; `window.top` in a frame is the host; a page whose CSP blocks inline scripts keeps the prefix (`console.error` says so), as every page does under a Service Worker scope narrower than the origin or without the Navigation API (Chromium 102, Firefox 147, Safari 26.2 have it). Going back to another document and then back again loads the page where Node's browser fires `popstate`. A `blob:` document, a nested Worker and a link in a closed shadow root reach the host page's server. Safari is not measured.",
+    ],
+    [
       'Unbounded preview bodies',
       '⚠️',
       'Delivered only where true stream transfer exists; buffered cross-realm paths fail loud (HTTP 502 naming the ceiling) instead of hanging on unending SSE/NDJSON bodies. A page that aborts before the head is not heard by the server (`net/preview-leaves-before-the-head`)',

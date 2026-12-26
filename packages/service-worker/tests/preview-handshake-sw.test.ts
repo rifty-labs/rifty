@@ -1175,22 +1175,26 @@ describe('SW-side handshake state machine', () => {
     interceptor.teardown();
   });
 
-  it('lets same-origin non-preview page assets fall through without respondWith', () => {
+  it('passes a host page to the network: its first request as it is, the next past the SW', async () => {
     const pageClient = makeMockClient('page-client');
     const scope = makeMockScope([pageClient]);
     const interceptor = createPreviewInterceptor(scope as unknown as ServiceWorkerGlobalScope, {
       timeoutMs: 3_000,
     });
 
-    const dispatch = dispatchFetchEvent(scope, 'http://x/assets/editor.worker.js', {
-      requestMode: 'cors',
-      destination: 'script',
-      clientId: 'page-client',
-    });
+    const network = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('asset'));
+    const asset = (): MockFetchDispatch =>
+      dispatchFetchEvent(scope, 'http://x/assets/editor.worker.js', {
+        requestMode: 'cors',
+        destination: 'script',
+        clientId: 'page-client',
+      });
 
-    expect(dispatch.responded).toBe(false);
-    expect(scope.clients.get).not.toHaveBeenCalled();
+    expect(await (await asset().response)?.text()).toBe('asset');
+    expect(asset().responded).toBe(false);
+    expect(network).toHaveBeenCalledTimes(1);
     expect(pageClient.postMessage).not.toHaveBeenCalled();
+    network.mockRestore();
     interceptor.teardown();
   });
 
@@ -1326,13 +1330,15 @@ describe('SW-side handshake state machine', () => {
     });
     expect((await imageResponse).status).toBe(200);
 
-    const dispatch = dispatchFetchEvent(scope, 'http://x/assets/monaco.js', {
+    const network = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('asset'));
+    const asset = await scope.fetch('http://x/assets/monaco.js', {
       requestMode: 'cors',
       destination: 'script',
       clientId: 'page-client',
     });
-    expect(dispatch.responded).toBe(false);
+    expect(await asset.text()).toBe('asset');
     expect(pageClient.postMessage).toHaveBeenCalledTimes(1);
+    network.mockRestore();
     interceptor.teardown();
   });
 
@@ -1467,62 +1473,6 @@ describe('SW-side handshake state machine', () => {
       body: new TextEncoder().encode('console.log("after reload")'),
     });
     expect(await (await scriptResponse).text()).toBe('console.log("after reload")');
-    interceptor.teardown();
-  });
-
-  it('does not recover preview port context from client url without referrer or known context', () => {
-    const pageClient = makeMockClient('page-client');
-    const frameClient = makeMockClient('preview-frame-2', 'window', 'http://x/preview/5174/');
-    const scope = makeMockScope([pageClient, frameClient]);
-    const interceptor = createPreviewInterceptor(scope as unknown as ServiceWorkerGlobalScope, {
-      timeoutMs: 3_000,
-    });
-    scope.postMessage(
-      {
-        type: SW_PREVIEW_READY,
-        frameVersion: SW_FRAME_VERSION,
-        routingVersion: SW_ROUTING_VERSION,
-      },
-      pageClient,
-    );
-
-    const dispatch = dispatchFetchEvent(scope, 'http://x/src/main.js', {
-      requestMode: 'cors',
-      destination: 'script',
-      clientId: 'preview-frame-2',
-    });
-
-    expect(dispatch.responded).toBe(false);
-    expect(scope.clients.get).not.toHaveBeenCalled();
-    expect(pageClient.postMessage).not.toHaveBeenCalled();
-    interceptor.teardown();
-  });
-
-  it('lets root-relative fetches with only a preview client url fall through', () => {
-    const pageClient = makeMockClient('page-client');
-    const frameClient = makeMockClient('preview-frame-2', 'window', 'http://x/preview/5174/');
-    const scope = makeMockScope([pageClient, frameClient]);
-    const interceptor = createPreviewInterceptor(scope as unknown as ServiceWorkerGlobalScope, {
-      timeoutMs: 3_000,
-    });
-    scope.postMessage(
-      {
-        type: SW_PREVIEW_READY,
-        frameVersion: SW_FRAME_VERSION,
-        routingVersion: SW_ROUTING_VERSION,
-      },
-      pageClient,
-    );
-
-    const dispatch = dispatchFetchEvent(scope, 'http://x/api/config', {
-      requestMode: 'cors',
-      destination: '',
-      clientId: 'preview-frame-2',
-    });
-
-    expect(dispatch.responded).toBe(false);
-    expect(scope.clients.get).not.toHaveBeenCalled();
-    expect(pageClient.postMessage).not.toHaveBeenCalled();
     interceptor.teardown();
   });
 });

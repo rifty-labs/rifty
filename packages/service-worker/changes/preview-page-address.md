@@ -1,0 +1,2 @@
+- **Breaking:** routing version 9, serve the `sw.js` of the same release. A program's page in a preview frame shows its own address: a host that reads `frame.contentWindow.location` no longer finds `/preview/<port>/` there. The program's links, forms, frames and new windows stay with its port, also after the browser restarts the Service Worker (ADR-0690).
+- A `fetch` listener of your own in the same Service Worker goes before `createPreviewInterceptor`: it answers the first request of each page it does not know, from the network.
