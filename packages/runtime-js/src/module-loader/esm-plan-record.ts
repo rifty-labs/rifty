@@ -1,13 +1,13 @@
 /**
  * A prepared ESM transform's plan as text, for a transform store (`esm-transform-store.ts`):
  * everything `finishPreparation` needs but the body, which `renderEsmTransform` remakes from the
- * module's own source. A record is plain JSON; edits ride as tuples (`[start, end, text]`, a wrap
+ * module's own source. A record is plain JSON; edits ride as tuples (`[start, end, text]` and a name's `read` and `call`, a wrap
  * `[start, end, open, close]`, and `1` for its `value`), decided by `Object.hasOwn(edit, 'open')` as `applyEdits` decides.
  * `decodeEsmPlanRecord` checks every field's type and gives `null` for anything else: a record a
  * caller cannot use is a miss, never a throw.
  */
 import type { EsmTransformPlan, TransformHelperNames } from './esm-ast.ts';
-import type { EsmEdit, EsmWrap } from './esm-edits.ts';
+import type { EsmEdit, EsmReplacement, EsmWrap } from './esm-edits.ts';
 
 /** `PreparedEsmTransform` without the rendered body. */
 export interface EsmPlanRecord {
@@ -17,6 +17,8 @@ export interface EsmPlanRecord {
 
 type EditTuple =
   | readonly [number, number, string]
+  | readonly [number, number, string, number]
+  | readonly [number, number, string, number, number]
   | readonly [number, number, string, string]
   | readonly [number, number, string, string, 1];
 
@@ -47,8 +49,11 @@ export function encodeEsmPlanRecord(record: EsmPlanRecord): string {
   return jsonStringify([
     plan.producers.map((edits) =>
       edits.map((edit): EditTuple => {
-        if (!objectHasOwn(edit, 'open'))
-          return [edit.start, edit.end, (edit as { text: string }).text];
+        if (!objectHasOwn(edit, 'open')) {
+          const { start, end, text, read, call } = edit as EsmReplacement;
+          if (read === undefined) return [start, end, text];
+          return call === undefined ? [start, end, text, read] : [start, end, text, read, call];
+        }
         const { start, end, open, close, value } = edit as EsmWrap;
         return value ? [start, end, open, close, 1] : [start, end, open, close];
       }),
@@ -100,6 +105,10 @@ function edits(value: unknown): EsmEdit[] | null {
     if (!isArray(tuple) || !isIndex(tuple[0]) || !isIndex(tuple[1]) || !isString(tuple[2]))
       return null;
     if (tuple.length === 3) out.push({ start: tuple[0], end: tuple[1], text: tuple[2] });
+    else if (tuple.length === 4 && isIndex(tuple[3]))
+      out.push({ start: tuple[0], end: tuple[1], text: tuple[2], read: tuple[3] });
+    else if (tuple.length === 5 && isIndex(tuple[3]) && isIndex(tuple[4]))
+      out.push({ start: tuple[0], end: tuple[1], text: tuple[2], read: tuple[3], call: tuple[4] });
     else if (tuple.length === 4 && isString(tuple[3]))
       out.push({ start: tuple[0], end: tuple[1], open: tuple[2], close: tuple[3] });
     else if (tuple.length === 5 && isString(tuple[3]) && tuple[4] === 1)

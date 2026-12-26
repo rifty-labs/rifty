@@ -4,7 +4,7 @@ status: draft
 title: CJS loader keeps a leading BOM in compiled source, as Node's require()
 created: 2026-11-17
 why: rifty strips a leading BOM from every module source; Node's CJS loader compiles it, so a BOM before `#!` is a SyntaxError in Node and runs in rifty
-sources: [docs/adr/runtime-js/0069-readable-set-encoding.md, docs/backlog/runtime-js/cjs-wrapper-stack-positions.md]
+sources: [docs/adr/runtime-js/0069-readable-set-encoding.md]
 code: [packages/runtime-js/src/module-loader/resolver.ts, packages/runtime-js/src/builtins/node-entry.ts]
 ---
 
@@ -30,8 +30,7 @@ Rule: the CJS loader (`require`, CJS `runMain`, require(esm)) compiles the
 source as `fs.readFileSync(f, 'utf8')` returns it; the ESM loader and JSON
 readers strip. rifty's `node-entry.ts` runs every entry through
 `loader.import`, so a CJS entry takes the import-shaped read; a fix must keep
-`readResolved`'s `esm` flag and the entry path apart. Line-1 columns overlap
-`cjs-wrapper-stack-positions`. Guard parity that must stay green:
+`readResolved`'s `esm` flag and the entry path apart. Line-1 columns: ADR-0683. Guard parity that must stay green:
 `modules/require-bom-strip`, `modules/esm-bom-strip`. No compat row claims it.
 Fault: sibling-drift between the CJS loader and Node's fs-read source.
 

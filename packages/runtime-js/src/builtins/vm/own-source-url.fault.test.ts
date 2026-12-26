@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { installRealmStackHook } from '../../internal/error-stack-hook.ts';
 import { runInThisContext } from './index.ts';
 
 // Unit runtime-js/vm-run-in-this-context-offsets, fault matrix: a script's own
@@ -49,6 +50,10 @@ beforeEach(() => {
     limit: Object.getOwnPropertyDescriptor(Error, 'stackTraceLimit'),
     hook: Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace'),
   };
+  // rifty's default text, as shipped: vitest's names a frame by `getFileName()`, here the `filename`
+  // option (Node too), not by the script's own `sourceURL`.
+  Reflect.deleteProperty(Error, 'prepareStackTrace');
+  installRealmStackHook();
 });
 
 afterEach(() => {

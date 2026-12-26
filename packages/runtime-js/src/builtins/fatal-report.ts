@@ -13,12 +13,8 @@
  * called from guest code.
  */
 import { syncMirror } from '@riftydev/vfs/internal';
-import type { Node as AcornNode } from 'acorn';
-import { cjsLineOnePrefix } from '../module-loader/cjs-factory.ts';
 import { ModuleLoadError } from '../module-loader/errors.ts';
-import { javaScriptOf } from '../module-loader/typescript-source.ts';
 import { inspect } from '../repl/inspect.ts';
-import { enclosing, offsetOf, parseProgram } from './fatal-source.ts';
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
 
 /** Node's `\nNode.js <version>\n` (`extra_info_on_fatal_exception`). */
@@ -51,7 +47,8 @@ interface FrameLocation {
 /** `file:line:col` of a V8 frame line (`at f (loc)`, `at loc`, eval origins excluded). */
 function frameLocation(frame: string): FrameLocation | null {
   const body = frame.replace(/^\s+at (?:async )?/u, '');
-  const inner = /\(([^()]*)\)$/u.exec(body)?.[1] ?? body;
+  // The second form: a named frame whose path has parentheses of its own.
+  const inner = (/\(([^()]*)\)$/u.exec(body) ?? / \((.*)\)$/u.exec(body))?.[1] ?? body;
   const m = /^(.*):(\d+):(\d+)$/u.exec(inner);
   if (m === null) return null;
   return { file: m[1] as string, line: Number(m[2]), column: Number(m[3]) };
@@ -90,19 +87,6 @@ export function projectFatalEvalRejection(reason: unknown): unknown {
   return evalRejection === null ? reason : evalRejection(reason);
 }
 
-function readGuestSource(file: string): string | null {
-  if (file === '[eval]') return evalSource;
-  const path = filePath(file);
-  if (path === null) return null;
-  try {
-    const vfs = syncMirror();
-    if (!vfs.existsSync(path)) return null;
-    return javaScriptOf(new TextDecoder().decode(vfs.readFileBytesSync(path)), path);
-  } catch {
-    return null;
-  }
-}
-
 type FrameKind = 'user' | 'builtin' | 'runtime';
 
 function frameKind(frame: string): FrameKind {
@@ -125,9 +109,11 @@ function frameKind(frame: string): FrameKind {
   }
 }
 
-/** The stack with rifty-runtime frames dropped; a builtin frame stays when guest code called it. */
 /** Text after a frame's closing `)` (or its bare `file:line:col`), with balanced parens. */
 function frameTail(line: string): string {
+  // What inspecting adds, after a path with parentheses of its own too.
+  const added = /^\s+at .*(?:\)|:\d+:\d+)([\s,{}[\]]*)$/u.exec(line);
+  if (added !== null) return added[1] as string;
   let depth = 0;
   for (let i = line.indexOf(' at ') + 4; i < line.length; i += 1) {
     const c = line[i];
@@ -142,6 +128,7 @@ function frameTail(line: string): string {
   return bare?.[2] ?? '';
 }
 
+/** The stack with rifty-runtime frames dropped; a builtin frame stays when guest code called it. */
 function guestStack(stack: string): { readonly text: string; readonly frames: string[] } {
   // Every frame line of the text, a nested error's included (an inspected
   // prop, `[errors]`, an object holding an error).
@@ -179,83 +166,24 @@ function guestStack(stack: string): { readonly text: string; readonly frames: st
       if (suffix !== '' && out.length > 0) out.push(`${out.pop() as string}${suffix}`);
       continue;
     }
-    const frame = kind === 'user' ? asNodeFrame(line) : line;
+    const frame = kind === 'user' ? withoutRoutingOrigin(line) : line;
     out.push(`${frame}${suffix}`);
     frames.push(frame);
   }
   return { text: out.join('\n'), frames };
 }
 
-const EVAL_NAMED = /^(\s+at )(async )?(new )?(?:([^\s()]+)\.)?eval(?: \[as ([^\]]+)\])? \((.*)\)$/u;
-
 /**
- * A CJS factory frame as Node's `compileFunction` script shows it: line 1
- * columns without the shared-line prefix, and V8's `eval` name for an
- * anonymous function of eval-compiled code removed (Node: no name).
+ * A frame of code compiled from a string: rifty's Function routing is the origin V8 records, not a
+ * guest place. A module compiled from a string records its eval origin without a position.
  */
-function asNodeFrame(frame: string): string {
-  if (frame.includes('(eval at ')) {
-    // rifty's Function routing is the origin V8 records: not a guest place.
-    // A module compiled from a string records its eval origin without a position.
-    return frame.replace(/eval at ([^\s(),]+) \(([^()]+)\)/gu, (whole, name: string, at: string) =>
-      frameKind(`    at x (${/:\d+:\d+$/u.test(at) ? at : `${at}:1:1`})`) === 'runtime'
-        ? `eval at ${name}`
-        : whole,
-    );
-  }
-  const location = frameLocation(frame);
-  const prefix =
-    location === null
-      ? undefined
-      : location.file === '[eval]'
-        ? 0
-        : cjsLineOnePrefix(location.file);
-  if (location === null || prefix === undefined) return frame;
-  let text = frame;
-  if (prefix > 0 && location.line === 1 && location.column > prefix) {
-    const at = `${location.file}:1:${location.column}`;
-    text = `${text.slice(0, text.lastIndexOf(at))}${location.file}:1:${location.column - prefix}${text.slice(text.lastIndexOf(at) + at.length)}`;
-  }
-  const named = EVAL_NAMED.exec(text);
-  const column = prefix > 0 && location.line === 1 ? location.column - prefix : location.column;
-  if (named === null || namesEval(location.file, location.line, column)) return text;
-  const at = named[1] as string;
-  const async = named[2] ?? '';
-  const ctor = named[3] ?? '';
-  const type = named[4];
-  const method = named[5];
-  const place = named[6] as string;
-  if (type === undefined)
-    return ctor === '' ? `${at}${async}${place}` : `${at}${async}${ctor}<anonymous> (${place})`;
-  return `${at}${async}${ctor}${type}.${method ?? '<anonymous>'} (${place})`;
-}
-
-function keyName(node: unknown): string | null {
-  const key = (node as { key?: { type?: string; name?: string; value?: unknown } } | null)?.key;
-  if (key?.type === 'Identifier') return key.name ?? null;
-  return typeof key?.value === 'string' ? key.value : null;
-}
-
-/**
- * Whether the function running at `line:column` of `file` is itself named (or
- * inferred) `eval` — then V8's `eval` is its real name, not the eval-script
- * default for an anonymous function.
- */
-function namesEval(file: string, line: number, column: number): boolean {
-  const source = readGuestSource(file);
-  const root = source === null ? null : parseProgram(source, file);
-  const offset = source === null ? null : offsetOf(source, line, column - 1);
-  if (root === null || offset === null) return true;
-  const chain = enclosing(root, offset);
-  for (let i = chain.length - 1; i >= 0; i -= 1) {
-    const node = chain[i] as AcornNode & { id?: { name?: string } | null };
-    if (!/Function/u.test(node.type)) continue;
-    if (node.id?.name !== undefined) return node.id.name === 'eval';
-    const parent = chain[i - 1] as (AcornNode & { id?: { name?: string } }) | undefined;
-    if (parent?.type === 'VariableDeclarator') return parent.id?.name === 'eval';
-    return keyName(parent) === 'eval';
-  }
-  return false;
+function withoutRoutingOrigin(frame: string): string {
+  if (!frame.includes('(eval at ')) return frame;
+  return frame.replace(/eval at ([^\s(),]+) \(([^()]+)\)/gu, (whole, name: string, at: string) =>
+    frameKind(`    at x (${/:\d+:\d+$/u.test(at) ? at : `${at}:1:1`})`) === 'runtime'
+      ? `eval at ${name}`
+      : whole,
+  );
 }
 
 /** The first frame of `stack` located in guest code (`[eval]` or a guest file). */

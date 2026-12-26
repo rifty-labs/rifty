@@ -13,9 +13,11 @@ const detect = `const seen = () => typeof XMLHttpRequest;
 console.log(seen(), 'undefined' != typeof XMLHttpRequest, String(seen));
 try { new XMLHttpRequest(); console.log('made'); } catch { console.log('in Node'); }
 `;
-/** Where a frame of line 2 says it is, in a module that asks for `name`. */
-const place = (name: string) => `const known = typeof ${name};
-console.log(known, new Error('at').stack.split('\\n')[1].match(/:\\d+:\\d+/)[0]);
+/** Where frames of lines 1 and 2 say they are, in a module that asks for `name`. */
+const place = (
+  name: string,
+) => `const at = () => new Error('at').stack.split('\\n').slice(1, 3).map((l) => l.match(/:\\d+:\\d+/)?.[0]).join(); const known = [typeof ${name}, at()];
+console.log(...known, at());
 `;
 const serve = `const server = createServer((req, res) => {
   let body = '';
@@ -60,9 +62,8 @@ ${detect}`,
   'detect.mjs': detect,
   'await.mjs': `await null;\n${detect}`,
   'place.cjs': place('XMLHttpRequest'),
-  // rifty's own offset of an ES module's lines (compat modules.md) is the same in both.
   'place.mjs': place('XMLHttpRequest'),
-  'plain.mjs': place('XMLHttpRequesT'),
+  'await-place.mjs': `await null; ${place('XMLHttpRequest')}`,
   // A package's own binding.
   'own.cjs': `const { XMLHttpRequest } = { XMLHttpRequest: class Own {} };
 console.log(typeof XMLHttpRequest, XMLHttpRequest.name);
@@ -165,9 +166,6 @@ test("a module's bare XMLHttpRequest is Node's in the embedder's Worker, which k
     bin: AXIOS_IN_NODE,
     commands: [AXIOS_IN_NODE, AXIOS_IN_NODE],
   });
-  const at = (name: string) => programs.indexOf(name);
-  expect(commands[at('place.mjs')]).toBe(commands[at('plain.mjs')]);
-  for (const name of ['place.mjs', 'plain.mjs']) commands[at(name)] = native[at(name)] ?? '';
   expect(commands).toEqual(native);
   expect([seen.before, seen.after]).toEqual(Array(2).fill('function XMLHttpRequest\n'));
 });

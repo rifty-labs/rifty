@@ -127,9 +127,8 @@ export function renderEsmTransform(source: string, plan: EsmTransformPlan): Tran
   installMark(source, plan.producers[1]);
   installMark(source, plan.producers[2]);
   return {
-    body: `${plan.helpers.rebuildExports}();\n${applied.body}`,
-    // The generated first line moves every shifted line down by one.
-    columnShifts: applied.columnShifts.map((value, i) => (i % 3 === 0 ? value + 1 : value)),
+    body: applied.body,
+    columnShifts: applied.columnShifts,
     staticImports: plan.staticImports,
     hasTopLevelAwait: plan.hasTopLevelAwait,
     asyncContext: plan.asyncContext,

@@ -4,6 +4,7 @@ import type { ParityCase } from '../../src/types.ts';
  * An imported binding that starts a statement after a line without `;` (ASI): the loader's
  * `(ns().name)` rewrite must not continue the previous line as a call (nanoid 5's shape). In a
  * statement list (module, block, `case`, static block) and as a lone `if`/`else`/loop body, where a `;` would end that body.
+ * An `import` between a line without `;` and one starting with `[` keeps them two statements.
  */
 const c: ParityCase = {
   kind: 'esm',
@@ -17,6 +18,9 @@ const c: ParityCase = {
 import { box } from './lib.mjs'
 import seven from './lib.mjs'
 import * as ns from './lib.mjs'
+const before = 1
+import { box as between } from './lib.mjs'
+[before].map((one) => console.log(one, between === box))
 let a
 a = String(1)
 box.add(1)
@@ -46,7 +50,7 @@ seven.toFixed
 ns.box.add(1)
 console.log(s, box.n, seven, typeof K)
 `,
-  expected: '1,case,static 8 7 function\n',
+  expected: '1 true\n1,case,static 8 7 function\n',
 };
 
 export default c;

@@ -8,6 +8,7 @@ import {
   installRealmStackHook,
   installStackProjection,
   readPrepareStackTrace,
+  setModuleFrames,
 } from './error-stack-hook.ts';
 
 // ADR-0581. A realm that has the slot (Node's, the in-process host; here
@@ -52,6 +53,28 @@ describe("the realm default's header equals live Node's ErrorPrepareStackTrace",
     expect(rifty.at(-1)).toBe(
       'TypeError [ERR_INVALID_ARG_TYPE]: The "urlObject" argument must be one of type object or string. Received type number (1)',
     );
+  });
+});
+
+describe("the realm default's text of what a program hands it", () => {
+  it('a trace of its own: a missing frame is empty, as `join` writes it (Node)', () => {
+    const trace = [null, undefined, 3, 'x'];
+    expect(formatStackTrace(new Error('s'), trace)).toBe(
+      'Error: s\n    at \n    at \n    at 3\n    at x',
+    );
+  });
+
+  it('frames a frame adds are not read, a symbol is no text, as `join` has it (Node)', () => {
+    const trace: unknown[] = [{ toString: () => `one${trace.push('two') > 2 ? '!' : ''}` }];
+    expect(formatStackTrace(new Error('s'), trace)).toBe('Error: s\n    at one');
+    expect(() => formatStackTrace(new Error('s'), [Symbol('guest')])).toThrow(TypeError);
+  });
+
+  it("a message that holds the loader's own mark stays: nothing was rewritten", () => {
+    setModuleFrames('/p/plain.js', '/p/plain.js', "module.exports = 'x';", 80, []);
+    const error = new Error('ªc.r;abc');
+    formatStackTrace(error, []);
+    expect(error.message).toBe('ªc.r;abc');
   });
 });
 
