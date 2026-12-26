@@ -11,6 +11,7 @@ import {
   type ToolchainCommandInput,
   type ToolchainCommandResult,
   activeRefs,
+  analysisTableLookup,
   assertProjectCommand,
   awaitDrain,
   captureNodeProcessGlobals,
@@ -36,7 +37,7 @@ import {
   shellCommandExitCode,
 } from '@riftydev/shell';
 import type { FsSync } from '@riftydev/vfs';
-import { NPM_CLI, NPX_CLI } from '../glue/npm-entry.ts';
+import { NPM_CLI, NPM_ROOT, NPX_CLI } from '../glue/npm-entry.ts';
 import type { PackageScriptStarter } from '../glue/npm-install-scripts.ts';
 import { routeNpm } from '../glue/npm-route.ts';
 import { type NpmInstallCommand, createNpmScriptShellCommand } from '../glue/npm-scripts.ts';
@@ -58,6 +59,8 @@ interface CommandHooks {
   readonly externalNpm?: boolean;
   /** The npm image where rifty's own npm stays: mounted for a command it does not have. */
   readonly npmImage?: { readonly mount: () => Promise<void> };
+  /** The mounted npm image's analysis table (ADR-0684): every program of the command looks it up. */
+  readonly npmAnalysis?: () => Uint8Array | undefined;
   cancelTwins?(): Promise<void>;
   prepareTwins?(cwd: string, entry?: string): Promise<RunNodeEntryOptions['twinSubstitution']>;
   readonly retirement?: { afterFlush: boolean };
@@ -135,6 +138,10 @@ export async function runNoCoiProjectCommand(
   let failure: unknown;
   let registryFailure: unknown;
   const install = hooks.install;
+  const { npmAnalysis } = hooks;
+  const analyses = npmAnalysis && {
+    precomputedAnalysis: analysisTableLookup(NPM_ROOT, npmAnalysis),
+  };
   const runInPlace = async (
     entry: RunNodeEntryOptions,
     argv: readonly string[],
@@ -306,7 +313,11 @@ export async function runNoCoiProjectCommand(
       'entryPath' in entry ? entry.entryPath : undefined,
     );
     if (ctx.signal?.aborted) return 130;
-    const launch = twinSubstitution ? { ...entry, twinSubstitution } : entry;
+    const launch: RunNodeEntryOptions = {
+      ...entry,
+      ...(twinSubstitution && { twinSubstitution }),
+      ...(analyses && entry.kind !== 'worker-eval' && analyses),
+    };
     const restoreGlobals = captureNodeProcessGlobals(entry.kind === 'eval', riftyProcess);
     const settled = await runInPlace(launch, argv, execArgv, ctx).then(
       (exitCode) => ({ ok: true as const, exitCode }),

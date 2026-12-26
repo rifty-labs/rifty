@@ -43,6 +43,8 @@ import {
 } from '@riftydev/runtime-js/builtins/process';
 import {
   type EsmTransformStore,
+  type ModuleAnalysisLookup,
+  analysisTableLookup,
   awaitDrain,
   drainProgramEntry,
   exitNodeProcessAfterJobs,
@@ -62,7 +64,14 @@ import {
   createShellChildCommands,
 } from '@riftydev/shell/child-commands';
 import { syncMirror } from '@riftydev/vfs/internal';
-import { NPM_INSTALL, NPM_MOUNT, isNpmEntry, npmCommands } from '../glue/npm-entry.ts';
+import {
+  NPM_ANALYSIS,
+  NPM_INSTALL,
+  NPM_MOUNT,
+  NPM_ROOT,
+  isNpmEntry,
+  npmCommands,
+} from '../glue/npm-entry.ts';
 import { processTable } from '../glue/shell-processes.ts';
 import { installSqliteFiles } from '../glue/sqlite-files.ts';
 import { sqliteCall } from '../glue/sqlite-owner.ts';
@@ -126,6 +135,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
   // owner store this realm's sync mirror — both the module loader AND node:fs read it.
   let twins: { twinSubstitution?: TwinSubstitution } = {};
   let esmTransformStore: EsmTransformStore | undefined;
+  let analyses: { precomputedAnalysis?: ModuleAnalysisLookup } = {};
   if (launch.remoteFs) {
     const syncApi = readKernelSyncApi();
     if (syncApi === null) {
@@ -141,6 +151,15 @@ export async function runNodeEntryBootstrap(): Promise<void> {
 
     const options = nodeEntryTwins(syncApi.call, entryPath);
     if (options) twins = { twinSubstitution: (vfs) => createTwinSubstitutionHook(vfs, options) };
+    // ADR-0684: the image's table, asked at this process's first read under npm's root.
+    if (nodeWorkerRuntimeConfig.npmImageUrl) {
+      const lookup = analysisTableLookup(NPM_ROOT, () => {
+        const table = syncApi.call(NPM_ANALYSIS, {});
+        if (!(table instanceof Uint8Array)) throw new TypeError(`${NPM_ANALYSIS}: not bytes`);
+        return table.length === 0 ? undefined : table;
+      });
+      analyses = { precomputedAnalysis: lookup };
+    }
     esmTransformStore = guestEsmTransformStore(syncApi.call, syncApi.callBinary, {
       ...(launch.remoteFsRoot === undefined ? {} : { remoteFsRoot: launch.remoteFsRoot }),
       ...(launch.publicRoot === undefined ? {} : { publicRoot: launch.publicRoot }),
@@ -220,6 +239,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
     launch.kind === 'eval'
       ? runNodeEntry({
           ...twins,
+          ...analyses,
           ...nodeEvalEntryOptions(launch),
           vfs: syncMirror(),
           cwd: proc.cwd(),
@@ -230,6 +250,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
           cwd: proc.cwd(),
           ...(workerSource === undefined
             ? {
+                ...analyses,
                 entryPath: requiredEntryPath(entryPath),
                 bin,
                 ...(esmTransformStore === undefined ? {} : { esmTransformStore }),

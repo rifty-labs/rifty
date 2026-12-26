@@ -3,7 +3,7 @@
 // metadata published for guest Workers at its owned root (ADR-0628).
 import type { SyncRpcDispatcher } from '@riftydev/kernel';
 import { ShmMirrorPublisher } from '@riftydev/vfs/internal';
-import { NPM_MOUNT } from '../glue/npm-entry.ts';
+import { NPM_ANALYSIS, NPM_MOUNT } from '../glue/npm-entry.ts';
 import type { NpmImageMode } from '../glue/npm-image-mode.ts';
 import { NPM_IMAGE_ROOT, guestPrivateRoot } from './guest-layout.ts';
 import { type NoCoiProjectFsInner, createNoCoiProjectFs } from './no-coi-project-fs.ts';
@@ -30,6 +30,7 @@ export function createProjectNpm(options: ProjectNpmOptions) {
   const base = guestPrivateRoot(root);
   const mounted = createNoCoiProjectFs(authority);
   let publisher: ShmMirrorPublisher | null = null;
+  let analysis: Uint8Array | undefined;
   let closed = false;
   let full = false;
   let last: Promise<void> = Promise.resolve();
@@ -52,11 +53,12 @@ export function createProjectNpm(options: ProjectNpmOptions) {
           base,
           replace ? undefined : { registry: options.registry ?? null },
         );
-        mounted.mount(npmMount(authority, image, base, replace));
+        mounted.mount(npmMount(authority, image.fs, base, replace));
+        analysis = image.analysis;
         full = true;
         // Nothing writes the image after this: its only holder is the mount, which refuses writes.
         if (mirror === null || closed) return;
-        publisher = new ShmMirrorPublisher(image, { buffer: mirror });
+        publisher = new ShmMirrorPublisher(image.fs, { buffer: mirror });
         publisher.cover(`${base}${NPM_IMAGE_MIRROR_ROOT}`);
       };
       if (replace) return void (await options.serialize(signal, mount));
@@ -67,6 +69,8 @@ export function createProjectNpm(options: ProjectNpmOptions) {
       });
       await Promise.race([last, ended]);
     },
+    /** The mounted image's analysis table (ADR-0684); empty before the mount. */
+    analysis: (): Uint8Array => analysis ?? new Uint8Array(0),
     /** Project close or failed open: guests ask the owner from the next call on. */
     close() {
       closed = true;
@@ -78,25 +82,31 @@ export function createProjectNpm(options: ProjectNpmOptions) {
 
 export type ProjectNpm = ReturnType<typeof createProjectNpm>;
 
-/** A guest's npm process asks for the npm image (npm-process.ts). */
-export function installNpmMount(dispatcher: SyncRpcDispatcher, npm: ProjectNpm): () => void {
+/**
+ * A guest process asks for the image's analysis table (`npm.analysis`, ADR-0684); in `fallback`
+ * mode a guest's npm process asks for the npm image (npm-process.ts).
+ */
+export function installProjectNpm(dispatcher: SyncRpcDispatcher, npm: ProjectNpm): () => void {
+  dispatcher.register(NPM_ANALYSIS, () => npm.analysis());
   const calls = new Set<AbortController>();
-  dispatcher.register(NPM_MOUNT, async (_request, caller): Promise<null> => {
-    // A process that ends (Ctrl+C) takes its fetch with it: the package queue waits for that.
-    const call = new AbortController();
-    const end = () => call.abort();
-    calls.add(call);
-    caller?.detached?.addEventListener('abort', end, { once: true });
-    try {
-      await npm.prepare(call.signal);
-    } finally {
-      calls.delete(call);
-      caller?.detached?.removeEventListener('abort', end);
-    }
-    return null;
-  });
+  if (npm.mode === 'fallback')
+    dispatcher.register(NPM_MOUNT, async (_request, caller): Promise<null> => {
+      // A process that ends (Ctrl+C) takes its fetch with it: the package queue waits for that.
+      const call = new AbortController();
+      const end = () => call.abort();
+      calls.add(call);
+      caller?.detached?.addEventListener('abort', end, { once: true });
+      try {
+        await npm.prepare(call.signal);
+      } finally {
+        calls.delete(call);
+        caller?.detached?.removeEventListener('abort', end);
+      }
+      return null;
+    });
   return () => {
     for (const call of calls) call.abort();
-    dispatcher.unregister(NPM_MOUNT);
+    dispatcher.unregister(NPM_ANALYSIS);
+    if (npm.mode === 'fallback') dispatcher.unregister(NPM_MOUNT);
   };
 }
