@@ -96,18 +96,13 @@ export function statOutput(fd: 1 | 2): Stats {
   const source = fd === 1 ? descriptors().stdout : descriptors().stderr;
   if (!source || source.closed) throw fsError('EBADF', undefined, 'fstat');
   if (isTty(fd)) return streamStats(0o20600, 1);
-  const { path } = source;
-  if (path === undefined)
-    throw new NotImplementedError('fs.fstat', `this realm was not told what fd ${fd} is`);
-  if (path === null) return streamStats(0o10600, fd + 1);
-  if (path === NULL_DEVICE)
+  const { on } = source;
+  if (on === NULL_DEVICE)
     return Object.assign(streamStats(0o20666, 5), { uid: 0, gid: 0, rdev: 0x103 });
-  const file = syncMirror().statSyncOrNull(path);
-  if (!file)
-    throw new NotImplementedError(
-      'fs.fstat',
-      `the file fd ${fd} is open on lost its name: ${path}`,
-    );
+  if (on && typeof on === 'number') return streamStats(on, fd + 1);
+  const file = typeof on === 'object' && syncMirror().statSyncOrNull(on[0]);
+  if (!file || file.metadata?.ino !== on[1])
+    throw new NotImplementedError('fs.fstat', `fd ${fd}: unknown here, or its file was renamed`);
   return new Stats(file);
 }
 function streamStats(mode: number, ino: number): Stats {

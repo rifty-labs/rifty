@@ -68,7 +68,9 @@ export type { ProcessExit, ProcessExitSignal };
 /** Built-ins return a status; process-backed commands preserve the exact exit. */
 export type ShellCommandResult = number | ProcessExit;
 
-export type OutputPaths = readonly [stdout: string | null, stderr: string | null];
+/** What fd 1 or 2 is open on: a stream's `stat` mode, 0 when unknown; a file, by absolute path and `ino`. */
+export type Output = number | '/dev/null' | readonly [path: string, ino: number];
+export type Outputs = readonly [stdout: Output, stderr: Output];
 
 export interface CommandContext {
   cwd: string;
@@ -89,11 +91,8 @@ export interface CommandContext {
   readonly isTTY?: boolean;
   /** `true` when its stderr is the terminal (`2>f`, `2>&1 | …`: not). */
   readonly stderrIsTTY?: boolean;
-  /**
-   * What its stdout and stderr are open on when that is a file or `/dev/null`: the absolute
-   * path; null: the terminal, a pipe. Absent: neither is.
-   */
-  readonly outputPaths?: OutputPaths;
+  /** What its stdout and stderr are open on; a terminal's says nothing. */
+  readonly outputs?: Outputs;
   /** Terminal width / height when {@link isTTY}; consumers fall back to 80×24. */
   readonly cols?: number;
   readonly rows?: number;
@@ -160,8 +159,8 @@ export interface RunOptions {
   readonly isTTY?: boolean;
   /** The same for stderr; default: the run has a terminal at all (stdout's or stdin's). */
   readonly stderrIsTTY?: boolean;
-  /** {@link CommandContext.outputPaths} of the run's own stdout and stderr. */
-  readonly outputPaths?: OutputPaths;
+  /** {@link CommandContext.outputs} of the run's own; default: pipes, its host collects them. */
+  readonly outputs?: Outputs;
   readonly cols?: number;
   readonly rows?: number;
   /** Run-scoped live terminal dimensions for foreground process propagation. */

@@ -7,7 +7,7 @@
 import { type ProcessHandle, observeProcessTerminalOutcome } from '@riftydev/kernel';
 import type { NodeEntryTerminalBootstrap } from './node-entry-runtime-config.ts';
 import { refuseRawMode } from './process-stdin-reader.ts';
-import type { OutputPaths } from './stdio-fd-source.ts';
+import { type Outputs, SOCKET } from './stdio-fd-source.ts';
 import type { TtyModePost } from './tty-classes.ts';
 
 export interface ChildTerminal {
@@ -53,9 +53,16 @@ export function bindChildTerminal(handle: ProcessHandle, terminal: ChildTerminal
   });
 }
 
-/** A program on no terminal: its children may still have outputs of their own. */
+/** A `child_process` program on no terminal: its children may still have outputs of their own. */
 export const NO_TERMINAL: ChildTerminal = {
-  bootstrap: { stdinIsTTY: false, stdoutIsTTY: false, stderrIsTTY: false, cols: 80, rows: 24 },
+  bootstrap: {
+    stdinIsTTY: false,
+    stdoutIsTTY: false,
+    stderrIsTTY: false,
+    outputs: [SOCKET, SOCKET],
+    cols: 80,
+    rows: 24,
+  },
 };
 
 export interface TerminalSize {
@@ -72,8 +79,7 @@ export interface HostTerminalStdio {
   };
   /** fd 2 is the terminal. */
   readonly stderrIsTTY?: boolean;
-  /** What fds 1 and 2 are open on, when that is a file or `/dev/null`. */
-  readonly outputPaths?: OutputPaths;
+  readonly outputs?: Outputs;
   /** fd 0 is the terminal: its mode. */
   readonly terminalInput?: { readonly raw: boolean; setRaw(raw: boolean): void };
 }
@@ -124,15 +130,15 @@ export function hostTerminalStdio(
     stdio: {
       ...(bootstrap.stdoutIsTTY ? { terminal: screen } : {}),
       stderrIsTTY: bootstrap.stderrIsTTY,
-      ...(bootstrap.outputPaths ? { outputPaths: bootstrap.outputPaths } : {}),
+      outputs: bootstrap.outputs,
       ...(bootstrap.stdinIsTTY && post ? { terminalInput } : {}),
     },
     childTerminal(stdio) {
       const stdinIsTTY = stdio.terminalInput !== undefined;
       const stdoutIsTTY = stdio.terminal !== undefined;
       const stderrIsTTY = stdio.stderrIsTTY === true;
-      const { outputPaths } = stdio;
-      if (!stdinIsTTY && !stdoutIsTTY && !stderrIsTTY && !outputPaths) return undefined;
+      const { outputs } = stdio;
+      if (!stdinIsTTY && !stdoutIsTTY && !stderrIsTTY && !outputs) return undefined;
       const now = (stdio.terminal ?? screen).current();
       return {
         bootstrap: {
@@ -141,7 +147,7 @@ export function hostTerminalStdio(
           stderrIsTTY,
           cols: now.cols,
           rows: now.rows,
-          ...(outputPaths ? { outputPaths } : {}),
+          ...(outputs ? { outputs } : {}),
           ...(refused && stdinIsTTY ? { rawModeRefused: true } : {}),
         },
         ...(terminal.post && !refused ? { post: terminal.post } : {}),

@@ -18,15 +18,17 @@ export interface StdinFdSource {
 
 export const OUTPUT_FD = Symbol.for('rifty.runtime-js.output-fd.v1');
 export const PROCESS_FDS = Symbol.for('rifty.runtime-js.process-fds.v1');
-/**
- * fds 1 and 2 of a process: the absolute path each is open on (a redirect's file, `/dev/null`),
- * null for a terminal or a pipe.
- */
-export type OutputPaths = readonly [stdout: string | null, stderr: string | null];
 export const NULL_DEVICE = '/dev/null';
+/** Modes as Node's: `child_process` makes socket pairs, a shell and other hosts pipes. */
+export const PIPE = 0o10600;
+export const SOCKET = 0o140777;
+/** What an output is open on: a stream's mode, 0 when it is not known; a file, by path and `ino`. */
+export type Output = number | typeof NULL_DEVICE | readonly [path: string, ino: number];
+/** Of fds 1 and 2; a terminal's says nothing. */
+export type Outputs = readonly [stdout: Output, stderr: Output];
 export interface OutputFdSource {
-  /** Its {@link OutputPaths} entry; absent: this realm was not told what the fd is. */
-  path?: string | null;
+  /** Absent: this realm was not told. */
+  on?: Output;
   readonly closed: boolean;
   write(bytes: Uint8Array): void;
   close(): void;
@@ -59,15 +61,11 @@ export interface ProcessFdSources {
 }
 
 /** A process's bootstrap told it what its outputs are. */
-export function nameOutputs(process: object, paths: OutputPaths = [null, null]): void {
+export function nameOutputs(process: object, [stdout, stderr]: Outputs): void {
   const fds = (process as { [PROCESS_FDS]?: ProcessFdSources })[PROCESS_FDS];
-  if (fds?.stdout) fds.stdout.path = paths[0];
-  if (fds?.stderr) fds.stderr.path = paths[1];
+  if (fds?.stdout) fds.stdout.on = stdout;
+  if (fds?.stderr) fds.stderr.on = stderr;
 }
-
-/** Node writes such a stdout through `fs.writeSync`. `/dev/null` too: here it stays a plain sink. */
-export const isFilePath = (path: string | null | undefined): boolean =>
-  typeof path === 'string' && path !== NULL_DEVICE;
 
 interface Stdio {
   stdin?: unknown;

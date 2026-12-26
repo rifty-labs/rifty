@@ -15,7 +15,7 @@ import { DEFAULT_PATH, envMissMessage, programDirName, startFile } from './execu
 import { physicalCwd, reach, spellings } from './program-dirs.ts';
 import type {
   ForegroundSignals,
-  OutputPaths,
+  Outputs,
   StdinReader,
   TerminalInput,
   TerminalResizeSource,
@@ -41,8 +41,8 @@ export interface ChildCommandStdio {
   readonly terminal?: TerminalResizeSource;
   /** stderr is the terminal. */
   readonly stderrIsTTY?: boolean;
-  /** As the stage's `ctx.outputPaths`. */
-  readonly outputPaths?: OutputPaths;
+  /** As the stage's `ctx.outputs`. */
+  readonly outputs?: Outputs;
   /** stdin is the terminal (ADR-0619): its mode, as the stage's `ctx.terminalInput`. */
   readonly terminalInput?: TerminalInput;
 }

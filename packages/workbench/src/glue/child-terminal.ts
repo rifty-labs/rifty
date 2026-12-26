@@ -11,7 +11,7 @@ export interface ChildTerminalContext {
   readonly stdinIsTTY?: boolean;
   /** fd 2 is the terminal; unsaid, it is where fd 0 or 1 is. */
   readonly stderrIsTTY?: boolean;
-  readonly outputPaths?: NodeEntryTerminalBootstrap['outputPaths'];
+  readonly outputs?: NodeEntryTerminalBootstrap['outputs'];
   readonly cols?: number;
   readonly rows?: number;
   readonly terminal?: {
@@ -30,7 +30,7 @@ export function childTerminalBootstrap(ctx: ChildTerminalContext): NodeEntryTerm
   return {
     stdinIsTTY: ctx.stdinIsTTY === true,
     stdoutIsTTY: isTTY,
-    ...(ctx.outputPaths === undefined ? {} : { outputPaths: ctx.outputPaths }),
+    ...(ctx.outputs === undefined ? {} : { outputs: ctx.outputs }),
     stderrIsTTY: ctx.stderrIsTTY ?? (isTTY || ctx.stdinIsTTY === true),
     cols: ctx.cols ?? 80,
     rows: ctx.rows ?? 24,

@@ -5,14 +5,14 @@ import {
 } from '@riftydev/kernel';
 import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
 import type { PortLink } from '../internal/message-port-sync.ts';
-import type { OutputPaths } from './stdio-fd-source.ts';
+import { NULL_DEVICE, type Outputs } from './stdio-fd-source.ts';
 
 export const NODE_ENTRY_BOOTSTRAP_PROTOCOL = 'rifty.node-entry/v6' as const;
 
 export interface NodeEntryTerminalBootstrap {
   readonly stdinIsTTY: boolean;
   readonly stdoutIsTTY: boolean;
-  readonly outputPaths?: OutputPaths;
+  readonly outputs?: Outputs;
   readonly stderrIsTTY: boolean;
   readonly cols: number;
   readonly rows: number;
@@ -307,20 +307,25 @@ function previewScopeValue(value: unknown): string | undefined {
   return value;
 }
 
-export function outputPathsValue(value: unknown, owner: string): OutputPaths {
-  const paths = Array.isArray(value) ? [...value] : [];
+export function outputsValue(value: unknown, owner: string): Outputs {
+  const outputs = Array.isArray(value) ? [...value] : [];
   if (
-    paths.length !== 2 ||
-    !paths.every((p) => p === null || (typeof p === 'string' && isAbsolute(p)))
+    outputs.length !== 2 ||
+    !outputs.every(
+      (on) =>
+        typeof on === 'number' ||
+        on === NULL_DEVICE ||
+        (Array.isArray(on) && isAbsolute(`${on[0]}`) && typeof on[1] === 'number'),
+    )
   )
-    throw new TypeError(`${owner} outputPaths must be two absolute paths or nulls`);
-  return Object.freeze([paths[0], paths[1]] as const);
+    throw new TypeError(`${owner} outputs are invalid`);
+  return Object.freeze([outputs[0], outputs[1]] as const);
 }
 
 const TERMINAL_FIELDS = [
   'stdinIsTTY',
   'stdoutIsTTY',
-  'outputPaths',
+  'outputs',
   'stderrIsTTY',
   'cols',
   'rows',
@@ -337,7 +342,7 @@ export function snapshotNodeEntryTerminalBootstrap(
   assertAllowedOwnFields(record, TERMINAL_FIELDS, owner);
   const stdinIsTTY = requiredOwnField(record, 'stdinIsTTY', owner);
   const stdoutIsTTY = requiredOwnField(record, 'stdoutIsTTY', owner);
-  const outputPaths = optionalOwnField(record, 'outputPaths');
+  const outputs = optionalOwnField(record, 'outputs');
   const stderrIsTTY = requiredOwnField(record, 'stderrIsTTY', owner);
   const cols = requiredOwnField(record, 'cols', owner);
   const rows = requiredOwnField(record, 'rows', owner);
@@ -346,7 +351,7 @@ export function snapshotNodeEntryTerminalBootstrap(
   return Object.freeze({
     stdinIsTTY: booleanValue(stdinIsTTY, 'stdinIsTTY', owner),
     stdoutIsTTY: booleanValue(stdoutIsTTY, 'stdoutIsTTY', owner),
-    ...(outputPaths === undefined ? {} : { outputPaths: outputPathsValue(outputPaths, owner) }),
+    ...(outputs === undefined ? {} : { outputs: outputsValue(outputs, owner) }),
     stderrIsTTY: booleanValue(stderrIsTTY, 'stderrIsTTY', owner),
     cols: positiveInteger(cols, `${owner} cols`),
     rows: positiveInteger(rows, `${owner} rows`),

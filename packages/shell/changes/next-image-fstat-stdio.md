@@ -1,1 +1,1 @@
-- `CommandContext.outputPaths` and `RunOptions.outputPaths`: the file (or `/dev/null`) the line connects stdout and stderr to, `null` for a terminal or a pipe. Replaces `stdoutIsFile`.
+- `CommandContext.outputs` and `RunOptions.outputs`: what stdout and stderr are open on: a stream's mode, `/dev/null`, a file by path and `ino`. Replaces `stdoutIsFile`.

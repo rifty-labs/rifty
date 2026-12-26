@@ -79,12 +79,7 @@ import {
 } from './process-stdio-writer.ts';
 import { wrappedUmask } from './process-umask.ts';
 import { type EmitWarning, installProcessWarnings } from './process-warnings.ts';
-import {
-  type OutputPaths,
-  captureProcessStdio,
-  isFilePath,
-  nameOutputs,
-} from './stdio-fd-source.ts';
+import { type Outputs, PIPE, SOCKET, captureProcessStdio, nameOutputs } from './stdio-fd-source.ts';
 import { setTtyScreen } from './tty-classes.ts';
 import { serializeWorkerFatal } from './worker-error-serdes.ts';
 
@@ -172,7 +167,7 @@ function uptime(): number {
 export type { NodeStdin } from './process-stdin-reader.ts';
 
 interface ProcessTerminalBootstrap {
-  readonly outputPaths?: OutputPaths;
+  readonly outputs?: Outputs;
   readonly stdinIsTTY: boolean;
   readonly stdoutIsTTY: boolean;
   readonly stderrIsTTY: boolean;
@@ -453,7 +448,7 @@ export class NodeProcess extends EventEmitter {
     // Neither a thread nor a host realm is told what its fds are.
     const launch = spec && readNodeEntryBootstrapIfPresent()?.launch;
     if (launch !== undefined && launch.kind !== 'worker-thread')
-      this.#nameOutputs(launch.terminal?.outputPaths);
+      this.#nameOutputs(launch.terminal ? launch.terminal.outputs : [SOCKET, SOCKET]);
     installProcessWarnings(this);
   }
 
@@ -690,9 +685,9 @@ export class NodeProcess extends EventEmitter {
     if (changed) this.emit('SIGWINCH');
   }
 
-  #nameOutputs(paths: OutputPaths | undefined): void {
-    nameOutputs(this, paths);
-    const isFile = isFilePath(paths?.[0]);
+  #nameOutputs(outputs: Outputs = [PIPE, PIPE]): void {
+    nameOutputs(this, outputs);
+    const isFile = Array.isArray(outputs[0]);
     if (isFile && !this.#stdoutIsFile) installLazyFileStdout(this);
     this.#stdoutIsFile = isFile;
   }
@@ -702,7 +697,7 @@ export class NodeProcess extends EventEmitter {
     const size = this.#latestTtyControlSize ?? { cols: snapshot.cols, rows: snapshot.rows };
     shapeStdinTty(this.stdin, snapshot.stdinIsTTY);
     markTty(this, { ...snapshot, ...size });
-    this.#nameOutputs(snapshot.outputPaths);
+    this.#nameOutputs(snapshot.outputs);
     if (!this.#stdoutIsFile) applyTtyShape(this.stdout, snapshot.stdoutIsTTY, size);
     applyTtyShape(this.stderr, snapshot.stderrIsTTY, size);
   }

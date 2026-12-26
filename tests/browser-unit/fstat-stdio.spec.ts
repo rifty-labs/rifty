@@ -2,7 +2,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, test } from '@playwright/test';
+import { type Page, expect, test } from '@playwright/test';
 import { FSTAT_STDIO_FILES, fstatStdioLines } from '../fixtures/fstat-stdio/program.ts';
 import { terminalLineSync } from '../fixtures/terminal-oracle.ts';
 import { bootOwner, closeOwner, execLine, gotoHarness, readOwnerFile } from './fixtures.ts';
@@ -10,59 +10,115 @@ import { bootOwner, closeOwner, execLine, gotoHarness, readOwnerFile } from './f
 const LINES = [
   ...fstatStdioLines('file'),
   // What the terminal alone has: fds left on it, and npm between the line and the program.
-  'node probe.cjs r13',
-  'node probe.cjs r14 f14 > f14',
-  'node probe.cjs r15 g15 2> g15',
-  'npm run probe --silent -- r16 f16 > f16',
-  // What it wrote itself is in the size.
-  `node -e "fs.writeSync(1,'abc');fs.writeFileSync('r17',''+fs.fstatSync(1).size)" > f17`,
-  `node -e "console.log('abc');fs.writeFileSync('r18',''+fs.fstatSync(1).size)" > f18`,
-  `node -e "fs.writeSync(2,'abc');fs.writeFileSync('r19',''+fs.fstatSync(2).size)" 2> f19`,
-  `node -e "console.error('abc');fs.writeFileSync('r20',''+fs.fstatSync(2).size)" 2> f20`,
+  'node probe.cjs r15',
+  'node probe.cjs r16 f16 > f16',
+  'node probe.cjs r17 g17 2> g17',
+  'npm run probe --silent -- r18 f18 > f18',
+  `node -e "require('child_process').exec('node probe.cjs r19 g19 2> g19')"`,
 ];
-const PACKAGE = '{"name":"stdio-fd","private":true,"scripts":{"probe":"node probe.cjs"}}';
+const FILES = {
+  ...FSTAT_STDIO_FILES,
+  'package.json': JSON.stringify({
+    name: 'stdio-fd',
+    private: true,
+    scripts: { probe: 'node probe.cjs', dev: 'node server.cjs' },
+  }),
+  'say.cjs': `const fs = require('node:fs');
+let said;
+try { said = fs.fstatSync(1).isFile() ? 'a file' : 'no file'; } catch (error) { said = error.message; }
+fs.writeFileSync(process.argv[2], said);
+`,
+  'replaced.cjs': `const fs = require('node:fs');
+fs.renameSync('a', 'b');
+fs.writeFileSync('a', 'another');
+require('./say.cjs');
+`,
+  'removed.cjs': `const fs = require('node:fs');
+const out = fs.createWriteStream('c').on('open', () => {
+  fs.unlinkSync('c');
+  require('node:child_process').spawn('node', ['say.cjs', 's1'], { stdio: ['ignore', out, 'ignore'] });
+});
+`,
+  'thread.cjs': `const { Worker } = require('node:worker_threads');
+new Worker("require('node:child_process').spawn('node', ['say.cjs', 's2'], { stdio: 'inherit' })", { eval: true });
+`,
+  'server.cjs': `const fs = require('node:fs');
+require('node:http').createServer().listen(4100, () => {
+  fs.writeFileSync('served', String([1, 2].map((fd) => fs.fstatSync(fd).ino === fs.statSync('fg'[fd - 1]).ino)));
+  console.log('to the file');
+  process.exit();
+});
+`,
+};
+/** Rifty does not know, and says so; Node: `a file`. */
+const UNKNOWN = ['node replaced.cjs s0 > a', 'node removed.cjs', 'node thread.cjs > d'];
+
+async function boot(page: Page, kind: 'node-cli' | 'node-server'): Promise<void> {
+  await gotoHarness(page);
+  await bootOwner(page, {
+    workspaceId: `bu-fstat-stdio-${kind}`,
+    persistence: 'ephemeral',
+    plan: {
+      id: 'scratch',
+      starterId: 'stdio-fd',
+      templateId: 'browser-unit:stdio-fd',
+      files: Object.fromEntries(Object.entries(FILES).map(([name, text]) => [`/${name}`, text])),
+      firstMaterialization: { kind: 'install' },
+      ...(kind === 'node-cli'
+        ? { kind, entryPath: '/probe.cjs' }
+        : { kind, entryPath: '/server.cjs', port: 4100 }),
+    },
+  });
+}
+async function read(page: Page, name: string): Promise<string> {
+  const file = await readOwnerFile(page, `/scratch/${name}`);
+  return file.ok ? file.text : file.error;
+}
 
 test('fs.fstat(1) and (2) are what the line connects them to', async ({ page }) => {
   test.setTimeout(120_000);
   const root = mkdtempSync(join(tmpdir(), 'rifty-fstat-stdio-'));
+  const node = (line: string) =>
+    terminalLineSync(line, { cwd: root, env: { PATH: process.env.PATH, HOME: root } });
+  const result = (name: string) => readFileSync(join(root, name), 'utf8');
   const expected: string[] = [];
   try {
-    for (const [name, text] of Object.entries({ ...FSTAT_STDIO_FILES, 'package.json': PACKAGE }))
-      writeFileSync(join(root, name), text);
+    for (const [name, text] of Object.entries(FILES)) writeFileSync(join(root, name), text);
     for (const [n, line] of LINES.entries()) {
-      terminalLineSync(line, { cwd: root, env: { PATH: process.env.PATH, HOME: root } });
-      expected.push(`${line}\n${readFileSync(join(root, `r${n}`), 'utf8')}`);
+      node(line);
+      expected.push(`${line}\n${result(`r${n}`)}`);
+    }
+    for (const [n, line] of UNKNOWN.entries()) {
+      node(line);
+      expect(result(`s${n}`), line).toBe('a file');
     }
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
-  await gotoHarness(page);
-  await bootOwner(page, {
-    workspaceId: 'bu-fstat-stdio',
-    persistence: 'ephemeral',
-    plan: {
-      kind: 'node-cli',
-      id: 'scratch',
-      starterId: 'stdio-fd',
-      templateId: 'browser-unit:stdio-fd',
-      files: {
-        '/package.json': PACKAGE,
-        ...Object.fromEntries(
-          Object.entries(FSTAT_STDIO_FILES).map(([name, text]) => [`/${name}`, text]),
-        ),
-      },
-      firstMaterialization: { kind: 'install' },
-      entryPath: '/probe.cjs',
-    },
-  });
+  await boot(page, 'node-cli');
   try {
     const actual: string[] = [];
     for (const [n, line] of LINES.entries()) {
-      const run = await execLine(page, line);
-      const result = await readOwnerFile(page, `/scratch/r${n}`);
-      actual.push(`${line}\n${result.ok ? result.text : `${run.exit} ${run.out} ${result.error}`}`);
+      await execLine(page, line);
+      actual.push(`${line}\n${await read(page, `r${n}`)}`);
     }
     expect(actual).toEqual(expected);
+    for (const [n, line] of UNKNOWN.entries()) {
+      await execLine(page, line);
+      expect.soft(await read(page, `s${n}`), line).toContain('Not implemented: fs.fstat');
+    }
+  } finally {
+    await closeOwner(page);
+  }
+});
+
+test('a dev server with its output in files starts and knows them', async ({ page }) => {
+  test.setTimeout(60_000);
+  await boot(page, 'node-server');
+  try {
+    const run = await execLine(page, 'npm run dev > f 2> g');
+    expect([run.exit, await read(page, 'served')], await read(page, 'g')).toEqual([0, 'true,true']);
+    expect(await read(page, 'f')).toMatch(/to the file\n$/);
   } finally {
     await closeOwner(page);
   }

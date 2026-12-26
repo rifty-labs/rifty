@@ -14,11 +14,11 @@ describe('child terminal contract', () => {
 
   // Node under a PTY: `node x > f` and `node x | cat` keep stderr (and fd 0) on the terminal.
   it('a stage whose stdin is the terminal has stderr on it too, stdout redirected or piped', () => {
-    for (const outputPaths of [['/project/f', null], undefined] as const) {
-      expect(childTerminalBootstrap({ isTTY: false, stdinIsTTY: true, outputPaths })).toEqual({
+    for (const outputs of [[['/project/f', 7], 0o10600], undefined] as const) {
+      expect(childTerminalBootstrap({ isTTY: false, stdinIsTTY: true, outputs })).toEqual({
         stdinIsTTY: true,
         stdoutIsTTY: false,
-        ...(outputPaths ? { outputPaths } : {}),
+        ...(outputs ? { outputs } : {}),
         stderrIsTTY: true,
         cols: 80,
         rows: 24,

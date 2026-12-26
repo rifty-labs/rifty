@@ -1,7 +1,6 @@
 /**
  * What `fs.fstat` says fds 1 and 2 are, by how the line connects them. One line per number:
- * the kind and mode, `=name` when it is that file. Node's side is sh's, so a pipe is a FIFO
- * (a `spawn` pipe is a socketpair: `fs-js-layer-from-node-sources`).
+ * the kind and mode, `=name` when it is that file. sh's pipe is a FIFO, a `spawn` one a socket.
  */
 const probe = `const fs = require('node:fs');
 const [result, ...names] = process.argv.slice(process.argv[1].endsWith('probe.cjs') ? 2 : 1);
@@ -63,5 +62,7 @@ export const fstatStdioLines = (as: 'file' | 'eval'): readonly string[] => {
     `${launch} sync ignore,inherit,inherit r10 f10 g10 > f10 2> g10`,
     `${launch} async ignore,ignore,ignore r11`,
     `${launch} sync ignore,ignore,ignore r12`,
+    `${launch} async ignore,pipe,pipe r13`,
+    `${launch} sync ignore,pipe,inherit r14 g14 2> g14`,
   ];
 };

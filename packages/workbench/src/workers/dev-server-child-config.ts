@@ -2,7 +2,7 @@ import { type WorkerEntryDescriptor, readKernelEntryBootstrap } from '@riftydev/
 import {
   type NodeEntryRuntimeBinding,
   type NodeEntryTerminalBootstrap,
-  outputPathsValue,
+  outputsValue,
   snapshotNodeEntryRuntimeBindings,
 } from '@riftydev/runtime-js/builtins/node-entry-url';
 import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
@@ -168,15 +168,15 @@ function snapshotTerminal(value: unknown): NodeEntryTerminalBootstrap {
   exact(
     terminal,
     ['stdinIsTTY', 'stdoutIsTTY', 'stderrIsTTY', 'cols', 'rows'],
-    ['outputPaths'],
+    ['outputs'],
     'dev-server bootstrap terminal',
   );
   return Object.freeze({
     stdinIsTTY: booleanField(terminal.stdinIsTTY, 'dev-server bootstrap terminal.stdinIsTTY'),
     stdoutIsTTY: booleanField(terminal.stdoutIsTTY, 'dev-server bootstrap terminal.stdoutIsTTY'),
-    ...(terminal.outputPaths === undefined
+    ...(terminal.outputs === undefined
       ? {}
-      : { outputPaths: outputPathsValue(terminal.outputPaths, 'dev-server bootstrap terminal') }),
+      : { outputs: outputsValue(terminal.outputs, 'dev-server bootstrap terminal') }),
     stderrIsTTY: booleanField(terminal.stderrIsTTY, 'dev-server bootstrap terminal.stderrIsTTY'),
     cols: positiveInteger(terminal.cols, 'dev-server bootstrap terminal.cols'),
     rows: positiveInteger(terminal.rows, 'dev-server bootstrap terminal.rows'),

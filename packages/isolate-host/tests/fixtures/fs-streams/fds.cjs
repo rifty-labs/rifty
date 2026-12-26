@@ -75,11 +75,10 @@ const CASES = {
   'stdout, no autoClose': () =>
     heard(fs.createWriteStream(null, { fd: 1, autoClose: false })).end('out\n'),
   stderr: () => heard(fs.createWriteStream(null, { fd: 2, autoClose: false })).end('err\n'),
-  // Pipes on both sides: a socket pair where Node's `child_process` made them, a FIFO in rifty.
   'fs.fstat of 1 and 2': () => {
     for (const fd of [1, 2]) {
       const stat = fs.fstatSync(fd);
-      say(fd, stat.isFile(), stat.isCharacterDevice(), stat.isFIFO() || stat.isSocket(), stat.size);
+      say(fd, stat.mode.toString(8), stat.isSocket(), stat.size);
     }
   },
   'a write stream over a fd, its number': () => {
