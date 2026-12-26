@@ -1,15 +1,17 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { WASI_POLL_JS } from '../../tools/node-parity-runner/cases/wasi/poll-guest.ts';
+import { build, publish } from '../integration/fixtures/wasi-publish.ts';
 import {
   bootOwner,
   closeOwner,
   execLine,
   flushOwnerDurable,
   gotoHarness,
+  readOwnerFile,
   writeOwnerFile,
 } from './fixtures.ts';
 
@@ -70,6 +72,47 @@ test('WASI writes through rename and unlink survive an OPFS flush and remount as
         await closeOwner(page);
       }
       await page.reload();
+    }
+  } finally {
+    rmSync(cwd, { recursive: true });
+  }
+});
+
+test('a second process publishes a WASI output and reuses its staging path across OPFS remount', async ({
+  page,
+}) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'wasi-publish-'));
+  const boot = {
+    workspaceId: 'bu-wasi-publish',
+    template: 'hidden-empty',
+    persistence: 'required',
+  } as const;
+  try {
+    writeFileSync(join(cwd, 'publish.cjs'), publish);
+    const out = execFileSync(process.execPath, ['-e', build], { cwd, encoding: 'utf8' });
+    await gotoHarness(page);
+    await bootOwner(page, boot);
+    try {
+      await writeOwnerFile(page, '/scratch/build.cjs', build);
+      await writeOwnerFile(page, '/scratch/publish.cjs', publish);
+      expect(await execLine(page, 'node build.cjs')).toEqual({ exit: 0, out });
+      await flushOwnerDurable(page);
+    } finally {
+      await closeOwner(page);
+    }
+    await page.reload();
+    await bootOwner(page, boot);
+    try {
+      for (const name of ['bundle', 'bundle.tmp']) {
+        const text = readFileSync(join(cwd, name), 'utf8');
+        expect(await readOwnerFile(page, `/scratch/${name}`)).toEqual({
+          ok: true,
+          text,
+          error: '',
+        });
+      }
+    } finally {
+      await closeOwner(page);
     }
   } finally {
     rmSync(cwd, { recursive: true });
