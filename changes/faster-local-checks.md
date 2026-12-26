@@ -1,0 +1,1 @@
+- Run plain Node checks directly in the static stage to avoid starting pnpm for each one.

@@ -437,9 +437,29 @@ export const PROCESS_BLIND = new Set([
   'node-crypto:rebuild',
 ]);
 
+// Keep the package scripts authoritative. Only literal Node checks need no shell, lifecycle
+// hooks or pnpm PATH. Each still has its own process, output, exit status and slot.
+const { scripts } = JSON.parse(
+  readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
+);
+
+/** @param {string} name @param {string} stage @param {Record<string,string>} commands @returns {Task} */
+export function scriptTask(name, stage, commands) {
+  const script = commands[name];
+  if (
+    stage === 'static' &&
+    /^node tools\/[\w/-]+\.mjs(?: --(?:check|manifest))?$/u.test(script) &&
+    !(`pre${name}` in commands) &&
+    !(`post${name}` in commands)
+  ) {
+    return { name, stage, command: process.execPath, args: script.split(' ').slice(1) };
+  }
+  return { name, stage, command: 'pnpm', args: ['run', name] };
+}
+
 /** @type {Task[]} */
 export const TASKS = Object.entries(STAGES).flatMap(([stage, names]) =>
-  names.map((name) => ({ name, command: 'pnpm', args: ['run', name], stage })),
+  names.map((name) => scriptTask(name, stage, scripts)),
 );
 
 /**
