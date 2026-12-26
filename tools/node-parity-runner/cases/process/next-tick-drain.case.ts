@@ -24,4 +24,15 @@ for (let i = 0; i < width; i++) store.run(i, () => process.nextTick(step, i, i))
 Promise.resolve().then(() => console.log('job', seen, store.getStore()));
 process.on('exit', () => console.log('exit', seen));
 `,
+  // A redundant drain scheduled between the jobs would take the first job's
+  // tick before the second job runs.
+  'successor.cjs': `
+let seen = 0;
+function step() {
+  if (++seen === 1) queueMicrotask(() => process.nextTick(() => console.log('tick', seen)));
+  if (seen < 4097) process.nextTick(step);
+  else queueMicrotask(() => console.log('job', seen));
+}
+process.nextTick(step);
+`,
 });
