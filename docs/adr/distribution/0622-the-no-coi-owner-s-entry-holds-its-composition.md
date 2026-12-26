@@ -247,9 +247,11 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   36 → 28); no source at a stage it was not at on base; emitted 64 → 50 files, −377.4 KB; `dist` equal
   to Node's.
 - 2026-12-26 — item 6, the child realm (#1706): its composition is one value, `NoCoiChildComposition`
-  (runtime-js `ipc/no-coi-child-worker.ts`), every part a value: `builtins`, `installShell`, `fetch`;
-  optional net's `installRegistry` and `portsHoldLoop`, `prepareTwins` (twin preparation's hook or its
-  absence), `enterProgram` (the npm entry). Its starter is `installNoCoiChildWorker(composition)`: the
+  (runtime-js `ipc/no-coi-child-worker.ts`), every part a value: `builtins`, `installShell`, `fetch`,
+  net's `installRegistry` and `portsHoldLoop` (`undefined` without net), `prepareTwins` (twin
+  preparation's hook or its absence; `undefined` only in the browser-floor harness), each stated, so a
+  part left out is a compile error as with positional parameters; optional `enterProgram` (the npm
+  entry; absent, node runs it), as on base. Its starter is `installNoCoiChildWorker(composition)`: the
   list registered, the shell installed, then the launch listener, the order each entry wrote by hand.
   Stock's `no-coi-child-entry.ts` is its list and that call inside `startNoCoiChild()` (a call: the
   owner caches the module), same file and chunk; the set's child module and the without-net /

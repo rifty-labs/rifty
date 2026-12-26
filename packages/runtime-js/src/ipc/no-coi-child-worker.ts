@@ -73,24 +73,23 @@ export interface NoCoiChildInit {
 }
 
 /**
- * The no-COI child realm's composition (ADR-0622): what its entry lists, every part a value. Net's
- * parts or `undefined` (an entry without net); `fetch`, Node's (`nodeFetch`) or its absence
- * (`fetchAbsent`).
+ * The no-COI child realm's composition (ADR-0622): what its entry lists, every part a value. Each
+ * part but `enterProgram` is stated, `undefined` included, so a part left out is a compile error, as
+ * with positional parameters. Net's parts or `undefined` (an entry without net); `fetch`, Node's
+ * (`nodeFetch`) or its absence (`fetchAbsent`).
  */
 export interface NoCoiChildComposition {
   /** The realm's builtin groups or their absences, in `module.builtinModules`' order (ADR-0616). */
   readonly builtins: readonly BuiltinGroup[];
-  /** `#!`/PATH exec and `sh` for this realm's child processes. */
+  /** This realm's child-process commands: `#!`/PATH exec, with `sh` where the entry has the shell. */
   readonly installShell: () => void;
-  readonly installRegistry?: (config: string) => void;
+  readonly installRegistry: ((config: string) => void) | undefined;
   readonly fetch: NodeFetch;
-  readonly portsHoldLoop?: () => boolean;
-  /** Each launch's twin substitution: twin preparation's, or its absence. */
-  readonly prepareTwins?: (
-    call: KernelSyncApi['call'],
-    cwd: string,
-    entry?: string,
-  ) => Promise<TwinSubstitution>;
+  readonly portsHoldLoop: (() => boolean) | undefined;
+  /** Each launch's twin substitution: twin preparation's or its absence; `undefined`: none. */
+  readonly prepareTwins:
+    | ((call: KernelSyncApi['call'], cwd: string, entry?: string) => Promise<TwinSubstitution>)
+    | undefined;
   /** An entry the host answers itself: its exit code; `undefined`: node runs it. */
   readonly enterProgram?: (
     entry: string,

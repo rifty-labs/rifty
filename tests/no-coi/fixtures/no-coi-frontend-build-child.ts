@@ -43,7 +43,9 @@ export function startFrontendBuildChild(zlib: BuiltinGroup): void {
       ),
     // No net: no registry route to install. No Node fetch: its globals' stand-ins. No twin
     // preparation (row 7): its absence, at each launch where the stock child takes its rules module.
+    installRegistry: undefined,
     fetch: fetchAbsent,
+    portsHoldLoop: undefined,
     prepareTwins: async () => (await import('./no-coi-twins-absent.ts')).twinsAbsent,
   });
 }
