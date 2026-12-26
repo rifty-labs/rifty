@@ -42,6 +42,7 @@ it('20 000 deleted roots heal in one pass: well under a second', () => {
     [...roots].map((path) => ({ kind: 'delete', path })),
     2,
   );
+  // physical: observed 20.5 ms max, margin 48× (linux-x64 WSL2, 30 runs at load average 5–9, 2026-12-26); a pass per root: 2.7–19.7 s
   expect(performance.now() - start).toBeLessThan(1000);
   expect(ledger.failures.size).toBe(0);
 });
