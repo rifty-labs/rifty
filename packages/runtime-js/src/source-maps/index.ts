@@ -60,13 +60,16 @@ const newRecord = () => ({
 function record(): SourceMapsRecord {
   const known = readRuntimeGlobal('sourceMaps');
   if (known !== null) return known;
-  const created = { ...newRecord(), SourceMap };
+  const created = { ...newRecord(), ...exposed };
   publishRuntimeGlobal('sourceMaps', created);
   return created;
 }
 
-/** Node's class: its members are there from the start, its reader is behind them. */
-const { SourceMap } = {
+/**
+ * Node's class: its members are there from the start, its reader is behind them. No binding of the
+ * name: a bundler would then rename the class in Node's own text, and V8's errors print that.
+ */
+const exposed: { readonly SourceMap: SourceMapClass } = {
   SourceMap: class {
     readonly #payload: SourceMapMembers;
     constructor(payload: object, options: object = { __proto__: null }) {
@@ -87,7 +90,7 @@ const { SourceMap } = {
       return ReflectApply(findOrigin, this, [lineNumber, columnNumber]) as object;
     }
   },
-} as { readonly SourceMap: SourceMapClass };
+};
 
 /** Node's reader with every map a module load named; each under the support of its load. */
 function node(): SourceMaps {
