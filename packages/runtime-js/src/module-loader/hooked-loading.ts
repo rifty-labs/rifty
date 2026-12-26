@@ -148,6 +148,7 @@ export interface HookedLoading {
   loadSource(
     module: CjsModule,
     filename: string,
+    json?: boolean,
   ): { readonly source: string; readonly format: string | undefined };
   /** How the CommonJS or data module a load hook answered to `import` runs. */
   importedExtensions(resolved: ResolvedModule): CjsExtensions;
@@ -598,11 +599,10 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
     require: requireHooked,
     resolveFilename,
     locateFrom,
-    loadSource(module, filename) {
+    loadSource(module, filename, json) {
       const state = states.get(module) ?? {};
       states.set(module, state);
       if (state.format === undefined) {
-        const json = registeredExtension(filename, seams.deps()) === '.json';
         state.format = json ? 'json' : requireFormatByName(filename, typeOf(filename));
       }
       const { source, format } = readState(state, filename);
