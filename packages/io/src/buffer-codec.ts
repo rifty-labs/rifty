@@ -32,9 +32,12 @@ export type CanonicalEncoding =
   | 'base64url'
   | 'hex';
 
-// Captured at load: a guest's `String.prototype.toLowerCase = …` must not rename encodings (Node: primordial).
+// Guest String.prototype patches must not rename encodings or change base64url digits.
 const { apply } = Reflect;
 const strToLower = String.prototype.toLowerCase;
+const charCodeAt: (s: string, index: number) => number = Function.prototype.call.bind(
+  String.prototype.charCodeAt,
+);
 const toLower = (s: unknown): string => apply(strToLower, s, []);
 
 /**
@@ -274,10 +277,10 @@ function hexToBytes(s: string): Uint8Array {
  * rejects the input, with nbytes' lenient `Base64Decode`. Both give the same
  * bytes on input the first accepts, so `atob` is only the fast path.
  */
-function base64ToBytes(s: string, url: boolean): Uint8Array {
+function base64ToBytes(s: string): Uint8Array {
   let bin: string;
   try {
-    bin = atob(url ? s.replace(/[-_]/g, (c) => (c === '-' ? '+' : '/')) : s);
+    bin = atob(s);
   } catch {
     return base64Lenient(s);
   }
@@ -288,12 +291,13 @@ function base64ToBytes(s: string, url: boolean): Uint8Array {
 
 /** nbytes `Base64Decode`: either alphabet, other characters skipped, '=' stops. */
 function base64Lenient(s: string): Uint8Array {
-  const out = new Uint8Array((s.length * 3) >>> 2);
+  const capacity = (s.length * 3) >>> 2;
+  const out = new Uint8Array(capacity);
   let k = 0;
   let acc = 0;
   let n = 0;
   for (let i = 0; i < s.length; i++) {
-    const c = s.charCodeAt(i) & 0xff;
+    const c = charCodeAt(s, i) & 0xff;
     const v = BASE64_DIGIT[c] ?? -1;
     if (v < 0) {
       if (c === 0x3d) break;
@@ -313,7 +317,7 @@ function base64Lenient(s: string): Uint8Array {
     out[k++] = (acc >>> 10) & 0xff;
     out[k++] = (acc >>> 2) & 0xff;
   }
-  return out.subarray(0, k);
+  return k === capacity ? out : new Uint8Array(apply(taBuffer, out, []), 0, k);
 }
 
 /** Node's `byteLength` per encoding: base64/hex are its estimates, not decoded sizes. */
@@ -329,8 +333,8 @@ export function byteLengthOf(s: string, enc: CanonicalEncoding): number {
     case 'base64':
     case 'base64url': {
       let n = s.length;
-      if (s.charCodeAt(n - 1) === 0x3d) n--;
-      if (n > 1 && s.charCodeAt(n - 1) === 0x3d) n--;
+      if (charCodeAt(s, n - 1) === 0x3d) n--;
+      if (n > 1 && charCodeAt(s, n - 1) === 0x3d) n--;
       return (n * 3) >>> 2;
     }
     default:
@@ -363,9 +367,10 @@ export function encode(s: string, enc: string): Uint8Array {
     case 'hex':
       return hexToBytes(s);
     case 'base64':
-      return base64ToBytes(s, false);
+      return base64ToBytes(s);
     case 'base64url':
-      return base64ToBytes(s, true);
+      // Decode both alphabets directly. Translating every '-' and '_' for atob dominates dense inputs.
+      return base64Lenient(s);
     default:
       return encode(s, resolveEncoding(enc));
   }
