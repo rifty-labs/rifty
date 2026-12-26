@@ -84,7 +84,11 @@ export const openFilePrograms: readonly NodeFileProgram[] = [
   { name: 'fs-open-file-calls', files: { 'main.js': openFileCase.code }, argv: ['main.js'] },
   // A recursive remove: one owner call, Node's errors and leftovers (`fs-rm-recursive-one-call`).
   { name: 'fs-rm-recursive-forms', files: { 'main.js': rmFormsCase.code }, argv: ['main.js'] },
-  { name: 'fs-rm-recursive-open-file', files: { 'main.js': rmOpenFileCase.code }, argv: ['main.js'] },
+  {
+    name: 'fs-rm-recursive-open-file',
+    files: { 'main.js': rmOpenFileCase.code },
+    argv: ['main.js'],
+  },
   { name: 'fs-rm-recursive-watch', files: { 'main.js': rmWatchCase.code }, argv: ['main.js'] },
 ];
 
