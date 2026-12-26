@@ -31,9 +31,9 @@ uncaught-exception capture callback, and the domain of a promise that nobody han
 6. **A callback's throw is dispatched where it is thrown** (`runNodeCallback`), before the ticks and promise
    jobs the callback queued, as in Node; those would run in the domain the error left. A response
    listener's throw is uncaught, not a rejection.
-7. **No-COI runs programs in one realm.** The file defines `process.domain` for good, as in Node, so the
-   realm retires after a program that loaded it (`captureNodeProcessGlobals`): the next command starts in
-   a new Worker, without the patched `emit` and `then`.
+7. **No-COI runs programs in one realm.** `process.domain` is `null` before the module loads, as in Node, and
+   again after the program (`captureNodeProcessGlobals`; the stack: `NodeProcessExit.reset`). The patched
+   `emit` and `then` stay for the next command, as any prototype a program patches (ADR-0418).
 
 ## Consequences
 

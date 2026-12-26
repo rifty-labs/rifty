@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
+import { outsideOrigin } from '../outside-origin.ts';
 import { DOMAIN_FILES, DOMAIN_LOCK, DOMAIN_RUNS, plainOutput } from './fixtures/domain-packages.ts';
 import {
   bootShell,
@@ -32,7 +33,7 @@ test('gulp 5 builds and reports a failing task, hapi 16 answers 500, raven 2 kee
     JSON.stringify({ ...DOMAIN_FILES, 'package.json': readFileSync(manifest, 'utf8') }),
   );
   await run(
-    `node -e "fetch('${new URL(page.url()).origin}/@fs${seed}').then((r)=>r.json()).then((files)=>{const fs=require('fs'),path=require('path');for(const f in files){fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,files[f])}})"`,
+    `node -e "fetch('${outsideOrigin(new URL(page.url()).origin)}/@fs${seed}').then((r)=>r.json()).then((files)=>{const fs=require('fs'),path=require('path');for(const f in files){fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,files[f])}})"`,
   );
   await seedRegistryScenario(page, DOMAIN_LOCK);
   await run('npm install', 0, 180_000);

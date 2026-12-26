@@ -916,8 +916,7 @@ test('loading the builtin registry, fs I/O and a handled error retain the Worker
   page,
 }) => {
   const source = `const names = require('node:module').builtinModules;
-    // \`domain\` defines \`process.domain\` for good: the row below.
-    for (const name of names) if (name !== 'domain') require(name.startsWith('node:') ? name : 'node:' + name);
+    for (const name of names) require(name.startsWith('node:') ? name : 'node:' + name);
     const { port1, port2 } = new MessageChannel();
     port1.close();
     port2.close();
@@ -938,33 +937,34 @@ test('loading the builtin registry, fs I/O and a handled error retain the Worker
   expectSameRealm(runs, label);
 });
 
-test('a program that loads node:domain leaves nothing of it to the next command', async ({
+test('a domain a program left entered is not the next command’s, which has domains of its own', async ({
   page,
 }) => {
+  const caught = `const d = require('domain').create();
+    d.on('error', (e) => console.log('caught ' + e.message));
+    d.run(() => setTimeout(() => { throw new Error('timer') }));`;
   const steps = [
     evalStep(
       '-e',
-      "require('domain').create().on('error', (e) => console.log(e.message)).run(() => setTimeout(() => { throw new Error('caught') }))",
+      `${caught} setTimeout(() => { d.enter(); console.log(process.domain === d) }, 20)`,
     ),
-    evalStep('-p', "'domain' in process"),
+    evalStep(
+      '-e',
+      `console.log(process.domain, Object.getOwnPropertyDescriptor(process, 'domain'));
+      process.on('uncaughtException', (e) => console.log('own ' + e.message));
+      setTimeout(() => { throw new Error('later') });`,
+    ),
+    evalStep('-e', caught),
   ];
   const native = await nativeOracle(steps);
   const runs = await runRifty(page, steps);
   const label = JSON.stringify({ native, runs });
-  expect(
-    runs.map(({ exitCode, stdout, worker }) => ({ exitCode, stdout, worker })),
-    label,
-  ).toEqual([
-    { exitCode: 0, stdout: 'caught\n', worker: 'replaced' },
-    { exitCode: 0, stdout: 'false\n', worker: 'retained' },
-  ]);
-  expect(
-    native.map(({ code, stdout }) => ({ code, stdout })),
-    label,
-  ).toEqual([
-    { code: 0, stdout: 'caught\n' },
-    { code: 0, stdout: 'false\n' },
-  ]);
+  expectSameRealm(runs, label);
+  expect(native[0]!.stdout, label).toBe('caught timer\ntrue\n');
+  steps.forEach((step, index) => {
+    expectSameStatus(runs[index]!, native[index]!, step, label);
+    expect(runs[index]!.stdout, label).toBe(native[index]!.stdout);
+  });
 });
 
 for (const [name, source] of [
