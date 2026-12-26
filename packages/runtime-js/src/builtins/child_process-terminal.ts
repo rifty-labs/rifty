@@ -5,9 +5,9 @@
  * line discipline.
  */
 import { type ProcessHandle, observeProcessTerminalOutcome } from '@riftydev/kernel';
-import type { NodeEntryTerminalBootstrap } from './node-entry-runtime-config.ts';
+import { NO_TERMINAL, type NodeEntryTerminalBootstrap } from './node-entry-runtime-config.ts';
 import { refuseRawMode } from './process-stdin-reader.ts';
-import { type Outputs, SOCKET } from './stdio-fd-source.ts';
+import type { Outputs } from './stdio-fd-source.ts';
 import type { TtyModePost } from './tty-classes.ts';
 
 export interface ChildTerminal {
@@ -53,18 +53,6 @@ export function bindChildTerminal(handle: ProcessHandle, terminal: ChildTerminal
   });
 }
 
-/** A `child_process` program on no terminal: its children may still have outputs of their own. */
-export const NO_TERMINAL: ChildTerminal = {
-  bootstrap: {
-    stdinIsTTY: false,
-    stdoutIsTTY: false,
-    stderrIsTTY: false,
-    outputs: [SOCKET, SOCKET],
-    cols: 80,
-    rows: 24,
-  },
-};
-
 export interface TerminalSize {
   readonly cols: number;
   readonly rows: number;
@@ -85,18 +73,19 @@ export interface HostTerminalStdio {
 }
 
 /**
- * `terminal` as a host program (pid `pid`, not a Node process: no start, no reset) sees it;
+ * `given` as a host program (pid `pid`, not a Node process: no start, no reset) sees it;
  * `childTerminal` is the one a child takes from the stdio the program gives it;
  * `close` ends its size watch.
  */
 export function hostTerminalStdio(
-  terminal: ChildTerminal,
+  given: ChildTerminal | undefined,
   pid: () => number,
 ): {
   readonly stdio: HostTerminalStdio;
   childTerminal(stdio: HostTerminalStdio): ChildTerminal | undefined;
   close(): void;
 } {
+  const terminal: ChildTerminal = given ?? { bootstrap: NO_TERMINAL };
   const { bootstrap, onResize } = terminal;
   // A spawnSync child's terminal: no owner applies a mode, so its sh refuses as it does.
   const refused = bootstrap.stdinIsTTY && bootstrap.rawModeRefused === true;

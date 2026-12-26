@@ -63,7 +63,7 @@ import { captureParent } from './child_process-owner.ts';
 import { forkArguments, normalizeSpawnCall } from './child_process-spawn-arguments.ts';
 import { spawnLifetime } from './child_process-spawn-lifetime.ts';
 import { execFileSync, execSync, spawnSync } from './child_process-spawn-sync.ts';
-import { NO_TERMINAL, hostTerminalStdio } from './child_process-terminal.ts';
+import { hostTerminalStdio } from './child_process-terminal.ts';
 import { spawnUnder } from './child_process-under.ts';
 import {
   nodeWorkerRouteAvailable,
@@ -308,7 +308,7 @@ export function processCommandIo(): ChildCommandIo {
   const own = resolveWorkerStdio('inherit', activeProcessStdio(), false, false);
   const { stdout, stderr } = own;
   const stdin = inheritedStdin(own.stdin);
-  const host = hostTerminalStdio(childTerminalOf(own) ?? NO_TERMINAL, () => pid);
+  const host = hostTerminalStdio(childTerminalOf(own), () => pid);
   const start = spawnFound(child_process.spawn);
   // Dead of a signal, it starts nothing more; its programs have the signal too, and end first.
   const death = new AbortController();

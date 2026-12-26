@@ -16,7 +16,6 @@ import { type ProcessHandle, globalProcessManager } from '@riftydev/kernel';
 import {
   type ChildTerminal,
   type HostTerminalStdio,
-  NO_TERMINAL,
   hostTerminalStdio,
 } from './child_process-terminal.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
@@ -316,7 +315,7 @@ export function startHostProcess(
       const own = wiring.handle;
       if (own === undefined) throw new Error('child_process: command started before wiring');
       let replaced = false;
-      const host = hostTerminalStdio(terminal ?? NO_TERMINAL, () => own.pid);
+      const host = hostTerminalStdio(terminal, () => own.pid);
       const exit = await run({
         pid: own.pid,
         cwd: at.cwd,

@@ -39,6 +39,7 @@ import { EventEmitter } from './events.ts';
 import { memoryUsage } from './memory-usage.ts';
 import { enqueueTick, patchPromiseForNextTick, setTickRootProcess } from './next-tick.ts';
 import {
+  NO_TERMINAL,
   type NodeEntryLaunch,
   type NodeEntryTerminalBootstrap,
   readNodeEntryBootstrapIfPresent,
@@ -79,7 +80,7 @@ import {
 } from './process-stdio-writer.ts';
 import { wrappedUmask } from './process-umask.ts';
 import { type EmitWarning, installProcessWarnings } from './process-warnings.ts';
-import { type Outputs, PIPE, SOCKET, captureProcessStdio, nameOutputs } from './stdio-fd-source.ts';
+import { type Outputs, PIPE, captureProcessStdio, nameOutputs } from './stdio-fd-source.ts';
 import { setTtyScreen } from './tty-classes.ts';
 import { serializeWorkerFatal } from './worker-error-serdes.ts';
 
@@ -166,36 +167,8 @@ function uptime(): number {
 
 export type { NodeStdin } from './process-stdin-reader.ts';
 
-interface ProcessTerminalBootstrap {
-  readonly outputs?: Outputs;
-  readonly stdinIsTTY: boolean;
-  readonly stdoutIsTTY: boolean;
-  readonly stderrIsTTY: boolean;
-  readonly cols: number;
-  readonly rows: number;
-  readonly rawModeRefused?: boolean;
-}
-
-function processTerminalBootstrap(launch: NodeEntryLaunch | undefined): ProcessTerminalBootstrap {
-  if (launch !== undefined) {
-    const terminal = launch.kind === 'worker-thread' ? undefined : launch.terminal;
-    return (
-      terminal ?? {
-        stdinIsTTY: false,
-        stdoutIsTTY: false,
-        stderrIsTTY: false,
-        cols: 80,
-        rows: 24,
-      }
-    );
-  }
-  return {
-    stdinIsTTY: false,
-    stdoutIsTTY: false,
-    stderrIsTTY: false,
-    cols: 80,
-    rows: 24,
-  };
+function terminalOf(launch: NodeEntryLaunch | undefined): NodeEntryTerminalBootstrap {
+  return (launch?.kind !== 'worker-thread' && launch?.terminal) || NO_TERMINAL;
 }
 
 export { coerceExitCode, toUint8ExitCode } from './process-exit-code.ts';
@@ -406,7 +379,7 @@ export class NodeProcess extends EventEmitter {
       this.#sealOutput = spec.sealOutput ?? null;
       this.#hostWorker = spec.hostWorker;
       this.#catchSignals = spec.catchSignals;
-      const terminal = processTerminalBootstrap(launch);
+      const terminal = terminalOf(launch);
       const size = { cols: terminal.cols, rows: terminal.rows };
       this.stdout = makeStdioWriter(spec.stdio.stdout, 1, terminal.stdoutIsTTY, size, nextTick);
       this.stderr = makeStdioWriter(spec.stdio.stderr, 2, terminal.stderrIsTTY, size, nextTick);
@@ -448,8 +421,7 @@ export class NodeProcess extends EventEmitter {
     // A host realm is not told what its fds are.
     const launch = spec && readNodeEntryBootstrapIfPresent()?.launch;
     if (launch?.kind === 'worker-thread') nameOutputs(this, launch.outputs);
-    else if (launch)
-      this.#nameOutputs(launch.terminal ? launch.terminal.outputs : [SOCKET, SOCKET]);
+    else if (launch) this.#nameOutputs(terminalOf(launch).outputs);
     installProcessWarnings(this);
   }
 

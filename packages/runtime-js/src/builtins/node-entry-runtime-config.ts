@@ -5,7 +5,7 @@ import {
 } from '@riftydev/kernel';
 import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
 import type { PortLink } from '../internal/message-port-sync.ts';
-import { NULL_DEVICE, type Outputs } from './stdio-fd-source.ts';
+import { type Outputs, SOCKET } from './stdio-fd-source.ts';
 
 export const NODE_ENTRY_BOOTSTRAP_PROTOCOL = 'rifty.node-entry/v6' as const;
 
@@ -21,6 +21,16 @@ export interface NodeEntryTerminalBootstrap {
   /** A sh file's process (ADR-0618): no mode until `exec` makes it node (`startTtyMode`). */
   readonly startAtExec?: boolean;
 }
+
+/** A `child_process` program with neither a terminal nor an output of its parent's. */
+export const NO_TERMINAL: NodeEntryTerminalBootstrap = {
+  stdinIsTTY: false,
+  stdoutIsTTY: false,
+  stderrIsTTY: false,
+  outputs: [SOCKET, SOCKET],
+  cols: 80,
+  rows: 24,
+};
 
 export interface NodeEntryRuntimeBinding {
   readonly adapterId: string;
@@ -310,18 +320,9 @@ function previewScopeValue(value: unknown): string | undefined {
 }
 
 export function outputsValue(value: unknown, owner: string): Outputs {
-  const outputs = Array.isArray(value) ? [...value] : [];
-  if (
-    outputs.length !== 2 ||
-    !outputs.every(
-      (on) =>
-        typeof on === 'number' ||
-        on === NULL_DEVICE ||
-        (Array.isArray(on) && isAbsolute(`${on[0]}`) && typeof on[1] === 'number'),
-    )
-  )
-    throw new TypeError(`${owner} outputs are invalid`);
-  return Object.freeze([outputs[0], outputs[1]] as const);
+  if (!Array.isArray(value) || value.length !== 2)
+    throw new TypeError(`${owner} outputs must be a pair`);
+  return value as unknown as Outputs;
 }
 
 const TERMINAL_FIELDS = [
