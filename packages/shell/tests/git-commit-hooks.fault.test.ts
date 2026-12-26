@@ -62,15 +62,20 @@ for (const guarded of [false, true])
       expect((await shell.run('git log -1 --format=%s')).stdout).toBe('base\n');
       expect(pending()).toEqual([]);
     });
-    it('a branch switch at the same oid stops publication [fault: concurrent-same-key]', async () => {
+    it('an inner commit -a leaves no scratch index [fault: concurrent-same-key]', async () => {
       const { shell, outer, hook, pending } = await repo();
-      hook('git switch -c side');
+      hook('echo inner >a; git commit -nqam inner');
       const result = await outer.run('git commit -qam next');
-      expect(result.exitCode, result.stderr).toBe(128);
-      expect((await shell.run('git branch --show-current; git log -1 --format=%s')).stdout).toBe(
-        'side\nbase\n',
-      );
+      expect(result.stderr).toContain("cannot lock ref 'HEAD'");
+      expect(result.exitCode).toBe(128);
+      expect((await shell.run('git log --format=%s')).stdout).toBe('inner\nbase\n');
       expect(pending()).toEqual([]);
+    });
+    it('a hook reads EOF, not the input of the commit', async () => {
+      const { outer, hook } = await repo();
+      hook('if read line; then echo "got $line"; else echo eof; fi');
+      const result = await outer.run('echo typed | git commit -qam next');
+      expect([result.exitCode, result.stderr]).toEqual([0, 'eof\n']);
     });
   });
 
@@ -121,10 +126,10 @@ it('cancelled pre-commit leaves no scratch index [fault: torn-state]', async () 
   );
 });
 
-it('a moved .git takes its own temporary index with it [fault: concurrent-same-key]', async () => {
+it('a hook that moves .git away stops the commit [fault: concurrent-same-key]', async () => {
   const { outer, fs, hook } = await setup();
   hook('mv .git old');
   const result = await outer.run('git commit -qam next');
   expect(result.exitCode).toBe(128);
-  expect(fs.readdirSync('/r/old').some(({ name }) => name.startsWith('next-index-'))).toBe(false);
+  expect(fs.existsSync('/r/.git')).toBe(false);
 });

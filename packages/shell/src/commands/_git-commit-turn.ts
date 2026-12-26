@@ -1,5 +1,5 @@
 import { type NextCommit, isGitNotFound, makeGit } from '@riftydev/git';
-import type { OpenFile, Vfs } from '@riftydev/vfs';
+import type { Vfs } from '@riftydev/vfs';
 import { guardVfsMutations, joinPath } from '@riftydev/vfs/internal';
 import { queuedRepositoryTurn, repositoryTurn } from '../repository-lock.ts';
 import type { CommandContext } from '../types.ts';
@@ -22,11 +22,9 @@ export function commitIndex(g: Git, root: string, ctx: CommandContext) {
   const fs = commandFileSystem(ctx);
   const index = hookIndex(fs, root, ctx.env.GIT_INDEX_FILE) ?? joinPath(root, '.git/index');
   const read = () => lstatOrNull(fs, index) && fs.readFileBytesSync(index);
-  let scratch: OpenFile | undefined;
   let file: string | undefined;
   let before: Uint8Array | null;
   let tip: string | undefined;
-  let branch: string | undefined;
   let client = g;
 
   return {
@@ -38,19 +36,12 @@ export function commitIndex(g: Git, root: string, ctx: CommandContext) {
     },
     async prepare(next: NextCommit, temporary: boolean) {
       tip = await head(g);
-      branch = await g.currentBranch();
       if (!temporary) return;
       before = read();
       const bytes = next.hookIndex;
       if (!bytes) throw new Error('missing hook index');
       file = joinPath(root, `.git/next-index-${crypto.randomUUID()}.lock`);
-      if (
-        lstatOrNull(fs, file) ||
-        fs.realpathSync(joinPath(root, '.git')) !== joinPath(root, '.git')
-      )
-        throw new GitUsageError('cannot create temporary index', 128);
       fs.writeFileSync(file, bytes);
-      scratch = fs.openFileSync(file);
       const env = { ...ctx.env, GIT_INDEX_FILE: file };
       client = makeGit({ fs: gitFs({ ...ctx, env }, root), dir: root });
     },
@@ -68,14 +59,9 @@ export function commitIndex(g: Git, root: string, ctx: CommandContext) {
           `cannot lock ref 'HEAD': is at ${actual ?? 'unborn'} but expected ${tip ?? 'unborn'}`,
           128,
         );
-      if (branch !== (await g.currentBranch()))
-        throw new GitUsageError('HEAD changed while running a hook', 128);
       if (!file) return true;
       const now = read();
-      if (
-        (before && now ? !bytesEqual(before, now) : before !== now) ||
-        scratch?.pathSync() !== file
-      )
+      if (before && now ? !bytesEqual(before, now) : before !== now)
         throw new GitUsageError('index changed while running a hook', 128);
       return true;
     },
@@ -83,20 +69,14 @@ export function commitIndex(g: Git, root: string, ctx: CommandContext) {
       return !file || only ? next : { ...next, index: fs.readFileBytesSync(file) };
     },
     async clear() {
-      if (!scratch || !file) return;
-      const open = scratch;
-      scratch = undefined;
-      const name = file;
+      if (!file) return;
+      const path = file;
       file = undefined;
-      try {
-        const path = open.pathSync();
-        if (path?.endsWith(`/${name.split('/').at(-1)}`))
-          await guardVfsMutations(ctx.mutationGuard, [{ kind: 'rm', path }], () => {
-            if (open.pathSync() === path) fs.rmSync(path, {});
-          });
-      } finally {
-        open.closeSync();
-      }
+      // A hook may have put another file there, or taken `.git` away.
+      if (lstatOrNull(fs, path)?.isFile)
+        await guardVfsMutations(ctx.mutationGuard, [{ kind: 'rm', path }], () =>
+          fs.rmSync(path, { force: true }),
+        );
     },
   };
 }
@@ -113,20 +93,23 @@ export async function commitTurns(steps: CommitSteps, ctx: CommandContext, root:
   const fileSystem = commandFileSystem(ctx);
   const repo = { fileSystem, root };
   const path = joinPath(fileSystem.realpathSync(root), '.git');
-  const ino = fileSystem.statSync(path).metadata?.ino;
   let passed = true;
+  // A failure is a value inside the guard: the owner's makes another error of what it throws.
   const step = async () => {
-    ctx.signal?.throwIfAborted();
-    if (
-      (await findRepoRoot(vfs, ctx.cwd)) !== root ||
-      joinPath(fileSystem.realpathSync(root), '.git') !== path ||
-      fileSystem.statSync(path).metadata?.ino !== ino
-    )
-      throw new GitUsageError('repository root changed while waiting to commit', 128);
-    return steps.next(passed);
+    try {
+      ctx.signal?.throwIfAborted();
+      if (
+        (await findRepoRoot(vfs, ctx.cwd)) !== root ||
+        joinPath(fileSystem.realpathSync(root), '.git') !== path
+      )
+        throw new GitUsageError('repository root changed while waiting to commit', 128);
+      return { result: await steps.next(passed) };
+    } catch (error) {
+      return { error };
+    }
   };
   for (;;) {
-    const result = ctx.mutationGuard
+    const turn = ctx.mutationGuard
       ? await queuedRepositoryTurn<Awaited<ReturnType<typeof step>>>(
           repo,
           async (admit) =>
@@ -134,6 +117,8 @@ export async function commitTurns(steps: CommitSteps, ctx: CommandContext, root:
           ctx.signal,
         )
       : await repositoryTurn(repo, step, ctx.signal);
+    if (!turn.result) throw turn.error;
+    const { result } = turn;
     if (result.done) return typeof result.value === 'number' ? result.value : result.value();
     passed = await result.value();
   }

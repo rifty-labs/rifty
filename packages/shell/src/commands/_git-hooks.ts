@@ -50,7 +50,7 @@ export async function warnSkippedHooks(
   const skipped = HOOKS[verb].filter((name) => find(name));
   if (skipped.length > 0)
     ctx.stderr.write(
-      `warning: git hooks do not run in rifty: skipped ${skipped.join(', ')} (${dir})\n`,
+      `warning: rifty does not run these git hooks: ${skipped.join(', ')} (${dir})\n`,
     );
 }
 

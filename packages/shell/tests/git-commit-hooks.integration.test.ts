@@ -119,6 +119,56 @@ it('a commit in pre-commit moves HEAD [fault: concurrent-same-key]', async () =>
   expect(rifty).toEqual(git);
 });
 
+for (const [phase, args] of [
+  ['pre-commit', []],
+  ['pre-commit', ['-a']],
+  ['commit-msg', []],
+  ['commit-msg', ['a']],
+] as const)
+  it(`${phase} moves the work to a new branch on commit ${args.join(' ')}`, async () => {
+    const { git, rifty } = await session(
+      (r) => {
+        changes(r);
+        hook(r, phase, 'git checkout -b side');
+      },
+      [['commit', '-m', 'outer', ...args]],
+    );
+    expect(git.head).toBe('ref: refs/heads/side\n');
+    expect(rifty).toEqual(git);
+  });
+
+for (const args of [['-a'], ['a']]) {
+  it(`a hook replaces its own index file on commit ${args}`, async () => {
+    const { git, rifty } = await session(
+      (r) => {
+        changes(r);
+        hook(
+          r,
+          'pre-commit',
+          'cp "$GIT_INDEX_FILE" .git/tmp; mv .git/tmp "$GIT_INDEX_FILE"; echo fixed >a; git add a;',
+        );
+        hook(r, 'post-commit', 'ls .git | grep "^next-index"');
+      },
+      [
+        ['commit', '-m', 'outer', ...args],
+        ['show', 'HEAD:a'],
+      ],
+    );
+    expect(rifty).toEqual(git);
+  });
+}
+
+it('the whole .git is replaced by its copy during a hook', async () => {
+  const { git, rifty } = await session(
+    (r) => {
+      changes(r);
+      hook(r, 'pre-commit', 'cp -r .git copy; rm -rf .git; mv copy .git');
+    },
+    [['commit', '-am', 'outer']],
+  );
+  expect(rifty).toEqual(git);
+});
+
 it('an inner commit of exactly the staged tree leaves nothing to commit', async () => {
   const { git, rifty } = await session(
     (r) => {

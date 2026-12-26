@@ -32,7 +32,7 @@ async function repo() {
 }
 const warned = (hooks: string, dir: string) => ({
   exitCode: 0,
-  stderr: `warning: git hooks do not run in rifty: skipped ${hooks} (${dir})\n`,
+  stderr: `warning: rifty does not run these git hooks: ${hooks} (${dir})\n`,
 });
 
 describe('git hooks', () => {

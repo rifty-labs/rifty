@@ -391,9 +391,7 @@ describe.skipIf(!AVAILABLE)('terminal Git real smart-HTTP portable preflight', (
       }
       const pushed = await shell.run('git push origin main');
       expect(pushed.exitCode, pushed.stderr).toBe(0);
-      expect(pushed.stderr).toContain(
-        'git hooks do not run in rifty: skipped pre-push (.git/hooks)',
-      );
+      expect(pushed.stderr).toContain('rifty does not run these git hooks: pre-push (.git/hooks)');
       expect(host('-C', 'sink.git', 'log', '--format=%s', 'main')).toBe('sent\n');
       expect(stdin.faults).toEqual([]);
     } finally {
