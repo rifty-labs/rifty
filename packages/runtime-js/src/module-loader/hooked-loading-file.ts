@@ -20,7 +20,6 @@ import type { HookedLoading, HookedLoadingSeams, createHookedLoading } from './h
 import { refuseImportFormat } from './import-format-gap.ts';
 import { fileUrlToVfsPath } from './import-url.ts';
 import { filenameToUrl, mainImporter } from './module-url.ts';
-import { ERR_UNSUPPORTED_ESM_URL_SCHEME } from './not-found-errors.ts';
 import { isTypeScriptFile, nodeExtname } from './resolved-module-read.ts';
 import { withConditions } from './resolver-profile.ts';
 
@@ -49,7 +48,6 @@ const host = () => ({
   ModuleLoadError,
   refuseImportFormat,
   fileUrlToVfsPath,
-  ERR_UNSUPPORTED_ESM_URL_SCHEME,
   filenameToUrl,
   mainImporter,
   isTypeScriptFile,

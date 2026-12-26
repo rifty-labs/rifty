@@ -22,14 +22,12 @@ export function requireNotFound(
   );
 }
 
-/** `suffix`: of a missing file's URL, its query and hash; a missing package has no `url`. */
 const importError = (code: string, text: (subject: string, importer: string) => string) =>
   nodeError(
     Error as unknown as TypeErrorConstructor,
     code,
-    (self: Error, subject: string, importer: string, suffix?: string) => {
-      if (suffix !== undefined)
-        (self as Error & { url?: string }).url = fileURLFromResolvedPath(subject).href + suffix;
+    (self: Error, subject: string, importer: string, withUrl: boolean) => {
+      if (withUrl) (self as Error & { url?: string }).url = fileURLFromResolvedPath(subject).href;
       return text(subject, importer);
     },
   );
@@ -46,20 +44,3 @@ export const ERR_UNSUPPORTED_DIR_IMPORT = importError(
   (path, importer) =>
     `Directory import '${path}' is not supported resolving ES modules imported from ${importer}`,
 );
-
-export const ERR_UNSUPPORTED_ESM_URL_SCHEME = nodeError(
-  Error as unknown as TypeErrorConstructor,
-  'ERR_UNSUPPORTED_ESM_URL_SCHEME',
-  (_: Error, protocol: string) =>
-    `Only URLs with a scheme in: ${
-      protocol === 'https:' || protocol === 'http:' ? 'file and data' : 'file, data, and node'
-    } are supported by the default ESM loader. Received protocol '${protocol}'`,
-);
-
-/** What `import` would load, as its URL: a file that is not there has its URL; any other error is thrown. */
-export function missingUrl(error: unknown): string {
-  const { code, url } = (error ?? {}) as { code?: unknown; url?: unknown };
-  const missing = code === 'ERR_MODULE_NOT_FOUND' || code === 'ERR_UNSUPPORTED_DIR_IMPORT';
-  if (missing && typeof url === 'string') return url;
-  throw error;
-}

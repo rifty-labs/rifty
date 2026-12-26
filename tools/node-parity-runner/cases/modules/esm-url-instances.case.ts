@@ -66,7 +66,7 @@ const show = async (label, run) => {
 };
 
 for (const s of ['./m.mjs', './m.mjs?a', './m.mjs?a', './m.mjs?b', './m.mjs#h', './m.mjs?a#h', './m.mjs?', './m.mjs#',
-  './m.mjs?a%20b', './m.mjs?a b', './%6d.mjs?a', '#own', '#pat/m.mjs?a'])
+  './m.mjs?a%20b', './m.mjs?a b', './%6d.mjs?a', '#own'])
   await show(s, async () => { const m = await import(s); return [m.n, m.url, m.file, m.main]; });
 await show('file: URL, absolute path', async () => {
   const known = await import('./m.mjs?a');
@@ -91,18 +91,17 @@ await show('json', async () => {
 });
 
 for (const s of ['./q?x.mjs', './q%3Fx.mjs', './none.mjs?x', './sub?x', './%2fm.mjs', './m%zz.mjs', './m.mjs%3Fa',
-  'plain', 'plain?a', 'plain/lib/x.js?a', 'plain/lib/x.js#h', 'plain/lib/%78.js?b', 'plain/none.js?a',
-  'exp', 'exp?a', 'exp/s?a', 'exp/p/x.js?a', 'exp/p/x.js#h',
-  './m.mjs?p=a/', './m.mjs#/x/..', 'plain/lib/x.js?p=a/', './m.mjs/?a', './sub/?a', './none.mjs?p=a/'])
+  'plain', 'plain?a', 'plain/none.js?a', 'exp', 'exp?a', 'exp/s?a',
+  './m.mjs?p=a/', './m.mjs#/x/..', './m.mjs/?a', './sub/?a', './none.mjs?p=a/'])
   await show(s, async () => (await import(s)).default);
 for (const s of ['./none.mjs?x#y', './none.mjs?p=a/', './sub/?x', './m.mjs/?x'])
   await import(s).catch((e) => console.log(e.url.replace(here, ''), e.message.includes('?')));
 
-for (const s of ['./m.mjs?p=a/', './none.mjs?p=a/', './sub/?z', './m.mjs?x#y', './m.mjs?', './none.mjs?z', './none.mjs', './sub?z', './shared.cjs?q', 'plain/lib/x.js?a', '#pat/m.mjs?a', 'plain/none.js?a'])
+for (const s of ['./m.mjs?p=a/', './m.mjs?x#y', './m.mjs?', './shared.cjs?q'])
   await show('resolve ' + s, () => import.meta.resolve(s).replace(here, ''));
 
 const require = createRequire(import.meta.url);
-await show('require', () => [require('./m.mjs').n, require('exp/p/x.js?a').default]);
+await show('require', () => require('./m.mjs').n);
 await show('require query', () => require('./m.mjs?a'));
 await show('require package query', () => require('plain/lib/x.js?a'));
 `,

@@ -35,7 +35,6 @@ import {
   ModuleHookChains,
 } from './module-hooks.ts';
 import { filenameToUrl, mainImporter } from './module-url.ts';
-import { ERR_UNSUPPORTED_ESM_URL_SCHEME } from './not-found-errors.ts';
 import type { CjsModule } from './registry.ts';
 import {
   type ModuleKind,
@@ -48,10 +47,19 @@ import type { Resolver } from './resolver.ts';
 import type { TypeScriptSources } from './typescript-source.ts';
 
 const RangeErrorBase = RangeError as unknown as TypeErrorConstructor;
+const ErrorBase = Error as unknown as TypeErrorConstructor;
 const ERR_UNKNOWN_MODULE_FORMAT = nodeError(
   RangeErrorBase,
   'ERR_UNKNOWN_MODULE_FORMAT',
   (_: Error, format: unknown, url: string) => `Unknown module format: ${format} for URL ${url}`,
+);
+const ERR_UNSUPPORTED_ESM_URL_SCHEME = nodeError(
+  ErrorBase,
+  'ERR_UNSUPPORTED_ESM_URL_SCHEME',
+  (_: Error, protocol: string) =>
+    `Only URLs with a scheme in: ${
+      protocol === 'https:' || protocol === 'http:' ? 'file and data' : 'file, data, and node'
+    } are supported by the default ESM loader. Received protocol '${protocol}'`,
 );
 const ERR_UNSUPPORTED_RESOLVE_REQUEST = nodeError(
   TypeError,
@@ -180,7 +188,7 @@ const parseUrl = (text: string, base?: string): URL | undefined => {
 };
 const isPathLike = (specifier: string): boolean => /^(?:\/|\.\.?(?:\/|$))/.test(specifier);
 
-const urlToPath = (url: string): string => fileUrlToVfsPath(url, url);
+const urlToPath = (url: string): string => fileUrlToVfsPath(url);
 
 /** Node `convertURLToCJSFilename`. */
 function urlToFilename(url: string): string {

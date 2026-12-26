@@ -219,7 +219,6 @@ function createModuleLoaderCore(
       // A loaded ES module needs no text: the file may hold another, or not exist.
       if (hasEsmJob(registry, key)) return { ...place, kind: 'esm' };
       if (!cjsInterop.imported(key)) return undefined;
-      if (place.kind === 'builtin') return place;
       const { suffix, url } = place;
       return { ...resolveModuleUnhooked(place.id, place.id, true), suffix, url };
     },
@@ -400,7 +399,7 @@ function createModuleLoaderCore(
           attributes,
         )
       : resolveModuleUnhooked(specifier, fromFile, esm);
-  const runImported = (resolved: ResolvedModule): unknown =>
+  const importedRun = (resolved: ResolvedModule) => (): unknown =>
     // Node's JSON translator: `require.cache` has no part in a URL with a query or hash.
     resolved.kind === 'json' && resolved.suffix !== undefined
       ? jsonParsePrimordial(resolved.source)
@@ -509,7 +508,7 @@ function createModuleLoaderCore(
       );
     },
     loadSyncForImport(resolved: ResolvedModule): Record<string, unknown> {
-      return cjsInterop.loadSyncForImport(resolved, () => runImported(resolved));
+      return cjsInterop.loadSyncForImport(resolved, importedRun(resolved));
     },
     primeSyncImport(resolved: ResolvedModule): Record<string, unknown> {
       return cjsInterop.primeSyncImport(resolved);
@@ -527,7 +526,7 @@ function createModuleLoaderCore(
       if (resolved.kind === 'esm') {
         return executeEsm(resolved, { ...deps });
       }
-      return cjsInterop.importCjs(resolved, () => runImported(resolved));
+      return cjsInterop.importCjs(resolved, importedRun(resolved));
     },
   };
 

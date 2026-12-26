@@ -5,7 +5,7 @@ import { cjsNamespaceFor, primeCjsNamespace, syncBuiltinNamespace } from './inte
 import { type NamespaceBox, boxNamespace } from './namespace-box.ts';
 import { type ModuleRecord, type ModuleRegistry, createModuleRecord } from './registry.ts';
 import { deleteInstances, moduleKey } from './resolved-module-read.ts';
-import type { ModuleKind, ResolvedModule, Resolver } from './resolver.ts';
+import type { ResolvedModule, Resolver } from './resolver.ts';
 
 // Built at load, before any guest runs: the import path reads it with no replaceable intrinsic.
 const NODE_NAMES: Record<string, readonly string[] | undefined> = Object.create(null);
@@ -191,15 +191,12 @@ export function createCjsInteropAuthority(options: {
     return file;
   }
 
-  const loadedRecord = (id: string, kind: ModuleKind, exports: Record<string, unknown>) =>
-    Object.assign(createModuleRecord(id, kind), { exports, state: 'loaded' as const });
-
   /** A URL with a query or hash has a namespace of its own over the file's one run, as in Node. */
   const namespaceOf = (record: ModuleRecord, file: FileNamespace, resolved: ResolvedModule) =>
     cjsNamespaceFor(
       resolved.suffix === undefined
         ? record
-        : loadedRecord(record.id, record.kind, record.exports as Record<string, unknown>),
+        : Object.create(record, { cjsNamespace: { writable: true } }),
       file.primed,
       knownNames(resolved),
     );
@@ -221,10 +218,13 @@ export function createCjsInteropAuthority(options: {
       file.loaded = record.exports;
       return file.loaded;
     }
-    // The registry does not hold what `require.cache` answered: a later run of the file, one
-    // that threw, or an entry the guest assigned.
-    if (!record || !Object.is(record.exports, exports))
-      record = loadedRecord(resolved.id, resolved.kind, exports);
+    if (!record || !Object.is(record.exports, exports)) {
+      // The registry does not hold what `require.cache` answered: a later run of the file, one
+      // that threw, or an entry the guest assigned.
+      record = createModuleRecord(resolved.id, resolved.kind);
+      record.exports = exports;
+      record.state = 'loaded';
+    }
     if (record.state !== 'loaded' || record.kind === 'esm') {
       throw new Error(`CJS import did not produce a loaded record: ${resolved.id}`);
     }

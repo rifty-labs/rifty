@@ -20,7 +20,6 @@ const HOST = {
   './import-format-gap.ts': ['refuseImportFormat'],
   './import-url.ts': ['fileUrlToVfsPath'],
   './module-url.ts': ['filenameToUrl', 'mainImporter'],
-  './not-found-errors.ts': ['ERR_UNSUPPORTED_ESM_URL_SCHEME'],
   './resolved-module-read.ts': ['isTypeScriptFile', 'nodeExtname'],
   './resolver-profile.ts': ['withConditions'],
 };

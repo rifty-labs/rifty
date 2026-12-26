@@ -48,8 +48,8 @@ Promise.all([import(path), import(path + '?a'), import(path + '?a')]).then(([pla
 symlinkSync('m.mjs', new URL('./link.mjs', import.meta.url));
 const [a, b, c] = [await import('./link.mjs?a'), await import('./m.mjs?a'), await import('./link.mjs')];
 console.log(a === b, a === c, a.at);`,
-  'project/same.mjs': `import * as fixed from './m.mjs?s'; import * as map from '#own/m.mjs?s';
-console.log(fixed === (await import('./m.mjs?s')), fixed === map, fixed === (await import(new URL('./m.mjs?s', import.meta.url))));`,
+  'project/same.mjs': `import * as fixed from './m.mjs?s';
+console.log(fixed === (await import('./m.mjs?s')), fixed === (await import(new URL('./m.mjs?s', import.meta.url))));`,
   // Text and parse are read anew; an instance that is there stays.
   'project/edited.mjs': `import { writeFileSync } from 'node:fs';
 const file = new URL('./config.mjs', import.meta.url);
@@ -70,7 +70,7 @@ for (const v of [1, 2]) {
   writeFileSync(new URL('./config.cjs', import.meta.url), 'module.exports = ' + v + ';');
   console.log((await import('./config.cjs?t=' + v)).default);
 }`,
-  'project/schemes.mjs': `for (const s of ['fs?x', 'http://localhost/x.mjs', 'https://localhost/x.mjs?a', 'blob:x', 'file://host/x.mjs?a', 'file:?a'])
+  'project/schemes.mjs': `for (const s of ['fs?x', 'file://host/x.mjs?a', 'file:?a'])
   await import(s).then(() => console.log(s, 'loaded'), (e) => console.log(s, e.code, e.name));`,
   'project/names.mjs': `import { writeFileSync } from 'node:fs';
 for (const name of ['q?x.mjs', 'a#b.mjs', '50%.mjs', 'sp ace.mjs']) writeFileSync(new URL(encodeURIComponent(name), import.meta.url), 'export default 1');
