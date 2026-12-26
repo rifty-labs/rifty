@@ -1,6 +1,7 @@
 /** Programs runtime-js itself runs for a started command: `ps`, `kill`, and `node` with no program to run. */
 import { NotImplementedError } from '@riftydev/io';
 import {
+  type ProcessListing,
   formatProcessSnapshot,
   globalProcessManager,
   readRootProcessSnapshot,
@@ -30,8 +31,9 @@ export function nodeAnswer(
 export function machineProgram(name: string, args: readonly string[]): ChildCommandProgram {
   if (name === 'ps') {
     return async (io) => {
-      io.stdout.write(renderPs(args));
-      return { code: 0, signal: null };
+      const { stdout, code } = await listProcesses(args);
+      io.stdout.write(stdout);
+      return { code, signal: null };
     };
   }
   if (name === 'kill') {
@@ -43,9 +45,9 @@ export function machineProgram(name: string, args: readonly string[]): ChildComm
   throw new Error(`child_process: no machine program ${name}`);
 }
 
-function renderPs(args: readonly string[]): string {
-  const output = formatProcessSnapshot(args, readRootProcessSnapshot());
-  if (output !== null) return output;
+async function listProcesses(args: readonly string[]): Promise<ProcessListing> {
+  const listing = await formatProcessSnapshot(args, readRootProcessSnapshot);
+  if (listing !== null) return listing;
   throw new NotImplementedError('child_process.ps', `unsupported ps form: ps ${args.join(' ')}`);
 }
 

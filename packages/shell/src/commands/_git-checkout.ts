@@ -302,14 +302,16 @@ export function renderCheckoutError(e: unknown, ctx: CommandContext): number {
     return 128;
   }
   if (e instanceof GitUsageError) {
+    const { message, exitCode } = e;
     const lead =
-      e.exitCode === 128
-        ? 'fatal: '
-        : /^(usage|fatal|unknown option): |^no dir/.test(e.message)
-          ? ''
+      message.startsWith('error: ') ||
+      (exitCode !== 128 && /^(usage|fatal|unknown option): |^no dir/.test(message))
+        ? ''
+        : exitCode === 128
+          ? 'fatal: '
           : 'error: ';
-    ctx.stderr.write(`${lead}${e.message}${e.message.endsWith('\n') ? '' : '\n'}`);
-    return e.exitCode;
+    ctx.stderr.write(`${lead}${message}${message.endsWith('\n') ? '' : '\n'}`);
+    return exitCode;
   }
   if (
     e instanceof EmptyPathspecError ||

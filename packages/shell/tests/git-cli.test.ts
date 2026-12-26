@@ -1460,8 +1460,8 @@ it('log -n 0 prints no commits and unknown --format placeholders are loud ceilin
   expect(zero.out()).toBe('');
 
   const format = makeCtx({ cwd: '/repo', env: ENV });
-  expect(await git(['log', '--format=%ad'], format.ctx)).toBe(128);
-  expect(format.err()).toContain('Not implemented: git.log.format.ad');
+  expect(await git(['log', '--format=%N'], format.ctx)).toBe(128);
+  expect(format.err()).toContain('Not implemented: git.log.format.%N');
 });
 
 it('log HEAD^0 treats ^0 as the current commit and invalid max-count is fatal', async () => {

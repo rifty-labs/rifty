@@ -16,7 +16,7 @@ Default `new TextDecoder()` strips leading `EF BB BF` at:
 - `git/src/worktree-entry.ts` — retarget a tracked symlink to U+FEFF followed by `target`, then `git stash push` and `git stash pop`. Git 2.43.0 keeps the prefix. On cf674b2a0 the Memory VFS link reads `target`.
 - `git/src/fs-adapter.ts:112` — iso-git `fs.promises.readFile(p,'utf8')` emulation (Node keeps BOM). BOM'd `.git/config` + `git config foo.bar baz` → rifty file starts `5b636f72655d0a09`, real git keeps `efbbbf5b636f7265`. Same read-modify-write: packed-refs, stash reflog append.
 - `shell/src/commands/git.ts:1102` — `git show HEAD:f.txt` → rifty `6c696e6531…`, real git `efbbbf6c696e6531…`; non-UTF-8 blob → U+FFFD.
-- `git/src/git.ts:337`/`:406` → `lineDiff` — BOM-only change → `modify` with `hunks: []` (`git diff` prints headers, no `@@`); BOM in both versions → context ` line1` (BOM lost). Real git: `-\357\273\277line1` / `+line1`, context keeps BOM.
+- `git/src/git.ts:337`/`:406` → `lineDiff` — BOM-only change → `modify` with `hunks: []` (`git diff` prints headers, no `@@`); BOM in both versions → context ` line1` (BOM lost). Real git: `-\357\273\277line1` / `+line1`, context keeps BOM. The same for bytes that are not UTF-8: `caf\351` to `caf\350` has no hunk, git `-`/`+`.
 - `shell/src/commands/git.ts:1856` `planApply` — patch with git-emitted context ` \uFEFFline1` → rifty exit 1 `patch does not apply`, git applies; hunk off line 1 applies but write-back drops file BOM.
 - `shell/src/commands/git.ts:1938`/`:1955` patch file/stdin — BOM'd traditional patch (`---`/`+++`/`@@`, no `diff --git`) → rifty exit 0 applies; git exit 128 `patch fragment without header at line 3`. The strip only masks a parser gap (`shell/git-apply-header-search`), which must co-land.
 
