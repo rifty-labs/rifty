@@ -536,6 +536,65 @@ test("the frontend-build set beside its service worker: the page's check of the 
   expect(result, JSON.stringify(result)).toEqual(refusedBesideSetSw);
 });
 
+test("[fault: observable-order] a restart after a service worker without preview routing took the page: the relaunch refuses as startBin does, the preview's src kept", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.goto('/no-coi-harness.html');
+  const result = await page.evaluate(
+    async ({ root, server, sw }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: '/sw.js',
+        storage: { persistence: 'ephemeral' },
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      });
+      try {
+        await sandbox.fs.writeFile('/absent/server.cjs', server);
+        await sandbox.fs.writeFile(
+          '/absent/node_modules/.bin/serve',
+          "import('../../server.cjs');\n",
+        );
+        const said = (error: Error) => ({ name: error.name, message: error.message });
+        const started = await sandbox.toolchain
+          .startBin({
+            cwd: '/absent',
+            binPath: '/absent/node_modules/.bin/serve',
+            args: [],
+            port: 5197,
+          })
+          .then(() => 'started', said);
+        // The same scope's registration takes the other script: it skips waiting and claims the page.
+        await navigator.serviceWorker.register(sw);
+        while (!navigator.serviceWorker.controller?.scriptURL.endsWith(sw))
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        const preview = { src: 'kept' };
+        const restarted = await sandbox.restart({ preview }).then(() => 'relaunched', said);
+        return {
+          started,
+          restarted,
+          src: preview.src,
+          hmr: sandbox.capabilityReport.features.find(
+            (row: { feature: string }) => row.feature === 'toolchain.dev-hmr',
+          ),
+        };
+      } finally {
+        sandbox.dispose();
+      }
+    },
+    { root, server, sw: SET_SW },
+  );
+  expect(result, JSON.stringify(result)).toEqual({
+    started: 'started',
+    restarted: { name: 'NotImplementedError', message: NO_PREVIEW_ROUTING },
+    src: 'kept',
+    hmr: refusedBesideSetSw.hmr,
+  });
+});
+
 /** `node:zlib` in both realms of the set without zlib: as `probe` above, a file per realm. */
 const zlibProbe = `
 import zlib, { gzipSync, createGzip } from 'node:zlib';
