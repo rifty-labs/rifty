@@ -5,7 +5,7 @@ title: One file-system miss in a Workbench guest builds four error objects
 created: 2026-12-26
 why: An expected miss (a probe for a file that is not there) is common in an install; each one builds four errors with stack frames in the guest, and whether that is measurable in a user's browser is not known.
 sources: [docs/process/traps.md, docs/backlog/runtime-js/raw-vfs-error-reaches-program.md]
-code: [packages/kernel/src/ipc/sync-client.ts, packages/runtime-js/src/ipc/sync-rpc-fs.ts, packages/workbench/src/workers/project-terminal-namespace.ts, packages/runtime-js/src/builtins/fs-errors.ts]
+code: [packages/kernel/src/ipc/sync-client.ts, packages/runtime-js/src/ipc/sync-rpc-fs.ts, packages/workbench/src/workers/project-terminal-namespace.ts, packages/runtime-js/src/builtins/fs-errors.ts, packages/runtime-js/src/builtins/fs.ts, packages/runtime-js/src/builtins/fs-links.ts]
 ---
 
 ## Context
@@ -26,6 +26,17 @@ Counts come from the same 2026-12-26 run as `perf/package-claim-discovery-lstat-
 | namespace re-wraps (3) | 17,730 |
 
 Of the re-wraps, 14 wrap an `ENOENT` the namespace threw itself for an absent mount (`:356`, `:398`), with no (1) or (2) behind them. Errors (2) and (3) are 95 % of the guests' `VfsError`s (37,299). The guests' errors were thrown at median stack depths of 21–31. In Chromium with no inspector attached, a framed error at depth 31 costs 0.7–0.9 µs (best of 7, 2026-12-26). The count run's medians are 1.1 µs at depth 21 and 1.4 µs at depth 31. Under Playwright the figure is several times higher and is an artefact (traps `inspector-error-construction-tax`).
+
+A miss that a program never sees thrown builds the same objects. `statSync(p, { throwIfNoEntry: false })` and `lstatSync` (`fs.ts:362`, `fs-links.ts:41`) run the throwing lookup and only then catch the error. Probe, 2026-12-26, main `3a3ec1b70c`. It was an ad-hoc vitest, not committed. It used real `SyncRpcClient` → owner handlers and counted errors in the guest Worker by accessors for `name`/`code` on `Error.prototype`. The namespace layer was absent, so the chain is (1), (2) and (4):
+
+| call (missing path) | rifty guest: errors with frames | Node v24.16.0, µs per call at stack depth 150, `stackTraceLimit` 200 |
+|---|---|---|
+| `existsSync` | 0 | 0.41 |
+| `statSync(p, { throwIfNoEntry: false })` | 3 | 0.45 |
+| `lstatSync(p, { throwIfNoEntry: false })` | 3 | — |
+| `statSync(p)` (throws) | 3 | 74.7 (one `new Error` there: 69.2) |
+
+The Node timings show that Node builds no error for `throwIfNoEntry: false`. They are taken at a deep stack only to show that, not as a cost. `SyncRpcFsSync.statSyncOrNull` (`sync-rpc-fs.ts:134`) exists; ADR-0083 rejected try/catch around `statSync` as a throw on the hot path for each miss.
 
 Errors (2) and (3) never reach a program when the call goes through `withSyscall`. Other exits are listed in `runtime-js/raw-vfs-error-reaches-program`.
 
