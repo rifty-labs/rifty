@@ -34,9 +34,7 @@ Pinned rows: `packages/isolate-host/tests/async-wasm.test.ts` «declared: a gues
 object». Compat ⚠️ row «A guest `then` on the result of a held `compile`/`instantiate`».
 
 Browser hosts have held WebAssembly since ADR-0529. Not measured there; by code the outcome of 1 depends
-on the path: no drain cap for a program and a worker thread (`node-entry-bootstrap.ts`
-`capMs: Infinity`) and a no-COI child, 600 s in the no-COI commands, the default 30 s for a drain without
-`capMs`.
+on the path: 30 s for a kernel child without `serve: true` (`CHILD_DRAIN_CAP_MS`), no drain cap for any other program.
 
 What was tried, plain Node only, nothing in rifty:
 - Effect 1, one realm: no JS-visible point for «V8's job is done» other than the settle was found

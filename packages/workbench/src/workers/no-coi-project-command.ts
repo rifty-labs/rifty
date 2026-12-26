@@ -141,7 +141,10 @@ export async function runNoCoiProjectCommand(
     execArgv: readonly string[],
     ctx: CommandContext,
   ): Promise<number> => {
-    openCommandStdio(ctx.stdin);
+    // Stop is a signal to the program, which may read on to the end of its input.
+    const { stdin } = ctx;
+    const { signal: on } = new AbortController();
+    openCommandStdio(stdin && { read: () => stdin.read(on) });
     const invocation = openNoCoiInvocationScope();
     const net = hooks.openProgramNet?.();
     const endHttp = hooks.externalNpm || hooks.npmImage ? openCommandHttp() : undefined;
@@ -221,7 +224,7 @@ export async function runNoCoiProjectCommand(
       // The drain settles with the terminal, else runs the entry's scheduled work.
       let terminal: ReturnType<typeof terminalExit> = null;
       try {
-        await awaitDrain({ capMs: 600_000, hasRef: net?.holdLoop });
+        await awaitDrain({ hasRef: net?.holdLoop });
       } catch (error) {
         endHttp?.();
         terminal = terminalExit(error, invocation, evaluating || cutShort);

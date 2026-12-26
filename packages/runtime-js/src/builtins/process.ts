@@ -33,9 +33,9 @@ import {
 import { WorkerReference } from '../internal/worker-reference.ts';
 import { installGlobalAlias } from '../ipc/worker-realm-compat.ts';
 import { getegid, geteuid, getgid, getgroups, getuid } from './account.ts';
+import { cpuUsage } from './cpu-usage.ts';
 import { envFileLoader } from './dotenv.ts';
 import { EventEmitter } from './events.ts';
-import { cpuUsage } from './loud-members.ts';
 import { memoryUsage } from './memory-usage.ts';
 import { enqueueTick, patchPromiseForNextTick, setTickRootProcess } from './next-tick.ts';
 import {
@@ -69,6 +69,7 @@ import {
   defineNodeProcessRelease,
 } from './process-own-identity.ts';
 import { defineReallyExit } from './process-really-exit.ts';
+import { defineSourceMaps } from './process-source-maps.ts';
 import { type NodeStdin, makeStdinReader, markTty, shapeStdinTty } from './process-stdin-reader.ts';
 import {
   type NodeStdioWriter,
@@ -349,6 +350,7 @@ export class NodeProcess extends EventEmitter {
     defineReallyExit(this, (status) => this.#exit.reallyExit(status));
     defineNodeProcessRelease(this);
     defineNodeProcessIdentity(this);
+    defineSourceMaps(this);
     defineHostBridge(this, NODE_PROCESS_TERMINAL_BOOTSTRAP, (terminal: unknown): void =>
       this.#applyTerminalBootstrap(terminal),
     );

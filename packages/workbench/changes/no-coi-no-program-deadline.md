@@ -1,0 +1,1 @@
+- A no-COI project command and `runBin` are no longer ended after 600 s: a server, a watcher or a long build lives until its work ends, as in Node. From outside, a Stop ends a project command, `sandbox.restart({ preview })` a `runBin`.

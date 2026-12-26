@@ -116,23 +116,23 @@ describe.skipIf(!AVAILABLE)('the password of an address', () => {
         said.push(`$ ${line.replace(/me:.*cret@/, '')} => ${exitCode}\n${stdout}${stderr}`);
         return exitCode;
       };
-      const pulled = await run(shell, `git pull ${url} other`);
+      const pulled = await run(shell, `git pull --no-rebase ${url} other`);
       await run(shell, 'git log -n 3');
       await run(shell, `git fetch ${url} other`);
       await run(shell, `git push ${url} main:zz`);
       await run(shell, `git ls-remote ${url}`);
       for (const other of ['localhost:1/x.git', `localhost:${port}/none.git`]) {
-        await run(shell, `git pull '${login}${other}' main`);
+        await run(shell, `git pull --no-rebase '${login}${other}' main`);
         await run(shell, `git ls-remote '${login}${other}'`);
         await run(outer, `git clone '${login}${other}' failed`);
       }
       // git shows a login with a / in it: to git it is a host and a path.
       const far = login.replace(/^http/i, 'ssh').replace('3/c', '3c');
       await run(shell, `git remote add far '${far}host/x.git' && git fetch far`);
-      await run(shell, 'git pull far main');
+      await run(shell, 'git pull --no-rebase far main');
       await run(shell, 'git push far main');
       await run(shell, `git remote add near ${url} && git fetch near other`);
-      await run(shell, 'git pull near other');
+      await run(shell, 'git pull --no-rebase near other');
       await run(shell, 'git push near main:zz');
       await run(shell, 'git ls-remote near');
       await run(shell, 'git push --tags near');
@@ -351,7 +351,7 @@ describe.skipIf(!AVAILABLE)('terminal Git real smart-HTTP portable preflight', (
       expect(await new Shell({ cwd: '/', env }).run(clone)).toMatchObject({ exitCode: 0 });
       host('-C', 'src', 'commit', '-q', '--allow-empty', '-m', 'two');
       const run = await new Shell({ cwd: '/repo', env }).run(
-        'git commit -q --allow-empty -m mine && git pull origin main',
+        'git commit -q --allow-empty -m mine && git pull --no-rebase origin main',
       );
       const merge = await makeGit({ fs: vfsToGitFs(syncMirror()), dir: '/repo' }).log({ depth: 1 });
       expect(merge, run.stderr).toMatchObject([

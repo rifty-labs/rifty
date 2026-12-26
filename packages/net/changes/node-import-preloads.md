@@ -1,0 +1,1 @@
+- An `http` server tells `diagnostics_channel` of `http.server.request.start` and `http.server.response.finish`, as Node: Sentry opens a span for each request.

@@ -1,0 +1,1 @@
+- `npx <package>` starts an installed package by its name, a scoped one too (`npx @tailwindcss/cli`, `npx @11ty/eleventy`): the program npm 11 picks, its errors and exit codes. Before, without npm's image, it was refused as `shell.npx.package-spec`.

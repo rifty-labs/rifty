@@ -129,22 +129,26 @@ import { nativeSegmentRecords, nativeWriteBytes } from '/@fs${workspacePath}/tes
   return () => page.unroute(ownerUrl, handler);
 }
 
-/** Refuse reading one actual acquired-tree entry inside the selected owner Worker. */
+/**
+ * Refuse reading one actual acquired-tree entry inside the selected owner Worker: at its start,
+ * before the vfs loads.
+ */
 export async function denyNamespacePreloadReads(
   page: Page,
   namespace: string,
   mode: 'getFile' | 'arrayBuffer',
 ): Promise<() => Promise<void>> {
-  const ownerUrl = await page.evaluate(async () => {
+  const kernelUrl = await page.evaluate(async () => {
     const assetsUrl = '/src/browser-unit/workbench-vite-host-assets.ts';
     const { workbenchViteHostAssets } = await import(/* @vite-ignore */ assetsUrl);
-    return new URL(workbenchViteHostAssets.workers.owner, location.href).href;
+    return new URL(workbenchViteHostAssets.workers.kernel, location.href).href;
   });
   const target = `${namespace}/.rifty-replica-v1/HEAD`;
   const nativeFault = `
+import { blobRead } from '/@fs${workspacePath}/tests/browser-unit/fixtures/blob-read-seam.ts';
 (() => {
   const getFile = FileSystemFileHandle.prototype.getFile;
-  const arrayBuffer = Blob.prototype.arrayBuffer;
+  const arrayBuffer = blobRead.arrayBuffer;
   const deniedFiles = new WeakSet();
   const fault = () => new DOMException(${JSON.stringify(`namespace-preload-denied:${mode}:${target}`)}, 'NotAllowedError');
   FileSystemFileHandle.prototype.getFile = async function() {
@@ -158,7 +162,7 @@ export async function denyNamespacePreloadReads(
     }
     return getFile.call(this);
   };
-  Blob.prototype.arrayBuffer = function() {
+  blobRead.arrayBuffer = function() {
     return deniedFiles.has(this) ? Promise.reject(fault()) : arrayBuffer.call(this);
   };
 })();
@@ -167,8 +171,8 @@ export async function denyNamespacePreloadReads(
     const response = await route.fetch();
     await route.fulfill({ response, body: `${nativeFault}\n${await response.text()}` });
   };
-  await page.route(ownerUrl, handler);
-  return () => page.unroute(ownerUrl, handler);
+  await page.route(kernelUrl, handler);
+  return () => page.unroute(kernelUrl, handler);
 }
 
 /** Fresh Worker/native replica access, with no cache from the writing owner. */

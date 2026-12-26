@@ -125,7 +125,7 @@ describe('classifyNodeInvocation', () => {
     expect(line('--v8-options', '--completion-bash', '-v')).toEqual({ kind: 'version' });
     expect(() => line('--v8-options', '--completion-bash')).toThrow('--completion-bash');
     expect(line('-h', '--v8-options', '--import', './a.mjs')).toEqual({ kind: 'v8Options' });
-    expect(() => line('--help', '--import', './a.mjs')).toThrow('node.option.--import');
+    expect(() => line('--help', '--loader', './a.mjs')).toThrow('node.option.--loader');
     expect(line('-r', './a.js', '-h', 'b.js')).toMatchObject({
       kind: 'eval',
       execArgv: ['-r', './a.js', '-h'],
@@ -364,7 +364,7 @@ describe('classifyNodeInvocation', () => {
 
   it('an option Node does not know is its usage error; one rifty cannot deliver is named', () => {
     expect(classifyNodeInvocation(['--frobnicate', 'main.js'])).toEqual(badOption('--frobnicate'));
-    for (const option of ['-i', '--inspect-brk', '--import=./hook.mjs', '--watch', '--test']) {
+    for (const option of ['-i', '--inspect-brk', '--loader=./hook.mjs', '--watch', '--test']) {
       expect(() => classifyNodeInvocation([option, 'main.js'])).toThrow(
         `node.option.${option === '-i' ? '-i' : option.split('=')[0]}`,
       );

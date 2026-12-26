@@ -57,6 +57,17 @@ export class MergeRefusedError extends Error {
   }
 }
 
+/** git ends the command here on its own, whatever the files are. No branch moved, no file changed. */
+export class MergeStoppedError extends Error {
+  constructor(
+    readonly reason: 'diverged' | 'no-fast-forward' | 'unclean' | 'empty' | 'refused',
+    message: string,
+  ) {
+    super(message);
+    this.name = 'MergeStoppedError';
+  }
+}
+
 /** A commit by path met a directory where the file was: git takes one only as a repository. */
 export class NoCommitCheckedOutError extends Error {
   constructor(readonly filepath: string) {

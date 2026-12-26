@@ -64,6 +64,14 @@
  * `inspect.js` in place of rifty's printer (ADR-0663), +8824: 610353 (local packed run at b3917f328d; main
  * 601529, queue 51825957782). It cannot come later: nearly every program prints, and `console.log` is
  * synchronous, so a file read at first use is a blocking request in each process and one more file to serve.
+ * 2026-12-25, start set + runner: 1830000/612000 → 1835000/614000 (the manager's decision). Cause: two PRs in
+ * work together, no leak. #1590, `node --import`, +2842/+1065; `process.cpuUsage()` (ADR-0681), +1846/+773
+ * (1830819/612167; main 1828973/611394, local packed runs at 28dc90577c). With main's #1587 (1829458/611656)
+ * their sum, not a run: 1834146/613494. The second cannot come later: the call is synchronous, and what it
+ * returns is counted from the program's start.
+ * 2026-12-26, start set + runner: 1835000/614000 → 1840000/616000 (the manager's decision). Cause: PRs in work
+ * together, no leak. main 1831293/612398 (queue job 160372659082); #1492 +1268/+361, #1590 +2842/+1065,
+ * #1471 about +909. The first three, not a run: 1835403/613824.
  * Raw reports/requests: docs/backlog/toolchain-build/reference/client-bundle-budget-evidence.json.
  */
 export const CLIENT_BUNDLE_BUDGETS = {
@@ -75,7 +83,7 @@ export const CLIENT_BUNDLE_BUDGETS = {
 
 /** Start set + what runs a program, both fetched at every boot (ADR-0620). */
 export const CLIENT_BUNDLE_BOOT_BUDGETS = {
-  toolchain: { min: 1_830_000, gzip: 612_000 },
+  toolchain: { min: 1_840_000, gzip: 616_000 },
 };
 
 /** The report must already include all readiness-joined JS requests. */

@@ -11,8 +11,15 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
+import { cpuWaits } from '@riftydev/io/internal/primitives';
 import { RingTimeoutError, type SabRing } from './sab-ring.ts';
-import { type SyncRpcReply, decodeReply, encodeBinaryRequest, encodeRequest } from './sync-rpc.ts';
+import {
+  type SyncRpcReply,
+  decodeReply,
+  encodeBinaryRequest,
+  encodeRequest,
+  isFileCall,
+} from './sync-rpc.ts';
 
 /** An `ask`ed realm that has not answered by then is busy: a live one answers well within it. */
 export const ANSWER_MS = 50;
@@ -95,13 +102,18 @@ export class SyncRpcClient {
   private settle(ms?: number): boolean {
     if (!this.unanswered) return true;
     try {
-      this.ring.waitReply(ms);
+      this.wait(false, ms);
     } catch (error) {
       if (error instanceof RingTimeoutError) return false;
       throw error;
     }
     this.unanswered = false;
     return true;
+  }
+
+  /** `file`: Node's kernel does that work for the process, which sleeps through any other call. */
+  private wait(file: boolean, ms?: number): Uint8Array {
+    return cpuWaits(file, () => this.ring.waitReply(ms));
   }
 
   private exchange<T>(method: string, encode: () => Uint8Array, timeoutMs?: number): T {
@@ -117,7 +129,7 @@ export class SyncRpcClient {
       this.lastMethod = method;
       this.lastCompleted = false;
       const effectiveTimeout = timeoutMs ?? this.defaultTimeoutMs;
-      replyBytes = this.ring.waitReply(effectiveTimeout);
+      replyBytes = this.wait(isFileCall(method), effectiveTimeout);
     } catch (err) {
       throw withCallContext(err, method, prevMethod, prevCompleted);
     }

@@ -35,6 +35,7 @@ export const NO_COI_START_IO = Object.freeze([
   'packages/io/src/tab-memory.ts',
   'packages/io/src/port-table.ts',
   'packages/io/src/host-fetch.ts',
+  'packages/io/src/util/cpu-time.ts',
 ]);
 const SPECIFIER = /\b(import|export)\s+(type\s+)?([^;]*?)\s*from\s*['"]@riftydev\/io['"]/gu;
 

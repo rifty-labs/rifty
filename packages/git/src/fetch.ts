@@ -21,7 +21,7 @@ interface Transport {
   addresses(url: string | undefined): Promise<string[]>;
 }
 
-interface Fetched {
+export interface Fetched {
   readonly fetchHead: string | null;
   /** What git calls the head fetched, in `FETCH_HEAD` and in the merge of it. */
   readonly description: string;

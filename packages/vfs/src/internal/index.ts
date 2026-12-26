@@ -21,6 +21,7 @@
  * because consumers may import the name.
  */
 
+export { hostDigest } from '../host-bytes.ts';
 export {
   setSyncMirror,
   setAsyncVfs,

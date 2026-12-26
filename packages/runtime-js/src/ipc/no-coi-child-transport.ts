@@ -1,4 +1,4 @@
-import { NotImplementedError } from '@riftydev/io/internal/primitives';
+import { NotImplementedError, cpuWaits } from '@riftydev/io/internal/primitives';
 import type { KernelSyncApi } from '@riftydev/kernel';
 // Not the root or `./internal`: ProcessManager and Worker stdio would join the owner's start graph.
 import {
@@ -9,6 +9,7 @@ import {
   encodeReply,
   encodeRequest,
   getKernelHandlers,
+  isFileCall,
 } from '@riftydev/kernel/internal/rpc';
 import { syncMirror } from '@riftydev/vfs/internal';
 import { serializeRuntimeError } from '../worker-fs-rpc.ts';
@@ -250,12 +251,12 @@ export function createNoCoiChildSyncApi(endpoint: string): KernelSyncApi {
   const NativeXHR = XMLHttpRequest;
   // `globalThis.`: see `callerOf`.
   const marked = new globalThis.URL(endpoint).searchParams.get('answers') === 'marked';
-  const exchange = (bytes: Uint8Array): unknown => {
+  const exchange = (method: string, bytes: Uint8Array): unknown => {
     const xhr = new NativeXHR();
     xhr.open('POST', endpoint, false);
     xhr.responseType = 'arraybuffer';
     xhr.timeout = 35_000;
-    xhr.send(bytes as Uint8Array<ArrayBuffer>);
+    cpuWaits(isFileCall(method), () => xhr.send(bytes as Uint8Array<ArrayBuffer>));
     // A marking SW (service-worker `sync-fs-bridge.ts`) sets it on every answer; without it a host
     // server, proxy or page fallback answered: SW gone, Worker outside its scope, engine not intercepting.
     if (marked && xhr.getResponseHeader('Rifty-Sync-Fs') === null)
@@ -276,7 +277,7 @@ export function createNoCoiChildSyncApi(endpoint: string): KernelSyncApi {
     throw Object.assign(new Error(error.message), error);
   };
   return {
-    call: (method, payload) => exchange(encodeRequest({ method, payload })),
-    callBinary: (method, payload) => exchange(encodeBinaryRequest(method, payload)),
+    call: (method, payload) => exchange(method, encodeRequest({ method, payload })),
+    callBinary: (method, payload) => exchange(method, encodeBinaryRequest(method, payload)),
   };
 }
