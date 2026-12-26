@@ -5,7 +5,7 @@
  *   - {@link ./path-filestat.test.ts} — `path_filestat_get`
  *   - {@link ./path-mutate.test.ts}   — create/unlink/rmdir/rename/link
  */
-import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
+import { MemoryFsSync, resetSyncMirror, setSyncMirror, syncMirror } from '@riftydev/vfs/internal';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { setupPathCtx } from './path-test-fixture.ts';
 import {
@@ -33,7 +33,7 @@ describe('path_open', () => {
 
   it('returns E_BADF when base fd is not a dir', () => {
     const t = setupPathCtx();
-    t.fds.set(9, { type: 'file', path: '/x' });
+    t.fds.set(9, { type: 'file', file: syncMirror().openFileSync('/work/hello.txt') });
     const len = t.writePath(100, 'hello.txt');
     const rc = t.ns.path_open(9, 0, 100, len, 0, 0n, 0n, 0, 200);
     expect(rc).toBe(E_BADF);
@@ -57,7 +57,7 @@ describe('path_open', () => {
     expect(newFd).toBe(4);
     const entry = t.fds.get(newFd);
     expect(entry?.type).toBe('file');
-    expect(entry?.data && new TextDecoder().decode(entry.data)).toBe('hi');
+    expect(new TextDecoder().decode(entry?.file?.readRangeSync(0, 8))).toBe('hi');
   });
 
   it('creates a new empty file when O_CREAT is set and the file is missing', () => {
@@ -68,7 +68,7 @@ describe('path_open', () => {
     const newFd = t.readU32(200);
     const entry = t.fds.get(newFd);
     expect(entry?.type).toBe('file');
-    expect(entry?.data?.length).toBe(0);
+    expect(entry?.file?.statSync().size).toBe(0);
   });
 
   it('returns E_EXIST when O_CREAT|O_EXCL and the file already exists', () => {
@@ -88,7 +88,7 @@ describe('path_open', () => {
     const newFd = t.readU32(200);
     const entry = t.fds.get(newFd);
     expect(entry?.type).toBe('file');
-    expect(entry?.data?.length).toBe(0);
+    expect(entry?.file?.statSync().size).toBe(0);
   });
 });
 
@@ -151,7 +151,7 @@ describe('path_open — AT_FDCWD (ADR-0049)', () => {
     expect(rc).toBe(E_SUCCESS);
     const entry = t.fds.get(t.readU32(200));
     expect(entry?.type).toBe('file');
-    expect(entry?.path).toBe('/work/entry.ts');
+    expect(entry?.file?.pathSync()).toBe('/work/entry.ts');
   });
 });
 

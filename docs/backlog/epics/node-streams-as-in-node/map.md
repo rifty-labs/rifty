@@ -50,7 +50,7 @@ against Node:
 
   It absorbs the read half of `perf/fs-rpc-chunk-perf` (its «Route 1»). Acceptance is
   by byte/RPC counter, with an explicit decision per implementation. → I10.
-- **4c** ~~fs-fd-write-by-range~~ **done** (PR #728; item file deleted; ADR-0576 correction 2026-12-09 holds the per-host cost; residuals `vfs/opfs-persist-by-range`, `runtime-wasi/wasi-fd-write-by-range`) — positional fd writes move only the range. Before it
+- **4c** ~~fs-fd-write-by-range~~ **done** (PR #728; item file deleted; ADR-0576 correction 2026-12-09 holds the per-host cost; residual `vfs/opfs-persist-by-range`) — positional fd writes move only the range. Before it
   16 MiB takes 50–82 s in Workbench, and positional writes 114–199 s. The memory hosts are quadratic
   too, through memcpy: 4 → 16 MiB goes 7 → 101 ms in-process and 4 → 126 ms in the isolate
   (`results/fd-hosts.txt`). Same acceptance as 4b, plus Storage fault rows. It absorbs the

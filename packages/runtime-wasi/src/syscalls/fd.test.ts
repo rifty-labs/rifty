@@ -6,7 +6,7 @@
  * The shim is exercised through synthetic `WasiCtx` instances with a real
  * `WebAssembly.Memory` so we can read back the bytes the syscall wrote.
  */
-import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
+import { MemoryFsSync, resetSyncMirror, setSyncMirror, syncMirror } from '@riftydev/vfs/internal';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { setupFdCtx } from './fd-test-fixture.ts';
 import {
@@ -27,6 +27,15 @@ import {
   WHENCE_END,
   WHENCE_SET,
 } from './shared.ts';
+
+function openFile(path: string, data: string | number) {
+  const mirror = syncMirror();
+  mirror.writeFileSync(
+    path,
+    typeof data === 'string' ? new TextEncoder().encode(data) : new Uint8Array(data),
+  );
+  return mirror.openFileSync(path);
+}
 
 describe('fd_read', () => {
   beforeEach(() => {
@@ -57,8 +66,7 @@ describe('fd_read', () => {
     const t = setupFdCtx();
     t.fds.set(5, {
       type: 'file',
-      path: '/x',
-      data: new TextEncoder().encode('hello'),
+      file: openFile('/x', 'hello'),
       cursor: 5, // at EOF
     });
     const view = new DataView(t.memory.buffer);
@@ -73,8 +81,7 @@ describe('fd_read', () => {
     const t = setupFdCtx();
     t.fds.set(5, {
       type: 'file',
-      path: '/x',
-      data: new TextEncoder().encode('hello'),
+      file: openFile('/x', 'hello'),
       cursor: 0,
     });
     const view = new DataView(t.memory.buffer);
@@ -91,8 +98,7 @@ describe('fd_read', () => {
     const t = setupFdCtx();
     t.fds.set(5, {
       type: 'file',
-      path: '/x',
-      data: new TextEncoder().encode('hello'),
+      file: openFile('/x', 'hello'),
       cursor: 0,
       rights: RIGHTS_FD_WRITE,
     });
@@ -114,8 +120,7 @@ describe('fd_seek', () => {
     const t = setupFdCtx();
     t.fds.set(5, {
       type: 'file',
-      path: '/x',
-      data: new Uint8Array(10),
+      file: openFile('/x', 10),
       cursor: 0,
     });
     const rc = t.ns.fd_seek(5, 0n, 99, 100);
@@ -126,8 +131,7 @@ describe('fd_seek', () => {
     const t = setupFdCtx();
     t.fds.set(5, {
       type: 'file',
-      path: '/x',
-      data: new Uint8Array(10),
+      file: openFile('/x', 10),
       cursor: 0,
     });
     const rc = t.ns.fd_seek(5, -1n, WHENCE_SET, 100);
@@ -138,8 +142,7 @@ describe('fd_seek', () => {
     const t = setupFdCtx();
     t.fds.set(5, {
       type: 'file',
-      path: '/x',
-      data: new Uint8Array(10),
+      file: openFile('/x', 10),
       cursor: 2,
     });
     const rc = t.ns.fd_seek(5, -5n, WHENCE_CUR, 100);
@@ -150,8 +153,7 @@ describe('fd_seek', () => {
     const t = setupFdCtx();
     t.fds.set(5, {
       type: 'file',
-      path: '/x',
-      data: new Uint8Array(10),
+      file: openFile('/x', 10),
       cursor: 0,
     });
     const rc = t.ns.fd_seek(5, -20n, WHENCE_END, 100);
@@ -162,8 +164,7 @@ describe('fd_seek', () => {
     const t = setupFdCtx();
     t.fds.set(5, {
       type: 'file',
-      path: '/x',
-      data: new Uint8Array(10),
+      file: openFile('/x', 10),
       cursor: 0,
     });
     const view = new DataView(t.memory.buffer);
@@ -177,8 +178,7 @@ describe('fd_seek', () => {
     const t = setupFdCtx();
     t.fds.set(5, {
       type: 'file',
-      path: '/x',
-      data: new Uint8Array(10),
+      file: openFile('/x', 10),
       cursor: 3,
     });
     const view = new DataView(t.memory.buffer);
@@ -192,8 +192,7 @@ describe('fd_seek', () => {
     const t = setupFdCtx();
     t.fds.set(5, {
       type: 'file',
-      path: '/x',
-      data: new Uint8Array(10),
+      file: openFile('/x', 10),
       cursor: 0,
     });
     const view = new DataView(t.memory.buffer);
@@ -207,8 +206,7 @@ describe('fd_seek', () => {
     const t = setupFdCtx();
     t.fds.set(5, {
       type: 'file',
-      path: '/x',
-      data: new Uint8Array(10),
+      file: openFile('/x', 10),
       cursor: 0,
     });
 
@@ -219,8 +217,7 @@ describe('fd_seek', () => {
     const t = setupFdCtx();
     t.fds.set(5, {
       type: 'file',
-      path: '/x',
-      data: new Uint8Array(10),
+      file: openFile('/x', 10),
       cursor: 3,
       rights: RIGHTS_FD_READ | RIGHTS_FD_WRITE,
     });
@@ -246,8 +243,7 @@ describe('fd_fdstat_get', () => {
     const t = setupFdCtx();
     t.fds.set(5, {
       type: 'file',
-      path: '/x',
-      data: new Uint8Array(10),
+      file: openFile('/x', 10),
       cursor: 0,
       fdflags: FDFLAGS_APPEND,
     });
@@ -283,8 +279,7 @@ describe('fd_fdstat_get', () => {
     const t = setupFdCtx();
     t.fds.set(5, {
       type: 'file',
-      path: '/x',
-      data: new Uint8Array(10),
+      file: openFile('/x', 10),
       rights: RIGHTS_FD_READ,
       rightsInheriting: RIGHTS_FD_WRITE,
     });
@@ -333,8 +328,7 @@ describe('fd_write — rights enforcement', () => {
     const t = setupFdCtx();
     t.fds.set(5, {
       type: 'file',
-      path: '/ro.txt',
-      data: new Uint8Array(0),
+      file: openFile('/ro.txt', 0),
       cursor: 0,
       // explicitly granted READ only — write must be rejected.
       rights: RIGHTS_FD_READ,
@@ -352,8 +346,7 @@ describe('fd_write — rights enforcement', () => {
     const t = setupFdCtx();
     t.fds.set(5, {
       type: 'file',
-      path: '/rw.txt',
-      data: new Uint8Array(0),
+      file: openFile('/rw.txt', 0),
       cursor: 0,
       rights: RIGHTS_FD_WRITE,
     });
@@ -372,8 +365,7 @@ describe('fd_write — rights enforcement', () => {
     const t = setupFdCtx();
     t.fds.set(5, {
       type: 'file',
-      path: '/rw.txt',
-      data: new Uint8Array(0),
+      file: openFile('/rw.txt', 0),
       cursor: 0,
       // rights omitted on purpose
     });
@@ -393,8 +385,7 @@ describe('fd_write — rights enforcement', () => {
     const t = setupFdCtx();
     t.fds.set(5, {
       type: 'file',
-      path: '/append.txt',
-      data: new TextEncoder().encode('abc'),
+      file: mirror.openFileSync('/append.txt'),
       cursor: 0,
       fdflags: FDFLAGS_APPEND,
       rights: RIGHTS_FD_WRITE,
@@ -406,18 +397,12 @@ describe('fd_write — rights enforcement', () => {
     view.setUint32(4, payload.length, true);
 
     expect(t.ns.fd_write(5, 0, 1, 300)).toBe(E_SUCCESS);
-    expect(new TextDecoder().decode(t.fds.get(5)?.data)).toBe('abcZ');
+    expect(new TextDecoder().decode(t.fds.get(5)?.file?.readRangeSync(0, 64))).toBe('abcZ');
     expect(new TextDecoder().decode(mirror.readFileBytesSync('/append.txt'))).toBe('abcZ');
   });
 });
 
-// fd_write writes through to the VFS cache via syncMirror().writeFileSync
-// (fd.ts:91). On a fitting write fd.ts reuses `fdEntry.data` IN PLACE
-// (fd.ts:86-88), so the buffer last handed to writeFileSync is mutated again on
-// the next write. Complementary guard for #3 / Q-2026-06-06-319: the mirror's
-// defensive write-side slice must keep the cache consistent across that reuse —
-// the cache reflects the bytes written, not a stale or over-mutated view.
-describe('fd_write — write-through cache consistency under in-place reuse (#3)', () => {
+describe('fd_write — write-through cache consistency (#3)', () => {
   let mirror: MemoryFsSync;
   beforeEach(() => {
     mirror = new MemoryFsSync();
@@ -433,20 +418,15 @@ describe('fd_write — write-through cache consistency under in-place reuse (#3)
     return t.ns.fd_write(5, 0, 1, 300);
   }
 
-  it('two sequential same-length fd_writes (in-place reuse) land coherently in the cache', () => {
+  it('two sequential same-length fd_writes land coherently in the cache', () => {
     const t = setupFdCtx();
-    t.fds.set(5, { type: 'file', path: '/f.bin', data: new Uint8Array(0), cursor: 0 });
+    t.fds.set(5, { type: 'file', file: openFile('/f.bin', 0), cursor: 0 });
 
     expect(writeFd(t, new Uint8Array([1, 2, 3]))).toBe(E_SUCCESS);
     expect(Array.from(mirror.readFileBytesSync('/f.bin'))).toEqual([1, 2, 3]);
 
-    // Reset cursor so the next write fits in the existing fdEntry.data buffer
-    // (fd.ts:86 reuse branch — mutates the same buffer writeFileSync just saw).
-    const fd = t.fds.get(5);
-    if (fd) fd.cursor = 0;
+    expect(t.ns.fd_seek(5, 0n, WHENCE_SET, 100)).toBe(E_SUCCESS);
     expect(writeFd(t, new Uint8Array([7, 8, 9]))).toBe(E_SUCCESS);
-    // The cache must reflect the SECOND write, with no corruption from the
-    // in-place mutation of the buffer the first write handed to the mirror.
     expect(Array.from(mirror.readFileBytesSync('/f.bin'))).toEqual([7, 8, 9]);
   });
 });
@@ -461,8 +441,7 @@ describe('fd_pread', () => {
     const t = setupFdCtx();
     t.fds.set(5, {
       type: 'file',
-      path: '/pread.txt',
-      data: new TextEncoder().encode('abcdef'),
+      file: openFile('/pread.txt', 'abcdef'),
       cursor: 4,
     });
     const view = new DataView(t.memory.buffer);
@@ -481,8 +460,7 @@ describe('fd_pread', () => {
     const t = setupFdCtx();
     t.fds.set(5, {
       type: 'file',
-      path: '/pread.txt',
-      data: new TextEncoder().encode('abcdef'),
+      file: openFile('/pread.txt', 'abcdef'),
       cursor: 4,
       rights: RIGHTS_FD_WRITE,
     });
@@ -508,8 +486,7 @@ describe('fd_pread', () => {
     const t = setupFdCtx();
     t.fds.set(5, {
       type: 'file',
-      path: '/pread.txt',
-      data: new TextEncoder().encode('abc'),
+      file: openFile('/pread.txt', 'abc'),
       cursor: 0,
     });
     const view = new DataView(t.memory.buffer);
@@ -542,8 +519,7 @@ describe('fd_pwrite', () => {
     const t = setupFdCtx();
     t.fds.set(5, {
       type: 'file',
-      path: '/work/pwrite.txt',
-      data: new TextEncoder().encode('abcdef'),
+      file: mirror.openFileSync('/work/pwrite.txt'),
       cursor: 5,
       rights: RIGHTS_FD_WRITE | RIGHTS_FD_SEEK,
     });
@@ -554,7 +530,7 @@ describe('fd_pwrite', () => {
     expect(rc).toBe(E_SUCCESS);
     expect(new DataView(t.memory.buffer).getUint32(300, true)).toBe(2);
     expect(t.fds.get(5)?.cursor).toBe(5);
-    expect(new TextDecoder().decode(t.fds.get(5)?.data)).toBe('abZZef');
+    expect(new TextDecoder().decode(t.fds.get(5)?.file?.readRangeSync(0, 64))).toBe('abZZef');
     expect(new TextDecoder().decode(mirror.readFileBytesSync('/work/pwrite.txt'))).toBe('abZZef');
   });
 
@@ -562,8 +538,7 @@ describe('fd_pwrite', () => {
     const t = setupFdCtx();
     t.fds.set(5, {
       type: 'file',
-      path: '/work/pwrite.txt',
-      data: new TextEncoder().encode('abcdef'),
+      file: mirror.openFileSync('/work/pwrite.txt'),
       cursor: 5,
       rights: RIGHTS_FD_READ,
     });
@@ -573,7 +548,7 @@ describe('fd_pwrite', () => {
 
     expect(rc).toBe(E_NOTCAPABLE);
     expect(t.fds.get(5)?.cursor).toBe(5);
-    expect(new TextDecoder().decode(t.fds.get(5)?.data)).toBe('abcdef');
+    expect(new TextDecoder().decode(t.fds.get(5)?.file?.readRangeSync(0, 64))).toBe('abcdef');
     expect(new TextDecoder().decode(mirror.readFileBytesSync('/work/pwrite.txt'))).toBe('abcdef');
   });
 
@@ -590,8 +565,7 @@ describe('fd_pwrite', () => {
     const t = setupFdCtx();
     t.fds.set(5, {
       type: 'file',
-      path: '/work/pwrite.txt',
-      data: new TextEncoder().encode('abcdef'),
+      file: mirror.openFileSync('/work/pwrite.txt'),
       cursor: 0,
       rights: RIGHTS_FD_WRITE | RIGHTS_FD_SEEK,
     });
@@ -605,15 +579,13 @@ describe('fd_pwrite', () => {
     const t = setupFdCtx();
     t.fds.set(5, {
       type: 'file',
-      path: '/work/pwrite.txt',
-      data: new TextEncoder().encode('abcdef'),
+      file: mirror.openFileSync('/work/pwrite.txt'),
       cursor: 0,
       rights: RIGHTS_FD_WRITE, // no fd_seek
     });
     t.fds.set(6, {
       type: 'file',
-      path: '/work/pwrite.txt',
-      data: new TextEncoder().encode('abcdef'),
+      file: mirror.openFileSync('/work/pwrite.txt'),
       cursor: 0,
       rights: RIGHTS_FD_READ, // no fd_seek
     });
@@ -627,8 +599,7 @@ describe('fd_pwrite', () => {
     const t = setupFdCtx();
     t.fds.set(5, {
       type: 'file',
-      path: '/work/pwrite.txt',
-      data: new TextEncoder().encode('abcdef'),
+      file: mirror.openFileSync('/work/pwrite.txt'),
       cursor: 0,
     });
     const view = new DataView(t.memory.buffer);
@@ -654,21 +625,22 @@ describe('fd_filestat_set_size', () => {
     const t = setupFdCtx();
     t.fds.set(5, {
       type: 'file',
-      path: '/work/size.txt',
-      data: new TextEncoder().encode('abcdef'),
+      file: mirror.openFileSync('/work/size.txt'),
       cursor: 6,
       rights: RIGHTS_FD_FILESTAT_SET_SIZE,
     });
     const view = new DataView(t.memory.buffer);
 
     expect(t.ns.fd_filestat_set_size(5, 3n)).toBe(E_SUCCESS);
-    expect(new TextDecoder().decode(t.fds.get(5)?.data)).toBe('abc');
+    expect(new TextDecoder().decode(t.fds.get(5)?.file?.readRangeSync(0, 64))).toBe('abc');
     expect(new TextDecoder().decode(mirror.readFileBytesSync('/work/size.txt'))).toBe('abc');
     expect(t.ns.fd_filestat_get(5, 100)).toBe(E_SUCCESS);
     expect(view.getBigUint64(132, true)).toBe(3n);
 
     expect(t.ns.fd_filestat_set_size(5, 6n)).toBe(E_SUCCESS);
-    expect(Array.from(t.fds.get(5)?.data ?? [])).toEqual([97, 98, 99, 0, 0, 0]);
+    expect(Array.from(t.fds.get(5)?.file?.readRangeSync(0, 64) ?? [])).toEqual([
+      97, 98, 99, 0, 0, 0,
+    ]);
     expect(Array.from(mirror.readFileBytesSync('/work/size.txt'))).toEqual([97, 98, 99, 0, 0, 0]);
     expect(t.ns.fd_filestat_get(5, 200)).toBe(E_SUCCESS);
     expect(view.getBigUint64(232, true)).toBe(6n);
@@ -686,8 +658,7 @@ describe('fd_filestat_set_size', () => {
     const t = setupFdCtx();
     t.fds.set(5, {
       type: 'file',
-      path: '/work/size.txt',
-      data: new TextEncoder().encode('abcdef'),
+      file: mirror.openFileSync('/work/size.txt'),
       cursor: 0,
       rights: RIGHTS_FD_READ | RIGHTS_FD_WRITE,
     });
@@ -699,8 +670,7 @@ describe('fd_filestat_set_size', () => {
     const t = setupFdCtx();
     t.fds.set(5, {
       type: 'file',
-      path: '/work/size.txt',
-      data: new TextEncoder().encode('abcdef'),
+      file: mirror.openFileSync('/work/size.txt'),
       cursor: 0,
     });
 

@@ -168,8 +168,8 @@ describe('path_open — links', () => {
     const r = open(t, 'ln', FOLLOW);
     expect(r.rc).toBe(E_SUCCESS);
     const entry = t.fds.get(r.fd as number);
-    expect(entry?.path).toBe('/work/target.txt');
-    expect(text(entry?.data)).toBe('hello');
+    expect(entry?.file?.pathSync()).toBe('/work/target.txt');
+    expect(text(entry?.file?.readRangeSync(0, 16))).toBe('hello');
     const dir = open(t, 'dl', FOLLOW);
     expect(t.fds.get(dir.fd as number)).toMatchObject({ type: 'dir', path: '/work/d' });
   });
@@ -179,7 +179,7 @@ describe('path_open — links', () => {
     // Linux os.open('dang', O_CREAT) → ok and `nope` exists.
     const r = open(t, 'dangling', FOLLOW, OFLAGS_CREAT);
     expect(r.rc).toBe(E_SUCCESS);
-    expect(t.fds.get(r.fd as number)?.path).toBe('/work/nope');
+    expect(t.fds.get(r.fd as number)?.file?.pathSync()).toBe('/work/nope');
     expect(store.lstatSync('/work/nope').isFile).toBe(true);
     expect(store.readlinkSync('/work/dangling')).toBe('nope');
   });

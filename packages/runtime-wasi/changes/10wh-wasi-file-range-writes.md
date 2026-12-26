@@ -1,0 +1,1 @@
+- WASI file descriptors read and write by range. Repeated writes no longer copy the whole file. Open descriptors see other writers’ changes and keep their file across rename, replacement and unlink.
