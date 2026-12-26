@@ -636,7 +636,7 @@ describe('package-acquisition authority', () => {
         timeline.push('discover:unrelated');
         return [];
       },
-      mutate: async () => {
+      mutateNow: async () => {
         timeline.push('mutate:unrelated');
         await vfs.writeFile(`${ROOT}/src.txt`, 'unrelated');
       },
@@ -687,7 +687,7 @@ describe('package-acquisition authority', () => {
         { mode: 'revoke' as const, root: ROOT },
         { mode: 'revoke' as const, root: otherRoot },
       ],
-      mutate: async () => {
+      mutateNow: async () => {
         await expect(stamps.check({ root: ROOT, slug: PROJECT.slug })).resolves.toMatchObject({
           status: 'absent',
         });
@@ -736,7 +736,7 @@ describe('package-acquisition authority', () => {
         { mode: 'revoke' as const, root: ROOT },
         { mode: 'demote' as const, project: nestedProject },
       ],
-      mutate: async () => {
+      mutateNow: async () => {
         await expect(stamps.check({ root: ROOT, slug: PROJECT.slug })).resolves.toMatchObject({
           status: 'absent',
         });
@@ -1182,13 +1182,13 @@ describe('package-acquisition authority', () => {
     const first = authority.dispatch({
       type: 'guarded-mutation',
       resolveTransitions: () => [],
-      mutate: () => runMutation(firstGate.promise),
+      mutateNow: () => runMutation(firstGate.promise),
     });
     await firstStarted.promise;
     const second = authority.dispatch({
       type: 'guarded-mutation',
       resolveTransitions: () => [],
-      mutate: () => runMutation(),
+      mutateNow: () => runMutation(),
     });
 
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -1295,7 +1295,7 @@ describe('package-acquisition authority', () => {
     const unrelated = authority.dispatch({
       type: 'guarded-mutation',
       resolveTransitions: () => [],
-      mutate: async () => {
+      mutateNow: async () => {
         events.push('unrelated:mutate');
       },
     });
@@ -1311,7 +1311,7 @@ describe('package-acquisition authority', () => {
     const later = authority.dispatch({
       type: 'guarded-mutation',
       resolveTransitions: () => [],
-      mutate: async () => {
+      mutateNow: async () => {
         events.push('later:mutate');
       },
     });
@@ -1980,7 +1980,7 @@ describe('package-acquisition authority', () => {
     const mutation = authority.dispatch({
       type: 'guarded-mutation',
       resolveTransitions: () => [],
-      mutate: async () => {
+      mutateNow: async () => {
         await vfs.mkdir(`${ROOT}/node_modules/partial`, { recursive: true });
         mutationStarted.resolve();
         await mutationGate.promise;
@@ -2237,7 +2237,7 @@ describe('package-acquisition authority', () => {
     await authority.dispatch({
       type: 'guarded-mutation',
       resolveTransitions: () => [{ mode: 'revoke' as const, root: ROOT }],
-      mutate: async () => {},
+      mutateNow: async () => {},
     });
     const afterRevoke = await authority.reserveChildAdmission(ROOT);
     expect(afterRevoke.snapshot).toMatchObject({ root: ROOT, runtimeBindings: [] });
@@ -2554,7 +2554,7 @@ describe('package-acquisition authority', () => {
         await run.authority.dispatch({
           type: 'guarded-mutation',
           resolveTransitions: () => [],
-          mutate: async () => {},
+          mutateNow: async () => {},
         });
         seen.push(await nestedStatus());
         await execution.revokeClaims([nested]);
@@ -2579,7 +2579,7 @@ describe('package-acquisition authority', () => {
         await authority.dispatch({
           type: 'guarded-mutation',
           resolveTransitions: () => [],
-          mutate: async () => void written.push('package.json'),
+          mutateNow: async () => void written.push('package.json'),
         });
       });
       await install(ROOT);
@@ -2604,7 +2604,7 @@ describe('package-acquisition authority', () => {
               type: 'guarded-mutation',
               staysOutOf: () => true,
               resolveTransitions: () => [],
-              mutate: async () => void seen.push('write'),
+              mutateNow: async () => void seen.push('write'),
             }),
           );
           setTimeout(() => {
@@ -2762,7 +2762,11 @@ describe('package-acquisition authority', () => {
     const transition = { mode: 'demote' as const, project: PROJECT };
     for (const edit of [
       { type: 'package-json-edit' as const, project: PROJECT, mutate },
-      { type: 'guarded-mutation' as const, resolveTransitions: () => [transition], mutate },
+      {
+        type: 'guarded-mutation' as const,
+        resolveTransitions: () => [transition],
+        mutateNow: mutate,
+      },
     ]) {
       await authority.quiesce();
       await authority.dispatch(edit);
