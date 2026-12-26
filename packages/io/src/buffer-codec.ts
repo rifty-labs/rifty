@@ -3,6 +3,8 @@
  * keep that file under the ADR-0024 line budget.
  */
 
+import { bytesOf } from './util/view-bytes.ts';
+
 /**
  * An encoding argument: `@types/node`'s `BufferEncoding` names, plus any other string — the
  * runtime takes every spelling `normalizeEncoding` maps (`'UTF8'`) and throws on the rest.
@@ -289,14 +291,28 @@ function base64ToBytes(s: string): Uint8Array {
   return out;
 }
 
+const U8 = Uint8Array;
+
 /** nbytes `Base64Decode`: either alphabet, other characters skipped, '=' stops. */
 function base64Lenient(s: string): Uint8Array {
-  const capacity = (s.length * 3) >>> 2;
-  const out = new Uint8Array(capacity);
+  const out = new U8((s.length * 3) >>> 2);
   let k = 0;
+  // Decode whole quartets until the first separator or padding, then resume at that quartet.
+  let i = 0;
+  for (; i + 3 < s.length; i += 4) {
+    const a = BASE64_DIGIT[charCodeAt(s, i) & 0xff] ?? -1;
+    const b = BASE64_DIGIT[charCodeAt(s, i + 1) & 0xff] ?? -1;
+    const c = BASE64_DIGIT[charCodeAt(s, i + 2) & 0xff] ?? -1;
+    const d = BASE64_DIGIT[charCodeAt(s, i + 3) & 0xff] ?? -1;
+    if ((a | b | c | d) < 0) break;
+    out[k++] = (a << 2) | (b >>> 4);
+    out[k++] = (b << 4) | (c >>> 2);
+    out[k++] = (c << 6) | d;
+  }
+  if (i === s.length) return out;
   let acc = 0;
   let n = 0;
-  for (let i = 0; i < s.length; i++) {
+  for (; i < s.length; i++) {
     const c = charCodeAt(s, i) & 0xff;
     const v = BASE64_DIGIT[c] ?? -1;
     if (v < 0) {
@@ -317,7 +333,7 @@ function base64Lenient(s: string): Uint8Array {
     out[k++] = (acc >>> 10) & 0xff;
     out[k++] = (acc >>> 2) & 0xff;
   }
-  return k === capacity ? out : new Uint8Array(apply(taBuffer, out, []), 0, k);
+  return bytesOf(out, 0, k);
 }
 
 /** Node's `byteLength` per encoding: base64/hex are its estimates, not decoded sizes. */
