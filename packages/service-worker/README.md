@@ -19,7 +19,8 @@ lifecycle and the sync-fs bridge alone (the frontend-build set's
 `tests/no-coi/fixtures/no-coi-frontend-build-sw.ts`; no package entry yet); its PONG carries
 no prefix and no transport-error token. Each composition states its parts in the sync-fs
 handshake answer (`parts`); `connectSyncFsBridge` reads `routesPreview`, true for an answer
-without `parts` (an SW from before them). ADR-0622 2026-12-26.
+without `parts` (an SW from before them); the no-COI page refuses `startBin` when it is false.
+ADR-0622 2026-12-26.
 
 ### Preview routing — `/preview/<port>/...`
 

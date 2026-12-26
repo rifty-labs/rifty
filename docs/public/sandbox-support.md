@@ -100,9 +100,9 @@ registration (e.g. `/rifty/`) so it need not contain the host's pages; then
 `toolchain.workerUrl` must lie inside it, or children are refused, and
 `startBin` preview throws `NotImplementedError('sandbox.preview.service-worker-scope')`
 unless it holds both the page and `/preview/` (ADR-0539 amendment). A Service Worker whose sync-fs handshake
-answer lists its parts without `'preview'` makes `startBin` reject before anything starts:
-`Not implemented: sandbox.toolchain.startBin (the service worker's preview routing is not in this sandbox: add the 'net' capability)`
-(ADR-0622 2026-12-26). No Firefox support claim. They use separate
+answer lists its parts without `'preview'` makes `startBin` reject on the page before the owner hears of it:
+`Not implemented: sandbox.toolchain.startBin (the service worker's preview routing is not in this sandbox: add the 'net' capability)`,
+and `capabilityReport` states `toolchain.dev-hmr` `throwing` (ADR-0622 2026-12-26). No Firefox support claim. They use separate
 Workers, their own module loaders/globals, and the owner's live VFS; ephemeral
 memory storage works too. `skipServiceWorker: true` preserves files, eval and
 ordinary commands, but child creation throws

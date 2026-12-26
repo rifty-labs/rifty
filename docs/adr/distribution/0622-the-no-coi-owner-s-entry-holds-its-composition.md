@@ -230,11 +230,13 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   the one SW answer it gets before ready is the sync-fs handshake's, which states `parts`
   (`['sync-fs', 'preview']` from `./sw`). Additive (ADR-0040: an optional field with a documented
   default; `rifty-sync-fs-open/v1` unchanged): an old page reads `endpoint` only; an answer without
-  `parts` (an old SW) routes previews. The page hands a SW without preview routing to the owner with
-  `start-bin` (`withoutPreviewRouting`), which refuses after its net check, before its claim:
+  `parts` (an old SW) routes previews. Beside a SW without preview routing the page refuses `startBin` at
+  its preview seam (`previewRefusal`, beside the scope refusal), before any message reaches the owner:
   `Not implemented: sandbox.toolchain.startBin (the service worker's preview routing is not in this
-  sandbox: add the 'net' capability)`; without net the refusal names the network, whatever the SW. No
-  new request, message, `import()` or await. Bytes, esbuild from sources (min, chrome148), min/gzip:
+  sandbox: add the 'net' capability)`, whatever the owner's composition (a set without net too: the
+  page's check comes first); `capabilityReport` states `toolchain.dev-hmr` `throwing` from the same
+  seam. The page knows the parts before ready and after a restart (the handshake is awaited in both);
+  owner protocol and worker graph unchanged. No new request, message, `import()` or await. Bytes, esbuild from sources (min, chrome148), min/gzip:
   `./sw` 17072/6043 → 17173/6047 (the stated parts, the interceptor's prefix and token fields);
   without preview routing 2860/1376 (−14313/−4671 against `./sw`). Weak spot: a workbench page's
   control proof does not name the missing part (it times out on a PONG with no token).
