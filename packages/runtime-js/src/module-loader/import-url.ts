@@ -1,4 +1,4 @@
-import { normalizePath } from '@riftydev/vfs/internal';
+import { joinPath, normalizePath } from '@riftydev/vfs/internal';
 import {
   URLConstructor,
   fileURLFromResolvedPath,
@@ -14,14 +14,11 @@ export const fileUrlToVfsPath = (url: string): string =>
 /** A relative or absolute specifier that names another file as a URL than as a path. */
 export const isMarkedPath = (text: string): boolean => /^\.{0,2}\/.*[?#%\\]/s.test(text);
 
-/** The URL a `file:` specifier is, or a relative or absolute one in `fromFile`. */
-export function importUrl(specifier: string, fromFile: string): URL {
+/** The URL a `file:` specifier is, or a path in `dir`. */
+export function importUrl(specifier: string, fromFile: string, dir?: string): URL {
   let url: URL;
   try {
-    url = new URLConstructor(
-      specifier,
-      isMarkedPath(specifier) ? fileURLFromResolvedPath(fromFile) : undefined,
-    );
+    url = new URLConstructor(specifier, dir && fileURLFromResolvedPath(joinPath(dir, '_')));
   } catch (err) {
     throw new ModuleLoadError(
       'UNSUPPORTED_PROTOCOL',

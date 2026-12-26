@@ -45,13 +45,11 @@ export function createEsmJob(
     rejectPrepared = reject;
   });
   void preparedPromise.catch(() => undefined);
-  const phase =
-    record.state === 'loaded' ? 'loaded' : record.state === 'errored' ? 'errored' : 'preparing';
   const job: EsmJob = {
     record,
     resolved,
     mode,
-    phase,
+    phase: 'preparing',
     hasRequireResult: false,
     promise,
     resolvePromise,
@@ -64,15 +62,6 @@ export function createEsmJob(
     suspended: false,
     generatorStepActive: false,
   };
-  if (phase !== 'preparing') job.cycleRoot = job;
-  if (phase === 'loaded') {
-    settlePreparationSuccess(job);
-    settleJobSuccess(job);
-  } else if (phase === 'errored') {
-    job.error = record.error;
-    settlePreparationFailure(job, record.error);
-    settleJobFailure(job, record.error);
-  }
   esmJobs.set(record, job);
   return job;
 }

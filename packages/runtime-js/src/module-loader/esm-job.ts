@@ -10,6 +10,7 @@ import {
   createEsmJob,
   currentJob,
   dropPreparation,
+  hasEsmJob,
   isActivelyEvaluating,
   observeAsyncJob,
   rebuildExports,
@@ -25,18 +26,26 @@ import {
 } from './esm-job-state.ts';
 import type { AsyncGraph, EsmJob, EsmLoaderDeps, PreparedEsm, SyncGraph } from './esm-job-types.ts';
 import { type NamespaceBox, boxNamespace } from './namespace-box.ts';
+import type { ModuleRecord } from './registry.ts';
 import { deleteInstances, moduleKey } from './resolved-module-read.ts';
 import type { ResolvedModule } from './resolver.ts';
 
 export type { EsmLoaderDeps } from './esm-job-types.ts';
 export { rebuildExports } from './esm-job-state.ts';
 
+/** The record of an ES module; a CommonJS run of the file before it was rewritten leaves the name. */
+function recordOf(resolved: ResolvedModule, { registry }: EsmLoaderDeps): ModuleRecord | undefined {
+  const record = registry.get(moduleKey(resolved));
+  if (record?.state !== 'loaded' || hasEsmJob(registry, record.id)) return record;
+  registry.invalidate(record.id);
+}
+
 function getOrCreateDependencyJob(
   resolved: ResolvedModule,
   deps: EsmLoaderDeps,
   mode: 'async' | 'sync',
 ): { readonly job: EsmJob; readonly created: boolean } {
-  const existingRecord = deps.registry.get(moduleKey(resolved));
+  const existingRecord = recordOf(resolved, deps);
   if (existingRecord) {
     const job = currentJob(existingRecord, deps);
     if (job) return { job, created: false };
@@ -357,7 +366,7 @@ function ownStatusResult(job: EsmJob): Promise<NamespaceBox> | undefined {
 
 /** Import-side entry: one promise and one evaluation authority per ESM record. */
 export function executeEsm(resolved: ResolvedModule, deps: EsmLoaderDeps): Promise<NamespaceBox> {
-  const existing = deps.registry.get(moduleKey(resolved));
+  const existing = recordOf(resolved, deps);
   if (existing) {
     const job = currentJob(existing, deps);
     if (job) {
@@ -370,8 +379,6 @@ export function executeEsm(resolved: ResolvedModule, deps: EsmLoaderDeps): Promi
         void runAsyncGraph(job, deps, false);
       return job.promise;
     }
-    if (existing.state === 'loaded') return Promise.resolve(boxNamespace(existing.exports));
-    if (existing.state === 'errored') return Promise.reject(existing.error);
   }
   const record = existing ?? deps.registry.getOrCreate(moduleKey(resolved), 'esm');
   const job = createEsmJob(record, resolved, 'async');
@@ -381,7 +388,7 @@ export function executeEsm(resolved: ResolvedModule, deps: EsmLoaderDeps): Promi
 
 /** Node 24 synchronous require(ESM) entry. */
 export function requireEsm(resolved: ResolvedModule, deps: EsmLoaderDeps): unknown {
-  const existing = deps.registry.get(moduleKey(resolved));
+  const existing = recordOf(resolved, deps);
   if (existing) {
     const job = currentJob(existing, deps);
     if (job) {
@@ -407,8 +414,6 @@ export function requireEsm(resolved: ResolvedModule, deps: EsmLoaderDeps): unkno
     if (existing.kind !== 'esm' && existing.state === 'loading') {
       throw requireCycleError(resolved.id);
     }
-    if (existing.state === 'loaded') return existing.exports;
-    if (existing.state === 'errored') throw existing.error;
   }
 
   const record = existing ?? deps.registry.getOrCreate(moduleKey(resolved), 'esm');

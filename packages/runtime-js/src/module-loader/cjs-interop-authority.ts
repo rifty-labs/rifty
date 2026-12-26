@@ -58,6 +58,8 @@ export function createCjsInteropAuthority(options: {
   readonly cjsRecord?: (id: string) => ModuleRecord | undefined;
   readonly resolver: Resolver;
   readonly loadBuiltin: (id: string) => Record<string, unknown>;
+  /** `require.cache`. */
+  readonly cache: Record<string, ModuleRecord>;
   /** A re-exported module's text under hooks; null for one Node reads no names of. */
   readonly reexport?: (
     specifier: string,
@@ -73,6 +75,9 @@ export function createCjsInteropAuthority(options: {
     string,
     { readonly written: string; readonly result: CjsStaticExports }
   >();
+
+  /** Node keeps a CommonJS module's names with the module, whatever its file holds since. */
+  const keptNames = new WeakMap<ModuleRecord, ReadonlySet<string>>();
 
   function cachedStaticExports(resolved: ResolvedModule): CjsStaticExports {
     const hit = lexCache.get(resolved.id);
@@ -117,7 +122,8 @@ export function createCjsInteropAuthority(options: {
     if (resolved.kind === 'text') return node;
 
     node.names.add('module.exports');
-    const lexed = cachedStaticExports(resolved);
+    const kept = keptNames.get(options.cache[resolved.id] as ModuleRecord);
+    const lexed = kept ? { names: kept, reexports: [] } : cachedStaticExports(resolved);
     for (const name of lexed.names) node.names.add(name);
     for (const specifier of lexed.reexports) {
       const hooked = options.reexport?.(specifier, resolved);
@@ -192,14 +198,17 @@ export function createCjsInteropAuthority(options: {
   }
 
   /** A URL with a query or hash has a namespace of its own over the file's one run, as in Node. */
-  const namespaceOf = (record: ModuleRecord, file: FileNamespace, resolved: ResolvedModule) =>
-    cjsNamespaceFor(
+  const namespaceOf = (record: ModuleRecord, file: FileNamespace, resolved: ResolvedModule) => {
+    const names = staticImportNames(resolved);
+    if (names) keptNames.set(record, names);
+    return cjsNamespaceFor(
       resolved.suffix === undefined
         ? record
         : Object.create(record, { cjsNamespace: { writable: true } }),
       file.primed,
-      knownNames(resolved),
+      names ?? undefined,
     );
+  };
 
   function loadedNamespace(
     resolved: ResolvedModule,

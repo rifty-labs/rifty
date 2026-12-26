@@ -167,6 +167,7 @@ function createModuleLoaderCore(
       const custom = customJsRegistry.get(id);
       return custom && cjsCache[id] === custom ? custom : (registry.get(id) ?? custom);
     },
+    cache: cjsCache,
     resolver,
     loadBuiltin: loadBuiltinForLoader,
     reexport: (specifier, from) =>
@@ -215,12 +216,12 @@ function createModuleLoaderCore(
         ? resolver.mainSource?.(file, resolver.readResolved(file).packageRoot)
         : undefined,
     readImported(place) {
-      const key = moduleKey(place);
+      const earlier = imported(place);
       // A loaded ES module needs no text: the file may hold another, or not exist.
-      if (hasEsmJob(registry, key)) return { ...place, kind: 'esm' };
-      if (!cjsInterop.imported(key)) return undefined;
-      const { suffix, url } = place;
-      return { ...resolveModuleUnhooked(place.id, place.id, true), suffix, url };
+      if (earlier === undefined || earlier.kind === 'esm') return earlier;
+      const { id, suffix, url } = place;
+      const read = resolver.resolve(id, { fromFile: id, esm: true });
+      return { ...(imported({ ...read, suffix }) as ResolvedModule), url };
     },
     loadJson: (resolved) => void deps.loadSyncForImport(resolved),
     staticNames(resolved) {
@@ -372,6 +373,14 @@ function createModuleLoaderCore(
   };
   const cwd = opts.cwd ?? STUB_FROM_FILE_DEFAULT;
   const transforms = createEsmTransformCache(opts.esmTransformStore);
+  /** What a URL has loaded is its module, whatever its file holds since. */
+  const imported = (found: ResolvedModule): ResolvedModule | undefined => {
+    const key = moduleKey(found);
+    const loaded = hasEsmJob(registry, key) ? 'esm' : cjsInterop.imported(key) && 'cjs';
+    if (!loaded) return undefined;
+    const isCode = found.kind === 'esm' || found.kind === 'cjs' || found.kind === 'typescript';
+    return { ...found, typescript: false, kind: isCode ? loaded : found.kind };
+  };
   // Node's load cache answers an `import` before the file's format: the ES module a
   // `require(esm)` made, or refused with ERR_REQUIRE_ASYNC_MODULE (Node keeps its job),
   // serves every later import of a file `import` reads otherwise.
@@ -381,11 +390,10 @@ function createModuleLoaderCore(
     esm: boolean,
   ): ResolvedModule => {
     const found = resolver.resolve(specifier, { fromFile, esm });
-    const resolved = esm ? typeScript.read(found, 'import') : found;
-    if (!esm || resolved.kind === 'esm' || resolved.kind === 'builtin') return resolved;
+    if (!esm || found.kind === 'builtin') return found;
+    const resolved = imported(found) ?? typeScript.read(found, 'import');
     // A URL with a query or hash is another entry there.
-    if (resolved.suffix !== undefined) return resolved;
-    if (hasEsmJob(registry, resolved.id)) return { ...resolved, kind: 'esm' };
+    if (resolved.kind === 'esm' || resolved.suffix !== undefined) return resolved;
     if (!isRefusedRequire(registry, resolved.id)) return resolved;
     // No job left: `require`'s read is the ES module's source.
     const required = resolver.readResolved(resolved.id);
@@ -405,12 +413,15 @@ function createModuleLoaderCore(
       ? jsonParsePrimordial(resolved.source)
       : executeCjs(resolved, importedCjsDeps(resolved));
   const importedCjsDeps = (resolved: ResolvedModule) => {
+    // The ES module another URL made of the file keeps its record.
+    const target = hasEsmJob(registry, resolved.id) ? customJsRegistry : registry;
+    const own = { ...deps, registry: target };
     if (resolved.hooked === undefined)
-      return importedTypeScriptDeps(resolved, deps, requiredMain(pendingMain, resolved.id));
+      return importedTypeScriptDeps(resolved, own, requiredMain(pendingMain, resolved.id));
     // Node keeps JSON that is no file out of `require.cache`.
     const beside = resolved.kind === 'json' && resolved.id === resolved.url;
     return {
-      ...deps,
+      ...own,
       ...(beside && { registry: new ModuleRegistry(), cjsCache: Object.create(null) }),
       extensions: hooks.loading.importedExtensions(resolved),
     };

@@ -14,7 +14,8 @@ Date: 2026-12
 1. `ResolvedModule.id` stays the path. `suffix` is the URL's query and hash, absent for none; `moduleKey` joins them with `\0` (a file name may hold `?`). A module without a suffix has its path as key: no new string or record on an ordinary start.
 2. Keyed by `moduleKey`: ES module records and jobs, refused `require()`s, the namespace of a CommonJS or JSON file (one per URL over the one CommonJS run; a JSON value per URL). Keyed by path: `require.cache`, the parse and transform caches (both check the text).
 3. A relative, absolute or `file:` specifier of an `import` is a URL (`import-url.ts`): percent-decoded, query and hash split off before the resolver looks for a path. One without `?`, `#`, `%`, `\` is a path as before. The resolver does it with hooks and without. Behind a package's name and in its `exports` these stay file name characters, so not found: about 500 bytes gzip more, for no known program. `require` and the process's entry name files as written; a host that starts an entry imports it from itself.
-4. `loader.invalidate(path)` drops the instances of all its URLs.
+4. What a URL has loaded is its module whatever the file holds since, another format included; a CommonJS module keeps the export names of the run in `require.cache`. The ES module and the CommonJS run of one path have a record each.
+5. `loader.invalidate(path)` drops the instances of all its URLs.
 
 Rejected: the URL as `id`. About 150 uses read it as a file path.
 

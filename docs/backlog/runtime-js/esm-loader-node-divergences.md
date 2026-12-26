@@ -33,16 +33,20 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
 - `"imports": { "#js": "foo/j" }` of a package without `exports`: `require('#js')` probes suffixes and
   loads `foo/j.js` (Node `MODULE_NOT_FOUND`: a mapped target is exact); a `#name` the map lacks is
   `MODULE_NOT_FOUND`, Node `ERR_PACKAGE_IMPORT_NOT_DEFINED` (PR #1059 review r3, 2026-12-23).
-- `c.js` loaded as CommonJS, rewritten as an ES module, `delete require.cache[c]`: a second `require`
-  answers the first exports, Node the new module (PR #1059 review r3).
 - `require` inside a CommonJS `.ts` that `import` loaded asks a registered `.ts` hook (so ts-node lowers an
   `enum` there); in Node that file has no `require.extensions` and its `.ts` are stripped (PR #1208 review).
 - a CommonJS `.js` or `.cjs` file rewritten between `import`'s link and its evaluation runs the new text; Node the text it
   linked (PR #1208 review).
 - `process.on('uncaughtException', (e, origin) => …)` for an ES module `.ts` main whose types are refused: origin
   `uncaughtException`; Node `unhandledRejection` (PR #1208 review).
-- `import()` of a loaded URL reads the file again: rewritten from CommonJS to an ES module it gives the new module, deleted
-  `ENOENT`; Node the first instance (2026-12-26, live Node v24.16.0, as the next one).
+- `import()` of a loaded URL looks for its file again: deleted, `ENOENT` or `ERR_MODULE_NOT_FOUND`; its symlink led elsewhere,
+  the new file's module; Node the first instance, it keeps what a specifier resolved to in a file (2026-12-26, live
+  Node v24.16.0, as the next ones; PR #1720 review).
+- `x.js` imported by three URLs as CommonJS, then an ES module, then CommonJS again: the third gives the second's exports;
+  Node the first's (`require.cache` still has it).
+- `import(import.meta.filename)` or `import.meta.resolve` of it in a file whose path has `#`, `?` or `%` names the file, as
+  the entry's path does; Node reads a URL.
+- a `resolve` hook's URL that ends in a bare `?` or `#` is the one without it; Node: another instance.
 - a CommonJS file that threw under a static `import` runs again on `import()` of the same URL; Node keeps the failure.
 - a `.cts` file that `import` loaded names its frames by path; Node by `file://` URL (a `.cjs` one: path, both).
 - a nameless function inside an `export default` expression (`[() => {}]`, `(0, () => {})`) reads `__slots.default` in
@@ -91,6 +95,9 @@ Loud (throws where Node loads, or Node's error under another text):
 - a query, hash or `%` behind a package's name (`pkg/m.mjs?q`, `pkg/%6d.mjs`, `#own/m.mjs?q`) or in a target of `exports` or
   `imports` (`"#x": "./m.mjs?q"`): not found; Node loads it, one instance per URL (2026-12-26; left out of ADR-0686 for the
   loader's size, 500 bytes gzip).
+- a JSON file that did not parse and was mended: `SyntaxError` by the same URL again; Node reads it anew.
+- an ES module that `require` refused in a cycle, then `import`ed: `ERR_REQUIRE_CYCLE_MODULE`; Node loads it.
+- `%00` in a specifier: `ERR_MODULE_NOT_FOUND`; Node `ERR_INVALID_ARG_VALUE`.
 - `import.meta.resolve` of a file that is not there: `ERR_MODULE_NOT_FOUND`; Node its URL.
 - `import('data:…')`: `UNSUPPORTED_PROTOCOL` (Node runs it).
 - `import` of a package whose `exports` target names no file: `MODULE_NOT_FOUND`; Node `ERR_MODULE_NOT_FOUND`.
