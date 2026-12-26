@@ -7,7 +7,7 @@ Belongs: what a git command decides, reads and writes in a repository, by git's 
 - branches and history: `branch.ts`, `create-tag.ts`, `commit-tree.ts` (the tree and the index of a commit), `history.ts` (`git log`), `only-in.ts` (what one of two has), `left-behind.ts`;
 - who and when: `ident.ts`, `date.ts`;
 - other repositories: `clone.ts`, `fetch.ts`, `fetch-plan.ts` (what `fetch` and `pull` ask for), `haves.ts` (what they say is here), `fetch-store.ts` (what they write), `fetch-head.ts`, `one-branch.ts`, `whole-lists.ts` (refuses a list of refs that breaks off), `git-push.ts` (where a push goes), `push-refs.ts` (sends it);
-- merge, each a user of the next: `merge.ts` (refusals, commit), `pull-settings.ts` (how a merge or a pull may end), `merge-base.ts`, `three-way.ts` (the files; writes nothing), `line-merge.ts`, `diff-lines.ts`, `shortest-edit.ts`. `line-diff.ts` is not of these: it prints `git diff`; `line-count.ts` counts lines and tells a binary file.
+- merge, each a user of the next: `merge.ts` (refusals, commit), `pull-settings.ts` (how a merge or a pull may end), `merge-base.ts`, `three-way.ts` (the files; writes nothing), `line-merge.ts`, `diff-lines.ts`, `shortest-edit.ts`. `line-diff.ts`, the hunks of `git diff`, uses the last two; `line-count.ts` counts lines and tells a binary file.
 
 Not: arguments, exit codes and printed text (`packages/shell/src/commands/_git-*.ts`), file stores (`vfs`), egress (`net`).
 Code close to git's own source does not come in: it is GPL/LGPL. Rules are written from what the program does.

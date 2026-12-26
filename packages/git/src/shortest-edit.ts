@@ -1,6 +1,7 @@
 /**
- * Lines to keep where no line is rare: Myers' shortest edit in linear space, with git's rules for
- * the lines it leaves out and for where it gives up. Lists of numbers, equal lines as equal numbers.
+ * Lines to keep in a `git diff`, and in a merge where no line is rare: Myers' shortest edit in
+ * linear space, with git's rules for the lines it leaves out and for where it gives up. Lists of
+ * numbers, equal lines as equal numbers.
  */
 
 /** A search dearer than this may be given up. */

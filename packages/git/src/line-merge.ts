@@ -92,7 +92,10 @@ function linesOf(bytes: Uint8Array): Lines {
 
 /** What each side changed, in order; changes of both without an unchanged line between are one piece. */
 function compare(base: Lines, ours: Lines, theirs: Lines): Piece[] {
-  const [mine, others] = [diffLines(base.text, ours.text), diffLines(base.text, theirs.text)];
+  const [mine, others] = [
+    diffLines(base.text, ours.text, 'rare'),
+    diffLines(base.text, theirs.text, 'rare'),
+  ];
   const pieces: Piece[] = [];
   // How much further down than in the base a line is.
   let [mineShift, othersShift] = [0, 0];
@@ -138,7 +141,7 @@ const sameLines = (place: Place, ours: Lines, theirs: Lines): boolean =>
 function narrow(dispute: Piece, ours: Lines, theirs: Lines): Piece[] {
   const { ours: at, oursEnd, theirs: to, theirsEnd } = dispute;
   if (at === oursEnd || to === theirsEnd) return [dispute];
-  const changes = diffLines(ours.text.slice(at, oursEnd), theirs.text.slice(to, theirsEnd));
+  const changes = diffLines(ours.text.slice(at, oursEnd), theirs.text.slice(to, theirsEnd), 'rare');
   if (changes.length === 0) return [{ ...dispute, kind: 'ours' }];
   return changes.map((change) => ({
     ours: at + change.at,
