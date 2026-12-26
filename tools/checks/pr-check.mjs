@@ -288,6 +288,7 @@ export const STAGES = {
   static: [
     // longest first: run side by side, the stage lasts as long as its last-started long lane
     'typecheck',
+    'check:test-oracles', // whole-tree AST scan, often the last check to finish
     'check:internal-hosts', // docs-only diffs too: recorded runs and prose carry hosts (ADR-0583)
     'check:lockfile-registry', // docs-only diffs too: PR #443 leaked a lock under docs/
     'lint',
@@ -334,7 +335,6 @@ export const STAGES = {
     'check:snapshot-artifact-drift',
     'check:publish-config-drift',
     'check:source-grep',
-    'check:test-oracles',
     'check:deferrals',
     'check:dir-owner',
     'check:file-size',
