@@ -72,7 +72,7 @@ const inputs = {
   empty: '',
 };
 // Missing files: how each name is quoted.
-const names = ["André's", "путь'файл", "O’Brien's notes", "it's", "日'本$", "é'\n"];
+const names = ["André's", "путь'файл", "O’Brien's notes", "it's", "日'本$", "é'\n", 'a\u0378'];
 const cases = {
   sort: [
     ...['', '-n', '-nr', '-nu', '-rnu', '-ns', '-rsn', '-r', '-u', '-ru'].map((x) => [

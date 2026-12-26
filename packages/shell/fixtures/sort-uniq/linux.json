@@ -380,6 +380,15 @@
     ],
     [
       "sort",
+      "C",
+      ["a͸"],
+      "raw",
+      2,
+      "",
+      "sort: cannot read: 'a'$'\\315\\270': No such file or directory\n"
+    ],
+    [
+      "sort",
       "C.UTF-8",
       [],
       "numbers",
@@ -703,6 +712,15 @@
       "",
       "sort: cannot read: 'é'\\'''$'\\n': No such file or directory\n"
     ],
+    [
+      "sort",
+      "C.UTF-8",
+      ["a͸"],
+      "raw",
+      2,
+      "",
+      "sort: cannot read: 'a'$'\\315\\270': No such file or directory\n"
+    ],
     ["uniq", "C", [], "groups", 0, "\na\nb\nc\na\nb\n", ""],
     [
       "uniq",
@@ -892,6 +910,7 @@
       "",
       "uniq: ''$'\\303\\251'\\'''$'\\n': No such file or directory\n"
     ],
+    ["uniq", "C", ["a͸"], "raw", 1, "", "uniq: 'a'$'\\315\\270': No such file or directory\n"],
     ["uniq", "C.UTF-8", [], "groups", 0, "\na\nb\nc\na\nb\n", ""],
     [
       "uniq",
@@ -1080,6 +1099,15 @@
       "",
       "uniq: '日'\\''本$': No such file or directory\n"
     ],
-    ["uniq", "C.UTF-8", ["é'\n"], "raw", 1, "", "uniq: 'é'\\'''$'\\n': No such file or directory\n"]
+    [
+      "uniq",
+      "C.UTF-8",
+      ["é'\n"],
+      "raw",
+      1,
+      "",
+      "uniq: 'é'\\'''$'\\n': No such file or directory\n"
+    ],
+    ["uniq", "C.UTF-8", ["a͸"], "raw", 1, "", "uniq: 'a'$'\\315\\270': No such file or directory\n"]
   ]
 }

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { expect, it } from 'vitest';
+import { records, turns } from '../src/commands/_records.ts';
 import { Shell } from '../src/index.ts';
 
 const fixture = JSON.parse(
@@ -78,6 +79,7 @@ for (const [line, stdout] of [
   });
 }
 
+// `awaitAbortSettlement`: the run ends after the command itself, so all of its output is counted.
 for (const [flags, first] of [
   ['sort', 'a\n'],
   ['sort -n', 'a\n'],
@@ -95,12 +97,12 @@ for (const [flags, first] of [
         let out = '';
         const result = await new Shell({ cwd: '/', fileSystem: fs }).run(line, {
           signal: stop.signal,
+          awaitAbortSettlement: true,
           onOutput: (chunk) => {
             out += new TextDecoder().decode(chunk);
             stop.abort();
           },
         });
-        await new Promise((resolve) => setTimeout(resolve, 5));
         expect([result.exitCode, result.stderr, out]).toEqual([130, '', first]);
       });
     }
@@ -125,22 +127,21 @@ for (const line of ['sort', 'uniq']) {
   });
 }
 
-it("uniq -c: a timer's abort arrives amid a long run of one line, not at its end", async () => {
+it('an abort amid a run of one line ends the reading at the next line', async () => {
+  const stop = new AbortController();
+  const lines = records(new TextEncoder().encode('a\na\n'), '\n', turns(stop.signal));
+  expect((await lines.next()).done).toBe(false);
+  stop.abort();
+  await expect(lines.next()).rejects.toBe(stop.signal.reason);
+});
+
+it("uniq -c: a timer's abort arrives in a long run of one line", async () => {
   const fs = new MemoryFsSync();
-  fs.writeFileSync(
-    '/same',
-    new Uint8Array(4_000_000).map((_, i) => (i % 2 ? 10 : 97)),
-  );
-  const shell = new Shell({ cwd: '/', fileSystem: fs });
-  const started = performance.now();
-  expect(await shell.run('uniq -c same')).toMatchObject({ exitCode: 0, stdout: '2000000 a\n' });
-  const whole = performance.now() - started;
+  fs.writeFileSync('/same', new TextEncoder().encode('a\n'.repeat(1_000_000)));
   const stop = new AbortController();
   setTimeout(() => stop.abort(), 1);
-  const again = performance.now();
-  const run = await shell.run('uniq -c same', { signal: stop.signal });
-  expect(run).toMatchObject({ exitCode: 130, stdout: '', stderr: '' });
-  expect(performance.now() - again).toBeLessThan(whole / 2);
+  const run = new Shell({ cwd: '/', fileSystem: fs }).run('uniq -c same', { signal: stop.signal });
+  expect(await run).toMatchObject({ exitCode: 130, stdout: '', stderr: '' });
 });
 
 // 400 000 lines take far longer than the 50 ms between turns.
@@ -165,12 +166,12 @@ for (const line of [
     let chunks = 0;
     const result = await longShell().run(line, {
       signal: stop.signal,
+      awaitAbortSettlement: true,
       onOutput: () => {
         chunks++;
         stop.abort();
       },
     });
-    await new Promise((resolve) => setTimeout(resolve, 100));
     expect(result).toMatchObject({ exitCode: 130, stderr: '' });
     expect(chunks).toBeLessThanOrEqual(3); // one record: count, line, separator
   });
@@ -181,14 +182,12 @@ for (const line of [
     let bytes = 0;
     const result = await longShell().run(line, {
       signal: stop.signal,
+      awaitAbortSettlement: true,
       onOutput: (chunk) => {
         bytes += chunk.length;
       },
     });
-    const atEnd = bytes;
-    await new Promise((resolve) => setTimeout(resolve, 100));
     expect(result).toMatchObject({ exitCode: 130, stderr: '' });
-    expect(bytes).toBe(atEnd);
     expect(bytes).toBeLessThan(long.length);
   });
 }
