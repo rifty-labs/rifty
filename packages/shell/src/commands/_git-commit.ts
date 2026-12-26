@@ -21,6 +21,7 @@ import { authorFrom, committerFrom, formatDate } from './_git-identity.ts';
 import { isEmptyMessage, tidy } from './_git-message.ts';
 import { GitUsageError, type VerbOptions, lacking, parseOptions } from './_git-options.ts';
 import { quotePath, quotesHigh } from './_git-quote.ts';
+import { changedLine } from './_git-stat.ts';
 import { hasGlobMeta } from './_glob.ts';
 import { commandFileSystem, readAllStdin, strerror } from './_shared.ts';
 
@@ -197,25 +198,15 @@ function selection(
   return { missing, taken, only, after };
 }
 
-const counted = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
-
 function statLines(stats: readonly FileStat[], name: (path: string) => string): string[] {
   if (stats.length === 0) return [];
-  const sum = (key: 'added' | 'deleted'): number =>
-    stats.reduce((total, { lines }) => total + (lines?.[key] ?? 0), 0);
-  const [added, deleted] = [sum('added'), sum('deleted')];
-  const total = [
-    `${counted(stats.length, 'file')} changed`,
-    ...(added > 0 || deleted === 0 ? [`${counted(added, 'insertion')}(+)`] : []),
-    ...(deleted > 0 || added === 0 ? [`${counted(deleted, 'deletion')}(-)`] : []),
-  ];
   const modes = stats.flatMap(({ filepath, oldMode, newMode }) => {
     if (oldMode === newMode) return [];
     if (oldMode === undefined) return [`create mode ${newMode} ${name(filepath)}`];
     if (newMode === undefined) return [`delete mode ${oldMode} ${name(filepath)}`];
     return [`mode change ${oldMode} => ${newMode} ${name(filepath)}`];
   });
-  return [total.join(', '), ...modes].map((line) => ` ${line}\n`);
+  return [changedLine(stats), ...modes.map((line) => ` ${line}\n`)];
 }
 
 const who = ({ name, email }: GitIdentity): string => `${name} <${email}>`;
@@ -233,7 +224,7 @@ async function summary(g: Git, oid: string, amend: boolean, high: boolean): Prom
     ...(amend ? [` Date: ${formatDate(author)}\n`] : []),
     ...(parents.length > 1
       ? []
-      : statLines(await g.commitStat(oid), (path) => quotePath(path, high))),
+      : statLines(await g.changedFiles(parents[0], oid), (path) => quotePath(path, high))),
   ].join('');
 }
 

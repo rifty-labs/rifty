@@ -1,8 +1,12 @@
-/** Paths of `git log` that git may read as patterns. */
-import type { BracketPath } from '@riftydev/git';
+/** Paths of `git log` and `git diff` that git may read as patterns. */
+import type { BracketPath, makeGit } from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
 import type { PathspecMapper } from './_git-checkout.ts';
+import { storageFailureOr } from './_git-errors.ts';
 import { hasGlobMeta, patternSource } from './_glob.ts';
+import { escapeRegExp } from './_shared.ts';
+
+type Git = ReturnType<typeof makeGit>;
 
 const segmentsOf = (path: string): string[] =>
   path.split('/').filter((name) => name !== '' && name !== '.');
@@ -11,9 +15,55 @@ const segmentsOf = (path: string): string[] =>
 const onlyNames = (path: string): boolean =>
   !/[*?]|\[[!^]|\[:|[ -.]-/.test(path) && segmentsOf(path).some(hasGlobMeta);
 
-export function assertNoPattern(path: string): void {
-  if (path.startsWith(':') || path.includes('\\') || (hasGlobMeta(path) && !onlyNames(path)))
-    throw new NotImplementedError('git.log.glob-pathspec');
+/** What git reads otherwise than as the name of a file. */
+const isPattern = (path: string): boolean =>
+  path.startsWith(':') || path.includes('\\') || (hasGlobMeta(path) && !onlyNames(path));
+
+export function assertNoPattern(path: string, verb: string): void {
+  if (isPattern(path)) throw new NotImplementedError(`git.${verb}.glob-pathspec`);
+}
+
+/**
+ * `app/[slug]/page.tsx` is the file of that name. git takes `app/s/page.tsx` too: where the index
+ * or a tree of `revisions` has such a one, the command is refused.
+ */
+export async function assertOnlyNamed(
+  g: Git,
+  verb: string,
+  typed: readonly string[],
+  mapPathspec: PathspecMapper,
+  revisions: readonly string[],
+): Promise<void> {
+  const bracketed = typed.filter((path) => hasGlobMeta(path) && !path.endsWith('/'));
+  if (bracketed.length === 0) return;
+  const known = [await g.listNamed()];
+  for (const revision of revisions) {
+    // The command itself says what is wrong with a revision.
+    const oid = await g.resolveRevision(revision).catch(storageFailureOr(undefined));
+    if (oid === undefined) continue;
+    known.push((await g.changedFiles(undefined, oid, [], false)).map((f) => f.filepath));
+  }
+  for (const each of bracketed) {
+    const { path, level } = bracketsOf(each, mapPathspec, verb);
+    const names = segmentsOf(path);
+    const source = names.map((name, at) =>
+      at < level ? escapeRegExp(name) : patternSource(name, { path: true }),
+    );
+    const pattern = new RegExp(`^${source.join('/')}$`, 'u');
+    const other = known.flat().find((name) => name !== path && pattern.test(name));
+    if (other)
+      throw new NotImplementedError(`git.${verb}.glob-pathspec`, `${each} is also ${other}`);
+  }
+}
+
+/** The first of its names with brackets. The directory the command runs in may have some too, and is no pattern. */
+function bracketsOf(typed: string, mapPathspec: PathspecMapper, verb: string) {
+  const path = mapPathspec(typed);
+  const names = segmentsOf(typed);
+  const first = names.findIndex(hasGlobMeta);
+  if (names.includes('..', first)) throw new NotImplementedError(`git.${verb}.glob-pathspec`);
+  const level = segmentsOf(path).length - (names.length - first);
+  return { path, level, name: names[first] as string };
 }
 
 export function logPath(typed: string, mapPathspec: PathspecMapper): string | BracketPath {
@@ -21,11 +71,7 @@ export function logPath(typed: string, mapPathspec: PathspecMapper): string | Br
   // `a/` is a directory only, and no pattern: those match whole names of files.
   if (typed.endsWith('/')) return `${path.replace(/\/*$/, '')}/`;
   if (!hasGlobMeta(typed)) return path;
-  const names = segmentsOf(typed);
-  const first = names.findIndex(hasGlobMeta);
-  if (names.includes('..', first)) throw new NotImplementedError('git.log.glob-pathspec');
-  // The directory the command runs in may have brackets too, and is no pattern.
-  const level = segmentsOf(path).length - (names.length - first);
-  const source = patternSource(names[first] as string, { path: true });
+  const { level, name } = bracketsOf(typed, mapPathspec, 'log');
+  const source = patternSource(name, { path: true });
   return { path, level, pattern: new RegExp(`^${source}$`, 'u') };
 }

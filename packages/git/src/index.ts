@@ -36,12 +36,12 @@ export {
   UnmergedPathsError,
   withoutLogins,
 } from './errors.ts';
+export type { FileStat } from './changed-files.ts';
 export { FETCH_WRITES } from './fetch.ts';
 export { DateFormatError, type GitDate, parseDate } from './date.ts';
 export { IdentError, cleanIdent } from './ident.ts';
 export type {
   CommitWords,
-  FileStat,
   NextCommit,
   NextCommitInput,
   TakenFile,

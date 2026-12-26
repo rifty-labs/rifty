@@ -6,6 +6,7 @@
  * errors all surface as a loud exit-128, never a fake success.
  */
 import {
+  type DiffInput,
   EMPTY_TREE,
   FETCH_WRITES,
   RemoteError,
@@ -57,10 +58,20 @@ import {
   takeMergeFlag,
 } from './_git-merge.ts';
 import { doMv, movesOf, parseMv } from './_git-mv.ts';
+import { assertNoPattern, assertOnlyNamed } from './_git-pathspec.ts';
 import { splitMessage } from './_git-pretty.ts';
 import { doPush } from './_git-push.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
+import { rangeOf } from './_git-revision.ts';
 import { parseRm, rmRefusal, submoduleRefusal, unlinkAll } from './_git-rm.ts';
+import {
+  type ChangesPlan,
+  assertOneKind,
+  changesText,
+  listedFiles,
+  pageOf,
+  readChangesOption,
+} from './_git-stat.ts';
 import { doStatus } from './_git-status.ts';
 import { doSwitch } from './_git-switch.ts';
 import { doTag, tagMayWrite } from './_git-tag.ts';
@@ -369,8 +380,6 @@ async function doAdd(
   return 1;
 }
 
-type DiffOutputMode = 'patch' | 'name-only' | 'name-status' | 'stat';
-
 async function doDiff(
   g: Git,
   args: string[],
@@ -383,22 +392,30 @@ async function doDiff(
   const afterDash = dashDash === -1 ? [] : rest.slice(dashDash + 1);
   const positionals: string[] = [];
   let staged = false;
-  let outputMode: DiffOutputMode = 'patch';
-  for (const t of beforeDash) {
-    if (t === '--cached' || t === '--staged') staged = true;
-    else if (t === '--name-only') outputMode = 'name-only';
-    else if (t === '--name-status') outputMode = 'name-status';
-    else if (t === '--stat') outputMode = 'stat';
-    else if (t.startsWith('-')) {
-      return renderCheckoutError(new NotImplementedError(`git.diff.${t.replace(/^-+/, '')}`), ctx);
-    } else positionals.push(t);
+  const changes: ChangesPlan = {};
+  let listed = false;
+  try {
+    for (let t = beforeDash.shift(); t !== undefined; t = beforeDash.shift()) {
+      const [, name = '', value] = /^--([^=]*)(?:=(.*))?$/s.exec(t) ?? [];
+      if (t === '--cached' || t === '--staged') staged = true;
+      else if (readChangesOption(changes, name, value, () => beforeDash.shift())) listed = true;
+      else if (t.startsWith('-')) throw new NotImplementedError(`git.diff.${t.replace(/^-+/, '')}`);
+      else positionals.push(t);
+    }
+    assertOneKind(changes);
+  } catch (error) {
+    return renderCheckoutOrFatal(error, ctx);
   }
   let refs = positionals;
   let pathspecs = afterDash;
   let implicitPathspecs = false;
-  let entries: Awaited<ReturnType<Git['diff']>>;
   try {
-    if (dashDash === -1 && positionals.length > 0) {
+    const range = await rangeOf(g, positionals[0]);
+    if (range) {
+      refs = [...range, ...(dashDash === -1 ? [] : positionals.slice(1))];
+      if (dashDash === -1) pathspecs = positionals.slice(1);
+      implicitPathspecs = dashDash === -1 && pathspecs.length > 0;
+    } else if (dashDash === -1 && positionals.length > 0) {
       const first = positionals[0] as string;
       const firstIsRev = await revisionExists(g, first);
       if (!firstIsRev) {
@@ -424,6 +441,8 @@ async function doDiff(
       }
     }
     const rawPathspecs = pathspecs;
+    for (const path of rawPathspecs) assertNoPattern(path, 'diff');
+    await assertOnlyNamed(g, 'diff', rawPathspecs, mapPathspec, refs);
     if (implicitPathspecs) {
       for (const token of rawPathspecs) {
         const ambiguity = await renderIfRevisionAndPath(g, token, ctx, mapPathspec);
@@ -436,86 +455,29 @@ async function doDiff(
       const ambiguity = await validateImplicitPathspecs(g, rawPathspecs, pathspecs, ctx);
       if (ambiguity !== null) return ambiguity;
     }
-    if (staged) {
-      if (refs.length > 1)
-        return renderCheckoutError(new NotImplementedError('git.diff.cached-refs'), ctx);
-      entries = await g.diff({ kind: 'staged', ...(refs[0] ? { ref: refs[0] } : {}), pathspecs });
-    } else if (refs.length === 0) {
-      entries = await g.diff({ kind: 'unstaged', pathspecs });
-    } else if (refs.length === 1) {
-      const ref = refs[0] as string;
-      entries =
-        ref === 'HEAD'
-          ? await g.diff({ kind: 'head-workdir', pathspecs })
-          : await g.diff({ kind: 'ref-workdir', ref, pathspecs });
-    } else if (refs.length === 2) {
-      entries = await g.diff({
-        kind: 'refs',
-        oldRef: refs[0] as string,
-        newRef: refs[1] as string,
-        pathspecs,
-      });
-    } else {
-      return renderCheckoutError(new NotImplementedError('git.diff.args'), ctx);
-    }
+    if (refs.length > (staged ? 1 : 2))
+      throw new NotImplementedError(staged ? 'git.diff.cached-refs' : 'git.diff.args');
+    const [ref, newRef] = refs;
+    const input: DiffInput = staged
+      ? { kind: 'staged', ...(ref ? { ref } : {}), pathspecs }
+      : ref === undefined
+        ? { kind: 'unstaged', pathspecs }
+        : newRef !== undefined
+          ? { kind: 'refs', oldRef: ref, newRef, pathspecs }
+          : ref === 'HEAD'
+            ? { kind: 'head-workdir', pathspecs }
+            : { kind: 'ref-workdir', ref, pathspecs };
+    if (listed) {
+      const files = await listedFiles(g, input, changes);
+      ctx.stdout.write(changesText(files, changes, await pageOf(g, ctx)));
+    } else renderDiffEntries(await g.diff(input), ctx);
+    return 0;
   } catch (e) {
     return renderCheckoutOrFatal(e, ctx);
   }
-  renderDiffEntries(entries, ctx, outputMode);
-  return 0;
 }
 
-function diffStatus(change: Awaited<ReturnType<Git['diff']>>[number]['change']): string {
-  if (change === 'add') return 'A';
-  if (change === 'delete') return 'D';
-  return 'M';
-}
-
-function renderDiffEntries(
-  entries: Awaited<ReturnType<Git['diff']>>,
-  ctx: CommandContext,
-  mode: DiffOutputMode = 'patch',
-): void {
-  if (mode === 'name-only') {
-    for (const e of entries) ctx.stdout.write(`${e.filepath}\n`);
-    return;
-  }
-  if (mode === 'name-status') {
-    for (const e of entries) ctx.stdout.write(`${diffStatus(e.change)}\t${e.filepath}\n`);
-    return;
-  }
-  if (mode === 'stat') {
-    let files = 0;
-    let insertions = 0;
-    let deletions = 0;
-    for (const e of entries) {
-      files += 1;
-      let adds = 0;
-      let dels = 0;
-      for (const h of e.hunks) {
-        for (const line of h.lines) {
-          if (line.startsWith('+')) adds += 1;
-          if (line.startsWith('-')) dels += 1;
-        }
-      }
-      insertions += adds;
-      deletions += dels;
-      const total = e.binary ? 'Bin' : String(adds + dels);
-      const graph = e.binary
-        ? ''
-        : ` ${'+'.repeat(Math.min(adds, 20))}${'-'.repeat(Math.min(dels, 20))}`;
-      ctx.stdout.write(` ${e.filepath} | ${total}${graph}\n`);
-    }
-    if (files > 0) {
-      const parts = [`${files} ${files === 1 ? 'file' : 'files'} changed`];
-      if (insertions > 0)
-        parts.push(`${insertions} ${insertions === 1 ? 'insertion' : 'insertions'}(+)`);
-      if (deletions > 0)
-        parts.push(`${deletions} ${deletions === 1 ? 'deletion' : 'deletions'}(-)`);
-      ctx.stdout.write(` ${parts.join(', ')}\n`);
-    }
-    return;
-  }
+function renderDiffEntries(entries: Awaited<ReturnType<Git['diff']>>, ctx: CommandContext): void {
   for (const e of entries) {
     ctx.stdout.write(`diff --git a/${e.filepath} b/${e.filepath}\n`);
     if (e.binary) {
@@ -667,7 +629,7 @@ async function doShow(g: Git, args: string[], ctx: CommandContext): Promise<numb
     if (object.type === 'blob') {
       ctx.stdout.write(new TextDecoder().decode(object.content));
     } else if (object.type === 'commit') {
-      writeEntries([object.commit], await prettyFor(g, parseLog([], 'medium'), ctx), ctx);
+      await writeEntries([object.commit], await prettyFor(g, parseLog([], 'medium'), ctx), ctx);
       if (object.diff.length > 0 && object.commit.parents.length <= 1) ctx.stdout.write('\n');
       if (object.commit.parents.length <= 1) renderDiffEntries(object.diff, ctx);
     } else if (object.type === 'tree') {

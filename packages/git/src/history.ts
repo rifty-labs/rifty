@@ -75,6 +75,19 @@ export async function parseTips(
 /** Holds no file, so it counts as nothing at the path. */
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 
+export interface Path {
+  /** None: the root. */
+  readonly names: readonly string[];
+  readonly directory: boolean;
+  readonly level?: number;
+  readonly pattern?: RegExp;
+}
+export function pathOf(given: string | BracketPath): Path {
+  const { path, ...brackets } = typeof given === 'string' ? { path: given } : given;
+  const names = path.split('/').filter((name) => name !== '' && name !== '.');
+  return { names, directory: path.endsWith('/'), ...brackets };
+}
+
 export async function history(
   repo: { fs: GitFs; dir: string },
   input: HistoryInput,
@@ -105,12 +118,7 @@ export async function history(
   /** As far as known: none of a commit not read yet. */
   const parentsOf = (oid: string): readonly string[] => commits.get(oid)?.parent ?? [];
 
-  const paths = (input.paths ?? []).map((given) => {
-    const { path, ...brackets } = typeof given === 'string' ? { path: given } : given;
-    const names = path.split('/').filter((name) => name !== '' && name !== '.');
-    return { names, directory: path.endsWith('/'), ...brackets };
-  });
-  type Path = (typeof paths)[number];
+  const paths = (input.paths ?? []).map(pathOf);
   const found = new Map<string, string | undefined>();
   /** What a tree has at `names`, from the name at `level` on: its id, of a file also the mode. */
   const lookUp = async (tree: string, path: Path, level = 0): Promise<string | undefined> => {
