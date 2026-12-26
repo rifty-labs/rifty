@@ -570,7 +570,7 @@ async function bootToolchainSandbox(
     },
     async startBin(input) {
       assertOperable();
-      const refusal = previewRefusal(sw);
+      const refusal = previewRefusal(sw, childBridge?.routesPreview);
       if (refusal !== null) throw refusal;
       const resident = await current.toolchain.startBin(input);
       residentRequest = current.snapshotResidentRequest();
@@ -656,6 +656,9 @@ async function bootToolchainSandbox(
 
       let resident: SandboxResidentBin | null = null;
       if (relaunch !== null && residentRequest !== null) {
+        // The handshake above re-read the SW's parts: a relaunch refuses where startBin would.
+        const refusal = previewRefusal(sw, childBridge?.routesPreview);
+        if (refusal !== null) throw refusal;
         const started = await current.toolchain.startBin(residentRequest);
         residentRequest = current.snapshotResidentRequest();
         resident = mountResidentPreview(started.port);
@@ -723,7 +726,7 @@ async function bootToolchainSandbox(
                     feature: 'child_process.spawn.service-worker',
                   },
                 }
-              : previewCapability(sw, feature),
+              : previewCapability(sw, feature, childBridge?.routesPreview),
           ),
           options.vmEngine === 'quickjs'
             ? { feature: 'node:vm', status: 'working' as const }
