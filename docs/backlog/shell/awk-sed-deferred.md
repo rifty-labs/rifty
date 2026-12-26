@@ -1,18 +1,16 @@
 ---
 area: shell
 status: draft
-title: "`sed` past `s`: `\\1`, addresses, `p` and `d`; then awk"
+title: "Capture groups and in-place editing in sed, then awk"
 created: 2026-06-08
-why: project scripts read a version or a line with `sed -E 's/.*"(.*)".*/\1/'` and `sed -n 2p`; rifty has `s` alone and refuses the rest by name
-user_story: As a developer, I want my project's release and build scripts to run, but `sed -n '/^v/p'`, `sed 1d` and `\1` stop at `NotImplementedError`.
+why: release scripts extract a version with `sed -E 's/.*"(.*)".*/\1/'` or update a file with `sed -i`
+user_story: As a developer, I want my project's version and release scripts to run without manual edits.
 sources: [packages/shell/tests/sed-readlink-uname-live.test.ts, docs/public/compat/shell.md, adr/shell/0088-coreutils-pure-js-builtins-strategy.md]
-code: [packages/shell/src/commands/sed.ts, packages/shell/src/commands/_regex-match.ts, packages/shell/src/commands/_posix-regex.ts]
+code: [packages/shell/src/commands/_sed.ts, packages/shell/src/commands/_regex-match.ts, packages/shell/src/commands/_posix-regex.ts]
 ---
 
-## Next, one PR (about 300 lines with live GNU rows)
+## Capture groups
 
-- **Commands and addresses**: `N`, `$`, `/RE/`, `a,b`, `!` before `p`, `d`, `q`, `s`. `Script.read` parses them,
-  `edit` tracks open ranges and must know the last line over all files (`$`).
 - **`\1`…`\9` in the text**: `parsePattern` drops groups and the automaton has no positions, so
   `find` gives the whole match alone. The groups follow from the match: for each item of a `cat`, the
   mirrored automaton of the items after it, run back from the match's end, marks where they can
@@ -20,7 +18,11 @@ code: [packages/shell/src/commands/sed.ts, packages/shell/src/commands/_regex-ma
   repeat keeps its last turn. `grep` shares the engine: its own answers must not move.
 - `\1` inside the pattern stays refused (`grep` too).
 
-## Later
+## In-place editing
 
-`sed -i`, `y`, `a`/`i`/`c`, labels. awk: an interpreter; the ready ports are emscripten WASM (a vendored
-binary, ADR-0088 option B).
+`sed -i[SUFFIX]` needs live GNU rows for contents, mode, symlinks, backups and failed edits.
+
+## Other gaps
+
+`first~step`, `,+N`, `,~N`, multiline mode, `y`, `a`/`i`/`c`, blocks, labels, hold space, script files.
+awk needs an interpreter. Ready ports use emscripten WASM (vendored binary, ADR-0088 option B).

@@ -66,6 +66,40 @@ const LINES = [
 afterEach(() => vi.restoreAllMocks());
 
 describe('a command waiting for input', () => {
+  it('sed 1q returns with the terminal still open and skips the next file', async () => {
+    const { run, keys, stop } = typed("sed '1q' - missing");
+    try {
+      keys('first\n');
+      await expect(run).resolves.toMatchObject({ exitCode: 0, stdout: 'first\n', stderr: '' });
+    } finally {
+      stop();
+    }
+  });
+
+  it('sed 1q takes a line typed before it started', async () => {
+    const { run, keys, stop } = typed('sleep 0.05; sed 1q');
+    try {
+      keys('first\n');
+      await expect(run).resolves.toMatchObject({ exitCode: 0, stdout: 'first\n', stderr: '' });
+    } finally {
+      stop();
+    }
+  });
+
+  it('sed joins a split UTF-8 character before matching and quits before a later $ address', async () => {
+    const { run, terminal, stop } = typed("sed -n '/π/p;1q;$p'");
+    try {
+      terminal.setRaw(true);
+      const bytes = encoder.encode('π\n');
+      terminal.write(bytes.subarray(0, 1), () => {});
+      await vi.waitFor(() => expect(terminal.unread).toBe(0));
+      terminal.write(bytes.subarray(1), () => {});
+      await expect(run).resolves.toMatchObject({ exitCode: 0, stdout: 'π\n', stderr: '' });
+    } finally {
+      stop();
+    }
+  });
+
   it.each(LINES.flatMap((line) => ['Ctrl-C', 'Stop'].map((how) => [how, line] as const)))(
     '%s ends the line: %s',
     async (how, line) => {

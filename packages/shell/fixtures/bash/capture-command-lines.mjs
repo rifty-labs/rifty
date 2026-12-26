@@ -474,6 +474,11 @@ const CASES = [
     'command echo a; command -v nosuch; echo $?; command -v cd >/dev/null && echo yes; command nosuch 2>/dev/null; echo $?',
   ],
   [
+    'program-sed',
+    "sed -n '1,3p' notes.txt; cat notes.txt | sed -e '/^foo/!d' -e 's/foo/item/' -e '4q'",
+    { 'notes.txt': 'one\nfoo two\nthree\nfoobar\na.b(c)\nfoo two\nlast\n' },
+  ],
+  [
     'program-heredoc',
     "cat > build.js <<'EOF' && node build.js\nconsole.log(`built ${1 + 1}`);\nEOF",
   ],

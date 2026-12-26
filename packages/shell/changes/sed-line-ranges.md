@@ -1,0 +1,1 @@
+- Read a file excerpt with `sed -n '1,3p' notes.txt`, filter a stream with `sed '/^#/d'` and stop on a line with `sed '1q'`. Addresses, ranges and `!` also select substitutions. With `-s` each file starts at line one.
