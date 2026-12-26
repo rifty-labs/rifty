@@ -1,0 +1,1 @@
+- WebSocket upgrade sockets now buffer split frames and drain batches in linear time. Close and protocol errors stop delivery of trailing frames.
