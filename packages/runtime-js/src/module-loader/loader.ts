@@ -651,13 +651,15 @@ function createModuleLoaderCore(
   ): Promise<NamespaceBox> {
     importStarted();
     try {
-      const resolved = readMain(resolve(), typeScript, deps);
+      const found = resolve();
+      // Told before the text is stripped or refused, as Node asks its name first.
+      const named = isEsmMain(found);
+      if (named) onEsm?.();
+      const resolved = readMain(found, typeScript, deps);
       // Claimed synchronously by the CJS execution; an ES module entry never is.
       pendingMain = { id: resolved.id, onMain, imported: importsEveryMain() };
-      if (resolved.kind === 'esm') {
-        mainEsm = moduleKey(resolved);
-        onEsm?.();
-      }
+      if (resolved.kind === 'esm') mainEsm = moduleKey(resolved);
+      if (!named && (resolved.kind === 'esm' || resolved.kind === 'unknown')) onEsm?.();
       const loaded = deps.loadAsyncResolved(resolved);
       pendingMain = undefined;
       if (resolved.kind === 'esm') {

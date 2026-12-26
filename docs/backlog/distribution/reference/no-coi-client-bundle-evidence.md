@@ -59,7 +59,8 @@ esbuild rt:  no-coi-toolchain-worker.ts → workbench/workers/workbench-runtime-
 uses: `requiresTypeScriptEvalContext` (loader.ts:462, called from
 `runNodeEvalScript` :754), `nodeEvalConstBindingMarker` (:311, error path),
 `tsconfig-paths.ts` (opt-in `autoDiscoverTsconfigPaths`, default off).
-`.ts` execution never uses it: amaro strips the types (ADR-0680).
+`.ts` execution never uses it: amaro strips the types (ADR-0680). Since 2026-12-26 eval does not either:
+`tsconfig-paths.ts` alone is left.
 
 ## io dist retention
 

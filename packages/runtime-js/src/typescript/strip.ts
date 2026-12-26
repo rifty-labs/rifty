@@ -64,11 +64,13 @@ function parsingMode(): AmaroOptions['mode'] {
   if (warned !== options) {
     warned = options;
     const process = (readActiveNodeProcess() ?? globalThis.process) as {
-      emitWarning?(text: string, type: string): void;
+      emitWarning(text: string, type: string, code?: string, ctor?: unknown): void;
     };
-    process?.emitWarning?.(
+    process.emitWarning(
       'Transform Types is an experimental feature and might change at any time',
       'ExperimentalWarning',
+      undefined,
+      undefined,
     );
   }
   return 'transform';

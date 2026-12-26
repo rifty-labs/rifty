@@ -71,7 +71,9 @@ export { api, runNodeEntry, MemoryFsSync };
 import {api,runNodeEntry,MemoryFsSync} from ${JSON.stringify(pathToFileURL(resolve(entry)).href)};
 const vfs = new MemoryFsSync();
 vfs.loadFixture({'/work/value.js':'module.exports=42;'});
-await runNodeEntry({kind:'eval',vfs,cwd:'/work',source:'globalThis.__preloadJs=42',print:false,explicitCommonJs:false});
+const ran=runNodeEntry({kind:'eval',vfs,cwd:'/work',source:'globalThis.__preloadJs=42',print:false,explicitCommonJs:false});
+if (globalThis.__preloadJs !== 42) throw new Error('JS execution was delayed');
+await ran;
 let error;
 if (typeof api.preloadTsconfigPaths !== 'function') error={message:'preloadTsconfigPaths export missing',cause:''};
 else try { await api.preloadTsconfigPaths(); } catch (failure) { error={message:failure.message,cause:String(failure.cause)}; }

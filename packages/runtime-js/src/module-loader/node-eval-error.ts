@@ -138,8 +138,11 @@ export function projectNodeEvalError(
     if (nodeFatalReportInstalled()) return error;
     throw thrown;
   }
-  // A program's own `prepareStackTrace` answered.
-  if (ownStack !== undefined && typeof ownStack !== 'string') return error;
+  // A program's own `prepareStackTrace` answered: Node adds the refusal to its text.
+  if (ownStack !== undefined && typeof ownStack !== 'string') {
+    if (refusal !== undefined) error.stack = `${ownStack}\n${refusal}`;
+    return error;
+  }
   const firstLine = (ownStack ?? `${error.name}: ${error.message}`).split('\n')[0] ?? error.message;
   if (error instanceof SyntaxError) {
     const place = placeOf(name, source, 'script', error.message);
