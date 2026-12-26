@@ -264,6 +264,46 @@ async function main() {
   }
 
   // --- the store owns its parts, and holds many ---
+  await pinAsync('multipart slice across equal part ends', async () => {
+    const prefix = Array(127).fill('ab');
+    const b = new Blob([
+      ...prefix,
+      'cd',
+      '',
+      new Blob(),
+      ...Array(16).fill(''),
+      new Blob(['ef', 'gh']),
+      'ij',
+    ]);
+    const nested = new Blob([...prefix, 'k', b, 'l']);
+    const results = [];
+    for (const s of [
+      b.slice(256, 259),
+      b.slice(257, 262),
+      nested.slice(511, 514),
+      nested.slice(254).slice(257, 260),
+      structuredClone(b).slice(256, 259),
+    ])
+      results.push([await s.text(), await turns(s)]);
+    return results;
+  });
+  await pinAsync('multipart slice below 4 GiB in an 8 GiB blob', () => {
+    let part = new Blob(['x']);
+    for (let i = 0; i < 26; i++) part = new Blob([part, part]);
+    const b = new Blob(Array(128).fill(part));
+    // Node v24.16.0 aborts on slice arguments outside uint32.
+    const start = 3 * 2 ** 30 + 1;
+    return b.slice(start, start + 1).text();
+  });
+  await pinAsync('multipart slice under a replaced Float64Array', () => {
+    const original = globalThis.Float64Array;
+    try {
+      globalThis.Float64Array = undefined;
+      return new Blob([...Array(127).fill('ab'), 'cd']).slice(-3).text();
+    } finally {
+      globalThis.Float64Array = original;
+    }
+  });
   await pinAsync('150 000 parts, then nested', () => {
     const parts = [];
     for (let i = 0; i < 150000; i++) parts.push(`${i},`);
@@ -394,6 +434,16 @@ async function main() {
   await pinAsync('fs.openAsBlob', async () => {
     const b = await fs.openAsBlob('blob-cases.txt', { type: 'Text/X' });
     return `${b instanceof Blob} ${b.size} ${b.type} ${await b.text()}`;
+  });
+  await pinAsync('fs.openAsBlob multipart slice settle order', async () => {
+    const file = await fs.openAsBlob('blob-cases.txt');
+    const tail = new Blob([...Array(127).fill('ab'), file]).slice(-2);
+    const order = [];
+    await Promise.all([
+      tail.text().then((s) => order.push(s)),
+      new Blob(['a', 'b', 'c', 'd']).text().then((s) => order.push(s)),
+    ]);
+    return order.join(',');
   });
   await pinAsync('fs.openAsBlob after an overwrite', async () => {
     const b = await fs.openAsBlob('blob-cases.txt');

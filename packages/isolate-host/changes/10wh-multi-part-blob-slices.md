@@ -1,0 +1,1 @@
+- Guest `Blob.slice()` skips blocks of preceding parts when slicing a large multipart Blob.
