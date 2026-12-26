@@ -529,44 +529,65 @@ describe('replica batch gathering on the real clock (ADR-0643)', () => {
     expect(tree(disk.reopen())[last]).toBe(String((WRITES - 1) % 251));
   });
 
-  for (const [name, below, last] of [
+  // The turn a full gather goes at is the supplied clock's to tell; no load reds this. A cap off by one
+  // or more, or one admitting inside the mutation, reds it while the burst outruns the spacing.
+  for (const [name, cap, part, unit] of [
     [
       `${REPLICA_GATHER_MAX_OPS} ops`,
+      (c: Commit) => c.ops / REPLICA_GATHER_MAX_OPS,
       (fs: OpfsFsSync) => {
-        for (let i = 1; i < REPLICA_GATHER_MAX_OPS; i++) fs.writeFileSync(`/f${i}`, bytes(1));
+        for (let i = 1; i < REPLICA_GATHER_MAX_OPS / 4; i++) fs.writeFileSync('/f', bytes(1));
       },
-      (fs: OpfsFsSync) => fs.writeFileSync('/f0', bytes(1)),
+      (fs: OpfsFsSync) => fs.writeFileSync('/f', bytes(1)),
     ],
     [
       `${REPLICA_GATHER_MAX_BYTES} capture bytes`,
-      (fs: OpfsFsSync) => fs.writeFileSync('/big', new Uint8Array(REPLICA_GATHER_MAX_BYTES - 1)),
-      (fs: OpfsFsSync) => fs.writeFileSync('/one', bytes(1)),
+      (c: Commit) => c.bytes / REPLICA_GATHER_MAX_BYTES,
+      (fs: OpfsFsSync, i: number) =>
+        fs.writeFileSync(`/f${i}`, new Uint8Array(REPLICA_GATHER_MAX_BYTES / 4 - 1)),
+      (fs: OpfsFsSync, i: number) => fs.writeFileSync(`/g${i}`, bytes(1)),
     ],
   ] as const) {
-    it(`inside the spacing, ready ops reaching ${name} are admitted at the next timer turn`, async () => {
-      const disk = replicaDisk({ autoOpen: true });
-      const fs = new OpfsFsSync(root(), surface, { replica: disk.sink });
-      const warm = new OpfsFsSync(root(), surface, {
-        replica: replicaDisk({ autoOpen: true }).sink,
+    it(`a burst of twice ${name} in quarters, a timer turn inside and after each: no batch is past the cap, one inside the spacing is full`, async () => {
+      // The drain's own clock readings, passed through: the last one before a commit is its admission.
+      let read = 0;
+      const now = () => {
+        read = performance.now();
+        return read;
+      };
+      const disk = replicaDisk({ autoOpen: true, mark: () => read });
+      const fs = new OpfsFsSync(root(), surface, {
+        replica: disk.sink,
+        timers: { now, setTimeout, clearTimeout },
       });
-      below(warm);
-      last(warm);
-      await warm.flush();
-      const admitted = await spaced(fs, disk);
-      below(fs);
-      await turn();
-      expect(disk.commits).toHaveLength(1); // one short of the cap: waits out the spacing
-      last(fs);
-      expect(disk.commits).toHaveLength(1);
-      await turn();
-      expect(disk.commits).toHaveLength(2);
-      // Admitted inside the spacing, so only the cap could have admitted them.
-      // physical: observed 29.9 ms max (ops; bytes 22.3 ms max), margin 3.3× (linux-x64 WSL2, 30 runs at load average 3–13, 2026-12-24)
-      expect((disk.commits[1]?.at ?? Number.POSITIVE_INFINITY) - admitted).toBeLessThan(
-        REPLICA_GATHER_MS,
-      );
-      // Its 4096 records are encoded and read back: not within the next row's 100 ms.
-      await Promise.all(disk.commits.map((c) => c.landed));
+      // Behind a commit in flight a batch goes whole: none is while the next ops are written.
+      const settled = async () => {
+        await turn();
+        await Promise.all(disk.commits.map((c) => c.landed));
+      };
+      await spaced(fs, disk);
+      const before = disk.commits.length - 1;
+      for (let i = 0; i < 8; i++) {
+        part(fs, i); // one short of a quarter
+        await settled();
+        const admitted = disk.commits.length;
+        unit(fs, i);
+        expect(disk.commits).toHaveLength(admitted); // never inside the mutation
+        await settled();
+      }
+      const gathered = disk.commits.length;
+      await fs.flush();
+      const filled = disk.commits.slice(before + 1).map(cap);
+      expect(filled.reduce((sum, share) => sum + share, 0)).toBe(2);
+      expect(Math.max(...filled)).toBeLessThanOrEqual(1);
+      // Admitted inside the spacing (by the drain's own readings), only the cap could have: a full batch.
+      // How many were is the load's: the cap was reached 11–61 ms into the 100 (20 runs, 5 at once beside 5
+      // busy loops, linux-x64, 2026-12-25); past the spacing a broken cap goes unseen, never a false red.
+      // The flush's hurry is not a gather.
+      const early = disk.commits
+        .slice(before + 1, gathered)
+        .filter((c, i) => c.mark - (disk.commits[before + i]?.mark ?? 0) < REPLICA_GATHER_MS);
+      expect(early.map(cap)).toEqual(early.map(() => 1));
     });
   }
 

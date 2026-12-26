@@ -29,6 +29,8 @@ EOF (`#ended`/`'end'`, `stdin:eof`) is never sent.
 
 Dedup: no item names stdin destroy/EOF (`child-*`, `same-realm-*`, kernel items).
 
+A command's child (`sh`, `ls`: `StdinQueue`) has it since PR #1492 (parity `child_process/sh-exec-signal`).
+
 ## Next
 
 Owner runtime-js (child stdio). RED first: the 8b row.

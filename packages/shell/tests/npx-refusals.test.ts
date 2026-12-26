@@ -6,7 +6,10 @@ for (const [command, feature] of [
   ['npx missing', 'shell.npx.acquire'],
   ['npx echo hello', 'shell.npx.acquire'],
   ['npx name@1.0.0', 'shell.npx.package-spec'],
-  ['npx @scope/name', 'shell.npx.package-spec'],
+  ['npx @scope/name@1.0.0', 'shell.npx.package-spec'],
+  ['npx owner/repository', 'shell.npx.package-spec'],
+  ['npx ..', 'shell.npx.acquire'],
+  ['npx @scope/name', 'shell.npx.acquire'],
   ['npx --package name command', 'shell.npx.options'],
   ['npx', 'shell.npx.interactive'],
 ] as const) {

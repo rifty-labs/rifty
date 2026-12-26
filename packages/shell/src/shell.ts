@@ -128,7 +128,7 @@ export interface ShellOptions {
   uid?: number;
   /** The host provides npx as a file on PATH. */
   externalNpx?: boolean;
-  /** npm's own npx, for what is not a bin of the project; without it those forms are refused. */
+  /** npm's own npx, for what the project has no program for; without it those forms are refused. */
   npxPackages?: ShellCommand;
 }
 
@@ -285,6 +285,7 @@ export class Shell {
         'npx',
         npx(
           (name, cwd) => this.commandResolver.resolveBin(name, cwd),
+          () => this.activeFileSystem(),
           this.execBin,
           this.assertCommand,
           this.npxPackages,
@@ -644,7 +645,7 @@ export class Shell {
       stderr,
       isTTY,
       stderrIsTTY: fds.get(2)?.tty === true,
-      ...(becomes && this.process && untouched(fds) ? { replaces: true } : {}),
+      ...(becomes ? { replaces: this.process && untouched(fds) ? 'process' : 'place' } : {}),
       ...(stdout?.sink ? { stdoutIsFile: true } : {}),
       get cols() {
         return terminal?.current().cols ?? options.cols;

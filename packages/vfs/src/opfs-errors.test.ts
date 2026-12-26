@@ -263,23 +263,6 @@ describe('OpfsVfs error mapping', () => {
 
 // --- Item #4: readFile honours encoding -----------------------------------
 
-interface FakeFileOpts {
-  bytes: Uint8Array;
-  size?: number;
-  mtime?: number;
-}
-
-function fakeFile({ bytes, size, mtime }: FakeFileOpts): File {
-  // Minimal `File` shape used by `OpfsVfs.readFile`: `arrayBuffer()` plus
-  // `size` / `lastModified` (the latter two only matter for `stat`).
-  return {
-    arrayBuffer: () =>
-      Promise.resolve(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)),
-    size: size ?? bytes.byteLength,
-    lastModified: mtime ?? 0,
-  } as unknown as File;
-}
-
 function fakeFileVfs(file: File): OpfsVfs {
   const handle = {
     kind: 'file' as const,
@@ -299,7 +282,7 @@ function fakeFileVfs(file: File): OpfsVfs {
 
 describe('OpfsVfs.readFile encoding', () => {
   it('returns Uint8Array when no encoding given', async () => {
-    const vfs = fakeFileVfs(fakeFile({ bytes: new Uint8Array([1, 2, 3]) }));
+    const vfs = fakeFileVfs(new File([new Uint8Array([1, 2, 3])], 'x'));
     const data = await vfs.readFile('/x');
     expect(data).toBeInstanceOf(Uint8Array);
     expect(Array.from(data)).toEqual([1, 2, 3]);
@@ -307,7 +290,7 @@ describe('OpfsVfs.readFile encoding', () => {
 
   it('decodes utf8 string when encoding="utf8"', async () => {
     const enc = new TextEncoder().encode('héllo');
-    const vfs = fakeFileVfs(fakeFile({ bytes: enc }));
+    const vfs = fakeFileVfs(new File([enc], 'x'));
     const text = await vfs.readFile('/x', 'utf8');
     expect(text).toBe('héllo');
   });
@@ -315,7 +298,7 @@ describe('OpfsVfs.readFile encoding', () => {
   it('decodes latin1 string when encoding="latin1"', async () => {
     // Latin-1: each byte maps directly to a code point.
     const bytes = new Uint8Array([0x68, 0xe9, 0x6c, 0x6c, 0x6f]); // h é l l o
-    const vfs = fakeFileVfs(fakeFile({ bytes }));
+    const vfs = fakeFileVfs(new File([bytes], 'x'));
     const text = await vfs.readFile('/x', 'latin1');
     expect(text).toBe('héllo');
   });

@@ -1,4 +1,7 @@
 /// <reference lib="webworker" />
+// First: before the vfs loads.
+import { blobRead } from './blob-read-seam.ts';
+
 import { NotImplementedError } from '@riftydev/vfs';
 import { installOpfsFs } from '@riftydev/vfs/internal/opfs';
 import { openPastDeadline, settleOpfsSetup } from './opfs-setup.ts';
@@ -98,7 +101,7 @@ async function run(input: Input) {
     const getHandle = FileSystemDirectoryHandle.prototype.getFileHandle;
     const remove = FileSystemDirectoryHandle.prototype.removeEntry;
     const slice = Blob.prototype.slice;
-    const arrayBuffer = Blob.prototype.arrayBuffer;
+    const arrayBuffer = blobRead.arrayBuffer;
     const createWritable = FileSystemFileHandle.prototype.createWritable;
     const contentSlices = new WeakSet<Blob>();
     let release!: () => void;
@@ -128,7 +131,7 @@ async function run(input: Input) {
         contentSlices.add(result);
       return result;
     };
-    Blob.prototype.arrayBuffer = async function () {
+    blobRead.arrayBuffer = async function () {
       if (armed && input.kind === 'content' && contentSlices.has(this)) await pause();
       return arrayBuffer.call(this);
     };
@@ -200,7 +203,7 @@ async function run(input: Input) {
       FileSystemDirectoryHandle.prototype.getFileHandle = getHandle;
       FileSystemDirectoryHandle.prototype.removeEntry = remove;
       Blob.prototype.slice = slice;
-      Blob.prototype.arrayBuffer = arrayBuffer;
+      blobRead.arrayBuffer = arrayBuffer;
     }
   } finally {
     fs.closeAll();

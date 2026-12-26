@@ -71,6 +71,7 @@ function stdioOf(ctx: CommandContext): ChildCommandStdio {
     stderr: ctx.stderr,
     ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
     ...(ctx.foreground === undefined ? {} : { foreground: ctx.foreground }),
+    ...(ctx.replaces ? { replaces: true } : {}),
     ...(ctx.isTTY && ctx.terminal ? { terminal: ctx.terminal } : {}),
     stderrIsTTY: ctx.stderrIsTTY === true,
     ...(ctx.terminalInput ? { terminalInput: ctx.terminalInput } : {}),
@@ -90,7 +91,7 @@ async function start(
   becomes?: (argv: readonly string[]) => boolean,
 ): Promise<ProcessExit> {
   const node = found.kind === 'node' ? found.argv : /(?:^|\/)node$/u.test(name) ? argv : undefined;
-  if (ctx.replaces && (found.kind === 'sh' || (node && becomes?.(node))))
+  if (ctx.replaces === 'process' && (found.kind === 'sh' || (node && becomes?.(node))))
     throw new Replaced(found, node ?? argv, { cwd: ctx.cwd, env: ctx.env });
   return shellExit(await io.spawn(name, argv, found, stdioOf(ctx)));
 }
@@ -246,7 +247,9 @@ function commandProgram(
   args: readonly string[],
   options: ShellChildCommandOptions,
 ): ChildCommandLookup {
-  const line = [name, ...args.map(literal)].join(' ');
+  // `env` becomes its program, `timeout` passes signals to it.
+  const exec = name === 'env' || name === 'timeout' ? ['exec'] : [];
+  const line = [...exec, name, ...args.map(literal)].join(' ');
   return { kind: 'program', run: (io) => runSh({ text: line, command: true }, options, io) };
 }
 
@@ -272,8 +275,9 @@ export async function runShFile(
   const program = { text, zero: file, params: args, options: flags, ...(becomes && { becomes }) };
   try {
     const end = await runSh(program, options, io);
-    // How its last program died is a status to sh; an interrupted sh died of it itself.
-    if (end.signal === null || io.signal?.aborted) return end;
+    // How its last program died is a status to sh; an interrupted sh died of it itself. Without
+    // `becomes` its starter tells that death from the program's that `exec` put in its place.
+    if (end.signal === null || io.signal?.aborted || !becomes) return end;
     return { code: 128 + SIGNALS[end.signal], signal: null };
   } catch (error) {
     if (error instanceof Replaced) return error;
