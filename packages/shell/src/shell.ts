@@ -58,7 +58,7 @@ import {
   parsePrompt,
 } from './script-syntax.ts';
 import type { Command, Source } from './script-tree.ts';
-import { runFile } from './sh-file.ts';
+import { type FileExecutor, runFile } from './sh-file.ts';
 import type { ShLine } from './sh-invocation.ts';
 import { Exit, Interrupted, Jump, Replaced, Return, State } from './shell-state.ts';
 import type {
@@ -77,11 +77,7 @@ import { refusedPrompts } from './xtrace.ts';
  * context (stdout/stderr/cwd/env/signal). The public name is retained for
  * compatibility with existing hosts.
  */
-export type BinExecutor = (
-  entryPath: string,
-  args: string[],
-  ctx: CommandContext,
-) => Promise<ShellCommandResult>;
+export type BinExecutor = FileExecutor;
 
 export interface ShellOptions {
   cwd?: string;

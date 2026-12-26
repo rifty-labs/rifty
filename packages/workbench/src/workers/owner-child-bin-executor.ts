@@ -81,6 +81,7 @@ export function createOwnerChildBinExecutor(
     binPath: string,
     args: string[],
     ctx: Parameters<BinExecutor>[2],
+    spelled = binPath,
     sh?: string,
   ): ReturnType<BinExecutor> => {
     const req = prepareOwnerChildBinSpawnRequest(
@@ -105,7 +106,7 @@ export function createOwnerChildBinExecutor(
       admitOwnerChild(reservation, ctx.signal);
       hooks.onStart?.(req, ctx);
       const spawned = globalProcessManager.spawnWorker(
-        [sh === undefined ? 'node' : 'sh', req.shimPath, ...req.args].join(' '),
+        [sh === undefined ? 'node' : 'sh', spelled, ...req.args].join(' '),
         buildChildSpawnSpec(
           req,
           nodeEntryUrl,
@@ -148,10 +149,16 @@ export function createOwnerChildBinExecutor(
     return running;
   };
   return Object.assign(
-    (path: string, args: string[], ctx: Parameters<BinExecutor>[2]) => start(path, args, ctx),
+    ((path, args, ctx, spelled) => start(path, args, ctx, spelled)) satisfies BinExecutor,
     {
       sh: (zero: string, args: string[], ctx: Parameters<BinExecutor>[2]) =>
-        start(isAbsolute(zero) ? zero : normalizePath(joinPath(ctx.cwd, zero)), args, ctx, zero),
+        start(
+          isAbsolute(zero) ? zero : normalizePath(joinPath(ctx.cwd, zero)),
+          args,
+          ctx,
+          zero,
+          zero,
+        ),
     },
   );
 }

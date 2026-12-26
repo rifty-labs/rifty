@@ -117,11 +117,10 @@ export function createWasiProcess(opts: WasiProcessOpts): ProcessHandle {
     cwd: opts.cwd ?? '/workspace',
   };
 
-  const command = userArgs[0] ?? 'wasi-guest';
   const ppid = opts.ppid ?? 1;
   const spawn: Spawner =
     spawnerForTests ?? ((cmd, s, p) => globalProcessManager.spawnWorker(cmd, s, p, { cwd: s.cwd }));
-  return spawn(command, spec, ppid);
+  return spawn(argv.join(' '), spec, ppid);
 }
 
 /**

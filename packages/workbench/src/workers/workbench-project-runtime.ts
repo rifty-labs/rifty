@@ -331,9 +331,9 @@ export function createWorkbenchProjectRuntime(
           : {}),
       }),
     );
-    const executeInstalledBin: BinExecutor = async (binPath, args, ctx) => {
+    const executeInstalledBin: BinExecutor = async (binPath, args, ctx, spelled) => {
       await options.packageState.reassertTemplateNodeModules(options.packageConfig);
-      return childBinExecutor(binPath, args, ctx);
+      return childBinExecutor(binPath, args, ctx, spelled);
     };
     /** `line`: the title npm gives its process. */
     const spawnNpm = (

@@ -3031,7 +3031,7 @@ describe('typed node file named -v', () => {
       }),
     );
     await vi.waitFor(() => expect(worker.spec()).not.toBeNull());
-    expect([worker.command(), worker.spec()?.argv]).toEqual(['node /-v', ['rifty', '/-v']]);
+    expect([worker.command(), worker.spec()?.argv]).toEqual(['node -v', ['rifty', '/-v']]);
     worker.emitExit(0);
     await running;
     await h.runtime.close();

@@ -1,1 +1,1 @@
-- **Behaviour change:** a process's `command` in the table is its whole command line (`node server.js --port 3000`), and `ps` prints Linux's name of it: `MainThread` for Node 24, npm's title, 15 characters at most.
+- **Behaviour change:** a process's `command` in the table is its whole command line (`node server.js --port 3000`), 128 KiB of it at most, as procps reads it, and `ps` prints Linux's name of it: `MainThread` for Node 24, npm's title, 15 characters at most.

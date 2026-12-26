@@ -560,6 +560,27 @@ describe('ProcessManager owner-root process tree (ADR-0326)', () => {
     ]);
   });
 
+  // Both travel by the 1 MiB ring: a longer line failed the start, two such rows every `ps`.
+  it('keeps of a command line what pgrep -f reads of it, 128 KiB', () => {
+    const line = `node ${'x'.repeat(1_400_000)}`;
+    const reserved: unknown[] = [];
+    publishJsonKernelSyncApi({
+      call(method, payload) {
+        reserved.push({ method, payload });
+        return 8;
+      },
+    });
+    const manager = new ProcessManager();
+    manager.spawn(line, liveUntilKilled, 1, { cwd: '/workspace', federated: true });
+    const command = line.slice(0, 131_072);
+    expect(reserved[0]).toEqual({
+      method: 'process.reserve',
+      payload: { command, ppid: 1, cwd: '/workspace' },
+    });
+    expect(manager.snapshot()[1]).toEqual({ pid: 8, ppid: 1, command });
+    manager.kill(8);
+  });
+
   it('rejects requested federation before allocating without an upstream authority', () => {
     const manager = new ProcessManager();
 

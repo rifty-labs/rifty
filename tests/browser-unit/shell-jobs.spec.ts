@@ -316,6 +316,21 @@ for (const [line, answer] of [
       );
   });
 
+test('a file is in the table by the path it was typed as', async ({ page }) => {
+  await boot(page, 'hidden-empty');
+  await writeOwnerFile(page, '/scratch/dev.sh', 'node server.js\n');
+  await writeOwnerFile(page, '/scratch/bin/tool', "#!/usr/bin/env node\nrequire('../server.js');");
+  for (const [start, line] of [
+    ['sh dev.sh', 'sh dev.sh'],
+    ['bin/tool --port 1', 'node bin/tool --port 1'],
+    ['env bin/tool --port 2', 'node bin/tool --port 2'],
+  ])
+    expect(
+      await run(page, `${start} & ${FREED}pkill -f "^${line}$"; echo "k=$?"; kill -9 $!; wait`),
+      start,
+    ).toContain('OPEN\nk=0\n');
+});
+
 test("a program's children by name: pgrep and pkill see across processes", async ({ page }) => {
   await boot(page, 'hidden-empty');
   await writeOwnerFile(
