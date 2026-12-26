@@ -45,6 +45,8 @@ export interface ChildCommandStdio extends HostTerminalStdio {
   readonly stdout: ChildCommandOutput;
   readonly stderr: ChildCommandOutput;
   readonly signal?: AbortSignal;
+  /** `exec`: the program stands for this process from its start on, signals and status. */
+  readonly replaces?: boolean;
   /** Where a child takes signals sent to its whole tree (the shell's `timeout`). */
   readonly foreground?: {
     join(deliver: (signal: SignalName) => void): (diedOf: string | null) => void;
@@ -201,7 +203,7 @@ class StdinQueue implements ChildCommandStdinReader {
 
   constructor(Writable: typeof import('@riftydev/io').Writable) {
     this.writable = new Writable({
-      write: (chunk, _encoding, callback) => {
+      write: (chunk: unknown, _encoding: string, callback: () => void) => {
         this.#chunks.push(
           typeof chunk === 'string'
             ? new TextEncoder().encode(chunk)
@@ -210,11 +212,16 @@ class StdinQueue implements ChildCommandStdinReader {
         this.#notify();
         callback();
       },
-      final: (callback) => {
+      final: (callback: () => void) => {
         this.end();
         callback();
       },
-    });
+      // Its last writer has let go: what it wrote is read first, as from a pipe.
+      destroy: (error: Error | null, callback: (error: Error | null) => void) => {
+        this.end();
+        callback(error);
+      },
+    } as unknown as ConstructorParameters<typeof Writable>[0]);
   }
 
   end(): void {
@@ -304,6 +311,7 @@ export function startHostProcess(
     async (io) => {
       const own = wiring.handle;
       if (own === undefined) throw new Error('child_process: command started before wiring');
+      let replaced = false;
       const host = terminal ? hostTerminalStdio(terminal, () => own.pid) : undefined;
       const exit = await run({
         cwd: at.cwd,
@@ -317,16 +325,22 @@ export function startHostProcess(
         stdout: { write: (chunk) => io.write('stdout', chunk) },
         stderr: { write: (chunk) => io.write('stderr', chunk) },
         signal: io.signal,
-        spawn: (child, argv, found, stdio) =>
-          spawnChild(own.pid, child, argv, found, stdio, host?.childTerminal(stdio)),
+        spawn: (child, argv, found, stdio) => {
+          replaced ||= stdio.replaces === true;
+          return spawnChild(own.pid, child, argv, found, stdio, host?.childTerminal(stdio));
+        },
         programs: [...MACHINE_PROGRAMS, NODE_PROCESS_IDENTITY.execPath],
         ...host?.stdio,
       }).finally(() => host?.close());
+      if (replaced && exit.signal !== null) {
+        own.kill(exit.signal);
+        return;
+      }
       // A program reports a child's signal as the shell does: 128 + n.
       io.complete(exit.signal === null ? exit.code : 128 + (SIGNAL_NUMBERS[exit.signal] ?? 0));
     },
     at.ppid,
-    nodeChildSpawnOptions(at.cwd, at.federated),
+    { ...nodeChildSpawnOptions(at.cwd, at.federated), childrenOutlive: true },
   );
   wiring.handle = handle;
   return handle;
