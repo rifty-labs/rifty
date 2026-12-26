@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FsSync } from './fs-sync.ts';
+import { LayeredFsSync } from './layered-fs-sync.ts';
 import type { ReplicaImage } from './opfs-replica-types.ts';
 import { OpfsFsSync } from './opfs-sync.ts';
 import { MemoryFsSync } from './sync-mirror.ts';
@@ -85,7 +86,9 @@ function random(seed: number) {
 describe.runIf(process.platform === 'linux')('as the real file system', () => {
   it.each([1, 2, 3, 4, 5, 6, 7, 8])('random operations, seed %i', (seed) => {
     const next = random(seed);
-    const stores: readonly FsSync[] = [new OpfsFsSync(root), new MemoryFsSync()];
+    const memory = new MemoryFsSync();
+    const stores: readonly FsSync[] = [new OpfsFsSync(root), memory];
+    const open = memory.openFileSync('/');
     const path = () => {
       const depth = 1 + next(3);
       return Array.from({ length: depth }, () => `/${'abc'[next(3)]}`).join('');
@@ -129,16 +132,70 @@ describe.runIf(process.platform === 'linux')('as the real file system', () => {
       };
       const refused = throws(onReal);
       const expected = ofReal();
+      const rootLinks = node.statSync(real).nlink;
       for (const store of stores) {
         expect(
           throws(() => onStore(store)),
           `${step} ${name} ${a} ${b}`,
         ).toBe(refused);
         expect(ofStore(store), `${step} ${name} ${a} ${b}`).toEqual(expected);
+        expect(store.statSync('/').nlink, `${step} ${name} ${a} ${b}`).toBe(rootLinks);
       }
+      expect(open.statSync().nlink).toBe(rootLinks);
       if (!refused) done++;
     }
+    open.closeSync();
     expect(done).toBeGreaterThan(40);
+  });
+
+  it('template entries after eviction, copy, replacement and removal', () => {
+    const dirs = new Map([
+      ['/', ['a', 'b']],
+      ['/a', ['empty', 'link', 'src']],
+      ['/a/src', ['sub']],
+      ['/a/src/sub', []],
+      ['/a/empty', []],
+      ['/b', ['dst']],
+      ['/b/dst', []],
+    ]);
+    for (const path of dirs.keys()) node.mkdirSync(real + path, { recursive: true });
+    node.symlinkSync('src', `${real}/a/link`);
+    const dir = {
+      dir: true,
+      bytes,
+      mode: 0o755,
+      mtimeMs: 1,
+      atimeMs: 1,
+      ctimeMs: 1,
+      birthtimeMs: 1,
+    };
+    const fs = new LayeredFsSync({
+      get: (p) =>
+        dirs.has(p) ? dir : p === '/a/link' ? { ...dir, dir: false, link: 'src' } : undefined,
+      children: (p) => dirs.get(p) ?? [],
+    });
+    const check = () => {
+      expect(fs.lstatSync('/').nlink).toBe(node.lstatSync(real).nlink);
+      expect(ofStore(fs)).toEqual(ofReal());
+      fs.forgetReads();
+    };
+    check();
+    fs.cpSync('/a/src', '/b/copy', { recursive: true });
+    node.cpSync(`${real}/a/src`, `${real}/b/copy`, { recursive: true });
+    check();
+    for (const [from, to] of [
+      ['/a/src', '/a/empty'],
+      ['/a/empty', '/b/dst'],
+      ['/a/link', '/b/link'],
+      ['/b', '/moved'],
+    ] as const) {
+      fs.renameSync(from, to);
+      node.renameSync(real + from, real + to);
+      check();
+    }
+    fs.rmSync('/moved', { recursive: true });
+    node.rmSync(`${real}/moved`, { recursive: true });
+    check();
   });
 });
 
