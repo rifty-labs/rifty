@@ -35,7 +35,7 @@
     "fs-no-signal-altered-globals": "node",
     "fs-signal-host-proxy": {
       "stdout": "promises.writeFile TypeError: Illegal invocation \"old\"\n",
-      "stderr": "TypeError: Illegal invocation\n    at abortErrorOf (<runtime>/packages/runtime-js/src/builtins/fs-signal.ts)\n    at Object.readFile (<runtime>/packages/runtime-js/src/builtins/fs-arguments.ts)\n    at Object.readFile (<runtime>/packages/runtime-js/src/builtins/fs.ts)\n    at r (<root>/main.js:8:47)\n    at new Promise (<anonymous>)\n    at eval (<root>/main.js:8:19)\n",
+      "stderr": "TypeError: Illegal invocation\n    at abortErrorOf (<runtime>/packages/runtime-js/src/builtins/fs-signal.ts)\n    at Object.readFile (<runtime>/packages/runtime-js/src/builtins/fs-arguments.ts)\n    at Object.readFile (<runtime>/packages/runtime-js/src/builtins/fs.ts)\n    at r (<root>/main.js:8:47)\n    at new Promise (<anonymous>)\n    at <root>/main.js:8:19\n",
       "exitCode": 1
     },
     "fs-no-signal-stacks": {
@@ -164,7 +164,7 @@
     "timeout-state-dispose": "node",
     "throw-top-level": {
       "stdout": "",
-      "stderr": "Error: boom\n    at Object.<anonymous> (<root>/main.js:1:112)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "stderr": "Error: boom\n    at Object.<anonymous> (<root>/main.js:1:7)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
       "exitCode": 1
     },
     "throw-nested-function": {
@@ -194,12 +194,12 @@
     },
     "throw-after-await-module": {
       "stdout": "",
-      "stderr": "TypeError: (intermediate value).missing is not a function\n    at run (<root>/main.mjs:6:72)\n    at async eval (<root>/main.mjs:7:1)\n    at async run (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n",
+      "stderr": "TypeError: (intermediate value).missing is not a function\n    at run (file://<root>/main.mjs:1:72)\n    at async file://<root>/main.mjs:2:1\n    at async run (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n",
       "exitCode": 1
     },
     "throw-in-awaited-executor": {
       "stdout": "",
-      "stderr": "RangeError: no\n    at done (<root>/main.js:2:48)\n    at new Promise (<anonymous>)\n    at eval (<root>/main.js:2:22)\n    at Object.<anonymous> (<root>/main.js:3:3)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n",
+      "stderr": "RangeError: no\n    at done (<root>/main.js:2:48)\n    at new Promise (<anonymous>)\n    at <root>/main.js:2:22\n    at Object.<anonymous> (<root>/main.js:3:3)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n",
       "exitCode": 1
     },
     "throw-from-timer": {
@@ -249,12 +249,12 @@
     },
     "rejection-after-stack-read": {
       "stdout": "failed: Error: x\n",
-      "stderr": "Error: x\n    at eval (<root>/main.js:3:11)\n    at Object.<anonymous> (<root>/main.js:8:3)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "stderr": "Error: x\n    at <root>/main.js:3:11\n    at Object.<anonymous> (<root>/main.js:8:3)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
       "exitCode": 1
     },
     "error-hostile-props": {
       "stdout": "",
-      "stderr": "Error: x\n    at Object.<anonymous> (<root>/main.js:1:116)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "stderr": "Error: x\n    at Object.<anonymous> (<root>/main.js:1:11)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
       "exitCode": 1
     },
     "error-deep-cause": {
@@ -299,7 +299,7 @@
     },
     "throw-from-promise-reaction": {
       "stdout": "",
-      "stderr": "Error: reaction\n    at eval (<root>/main.js:2:9)\n",
+      "stderr": "Error: reaction\n    at <root>/main.js:2:9\n",
       "exitCode": 1
     },
     "throw-in-emitter-listener": {
@@ -314,12 +314,12 @@
     },
     "throw-in-new-function": {
       "stdout": "",
-      "stderr": "Error: fn\n    at eval (eval at <anonymous> (<runtime>/packages/runtime-js/src/module-loader/function-import-routing.ts), <anonymous>:3:7)\n    at Object.<anonymous> (<root>/main.js:1:143)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "stderr": "Error: fn\n    at eval (eval at <anonymous> (<runtime>/packages/runtime-js/src/module-loader/function-import-routing.ts), <anonymous>:3:7)\n    at Object.<anonymous> (<root>/main.js:1:38)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
       "exitCode": 1
     },
     "throw-in-indirect-eval": {
       "stdout": "",
-      "stderr": "Error: indirect\n    at eval (eval at <anonymous> (<root>/main.js), <anonymous>:1:7)\n    at eval (<anonymous>)\n    at Object.<anonymous> (<root>/main.js:1:115)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n",
+      "stderr": "Error: indirect\n    at eval (eval at <anonymous> (<root>/main.js), <anonymous>:1:7)\n    at eval (<anonymous>)\n    at Object.<anonymous> (<root>/main.js:1:10)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n",
       "exitCode": 1
     },
     "throw-in-buffer-method": {
@@ -351,17 +351,17 @@
     "function-helper-escaped-name": "node",
     "throw-in-shorthand-function": {
       "stdout": "",
-      "stderr": "Error: x\n    at eval (eval at <anonymous> (<runtime>/packages/runtime-js/src/module-loader/function-import-routing.ts), <anonymous>:3:7)\n    at Object.<anonymous> (<root>/main.js:1:168)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "stderr": "Error: x\n    at eval (eval at <anonymous> (<runtime>/packages/runtime-js/src/module-loader/function-import-routing.ts), <anonymous>:3:7)\n    at Object.<anonymous> (<root>/main.js:1:63)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
       "exitCode": 1
     },
     "throw-in-direct-eval": {
       "stdout": "",
-      "stderr": "Error: ev\n    at f (eval at <anonymous> (<root>/main.js), <anonymous>:2:9)\n    at eval (eval at <anonymous> (<root>/main.js), <anonymous>:4:1)\n    at Object.<anonymous> (<root>/main.js:1:106)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n",
+      "stderr": "Error: ev\n    at f (eval at <anonymous> (<root>/main.js), <anonymous>:2:9)\n    at eval (eval at <anonymous> (<root>/main.js), <anonymous>:4:1)\n    at Object.<anonymous> (<root>/main.js:1:1)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n",
       "exitCode": 1
     },
     "error-with-props": {
       "stdout": "",
-      "stderr": "TypeError: x\n    at Object.<anonymous> (<root>/main.js:1:118)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "stderr": "TypeError: x\n    at Object.<anonymous> (<root>/main.js:1:13)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
       "exitCode": 1
     },
     "rethrow-in-catch": {
@@ -371,7 +371,7 @@
     },
     "throw-in-callback": {
       "stdout": "",
-      "stderr": "Error: item 2\n    at eval (<root>/main.js:2:22)\n    at Array.forEach (<anonymous>)\n    at Object.<anonymous> (<root>/main.js:1:113)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n",
+      "stderr": "Error: item 2\n    at <root>/main.js:2:22\n    at Array.forEach (<anonymous>)\n    at Object.<anonymous> (<root>/main.js:1:8)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n",
       "exitCode": 1
     },
     "throw-from-named-timer": {
@@ -386,7 +386,7 @@
     },
     "listener-logs-and-rethrows": {
       "stdout": "log\n",
-      "stderr": "Error: a\n    at Timeout.eval [as _onTimeout] (<root>/main.js:6:9)\n    at <runtime>/packages/runtime-js/src/builtins/timers.ts\n",
+      "stderr": "Error: a\n    at Timeout._onTimeout (<root>/main.js:6:9)\n    at <runtime>/packages/runtime-js/src/builtins/timers.ts\n",
       "exitCode": 7
     },
     "listener-rethrows-from-later-timer": {
@@ -411,7 +411,7 @@
     },
     "rejection-with-queued-work": {
       "stdout": "tick\nqueued\n",
-      "stderr": "Error: r\n    at Object.<anonymous> (<root>/main.js:1:121)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "stderr": "Error: r\n    at Object.<anonymous> (<root>/main.js:1:16)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
       "exitCode": 1
     },
     "syntax-error-entry": {
@@ -436,7 +436,7 @@
     },
     "syntax-error-dependency": {
       "stdout": "",
-      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/lib/broken.js: Function statements require a function name\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.loadSync (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at req (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at Object.<anonymous> (<root>/main.js:1:106)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/lib/broken.js: Function statements require a function name\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.loadSync (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at req (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at Object.<anonymous> (<root>/main.js:1:1)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
       "exitCode": 1
     },
     "syntax-error-missing-paren": {
@@ -461,7 +461,7 @@
     },
     "esm-throw": {
       "stdout": "",
-      "stderr": "Error: esm\n    at eval (<root>/main.mjs:7:7)\n    at Generator.next (<anonymous>)\n    at <runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts\n    at withActiveEvaluation (<runtime>/packages/runtime-js/src/module-loader/esm-job-state.ts)\n    at invokeSyncFactory (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at invokeAsyncFactory (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateBody (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateAsyncJob (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluatePreparedAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at runAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n",
+      "stderr": "Error: esm\n    at file://<root>/main.mjs:2:7\n    at Generator.next (<anonymous>)\n    at <runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts\n    at withActiveEvaluation (<runtime>/packages/runtime-js/src/module-loader/esm-job-state.ts)\n    at invokeSyncFactory (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at invokeAsyncFactory (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateBody (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateAsyncJob (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluatePreparedAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at runAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n",
       "exitCode": 1
     },
     "esm-syntax-error": {
@@ -475,7 +475,7 @@
     "fs-promises-esm-await-loop": "node",
     "fs-exit-completes-submitted": {
       "stdout": "",
-      "stderr": "NotImplementedError: Not implemented: child_process.spawn.service-worker (no-COI Node children require a rifty Service Worker that intercepts the child Worker)\n    at noCoiChildTransport (<runtime>/packages/runtime-js/src/ipc/no-coi-child-transport.ts)\n    at openNoCoiChildRoute (<runtime>/packages/runtime-js/src/ipc/no-coi-child-transport.ts)\n    at spawnNoCoiChild (<runtime>/packages/runtime-js/src/ipc/no-coi-child-process.ts)\n    at spawnNodeEntry (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at spawnProcess (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at spawnCommand (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at spawnProcess (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at spawn (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at eval (<root>/main.js:4:17)\n    at new Promise (<anonymous>)\n",
+      "stderr": "NotImplementedError: Not implemented: child_process.spawn.service-worker (no-COI Node children require a rifty Service Worker that intercepts the child Worker)\n    at noCoiChildTransport (<runtime>/packages/runtime-js/src/ipc/no-coi-child-transport.ts)\n    at openNoCoiChildRoute (<runtime>/packages/runtime-js/src/ipc/no-coi-child-transport.ts)\n    at spawnNoCoiChild (<runtime>/packages/runtime-js/src/ipc/no-coi-child-process.ts)\n    at spawnNodeEntry (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at spawnProcess (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at spawnCommand (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at spawnProcess (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at spawn (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at <root>/main.js:4:17\n    at new Promise (<anonymous>)\n",
       "exitCode": null
     },
     "fs-worker-terminate-in-flight": {
@@ -576,17 +576,17 @@
     },
     "throw-message-reassigned": {
       "stdout": "",
-      "stderr": "Error: new\n    at Object.<anonymous> (<root>/main.js:1:120)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "stderr": "Error: new\n    at Object.<anonymous> (<root>/main.js:1:15)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
       "exitCode": 1
     },
     "throw-message-reassigned-after-stack": {
       "stdout": "",
-      "stderr": "Error: old\n    at Object.<anonymous> (<root>/main.js:1:120)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "stderr": "Error: old\n    at Object.<anonymous> (<root>/main.js:1:15)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
       "exitCode": 1
     },
     "throw-node-error": {
       "stdout": "",
-      "stderr": "TypeError [ERR_INVALID_ARG_TYPE]: The \"urlObject\" argument must be one of type object or string. Received type number (1)\n    at Object.urlFormat [as format] (<runtime>/packages/runtime-js/src/builtins/url-legacy/generated/legacy.js)\n    at Object.<anonymous> (<root>/main.js:1:121)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "stderr": "TypeError [ERR_INVALID_ARG_TYPE]: The \"urlObject\" argument must be one of type object or string. Received type number (1)\n    at Object.urlFormat [as format] (<runtime>/packages/runtime-js/src/builtins/url-legacy/generated/legacy.js)\n    at Object.<anonymous> (<root>/main.js:1:16)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
       "exitCode": 1
     },
     "stack-esm-source-map-window": "node",
@@ -652,7 +652,7 @@
       "exitCode": 0
     },
     "stack-hide-frames-limit-deleted": {
-      "stdout": "blob-dictionary\t[\"undefined\",1,\"undefined\",null]\ndecoder-options\t[\"undefined\",1,\"undefined\",null]\ndecoder-limit-accessor\t[0,1]\ndecoder-top-frame\t\"eval\"\n",
+      "stdout": "blob-dictionary\t[\"undefined\",1,\"undefined\",null]\ndecoder-options\t[\"undefined\",1,\"undefined\",null]\ndecoder-limit-accessor\t[0,1]\ndecoder-top-frame\tundefined\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -718,25 +718,17 @@
     "tla-message-channel-native-sender": "node",
     "tla-worker-port-unref": {
       "stdout": "",
-      "stderr": "NotImplementedError: Not implemented: worker_threads.Worker (no-COI toolchain Workers require a separate event loop; use cross-origin isolation and the kernel-backed runtime)\n    at new Worker (<runtime>/packages/runtime-js/src/builtins/worker_threads.ts)\n    at eval (<root>/main.mjs:8:11)\n    at eval (<root>/main.mjs:13:17)\n    at run (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at invokeAsyncFactory (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateBody (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateAsyncJob (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluatePreparedAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at runAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n",
+      "stderr": "NotImplementedError: Not implemented: worker_threads.Worker (no-COI toolchain Workers require a separate event loop; use cross-origin isolation and the kernel-backed runtime)\n    at new Worker (<runtime>/packages/runtime-js/src/builtins/worker_threads.ts)\n    at file://<root>/main.mjs:3:11\n    at run (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at invokeAsyncFactory (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateBody (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateAsyncJob (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluatePreparedAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at runAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n",
       "exitCode": null
     },
     "tla-worker-received-port-unref": {
       "stdout": "",
-      "stderr": "NotImplementedError: Not implemented: worker_threads.Worker (no-COI toolchain Workers require a separate event loop; use cross-origin isolation and the kernel-backed runtime)\n    at new Worker (<runtime>/packages/runtime-js/src/builtins/worker_threads.ts)\n    at eval (<root>/main.mjs:8:11)\n    at eval (<root>/main.mjs:13:17)\n    at run (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at invokeAsyncFactory (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateBody (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateAsyncJob (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluatePreparedAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at runAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n",
+      "stderr": "NotImplementedError: Not implemented: worker_threads.Worker (no-COI toolchain Workers require a separate event loop; use cross-origin isolation and the kernel-backed runtime)\n    at new Worker (<runtime>/packages/runtime-js/src/builtins/worker_threads.ts)\n    at file://<root>/main.mjs:3:11\n    at run (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at invokeAsyncFactory (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateBody (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateAsyncJob (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluatePreparedAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at runAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n",
       "exitCode": null
     },
     "tla-fs-read-stream": "node",
-    "tla-frame-await-line": {
-      "stdout": "at eval (<root>/main.mjs:8:19)\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "tla-frame-next-line": {
-      "stdout": "at eval (<root>/main.mjs:8:13)\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "tla-frame-await-line": "node",
+    "tla-frame-next-line": "node",
     "buffer-pool-slices": "node",
     "buffer-pool-spent-by-modules": "node",
     "buffer-module-export-list": "node",
@@ -744,26 +736,10 @@
     "buffer-transcode": "node",
     "buffer-alloc-max-length": "node",
     "fs-read-write-buffer-pool": "node",
-    "tla-frame-operand-end": {
-      "stdout": "at eval (<root>/main.mjs:9:16) 1\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "tla-frame-operand-end-error": {
-      "stdout": "at eval (<root>/main.mjs:7:34)\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "tla-frame-for-await-close": {
-      "stdout": "at eval (<root>/main.mjs:10:15)\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "tla-frame-for-await-body-await-close": {
-      "stdout": "at eval (<root>/main.mjs:10:15)\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "tla-frame-operand-end": "node",
+    "tla-frame-operand-end-error": "node",
+    "tla-frame-for-await-close": "node",
+    "tla-frame-for-await-body-await-close": "node",
     "next-tick-server-events": "node",
     "next-tick-throwing-listeners": {
       "stdout": "connection t U p\nrequest t U p\nbeforeExit t p U\n",
@@ -784,7 +760,25 @@
     "domain-random-12": "node",
     "domain-random-13": "node",
     "domain-random-24": "node",
-    "domain-random-37": "node"
+    "domain-random-37": "node",
+    "throw-nameless-in-parentheses": {
+      "stdout": "",
+      "stderr": "Error: fail\n    at <root>/my app (1)/run.js:1:37\n    at Array.map (<anonymous>)\n    at Object.<anonymous> (<root>/my app (1)/run.js:1:5)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.loadSync (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at req (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at Object.<anonymous> (<root>/main.js:1:1)\n",
+      "exitCode": 1
+    },
+    "throw-spaced-path": {
+      "stdout": "main.js,9,13,false\n",
+      "stderr": "Error: spaced\n    at fail (<root>/my app (1)/main.js:11:9)\n    at Object.<anonymous> (<root>/my app (1)/main.js:13:1)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.loadSync (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at req (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at Object.<anonymous> (<root>/main.js:1:1)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n",
+      "exitCode": 1
+    },
+    "throw-line-one-hook-nested": {
+      "stdout": "",
+      "stderr": "Error: outer\n    at Object.<anonymous> (<root>/main.js:1:296)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "exitCode": 1
+    },
+    "stack-callsite-text": "node",
+    "esm-stack-positions": "node",
+    "esm-stack-readers": "node"
   },
   "COI": {
     "register-hooks": "node",
@@ -815,7 +809,7 @@
     "fs-no-signal-altered-globals": "node",
     "fs-signal-host-proxy": {
       "stdout": "promises.writeFile TypeError: Illegal invocation \"old\"\n",
-      "stderr": "TypeError: Illegal invocation\n    at abortErrorOf (<runtime>/packages/runtime-js/src/builtins/fs-signal.ts)\n    at Object.readFile (<runtime>/packages/runtime-js/src/builtins/fs-arguments.ts)\n    at Object.readFile (<runtime>/packages/runtime-js/src/builtins/fs.ts)\n    at r (<root>/main.js:8:47)\n    at new Promise (<anonymous>)\n    at eval (<root>/main.js:8:19)\n",
+      "stderr": "TypeError: Illegal invocation\n    at abortErrorOf (<runtime>/packages/runtime-js/src/builtins/fs-signal.ts)\n    at Object.readFile (<runtime>/packages/runtime-js/src/builtins/fs-arguments.ts)\n    at Object.readFile (<runtime>/packages/runtime-js/src/builtins/fs.ts)\n    at r (<root>/main.js:8:47)\n    at new Promise (<anonymous>)\n    at <root>/main.js:8:19\n",
       "exitCode": 1
     },
     "fs-no-signal-stacks": {
@@ -940,7 +934,7 @@
     "timeout-state-dispose": "node",
     "throw-top-level": {
       "stdout": "",
-      "stderr": "Error: boom\n    at Object.<anonymous> (<root>/main.js:1:112)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "stderr": "Error: boom\n    at Object.<anonymous> (<root>/main.js:1:7)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
       "exitCode": 1
     },
     "throw-nested-function": {
@@ -970,12 +964,12 @@
     },
     "throw-after-await-module": {
       "stdout": "",
-      "stderr": "TypeError: (intermediate value).missing is not a function\n    at run (<root>/main.mjs:6:72)\n    at async eval (<root>/main.mjs:7:1)\n    at async run (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n",
+      "stderr": "TypeError: (intermediate value).missing is not a function\n    at run (file://<root>/main.mjs:1:72)\n    at async file://<root>/main.mjs:2:1\n    at async run (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n",
       "exitCode": 1
     },
     "throw-in-awaited-executor": {
       "stdout": "",
-      "stderr": "RangeError: no\n    at done (<root>/main.js:2:48)\n    at new Promise (<anonymous>)\n    at eval (<root>/main.js:2:22)\n    at Object.<anonymous> (<root>/main.js:3:3)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n",
+      "stderr": "RangeError: no\n    at done (<root>/main.js:2:48)\n    at new Promise (<anonymous>)\n    at <root>/main.js:2:22\n    at Object.<anonymous> (<root>/main.js:3:3)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n",
       "exitCode": 1
     },
     "throw-from-timer": {
@@ -1025,12 +1019,12 @@
     },
     "rejection-after-stack-read": {
       "stdout": "failed: Error: x\n",
-      "stderr": "Error: x\n    at eval (<root>/main.js:3:11)\n    at Object.<anonymous> (<root>/main.js:8:3)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "stderr": "Error: x\n    at <root>/main.js:3:11\n    at Object.<anonymous> (<root>/main.js:8:3)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
       "exitCode": 1
     },
     "error-hostile-props": {
       "stdout": "",
-      "stderr": "Error: x\n    at Object.<anonymous> (<root>/main.js:1:116)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "stderr": "Error: x\n    at Object.<anonymous> (<root>/main.js:1:11)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
       "exitCode": 1
     },
     "error-deep-cause": {
@@ -1075,7 +1069,7 @@
     },
     "throw-from-promise-reaction": {
       "stdout": "",
-      "stderr": "Error: reaction\n    at eval (<root>/main.js:2:9)\n",
+      "stderr": "Error: reaction\n    at <root>/main.js:2:9\n",
       "exitCode": 1
     },
     "throw-in-emitter-listener": {
@@ -1090,12 +1084,12 @@
     },
     "throw-in-new-function": {
       "stdout": "",
-      "stderr": "Error: fn\n    at eval (eval at <anonymous> (<runtime>/packages/runtime-js/src/module-loader/function-import-routing.ts), <anonymous>:3:7)\n    at Object.<anonymous> (<root>/main.js:1:143)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "stderr": "Error: fn\n    at eval (eval at <anonymous> (<runtime>/packages/runtime-js/src/module-loader/function-import-routing.ts), <anonymous>:3:7)\n    at Object.<anonymous> (<root>/main.js:1:38)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
       "exitCode": 1
     },
     "throw-in-indirect-eval": {
       "stdout": "",
-      "stderr": "Error: indirect\n    at eval (eval at <anonymous> (<root>/main.js), <anonymous>:1:7)\n    at eval (<anonymous>)\n    at Object.<anonymous> (<root>/main.js:1:115)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n",
+      "stderr": "Error: indirect\n    at eval (eval at <anonymous> (<root>/main.js), <anonymous>:1:7)\n    at eval (<anonymous>)\n    at Object.<anonymous> (<root>/main.js:1:10)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n",
       "exitCode": 1
     },
     "throw-in-buffer-method": {
@@ -1127,17 +1121,17 @@
     "function-helper-escaped-name": "node",
     "throw-in-shorthand-function": {
       "stdout": "",
-      "stderr": "Error: x\n    at eval (eval at <anonymous> (<runtime>/packages/runtime-js/src/module-loader/function-import-routing.ts), <anonymous>:3:7)\n    at Object.<anonymous> (<root>/main.js:1:168)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "stderr": "Error: x\n    at eval (eval at <anonymous> (<runtime>/packages/runtime-js/src/module-loader/function-import-routing.ts), <anonymous>:3:7)\n    at Object.<anonymous> (<root>/main.js:1:63)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
       "exitCode": 1
     },
     "throw-in-direct-eval": {
       "stdout": "",
-      "stderr": "Error: ev\n    at f (eval at <anonymous> (<root>/main.js), <anonymous>:2:9)\n    at eval (eval at <anonymous> (<root>/main.js), <anonymous>:4:1)\n    at Object.<anonymous> (<root>/main.js:1:106)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n",
+      "stderr": "Error: ev\n    at f (eval at <anonymous> (<root>/main.js), <anonymous>:2:9)\n    at eval (eval at <anonymous> (<root>/main.js), <anonymous>:4:1)\n    at Object.<anonymous> (<root>/main.js:1:1)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n",
       "exitCode": 1
     },
     "error-with-props": {
       "stdout": "",
-      "stderr": "TypeError: x\n    at Object.<anonymous> (<root>/main.js:1:118)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "stderr": "TypeError: x\n    at Object.<anonymous> (<root>/main.js:1:13)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
       "exitCode": 1
     },
     "rethrow-in-catch": {
@@ -1147,7 +1141,7 @@
     },
     "throw-in-callback": {
       "stdout": "",
-      "stderr": "Error: item 2\n    at eval (<root>/main.js:2:22)\n    at Array.forEach (<anonymous>)\n    at Object.<anonymous> (<root>/main.js:1:113)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n",
+      "stderr": "Error: item 2\n    at <root>/main.js:2:22\n    at Array.forEach (<anonymous>)\n    at Object.<anonymous> (<root>/main.js:1:8)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n",
       "exitCode": 1
     },
     "throw-from-named-timer": {
@@ -1162,7 +1156,7 @@
     },
     "listener-logs-and-rethrows": {
       "stdout": "log\n",
-      "stderr": "Error: a\n    at Timeout.eval [as _onTimeout] (<root>/main.js:6:9)\n    at <runtime>/packages/runtime-js/src/builtins/timers.ts\n",
+      "stderr": "Error: a\n    at Timeout._onTimeout (<root>/main.js:6:9)\n    at <runtime>/packages/runtime-js/src/builtins/timers.ts\n",
       "exitCode": 7
     },
     "listener-rethrows-from-later-timer": {
@@ -1187,7 +1181,7 @@
     },
     "rejection-with-queued-work": {
       "stdout": "tick\nqueued\n",
-      "stderr": "Error: r\n    at Object.<anonymous> (<root>/main.js:1:121)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "stderr": "Error: r\n    at Object.<anonymous> (<root>/main.js:1:16)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
       "exitCode": 1
     },
     "syntax-error-entry": {
@@ -1212,7 +1206,7 @@
     },
     "syntax-error-dependency": {
       "stdout": "",
-      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/lib/broken.js: Function statements require a function name\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.loadSync (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at req (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at Object.<anonymous> (<root>/main.js:1:106)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/lib/broken.js: Function statements require a function name\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.loadSync (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at req (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at Object.<anonymous> (<root>/main.js:1:1)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
       "exitCode": 1
     },
     "syntax-error-missing-paren": {
@@ -1237,7 +1231,7 @@
     },
     "esm-throw": {
       "stdout": "",
-      "stderr": "Error: esm\n    at eval (<root>/main.mjs:7:7)\n    at Generator.next (<anonymous>)\n    at <runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts\n    at withActiveEvaluation (<runtime>/packages/runtime-js/src/module-loader/esm-job-state.ts)\n    at invokeSyncFactory (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at invokeAsyncFactory (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateBody (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateAsyncJob (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluatePreparedAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at runAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n",
+      "stderr": "Error: esm\n    at file://<root>/main.mjs:2:7\n    at Generator.next (<anonymous>)\n    at <runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts\n    at withActiveEvaluation (<runtime>/packages/runtime-js/src/module-loader/esm-job-state.ts)\n    at invokeSyncFactory (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at invokeAsyncFactory (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateBody (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateAsyncJob (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluatePreparedAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at runAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n",
       "exitCode": 1
     },
     "esm-syntax-error": {
@@ -1339,17 +1333,17 @@
     },
     "throw-message-reassigned": {
       "stdout": "",
-      "stderr": "Error: new\n    at Object.<anonymous> (<root>/main.js:1:120)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "stderr": "Error: new\n    at Object.<anonymous> (<root>/main.js:1:15)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
       "exitCode": 1
     },
     "throw-message-reassigned-after-stack": {
       "stdout": "",
-      "stderr": "Error: old\n    at Object.<anonymous> (<root>/main.js:1:120)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "stderr": "Error: old\n    at Object.<anonymous> (<root>/main.js:1:15)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
       "exitCode": 1
     },
     "throw-node-error": {
       "stdout": "",
-      "stderr": "TypeError [ERR_INVALID_ARG_TYPE]: The \"urlObject\" argument must be one of type object or string. Received type number (1)\n    at Object.urlFormat [as format] (<runtime>/packages/runtime-js/src/builtins/url-legacy/generated/legacy.js)\n    at Object.<anonymous> (<root>/main.js:1:121)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "stderr": "TypeError [ERR_INVALID_ARG_TYPE]: The \"urlObject\" argument must be one of type object or string. Received type number (1)\n    at Object.urlFormat [as format] (<runtime>/packages/runtime-js/src/builtins/url-legacy/generated/legacy.js)\n    at Object.<anonymous> (<root>/main.js:1:16)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
       "exitCode": 1
     },
     "stack-esm-source-map-window": "node",
@@ -1415,7 +1409,7 @@
       "exitCode": 0
     },
     "stack-hide-frames-limit-deleted": {
-      "stdout": "blob-dictionary\t[\"undefined\",1,\"undefined\",null]\ndecoder-options\t[\"undefined\",1,\"undefined\",null]\ndecoder-limit-accessor\t[0,1]\ndecoder-top-frame\t\"eval\"\n",
+      "stdout": "blob-dictionary\t[\"undefined\",1,\"undefined\",null]\ndecoder-options\t[\"undefined\",1,\"undefined\",null]\ndecoder-limit-accessor\t[0,1]\ndecoder-top-frame\tundefined\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -1646,16 +1640,8 @@
     "tla-worker-received-port-unref": "node",
     "tla-fs-read-stream": "node",
     "tla-before-exit": "node",
-    "tla-frame-await-line": {
-      "stdout": "at eval (<root>/main.mjs:8:19)\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "tla-frame-next-line": {
-      "stdout": "at eval (<root>/main.mjs:8:13)\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "tla-frame-await-line": "node",
+    "tla-frame-next-line": "node",
     "buffer-pool-slices": "node",
     "buffer-pool-spent-by-modules": "node",
     "buffer-module-export-list": "node",
@@ -1664,26 +1650,10 @@
     "buffer-alloc-max-length": "node",
     "fs-read-write-buffer-pool": "node",
     "worker-transfer-pooled-buffer": "node",
-    "tla-frame-operand-end": {
-      "stdout": "at eval (<root>/main.mjs:9:16) 1\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "tla-frame-operand-end-error": {
-      "stdout": "at eval (<root>/main.mjs:7:34)\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "tla-frame-for-await-close": {
-      "stdout": "at eval (<root>/main.mjs:10:15)\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "tla-frame-for-await-body-await-close": {
-      "stdout": "at eval (<root>/main.mjs:10:15)\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "tla-frame-operand-end": "node",
+    "tla-frame-operand-end-error": "node",
+    "tla-frame-for-await-close": "node",
+    "tla-frame-for-await-body-await-close": "node",
     "next-tick-server-events": "node",
     "next-tick-throwing-listeners": {
       "stdout": "connection t U p\nrequest t U p\nbeforeExit t p U\n",
@@ -1706,7 +1676,25 @@
     "domain-random-12": "node",
     "domain-random-13": "node",
     "domain-random-24": "node",
-    "domain-random-37": "node"
+    "domain-random-37": "node",
+    "esm-stack-positions": "node",
+    "throw-nameless-in-parentheses": {
+      "stdout": "",
+      "stderr": "Error: fail\n    at <root>/my app (1)/run.js:1:37\n    at Array.map (<anonymous>)\n    at Object.<anonymous> (<root>/my app (1)/run.js:1:5)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.loadSync (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at req (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at Object.<anonymous> (<root>/main.js:1:1)\n",
+      "exitCode": 1
+    },
+    "throw-spaced-path": {
+      "stdout": "main.js,9,13,false\n",
+      "stderr": "Error: spaced\n    at fail (<root>/my app (1)/main.js:11:9)\n    at Object.<anonymous> (<root>/my app (1)/main.js:13:1)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.loadSync (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at req (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at Object.<anonymous> (<root>/main.js:1:1)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n",
+      "exitCode": 1
+    },
+    "throw-line-one-hook-nested": {
+      "stdout": "",
+      "stderr": "Error: outer\n    at Object.<anonymous> (<root>/main.js:1:296)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "exitCode": 1
+    },
+    "stack-callsite-text": "node",
+    "esm-stack-readers": "node"
   },
   "isolate": {
     "first-line-html-close": "node",
@@ -2141,6 +2129,22 @@
       "stderr": "",
       "exitCode": 0
     },
-    "function-identity-across-modules-cjs": "node"
+    "function-identity-across-modules-cjs": "node",
+    "throw-nameless-in-parentheses": {
+      "stdout": "",
+      "stderr": "Error: fail\n    at <root>/my app (1)/run.js:1:37\n    at Array.map (<anonymous>)\n    at Object.<anonymous> (<root>/my app (1)/run.js:1:5)\n    at Object.<anonymous> (<root>/main.js:1:1) {\n  note: Error: kept\n      at <root>/my app (1)/run.js:1:71\n      at <root>/my app (1)/run.js:1:89\n      at Array.map (<anonymous>)\n      at Object.<anonymous> (<root>/my app (1)/run.js:1:5),\n  last: 1\n}\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "throw-spaced-path": {
+      "stdout": "main.js,9,13,false\n",
+      "stderr": "Error: spaced\n    at fail (<root>/my app (1)/main.js:11:9)\n    at Object.<anonymous> (<root>/my app (1)/main.js:13:1)\n    at Object.<anonymous> (<root>/main.js:1:1)\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "throw-line-one-hook-nested": {
+      "stdout": "",
+      "stderr": "Error: outer\n    at Object.<anonymous> (<root>/main.js:1:296)\n    at [eval]:1:563 {\n  plain: Error: plain\n      at mk (<root>/main.js:1:19)\n      at Object.<anonymous> (<root>/main.js:1:101)\n      at [eval]:1:563,\n  box: {\n    boxed: Error: boxed\n        at mk (<root>/main.js:1:19)\n        at Object.<anonymous> (<root>/main.js:1:74)\n  },\n  [cause]: Error: inner\n      at mk (<root>/main.js:1:19)\n      at Object.<anonymous> (<root>/main.js:1:47)\n}\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "stack-callsite-text": "node"
   }
 }

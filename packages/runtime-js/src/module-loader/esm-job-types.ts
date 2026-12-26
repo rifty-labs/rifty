@@ -56,9 +56,9 @@ export type EsmFactory = (
   routedFunction: FunctionConstructor,
   topLevelAwait: (site: number, value?: unknown) => unknown,
   childGlobal?: object,
-) => EsmEvaluationIterator;
+) => () => EsmEvaluationIterator;
 
-export type EsmDirectFactory = (...args: Parameters<EsmFactory>) => Promise<void>;
+export type EsmDirectFactory = (...args: Parameters<EsmFactory>) => () => Promise<void>;
 
 export interface PreparedDependency {
   readonly specifier: string;

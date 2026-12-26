@@ -93,7 +93,7 @@ Node 24 also runs ESM syntax in a typeless `main.js` (detect-module):
 `import fs from 'fs'; console.log(typeof fs.readFileSync)` → `function`, exit 0.
 
 Reading: rifty's CJS factory shifts every position by its two wrapper lines
-(draft `runtime-js/cjs-wrapper-stack-positions`), prints no source header,
+(since: ADR-0683), prints no source header,
 caret or `Node.js v…` footer, wraps a compile `SyntaxError` as `ModuleLoadError`,
 leaves `require.main` unset; its ESM loader needs `URL`, a declared ceiling.
 

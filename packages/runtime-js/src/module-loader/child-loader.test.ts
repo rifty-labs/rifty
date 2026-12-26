@@ -3,7 +3,6 @@ import { afterEach, expect, it } from 'vitest';
 import childProcess from '../builtins/child_process.ts';
 import { resetSyncMirror, syncMirror } from '../builtins/fs-sync-mirror.ts';
 import { readRuntimeGlobal } from '../internal/worker-globals.ts';
-import { cjsLineOnePrefix } from './cjs-factory.ts';
 import { createModuleLoader, createModuleLoaderWithBuiltinOverrides } from './loader.ts';
 import '../builtins/index.ts';
 
@@ -31,7 +30,6 @@ it('retained spawn keeps its VFS, aliases and overrides when another loader star
     new Map([['node:path', win32]]),
   );
   loader.require('/data.cjs');
-  const prefix = cjsLineOnePrefix('/data.cjs');
   const { spawn } = loader.require('child_process') as typeof childProcess;
   createModuleLoader(new MemoryFsSync());
   const last = readRuntimeGlobal('createRequireImpl');
@@ -44,7 +42,6 @@ it('retained spawn keeps its VFS, aliases and overrides when another loader star
     child.once('close', (value) => resolve(Number(value))),
   );
   expect([code, out]).toEqual([0, '\\ true \\']);
-  expect(cjsLineOnePrefix('/data.cjs')).toBe(prefix);
   expect(readRuntimeGlobal('createRequireImpl')).toBe(last);
 });
 
@@ -74,7 +71,7 @@ it('host spawn uses the mirror even after two unrelated guest loaders', async ()
   expect(readRuntimeGlobal('createRequireImpl')).toBe(last);
 });
 
-it('root and child CJS dependencies keep the original first-line stack column', async () => {
+it("root and child CJS dependencies have Node's first-line stack column", async () => {
   const mirror = syncMirror();
   const encode = (code: string) => new TextEncoder().encode(code);
   mirror.writeFileSync('/trace.cjs', encode('throw new Error("trace");'));
@@ -86,7 +83,7 @@ it('root and child CJS dependencies keep the original first-line stack column', 
   `),
   );
   const loader = createModuleLoader(mirror);
-  const frame = '/trace.cjs:1:112';
+  const frame = '/trace.cjs:1:7';
   let stack = '';
   try {
     loader.require('/trace.cjs');
@@ -158,7 +155,7 @@ it('child dependency aliases can be reassigned without changing the entry bindin
   expect(out).toBe('true');
 });
 
-it('fatal child stderr names the first-line CJS dependency frame as on main', async () => {
+it('fatal child stderr names the first-line CJS dependency frame as Node', async () => {
   const mirror = syncMirror();
   const encode = (code: string) => new TextEncoder().encode(code);
   mirror.writeFileSync(
@@ -172,5 +169,5 @@ it('fatal child stderr names the first-line CJS dependency frame as on main', as
     stderr += String(chunk);
   });
   expect(await new Promise((resolve) => child.once('close', resolve))).toBe(1);
-  expect(stderr).toContain('at Object.<anonymous> (/throw.cjs:1:112)');
+  expect(stderr).toContain('at Object.<anonymous> (/throw.cjs:1:7)');
 });

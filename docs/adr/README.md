@@ -159,6 +159,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0675 | A guest program's global object has Node's names |
 | 0680 | TypeScript runs as Node 24 runs it: types stripped by amaro |
 | 0681 | process.cpuUsage() sums a program's running time |
+| 0683 | A module's rewrite keeps its lines, and one record gives its frames Node's columns and names |
 
 ### runtime-wasi
 

@@ -64,6 +64,10 @@ it.each([
     'a method named eval keeps its name',
     "class Calc { eval() { throw new Error('m'); } }\nnew Calc().eval();\n",
   ],
+  [
+    'a function named eval, called bare, keeps its name',
+    "function eval() { throw new Error('f'); }\neval();\n",
+  ],
   ['a V8 throw inside a callback', '[1].forEach(() => {\n  null.x;\n});\n'],
 ])('%s: Node bytes but the header', async (_, source) => {
   const { node, rifty } = await againstNode(source);

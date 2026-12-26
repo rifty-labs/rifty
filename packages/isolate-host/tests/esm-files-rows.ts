@@ -7,6 +7,8 @@
 
 import { corpusFiles } from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-corpus-files.ts';
 import { CORPUS } from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-corpus.ts';
+import esmStackPositions from '../../../tools/node-parity-runner/cases/modules/esm-stack-positions.case.ts';
+import esmStackReaders from '../../../tools/node-parity-runner/cases/modules/esm-stack-readers.case.ts';
 import {
   TLA_DECLARATION_END_ENTRY,
   TLA_DECLARATION_END_FILES,
@@ -25,8 +27,8 @@ export type Compare =
   | 'all'
   /**
    * An ending with Node's error report: stdout, exit code and the report's error line. The rest of
-   * the report is rifty's on every host (no source header, a path for a file URL, shifted ESM
-   * lines: compat modules.md "ESM stack positions", direction F).
+   * the report is rifty's on every host (no source header: compat process.md "Fatal error stderr
+   * bytes", direction F).
    */
   | 'fatal';
 
@@ -914,21 +916,19 @@ console.log(fs.readFileSync(fileURLToPath(new URL('r.txt', out)), 'utf8'), pathT
     },
     entry: 'main.mjs',
     compare: 'all',
-    pin: {
-      owner: 'backlog runtime-js/esm-stack-positions; compat modules.md "ESM stack positions"',
-      node: {
-        stdout:
-          'Error: e|    at f (file:///workspace/main.mjs:1:23)|    at file:///workspace/main.mjs:2:13\n',
-        stderr: '',
-        exitCode: 0,
-      },
-      guest: {
-        stdout:
-          'Error: e|    at f (/workspace/main.mjs:6:23)|    at eval (/workspace/main.mjs:7:13)\n',
-        stderr: '',
-        exitCode: 0,
-      },
-    },
+  },
+  {
+    name: 'the frames of ES modules (parity row esm-stack-positions)',
+    files: { ...esmStackPositions.setup.files, 'main.cjs': esmStackPositions.code },
+    entry: 'main.cjs',
+    compare: 'all',
+  },
+  {
+    name: "their readers: a guest's hook, eval, a minified module (parity row esm-stack-readers)",
+    files: { ...esmStackReaders.setup.files, 'main.cjs': esmStackReaders.code },
+    entry: 'main.cjs',
+    compare: 'all',
+    nodeDeclared: esmStackReaders.nodeDeclared,
   },
   {
     name: 'data: URL import',

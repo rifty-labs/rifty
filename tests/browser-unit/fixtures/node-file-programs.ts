@@ -61,6 +61,8 @@ import {
   corpusFiles,
 } from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-corpus-files.ts';
 import { CORPUS as IMPORT_BINDING_CORPUS } from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-corpus.ts';
+import esmStackPositionsCase from '../../../tools/node-parity-runner/cases/modules/esm-stack-positions.case.ts';
+import esmStackReadersCase from '../../../tools/node-parity-runner/cases/modules/esm-stack-readers.case.ts';
 import thenExportCase from '../../../tools/node-parity-runner/cases/modules/esm-then-export.case.ts';
 import {
   TLA_DECLARATION_END_ENTRY,
@@ -416,6 +418,18 @@ console.log(JSON.stringify({
     name: 'package-self-import',
     files: { 'main.js': packageSelfImportCase.code, ...packageSelfImportCase.setup.files },
     argv: ['main.js'],
+  },
+  // ADR-0683: the frames of ES modules, by `e.stack`, a guest's hook and depd's way of asking.
+  {
+    name: 'esm-stack-positions',
+    files: { 'main.js': esmStackPositionsCase.code, ...esmStackPositionsCase.setup.files },
+    argv: ['main.js'],
+  },
+  {
+    name: 'esm-stack-readers',
+    files: { 'main.js': esmStackReadersCase.code, ...esmStackReadersCase.setup.files },
+    argv: ['main.js'],
+    nodeDeclared: esmStackReadersCase.nodeDeclared,
   },
   // Pinned, named gaps (compat modules.md "WebAssembly module imports", "`node:module` (`Module`)").
   {

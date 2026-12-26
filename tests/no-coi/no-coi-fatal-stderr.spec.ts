@@ -92,9 +92,7 @@ function fatalShape(stderr: string, root: string): FatalShape {
 }
 
 // Residuals: `header`/`trailer`/`hint` are not printed outside `node -e`;
-// `userFrame` positions/names per compat modules.md "CJS/ESM stack positions"
-// (backlog runtime-js/cjs-wrapper-stack-positions, esm-stack-positions); a
-// compile error prints the loader's ModuleLoadError; an eval `require()` miss
+// a compile error prints the loader's ModuleLoadError; an eval `require()` miss
 // lacks the inspected props.
 const UNPRINTED = { header: null, trailer: null } as const;
 const rows: readonly FatalRow[] = [
@@ -102,9 +100,7 @@ const rows: readonly FatalRow[] = [
     name: 'cjs-entry-throw',
     files: { 'fail.cjs': "throw new Error('boom');\n" },
     nodeArgv: ['fail.cjs'],
-    // main's report; the module wrapper shares line 1 (ADR-0450 2026-11-22): native
-    // line, Node's name, line-1 column right of the source by the prefix.
-    residual: { ...UNPRINTED, userFrame: 'at Object.<anonymous> (<root>/fail.cjs:1:112)' },
+    residual: UNPRINTED,
   },
   {
     name: 'eval-throw',
@@ -117,7 +113,7 @@ const rows: readonly FatalRow[] = [
     name: 'esm-entry-throw',
     files: { 'fail.mjs': "throw new Error('boom');\n" },
     nodeArgv: ['fail.mjs'],
-    residual: { ...UNPRINTED, userFrame: 'at eval (<root>/fail.mjs:6:7)' },
+    residual: UNPRINTED,
   },
   {
     name: 'cjs-syntax-error',
