@@ -104,10 +104,11 @@ export async function projectRegistry(
       return key && /^E40[134]$/.test(code)
         ? because(`the key for ${at} was not sent, it would pass through the registry proxy`)
         : error;
+    // Not the browser's own words: they may quote the header.
+    if (error.name === 'TypeError')
+      return new Error(`${at} is down, or does not let this page read it (CORS)`);
     if (code === 'E401' || code === 'E403')
       return because(key ? `${at} refused the key it was given` : `there is no key for ${at}`);
-    if (error.name === 'TypeError')
-      return because(`${at} is down, or does not let this page read it (CORS)`);
     return code ? because(at) : error;
   };
 

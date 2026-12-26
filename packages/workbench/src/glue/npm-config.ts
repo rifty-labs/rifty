@@ -235,7 +235,7 @@ export function takeRegistryFlags(args: readonly string[]): {
     if (arg === '--') return { registry, rest: [...rest, ...args.slice(index)] };
     const [, key, value = args[index + 1]] =
       /^--((?:@[^=]+:)?registry|replace-registry-host|\/\/[^=]+)(?:=(.*))?$/s.exec(arg) ?? [];
-    if (key === undefined || !value) rest.push(arg);
+    if (key === undefined || !value || value.startsWith('-')) rest.push(arg);
     else {
       registry[key] = value;
       if (!arg.includes('=')) index += 1;

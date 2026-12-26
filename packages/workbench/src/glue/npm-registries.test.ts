@@ -84,3 +84,12 @@ it('an address that is not one is named without its text', async () => {
     /^the registry of npm's settings is not a URL$/,
   );
 });
+
+it('a key no header can carry is not quoted', async () => {
+  const { registry } = await registryWith(
+    `registry=http://127.0.0.1:9/\n//127.0.0.1:9/:_authToken=${SECRET}\u0001\n`,
+  );
+  const error = await registry.getPackument('open').catch((failure) => failure);
+  expect(String(error)).toMatch(/^Error: http:\/\/127\.0\.0\.1:9\/ is down, or does not let/);
+  expect(JSON.stringify([error.message, String(error.cause)])).not.toContain(SECRET);
+}, 15_000);

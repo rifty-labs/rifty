@@ -17,10 +17,10 @@ const EXPECTED = `\
 `;
 
 /**
- * Next takes `@next/swc-wasm-nodejs` from a download of its own, past `npm install`; a lock lane has
- * no live registry, so the installed one is named by the variable Next's own tests use.
+ * Next takes `@next/swc-wasm-nodejs` from a download of its own, past `npm install`, at the address
+ * `npm config get registry` prints; the lane's route has that tarball, as the lock names it.
  */
-const BUILD = 'NEXT_TEST_WASM_DIR=node_modules/@next/swc-wasm-nodejs npx next build --webpack';
+const BUILD = 'npx next build --webpack';
 
 const file = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8');
 
@@ -30,6 +30,7 @@ test('next/image answers with the picture resized and compressed, as in Node', a
   await bootOwner(page, {
     workspaceId: 'bu-next-image',
     persistence: 'ephemeral',
+    registryOrigin: 'https://registry.npmjs.org',
     plan: {
       kind: 'node-cli',
       id: 'scratch',
