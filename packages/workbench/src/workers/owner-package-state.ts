@@ -58,6 +58,7 @@ import {
   planOwnerSnapshotApplication,
   snapshotManifestConfig,
 } from './owner-snapshot-application.ts';
+import { mayHaveOwnRegistry, userconfigOf } from './owner-userconfig.ts';
 import {
   type AcquisitionProvenance,
   type PackageAcquisitionProject,
@@ -96,8 +97,6 @@ function hasFirstMaterialization(
 ): config is FirstMaterializationOwnerPackageConfig {
   return Object.hasOwn(config, 'firstMaterialization');
 }
-
-const userconfigOf = (root: string): string => `${guestPrivateRoot(root)}/home/.npmrc`;
 
 function decodeChunk(chunk: string | Uint8Array): string {
   return typeof chunk === 'string' ? chunk : new TextDecoder().decode(chunk);
@@ -154,13 +153,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
 
   const primePrefetch = (config: OwnerPackageConfig): void => {
     if (registry === undefined || originalNpm) return;
-    // Another registry's packages are none of the resolver's: the install will not ask it.
-    const hasOwn = [`${config.cfg.root}/.npmrc`, userconfigOf(config.cfg.root)].some((path) =>
-      new TextDecoder()
-        .decode(optionalFile(options.fsSync, path) ?? undefined)
-        .includes('registry'),
-    );
-    const url = hasOwn ? undefined : resolverUrl?.();
+    const url = mayHaveOwnRegistry(options.fsSync, config.cfg.root) ? undefined : resolverUrl?.();
     const identity = JSON.stringify([
       config.templateId,
       config.cfg.root,
@@ -448,7 +441,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
                 env: { ...options.nodeWorkerRuntimeEnv },
                 stdout: sink,
                 stderr: sink,
-                userconfig: userconfigOf(request.project.root),
+                userconfig: await userconfigOf(options.vfs, request.project.root),
               };
         if (
           request.type === 'terminal-install' &&

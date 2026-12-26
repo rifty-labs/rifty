@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { installHttpRegistry } from '@riftydev/net';
 import { MemoryVfs } from '@riftydev/vfs';
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
+import { takeRegistryFlags } from './npm-config.ts';
 import { projectRegistry } from './npm-registries.ts';
 import { createProxiedRegistryClient } from './registry-fetch.ts';
 
@@ -64,7 +65,8 @@ it.each([
 
 it('a registry in a directory of the connected host goes through the proxy too', async () => {
   const { registry, own } = await registryWith('@acme:registry=https://packages.test/npm/\n');
-  expect(own).toBe(false);
+  // The resolver has the packages of the whole host.
+  expect(own).toBe(true);
   await registry.getPackument('@acme/open');
   await registry.getPackument('open');
   expect(seen.map(({ url }) => url)).toEqual(['/registry/npm/@acme%2Fopen', '/registry/open']);
@@ -102,4 +104,12 @@ it.each([
   const error = await registry.getPackument('open').catch((failure) => failure);
   expect(error.message).toBe(message);
   expect(error.cause).toBeUndefined();
+});
+
+// npm 11.21.3: `npm install --@acme:registry <url>` installs the package at that address.
+it('a key that is not npm’s own has its value after = only', () => {
+  expect(takeRegistryFlags(['--@acme:registry', 'http://own.test/', '--reg', 'u'])).toEqual({
+    registry: { registry: 'u' },
+    rest: ['--@acme:registry', 'http://own.test/'],
+  });
 });

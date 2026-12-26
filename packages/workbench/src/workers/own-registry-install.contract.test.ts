@@ -36,56 +36,62 @@ afterEach(() => {
 const FROM_OWN = ['own.test/ms Bearer npm_S3cret', 'own.test/ms/-/ms-2.0.0.tgz Bearer npm_S3cret'];
 
 it.each([
-  ['the project’s', `${ROOT}/.npmrc`],
-  ['the user’s', '/work/guest/home/.npmrc'],
-  ['none', undefined],
-])('COI: opening a project with a registry in .npmrc: %s', async (_name, npmrc) => {
-  const pair = createMemoryFs();
-  const { authority, installStampClaims } = createOwnerVfsAuthorityComposition(pair.fsSync, {
-    ownerEpoch: 'own-registry-install',
-    initialRoots: ['/'],
-  });
-  setSyncMirror(authority, { async: pair.vfs });
-  const write = (path: string, text: string) => {
-    authority.mkdirSync(path.slice(0, path.lastIndexOf('/')), { recursive: true });
-    authority.writeFileSync(path, new TextEncoder().encode(text));
-  };
-  write(`${ROOT}/package.json`, manifest);
-  if (npmrc) write(npmrc, NPMRC);
-  const config = {
-    cfg: {
-      runtime: 'vite' as const,
-      root: ROOT,
-      port: 5173,
-      entryPath: `${ROOT}/main.ts`,
-      packageName: 'app',
-      packageVersion: '1.0.0',
-      installDeps: { ms: '2.0.0' },
-      packageJson: manifest,
-      seedFiles: {},
-    },
-    ...{ templateId: 'own', slug: 'own', fromScratch: true },
-  };
-  const state = createOwnerPackageState({
-    initial: config,
-    primeInitialPrefetch: true,
-    vfs: new SyncMirrorVfs(),
-    fsSync: authority,
-    installStampClaims,
-    flush: async () => ({ failures: [], total: 0 }),
-    nodeWorkerRuntimeEnv: {},
-    log: () => {},
-    registry: createProxiedRegistryClient({ proxyPrefix: registryUrl }),
-    resolverUrl: () => 'https://eddy.test/resolve',
-    resolverBundleBaseUrl: () => undefined,
-    resolverPin: () => undefined,
-  });
-  await state.activateAndEnsure(config);
-  await state.quiesce();
-  if (npmrc) expect(asked).toEqual(FROM_OWN);
-  else expect(asked[0]).toBe('eddy.test/resolve no key');
-  expect(authority.existsSync(`${ROOT}/node_modules/ms/package.json`)).toBe(true);
-});
+  ['the project’s', `${ROOT}/.npmrc`, undefined],
+  ['the user’s', '/work/guest/home/.npmrc', undefined],
+  ['the user’s, in the project', `${ROOT}/user.npmrc`, './user.npmrc'],
+  ['the user’s, in HOME', '/work/guest/home/user.npmrc', '~/user.npmrc'],
+  ['none', undefined, undefined],
+])(
+  'COI: opening a project with a registry in .npmrc: %s',
+  async (_name, npmrc, userconfig?: string) => {
+    const pair = createMemoryFs();
+    const { authority, installStampClaims } = createOwnerVfsAuthorityComposition(pair.fsSync, {
+      ownerEpoch: 'own-registry-install',
+      initialRoots: ['/'],
+    });
+    setSyncMirror(authority, { async: pair.vfs });
+    const write = (path: string, text: string) => {
+      authority.mkdirSync(path.slice(0, path.lastIndexOf('/')), { recursive: true });
+      authority.writeFileSync(path, new TextEncoder().encode(text));
+    };
+    write(`${ROOT}/package.json`, manifest);
+    if (npmrc) write(npmrc, NPMRC);
+    if (userconfig) write(`${ROOT}/.npmrc`, `userconfig=${userconfig}\n`);
+    const config = {
+      cfg: {
+        runtime: 'vite' as const,
+        root: ROOT,
+        port: 5173,
+        entryPath: `${ROOT}/main.ts`,
+        packageName: 'app',
+        packageVersion: '1.0.0',
+        installDeps: { ms: '2.0.0' },
+        packageJson: manifest,
+        seedFiles: {},
+      },
+      ...{ templateId: 'own', slug: 'own', fromScratch: true },
+    };
+    const state = createOwnerPackageState({
+      initial: config,
+      primeInitialPrefetch: true,
+      vfs: new SyncMirrorVfs(),
+      fsSync: authority,
+      installStampClaims,
+      flush: async () => ({ failures: [], total: 0 }),
+      nodeWorkerRuntimeEnv: {},
+      log: () => {},
+      registry: createProxiedRegistryClient({ proxyPrefix: registryUrl }),
+      resolverUrl: () => 'https://eddy.test/resolve',
+      resolverBundleBaseUrl: () => undefined,
+      resolverPin: () => undefined,
+    });
+    await state.activateAndEnsure(config);
+    await state.quiesce();
+    if (npmrc) expect(asked).toEqual(FROM_OWN);
+    else expect(asked[0]).toBe('eddy.test/resolve no key');
+    expect(authority.existsSync(`${ROOT}/node_modules/ms/package.json`)).toBe(true);
+  },
+);
 
 it('no-COI: toolchain.install of a project with a registry in .npmrc', async () => {
   const { vfs, fsSync } = createMemoryFs();

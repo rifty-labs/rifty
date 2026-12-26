@@ -2,6 +2,7 @@ import type { NpmTreeOptions } from '@riftydev/npm-client';
 import { RIFTY_ACCOUNT } from '@riftydev/runtime-js/internal';
 import type { CommandContext } from '@riftydev/shell';
 import type { Vfs } from '@riftydev/vfs';
+import { normalizePath } from '@riftydev/vfs/internal';
 
 /** nopt's Boolean reading of a config string, which `.npmrc` and `npm_config_*` share. */
 export function npmBoolean(text: string): boolean {
@@ -32,8 +33,9 @@ interface NpmConfigEntry {
 /** Every setting as its text: the user's `.npmrc`, over it the project's, over both `npm_config_*`. */
 export async function readNpmConfig(
   vfs: Vfs,
-  { cwd, env = {}, userconfig = npmUserConfig(env) }: NpmConfigSource,
+  source: NpmConfigSource,
 ): Promise<Map<string, NpmConfigEntry>> {
+  const { cwd, env = {}, userconfig = await npmUserConfig(vfs, source) } = source;
   const config = new Map<string, NpmConfigEntry>();
   const files = [
     [userconfig, '~/.npmrc'],
@@ -53,9 +55,16 @@ export async function readNpmConfig(
   return config;
 }
 
-/** The user's `.npmrc` as a program names it. */
-export const npmUserConfig = (env: Readonly<Record<string, string>>): string =>
-  npmEnvValue(env, 'userconfig') ?? `${env.HOME ?? RIFTY_ACCOUNT.homedir}/.npmrc`;
+/** The user's `.npmrc` as a program names it: the project's may say where. `from`: npm's own cwd. */
+export async function npmUserConfig(
+  vfs: Vfs,
+  { cwd, env = {} }: NpmConfigSource,
+  from = cwd,
+): Promise<string> {
+  const set = (await readNpmConfig(vfs, { cwd, env, userconfig: null })).get('userconfig')?.value;
+  const path = (set || '~/.npmrc').replace(/^~(?=\/)/, env.HOME ?? RIFTY_ACCOUNT.homedir);
+  return normalizePath(path.startsWith('/') ? path : `${from}/${path}`);
+}
 
 /** The key of an `npm_config_*` variable; the ones that start with `//` are taken as written. */
 function npmEnvKey(name: string): string | undefined {
@@ -223,7 +232,7 @@ export function takeNpmFlags(
   return { flags, rest };
 }
 
-/** `--registry`, `--@scope:registry` and the like: the value after `=` or as the next word. */
+/** `--registry <url>` and the like; npm takes a key that is not its own only with `=`. */
 export function takeRegistryFlags(args: readonly string[]): {
   readonly registry: Readonly<Record<string, string>>;
   readonly rest: readonly string[];
@@ -234,10 +243,12 @@ export function takeRegistryFlags(args: readonly string[]): {
     const arg = args[index]!;
     if (arg === '--') return { registry, rest: [...rest, ...args.slice(index)] };
     const [, key, value = args[index + 1]] =
-      /^--((?:@[^=]+:)?registry|replace-registry-host|\/\/[^=]+)(?:=(.*))?$/s.exec(arg) ?? [];
+      /^--(reg(?:istry)?|replace-registry-host|(?:@[^=]+:registry|\/\/[^=]+)(?==))(?:=(.*))?$/s.exec(
+        arg,
+      ) ?? [];
     if (key === undefined || !value || value.startsWith('-')) rest.push(arg);
     else {
-      registry[key] = value;
+      registry[key === 'reg' ? 'registry' : key] = value;
       if (!arg.includes('=')) index += 1;
     }
   }

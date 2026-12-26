@@ -184,6 +184,39 @@ const ROWS: Readonly<Record<string, () => Row>> = {
     },
     lines: [`HOME=$PWD/home ${FROM_FILES}npm install`],
   }),
+  'the project’s userconfig, from the directory npm runs in and from HOME': () => ({
+    files: {
+      '.npmrc': 'userconfig=./user.npmrc\n',
+      'user.npmrc': scope('files'),
+      'home/user.npmrc': scope('files'),
+      'sub/user.npmrc': scope('split') + keyed('split', `_authToken=${TOKEN}`),
+      'package.json': JSON.stringify({ dependencies: DEPENDENCIES, scripts: { prepare: 'env' } }),
+    },
+    lines: [
+      'npm install',
+      `${REINSTALL}; cd sub; npm install; cd ..`,
+      `${REINSTALL}; echo 'userconfig=~/user.npmrc' > .npmrc; HOME=$PWD/home npm install`,
+    ],
+  }),
+  'npm_config_userconfig, from the directory npm runs in and from HOME': () => ({
+    files: { '.npmrc': 'userconfig=./none\n', 'home/user.npmrc': scope('files') },
+    lines: [
+      'npm_config_userconfig=./home/user.npmrc npm install',
+      `${REINSTALL}; HOME=$PWD/home npm_config_userconfig='~/user.npmrc' npm install`,
+    ],
+  }),
+  'a registry without a slash at the end, a key with it': () => ({
+    files: {
+      '.npmrc': scope('own').replace('/npm/', '/npm') + keyed('own', `_authToken=${TOKEN}`),
+    },
+    lines: ['npm install'],
+  }),
+  'the lower-case key npm had before': () => ({
+    files: { '.npmrc': `_authtoken=${TOKEN}\n` },
+    lines: ['npm install'],
+    says: /`_authtoken` is not allowed in project config$/m,
+  }),
+  '--reg': () => ({ lines: [`npm install --reg=${at.files}/npm/`] }),
   'installed from the common one, then from its own': () => ({
     lines: [
       'npm install',
@@ -213,11 +246,11 @@ const ROWS: Readonly<Record<string, () => Row>> = {
     lines: [`${FROM_FILES}npm ci`],
   }),
   ...Object.fromEntries(
-    ['always', 'localhost', 'http://localhost/old'].map((setting) => [
+    ['always', 'localhost', 'localhost:<port>', 'http://localhost/old'].map((setting) => [
       `replace-registry-host=${setting}`,
       () => ({
         files: {
-          '.npmrc': `registry=${at.files}/npm/\nreplace-registry-host=${setting}\n`,
+          '.npmrc': `registry=${at.files}/npm/\nreplace-registry-host=${setting.replace('<port>', new URL(at.own).port)}\n`,
           'package-lock.json': lockAt(
             `${elsewhere('own')}${setting.endsWith('/old') ? '/old' : ''}`,
             'files',
@@ -270,8 +303,11 @@ async function play(who: 'npm' | 'coi' | 'no-coi', { files, lines }: Row) {
     const { code, output, own, installed } = await project.run(
       who === 'npm' ? `export npm_config_cache="$PWD-cache"; ${line}` : line,
     );
-    const { '.npmrc': _, 'home/.npmrc': __, 'package-lock.json': lock, ...others } = own;
-    const written = [output, lock ?? '', ...Object.values(others), ...Object.values(installed)];
+    const { 'package-lock.json': lock } = own;
+    const others = Object.entries(own).flatMap(([path, text]) =>
+      path.endsWith('npmrc') ? [] : text,
+    );
+    const written = [output, ...others, ...Object.values(installed)];
     // npm's come from its logs, those of the lines before too.
     const now = common.slice(who === 'npm' ? earlier : 0);
     if (who === 'npm') earlier = common.length;
@@ -336,6 +372,7 @@ it.each([
 it.each([
   'registry',
   'registry --no-workspaces',
+  'registry --silent',
   'registry --registry http://flag.test/',
   '@acme:registry',
   '@none:registry',

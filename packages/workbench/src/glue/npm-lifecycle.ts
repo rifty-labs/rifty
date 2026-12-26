@@ -38,7 +38,6 @@ export function npmCommandEnv(
     npm_config_globalconfig: `${globalPrefix}/etc/npmrc`,
     npm_config_init_module: joinPath(home, '.npm-init.js'),
     npm_config_noproxy: '',
-    npm_config_userconfig: joinPath(home, '.npmrc'),
     ...env,
     COLOR: '0',
     EDITOR: env.EDITOR || env.VISUAL || 'vi',

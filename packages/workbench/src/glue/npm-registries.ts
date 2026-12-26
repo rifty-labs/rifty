@@ -34,7 +34,7 @@ function loginOf(name: string, password: string, setting: string): string {
   return btoa(String.fromCharCode(...login));
 }
 
-/** `own`: npm's settings name a registry the proxy does not serve. */
+/** `own`: npm's settings name a registry that is not the connected one: the resolver knows no other. */
 export async function projectRegistry(
   vfs: Vfs,
   source: NpmConfigSource,
@@ -93,6 +93,9 @@ export async function projectRegistry(
     const [prefix, path] = [from?.pathname, common.url.pathname].map((it) =>
       it?.replace(/\/$/, ''),
     );
+    // With a port in it: pacote's `remote.js`.
+    if (set === resolved.host && host !== resolved.hostname)
+      return new URL(resolved.pathname, common.url);
     if (set !== 'always' && host !== resolved.hostname) return resolved;
     if (prefix && !under(resolved.pathname, prefix)) return resolved;
     const url = new URL(resolved.pathname + resolved.search, common.url);
@@ -128,14 +131,15 @@ export async function projectRegistry(
     return code ? because(at) : error;
   };
 
+  const isConnected = (url: URL) => proxied(url)?.replace(/\/$/, '') === connected.baseUrl;
+
   const registry: PackageRegistry = {
     async getPackument(name, options) {
-      const address = registryOf(name);
-      const { url } = address;
-      const key = authorizationOf(address);
+      const { url, basic } = registryOf(name);
+      const asked = `${url.href.replace(/\/$/, '')}/${name.replace('/', '%2f')}`;
+      const key = authorizationOf({ url: new URL(asked), basic }, url);
       const viaProxy = proxied(url);
-      const isWhole = viaProxy?.replace(/\/$/, '') === connected.baseUrl;
-      const client = isWhole
+      const client = isConnected(url)
         ? connected
         : viaProxy === undefined
           ? direct(url.href, key)
@@ -159,7 +163,7 @@ export async function projectRegistry(
   const named = keys.filter((key) => key === 'registry' || /^@.+:registry$/.test(key));
   const own = named.some((key) => {
     const address = setting(key);
-    return address !== undefined && proxied(addressOf(address, key).url) === undefined;
+    return address !== undefined && !isConnected(addressOf(address, key).url);
   });
   return { registry, own };
 }
@@ -169,12 +173,14 @@ function assertKeysHaveHosts(
   config: Awaited<ReturnType<typeof readNpmConfig>>,
   registry: URL,
 ): void {
-  const problems = ['_auth', '_authToken', 'username', '_password'].flatMap((key) => {
+  const refused = ['_authtoken', '-authtoken', '_auth', '_authToken', 'username', '_password'];
+  const problems = refused.flatMap((key) => {
     const { value, from } = config.get(key) ?? {};
     if (!value || from === 'the environment') return [];
     const where = `${from === '.npmrc' ? 'project' : 'user'} config`;
     const pair = { username: '_password', _password: 'username' }[key];
-    if (pair && !config.get(pair)?.value) return [`\`${key}\` is not allowed in ${where}`];
+    if (/authtoken/.test(key) || (pair && !config.get(pair)?.value))
+      return [`\`${key}\` is not allowed in ${where}`];
     const to = `//${registry.host}${new URL('.', registry).pathname}:${key}`;
     return [`\`${key}\` must be renamed to \`${to}\` in ${where}`];
   });

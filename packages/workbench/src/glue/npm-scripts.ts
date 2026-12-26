@@ -9,6 +9,7 @@ import { normalizePath } from '@riftydev/vfs/internal';
 import {
   type NpmContext,
   joinFlagValues,
+  npmEnvValue,
   npmIgnoreScripts,
   npmSettingsEnv,
   npmUserConfig,
@@ -68,7 +69,8 @@ export function npmCommand(deps: NpmScriptCommandDeps, install: NpmInstallHandle
     const prefixed = invocation.explicitPrefix
       ? mapped
       : { ...mapped, cwd: await nearestNpmPrefix(deps.vfs, mapped.cwd) };
-    const userconfig = userConfigOf(rawContext, deps.mapInvocationContext);
+    const userFile = await npmUserConfig(deps.vfs, prefixed, rawContext.cwd);
+    const userconfig = ownerPath(userFile, rawContext, deps.mapInvocationContext);
     const ctx = await atLogLevel(deps.vfs, { ...prefixed, userconfig }, flag);
     if (ctx === null) return 1;
     const asNpm = async (command: string): Promise<NpmContext> => {
@@ -80,7 +82,10 @@ export function npmCommand(deps: NpmScriptCommandDeps, install: NpmInstallHandle
         cwd: rawContext.cwd,
         prefix: deps.toGuestPath?.(ctx.cwd) ?? ctx.cwd,
         explicitPrefix: invocation.explicitPrefix,
-        settings: await npmSettingsEnv(deps.vfs, ctx, flags, registry.registry),
+        settings: {
+          ...(await npmSettingsEnv(deps.vfs, ctx, flags, registry.registry)),
+          ...(!npmEnvValue(ctx.env, 'userconfig') && { npm_config_userconfig: userFile }),
+        },
       });
       return { ...ctx, env };
     };
@@ -133,13 +138,13 @@ export function npmCommand(deps: NpmScriptCommandDeps, install: NpmInstallHandle
   };
 }
 
-/** The user's `.npmrc` as the owner stores it; null: no program can write there. */
-function userConfigOf(
+/** Where the owner stores it; null: no program can write there. */
+function ownerPath(
+  path: string,
   ctx: CommandContext,
   toOwner: NpmScriptCommandDeps['mapInvocationContext'],
 ): string | null {
   try {
-    const path = npmUserConfig(ctx.env);
     return toOwner?.({ ...ctx, cwd: path }).cwd ?? path;
   } catch {
     return null;

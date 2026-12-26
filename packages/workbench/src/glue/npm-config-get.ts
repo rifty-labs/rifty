@@ -60,6 +60,7 @@ export async function npmConfigGet(
     }
     values.push(keys.length > 1 ? `${key}=${value}` : String(value));
   }
-  log.output(`${values.join('\n')}\n`);
+  // At `silent` too.
+  ctx.stdout.write(`${values.join('\n')}\n`);
   return 0;
 }
