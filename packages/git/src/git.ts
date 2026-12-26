@@ -1,15 +1,4 @@
-/**
- * `makeGit` — typed facade over isomorphic-git, bound to one VFS-backed repo
- * (`{ fs, dir }`). LOCAL porcelain + the NETWORK verbs (clone/fetch/pull/push)
- * over smart-HTTP via `@riftydev/net`. Non-smart-HTTP transports (ssh/git/…) and
- * the browser cross-origin-without-proxy wall loud-throw {@link NotImplementedError}
- * (see {@link assertSupportedTransport} / {@link assertCorsReachable}) — never a
- * silent stub. Underlying isomorphic-git network errors surface via
- * {@link mapGitNetworkError} (rethrown, never swallowed).
- */
-import { NotImplementedError } from '@riftydev/io';
 import git, {
-  Errors,
   type GitAuth,
   type FsClient,
   type ServerRef,
@@ -33,11 +22,13 @@ import { getGitCorsProxyUrl } from './cors-proxy.ts';
 import { createTag } from './create-tag.ts';
 import {
   AuthenticationFailedError,
-  NotCommitError,
+  LostHistoryError,
+  LostTipError,
   PathspecError,
   assertCorsReachable,
   assertSupportedTransport,
   escapedLogin,
+  isGitNotFound,
   mapGitNetworkError,
 } from './errors.ts';
 import {
@@ -50,11 +41,10 @@ import { fetchFrom, pullFrom } from './fetch.ts';
 import { type GitFs, worktreeLinksAsLeaves } from './fs-adapter.ts';
 import { pushTarget } from './git-push.ts';
 import { stashChanges } from './git-stash.ts';
-import { history } from './history.ts';
+import { type HistoryEntry, history, parseTips } from './history.ts';
 import { riftyGitHttp } from './http-plugin.ts';
 import { initRepository } from './init.ts';
 import { type StashAuthor, withShownConfig } from './isomorphic-config.ts';
-import { changesFor } from './left-behind.ts';
 import { isBinary } from './line-count.ts';
 import { lineDiff } from './line-diff.ts';
 import { loginWhenAsked } from './login-when-asked.ts';
@@ -73,7 +63,8 @@ import {
   replaceSetting,
 } from './repo-config.ts';
 import { type Written, assertMerged, resetIndex, unmergedPaths } from './reset-index.ts';
-import { shallowCommits } from './shallow.ts';
+import { revisionsOf, toLogEntry } from './revision.ts';
+import { type ShortId, shortIds } from './short-ids.ts';
 import { clearStashes, listStashes } from './stash-log.ts';
 import { ignoredPaths, isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
 import { follow, guessRemoteBranch, switchRef } from './switch-ref.ts';
@@ -92,6 +83,7 @@ import type {
   DiffInput,
   FetchArgs,
   GitIdentity,
+  GitRef,
   LogEntry,
   LogOptions,
   MakeGitOptions,
@@ -147,6 +139,9 @@ export interface Git {
   /** The files a commit changed since its first parent. */
   commitStat(oid: string): Promise<FileStat[]>;
   log(args?: LogOptions): Promise<LogEntry[]>;
+  refs(): Promise<GitRef[]>;
+  /** Shortens names as the repository's size and `core.abbrev` say. */
+  shortIds(): Promise<ShortId>;
   /** Read a local git config value, undefined if unset; `bare` for a name without `=`, by default ''. */
   getConfig(path: string, bare?: string): Promise<string | undefined>;
   /** Write a local git config value into `.git/config`. */
@@ -235,6 +230,7 @@ export function makeGit(opts: MakeGitOptions): Git {
     dir: opts.dir,
     http: opts.http ?? riftyGitHttp(),
     corsProxy: opts.corsProxy ?? getGitCorsProxyUrl(),
+    cache: {},
   };
   return guardSurface(
     (own) => gitOver(opts, bound, own),
@@ -242,7 +238,10 @@ export function makeGit(opts: MakeGitOptions): Git {
   );
 }
 
-type Bound = Required<Pick<MakeGitOptions, 'fs' | 'dir' | 'http' | 'corsProxy'>>;
+interface Bound extends Required<Pick<MakeGitOptions, 'fs' | 'dir' | 'http' | 'corsProxy'>> {
+  /** The packs isomorphic-git has read, by name; else it reads them again for each object. */
+  readonly cache: object;
+}
 
 /** The facade over the fs of one operation. */
 function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git {
@@ -284,128 +283,9 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
   const specMatches = (path: string, specs: string[]): boolean =>
     specs.some((s) => pathspecMatch(path, s));
 
-  const toLogEntry = ({
-    oid,
-    commit,
-  }: {
-    oid: string;
-    commit: {
-      message: string;
-      author: GitIdentity;
-      committer: GitIdentity;
-      tree: string;
-      parent: string[];
-    };
-  }): LogEntry => ({
-    oid,
-    message: commit.message,
-    author: commit.author,
-    committer: commit.committer,
-    tree: commit.tree,
-    parents: commit.parent,
-  });
-
-  const readCommit = async (oid: string): Promise<LogEntry> => {
-    const read = await git.readCommit({ fs, dir, oid: await peelTagToCommit(oid) });
-    const entry = toLogEntry(read);
-    const cut = (await shallowCommits({ fs: carrier.fs, dir })).has(read.oid);
-    return cut ? { ...entry, parents: [] } : entry;
-  };
-
-  const resolvePlain = async (ref: string): Promise<string> => {
-    if (/^[0-9a-f]{40}$/i.test(ref)) return ref.toLowerCase();
-    const [named] = await refsMeant({ fs: carrier.fs, dir }, ref);
-    if (named) return named.oid;
-    // A branch `1234` comes before the commit whose id starts so.
-    if (!/^[0-9a-f]{4,39}$/i.test(ref)) throw new Errors.NotFoundError(ref);
-    return git.expandOid({ fs, dir, oid: ref.toLowerCase() });
-  };
-
-  type Seen = (oid: string) => Promise<unknown>;
-  const peelTag = async (oid: string, see?: Seen): Promise<{ oid: string; type: string }> => {
-    let current = oid;
-    const seen = new Set<string>();
-    while (true) {
-      if (seen.has(current)) throw new Error(`tag cycle while peeling ${oid}`);
-      seen.add(current);
-      await see?.(current);
-      const obj = await git.readObject({ fs, dir, oid: current, format: 'parsed' });
-      if (obj.type !== 'tag') return { oid: current, type: obj.type };
-      const tag = obj.object as { object: string };
-      current = tag.object;
-    }
-  };
-
-  const peelTagToCommit = async (oid: string, see?: Seen): Promise<string> => {
-    const peeled = await peelTag(oid, see);
-    if (peeled.type !== 'commit') {
-      throw new NotCommitError(peeled.oid, peeled.type);
-    }
-    return peeled.oid;
-  };
-
-  const resolveRevision = async (rev: string, asGit = false): Promise<string> => {
-    if (rev.includes('@{')) {
-      throw new NotImplementedError('git.revspec.reflog', `unsupported reflog revspec: ${rev}`);
-    }
-    if (/\^\{/.test(rev)) {
-      throw new NotImplementedError('git.revspec.peel', `unsupported peel revspec: ${rev}`);
-    }
-    const repo = { fs: carrier.fs, dir, cache: {} };
-    const see = asGit ? (at: string) => changesFor(repo, at) : undefined;
-    const firstMarker = rev.search(/[~^]/);
-    if (firstMarker === -1) return peelTagToCommit(await resolvePlain(rev), see);
-    let oid = await peelTagToCommit(await resolvePlain(rev.slice(0, firstMarker)), see);
-    const shallow = await shallowCommits(repo);
-    const cache = {}; // Else each step reads the index of the pack again.
-    const parentsOf = async (at: string) => {
-      await see?.(at);
-      return shallow.has(at)
-        ? []
-        : (await git.readCommit({ fs, dir, oid: at, cache })).commit.parent;
-    };
-    let i = firstMarker;
-    while (i < rev.length) {
-      const op = rev[i];
-      i += 1;
-      let digits = '';
-      while (i < rev.length && /\d/.test(rev[i] as string)) {
-        digits += rev[i] as string;
-        i += 1;
-      }
-      if (digits === '' && i < rev.length && /[{}:A-Za-z_/-]/.test(rev[i] as string)) {
-        throw new NotImplementedError('git.revspec.syntax', `unsupported revspec: ${rev}`);
-      }
-      if (op === '~') {
-        const n = digits === '' ? 1 : Number(digits);
-        for (let step = 0; step < n; step++) {
-          const [parent] = await parentsOf(oid);
-          if (parent === undefined) throw new Error(`revision ${rev} has no parent`);
-          oid = parent;
-        }
-      } else if (op === '^') {
-        if (digits !== '' && Number(digits) === 0) continue;
-        const parentIndex = digits === '' ? 0 : Number(digits) - 1;
-        const parent = (await parentsOf(oid))[parentIndex];
-        if (parent === undefined)
-          throw new Error(`revision ${rev} has no parent ${parentIndex + 1}`);
-        oid = parent;
-      } else {
-        throw new NotImplementedError('git.revspec.syntax', `unsupported revspec: ${rev}`);
-      }
-    }
-    return oid;
-  };
-
-  const resolveObjectRevision = async (rev: string): Promise<string> => {
-    if (rev.includes('@{')) {
-      throw new NotImplementedError('git.revspec.reflog', `unsupported reflog revspec: ${rev}`);
-    }
-    if (/\^\{/.test(rev)) {
-      throw new NotImplementedError('git.revspec.peel', `unsupported peel revspec: ${rev}`);
-    }
-    return rev.search(/[~^]/) === -1 ? resolvePlain(rev) : resolveRevision(rev);
-  };
+  const { refs, peelTagToCommit, readCommit, resolveRevision, resolveObjectRevision } = revisionsOf(
+    { ...repo, cache: bound.cache },
+  );
 
   /** Files and submodules. */
   const ENTRIES = ['blob', 'commit'];
@@ -751,13 +631,24 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       const [head] = await refsMeant(repo, 'HEAD');
       await resetIndex(repo, head?.oid, { pathspecs: [pathspecs].flat(), noMatch });
     },
-    async log(args = {}) {
-      if (args.depth === 0) return [];
-      const commitOf = async (rev: string) => peelTagToCommit(await resolveRevision(rev));
-      const from = await commitOf(args.ref || 'HEAD');
-      const not = args.not === undefined ? undefined : await commitOf(args.not);
-      const { depth, filepath: path } = args;
-      return (await history({ fs: carrier.fs, dir }, { from, not, depth, path })).map(toLogEntry);
+    refs,
+    shortIds: () => shortIds(repo),
+    async log({ ref, filepath, ...rest } = {}) {
+      const repo = { fs: carrier.fs, dir, cache: bound.cache };
+      const commitOf = async (rev: string) => {
+        const oid = await resolveObjectRevision(rev);
+        return peelTagToCommit(oid).catch((error: unknown) => {
+          throw isGitNotFound(error) ? new LostTipError(rev) : error;
+        });
+      };
+      const tips = await parseTips(repo, [ref || 'HEAD'].flat(), commitOf);
+      const paths = [filepath ?? []].flat();
+      const found = await history(repo, { tips, paths, ...rest }).catch((error: unknown) => {
+        if (!(error instanceof LostHistoryError)) throw error;
+        const { lost, child, why, listed } = error as LostHistoryError<HistoryEntry>;
+        throw new LostHistoryError(lost, child, why, listed.map(toLogEntry));
+      });
+      return found.map(toLogEntry);
     },
     currentBranch() {
       return curBranch();

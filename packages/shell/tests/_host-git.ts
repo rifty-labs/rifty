@@ -63,6 +63,10 @@ export function native(cwd: string, args: string[], env: Env = {}) {
   return { code: run.status, out: run.stdout, err: run.stderr };
 }
 
+const [, major, minor] = /(\d+)\.(\d+)/.exec(native('/', ['--version']).out) ?? [];
+/** The host's git is older than 2.56, whose answers rifty gives where the two differ. */
+export const older = Number(major) === 2 && Number(minor) < 56;
+
 /** Host-side setup in a repository copy. */
 export class Repo {
   constructor(readonly dir: string) {}

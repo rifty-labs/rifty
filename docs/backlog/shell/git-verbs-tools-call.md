@@ -11,7 +11,6 @@ code: [packages/shell/src/commands/git.ts]
 ## Context
 
 Evidence §git verbs. A flag git has and rifty lacks must refuse by name, in every verb.
-`git log -- f/`, where `f` is a file, lists the history of `f`, git lists nothing (PR #1480).
 `rev-parse --abbrev-ref heads/main` and `tags/v1` keep the prefix git drops; with a tag named as the
 branch git answers `heads/main` for `HEAD`, rifty `main` (PR #1226 review). Then the missing verbs.
 

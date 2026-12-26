@@ -13,6 +13,8 @@ export {
   FileOrRemoteBranchError,
   isGitNotFound,
   mapGitNetworkError,
+  LostHistoryError,
+  LostTipError,
   MergeRefusedError,
   MergeStoppedError,
   MissingUpstreamError,
@@ -48,6 +50,7 @@ export { madeBut } from './commit-tree.ts';
 export { EMPTY_COMMIT_MESSAGE_ERROR, commitRefusal } from './commit-refusal.ts';
 export { type GitFs, type GitStat, vfsToGitFs } from './fs-adapter.ts';
 export { makeGit } from './git.ts';
+export type { ShortId } from './short-ids.ts';
 export { pathspecMatch } from './pathspec.ts';
 export {
   isGitStatusMatrixCode,
@@ -79,7 +82,9 @@ export type {
   FetchArgs,
   GitAuthProvider,
   GitIdentity,
+  GitRef,
   LogEntry,
+  BracketPath,
   LogOptions,
   MakeGitOptions,
   FastForward,
