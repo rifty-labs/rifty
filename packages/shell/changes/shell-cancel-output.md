@@ -1,0 +1,1 @@
+- After Ctrl+C returns status 130, a detached command can no longer write to the terminal or overwrite a redirected file. Cancelling during redirect setup or command loading also prevents a late start.

@@ -38,6 +38,7 @@ import {
   outputsOf,
   redirected,
   rootFds,
+  untilClosed,
   untouched,
   writerOf,
 } from './fds.ts';
@@ -642,12 +643,14 @@ export class Shell {
     const { foreground } = options;
     // The shell itself, not a subshell, a stage or a job of it.
     const becomes = exec && !state.inner && !state.alone;
+    let closed = false;
+    const output = untilClosed(() => closed);
     const ctx: CommandContext = {
       cwd: state.cwd,
       argv0: cmd,
       env: call.env,
-      stdout: writerOf(fds, 1),
-      stderr,
+      stdout: output(writerOf(fds, 1)),
+      stderr: output(stderr),
       isTTY,
       stderrIsTTY: fds.get(2)?.tty === true,
       ...(becomes ? { replaces: this.process && untouched(fds) ? 'process' : 'place' } : {}),
@@ -683,12 +686,8 @@ export class Shell {
         shellCommandExitCode(raced);
         return raced;
       }
-      if (!options.awaitAbortSettlement) {
-        // Prompt-abort hosts detach from a non-cooperative handler; supervise
-        // physical children with awaitAbortSettlement instead.
-        void running.then(undefined, () => {});
-        throw new Interrupted();
-      }
+      // abortRace already observes a detached handler's eventual rejection.
+      if (!options.awaitAbortSettlement) throw new Interrupted();
       const settled = await running;
       shellCommandExitCode(settled);
       // A `sh` dies by the key itself; after `exec` it is the program.
@@ -703,6 +702,8 @@ export class Shell {
       // message ("Not implemented: shell.X.flag (…)") is the right altitude.
       stderr.write(`${cmd}: ${(err as Error).message}\n`);
       return 1;
+    } finally {
+      closed = true;
     }
   }
 

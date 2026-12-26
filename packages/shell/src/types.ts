@@ -79,6 +79,7 @@ export interface CommandContext {
   env: Record<string, string>;
   /** File namespace owned by this shell invocation. */
   readonly fileSystem?: FsSync;
+  /** Writes reach the descriptors until the handler settles or the shell detaches on abort. */
   stdout: Writer;
   stderr: Writer;
   /** Present when input is connected (pipe RHS, `<` redirect, interactive). */
