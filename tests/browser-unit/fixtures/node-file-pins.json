@@ -775,12 +775,12 @@
     "domain-rejections-for-await.js": "node",
     "domain-rejections-tick-after-jobs.js": "node",
     "domain-in-a-kept-realm": "node",
-    "domain-random-2": "node",
     "domain-random-3": "node",
-    "domain-random-7": "node",
     "domain-random-11": "node",
     "domain-random-12": "node",
-    "domain-random-13": "node"
+    "domain-random-13": "node",
+    "domain-random-24": "node",
+    "domain-random-37": "node"
   },
   "COI": {
     "register-hooks": "node",
@@ -1693,12 +1693,12 @@
     "domain-rejections-for-await.js": "node",
     "domain-rejections-tick-after-jobs.js": "node",
     "domain-in-a-kept-realm": "node",
-    "domain-random-2": "node",
     "domain-random-3": "node",
-    "domain-random-7": "node",
     "domain-random-11": "node",
     "domain-random-12": "node",
-    "domain-random-13": "node"
+    "domain-random-13": "node",
+    "domain-random-24": "node",
+    "domain-random-37": "node"
   },
   "isolate": {
     "first-line-html-close": "node",

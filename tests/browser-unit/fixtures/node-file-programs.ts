@@ -462,7 +462,8 @@ export const builtinPrograms: readonly NodeFileProgram[] = [
       files: { 'main.js': text as string },
       argv: ['main.js'],
     })),
-  ...[2, 3, 7, 11, 12, 13].map((seed) => ({
+  // Seeds whose Node prints no DEP0097, which rifty never does (compat modules.md).
+  ...[3, 11, 12, 13, 24, 37].map((seed) => ({
     name: `domain-random-${seed}`,
     files: { 'main.js': domainProgram(seed, 40) },
     argv: ['main.js'],

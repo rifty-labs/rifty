@@ -75,7 +75,7 @@ const serve = (request, ms) => Raven.context(() => {
     setImmediate(() => process.nextTick(() => Raven.captureMessage('tick')));
   }, ms);
 });
-serve('a', 30);
+serve('a', 300);
 serve('b', 5);
 setTimeout(() => {
   Raven.captureMessage('outside');
@@ -83,7 +83,7 @@ setTimeout(() => {
     Raven.setContext({ tags: { request: 'c' } });
     setTimeout(() => { throw new Error('boom'); }, 1);
   });
-}, 80);
+}, 600);
 `,
 };
 
