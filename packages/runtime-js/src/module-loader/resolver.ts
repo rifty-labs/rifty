@@ -33,6 +33,7 @@ import { requireTsconfigPaths } from './tsconfig-preload.ts';
 import type { TwinSubstitution } from './twin-substitution.ts';
 
 const objectCreate = Object.create;
+const objectHasOwn = Object.hasOwn;
 const safeReflectApply = Reflect.apply.bind(Reflect);
 const stringEndsWithPrimordial = String.prototype.endsWith;
 const utf8 = new TextDecoder('utf-8');
@@ -756,12 +757,11 @@ function resolveExports(field: ExportsField, subpath: string, esm: boolean): str
   if (field === null || typeof field !== 'object') return null;
 
   const obj = field as { [key: string]: ExportsField | null };
-  const keys = Object.keys(obj);
-  const hasSubpaths = keys.some((k) => k.startsWith('.'));
-
-  if (hasSubpaths) return resolveMapKey(obj, subpath, esm);
-  if (subpath !== '.') return null;
-  return resolveConditionTree(field, esm) ?? null;
+  // Both callers prefix subpaths with '.', so an own hit proves a subpath map.
+  if (objectHasOwn(obj, subpath) || Object.keys(obj).some((k) => k.startsWith('.'))) {
+    return resolveMapKey(obj, subpath, esm);
+  }
+  return subpath === '.' ? (resolveConditionTree(field, esm) ?? null) : null;
 }
 
 /** `undefined` = no condition matched, the next one is tried; `null` = a block, nothing after it is. */
