@@ -22,11 +22,12 @@ const c: ParityCase = {
       }
     };
     const held = [];
-    let slow;
+    let reachSlow;
+    const slowRes = new Promise((ok) => (reachSlow = ok));
     let drip;
     const server = http.createServer((req, res) => {
       if (req.url === '/slow') {
-        slow = res;
+        reachSlow(res);
         return;
       }
       if (req.url === '/drip') {
@@ -43,8 +44,10 @@ const c: ParityCase = {
       res.end('ok');
     });
     const closed = (emitter) => new Promise((ok) => emitter.on('close', ok));
-    // A row's events end with its 'close'; the wait after it is for an event too many.
-    const over = (...events) => Promise.all(events).then(() => new Promise((ok) => setTimeout(ok, 10)));
+    // A row's events end with its 'close'; one more is printed however late it comes.
+    const over = (ev, ...events) => Promise.all(events).then(() => new Promise((ok) => setTimeout(ok, 10))).then(() => {
+      ev.push = (what) => console.log('late:', what);
+    });
     const errText = (x) => 'error ' + x.code + ' ' + x.message;
     server.listen(0, async () => {
       const port = server.address().port;
@@ -83,12 +86,11 @@ const c: ParityCase = {
         const req = http.request({ port, path: '/slow', timeout: 30 });
         console.log('timeout prop', req.timeout);
         req.on('timeout', () => {
-          // Idle on the way to the server: not the wait for its answer, which is counted.
-          if (!slow) return void req.setTimeout(30);
           timeouts++;
           if (timeouts === 1) {
             console.log('timeout fired, destroyed', req.destroyed);
-            slow.end('late');
+            // Idle since the request was written: the server may not have it yet.
+            slowRes.then((res) => res.end('late'));
           }
         });
         req.on('response', (res) => {
@@ -106,17 +108,19 @@ const c: ParityCase = {
 
       await new Promise((done) => {
         const seen = [];
+        let told = 0;
         const req = http.request({ port, path: '/drip' });
-        req.on('timeout', () => seen.push('timeout'));
+        // Armed before the socket. It may run out before the response: the request's alone, counted apart.
+        req.setTimeout(10);
+        req.on('timeout', () => told++);
         req.on('response', (res) => {
           res.on('timeout', () => {
             seen.push('res timeout');
             drip();
           });
-          res.once('data', () => req.setTimeout(10));
           res.on('data', (c) => seen.push('data ' + c));
           res.on('end', () => {
-            console.log('idle timer re-armed by body chunks, the request told once:', seen.join(', '));
+            console.log('idle timer re-armed by body chunks:', seen.join(', '), '; the request told', told);
             done();
           });
         });
@@ -126,8 +130,8 @@ const c: ParityCase = {
       for (const how of ['destroy()', 'destroy(err)', 'abort()']) {
         await new Promise((done) => {
           const req = http.request({ port, path: '/never' });
-          const ended = over(closed(req));
           const ev = [];
+          const ended = over(ev, closed(req));
           for (const n of ['socket', 'error', 'abort', 'finish', 'response']) req.on(n, (x) => ev.push(n === 'error' ? errText(x) : n));
           if (how === 'destroy()') req.destroy();
           else if (how === 'destroy(err)') req.destroy(new Error('boom'));
@@ -152,7 +156,7 @@ const c: ParityCase = {
               else if (how === 'req.abort()') req.abort();
               else res.destroy();
             });
-            over(closed(req), closed(res)).then(() => {
+            over(ev, closed(req), closed(res)).then(() => {
               console.log('mid-body', how, '=>', ev.join(', '), 'res.aborted=' + res.aborted + ' complete=' + res.complete + ' req.destroyed=' + req.destroyed);
               done();
             });

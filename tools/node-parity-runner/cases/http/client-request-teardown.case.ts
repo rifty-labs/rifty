@@ -33,8 +33,10 @@ const c: ParityCase = {
     });
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     const closed = (emitter) => new Promise((ok) => emitter.on('close', ok));
-    // A row's events end with its 'close'; the wait after it is for an event too many.
-    const over = (...events) => Promise.all(events).then(() => wait(10));
+    // A row's events end with its 'close'; one more is printed however late it comes.
+    const over = (ev, ...events) => Promise.all(events).then(() => wait(10)).then(() => {
+      ev.push = (what) => console.log('late:', what);
+    });
     server.listen(0, async () => {
       const port = server.address().port;
 
@@ -42,7 +44,7 @@ const c: ParityCase = {
         await new Promise((done) => {
           const ev = [];
           const req = http.get({ port, path: '/hold' }, (res) => {
-            over(closed(req), closed(res)).then(() => {
+            over(ev, closed(req), closed(res)).then(() => {
               console.log('no res error listener', how, '=>', ev.join(', '));
               done();
             });
@@ -63,7 +65,7 @@ const c: ParityCase = {
         const ev = [];
         const req = http.get({ port, path: '/hold' }, (res) => {
           let n = 0;
-          over(closed(req), closed(res)).then(() => {
+          over(ev, closed(req), closed(res)).then(() => {
             console.log('destroy inside aborted', ev.join(', '));
             done();
           });
@@ -81,7 +83,7 @@ const c: ParityCase = {
         const req = http.get({ port, path: '/' });
         req.on('socket', () => req.abort());
         for (const n of ['abort', 'error', 'response']) req.on(n, (x) => ev.push(n === 'error' ? errText(x) : n));
-        over(closed(req)).then(() => {
+        over(ev, closed(req)).then(() => {
           console.log('abort after socket', ev.join(', '));
           done();
         });
@@ -100,7 +102,7 @@ const c: ParityCase = {
           });
         });
         req.on('error', (x) => ev.push('req ' + errText(x)));
-        over(closed(req), written).then(() => {
+        over(ev, closed(req), written).then(() => {
           console.log('write after a completed response', ev.join(', '));
           done();
         });
@@ -143,7 +145,7 @@ const c: ParityCase = {
           ev.push('B write returned ' + b.write('abc', (x) => ok(ev.push('B write-cb ' + (x && x.code)))));
         });
         b.end(() => ev.push('B end-cb'));
-        over(closed(a), closed(b), written).then(() => {
+        over(ev, closed(a), closed(b), written).then(() => {
           console.log('write around destroy', ev.join(', '));
           done();
         });

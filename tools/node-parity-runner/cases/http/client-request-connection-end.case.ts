@@ -23,18 +23,22 @@ const c: ParityCase = {
     });
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     const closed = (emitter) => new Promise((ok) => emitter.on('close', ok));
+    // Once a row is printed, an event too many is printed however late it comes.
+    const late = (ev) => (ev.push = (what) => console.log('late:', what));
     server.listen(0, async () => {
       const port = server.address().port;
 
       const forwarded = new Promise((done) => {
-        let errors = 0;
+        const ev = [];
         const req = http.get({ host: '127.0.0.1', port: 1 });
         req.on('error', (x) => {
-          errors++;
+          ev.push('error ' + x.code);
           req.destroy(x);
         });
-        // Its events end with 'close'; the wait after it is for an error too many.
-        closed(req).then(() => wait(10)).then(() => done('errors=' + errors + ' destroyed=' + req.destroyed));
+        closed(req).then(() => wait(10)).then(() => {
+          done('errors=' + ev.length + ' destroyed=' + req.destroyed);
+          late(ev);
+        });
       });
 
       await new Promise((done) => {
@@ -50,6 +54,7 @@ const c: ParityCase = {
           req.destroy();
           await wait(10);
           console.log('refused', ev.join(', '), 'destroyed=' + req.destroyed);
+          late(ev);
           done();
         });
       });
