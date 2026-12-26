@@ -1,6 +1,32 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { LayeredFsSync } from './layered-fs-sync.ts';
 import { MemoryFsSync, createMemoryFs } from './sync-mirror.ts';
+
+it('writing and renaming a temporary file looks up each operand only once', async () => {
+  // Count real lookups before the store captures Map.get. Reusing a deleted name makes these costly.
+  vi.resetModules();
+  const get = Map.prototype.get;
+  let children: object | undefined;
+  let reads = 0;
+  try {
+    Map.prototype.get = function (key) {
+      if (this === children) reads++;
+      return get.call(this, key);
+    };
+    const { createMemoryFs } = await import('./sync-mirror.ts');
+    const { backend, fsSync: fs } = createMemoryFs();
+    const bytes = new Uint8Array();
+    fs.mkdirSync('/subdir', {});
+    fs.writeFileSync('/dest', bytes);
+    children = backend.root.children;
+    fs.writeFileSync('/tmp', bytes);
+    fs.renameSync('/tmp', '/dest');
+  } finally {
+    Map.prototype.get = get;
+    vi.resetModules();
+  }
+  expect(reads).toBeLessThanOrEqual(3);
+});
 
 it('stat, lstat and fstat of a directory read no child kinds, even after a mutation', () => {
   const { fsSync: fs, backend } = createMemoryFs();
@@ -19,6 +45,12 @@ it('stat, lstat and fstat of a directory read no child kinds, even after a mutat
   expect(fs.statSync('/').nlink).toBe(1026);
   fs.mkdirSync('/extra', {});
   expect(fs.lstatSync('/').nlink).toBe(1027);
+  fs.mkdirSync('/src', {});
+  fs.renameSync('/src', '/extra');
+  expect(fs.statSync('/').nlink).toBe(1027);
+  fs.writeFileSync('/tmp', new Uint8Array());
+  fs.writeFileSync('/dest', new Uint8Array());
+  fs.renameSync('/tmp', '/dest');
   fs.rmSync('/extra', {});
   expect(root.statSync().nlink).toBe(1026);
   root.closeSync();
@@ -72,21 +104,28 @@ it('lazy template directories count once across eviction, restore and mutation',
   moved.closeSync();
 });
 
-it('counts the entry actually replaced when a guest reenters during creation', () => {
-  const fs = new MemoryFsSync();
-  const { now } = Date;
-  try {
-    Date.now = () => {
+it.each(['dir', 'file', 'link'])(
+  'counts the actual children after reentry creating a %s',
+  (kind) => {
+    const fs = new MemoryFsSync();
+    fs.mkdirSync('/unrelated', {});
+    const { now } = Date;
+    try {
+      Date.now = () => {
+        Date.now = now;
+        if (kind === 'dir') fs.writeFileSync('/x', new Uint8Array());
+        else fs.mkdirSync('/x', {});
+        return now();
+      };
+      if (kind === 'dir') fs.mkdirSync('/x', {});
+      else if (kind === 'file') fs.writeFileSync('/x', new Uint8Array());
+      else fs.symlinkSync('unrelated', '/x');
+    } finally {
       Date.now = now;
-      fs.mkdirSync('/x', {});
-      return now();
-    };
-    fs.writeFileSync('/x', new Uint8Array());
-  } finally {
-    Date.now = now;
-  }
-  expect(fs.statSync('/').nlink).toBe(fs.statSync('/x').isDirectory ? 3 : 2);
-});
+    }
+    expect(fs.statSync('/').nlink).toBe(kind === 'dir' ? 4 : 3);
+  },
+);
 
 it('directory updates use the original Map methods after guest replacement', () => {
   const fs = new MemoryFsSync();

@@ -594,7 +594,7 @@ export class MemoryBackend {
     }
     // Move the live node reference — O(1) on the memory backend, mtime untouched.
     removeChild(srcParent, srcName, srcNode);
-    place(dstParent, dstName, srcNode);
+    place(dstParent, dstName, srcNode, dstNode);
     const now = safeNow();
     srcParent.mtime = now;
     dstParent.mtime = now;

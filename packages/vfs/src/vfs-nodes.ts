@@ -350,13 +350,19 @@ export function isLinkNode(value: unknown): value is LinkNode {
 
 export type Node = FileNode | DirNode | LinkNode;
 
-/** `node` is `dir`'s child `name`: the one way a node gets its place. */
-export function place(dir: DirNode, name: string, node: Node): void {
-  // A rename can replace an empty directory. Even creation can reenter via Date.now.
-  const previous = VFS_P.mapGet(dir.children, name);
+/** Rename already checked its replacement. Otherwise the name was free before node creation. */
+export function place(dir: DirNode, name: string, node: Node, replaced?: Node): void {
+  const size = VFS_P.mapSize(dir.children);
   VFS_P.mapSet(dir.children, name, node);
-  if (previous?.kind === 'dir') dir.subdirs--;
-  if (node.kind === 'dir') dir.subdirs++;
+  if (VFS_P.mapSize(dir.children) !== size) {
+    if (node.kind === 'dir') dir.subdirs++;
+  } else if (!replaced) {
+    // Guest reentry (e.g. Date.now) filled the name. Recount only on this unexpected collision.
+    dir.subdirs = 0;
+    VFS_P.mapForEach(dir.children, (child) => {
+      if (child.kind === 'dir') dir.subdirs++;
+    });
+  }
   dir.sortedDirents = null;
   node.parent = dir;
   node.name = name;
