@@ -8,8 +8,7 @@ import { messagePortSync } from '../internal/message-port-ref.ts';
 import type { PortMessageCodec } from '../internal/message-port-sync.ts';
 import { withCode } from '../internal/primordial-error.ts';
 import type { NodeEntryThreadPort } from './node-entry-runtime-config.ts';
-import { Deserializer } from './v8-serdes/deserializer.ts';
-import { Serializer } from './v8-serdes/serializer.ts';
+import { Deserializer, Serializer } from './v8-serdes/classes.ts';
 import { nodeCloneError } from './worker_threads-clone-error.ts';
 import { readPostTransferList } from './worker_threads-transfer-list.ts';
 

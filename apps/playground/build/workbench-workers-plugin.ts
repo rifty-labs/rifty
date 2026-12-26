@@ -143,6 +143,8 @@ export function workbenchWorkersPlugin(
         'node-glob.js',
         'vm-engine.js',
         'module-hooks.js',
+        'fs-cp.js',
+        'v8-serdes.js',
         'node-source-map.js',
       ] as const) {
         this.emitFile({

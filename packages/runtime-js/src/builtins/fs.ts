@@ -12,7 +12,7 @@ import { Buffer, type Encoding } from './buffer.ts';
 import { at, getOptions, readTwice, validatedInteger, validatedPath } from './fs-arguments.ts';
 import { type AnyCallback, cbOf, deliver } from './fs-callback.ts';
 import { copyFileSync } from './fs-copy-file.ts';
-import { type CpOptions, copyPaths, cpSync } from './fs-cp.ts';
+import { type CpOptions, copyPaths, cpSync } from './fs-cp/index.ts';
 import { Dir } from './fs-dir.ts';
 import {
   mkdirSync,

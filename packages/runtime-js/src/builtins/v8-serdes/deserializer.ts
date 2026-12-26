@@ -1,4 +1,4 @@
-/** `internalBinding('serdes').Deserializer`: V8 13.6 `ValueDeserializer` under Node's delegate (`src/node_serdes.cc`). */
+/** V8 13.6 `ValueDeserializer`; `owner`: the program's `Deserializer`, Node's delegate (`src/node_serdes.cc`). */
 import { Buffer } from '@riftydev/io';
 import { types } from '../util-types.ts';
 import {
@@ -36,8 +36,8 @@ const viewConstructor = (tag: number): ViewConstructor | undefined => {
   return undefined;
 };
 
-export class Deserializer {
-  readonly buffer: ArrayBufferView;
+export class ValueDeserializer {
+  readonly #owner: Delegate;
   readonly #data: Buffer;
   #at = 0;
   #version = 0;
@@ -47,10 +47,10 @@ export class Deserializer {
   readonly #objects: object[] = [];
   readonly #transfers = new Map<number, ArrayBufferLike>();
 
-  constructor(buffer: ArrayBufferView) {
+  constructor(owner: object, buffer: ArrayBufferView) {
     if (!ArrayBuffer.isView(buffer))
       throw argumentType('buffer must be a TypedArray or a DataView');
-    this.buffer = buffer;
+    this.#owner = owner as Delegate;
     this.#data = Buffer.from(buffer.buffer as ArrayBuffer, buffer.byteOffset, buffer.byteLength);
   }
 
@@ -331,9 +331,9 @@ export class Deserializer {
 
   #hostObject(): object {
     const id = this.#nextId++;
-    const read = (this as unknown as Delegate)._readHostObject;
+    const read = this.#owner._readHostObject;
     if (typeof read !== 'function') throw new Error(DATA_ERROR);
-    const value: unknown = read.call(this);
+    const value: unknown = read.call(this.#owner);
     if ((typeof value !== 'object' || value === null) && typeof value !== 'function')
       throw new TypeError('readHostObject must return an object');
     return this.#add(value, id);

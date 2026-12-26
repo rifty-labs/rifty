@@ -8,7 +8,7 @@ import { invalidArgType } from '../internal/node-received.ts';
 import { kCustomPromisifyArgs } from '../internal/promisify-args.ts';
 import { at, validatedPath } from './fs-arguments.ts';
 import { cbOf, deliver } from './fs-callback.ts';
-import { type CpOptions, copyPaths } from './fs-cp.ts';
+import { type CpOptions, copyPaths } from './fs-cp/index.ts';
 import { fsError, withSyscall } from './fs-errors.ts';
 import { statStrictOrNull } from './fs-fd-sync.ts';
 import { ioTurn } from './fs-io-turn.ts';
