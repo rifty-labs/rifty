@@ -7,6 +7,7 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
+import { internalsShims } from '@riftydev/shadow-registry';
 import { MemoryVfs } from '@riftydev/vfs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -24,7 +25,7 @@ import {
 import { triggerPackument, twinOf } from './_test-fixtures/trigger-packument.mjs';
 import { closureHashOf } from './closure-hash.ts';
 import { EDDY_BUNDLE_FORMAT, packEddyBundle } from './eddy-bundle.ts';
-import { install } from './installer.ts';
+import { type InstallOptions, install } from './installer.ts';
 import { shadowSubstitutionPlanForInstallResult } from './internal/shadow/install-result.ts';
 import type { Lockfile } from './linker.ts';
 import type { Packument, VersionManifest } from './registry.ts';
@@ -247,19 +248,101 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
   });
 
   // A program beside the install (the starter's Vite) that loads the file unpatched has the owner
-  // download the twin node_modules already has (#1605).
-  it('an install over an installed rollup never has its native.js unpatched on disk', async () => {
-    const { vfs } = await installFixture(await rollupDb(), { rollup: '4.62.2' });
-    const native = '/proj/node_modules/rollup/dist/native.js';
-    const patched = await readText(vfs, native);
-    const seen = new Set<string>();
-    const writeFile = vfs.writeFile.bind(vfs);
-    vi.spyOn(vfs, 'writeFile').mockImplementation(async (path, data) => {
-      await writeFile(path, data);
-      seen.add((await vfs.exists(native)) ? await readText(vfs, native) : 'absent');
+  // download the twin node_modules already has, and fails where nobody answers (#1605).
+  describe.each([
+    ['rollup', '4.62.2', '@rollup/wasm-node', '4.62.2', 'dist/native.js'],
+    ['bcrypt', '5.1.1', 'bcryptjs', '3.0.3', 'bcrypt.js'],
+  ])('%s has only its patched file on disk', (name, version, twin, twinVersion, file) => {
+    const path = `/proj/node_modules/${name}/${file}`;
+    const patch = internalsShims[name]!.files[file]!;
+
+    // With a host npm's record of the tree is kept: what it names is not written again.
+    const scripts = {
+      run: async () => ({ code: 0, signal: null, stdout: '', stderr: '' }),
+      rename: async () => {},
+      remove: async () => {},
+    };
+
+    /** `cut`: the write that fails. Also says what the file was after each write. */
+    async function run(
+      vfs: MemoryVfs,
+      runtimeTier: 'coi' | 'no-coi',
+      cut = Number.NaN,
+      more: Partial<InstallOptions> = {},
+    ) {
+      const registry = new FakeRegistry(
+        db(
+          [name, await makeEntry(name, version, {}, { [file]: REAL_ROLLUP_NATIVE })],
+          [twin, await makeEntry(twin, twinVersion)],
+        ),
+      );
+      const seen = new Set<string>();
+      let writes = 0;
+      const written: string[] = [];
+      const writeFile = vfs.writeFile.bind(vfs);
+      const spy = vi.spyOn(vfs, 'writeFile').mockImplementation(async (at, data) => {
+        if (++writes === cut) throw new Error('cut off');
+        await writeFile(at, data);
+        written.push(at);
+        if (await vfs.exists(path)) seen.add(await readText(vfs, path));
+      });
+      const options = {
+        vfs,
+        cwd: '/proj',
+        registry,
+        runtimeTier,
+        onSubstitution: () => {},
+        ...more,
+      };
+      const done = await install('root', '1.0.0', { [name]: version }, options).catch((error) => {
+        if (!(writes >= cut)) throw error;
+      });
+      spy.mockRestore();
+      return { seen: [...seen], done, written };
+    }
+    async function project() {
+      const vfs = new MemoryVfs();
+      await vfs.mkdir('/proj', { recursive: true });
+      return vfs;
+    }
+
+    it.each(['coi', 'no-coi'] as const)('in a first and a second install: %s', async (tier) => {
+      const vfs = await project();
+      expect((await run(vfs, tier)).seen).toEqual([patch]);
+      // The published file is what an install of an older rifty, cut off, may have left.
+      await vfs.writeFile(path, REAL_ROLLUP_NATIVE);
+      expect((await run(vfs, tier)).seen.at(-1)).toBe(patch);
+      const again = await run(vfs, tier);
+      expect(again.seen).toEqual([patch]);
+      // The lock keeps the hash of the tarball, not of what is written in its place.
+      const { integrity } = again.done!.lockfile.packages[`node_modules/${name}`]!;
+      const { tarball } = await makeEntry(name, version, {}, { [file]: REAL_ROLLUP_NATIVE });
+      expect(integrity).toBe(await computeIntegrity(tarball, 'sha512'));
     });
-    await installFixture(await rollupDb(), { rollup: '4.62.2' }, vfs);
-    expect([...seen]).toEqual([patched]);
+
+    it('whatever an older rifty wrote there, also where the package is not placed anew', async () => {
+      const vfs = await project();
+      await run(vfs, 'coi', undefined, { scripts });
+      await vfs.writeFile(path, 'an older patch');
+      const { written } = await run(vfs, 'coi', undefined, { scripts });
+      expect(await readText(vfs, path)).toBe(patch);
+      expect(written.filter((at) => at.startsWith(`/proj/node_modules/${name}/`))).toEqual([path]);
+    });
+
+    it('in an install cut off at any write, and in the next one', async () => {
+      for (const over of ['nothing', 'its own tree']) {
+        for (let cut = 1; ; cut += 1) {
+          const vfs = await project();
+          if (over !== 'nothing') await run(vfs, 'coi');
+          const first = await run(vfs, 'coi', cut);
+          expect(first.seen, `${over}, write ${cut}`).not.toContain(REAL_ROLLUP_NATIVE);
+          if (first.done) break;
+          const next = await run(vfs, 'coi');
+          expect(next.seen, `${over}, after write ${cut}`).toEqual([patch]);
+          expect(await readText(vfs, path)).toBe(patch);
+        }
+      }
+    });
   });
 
   // `"r": "npm:rollup@5"`, and what an override to `npm:rollup@…` resolves to. Without the shim
