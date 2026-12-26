@@ -1,5 +1,5 @@
 import { MemoryFsSync } from '@riftydev/vfs/internal';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createModuleLoader } from './loader.ts';
 
 describe('ESM job graph regressions', () => {
@@ -139,6 +139,32 @@ describe('ESM job graph regressions', () => {
     } finally {
       Reflect.deleteProperty(globalThis, '__riftyRequireGate');
     }
+  });
+
+  it('keeps shared star export lookups proportional to diamond layers', async () => {
+    async function leafLookups(layers: number) {
+      const files: Record<string, string> = { '/work/leaf.mjs': 'export const x = 42;' };
+      let stars = "export * from './leaf.mjs';";
+      for (let i = 0; i < layers; i++) {
+        files[`/work/a${i}.mjs`] = stars;
+        files[`/work/b${i}.mjs`] = stars;
+        stars = `export * from './a${i}.mjs'; export * from './b${i}.mjs';`;
+      }
+      const vfs = new MemoryFsSync();
+      vfs.loadFixture({ ...files, '/work/root.mjs': stars });
+      const loader = createModuleLoader(vfs, { cwd: '/work' });
+      const get = vi.spyOn(loader.registry, 'get');
+      try {
+        expect((await loader.import('./root.mjs', '/work/main.mjs')).x).toBe(42);
+        return get.mock.calls.filter(([id]) => id === '/work/leaf.mjs').length;
+      } finally {
+        get.mockRestore();
+      }
+    }
+
+    const shallow = await leafLookups(5);
+    expect(shallow).toBeGreaterThan(0);
+    expect(await leafLookups(10)).toBeLessThan(3 * shallow);
   });
 
   it('omits ambiguous star bindings but retains the same binding through two paths', () => {
