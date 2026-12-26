@@ -17,8 +17,7 @@ import {
 
 type Callback = (...args: unknown[]) => void;
 type Tick = { owner?: object; fn: Callback; args: unknown[]; frame: object | null };
-const nextTickQueue: Tick[] = [];
-// Head cursor, not shift() per item: O(n) drain. Reset to 0 only after a full one.
+const nextTickQueue: (Tick | undefined)[] = [];
 let drainHead = 0;
 let promisePatched = false;
 
@@ -35,7 +34,16 @@ function drainNextTicks(): void {
   try {
     // `.length` read each time: a tick queued by a tick runs in this drain.
     while (drainHead < nextTickQueue.length) {
-      const item = nextTickQueue[drainHead++] as Tick;
+      // Move at most as many ticks as we consumed. Compact before dequeue so
+      // length stays nonzero while a callback can append to this drain.
+      if (drainHead >= 1024 && drainHead * 2 >= nextTickQueue.length) {
+        const pending = nextTickQueue.length - drainHead;
+        for (let i = 0; i < pending; i++) nextTickQueue[i] = nextTickQueue[drainHead + i];
+        nextTickQueue.length = pending;
+        drainHead = 0;
+      }
+      const item = nextTickQueue[drainHead] as Tick;
+      nextTickQueue[drainHead++] = undefined;
       // Queued before its process ended, in a realm that outlives it: Node's is gone with it.
       if (item.owner && readNodeProcessTerminal(item.owner) !== null) continue;
       const { domains } = asyncContext;
