@@ -24,6 +24,7 @@ import {
   normalizeEncoding,
   outOfRange,
   resolveEncoding,
+  validateOffset,
   viewLength,
 } from './buffer-codec.ts';
 import { installInspect } from './buffer-inspect.ts';
@@ -381,7 +382,7 @@ function concat(list: readonly Uint8Array[], totalLength?: number): Buffer {
   if (totalLength === undefined) {
     for (let i = 0; i < list.length; i++) length += uint8ByteLength(list[i], i);
   } else {
-    validateOffset(totalLength, 'length');
+    validateOffset(totalLength, 'length', kMaxLength);
     for (let i = 0; i < list.length; i++) uint8ByteLength(list[i], i);
     length = totalLength;
   }
@@ -411,13 +412,6 @@ function uint8ByteLength(buf: unknown, i: number): number {
     throw invalidArgType(`list[${i}]`, 'an instance of Buffer or Uint8Array', buf);
   }
   return reflectApply(typedArrayByteLength, buf, []) as number;
-}
-
-/** Node's `validateOffset`: an integer in `[0, kMaxLength]`. */
-function validateOffset(value: unknown, name: string): asserts value is number {
-  if (typeof value !== 'number') throw invalidArgType(name, 'of type number', value);
-  if (!Number.isInteger(value)) throw outOfRange(name, 'an integer', value);
-  if (value < 0 || value > kMaxLength) throw outOfRange(name, `>= 0 && <= ${kMaxLength}`, value);
 }
 
 function byteLength(s: string | ArrayBufferView | ArrayBufferLike, encoding?: Encoding): number {

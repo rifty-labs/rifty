@@ -434,8 +434,14 @@ describe('Buffer.fill', () => {
 
   it('throws on out-of-range', () => {
     const b = Buffer.alloc(4);
-    expect(() => b.fill(0, -1)).toThrow(/Out of range/);
-    expect(() => b.fill(0, 0, 99)).toThrow(/Out of range/);
+    for (const [start, end] of [
+      [-1, 4],
+      [0, 99],
+    ] as const) {
+      expect(() => b.fill(0, start, end)).toThrow(
+        expect.objectContaining({ name: 'RangeError', code: 'ERR_OUT_OF_RANGE' }),
+      );
+    }
   });
 });
 
