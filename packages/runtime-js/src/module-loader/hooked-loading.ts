@@ -3,7 +3,8 @@
  * Loading once `module.registerHooks()` has registered a hook: Node's `Module._load`,
  * `loadSource` (`cjs/loader.js`), `defaultResolve`, `defaultLoadSync` (`esm/resolve.js`,
  * `esm/load.js`) and the CommonJS translator (`esm/translators.js`), as steps over rifty's resolver
- * and records (ADR-0652). Before, the loader asks `ModuleHookChains.active` and never comes here.
+ * and records (ADR-0652). In `module-hooks.js`, the file the first registration reads
+ * (`hooked-loading-file.ts`).
  */
 import { Buffer, NotImplementedError } from '@riftydev/io';
 import type { LinkResolvingFsSync } from '@riftydev/vfs/internal';
@@ -25,14 +26,15 @@ import {
 import { ModuleLoadError } from './errors.ts';
 import { refuseImportFormat } from './import-format-gap.ts';
 import { fileUrlToVfsPath } from './import-url.ts';
-import type {
-  HookLoadContext,
-  HookLoadResult,
-  HookResolveContext,
-  HookResolveResult,
-  ImportAttributes,
+import {
+  type HookLoadContext,
+  type HookLoadResult,
+  type HookResolveContext,
+  type HookResolveResult,
+  type ImportAttributes,
   ModuleHookChains,
 } from './module-hooks.ts';
+import { filenameToUrl, mainImporter } from './module-url.ts';
 import type { CjsModule } from './registry.ts';
 import { type ModuleKind, type ResolvedModule, nodeExtname } from './resolved-module-read.ts';
 import { withConditions } from './resolver-profile.ts';
@@ -77,7 +79,6 @@ interface CjsLoadState {
 }
 
 export interface HookedLoadingSeams {
-  readonly hooks: ModuleHookChains;
   readonly vfs: LinkResolvingFsSync;
   readonly resolver: Resolver;
   readonly typeScript: TypeScriptSources;
@@ -112,6 +113,9 @@ type MainInstaller = (module: CjsModule) => void;
 export type LocateFile = (request: string) => string;
 
 export interface HookedLoading {
+  /** Whether any hook was ever registered. */
+  readonly active: boolean;
+  register(hooks: unknown): object;
   /** `import`: resolves and loads; `parentURL` undefined for the process's entry. */
   import(
     specifier: string,
@@ -182,19 +186,6 @@ const parseUrl = (text: string, base?: string): URL | undefined => {
 };
 const isPathLike = (specifier: string): boolean => /^(?:\/|\.\.?(?:\/|$))/.test(specifier);
 
-/** Node `convertCJSFilenameToURL`. */
-export function filenameToUrl(filename: string): string {
-  const name = filename.startsWith('node:') ? filename.slice(5) : filename;
-  if (isLoaderBuiltin(name)) return `node:${name}`;
-  return isAbsolute(filename) ? fileURLFromResolvedPath(filename).href : filename;
-}
-
-/** Who imports the main, in Node's errors. */
-export const mainImporter = (): string => `${getProcessCwd()}/`;
-
-/** The module's own URL. */
-export const moduleUrl = ({ id, url }: ResolvedModule): string => url ?? filenameToUrl(id);
-
 const urlToPath = (url: string): string => fileUrlToVfsPath(url, url);
 
 /** Node `convertURLToCJSFilename`. */
@@ -255,7 +246,8 @@ const FORMAT_KIND: Readonly<Record<string, ModuleKind>> = {
 const withoutBom = (text: string): string => (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
 
 export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
-  const { hooks, vfs, resolver, typeScript } = seams;
+  const { vfs, resolver, typeScript } = seams;
+  const hooks = new ModuleHookChains();
   const states = new WeakMap<object, CjsLoadState>();
   /** Node `relativeResolveCache`: a second `require` of the same request from the same directory asks no hook. */
   const required = new Map<string, string>();
@@ -590,6 +582,10 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
   }
 
   return {
+    get active() {
+      return hooks.active;
+    },
+    register: (given) => hooks.register(given),
     import: importHooked,
     resolveImport,
     require: requireHooked,

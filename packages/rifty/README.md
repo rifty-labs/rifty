@@ -176,16 +176,17 @@ bin that never yields (`while (true) {}`) blocks the 10 s limit too: set your ow
 
 Cache headers for the Worker's files, bundled or copied from the Workbench `dist/assets/`:
 a name with a content hash → `Cache-Control: public, max-age=31536000, immutable`; a name
-without one (the copied `no-coi-toolchain-worker.js`, `quickjs.wasm`, `amaro.wasm`, `node-crypto.wasm`, `zlib.wasm`, `node-glob.js`, `vm-engine.js`) → `no-cache`, or an
+without one (the copied `no-coi-toolchain-worker.js`, `quickjs.wasm`, `amaro.wasm`, `node-crypto.wasm`, `zlib.wasm`, `node-glob.js`, `vm-engine.js`, `module-hooks.js`) → `no-cache`, or an
 upgrade keeps the old file. Vite hashes every name, the entry's too. A host that revalidates
 the hashed files as well makes each child process wait for one more round trip.
 
 ### Files read on first use
 
-Five files are read by the first call that needs them, from beside the Worker's own:
+Six files are read by the first call that needs them, from beside the Worker's own:
 `zlib.wasm` (26 KB gzipped, the first compression), `node-crypto.wasm` (0.7 MB gzipped, the first
 `node:crypto` key, signature, cipher or password hash), `amaro.wasm` (1 MB gzipped, the first `.ts` file), `node-glob.js` (15 KB gzipped, the first `fs.glob` or
-`path.matchesGlob`) and `vm-engine.js` (11 KB gzipped, the first `node:vm` context or script). Vite's and webpack's builds emit them there. Another bundler: copy
+`path.matchesGlob`), `vm-engine.js` (11 KB gzipped, the first `node:vm` context or script) and `module-hooks.js` (6 KB
+gzipped, the first `module.registerHooks()`). Vite's and webpack's builds emit them there. Another bundler: copy
 them from `@riftydev/runtime-js/dist`, or set `globalThis.__RIFTY_ASSETS_URL` in the
 Worker to the absolute URL of the directory that has them (another origin: with CORS headers). The dev servers of Vite 5 and 7 (8 does) do not
 serve them beside a pre-bundled Worker; name their directory in the Worker's file (the build is not

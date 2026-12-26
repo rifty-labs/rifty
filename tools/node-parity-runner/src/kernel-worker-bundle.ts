@@ -69,6 +69,7 @@ const LOCATION_BOUND: Readonly<Record<string, string>> = {
   'packages/runtime-js/src/typescript/generated/asset-url.ts': 'import.meta.url',
   'packages/runtime-js/src/builtins/node-glob/generated/asset-url.ts': 'import.meta.url',
   'packages/runtime-js/src/builtins/vm/generated/asset-url.ts': 'import.meta.url',
+  'packages/runtime-js/src/module-loader/generated/asset-url.ts': 'import.meta.url',
   // CommonJS glue: `typeof __filename`, `__dirname + '/'` locate sql-wasm.wasm.
   'pkg:sql.js/dist/sql-wasm.js': '__dirname/__filename',
   'tools/node-parity-runner/src/bundle-entries.ts': 'import.meta.url',

@@ -141,6 +141,7 @@ export function workbenchWorkersPlugin(
         'zlib.wasm',
         'node-glob.js',
         'vm-engine.js',
+        'module-hooks.js',
       ] as const) {
         this.emitFile({
           type: 'asset',

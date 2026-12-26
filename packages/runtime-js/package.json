@@ -58,7 +58,8 @@
     "./vm-engine.js": "./src/builtins/vm/generated/vm-engine.js",
     "./node-crypto.wasm": "./src/node-crypto/generated/node-crypto.wasm",
     "./zlib.wasm": "./src/zlib-engine/generated/zlib.wasm",
-    "./node-glob.js": "./src/builtins/node-glob/generated/node-glob.js"
+    "./node-glob.js": "./src/builtins/node-glob/generated/node-glob.js",
+    "./module-hooks.js": "./src/module-loader/generated/module-hooks.js"
   },
   "files": ["dist", "CHANGELOG.md"],
   "publishConfig": {
@@ -201,6 +202,7 @@
       },
       "./amaro.wasm": "./dist/amaro.wasm",
       "./vm-engine.js": "./dist/vm-engine.js",
+      "./module-hooks.js": "./dist/module-hooks.js",
       "./node-crypto.wasm": "./dist/node-crypto.wasm",
       "./zlib.wasm": "./dist/zlib.wasm",
       "./node-glob.js": "./dist/node-glob.js"
