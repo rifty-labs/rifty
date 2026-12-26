@@ -18,7 +18,7 @@
  * to it. A guest can reach that object too: it holds nothing a guest cannot do
  * through `Error` and `vm` already (no caller-supplied projection, no setters).
  */
-import { realmRecord } from '@riftydev/io';
+import { primordials, realmRecord } from '@riftydev/io';
 import { STACK_HOOK_OWNER, kIsNodeError } from '@riftydev/io/errors';
 import {
   type ModuleFiles,
@@ -47,6 +47,10 @@ interface StackHookOwner {
   /** Scripts whose columns a rewrite moved. */
   readonly shifted: ShiftedScripts;
   readonly modules: ModuleFiles;
+  /** By the module's file, its text's `checksum`; the text itself where the file has another (types stripped). */
+  readonly texts: Map<string, number | string>;
+  /** Told of a stack the default hook writes, inside `firstReadOf`. */
+  readonly watch: { written: ((error: object, trace: readonly unknown[]) => void) | null };
   /** Undo a rewrite in the engine's message, which quotes the running text. */
   readonly messages: ((message: string) => string)[];
   readonly restoreMessage: (error: unknown) => void;
@@ -113,6 +117,9 @@ export function setColumnShifts(url: string, shifts: readonly number[]): void {
   setSourceColumn(url, columnsOf(shifts));
 }
 
+const { imul } = Math;
+const charCodeAt = primordials.StringPrototypeCharCodeAt as (text: string, at: number) => number;
+
 const COMMENT = String.raw`\/\*(?:[^*]|\*(?!\/)){0,1000}\*\/|\/\/.{0,1000}[\n\r\u2028\u2029]`;
 /** `Error.prepareStackTrace = …`, `Error['prepareStackTrace'] ??= …`; comments may stand between. */
 const ASSIGNS_HOOK = new RegExp(
@@ -151,6 +158,55 @@ export function setModuleFrames(
   if (shifts.length > 0) noteRewrite();
   if (shifts.length > 0 || (source.includes('prepareStackTrace') && ASSIGNS_HOOK.test(source)))
     projectGuestHook();
+}
+
+/** The module's file and the source's column of a place V8 names by the script; none: no module's. */
+export function modulePlace(
+  url: string,
+  line: number,
+  column: number,
+): { readonly file: string; readonly column: number } | undefined {
+  const file = owner.modules.get(url);
+  if (file === undefined) return undefined;
+  return { file, column: owner.shifted.get(url)?.(line, column) ?? column };
+}
+
+const TYPESCRIPT = /\.[cm]?ts$/;
+
+/** Tells one text from another; 1 ms for 1 MB. */
+function checksum(text: string): number {
+  let sum = text.length;
+  for (let i = 0; i < text.length; i++) sum = (imul(sum, 31) + charCodeAt(text, i)) | 0;
+  return sum;
+}
+
+/** The module `file` was compiled from `source`: for the line above a fatal report. */
+export function keepModuleText(file: string, source: string): void {
+  owner.texts.set(file, TYPESCRIPT.test(file) ? source : checksum(source));
+}
+
+/** The text the module `file` was compiled from, where the file (`read`) still has it. */
+export function moduleText(file: string, read: () => string): string | undefined {
+  const known = owner.texts.get(file);
+  if (typeof known !== 'number') return known;
+  const text = read();
+  return [text, text.replace(/^#!.*/, '')].some((own) => checksum(own) === known)
+    ? text
+    : undefined;
+}
+
+/** The CallSites of `error`, where this is the first read of its stack and the default hook writes it. */
+export function firstReadOf(error: { readonly stack?: unknown }): readonly unknown[] | undefined {
+  let found: readonly unknown[] | undefined;
+  owner.watch.written = (read, trace) => {
+    if (read === error) found = trace;
+  };
+  try {
+    void error.stack;
+  } finally {
+    owner.watch.written = null;
+  }
+  return found;
 }
 
 /**
@@ -195,6 +251,7 @@ export const nextScriptId = (): number => owner.scriptId();
 export function nameEvalScript(name: string, source: string, shifts: readonly number[]): string {
   const url = sourceURLOf(name);
   setModuleFrames(url, name, source, 0, shifts);
+  owner.texts.set(name, source);
   return url;
 }
 
@@ -221,6 +278,7 @@ function createOwner(): StackHookOwner {
   const messages: ((message: string) => string)[] = [];
   const hostHook: unknown = getOwnPropertyDescriptor(ErrorCtor, 'prepareStackTrace')?.value;
   let lastScript = 0;
+  const watch: StackHookOwner['watch'] = { written: null };
 
   function restoreMessage(error: unknown): void {
     if (messages.length === 0 || typeof error !== 'object' || error === null) return;
@@ -239,6 +297,7 @@ function createOwner(): StackHookOwner {
 
   /** Node v24.16.0 `lib/internal/errors.js` `defaultPrepareStackTrace` with `projectTrace`'s frames. */
   function defaultPrepareStackTrace(error: object, rawTrace: readonly unknown[]): string {
+    watch.written?.(error, rawTrace);
     restoreMessage(error);
     let trace = rawTrace;
     if (mapped !== undefined) {
@@ -329,6 +388,8 @@ function createOwner(): StackHookOwner {
   return {
     shifted,
     modules,
+    texts: new Map(),
+    watch,
     messages,
     restoreMessage,
     scriptId: () => ++lastScript,

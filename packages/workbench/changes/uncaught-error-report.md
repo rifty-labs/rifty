@@ -1,0 +1,1 @@
+- A no-COI project command or `runBin` whose program throws in a callback (a timer, a stream, `zlib.gzip`) ends with Node's report on stderr and status 1; the project's files and the next command are unharmed. Was `failed` with `WORKER_CRASHED`, no stderr and no status. `node -e` and a program on stdin likewise.

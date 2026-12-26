@@ -123,14 +123,9 @@ export const ALLOWED = [
     'a callback’s throw, reported to the realm',
   ],
   [
-    'packages/runtime-js/src/builtins/process-lifecycle-events.ts',
-    3,
-    'rethrows, as uncaught, a throw inside a callback already delivered; reads, after every realm `error` listener, whether a guest canceled a fatal’s report (`event.defaultPrevented`)',
-  ],
-  [
     'packages/runtime-js/src/builtins/next-tick.ts',
-    2,
-    'the tick queue’s drain; `nextTick` refuses before it',
+    3,
+    'the tick queue’s drain; a tick’s throw, reported to a realm with no process; `nextTick` refuses before it',
   ],
   ['packages/runtime-js/src/builtins/timers.ts', 1, 'a reference handed on, not a deferral'],
   [

@@ -18,6 +18,12 @@ export function cbOf(cb: unknown, name = 'cb'): AnyCallback {
   return cb as AnyCallback;
 }
 
+/** Node makes a request's error in C++ (`UVException`), with no JavaScript below it. */
+function withoutFrames(error: NodeJS.ErrnoException): NodeJS.ErrnoException {
+  if (error.errno !== undefined) error.stack = `Error: ${error.message}`;
+  return error;
+}
+
 /**
  * `cb(null, value)` (`cb(null)` when `voided`; `cb(null, value, also)` for the calls that also give
  * their buffer) or `cb(error)` once `run` settles.
@@ -40,6 +46,6 @@ export function deliver(
       else if (also === undefined) runNodeCallback(callback, null, value);
       else runNodeCallback(callback, null, value, also);
     },
-    (error) => runNodeCallback(callback, error),
+    (error) => runNodeCallback(callback, withoutFrames(error as NodeJS.ErrnoException)),
   );
 }

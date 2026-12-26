@@ -18,9 +18,8 @@ import {
   emitProcessBeforeExit,
   isDrainOnlyNodeProcess,
   isRiftyProcessExit,
-  nodeFatalReportInstalled,
   readNodeProcessTerminal,
-  reportNaturalExitFatal,
+  terminateFatal,
   terminateNodeProcess,
 } from '../builtins/process-lifecycle-events.ts';
 import { DrainedLoop } from './drained-loop.ts';
@@ -518,12 +517,10 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
                 outcome.origin === 'explicit-exit'
                   ? outcome.reason
                   : (lifecycle?.projectUnhandled(outcome.reason, outcome.origin) ?? outcome.reason);
-              // The isolate's Node report prints a thrown non-Error as itself;
-              // main's text elsewhere.
               reject(
-                nodeFatalReportInstalled() || projected instanceof Error
+                isRiftyProcessExit(projected)
                   ? projected
-                  : new Error(String(projected)),
+                  : (terminateFatal(projected) ?? projected),
               );
             }
           } catch (error) {
@@ -637,10 +634,7 @@ export function drainProgramEntry(entry: Promise<void>, opts: DrainOptions = {})
  * child and signal callbacks pass a gate the exiting process has closed; a task the browser delivers
  * itself (a raw port, `crypto.subtle`) does not (compat ⚠️). Rejects with the exit signal.
  */
-export function exitNodeProcessAfterJobs(
-  process: unknown,
-  onFatal?: (error: unknown, status: number) => void,
-): Promise<never> {
+export function exitNodeProcessAfterJobs(process: unknown): Promise<never> {
   return new PromiseConstructorPrimordial<never>((_, reject) => {
     beginNodeProcessNaturalExit(process);
     const state = keepaliveState();
@@ -653,7 +647,6 @@ export function exitNodeProcessAfterJobs(
           return;
         }
         try {
-          if (onFatal !== undefined) reportNaturalExitFatal(process, onFatal);
           terminateNodeProcess(process, 0);
         } catch (signal) {
           reject(signal);

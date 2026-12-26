@@ -2,17 +2,13 @@
  * Node process lifecycle (ADR-0445): uncaught errors/unhandled rejections reach the active process's
  * listeners before any terminal path. Another bundle reaches the state via the `Symbol.for` slot.
  */
-import {
-  kEnhanceStackBeforeInspector,
-  primordials,
-  realmRecord,
-  setProcessEndingProbe,
-} from '@riftydev/io';
-import { closeTurn, enqueueMicrotask, notePromise, openTurn } from '@riftydev/io/internal';
+import { primordials, setProcessEndingProbe } from '@riftydev/io';
+import { closeTurn, notePromise, openTurn } from '@riftydev/io/internal';
 import { assertGuestAlive, isGuestDead } from '@riftydev/kernel/internal';
 import { defineData } from '../internal/primordial-error.ts';
+import { callNoting, keepThrow } from '../internal/throw-place.ts';
 import { endUnsettledEntry } from './entry-unsettled-await.ts';
-import { FATAL_TRAILER, formatFatalReport, formatFatalStack } from './fatal-report.ts';
+import { formatFatalReport } from './fatal-report.ts';
 import { completeSubmittedIo } from './fs-io-submitted.ts';
 import { readActiveNodeProcess, sameRealmCallbacks } from './process-bootstrap-identity.ts';
 import { toUint8ExitCode } from './process-exit-code.ts';
@@ -25,7 +21,6 @@ import {
 } from './rejection-reason-text.ts';
 
 const NODE_PROCESS_LIFECYCLE = Symbol.for('rifty.runtime-js.process-lifecycle.v1');
-const UNDISPATCHED_RETHROW = Symbol.for('rifty.runtime-js.process-undispatched-rethrow.v1');
 const RIFTY_PROCESS_EXIT = 'RIFTY_PROCESS_EXIT';
 
 export type UncaughtOrigin = 'uncaughtException' | 'unhandledRejection';
@@ -60,9 +55,6 @@ export function isRiftyProcessExit(value: unknown): value is RiftyProcessExitSig
   }
 }
 
-/** A realm report's guest answer: canceled? Read once its dispatch is over (`settleReports`). */
-type ReportCanceled = () => boolean;
-
 interface LifecycleEmitter {
   emit(event: string, ...args: unknown[]): boolean;
 }
@@ -89,7 +81,7 @@ export interface NodeProcessExitHost {
  * `exiting` belongs to rifty. Guests may write Node's `_exiting`, read through the property by
  * `exit()`, the fatal handler and `nextTick`. Only a terminal ends a control-port process. A
  * drain-only host stops at its first fatal. Natural and fatal exit join the pool around 'exit'. A
- * nested exit wins. A realm report stands unless the guest cancels all reports of that error (ADR-0340).
+ * nested exit wins.
  * - `exitThrew`: an `exit()` whose `'exit'` listener threw has not ended the process (Node never
  *   reaches `reallyExit`); `takeExitSignal` re-ends it when rifty takes that very value for its exit
  *   signal (backlog/runtime-js/forgeable-process-exit-brand). No guest value is read for either.
@@ -103,14 +95,6 @@ export class NodeProcessExit {
   #terminal: RiftyProcessExitSignal | null = null;
   /** `exitCode` as the fatal `'exit'` listeners left it; null before `beginFatal`. */
   #fatalExitCode: { readonly value: number | undefined } | null = null;
-  /** The begun fatal's error, prior `exiting`, open realm reports, and any deferred explicit exit. */
-  #fatalFor: {
-    readonly error: unknown;
-    readonly exiting: boolean;
-    open: ReportCanceled[];
-    stands: boolean | null;
-    deferredExit: { readonly status: number } | null;
-  } | null = null;
   /** The value an `exit()`'s throwing `'exit'` listener threw (`takeExitSignal`). */
   #exitThrew: { readonly error: unknown } | null = null;
   #reallyExits = 0;
@@ -127,11 +111,6 @@ export class NodeProcessExit {
 
   get fatalStatus(): number | null {
     return this.#fatalExitCode === null ? null : (this.#fatalExitCode.value ?? 1);
-  }
-
-  /** The fatal error whose report is the browser's, and stands. */
-  get realmFatal(): { readonly error: unknown } | null {
-    return this.#fatalFor?.stands === true ? this.#fatalFor : null;
   }
 
   get nodeExiting(): boolean {
@@ -219,16 +198,9 @@ export class NodeProcessExit {
   }
 
   /** No listener: Node sets `exitCode = 1` and emits `'exit'` 1 behind `_exiting`. */
-  beginFatal(error: unknown): RiftyProcessExitSignal | null {
+  beginFatal(): RiftyProcessExitSignal | null {
     // The first one's: Node's process is gone before a second uncaught error.
     if (this.#fatalExitCode !== null || this.#terminal !== null) return null;
-    this.#fatalFor = {
-      error,
-      exiting: this.#exiting,
-      open: [],
-      stands: null,
-      deferredExit: null,
-    };
     this.#exiting = true;
     let claimed = false;
     try {
@@ -282,32 +254,6 @@ export class NodeProcessExit {
 
   forgetFatal(): void {
     this.#fatalExitCode = null;
-    this.#fatalFor = null;
-  }
-
-  openReport(error: unknown, canceled: ReportCanceled): void {
-    const fatal = this.#fatalFor;
-    if (fatal === null) return;
-    fatal.stands ??= !primordials.ObjectIs(fatal.error, error);
-    fatal.open[fatal.open.length] = canceled;
-  }
-
-  settleReports(): void {
-    const fatal = this.#fatalFor;
-    if (fatal === null || fatal.open.length === 0) return;
-    for (let i = 0; i < fatal.open.length; i++) if (!fatal.open[i]?.()) fatal.stands = true;
-    fatal.open = [];
-    if (fatal.stands || this.#terminal !== null) return;
-    const deferred = fatal.deferredExit;
-    this.#fatalExitCode = null;
-    this.#fatalFor = null;
-    if (deferred !== null) {
-      const signal = this.#exitSignal(deferred.status);
-      this.#terminal = signal;
-      this.#host.requestExit(signal, true);
-      return;
-    }
-    this.#exiting = fatal.exiting;
   }
 
   takeExitSignal(value: unknown): void {
@@ -343,7 +289,6 @@ export class NodeProcessExit {
     this.#nodeExiting = false;
     this.#terminal = null;
     this.#fatalExitCode = null;
-    this.#fatalFor = null;
     this.#exitThrew = null;
     this.uncaught.capture = null;
     this.uncaught.domains?.reset();
@@ -375,29 +320,9 @@ export class NodeProcessExit {
       this.#fatalExitCode !== null &&
       this.#terminal === null &&
       this.#host.sealsExplicitExit()
-    ) {
-      const fatal = this.#fatalFor;
-      if (fatal === null || fatal.open.length === 0 || fatal.stands) throw signal;
-      let allCanceled = true;
-      for (let i = 0; i < fatal.open.length; i++) {
-        if (!fatal.open[i]?.()) {
-          allCanceled = false;
-          break;
-        }
-      }
-      if (!allCanceled) {
-        fatal.deferredExit ??= { status };
-        throw signal;
-      }
-      const first =
-        fatal.deferredExit === null ? signal : this.#exitSignal(fatal.deferredExit.status);
-      fatal.open = [];
-      this.#fatalExitCode = null;
-      this.#fatalFor = null;
-      this.#terminal = first;
-      this.#host.requestExit(first, true);
+    )
       throw signal;
-    }
+
     this.#host.requestExit(signal, explicit);
     this.#terminal ??= signal;
     throw signal;
@@ -479,15 +404,6 @@ export function terminateNodeProcess(process: unknown, fallback: 0 | 1): never {
   return naturalExitState(process).terminateAsIs(fallback, fallback === 1);
 }
 
-/** `report` hears the fatal error of a natural exit that only the browser reported, and its status. */
-export function reportNaturalExitFatal(
-  process: unknown,
-  report: (error: unknown, status: number) => void,
-): void {
-  const fatal = naturalExitState(process).realmFatal;
-  if (fatal !== null) report(fatal.error, readActiveProcessFatalStatus());
-}
-
 function naturalExitState(process: unknown): NodeProcessExitLike {
   const exit = exitStateOf(process);
   if (exit === null)
@@ -504,18 +420,6 @@ export function readActiveProcessFatalStatus(): number {
   if (active === null) return 1;
   const code = active.exit.fatalStatus ?? (active.process as { exitCode?: unknown }).exitCode;
   return typeof code === 'number' ? toUint8ExitCode(code) : 1;
-}
-
-/**
- * `error`'s report is left to the browser: a guest listener after rifty's may cancel it (ADR-0340).
- * Settled in a microtask — Chromium and Firefox run it once the dispatch is over, before the next
- * task (probe, #635) — or by the next dispatch, whichever comes first.
- */
-export function leaveNodeProcessFatalReport(error: unknown, canceled: ReportCanceled): void {
-  const exit = lifecycleTarget(undefined)?.exit;
-  if (exit === undefined) return;
-  exit.openReport(error, canceled);
-  enqueueMicrotask(() => exit.settleReports());
 }
 
 /** `value` is rifty's exit signal (`isRiftyProcessExit`), taken as one: the process ends. */
@@ -554,27 +458,34 @@ function lifecycleTarget(
   return exit === null ? null : { process: process as LifecycleEmitter, exit };
 }
 
-/** Deliver uncaught error: monitor, listeners, else fatal `'exit'` 1; throwing listener → exit 7. */
+/**
+ * Deliver uncaught error: monitor, listeners, else fatal `'exit'` 1; throwing listener → exit 7.
+ * `canceled`: asked where no listener took it (`realm-error-traps.ts`).
+ */
 export function dispatchUncaughtException(
   error: unknown,
   origin: UncaughtOrigin,
   target?: unknown,
   guestValue = false,
+  canceled?: () => boolean,
 ): LifecycleDispatch {
   if (!guestValue && takeNodeProcessExitSignal(error, target)) {
     return { kind: 'exited', signal: error as RiftyProcessExitSignal };
   }
   const active = lifecycleTarget(target);
   if (active === null) return NO_PROCESS;
-  active.exit.settleReports();
   if (active.exit.alreadyDead) return HANDLED;
   const { uncaught } = active.exit;
+  const restoreThrow = keepThrow();
   try {
-    active.process.emit('uncaughtExceptionMonitor', error, origin);
-    let handled = true;
-    if (uncaught.capture !== null) uncaught.capture(error);
-    else handled = active.process.emit('uncaughtException', error, origin);
-    uncaught.domains?.settle();
+    const handled = callNoting(() => {
+      active.process.emit('uncaughtExceptionMonitor', error, origin);
+      let taken = true;
+      if (uncaught.capture !== null) uncaught.capture(error);
+      else taken = active.process.emit('uncaughtException', error, origin);
+      uncaught.domains?.settle();
+      return taken;
+    });
     if (handled) return HANDLED;
   } catch (thrown) {
     if (sameRealmCallbacks(active.process)) {
@@ -583,7 +494,9 @@ export function dispatchUncaughtException(
     } else if (isRiftyProcessExit(thrown)) return { kind: 'exited', signal: thrown };
     return { kind: 'exited', signal: catchExitSignal(() => active.exit.listenerThrew(thrown)) };
   }
-  const exited = active.exit.beginFatal(error);
+  if (canceled?.() === true) return HANDLED;
+  const exited = active.exit.beginFatal();
+  restoreThrow();
   if (exited !== null) return { kind: 'exited', signal: exited };
   return { kind: 'unhandled', error };
 }
@@ -597,7 +510,6 @@ export function dispatchUnhandledRejection(
   if (isRiftyProcessExit(reason)) return { kind: 'exited', signal: reason };
   const active = lifecycleTarget(target);
   if (active === null) return NO_PROCESS;
-  active.exit.settleReports();
   if (active.exit.alreadyDead) return HANDLED;
   try {
     if (typeof promise === 'object' && promise !== null) notePromise(promise, 'rejected', reason);
@@ -640,84 +552,5 @@ export function terminateFatalToParent(error: unknown): RiftyProcessExitSignal |
   return active?.exit.reportsToParent ? terminateFatal(error) : null;
 }
 
-interface UndispatchedRethrowSlot {
-  pending: { readonly error: unknown } | null;
-}
-
-export function undispatchedRethrowSlot(): UndispatchedRethrowSlot {
-  const realm = realmRecord as {
-    [UNDISPATCHED_RETHROW]?: UndispatchedRethrowSlot;
-  };
-  if (realm[UNDISPATCHED_RETHROW] === undefined) {
-    defineData(
-      realm,
-      UNDISPATCHED_RETHROW,
-      {
-        pending: null,
-      } satisfies UndispatchedRethrowSlot,
-      false,
-    );
-  }
-  return realm[UNDISPATCHED_RETHROW] as UndispatchedRethrowSlot;
-}
-
-/** Hand an already-dispatched fatal to the realm `error` trap without dispatching again. */
-export function rethrowUndispatched(error: unknown): void {
-  undispatchedRethrowSlot().pending = { error };
-  enqueueMicrotask(() => {
-    throw error;
-  });
-}
-
-/** True once for the error `rethrowUndispatched` handed over. */
-export function takeUndispatchedRethrow(error: unknown): boolean {
-  const slot = undispatchedRethrowSlot();
-  if (slot.pending === null || !primordials.ObjectIs(slot.pending.error, error)) return false;
-  slot.pending = null;
-  return true;
-}
-
-/** main's fatal text for a thrown value (every host but the isolate guest). */
-function formatThrown(error: unknown): string {
-  if (error instanceof Error) return error.stack ?? `${error.name}: ${error.message}`;
-  return noSideEffectsToString(error);
-}
-
-let nodeFatalReport = false;
-
-/** Isolate guest switch (ADR-0557/0571): use Node's fatal report (`fatal-report.ts`). */
-export function installNodeFatalReport(): void {
-  nodeFatalReport = true;
-}
-
-/** Whether the realm prints Node's fatal report (`installNodeFatalReport`). */
-export function nodeFatalReportInstalled(): boolean {
-  return nodeFatalReport;
-}
-
-/** Node `fatalExceptionStackEnhancers.beforeInspector` (`kEnhanceStackBeforeInspector`). */
-function beforeInspector(error: unknown): void {
-  if ((typeof error !== 'object' && typeof error !== 'function') || error === null) return;
-  const enhance = (error as Record<symbol, unknown>)[kEnhanceStackBeforeInspector];
-  if (typeof enhance !== 'function') return;
-  try {
-    (error as { stack?: unknown }).stack = (enhance as () => unknown)();
-  } catch {
-    // Node: enhancing only; a failure leaves the stack.
-  }
-}
-
-/** Fatal text: `err.stack` on browser hosts, or Node's report in isolate guest (with fallbacks). */
-export function fatalReportText(error: unknown): string {
-  beforeInspector(error);
-  if (!nodeFatalReport) return `${formatThrown(error)}\n`;
-  try {
-    return formatFatalReport(error);
-  } catch {
-    try {
-      return formatFatalStack(error) ?? `${noSideEffectsToString(error)}\n${FATAL_TRAILER}`;
-    } catch {
-      return `Uncaught exception\n${FATAL_TRAILER}`;
-    }
-  }
-}
+/** Node's report (`fatal-report.ts`). */
+export const fatalReportText = formatFatalReport;

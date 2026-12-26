@@ -30,11 +30,11 @@ export { setDefaultProcessOutputSink } from '../builtins/process-stdio-writer.ts
 export {
   beginNodeProcessNaturalExit,
   fatalReportText,
-  installNodeFatalReport,
   fatalStatusAfterReport,
   readNodeProcessTerminal,
   terminateNodeProcess,
 } from '../builtins/process-lifecycle-events.ts';
+export { ownErrors } from './throw-place.ts';
 export { exitNodeProcessAfterJobs } from './event-loop-keepalive.ts';
 export { handleRealmUncaughtError, handleRealmUnhandledRejection } from './realm-error-traps.ts';
 export { captureInvocationEnvironment } from './loader-environment.ts';

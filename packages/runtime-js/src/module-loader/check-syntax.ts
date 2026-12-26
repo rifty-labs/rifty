@@ -11,6 +11,7 @@ import {
   tokTypes,
   tokenizer,
 } from 'acorn';
+import { markFatalDecorated } from '../builtins/fatal-report.ts';
 import { refuseImportFormat } from './import-format-gap.ts';
 import { isTypeScriptFile, nodeExtname } from './resolved-module-read.ts';
 import { detectJavaScriptKind } from './resolver-profile.ts';
@@ -290,7 +291,9 @@ export async function checkNodeSyntax(
       : 'commonjs';
   const fault = faultOf(source, format);
   if (fault === undefined) return;
-  if (fault instanceof SyntaxError)
+  if (fault instanceof SyntaxError) {
+    markFatalDecorated(fault);
     fault.stack = `${placeOf(name, source, format === 'module' ? 'module' : 'commonjs', fault.message)?.head ?? `${name}\n\n`}SyntaxError: ${fault.message}`;
+  }
   throw fault;
 }

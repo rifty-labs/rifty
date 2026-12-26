@@ -85,6 +85,7 @@ import inspectDateCase from '../../../tools/node-parity-runner/cases/util/inspec
 import isNativeErrorCase from '../../../tools/node-parity-runner/cases/util/types-is-native-error.case.ts';
 import isProxyCase from '../../../tools/node-parity-runner/cases/util/types-is-proxy.case.ts';
 import { exitOutputSealInvariants, exitOutputSealPrograms } from './exit-output-seal-programs.ts';
+import { fatalReportCoiPrograms, fatalReportPrograms } from './fatal-report-programs.ts';
 import { fsIoTurnPrograms } from './fs-io-turn-programs.ts';
 import {
   nextTickCoiNodeFilePrograms,
@@ -803,6 +804,7 @@ setTimeout(() => console.log('done'), 10);
 
 /** Rows that need `SharedArrayBuffer`, Workers or child processes: the COI host only (no-COI has none by construction). */
 export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
+  ...fatalReportCoiPrograms,
   ...nextTickCoiNodeFilePrograms,
   ...openFileCoiPrograms,
   ...workerErrorPrograms,
@@ -832,6 +834,7 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
 
 /** Process lifecycle, timer handles and fatal diagnostics. */
 export const fatalPrograms: readonly NodeFileProgram[] = [
+  ...fatalReportPrograms,
   ...sourceMapPrograms,
   ...timeoutPrograms.map(({ name, code }) => ({
     name,
@@ -1389,10 +1392,12 @@ export function nodeFileExpected(
   const kept: string[] = [];
   const lines = oracle.stderr.split('\n');
   // A header naming Node's own source (`node:internal/…:N`, line, caret, blank).
-  if (/^node:\S+:\d+$/u.test(lines[0] ?? '')) lines.splice(0, 4);
+  // The blank line leads above a thrown value that is no native Error.
+  if (/^node:\S+:\d+$/u.test(lines[lines[0] === '' ? 1 : 0] ?? '')) lines.splice(0, 4);
   for (const line of lines) {
     if (/^\s+\.\.\. \d+ lines? matching cause stack trace \.\.\.$/u.test(line)) continue;
-    const internal = /^\s+at (?:async )?(?:.* \()?node:[^)\s]*?\)?( \{|,)?$/u.exec(line);
+    const internal =
+      /^\s+at (?:async )?(?:.* \()?(?:node:|\[eval\]-wrapper:)[^)\s]*?\)?( \{|,)?$/u.exec(line);
     if (internal === null) kept.push(line);
     // inspect's props opener or list comma on the last frame line moves up a line.
     else if (internal[1] !== undefined) kept.push(`${kept.pop() ?? ''}${internal[1]}`);
@@ -1413,8 +1418,7 @@ export function nodeFileRoot(parent: string, name: string, oracleRoot: string): 
 }
 
 /**
- * The browser hosts print main's fatal text, which carries rifty's runtime
- * frames at the dev server's URLs (ADR-0445 2026-11-23 rollback): a served
+ * A program's own text can carry rifty's runtime frames at the dev server's URLs: a served
  * runtime location reads `<runtime>/packages/<file>` (port, checkout path and
  * line:column dropped), so a pin holds on every machine.
  */
@@ -1459,13 +1463,6 @@ interface Expectation {
   not: { toEqual(expected: unknown): void };
 }
 
-/**
- * A Node-format report header's first line (`<file>:<line>` alone, unindented). rifty
- * prints none on any host (ADR-0445 2026-11-22): JS cannot read V8's message
- * location, so a printed one could only be inferred.
- */
-export const NODE_HEADER = /^\S+:\d+$/mu;
-
 /** Each racing row's invariant check, by program name (`nodeInvariant` holds its text). */
 const nodeFileInvariants: ReadonlyMap<string, Invariant> = new Map([
   ...tooLate.flatMap((row) =>
@@ -1496,9 +1493,6 @@ export function nodeFileVerdict(
   const label = `${host} ${row.program.name}`;
   const pin = nodeFilePins[host][row.program.name];
   if (pin === undefined) throw new Error(`${label}: no pin in node-file-pins.json`);
-  assert(NODE_HEADER.exec(row.actual.stderr)?.[0] ?? null, `${label}: no Node header`).toEqual(
-    null,
-  );
   // Rows that record Node's line: the live oracle must still print it (a pin says nothing otherwise).
   if (row.program.nodeStdout !== undefined)
     assert(row.expected.stdout, `${label}: live Node vs its recorded line`).toEqual(

@@ -551,7 +551,7 @@ export const CORPUS: readonly Row[] = [
     label: 'throw-primitive-in-queue-microtask',
     code: 'queueMicrotask(() => { throw 1 })',
     evalError: true,
-    ceiling: 'uncaught non-Error throw rendering (runtime-js/node-eval-non-error-throw-rendering)',
+    ceiling: 'uncaught non-Error throw rendering (runtime-js/isolate-fatal-report-header)',
   },
   {
     label: 'throw-in-timer',
@@ -568,8 +568,6 @@ export const CORPUS: readonly Row[] = [
     label: 'type-error',
     code: 'const o = undefined; o.x',
     evalError: true,
-    ceiling:
-      'node -e diagnostic header for a non-throw error (runtime-js/node-eval-non-throw-diagnostic-header)',
   },
   {
     // No stdin here (Node: `stdio[0]` 'ignore'): a node:wasi guest's fd 0 read is EOF, and its

@@ -15,6 +15,7 @@ import {
 import { AbortError } from '../internal/abort-error.ts';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { invalidCallback } from '../internal/node-received.ts';
+import { letsOut } from '../internal/throw-place.ts';
 import { type SameRealmCallbacks, sameRealmCallbacks } from './process-bootstrap-identity.ts';
 import { isActiveProcessExiting } from './process-lifecycle-events.ts';
 import { createDueReads } from './timers-due.ts';
@@ -373,15 +374,20 @@ class Timeout {
           }
           returned = true;
         } finally {
+          if (!returned) letsOut('timer');
           if (!domains) asyncContext.c = frame;
           scope.currentId = previous;
           const repeat = timer._repeat;
-          if (repeat && timer._idleTimeout !== -1 && !dying(timer)) {
-            timer._idleTimeout = repeat;
-            timer.#arm(trunc(repeat), start);
-          } else if (timer.#raw === undefined) destroy(timer);
-          closeTurn(turn, returned);
-          dueReads.ran();
+          try {
+            if (repeat && timer._idleTimeout !== -1 && !dying(timer)) {
+              timer._idleTimeout = repeat;
+              timer.#arm(trunc(repeat), start);
+            } else if (timer.#raw === undefined) destroy(timer);
+          } finally {
+            // Whatever a program made of `_repeat`: the realm runs on.
+            closeTurn(turn, returned);
+            dueReads.ran();
+          }
         }
       };
     }
@@ -530,6 +536,7 @@ function runImmediate(item: ImmediateItem): void {
     }
     returned = true;
   } finally {
+    if (!returned) letsOut('timer');
     if (!domains) asyncContext.c = previous;
     item.handle._onImmediate = null;
     closeTurn(turn, returned);

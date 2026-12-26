@@ -283,3 +283,26 @@ sample. Node v24.16.0 facts: evidence §O1–§O3.
 - 2026-12-24 — §5: a no-COI command's terminal closes its ports and binds in place; beside a pending
   import/fetch or an open request its status and files stand and the realm is replaced after the
   command (ADR-0418, same date).
+- 2026-12-26 — Node's report on every host (manager decision; withdraws the
+  2026-11-22 "no header anywhere" and the 2026-11-23 rollback and round 5).
+  - **One formatter, no switch.** `formatFatalReport` prints the place, Node's
+    `inspect` of the error, hint and trailer; the browser hosts' own texts are gone.
+  - **The place is V8's, never inferred.** Program code a host calls (`callNoting`:
+    a module body, a callback) runs as a listener of a private `EventTarget`; its throw makes
+    the realm's `error` event, which carries V8's message location, then goes on as
+    before. `reportError(reason)` gives a rejection's. Chromium puts an error's
+    creation place there when one script makes and throws it, so a native Error's
+    place is printed only at a `throw` of the source (acorn, the text that ran);
+    unproven → no place. Two own frames per call: with them a
+    `require` level has as many as Node's, so `Error.stackTraceLimit` cuts alike.
+  - **Rule 3.** A no-listener error of the realm ends the process here and now on every
+    host: report, `'exit'`, status. The realm's own `error` listeners are asked first, with an
+    event they may cancel in any form (its flag is read after the dispatch): ADR-0340 stands.
+    A realm with no process of ours keeps the browser's report.
+  - **rifty's frames** are `node:internal/rifty:<line>:<col>` in `err.stack` and call
+    sites on every host: Node has `node:internal/…` there, a program never sees a bundle's or
+    `blob:` address. The report drops them.
+  - **Isolate.** isolated-vm gives no place: printed only for an ES module entry's error, whose
+    creation place Node prints (its raw call site). Rewriting every `throw` to
+    record it was declined (columns shift, every program pays):
+    `backlog/runtime-js/isolate-fatal-report-header`.

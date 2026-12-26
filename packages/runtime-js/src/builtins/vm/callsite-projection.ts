@@ -88,6 +88,15 @@ export type ShiftedScripts = Map<string, SourceColumn>;
 export type ModuleFiles = Map<string, string>;
 const MapPrototypeGet = Map.prototype.get;
 
+/** Where rifty's own scripts are: an address of its host's, which no program sees. */
+const OWN_SCRIPT = /^(?:https?:|blob:|<isolated-vm>$)|rifty-isolate-guest\.js$/;
+/** What a stack names them, as Node's own source: its frame filters know it. */
+export const OWN_FILE = 'node:internal/rifty';
+
+const fileOf = (modules: ModuleFiles, url: string): string | undefined =>
+  (apply(MapPrototypeGet, modules, [url]) as string | undefined) ??
+  (apply(RegExpPrototypeExec, OWN_SCRIPT, [url]) === null ? undefined : OWN_FILE);
+
 export function sourceColumn(shifts: ColumnShifts, line: number, column: number): number {
   let low = 0;
   let high = shifts.length / 3;
@@ -241,10 +250,7 @@ export function traceText(
   for (let index = 0; index < length; index++) {
     const site = trace[index];
     const url = nativeURL(site);
-    const file =
-      typeof url === 'string'
-        ? (apply(MapPrototypeGet, modules, [url]) as string | undefined)
-        : undefined;
+    const file = typeof url === 'string' ? fileOf(modules, url) : undefined;
     let line: string;
     // As `join` writes a trace a program made up.
     if (site === undefined || site === null) line = '';
@@ -304,7 +310,7 @@ function projectCallSite(site: unknown, shifted: ShiftedScripts, modules: Module
   const columnOf = apply(MapPrototypeGet, shifted, [url]) as SourceColumn | undefined;
   const origin = url === undefined ? callSite.getEvalOrigin() : undefined;
   const evaluated = typeof origin === 'string' && apply(StringPrototypeIncludes, origin, [SCHEME]);
-  const file = apply(MapPrototypeGet, modules, [url]) as string | undefined;
+  const file = url === undefined ? undefined : fileOf(modules, url);
   if (!identity && !columnOf && !evaluated && file === undefined) return site;
   if (isExportRead(callSite, file)) return undefined;
   apply(WeakSetPrototypeAdd, projectedSites, [callSite]);

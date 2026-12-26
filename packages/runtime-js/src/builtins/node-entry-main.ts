@@ -1,8 +1,10 @@
 import { startCpuTime } from '@riftydev/io/internal';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
+import { noteRejection } from '../internal/throw-place.ts';
 import type { ModuleLoader } from '../module-loader/loader.ts';
 import type { NamespaceBox } from '../module-loader/namespace-box.ts';
 import type { CjsModule } from '../module-loader/registry.ts';
+import { markFatalDecorated } from './fatal-report.ts';
 import { dispatchUncaughtException, terminateFatal } from './process-lifecycle-events.ts';
 
 const reflectDefinePropertyPrimordial = Reflect.defineProperty;
@@ -20,7 +22,9 @@ export function publishMainModule(module: object | undefined): void {
 }
 
 export function nodeError(code: string, message: string): Error {
-  return Object.assign(new Error(message), { stack: `Error [${code}]: ${message}`, code });
+  const error = Object.assign(new Error(message), { stack: `Error [${code}]: ${message}`, code });
+  markFatalDecorated(error);
+  return error;
 }
 
 /** Node's ES module resolver refuses the main one under `--input-type`; a CommonJS main never meets it. */
@@ -55,6 +59,7 @@ export async function runEsmMain(
     startCpuTime();
     await (refused ? (async () => refuseInputType())() : importMain());
   } catch (error) {
+    noteRejection(error);
     const outcome = dispatchUncaughtException(error, 'unhandledRejection');
     if (outcome.kind === 'handled') return;
     // The realm's rejection trap settles the run with the exit signal.

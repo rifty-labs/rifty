@@ -11,14 +11,13 @@ import {
   runNodeFileOracle,
 } from '../../../tests/browser-unit/fixtures/node-file-programs.ts';
 import { formatFatalReport } from '../src/builtins/fatal-report.ts';
-import {
-  fatalReportText,
-  installNodeFatalReport,
-} from '../src/builtins/process-lifecycle-events.ts';
+import { fatalReportText } from '../src/builtins/process-lifecycle-events.ts';
+import { proxyIdentity } from '../src/internal/proxy-identity.ts';
+import { inspect } from '../src/repl/inspect.ts';
 import '../src/builtins/index.ts';
 
 // The isolate guest's realm (its entry installs Node's report).
-installNodeFatalReport();
+proxyIdentity();
 import { createModuleLoader } from '../src/module-loader/loader.ts';
 
 afterEach(() => resetSyncMirror());
@@ -326,12 +325,55 @@ it("require() of a top-level-await module reads Node's `Error [ERR_REQUIRE_ASYNC
   expect(head(report)).toBe(head(nodeFileExpected(oracle).stderr));
 });
 
-it('a non-enumerable `cause` accessor prints `[cause]: [Getter]` and never runs', () => {
-  const report = riftyReport(
-    "const e = new Error('x');\nObject.defineProperty(e, 'cause', { get() { globalThis.__riftyCauseRan = true; return 1; } });\nthrow e;\n",
+it('a non-enumerable `cause` accessor prints `[cause]: [Getter]` and is read for its frames', async () => {
+  const { node, rifty } = await againstNode(
+    "const e = new Error('x');\nfunction f() {\n  return new Error('c');\n}\nconst c = f();\nObject.defineProperty(e, 'cause', { get() { e.stack = c.stack.replace('c', 'x'); return c; } });\nthrow e;\n",
   );
-  expect(report).toMatch(/\{\n {2}\[cause\]: \[Getter\]\n\}/u);
-  expect(Reflect.get(globalThis, '__riftyCauseRan')).toBeUndefined();
+  expect(node).toMatch(/\{\n {2}\[cause\]: \[Getter\]\n\}/u);
+  expect(rifty).toBe(node.slice(node.indexOf('\n\n') + 2));
+});
+
+/** Node prints some of these with no header; its blank line goes with it. */
+const withoutHeader = (report: string) =>
+  report.replace(/^(\n?)<root>\/main\.js:\d+\n.*\n *\^+\n(\n?)/u, (_, blank, below) =>
+    blank === '' ? '' : below,
+  );
+
+it.each([
+  "Symbol('x')",
+  "''",
+  '-0',
+  '{ get stack() { throw 1; } }',
+  "{ get stack() { throw 1; }, toString() { return 'T'; } }",
+  '{ __proto__: null, get stack() { throw 1; } }',
+  "{ get stack() { throw 1; }, name: 'n', message: Symbol('q') }",
+  '{ get stack() { throw 1; }, name: null, message: 7 }',
+  '{ get stack() { throw 1; }, get name() { throw 2; }, message: 7 }',
+  "{ stack: 'zz\\n    at q' }",
+  '{ a: 1, stack: undefined }',
+  "{ message: 'm', name: 'n' }",
+  'Object.create(Error.prototype)',
+  "Object.assign(new Error('a'), { stack: undefined })",
+  "Object.assign(new Error('a'), { stack: { x: 1 } })",
+  "Object.assign(new Error('a'), { stack: 5, q: 1 })",
+  "Object.assign(new Error('a'), { name: { toString() { throw 1; } } })",
+  "Object.assign(new Error('a'), { a: { b: { c: { d: { e: { f: { g: 1 } } } } } } })",
+  "Object.defineProperty(new Error('a'), 'message', { get() { throw 1; } })",
+  "new Proxy(new Error('boom'), {})",
+  "new Proxy(new Error('boom'), { getPrototypeOf() { for (;;); }, getOwnPropertyDescriptor() { for (;;); }, ownKeys() { for (;;); } })",
+  "new Proxy(new Error('boom'), { get(t, k) { if (k === 'stack') throw 1; return t[k]; } })",
+  "Object.assign(() => {}, { stack: 'zz' })",
+  "(require('util').inspect.defaultOptions.depth = null, { a: { b: { c: { d: { e: { f: { g: 1 } } } } } } })",
+  "(require('util').inspect.defaultOptions.depth = 7, { a: { b: { c: { d: { e: { f: { g: 1 } } } } } } })",
+])('throw %s: Node bytes but the header', async (value) => {
+  const { depth } = inspect.defaultOptions;
+  try {
+    const { node, rifty } = await againstNode(`const n = 1;\nthrow ${value};\n`);
+    expect(node).toContain('Node.js ');
+    expect(withoutHeader(rifty)).toBe(withoutHeader(node));
+  } finally {
+    inspect.defaultOptions.depth = depth;
+  }
 });
 
 /** Arrays with holes and extra keys as prop values, at any depth (generator vs live Node). */

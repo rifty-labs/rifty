@@ -34,6 +34,8 @@ export interface OutputFdSource {
   write(bytes: Uint8Array): void;
   close(): void;
 }
+// Of the load: a program may replace the global one, and Node writes its report natively.
+const { Uint8Array: HostUint8Array } = globalThis;
 /** An fd over the kernel's writer: open until closed. */
 export function outputFd(port: KernelStdioOutputWriter): OutputFdSource {
   let closed = false;
@@ -44,7 +46,7 @@ export function outputFd(port: KernelStdioOutputWriter): OutputFdSource {
     },
     write(bytes) {
       if (closed) throw badFd();
-      port.write(new Uint8Array(bytes));
+      port.write(new HostUint8Array(bytes));
     },
     close() {
       if (closed) throw badFd();

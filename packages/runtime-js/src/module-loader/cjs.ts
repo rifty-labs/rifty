@@ -1,7 +1,9 @@
 import { basename, dirname, joinPath } from '@riftydev/vfs/internal';
 import type { Program } from 'acorn';
+import { keepModuleText } from '../internal/error-stack-hook.ts';
 import { HostFunction } from '../internal/host-function.ts';
 import { importSettled, importStarted } from '../internal/pending-imports.ts';
+import { callNoting, rethrow } from '../internal/throw-place.ts';
 import { keepSourceMap } from '../source-maps/index.ts';
 import {
   asyncToken,
@@ -200,22 +202,24 @@ export function createDynamicImport(filename: string, deps: CjsLoaderDeps) {
   };
 }
 
-export function compileCjsSource(
+// Node `Module.prototype._compile`: (exports, require, module, __filename, __dirname).
+type CjsFactory = (
+  exports: Record<string, unknown>,
+  require: CjsRequire,
+  module: CjsModule,
+  __filename: string,
+  __dirname: string,
+) => unknown;
+
+/** What `callNoting` calls to run the module: `_compile` does itself, for as few frames as Node's. */
+export function compiledCjs(
   moduleObject: CjsModule,
   sourceText: string,
   filename: string,
   deps: CjsLoaderDeps,
-): unknown {
+): [CjsFactory, self: unknown, ...Parameters<CjsFactory>] {
   const require = deps.makeRequire(filename, moduleObject);
   const dynamicImport = createDynamicImport(filename, deps);
-
-  type CjsFactory = (
-    exports: Record<string, unknown>,
-    require: CjsRequire,
-    module: CjsModule,
-    __filename: string,
-    __dirname: string,
-  ) => void;
 
   // A record (ADR-0572 Corrections 2026-12-21) also stands for the factory's body check.
   const known = deps.precomputedCjs?.(sourceText);
@@ -249,16 +253,13 @@ export function compileCjsSource(
   }
 
   keepSourceMap(filename, sourceText, moduleObject);
-  // Node `Module.prototype._compile`: (exports, require, module, __filename, __dirname).
-  return fn.call(
-    moduleObject.exports,
-    moduleObject.exports,
-    require,
-    moduleObject,
-    filename,
-    dirname(filename),
-  );
+  keepModuleText(filename, sourceText);
+  const { exports } = moduleObject;
+  return [fn, exports, exports, require, moduleObject, filename, dirname(filename)];
 }
+
+export const compileCjsSource = (...source: Parameters<typeof compiledCjs>): unknown =>
+  callNoting(...compiledCjs(...source));
 
 // Node `Module._nodeModulePaths`: no `node_modules/node_modules` entry.
 function moduleLookupPaths(filename: string): string[] {
@@ -449,7 +450,7 @@ function failCjsRecord(
   });
   detachFailedCjsChild(record.parent ?? undefined, record as CjsModule);
   if (registry.get(key) === record) registry.invalidate(key);
-  throw error;
+  return rethrow(error);
 }
 
 function toDynamicImportSpecifier(specifier: unknown): string {

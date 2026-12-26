@@ -26,7 +26,6 @@ import {
   runNodeEntry,
   setDefaultProcessOutputSink,
   takeUnhandledRejection,
-  terminateFatal,
 } from '@riftydev/runtime-js/internal';
 import {
   type CommandContext,
@@ -158,7 +157,6 @@ export async function runNoCoiProjectCommand(
     const previous = {
       cwd: riftyProcess.cwd(),
       exitCode: riftyProcess.exitCode,
-      stderr: riftyProcess.stderr.write,
     };
     const restoreConsole = installConsole({
       stdout: (chunk) => ctx.stdout.write(chunk),
@@ -219,13 +217,7 @@ export async function runNoCoiProjectCommand(
         });
       } catch (error) {
         executionFailed = true;
-        // ADR-0445 (2026-11-18): Node prints a no-listener entry/eval throw and
-        // exits inside TriggerUncaughtException. The runtime fatal terminal
-        // prints it now, to the invocation's stderr as Node writes fd 2 (not a
-        // guest-patched `process.stderr.write`); none of its timers runs after.
-        const fatal = processExitCode(error) === null && isNodeProcessExiting(riftyProcess);
-        if (fatal) Reflect.set(riftyProcess.stderr, 'write', previous.stderr);
-        executionError = fatal ? (terminateFatal(error) ?? error) : error;
+        executionError = error;
         if (processExitCode(executionError) !== null) invocation.clearWork();
       }
       // The drain settles with the terminal, else runs the entry's scheduled work.

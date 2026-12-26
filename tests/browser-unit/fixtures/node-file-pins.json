@@ -28,23 +28,23 @@
     "fs-file-signal": "node",
     "fs-signal-child-directory": {
       "stdout": "",
-      "stderr": "NotImplementedError: Not implemented: child_process.spawn.service-worker (no-COI Node children require a rifty Service Worker that intercepts the child Worker)\n    at noCoiChildTransport (<runtime>/packages/runtime-js/src/ipc/no-coi-child-transport.ts)\n    at openNoCoiChildRoute (<runtime>/packages/runtime-js/src/ipc/no-coi-child-transport.ts)\n    at spawnNoCoiChild (<runtime>/packages/runtime-js/src/ipc/no-coi-child-process.ts)\n    at spawnNodeEntry (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at spawnProcess (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at spawnCommand (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at spawnProcess (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at spawn (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at Object.<anonymous> (<root>/main.js:2:15)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n",
+      "stderr": "NotImplementedError: Not implemented: child_process.spawn.service-worker (no-COI Node children require a rifty Service Worker that intercepts the child Worker)\n    at Object.<anonymous> (<root>/main.js:2:15) {\n  feature: 'child_process.spawn.service-worker'\n}\n\nNode.js v24.16.0\n",
       "exitCode": null
     },
     "fs-no-signal-altered-globals": "node",
     "fs-signal-host-proxy": {
       "stdout": "promises.writeFile TypeError: Illegal invocation \"old\"\n",
-      "stderr": "TypeError: Illegal invocation\n    at abortErrorOf (<runtime>/packages/runtime-js/src/builtins/fs-signal.ts)\n    at Object.readFile (<runtime>/packages/runtime-js/src/builtins/fs-arguments.ts)\n    at Object.readFile (<runtime>/packages/runtime-js/src/builtins/fs.ts)\n    at r (<root>/main.js:8:47)\n    at new Promise (<anonymous>)\n    at <root>/main.js:8:19\n",
+      "stderr": "TypeError: Illegal invocation\n    at r (<root>/main.js:8:47)\n    at new Promise (<anonymous>)\n    at <root>/main.js:8:19\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "fs-no-signal-stacks": {
-      "stdout": "readFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | readFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nreadFile fd EBADF: fsError fs-errors.ts | getFd fs-fd.ts | readSync fs-fd-sync.ts | readFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nwriteFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nwriteFile fd EBADF: fsError fs-errors.ts | getFd fs-fd.ts | writeSync fs-fd-sync.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nappendFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | openPreflight fs-fd-sync.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts\npromises.readFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | readFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\npromises.writeFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\npromises.appendFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | openPreflight fs-fd-sync.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts\npromises.readFile fd ERR_INVALID_ARG_TYPE: invalidArgType node-received.ts | validatedPath fs-arguments.ts | Object.readFile fs-arguments.ts | <anon> fs.ts | Object.readFile fs.ts | new Promise <anonymous>\npromises.writeFile fd ERR_INVALID_ARG_TYPE: invalidArgType node-received.ts | validatedPath fs-arguments.ts | Object.writeFile fs-arguments.ts | <anon> fs.ts | Object.writeFile fs.ts | new Promise <anonymous>\n",
+      "stdout": "readFile ENOENT: \nreadFile fd EBADF: \nwriteFile ENOENT: \nwriteFile fd EBADF: \nappendFile ENOENT: \npromises.readFile ENOENT: fsError rifty | toNodeFsError rifty | withSyscall rifty | readFileSync rifty | <anon> rifty | Immediate.<anonymous> rifty | runImmediate rifty | runImmediateTurn rifty | channel.port1.onmessage rifty\npromises.writeFile ENOENT: fsError rifty | toNodeFsError rifty | withSyscall rifty | writeFileImpl rifty | writeFileSync rifty | <anon> rifty | Immediate.<anonymous> rifty | runImmediate rifty | runImmediateTurn rifty | channel.port1.onmessage rifty\npromises.appendFile ENOENT: fsError rifty | toNodeFsError rifty | withSyscall rifty | openPreflight rifty | writeFileImpl rifty | writeFileSync rifty | <anon> rifty | Immediate.<anonymous> rifty | runImmediate rifty | runImmediateTurn rifty\npromises.readFile fd ERR_INVALID_ARG_TYPE: invalidArgType rifty | validatedPath rifty | Object.readFile rifty | <anon> rifty | Object.readFile rifty | new Promise <anonymous>\npromises.writeFile fd ERR_INVALID_ARG_TYPE: invalidArgType rifty | validatedPath rifty | Object.writeFile rifty | <anon> rifty | Object.writeFile rifty | new Promise <anonymous>\n",
       "stderr": "",
       "exitCode": 0
     },
     "fs-signal-exit": {
       "stdout": "",
-      "stderr": "NotImplementedError: Not implemented: child_process.spawn.service-worker (no-COI Node children require a rifty Service Worker that intercepts the child Worker)\n    at noCoiChildTransport (<runtime>/packages/runtime-js/src/ipc/no-coi-child-transport.ts)\n    at openNoCoiChildRoute (<runtime>/packages/runtime-js/src/ipc/no-coi-child-transport.ts)\n    at spawnNoCoiChild (<runtime>/packages/runtime-js/src/ipc/no-coi-child-process.ts)\n    at spawnNodeEntry (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at spawnProcess (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at spawnCommand (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at spawnProcess (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at spawn (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at Object.<anonymous> (<root>/main.js:3:15)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n",
+      "stderr": "NotImplementedError: Not implemented: child_process.spawn.service-worker (no-COI Node children require a rifty Service Worker that intercepts the child Worker)\n    at Object.<anonymous> (<root>/main.js:3:15) {\n  feature: 'child_process.spawn.service-worker'\n}\n\nNode.js v24.16.0\n",
       "exitCode": null
     },
     "fs-signal-exit-listener": "node",
@@ -161,311 +161,135 @@
     "timeout-state-cleared": "node",
     "timeout-state-close": "node",
     "timeout-state-dispose": "node",
-    "throw-top-level": {
-      "stdout": "",
-      "stderr": "Error: boom\n    at Object.<anonymous> (<root>/main.js:1:7)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
-      "exitCode": 1
-    },
-    "throw-nested-function": {
-      "stdout": "",
-      "stderr": "RangeError: bad 1\n    at fail (<root>/main.js:3:9)\n    at Object.<anonymous> (<root>/main.js:5:1)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
-      "exitCode": 1
-    },
-    "type-error-runtime": {
-      "stdout": "",
-      "stderr": "TypeError: Cannot read properties of undefined (reading 'port')\n    at Object.<anonymous> (<root>/main.js:2:20)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
-      "exitCode": 1
-    },
-    "reference-error": {
-      "stdout": "",
-      "stderr": "ReferenceError: startServer is not defined\n    at Object.<anonymous> (<root>/main.js:2:3)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
-      "exitCode": 1
-    },
-    "throw-in-dependency": {
-      "stdout": "",
-      "stderr": "TypeError: bad thing\n    at f (<root>/lib/dep.js:2:9)\n    at Object.<anonymous> (<root>/lib/dep.js:4:1)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.loadSync (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at req (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at Object.<anonymous> (<root>/main.js:2:1)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n",
-      "exitCode": 1
-    },
-    "throw-after-await": {
-      "stdout": "",
-      "stderr": "Error: late 1\n    at load (<root>/main.js:2:47)\n",
-      "exitCode": 1
-    },
-    "throw-after-await-module": {
-      "stdout": "",
-      "stderr": "TypeError: (intermediate value).missing is not a function\n    at run (file://<root>/main.mjs:1:72)\n    at async file://<root>/main.mjs:2:1\n    at async run (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n",
-      "exitCode": 1
-    },
-    "throw-in-awaited-executor": {
-      "stdout": "",
-      "stderr": "RangeError: no\n    at done (<root>/main.js:2:48)\n    at new Promise (<anonymous>)\n    at <root>/main.js:2:22\n    at Object.<anonymous> (<root>/main.js:3:3)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n",
-      "exitCode": 1
-    },
-    "throw-from-timer": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": null
-    },
-    "throw-from-async-function": {
-      "stdout": "",
-      "stderr": "Error: async\n    at main (<root>/main.js:3:9)\n",
-      "exitCode": 1
-    },
-    "unhandled-rejection-error": {
-      "stdout": "",
-      "stderr": "Error: rejected\n    at Object.<anonymous> (<root>/main.js:2:16)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
-      "exitCode": 1
-    },
-    "unhandled-rejection-non-error": {
-      "stdout": "",
-      "stderr": "UnhandledPromiseRejection: This error originated either by throwing inside of an async function without a catch block, or by rejecting a promise which was not handled with .catch(). The promise rejected with the reason \"42\".\n    at dispatchUnhandledRejection (<runtime>/packages/runtime-js/src/builtins/process-lifecycle-events.ts)\n    at handleRealmUnhandledRejection (<runtime>/packages/runtime-js/src/internal/realm-error-traps.ts)\n    at <runtime>/packages/runtime-js/src/internal/realm-error-traps.ts\n",
-      "exitCode": 1
-    },
-    "throw-non-error-number": {
-      "stdout": "",
-      "stderr": "42\n",
-      "exitCode": 1
-    },
-    "throw-non-error-object": {
-      "stdout": "",
-      "stderr": "#<Object>\n",
-      "exitCode": 1
-    },
-    "error-with-cause": {
-      "stdout": "",
-      "stderr": "Error: outer\n    at Object.<anonymous> (<root>/main.js:7:9)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
-      "exitCode": 1
-    },
-    "rejection-with-props-cause-subclass": {
-      "stdout": "",
-      "stderr": "Error: r\n    at Object.<anonymous> (<root>/main.js:2:11)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
-      "exitCode": 1
-    },
-    "rejection-fs-enoent": {
-      "stdout": "",
-      "stderr": "Error: ENOENT: no such file or directory, open 'missing.txt'\n    at fsError (<runtime>/packages/runtime-js/src/builtins/fs-errors.ts)\n    at toNodeFsError (<runtime>/packages/runtime-js/src/builtins/fs-errors.ts)\n    at withSyscall (<runtime>/packages/runtime-js/src/builtins/fs-errors.ts)\n    at readFileSync (<runtime>/packages/runtime-js/src/builtins/fs.ts)\n    at <runtime>/packages/runtime-js/src/builtins/fs.ts\n    at Immediate.<anonymous> (<runtime>/packages/runtime-js/src/builtins/fs-io-turn.ts)\n    at runImmediate (<runtime>/packages/runtime-js/src/builtins/timers.ts)\n    at runImmediateTurn (<runtime>/packages/runtime-js/src/builtins/timers.ts)\n    at channel.port1.onmessage (<runtime>/packages/runtime-js/src/builtins/timers.ts)\n",
-      "exitCode": 1
-    },
-    "rejection-after-stack-read": {
-      "stdout": "failed: Error: x\n",
-      "stderr": "Error: x\n    at <root>/main.js:3:11\n    at Object.<anonymous> (<root>/main.js:8:3)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
-      "exitCode": 1
-    },
-    "error-hostile-props": {
-      "stdout": "",
-      "stderr": "Error: x\n    at Object.<anonymous> (<root>/main.js:1:11)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
-      "exitCode": 1
-    },
-    "error-deep-cause": {
-      "stdout": "",
-      "stderr": "Error: e4999\n    at Object.<anonymous> (<root>/main.js:2:36)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
-      "exitCode": 1
-    },
-    "error-throwing-proxy-cause": {
-      "stdout": "",
-      "stderr": "Error: x\n    at Object.<anonymous> (<root>/main.js:4:7)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\nnode: trap\n",
-      "exitCode": 1
-    },
-    "error-throwing-stack-getter": {
-      "stdout": "",
-      "stderr": "node: boom\n",
-      "exitCode": 1
-    },
-    "throw-null": {
-      "stdout": "",
-      "stderr": "null\n",
-      "exitCode": 1
-    },
-    "throw-from-interval": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": null
-    },
-    "throw-from-immediate": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": null
-    },
-    "throw-from-next-tick": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": null
-    },
-    "throw-from-queue-microtask": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": null
-    },
-    "throw-from-promise-reaction": {
-      "stdout": "",
-      "stderr": "Error: reaction\n    at <root>/main.js:2:9\n",
-      "exitCode": 1
-    },
-    "throw-in-emitter-listener": {
-      "stdout": "",
-      "stderr": "Error: listener\n    at EventEmitter.onX (<root>/main.js:4:9)\n    at EventEmitter.emit (<runtime>/packages/io/src/events/generated/node-events.js)\n    at Object.<anonymous> (<root>/main.js:6:3)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n",
-      "exitCode": 1
-    },
-    "throw-in-fs-callback": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": null
-    },
+    "throw-top-level": "node",
+    "throw-nested-function": "node",
+    "type-error-runtime": "node",
+    "reference-error": "node",
+    "throw-in-dependency": "node",
+    "throw-after-await": "node",
+    "throw-after-await-module": "node",
+    "throw-in-awaited-executor": "node",
+    "throw-from-timer": "node",
+    "throw-from-async-function": "node",
+    "unhandled-rejection-error": "node",
+    "unhandled-rejection-non-error": "node",
+    "throw-non-error-number": "node",
+    "throw-non-error-object": "node",
+    "error-with-cause": "node",
+    "rejection-with-props-cause-subclass": "node",
+    "rejection-fs-enoent": "node",
+    "rejection-after-stack-read": "node",
+    "error-hostile-props": "node",
+    "error-deep-cause": "node",
+    "error-throwing-proxy-cause": "node",
+    "error-throwing-stack-getter": "node",
+    "throw-null": "node",
+    "throw-from-interval": "node",
+    "throw-from-immediate": "node",
+    "throw-from-next-tick": "node",
+    "throw-from-queue-microtask": "node",
+    "throw-from-promise-reaction": "node",
+    "throw-in-emitter-listener": "node",
+    "throw-in-fs-callback": "node",
     "throw-in-new-function": {
       "stdout": "",
-      "stderr": "Error: fn\n    at eval (eval at <anonymous> (<runtime>/packages/runtime-js/src/module-loader/function-import-routing.ts), <anonymous>:3:7)\n    at Object.<anonymous> (<root>/main.js:1:38)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "stderr": "Error: fn\n    at eval (eval at <anonymous>, <anonymous>:3:7)\n    at Object.<anonymous> (<root>/main.js:1:38)\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "throw-in-indirect-eval": {
       "stdout": "",
-      "stderr": "Error: indirect\n    at eval (eval at <anonymous> (<root>/main.js), <anonymous>:1:7)\n    at eval (<anonymous>)\n    at Object.<anonymous> (<root>/main.js:1:10)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n",
+      "stderr": "Error: indirect\n    at eval (eval at <anonymous> (<root>/main.js), <anonymous>:1:7)\n    at eval (<anonymous>)\n    at Object.<anonymous> (<root>/main.js:1:10)\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
-    "throw-in-buffer-method": {
-      "stdout": "Buffer Buffer\n",
-      "stderr": "Error: buf\n    at Buffer.boom (<root>/main.js:4:9)\n    at Object.<anonymous> (<root>/main.js:6:3)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
-      "exitCode": 1
-    },
+    "throw-in-buffer-method": "node",
     "interval-nulled-on-timeout": "node",
     "interval-getter-null-on-timeout": "node",
     "interval-setter-clears-itself": "node",
     "timer-not-cleared-by-unrelated-number": "node",
-    "numeric-clear-inside-callback": {
-      "stdout": "true\n",
-      "stderr": "",
-      "exitCode": null
-    },
+    "numeric-clear-inside-callback": "node",
     "interval-cleared-after-null": "node",
     "eval-stack-getter-second-read": {
       "stdout": "",
-      "stderr": "node: getter\n",
+      "stderr": "<root>/main.js:9\nthrow e;\n^\n\nError: original\n(Use `node --trace-uncaught ...` to show where the exception was thrown)\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "clear-immediate-in-own-callback": "node",
-    "throw-stack-getter-second-read": {
-      "stdout": "",
-      "stderr": "Error: original\n    at here\n",
-      "exitCode": 1
-    },
+    "throw-stack-getter-second-read": "node",
     "function-helper-escaped-name": "node",
     "throw-in-shorthand-function": {
       "stdout": "",
-      "stderr": "Error: x\n    at eval (eval at <anonymous> (<runtime>/packages/runtime-js/src/module-loader/function-import-routing.ts), <anonymous>:3:7)\n    at Object.<anonymous> (<root>/main.js:1:63)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "stderr": "Error: x\n    at eval (eval at <anonymous>, <anonymous>:3:7)\n    at Object.<anonymous> (<root>/main.js:1:63)\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "throw-in-direct-eval": {
       "stdout": "",
-      "stderr": "Error: ev\n    at f (eval at <anonymous> (<root>/main.js), <anonymous>:2:9)\n    at eval (eval at <anonymous> (<root>/main.js), <anonymous>:4:1)\n    at Object.<anonymous> (<root>/main.js:1:1)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n",
+      "stderr": "Error: ev\n    at f (eval at <anonymous> (<root>/main.js), <anonymous>:2:9)\n    at eval (eval at <anonymous> (<root>/main.js), <anonymous>:4:1)\n    at Object.<anonymous> (<root>/main.js:1:1)\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
-    "error-with-props": {
-      "stdout": "",
-      "stderr": "TypeError: x\n    at Object.<anonymous> (<root>/main.js:1:13)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
-      "exitCode": 1
-    },
+    "error-with-props": "node",
     "rethrow-in-catch": {
       "stdout": "cleanup\n",
-      "stderr": "SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)\n    at JSON.parse (<anonymous>)\n    at parse (<root>/main.js:2:15)\n    at Object.<anonymous> (<root>/main.js:5:3)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n",
+      "stderr": "SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)\n    at JSON.parse (<anonymous>)\n    at parse (<root>/main.js:2:15)\n    at Object.<anonymous> (<root>/main.js:5:3)\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
-    "throw-in-callback": {
-      "stdout": "",
-      "stderr": "Error: item 2\n    at <root>/main.js:2:22\n    at Array.forEach (<anonymous>)\n    at Object.<anonymous> (<root>/main.js:1:8)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n",
-      "exitCode": 1
-    },
-    "throw-from-named-timer": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": null
-    },
-    "rethrow-after-import": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": null
-    },
+    "throw-in-callback": "node",
+    "throw-from-named-timer": "node",
+    "rethrow-after-import": "node",
     "listener-logs-and-rethrows": {
       "stdout": "log\n",
-      "stderr": "Error: a\n    at Timeout._onTimeout (<root>/main.js:6:9)\n    at <runtime>/packages/runtime-js/src/builtins/timers.ts\n",
+      "stderr": "Error: a\n    at Timeout._onTimeout (<root>/main.js:6:9)\n\nNode.js v24.16.0\n",
       "exitCode": 7
     },
     "listener-rethrows-from-later-timer": {
       "stdout": "",
-      "stderr": "",
-      "exitCode": null
+      "stderr": "Error: first\n    at Timeout._onTimeout (<root>/main.js:7:9)\n\nNode.js v24.16.0\n",
+      "exitCode": 1
     },
-    "fatal-with-queued-timer": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": null
-    },
-    "fatal-with-queued-in-callback": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": null
-    },
-    "fatal-with-queued-exit-zero": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": null
-    },
+    "fatal-with-queued-timer": "node",
+    "fatal-with-queued-in-callback": "node",
+    "fatal-with-queued-exit-zero": "node",
     "rejection-with-queued-work": {
       "stdout": "tick\nqueued\n",
-      "stderr": "Error: r\n    at Object.<anonymous> (<root>/main.js:1:16)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "stderr": "<root>/main.js:1\nPromise.reject(new Error('r'));\n               ^\n\nError: r\n    at Object.<anonymous> (<root>/main.js:1:16)\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "syntax-error-entry": {
       "stdout": "",
-      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: Unexpected token ';'\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n",
+      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: Unexpected token ';' {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js'\n}\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "stray-closing-brace": {
       "stdout": "",
-      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: Unexpected identifier 'console'\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n",
+      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: Unexpected identifier 'console' {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js'\n}\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "stray-brace-closed-later": {
       "stdout": "",
-      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: Unexpected identifier 'console'\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n",
+      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: Unexpected identifier 'console' {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js'\n}\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "wrapper-escape": {
       "stdout": "",
-      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: Single function literal required\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n",
+      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: Single function literal required {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js'\n}\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "syntax-error-dependency": {
       "stdout": "",
-      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/lib/broken.js: Function statements require a function name\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.loadSync (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at req (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at Object.<anonymous> (<root>/main.js:1:1)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/lib/broken.js: Function statements require a function name\n    at Object.<anonymous> (<root>/main.js:1:1) {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/lib/broken.js',\n  importer: '<root>/lib/broken.js'\n}\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "syntax-error-missing-paren": {
       "stdout": "",
-      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: missing ) after argument list\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n",
+      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: missing ) after argument list {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js'\n}\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
-    "module-not-found-entry": {
-      "stdout": "",
-      "stderr": "Error: Cannot find module '<root>/missing.js'\n{\n  code: 'MODULE_NOT_FOUND',\n  requireStack: []\n}\n",
-      "exitCode": 1
-    },
-    "module-not-found-dependency": {
-      "stdout": "",
-      "stderr": "Error: Cannot find module './nope'\nRequire stack:\n- <root>/main.js\n{\n  code: 'MODULE_NOT_FOUND',\n  requireStack: [ '<root>/main.js' ]\n}\n",
-      "exitCode": 1
-    },
-    "module-not-found-package": {
-      "stdout": "",
-      "stderr": "Error: Cannot find module 'left-pad'\nRequire stack:\n- <root>/main.js\n{\n  code: 'MODULE_NOT_FOUND',\n  requireStack: [ '<root>/main.js' ]\n}\n",
-      "exitCode": 1
-    },
-    "esm-throw": {
-      "stdout": "",
-      "stderr": "Error: esm\n    at file://<root>/main.mjs:2:7\n    at Generator.next (<anonymous>)\n    at <runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts\n    at withActiveEvaluation (<runtime>/packages/runtime-js/src/module-loader/esm-job-state.ts)\n    at invokeSyncFactory (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at invokeAsyncFactory (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateBody (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateAsyncJob (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluatePreparedAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at runAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n",
-      "exitCode": 1
-    },
+    "module-not-found-entry": "node",
+    "module-not-found-dependency": "node",
+    "module-not-found-package": "node",
+    "esm-throw": "node",
     "esm-syntax-error": {
       "stdout": "",
-      "stderr": "ModuleLoadError: Failed to parse ESM source for <root>/main.mjs: Unexpected token (2:8)\n    at transformEsm (<runtime>/packages/runtime-js/src/module-loader/esm-ast.ts)\n    at cachedTransformEsm (<runtime>/packages/runtime-js/src/module-loader/esm-transform-cache.ts)\n    at finishPreparation (<runtime>/packages/runtime-js/src/module-loader/esm-job-preparation.ts)\n    at startPreparation (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at runAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at executeEsm (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at importNodeMain (<runtime>/packages/runtime-js/src/builtins/node-entry-main.ts)\n",
+      "stderr": "ModuleLoadError: Failed to parse ESM source for <root>/main.mjs: Unexpected token (2:8) {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.mjs',\n  importer: '<root>/main.mjs'\n}\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "fs-callback-turn-order": "node",
@@ -474,12 +298,12 @@
     "fs-promises-esm-await-loop": "node",
     "fs-exit-completes-submitted": {
       "stdout": "",
-      "stderr": "NotImplementedError: Not implemented: child_process.spawn.service-worker (no-COI Node children require a rifty Service Worker that intercepts the child Worker)\n    at noCoiChildTransport (<runtime>/packages/runtime-js/src/ipc/no-coi-child-transport.ts)\n    at openNoCoiChildRoute (<runtime>/packages/runtime-js/src/ipc/no-coi-child-transport.ts)\n    at spawnNoCoiChild (<runtime>/packages/runtime-js/src/ipc/no-coi-child-process.ts)\n    at spawnNodeEntry (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at spawnProcess (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at spawnCommand (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at spawnProcess (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at spawn (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at <root>/main.js:4:17\n    at new Promise (<anonymous>)\n",
+      "stderr": "NotImplementedError: Not implemented: child_process.spawn.service-worker (no-COI Node children require a rifty Service Worker that intercepts the child Worker)\n    at <root>/main.js:4:17 {\n  feature: 'child_process.spawn.service-worker'\n}\n\nNode.js v24.16.0\n",
       "exitCode": null
     },
     "fs-worker-terminate-in-flight": {
       "stdout": "",
-      "stderr": "NotImplementedError: Not implemented: worker_threads.Worker (no-COI toolchain Workers require a separate event loop; use cross-origin isolation and the kernel-backed runtime)\n    at new Worker (<runtime>/packages/runtime-js/src/builtins/worker_threads.ts)\n    at Object.<anonymous> (<root>/main.js:2:11)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "stderr": "NotImplementedError: Not implemented: worker_threads.Worker (no-COI toolchain Workers require a separate event loop; use cross-origin isolation and the kernel-backed runtime)\n    at Object.<anonymous> (<root>/main.js:2:11) {\n  feature: 'worker_threads.Worker'\n}\n\nNode.js v24.16.0\n",
       "exitCode": null
     },
     "fs-append-file-rm-callbacks": "node",
@@ -560,7 +384,7 @@
     },
     "stack-realms": {
       "stdout": "",
-      "stderr": "NotImplementedError: Not implemented: worker_threads.Worker (no-COI toolchain Workers require a separate event loop; use cross-origin isolation and the kernel-backed runtime)\n    at new Worker (<runtime>/packages/runtime-js/src/builtins/worker_threads.ts)\n    at Object.<anonymous> (<root>/main.js:18:16)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "stderr": "NotImplementedError: Not implemented: worker_threads.Worker (no-COI toolchain Workers require a separate event loop; use cross-origin isolation and the kernel-backed runtime)\n    at Object.<anonymous> (<root>/main.js:18:16) {\n  feature: 'worker_threads.Worker'\n}\n\nNode.js v24.16.0\n",
       "exitCode": null
     },
     "stack-vm-contexts": {
@@ -568,26 +392,10 @@
       "stderr": "",
       "exitCode": 0
     },
-    "throw-late-message": {
-      "stdout": "",
-      "stderr": "Error: late\n    at Object.<anonymous> (<root>/main.js:7:7)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
-      "exitCode": 1
-    },
-    "throw-message-reassigned": {
-      "stdout": "",
-      "stderr": "Error: new\n    at Object.<anonymous> (<root>/main.js:1:15)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
-      "exitCode": 1
-    },
-    "throw-message-reassigned-after-stack": {
-      "stdout": "",
-      "stderr": "Error: old\n    at Object.<anonymous> (<root>/main.js:1:15)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
-      "exitCode": 1
-    },
-    "throw-node-error": {
-      "stdout": "",
-      "stderr": "TypeError [ERR_INVALID_ARG_TYPE]: The \"urlObject\" argument must be one of type object or string. Received type number (1)\n    at Object.urlFormat [as format] (<runtime>/packages/runtime-js/src/builtins/url-legacy/generated/legacy.js)\n    at Object.<anonymous> (<root>/main.js:1:16)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
-      "exitCode": 1
-    },
+    "throw-late-message": "node",
+    "throw-message-reassigned": "node",
+    "throw-message-reassigned-after-stack": "node",
+    "throw-node-error": "node",
     "stack-esm-source-map-window": "node",
     "stack-callsite-shape": "node",
     "stack-hook-after-offset-script": {
@@ -608,14 +416,10 @@
     },
     "throw-message-getter-throws": {
       "stdout": "",
-      "stderr": "node: getter\n",
+      "stderr": "<root>/main.js:3\nthrow error;\n^\n\n\n(Use `node --trace-uncaught ...` to show where the exception was thrown)\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
-    "reject-late-message": {
-      "stdout": "",
-      "stderr": "Error: late\n    at Object.<anonymous> (<root>/main.js:7:16)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
-      "exitCode": 1
-    },
+    "reject-late-message": "node",
     "stack-hook-then-frozen-error": "node",
     "stack-after-retired-realm": "node",
     "stack-error-prevent-extensions": "node",
@@ -718,12 +522,12 @@
     "tla-message-channel-native-sender": "node",
     "tla-worker-port-unref": {
       "stdout": "",
-      "stderr": "NotImplementedError: Not implemented: worker_threads.Worker (no-COI toolchain Workers require a separate event loop; use cross-origin isolation and the kernel-backed runtime)\n    at new Worker (<runtime>/packages/runtime-js/src/builtins/worker_threads.ts)\n    at file://<root>/main.mjs:3:11\n    at run (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at invokeAsyncFactory (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateBody (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateAsyncJob (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluatePreparedAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at runAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n",
+      "stderr": "NotImplementedError: Not implemented: worker_threads.Worker (no-COI toolchain Workers require a separate event loop; use cross-origin isolation and the kernel-backed runtime)\n    at file://<root>/main.mjs:3:11 {\n  feature: 'worker_threads.Worker'\n}\n\nNode.js v24.16.0\n",
       "exitCode": null
     },
     "tla-worker-received-port-unref": {
       "stdout": "",
-      "stderr": "NotImplementedError: Not implemented: worker_threads.Worker (no-COI toolchain Workers require a separate event loop; use cross-origin isolation and the kernel-backed runtime)\n    at new Worker (<runtime>/packages/runtime-js/src/builtins/worker_threads.ts)\n    at file://<root>/main.mjs:3:11\n    at run (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at invokeAsyncFactory (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateBody (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateAsyncJob (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluatePreparedAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at runAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n",
+      "stderr": "NotImplementedError: Not implemented: worker_threads.Worker (no-COI toolchain Workers require a separate event loop; use cross-origin isolation and the kernel-backed runtime)\n    at file://<root>/main.mjs:3:11 {\n  feature: 'worker_threads.Worker'\n}\n\nNode.js v24.16.0\n",
       "exitCode": null
     },
     "tla-fs-read-stream": "node",
@@ -761,36 +565,44 @@
     "domain-random-13": "node",
     "domain-random-24": "node",
     "domain-random-37": "node",
-    "throw-nameless-in-parentheses": {
-      "stdout": "",
-      "stderr": "Error: fail\n    at <root>/my app (1)/run.js:1:37\n    at Array.map (<anonymous>)\n    at Object.<anonymous> (<root>/my app (1)/run.js:1:5)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.loadSync (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at req (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at Object.<anonymous> (<root>/main.js:1:1)\n",
-      "exitCode": 1
-    },
-    "throw-spaced-path": {
-      "stdout": "main.js,9,13,false\n",
-      "stderr": "Error: spaced\n    at fail (<root>/my app (1)/main.js:11:9)\n    at Object.<anonymous> (<root>/my app (1)/main.js:13:1)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.loadSync (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at req (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at Object.<anonymous> (<root>/main.js:1:1)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n",
-      "exitCode": 1
-    },
-    "throw-line-one-hook-nested": {
-      "stdout": "",
-      "stderr": "Error: outer\n    at Object.<anonymous> (<root>/main.js:1:296)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
-      "exitCode": 1
-    },
+    "throw-nameless-in-parentheses": "node",
+    "throw-spaced-path": "node",
+    "throw-line-one-hook-nested": "node",
     "stack-callsite-text": "node",
     "esm-stack-positions": "node",
     "esm-stack-readers": "node",
     "source-maps-stacks": "node",
-    "source-maps-fatal": {
-      "stdout": "",
-      "stderr": "RangeError: boom 'fatal'\n    at Service.fail (<root>/mapped/src/service.ts:12:11)\n    at Object.<anonymous> (<root>/main.js:2:105)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
-      "exitCode": 1
-    },
-    "source-maps-fatal-scheme": {
-      "stdout": "",
-      "stderr": "RangeError: boom 'fatal'\n    at Service.fail (webpack://app/src/service.ts:12:11)\n    at Object.<anonymous> (<root>/main.js:2:111)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
-      "exitCode": 1
-    },
-    "source-maps-esm": "node"
+    "source-maps-fatal": "node",
+    "source-maps-fatal-scheme": "node",
+    "source-maps-esm": "node",
+    "report-aggregate-error": "node",
+    "report-frozen-error": "node",
+    "report-undefined": "node",
+    "report-proxy-object": "node",
+    "report-proxy-traps-throw": "node",
+    "report-stack-getter-counted": "node",
+    "report-hook-text": "node",
+    "report-hook-throws": "node",
+    "report-hook-returns-the-error": "node",
+    "report-kept-error": "node",
+    "report-kept-error-in-microtask": "node",
+    "report-kept-error-rejects": "node",
+    "report-event-target-listener": "node",
+    "report-module-through-finally": "node",
+    "report-crlf": "node",
+    "report-hashbang": "node",
+    "report-typescript": "node",
+    "report-after-output-and-exit": "node",
+    "report-stderr-replaced": "node",
+    "report-eval-object": "node",
+    "report-eval-object-in-timer": "node",
+    "report-eval-type-error": "node",
+    "report-eval-kept-error": "node",
+    "report-eval-frames": "node",
+    "report-eval-rejection": "node",
+    "report-eval-missing-module-in-timer": "node",
+    "report-proxy-traps-never-return": "node",
+    "report-eval-proxy": "node"
   },
   "COI": {
     "register-hooks": "node",
@@ -824,11 +636,11 @@
     "fs-no-signal-altered-globals": "node",
     "fs-signal-host-proxy": {
       "stdout": "promises.writeFile TypeError: Illegal invocation \"old\"\n",
-      "stderr": "TypeError: Illegal invocation\n    at abortErrorOf (<runtime>/packages/runtime-js/src/builtins/fs-signal.ts)\n    at Object.readFile (<runtime>/packages/runtime-js/src/builtins/fs-arguments.ts)\n    at Object.readFile (<runtime>/packages/runtime-js/src/builtins/fs.ts)\n    at r (<root>/main.js:8:47)\n    at new Promise (<anonymous>)\n    at <root>/main.js:8:19\n",
+      "stderr": "TypeError: Illegal invocation\n    at r (<root>/main.js:8:47)\n    at new Promise (<anonymous>)\n    at <root>/main.js:8:19\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "fs-no-signal-stacks": {
-      "stdout": "readFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | readFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nreadFile fd EBADF: fsError fs-errors.ts | getFd fs-fd.ts | readSync fs-fd-sync.ts | readFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nwriteFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nwriteFile fd EBADF: fsError fs-errors.ts | getFd fs-fd.ts | writeSync fs-fd-sync.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nappendFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | openPreflight fs-fd-sync.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts\npromises.readFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | readFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\npromises.writeFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\npromises.appendFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | openPreflight fs-fd-sync.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts\npromises.readFile fd ERR_INVALID_ARG_TYPE: invalidArgType node-received.ts | validatedPath fs-arguments.ts | Object.readFile fs-arguments.ts | <anon> fs.ts | Object.readFile fs.ts | new Promise <anonymous>\npromises.writeFile fd ERR_INVALID_ARG_TYPE: invalidArgType node-received.ts | validatedPath fs-arguments.ts | Object.writeFile fs-arguments.ts | <anon> fs.ts | Object.writeFile fs.ts | new Promise <anonymous>\n",
+      "stdout": "readFile ENOENT: \nreadFile fd EBADF: \nwriteFile ENOENT: \nwriteFile fd EBADF: \nappendFile ENOENT: \npromises.readFile ENOENT: fsError rifty | toNodeFsError rifty | withSyscall rifty | readFileSync rifty | <anon> rifty | Immediate.<anonymous> rifty | runImmediate rifty | runImmediateTurn rifty | channel.port1.onmessage rifty\npromises.writeFile ENOENT: fsError rifty | toNodeFsError rifty | withSyscall rifty | writeFileImpl rifty | writeFileSync rifty | <anon> rifty | Immediate.<anonymous> rifty | runImmediate rifty | runImmediateTurn rifty | channel.port1.onmessage rifty\npromises.appendFile ENOENT: fsError rifty | toNodeFsError rifty | withSyscall rifty | openPreflight rifty | writeFileImpl rifty | writeFileSync rifty | <anon> rifty | Immediate.<anonymous> rifty | runImmediate rifty | runImmediateTurn rifty\npromises.readFile fd ERR_INVALID_ARG_TYPE: invalidArgType rifty | validatedPath rifty | Object.readFile rifty | <anon> rifty | Object.readFile rifty | new Promise <anonymous>\npromises.writeFile fd ERR_INVALID_ARG_TYPE: invalidArgType rifty | validatedPath rifty | Object.writeFile rifty | <anon> rifty | Object.writeFile rifty | new Promise <anonymous>\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -947,311 +759,143 @@
     "timeout-state-cleared": "node",
     "timeout-state-close": "node",
     "timeout-state-dispose": "node",
-    "throw-top-level": {
-      "stdout": "",
-      "stderr": "Error: boom\n    at Object.<anonymous> (<root>/main.js:1:7)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
-      "exitCode": 1
-    },
-    "throw-nested-function": {
-      "stdout": "",
-      "stderr": "RangeError: bad 1\n    at fail (<root>/main.js:3:9)\n    at Object.<anonymous> (<root>/main.js:5:1)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
-      "exitCode": 1
-    },
-    "type-error-runtime": {
-      "stdout": "",
-      "stderr": "TypeError: Cannot read properties of undefined (reading 'port')\n    at Object.<anonymous> (<root>/main.js:2:20)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
-      "exitCode": 1
-    },
-    "reference-error": {
-      "stdout": "",
-      "stderr": "ReferenceError: startServer is not defined\n    at Object.<anonymous> (<root>/main.js:2:3)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
-      "exitCode": 1
-    },
-    "throw-in-dependency": {
-      "stdout": "",
-      "stderr": "TypeError: bad thing\n    at f (<root>/lib/dep.js:2:9)\n    at Object.<anonymous> (<root>/lib/dep.js:4:1)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.loadSync (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at req (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at Object.<anonymous> (<root>/main.js:2:1)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n",
-      "exitCode": 1
-    },
+    "throw-top-level": "node",
+    "throw-nested-function": "node",
+    "type-error-runtime": "node",
+    "reference-error": "node",
+    "throw-in-dependency": "node",
     "throw-after-await": {
       "stdout": "",
-      "stderr": "Error: late 1\n    at load (<root>/main.js:2:47)\n",
+      "stderr": "TypeError: Illegal invocation\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "throw-after-await-module": {
       "stdout": "",
-      "stderr": "TypeError: (intermediate value).missing is not a function\n    at run (file://<root>/main.mjs:1:72)\n    at async file://<root>/main.mjs:2:1\n    at async run (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n",
+      "stderr": "TypeError: Illegal invocation\n    at noteRejection (node:internal/rifty:113:5)\n    at entryFailed (node:internal/rifty:126:40)\n    at runNodeEntry (node:internal/rifty:309:5)\n",
       "exitCode": 1
     },
-    "throw-in-awaited-executor": {
-      "stdout": "",
-      "stderr": "RangeError: no\n    at done (<root>/main.js:2:48)\n    at new Promise (<anonymous>)\n    at <root>/main.js:2:22\n    at Object.<anonymous> (<root>/main.js:3:3)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n",
-      "exitCode": 1
-    },
-    "throw-from-timer": {
-      "stdout": "",
-      "stderr": "Uncaught Error: timer (<root>/main.js:2)\n",
-      "exitCode": 1
-    },
-    "throw-from-async-function": {
-      "stdout": "",
-      "stderr": "Error: async\n    at main (<root>/main.js:3:9)\n",
-      "exitCode": 1
-    },
-    "unhandled-rejection-error": {
-      "stdout": "",
-      "stderr": "Error: rejected\n    at Object.<anonymous> (<root>/main.js:2:16)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
-      "exitCode": 1
-    },
-    "unhandled-rejection-non-error": {
-      "stdout": "",
-      "stderr": "UnhandledPromiseRejection: This error originated either by throwing inside of an async function without a catch block, or by rejecting a promise which was not handled with .catch(). The promise rejected with the reason \"42\".\n    at dispatchUnhandledRejection (<runtime>/packages/runtime-js/src/builtins/process-lifecycle-events.ts)\n    at handleRealmUnhandledRejection (<runtime>/packages/runtime-js/src/internal/realm-error-traps.ts)\n    at <runtime>/packages/runtime-js/src/internal/realm-error-traps.ts\n",
-      "exitCode": 1
-    },
-    "throw-non-error-number": {
-      "stdout": "",
-      "stderr": "42\n",
-      "exitCode": 1
-    },
-    "throw-non-error-object": {
-      "stdout": "",
-      "stderr": "[object Object]\n",
-      "exitCode": 1
-    },
-    "error-with-cause": {
-      "stdout": "",
-      "stderr": "Error: outer\n    at Object.<anonymous> (<root>/main.js:7:9)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
-      "exitCode": 1
-    },
-    "rejection-with-props-cause-subclass": {
-      "stdout": "",
-      "stderr": "Error: r\n    at Object.<anonymous> (<root>/main.js:2:11)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
-      "exitCode": 1
-    },
-    "rejection-fs-enoent": {
-      "stdout": "",
-      "stderr": "Error: ENOENT: no such file or directory, open 'missing.txt'\n    at fsError (<runtime>/packages/runtime-js/src/builtins/fs-errors.ts)\n    at toNodeFsError (<runtime>/packages/runtime-js/src/builtins/fs-errors.ts)\n    at withSyscall (<runtime>/packages/runtime-js/src/builtins/fs-errors.ts)\n    at readFileSync (<runtime>/packages/runtime-js/src/builtins/fs.ts)\n    at <runtime>/packages/runtime-js/src/builtins/fs.ts\n    at Immediate.<anonymous> (<runtime>/packages/runtime-js/src/builtins/fs-io-turn.ts)\n    at runImmediate (<runtime>/packages/runtime-js/src/builtins/timers.ts)\n    at runImmediateTurn (<runtime>/packages/runtime-js/src/builtins/timers.ts)\n    at channel.port1.onmessage (<runtime>/packages/runtime-js/src/builtins/timers.ts)\n",
-      "exitCode": 1
-    },
-    "rejection-after-stack-read": {
-      "stdout": "failed: Error: x\n",
-      "stderr": "Error: x\n    at <root>/main.js:3:11\n    at Object.<anonymous> (<root>/main.js:8:3)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
-      "exitCode": 1
-    },
-    "error-hostile-props": {
-      "stdout": "",
-      "stderr": "Error: x\n    at Object.<anonymous> (<root>/main.js:1:11)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
-      "exitCode": 1
-    },
-    "error-deep-cause": {
-      "stdout": "",
-      "stderr": "Error: e4999\n    at Object.<anonymous> (<root>/main.js:2:36)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
-      "exitCode": 1
-    },
-    "error-throwing-proxy-cause": {
-      "stdout": "",
-      "stderr": "Error: x\n    at Object.<anonymous> (<root>/main.js:4:7)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
-      "exitCode": 1
-    },
-    "error-throwing-stack-getter": {
-      "stdout": "",
-      "stderr": "Error: boom\n    at Error.get (<root>/main.js:2:51)\n    at runEntryLifecycleInternal (<runtime>/packages/kernel/src/worker-entry.ts)\n    at async onMessage (<runtime>/packages/kernel/src/worker-entry.ts)\n",
-      "exitCode": 1
-    },
-    "throw-null": {
-      "stdout": "",
-      "stderr": "null\n",
-      "exitCode": 1
-    },
-    "throw-from-interval": {
-      "stdout": "",
-      "stderr": "Uncaught Error: interval (<root>/main.js:3)\n",
-      "exitCode": 1
-    },
-    "throw-from-immediate": {
-      "stdout": "",
-      "stderr": "Uncaught Error: immediate (<root>/main.js:2)\n",
-      "exitCode": 1
-    },
-    "throw-from-next-tick": {
-      "stdout": "",
-      "stderr": "Uncaught Error: tick (<runtime>/packages/runtime-js/src/builtins/process-lifecycle-events.ts)\n",
-      "exitCode": 1
-    },
-    "throw-from-queue-microtask": {
-      "stdout": "",
-      "stderr": "Uncaught Error: microtask (<root>/main.js:2)\n",
-      "exitCode": 1
-    },
-    "throw-from-promise-reaction": {
-      "stdout": "",
-      "stderr": "Error: reaction\n    at <root>/main.js:2:9\n",
-      "exitCode": 1
-    },
-    "throw-in-emitter-listener": {
-      "stdout": "",
-      "stderr": "Error: listener\n    at EventEmitter.onX (<root>/main.js:4:9)\n    at EventEmitter.emit (<runtime>/packages/io/src/events/generated/node-events.js)\n    at Object.<anonymous> (<root>/main.js:6:3)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n",
-      "exitCode": 1
-    },
-    "throw-in-fs-callback": {
-      "stdout": "",
-      "stderr": "Uncaught Error: fs (<runtime>/packages/runtime-js/src/builtins/node-callback.ts)\n",
-      "exitCode": 1
-    },
+    "throw-in-awaited-executor": "node",
+    "throw-from-timer": "node",
+    "throw-from-async-function": "node",
+    "unhandled-rejection-error": "node",
+    "unhandled-rejection-non-error": "node",
+    "throw-non-error-number": "node",
+    "throw-non-error-object": "node",
+    "error-with-cause": "node",
+    "rejection-with-props-cause-subclass": "node",
+    "rejection-fs-enoent": "node",
+    "rejection-after-stack-read": "node",
+    "error-hostile-props": "node",
+    "error-deep-cause": "node",
+    "error-throwing-proxy-cause": "node",
+    "error-throwing-stack-getter": "node",
+    "throw-null": "node",
+    "throw-from-interval": "node",
+    "throw-from-immediate": "node",
+    "throw-from-next-tick": "node",
+    "throw-from-queue-microtask": "node",
+    "throw-from-promise-reaction": "node",
+    "throw-in-emitter-listener": "node",
+    "throw-in-fs-callback": "node",
     "throw-in-new-function": {
       "stdout": "",
-      "stderr": "Error: fn\n    at eval (eval at <anonymous> (<runtime>/packages/runtime-js/src/module-loader/function-import-routing.ts), <anonymous>:3:7)\n    at Object.<anonymous> (<root>/main.js:1:38)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "stderr": "Error: fn\n    at eval (eval at <anonymous>, <anonymous>:3:7)\n    at Object.<anonymous> (<root>/main.js:1:38)\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "throw-in-indirect-eval": {
       "stdout": "",
-      "stderr": "Error: indirect\n    at eval (eval at <anonymous> (<root>/main.js), <anonymous>:1:7)\n    at eval (<anonymous>)\n    at Object.<anonymous> (<root>/main.js:1:10)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n",
+      "stderr": "Error: indirect\n    at eval (eval at <anonymous> (<root>/main.js), <anonymous>:1:7)\n    at eval (<anonymous>)\n    at Object.<anonymous> (<root>/main.js:1:10)\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
-    "throw-in-buffer-method": {
-      "stdout": "Buffer Buffer\n",
-      "stderr": "Error: buf\n    at Buffer.boom (<root>/main.js:4:9)\n    at Object.<anonymous> (<root>/main.js:6:3)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
-      "exitCode": 1
-    },
+    "throw-in-buffer-method": "node",
     "interval-nulled-on-timeout": "node",
     "interval-getter-null-on-timeout": "node",
     "interval-setter-clears-itself": "node",
     "timer-not-cleared-by-unrelated-number": "node",
-    "numeric-clear-inside-callback": {
-      "stdout": "true\n",
-      "stderr": "Uncaught Error: numeric-clear (<root>/main.js:4)\n",
-      "exitCode": 1
-    },
+    "numeric-clear-inside-callback": "node",
     "interval-cleared-after-null": "node",
     "eval-stack-getter-second-read": {
       "stdout": "",
-      "stderr": "Error: getter\n    at Error.get (<root>/main.js:5:20)\n    at runEntryLifecycleInternal (<runtime>/packages/kernel/src/worker-entry.ts)\n    at async onMessage (<runtime>/packages/kernel/src/worker-entry.ts)\n",
+      "stderr": "<root>/main.js:9\nthrow e;\n^\n\nError: original\n(Use `node --trace-uncaught ...` to show where the exception was thrown)\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "clear-immediate-in-own-callback": "node",
-    "throw-stack-getter-second-read": {
-      "stdout": "",
-      "stderr": "Error: original\n    at here\n",
-      "exitCode": 1
-    },
+    "throw-stack-getter-second-read": "node",
     "function-helper-escaped-name": "node",
     "throw-in-shorthand-function": {
       "stdout": "",
-      "stderr": "Error: x\n    at eval (eval at <anonymous> (<runtime>/packages/runtime-js/src/module-loader/function-import-routing.ts), <anonymous>:3:7)\n    at Object.<anonymous> (<root>/main.js:1:63)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "stderr": "Error: x\n    at eval (eval at <anonymous>, <anonymous>:3:7)\n    at Object.<anonymous> (<root>/main.js:1:63)\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "throw-in-direct-eval": {
       "stdout": "",
-      "stderr": "Error: ev\n    at f (eval at <anonymous> (<root>/main.js), <anonymous>:2:9)\n    at eval (eval at <anonymous> (<root>/main.js), <anonymous>:4:1)\n    at Object.<anonymous> (<root>/main.js:1:1)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n",
+      "stderr": "Error: ev\n    at f (eval at <anonymous> (<root>/main.js), <anonymous>:2:9)\n    at eval (eval at <anonymous> (<root>/main.js), <anonymous>:4:1)\n    at Object.<anonymous> (<root>/main.js:1:1)\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
-    "error-with-props": {
-      "stdout": "",
-      "stderr": "TypeError: x\n    at Object.<anonymous> (<root>/main.js:1:13)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
-      "exitCode": 1
-    },
+    "error-with-props": "node",
     "rethrow-in-catch": {
       "stdout": "cleanup\n",
-      "stderr": "SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)\n    at JSON.parse (<anonymous>)\n    at parse (<root>/main.js:2:15)\n    at Object.<anonymous> (<root>/main.js:5:3)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n",
+      "stderr": "SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)\n    at JSON.parse (<anonymous>)\n    at parse (<root>/main.js:2:15)\n    at Object.<anonymous> (<root>/main.js:5:3)\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
-    "throw-in-callback": {
-      "stdout": "",
-      "stderr": "Error: item 2\n    at <root>/main.js:2:22\n    at Array.forEach (<anonymous>)\n    at Object.<anonymous> (<root>/main.js:1:8)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n",
-      "exitCode": 1
-    },
-    "throw-from-named-timer": {
-      "stdout": "",
-      "stderr": "Uncaught Error: tick (<root>/main.js:2)\n",
-      "exitCode": 1
-    },
-    "rethrow-after-import": {
-      "stdout": "",
-      "stderr": "Uncaught Error: dep (<root>/main.js:2)\n",
-      "exitCode": 1
-    },
+    "throw-in-callback": "node",
+    "throw-from-named-timer": "node",
+    "rethrow-after-import": "node",
     "listener-logs-and-rethrows": {
       "stdout": "log\n",
-      "stderr": "Error: a\n    at Timeout._onTimeout (<root>/main.js:6:9)\n    at <runtime>/packages/runtime-js/src/builtins/timers.ts\n",
+      "stderr": "Error: a\n    at Timeout._onTimeout (<root>/main.js:6:9)\n\nNode.js v24.16.0\n",
       "exitCode": 7
     },
     "listener-rethrows-from-later-timer": {
       "stdout": "",
-      "stderr": "Uncaught Error: first (<root>/main.js:7)\n",
+      "stderr": "Error: first\n    at Timeout._onTimeout (<root>/main.js:7:9)\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
-    "fatal-with-queued-timer": {
-      "stdout": "",
-      "stderr": "Uncaught Error: a (<root>/main.js:2)\n",
-      "exitCode": 1
-    },
-    "fatal-with-queued-in-callback": {
-      "stdout": "",
-      "stderr": "Uncaught Error: a (<root>/main.js:4)\n",
-      "exitCode": 1
-    },
-    "fatal-with-queued-exit-zero": {
-      "stdout": "",
-      "stderr": "Uncaught Error: a (<root>/main.js:2)\n",
-      "exitCode": 1
-    },
+    "fatal-with-queued-timer": "node",
+    "fatal-with-queued-in-callback": "node",
+    "fatal-with-queued-exit-zero": "node",
     "rejection-with-queued-work": {
       "stdout": "tick\nqueued\n",
-      "stderr": "Error: r\n    at Object.<anonymous> (<root>/main.js:1:16)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "stderr": "<root>/main.js:1\nPromise.reject(new Error('r'));\n               ^\n\nError: r\n    at Object.<anonymous> (<root>/main.js:1:16)\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "syntax-error-entry": {
       "stdout": "",
-      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: Unexpected token ';'\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n",
+      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: Unexpected token ';' {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js'\n}\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "stray-closing-brace": {
       "stdout": "",
-      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: Unexpected identifier 'console'\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n",
+      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: Unexpected identifier 'console' {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js'\n}\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "stray-brace-closed-later": {
       "stdout": "",
-      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: Unexpected identifier 'console'\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n",
+      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: Unexpected identifier 'console' {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js'\n}\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "wrapper-escape": {
       "stdout": "",
-      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: Single function literal required\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n",
+      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: Single function literal required {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js'\n}\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "syntax-error-dependency": {
       "stdout": "",
-      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/lib/broken.js: Function statements require a function name\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.loadSync (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at req (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at Object.<anonymous> (<root>/main.js:1:1)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/lib/broken.js: Function statements require a function name\n    at Object.<anonymous> (<root>/main.js:1:1) {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/lib/broken.js',\n  importer: '<root>/lib/broken.js'\n}\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "syntax-error-missing-paren": {
       "stdout": "",
-      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: missing ) after argument list\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n",
+      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: missing ) after argument list {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js'\n}\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
-    "module-not-found-entry": {
-      "stdout": "",
-      "stderr": "Error: Cannot find module '<root>/missing.js'\n{\n  code: 'MODULE_NOT_FOUND',\n  requireStack: []\n}\n",
-      "exitCode": 1
-    },
-    "module-not-found-dependency": {
-      "stdout": "",
-      "stderr": "Error: Cannot find module './nope'\nRequire stack:\n- <root>/main.js\n{\n  code: 'MODULE_NOT_FOUND',\n  requireStack: [ '<root>/main.js' ]\n}\n",
-      "exitCode": 1
-    },
-    "module-not-found-package": {
-      "stdout": "",
-      "stderr": "Error: Cannot find module 'left-pad'\nRequire stack:\n- <root>/main.js\n{\n  code: 'MODULE_NOT_FOUND',\n  requireStack: [ '<root>/main.js' ]\n}\n",
-      "exitCode": 1
-    },
-    "esm-throw": {
-      "stdout": "",
-      "stderr": "Error: esm\n    at file://<root>/main.mjs:2:7\n    at Generator.next (<anonymous>)\n    at <runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts\n    at withActiveEvaluation (<runtime>/packages/runtime-js/src/module-loader/esm-job-state.ts)\n    at invokeSyncFactory (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at invokeAsyncFactory (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateBody (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateAsyncJob (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluatePreparedAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at runAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n",
-      "exitCode": 1
-    },
+    "module-not-found-entry": "node",
+    "module-not-found-dependency": "node",
+    "module-not-found-package": "node",
+    "esm-throw": "node",
     "esm-syntax-error": {
       "stdout": "",
-      "stderr": "ModuleLoadError: Failed to parse ESM source for <root>/main.mjs: Unexpected token (2:8)\n    at transformEsm (<runtime>/packages/runtime-js/src/module-loader/esm-ast.ts)\n    at cachedTransformEsm (<runtime>/packages/runtime-js/src/module-loader/esm-transform-cache.ts)\n    at finishPreparation (<runtime>/packages/runtime-js/src/module-loader/esm-job-preparation.ts)\n    at startPreparation (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at runAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at executeEsm (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at importNodeMain (<runtime>/packages/runtime-js/src/builtins/node-entry-main.ts)\n",
+      "stderr": "ModuleLoadError: Failed to parse ESM source for <root>/main.mjs: Unexpected token (2:8) {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.mjs',\n  importer: '<root>/main.mjs'\n}\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "fs-callback-turn-order": "node",
@@ -1341,26 +985,10 @@
       "stderr": "",
       "exitCode": 0
     },
-    "throw-late-message": {
-      "stdout": "",
-      "stderr": "Error: late\n    at Object.<anonymous> (<root>/main.js:7:7)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
-      "exitCode": 1
-    },
-    "throw-message-reassigned": {
-      "stdout": "",
-      "stderr": "Error: new\n    at Object.<anonymous> (<root>/main.js:1:15)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
-      "exitCode": 1
-    },
-    "throw-message-reassigned-after-stack": {
-      "stdout": "",
-      "stderr": "Error: old\n    at Object.<anonymous> (<root>/main.js:1:15)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
-      "exitCode": 1
-    },
-    "throw-node-error": {
-      "stdout": "",
-      "stderr": "TypeError [ERR_INVALID_ARG_TYPE]: The \"urlObject\" argument must be one of type object or string. Received type number (1)\n    at Object.urlFormat [as format] (<runtime>/packages/runtime-js/src/builtins/url-legacy/generated/legacy.js)\n    at Object.<anonymous> (<root>/main.js:1:16)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
-      "exitCode": 1
-    },
+    "throw-late-message": "node",
+    "throw-message-reassigned": "node",
+    "throw-message-reassigned-after-stack": "node",
+    "throw-node-error": "node",
     "stack-esm-source-map-window": "node",
     "stack-callsite-shape": "node",
     "stack-hook-after-offset-script": {
@@ -1381,42 +1009,38 @@
     },
     "throw-message-getter-throws": {
       "stdout": "",
-      "stderr": "Error: getter\n    at Error.get (<root>/main.js:2:57)\n    at Error.toString (<anonymous>)\n    at defaultPrepareStackTrace (<runtime>/packages/runtime-js/src/internal/error-stack-hook.ts)\n    at Error.ErrorPrepareStackTrace (eval at createOwner (<runtime>/packages/runtime-js/src/internal/error-stack-hook.ts), <anonymous>:4:10)\n    at runEntryLifecycleInternal (<runtime>/packages/kernel/src/worker-entry.ts)\n    at async onMessage (<runtime>/packages/kernel/src/worker-entry.ts)\n",
+      "stderr": "<root>/main.js:3\nthrow error;\n^\n\n\n(Use `node --trace-uncaught ...` to show where the exception was thrown)\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
-    "reject-late-message": {
-      "stdout": "",
-      "stderr": "Error: late\n    at Object.<anonymous> (<root>/main.js:7:16)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
-      "exitCode": 1
-    },
+    "reject-late-message": "node",
     "stack-hook-then-frozen-error": "node",
     "stack-after-retired-realm": "node",
     "stack-error-prevent-extensions": "node",
     "stack-frozen-error": "node",
     "stack-node-errors-slot-states": {
-      "exitCode": 0,
+      "stdout": "function\t[\"url:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: Failed to construct 'Blob': Failed to read the 'endings' property from 'BlobPropertyBag': The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: Failed to construct 'TextDecoder': The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: Failed to construct 'TextDecoder': The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Failed to execute 'timeout' on 'AbortSignal': Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Failed to construct 'AbortSignal': Illegal constructor\",\"eventsArgType:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"listener\\\" argument must be of type function. Received type number (1)\",\"eventsRange:RangeError [ERR_OUT_OF_RANGE]: The value of \\\"setMaxListeners\\\" is out of range. It must be >= 0. Received -1\",\"eventsUnhandled:Error [ERR_UNHANDLED_ERROR]: Unhandled error. ('str')\"]\ndeleted\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\nnon-function\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\naccessor-undefined\t[[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"],true]\nemptied-after-construction\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\nhook-after-construction\t[\"url:HOOK\",\"blob:HOOK\",\"decoderOptions:HOOK\",\"decoderLabel:HOOK\",\"signalTimeout:HOOK\",\"invalidThis:HOOK\",\"illegalConstructor:HOOK\",\"eventsArgType:HOOK\",\"eventsRange:HOOK\",\"eventsUnhandled:HOOK\"]\nguest-capture-after-delete\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\nthrowing-name-getter\t[[\"url:ERR_INVALID_ARG_TYPE\",\"blob:undefined\",\"decoderOptions:undefined\",\"decoderLabel:undefined\",\"signalTimeout:undefined\",\"invalidThis:undefined\",\"illegalConstructor:undefined\",\"eventsArgType:ERR_INVALID_ARG_TYPE\",\"eventsRange:ERR_OUT_OF_RANGE\",\"eventsUnhandled:ERR_UNHANDLED_ERROR\"],[\"url:<error>\",\"blob:<error>\",\"decoderOptions:<error>\",\"decoderLabel:<error>\",\"signalTimeout:<error>\",\"invalidThis:<error>\",\"illegalConstructor:<error>\",\"eventsArgType:<error>\",\"eventsRange:<error>\",\"eventsUnhandled:Error\"]]\nrestored\t[\"url:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: Failed to construct 'Blob': Failed to read the 'endings' property from 'BlobPropertyBag': The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: Failed to construct 'TextDecoder': The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: Failed to construct 'TextDecoder': The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Failed to execute 'timeout' on 'AbortSignal': Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Failed to construct 'AbortSignal': Illegal constructor\",\"eventsArgType:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"listener\\\" argument must be of type function. Received type number (1)\",\"eventsRange:RangeError [ERR_OUT_OF_RANGE]: The value of \\\"setMaxListeners\\\" is out of range. It must be >= 0. Received -1\",\"eventsUnhandled:Error [ERR_UNHANDLED_ERROR]: Unhandled error. ('str')\"]\n",
       "stderr": "",
-      "stdout": "function\t[\"url:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: Failed to construct 'Blob': Failed to read the 'endings' property from 'BlobPropertyBag': The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: Failed to construct 'TextDecoder': The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: Failed to construct 'TextDecoder': The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Failed to execute 'timeout' on 'AbortSignal': Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Failed to construct 'AbortSignal': Illegal constructor\",\"eventsArgType:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"listener\\\" argument must be of type function. Received type number (1)\",\"eventsRange:RangeError [ERR_OUT_OF_RANGE]: The value of \\\"setMaxListeners\\\" is out of range. It must be >= 0. Received -1\",\"eventsUnhandled:Error [ERR_UNHANDLED_ERROR]: Unhandled error. ('str')\"]\ndeleted\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\nnon-function\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\naccessor-undefined\t[[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"],true]\nemptied-after-construction\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\nhook-after-construction\t[\"url:HOOK\",\"blob:HOOK\",\"decoderOptions:HOOK\",\"decoderLabel:HOOK\",\"signalTimeout:HOOK\",\"invalidThis:HOOK\",\"illegalConstructor:HOOK\",\"eventsArgType:HOOK\",\"eventsRange:HOOK\",\"eventsUnhandled:HOOK\"]\nguest-capture-after-delete\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\nthrowing-name-getter\t[[\"url:ERR_INVALID_ARG_TYPE\",\"blob:undefined\",\"decoderOptions:undefined\",\"decoderLabel:undefined\",\"signalTimeout:undefined\",\"invalidThis:undefined\",\"illegalConstructor:undefined\",\"eventsArgType:ERR_INVALID_ARG_TYPE\",\"eventsRange:ERR_OUT_OF_RANGE\",\"eventsUnhandled:ERR_UNHANDLED_ERROR\"],[\"url:<error>\",\"blob:<error>\",\"decoderOptions:<error>\",\"decoderLabel:<error>\",\"signalTimeout:<error>\",\"invalidThis:<error>\",\"illegalConstructor:<error>\",\"eventsArgType:<error>\",\"eventsRange:<error>\",\"eventsUnhandled:Error\"]]\nrestored\t[\"url:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: Failed to construct 'Blob': Failed to read the 'endings' property from 'BlobPropertyBag': The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: Failed to construct 'TextDecoder': The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: Failed to construct 'TextDecoder': The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Failed to execute 'timeout' on 'AbortSignal': Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Failed to construct 'AbortSignal': Illegal constructor\",\"eventsArgType:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"listener\\\" argument must be of type function. Received type number (1)\",\"eventsRange:RangeError [ERR_OUT_OF_RANGE]: The value of \\\"setMaxListeners\\\" is out of range. It must be >= 0. Received -1\",\"eventsUnhandled:Error [ERR_UNHANDLED_ERROR]: Unhandled error. ('str')\"]\n"
+      "exitCode": 0
     },
     "stack-node-errors-locked-slot": {
-      "exitCode": 0,
+      "stdout": "headers\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\n",
       "stderr": "",
-      "stdout": "headers\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\n"
+      "exitCode": 0
     },
     "stack-node-errors-non-extensible": {
-      "exitCode": 0,
+      "stdout": "headers\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\n",
       "stderr": "",
-      "stdout": "headers\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\n"
+      "exitCode": 0
     },
     "stack-node-errors-sealed": {
-      "exitCode": 0,
+      "stdout": "headers\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\n",
       "stderr": "",
-      "stdout": "headers\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\n"
+      "exitCode": 0
     },
     "stack-node-errors-frozen": {
-      "exitCode": 0,
+      "stdout": "headers\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\n",
       "stderr": "",
-      "stdout": "headers\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\n"
+      "exitCode": 0
     },
     "stack-domexception-message": {
       "stdout": "set-then-read\t[false,\"undefined\",\"dm\"]\n",
@@ -1480,14 +1104,10 @@
     "worker-error-error-listener-only": "node",
     "worker-error-rethrown": {
       "stdout": "parent exit 1\n",
-      "stderr": "worker (tid = 1) sent an error! unreachable\nUncaught RuntimeError: unreachable (<root>/main.js:5)\n",
+      "stderr": "worker (tid = 1) sent an error! unreachable\nError [RuntimeError]: unreachable\n    at wasm://wasm/e30a2672:wasm-function[0]:0x1e\n    at Object.wasm (<root>/thread.js:42:69)\n    at Object.<anonymous> (<root>/thread.js:77:49)\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
-    "worker-error-unlistened": {
-      "stdout": "parent exit 1\n",
-      "stderr": "Uncaught TypeError: bad type (<runtime>/packages/io/src/events/generated/node-events.js)\n",
-      "exitCode": 1
-    },
+    "worker-error-unlistened": "node",
     "worker-error-preload": "node",
     "worker-error-terminate-race": "invariant",
     "worker-error-sibling-survives": "node",
@@ -1540,7 +1160,7 @@
     "worker-thread-fd-write-while-creator-ends-exit": "node",
     "worker-thread-fd-writeSync-while-creator-ends-throw": {
       "stdout": "main 1\nmain 2\nthread writeSync\nmain 3 true\n",
-      "stderr": "thread 2\nUncaught Error: boom (<root>/main.js:11)\n",
+      "stderr": "thread 2\nError: boom\n    at Worker.<anonymous> (<root>/main.js:11:32)\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "worker-thread-fd-order-with-main-thread": "node",
@@ -1550,11 +1170,7 @@
     "child-crash-report-reader-throws": "node",
     "worker-threads-terminate-in-exit-listener-exit": "node",
     "worker-threads-terminate-in-exit-listener-natural": "node",
-    "worker-threads-terminate-in-exit-listener-uncaught": {
-      "stdout": "exit listener 1\nwitness=absent\n",
-      "stderr": "Uncaught uncaught (<root>/main.js:18)\n",
-      "exitCode": 1
-    },
+    "worker-threads-terminate-in-exit-listener-uncaught": "node",
     "worker-threads-terminate-in-exit-listener-called-off": "node",
     "worker-threads-terminate-cuts-message": {
       "stdout": "message a\nafter call\nexit 1\nsettled 1\n",
@@ -1694,21 +1310,9 @@
     "domain-random-24": "node",
     "domain-random-37": "node",
     "esm-stack-positions": "node",
-    "throw-nameless-in-parentheses": {
-      "stdout": "",
-      "stderr": "Error: fail\n    at <root>/my app (1)/run.js:1:37\n    at Array.map (<anonymous>)\n    at Object.<anonymous> (<root>/my app (1)/run.js:1:5)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.loadSync (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at req (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at Object.<anonymous> (<root>/main.js:1:1)\n",
-      "exitCode": 1
-    },
-    "throw-spaced-path": {
-      "stdout": "main.js,9,13,false\n",
-      "stderr": "Error: spaced\n    at fail (<root>/my app (1)/main.js:11:9)\n    at Object.<anonymous> (<root>/my app (1)/main.js:13:1)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.loadSync (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at req (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at Object.<anonymous> (<root>/main.js:1:1)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n",
-      "exitCode": 1
-    },
-    "throw-line-one-hook-nested": {
-      "stdout": "",
-      "stderr": "Error: outer\n    at Object.<anonymous> (<root>/main.js:1:296)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at importMain (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
-      "exitCode": 1
-    },
+    "throw-nameless-in-parentheses": "node",
+    "throw-spaced-path": "node",
+    "throw-line-one-hook-nested": "node",
     "stack-callsite-text": "node",
     "esm-stack-readers": "node",
     "source-maps-stacks": "node",
@@ -1722,7 +1326,12 @@
       "stderr": "RangeError: boom 'fatal'\n    at Service.fail (webpack://app/src/service.ts:12:11)\n    at Object.<anonymous> (<root>/main.js:2:111)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
       "exitCode": 1
     },
-    "source-maps-esm": "node"
+    "source-maps-esm": "node",
+    "report-child-process": "node",
+    "report-aggregate-error": "node",
+    "report-child-process-inherits": "node",
+    "report-frozen-error": "node",
+    "report-eval-kept-error": "node"
   },
   "isolate": {
     "first-line-html-close": "node",
@@ -2183,6 +1792,94 @@
     "source-maps-fatal-scheme": {
       "stdout": "",
       "stderr": "RangeError: boom 'fatal'\n    at Service.fail (webpack://app/src/service.ts:12:11)\n    at Object.<anonymous> (<root>/main.js:2:111)\n    at [eval]:1:1603\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-aggregate-error": {
+      "stdout": "",
+      "stderr": "AggregateError: many\n    at Object.<anonymous> (<root>/main.js:1:11)\n    at [eval]:1:292 {\n  code: 'E_MANY',\n  [errors]: [\n    Error: a\n        at Object.<anonymous> (<root>/main.js:1:31)\n        at [eval]:1:292,\n    TypeError: b\n        at Object.<anonymous> (<root>/main.js:1:47)\n        at [eval]:1:292 {\n      [cause]: 7\n    }\n  ]\n}\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-frozen-error": {
+      "stdout": "",
+      "stderr": "Error: frozen\n    at Object.<anonymous> (<root>/main.js:1:21)\n    at [eval]:1:214\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-undefined": {
+      "stdout": "",
+      "stderr": "undefined\n(Use `node --trace-uncaught ...` to show where the exception was thrown)\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-proxy-object": {
+      "stdout": "",
+      "stderr": "{ a: 1 }\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-proxy-traps-throw": "node",
+    "report-stack-getter-counted": "node",
+    "report-hook-text": {
+      "stdout": "",
+      "stderr": "[mine x 3]\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-hook-throws": {
+      "stdout": "",
+      "stderr": "Error: x\n(Use `node --trace-uncaught ...` to show where the exception was thrown)\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-hook-returns-the-error": {
+      "stdout": "",
+      "stderr": "[Error: x\n    [Circular *1]]\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-kept-error": {
+      "stdout": "",
+      "stderr": "Error: kept\n    at Object.<anonymous> (<root>/main.js:1:11)\n    at [eval]:1:229\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-kept-error-in-microtask": {
+      "stdout": "",
+      "stderr": "Error: kept\n    at Object.<anonymous> (<root>/main.js:1:11)\n    at [eval]:1:242\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-kept-error-rejects": {
+      "stdout": "",
+      "stderr": "Error: kept\n    at Object.<anonymous> (<root>/main.js:1:11)\n    at [eval]:1:239\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-event-target-listener": "node",
+    "report-module-through-finally": {
+      "stdout": "a\nmain\n",
+      "stderr": "RangeError: deep\n    at f (<root>/lib/b.js:2:8)\n    at Object.<anonymous> (<root>/lib/b.js:4:1)\n    at Object.<anonymous> (<root>/lib/a.js:2:3)\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-crlf": {
+      "stdout": "",
+      "stderr": "Error: crlf\n    at Object.<anonymous> (<root>/main.js:2:8)\n    at [eval]:1:217\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-hashbang": {
+      "stdout": "",
+      "stderr": "Error: bang\n    at Object.<anonymous> (<root>/main.js:2:20)\n    at [eval]:1:231\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-typescript": {
+      "stdout": "",
+      "stderr": "NotImplementedError: Not implemented: module-loader.typescript (this host has no file to read the type stripper from)\n    at [eval]:1:280 {\n  feature: 'module-loader.typescript'\n}\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-after-output-and-exit": {
+      "stdout": "line 0\nline 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nno line feedexit 1 1\n",
+      "stderr": "Error: last\n    at Timeout._onTimeout (<root>/main.js:9:9)\n\nNode.js v24.16.0\n",
+      "exitCode": 9
+    },
+    "report-stderr-replaced": {
+      "stdout": "",
+      "stderr": "Error: told\n    at Object.<anonymous> (<root>/main.js:2:7)\n    at [eval]:1:233\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-proxy-traps-never-return": {
+      "stdout": "exit\n",
+      "stderr": "Error: x\n    at Object.<anonymous> (<root>/main.js:3:21)\n    at [eval]:1:471\n\nNode.js v24.16.0\n",
       "exitCode": 1
     }
   }

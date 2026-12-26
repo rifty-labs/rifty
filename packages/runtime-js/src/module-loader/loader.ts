@@ -14,6 +14,7 @@ import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { importSettled, importStarted } from '../internal/pending-imports.ts';
 import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { type BuiltinOverrides, setSameRealmLoader } from '../internal/same-realm-loader.ts';
+import { callNoting } from '../internal/throw-place.ts';
 import { CJS_CACHE_MISS, tryLoadCachedCjs } from './cjs-cache.ts';
 import { createCjsInteropAuthority } from './cjs-interop-authority.ts';
 import type { CjsAnalysis } from './cjs-source-rewrite.ts';
@@ -92,7 +93,6 @@ const indirectEvalPrimordial = globalThis.eval;
 const objectDefinePropertyPrimordial = Object.defineProperty;
 const objectHasOwnPrimordial = Object.hasOwn;
 const jsonParsePrimordial = JSON.parse;
-const reflectApplyPrimordial = Reflect.apply;
 
 export { projectNodeEvalError };
 
@@ -726,9 +726,11 @@ function createModuleLoaderCore(
       const turn = openTurn();
       let returned = false;
       try {
-        const result = reflectApplyPrimordial(indirectEvalPrimordial, globalThis, [
+        const result = callNoting(
+          indirectEvalPrimordial,
+          globalThis,
           `${rewritten.source}\n//# sourceURL=${url}`,
-        ]);
+        );
         returned = true;
         return result;
       } finally {

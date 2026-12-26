@@ -45,7 +45,7 @@ function createNodeInspect(setPrimordials, setInternalBinding, bind, setProcess)
     }, "internal/util"),
     "internal/util/inspect": /* @__PURE__ */ __name(function(exports, require2, module, process, internalBinding, primordials) {
       "use strict";
-      const { builtInObjects, exportDescriptor, formatIterator, formatWeakMap, formatWeakSet, markNodeModules } = require2("rifty/inspect");
+      const { builtInObjects, exportDescriptor, formatIterator, formatWeakMap, formatWeakSet, markNodeModules, shownStack } = require2("rifty/inspect");
       const {
         AggregateError,
         AggregateErrorPrototype,
@@ -1450,6 +1450,10 @@ ${StringPrototypeRepeat(" ", ctx.indentationLvl)}`);
       }
       __name(getDuplicateErrorFrameRanges, "getDuplicateErrorFrameRanges");
       function getStackString(ctx, error) {
+        return shownStack(nodeStackString(ctx, error), error);
+      }
+      __name(getStackString, "getStackString");
+      function nodeStackString(ctx, error) {
         let stack;
         try {
           stack = error.stack;
@@ -1469,7 +1473,7 @@ ${StringPrototypeRepeat(" ", ctx.indentationLvl)}`);
         }
         return ErrorPrototypeToString(error);
       }
-      __name(getStackString, "getStackString");
+      __name(nodeStackString, "nodeStackString");
       function getStackFrames(ctx, err, stack) {
         const frames = StringPrototypeSplit(stack, "\n");
         let cause;

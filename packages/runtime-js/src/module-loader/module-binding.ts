@@ -10,13 +10,9 @@ import {
 } from '../builtins/module.ts';
 import pathModule from '../builtins/path.ts';
 import { getProcessCwd } from '../builtins/process.ts';
+import { callNoting } from '../internal/throw-place.ts';
 import { CJS_CACHE_MISS, runningEsmText, tryLoadCachedCjs } from './cjs-cache.ts';
-import {
-  type CjsExtensions,
-  type CjsLoaderDeps,
-  type CjsRequire,
-  compileCjsSource,
-} from './cjs.ts';
+import { type CjsExtensions, type CjsLoaderDeps, type CjsRequire, compiledCjs } from './cjs.ts';
 import { ModuleLoadError } from './errors.ts';
 import type { EsmLoaderDeps } from './esm-job-types.ts';
 import { requireEsm } from './esm-job.ts';
@@ -128,7 +124,7 @@ export function createLoaderModule(seams: LoaderModuleSeams): NodeModule {
         return undefined;
       }
       const script = text.replace(/^#!.*/, '');
-      return compileCjsSource(this as CjsModule, script, filename, seams.deps());
+      return callNoting(...compiledCjs(this as CjsModule, script, filename, seams.deps()));
     },
     importMain: seams.importMain,
     syncBuiltinESMExports: seams.syncBuiltinESMExports,

@@ -5,6 +5,7 @@
  * (`isDelivered`).
  */
 import { closeTurn, openTurn, runtimeProxy, turnEvents, turnMustWait } from '@riftydev/io/internal';
+import { letsOut } from './throw-place.ts';
 
 type NativeMethod = (...args: unknown[]) => unknown;
 type Handler = (this: unknown, event: Event) => unknown;
@@ -53,6 +54,7 @@ function asTurn(listener: object): Handler {
       returned = true;
       return result;
     } finally {
+      if (!returned) letsOut('listener');
       closeTurn(turn, returned);
     }
   };

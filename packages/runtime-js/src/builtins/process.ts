@@ -7,7 +7,7 @@
  * `nextTick`'s queue and `patchPromiseForNextTick` (run at the pre-entry seam, Node workers only:
  * WASI realms leave `then` native) are `next-tick.ts`'s.
  */
-import { type SignalName, browserGlobals, endSockets } from '@riftydev/io';
+import { type SignalName, browserGlobals, endSockets, unpooledFromString } from '@riftydev/io';
 import { runInFrame } from '@riftydev/io/internal';
 import {
   type IpcFrame,
@@ -80,7 +80,14 @@ import {
 } from './process-stdio-writer.ts';
 import { wrappedUmask } from './process-umask.ts';
 import { type EmitWarning, installProcessWarnings } from './process-warnings.ts';
-import { type Outputs, PIPE, captureProcessStdio, nameOutputs } from './stdio-fd-source.ts';
+import {
+  type Outputs,
+  PIPE,
+  PROCESS_FDS,
+  type ProcessFdSources,
+  captureProcessStdio,
+  nameOutputs,
+} from './stdio-fd-source.ts';
 import { setTtyScreen } from './tty-classes.ts';
 import { serializeWorkerFatal } from './worker-error-serdes.ts';
 
@@ -197,6 +204,7 @@ export class NodeProcess extends EventEmitter {
   /** `lib/domain.js` redefines it. */
   domain: unknown = null;
   declare _exiting: boolean;
+  declare readonly [PROCESS_FDS]: ProcessFdSources;
   declare emitWarning: EmitWarning;
   pid: number;
   ppid: number;
@@ -226,7 +234,12 @@ export class NodeProcess extends EventEmitter {
       this.#exitCode = v === undefined || v === null ? undefined : coerceExitCode(v);
     },
     writeStderr: (text) => {
-      this.stderr.write(text);
+      // Node writes to fd 2, not through a stream the program may have replaced.
+      try {
+        this[PROCESS_FDS].stderr?.write(unpooledFromString(text, 'utf8'));
+      } catch {
+        // Closed.
+      }
     },
     requestExit: (signal, explicit) => {
       const park = explicit ? this.#awaitTermination : null;

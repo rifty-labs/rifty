@@ -7,18 +7,17 @@ import {
   runTurn,
   turnMustWait,
 } from '@riftydev/io/internal';
-import { dispatchUncaughtException, undispatchedRethrowSlot } from './process-lifecycle-events.ts';
+import { endByUncaughtError } from '../internal/realm-error-traps.ts';
+import { callNoting } from '../internal/throw-place.ts';
 
 /** A callback threw: reported at once, as in Node, before the ticks and promise jobs it queued. True: a handler took it. */
 function uncaught(error: unknown): boolean {
-  const { kind } = dispatchUncaughtException(error, 'uncaughtException');
-  if (kind === 'handled') return true;
-  if (kind === 'exited') return false;
-  if (kind === 'unhandled') undispatchedRethrowSlot().pending = { error };
-  enqueueMicrotask(() => {
-    throw error;
-  });
-  return false;
+  const kind = endByUncaughtError(error);
+  if (kind === 'not-ours')
+    enqueueMicrotask(() => {
+      throw error;
+    });
+  return kind === 'handled';
 }
 
 /** Run an async-API callback: its throw is uncaught, not a promise rejection. */
@@ -30,7 +29,7 @@ export function runNodeCallback<A extends unknown[]>(
   const turn = openTurn();
   let returned = false;
   try {
-    callback(...args);
+    callNoting(callback, undefined, ...args);
     returned = true;
   } catch (error) {
     returned = uncaught(error);

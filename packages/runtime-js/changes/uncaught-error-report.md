@@ -1,0 +1,5 @@
+- **Breaking:** a program that ends by an uncaught error prints Node 24.16's report on every host, on browser hosts too: the file, the source line and `^` above the error, then the error as `util.inspect` prints it (nested `cause`, `AggregateError`, own fields, `throw {…}`), Node's frames and the `Node.js v24.16.0` line. `--enable-source-maps` gives the original line. It was the bare `err.stack` with rifty's own frames, or the browser's text. A place V8 does not tell for sure is left out (compat process.md, "Fatal error stderr bytes").
+- An error out of a timer, a tick, a microtask or a callback ends the program at once with the report, the `'exit'` event and the status Node gives; a `process.exitCode` set by an `'exit'` listener counts in a child too.
+- `err.stack` names rifty's own frames `node:internal/rifty:<line>:<col>`: no bundle or `blob:` address reaches a program.
+- `node -e`: the report has the whole message, every frame and the place of any error, not of a `throw` alone.
+- An interval whose getter `_repeat` throws no longer stops every later `process.nextTick` of the realm.

@@ -209,5 +209,16 @@ export function keepSourceMap(file: string, source: string, module?: object): vo
   if (throws) node();
 }
 
+/** Node's `getSourceMapErrorSource`: the place and the line of the source, the `^` below. */
+export function mappedErrorSource(file: string, line: number, column: number): string | undefined {
+  const { support, files } = record();
+  if (!support.enabled || !files.has(urlOf(file))) return undefined;
+  try {
+    return node().getErrorSource(file, line, column);
+  } catch {
+    return undefined; // As Node's.
+  }
+}
+
 /** Whether a kept map has a source a stack writes as `place`: a frame there is a program's, file or not. */
 export const isMappedSource = (place: string): boolean => record().node?.isSource(place) ?? false;

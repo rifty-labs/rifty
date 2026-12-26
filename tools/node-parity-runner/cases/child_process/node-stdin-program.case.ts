@@ -21,7 +21,7 @@ const cwd = process.cwd();
 const report = (text) => {
   const lines = text.replaceAll(cwd, '<cwd>').split('\\n');
   const frame = lines.findIndex((line) => /^\\s+at /.test(line));
-  return frame === -1 ? lines.filter(Boolean) : lines.slice(0, frame + (/\\[stdin\\]/.test(lines[frame]) ? 1 : 0)).filter(Boolean);
+  return frame === -1 ? lines.filter((line) => line && !line.startsWith('Node.js v')) : lines.slice(0, frame + (/\\[stdin\\]/.test(lines[frame]) ? 1 : 0)).filter(Boolean);
 };
 const run = (label, args, program, show = (err) => err, file = 'node') => new Promise((resolve) => {
   const child = cp.spawn(file, args);

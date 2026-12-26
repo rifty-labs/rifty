@@ -41,6 +41,10 @@ const PENDING = "output = [ctx.stylize('<pending>', 'special')];";
 const HAS_ICU = "internalBinding('config').hasIntl";
 const NO_ICU = 'isZeroWidthCodePoint';
 
+/** Every stack printed passes `shownStack`: the fatal report leaves rifty's frames out of it. */
+const STACK_READ = 'function getStackString(ctx, error) {\n';
+const RIFTY = ['exportDescriptor', 'shownStack'];
+
 /** The upstream text without {@link OWN}, which it reads from `rifty/inspect`. */
 export function withOwn(text) {
   const { body } = acorn.parse(text, { ecmaVersion: 'latest', sourceType: 'script' });
@@ -64,19 +68,25 @@ export function withOwn(text) {
   if (
     cut.size !== OWN.length + 2 ||
     !out.startsWith(strict) ||
-    [NAMESPACE_READ, PENDING, `  ${NO_ICU},\n`].some((text) => out.split(text).length !== 2)
+    [NAMESPACE_READ, PENDING, STACK_READ, `  ${NO_ICU},\n`].some(
+      (text) => out.split(text).length !== 2,
+    )
   )
     throw new Error(`${LABEL} anchor drift: ${[...cut]}`);
   return out
     .replace(
       strict,
-      `${strict}const { ${[...OWN, 'exportDescriptor'].sort().join(', ')} } = require('rifty/inspect');\n`,
+      `${strict}const { ${[...OWN, ...RIFTY].sort().join(', ')} } = require('rifty/inspect');\n`,
     )
     .replace(
       NAMESPACE_READ,
       'output[i] = formatProperty(ctx, value, recurseTimes, keys[i], kObjectType, exportDescriptor(value, keys[i]));',
     )
     .replace(`  ${NO_ICU},\n`, '')
+    .replace(
+      STACK_READ,
+      `${STACK_READ}  return shownStack(nodeStackString(ctx, error), error);\n}\n\nfunction nodeStackString(ctx, error) {\n`,
+    )
     .replace(PENDING, "output = [ctx.stylize(result, 'special')];");
 }
 
@@ -120,7 +130,7 @@ const EXPECTED = {
       'isWeakSet',
     ],
     'internal/validators': ['kValidateObjectAllowArray', 'validateObject', 'validateString'],
-    'rifty/inspect': [...OWN, 'exportDescriptor'].sort(),
+    'rifty/inspect': [...OWN, ...RIFTY].sort(),
   },
   internalBindings: ['icu', 'types', 'util'],
   hostGlobals: ['Infinity', 'arguments', 'undefined'],

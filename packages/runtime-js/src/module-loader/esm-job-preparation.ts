@@ -1,5 +1,5 @@
 import { sourceURLOf } from '../builtins/vm/callsite-projection.ts';
-import { setModuleFrames } from '../internal/error-stack-hook.ts';
+import { keepModuleText, setModuleFrames } from '../internal/error-stack-hook.ts';
 import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { publishRuntimeGlobal, readRuntimeGlobal } from '../internal/worker-globals.ts';
 import { keepSourceMap } from '../source-maps/index.ts';
@@ -39,6 +39,7 @@ export function finishPreparation(
   const { transformed, functionHelper } = prepareEsmTransform(source, resolved.id);
   // Before a dependency's hooks run, as Node, which has compiled it by now.
   keepSourceMap(urlOf(resolved), source);
+  keepModuleText(urlOf(resolved), source);
   const stash: Record<string, string> = readRuntimeGlobal('esmStash') ?? {};
   stash[resolved.id] = transformed.body;
   publishRuntimeGlobal('esmStash', stash);
