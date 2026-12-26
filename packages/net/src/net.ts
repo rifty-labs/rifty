@@ -47,6 +47,7 @@ import {
   responseTick,
 } from './http/client-socket.ts';
 import { ConnectRefusal, connectRefusal } from './http/connect-options.ts';
+import { indexOfHeaderEnd } from './http/header-end.ts';
 import { checkShouldUseProxy, parseProxyConfigFromEnv } from './http/proxy-config.ts';
 import { connectOptions, registryConnect } from './http/registry-socket.ts';
 import { isIP, isIPv4, isIPv6 } from './ip-address.ts';
@@ -650,11 +651,9 @@ export const Server: ServerConstructor = /* @__PURE__ */ defineServer();
 function framedReply(chunks: Uint8Array[]): Response {
   const all = unpooledConcat(chunks);
   if (!all.byteLength) throw Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' });
-  // One character per byte: the body stays bytes.
-  const text = all.toString('latin1');
-  const sep = text.indexOf('\r\n\r\n');
+  const sep = indexOfHeaderEnd(all);
   if (sep === -1) return new Response(all as unknown as BodyInit, { status: 200 });
-  const lines = text.slice(0, sep).split('\r\n');
+  const lines = all.toString('latin1', 0, sep).split('\r\n');
   const [, code = 200, ...reason] = (lines[0] ?? '').split(' ');
   const status = Number(code);
   const headers = new Headers();
