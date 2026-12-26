@@ -7,7 +7,7 @@ import { parentPort, workerData } from 'node:worker_threads';
 import { SabRing, SyncRpcClient } from '@riftydev/kernel';
 import { existsSync, mkdirSync, statSync } from '@riftydev/runtime-js/builtins/fs';
 import { installRemoteSyncFs } from '@riftydev/runtime-js/internal';
-import { framesOf } from '../error-frames-probe.test-helper.ts';
+import { framesOf } from './error-frames-probe.ts';
 
 const data = workerData as { sab: SharedArrayBuffer; capacity: number };
 const scope = globalThis as unknown as Record<string, unknown>;

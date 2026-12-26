@@ -9,8 +9,8 @@ import { SyncRpcDispatcher, createSabRing } from '@riftydev/kernel';
 import { MemoryFsSync, markHostlessRealm } from '@riftydev/vfs/internal';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { installOwnerSyncRuntimeHandlers } from '../glue/owner-sync-runtime-handlers.ts';
-import { type Frames, startCounting, stopCounting } from './error-frames-probe.test-helper.ts';
 import { createOwnerVfsAuthorityComposition } from './owner-vfs-authority.ts';
+import { type Frames, startCounting, stopCounting } from './test-fixtures/error-frames-probe.ts';
 
 const HELPER = new URL('./test-fixtures/owner-miss-frames.test.child.ts', import.meta.url);
 const CAPACITY = 64 * 1024;
