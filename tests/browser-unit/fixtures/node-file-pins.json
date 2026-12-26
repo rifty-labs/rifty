@@ -660,6 +660,7 @@
     "fs-fd-write-zero-length": "node",
     "fs-fd-position-values": "node",
     "fs-fd-append-positional-write": "node",
+    "fs-link-direct-pnpm-layout": "node",
     "fs-cp-replaces-file": "node",
     "fs-write-stdio-position-values": "node",
     "fs-cp-replaced-fd": {
@@ -1408,6 +1409,7 @@
     "fs-fd-write-zero-length": "node",
     "fs-fd-position-values": "node",
     "fs-fd-append-positional-write": "node",
+    "fs-link-direct-pnpm-layout": "node",
     "fs-cp-replaces-file": "node",
     "fs-write-stdio-position-values": "node",
     "fs-cp-replaced-fd": {
