@@ -15,7 +15,10 @@ Object.defineProperty(site, 'extra', { value: fn });
 site.helper = function () { return this.getFileName(); };
 console.log(site.fn === fn, site.extra === fn, site.helper() === __filename, require('util').types.isProxy(site));
 const o = { eval() { return new Error().stack[0]; } };
-console.log(o.eval().getFunctionName(), o.eval().getMethodName(), String(o.eval()) === 'Object.eval (' + __filename + ':9:33)');`,
+console.log(o.eval().getFunctionName(), o.eval().getMethodName(), String(o.eval()) === 'Object.eval (' + __filename + ':9:33)');
+site.getFileName = () => 'patched';
+console.log(site.getFileName() === __filename);
+try { (() => { 'use strict'; site.toString = String; })(); } catch (e) { console.log(e.name, e.message); }`,
       'project/freeze.js': `'use strict';
 const why = (f) => { try { f(); console.log('set'); } catch (e) { console.log(e.name); } };
 class Own extends Error {}
@@ -32,6 +35,8 @@ why(() => { Late.prepareStackTrace = () => 'D'; });
 console.log(new Error().stack);`,
       'project/comment.js':
         'Error.prepareStackTrace /* a * b */ /**/ = (_, s) => s;\nconsole.log(new Error().stack[0].getFileName() === __filename);',
+      'project/parens.js':
+        '(Error.prepareStackTrace) = (_, s) => s;\nconsole.log(new Error().stack[0].getFileName() === __filename);',
       'project/line-comment.js':
         'Error. /* a */ // b\nprepareStackTrace // c\n = (_, s) => s;\nconsole.log(new Error().stack[0].getFileName() === __filename);',
       // A hook hands CallSites of its own to the one before it.
@@ -45,7 +50,14 @@ const via = (wrap) => {
 async function awaits() { await 0; }
 via((f) => ({ getFileName: () => 'mapped.ts', getScriptNameOrSourceURL: () => f.getScriptNameOrSourceURL() }));
 via((f) => Object.create(f, { getFileName: { value: () => 'mapped.ts' }, getScriptNameOrSourceURL: { value: () => f.getScriptNameOrSourceURL() }, getColumnNumber: { value: () => f.getColumnNumber() } }));
-via((f) => { const own = {}; for (const k of Object.getOwnPropertyNames(Object.getPrototypeOf(f))) own[k] = /^(is|get)/.test(k) ? () => f[k]() : f[k]; own.getFileName = () => 'mapped.ts'; return own; });`,
+via((f) => { const own = {}; for (const k of Object.getOwnPropertyNames(Object.getPrototypeOf(f))) own[k] = /^(is|get)/.test(k) ? () => f[k]() : f[k]; own.getFileName = () => 'mapped.ts'; return own; });
+// The same of the CallSite's own prototype, and a Proxy.
+for (const wrap of [(f) => Object.create(Object.getPrototypeOf(f), { toString: { value: () => 'inherits' } }), (f) => new Proxy(f, { get: (t, k) => k === 'toString' ? () => 'forwards' : t[k] })]) {
+  Error.prepareStackTrace = (e, s) => s.map(String).join();
+  const chained = Error.prepareStackTrace;
+  Error.prepareStackTrace = (e, s) => chained(e, s.slice(0, 1).map(wrap));
+  console.log(new Error().stack);
+}`,
       'project/iterator.js': `${SITE}
 const iterator = Array.prototype[Symbol.iterator];
 Array.prototype[Symbol.iterator] = () => { throw 1; };
@@ -74,10 +86,10 @@ a.where(); b.where();`,
   cwd: '/project',
   code: `${RUN_NODE}
 (async () => {
-  for (const file of ['site.js', 'freeze.js', 'comment.js', 'line-comment.js', 'wrap.js', 'iterator.js', 'read.js', 'accessor.js', 'instances.mjs']) await run([file]);
+  for (const file of ['site.js', 'freeze.js', 'comment.js', 'parens.js', 'line-comment.js', 'wrap.js', 'iterator.js', 'read.js', 'accessor.js', 'instances.mjs']) await run([file]);
   await run(['-e', ${JSON.stringify(`\n${SITE} console.log(site.getFileName(), site.isEval(), site.getEvalOrigin(), site.getFunctionName(), String(site));`)}]);
 })();
 `,
   kind: 'child-worker',
-  expectedPhysicalWorkers: 10,
+  expectedPhysicalWorkers: 11,
 } satisfies ParityCase;

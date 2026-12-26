@@ -45,10 +45,10 @@ tell V8's read from a guest's.
 - (+) The packages above find the calling module.
 - (-) In a program that loads such a module `Error.prepareStackTrace` is an accessor and an assigned
   hook reads back as a wrapper: `Error.prepareStackTrace === hook` is false.
-- (-) A hook put there by a computed name, `Object.defineProperty`, `Object.assign` or a destructuring,
-  in a program with no other assignment, gets V8's CallSites. So does any hook after `delete
-  Error.prepareStackTrace`, until the next module that assigns the slot loads, and in an `Error`
-  sealed before the first such module: a non-configurable data property takes no accessor.
+- (-) A hook put there by a computed name, `Object.assign` or a destructuring, in a program with no other
+  assignment, gets V8's CallSites. `Object.defineProperty` and `delete` take the accessor away: any hook
+  gets them until the next module that assigns the slot loads. So in an `Error` sealed before the first
+  such module: a non-configurable data property takes no accessor.
 - (-) `eval` and `Function` code in a module: V8 gives the origin without a position.
 - (-) Told apart by name only: a guest function whose own `sourceURL` is a loaded module's path reads
   as that module (V8 gives its `sourceURL` for the eval origin too).

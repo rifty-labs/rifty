@@ -119,7 +119,7 @@ function defineMethods(site: CallSiteLike, methods: Partial<CallSiteLike>): void
       {
         __proto__: null,
         value: methods[keys[index] as keyof CallSiteLike],
-        writable: true,
+        writable: false,
         enumerable: false,
         configurable: true,
       } as PropertyDescriptor,
@@ -226,15 +226,21 @@ function projectCallSite(
     apply(WeakSetPrototypeHas, projectedSites, [site])
   )
     return site;
-  // V8 locks its prototype's methods: a wrapper a hook hands to the one before it is the hook's own.
+  // V8 locks its prototype's methods, and they refuse any other receiver: a wrapper a hook hands to
+  // the one before it is the hook's own.
   const prototype = ReflectGetPrototypeOf(site);
-  if (
-    prototype === null ||
-    ReflectGetOwnPropertyDescriptor(prototype, 'getFileName')?.configurable !== false
-  )
+  const native =
+    prototype === null
+      ? undefined
+      : ReflectGetOwnPropertyDescriptor(prototype, 'getScriptNameOrSourceURL');
+  if (native?.configurable !== false) return site;
+  let url: string | undefined;
+  try {
+    url = apply(native.value, site, []);
+  } catch {
     return site;
+  }
   const callSite = site as CallSiteLike;
-  const url = callSite.getScriptNameOrSourceURL();
   const identity = parseIdentity(url);
   const columnOf = shifted && (apply(MapPrototypeGet, shifted, [url]) as SourceColumn | undefined);
   const origin = url === undefined ? callSite.getEvalOrigin() : undefined;

@@ -82,10 +82,10 @@ export function setColumnShifts(url: string, shifts: readonly number[]): void {
   );
 }
 
-const COMMENT = String.raw`\/\*(?:[^*]|\*(?!\/))*\*\/|\/\/.*[\n\r\u2028\u2029]`;
+const COMMENT = String.raw`\/\*(?:[^*]|\*(?!\/)){0,1000}\*\/|\/\/.{0,1000}[\n\r\u2028\u2029]`;
 /** `Error.prepareStackTrace = …`, `Error['prepareStackTrace'] ??= …`; comments may stand between. */
 const ASSIGNS_HOOK = new RegExp(
-  String.raw`[.'"\x60](?:\s|${COMMENT})*prepareStackTrace(?:['"\x60\]\s]|${COMMENT})*(?:\?\?|\|\||&&)?=(?![=>])`,
+  String.raw`[.'"\x60](?:\s|${COMMENT})*prepareStackTrace(?:['"\x60\])\s]|${COMMENT})*(?:\?\?|\|\||&&)?=(?![=>])`,
 );
 
 /** A guest's own accessor sees the assignment, its read-only slot refuses it, as in Node. */
@@ -312,9 +312,9 @@ function createOwner(): StackHookOwner {
       const slot = getOwnPropertyDescriptor(ErrorCtor, 'prepareStackTrace');
       const held = isProjection(slot) ? assigned : unwrap(slot?.value);
       return () => {
-        if (!isAccessorInstalled() || assigned === held) return true;
+        if (assigned === held) return true;
         // Read-only in Node: the value stays.
-        if (isFrozen(ErrorCtor)) return false;
+        if (isAccessorInstalled() && isFrozen(ErrorCtor)) return false;
         assigned = held;
         return true;
       };
