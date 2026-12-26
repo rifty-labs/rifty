@@ -1,0 +1,1 @@
+- With the QuickJS `node:vm` engine, `Object.keys` and `JSON.stringify` list a returned object's keys once and read each requested descriptor once. Guest Proxy key order, including symbols, survives the crossing.

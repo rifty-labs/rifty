@@ -126,9 +126,12 @@ export const GENERIC_REBRAND_BOOTSTRAP = `
  */
 export const REFLECT_BOOTSTRAP = `
 (() => {
-  const gOPD = Object.getOwnPropertyDescriptor;
+  const { keys, getOwnPropertyDescriptor: gOPD } = Object;
+  const ownKeys = Reflect.ownKeys;
   return (op, target, key, arg) => {
     switch (op) {
+      case 'keys': return keys(target);
+      case 'ownKeys': return ownKeys(target);
       case 'descriptor': {
         const d = gOPD(target, key);
         if (d === undefined) return { present: false };
@@ -150,13 +153,5 @@ export const REFLECT_BOOTSTRAP = `
       default: throw new TypeError('vm reflect: unknown op ' + op);
     }
   };
-})();
-`;
-
-/** Own keys of an object, by the intrinsics as they are before any guest code; retained like the rest. */
-export const OWN_KEYS_BOOTSTRAP = `
-(() => {
-  const { keys, getOwnPropertyNames: names, getOwnPropertySymbols: symbols } = Object;
-  return (target, kind) => (kind === 'keys' ? keys : kind === 'names' ? names : symbols)(target);
 })();
 `;
