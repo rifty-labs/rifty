@@ -9,7 +9,7 @@
  * pushed individually so chunked uploads work end-to-end.
  */
 
-import { NotImplementedError, Readable, deferTick, unpooledCopy } from '@riftydev/io';
+import { NotImplementedError, Readable, deferTask, deferTick, unpooledCopy } from '@riftydev/io';
 import { asyncContext, runInFrame, runTurn } from '@riftydev/io/internal';
 import { type ClientSocket, HttpSocketStream } from './client-socket.ts';
 import { IncomingMessage, type MessageSocket } from './node-messages.ts';
@@ -181,8 +181,24 @@ async function pipeBodyStream(
   const reader = body.getReader();
   // The message's events run in the async context it was made in.
   const frame = asyncContext.c;
-  const push = (chunk: Uint8Array | null): boolean =>
-    runInFrame(frame, target.push, target, [chunk]) as boolean;
+  let threw = false;
+  const deliver = (chunk: Uint8Array | null): boolean => {
+    try {
+      return target.push(chunk);
+    } catch (error) {
+      threw = true;
+      deferTask(() => {
+        throw error;
+      });
+      return false;
+    }
+  };
+  /** A listener's throw is the program's uncaught error; the message ends as at a parser's error (Node). */
+  const push = (chunk: Uint8Array | null): boolean => {
+    const more = runInFrame(frame, deliver, undefined, [chunk]) as boolean;
+    if (threw) throw responseAbortedError();
+    return more;
+  };
   // A failed server pipeline detaches its socket so the handler can reply.
   // Its message is closed, but the exchange still owns the rest of the upload.
   const detached = (): boolean => target instanceof IncomingMessage && !target.socket;

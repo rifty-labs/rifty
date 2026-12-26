@@ -16,6 +16,7 @@
  * and a sandbox stop do not.
  * Cost (PR #468): one extra host turn per call, accepted.
  */
+import { asyncContext, bindFrame } from '@riftydev/io/internal';
 import { ref, unref } from '../internal/event-loop-keepalive.ts';
 import { inFlightIo } from './fs-io-submitted.ts';
 import { type PathLike, pathToString } from './fs-path.ts';
@@ -60,6 +61,7 @@ export function ioTurn<T, R = T>(operation: () => T, checks?: Checks<T, R>): Pro
   return new PromisePrimordial<R>((resolve, reject) => {
     const owner = sameRealmCallbacks();
     if (owner?.retired()) return;
+    const fail = asyncContext.domains ? bindFrame(reject) : reject;
     const inFlight = inFlightIo(owner);
     let submitted = true;
     let cancelCompletion: (() => void) | null = null;
@@ -98,7 +100,7 @@ export function ioTurn<T, R = T>(operation: () => T, checks?: Checks<T, R>): Pro
         try {
           resolve(owner ? owner.run(settle) : settle());
         } catch (error) {
-          reject(error);
+          fail(error);
         }
       });
     });

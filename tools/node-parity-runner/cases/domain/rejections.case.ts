@@ -1,0 +1,71 @@
+import { runPrograms } from './run-programs.ts';
+
+const log = `const domain = require('node:domain'), fs = require('node:fs');
+const log = (...a) => fs.writeSync(1, a.join(' ') + '\\n');`;
+
+// A rejection nobody handles belongs to the domain active when the promise is rejected, whoever made it.
+export default runPrograms({
+  'rejections.js': `${log}
+const d = domain.create(), other = domain.create();
+d.on('error', (e) => log(' d got', e.message));
+other.on('error', (e) => log(' other got', e.message));
+process.on('unhandledRejection', (e) => log(' unhandled', e.message));
+const { promisify } = require('node:util');
+const missing = () => fs.promises.readFile('/none');
+const sources = {
+  executor: () => { d.run(() => { new Promise((_, reject) => reject(new Error('executor'))); }); },
+  executorThrows: () => { d.run(() => { new Promise(() => { throw new Error('executorThrows'); }); }); },
+  later: () => { d.run(() => { new Promise((_, reject) => setTimeout(reject, 1, new Error('later'))); }); },
+  withResolvers: () => { d.run(() => { Promise.withResolvers().reject(new Error('withResolvers')); }); },
+  tried: () => { d.run(() => { Promise.try(() => { throw new Error('tried'); }); }); },
+  thenable: () => { d.run(() => { Promise.resolve({ then(_, reject) { reject(new Error('thenable')); } }); }); },
+  promisified: () => { d.run(() => { promisify(fs.readFile)('/none'); }); },
+  fsPromises: () => { d.run(() => { missing(); }); },
+  fsPromisesReturned: () => { d.run(missing); },
+  passedOn: () => { d.run(() => { missing().then(() => {}); }); },
+  passedOnTwice: () => { d.run(() => { missing().then(() => {}).finally(() => {}); }); },
+  all: () => { d.run(() => { Promise.all([1, missing()]); }); },
+  asyncFunction: () => { d.run(() => { (async () => { throw new Error('asyncFunction'); })(); }); },
+  asyncLater: () => { d.run(() => { (async () => { await null; throw new Error('asyncLater'); })(); }); },
+  asyncAwaits: () => { d.run(() => { (async () => { await missing(); })(); }); },
+  asyncReturns: () => { d.run(() => { (async () => missing())(); }); },
+  asyncReturnsStatement: () => { d.run(() => { (async () => { await null; return missing(); })(); }); },
+  thenReturns: () => { d.run(() => { Promise.resolve().then(() => missing()); }); },
+  madeOutside: () => { const p = Promise.reject(new Error('madeOutside')); d.run(() => p); },
+  rejectedInOther: () => { let fail; d.run(() => new Promise((_, reject) => { fail = reject; })); other.run(() => fail(new Error('rejectedInOther'))); },
+  nested: () => { d.run(() => { (async () => { await null; other.run(() => { throw new Error('nested'); }); })(); }); },
+  leftFirst: () => { d.run(() => { (async () => { await null; d.exit(); throw new Error('leftFirst'); })(); }); },
+  between: () => {
+    d.run(() => { Promise.resolve().then(() => { throw new Error('between 1'); }); });
+    Promise.resolve().then(() => { throw new Error('between 2'); });
+    other.run(() => { Promise.resolve().then(() => { throw new Error('between 3'); }); });
+    Promise.reject(new Error('between 0'));
+  },
+  handledLater: () => { d.run(() => { const p = Promise.reject(new Error('handledLater')); process.nextTick(() => p.catch(() => log(' caught'))); }); },
+};
+const names = Object.keys(sources);
+const run = () => {
+  const name = names.shift();
+  if (!name) return;
+  log(name, process.domain === d, process.domain === other);
+  setTimeout(run, 25);
+  sources[name]();
+};
+setTimeout(run, 1);
+`,
+  // Nobody hears it: the process ends.
+  'no-handler.js': `${log}
+process.on('exit', (code) => log('exit', code));
+domain.create().run(() => { new Promise((_, reject) => setTimeout(reject, 1, new Error('nobody'))); });
+setTimeout(() => log('never'), 100);
+`,
+  // An async context beside a domain: a tick's error is told in the store it was thrown in.
+  'store.js': `${log}
+const store = new (require('node:async_hooks').AsyncLocalStorage)();
+const d = domain.create();
+d.on('error', (e) => log(e.message, store.getStore()));
+process.on('uncaughtException', (e) => log('uncaught', e.message, store.getStore()));
+store.run('a', () => d.run(() => process.nextTick(() => { throw new Error('in a domain'); })));
+store.run('b', () => process.nextTick(() => { throw new Error('in none'); }));
+`,
+});

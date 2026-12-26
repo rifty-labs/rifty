@@ -46,9 +46,9 @@ const step = () => {
 };
 const inner = (name) => () => { say(name, where(), store.getStore()); body(); };
 const one = () => {
-  const kind = random(22);
+  const kind = random(25);
   // One callback at a time: Node gives no order between a timer, an immediate and a file.
-  if (pending > 0 && ((kind > 6 && kind < 14) || kind === 19)) return true;
+  if (pending > 0 && ((kind > 6 && kind < 14) || kind === 19 || kind > 21)) return true;
   switch (kind) {
     case 0: say('at', where()); return false;
     case 1: case 2: case 3: pick().run(inner('run')); return false;
@@ -69,6 +69,10 @@ const one = () => {
     case 18: store.run(random(9), inner('store')); return false;
     case 19: { const go = later(AsyncResource.bind(inner('resource'))); const d = pick(); if (!process.domain) go(); else if (d === process.domain) pending--; else d.run(() => { setImmediate(go); }); return true; } // bound in one domain, called in another
     case 20: pick().intercept(inner('intercept'))(random(2) ? error() : null); return false;
+    // Nobody handles these.
+    case 22: new Promise((resolve, reject) => reject(error())); return true;
+    case 23: { const go = later(inner('async')); pick().run(() => { (async () => { await null; go(); })(); }); return true; }
+    case 24: { const go = later(() => { say('settled', where()); pick().exit(); }); pick().run(() => { Promise.reject(error()).finally(go); }); return true; }
     default: throw error();
   }
 };
@@ -80,6 +84,7 @@ make('c', () => { // goes on, outside the store; its own error ends a process no
   try { store.exit(body); } catch (e) { say('c threw', e.message, nested); if (nested) throw e; }
 });
 make('d', ${seed} % 8 === 0 ? undefined : () => {}); // no handler: its error ends the process
+process.on('unhandledRejection', (e) => { say('unhandled', e?.message, where()); });
 process.on('uncaughtException', (e, origin) => { say('uncaught', e?.message, origin, where()); });
 let idle = 0;
 let left = ${scenarios};

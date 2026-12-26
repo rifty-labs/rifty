@@ -9,14 +9,16 @@ import {
 } from '@riftydev/io/internal';
 import { dispatchUncaughtException, undispatchedRethrowSlot } from './process-lifecycle-events.ts';
 
-/** A callback threw: reported at once, as in Node, before the ticks and promise jobs it queued. */
-function uncaught(error: unknown): void {
+/** A callback threw: reported at once, as in Node, before the ticks and promise jobs it queued. True: a handler took it. */
+function uncaught(error: unknown): boolean {
   const { kind } = dispatchUncaughtException(error, 'uncaughtException');
+  if (kind === 'handled') return true;
+  if (kind === 'exited') return false;
   if (kind === 'unhandled') undispatchedRethrowSlot().pending = { error };
-  else if (kind !== 'no-process') return;
   enqueueMicrotask(() => {
     throw error;
   });
+  return false;
 }
 
 /** Run an async-API callback: its throw is uncaught, not a promise rejection. */
@@ -31,7 +33,7 @@ export function runNodeCallback<A extends unknown[]>(
     callback(...args);
     returned = true;
   } catch (error) {
-    uncaught(error);
+    returned = uncaught(error);
   } finally {
     closeTurn(turn, returned);
   }

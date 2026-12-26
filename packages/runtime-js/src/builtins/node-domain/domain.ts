@@ -3,13 +3,15 @@
  * the async context frame (`carryDomains`), which plays `async_hooks`' part. This file, what is beside
  * it and Node's are `node-domain.js` (`tools/publishing/generate-node-domain.mjs`); `index.ts` reads it.
  */
-import { nodeEventsShared, primordials } from '@riftydev/io';
+import { NotImplementedError, nodeEventsShared, primordials } from '@riftydev/io';
 import type { DomainCallbacks } from '@riftydev/io/internal';
 import { nodeError } from '../../internal/node-validators.ts';
+import { sameRealmCallbacks } from '../process-bootstrap-identity.ts';
 import { exitStateOf, isRiftyProcessExit } from '../process-lifecycle-events.ts';
 import { publicNodeProcess } from '../process-public.ts';
 import { type Domain, carryDomains } from './domain-context.ts';
 import createNodeDomain from './generated/lib-domain.js';
+import { forgetNodeDomain } from './index.ts';
 
 interface DomainEmitter extends Domain {
   emit(event: 'error', error: unknown): boolean;
@@ -47,17 +49,36 @@ class WeakReference {
   decRef(): void {}
 }
 
+interface Events {
+  init: unknown;
+  usingDomains: boolean;
+  prototype: { emit: unknown };
+}
+
 export function nodeDomain(): object {
   const process = publicNodeProcess() as { domain?: DomainEmitter | null };
-  let own = <T>(value: T): T => value;
+  const hooks = exitStateOf(process)?.uncaught;
+  const events = nodeEventsShared('events') as unknown as Events;
+  const { init, usingDomains } = events;
+  const { emit } = events.prototype;
+  let enabled = false;
+  let changed = (): void => {};
   /** `new Domain` enables it, as in Node: a program that only loads the module pays nothing. */
   const enable = (hook: DomainCallbacks): void => {
-    const hooks = exitStateOf(process)?.uncaught;
-    if (hooks === undefined || hooks.domains !== null) return;
+    // One module a realm, as `events`, which it changes; it is over one process. After an `await` of a
+    // same-realm child the active process is its parent: no sign of a second one.
+    const now = publicNodeProcess();
+    if (now !== process && (sameRealmCallbacks(now) || exitStateOf(process)?.terminal))
+      throw new NotImplementedError(
+        'child_process.same-realm.domain',
+        'node:domain belongs to the first process of this realm that loaded it',
+      );
+    if (hooks === undefined || enabled) return;
+    enabled = true;
     const carrier = carryDomains(() => process.domain, isRiftyProcessExit, hook);
-    own = carrier.own;
+    changed = carrier.changed;
     hooks.domains = {
-      of: carrier.rejectedIn as (promise: unknown) => DomainEmitter | null | undefined,
+      rejectedIn: carrier.rejectedIn as () => DomainEmitter | null | undefined,
       settle: carrier.settle,
       reset() {
         module._stack.length = 0;
@@ -78,12 +99,37 @@ export function nodeDomain(): object {
   const module = createNodeDomain(
     {
       __proto__: primordials,
-      /** How a domain calls the program: the promise it gives is the domain's. */
-      ReflectApply: (fn: (...args: never[]) => unknown, self: unknown, args: unknown[]) =>
-        own(primordials.ReflectApply(fn, self, args)),
+      ObjectDefineProperty(target: object, name: PropertyKey, descriptor: PropertyDescriptor) {
+        const { set } = descriptor; // `process.domain`'s, the only one
+        const told = set && {
+          set(value: unknown) {
+            set(value);
+            changed();
+          },
+        };
+        return primordials.ObjectDefineProperty(target, name, {
+          __proto__: null,
+          ...descriptor,
+          ...told,
+        } as PropertyDescriptor);
+      },
     },
     (id) => modules[id],
     process,
   ) as unknown as DomainModule;
+  if (hooks !== undefined)
+    hooks.domains = {
+      rejectedIn: () => undefined,
+      settle() {},
+      // The host puts `process` back after a program that only loaded the module; the next one's load
+      // is a first one again.
+      reset() {
+        events.init = init;
+        events.usingDomains = usingDomains;
+        events.prototype.emit = emit;
+        hooks.domains = null;
+        forgetNodeDomain();
+      },
+    };
   return module;
 }

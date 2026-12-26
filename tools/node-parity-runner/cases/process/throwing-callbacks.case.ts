@@ -25,6 +25,27 @@ export default runPrograms({
 const server = http.createServer((req, res) => res.end('body')).listen(0, () => {
   http.get({ port: server.address().port, agent: false }, (res) => { server.close(); res.resume(); boom(); });
 });`),
+  // A body's later chunk, told from where the transport delivers it: uncaught too, and the message ends.
+  'http-data.js': program(`const http = require('node:http');
+const server = http.createServer((req, res) => {
+  res.write('one');
+  setTimeout(() => res.end('two'), 20);
+}).listen(0, () => {
+  http.get({ port: server.address().port, agent: false }, (res) => {
+    res.on('data', (chunk) => { say('data', chunk); if (String(chunk) === 'two') throw new Error('data'); });
+    res.on('error', (e) => say('error', e.message)).on('close', () => { say('close'); server.close(); });
+  }).on('error', () => {});
+});`),
+  'http-upload.js': program(`const http = require('node:http');
+const server = http.createServer((req, res) => {
+  req.on('data', (chunk) => { say('data', chunk); if (String(chunk) === 'two') throw new Error('upload'); });
+  req.on('error', (e) => say('error', e.message)).on('close', () => { say('close'); res.end('sorry'); server.close(); });
+}).listen(0, () => {
+  const req = http.request({ port: server.address().port, agent: false, method: 'POST' }, (res) => res.resume()).on('error', () => {});
+  req.write('one');
+  setTimeout(() => req.write('two'), 20);
+  setTimeout(() => req.end('three'), 40);
+});`),
   // The client hears of it only from what the program answers later.
   'http-handler.js': program(`const http = require('node:http');
 const server = http.createServer((req, res) => {

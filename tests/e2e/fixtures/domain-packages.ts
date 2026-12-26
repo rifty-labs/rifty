@@ -46,8 +46,11 @@ const handlers = {
   '/immediate': () => { setImmediate(() => { throw new Error('immediate'); }); },
   '/tick': () => { process.nextTick(() => { throw new Error('tick'); }); },
   '/promise': () => { Promise.reject(new Error('promise')); },
+  '/rejected': () => { new Promise((_, reject) => setTimeout(reject, 5, new Error('rejected'))); },
+  '/async': () => { (async () => { await fs.promises.readFile('missing'); })(); },
   '/file': () => { fs.readFile('missing', (error) => { throw error; }); },
   '/request': () => { get('/ok', () => { throw new Error('request'); }); },
+  '/body': () => { get('/ok', (res) => res.on('data', () => { throw new Error('body'); })); },
 };
 for (const [path, handler] of Object.entries(handlers)) server.route({ method: 'GET', path, handler });
 server.on('request-error', (request, error) => console.log('error', request.path, error.message));
@@ -90,6 +93,8 @@ const FAILED =
   '{"message":"An internal server error occurred","statusCode":500,"error":"Internal Server Error"}';
 const broken = (path: string, message: string) =>
   `error ${path} Uncaught error: ${message}\n${path} 500 ${FAILED}\n`;
+
+const MISSING = "ENOENT: no such file or directory, open 'missing'";
 
 /** What the terminal runs: the exit code and output as {@link plainOutput} gives it. */
 export const DOMAIN_RUNS: readonly (readonly [line: string, exitCode: number, output: string])[] = [
@@ -138,7 +143,7 @@ Error: File not found with singular glob: missing.js (if this was purposeful, us
     'node service.cjs',
     0,
     `/ok 200 ok
-${broken('/throw', 'throw')}${broken('/timer', 'timer')}${broken('/immediate', 'immediate')}${broken('/tick', 'tick')}${broken('/promise', 'promise')}${broken('/file', "ENOENT: no such file or directory, open 'missing'")}${broken('/request', 'request')}/ok 200 ok
+${broken('/throw', 'throw')}${broken('/timer', 'timer')}${broken('/immediate', 'immediate')}${broken('/tick', 'tick')}${broken('/promise', 'promise')}${broken('/rejected', 'rejected')}${broken('/async', MISSING)}${broken('/file', MISSING)}${broken('/request', 'request')}${broken('/body', 'body')}/ok 200 ok
 stopped
 `,
   ],

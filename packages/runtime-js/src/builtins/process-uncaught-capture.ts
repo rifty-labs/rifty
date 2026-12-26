@@ -5,8 +5,8 @@ export interface UncaughtHooks {
   capture: ((error: unknown) => unknown) | null;
   /** `node:domain`'s, once a program made a domain. */
   domains: {
-    /** The domain a rejected promise belongs to. */
-    of(promise: unknown): { emit(event: 'error', error: unknown): boolean } | null | undefined;
+    /** The domain of the rejection told now. */
+    rejectedIn(): { emit(event: 'error', error: unknown): boolean } | null | undefined;
     /** The handlers ran: no domain of that run stays entered. */
     settle(): void;
     /** A later program of the realm begins outside every domain. */

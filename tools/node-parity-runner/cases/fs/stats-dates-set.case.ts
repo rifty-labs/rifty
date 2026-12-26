@@ -22,6 +22,7 @@ const c: ParityCase = {
         console.log(+stat[name], Number(stat[name + 'Ms']) === 5);
       }
       const other = fs.statSync('f.txt', options);
+      if (!options.bigint) { other.atimeMs = 1234.8; console.log(+other.atime); }
       other.mtime = 'text';
       console.log(other.mtime, shape(other), other.isFile(), fs.statSync('f.txt', options).mtime instanceof Date);
     }

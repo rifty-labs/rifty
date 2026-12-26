@@ -113,7 +113,7 @@ function dateAccessor(field: (typeof TIMES)[number]): PropertyDescriptor {
     enumerable: true,
     configurable: true,
     get(this: Stats | BigIntStats) {
-      const value = new Date(Number(this[ms]));
+      const value = new Date(Math.round(Number(this[ms])));
       this[field] = value;
       return value;
     },

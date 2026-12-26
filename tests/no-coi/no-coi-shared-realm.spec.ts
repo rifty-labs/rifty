@@ -954,6 +954,17 @@ test('a domain a program left entered is not the next command’s', async ({ pag
       process.on('uncaughtException', (e) => console.log('own ' + e.message));
       setTimeout(() => { throw new Error('later') });`,
     ),
+    // The second to load it, in a realm that keeps none of the first one's hooks.
+    evalStep(
+      '-e',
+      `console.log(require('events').usingDomains);
+      const d = require('domain').create();
+      console.log(require('events').usingDomains);
+      try { process.setUncaughtExceptionCaptureCallback(() => {}) } catch (e) { console.log(e.code) }
+      d.on('error', (e) => console.log('caught ' + e.message));
+      d.run(() => { new Promise((_, reject) => setTimeout(reject, 1, new Error('rejected'))) });
+      d.run(() => setTimeout(() => { throw new Error('timer') }, 20));`,
+    ),
   ];
   const native = await nativeOracle(steps);
   const runs = await runRifty(page, steps);
@@ -961,7 +972,7 @@ test('a domain a program left entered is not the next command’s', async ({ pag
   expect(
     runs.map((run) => run.worker),
     label,
-  ).toEqual(['replaced', 'retained', 'retained']);
+  ).toEqual(['replaced', 'retained', 'retained', 'replaced']);
   expect(native[0]!.stdout, label).toBe('caught timer\ntrue\n');
   steps.forEach((step, index) => {
     expectSameStatus(runs[index]!, native[index]!, step, label);

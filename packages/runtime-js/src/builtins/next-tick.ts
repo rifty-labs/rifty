@@ -47,6 +47,7 @@ function drainNextTicks(): void {
           reflectApply(item.fn, undefined, item.args);
         }
       } catch (err) {
+        domains?.put(item.frame); // where the error is told, as without a domain
         // Guest code can replace globalThis.process, but not the installed lifecycle.
         const target = item.owner ?? readActiveNodeProcess() ?? rootProcess;
         const outcome = dispatchUncaughtException(err, 'uncaughtException', target);

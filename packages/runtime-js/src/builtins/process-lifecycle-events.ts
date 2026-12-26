@@ -596,7 +596,7 @@ export function dispatchUnhandledRejection(
   if (active.exit.alreadyDead) return HANDLED;
   try {
     if (typeof promise === 'object' && promise !== null) notePromise(promise, 'rejected', reason);
-    const domain = active.exit.uncaught.domains?.of(promise);
+    const domain = active.exit.uncaught.domains?.rejectedIn();
     if (
       domain
         ? domain.emit('error', reason)

@@ -4,6 +4,7 @@ import {
   type DomainRuns,
   asyncContext,
   asyncLocalStorage,
+  enqueueMicrotask,
 } from '@riftydev/io/internal';
 
 export interface Domain {
@@ -12,16 +13,19 @@ export interface Domain {
 }
 
 export interface DomainCarrier {
+  /** `process.domain` was written. */
+  readonly changed: () => void;
   /** An uncaught error's handlers ran: leaves the domains its run left entered. */
   readonly settle: () => void;
-  /** `value`, a promise, belongs to the active domain. */
-  readonly own: <T>(value: T) => T;
-  /** The domain active where `promise` was rejected. */
-  readonly rejectedIn: (promise: unknown) => Domain | null | undefined;
+  /** The domain active when the promise was rejected whose rejection is told now. */
+  readonly rejectedIn: () => Domain | null | undefined;
 }
 
 type Frame = Map<unknown, unknown>;
 type Callback = (...args: unknown[]) => unknown;
+
+/** A primitive: the isolate host is given a copy of a reason. */
+const MARK = 'rifty: the active node:domain changed';
 
 /**
  * What `node:domain` takes from `async_hooks` in Node: a callback runs in the domain that was active
@@ -40,7 +44,7 @@ export function carryDomains(
     store: object,
     data: unknown,
   ) => Frame;
-  const { ObjectDefineProperty, ObjectGetOwnPropertyDescriptor, ReflectApply } = primordials;
+  const { ObjectDefineProperty, ReflectApply } = primordials;
   const NativePromise = primordials.Promise;
   const key = {};
   const domainOf = (frame: Frame | null): Domain | undefined =>
@@ -54,6 +58,19 @@ export function carryDomains(
   /** Of the runs an error left: entered until its handlers ran, as in Node. */
   let left: Domain[] = [];
 
+  // No program sees a promise rejected, and the engine tells it later, in the order of the rejections.
+  // So a rejection of rifty's own stands in that order wherever the active domain changed.
+  const marks: { domain: Domain | null | undefined; promise: Promise<unknown> }[] = [];
+  let told: Domain | null | undefined;
+  let marked: Domain | null | undefined;
+  let ending = false;
+  const mark = (): void => {
+    const domain = active();
+    if (ending || (domain ?? null) === (marked ?? null)) return;
+    marked = domain;
+    // Held: the isolate host tells no rejection of a promise that was collected.
+    marks.push({ domain, promise: new NativePromise((_, reject) => reject(MARK)) });
+  };
   const settle = (): void => {
     const domains = left;
     left = [];
@@ -86,13 +103,20 @@ export function carryDomains(
     get: read,
     set(frame: Frame | null) {
       if (depth === 0) {
-        if (frame === null) {
-          const domain = job;
+        const domain = job;
+        if (frame === null && domain !== undefined) {
           job = undefined;
-          domain?.exit();
-        } else if (job === undefined) {
-          job = domainOf(frame);
-          enter(job);
+          // The engine rejects the job's promise after this: still in its domain, as in Node.
+          ending = true;
+          domain.exit();
+          ending = false;
+          enqueueMicrotask(mark);
+        } else {
+          if (frame !== null && domain === undefined) {
+            job = domainOf(frame);
+            enter(job);
+          }
+          mark();
         }
       }
       current = frame;
@@ -127,6 +151,11 @@ export function carryDomains(
   asyncContext.domains = {
     run,
     put,
+    marked(reason) {
+      if (reason !== MARK) return false;
+      told = (marks.shift() as (typeof marks)[number]).domain;
+      return true;
+    },
     microtask(callback) {
       const frame = read();
       return () => {
@@ -146,75 +175,5 @@ export function carryDomains(
     },
   };
 
-  const own = <T>(value: T): T => {
-    const domain = active();
-    if (
-      domain !== null &&
-      domain !== undefined &&
-      isPromise(value) &&
-      ObjectGetOwnPropertyDescriptor(value, 'domain') === undefined
-    )
-      (primordials.ReflectDefineProperty as typeof Reflect.defineProperty)(value, 'domain', {
-        __proto__: null,
-        configurable: true,
-        enumerable: false,
-        value: domain,
-        writable: true,
-      } as PropertyDescriptor);
-    return value;
-  };
-  const isPromise = (value: unknown): value is object =>
-    typeof value === 'object' &&
-    value !== null &&
-    (primordials.ObjectPrototypeIsPrototypeOf as (proto: object, value: object) => boolean)(
-      NativePromise.prototype,
-      value,
-    );
-  /** Of a callback's error: the domain it left active, not the promise's own. */
-  const rejections = new primordials.SafeWeakMap<object, { domain: Domain | null | undefined }>();
-  // The promises a program can see made. An async function's own is the engine's (compat).
-  const owned = (
-    holder: object,
-    name: string,
-    call: (native: Callback, self: unknown, args: unknown[]) => unknown,
-  ): void => {
-    const descriptor = ObjectGetOwnPropertyDescriptor(holder, name) as PropertyDescriptor;
-    const native = descriptor.value as Callback;
-    const { [name]: value } = {
-      [name](this: unknown, ...args: unknown[]) {
-        return own(call(native, this, args));
-      },
-    };
-    ObjectDefineProperty(value as object, 'length', { value: native.length });
-    ObjectDefineProperty(holder, name, { ...descriptor, value });
-  };
-  owned(NativePromise.prototype, 'then', (native, self, [fulfilled, rejected]) => {
-    // biome-ignore lint/style/useConst: read by the callbacks, which run later.
-    let promise: object;
-    const told = (callback: unknown): unknown =>
-      typeof callback !== 'function'
-        ? callback
-        : (value: unknown) => {
-            try {
-              return (callback as Callback)(value);
-            } catch (error) {
-              rejections.set(promise, { domain: active() });
-              throw error;
-            }
-          };
-    promise = ReflectApply(native, self, [told(fulfilled), told(rejected)]) as object;
-    return promise;
-  });
-  owned(NativePromise, 'reject', ReflectApply);
-  owned(NativePromise, 'all', ReflectApply);
-  owned(NativePromise, 'any', ReflectApply);
-  owned(NativePromise, 'race', ReflectApply);
-  const rejectedIn = (promise: unknown): Domain | null | undefined => {
-    if (!isPromise(promise)) return undefined;
-    const at = rejections.get(promise);
-    return at === undefined
-      ? (ObjectGetOwnPropertyDescriptor(promise, 'domain')?.value as Domain | undefined)
-      : at.domain;
-  };
-  return { settle, own, rejectedIn };
+  return { settle, changed: mark, rejectedIn: () => told };
 }
