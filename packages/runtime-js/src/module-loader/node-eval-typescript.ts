@@ -1,125 +1,59 @@
-// Loaded only after Acorn rejects CLI eval source (ADR-0380).
-import type * as TsTypes from 'typescript';
-import ts from './generated/typescript-browser.js';
+/**
+ * What a `node -e`/`-p`/stdin source runs as: Node v24.16.0 `internal/main/eval_string` and
+ * `evalTypeScript`, `evalTypeScriptModuleEntryPoint` of `internal/process/execution`. JavaScript
+ * runs as written; only a text that is none is stripped.
+ */
+import { NotImplementedError } from '@riftydev/io';
+import type { NodeStartupOptions } from '../internal/node-startup-options.ts';
+import { stripModuleTypes } from '../typescript/strip.ts';
+import { parsesAsJavaScriptScript } from './node-eval-error.ts';
+import { detectJavaScriptKind, isBrokenEsModule } from './resolver-profile.ts';
 
-const TYPESCRIPT_ONLY_MODIFIERS = new Set<TsTypes.SyntaxKind>([
-  ts.SyntaxKind.DeclareKeyword,
-  ts.SyntaxKind.AbstractKeyword,
-  ts.SyntaxKind.ReadonlyKeyword,
-  ts.SyntaxKind.PublicKeyword,
-  ts.SyntaxKind.PrivateKeyword,
-  ts.SyntaxKind.ProtectedKeyword,
-  ts.SyntaxKind.OverrideKeyword,
-]);
-
-function hasTypeScriptOnlySyntax(node: TsTypes.Node): boolean {
-  if (
-    ts.isTypeNode(node) ||
-    ts.isTypeParameterDeclaration(node) ||
-    ts.isInterfaceDeclaration(node) ||
-    ts.isTypeAliasDeclaration(node) ||
-    ts.isEnumDeclaration(node) ||
-    ts.isModuleDeclaration(node) ||
-    ts.isImportEqualsDeclaration(node) ||
-    ts.isNamespaceExportDeclaration(node) ||
-    ts.isTypeAssertionExpression(node) ||
-    ts.isAsExpression(node) ||
-    ts.isSatisfiesExpression(node) ||
-    ts.isNonNullExpression(node) ||
-    ts.isTypeOnlyImportOrExportDeclaration(node) ||
-    (ts.isExportAssignment(node) && node.isExportEquals) ||
-    (ts.isHeritageClause(node) && node.token === ts.SyntaxKind.ImplementsKeyword) ||
-    (ts.isFunctionLike(node) && (!('body' in node) || node.body === undefined)) ||
-    (ts.isVariableDeclaration(node) && node.exclamationToken !== undefined) ||
-    (ts.isParameter(node) &&
-      (node.questionToken !== undefined ||
-        (ts.isIdentifier(node.name) && node.name.text === 'this'))) ||
-    (ts.isPropertyDeclaration(node) &&
-      (node.questionToken !== undefined || node.exclamationToken !== undefined)) ||
-    (ts.isMethodDeclaration(node) && node.questionToken !== undefined)
-  ) {
-    return true;
-  }
-  if (
-    ts.canHaveModifiers(node) &&
-    ts.getModifiers(node)?.some((modifier) => TYPESCRIPT_ONLY_MODIFIERS.has(modifier.kind))
-  ) {
-    return true;
-  }
-  let found = false;
-  ts.forEachChild(node, (child) => {
-    if (!found && hasTypeScriptOnlySyntax(child)) found = true;
-  });
-  return found;
+export interface NodeEvalProgram {
+  readonly source: string;
+  readonly module: boolean;
+  /** Why the text is no TypeScript either: Node prints it beside the JavaScript error. */
+  readonly refusal?: string;
+  /** No script by Node's `evalTypeScript`, which compiles before the `--import` preloads run. */
+  readonly broken?: true;
 }
 
-export function nodeEvalConstBindingMarker(
+/** Node's name for the text, one from stdin included. */
+const strip = (source: string) => stripModuleTypes(source, '[eval]');
+
+export function nodeEvalProgram(
   source: string,
-  position: number,
-): { readonly line: number; readonly column: number; readonly width: number } | null {
-  const syntax = ts.createSourceFile(
-    '[eval].ts',
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TS,
-  );
-  const bindings: TsTypes.Identifier[] = [];
-  const visit = (node: TsTypes.Node): void => {
-    if (
-      ts.isVariableDeclaration(node) &&
-      ts.isIdentifier(node.name) &&
-      node.type !== undefined &&
-      ts.isVariableDeclarationList(node.parent) &&
-      (node.parent.flags & ts.NodeFlags.Const) !== 0 &&
-      node.name.getEnd() <= position &&
-      position <= node.type.getEnd()
-    ) {
-      bindings.push(node.name);
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(syntax);
-  let binding = bindings[0];
-  if (binding === undefined) return null;
-  for (const candidate of bindings.slice(1)) {
-    if (candidate.getStart(syntax) > binding.getStart(syntax)) binding = candidate;
+  { inputType, typeScript }: Pick<NodeStartupOptions, 'inputType' | 'typeScript'>,
+  /** The host runs ES module source. */
+  esModule: boolean,
+): NodeEvalProgram {
+  if (inputType === 'module') return { source, module: true };
+  if (typeScript !== false && inputType?.endsWith('-typescript'))
+    return { source: strip(source), module: inputType === 'module-typescript' };
+  if (inputType !== undefined || parsesAsJavaScriptScript(source)) return { source, module: false };
+  // Node's detection for eval source has no CommonJS wrapper: a script that redeclares `module`
+  // or `require` stays one.
+  const isWhole = (text: string) =>
+    esModule && detectJavaScriptKind(undefined, text, true) === 'esm';
+  if (isWhole(source)) return { source, module: true };
+  const module = esModule && isBrokenEsModule(source);
+  if (typeScript === false) return { source, module };
+  let stripped: string;
+  try {
+    stripped = strip(source);
+  } catch (error) {
+    const { code, message } = error as { readonly code?: unknown; readonly message: string };
+    if (code === 'ERR_INVALID_TYPESCRIPT_SYNTAX' || code === 'ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX')
+      return { source, module, broken: true, refusal: message };
+    // A host without the stripper cannot tell TypeScript from broken JavaScript.
+    if (error instanceof NotImplementedError)
+      return { source, module, broken: true, refusal: `If this is TypeScript: ${message}` };
+    throw error;
   }
-  const start = binding.getStart(syntax);
-  const location = syntax.getLineAndCharacterOfPosition(start);
+  if (parsesAsJavaScriptScript(stripped)) return { source: stripped, module };
   return {
-    line: location.line + 1,
-    column: location.character,
-    width: Math.max(1, binding.getEnd() - start),
+    source: stripped,
+    module: module || isWhole(stripped) || (esModule && isBrokenEsModule(stripped)),
+    broken: true,
   };
-}
-
-export function requiresTypeScriptEvalContext(
-  source: string,
-  parsesAsJavaScriptScript: (source: string) => boolean,
-): boolean {
-  if (parsesAsJavaScriptScript(source)) return false;
-  const transpiled = ts.transpileModule(source, {
-    compilerOptions: {
-      module: ts.ModuleKind.None,
-      target: ts.ScriptTarget.ESNext,
-    },
-    fileName: '[eval].ts',
-    reportDiagnostics: true,
-  });
-  if (
-    transpiled.diagnostics?.some(
-      (diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error,
-    )
-  ) {
-    return false;
-  }
-  const syntax = ts.createSourceFile(
-    '[eval].ts',
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TS,
-  );
-  return hasTypeScriptOnlySyntax(syntax) && parsesAsJavaScriptScript(transpiled.outputText);
 }

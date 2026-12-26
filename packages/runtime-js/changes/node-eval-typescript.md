@@ -1,0 +1,1 @@
+- `node -e`, `-p`, a program on stdin and an `eval` Worker take TypeScript as Node 24 does; new: `--input-type=commonjs-typescript` / `module-typescript`, `--[no-]strip-types` (also as `--[no-]experimental-strip-types`), `--experimental-transform-types` (`enum`, `namespace`; stacks name the source's lines).

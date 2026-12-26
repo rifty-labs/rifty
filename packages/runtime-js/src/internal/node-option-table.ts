@@ -41,9 +41,6 @@ const RUNS_WITHOUT: Readonly<Record<string, string>> = {
   'localStorage and sessionStorage are not implemented': 'experimental-webstorage',
   'ShadowRealm is not implemented': 'experimental-shadow-realm harmony-shadow-realm',
   'EventSource is there only where the browser has it': 'experimental-eventsource',
-  'types are still stripped': 'strip-types',
-  'enum, namespace and parameter properties are not transformed yet':
-    'experimental-transform-types',
   'native addons are not loaded': 'experimental-addon-modules',
   'http.maxHeaderSize stays 16384 and is not enforced': 'max-http-header-size',
   'the browser decides TLS versions and ciphers': `tls-min-v1.0 tls-min-v1.1 tls-min-v1.2
@@ -87,7 +84,7 @@ const NAMES: Record<NodeOptionType, string> = {
   bool: `tls-max-v1.3 use-env-proxy experimental-addon-modules trace-env allow-addons.
     trace-promises force-context-aware. disable-sigusr1. allow-wasi. trace-tls permission
     allow-inspector. preserve-symlinks-main allow-child-process. allow-worker.
-    experimental-vm-modules inspect-brk report-on-signal inspect-wait experimental-transform-types
+    experimental-vm-modules inspect-brk report-on-signal inspect-wait experimental-transform-types*
     track-heap-objects. enable-source-maps* test-only tls-min-v1.0 test-randomize
     trace-env-native-stack report-exclude-network. throw-deprecation* trace-deprecation*
     disable-wasm-trap-handler^. watch entry-url openssl-shared-config^. trace-sigint^ cpu-prof
@@ -106,7 +103,7 @@ const NAMES: Record<NodeOptionType, string> = {
     experimental-test-module-mocks! experimental-test-coverage! prof-process!
     test-update-snapshots! experimental-default-config-file! check!*
     experimental-worker-inspection! experimental-storage-inspection! version!^* debug-brk!`,
-  'bool+': `experimental-detect-module force-async-hooks-checks. strip-types
+  'bool+': `experimental-detect-module force-async-hooks-checks. strip-types*
     experimental-sqlite require-module network-family-autoselection. deprecation*
     async-context-frame addons global-search-paths experimental-repl-await.
     experimental-websocket experimental-global-navigator warnings* experimental-require-module
@@ -207,3 +204,8 @@ export const NODE_OPTION_ALIASES: ReadonlyMap<string, readonly string[]> = new M
     '--report-directory': ['--report-dir'],
   }),
 );
+
+/** What a given option turns on with it (Node's `Implies`), of the options rifty acts on. */
+export const NODE_OPTION_IMPLIES: ReadonlyMap<string, readonly string[]> = new Map([
+  ['--experimental-transform-types', ['--strip-types', '--enable-source-maps']],
+]);

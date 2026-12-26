@@ -104,7 +104,7 @@ const MAX_PUBLISHED_OUTPUT_BYTES = 2_000_000;
 // ADR-0391: exact existing compiler/runtime assets; never a directory-wide waiver.
 const WORKBENCH_ASSET_ROOT = 'packages/workbench/dist/assets/';
 const WORKBENCH_COMPILER_OUTPUTS = Object.freeze({
-  'chunk-WY3NFZHN.js': {
+  'chunk-GFZ73O3T.js': {
     bytes: 3_606_865,
     sha256: '51903e4cddfb11cda7c71774429066a1fd7d2a2d693184a1be3e26d5396f621a',
   },

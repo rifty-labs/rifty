@@ -354,13 +354,13 @@ test('no-COI Stop: a program that is still loading never starts in the next one'
   page,
 }) => {
   test.setTimeout(60_000);
-  // `-e` with types waits for the compiler's chunk: held until the program is stopped.
+  // `--help` waits for its text's chunk: held until the program is stopped.
   let release = (): void => {};
   const stopped = new Promise<void>((done) => {
     release = done;
   });
   const loading = new Promise<void>((asked) => {
-    void page.route(/node-eval-typescript/, async (route) => {
+    void page.route(/node-cli-info\/text/, async (route) => {
       asked();
       await stopped;
       await route.continue().catch(() => {}); // its Worker is gone
@@ -382,7 +382,7 @@ test('no-COI Stop: a program that is still loading never starts in the next one'
     });
     const project = sandbox.project({ root: '/app' });
     await project.fs.writeFile('kept.txt', 'kept');
-    const run = project.run(`node -e "const n: number = 1; console.log('late', n)"`);
+    const run = project.run('node --help');
     await chunkAsked?.();
     const first = await run.stop();
     const next = project.run(

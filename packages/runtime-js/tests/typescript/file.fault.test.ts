@@ -59,6 +59,18 @@ describe('amaro.wasm', () => {
     expect(load('./b.mts').b).toBe(3);
   });
 
+  // `-e`, `-p` and stdin: JavaScript is told by itself, script or ES module.
+  it('is not read for a program that is JavaScript', async () => {
+    const { nodeEvalProgram } = await import('../../src/module-loader/node-eval-typescript.ts');
+    const program = (source: string) =>
+      nodeEvalProgram(source, { inputType: undefined, typeScript: 'strip' }, true);
+    for (const source of ['', '1', '#!/usr/bin/env node\n1', 'const module = 1'])
+      expect(program(source)).toEqual({ source, module: false });
+    for (const source of ['import fs from "fs"; fs', 'export const a = 1', 'await 1'])
+      expect(program(source)).toEqual({ source, module: true });
+    expect(() => program('const a: number = 1')).toThrow(failure('ENOENT'));
+  });
+
   it.each([
     ['an HTML fallback page', Buffer.from('<!doctype html>'), 'WebAssembly.Module(): '],
     ['a cut file', readFileSync(FILE).subarray(0, 300_000), 'WebAssembly.Module(): '],

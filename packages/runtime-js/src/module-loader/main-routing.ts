@@ -4,7 +4,7 @@ import type { CjsLoaderDeps } from './cjs.ts';
 import type { HookedLoading } from './hooked-loading.ts';
 import { filenameToUrl, mainImporter } from './module-url.ts';
 import type { CjsModule } from './registry.ts';
-import { type ResolvedModule, safeEndsWith } from './resolved-module-read.ts';
+import { type ResolvedModule, isTypeScriptFile, safeEndsWith } from './resolved-module-read.ts';
 import type { Resolver } from './resolver.ts';
 import { mainTypeScript } from './typescript-routes.ts';
 import type { TypeScriptSources } from './typescript-source.ts';
@@ -15,9 +15,10 @@ export const importsEveryMain = (): boolean => nodeStartupOptions().imports.leng
 /** Else by name and package type alone: the ES module loader refuses an extension it does not know. */
 export function isEsmMain({ id, kind, packageType }: ResolvedModule): boolean {
   if (importsEveryMain() || kind === 'wasm') return true;
+  const typeScript = isTypeScriptFile(id);
   return packageType === 'module'
-    ? !safeEndsWith(id, '.cjs') && !safeEndsWith(id, '.cts')
-    : safeEndsWith(id, '.mjs') || safeEndsWith(id, '.mts');
+    ? !safeEndsWith(id, '.cjs') && !(typeScript && safeEndsWith(id, '.cts'))
+    : safeEndsWith(id, '.mjs') || (typeScript && safeEndsWith(id, '.mts'));
 }
 
 /** A main by its path alone: after `--import` one that is not there is the ES module loader's to refuse. */

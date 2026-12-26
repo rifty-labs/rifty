@@ -11,6 +11,7 @@ import {
   nativeTypeScriptRuns,
   typeScriptFailures,
   typeScriptFiles,
+  typeScriptLines,
   typeScriptPrograms,
   typeScriptThread,
 } from '../fixtures/typescript-programs.ts';
@@ -64,6 +65,13 @@ test('node runs .ts files, an import and a require of one as Node 24; a refusal 
     expect(code, name).toBe(0);
     // A thread has a realm of its own.
     expect(requests.length, name).toBe(before + (name === typeScriptThread ? 2 : 1));
+  }
+  for (const line of typeScriptLines) {
+    const node = expected.get(line);
+    expect(node, line).toMatchObject({ status: 0 });
+    const { text, code } = await shown(page, line);
+    expect(dense(text), line).toContain(dense(node?.stdout as string));
+    expect(code, line).toBe(0);
   }
   for (const name of Object.keys(typeScriptFailures)) {
     const node = expected.get(name);

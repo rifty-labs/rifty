@@ -1,13 +1,10 @@
 import { type Node as AcornNode, parse as acornParse } from 'acorn';
 import { firstGuestFrame, markFatalDecorated } from '../builtins/fatal-report.ts';
 import { nodeFatalReportInstalled } from '../builtins/process-lifecycle-events.ts';
-import { HostFunction } from '../internal/host-function.ts';
-import { stripLeadingHashbang } from './resolver-profile.ts';
+import { tokenAt } from './check-syntax.ts';
 
 /** Node's file name of a program with no file: `-e`/`-p` source, the one stdin delivers, an eval Worker's. */
 export type NodeEvalName = '[eval]' | '[stdin]' | '[worker eval]';
-
-export type NodeEvalCompiler = typeof import('./node-eval-typescript.ts');
 
 interface AcornSyntaxFailure extends Error {
   readonly loc?: {
@@ -31,29 +28,6 @@ export function parsesAsJavaScriptScript(source: string): boolean {
   } catch {
     return false;
   }
-}
-
-/**
- * Whether source that is no script is an ES module broken elsewhere: V8's complaint, which Node
- * decides by (`containsModuleSyntax`), names the module syntax. The body never runs.
- */
-export function isBrokenEsModule(source: string): boolean {
-  try {
-    new HostFunction(stripLeadingHashbang(source));
-    return false;
-  } catch (error) {
-    return /^(?:Cannot use (?:import statement|'import\.meta') outside a module|Unexpected token 'export')$/u.test(
-      (error as Error).message,
-    );
-  }
-}
-
-/** Undefined keeps valid JavaScript on its original synchronous path. */
-export function prepareNodeEvalCompiler(source: string): Promise<NodeEvalCompiler> | undefined {
-  if (parsesAsJavaScriptScript(source)) return undefined;
-  return import('./node-eval-typescript.ts').catch((cause: unknown) => {
-    throw new Error('TypeScript compiler chunk failed to load', { cause });
-  });
 }
 
 function isAcornNode(value: unknown): value is AcornNode {
@@ -127,7 +101,7 @@ function nodeEvalSyntaxPrelude(
   source: string,
   error: SyntaxError,
   name: NodeEvalName,
-  compiler?: NodeEvalCompiler,
+  refusal: string | undefined,
 ): string | null {
   let parsed: AcornSyntaxFailure | null = null;
   try {
@@ -144,25 +118,25 @@ function nodeEvalSyntaxPrelude(
   if (parsed === null) return null;
   let line = parsed?.loc?.line ?? 1;
   let column = parsed?.loc?.column ?? 0;
-  let width = Math.max(1, (parsed?.raisedAt ?? column + 1) - (parsed?.pos ?? column));
+  const token = parsed.pos === undefined ? null : tokenAt(source, parsed.pos);
+  let width =
+    token?.length || Math.max(1, (parsed?.raisedAt ?? column + 1) - (parsed?.pos ?? column));
   if (
     error.message === 'Missing initializer in const declaration' &&
     typeof parsed.pos === 'number'
   ) {
-    const marker = compiler?.nodeEvalConstBindingMarker(source, parsed.pos) ?? null;
-    if (marker !== null) {
-      line = marker.line;
-      column = marker.column;
-      width = marker.width;
+    // V8 marks the name; acorn stops at what follows it.
+    const before = source.slice(0, parsed.pos);
+    const binding = /([\p{ID_Continue}$\u200c\u200d]+)\s*$/u.exec(before);
+    if (binding !== null) {
+      const lines = before.slice(0, binding.index).split('\n');
+      line = lines.length;
+      column = lines.at(-1)?.length ?? 0;
+      width = binding[1]?.length ?? 1;
     }
   }
   const lineText = source.split('\n')[line - 1] ?? '';
-  const explanation =
-    error.message === 'Illegal return statement'
-      ? 'Return statement is not allowed here\n'
-      : error.message.startsWith('Unexpected token') && lineText[column] === ';'
-        ? 'Expression expected\n'
-        : '';
+  const explanation = refusal === undefined ? '' : `${refusal}\n`;
   return `${name}:${line}\n${lineText}\n${' '.repeat(column)}${'^'.repeat(width)}\n${explanation}\n`;
 }
 
@@ -203,8 +177,8 @@ export function projectNodeEvalError(
   error: unknown,
   source: string,
   origin: 'sync' | 'unhandled' | 'uncaught' = 'sync',
-  compiler?: NodeEvalCompiler,
   name: NodeEvalName = '[eval]',
+  refusal?: string,
 ): unknown {
   if (!(error instanceof Error)) return error;
   // `stack` is read once. The isolate's report reads a throwing `stack` as Node
@@ -218,7 +192,7 @@ export function projectNodeEvalError(
   }
   const firstLine = (ownStack ?? `${error.name}: ${error.message}`).split('\n')[0] ?? error.message;
   if (error instanceof SyntaxError) {
-    const prelude = nodeEvalSyntaxPrelude(source, error, name, compiler);
+    const prelude = nodeEvalSyntaxPrelude(source, error, name, refusal);
     if (prelude !== null) {
       error.stack = `${prelude}${firstLine}`;
       markFatalDecorated(error);

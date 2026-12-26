@@ -12,7 +12,7 @@ import {
   tokenizer,
 } from 'acorn';
 import { refuseImportFormat } from './import-format-gap.ts';
-import { nodeExtname } from './resolved-module-read.ts';
+import { isTypeScriptFile, nodeExtname } from './resolved-module-read.ts';
 import { detectJavaScriptKind } from './resolver-profile.ts';
 import { findPackageScope } from './resolver.ts';
 
@@ -64,11 +64,14 @@ function scopeType(vfs: FsSync, path: string): string {
 function formatOf(vfs: FsSync, path: string): Format {
   const extension = nodeExtname(path);
   if (extension === '.mjs') return 'module';
-  if (['.js', '', '.ts'].includes(extension)) {
+  if (extension === '.js' || extension === '') {
     const type = scopeType(vfs, path);
-    return extension !== '.ts' && (type === 'module' || type === 'commonjs') ? type : undefined;
+    return type === 'module' || type === 'commonjs' ? type : undefined;
   }
-  if (extension === '.mts' || extension === '.cts') return undefined;
+  if (isTypeScriptFile(path)) {
+    if (extension === '.ts') scopeType(vfs, path); // Reads the package.json: a broken one is refused.
+    return undefined;
+  }
   if (!['.cjs', '.json', '.node', '.wasm'].includes(extension))
     refuseImportFormat({ id: path, kind: 'unknown', source: '', packageRoot: null });
   return 'commonjs';
@@ -82,7 +85,7 @@ interface Place {
 }
 
 /** The token at `pos`: '' at the end, null for what acorn cannot read as one. */
-function tokenAt(source: string, pos: number): string | null {
+export function tokenAt(source: string, pos: number): string | null {
   try {
     const { start, end } = tokenizer(source.slice(pos), { ecmaVersion: 'latest' }).getToken();
     return source.slice(pos + start, pos + end);

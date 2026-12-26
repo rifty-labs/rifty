@@ -55,8 +55,7 @@ worker.postMessage(2);
 `,
   // Declared gaps: Node runs both.
   'gaps.cjs': `const { Worker } = require('node:worker_threads');
-for (const source of ["import 'node:fs'", 'const n: number = 1'])
-  new Worker(source, { eval: true }).on('error', (e) => console.log(e.feature ?? e.message)).on('exit', (code) => console.log('exit', code));
+new Worker("import 'node:fs'", { eval: true }).on('error', (e) => console.log(e.feature ?? e.message)).on('exit', (code) => console.log('exit', code));
 `,
 };
 const LINES = [
@@ -121,11 +120,6 @@ test('v8.serialize, sqlite functions and eval Workers run in the terminal as in 
   const gaps = plain(outs.pop() ?? '').split('\n');
   expect(outs.map(plain)).toEqual(inNode().map(plain));
   expect(gaps.map((line) => line.replace(/^Not implemented: /u, '').split(' (')[0]).sort()).toEqual(
-    [
-      'exit 1',
-      'exit 1',
-      'runtime-js.node-eval-typescript-context',
-      'worker_threads.Worker.eval.module',
-    ],
+    ['exit 1', 'worker_threads.Worker.eval.module'],
   );
 });
