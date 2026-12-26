@@ -129,7 +129,8 @@ export interface Git {
   init(branch?: string): Promise<{ fresh: boolean; gitdir: string }>;
   /** Name many files in one call: each call reads and writes the whole index. */
   add(filepath: string | readonly string[], opts?: { force?: boolean }): Promise<void>;
-  remove(filepath: string): Promise<void>;
+  /** Remove one or many paths from the index in a single write. */
+  remove(filepath: string | readonly string[]): Promise<void>;
   status(scope?: { readonly ignored?: boolean }): Promise<StatusEntry[]>;
   commit(args: CommitArgs): Promise<string>;
   /**
@@ -556,9 +557,8 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       const paths = typeof filepath === 'string' ? [filepath] : filepath;
       await addPaths(statusFs(), dir, paths, addOpts.force);
     },
-    async remove(filepath) {
-      await git.remove({ fs, dir, filepath });
-    },
+    remove: (paths) =>
+      git.remove({ fs, dir, filepath: typeof paths === 'string' ? paths : [...paths] }),
     async status({ ignored } = {}) {
       const matrix = await statusMatrix(statusFs(), dir, { ignored });
       return matrix.map(([filepath, head, workdir, stage]): StatusEntry => {
