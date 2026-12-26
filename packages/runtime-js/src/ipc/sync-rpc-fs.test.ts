@@ -3,6 +3,7 @@ import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resetSyncMirror, syncMirror } from '../builtins/fs-sync-mirror.ts';
 import { watch } from '../builtins/fs-watch.ts';
+import { statSync } from '../builtins/fs.ts';
 import { installRuntimeJsFsHandlers } from './fs-handlers.ts';
 import { FS_RPC_CHUNK } from './fs-rpc-protocol.ts';
 import { createTestSyncRpcFs, installTestSyncRpcFs } from './sync-rpc-fs-test-api.ts';
@@ -49,6 +50,23 @@ describe('installRemoteSyncFs', () => {
     expect(new TextDecoder().decode(syncMirror().readFileBytesSync('/g.txt'))).toBe('global');
     // confirm it actually landed in the fixture (round-trip through the owner)
     expect(new TextDecoder().decode(ownerStore.readFileBytesSync('/g.txt'))).toBe('global');
+  });
+
+  it('statSync probes get one normal owner reply per miss or hit', () => {
+    const owner = new MemoryFsSync();
+    const call = loopback(owner);
+    const replies: unknown[] = [];
+    installTestSyncRpcFs((method, payload) => {
+      const reply = call(method, payload);
+      replies.push(reply);
+      return reply;
+    });
+    const options = { throwIfNoEntry: false };
+    expect(statSync('/file', options)).toBeUndefined();
+    owner.writeFileSync('/file', Uint8Array.of(1));
+    expect(statSync('/file', options)?.size).toBe(1);
+    expect(statSync('/file/child', options)).toBeUndefined();
+    expect(replies).toEqual([null, expect.objectContaining({ size: 1 }), null]);
   });
 
   it('polling fs.watch observes owner writes through the remote mirror', () => {
