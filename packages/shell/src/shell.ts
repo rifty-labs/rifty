@@ -23,6 +23,7 @@ import { type CommandResolution, CommandResolver } from './command-resolver.ts';
 import { envCmd } from './commands/env.ts';
 import { findCmd } from './commands/find.ts';
 import { npx } from './commands/npx.ts';
+import { killCmd, pgrepCmd } from './commands/procps.ts';
 import { shCmd, shFileHere } from './commands/sh.ts';
 import { timeoutCmd } from './commands/timeout.ts';
 import { xargsCmd } from './commands/xargs.ts';
@@ -46,7 +47,7 @@ import { type Job, Jobs, programOf } from './jobs.ts';
 import { type ShellCompletionResult, createShellCompleter } from './language-service.ts';
 import { ShellCommandLifecycleError } from './lifecycle-error.ts';
 import { lineBuiltin } from './line-builtins.ts';
-import { type ShellProcesses, ownProcesses } from './processes.ts';
+import { type JobProcess, type ShellProcesses, ownProcesses } from './processes.ts';
 import { physicalCwd, programDirName } from './program-dirs.ts';
 import { type Call, Runner, type RunnerHost } from './runner.ts';
 import {
@@ -57,7 +58,7 @@ import {
   parsePrompt,
 } from './script-syntax.ts';
 import type { Command, Source } from './script-tree.ts';
-import { runFile } from './sh-file.ts';
+import { type FileExecutor, runFile } from './sh-file.ts';
 import type { ShLine } from './sh-invocation.ts';
 import { Exit, Interrupted, Jump, Replaced, Return, State } from './shell-state.ts';
 import type {
@@ -76,11 +77,7 @@ import { refusedPrompts } from './xtrace.ts';
  * context (stdout/stderr/cwd/env/signal). The public name is retained for
  * compatibility with existing hosts.
  */
-export type BinExecutor = (
-  entryPath: string,
-  args: string[],
-  ctx: CommandContext,
-) => Promise<ShellCommandResult>;
+export type BinExecutor = FileExecutor;
 
 export interface ShellOptions {
   cwd?: string;
@@ -155,7 +152,7 @@ interface Scope {
   readonly signal: AbortSignal;
   readonly race: AbortRace['race'];
   /** The job this is; `lone`: the call depth of its only command, which is all of its process. */
-  readonly job?: { readonly pid: number; readonly state: State; readonly lone: number | undefined };
+  readonly job?: { readonly process: JobProcess; readonly state: State; readonly lone?: number };
 }
 
 /** Exit code for a command interrupted by SIGINT (128 + SIGINT(2)). */
@@ -187,6 +184,7 @@ export class Shell {
   private readonly allowBackground: boolean;
   private readonly oneProcess: boolean;
   private readonly binSh: boolean;
+  private readonly program: boolean;
   private readonly shName?: string;
   private readonly process: boolean;
   /** `$0`, and the name in the shell's own diagnostics. */
@@ -207,6 +205,7 @@ export class Shell {
     this.processes = options.processes ?? ownProcesses();
     this.oneProcess = options.oneProcess ?? false;
     this.binSh = options.binSh ?? false;
+    this.program = options.program ?? false;
     this.shName = options.shName;
     this.process = options.process ?? false;
     this.name = options.shName ?? 'bash';
@@ -276,6 +275,9 @@ export class Shell {
       .set('timeout', timeoutCmd(programs))
       .set('find', findCmd(programs))
       .set('xargs', xargsCmd(programs, this.oneProcess))
+      .set('kill', killCmd(this.processes))
+      .set('pgrep', pgrepCmd('pgrep', this.processes))
+      .set('pkill', pgrepCmd('pkill', this.processes))
       .set(
         'sh',
         shCmd(this.execSh, () => this.activeFileSystem(), runLine),
@@ -504,7 +506,7 @@ export class Shell {
     own.alone = lone !== undefined;
     const process = this.processes.start(
       (lone?.kind === 'simple' && programOf(lone.words, state.functions)) || this.name,
-      job?.pid ?? options.process,
+      job?.process.pid ?? options.process,
       (signal) => {
         diedOf = signal;
         controller.abort();
@@ -518,7 +520,7 @@ export class Shell {
       display,
       signal: controller.signal,
       race: abort.race,
-      job: { pid: process.pid, state: own, lone: lone?.kind === 'simple' ? own.depth : undefined },
+      job: { process, state: own, lone: lone?.kind === 'simple' ? own.depth : undefined },
     };
     // It holds the pipes it was given, to its end or until its lone command redirected them away.
     const holds = new Map<Fd, () => void>();
@@ -610,7 +612,9 @@ export class Shell {
     const { name: cmd, state, fds } = call;
     const args = [...call.args];
     const bash = this.shName === undefined;
-    const builtin = exec && !TEST.has(cmd) ? undefined : lineBuiltin(cmd, bash);
+    // The `exec` child-commands.ts puts before `env` and `timeout` is the one builtin of a program.
+    const program = exec ? !TEST.has(cmd) : this.program && cmd !== 'exec';
+    const builtin = program ? undefined : lineBuiltin(cmd, bash);
     if (builtin) {
       const missing = missingOption(cmd, args, bash);
       if (missing)
@@ -624,10 +628,10 @@ export class Shell {
       return state.lend(call.assigned, () => builtin(call, host));
     }
     const { options, signal, job } = scope;
-    const pid = job?.pid ?? options.process;
     // A program of a function, `eval` or a sourced file: not the last thing its process does.
-    const replace = state === job?.state && state.depth === job.lone;
-    const process = pid === undefined ? {} : { process: { pid, replace } };
+    const lone = this.program || (state === job?.state && state.depth === job.lone);
+    const pid = job?.process.pid ?? options.process;
+    const process = pid === undefined ? {} : { process: { pid, replace: lone } };
     const stdin = fds.get(0);
     const stdout = fds.get(1);
     const stderr = writerOf(fds, 2);
@@ -667,6 +671,7 @@ export class Shell {
     this.states.set(ctx, state);
     const handler = this.resolve(call, exec);
     if (typeof handler === 'number') return handler;
+    if (lone) job?.process.runs([cmd, ...args].join(' '));
 
     try {
       const running = handler(args, ctx);

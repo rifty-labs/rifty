@@ -59,7 +59,7 @@ import {
   firstPidAt,
   pidAfter,
 } from './process-signals.ts';
-import { decodeProcessSnapshot, rpcString } from './process-snapshot.ts';
+import { decodeProcessSnapshot, rpcString, tableLine } from './process-snapshot.ts';
 import { guestDied, isRealmProcess, readKernelSyncApi } from './shared-globals.ts';
 import type { SpawnWorkerSpec } from './spawn-worker.ts';
 
@@ -199,7 +199,7 @@ export class ProcessManager {
       readonly kind = 'same-realm' as const;
       readonly pid = pid;
       readonly ppid = ppid;
-      readonly command = command;
+      command = command;
       exitCode: number | null = null;
       signalCode: string | null = null;
       readonly ports = undefined;
@@ -534,8 +534,8 @@ export class ProcessManager {
   snapshot(): ProcessSnapshot[] {
     return [
       { pid: 1, ppid: 0, command: 'rifty' },
-      ...[...this.table.values()].flatMap(({ published, pid, ppid, command }) =>
-        published ? [{ pid, ppid, command }] : [],
+      ...[...this.table.values()].flatMap(({ published, pid, ppid, command, handle }) =>
+        published ? [{ pid, ppid, command: tableLine(handle?.command ?? command) }] : [],
       ),
     ];
   }

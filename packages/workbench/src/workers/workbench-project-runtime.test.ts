@@ -877,7 +877,7 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
     worker.emitExit(null, 'SIGTERM');
     await Promise.all([running, close]);
 
-    expect(command).toBe('/node_modules/.bin/nodemon');
+    expect(command).toMatch(/^node \/node_modules\/\.bin\/nodemon /u);
     expect(spec).toMatchObject({
       env: {
         PORT: '4317',
@@ -947,7 +947,7 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
     );
     await vi.waitFor(() => expect(worker.spec()).not.toBeNull());
 
-    expect(worker.command()).toBe('/scripts/nodemon');
+    expect(worker.command()).toBe('node /scripts/nodemon --probe');
     expect(worker.spec()).toMatchObject({
       env: { PORT: '9999', USER_FLAG: 'preserved' },
       argv: ['rifty', '/scripts/nodemon', '--probe'],
@@ -1170,7 +1170,7 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
       }),
     );
     await vi.waitFor(() => expect(worker.spec()).not.toBeNull());
-    expect(worker.command()).toBe('dev-server');
+    expect(worker.command()).toBe('node src/server.mjs');
     expect(worker.spec()?.env).toMatchObject({ HOME: RIFTY_ACCOUNT.homedir });
     expect(worker.spec()?.env).not.toHaveProperty('TERM');
     worker.emitExit(0);
@@ -1206,7 +1206,7 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
     );
     await vi.waitFor(() => expect(worker.spec()).not.toBeNull());
 
-    expect(worker.command()).toBe('dev-server');
+    expect(worker.command()).toBe('node src/server.mjs');
     expect(worker.spec()).toMatchObject({
       cwd: '/',
       argv: ['rifty', '/src/server.mjs'],
@@ -1330,11 +1330,15 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
         isTTY: true,
       }),
     );
-    await vi.waitFor(() => expect(worker.command()).not.toBeNull());
-
-    expect(worker.command()).toBe('node');
+    // One line three times; the realm it starts in tells them apart.
+    const realm = () => {
+      const entry = worker.spec()?.entry;
+      return entry?.kind === 'url' ? String(entry.url) : null;
+    };
+    await vi.waitFor(() => expect(worker.command()).toBe('node src/server.mjs'));
+    expect(realm()).toBe(NODE_ENTRY_WORKER_URL);
     worker.emitExit(0);
-    await vi.waitFor(() => expect(worker.command()).toBe('dev-server'));
+    await vi.waitFor(() => expect(realm()).toBe(DEV_SERVER_WORKER_URL));
     const entry = worker.spec()?.entry;
     if (entry?.kind !== 'url' || entry.bootstrap === undefined) {
       throw new Error('expected entry-scoped dev-server child bootstrap');
@@ -1349,7 +1353,7 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
       previewScope: payload.previewScope,
     });
     worker.emitExit(0);
-    await vi.waitFor(() => expect(worker.command()).toBe('node'));
+    await vi.waitFor(() => expect(realm()).toBe(NODE_ENTRY_WORKER_URL));
     worker.emitExit(0);
     await running;
 
@@ -1390,7 +1394,7 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
 
     expect(globalProcessManager.get(spec.pid)).toMatchObject({
       kind: 'worker',
-      command: 'node',
+      command: expect.stringMatching(/^node /u),
       pid: spec.pid,
     });
     expect(spec).toMatchObject({
@@ -1482,7 +1486,7 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
 
     expect(globalProcessManager.get(spec.pid)).toMatchObject({
       kind: 'worker',
-      command: 'node',
+      command: expect.stringMatching(/^node /u),
       pid: spec.pid,
     });
     expect(spec).toMatchObject({
@@ -1648,7 +1652,7 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
         });
         expect(globalProcessManager.get(spec.pid)).toMatchObject({
           kind: 'worker',
-          command: 'node',
+          command: expect.stringMatching(/^node /u),
         });
       } finally {
         worker?.finish(0);
@@ -1963,7 +1967,10 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
           },
         },
       });
-      expect(globalProcessManager.get(spec.pid)).toMatchObject({ kind: 'worker', command: 'node' });
+      expect(globalProcessManager.get(spec.pid)).toMatchObject({
+        kind: 'worker',
+        command: expect.stringMatching(/^node /u),
+      });
 
       worker.finish(0);
       await running;
@@ -2074,11 +2081,11 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
     expect(launchOf(firstWorker).previewScope).not.toBe(launchOf(secondWorker).previewScope);
     expect(globalProcessManager.get(firstSpec.pid)).toMatchObject({
       kind: 'worker',
-      command: 'node',
+      command: expect.stringMatching(/^node /u),
     });
     expect(globalProcessManager.get(secondSpec.pid)).toMatchObject({
       kind: 'worker',
-      command: 'node',
+      command: expect.stringMatching(/^node /u),
     });
     expect(reservationEvidence.paths).toEqual([`${ROOT}/a`, `${ROOT}/b`]);
     expect(reservationEvidence.events).toEqual(['commit', 'commit']);
@@ -3024,7 +3031,7 @@ describe('typed node file named -v', () => {
       }),
     );
     await vi.waitFor(() => expect(worker.spec()).not.toBeNull());
-    expect([worker.command(), worker.spec()?.argv]).toEqual(['/-v', ['rifty', '/-v']]);
+    expect([worker.command(), worker.spec()?.argv]).toEqual(['node -v', ['rifty', '/-v']]);
     worker.emitExit(0);
     await running;
     await h.runtime.close();

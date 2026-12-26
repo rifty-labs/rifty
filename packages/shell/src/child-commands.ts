@@ -49,8 +49,8 @@ export type {
 
 export interface ShellChildCommandOptions extends ExecCommandOptions {
   readonly assertCommand?: (name: string) => void;
-  /** kill(2) of the machine this process is on. */
-  readonly signal?: ShellProcesses['signal'];
+  /** The processes of the machine this process is on. */
+  readonly processes?: Pick<ShellProcesses, 'list' | 'signal'>;
   /** Where the realm's writes need admission (the Workbench owner's): as the terminal shell's. */
   readonly writes?: () => Pick<ShellOptions, 'mutationGuard' | 'assertPortablePaths'>;
 }
@@ -110,7 +110,7 @@ async function runSh(
   options: ShellChildCommandOptions,
   io: ChildCommandIo,
 ): Promise<ProcessExit> {
-  const { fileSystem, externalNpx, assertCommand, signal, writes } = options;
+  const { fileSystem, externalNpx, assertCommand, processes, writes } = options;
   const fs = fileSystem?.() ?? syncMirror();
   const { Shell } = await import('./shell.ts');
   const nodePrograms = options.nodePrograms?.() ?? {};
@@ -133,7 +133,7 @@ async function runSh(
     assertPortablePaths: admission?.assertPortablePaths,
     // A background job would outlive this sh; the kernel ends sh's tree with it.
     allowBackground: false,
-    ...(signal ? { processes: { ...ownProcesses(), signal } } : {}),
+    ...(processes ? { processes: { ...ownProcesses(), ...processes } } : {}),
     // A program is not looked up again, nor read as sh reads its builtins (dash's `echo`).
     ...(command
       ? { program: true }
@@ -163,6 +163,7 @@ async function runSh(
   }
   try {
     const result = await shell.run(text, {
+      ...(io.pid === undefined ? {} : { process: io.pid }),
       ...(io.signal === undefined ? {} : { signal: io.signal }),
       ...(io.stdin === undefined ? {} : { stdin: io.stdin }),
       ...(io.terminal ? { isTTY: true, terminal: io.terminal, ...io.terminal.current() } : {}),

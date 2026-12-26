@@ -114,8 +114,6 @@ export function collectChildProcessOutput(
   let exited = false;
   let cancelTimeout: (() => void) | undefined;
 
-  const cmd = args.length === 0 ? command : `${command} ${args.join(' ')}`;
-
   const finish = (code?: number | null, signal?: string | null): void => {
     if (exited) return;
     exited = true;
@@ -129,6 +127,8 @@ export function collectChildProcessOutput(
       return;
     }
 
+    // Node reads the arguments again for a failure's text, and only then.
+    const cmd = args.length === 0 ? command : `${command} ${args.join(' ')}`;
     if (executionError === null) {
       executionError = Object.assign(new Error(`Command failed: ${cmd}\n${String(stderrValue)}`), {
         code,

@@ -225,6 +225,8 @@ export interface NodeChildHandle {
 }
 
 export interface NodeRunHooks {
+  /** The line it was typed as: `node server.js`. */
+  readonly command?: string;
   /** Stable id for this run (registry key + label). */
   readonly sid: string;
   /** Owner-minted provenance bound to this launch, never guest env. */
@@ -241,12 +243,19 @@ export type OwnerNodeExecutor = (
   hooks: NodeRunHooks,
 ) => Promise<ProcessExit>;
 
+/** A program's command line where the words it was typed in are gone. */
+const commandOf = ({ argv = [] }: SpawnWorkerSpec): string => ['node', ...argv.slice(1)].join(' ');
+
 export function createOwnerChildNodeExecutor(
   nodeEntryUrl: string,
   nodeWorkerRuntimeEnv: Readonly<Record<string, string>>,
   reserveAdmission: ReserveOwnerChildAdmission,
-  spawn: (spec: SpawnWorkerSpec, process?: CommandProcess) => NodeChildHandle = (spec, process) => {
-    const h = globalProcessManager.spawnWorker('node', spec, ...processPlace(process));
+  spawn: (spec: SpawnWorkerSpec, process?: CommandProcess, command?: string) => NodeChildHandle = (
+    spec,
+    process,
+    command = commandOf(spec),
+  ) => {
+    const h = globalProcessManager.spawnWorker(command, spec, ...processPlace(process));
     if (h.kind !== 'worker')
       throw new Error(`owner-child-node-executor: expected worker, got ${h.kind}`);
     // After the kind guard TS narrows to WorkerProcessHandle, which structurally
@@ -286,6 +295,7 @@ export function createOwnerChildNodeExecutor(
           ctx.stderrIsTTY,
         ),
         ctx.process,
+        hooks.command,
       );
     } catch (error) {
       reservation.abortBeforeSpawn(error);

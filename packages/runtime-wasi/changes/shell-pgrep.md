@@ -1,0 +1,1 @@
+- A WASI guest's row in the process table is its whole command line, `wasi-guest --port 1` (it was the first argument), so `pgrep -f` and `pkill -f` match all of it.
