@@ -172,6 +172,8 @@ describe('who answers', () => {
     ['i --no-audit --prefix=web x', ['--prefix=web', 'install', '--no-audit', 'x']],
     ['uninstall x -C web', ['--prefix', 'web', 'uninstall', 'x']],
     ['install x -- --prefix web', ['install', 'x', '--', '--prefix', 'web']],
+    ['--@acme:registry=http://a/ install', ['install', '--@acme:registry=http://a/']],
+    ['--//a/:_authToken=t install', ['install', '--//a/:_authToken=t']],
     ['ci', ['ci']],
     ['ic', ['ci']],
     ['clean-install --ignore-scripts', ['ci', '--ignore-scripts']],

@@ -292,7 +292,8 @@ async function runPackageScript(
   ctx: NpmContext,
   deps: NpmScriptCommandDeps,
 ): Promise<ShellCommandResult> {
-  const { ignoreScripts, rest: args } = takeIgnoreScripts(rawArgs);
+  const { ignoreScripts, rest } = takeIgnoreScripts(rawArgs);
+  const { rest: args } = takeRegistryFlags(rest);
   const log = npmLog(ctx);
   const scriptName = args[0];
   let manifest: Manifest;

@@ -7,7 +7,7 @@ import { normalizePath } from '@riftydev/vfs/internal';
 /** nopt's Boolean reading of a config string, which `.npmrc` and `npm_config_*` share. */
 export function npmBoolean(text: string): boolean {
   const value = text.trim();
-  if (value === 'null' || value === 'false') return false;
+  if (['null', 'false', 'undefined'].includes(value)) return false;
   return Number.isNaN(Number(value)) || Number(value) !== 0;
 }
 
@@ -37,15 +37,8 @@ export async function readNpmConfig(
 ): Promise<Map<string, NpmConfigEntry>> {
   const { cwd, env = {}, userconfig = await npmUserConfig(vfs, source) } = source;
   const config = new Map<string, NpmConfigEntry>();
-  const files = [
-    [userconfig, '~/.npmrc'],
-    [`${cwd}/.npmrc`, '.npmrc'],
-  ] as const;
-  for (const [path, from] of files) {
-    if (path === null || !(await vfs.exists(path))) continue;
-    for (const [key, value] of npmrcEntries(await vfs.readFileText(path), env))
-      config.set(key, { value, from });
-  }
+  for (const { from, entries } of await npmrcFiles(vfs, { cwd, env, userconfig }))
+    for (const [key, value] of entries) config.set(key, { value, from });
   for (const [name, value] of Object.entries(env)) {
     const key = npmEnvKey(name);
     // An empty one is not set.
@@ -53,6 +46,22 @@ export async function readNpmConfig(
       config.set(key, { value: npmField(value, key, env), from: 'the environment' });
   }
   return config;
+}
+
+/** Each `.npmrc` by itself, the user's first. */
+export async function npmrcFiles(
+  vfs: Vfs,
+  source: NpmConfigSource,
+): Promise<{ readonly from: string; readonly entries: ReadonlyMap<string, string> }[]> {
+  const { cwd, env = {}, userconfig = await npmUserConfig(vfs, source) } = source;
+  const files = [];
+  for (const [path, from] of [
+    [userconfig, '~/.npmrc'],
+    [`${cwd}/.npmrc`, '.npmrc'],
+  ] as const)
+    if (path !== null && (await vfs.exists(path)))
+      files.push({ from, entries: npmrcEntries(await vfs.readFileText(path), env) });
+  return files;
 }
 
 /** The user's `.npmrc` as a program names it: the project's may say where. `from`: npm's own cwd. */
@@ -141,7 +150,7 @@ export async function npmRegistry(vfs: Vfs, at: NpmConfigSource): Promise<string
   if (npmEnvValue(at.env, 'registry') !== undefined) return undefined;
   // On demand: a sandbox may be composed without net.
   const { connectedRegistry } = await import('./connected-registry.ts');
-  const value = (await readNpmConfig(vfs, at)).get('registry')?.value || connectedRegistry();
+  const value = (await readNpmConfig(vfs, at)).get('registry')?.value ?? connectedRegistry();
   const url = value && URL.canParse(value) ? new URL(value).href : value;
   return url === NPM_REGISTRY ? undefined : url;
 }
@@ -168,7 +177,6 @@ function npmrcEntries(text: string, env: Readonly<Record<string, string>>): Map<
 function npmField(raw: string, key: string, env: Readonly<Record<string, string>>): string {
   const text = raw.trim();
   if (isBoolean(key) && text === '') return 'true';
-  if (isBoolean(key) && text === 'undefined') return 'false';
   return expand(text, env);
 }
 

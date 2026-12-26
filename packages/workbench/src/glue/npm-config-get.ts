@@ -4,13 +4,7 @@
  */
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { Vfs } from '@riftydev/vfs';
-import {
-  NPM_REGISTRY,
-  type NpmContext,
-  isBoolean,
-  npmBoolean,
-  readNpmConfig,
-} from './npm-config.ts';
+import { NPM_REGISTRY, type NpmContext, isBoolean, readNpmConfig } from './npm-config.ts';
 import { npmLog } from './npm-log.ts';
 import { NPM_FLAGS, NPM_TEXT_OPTIONS, NPM_VALUE_OPTIONS } from './npm-names.ts';
 
@@ -52,8 +46,11 @@ export async function npmConfigGet(
     if (!known && NPM_SETTINGS.includes(key) && !SECRET_KEY.test(key))
       throw new NotImplementedError('npm.config.get.key', key);
     const connected = key === 'registry' ? connectedRegistry() : undefined;
-    const set = flags[key] || config.get(key)?.value || connected;
-    const value = isBoolean(key) ? String(npmBoolean(set ?? 'false')) : (set ?? DEFAULTS[key]);
+    const flag = flags[key] || undefined;
+    // npm rewrites the address of the flag alone.
+    const typed = key === 'registry' && URL.canParse(flag ?? '') ? new URL(flag!).href : flag;
+    const unset = isBoolean(key) ? 'false' : DEFAULTS[key];
+    const value = typed ?? config.get(key)?.value ?? connected ?? unset;
     if (SECRET_KEY.test(key) || SECRET_VALUE.test(value ?? '')) {
       log.error(`npm: the ${key} option is protected, and cannot be retrieved in this way\n`);
       return 1;

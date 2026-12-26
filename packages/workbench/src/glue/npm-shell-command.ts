@@ -300,7 +300,7 @@ export function parseNpmInstallRequest(
       else if (kind === 'unknown') {
         return {
           status: 'rejected',
-          message: `npm: flag '${spec}' not supported (M9 scope)\n`,
+          message: `npm: flag '${spec.split('=')[0]}' not supported (M9 scope)\n`,
         };
       }
       // -S/--save keeps npm's existing dependency section.

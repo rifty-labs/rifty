@@ -58,7 +58,7 @@ import {
   planOwnerSnapshotApplication,
   snapshotManifestConfig,
 } from './owner-snapshot-application.ts';
-import { mayHaveOwnRegistry, userconfigOf } from './owner-userconfig.ts';
+import { mayHaveOwnRegistry, userconfigOf, withoutKeys } from './owner-userconfig.ts';
 import {
   type AcquisitionProvenance,
   type PackageAcquisitionProject,
@@ -448,8 +448,8 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
           config !== undefined &&
           hasFirstMaterialization(config)
         ) {
-          const packageSpecs = request.argv.length === 0 ? '' : ` ${request.argv.join(' ')}`;
-          npmLog(context).output(`$ npm ${request.command ?? 'install'}${packageSpecs}\n`);
+          const words = [request.command ?? 'install', ...withoutKeys(request.argv)];
+          npmLog(context).output(`$ npm ${words.join(' ')}\n`);
         }
         const firstMaterializationKey =
           config !== undefined && hasFirstMaterialization(config)

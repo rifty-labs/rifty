@@ -6,7 +6,7 @@
 import { fetchHost } from '@riftydev/io/internal/primitives';
 import { type PackageRegistry, RegistryClient } from '@riftydev/npm-client';
 import type { Vfs } from '@riftydev/vfs';
-import { NPM_REGISTRY, type NpmConfigSource, readNpmConfig } from './npm-config.ts';
+import { NPM_REGISTRY, type NpmConfigSource, npmrcFiles, readNpmConfig } from './npm-config.ts';
 
 interface Address {
   readonly url: URL;
@@ -46,8 +46,9 @@ export async function projectRegistry(
   // On demand: a sandbox may be composed without net.
   const { connectedRegistry } = await import('./connected-registry.ts');
   const home = connectedRegistry() ?? NPM_REGISTRY;
-  const common = addressOf(setting('registry') ?? home, 'registry');
-  assertKeysHaveHosts(config, common.url);
+  // An empty one is no address in npm either.
+  const common = addressOf(flags.registry || (config.get('registry')?.value ?? home), 'registry');
+  assertKeysHaveHosts(await npmrcFiles(vfs, source), common.url);
   const keys = [...Object.keys(flags), ...config.keys()];
   if (!keys.some((key) => /^\/\/|registry/.test(key))) return { registry: connected, own: false };
 
@@ -98,7 +99,10 @@ export async function projectRegistry(
       return new URL(resolved.pathname, common.url);
     if (set !== 'always' && host !== resolved.hostname) return resolved;
     if (prefix && !under(resolved.pathname, prefix)) return resolved;
-    const url = new URL(resolved.pathname + resolved.search, common.url);
+    const url = new URL(resolved);
+    url.protocol = common.url.protocol;
+    url.hostname = common.url.hostname;
+    url.port = common.url.port;
     if (prefix) url.pathname = path + url.pathname.slice(prefix.length);
     else if (path && !under(url.pathname, path)) url.pathname = path + url.pathname;
     return url;
@@ -128,7 +132,8 @@ export async function projectRegistry(
       return new Error(`${at} is down, or does not let this page read it (CORS)`);
     if (code === 'E401' || code === 'E403')
       return because(key ? `${at} refused the key it was given` : `there is no key for ${at}`);
-    return code ? because(at) : error;
+    // An answer that is not JSON.
+    return code || error.name === 'SyntaxError' ? because(at) : error;
   };
 
   const isConnected = (url: URL) => proxied(url)?.replace(/\/$/, '') === connected.baseUrl;
@@ -168,22 +173,21 @@ export async function projectRegistry(
   return { registry, own };
 }
 
-/** npm takes no key that does not say whose it is (@npmcli/config `validate`). */
-function assertKeysHaveHosts(
-  config: Awaited<ReturnType<typeof readNpmConfig>>,
-  registry: URL,
-): void {
+/** npm takes no key that does not say whose it is (@npmcli/config `validate`), file by file. */
+function assertKeysHaveHosts(files: Awaited<ReturnType<typeof npmrcFiles>>, registry: URL): void {
   const refused = ['_authtoken', '-authtoken', '_auth', '_authToken', 'username', '_password'];
-  const problems = refused.flatMap((key) => {
-    const { value, from } = config.get(key) ?? {};
-    if (!value || from === 'the environment') return [];
-    const where = `${from === '.npmrc' ? 'project' : 'user'} config`;
-    const pair = { username: '_password', _password: 'username' }[key];
-    if (/authtoken/.test(key) || (pair && !config.get(pair)?.value))
-      return [`\`${key}\` is not allowed in ${where}`];
-    const to = `//${registry.host}${new URL('.', registry).pathname}:${key}`;
-    return [`\`${key}\` must be renamed to \`${to}\` in ${where}`];
-  });
+  const problems = files.flatMap(({ from, entries }) =>
+    refused
+      .filter((key) => entries.get(key))
+      .map((key) => {
+        const where = `${from === '.npmrc' ? 'project' : 'user'} config`;
+        const pair = { username: '_password', _password: 'username' }[key];
+        if (/authtoken/.test(key) || (pair && !entries.get(pair)))
+          return `\`${key}\` is not allowed in ${where}`;
+        const to = `//${registry.host}${new URL('.', registry).pathname}:${key}`;
+        return `\`${key}\` must be renamed to \`${to}\` in ${where}`;
+      }),
+  );
   if (problems.length > 0)
     throw Object.assign(new Error(`Invalid auth configuration found: ${problems.join(', ')}`), {
       code: 'ERR_INVALID_AUTH',

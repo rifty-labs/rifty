@@ -105,10 +105,11 @@ export function parseNpmArguments(argv: readonly string[]): NpmArguments {
     const equals = arg.indexOf('=');
     const typed = (equals < 0 ? arg : arg.slice(0, equals)).replace(/^-+/, '');
     const inline = equals < 0 ? undefined : arg.slice(equals + 1);
-    const options = shorthand(typed) ?? [typed];
+    const short = shorthand(typed);
+    const options = short ?? [typed];
     for (const [nth, option] of options.entries()) {
       // A shorthand that carries its value leaves the next argument alone.
-      if (option.includes(':')) {
+      if (short && option.includes(':')) {
         if (inline !== undefined) keep(index, inline, arg.slice(0, equals));
         continue;
       }

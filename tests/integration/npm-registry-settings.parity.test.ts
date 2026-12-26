@@ -41,7 +41,8 @@ async function serve(name: Name, rules: { needsKey?: true; tarballs?: Name; move
       const location = `${elsewhere(movedTo)}/${path.replace(`/${name}-`, `/${movedTo}-`)}`;
       return response.writeHead(302, { location }).end();
     }
-    const found = files.get(path.replace(/^npm\//, ''));
+    if (path.startsWith('page/')) return response.end('<html>');
+    const found = files.get(path.replace(/^(?:npm|old)\//, ''));
     return response.writeHead(found ? 200 : 404).end(found ?? '{}');
   });
   await new Promise<void>((listening) => server.listen(0, '127.0.0.1', listening));
@@ -84,12 +85,13 @@ const scope = (name: Name) => `@acme:registry=${at[name]}/npm/\n`;
 const withLogin = (name: Name) => scope(name).replace('//', `//joe:${TOKEN}@`);
 
 /** A lock whose packages are at `base`, with the tarballs of `name`. */
-function lockAt(base: string, name: Name): string {
-  const locked = NAMES.map((id) => [
+function lockAt(base: string, name: Name, names = NAMES): string {
+  const locked = names.map((id) => [
     `node_modules/${id}`,
     { version: '1.0.0', resolved: `${base}/${id}/-/${name}-1.0.0.tgz` },
   ]);
-  const root = { name: 'app', version: '1.0.0', dependencies: DEPENDENCIES };
+  const dependencies = Object.fromEntries(names.map((id) => [id, '1.0.0']));
+  const root = { name: 'app', version: '1.0.0', dependencies };
   const packages = { '': root, ...Object.fromEntries(locked) };
   return JSON.stringify({ name: 'app', version: '1.0.0', lockfileVersion: 3, packages });
 }
@@ -146,10 +148,49 @@ const ROWS: Readonly<Record<string, () => Row>> = {
     lines: ['npm install'],
     says: /401: <own>\/npm\/ refused the key it was given$/m,
   }),
-  'a key that does not say whose it is': () => ({
-    files: { '.npmrc': `registry=${at.own}/npm/\n_authToken=${TOKEN}\n` },
+  ...Object.fromEntries(
+    ['_authToken', '_auth', 'username=joe\n_password', 'username', '_password'].map((key) => [
+      `a key that does not say whose it is: ${key.replace('\n', ', ')}`,
+      () => ({
+        files: { '.npmrc': `registry=${at.own}/npm/\n${key}=${PASSWORD}\n` },
+        lines: [`${FROM_FILES}npm install`],
+        says: /^username$|^_password$/.test(key)
+          ? /`(?:username|_password)` is not allowed in project config$/m
+          : /`(\w+)` must be renamed to `\/\/<own>\/npm\/:\1` in project config$/m,
+      }),
+    ]),
+  ),
+  'a key without a host under an empty one': () => ({
+    files: { 'home/.npmrc': `_authToken=${TOKEN}\n`, '.npmrc': '_authToken=\n' },
+    lines: ['HOME=$PWD/home npm install'],
+    says: /`_authToken` must be renamed to .* in user config$/m,
+  }),
+  'an empty registry': () => ({
+    files: { '.npmrc': 'registry=\n' },
     lines: [`${FROM_FILES}npm install`],
-    says: /`_authToken` must be renamed to `\/\/<own>\/npm\/:_authToken` in project config$/m,
+    says: /the registry of npm's settings is not a URL$/m,
+  }),
+  'a page in place of a package': () => ({
+    files: { '.npmrc': `@acme:registry=${at.files}/page/\n` },
+    lines: ['npm install'],
+    says: /is not valid JSON: <files>\/page\/$/m,
+  }),
+  'the tarball is beside the registry on its host': () => ({
+    files: {
+      '.npmrc': scope('own') + keyed('own', `_authToken=${TOKEN}`),
+      'package.json': JSON.stringify({ dependencies: { '@acme/secret': '1.0.0' } }),
+      'package-lock.json': lockAt(`${at.own}/old`, 'own', ['@acme/secret']),
+    },
+    lines: ['npm ci'],
+  }),
+  'a key of the scope in the path': () => ({
+    files: { '.npmrc': scope('own') + keyed('own', `_authToken=${TOKEN}`, '/npm/@acme/') },
+    lines: ['npm install'],
+    says: /401: there is no key for <own>\/npm\/$/m,
+  }),
+  uninstall: () => ({
+    files: { '.npmrc': scope('own') + keyed('own', `_authToken=${TOKEN}`) },
+    lines: ['npm install', 'rm -rf node_modules; npm uninstall plain'],
   }),
   'the registry is down': () => ({
     files: { '.npmrc': '@acme:registry=http://127.0.0.1:9/\n' },
@@ -268,6 +309,22 @@ const ROWS: Readonly<Record<string, () => Row>> = {
     lines: [`${FROM_FILES}npm ci`],
     says: /401: there is no key for http:\/\/localhost:\d+\/$/m,
   }),
+  'replace-registry-host with another path': () => ({
+    files: {
+      '.npmrc': `registry=${at.files}/npm/\nreplace-registry-host=http://localhost/older\n`,
+      'package-lock.json': lockAt(`${elsewhere('own')}/old`, 'own'),
+    },
+    lines: [`${FROM_FILES}npm ci`],
+    says: /401: there is no key for http:\/\/localhost:\d+\/$/m,
+  }),
+  'two slashes in the lock are not a host': () => ({
+    files: {
+      '.npmrc': `registry=${at.files}/\n`,
+      'package-lock.json': lockAt('https://registry.npmjs.org//localhost:1', 'files'),
+    },
+    lines: [`${FROM_FILES}npm ci`],
+    says: /<files>\//,
+  }),
   'a script of the project gets no key': () => ({
     files: {
       '.npmrc': scope('own') + keyed('own', `_authToken=${TOKEN}`),
@@ -373,7 +430,8 @@ it.each([
   'registry',
   'registry --no-workspaces',
   'registry --silent',
-  'registry --registry http://flag.test/',
+  'registry --registry http://flag.test',
+  '@acme:registry --@acme:registry=http://flag.test',
   '@acme:registry',
   '@none:registry',
   'loglevel registry',
@@ -395,4 +453,20 @@ it.each([
   if (npm.code === 0) expect(rifty.output).toBe(npm.output);
   else expect(rifty.output).toMatch(/^npm: the \S+ option is protected, and cannot be retrieved/);
   expect(rifty.output).not.toContain(TOKEN);
+});
+
+it.each(['1', '0', 'yes', 'null', 'undefined', ''])('npm config get of force=%s', async (value) => {
+  const files = { '.npmrc': `force=${value}\nregistry=\n` };
+  const line = `${FROM_FILES}npm config get force registry`;
+  const npm = await beside.npm(files, `${line} 2>/dev/null`);
+  expect(await beside.riftyOn('coi')(files, line)).toMatchObject({ code: 0, output: npm.output });
+});
+
+it('npm run keeps the registry flags from the script', async () => {
+  const files = { 'package.json': '{"name":"a","version":"1.0.0","scripts":{"p":"echo"}}' };
+  const line =
+    'npm run p --registry http://flag.test/ --reg http://b.test/ --@a:registry=http://c/ x';
+  const npm = await beside.npm(files, line);
+  expect(npm.output).toContain('> echo x\n');
+  expect((await beside.riftyOn('coi')(files, line)).output).toBe(npm.output);
 });
