@@ -138,7 +138,7 @@ afterEach(() => {
 
 describe('worker_threads.Worker startup-option and stdio ceilings (ADR-0449)', () => {
   it.each([
-    [['--require', './pre.cjs', '--import', './hook.mjs'], '--import'],
+    [['--require', './pre.cjs', '--experimental-loader', './hook.mjs'], '--experimental-loader'],
     [['--preserve-symlinks'], '--preserve-symlinks'],
   ])('names unsupported execArgv %j before allocating a thread', async (execArgv, token) => {
     const spawnWorker = kernelCapableRealm();
@@ -258,7 +258,7 @@ describe('worker_threads.Worker startup-option and stdio ceilings (ADR-0449)', (
 
 describe('child_process.fork startup-option ceilings (ADR-0449)', () => {
   it.each([
-    [['--import', './hook.mjs'], 'node.option.--import'],
+    [['--experimental-loader', './hook.mjs'], 'node.option.--experimental-loader'],
     [[42], 'child_process.fork.execArgv'],
     ['--require', 'child_process.fork.execArgv'],
     [['--version'], 'child_process.fork.execArgv'],

@@ -170,6 +170,82 @@ describe('Shell VFS mutation guard', () => {
     expect(batches).toEqual([[{ kind: 'write', path: '/project/package.json' }]]);
   });
 
+  it('keeps two redirects to one file in write order behind a guard that answers in its turn', async () => {
+    const fs = new MemoryFsSync();
+    fs.writeFileSync('/a', enc.encode('A\n'));
+    fs.writeFileSync('/b', enc.encode('B\n'));
+    fs.writeFileSync('/log', new Uint8Array());
+    setSyncMirror(fs);
+    const shell = guardedShell((_intents, apply) => apply());
+    await shell.run('cat a missing b >> log 2>> log');
+    // bash: each write lands in the order the command made it.
+    expect(dec.decode(fs.readFileBytesSync('/log'))).toBe(
+      'A\ncat: missing: No such file or directory\nB\n',
+    );
+  });
+
+  it('sends a redirect a guard writes to while another redirect is sent, before the next write', async () => {
+    const fs = new MemoryFsSync();
+    fs.writeFileSync('/a', enc.encode('A\n'));
+    setSyncMirror(fs);
+    let audit: { write(chunk: string): void } | null = null;
+    // Answers in its turn; sending `f1` makes the auditor print, to its own redirect.
+    const guard: VfsMutationGuard = (intents, apply) => {
+      const result = apply();
+      const [intent] = intents;
+      if (intent !== undefined && 'path' in intent && intent.path === '/f1')
+        audit?.write('logged\n');
+      return result;
+    };
+    const auditor = guardedShell(guard);
+    let stop!: () => void;
+    const stopped = new Promise<void>((resolve) => {
+      stop = resolve;
+    });
+    auditor.registerCommand('audit', async (_args, ctx) => {
+      audit = ctx.stdout;
+      await stopped;
+      return 0;
+    });
+    const auditing = auditor.run('audit > audit.txt');
+    while (audit === null) await new Promise((resolve) => setTimeout(resolve, 0));
+    const producer = guardedShell(guard);
+    expect((await producer.run('cat a missing > f1 2> f2')).exitCode).toBe(1);
+    stop();
+    expect((await auditing).exitCode).toBe(0);
+    expect(dec.decode(fs.readFileBytesSync('/f1'))).toBe('A\n');
+    expect(dec.decode(fs.readFileBytesSync('/f2'))).toBe(
+      'cat: missing: No such file or directory\n',
+    );
+    // `> f1` opened, then its line sent: two mutations of it, each logged once.
+    expect(dec.decode(fs.readFileBytesSync('/audit.txt'))).toBe('logged\nlogged\n');
+  });
+
+  it('snapshots a chunk before another redirect is sent, whatever the guard does to its buffer', async () => {
+    const fs = new MemoryFsSync();
+    setSyncMirror(fs);
+    const buffer = new Uint8Array(1);
+    // Answers in its turn; sending `out` reuses the producer's buffer.
+    const guard: VfsMutationGuard = (intents, apply) => {
+      const result = apply();
+      const [intent] = intents;
+      if (intent !== undefined && 'path' in intent && intent.path === '/out')
+        buffer.set(enc.encode('L'));
+      return result;
+    };
+    const shell = guardedShell(guard);
+    shell.registerCommand('two', async (_args, ctx) => {
+      buffer.set(enc.encode('A'));
+      ctx.stdout.write(buffer);
+      buffer.set(enc.encode('B'));
+      ctx.stderr.write(buffer);
+      return 0;
+    });
+    expect((await shell.run('two > out 2> err')).exitCode).toBe(0);
+    expect(dec.decode(fs.readFileBytesSync('/out'))).toBe('A');
+    expect(dec.decode(fs.readFileBytesSync('/err'))).toBe('B');
+  });
+
   it('awaits FIFO guards so concurrent commands cannot overtake a held mutation', async () => {
     const fs = new MemoryFsSync();
     fs.mkdirSync('/project', { recursive: true });

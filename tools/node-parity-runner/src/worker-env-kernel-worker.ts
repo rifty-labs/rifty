@@ -23,7 +23,10 @@ import { setSyncMirror } from '@riftydev/vfs/internal';
 import { DEFAULT_PAYLOAD_CAPACITY, SabRing } from '../../../packages/kernel/src/ipc/sab-ring.ts';
 import { SyncRpcClient } from '../../../packages/kernel/src/ipc/sync-client.ts';
 import { PROCESS_CAUGHT_SIGNALS_RPC } from '../../../packages/kernel/src/process-federation.ts';
-import { globalProcessManager } from '../../../packages/kernel/src/process-manager.ts';
+import {
+  globalProcessManager,
+  readRootProcessSnapshot,
+} from '../../../packages/kernel/src/process-manager.ts';
 import {
   type KernelSyncApi,
   publishKernelProcessSpec,
@@ -46,10 +49,12 @@ import {
 import { runNodeEntry } from '../../../packages/runtime-js/src/builtins/node-entry.ts';
 import {
   exitNodeProcessAfterJobs,
-  handleRealmUncaughtError,
-  handleRealmUnhandledRejection,
   resetKeepalive,
 } from '../../../packages/runtime-js/src/internal/event-loop-keepalive.ts';
+import {
+  handleRealmUncaughtError,
+  handleRealmUnhandledRejection,
+} from '../../../packages/runtime-js/src/internal/realm-error-traps.ts';
 import { installRealmFunction } from '../../../packages/runtime-js/src/module-loader/realm-function.ts';
 import { createShellChildCommands } from '../../../packages/shell/src/child-commands.ts';
 import { runShProcess } from '../../../packages/workbench/src/workers/node-entry-sh.ts';
@@ -337,7 +342,12 @@ async function runConfiguredNodeEntry(spec: WorkerSpawnSpec): Promise<void> {
   publishKernelSyncApi(createSyncApi(spec));
   setKernelWorkerUrl('parity://kernel-worker');
   installChildCommandExecutor(
-    createShellChildCommands({ signal: (pid, signal) => globalProcessManager.signal(pid, signal) }),
+    createShellChildCommands({
+      processes: {
+        list: readRootProcessSnapshot,
+        signal: (pid, signal) => globalProcessManager.signal(pid, signal),
+      },
+    }),
   );
   // As node-entry-bootstrap.ts does: a program's console.log is its stdout.
   const proc = globalThis.process;

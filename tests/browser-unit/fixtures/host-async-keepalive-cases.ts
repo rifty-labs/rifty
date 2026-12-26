@@ -94,7 +94,7 @@ const mod = new WebAssembly.Module(bytes);
 const resizable = new ArrayBuffer(8, { maxByteLength: 16 });
 new Uint8Array(resizable).set(bytes);
 const STATE = Symbol.for('rifty.runtime-js.event-loop-keepalive.v1');
-const refs = () => { const state = globalThis[STATE]; return state === undefined ? 0 : state.refCount; };
+const refs = () => { const state = globalThis[Symbol.for('rifty.realm.v1')]?.[STATE]; return state === undefined ? 0 : state.refCount; };
 const RA = Reflect.apply;
 const DP = Object.defineProperty;
 const GOPD = Object.getOwnPropertyDescriptor;

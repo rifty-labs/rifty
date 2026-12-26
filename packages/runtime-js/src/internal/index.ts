@@ -35,11 +35,8 @@ export {
   readNodeProcessTerminal,
   terminateNodeProcess,
 } from '../builtins/process-lifecycle-events.ts';
-export {
-  exitNodeProcessAfterJobs,
-  handleRealmUncaughtError,
-  handleRealmUnhandledRejection,
-} from './event-loop-keepalive.ts';
+export { exitNodeProcessAfterJobs } from './event-loop-keepalive.ts';
+export { handleRealmUncaughtError, handleRealmUnhandledRejection } from './realm-error-traps.ts';
 export { captureInvocationEnvironment } from './loader-environment.ts';
 export { captureSubmittedIo } from '../builtins/fs-io-submitted.ts';
 export { captureTimerBoundary, clearTimersSince } from '../builtins/timers.ts';
@@ -132,7 +129,7 @@ export {
   type NodeFetch,
   installWebAssemblyStreamingCeilings,
 } from '../builtins/fetch-globals.ts';
-export { installEventLoopKeepalive } from './event-loop-keepalive.ts';
+export { installEventLoopKeepalive } from './realm-error-traps.ts';
 export { installHostAsyncKeepalive } from '../builtins/host-async-keepalive.ts';
 export { createModuleLoader } from '../module-loader/loader.ts';
 // ADR-0631: the session's ESM transform store, guest client and wire frames.
@@ -145,6 +142,7 @@ export {
   decodeEsmStorePut,
   encodeEsmStorePut,
 } from '../module-loader/esm-transform-store.ts';
+export { installGuestRealm } from './guest-realm.ts';
 export { installRealmFunction } from '../module-loader/realm-function.ts';
 // The loader's analysis of a template file, computed by the isolate host's template build (ADR-0572
 // Corrections 2026-12-21).

@@ -89,17 +89,17 @@ it('git log names the branches on a terminal, as git does with --decorate', asyn
   expect(await rifty('log')).toEqual(oracle('log'));
 });
 
-it.each([
-  ...['--stat', '--stat=80', '--numstat', '--shortstat', '--name-only', '--name-status'],
-  ...['--graph', '-p', '--follow', '--since=1.day', '--author=x', '--grep=x'],
-])('git log %s is refused by name', async (option) => {
-  const { rifty } = await merged();
-  expect(await rifty('log', option)).toMatchObject({
-    status: 128,
-    stdout: '',
-    stderr: expect.stringContaining(`git.log.${option.replace(/^-+|=.*/g, '')}`),
-  });
-});
+it.each([...['--graph', '-p', '--follow', '--since=1.day', '--author=x', '--grep=x']])(
+  'git log %s is refused by name',
+  async (option) => {
+    const { rifty } = await merged();
+    expect(await rifty('log', option)).toMatchObject({
+      status: 128,
+      stdout: '',
+      stderr: expect.stringContaining(`git.log.${option.replace(/^-+|=.*/g, '')}`),
+    });
+  },
+);
 
 it.each(['*.ts', ':a', ':(top)a'])('git log -- %s is refused by name', async (path) => {
   const { rifty } = await merged();

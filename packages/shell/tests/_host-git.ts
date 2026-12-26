@@ -196,12 +196,16 @@ export async function both(setup: (repo: Repo) => void, args: string, cwd = '') 
 }
 
 const quote = (arg: string): string => `'${arg.replaceAll("'", "'\\''")}'`;
-/** Each line on the same repository, by the host's git and by rifty. */
+/**
+ * Each line on the same repository, by the host's git and by rifty. `cols`: rifty's terminal; git
+ * answers `COLUMNS` as it does a terminal of that width.
+ */
 export async function session(
   setup: (r: Repo) => unknown,
   lines: readonly string[][],
   cwd = '',
   env: Env = {},
+  cols?: number,
 ) {
   const dir = join(root, `m${serial++}`);
   const [host, back] = [join(dir, 'host'), join(dir, 'back')];
@@ -215,7 +219,7 @@ export async function session(
   });
   const said: Record<'git' | 'rifty', unknown[]> = { git: [], rifty: [] };
   for (const line of lines) {
-    const run = native(join(host, cwd), line, env);
+    const run = native(join(host, cwd), line, cols ? { ...env, COLUMNS: `${cols}` } : env);
     // The usage under an error went to stdout before git 2.56.
     const late = run.code === 129 && run.err !== '' && run.out.startsWith('usage: ');
     const { code } = run;
@@ -228,7 +232,10 @@ export async function session(
       out: out.replace(table, none),
       err: err.replace(table, none).replaceAll(host, '/r'),
     });
-    const mine = await shell.run(`git ${line.map(quote).join(' ')}`);
+    const mine = await shell.run(
+      `git ${line.map(quote).join(' ')}`,
+      cols ? { isTTY: true, cols } : {},
+    );
     said.rifty.push({ line, code: mine.exitCode, out: mine.stdout, err: mine.stderr });
   }
   save('/r', back);

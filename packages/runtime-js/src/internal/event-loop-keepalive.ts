@@ -11,25 +11,16 @@
  * child's safety-net, not Node's, which has none (see ADR + compat matrix).
  */
 
-import { closeTurn, openTurn, runTurn } from '@riftydev/io/internal';
-import { setKernelDrainHook, setKernelFatalStatusHook } from '@riftydev/kernel';
-import { projectFatalEvalRejection } from '../builtins/fatal-report.ts';
+import { realmRecord } from '@riftydev/io';
+import { runTurn } from '@riftydev/io/internal';
 import {
   beginNodeProcessNaturalExit,
-  dispatchUncaughtException,
-  dispatchUnhandledRejection,
   emitProcessBeforeExit,
   isDrainOnlyNodeProcess,
   isRiftyProcessExit,
-  leaveNodeProcessFatalReport,
   nodeFatalReportInstalled,
-  readActiveProcessFatalStatus,
   readNodeProcessTerminal,
   reportNaturalExitFatal,
-  takeNodeProcessExitSignal,
-  takeUndispatchedRethrow,
-  terminateFatal,
-  terminateFatalToParent,
   terminateNodeProcess,
 } from '../builtins/process-lifecycle-events.ts';
 import { DrainedLoop } from './drained-loop.ts';
@@ -86,13 +77,12 @@ type NodeEvalPendingTerminal =
 
 const KEEPALIVE_STATE = Symbol.for('rifty.runtime-js.event-loop-keepalive.v1');
 
-/** The realm at load: `globalThis` is a binding guest code can rebind around a call. */
-const realm = globalThis as typeof globalThis & { [KEEPALIVE_STATE]?: KeepaliveState };
+const record = realmRecord as { [KEEPALIVE_STATE]?: KeepaliveState };
 
 /** The realm's one state; created at load, before guest code, and read only from here after. */
 function createKeepaliveState(): KeepaliveState {
-  if (realm[KEEPALIVE_STATE] === undefined) {
-    Object.defineProperty(realm, KEEPALIVE_STATE, {
+  if (record[KEEPALIVE_STATE] === undefined) {
+    Object.defineProperty(record, KEEPALIVE_STATE, {
       value: {
         refCount: 0,
         tickHops: 0,
@@ -106,14 +96,14 @@ function createKeepaliveState(): KeepaliveState {
         // awaitDrain MUST use the host timer, not installTimerGlobals' ref-counted
         // wrapper. Store the first bundle's capture on the realm so later
         // node-entry chunks share both the counter and the original timer.
-        hostSetTimeout: realm.setTimeout.bind(realm),
+        hostSetTimeout: globalThis.setTimeout.bind(globalThis),
       } satisfies KeepaliveState,
       configurable: false,
       enumerable: false,
       writable: false,
     });
   }
-  return realm[KEEPALIVE_STATE] as KeepaliveState;
+  return record[KEEPALIVE_STATE] as KeepaliveState;
 }
 // Created later, at a first `ref()`, the slot could be a guest's accessor and its creation ran
 // `Object.defineProperty`/`bind` inside post-guest paths (a hold).
@@ -153,6 +143,11 @@ export function holdForHop(): () => void {
 /** Current active-handle count. */
 export function activeRefs(): number {
   return keepaliveState().refCount + keepaliveState().tickHops;
+}
+
+/** An `unhandledrejection` came, handled or not (`exitNodeProcessAfterJobs`). */
+export function countRejectionEvent(): void {
+  keepaliveState().rejectionEvents += 1;
 }
 
 /** Record the first unhandled rejection so `awaitDrain` surfaces it loudly. */
@@ -402,9 +397,6 @@ export function releaseNodeEvalDrainOwnership(): void {
   }
 }
 
-/** A kernel child's without `serve: true` (ADR-0152 §4): a net against a hang or a leak, not Node's. */
-const CHILD_DRAIN_CAP_MS = 30_000;
-
 export interface DrainOptions {
   /** Rejects a loop that lives longer. Absent: none, as in Node. */
   capMs?: number;
@@ -418,6 +410,8 @@ export interface DrainOptions {
   entryPending?: () => boolean;
   /** The caller stopped waiting (a resident listens): resolve, whatever the loop still holds. */
   released?: () => boolean;
+  /** The launcher drains the same loop after this: that one emits `'beforeExit'`. */
+  followed?: true;
 }
 
 /** Microtask turns a `'beforeExit'` listener's promises and ticks get to start work in. */
@@ -569,7 +563,7 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
         // still sees zero refs and no rejection.
         if (idleConfirmed) {
           idleConfirmed = false;
-          if (beforeExitDue) {
+          if (beforeExitDue && !opts.followed) {
             beforeExitDue = false;
             const alive = (): void => {
               beforeExitDue = true;
@@ -670,130 +664,4 @@ export function exitNodeProcessAfterJobs(
     };
     endAfterJobs();
   });
-}
-
-interface RejectionEventLike {
-  reason: unknown;
-  promise?: unknown;
-  preventDefault?(): void;
-}
-interface RejectionTarget {
-  addEventListener(type: 'unhandledrejection', cb: (ev: RejectionEventLike) => void): void;
-}
-
-interface ErrorEventLike {
-  readonly error?: unknown;
-  readonly message?: unknown;
-  readonly defaultPrevented?: boolean;
-  preventDefault?(): void;
-}
-interface ErrorTarget {
-  addEventListener(type: 'error', cb: (ev: ErrorEventLike) => void): void;
-}
-
-/**
- * A realm-uncaught error (ADR-0445): process listeners first; unhandled → the
- * eval terminal claim, else the default Worker report. True = cancel the report.
- * `guestValue`: the host knows it is no exit signal, so its brand is not read (guest getters).
- */
-export function handleRealmUncaughtError(reason: unknown, guestValue = false): boolean {
-  if (!guestValue && takeNodeProcessExitSignal(reason)) return true;
-  if (!takeUndispatchedRethrow(reason)) {
-    const { kind } = dispatchUncaughtException(reason, 'uncaughtException', undefined, guestValue);
-    if (kind === 'handled' || kind === 'exited') return true;
-  }
-  // A worker thread's goes to its parent's 'error' on the exit's port, ahead of the exit.
-  if (terminateFatalToParent(reason) !== null) return true;
-  return beginNodeEvalUnhandled(reason, 'uncaught-error');
-}
-
-/**
- * A realm-unhandled rejection (ADR-0445): process listeners first; unhandled →
- * the eval terminal claim, else the fatal terminal runs now (stderr, one exit
- * request) and the drain settles with its exit signal. True = cancel the
- * browser report. An exit signal is never dispatched: the drain carries its code.
- */
-export function handleRealmUnhandledRejection(reason: unknown, promise: unknown): boolean {
-  keepaliveState().rejectionEvents += 1;
-  // An exit signal requested its exit when thrown; one that is not this run's
-  // terminal belongs to an earlier invocation of a reused process (no-COI) and
-  // must not end the current one. Node's exit() never rejects anything.
-  if (isRiftyProcessExit(reason) && readNodeProcessTerminal() !== reason) return true;
-  const outcome = isRiftyProcessExit(reason) ? null : dispatchUnhandledRejection(reason, promise);
-  if (outcome?.kind === 'handled' || outcome?.kind === 'exited') return true;
-  // Node's fatal reason: an `Error` as is, any other value wrapped as
-  // `UnhandledPromiseRejection` by the dispatch.
-  const fatalReason =
-    outcome?.kind === 'unhandled' && nodeFatalReportInstalled() ? outcome.error : reason;
-  if (beginNodeEvalUnhandled(fatalReason, 'rejection')) return true;
-  // No claim: past an eval's drain (a natural exit's 'exit' listeners) it still decorates.
-  const fatal =
-    outcome?.kind === 'unhandled'
-      ? terminateFatal(
-          readNodeProcessTerminal() === null
-            ? projectFatalEvalRejection(outcome.error)
-            : outcome.error,
-        )
-      : null;
-  recordRejection(fatal ?? reason);
-  // A current exit signal still settles the drain, but is never a guest error.
-  return isRiftyProcessExit(reason) || fatal !== null;
-}
-
-export function installUnhandledErrorTrap(
-  target: ErrorTarget = self as unknown as ErrorTarget,
-): void {
-  target.addEventListener('error', (event) => {
-    const reason =
-      'error' in event
-        ? event.error
-        : typeof event.message === 'string'
-          ? new Error(event.message)
-          : new Error('Worker terminated by an uncaught error');
-    const turn = openTurn();
-    try {
-      if (handleRealmUncaughtError(reason)) return void event.preventDefault?.();
-    } finally {
-      closeTurn(turn, true);
-    }
-    leaveNodeProcessFatalReport(reason, () => event.defaultPrevented === true);
-  });
-}
-
-/**
- * Trap async unhandled rejections in the worker realm. A try/catch around the
- * entry CANNOT see an async rejection (it's not thrown synchronously); this
- * listener is the only way to make a detached `promise.then` that rejects fail
- * LOUDLY.
- *
- * Eval claims are controlled terminal paths: print flushes before the drain or
- * served-worker fallback emits the diagnostic and exit. Other realms run the
- * process's fatal terminal at once (ADR-0445 rule 3); a realm without a process
- * keeps default reporting while its run-to-completion drain records the reason.
- */
-export function installUnhandledRejectionTrap(
-  target: RejectionTarget = self as unknown as RejectionTarget,
-): void {
-  target.addEventListener('unhandledrejection', (ev: RejectionEventLike) => {
-    const turn = openTurn();
-    try {
-      if (handleRealmUnhandledRejection(ev.reason, ev.promise)) ev.preventDefault?.();
-    } finally {
-      closeTurn(turn, true);
-    }
-  });
-}
-
-/**
- * Install the full keepalive surface in a worker realm: the unhandledrejection
- * trap + register the kernel drain hook (the kernel awaits it for
- * run-to-completion children only). Call once during the worker bootstrap,
- * alongside the process-shim install.
- */
-export function installEventLoopKeepalive(): void {
-  installUnhandledRejectionTrap();
-  installUnhandledErrorTrap();
-  setKernelDrainHook(() => awaitDrain({ capMs: CHILD_DRAIN_CAP_MS }));
-  // A kernel child's entry throw ends with Node's fatal status, not always 1.
-  setKernelFatalStatusHook(readActiveProcessFatalStatus);
 }

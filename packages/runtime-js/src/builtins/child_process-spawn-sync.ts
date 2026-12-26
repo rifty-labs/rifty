@@ -270,7 +270,11 @@ export function spawnSync(file: string, args?: unknown, options?: unknown): Spaw
 }
 
 /** Node's exec forms: a pipe's stderr reaches this process's when `stdio` was not named. */
-function checked(result: SpawnSyncResult, options: SpawnSyncOptions, command: string): Output {
+function checked(
+  result: SpawnSyncResult,
+  options: SpawnSyncOptions,
+  command: () => string,
+): Output {
   if (!options.stdio && result.stderr) {
     (publicNodeProcess() as { stderr: { write(chunk: unknown): unknown } }).stderr.write(
       result.stderr,
@@ -279,7 +283,7 @@ function checked(result: SpawnSyncResult, options: SpawnSyncOptions, command: st
   if (result.error) throw Object.assign(result.error, result);
   if (result.status !== 0) {
     const said = result.stderr?.length ? `\n${result.stderr.toString()}` : '';
-    throw Object.assign(new Error(`Command failed: ${command}${said}`), result);
+    throw Object.assign(new Error(`Command failed: ${command()}${said}`), result);
   }
   return result.stdout as Output;
 }
@@ -292,7 +296,7 @@ export function execFileSync(file: string, argsOrOptions?: unknown, options?: un
   );
   const given = call.options as SpawnSyncOptions;
   const result = spawnSyncAs('execFileSync', file, call.args, given);
-  return checked(result, given, [file, ...call.args].join(' '));
+  return checked(result, given, () => [file, ...call.args].join(' '));
 }
 
 export function execSync(
@@ -305,5 +309,5 @@ export function execSync(command: string, options?: SpawnSyncOptions | null): Ou
   const given = { ...options };
   const shell = typeof given.shell === 'string' ? given.shell : true;
   const result = spawnSyncAs('execSync', command, [], { ...given, shell });
-  return checked(result, given, command);
+  return checked(result, given, () => command);
 }

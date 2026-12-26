@@ -1,10 +1,11 @@
 /** What a program blocks on runs in the owner's realm (ADR-0595 §6): the machine as the program sees it. */
-import { type SyncRpcDispatcher, globalProcessManager } from '@riftydev/kernel';
+import type { SyncRpcDispatcher } from '@riftydev/kernel';
 import { installChildCommandExecutor } from '@riftydev/runtime-js/internal';
 import { createShellChildCommands } from '@riftydev/shell/child-commands';
 import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
 import { npmCommands } from '../glue/npm-entry.ts';
 import { installOwnerSyncRuntimeHandlers } from '../glue/owner-sync-runtime-handlers.ts';
+import { processTable } from '../glue/shell-processes.ts';
 import { type GuestRoots, createGuestLayout } from './guest-layout.ts';
 import type { ReserveOwnerChildAdmission } from './owner-child-admission.ts';
 import { createOwnerSyncNodeStart } from './owner-child-node-executor.ts';
@@ -48,7 +49,7 @@ export function installOwnerChildCommands(
     createShellChildCommands({
       fileSystem: () => guest().fileSystem,
       writes: guest,
-      signal: (pid, signal) => globalProcessManager.signal(pid, signal),
+      processes: processTable,
       ...npmCommands(() => npm),
     }),
   );

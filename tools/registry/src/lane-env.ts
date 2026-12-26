@@ -1,9 +1,9 @@
 /**
  * Gate-lane registry wiring (ADR-0586), applied once per lane process before
  * any child (Playwright configs, the bench, the root `vitest.config.ts`): the lane's
- * mode, one refusal log the lane reporter reads, and in lock mode the native
- * package-manager guard. Config modules re-evaluate in workers; `??=` keeps
- * the main process's values.
+ * mode, one refusal log the lane reporter reads, no update notice from a native
+ * package manager, and in lock mode its registry guard. Config modules re-evaluate
+ * in workers; `??=` keeps the main process's values.
  */
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,8 +18,9 @@ export const UNSET_NATIVE_REGISTRY =
   'http://127.0.0.1:9/rifty-lock-lane--pass-the-lane-registry-explicitly/';
 
 /** npm/npx read `npm_config_*`, pnpm 11+ only `pnpm_config_*`; inherited spellings of any case lose. */
-const GUARDED =
-  /^p?npm_config_(registry|fetch[-_]retr(ies|y[-_]mintimeout|y[-_]maxtimeout)|update[-_]notifier)$/i;
+const GUARDED = /^p?npm_config_(registry|fetch[-_]retr(ies|y[-_]mintimeout|y[-_]maxtimeout))$/i;
+/** Printed when upstream has a newer npm: no row's subject, in either mode (#1610). */
+const NOTIFIER = /^p?npm_config_update[-_]notifier$/i;
 
 /** The runtime tier a lane's guests run in: the tier its rifty-written locks must be written in. */
 export type LaneTier = 'coi' | 'no-coi';
@@ -45,6 +46,9 @@ export function registryLaneEnv(
     tmpdir(),
     `rifty-registry-refusals-${process.pid}-${Date.now()}.jsonl`,
   );
+  for (const key of Object.keys(env)) if (NOTIFIER.test(key)) delete env[key];
+  env.npm_config_update_notifier = 'false';
+  env.pnpm_config_update_notifier = 'false';
   if (env.RIFTY_REGISTRY !== 'lock') return;
   for (const key of Object.keys(env)) if (GUARDED.test(key)) delete env[key];
   for (const prefix of ['npm_config_', 'pnpm_config_']) {
@@ -52,7 +56,6 @@ export function registryLaneEnv(
     env[`${prefix}fetch_retry_mintimeout`] = '100';
     env[`${prefix}fetch_retry_maxtimeout`] = '100';
   }
-  env.npm_config_update_notifier = 'false';
 }
 
 /** webServer timeout: the lane-start budget (a slow registry fails first, as LaneStartError) + the server's own boot. */

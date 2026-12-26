@@ -44,7 +44,10 @@ if (import.meta.hot) import.meta.hot.accept('./hmr-value.js', (next) => paint(ne
   plugins: [{
     name: 'no-coi-real-wedge',
     transform(code, id) {
-      if (id.endsWith('/src/wedge.js') && code.includes('WEDGE_NOW')) while (true) {}
+      if (id.endsWith('/src/wedge.js') && code.includes('WEDGE_NOW')) {
+        console.log('wedge begins');
+        while (true) {}
+      }
       return null;
     },
   }],
@@ -1220,8 +1223,13 @@ test('real Vite HMR survives explicit wedge restart and reports the dirty bounda
 
     const report = await page.evaluate(async () => {
       const sandbox = Reflect.get(globalThis, '__riftyDevSandbox') as DevSandbox;
+      const wedged = new Promise<void>((resolve) => {
+        sandbox.runtime.on((event) => {
+          if (event.type === 'stdout' && event.chunk.includes('wedge begins')) resolve();
+        });
+      });
       await sandbox.fs.writeFile('/dev-hmr/src/wedge.js', "export const wedge = 'WEDGE_NOW';\n");
-      await new Promise((resolve) => setTimeout(resolve, 500));
+      await wedged;
       const pending = sandbox.fs.writeFile(
         '/dev-hmr/src/hmr-value.js',
         "export const marker = 'stuck-write';\n",

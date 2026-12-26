@@ -7,7 +7,7 @@
  * `nextTick`'s queue and `patchPromiseForNextTick` (run at the pre-entry seam, Node workers only:
  * WASI realms leave `then` native) are `next-tick.ts`'s.
  */
-import { type SignalName, endSockets } from '@riftydev/io';
+import { type SignalName, browserGlobals, endSockets } from '@riftydev/io';
 import { runInFrame } from '@riftydev/io/internal';
 import {
   type IpcFrame,
@@ -69,6 +69,7 @@ import {
   defineNodeProcessRelease,
 } from './process-own-identity.ts';
 import { defineReallyExit } from './process-really-exit.ts';
+import { defineSourceMaps } from './process-source-maps.ts';
 import { type NodeStdin, makeStdinReader, markTty, shapeStdinTty } from './process-stdin-reader.ts';
 import {
   type NodeStdioWriter,
@@ -111,7 +112,7 @@ export interface NodeProcessDescendantAuthority {
 
 function installProcessExitErrorTrap(): void {
   if (processExitErrorTrapInstalled) return;
-  const target = globalThis as unknown as {
+  const target = browserGlobals() as unknown as {
     addEventListener?: (type: string, listener: (event: unknown) => void) => void;
   };
   if (typeof target.addEventListener !== 'function') return;
@@ -349,6 +350,7 @@ export class NodeProcess extends EventEmitter {
     defineReallyExit(this, (status) => this.#exit.reallyExit(status));
     defineNodeProcessRelease(this);
     defineNodeProcessIdentity(this);
+    defineSourceMaps(this);
     defineHostBridge(this, NODE_PROCESS_TERMINAL_BOOTSTRAP, (terminal: unknown): void =>
       this.#applyTerminalBootstrap(terminal),
     );

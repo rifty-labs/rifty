@@ -10,6 +10,7 @@
  * keys. This module mirrors kernel's typed publish/read pattern under a
  * dedicated `__rifty` sub-namespace so the two never overlap.
  */
+import { realmRecord } from '@riftydev/io';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   RUNTIME_JS_GLOBAL_KEYS,
@@ -32,7 +33,7 @@ function clearRoot(): void {
   // clean. `Reflect.deleteProperty` is biome-friendly (the bare `delete`
   // operator is banned by `lint/performance/noDelete`) and works on the
   // non-configurable property we installed.
-  Reflect.deleteProperty(globalThis as MaybeGlobal, RUNTIME_JS_ROOT_KEY);
+  Reflect.deleteProperty(realmRecord, RUNTIME_JS_ROOT_KEY);
 }
 
 function withClean<T>(fn: () => T): T {
@@ -188,7 +189,7 @@ describe('unpublish', () => {
       publishRuntimeGlobal('esmLastFile', '/f');
       unpublishRuntimeGlobal('esmLastBody');
       unpublishRuntimeGlobal('esmLastFile');
-      const root = (globalThis as MaybeGlobal)[RUNTIME_JS_ROOT_KEY];
+      const root = realmRecord[RUNTIME_JS_ROOT_KEY];
       expect(root).toBeDefined();
       expect(Object.keys(root as object)).toEqual([]);
     });
@@ -204,9 +205,7 @@ describe('namespace isolation', () => {
       expect((globalThis as MaybeGlobal).__riftyLastEsmBody).toBeUndefined();
       expect((globalThis as MaybeGlobal).__riftyLastEsmFile).toBeUndefined();
       // The owner-table root holds the value.
-      const root = (globalThis as MaybeGlobal)[RUNTIME_JS_ROOT_KEY] as
-        | Record<string, unknown>
-        | undefined;
+      const root = realmRecord[RUNTIME_JS_ROOT_KEY] as Record<string, unknown> | undefined;
       expect(root).toBeDefined();
       expect(typeof root?.require).toBe('function');
     });
@@ -215,13 +214,13 @@ describe('namespace isolation', () => {
   it('does not touch kernel-owned flat keys (__riftyKernel*)', () => {
     withClean(() => {
       const sentinel = { sentinel: true };
-      (globalThis as MaybeGlobal).__riftyKernelSyncCall = sentinel;
+      realmRecord.__riftyKernelSyncCall = sentinel;
       publishRuntimeGlobal('require', () => undefined);
       publishRuntimeGlobal('esmStash', {});
       // Re-confirm the kernel-owned flat key was not clobbered.
-      expect((globalThis as MaybeGlobal).__riftyKernelSyncCall).toBe(sentinel);
+      expect(realmRecord.__riftyKernelSyncCall).toBe(sentinel);
       // Clean up the sentinel since we set it manually.
-      Reflect.deleteProperty(globalThis as MaybeGlobal, '__riftyKernelSyncCall');
+      Reflect.deleteProperty(realmRecord, '__riftyKernelSyncCall');
     });
   });
 });

@@ -301,8 +301,8 @@ example, with semver 7.8.4 installed, a package script containing `semver 1.2.3`
 
 - `pnpm run <script>` exits 1 for every script: pnpm puts a `trap` command before it
   ([shell builtins](../../docs/backlog/shell/missing-posix-builtins.md)).
-- `pnpm dlx` and `pnpx` exit 1: pnpm gives the program `NODE_OPTIONS=--import=…`
-  (`node.option.--import`). `pnpm exec` and a direct `./node_modules/.bin/<name>` work.
+- `pnpm dlx` and `pnpx` exit 1: pnpm gives the program `NODE_OPTIONS=--import=data:…`,
+  and `data:` modules do not load yet. `pnpm exec` and a direct `./node_modules/.bin/<name>` work.
 
 Other limits:
 

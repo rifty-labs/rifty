@@ -9,10 +9,11 @@
  * To the page's own origin (a CORS proxy often stands there) the login goes at once: a browser
  * answers a 401 from there with a login window of its own, and the command waits for it.
  */
+import { browserGlobals } from '@riftydev/io';
 import type { GitHttp, GitHttpRequest } from './http-plugin.ts';
 
 /** None in Node, which has no `location`. A worker made of a blob has its maker's. */
-const ownOrigin = () => (globalThis as { location?: { origin?: string } }).location?.origin;
+const ownOrigin = () => (browserGlobals() as { location?: { origin?: string } }).location?.origin;
 
 /** `http` for one command, which asks one address: what that asked for is not another's. */
 export function loginWhenAsked(http: GitHttp): GitHttp {

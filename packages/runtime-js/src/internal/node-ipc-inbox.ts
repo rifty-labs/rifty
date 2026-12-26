@@ -1,7 +1,7 @@
 const PROGRAM_STARTS = Symbol.for('rifty.runtime-js.process-program-starts.v1');
 
 // Not the guest's: its fake timers must not stop the channel.
-const hostSetTimeout = setTimeout.bind(globalThis);
+export const hostSetTimeout = setTimeout.bind(globalThis);
 
 /** The process at one end, as Node's `target`. */
 interface IpcTarget {

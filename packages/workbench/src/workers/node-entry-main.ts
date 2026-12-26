@@ -48,7 +48,7 @@ import {
   exitNodeProcessAfterJobs,
   installChildCommandExecutor,
   installConsole,
-  installRealmFunction,
+  installGuestRealm,
   nodeEvalEntryOptions,
   runNodeEntry,
   startTtyMode,
@@ -63,6 +63,7 @@ import {
 } from '@riftydev/shell/child-commands';
 import { syncMirror } from '@riftydev/vfs/internal';
 import { NPM_INSTALL, NPM_MOUNT, isNpmEntry, npmCommands } from '../glue/npm-entry.ts';
+import { processTable } from '../glue/shell-processes.ts';
 import { installSqliteFiles } from '../glue/sqlite-files.ts';
 import { sqliteCall } from '../glue/sqlite-owner.ts';
 import { installSqliteWasmSyncProvider } from '../glue/sqlite-wasm-provider.ts';
@@ -157,7 +158,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
   // the Shell itself loads on the first `sh` a guest runs.
   const shell: ShellChildCommandOptions = {
     ...npmCommands(() => nodeWorkerRuntimeConfig),
-    signal: (pid, signal) => globalProcessManager.signal(pid, signal),
+    processes: processTable,
   };
   installChildCommandExecutor(createShellChildCommands(shell));
 
@@ -205,7 +206,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
     });
   }
 
-  installRealmFunction();
+  installGuestRealm();
 
   /**
    * The entry, then its loop's drain (ADR-0594): a program's drain runs from launch, so an

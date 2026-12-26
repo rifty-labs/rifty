@@ -4,7 +4,7 @@ import type { SyncRpcCallerContext } from './ipc/sync-handlers.ts';
 import { decodeIpcFrame, positivePid, rpcRecord, signalMask } from './process-control-frame.ts';
 import type { ProcessListeningControl } from './process-handle.ts';
 import type { ProcessFederationLease, ProcessRecord } from './process-record.ts';
-import { rpcString } from './process-snapshot.ts';
+import { rpcString, tableLine } from './process-snapshot.ts';
 import { readKernelSyncApi } from './shared-globals.ts';
 
 export const PROCESS_RESERVE_RPC = 'process.reserve';
@@ -35,7 +35,7 @@ export function reserveProcessFederation(
     throw new Error('process federation requested without an upstream kernel authority');
   }
   const pid = positivePid(
-    upstream.call(PROCESS_RESERVE_RPC, { command, ppid, cwd }),
+    upstream.call(PROCESS_RESERVE_RPC, { command: tableLine(command), ppid, cwd }),
     'process.reserve reply',
   );
   let state: 'reserved' | 'committed' | 'closed' = 'reserved';

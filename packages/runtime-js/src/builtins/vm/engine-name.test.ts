@@ -1,12 +1,23 @@
+import { realmRecord } from '@riftydev/io';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { vmEngineFromWorkerName, vmEngineWorkerName } from '../../internal/worker-vm-engine.ts';
-import { loadSelectedVmEngine, setVmEngineOverride } from './engine-name.ts';
+import { loadSelectedVmEngine, resolveVmEngineName, setVmEngineOverride } from './engine-name.ts';
 import * as vm from './index.ts';
 
 afterEach(() => {
   setVmEngineOverride(undefined);
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
+});
+
+it("reads the host's `__RIFTY_VM_ENGINE` where a program's realm keeps it (ADR-0675)", () => {
+  expect(resolveVmEngineName()).toBe('host');
+  realmRecord.browserGlobals = { __RIFTY_VM_ENGINE: 'quickjs' };
+  try {
+    expect(resolveVmEngineName()).toBe('quickjs');
+  } finally {
+    Reflect.deleteProperty(realmRecord, 'browserGlobals');
+  }
 });
 
 describe('an engine name rifty does not know (ADR-0674)', () => {

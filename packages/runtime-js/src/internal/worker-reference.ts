@@ -106,11 +106,15 @@ const REMOVERS = ['removeListener', 'off'] as const;
  * A worker realm's `parentPort` as Node's MessagePort: its first `'message'`
  * listener (or `onmessage` function) references it, removing the last one
  * unreferences it; `removeAllListeners` (`kRemoveListener`-free in Node's
- * NodeEventTarget) leaves it as is; `close()` releases it for good.
+ * NodeEventTarget) leaves it as is; `close()` releases it for good. `heard`: it has a first listener.
  */
-export function referenceParentPort(port: ParentPort): void {
+export function referenceParentPort(port: ParentPort, heard: () => void): void {
   const reference = new WorkerReference();
   let handler: unknown = null;
+  const listens = (): void => {
+    reference.ref();
+    heard();
+  };
   const size = (): number =>
     port.listenerCount('message') + (typeof handler === 'function' ? 1 : 0);
   const own = port as unknown as Record<string, (...args: unknown[]) => unknown>;
@@ -119,7 +123,7 @@ export function referenceParentPort(port: ParentPort): void {
     own[name] = (event, listener) => {
       const before = event === 'message' ? size() : -1;
       add.call(port, event as string | symbol, listener as Listener);
-      if (before === 0 && size() > 0) reference.ref();
+      if (before === 0 && size() > 0) listens();
       return port;
     };
   }
@@ -141,7 +145,7 @@ export function referenceParentPort(port: ParentPort): void {
       const wasFunction = typeof handler === 'function';
       handler = value ?? null;
       const isFunction = typeof handler === 'function';
-      if (!wasFunction && isFunction && before === 0) reference.ref();
+      if (!wasFunction && isFunction && before === 0) listens();
       if (wasFunction && !isFunction && size() === 0) reference.unref();
     },
   });

@@ -22,11 +22,12 @@ const c: ParityCase = {
       }
     };
     const held = [];
-    let releaseSlow;
+    let reachSlow;
+    const slowRes = new Promise((ok) => (reachSlow = ok));
     let drip;
     const server = http.createServer((req, res) => {
       if (req.url === '/slow') {
-        releaseSlow = () => res.end('late');
+        reachSlow(res);
         return;
       }
       if (req.url === '/drip') {
@@ -41,6 +42,11 @@ const c: ParityCase = {
         return;
       }
       res.end('ok');
+    });
+    const closed = (emitter) => new Promise((ok) => emitter.on('close', ok));
+    // A row's events end with its 'close'; one more is printed until the realm ends.
+    const over = (ev, ...events) => Promise.all(events).then(() => new Promise((ok) => setTimeout(ok, 10))).then(() => {
+      ev.push = (what) => console.log('late:', what);
     });
     const errText = (x) => 'error ' + x.code + ' ' + x.message;
     server.listen(0, async () => {
@@ -77,23 +83,26 @@ const c: ParityCase = {
 
       await new Promise((done) => {
         let timeouts = 0;
+        let printed = false;
         const req = http.request({ port, path: '/slow', timeout: 30 });
         console.log('timeout prop', req.timeout);
         req.on('timeout', () => {
+          if (printed) return void console.log('late: timeout');
           timeouts++;
           if (timeouts === 1) {
             console.log('timeout fired, destroyed', req.destroyed);
-            releaseSlow();
+            // Idle since the request was written: the server may not have it yet.
+            slowRes.then((res) => res.end('late'));
           }
         });
         req.on('response', (res) => {
           res.resume();
           res.on('end', () => {
             console.log('after end setTimeout returns req', req.setTimeout(10) === req);
-            setTimeout(() => {
-              console.log('timeouts', timeouts);
-              done();
-            }, 120);
+            // One more, from that timer or any other, is printed until the realm ends.
+            console.log('timeouts', timeouts);
+            printed = true;
+            done();
           });
         });
         req.end();
@@ -101,17 +110,22 @@ const c: ParityCase = {
 
       await new Promise((done) => {
         const seen = [];
+        let told = 0;
+        let printed = false;
         const req = http.request({ port, path: '/drip' });
-        req.setTimeout(40);
-        req.on('timeout', () => seen.push('timeout'));
+        // Armed before the socket. It may run out before the response, so the request's is counted, not ordered.
+        req.setTimeout(10);
+        req.on('timeout', () => (printed ? console.log('late: request timeout') : told++));
         req.on('response', (res) => {
           res.on('timeout', () => {
-            seen.push('res timeout');
+            seen.push('res timeout told=' + told);
             drip();
           });
           res.on('data', (c) => seen.push('data ' + c));
           res.on('end', () => {
-            console.log('idle timer re-armed by body chunks, the request told once:', seen.join(', '));
+            console.log('idle timer re-armed by body chunks:', seen.join(', '), '; the request told', told);
+            printed = true;
+            seen.push = (what) => console.log('late:', what);
             done();
           });
         });
@@ -122,15 +136,16 @@ const c: ParityCase = {
         await new Promise((done) => {
           const req = http.request({ port, path: '/never' });
           const ev = [];
+          const ended = over(ev, closed(req));
           for (const n of ['socket', 'error', 'abort', 'finish', 'response']) req.on(n, (x) => ev.push(n === 'error' ? errText(x) : n));
           if (how === 'destroy()') req.destroy();
           else if (how === 'destroy(err)') req.destroy(new Error('boom'));
           else req.abort();
           console.log('before send', how, 'sync destroyed=' + req.destroyed + ' aborted=' + req.aborted + ' returns', e(() => req.destroy()));
-          setTimeout(() => {
+          ended.then(() => {
             console.log('before send', how, '=>', ev.join(', ') || '(none)', 'destroyed=' + req.destroyed + ' aborted=' + req.aborted);
             done();
-          }, 60);
+          });
         });
       }
 
@@ -146,10 +161,10 @@ const c: ParityCase = {
               else if (how === 'req.abort()') req.abort();
               else res.destroy();
             });
-            setTimeout(() => {
+            over(ev, closed(req), closed(res)).then(() => {
               console.log('mid-body', how, '=>', ev.join(', '), 'res.aborted=' + res.aborted + ' complete=' + res.complete + ' req.destroyed=' + req.destroyed);
               done();
-            }, 80);
+            });
           });
           req.end();
         });

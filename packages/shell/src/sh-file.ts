@@ -81,6 +81,8 @@ export type FileExecutor = (
   path: string,
   args: string[],
   ctx: CommandContext,
+  /** The file as it was named: its process's command line holds that. */
+  spelled?: string,
 ) => Promise<ShellCommandResult>;
 
 /**
@@ -104,7 +106,8 @@ export async function runFile(
   switch (started.kind) {
     case 'node':
       if (started.options.length === 0) {
-        return execBin(nodeEntry(fs, ctx.cwd, started.argv[0]!), started.argv.slice(1), ctx);
+        const [spelled, ...rest] = started.argv;
+        return execBin(nodeEntry(fs, ctx.cwd, spelled!), rest, ctx, spelled);
       }
       if (own.node === undefined) {
         throw new NotImplementedError(

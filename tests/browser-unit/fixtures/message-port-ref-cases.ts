@@ -233,7 +233,8 @@ pendingWork(100).then(() => {
  */
 export const transferCeilingCase: MessagePortRefCase = {
   name: 'transfer-ceiling',
-  source: `const worker = new Worker(URL.createObjectURL(new Blob([''], { type: 'text/javascript' })));
+  source: `const { Worker } = require('node:worker_threads');
+const worker = new Worker('setInterval(() => {}, 1000)', { eval: true });
 console.log('PORT|worker=' + typeof worker.postMessage);
 const rows = [];
 const outcome = (fn, buffer) => {
@@ -247,7 +248,6 @@ const entries = [
   ['port-postMessage', (value, list) => via.postMessage(value, list)],
   ['structuredClone', (value, list) => structuredClone(value, { transfer: list })],
   ['worker-postMessage', (value, list) => worker.postMessage(value, list)],
-  ['global-postMessage', (value, list) => postMessage(value, list)],
 ];
 for (const [name, send] of entries) {
   for (const [label, target] of [['referenced', held], ['peer', peer]]) {
@@ -277,11 +277,10 @@ peer.postMessage('after-refused-transfers');
 /** ADR-0447 named outcome of {@link transferCeilingCase}; Node has no counterpart. */
 export const transferCeilingRows: readonly string[] = [
   'PORT|worker=function',
-  ...['port-postMessage', 'structuredClone', 'worker-postMessage', 'global-postMessage'].flatMap(
-    (name) =>
-      ['referenced', 'peer'].map(
-        (label) => `PORT|${name}-${label}=NotImplementedError:MessagePort.transfer.referenced,4`,
-      ),
+  ...['port-postMessage', 'structuredClone', 'worker-postMessage'].flatMap((name) =>
+    ['referenced', 'peer'].map(
+      (label) => `PORT|${name}-${label}=NotImplementedError:MessagePort.transfer.referenced,4`,
+    ),
   ),
   'PORT|ref-peer-transferred=NotImplementedError:MessagePort.ref.transferred,false',
   'PORT|ref-received=NotImplementedError:MessagePort.ref.transferred,false',

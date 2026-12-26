@@ -1,5 +1,6 @@
 import { BroadcastChannel, Worker } from 'node:worker_threads';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { realmRecord } from '../../../packages/io/src/realm-record.ts';
 import {
   KERNEL_SYNC_CALL_KEY,
   getKernelWorkerUrl,
@@ -36,9 +37,13 @@ import type { ParityCase } from './types.ts';
 const REAL_WORKER_TEST_TIMEOUT_MS = 35_000;
 const KERNEL_SYNC_BINARY_CALL_KEY = '__riftyKernelSyncBinaryCall';
 
-function restoreGlobalDescriptor(name: string, descriptor: PropertyDescriptor | undefined): void {
-  if (descriptor) Object.defineProperty(globalThis, name, descriptor);
-  else Reflect.deleteProperty(globalThis, name);
+function restoreGlobalDescriptor(
+  name: string,
+  descriptor: PropertyDescriptor | undefined,
+  owner: object = globalThis,
+): void {
+  if (descriptor) Object.defineProperty(owner, name, descriptor);
+  else Reflect.deleteProperty(owner, name);
 }
 
 function restoreKernelWorkerUrl(url: string | URL | null): void {
@@ -140,8 +145,8 @@ describe('runInRifty', () => {
         cwd: '/project',
         setup: {
           files: {
-            'project/sync-api-probe.cjs': `const spec = globalThis.__riftyProcessSpec__;
-              process.stdout.write('sync-api:' + Object.hasOwn(globalThis, '__riftyKernelSyncCall') + ':' + Object.hasOwn(globalThis, '__riftyKernelSyncBinaryCall') + '\\n');
+            'project/sync-api-probe.cjs': `const spec = globalThis[Symbol.for('rifty.realm.v1')].__riftyProcessSpec__;
+              process.stdout.write('sync-api:' + Object.hasOwn(globalThis[Symbol.for('rifty.realm.v1')], '__riftyKernelSyncCall') + ':' + Object.hasOwn(globalThis[Symbol.for('rifty.realm.v1')], '__riftyKernelSyncBinaryCall') + '\\n');
               spec.sealOutput();
               try { spec.stdio.stdout.write(new Uint8Array([65])); }
               catch (error) { if (error.code !== 'ERR_STREAM_WRITE_AFTER_END') throw error; }`,
@@ -890,9 +895,9 @@ describe('runInRifty', () => {
   it('restores seeded process globals in exact LIFO order', async () => {
     const priorProcess = Object.getOwnPropertyDescriptor(globalThis, 'process');
     const priorCrossOrigin = Object.getOwnPropertyDescriptor(globalThis, 'crossOriginIsolated');
-    const priorSyncCall = Object.getOwnPropertyDescriptor(globalThis, KERNEL_SYNC_CALL_KEY);
+    const priorSyncCall = Object.getOwnPropertyDescriptor(realmRecord, KERNEL_SYNC_CALL_KEY);
     const priorBinaryCall = Object.getOwnPropertyDescriptor(
-      globalThis,
+      realmRecord,
       KERNEL_SYNC_BINARY_CALL_KEY,
     );
     const priorKernelUrl = getKernelWorkerUrl();
@@ -919,13 +924,13 @@ describe('runInRifty', () => {
 
     try {
       Object.defineProperty(globalThis, 'crossOriginIsolated', crossOriginDescriptor);
-      Object.defineProperty(globalThis, KERNEL_SYNC_CALL_KEY, {
+      Object.defineProperty(realmRecord, KERNEL_SYNC_CALL_KEY, {
         value: sentinelCall,
         writable: true,
         enumerable: true,
         configurable: true,
       });
-      Object.defineProperty(globalThis, KERNEL_SYNC_BINARY_CALL_KEY, {
+      Object.defineProperty(realmRecord, KERNEL_SYNC_BINARY_CALL_KEY, {
         value: sentinelBinaryCall,
         writable: true,
         enumerable: true,
@@ -945,16 +950,16 @@ describe('runInRifty', () => {
       observed = {
         process: Object.getOwnPropertyDescriptor(globalThis, 'process'),
         crossOrigin: Object.getOwnPropertyDescriptor(globalThis, 'crossOriginIsolated'),
-        syncCall: Object.getOwnPropertyDescriptor(globalThis, KERNEL_SYNC_CALL_KEY),
-        binaryCall: Object.getOwnPropertyDescriptor(globalThis, KERNEL_SYNC_BINARY_CALL_KEY),
+        syncCall: Object.getOwnPropertyDescriptor(realmRecord, KERNEL_SYNC_CALL_KEY),
+        binaryCall: Object.getOwnPropertyDescriptor(realmRecord, KERNEL_SYNC_BINARY_CALL_KEY),
         kernelUrl: getKernelWorkerUrl(),
         riftyEnv: riftyProcess.env,
       };
     } finally {
       restoreGlobalDescriptor('process', priorProcess);
       restoreGlobalDescriptor('crossOriginIsolated', priorCrossOrigin);
-      restoreGlobalDescriptor(KERNEL_SYNC_CALL_KEY, priorSyncCall);
-      restoreGlobalDescriptor(KERNEL_SYNC_BINARY_CALL_KEY, priorBinaryCall);
+      restoreGlobalDescriptor(KERNEL_SYNC_CALL_KEY, priorSyncCall, realmRecord);
+      restoreGlobalDescriptor(KERNEL_SYNC_BINARY_CALL_KEY, priorBinaryCall, realmRecord);
       restoreKernelWorkerUrl(priorKernelUrl);
       riftyProcess.env = priorRiftyEnv;
       refreshRuntimeJsProcessBuiltin();
@@ -981,9 +986,9 @@ describe('runInRifty', () => {
   it('unwinds acquired globals and closes partial channels when seeded setup throws', async () => {
     const priorProcess = Object.getOwnPropertyDescriptor(globalThis, 'process');
     const priorCrossOrigin = Object.getOwnPropertyDescriptor(globalThis, 'crossOriginIsolated');
-    const priorSyncCall = Object.getOwnPropertyDescriptor(globalThis, KERNEL_SYNC_CALL_KEY);
+    const priorSyncCall = Object.getOwnPropertyDescriptor(realmRecord, KERNEL_SYNC_CALL_KEY);
     const priorBinaryCall = Object.getOwnPropertyDescriptor(
-      globalThis,
+      realmRecord,
       KERNEL_SYNC_BINARY_CALL_KEY,
     );
     const priorKernelUrl = getKernelWorkerUrl();
@@ -1029,16 +1034,16 @@ describe('runInRifty', () => {
       observed = {
         process: Object.getOwnPropertyDescriptor(globalThis, 'process'),
         crossOrigin: Object.getOwnPropertyDescriptor(globalThis, 'crossOriginIsolated'),
-        syncCall: Object.getOwnPropertyDescriptor(globalThis, KERNEL_SYNC_CALL_KEY),
-        binaryCall: Object.getOwnPropertyDescriptor(globalThis, KERNEL_SYNC_BINARY_CALL_KEY),
+        syncCall: Object.getOwnPropertyDescriptor(realmRecord, KERNEL_SYNC_CALL_KEY),
+        binaryCall: Object.getOwnPropertyDescriptor(realmRecord, KERNEL_SYNC_BINARY_CALL_KEY),
         kernelUrl: getKernelWorkerUrl(),
         cwd: getProcessCwd(),
         mirror: syncMirror(),
       };
       restoreGlobalDescriptor('process', priorProcess);
       restoreGlobalDescriptor('crossOriginIsolated', priorCrossOrigin);
-      restoreGlobalDescriptor(KERNEL_SYNC_CALL_KEY, priorSyncCall);
-      restoreGlobalDescriptor(KERNEL_SYNC_BINARY_CALL_KEY, priorBinaryCall);
+      restoreGlobalDescriptor(KERNEL_SYNC_CALL_KEY, priorSyncCall, realmRecord);
+      restoreGlobalDescriptor(KERNEL_SYNC_BINARY_CALL_KEY, priorBinaryCall, realmRecord);
       restoreKernelWorkerUrl(priorKernelUrl);
       setProcessCwd(priorCwd);
       setSyncMirror(priorSyncMirror, priorAsyncVfs ? { async: priorAsyncVfs } : {});

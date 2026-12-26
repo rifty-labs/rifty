@@ -1,11 +1,12 @@
+import { realmRecord } from '@riftydev/io';
 import { afterEach, describe, expect, it } from 'vitest';
 import { KERNEL_SYNC_CALL_KEY, publishKernelSyncApi, readKernelSyncApi } from './shared-globals.ts';
 
 const BINARY_KEY = '__riftyKernelSyncBinaryCall';
 
 afterEach(() => {
-  Reflect.deleteProperty(globalThis, KERNEL_SYNC_CALL_KEY);
-  Reflect.deleteProperty(globalThis, BINARY_KEY);
+  Reflect.deleteProperty(realmRecord, KERNEL_SYNC_CALL_KEY);
+  Reflect.deleteProperty(realmRecord, BINARY_KEY);
 });
 
 describe('ADR-0366 published KernelSyncApi', () => {
@@ -14,21 +15,21 @@ describe('ADR-0366 published KernelSyncApi', () => {
     const callBinary = () => 'binary';
     publishKernelSyncApi({ call, callBinary } as never);
     expect(readKernelSyncApi()).toEqual({ call, callBinary });
-    expect(Object.getOwnPropertyDescriptor(globalThis, KERNEL_SYNC_CALL_KEY)?.enumerable).toBe(
+    expect(Object.getOwnPropertyDescriptor(realmRecord, KERNEL_SYNC_CALL_KEY)?.enumerable).toBe(
       false,
     );
-    expect(Object.getOwnPropertyDescriptor(globalThis, BINARY_KEY)?.enumerable).toBe(false);
+    expect(Object.getOwnPropertyDescriptor(realmRecord, BINARY_KEY)?.enumerable).toBe(false);
   });
 
   it('returns null only when both hooks are absent and rejects either partial publication', () => {
     expect(readKernelSyncApi()).toBeNull();
-    Object.defineProperty(globalThis, KERNEL_SYNC_CALL_KEY, {
+    Object.defineProperty(realmRecord, KERNEL_SYNC_CALL_KEY, {
       value: () => null,
       configurable: true,
     });
     expect(() => readKernelSyncApi()).toThrow(/partial|binary/i);
-    Reflect.deleteProperty(globalThis, KERNEL_SYNC_CALL_KEY);
-    Object.defineProperty(globalThis, BINARY_KEY, { value: () => null, configurable: true });
+    Reflect.deleteProperty(realmRecord, KERNEL_SYNC_CALL_KEY);
+    Object.defineProperty(realmRecord, BINARY_KEY, { value: () => null, configurable: true });
     expect(() => readKernelSyncApi()).toThrow(/partial|json/i);
   });
 });

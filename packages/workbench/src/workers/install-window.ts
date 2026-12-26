@@ -1,6 +1,7 @@
 /** What passes a running install in the package queue (ADR-0309). */
 import type { ShadowSubstitutionPlan } from '@riftydev/npm-client/internal';
 import { inPackageScript } from '../glue/install-in-script.ts';
+import { type MaybeSync, chain, later, loop } from './maybe-sync.ts';
 import type {
   PackageAcquisitionCommand,
   PackageAcquisitionResult,
@@ -70,7 +71,7 @@ export class InstallWindows {
 
   constructor(
     private readonly queue: QueueEntry[],
-    private readonly run: (entry: QueueEntry) => Promise<void>,
+    private readonly runNow: (entry: QueueEntry) => MaybeSync<void>,
   ) {}
 
   /** Now, of the install that runs in `root`. */
@@ -89,7 +90,7 @@ export class InstallWindows {
     // What an entry asks for in its first turn finds this drain at work.
     if (!window.draining) {
       window.draining = true;
-      window.drained = this.#drain(window);
+      window.drained = later(() => this.#drainNow(window));
     }
     return true;
   }
@@ -126,18 +127,31 @@ export class InstallWindows {
     await window.drained;
   }
 
-  async #drain(window: OpenWindow): Promise<void> {
-    while (!window.closed) {
-      const next = this.queue.findIndex(window.phase.passes);
-      if (next < 0) {
-        for (const entry of this.queue)
-          if (entry.kind === 'command' && 'waits' in entry.command) entry.command.waits?.();
-        break;
+  /** In this turn while each entry answers in it (ADR-0667). It ends in the turn that finds
+   * nothing: what comes in after it starts a drain of its own. */
+  #drainNow(window: OpenWindow): MaybeSync<void> {
+    const release = (): void => {
+      window.draining = false;
+    };
+    const next = (): (() => MaybeSync<void>) | undefined => {
+      const index = window.closed ? -1 : this.queue.findIndex(window.phase.passes);
+      if (index < 0) {
+        if (!window.closed)
+          for (const entry of this.queue)
+            if (entry.kind === 'command' && 'waits' in entry.command) entry.command.waits?.();
+        release();
+        return undefined;
       }
-      const [entry] = this.queue.splice(next, 1);
-      await this.run(entry!);
-    }
-    // In the turn that found nothing: what comes in after it starts a drain of its own.
-    window.draining = false;
+      const [entry] = this.queue.splice(index, 1);
+      return () => this.runNow(entry!);
+    };
+    return chain(
+      () => loop(next),
+      () => undefined,
+      (error) => {
+        release();
+        throw error;
+      },
+    );
   }
 }

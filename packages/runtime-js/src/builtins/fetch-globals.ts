@@ -11,6 +11,8 @@ import {
   NotImplementedError,
   bindHostFetch,
   captureHostStreams,
+  isWorker,
+  realmRecord,
   registerBuiltins,
   webStreams,
 } from '@riftydev/io';
@@ -36,15 +38,16 @@ export type NodeFetch = ((target: FetchTarget, hostFetch: typeof fetch) => void)
 
 /** Once per target, before guest entry; the host's fetch is captured before `part` installs. */
 export function installFetchGlobals(part: NodeFetch, target: FetchTarget = globalThis): void {
-  if (Object.hasOwn(target, installed) || typeof target.fetch !== 'function') return;
-  const realm = globalThis as typeof globalThis & { [HOST_FETCH]?: typeof fetch };
+  const slots = target === globalThis ? realmRecord : target;
+  if (Object.hasOwn(slots, installed) || typeof target.fetch !== 'function') return;
+  const realm = realmRecord as { [HOST_FETCH]?: typeof fetch };
   const nativeFetch =
     target === globalThis
       ? (realm[HOST_FETCH] ?? bindHostFetch(target.fetch.bind(target)))
       : target.fetch.bind(target);
   if (target === globalThis && !Object.hasOwn(realm, HOST_FETCH))
     Object.defineProperty(realm, HOST_FETCH, { value: nativeFetch });
-  if (target === globalThis && typeof WorkerGlobalScope !== 'undefined') {
+  if (target === globalThis && isWorker()) {
     registerBuiltins([baseBuiltins]);
     if (webStreams === undefined && part.webStreams) registerBuiltins([part.webStreams]);
     // The host's `Response`, `Blob` and stream classes for rifty's own resource I/O, before the
@@ -58,7 +61,7 @@ export function installFetchGlobals(part: NodeFetch, target: FetchTarget = globa
     installBlobKeepalive(globalThis);
   }
   part(target, nativeFetch);
-  Object.defineProperty(target, installed, { value: true });
+  Object.defineProperty(slots, installed, { value: true });
 }
 
 const WEBASSEMBLY_STREAMING_APIS = ['compileStreaming', 'instantiateStreaming'] as const;

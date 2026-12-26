@@ -6,6 +6,7 @@ import {
   inheritedGuestMaxCpus,
   validateGuestMaxCpus,
 } from './guest-max-cpus.ts';
+import { realmRecord } from './realm-record.ts';
 
 describe('guest maxCpus (ADR-0629)', () => {
   it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 53, '4', null, 4n, {}])(
@@ -34,7 +35,7 @@ describe('guest maxCpus (ADR-0629)', () => {
     expect(guestMaxCpus()).toBe(6);
     expect(inheritedGuestMaxCpus()).toBe(6);
     expect(() =>
-      Reflect.deleteProperty(globalThis, Symbol.for('rifty.host.guest-max-cpus.v1')),
+      Reflect.deleteProperty(realmRecord, Symbol.for('rifty.host.guest-max-cpus.v1')),
     ).not.toThrow();
     expect(guestMaxCpus()).toBe(6);
   });

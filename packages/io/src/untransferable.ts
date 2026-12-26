@@ -6,13 +6,13 @@
  * (lowest layer): the Buffer pool slab carries it.
  */
 
+import { realmRecord } from './realm-record.ts';
+
 const KEY = Symbol.for('rifty.io.untransferable.v1');
 const GUARDED = Symbol.for('rifty.io.untransferable-guard.v1');
 // Load-time intrinsics and realm: guest replacement of `globalThis` or intrinsics cannot bypass marks.
-const realm = globalThis as typeof globalThis & {
-  [KEY]?: WeakSet<object>;
-  [GUARDED]?: true;
-} & Record<string, unknown>;
+const realm = globalThis as typeof globalThis & Record<string, unknown>;
+const record = realmRecord as { [KEY]?: WeakSet<object>; [GUARDED]?: true };
 const apply = Reflect.apply;
 const defineProperty = Object.defineProperty;
 const WeakSetCtor = WeakSet;
@@ -20,10 +20,10 @@ const weakAdd = WeakSet.prototype.add;
 const weakHas = WeakSet.prototype.has;
 
 function realmSet(): WeakSet<object> {
-  const existing = realm[KEY];
+  const existing = record[KEY];
   if (existing !== undefined) return existing;
   const set = new WeakSetCtor<object>();
-  defineProperty(realm, KEY, { __proto__: null, value: set } as PropertyDescriptor);
+  defineProperty(record, KEY, { __proto__: null, value: set } as PropertyDescriptor);
   return set;
 }
 
@@ -65,8 +65,8 @@ function wrap(owner: object | undefined, key: string, guard: (native: Method) =>
  * JS-side mark. Once per realm, before guest code; native otherwise.
  */
 export function installTransferGuard(): void {
-  if (realm[GUARDED] === true) return;
-  defineProperty(realm, GUARDED, { __proto__: null, value: true } as PropertyDescriptor);
+  if (record[GUARDED] === true) return;
+  defineProperty(record, GUARDED, { __proto__: null, value: true } as PropertyDescriptor);
   realmSet();
   const TypeErrorCtor = TypeError;
   const DataViewCtor = DataView;

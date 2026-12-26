@@ -632,6 +632,167 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
     },
     [s(), s('--', '.'), s('--', 'b', 'e'), s('--', 'e/', 'nosuch'), s('--', 'nosuch', 'other')],
   ],
+  ...Object.fromEntries(
+    ['--stat', '--numstat', '--shortstat', '--name-only', '--name-status'].map((kind) => [
+      `what each commit changed, ${kind}`,
+      [
+        (r: Repo) => {
+          r.write('bin', '\0a')
+            .write('é', 'x\n')
+            .write('d/long/name/of/it', 'y\n'.repeat(300))
+            .chmod('a', 0o755);
+          commit(r, 'kinds');
+          commit(r.write('bin', '\0ab').rm('é').rm('s').link('a', 's').chmod('bin', 0o755), 'more');
+          commit(r.chmod('bin', 0o644), 'mode of a binary');
+        },
+        [
+          ...[
+            'oneline',
+            'medium',
+            'short',
+            '%s',
+            'format:%s',
+            '%s%n',
+            'reference',
+            '',
+            'raw',
+            'format:',
+            'format:%b',
+          ].map((style) => log(kind, `--format=${style}`)),
+          log(kind, '-z', '--format=%s'),
+          log(kind, '-z', '--oneline'),
+          log(kind, '-z'),
+          s(kind, '--reverse'),
+          s(kind, '--first-parent'),
+          s(kind, '--', 'a', 'd/'),
+          s(kind, '--', './'),
+          s(kind, '-s'),
+          s('-s', kind),
+          log(kind, '-z', '--format=format:'),
+          s(kind, 'v1..side'),
+        ],
+      ],
+    ]),
+  ),
+  'several of these options': [
+    same,
+    [
+      ...[s('--stat', '--numstat', '--shortstat'), s('--stat', '--name-only')],
+      ...[
+        s('--stat=30,8,1'),
+        s('--stat=,8'),
+        s('--stat-width=20'),
+        s('--stat-count', '1', '--stat=30'),
+      ],
+      ...[s('--stat=x'), s('--stat-width=x'), s('--stat-width'), s('--stat=1,2,3,4')],
+      ...[s('--numstat=1'), s('--stat=0')],
+      s('--name-only', '-s', '--stat', '-1'),
+      s('-s', '--name-only', '--stat', '-1'),
+      s('--name-only', '-s', '--name-status', '-1'),
+      s('--name-only', '--name-status', '-s', '-1'),
+    ],
+  ],
+  'narrow names': [
+    same,
+    [0, 1, 2, 3, 4]
+      .flatMap((n) => [s('-3', `--stat=80,${n}`), s('-3', `--stat-name-width=${n}`)])
+      .concat(['width', 'graph-width', 'count'].map((part) => s('--stat', `--stat-${part}=0`)))
+      .concat([s('--name-only', '--name-status')]),
+  ],
+  'a file that became a directory': [
+    (r) => commit(r.rm('a').write('a/b', '1\n'), 'directory'),
+    [s('--name-status', '--', 'a/'), s('--name-status', '--', 'a'), s('--stat', '--', 'a/b')],
+  ],
+  'files from above': [
+    same,
+    [s('--name-only', '--', '../'), s('--name-only', '--', './'), s('--stat', '--', '../a')],
+    'd',
+  ],
+  'what changed in a file that is lost': [
+    (r) => lose(r, 'main:a'),
+    [s('--name-only'), s('--name-status', '--', 'a')],
+  ],
+  'git diff by the whole path': [
+    (r) => {
+      commit(r.write('lib/a', '1\n').write('lib.txt', '1\n').write('lib-a', '1\n'), 'lib');
+      return r.write('lib/a', '2\n').write('lib.txt', '2\n').write('lib-a', '2\n');
+    },
+    ['--stat', '--numstat', '--name-only', '--name-status'].flatMap((kind) => [
+      ['diff', kind],
+      ['diff', kind, 'HEAD'],
+    ]),
+  ],
+  'git diff of names': [
+    (r) => {
+      commit(
+        r.write('é', '1\n').write('t\tb', '1\n').write('l', '1\n').write('ok', '1\n'),
+        'names',
+      );
+      r.write('é', '2\n').write('t\tb', '2\n').write('ok', '2\n').rm('l').link('a', 'l').rm('b');
+      return r.write('n é', 'new\n').git('add', 'n é');
+    },
+    ['--name-only', '--name-status'].flatMap((kind) => [
+      ...[
+        ['diff', kind],
+        ['diff', kind, '--cached'],
+        ['diff', kind, 'HEAD'],
+        ['diff', kind, 'HEAD~1', 'HEAD'],
+        ['diff', kind, 'HEAD~1'],
+      ],
+    ]),
+  ],
+  'git diff of names as they are': [
+    (r) => {
+      commit(r.write('é', '1\n'), 'names');
+      return r.write('é', '2\n').git('config', 'core.quotePath', 'off');
+    },
+    ['--name-only', '--stat', '--numstat'].map((kind) => ['diff', kind]),
+  ],
+  'what a history cut short changed': [
+    (r) => r.write('.git/shallow', native(r.dir, ['rev-parse', 'main~2']).out),
+    [s('--stat')],
+  ],
+  'git diff of a range': [
+    (r) => {
+      r.git('checkout', '-qb', 'apart', 'v1');
+      commit(r.write('a', 'apart\n'), 'apart').git('checkout', '-q', 'main');
+      return commit(r.write('app/[slug]/page.tsx', 'page\n'), 'route').write('b', '2\n');
+    },
+    [
+      ...['--stat', '--name-only', '--name-status', '--numstat'].flatMap((kind) => [
+        ['diff', kind, 'apart..main'],
+        ['diff', kind, 'apart...main'],
+        ['diff', kind, 'main...', '--', 'a'],
+      ]),
+      ['diff', '--name-only', '..apart'],
+      ['diff', '--name-only', 'apart...HEAD', 'app/[slug]/page.tsx'],
+      ['diff', '--name-only', 'main~1..HEAD', '--', 'app/[slug]/page.tsx'],
+      ['diff', '--name-only', 'main..nope'],
+      ['diff', '--name-only', 'nope...main'],
+      ['diff', 'main..main'],
+    ],
+  ],
+  'git diff in numbers': [
+    (r) => {
+      r.write('bin', '\0a').write('é', 'x\n').write('d/deep/long/n', 'y\n'.repeat(300));
+      commit(r, 'kinds').write('bin', '\0ab').write('new', '1').git('add', 'new');
+      return r.write('new', '1\n').write('a', '7').rm('é');
+    },
+    ['--stat', '--numstat', '--shortstat', '--stat=40']
+      .flatMap((kind) => [
+        ...[
+          ['diff', kind],
+          ['diff', kind, '--cached'],
+          ['diff', kind, 'HEAD~1', 'HEAD'],
+        ],
+        ...[
+          ['diff', kind, 'HEAD~1'],
+          ['diff', kind, 'HEAD', '--', 'a'],
+          ['diff', kind, 'HEAD', 'HEAD'],
+        ],
+      ])
+      .concat([['diff', '--stat', '--name-only', 'HEAD', '--', 'a']]),
+  ],
   'a range from a file': [same, [s('blob..main'), s('main..blob'), s('^blob', 'main'), s('-0')]],
   'a commit is lost': [
     (r) => lose(r, 'main~2'),
@@ -690,6 +851,8 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
       log('--pretty=raw', '--decorate=full', '-1', 'v2'),
       s('--merges'),
       s('--no-merges', '--first-parent'),
+      s('--name-status'),
+      s('--stat'),
     ],
   ],
 };
@@ -759,6 +922,20 @@ describe('git log beside git', () => {
       'git.revspec.message',
       ...Array(3).fill('git.revspec.syntax'),
     ]);
+  });
+
+  it('a pattern is refused by name in git diff', async () => {
+    const lines = [
+      ['--', '*.ts'],
+      ['HEAD', '--', 'd/*'],
+      ['HEAD~1', '--', ':!d'],
+    ];
+    const { rifty } = await session(
+      same,
+      lines.map((words) => ['diff', '--name-only', ...words]),
+    );
+    const err = expect.stringContaining('git.diff.glob-pathspec');
+    expect(rifty.said).toMatchObject(lines.map(() => ({ code: 128, err })));
   });
 
   it('a pack index of version 1 is refused by name', async () => {

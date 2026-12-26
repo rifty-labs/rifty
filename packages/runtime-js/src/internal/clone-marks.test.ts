@@ -1,3 +1,4 @@
+import { realmRecord } from '@riftydev/io';
 import { describe, expect, it } from 'vitest';
 import { installCloneAdmission } from './clone-admission.ts';
 import { assertCloneable, isMarkedAsUncloneable, markAsUncloneable } from './clone-marks.ts';
@@ -19,7 +20,7 @@ const EMPTY_MODULE = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]);
 
 describe('clone marks record', () => {
   it('one realm-global record: a second bundle copy sees the same tags', () => {
-    const record = (globalThis as Record<symbol, unknown>)[MARKS] as {
+    const record = realmRecord[MARKS] as {
       uncloneable: WeakSet<object>;
       state: { any: boolean };
     };

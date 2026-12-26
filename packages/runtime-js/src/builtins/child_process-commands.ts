@@ -1,3 +1,4 @@
+import { realmRecord } from '@riftydev/io';
 import { createChildOutput } from '@riftydev/kernel/internal';
 /**
  * The host's command executor (ADR-0595): what this machine runs for a
@@ -58,6 +59,8 @@ export type ChildCommandExit =
   | { readonly code: null; readonly signal: string };
 
 export interface ChildCommandIo extends ChildCommandStdio {
+  /** The process the program is. */
+  readonly pid?: number;
   /** Start `file <argv>` as a child of this process, as it found it (`found`: no search again); resolves its exit. */
   spawn(
     file: string,
@@ -65,7 +68,7 @@ export interface ChildCommandIo extends ChildCommandStdio {
     found: ChildCommandFound,
     stdio: ChildCommandStdio,
   ): Promise<ChildCommandExit>;
-  /** This machine's programs the runtime itself provides (`ps`, `kill`, node's path): a shell runs them by name. */
+  /** This machine's programs the runtime itself provides (`ps`, node's path): a shell runs them by name. */
   readonly programs: readonly string[];
 }
 
@@ -99,8 +102,8 @@ export interface ChildCommandExecutor {
   ): ChildCommandLookup;
 }
 
-/** Programs this machine has whatever the host installs: they read the kernel's process table. */
-export const MACHINE_PROGRAMS = ['ps', 'kill'] as const;
+/** Programs this machine has whatever the host installs. */
+export const MACHINE_PROGRAMS = ['ps'] as const;
 /** The programs runtime-js itself runs, found by name as the executor finds files. */
 const RUNTIME_PROGRAMS: readonly string[] = ['node', ...MACHINE_PROGRAMS];
 
@@ -109,7 +112,7 @@ const EXECUTOR = Symbol.for('rifty.runtime-js.child-command-executor.v1');
 
 /** Install (or with `null` remove) this realm's command executor. */
 export function installChildCommandExecutor(executor: ChildCommandExecutor | null): void {
-  Object.defineProperty(globalThis, EXECUTOR, {
+  Object.defineProperty(realmRecord, EXECUTOR, {
     value: executor,
     configurable: true,
     writable: true,
@@ -117,7 +120,7 @@ export function installChildCommandExecutor(executor: ChildCommandExecutor | nul
 }
 
 export function childCommandExecutor(): ChildCommandExecutor | null {
-  return (globalThis as { [EXECUTOR]?: ChildCommandExecutor | null })[EXECUTOR] ?? null;
+  return (realmRecord as { [EXECUTOR]?: ChildCommandExecutor | null })[EXECUTOR] ?? null;
 }
 
 const ERRNO = {
@@ -286,7 +289,7 @@ export interface HostCommandProcess {
  * handle's `'stdout'`/`'stderr'` events, its fd 0 `stdin`, read on demand.
  */
 export function startHostProcess(
-  file: string,
+  command: string,
   run: ChildCommandProgram,
   at: {
     readonly cwd: string;
@@ -307,13 +310,14 @@ export function startHostProcess(
 ): ProcessHandle {
   const wiring: { handle?: ProcessHandle } = {};
   const handle = globalProcessManager.spawn(
-    file,
+    command,
     async (io) => {
       const own = wiring.handle;
       if (own === undefined) throw new Error('child_process: command started before wiring');
       let replaced = false;
       const host = terminal ? hostTerminalStdio(terminal, () => own.pid) : undefined;
       const exit = await run({
+        pid: own.pid,
         cwd: at.cwd,
         env: at.env,
         // A read without a signal is the program's own (its commands run in its process): killed,
@@ -348,7 +352,7 @@ export function startHostProcess(
 
 /** {@link startHostProcess} with pipes: its own fd 0 pipe, or the parent's `inherited` one. */
 export function startHostCommand(
-  file: string,
+  command: string,
   run: ChildCommandProgram,
   at: Parameters<typeof startHostProcess>[2],
   spawnChild: Parameters<typeof startHostProcess>[3],
@@ -359,7 +363,7 @@ export function startHostCommand(
   const stdout = createChildOutput(Duplex);
   const stderr = createChildOutput(Duplex);
   const queue = new StdinQueue(Writable);
-  const handle = startHostProcess(file, run, at, spawnChild, inherited ?? queue, terminal);
+  const handle = startHostProcess(command, run, at, spawnChild, inherited ?? queue, terminal);
   handle.on(
     'stdout',
     bindFrame((chunk) => stdout.push(chunk)),

@@ -1,0 +1,62 @@
+{
+  "dist": {
+    "shasum": "34689679c1d4868100519b746d3f9d21d4a6954b",
+    "tarball": "https://registry.npmjs.org/@types/estree/-/estree-1.0.11.tgz",
+    "fileCount": 6,
+    "integrity": "sha512-YBdNe5JcjYR0sPhJW1QIeRCmI11YhYvaRuGCs9+WCeTTb+Yhb2BE2XMe5/wAqF10FK5g3+q1PDhQABfT7aX0gg==",
+    "signatures": [
+      {
+        "sig": "MEQCIGXzQq2XjKioJv36U+QU+J4dK6yPOYTjquxFtB2BqSiDAiADIzotgjb4o8n1PpQaWzAUELtvoKyovZFbhpu7cuEeHA==",
+        "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+      },
+      {
+        "sig": "MEUCIQDGmCz775CrELiiihv/9QsLcv/+SjpjRgLzGB3///F3LQIgGiZWVOs8QakBuBbMM6VDx+wwe3FB2pkdf/tKFhNGxcY=",
+        "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+      }
+    ],
+    "unpackedSize": 26448
+  },
+  "main": "",
+  "name": "@types/estree",
+  "types": "index.d.ts",
+  "nonNpm": true,
+  "license": "MIT",
+  "scripts": {},
+  "_npmUser": {
+    "name": "types",
+    "email": "ts-npm-types@microsoft.com"
+  },
+  "homepage": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/estree",
+  "repository": {
+    "url": "https://github.com/DefinitelyTyped/DefinitelyTyped.git",
+    "type": "git",
+    "directory": "types/estree"
+  },
+  "description": "TypeScript definitions for estree",
+  "directories": {},
+  "maintainers": [
+    {
+      "name": "types",
+      "email": "ts-npm-types@microsoft.com"
+    }
+  ],
+  "_nodeVersion": "26.13.1",
+  "contributors": [
+    {
+      "url": "https://github.com/RReverser",
+      "name": "RReverser",
+      "githubUsername": "RReverser"
+    }
+  ],
+  "dependencies": {},
+  "_hasShrinkwrap": false,
+  "peerDependencies": {},
+  "typeScriptVersion": "5.6",
+  "_npmOperationalInternal": {
+    "tmp": "tmp/estree_1.0.11_1795579512174_0.6373835641236139",
+    "host": "s3://npm-registry-packages-npm-production"
+  },
+  "typesPublisherContentHash": "e66e92b82b1fc218fb08468462a8cddf802f819af6c1c7fa752de8ee2f0f1a9c",
+  "_id": "@types/estree@1.0.11",
+  "version": "1.0.11"
+}

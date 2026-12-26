@@ -70,9 +70,11 @@ const c: ParityCase = {
       server = await serve({}, (s) => s.on('error', () => {}).resume().end('x'));
       events = [];
       socket = heard(net.connect(at).resume(), events);
-      socket.on('end', () => setTimeout(() => events.push('write ' + socket.write('q', (e) => events.push('cb ' + e.code + ' ' + e.message))), 40));
-      await soon(120);
+      await closed(socket);
+      await new Promise((ok) => events.push('write ' + socket.write('q', (e) => ok(events.push('cb ' + e.code + ' ' + e.message)))));
       console.log('after the end', events.join());
+      // An event after the callback is printed until the realm ends.
+      events.push = (what) => console.log('late:', what);
       await stop(server);
 
       // The async context: the listener's and the client's.

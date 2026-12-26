@@ -8,7 +8,7 @@
  * (workerData/parentPort propagation) is unchanged and stays covered by
  * `tests/conformance/builtins/worker_threads.test.ts`.
  */
-import { Writable } from '@riftydev/io';
+import { Writable, realmRecord } from '@riftydev/io';
 import {
   KERNEL_PROCESS_SPEC_KEY,
   type ProcessHandle,
@@ -67,7 +67,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   (globalThis as Coi).crossOriginIsolated = false;
   publishKernelEntryBootstrap(null);
-  Reflect.deleteProperty(globalThis, KERNEL_PROCESS_SPEC_KEY);
+  Reflect.deleteProperty(realmRecord, KERNEL_PROCESS_SPEC_KEY);
   resetNodeEntryWorkerUrl();
   setProcessCwd('/workspace');
   resetSyncMirror();
@@ -447,6 +447,7 @@ globalThis.onmessage = ({ data }) => {
           { RIFTY_SQLITE_WASM_URL: 'https://host.test/sqlite.wasm' },
           {
             kind: 'worker-thread',
+            mapsTold: new Uint8Array(1),
             remoteFs: true,
             threadId: worker.threadId,
           },
@@ -694,6 +695,7 @@ globalThis.onmessage = ({ data }) => {
           },
           {
             kind: 'worker-thread',
+            mapsTold: new Uint8Array(1),
             remoteFs: true,
             threadId: worker.threadId,
           },

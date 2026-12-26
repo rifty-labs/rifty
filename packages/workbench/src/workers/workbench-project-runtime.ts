@@ -267,6 +267,7 @@ export function createWorkbenchProjectRuntime(
             lifecycle: previews,
             boot: (ctx, origin) =>
               child.boot({
+                command: directNodeServerCommand ?? undefined,
                 signal: ctx.signal,
                 foreground: ctx.foreground,
                 process: ctx.process,
@@ -330,18 +331,29 @@ export function createWorkbenchProjectRuntime(
           : {}),
       }),
     );
-    const executeInstalledBin: BinExecutor = async (binPath, args, ctx) => {
+    const executeInstalledBin: BinExecutor = async (binPath, args, ctx, spelled) => {
       await options.packageState.reassertTemplateNodeModules(options.packageConfig);
-      return childBinExecutor(binPath, args, ctx);
+      return childBinExecutor(binPath, args, ctx, spelled);
     };
-    const spawnNpm = (entryPath: string, args: readonly string[], ctx: CommandContext) =>
-      spawnNodeEntry({ kind: 'program', entryPath, execArgv: [] }, [...args], ctx);
+    /** `line`: the title npm gives its process. */
+    const spawnNpm = (
+      entryPath: string,
+      line: string,
+      args: readonly string[],
+      ctx: CommandContext,
+    ) =>
+      spawnNodeEntry(
+        { kind: 'program', entryPath, execArgv: [] },
+        [...args],
+        ctx,
+        [line, ...args].join(' '),
+      );
     const shell = new Shell({
       shName,
       cwd: reachableCwd(namespace.fileSystem, projectSeedCwd(namespace, cwd), layout.publicRoot),
       externalNpx: !!originalNpm,
       ...(options.npm && !originalNpm
-        ? { npxPackages: (args, ctx) => spawnNpm(NPX_CLI, args, ctx) }
+        ? { npxPackages: (args, ctx) => spawnNpm(NPX_CLI, 'npm exec', args, ctx) }
         : {}),
       env,
       uid: RIFTY_ACCOUNT.uid,
@@ -390,7 +402,7 @@ export function createWorkbenchProjectRuntime(
       shell.registerCommand('npm', async (args, ctx) => {
         const route = routeNpm(args);
         if (route.by === 'refusal') throw npmRefusal(route.command, route.instead);
-        if (route.by === 'original' && options.npm) return spawnNpm(NPM_CLI, args, ctx);
+        if (route.by === 'original' && options.npm) return spawnNpm(NPM_CLI, 'npm', args, ctx);
         try {
           return await npm(route.by === 'rifty' ? [...route.args] : args, ctx);
         } catch (error) {
@@ -402,6 +414,7 @@ export function createWorkbenchProjectRuntime(
       execution: OwnerNodeExecution,
       scriptArgs: readonly string[],
       ctx: CommandContext,
+      command: string,
     ): Promise<ProcessExit> => {
       const sid = `workbench-node-${++nodeSequence}`;
       const previewScope = createPreviewScope();
@@ -416,11 +429,13 @@ export function createWorkbenchProjectRuntime(
           sid,
           previewScope,
           guestRoots,
+          command,
         }),
       );
     };
     shell.registerCommand('node', async (args, ctx): Promise<ShellCommandResult> => {
       const invocation = classifyNodeInvocation(args);
+      const command = ['node', ...args].join(' ');
       switch (invocation.kind) {
         case 'version':
         case 'v8Options':
@@ -443,6 +458,7 @@ export function createWorkbenchProjectRuntime(
             noInput
               ? { ...ctx, stdin: { read: async () => null, ready: () => 'file' as const } }
               : ctx,
+            command,
           );
         }
         case 'entry': {
@@ -451,6 +467,7 @@ export function createWorkbenchProjectRuntime(
             { kind: 'program', entryPath, execArgv: invocation.execArgv ?? [] },
             invocation.scriptArgs,
             ctx,
+            command,
           );
         }
       }

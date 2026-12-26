@@ -172,14 +172,15 @@ describe('no host reach (I3)', () => {
     await expect(running).resolves.toEqual({ stdout: 'done\n', stderr: '', exitCode: 0 });
   });
 
-  it("the guest realm adds no global name beyond rifty's own runtime table", async () => {
-    const list = 'console.log(JSON.stringify(Object.getOwnPropertyNames(globalThis).sort()))';
-    const nodeNames = new Set(JSON.parse((await nodeEval(list)).stdout) as string[]);
-    const guest = await runCode(list);
-    const extras = (JSON.parse(guest.stdout) as string[]).filter((n) => !nodeNames.has(n));
-    // `__rifty` is rifty's own runtime table (`publishRuntimeGlobal`), `ª` the async context frame
-    // rewritten code reads (ADR-0636); the host bridge and every `__riftyHost_*` binding are gone
-    // before guest code runs.
-    expect(extras).toEqual(['__rifty', 'ª']);
+  it("the guest realm has Node's global names, rifty's two, and the declared gaps", async () => {
+    const list = 'console.log(JSON.stringify(Reflect.ownKeys(globalThis).map(String).sort()))';
+    const node = JSON.parse((await nodeEval(list)).stdout) as string[];
+    const guest = JSON.parse((await runCode(list)).stdout) as string[];
+    // Declared (compat isolate-host.md, "Global names"); the host bridge and every `__riftyHost_*`
+    // binding are gone before guest code runs.
+    expect({
+      extra: guest.filter((name) => !node.includes(name)),
+      missing: node.filter((name) => !guest.includes(name)),
+    }).toEqual({ extra: ['Symbol(rifty.realm.v1)', 'ª'], missing: [] });
   });
 });

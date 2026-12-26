@@ -258,9 +258,16 @@ export interface DiffHunk {
 export interface DiffEntry {
   filepath: string;
   change: DiffChange;
+  /** Six digits; none on a side the file is not on. */
+  oldMode?: string;
+  newMode?: string;
   hunks: DiffHunk[];
   /** Binary content — rendered as git's `Binary files … differ` (no text hunks). */
   binary?: boolean;
+  /** Added and deleted lines, a missing newline at the end told apart; none of binary content. */
+  lines?: { added: number; deleted: number };
+  /** Bytes before and after, of binary content. */
+  sizes?: [before: number, after: number];
 }
 
 /** Which trees `diff()` compares. */
