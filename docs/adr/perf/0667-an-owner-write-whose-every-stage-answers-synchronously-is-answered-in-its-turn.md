@@ -24,9 +24,12 @@ Even with every queue empty, each stage awaited, so an idle write took 19 microt
   publish, reply); only the turns between them go when no step waits.
 - Sync throw vs rejection is one class: a `*Now` result is only returned or handed to a helper,
   never awaited, chained or bound (`pnpm check:maybe-sync`); callers wanting a Promise use `later`.
-  The check reads names: it does not see a result under another name (an unannotated wrapper, a
-  `VfsMutationGuard`-typed value, a destructured alias, a call inside a callback) or outside
-  `packages/workbench/src`; there each caller takes both (`guardVfsMutations`, the dispatcher).
+  A return inside a `try` block is refused (its catch sees the throw, never the rejection; its
+  `finally` runs before a Promise settles). The check reads names: it does not see a result
+  under another name (an unannotated wrapper, a `VfsMutationGuard`-typed value, a destructured
+  alias, a namespace import, a call inside a callback, a `*Now` handed to a helper's `final`) or
+  outside `packages/workbench/src`; there each caller takes both (`guardVfsMutations`, the
+  dispatcher).
 - Idle is "nothing ahead, nothing in transit": a barrier's held writes run when it opens, in
   arrival order, in that turn up to their FIFO entry, so none arrives at an empty FIFO behind a
   released one (`owner-inline-write.fault.test.ts` › the barrier gate …). Main's gate (a Promise

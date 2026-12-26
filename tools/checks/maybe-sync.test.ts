@@ -52,6 +52,34 @@ describe('maybe-sync class gate (ADR-0667)', () => {
     ).toEqual([]);
   });
 
+  it('refuses a raw result returned from inside a try: its throw and its rejection part ways', () => {
+    expect(
+      rules(`
+        function guarded(port: { writeNow(): MaybeSync<void> }) {
+          try {
+            return port.writeNow();
+          } catch {
+            return undefined;
+          }
+        }
+        function cleaned(port: { writeNow(): MaybeSync<void> }) {
+          try {
+            return port.writeNow();
+          } finally {
+            port.toString();
+          }
+        }
+        function handled(port: { writeNow(): MaybeSync<void> }) {
+          try {
+            port.toString();
+          } catch {
+            return port.writeNow();
+          }
+        }
+      `),
+    ).toEqual(['use@4', 'use@11']);
+  });
+
   it('follows a *Now function value only into *Now names and helpers', () => {
     expect(
       rules(`

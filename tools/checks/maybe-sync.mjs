@@ -90,9 +90,20 @@ function inReturnPosition(node) {
       current = parent;
       continue;
     }
-    if (ts.isReturnStatement(parent)) return true;
+    if (ts.isReturnStatement(parent)) return !insideTryBlock(parent);
     return ts.isArrowFunction(parent) && parent.body === current;
   }
+}
+
+/** A `try` around a return sees its throw now, never its rejection; its `finally` runs before a
+ * Promise settles. `always`/`chain` take both. */
+function insideTryBlock(node) {
+  for (let current = node; current.parent !== undefined; current = current.parent) {
+    const parent = current.parent;
+    if (ts.isFunctionLike(parent)) return false;
+    if (ts.isTryStatement(parent) && parent.tryBlock === current) return true;
+  }
+  return false;
 }
 
 function rawHelperNames(sourceFile) {
