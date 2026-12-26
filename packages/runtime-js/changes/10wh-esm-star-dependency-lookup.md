@@ -1,0 +1,1 @@
+- Faster imports of ES modules that re-export many dependencies with `export *`.
