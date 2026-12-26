@@ -65,13 +65,13 @@ export function reportMiss(
   const path = name.includes('/') ? resolve(state.cwd, name) : name;
   const { status, message, bare } = commandMiss(name, reason, { dash, exec, path });
   // A dash's own command names no file `.` reads, a program it lacks does.
-  if (!bare && (exec || where === '')) {
+  if (!bare && (exec || !where)) {
     report(message);
     return status;
   }
   const known = reason === 'bare' && message.endsWith(': command not found');
   const like = known && suggestCommandName(name, names());
   const hint = like ? `Did you mean '${like}'?\n` : '';
-  writerOf(fds, 2).write(`${where}${message}\n${hint}`);
+  writerOf(fds, 2).write(`${where?.() ?? ''}${message}\n${hint}`);
   return status;
 }

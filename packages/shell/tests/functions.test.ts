@@ -13,6 +13,28 @@ function shell(options: ShellOptions = {}, files: Readonly<Record<string, string
   return { fileSystem, sh: new Shell({ cwd: '/w', env: {}, fileSystem, execSh, ...options }) };
 }
 
+it('sourcing successful commands does not read the script prefix for every line', async () => {
+  const script = 'echo ok\ncommand echo ok\n'.repeat(128);
+  const { sh } = shell({}, { '/w/run.sh': script });
+  const { slice } = String.prototype;
+  let prefixChars = 0;
+  String.prototype.slice = function (start, end) {
+    const part = slice.call(this, start, end);
+    if (start === 0 && this === script) prefixChars += part.length;
+    return part;
+  };
+  try {
+    expect(await sh.run('. ./run.sh')).toMatchObject({
+      exitCode: 0,
+      stdout: 'ok\n'.repeat(256),
+      stderr: '',
+    });
+  } finally {
+    String.prototype.slice = slice;
+  }
+  expect(prefixChars).toBeLessThanOrEqual(script.length);
+});
+
 describe('a terminal keeps functions', () => {
   it('to the next line, and names them on Tab, until `exit`', async () => {
     const { sh } = shell();

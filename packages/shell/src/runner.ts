@@ -43,7 +43,7 @@ export interface Call {
   /** `command -p`: there only, not in the project's `node_modules/.bin`. */
   readonly standard?: true;
   /** Before a diagnostic that names no shell: the line of the file `.` reads, else nothing. */
-  readonly where: string;
+  readonly where: (() => string) | undefined;
   /** The shell's own diagnostic about it. */
   report(message: string): void;
   /** `exec`: the command's descriptors are the shell's from here. */
@@ -596,7 +596,7 @@ export class Runner {
       const value = (each: string) => this.expansion.value(each, { state, at });
       const evaluate = (source: Source): Promise<void> =>
         this.evaluate(source, state, on, at, main);
-      const where = this.source.file === undefined ? '' : this.where(this.line(at));
+      const where = this.source.file === undefined ? undefined : () => this.where(this.line(at));
       return {
         ...{ name: name!, args, state, fds: on, assigned, env, search, where },
         ...{ report, evaluate, value, keep: () => keep(fds, on) },
