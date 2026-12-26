@@ -827,6 +827,48 @@ describe('owner VFS applied mutation journal', () => {
     }
   });
 
+  it('publishes sibling copies and replacements without comparing every pair of paths', () => {
+    const fs = new MemoryFsSync();
+    fs.mkdirSync('/bulk', {});
+    fs.writeFileSync('/source', encoder.encode('data'));
+    const { authority, appliedMutations } = createOwnerVfsAuthorityComposition(fs, {
+      ownerEpoch: 'bulk-owner',
+    });
+    const cursor = appliedMutations.openCursor();
+    const intents = Array.from(
+      { length: 64 },
+      (_, i): VfsMutationIntent =>
+        i % 2 === 0
+          ? { kind: 'copy', sourcePath: '/source', targetPath: `/bulk/${i}` }
+          : { kind: 'replace', path: `/bulk/${i}` },
+    );
+    // Count prefix probes only during synchronous publication, independent of machine speed.
+    const startsWith = String.prototype.startsWith;
+    let probes = 0;
+    try {
+      appliedMutations.withSemanticReplacementsNow(intents, () => {
+        for (const intent of intents) {
+          if (intent.kind === 'copy') authority.copyFileSync(intent.sourcePath, intent.targetPath);
+          if (intent.kind === 'replace')
+            authority.writeFileSync(intent.path, encoder.encode('new'));
+        }
+        String.prototype.startsWith = function (prefix, position) {
+          if (startsWith.call(prefix, '/bulk/')) probes++;
+          return startsWith.call(this, prefix, position);
+        };
+      });
+    } finally {
+      String.prototype.startsWith = startsWith;
+    }
+    expect(cursor.peek().map((record) => record.mutations)).toEqual(
+      intents.map((intent) =>
+        intent.kind === 'replace' ? [{ kind: 'reset', rootPath: intent.path }] : [],
+      ),
+    );
+    cursor.close();
+    expect(probes).toBeLessThanOrEqual(intents.length * 3);
+  });
+
   it('keeps each buffered structural fact on its exact applied revision', async () => {
     const fs = new MemoryFsSync();
     fs.mkdirSync('/project', { recursive: true });
