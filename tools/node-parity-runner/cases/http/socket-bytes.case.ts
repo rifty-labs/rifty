@@ -38,7 +38,7 @@ const c: ParityCase = {
           if (body.length < length) body += ' cut';
           text = text.slice(length);
         }
-        out.push([status, headers.join(', '), body].join(' | '));
+        out.push([status, headers.join(', '), body.length > 1000 ? body.length : body].join(' | '));
       }
       return out;
     }
@@ -49,6 +49,7 @@ const c: ParityCase = {
       const { pathname } = new URL(req.url, 'http://x');
       if (pathname === '/chunks') { res.write('one'); setTimeout(() => res.end('two'), 20); }
       else if (pathname === '/length') res.setHeader('content-length', 5).end('whole');
+      else if (pathname === '/large') { res.write('x'.repeat(100_000)); res.end('.'); }
       else if (pathname === '/204') res.writeHead(204).end();
       else if (pathname === '/304') res.writeHead(304, { etag: 'x' }).end();
       else if (pathname === '/headers') {
@@ -123,8 +124,26 @@ const c: ParityCase = {
         setTimeout(() => s.destroy(), 50);
       });
       await talk('ended with its request', (s) => s.end(get('/length')));
+      await talk('two, ended at once', (s) => s.end(get('/length') + get('/204')));
+      await talk('two, read once they are written', async (s) => {
+        s.pause();
+        await new Promise((resolve) => s.write(get('/large') + get('/large', close), resolve));
+        s.resume();
+      });
       await new Promise((resolve) => setTimeout(resolve, 50));
       console.log(seen.join(', '));
+
+      const old = http.createServer((req, res) => res.end('old'));
+      const next = http.createServer((req, res) => res.end('new'));
+      await once(old.listen(0), 'listening');
+      const { port: shared } = old.address();
+      await talk('its server gave the port to another', async (s) => {
+        await once(s, 'connect');
+        old.close();
+        await once(next.listen(shared), 'listening');
+        s.write(get('/', close));
+      }, { options: { port: shared } });
+      next.close();
     
       const states = [];
       const s = new net.Socket();

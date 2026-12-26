@@ -36,7 +36,7 @@ import { connRefusedError } from './client-upgrade.ts';
 import { ConnectRefusal, type SocketPeer, connectRefusal } from './connect-options.ts';
 import { bodyless, transportDecodedHeaders } from './decoded-headers.ts';
 import { exchangeWithPort, loopbackAddress, portAnswers, wholeBody } from './exchange.ts';
-import { maxHeaderSize } from './methods.ts';
+import { METHODS, maxHeaderSize } from './methods.ts';
 import { checkShouldUseProxy, parseProxyConfigFromEnv } from './proxy-config.ts';
 import { fetchHttp, isRegistryOrigin } from './registry-route.ts';
 import type { Wire, WireRequest } from './wire.ts';
@@ -138,8 +138,7 @@ export class Socket extends ClientSocket {
   #peer: Peer | undefined;
   /** The server of this realm it connected to: a `ClientRequest` goes to no other. */
   #server: PortRegistration | undefined;
-  /** Bytes of the program's own went in. */
-  raw = false;
+  #sent = false;
   #wire: Wire | undefined;
   #loading: Promise<Wire> | undefined;
   #refed = true;
@@ -177,9 +176,15 @@ export class Socket extends ClientSocket {
     return this.writable ? 'writeOnly' : 'closed';
   }
 
+  /** Bytes of the program's own went in, or wait to. */
+  get raw(): boolean {
+    return this.#sent || this.writableLength > 0;
+  }
+
   /** Whether a `ClientRequest` may take it. */
   get free(): boolean {
-    return this.#peer?.kind === 'loopback' && !this.raw && !this.used && !this.destroyed;
+    const { raw, used, writable } = this;
+    return this.#peer?.kind === 'loopback' && !raw && !used && writable;
   }
 
   get outside(): boolean {
@@ -343,7 +348,7 @@ export class Socket extends ClientSocket {
       cb(this.#peer ? undefined : socketClosedError());
       return;
     }
-    this.raw = true;
+    this.#sent = true;
     // net.js _writeGeneric: Writable queues subsequent writes behind this one.
     // _construct would fail them all before the connection's close event.
     if (this.connecting) {
@@ -429,6 +434,7 @@ export class Socket extends ClientSocket {
           concat: unpooledConcat,
           copy: unpooledCopy,
           isToken: isHttpToken,
+          methods: METHODS,
           maxHeaderSize,
           bodyless,
           shownHeaders: transportDecodedHeaders,
@@ -447,11 +453,12 @@ export class Socket extends ClientSocket {
     const target = url.origin + path;
     const headers = request.headers as [string, string][];
     if (kind === 'loopback')
-      return exchangeWithPort(port, loopbackAddress(url.hostname), {
-        ...request,
-        url: target,
-        headers,
-      });
+      return exchangeWithPort(
+        port,
+        loopbackAddress(url.hostname),
+        { ...request, url: target, headers },
+        this.#server,
+      );
     const body = request.body && (await wholeBody(request.body, signal));
     return fetchHttp(target, { method, headers, body, signal }, 'socket');
   }

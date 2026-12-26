@@ -89,7 +89,7 @@ it.each([{ host: 'other.test' }, { port: 8443 }])(
   async (options) => {
     const socket = registry(443, host, options);
     const failed = new Promise((resolve) => socket.once('error', resolve));
-    socket.end(get('/one'));
+    socket.end(get('/one', `${options.host ?? host}:${options.port ?? 443}`));
     expect(await failed).toMatchObject({ code: 'ENOTFOUND', hostname: options.host ?? host });
   },
 );

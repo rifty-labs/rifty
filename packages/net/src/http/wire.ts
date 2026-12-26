@@ -38,6 +38,7 @@ export interface WireTools {
   readonly concat: (parts: Uint8Array[]) => Uint8Array;
   readonly copy: (part: Uint8Array) => Uint8Array;
   readonly isToken: (name: string) => boolean;
+  readonly methods: readonly string[];
   readonly maxHeaderSize: number;
   readonly bodyless: (method: string, status: number) => boolean;
   readonly shownHeaders: (method: string, response: Response) => Headers | undefined;
@@ -50,6 +51,10 @@ export interface WireTools {
 const REGISTRY_UPLOAD = 16 * 1024 * 1024;
 /** Of an upload its server has not read. */
 const UPLOAD_ROOM = 64 * 1024;
+/** Of requests that wait for the answers before them: about what Node's kernel takes. */
+const QUEUE_ROOM = 2.5 * 1024 * 1024;
+/** Node's `headersTimeout`. */
+const HEAD_MS = 60_000;
 /** Silence after which a program that only listens is told: under the 10 s a client gives a server. */
 const GREETING_MS = 5_000;
 
@@ -94,6 +99,11 @@ class Decoder {
     return this.#state !== 'head' || this.#headBytes > 0;
   }
 
+  /** In the middle of a request's head. */
+  get inHead(): boolean {
+    return this.#state === 'head' && this.#headBytes > 0;
+  }
+
   *write(chunk: Buffer): Generator<Head | Uint8Array | typeof END, void, void> {
     for (let at = 0; at < chunk.length; ) {
       if (this.#state === 'data') {
@@ -117,11 +127,7 @@ class Decoder {
         throw this.#line.refusal('headerSize');
       if (lf < 0) {
         // Another protocol is told at its first bytes: its line may never end.
-        if (
-          this.#state === 'head' &&
-          !this.#target &&
-          !/^[A-Z]+(?: [^\r\n]*)?\r?$/.test(this.#text)
-        )
+        if (this.#state === 'head' && !this.#target && !this.#begins(this.#text))
           throw this.#line.refusal('HTTP1.1');
         return;
       }
@@ -131,6 +137,14 @@ class Decoder {
       this.#text = '';
       yield* this.#accept(line);
     }
+  }
+
+  /** Whether a request may still begin so; `PRI` and `CONNECT` are told once the line is there. */
+  #begins(text: string): boolean {
+    if (text === '\r') return true;
+    const space = text.indexOf(' ');
+    if (space < 0) return ['PRI', ...this.#tools.methods].some((name) => name.startsWith(text));
+    return ['PRI', ...this.#tools.methods].includes(text.slice(0, space));
   }
 
   *#accept(line: string): Generator<Head | typeof END, void, void> {
@@ -175,8 +189,8 @@ class Decoder {
     const { refusal } = this.#line;
     if (line.startsWith('CONNECT ')) throw refusal('CONNECT');
     if (line.startsWith('PRI ')) throw refusal('HTTP2');
-    const [, method, path] = /^([A-Z]+) ([!-~]+) HTTP\/1\.1$/.exec(line) ?? [];
-    if (!method || !path) throw refusal('HTTP1.1');
+    const [, method, path] = /^(\S+) ([!-~]+) HTTP\/1\.1$/.exec(line) ?? [];
+    if (!method || !path || !this.#tools.methods.includes(method)) throw refusal('HTTP1.1');
     if (!path.startsWith('/') || /[#\\]/.test(path) || (this.#registry && path.startsWith('//')))
       throw refusal('target');
     return { method, path };
@@ -210,14 +224,14 @@ class Decoder {
     if (all('expect').length) throw refusal('expect');
     if (all('trailer').length) throw refusal('trailers');
     const [length = '0', ...more] = all('content-length');
-    const [coding] = all('transfer-encoding');
+    const [coding, ...codings] = all('transfer-encoding');
     if (
       !/^\d+$/.test(length) ||
       more.length ||
       (coding !== undefined && all('content-length').length)
     )
       throw refusal('content-length');
-    if (coding !== undefined && coding.toLowerCase() !== 'chunked')
+    if (codings.length || (coding !== undefined && coding.toLowerCase() !== 'chunked'))
       throw refusal('transfer-encoding');
     this.#chunked = coding !== undefined;
     this.#left = Number(length);
@@ -280,7 +294,6 @@ class Exchange {
     return upload;
   }
 
-  /** `part`: a copy, the program may reuse its buffer. */
   async give(part: Uint8Array): Promise<void> {
     this.#upload?.enqueue(part);
     if (this.#upload && (this.#upload.desiredSize ?? 1) <= 0)
@@ -317,6 +330,16 @@ export class Wire {
   /** The stream asked for more since it was last given something. */
   #wanted = false;
   #resume: (() => void) | undefined;
+  /** Writes not read to their end, one behind another, and what they hold. */
+  #writes = 0;
+  #held = 0;
+  #reading: Promise<void> = Promise.resolve();
+  /** A request behind one that is not answered yet. */
+  #queued = false;
+  /** Tells the program its write went out. */
+  #tell: (() => void) | undefined;
+  /** The program's FIN is in. */
+  #ended = false;
 
   constructor(line: Line, tools: WireTools) {
     this.#line = line;
@@ -329,38 +352,78 @@ export class Wire {
     });
   }
 
-  async write(chunk: Buffer): Promise<void> {
+  /** Settles once `chunk` went out: read, or waiting behind an answer the program has yet to take. */
+  write(chunk: Buffer): Promise<void> {
     this.#spoken = true;
     this.#wait();
+    // A copy: the program may reuse its buffer.
+    const bytes = this.#tools.copy(chunk) as Buffer;
+    this.#writes++;
+    this.#held += bytes.length;
+    return new Promise((resolve, reject) => {
+      let told = false;
+      this.#tell = () => {
+        told = true;
+        resolve();
+      };
+      if (this.#queued) this.#admit();
+      const over = (): void => {
+        this.#writes--;
+        this.#held -= bytes.length;
+      };
+      const reading =
+        this.#writes > 1 ? this.#reading.then(() => this.#read(bytes)) : this.#read(bytes);
+      this.#reading = reading.then(
+        () => {
+          over();
+          resolve();
+        },
+        (error) => {
+          over();
+          this.#abort();
+          if (told) this.#line.socket.destroy(error as Error);
+          else reject(error);
+        },
+      );
+    });
+  }
+
+  #admit(): void {
+    if (this.#held <= QUEUE_ROOM) this.#tell?.();
+  }
+
+  async #read(bytes: Buffer): Promise<void> {
+    const { socket, kind, refusal } = this.#line;
     // What came behind a head in one write is read first: it may be refused.
     let due: Exchange | undefined;
     const start = (): void => {
       if (due) void this.#run(due);
       due = undefined;
     };
-    try {
-      for (const part of this.#decoder.write(chunk)) {
-        if (part === END) {
-          this.#uploading?.uploaded();
-          this.#uploading = undefined;
-        } else if (part instanceof Uint8Array) {
-          this.#line.activity();
-          start();
-          await this.#uploading?.give(this.#tools.copy(part));
-        } else {
-          if (this.#line.kind === 'registry' && (this.#exchange || this.#closing))
-            throw this.#line.refusal('pipelining');
-          start();
-          await this.#exchange?.over;
-          if (this.#closing || this.#line.socket.destroyed) return;
-          due = this.#exchange = this.#uploading = new Exchange(part);
+    for (const part of this.#decoder.write(bytes)) {
+      if (socket.destroyed) return;
+      if (part === END) {
+        this.#uploading?.uploaded();
+        this.#uploading = undefined;
+      } else if (part instanceof Uint8Array) {
+        this.#line.activity();
+        start();
+        await this.#uploading?.give(part);
+      } else {
+        if (kind === 'registry' && (this.#exchange || this.#closing)) throw refusal('pipelining');
+        start();
+        if (this.#exchange) {
+          this.#queued = true;
+          this.#admit();
+          await this.#exchange.over;
+          this.#queued = false;
         }
+        if (this.#closing || socket.destroyed) return;
+        due = this.#exchange = this.#uploading = new Exchange(part);
       }
-      start();
-    } catch (error) {
-      this.#abort();
-      throw error;
     }
+    start();
+    if (this.#decoder.inHead) this.#wait(HEAD_MS, () => socket.destroy(refusal('incomplete')));
   }
 
   #abort(): void {
@@ -370,12 +433,24 @@ export class Wire {
 
   /** The program's FIN. */
   final(done: (error?: Error) => void): void {
-    if (this.#decoder.partial) {
-      done(this.#line.refusal('incomplete'));
+    this.#ended = true;
+    // The peer's FIN answers it, behind the last answer.
+    const over = (): void => {
+      if (!this.#exchange) this.#tools.turn(() => this.#eof());
+    };
+    const cut = () => (this.#decoder.partial ? this.#line.refusal('incomplete') : undefined);
+    if (this.#writes === 0) {
+      const error = cut();
+      done(error);
+      if (!error) over();
       return;
     }
     done();
-    if (!this.#exchange) this.#tools.turn(() => this.#eof());
+    this.#reading = this.#reading.then(() => {
+      const error = cut();
+      if (error) this.#line.socket.destroy(error);
+      else over();
+    });
   }
 
   read(): void {
@@ -531,7 +606,7 @@ export class Wire {
     const { socket, activity } = this.#line;
     return this.#turn(() => {
       // A write or an end from inside `push` is the next request's.
-      const eof = close || socket.writableEnded;
+      const eof = close || (this.#ended && this.#writes === 0);
       this.#closing = eof;
       this.#exchange = undefined;
       activity();

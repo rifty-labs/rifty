@@ -11,7 +11,7 @@ import {
 import { requestSiblingRealm } from '../cross-realm/loopback.ts';
 import { claimWon } from '../cross-realm/port-claim.ts';
 import { portHolder } from '../cross-realm/realm-life.ts';
-import { localServer } from '../port-registrations.ts';
+import { type PortRegistration, localServer } from '../port-registrations.ts';
 import { dispatchToPort, isPortBound } from '../registry.ts';
 import { connRefusedError } from './client-upgrade.ts';
 import { transportDecodedHeaders } from './decoded-headers.ts';
@@ -26,14 +26,18 @@ export function loopbackAddress(hostname: string): string {
   return hostname.includes(':') ? '::1' : '127.0.0.1';
 }
 
-/** This realm's registry, then a sibling realm that owns the port: never the machine's own loopback. */
+/**
+ * This realm's registry, then a sibling realm that owns the port: never the machine's own loopback.
+ * `server`: the connection was made to it, whoever has the port by now.
+ */
 export async function exchangeWithPort(
   port: number,
   address: string,
   request: HttpExchangeRequest,
+  server?: PortRegistration,
 ): Promise<Response> {
   const { url, method, headers, body, signal } = request;
-  if (isPortBound(port) || (await claimWon(port))) {
+  if (server || isPortBound(port) || (await claimWon(port))) {
     const init: RequestInit & { duplex: 'half' } = {
       method,
       headers: headers as [string, string][],
@@ -41,7 +45,8 @@ export async function exchangeWithPort(
       signal,
       duplex: 'half',
     };
-    return dispatchToPort(port, new Request(url, init));
+    const asked = new Request(url, init);
+    return server ? server.handler(asked) : dispatchToPort(port, asked);
   }
   const refused = connRefusedError(address, port);
   return requestSiblingRealm(port, request, CROSS_REALM_PROBE_MS, refused);

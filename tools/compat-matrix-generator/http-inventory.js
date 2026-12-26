@@ -214,7 +214,7 @@ export const httpMatrix = {
     [
       'Registry `net.connect` / `net.createConnection` / `tls.connect`',
       '⚠️',
-      'Only the configured public registry origin. A Duplex accepts sequential HTTP/1.1 requests with a matching Host. The mapped route applies its credential, method and redirect policy. At most 16 KiB of framing and 16 MiB of buffered audit data per request. The browser chooses request headers including User-Agent and Accept-Encoding. Response headers have Fetch normalization and visibility. Decoded or unknown-length bodies use chunked framing. HEAD and bodyless statuses send no body. A truncated response ends without completing its frame. Tested against Node 24.16.0 with Undici 7.26.0 in both Chromium hosts.',
+      'Only the configured public registry origin. A Duplex accepts sequential HTTP/1.1 requests with a matching Host. The mapped route applies its credential, method and redirect policy. At most 16 KiB of head and 16 MiB of buffered audit data per request. The browser chooses request headers including User-Agent and Accept-Encoding. Response headers have Fetch normalization and visibility. Decoded or unknown-length bodies use chunked framing. HEAD and bodyless statuses send no body. A truncated response ends without completing its frame. Tested against Node 24.16.0 with Undici 7.26.0 in both Chromium hosts.',
     ],
     [
       'Registry socket observations',
@@ -229,7 +229,7 @@ export const httpMatrix = {
     [
       'Other registry socket protocols',
       '❌',
-      'Raw TCP, CONNECT, upgrade, HTTP/2, non-HTTP/1.1 ALPN lists, pipelining, Expect, chunk extensions and trailers refuse by name.',
+      'Raw TCP, CONNECT, upgrade, HTTP/2, non-HTTP/1.1 ALPN lists, pipelining, Expect and trailers refuse by name.',
     ],
     [
       'Public registry mapping',
@@ -264,7 +264,7 @@ export const httpMatrix = {
     [
       '`net.Socket`, `net.connect`, `tls.connect` to a server of the project or a host outside',
       '⚠️',
-      'A Duplex that carries HTTP/1.1 (ADR-0689): what the program writes is read as requests, the answers come back as bytes. npm `undici` 6, 7 and 8 (`request`, `stream`, `fetch`, `Agent`, `MockAgent`) and discord.js equal Node on servers of the project, in and out of the process, COI and no-COI (`byte-clients.spec.ts`, `no-coi-byte-clients.spec.ts`; parity `http/socket-bytes`): keep-alive, requests one behind another, streamed bodies, abort, a broken answer, `ECONNREFUSED`, `setTimeout`, `ref`/`unref`. Outside it is the page’s fetch: CORS, request headers as `http.request`’s (row above), the upload buffered whole; `connect` and `secureConnect` tell that the page may ask, an unknown host fails with the request. Not Node’s: header names in lower case, no `1xx`, no addresses, `authorized`/`getPeerCertificate()`/`getCipher()` throw; `end()` right behind a request still gets its answer; a second `connect()` and `connect(path)` on a `new net.Socket()` throw (`net.connect(path)` works); without the port table (no-COI) a refusal takes 500 ms.',
+      'A Duplex that carries HTTP/1.1 (ADR-0689): what the program writes is read as requests, the answers come back as bytes. npm `undici` 6, 7 and 8 (`request`, `stream`, `fetch`, `Agent`, `MockAgent`) and discord.js equal Node on servers of the project, in and out of the process, COI and no-COI (`byte-clients.spec.ts`, `no-coi-byte-clients.spec.ts`; parity `http/socket-bytes`): keep-alive, requests one behind another, streamed bodies, abort, a broken answer, `ECONNREFUSED`, `setTimeout`, `ref`/`unref`. Outside it is the page’s fetch: CORS, request headers as `http.request`’s (row above), the upload buffered whole; `connect` and `secureConnect` tell that the page may ask, an unknown host fails with the request. Not Node’s: header names in lower case, no `1xx`, no addresses, `authorized`/`getPeerCertificate()`/`getCipher()` throw; `end()` right behind a request still gets an answer given later (Node’s server drops it); an answer longer than its `content-length` is cut at it; half a request head is refused after 60 s (Node’s server answers `408`), bytes of no known method at once (`400`); a second `connect()` and `connect(path)` on a `new net.Socket()` throw (`net.connect(path)` works); without the port table (no-COI) a refusal takes 500 ms.',
     ],
     [
       'Other protocols on a socket (`pg`, `ioredis`, `mongodb`, SMTP, your own), CONNECT, upgrade, HTTP/2',
