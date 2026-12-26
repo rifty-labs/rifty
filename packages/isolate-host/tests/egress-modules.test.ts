@@ -35,25 +35,6 @@ describe('module shape equals live node -e (Acceptance 1)', () => {
   });
 });
 
-/**
- * Rows declared to differ from Node, one class: a non-string argument in an error
- * message goes through rifty's `util.inspect`, which differs from Node's for these
- * shapes (`backlog/runtime-js/inspect-null-prototype-prefix`). Each must still differ: a
- * runtime fix turns this red, and the row joins the strict ones.
- */
-const DECLARED_FORMAT_ROWS = [
-  ' null-proto ',
-  ' Number object ',
-  ' nested null-proto ',
-  ' Error with stack, cause, code, subclass ',
-  'new http.Agent scheduling long ',
-];
-const declared = (line: string): boolean => {
-  const label = `${line.split(' -> ')[0]} `;
-  // ERR_INVALID_CHAR is a template literal in Node too, not %s: those rows stay strict.
-  return !label.endsWith(' bad char ') && DECLARED_FORMAT_ROWS.some((row) => label.includes(row));
-};
-
 describe('real members equal live node -e (Acceptance 2, parity cases 2–6)', () => {
   it('IP grammar, header validation, _normalizeArgs, config setters, Agents', async () => {
     const code = fixture('behaviour.cjs');
@@ -68,16 +49,7 @@ describe('real members equal live node -e (Acceptance 2, parity cases 2–6)', (
       got.map((l) => l.split(' -> ')[0]),
       ended(result),
     ).toEqual(want.map((l) => l.split(' -> ')[0]));
-    const strict = (lines: string[]) => lines.filter((l) => !declared(l));
-    expect(strict(got)).toEqual(strict(want));
-    // A declared row hides only its message text: `<label> -> throw <name> <code>` stays strict.
-    const head = (l: string) =>
-      l.split(' ').slice(0, (l.split(' -> ')[0] ?? '').split(' ').length + 4);
-    const rows = want.flatMap((l, i) => (declared(l) ? [[l, got[i] ?? ''] as const] : []));
-    expect(rows.map(([w]) => head(w)[head(w).length - 3])).toEqual(rows.map(() => 'throw'));
-    expect(rows.map(([, g]) => head(g).join(' '))).toEqual(rows.map(([w]) => head(w).join(' ')));
-    // …and must still differ there: a runtime fix turns this red.
-    expect(rows.filter(([w, g]) => w === g).map(([w]) => w)).toEqual([]);
+    expect(got).toEqual(want);
     expect(result.exitCode).toBe(0);
   });
 });

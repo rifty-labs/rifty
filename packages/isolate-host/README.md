@@ -43,7 +43,7 @@ workers.
 |---|---|---|
 | `allowSharedArrayBuffer` | true | false removes the global (`typeof SharedArrayBuffer === 'undefined'`), matching Node with `--enable-sharedarraybuffer-per-context`. Access to a shared wasm backing buffer throws `NotImplementedError('isolate-host.SharedArrayBuffer')` for this call. Ordinary buffers, wasm and Atomics keep their semantics. |
 | `timeoutMs` | 30 000 | wall-clock deadline from the call |
-| `memoryLimitMb` | 256 | isolate heap limit (min 8); adds 3 × this to its worker's RSS ceiling (B + 3 × the sum over the worker's calls, B ≥ 256 MiB: below). Below about 10 MiB (a sandbox `exec`: about 13) the rifty runtime itself does not fit and the run ends as `termination: 'memory'` (an `exec` whose files do not fit: `stateRefused: 'ERR_ISOLATE_HOST_SANDBOX_RESTORE'`, no guest code ran). Approximate, not a promise: the isolate pays for the guest bundle's text (8.1 MB), so the floor moves with `guest.js`'s size — leave headroom over it. Measured 2026-12-07, linux-x64, with the guest `URL` engine (ADR-0590): `runCode('console.log(1)')` at 10 all of 3 × 20; a sandbox `exec` of a file that writes one file at 12 295 of 300 (the other 5 refused as above), at 13 all of 100 (before it, 2026-12-06, 100 runs each, all CPUs / two: `runCode` at 9 none, at 10 100 / 97; `exec` at 11 99 / 88, at 12 100 / 100); unchanged by Node's young generation per isolate: 2026-12-09, main `0295d0daa` and it, two runs each, 10 / 13 on both, reference `isolate-host-unhandled-rejection-lost-to-gc/price.mjs`). Watched daily by `scripts/measure-edges.mjs` (workflow `nightly`: its run summary, red when the floor moved more than 1 MiB from these). The guest's files count in it: one write of N bytes needs up to 2N during the call, after it N plus what the program still holds. What a limit admits is approximate, both ways: isolated-vm's check acts at a full GC, so a program near or over its limit may end either way — on `main` `0295d0daa` too (2026-12-09, linux-x64, `runCode`, 4 at once, 40 a cell, load 5–11): at 64 a program keeping 75–90 MiB in 64 KiB arrays completed 32–38 of 40, 60 MiB 37–40, 48 MiB 40. From 128 up each isolate has Node's young generation (§What the guest gets, isolated-vm versions) carved from this heap, so V8 reaches its old-generation limit first and what gets through moves by shape — less for some (32 KiB strings: 3 900 at 128 — about 122 MiB of strings plus the runtime's ~10, over the limit — completed 39 of 40 on `main`, 0 of 40 now; 3 600 40 of 40 on both), more for others: at 128, 200 MiB of live data in 64 KiB arrays completed 15 of 40 (26 of 48 in another hold; before 0 of 88), 225 MiB 0 of 16; at 256 a program keeps about 259 MiB of 1 MiB arrays (before 250). A program under its limit that completed before still does (at 127 and 128: 88 MiB in 64 KiB arrays, 116 MiB in 1 MiB arrays, 78 MiB in small arrays, 40 of 40 each). The worker's RSS ceiling still bounds it: four 200 MiB programs at 128 peaked their worker at 697–1 010 MiB of its 1 792 (before 581–586), no worker lost. Watched: `scripts/measure-edges.mjs`; `backlog/distribution/isolate-host-memory-limit-admission-by-gc-timing` |
+| `memoryLimitMb` | 256 | isolate heap limit (min 8); adds 3 × this to its worker's RSS ceiling (B + 3 × the sum over the worker's calls, B ≥ 256 MiB: below). Below about 12 MiB (a sandbox `exec`: about 14) the rifty runtime itself does not fit and the run ends as `termination: 'memory'` (an `exec` whose files do not fit: `stateRefused: 'ERR_ISOLATE_HOST_SANDBOX_RESTORE'`, no guest code ran). Approximate, not a promise: the isolate pays for the guest bundle's text (9.2 MB), so the floor moves with `guest.js`'s size — leave headroom over it. Measured 2026-12-25, linux-x64, `guest.js` 9 176 101 B, 40 runs each: `runCode('console.log(1)')` at 9, 10 and 11 none, at 12 all; a sandbox `exec` of a one-line file at 11 none (`memory`), at 12 and 13 none (refused as above), at 14 all. Before it, 2026-12-07, linux-x64, with the guest `URL` engine (ADR-0590): `runCode('console.log(1)')` at 10 all of 3 × 20; a sandbox `exec` of a file that writes one file at 12 295 of 300 (the other 5 refused as above), at 13 all of 100 (before it, 2026-12-06, 100 runs each, all CPUs / two: `runCode` at 9 none, at 10 100 / 97; `exec` at 11 99 / 88, at 12 100 / 100); unchanged by Node's young generation per isolate: 2026-12-09, main `0295d0daa` and it, two runs each, 10 / 13 on both, reference `isolate-host-unhandled-rejection-lost-to-gc/price.mjs`). Watched daily by `scripts/measure-edges.mjs` (workflow `nightly`: its run summary, red when the floor moved more than 1 MiB from these). The guest's files count in it: one write of N bytes needs up to 2N during the call, after it N plus what the program still holds. What a limit admits is approximate, both ways: isolated-vm's check acts at a full GC, so a program near or over its limit may end either way — on `main` `0295d0daa` too (2026-12-09, linux-x64, `runCode`, 4 at once, 40 a cell, load 5–11): at 64 a program keeping 75–90 MiB in 64 KiB arrays completed 32–38 of 40, 60 MiB 37–40, 48 MiB 40. From 128 up each isolate has Node's young generation (§What the guest gets, isolated-vm versions) carved from this heap, so V8 reaches its old-generation limit first and what gets through moves by shape — less for some (32 KiB strings: 3 900 at 128 — about 122 MiB of strings plus the runtime's ~10, over the limit — completed 39 of 40 on `main`, 0 of 40 now; 3 600 40 of 40 on both), more for others: at 128, 200 MiB of live data in 64 KiB arrays completed 15 of 40 (26 of 48 in another hold; before 0 of 88), 225 MiB 0 of 16; at 256 a program keeps about 259 MiB of 1 MiB arrays (before 250). A program under its limit that completed before still does (at 127 and 128: 88 MiB in 64 KiB arrays, 116 MiB in 1 MiB arrays, 78 MiB in small arrays, 40 of 40 each). The worker's RSS ceiling still bounds it: four 200 MiB programs at 128 peaked their worker at 697–1 010 MiB of its 1 792 (before 581–586), no worker lost. Watched: `scripts/measure-edges.mjs`; `backlog/distribution/isolate-host-memory-limit-admission-by-gc-timing` |
 | `maxOutputBytes` | 1 MiB | stdout + stderr bytes kept |
 | `hostFunctions` | none | your own functions, by name, for guest code's `require('rifty:host')`: [Host functions](#host-functions-adr-0591) |
 
@@ -455,13 +455,22 @@ await sandbox.destroy();
 - **Intake.** `registerTemplate(bytes)` or `createSandbox({ template: bytes })` accepts gzip or br,
   profile `replay` or `frozen`, and decodes an artifact once per process, concurrent calls included
   (the same bytes again cost a sha256 of them); your buffer is read at the call. The artifact is
-  your CI's output, trusted input: no decompression bound beyond Node's own. The decode is
-  synchronous: your event loop waits for it — the four libraries: about 5 s (2026-12-21, i5-13600KF; watched daily by
-  `scripts/measure-edges.mjs`), most of it the guest loader's analysis of each template `.js` / `.cjs`, run once
-  here so that no `exec` runs it again (ADR-0572 Corrections 2026-12-21; the rows `registerTemplate` below predate
-  it); a template of 12 000 levels (one file under a chain, a tar without directory entries)
-  about 3 s (2026-12-07, i5-13600KF; watched daily by `scripts/measure-edges.mjs`); the same chain
-  with an entry per directory costs the cube of its depth at intake (2 000 levels: 5 s). A chain
+  your CI's output, trusted input: no decompression bound beyond Node's own. The decode runs on a
+  thread of its own — a `worker_threads` worker of your process per artifact, terminated once it
+  answered (ADR-0572 Corrections 2026-12-24) — so your event loop keeps running; on it stay the
+  artifact's sha256 and copy and the pack's index. The four libraries: your event loop's longest gap
+  about 40 ms, the registration about 3.5 s, your process's peak RSS about 620 MiB; two such artifacts at
+  once decode side by side (no queue: about 3.6 s for both, their memory adds up, about 1.1 GiB)
+  (2026-12-24, i5-13600KF; watched daily by `scripts/measure-edges.mjs`). Most of the decode is the guest
+  loader's analysis of each template `.js` / `.cjs`, run once here so that no `exec` runs it again
+  (ADR-0572 Corrections 2026-12-21; the rows `registerTemplate` below predate it). A template of 12 000
+  levels (one file under a chain, a tar without directory entries): about 2 s of your event loop (its
+  index) of a 4 s registration (2026-12-24, i5-13600KF; watched daily by `scripts/measure-edges.mjs`); the
+  same chain with an entry per directory costs the cube of its depth at intake (2 000 levels: 5 s). The
+  thread takes none of your process's command-line options; `NODE_OPTIONS` (its preloads run there too)
+  and V8's flags apply; under `--permission` it needs `--allow-worker`. It holds your process as pending
+  I/O would; `process.exit` ends it. A decode out of heap rejects `ERR_WORKER_OUT_OF_MEMORY`, your
+  process lives on. A chain
   costs the square of its depth: its pack holds each entry's whole path, its budget charges each
   entry's depth and path (12 000 levels: a 276 MiB pack, a 6.7 GiB budget); no depth or size
   ceiling is declared (backlog `distribution/isolate-host-template-pack-quadratic-in-depth`). br carries no
@@ -519,7 +528,7 @@ Node's young generation per isolate (§What the guest gets) 364–366 / 378–38
 
 On the layer alone (not paired): `exec` of a new worker (spawn, the template received, a cold compile)
 376 / 712 / 1 108 ms empty / pdf / xlsx alone, 919 [868…978] ms pdf 8 at once; docx / pptx warm 366 / 364;
-`registerTemplate` 649 / 12 ms (first / the same bytes; first about 3.5 s since the loader's analysis at intake, §Sandbox template, Intake);
+`registerTemplate` 649 / 12 ms (first / the same bytes; first about 3.5 s since the loader's analysis at intake, off your event loop since ADR-0572 Corrections 2026-12-24, §Sandbox template, Intake);
 `createSandbox({ template })` 0.02 ms; an idle sandbox 14 KiB (after a `list` of everything 3.6 MiB, after the next
 run 0.24 MiB); host `writeFile` 10 KiB 0.07 ms (into `pdf-lib` 0.38), `list('/node_modules')` 0.02 ms.
 A worker keeps its templates: one worker served 120 empty runs in a row, two 120 pdf runs (the second from run 103), two 80 xlsx runs
@@ -782,6 +791,14 @@ interleaved in one machine-lock hold, 4 runs each, load 10–17: worker RSS 1 / 
 (over 256 MiB) sooner: 20 rounds of 4 allocating `runCode`s spawned 1 new worker on main in each of 4 runs, 2–3 with it (a later 5 pairs: 2–4);
 back-to-back template runs: §Sandbox template. The absolute rows above are the earlier
 quiet-machine ones (macOS, their date).
+
+The guest's own work per `exec` (PR #1439, 2026-12-24, linux-x64, Node v24.16.0; main `7d772e099` and it interleaved in one
+machine-lock hold, the phase probe at its light level, n 30 per row, load 1.3–2.3; paired medians): a warm `exec` over the
+four-library template, empty file −6.9 ms (119 → 113), `require('pdf-lib')` −32 (232 → 202), `require('exceljs')` −68
+(461 → 392), the pdf / xlsx generators −31 / −65; of it the bundle's top-level −1.4 to −2.2, the template index −4 to −5,
+module resolve −15 / −39 and read −8.5 / −15 (pdf-lib / exceljs). The guest's heap after set-up 12.1 → 10.1 MB (`runCode`),
+19.5 → 16.1 MB (`exec` over the template); the `memoryLimitMb` floors (§API) and the least one over the template unchanged. Detail:
+`docs/backlog/distribution/reference/isolate-host-exec-phase-breakdown/` §Own cost per exec.
 
 The same machine with a child process per call (ADR-0557, before this pool):
 p50 137 ms per call; 8 concurrent calls peaked at 1118 MiB. Concurrent calls

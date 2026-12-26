@@ -3,7 +3,7 @@
  * JS walk and `.native`), `lutimes`. The VFS view behind `syncMirror()` follows links; these read
  * them. Parity: fs/symlink-*, fs/realpath-links.
  */
-import { VfsError, hardLink, normalizePath } from '@riftydev/vfs/internal';
+import { VfsError, hardLink, isSocketTarget, normalizePath } from '@riftydev/vfs/internal';
 import { invalidArgValue } from '../internal/node-received.ts';
 import { Buffer } from './buffer.ts';
 import { getOptions, validatedPath } from './fs-arguments.ts';
@@ -62,7 +62,11 @@ export function readlinkSync(p: PathLike, options?: unknown): Encoded {
   return encodedAs(
     withSyscall('readlink', path, () => {
       const a = asked(path);
-      if (!a.slashed) return syncMirror().readlinkSync(a.entry);
+      if (!a.slashed) {
+        const target = syncMirror().readlinkSync(a.entry);
+        if (isSocketTarget(target)) throw new VfsError('EINVAL', a.entry);
+        return target;
+      }
       // Slashed: the final link followed — what it reaches is a directory, no link.
       linked().lookup(a, true);
       throw new VfsError('EINVAL', a.entry);

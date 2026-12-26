@@ -1,7 +1,11 @@
 import { registerBuiltins } from '@riftydev/io';
-import { installHttpRegistry } from '@riftydev/net';
-import { netBuiltins } from '@riftydev/net/internal/builtins';
-import { installNoCoiChildWorker } from '@riftydev/runtime-js/internal';
+import { installHttpRegistry, portsHoldLoop } from '@riftydev/net';
+import { netBuiltins, realmHeld } from '@riftydev/net/internal/builtins';
+import {
+  installNoCoiChildWorker,
+  noCoiCaller,
+  noCoiNpmImageUrl,
+} from '@riftydev/runtime-js/internal';
 import { baseBuiltins } from '@riftydev/runtime-js/internal/builtins/base';
 import { childProcessBuiltins } from '@riftydev/runtime-js/internal/builtins/child-process';
 import { readlineBuiltins } from '@riftydev/runtime-js/internal/builtins/readline';
@@ -10,8 +14,9 @@ import { wasiBuiltins } from '@riftydev/runtime-js/internal/builtins/wasi';
 import { workerThreadsBuiltins } from '@riftydev/runtime-js/internal/builtins/worker-threads';
 import { zlibBuiltins } from '@riftydev/runtime-js/internal/builtins/zlib';
 import { nodeFetch } from '@riftydev/runtime-js/internal/worker-realm';
+import { NPM_INSTALL, NPM_MOUNT, isNpmEntry } from '../glue/npm-entry.ts';
 import { childTwins } from './no-coi-child-twins.ts';
-import { installProjectShell } from './no-coi-project-shell.ts';
+import { installProjectShell, originalNpm } from './no-coi-project-shell.ts';
 
 /** A call, not module code: the owner's realm loads this module too, only to have it cached. */
 export function startNoCoiChild(): void {
@@ -26,5 +31,21 @@ export function startNoCoiChild(): void {
     netBuiltins,
   ]);
   installProjectShell();
-  installNoCoiChildWorker(installHttpRegistry, nodeFetch, childTwins);
+  installNoCoiChildWorker(
+    installHttpRegistry,
+    nodeFetch,
+    portsHoldLoop,
+    childTwins(realmHeld),
+    async (entry, call) => {
+      if (originalNpm() || !isNpmEntry(entry)) return undefined;
+      const { enterNpm } = await import('./npm-process.ts');
+      const mount = () => {
+        while (call(NPM_MOUNT, {}) === 'pending');
+      };
+      return enterNpm(entry, globalThis.process, {
+        install: (message) => call(NPM_INSTALL, { ...message, caller: noCoiCaller() }),
+        ...(noCoiNpmImageUrl() === undefined ? {} : { mount }),
+      });
+    },
+  );
 }

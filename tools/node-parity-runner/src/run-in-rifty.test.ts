@@ -623,60 +623,27 @@ describe('runInRifty', () => {
     expect(stdout).toBe('after-global-timer\n');
   });
 
-  it('exec-sync mode surfaces missing child scripts as ENOENT through the runtime handler', async () => {
-    const stdout = await runInRifty({
-      kind: 'exec-sync',
-      code: `
-        const { execSync } = require('node:child_process');
-        try {
-          execSync('node missing.js', { cwd: '/' });
-        } catch (err) {
-          console.log(err.code);
-        }
-      `,
-    });
+  it(
+    'feeds stdin concurrently with ESM top-level evaluation',
+    async () => {
+      // The await settles on stdin's 'end' alone. Fed only after evaluation, it never does: the
+      // resumed stdin holds the loop, and the drain cap counts from the entry's end (ADR-0594), so
+      // the case deadline names it (30 s; the row takes up to 8.2 s, 12 at once on 2 cores).
+      const stdout = await runInRifty({
+        kind: 'esm',
+        stdin: [],
+        code: `
+          await new Promise((resolve) => process.stdin.once('end', resolve).resume());
+          console.log('end');
+        `,
+      }).catch((error: Error) => {
+        throw new Error(`the top-level await on stdin's 'end' did not settle: ${error.message}`);
+      });
 
-    expect(stdout).toBe('ENOENT\n');
-  });
-
-  it('exec-sync mode publishes the complete JSON + binary sync transport transaction', async () => {
-    const stdout = await runInRifty({
-      kind: 'exec-sync',
-      code: `
-        console.log(
-          Object.hasOwn(globalThis, '__riftyKernelSyncCall'),
-          Object.hasOwn(globalThis, '__riftyKernelSyncBinaryCall'),
-        );
-      `,
-    });
-    expect(stdout).toBe('true true\n');
-  });
-
-  it('feeds stdin concurrently with ESM top-level evaluation', async () => {
-    const stdout = await runInRifty({
-      kind: 'esm',
-      stdin: [],
-      code: `
-        const order = [];
-        let settle;
-        const done = new Promise((resolve) => { settle = resolve; });
-        const fallback = setTimeout(() => {
-          order.push('fallback');
-          settle();
-        }, 75);
-        process.stdin.once('end', () => {
-          order.push('end');
-          clearTimeout(fallback);
-          settle();
-        });
-        process.stdin.resume();
-        await done;
-        console.log(order[0]);
-      `,
-    });
-
-    expect(stdout).toBe('end\n');
-  });
+      expect(stdout).toBe('end\n');
+    },
+    REAL_WORKER_TEST_TIMEOUT_MS,
+  );
 
   it('keeps stdin transport bookkeeping out of the public end-listener count', async () => {
     const stdout = await runInRifty({
@@ -920,7 +887,7 @@ describe('runInRifty', () => {
     ).rejects.toThrow('rifty parity case timed out after 10ms');
   });
 
-  it('restores exec-sync and seeded process globals in exact LIFO order', async () => {
+  it('restores seeded process globals in exact LIFO order', async () => {
     const priorProcess = Object.getOwnPropertyDescriptor(globalThis, 'process');
     const priorCrossOrigin = Object.getOwnPropertyDescriptor(globalThis, 'crossOriginIsolated');
     const priorSyncCall = Object.getOwnPropertyDescriptor(globalThis, KERNEL_SYNC_CALL_KEY);
@@ -969,7 +936,6 @@ describe('runInRifty', () => {
 
       await runInRifty(
         {
-          kind: 'exec-sync',
           stdin: [],
           code: 'process.stdin.resume();',
         },
@@ -1046,7 +1012,6 @@ describe('runInRifty', () => {
     try {
       await runInRifty(
         {
-          kind: 'exec-sync',
           stdin: [],
           code: 'process.stdin.resume();',
         },

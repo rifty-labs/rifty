@@ -42,6 +42,58 @@ describe('git writers of one repository [fault: concurrent-same-key]', () => {
     for (const key of ['x', 'y', 'z']) expect((await git(`config t.${key}`)).stdout).toBe('1\n');
   });
 
+  it.each(['commit -qam two', 'commit -qm two a', 'commit -q --amend -am two'])(
+    '%s loses no `git add` of another process, whenever it starts',
+    async (line) => {
+      const { fs, git } = await repo();
+      await git('add a');
+      await git('commit -m one');
+      for (let after = 0; after < 40; after += 3) {
+        fs.writeFileSync('/repo/a', enc.encode(`a${after}`));
+        fs.writeFileSync('/repo/n', enc.encode(`n${after}`));
+        const commit = git(line);
+        for (let i = 0; i < after; i++) await new Promise((resolve) => setImmediate(resolve));
+        expect(await git('add n')).toEqual(done);
+        expect(await commit).toEqual(done);
+        // Nothing is left for it where `-a` came after the `add`.
+        await git('commit -qm n');
+        expect((await git('show HEAD:n')).stdout).toBe(`n${after}`);
+        expect((await git('show HEAD:a')).stdout).toBe(`a${after}`);
+      }
+    },
+  );
+
+  it.each(['commit -qam two', 'commit -qm two a'])(
+    '%s: an edit at any moment is in the commit or in the status',
+    async (line) => {
+      let calls = Number.POSITIVE_INFINITY;
+      for (let at = 0; at < calls; at++) {
+        const { fs, git } = await repo();
+        await git('add a');
+        await git('commit -m one');
+        fs.writeFileSync('/repo/a', enc.encode('1'));
+        const write = fs.writeFileSync.bind(fs);
+        let count = 0;
+        for (const verb of ['lstatSync', 'readFileBytesSync', 'writeFileSync'] as const) {
+          const real = fs[verb].bind(fs) as (...args: unknown[]) => unknown;
+          fs[verb] = ((...args: unknown[]) => {
+            const result = real(...args);
+            // The same size, so that the time alone tells it.
+            if (count++ === at) write('/repo/a', enc.encode('2'));
+            return result;
+          }) as never;
+        }
+        expect(await git(line)).toEqual(done);
+        calls = count;
+        const committed = (await git('show HEAD:a')).stdout;
+        const status = (await git('status --porcelain')).stdout;
+        expect([committed, status.includes(' M a')], `after call ${at} of ${calls}`).toEqual(
+          committed === '2' ? ['2', false] : ['1', true],
+        );
+      }
+    },
+  );
+
   it('stash loses no concurrent config', async () => {
     const { fs, git } = await repo();
     await git('add a');

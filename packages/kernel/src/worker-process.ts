@@ -6,9 +6,8 @@
 
 import type { Readable, SignalName, Writable } from '@riftydev/io';
 import { retireEventEmitterListeners } from '@riftydev/io';
-import { bindFrame } from '@riftydev/io/internal';
-import { createChildOutput } from './child-output.ts';
-import { admitHostedThread } from './hosted-worker.ts';
+import { bindFrame, runTurn } from '@riftydev/io/internal';
+import { createChildOutput, showOutput } from './child-output.ts';
 import { EventEmitter } from './internal/event-emitter.ts';
 import { type IpcFrame, decodeIpcFrame, ttyDimension } from './process-control-frame.ts';
 import type {
@@ -17,17 +16,16 @@ import type {
   WorkerProcessHandle,
 } from './process-handle.ts';
 import {
+  DESCENDANT_SETTLEMENT_DEADLINE_MS,
   type ProcessRecord,
   type WorkerProcessLaunch,
   type WorkerProcessTable,
   type WorkerTerminalOutcome,
-  fenceWorker,
   ownerEndedReason,
   throwCollectedErrors,
 } from './process-record.ts';
-import { signalBit } from './process-signals.ts';
-import { releaseIfRealmExiting } from './shared-globals.ts';
 import type { spawnWithWorkerInput } from './spawn-worker.ts';
+import { outputBehind } from './thread-output-rpc.ts';
 import { bindPortAsWritable } from './worker-stdin-writer.ts';
 import type { WorkerInputSource } from './worker-stdin.ts';
 import {
@@ -37,17 +35,12 @@ import {
   bindWorkerStdioOutputReceiver,
   cutWorkerOutput,
   isWorkerOutputChildSealed,
+  markSignalled,
   releaseWorkerOutputWriter,
+  signalledBy,
 } from './worker-stdio-drain.ts';
 
 type SpawnWorkerRealm = typeof spawnWithWorkerInput;
-
-/**
- * How long an ordered kill waits for its federated descendants' settlement
- * proof before cutting the owner anyway. Generous next to the message
- * round-trips the proof needs, short enough that Ctrl-C stays a kill.
- */
-export const DESCENDANT_SETTLEMENT_DEADLINE_MS = 1_000;
 
 /** Encoder for forwarded worker-error text pushed onto a child's stderr stream. */
 const STDERR_ENCODER = new TextEncoder();
@@ -58,7 +51,7 @@ export function startWorkerProcess(
   launch: WorkerProcessLaunch,
   spawn: SpawnWorkerRealm,
 ): WorkerProcessHandle {
-  const { command, spec, pid, ppid, federation, published, inherited } = launch;
+  const { command, spec, pid, ppid, federation, published } = launch;
   let spawnResult: ReturnType<SpawnWorkerRealm>;
   try {
     spawnResult = spawn(
@@ -66,13 +59,9 @@ export function startWorkerProcess(
       {
         pid,
         ppid,
-        // Only a guest that created its own child can exit on its close and
-        // drop the notice. A sync caller's creator hosts its child (ADR-0548).
-        directGuestChild: published && federation !== null && !inherited,
-        thread: !published,
-        admitThread: (...thread) => admitHostedThread(manager, record, ...thread),
+        ...(published ? federation && { hosted: 'child' } : { hosted: 'thread' }),
+        place: () => ({ table: manager, record }),
       },
-      inherited?.context,
       () => !record.terminationRequested,
     );
   } catch (error) {
@@ -81,17 +70,7 @@ export function startWorkerProcess(
   }
 
   const abortController = new AbortController();
-  const ports = spawnResult.ports;
-  // ADR-0548: an ending realm's own termination retires its nested Workers.
-  // Correction 2026-12-09: so does the end of the process it is exiting with; an exit called off
-  // calls this again, which terminates unless an ancestor kill ended the realm meanwhile.
-  const endWorker = (interrupted?: () => void): void => {
-    if (manager.realmEnding()) spawnResult.release();
-    else if (!releaseIfRealmExiting(spawnResult.release, () => endWorker(interrupted))) {
-      spawnResult.terminate();
-      interrupted?.();
-    }
-  };
+  const { ports, hosted, terminate: endWorker } = spawnResult;
 
   const record: ProcessRecord = {
     pid,
@@ -125,7 +104,10 @@ export function startWorkerProcess(
     readonly ports = ports;
 
     /** Output is read in the async context of the spawn. */
-    readonly #push = bindFrame((to: Readable, bytes: Uint8Array | null) => to.push(bytes));
+    readonly #push = bindFrame((to: Readable, bytes: Uint8Array | null) => {
+      if (bytes === null) to.push(null);
+      else showOutput(to, bytes);
+    });
     #stdoutReadable: Readable;
     #stderrReadable: Readable;
     #stdinWritable: Writable | null = null;
@@ -136,8 +118,6 @@ export function startWorkerProcess(
     #ipcStarted = false;
     #ipcDisconnected = false;
     #controlClosed = false;
-    /** In order with the output and messages by which a sender learns the process is ready. */
-    #caughtSignals = 0;
     #outputDrained = false;
     #outputProjected = false;
     #terminalOutcome: WorkerTerminalOutcome | null = null;
@@ -152,11 +132,8 @@ export function startWorkerProcess(
       super();
       this.#stdoutReadable = createChildOutput();
       this.#stderrReadable = createChildOutput();
-      const project = (stream: 'stdout' | 'stderr', bytes: Uint8Array) => {
-        this.#outputProjected = true;
-        if (inherited) inherited.project(stream, bytes);
-        else this.#push(stream === 'stdout' ? this.#stdoutReadable : this.#stderrReadable, bytes);
-      };
+      const project = (stream: 'stdout' | 'stderr', bytes: Uint8Array) =>
+        this._projectOutput(stream, bytes);
       this.#outputReceiver = bindWorkerStdioOutputReceiver(
         { stdout: ports.stdout, stderr: ports.stderr },
         spawnResult.spec.outputState,
@@ -169,13 +146,22 @@ export function startWorkerProcess(
           onProtocolError: (error) => this._failStdioProtocol(error),
         },
       );
-      record.stdio = {
-        context: spawnResult.callerContext,
-        entry: spec.entry,
-        receiver: this.#outputReceiver,
-        revokeInheritedInput: spawnResult.revokeInheritedInput,
-        project,
-      };
+      record.writeOutput = outputBehind(this.#outputReceiver, project);
+    }
+
+    _projectOutput(stream: 'stdout' | 'stderr', bytes: Uint8Array): void {
+      this.#outputProjected = true;
+      this.#push(stream === 'stdout' ? this.#stdoutReadable : this.#stderrReadable, bytes);
+    }
+    /** Of a thread, by the realm that hosts this child and it. */
+    _threadWrite(behind: number, stream: 'stdout' | 'stderr', bytes: Uint8Array): void {
+      this.#outputReceiver.acceptThreadWrite(behind, () => this._projectOutput(stream, bytes));
+    }
+
+    /** Its host ended it, by `signal` or not, and tells nothing after. */
+    _hostEnded(signal?: string): void {
+      if (signal !== undefined) this._terminate(signal, undefined, true);
+      this.#outputReceiver.acceptLaneEnd();
     }
 
     get cwd(): string {
@@ -191,13 +177,12 @@ export function startWorkerProcess(
       return this.#stderrReadable;
     }
     stdin(): Writable {
-      if (inherited) throw new Error('inherited stdin belongs to the caller');
       if (!this.#stdinWritable)
         this.#stdinWritable = bindPortAsWritable(ports.stdin, spawnResult.stdinWriter);
       return this.#stdinWritable;
     }
     attachStdin(source: WorkerInputSource, fail: (error: unknown) => void): () => void {
-      const input = inherited ? undefined : spawnResult.stdinWriter;
+      const input = spawnResult.stdinWriter;
       if (!input) throw new Error('stdin source needs a physical pull input');
       return input.attach(source, fail);
     }
@@ -249,8 +234,6 @@ export function startWorkerProcess(
           this._peerClose(
             new Error(frame.reason ?? `Worker peer for PID ${String(pid)} closed unexpectedly`),
           );
-        } else if (frame.kind === 'control:caught-signals') {
-          this.#caughtSignals = frame.mask;
         } else if (frame.kind === 'control:self-signal') {
           manager.killRecordTree(record, frame.signal);
         } else if (frame.kind === 'control:self-exit') {
@@ -323,29 +306,28 @@ export function startWorkerProcess(
         cols: ttyDimension(cols, 'cols'),
         rows: ttyDimension(rows, 'rows'),
       } satisfies IpcFrame);
-      if (record.stdio) {
-        record.stdio.size = [cols, rows];
-        record.stdio.child?.resize(cols, rows);
-      }
+      hosted?.tell({ type: 'resize', cols, rows });
+      record.terminalSize = [cols, rows];
+      record.onResize?.(cols, rows);
       return true;
     }
-    controlKill(targetPid: number, signal: string, cascade: boolean): boolean {
+    controlKill(targetPid: number, signal: string): boolean {
       if (this.#gone()) return false;
       ports.ipc.postMessage({
         kind: 'control:kill-tree',
         pid: targetPid,
         signal,
-        cascade,
       } satisfies IpcFrame);
       return true;
     }
-    controlSignal(targetPid: number, signal: SignalName): boolean {
+    controlSignal(targetPid: number, signal: SignalName, dying?: true): boolean {
       if (this.#gone()) return false;
-      ports.ipc.postMessage({ kind: 'control:signal', signal, pid: targetPid } satisfies IpcFrame);
+      const frame: IpcFrame = { kind: 'control:signal', signal, pid: targetPid };
+      ports.ipc.postMessage(dying ? { ...frame, dying } : frame);
       return true;
     }
     _catchSignal(signal: SignalName): boolean {
-      if (this.#controlClosed || !(this.#caughtSignals & signalBit(signal))) return false;
+      if (this.#controlClosed) return false;
       ports.ipc.postMessage({ kind: 'control:signal', signal } satisfies IpcFrame);
       return true;
     }
@@ -366,12 +348,21 @@ export function startWorkerProcess(
       return manager.killRecordTree(record, signal);
     }
     signal(signal: SignalName): boolean {
-      return manager.signalRecord(record, signal);
+      // Its host knows its listeners and its descendants, and ends it.
+      if (hosted) return manager.isLive(record) && manager.signal(pid, signal) === 'ok';
+      return manager.signals.one(record, signal);
     }
-    _terminate(signal: string, afterDescendants?: Promise<void>): boolean {
+    signalTree(signal: SignalName): boolean {
+      return manager.signals.tree(record, signal);
+    }
+    /** `stopped`: its Worker is gone already, no writer is left to wait for. */
+    _terminate(signal: string, afterDescendants?: Promise<void>, stopped = false): boolean {
       const outcome = { kind: 'signal', signal } satisfies WorkerTerminalOutcome;
-      if (!this._acceptOutcome(outcome)) return false;
-      if (signal === 'SIGKILL') {
+      if (!this._acceptOutcome(outcome)) {
+        if (stopped) this._killPendingCut();
+        return false;
+      }
+      if (stopped || signal === 'SIGKILL') {
         this._killPendingCut();
         this._startOutputCut();
       } else if (afterDescendants === undefined) {
@@ -396,13 +387,10 @@ export function startWorkerProcess(
     _fail(code: number): boolean {
       return this._transition({ kind: 'exit', code, cause: 'failure' });
     }
-    _sealedExit(code: number): void {
-      if (
-        !this._transition({ kind: 'exit', code, cause: 'natural' }) &&
-        this.#terminalOutcome !== null
-      ) {
-        this._startOutputCut('peer-close');
-      }
+    /** `null`: the end it asked for has its outcome already, or that is on its way. */
+    _sealedExit(code: number | null): void {
+      if (code !== null && this._transition({ kind: 'exit', code, cause: 'natural' })) return;
+      if (this.#terminalOutcome !== null) this._startOutputCut('peer-close');
     }
     _peerFail(error: Error): boolean {
       const outcome = { kind: 'peererror', error } satisfies WorkerTerminalOutcome;
@@ -458,7 +446,7 @@ export function startWorkerProcess(
         cause: 'failure',
         error,
       };
-      fenceWorker(record);
+      record.terminationRequested = true;
       this.#terminalOutcome = failure;
       this._abandonTerminal(true);
     }
@@ -470,8 +458,10 @@ export function startWorkerProcess(
     _acceptOutcome(outcome: WorkerTerminalOutcome): boolean {
       if (!manager.isLive(record) || this.#terminalFinishing) return false;
       if (this.#terminalOutcome !== null) return false;
-      fenceWorker(record);
-      this.#terminalOutcome = outcome;
+      record.terminationRequested = true;
+      // The first signal it took: a wrapper exits with its child, which got it too.
+      const signal = outcome.kind !== 'peererror' && signalledBy(spawnResult.spec.outputState);
+      this.#terminalOutcome = signal ? { kind: 'signal', signal } : outcome;
       return true;
     }
     _workerError(message: string, invalidOutput?: { readonly report: string }): void {
@@ -486,15 +476,12 @@ export function startWorkerProcess(
       // runs nothing after its report). It is a report from a running realm, not its death: cut,
       // sealed or not, after an accepted end too, so output committed before it arrives. A writer
       // that died mid-write needs a physical stop or owner teardown.
-      if (this.#terminalOutcome === null) {
-        fenceWorker(record);
-        this.#terminalOutcome = {
-          kind: 'exit',
-          code: 1,
-          cause: 'failure',
-          error: new Error(message.trimEnd() || 'Worker terminated by an uncaught error'),
-        };
-      }
+      this._acceptOutcome({
+        kind: 'exit',
+        code: 1,
+        cause: 'failure',
+        error: new Error(message.trimEnd() || 'Worker terminated by an uncaught error'),
+      });
       // The spawn boundary already attached the invalid-state diagnostic to this report.
       if (invalidOutput) this._abandonTerminal(true);
       else this._startOutputCut();
@@ -509,9 +496,8 @@ export function startWorkerProcess(
       return true;
     }
     _stopWriter(): void {
-      // ADR-0548 release leaves the writer alive. Only a physical stop (including call-off)
-      // interrupts the admission; a released writer can still finish its write.
-      endWorker(() => this._interruptWriter());
+      endWorker();
+      this._interruptWriter();
     }
     _interruptWriter(): void {
       if (this.#outputDrained || this.#terminalAbandoned || this.#terminalFinishing) return;
@@ -605,8 +591,7 @@ export function startWorkerProcess(
         if (!outcome || !manager.isLive(record) || this.#terminalFinishing) return;
         if (this.#terminalDiagnostics.length) {
           for (const diagnostic of this.#terminalDiagnostics.splice(0)) {
-            if (inherited) inherited.project('stderr', diagnostic);
-            else this.#push(this.#stderrReadable, diagnostic);
+            this.#push(this.#stderrReadable, diagnostic);
           }
           queueMicrotask(finish);
           return;
@@ -617,17 +602,6 @@ export function startWorkerProcess(
     }
     _finishTerminal(outcome: WorkerTerminalOutcome): void {
       if (!manager.isLive(record) || this.#terminalOutcome !== outcome || this.#terminalFinishing) {
-        return;
-      }
-      // This local child still writes into our Readables even after a forced cut.
-      const writer = record.stdio?.child;
-      if (writer) {
-        this.#terminalScheduled = true;
-        writer.once('close', () => {
-          this.#terminalScheduled = false;
-          this._scheduleTerminalFinish();
-        });
-        writer.kill(this.#stopRequested || this.#terminalAbandoned ? 'SIGKILL' : 'SIGTERM');
         return;
       }
       this.#terminalFinishing = true;
@@ -647,8 +621,11 @@ export function startWorkerProcess(
       attempt(endWorker);
       attempt(() => manager.retireOwnerDescendants(record, ownerEndedReason(pid, outcome)));
       attempt(() => this._closeOutputPorts());
-      attempt(() => this._signalEof());
+      // Known to a listener of 'disconnect': a signal ends the child inside the sender's call.
+      if (outcome.kind === 'signal') this.signalCode = outcome.signal;
+      // The channel ends ahead of the pipes: a listener of their 'end' sees it closed.
       attempt(() => this._closeControl());
+      attempt(() => this._signalEof());
       if (outcome.kind === 'peererror') {
         attempt(() => this.emit('peererror', outcome.error));
         this._retireAndScheduleTerminalClose(
@@ -660,9 +637,8 @@ export function startWorkerProcess(
         return;
       }
       if (outcome.kind === 'signal') {
-        this.signalCode = outcome.signal;
         this.exitCode = null;
-        attempt(() => this.emit('exit', null, outcome.signal));
+        attempt(() => runTurn(() => this.emit('exit', null, outcome.signal)));
         this._retireAndScheduleTerminalClose(
           null,
           outcome.signal,
@@ -673,7 +649,7 @@ export function startWorkerProcess(
       }
       this.exitCode = outcome.code;
       this.signalCode = null;
-      attempt(() => this.emit('exit', outcome.code, null));
+      attempt(() => runTurn(() => this.emit('exit', outcome.code, null)));
       this._retireAndScheduleTerminalClose(
         outcome.code,
         null,
@@ -706,7 +682,7 @@ export function startWorkerProcess(
       queueMicrotask(() => {
         queueMicrotask(() => {
           try {
-            this.emit('close', code, signal);
+            runTurn(() => this.emit('close', code, signal));
           } catch (error) {
             errors.push(error);
           } finally {
@@ -722,12 +698,20 @@ export function startWorkerProcess(
   record.handle = handle;
   record.terminate = (signal, afterDescendants) => handle._terminate(signal, afterDescendants);
   record.killPendingCut = () => handle._killPendingCut();
+  record.caughtSignals = 0;
   record.catchSignal = (signal) => handle._catchSignal(signal);
+  if (hosted === null) {
+    record.signalled = (signal) => markSignalled(spawnResult.spec.outputState, signal);
+    record.announceDying = (signal) => {
+      record.signalled?.(signal);
+      handle.controlSignal(pid, signal, true);
+    };
+  }
   record.fail = (code) => handle._fail(code);
   record.peerFail = (error) => handle._peerFail(error);
   manager.admit(record);
   try {
-    federation?.commit();
+    federation?.commit(hosted !== null);
   } catch (error) {
     const errors: unknown[] = [error];
     const attempt = (operation: () => unknown): void => {
@@ -737,7 +721,7 @@ export function startWorkerProcess(
         errors.push(failure);
       }
     };
-    fenceWorker(record);
+    record.terminationRequested = true;
     attempt(() => abortController.abort(error));
     // The Worker exists physically but was never published upstream. Tear it
     // down synchronously: no owner settlement barrier can discover or await it.
@@ -761,6 +745,14 @@ export function startWorkerProcess(
   // `'message'` / `'disconnect'` dispatch sees a fully-constructed
   // handle. The IPC port is otherwise inert (no auto-start).
   handle._startIpc();
+  if (hosted) {
+    hosted.onframe = (frame) => {
+      if (frame.type === 'ended') handle._hostEnded(frame.signal);
+      else if (frame.type === 'output')
+        handle._threadWrite(frame.behind, frame.stream, frame.bytes);
+      else spawnResult.hostedInput?.accept(frame);
+    };
+  }
 
   spawnResult.onExit((code) => {
     handle._sealedExit(code);

@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- A failed `import` is Node's `ERR_MODULE_NOT_FOUND` or `ERR_UNSUPPORTED_DIR_IMPORT`, with its text and `url`. Running a `.ts` file throws `NotImplementedError('module-loader.typescript')` by name.
+- A descriptor, and a stream over it, keeps the file it opened when the file is unlinked, renamed or replaced, as in Node. Before: `ENOENT` from the next call.
+- A `node:wasi` guest's `poll_oneoff` on stdin sees the process's stdin, as its `fd_read` does.
+- The guest bundle holds `vm-engine.js`, the new `host` engine of `node:vm`.
+- Less guest work per `exec`, same behavior: `templateIndex` reads paths through one typed-array scratch and builds its lists as prototype-less arrays, and the bundled `cjs-module-lexer`'s wasm is decoded at load by runtime-js `decodeBase64` (not the shim's `atob`). Every new read is of intrinsics captured at load (a guest replacing `%TypedArray%.prototype` accessors or `String.fromCharCode` changes nothing). Numbers: `docs/backlog/distribution/reference/isolate-host-exec-phase-breakdown/` §Own cost per exec.
+### Fixed
+
+- `dist/THIRD_PARTY_NOTICES.md` has every license text of the Node code in the package: four were missing, among them those of Ada (MIT) and ICU (Unicode-3.0).
+- The guest bundle holds Node v24.16.0's glob and minimatch: `fs.glob`, `fs.globSync`, `fs.promises.glob`, `path.matchesGlob`.
+- `AsyncLocalStorage` keeps its store across `await`, promises, timers and I/O callbacks as in Node.
+- Template pack v4: a module's packed analysis holds the `AsyncLocalStorage` rewrite and its columns; `templateIndex` refuses a v3 pack.
+- `process.allowedNodeEnvironmentFlags`. The one-file guest carries the texts of `node --help` and `--v8-options` (150 KB of 8.8 MB).
+- Reading a sandbox state with long paths is ~4 × faster, and a template's index is built ~2 × faster: the path decoder's buffer is a plain array with no prototype, no longer a `NullArray` (slower since ADR-0626). What a guest can replace still does not reach it.
+- Template pack v3: a file's loader analysis (`PackEntry.analysis`) is packed with it and read back by `TemplateIndex.analysis(bytes)` for the index's own bytes view; the guest hands each run's loader the record of the store's own view at a read's real path (a read itself returns a copy, ADR-0626) and counts its lookups on the guest contract (`records`: hits, misses; an observation for tests) (ADR-0572 Corrections 2026-12-21).
+- `packTemplate` writes entries in path order whatever order they come in; `templateIndex` does not sort a directory's names. A record is read with intrinsics captured at load: a guest replacing `String.fromCharCode`, `WeakMap.prototype.get` or `Array.prototype.push`, or defining an index accessor on `Array.prototype`, changes nothing a template module compiles to.
+- The guest claims Node 24.16.0 instead of 24.0.0 (`process.version`, `process.versions`, `process.release`, a fatal report's last line; ADR-0345 correction 2026-12-23).
+- Security: `GuestEntry.snapshot()` runs solely through load-time primordials over pre-bound private VFS describe callbacks (`capture.ts`, `snapshot-encode.ts`, `template-layer-encode.ts`), statically gated by `tools/checks/primordials-only.mjs` (including species-method, `String.prototype.split`, and `isPrototypeOf` denylists), buffers entries in compact flat typed arrays (keeping dense trees well under `2 × maxBytes + 16 MiB`), rejects `blobSize`/`rowCount` past u32 width before allocation, wraps guest mirrors with `copyOnReadFs`, validates `maxBytes` consistently across plain and template writers, and brands/seals thrown capture errors without walking `Error.prototype` (ADR-0626).
+- New optional host function `memoryUsage()` and `createHostBridge` hook `memoryUsage`: the isolate's own memory behind the guest's `process.memoryUsage()`. Without it the call throws as before (ADR-0639).
+- `runCode`'s `process.argv` is `[process.execPath]`, as `node -e` without arguments (was `['rifty', 'repl']`).
 - `crypto.subtle`, `Crypto`, `CryptoKey`, `SubtleCrypto`, and `require('node:crypto').webcrypto`/`subtle` are real in the isolate guest (ADR-0625): backed by the host's Node v24 `webcrypto.subtle` across `createHostBridge` (`subtleStart`/`subtleRelease`/`subtleSupports` + `GuestEntry.subtleSettle`) with guest-side WebIDL normalization, guest-side FIFO queueing (1 active host op per call), per-call opaque `CryptoKey` handles, GC reclamation via `FinalizationRegistry`, `structuredClone(CryptoKey)` support, and per-call resource bounds (32 MiB binary payload/output/retained key bytes, 65 536 codec nodes, 4096 live keys, depth 32). **Breaking for custom embedders**: `createHostBridge` callers must wire `subtleSettle` to `GuestEntry.subtleSettle` (missing hook refuses `subtleStart`).
 - README «isolated-vm versions and other embedders»: how rifty's host sizes each isolate's young generation to lose fewer rejection reports, and what an embedder without it loses.
 - The guest build pastes Node's `lib/zlib.js` from its own generated file (`node-zlib.js`) beside the stream core's, in the same expression; `createNodeZlib` takes the core's primordials: `node:zlib` unchanged.

@@ -1,6 +1,8 @@
 import { signalChildDirectory } from '../../../tools/node-parity-runner/cases/fs/signal-child-directory-program.ts';
+import { OTHER_PROCESS } from '../../browser-unit/fixtures/open-file-programs.ts';
 
 export const childProcessFiles: Readonly<Record<string, string>> = {
+  'open-file.cjs': OTHER_PROCESS,
   'parent.cjs': `
 const fs = require('node:fs');
 const { spawn } = require('node:child_process');
@@ -259,6 +261,86 @@ if (level === 3) {
   const child = spawn(process.execPath, [__filename, String(level + 1)]);
   child.stdout.on('data', chunk => process.stdout.write(chunk));
   child.on('close', (code, signal) => console.log('level', level, 'saw', code, signal));
+}
+`,
+  // After a SIGKILL's 'close' nothing of the child lands: no write, no child of its own (ADR-0673). Run
+  // by the root and again by a child, whose kill waits for the owner.
+  'killed-writer.cjs': `
+const { spawn } = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
+const depth = process.argv[2] ?? 'top';
+const run = mode => new Promise(resolve => {
+  const dir = path.join(__dirname, 'killed', depth + '-' + mode);
+  fs.mkdirSync(dir, { recursive: true });
+  const child = spawn(process.execPath, ['node_modules/helper/writer.cjs', mode, dir]);
+  child.stdout.once('data', () => child.kill('SIGKILL'));
+  child.on('close', (code, signal) => {
+    const seen = fs.readdirSync(dir).length;
+    setTimeout(() => {
+      const later = fs.readdirSync(dir).length - seen;
+      console.log(depth, mode, code, signal, later === 0 ? 'nothing after close' : later + ' after close');
+      resolve();
+    }, 1000);
+  });
+});
+(async () => {
+  for (const mode of ['writes', 'busy']) await run(mode);
+  if (depth === 'top') spawn(process.execPath, [__filename, 'nested']).stdout.pipe(process.stdout);
+})();
+`,
+  'node_modules/helper/writer.cjs': `
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+const [mode, dir] = process.argv.slice(2);
+let n = 0;
+const mark = () => fs.writeFileSync(path.join(dir, mode + n++), '');
+if (mode === 'leaf') mark();
+else if (mode === 'writes') {
+  mark();
+  console.log('ready');
+  const loop = () => { mark(); setImmediate(loop); };
+  loop();
+} else {
+  console.log('ready');
+  for (const start = Date.now(); Date.now() - start < 500;);
+  mark();
+  spawn(process.execPath, [__filename, 'leaf', dir]);
+}
+`,
+  // A tick's error is its own process's, whatever else runs when the tick does.
+  'tick-owner.cjs': `
+const { exec, fork } = require('node:child_process');
+const heard = [];
+process.on('uncaughtException', error => heard.push(error.message));
+const fail = why => process.nextTick(() => { throw new Error(why); });
+const closed = child => new Promise(resolve => child.on('close', resolve));
+const kid = mode => fork('node_modules/helper/ticks.cjs', [mode], { silent: true });
+fail('before a child');
+const busy = kid('busy');
+busy.once('message', () => {
+  fail('from a child event');
+  setTimeout(() => fail('from a timer'), 5);
+  (async () => { await null; fail('after an await'); })();
+});
+const shell = new Promise(resolve => exec('node -e "process.nextTick(() => { throw 1 })"', error => {
+  fail('from an exec callback');
+  setImmediate(resolve, error.code);
+}));
+(async () => {
+  console.log(await closed(busy), await closed(kid('throw')), await closed(kid('listen')), await shell);
+  console.log(heard.sort().join());
+})();
+`,
+  'node_modules/helper/ticks.cjs': `
+const mode = process.argv[2];
+if (mode === 'listen') process.on('uncaughtException', () => process.exit(7));
+if (mode !== 'busy') process.nextTick(() => { throw new Error(mode); });
+else {
+  process.send('up');
+  let left = 40;
+  const timer = setInterval(() => process.nextTick(() => { if (--left === 0) clearInterval(timer); }), 1);
 }
 `,
 };

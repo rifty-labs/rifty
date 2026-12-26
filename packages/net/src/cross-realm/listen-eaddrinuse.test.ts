@@ -7,9 +7,11 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { openProgramNet } from '../builtins.ts';
+import http from '../http/index.ts';
 import { createServer } from '../http/server.ts';
 import net from '../net.ts';
-import { listPorts, unregisterPort } from '../registry.ts';
+import { allocateEphemeralPort, listPorts, unregisterPort } from '../registry.ts';
 import { channelNameFor } from '../ws/channel.ts';
 import { __resetPortClaims } from './port-claim.ts';
 import { PREVIEW_PORT_FRAME_VERSION, previewPortChannelUrl } from './preview-port.ts';
@@ -61,6 +63,51 @@ describe('listen() cross-realm EADDRINUSE (ADR-0186)', () => {
     sibling.close();
   });
 
+  it("an ended program's bind is gone, unheard, and the next takes the port at once", async () => {
+    const port = 7423;
+    const heard: string[] = [];
+    const program = openProgramNet();
+    const dead = createServer();
+    for (const name of ['listening', 'error', 'close']) dead.on(name, () => heard.push(name));
+    dead.listen(port);
+    // Its second `listen` of the port waits for the first one's outcome.
+    createServer()
+      .on('error', () => heard.push('second'))
+      .listen(port);
+    expect(program.holdLoop()).toBe(true);
+    expect(program.end()).toBe(false);
+
+    const next = createServer();
+    await new Promise<void>((resolve, reject) => {
+      next.on('error', reject);
+      next.listen(port, () => resolve());
+    });
+    expect(heard).toEqual([]);
+    next.close();
+  });
+
+  it('a request waiting for a bind its program ended in is one left open', async () => {
+    const program = openProgramNet();
+    createServer().listen(7424);
+    const asking = http.get('http://127.0.0.1:7424').on('error', () => {});
+    await new Promise((sent) => setTimeout(sent, 10));
+    expect(program.end()).toBe(true);
+    asking.destroy();
+  });
+
+  it('a request made in the turn of listen() reaches the server, as in Node', async () => {
+    const s = createServer((_req, res) => res.end('served')).listen(7419);
+    const body = await new Promise<string>((resolve, reject) => {
+      http
+        .get('http://localhost:7419', (res) => {
+          res.on('data', (chunk) => resolve(String(chunk)));
+        })
+        .on('error', reject);
+    });
+    expect(body).toBe('served');
+    s.close();
+  });
+
   it('does not register or serve an http port while the cross-realm claim is pending', async () => {
     const port = 7413;
     const sibling = siblingOwner(port);
@@ -93,6 +140,20 @@ describe('listen() cross-realm EADDRINUSE (ADR-0186)', () => {
     expect(err.code).toBe('EADDRINUSE');
     expect(listPorts()).not.toContain(port);
     sibling.close();
+  });
+
+  it('listen(0) in the turn of a listen(port) still claiming that port takes another, as in Node', async () => {
+    const port = allocateEphemeralPort(); // the one listen(0) would take next
+    const listen = (s: ReturnType<typeof createServer>, on: number) =>
+      new Promise<number>((resolve, reject) => {
+        s.on('error', reject);
+        s.listen(on, () => resolve((s.address() as { port: number }).port));
+      });
+    const [fixed, any] = [createServer(), createServer()];
+    const [bound, other] = await Promise.all([listen(fixed, port), listen(any, 0)]);
+    expect([bound, other === port]).toEqual([port, false]);
+    fixed.close();
+    any.close();
   });
 
   it('binds + fires listening on a free port (no sibling owner)', async () => {

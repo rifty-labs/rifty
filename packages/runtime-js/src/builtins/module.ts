@@ -21,6 +21,7 @@ import { invalidArgValue } from '../internal/node-received.ts';
 import { validators } from '../internal/node-validators.ts';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
 import { publishRuntimeGlobal, readRuntimeGlobal } from '../internal/worker-globals.ts';
+import { createStripTypeScriptTypes } from '../typescript/strip-api.ts';
 import pathModule from './path.ts';
 
 interface RequireFn {
@@ -49,11 +50,25 @@ export interface ModuleBinding {
   createRequire(from: string): RequireFn;
   /** `_resolveFilename` past the builtin check. */
   resolveFilename(request: string, parent: ModuleInstance | undefined, options: unknown): string;
-  /** `_load` past resolution: cached, builtin, or a fresh record of `filename`. */
-  load(filename: string, parent: ModuleInstance | undefined): unknown;
+  /** `_load` past resolution: cached, builtin, or a fresh record of `filename`, as the process's main for `isMain`. */
+  load(filename: string, parent: ModuleInstance | undefined, isMain?: boolean): unknown;
+  /** Imports a main Node's `run_main` gives the ES module loader (`.mjs`, `"type": "module"`), else false. */
+  importMain?(filename: string): boolean;
   /** `prototype._compile` itself (no wrapper frame: V8 keeps 10 frames). */
   compile(this: ModuleInstance, content: string, filename: string, format?: unknown): unknown;
   syncBuiltinESMExports(): void;
+  /** `module.registerHooks()`'s chains. */
+  registerHooks(hooks: unknown): object;
+  /** `_load` while hooks are registered: `locate` names a request's file. */
+  readonly hooked?: {
+    readonly active: boolean;
+    load(
+      request: string,
+      parent: ModuleInstance | undefined,
+      isMain: boolean,
+      locate: (request: string) => string,
+    ): unknown;
+  };
 }
 
 export interface NodeModule {
@@ -104,19 +119,11 @@ export function getCompileCacheDir(): string | undefined {
 
 export const isBuiltin = (specifier: string): boolean => isNodeBuiltinSpecifier(specifier);
 
-/** Node's off-thread loader hooks (`--import` + `register`): rifty runs no customization hooks. */
+/** Node's off-thread loader hooks (deprecated for `registerHooks`): rifty has none. */
 export function register(_specifier: unknown): never {
   throw new NotImplementedError(
     'module.register',
-    'rifty runs no module customization hooks (Node loader hooks)',
-  );
-}
-
-/** Node's in-thread loader hooks: as `register`. */
-export function registerHooks(_hooks: unknown): never {
-  throw new NotImplementedError(
-    'module.registerHooks',
-    'rifty runs no module customization hooks (Node loader hooks)',
+    'rifty has no hooks thread; module.registerHooks() runs hooks in the thread',
   );
 }
 
@@ -215,16 +222,20 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
     parent: ModuleInstance | undefined,
     isMain: boolean,
   ): unknown {
-    // Node loads a `node:` request without `_resolveFilename`.
-    if (typeof request === 'string' && request.startsWith('node:')) {
-      return binding.load(request, parent);
-    }
-    if (M._cache !== binding.cache || M._extensions !== binding.extensions) {
+    const builtin = typeof request === 'string' && request.startsWith('node:');
+    if (!builtin && (M._cache !== binding.cache || M._extensions !== binding.extensions)) {
       throw new NotImplementedError(
         M._cache !== binding.cache ? 'module._cache' : 'module._extensions',
         'a replaced Module table is not read by the rifty loader',
       );
     }
+    if (binding.hooked?.active) {
+      return binding.hooked.load(request, parent, isMain, (name) =>
+        (M._resolveFilename as typeof resolveDefault)(name, parent, isMain, undefined),
+      );
+    }
+    // Node loads a `node:` request without `_resolveFilename`.
+    if (builtin) return binding.load(request, parent);
     // Node passes `options` too (`undefined`).
     const filename = (M._resolveFilename as typeof resolveDefault)(
       request,
@@ -239,10 +250,7 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
         'a patched _resolveFilename answered a non-string or node: filename',
       );
     }
-    if (isMain && !isLoaderBuiltin(filename)) {
-      throw new NotImplementedError('module._load', 'rifty starts the main module itself');
-    }
-    return binding.load(filename, parent);
+    return binding.load(filename, parent, isMain);
   };
   // biome-ignore lint/complexity/useArrowFunction: Node's statics are constructible functions.
   const resolveDefault = function (
@@ -256,10 +264,26 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
     return binding.resolveFilename(request, parent, options);
   };
 
+  // biome-ignore lint/complexity/useArrowFunction: Node's statics are constructible functions.
+  const preloadModules = function (requests: unknown): void {
+    if (!Array.isArray(requests)) return;
+    const Module = M as unknown as new (id: string, parent: null) => ModuleInstance;
+    const parent = new Module('internal/preload', null);
+    parent.paths = (M._nodeModulePaths as typeof nodeModulePaths)('.');
+    for (const request of requests) parent.require(request);
+  };
+
   proto.require = requireDefault;
   proto._compile = binding.compile;
   // Node's are anonymous (`Module._load = function (…)`).
-  for (const fn of [requireDefault, loadDefault, resolveDefault, binding.compile, nodeModulePaths])
+  for (const fn of [
+    requireDefault,
+    loadDefault,
+    resolveDefault,
+    preloadModules,
+    binding.compile,
+    nodeModulePaths,
+  ])
     Object.defineProperty(fn, 'name', { __proto__: null, value: '' } as PropertyDescriptor);
   // Null-prototype descriptors: a `value` left on Object.prototype is not read (no-coi-process-state).
   Object.defineProperties(proto, {
@@ -289,18 +313,27 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
     createRequire: function (from: string | URL): RequireFn {
       return binding.createRequire(createRequirePath(from));
     },
+    _preloadModules: preloadModules,
     // biome-ignore lint/complexity/useArrowFunction: as `createRequire`.
     syncBuiltinESMExports: function (): void {
       binding.syncBuiltinESMExports();
     },
     Module: M,
-    registerHooks,
+    // biome-ignore lint/complexity/useArrowFunction: as `createRequire`.
+    registerHooks: function (hooks: unknown): object {
+      return binding.registerHooks(hooks);
+    },
     builtinModules: builtinModulesView(),
+    runMain: function executeUserEntryPoint(main: string = globalThis.process.argv[1] as string) {
+      if (binding.importMain?.(pathModule.resolve(main))) return;
+      (M._load as typeof loadDefault)(main, undefined, true);
+    },
     register,
     constants,
     enableCompileCache,
     flushCompileCache,
     getCompileCacheDir,
+    stripTypeScriptTypes: createStripTypeScriptTypes(),
   });
   Object.defineProperties(M, {
     wrap: {
@@ -334,7 +367,17 @@ const ambient = createNodeModule({
     return noLoader();
   },
   syncBuiltinESMExports: noLoader,
+  registerHooks: noLoader,
 });
+
+type HookStep = (subject: string, context?: object) => object;
+export interface ModuleHooksOptions {
+  readonly resolve?: (specifier: string, context: object, nextResolve: HookStep) => object;
+  readonly load?: (url: string, context: object, nextLoad: HookStep) => object;
+}
+export interface ModuleHooks extends ModuleHooksOptions {
+  deregister(): void;
+}
 
 /** `Module` as the published `builtins/module` subpath types it: its public statics. */
 export interface ModuleFunction {
@@ -347,7 +390,7 @@ export interface ModuleFunction {
   isBuiltin(specifier: string): boolean;
   syncBuiltinESMExports(): void;
   register: typeof register;
-  registerHooks: typeof registerHooks;
+  registerHooks(hooks: ModuleHooksOptions): ModuleHooks;
   enableCompileCache: typeof enableCompileCache;
   flushCompileCache: typeof flushCompileCache;
   getCompileCacheDir: typeof getCompileCacheDir;

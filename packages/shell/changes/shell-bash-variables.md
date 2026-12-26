@@ -1,1 +1,0 @@
-- Typed lines have bash's `$RANDOM`, `$SECONDS`, `$EPOCHSECONDS`, `$UID` and `$EUID`, in an expression too (`echo $((RANDOM % 6 + 1))`, `if ((EUID != 0))`). `UID`, `EUID` and `PPID` are readonly. The five were empty, and a named refusal in an expression. `ShellOptions.uid` names the account; without it `UID` and `EUID` stay ordinary names.

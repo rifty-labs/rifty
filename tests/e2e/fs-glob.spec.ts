@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
+import { outsideOrigin } from '../outside-origin.ts';
 import {
   bootShell,
   expectTerminalContains,
@@ -85,7 +86,7 @@ test('a build script bundles the files fs.glob finds, from the terminal as Node;
   const seedFile = testInfo.outputPath('files.json');
   writeFileSync(seedFile, JSON.stringify(FILES));
   await run(
-    `node -e "fetch('${new URL(page.url()).origin}/@fs${seedFile}').then((r)=>r.json()).then((files)=>{const fs=require('fs'),path=require('path');for(const f in files){fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,files[f])}})"`,
+    `node -e "fetch('${outsideOrigin(new URL(page.url()).origin)}/@fs${seedFile}').then((r)=>r.json()).then((files)=>{const fs=require('fs'),path=require('path');for(const f in files){fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,files[f])}})"`,
     60_000,
   );
   expect(requests).toEqual([]);

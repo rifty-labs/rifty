@@ -15,13 +15,13 @@ type LinkFiles = (
   vfs: Vfs,
   root: string,
   packages: readonly PreparedInstallPackage[],
-  checkpoint: () => void,
+  checkpoint: () => void | Promise<void>,
 ) => Promise<void>;
 type LinkBins = (
   vfs: Vfs,
   root: string,
   claims: readonly PackageBinClaim[],
-  checkpoint: () => void,
+  checkpoint: () => void | Promise<void>,
 ) => Promise<void>;
 
 interface PhaseApi {
@@ -81,15 +81,15 @@ function deferred() {
 class ProbeVfs extends MemoryVfs {
   readonly targetPaths = new Set<string>();
   readonly launcherPaths = new Set<string>();
-  readonly targetReads: string[] = [];
+  readonly targetChmods: string[] = [];
   readonly launcherAttempts: string[] = [];
   readonly events: string[] = [];
   readonly writeStarted = deferred();
   readonly releaseWrite = deferred();
-  readonly readStarted = deferred();
-  readonly releaseRead = deferred();
+  readonly chmodStarted = deferred();
+  readonly releaseChmod = deferred();
   parkedWritePath?: string;
-  parkedReadPath?: string;
+  parkedChmodPath?: string;
   failedLauncherPath?: string;
   launcherFailure?: Error;
 
@@ -98,16 +98,16 @@ class ProbeVfs extends MemoryVfs {
     await super.mkdir(path, options);
   }
 
-  override async readFile(path: string): Promise<Uint8Array> {
+  override async chmod(path: string, mode: number): Promise<void> {
     if (this.targetPaths.has(path)) {
-      this.targetReads.push(path);
-      this.events.push(`target-read:${path}`);
+      this.targetChmods.push(path);
+      this.events.push(`target-chmod:${path}`);
     }
-    if (path === this.parkedReadPath) {
-      this.readStarted.resolve();
-      await this.releaseRead.promise;
+    if (path === this.parkedChmodPath) {
+      this.chmodStarted.resolve();
+      await this.releaseChmod.promise;
     }
-    return await super.readFile(path);
+    await super.chmod(path, mode);
   }
 
   override async writeFile(path: string, data: Uint8Array | string): Promise<void> {
@@ -125,7 +125,7 @@ class ProbeVfs extends MemoryVfs {
   }
 
   resetBinLedger(): void {
-    this.targetReads.length = 0;
+    this.targetChmods.length = 0;
     this.launcherAttempts.length = 0;
     this.events.length = 0;
   }
@@ -309,7 +309,7 @@ describe('package-bin phased linker authority', () => {
       expect.soft(firstBin).toBeGreaterThan(-1);
       expect.soft(lastFile).toBeGreaterThan(-1);
       expect(firstBin).toBeGreaterThan(lastFile);
-      expect(vfs.targetReads).toEqual(claims.map((claim) => targetPath('/project', claim)));
+      expect(vfs.targetChmods).toEqual(claims.map((claim) => targetPath('/project', claim)));
       expect(vfs.launcherAttempts).toEqual(claims.map((claim) => launcherPath('/project', claim)));
     },
   );
@@ -369,14 +369,14 @@ describe('package-bin phased linker authority', () => {
       expect.soft(nested.pathReads()).toBe(1);
       expect.soft(root.binReads()).toBe(1);
       expect.soft(nested.binReads()).toBe(1);
-      expect.soft(vfs.targetReads).toEqual(expectedTargets);
+      expect.soft(vfs.targetChmods).toEqual(expectedTargets);
       expect(vfs.launcherAttempts).toEqual(expectedLaunchers);
       await expectExactLaunchers(vfs, claims);
     },
   );
 
   it.each(['root', 'nested'] as const)(
-    '[fault: corrupt-input] keeps the first of two missing %s targets loud and repairs exactly',
+    '[fault: corrupt-input] leaves out the command whose %s target is missing, as npm does, and links it once the file is there',
     async (scope) => {
       const linkFiles = requirePhase('linkInstallPackageFiles');
       const linkBins = requirePhase('linkInstallPackageBins');
@@ -392,26 +392,23 @@ describe('package-bin phased linker authority', () => {
       const launchers = claims.map((value) => launcherPath('/project', value));
       await linkFiles(vfs, '/project', prepared, () => {});
 
-      await expect(linkBins(vfs, '/project', claims, () => {})).rejects.toMatchObject({
-        code: 'ENOENT',
-        path: target,
-      });
-      expect.soft(vfs.targetReads).toEqual([target]);
-      expect.soft(vfs.launcherAttempts).toEqual([]);
-      for (const launcher of launchers) expect.soft(await vfs.exists(launcher)).toBe(false);
+      await linkBins(vfs, '/project', claims, () => {});
+      expect.soft(vfs.targetChmods).toEqual(targets);
+      expect.soft(vfs.launcherAttempts).toEqual([launchers[1]]);
+      expect.soft(await vfs.exists(launchers[0]!)).toBe(false);
 
       await vfs.mkdir(target.slice(0, target.lastIndexOf('/')), { recursive: true });
       await vfs.writeFile(target, encoder.encode('export const repaired = true;\n'));
       vfs.resetBinLedger();
       await linkBins(vfs, '/project', claims, () => {});
-      expect.soft(vfs.targetReads).toEqual(targets);
+      expect.soft(vfs.targetChmods).toEqual(targets);
       expect.soft(vfs.launcherAttempts).toEqual(launchers);
       await expectExactLaunchers(vfs, claims);
     },
   );
 
   it.each(['root', 'nested'] as const)(
-    '[fault: torn-state] aborts the first of two %s target reads and retries exactly',
+    '[fault: torn-state] aborts the first of two %s target chmods and retries exactly',
     async (scope) => {
       const linkFiles = requirePhase('linkInstallPackageFiles');
       const linkBins = requirePhase('linkInstallPackageBins');
@@ -420,26 +417,26 @@ describe('package-bin phased linker authority', () => {
       const targets = claims.map((claim) => targetPath('/project', claim));
       const launchers = claims.map((claim) => launcherPath('/project', claim));
       await linkFiles(vfs, '/project', prepared, () => {});
-      vfs.parkedReadPath = targets[0];
+      vfs.parkedChmodPath = targets[0];
       const controller = new AbortController();
-      const reason = new Error(`abort ${scope} target read`);
+      const reason = new Error(`abort ${scope} target chmod`);
       const checkpoint = (): void => {
         if (controller.signal.aborted) throw controller.signal.reason;
       };
 
       const linking = linkBins(vfs, '/project', claims, checkpoint);
-      await vfs.readStarted.promise;
+      await vfs.chmodStarted.promise;
       controller.abort(reason);
-      vfs.releaseRead.resolve();
+      vfs.releaseChmod.resolve();
       await expect(linking).rejects.toBe(reason);
-      expect.soft(vfs.targetReads).toEqual([targets[0]]);
+      expect.soft(vfs.targetChmods).toEqual([targets[0]]);
       expect.soft(vfs.launcherAttempts).toEqual([]);
       for (const launcher of launchers) expect.soft(await vfs.exists(launcher)).toBe(false);
 
-      vfs.parkedReadPath = undefined;
+      vfs.parkedChmodPath = undefined;
       vfs.resetBinLedger();
       await linkBins(vfs, '/project', claims, () => {});
-      expect.soft(vfs.targetReads).toEqual(targets);
+      expect.soft(vfs.targetChmods).toEqual(targets);
       expect.soft(vfs.launcherAttempts).toEqual(launchers);
       await expectExactLaunchers(vfs, claims);
     },
@@ -467,7 +464,7 @@ describe('package-bin phased linker authority', () => {
       vfs.launcherFailure = failure;
 
       await expect(linkBins(vfs, '/project', claims, () => {})).rejects.toBe(failure);
-      expect.soft(vfs.targetReads).toEqual([targets[0]]);
+      expect.soft(vfs.targetChmods).toEqual([targets[0]]);
       expect.soft(vfs.launcherAttempts).toEqual([launchers[0]]);
       for (const launcher of launchers) expect.soft(await vfs.exists(launcher)).toBe(false);
 
@@ -475,7 +472,7 @@ describe('package-bin phased linker authority', () => {
       vfs.launcherFailure = undefined;
       vfs.resetBinLedger();
       await linkBins(vfs, '/project', claims, () => {});
-      expect.soft(vfs.targetReads).toEqual(targets);
+      expect.soft(vfs.targetChmods).toEqual(targets);
       expect.soft(vfs.launcherAttempts).toEqual(launchers);
       await expectExactLaunchers(vfs, claims);
     },

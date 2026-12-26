@@ -1,5 +1,5 @@
 /** PR #486's in-process sample. Live Node, with the isolate's independently
- * measured tick-order and inspect exceptions. */
+ * measured tick-order exceptions. */
 import { describe, expect, it } from 'vitest';
 import { cells, runNode } from '../../../../packages/isolate-host/tests/exit-differential-cells.ts';
 import ticks from '../../../../packages/isolate-host/tests/streams-before-exit-ticks.json' with {
@@ -50,14 +50,7 @@ describe('Node stream core, in-process (PR #486)', () => {
       const [live, here] = await Promise.all([runInNode(c).then(logs), runInRifty(c).then(logs)]);
       for (const { id } of batch) {
         expect(live[id], id).toBeDefined();
-        if (id === 'shape/inspected') {
-          expect(live[id]).toContain('Symbol(kState)');
-          expect(here[id]).toBe(
-            'ReadableState { highWaterMark: 65536, buffer: [], bufferIndex: 0, length: 0, pipes: [], awaitDrainWriters: null }',
-          );
-        } else {
-          expect(here[id], id).toBe((ticks as Record<string, string>)[id] ?? live[id]);
-        }
+        expect(here[id], id).toBe((ticks as Record<string, string>)[id] ?? live[id]);
       }
     }
   });

@@ -7,6 +7,10 @@ class TestFs implements FsSync {
   readonly dirs = new Set<string>(['/']);
   readonly mkdirs: string[] = [];
 
+  openFileSync(): never {
+    throw new Error('TestFs: no open files in these rows');
+  }
+
   existsSync(path: string): boolean {
     return this.files.has(path) || this.dirs.has(path);
   }

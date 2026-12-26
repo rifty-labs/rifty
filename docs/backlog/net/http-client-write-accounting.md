@@ -22,6 +22,10 @@ counts them in `outputSize` before the socket, the socket's `writableLength` aft
 the socket write (`afterWrite`: `'drain'` then callbacks). rifty's body is a `ReadableStream` of body
 bytes the host fetch (or the port registry) serialises; the callback is not tied to the transport's read.
 
+The same early callback after an answer (PR #1029 review): a server in another process answers an upload and
+stops reading; its keep-alive limit resets the connection. Node's request is not finished yet and emits
+`'error'` `read ECONNRESET`; rifty's has finished and closed, nothing is told.
+
 ## Question
 
 Can the request count Node's wire bytes (it would need Node's head serialisation and framing, which

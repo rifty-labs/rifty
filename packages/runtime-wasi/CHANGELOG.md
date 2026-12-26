@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- `poll_oneoff`: clocks, stdin, stdout and stderr, as Node 24's `node:wasi` answers (parity `wasi/poll-oneoff*`); absolute timeouts and unknown fds per preview1, where Node hangs. Was `E_NOSYS`.
+- `path_filestat_set_times` and `fd_filestat_set_times` (parity `wasi/filestat-set-times`). Were `E_NOSYS`.
+- `WasiStdio.wait(ms)`, optional: block until a stdin `read` would answer, taking nothing.
+- A directory `path_open`ed with some rights holds those, no others: `fd_fdstat_get` reports them, the `path_*` calls and `fd_readdir` need theirs (parity `wasi/directory-rights`); a file holds `poll_fd_readwrite` when asked.
+- `SYMLINK_FOLLOW` follows a link with an absolute target inside the preopen's guest name, as uvwasi. Was `ENOTCAPABLE`.
+- `fd_filestat_get` on a file with a fractional millisecond time no longer throws `RangeError`.
+- A WASI module in shared memory (a threaded build: `@unrs/resolver-binding-wasm32-wasi`) reads and links files on a page without cross-origin isolation. A path argument threw `The provided ArrayBufferView value must not be shared`.
+- `path_link` answers `EPERM`, as `node:wasi` on a filesystem without hard links (was `ENOSYS`).
 - Take `@riftydev/vfs` values from `/internal`, which links no OPFS code: a no-COI owner without OPFS storage requests none.
 - Symbolic links (ADR-0596), as Node 24's `node:wasi` (uvwasi), checked against it live (`path-uvwasi.test.ts`): `path_filestat_get` honours `SYMLINK_FOLLOW` (filetype 7 for a link not followed), `fd_readdir` reports d_type 7, `path_readlink` returns the target (`ENOBUFS` when it fills `buf_len`), `path_symlink` creates a link (absolute target `EPERM`, empty `EINVAL`, a target climbing above its own start `ENOTCAPABLE`). `path_open` with `O_CREAT` on a directory (a link to one included) is `EISDIR`, with `O_EXCL` `EEXIST`, with `O_DIRECTORY` `EINVAL`, `O_TRUNC` on one `EISDIR` (was: a directory fd), `O_DIRECTORY` through a link loop `ELOOP`; a directory fd keeps its path as written. Paths collapse lexically (`..` after a link climbs its name) and must stay inside the base fd's directory: `..` above it or an absolute guest path is `ENOTCAPABLE` (was: `..` reached outside the preopen). With `SYMLINK_FOLLOW` a final link is followed by the call (≤ 31; an absolute or leaving target `ENOTCAPABLE`); without it `path_open` lets open(2) follow it (`O_CREAT|O_EXCL` on a link `EEXIST`, `O_CREAT` through a dangling one creates the target). A link before the final name is walked unchecked, as uvwasi leaves it to the kernel: not a sandbox, the realm's namespace bounds the guest; unlink/rmdir/rename act on the link itself.
 - `path_rename` is a rename (directories and links move), no longer a file read-write-delete.

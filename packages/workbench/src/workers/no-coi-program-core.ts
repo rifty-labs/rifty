@@ -17,7 +17,7 @@ import {
   type ToolchainRequest,
   awaitDrain,
   captureNodeProcessIdentity,
-  exitNodeProcessNaturally,
+  exitNodeProcessAfterJobs,
   installEventLoopKeepalive,
   installHostAsyncKeepalive,
   installWebAssemblyStreamingCeilings,
@@ -35,6 +35,9 @@ import { syncMirror } from '@riftydev/vfs/internal';
 import { declaredGapCause } from './declared-gap-cause.ts';
 import { openNoCoiInvocationScope } from './no-coi-invocation-scope.ts';
 import type { NoCoiNet } from './no-coi-net.ts';
+import { runScriptChild } from './npm-script-child.ts';
+
+const hostSetTimeout = globalThis.setTimeout.bind(globalThis);
 
 type TwinSubstitution = NonNullable<RunNodeEntryOptions['twinSubstitution']>;
 
@@ -68,7 +71,8 @@ export function install(list: NoCoiOwnerProgramList) {
   // Node's fetch is in since the globals (`installRuntimeGlobals`); the streaming-Wasm ceiling now.
   installWebAssemblyStreamingCeilings(globalThis.WebAssembly);
   installHostAsyncKeepalive();
-  return { runtime, vmEngine, runBin, net: list.net };
+  list.net?.serveProgramPorts();
+  return { runtime, vmEngine, runBin, runScriptChild, net: list.net };
 }
 
 interface ProcessExitSignal {
@@ -86,12 +90,14 @@ function processExitCode(error: unknown): number | null {
 /** One bin in place in the reused realm; what the realm keeps after it goes to `settled`. */
 async function runBin(
   input: Extract<ToolchainRequest, { op: 'run-bin' }>['input'],
+  net: NoCoiNet | undefined,
   twinSubstitution: TwinSubstitution | undefined,
   cancelTwins: () => Promise<void> | undefined,
   settled: (restored: { readonly identityLost: boolean; readonly retire: boolean }) => void,
 ): Promise<number> {
   const restoreIdentity = captureNodeProcessIdentity(riftyProcess);
   let invocation: ReturnType<typeof openNoCoiInvocationScope> | undefined;
+  const own = net?.openProgramNet();
   let exitCode = 0;
   try {
     // A failed bin can leave slots locked. Keep those values until a bin can flush.
@@ -112,9 +118,10 @@ async function runBin(
       bin: true,
       twinSubstitution,
     });
-    await awaitDrain({ capMs: 600_000 });
-    // Natural exit (ADR-0445 rule 6): `'exit'` once, then `exitCode ?? 0`; it throws its signal.
-    exitNodeProcessNaturally(riftyProcess);
+    await awaitDrain({ hasRef: own?.holdLoop });
+    // Natural exit (ADR-0445 rule 6): `'exit'` once, the jobs its listeners queued, then
+    // `exitCode ?? 0`; it rejects with its signal.
+    await exitNodeProcessAfterJobs(riftyProcess);
   } catch (error) {
     if (!invocation) throw error;
     const pendingRejection = takeUnhandledRejection();
@@ -128,10 +135,19 @@ async function runBin(
     exitCode = signalled;
   } finally {
     try {
-      invocation?.end();
+      if (invocation) {
+        // Jobs behind an `exit()` or a throw still run: what they ask for ends with this program.
+        invocation.clearWork();
+        await new Promise((resolve) => hostSetTimeout(resolve, 0));
+        invocation.end();
+      }
       await cancelTwins();
     } finally {
-      settled(restoreIdentity());
+      const restored = restoreIdentity();
+      const open = own?.end() === true;
+      settled({ ...restored, retire: restored.retire || open });
+      // The realm runs on: what the page evaluates next is no part of a process that ended.
+      resetNodeProcessExit(riftyProcess);
     }
   }
   return exitCode;

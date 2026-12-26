@@ -1,1 +1,0 @@
-- The default prompt says that functions, `source`, `eval` and `set -x` run, and which shell syntax is still refused.

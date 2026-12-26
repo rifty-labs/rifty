@@ -35,12 +35,12 @@ no `setRawMode`.
 ## Decision
 
 - `TerminalLineDiscipline` (`@riftydev/shell`) is the run's sole tty state:
-  cooked by default, a byte-level port of n_tty's receive/eraser/echo/overflow
-  (`drivers/tty/n_tty.c`), never a re-derivation: INTR → echo `^C` + run abort
+  cooked by default, its answers those of a live Linux PTY (`CookedInput`: recorded
+  sessions, parity `tty-keys`; exceptions: compat `process.md`): INTR → echo `^C` + run abort
   (today's SIGINT path); EOF, ERASE, KILL, WERASE, LNEXT, REPRINT, ICRNL,
   ECHOCTL, column/tab bookkeeping, echo through the run's terminal output.
   Raw: bytes pass unchanged. Switching to raw releases the pending cooked line.
-  A mode switch clears the line marks (n_tty_set_termios): unread input is one
+  A mode switch clears the line marks: unread input is one
   run, an EOF mark its NUL; back in cooked that run is one line, a trailing NUL
   dropped. Any read takes ≤ 65 536 bytes.
   `end()` (SDK/host input end) releases a pending line as `^D`, then EOF.
@@ -53,7 +53,7 @@ no `setRawMode`.
   EOF mark, the input end) the writer waits; acks leave in frame order
   (property test: acked − read ≤ 65 536, fixed seeds). INTR acts on receipt;
   its flush releases held acks. A full 4096-byte cooked line replaces its last byte with each further
-  one (n_tty overflow).
+  one.
 - A shell stage gets the discipline as `ctx.terminalInput` only when its stdin
   is the terminal; executors derive `stdinIsTTY` from it. A run's stdin is the
   terminal only by opt-in (`ProjectTerminal.run(line, { stdinIsTTY: true })`,
@@ -149,11 +149,11 @@ no `setRawMode`.
   plus runtime process; seeded generated key sequences
   (`tty-keys-differential.ts`) compare echo and reads over every control the
   discipline claims, across raw/cooked switches (pending line and LNEXT) and
-  with INTR ending a write (n_tty's isig drops that write's unflushed echo);
+  with INTR ending a write (Linux drops that write's unflushed echo);
   browser proof types real keys. Excluded from generation: refused keys
   (compat gaps), INTR after a released line in its write (its flush races
   Node's reads on Linux) or after START (`^Q`, whose echo flush races INTR's),
-  and bulk erase/reprint past n_tty's 4096-byte echo buffer (Linux drops echo
+  and bulk erase/reprint past Linux's 4096-byte echo buffer (Linux drops echo
   by timing; rifty echoes all).
 
 ## Amendment 2026-12: the terminal passes to children
@@ -193,3 +193,6 @@ of the order they happened in; hop-by-hop frames stay FIFO per channel.
 Not covered: the dev-server launch (`npm run dev` → `stdinIsTTY: false`, its
 own child config); a `spawnSync` child, whose blocked caller cannot relay,
 refuses raw mode (named gap above), and so do its descendants.
+
+Correction 2026-12-23 (ADR-0651): INTR and QUIT signal the foreground programs, no run abort; `^\` is
+no longer refused; `ProjectTerminal.stop()` is SIGTERM with a hard end 2 s later.

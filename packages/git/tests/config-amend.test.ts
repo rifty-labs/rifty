@@ -41,6 +41,22 @@ it('setConfig/getConfig round-trips; unset key → undefined', async () => {
   expect(await g.getConfig('no.such')).toBeUndefined();
 });
 
+it('a stash is written by the author the config names', async () => {
+  const vfs = memoryVfs();
+  await vfs.mkdir('/r', { recursive: true });
+  const g = makeGit({ fs: gitFsOf(vfs), dir: '/r' });
+  await g.init();
+  await vfs.writeFile('/r/a.txt', 'one');
+  await g.add('a.txt');
+  await g.commit({ message: 'first', author: AUTHOR });
+  await g.setConfig('user.name', 'CORP\\jo # "x"');
+  await g.setConfig('user.email', 'j@x');
+  await vfs.writeFile('/r/a.txt', 'two');
+  await g.stash('push');
+  const [entry] = await g.log({ ref: 'refs/stash', depth: 1 });
+  expect(entry?.author).toMatchObject({ name: 'CORP\\jo # "x"', email: 'j@x' });
+});
+
 it('unstage moves a staged file back to unstaged', async () => {
   const vfs = memoryVfs();
   await vfs.mkdir('/r', { recursive: true });
@@ -59,4 +75,21 @@ it('unstage moves a staged file back to unstaged', async () => {
   expect(staged?.status).toBeDefined();
   expect(unstaged?.status).toBeDefined();
   expect(unstaged?.status).not.toBe(staged?.status);
+});
+
+it('a config git refuses stops a branch command before anything changes', async () => {
+  const vfs = memoryVfs();
+  await vfs.mkdir('/r', { recursive: true });
+  const g = makeGit({ fs: gitFsOf(vfs), dir: '/r' });
+  await g.init();
+  await vfs.writeFile('/r/a', 'a');
+  await g.add('a');
+  await g.commit({ author: AUTHOR, message: 'one' });
+  await g.branch({ op: 'create', name: 'side' });
+  const config = await vfs.readFileText('/r/.git/config');
+  await vfs.writeFile('/r/.git/config', `${config}[branch "broken"\n`);
+  await expect(g.branch({ op: 'delete', names: ['side'], force: true })).rejects.toThrow('config');
+  await expect(g.branch({ op: 'rename', from: 'main', to: 'x' })).rejects.toThrow('config');
+  await expect(g.branch({ op: 'create', name: 'x' })).rejects.toThrow('config');
+  expect(await g.listBranches()).toEqual(['main', 'side']);
 });

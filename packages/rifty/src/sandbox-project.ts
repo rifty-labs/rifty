@@ -11,6 +11,7 @@ import {
   validateProjectOptions,
 } from '@riftydev/runtime-js/internal';
 import { delegateSandboxFs } from './sandbox-fs.ts';
+import { RESTART_FLUSH_TIMEOUT_MS, RESTART_LIVENESS_TIMEOUT_MS } from './sandbox-restart.ts';
 
 export type SandboxProjectOptions = ToolchainProjectOptions;
 
@@ -56,6 +57,7 @@ export interface SandboxProject {
 interface ProjectOwner {
   readonly registryUrl?: string;
   readonly npmImageUrl?: string;
+  readonly npmFallback?: { readonly registry: string | null };
   readonly registryOrigin?: string;
   current(): ToolchainRuntimeController;
   mutate<T>(operation: () => Promise<T>): Promise<T>;
@@ -87,7 +89,7 @@ export function createSandboxProject(
 ): SandboxProject {
   const project = validateProjectOptions(input);
   const login =
-    owner.npmImageUrl === undefined
+    owner.npmImageUrl === undefined || owner.npmFallback !== undefined
       ? RIFTY_LOGIN_ENV
       : {
           ...RIFTY_LOGIN_ENV,
@@ -115,6 +117,7 @@ export function createSandboxProject(
       let stderr = '';
       let admitted = false;
       let stopped = false;
+      let answered = false;
       let settled = false;
       let timer: ReturnType<typeof setTimeout> | undefined;
       let replacement: Promise<'replaced' | 'terminated'> | undefined;
@@ -125,10 +128,17 @@ export function createSandboxProject(
         return replacement;
       };
       const arm = () => {
-        if (admitted && stopped && !settled && timer === undefined)
+        if (!admitted || !stopped || settled || timer !== undefined) return;
+        timer = setTimeout(() => {
+          // A stuck thread answers nothing. A program that outlives Stop: its files first.
+          if (!answered) return void replace();
+          answered = false;
+          call.stop(true);
           timer = setTimeout(() => {
-            void replace();
-          }, 1000);
+            if (!answered) return void replace();
+            timer = setTimeout(() => void replace(), RESTART_FLUSH_TIMEOUT_MS);
+          }, RESTART_LIVENESS_TIMEOUT_MS);
+        }, RESTART_LIVENESS_TIMEOUT_MS);
       };
       let call: RuntimeCommandCall;
       try {
@@ -145,6 +155,9 @@ export function createSandboxProject(
             started() {
               admitted = true;
               arm();
+            },
+            stopping() {
+              answered = true;
             },
             output(chunk, stream) {
               if (settled) return;

@@ -37,6 +37,8 @@ declare const self: DedicatedWorkerGlobalScope;
 // that barrel's re-exports put what runs a program in its importer's start graph (ADR-0620).
 export {
   installNoCoiChildFsOwner,
+  noCoiCallerEnded,
+  noCoiNpmFallback,
   noCoiNpmImageUrl,
   noCoiSandboxId,
 } from './ipc/no-coi-child-transport.ts';
@@ -208,7 +210,7 @@ export function bootRuntimeWorker(
     // SYNCHRONOUS `vm.*` sandbox call in evaled code always finds the engine ready
     // (`getQuickJsModuleSync`). Eval awaits `boot`, so an early eval calling
     // `vm.runInNewContext` is safe. On preload failure, log + continue — the
-    // opt-in rewrite engine still works without QuickJS.
+    // `host` engine still works without QuickJS.
     try {
       await loadSelectedVmEngine();
     } catch (err) {
@@ -308,7 +310,7 @@ export function bootRuntimeWorker(
         }
         const result = await handleEval(msg.request, ready);
         post({ type: 'result', result });
-        // After an eval that may have recorded a divergence (rewrite engine) or a
+        // After an eval that may have recorded a divergence (vm `host` engine) or a
         // NotImplemented hit, surface the snapshot — only when it CHANGED (T15).
         postDiagnosticIfChanged();
         break;
@@ -332,6 +334,7 @@ export function bootRuntimeWorker(
           fs: syncMirror(),
           invalidate: () => program?.invalidate(),
           flush: flushWorkerFs,
+          times: isSandboxToolchainRealm(),
         });
         post({ type: 'fs-result', result });
         break;

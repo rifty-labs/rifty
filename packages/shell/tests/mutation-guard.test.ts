@@ -1,5 +1,5 @@
 import type { VfsMutationGuard, VfsMutationIntent } from '@riftydev/vfs';
-import { asyncVfs, normalizePath } from '@riftydev/vfs';
+import { asyncVfs, normalizePath, syncMirror } from '@riftydev/vfs';
 import {
   MemoryFsSync,
   installMemoryFs,
@@ -222,6 +222,59 @@ describe('Shell VFS mutation guard', () => {
     expect((await shell.run('touch /project/background &')).exitCode).toBe(0);
     await shell.dispose();
     expect(batches).toEqual([[{ kind: 'write', path: '/project/background' }]]);
+  });
+
+  it.each([
+    ['../a', '', '/repo/d/a'],
+    ['../a', '.', '/repo/d/a'],
+    ['../a', 'e', '/repo/d/e/a'],
+    ['-f ../a', '../ld', '/repo/ld'],
+    ['../a', '../ld/', '/repo/ld/a'],
+    ['../ld/f', '../z', null],
+    ['-n ../a', '../z', null],
+    ['f', '', null],
+  ])('a git move writes where its plan says: %s to "%s"', async (from, to, targetPath) => {
+    installMemoryFs();
+    const fs = syncMirror();
+    fs.mkdirSync('/repo/d/e', { recursive: true });
+    for (const file of ['/repo/a', '/repo/d/f', '/repo/d/e/g'])
+      fs.writeFileSync(file, enc.encode(file));
+    fs.symlinkSync('/repo/d/e', '/repo/ld');
+    const batches: VfsMutationIntent[][] = [];
+    const shell = guardedShell(recordingGuard(batches), '/repo');
+    expect((await shell.run('git init; git add .; cd d')).exitCode).toBe(0);
+    batches.length = 0;
+    const { exitCode } = await shell.run(`git mv ${from} "${to}"`);
+    const renames = batches.flat().filter(({ kind }) => kind === 'rename');
+    if (targetPath === null) {
+      expect(fs.existsSync('/repo/a') && fs.existsSync('/repo/d/f')).toBe(true);
+      if (renames.length > 0) expect(exitCode).not.toBe(0);
+    } else {
+      expect([exitCode, renames]).toEqual([
+        0,
+        [{ kind: 'rename', sourcePath: '/repo/a', targetPath }],
+      ]);
+      expect(dec.decode(fs.readFileBytesSync(targetPath))).toBe('/repo/a');
+    }
+  });
+
+  it('a git move of several plans each of them', async () => {
+    installMemoryFs();
+    const fs = syncMirror();
+    fs.mkdirSync('/repo/d/e', { recursive: true });
+    for (const file of ['/repo/a', '/repo/d/e/g']) fs.writeFileSync(file, enc.encode(file));
+    const batches: VfsMutationIntent[][] = [];
+    const shell = guardedShell(recordingGuard(batches), '/repo');
+    expect((await shell.run('git init; git add .; mkdir k')).exitCode).toBe(0);
+    batches.length = 0;
+    expect((await shell.run('git mv a d k')).exitCode).toBe(0);
+    expect(batches.flat().filter(({ kind }) => kind === 'rename')).toEqual([
+      { kind: 'rename', sourcePath: '/repo/a', targetPath: '/repo/k/a' },
+      { kind: 'rename', sourcePath: '/repo/d', targetPath: '/repo/k/d' },
+    ]);
+    batches.length = 0;
+    expect((await shell.run('git mv k/a k/d nowhere')).exitCode).toBe(128);
+    expect(batches.flat().filter(({ kind }) => kind === 'rename')).toEqual([]);
   });
 
   it('guards git worktree moves once with the semantic rename paths', async () => {
@@ -447,6 +500,21 @@ describe('Shell VFS mutation guard', () => {
     expect(batches).toEqual([]);
   });
 
+  it('git init of a directory writes its .git and leaves the project in it alone', async () => {
+    installMemoryFs();
+    const vfs = asyncVfs();
+    if (!vfs) throw new Error('no async VFS');
+    await vfs.mkdir('/w/p/src', { recursive: true });
+    await vfs.writeFile('/w/p/package.json', '{}');
+    const batches: VfsMutationIntent[][] = [];
+    const shell = guardedShell(recordingGuard(batches), '/w');
+    for (const line of ['git init p', 'git init /w/p', 'cd p/src; git init ..'])
+      expect((await shell.run(line)).exitCode, line).toBe(0);
+    expect(batches).toEqual(Array(3).fill([{ kind: 'write', path: '/w/p/.git' }]));
+    expect((await shell.run('git init new/one')).exitCode).toBe(0);
+    expect(await vfs.exists('/w/p/src/new/one/.git/HEAD')).toBe(true);
+  });
+
   it('guards nested-repo metadata writers narrowly while leaving reads unguarded', async () => {
     installMemoryFs();
     const vfs = asyncVfs();
@@ -525,6 +593,8 @@ describe('Shell VFS mutation guard', () => {
       'git add package.json',
       'git commit -m next',
       'git tag v1',
+      'git branch -u main two',
+      'git branch --track new main',
       'git remote add origin https://example.invalid/repo.git',
       'git fetch',
       'git push',
@@ -551,6 +621,7 @@ describe('Shell VFS mutation guard', () => {
       'git diff',
       'git show HEAD',
       'git branch',
+      'git branch --contains main --format=x',
       'git tag',
       'git remote',
       'git config user.name',
@@ -621,10 +692,10 @@ describe('Shell VFS mutation guard', () => {
               path: '/repo',
               prepare: [
                 '.git/objects',
-                '.git/refs/remotes',
-                '.git/refs/tags',
-                '.git/shallow',
+                '.git/refs',
                 '.git/packed-refs',
+                '.git/shallow',
+                '.git/FETCH_HEAD',
               ],
             },
           ],

@@ -45,7 +45,7 @@ Workbench (dev server, kernel child), no-COI SDK (dev server):
 Exposure: the stream core (`runtime-js/stream-core-node-sources`, 8c) throws from these codes.
 
 Dedup: `node-error-code-label` (rifty's hand-built errors), `fatal-report-node-shape` (report shape),
-`format-inspect-proxy-traps`, `inspect-default-format-gaps` — none holds this state.
+none holds this state.
 
 ## Question
 

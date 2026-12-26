@@ -22,4 +22,4 @@ registerBuiltins([
   netAbsent,
 ]);
 installProjectShell();
-installNoCoiChildWorker(installHttpRegistry, nodeFetch, childTwins);
+installNoCoiChildWorker(installHttpRegistry, nodeFetch, undefined, childTwins());

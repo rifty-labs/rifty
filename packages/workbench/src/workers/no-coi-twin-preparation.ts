@@ -1,6 +1,6 @@
 import type { SyncRpcCallerContext, SyncRpcHandler } from '@riftydev/kernel';
 import type { TwinDelivery } from '@riftydev/npm-client/internal';
-import { resolveAsFileOrDir } from '@riftydev/runtime-js/internal';
+import { parseBinLauncherTarget, resolveAsFileOrDir } from '@riftydev/runtime-js/internal';
 import {
   browserTwinLauncher,
   isBrowserTwinPackage,
@@ -8,7 +8,7 @@ import {
 import type { FsSync, PersistFailureReport } from '@riftydev/vfs';
 import { dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { linkView } from '@riftydev/vfs/internal';
-import { reportHasFailure } from '../glue/install-stamp.ts';
+import { installStampPath, reportHasFailure } from '../glue/install-stamp.ts';
 import type { captureTwinHost } from './no-coi-install-context.ts';
 import { type PreparedTwins, invocationTwins } from './no-coi-twin-rules.ts';
 
@@ -82,7 +82,10 @@ export function createTwinLookup(fs: FsSync) {
       while (!seen.has(dir)) {
         seen.add(dir);
         if (!dir.endsWith('/node_modules')) {
-          for (const item of read(joinPath(dir, 'node_modules/.package-lock.json'))) {
+          const items = read(joinPath(dir, 'node_modules/.package-lock.json'));
+          // Beside a claim the tree is npm-client's: it has its substitutes, nothing is fetched.
+          const own = items.length > 0 && view.existsSync(installStampPath(dir));
+          for (const item of own ? [] : items) {
             const key = `${item.name}@${item.version}`;
             if (!found.has(key)) found.set(key, item);
           }
@@ -138,8 +141,15 @@ export function createTwinPreparation(
         const view = linkView(fs);
         const path = isAbsolute(entry) ? entry : joinPath(cwd, entry);
         const real = view.statReal(path);
-        if (real.stat?.isFile) main = real.path;
-        else {
+        if (real.stat?.isFile) {
+          main = real.path;
+          // The built-in npm's `.bin` file names the program npm's link would lead to.
+          const bin = dirname(main);
+          const target =
+            bin.endsWith('/node_modules/.bin') &&
+            parseBinLauncherTarget(new TextDecoder().decode(view.readFileBytesSync(main)));
+          if (target) main = joinPath(bin, target);
+        } else {
           const resolved = resolveAsFileOrDir(view, new Map(), path);
           if (resolved) main = view.realpathSync(resolved);
         }
@@ -222,7 +232,7 @@ export function createTwinPreparation(
   return prepare;
 }
 
-// Descendants share a caller route. Only an outstanding SW reply retains its own attempt.
+// Only an outstanding SW reply retains its own attempt.
 export function childTwinHandler(
   prepare: (cwd: string, entry: string | undefined, child: TwinRequest) => Promise<PreparedTwins>,
   host?: ReturnType<typeof captureTwinHost>,

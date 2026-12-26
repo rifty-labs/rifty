@@ -20,8 +20,8 @@ simple-git 3.36.0 and lint-staged 16.4.0 ran as published. Git calls were record
 | `execSync` | EUNSUPPORTED | EUNSUPPORTED | EUNSUPPORTED | ENOENT | ok | EUNSUPPORTED | EUNSUPPORTED |
 
 `npm run` with git in the script gave `git: no filesystem` too. `execSync` with
-`stdio: 'ignore'` returned the output; Node returns `null`. The two asynchronous git cells and `ls`
-are closed by ADR-0595 §2 (commands as programs).
+`stdio: 'ignore'` returned the output; Node returns `null`. ADR-0595 closed
+the git and `ls` cells (§2) and the synchronous rows (§6).
 
 ## Synchronous lines in published tools (tarballs read)
 
@@ -40,7 +40,7 @@ Asynchronous only: simple-git, lint-staged (tinyexec), changesets, np, semantic-
 
 | Call | rifty |
 |---|---|
-| `--version`, `version --build-options`, `-c key=value <verb>`, `rev-parse …`, `ls-files …`, `symbolic-ref`, `rev-list`, `show-ref` | `is not a git command`, 1 |
+| `--version`, `version --build-options`, `-c key=value <verb>`, `ls-files …`, `symbolic-ref`, `rev-list`, `show-ref` | `is not a git command`, 1 |
 | `log -1`, `log --pretty=format:…`, `diff --stat`, `--raw`, `--diff-filter=…`, `tag -l`, `config --null --show-origin --get-all` | named refusal, 128 |
 | `status -z` | **status 0, the text for people** |
 | `status --porcelain -b -u --null` | **status 0, `-b` and `--null` ignored** |
@@ -61,9 +61,8 @@ lint-staged, every call after `-c submodule.recurse=false`: `version --build-opt
 ## husky 9.1.7 hook scripts
 
 `npm install` runs `prepare`; husky sets `core.hooksPath` to `.husky/_` and writes there, for each
-hook, the stub below, and `h`. The user's script is `.husky/pre-commit`. rifty's sh refuses the stub
-at `.` (`shell.script.builtin`), and in `h`: `set`, `$(basename …)`
-(`shell.script.external-command`), `${A:-b}` (`shell.script.parameter`).
+hook, the stub below, and `h`. The user's script is `.husky/pre-commit`. rifty's sh runs all three
+when the stub is started; `git commit` starts none (`shell/git-hooks-do-not-run`).
 
 `.husky/_/pre-commit`:
 

@@ -13,6 +13,8 @@ import {
 const encoder = new TextEncoder();
 
 export const dirEntry = (mode = DEFAULT_DIR_MODE): IndexEntry => ({
+  path: undefined,
+  unlinked: undefined,
   kind: 'dir',
   size: 0,
   mode: mode & PERMISSION_BITS,
@@ -20,7 +22,19 @@ export const dirEntry = (mode = DEFAULT_DIR_MODE): IndexEntry => ({
   metadata: createStatMetadata(),
 });
 
+/** `at`: the entry's times; 0 = read back from the disk. */
+export const fileEntry = (size: number, mode = DEFAULT_FILE_MODE, at = 0): IndexEntry => ({
+  path: undefined,
+  unlinked: undefined,
+  kind: 'file',
+  size,
+  mode: mode & PERMISSION_BITS,
+  metadata: createStatMetadata(at),
+});
+
 export const linkEntry = (target: string): IndexEntry => ({
+  path: undefined,
+  unlinked: undefined,
   kind: 'link',
   size: encoder.encode(target).byteLength,
   mode: LINK_MODE,
@@ -28,24 +42,36 @@ export const linkEntry = (target: string): IndexEntry => ({
   metadata: createStatMetadata(),
 });
 
-/** Put the indexed `path` (normalized) in its parent's child set; its dirent cache is dropped. */
+/** Put the newly indexed `path` (normalized) in its parent's child set, once; its dirent cache is dropped. */
 export function linkChild(index: ReadonlyMap<string, IndexEntry>, path: string): void {
   const parent = index.get(dirnameNormalized(path));
   if (path === '/' || parent?.kind !== 'dir') return;
   parent.children?.add(basenameNormalized(path));
   parent.sortedDirents = null;
+  if (index.get(path)?.kind === 'dir') parent.subdirs = (parent.subdirs ?? 0) + 1;
+}
+
+/** Take the still indexed `path` (normalized) out of its parent's child set, as `linkChild` put it. */
+export function unlinkChild(index: ReadonlyMap<string, IndexEntry>, path: string): void {
+  const parent = index.get(dirnameNormalized(path));
+  if (path === '/' || parent?.kind !== 'dir') return;
+  uncountChild(index, path);
+  parent.children?.delete(basenameNormalized(path));
+  parent.sortedDirents = null;
+}
+
+/** The still indexed `path` (normalized) leaves the index; its parent may list the name on. */
+export function uncountChild(index: ReadonlyMap<string, IndexEntry>, path: string): void {
+  const parent = index.get(dirnameNormalized(path));
+  if (index.get(path)?.kind === 'dir' && parent?.children?.has(basenameNormalized(path)))
+    parent.subdirs = (parent.subdirs ?? 0) - 1;
 }
 
 /** The index entry a stored replica image is. */
 export function imageEntry(image: ReplicaImage): IndexEntry {
   if (image.kind === 'dir') return dirEntry(image.mode);
   if (image.kind === 'link') return linkEntry(image.target);
-  return {
-    kind: 'file',
-    size: image.bytes.length,
-    mode: image.mode,
-    metadata: createStatMetadata(0),
-  };
+  return fileEntry(image.bytes.length, image.mode);
 }
 
 /** The replica image of an index entry (`bytes` read only for a file). */

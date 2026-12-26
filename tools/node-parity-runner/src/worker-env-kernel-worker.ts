@@ -1,7 +1,13 @@
 import { createRequire } from 'node:module';
 import hostProcess from 'node:process';
 import { parentPort, workerData } from 'node:worker_threads';
-import { dispatchToPort, listPorts, onRegistryChange, serveCrossRealmPreview } from '@riftydev/net';
+import {
+  dispatchToPort,
+  listPorts,
+  onRegistryChange,
+  portsHoldLoop,
+  serveCrossRealmPreview,
+} from '@riftydev/net';
 import { registerNetBuiltins } from '@riftydev/net/register-builtins';
 import {
   SyncRpcFsSync,
@@ -16,11 +22,15 @@ import { QUICKJS_WASM_URL_ENV, installNodeRuntime } from '@riftydev/runtime-js/i
 import { setSyncMirror } from '@riftydev/vfs/internal';
 import { DEFAULT_PAYLOAD_CAPACITY, SabRing } from '../../../packages/kernel/src/ipc/sab-ring.ts';
 import { SyncRpcClient } from '../../../packages/kernel/src/ipc/sync-client.ts';
+import { PROCESS_CAUGHT_SIGNALS_RPC } from '../../../packages/kernel/src/process-federation.ts';
+import { globalProcessManager } from '../../../packages/kernel/src/process-manager.ts';
 import {
   type KernelSyncApi,
   publishKernelProcessSpec,
   publishKernelSyncApi,
+  readKernelSyncApi,
 } from '../../../packages/kernel/src/shared-globals.ts';
+import { setKernelWorkerUrl } from '../../../packages/kernel/src/spawn-worker.ts';
 import {
   type WorkerInitMessage,
   type WorkerSpawnSpec,
@@ -42,6 +52,7 @@ import {
 } from '../../../packages/runtime-js/src/internal/event-loop-keepalive.ts';
 import { installRealmFunction } from '../../../packages/runtime-js/src/module-loader/realm-function.ts';
 import { createShellChildCommands } from '../../../packages/shell/src/child-commands.ts';
+import { runShProcess } from '../../../packages/workbench/src/workers/node-entry-sh.ts';
 import { runNodeProgramLifecycle } from '../../../packages/workbench/src/workers/node-program-lifecycle.ts';
 import {
   NODE_CLI_EVAL_CHILD_LOCAL_VFS_AUDIT,
@@ -164,12 +175,20 @@ const onUncaughtException = (error: unknown): void => {
 hostProcess.on('uncaughtException', onUncaughtException);
 let childLocalVfsAuditReported = false;
 
+/** One per ring, as in `worker-entry.ts`: it knows of its request still unanswered. */
+let syncClient: SyncRpcClient | undefined;
+function ringClient(spec: WorkerSpawnSpec): SyncRpcClient {
+  syncClient ??= new SyncRpcClient(
+    SabRing.attach(spec.syncRing, spec.payloadCapacity ?? DEFAULT_PAYLOAD_CAPACITY),
+  );
+  return syncClient;
+}
+
 function createSyncApi(spec: WorkerSpawnSpec): KernelSyncApi {
-  const ring = SabRing.attach(spec.syncRing, spec.payloadCapacity ?? DEFAULT_PAYLOAD_CAPACITY);
-  const syncClient = new SyncRpcClient(ring);
+  const client = ringClient(spec);
   return {
-    call: (method, payload) => syncClient.call(method, payload),
-    callBinary: (method, payload) => syncClient.callBinary(method, payload),
+    call: (method, payload) => client.call(method, payload),
+    callBinary: (method, payload) => client.callBinary(method, payload),
   };
 }
 
@@ -245,6 +264,7 @@ async function installObservedNodeRuntime(spec: WorkerSpawnSpec): Promise<void> 
     if (request.nodeCliEvalPreEntryFault !== undefined) {
       (globalThis as unknown as Record<typeof QUICKJS_WASM_URL_ENV, string>)[QUICKJS_WASM_URL_ENV] =
         '/rifty-parity-missing-quickjs-readiness.wasm';
+      (globalThis as Record<string, unknown>).__RIFTY_VM_ENGINE = 'quickjs';
     }
     await installNodeRuntime(spec);
   } catch (error) {
@@ -307,24 +327,36 @@ async function runConfiguredNodeEntry(spec: WorkerSpawnSpec): Promise<void> {
     await import('../../../packages/workbench/src/workers/node-entry-bootstrap.ts');
     return;
   }
-  const entryPath = spec.argv[1];
+  let entryPath = spec.argv[1];
   if (entryPath === undefined) throw new Error('worker-env parity child has no argv[1]');
   // As worker-entry.ts and node-entry-main.ts do: the kernel sync API is published and this
   // process's `/bin/sh` and programs are the machine's (ADR-0595); its own children federate.
+  // `spawnSync` blocks on it, where a browser page is cross-origin isolated.
+  exposePhysicalWorkerMarkers();
+  Object.defineProperty(globalThis, 'crossOriginIsolated', { value: true, configurable: true });
   publishKernelSyncApi(createSyncApi(spec));
-  installChildCommandExecutor(createShellChildCommands());
+  setKernelWorkerUrl('parity://kernel-worker');
+  installChildCommandExecutor(
+    createShellChildCommands({ signal: (pid, signal) => globalProcessManager.signal(pid, signal) }),
+  );
   // As node-entry-bootstrap.ts does: a program's console.log is its stdout.
   const proc = globalThis.process;
   installConsole({
     stdout: (chunk) => proc.stdout.write(chunk),
     stderr: (chunk) => proc.stderr.write(chunk),
   });
+  if (launch.kind === 'program' && launch.sh !== undefined) {
+    const next = await runShProcess(proc, launch.sh, {});
+    if (next.kind === 'exit') return proc.exit(next.code);
+    entryPath = next.entry;
+    proc.argv = [proc.execPath, next.entry, ...next.args];
+  }
   installRealmFunction();
   const runEntry = () =>
     runNodeEntry({
       vfs,
       entryPath,
-      cwd: spec.cwd,
+      cwd: proc.cwd(),
       ...(launch.kind === 'program' && launch.bin ? { bin: true } : {}),
     });
   if (launch.kind !== 'program' || !launch.nodeServe) {
@@ -338,11 +370,11 @@ async function runConfiguredNodeEntry(spec: WorkerSpawnSpec): Promise<void> {
   await runNodeProgramLifecycle({
     runEntry,
     listPorts,
+    portsHoldLoop,
     onPortsChange: onRegistryChange,
     // ADR-0594: a program's drain runs from launch, as the Workbench bootstrap's.
     drainFromLaunch: true,
-    awaitDrain: () =>
-      awaitDrain({ capMs: Number.POSITIVE_INFINITY, hasRef: () => listPorts().length > 0 }),
+    awaitDrain: () => awaitDrain({ capMs: Number.POSITIVE_INFINITY, hasRef: portsHoldLoop }),
     servePreview: (port) =>
       serveCrossRealmPreview(
         port,
@@ -468,6 +500,9 @@ async function runNodeWorker(spec: WorkerSpawnSpec): Promise<void> {
   }
   publishKernelProcessSpec({
     awaitTermination: awaitWorkerTermination,
+    catchSignals: (mask) => {
+      readKernelSyncApi()?.call(PROCESS_CAUGHT_SIGNALS_RPC, { mask });
+    },
     sealOutput: () => {
       sealWorkerOutput(spec.outputState);
     },
@@ -480,7 +515,7 @@ async function runNodeWorker(spec: WorkerSpawnSpec): Promise<void> {
       stdout,
       stderr,
       stdin: spec.stdio.stdin,
-      ...(spec.stdinMode === 'pull' ? { input: workerInputReader(createSyncApi(spec)) } : {}),
+      ...(spec.stdinMode === 'pull' ? { input: workerInputReader(ringClient(spec)) } : {}),
       ipc: spec.stdio.ipc,
     },
   });

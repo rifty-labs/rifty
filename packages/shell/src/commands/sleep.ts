@@ -1,8 +1,7 @@
 /**
  * `sleep` builtin — pause for the summed durations of its operands.
  *
- * Each operand is a non-negative number with an optional suffix: `s` (seconds,
- * default), `m` (minutes), `h` (hours), `d` (days). Multiple operands SUM (GNU).
+ * Operands as GNU reads them (`_duration.ts`: `1.5`, `2m`, `infinity`); several SUM.
  * Exit 0 when the delay completes; 130 (128+SIGINT) when cancelled via
  * `ctx.signal` — the wait races the abort so Ctrl+C returns promptly (ADR-0089).
  * A non-numeric value or unknown suffix is a usage error (stderr + exit 1), NOT
@@ -10,33 +9,17 @@
  */
 
 import type { ShellCommand } from '../types.ts';
-
-const UNIT_SECONDS: Record<string, number> = { s: 1, m: 60, h: 3600, d: 86400 };
-
-/** Operand → seconds; null on anything GNU rejects (non-numeric / bad suffix). */
-function parseInterval(s: string): number | null {
-  if (s === '') return null;
-  const last = s[s.length - 1] as string;
-  const scale = UNIT_SECONDS[last];
-  // Trailing non-digit must be a known unit; a digit-terminated value is seconds.
-  const numPart = scale !== undefined ? s.slice(0, -1) : s;
-  if (scale === undefined && !/^[0-9]/.test(last) && last !== '.') return null;
-  if (numPart === '') return null;
-  const n = Number(numPart);
-  if (!Number.isFinite(n) || n < 0) return null;
-  return n * (scale ?? 1);
-}
+import { after, parseDuration } from './_duration.ts';
 
 /** Race a `seconds` delay against `signal`; 0 on completion, 130 on abort. */
 function delay(seconds: number, signal: AbortSignal | undefined): Promise<number> {
   return new Promise<number>((res) => {
-    const ms = seconds * 1000;
-    const id = setTimeout(() => {
+    const cancel = after(seconds, () => {
       signal?.removeEventListener('abort', onAbort);
       res(0);
-    }, ms);
+    });
     const onAbort = (): void => {
-      clearTimeout(id);
+      cancel();
       res(130);
     };
     if (signal?.aborted) {
@@ -54,7 +37,7 @@ export const sleep: ShellCommand = async (args, ctx) => {
   }
   let total = 0;
   for (const a of args) {
-    const secs = parseInterval(a);
+    const secs = parseDuration(a);
     if (secs === null) {
       ctx.stderr.write(`sleep: invalid time interval '${a}'\n`);
       return 1;

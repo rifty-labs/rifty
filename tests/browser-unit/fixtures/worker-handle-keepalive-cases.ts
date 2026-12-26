@@ -66,6 +66,30 @@ process.on('exit', (c) => console.log('EXIT', c));
 `,
     { 'w.cjs': lateWorker },
   ),
+  // A listening server holds its thread, unless it is unref()'d, until it closes.
+  program(
+    'server-holds-thread',
+    `const { Worker } = require('node:worker_threads');
+const run = (how) => new Promise((done) => {
+  const w = new Worker('./w.cjs', { workerData: how });
+  let ended = false;
+  w.on('exit', (c) => { ended = true; console.log(how, 'wexit', c); done(); });
+  if (how === 'hold') w.once('message', () => setTimeout(() => { console.log(how, ended ? 'ended' : 'listens'); w.terminate(); }, 1000));
+});
+(async () => { for (const how of ['hold', 'unref', 'close', 'net']) await run(how); })();
+`,
+    {
+      'w.cjs': `const { parentPort, workerData } = require('node:worker_threads');
+const server = require(workerData === 'net' ? 'node:net' : 'node:http').createServer();
+server.listen(0, '127.0.0.1', () => {
+  parentPort.postMessage('listening');
+  if (workerData === 'unref') server.unref();
+  if (workerData === 'close') setTimeout(() => server.close(() => process.exit(7)), 50);
+  if (workerData === 'net') setTimeout(() => process.exit(8), 700).unref();
+});
+`,
+    },
+  ),
   // An unref()'d Worker: the process 'exit' fires before the worker's message.
   program(
     'unref-process-exit',

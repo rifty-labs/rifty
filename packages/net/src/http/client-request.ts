@@ -10,13 +10,14 @@ import {
   deferTask,
   deferTick,
   finished,
+  isLoopbackHost,
   nodeInternals,
   normalizeEncoding,
   resistingOnceOptions,
   unknownEncodingError,
   unpooledFromString,
 } from '@riftydev/io';
-import { asyncContext, runInFrame } from '@riftydev/io/internal';
+import { asyncContext, runInFrame, runTurn } from '@riftydev/io/internal';
 import { startRequest } from './agent-connect.ts';
 import type { AgentInstance as Agent } from './agent.ts';
 import {
@@ -36,6 +37,9 @@ import {
   invalidHttpToken,
   isHttpToken,
   rawHeaderPairs,
+  streamAlreadyFinishedError,
+  streamDestroyedError,
+  streamWriteAfterEndError,
 } from './client-headers.ts';
 import {
   ClientSocket,
@@ -50,7 +54,6 @@ import {
   systemCause,
   timerDuration,
 } from './client-socket.ts';
-import { isLoopbackHost } from './loopback.ts';
 import { rewriteForProxiedHttp } from './proxy-config.ts';
 import { RegistrySocket } from './registry-socket.ts';
 import { IncomingMessageFromFetch } from './request.ts';
@@ -144,22 +147,6 @@ function abortError(cause: unknown): Error {
   return new AbortError(undefined, { cause });
 }
 
-function streamWriteAfterEndError(): Error {
-  return Object.assign(new Error('write after end'), { code: 'ERR_STREAM_WRITE_AFTER_END' });
-}
-
-function streamDestroyedError(method: string): Error {
-  return Object.assign(new Error(`Cannot call ${method} after a stream was destroyed`), {
-    code: 'ERR_STREAM_DESTROYED',
-  });
-}
-
-function streamAlreadyFinishedError(method: string): Error {
-  return Object.assign(new Error(`Cannot call ${method} after a stream was finished`), {
-    code: 'ERR_STREAM_ALREADY_FINISHED',
-  });
-}
-
 export class ClientRequest extends EventEmitter {
   readonly method: string;
   /** Agents may rewrite the target until headers are rendered. */
@@ -212,6 +199,7 @@ export class ClientRequest extends EventEmitter {
   #body: ReadableStream<Uint8Array> | null = null;
   #bodyController: ReadableStreamDefaultController<Uint8Array> | null = null;
   #bodyClosed = false;
+  #given = 0;
   #needDrain = false;
   #upgrade: Extract<TransportResult, { upgrade: unknown }>['upgrade'] | null = null;
 
@@ -293,7 +281,7 @@ export class ClientRequest extends EventEmitter {
       );
     }
     const socket = supplied ?? (tls ? new TlsExchange() : new ClientSocket());
-    socket.onWritableEnd(() => this.#closeBody());
+    socket.onWritableEnd(() => (this.#whole() ? this.#closeBody() : this.#failBody()));
     socket.signal.addEventListener('abort', () => this.#failBody(), { once: true });
     this.#minted = socket;
     this.#tls = tls;
@@ -682,6 +670,7 @@ export class ClientRequest extends EventEmitter {
     const ctrl = this.#bodyController;
     if (ctrl === null || this.#bodyClosed) return false;
     if (buf.byteLength > 0) {
+      this.#given += buf.byteLength;
       this.socket?.activity();
       ctrl.enqueue(buf);
     }
@@ -693,13 +682,18 @@ export class ClientRequest extends EventEmitter {
     return true;
   }
 
+  /** The body has all its `Content-Length` says; without one only `end()` ends it. */
+  #whole(): boolean {
+    return this.#given >= Number(this.#wire?.find(([n]) => /^content-length$/i.test(n))?.[1]);
+  }
+
   #closeBody(): void {
     if (this.#bodyClosed) return;
     this.#bodyClosed = true;
     this.#bodyController?.close();
   }
 
-  /** The socket is destroyed: the body the transport reads breaks off. */
+  /** The socket ended or was destroyed before the request did: the body the transport reads breaks off. */
   #failBody(): void {
     if (this.#bodyClosed) return;
     this.#bodyClosed = true;
@@ -763,9 +757,6 @@ export class ClientRequest extends EventEmitter {
   #receive(socket: ClientSocket, result: TransportResult): void {
     if ('upgrade' in result) {
       this.#upgrade = result.upgrade;
-      // `_http_client.js:665` detaches the socket for the guest; here the guest
-      // gets the upgrade's own socket, so this one's idle timer ends with its role.
-      socket.setTimeout(0);
       if (this.destroyed) {
         result.upgrade.cleanup();
         result.upgrade.socket.destroy();
@@ -782,7 +773,7 @@ export class ClientRequest extends EventEmitter {
       broken: () => deferTick(() => socket.peerEnded()),
     });
     socket.activity();
-    parserOnIncomingClient(socket, res, this.#keepsAlive(result.response));
+    runTurn(() => parserOnIncomingClient(socket, res, this.#keepsAlive(result.response)));
   }
 
   /** The server's and the request's `Connection` header (Node's parser `shouldKeepAlive`). */
@@ -790,6 +781,9 @@ export class ClientRequest extends EventEmitter {
     const close = (value: string | null | undefined): boolean =>
       value !== null && value !== undefined && /(?:^|,)\s*close\s*(?:,|$)/i.test(value);
     if (close(response.headers.get('connection'))) return false;
+    // Nothing says where the body it stands for would end.
+    const framed = ['content-length', 'transfer-encoding'].some((n) => response.headers.has(n));
+    if (this.method === 'HEAD' && ![204, 304].includes(response.status) && !framed) return false;
     return !(this.#wire ?? []).some(
       ([name, value]) => name.toLowerCase() === 'connection' && close(value),
     );

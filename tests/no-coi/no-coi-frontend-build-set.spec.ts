@@ -87,7 +87,7 @@ const CAPABILITIES = {
     /^packages\/runtime-js\/src\/builtins\/(?:wasi|groups\/wasi)\.ts$/,
   ],
   'npm installer': [
-    /^packages\/npm-client\/src\/(?!(?:installed|dep-snapshot-envelope|tarball-integrity|semver|npm-alias|overrides|internal\/shadow\/(?:planner|registry-projection|schema-one-identity|admission|runtime-tier))\.ts$)/,
+    /^packages\/npm-client\/src\/(?!(?:installed|package-bin|lockfile-lookup|dep-snapshot-envelope|tarball-integrity|semver|npm-alias|overrides|internal\/shadow\/(?:planner|registry-projection|schema-one-identity|admission|runtime-tier))\.ts$)/,
     /^packages\/workbench\/src\/(?:glue\/(?:registry-fetch|npm-shell-command)|workers\/no-coi-(?:toolchain-install|install-claims))\.ts$/,
   ],
   zlib: [

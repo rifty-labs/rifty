@@ -6,6 +6,7 @@ import {
   setReceivedInspect,
 } from '@riftydev/io';
 import { setInspectFileHref } from '@riftydev/io/internal';
+import { fileURLFromResolvedPath } from '../../internal/posix-file-url.ts';
 import assertModule, { strict as assertStrict } from '../assert.ts';
 import bufferModule from '../buffer.ts';
 import consoleModule from '../console.ts';
@@ -26,7 +27,7 @@ import {
   v8Module,
 } from '../misc-stubs.ts';
 import { ambientModule } from '../module.ts';
-import { dgram, dns, tls, http2 } from '../null-net-stubs.ts';
+import { dgram, dns, createTls, http2 } from '../null-net-stubs.ts';
 import osModule from '../os.ts';
 import pathModule from '../path.ts';
 import { defaultPerfHooks } from '../perf_hooks.ts';
@@ -39,7 +40,8 @@ import { streamConsumers } from '../stream.ts';
 import stringDecoderModule from '../string_decoder.ts';
 import timersModule, { timersPromises } from '../timers.ts';
 import ttyModule from '../tty.ts';
-import urlModule, { pathToFileURL } from '../url.ts';
+import { installUrlInspect } from '../url-inspect.ts';
+import urlModule from '../url.ts';
 import utilTypesModule from '../util-types.ts';
 import utilModule, { format as utilFormat } from '../util.ts';
 
@@ -105,7 +107,7 @@ export const baseBuiltins: BuiltinGroup = {
     string_decoder: () => stringDecoderModule,
     dns: () => dns,
     'dns/promises': () => dns.promises,
-    tls: () => tls,
+    tls: createTls,
     dgram: () => dgram,
     http2: () => http2,
     readline: undefined,
@@ -132,9 +134,9 @@ export const baseBuiltins: BuiltinGroup = {
     // Node's internal `inspect(v, { depth: -1 })` of an `ERR_INVALID_ARG_TYPE` value without a constructor name.
     const utilInspect = utilModule.inspect;
     setReceivedInspect((value) => utilInspect(value, { depth: -1 }));
-    // Node's internal `pathToFileUrlHref` for inspect's coloured `file:` frames: the module's own
-    // function, not the `node:url` export a guest can replace.
-    setInspectFileHref((path) => pathToFileURL(path).href);
+    // Of the cwd, an absolute path: no guest-replaceable `path.resolve` step.
+    setInspectFileHref((path) => fileURLFromResolvedPath(path).href);
+    installUrlInspect();
     installed = true;
     refreshRuntimeJsProcessBuiltin();
   },

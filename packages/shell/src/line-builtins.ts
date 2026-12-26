@@ -3,8 +3,7 @@
  * dash 0.5.12's for `sh -c` (ADR-0618). An option known to that shell and missing here is refused by
  * name: with the whole line when it is literal (`missingOption`), else when it is reached.
  */
-import { NotImplementedError } from '@riftydev/io/internal/primitives';
-import type { FsSync } from '@riftydev/vfs';
+import { NotImplementedError, shellCommandExitCode } from '@riftydev/io/internal/primitives';
 import { VfsError } from '@riftydev/vfs/internal';
 import { bashNumber } from './bash-variables.ts';
 import {
@@ -15,70 +14,45 @@ import {
   SET_LETTERS,
   SET_NAMES,
   SET_USAGE,
-  optionsOf,
   setLetters,
-  spec,
 } from './builtin-options.ts';
+import { type Builtin, parse } from './builtin.ts';
 import { isLineBuiltin } from './command-names.ts';
+import { encodeText } from './commands/_line-text.ts';
 import { resolve, strerror } from './commands/_shared.ts';
 import { DEFAULT_PATH } from './executable-file.ts';
-import { dashNumber, exitStatus } from './exit-status.ts';
+import { dashNumber, exactExit, exitStatus } from './exit-status.ts';
 import { deviceFd, openInput, writerOf } from './fds.ts';
+import { jobs, kill, wait } from './job-builtins.ts';
 import { type ReadChar, readFields, readRecord } from './read-fields.ts';
 import type { Call } from './runner.ts';
 import { Exit, Jump, Return, Unassignable } from './shell-state.ts';
 import { evaluateTest } from './test-expression.ts';
-import type { ShellCommandResult } from './types.ts';
-
-export interface BuiltinHost {
-  readonly bash: boolean;
-  readonly fs: FsSync;
-  readonly signal: AbortSignal;
-  /** Ctrl+C ends the wait, and the line. */
-  wait<T>(work: Promise<T>): Promise<T>;
-  /** Runs `command`'s operand. */
-  run(call: Call): Promise<ShellCommandResult>;
-  /** What `command -v` prints for a name that runs. */
-  find(name: string, call: Call): string | undefined;
-  /** `path` is a program of this machine without a file. */
-  program(path: string): boolean;
-}
-type Result = ShellCommandResult | Promise<ShellCommandResult>;
-type Builtin = (call: Call, host: BuiltinHost) => Result;
 
 export function lineBuiltin(name: string, bash: boolean): Builtin | undefined {
+  if (!bash && name === 'echo') return dashEcho;
   return isLineBuiltin(name, bash) ? BUILTINS[name] : undefined;
 }
 
-/** The options read, or the status of a wrong one, its diagnostic written. */
-function parse(
-  { name, args, report, fds }: Call,
-  bash: boolean,
-): { flags: ReadonlyMap<string, string>; rest: readonly string[] } | number {
-  const { options, rest } = optionsOf(name, args, bash);
-  const { runs, lacks } = spec(name, bash);
-  const flags = new Map<string, string>();
-  for (const { letter, on, value } of options) {
-    const known = letter !== ':' && `${runs}${lacks}`.includes(letter);
-    if (known && (value !== undefined || !`${runs}${lacks}`.includes(`${letter}:`))) {
-      flags.set(letter, value ?? '');
-      continue;
-    }
-    if (!bash) {
-      report(
-        `${name}: ${known ? 'No arg for' : 'Illegal option'} -${letter}${known ? ' option' : ''}`,
-      );
-      if (name === 'export' || name === 'unset') throw new Exit(2, false);
-      return 2;
-    }
-    report(
-      `${name}: ${on ? '-' : '+'}${letter}: ${known ? 'option requires an argument' : 'invalid option'}`,
-    );
-    writerOf(fds, 2).write(`${name}: usage: ${OPTIONS[name]!.usage}\n`);
-    return 2;
-  }
-  return { flags, rest: args.slice(rest) };
-}
+const ESCAPES: Readonly<Record<string, string>> = {
+  ...{ a: '\x07', b: '\b', e: '\x1b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v', '\\': '\\' },
+};
+/** dash reads escapes in every word and knows `-n` alone; `\\c` ends the output. */
+const dashEcho: Builtin = ({ args, fds }) => {
+  const bare = args[0] === '-n';
+  const [text] = `${args.slice(bare ? 1 : 0).join(' ')}${bare ? '' : '\n'}`.split(
+    /(?<=(?<!\\)(?:\\\\)*)\\c/su,
+    1,
+  );
+  const read = text!.replace(/\\(?:0([0-7]{0,3})|([abefnrtv\\]))/gu, (_, octal, letter) => {
+    if (letter !== undefined) return ESCAPES[letter]!;
+    const byte = Number.parseInt(octal || '0', 8) & 0xff;
+    // A byte that is no character: `encodeText`'s spelling of it.
+    return String.fromCharCode(byte < 0x80 ? byte : 0xdc00 + byte);
+  });
+  writerOf(fds, 1).write(encodeText(read));
+  return 0;
+};
 
 const NAME = /^[a-zA-Z_]\w*$/u;
 
@@ -453,6 +427,18 @@ const command: Builtin = async (call, { bash, run, find }) => {
   return found ? 0 : bash ? 1 : 127;
 };
 
+const exec: Builtin = async (call, { bash, exec: start }) => {
+  const parsed = bash ? parse(call, bash) : { rest: call.args };
+  if (typeof parsed === 'number') return parsed;
+  const [name, ...args] = parsed.rest;
+  if (name === undefined) {
+    call.keep();
+    return 0;
+  }
+  const result = await start({ ...call, name, args });
+  throw new Exit(shellCommandExitCode(result), true, exactExit(result));
+};
+
 const test: Builtin = ({ name, args, state, fds, report, value }, { bash, fs, program }) => {
   const { status, message } = evaluateTest(name, args, {
     bash,
@@ -475,8 +461,11 @@ const BUILTINS: Readonly<Record<string, Builtin>> = {
   command,
   continue: jump('continue'),
   eval: evaluate,
+  exec,
   exit,
   export: exportCommand,
+  jobs,
+  kill,
   local,
   read,
   return: returnCommand,
@@ -485,4 +474,5 @@ const BUILTINS: Readonly<Record<string, Builtin>> = {
   source,
   test,
   unset,
+  wait,
 };

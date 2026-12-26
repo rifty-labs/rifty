@@ -1,1 +1,0 @@
-- The default prompt says which shell syntax runs (redirects, heredocs, `$(…)`, `if`, groups) and which is refused.

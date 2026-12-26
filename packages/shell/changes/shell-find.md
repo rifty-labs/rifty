@@ -1,2 +1,0 @@
-- `find` works as GNU find: `-o`, `!`, `( )`, `-path`, `-iname`, `-prune`, `-size`, `-mtime`, `-mmin`, `-newer`, `-empty`, `-print0`, `-exec … ;` and `-exec … +` of programs that only read (`grep`, `cat`, `wc` …), with GNU's messages; `-delete`, `-exec` of any other program and a predicate it lacks are refused by name before anything runs.
-- `find -name` and `grep --include` read `[.x.]`, `[=x=]` and names beyond ASCII as glibc: `[![.]*` matches nothing, `[[..]]` no longer crashes.

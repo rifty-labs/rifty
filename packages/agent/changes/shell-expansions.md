@@ -1,1 +1,0 @@
-- The default prompt says that `case`, `${X:-y}` and `$((…))` run, and which shell syntax is still refused.

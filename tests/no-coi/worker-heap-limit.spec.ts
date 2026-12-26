@@ -20,7 +20,7 @@ for (const absent of [false, true]) {
         });
         try {
           const name = await sandbox.runtime.eval(
-            'if (globalThis.name !== "rifty-vm-engine=rewrite") throw Error(globalThis.name)',
+            'if (globalThis.name !== "rifty-vm-engine=host") throw Error(globalThis.name)',
           );
           if (!name.ok) throw new Error(name.error.message);
           await sandbox.fs.mkdir('/app', { recursive: true });
@@ -34,7 +34,7 @@ for (const absent of [false, true]) {
       { root: process.cwd().replaceAll('\\', '/'), source: HEAP_GUEST },
     );
     expect(result.exit, result.err).toBe(0);
-    expectWorkerHeaps(result.out, limit);
+    expectWorkerHeaps(result.out, limit, false);
   });
 }
 
@@ -96,13 +96,13 @@ test('generic runtime reads the boot limit on immediate eval and reset', async (
       const { spawnRuntime } = await import(`/@fs${root}/packages/runtime-js/src/host.ts`);
       const runtime = spawnRuntime({
         workerUrl: `/@fs${root}/packages/runtime-js/src/worker-entry.ts`,
-        vmEngine: 'rewrite',
+        vmEngine: 'host',
       });
       try {
         for (const reset of [false, true]) {
           if (reset) await runtime.reset();
           const result = await runtime.eval(`
-          if (globalThis.name !== 'rifty-vm-engine=rewrite') throw Error(globalThis.name);
+          if (globalThis.name !== 'rifty-vm-engine=host') throw Error(globalThis.name);
           if (require('node:v8').getHeapStatistics().heap_size_limit !== ${limit})
             throw Error('wrong limit');
         `);

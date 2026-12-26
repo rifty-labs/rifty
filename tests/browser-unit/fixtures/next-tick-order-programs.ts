@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import type { NodeFileProgram } from './node-file-programs.ts';
 
 // Unit runtime-js/next-tick-order-as-node: `process.nextTick` against promise jobs. Node v24.16.0
@@ -137,7 +138,7 @@ export const nextTickOrderPrograms: readonly NextTickOrderProgram[] = [
     direct: true,
     // The tick stats a relative path. Since PR #486 no host queues it (Node's `_exiting` rule); before,
     // on the no-COI SDK it ran after the command and its throw failed it
-    // (distribution/no-coi-exit-listener-tick-crash, what is left there).
+    // (distribution/no-coi-exit-listener-tick-crash, closed 2026-12-24).
     body: "process.on('exit', () => {\n  log('exit');\n  process.nextTick(() => {\n    log('tick-in-exit');\n    require('node:fs').statSync('.');\n    log('stat-ok');\n  });\n});\n",
     node: 'exit',
   },
@@ -227,6 +228,98 @@ const source = (name: string): string => {
 const recorded = (p: NextTickOrderProgram): string =>
   `${p.direct ? p.node.split(',').join('\n') : p.node}\n${p.nodeWitness === undefined ? '' : `witness=${p.nodeWitness}\n`}`;
 
+/** A server's events are ticks in Node: they keep their place among the program's own. */
+const SERVER_EVENTS = `const log = [];
+const servers = ['node:http', 'node:net'].map((id) => require(id).createServer());
+const step = (run) => new Promise((next) => { run(); process.nextTick(() => log.push('tick')); setTimeout(next, 20); });
+(async () => {
+  for (const server of servers) {
+    await step(() => server.listen(0, () => log.push('listening')));
+    await step(() => server.close(() => log.push('close')));
+  }
+  console.log(log.join());
+  process.exit(0);
+})();
+`;
+
+/** A tick holds no loop: `'beforeExit'` comes once, or again after what the tick started. */
+const beforeExitPrograms = [
+  {
+    name: 'direct',
+    body: "let n = 0;\nprocess.on('beforeExit', () => {\n  console.log('beforeExit');\n  if (n++ > 3) process.exit(9);\n  process.nextTick(() => console.log('t'));\n  Promise.resolve().then(() => console.log('p'));\n});\n",
+    node: 'beforeExit\nt\np\n',
+  },
+  {
+    name: 'after-await',
+    body: "let n = 0;\nprocess.on('beforeExit', async () => {\n  console.log('beforeExit');\n  if (n++ > 3) process.exit(9);\n  await null;\n  process.nextTick(() => console.log('t'));\n});\n",
+    node: 'beforeExit\nt\n',
+  },
+  {
+    name: 'tick-starts-work',
+    body: "let n = 0;\nprocess.on('beforeExit', async () => {\n  console.log('beforeExit');\n  if (n++) return;\n  await null;\n  process.nextTick(() => setImmediate(() => console.log('immediate')));\n});\n",
+    node: 'beforeExit\nimmediate\nbeforeExit\n',
+  },
+] as const;
+
+/** `t`, `p`: a tick and a promise job of a listener that then throws; `U`: `'uncaughtException'`. */
+const THROWING_LISTENERS = `const http = require('node:http');
+let log = [];
+process.on('uncaughtException', () => log.push('U'));
+const threw = (name) => {
+  log = [name];
+  const mine = log;
+  process.nextTick(() => mine.push('t'));
+  Promise.resolve().then(() => mine.push('p'));
+  setTimeout(() => console.log(mine.join(' ')), 20);
+  throw new Error(name);
+};
+const get = (server) => http.get({ port: server.address().port, agent: false }, (response) => {
+  response.resume().on('end', () => server.close());
+});
+const first = http.createServer((_request, response) => setTimeout(() => response.end(), 40));
+first.on('connection', () => threw('connection'));
+first.listen(0, () => get(first));
+first.on('close', () => {
+  const second = http.createServer((_request, response) => {
+    setTimeout(() => response.end(), 40);
+    threw('request');
+  });
+  second.listen(0, () => get(second));
+});
+process.once('beforeExit', () => threw('beforeExit'));
+`;
+
+const LOOP_ENTRIES = readFileSync(new URL('./loop-entries.cjs', import.meta.url), 'utf8');
+
+/** A `FileHandle`'s streams: its reads and writes are promises, so Node itself emits what they bring in a promise job, with no turn open. */
+const FILE_HANDLE_STREAMS = `const { open } = require('node:fs/promises');
+const seen = {};
+const pair = (name) => {
+  if (seen[name]) return;
+  const at = (seen[name] = []);
+  process.nextTick(() => at.push('t'));
+  Promise.resolve().then(() => at.push('p'));
+};
+const hear = (stream, name, events) => new Promise((done) => {
+  for (const event of events) stream.on(event, () => pair(name + ' ' + event));
+  stream.on('close', () => setTimeout(done, 5));
+});
+(async () => {
+  const out = (await open('out.txt', 'w')).createWriteStream();
+  const written = hear(out, 'write', ['drain', 'finish', 'close']);
+  out.on('drain', () => out.end('z'));
+  out.write('one\\n' + 'y'.repeat(100000), () => pair('write callback'));
+  await written;
+  await hear((await open('out.txt')).createReadStream(), 'read', ['data', 'end', 'close']);
+  await hear((await open('out.txt')).readLines(), 'lines', ['line', 'close']);
+  for (const name of Object.keys(seen).sort()) console.log(name + ': ' + seen[name]);
+})();
+`;
+
+/** Started by `Module.runMain()` in a promise job: the ticks that wait are not run inside that call. */
+const NEXT_TICK_RUN_MAIN =
+  "Promise.resolve().then(() => console.log('p')); process.nextTick(() => console.log('t')); console.log('main');\n";
+
 /** `node main.js` rows of the node-file carrier (Workbench, SDK): `next-tick-<name>`. */
 export const nextTickNodeFilePrograms: readonly NodeFileProgram[] = [
   ...nextTickOrderPrograms.map((p) => ({
@@ -242,23 +335,104 @@ export const nextTickNodeFilePrograms: readonly NodeFileProgram[] = [
     argv: ['main.mjs'],
     nodeStdout: 'p,t\n',
   },
+  {
+    name: 'next-tick-run-main',
+    files: {
+      'main.js': `(async () => {
+  await null;
+  process.nextTick(() => console.log('wt'));
+  Promise.resolve().then(() => console.log('wp'));
+  process.argv[1] = require('node:path').resolve('body.mjs');
+  require('node:module').runMain();
+  console.log('after');
+})();
+`,
+      'body.mjs': NEXT_TICK_RUN_MAIN,
+    },
+    argv: ['main.js'],
+    nodeStdout: 'after\nwp\nmain\np\nwt\nt\n',
+  },
+  {
+    name: 'next-tick-file-handle-streams',
+    files: { 'main.js': FILE_HANDLE_STREAMS },
+    argv: ['main.js'],
+    nodeStdout:
+      'lines close: t,p\nlines line: p,t\nread close: t,p\nread data: p,t\nread end: t,p\nwrite callback: p,t\nwrite close: t,p\nwrite drain: p,t\nwrite finish: t,p\n',
+  },
+  {
+    name: 'next-tick-server-events',
+    files: { 'main.js': SERVER_EVENTS },
+    argv: ['main.js'],
+    nodeStdout: 'listening,tick,close,tick,listening,tick,close,tick\n',
+  },
+  ...beforeExitPrograms.map(({ name, body, node }) => ({
+    name: `next-tick-before-exit-${name}`,
+    files: { 'main.js': body },
+    argv: ['main.js'],
+    nodeStdout: node,
+  })),
+  {
+    name: 'next-tick-throwing-listeners',
+    files: { 'main.js': THROWING_LISTENERS },
+    argv: ['main.js'],
+    nodeStdout: 'connection U t p\nrequest U t p\nbeforeExit U t p\n',
+  },
+  { name: 'loop-entries', files: { 'loop-entries.cjs': LOOP_ENTRIES }, argv: ['loop-entries.cjs'] },
 ];
 
-/** Four rows, each in its own `worker_threads` Worker / child process: the COI host only (no-COI has neither). */
-export const nextTickCoiNodeFilePrograms: readonly NodeFileProgram[] = (
-  ['worker', 'child'] as const
-).map((kind) => ({
-  name: `next-tick-in-${kind}`,
-  files: {
-    'main.js': RUN_IN(kind),
-    ...Object.fromEntries(
-      ['top-tick-first', 'in-promise-job', 'after-await', 'timer'].map((n) => [
-        `${n}.js`,
-        source(n),
-      ]),
-    ),
+/** `node -r <preload> <program>`: a CommonJS main runs ahead of the preload's ticks, an ES module behind them. */
+const PRELOADS = `const { spawn } = require('node:child_process');
+const text = require('node:fs').readFileSync('main.mjs', 'utf8');
+const run = (name, ...args) => new Promise((done) => {
+  const child = spawn(process.execPath, args);
+  let out = '';
+  for (const stream of [child.stdout, child.stderr]) stream.on('data', (chunk) => { out += chunk; });
+  child.on('close', (code) => done([name, code, ...out.trim().split('\\n')].join(' ')));
+});
+Promise.all([
+  run('hooks-cjs', '-r', './hooks.js', 'main.js'),
+  run('ticks-cjs', '-r', './ticks.js', 'main.js'),
+  run('ticks-esm', '-r', './ticks.js', 'main.mjs'),
+  run('ticks-eval-esm', '-r', './ticks.js', '--input-type=module', '-e', text),
+]).then((lines) => console.log(lines.join('\\n')));
+`;
+const queues = (name: string): string =>
+  `Promise.resolve().then(() => console.log('${name}p')); process.nextTick(() => console.log('${name}t'));\n`;
+
+/** Each row in its own `worker_threads` Worker / child process: the COI host only (no-COI has neither). */
+export const nextTickCoiNodeFilePrograms: readonly NodeFileProgram[] = [
+  {
+    name: 'loop-entries-processes',
+    files: { 'loop-entries.cjs': LOOP_ENTRIES },
+    argv: ['loop-entries.cjs', 'processes'],
   },
-  argv: ['main.js'],
-  nodeStdout:
-    'top-tick-first=t,p in-promise-job=p1,p2,p3,t after-await=a1,a2,a3,t timer=A,tA,pA,B,tB,pB\n',
-}));
+  {
+    name: 'next-tick-preloads',
+    files: {
+      'start.js': PRELOADS,
+      'hooks.js':
+        "require('node:module').registerHooks({ load: (url, at, next) => next(url, at) });\n",
+      'ticks.js': queues('r'),
+      'main.js': `${queues('')}console.log('main');\n`,
+      'main.mjs': `${queues('')}console.log('main');\n`,
+    },
+    argv: ['start.js'],
+    nodeStdout:
+      'hooks-cjs 0 main t p\nticks-cjs 0 main rt t rp p\nticks-esm 0 rt rp main p t\nticks-eval-esm 0 rt rp main p t\n',
+  },
+  ...(['worker', 'child'] as const).map((kind) => ({
+    name: `next-tick-in-${kind}`,
+    files: {
+      'main.js': RUN_IN(kind),
+      ...Object.fromEntries(
+        ['top-tick-first', 'in-promise-job', 'after-await', 'timer'].map((n) => [
+          `${n}.js`,
+          source(n),
+        ]),
+      ),
+    },
+    argv: ['main.js'],
+    nodeStdout:
+      'top-tick-first=t,p in-promise-job=p1,p2,p3,t after-await=a1,a2,a3,t timer=A,tA,pA,B,tB,pB\n',
+  })),
+];

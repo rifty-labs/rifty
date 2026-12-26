@@ -1,5 +1,6 @@
 /// <reference lib="webworker" />
 import { VfsError, linkAt } from './errors.ts';
+import { blobBytes } from './host-bytes.ts';
 import {
   PERSIST_OPERATION_REPORT_TIMEOUT_MS,
   type PersistOperation,
@@ -137,7 +138,7 @@ async function load(root: FileSystemDirectoryHandle): Promise<LoadedReplica> {
     if (!absent(error)) throw error;
     return { segments: [], sizes: [], entries: emptyReplicaEntries(), images: [] };
   }
-  const bytes = new Uint8Array(await (await head.getFile()).arrayBuffer());
+  const bytes = await blobBytes(await head.getFile());
   // Creating the first HEAD precedes atomic close; death can leave it empty.
   const segments = bytes.length === 0 ? [] : await decodeHead(bytes);
   const entries = emptyReplicaEntries();
@@ -152,7 +153,7 @@ async function load(root: FileSystemDirectoryHandle): Promise<LoadedReplica> {
       throw error;
     }
     sizes.push(file.size);
-    const records = await decodeSegment(new Uint8Array(await file.arrayBuffer()), digest);
+    const records = await decodeSegment(await blobBytes(file), digest);
     applyReplicaRecords(entries, records, images);
   }
   return { segments, sizes, entries, images: [...images.values()] };
@@ -259,7 +260,7 @@ export class OpfsReplicaStore implements ReplicaPersistence {
     mutations: readonly PersistOperation[],
     records: readonly ReplicaRecord[],
     unsaved: boolean,
-    capture: () => readonly ReplicaImage[],
+    capture: (held: ReadonlyMap<string, ReplicaImage>) => readonly ReplicaImage[],
   ): Promise<{ readonly base: boolean }> {
     if (this.#guard === null) throw new VfsError('EPERM', '/', 'OPFS replica writer was closed');
     const nextBytes = records.reduce(
@@ -285,7 +286,11 @@ export class OpfsReplicaStore implements ReplicaPersistence {
       (unsaved && (many || grown || !this.fits(records)));
     const paths = [...new Set(mutations.flatMap((operation) => operation.paths))];
     // The only capture, before the first await: later the program is in the middle of the next batch.
-    const images = due ? capture() : null;
+    const held = () =>
+      records.flatMap((record) =>
+        record.kind === 'delete' ? [] : ([[record.path, record]] as const),
+      );
+    const images = due ? capture(new Map(held())) : null;
     // HEAD is not touched before one of these is on the disk.
     const write = async (base: boolean, content: readonly ReplicaRecord[]) => {
       const encoded = await encodeSegment(content, paths);
@@ -298,6 +303,9 @@ export class OpfsReplicaStore implements ReplicaPersistence {
     let until = 0;
     const patiently = async <T>(step: () => Promise<T>): Promise<T> => {
       for (;;) {
+        // Nothing goes beside a segment a reader has found damaged since the tree was refused.
+        if (until > 0 && this.#forceBase)
+          throw new ReplicaCorruptionError('A listed segment is damaged');
         try {
           return await step();
         } catch (error) {
@@ -391,10 +399,8 @@ export class OpfsReplicaStore implements ReplicaPersistence {
     if (!location) return null; // Empty mounted root has no persisted record yet.
     try {
       const file = await (await this.root.getFileHandle(segmentName(location.segment))).getFile();
-      const metadata = new Uint8Array(
-        await file
-          .slice(location.metadataOffset, location.metadataOffset + location.metadata.length)
-          .arrayBuffer(),
+      const metadata = await blobBytes(
+        file.slice(location.metadataOffset, location.metadataOffset + location.metadata.length),
       );
       if (
         metadata.length !== location.metadata.length ||
@@ -417,9 +423,7 @@ export class OpfsReplicaStore implements ReplicaPersistence {
       const location = entry.location;
       if (!file || !location || location.digest === null)
         throw new VfsError('EIO', path, 'Missing native file record');
-      const bytes = new Uint8Array(
-        await file.slice(location.offset, location.offset + location.size).arrayBuffer(),
-      );
+      const bytes = await blobBytes(file.slice(location.offset, location.offset + location.size));
       if (bytes.length !== location.size || (await replicaDigest(bytes)) !== location.digest) {
         this.#forceBase = true;
         throw new VfsError('EIO', path, 'Native replica content checksum mismatch');

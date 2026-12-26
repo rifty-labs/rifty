@@ -22,6 +22,7 @@ export function createTestNpmPackageAcquisitionAuthority(
   options: Readonly<{
     stamps?: InstallStampAuthority;
     resolveTreeGuards?: PackageAcquisitionAuthorityOptions['resolveTreeGuards'];
+    reset?: () => Promise<void>;
   }> = {},
 ) {
   const authority = createPackageAcquisitionAuthority({
@@ -58,9 +59,11 @@ export function createTestNpmPackageAcquisitionAuthority(
           shadowPlan: planShadowSubstitutionsFromLockfile(installed.result.lockfile),
         };
       },
-      reset: async () => {
-        throw new Error('test npm package reset is not configured');
-      },
+      reset:
+        options.reset ??
+        (async () => {
+          throw new Error('test npm package reset is not configured');
+        }),
       switchProject: async () => {
         throw new Error('test npm project switch is not configured');
       },

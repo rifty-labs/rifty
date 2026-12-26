@@ -135,8 +135,8 @@ isolate `exec` 5/5; dropped from the program so the pin holds. Row 19: on S the 
 only through what it breaks — its output is dropped; an uncaught throw in it (a plain `throw`, or a
 relative fs path, which throws there; an absolute one resolves) fails the command without an exit
 code, the crash text in the completion's `error`, 5/5 each; why is not established
-(`distribution/no-coi-exit-listener-tick-crash`: ordinary guest code ends a command without an exit
-code, worse than an order difference). On E and W the late tick is cut off about 1 ms in, silently:
+(`distribution/no-coi-exit-listener-tick-crash`, closed 2026-12-24: the SDK runs the tick before the
+command ends, as Node). On E and W the late tick is cut off about 1 ms in, silently:
 the stat in a `try/catch` prints neither `stat-ok` nor `ERR` (E 5/5, W 5/5; review 11/11, 3/3); a
 0 ms spin then a log keeps the log, 1 ms or 20 ms loses it (E 5/5, W 5/5 each); a plain `throw` in
 it exits 0 on E (5/5), on W exits 0 3–4 of 5 and surfaces as `Uncaught Error`, exit 1, 1–2 of 5
@@ -165,18 +165,18 @@ E 8 of 22, I 8 of 22, W 8 of 25, S 8 of 23 (row 19 since PR #486; 7 each before)
 3. `exit()` and `'exit'`: work queued before `exit()` still runs (row 18, E, I, W, S:
    `runtime-js/node-eval-work-queued-at-exit-runs`), a tick queued in an `'exit'` listener runs
    (row 19, R6 — since PR #486 it is not queued on any host, as in Node: `nextTick` reads `_exiting`;
-   E ×20, I, W and S rows pinned `node`; what is left on S: `distribution/no-coi-exit-listener-tick-crash`);
+   E ×20, I, W and S rows pinned `node`; one a guest let queue runs on S as Node since 2026-12-24);
    files such late work writes, and writes Node itself makes from work an `'exit'` listener queues,
    are lost as a W spawn child (a later shell read too); from the W shell row 18's write lands 3/3,
    those from work an `'exit'` listener queues 2 of 3 (Node's since 2026-12-24, ADR-0445),
-   and the SDK drops a promise job queued in an `'exit'` listener, its output and its writes
-   (`distribution/no-coi-exit-microtask-dropped`) — data loss, not order.
+   and the SDK's project command and runBin run the jobs an `'exit'` listener queues, as Node since
+   2026-12-24 (its children too) — data loss, not order.
 
 Not this item's (rows marked —): the rejection against a queued callback is
 `runtime-js/late-unhandled-rejection-drain` (browser hosts) and
 `runtime-js/node-eval-unhandled-rejection-timing` (isolate, `node -e`; E races: Node's order 10/10
-once, the immediate first 5/5 another time); `beforeExit` is never emitted
-(`runtime-js/process-before-exit-event`); the two handled-throw rows are Node races (declared, not
+once, the immediate first 5/5 another time); `beforeExit` was never emitted then (it is since 2026-12-23);
+the two handled-throw rows are Node races (declared, not
 pinned). Without listeners (isolate `runCode` / `exec` 5/5, S probe 1 run, Node 20/20; W not run): a fatal tick
 after a queued `then` — Node exit 1 without it, rifty prints `then-ran` first (S: status `null`)
 (`runtime-js/sync-fatal-queued-microtasks`); an unhandled rejection beside an immediate and a
@@ -314,6 +314,11 @@ host. Rows left on the browser hosts:
 `queueMicrotask` ran).** Rejected: native `await` and async iterator steps are invisible to it, so
 the place is approximate by construction (AGENTS §Fidelity).
 
+## Browser half: shipped (ADR-0664)
+
+Candidate B on Workbench and SDK, carriers: node-file rows `next-tick-*` and `loop-entries*`, `next-tick-turn.test.ts`.
+Programs: `reference/next-tick-order/browser-turns/`. Open here: the isolate (question 1) and in-process hosts.
+
 ## Decisions
 
 - 2026-11-29 — manager (not the user): until the user answers the owner questions below, A stands
@@ -353,10 +358,13 @@ the place is approximate by construction (AGENTS §Fidelity).
   not probed), and asynchronous re-entry adds 0.56–1.42 s on the 1e4 loop; the browser variant's
   reliance on Chromium's task priority (measured on 108 and 148 only), its unfinished design and
   «two caveats that stay in any case», unnamed there. The three exit-time findings this work
-  filed (`distribution/no-coi-exit-listener-tick-crash`,
-  `runtime-js/kernel-child-exit-writes-data-loss` (closed 2026-12-24), `distribution/no-coi-exit-microtask-dropped`)
+  filed (`distribution/no-coi-exit-listener-tick-crash`, `runtime-js/kernel-child-exit-writes-data-loss`,
+  `distribution/no-coi-exit-microtask-dropped`; all closed 2026-12-24)
   were reported to the user in the same thread as separate defects; they are not part of this
   question or this answer.
+
+- 2026-12-24 — the user (relayed by the manager): yes to Node's `nextTick` order on the browser hosts, having seen the
+  price: about 2 µs for a tick queued from a promise, 25–38 against 5–13 ms per 10 000. This answers question 2. ADR-0664.
 
 ## Question
 
@@ -370,7 +378,7 @@ goal's carrier programs and the office libraries show once the core is wired.
    cancel and every other isolate in that worker; the pool kills the worker 1 s after that deadline
    once the blocked calls reach theirs) or asynchronous (no hold; adds ≈ 0.56–1.42 s to that loop, ≈ 50–130× Node's 11 ms; a
    stream not measured)?
-2. browser hosts: is Node's order there worth ≈ 1.7–2.9 µs per tick batch queued in a microtask
+2. (answered 2026-12-24: yes) browser hosts: is Node's order there worth ≈ 1.7–2.9 µs per tick batch queued in a microtask
    (1e4 await-on-tick 25–34 ms vs 5–10), with these residuals as compat ⚠️ — a guest turn the browser
    enters directly (to be listed by a sweep first); the reliance on Chromium's task priority (a
    fallback may be needed on Firefox 114/115 and WebKit, not probed); R3 against a foreign message

@@ -1,9 +1,9 @@
 # ADR 0180: Cross-realm http.request loopback via the preview broker
 
-Status: Accepted
+Status: Accepted (D1–D3's wire superseded by ADR-0676)
 Date: 2026-06
 
-> TL;DR: in-sandbox `http.request`/`get` to a loopback port with no LOCAL handler probes the per-port preview `BroadcastChannel`; a realm that owns the port emits an `accept` frame and serves the reply (streaming via ADR-0048 v2); no `accept` within a bounded window → Node-shaped `ECONNREFUSED`. Kernel port-table rejected.
+> TL;DR: in-sandbox `http.request`/`get` to a loopback port with no LOCAL handler probes the per-port preview `BroadcastChannel`; a realm that owns the port emits an `accept` frame and serves the reply (streaming via ADR-0048 v2); no realm holding the port → Node-shaped `ECONNREFUSED`. Kernel port-table rejected.
 
 ## Context
 
@@ -22,6 +22,14 @@ REJECTED — kernel process-spawn-time port table (registries become views): add
 ### D2 — Ownership `accept` handshake separates no-listener from slow-app
 
 A pure timeout cannot distinguish "no realm owns this port" (must be `ECONNREFUSED`) from "a real handler is slow to first byte". So the request frame doubles as an ownership probe: a realm receiving a request for a port IT owns emits an additive `accept` frame (carrying `PREVIEW_PORT_FRAME_VERSION`, ADR-0031) IMMEDIATELY, before running the handler. The client arms the ADR-0048 no-progress timer on `accept` and then waits for the (possibly slow) reply. No `accept` within a bounded probe window → Node-shaped `ECONNREFUSED`. This is the only new wire element; reply delivery is unchanged ADR-0048.
+
+> Amended 2026-12-23 (PR #1027). The window alone refused a live server whose thread was busy for longer (Node: the kernel accepts, the client waits). A realm that serves a port holds the Web Lock `rifty:port:<n>`; the client asks for it (`ifAvailable`) before it posts its frame.
+> - Not held: the window stays, for a realm whose lock is still being granted, then `ECONNREFUSED`.
+> - Held, no `accept` in a window: it asks again, every window. Freed → `read ECONNRESET`, as from a closed backlog. Still held → a `probe` frame: a holder that has the request accepts it first, the port's next holder never saw it and says `unseen` → `ECONNRESET`.
+>
+> Rejected: refusing at once where nobody holds it (a client told of the port before the grant would be refused); a longer window (still a clock); waiting for the lock (a pending request per exchange, and two threads of Node 24.16 with pending requests wake each other without end); `locks.query()` (Node 24.16 lists the caller's thread only). Proof: parity `http/server-busy`, e2e `cross-realm-http-loopback`.
+>
+> Limits. A Web Lock is freed in a microtask: a server that calls `close()` and keeps its thread in the same turn counts as busy until that turn ends, then the client gets `ECONNRESET` (Node: `ECONNREFUSED` at once). Lock and channel are one origin's, not one tab's (`net/ports-shared-by-tabs`).
 
 ### D3 — Streaming reuses ADR-0048 v2
 

@@ -1,4 +1,4 @@
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, type SignalName } from '@riftydev/io';
 import {
   resetNodeProcessExit,
   riftyProcess,
@@ -15,7 +15,7 @@ import {
   awaitDrain,
   captureNodeProcessGlobals,
   classifyNodeInvocation,
-  exitNodeProcessNaturally,
+  exitNodeProcessAfterJobs,
   installConsole,
   isNodeProcessExiting,
   nodeEvalEntryOptions,
@@ -27,18 +27,37 @@ import {
   takeUnhandledRejection,
   terminateFatal,
 } from '@riftydev/runtime-js/internal';
-import { type CommandContext, Shell, ShellCommandLifecycleError } from '@riftydev/shell';
+import {
+  type CommandContext,
+  Shell,
+  type ShellCommand,
+  ShellCommandLifecycleError,
+  type ShellCommandResult,
+  shellCommandExitCode,
+} from '@riftydev/shell';
 import type { FsSync } from '@riftydev/vfs';
-import { npmScriptEnv } from '../glue/npm-script-env.ts';
-import { type NpmInstallCommand, createNpmScriptShellCommand } from '../glue/npm-shell-command.ts';
-import { runNestedShellCommand } from '../glue/run-nested-shell-command.ts';
+import { NPM_CLI, NPX_CLI } from '../glue/npm-entry.ts';
+import type { PackageScriptStarter } from '../glue/npm-install-scripts.ts';
+import { routeNpm } from '../glue/npm-route.ts';
+import { type NpmInstallCommand, createNpmScriptShellCommand } from '../glue/npm-scripts.ts';
+import {
+  runCapturedShellCommand,
+  runNestedShellCommand,
+} from '../glue/run-nested-shell-command.ts';
+import { shellProcesses } from '../glue/shell-processes.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { declaredGapCause } from './declared-gap-cause.ts';
 import { type NoCoiInvocationScope, openNoCoiInvocationScope } from './no-coi-invocation-scope.ts';
+import type { NoCoiNet } from './no-coi-net.ts';
 import { resolveNodeEntry } from './node-entry-resolve.ts';
+import { npmRefusal } from './npm-process.ts';
+
+export { createNoCoiCommandInstalls } from './no-coi-command-installs.ts';
 
 interface CommandHooks {
   readonly externalNpm?: boolean;
+  /** The npm image where rifty's own npm stays: mounted for a command it does not have. */
+  readonly npmImage?: { readonly mount: () => Promise<void> };
   cancelTwins?(): Promise<void>;
   prepareTwins?(cwd: string, entry?: string): Promise<RunNodeEntryOptions['twinSubstitution']>;
   readonly retirement?: { afterFlush: boolean };
@@ -50,10 +69,16 @@ interface CommandHooks {
     args: readonly string[],
     context: CommandContext,
     command: NpmInstallCommand,
+    runPackageScript: PackageScriptStarter['run'],
   ): Promise<number>;
-  /** The realm's listening ports; absent without net, where none can listen. */
-  readonly listPorts?: () => readonly number[];
+  /** The servers and connections of one `node`; absent without net, where none can listen. */
+  readonly openProgramNet?: NoCoiNet['openProgramNet'];
 }
+
+/** rifty's own, before a program can replace it: Node's default action where nothing listens. */
+const { kill } = riftyProcess;
+
+const HostPromise = Promise;
 
 function processExitCode(error: unknown): number | null {
   if (typeof error !== 'object' || error === null) return null;
@@ -65,20 +90,20 @@ function processExitCode(error: unknown): number | null {
 
 /**
  * ADR-0445: the drain settled with the process's terminal, Node's status. Its
- * timers die with it; any other live handle (port, pending import/fetch)
- * outlives it in this reused realm, so the realm is replaced instead.
+ * timers and children die with it; a pending import/fetch, or an entry not evaluated yet, outlives
+ * it in this reused realm: `live`, the realm is retired after the command.
  */
-function terminalExitCode(
+function terminalExit(
   settlement: unknown,
   invocation: NoCoiInvocationScope,
-  portOpen: () => boolean,
-): number | null {
+  evaluating: boolean,
+): { readonly exitCode: number; readonly live: boolean } | null {
   const exitCode = processExitCode(settlement);
   if (exitCode === null || declaredGapCause(settlement) !== null) return null;
-  invocation.clearTimers();
-  if (activeRefs() > 0 || portOpen()) return null;
+  invocation.killChildren();
+  invocation.clearWork();
   takeUnhandledRejection();
-  return exitCode;
+  return { exitCode, live: evaluating || activeRefs() > 0 };
 }
 
 function serializeError(error: unknown): SerializedRuntimeError {
@@ -105,20 +130,24 @@ export async function runNoCoiProjectCommand(
   let retireRealm = false;
   const retirement = hooks.retirement ?? { afterFlush: false };
   let lostSlot: string | null = null;
+  let liveAfterExit = false;
   let failed = false;
   let failure: unknown;
   let registryFailure: unknown;
   const install = hooks.install;
-  const portOpen = () => (hooks.listPorts?.().length ?? 0) > 0;
   const runInPlace = async (
     entry: RunNodeEntryOptions,
     argv: readonly string[],
     execArgv: readonly string[],
     ctx: CommandContext,
   ): Promise<number> => {
-    openCommandStdio(ctx.stdin);
+    // Stop is a signal to the program, which may read on to the end of its input.
+    const { stdin } = ctx;
+    const { signal: on } = new AbortController();
+    openCommandStdio(stdin && { read: () => stdin.read(on) });
     const invocation = openNoCoiInvocationScope();
-    const endHttp = hooks.externalNpm ? openCommandHttp() : undefined;
+    const net = hooks.openProgramNet?.();
+    const endHttp = hooks.externalNpm || hooks.npmImage ? openCommandHttp() : undefined;
     const previous = {
       cwd: riftyProcess.cwd(),
       exitCode: riftyProcess.exitCode,
@@ -134,15 +163,28 @@ export async function runNoCoiProjectCommand(
     );
     let executionError: unknown;
     let executionFailed = false;
-    const abort = () => {
+    let evaluating = true;
+    // Killed while suspended there: what is left of it may run before the drain looks.
+    let cutShort = false;
+    // Ends the wait for an entry that never settles; the drain then settles with the terminal.
+    let killed = (): void => {};
+    const take = (sent: SignalName): void => {
+      // Node: an exiting process runs no signal listener (its 'exit' jobs may still run).
+      if (isNodeProcessExiting(riftyProcess)) return;
       try {
-        riftyProcess.emit('SIGINT');
-      } catch (error) {
-        executionFailed = true;
-        executionError = error;
+        kill(riftyProcess.pid, sent);
+      } catch {
+        // No listener: the process ended there, as Node's, without `'exit'`.
+        cutShort = evaluating;
+        killed();
       }
     };
+    const abort = (): void => take('SIGINT');
     ctx.signal?.addEventListener('abort', abort, { once: true });
+    const leaveForeground = ctx.foreground?.join((sent) => {
+      invocation.signalChildren(sent);
+      take(sent);
+    });
     try {
       riftyProcess.env = { ...ctx.env };
       riftyProcess.argv = [riftyProcess.execPath, ...argv];
@@ -153,7 +195,21 @@ export async function runNoCoiProjectCommand(
       try {
         // ADR-0594 §7: this shared realm keeps main's sequential drain (the entry's evaluation
         // first): ended at its drain, the evaluation could resume in a later run.
-        await runNodeEntry(entry);
+        // No `Promise.race` or `.finally`: the program may have replaced them.
+        await new HostPromise<void>((resolve, reject) => {
+          killed = resolve;
+          const evaluate = async (): Promise<void> => {
+            try {
+              await runNodeEntry(entry);
+              resolve();
+            } catch (error) {
+              reject(error);
+            } finally {
+              evaluating = false;
+            }
+          };
+          void evaluate();
+        });
       } catch (error) {
         executionFailed = true;
         // ADR-0445 (2026-11-18): Node prints a no-listener entry/eval throw and
@@ -163,15 +219,15 @@ export async function runNoCoiProjectCommand(
         const fatal = processExitCode(error) === null && isNodeProcessExiting(riftyProcess);
         if (fatal) Reflect.set(riftyProcess.stderr, 'write', previous.stderr);
         executionError = fatal ? (terminateFatal(error) ?? error) : error;
-        if (processExitCode(executionError) !== null) invocation.clearTimers();
+        if (processExitCode(executionError) !== null) invocation.clearWork();
       }
       // The drain settles with the terminal, else runs the entry's scheduled work.
-      let terminal: number | null = null;
+      let terminal: ReturnType<typeof terminalExit> = null;
       try {
-        await awaitDrain({ capMs: 600_000, hasRef: portOpen });
+        await awaitDrain({ hasRef: net?.holdLoop });
       } catch (error) {
         endHttp?.();
-        terminal = terminalExitCode(error, invocation, portOpen);
+        terminal = terminalExit(error, invocation, evaluating || cutShort);
         if (terminal === null) {
           requiresTermination = true;
           failure = error;
@@ -180,7 +236,10 @@ export async function runNoCoiProjectCommand(
           });
         }
       }
-      if (terminal !== null) return terminal;
+      if (terminal !== null) {
+        if (terminal.live) liveAfterExit = true;
+        return terminal.exitCode;
+      }
       if (executionFailed) {
         const exitCode = processExitCode(executionError);
         if (exitCode !== null) return exitCode;
@@ -189,10 +248,11 @@ export async function runNoCoiProjectCommand(
           (executionError instanceof Error ? executionError : new Error(String(executionError)))
         );
       }
-      // Natural exit (ADR-0445 rule 6): `'exit'` once, status `exitCode ?? 0`.
+      // Natural exit (ADR-0445 rule 6): `'exit'` once, the jobs its listeners queued,
+      // then status `exitCode ?? 0`; the guest's output closes only after them.
       let naturalExit: unknown;
       try {
-        exitNodeProcessNaturally(riftyProcess);
+        await exitNodeProcessAfterJobs(riftyProcess);
       } catch (error) {
         naturalExit = error;
       }
@@ -202,9 +262,12 @@ export async function runNoCoiProjectCommand(
     } finally {
       endHttp?.();
       ctx.signal?.removeEventListener('abort', abort);
+      leaveForeground?.(null);
       // A rejected drain leaves the realm owned until the host physically terminates it.
       if (!requiresTermination) {
         invocation.end();
+        // A request it left open would still call its code.
+        if (net?.end()) liveAfterExit = true;
         // Close guest output in the exit turn, before joining any child delivery.
         restoreConsole();
         setDefaultProcessOutputSink(previousSink);
@@ -223,10 +286,15 @@ export async function runNoCoiProjectCommand(
     argv: readonly string[],
     execArgv: readonly string[],
     ctx: CommandContext,
-  ): Promise<number> => {
+  ): Promise<ShellCommandResult> => {
     // An earlier process of this command left a slot's value the realm cannot put
     // back: this process would observe it (Node: fresh). Loud rather than wrong. Lost
     // attributes or extensibility only (a frozen `Error`) run on, as main did (declared).
+    if (liveAfterExit)
+      throw new NotImplementedError(
+        'no-coi.nodeAfterLiveExit',
+        'an earlier node process in this command exited with a request or an import still pending, which this realm cannot end; run this node as its own command',
+      );
     if (lostSlot !== null)
       throw new NotImplementedError(
         'no-coi.nodeAfterRetiredRealm',
@@ -261,7 +329,19 @@ export async function runNoCoiProjectCommand(
       throw new ShellCommandLifecycleError('Node process globals not restored', { cause: failure });
     }
     if (!settled.ok) throw settled.error;
-    return settled.exitCode;
+    // Exact: a program that ended itself after Stop has its own status, as in Node.
+    return { code: settled.exitCode, signal: null };
+  };
+
+  /** npm's own file from the image. */
+  const runNpmFile = async (
+    entryPath: string,
+    args: readonly string[],
+    ctx: CommandContext,
+  ): Promise<ShellCommandResult> => {
+    await hooks.npmImage!.mount();
+    const entry = { vfs: hooks.fs, entryPath, cwd: ctx.cwd };
+    return executeNode(entry, [entryPath, ...args], [], ctx);
   };
 
   const makeShell = (cwd: string, env: Record<string, string>, shName?: string): Shell => {
@@ -272,15 +352,17 @@ export async function runNoCoiProjectCommand(
       uid: RIFTY_ACCOUNT.uid,
       fileSystem: hooks.fs,
       allowBackground: false,
+      processes: shellProcesses,
       oneProcess: true,
       externalNpx: hooks.externalNpm,
+      ...(hooks.npmImage ? { npxPackages: (args, ctx) => runNpmFile(NPX_CLI, args, ctx) } : {}),
       assertCommand(name) {
         // Only executed commands replace provenance; skipped branches retain it.
         registryFailure = undefined;
         assertProjectCommand(name, input.project.allowedCommands);
       },
-      execBin: (entryPath, args, ctx) =>
-        executeNode(
+      execBin: async (entryPath, args, ctx) => {
+        const exit = await executeNode(
           {
             vfs: hooks.fs,
             entryPath,
@@ -290,31 +372,39 @@ export async function runNoCoiProjectCommand(
           [entryPath, ...args],
           [],
           ctx,
-        ),
+        );
+        // Ctrl-C ends npx itself, whatever the program it runs made of it.
+        return ctx.argv0 === 'npx' && ctx.signal?.aborted ? { code: null, signal: 'SIGINT' } : exit;
+      },
     });
-    if (!hooks.externalNpm)
-      shell.registerCommand(
-        'npm',
-        createNpmScriptShellCommand(
-          {
-            vfs: new SyncMirrorVfs(),
-            runScript: (_name, command, ctx) =>
-              // A script line is npm's `sh -c` line.
-              runNestedShellCommand(makeShell(ctx.cwd, npmScriptEnv(ctx.env), 'sh'), command, ctx),
+    const ownNpm = createNpmScriptShellCommand(
+      {
+        vfs: new SyncMirrorVfs(),
+        runScript: (_name, command, ctx) =>
+          // A script line is npm's `sh -c` line.
+          runNestedShellCommand(makeShell(ctx.cwd, { ...ctx.env }, 'sh'), command, ctx),
+      },
+      install === undefined
+        ? undefined
+        : async (args, context, command) => {
+            try {
+              return await install(args, context, command, (line, at) =>
+                runCapturedShellCommand(makeShell(at.cwd, { ...at.env }, 'sh'), line, at),
+              );
+            } catch (error) {
+              if ((error as { name?: unknown } | null)?.name === 'SandboxRegistryMissingError')
+                registryFailure = error;
+              throw error;
+            }
           },
-          install === undefined
-            ? undefined
-            : async (args, context, command) => {
-                try {
-                  return await install(args, context, command);
-                } catch (error) {
-                  if ((error as { name?: unknown } | null)?.name === 'SandboxRegistryMissingError')
-                    registryFailure = error;
-                  throw error;
-                }
-              },
-        ),
-      );
+    );
+    const npm: ShellCommand = async (args, ctx) => {
+      const route = routeNpm(args);
+      if (route.by === 'refusal') throw npmRefusal(route.command, route.instead);
+      if (route.by === 'original' && hooks.npmImage) return runNpmFile(NPM_CLI, args, ctx);
+      return ownNpm(route.by === 'rifty' ? [...route.args] : args, ctx);
+    };
+    if (!hooks.externalNpm) shell.registerCommand('npm', npm);
     shell.registerCommand('node', async (args, ctx) => {
       const invocation = classifyNodeInvocation(args);
       switch (invocation.kind) {
@@ -334,6 +424,9 @@ export async function runNoCoiProjectCommand(
           );
         case 'entry': {
           const entryPath = resolveNodeEntry(ctx.cwd, invocation.arg);
+          // `npm_execpath`: the same npm as by name.
+          if (entryPath === NPM_CLI && !hooks.externalNpm)
+            return npm([...invocation.scriptArgs], ctx);
           return executeNode(
             { vfs: hooks.fs, entryPath, cwd: ctx.cwd },
             [entryPath, ...invocation.scriptArgs],
@@ -359,7 +452,7 @@ export async function runNoCoiProjectCommand(
       onChunk: hooks.onOutput,
       awaitAbortSettlement: true,
     });
-    exitCode = result.exitCode;
+    exitCode = shellCommandExitCode(result.exit);
     if (exitCode !== 0 && registryFailure !== undefined) {
       failed = true;
       failure = registryFailure;
@@ -394,7 +487,7 @@ export async function runNoCoiProjectCommand(
     exitCode,
     effects: { applied: hooks.effects(), persistence },
     ...(failed ? { error: serializeError(failure) } : {}),
-    ...(retireRealm || (retirement.afterFlush && persistence !== 'failed')
+    ...(retireRealm || liveAfterExit || (retirement.afterFlush && persistence !== 'failed')
       ? { requiresTermination: true, retire: true as const }
       : {}),
   };

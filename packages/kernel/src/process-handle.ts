@@ -42,9 +42,11 @@ interface ProcessHandleBase extends EventEmitter {
   kill(signal?: string): boolean;
   /** kill(2): the process's listener runs, or the default action does. False once it ended. */
   signal(signal: SignalName): boolean;
-  controlKill?(pid: number, signal: string, cascade: boolean): boolean;
+  /** The terminal's signal, for this process and each descendant (`SignalDelivery.tree`). */
+  signalTree(signal: SignalName): boolean;
+  controlKill?(pid: number, signal: string): boolean;
   /** {@link signal} for descendant `pid`, whose Worker this process's realm hosts. */
-  controlSignal?(pid: number, signal: SignalName): boolean;
+  controlSignal?(pid: number, signal: SignalName, dying?: true): boolean;
 }
 
 /** What the root uses of the realm that hosts a process. */
@@ -113,8 +115,8 @@ export interface WorkerProcessHandle extends ProcessHandleBase {
    * remains available for process controls such as TTY resize until exit.
    */
   disconnect(): void;
-  controlKill(pid: number, signal: string, cascade: boolean): boolean;
-  controlSignal(pid: number, signal: SignalName): boolean;
+  controlKill(pid: number, signal: string): boolean;
+  controlSignal(pid: number, signal: SignalName, dying?: true): boolean;
   onListeningControl(listener: (control: ProcessListeningControl) => void): () => void;
   /**
    * The child's terminal mode events, in order (ADR-0619): its own (no `pid`), or relayed

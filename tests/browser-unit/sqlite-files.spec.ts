@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import {
   bootOwner,
@@ -11,6 +11,7 @@ import {
   runDefaultProjectOnce,
   writeOwnerFile,
 } from './fixtures.ts';
+import { assets } from './fixtures/pnpm-express/assets.ts';
 
 const setup = `
 import { DatabaseSync } from 'node:sqlite';
@@ -131,20 +132,27 @@ test('20 Workers commit to one file, a killed writer rolls back and a child proc
   page.on('response', (r) => r.status() >= 400 && browser.push(`${r.status()} ${r.url()}`));
   page.on('console', (m) => m.type() === 'error' && browser.push(m.text()));
   page.on('pageerror', (error) => browser.push(String(error.stack)));
-  await gotoHarness(page);
-  await bootOwner(page, { ...options, workspaceId: 'bu-sqlite-race' });
+  // From the dev server these Workers load ~12 000 modules and Chromium refuses some (#1430).
+  const outdir = mkdtempSync(resolve('node_modules/sqlite-workers-'));
   try {
-    await writeOwnerFile(page, '/scratch/pool-worker.mjs', poolWorker);
-    await writeOwnerFile(page, '/scratch/pool.mjs', pool);
-    await writeOwnerFile(page, '/scratch/verify.mjs', verify);
-    expect(await runDefaultProjectOnce(page)).toEqual({ code: 0, signal: null });
-    browser.length = 0;
-    const { exit, out } = await execLine(page, 'node pool.mjs');
-    expect(exit, [out, ...browser].join('\n')).toBe(0);
-    expect(out).toContain('recovered=ok');
-    expect(out).toContain('rows=[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20]');
+    const workerAssets = await assets(outdir);
+    await gotoHarness(page);
+    await bootOwner(page, { ...options, workspaceId: 'bu-sqlite-race', workerAssets });
+    try {
+      await writeOwnerFile(page, '/scratch/pool-worker.mjs', poolWorker);
+      await writeOwnerFile(page, '/scratch/pool.mjs', pool);
+      await writeOwnerFile(page, '/scratch/verify.mjs', verify);
+      expect(await runDefaultProjectOnce(page)).toEqual({ code: 0, signal: null });
+      browser.length = 0;
+      const { exit, out } = await execLine(page, 'node pool.mjs');
+      expect(exit, [out, ...browser].join('\n')).toBe(0);
+      expect(out).toContain('recovered=ok');
+      expect(out).toContain('rows=[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20]');
+    } finally {
+      await closeOwner(page);
+    }
   } finally {
-    await closeOwner(page);
+    rmSync(outdir, { recursive: true, force: true });
   }
 });
 

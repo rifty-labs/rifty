@@ -30,7 +30,6 @@ export interface CheckedDepSnapshot {
 }
 
 export interface SnapshotShim {
-  readonly into?: string;
   readonly files: Readonly<Record<string, string>>;
 }
 
@@ -125,45 +124,35 @@ function archiveText(files: ReadonlyMap<string, SnapshotFile>, path: string): st
   return file ? Buffer.from(file.content, 'base64').toString('utf8') : null;
 }
 
-function aliasDir(triggerDir: string, trigger: string, into: string): string {
-  if (!triggerDir.endsWith(trigger)) {
-    throw new Error(`snapshot shim: ${triggerDir} does not end with ${trigger}`);
-  }
-  return `${triggerDir.slice(0, triggerDir.length - trigger.length)}${into}`;
-}
-
 interface AppliedFact {
   readonly substitutionId?: unknown;
   readonly trigger?: { readonly version?: unknown };
+  readonly materialization?: { readonly installPath?: unknown };
 }
 
-/** A range recipe (the COI `lightningcss` twin) materializes the version its lock applied. */
-function appliedShims(
+/** What the current catalog writes for the substitutions the snapshot's lock names, by directory. */
+function substitutedFiles(
   snapshot: CheckedDepSnapshot,
-  shims: Readonly<Record<string, SnapshotShim>>,
-): Readonly<Record<string, SnapshotShim>> {
-  if (snapshot.lockfile.length === 0) return shims;
+): readonly (readonly [string, Readonly<Record<string, string>>])[] {
+  if (snapshot.lockfile.length === 0) return [];
   const lock = JSON.parse(snapshot.lockfile) as {
     readonly rifty?: {
       readonly shadowSubstitutions?: { readonly applied?: readonly AppliedFact[] };
     };
   };
-  const expected = { ...shims };
-  for (const fact of lock.rifty?.shadowSubstitutions?.applied ?? []) {
-    if (typeof fact.substitutionId !== 'string' || typeof fact.trigger?.version !== 'string') {
-      continue;
-    }
-    const recipe = builtinRecipeById(fact.substitutionId, fact.trigger.version);
-    if (recipe?.admission.kind !== 'requested-range') continue;
-    for (const [trigger, shim] of Object.entries(shims)) {
-      if (shim.into !== recipe.materialization.name) continue;
-      expected[trigger] = {
-        into: shim.into,
-        files: Object.fromEntries(recipe.materialization.files.map((f) => [f.path, f.content])),
-      };
-    }
-  }
-  return expected;
+  return (lock.rifty?.shadowSubstitutions?.applied ?? []).flatMap((fact) => {
+    const { substitutionId, trigger, materialization } = fact;
+    const [id, version, path] = [substitutionId, trigger?.version, materialization?.installPath];
+    if (typeof id !== 'string' || typeof version !== 'string' || typeof path !== 'string')
+      return [];
+    const files = builtinRecipeById(id, version)?.materialization.files ?? [];
+    return [
+      [
+        path.replace(/^node_modules\//, ''),
+        Object.fromEntries(files.map((file) => [file.path, file.content])),
+      ] as const,
+    ];
+  });
 }
 
 function proveCurrentShimBytes(
@@ -172,18 +161,17 @@ function proveCurrentShimBytes(
   shims: Readonly<Record<string, SnapshotShim>>,
 ): void {
   const files = new Map(snapshot.nodeModules.files.map((file) => [file.path, file]));
-  for (const [trigger, shim] of Object.entries(appliedShims(snapshot, shims))) {
+  const patched = Object.entries(shims).flatMap(([trigger, shim]) => {
     const manifestSuffix = `${trigger}/package.json`;
-    const triggerDirs = [...files.keys()]
+    return [...files.keys()]
       .filter((path) => path === manifestSuffix || path.endsWith(`/node_modules/${manifestSuffix}`))
-      .map((path) => path.slice(0, -'/package.json'.length));
-    for (const triggerDir of triggerDirs) {
-      const targetDir = shim.into ? aliasDir(triggerDir, trigger, shim.into) : triggerDir;
-      for (const [relativePath, expected] of Object.entries(shim.files)) {
-        const path = `${targetDir}/${relativePath}`;
-        if (archiveText(files, path) !== expected) {
-          stale(label, `${path} differs from the current shadow artifact`);
-        }
+      .map((path) => [path.slice(0, -'/package.json'.length), shim.files] as const);
+  });
+  for (const [directory, wanted] of [...patched, ...substitutedFiles(snapshot)]) {
+    for (const [relativePath, expected] of Object.entries(wanted)) {
+      const path = `${directory}/${relativePath}`;
+      if (archiveText(files, path) !== expected) {
+        stale(label, `${path} differs from the current shadow artifact`);
       }
     }
   }

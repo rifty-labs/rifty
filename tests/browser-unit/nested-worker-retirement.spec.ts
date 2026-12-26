@@ -1,15 +1,13 @@
 import { stripVTControlCharacters } from 'node:util';
-import { type Worker, expect, test } from '@playwright/test';
+import { type Page, type Worker, expect, test } from '@playwright/test';
 import { registryLockFile } from '../registry-locks/locks.ts';
 import { bootOwner, closeOwner, execLine, gotoHarness, writeOwnerFile } from './fixtures.ts';
 import { runOwnerCommand } from './fixtures/message-port-ref-cases.ts';
 
 const ROUNDS = 20;
 
-// Chromium drops a nested Worker's termination notice when its parent realm
-// begins shutdown with that notice still queued; the parent thread then never
-// shuts down. A killed `mid` settles its nested `leaf` before `top` terminates
-// `mid`, so every round exercises that window.
+// A Worker nested in a guest realm is never retired when that realm begins shutdown with the
+// Worker's termination notice still queued (ADR-0548): no guest realm holds one (ADR-0666).
 const TOP = `import { spawn } from 'node:child_process';
 for (let round = 0; round < ${ROUNDS}; round += 1) {
   const mid = spawn(process.execPath, ['mid.mjs'], { stdio: ['ignore', 'pipe', 'inherit'] });
@@ -18,9 +16,6 @@ for (let round = 0; round < ${ROUNDS}; round += 1) {
   mid.kill('SIGTERM');
   console.log('round ' + round + ' ' + (await exited));
 }
-// Idle before exiting: top's own end right after a kill is a separate residual
-// (backlog/kernel/nested-worker-notice-drop-residuals).
-await new Promise((resolve) => setTimeout(resolve, 500));
 `;
 const MID = `import { spawn } from 'node:child_process';
 const leaf = spawn(process.execPath, ['leaf.mjs'], {
@@ -79,8 +74,8 @@ test('killed process tree retires every nested Worker thread', async ({ page }) 
 
 const LIVE_ROUNDS = 3;
 
-test('Workbench close over a live Vite run retires every kernel Worker', async ({ page }) => {
-  test.setTimeout(300_000);
+// `closeProject`: the SDK order `await project.close(); await workbench.close()` (#1572).
+async function liveCloseRounds(page: Page, closeProject: boolean): Promise<void> {
   for (let round = 0; round < LIVE_ROUNDS; round += 1) {
     await gotoHarness(page);
     const kernelUrl = await page.evaluate(async () => {
@@ -92,10 +87,11 @@ test('Workbench close over a live Vite run retires every kernel Worker', async (
     const input = {
       id: `browser-unit-nested-worker-live-close-${round}`,
       lockFile: registryLockFile('/package-lock.json', 'bu-vite-7.3.6-dev'),
+      closeProject,
     };
-    const preview = await page.evaluate(async ({ id, lockFile }) => {
+    const preview = await page.evaluate(async ({ id, lockFile, closeProject }) => {
       type Run = { readonly ready: Promise<{ readonly url: string }> };
-      type Project = { run(): Run };
+      type Project = { run(): Run; close(): Promise<void> };
       type Workbench = {
         openProject(definition: unknown): Promise<Project>;
         close(): Promise<void>;
@@ -146,6 +142,7 @@ test('Workbench close over a live Vite run retires every kernel Worker', async (
         const ready = await project.run().ready;
         const response = await fetch(new URL(ready.url, location.href).href, { cache: 'no-store' });
         const html = await response.text();
+        if (closeProject) await project.close();
         await workbench.close();
         return { status: response.status, html };
       } finally {
@@ -160,13 +157,22 @@ test('Workbench close over a live Vite run retires every kernel Worker', async (
       })
       .toBe(0);
   }
+}
+
+test('Workbench close over a live Vite run retires every kernel Worker', async ({ page }) => {
+  test.setTimeout(300_000);
+  await liveCloseRounds(page, false);
 });
 
-// #614: `exit()` in a kernel child blocks until the kernel ends it, unless the realm has ever created
-// a Worker (a termination notice from it could be queued: blocking would drop it, ADR-0548); such a
-// realm unwinds as main, so work queued before `exit()` may print (declared, compat process.md «Work
-// already queued when `process.exit()` runs»). Node v24.16.0, 5/5 each: the exit code and stdout
-// below; nothing queued before `exit()` prints.
+test('project closed, then Workbench closed, over a live Vite run retires every kernel Worker', async ({
+  page,
+}) => {
+  test.setTimeout(300_000);
+  await liveCloseRounds(page, true);
+});
+
+// `exit()` in a kernel child blocks until the kernel ends it, whatever Workers it had. Node v24.16.0,
+// 5/5 each: the exit code and stdout below; nothing queued before `exit()` prints.
 const LATE = "Promise.resolve().then(() => process.stdout.write('late\\n'));";
 const THREAD = `import { parentPort } from 'node:worker_threads';
 parentPort.postMessage('up');
@@ -184,37 +190,25 @@ const EXIT_ROWS: readonly {
   readonly name: string;
   readonly source: string;
   readonly node: { readonly exit: number; readonly stdout: string };
-  /** Latched realm (it created a Worker): main's unwind, queued work may print. */
-  readonly latched?: string;
-  /**
-   * ADR-0548 residual: terminate-then-exit (prod: 20 of 20) kills a live Worker —
-   * backlog kernel/nested-worker-notice-drop-residuals.
-   */
-  readonly residual?: true;
 }[] = [
   {
     name: 'terminate-then-exit',
     source: `${spawnThread('thread.mjs')}w.once('message', () => { ${LATE} void w.terminate(); process.exit(4); });\n`,
     node: { exit: 4, stdout: '' },
-    latched: 'late\n',
-    residual: true,
   },
   {
     name: 'exit-beside-live-thread',
     source: `${spawnThread('thread.mjs')}w.once('message', () => { ${LATE} process.exit(5); });\n`,
     node: { exit: 5, stdout: '' },
-    latched: 'late\n',
   },
   {
     name: 'exit-while-thread-starts',
     source: `${spawnThread('thread.mjs')}w.once('online', () => { ${LATE} process.exit(6); });\n`,
     node: { exit: 6, stdout: '' },
-    latched: 'late\n',
   },
   {
     name: 'exit-inside-thread',
     source: `${spawnThread('thread-exit.mjs')}w.once('exit', (code) => process.stdout.write('thread exit ' + code + '\\n'));\n`,
-    // The thread's own realm created no Worker: it blocks, its queued `w-late` never prints.
     node: { exit: 0, stdout: 'thread exit 3\n' },
   },
   {
@@ -224,7 +218,6 @@ process.stdout.write(execSync('node child.cjs').toString() + '\\n');
 ${LATE}
 process.exit(7);
 `,
-    // `execSync` does not count: the parent's dispatcher creates the grandchild, this realm waits.
     node: { exit: 7, stdout: 'child\n' },
   },
   {
@@ -235,14 +228,12 @@ let out = '';
 c.stdout.on('data', (d) => { out += d; });
 c.once('close', () => { process.stdout.write(out + '\\n'); ${LATE} process.exit(8); });
 `,
-    // An async child is a Worker this realm created: latched, it unwinds as main.
     node: { exit: 8, stdout: 'child\n' },
-    latched: 'late\n',
   },
 ];
 const EXIT_ROUNDS = 3;
 
-test('process.exit() beside nested Workers: Node exit code and output, no Worker left outside the residual shapes', async ({
+test('process.exit() beside children and threads: Node exit code and output, no Worker left', async ({
   page,
 }) => {
   test.setTimeout(300_000);
@@ -267,13 +258,7 @@ test('process.exit() beside nested Workers: Node exit code and output, no Worker
         const out = stripVTControlCharacters(run.out).replaceAll('\r\n', '\n');
         expect(run.timedOut, label).toBe(false);
         expect(run.exit, `${label}: ${out}`).toBe(row.node.exit);
-        // Declared (compat process.md «Work already queued when `process.exit()` runs»).
-        const accepted =
-          row.latched === undefined
-            ? [row.node.stdout]
-            : [row.node.stdout, row.node.stdout + row.latched];
-        expect(accepted, label).toContain(out);
-        if (row.residual) continue;
+        expect(out, label).toBe(row.node.stdout);
         await expect.poll(() => added(page, baseline), { timeout: 10_000 }).toBe(0);
       }
     }

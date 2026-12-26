@@ -2,6 +2,315 @@
 
 ## [Unreleased]
 
+- An aborted `sh -c` line, and `xargs`, end by SIGINT as a process does, whatever its programs made of it; an aborted pipeline too, unless its last stage was the one that ran.
+### Added
+
+- `git mv` moves directories and several sources at once, and takes `-k`. Before, they were refused by name. Refused by name now: a move into or out of `.git` (`git.mv.into-git-dir`; a single file went there, and the next commit failed) and one over the directory of a conflict or below its name (`git.mv.over-conflict`).
+- `[ -S file ]` is true for a path socket, `ls -l` shows it as `s`.
+- A sh file (`./x.sh`, `sh x.sh`, a pnpm or cmd-shim launcher, a husky hook) runs with the whole language of a `sh -c` line: loops, functions, `$((…))`, `${x:-y}`, redirects, any program, all on one stdin. It was limited to builtins before one `exec`. `sh -e x.sh`, `#!/bin/sh -e` and `#!/usr/bin/env -S sh -e` turn the options on.
+- `exec cmd` and `exec >file` run, at the terminal, in `sh -c` lines and in sh files. Ctrl-C at `sh -c 'exec node server.js'` is the program's: the line goes on by its exit (`ForegroundSignals.outer`).
+- `sed 's/…/…/'` (with `-n`, `-E`, `-e`), `readlink` and `uname` are commands.
+- In `sh -c`, npm lines and sh files `echo` is dash's (`echo 'a\tb'` prints a tab, `echo -e` prints `-e`), and so are a syntax error's text and its status 2.
+- A host that starts no process for sh files (no-COI) runs them itself; `shell.script.host` is gone. `ShellOptions.execSh` stays optional.
+- `realpath -m` follows a link to a missing name.
+- Breaking: the `shell.script.*` refusals other than `shell.script.encoding` are gone.
+### Fixed
+
+- `git fetch` refuses to fetch into the current branch, as git does; it moved the branch and left the files. `git pull` is refused there too, where git moves both.
+- `StdinReader.ready?()`: what a read would find now, for a program that polls its stdin.
+### Fixed
+
+- `git remote add` writes a url with `"`, `#`, `;`, `\` or outer blanks as git does; the next command no longer refuses the config.
+- `git remote remove` of a remote that is not there (status 2) or under a header git does not remove (`[Remote "o"]`, status 1) and `git remote add` of one that is there (status 3) are refused with git's message.
+- `git remote` lists remotes by name, and `git remote -v` one without a url.
+- `git add` and `git status` obey `core.filemode` under a section header with a comment, and no longer stop when it is a number or empty.
+- `git clone` of a repository whose HEAD is a commit, not a branch, stands on that commit; it failed.
+- `git config`, `git remote` and `git branch -m`, `-d` keep every byte of the other lines of `.git/config`, also in a file that is not UTF-8 or starts with a BOM.
+- `git config <key> <value>` of a key with several values is refused (status 5); it replaced the last.
+### Fixed
+
+- `git checkout -- <path>`, `git restore` and `git reset --hard` no longer write through a link that stands in the place of a directory: they changed the files it points to, tracked or not. They also replace a directory in the place of a file, and a file in the place of a directory.
+- `git rm` no longer deletes another file through such a link: it refuses, as git does. Where a directory stands in the place of the file, it says so and changes nothing.
+- `git rm` of a submodule refuses when a file or a link stands in its place, as git does. Before, `-f` deleted it.
+- `git revert` refuses before its first write, not after the first file, takes the empty directories a removed file leaves, and replaces an ignored link in the place of a directory. It refuses where a later file stands in the place of a directory it brings back. Before, it deleted that file. It refuses a commit that adds, moves or removes a submodule (`git.revert.submodule`). Before, it left the submodule in the index and exited 0.
+- `git restore --source <commit> <path>` deletes tracked files that the commit does not have, and leaves the index alone.
+- `git restore -S -W <path>` that puts a file in the place of a directory deletes what is untracked in it, as git and `git checkout HEAD -- <path>` do. Before, it refused.
+- `git restore a/`, `git checkout -- a/`, `git rm a/`, `git add a/` and `git reset -- a/` where `a` is a file no longer touch the file: such a name is a directory, also `.` in a directory that stands where git has a file.
+- `git restore <path>` and `git checkout -- <path>` refuse a path with a conflict (`error: path 'a' is unmerged`). Before, they wrote the common ancestor over it.
+- `RunOptions.foreground` / `CommandContext.foreground` (`ForegroundSignals`): a command that runs a program joins it to get the terminal's signals; background jobs have none (ADR-0651).
+- `TerminalLineDiscipline`: the hook `signal('SIGINT' | 'SIGQUIT')` replaces `interrupt()`; `^\` is SIGQUIT, no longer refused.
+- A `sh -c` line ends by the terminal's key as its own process would: the rest of it does not run. `runForegroundSh` does it for a host's own `sh`.
+- `xargs` in the terminal ends by the key too (130, 131): it starts no further program, and those that caught it finish.
+### Added
+
+- `git branch -u`/`--set-upstream-to`, `-t`/`--track`, `--contains [<commit>]`, `--format` with `%(refname)` (`:short`, `:lstrip=N`, `:strip=N`) and `%(upstream)`. Other fields are refused by name.
+
+### Fixed
+
+- `git branch new HEAD` with `branch.autoSetupMerge=always` follows the current branch.
+### Added
+
+- `git commit` takes paths, `-F`, `-q`, `--allow-empty`, `--no-edit`, `--no-verify`, `--author`, `-i` and `-o`. `-amend` is refused, as in git: it is not `-a -m end`.
+
+### Changed
+
+- `git commit` prints git's text: `[main (root-commit) 1a2b3c4] …`, the files and lines changed. It tidies the message as git does.
+
+### Fixed
+
+- `git commit --amend` keeps the author and the date of the commit it replaces.
+- `GIT_AUTHOR_DATE` and `GIT_COMMITTER_DATE` in the forms of `git help commit` count for `commit`, `tag`, `merge`, `pull`, `cherry-pick` and `revert`; a date rifty cannot read is refused. Before, all but bare seconds silently became the current time.
+- The committer and the tagger come from `GIT_COMMITTER_*`, then the configuration, and their date is now, not the author's. `author.*` and `committer.*` settings count.
+- A `git commit -a` that is refused or fails leaves the index as it was.
+- `git commit -a` commits a change of mode alone (`chmod +x`), and leaves out files marked `--assume-unchanged`.
+- An empty name is refused; `<`, `>` and line ends in names and addresses no longer reach a commit or a tag.
+- A commit on a branch whose file is empty or damaged is refused; before, it began a new history.
+### Fixed
+
+- `git merge`, `git cherry-pick` and `git pull` no longer damage binary and latin1 files changed on both sides: their lines are merged by bytes, and a binary file is a conflict, as in git.
+- `git merge` starts from the best common ancestor, so a change that was undone does not come back with an older branch.
+- `git merge` stops where git stops when close lines repeat (imports, JSON lists). Before, a deleted line could come back or a moved one be there twice, with exit code 0.
+- One new file with two modes is refused before anything is written. Before, it was merged with exit code 0.
+- `git merge` takes tags, short commit ids and `side~1`, and works on a detached HEAD. `git pull <remote> <branch>` works right after `git init`.
+- `git merge FETCH_HEAD` merges the branch the last fetch brought for it, as in git. Several of them, which the host's git can leave there, are refused by name.
+- `git merge` of an annotated tag puts the tag's message in the merge commit, and so does `git pull` of one.
+- The message of a merge into `main` or `master` has no `into main`, as in git.
+### Added
+
+- `git push` takes several refspecs, `tag <name>`, `-u`, `-d`, `-n`, `-q`, `-v` and `--porcelain`, and follows `push.autoSetupRemote` and `remote.<name>.push`.
+
+### Changed
+
+- `git push` prints git's rows, verdicts and advice, and ends with git's codes.
+
+### Fixed
+
+- `git push` with one remote that is not `origin` goes to that remote.
+- `git push --tags` works against a remote without refs.
+- `git push` shows no password of an address in its advice, nor in what the server says.
+### Added
+
+- `git mv -v` and `-n`, `git clone -q`, `git --version`, `git -C <dir>` and `git --no-pager`.
+
+### Changed
+
+- `git tag`, `git mv` and `git clone` answer a wrong line with git's text and code.
+- `git mv` no longer makes the directory it moves into: git refuses that.
+
+### Fixed
+
+- `git mv` leaves the unstaged edits of the file it moves unstaged. Before, it staged them.
+- `git tag <name> <object>` takes `HEAD~1` and other revisions, and refuses names git refuses.
+- `git clone --depth <n>` takes one branch and the tags of its commits. Before, it took the tip of every branch and every tag.
+- `git fetch` and `git pull` leave `FETCH_HEAD`: `git checkout -b side FETCH_HEAD` after `git fetch origin side`.
+- `git clone --single-branch` brings the tags of its history.
+- `git clone` of an empty repository is on `main` and follows it; before, on `master`. Its first `git pull` brings the files; before, `Could not find …`. A failed clone leaves no directory behind, also where only the tags of `--depth 1` break off.
+- `git mv` replaces a link to a directory, not a file behind it, and refuses a conflicted file.
+- `git tag` refuses signing that `tag.gpgSign` or `tag.forceSignAnnotated` asks for (before, the tag was unsigned), an object that is not there and a name beside a taken one (`v` and `v/1`).
+- `GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE` that name another repository are refused by name. Before, `git` wrote to the one it found.
+- `git pull <remote> <tag>` merges the commit of an annotated tag; before, it was refused as a conflict.
+- `git fetch origin side` brings `side`, also where a branch of that name here follows another one, and only it.
+- `git pull` on a branch without an upstream, or from a remote it does not follow, asks for a branch as git does, exit code 1. Before, it merged the remote's branch of the same name. In a clone of one branch it takes that branch.
+- `git fetch <url>` and `git pull <url>` leave `origin/*` where it is, and work without a remote. Before, `origin/main` became the other repository's `main`.
+- `git fetch -p origin side` and `git fetch -p <url>` delete no `origin/*`.
+- `git fetch` and `git fetch -p` work where the server has deleted the branch the current one follows, and `-p` deletes its `origin/<name>`; `git pull` says so with git's text, exit code 1. Before, all three failed with `Could not find …`.
+- `git fetch --prune-tags` brings the server's tags, and deletes only the ones it lacks and only with `-p`. Before, it deleted every tag.
+- `git fetch` and `git pull` tell the server all that is here, so it sends only the rest.
+- `git fetch` and `git pull` that break off fail, exit code 128, and the next one brings what was lost. Before, half a pack stayed, and every later command failed; or the answer was 0 and the history had a hole. No ref moves and no tag goes before all is here.
+- A server's list of refs that breaks off fails `fetch`, `pull`, `clone`, `ls-remote` and `push`, exit code 128. Before, it was taken for the whole: `git fetch -p` deleted the `origin/<name>` in the rest and said 0.
+- `git pull` where `branch.<name>.merge` is set and `branch.<name>.remote` is not asks for a branch, as git does; `git pull --prune-tags` is an unknown option, as to git. Before, they merged another branch and deleted tags.
+- `git fetch -p` takes `dir` where `dir/x` was deleted. Before, `EISDIR`.
+- `git fetch` and `git pull` go to the only remote, also if it is not `origin`.
+### Added
+
+- `git status` takes `-b`, `-z`, `-u[no|normal|all]`, `--porcelain=v1`, `--long` and paths, and names the upstream with ahead/behind. Before, it ignored them with status 0, and simple-git read one file name and no branch.
+- `git init <directory>`, `-b <name>` and `-q`. Before, `git init sub` made a repository in the current directory.
+
+### Changed
+
+- `git status` prints git's text. A directory with nothing in the index is one row, `dir/`; `-uall` lists its files.
+
+### Fixed
+
+- `git status --porcelain` quotes names as git does.
+- An option `git status` or `git init` does not have is refused, with git's code: 129 for one git has not either, 128 for one rifty lacks.
+- `git branch -vv` reads the upstream in `.git/config` as git does: a tab before `=`, a comment after a header, a line that goes on with `\`. Before, it refused.
+- `git pull` in a Workbench terminal works where the remote's `fetch` setting keeps refs outside `refs/remotes` and `refs/tags`. Before, it ended with `contents write before preflight`.
+### Changed
+
+- How `find` reads its expression, which words `xargs` puts in one command line, and how `test` reads its words are rewritten from observed behaviour.
+
+### Fixed
+
+- `xargs -I '' -n 2` (or `-L 1`) drops `-I` with the warning of GNU xargs. Before, it kept the empty `-I`: empty words in place of the items, or an error.
+- `xargs -L x` and `-l0` print only the error, as GNU xargs; before, with `-n` or `-I` also a warning.
+- `xargs -P N` with several failures ends in the status of GNU xargs, the highest in most cases; a command that cannot start (126, 127) is the status only when no other failed. Before, always the last failure's.
+- `xargs -I '' cmd ''` puts the item in place of the empty word, as GNU xargs. Before, the word stayed empty.
+- `find ( ( … -true … ) )` and bash's `test ( ( … ) )` read tens of thousands of parentheses in one another, and of `!`. Before, some thousands ended in `Maximum call stack size exceeded`.
+### Fixed
+
+- A login the server refuses is told as by git: `fatal: Authentication failed for 'https://host/repo.git/'`, status 128, of `git pull` 1.
+- `git push --tags` in a repository without tags asks the receiver, as git, and ends with 0, not 128.
+### Fixed
+
+- In a submodule or a linked worktree inside another repository, `git` worked on that outer repository: `git branch -d`, `git reset --hard` and others changed it. Where `.git` is a file, git commands that need a repository are now refused with `git.gitfile`, status 128. `git init` in a linked worktree replaced its `HEAD`; now it leaves the repository as it is.
+- An npm script, an install script and a typed `sh -c` whose program a signal ended finish with sh's status (`128 + n`, `signal: null`), as with dash. They used to end with the signal itself.
+- A program finds npm by name on `PATH` and in `sh -c` where the host provides it (`nodePrograms` of `createShellChildCommands`); an npm of the project comes first. `npx` forms other than a bin of the project go to the host's npx (`ShellOptions.npxPackages`).
+- `kill` (`<pid>…`, `%1`, `-9`, `-KILL`, `-s KILL`, `-0`, `-l`), `wait`, `wait <pid>`, `wait %1` and `$!` run as in bash at the terminal and as in dash in `sh -c` and npm lines: `node server.js & PID=$!; …; kill $PID; wait $PID`. All were named refusals. `kill 0`, `kill -- -<pid>`, `-STOP` and real-time signals refuse by name.
+- `npm run dev &`, then `kill %1` or `kill $!`: the whole tree ends and the port is free. A program's `SIGTERM` listener runs first.
+- **Behaviour change:** `cmd &` prints bash's `[1] <pid>` and `[1]+  Done                       cmd` in place of rifty's own `[1] Running cmd` and `[1] Done cmd`, and only on a line typed in a terminal. `jobs` prints bash's list and takes `-l` and `-p`.
+- API: `ShellOptions.processes` (`ShellProcesses`) is the process table a shell's jobs live in; a bare `Shell` has its own. `CommandContext.process` tells a command which process it runs in.
+### Fixed
+
+- `git status` and `git add` ignore exactly the files git ignores (rules inside an ignored directory, directories brought back with `!`).
+- `git status` no longer lists an ignored file as untracked beside its staged deletion.
+- `git status --porcelain` lists untracked files last, as git does.
+- `git add .` and `git add -A` keep a staged file whose directory is a file in HEAD. Before, they took it out of the index.
+- `git add` with ignored paths among others adds the others and exits 1. Before, it added nothing. `git add .` with nothing to add exits 0.
+- `git add -A -f` adds ignored files. Before, `-f` did nothing there.
+- `git add` and `git commit -a` that add many files do not read and write the index for each one: 1000 files took 4-5 s, now about 0.5 s.
+- `git add <directory>` with nothing to add exits 0 and says nothing. Before, it called the directory ignored and exited 1.
+- `git add build` with `build/` ignored and just taken out of the index says that it is ignored and exits 1.
+### Fixed
+
+- `git log` after a merge lists each commit once and in git's order, also for commits of one second.
+- `git log -- <path>` lists the commits git lists: after a merge, for a directory, and for a file that is gone. A glob is refused by name.
+### Fixed
+
+- `git pull https://user:password@host/…` no longer writes the password into the merge commit's message. Commits made before keep it: change such a password.
+- `git clone`, `fetch`, `pull`, `push`, `ls-remote` and `remote` no longer show the name and the password of an address in an error, nor the value of an option they do not know.
+- `git clone <url>` names the directory as git does: `https://user:password@host` clones into `host` (before, the password was in the name), `https://host/x/.git` into `x`. Where git finds no name, it is refused.
+### Fixed
+
+- `git reset <path>` and `git restore --staged` bring back a file that only HEAD has: `git rm --cached a; git reset -- .` left it out. `git reset <path>` prints the unstaged changes and takes a name git does not know as git does.
+- `git rm` deletes the directories it empties.
+- `git rm` refuses a file with staged changes unless forced, as git does. Before, `git add n; git rm n` deleted a file that was in no commit.
+- `git reset` and `git restore --staged` put links and executables back with their mode, and `git reset` keeps submodules. Before, the next commit recorded a plain file, or no submodule.
+- `git rm` settles a conflict: `git rm f` of an unmerged `f` was refused.
+- `git rm -- <path>` takes what follows `--` as names: `git rm -- -f a` deleted an edited `a`.
+- `git rm d/e` leaves the link in place when `d` became one, and refuses, unless forced, when a file stands behind it.
+- Before the first commit `git reset` empties the index, and `git restore --staged` refuses: `fatal: could not resolve 'HEAD'`. Before, the first failed and the second dropped the staged file.
+### Changed
+
+- Brace expansion is rewritten from observed behaviour and checked against recorded answers of live bash.
+
+### Fixed
+
+- `{1..3{a,b}}` stays text, as in bash 5.3: a group whose two sides of `..` both begin with a number is not expanded inside. So do `{a..z..{1,2}}` and `{a.b{c,d}..e}`.
+- `{+01..3}` is `1 2 3`, as in bash: a zero after `+` does not pad.
+### Changed
+
+- `TerminalLineDiscipline`: what typed keys do (echo, erase, `^W`, `^U`, `^R`, `^V`, a full line) is rewritten from observed behaviour as `CookedInput`, checked against recorded sessions of a live Linux terminal. Its answers are the same.
+### Fixed
+
+- Stashes made in rifty are seen by host git: `git stash list` shows them, and `git stash pop` or `drop` keeps the others. In a repository with older stashes run any `git stash` command but `list` and `clear` in rifty first (`git stash create` changes nothing else), also before `git gc` on the host, which empties the old list.
+- `git stash drop`, `clear`, `apply` and `pop` work after `git gc` on the host.
+### Added
+
+- `git rev-parse`: revisions, `--short`, `--verify`, `--abbrev-ref`, `--show-toplevel`, `--git-dir`, `--absolute-git-dir`, `--git-common-dir`, `--is-inside-work-tree`, `--show-prefix`, `--show-cdup`. Another option is refused by name.
+- `createShellChildCommands` takes `writes`: the mutation guard for a host whose realm owns the files.
+### Fixed
+
+- `git merge` no longer wipes uncommitted changes. It wrote every file of its result over the disk and the index and said nothing, even with `Already up to date.` Now `git merge`, `git cherry-pick` and `git pull` keep what is not in their way and refuse otherwise, with git's text and exit code.
+- `git merge` removes the files the other branch deleted. Before, they stayed on the disk as untracked.
+- `git pull <remote> <branch>` merges that branch into the current one. Before, it merged into the local branch of that name and switched to it, or failed without one. `git pull <url>` merges the remote's HEAD. `git pull <remote> <src>:<dst>` is refused as not implemented.
+- `git merge`, `git cherry-pick` and `git pull` with a conflict say that nothing was started and which files conflict. Before, they advised to fix the conflicts and commit, and that commit lost the other branch's changes.
+### Fixed
+
+- `git push origin feature` writes `feature` on the server. Before, a branch that follows `origin/main` went into `main` with status 0.
+- `git push` without a branch is refused, as in git, when the upstream has another name or there is none.
+- `git push <remote> <branch> --tags` sends the branch and the tags. Before, it sent the tags alone, and with `<branch>:<name>` lost them.
+### Fixed
+
+- `git stash pop` and `git stash apply` refuse where git refuses, instead of overwriting an untracked file that rifty took for an ignored one (`[!g]one`, `[^g]one`, `?` beside a non-ASCII letter).
+- The same with `git config core.ignoreCase false`, which was taken for `true`, and in a repository made by `git clone`, where rules matched without case.
+- `git config <key> <value>` writes what git and rifty read back: `\`, `"`, newlines, tabs and outer blanks in a value, a key with a digit (`alias.l1`, was lost without a word), a key whose line in the file is not in git's usual form.
+- A `.git/config` with a line git cannot read stops every command of that repository but `git init` before it writes, as in git. An unknown escape (`\d`) in a value is still taken as written.
+- `git remote remove` no longer deletes a section below the remote whose header has a comment (`[core] # mine`).
+- `git stash push` takes the author's name and email as `git commit` does, also from lines isomorphic-git cannot read.
+### Added
+
+- `git branch <name> [<start>]`, `-f`, `-d`/`-D`, `-m`/`-M`, `--show-current`, `-r`, `-a`, `-v`/`-vv`, `--list <pattern>`, `-q`, `--no-color`, `--no-column`, `--sort=refname`. Other options are refused by name, and so is a rename of `a` to `a/b` or back, with the two commands that do it.
+- `branch.autoSetupMerge=always` is followed for a start point that is a local branch.
+
+### Fixed
+
+- `git checkout -b <name>` does not write over a branch of that name when the storage fails while it looks for one.
+- `git checkout -b <name> <start>` refuses a start that names both a local and a remote branch or a tag, as git does.
+- `git checkout -b <name> origin` follows the branch `origin/HEAD` names.
+- Lines run functions (`f() { …; }`, bash's `function f { …; }`) with `return`, `local` and `shift`, and `eval`, `.`, `source` and `set -x`: typed lines as bash, `sh -c` and npm lines as dash. All were named refusals before.
+- `sh -c 'line' name a b` gives the line its `$0`, `$1`…; `sh -ec`, `-uc`, `-xc`, `-o pipefail -c` turn the options on.
+- `cd -`, `cd -P`, `pwd -P`, `command -p name` and `[ -o xtrace ]` answer as the shell's. `cd nope` in a `sh -c` line is status 2 in dash's words.
+- `$FUNCNAME`, `$BASH_SOURCE` and `$LINENO` have bash's values on a typed line, `${BASH_SOURCE[0]}` too; an array operand (`local a=(x y)`) is `shell.array`.
+- `sh -c 'line'` runs in a shell whose host has no `sh` process (a no-COI project command and its npm scripts), from `xargs` too. It was `command not found`.
+### Added
+
+- `git checkout <name>` and `git switch <name>` make the branch from the remote that has it and follow it. Before, they failed, so a clone's other branches took `checkout -b <name> origin/<name>`.
+- Leaving a detached HEAD names the commits no branch holds, as git does.
+
+### Fixed
+
+- `git branch <name>`, `-d`, `-m` are refused as not implemented. Before, they printed the list of branches with exit 0 and did nothing.
+- Typed lines have bash's `$RANDOM`, `$SECONDS`, `$EPOCHSECONDS`, `$UID` and `$EUID`, in an expression too (`echo $((RANDOM % 6 + 1))`, `if ((EUID != 0))`). `UID`, `EUID` and `PPID` are readonly. The five were empty, and a named refusal in an expression. `ShellOptions.uid` names the account; without it `UID` and `EUID` stay ordinary names.
+### Added
+
+- `git checkout -B`, `git switch -C` and `git checkout --detach`; `git switch --detach` without a commit.
+- `git checkout -b <name> origin/<branch>` makes the new branch follow the remote one.
+
+### Fixed
+
+- `git checkout -b <name> <commit>` and `git switch -c <name> <commit>` bring the commit's files. Before, the old files stayed and the next commit recorded them.
+- `git checkout` and `git switch` refuse to overwrite staged changes and untracked files, with git's text. Before, staged changes were lost. An ignored file in the way is refused too, where git overwrites it: move or remove it, or use `-f`, which also drops other uncommitted edits.
+- `git checkout -f` without a branch drops local changes. Before, it did nothing.
+- `git checkout <branch> --` switches. Before, it did nothing and said nothing.
+- `git checkout -b <name> <commit> -- <path>` is refused, as in git. Before, the path was dropped and the switch went ahead.
+- `git checkout HEAD` stays on the branch. Before, it detached HEAD.
+- Local changes carried to another branch are listed on stdout, as git does.
+- `xargs` works as GNU xargs: `find … -print0 | xargs -0r rm`, `ls | xargs -n1 …`, `-I{}`, `-L`, `-d`, `-P`, `-r`, `-t`, with GNU's quoting, limits, messages and exit status. `-p`, `-o`, `--process-slot-var` and `--show-limits` are refused by name.
+- `env ./file` whose `#!` interpreter is absent reports `env: './file': No such file or directory` (127), as GNU.
+- Lines run `for`, `while`, `until`, `break`, `continue`, `[`/`test`, `export`, `unset`, `exit`, `set -e -u -a -f -o pipefail`, `set --`, `read` and `command` as bash; `sh -c` and npm lines as dash. All were named refusals before. Ctrl+C ends a loop that starts no program.
+- **Behaviour change:** an assigned variable reaches a program only after `export` (or `set -a`), as in bash: `B=2; node x.js` no longer passes `B`.
+- `exit` typed at the terminal, or `set -e` ending a line, gives the line its status; the tab goes on with a fresh shell (starting directory, variables and options).
+- Unquoted `$VAR` and `$(…)` split on the current `IFS`.
+- What a builtin lacks refuses the line by name before anything runs: `set -x` and the other options, the `set` and `export` listings, `read -n -s -t -a …` (`shell.builtin-option`). `[ -N ]` and `[ -R ]` (`shell.test`) refuse when reached.
+- `cd` without an operand goes to the shell's `HOME`, exported or not; with none, bash's `cd: HOME not set` and status 1, and a `sh -c` line stays where it is (was: `/`).
+- Lines run `${x:-word}`, `:=`, `:?`, `:+`, `${#x}`, `${x#p}`, `##`, `%`, `%%`, `$((…))` and `case … esac`: typed lines as bash, `sh -c` and npm lines as dash. Typed lines also run bash's `${x:1:2}`, `${x/a/b}`, `${x^^}`, `((…))`, `for ((…))`, `;&` and `;;&`. All were named refusals before.
+- `$PPID`, `$BASHPID` and bash's other own numbers refuse by name in an expression (`shell.special-parameter`): they have no value here yet.
+- Patterns read `[[:alpha:]]` and the other POSIX classes; a backwards range (`[z-a]*`) matches nothing instead of throwing `SyntaxError`.
+- `$((a) | b)` and `((a); b)` on a typed line are commands, as in bash.
+- A program's redirect words are read apart from the shell, as in bash: `cat < ${F:?no}` fails that command and the line goes on.
+- A sh file's `exec node <options> file` starts node with them (before: `NotImplementedError('child_process.sh.exec-node-option')`), so pnpm launchers of `#!/usr/bin/env -S node <options>` bins run.
+### Added
+
+- Programs start the shell's commands as programs: `spawn('git', ['status'])`, `execFile('cat', [file])`. Arguments arrive as given. Before, they threw `NotImplementedError('child_process.spawn.shell-command')`.
+- A `git commit` or `git push` that went through names on stderr the repository's executable hooks (`.git/hooks`, `core.hooksPath`), which rifty does not run. Before, they were skipped without a word.
+
+### Changed
+
+- Of two git commands that write one repository at once the second waits for its turn, and after 5 s of waiting is refused with status 128. git refuses the second at once.
+- After `cd` through a link, git works on the repository that holds the link's target, as git does.
+
+### Fixed
+
+- `git stash` no longer puts an author into `.git/config` while it works.
+- `git` started by a program or by an `npm run` script works on the project's files. Before, it answered `git: no filesystem`.
+- `cat` passes stdin on as it comes and reads it once for several `-`; before, it answered only at the end of stdin.
+- **Breaking:** the public `tokenize` function and `Token` type are removed. A line now parses into a tree a flat token list cannot carry; `validateShellInput` tells whether input is unfinished, `Shell.complete` completes it.
+- Lines run ordinary bash: redirects of any fd (`2>&1`, `2>/dev/null`, `&>`, `&>>`, `|&`, `>&2`, `3>&1`, `>|`), here-documents and `<<<`, `$(…)` and backticks, `$?` across lines, `$0 $# $1 $@ $*`, `( … )`, `{ …; }`, `!`, `if`, `NAME+=v`. `sh -c` and npm lines take dash's subset. All were named refusals before.
+- **Behaviour change:** an unquoted `$VAR` or `$(…)` splits into words and globs, as bash; quote it to keep one word.
+- Globs match in every path segment (`*/index.ts`, `src/*/*.ts`; `**` is `*`), and typed lines expand braces (`mkdir -p x/{a,b}`, `{1..5}`). Both reached the command as written before, silently.
+- Redirect targets open before the command starts, in order, and a failed one runs nothing (`rm f > nodir/x` removed `f`); output reaches a file as it is written; a target globs, and several words are `ambiguous redirect`. Diagnostics are bash's or dash's (`EREDIRECT` stays only for a store's own refusal).
+- A pipeline stage is a subshell for `cd` too; `a && b &` backgrounds the whole list, pipelines and redirects included; a list ending in `&&`, `||` or `|` is a syntax error; an illegal `exit` operand names its line.
+- `CommandContext.stderrIsTTY` and `RunOptions.stderrIsTTY`: a command sees whether fd 2 is the terminal.
+- Functions, `[[ … ]]`, arrays and `$'…'` refuse the line by name before anything runs.
+- `RunOptions.hostRun` / `CommandContext.hostRun`: an opaque host value a line hands to every command it starts, background jobs and nested `sh -c` lines included.
+- `cd a b` on a typed line is `too many arguments`, as bash (it went to `a`). Tab completes a command name after `(` and `$(`.
+- `shopt`, `declare`, `pushd`, `popd`, `let`, `mapfile` and bash's other own builtins refuse a typed line by name before anything runs (they were `command not found`, and `pushd app; rm -rf dist` went on in the wrong directory).
+- Behind a host's mutation guard, a lone `> file` of `echo`, `printf` or `cat <<EOF` is one mutation: a dev server does not build the emptied file. Any other command empties its file first, as bash.
+- `find` works as GNU find: `-o`, `!`, `( )`, `-path`, `-iname`, `-prune`, `-size`, `-mtime`, `-mmin`, `-newer`, `-empty`, `-print0`, `-exec … ;` and `-exec … +` of programs that only read (`grep`, `cat`, `wc` …), with GNU's messages; `-delete`, `-exec` of any other program and a predicate it lacks are refused by name before anything runs.
+- `find -name` and `grep --include` read `[.x.]`, `[=x=]` and names beyond ASCII as glibc: `[![.]*` matches nothing, `[[..]]` no longer crashes.
+- `grep` reads its words and patterns as GNU grep 3.12: basic and extended regular expressions with the longest match (`foo\|bar`, `-E 'foo|bar'`, `\bfoo\b`, `[[:space:]]`), context (`-A -B -C -3`), `-o -w -x -m -L -q -s -h -e -f -a -I --include --exclude --exclude-dir --color`. The pattern was a JS regular expression and these options were refused. Lines that are not UTF-8 and a BOM keep their bytes. `-r` without a path prints names without `./`, as GNU.
+- The status of a command ended by a signal reads its number from the shared `SIGNALS` table of `@riftydev/io`.
 - `head -5`, `tail -5`, `tail +5` and the attached, clustered and long forms (`-n5`, `-qn 5`, `-5c`, `--lines=5`, `-n 1k`, an option after the file) read as GNU coreutils 9.7; `tail -20f` and the other options of following are refused by name. Both print the file's own bytes (a BOM and bytes that are not UTF-8 stay).
 - `echo ---`, `echo "- item"`, `echo -x` print as typed, as bash; they were refused.
 - Imports io's `internal/primitives` where nothing in the chunk takes a stream value, so bundlers keep io in one file per stage (ADR-0620). Unchanged behavior.

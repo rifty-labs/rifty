@@ -11,8 +11,8 @@ const result = {};
 for (const name of Object.keys(esbuild).filter((name) => name.endsWith('Sync'))) {
   if (!(name in args)) throw new Error(`Missing Sync sample: ${name}`);
   try {
-    esbuild[name](...args[name]);
-    result[name] = { success: true };
+    const value = esbuild[name](...args[name]);
+    result[name] = { value: value.outputFiles?.map((file) => file.text) ?? value };
   } catch (error) {
     result[name] = { name: error.name, feature: error.feature };
   }

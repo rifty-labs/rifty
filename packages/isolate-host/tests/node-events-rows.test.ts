@@ -124,14 +124,10 @@ describe('isolate: an unhandled non-Error holding a Buffer', () => {
     expect((await runCode(code)).stdout).toBe((await nodeEval(code)).stdout);
   });
 
-  it('16 MiB: Node’s message (on one line)', { timeout: 60_000 }, async () => {
+  it('16 MiB: Node’s message', { timeout: 60_000 }, async () => {
     const code = program('Buffer.alloc(16 << 20)');
     const node = (await nodeEval(code)).stdout;
     expect(node).toMatch(/^Unhandled error\. \(\{\n {2}code: 1,\n {2}body: <Buffer 00 /);
-    // rifty breaks no lines (`runtime-js/util-surface-completions`).
-    expect(await runCode(code)).toMatchObject({
-      stdout: node.replace(/\n +/gu, ' ').replace(/\n\}/u, ' }'),
-      exitCode: 0,
-    });
+    expect(await runCode(code)).toMatchObject({ stdout: node, exitCode: 0 });
   });
 });

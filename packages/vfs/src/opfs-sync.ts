@@ -11,17 +11,25 @@
  */
 
 import { NotImplementedError, VfsError, linkAt } from './errors.ts';
-import { type FsSync, assertWriteRange, sliceReadRange } from './fs-sync.ts';
-import { OpfsDrainScheduler, type PersistOperation } from './opfs-drain-scheduler.ts';
+import { type FsSync, type OpenFile, assertWriteRange, sliceReadRange } from './fs-sync.ts';
+import { openEntry, unlinkEntry } from './open-file/opfs.ts';
+import {
+  type DrainTimers,
+  OpfsDrainScheduler,
+  type PersistOperation,
+} from './opfs-drain-scheduler.ts';
 import { assertNotCrswapReserved } from './opfs-errors.ts';
 import {
   assertMissWalk,
   dirEntry,
   entryImage,
+  fileEntry,
   followed,
   imageEntry,
   linkChild,
   linkEntry,
+  uncountChild,
+  unlinkChild,
 } from './opfs-index-entry.ts';
 import { PersistLedger } from './opfs-persist-ledger.ts';
 import { type IndexEntry, OpfsPreloadError, walkOpfsTree } from './opfs-preload.ts';
@@ -40,12 +48,7 @@ export type {
   PersistFailure,
   PersistFailureReport,
 } from './opfs-sync-types.ts';
-import {
-  DEFAULT_FILE_MODE,
-  type FsStat,
-  PERMISSION_BITS,
-  createStatMetadata,
-} from './stat-metadata.ts';
+import { type FsStat, PERMISSION_BITS } from './stat-metadata.ts';
 export { walkOpfsTree } from './opfs-preload.ts';
 import {
   basename,
@@ -122,6 +125,7 @@ export class OpfsFsSync implements FsSync {
       readonly ioReportTimeoutMs?: number;
       readonly replica?: ReplicaPersistence;
       readonly initialImage?: readonly ReplicaImage[];
+      readonly timers?: DrainTimers; // replica drain's; the realm's unless a test supplies a clock
     } = {},
   ) {
     if (!OpfsFsSync.isSupported()) {
@@ -136,27 +140,12 @@ export class OpfsFsSync implements FsSync {
     this.asyncSurface = paired ?? null;
     this.scheduler = new OpfsDrainScheduler(
       {
-        onReportTimeout: (operation) => {
-          this.ledger.recordOperation(
-            operation,
-            new Error(
-              `OPFS ${operation.op} did not settle within ${this.scheduler.reportTimeoutMs}ms`,
-            ),
-            true,
-          );
-        },
-        onBlockedBehindTimeout: (operation, blocker) => {
-          this.ledger.recordOperation(
-            operation,
-            new Error(
-              `OPFS ${operation.op} blocked behind timed out ${blocker.op} ${blocker.paths[0] ?? '/'}`,
-            ),
-            true,
-          );
-        },
+        bytesOf: (path) => this.content.get(path)?.byteLength ?? 0,
+        onTimeout: (operation, error) => this.ledger.recordOperation(operation, error, true),
       },
       options.ioReportTimeoutMs,
       this.replica ? (operations) => this.persistReplicaBatch(operations) : undefined,
+      options.timers,
     );
     // Seed root so `readdirSync('/')` works before `refreshIndex` runs.
     this.index.set('/', dirEntry());
@@ -272,12 +261,7 @@ export class OpfsFsSync implements FsSync {
     this.handles.set(normalized, handle);
     // Pre-warm also indexes a brand-new path (e.g. `openSync(p, create=true)`).
     if (!this.index.has(normalized)) {
-      this.index.set(normalized, {
-        kind: 'file',
-        size: handle.getSize(),
-        mode: DEFAULT_FILE_MODE,
-        metadata: createStatMetadata(0),
-      });
+      this.index.set(normalized, fileEntry(handle.getSize()));
       this.attachChild(normalized);
     }
     return handle;
@@ -316,17 +300,10 @@ export class OpfsFsSync implements FsSync {
     this.stampDirectory(dirnameNormalized(path));
   }
 
-  /** Removes `path`'s basename from its parent's `children` set. Idempotent. */
+  /** `path`, still indexed, leaves its parent, whose mtime it changes. */
   private detachChild(path: string): void {
-    if (path === '/') return;
-    // `path` is always a normalized index key here (#10) — skip the re-normalize.
-    const parent = dirnameNormalized(path);
-    const parentEntry = this.index.get(parent);
-    if (parentEntry?.kind === 'dir' && parentEntry.children) {
-      parentEntry.children.delete(basenameNormalized(path));
-      parentEntry.sortedDirents = null; // child removed — invalidate dirent cache
-      this.stampDirectory(parent);
-    }
+    unlinkChild(this.index, path);
+    this.stampDirectory(dirnameNormalized(path));
   }
 
   /** Remove a cached subtree and release any native prewarm handles. */
@@ -340,6 +317,7 @@ export class OpfsFsSync implements FsSync {
         this.removeSubtree(childPath);
       }
     }
+    uncountChild(this.index, path);
     const handle = this.handles.get(path);
     if (handle) {
       try {
@@ -350,6 +328,7 @@ export class OpfsFsSync implements FsSync {
       this.handles.delete(path);
     }
     if (entry.kind === 'link') this.links--;
+    unlinkEntry(entry, this.content.get(path), this.timesOf(path));
     this.index.delete(path);
     this.times.delete(path);
     // Drop cached content (ADR-0072) so a re-created path can't read stale
@@ -432,6 +411,11 @@ export class OpfsFsSync implements FsSync {
       }
     }
     return entry !== undefined;
+  }
+
+  openFileSync(path: string): OpenFile {
+    this.statSync(path);
+    return openEntry(this, this.index, normalizeAbsolute(path));
   }
 
   /** Index entries that are links: a miss looks for one above it only while any exist. */
@@ -539,24 +523,18 @@ export class OpfsFsSync implements FsSync {
   /** `bytes` become the file's content: times, index, the parent's dirents, then the write-through. */
   private stampContent(normalized: string, bytes: Uint8Array, mode?: number): void {
     this.content.set(normalized, bytes);
-    const wasKnown = this.index.has(normalized);
     const previousTimes = this.times.get(normalized);
     const now = Date.now();
-    const previousMtime = previousTimes?.mtime ?? 0;
-    const mtime = now <= previousMtime ? previousMtime + 1 : now;
+    const mtime = Math.max(now, (previousTimes?.mtime ?? 0) + 1);
     this.times.set(normalized, { atime: previousTimes?.atime ?? now, mtime });
     const previous = this.index.get(normalized);
-    const metadata = previous?.metadata ?? createStatMetadata(now);
-    metadata.ctime = now;
-    const kept = previous?.mode ?? (mode ?? DEFAULT_FILE_MODE) & PERMISSION_BITS;
-    this.index.set(normalized, { kind: 'file', size: bytes.byteLength, mode: kept, metadata });
-    if (!wasKnown) {
-      this.attachChild(normalized); // attachChild invalidates the parent cache
+    if (previous) {
+      // The same entry, its mode kept: an open file sees the write.
+      previous.size = bytes.byteLength;
+      previous.metadata.ctime = now;
     } else {
-      // Already a known child: attachChild is skipped, but a parent cache may
-      // exist, so drop it conservatively on every overwrite.
-      const parentEntry = this.index.get(dirnameNormalized(normalized));
-      if (parentEntry?.kind === 'dir') parentEntry.sortedDirents = null;
+      this.index.set(normalized, fileEntry(bytes.byteLength, mode, now));
+      this.attachChild(normalized);
     }
     this.enqueueWriteThrough(normalized, bytes);
   }
@@ -657,10 +635,11 @@ export class OpfsFsSync implements FsSync {
     if (!replica || !last) throw new Error('Invalid replica batch');
     try {
       const records = this.captureReplicaRecords(operations);
-      const result = await replica.commit(operations, records, this.ledger.failures.size > 0, () =>
+      const unsaved = this.ledger.failures.size > 0;
+      const result = await replica.commit(operations, records, unsaved, (held) =>
         [...this.index.keys()]
           .sort((a, b) => a.length - b.length || a.localeCompare(b))
-          .map((path) => this.replicaImage(path)),
+          .map((path) => held.get(path) ?? this.replicaImage(path)),
       );
       if (result.base) {
         // A complete image also proves absent paths and earlier failed state.
@@ -683,6 +662,18 @@ export class OpfsFsSync implements FsSync {
   /** Private pairing bridge; errors belong to these admitted operations only. */
   persistMutation(apply: () => void): Promise<void> {
     return this.scheduler.afterMutations(apply);
+  }
+
+  /** Until the returned call nothing is saved but for a {@link flush} or {@link fence}. */
+  readonly holdSaving = () => this.scheduler.hold();
+  /** Replica `stat`: an op pending at `path`, above it or directly inside it (ADR-0643 §7). */
+  hasPendingInside(path: string): boolean {
+    return this.scheduler.hasPendingFor(path, true);
+  }
+
+  /** A replica read sees the writes before it that can change its answer (ADR-0643 §7). */
+  readBarrier(path: string, children: boolean): Promise<void> | undefined {
+    if (this.scheduler.hasPendingFor(path, children)) return this.scheduler.reportingBarrier();
   }
 
   /** Bounded reporting, never real-settle release; full ledger, sampled report. */
@@ -709,14 +700,8 @@ export class OpfsFsSync implements FsSync {
     };
   }
 
-  /**
-   * ADR-0358 stamp full fence: resolves once EVERY persist op enqueued before
-   * this call has REALLY settled (success or failure) — cap-queued ops and
-   * ops past their report timeout included. {@link flush}'s bounded reporting
-   * is NOT this barrier. Never rejects. Caller: install-stamp `promote()`,
-   * immediately before its trusted-stamp write (one per transition).
-   */
-  /** Installer eligibility only; equality still requires a fresh native read (ADR-0392). */
+  /** Installer eligibility only; equality still requires a fresh native read (ADR-0392). A
+   * pending op at the path or above it makes it unclean; a child's op leaves its directory clean. */
   isPersistenceClean(path: string): boolean {
     const normalized = normalizeAbsolute(path);
     if (
@@ -732,6 +717,13 @@ export class OpfsFsSync implements FsSync {
     return true;
   }
 
+  /**
+   * ADR-0358 stamp full fence: resolves once EVERY persist op enqueued before
+   * this call has REALLY settled (success or failure) — cap-queued ops and
+   * ops past their report timeout included. {@link flush}'s bounded reporting
+   * is NOT this barrier. Never rejects. Caller: install-stamp `promote()`,
+   * immediately before its trusted-stamp write (one per transition).
+   */
   fence(): Promise<void> {
     return this.scheduler.settledBarrier();
   }
@@ -763,7 +755,7 @@ export class OpfsFsSync implements FsSync {
       throw new VfsError('ENOENT', path);
     }
     // OPFS exposes no native mtime to the sync surface (ADR-0029).
-    return opfsStat(entry, normalized, this.index, this.timesOf(normalized));
+    return opfsStat(entry, this.timesOf(normalized));
   }
 
   statSyncOrNull(path: string): FsStat | null {
@@ -1086,6 +1078,7 @@ export class OpfsFsSync implements FsSync {
       if (entry) {
         this.index.set(newP, entry);
         this.index.delete(oldP);
+        entry.path &&= newP;
         if (entry.kind === 'dir') dirCreates.add(newP);
         if (entry.kind === 'link') linkMoves.add(newP);
       }

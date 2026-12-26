@@ -61,6 +61,9 @@ describe('run-shard over a real Playwright lane', { timeout: 60_000 }, () => {
     expect(a.executed.length).toBeGreaterThan(0);
     expect(b.executed.length).toBeGreaterThan(0);
     expect([...a.executed, ...b.executed].sort()).toEqual([...a.listed].sort());
+    // Lane `fixture` has no recorded durations: every unit printed at the fallback, still green.
+    const noticed = [one.stdout, two.stdout].join('\n').match(/^::notice .*$/gm) ?? [];
+    expect(noticed.filter((n) => n.includes('planned at 1.0 s'))).toHaveLength(3);
   });
 
   it('reds a shard the plan leaves empty', async () => {

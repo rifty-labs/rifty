@@ -1,19 +1,16 @@
 /// <reference lib="webworker" />
 /**
  * Node-server boot core (ADR-0148 / ADR-0150 P6b). The supervised child runs
- * the template entry against the owner's remote VFS, waits for listen(), then
- * serves the cross-realm preview route. Vite runs through its installed `.bin`
+ * the template entry against the owner's remote VFS and waits for listen(). Vite runs through its installed `.bin`
  * in node-entry-bootstrap; it has no curated path here.
  *
  * IMPORTANT: NO top-level side effects. Builtin registrars stay in the entry.
  */
-import { dispatchToPort, listPorts, onRegistryChange, serveCrossRealmPreview } from '@riftydev/net';
+import { listPorts, onRegistryChange } from '@riftydev/net';
 import { Console } from '@riftydev/runtime-js/builtins/console';
-import { __setCreateRequireImpl } from '@riftydev/runtime-js/builtins/module';
 import { createModuleLoader, installRealmFunction } from '@riftydev/runtime-js/internal';
 import { dirname, normalizePath, syncMirror } from '@riftydev/vfs/internal';
 import type { NodeServerPackageConfig } from '../workbench/internal/project-package-config.ts';
-import type { DevServerHandle } from './dev-server-controller.ts';
 
 const enc = new TextEncoder();
 
@@ -69,10 +66,9 @@ async function bootNodeServer(
 
 export async function bootDevServer(opts: {
   readonly cfg: NodeServerPackageConfig;
-  readonly previewScope?: string;
   readonly publishSnapshot: () => void;
   readonly log: DevServerLog;
-}): Promise<DevServerHandle> {
+}): Promise<void> {
   const { cfg, publishSnapshot, log } = opts;
   const { root, port } = cfg;
   const seedFs = syncMirror();
@@ -91,39 +87,10 @@ export async function bootDevServer(opts: {
 
   installRealmFunction();
   const loader = createModuleLoader(seedFs, { cwd: root });
-  __setCreateRequireImpl((from: string) => {
-    const fromPath = from.startsWith('file://')
-      ? decodeURIComponent(from.slice('file://'.length))
-      : from;
-    const req = ((id: string) => loader.require(id, fromPath)) as ((id: string) => unknown) & {
-      resolve: (id: string) => string;
-      cache: Record<string, unknown>;
-      extensions: Record<string, unknown>;
-      main: undefined;
-    };
-    req.resolve = (id: string) =>
-      loader.resolver.resolve(id, { fromFile: fromPath, esm: false }).id;
-    req.cache = {};
-    req.extensions = {};
-    req.main = undefined;
-    return req;
-  });
 
   globalThis.process.env.PORT = String(port);
   await bootNodeServer(cfg, loader, log);
   publishSnapshot();
 
-  const tearPreviewBridge = serveCrossRealmPreview(
-    port,
-    async (request) => dispatchToPort(port, request),
-    opts.previewScope === undefined ? {} : { scope: opts.previewScope },
-  );
   log('[workbench/worker] preview bridge ready\n', 'stdout');
-
-  return {
-    port,
-    async stop() {
-      tearPreviewBridge();
-    },
-  };
 }

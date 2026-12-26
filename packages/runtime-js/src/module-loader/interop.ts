@@ -1,4 +1,5 @@
 import { NotImplementedError } from '@riftydev/io';
+import { markModuleNamespace } from '@riftydev/io/internal';
 import type { ModuleRecord } from './registry.ts';
 
 interface PrimedCjsNamespaceState {
@@ -48,7 +49,7 @@ export function primeCjsNamespace(
   kind: ModuleRecord['kind'],
   staticNames: ReadonlySet<string> = new Set(),
 ): Record<string, unknown> {
-  const namespace: Record<string, unknown> = Object.create(null);
+  const namespace: Record<string, unknown> = markModuleNamespace(Object.create(null));
   const state: PrimedCjsNamespaceState = {
     outer: undefined,
     hydrated: false,

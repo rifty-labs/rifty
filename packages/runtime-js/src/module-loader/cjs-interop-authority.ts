@@ -1,5 +1,6 @@
 import { NotImplementedError, nodeBuiltinExports } from '@riftydev/io';
 import { type CjsStaticExports, lexCjsStaticExports } from './cjs-static-exports.ts';
+import { requireCycleError } from './esm-job-state.ts';
 import { cjsNamespaceFor, primeCjsNamespace, syncBuiltinNamespace } from './interop.ts';
 import { type NamespaceBox, boxNamespace } from './namespace-box.ts';
 import { type ModuleRecord, type ModuleRegistry, createModuleRecord } from './registry.ts';
@@ -40,6 +41,10 @@ export interface CjsInteropAuthority {
   importCjs(resolved: ResolvedModule, execute: () => unknown): Promise<NamespaceBox>;
   loadSyncForImport(resolved: ResolvedModule, execute: () => unknown): Record<string, unknown>;
   primeSyncImport(resolved: ResolvedModule): Record<string, unknown>;
+  /** Whether an `import()` or a static import has this module's namespace. */
+  imported(id: string): boolean;
+  /** Whether the file's namespace, once made, is of the CommonJS record it has now. */
+  current(id: string): boolean;
   invalidate(id?: string): void;
   /** Node `module.syncBuiltinESMExports()` over this generation's builtin namespaces. */
   syncBuiltinExports(): void;
@@ -55,6 +60,11 @@ export function createCjsInteropAuthority(options: {
   readonly cjsRecord?: (id: string) => ModuleRecord | undefined;
   readonly resolver: Resolver;
   readonly loadBuiltin: (id: string) => Record<string, unknown>;
+  /** A re-exported module's text under hooks; null for one Node reads no names of. */
+  readonly reexport?: (
+    specifier: string,
+    from: ResolvedModule,
+  ) => ResolvedModule | null | undefined;
 }): CjsInteropAuthority {
   const { registry, resolver, loadBuiltin } = options;
   const cjsRecord = options.cjsRecord ?? ((id: string) => registry.get(id));
@@ -63,14 +73,16 @@ export function createCjsInteropAuthority(options: {
   const builtinIds = new Set<string>();
   const lexCache = new Map<
     string,
-    { readonly source: string; readonly result: CjsStaticExports }
+    { readonly written: string; readonly result: CjsStaticExports }
   >();
 
   function cachedStaticExports(resolved: ResolvedModule): CjsStaticExports {
     const hit = lexCache.get(resolved.id);
-    if (hit?.source === resolved.source) return hit.result;
+    // As Node: a `.ts` lexed as written keeps those names once stripped, and the reverse.
+    const written = resolved.written ?? resolved.source;
+    if (hit?.written === written) return hit.result;
     const result = lexCjsStaticExports(resolved.source, resolved.id);
-    lexCache.set(resolved.id, { source: resolved.source, result });
+    lexCache.set(resolved.id, { written, result });
     return result;
   }
 
@@ -110,8 +122,11 @@ export function createCjsInteropAuthority(options: {
     const lexed = cachedStaticExports(resolved);
     for (const name of lexed.names) node.names.add(name);
     for (const specifier of lexed.reexports) {
-      const child = resolver.resolve(specifier, { fromFile: resolved.id, esm: false });
-      if (child.kind !== 'cjs' && child.kind !== 'esm') continue;
+      const hooked = options.reexport?.(specifier, resolved);
+      if (hooked === null) continue;
+      const child = hooked ?? resolver.resolve(specifier, { fromFile: resolved.id, esm: false });
+      // Node's lexer reads a `.ts` as written, whatever its format.
+      if (child.kind !== 'cjs' && child.kind !== 'esm' && child.kind !== 'typescript') continue;
       node.reexports.push(buildStaticNameNode(child, nodes));
     }
     return node;
@@ -185,8 +200,16 @@ export function createCjsInteropAuthority(options: {
     // Taken before the run: `invalidate()` during it starts a new one.
     const file = fileNamespace(resolved.id);
     if (file.loaded) return file.loaded;
+    const earlier = cjsRecord(resolved.id);
     const exports = execute() as Record<string, unknown>;
     let record = cjsRecord(resolved.id);
+    // Its hook compiled ES module text.
+    if (record?.kind === 'esm' && record.state === 'loaded') {
+      // Node: `import` is loading this very ES module.
+      if (record !== earlier) throw requireCycleError(resolved.id);
+      file.loaded = record.exports;
+      return file.loaded;
+    }
     if (!record || !Object.is(record.exports, exports)) {
       // The registry does not hold what `require.cache` answered: a later run of the file, one
       // that threw, or an entry the guest assigned.
@@ -283,6 +306,11 @@ export function createCjsInteropAuthority(options: {
 
   return {
     staticImportNames,
+    imported: (id) => importJobs.has(id) || fileNamespaces.get(id)?.loaded !== undefined,
+    current(id) {
+      const loaded = fileNamespaces.get(id)?.loaded;
+      return loaded === undefined || cjsRecord(id)?.cjsNamespace === loaded;
+    },
     importJob: (id) => importJobs.get(id)?.promise,
     importBuiltin,
     importCjs,

@@ -60,6 +60,13 @@ function equalBytes(left: Uint8Array, right: Uint8Array): boolean {
   return left.every((byte, index) => right[index] === byte);
 }
 
+/** A request held across a wait: the sender may reuse its bytes. */
+export function cloneHostCommitRequest(request: HostCommitRequest): HostCommitRequest {
+  return request.kind === 'write'
+    ? { ...request, data: new Uint8Array(request.data) }
+    : { ...request };
+}
+
 /** Exact operation identity; operation ids never collapse divergent request bytes. */
 export function equalHostCommitRequests(
   left: HostCommitRequest,

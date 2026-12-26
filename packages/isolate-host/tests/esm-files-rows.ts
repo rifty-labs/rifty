@@ -13,9 +13,11 @@ import {
 } from '../../../tools/node-parity-runner/cases/modules/esm-tla-declaration-end-programs.ts';
 import {
   MODULE_REGISTER_FILES,
+  REGISTER_HOOKS_FILES,
   URL_INSTANCE_FILES,
   WASM_IMPORT_FILES,
 } from '../../../tools/node-parity-runner/cases/modules/loader-gap-programs.ts';
+import packageSelfImport from '../../../tools/node-parity-runner/cases/modules/package-self-import.case.ts';
 
 /** What a row compares (`project`). */
 export type Compare =
@@ -88,8 +90,6 @@ for (let k = 0; k < CORPUS_SLICES; k++) {
   );
 }
 
-const BEFORE_EXIT_OWNER =
-  'backlog runtime-js/process-before-exit-event; compat process.md "`\'beforeExit\'` event"';
 const DIVERGENCE_OWNER =
   'backlog runtime-js/esm-loader-node-divergences; compat modules.md "ES module resolution and shapes Node differs on"';
 
@@ -97,6 +97,12 @@ const UNKNOWN_FOO =
   'TypeError [ERR_UNKNOWN_FILE_EXTENSION]: Unknown file extension ".foo" for /workspace/cli.foo';
 
 export const ESM_ROWS: readonly EsmRow[] = [
+  {
+    name: 'module.registerHooks()',
+    files: REGISTER_HOOKS_FILES,
+    entry: 'main.mjs',
+    compare: 'all',
+  },
   {
     name: 'mjs entry: builtin and relative imports, import.meta',
     files: {
@@ -140,6 +146,12 @@ console.log('main' in import.meta, import.meta.main, Object.keys(import.meta).so
         'const m = require("./m.js"); console.log(m.a, Object.keys(m), require("./package.json").type);',
       'm.js': 'export const a = 2;',
     },
+    entry: 'main.cjs',
+    compare: 'all',
+  },
+  {
+    name: 'a package asked for by its own name from inside it, by require and import',
+    files: { ...packageSelfImport.setup.files, 'main.cjs': packageSelfImport.code },
     entry: 'main.cjs',
     compare: 'all',
   },
@@ -326,15 +338,6 @@ console.log(Object.keys(ns).join(), ns[Symbol.toStringTag]);
     files: { 'main.cjs': `console.log(require('./m.mjs'));`, 'm.mjs': 'export default 1;' },
     entry: 'main.cjs',
     compare: 'all',
-    pin: {
-      owner: DIVERGENCE_OWNER,
-      node: {
-        stdout: '[Module: null prototype] { __esModule: true, default: 1 }\n',
-        stderr: '',
-        exitCode: 0,
-      },
-      guest: { stdout: '{ __esModule: true, default: [Getter] }\n', stderr: '', exitCode: 0 },
-    },
   },
   {
     name: 'require(esm) of a graph with top-level await: ERR_REQUIRE_ASYNC_MODULE',
@@ -503,9 +506,9 @@ console.log(a, box.n)
     files: { 'main.mjs': `console.log('never'); import './nope.mjs';` },
     entry: 'main.mjs',
     compare: 'fatal',
+    // The loader's own frames are dropped, so the props block opens on the message line.
     pin: {
-      owner:
-        'backlog runtime-js/esm-import-miss-err-module-not-found; compat modules.md "Caught loader errors"',
+      owner: 'compat process.md "Fatal error stderr bytes"',
       node: {
         stdout: '',
         exitCode: 1,
@@ -516,7 +519,7 @@ console.log(a, box.n)
         stdout: '',
         exitCode: 1,
         errorLine:
-          "ModuleLoadError: Cannot find module './nope.mjs' (imported from '/workspace/main.mjs') {",
+          "Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/workspace/nope.mjs' imported from /workspace/main.mjs {",
       },
     },
   },
@@ -527,22 +530,6 @@ console.log(a, box.n)
     },
     entry: 'main.mjs',
     compare: 'all',
-    pin: {
-      owner:
-        'backlog runtime-js/esm-import-miss-err-module-not-found; compat modules.md "Caught loader errors"',
-      node: {
-        stdout:
-          "ERR_MODULE_NOT_FOUND Cannot find module '/workspace/nope.mjs' imported from /workspace/main.mjs\nERR_MODULE_NOT_FOUND Cannot find package 'nopkg' imported from /workspace/main.mjs\n",
-        stderr: '',
-        exitCode: 0,
-      },
-      guest: {
-        stdout:
-          "MODULE_NOT_FOUND Cannot find module './nope.mjs' (imported from '/workspace/main.mjs')\nMODULE_NOT_FOUND Cannot find module 'nopkg' (imported from '/workspace/main.mjs')\n",
-        stderr: '',
-        exitCode: 0,
-      },
-    },
   },
   {
     name: 'import of a directory and of a path without its extension',
@@ -564,30 +551,29 @@ console.log(a, box.n)
     },
   },
   {
+    name: "a caught ERR_PACKAGE_PATH_NOT_EXPORTED of require: Node's Error, its stack head read late",
+    files: {
+      'main.cjs': `for (const id of ['pkg', 'pkg/x']) try { require(id) } catch (e) {
+  e.message = 'plugin: ' + e.message
+  console.log(e.stack.split('\\n')[0], e.constructor === Error, Object.keys(e))
+}`,
+      'node_modules/pkg/package.json': '{"name":"pkg","exports":{"./a":"./i.js"}}',
+      'node_modules/pkg/i.js': '',
+    },
+    entry: 'main.cjs',
+    compare: 'all',
+  },
+  {
     name: 'a subpath the package does not export',
     files: {
-      'main.mjs': `try { await import('pkg/x') } catch (e) { console.log(e.code, e.message) }`,
+      'main.mjs': `for (const id of ['pkg/x', 'app', 'app/y']) try { await import(id) } catch (e) { console.log(e.code, e.message) }`,
+      'package.json': '{"name":"app","exports":{"./a":"./main.mjs"}}',
       'node_modules/pkg/package.json': '{"name":"pkg","exports":{".":"./i.js"}}',
       'node_modules/pkg/i.js': '',
       'node_modules/pkg/x.js': '',
     },
     entry: 'main.mjs',
     compare: 'all',
-    pin: {
-      owner: DIVERGENCE_OWNER,
-      node: {
-        stdout:
-          'ERR_PACKAGE_PATH_NOT_EXPORTED Package subpath \'./x\' is not defined by "exports" in /workspace/node_modules/pkg/package.json imported from /workspace/main.mjs\n',
-        stderr: '',
-        exitCode: 0,
-      },
-      guest: {
-        stdout:
-          "ERR_PACKAGE_PATH_NOT_EXPORTED Package subpath './x' is not defined by 'exports' in /workspace/node_modules/pkg/package.json\n",
-        stderr: '',
-        exitCode: 0,
-      },
-    },
   },
   {
     name: 'a package imports itself by name',
@@ -598,11 +584,6 @@ console.log(a, box.n)
     },
     entry: 'main.js',
     compare: 'all',
-    pin: {
-      owner: DIVERGENCE_OWNER,
-      node: { stdout: 'self\n', stderr: '', exitCode: 0 },
-      guest: { stdout: 'MODULE_NOT_FOUND\n', stderr: '', exitCode: 0 },
-    },
   },
   {
     name: 'a query or hash in a specifier: one instance per URL',
@@ -615,7 +596,7 @@ console.log(a, box.n)
     pin: {
       owner: DIVERGENCE_OWNER,
       node: { stdout: 'false false 3\n', stderr: '', exitCode: 0 },
-      guest: { stdout: 'MODULE_NOT_FOUND\n', stderr: '', exitCode: 0 },
+      guest: { stdout: 'ERR_MODULE_NOT_FOUND\n', stderr: '', exitCode: 0 },
     },
   },
   // `#` and `?` in a path are file name characters (a gap in the resolver once threw here).
@@ -665,7 +646,7 @@ console.log(a, box.n)
         stderr: '',
         exitCode: 0,
       },
-      guest: { stdout: 'MODULE_NOT_FOUND\n', stderr: '', exitCode: 0 },
+      guest: { stdout: 'ERR_MODULE_NOT_FOUND\n', stderr: '', exitCode: 0 },
     },
   },
   {
@@ -811,7 +792,10 @@ console.log('end');`,
   {
     name: 'an unhandled rejection after an awaited import',
     files: {
-      'main.mjs': `await import('./a.mjs'); Promise.reject(new Error('u')); console.log('after');`,
+      // Held (still unhandled; Node exits 1 the same): subject is the delivery after an awaited
+      // import, not isolated-vm #589's weak record, a young GC's likely loss here (#950); pinned in
+      // `isolated-vm-589.test.ts` (backlog `isolate-host-unhandled-rejection-lost-to-gc`).
+      'main.mjs': `await import('./a.mjs'); globalThis.__p = Promise.reject(new Error('u')); console.log('after');`,
       'a.mjs': '',
     },
     entry: 'main.mjs',
@@ -980,6 +964,26 @@ console.log(fs.readFileSync(fileURLToPath(new URL('r.txt', out)), 'utf8'), pathT
       },
       guest: {
         stdout: 'NotImplementedError Not implemented: module-loader.wasm-import\n',
+        stderr: '',
+        exitCode: 0,
+      },
+    },
+  },
+  {
+    name: 'a TypeScript file (Node 24.16.0 strips its types)',
+    files: {
+      'a.ts': 'exports.a = 1 as number;',
+      'main.js': `try { console.log(require('./a.ts').a); } catch (e) { console.log(e.name, e.message); }
+console.log(process.features.typescript);`,
+    },
+    entry: 'main.js',
+    compare: 'all',
+    pin: {
+      owner: 'compat isolate-host.md "TypeScript files" (module-loader.typescript)',
+      node: { stdout: '1\nstrip\n', stderr: '', exitCode: 0 },
+      guest: {
+        stdout:
+          'NotImplementedError Not implemented: module-loader.typescript (this host has no file to read the type stripper from)\nfalse\n',
         stderr: '',
         exitCode: 0,
       },
@@ -1189,16 +1193,6 @@ console.log(zlib.gunzipSync(Buffer.concat(parts)).toString());`,
     },
     entry: 'main.mjs',
     compare: 'all',
-    pin: {
-      owner: BEFORE_EXIT_OWNER,
-      node: { stdout: 'be\nafter\n', stderr: '', exitCode: 0 },
-      guest: {
-        stdout: '',
-        stderr:
-          "Warning: Detected unsettled top-level await at file:///workspace/main.mjs:1\nlet r; process.on('beforeExit', () => { console.log('be'); r(); }); await new Promise((x) => { r = x; }); console.log('after');\n                                                                    ^\n\n\n\n",
-        exitCode: 13,
-      },
-    },
   },
   // Entries without a known extension (Node 24 `run_main.js`: the ES module loader under
   // `"type": "module"`, else the CommonJS loader with syntax detection). `import`/`require` of such
@@ -1442,7 +1436,7 @@ for (const key of ['has', 'get']) {
       node: { stdout: '', stderr: '', exitCode: 0 },
       guest: {
         stdout: '',
-        stderr: `Error [ERR_REQUIRE_CYCLE_MODULE]: Cannot require() ES Module /workspace/cli in a cycle. {\n  code: 'ERR_REQUIRE_CYCLE_MODULE',\n  specifier: '/workspace/cli',\n  importer: '/workspace/cli',\n  requireStack: undefined\n}\n\nNode.js ${process.version}\n`,
+        stderr: `Error [ERR_REQUIRE_CYCLE_MODULE]: Cannot require() ES Module /workspace/cli in a cycle. {\n  code: 'ERR_REQUIRE_CYCLE_MODULE'\n}\n\nNode.js ${process.version}\n`,
         exitCode: 1,
       },
     },

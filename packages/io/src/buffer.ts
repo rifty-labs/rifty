@@ -26,6 +26,7 @@ import {
   resolveEncoding,
   viewLength,
 } from './buffer-codec.ts';
+import { installInspect } from './buffer-inspect.ts';
 import {
   allocationFailed,
   bufferOutOfBounds,
@@ -479,21 +480,13 @@ function copyBytesFrom(
   // ArrayBufferView but has no BYTES_PER_ELEMENT) — match that, never silently
   // treat a DataView as 1 byte/element.
   if (!ArrayBuffer.isView(view) || view.BYTES_PER_ELEMENT === undefined) {
-    const e = new TypeError('The "view" argument must be an instance of TypedArray.');
-    (e as { code?: string }).code = 'ERR_INVALID_ARG_TYPE';
-    throw e;
+    throw invalidArgType('view', 'an instance of TypedArray', view);
   }
   // Node validates offset/length with the generic integer validator (ERR_INVALID_ARG_TYPE
   // for a non-number, ERR_OUT_OF_RANGE for non-integer / out of [0, MAX_SAFE_INTEGER]) —
   // never silently coerce a string/float/NaN/negative through the Uint8Array ctor.
   const checkInt = (v: unknown, name: string): void => {
-    if (typeof v !== 'number') {
-      const e = new TypeError(
-        `The "${name}" argument must be of type number. Received ${v === null ? 'null' : `type ${typeof v}`}`,
-      );
-      (e as { code?: string }).code = 'ERR_INVALID_ARG_TYPE';
-      throw e;
-    }
+    if (typeof v !== 'number') throw invalidArgType(name, 'of type number', v);
     const rng = (detail: string): RangeError => {
       const e = new RangeError(`The value of "${name}" is out of range. ${detail}`);
       (e as { code?: string }).code = 'ERR_OUT_OF_RANGE';
@@ -676,13 +669,14 @@ export const Buffer = /* @__PURE__ */ (() => {
   });
   // After the names: Node's own are anonymous.
   installRawCodecs(FastBuffer);
+  installInspect(FastBuffer.prototype, getInspectMaxBytes);
   return Buffer;
 })();
 
 export type BufferLike = Buffer;
 
-// `node:buffer.INSPECT_MAX_BYTES` — the live truncation threshold the inspector
-// (`runtime-js/repl/inspect.ts` `<Buffer …>` renderer) reads. Mutable so user
+// `node:buffer.INSPECT_MAX_BYTES` — the live truncation threshold `Buffer.prototype.inspect`
+// reads. Mutable so user
 // code's `buffer.INSPECT_MAX_BYTES = N` actually changes truncation (Node
 // parity); the `node:buffer` export is a getter/setter over this cell.
 let inspectMaxBytes = 50;
@@ -692,13 +686,7 @@ export function getInspectMaxBytes(): number {
 export function setInspectMaxBytes(n: number): void {
   // Node validates the assignment: number-typed (ERR_INVALID_ARG_TYPE) and >= 0
   // (ERR_OUT_OF_RANGE) — never silently store a string/null/negative.
-  if (typeof n !== 'number') {
-    const e = new TypeError(
-      `The "INSPECT_MAX_BYTES" argument must be of type number. Received ${n === null ? 'null' : `type ${typeof n}`}`,
-    );
-    (e as { code?: string }).code = 'ERR_INVALID_ARG_TYPE';
-    throw e;
-  }
+  if (typeof n !== 'number') throw invalidArgType('INSPECT_MAX_BYTES', 'of type number', n);
   // `!(n >= 0)` rejects negatives AND NaN (Node's `>= 0` validator throws ERR_OUT_OF_RANGE
   // for NaN too — `n < 0` alone would silently store NaN).
   if (!(n >= 0)) {
@@ -726,11 +714,7 @@ function asByteView(input: unknown): Uint8Array {
     const v = input as ArrayBufferView;
     return new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
   }
-  const e = new TypeError(
-    'The "input" argument must be an instance of ArrayBuffer, Buffer, or TypedArray.',
-  );
-  (e as { code?: string }).code = 'ERR_INVALID_ARG_TYPE';
-  throw e;
+  throw invalidArgType('input', 'an instance of ArrayBuffer, Buffer, or TypedArray', input);
 }
 
 /** `node:buffer.isUtf8` — true iff the bytes are well-formed UTF-8 (fatal decode round-trip). */

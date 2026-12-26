@@ -6,12 +6,14 @@ export const INTERNALS = {
   'internal/assert': ['fail'],
   'internal/errors': [
     'AbortError',
+    'ConnResetException',
     'ErrnoException',
     'UVException',
     'aggregateTwoErrors',
     'codes',
     'genericNodeError',
     'hideStackFrames',
+    'isStackOverflowError',
     'kEnhanceStackBeforeInspector',
   ],
   'internal/validators': [
@@ -28,6 +30,7 @@ export const INTERNALS = {
     'validateFunction',
     'validateInt32',
     'validateInteger',
+    'validateLinkHeaderValue',
     'validateNumber',
     'validateObject',
     'validateOneOf',
@@ -46,13 +49,24 @@ export const CODES = [
   'ERR_BROTLI_INVALID_PARAM',
   'ERR_BUFFER_TOO_LARGE',
   'ERR_FS_EISDIR',
+  'ERR_HTTP_BODY_NOT_ALLOWED',
+  'ERR_HTTP_CONTENT_LENGTH_MISMATCH',
+  'ERR_HTTP_HEADERS_SENT',
+  'ERR_HTTP_INVALID_HEADER_VALUE',
+  'ERR_HTTP_INVALID_STATUS_CODE',
+  'ERR_HTTP_REQUEST_TIMEOUT',
+  'ERR_HTTP_SOCKET_ASSIGNED',
+  'ERR_HTTP_SOCKET_ENCODING',
+  'ERR_HTTP_TRAILER_INVALID',
   'ERR_ILLEGAL_CONSTRUCTOR',
   'ERR_INCOMPATIBLE_OPTION_PAIR',
   'ERR_INTERNAL_ASSERTION',
   'ERR_INVALID_ARG_TYPE',
   'ERR_INVALID_ARG_VALUE',
   'ERR_INVALID_ASYNC_ID',
+  'ERR_INVALID_CHAR',
   'ERR_INVALID_CURSOR_POS',
+  'ERR_INVALID_HTTP_TOKEN',
   'ERR_INVALID_RETURN_VALUE',
   'ERR_INVALID_STATE',
   'ERR_INVALID_THIS',
@@ -97,7 +111,7 @@ export function checkInternals(label, { ids, bindings, codes, own: allowed = [] 
     (bindings[id] ?? []).filter((name) => !names.includes(name)).map((name) => `${id} ${name}`),
   );
   // `ERR__ERROR_`: a prefix the web streams' adapter compares with, no code.
-  for (const code of codes) if (!CODES.includes(code) && !code.endsWith('_')) missing.push(code);
+  for (const code of codes) if (!CODES.includes(code) && code !== 'ERR__ERROR_') missing.push(code);
   if (missing.length)
     throw new Error(
       `${label}: not in tools/publishing/node-internals.mjs: ${missing.sort().join(', ')}; add and run pnpm node-internals:generate`,

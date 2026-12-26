@@ -18,6 +18,7 @@ export function followingOwnerAuthority(
     get treeRevision() {
       return authority.treeRevision;
     },
+    openFileSync: (path) => view.openFileSync(path),
     existsSync: (path) => view.existsSync(path),
     readFileBytesSync: (path) => view.readFileBytesSync(path),
     readFileRangeSync: (path, position, length) => view.readFileRangeSync(path, position, length),
@@ -48,6 +49,7 @@ export function followingOwnerAuthority(
     withPathPreflight: authority.withPathPreflight,
     assertPortablePaths: (paths) => authority.assertPortablePaths(paths),
     flush: (options) => authority.flush(options),
+    holdSaving: () => authority.holdSaving(),
     fence: async () => authority.fence?.(),
   } satisfies OwnerVfsAuthority);
 }

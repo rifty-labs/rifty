@@ -1,12 +1,12 @@
 ---
 area: runtime-js
 status: draft
-title: process/module/loader gaps (warning files, SourceMap, stripTypeScriptTypes, data import)
+title: process/module/loader gaps (warning files, SourceMap, data import)
 created: 2026-06-20
 why: Warning-file output and loader/source-map APIs remain incomplete over existing process/VFS/loader primitives.
 user_story: As a Node CLI author, I want warning files and loader APIs to behave like Node, but those paths still have explicit gaps.
 sources: [docs/research/node-parity-gaps-unbacklogged-2026-06-20.md §6, docs/adr/runtime-js/0026-*]
-code: [packages/runtime-js/src/builtins/process.ts, packages/runtime-js/src/builtins/module.ts, packages/runtime-js/src/builtins/node-entry.ts, packages/runtime-js/src/module-loader/resolver.ts, packages/runtime-js/src/module-loader/source-maps.ts, packages/net/src/sqlite/engine.ts]
+code: [packages/runtime-js/src/builtins/process.ts, packages/runtime-js/src/builtins/module.ts, packages/runtime-js/src/builtins/node-entry.ts, packages/runtime-js/src/module-loader/resolver.ts, packages/net/src/sqlite/engine.ts]
 ---
 
 ## Context
@@ -16,10 +16,8 @@ Self-contained process/module/loader methods absent. Each = pure-JS over existin
 | feature (+since) | real path | anchor |
 |---|---|---|
 | Warning-file redirection | formatted warnings append to the configured file | process-warnings.ts |
-| `process.getBuiltinModule(id)` v22.3 | wrapper over `loadBuiltin(id) ?? undefined` | builtins/index.ts:49 |
-| `module.SourceMap` + `findSourceMap(p)` v13.7 | surface class (`.payload`/`.findEntry`/`.findOrigin`) over `SourceMapRegistry`; subset = inline + per-loader, null untracked | source-maps.ts:40 |
-| `process.setSourceMapsEnabled`/`sourceMapsEnabled`/`getSourceMapsSupport()` v16.6/v23 | module bool wired into withStackRemapping | source-maps.ts |
-| `module.stripTypeScriptTypes` v22.13 (L) | sync pure-JS eraser (existing strip is ASYNC WASI esbuild); throw on enum/namespace unless transform | — |
+| `module.SourceMap` + `findSourceMap(p)` v13.7 | surface class (`.payload`/`.findEntry`/`.findOrigin`) over a decoder of its own (none since ADR-0680) | — |
+| `process.setSourceMapsEnabled`/`sourceMapsEnabled`/`getSourceMapsSupport()` v16.6/v23 | module bool the default stack hook reads | internal/error-stack-hook.ts |
 | `data:` URL ESM import v12.10 | parse mediatype, `;base64`→atob else %-decode+TextDecoder, route executeEsm; no network | resolver.ts:129 |
 
 2026-10-20 — ADR-0541 adds ordinary `emitWarning`: string/Error overloads,
@@ -42,7 +40,7 @@ exits 0; the file contains `[FETCH-REDIRECT] Warning: redirect-proof`.
 `inspector/promises`, `path/win32`, `readline/promises`, `trace_events`, `node:sea`, `node:sqlite`,
 `node:test`, `node:test/reporters`; no extras. A package that filters `builtinModules` to decide
 what to externalize or shim sees a different set (found by unit
-`distribution/isolate-host-egress-modules-load`). `process.getBuiltinModule` is still absent there.
+`distribution/isolate-host-egress-modules-load`).
 
 2026-11-24 — `require` of the same names (PR #438 external review, reproduced: isolate `runCode`
 requiring each of Node v24.16.0's 72 `builtinModules`, the four `node:`-only names among them;
@@ -63,41 +61,20 @@ console.log(await runCase('sqlite-bare',{kind:'sqlite',setup:{files:{'node_modul
 process.exit(0);
 JS
 ```
+2026-12-25 — source maps (branch `t3/source-maps`), to measure before it lands: the start of
+`next dev --webpack` with maps on against off; Next turns them on itself, and each `.map` is a synchronous read.
+
 2026-12-19 (PR #936 review, Node v24.16.0: `isBuiltin('sqlite')` false, `builtinModules` has only
 `node:sqlite`): `sqliteAbsent` (ADR-0621, `packages/io/src/absent-builtins.ts`) mirrors the composed
 group's keys, so an entry listing it claims bare `sqlite` too; one fix covers both.
-
-2026-11-17 — consumer evidence for `getBuiltinModule`: pdfjs-dist@6.5.438
-legacy and pdf-parse@2.4.5 (depends on `pdfjs-dist: 5.4.296`, `npm view
-pdf-parse@2.4.5 dependencies`) print on stderr
-``Warning: Cannot access the `require` function: "TypeError: process.getBuiltinModule is not a function".``
-in rifty's no-COI toolchain; native Node 24.16.0 (same probe, same PDFs) does
-not warn. Code reading of pdfjs-dist@6.5.438 `node_utils` (not observed by the
-spec): the warning means `createRequire` via `getBuiltinModule` failed, so
-`@napi-rs/canvas` is never loaded. The extracted text
-is byte-equal; rifty needs no polyfill only because the guest exposes the
-browser `DOMMatrix`/`Path2D` (`runtime-js/guest-browser-only-globals`). `tests/no-coi/no-coi-pdf-text.spec.ts`
-pins the line as a declared residual (`NO_GET_BUILTIN_MODULE`; green locally on
-Chromium against Node v24.16.0); kill: when `getBuiltinModule` lands, drop it
-from the expected stderr. Next blockers on the same Node path (scratch no-COI
-spec, pdfjs-dist@6.5.438 legacy, Node v24.16.0 vs rifty): `getDocument({ url:
-'invoice.pdf' })` Node text · rifty rejects `process.getBuiltinModule is not a
-function`; `{ data, standardFontDataUrl: 'node_modules/pdfjs-dist/standard_fonts/' }`
-text on both, but rifty warns `Unable to load font data at: …LiberationSans-Regular.ttf`
-(Node loads it silently). Code reading: `pdf.mjs` `getUrlProp` (`url`),
-`node_utils_fetchData` (`fs/promises`: cMap / standard-font / wasm data).
-
-REGRESSION TRAP — `getBuiltinModule`: `net/src/sqlite/engine.ts:48` + `engine-shimmed-process.test.ts` use its ABSENCE as the "not a real Node realm" signal; adding it breaks sqlite init. MUST refactor detection (e.g. `versions.rifty` marker) + update the pin FIRST, regression test first.
 
 2026-10-25 — salvaged from PR #158 (`plain-esm-inline-source-map-fidelity`,
 not kept as its own item): Node 24.16.0 applies inline maps only with
 `--enable-source-maps`/`setSourceMapsEnabled(true)` — a generated `.mjs`/`.cjs`
 frame becomes `(<dir>/orig/src.ts:10:5)`, `sourceRoot` honoured; flag off it
 stays the generated file, as rifty does. So the residual is enabled mode, owned
-here: when it lands, scan plain JS/CJS inline maps (today only
-`transformSource` output, `loader.ts:452-455`), keep `sources`/`sourceRoot`
-(dropped: `source-maps.ts:28-31`) and swap the frame id (kept:
-`source-maps.ts:249`). Today `--enable-source-maps` runs the program and says on
+here: when it lands, read the inline maps of plain JS and
+CommonJS, keep `sources`/`sourceRoot` and name the frame by its source. Today `--enable-source-maps` runs the program and says on
 stderr that traces are not mapped (ADR-0632);
 `process.setSourceMapsEnabled` is absent (`TypeError` on call).
 
@@ -106,9 +83,8 @@ EXCLUDE `import.meta.resolve` — owned by `runtime-js/import-meta-resolve-node-
 ## Options or Next
 
 Per-feature promotable, parity-first. Warning-file output remains a draft;
-other frontiers: getBuiltinModule (sqlite-detection refactor + pin update first),
-SourceMap controls, data imports, stripTypeScriptTypes.
+other frontiers: SourceMap controls, data imports.
 
 ## Reversibility
 
-REVERSIBLE — recorded here. getBuiltinModule's detection refactor touches a pinned cross-package contract; the marker choice (e.g. `versions.rifty`) is REVERSIBLE behavior-preserving but re-pin the test in the same change.
+REVERSIBLE — recorded here.

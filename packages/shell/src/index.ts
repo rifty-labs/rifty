@@ -14,6 +14,7 @@ export { shellCommandExitCode } from '@riftydev/io';
 export { coreCommandNames } from './builtins.ts';
 export { img } from './commands/img.ts';
 export { mouseDemo } from './commands/mouse-demo.ts';
+export { runForegroundSh } from './foreground-sh.ts';
 export { ShellCommandLifecycleError } from './lifecycle-error.ts';
 export {
   TerminalLineDiscipline,
@@ -22,8 +23,6 @@ export {
 export {
   Shell,
   type BinExecutor,
-  type ChunkStream,
-  type RunOptions,
   type RunResult,
   type ShellOptions,
 } from './shell.ts';
@@ -39,6 +38,8 @@ export {
   type ShellHighlightSpan,
   type ShellInputValidation,
 } from './language-service.ts';
+export type { CommandProcess, JobProcess, KillOutcome, ShellProcesses } from './processes.ts';
+export { IGNORED as SHELL_IGNORES } from './processes.ts';
 export type {
   CommandContext,
   ProcessExit,
@@ -47,7 +48,10 @@ export type {
   ShellCommandResult,
   StdinReader,
   TerminalInput,
+  ForegroundSignals,
   TerminalResizeSource,
   TerminalSize,
   Writer,
+  ChunkStream,
+  RunOptions,
 } from './types.ts';

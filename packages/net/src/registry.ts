@@ -14,14 +14,24 @@
  * upstream form import from there, not from this file.
  */
 
+import { serveSiblingRealms } from './cross-realm/loopback.ts';
 import { markPreviewTransportError } from './cross-realm/preview-transport-error.ts';
 import {
   type PortHandler,
   type PortRegistrationOwner,
+  kPreviewBridge,
   registrations,
 } from './port-registrations.ts';
 
 export type { PortHandler, PortRegistrationOwner } from './port-registrations.ts';
+export {
+  LoopHandle,
+  bridgeHold,
+  connectionClosed,
+  holdLoop,
+  openHandles,
+  portsHoldLoop,
+} from './port-registrations.ts';
 
 const boundOwners = new WeakMap<object, PortRegistrationOwner>();
 const events = new EventTarget();
@@ -39,14 +49,26 @@ export function registerPort(
   port: number,
   handler: PortHandler,
   owner?: PortRegistrationOwner,
+  holdsLoop?: () => boolean,
+  closed?: () => void,
 ): void {
-  registrations.set(port, owner === undefined ? { handler } : { handler, owner });
+  registrations.get(port)?.stop?.();
+  registrations.set(port, {
+    handler,
+    holdsLoop,
+    closed,
+    ...(owner === undefined ? {} : { owner }),
+    // A preview bridge leads to another realm's server: that realm answers.
+    ...(kPreviewBridge in handler ? {} : { stop: serveSiblingRealms(port, handler) }),
+  });
   events.dispatchEvent(new CustomEvent('register', { detail: { port, owner } }));
 }
 
 export function unregisterPort(port: number): void {
-  const owner = registrations.get(port)?.owner;
+  const { owner, closed, stop } = registrations.get(port) ?? {};
+  stop?.();
   registrations.delete(port);
+  closed?.();
   events.dispatchEvent(new CustomEvent('unregister', { detail: { port, owner } }));
 }
 
@@ -97,19 +119,19 @@ const EPHEMERAL_MIN = 49152;
 const EPHEMERAL_MAX = 65535;
 
 /**
- * Allocate a free virtual ephemeral port for `listen(0)` (Node's "any free
- * port"). The registry is realm-local with no OS sockets, so this scans the
- * ephemeral range for the first port not currently registered: deterministic
- * from a clean registry, collision-free against live ports. Allocation does NOT
- * reserve — the caller (`server.listen`) registers the returned port
- * synchronously, before any other code can run, so two `listen(0)` calls get
- * distinct ports.
+ * A port for `listen(0)`: the first of the range from `first` on that is neither registered here nor
+ * `taken`; 0 if there is none. `taken` may take it for the caller, which registers it in this turn.
  */
-export function allocateEphemeralPort(): number {
-  for (let port = EPHEMERAL_MIN; port <= EPHEMERAL_MAX; port++) {
-    if (!registrations.has(port)) return port;
+export function allocateEphemeralPort(
+  taken: (port: number) => boolean = () => false,
+  first = 0,
+): number {
+  const count = EPHEMERAL_MAX - EPHEMERAL_MIN + 1;
+  for (let i = 0; i < count; i++) {
+    const port = EPHEMERAL_MIN + ((first + i) % count);
+    if (!registrations.has(port) && !taken(port)) return port;
   }
-  throw new Error('listen EADDRINUSE: no free virtual ephemeral port available');
+  return 0;
 }
 
 export async function dispatchToPort(port: number, request: Request): Promise<Response> {

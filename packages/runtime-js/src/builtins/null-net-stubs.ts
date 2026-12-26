@@ -9,12 +9,14 @@
 import {
   NotImplementedError,
   admitPool,
-  admitTick,
   connectHttpTls,
+  deferPool,
+  deferTick,
   noteDnsLookup,
 } from '@riftydev/io';
 import { invalidCallback } from '../internal/node-received.ts';
 import { HTTP2_CONSTANTS } from './http2-constants.ts';
+import { createTlsClasses } from './tls-classes.ts';
 
 const notImpl = (feature: string) => () => {
   throw new NotImplementedError(feature);
@@ -45,16 +47,18 @@ export const dns = {
     if (typeof callback !== 'function') throw invalidCallback(callback);
     noteDnsLookup(hostname);
     const answer = (): void => {
+      let found: ReturnType<typeof lookupLocal>;
       try {
-        const { address, family } = lookupLocal(hostname);
-        callback(null, address, family);
+        found = lookupLocal(hostname);
       } catch (err) {
         callback(err as Error);
+        return;
       }
+      callback(null, found.address, found.family);
     };
     // Node: an address or no name answers on a tick, a name asks the pool.
-    if (asksNobody(hostname)) admitTick(answer);
-    else admitPool(answer);
+    if (asksNobody(hostname)) deferTick(answer);
+    else deferPool(answer);
   },
   resolve: notImpl('dns.resolve'),
   resolve4: notImpl('dns.resolve4'),
@@ -77,21 +81,14 @@ export const dns = {
   },
 };
 
-class TlsThrow {
-  constructor() {
-    throw new NotImplementedError('tls.createServer');
-  }
-}
-
-export const tls = {
+export const createTls = (): Record<string, unknown> => ({
   createServer: notImpl('tls.createServer'),
   connect(...args: unknown[]) {
     if (!connectHttpTls) throw new NotImplementedError('tls.connect');
     return connectHttpTls(...args);
   },
-  Server: TlsThrow,
-  TLSSocket: TlsThrow,
-};
+  ...createTlsClasses(),
+});
 
 // `node:dgram` raw UDP sockets: no UDP socket API exists in the browser
 // (WebSocket/fetch/WebTransport are all stream/connection-oriented, none expose

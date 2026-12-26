@@ -1,8 +1,8 @@
-import { Duplex } from '@riftydev/io';
+import { Duplex, type StdinState } from '@riftydev/io';
 import { WorkerInput } from '@riftydev/kernel/internal';
 import { installInputStream, makeStdinReader } from '@riftydev/runtime-js/internal';
 import { TerminalLineDiscipline } from '@riftydev/shell';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 // Backlog terminal/stdin-read-demand: a process shows demand on its real kernel input only while it
 // reads (Node: libuv reads a tty fd only between readStart and readStop). Real reader, real
@@ -14,6 +14,7 @@ const STDIN_FD = Symbol.for('rifty.runtime-js.stdin-fd.v1');
 type Inherited = { read(signal: AbortSignal, length: number): Promise<Uint8Array | null> };
 type FdRead = {
   read(length: number, callback: (error: Error | null, bytes?: Uint8Array) => void): void;
+  waitSync(ms: number): StdinState;
 };
 
 const closers: Array<() => void> = [];
@@ -22,7 +23,7 @@ afterEach(() => {
 });
 
 function guestOnTerminal({ installed = true } = {}) {
-  const tty = new TerminalLineDiscipline({ echo: () => {}, interrupt: () => {}, refuse: () => {} });
+  const tty = new TerminalLineDiscipline({ echo: () => {}, signal: () => {}, refuse: () => {} });
   const channel = new MessageChannel();
   const input = new WorkerInput(() => channel.port2.postMessage({ kind: 'stdin:ready' }));
   channel.port1.addEventListener('message', () => steps++);
@@ -40,6 +41,7 @@ function guestOnTerminal({ installed = true } = {}) {
       unwants++;
       input.unwant();
     },
+    ready: () => input.ready() as StdinState,
     close: () => input.close(),
   });
   const proc = { stdin: reader.stdin as unknown, nextTick: (fn: () => void) => queueMicrotask(fn) };
@@ -500,5 +502,30 @@ describe("an inheriting child reads its parent's stdin on demand", () => {
     type('w\r');
     expect(text(await next)).toBe('w\n'); // Node: parent 2 770a
     expect(tty.unread).toBe(0);
+  });
+});
+
+describe('a poll of stdin that blocks its thread', () => {
+  it('unwinds once a signal has ended the program', async () => {
+    const { KERNEL_GUEST_DEATH_KEY, watchGuestDeath } = await vi.importActual<{
+      KERNEL_GUEST_DEATH_KEY: string;
+      watchGuestDeath(told: () => boolean): void;
+    }>('../../../kernel/src/shared-globals.ts');
+    closers.push(() => Reflect.deleteProperty(globalThis, KERNEL_GUEST_DEATH_KEY));
+    let dead = false;
+    watchGuestDeath(() => dead);
+    let asked = 0;
+    const { stdin } = makeStdinReader(undefined, true, {
+      read: () => null,
+      unwant: () => {},
+      ready: () => {
+        dead = ++asked === 2; // The key lands while the poll waits.
+        return 'none';
+      },
+      close: () => {},
+    });
+    const fd = (stdin as unknown as Record<symbol, unknown>)[STDIN_FD] as FdRead;
+    expect(() => fd.waitSync(1_000)).toThrow('died of a signal');
+    expect(asked).toBe(2);
   });
 });

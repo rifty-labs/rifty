@@ -349,19 +349,8 @@ export function installIntMethods(BufferClass: BufferLikeCtor): void {
   };
   // Node validates offset/byteLength TYPE first (a non-number — incl. `undefined`, since
   // these args are required — is ERR_INVALID_ARG_TYPE), then range (ERR_OUT_OF_RANGE).
-  const argType = (name: string, v: unknown): TypeError => {
-    const received =
-      v === undefined
-        ? 'undefined'
-        : v === null
-          ? 'null'
-          : typeof v === 'string'
-            ? `type string ('${v}')`
-            : `type ${typeof v}`;
-    const e = new TypeError(`The "${name}" argument must be of type number. Received ${received}`);
-    (e as { code?: string }).code = 'ERR_INVALID_ARG_TYPE';
-    return e;
-  };
+  const argType = (name: string, v: unknown): TypeError =>
+    invalidArgType(name, 'of type number', v);
   const checkByteLength = (byteLength: number): void => {
     if (typeof byteLength !== 'number') throw argType('byteLength', byteLength);
     if (!Number.isInteger(byteLength) || byteLength < 1 || byteLength > 6) {

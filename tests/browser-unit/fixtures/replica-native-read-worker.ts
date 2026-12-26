@@ -1,7 +1,10 @@
 /// <reference lib="webworker" />
+// First: before the vfs loads.
+import { blobRead } from './blob-read-seam.ts';
+
 import { NotImplementedError } from '@riftydev/vfs';
 import { installOpfsFs } from '@riftydev/vfs/internal/opfs';
-import { settleOpfsSetup } from './opfs-setup.ts';
+import { openPastDeadline, settleOpfsSetup } from './opfs-setup.ts';
 
 declare const self: DedicatedWorkerGlobalScope;
 interface Input {
@@ -13,10 +16,11 @@ async function run(input: Input) {
     crypto.randomUUID(),
     { create: true },
   );
-  const pair =
+  const pair = await openPastDeadline(50, (ioReportTimeoutMs) =>
     input.mode === 'replica'
-      ? await installOpfsFs(root, { layout: 'replica', ioReportTimeoutMs: 50 })
-      : await installOpfsFs(root, { ioReportTimeoutMs: 50 });
+      ? installOpfsFs(root, { layout: 'replica', ioReportTimeoutMs })
+      : installOpfsFs(root, { ioReportTimeoutMs }),
+  );
   const fs = pair.fsSync;
   fs.mkdirSync('/dir');
   fs.writeFileSync('/dir/a', new TextEncoder().encode('stable'));
@@ -97,7 +101,8 @@ async function run(input: Input) {
     const getHandle = FileSystemDirectoryHandle.prototype.getFileHandle;
     const remove = FileSystemDirectoryHandle.prototype.removeEntry;
     const slice = Blob.prototype.slice;
-    const arrayBuffer = Blob.prototype.arrayBuffer;
+    const arrayBuffer = blobRead.arrayBuffer;
+    const createWritable = FileSystemFileHandle.prototype.createWritable;
     const contentSlices = new WeakSet<Blob>();
     let release!: () => void;
     let reached!: () => void;
@@ -126,7 +131,7 @@ async function run(input: Input) {
         contentSlices.add(result);
       return result;
     };
-    Blob.prototype.arrayBuffer = async function () {
+    blobRead.arrayBuffer = async function () {
       if (armed && input.kind === 'content' && contentSlices.has(this)) await pause();
       return arrayBuffer.call(this);
     };
@@ -159,12 +164,26 @@ async function run(input: Input) {
         released = true;
         release();
         const read = await reading;
-        const fresh = await installOpfsFs(root, { layout: 'replica', ioReportTimeoutMs: 100 });
+        const fresh = await installOpfsFs(root, { layout: 'replica' });
         fresh.fsSync.closeAll();
         return { acquiredBeforeRead, read, reacquired: true };
       }
+      const published = new Promise<void>((resolve) => {
+        FileSystemFileHandle.prototype.createWritable = async function (options) {
+          const stream = await createWritable.call(this, options);
+          const close = stream.close.bind(stream);
+          stream.close = async () => {
+            await close();
+            if (this.name === 'HEAD') resolve();
+          };
+          return stream;
+        };
+      });
       fs.writeFileSync('/b', new TextEncoder().encode('compacted'));
       const reported = await fs.flush();
+      // Old segments are reclaimed right after the new HEAD: hold the reader past that point.
+      await published;
+      await new Promise((resolve) => setTimeout(resolve));
       released = true;
       release();
       const read = await reading;
@@ -180,10 +199,11 @@ async function run(input: Input) {
       return { read, reclaimedEarly, reported: reported.total, clean: clean.total, oldRemoved };
     } finally {
       release();
+      FileSystemFileHandle.prototype.createWritable = createWritable;
       FileSystemDirectoryHandle.prototype.getFileHandle = getHandle;
       FileSystemDirectoryHandle.prototype.removeEntry = remove;
       Blob.prototype.slice = slice;
-      Blob.prototype.arrayBuffer = arrayBuffer;
+      blobRead.arrayBuffer = arrayBuffer;
     }
   } finally {
     fs.closeAll();

@@ -1,7 +1,8 @@
-/** A nested realm's calls to the ledger above it: the RPC names and a child's lease of a pid there. */
+/** A guest realm's calls to the ledger above it: the RPC names and a child's lease of a pid there. */
 
-import { positivePid } from './process-control-frame.ts';
-import type { ProcessFederationLease } from './process-record.ts';
+import { positivePid, rpcRecord, signalMask } from './process-control-frame.ts';
+import type { ProcessFederationLease, ProcessRecord } from './process-record.ts';
+import { rpcString } from './process-snapshot.ts';
 import { readKernelSyncApi } from './shared-globals.ts';
 
 export const PROCESS_RESERVE_RPC = 'process.reserve';
@@ -12,6 +13,7 @@ export const PROCESS_LISTENING_RPC = 'process.listening';
 export const PROCESS_PEER_DEATH_RPC = 'process.peer-death';
 export const PROCESS_SNAPSHOT_RPC = 'process.snapshot';
 export const PROCESS_SIGNAL_RPC = 'process.signal';
+export const PROCESS_CAUGHT_SIGNALS_RPC = 'process.caught-signals';
 
 export function callRequiredUpstream(method: string, payload: unknown): unknown {
   const upstream = readKernelSyncApi();
@@ -37,9 +39,9 @@ export function reserveProcessFederation(
   let state: 'reserved' | 'committed' | 'closed' = 'reserved';
   return {
     pid,
-    commit() {
+    commit(hosted = false) {
       if (state !== 'reserved') return;
-      upstream.call(PROCESS_COMMIT_RPC, { pid });
+      upstream.call(PROCESS_COMMIT_RPC, hosted ? { pid, hosted } : { pid });
       state = 'committed';
     },
     abort() {
@@ -65,5 +67,51 @@ export function reserveProcessFederation(
         previewScope: control.previewScope ?? null,
       });
     },
+    caughtSignals(mask) {
+      if (state === 'committed') upstream.call(PROCESS_CAUGHT_SIGNALS_RPC, { mask, pid });
+    },
   };
+}
+
+/** `ESRCH`: a signal ended the parent, and its realm has been sent the word of it. */
+export function childRefused(
+  method: string,
+  ppid: number,
+  ownerPid: number,
+  parent: ProcessRecord | undefined,
+): Error {
+  const error = new Error(`${method}: ppid ${ppid} is outside caller ${ownerPid}'s subtree`);
+  return Object.assign(error, parent?.terminationRequested && { code: 'ESRCH' });
+}
+
+export function decodeProcessSettlement(payload: unknown): {
+  readonly pid: number;
+  readonly code: number | null;
+  readonly signal: string | null;
+} {
+  const record = rpcRecord(payload, ['pid', 'code', 'signal'], PROCESS_SETTLE_RPC);
+  const pid = positivePid(record.pid, 'process.settle pid');
+  const code =
+    record.code === null
+      ? null
+      : Number.isSafeInteger(record.code) && (record.code as number) >= 0
+        ? (record.code as number)
+        : (() => {
+            throw new TypeError('process.settle code must be null or a non-negative integer');
+          })();
+  const signal = record.signal === null ? null : rpcString(record.signal, 'process.settle signal');
+  if ((code === null) === (signal === null)) {
+    throw new TypeError('process.settle requires exactly one of code or signal');
+  }
+  return { pid, code, signal };
+}
+
+export function decodeCaughtSignals(payload: unknown): {
+  readonly mask: number;
+  readonly pid?: number;
+} {
+  const own = !Object.hasOwn(payload as object, 'pid');
+  const record = rpcRecord(payload, own ? ['mask'] : ['mask', 'pid'], PROCESS_CAUGHT_SIGNALS_RPC);
+  const mask = signalMask(record.mask);
+  return own ? { mask } : { mask, pid: positivePid(record.pid, 'process.caught-signals pid') };
 }

@@ -4,6 +4,7 @@ import {
   planShadowSubstitutionsFromLockfile,
 } from '@riftydev/npm-client/internal';
 import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
+import { installInItself } from '../glue/install-in-script.ts';
 import type {
   InstallStampAuthority,
   InstallStampClaim,
@@ -52,31 +53,20 @@ import {
 
 export * from './package-acquisition-types.ts';
 import {
+  type ChildAdmissionQueueEntry,
+  type CommandQueueEntry,
+  InstallWindows,
+  type QueueEntry,
+  besideInstall,
+  besideSaving,
+  besideScripts,
+} from './install-window.ts';
+import {
   type PublishedPackageTree,
   type PublishedPackageTreeEntry,
   composePackageTreeAncestry,
   readTrustedPackageTree,
 } from './package-runtime-trees.ts';
-
-interface CommandQueueEntry {
-  readonly kind: 'command';
-  readonly admission: number;
-  readonly command: PackageAcquisitionCommand;
-  readonly resolve: (value: PackageAcquisitionResult) => void;
-  readonly reject: (reason: unknown) => void;
-  state: 'queued' | 'active' | 'cancelled';
-  queuedAbortCleanup: (() => void) | null;
-}
-
-interface ChildAdmissionQueueEntry {
-  readonly kind: 'child-admission';
-  readonly admission: number;
-  readonly root: string;
-  readonly resolve: (value: PackageFifoReservation<PackageTreeAdmission>) => void;
-  readonly reject: (reason: unknown) => void;
-}
-
-type QueueEntry = CommandQueueEntry | ChildAdmissionQueueEntry;
 
 interface AdmissionWaiter {
   readonly through: number;
@@ -106,12 +96,13 @@ function restoreFailureText(error: unknown, root: string): string {
     error instanceof PackageAcquisitionError && error.failure === 'claim'
       ? `Storage did not take the install record: ${detail}`
       : detail;
-  // npm install over a refused lock is refused again. Not every lock fault carries the code, so any
-  // other cause names both ways; a lock that only misses a download is sound and is one of those.
-  const { code, reason } = (cause ?? {}) as { readonly code?: unknown; readonly reason?: unknown };
+  // npm install over a refused lock is refused again. A lock fault without a code names both ways,
+  // and so does a lock that only misses a download: it is sound.
+  const { code, reason, feature } = (cause ?? {}) as Readonly<Record<string, unknown>>;
   const reresolve = 'rm -f package-lock.json && npm install (installed versions may change)';
   const command =
-    code === 'EBROKENLOCK' && reason !== 'shadow-replay-cache-miss'
+    (code === 'EBROKENLOCK' && reason !== 'shadow-replay-cache-miss') ||
+    feature === 'npm-client.lockfile.earlier-rifty'
       ? reresolve
       : `npm install, once that is fixed. If package-lock.json is at fault: ${reresolve}`;
   return `${what.replace(/\.$/, '')}. In the terminal: ${command}.`;
@@ -157,6 +148,9 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
   readonly #knownProjects = new Map<string, PackageAcquisitionProject>();
   readonly #packageTrees = new Map<string, PublishedPackageTree>();
   readonly #admissionWaiters = new Set<AdmissionWaiter>();
+  readonly #windows = new InstallWindows(this.#queue, (entry) => this.#runEntry(entry));
+  /** Finished ahead of an earlier admission. */
+  readonly #finishedAdmissions = new Set<number>();
   #draining = false;
   #lastAdmission = 0;
   #completedAdmission = 0;
@@ -312,6 +306,7 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
     try {
       await this.dispatch({
         type: 'guarded-mutation',
+        settledTree: true,
         resolveTransitions: () => [],
         mutate: async () => {
           let rebindAvailable = true;
@@ -411,6 +406,7 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
   }
 
   #startDrain(): void {
+    if (this.#windows.drain()) return;
     if (this.#draining) return;
     this.#draining = true;
     void this.#drain();
@@ -421,23 +417,68 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
       while (this.#queue.length > 0) {
         const entry = this.#queue.shift();
         if (!entry) break;
-        try {
-          if (entry.kind === 'child-admission') {
-            await this.#runChildAdmission(entry);
-          } else {
-            entry.queuedAbortCleanup?.();
-            entry.queuedAbortCleanup = null;
-            if (entry.state !== 'cancelled') {
-              entry.state = 'active';
-              await this.#runCommand(entry);
-            }
-          }
-        } finally {
-          this.#completeAdmission(entry.admission);
-        }
+        await this.#runEntry(entry);
       }
     } finally {
       this.#draining = false;
+    }
+  }
+
+  async #runEntry(entry: QueueEntry): Promise<void> {
+    try {
+      if (entry.kind === 'child-admission') {
+        await this.#runChildAdmission(entry);
+      } else {
+        entry.queuedAbortCleanup?.();
+        entry.queuedAbortCleanup = null;
+        if (entry.state !== 'cancelled') {
+          entry.state = 'active';
+          await this.#runCommand(entry);
+        }
+      }
+    } finally {
+      this.#completeAdmission(entry.admission);
+    }
+  }
+
+  async #duringScripts<T>(
+    root: string,
+    plan: ShadowSubstitutionPlan,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    const leave = await this.#windows.enter(root, { plan, passes: besideScripts });
+    try {
+      return await work();
+    } finally {
+      await leave();
+    }
+  }
+
+  /** As beside npm, other programs go on; what they change in the tree waits. */
+  async #duringInstall<T>(
+    root: string,
+    plan: ShadowSubstitutionPlan,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    const leave = await this.#windows.enter(root, { plan, passes: besideInstall(root) });
+    try {
+      return await work();
+    } finally {
+      await leave();
+    }
+  }
+
+  /** The tree stands; only what touches it or needs its mark waits for the disk. */
+  async #duringSaving<T>(request: PackageInstallRequest, work: () => Promise<T>): Promise<T> {
+    if (request.type !== 'terminal-install') return work();
+    const root = normalizeSchedulingRoot(request.project.root);
+    const passes = besideSaving(root);
+    const entered = this.#windows.enter(root, { plan: EMPTY_SHADOW_PLAN, passes });
+    try {
+      // In this turn: who checks the tree on the install's result waits for its mark.
+      return await work();
+    } finally {
+      await (await entered)();
     }
   }
 
@@ -538,7 +579,10 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
       .sort(([left], [right]) => right.length - left.length || left.localeCompare(right));
     const ancestry: PublishedPackageTreeEntry[] = [];
     for (const [knownRoot, knownProject] of knownAncestry) {
-      const tree = await this.#resolveTrustedTree(knownRoot, knownProject);
+      const window = this.#windows.of(knownRoot);
+      const tree = window
+        ? { project: knownProject, plan: window.plan }
+        : await this.#resolveTrustedTree(knownRoot, knownProject);
       if (tree !== null) ancestry.push([knownRoot, tree]);
     }
     const nearest = knownAncestry[0];
@@ -562,9 +606,11 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
   }
 
   #completeAdmission(admission: number): void {
-    this.#completedAdmission = admission;
+    this.#finishedAdmissions.add(admission);
+    while (this.#finishedAdmissions.delete(this.#completedAdmission + 1))
+      this.#completedAdmission += 1;
     for (const waiter of this.#admissionWaiters) {
-      if (waiter.through > admission) continue;
+      if (waiter.through > this.#completedAdmission) continue;
       this.#admissionWaiters.delete(waiter);
       waiter.resolve();
     }
@@ -583,6 +629,12 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
         return this.#ensure(command);
       case 'terminal-install': {
         const project = resolveScheduledProject(command);
+        if (this.#windows.of(project.root))
+          throw new PackageAcquisitionError(
+            'terminal-install',
+            `package install failed for ${project.projectId}`,
+            { failure: 'install', cause: installInItself(project.root), snapshotFailures: [] },
+          );
         this.#rememberProject(project);
         return this.#install({ ...command, project }, [], null, undefined, (result) => {
           presentTerminal?.(project, result);
@@ -592,7 +644,8 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
         if (command.preflight && !(await command.preflight())) return;
         const project = resolveScheduledProject(command);
         this.#rememberProject(project);
-        await this.#runGuardedMutation([{ mode: 'demote', project }], command.mutate);
+        await this.#applyMutationTransitions([{ mode: 'demote', project }], true);
+        await command.mutate();
         return;
       }
       case 'reset': {
@@ -613,8 +666,8 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
       }
       case 'guarded-mutation':
         if (command.preflight && !(await command.preflight())) return;
-        await this.#applyMutationTransitions(command.resolveTransitions());
-        await command.mutate((targets) => this.#applyMutationTransitions(targets));
+        await this.#applyMutationTransitions(command.resolveTransitions(), true);
+        await command.mutate((targets) => this.#applyMutationTransitions(targets, true));
         return;
       case 'project-switch':
         if (command.from) this.#rememberProject(command.from);
@@ -835,7 +888,11 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
     return this.#resolveTreeGuards?.(normalizePath(root), this.knownProjects()) ?? [];
   }
 
-  async #applyMutationTransitions(rawTransitions: readonly PackageMutationTransition[]) {
+  /** `edits`: not an install; what they demote for is package.json, a tree they change they revoke. */
+  async #applyMutationTransitions(
+    rawTransitions: readonly PackageMutationTransition[],
+    edits = false,
+  ) {
     if (this.#adapter.originalNpm) return;
     const canonicalTransitions = rawTransitions.map((raw): PackageMutationTransition => {
       const root = normalizeSchedulingRoot(raw.mode === 'revoke' ? raw.root : raw.project.root);
@@ -867,23 +924,19 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
       return leftRoot < rightRoot ? -1 : leftRoot > rightRoot ? 1 : 0;
     });
     for (const transition of transitions) {
+      // The install that runs there holds the claim already; its promotion compares
+      // package.json.
+      if (transition.mode === 'demote' && this.#windows.of(transition.project.root)) continue;
       this.#invalidatePackageTrees(
         transition.mode === 'revoke' ? transition.root : transition.project.root,
       );
       if (transition.mode === 'revoke') {
         await this.#stamps.revoke({ root: transition.root }, this.#stampTransition);
       } else {
-        await this.#stamps.demote(transition.project, this.#stampTransition);
+        const options = { ...this.#stampTransition, treeStays: edits };
+        await this.#stamps.demote(transition.project, options);
       }
     }
-  }
-
-  async #runGuardedMutation(
-    transitions: readonly PackageMutationTransition[],
-    mutate: () => Promise<void>,
-  ): Promise<void> {
-    await this.#applyMutationTransitions(transitions);
-    await mutate();
   }
 
   async #trustedProvenance(
@@ -1127,6 +1180,7 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
   ): Promise<AcquisitionProvenance | undefined> {
     const rootKey = normalizeSchedulingRoot(request.project.root);
     let priorTrustedTree = false;
+    let priorPlan = EMPTY_SHADOW_PLAN;
     let claim: InstallStampClaim;
     try {
       const guards: PackageMutationTransition[] = [...this.#treeGuardsFor(request.project.root)];
@@ -1140,6 +1194,7 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
         );
       }
       await this.#applyMutationTransitions(guards);
+      priorPlan = (await this.#resolveTrustedTree(rootKey, request.project))?.plan ?? priorPlan;
       this.#invalidatePackageTrees(request.project.root);
       if (priorClaim === null) {
         const prior = await this.#stamps.check({
@@ -1172,9 +1227,20 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
         sessionInstallActivity,
         ...(priorSessionSlug !== undefined ? { priorSessionSlug } : {}),
         priorTrustedTree,
+        // A claim handed over is of a tree something else may have changed since.
+        keptTree: priorClaim === null && claim.keptTree === true,
         ...(claim.priorSlug ? { priorSlug: claim.priorSlug } : {}),
+        duringInstall: (work) =>
+          // A project that opens waits for its packages, and so does what starts with it.
+          request.type === 'terminal-install'
+            ? this.#duringInstall(rootKey, priorPlan, work)
+            : work(),
+        duringScripts: (plan, work) => this.#duringScripts(rootKey, plan, work),
+        revokeClaims: (roots) =>
+          this.#applyMutationTransitions(roots.map((root) => ({ mode: 'revoke', root }))),
       });
     } catch (cause) {
+      await this.#duringSaving(request, () => this.#stamps.keepTree(claim, this.#stampTransition));
       throw new PackageAcquisitionError(
         request.type,
         `package install failed for ${request.project.projectId}`,
@@ -1191,28 +1257,32 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
               packages: [],
             };
       presentTerminal?.(provenance);
-      await this.#completePromotion(
-        request.project,
-        request.type,
-        installed.packageJsonText,
-        0,
-        claim,
-        installed.shadowPlan,
-        onPromotion ?? (request.type === 'terminal-install' ? request.onPromotion : undefined),
+      await this.#duringSaving(request, () =>
+        this.#completePromotion(
+          request.project,
+          request.type,
+          installed.packageJsonText,
+          0,
+          claim,
+          installed.shadowPlan,
+          onPromotion ?? (request.type === 'terminal-install' ? request.onPromotion : undefined),
+        ),
       );
       return provenance;
     }
 
     const provenance = installedProvenance(installed.result);
     presentTerminal?.(provenance);
-    await this.#completePromotion(
-      request.project,
-      request.type,
-      installed.packageJsonText,
-      installed.result.packages.length,
-      claim,
-      installed.shadowPlan,
-      onPromotion ?? (request.type === 'terminal-install' ? request.onPromotion : undefined),
+    await this.#duringSaving(request, () =>
+      this.#completePromotion(
+        request.project,
+        request.type,
+        installed.packageJsonText,
+        installed.result.packages.length,
+        claim,
+        installed.shadowPlan,
+        onPromotion ?? (request.type === 'terminal-install' ? request.onPromotion : undefined),
+      ),
     );
     return provenance;
   }

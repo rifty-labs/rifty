@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { type Page, expect, test } from '@playwright/test';
+import { outsideOrigin } from '../outside-origin.ts';
 
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url)).replace(/\/$/, '');
 const fetchKeepaliveModuleUrl = `/@fs${repoRoot}/packages/runtime-js/src/builtins/fetch-keepalive.ts`;
@@ -20,7 +21,8 @@ async function runStreamingCeilingCase(page: Page, api: StreamingApi, carrier: C
     response.flushHeaders(); // Real body stays pending until the tested reader cancels it.
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const networkUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/streaming-ceiling.wasm`;
+  const { port } = server.address() as AddressInfo;
+  const networkUrl = `${outsideOrigin(`http://127.0.0.1:${port}`)}/streaming-ceiling.wasm`;
   try {
     await page.goto('/unit-harness.html');
     return await page.evaluate(

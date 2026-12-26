@@ -1,10 +1,8 @@
 /**
- * ESM graph outcome matrix: graph shapes × failing modules × every completion order of rifty's
- * asynchronous preparations (a `transformSource` delay per module, on a virtual clock), each
- * compared with real Node on the settled value or error of every import()/require() a cell makes.
- * Node answers once per group (shape × failures): its link loads every module synchronously in
- * DFS order (`ModuleJobBase.syncLink`, `assert(!isPromise(job))`,
- * lib/internal/modules/esm/module_job.js v24.16.0), so no completion order exists on its side.
+ * ESM graph outcome matrix: graph shapes × failing modules, rifty compared with real Node on the
+ * settled value or error of every import()/require() a cell makes. Both load every module
+ * synchronously in DFS order (`ModuleJobBase.syncLink`, lib/internal/modules/esm/module_job.js
+ * v24.16.0).
  */
 import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -21,11 +19,11 @@ export interface Shape {
   readonly name: string;
   readonly roots: readonly string[];
   readonly edges: Readonly<Record<string, readonly string[]>>;
-  /** Non-root modules: the ones that fail and whose preparation is delayed. */
+  /** Non-root modules: the ones that fail. */
   readonly members: readonly string[];
-  /** A require() reaching this module before the roots are imported (no delays: sync). */
+  /** A require() reaching this module before the roots are imported. */
   readonly requireFirst?: string;
-  /** A module imported with the roots, `afterMs` after them (while their graph prepares). */
+  /** A module imported with the roots, `afterMs` after them. */
   readonly alongside?: { readonly mod: string; readonly afterMs: number };
   /** A module whose body awaits `SLOW_MS` before its exports: a read before then is `early`. */
   readonly slow?: string;
@@ -37,9 +35,6 @@ export interface Cell {
   readonly id: number;
   readonly shape: string;
   readonly failures: Readonly<Record<string, Failure>>;
-  readonly delays: Readonly<Record<string, number>>;
-  /** 'mjs' everywhere for require cells; else Node 'mjs', rifty 'ts' (async transform). */
-  readonly sync: boolean;
   readonly ops: readonly Op[];
   readonly edges: Readonly<Record<string, readonly string[]>>;
   readonly slow?: string;
@@ -100,8 +95,8 @@ export const SHAPES: readonly Shape[] = [
     members: ['a', 'b', 'c', 'd'],
     failing: ['R', 'a', 'b', 'c', 'd'],
   },
-  // A member imported while a root's graph prepares it (6 ms: between delay steps) or in the
-  // same tick: it settles on its own graph, never on the root's failure past it.
+  // A member imported in the same tick as a root, or 6 ms later: it settles on its own graph,
+  // never on the root's failure past it.
   ...['a', 'b', 'c', 'd'].flatMap((mod) =>
     [0, 6].map((afterMs) => ({
       name: `diamond+${mod}@${afterMs}ms`,
@@ -129,7 +124,6 @@ export const SHAPES: readonly Shape[] = [
 export const SLOW_MS = 200;
 
 const FAILURES: readonly Failure[] = ['syntax', 'missing', 'tla-throw'];
-const DELAY_STEP_MS = 4;
 
 function failureAssignments(members: readonly string[]): Record<string, Failure>[] {
   const out: Record<string, Failure>[] = [{}];
@@ -145,20 +139,9 @@ function failureAssignments(members: readonly string[]): Record<string, Failure>
   return out;
 }
 
-function permutations<T>(items: readonly T[]): T[][] {
-  if (items.length <= 1) return [items.slice()];
-  return items.flatMap((item, i) =>
-    permutations([...items.slice(0, i), ...items.slice(i + 1)]).map((rest) => [item, ...rest]),
-  );
-}
-
 export function generateCells(shapes: readonly Shape[] = SHAPES): Cell[] {
   const cells: Cell[] = [];
   for (const shape of shapes) {
-    const sync = shape.requireFirst !== undefined;
-    const orders = sync
-      ? [shape.members.map(() => 0)]
-      : permutations(shape.members.map((_, i) => i * DELAY_STEP_MS));
     const first: Op = shape.alongside
       ? {
           kind: 'import',
@@ -172,38 +155,33 @@ export function generateCells(shapes: readonly Shape[] = SHAPES): Cell[] {
       ...shape.members.map((mod) => ({ kind: 'import', mods: [mod] }) as const),
     ];
     for (const failures of failureAssignments(shape.failing ?? shape.members)) {
-      for (const order of orders) {
-        const delays = Object.fromEntries(shape.members.map((m, i) => [m, order[i] ?? 0]));
-        cells.push({
-          id: cells.length,
-          shape: shape.name,
-          failures,
-          delays,
-          sync,
-          ops,
-          edges: shape.edges,
-          ...(shape.slow ? { slow: shape.slow } : {}),
-        });
-      }
+      cells.push({
+        id: cells.length,
+        shape: shape.name,
+        failures,
+        ops,
+        edges: shape.edges,
+        ...(shape.slow ? { slow: shape.slow } : {}),
+      });
     }
   }
   return cells;
 }
 
-/** The cell's module sources; `ext` is the extension its imports name. */
-export function cellSources(cell: Cell, ext: 'mjs' | 'ts'): Record<string, string> {
+/** The cell's module sources. */
+export function cellSources(cell: Cell): Record<string, string> {
   const files: Record<string, string> = {};
   const mods = new Set([...Object.keys(cell.edges), ...Object.values(cell.edges).flat()]);
   for (const mod of mods) {
-    const lines = (cell.edges[mod] ?? []).map((dep) => `import './${dep}.${ext}';`);
+    const lines = (cell.edges[mod] ?? []).map((dep) => `import './${dep}.mjs';`);
     const failure = cell.failures[mod];
-    if (failure === 'missing') lines.push(`import './missing-${mod}.${ext}';`);
+    if (failure === 'missing') lines.push(`import './missing-${mod}.mjs';`);
     if (mod === cell.slow) lines.push(`await new Promise((r) => setTimeout(r, ${SLOW_MS}));`);
     lines.push(`export const v = '${mod}';`);
     // Node names neither file nor position in a SyntaxError: the identifier names the module.
     if (failure === 'syntax') lines.push(`${mod}${mod} ${mod}${mod};`);
     if (failure === 'tla-throw') lines.push('await null;', `throw new Error('${mod}-fail');`);
-    files[`${mod}.${ext}`] = `${lines.join('\n')}\n`;
+    files[`${mod}.mjs`] = `${lines.join('\n')}\n`;
   }
   return files;
 }
@@ -306,7 +284,7 @@ export async function runCellsInNode(
     for (const cell of cells) {
       const dir = join(base, `c${cell.id}`);
       await mkdir(dir);
-      for (const [name, source] of Object.entries(cellSources(cell, 'mjs'))) {
+      for (const [name, source] of Object.entries(cellSources(cell))) {
         await writeFile(join(dir, name), source);
       }
     }

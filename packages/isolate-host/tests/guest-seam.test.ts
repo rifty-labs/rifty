@@ -361,13 +361,13 @@ describe('post-guest paths: what the host owes whatever the guest replaced', () 
 
   it("a non-Error throw prints the runtime's fatal report, never a line of the host's", async () => {
     // Node's report without its `[eval]` header (no stack locates a non-Error
-    // throw) and with rifty's inspect form: declared gaps
+    // throw): a declared gap
     // (`backlog/runtime-js/node-eval-non-error-throw-rendering`).
     const hint = '(Use `node --trace-uncaught ...` to show where the exception was thrown)\n';
     for (const [code, stderr] of [
       ["throw 'oops'", `oops\n${hint}\nNode.js ${process.version}\n`],
       ['throw 5', `5\n${hint}\nNode.js ${process.version}\n`],
-      ['throw Object.create(null)', `{}\n\nNode.js ${process.version}\n`],
+      ['throw Object.create(null)', `[Object: null prototype] {}\n\nNode.js ${process.version}\n`],
     ] as const) {
       const result = await runCode(code);
       expect({ code, stderr: result.stderr, exitCode: result.exitCode }).toEqual({

@@ -43,6 +43,7 @@ export function startFrontendBuildChild(zlib: BuiltinGroup): void {
   installNoCoiChildWorker(
     undefined,
     fetchAbsent,
+    undefined,
     async () => (await import('./no-coi-twins-absent.ts')).twinsAbsent,
   );
 }

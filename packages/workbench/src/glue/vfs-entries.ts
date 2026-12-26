@@ -34,3 +34,8 @@ export function replacedParent(
   }
   return null;
 }
+
+/** Strictly inside `root`; both normalized. */
+export function descendantOf(path: string, root: string): boolean {
+  return root === '/' ? path !== '/' : path.startsWith(`${root}/`);
+}

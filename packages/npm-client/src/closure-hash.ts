@@ -11,6 +11,7 @@
  * WebCrypto so it runs unchanged in the browser install path and Node eddy; the
  * `sha256-<standard-base64>` shape byte-matches Node's `digest('base64')`.
  */
+import { hostDigest } from '@riftydev/vfs/internal';
 import type { Lockfile } from './linker.ts';
 
 /** Recursively key-sort plain objects so JSON insertion order can't leak into
@@ -39,7 +40,7 @@ export function canonicalClosureJson(lockfile: Lockfile): string {
 }
 
 export async function closureHashOf(lockfile: Lockfile): Promise<string> {
-  const digest = await crypto.subtle.digest(
+  const digest = await hostDigest(
     'SHA-256',
     new TextEncoder().encode(canonicalClosureJson(lockfile)),
   );
