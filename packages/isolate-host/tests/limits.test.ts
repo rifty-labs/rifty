@@ -89,11 +89,10 @@ describe('runCode limits (I4)', () => {
   it('memoryLimitMb is the heap limit: 7.5e5 small objects die at 26 MiB and complete at 256 MiB', async () => {
     const code =
       "console.log('go'); const a = []; for (let i = 0; i < 7.5e5; i++) a.push({ i, s: 'k' + i }); console.log(a.length)";
-    // Needs a limit of 62: 61 ended `memory` 6 of 6, 62 completed 2 of 6, 63 6 of 6 (isolated-vm decides on
-    // the heap after a full GC, not the peak heapUsed 70–71): 2.4× over 26; peak heapTotal 88–95, 2.7× under 256.
+    // Needs a limit of 57: 54 completed 1 of 6, 56 2 of 6, 57 6 of 6 (isolated-vm decides on
+    // the heap after a full GC, not the peak heapUsed 70–71): 2.1× over 26; peak heapTotal 88–95, 2.7× under 256.
     // Near a limit the outcome is GC timing (README §API): 2e6 (over 145 MiB) completed at 128 (#1559).
-    // 26 ends by the heap limit, not the RSS watchdog (334); 'go': in the loop, not the runtime's boot (floor 12, 2.2×;
-    // 13, inside the nightly's 1 MiB, 2×).
+    // 26 ends by the heap limit, not the RSS watchdog (334); 'go': in the loop, not the runtime's boot (floor 8, 3.2×).
     // Both sides of isolated-vm's own default (128). The low run reds an isolate at 128 (the option not
     // passed to isolated-vm, or every limit 128), at the default 256 (the option dropped), unlimited.
     await expect(runCode(code, { memoryLimitMb: 26, timeoutMs: 60_000 })).resolves.toEqual({
@@ -109,15 +108,14 @@ describe('runCode limits (I4)', () => {
     });
   }, 120_000);
 
-  // README §API's floor (about 12 for runCode, about 14 for exec) is a measured edge that moves with
-  // the guest bundle's size: watched by `scripts/measure-edges.mjs`, not pinned here (the user,
-  // 2026-12-06). Here only the option's validated minimum, well under it (exec: sandbox-faults).
-  it('at memoryLimitMb 8, the least it takes, the rifty runtime does not fit: termination memory', async () => {
+  // The option's validated minimum, and it works: about 1 MiB of arrays more fits too. No floor is
+  // pinned (the user, 2026-12-06: it moves with the guest bundle's size): `scripts/measure-edges.mjs`
+  // watches README §API's, about 9 for a sandbox `exec`.
+  it('at memoryLimitMb 8, the least it takes, the rifty runtime fits', async () => {
     expect(await runCode('console.log(1)', { memoryLimitMb: 8 })).toEqual({
-      stdout: '',
+      stdout: '1\n',
       stderr: '',
-      exitCode: null,
-      termination: 'memory',
+      exitCode: 0,
     });
   });
 

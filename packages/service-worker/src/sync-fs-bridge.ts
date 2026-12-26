@@ -10,8 +10,13 @@ export const SYNC_FS_TIMEOUT_MS = 30_000;
  */
 const ANSWERED_BY = { 'Rifty-Sync-Fs': 'v1' };
 
+/** A rifty SW composition's parts beside its lifecycle, as its handshake answer states them. */
+export type ServiceWorkerPart = 'sync-fs' | 'preview';
+
 export interface SyncFsBridge {
   readonly endpoint: string;
+  /** False when the SW states its parts without preview routing; an SW from before parts omits them. */
+  readonly routesPreview: boolean;
   dispose(): void;
 }
 
@@ -46,20 +51,27 @@ export async function connectSyncFsBridge(
     }));
   const token = crypto.randomUUID();
   const channel = new MessageChannel();
-  const endpoint = await new Promise<string>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      channel.port1.close();
-      reject(new Error('rifty Service Worker child-process handshake timed out'));
-    }, 3000);
-    channel.port1.onmessage = (event: MessageEvent<{ endpoint?: unknown }>) => {
-      clearTimeout(timer);
-      channel.port1.close();
-      if (typeof event.data?.endpoint !== 'string')
-        reject(new Error('invalid child-process handshake'));
-      else resolve(event.data.endpoint);
-    };
-    controller.postMessage({ type: OPEN, token }, [channel.port2]);
-  });
+  const { endpoint, routesPreview } = await new Promise<Omit<SyncFsBridge, 'dispose'>>(
+    (resolve, reject) => {
+      const timer = setTimeout(() => {
+        channel.port1.close();
+        reject(new Error('rifty Service Worker child-process handshake timed out'));
+      }, 3000);
+      channel.port1.onmessage = (event: MessageEvent<{ endpoint?: unknown; parts?: unknown }>) => {
+        clearTimeout(timer);
+        channel.port1.close();
+        const { endpoint, parts } = event.data ?? {};
+        if (
+          typeof endpoint !== 'string' ||
+          (parts !== undefined &&
+            !(Array.isArray(parts) && parts.every((part) => typeof part === 'string')))
+        )
+          reject(new Error('invalid child-process handshake'));
+        else resolve({ endpoint, routesPreview: parts === undefined || parts.includes('preview') });
+      };
+      controller.postMessage({ type: OPEN, token }, [channel.port2]);
+    },
+  );
   const listener = (event: MessageEvent): void => {
     if (event.source !== peer() || event.data?.type !== REQUEST || event.data.token !== token)
       return;
@@ -78,10 +90,18 @@ export async function connectSyncFsBridge(
     }
   };
   container.addEventListener('message', listener);
-  return { endpoint, dispose: () => container.removeEventListener('message', listener) };
+  return {
+    endpoint,
+    routesPreview,
+    dispose: () => container.removeEventListener('message', listener),
+  };
 }
 
-export function installSyncFsInterceptor(scope: ServiceWorkerGlobalScope): void {
+/** `parts`: the composition's, stated in each handshake answer; omitted, the answer states none. */
+export function installSyncFsInterceptor(
+  scope: ServiceWorkerGlobalScope,
+  parts?: readonly ServiceWorkerPart[],
+): void {
   const prefix = new URL(PATH, scope.registration.scope).pathname;
   scope.addEventListener('message', (event: ExtendableMessageEvent) => {
     if (event.data?.type !== OPEN || typeof event.data.token !== 'string') return;
@@ -90,7 +110,9 @@ export function installSyncFsInterceptor(scope: ServiceWorkerGlobalScope): void 
     if (reply === undefined || source === null || !('id' in source)) return;
     const endpoint = new URL(`${PATH}${source.id}/${event.data.token}`, scope.registration.scope);
     endpoint.searchParams.set('answers', 'marked');
-    reply.postMessage({ endpoint: endpoint.href });
+    reply.postMessage(
+      parts === undefined ? { endpoint: endpoint.href } : { endpoint: endpoint.href, parts },
+    );
     reply.close();
   });
   scope.addEventListener('fetch', (event: FetchEvent) => {

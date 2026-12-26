@@ -1,12 +1,24 @@
-/** A command that needs the npm image while an install runs, and ends before the image came. */
+/**
+ * A command that needs the npm image while an install runs, and ends before the image came; the
+ * image's analysis table as a guest asks it (ADR-0684).
+ */
 import { type Server, createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { SyncRpcDispatcher, createSabRing, encodeRequest } from '@riftydev/kernel';
+import {
+  DEFAULT_PAYLOAD_CAPACITY,
+  SabRing,
+  SyncRpcDispatcher,
+  createSabRing,
+  decodeReply,
+  encodeRequest,
+} from '@riftydev/kernel';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { npmImageTable } from '../../../../tools/publishing/npm-image-pin.mjs';
 import { buildNpmImage } from '../../../../tools/publishing/npm-image.mjs';
-import { NPM_MOUNT } from '../glue/npm-entry.ts';
-import { createProjectNpm, installNpmMount } from './owner-npm-image.ts';
+import { NPM_ANALYSIS, NPM_MOUNT } from '../glue/npm-entry.ts';
+import type { NpmImageMode } from '../glue/npm-image-mode.ts';
+import { createProjectNpm, installProjectNpm } from './owner-npm-image.ts';
 
 let server: Server;
 let hung: number;
@@ -46,7 +58,7 @@ const projectNpm = () =>
 function open() {
   const npm = projectNpm();
   const dispatcher = new SyncRpcDispatcher();
-  const close = installNpmMount(dispatcher, npm);
+  const close = installProjectNpm(dispatcher, npm);
   const { ring } = createSabRing();
   dispatcher.attach(ring);
   ring.writeRequest(encodeRequest({ method: NPM_MOUNT, payload: {} }));
@@ -87,3 +99,38 @@ it('after a failed download the next command makes one for all that wait', async
   expect(rest.map(({ status }) => status)).toEqual(['fulfilled', 'fulfilled']);
   expect(asked).toBe(2);
 });
+
+/** `npm.analysis` as a guest Worker asks it: one call over a ring of every guest Worker's size. */
+async function askTable(dispatcher: SyncRpcDispatcher) {
+  const { sab, ring } = createSabRing();
+  const caller = SabRing.attach(sab, DEFAULT_PAYLOAD_CAPACITY);
+  caller.writeRequest(encodeRequest({ method: NPM_ANALYSIS, payload: {} }));
+  dispatcher.pumpOnce(ring);
+  return decodeReply(await caller.waitReplyAsync(5_000));
+}
+
+it.each(['replace', 'fallback'] as NpmImageMode[])(
+  '%s: a guest asks the table: none before the mount, the image’s line whole after it, no answer after close',
+  async (mode) => {
+    answers = ['image'];
+    const npm = createProjectNpm({
+      authority: new MemoryFsSync(),
+      root: '/w/a/tree',
+      url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/npm.bin`,
+      registry: undefined,
+      mode,
+      serialize: (_signal, mount) => mount(),
+      mirror: null,
+    });
+    const dispatcher = new SyncRpcDispatcher();
+    const close = installProjectNpm(dispatcher, npm);
+    expect(await askTable(dispatcher)).toEqual({ ok: true, value: new Uint8Array(0) });
+    await npm.prepare(new AbortController().signal);
+    expect(await askTable(dispatcher)).toEqual({ ok: true, value: npmImageTable() });
+    // Project close: the method goes; a guest that asks gets an error and turns its lookup off.
+    npm.close();
+    close();
+    expect(await askTable(dispatcher)).toMatchObject({ ok: false });
+  },
+  60_000,
+);

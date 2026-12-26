@@ -7,8 +7,8 @@ import { sha256Identity } from '../glue/dep-snapshot.ts';
 import { lstatOrNull } from '../glue/vfs-entries.ts';
 export { assertFreshSandbox } from './install-claim-guard.ts';
 
-const decodedSize = 12_473_222;
-const digest = 'sha256:33ca454d2e11f7f48f3e5985ed217cc07fe8b1ab5ccb3c0e55dc4d6f13a18dfc';
+const decodedSize = 13_062_446;
+const digest = 'sha256:d849d36499655f91da351bf2773a3be13f93a7ac164c188243e04b6a449000c0';
 const label = 'npm 11.21.3 image';
 
 const BIN = '/usr/local/bin';
@@ -31,6 +31,12 @@ export function emptyNpmImage(base = ''): FsSync {
   return fs;
 }
 
+/** The image's files, and the loader's analysis table of them (ADR-0684): one JSON line. */
+export interface NpmImage {
+  readonly fs: FsSync;
+  readonly analysis: Uint8Array;
+}
+
 /**
  * Whole, the image has npm and npx as links in `/usr/local/bin`. For `beside` rifty's own npm it is
  * npm's directory alone, with the connected registry (`null`: none) in npm's builtin config: every
@@ -41,7 +47,7 @@ export async function fetchNpmImage(
   signal: AbortSignal,
   base = '',
   beside?: { readonly registry: string | null },
-): Promise<FsSync> {
+): Promise<NpmImage> {
   try {
     const compressed = await fetchAssetBytesBounded(url, {
       label,
@@ -65,8 +71,11 @@ export async function fetchNpmImage(
     const rows: [string, number, string | number][] = JSON.parse(
       new TextDecoder().decode(bytes.subarray(0, end)),
     );
+    // The analysis table: parsed by the realm that loads the files (`analysisTableLookup`).
+    const tableEnd = bytes.indexOf(10, end + 1);
+    const analysis = bytes.subarray(end + 1, tableEnd);
     const fs = emptyNpmImage(base);
-    let at = end + 1;
+    let at = tableEnd + 1;
     for (const [guest, mode, value] of rows) {
       if (beside && guest.startsWith(`${BIN}/`)) continue;
       const path = base + guest;
@@ -78,7 +87,7 @@ export async function fetchNpmImage(
       }
     }
     if (beside) fs.writeFileSync(`${base}${MODULES}/npm/npmrc`, builtinConfig(beside.registry));
-    return fs;
+    return { fs, analysis };
   } catch (error) {
     throw new Error(`${label}: ${signal.aborted ? 'aborted' : String(error)}`, { cause: error });
   }

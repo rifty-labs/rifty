@@ -1,7 +1,10 @@
 /**
  * Node v24.16.0 `lib/internal/modules/typescript.js`: strips a module's types. Without the compile
- * cache, which rifty has none of. No import of `process`: the fatal report reads a `.ts` through here.
+ * cache, which rifty has none of. No import of `process.ts`: the fatal report reads a `.ts` through here.
  */
+import { Buffer } from '@riftydev/io';
+import { readActiveNodeProcess } from '../builtins/process-bootstrap-identity.ts';
+import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { nodeError } from '../internal/node-validators.ts';
 import { type AmaroOptions, amaro } from './amaro.ts';
 
@@ -52,9 +55,41 @@ export function processTypeScript(
   }
 }
 
-/** A module's JavaScript: its types replaced by spaces, so every position is the source's. */
+/** The program that was warned: its options, one record a program. */
+let warned: object | undefined;
+/** Node's `getTypeScriptParsingMode`, its warning at the first use. */
+function parsingMode(): AmaroOptions['mode'] {
+  const options = nodeStartupOptions();
+  if (!options.transformTypes) return 'strip-only';
+  if (warned !== options) {
+    warned = options;
+    const process = (readActiveNodeProcess() ?? globalThis.process) as {
+      emitWarning(text: string, type: string, code?: string, ctor?: unknown): void;
+    };
+    process.emitWarning(
+      'Transform Types is an experimental feature and might change at any time',
+      'ExperimentalWarning',
+      undefined,
+      undefined,
+    );
+  }
+  return 'transform';
+}
+
+/** Node `addSourceMap`: the comment its own source map reader then finds. */
+function withSourceMap(code: string, map: string): string {
+  const base64 = Buffer.from(map).toString('base64');
+  return `${code}\n\n//# sourceMappingURL=data:application/json;base64,${base64}`;
+}
+
+/**
+ * A module's JavaScript. Stripped types are replaced by spaces, so every position is the source's;
+ * transformed code has its own, with a map under `--enable-source-maps`, which its option implies.
+ */
 export function stripModuleTypes(source: string, filename: string): string {
   if (reflectApply(regExpTest, UNDER_NODE_MODULES, [filename]) as boolean)
     throw new ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING(filename);
-  return processTypeScript(source, { mode: 'strip-only', sourceMap: false, filename }).code;
+  const { sourceMaps: sourceMap } = nodeStartupOptions();
+  const { code, map } = processTypeScript(source, { mode: parsingMode(), sourceMap, filename });
+  return map ? withSourceMap(code, map) : code;
 }

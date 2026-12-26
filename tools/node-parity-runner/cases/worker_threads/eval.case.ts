@@ -45,6 +45,16 @@ const c: ParityCase = {
       rows.push(await run('preload', post('globalThis.PRE'), { execArgv: ['-r', './pre.cjs'] }));
       rows.push(await run('check', post("'ran'"), { execArgv: ['--check'] }));
       rows.push(await run('commonjs', 'import "node:fs"', { execArgv: ['--input-type=commonjs'] }));
+      const typed = 'const a: number = 2; ' + post('[a, typeof require]');
+      const lowered = 'enum A { B = 3 } ' + post('A.B');
+      const flags = (...execArgv) => ({ execArgv });
+      rows.push(await run('typed', typed));
+      rows.push(await run('typed input type', typed, flags('--input-type=commonjs-typescript')));
+      rows.push(await run('typed commonjs', typed, flags('--input-type=commonjs')));
+      rows.push(await run('typed off', typed, flags('--no-strip-types')));
+      rows.push(await run('enum', lowered));
+      rows.push(await run('enum commonjs', lowered, flags('--input-type=commonjs-typescript')));
+      rows.push(await run('enum transformed', lowered, flags('--experimental-transform-types', '--no-warnings')));
       rows.push(await run('echo',
         "const { parentPort } = require('node:worker_threads');" +
         "parentPort.on('message', (m) => { parentPort.postMessage(m * 2); }); parentPort.postMessage('up');",
@@ -68,7 +78,7 @@ process.nextTick(() => PRE.push('tick'));
     },
   },
   kind: 'worker-env',
-  expectedPhysicalWorkers: 21,
+  expectedPhysicalWorkers: 28,
 };
 
 export default c;

@@ -68,7 +68,12 @@ export default defineConfig({
   customLogger: recordDepOptimize(createLogger()),
   plugins: [
     typescriptCjsNames(),
-    rifySwPlugin(),
+    // The frontend-build set's service worker: no preview routing (map item 6).
+    rifySwPlugin({
+      served: {
+        '/no-coi-frontend-build-sw.js': 'tests/no-coi/fixtures/no-coi-frontend-build-sw.ts',
+      },
+    }),
     stalledRegistryPlugin(),
     slowNpmImagePlugin(),
     browserSupportProbes(),

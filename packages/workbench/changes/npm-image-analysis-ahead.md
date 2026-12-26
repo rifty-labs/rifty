@@ -1,0 +1,1 @@
+- npm starts faster: its image carries the loader's analysis of npm's files, so the COI Workbench's guest Workers and the no-COI owner realm skip detection, CJS analysis and the body check over them (~270 ms per npm process measured; ADR-0684). The image grows by ~131 KB gzip.

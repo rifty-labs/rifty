@@ -53,6 +53,8 @@ const PROGRAM_MODULE = 'tests/no-coi/fixtures/no-coi-frontend-build-program.ts';
 const WORKER = 'tests/no-coi/fixtures/no-coi-frontend-build-worker.ts';
 const NO_ZLIB_WORKER = 'tests/no-coi/fixtures/no-coi-frontend-build-no-zlib-worker.ts';
 const COMMAND_WORKER = 'tests/no-coi/fixtures/no-coi-frontend-build-command-worker.ts';
+/** The set's service worker: the stock one less preview routing (`no-coi-frontend-build-sw.ts`). */
+const SET_SW = '/no-coi-frontend-build-sw.js';
 
 /**
  * The kernel's process manager and Worker stdio: no process exists before a program runs, so they
@@ -173,16 +175,16 @@ async function buildSet(
   );
   await page.goto('/no-coi-harness.html');
   const sandbox = await page.evaluateHandle(
-    async ({ root, worker }) => {
+    async ({ root, worker, sw }) => {
       const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
       return createSandbox({
         requireCrossOriginIsolation: false,
-        serviceWorkerUrl: '/sw.js',
+        serviceWorkerUrl: sw,
         storage: { persistence: 'ephemeral' },
         toolchain: { workerUrl: `/@fs${root}/${worker}` },
       });
     },
-    { root, worker: set.worker },
+    { root, worker: set.worker, sw: SET_SW },
   );
   const run = async () => {
     const result = await sandbox.evaluate(

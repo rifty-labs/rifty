@@ -12,7 +12,7 @@ import {
   tokenizer,
 } from 'acorn';
 import { refuseImportFormat } from './import-format-gap.ts';
-import { nodeExtname } from './resolved-module-read.ts';
+import { isTypeScriptFile, nodeExtname } from './resolved-module-read.ts';
 import { detectJavaScriptKind } from './resolver-profile.ts';
 import { findPackageScope } from './resolver.ts';
 
@@ -64,18 +64,21 @@ function scopeType(vfs: FsSync, path: string): string {
 function formatOf(vfs: FsSync, path: string): Format {
   const extension = nodeExtname(path);
   if (extension === '.mjs') return 'module';
-  if (['.js', '', '.ts'].includes(extension)) {
+  if (extension === '.js' || extension === '') {
     const type = scopeType(vfs, path);
-    return extension !== '.ts' && (type === 'module' || type === 'commonjs') ? type : undefined;
+    return type === 'module' || type === 'commonjs' ? type : undefined;
   }
-  if (extension === '.mts' || extension === '.cts') return undefined;
+  if (isTypeScriptFile(path)) {
+    if (extension === '.ts') scopeType(vfs, path); // Reads the package.json: a broken one is refused.
+    return undefined;
+  }
   if (!['.cjs', '.json', '.node', '.wasm'].includes(extension))
     refuseImportFormat({ id: path, kind: 'unknown', source: '', packageRoot: null });
   return 'commonjs';
 }
 
-interface Place {
-  /** The `<name>:<line>`, source line and caret Node prints before the error. */
+export interface Place {
+  /** The `<name>:<line>`, source line and caret Node prints before the error, an empty line last. */
   readonly head: string;
   readonly message: string;
   readonly pos: number;
@@ -99,7 +102,12 @@ interface PlacingParser {
 }
 
 /** acorn's place of the fault V8 words as `words`; where V8 looks back from it, V8's underline. */
-function placeOf(name: string, source: string, module: boolean, words = ''): Place | null {
+export function placeOf(
+  name: string,
+  source: string,
+  sourceType: 'module' | 'commonjs' | 'script',
+  words = '',
+): Place | null {
   const Base = Parser as unknown as new (options: Options, input: string) => PlacingParser;
   let declared = { start: 0, end: 0 };
   class Placing extends Base {
@@ -111,7 +119,7 @@ function placeOf(name: string, source: string, module: boolean, words = ''): Pla
   const parser = new Placing(
     {
       ecmaVersion: 'latest',
-      sourceType: module ? 'module' : 'commonjs',
+      sourceType,
       allowHashBang: true,
     },
     source,
@@ -136,8 +144,9 @@ function placeOf(name: string, source: string, module: boolean, words = ''): Pla
     else if (words.startsWith('Missing initializer') && declared.end === before.end)
       marked = declared;
     else if (
-      words.startsWith('await is only') &&
-      source.slice(before.start, before.end) === 'await'
+      message.startsWith("'new.target' can") ||
+      words.startsWith('missing ) after') ||
+      (words.startsWith('await is only') && source.slice(before.start, before.end) === 'await')
     )
       marked = before;
     const { line: number, column } = getLineInfo(source, marked.start);
@@ -249,7 +258,7 @@ function faultOf(source: string, format: Format): unknown {
   // A hashbang line is a comment to V8 at the start of input only.
   const body = source.replace(/^#!/u, '//');
   if (format === 'module') {
-    const place = placeOf('', source, true);
+    const place = placeOf('', source, 'module');
     return place === null ? undefined : new SyntaxError(moduleFault(body, place));
   }
   try {
@@ -261,7 +270,7 @@ function faultOf(source: string, format: Format): unknown {
       if (MODULE_SYNTAX.includes(fault.message)) return undefined;
       if (detectJavaScriptKind(undefined, source, true) === 'esm') return undefined;
     }
-    const place = placeOf('', source, false);
+    const place = placeOf('', source, 'commonjs');
     const closed = place && closing(source, place, fault.message);
     return closed ? new SyntaxError(closed) : fault;
   }
@@ -282,6 +291,6 @@ export async function checkNodeSyntax(
   const fault = faultOf(source, format);
   if (fault === undefined) return;
   if (fault instanceof SyntaxError)
-    fault.stack = `${placeOf(name, source, format === 'module', fault.message)?.head ?? `${name}\n\n`}SyntaxError: ${fault.message}`;
+    fault.stack = `${placeOf(name, source, format === 'module' ? 'module' : 'commonjs', fault.message)?.head ?? `${name}\n\n`}SyntaxError: ${fault.message}`;
   throw fault;
 }
