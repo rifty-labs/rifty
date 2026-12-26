@@ -7,10 +7,10 @@ import { GitIndexManager } from 'isomorphic-git/managers';
 import { FileSystem } from 'isomorphic-git/models';
 import { UnmergedPathsError } from './errors.ts';
 import type { GitFs } from './fs-adapter.ts';
-import { named, pathspecMatch } from './pathspec.ts';
+import { selectPaths } from './pathspec.ts';
 import { gitdirOf } from './repo-config.ts';
 import { type Change, type Stat, changedPaths, same } from './switch-tree.ts';
-import { NO_FILE, parentsOf } from './worktree-entry.ts';
+import { GITLINK, NO_FILE, parentsOf } from './worktree-entry.ts';
 
 /** The commit's files the caller wrote, each as it was right after. */
 export type Written = Map<string, Stat>;
@@ -59,24 +59,25 @@ export async function resetIndex(
   await GitIndexManager.acquire({ fs: new FileSystem(fs), gitdir, cache }, async (index) => {
     const staged = new Map(index.entries.map((entry) => [entry.path, entry]));
     for (const path of index.unmergedPaths) staged.delete(path);
-    const known = [...new Set([...target.keys(), ...staged.keys(), ...index.unmergedPaths])];
-    const matches = (filepath: string, spec: string): boolean =>
-      [staged.get(filepath), target.get(filepath)?.to].some((entry) =>
-        pathspecMatch(named({ filepath, mode: entry?.mode ?? 0 }), spec),
-      );
-    for (const spec of pathspecs ?? [])
-      if (!known.some((path) => matches(path, spec))) noMatch?.(spec);
-    const selected = (path: string): boolean =>
-      pathspecs?.some((spec) => matches(path, spec)) ?? true;
+    const known = new Set([...target.keys(), ...staged.keys(), ...index.unmergedPaths]);
+    const selected =
+      pathspecs === undefined
+        ? known
+        : selectPaths(
+            known,
+            pathspecs,
+            (path) => staged.get(path)?.mode === GITLINK || target.get(path)?.to?.mode === GITLINK,
+            noMatch,
+          );
     const write = [...target].flatMap(([path, { to }]) =>
-      to && selected(path) && (written?.has(path) || !same(staged.get(path), to))
+      to && selected.has(path) && (written?.has(path) || !same(staged.get(path), to))
         ? [{ path, ...to }]
         : [],
     );
     const placed = new Set(write.map(({ path }) => path));
     const above = new Set([...placed].flatMap(parentsOf));
     for (const path of known) {
-      const gone = !overlay && selected(path) && !target.has(path);
+      const gone = !overlay && selected.has(path) && !target.has(path);
       // A file and a directory do not share a name.
       const barred = above.has(path) || parentsOf(path).some((parent) => placed.has(parent));
       if (gone || barred || placed.has(path)) index.delete({ filepath: path });
