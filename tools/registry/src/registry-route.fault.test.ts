@@ -782,6 +782,16 @@ describe('native package managers in a lock lane', () => {
     registryLaneEnv('live', { env });
     expect([env.RIFTY_REGISTRY, env.npm_config_registry]).toEqual(['live', 'x']);
   });
+
+  it.each(['lock', 'live'] as const)('a %s lane prints no update notice (#1610)', (mode) => {
+    const env: NodeJS.ProcessEnv = { NPM_CONFIG_UPDATE_NOTIFIER: 'true' };
+    registryLaneEnv(mode, { tier: 'coi', env });
+    const notifier = Object.entries(env).filter(([key]) => /update.notifier/i.test(key));
+    expect(notifier).toEqual([
+      ['npm_config_update_notifier', 'false'],
+      ['pnpm_config_update_notifier', 'false'],
+    ]);
+  });
 });
 
 describe('nightly selection', () => {
