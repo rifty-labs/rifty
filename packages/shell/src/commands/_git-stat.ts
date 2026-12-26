@@ -69,11 +69,19 @@ export async function listedFiles(
 }
 
 /** The end of a name in `width` columns, from a `/` where there is one. */
-function shortened(name: string, width: number): string {
-  if (columns(name) <= width) return name;
-  const rest = [...name];
-  while (rest.length > 0 && columns(rest.join('')) > width - 3) rest.shift();
-  return `...${rest.slice(Math.max(rest.indexOf('/'), 0)).join('')}`;
+function paddedName(name: string, size: number, width: number): string {
+  if (size <= width) return name + ' '.repeat(width - size);
+  // Drop whole code points, counting columns for the fit and UTF-16 units for the slice.
+  let excess = size - width + 3;
+  let start = 0;
+  for (const char of name) {
+    start += char.length;
+    excess -= columns(char);
+    if (excess <= 0) break;
+  }
+  const slash = name.indexOf('/', start);
+  const shown = `...${name.slice(slash < 0 ? start : slash)}`;
+  return shown + ' '.repeat(Math.max(0, width - columns(shown)));
 }
 
 export function changedLine(files: readonly ChangedFile[]): string {
@@ -93,12 +101,16 @@ export function statText(
   { width, nameWidth, graphWidth, count }: StatOptions,
   { quote, columns: across }: Page,
 ): string {
-  const rows = files.slice(0, count || files.length).map(({ filepath, lines, sizes }) => ({
-    name: quote(filepath),
-    added: lines?.added ?? 0,
-    deleted: lines?.deleted ?? 0,
-    binary: lines ? undefined : sizes ? ` ${sizes[0]} -> ${sizes[1]} bytes` : '',
-  }));
+  const rows = files.slice(0, count || files.length).map(({ filepath, lines, sizes }) => {
+    const name = quote(filepath);
+    return {
+      name,
+      size: columns(name),
+      added: lines?.added ?? 0,
+      deleted: lines?.deleted ?? 0,
+      binary: lines ? undefined : sizes ? ` ${sizes[0]} -> ${sizes[1]} bytes` : '',
+    };
+  });
   const most = Math.max(0, ...rows.map(({ added, deleted }) => added + deleted));
   const number = Math.max(
     `${most}`.length,
@@ -109,7 +121,7 @@ export function statText(
   const room = wide - 6 - number;
   let names = Math.min(
     nameWidth || Number.POSITIVE_INFINITY,
-    Math.max(0, ...rows.map(({ name }) => columns(name))),
+    Math.max(0, ...rows.map(({ size }) => size)),
   );
   const bars = Math.max(most, ...rows.map(({ binary = '' }) => binary.length - 1));
   let graph = Math.min(graphWidth || bars, bars);
@@ -122,9 +134,8 @@ export function statText(
   const scaled = (n: number): number =>
     n === 0 || most <= graph ? n : 1 + Math.floor((n * (graph - 1)) / most);
   let text = '';
-  for (const { name, added, deleted, binary } of rows) {
-    const shown = shortened(name, names);
-    text += ` ${shown}${' '.repeat(Math.max(0, names - columns(shown)))} | `;
+  for (const { name, size, added, deleted, binary } of rows) {
+    text += ` ${paddedName(name, size, names)} | `;
     if (binary !== undefined) {
       text += `${'Bin'.padStart(number)}${binary}\n`;
       continue;
