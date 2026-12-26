@@ -5,7 +5,7 @@ title: git commit names renames in its summary and takes the options it refuses 
 created: 2026-12-24
 why: after `git mv a b` the summary says one file deleted and one created; `-s`, `--date`, `--fixup`, `--dry-run` and others end with 128
 sources: [packages/shell/tests/git-commit.integration.test.ts, git 2.56.1, PR #1508 review]
-code: [packages/shell/src/commands/_git-commit.ts, packages/git/src/commit-tree.ts, packages/git/src/line-count.ts]
+code: [packages/shell/src/commands/_git-commit.ts, packages/git/src/commit-tree.ts]
 ---
 
 ## Context
@@ -13,11 +13,6 @@ code: [packages/shell/src/commands/_git-commit.ts, packages/git/src/commit-tree.
 - `git mv a b && git commit -m x`: git ` rename a => b (100%)`, rifty ` delete mode 100644 a` and
   ` create mode 100644 b`. git also finds similar files, not only equal ones, and names a file with
   little left ` rewrite f (90%)`. The same search serves `status` and `diff`.
-- Line counts: git's own diff gives up on lines that repeat often and counts more than a shortest edit:
-  45 of 5000 changed files of this repository, by 1 to 18 lines a side in those looked at.
-- Counting is slow where many lines repeat and the first and the last ones differ: JSON of 100 000 lines 2.3 s,
-  300 000 lines 21 s (git 0.15 s); the commit is made by then, `-q` counts nothing.
-  PR #1464 replaces the comparison (150 000 lines in 0.2 s): `line-count.ts` goes with it.
 - Refused by name: `--dry-run`, `-s`, `--date`, `-c`/`-C`, `--fixup`, `--squash`, `--reset-author`, `--trailer`, `-v`, `-p`,
   `--short`, `--porcelain`, `--pathspec-from-file`, pathspecs with globs or magic,
   `--author` with a name to look for in the history, `-e`, `commit.cleanup` `strip` and `verbatim`,
