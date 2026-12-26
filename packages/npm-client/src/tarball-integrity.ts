@@ -1,4 +1,5 @@
 /** Tarball cache layout and SRI integrity (ADR-0023): no installer, no VFS. */
+import { hostDigest } from '@riftydev/vfs/internal';
 import type { VersionManifest } from './registry.ts';
 
 export const TARBALL_CACHE_ROOT = '/.rifty/tarball-cache';
@@ -43,10 +44,9 @@ export async function computeIntegrity(
   algorithm: IntegrityAlgorithm = 'sha512',
   host?: Pick<SubtleCrypto, 'digest'>,
 ): Promise<string> {
-  const digest = await (host ?? crypto.subtle).digest(
-    WEBCRYPTO_NAMES[algorithm],
-    bytes as unknown as BufferSource,
-  );
+  const source = bytes as unknown as BufferSource;
+  const name = WEBCRYPTO_NAMES[algorithm];
+  const digest = await (host ? host.digest(name, source) : hostDigest(name, source));
   const bin = String.fromCharCode(...new Uint8Array(digest));
   const b64 = btoa(bin);
   return `${algorithm}-${b64}`;

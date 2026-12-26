@@ -160,6 +160,7 @@ export interface SafeFinalizationRegistryLike<T> {
 
 /** The members rifty's own code reads (Node's object has ≈ 814; each typed as Node builds it). */
 export interface Primordials {
+  readonly ArrayBufferIsView: (value: unknown) => boolean;
   readonly ArrayPrototypePush: Uncurried<number, unknown[]>;
   readonly ArrayPrototypeSlice: <T>(self: readonly T[], start?: number, end?: number) => T[];
   readonly ArrayPrototypeSort: <T>(self: T[]) => T[];

@@ -9,6 +9,19 @@ import {
 import { registryLockFile } from '../registry-locks/locks.ts';
 import { bootOwner, closeOwner, execLine, gotoHarness, writeOwnerFile } from './fixtures.ts';
 
+const SUBMODULE_PROGRAM = `
+const { execFile, execFileSync } = require('node:child_process');
+const args = ['branch', '-m', 'taken'];
+const say = (error, out, err) =>
+  console.log([error?.code ?? error?.status, JSON.stringify(out), err.split(' (')[0]].join(' '));
+try {
+  execFileSync('git', args, { encoding: 'utf8', stdio: 'pipe' });
+} catch (error) {
+  say(error, error.stdout, error.stderr);
+}
+execFile('git', args, say);
+`;
+
 // COI Workbench terminal: a guest runs `sh -c '<script>'` with `.bin` on PATH (ADR-0595).
 test('a script runner guest runs sh -c with PATH bins as Node does', async ({ page }) => {
   test.setTimeout(120_000);
@@ -30,6 +43,25 @@ test('a script runner guest runs sh -c with PATH bins as Node does', async ({ pa
     await closeOwner(page);
   }
 });
+
+const LOG_PROGRAM = `
+const git = require('simple-git')();
+(async () => {
+  const { latest, total } = await git.log();
+  console.log(JSON.stringify([total, latest.message, latest.refs]));
+  const between = await git.log({ from: 'HEAD~1', to: 'HEAD' });
+  console.log(JSON.stringify([between.total, between.latest.hash === latest.hash]));
+  const own = await git.log({ format: { who: '%an', at: '%ad' }, '--date': 'raw' });
+  console.log(JSON.stringify([own.latest.who, /^\\d+ [+-]\\d{4}$/.test(own.latest.at)]));
+  const kept = await git.stashList();
+  console.log(JSON.stringify([kept.total, kept.latest.message]));
+})();
+`;
+const LOG_PROGRAM_OUTPUT = `[4,"one line","HEAD -> topic"]
+[1,true]
+["T",true]
+[1,"On topic: kept"]
+`;
 
 // Readings: Node 24.16.0, git 2.53.0, simple-git 3.36.0 on Linux, 2026-12-23.
 test('programs run git: a script, simple-git, an npm script', async ({ page }) => {
@@ -54,11 +86,33 @@ test('programs run git: a script, simple-git, an npm script', async ({ page }) =
     'simple.cjs': `
 const git = require('simple-git')();
 (async () => {
-  await git.init();
+  console.log(JSON.stringify((await git.init()).existing));
   await git.add('.');
   console.log(JSON.stringify(await git.diff(['--cached', '--name-only'])));
   await git.raw('config', 'user.name', 'T');
   console.log(JSON.stringify(await git.raw('config', 'user.name')));
+  const said = await git.raw('commit', '-m', 'one path', '.npmrc');
+  console.log(JSON.stringify(said.replace(/ \\w{7}\\]/, ' …]')));
+})();
+`,
+    'status.cjs': `
+const git = require('simple-git')();
+const { appendFileSync, mkdirSync, writeFileSync } = require('node:fs');
+const status = async () => {
+  const { current, tracking, ahead, behind, not_added, created, modified } = await git.status();
+  console.log(JSON.stringify({ current, tracking, ahead, behind, not_added, created, modified }));
+};
+(async () => {
+  await status();
+  await git.raw('commit', '-m', 'files');
+  await git.raw('checkout', '-b', 'topic');
+  await git.raw('config', 'branch.topic.remote', '.');
+  await git.raw('config', 'branch.topic.merge', 'refs/heads/main');
+  await git.raw('commit', '--amend', '-m', 'again');
+  mkdirSync('new dir');
+  writeFileSync('new dir/note one', '1');
+  appendFileSync('.npmrc', '\\n');
+  await status();
 })();
 `,
   };
@@ -72,16 +126,35 @@ const git = require('simple-git')();
       await writeOwnerFile(page, `/scratch/${name}`, text);
     await run('npm install --ignore-scripts');
     expect(await run('node simple.cjs')).toBe(
-      `${JSON.stringify('.gitignore\n.npmrc\npackage.json\nsimple.cjs\n')}\n${JSON.stringify('T\n')}\n`,
+      `true\n${JSON.stringify('.gitignore\n.npmrc\npackage.json\nsimple.cjs\nstatus.cjs\n')}\n${JSON.stringify('T\n')}\n${JSON.stringify('[main …] one path\n 1 file changed, 3 insertions(+)\n create mode 100644 .npmrc\n')}\n`,
     );
-    // The template's own first commit holds package.json.
+    // The template's own first commit holds package.json; the commit of one path left the rest staged.
     expect(await run('npm run --silent changed')).toBe(
-      'A  .gitignore\nA  .npmrc\nM  package.json\nA  simple.cjs\n',
+      'A  .gitignore\nM  package.json\nA  simple.cjs\nA  status.cjs\n',
     );
+    expect((await run('node status.cjs')).trimEnd().split('\n')).toEqual([
+      '{"current":"main","tracking":null,"ahead":0,"behind":0,"not_added":[],"created":[".gitignore","simple.cjs","status.cjs"],"modified":["package.json"]}',
+      '{"current":"topic","tracking":"main","ahead":1,"behind":1,"not_added":["new dir/note one"],"created":[],"modified":[".npmrc"]}',
+    ]);
+    // Without -u a new directory is one row.
+    expect(await run('npm run --silent changed')).toBe(' M .npmrc\n?? "new dir/"\n');
     await writeOwnerFile(page, '/scratch/program/note one.txt', 'note\n');
     await writeOwnerFile(page, '/scratch/program/program.cjs', GIT_PROGRAM);
     await run('cd program');
     expect(await run('node program.cjs')).toBe(GIT_PROGRAM_OUTPUT);
+    // In a submodule `.git` is a file: its git is refused, the repository around it stays.
+    await writeOwnerFile(page, '/scratch/lib/.git', 'gitdir: ../.git/modules/lib\n');
+    await writeOwnerFile(page, '/scratch/lib/rename.cjs', SUBMODULE_PROGRAM);
+    await run('cd ../lib');
+    expect(await run('node rename.cjs')).toBe('128 "" Not implemented: git.gitfile\n'.repeat(2));
+    expect((await execLine(page, 'git branch -m taken')).exit).toBe(128);
+    expect(await run('cd .. && git branch --show-current')).toBe('topic\n');
+    await writeOwnerFile(page, '/scratch/.npmrc', `${files['.npmrc']}fund=false\n`);
+    await run("git add .npmrc && git commit -m 'one line'");
+    await writeOwnerFile(page, '/scratch/.npmrc', '');
+    await run('git stash push -m kept');
+    await writeOwnerFile(page, '/scratch/log.cjs', LOG_PROGRAM);
+    expect(await run('node log.cjs')).toBe(LOG_PROGRAM_OUTPUT);
   } finally {
     await closeOwner(page);
   }

@@ -26,13 +26,22 @@ import {
 } from '@riftydev/io';
 import { type PortHandler, kPreviewBridge } from '../port-registrations.ts';
 import { channelNameFor, openHostBroadcastChannel } from '../ws/bridge.ts';
+import * as exchanges from './answer-until-drained.ts';
+import {
+  type PreviewRequestBody,
+  STREAM_DRAIN_TIMEOUT,
+  bodyStreamFromChunks,
+  createDrainDeadline,
+  drainBodyWithDeadline,
+  unboundedBodyError,
+} from './frame-body.ts';
 import { injectPreviewWebSocketBridge } from './preview-html-inject.ts';
 import {
-  bodyStreamFromChunks,
   getPreviewTransportError,
   markPreviewTransportError,
   plainPreviewResponse,
 } from './preview-transport-error.ts';
+import { REALM, holdRealm } from './realm-life.ts';
 
 /**
  * Version of the page↔worker preview-port wire-frame. Net-local — see the
@@ -51,15 +60,12 @@ export const PREVIEW_PORT_FRAME_VERSION = '2';
 /** Max bytes per `reply-stream-chunk` — bounds a single structured clone. */
 const MAX_CHUNK_BYTES = 64 * 1024;
 const DEFAULT_STREAM_DRAIN_TIMEOUT_MS = 30_000;
-const STREAM_DRAIN_TIMEOUT = Symbol('preview-port-stream-drain-timeout');
-type PreviewRequestBody = Uint8Array | readonly Uint8Array[] | null;
 
 export interface PreviewPortScopeOptions {
   /**
    * Optional run-scoped discriminator. A page bridge only talks to worker
    * responders carrying the same scope, preventing stale same-port dev-server
-   * workers from racing replies on the shared BroadcastChannel. Live loopback
-   * ignores this; bind-claim owns port uniqueness.
+   * workers from racing replies on the shared BroadcastChannel.
    */
   readonly scope?: string;
 }
@@ -95,24 +101,17 @@ export type PreviewPortFrame =
       readonly url: string;
       readonly headers: Readonly<Record<string, string>>;
       readonly body: PreviewRequestBody;
-      // ADR-0180: a service-to-service client consumes chunks LIVE (pushes them
-      // into its IncomingMessage as they arrive). When set, the server streams
-      // all non-null bodies including SSE — no SSE refusal, no buffered-drain
-      // deadline (those protect the page consumer, which buffers until end).
-      readonly live?: boolean;
+      /** The client's realm, whose lock is held (`realm-life.ts`). */
+      readonly realm?: string;
       // Run-scoped discriminator (origin/main): a page bridge only talks to
       // worker responders carrying the same scope — stale same-port dev-server
       // workers can't race replies on the shared channel.
       readonly scope?: string;
-      /** HTTP injection metadata; omitted by old/live callers → `/preview/`. */
+      /** HTTP injection metadata; omitted by old callers → `/preview/`. */
       readonly previewPrefix?: string;
     }
   | {
-      // ADR-0180: ownership probe. A realm receiving a `request` for a port it
-      // OWNS emits this IMMEDIATELY (before running the handler), so the client
-      // separates "no realm owns the port" (→ ECONNREFUSED) from "slow handler".
-      readonly type: 'accept';
-      readonly v: string;
+      readonly type: 'cancel'; // The client left: the request's connection ends.
       readonly requestId: string;
     }
   | {
@@ -265,6 +264,15 @@ function nextRequestId(): string {
   return `r${++counter}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+const withSource = (response: Response, source?: PreviewTransportErrorSource): Response =>
+  source === undefined ? response : markPreviewTransportError(response, source);
+
+/** The answer of a `reply` frame; its bytes are this realm's own copy already. */
+function bufferedResponse(frame: PreviewPortFrame & { type: 'reply' }): Response {
+  const { status, statusText, headers } = frame;
+  return new Response(frame.body as BodyInit | null, { status, statusText, headers });
+}
+
 /**
  * Worker side. Open the bridge channel and serve every `request` frame through
  * `dispatch`. Per ADR-0048 the reply mode is chosen PER REQUEST from the
@@ -285,32 +293,19 @@ export function serveCrossRealmPreview(
   const channel = openHostBroadcastChannel(channelName);
   const streamDrainTimeoutMs = opts.streamDrainTimeoutMs ?? DEFAULT_STREAM_DRAIN_TIMEOUT_MS;
 
-  const onMessage = async (event: MessageEvent): Promise<void> => {
-    const frame = event.data as PreviewPortFrame;
-    if (frame.type !== 'request') return;
-    const live = frame.live === true;
-    if (
-      !live &&
-      (opts.scope !== undefined || frame.scope !== undefined) &&
-      frame.scope !== opts.scope
-    )
+  const answer = async (
+    frame: PreviewPortFrame & { type: 'request' },
+    exchange: exchanges.Client,
+  ): Promise<void> => {
+    if ((opts.scope !== undefined || frame.scope !== undefined) && frame.scope !== opts.scope)
       return;
     const requestId = frame.requestId;
     const wantsStream = frame.v === PREVIEW_PORT_FRAME_VERSION;
 
-    // ADR-0180 ownership signal: emitted BEFORE dispatch so a slow handler is
-    // still recognised as the port owner at once (separates no-listener from
-    // slow-app on the client). Harmlessly ignored by the page preview consumer.
-    channel.postMessage({
-      type: 'accept',
-      v: PREVIEW_PORT_FRAME_VERSION,
-      requestId,
-    } satisfies PreviewPortFrame);
-
     const headers = Object.fromEntries(
       Object.entries(frame.headers).filter(([key]) => key !== 'accept-encoding'),
     );
-    const requestInit: RequestInit = { method: frame.method, headers };
+    const requestInit: RequestInit = { method: frame.method, headers, signal: exchange.signal };
     if (frame.body !== null && frame.method !== 'GET' && frame.method !== 'HEAD') {
       requestInit.body = bodyStreamFromChunks(frame.body);
       (requestInit as RequestInit & { duplex?: 'half' }).duplex = 'half';
@@ -322,7 +317,7 @@ export function serveCrossRealmPreview(
       previewPrefix = normalizePreviewPrefix(
         frame.previewPrefix === undefined ? DEFAULT_PREVIEW_PREFIX : frame.previewPrefix,
       );
-      response = await dispatch(new Request(frame.url, requestInit));
+      response = await exchange.run(dispatch, new Request(frame.url, requestInit));
     } catch (err) {
       // Report on the legacy (version-unvalidated) `error` frame so even a
       // pre-ADR-0048 page understands it.
@@ -341,10 +336,8 @@ export function serveCrossRealmPreview(
     // `streamDrainTimeoutMs` so a chunked log tail / NDJSON feed fails loud
     // instead of keeping the page accumulator alive forever.
     // A buffering consumer (the page preview) would accumulate an unending SSE
-    // body until `end` that never comes — refuse it loud. A `live` consumer
-    // (ADR-0180 service-to-service) reads chunks as they arrive, so SSE streams
-    // fine and is NOT refused.
-    if (response.body !== null && isEventStream(response.headers) && !live) {
+    // body until `end` that never comes — refuse it loud.
+    if (response.body !== null && isEventStream(response.headers)) {
       const ceiling = new NotImplementedError(
         'net.preview.cross-realm-sse-drain',
         'text/event-stream needs true end-to-end streaming (M12, ADR-0017); the cross-realm preview bridge buffers until end',
@@ -363,11 +356,9 @@ export function serveCrossRealmPreview(
     // ADR-0189: every text/html preview document gets the generic WebSocket
     // bridge script injected (buffered v1 — the body must be whole to rewrite,
     // so html always takes the buffered `reply`, which every peer decodes).
-    // The request hop already strips accept-encoding, so a content-encoded
-    // html body means an unconditional compressor: decodable codings
-    // (gzip/deflate) are decompressed and re-served identity so the injection
-    // still lands; anything else is refused LOUD — a silent uninjected pass
-    // would strand the page's loopback WS with no cause in sight.
+    // A page's accept-encoding was stripped: a coded html body is an unconditional
+    // compressor's. gzip/deflate are decoded, so the injection lands; another coding is
+    // refused LOUD: uninjected, the page's loopback WS would strand with no cause in sight.
     if (response.body !== null && isHtml(response.headers)) {
       const refuse = (feature: string, hint: string): void => {
         const ceiling = new NotImplementedError(feature, hint);
@@ -507,17 +498,11 @@ export function serveCrossRealmPreview(
     } satisfies PreviewPortFrame);
 
     const reader = response.body.getReader();
-    // Live (service-to-service) consumers read chunks as they arrive, so there
-    // is no buffered-until-end accumulator to bound — skip the drain deadline so
-    // a long-lived SSE/NDJSON feed streams indefinitely (the client's own
-    // no-progress timer reaps a dead peer).
-    const deadline = live ? null : createDrainDeadline(streamDrainTimeoutMs);
+    const deadline = createDrainDeadline(streamDrainTimeoutMs);
     let seq = 0;
     try {
       for (;;) {
-        const read = deadline
-          ? await Promise.race([reader.read(), deadline.promise])
-          : await reader.read();
+        const read = await Promise.race([reader.read(), deadline.promise]);
         if (read === STREAM_DRAIN_TIMEOUT) {
           const ceiling = unboundedBodyError(streamDrainTimeoutMs);
           await reader.cancel(ceiling).catch(() => {});
@@ -554,79 +539,16 @@ export function serveCrossRealmPreview(
         message: err instanceof Error ? err.message : String(err),
       } satisfies PreviewPortFrame);
     } finally {
-      deadline?.clear();
+      deadline.clear();
       reader.releaseLock();
     }
   };
 
-  channel.addEventListener('message', onMessage as unknown as EventListener);
-
-  let torn = false;
-  return (): void => {
-    if (torn) return;
-    torn = true;
-    channel.removeEventListener('message', onMessage as unknown as EventListener);
-    channel.close();
-  };
-}
-
-async function drainBodyWithDeadline(
-  body: ReadableStream<Uint8Array>,
-  timeoutMs: number,
-): Promise<Uint8Array> {
-  const reader = body.getReader();
-  const deadline = createDrainDeadline(timeoutMs);
-  const parts: Uint8Array[] = [];
-  let total = 0;
-  try {
-    for (;;) {
-      const read = await Promise.race([reader.read(), deadline.promise]);
-      if (read === STREAM_DRAIN_TIMEOUT) {
-        const ceiling = unboundedBodyError(timeoutMs);
-        await reader.cancel(ceiling).catch(() => {});
-        throw ceiling;
-      }
-      const { done, value } = read;
-      if (done) break;
-      if (!value || value.byteLength === 0) continue;
-      parts.push(value);
-      total += value.byteLength;
-    }
-  } finally {
-    deadline.clear();
-    reader.releaseLock();
-  }
-  const out = new Uint8Array(total);
-  let off = 0;
-  for (const part of parts) {
-    out.set(part, off);
-    off += part.byteLength;
-  }
-  return out;
-}
-
-function createDrainDeadline(timeoutMs: number): {
-  readonly promise: Promise<typeof STREAM_DRAIN_TIMEOUT>;
-  clear(): void;
-} {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const promise = new Promise<typeof STREAM_DRAIN_TIMEOUT>((resolve) => {
-    timer = setTimeout(() => resolve(STREAM_DRAIN_TIMEOUT), timeoutMs);
+  return exchanges.answerUntilDrained(channel, (data, out) => {
+    const frame = data as PreviewPortFrame;
+    if (frame.type !== 'request') return undefined;
+    return exchanges.answerClient(channel, frame, (client) => answer(frame, client), out);
   });
-  return {
-    promise,
-    clear(): void {
-      if (timer !== undefined) clearTimeout(timer);
-      timer = undefined;
-    },
-  };
-}
-
-function unboundedBodyError(timeoutMs: number): NotImplementedError {
-  return new NotImplementedError(
-    'net.preview.cross-realm-unbounded-body',
-    `cross-realm preview buffers response bodies until end; body did not finish within ${timeoutMs}ms`,
-  );
 }
 
 /**
@@ -671,7 +593,7 @@ interface StreamAccumulator {
 
 interface Waiter {
   resolve(response: Response): void;
-  timer: ReturnType<typeof setTimeout>;
+  timer: ReturnType<typeof setTimeout> | undefined;
   accum?: StreamAccumulator;
 }
 
@@ -699,10 +621,10 @@ export function bridgeCrossRealmPreview(
     const w = pending.get(requestId);
     if (!w) return;
     clearTimeout(w.timer);
-    w.timer = setTimeout(() => {
-      pending.delete(requestId);
-      w.resolve(plain(`preview-port bridge timeout after ${timeoutMs}ms`, 502));
-    }, timeoutMs);
+    w.timer = setTimeout(
+      () => abandon(requestId, w, plain(`preview-port bridge timeout after ${timeoutMs}ms`, 502)),
+      timeoutMs,
+    );
   };
 
   /** Resolve + remove a waiter (clears its timer and accumulator together). */
@@ -712,35 +634,23 @@ export function bridgeCrossRealmPreview(
     w.resolve(response);
   };
 
+  const abandon = (requestId: string, w: Waiter, response: Response): void => {
+    channel.postMessage({ type: 'cancel', requestId } satisfies PreviewPortFrame);
+    settle(requestId, w, response);
+  };
+
   const onMessage = (event: MessageEvent): void => {
     const frame = event.data as PreviewPortFrame;
     // `request` is inbound to the worker; `claim`/`claim-deny` are the bind-claim
     // protocol (ADR-0186) on the same channel — none is a reply this bridge awaits.
-    if (frame.type === 'request' || frame.type === 'claim' || frame.type === 'claim-deny') return;
+    if (!('requestId' in frame) || frame.type === 'request' || frame.type === 'cancel') return;
     const waiter = pending.get(frame.requestId);
     if (!waiter) return; // unknown/late frame, or another bridge instance's
 
     switch (frame.type) {
-      case 'reply': {
-        const body: BodyInit | null = frame.body
-          ? (() => {
-              const copy = new ArrayBuffer(frame.body.byteLength);
-              new Uint8Array(copy).set(frame.body);
-              return copy;
-            })()
-          : null;
-        const resp = new Response(body, {
-          status: frame.status,
-          statusText: frame.statusText,
-          headers: frame.headers,
-        });
-        settle(
-          frame.requestId,
-          waiter,
-          frame.transportError ? markPreviewTransportError(resp, frame.transportError) : resp,
-        );
+      case 'reply':
+        settle(frame.requestId, waiter, withSource(bufferedResponse(frame), frame.transportError));
         return;
-      }
       case 'error':
         settle(frame.requestId, waiter, plain(frame.message, 502));
         return;
@@ -750,7 +660,7 @@ export function bridgeCrossRealmPreview(
             expected: PREVIEW_PORT_FRAME_VERSION,
             got: frame.v,
           });
-          settle(frame.requestId, waiter, plain('preview-port frame version mismatch', 503));
+          abandon(frame.requestId, waiter, plain('preview-port frame version mismatch', 503));
           return;
         }
         waiter.accum = {
@@ -767,7 +677,7 @@ export function bridgeCrossRealmPreview(
       case 'reply-stream-chunk': {
         const accum = waiter.accum;
         if (!accum || frame.seq !== accum.nextSeq) {
-          settle(frame.requestId, waiter, plain('preview-port frame loss detected', 502));
+          abandon(frame.requestId, waiter, plain('preview-port frame loss detected', 502));
           return;
         }
         // #22a: BroadcastChannel already structured-cloned frame.data into a
@@ -782,7 +692,7 @@ export function bridgeCrossRealmPreview(
       case 'reply-stream-end': {
         const accum = waiter.accum;
         if (!accum || frame.seq !== accum.nextSeq) {
-          settle(frame.requestId, waiter, plain('preview-port frame loss detected', 502));
+          abandon(frame.requestId, waiter, plain('preview-port frame loss detected', 502));
           return;
         }
         const total = accum.chunks.reduce((n, c) => n + c.byteLength, 0);
@@ -797,11 +707,7 @@ export function bridgeCrossRealmPreview(
           statusText: accum.statusText,
           headers: accum.headers,
         });
-        settle(
-          frame.requestId,
-          waiter,
-          accum.transportError ? markPreviewTransportError(resp, accum.transportError) : resp,
-        );
+        settle(frame.requestId, waiter, withSource(resp, accum.transportError));
         return;
       }
       case 'reply-stream-error':
@@ -834,16 +740,15 @@ export function bridgeCrossRealmPreview(
       body: bodyBytes,
       ...(scope === undefined ? {} : { scope }),
       previewPrefix,
+      realm: REALM,
     };
-    const promise = new Promise<Response>((resolve) => {
-      const timer = setTimeout(() => {
-        pending.delete(requestId);
-        resolve(plain(`preview-port bridge timeout after ${timeoutMs}ms`, 502));
-      }, timeoutMs);
-      pending.set(requestId, { resolve, timer });
+    return new Promise<Response>((resolve, reject) => {
+      pending.set(requestId, { resolve, timer: undefined });
+      arm(requestId);
+      holdRealm().then(() => {
+        if (pending.has(requestId)) channel.postMessage(frame);
+      }, reject);
     });
-    channel.postMessage(frame);
-    return promise;
   };
 
   const handler = (async (request: Request): Promise<Response> => {
@@ -866,192 +771,11 @@ export function bridgeCrossRealmPreview(
   handler.dispose = (): void => {
     if (torn) return;
     torn = true;
-    for (const [, waiter] of pending) {
-      clearTimeout(waiter.timer);
-      waiter.resolve(plain('preview-port bridge disposed', 502));
-    }
-    pending.clear();
+    for (const [requestId, waiter] of pending)
+      abandon(requestId, waiter, plain('preview-port bridge disposed', 502));
     channel.removeEventListener('message', onMessage as unknown as EventListener);
     channel.close();
   };
 
   return handler;
-}
-
-/**
- * CLIENT side of cross-realm `http.request`/`get` loopback (ADR-0180). Called by
- * `routeClientRequest`'s `{kind:'refused'}` branch (a loopback port with no
- * LOCAL handler) BEFORE it decides `ECONNREFUSED`. Posts a `request` frame
- * declaring `live` consumption and resolves:
- *
- *  - the owning realm's `Response` — once an `accept` frame confirms a realm
- *    owns the port and the reply lands. A streamed reply's body is a LIVE
- *    `ReadableStream` fed from `reply-stream-*` frames AS THEY ARRIVE, so an
- *    SSE/NDJSON service-to-service feed reaches the caller chunk-by-chunk
- *    (the caller wraps it in `IncomingMessageFromFetch`, which pushes each
- *    chunk to the Node `Readable`); or
- *  - `null` when NO realm emits `accept` within `probeTimeoutMs` — the caller
- *    then emits Node-shaped `ECONNREFUSED` (the realm-local registry IS the
- *    whole namespace; an unowned port is a dead end).
- *
- * The caller MUST consult the local registry first (`{kind:'local'}`); this
- * fires only on a local miss (ADR-0180 D4). Same-origin only (BroadcastChannel).
- *
- * Note (M12, ADR-0017): no cross-realm backpressure/cancel yet — if the caller
- * cancels mid-stream the client stops listening, but the owning realm keeps
- * draining its body until it ends.
- */
-export function dispatchCrossRealmLoopback(
-  port: number,
-  req: PreviewDispatchStruct,
-  opts: { readonly probeTimeoutMs?: number; readonly idleTimeoutMs?: number } = {},
-): Promise<Response | null> {
-  const probeTimeoutMs = opts.probeTimeoutMs ?? 1000;
-  const idleTimeoutMs = opts.idleTimeoutMs ?? 30_000;
-  const channel = openHostBroadcastChannel(channelNameFor(previewPortChannelUrl(port)));
-  const requestId = nextRequestId();
-  const bodyBytes = req.method === 'GET' || req.method === 'HEAD' ? null : req.body;
-
-  return new Promise<Response | null>((resolve) => {
-    let settled = false;
-    let streamController: ReadableStreamDefaultController<Uint8Array> | null = null;
-    let nextSeq = 0;
-    // One timer across two phases: the bounded ownership probe (no accept →
-    // refuse) and, once accepted, the no-progress idle timer (re-armed per frame).
-    let timer: ReturnType<typeof setTimeout> | undefined;
-
-    const teardown = (): void => {
-      if (timer) clearTimeout(timer);
-      channel.removeEventListener('message', onMessage as unknown as EventListener);
-      channel.close();
-    };
-    const settleWith = (value: Response | null): void => {
-      if (settled) return;
-      settled = true;
-      resolve(value);
-    };
-    // No-progress timer (ADR-0048 D4): re-armed on accept + every stream frame,
-    // so a live stream never trips it, but a peer that dies after accepting is
-    // reaped. Mid-stream death errors the open body; a stall before any reply
-    // surfaces a 502 (owner accepted but produced nothing).
-    const armIdle = (): void => {
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(() => {
-        if (streamController) {
-          streamController.error(new Error('cross-realm loopback stream stalled'));
-          streamController = null;
-        } else if (!settled) {
-          settleWith(plainPreviewResponse('cross-realm loopback accepted but no reply', 502));
-        }
-        teardown();
-      }, idleTimeoutMs);
-    };
-
-    const onMessage = (event: MessageEvent): void => {
-      const frame = event.data as PreviewPortFrame;
-      // `request` is the outbound probe; `claim`/`claim-deny` belong to the
-      // bind-claim protocol (ADR-0186) on the same channel — neither is ours.
-      if (frame.type === 'request' || frame.type === 'claim' || frame.type === 'claim-deny') return;
-      if (frame.requestId !== requestId) return; // another request / bridge instance
-
-      switch (frame.type) {
-        case 'accept':
-          // Owner confirmed — switch the probe timer to the no-progress idle timer.
-          armIdle();
-          return;
-        case 'reply': {
-          const body: BodyInit | null = frame.body
-            ? (() => {
-                const copy = new ArrayBuffer(frame.body.byteLength);
-                new Uint8Array(copy).set(frame.body);
-                return copy;
-              })()
-            : null;
-          settleWith(
-            new Response(body, {
-              status: frame.status,
-              statusText: frame.statusText,
-              headers: frame.headers,
-            }),
-          );
-          teardown();
-          return;
-        }
-        case 'error':
-          if (streamController) {
-            streamController.error(new Error(frame.message));
-            streamController = null;
-          } else {
-            settleWith(plainPreviewResponse(frame.message, 502));
-          }
-          teardown();
-          return;
-        case 'reply-stream-start': {
-          if (frame.v !== PREVIEW_PORT_FRAME_VERSION) {
-            settleWith(plainPreviewResponse('cross-realm loopback frame version mismatch', 503));
-            teardown();
-            return;
-          }
-          nextSeq = 0;
-          const stream = new ReadableStream<Uint8Array>({
-            start(controller) {
-              streamController = controller;
-            },
-            cancel() {
-              // Caller cancelled — stop listening (no cross-realm cancel; M12).
-              streamController = null;
-              teardown();
-            },
-          });
-          armIdle();
-          settleWith(
-            new Response(stream, {
-              status: frame.status,
-              statusText: frame.statusText,
-              headers: frame.headers,
-            }),
-          );
-          return;
-        }
-        case 'reply-stream-chunk':
-          if (!streamController || frame.seq !== nextSeq) {
-            streamController?.error(new Error('cross-realm loopback frame loss detected'));
-            streamController = null;
-            teardown();
-            return;
-          }
-          streamController.enqueue(frame.data);
-          nextSeq++;
-          armIdle();
-          return;
-        case 'reply-stream-end':
-          if (streamController && frame.seq === nextSeq) streamController.close();
-          else streamController?.error(new Error('cross-realm loopback frame loss detected'));
-          streamController = null;
-          teardown();
-          return;
-        case 'reply-stream-error':
-          streamController?.error(new Error(frame.message));
-          streamController = null;
-          teardown();
-          return;
-      }
-    };
-
-    channel.addEventListener('message', onMessage as unknown as EventListener);
-    timer = setTimeout(() => {
-      settleWith(null);
-      teardown();
-    }, probeTimeoutMs);
-    channel.postMessage({
-      type: 'request',
-      v: PREVIEW_PORT_FRAME_VERSION,
-      requestId,
-      method: req.method,
-      url: req.url,
-      headers: req.headers,
-      body: bodyBytes,
-      live: true,
-    } satisfies PreviewPortFrame);
-  });
 }

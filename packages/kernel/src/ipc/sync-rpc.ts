@@ -280,3 +280,8 @@ function isReply(v: unknown): v is SyncRpcReply {
   const r = v as { ok?: unknown };
   return typeof r.ok === 'boolean';
 }
+
+/** `process.cpuUsage()` counts it as `system`. */
+export function isFileCall(method: string): boolean {
+  return method.startsWith('fs.') || method === 'sqlite.file';
+}

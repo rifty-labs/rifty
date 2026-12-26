@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- A resolved lock keeps packages that have install scripts and says so (`installScripts: 'kept'`): the client runs them or refuses them by name.
+- A bundle's lock names the whole request in its root, overrides included. Stored bundles of an older version are declined by the client and resolved again.
+- Resolves version ranges with `semver` 7.8.4, the library npm uses, and prefers `latest` inside a range as npm does. `semver` is bundled in; its license is in `dist/THIRD_PARTY_NOTICES.md`.
 - Manifest `repository`, `homepage` and `bugs` name `rifty-labs/rifty` (the repository moved there on 2026-12-06); npm provenance compares `repository` with the publishing repository.
 - Harvest npm alias tarballs by registry target identity; preserve alias paths in bundle locks.
 

@@ -133,9 +133,7 @@ describe('starter initial commit ∥ instant-deps restore (fault: concurrent res
       expect
         .soft((await sh.run('git show HEAD:packages/app/node_modules/nested/index.js')).exitCode)
         .not.toBe(0);
-      // Tracked set proves exclusion without freezing porcelain shape (native
-      // git collapses wholly-untracked dirs; rifty's per-file rows are a
-      // recorded gap: backlog shell/git-status-porcelain-untracked-dir-collapse).
+      // The tracked set proves exclusion: `status` names a new directory, not its files.
       const tracked = await makeGit({ fs: vfsToGitFs(syncMirror()), dir: root }).listFiles();
       expect.soft(tracked).toContain('src/main.js');
       expect.soft(tracked).toContain('node_modules-helpers/keep.js');

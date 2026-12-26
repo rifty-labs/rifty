@@ -53,6 +53,13 @@ export const SITES = [
     },
   },
   {
+    file: 'packages/runtime-js/src/builtins/fetch/dispatcher.ts',
+    site: "a loopback fetch's body that broke off",
+    node: "the socket's close, an event after its last data",
+    gates: 1,
+    unreachable: 'no project servers on the isolate host; browser hosts only',
+  },
+  {
     file: 'packages/runtime-js/src/node-crypto/load.ts',
     site: 'sign / verify, scrypt / pbkdf2 / hkdf, generateKeyPair / generateKey, diffieHellman callbacks',
     node: 'SignJob, ScryptJob, PBKDF2Job, HKDFJob, *KeyGenJob, DHBitsJob on the pool',
@@ -193,8 +200,8 @@ export const SITES = [
   },
   {
     file: 'packages/runtime-js/src/builtins/child_process-child.ts',
-    site: "a started child's 'spawn'; a kill's 'exit'; a same-realm child's 'close'; failed pipe close, flushStdio and parent disconnect",
-    node: 'process.nextTick(onSpawnNT); the child’s handle (onexit); pipe handle close; nextTick(flushStdio); nextTick(finish) admission',
+    site: "a started child's 'spawn'; a kill's 'exit'; a same-realm child's 'close'; failed pipe close, flushStdio; a bare host's IPC tick",
+    node: 'process.nextTick(onSpawnNT); the child’s handle (onexit); pipe handle close; nextTick(flushStdio); nextTick(emit) and nextTick(finish) of setupChannel',
     gates: 5,
     unreachable: OTHER_HOSTS,
   },

@@ -40,34 +40,36 @@ const drain = (w, L) => {
   L.push(`over ${w.writableNeedDrain}`);
   w.on('drain', () => L.push(`drain ${w.writableNeedDrain}`));
 };
-row('Writable writableNeedDrain below/over hwm, after drain', async (L) =>
-  drain(
-    new Writable({
-      highWaterMark: 4,
-      write(_c, _e, cb) {
-        setImmediate(cb);
-      },
-    }),
-    L,
-  ),
-);
-row('Duplex writableNeedDrain', async (L) =>
-  drain(
-    new Duplex({
-      highWaterMark: 4,
-      read() {},
-      write(_c, _e, cb) {
-        setImmediate(cb);
-      },
-    }),
-    L,
-  ),
-);
+// 'drain' follows the second write's callback, two immediates away: a clock races them under load.
+const drained = (w) => new Promise((r) => w.once('drain', r));
+row('Writable writableNeedDrain below/over hwm, after drain', async (L) => {
+  const w = new Writable({
+    highWaterMark: 4,
+    write(_c, _e, cb) {
+      setImmediate(cb);
+    },
+  });
+  drain(w, L);
+  await drained(w);
+});
+row('Duplex writableNeedDrain', async (L) => {
+  const d = new Duplex({
+    highWaterMark: 4,
+    read() {},
+    write(_c, _e, cb) {
+      setImmediate(cb);
+    },
+  });
+  drain(d, L);
+  await drained(d);
+});
 row('fs.WriteStream writableNeedDrain', async (L) => {
   const ws = fs.createWriteStream(path.join(__dirname, 'm.out'), { highWaterMark: 4 });
   drain(ws, L);
-  await settle(20);
+  // end() before 'drain' cancels it: wait for the pool's writes, not a clock.
+  await drained(ws);
   ws.end();
+  await new Promise((r) => ws.on('close', r));
 });
 row('Symbol.asyncDispose / Symbol.dispose on each class prototype', async (L) => {
   const s = require('node:stream');

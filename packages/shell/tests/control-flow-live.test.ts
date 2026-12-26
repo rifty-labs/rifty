@@ -83,11 +83,15 @@ const rows = programs(SEED, COUNT).map((line) =>
   line.replaceAll('! ! ', '! ').replaceAll('! { echo a; } >', '{ echo a; } >'),
 );
 
-/** fixtures/function-lines.txt: its `## both` lines and that shell's own. */
-function functionLines(dash: boolean): string[] {
-  const text = readFileSync(new URL('../fixtures/function-lines.txt', import.meta.url), 'utf8');
-  const [, both, bash, posix] = text.split(/^## .*\n/mu);
-  const lines = `${both}${dash ? posix : bash}`.trim().split('\n');
+/** `set -x` writes a control character as `$'\t'` since 5.3; functions.test.ts has it for CI's 5.2. */
+const bash53 = !/version 5\.[012]\./u.test(
+  spawnSync('/bin/bash', ['--version'], { encoding: 'utf8' }).stdout ?? '',
+);
+/** fixtures/<name>-lines.txt: its `## both` lines and that shell's own. */
+function writtenLines(name: string, dash: boolean): string[] {
+  const text = readFileSync(new URL(`../fixtures/${name}-lines.txt`, import.meta.url), 'utf8');
+  const [, both, bash, posix, latest = ''] = text.split(/^## .*\n/mu);
+  const lines = `${both}${dash ? posix : bash}${!dash && bash53 ? latest : ''}`.trim().split('\n');
   // `<<<` is bash's.
   return lines.filter((line) => !dash || !line.includes('<<<')).map((l) => l.replaceAll('⏎', '\n'));
 }
@@ -144,19 +148,20 @@ async function live(path: string, argv0: string, line: string): Promise<Answer> 
       .replace(/^(?:bash|environment): line \d+: /gmu, 'bash: ')
       // rifty's names no shell, nor does its `cd`.
       .replace(/^(?:bash|sh: \d+): cd: /gmu, 'cd: ')
-      .replace(/^(sh: \d+: (?:\.\/\w+|eval): .*): not found$/gmu, '$1: command not found')
-      .replace(
-        /^(?:bash|sh: \d+): ((?!(?:\.\/\w+|eval): ).*?): (?:command )?not found$/gmu,
-        '$1: command not found',
-      )
+      .replace(/^bash: (.*?): command not found$/gmu, '$1: command not found')
       // A complaint of 5.2 about itself: a function defined anew while it runs.
       .replace(/^bash: pop_var_context: .*\n/gmu, '')
+      // 5.2 says a directory given to `exec` twice, 5.3 once.
+      .replace(
+        /^(bash: (.*): Is a directory\n)bash: exec: \2: cannot execute: Is a directory\n/gmu,
+        '$1',
+      )
       // bash 5.2's words for it, CI's; rifty's are 5.3's.
       .replace(
         /: syntax error(?=: operand| in expr|: invalid arith)/gu,
         ': arithmetic syntax error',
       );
-    return { status, ...text, stderr };
+    return JSON.parse(JSON.stringify({ status, ...text, stderr }).replaceAll(cwd, '/w')) as Answer;
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
@@ -207,7 +212,8 @@ for (const [name, path, present] of shells)
     const flow = rows.filter((line) => !dash || pipefail || !line.includes('pipefail'));
     it('written programs', () => compare(dash, path, FIXED), 60_000);
     it(`seed ${SEED}: ${COUNT} programs`, () => compare(dash, path, flow), 60_000);
-    it('functions', () => compare(dash, path, functionLines(dash)), 60_000);
+    it('functions', () => compare(dash, path, writtenLines('function', dash)), 60_000);
+    it('exec', () => compare(dash, path, writtenLines('exec', dash)), 60_000);
     it('expansions', () => compare(dash, path, written(dash)), 60_000);
     const lines = random(dash, SEED, COUNT);
     it(`seed ${SEED}: ${COUNT} random expansions`, () => compare(dash, path, lines), 60_000);

@@ -3,6 +3,8 @@
 Status: Accepted
 Date: 2026-09-23
 
+> Correction 2026-12-25 (ADR-0681): `process.cpuUsage` returns an approximate value in a browser Worker.
+
 > Correction 2026-09-25 (ADR-0464): §2's "members no claimed consumer links or
 > reads at load stay absent" no longer covers a member that a mode listed ❌
 > on a compat page reaches first with a bare `TypeError`: it ships with

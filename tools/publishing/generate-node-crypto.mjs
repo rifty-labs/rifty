@@ -16,8 +16,11 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { build as esbuild } from 'esbuild';
 import { PINS as EVENTS_PINS, VENDOR as EVENTS_VENDOR, PRELUDE } from './generate-node-events.mjs';
+import { PRELUDE as ERRORS_PRELUDE } from './generate-node-internals.mjs';
+import { INTERNALS } from './node-internals.mjs';
 import { buildModuleSet, printNamedLoader } from './node-module-set.mjs';
 import { NODE, emit, esbuildVersion, nodeLicensePart, vendorReader } from './node-sources.mjs';
+import { customSection } from './wasm-section.mjs';
 import { WASI_LIBC_LICENSE, sh, sha256, wasmToolchain } from './wasm-toolchain.mjs';
 
 const ADR = 'ADR-0630';
@@ -111,6 +114,7 @@ async function buildLib() {
     isWhole: (id) => WHOLE.has(id),
     prelude: {
       ...PRELUDE,
+      ...ERRORS_PRELUDE,
       crypto: '',
       'internal/crypto/hkdf': '',
       'internal/crypto/keygen': '',
@@ -149,6 +153,9 @@ async function buildLib() {
       'internal/util/inspect': ['format'],
     },
     expected: EXPECTED,
+    // `node-crypto.wasm` is read on first use: bound to the realm's copy it would shrink, and the
+    // codes only it throws would load with the runtime (~1 KB).
+    ownInternals: Object.keys(INTERNALS),
   });
   return {
     text: await printNamedLoader('node-crypto', 'createNodeCryptoLib', set),
@@ -178,21 +185,11 @@ async function bundleLib() {
   return outputFiles[0].contents;
 }
 
-function leb(value) {
-  const out = [];
-  let rest = value;
-  for (; rest > 0x7f; rest >>>= 7) out.push((rest & 0x7f) | 0x80);
-  return Buffer.from([...out, rest]);
-}
-const section = (name, body) => {
-  const payload = Buffer.concat([leb(name.length), Buffer.from(name), body]);
-  return Buffer.concat([Buffer.from([0]), leb(payload.length), payload]);
-};
 /** The module without its trailing `rifty:lib` section, if it has one. */
 function codeOf(wasm) {
   const [lib] = WebAssembly.Module.customSections(new WebAssembly.Module(wasm), SECTION);
   if (lib === undefined) return wasm;
-  return wasm.subarray(0, wasm.length - section(SECTION, Buffer.from(lib)).length);
+  return wasm.subarray(0, wasm.length - customSection(SECTION, Buffer.from(lib)).length);
 }
 
 // ---- the code: only --build and --rebuild ----------------------------------------------------
@@ -504,7 +501,7 @@ if (mode === '--build' || mode === '--rebuild') {
 } else code = codeOf(await readFile(wasmFile));
 if (sha256(code) !== built.code) throw new Error('node-crypto drift: code ≠ sources.json');
 
-const wasm = Buffer.concat([code, section(SECTION, await bundleLib())]);
+const wasm = Buffer.concat([code, customSection(SECTION, await bundleLib())]);
 const sources = {
   node: pins.node,
   toolchain: pins.toolchain,

@@ -12,6 +12,7 @@
 import { createRequire } from 'node:module';
 import { transform } from 'esbuild';
 import { carried } from './async-context.mjs';
+import { checkInternals } from './node-internals.mjs';
 
 // acorn: runtime-js's own dependency, not a root one (a root `node_modules/acorn` changes the
 // playground bundle's CJS interop, measured 2026-11-26). Pinned: its AST is the slicer's input.
@@ -117,9 +118,16 @@ function index(text) {
 
 /**
  * Requires of a module text: id → member names read (destructured, `require(id).x`, or `x.y`
- * through the binding a `const x = require(id)` / `x ??= require(id)` declares).
+ * through the binding a `const x = require(id)` / `x ??= require(id)` declares, off the assignment's
+ * value too; `['x']` as `.x`, any other key as `[computed]`, a module kept
+ * in a property as `[in a property]`: names no module has). The four forms
+ * Node's files use are read, any other is refused; what a `return` hands on is out of sight.
  */
-function requiresOf(text) {
+export function requiresOf(text) {
+  const ast = parse(text);
+  const keyOf = (computed, key) =>
+    computed ? (key.value ?? '[computed]') : (key.name ?? key.value);
+  const member = ({ computed, property }) => keyOf(computed, property);
   const out = new Map();
   const add = (id, n) => {
     if (!out.has(id)) out.set(id, new Set());
@@ -127,21 +135,27 @@ function requiresOf(text) {
   };
   const names = (pat, id) => {
     if (pat.type === 'ObjectPattern')
-      for (const p of pat.properties) add(id, p.key.name ?? p.key.value);
+      for (const p of pat.properties) add(id, keyOf(p.computed, p.key));
     else if (pat.type === 'Identifier')
-      for (const m of text.matchAll(new RegExp(`(?<![\\w.$])${pat.name}\\.(\\w+)`, 'g')))
-        add(id, m[1]);
+      walk.full(ast, (n) => {
+        if (n.type === 'MemberExpression' && n.object.name === pat.name) add(id, member(n));
+      });
+    else add(id, '[in a property]');
   };
-  walk.fullAncestor(parse(text), (n, _s, anc) => {
+  walk.fullAncestor(ast, (n, _s, anc) => {
     if (n.type !== 'CallExpression' || n.callee.name !== 'require') return;
     const id = n.arguments[0].value;
     add(id);
-    let parent = anc[anc.length - 2];
-    if (parent.type === 'LogicalExpression' || parent.type === 'AssignmentExpression')
-      parent = parent.type === 'AssignmentExpression' ? parent : anc[anc.length - 3];
-    if (parent.type === 'MemberExpression' && parent.object === n) add(id, parent.property.name);
+    // Up through what has the module as its own value: `a ?? require(id)`, `c ? require(id) : x`, `x = require(id)`.
+    let at = anc.length - 2;
+    for (; /^(Logical|Assignment|Conditional)Expression$/.test(anc[at].type); at--)
+      if (anc[at].type === 'AssignmentExpression') names(anc[at].left, id);
+    const parent = anc[at];
+    if (parent.type === 'MemberExpression' && parent.object === anc[at + 1])
+      add(id, member(parent));
     else if (parent.type === 'VariableDeclarator') names(parent.id, id);
-    else if (parent.type === 'AssignmentExpression') names(parent.left, id);
+    else if (parent.type !== 'ExpressionStatement' && parent.type !== 'ReturnStatement')
+      throw new Error(`unread form: ${parent.type} over require('${id}')`);
   });
   return out;
 }
@@ -168,7 +182,8 @@ function declaredOf(text) {
  * The module set from `roots`. `read(id)` returns a vendored, pinned text; `isWhole(id)` names the
  * whole modules; `prelude` maps each selected id to its prelude; `wants` seeds selected ids with
  * names read from outside the set (e.g. a binding re-exported to the host); `needCodes` seeds the
- * error codes; `expected` = { bindings, internalBindings, hostGlobals }.
+ * error codes; `expected` = { bindings, internalBindings, hostGlobals }; `ownInternals`: the
+ * modules of `node-internals.mjs` the set carries itself (any other refuses).
  */
 export async function buildModuleSet({
   label,
@@ -179,6 +194,7 @@ export async function buildModuleSet({
   wants: seed = {},
   needCodes: codes0 = [],
   expected,
+  ownInternals,
 }) {
   const whole = new Map();
   const wants = new Map(Object.entries(seed).map(([id, names]) => [id, new Set(names)]));
@@ -245,8 +261,8 @@ export async function buildModuleSet({
         if (entry === header) continue;
         for (const m of entry.names) take.add(m);
         pull(entry.st);
-        // Statements that finish a taken binding: `x.y… = …`, ObjectDefineProperty(ies), ObjectFreeze.
-        // Any other top-level call on it (`ObjectSetPrototypeOf(x, …)`) refuses:
+        // Statements that finish a taken binding: `x.y… = …`, ObjectDefineProperty(ies),
+        // ObjectSetPrototypeOf, ObjectFreeze. Any other top-level call on it refuses:
         // dropped, the selection would differ from Node's module without a word.
         for (const o of others) {
           if (o.taken) continue;
@@ -268,7 +284,7 @@ export async function buildModuleSet({
           // internal/util freezes kEnumerableProperty with the primordial. A
           // same-named global or local function can have arbitrary effects.
           const completes =
-            /^ObjectDefinePropert(?:y|ies)$/.test(e?.callee?.name) ||
+            /^Object(?:DefinePropert(?:y|ies)|SetPrototypeOf)$/.test(e?.callee?.name) ||
             (e?.callee?.name === 'ObjectFreeze' && primNames.has('ObjectFreeze'));
           const target = assigned ?? (completes ? (called ?? rootName(e.arguments[0])) : undefined);
           if (target && entry.names.includes(target)) {
@@ -355,6 +371,12 @@ export async function buildModuleSet({
   for (const key of Object.keys(expected))
     if (JSON.stringify(found[key]) !== JSON.stringify(expected[key]))
       throw new Error(`${label} anchor drift: ${key} ${JSON.stringify(found[key])}`);
+  checkInternals(label, {
+    ids: [...whole.keys(), ...selected.keys()],
+    bindings: found.bindings,
+    codes: selected.has('internal/errors') ? [] : needCodes,
+    own: ownInternals,
+  });
   const modules = [
     ...[...whole].map(([id, text]) => ({ id, kind: 'whole', text })),
     ...[...selected].map(([id, text]) => ({ id, kind: 'selected', text })),

@@ -1,0 +1,1 @@
+- Client bundle budget: start set + what runs a program, 603000 → 612000 B gzip: Node's own `inspect.js` (ADR-0663) adds 8.8 KB.

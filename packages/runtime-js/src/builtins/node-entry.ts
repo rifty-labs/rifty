@@ -18,6 +18,7 @@
  */
 
 import { NotImplementedError, primordials } from '@riftydev/io';
+import { resetCpuTime, startCpuTime } from '@riftydev/io/internal';
 import type { FsSync } from '@riftydev/vfs';
 import { linkView } from '@riftydev/vfs/internal';
 import {
@@ -25,6 +26,7 @@ import {
   registerNodeEvalDrainLifecycle,
 } from '../internal/event-loop-keepalive.ts';
 import { nodeOptionGap } from '../internal/node-command-line.ts';
+import { startNodeProcessIpc } from '../internal/node-ipc-inbox.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { forgetUncountedSources, isSharedRealm } from '../internal/pending-imports.ts';
 import { checkNodeSyntax } from '../module-loader/check-syntax.ts';
@@ -46,13 +48,18 @@ import {
 import type { ModuleAnalysisLookup } from '../module-loader/resolved-module-read.ts';
 import { detectJavaScriptKind } from '../module-loader/resolver-profile.ts';
 import type { TwinSubstitution } from '../module-loader/twin-substitution.ts';
-import { type InspectOptions, formatNodeEvalPrintValue } from '../repl/inspect.ts';
+import { type InspectOptions, followPromise, formatNodeEvalPrintValue } from '../repl/inspect.ts';
 import { autoInspectOptions } from './console.ts';
 import { forgetEntryEvaluation } from './entry-unsettled-await.ts';
 import { setFatalEvalRejection, setFatalEvalSource } from './fatal-report.ts';
 import { refreshRuntimeJsProcessBuiltin } from './groups/base.ts';
-import { WORKER_EVAL, evalModuleGap } from './node-entry-eval-name.ts';
-import { importNodeMain } from './node-entry-main.ts';
+import { WORKER_EVAL, evalModuleGap, isModuleSource } from './node-entry-eval-name.ts';
+import {
+  importNodeMain,
+  nodeError,
+  publishMainModule,
+  refuseInputType,
+} from './node-entry-main.ts';
 import { startNodeProcess } from './node-entry-options.ts';
 import { installPerformance } from './perf_hooks.ts';
 import {
@@ -70,20 +77,7 @@ const utf8 = new TextDecoder();
 const utf8KeepingBom = new TextDecoder('utf-8', { ignoreBOM: true });
 const reflectApplyPrimordial = Reflect.apply;
 const PromisePrimordial = Promise;
-const reflectDefinePropertyPrimordial = Reflect.defineProperty;
 const reflectDeletePropertyPrimordial = Reflect.deleteProperty;
-
-/** Node Module._load(isMain): `process.mainModule` is a plain own data property. */
-function publishMainModule(module: object): void {
-  const process = (globalThis as { process?: object }).process;
-  if (process === undefined) return;
-  reflectDefinePropertyPrimordial(process, 'mainModule', {
-    value: module,
-    writable: true,
-    enumerable: true,
-    configurable: true,
-  });
-}
 
 interface NodeEvalTerminalProcess {
   /** `-p`: the global console's `log` once the script has run, called bare (Node's `internal/process/execution`). */
@@ -177,12 +171,8 @@ function isLoaderMiss(err: unknown): err is ModuleLoadError {
  *
  * Gated on `requireStack` being present: the resolver sets it ONLY on the
  * CJS-loader-shaped misses (a missing entry — incl. `.mjs`, which Node runs
- * through the CJS loader — and a nested `require()`), where this CJS printed
- * form is faithful. A nested ESM `import()` miss (Node's `ERR_MODULE_NOT_FOUND`,
- * a shape rifty does not emit yet) carries NO `requireStack`, so it is left as
- * the honest rifty `ModuleLoadError` rather than masquerade as the CJS form.
- * Every other error propagates unchanged (the generic-throw path stays
- * `err.stack`). TODO(backlog: runtime-js/esm-import-miss-err-module-not-found)
+ * through the CJS loader — and a nested `require()`). Every other error, an
+ * `import`'s `ERR_MODULE_NOT_FOUND` too, propagates unchanged.
  */
 function asNodePrintedError(err: unknown): unknown {
   if (isLoaderMiss(err)) {
@@ -315,10 +305,6 @@ function readStdinProgram(): Promise<string> {
   });
 }
 
-function nodeError(code: string, message: string): Error {
-  return Object.assign(new Error(message), { stack: `Error [${code}]: ${message}`, code });
-}
-
 /**
  * ADR-0445: Node delivers an entry's failure to `uncaughtException`; a handled one leaves the
  * loop running. The fatal report prints the loader's error in Node's shape itself, frames
@@ -344,6 +330,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   forgetEntryEvaluation();
   forgetUncountedSources();
   startNodeProcess(opts.vfs, opts.cwd);
+  resetCpuTime();
   const options = nodeStartupOptions();
   if (opts.kind === 'eval') {
     // Capture the installed process capabilities before guest code can replace
@@ -390,6 +377,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     }
     if (!opts.fromStdin)
       installNodeEvalBuiltinGlobals((builtin) => runner.loader.require(builtin, opts.cwd));
+    startCpuTime();
     const source = opts.fromStdin || module ? given : nodeEvalSource(given, opts.print);
     // Node's detection for eval source has no CommonJS wrapper: a script that redeclares
     // `module` or `require` stays one.
@@ -431,11 +419,10 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
       // At once unless the value is a promise: an `exit()` then ends the Worker inside the call.
       beforeExit: () => {
         if (print === undefined) return;
-        if (!(completion instanceof PromisePrimordial)) return void print(completion);
-        const promise = completion;
+        if (!followPromise(completion)) return void print(completion);
         return (async () => {
           const options = terminalProcess.printOptions();
-          print(await formatNodeEvalPrintValue(promise, options));
+          print(await formatNodeEvalPrintValue(completion, options));
         })();
       },
       projectUnhandled: (reason, origin) =>
@@ -495,13 +482,9 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   let origin: UncaughtOrigin = 'uncaughtException';
   const onEsm = () => {
     origin = 'unhandledRejection';
-    // Node's ES module resolver refuses the main one; a CommonJS file never meets it.
-    if (options.inputType !== undefined)
-      throw nodeError(
-        'ERR_INPUT_TYPE_NOT_ALLOWED',
-        '--input-type can only be used with string input via --eval, --print, or STDIN',
-      );
+    refuseInputType();
   };
+  startNodeProcessIpc(process);
   try {
     requirePreloads(loader, opts.cwd);
     if (opts.kind === 'worker-eval') {
@@ -510,16 +493,12 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
       // TODO(backlog: runtime-js/node-cli-typescript-eval-context)
       if (inputType?.endsWith('-typescript'))
         throw new NotImplementedError('runtime-js.node-eval-typescript-context');
-      if (
-        inputType === 'module' ||
-        (inputType === undefined &&
-          !parsesAsJavaScriptScript(source) &&
-          detectJavaScriptKind(undefined, source, true) === 'esm')
-      )
+      if (inputType === 'module' || (inputType === undefined && isModuleSource(source)))
         throw evalModuleGap();
       // No turn between the preloads and the program unless its compiler is still to load.
       const preparation = prepareNodeEvalCompiler(source);
       const compiler = preparation === undefined ? undefined : await preparation;
+      startCpuTime();
       (evalRunner as NodeEvalScriptRunner).run(source, compiler);
       return;
     }
@@ -592,6 +571,7 @@ async function runNodeEvalModule(
 
 /** ADR-0449 §5: `--require` preloads, in order, from the cwd, before the program. */
 function requirePreloads(loader: ModuleLoader, cwd: string): void {
+  startCpuTime();
   for (const preload of nodeStartupOptions().preloads) requirePreload(loader, preload, cwd);
 }
 

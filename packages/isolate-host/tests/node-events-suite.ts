@@ -51,13 +51,6 @@ export interface Declared {
   readonly stdout?: string;
 }
 const OUTSIDE: Readonly<Record<string, Declared>> = {
-  'test-event-emitter-errors.js': {
-    // `util.inspect.custom` is undefined: the throwing custom inspector is a key `undefined` never
-    // called, so the message is `({ message: 'Error!', undefined: [Function: undefined] })`, not
-    // Node's `([object Object])` fallback.
-    owner: 'runtime-js/util-surface-completions (`util.inspect.custom` undefined)',
-    stderr: 'Unhandled error. ([object Object])',
-  },
   'test-eventemitter-asyncresource.js': {
     owner: 'runtime-js/async-hooks-silent-stubs (`AsyncResource#asyncId`)',
     stderr: 'NotImplementedError: Not implemented: async_hooks.AsyncResource.asyncId',
@@ -298,13 +291,6 @@ export const DECLARED_ROWS: Readonly<Record<string, DeclaredRow>> = {
     rifty: 'ReadStream WriteStream Duplex Duplex\n',
     node: 'ReadStream WriteStream Socket Socket\n',
   },
-  // Node's `ERR_UNHANDLED_ERROR` message inspects the value: rifty's inspect prints no symbol keys.
-  'unhandled-error-symbol-key': {
-    owner: 'runtime-js/util-surface-completions (inspect of symbol keys)',
-    code: "const E = require('events');\ntry { new E().emit('error', { [Symbol('a')]: 1 }); } catch (e) { console.log(e.message); }\n",
-    rifty: 'Unhandled error. ({})\n',
-    node: 'Unhandled error. ({ Symbol(a): 1 })\n',
-  },
   // A host `EventTarget`'s brand is its prototype chain (variant A); Node reads
   // `constructor[kIsEventTarget]` of its own class (the isolate binds Node's: equal there). Same
   // in-process (parity runner, PR #482 review round 1 nit 4).
@@ -317,8 +303,9 @@ export const DECLARED_ROWS: Readonly<Record<string, DeclaredRow>> = {
     node: 'undefined 10\nundefined 2\n',
   },
   // A captured rejection's `'error'` is a `process.nextTick` queued inside a promise job: rifty runs
-  // it before the later promise jobs, Node once the microtask queue is empty.
+  // it before the later promise jobs, Node once the microtask queue is empty (the browser hosts too, ADR-0664).
   'capture-rejection-order': {
+    hosts: ['isolate'],
     owner:
       'runtime-js/next-tick-order-as-node (a tick queued in a promise job runs before later promise jobs)',
     code: "const E = require('events');\nconst log = [];\nconst e = new E({ captureRejections: true });\ne.on('error', (err) => log.push('error:' + err));\ne.on('x', async () => { throw 'r'; });\ne.emit('x');\nlog.push('tick');\nlet p = Promise.resolve();\nfor (let i = 0; i < 4; i++) p = p.then(() => log.push('m' + i));\nsetTimeout(() => console.log(log.join(' ')), 5);\n",
@@ -350,38 +337,5 @@ export const DECLARED_ROWS: Readonly<Record<string, DeclaredRow>> = {
     exitCode: 1,
     stderr: 'guest push',
     node: 'error r\n',
-  },
-  // The other way: Node's internal inspect reads `Array.prototype.includes` live, rifty's does not.
-  'max-listeners-includes-replaced': {
-    owner:
-      'runtime-js/post-guest-paths-use-replaceable-intrinsics (the util binding: rifty’s inspect)',
-    code: "const EE = require('events');\nconst e = new EE().setMaxListeners(1);\ne.on('x', () => {});\nprocess.emitWarning = () => {};\nconst saved = Array.prototype.includes;\nArray.prototype.includes = () => { throw new Error('guest includes'); };\nlet out = 'ok';\ntry { e.on('x', () => {}); } catch (x) { out = 'throws ' + x.message; }\nArray.prototype.includes = saved;\nconsole.log(out);\n",
-    rifty: 'ok\n',
-    node: 'throws guest includes\n',
-  },
-  // rifty's inspect (the util binding) reads intrinsics live: Node's events then prints the bare value.
-  'unhandled-error-includes-replaced': {
-    owner:
-      'runtime-js/post-guest-paths-use-replaceable-intrinsics (the util binding: rifty’s inspect)',
-    code: "const EE = require('events');\nconst saved = String.prototype.includes;\nString.prototype.includes = () => { throw new Error('guest includes'); };\nlet out;\ntry { new EE().emit('error', 'str'); } catch (e) { out = e.message; }\nString.prototype.includes = saved;\nconsole.log(out);\n",
-    rifty: 'Unhandled error. (str)\n',
-    node: "Unhandled error. ('str')\n",
-  },
-  // The emitter forms Node's inspect prints by type, tag or through a Proxy, and chains that do not end
-  // (rifty: the constructor's name; parity `max-listeners-emitter-types` has the forms equal to Node).
-  'max-listeners-emitter-forms': {
-    owner: 'runtime-js/inspect-default-format-gaps (MaxListeners emitter names)',
-    code: "const EE = require('events');\nconst lines = [];\nprocess.emitWarning = (w) => lines.push(/added to (.*?)\\. MaxListeners/s.exec(w.message)[1].split('\\n')[0]);\nconst mix = (o) => {\n  for (const k of Reflect.ownKeys(EE.prototype)) {\n    const d = Object.getOwnPropertyDescriptor(EE.prototype, k);\n    if (k !== 'constructor') Object.defineProperty(o, k, { ...d, configurable: true, enumerable: false });\n  }\n  EE.call(o);\n  return o;\n};\nconst row = (name, f) => {\n  lines.length = 0;\n  let out = 'ok';\n  try {\n    const e = f();\n    e.setMaxListeners(1);\n    e.on('x', () => {});\n    e.on('x', () => {});\n  } catch (x) { out = 'throws ' + x.message; }\n  console.log(name + ':', out, lines.join());\n};\nrow('static name throws', () => new (class A extends EE { static get name() { throw new Error('nm'); } })());\nrow('toStringTag', () => new (class A extends EE { get [Symbol.toStringTag]() { return 'Tag'; } })());\nrow('RegExp', () => mix(/x/));\nrow('Map subclass', () => mix(new (class M2 extends Map {})()));\nrow('Set subclass', () => mix(new (class S2 extends Set {})()));\nrow('Promise subclass', () => mix(new (class P2 extends Promise {})(() => {})));\nrow('Buffer', () => mix(Buffer.from('ab')));\nrow('generator', () => mix((function* () {})()));\nrow('Math', () => mix(Object.create(Math)));\nrow('null-prototype Array', () => mix(Object.setPrototypeOf([1], null)));\nrow('null-prototype Map', () => mix(Object.setPrototypeOf(new Map(), null)));\nrow('null-prototype Date', () => mix(Object.setPrototypeOf(new Date(0), null)));\nrow('null-prototype RegExp', () => mix(Object.setPrototypeOf(/x/, null)));\nrow('null-prototype Error', () => mix(Object.setPrototypeOf(new Error('m'), null)));\nrow('null-prototype function', () => mix(Object.setPrototypeOf(function f() {}, null)));\nrow('RegExp subclass', () => mix(new (class R2 extends RegExp {})('x')));\nrow('Map iterator', () => mix(new Map().entries()));\nrow('Set iterator', () => mix(new Set().values()));\nrow('Array iterator', () => mix([][Symbol.iterator]()));\nrow('JSON', () => mix(Object.create(JSON)));\nrow('Reflect', () => mix(Object.create(Reflect)));\nrow('Atomics', () => mix(Object.create(Atomics)));\nrow('EventTarget', () => mix(new EventTarget()));\nrow('Event', () => mix(new Event('e')));\nrow('chain of an emitter cut at null', () => Object.setPrototypeOf(new EE(), Object.setPrototypeOf(mix(Object.create(null)), null)));\nrow('name.toString throws', () => new (class A extends EE { static name = { toString() { throw new Error('ts'); } }; })());\nconst cyclic = (target) => { const p = new Proxy(target, { getPrototypeOf: () => p }); return p; };\nconst endless = (target) => new Proxy(target, { getPrototypeOf: () => endless({}) });\nrow('own constructor, a bound function', () => Object.assign(new EE(), { constructor: EE.bind(null) }));\nrow('a bound function as F.prototype.constructor', () => {\n  function F() { EE.call(this); }\n  Object.setPrototypeOf(F.prototype, EE.prototype);\n  F.prototype.constructor = F.bind(null);\n  return new F();\n});\nrow('a bound class as K.prototype.constructor', () => {\n  class K extends EE {}\n  K.prototype.constructor = K.bind();\n  return new K();\n});\nrow('own constructor, another class bound', () => {\n  class K extends EE {}\n  class L extends EE {}\n  return Object.assign(new L(), { constructor: K.bind(null) });\n});\nrow('Proxy, its own prototype', () => cyclic(new (class K extends EE {})()));\nrow('Proxy, its own prototype, own constructor', () => cyclic(Object.assign(new EE(), { constructor: EE })));\nrow('Proxy, an endless chain', () => endless(new (class K extends EE {})()));\nlet traps = 0;\nrow('Proxy, throwing getPrototypeOf', () => new Proxy(new (class K extends EE {})(), { getPrototypeOf() { traps++; throw new Error('t'); } }));\nrow('Proxy, throwing constructor descriptor', () => new Proxy(new (class K extends EE {})(), { getOwnPropertyDescriptor(t, k) { if (k === 'constructor') { traps++; throw new Error('t'); } return Reflect.getOwnPropertyDescriptor(t, k); } }));\nconsole.log('traps', traps);\ntry { new EE().on('x', Object.create(null)); } catch (e) { console.log(e.message.slice(60)); }\n",
-    rifty:
-      'static name throws: ok [Object]\ntoStringTag: ok [A]\nRegExp: ok [RegExp]\nMap subclass: ok [M2]\nSet subclass: ok [S2]\nPromise subclass: ok [P2]\nBuffer: ok [Buffer]\ngenerator: ok [Object]\nMath: ok [Object]\nnull-prototype Array: ok [Object: null prototype]\nnull-prototype Map: ok [Object: null prototype]\nnull-prototype Date: ok [Object: null prototype]\nnull-prototype RegExp: ok [Object: null prototype]\nnull-prototype Error: ok [Object: null prototype]\nnull-prototype function: ok [Object: null prototype]\nRegExp subclass: ok [R2]\nMap iterator: ok [Object]\nSet iterator: ok [Object]\nArray iterator: ok [Object]\nJSON: ok [Object]\nReflect: ok [Object]\nAtomics: ok [Object]\nEventTarget: ok [EventTarget]\nEvent: ok [Event]\nchain of an emitter cut at null: ok [Object <Complex prototype>]\nname.toString throws: ok [Object]\nown constructor, a bound function: ok [EventEmitter]\na bound function as F.prototype.constructor: ok [EventEmitter]\na bound class as K.prototype.constructor: ok [bound K]\nown constructor, another class bound: ok [bound K]\nProxy, its own prototype: ok [Object]\nProxy, its own prototype, own constructor: ok [Object]\nProxy, an endless chain: ok [Object]\nProxy, throwing getPrototypeOf: ok [Object]\nProxy, throwing constructor descriptor: ok [Object]\ntraps 2\nObject: null prototype]\n',
-    node: 'static name throws: throws nm \ntoStringTag: ok [A [Tag]]\nRegExp: ok /x/\nMap subclass: ok [M2 [Map]]\nSet subclass: ok [S2 [Set]]\nPromise subclass: ok [P2 [Promise]]\nBuffer: ok <Buffer 61 62, >\ngenerator: ok [Object [Generator]]\nMath: ok [Object [Math]]\nnull-prototype Array: ok [Array: null prototype]\nnull-prototype Map: ok [Map: null prototype]\nnull-prototype Date: ok [Date: null prototype]\nnull-prototype RegExp: ok [RegExp: null prototype] /x/\nnull-prototype Error: ok [Error: null prototype]\nnull-prototype function: ok [Function: null prototype]\nRegExp subclass: ok R2 /x/\nMap iterator: ok [Object [Map Iterator]]\nSet iterator: ok [Object [Set Iterator]]\nArray iterator: ok [Object [Array Iterator]]\nJSON: ok [Object [JSON]]\nReflect: ok [Object [Reflect]]\nAtomics: ok [Object [Atomics]]\nEventTarget: ok EventTarget\nEvent: ok Event\nchain of an emitter cut at null: ok [EventEmitter <Complex prototype>]\nname.toString throws: throws ts \nown constructor, a bound function: ok [bound EventEmitter]\na bound function as F.prototype.constructor: ok [bound F]\na bound class as K.prototype.constructor: ok [bound K]\nown constructor, another class bound: ok [L]\nProxy, its own prototype: ok [K]\nProxy, its own prototype, own constructor: ok [EventEmitter]\nProxy, an endless chain: ok [K]\nProxy, throwing getPrototypeOf: ok [K]\nProxy, throwing constructor descriptor: ok [K]\ntraps 0\nObject: null prototype] {}\n',
-  },
-  // Node names a built-in prototype by its `wellKnownPrototypes` before any `constructor` is read.
-  'max-listeners-well-known-prototypes': {
-    owner: 'runtime-js/inspect-default-format-gaps (MaxListeners emitter names)',
-    code: "const EE = require('events');\nconst lines = [];\nprocess.emitWarning = (w) => lines.push(/added to (.*?)\\. MaxListeners/s.exec(w.message)[1].split('\\n')[0]);\nconst mix = (o) => {\n  for (const k of Reflect.ownKeys(EE.prototype)) {\n    const d = Object.getOwnPropertyDescriptor(EE.prototype, k);\n    if (k !== 'constructor') Object.defineProperty(o, k, { ...d, configurable: true, enumerable: false });\n  }\n  EE.call(o);\n  return o;\n};\nconst row = (name, f) => {\n  lines.length = 0;\n  let out = 'ok';\n  try {\n    const e = f();\n    e.setMaxListeners(1);\n    e.on('x', () => {});\n    e.on('x', () => {});\n  } catch (x) { out = 'throws ' + x.message; }\n  console.log(name + ':', out, lines.join());\n};\nconst around = (o, k, value, f) => {\n  const d = Object.getOwnPropertyDescriptor(o, k);\n  if (value === undefined) delete o[k];\n  else Object.defineProperty(o, k, { value, configurable: true, writable: true });\n  try { f(); } finally { if (d) Object.defineProperty(o, k, d); else delete o[k]; }\n};\nlet calls = 0;\nconst o1 = mix({}), o2 = mix({}), o3 = mix(new Map());\naround(Object, Symbol.hasInstance, () => { calls++; return false; }, () => row('Object[Symbol.hasInstance] replaced', () => o1));\nconsole.log('calls', calls);\naround(Object.prototype, 'constructor', undefined, () => row('Object.prototype.constructor deleted', () => o2));\naround(Map.prototype, 'constructor', function Guest() {}, () => row('Map.prototype.constructor replaced', () => o3));\n",
-    rifty:
-      'Object[Symbol.hasInstance] replaced: ok [Object <Complex prototype>]\ncalls 1\nObject.prototype.constructor deleted: ok [Object <Complex prototype>]\nMap.prototype.constructor replaced: ok [Object]\n',
-    node: 'Object[Symbol.hasInstance] replaced: ok [Object]\ncalls 0\nObject.prototype.constructor deleted: ok [Object]\nMap.prototype.constructor replaced: ok [Map]\n',
   },
 };

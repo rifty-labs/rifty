@@ -4,6 +4,7 @@ import alsStreams from '../../../tools/node-parity-runner/cases/async_hooks/stre
 import finishedWebStream from '../../../tools/node-parity-runner/cases/stream/finished-web-stream.ts';
 import utilAborted from '../../../tools/node-parity-runner/cases/util/aborted.case.ts';
 import inspectDate from '../../../tools/node-parity-runner/cases/util/inspect-date.case.ts';
+import inspectRandom from '../../../tools/node-parity-runner/cases/util/inspect-random.case.ts';
 import isNativeError from '../../../tools/node-parity-runner/cases/util/types-is-native-error.case.ts';
 import isProxy from '../../../tools/node-parity-runner/cases/util/types-is-proxy.case.ts';
 import v8Serialize from '../../../tools/node-parity-runner/cases/v8/serialize.case.ts';
@@ -169,8 +170,6 @@ export const CORPUS: readonly Row[] = [
   {
     label: 'text-codec',
     code: "const enc = new TextEncoder().encode('añ€😀'); console.log(enc, new TextDecoder().decode(enc), new TextDecoder().decode(new Uint8Array([0xff, 0x61])))",
-    ceiling:
-      'util.inspect: typed-array header and >6-element grouping (runtime-js/util-surface-completions)',
   },
   {
     label: 'base64-globals',
@@ -258,7 +257,6 @@ export const CORPUS: readonly Row[] = [
     // Node reads a Proxy's target without traps: `{ a: 1 }` and its ERR_INVALID_HTTP_TOKEN.
     label: 'util-format-percent-s-throwing-trap',
     code: "const g = new Proxy({ a: 1 }, { get(t, k, r) { if (k === 'toString') throw new Error('GET'); return Reflect.get(t, k, r) } }); try { console.log(util.format('%s', g)) } catch (e) { console.log('throw', e.message) } try { http.validateHeaderName(g) } catch (e) { console.log(e.code, e.message) }",
-    ceiling: 'a throwing Proxy trap throws in %s (backlog/runtime-js/format-inspect-proxy-traps)',
   },
   { label: 'throw-sync', code: "console.log('before'); throw new Error('boom')", evalError: true },
   { label: 'reject-unhandled', code: "Promise.reject(new Error('rej'))", evalError: true },
@@ -717,8 +715,6 @@ console.log(JSON.stringify(errnos));`,
     // after ADR-0590 (isolate library probe `pdfparse-read`, 2026-12-07).
     label: 'process-getBuiltinModule-createRequire',
     code: "const m = process.getBuiltinModule('module'); console.log(typeof m.createRequire(process.cwd() + '/x.js')('node:fs').readFileSync, process.getBuiltinModule('fs') === require('fs'))",
-    evalError: true,
-    ceiling: 'process.getBuiltinModule absent (runtime-js/process-get-builtin-module)',
   },
   {
     // Node's own comparison (ADR-0593); before it rifty compared own keys (`true true true false`).
@@ -729,6 +725,7 @@ console.log(JSON.stringify(errnos));`,
   { label: 'util-aborted', code: utilAborted.code },
   { label: 'util-inspect-date', code: inspectDate.code },
   { label: 'v8-serialize', code: v8Serialize.code },
+  { label: 'util-inspect-random', code: inspectRandom.code },
   {
     label: 'util-aborted-resists-stop-propagation',
     code: "const ac = new AbortController(); ac.signal.addEventListener('abort', (e) => e.stopImmediatePropagation()); require('node:util').aborted(ac.signal, {}).then((e) => console.log('resolved', e.type)); ac.abort()",

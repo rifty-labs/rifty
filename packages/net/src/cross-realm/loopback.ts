@@ -1,0 +1,545 @@
+/**
+ * One HTTP exchange between two realms of a project (ADR-0180, ADR-0676): the request goes out on the
+ * port's channel; the owner answers on the exchange's own channel, where every later frame goes.
+ * Each side sends one body and receives one, so the body frames need no direction. A sender is at
+ * most a window ahead of the reader's `pull`s: the backpressure of both bodies.
+ */
+import {
+  type HttpExchangeRequest,
+  hasPortTable,
+  openHostBroadcastChannel,
+  portOwner,
+  registerSocketEnd,
+} from '@riftydev/io';
+import { type PortHandler, bridgeHold, connectionClosed, holdLoop } from '../port-registrations.ts';
+import { channelNameFor } from '../ws/channel.ts';
+import {
+  LAST_FRAMES_MS,
+  REALM,
+  holdPort,
+  holdRealm,
+  onRealmDeath,
+  portHolder,
+  realmAlive,
+  realmIsHeld,
+} from './realm-life.ts';
+
+type HeaderPairs = readonly (readonly [string, string])[];
+
+interface OpenFrame {
+  readonly requestId: string;
+  readonly realm: string;
+  readonly url: string;
+  readonly method: string;
+  readonly headers: HeaderPairs;
+  /** The request has a body: it follows on the exchange's channel. */
+  readonly body: boolean;
+}
+
+/** Asks the port's owner of an exchange it did not accept yet: `unseen` where it took the port over. */
+interface ProbeFrame {
+  readonly probe: string;
+  /** How many times the request was sent. */
+  readonly sent: number;
+}
+
+type ExchangeFrame =
+  /** The port's owner took the request: tells a slow handler from a port nobody owns. */
+  | { readonly type: 'accept'; readonly realm: string }
+  /** To a probe: the owner heard no such request, unless its `accept` is on its way. */
+  | { readonly type: 'unseen'; readonly sent: number }
+  | {
+      readonly type: 'head';
+      readonly status: number;
+      readonly statusText: string;
+      readonly headers: HeaderPairs;
+      readonly body: boolean;
+    }
+  /** The reader took so many bytes. */
+  | { readonly type: 'pull'; readonly bytes: number }
+  | { readonly type: 'chunk'; readonly data: Uint8Array }
+  | { readonly type: 'end' }
+  /** The reader wants no more of this body; the exchange goes on. */
+  | { readonly type: 'stop' }
+  /** The sender's connection is gone, with its error when it has one to tell. */
+  | { readonly type: 'reset'; readonly error?: WireError };
+
+interface WireError {
+  readonly name: string;
+  readonly message: string;
+  readonly code?: string;
+}
+
+/** Bounds one structured clone, and what is in flight unread. */
+const MAX_CHUNK_BYTES = 64 * 1024;
+/**
+ * Sent ahead of the reader, as Node's kernel takes about 2.6 MB for it: a program that gave a smaller
+ * answer is done, and its process may end.
+ */
+const WINDOW_BYTES = 2.5 * 1024 * 1024;
+
+export const portName = (port: number): string =>
+  channelNameFor(`ws://loopback-port.local:${port}/__rifty_loopback`);
+const exchangeName = (requestId: string): string => `rifty:loopback:${requestId}`;
+
+const randomId = (): string => Math.random().toString(36).slice(2);
+
+function hangUp(): Error {
+  return Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' });
+}
+
+/** libuv's, of a connection its server never accepted. */
+function connectionReset(): Error {
+  const fields = { code: 'ECONNRESET', errno: -104, syscall: 'read' };
+  return Object.assign(new Error('read ECONNRESET'), fields);
+}
+
+function wireError(err: unknown): WireError {
+  const { name, message, code } = Object(err) as Partial<WireError>;
+  return {
+    name: String(name ?? 'Error'),
+    message: String(message ?? err),
+    ...(typeof code === 'string' ? { code } : {}),
+  };
+}
+
+function fromWire({ name, message, code }: WireError): Error {
+  const error = Object.assign(new Error(message), code === undefined ? {} : { code });
+  if (name !== 'Error') error.name = name;
+  return error;
+}
+
+interface SocketTimer {
+  ref?(): void;
+  unref?(): void;
+}
+
+class RealmExchange {
+  readonly #channel: BroadcastChannel;
+  readonly #lost: (err: Error) => void;
+  readonly #over = new AbortController();
+  /** A half not finished yet: this side's body, the peer's. */
+  #sending: boolean;
+  #receiving = true;
+  /** The server's connection, which can outlive both: a head went out alone. */
+  #serving: boolean;
+  #source: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  #sink: ReadableStreamDefaultController<Uint8Array> | undefined;
+  /** The peer's chunks its reader has not asked for yet. */
+  readonly #inbox: Uint8Array[] = [];
+  /** The error behind what came: the reader first gets that. */
+  #broken: Error | undefined;
+  /** The reader waits for a chunk. */
+  #arrived: (() => void) | undefined;
+  /** Bytes the peer's reader has room for. */
+  #credits = 0;
+  #credited: (() => void) | undefined;
+  onAccept: ((realm: string) => void) | undefined;
+  onUnseen: ((sent: number) => void) | undefined;
+  onHead: ((head: Extract<ExchangeFrame, { type: 'head' }>) => void) | undefined;
+
+  /** The client's socket on its event loop: held while it sends or waits, not while its reader is behind. */
+  readonly #socket: SocketTimer | undefined;
+  /**
+   * The client's word that its program ended: `exit()` parks the thread, whose locks go 2 s later. Not
+   * the server's: an answer given right before may still be on its way out, and goes out as the thread
+   * is ended. Not without a table of ports: there programs share a realm, and nothing parks.
+   */
+  readonly #forget: (() => void) | undefined;
+  #waiting = true;
+
+  /** `lost`: the connection ended with this error before both halves did. */
+  constructor(
+    requestId: string,
+    sending: boolean,
+    lost: (err: Error) => void,
+    socket?: SocketTimer,
+  ) {
+    this.#serving = socket === undefined;
+    this.#sending = sending;
+    this.#lost = lost;
+    this.#socket = socket;
+    if (socket && hasPortTable())
+      this.#forget = registerSocketEnd(() => this.post({ type: 'reset' }));
+    this.#channel = openHostBroadcastChannel(exchangeName(requestId));
+    this.#channel.addEventListener('message', this.#onMessage);
+  }
+
+  /** Aborts when the connection is over, however it ended. */
+  get over(): AbortSignal {
+    return this.#over.signal;
+  }
+
+  post(frame: ExchangeFrame): void {
+    if (!this.#over.signal.aborted) this.#channel.postMessage(frame);
+  }
+
+  /** The peer's reader is there. */
+  opened(): void {
+    this.#credits += WINDOW_BYTES;
+    this.#credited?.();
+  }
+
+  /** The server's connection closed; `broken`: with the rest of an upload it did not read. */
+  served(broken: boolean): void {
+    this.#serving = false;
+    if (broken && this.#receiving) this.reset();
+    else this.#finish();
+  }
+
+  /** This side ends the connection. */
+  reset(error?: unknown): void {
+    this.post(error === undefined ? { type: 'reset' } : { type: 'reset', error: wireError(error) });
+    this.#end(error instanceof Error ? error : hangUp());
+  }
+
+  /** The peer's body, pulled one chunk ahead of its reader. */
+  receive(cancelled: () => void): ReadableStream<Uint8Array> {
+    return new ReadableStream<Uint8Array>(
+      {
+        start: (controller) => {
+          this.#sink = controller;
+        },
+        pull: async () => {
+          if (this.#broken) return this.#fail();
+          while (this.#sink && this.#inbox.length === 0 && this.#receiving) {
+            this.#hold(true);
+            await new Promise<void>((resolve) => {
+              this.#arrived = resolve;
+            });
+          }
+          if (this.#broken) return;
+          const chunk = this.#inbox.shift();
+          if (chunk) {
+            this.#hold(false);
+            this.post({ type: 'pull', bytes: chunk.byteLength });
+            this.#sink?.enqueue(chunk);
+          }
+          if (!this.#receiving && this.#inbox.length === 0) {
+            this.#sink?.close();
+            this.#sink = undefined;
+          }
+        },
+        cancel: () => {
+          this.#sink = undefined;
+          this.#inbox.length = 0;
+          this.#arrived?.();
+          // All of it is here: the peer sends no more.
+          if (this.#receiving) cancelled();
+        },
+      },
+      new ByteLengthQueuingStrategy({ highWaterMark: MAX_CHUNK_BYTES }),
+    );
+  }
+
+  /** The peer has no more to say, or this side does not want it. */
+  received(): void {
+    this.#receiving = false;
+    this.#finish();
+  }
+
+  async send(body: ReadableStream<Uint8Array> | null): Promise<void> {
+    try {
+      const reader = body?.getReader();
+      this.#source = reader;
+      while (reader) {
+        await this.#credit();
+        if (!this.#sending) {
+          await reader.cancel();
+          break;
+        }
+        const { done, value } = await reader.read();
+        if (done) break;
+        for (let offset = 0; offset < value.byteLength; offset += MAX_CHUNK_BYTES) {
+          await this.#credit();
+          // Exact copy: cloning a view sends its whole ArrayBuffer (a pooled Buffer: the slab).
+          const data = new Uint8Array(value.subarray(offset, offset + MAX_CHUNK_BYTES));
+          this.#credits -= data.byteLength;
+          this.post({ type: 'chunk', data });
+        }
+      }
+    } catch (err) {
+      this.reset(err);
+      return;
+    }
+    if (body && this.#sending) this.post({ type: 'end' });
+    this.#sending = false;
+    this.#finish();
+  }
+
+  #hold(waiting: boolean): void {
+    this.#waiting = waiting;
+    if (waiting || this.#sending) this.#socket?.ref?.();
+    else this.#socket?.unref?.();
+  }
+
+  async #credit(): Promise<void> {
+    while (this.#credits <= 0 && this.#sending) {
+      await new Promise<void>((resolve) => {
+        this.#credited = resolve;
+      });
+    }
+  }
+
+  #stopSending(): void {
+    this.#sending = false;
+    this.#credited?.();
+    this.#source?.cancel().catch(() => {});
+  }
+
+  #finish(): void {
+    if (!this.#sending && !this.#receiving && !this.#serving) this.#close();
+    else this.#hold(this.#waiting);
+  }
+
+  #end(err: Error): void {
+    if (this.#over.signal.aborted) return;
+    this.#close();
+    // A body that is here in full is read to its end.
+    const sink = this.#sink;
+    for (const chunk of this.#inbox.splice(0)) sink?.enqueue(chunk);
+    if (this.#receiving) this.#broken = err;
+    else {
+      sink?.close();
+      this.#sink = undefined;
+    }
+    this.#fail();
+    this.#arrived?.();
+    this.#lost(err);
+    this.#stopSending();
+  }
+
+  #fail(): void {
+    if (!this.#broken || !this.#sink || this.#sink.desiredSize !== MAX_CHUNK_BYTES) return;
+    this.#sink.error(this.#broken);
+    this.#sink = undefined;
+  }
+
+  #close(): void {
+    if (this.#over.signal.aborted) return;
+    this.#over.abort();
+    this.#forget?.();
+    this.#channel.removeEventListener('message', this.#onMessage);
+    this.#channel.close();
+  }
+
+  #onMessage = (event: MessageEvent): void => {
+    const frame = event.data as ExchangeFrame;
+    switch (frame.type) {
+      case 'accept':
+        this.opened();
+        this.onAccept?.(frame.realm);
+        break;
+      case 'unseen':
+        this.onUnseen?.(frame.sent);
+        break;
+      case 'head':
+        this.onHead?.(frame);
+        break;
+      case 'pull':
+        this.#credits += frame.bytes;
+        this.#credited?.();
+        break;
+      case 'chunk':
+        if (this.#sink) this.#inbox.push(frame.data);
+        this.#arrived?.();
+        break;
+      case 'end':
+        this.received();
+        this.#arrived?.();
+        break;
+      case 'stop':
+        this.#stopSending();
+        this.#finish();
+        break;
+      case 'reset':
+        this.#end(frame.error === undefined ? hangUp() : fromWire(frame.error));
+    }
+  };
+}
+
+/** A bound port answers the other realms until the returned teardown. */
+export function serveSiblingRealms(port: number, handler: PortHandler): () => void {
+  const channel = openHostBroadcastChannel(portName(port));
+  channel.onmessage = ({ data }: MessageEvent<OpenFrame | ProbeFrame>) => {
+    if ('probe' in data) void unseen(data);
+    else void answer(data, handler);
+  };
+  const release = holdPort(port);
+  return () => {
+    channel.close();
+    release();
+  };
+}
+
+/** Posts one frame of an exchange this side holds no channel of. */
+function postOnce(requestId: string, frame: ExchangeFrame): void {
+  const channel = openHostBroadcastChannel(exchangeName(requestId));
+  channel.postMessage(frame);
+  channel.close();
+}
+
+async function unseen({ probe, sent }: ProbeFrame): Promise<void> {
+  // Behind the `accept` of a request that came first.
+  await holdRealm();
+  postOnce(probe, { type: 'unseen', sent });
+}
+
+async function answer(frame: OpenFrame, handler: PortHandler): Promise<void> {
+  // The process stays until the answer is out; past it the open connection holds what Node's does.
+  const out = holdLoop();
+  const connection = new AbortController();
+  const exchange = new RealmExchange(frame.requestId, true, (err) => connection.abort(err));
+  // A server may answer an upload it stopped reading.
+  const body = frame.body
+    ? exchange.receive(() => {
+        exchange.post({ type: 'stop' });
+        exchange.received();
+      })
+    : null;
+  if (!frame.body) exchange.received();
+  const init: RequestInit & { duplex: 'half' } = {
+    method: frame.method,
+    headers: frame.headers as [string, string][],
+    body,
+    duplex: 'half',
+    signal: connection.signal,
+  };
+  let request: Request | undefined;
+  try {
+    // Awaits nothing before the handler: called in a promise job, `res.end(x, () => process.exit())`
+    // loses the answer, the thread's end cuts that job.
+    if (!realmIsHeld) await holdRealm();
+    exchange.post({ type: 'accept', realm: REALM });
+    exchange.opened();
+    onRealmDeath(frame.realm, exchange.over, () => exchange.reset());
+    request = new Request(frame.url, init);
+    bridgeHold.set(request, out);
+    const response = await handler(request);
+    exchange.post({
+      type: 'head',
+      status: response.status,
+      statusText: response.statusText,
+      headers: [...response.headers],
+      body: response.body !== null,
+    });
+    await exchange.send(response.body);
+  } catch (err) {
+    exchange.reset(err);
+  } finally {
+    out();
+    // The client may leave until then.
+    const closed = request && connectionClosed.get(request);
+    await closed;
+    // A raw `net.Server`'s handler has none to wait for: it may read on.
+    exchange.served(closed !== undefined);
+  }
+}
+
+/**
+ * The client. Where no realm held the port as it asked: `refused`; without a table of ports
+ * (ADR-0671) one that has just begun to listen may still accept within `probeMs`. A realm that holds
+ * it is waited for without a clock, as a connection in the kernel's backlog is; one that lets go or
+ * dies before it accepts resets it. A lost connection rejects, or errors the response's body.
+ */
+export async function requestSiblingRealm(
+  port: number,
+  { url, method, headers, body, signal }: HttpExchangeRequest,
+  probeMs: number,
+  refused: Error,
+): Promise<Response> {
+  // The connection on this process's event loop, from the start; its clock asks who is there.
+  let ask = async (): Promise<void> => {};
+  let failed = (_err: unknown): void => {};
+  const socket = setInterval(() => void ask().catch((err) => failed(err)), probeMs);
+  let holder: number;
+  try {
+    [holder] = await Promise.all([portHolder(port), holdRealm()]);
+    signal.throwIfAborted();
+    if (hasPortTable()) {
+      if (holder === 0) throw refused;
+      if (portOwner(port) !== holder) throw connectionReset();
+    }
+  } catch (err) {
+    clearInterval(socket);
+    throw err;
+  }
+  return new Promise((resolve, reject) => {
+    const requestId = randomId();
+    const portChannel = openHostBroadcastChannel(portName(port));
+    let broken = false;
+    let owner: string | undefined;
+    let sent = 0;
+    const send = (): void => {
+      sent++;
+      const open: OpenFrame = {
+        requestId,
+        realm: REALM,
+        url,
+        method,
+        headers,
+        body: body !== null,
+      };
+      portChannel.postMessage(open);
+    };
+    const lost = (err: Error): void => {
+      broken = true;
+      portChannel.close();
+      reject(err);
+    };
+    const exchange = new RealmExchange(requestId, body !== null, lost, socket as SocketTimer);
+    exchange.over.addEventListener('abort', () => clearInterval(socket));
+    // After the answer too: the server's connection ends with the client's.
+    const abort = (): void => {
+      if (broken) return;
+      if (exchange.over.aborted) postOnce(requestId, { type: 'reset' });
+      else if (owner !== undefined) exchange.reset(signal.reason);
+      else {
+        // Its server has the request before it and hears of the end once it accepts.
+        reject(signal.reason);
+        (socket as SocketTimer).unref?.();
+      }
+    };
+    signal.addEventListener('abort', abort, { once: true });
+    failed = (err) => exchange.reset(err);
+    const gone = (error: Error, still: () => boolean): void => {
+      setTimeout(() => still() && exchange.reset(error), LAST_FRAMES_MS);
+    };
+    const letGo = (): void => gone(connectionReset(), () => owner === undefined);
+    // The locks tell who is there, not the clock: that one only asks. No waiting request for a lock:
+    // Node 24.16 grants none when the thread that holds it is terminated.
+    ask = async () => {
+      if (owner !== undefined) {
+        if (!(await realmAlive(owner))) gone(hangUp(), () => true);
+      } else if (holder === 0) exchange.reset(refused);
+      else if ((await portHolder(port)) !== holder) letGo();
+      else if (owner === undefined && !exchange.over.aborted)
+        portChannel.postMessage({ probe: requestId, sent } satisfies ProbeFrame);
+    };
+    exchange.onAccept = (realm) => {
+      owner = realm;
+      portChannel.close();
+      if (signal.aborted) exchange.reset(signal.reason);
+    };
+    exchange.onUnseen = (of) => {
+      // It had heard the request, or this is to an earlier one.
+      if (owner !== undefined || of !== sent) return;
+      // Only here is a request sent again: its run has the port from `listen` on, but never heard it.
+      if (hasPortTable() && portOwner(port) === holder) send();
+      else letGo();
+    };
+    exchange.onHead = (head) => {
+      // A client that drops the response closes the connection.
+      const answer = head.body ? exchange.receive(() => exchange.reset()) : null;
+      const response = new Response(answer, {
+        status: head.status,
+        statusText: head.statusText,
+        headers: head.headers as [string, string][],
+      });
+      if (!head.body) exchange.received();
+      resolve(response);
+    };
+    send();
+    if (body) void exchange.send(body);
+  });
+}

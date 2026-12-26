@@ -5,6 +5,7 @@ import type { ParityCase } from '../../src/types.ts';
 // policy, and invalid nested option types.
 const c: ParityCase = {
   code: `
+    globalThis.__RIFTY_VM_ENGINE = 'quickjs';
     const vm = require('node:vm');
     const context = vm.createContext(undefined, {
       name: 'Webpack Magic Comment Parser',

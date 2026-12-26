@@ -1,0 +1,37 @@
+---
+area: shell
+status: draft
+title: git log selects by date, author and message, shows patches and renames, and draws the graph
+created: 2026-12-24
+why: changelog tools and people call `git log --since`, `--grep`, `-p`, `--graph`; each ends with 128
+sources: [packages/shell/tests/git-log.integration.test.ts, git 2.53.0]
+code: [packages/shell/src/commands/_git-log.ts, packages/shell/src/commands/_git-pretty.ts, packages/git/src/history.ts]
+---
+
+## Context
+
+- Refused by name: the list `LACKING` in `_git-log.ts`, `%<`, `%>`, `%w`, `%(…)`, `%N`, `%G?`,
+  `--pretty=email`, `--date=format:…`, `--date=human`, `%ah`, `%ch`, pathspecs with globs or magic, `--branches=<pattern>` and its like.
+- `--stat`, `--numstat`, `--shortstat`, `--name-only`, `--name-status`: the next change.
+- `git log main...<a file>`: git's line `error: object … is a blob, not a commit` and `Invalid symmetric difference
+  expression`, rifty one `fatal:` line with the first text.
+- `git stash list` takes the options of `git log`, but no path and no name of a stash.
+- `refs/replace` and `.git/info/grafts` are not read: `git log` lists the history as it was committed. `%x80` to `%xff`
+  are refused by name.
+- `git log --first-parent a..b -- <path>`, also with `a...b`: rifty lists a merge whose parents `a` reaches, git does not.
+- `git commit`, `checkout`, `branch -v`, `push`, `reset`, `tag -d`, `stash` print short names of 7 digits, git as many as
+  `shortIds` in `packages/git/src/short-ids.ts` gives.
+- `git log --not a...b`: refused by name.
+- `[include]` in a configuration is not followed: `log.date` or `core.abbrev` in such a file has no effect.
+- A pack index of version 1 (`pack.indexVersion=1`): refused by name; `main~1`, `show` and other commands end there
+  with an error of isomorphic-git, and so they all do, where git goes on, with a broken `.idx` beside packed commits.
+- An option after a path (`git log a -1`) is taken; git refuses most of them.
+- `app/[slug]/page.tsx` is the file of that name. git lists `app/s/page.tsx` too, which fits the pattern: beside a directory
+  `app/s` rifty refuses by name (`git.log.glob-pathspec`).
+- Not as git: `core.abbrev=010` is ten (git: octal), `--merges --no-merges` does not report a lost commit, `:/text --` and
+  `a..:/text` are refused as unknown revisions.
+- `git log main:a` lists nothing in git; rifty says the revision is unknown.
+- `--pretty=r` is `raw`, whatever `pretty.r…` is configured.
+- `:/text`, `a^!`, `a^@`, `a^-`: refused by name.
+- `.mailmap` is not read: `%aN` is `%an`. `log.showSignature`, `log.mailmap`, `log.follow`,
+  `log.excludeDecoration` neither.

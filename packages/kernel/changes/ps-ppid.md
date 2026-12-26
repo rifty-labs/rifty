@@ -1,0 +1,1 @@
+- `ps --ppid <pid>` and `--no-headers` list a process's children, status 1 when there are none (`tree-kill`). `formatProcessSnapshot(args, () => rows)` resolves `{stdout, code}`; its first call loads it. `SpawnOptions.childrenOutlive`: a signal ends such a process alone.

@@ -82,6 +82,19 @@ const read = (index: Index, bytes: Uint8Array, options = BIG): string => {
   return 'accepted';
 };
 
+/** `/workspace/t`, 12 000 levels, made top down by moving: each level's path stays short. */
+const deepTree = () => {
+  const fs = new vfs.LayeredFsSync(wideIndex());
+  fs.mkdirSync('/workspace', {});
+  fs.mkdirSync('/workspace/t', {});
+  for (let i = 0; i < 12_000; i++) {
+    fs.mkdirSync('/workspace/n', {});
+    fs.renameSync('/workspace/t', '/workspace/n/t');
+    fs.renameSync('/workspace/n', '/workspace/t');
+  }
+  return fs;
+};
+
 describe('the cost of a layered state, in blocks of code run', () => {
   it('rows stop at the cap, counted as what they stand for', async () => {
     const index = wideIndex();
@@ -142,15 +155,7 @@ describe('the cost of a layered state, in blocks of code run', () => {
   });
 
   it('a tree of 12 000 levels is renamed and removed at the cost of one call, with no stack', async () => {
-    const fs = new vfs.LayeredFsSync(wideIndex());
-    fs.mkdirSync('/workspace', {});
-    // Made top down by moving: each level's path stays short.
-    fs.mkdirSync('/workspace/t', {});
-    for (let i = 0; i < 12_000; i++) {
-      fs.mkdirSync('/workspace/n', {});
-      fs.renameSync('/workspace/t', '/workspace/n/t');
-      fs.renameSync('/workspace/n', '/workspace/t');
-    }
+    const fs = deepTree();
     const renamed = await cost(TREE, () => fs.renameSync('/workspace/t', '/workspace/u'));
     expect(() => layer.writeLayeredState(fs, { maxBytes: 64 << 20 })).toThrow(
       expect.objectContaining({ code: 'ERR_FS_SNAPSHOT_TOO_LARGE' }),
@@ -158,5 +163,21 @@ describe('the cost of a layered state, in blocks of code run', () => {
     const removed = await cost(TREE, () => fs.rmSync('/workspace/u', { recursive: true }));
     expect(renamed.blocks).toBeLessThan(600); // seen: 258
     expect(removed.blocks).toBeLessThan(200); // seen: 88
+  });
+
+  it.each([
+    ['beside it', '/workspace/f', '/workspace/f'],
+    ['in it', '/workspace/t/f', null],
+  ])('so is one with a file open %s (ADR-0645)', async (_where, path, left) => {
+    const fs = deepTree();
+    fs.writeFileSync(path, new Uint8Array([1]));
+    const file = fs.openFileSync(path);
+    const renamed = await cost(TREE, () => fs.renameSync('/workspace/t', '/workspace/u'));
+    expect(file.pathSync()).toBe(left ?? '/workspace/u/f');
+    const removed = await cost(TREE, () => fs.rmSync('/workspace/u', { recursive: true }));
+    expect(file.pathSync()).toBe(left);
+    expect(file.readRangeSync(0, 1)).toEqual(new Uint8Array([1]));
+    expect(renamed.blocks).toBeLessThan(600); // as with none open
+    expect(removed.blocks).toBeLessThan(200);
   });
 });

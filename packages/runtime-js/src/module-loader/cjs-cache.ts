@@ -1,3 +1,4 @@
+import { requireCycleError } from './esm-job-state.ts';
 import type { CjsModule, ModuleRecord, ModuleRegistry } from './registry.ts';
 
 const objectHasOwn = Object.hasOwn;
@@ -17,6 +18,9 @@ export function attachCjsChild(parent: CjsModule | null | undefined, child: CjsM
     reflectApplyPrimordial(arrayPushPrimordial, siblings, [child]);
   }
 }
+
+/** Modules whose `_compile` runs ES module text right now (Node's `kIsExecuting`). */
+export const runningEsmText = new WeakSet<object>();
 
 export const CJS_CACHE_MISS = Symbol('cjsCacheMiss');
 
@@ -40,5 +44,7 @@ export function cachedExports(
   if (visible === undefined || (visible === existing && existing.state === 'errored'))
     return CJS_CACHE_MISS;
   attachCjsChild(parent, visible);
+  // Node `getExportsForCircularRequire`.
+  if (runningEsmText.has(visible) && !visible.loaded) throw requireCycleError(visible.filename);
   return visible.exports;
 }

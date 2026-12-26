@@ -18,13 +18,6 @@ for(const name of ['stdin','stdout','stderr']) {
 const stream=c[name];result.pipes[name]=[stream.ref()===stream,stream.ref()===stream,stream.unref()===stream,stream.unref()===stream];}
 let childExited=false;c.on('exit',()=>{childExited=true;});
 process.on('exit',()=>fs.writeFileSync('result.json',JSON.stringify({...result,childExited})));`,
-  'unsupported sync routes': `const {Worker,MessageChannel}=require('worker_threads');
-const {port1,port2}=new MessageChannel();let worker,errors={};
-try {worker=new Worker('./child.cjs',{workerData:{port:port2},transferList:[port2]});worker.on('error',()=>{});}
-catch(e){errors.worker=[e.name,e.feature];}
-try{require('child_process').execFileSync('node',['-e','1']);}catch(e){errors.exec=[e.name,e.feature];}
-port1.close();port2.close();if(worker)worker.terminate();
-require('fs').writeFileSync('result.json',JSON.stringify(errors));`,
   'stdio write callbacks': `const p=require('process'), events=[];
 for(const name of ['stdout','stderr']) {
  const s=p[name];
@@ -109,11 +102,6 @@ for (const [name, source] of Object.entries(allProbes)) {
     execFileSync(process.execPath, ['probe.cjs'], { cwd: root, timeout: 10_000 });
     const nodeOracle = JSON.parse(readFileSync(join(root, 'result.json'), 'utf8'));
     rmSync(root, { recursive: true, force: true });
-    const syncRouteGaps = {
-      worker: ['NotImplementedError', 'worker_threads.Worker.transferList.MessagePort'],
-      exec: ['NotImplementedError', 'child_process.execFileSync'],
-    };
-    if (name === 'unsupported sync routes') expect(nodeOracle).toEqual({});
     await gotoHarness(page);
     await bootOwner(page, {
       workspaceId: `bu-esbuild-surface-${name.replaceAll(' ', '-')}`,
@@ -137,9 +125,7 @@ for (const [name, source] of Object.entries(allProbes)) {
       expect(result.exit, result.out).toBe(0);
       const actual = await readOwnerFile(page, '/scratch/result.json');
       expect(actual.ok, actual.error).toBe(true);
-      expect(JSON.parse(actual.text)).toEqual(
-        name === 'unsupported sync routes' ? syncRouteGaps : nodeOracle,
-      );
+      expect(JSON.parse(actual.text)).toEqual(nodeOracle);
     } finally {
       await closeOwner(page);
     }

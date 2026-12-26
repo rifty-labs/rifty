@@ -1,8 +1,6 @@
-import { NotImplementedError, primordials, registerBuiltin } from '@riftydev/io';
-import { kIsNodeError } from '@riftydev/io/errors';
-import { format, inspect, readHistogramHook } from '@riftydev/io/internal';
+import { NotImplementedError, nodeInternals, primordials, registerBuiltin } from '@riftydev/io';
+import { inspect } from '@riftydev/io/internal';
 import { assertCloneable, markAsUncloneable } from '../internal/clone-marks.ts';
-import { Buffer } from './buffer.ts';
 import createNodePerf from './perf/generated/node-perf.js';
 import { type Repeat, performanceBinding } from './perf/histogram-handle.ts';
 import { readActiveNodeProcess } from './process-bootstrap-identity.ts';
@@ -10,6 +8,10 @@ import { setImmediate, setInterval } from './timers.ts';
 
 const clock = globalThis.performance;
 const now = clock.now.bind(clock);
+const arrayIncludes = primordials.ArrayPrototypeIncludes as (
+  list: readonly unknown[],
+  value: unknown,
+) => boolean;
 let isolateEvents: object | undefined;
 let clone = globalThis.structuredClone;
 const Exception = globalThis.DOMException;
@@ -98,10 +100,21 @@ type Globals = Pick<
 type Schedule = (run: () => void) => unknown;
 
 export function createPerfHooks(schedule: Schedule, repeat: Repeat, process: object) {
+  /** Node's observer types rifty records nothing for, until a program has asked for them. */
+  const unobserved = new (primordials.SafeSet as SetConstructor)<unknown>([
+    'dns',
+    'function',
+    'gc',
+    'http',
+    'http2',
+    'net',
+  ]);
   const bindings: Record<string, unknown> = {
-    buffer: { Buffer },
     timers: { setImmediate: schedule },
-    util: { format, inspect },
+    util: { inspect },
+    'internal/assert': nodeInternals('internal/assert'),
+    'internal/errors': nodeInternals('internal/errors'),
+    'internal/validators': nodeInternals('internal/validators'),
     'internal/event_target': isolateEvents ?? hostEvents,
     'internal/perf/utils': { now, getTimeOriginTimestamp: () => clock.timeOrigin },
     'internal/perf/nodetiming': new Proxy({}, { get: () => engineGap('nodeTiming') }),
@@ -109,7 +122,6 @@ export function createPerfHooks(schedule: Schedule, repeat: Repeat, process: obj
       eventLoopUtilization: () => engineGap('eventLoopUtilization'),
     },
     'internal/perf/timerify': () => engineGap('timerify'),
-    'internal/v8/startup_snapshot': { namespace: { isBuildingSnapshot: () => false } },
     // The only WebIDL conversion here is unsigned long, without clamp/enforceRange.
     'internal/webidl': {
       convertToInt: (_name: string, value: number) => primordials.MathTrunc(+value) % 2 ** 32 || 0,
@@ -128,13 +140,24 @@ export function createPerfHooks(schedule: Schedule, repeat: Repeat, process: obj
       kClone: Symbol('messaging_clone_symbol'),
       kDeserialize: Symbol('messaging_deserialize_symbol'),
     },
-    'rifty/io-errors': { kIsNodeError },
     'perf/util': {
       kEmptyObject: Object.freeze(Object.create(null)),
       kEnumerableProperty: { __proto__: null, enumerable: true },
       customInspectSymbol: customInspect,
       lazyDOMException: (message: string, name: string) => new Exception(message, name),
-      unsupportedObservation: () => gap('PerformanceObserver.observe'),
+      observes(recorded: readonly unknown[], type: unknown): boolean {
+        if (arrayIncludes(recorded, type)) return true;
+        try {
+          if (unobserved.delete(type))
+            (process as NodeJS.Process).emitWarning(
+              `PerformanceObserver: rifty records no '${type}' entries, the observer gets none`,
+              { code: 'RIFTY_PERFORMANCE_OBSERVER' },
+            );
+        } catch {
+          // Node says nothing here: a program whose `emitWarning` throws observes the rest all the same.
+        }
+        return false;
+      },
     },
   };
   const performanceHandles = performanceBinding(repeat);
@@ -144,10 +167,7 @@ export function createPerfHooks(schedule: Schedule, repeat: Repeat, process: obj
     (id) => bindings[id] ?? gap(id),
     process,
   );
-  const { createHistogram, Histogram } = load('internal/histogram');
-  readHistogramHook(
-    (Histogram as { prototype: Record<symbol, object> }).prototype[customInspect] as object,
-  );
+  const { createHistogram } = load('internal/histogram');
   const { performance, Performance } = load('internal/perf/performance');
   const { PerformanceObserver, PerformanceObserverEntryList } = load('internal/perf/observe');
   const { PerformanceEntry } = load('internal/perf/performance_entry');
@@ -180,14 +200,31 @@ export function createPerfHooks(schedule: Schedule, repeat: Repeat, process: obj
   return { globals, builtin };
 }
 
-export function publishPerformance(target: object, globals: Globals) {
-  for (const [key, value] of Object.entries(globals))
+export function publishPerformance(target: object, { performance, ...classes }: Globals) {
+  // Node's replaceable accessor: printing the global object reads nothing of it.
+  let current: unknown = performance;
+  const accessor = {
+    __proto__: null,
+    enumerable: true,
+    configurable: true,
+    get: () => current,
+    set(value: unknown) {
+      current = value;
+    },
+  };
+  for (const kind of ['get', 'set'] as const)
+    primordials.ObjectDefineProperty(accessor[kind], 'name', {
+      __proto__: null,
+      value: `${kind} performance`,
+    } as PropertyDescriptor);
+  primordials.ObjectDefineProperty(target, 'performance', accessor as PropertyDescriptor);
+  for (const [key, value] of Object.entries(classes))
     primordials.ObjectDefineProperty(target, key, {
       __proto__: null,
       value,
       writable: true,
       configurable: true,
-      enumerable: key === 'performance',
+      enumerable: false,
     } as PropertyDescriptor);
 }
 

@@ -40,11 +40,12 @@ and exclude `sql-wasm.wasm` from the deployed copy. Ordinary Node/Vite programs
 start without it; `DatabaseSync` use reports the missing option. Supplied empty
 or malformed URLs still fail validation. The optional SDK toolchain URL is
 `no-coi-toolchain-worker.js`. The kernel resolves its unhashed `quickjs.wasm`
-sibling, and every worker its unhashed `zlib.wasm`, `node-crypto.wasm` and `node-glob.js` siblings, read by a
+sibling, and every worker its unhashed `zlib.wasm`, `node-crypto.wasm`, `amaro.wasm`, `node-glob.js` and `vm-engine.js` siblings, read by a
 program's or a git commit's first compression (26 KB gzipped; git works without it), first `node:crypto` key, signature,
-cipher or password hash (0.7 MB gzipped) and first `fs.glob` or `path.matchesGlob` (15 KB gzipped; a call without its file fails naming it, its URL and what
+cipher or password hash (0.7 MB gzipped), first `.ts` file (1 MB gzipped), first `fs.glob` or `path.matchesGlob` (15 KB gzipped) and first `node:vm` context (11 KB gzipped; a call without its file fails naming it, its URL and what
 to do). Copy one complete package build and do not serve these unhashed files with `Cache-Control: immutable` (revalidate or version the asset
-directory path).
+directory path). Serve names with a content hash as `Cache-Control: public, max-age=31536000, immutable`:
+every process start asks for them, and otherwise waits for the server each time.
 No host Worker/SW bundling or builtin aliases.
 
 Serve JS as JavaScript and WASM as `application/wasm`, from a secure context.
@@ -71,13 +72,15 @@ For QuickJS-backed Node children in a custom splitting build, wrap
 `QUICKJS_WASM_URL_ENV` (from `@riftydev/runtime-js/install-process`) before
 statically importing `@riftydev/workbench/kernel-worker`; using the sealed
 kernel entry directly leaves browser QuickJS asset resolution unconfigured
-(ADR-0352). The files read on first use (`zlib.wasm`, `node-crypto.wasm`, `node-glob.js`) need a step only where your bundler
+(ADR-0352). The files read on first use (`zlib.wasm`, `node-crypto.wasm`, `amaro.wasm`, `node-glob.js`, `vm-engine.js`) need a step only where your bundler
 does not emit `new URL('./file', import.meta.url)` as an asset (Vite's and webpack's builds do; the
 dev servers of Vite 5 and 7 do not for a pre-bundled worker, `@riftydev/sdk` README has their lines):
-copy these three of `@riftydev/runtime-js/dist` beside the emitted worker files, or set
+copy these five of `@riftydev/runtime-js/dist` beside the emitted worker files, or set
 `globalThis.__RIFTY_ASSETS_URL` in the worker to the absolute URL of the directory that has them (ADR-0640). In the rifty source repository (not inside the npm tarball),
 `tools/publishing/build-workbench-assets.mjs`,
-`tools/publishing/workbench-kernel-asset.ts`, and
+`tools/publishing/workbench-kernel-asset.ts`,
+`tools/publishing/workbench-kernel-start.ts` (the published `kernel-worker.js`: it loads the
+kernel with `import()`, so Chromium keeps its compiled code between process starts), and
 `apps/playground/build/workbench-workers-plugin.ts` are the source examples
 (with `apps/playground/src/workers/quickjs-kernel-worker-host.ts` for unbundled
 Vite dev).
@@ -176,6 +179,16 @@ fetch + prepare + apply and reopen is the same open again; nothing survives a
 reload. `required`/`preferred` are for projects whose edits must survive
 reload. Both use a checksum-validated segmented OPFS replica; every writer shares
 its persistence barrier, and reopen validates the full image before readiness.
+Durability is promised at barriers (a durability acknowledgment, project close,
+owner shutdown, a guest `fsync`). Without one, OPFS commits are spaced 100 ms
+apart (ADR-0643): a write after a quiet 100 ms is admitted into a commit as
+before, one sooner after the last admission when 100 ms have passed since it,
+on the owner's timer (a busy event loop delays it), or when the commit then
+running lands if that is later; it is on OPFS when its own commit lands. A tab closed,
+reloaded or crashed before that reopens without those writes, at the last
+committed state, never a torn file. A finished command is not a barrier
+(ADR-0261), but it admits what it wrote at once: back at the prompt, its writes
+are in the commit in flight or queued right behind it.
 Neither mode lifts
 cross-origin isolation for Workbench: guest `readFileSync` blocks on the SAB
 sync ring. The no-COI SDK toolchain Worker uses the same OPFS pair without
@@ -250,6 +263,21 @@ and existing npm-client install stamps because `npm ci` could partially
 remove a protected tree. Use a new project without a snapshot. Original npm does no
 native package substitution.
 
+### Keep rifty's npm, add the rest
+
+`npmImageMode: 'fallback'` beside `npmImageUrl` leaves installs, snapshots and native
+package substitution to rifty's npm. The original npm answers what rifty's does not have:
+`ls`, `view`, `outdated`, `audit`, `config`, `pkg`, `pack`, `init`, `create`, `npm run` with
+no name or with other options, `npx` of a package that is not in the project. The first such
+command downloads the image; if that fails, only that command fails. Commands that would
+change the installed tree behind rifty's record of it (`update`, `dedupe`, `prune`, `rebuild`,
+`link`, `audit fix`) are refused by name, with what to run instead.
+
+A program finds the same `npm`: `exec('npm run build')`, `spawn('npm', …)`, `npm_execpath`.
+Its `npm install`, `ci` and `uninstall` are the terminal's, in the program's directory, so
+`npx create-…` packages install what they make. Omission is `'replace'`, the mode above. See
+ADR-0650.
+
 ### Use pnpm in the terminal
 
 With original npm enabled, a registry configured and `deployment.wasm.sqlite` set
@@ -273,11 +301,8 @@ example, with semver 7.8.4 installed, a package script containing `semver 1.2.3`
 
 - `pnpm run <script>` exits 1 for every script: pnpm puts a `trap` command before it
   ([shell builtins](../../docs/backlog/shell/missing-posix-builtins.md)).
-- Its launchers use shell syntax rifty does not run yet
-  ([shell scripts](../../docs/backlog/shell/shell-script-support-surface.md)), so `pnpm exec`,
-  a direct `./node_modules/.bin/<name>`, `pnpm dlx` and `pnpx` exit 1.
-  `preferSymlinkedExecutables: true` in `pnpm-workspace.yaml`, set before installing
-  dependencies, fixes the first two only.
+- `pnpm dlx` and `pnpx` exit 1: pnpm gives the program `NODE_OPTIONS=--import=…`
+  (`node.option.--import`). `pnpm exec` and a direct `./node_modules/.bin/<name>` work.
 
 Other limits:
 

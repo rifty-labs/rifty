@@ -49,15 +49,14 @@ const NON_PROD_RE = /\.(?:test|spec|fault|contract)\.[cm]?[jt]sx?$|\.d\.ts$/;
  *  {@link THRESHOLD} is deleted. Burn-down plan:
  *  `docs/backlog/toolchain-build/oversized-source-burndown.md`. */
 export const BASELINE = [
-  { file: 'packages/shell/src/commands/git.ts', max: 3064 },
   { file: 'packages/workbench/src/workers/playground-project-authority.ts', max: 2356 },
-  { file: 'tools/node-parity-runner/src/run-in-rifty.ts', max: 2064 },
+  { file: 'packages/shell/src/commands/git.ts', max: 2297 },
   { file: 'packages/runtime-js/src/builtins/vm/membrane.ts', max: 1942 },
   { file: 'packages/terminal/src/terminal.ts', max: 1941 },
   { file: 'apps/playground/src/adapters/playground-app.tsx', max: 1874 },
+  { file: 'tools/node-parity-runner/src/run-in-rifty.ts', max: 1802 },
   { file: 'tools/shadow-registry/src/esbuild-contract-probe.ts', max: 1753 },
   { file: 'packages/io/src/streams/readable.ts', max: 1667 },
-  { file: 'packages/kernel/src/process-manager.ts', max: 1471 },
   { file: 'apps/playground/src/glue/ts-ls-monaco-providers.ts', max: 1414 },
   { file: 'packages/ts-language-service/src/service.ts', max: 1377 },
   { file: 'packages/workbench/src/workers/package-acquisition-authority.ts', max: 1374 },
@@ -68,14 +67,11 @@ export const BASELINE = [
   },
   { file: 'packages/workbench/src/workbench/workbench-browser-owner.ts', max: 1190 },
   { file: 'packages/vfs/src/opfs-sync.ts', max: 1190 },
+  { file: 'packages/kernel/src/process-manager.ts', max: 1159 },
   { file: 'packages/runtime-js/src/builtins/fs.ts', max: 1158 },
   { file: 'packages/npm-client/src/internal/shadow/planner.ts', max: 1123 },
-  { file: 'packages/git/src/git.ts', max: 1118 },
   { file: 'packages/workbench/src/workbench/internal/typescript-relay-client.ts', max: 1083 },
-  { file: 'packages/net/src/cross-realm/preview-port.ts', max: 1067 },
   { file: 'apps/playground/src/components/FileExplorer.tsx', max: 1043 },
-  { file: 'packages/workbench/src/glue/npm-shell-command.ts', max: 1042 },
-  { file: 'packages/runtime-js/src/builtins/vm/rewrite-engine.ts', max: 1021 },
   { file: 'packages/runtime-js/src/builtins/fs-streams.ts', max: 1016 },
   { file: 'packages/workbench/src/glue/pty-client.ts', max: 999 },
   { file: 'packages/runtime-js/src/builtins/process.ts', max: 995 },
@@ -83,6 +79,7 @@ export const BASELINE = [
   { file: 'packages/runtime-js/src/module-loader/resolver.ts', max: 953 },
   { file: 'packages/workbench/src/glue/install-stamp-authority.ts', max: 904 },
   { file: 'packages/ts-language-service/src/worker/protocol.ts', max: 890 },
+  { file: 'packages/git/src/git.ts', max: 874 },
 ];
 
 /** @returns {{ file: string, lines: number }[]} every prod source file under `rel` */

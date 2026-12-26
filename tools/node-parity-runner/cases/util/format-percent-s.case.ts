@@ -3,8 +3,7 @@ import type { ParityCase } from '../../src/types.ts';
 /**
  * `util.format('%s', v)` picks Node's branch (`formatWithOptionsInternal`): a number via
  * `formatNumber` (`-0`), a bigint `<n>n`, a non-object or an object without a built-in
- * `toString` (`hasBuiltInToString`) via `String()`, else `inspect` at depth 0. Rows whose
- * inspect text itself differs (`backlog/runtime-js/inspect-null-prototype-prefix`) stay out.
+ * `toString` (`hasBuiltInToString`) via `String()`, else `inspect` at depth 0.
  */
 const c: ParityCase = {
   code: `
@@ -34,6 +33,24 @@ const c: ParityCase = {
     row('transparent proxy plain', s(new Proxy({ a: 1 }, {})));
     row('transparent proxy toString not a function', s(new Proxy({ toString: 1 }, {})));
     row('transparent proxy null proto own toString', s(new Proxy(Object.assign(Object.create(null), { toString() { return 'np'; } }), {})));
+    // A Proxy's target is read without its traps; a walk that ends in one throws.
+    const traps = [];
+    const seen = new Proxy({ a: 1 }, new Proxy({}, { get(t, k) { traps.push(k); return undefined; } }));
+    row('proxy traps', s(seen));
+    row('proxy traps run', () => traps.join());
+    const throwing = (trap, key) => new Proxy({ a: 1 }, { [trap](t, k, r) {
+      if (k === key) throw new Error(trap);
+      return Reflect[trap](t, k, r);
+    } });
+    row('proxy get toString throws', s(throwing('get', 'toString')));
+    row('proxy get toPrimitive throws', s(throwing('get', Symbol.toPrimitive)));
+    row('proxy own check throws', s(throwing('getOwnPropertyDescriptor', 'toString')));
+    row('proxy of a Map', s(new Proxy(new Map([[1, 2]]), {})));
+    const { proxy, revoke } = Proxy.revocable({}, {});
+    revoke();
+    row('revoked proxy', s(proxy));
+    row('chain ends at a proxy of a null prototype', s(Object.create(new Proxy(Object.create(null), { get: () => () => 1 }))));
+    row('null proto', s(Object.assign(Object.create(null), { a: 1 })));
     for (const n of [-0, 0, 1.5, NaN, -Infinity, 1e21]) row('number ' + Object.is(n, -0), s(n));
     for (const v of [10n, -10n, 'str', Symbol('sy'), null, undefined, true]) row(typeof v, s(v));
     row('function', s(function f() { return 1; }));

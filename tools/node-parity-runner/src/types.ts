@@ -47,6 +47,11 @@ export interface ParityCase {
    */
   readonly composedWithoutNet?: true;
   /**
+   * The realm's `fetch` globals are rifty's (`installNodeFetch`), as in a Workbench process. Runs in
+   * a disposable Worker realm.
+   */
+  readonly nodeFetch?: true;
+  /**
    * Rifty-side keepalive drain cap (default 1 s): how long the program may keep
    * work pending after its entry ran. A long generated matrix raises it; a hang
    * still fails at the cap.
@@ -104,17 +109,6 @@ export interface ParityCase {
    *   head-to-head against Node — the default modes never register `node:http`
    *   (it lives in `@riftydev/net`, which the runner does not import by default).
    *   The runner is a `tools/` harness permitted to import higher layers.
-   * - `'ts-esm'` — TypeScript-on-import ESM mode. Both `code` and any `.ts`
-   *   `setup.files` are written verbatim and the entry is `main.ts`. The Node
-   *   side runs `main.ts` through a FULL TS transform (the vendored `tsx`), NOT
-   *   Node's strip-only `--experimental-strip-types`, so codegen-requiring TS
-   *   (`enum`, parameter properties) lowers the same way rifty's esbuild hook
-   *   lowers it — strip-only would throw `ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX` on
-   *   those (ADR-0132).
-   *   The rifty side builds `createModuleLoader(vfs, { cwd, workspace,
-   *   transformSource })`; the Node-only harness injects workspace esbuild to
-   *   strip types / lower JSX before the AST ESM rewrite. Product esbuild
-   *   activation is proved separately through the browser registry adapter.
    * - `'sqlite'` — opt-in `node:sqlite` registration mode (ADR-0065). Like
    *   `'http'` for `@riftydev/net`'s `node:http`, the rifty side imports
    *   `@riftydev/net/sqlite/register-builtins` so `require('node:sqlite')` resolves
@@ -122,24 +116,14 @@ export interface ParityCase {
    *   the engine up first with `initSqliteEngineSync` over the shipped
    *   `@riftydev/net/sql.wasm`, as the Workbench does. The case `code` is otherwise plain CJS — the Node side runs
    *   the genuine `node:sqlite` `DatabaseSync` (Node ≥22) with no preamble.
-   * - `'exec-sync'` — opt-in `child_process.execSync` SAB-path mode (ADR-0084 #23).
-   *   `execSync` is SAB-only by design (ADR-0011 — the in-realm fallback was
-   *   removed as a silent stub), so the default loader path would throw
-   *   `NotImplementedError`. This mode wires a REAL kernel `SyncRpcDispatcher` +
-   *   `SabRing` + the v2 binary-frame encode/decodeReply round-trip and a
-   *   synchronous in-realm child runner that captures stdout BYTES, then
-   *   publishes the `__riftyKernelSyncCall` shim so the case's `execSync` returns
-   *   a byte-exact Buffer. `setup.files` are exposed to the child via the sync
-   *   mirror. The Node side runs the genuine `child_process.execSync` (a real
-   *   subprocess) with no preamble — so binary stdout must be routed through a
-   *   HEX channel (`out.toString('hex')`) to survive the harness's UTF-8 capture.
    * - `'worker-env'` — physical kernel-backed `worker_threads.Worker` mode for
    *   ADR-0267 env parity. The rifty side runs the same case in an isolated host
    *   Worker, adapts a real native Worker to the kernel's DOM Worker boundary,
    *   and executes the production typed entry bootstrap + Node process install.
    *   This keeps host bootstrap metadata outside the child's guest `process.env`;
    *   the default same-realm fallback cannot prove that boundary.
-   * - `'child-worker'` — physical Worker-backed `child_process` mode.
+   * - `'child-worker'` — physical Worker-backed `child_process` mode. A program that blocks on its
+   *   children is itself such a child: `syncChildCase`.
    * - `'tty-resize'` — real terminal-resize mode. Node runs under an OS PTY and
    *   changes its grid with `stty`; rifty receives the same change over its
    *   process-control MessagePort. The case prints one explicit result marker
@@ -155,9 +139,7 @@ export interface ParityCase {
     | 'cjs'
     | 'esm'
     | 'http'
-    | 'ts-esm'
     | 'sqlite'
-    | 'exec-sync'
     | 'worker-env'
     | 'child-worker'
     | 'tty-resize'

@@ -22,7 +22,7 @@ export function createModuleLoader(vfs: FsSync, opts?: ModuleLoaderOptions): Mod
   ensureRuntimeJsBuiltinsRegistered();
   return create(vfs, opts);
 }
-export type { ModuleLoader, ModuleLoaderOptions, TransformSourceHook } from './loader.ts';
+export type { ModuleLoader, ModuleLoaderOptions } from './loader.ts';
 export type { PathAliases, ResolvedModule, ModuleKind } from './resolver.ts';
 export { createTwinSubstitutionHook } from './twin-substitution.ts';
 export type {

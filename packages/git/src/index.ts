@@ -1,25 +1,56 @@
+export { configBoolean } from './config-text.ts';
 export { getGitCorsProxyUrl } from './cors-proxy.ts';
 export {
   assertCorsReachable,
   assertSupportedTransport,
+  AuthenticationFailedError,
   BranchExistsError,
   BranchNameError,
   BranchRefusal,
+  TagRefusal,
   CallerDirectoryError,
   CheckoutConflictError,
   FileOrRemoteBranchError,
   isGitNotFound,
   mapGitNetworkError,
+  LostHistoryError,
+  LostTipError,
+  MergeRefusedError,
+  MergeStoppedError,
+  MissingUpstreamError,
   NotCommitError,
   PathspecError,
+  PullTargetError,
+  PushRefusal,
+  PushStopped,
   RemoteBranchAmbiguityError,
+  CheckedOutBranchError,
+  RemoteError,
+  SeveralValuesError,
   StartPointError,
   StashRefusal,
+  InTheWayError,
+  BrokenBranchError,
+  NoCommitCheckedOutError,
   UnmergedIndexError,
+  UnmergedPathsError,
+  withoutLogins,
 } from './errors.ts';
+export { FETCH_WRITES } from './fetch.ts';
+export { DateFormatError, type GitDate, parseDate } from './date.ts';
+export { IdentError, cleanIdent } from './ident.ts';
+export type {
+  CommitWords,
+  FileStat,
+  NextCommit,
+  NextCommitInput,
+  TakenFile,
+} from './commit-tree.ts';
+export { madeBut } from './commit-tree.ts';
 export { EMPTY_COMMIT_MESSAGE_ERROR, commitRefusal } from './commit-refusal.ts';
 export { type GitFs, type GitStat, vfsToGitFs } from './fs-adapter.ts';
 export { makeGit } from './git.ts';
+export type { ShortId } from './short-ids.ts';
 export { pathspecMatch } from './pathspec.ts';
 export {
   isGitStatusMatrixCode,
@@ -40,6 +71,7 @@ export type {
   BranchEntry,
   BranchInput,
   BranchResult,
+  BranchUpstream,
   CheckoutResult,
   CherryPickInput,
   CloneArgs,
@@ -50,13 +82,20 @@ export type {
   FetchArgs,
   GitAuthProvider,
   GitIdentity,
+  GitRef,
   LogEntry,
+  BracketPath,
   LogOptions,
   MakeGitOptions,
+  FastForward,
   MergeInput,
   MergeSummary,
   PullArgs,
+  Rebase,
   PushArgs,
+  PushChoice,
+  PushTarget,
+  PushedRef,
   RemoteEntry,
   ResetInput,
   ResetMode,
@@ -68,3 +107,4 @@ export type {
   TagInput,
   UnsupportedStatusEntry,
 } from './types.ts';
+export { EMPTY_TREE } from './merge.ts';

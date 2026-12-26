@@ -1,4 +1,7 @@
 /// <reference lib="webworker" />
+// First: before the vfs loads.
+import { blobRead } from './blob-read-seam.ts';
+
 import { OpfsFsSync, asyncVfs, initBackend } from '../../../packages/vfs/src/index.ts';
 import { syncStore } from '../../../packages/vfs/src/index.ts';
 import { InstallMirrorVfs } from '../../../packages/workbench/src/glue/install-mirror-vfs.ts';
@@ -112,7 +115,7 @@ async function run() {
     const cleanBefore = raw.isPersistenceClean(path);
     let rejectRead = true;
     let readFailures = 0;
-    const nativeArrayBuffer = Blob.prototype.arrayBuffer;
+    const nativeArrayBuffer = blobRead.arrayBuffer;
     FileSystemFileHandle.prototype.getFile = function (...args) {
       if (boundary === 'getFile' && this.name === name && rejectRead) {
         readFailures++;
@@ -120,7 +123,7 @@ async function run() {
       }
       return Reflect.apply(nativeGetFile, this, args);
     };
-    Blob.prototype.arrayBuffer = function (...args) {
+    blobRead.arrayBuffer = function (...args) {
       if (boundary === 'arrayBuffer' && this instanceof File && this.name === name && rejectRead) {
         readFailures++;
         return Promise.reject(new DOMException('proof unreadable bytes', 'NotReadableError'));
@@ -164,8 +167,21 @@ async function run() {
       cleanAfterHeal: raw.isPersistenceClean(path),
     });
     FileSystemFileHandle.prototype.getFile = nativeGetFile;
-    Blob.prototype.arrayBuffer = nativeArrayBuffer;
+    blobRead.arrayBuffer = nativeArrayBuffer;
   }
+
+  // Last (its mkdir fails into the ledger): another writer of this origin's OPFS replaced a clean
+  // directory with a file. The mirror still holds the directory; `mkdir -p` must not skip it.
+  raw.mkdirSync('/proof/kind', { recursive: true });
+  await raw.flush();
+  const proofDir = await (await navigator.storage.getDirectory()).getDirectoryHandle('proof');
+  await proofDir.removeEntry('kind', { recursive: true });
+  const other = await (await proofDir.getFileHandle('kind', { create: true })).createWritable();
+  await other.write('a file');
+  await other.close();
+  const kindCleanBefore = raw.isPersistenceClean('/proof/kind');
+  await install.mkdir('/proof/kind', { recursive: true });
+  const kindSkipped = raw.isPersistenceClean('/proof/kind');
 
   return {
     cleanWrites,
@@ -180,5 +196,6 @@ async function run() {
     directoryFailed: directoryFailed.total,
     directoryHealed: directoryHealed.total,
     unreadable,
+    kind: { cleanBefore: kindCleanBefore, skipped: kindSkipped },
   };
 }

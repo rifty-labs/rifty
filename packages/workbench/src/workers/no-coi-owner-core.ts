@@ -1,7 +1,8 @@
 import { getKernelHandlers } from '@riftydev/kernel/internal/rpc';
-import type { CommandContext } from '@riftydev/shell';
 import { dirname, setSyncMirror, syncMirror } from '@riftydev/vfs/internal';
-import type { ParsedNpmInstallRequest } from '../glue/npm-shell-command.ts';
+import { NPM_INSTALL, NPM_MOUNT } from '../glue/npm-entry.ts';
+import type { PackageScriptStarter } from '../glue/npm-install-scripts.ts';
+import type { NoCoiCommandInstall, NoCoiCommandInstalls } from './no-coi-command-installs.ts';
 import { TWIN_CACHE_PREFIX, createNoCoiProjectFs } from './no-coi-project-fs.ts';
 /// <reference lib="webworker" />
 
@@ -23,6 +24,8 @@ import {
   handleWorkerFsRequest,
   installNoCoiChildFsOwner,
   invalidateRuntimeWorkerModules,
+  noCoiCallerEnded,
+  noCoiNpmFallback,
   noCoiNpmImageUrl,
   releaseSandboxToolchainResidentTransition,
   serializeRuntimeError,
@@ -39,6 +42,7 @@ import {
   type ToolchainRecoveryState,
   type ToolchainRecoveryTree,
   applyRecoveryLinksAndModes,
+  applyRecoveryTimes,
   readRecoveryTree,
 } from './no-coi-recovery-tree.ts';
 import type { createTwinPreparation } from './no-coi-twin-preparation.ts';
@@ -64,6 +68,7 @@ const afterOpening = new Promise<void>((resolve) => {
 let armDeadline!: (withinMs: number) => void;
 // The host's: Node's globals replace this realm's timers when it installs.
 const hostSetTimeout = globalThis.setTimeout;
+const hostClearTimeout = globalThis.clearTimeout;
 /** The startup deadline binds it still, as on main where ready waited for all of it. */
 const deadline = new Promise<number>((resolve) => {
   armDeadline = resolve;
@@ -112,7 +117,7 @@ function fetchProgram(): void {
         chunk: `[rifty] QuickJS vm engine preload failed: ${reason}\n`,
       });
     });
-    await Promise.race([engine, deadline]);
+    await Promise.race([Promise.all([engine, ready.net?.realmHeld()]), deadline]);
     return ready;
   });
   program.catch((error: unknown) => {
@@ -160,12 +165,32 @@ const retirement = { afterFlush: false };
 let activeCommand: {
   id: number;
   controller: AbortController;
+  force(): void;
+  /** With the command's chunk, before anything runs. */
+  installs?: NoCoiCommandInstalls;
   allowedCommands?: readonly string[];
 } | null = null;
 
 // One link view for the lifetime of an opted-in sandbox, including before first mount.
 function projectFs() {
   return noCoiNpmImageUrl() === undefined ? projectContext.fs : syncMirror();
+}
+
+/** The npm image over the owner's store, fetched once per Worker. */
+let npmMounting: Promise<void> | undefined;
+function mountNpm(url: string, signal: AbortSignal): Promise<void> {
+  npmMounting ??= (async () => {
+    const beside = noCoiNpmFallback();
+    const commands = beside === undefined;
+    const { fetchNpmImage, npmMount, assertFreshSandbox } = await import('./npm-image.ts');
+    if (commands) assertFreshSandbox(installContext.fs);
+    const image = await fetchNpmImage(url, signal, '', beside);
+    projectContext.mount(npmMount(installContext.fs, image, '', commands));
+  })().catch((error) => {
+    npmMounting = undefined;
+    throw error;
+  });
+  return npmMounting;
 }
 
 function installationSlug(registryUrl: string): string {
@@ -198,7 +223,7 @@ function activationSnapshot(
 
 async function installManifest(
   input: Extract<ToolchainRequest, { op: 'install' }>['input'],
-  npm?: { readonly request: ParsedNpmInstallRequest; readonly context: CommandContext },
+  npm?: NoCoiCommandInstall,
 ) {
   const loaders = composition.install;
   if (loaders === undefined) throw refusal('install');
@@ -212,9 +237,11 @@ async function installManifest(
   const identity = {
     root: input.cwd,
     slug: installationSlug(input.registryUrl),
-    packageJsonText: new TextDecoder().decode(
-      syncMirror().readFileBytesSync(`${input.cwd}/package.json`),
-    ),
+    // `npm install <package>` makes the file; its text comes with the result.
+    packageJsonText:
+      npm && !syncMirror().existsSync(`${input.cwd}/package.json`)
+        ? ''
+        : new TextDecoder().decode(syncMirror().readFileBytesSync(`${input.cwd}/package.json`)),
   };
   const flush = flushProject;
   // Policy precedes privileged claim writes; actual installer IO uses the same owner.
@@ -229,6 +256,8 @@ async function installManifest(
     projectContext.assertWritable(`${input.cwd}/package.json`);
   // ADR-0307: nested installation is an installer event in each ancestor tree.
   for (const root of ancestors) {
+    // Demoted already by the install whose script started this one.
+    if (npm?.turns.runsScripts(root)) continue;
     const prior = await readInstallStamp(new SyncMirrorVfs(), root);
     if (prior === null) continue;
     const ancestorClaim = await stamps.demote({ root, slug: prior.slug }, { flush });
@@ -236,7 +265,25 @@ async function installManifest(
   }
   const claim = await stamps.demote(identity, { flush });
   await stamps.prepareTreeMutation(claim);
-  const result = await installToolchainPackages(input, installerVfs, npm);
+  const packageScripts: PackageScriptStarter | undefined = npm && {
+    run: npm.runPackageScript,
+    rename: async (from, to) => syncMirror().renameSync(from, to),
+    remove: (path) => installerVfs.rm(path, { recursive: true, force: true }),
+    toGuestPath: (path) => path,
+    during: (_plan, work) => npm.turns.during(input.cwd, work),
+  };
+  const result = await installToolchainPackages(
+    input,
+    installerVfs,
+    npm && {
+      ...npm,
+      ...(packageScripts && { packageScripts }),
+      keptTree: claim.keptTree === true,
+    },
+  ).catch(async (error) => {
+    await stamps.keepTree(claim, { flush });
+    throw error;
+  });
   if (result.packageJsonText !== undefined) identity.packageJsonText = result.packageJsonText;
   await flushMirror();
   const promotion = await stamps.promote(identity, {
@@ -244,7 +291,12 @@ async function installManifest(
     packages: result.packages,
     flush,
   });
-  if (promotion.status !== 'trusted') {
+  if (npm && promotion.status === 'refused' && promotion.reason === 'identity-drift') {
+    // A script changed package.json: installed, but not known to be of what it says now.
+    const { installNotKeptReason } = await import('../glue/npm-shell-command.ts');
+    const reason = installNotKeptReason(promotion, input.cwd);
+    npm.context.stderr.write(`npm: WARNING: ${reason}\n`);
+  } else if (promotion.status !== 'trusted') {
     throw new Error(`installation persistence proof refused: ${JSON.stringify(promotion)}`);
   }
   await flushMirror();
@@ -282,6 +334,7 @@ async function runInstalledBin(
   const twinSubstitution = await (await ownerTwins()).launch(input.cwd, input.binPath);
   const exitCode = await ready.runBin(
     input,
+    ready.net,
     twinSubstitution,
     () => twins?.cancel(),
     (restored) => {
@@ -375,6 +428,9 @@ async function restoreActivation(state: ToolchainRecoveryState): Promise<void> {
       fs.writeFileSync(file.path, file.data);
     }
     applyRecoveryLinksAndModes(fs, state);
+    // Not a claim's own: its path is not this fs's to touch.
+    const times = Object.entries(state.times ?? {}).filter(([path]) => !path.endsWith(suffix));
+    applyRecoveryTimes(fs, times);
     await flushMirror();
     await installContext.fs.fence();
     for (const file of claims) {
@@ -382,6 +438,12 @@ async function restoreActivation(state: ToolchainRecoveryState): Promise<void> {
         mkdirTree: true,
       });
     }
+    // Its claim, written into it, gave `node_modules` a new time.
+    const claimed = new Set(claims.map((file) => dirname(file.path)));
+    applyRecoveryTimes(
+      fs,
+      times.filter(([path]) => claimed.has(path)),
+    );
     await flushMirror();
   }
   // TODO(backlog: distribution/no-coi-activation-bindings-shrink): state.bindings is unused here.
@@ -435,6 +497,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
         fs: projectFs(),
         invalidate: invalidateRuntimeWorkerModules,
         flush: flushProject,
+        times: true,
       });
       return { fsResult };
     } finally {
@@ -447,36 +510,59 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
     if (loadCommand === undefined) throw refusal('command');
     const input = validateCommandInput(request.input);
     const controller = new AbortController();
+    let force = (): void => {};
+    const forced = new Promise<'forced'>((resolve) => {
+      force = () => resolve('forced');
+    });
     const imageUrl = noCoiNpmImageUrl();
+    const fallback = noCoiNpmFallback();
     activeCommand = {
       id: request.id,
       controller,
+      force,
       allowedCommands: imageUrl === undefined ? undefined : input.project.allowedCommands,
     };
     self.postMessage({ type: 'toolchain-command-started', id: request.id });
     let command: ToolchainCommandResult;
+    let installs: NoCoiCommandInstalls | undefined;
     let unsettled = false;
     let release: (() => void) | undefined;
     try {
       const commandChunk = early(loadCommand());
       // Claimed once it can run: while it waits, an eval or fs that came first is not refused.
-      const { net } = await ownerProgram();
+      const { net, runScriptChild } = await ownerProgram();
       release = projectContext.activate(input.project);
       if (!claimSandboxToolchainResidentTransition()) {
         release();
         release = undefined;
         throw new Error('toolchain realm is already owned');
       }
-      if (imageUrl !== undefined && !projectContext.imageMounted) {
-        const { fetchNpmImage, npmMount, assertFreshSandbox } = await import('./npm-image.ts');
-        assertFreshSandbox(installContext.fs);
-        const image = await fetchNpmImage(imageUrl, controller.signal);
-        projectContext.mount(npmMount(installContext.fs, image));
-      }
-      const { runNoCoiProjectCommand } = await commandChunk;
-      command = await runNoCoiProjectCommand(input, controller.signal, {
+      if (imageUrl !== undefined && fallback === undefined)
+        await mountNpm(imageUrl, controller.signal);
+      const { runNoCoiProjectCommand, createNoCoiCommandInstalls } = await commandChunk;
+      installs = createNoCoiCommandInstalls(
+        () => {
+          if (composition.install === undefined) throw refusal('install');
+        },
+        input.registryUrl,
+        installManifest,
+        runScriptChild,
+      );
+      activeCommand.installs = installs;
+      controller.signal.addEventListener('abort', installs.programs.stop, { once: true });
+      const flush = async () => {
+        // What a stopped one puts back is part of what is kept.
+        await installs?.programs.close();
+        return checkedRuntimeFsFlush(flushProject);
+      };
+      const running = runNoCoiProjectCommand(input, controller.signal, {
         fs: projectFs(),
-        externalNpm: imageUrl !== undefined,
+        externalNpm: imageUrl !== undefined && fallback === undefined,
+        ...(imageUrl === undefined || fallback === undefined
+          ? {}
+          : {
+              npmImage: { mount: () => mountNpm(imageUrl, controller.signal) },
+            }),
         retirement,
         async prepareTwins(cwd, entry) {
           const owner = await ownerTwins();
@@ -486,32 +572,26 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
         onOutput(chunk, stream) {
           self.postMessage({ type: 'toolchain-command-output', id: request.id, chunk, stream });
         },
-        flush: () => checkedRuntimeFsFlush(flushProject),
+        flush,
         effects: projectContext.effects,
-        listPorts: net?.listPorts,
-        async install(args, context, command) {
-          if (composition.install === undefined) throw refusal('install');
-          const { parseNpmInstallRequest } = await import('../glue/npm-shell-command.ts');
-          const parsed = parseNpmInstallRequest(args, command);
-          if (parsed.status === 'rejected') {
-            context.stderr.write(parsed.message);
-            return 1;
-          }
-          if (input.registryUrl === undefined)
-            throw Object.assign(
-              new Error(
-                'No registry is connected to this sandbox; configure toolchain.registryUrl to run npm install',
-              ),
-              { name: 'SandboxRegistryMissingError' },
-            );
-          context.signal?.throwIfAborted();
-          await installManifest(
-            { cwd: context.cwd, registryUrl: input.registryUrl },
-            { request: parsed.request, context },
-          );
-          return 0;
-        },
+        openProgramNet: net?.openProgramNet,
+        install: installs.install,
       });
+      const settled = await Promise.race([running, forced]);
+      // Its program outlived Stop: the files go to the next realm, the program ends with this one.
+      command =
+        settled !== 'forced'
+          ? settled
+          : {
+              status: 'cancelled',
+              exitCode: null,
+              effects: {
+                applied: projectContext.effects(),
+                persistence: await flush().catch(() => 'failed' as const),
+              },
+              requiresTermination: true,
+              retire: true,
+            };
       if (command.requiresTermination) {
         unsettled = true;
         mustTerminate = true;
@@ -524,6 +604,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
           : activationSnapshot(activationCwd ?? input.project.root, activationBindings);
       return { command, ...(state === undefined ? {} : { activationState: state }) };
     } finally {
+      await installs?.programs.close();
       if (!unsettled) {
         activeCommand = null;
         if (release !== undefined) {
@@ -537,7 +618,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
     return { activationState: await applySnapshot(request.input, request.id) };
   if (request.op === 'open') return { activationState: await openInstallation(request.input) };
   if (request.op === 'install') {
-    if (noCoiNpmImageUrl() !== undefined)
+    if (noCoiNpmImageUrl() !== undefined && noCoiNpmFallback() === undefined)
       throw new Error(
         'toolchain.install uses npm-client and cannot be mixed with original npm. Run npm install in the project.',
       );
@@ -559,8 +640,12 @@ function onToolchainMessage(event: MessageEvent<{ type?: unknown; request?: unkn
     return;
   }
   if (event.data?.type === 'toolchain-command-stop') {
-    if (activeCommand !== null && activeCommand.id === (event.data as { id?: unknown }).id)
-      activeCommand.controller.abort();
+    const { id, force } = event.data as { id?: unknown; force?: unknown };
+    if (activeCommand !== null && activeCommand.id === id) {
+      self.postMessage({ type: 'toolchain-command-stopping', id });
+      if (force === true) activeCommand.force();
+      else activeCommand.controller.abort();
+    }
     return;
   }
   if (event.data?.type !== 'toolchain') return;
@@ -624,6 +709,22 @@ export function startNoCoiOwner(entryComposition: NoCoiOwnerComposition): void {
   getKernelHandlers().register('twin.prepare', async (request, caller) =>
     (twins ?? (await ownerTwins())).child(request, caller),
   );
+  getKernelHandlers().register(NPM_MOUNT, async (): Promise<null | 'pending'> => {
+    const url = noCoiNpmImageUrl();
+    if (url === undefined || activeCommand === null) throw new Error('no npm image to mount');
+    // The Service Worker ends a call at 30 s (sync-fs-bridge.ts); the child asks again.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const pending = new Promise<'pending'>((resolve) => {
+      timer = hostSetTimeout(() => resolve('pending'), 20_000);
+    });
+    const mounted = mountNpm(url, activeCommand.controller.signal).then(() => null);
+    return Promise.race([mounted, pending]).finally(() => hostClearTimeout(timer));
+  });
+  getKernelHandlers().register(NPM_INSTALL, (call) => {
+    if (!activeCommand?.installs) throw new Error('npm: no command is running');
+    const detached = noCoiCallerEnded((call as { caller: string }).caller);
+    return activeCommand.installs.programs.handle(call, { detached });
+  });
   closeToolchainWorker = installToolchainCloseSignal();
   setRuntimeWorkerFsComposition(() => {
     installContext = createNoCoiInstallContext();

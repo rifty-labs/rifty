@@ -293,7 +293,7 @@ test('keeps the honest ceiling loud and explains each gap on demand', async ({ p
     '✕raw TCP connect',
     '✕native modules',
     '⚠node:sqlite — in-memory',
-    '⚠node:vm — QuickJS realm',
+    '⚠node:vm — shared built-ins',
     '⚠30s force-kill drain',
     '⚠preview — buffered (unbounded → 502)',
   ]);

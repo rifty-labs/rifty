@@ -10,7 +10,8 @@
 import { asyncVfs, syncMirror } from '@riftydev/vfs';
 import { installMemoryFs, resetSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { cloneDestination, git } from '../src/commands/git.ts';
+import { cloneDestination } from '../src/commands/_git-clone.ts';
+import { git } from '../src/commands/git.ts';
 import { makeCtx } from './_ctx.ts';
 
 /** Fixed identity + dates → reproducible oids. */
@@ -587,14 +588,13 @@ it('commit -am <msg> (combined short flags) behaves as -a -m', async () => {
   expect(log.out()).toMatch(/ combined$/m);
 });
 
-it('commit with an unknown flag → exit 128, loud (never silently ignored)', async () => {
+it('commit with an unknown flag → git refuses it with 129', async () => {
   await seedCommittedRepo();
   await writeFile('/repo/a.txt', 'edited3\n');
   await git(['add', 'a.txt'], makeCtx({ cwd: '/repo', env: ENV }).ctx);
   const { ctx, err } = makeCtx({ cwd: '/repo', env: ENV });
-  // `--bogus` is a genuinely-unknown flag (NOT a real git flag like -z/-q/-v).
-  expect(await git(['commit', '--bogus', '-m', 'x'], ctx)).toBe(128);
-  expect(err()).toContain('git.commit.bogus');
+  expect(await git(['commit', '--bogus', '-m', 'x'], ctx)).toBe(129);
+  expect(err()).toContain("error: unknown option `bogus'\nusage: git commit ");
 });
 
 it('commit -m one -m two joins paragraphs (does not drop the first)', async () => {
@@ -643,6 +643,51 @@ it('cloneDestination: no arg → repo-basename subdir under cwd (strips .git)', 
     target: '/work/bar',
   });
 });
+
+// The names git 2.53.0 gives.
+it.each([
+  ['http://me:s3cret@127.0.0.1:1', '127.0.0.1'],
+  ['http://me:s3cret@127.0.0.1:1/', '127.0.0.1'],
+  ['http://me:s3cret@127.0.0.1:1/.git', '127.0.0.1'],
+  ['http://me:s3@cret@127.0.0.1:1', '127.0.0.1'],
+  ['http://me:s3#cret@127.0.0.1:1', '127.0.0.1'],
+  ['http://me:s3"cret@127.0.0.1:1', '127.0.0.1'],
+  ['http://me:12/cret@127.0.0.1:1', '1'],
+  ['http://token?rest@127.0.0.1:1', '127.0.0.1'],
+  ['http://me@127.0.0.1:1', '127.0.0.1'],
+  ['http://127.0.0.1:1', '127.0.0.1'],
+  ['http://127.0.0.1:', '127.0.0.1'],
+  ['http://LocalHost:1', 'LocalHost'],
+  ['http://localhost.git', 'localhost'],
+  ['http://localhost.git:1/', 'localhost'],
+  ['http://[::1]:1', '1]'],
+  ['http://localhost:1/x/.git', 'x'],
+  ['http://localhost:1/x/.git//', 'x'],
+  ['http://localhost:1/x.git/.git', 'x'],
+  ['http://localhost:1/x.git.git', 'x.git'],
+  ['http://localhost:1/.git.git', '.git'],
+  ['http://localhost:1/x:12', '12'],
+  ['http://localhost:1/a@b.git', 'a@b'],
+  ['http://localhost:1/x?y=/z', 'z'],
+  ['http://localhost:1/a  b ', 'a b'],
+  ['me@localhost:foo/.git', 'foo'],
+])('cloneDestination: %s → %s', (url, name) => {
+  expect(cloneDestination(url, undefined, '/work')).toEqual({
+    display: name,
+    target: `/work/${name}`,
+  });
+});
+
+it.each(['http://.git', 'http://:1', 'http:///', 'http://localhost:1/x/.git/.git'])(
+  'clone %s names no directory',
+  async (url) => {
+    const { ctx, err } = makeCtx({ cwd: '/', env: ENV });
+    expect(await git(['clone', url], ctx)).toBe(128);
+    expect(err()).toBe(
+      'fatal: No directory name could be guessed.\nPlease specify a directory on the command line\n',
+    );
+  },
+);
 
 it('cloneDestination: explicit relative + absolute target dir', () => {
   expect(cloneDestination('https://host/foo.git', 'mydir', '/work')).toEqual({
@@ -717,7 +762,7 @@ it('git rm/mv from a repo subdirectory mutate the cwd-relative tracked file', as
   expect(await vfs.exists('/repo/pkg/a.txt')).toBe(false);
   expect(await vfs.readFileText('/repo/pkg/b.txt')).toBe('one\n');
 
-  expect(await git(['rm', 'b.txt'], makeCtx({ cwd: '/repo/pkg', env: ENV }).ctx)).toBe(0);
+  expect(await git(['rm', '-f', 'b.txt'], makeCtx({ cwd: '/repo/pkg', env: ENV }).ctx)).toBe(0);
   expect(await vfs.exists('/repo/pkg/b.txt')).toBe(false);
   const status = makeCtx({ cwd: '/repo/pkg', env: ENV });
   await git(['status', '--porcelain'], status.ctx);
@@ -1321,7 +1366,7 @@ it('tag -m creates an annotated tag and unsupported editor/extra operands are lo
 
   const extra = makeCtx({ cwd: '/repo', env: ENV });
   expect(await git(['tag', 'v3', 'HEAD', 'extra'], extra.ctx)).toBe(128);
-  expect(extra.err()).toContain('Not implemented: git.tag.args');
+  expect(extra.err()).toBe('fatal: too many arguments\n');
   const list = makeCtx({ cwd: '/repo', env: ENV });
   await git(['tag'], list.ctx);
   expect(list.out()).not.toContain('v3');
@@ -1415,8 +1460,8 @@ it('log -n 0 prints no commits and unknown --format placeholders are loud ceilin
   expect(zero.out()).toBe('');
 
   const format = makeCtx({ cwd: '/repo', env: ENV });
-  expect(await git(['log', '--format=%ad'], format.ctx)).toBe(128);
-  expect(format.err()).toContain('Not implemented: git.log.format.ad');
+  expect(await git(['log', '--format=%N'], format.ctx)).toBe(128);
+  expect(format.err()).toContain('Not implemented: git.log.format.%N');
 });
 
 it('log HEAD^0 treats ^0 as the current commit and invalid max-count is fatal', async () => {
@@ -1453,8 +1498,10 @@ it('git rm and git mv update both worktree and index', async () => {
   expect(moved.out()).toContain('D  a.txt');
   expect(moved.out()).toContain('A  b.txt');
 
+  // b.txt is staged and in no commit: git asks for -f.
+  expect(await git(['rm', 'b.txt'], makeCtx({ cwd: '/repo', env: ENV }).ctx)).toBe(1);
   const rm = makeCtx({ cwd: '/repo', env: ENV });
-  expect(await git(['rm', 'b.txt'], rm.ctx)).toBe(0);
+  expect(await git(['rm', '-f', 'b.txt'], rm.ctx)).toBe(0);
   expect(rm.out()).toBe("rm 'b.txt'\n");
   const removed = makeCtx({ cwd: '/repo', env: ENV });
   await git(['status', '--porcelain'], removed.ctx);
@@ -1591,8 +1638,8 @@ it('merge unsupported flags and extra operands are loud ceilings before mutation
   await git(['checkout', 'main'], makeCtx({ cwd: '/repo', env: ENV }).ctx);
 
   const flag = makeCtx({ cwd: '/repo', env: ENV });
-  expect(await git(['merge', 'feature', '--no-ff'], flag.ctx)).toBe(128);
-  expect(flag.err()).toContain('Not implemented: git.merge.no-ff');
+  expect(await git(['merge', 'feature', '--squash'], flag.ctx)).toBe(128);
+  expect(flag.err()).toContain('Not implemented: git.merge.squash');
 
   const extra = makeCtx({ cwd: '/repo', env: ENV });
   expect(await git(['merge', 'feature', 'main'], extra.ctx)).toBe(128);
@@ -2143,16 +2190,16 @@ it('network verbs accept single refspecs, tag flags, and shallow flags before tr
   await seedCommittedRepo();
   expect(await git(['tag', 'v1'], makeCtx({ cwd: '/repo', env: ENV }).ctx)).toBe(0);
 
-  const pushExtra = makeCtx({ cwd: '/repo', env: ENV });
-  expect(await git(['push', 'git@github.com:x/y.git', 'main', 'extra'], pushExtra.ctx)).toBe(128);
-  expect(pushExtra.err()).toContain('Not implemented: git.push.refspecs');
-
   const pushRefspec = makeCtx({ cwd: '/repo', env: ENV });
   expect(
     await git(['push', 'git@github.com:x/y.git', 'main:refs/heads/main'], pushRefspec.ctx),
   ).toBe(128);
   expect(pushRefspec.err()).toContain('Not implemented: git.transport.ssh');
-  expect(pushRefspec.err()).not.toContain('git.push.refspecs');
+
+  // git also writes the branch `x`.
+  const pullRefspec = makeCtx({ cwd: '/repo', env: ENV });
+  expect(await git(['pull', 'git@github.com:x/y.git', 'main:x'], pullRefspec.ctx)).toBe(128);
+  expect(pullRefspec.err()).toContain('Not implemented: git.pull.refspec');
 
   const pushTags = makeCtx({ cwd: '/repo', env: ENV });
   expect(await git(['push', '--tags', 'git@github.com:x/y.git'], pushTags.ctx)).toBe(128);
@@ -2197,6 +2244,10 @@ it('push --tags still checks the remote transport when there are no local tags',
   const pushTags = makeCtx({ cwd: '/repo', env: ENV });
   expect(await git(['push', '--tags', 'git@github.com:x/y.git'], pushTags.ctx)).toBe(128);
   expect(pushTags.err()).toContain('Not implemented: git.transport.ssh');
+  const named = makeCtx({ cwd: '/repo', env: ENV });
+  await git(['remote', 'add', 'far', 'ssh://git@github.com/x/y.git'], named.ctx);
+  expect(await git(['push', '--tags', 'far'], named.ctx)).toBe(128);
+  expect(named.err()).toContain('Not implemented: git.transport.ssh');
 });
 
 it('clone into an existing non-empty directory → exit 128, "already exists" (before any network)', async () => {

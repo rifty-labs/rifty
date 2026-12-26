@@ -30,6 +30,8 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0576 | FsSync positional read and write by range |
 | 0596 | Symbolic links and permission bits in the VFS |
 | 0628 | Owner-published shared-memory metadata mirror answers guest metadata reads |
+| 0643 | Space OPFS replica batch admissions 100 ms apart |
+| 0645 | An open file in FsSync is the file, not its path |
 
 ### kernel
 
@@ -52,6 +54,8 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0617 | The kernel Worker URL brings the SharedArrayBuffer part |
 | 0634 | A pid names a live process of the project, and is not used again in a stored one |
 | 0647 | A worker_threads Worker is created and served by the realm that serves its creator's ring |
+| 0666 | A spawn child's Worker is created, served and ended by the realm that answers its parent's requests |
+| 0673 | A no-COI child's Worker is created, served and ended by the owner |
 
 ### runtime-js
 
@@ -65,13 +69,10 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0034 | `@riftydev/io` streams — Node-contract restoration |
 | 0035 | Builtin registry in `@riftydev/io` |
 | 0050 | No-symlink `fs.realpath`/`fs.lstat` semantics |
-| 0052 | TS-on-import transform hook on `ModuleLoaderOptions` |
-| 0053 | `.ts`/`.tsx` as first-class resolvable + ESM module extensions |
 | 0066 | tsconfig-style path aliases via an explicit `paths` resolver option |
 | 0067 | text-asset imports (`.txt` / `.sql` / `.md` / `.prompt` → file contents) |
 | 0068 | `with { type: "file" }` file-loader import attribute (asset → path) |
 | 0069 | `Readable.setEncoding(encoding)` — emit decoded strings |
-| 0136 | Transformed-module stack remapping via scoped prepareStackTrace |
 | 0170 | Auto-discover tsconfig path aliases in runtime loader |
 | 0142 | node:vm dual-engine — QuickJS real realm default, hardened-rewrite loud opt-in |
 | 0152 | Child realm event-loop drain + loud-fail exit contract |
@@ -146,7 +147,15 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0639 | process.memoryUsage() reads measured memory: the tab or the isolate |
 | 0640 | Files a program's first use reads: one reader, one place, one override |
 | 0641 | A guest realm has rifty's own Function |
-| 0672 | node:domain is Node's lib/domain.js over the async context frame |
+| 0652 | module.registerHooks runs Node's loading steps beside the loader's own |
+| 0653 | receiveMessageOnPort reads a byte log beside a port moved at construction |
+| 0654 | node:vm's rewrite engine is V8 with scope over the context object |
+| 0661 | One copy of Node's internal errors, validators and assert per realm |
+| 0663 | Node's own util.inspect |
+| 0664 | Browser hosts run process.nextTick in Node's order: a turn around every loop entry, a postTask hop past the microtasks |
+| 0674 | node:vm runs on the page's own engine by default |
+| 0680 | TypeScript runs as Node 24 runs it: types stripped by amaro |
+| 0681 | process.cpuUsage() sums a program's running time |
 
 ### runtime-wasi
 
@@ -178,6 +187,11 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0354 | Preview WebSocket browser Origin propagation |
 | 0600 | http.Agent and https.Agent run as in Node; the transport takes the connection Node would make |
 | 0615 | Build sql.js with public SQLite VFS exports |
+| 0637 | A served reply is the bytes Node's ServerResponse writes, parsed on the connection |
+| 0644 | An exchange is one connection of an ordinary http.Server |
+| 0660 | A path socket is a link in the project file system and a channel per connection |
+| 0671 | The processes of a project share a table of ports |
+| 0676 | A guest request to a loopback host reaches the project's own ports only, over one exchange for fetch and node:http |
 
 ### service-worker
 
@@ -240,6 +254,8 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0534 | napi-rs packages launch with NAPI_RS_FORCE_WASI=1 |
 | 0543 | Resolve COI esbuild ranges to unmodified upstream Node twins |
 | 0633 | npm ranges are node-semver's and a shared command follows npm's reify |
+| 0649 | Install scripts run inside the install, as npm runs them |
+| 0665 | npm's own Arborist decides the tree and writes the lock |
 
 ### playground
 
@@ -309,7 +325,6 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0070 | npm publish — tsup build + dual (dev-src / publish-dist) exports |
 | 0071 | Umbrella `@riftydev/sdk` package — one-install front door |
 | 0131 | Public sandbox filesystem API for AI agents |
-| 0132 | TS ESM parity uses full-transform Node reference |
 | 0164 | Node 24 as the supported and parity-target version |
 | 0166 | In-browser TS language service over VFS |
 | 0177 | Workspace TypeScript is required for TS language service |
@@ -392,6 +407,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0431 | Present owned commands through the existing input lifetime |
 | 0619 | Owner line discipline makes terminal stdin a Node TTY |
 | 0624 | Terminal session environment: TERM, COLORTERM, LANG |
+| 0651 | A terminal's signals go to the programs in its foreground, which decide how the line ends |
 
 ### distribution
 
@@ -493,6 +509,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0622 | The no-COI owner's entry holds its composition |
 | 0625 | Isolate guest crypto.subtle runs over Node WebCrypto through per-call opaque host key handles |
 | 0626 | Capture sandbox end state through load-time primordials over private closure state |
+| 0650 | Rifty npm first, the original npm answers the rest |
 
 ## Superseded (removed)
 
@@ -546,6 +563,10 @@ ADRs below were removed; load-bearing context grafted into the successor. See gi
 | 0522 | 0535 | persisted-effect record observation retired; judges are ordinary tests against a stated API |
 | 0523 | 0535 | independent reservation display observation retired with the booking case |
 | 0524 | 0535 | reservation field projection retired with the booking case |
+| 0052 | 0680 | the loader takes no transform option; types are stripped as Node does |
+| 0053 | 0680 | `.ts` is loaded by its name with Node's formats; no probing of `.ts`/`.tsx`, as in Node |
+| 0132 | 0680 | no `ts-esm` parity kind: rifty and Node run the same `.ts` |
+| 0136 | 0680 | stripping keeps positions: no source map, no remap of stacks |
 | 0444 | 0641 | static and run-time checks of global-write keys: the global `Function` is rifty's, a write to it is the guest's |
 | 0525 | 0535 | record observation settlement retired with the engine |
 
@@ -557,6 +578,7 @@ superseded.
 
 | ADR | corrected by | note |
 |---|---|---|
+| 0652 §5 (TypeScript text from a hook is a named gap) | 0680 / note 2026-12-25 (§Corrections) | the loader strips it, as Node does |
 | 0345 «Node v24.0.0 values»; §Consequences «honesty question remains» | note 2026-12-23 (§Corrections) | the claimed release is v24.16.0, the parity oracle; the question is closed |
 | 0164 «impersonation tracks the target (`24.0.0`)», honesty question pending | 0345 / note 2026-12-23 (§Corrections) | the oracle's exact release, v24.16.0 |
 | 0571 P2 (trailer version projected) | 0345 / note 2026-12-23 (§Corrections) | the trailer is compared as Node printed it |
@@ -575,6 +597,8 @@ superseded.
 | 0443 §2 "no loader-synthesized exports", rejected row "throwing export for any missing builtin name"; §1 "cannot supply" | 0621 / note 2026-12-19 | a whole module the entry leaves out (its absence group listed) links Node 24.16's generated names, every use a named `NotImplementedError`; members of a composed module unchanged |
 | 0348 §2 builtin names from the runtime object, no Node export table | 0621 / note 2026-12-19 | an absent module has no runtime object: its names are Node's, generated with a drift check; composed modules unchanged |
 | 0616 Consequences "an unlisted module is 'not found'" | 0621 / note 2026-12-19 | only for an entry that lists neither the group nor its absence |
+| 0575, 0580 §1 and §3, 0593 §1 and §2: each set's own statements of `internal/{assert,errors,validators}` | 0661 / notes 2026-12-24 | the realm's one copy |
+| 0580 §5 «the public inspect is main's», `emitterName`, and its inspect rows; 0577, 0590 inspect rows | 0663 / notes 2026-12-24 | Node's own `util.inspect` everywhere |
 | 0065 D2 | 0615 / note 2026-12-17 (§Corrections) | SQLite file backing through the guest filesystem |
 | 0154 D1, D3 response write | 0575 / note 2026-12-16 (§Corrections) | `ServerResponse.write` returns a boolean and drains on consumption |
 | 0275 full snapshot representation | 0611 / note 2026-12-13 (§Corrections) | A contiguous single file update can encode the full resulting state |
@@ -597,6 +621,7 @@ superseded.
 | 0153 §3 «`COPYFILE_FICLONE_FORCE` → `NotImplementedError`» | note 2026-12-09 (§Corrections) | `ENOTSUP`, destination removed, as Node on ext4 |
 | 0576 §2 «Open» (pieces, staging) and the FsSync method set | note 2026-12-09 (§Corrections) | delivered: pieces with a prefix visible mid-write; `syncFile` added; OPFS persist residual |
 | 0576 §2 (fs.ts's side) and Consequences «rename-over … sees the new file», for `cp` | notes 2026-12-05 (§Corrections) | zero-length and append-fd writes as Linux; `cp` over an open file leaves the realm's fd `ENOENT`, never the new file (PR #520) |
+| 0576 §Consequences «Unlink, rename-away or rename-over while open stays ⚠️» | 0645 / note 2026-12-23 (§Corrections) | an fd is the file it opened, on every host; a `cp` over it still loses it |
 | 0532 §1 «`report.json.gz` (producer report, immutable)» | 0583 / note 2026-12-03 | immutable bar redaction of internal names and developer-machine listings; previous hash kept in ADR-0583 |
 | 0424 §1 «Export only `src/index.ts`» | note 2026-12-03 | plus `@riftydev/agent/project-tools` (patch/glob/grep, no Pi, no session; issue #521; ADR-0582) |
 | 0580 Consequences «An unhandled `'error'` … 8 MiB or more ends an isolate run by memory» and its Declared row | note 2026-12-01 | closed by PR #515: inspect lists no string keys of a typed array past 2^16 elements; own extra keys there not printed (declared, `runtime-js/inspect-long-typed-array-extra-keys`) |
@@ -624,9 +649,9 @@ superseded.
 | 0416 active node-entry v4 version | 0448 / note 2026-09-23 | v5 carries program launch `ipc: 'advanced'`; SQLite absence semantics unchanged |
 | 0448 active node-entry v5 version | 0449 / note 2026-09-25 | v6 carries program and worker-thread `execArgv` (`-r`/`-C`/`--experimental-import-meta-resolve`); advanced IPC unchanged |
 | 0443 `process.memoryUsage` (+ `rss`) as a named-loud member; its rejected `performance.memory` row | 0639 / note 2026-12-23 | measured memory: the tab on a cross-origin isolated page, the isolate in the isolate host; a named throw elsewhere |
+| 0443 `process.cpuUsage` as a named-loud member | 0681 | the program's running time in a browser Worker; a named throw elsewhere |
 | 0443 §2 "stay absent" clause | 0464 / note 2026-09-25 | a member a ❌-listed mode reaches first with a bare `TypeError` ships with Node's shape — real data or a named `NotImplementedError` (`vm.constants`, `http.Agent`) |
 | 0348 §2 link-only-placeholder clause | 0443 + 0464 / notes 2026-09-23, 2026-09-25 | an observed link/load-time edge whose real behavior rifty cannot supply ships as a named `NotImplementedError` member; 0464 adds a member a ❌-listed mode reaches first with a bare `TypeError` (`http.Agent`); called edges on the claimed path still need the real contract |
-| 0136 option-1 no-permanent-global-hook premise; Decision install/restore-on-raw-slot clause | 0450 / note 2026-09-25 | once an offset script ran the realm keeps ADR-0450's owned accessor; the window reads/writes the hook value through it and never deletes it; scoped TS remap unchanged |
 | 0007 D-006 best-effort tiers / §Infrastructure weekly cron | 0469 / note 2026-09-27 | evidence tiers: Chromium supported/gating, Firefox verified, WebKit capability-verified; cross-engine lanes manual dispatch only, no schedule/release gate; PR blocking stays declined |
 | 0007 cron-removal landing status | 0007 note 2026-09-29 | `ci-cross-browser.yml` schedule removed in PR #362; epic `browser-support-floor` closed |
 | 0372 decisions 1 and 3 sync-capability-only OPFS admission | 0476 / note 2026-09-28 | paired OPFS admission also requires callable `createWritable`; other decisions remain |
@@ -643,7 +668,6 @@ superseded.
 | 0004 `require(ESM)` hard-error clause | 0348 / note 2026-08-10 | Node 24 synchronously links and evaluates ESM graphs without TLA |
 | 0009 unconditional async-wrapper assumption | 0348 / note 2026-08-10 | one AST transform feeds async import and synchronous require evaluators |
 | 0030 raw ArrayBuffer copy/deferred clauses | 0350 / note 2026-08-11 | ArrayBuffer and SharedArrayBuffer inputs alias backing storage; typed arrays still copy |
-| 0053 shared JS/TS extension-fallback clause | 0348 / note 2026-08-10 | TS-aware fallback stays on import; require uses Node's legacy suffix set |
 | 0032 request-state release / current-version clauses | 0331 / note 2026-07-27 | SyncRpc v3 retains a claimed request through versioned reply consumption |
 | 0084 #17 `inFlight` guard / #18 early release clauses | 0331 / note 2026-07-27 | shared `HANDLING` is sole exchange authority through caller consumption |
 | 0011 worker-exit / raw-output handoff clauses | 0332 / note 2026-07-27 | child seal authenticates exit; runtimes receive semantic output writers |
@@ -679,6 +703,8 @@ superseded.
 | 0276 exact-preplan-or-loud-throw Git clause | 0276 note 2026-07-15 | opaque lower-level worktree plans may use a repo replacement candidate; applied owner endpoints remain the only reset evidence |
 | 0276 Git replacement scope | 0276 note 2026-12-17 | Workbench admits one resolved batch inside the mount before claims and writes |
 | 0010 every-method-throws / terminal-state clause | 0181 | client `request`/`get` route over host `fetch()`; `createServer`/`Agent`/TLS options still loud-throw |
+| 0142 rewrite implementation and its eval / host-global leaks; 0383 D2 degraded-row text | 0654 | V8 with scope over the context object; engine selection unchanged |
+| 0142 D1 default engine; 0383 D1 one-tier exception; 0654 name `rewrite` and point 6 (stderr line) | 0674 | `host` is the default in every tier, silent; quickjs selected |
 | 0142 D1 no-COI toolchain default | 0383 | Tier defaults to rewrite with explicit quickjs opt-in; generic default and engine limits unchanged |
 | 0380 D1 discovery removal | 0382 | Missed example consumer retained; explicit compiler preload prepares synchronous discovery |
 | 0170 synchronous discovery prerequisite | 0382 | preloadTsconfigPaths before opt-in construction; explicit maps/default paths remain immediate |
@@ -692,8 +718,6 @@ superseded.
 | 0011 A-008 / M11 checked-in WASI esbuild carrier | 0316 / note 2026-07-24 | registry esbuild-wasm is the sole product runtime; preview1 is an explicit package-sourced guest |
 | 0051 accepted WebAssembly CPU targets | 0156 | `wasm32` is admitted alongside `wasm`; native platform packages remain unsupported |
 | 0051 esbuild post-install overlay premise | 0316 / note 2026-07-24 | registry substitution replaces the retired preview1 overlay; native policy stands |
-| 0052 vendored-WASI transform provider premise | 0316 / note 2026-07-24 | public hook stays provider-neutral; Node parity injects host esbuild and product proof uses registry admission |
-| 0053 vendored-WASI transform provider premise | 0316 / note 2026-07-24 | resolver behavior stands; no provider is prescribed |
 | 0070 shadow-registry esbuild-binding / published esbuild-transform exports | 0316 / note 2026-07-24 | both carrier subpaths removed; pure internal catalog replaces the transform surface |
 | 0135 baked snapshot contains preview1 carrier | 0316 / note 2026-07-24 | snapshots use registry-owned substitutions; setup semantics stand |
 | 0135 instant zero-network clause | 0371 | instant skips npm install; the exact esbuild-wasm twin rides the restored tree and needs no separate runtime acquisition |

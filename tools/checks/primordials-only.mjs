@@ -21,7 +21,7 @@
 // round 3, S2): a late destructuring (`const { slice } = s`), a computed member (`m['size']`), a
 // method handed on (`R(s.slice, s)`), `any`-typed access (`(realm as any).Object.keys`), coercions
 // by `+=`/`<`/`==`, `yield*`, dynamic dispatch through an uncaptured receiver property, and files
-// outside `FILES` (e.g. `process.nextTick`/`emitWarning`, rifty's `util.inspect`
+// outside `FILES` (e.g. `process.nextTick`/`emitWarning`
 // — declared in `runtime-js/post-guest-paths-use-replaceable-intrinsics`). Runtime adversarial
 // suites (`sandbox-acceptance.test.ts`, `sandbox-faults.test.ts`, `snapshot-acceptance.test.ts`)
 // complement this gate by executing live guest attacks in real isolated-vm isolates.
@@ -35,7 +35,8 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const FILES = {
   'packages/io/src/abort-signal-patch.ts': ['captureHost'],
   'packages/io/src/node-event-target-symbols.ts': [],
-  'packages/io/src/events/bindings.ts': ['captureHost'],
+  'packages/io/src/events/bindings.ts': [],
+  'packages/io/src/internals/bindings.ts': ['captureHost'],
   'packages/io/src/util/async-context.ts': ['holder', 'enqueue'],
   'packages/io/src/streams/node/bindings.ts': ['captureHost', 'sharedArrayBufferByteLength'],
   'packages/io/src/builtin-registry.ts': [],
@@ -76,8 +77,11 @@ export const FILES = {
     'getPrototypeOf',
     'RangeErrorPrototype',
   ],
-  // `util.inspect`'s colour tables and stack-frame marks (inspect `colors`); tables built at load.
-  'packages/io/src/repl/inspect-colors.ts': ['colorTables'],
+  // Node's `inspect.js` and what rifty gives it for V8's answers. Declared: the live `URL` it asks `instanceof` of.
+  'packages/io/src/repl/inspect.ts': ['create', 'resolved'],
+  'packages/io/src/repl/engine-details.ts': [],
+  'packages/io/src/repl/slot-class.ts': ['realm'],
+  'packages/io/src/repl/string-width.ts': [],
   'packages/runtime-js/src/zlib-engine/wasm-bytes.ts': [
     'apply',
     'charCodeAt',

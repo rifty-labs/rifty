@@ -2,23 +2,40 @@
  * A command's descriptors: what pipes, redirects and heredocs connect. One `Fd` object is one
  * open file description — `2>&1` shares it, so the bytes keep the order they were written in.
  */
+import type { StdinState } from '@riftydev/io';
 import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
 import { VfsError, guardVfsMutations } from '@riftydev/vfs/internal';
 import { enc, readPath, resolve, strerror } from './commands/_shared.ts';
 import type { Program, Redirect, Word } from './script-tree.ts';
-import type { StdinReader, Writer } from './types.ts';
+import type { CommandContext, StdinReader, Writer } from './types.ts';
 
 export interface Fd {
   readonly reader?: StdinReader;
   readonly writer?: Writer;
   /** The run's own terminal. */
   readonly tty?: boolean;
+  /** The process's own descriptor of this number, as it started. */
+  readonly own?: number;
   /** A file open for writing: what was written must land before the next command starts. */
   readonly sink?: FileSink;
   /** A pipe's writing side: the background jobs that hold it. */
   readonly held?: Promise<void>[];
 }
 export type Fds = ReadonlyMap<number, Fd>;
+
+/**
+ * `exec > file`: what `made` holds is the shell's from here. A command that ended leaves its shell
+ * the same, but the numbers its own redirects `changed`.
+ */
+export function keep(shell: Fds, made: Fds, changed?: ReadonlySet<number>): void {
+  const own = shell as Map<number, Fd>;
+  for (const fd of new Set([...own.keys(), ...made.keys()])) {
+    if (changed?.has(fd)) continue;
+    const now = made.get(fd);
+    if (now) own.set(fd, now);
+    else own.delete(fd);
+  }
+}
 
 export const toBytes = (chunk: string | Uint8Array): Uint8Array =>
   // Buffer.slice() aliases the producer's memory. Snapshot before it can be reused.
@@ -41,8 +58,8 @@ export interface LineReader extends StdinReader {
   until(delimiter: number): Uint8Array | null;
 }
 
-/** Bytes read from `load` at the first read, then in the reader's lengths. */
-function lazyReader(load: () => Uint8Array): LineReader {
+/** Bytes read from `load` at the first read, then in the reader's lengths; a `file` is not loaded to be polled. */
+function lazyReader(load: () => Uint8Array, file = false): LineReader {
   let rest: Uint8Array | undefined;
   return {
     until(delimiter) {
@@ -60,12 +77,20 @@ function lazyReader(load: () => Uint8Array): LineReader {
       rest = rest.subarray(chunk.byteLength);
       return chunk;
     },
+    ready(): StdinState {
+      if (file) return 'file';
+      rest ??= load();
+      return rest.byteLength > 0 ? 'data' : 'end';
+    },
   };
 }
 
 export const textFd = (text: string): Fd => ({ reader: lazyReader(() => enc.encode(text)) });
 /** `/dev/null`; also a descriptor nothing is connected to, which Node opens there at its start. */
-export const NULL_FD: Fd = { reader: lazyReader(() => new Uint8Array(0)), writer: { write() {} } };
+export const NULL_FD: Fd = {
+  reader: lazyReader(() => new Uint8Array(0), true),
+  writer: { write() {} },
+};
 export const writerOf = (fds: Fds, fd: number): Writer => fds.get(fd)?.writer ?? NULL_FD.writer!;
 
 /** A pipe: its bytes are read once the writing side ended. */
@@ -186,7 +211,7 @@ export function openInput(at: FileAccess, target: string): Fd {
   const path = readPath(at.cwd, target);
   // Loud here where bash fails the first read: the same words and status.
   if (at.fs.statSync(path).isDirectory) throw new VfsError('EISDIR', path);
-  return { reader: lazyReader(() => at.fs.readFileBytesSync(path)) };
+  return { reader: lazyReader(() => at.fs.readFileBytesSync(path), true) };
 }
 
 /** The descriptor `/dev/null`, `/dev/stdin`, `/dev/stdout`, `/dev/stderr` or `/dev/fd/N` names. */
@@ -302,3 +327,37 @@ export function openDiagnostic(
   if (op === '<') return `cannot open ${target}: ${absent ? 'No such file' : reason}`;
   return `cannot create ${target}: ${absent ? 'Directory nonexistent' : reason}`;
 }
+
+/** The run's own descriptors: its input and the display. */
+export function rootFds(
+  display: Display,
+  run: Pick<CommandContext, 'stdin' | 'terminalInput' | 'isTTY' | 'stderrIsTTY'>,
+): Fds {
+  const onTerminal = run.isTTY === true;
+  const reads = run.terminalInput !== undefined;
+  const err = run.stderrIsTTY ?? (onTerminal || reads);
+  return new Map([
+    ...(run.stdin ? [[0, { own: 0, reader: run.stdin, tty: reads }] as const] : []),
+    [1, { own: 1, writer: display.writer('stdout'), tty: onTerminal }] as const,
+    [2, { own: 2, writer: display.writer('stderr'), tty: err }],
+  ]);
+}
+/** The descriptors `exec` changed in one input, for the next: a file, one of the run's own by its number, closed. */
+export type MovedFds = ReadonlyMap<number, Fd | number | undefined>;
+export function movedFds(root: Fds, fds: Fds): MovedFds {
+  const changed = [...new Set([...root.keys(), ...fds.keys()])].filter(
+    (fd) => fds.get(fd) !== root.get(fd),
+  );
+  return new Map(changed.map((fd) => [fd, fds.get(fd)?.own ?? fds.get(fd)]));
+}
+export function redirected(root: Fds, moved: MovedFds): Fds {
+  const fds = new Map(root);
+  for (const [fd, to] of moved) {
+    const now = typeof to === 'number' ? root.get(to) : to;
+    if (now) fds.set(fd, now);
+    else fds.delete(fd);
+  }
+  return fds;
+}
+/** They are as the process got them. */
+export const untouched = (fds: Fds): boolean => [0, 1, 2].every((fd) => fds.get(fd)?.own === fd);

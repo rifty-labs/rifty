@@ -18,6 +18,7 @@
  */
 import { readBuiltinUncached } from './builtin-registry.ts';
 import { asyncContext, bindFrame } from './util/async-context.ts';
+import { queueTick, queueTurn } from './util/turn.ts';
 
 type Run = () => void;
 let isEnding: (owner?: unknown) => boolean = () => false;
@@ -37,25 +38,25 @@ export function loopStopped(owner?: unknown): boolean {
   return isEnding(owner);
 }
 
-/** `run` keeps its frame itself; its error is a callback's, not a promise job's (`asyncContext.q`). */
-function defer(run: Run, refused: boolean, inCall?: Run): void {
-  if (!refused || typeof run !== 'function') {
-    const enqueue = asyncContext.q ?? queueMicrotask;
-    enqueue(asyncContext.active ? bindFrame(run) : run);
-  } else inCall?.();
+function defer(queue: (run: Run) => void, run: Run, refused: boolean, inCall?: Run): void {
+  if (!refused || typeof run !== 'function') queue(asyncContext.active ? bindFrame(run) : run);
+  else inCall?.();
 }
 
 function admit(run: Run, refused: boolean): void {
   if (!refused) run();
 }
 
-export const deferTick = (run: Run): void => defer(run, tickRefused());
+export const deferTick = (run: Run): void => defer(queueTick, run, tickRefused());
 /** `inCall`: what Node does inside the call whatever follows (a submitted request's effect). */
-export const deferPool = (run: Run, inCall?: Run): void => defer(run, loopStopped(), inCall);
+export const deferPool = (run: Run, inCall?: Run): void =>
+  defer(queueTurn, run, loopStopped(), inCall);
 /** `owner`: the process the completion is delivered to, where it is not the active one. */
-export const deferTask = (run: Run, owner?: unknown): void => defer(run, loopStopped(owner));
+export const deferTask = (run: Run, owner?: unknown): void =>
+  defer(queueTurn, run, loopStopped(owner));
 /** A tick that submits a pool request (a file stream's open, its close), or the reverse. */
-export const deferTickThenPool = (run: Run): void => defer(run, loopStopped() || tickRefused());
+export const deferTickThenPool = (run: Run): void =>
+  defer(queueTurn, run, loopStopped() || tickRefused());
 export const admitTick = (run: Run): void => admit(run, tickRefused());
 export const admitPool = (run: Run): void => admit(run, loopStopped());
 /** `owner`'s task a host already delivers a task later (a thread's end, from the kernel). */
@@ -67,5 +68,5 @@ export function deferDestroyTick(run: Run): void {
   try {
     refused = tickRefused();
   } catch {}
-  defer(run, refused);
+  defer(queueTick, run, refused);
 }

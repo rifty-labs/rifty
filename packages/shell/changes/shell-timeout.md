@@ -1,0 +1,2 @@
+- `timeout [-s SIGNAL] [-k DURATION] [-p] DURATION command` as GNU coreutils: the program and its children get the signal, status 124 (137 after `KILL`, the command's own with `-p`). In the terminal, npm scripts and `child_process`.
+- `sleep` reads durations as GNU does: `sleep infinity`, `sleep .5`, `sleep 1e1`, and more than 24.8 days.

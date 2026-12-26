@@ -1,0 +1,1 @@
+- `ProcessManager.signal(pid, signal, true)`: the signal goes to each descendant too, from any realm.

@@ -11,8 +11,11 @@
  */
 
 export { NotImplementedError } from './errors.ts';
+export { cpuWaits } from './util/cpu-time.ts';
 export { bufferConstants, kMaxLength, kStringMaxLength } from './buffer-limits.ts';
 export { shellCommandExitCode, type ProcessExit, type ProcessExitSignal } from './process-exit.ts';
+export type { StdinState } from './stdin-state.ts';
+export { SIGNALS, type SignalName, isSignalName, signalName, signalNames } from './signals.ts';
 export {
   HOST_BROADCAST_CHANNEL,
   channelNameFor,
@@ -31,6 +34,17 @@ export {
   inheritedPageMemory,
   pageMemoryForWorker,
 } from './page-memory.ts';
+export {
+  type PortTable,
+  createPortTable,
+  endRun,
+  hasPortTable,
+  inheritPortTable,
+  leavePort,
+  portOwner,
+  portTableForWorker,
+  takePort,
+} from './port-table.ts';
 export {
   HOST_FETCH,
   NODE_NETWORK_FETCH,

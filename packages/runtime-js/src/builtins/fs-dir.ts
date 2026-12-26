@@ -3,7 +3,7 @@ import { cbOf, deliver } from './fs-callback.ts';
 import { fsError } from './fs-errors.ts';
 import { ioTurn } from './fs-io-turn.ts';
 import type { Dirent } from './fs-stats.ts';
-import { runNodeCallback } from './process-lifecycle-events.ts';
+import { runNodeCallback } from './node-callback.ts';
 import { riftyProcess } from './process.ts';
 
 type DirCb = (err: NodeJS.ErrnoException | null, dirent?: Dirent | null) => void;

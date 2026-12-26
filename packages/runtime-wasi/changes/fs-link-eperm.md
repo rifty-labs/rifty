@@ -1,1 +1,0 @@
-- `path_link` answers `EPERM`, as `node:wasi` on a filesystem without hard links (was `ENOSYS`).

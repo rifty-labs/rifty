@@ -244,18 +244,12 @@ else if (role === 'main') {
 }
 `;
 
-/**
- * `node killer.cjs <signal> <mode>`: the process and its threads are ended by the parent, which lives on
- * a second: one that ends at once can keep its own realm (backlog kernel/nested-worker-notice-drop-residuals).
- */
+/** `node killer.cjs <signal> <mode>`: the process and its threads are ended by the parent, which ends too. */
 export const THREAD_ENDS_KILLER = `const { spawn } = require('node:child_process');
 const [signal, mode] = process.argv.slice(2);
 const child = spawn(process.execPath, ['ends.cjs', 'hold', mode], { stdio: ['ignore', 'pipe', 'inherit'] });
 child.stdout.once('data', () => child.kill(signal));
-child.on('close', (...outcome) => {
-  console.log(...outcome);
-  setTimeout(() => {}, 1_000);
-});
+child.on('close', (...outcome) => console.log(...outcome));
 `;
 
 export const workerThreadHostPrograms: readonly NodeFileProgram[] = [
@@ -341,7 +335,7 @@ const FREE = {
     return cell[1] === 0;
   },
 };
-// One of its own: a listen(0) port is not claimed across realms.
+// Closed again: the thread asks for it by number.
 const freePort = () => new Promise((done) => {
   const server = http.createServer(() => {}).listen(0, () => {
     const { port } = server.address();
@@ -428,7 +422,28 @@ if (!isMainThread) {
   thread.on('message', () => { console.log('up'); setTimeout(() => thread.terminate(), 400); });
 } else {
   const db = new DatabaseSync('busy.db', { timeout: 15000 });
-  const child = require('node:child_process').spawn(process.execPath, [__filename, 'child']);
+  const child = require('node:child_process').spawn(process.execPath, [__filename, 'child'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  child.stdout.once('data', () => {
+    try { db.exec('BEGIN IMMEDIATE; ROLLBACK'); console.log('got the lock'); } catch (error) { console.log(error.message); }
+  });
+  child.on('close', (code) => console.log('close', code));
+}
+`;
+
+/** A parent in SQLite's busy wait for a lock its child gives back on a new thread's message. */
+export const BUSY_PARENT_NEW_THREAD = `const { Worker, isMainThread, parentPort } = require('node:worker_threads');
+const { DatabaseSync } = require('node:sqlite');
+if (!isMainThread) {
+  parentPort.postMessage(1);
+} else if (process.argv[2] === 'child') {
+  // The waiting parent holds SHARED for a moment at each try: COMMIT without a timeout throws then.
+  const db = new DatabaseSync('start.db', { timeout: 6000 });
+  db.exec('BEGIN IMMEDIATE');
+  console.log('held');
+  setTimeout(() => new Worker(__filename).once('message', () => db.exec('COMMIT')), 300);
+} else {
+  const db = new DatabaseSync('start.db', { timeout: 6000 });
+  const child = require('node:child_process').spawn(process.execPath, [__filename, 'child'], { stdio: ['pipe', 'pipe', 'inherit'] });
   child.stdout.once('data', () => {
     try { db.exec('BEGIN IMMEDIATE; ROLLBACK'); console.log('got the lock'); } catch (error) { console.log(error.message); }
   });
@@ -441,6 +456,10 @@ export const BLOCKED_PARENT = `const { Worker, isMainThread, parentPort } = requ
 const { spawn, execSync } = require('node:child_process');
 const http = require('node:http');
 const [, , role, port, path] = process.argv;
+const start = {
+  '/eval': () => new Worker("require('node:worker_threads').parentPort.postMessage(1)", { eval: true }),
+  '/file': () => new Worker(__filename),
+};
 if (!isMainThread) {
   parentPort.on('message', () => process.exit(3));
   parentPort.postMessage('up');
@@ -449,6 +468,7 @@ if (!isMainThread) {
   const server = http.createServer((request, response) => {
     if (request.url === '/fs') require('node:fs').readdirSync('.');
     if (request.url === '/terminate') thread.terminate();
+    if (request.url in start) return start[request.url]().once('message', () => response.end('answered'));
     if (request.url !== '/exit') return response.end('answered');
     thread.on('exit', () => response.end('answered')).postMessage('exit');
   });
@@ -458,7 +478,7 @@ if (!isMainThread) {
   http.get({ host: '127.0.0.1', port, path }, () => end('answered'));
   setTimeout(end, 3500, 'no answer');
 } else {
-  const paths = ['/', '/fs', '/terminate', '/exit'];
+  const paths = ['/', '/fs', '/terminate', '/exit', '/eval', '/file'];
   const next = () => {
     const path = paths.shift();
     if (path === undefined) return;

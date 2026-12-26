@@ -1,6 +1,10 @@
 import { MemoryFsSync, linkView } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
-import { applyRecoveryLinksAndModes, readRecoveryTree } from './no-coi-recovery-tree.ts';
+import {
+  applyRecoveryLinksAndModes,
+  applyRecoveryTimes,
+  readRecoveryTree,
+} from './no-coi-recovery-tree.ts';
 
 const enc = new TextEncoder();
 
@@ -35,7 +39,46 @@ describe('no-COI toolchain recovery tree (ADR-0596)', () => {
     for (const dir of tree.directories) restored.mkdirSync(dir, { recursive: true });
     for (const file of tree.files) restored.writeFileSync(file.path, file.data);
     applyRecoveryLinksAndModes(restored, tree);
+    applyRecoveryTimes(restored, Object.entries(tree.times));
     expect(readRecoveryTree(restored, (path) => restored.readFileBytesSync(path))).toEqual(tree);
     expect(restored.readFileBytesSync('/p/node_modules/.bin/x')).toEqual(enc.encode('cli'));
+  });
+
+  // `tsc -b` and `make` compare them: a replaced Worker is not a rebuilt project.
+  it('keeps the times of files, directories and links', () => {
+    const fs = linkView(new MemoryFsSync());
+    fs.mkdirSync('/p/src', { recursive: true });
+    fs.writeFileSync('/p/src/a.ts', enc.encode('a'));
+    fs.writeFileSync('/p/.tsbuildinfo', enc.encode('{}'));
+    fs.symlinkSync('src/a.ts', '/p/link.ts');
+    fs.utimes('/p/src/a.ts', 1_000, 2_000);
+    fs.utimes('/p/.tsbuildinfo', 3_000, 4_000);
+    fs.lutimesSync('/p/link.ts', 5_000, 6_000);
+    fs.utimes('/p/src', 7_000, 8_000);
+    fs.utimes('/p', 9_000, 10_000);
+    const tree = readRecoveryTree(fs, (path) => fs.readFileBytesSync(path));
+
+    const restored = linkView(new MemoryFsSync());
+    for (const dir of tree.directories) restored.mkdirSync(dir, { recursive: true });
+    for (const file of tree.files) restored.writeFileSync(file.path, file.data);
+    applyRecoveryLinksAndModes(restored, tree);
+    applyRecoveryTimes(restored, Object.entries(tree.times));
+    const times = (path: string) => {
+      const { atime, mtime } = restored.lstatSync(path);
+      return [atime, mtime];
+    };
+    expect({
+      a: times('/p/src/a.ts'),
+      info: times('/p/.tsbuildinfo'),
+      link: times('/p/link.ts'),
+      src: times('/p/src'),
+      p: times('/p'),
+    }).toEqual({
+      a: [1_000, 2_000],
+      info: [3_000, 4_000],
+      link: [5_000, 6_000],
+      src: [7_000, 8_000],
+      p: [9_000, 10_000],
+    });
   });
 });

@@ -2,6 +2,7 @@
 
 import { NotImplementedError, deferTick } from '@riftydev/io';
 import { AbortError } from '../internal/abort-error.ts';
+import { invalidArgType } from '../internal/node-received.ts';
 import { type ChildProcess, retiredParentCleanup, sameRealmChild } from './child_process-child.ts';
 
 const removeListener = globalThis.EventTarget?.prototype.removeEventListener;
@@ -40,15 +41,6 @@ export interface SpawnLifetimeOptions {
   readonly killSignal?: unknown;
 }
 
-function invalidType(name: string, expected: string, value: unknown): TypeError {
-  return Object.assign(
-    new TypeError(
-      `The "${name}" property must be ${expected}. Received ${value === null ? 'null' : `type ${typeof value}`}`,
-    ),
-    { code: 'ERR_INVALID_ARG_TYPE' },
-  );
-}
-
 /** Validated before the child starts, as Node's `validateTimeout` / `validateAbortSignal`. */
 export function spawnLifetime(options: SpawnLifetimeOptions): (child: ChildProcess) => void {
   const { timeout, signal, killSignal } = options;
@@ -67,7 +59,7 @@ export function spawnLifetime(options: SpawnLifetimeOptions): (child: ChildProce
     signal !== undefined &&
     (signal === null || typeof signal !== 'object' || !('aborted' in signal))
   ) {
-    throw invalidType('options.signal', 'an instance of AbortSignal', signal);
+    throw invalidArgType('"options.signal" property', 'an instance of AbortSignal', signal);
   }
   const abort = signal as AbortSignal | undefined;
   const timed = typeof timeout === 'number' && timeout > 0;

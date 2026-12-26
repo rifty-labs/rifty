@@ -32,7 +32,7 @@ const files = {
   'plain.cjs': "console.log('plain');",
 };
 const isolated = 'false undefined\n';
-const rewritten = 'true number\n';
+const rewritten = 'true undefined\n';
 
 interface Run {
   readonly status: string;
@@ -50,7 +50,7 @@ function engineRequests(page: Page): string[] {
   return urls;
 }
 
-async function openSandbox(page: Page, vmEngine?: 'quickjs' | 'rewrite'): Promise<void> {
+async function openSandbox(page: Page, vmEngine?: 'quickjs' | 'host'): Promise<void> {
   await page.goto('/no-coi-harness.html');
   await page.evaluate(
     async ({ root, files, vmEngine }) => {
@@ -121,6 +121,15 @@ test('default engine: neither the owner nor a child requests QuickJS', async ({ 
     stdout: `${rewritten}child-close 0\n`,
   });
   expect(requests).toEqual([]);
+});
+
+test('an unknown name in the environment ends the child that uses vm, not its parent', async ({
+  page,
+}) => {
+  await openSandbox(page);
+  const refused = await run(page, '__RIFTY_VM_ENGINE=rewrite node parent.cjs');
+  expect(refused, refused.stderr).toMatchObject({ exitCode: 0, stdout: 'child-close 1\n' });
+  expect(refused.stderr).toContain("Unsupported node:vm engine 'rewrite': use 'host' (default) or");
 });
 
 test('engine code that fails to load in a child ends the child, not its parent', async ({
@@ -204,14 +213,15 @@ function evalInGenericWorker(
   );
 }
 
-test('a vm-config rewrite sent at construction decides before the load: no QuickJS request', async ({
+test('a vm-config host sent at construction decides before the load: no QuickJS request', async ({
   page,
 }) => {
   const requests = engineRequests(page);
   await page.goto('/no-coi-harness.html');
   const written = await evalInGenericWorker(page, {
     code: `${vmProgram}; void 0`,
-    frames: [{ type: 'vm-config', engine: 'rewrite' }],
+    bootstrap: "globalThis.__RIFTY_VM_ENGINE = 'quickjs';",
+    frames: [{ type: 'vm-config', engine: 'host' }],
   });
   expect(written.stdout).toBe(rewritten);
   expect(requests).toEqual([]);
@@ -230,7 +240,7 @@ test('a wrapper publishes the WASM URL after its static import of the worker (AD
   const url = new URL('/published.wasm', page.url()).href;
   const written = await evalInGenericWorker(page, {
     code: `${vmProgram}; void 0`,
-    bootstrap: `globalThis.__RIFTY_QUICKJS_WASM_URL = ${JSON.stringify(url)};`,
+    bootstrap: `globalThis.__RIFTY_VM_ENGINE = 'quickjs'; globalThis.__RIFTY_QUICKJS_WASM_URL = ${JSON.stringify(url)};`,
   });
   expect(requests.filter((requested) => requested.includes('.wasm'))).toEqual([url]);
   expect(written).toEqual({ stdout: isolated, stderr: '' });

@@ -41,7 +41,13 @@ initSync();
 
 /** Node-compatible static CJS surface; pure after one synchronous WASM init. */
 export function lexCjsStaticExports(source: string, id: string): CjsStaticExports {
-  const result = parse(source, id);
+  let result: ReturnType<typeof parse>;
+  try {
+    result = parse(source, id);
+  } catch {
+    // Node's `cjsPreparseModuleExports`: a text the lexer refuses (a hook compiles it) names nothing.
+    return { names: [], reexports: [] };
+  }
   const aliased = aliasDefinePropertyKeys(source);
   if (aliased.source === source) {
     return { names: result.exports, reexports: result.reexports };

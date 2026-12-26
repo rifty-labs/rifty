@@ -65,19 +65,15 @@ const DECLARED = new Set([
   'diamond-cycle+require-c [b:syntax,c:missing]',
   'diamond-cycle+require-c [b:missing,d:syntax]',
   'diamond-cycle+require-c [b:missing,d:missing]',
-]);
-/**
- * Cells of a group declared red, the group's others equal to Node; a declared cell that matches
- * fails the run. Residual 5: d's own import() (6 ms) comes before R's graph reaches d (once a is
- * prepared, a > 6 ms), so d evaluates first; Node links R's graph before it.
- */
-const DECLARED_CELLS = new Map<string, (delays: Readonly<Record<string, number>>) => boolean>([
-  ['diamond+d@6ms [c:tla-throw,d:tla-throw]', (delays) => (delays.a ?? 0) > 6],
+  // Residual 5: two import()s in one tick, the second module evaluates first in Node.
+  'diamond+b@0ms [a:tla-throw,b:tla-throw]',
+  'diamond+b@0ms [b:tla-throw,d:tla-throw]',
+  'diamond+d@0ms [c:tla-throw,d:tla-throw]',
 ]);
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * A cell's preparation delays and staggered imports on a virtual clock: the earliest due (then
+ * A cell's staggered imports on a virtual clock: the earliest due (then
  * the first registered) fires once the cell's work so far has settled (the loader runs on
  * microtasks only), so a cell's completion order is the same under any load.
  */
@@ -106,21 +102,12 @@ function virtualClock(): (ms: number) => Promise<void> {
 }
 
 async function runCellInRifty(createModuleLoader: CreateModuleLoader, cell: Cell): Promise<string> {
-  const ext = cell.sync ? 'mjs' : 'ts';
   const vfs = new MemoryFsSync();
   const fixture: Record<string, string> = { '/work/package.json': '{"type":"module"}' };
-  for (const [name, source] of Object.entries(cellSources(cell, ext)))
-    fixture[`/work/${name}`] = source;
+  for (const [name, source] of Object.entries(cellSources(cell))) fixture[`/work/${name}`] = source;
   vfs.loadFixture(fixture);
   const wait = virtualClock();
-  const loader = createModuleLoader(vfs, {
-    cwd: '/work',
-    transformSource: async ({ source, id }) => {
-      const delay = cell.delays[id.replace(/^\/work\/|\.ts$/g, '')] ?? 0;
-      if (delay) await wait(delay);
-      return source;
-    },
-  });
+  const loader = createModuleLoader(vfs, { cwd: '/work' });
   const settle = (p: Promise<unknown>): Promise<string> =>
     Promise.race([
       p.then(
@@ -134,7 +121,7 @@ async function runCellInRifty(createModuleLoader: CreateModuleLoader, cell: Cell
     if (op.kind === 'require') {
       let token: string;
       try {
-        token = outcomeToken(undefined, loader.require(`./${op.mod}.${ext}`, '/work/main.cjs'));
+        token = outcomeToken(undefined, loader.require(`./${op.mod}.mjs`, '/work/main.cjs'));
       } catch (error) {
         token = outcomeToken(error);
       }
@@ -143,7 +130,7 @@ async function runCellInRifty(createModuleLoader: CreateModuleLoader, cell: Cell
       const tokens = await Promise.all(
         op.mods.map((m, i) => {
           const start = (): Promise<string> =>
-            settle(loader.import(`./${m}.${ext}`, '/work/main.mjs'));
+            settle(loader.import(`./${m}.mjs`, '/work/main.mjs'));
           const after = i * (op.stagger ?? 0);
           return after ? wait(after).then(start) : start();
         }),
@@ -219,9 +206,7 @@ async function main(): Promise<void> {
   // A group is compared when Node answers it the same in both runs and does not abort; within a
   // cell, operations are compared up to Node's first internal failure.
   const excluded: string[] = [];
-  const red: { group: string; delays: string; node: string; rifty: string; declared: boolean }[] =
-    [];
-  const staleCells: string[] = [];
+  const red: { group: string; node: string; rifty: string; declared: boolean }[] = [];
   let compared = 0;
   let skippedOps = 0;
   for (const [key, members] of groups) {
@@ -237,26 +222,21 @@ async function main(): Promise<void> {
       compared += valid.length;
       skippedOps += expected.length - valid.length;
       const got = (rifty[cell.id] as string).split(' ').slice(0, valid.length).join(' ');
-      const declaredCell = DECLARED_CELLS.get(key)?.(cell.delays) === true;
       if (got !== valid.join(' ')) {
         red.push({
           group: key,
-          delays: JSON.stringify(cell.delays),
           node: valid.join(' '),
           rifty: got,
-          declared: DECLARED.has(key) || declaredCell,
+          declared: DECLARED.has(key),
         });
-      } else if (declaredCell) staleCells.push(`${key} ${JSON.stringify(cell.delays)}`);
+      }
     }
   }
   const redGroups = new Map<string, typeof red>();
   for (const r of red) redGroups.set(r.group, [...(redGroups.get(r.group) ?? []), r]);
-  const stale = [
-    ...[...DECLARED].filter(
-      (key) => groups.has(key) && redGroups.get(key)?.length !== groups.get(key)?.length,
-    ),
-    ...staleCells,
-  ];
+  const stale = [...DECLARED].filter(
+    (key) => groups.has(key) && redGroups.get(key)?.length !== groups.get(key)?.length,
+  );
   const undeclared = [...redGroups].filter(([, rows]) => rows.some((r) => !r.declared));
   console.log(
     `cells ${cells.length} in ${groups.size} groups; operations compared ${compared}, past a Node internal failure ${skippedOps}; groups excluded ${excluded.length}`,
@@ -269,9 +249,7 @@ async function main(): Promise<void> {
     const first = rows.find((r) => !r.declared) ?? rows[0];
     if (!first) continue;
     const tag = first.declared ? 'declared' : 'RED';
-    console.log(
-      `  ${tag} ${key} ×${rows.length} e.g. ${first.delays}\n    node  ${first.node}\n    rifty ${first.rifty}`,
-    );
+    console.log(`  ${tag} ${key}\n    node  ${first.node}\n    rifty ${first.rifty}`);
   }
   for (const key of stale) console.log(`  STALE declared cell now equals Node — remove it: ${key}`);
   if (unhandled.length > 0) console.log(`unhandled rejections in rifty ${unhandled.length}`);

@@ -6,8 +6,8 @@
 import { primordials } from '@riftydev/io';
 import { asyncContext, bindFrame } from '@riftydev/io/internal';
 import { invalidArgType } from '../internal/node-received.ts';
+import { runNodeCallback } from './node-callback.ts';
 import { sameRealmCallbacks } from './process-bootstrap-identity.ts';
-import { runNodeCallback } from './process-lifecycle-events.ts';
 
 export type AnyCallback = (...args: never[]) => unknown;
 type Delivered = (...args: unknown[]) => unknown;

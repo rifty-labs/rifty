@@ -16,11 +16,9 @@ import { MemoryVfs } from '@riftydev/vfs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { NotImplementedError } from '../../packages/io/src/index.ts';
 import { makePackageTarball } from '../../packages/npm-client/src/_test-fixtures/tar-builder.ts';
+import { createNpmScriptShellCommand } from '../../packages/workbench/src/glue/npm-scripts.ts';
 import { createTestNpmPackageAcquisitionAuthority } from '../../packages/workbench/src/glue/npm-shell-command.test-fixture.ts';
-import {
-  createNpmScriptShellCommand,
-  createNpmShellCommand,
-} from '../../packages/workbench/src/glue/npm-shell-command.ts';
+import { createNpmShellCommand } from '../../packages/workbench/src/glue/npm-shell-command.ts';
 import { runNestedShellCommand } from '../../packages/workbench/src/glue/run-nested-shell-command.ts';
 
 const NPM = new URL(
@@ -309,6 +307,30 @@ const ROWS: readonly (readonly [
   // A flag npm cannot read leaves the level to the next source.
   ['npm run level --loglevel=bad', { npmrc: 'loglevel=silent\n' }, 0, '[silent]\n', ''],
 ];
+
+const SCRIPTS = { t: 'echo hi', pret: 'echo pre', postt: 'echo post' };
+const BANNER_ROWS: readonly (readonly [line: string, manifest: object])[] = [
+  ['npm run t', { name: 'pkg', version: '1.0.0', scripts: SCRIPTS }],
+  ['npm run t', { scripts: SCRIPTS }],
+  ['npm run t', { name: 'pkg', scripts: SCRIPTS }],
+  ['npm run t', { version: '1.0.0', scripts: SCRIPTS }],
+  ['npm run t', { name: ' @a/pkg ', version: 'v1.0.0', scripts: { t: '  echo hi  ' } }],
+  // The words as given, not as the script's shell will read them.
+  ["npm run t -- 'a b' '$HOME' ''", { name: 'pkg', version: '1.0.0', scripts: SCRIPTS }],
+  ['npm run t -- x', { name: 'pkg', version: '1.0.0', scripts: { t: 'echo 1\necho 2' } }],
+  ['npm run t --json', { name: 'pkg', version: '1.0.0', scripts: SCRIPTS }],
+  ['npm run t', { scripts: { t: 'npm run u', u: 'echo in' } }],
+  ['npm test', { name: 'pkg', version: '1.0.0', scripts: { test: 'echo hi' } }],
+  ['npm start', { name: 'pkg', version: '1.0.0', scripts: { start: 'echo hi; exit 3' } }],
+];
+
+/** What `npm run` prints of its own is npm's, byte for byte. */
+it.each(BANNER_ROWS)('script banner: %s %j', async (line, manifest) => {
+  const setting = { manifest: JSON.stringify(manifest) };
+  const [node, ours] = await Promise.all([npm(line, setting), rifty(line, setting)]);
+  expect(node.stdout + node.stderr).toContain('\n> ');
+  expect(ours).toEqual(node);
+});
 
 describe('npm loglevel', () => {
   it.each(ROWS)('%s %j', async (line, setting, code, stdout, stderr) => {

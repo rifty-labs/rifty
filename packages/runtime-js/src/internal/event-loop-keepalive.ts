@@ -6,39 +6,46 @@
  * reaping, so a child exits on "loop empty" like Node, not at top-level resolve.
  *
  * Loud-fail (no silent stub): a recorded `unhandledrejection` rejects the drain
- * (→ stderr + exit 1: the process's fatal terminal, else the kernel's); a
- * never-draining loop rejects with a self-explanatory cap error rather than
- * hanging the worker forever. The cap is a SAFETY-NET, not a faithfulness
- * feature (Node has no cap) — generous + loud + documented (see ADR + compat
- * matrix).
+ * (→ stderr + exit 1: the process's fatal terminal, else the kernel's). Given a
+ * cap, a never-draining loop rejects with a self-explanatory error: a kernel
+ * child's safety-net, not Node's, which has none (see ADR + compat matrix).
  */
 
+import { closeTurn, openTurn, runTurn } from '@riftydev/io/internal';
 import { setKernelDrainHook, setKernelFatalStatusHook } from '@riftydev/kernel';
 import { projectFatalEvalRejection } from '../builtins/fatal-report.ts';
 import {
   beginNodeProcessNaturalExit,
   dispatchUncaughtException,
   dispatchUnhandledRejection,
+  emitProcessBeforeExit,
   isDrainOnlyNodeProcess,
   isRiftyProcessExit,
   leaveNodeProcessFatalReport,
   nodeFatalReportInstalled,
   readActiveProcessFatalStatus,
   readNodeProcessTerminal,
+  reportNaturalExitFatal,
   takeNodeProcessExitSignal,
   takeUndispatchedRethrow,
   terminateFatal,
   terminateFatalToParent,
   terminateNodeProcess,
 } from '../builtins/process-lifecycle-events.ts';
+import { DrainedLoop } from './drained-loop.ts';
 
 const PromiseConstructorPrimordial = Promise;
 const promiseResolvePrimordial = Promise.resolve;
 const promiseThenPrimordial = Promise.prototype.then;
 const reflectApplyPrimordial = Reflect.apply;
+const queueMicrotaskPrimordial = globalThis.queueMicrotask;
 
 interface KeepaliveState {
   refCount: number;
+  /** Ticks (or a turn behind them) waiting for their hop (`holdForHop`). */
+  tickHops: number;
+  onHopsDone: (() => void)[];
+  loop: DrainedLoop | null;
   rejection: { reason: unknown; origin: NodeEvalTerminalOrigin } | null;
   nodeEvalLifecycle: NodeEvalLifecycleRecord | null;
   nodeEvalDrainOwner: object | null;
@@ -88,6 +95,9 @@ function createKeepaliveState(): KeepaliveState {
     Object.defineProperty(realm, KEEPALIVE_STATE, {
       value: {
         refCount: 0,
+        tickHops: 0,
+        onHopsDone: [],
+        loop: null,
         rejection: null,
         nodeEvalLifecycle: null,
         nodeEvalDrainOwner: null,
@@ -110,6 +120,13 @@ function createKeepaliveState(): KeepaliveState {
 const STATE = createKeepaliveState();
 const keepaliveState = (): KeepaliveState => STATE;
 
+/** What came to the process from outside (a signal): its loop reads it, or ends without. */
+export function readByLoop(run: () => void): void {
+  const { loop } = keepaliveState();
+  if (loop === null) run();
+  else loop.read(run);
+}
+
 /** Increment the active-handle count (timer/immediate/import scheduled). */
 export function ref(): void {
   keepaliveState().refCount += 1;
@@ -121,9 +138,21 @@ export function unref(): void {
   if (state.refCount > 0) state.refCount -= 1;
 }
 
+/** Ticks (or a turn behind them) wait for their hop: the drain waits, the loop is not held. */
+export function holdForHop(): () => void {
+  const state = keepaliveState();
+  state.tickHops++;
+  return () => {
+    if (--state.tickHops > 0) return;
+    const done = state.onHopsDone;
+    state.onHopsDone = [];
+    for (const run of done) run();
+  };
+}
+
 /** Current active-handle count. */
 export function activeRefs(): number {
-  return keepaliveState().refCount;
+  return keepaliveState().refCount + keepaliveState().tickHops;
 }
 
 /** Record the first unhandled rejection so `awaitDrain` surfaces it loudly. */
@@ -373,10 +402,11 @@ export function releaseNodeEvalDrainOwnership(): void {
   }
 }
 
-/** Generous default cap — a safety-net against a genuine hang/leak, not Node parity. */
-export const DEFAULT_DRAIN_CAP_MS = 30_000;
+/** A kernel child's without `serve: true` (ADR-0152 §4): a net against a hang or a leak, not Node's. */
+const CHILD_DRAIN_CAP_MS = 30_000;
 
 export interface DrainOptions {
+  /** Rejects a loop that lives longer. Absent: none, as in Node. */
   capMs?: number;
   /** Additional caller-owned handles (e.g. listening ports) that keep this realm alive. */
   hasRef?: () => boolean;
@@ -390,10 +420,45 @@ export interface DrainOptions {
   released?: () => boolean;
 }
 
+/** Microtask turns a `'beforeExit'` listener's promises and ticks get to start work in. */
+const BEFORE_EXIT_TURNS = 64;
+
 /**
- * Resolve once the event loop has drained (refCount→0), reject on a recorded
- * rejection, with the active process's exit terminal, or once `capMs` elapses
- * without draining.
+ * `'beforeExit'` on a drained loop; false = nothing heard it, so the process ends. `alive` is called
+ * if the loop is `held` once the listeners and their microtasks ran, as Node's `uv_loop_alive`: the
+ * event is due again when that is done.
+ */
+function beforeExitTurn(held: () => boolean, alive: () => void): boolean {
+  const heard = runTurn(() => {
+    try {
+      return emitProcessBeforeExit();
+    } catch (error) {
+      queueMicrotaskPrimordial(() => {
+        throw error;
+      });
+      alive(); // Node's handled uncaught error holds the loop for one turn
+      return undefined;
+    }
+  });
+  if (heard !== true) return heard === undefined;
+  let turns = BEFORE_EXIT_TURNS;
+  const sample = (): void => {
+    if (turns-- > 0) queueMicrotaskPrimordial(sample);
+    else if (keepaliveState().tickHops > 0) {
+      keepaliveState().onHopsDone.push(() => {
+        turns = BEFORE_EXIT_TURNS;
+        sample();
+      });
+    } else if (held()) alive();
+  };
+  sample();
+  return true;
+}
+
+/**
+ * Resolve once the event loop has drained (refCount→0, `'beforeExit'` emitted), reject on a recorded
+ * rejection, with the active process's exit terminal, or once a given `capMs`
+ * elapses without draining.
  *
  * The first check runs on the MACROTASK queue so all pending microtasks (e.g. a
  * detached `import(...).then(run)` chain whose loader reads are microtask-driven)
@@ -409,7 +474,7 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
   }
   const nodeEvalDrainLease = initialState.nodeEvalLifecycle === null ? null : {};
   if (nodeEvalDrainLease !== null) initialState.nodeEvalDrainOwner = nodeEvalDrainLease;
-  const capMs = opts.capMs ?? DEFAULT_DRAIN_CAP_MS;
+  const { capMs } = opts;
   const schedule =
     opts.scheduleMacrotask ??
     ((cb: () => void) => {
@@ -420,6 +485,7 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
   return new PromiseConstructorPrimordial<void>((resolve, reject) => {
     let terminal = false;
     let idleConfirmed = false;
+    let beforeExitDue = true;
     const finish = (
       outcome:
         | { readonly kind: 'resolved' }
@@ -433,9 +499,11 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
       terminal = true;
       const state = keepaliveState();
       if (nodeEvalDrainLease !== null && state.nodeEvalDrainOwner !== nodeEvalDrainLease) {
+        loop.release();
         resolve();
         return;
       }
+      loop.end();
       if (state.nodeEvalDrainOwner === nodeEvalDrainLease) {
         state.nodeEvalDrainOwner = null;
       }
@@ -472,15 +540,14 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
         reject,
       ]);
     };
+    const held = (): boolean => keepaliveState().refCount > 0 || opts.hasRef?.() === true;
+    const loop = new DrainedLoop(initialState, held, schedule);
     const tick = (): void => {
       const state = keepaliveState();
-      if (nodeEvalDrainLease !== null && state.nodeEvalDrainOwner !== nodeEvalDrainLease) {
+      const taken = nodeEvalDrainLease !== null && state.nodeEvalDrainOwner !== nodeEvalDrainLease;
+      if (taken || opts.released?.()) {
         terminal = true;
-        resolve();
-        return;
-      }
-      if (opts.released?.()) {
-        terminal = true;
+        loop.release();
         resolve();
         return;
       }
@@ -496,11 +563,24 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
         finish({ kind: 'rejected', reason: exited, origin: 'explicit-exit' });
         return;
       }
-      if (state.refCount <= 0 && !opts.hasRef?.()) {
+      if (state.tickHops === 0 && !held()) {
         // ADR-0445 rule 7: Chromium queues `unhandledrejection` as its own task,
         // possibly behind this sample — settle only when the next host task
         // still sees zero refs and no rejection.
         if (idleConfirmed) {
+          idleConfirmed = false;
+          if (beforeExitDue) {
+            beforeExitDue = false;
+            const alive = (): void => {
+              beforeExitDue = true;
+              // Ahead of the work the listener started, which may end before the next tick sees it.
+              loop.goOn(queueMicrotaskPrimordial);
+            };
+            if (beforeExitTurn(held, alive)) {
+              schedule(tick);
+              return;
+            }
+          }
           finish({ kind: 'resolved' });
           return;
         }
@@ -509,11 +589,16 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
         return;
       }
       idleConfirmed = false;
+      if (held()) {
+        beforeExitDue = true;
+        loop.goOn();
+      }
       if (opts.entryPending?.()) start = now();
-      if (now() - start > capMs) {
+      if (capMs !== undefined && now() - start > capMs) {
         if (state.nodeEvalDrainOwner === nodeEvalDrainLease) {
           state.nodeEvalDrainOwner = null;
         }
+        loop.end();
         reject(
           new Error(
             `child realm exceeded keepalive drain cap (${capMs}ms) — suspected hang or leaked handle (${state.refCount} active ref(s))`,
@@ -559,7 +644,10 @@ export function drainProgramEntry(entry: Promise<void>, opts: DrainOptions = {})
  * child and signal callbacks pass a gate the exiting process has closed; a task the browser delivers
  * itself (a raw port, `crypto.subtle`) does not (compat ⚠️). Rejects with the exit signal.
  */
-export function exitNodeProcessAfterJobs(process: unknown): Promise<never> {
+export function exitNodeProcessAfterJobs(
+  process: unknown,
+  onFatal?: (error: unknown, status: number) => void,
+): Promise<never> {
   return new PromiseConstructorPrimordial<never>((_, reject) => {
     beginNodeProcessNaturalExit(process);
     const state = keepaliveState();
@@ -572,6 +660,7 @@ export function exitNodeProcessAfterJobs(process: unknown): Promise<never> {
           return;
         }
         try {
+          if (onFatal !== undefined) reportNaturalExitFatal(process, onFatal);
           terminateNodeProcess(process, 0);
         } catch (signal) {
           reject(signal);
@@ -661,7 +750,12 @@ export function installUnhandledErrorTrap(
         : typeof event.message === 'string'
           ? new Error(event.message)
           : new Error('Worker terminated by an uncaught error');
-    if (handleRealmUncaughtError(reason)) return void event.preventDefault?.();
+    const turn = openTurn();
+    try {
+      if (handleRealmUncaughtError(reason)) return void event.preventDefault?.();
+    } finally {
+      closeTurn(turn, true);
+    }
     leaveNodeProcessFatalReport(reason, () => event.defaultPrevented === true);
   });
 }
@@ -681,7 +775,12 @@ export function installUnhandledRejectionTrap(
   target: RejectionTarget = self as unknown as RejectionTarget,
 ): void {
   target.addEventListener('unhandledrejection', (ev: RejectionEventLike) => {
-    if (handleRealmUnhandledRejection(ev.reason, ev.promise)) ev.preventDefault?.();
+    const turn = openTurn();
+    try {
+      if (handleRealmUnhandledRejection(ev.reason, ev.promise)) ev.preventDefault?.();
+    } finally {
+      closeTurn(turn, true);
+    }
   });
 }
 
@@ -694,7 +793,7 @@ export function installUnhandledRejectionTrap(
 export function installEventLoopKeepalive(): void {
   installUnhandledRejectionTrap();
   installUnhandledErrorTrap();
-  setKernelDrainHook(() => awaitDrain());
+  setKernelDrainHook(() => awaitDrain({ capMs: CHILD_DRAIN_CAP_MS }));
   // A kernel child's entry throw ends with Node's fatal status, not always 1.
   setKernelFatalStatusHook(readActiveProcessFatalStatus);
 }

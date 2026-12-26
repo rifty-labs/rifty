@@ -1,6 +1,50 @@
+import { startCpuTime } from '@riftydev/io/internal';
+import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import type { ModuleLoader } from '../module-loader/loader.ts';
 import type { NamespaceBox } from '../module-loader/namespace-box.ts';
 import type { CjsModule } from '../module-loader/registry.ts';
+import { dispatchUncaughtException, terminateFatal } from './process-lifecycle-events.ts';
+
+const reflectDefinePropertyPrimordial = Reflect.defineProperty;
+
+/** Node Module._load(isMain): `process.mainModule` is a plain own data property. */
+export function publishMainModule(module: object | undefined): void {
+  const process = (globalThis as { process?: object }).process;
+  if (process === undefined) return;
+  reflectDefinePropertyPrimordial(process, 'mainModule', {
+    value: module,
+    writable: true,
+    enumerable: true,
+    configurable: true,
+  });
+}
+
+export function nodeError(code: string, message: string): Error {
+  return Object.assign(new Error(message), { stack: `Error [${code}]: ${message}`, code });
+}
+
+/** Node's ES module resolver refuses the main one under `--input-type`; a CommonJS main never meets it. */
+export function refuseInputType(): void {
+  if (nodeStartupOptions().inputType === undefined) return;
+  throw nodeError(
+    'ERR_INPUT_TYPE_NOT_ALLOWED',
+    '--input-type can only be used with string input via --eval, --print, or STDIN',
+  );
+}
+
+/** Node `runEntryPointWithESMLoader`: an ES module main guest code started; its failure is the process's. */
+export async function runEsmMain(importMain: () => Promise<unknown>): Promise<void> {
+  try {
+    // Refused as a rejection: Node reports it after `runMain` returned.
+    const refused = nodeStartupOptions().inputType !== undefined;
+    await (refused ? (async () => refuseInputType())() : importMain());
+  } catch (error) {
+    const outcome = dispatchUncaughtException(error, 'unhandledRejection');
+    if (outcome.kind === 'handled') return;
+    // The realm's rejection trap settles the run with the exit signal.
+    throw outcome.kind === 'exited' ? outcome.signal : (terminateFatal(error) ?? error);
+  }
+}
 
 type NodeMainImport = (
   specifier: string,
@@ -24,5 +68,6 @@ export function importNodeMain(
 ): Promise<NamespaceBox> {
   const run = nodeMainImports.get(loader);
   if (run === undefined) throw new TypeError('importNodeMain needs a createModuleLoader loader');
+  startCpuTime();
   return run(specifier, from, onMain, onEsm);
 }

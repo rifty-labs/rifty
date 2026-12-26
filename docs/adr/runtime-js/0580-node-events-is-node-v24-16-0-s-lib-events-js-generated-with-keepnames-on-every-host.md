@@ -100,7 +100,7 @@ unhandled-`'error'` throw, `captureRejectionSymbol`, MaxListeners warnings, `onc
    other call (`inspect(er)` of `ERR_UNHANDLED_ERROR`) is rifty's public inspect. Parity
    `events/max-listeners-emitter-types` has the forms equal to Node; the forms Node prints by type,
    `Symbol.toStringTag` or through a Proxy are declared (`DECLARED_ROWS['max-listeners-emitter-forms']`,
-   owner `runtime-js/inspect-default-format-gaps`).
+   owner inspect-default-format-gaps, closed by ADR-0663: all equal Node now).
 6. **What the primordials-only check covers** (the manager's decision, review round 3): the generated
    text and four files of rifty (`tools/checks/primordials-only.mjs`, a lint with known bypasses in its
    header). `AsyncResource`, `process.emitWarning`/`nextTick` and rifty's inspect behind them read live: declared rows, owner
@@ -240,7 +240,7 @@ Each with its owner; a guard row prints the gap while it holds (`packages/isolat
 | `EventEmitterAsyncResource#asyncId`/`triggerAsyncId` → `NotImplementedError` (`AsyncResource` is Node's own since ADR-0636) | all | `runtime-js/async-hooks-silent-stubs` |
 | `SymbolDispose` without `Symbol.dispose` (Chromium 108) = `Symbol.for('nodejs.dispose')` | Chromium < 125 | §Portability inventory |
 | `String(fn)` is the bundle's print; V8 names `EventEmitterAsyncResource2` | bundled hosts | `runtime-js/builtin-function-names` |
-| emitter names in a MaxListeners warning: types, tags, Proxies, chains that do not end, altered built-in prototypes | all | `runtime-js/inspect-default-format-gaps` |
+| emitter names in a MaxListeners warning: types, tags, Proxies, chains that do not end, altered built-in prototypes | all | closed by ADR-0663 |
 | constructor names of `process.stdout`/`stderr`/`stdin` | all | `runtime-js/process-stdio-writable-end-surface` |
 | constructor names of `fs.ReadStream`/`WriteStream` | all | `runtime-js/stream-core-node-sources` (8c) |
 | `util.inspect` of an emitter: no symbol keys, one line; symbol keys in `ERR_UNHANDLED_ERROR`; `inspect.custom` | all | `runtime-js/util-surface-completions` |
@@ -336,3 +336,8 @@ whether a collection ran in the boot (median 4.29 MB here, 5.99–6.29 MB `main`
 - 2026-12-23 — Declared rows, host `EventTarget`: «(Node `10`)» holds for a plain `EventTarget` (Node reads
   `defaultMaxListeners` at construction); for an `AbortSignal` Node gives `0` (parity
   `events/get-max-listeners-event-targets`).
+- 2026-12-24 — §Decision 1, 3: `internal/{assert,errors,validators}` are the realm's one copy, no longer
+  statements of this set (ADR-0661); `bindNodeEventsUtil` is `bindNodeInternalsUtil`
+  (`packages/io/src/internals/bindings.ts`), which holds `util` and `internal/v8/startup_snapshot` too.
+- 2026-12-24 — §Decision 5 and the rows on inspect (emitter names, symbol keys, `inspect.custom`): closed by
+  ADR-0663, `inspect` is Node's own and `emitterName` is deleted.

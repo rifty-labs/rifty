@@ -18,7 +18,7 @@ const requireNet = createRequire(resolve(root, 'packages/net/package.json'));
 
 export const WORKBENCH_WORKER_ENTRIES = Object.freeze({
   'owner-worker': '@riftydev/workbench/owner-worker',
-  'kernel-worker': './tools/publishing/workbench-kernel-asset.ts',
+  'kernel-worker': './tools/publishing/workbench-kernel-start.ts',
   'node-worker': '@riftydev/workbench/node-worker',
   'dev-server-worker': '@riftydev/workbench/dev-server-worker',
   'typescript-worker': '@riftydev/workbench/typescript-worker',
@@ -42,9 +42,11 @@ export const WORKBENCH_WASM_SOURCES = Object.freeze({
   'quickjs.wasm': requireRuntime.resolve('@jitl/quickjs-wasmfile-release-sync/wasm'),
   'sql-wasm.wasm': requireNet.resolve('@riftydev/net/sql.wasm'),
   // Beside every chunk: the module that reads it asks for its sibling (ADR-0640).
+  'amaro.wasm': requireRuntime.resolve('@riftydev/runtime-js/amaro.wasm'),
   'node-crypto.wasm': requireRuntime.resolve('@riftydev/runtime-js/node-crypto.wasm'),
   'zlib.wasm': requireRuntime.resolve('@riftydev/runtime-js/zlib.wasm'),
   'node-glob.js': requireRuntime.resolve('@riftydev/runtime-js/node-glob.js'),
+  'vm-engine.js': requireRuntime.resolve('@riftydev/runtime-js/vm-engine.js'),
 });
 
 /** Outputs the entries' outputs load without an `import()`; each entry must be in the graph. */
@@ -118,6 +120,8 @@ export async function buildWorkbenchWorkerGraph({
     // The kernel wrapper here resolves what workbench does. No alias: it would catch `/internal/*` too.
     nodePaths: [resolve(workbench, 'node_modules')],
     define: { __filename: '"/typescript.js"', __dirname: '"/"' },
+    // A module imported for what it does, dropped by its package's `sideEffects`.
+    logOverride: { 'ignored-bare-import': 'error' },
     // Node-only fallbacks must disappear from the emitted graph below.
     external: ['node:*'],
     ...(footer ? { footer: { js: footer } } : {}),
@@ -155,6 +159,16 @@ export async function buildWorkbenchWorkerGraph({
       ),
     );
     assert(leaked === undefined, `Eager Shell or git in the Node Worker: ${path} holds ${leaked}`);
+  }
+  // The kernel arrives by the start file's `import()` alone (workbench-kernel-start.ts).
+  if (rawEntries['kernel-worker'] === WORKBENCH_WORKER_ENTRIES['kernel-worker']) {
+    const start = rawEntries['kernel-worker'].slice(2);
+    const output = Object.values(workerResult.metafile.outputs).find((o) => o.entryPoint === start);
+    assert.deepEqual(
+      { inputs: Object.keys(output.inputs), imports: output.imports.map(({ kind }) => kind) },
+      { inputs: [start], imports: ['dynamic-import'] },
+      'The kernel Worker starts with more than its start file',
+    );
   }
   for (const [path, output] of Object.entries(workerResult.metafile.outputs)) {
     for (const edge of output.imports) {

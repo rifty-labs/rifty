@@ -2,6 +2,44 @@
 
 ## [Unreleased]
 
+- A realm notes when it last `terminate()`d a Worker it made (`noteWorkerEnd`, `lastWorkerEnd` in `@riftydev/kernel/internal`): Chromium drops the termination notice of a Worker terminated just before its creator ends, and keeps the creator thread until reload (ADR-0548).
+- A callback the event loop delivers is Node's turn where the realm has `scheduler.postTask`: its `process.nextTick` callbacks run when it returns, before its promise jobs.
+- Child stdin: `KernelStdioInputReader.ready()` says what a read would find and moves nothing, asked through `WorkerInputSource.ready?()` of a shared source; one without it is a loud `NotImplementedError`. `SyncRpcClient.ask` waits a bounded time for a busy realm.
+- A Worker gets the project's table of ports, and its ports are free as its program ends or it is terminated. Past 4095 processes and threads at one time a start fails with `EAGAIN`. (ADR-0671)
+- `ProcessHandle.signalTree(signal)` gives a signal to a process and each of its descendants, every one with its own listener or default action; a process with no listener is dead at once (its program, timers, IPC and threads stop, a `sh` drops the rest of its line) and leaves the table after the descendants that caught it (ADR-0651).
+- A process ends by the first signal it died of: a later one (`Ctrl-\` after Ctrl-C, `child.kill()` in the parent's listener) does not change its status and does not end its children.
+- A process that listens for the signal hears it before any child is seen to end of it: a supervisor does not take that end for a crash and restart.
+### Changed
+
+- COI: a read of the pipe to a `node` child's stdin takes every write that is there, up to its length, as read(2) does; before, one write a read. 12,000 small writes to a child take about 30 % less time. Not yet through `sh`: its input still goes one write a read.
+- `SpawnOptions.replace`: `spawnWorker` puts the Worker in the place, and under the pid, of the process that starts it, as `execve` does; the Workbench shell's `node x.js &` uses it, so `$!` is the program's `process.pid`.
+- A `spawn` child that a signal ends while it waits in `execSync` runs no further: its program went on until its own children had ended, up to 1 s.
+### Added
+
+- `ProcessManager.watchCallerSize(caller, listener)`: the terminal size of a Worker blocked on its ring, for the process it waits for.
+- `@riftydev/kernel/internal`: `borrowWorkerInput(caller)` lends such a Worker's stdin to that process.
+
+### Removed
+
+- `ProcessManager.spawnInheritedWorker`. A synchronous child is an ordinary Worker process of the realm that answers the caller.
+- A Worker child's IPC channel ends before its stdout and stderr: a listener of a pipe's `'end'` sees `connected` false, as in Node.
+### Changed
+
+- COI: a `spawn` child's Worker is created, served and ended by the realm that answers its parent's requests, as a `worker_threads` Worker's is (ADR-0666). It starts, reads its stdin and files and takes a signal while its parent is blocked, frees what it held (a SQLite lock) when it ends, and none outlives its parent: before, a parent that killed a child or exited with it could keep both Workers until the page closed. `process.exit()` returns to nothing queued in a process that has children too.
+- One `ProcessManager` per realm, `globalProcessManager`, now stated: it answers the process calls of all the realm's Workers, a process's signal to itself among them. A program under a second one reaches the first one's process of the same pid.
+
+### Removed
+
+- `hasSpawnedWorker`, `markRealmExiting`, `SpawnWorkerResult.release()`, the `cascade` field of `control:kill-tree`: no realm but the host ends a Worker.
+- A hosted `worker_threads` Worker writes its process's stdout and stderr through the realm that serves it, behind what the process has already written. New on `KernelProcessStdioPorts`: `processOutput`.
+- A `'data'` listener of a child's output that throws no longer stops the output behind it, nor a thread that waits for its write: the error is the reader's own uncaught one.
+- A `worker_threads` Worker is created, served and ended by the realm that serves its creator (ADR-0647), so it runs while its creator waits in `Atomics.wait`, and ending a process leaves none of a terminal program's thread Workers behind. New on `KernelProcessSpec`: `hostWorker`, `hostControl`.
+- The events of a `Worker` and a child process keep the `AsyncLocalStorage` store they were started in.
+- Worker startup carries the page's memory reading beside its heap limit (ADR-0639).
+- The pid of a child still starting is free once its parent has ended: `ProcessManager.signal(pid, null)`, and so `process.kill(pid, 0)`, answer `'ESRCH'`. Before, without cross-origin isolation, the reservation stayed until the outermost process above that parent, below the program, ended, and the answer was `'ok'`.
+- `ProcessManager.signal(pid, signal | null)` is kill(2) over the process table: `'ok'`, `'ESRCH'` or `'EPERM'`; a listener takes the signal, else its default action applies (ADR-0634). `ProcessHandle.signal` and `ProcessIO.onSignal` are its two ends; `kill` stays the hard end of a process and its descendants.
+- `ProcessManager.startPidsAt(now)`: pids count from the clock, so a later session on the same stored project reuses no number of an earlier one, under 10 process starts a second on average and a clock not set back (ADR-0634).
+- `SpawnOptions.hostOwned`: a process the host runs for itself; a guest's signal to it is `'EPERM'`.
 - `WorkerSpawnSpec.vfsMirrors`: a realm's spawns carry the VFS metadata mirrors set once by `inheritVfsMirrors` (internal entry, ADR-0628).
 - A spawned Worker inherits its parent realm's guest CPU cap (ADR-0629).
 - `@riftydev/kernel/internal/rpc` (repo seam, no public promise): the realm's sync RPC handler table (`getKernelHandlers`) and the six frame codecs, without `ProcessManager` or Worker stdio. In `dist/` it reaches neither: `child-output` and `worker-stdin-writer` now share a chunk of their own with `./internal` and the root, apart from the handler table's. A host loading `dist` unbundled requests more files per entry's static closure (base → head): `index.js` 8 → 10, `./internal` 7 → 9, `worker-entry.js` 7 → 8; runtime-js `worker.js` 79 → 82, `index.js` 75 → 78; workbench `index.js` 48 → 50; the no-COI owner's start (`no-coi-toolchain-owner`) 36 → 34. Bundled consumers request the same files.

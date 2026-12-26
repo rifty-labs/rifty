@@ -6,7 +6,7 @@ import type { NodeFileProgram } from './node-file-programs.ts';
 // own output when the exit is requested, so nothing that work writes arrives (compat process.md «Work
 // already queued when `process.exit()` runs»). Rows: the route of the exit × the queued work (microtask,
 // tick, timer, fs callback) × the stream, with and without a Worker (without one the realm blocks),
-// from a file and from `node -e` (`eval-*`); `called-off`: the end is called off, the output stays open (pinned: order);
+// from a file and from `node -e` (`eval-*`); `called-off`: the end is called off, the output stays open;
 // `effects-*`: what else the work does; `large-*`: output written before the exit and in `'exit'`
 // listeners, read through a spawned child's pipes (pinned: rifty delivers it whole, Node truncates it).
 const WORKER = `const { parentPort } = require('node:worker_threads');
@@ -15,8 +15,7 @@ setInterval(() => {}, 1000);
 `;
 
 // An async child is a nested Worker too (ADR-0548); the `-e` rows use one or pass execArgv: [] (rifty refuses a
-// Worker inheriting `-e` execArgv, a loud NotImplementedError). `send` has no
-// callback (rifty: NotImplementedError, backlog `runtime-js/process-send-callback-argument`); `'error'` takes
+// Worker inheriting `-e` execArgv, a loud NotImplementedError). `'error'` takes
 // Node's EPIPE once the parent is gone.
 const CHILD = `process.on('error', () => {});
 process.on('disconnect', () => process.exit());
@@ -35,8 +34,12 @@ const worker =
 function queue() {
   queueMicrotask(() => { console.log('microtask out'); console.error('microtask err'); });
   process.nextTick(() => { console.log('tick out'); console.error('tick err'); });
-  setTimeout(() => { console.log('timer out'); console.error('timer err'); }, 0);
-  fs.readFile(__filename, () => { console.log('io out'); console.error('io err'); });
+  // Called off, both run, and Node runs either first: there the read's lines wait for the timer's.
+  let print = route !== 'called-off';
+  let read = false;
+  const io = () => { console.log('io out'); console.error('io err'); };
+  setTimeout(() => { console.log('timer out'); console.error('timer err'); print = true; if (read) io(); }, 0);
+  fs.readFile(__filename, () => { if (print) io(); else read = true; });
 }
 function end() {
   process.once('exit', (code) => {

@@ -351,11 +351,8 @@ it('120 generated array-valued props: Node bytes but the header', async () => {
     const { node, rifty } = await againstNode(source);
     expect(node).toMatch(/^Error: x\n/mu);
     if (/'-1'|'1\.5'|x: |'a-b'|Symbol\(s\)/u.test(node)) extraKeys += 1;
-    // Line breaking of nested values is rifty's declared layout: compare the content.
-    const flat = (text: string) => text.replace(/\s*\n\s+(?!at )/gu, ' ');
     const expected = node.slice(node.indexOf('\n\n') + 2);
-    if (flat(rifty) !== flat(expected))
-      wrong.push(`${source}\n--- node\n${node}\n--- rifty\n${rifty}`);
+    if (rifty !== expected) wrong.push(`${source}\n--- node\n${node}\n--- rifty\n${rifty}`);
   }
   expect(wrong.slice(0, 3)).toEqual([]);
   // Not vacuous: the programs die of the generated error, extra keys included.

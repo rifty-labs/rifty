@@ -91,50 +91,16 @@ callback runs nothing once the process is ending (`isActiveProcessExiting()`: `e
 no-COI rows `ripe-timer`/`exit-listener-timer` = Node, isolate corpus `throw-in-timer-queued-exit-zero`, sandbox
 `a timer due beside an exit() never runs`. Left here: V8 microtasks (above) and `fs-streams.ts`'s `queueMicrotask`.
 
-Also left (#614 review, 2026-12-07): in a kernel child that has ever created a nested Worker (a
-`worker_threads` thread, an async `child_process` child; `execSync` does not count — the parent creates its
-child), `process.exit()` unwinds as before and work queued before it may still run (`hasSpawnedWorker()`:
-one-way, realm-wide `globalThis` key, set at `new Worker` in `spawnKernelWorker`). Blocking such a realm can
-park it with a nested Worker's termination notice queued (terminated, reaped, or self-closed); its owner
-terminates the busy realm and Chromium drops the notice, keeping the thread (ADR-0548). Measured on the way:
-a latch at `terminate()` only left `w.terminate(); exit(4)` clean in dev but missed a child that closed itself
-before its reap (`spawn` → `'close'` → `exit(8)`: prod, Workers left after 4 runs 1,1,2,3 vs main 0,0,0,1).
-With the latch at creation the latched path is main's code (for `node <file>` only the latch read differs;
-under `node -e` the flush resolves a few microtasks sooner, same task). Prod, 20 runs, fresh page each side:
-`terminate(); exit(4)` 20/20 runs left a Worker on both; `spawn` → `'close'` → `exit(8)` 11/20 vs main 9/20,
-queued `late` printed 10/20 vs 15/20 (dev: 4 of 10 vs main 5 of 10) — the residual
-`kernel/nested-worker-notice-drop-residuals` owns; the rows assert no Worker count for these two shapes. Not latched: a
-guest's own DOM `Worker` (not Node's; the realm exposes the browser global) — a probe `new Worker(blob)` →
-`onmessage` → `terminate(); exit(9)` exited 0 before its Worker answered (dev 10/10, main too), 0 left;
-open question whether a program that keeps the loop alive for it leaks. Open question (#614 review): under
-`-p` the park is decided before the value is formatted; a getter that the formatter runs and that spawns a
-nested Worker then parks a realm that has one (no leak reproduced). The
-thread's own realm creates no Worker, so `process.exit()` inside a `worker_threads` thread blocks: its queued
-work no longer runs (dev main printed it 3/6). No reset: no script-visible signal says a notice arrived. Kill
-conditions: Chromium delivers a child's notice queued before its parent's shutdown (ADR-0548's), or nested
-Workers are spawned by the owner-side realm instead of the guest realm. Rows: browser-unit
-`nested-worker-retirement` «process.exit() beside nested Workers», e2e-prod `worker-exit-shapes`, kernel
-`spawn-worker-latch.fault.test.ts`.
-
-2026-12-10 (exit-output-seal PR): such an unwinding realm seals its own stdout and stderr at the
-explicit `exit()`'s request, after the `'exit'` listeners (`KernelProcessSpec.sealOutput`). Its queued work still
-runs but prints nothing, as in Node. Before, that output raced the parent's cut: it printed on `main` 9, 7 and 6
-of 10 runs on the timer, promise and Worker `'message'` routes, and node-file row
-`worker-threads-terminate-in-exit-listener-exit` (the shape of `vite build`'s exit) ejected a queue run. Rows: node-file COI `exit-output-seal-*`.
-Left here: the work runs, and its other effects stay declared. What was run: queued as a microtask and as
-a timer, the work wrote a file from the realm itself, posted a message its Worker turns into a file
-write, and stored to a `SharedArrayBuffer` its Worker waits on. Results: a `main` probe, 10 runs each
-(load ~12), none landed; node-file COI rows `exit-output-seal-effects-{microtask,timer}` on this PR,
-`witness=absent`, as live Node (20/20 each). What keeps them out is not placed, and the `main` probe
-printed nothing from that work, so how far it gets is open. A write that lands is not excluded.
-
-2026-12-11 (#763 review): under `node -e` such a realm handed its explicit `exit()` to the eval drain
-(`beginNodeEvalExplicitExit` not `direct`: only a parked realm was), so the end request and the seal waited
-for the drain's next turn and the queued microtask and tick printed (rows `exit-output-seal-eval-{timer,promise}-child`
-20/20, Node none; from a file 10/10 = Node). Now every kernel child sends both inside `exit()` when the eval
-flush is synchronous; `-p` with a promise value keeps the drain path (its print first).
+2026-12-24 (ADR-0666): a kernel child with children or threads blocks in `exit()` like any other; the
+unwinding path of such a realm (#614, #763) is gone with the Workers it held. `-p` with a promise value
+still keeps the drain path (its print first).
 
 2026-12-12 (#763). A queued throw in a started Worker's message handler can escape the stdout and stderr seal through a browser error event. A committed explicit end now stops fatal dispatch too. COI rows `exit-output-seal-queued-*` queue throws and rejections before exit and in the listener. Natural and called-off exits retain their own dispatch.
+
+2026-12-25 (#1485): the fatal path, COI Workbench `node main.js`, with and without #1400 (ADR-0664) alike:
+`setTimeout(() => { process.nextTick(tick); Promise.resolve().then(job); throw new Error('E'); }, 5)` with no
+`'uncaughtException'` listener → rifty runs `tick` and `job` after `'exit'`, Node v24.16.0 neither. From an `EventTarget`
+listener (a `MessagePort`'s too) Node runs the tick before `'exit'`, the job never.
 
 ## Challenge
 

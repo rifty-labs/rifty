@@ -176,16 +176,16 @@ bin that never yields (`while (true) {}`) blocks the 10 s limit too: set your ow
 
 Cache headers for the Worker's files, bundled or copied from the Workbench `dist/assets/`:
 a name with a content hash → `Cache-Control: public, max-age=31536000, immutable`; a name
-without one (the copied `no-coi-toolchain-worker.js`, `quickjs.wasm`, `node-crypto.wasm`, `zlib.wasm`, `node-glob.js`) → `no-cache`, or an
+without one (the copied `no-coi-toolchain-worker.js`, `quickjs.wasm`, `amaro.wasm`, `node-crypto.wasm`, `zlib.wasm`, `node-glob.js`, `vm-engine.js`) → `no-cache`, or an
 upgrade keeps the old file. Vite hashes every name, the entry's too. A host that revalidates
 the hashed files as well makes each child process wait for one more round trip.
 
 ### Files read on first use
 
-Three files are read by the first call that needs them, from beside the Worker's own:
+Five files are read by the first call that needs them, from beside the Worker's own:
 `zlib.wasm` (26 KB gzipped, the first compression), `node-crypto.wasm` (0.7 MB gzipped, the first
-`node:crypto` key, signature, cipher or password hash) and `node-glob.js` (15 KB gzipped, the first `fs.glob` or
-`path.matchesGlob`). Vite's and webpack's builds emit them there. Another bundler: copy
+`node:crypto` key, signature, cipher or password hash), `amaro.wasm` (1 MB gzipped, the first `.ts` file), `node-glob.js` (15 KB gzipped, the first `fs.glob` or
+`path.matchesGlob`) and `vm-engine.js` (11 KB gzipped, the first `node:vm` context or script). Vite's and webpack's builds emit them there. Another bundler: copy
 them from `@riftydev/runtime-js/dist`, or set `globalThis.__RIFTY_ASSETS_URL` in the
 Worker to the absolute URL of the directory that has them (another origin: with CORS headers). The dev servers of Vite 5 and 7 (8 does) do not
 serve them beside a pre-bundled Worker; name their directory in the Worker's file (the build is not
@@ -244,8 +244,8 @@ file that fails to load stops the call before it writes, with the browser's reas
 
 Chromium keeps the failure for the life of the Worker, so retry after
 `await sandbox.restart({ preview: { src: '' } })` (or your preview iframe). In memory
-storage, a sandbox that has not finished an install, open or command restarts empty:
-write its files again in `beforeStart`.
+storage, the new Worker has what the host wrote and what the last install, open or
+command left.
 
 For CI-baked dependencies, use published `produceDependencySnapshot` from
 `@riftydev/workbench`, serve its archive and apply explicitly:
@@ -515,6 +515,13 @@ Use separate storage for client installations and snapshots. Original npm mode
 rejects `toolchain.install` (npm-client). Before mounting, the Worker refuses a
 sandbox with any client install stamp because `npm ci` could partially erase a protected tree.
 
+`npmImageMode: 'fallback'` in `toolchain` keeps the default client, its installs and its
+substitutions, and lets the original npm answer only the commands the client does not have
+(`npm ls`, `npm view`, `npm config`, `npm create` …). The first of them fetches the image, not
+the first project command. Programs of the sandbox find the same `npm` on PATH, installs
+included. `npm update`, `dedupe`, `prune`, `rebuild`, `link` and `audit fix` are refused by name
+(ADR-0650).
+
 ### Registry connection for default shell installs
 
 Set `toolchain.registryOrigin` beside `registryUrl` to route guest
@@ -529,7 +536,7 @@ Set `toolchain: { workerUrl, registryUrl }` when creating the sandbox to allow
 project/agent `npm install [<pkg>…]`. The captured endpoint survives restart;
 `toolchain.registryConnected` is a readonly configuration fact, not a probe.
 The command uses the same installer/claims/activation as host toolchain.install.
-It needs the opened project's package.json; registry semver/tag specs and
+Given packages, it makes a package.json that is not there; registry semver/tag specs and
 `-D`/`--save-dev`, `-E`/`--save-exact`, `-S`/`--save`, `--prefer-online` are supported.
 Manifest/lock dependency maps save resolved npm ranges; failed acquisition restores
 our manifest edit. Concurrent edits remain intact and cannot certify an install.
@@ -537,8 +544,10 @@ our manifest edit. Concurrent edits remain intact and cannot certify an install.
 Omitting the connection is valid: shell install fails before install writes/fetch
 with `sandboxErrorKind(outcome.error) === 'registry-missing'`. Existing dependencies
 remain usable. Per-call host `install({ registryUrl })` does not connect later shell
-calls. Install shares command busy/Stop and project readonly policy; no queue.
-Unsupported specs, flags and lifecycle scripts retain their existing loud errors.
+calls. Install shares command busy/Stop and project readonly policy; installs that programs
+of one command start go one at a time. `npm install` and `npm ci` run install scripts as npm does;
+`toolchain.install` refuses a package that has some. Unsupported specs and flags retain their
+existing loud errors.
 
 ### Agent files and commands without COI
 
@@ -568,7 +577,11 @@ lasts one invocation. Ending or destroying that stream affects later bins.
 
 A property that cannot
 be restored or a new or changed non-configurable global replaces the Worker
-after a successful flush. For example, loading `graceful-fs` directly or via
+after a successful flush. So does a `runBin` that exits with its `listen()`
+unsettled or a request open, to its own server or to one started by
+`runtime.eval`, which ends with the Worker. A server that `runtime.eval` code
+opens while a `runBin` runs counts as the bin's: the bin waits for it, and it
+closes when the bin ends. A server opened before stays. For example, loading `graceful-fs` directly or via
 ExcelJS installs a non-configurable queue. Subscribers to `sandbox.runtime.on`
 see `exit` with reason `reset`, then `ready`, before `project.run` completes
 with `worker: 'replaced'`. The exit code, output and flushed files stand.
@@ -589,11 +602,14 @@ client registry described above. With `npmImageUrl`, npm and npx run from PATH.
 
 Completion reports exited/cancelled/failed, captured stdout/stderr, exitCode
 (null when unavailable), effects and Worker state. Output subscriptions do not
-replay: attach immediately. Stop emits SIGINT into the guest and retains
-ownership through handler, event-loop drain and checked flush settlement; a
-program without a SIGINT handler keeps draining its pending work (real Node
-exits 130 at once). After one second without settlement, an admitted stopped
-command's Worker is terminated/replaced before completion, with unknown effects.
+replay: attach immediately. Stop is Ctrl-C: a program without a SIGINT listener ends at
+once with 130, its servers, children and timers with it, as in Node; one with a listener ends when
+the listener ends it, with the status it exits with. The Worker is kept. It is replaced, and the new one has every file,
+when the ended program left a request, a WebSocket or an import open, or when it has
+not ended within one second. A Worker whose thread does not answer within that second (a
+`while (true)` loop, a long synchronous step) is replaced at once: what the program wrote
+since the last completed command is lost in memory storage and `effects` is unknown; what
+the host wrote through `sandbox.fs` and `project.fs` stays.
 A never-admitted invocation (busy Worker, invalid input) reports `failed` even
 after Stop. Failed or unknown persistence of a settled command is also reported
 as `unflushedWrites` by the next `restart`.
@@ -637,7 +653,15 @@ preserves its void result. Failed operations carry error.effects for application
 and persistence uncertainty. Console runtime.eval prints expression values and
 resolves success with value undefined; file/command methods supply structured
 results. Eval success never certifies persistence: `sandbox.fs.flush()` receipts
-and the next `restart().unflushedWrites` are the durability report.
+and the next `restart().unflushedWrites` are the durability report. On OPFS
+storage commits are spaced 100 ms apart (ADR-0643): a write no barrier covered
+(a running resident bin's, `runtime.writeFile`'s) that follows the last
+admission by less than 100 ms is admitted into a commit when 100 ms have passed
+since that admission, on the Worker's timer (a busy event loop delays it), or
+when the commit then running lands if that is later, and is on OPFS when its
+own commit lands. `restart()` waits for it within its bounds (above);
+`stopResident()`, `dispose()` or a closed page before that loses it without a
+report, reopening at the last committed state.
 
 Every `sandbox.fs` and `project.fs` method takes an optional `signal`
 (`readFile(path, { signal })`, `readFile(path, { encoding: 'utf8', signal })`,
@@ -715,11 +739,11 @@ MIT
 
 ### No-COI VM selection
 
-Toolchain sandboxes default `node:vm` to `rewrite`, with no QuickJS WASM preload.
-This is degraded: direct eval can reach host globals, fresh contexts see host
-globals, and cross-realm `instanceof` differs. The capability report discloses it.
+`node:vm` runs on the page's own engine (`host`) by default, with no QuickJS WASM preload.
+This is degraded: contexts share the host's built-in classes, so `instanceof` is true across contexts and a
+patched prototype is seen by all. The capability report discloses it.
 Pass top-level `vmEngine: 'quickjs'` to `createSandbox` for the existing real-realm
 engine; it loads WASM before the first program, not before ready (ADR-0620), and
 retains selection on restart. A failed load fails the `vm` call that needs it;
 `sandbox.restart()` loads it again.
-Generic runtime defaults remain unchanged (ADR-0383).
+The generic runtime has the same default (ADR-0674).

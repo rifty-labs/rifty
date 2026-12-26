@@ -34,7 +34,6 @@ const RIFTY_TICKS = join(here, 'fixtures/rifty-ticks.cjs');
 
 // Owners (backlog items and ADR-0557's ceilings).
 const TICK = 'runtime-js/next-tick-order-as-node';
-const INSPECT = 'runtime-js/inspect-default-format-gaps';
 const IDENTITY = 'runtime-js/process-argv0-in-warning-hint';
 const CEILING = 'ADR-0557: web streams are a loud ceiling in the isolate (compat isolate-host.md)';
 const INTRINSICS = 'runtime-js/post-guest-paths-use-replaceable-intrinsics';
@@ -273,22 +272,7 @@ describe('8a’s programs', () => {
   it('p1 has its rows', () => expect(P1_ROWS).toHaveLength(46));
   all([
     one('p2 emitter store', program('p2-emitter-store.cjs')),
-    one('p3 function names', program('p3-function-names.cjs'), {
-      pins: [
-        row(
-          INSPECT,
-          'Readable',
-          '"Readable"/1 [Function: Readable] { ReadableState: [Function: ReadableState], _fromList: [Function: fromList], from: [Function (anonymous)], fromWeb: [Function (anonymous)], toWeb: [Function (anonymous)], wrap: [Function (anonymous)] }',
-          '"Readable"/1 [Function: Readable]',
-        ),
-        row(
-          INSPECT,
-          'pipeline',
-          '"pipeline"/0 [Function: pipeline] { Symbol(nodejs.util.promisify.custom): [Getter] }',
-          '"pipeline"/0 [Function: pipeline]',
-        ),
-      ],
-    }),
+    one('p3 function names', program('p3-function-names.cjs')),
     one('p4 binding paths (core rows)', P4),
     one('e1 unhandled error', program('e1-unhandled-error.cjs'), {
       exit: 1,
@@ -447,16 +431,8 @@ describe('the core in this realm', () => {
         ),
       ],
     }),
-    own('members', {
-      pins: [
-        row(
-          'runtime-js/stream-core-and-events-two-internal-errors',
-          'AbortError of events.once and of addAbortSignal',
-          'AbortError AbortError true true true',
-          'AbortError AbortError false false false',
-        ),
-      ],
-    }),
+    own('members'),
+    own('internal-errors'),
     own('collisions'),
     own('receivers'),
     ...['stdout', 'stderr'].flatMap((name) =>
@@ -510,9 +486,6 @@ describe('the core in this realm', () => {
     one(
       'a guest’s own hook',
       `Error.prepareStackTrace = (e, f) => 'HOOK ' + e.message + (f.length > 0); try { ${BAD} } catch (e) { ${KEYED} }`,
-      {
-        pins: [row(INSPECT, 'i', `[HOOK ${TEXT}true] {`, `HOOK ${TEXT}true`)],
-      },
     ),
     one(
       'the hook emptied: a caught core error',

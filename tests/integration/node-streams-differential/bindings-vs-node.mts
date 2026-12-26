@@ -9,7 +9,7 @@
 // prototypes; the marks compare too. Brand inputs are each TypedArray kind, `DataView`, both buffers,
 // `Blob`/`File` and the web streams, real, empty, subclassed, of another realm, `Object.create(prototype)`,
 // a forged tag, behind a Proxy. The 14 globals a host installs are deleted before the bindings evaluate and
-// restored before `coreBindings()`. Prints the differences as JSON (`DECLARED` excepted, ADR-0575 §2).
+// restored before `coreBindings()`. Prints the differences as JSON (ADR-0575 §2).
 // usage: node --expose-internals --import tsx bindings-vs-node.mts [--list | --mutant ID | --collide]
 //   (mutate-bindings.mts: --list prints the mutants this table yields, --mutant runs on one)
 //   --collide: the bindings out of a bundle whose first module declares each of their top-level names,
@@ -191,14 +191,29 @@ try {
 // This io copy's one primordials object: what the bindings hand the core.
 const { primordials: GENERATED } = await load('packages/io/src/primordials/node-primordials.ts');
 const {
-  BINDINGS,
-  INTERNAL_BINDINGS,
+  BINDINGS: CORE_BINDINGS,
+  INTERNAL_BINDINGS: CORE_INTERNAL_BINDINGS,
   PROCESS_MEMBERS,
   default: createNodeStreamCore,
 } = (await load('packages/io/src/streams/node/generated/node-streams.js')) as Record<
   'BINDINGS' | 'INTERNAL_BINDINGS' | 'PROCESS_MEMBERS',
   readonly string[]
 > & { default: (...a: unknown[]) => (id: string) => unknown };
+// `internal/{assert,errors,validators}`, the realm's one copy, and what it reads itself: probed
+// as the core's (`internals/bindings.ts`).
+const { internalsBindings, isInternalsId } = (await load(
+  'packages/io/src/internals/bindings.ts',
+)) as { internalsBindings(): Bindings; isInternalsId(id: string): boolean };
+const INTERNALS = (await load('packages/io/src/internals/generated/node-errors.js')) as Record<
+  'BINDINGS' | 'INTERNAL_BINDINGS',
+  readonly string[]
+>;
+const sharedBindings = new Set(INTERNALS.BINDINGS);
+const sharedInternalBindings = new Set(INTERNALS.INTERNAL_BINDINGS);
+const BINDINGS = [...new Set([...CORE_BINDINGS, ...sharedBindings])].filter(
+  (id) => !isInternalsId(id),
+);
+const INTERNAL_BINDINGS = [...new Set([...CORE_INTERNAL_BINDINGS, ...sharedInternalBindings])];
 const require = createRequire(import.meta.url);
 const emitWarning = process.emitWarning;
 process.emitWarning = () => {};
@@ -504,7 +519,7 @@ const cases = (...t: (() => unknown[])[]) => t;
 /** Every bound member (`process` is no binding: each process has its own core, probed below). */
 export const PROBES: Readonly<Record<string, Probe>> = {
   // rifty modules: the registry's module object (their behaviour is the differential's).
-  'bind(rifty-io/errors).kIsNodeError': { own: true },
+  'bind(rifty/io-errors).kIsNodeError': { own: true },
   'bind(async_hooks)': { rifty: true },
   // zlib.js's `{ Buffer, kMaxLength }`: the live module, a guest's patch of either reaches the core.
   'bind(buffer)': { rifty: true },
@@ -555,9 +570,16 @@ export const PROBES: Readonly<Record<string, Probe>> = {
     gap: ['call', 'process.emitWarningSync'],
   },
   'bind(internal/util/debuglog).debuglog': { relation: ['util', 'debuglog'] },
+  // `depth: -1`: a value named in a message, without its keys.
   'bind(internal/util/inspect).inspect': {
-    relation: ['util', 'inspect'],
     calls: cases(
+      () => [Object.assign(Object.create(null), { a: 1 }), { depth: -1 }],
+      () => [
+        new (class Named {
+          a = 1;
+        })(),
+        { depth: -1 },
+      ],
       () => ['x'],
       () => [[1, { a: 2 }]],
       () => [new Map([[1, 2]])],
@@ -565,11 +587,24 @@ export const PROBES: Readonly<Record<string, Probe>> = {
     ),
   },
   'bind(internal/util/inspect).format': {
-    relation: ['util', 'format'],
     calls: cases(() => ['%s %d %j', 'a', 2, { b: 1 }]),
   },
   'bind(internal/util/types).isAnyArrayBuffer': { brand: true },
   'bind(internal/util/types).isArrayBufferView': { primordial: 'ArrayBufferIsView' },
+  'bind(internal/util/types).isAsyncFunction': {
+    relation: ['util/types', 'isAsyncFunction'],
+    calls: cases(
+      () => [async () => {}],
+      () => [() => {}],
+    ),
+  },
+  'bind(internal/util/types).isRegExp': {
+    relation: ['util/types', 'isRegExp'],
+    calls: cases(
+      () => [/x/],
+      () => [{ [Symbol.toStringTag]: 'RegExp' }],
+    ),
+  },
   'bind(internal/util/types).isUint8Array': { brand: true },
   'bind(internal/v8/startup_snapshot).namespace': {
     scenario: (ns) => (ns as { isBuildingSnapshot: F }).isBuildingSnapshot(),
@@ -593,7 +628,7 @@ export const PROBES: Readonly<Record<string, Probe>> = {
   'internalBinding(stream_wrap).kBytesWritten': { data: 'value' },
   'internalBinding(stream_wrap).kLastWriteWasAsync': { data: 'value' },
   'internalBinding(stream_wrap).streamBaseState': { data: 'state' },
-  // C++ IsPromise/IsNativeError: rifty's `util/types` (`isPromise` declared below).
+  // C++ IsPromise/IsNativeError: rifty's `util/types`.
   'internalBinding(types).isPromise': {
     relation: ['util/types', 'isPromise'],
     calls: cases(
@@ -614,16 +649,6 @@ export const PROBES: Readonly<Record<string, Probe>> = {
   'internalBinding(uv).errname': { gap: ['call', 'uv.errname'] },
   'internalBinding(uv).getErrorMap': { gap: ['call', 'uv.getErrorMap'] },
 };
-/**
- * Declared, each with why. Node's C++ `IsPromise` reads an internal slot no JS check can; the binding is
- * rifty's `util/types` brand test, which a forged `Symbol.toStringTag` passes
- * (backlog: runtime-js/util-types-is-promise-brand). The core reads it only in `promisify`'s DEP0174 test.
- */
-const DECLARED = new Set([
-  'internalBinding(types).isPromise call 2: rifty returned boolean true / Node returned boolean false',
-  // TODO(backlog: runtime-js/stream-core-and-events-two-internal-errors)
-  'internal/errors AbortError of events.once and of addAbortSignal: rifty two classes / Node one class',
-]);
 
 // --- the bindings under probe (one mutant applied, for mutate-bindings.mts) --------------------
 interface Bindings {
@@ -639,7 +664,37 @@ if (mode === '--list') {
 }
 /** The realm's bindings; no call after the second one below (it would hide what that one captured). */
 const made: Bindings = real.coreBindings();
-let api = made;
+const shared = internalsBindings();
+const { assign } = Object;
+/** An id both read (`internal/util/types`, `uv`): the members of each. */
+const both = (
+  id: string,
+  inCore: boolean,
+  inShared: boolean,
+  a: (id: string) => unknown,
+  b: (id: string) => unknown,
+): unknown =>
+  !inShared || isInternalsId(id) || PROBES[`bind(${id})`]?.rifty
+    ? inCore
+      ? a(id)
+      : b(id)
+    : inCore
+      ? assign({}, a(id), b(id))
+      : b(id);
+const inCore = new Set(CORE_BINDINGS);
+const inCoreInternal = new Set(CORE_INTERNAL_BINDINGS);
+const setHas = GENERATED.SetPrototypeHas as (set: Set<string>, id: string) => boolean;
+let api: Bindings = {
+  bind: (id) => both(id, setHas(inCore, id), setHas(sharedBindings, id), made.bind, shared.bind),
+  internalBinding: (id) =>
+    both(
+      id,
+      setHas(inCoreInternal, id),
+      setHas(sharedInternalBindings, id),
+      made.internalBinding,
+      shared.internalBinding,
+    ),
+};
 // Captured once (round 6, N2): a guest's later host globals and members reach no second call, and
 // nothing bound after it (the `host` and `relation` probes below read what these hold now).
 let secondCall = 'the same';
@@ -996,7 +1051,7 @@ for (const [key, v] of ours) {
   for (const m of PROCESS_MEMBERS)
     differ(`process.${m}`, 'present', String(m in (procs[1] as Mod)), String(m in process));
 }
-// One `internal/errors` per process in Node; the core and io's generated `events` each select their own.
+// One `internal/errors` per process in Node: the core's and `events`' are one copy.
 {
   const abortErrorOf = async (stream: Mod, events: Mod) => {
     const signal = () => AbortSignal.abort();
@@ -1019,5 +1074,4 @@ for (const [key, v] of ours) {
     await abortErrorOf(require('node:stream'), require('node:events')),
   );
 }
-for (const line of DECLARED) if (!out.includes(line)) out.push(`declared, not observed: ${line}`);
-process.stdout.write(JSON.stringify(out.filter((line) => !DECLARED.has(line))));
+process.stdout.write(JSON.stringify(out));

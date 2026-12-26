@@ -7,9 +7,8 @@ import {
   unpooledCopy,
   unpooledFromString,
 } from '@riftydev/io';
-import { bindFrame } from '@riftydev/io/internal';
+import { invalidArgType } from '../internal/node-received.ts';
 import { childTimeout } from './child_process-spawn-lifetime.ts';
-import { runNodeCallback } from './process-lifecycle-events.ts';
 
 const DEFAULT_MAX_BUFFER = 1024 * 1024;
 
@@ -55,12 +54,6 @@ type BufferedExecutionError = Error & {
   cmd?: string;
 };
 
-/** A child's output into its stream, in the frame of now; a listener's throw is uncaught, as in Node. */
-export function pushInto(stream: Readable): (chunk: unknown) => void {
-  const push = bindFrame((chunk: unknown) => stream.push(chunk));
-  return (chunk) => runNodeCallback(push, chunk);
-}
-
 export function normalizeBufferedExecutionOptions(
   options: BufferedExecutionOptions,
 ): NormalizedBufferedExecutionOptions {
@@ -80,7 +73,11 @@ export function normalizeBufferedExecutionOptions(
   // Node's `ERR_UNKNOWN_SIGNAL` at the call; here the gap below.
   const requestedKillSignal = options.killSignal ?? 'SIGTERM';
   if (typeof requestedKillSignal !== 'string' && typeof requestedKillSignal !== 'number') {
-    throw nodeTypeError('options.killSignal', 'string or number', requestedKillSignal);
+    throw invalidArgType(
+      '"options.killSignal" property',
+      'one of type string or number',
+      requestedKillSignal,
+    );
   }
   const killSignal =
     requestedKillSignal === 15 ||
@@ -143,10 +140,17 @@ export function collectChildProcessOutput(
     callback(executionError, stdoutValue, stderrValue);
   };
 
+  // Node's: a child of the killed one that holds the pipes does not hold the callback.
+  const destroyPipes = (): void => {
+    child.stdout?.destroy();
+    child.stderr?.destroy();
+  };
+
   const kill = (): void => {
     if (!collecting) return;
     collecting = false;
     killedByCollector = true;
+    destroyPipes();
     try {
       child.kill(options.killSignal);
     } catch (error) {
@@ -194,6 +198,7 @@ export function collectChildProcessOutput(
   child.on('error', (error) => {
     executionError = asError(error);
     collecting = false;
+    destroyPipes();
     finish();
   });
   child.on('close', (code, signal) => finish(code as number | null, signal as string | null));
@@ -228,15 +233,6 @@ function nodeRangeError(name: string, expected: string, value: unknown): RangeEr
       `The value of "${name}" is out of range. It must be ${expected}. Received ${String(value)}`,
     ),
     { code: 'ERR_OUT_OF_RANGE' },
-  );
-}
-
-function nodeTypeError(name: string, expected: string, value: unknown): TypeError {
-  return Object.assign(
-    new TypeError(
-      `The "${name}" property must be of type ${expected}. Received type ${typeof value}`,
-    ),
-    { code: 'ERR_INVALID_ARG_TYPE' },
   );
 }
 

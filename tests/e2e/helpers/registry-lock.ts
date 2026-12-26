@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { type Page, expect } from '@playwright/test';
+import { outsideOrigin } from '../../outside-origin.ts';
 import { registryLock } from '../../registry-locks/locks.ts';
 import {
   expectTerminalContains,
@@ -20,7 +21,7 @@ export async function seedRegistryScenario(
 ): Promise<boolean> {
   if (registryLock(scenario) === undefined) return false;
   const dir = `${process.cwd().replaceAll('\\', '/')}/tests/registry-locks/${scenario}/`;
-  const base = `${new URL(page.url()).origin}/@fs${dir}`;
+  const base = `${outsideOrigin(new URL(page.url()).origin)}/@fs${dir}`;
   const pairs = JSON.stringify(Object.entries(files)).replaceAll('"', "'");
   const line = `node -e "Promise.all(${pairs}.map(([f,to])=>fetch('${base}'+f).then((r)=>r.ok?r.text():Promise.reject(new Error(f+' '+r.status))).then((t)=>{require('fs').writeFileSync(to,t);return to+'='+t.length;}))).then((s)=>console.log('SEEDED '+s.join(' ')))"`;
   await runTerminalLineSettled(page, line, 60_000);

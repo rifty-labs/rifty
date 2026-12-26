@@ -9,6 +9,14 @@ import { parseDepSnapshot, serializeDepSnapshot } from '../glue/dep-snapshot.ts'
 import { workspaceArchiveFileBytes } from '../glue/workspace-archive.ts';
 import { applyNoCoiSnapshot } from './no-coi-snapshot-application.ts';
 
+// Taken by `@riftydev/vfs` at load: counted from before it.
+const digest = vi.hoisted(() => {
+  const { subtle } = globalThis.crypto;
+  const counted = vi.fn(subtle.digest.bind(subtle));
+  subtle.digest = counted;
+  return counted;
+});
+
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -50,7 +58,7 @@ it('applies a COI-identity snapshot with one replay-cache verification and the n
     'fetch',
     vi.fn(async () => new Response(bytes)),
   );
-  const digest = vi.spyOn(globalThis.crypto.subtle, 'digest');
+  digest.mockClear();
   const { fsSync } = createMemoryFs();
   fsSync.mkdirSync('/project', { recursive: true });
 

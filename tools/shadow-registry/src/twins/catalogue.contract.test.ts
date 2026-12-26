@@ -3,11 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { TWIN_CATALOGUE } from './index.ts';
 
 describe('@riftydev/shadow-registry/twins catalogue contract', () => {
-  it('ships exactly the three verified redirect entries with no unused fields', () => {
+  it('ships exactly the four verified redirect entries with no unused fields', () => {
     expect(TWIN_CATALOGUE.map((entry) => entry.packageName)).toEqual([
       'esbuild',
       'rollup',
       'lightningcss',
+      'typescript',
     ]);
 
     for (const entry of TWIN_CATALOGUE) {
@@ -48,6 +49,12 @@ describe('@riftydev/shadow-registry/twins catalogue contract', () => {
         'node/index.mjs': 'wasm-node.mjs',
       },
       twin: { packageName: 'lightningcss-wasm', version: 'same-as-trigger' },
+    });
+    expect(byName.get('typescript')).toEqual({
+      packageName: 'typescript',
+      admittedRange: '^7.1.2',
+      redirects: { 'lib/tsc.js': 'dist/index.js' },
+      twin: { packageName: '@typescript/typescript-wasip1-wasm', version: 'same-as-trigger' },
     });
   });
 

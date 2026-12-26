@@ -1,0 +1,8 @@
+- `util.inspect`, `console.log`, `util.format` (`%s` `%d` `%i` `%f` `%j` `%o` `%O` `%c`), `console.table`, the REPL, `node -p` and the values in Node's error messages print as Node v24.16.0, byte for byte: line breaking and column grouping, class and prototype names, every option, `util.inspect.custom` and `inspect.defaultOptions`, an error's own keys and `cause`, a Proxy's target without running its traps, a revoked Proxy. A promise's state and the items of an iterator, which JavaScript cannot read, print `Promise { <state unknown> }` and `<items unknown>`.
+- `console.table` of a `Map`, a `Set` or wide characters, `console.count` / `time` labels, warnings and durations, `console.trace`'s frames and the `groupIndentation` check are Node's.
+- `console.log(process.env)` and `process.env.hasOwnProperty()` work as in Node on every host.
+- Values of a `node:vm` context keep their class names and prototypes when printed: `Date`, `Error`, `RegExp` and class instances print as in Node.
+- `console.log(performance)` prints instead of throwing, its missing `nodeTiming` as `[Getter]`.
+- `node -p` of a revoked Proxy or of a Proxy of a promise prints instead of throwing; the constructor of a promise's subclass no longer runs a second time (a frozen promise's still does).
+- `console.table` walks a `Map` or `Set` by its own iterator and prints a `Set`'s value once; `util.inspect` of a `URL` shows Node's `Symbol(context)` under `showHidden` and `%o`.
+- A `Console` prints under its own name and as `Object [console]` / `Console [console]`, `instanceof Console` holds for the global console, a subclass and a Proxy of one, and a browser's global console has `console.Console`; `assert` and `crypto` argument errors show the value received.

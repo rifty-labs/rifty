@@ -1,11 +1,16 @@
 import { streamEventKeys } from '../../abort-signal-patch.ts';
 import { Buffer } from '../../buffer.ts';
 import { loadBuiltin } from '../../builtin-registry.ts';
-import { NotImplementedError, kIsNodeError } from '../../errors.ts';
+import { NotImplementedError } from '../../errors.ts';
 import { EventEmitter } from '../../event-emitter.ts';
+import {
+  bindDefaultInternalsUtil,
+  isInternalsId,
+  nodeInternals,
+} from '../../internals/bindings.ts';
 import { resistingOnceOptions } from '../../node-event-target-symbols.ts';
 import { primordials } from '../../primordials/node-primordials.ts';
-import { inspect } from '../../repl/inspect.ts';
+import { format, inspect } from '../../repl/inspect.ts';
 /**
  * Bindings of Node v24.16.0's generated stream core (ADR-0575 §2; `generated/node-streams.js`): the
  * `internalBinding(id)` and `require(id)` of what its modules read outside the generated set. A host
@@ -23,26 +28,24 @@ import { inspect } from '../../repl/inspect.ts';
  *   `node-primordials.ts` only when absent on the engine.
  * - the first `coreBindings()` (after the host installs its web classes — the isolate guest's
  *   `setUp()` — and before guest code): `HOST_GLOBALS`, and the rifty members re-bound as Node
- *   internals (`util.inspect`/`format`/`debuglog`, `util/types` brands, `Buffer[Symbol.species]`): io's
- *   own test loads this module with no `util` registered. One the realm lacks then throws by name.
+ *   internals (`util.debuglog`, `Buffer[Symbol.species]`). One the realm lacks then throws by name.
  *
  * The rest repeats Node's bindings by hand: each is a captured host object, a primordial or a rifty
  * module (member), or a brand check, symbol, data table or named gap probed against Node's
  * (`tests/integration/node-streams-differential/bindings-vs-node.mts`). The rifty code behind the
  * bindings does not capture: `buffer`, `events`' hosts, `fs`, process' `nextTick`, vfs, …
  * (`runtime-js/post-guest-paths-use-replaceable-intrinsics`).
- * - `rifty-io/errors`: the realm's one `kIsNodeError` (ADR-0581), in place of `internal/errors`' own.
+ * - `internal/{assert,errors,validators}`: the realm's one copy (`../../internals/bindings.ts`),
+ *   over io's own `inspect`/`format` until runtime-js binds its.
  * - io owns events, string_decoder and the captured util members. Public buffer and async_hooks
  *   follow the registry after registration. Hosts provide fs and url when used.
  * - EventTarget keys are shared by the generated core and the host's later installation.
  * - Named gaps:
  *   `FileHandle` (no rifty one: nothing is an instance); StreamBase handles (`stream_wrap`),
- *   `uv.errname`/`getErrorMap`, `emitWarningSync` throw `NotImplementedError` — no path the core
- *   runs without a native handle reaches them.
+ *   throw `NotImplementedError` — no path the core runs without a native handle reaches them.
  */
 import { AsyncResource } from '../../util/async-resource.ts';
 import { debuglog } from '../../util/debuglog.ts';
-import { format } from '../../util/format.ts';
 import stringDecoderModule from '../../util/string_decoder.ts';
 import { isNativeError, isPromise } from '../../util/util-types.ts';
 
@@ -175,8 +178,6 @@ const MODULES = {
   buffer: () => loadBuiltin('buffer') ?? { Buffer },
   events: () => EventEmitter,
   fs: () => rifty('fs'),
-  // ADR-0581: this realm's `kIsNodeError`, in place of `internal/errors`' module-local one.
-  'rifty-io/errors': () => ({ kIsNodeError }),
   string_decoder: () => stringDecoderModule,
   url: () => rifty('url'),
   util: () => rifty('util'),
@@ -208,9 +209,6 @@ const MODULES = {
   'internal/process/warning': () => ({ emitWarningSync: gap('process.emitWarningSync') }),
   // Node's public `util.debuglog` is this function; rifty's `util.debuglog`.
   'internal/util/debuglog': () => ({ debuglog: atCreation().debuglog }),
-  // Node's errors read `internal/util/inspect`, not the public `util` object: a guest's later
-  // `util.inspect = …` does not reach an `ERR_*` text.
-  'internal/util/inspect': () => ({ inspect: atCreation().inspect, format: atCreation().format }),
   // Node's internal/util/types.js: `isUint8Array` by the TypedArray tag getter,
   // `isArrayBufferView` = `P.ArrayBufferIsView`; `isAnyArrayBuffer` (C++) by the byteLength brands.
   'internal/util/types': () => ({
@@ -225,8 +223,6 @@ const MODULES = {
     isUint8Array: (value: unknown) =>
       TypedArrayPrototypeGetSymbolToStringTag(value) === 'Uint8Array',
   }),
-  // rifty never builds a startup snapshot; Node's reads its flag buffer (`0`, not `false`).
-  'internal/v8/startup_snapshot': () => ({ namespace: { isBuildingSnapshot: () => 0 } }),
   'internal/webstreams/queuingstrategies': () => ({
     ByteLengthQueuingStrategy: host().ByteLengthQueuingStrategy,
     CountQueuingStrategy: host().CountQueuingStrategy,
@@ -299,8 +295,8 @@ const INTERNAL = {
     streamBaseState: new P.Int32Array(4),
   }),
   // C++ IsNativeError/IsPromise: rifty's `util.types` (its declared brand approximation).
-  types: () => ({ isNativeError: atCreation().isNativeError, isPromise: atCreation().isPromise }),
-  uv: () => ({ UV_EOF: -4095, errname: gap('uv.errname'), getErrorMap: gap('uv.getErrorMap') }),
+  types: () => ({ isNativeError, isPromise }),
+  uv: () => ({ UV_EOF: -4095 }),
   // The engine is runtime-js's (ADR-0573): `../zlib.ts` binds it with Node's lib/zlib.js, never the core.
   zlib: /* @__PURE__ */ gap('zlib engine binding'),
 } as unknown as Table;
@@ -315,6 +311,7 @@ const cached = (table: Table, kind: string) => {
   const done: Record<string, unknown> = { __proto__: null } as unknown as Record<string, unknown>;
   return (id: string): unknown => {
     if (id in done) return done[id];
+    if (kind === 'binding' && isInternalsId(id)) return nodeInternals(id);
     const make = table[id];
     if (make === undefined) throw new P.Error(`node-streams: no ${kind} ${id}`);
     const value = make();
@@ -339,17 +336,14 @@ export function coreBindings(): CoreBindings {
   if (bindings === undefined) {
     const hostGlobals = captureHost();
     captured = {
-      inspect,
-      format,
       debuglog,
-      isNativeError,
-      isPromise,
       FastBuffer: present(
         (Buffer as unknown as Record<symbol, unknown>)[P.SymbolSpecies],
         'buffer.Buffer[Symbol.species]',
       ),
     };
     hostAtCreation = hostGlobals;
+    bindDefaultInternalsUtil({ inspect, format });
     bindings = {
       internalBinding: cached(INTERNAL, 'internalBinding'),
       bind: cached(MODULES, 'binding'),

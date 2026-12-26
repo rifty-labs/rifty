@@ -58,6 +58,7 @@ async function seedSavedState() {
     const sourceRoot = opened.projectRoot;
     const edits = [
       ['/main.cjs', editedSource],
+      ['/node_modules/.package-lock.json', '{ "lockfileVersion": 3, "packages": {} }\n'],
       ['/node_modules/ms/index.js', 'saved modified dependency\n'],
       ['/node_modules/ms/local.txt', 'saved local dependency extra\n'],
       ['/user.txt', 'saved unrelated file\n'],

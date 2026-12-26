@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import nodeConsole from '../builtins/console.ts';
 import { riftyProcess } from '../builtins/process.ts';
 import { openCommandStdio } from '../internal/command-stdio.ts';
 import { installConsole } from './console.ts';
@@ -38,4 +39,41 @@ describe('installConsole over a reused process object', () => {
     console.log(200);
     expect(second).toEqual(['200\n']);
   });
+});
+
+it('gives the page’s console Node’s `Console`, and takes it back', () => {
+  const page = console as unknown as Record<PropertyKey, unknown>;
+  const own = Object.getOwnPropertyDescriptor(page, 'Console');
+  Reflect.deleteProperty(page, 'Console'); // a browser's console has none
+  const before = Object.getOwnPropertyDescriptors(page);
+  const outer = installConsole({ stdout: () => {}, stderr: () => {} });
+  const lines: string[] = [];
+  const inner = installConsole({ stdout: () => {}, stderr: () => {} });
+  const { Console } = console;
+  const made = new Console({ write: (text: string) => lines.push(text) } as never);
+  made.log('x');
+  const kinds = [console instanceof Console, made instanceof Console, {} instanceof Console];
+  inner();
+  const between = 'Console' in page;
+  outer();
+  const after = Object.getOwnPropertyDescriptors(page);
+  if (own !== undefined) Object.defineProperty(page, 'Console', own);
+  expect(lines).toEqual(['x\n']);
+  expect(kinds).toEqual([true, true, false]);
+  expect(between).toBe(true);
+  expect(Reflect.ownKeys(after)).toEqual(Reflect.ownKeys(before));
+  expect(after).toEqual(before);
+});
+
+it("the next program's console keeps its methods when one before changed `Console.prototype`", () => {
+  const lines: string[] = [];
+  const { Console } = nodeConsole;
+  const { log } = Console.prototype;
+  Console.prototype.log = () => {};
+  const restore = installConsole({ stdout: (text) => lines.push(text), stderr: () => {} });
+  console.log('x');
+  console.group('g');
+  restore();
+  Console.prototype.log = log;
+  expect(lines).toEqual(['x\n', 'g\n']);
 });

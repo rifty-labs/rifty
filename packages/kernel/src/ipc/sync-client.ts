@@ -11,8 +11,18 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
-import type { SabRing } from './sab-ring.ts';
-import { type SyncRpcReply, decodeReply, encodeBinaryRequest, encodeRequest } from './sync-rpc.ts';
+import { cpuWaits } from '@riftydev/io/internal/primitives';
+import { RingTimeoutError, type SabRing } from './sab-ring.ts';
+import {
+  type SyncRpcReply,
+  decodeReply,
+  encodeBinaryRequest,
+  encodeRequest,
+  isFileCall,
+} from './sync-rpc.ts';
+
+/** An `ask`ed realm that has not answered by then is busy: a live one answers well within it. */
+export const ANSWER_MS = 50;
 
 /** Options accepted by {@link SyncRpcClient}. */
 export interface SyncRpcClientOptions {
@@ -43,6 +53,8 @@ export class SyncRpcClient {
    */
   private lastMethod: string | null = null;
   private lastCompleted = false;
+  /** An {@link ask} that ran out of time is still on the ring: the next exchange drops its answer. */
+  private unanswered = false;
 
   constructor(ring: SabRing, opts: SyncRpcClientOptions = {}) {
     if (!isWorkerRealm()) {
@@ -71,6 +83,39 @@ export class SyncRpcClient {
     return this.exchange(method, () => encodeBinaryRequest(method, payload), timeoutMs);
   }
 
+  /**
+   * As {@link call}, waiting `ms` (at least {@link ANSWER_MS} for a new request) and no more:
+   * `undefined` while the other realm is too busy to answer. A late answer is of a past question.
+   */
+  ask<T>(method: string, payload: unknown, ms: number): T | undefined {
+    if (!this.settle(ms)) return undefined;
+    try {
+      return this.call<T>(method, payload, Math.max(ms, ANSWER_MS));
+    } catch (error) {
+      if (!(error instanceof RingTimeoutError)) throw error;
+      this.unanswered = true;
+      return undefined;
+    }
+  }
+
+  /** The ring is free of an unanswered {@link ask}, waiting for it up to `ms`. */
+  private settle(ms?: number): boolean {
+    if (!this.unanswered) return true;
+    try {
+      this.wait(false, ms);
+    } catch (error) {
+      if (error instanceof RingTimeoutError) return false;
+      throw error;
+    }
+    this.unanswered = false;
+    return true;
+  }
+
+  /** `file`: Node's kernel does that work for the process, which sleeps through any other call. */
+  private wait(file: boolean, ms?: number): Uint8Array {
+    return cpuWaits(file, () => this.ring.waitReply(ms));
+  }
+
   private exchange<T>(method: string, encode: () => Uint8Array, timeoutMs?: number): T {
     // Trail captured BEFORE this exchange mutates it — the wedge context is
     // the PREVIOUS call, not the current one.
@@ -78,12 +123,13 @@ export class SyncRpcClient {
     const prevCompleted = this.lastCompleted;
     let replyBytes: Uint8Array;
     try {
+      this.settle();
       const request = encode();
       this.ring.writeRequest(request);
       this.lastMethod = method;
       this.lastCompleted = false;
       const effectiveTimeout = timeoutMs ?? this.defaultTimeoutMs;
-      replyBytes = this.ring.waitReply(effectiveTimeout);
+      replyBytes = this.wait(isFileCall(method), effectiveTimeout);
     } catch (err) {
       throw withCallContext(err, method, prevMethod, prevCompleted);
     }

@@ -13,7 +13,12 @@ import { syncMirror } from '@riftydev/vfs/internal';
 import { SHELL_RUN_PROGRAM_NAMES } from './command-names.ts';
 import { DEFAULT_PATH, envMissMessage, programDirName, startFile } from './executable-file.ts';
 import { physicalCwd, reach, spellings } from './program-dirs.ts';
-import type { StdinReader, TerminalInput, TerminalResizeSource } from './types.ts';
+import type {
+  ForegroundSignals,
+  StdinReader,
+  TerminalInput,
+  TerminalResizeSource,
+} from './types.ts';
 
 export interface ChildCommandOutput {
   write(chunk: Uint8Array | string): void;
@@ -27,6 +32,10 @@ export interface ChildCommandStdio {
   readonly stdout: ChildCommandOutput;
   readonly stderr: ChildCommandOutput;
   readonly signal?: AbortSignal;
+  /** Where a program it starts takes signals sent to its whole tree (`timeout`). */
+  readonly foreground?: Pick<ForegroundSignals, 'join'>;
+  /** `exec`: the program stands for this process from its start on, signals and status. */
+  readonly replaces?: boolean;
   /** stdout is the terminal (ADR-0619): its size. */
   readonly terminal?: TerminalResizeSource;
   /** stderr is the terminal. */
@@ -57,8 +66,8 @@ export type ChildCommandLookup =
   | { readonly kind: 'program'; readonly run: ChildCommandProgram }
   /** A `#!…node` file: `node <argv>` (the file as written) in `cwd`, the physical dir (getcwd). */
   | { readonly kind: 'node'; readonly argv: readonly string[]; readonly cwd: string }
-  /** `sh <file> <args>` (ADR-0618): the host's sh process runs the preflighted file; `argv[0]` is `$0`. */
-  | { readonly kind: 'sh'; readonly argv: readonly string[] }
+  /** `sh <file> <args>` (ADR-0618): the host's sh process runs the checked file; `run`: a host without one. */
+  | { readonly kind: 'sh'; readonly argv: readonly string[]; readonly run: ChildCommandProgram }
   /** One of `at.programs` (the runtime's own), found in a program dir: the runtime runs it. */
   | { readonly kind: 'machine'; readonly name: string }
   | { readonly kind: 'error'; readonly code: 'ENOENT' | 'EACCES' }
@@ -98,6 +107,8 @@ export interface ExecCommandOptions {
   readonly fileSystem?: () => FsSync;
   /** `npx` is the npm image's, not sh's command. */
   readonly externalNpx?: () => boolean;
+  /** Programs found by name that are `node <file>` with no file there: name → the file node is given. */
+  readonly nodePrograms?: () => Readonly<Record<string, string>>;
 }
 
 const SH_PATHS = new Set(['/bin/sh', '/usr/bin/sh']);
@@ -128,6 +139,8 @@ function fileLookup(
       return started;
     case 'sh':
       return shell.shFile(started.path, started.bytes, started.argv);
+    case 'sh-words':
+      return shell.sh(started.name, fs, started.argv, at);
     case 'node':
       return {
         kind: 'node',
@@ -163,6 +176,13 @@ function programLookup(
   return SHELL_RUN_PROGRAM_NAMES.has(name) ? shell.command(name, args) : null;
 }
 
+export function nodeProgram(
+  programs: Readonly<Record<string, string>> | undefined,
+  name: string,
+): string | undefined {
+  return programs !== undefined && Object.hasOwn(programs, name) ? programs[name] : undefined;
+}
+
 /** The executor over `shell`'s answers. */
 export function execCommands(
   shell: ShellPart,
@@ -172,9 +192,13 @@ export function execCommands(
   return {
     lookup(file, args, at) {
       const externalNpx = options.externalNpx?.() ?? false;
-      const programAt = (name: string) =>
-        name === 'npx' && externalNpx ? null : programLookup(name, args, at.programs, shell);
       const fs = fileSystem?.() ?? syncMirror();
+      const programAt = (name: string): ChildCommandLookup | null => {
+        const entry = nodeProgram(options.nodePrograms?.(), name);
+        if (entry !== undefined)
+          return { kind: 'node', argv: [entry, ...args], cwd: physicalCwd(fs, at.cwd) };
+        return name === 'npx' && externalNpx ? null : programLookup(name, args, at.programs, shell);
+      };
       // What `spelled` reaches as execve walks it: a file, sh, a program dir's program, or EACCES.
       const start = (spelled: string): ChildCommandLookup | 'EACCES' | null => {
         const reached = reach(fs, at.cwd, spelled);
@@ -215,14 +239,14 @@ function shellAbsent(feature: string, detail: string): ChildCommandLookup {
 
 /**
  * With the shell added, what stock still refuses stays refused: sh invocations it lacks
- * (sh-invocation.ts), a sh file outside a COI Worker (runtime-js `spawnShFile`). The text says so,
- * deferring to stock's refusal rather than listing its cases. Texts built inside functions: a
- * top-level template is kept by the bundler where this is unused (stock).
+ * (sh-invocation.ts). The text says so, deferring to stock's refusal rather than listing its
+ * cases. Texts built inside functions: a top-level template is kept by the bundler where this is
+ * unused (stock).
  */
 function shAbsent(): ChildCommandLookup {
   return shellAbsent(
     'sh',
-    `${ABSENT} (with it, sh answers as in the stock sandbox, which refuses some sh invocations and a sh file outside a COI Worker)`,
+    `${ABSENT} (with it, sh answers as in the stock sandbox, which refuses some sh invocations)`,
   );
 }
 

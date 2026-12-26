@@ -1,5 +1,6 @@
 import { type Page, expect, test } from '@playwright/test';
 import { callbackOracle, callbackThrow } from '../../packages/isolate-host/tests/zlib-scenario.ts';
+import { exitListenerJobSingleCases } from '../browser-unit/fixtures/exit-listener-jobs-programs.ts';
 import {
   type ProcessLifecycleCase,
   exitingFlagCases,
@@ -59,6 +60,17 @@ const listenerThrowLive = program(
 const unrefInterval = program(
   'unref-interval',
   `${EXIT_ROW}\nsetInterval(() => console.log('L|tick'), 20).unref();`,
+);
+// A listening server holds the process until its `unref()`; an open connection still does.
+const unrefServer = program(
+  'unref-server',
+  `${EXIT_ROW}
+const http = require('http');
+const s = http.createServer((q, r) => r.end('ok')).on('error', (e) => console.log('L|' + e.code));
+s.listen(4397, () => {
+  s.unref();
+  http.get({ port: 4397, agent: false }, (r) => r.resume().on('end', () => console.log('L|end ' + s.listening)));
+});`,
 );
 // Node src/node_errors.cc TriggerUncaughtException: a no-listener entry throw
 // exits with the 'exit' listeners' exitCode, before any timer; an entry exit()
@@ -142,13 +154,19 @@ const exitListenerTickAppend = program(
   `${EXIT_ROW}\nprocess.on('exit', () => process.nextTick(() => require('fs').appendFileSync('t', '1')));`,
 );
 
-// Declared (backlog distribution/no-coi-exit-listener-tick-crash): once a guest deleted `_exiting`
-// a tick an 'exit' listener queues is queued, as in Node, but runs after the command ended — its
-// output is lost (main the same).
-const DELETED_TICK = 'exiting-deleted-tick';
+// Declared (draft distribution/no-coi-command-unhandled-rejection-exit): a no-listener throw from
+// a job an 'exit' listener queued crashes the toolchain Worker, as every no-listener async throw
+// there; the job's output is Node's.
+const JOB_THROWS = 'job-throws';
+const exitListenerJobs = exitListenerJobSingleCases.map((testCase) => ({
+  ...testCase,
+  name: `job-${testCase.name}`,
+}));
 
 const commandCases: readonly ProcessLifecycleCase[] = [
-  ...exitingFlagCases.filter((testCase) => testCase.name !== DELETED_TICK),
+  ...exitingFlagCases,
+  // The jobs an `'exit'` listener queues run before the command ends, as in Node.
+  ...exitListenerJobs.filter((testCase) => testCase.name !== JOB_THROWS),
   ...roundFourCases,
   ...poolExitCases,
   program(
@@ -184,6 +202,7 @@ const commandCases: readonly ProcessLifecycleCase[] = [
   shared('natural-exit-code'),
   shared('exit-listener-timer'),
   unrefInterval,
+  unrefServer,
   fatalEntryExitCode,
   fatalEntryTimer,
   exitEntryTimer,
@@ -207,6 +226,10 @@ const binCases: readonly ProcessLifecycleCase[] = [
   shared('exit-listener-timer'),
   unrefInterval,
   shared('fatal-rejection'),
+  shared('exiting-deleted-tick'),
+  ...exitListenerJobs.filter(
+    (testCase) => testCase.name !== JOB_THROWS && testCase.line === undefined,
+  ),
 ];
 
 /** Same program behind a `.bin` launcher, as npm links it (Node runs the shim). */
@@ -230,6 +253,8 @@ interface Observed {
   readonly exit: number | null | 'timeout';
   readonly stdout: string;
   readonly stderr: string;
+  /** The code of the failure the SDK reports in place of a status. */
+  readonly error?: string;
 }
 
 async function expectNodeStatus(
@@ -250,10 +275,14 @@ async function expectNodeStatus(
 }
 
 /** One `sandbox.project().run(line)` in the no-COI toolchain realm. */
-async function runProjectCommand(page: Page, testCase: ProcessLifecycleCase): Promise<Observed> {
+async function runProjectCommand(
+  page: Page,
+  testCase: ProcessLifecycleCase,
+  runs = 1,
+): Promise<Observed> {
   await page.goto('/no-coi-harness.html');
   return page.evaluate(
-    async ({ root, files, line }) => {
+    async ({ root, files, line, runs }) => {
       const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
       const sandbox = await createSandbox({
         requireCrossOriginIsolation: false,
@@ -267,7 +296,9 @@ async function runProjectCommand(page: Page, testCase: ProcessLifecycleCase): Pr
         for (const [path, content] of Object.entries(files)) {
           await sandbox.fs.writeFile(`/exit-status/${path}`, content);
         }
-        const run = sandbox.project({ root: '/exit-status' }).run(line);
+        const project = sandbox.project({ root: '/exit-status' });
+        for (let n = 1; n < runs; n++) await project.run(line).completion;
+        const run = project.run(line);
         const timeout = new Promise<'timeout'>((resolve) =>
           setTimeout(() => resolve('timeout'), 20_000),
         );
@@ -277,6 +308,7 @@ async function runProjectCommand(page: Page, testCase: ProcessLifecycleCase): Pr
           exit: outcome.status === 'exited' ? outcome.exitCode : null,
           stdout: outcome.stdout,
           stderr: outcome.stderr,
+          error: outcome.error?.code,
         };
       } finally {
         sandbox.dispose();
@@ -286,24 +318,63 @@ async function runProjectCommand(page: Page, testCase: ProcessLifecycleCase): Pr
       root,
       files: testCase.files,
       line: testCase.line ?? `node ${testCase.nodeArgv.join(' ')}`,
+      runs,
     },
   );
 }
 
-test(`declared: a tick queued after _exiting is deleted runs after the command: ${DELETED_TICK}`, async ({
-  page,
-}) => {
-  test.setTimeout(120_000);
-  const testCase = shared(DELETED_TICK);
-  const oracle = await runLifecycleOracle(testCase);
-  const nodeRows = lifecycleRows(oracle.stdout);
-  expect(nodeRows).toContain('L|tick');
-  const observed = await runProjectCommand(page, testCase);
-  expect({ exit: observed.exit, rows: lifecycleRows(observed.stdout) }).toEqual({
-    exit: oracle.code,
-    rows: nodeRows.filter((row) => row !== 'L|tick'),
+/** One `sandbox.toolchain.runBin` that kills its Worker: what the page got before, and the code. */
+async function runCrashingBin(page: Page, testCase: ProcessLifecycleCase): Promise<Observed> {
+  await page.goto('/no-coi-harness.html');
+  return page.evaluate(
+    async ({ root, files, binPath }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        skipServiceWorker: true,
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      });
+      const out = { stdout: '', stderr: '' };
+      sandbox.runtime.on((event: { type: string; chunk?: string }) => {
+        if (event.type === 'stdout' || event.type === 'stderr') out[event.type] += event.chunk;
+      });
+      for (const [path, content] of Object.entries(files))
+        await sandbox.fs.writeFile(`/exit-status/${path}`, content);
+      const ended = await sandbox.toolchain
+        .runBin({ cwd: '/exit-status', binPath, args: [] })
+        .catch((error: { code?: string }) => ({ exitCode: null, code: error.code }));
+      sandbox.dispose();
+      return { exit: ended.exitCode, ...out, error: ended.code };
+    },
+    { root, files: testCase.files, binPath: `/exit-status/${testCase.nodeArgv[0]}` },
+  );
+}
+
+for (const host of ['project command', 'runBin']) {
+  test(`declared: a no-listener throw in an 'exit' listener's job crashes the worker, ${host}: ${JOB_THROWS}`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const testCase = exitListenerJobs.find((candidate) => candidate.name === JOB_THROWS);
+    if (testCase?.fatal === undefined) throw new Error(`missing case ${JOB_THROWS}`);
+    const oracle = await runLifecycleOracle(testCase);
+    expect(oracle.stderr).toContain(testCase.fatal);
+    expect(oracle.code).toBe(1);
+    const observed =
+      host === 'runBin'
+        ? await runCrashingBin(page, asBin(testCase))
+        : await runProjectCommand(page, testCase);
+    expect({ ...observed, stdout: lifecycleRows(observed.stdout) }).toEqual({
+      exit: null,
+      stdout: lifecycleRows(oracle.stdout),
+      // The runtime's own output names a crashed Worker; a command's result has it in `error`.
+      stderr: host === 'runBin' ? `[worker error] Uncaught Error: ${testCase.fatal}\n` : '',
+      error: 'WORKER_CRASHED',
+    });
   });
-});
+}
 
 for (const testCase of commandCases) {
   test(`project command reports Node's status: ${testCase.name}`, async ({ page }) => {
@@ -311,6 +382,11 @@ for (const testCase of commandCases) {
     await expectNodeStatus(testCase, await runProjectCommand(page, testCase), 'project command');
   });
 }
+
+test('a server left listening by one command is gone in the next', async ({ page }) => {
+  test.setTimeout(120_000);
+  await expectNodeStatus(unrefServer, await runProjectCommand(page, unrefServer, 2), 'second run');
+});
 
 // Declared gap (backlog runtime-js/node-eval-work-queued-at-exit-runs): work already
 // queued when exit() runs still runs and prints here; the status is Node's. Pinned
@@ -510,10 +586,8 @@ for (const host of ['project command', 'runBin'] as const) {
   });
 }
 
-// Honest gap (draft `distribution/no-coi-command-unhandled-rejection-exit`): an
-// exited process whose server still listens cannot be abandoned by a reused
-// realm, so the command replaces it loudly instead of reporting a clean exit.
-test('project command replaces the realm when an exited process leaves a listening server', async ({
+// `exit()` takes the server with the process, though the realm lives on.
+test('project command keeps its status when an exited process leaves a listening server', async ({
   page,
 }) => {
   test.setTimeout(120_000);
@@ -531,12 +605,12 @@ test('project command replaces the realm when an exited process leaves a listeni
       try {
         await sandbox.fs.writeFile(
           '/exit-status/server-exit.cjs',
-          "const server = require('node:http').createServer((q, r) => r.end('alive'));\n" +
+          "require('node:fs').writeFileSync('made.txt', 'made'); const server = require('node:http').createServer((q, r) => r.end('alive'));\n" +
             'server.listen(5197, () => setTimeout(() => process.exit(2), 10));',
         );
         const project = sandbox.project({ root: '/exit-status' });
         const exited = await project.run('node server-exit.cjs').completion;
-        const next = await project.run('echo next').completion;
+        const next = await project.run('cat made.txt').completion;
         return {
           exited: {
             status: exited.status,
@@ -553,8 +627,8 @@ test('project command replaces the realm when an exited process leaves a listeni
     { root },
   );
   expect(observed).toEqual({
-    exited: { status: 'failed', exitCode: null, worker: 'replaced', error: 'process.exit(2)' },
-    next: { status: 'exited', exitCode: 0, stdout: 'next\n' },
+    exited: { status: 'exited', exitCode: 2, worker: 'retained', error: undefined },
+    next: { status: 'exited', exitCode: 0, stdout: 'made' },
   });
 });
 

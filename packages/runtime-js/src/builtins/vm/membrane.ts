@@ -8,8 +8,7 @@
  * Node-faithful cross-realm identity. Real Node returns vm completion objects
  * from the *guest* realm, so they fail `instanceof` against host constructors
  * while still being array-/object-/function-shaped. We reproduce that with host
- * Proxies whose proto break is cross-realm: ARRAY/FUNCTION wrappers use a `null`
- * `getPrototypeOf` trap, while the OBJECT wrapper returns the WRAPPED GUEST
+ * Proxies whose proto break is cross-realm: `getPrototypeOf` returns the WRAPPED GUEST
  * prototype (so the chain is guest-wrappers, never host Object.prototype — T12
  * prototype/has coherence) and routes its other traps to the live guest handle.
  *
@@ -26,14 +25,12 @@
  * the membrane is `instanceof <ctor>` FALSE but has the correct brand
  * (`Object.prototype.toString`), working methods, and faithful data both ways.
  *   - OUT: a guest exotic → a REAL host Date/RegExp/TypedArray BACKING (carries the
- *     internal slot → brand + methods) whose [[Prototype]] is a per-kind null-based
- *     FLAT proto carrying that kind's prototype-CHAIN methods (`#exoticProtoFor`;
- *     TypedArrays need the chain — brand/`Symbol.iterator` live on
- *     `%TypedArray%.prototype`). The flat proto is NOT the host ctor's prototype, so
+ *     internal slot → brand + methods) whose [[Prototype]] is a per-kind copy of
+ *     the host's, ending in null (`#exoticProtoFor`). It is NOT the host ctor's prototype, so
  *     `instanceof` is FALSE while methods/brand resolve off the backing's slot. The
  *     mirror is the wrapper (identity-cached, GC-tracked like object wrappers); the
- *     guest handle backs it for round-trip identity. `.constructor` is omitted
- *     (documented residual — see `#exoticProtoFor`).
+ *     guest handle backs it for round-trip identity. `.constructor` is a
+ *     stand-in (`standInConstructor`).
  *   - IN: a host exotic → a REAL GUEST Date/RegExp/TypedArray (built via cached
  *     factory fns — no `callConstructor` in the API) then REBRANDED with a
  *     guest-side flat proto (`#rebrandGuestExotic` / `EXOTIC_REBRAND_BOOTSTRAP` — the
@@ -139,6 +136,7 @@ import {
   REFLECT_BOOTSTRAP,
 } from './membrane-bootstraps.ts';
 import type { MembraneHost } from './membrane-host.ts';
+import { standInConstructor } from './membrane-stand-in.ts';
 import { guestProxyIdentity } from './proxy-identity.ts';
 
 /** Host TypedArray constructors keyed by `Object.prototype.toString` brand tag. */
@@ -929,7 +927,7 @@ export class Membrane {
 
   /**
    * ARRAY wrapper — Proxy over a REAL host array (so `Array.isArray` TRUE) with a
-   * null proto (so `instanceof Array` FALSE). Elements are recursively marshalled
+   * the wrapped guest proto (so `instanceof Array` FALSE). Elements are recursively marshalled
    * (snapshot). The guest handle is retained for future liveness work (T7/T8).
    */
   #wrapArray(handle: QuickJSHandle, id: number): unknown {
@@ -941,12 +939,13 @@ export class Membrane {
     // biome-ignore lint/style/useConst: the tracked dup (alive while the wrapper is), late-bound into the trap.
     let guest!: QuickJSHandle;
     const wrapper = this.#host.runtimeProxy(target, {
-      getPrototypeOf: () => null,
+      getPrototypeOf: () => this.#wrappedGuestProto(guest),
       // `constructor` is the context's (Node: realms differ); the rest runs off the target.
       get: (t, key, r) =>
         key !== 'constructor' || Object.hasOwn(t, key)
           ? Reflect.get(t, key, r)
-          : Scope.withScope((s) => this.wrapGuestToHost(s.manage(ctx.getProp(guest, key)))),
+          : this.#guestProp(guest, key),
+      getOwnPropertyDescriptor: (t, key) => this.#ownDescriptor(t, guest, key),
     });
     guest = this.#retainForWrapper(wrapper, handle, id);
     try {
@@ -1129,6 +1128,17 @@ export class Membrane {
     } finally {
       protoH.dispose();
     }
+  }
+
+  /** A guest property as the host sees it. */
+  #guestProp(guest: QuickJSHandle, key: string): unknown {
+    return Scope.withScope((s) => this.wrapGuestToHost(s.manage(this.#ctx.getProp(guest, key))));
+  }
+
+  /** An array/function wrapper's own property: the target's, `constructor` the guest's. */
+  #ownDescriptor(target: object, guest: QuickJSHandle, key: string | symbol) {
+    const own = Reflect.getOwnPropertyDescriptor(target, key);
+    return own ?? (key === 'constructor' ? this.#reflectDescriptor(guest, key) : undefined);
   }
 
   /** Guest-side `key in guest` (walks the guest prototype chain) for the `has` trap. */
@@ -1321,7 +1331,7 @@ export class Membrane {
 
   /**
    * FUNCTION wrapper — callable Proxy over a host thunk (target stays a function so
-   * the Proxy is callable) with a null proto (so `instanceof Function` FALSE). The
+   * the Proxy is callable) with the wrapped guest proto (so `instanceof Function` FALSE). The
    * thunk marshals host args → guest (primitives + objects/arrays + host fns via
    * `marshalHostToGuest`), marshals the `this` binding (so a returned guest METHOD
    * called as `obj.method()` / `fn.call(obj, …)` runs with the right guest receiver
@@ -1379,7 +1389,27 @@ export class Membrane {
     // and redefine the thunk's own `name`/`length` (both configurable on a fn) so
     // the Proxy surfaces them. Done BEFORE the Proxy so the wrapper is final.
     this.#copyFnNameLength(handle, thunk);
-    const wrapper = this.#host.runtimeProxy(thunk, { getPrototypeOf: () => null });
+    // `prototype` stays the thunk's own: the context's, given to the host objects `new wrapper()`
+    // makes, would hold the context (compat, `vm-host-new-of-context-function`).
+    const wrapper = this.#host.runtimeProxy(thunk, {
+      getPrototypeOf: () => this.#wrappedGuestProto(guest),
+      get: (t, key, r) => {
+        if (Object.hasOwn(t, key)) return Reflect.get(t, key, r);
+        if (key === 'constructor') return this.#guestProp(guest, key);
+        return key === Symbol.hasInstance ? hasInstance : Reflect.get(t, key, r);
+      },
+      getOwnPropertyDescriptor: (t, key) => this.#ownDescriptor(t, guest, key),
+    });
+    // A context's value is an instance by the context's `prototype`; `new wrapper()` by the thunk's.
+    const hasInstance = (value: unknown): boolean => {
+      if (Reflect.apply(Function.prototype[Symbol.hasInstance], thunk, [value])) return true;
+      if (value === null || (typeof value !== 'object' && typeof value !== 'function'))
+        return false;
+      const proto = this.#guestProp(guest, 'prototype');
+      let link = Object.getPrototypeOf(value) as object | null;
+      while (link !== null && link !== proto) link = Object.getPrototypeOf(link) as object | null;
+      return link !== null;
+    };
     // dup+track the guest handle (and record the OUT round-trip) via the shared
     // leak-safe path. While the host HOLDS the wrapper (e.g. `stored = cb`), the
     // dup stays alive, so calling it AFTER the run does `callFunction` on a
@@ -1416,48 +1446,20 @@ export class Membrane {
    * like Node). Methods operate on the REAL host exotic backing (which carries the
    * internal slot + brand), so `getTime()`/`test()`/typed-array indexing work.
    *
-   * `constructor` is intentionally OMITTED (the flat proto's null base → a mirror's
-   * `.constructor` is `undefined`). Node returns the GUEST ctor here (name e.g.
-   * "Date", `!== host Date`); faithfully mirroring that would require RETAINING a
-   * guest-fn wrapper on the shared (membrane-lived) proto, which would pin a
-   * wrapper-backed handle for the context's life and defeat the GC-driven teardown
-   * (the live-wrapper refcount would never reach 0). Documented residual — the
-   * tested cross-realm behaviors (instanceof/brand/methods/data/JSON) are faithful.
+   * `constructor` is a named stand-in (`standInConstructor`): the guest's own would pin a
+   * wrapper-backed handle on this membrane-lived proto and defeat the GC-driven teardown.
    */
   #exoticProtoFor(kind: string, hostProto: object): object {
     const cached = this.#exoticProtos.get(kind);
     if (cached) return cached;
-    const proto = Object.create(null) as object;
-    // Flatten the host prototype CHAIN (up to but EXCLUDING Object.prototype) onto
-    // one null-based proto. TypedArrays need this: their methods + the
-    // `Symbol.toStringTag`/`Symbol.iterator` (driving brand + `Array.from`) live on
-    // `%TypedArray%.prototype` (the PARENT of `Uint8Array.prototype`), not on the
-    // per-kind prototype. Date/RegExp methods sit directly on their prototype whose
-    // parent IS Object.prototype, so the walk copies exactly their own props.
-    // A subclass's descriptor wins over a superclass's (define only first-seen).
-    for (
-      let p: object | null = hostProto;
-      p !== null && p !== Object.prototype;
-      p = Object.getPrototypeOf(p)
-    ) {
-      for (const name of Object.getOwnPropertyNames(p)) {
-        if (name === 'constructor') continue; // OMITTED — documented residual (see this method's doc)
-        if (Object.prototype.hasOwnProperty.call(proto, name)) continue;
-        Object.defineProperty(
-          proto,
-          name,
-          Object.getOwnPropertyDescriptor(p, name) as PropertyDescriptor,
-        );
-      }
-      for (const sym of Object.getOwnPropertySymbols(p)) {
-        if (Object.prototype.hasOwnProperty.call(proto, sym)) continue;
-        Object.defineProperty(
-          proto,
-          sym,
-          Object.getOwnPropertyDescriptor(p, sym) as PropertyDescriptor,
-        );
-      }
-    }
+    // One level per host prototype below Object.prototype: a TypedArray's methods and tag live on
+    // `%TypedArray%.prototype`, the parent of `Uint8Array.prototype`.
+    const parent = Object.getPrototypeOf(hostProto) as object;
+    const proto = Object.create(
+      parent === Object.prototype ? null : this.#exoticProtoFor(parent.constructor.name, parent),
+      Object.getOwnPropertyDescriptors(hostProto),
+    ) as object;
+    standInConstructor(proto, kind, this.#host);
     this.#exoticProtos.set(kind, proto);
     return proto;
   }
@@ -1557,8 +1559,10 @@ export class Membrane {
       configurable: true,
     });
     Object.defineProperty(mirror, 'name', { value: name, writable: true, configurable: true });
-    Object.defineProperty(mirror, 'stack', { value: stack, writable: true, configurable: true });
     Object.setPrototypeOf(mirror, this.#errorProtoFor(ctorName));
+    // QuickJS writes the frames alone, each with its newline; V8 opens them with the error's own line.
+    const value = /^ {4}at .*\n$/s.test(stack) ? `${mirror}\n${stack}`.trimEnd() : stack;
+    Object.defineProperty(mirror, 'stack', { value, writable: true, configurable: true });
     this.#retainForWrapper(mirror, handle, id);
     return mirror;
   }
@@ -1575,33 +1579,13 @@ export class Membrane {
     const cached = this.#errorProtos.get(ctorName);
     if (cached) return cached;
     const proto = Object.create(null) as Record<PropertyKey, unknown>;
-    for (
-      let p: object | null = Error.prototype;
-      p !== null && p !== Object.prototype;
-      p = Object.getPrototypeOf(p)
-    ) {
-      for (const key of Object.getOwnPropertyNames(p)) {
-        // `name`/`message` belong to the mirror's OWN props (the guest values);
-        // `constructor` is replaced with the synthetic one below.
-        if (key === 'constructor' || key === 'name' || key === 'message') continue;
-        if (Object.prototype.hasOwnProperty.call(proto, key)) continue;
-        Object.defineProperty(
-          proto,
-          key,
-          Object.getOwnPropertyDescriptor(p, key) as PropertyDescriptor,
-        );
-      }
+    for (const key of Object.getOwnPropertyNames(Error.prototype)) {
+      // `name`/`message` belong to the mirror's OWN props (the guest values).
+      if (key === 'constructor' || key === 'name' || key === 'message') continue;
+      const descriptor = Object.getOwnPropertyDescriptor(Error.prototype, key);
+      Object.defineProperty(proto, key, descriptor as PropertyDescriptor);
     }
-    // Synthetic constructor: only its `.name` is observed (`e.constructor.name`);
-    // it is NOT a host Error ctor, so `e.constructor !== host TypeError` (Node-
-    // faithful cross-realm). Non-enumerable, matching a real `constructor` slot.
-    const ctor = { name: ctorName };
-    Object.defineProperty(proto, 'constructor', {
-      value: ctor,
-      writable: true,
-      enumerable: false,
-      configurable: true,
-    });
+    standInConstructor(proto, ctorName, this.#host);
     this.#errorProtos.set(ctorName, proto);
     return proto;
   }

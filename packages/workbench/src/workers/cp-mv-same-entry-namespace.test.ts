@@ -120,8 +120,8 @@ describe('workbench project-terminal-namespace: cp/mv same-entry and -n dangling
     expect(dec.decode(ns.fileSystem.readFileBytesSync('/tmp/out/a/f'))).toBe('new');
     expect(dec.decode(ns.fileSystem.readFileBytesSync('/tmp/out/h'))).toBe('H');
     expect(seen).toEqual([
-      { kind: 'rm', path: `${OWNER_ROOT}/a` },
-      { kind: 'rm', path: `${OWNER_ROOT}/h` },
+      { kind: 'rm', path: `${OWNER_ROOT}/a`, crossMount: true },
+      { kind: 'rm', path: `${OWNER_ROOT}/h`, crossMount: true },
     ]);
   });
 

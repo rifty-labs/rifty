@@ -28,7 +28,8 @@ const server = http.createServer((req, res) => res.end('body')).listen(0, () => 
   'http-handler.js': program(`const http = require('node:http');
 const server = http.createServer((req, res) => {
   setTimeout(() => { res.end('later'); server.close(); }, 5);
-  boom();
+  // Without a tick or a promise job: rifty reports after those (compat http.md).
+  throw new Error('handler');
 }).listen(0, () => {
   http.get({ port: server.address().port, agent: false }, (res) => {
     res.setEncoding('utf8').on('data', (text) => say(res.statusCode, text));
