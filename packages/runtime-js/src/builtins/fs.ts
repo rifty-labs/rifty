@@ -381,11 +381,9 @@ export function statSync(
   p: PathLike,
   options?: { throwIfNoEntry?: boolean; bigint?: boolean },
 ): Stats | BigIntStats | undefined {
-  if (isView(p)) {
-    pathToString(p); // Validate now. The binding reads the bytes after the option getters.
-    return statImpl(p, options);
-  }
-  return statImpl(validatedPath(p), options);
+  const path = validatedPath(p);
+  // Node validates now but reads a view's bytes after the option getters.
+  return statImpl(isView(p) ? p : path, options);
 }
 
 export function existsSync(p: string): boolean {

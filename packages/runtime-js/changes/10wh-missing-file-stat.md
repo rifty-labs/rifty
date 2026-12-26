@@ -1,1 +1,2 @@
 - `fs.statSync(path, { throwIfNoEntry: false })` skips building errors for ordinary misses. It reads `bigint` then `throwIfNoEntry` before lookup, as in Node 24, so changes made by getters affect the result.
+- Filesystem path validation still recognizes byte arrays when guest code replaces `globalThis.Uint8Array`.

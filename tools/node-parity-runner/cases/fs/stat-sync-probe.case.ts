@@ -39,5 +39,24 @@ export default {
       throwIfNoEntry: false,
     })?.size);
     try { fs.statSync('F', null); } catch (e) { console.log(e.name); }
+
+    const paths = ['F', 'absent', name, new Uint8Array(name), require('node:url').pathToFileURL('F'),
+                   new Uint16Array(1), null, 'bad\\0name'];
+    const original = globalThis.Uint8Array;
+    const results = [];
+    try {
+      globalThis.Uint8Array = undefined;
+      for (const path of paths) {
+        const reads = [];
+        try {
+          const s = fs.statSync(path, {
+            get bigint() { reads.push('bigint'); return true; },
+            get throwIfNoEntry() { reads.push('probe'); return false; },
+          });
+          results.push([reads, s === undefined ? 'miss' : typeof s.size]);
+        } catch (e) { results.push([reads, e.code]); }
+      }
+    } finally { globalThis.Uint8Array = original; }
+    console.log(JSON.stringify(results));
   `,
 } satisfies ParityCase;
