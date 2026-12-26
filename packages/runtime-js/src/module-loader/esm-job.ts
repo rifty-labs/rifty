@@ -301,8 +301,11 @@ async function runAsyncGraph(root: EsmJob, deps: EsmLoaderDeps, own: boolean): P
       crossedAsyncBoundary = true;
       await owner;
     }
-    // Node 24.16.0: an import evaluates on its fifth turn, behind the jobs queued since it began.
-    if (!crossedAsyncBoundary) for (let turn = 0; turn < 5; turn += 1) await undefined;
+    // Node 24.16.0: an import instantiates on its fourth turn and evaluates on its fifth, behind
+    // the jobs queued since it began.
+    if (!crossedAsyncBoundary) for (let turn = 0; turn < 4; turn += 1) await undefined;
+    for (const job of graph.jobs.values()) job.instantiated = true;
+    if (!crossedAsyncBoundary) await undefined;
     await evaluatePreparedAsyncGraph(root, deps, graph);
   } finally {
     releaseAsyncGraph(graph);
@@ -401,7 +404,14 @@ export function requireEsm(resolved: ResolvedModule, deps: EsmLoaderDeps): unkno
         if (graphHasTopLevelAwait(job, deps, new Set())) throw requireAsyncModuleError(resolved.id);
         throw failed ? job.cycleRoot?.error : job.error;
       }
+      const waits = job.mode === 'async' && (job.phase === 'preparing' || job.phase === 'prepared');
+      if (waits && !job.instantiated) throw requireRaceError(resolved.id);
       if (graphHasTopLevelAwait(job, deps, new Set())) throw requireAsyncModuleError(resolved.id);
+      if (waits) {
+        // Node `job.runSync()`: the import finds it evaluated.
+        evaluateSyncJob(job, deps, new Set());
+        return requireResult(job);
+      }
       if (isActivelyEvaluating(job) || job.mode === 'sync') throw requireCycleError(resolved.id);
       throw requireRaceError(resolved.id);
     }

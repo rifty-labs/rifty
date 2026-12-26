@@ -78,7 +78,10 @@ Loud (throws where Node loads, or Node's error under another text):
 - a `-r` preload importing `commonjs/esm` (`"type": "commonjs"`, no extension), then a `.js` hook, then that file as
   the main: the cycle error comes before the hook; Node calls it, `ERR_REQUIRE_ESM_RACE_CONDITION`.
 - `import()` evaluates on the fifth turn of the promise jobs, as Node for a module without static imports; Node adds two
-  turns per level of them. Settling comes a turn or two early (2026-12-26, live Node v24.16.0).
+  turns per level of them, so a `require` of such a module in turns 3 and 4 runs it, Node
+  `ERR_REQUIRE_ESM_RACE_CONDITION`. Settling comes a turn or two early (2026-12-26, live Node v24.16.0).
+- `import(x)`, then `import()` of a module over `x`, `x` failing after its top-level `await`: the second is told first; Node
+  in the order of the calls (same measurement).
 - a CommonJS main imported by its own hook and by itself: the two `import()`s settle in the reverse order (PR #1708 review).
 - `require`'s modules live in two registries, an ES module it loaded has no `require.cache` entry; Node has one
   `Module._cache` and asks it first. Paths that miss it (PR #1208 review, rounds 1–3), each a stale module: after `delete require.cache[es]` a `.ts` hook

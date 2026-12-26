@@ -1,4 +1,4 @@
 - `node -r @babel/register app.js` and any other preloaded `require.extensions` hook get a main file with ES module syntax, or with an extension Node does not know, before its format is decided, as in Node; a main file a preload has already `require`d runs once.
 - An accessor in `require.extensions` is read as often as in Node, once the module is in `require.cache`.
-- An ES module given to `import()`, or that is the main, runs after the promise jobs queued since, as in Node.
+- An ES module given to `import()`, or that is the main, runs after the promise jobs queued since, as in Node; a `require` of one that is linked and not run yet runs it (it was `ERR_REQUIRE_ESM_RACE_CONDITION`).
 - `node text.txt` under `"type": "module"` is `ERR_UNKNOWN_FILE_EXTENSION`, as in Node.
