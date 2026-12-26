@@ -1,0 +1,1 @@
+- Explorer reads project metadata once at startup and indexes each snapshot on first listing, avoiding a full project scan per expanded folder on idle polls.
