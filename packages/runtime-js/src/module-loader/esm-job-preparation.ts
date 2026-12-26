@@ -45,6 +45,8 @@ export function finishPreparation(
 
   const globals = deps.childGlobal ? [CHILD_GLOBALS] : [];
   const dependencies: PreparedDependency[] = [];
+  // Own the lazy index from creation, even with a guest property of the same name.
+  const dependencyBySpecifier = undefined;
   const attributes = onResolved && deps.hooks?.staticAttributes(source);
   for (const specifier of transformed.staticImports) {
     let dependency: ResolvedModule;
@@ -53,13 +55,21 @@ export function finishPreparation(
       refuseImportFormat(dependency);
       dependencies.push({ specifier, resolved: dependency });
     } catch (error) {
-      return { resolved, source, transformed, dependencies, unresolved: { error } };
+      return {
+        resolved,
+        source,
+        transformed,
+        dependencies,
+        dependencyBySpecifier,
+        unresolved: { error },
+      };
     }
     const unresolved = onResolved?.(dependency);
-    if (unresolved) return { resolved, source, transformed, dependencies, unresolved };
+    if (unresolved)
+      return { resolved, source, transformed, dependencies, dependencyBySpecifier, unresolved };
   }
   if (mode === 'sync' && transformed.hasTopLevelAwait) {
-    return { resolved, source, transformed, dependencies };
+    return { resolved, source, transformed, dependencies, dependencyBySpecifier };
   }
   if (
     mode === 'async' &&
@@ -71,6 +81,7 @@ export function finishPreparation(
       source,
       transformed,
       dependencies,
+      dependencyBySpecifier,
       directFactory: compileEsmBody(
         resolved,
         transformed,
@@ -85,6 +96,7 @@ export function finishPreparation(
     source,
     transformed,
     dependencies,
+    dependencyBySpecifier,
     factory: compileEsmBody(
       resolved,
       transformed,

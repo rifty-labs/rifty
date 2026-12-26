@@ -28,16 +28,29 @@ function linkedDependencyJob(
   specifier: string,
   deps: EsmLoaderDeps,
 ): EsmJob | undefined {
-  const dependency = job.prepared?.dependencies.find(
-    (candidate) => candidate.specifier === specifier,
-  );
+  const dependency = preparedDependency(job, specifier);
   if (!dependency || dependency.resolved.kind !== 'esm') return undefined;
   const record = deps.registry.get(moduleKey(dependency.resolved));
   return record ? currentJob(record, deps) : undefined;
 }
 
-function preparedDependency(job: EsmJob, specifier: string): PreparedDependency | undefined {
-  return job.prepared?.dependencies.find((candidate) => candidate.specifier === specifier);
+export function preparedDependency(job: EsmJob, specifier: string): PreparedDependency | undefined {
+  const prepared = job.prepared;
+  if (!prepared) return undefined;
+  const { dependencies } = prepared;
+  if (dependencies.length <= 1) {
+    return dependencies[0]?.specifier === specifier ? dependencies[0] : undefined;
+  }
+
+  // Star resolution visits every request for each candidate name. Only the requests are stable.
+  if (!prepared.dependencyBySpecifier) {
+    const index = new Map<string, PreparedDependency>();
+    for (const dependency of dependencies) {
+      if (!index.has(dependency.specifier)) index.set(dependency.specifier, dependency);
+    }
+    prepared.dependencyBySpecifier = index;
+  }
+  return prepared.dependencyBySpecifier.get(specifier);
 }
 
 function staticNamesCeiling(importer: EsmJob, dependency: PreparedDependency): NotImplementedError {
