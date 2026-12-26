@@ -24,7 +24,8 @@ Each new Chromium adds names. rifty itself needs many of them after the program 
    (`realmRecord`): copies of a module in separate bundles must still meet, so one name has to be there.
 4. An exception is a name whose absence breaks a program that works, one installed bytes read, or one the engine does not let go.
    Each has its row with the reason: compat process.md, "Global names".
-5. An embedder's own enumerable value on the Worker's global stays: it put it there for its programs.
+5. A value the embedder puts on such a Worker's global goes too: its programs get values in `env`. Kept at first, it showed
+   them Vite's dev `define` (`__filename` as `/typescript.js`), which `web-worker`@1.3.0 took for its own path.
 6. A realm of the embedder's keeps every name it had: its own code there may use `self` or `postMessage`, and one import
    of a library must not break that. So the runtime Worker (`runtime.eval`), the no-COI toolchain Worker (project
    commands, `runBin`), `runNodeEntry` and `createModuleLoader` never do this. Their programs see the browser's names

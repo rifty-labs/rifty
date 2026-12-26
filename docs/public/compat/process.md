@@ -247,6 +247,7 @@ with live Node; these rows are every difference.
 |---|---|---|
 | `DOMMatrix` | ⚠️ | Extra, the browser's. pdf-parse@2.4.5 fails at load without it: its Node source of one is the native `@napi-rs/canvas`. Goes when rifty can load that package or a replacement. Absent on the isolate host |
 | `PERSISTENT`, `TEMPORARY` | ⚠️ | Extra, Chromium's non-configurable constants `1` and `0`: nothing can remove them |
+| The global's prototype | ⚠️ | The browser's: it holds `PERSISTENT` and `TEMPORARY`, and `Object.setPrototypeOf(globalThis, …)` throws (an immutable prototype). `web-worker`@1.5.0 rebuilds it in each Worker and fails: `Property description must be an object: 0` |
 | `addEventListener`, `removeEventListener`, `dispatchEvent` | ⚠️ | `typeof` is `'undefined'` as in Node, but `'addEventListener' in globalThis` is `true`: the browser's global inherits them from `EventTarget`, whose prototype programs use, so an own `undefined` covers each |
 | `Symbol.for('rifty.realm.v1')` | ⚠️ | Extra, non-enumerable, all hosts: what rifty keeps once per realm, shared by separately built bundles. It holds no reach beyond the program's own Worker (isolate host: no host function) |
 | `ª` | ⚠️ | Extra, non-enumerable, all hosts: the async context mark in rewritten source reads it by name |
@@ -257,8 +258,7 @@ with live Node; these rows are every difference.
 | `Navigator` | ❌ | Missing in browsers: `navigator` is the browser's object (row "Guest `navigator`"; `backlog/runtime-js/browser-host-guest-navigator`) |
 | `SharedArrayBuffer` | ❌ | Missing on a page without cross-origin isolation: the browser has none there |
 
-An enumerable value the embedder puts on the Worker's global stays visible to its programs (the dev server of Vite puts
-the app's `define` there).
+A value the embedder puts on the global of such a Worker is not there either: pass it to its programs in `env`.
 
 **The embedder's own page or Worker keeps its global.** Importing a public entry of rifty takes no name away and adds two
 non-enumerable ones, `Symbol.for('rifty.realm.v1')` and `ª`; importing `@riftydev/isolate-host` and using it adds none.

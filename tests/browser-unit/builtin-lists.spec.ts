@@ -42,8 +42,6 @@ const NODE_ONLY_GLOBALS = ['Buffer', 'clearImmediate', 'global', 'process', 'set
 /** Of `runtime.eval`, the host's console. */
 const CONSOLE_GLOBALS = ['__riftyImport', 'require'];
 const TOOLCHAIN_GLOBALS = ['Symbol(rifty.runtime-js.sandbox-toolchain.v1)'];
-/** The dev server's own: Vite puts the app's `define` on the global of a `?worker` import. */
-const VITE_DEV_GLOBALS = ['__dirname', '__filename'];
 const workspacePath = process.cwd().replaceAll('\\', '/');
 /** Live Node's, of a file: `-e` and stdin put `require`, `module`, … on the global. */
 let nodeGlobals: readonly string[];
@@ -132,7 +130,7 @@ next(() => spawn('node', ['list.cjs'], { stdio: 'inherit' }))
     for (const name of ['child_process', 'worker_threads', 'vm', 'wasi', 'net', 'http', 'https'])
       expect(lists[0]?.builtins).toContain(name);
     expect(lists[0]?.builtins.at(-1)).toBe('sqlite');
-    for (const list of lists) expectGlobals(list, VITE_DEV_GLOBALS, ['Navigator']);
+    for (const list of lists) expectGlobals(list, [], ['Navigator']);
   } finally {
     await closeOwner(page);
   }
