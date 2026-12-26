@@ -242,6 +242,120 @@ const rest = async ({ port, end }) => {
     return 'starts';
   });
   attempt("on('close')", () => typeof new MessageChannel().port1.on('close', () => {}));
+  attempt("on('close') of a kept end", () => {
+    const { port1, port2 } = new MessageChannel();
+    new Worker('', { eval: true }).postMessage(port2, [port2]);
+    return typeof port1.on('close', () => {}).unref;
+  });
+  attempt("an end moved after its pair's on('close')", () => {
+    const { port1, port2 } = new MessageChannel();
+    port1.on('close', () => {});
+    structuredClone(port2, { transfer: [port2] });
+    return 'goes';
+  });
+})();
+`;
+
+// `'close'` of a pair that stays here: when, after which messages, to whom, with what.
+const PORT_CLOSE = `const { MessageChannel } = require('node:worker_threads');
+const turn = () => new Promise((resolve) => setTimeout(resolve, 10));
+const pair = (name, run) => {
+  const { port1, port2 } = new MessageChannel();
+  const seen = [];
+  const log = (text) => (...args) => seen.push([text, ...args.map((a) => (typeof a === 'object' ? a.type : a))].join(' '));
+  return run(port1, port2, log).then(() => console.log(name + ': ' + seen.join(', ')));
+};
+(async () => {
+  await pair('order', async (a, b, log) => {
+    a.on('close', function (event) { log('a')(this === a, event.target === a, event instanceof Event); });
+    b.once('close', log('b'));
+    b.addEventListener('close', log('web'));
+    a.on('message', log('a got'));
+    b.on('message', log('b got'));
+    a.postMessage(1);
+    b.postMessage(2);
+    a.close(log('callback'));
+    log('sync')();
+    process.nextTick(log('tick'));
+    setImmediate(log('immediate'));
+    await turn();
+    a.close(log('never'));
+    b.close();
+    a.on('close', log('never'));
+    await turn();
+  });
+  await pair('unread', async (a, b, log) => {
+    a.on('close', log('close'));
+    b.postMessage(1);
+    b.postMessage(2);
+    b.close();
+    await turn();
+    log('still')();
+    a.on('message', log('got'));
+    await turn();
+  });
+  await pair('unread, started', async (a, b, log) => {
+    a.on('close', log('close'));
+    b.postMessage(1);
+    b.close();
+    await turn();
+    log('still')();
+    a.start();
+    await turn();
+  });
+  await pair('started, nobody listens', async (a, b, log) => {
+    a.start();
+    b.postMessage(1);
+    await turn();
+    a.on('message', log('got'));
+    a.on('close', log('close'));
+    b.postMessage(2);
+    b.close();
+    await turn();
+  });
+  await pair('late', async (a, b, log) => {
+    b.close();
+    a.on('close', log('same turn'));
+    await turn();
+    a.on('close', log('never'));
+    await turn();
+  });
+  await pair('posted by a closed end', async (a, b, log) => {
+    a.addEventListener('close', log('web'));
+    b.postMessage(1);
+    b.close();
+    b.postMessage(2);
+    a.postMessage(3);
+    await turn();
+    log('still')();
+    a.on('message', log('got'));
+    await turn();
+  });
+  await pair('left', async (a, b, log) => {
+    const off = log('never');
+    a.on('close', off);
+    b.on('close', { handleEvent: log('object') });
+    a.close();
+    a.off('close', off);
+    await turn();
+  });
+  await pair('closed by a message', async (a, b, log) => {
+    a.on('close', log('a'));
+    b.on('close', log('b'));
+    a.on('message', (value) => { log('got')(value); a.close(); });
+    b.postMessage(1);
+    await turn();
+  });
+  await pair('a throw', async (a, b, log) => {
+    process.once('uncaughtException', (error) => log(error.message)());
+    a.on('close', () => { throw new Error('thrown'); });
+    b.on('close', log('b'));
+    a.close();
+    await turn();
+  });
+  const last = new MessageChannel();
+  last.port2.on('close', () => console.log('holds the process'));
+  last.port2.close();
 })();
 `;
 
@@ -588,6 +702,11 @@ export const receiveMessagePrograms: readonly NodeFileProgram[] = [
     // What the synchronous read refuses by name (Node reads them); events still bring them.
     name: 'worker-threads-receive-message-refusals',
     files: { 'main.js': REFUSED_MAIN, 'w.cjs': REFUSED_THREAD },
+    argv: ['main.js'],
+  },
+  {
+    name: 'worker-threads-port-close',
+    files: { 'main.js': PORT_CLOSE },
     argv: ['main.js'],
   },
   {

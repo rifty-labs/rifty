@@ -1,0 +1,2 @@
+- Vitest 3 runs its tests in its default pool (`forks`). `node:worker_threads` has `MessagePort` and `BroadcastChannel`, `node:url` has `URLPattern`: the global classes, as Node.
+- `MessagePort`: `'close'` listeners and `close(callback)` are called as Node's when both ends of the pair are in one thread. An end in another thread still refuses `on('close')` by name, and now so does moving an end of a pair that has such a listener. `start()` with no listener loses what arrives, as Node.

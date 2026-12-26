@@ -1,9 +1,9 @@
 ---
 area: runtime-js
 status: draft
-title: "`url.URLPattern` and `url.fileURLToPathBuffer` exist as in Node"
+title: "`url.fileURLToPathBuffer` exists as in Node, and `url.URLPattern` in the isolate guest"
 created: 2026-11-24
-why: rifty's `node:url` has neither member on any host (`typeof url.URLPattern` → `'undefined'`; `import { URLPattern } from 'node:url'` a link-time SyntaxError), Node v24.16.0 has both
+why: rifty's `node:url` has no `fileURLToPathBuffer` on any host, and no `URLPattern` in the isolate guest (browser hosts: the global one since 2026-12-27); both read `undefined`, Node v24.16.0 has both
 sources: [docs/adr/runtime-js/0574-generate-legacy-node-url-and-node-querystring-from-pinned-node-sources.md, docs/adr/runtime-js/0443-named-loud-builtin-members-for-linked-unsuppliable-edges.md, docs/adr/runtime-js/0464-named-loud-members-for-charted-unclaimed-mode-ceilings.md, docs/public/compat/modules.md]
 code: [packages/runtime-js/src/builtins/url.ts, packages/runtime-js/src/builtins/url-legacy/bindings.ts]
 ---

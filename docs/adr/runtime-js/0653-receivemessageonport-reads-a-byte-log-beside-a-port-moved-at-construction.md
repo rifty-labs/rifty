@@ -32,7 +32,8 @@ since ADR-0647; the answer sat in a port no one could read.
    listen, one rifty listener takes the message and gives it to all of them in one turn (ADR-0664): the
    browser would run ticks and promise jobs between them. One alone, each port of rifty's own among them,
    hears the browser's event. The other emitter methods
-   throw by name, and so does a `'close'` listener: Chromium fires no such event.
+   throw by name, and so does a `'close'` listener of a pair split between threads: Chromium fires no such
+   event (a pair that is here whole: ADR-0447, Close).
 6. In the thread, a `'message'` listener on such a port holds it, as Node's: a thread that only
    listens there would end under a waiting creator. The kept end's `close()` sends one last message, a token
    only the two ends know, after everything it posted; the thread's end drops it and lets go.
