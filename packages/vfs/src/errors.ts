@@ -12,6 +12,17 @@ export class VfsError extends Error {
   }
 }
 
+/** A later piece failed. The preceding writes have already returned their end offset. */
+export class PartialWriteError extends VfsError {
+  constructor(
+    cause: VfsError,
+    readonly bytesWritten: number,
+    readonly end: number,
+  ) {
+    super(cause.code, cause.path, cause.message, { cause });
+  }
+}
+
 /** The store-internal signal (ADR-0596): `path` (normalized) is a link the walk must follow. */
 export function linkAt(path: string): VfsError {
   return new VfsError('ELINK', path, `ELINK: ${path} is a symbolic link to follow`);

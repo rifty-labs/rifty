@@ -12,7 +12,7 @@
  * `fd_datasync`, `fd_sync`, `fd_fdstat_set_rights`).
  */
 import type { VfsDirent } from '@riftydev/vfs';
-import { syncMirror } from '@riftydev/vfs/internal';
+import { PartialWriteError, syncMirror } from '@riftydev/vfs/internal';
 import {
   E_BADF,
   E_INVAL,
@@ -142,7 +142,9 @@ function fileIo(
       if (offset === undefined) entry.cursor = position + length;
     }
   } catch (err) {
-    return errToWasiErrno(err);
+    if (op !== 'write' || !(err instanceof PartialWriteError)) return errToWasiErrno(err);
+    length = err.bytesWritten;
+    if (offset === undefined) entry.cursor = err.end;
   }
   view.setUint32(result, length, true);
   return E_SUCCESS;

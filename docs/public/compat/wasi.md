@@ -22,22 +22,22 @@ implemented — call returns `E_NOSYS` and behaviour is documented.
 | `fd_advise` | ⚠️ | Returns `E_SUCCESS` (advisory hint; honest no-op) |
 | `fd_allocate` | ❌ | `E_NOSYS` — meaningless for in-memory backend |
 | `fd_close` | ✅ | Closes the open file even after renumbering onto stdio. Original stdio stays open. |
-| `fd_datasync` | ⚠️ | Returns `E_SUCCESS` — in-memory writes are immediately durable |
+| `fd_datasync` | ⚠️ | Same OPFS limit as `fd_sync` below |
 | `fd_fdstat_get` | ✅ | Reports filetype, fdflags, rights bag for files/dirs/stdio |
 | `fd_fdstat_set_flags` | ⚠️ | Mutates fd's `fdflags` field; `O_NONBLOCK` on stdin is kept and reported, a read still waits ([*Polling stdin*](#polling-stdin)) |
 | `fd_fdstat_set_rights` | ❌ | `E_NOSYS` — per-fd rights downgrade not modelled |
 | `fd_filestat_get` | ✅ | Reports the open file’s size, mtime and link count (0 after unlink). atime/ctime = 0. |
 | `fd_filestat_set_size` | ✅ | Enforces `RIGHTS_FD_FILESTAT_SET_SIZE` (`E_NOTCAPABLE` if absent); truncates the open file or extends it with zeros, preserving the cursor. Invalid/unsafe sizes → `E_INVAL` |
 | `fd_filestat_set_times` | ✅ | As `path_filestat_set_times`; stdio → `E_NOTCAPABLE` (uvwasi on a pipe) |
-| `fd_pread` | ✅ | Positional read from the open file, leaves cursor unchanged and enforces `RIGHTS_FD_READ` + `RIGHTS_FD_SEEK` per preview1 (`E_NOTCAPABLE` if absent). Invalid/unsafe offsets → `E_INVAL`; out-of-memory iovecs → `E_FAULT` |
+| `fd_pread` | ✅ | Positional read from the open file, leaves cursor unchanged and enforces `RIGHTS_FD_READ` + `RIGHTS_FD_SEEK` per preview1 (`E_NOTCAPABLE` if absent). Invalid/unsafe offsets → `E_INVAL`; out-of-bounds iovecs → `E_OVERFLOW` |
 | `fd_prestat_get` | ✅ | Reports preopen type + name length |
 | `fd_prestat_dir_name` | ✅ | Copies preopen name into guest memory |
-| `fd_pwrite` | ✅ | Positional write to the open file (at EOF under `FDFLAGS_APPEND`, as on Linux), leaves cursor unchanged, zero-fills gaps, enforces `RIGHTS_FD_WRITE` + `RIGHTS_FD_SEEK` per preview1 (`E_NOTCAPABLE` if absent). Invalid/unsafe offsets → `E_INVAL`; out-of-memory iovecs → `E_FAULT` |
+| `fd_pwrite` | ✅ | Positional write to the open file (at EOF under `FDFLAGS_APPEND`, as on Linux), leaves cursor unchanged, zero-fills gaps, enforces `RIGHTS_FD_WRITE` + `RIGHTS_FD_SEEK` per preview1 (`E_NOTCAPABLE` if absent). Invalid/unsafe offsets → `E_INVAL`; out-of-bounds iovecs → `E_OVERFLOW` |
 | `fd_read` | ✅ | Reads by range from the open file and enforces `RIGHTS_FD_READ` (`E_NOTCAPABLE` if absent); stdin (fd 0) pulls from `WasiOptions.stdio.read` or the `stdin` callback, with a residual buffer for chunked delivery, EOF on an empty chunk / `null` (ADR-0049 — esbuild's `transform` surface feeds source over stdin). Pulls once, only while nothing is read yet, asking for all iovecs' capacity: a multi-iovec read fills them from what is available, as POSIX `readv`; a source errno reaches the guest |
 | `fd_readdir` | ✅ | Enumerates VFS dir entries with a real `d_type` (ADR-0041; 7 for a link, ADR-0596) in 24-byte dirents, the last one cut at the buffer's end. Returns `E_NOTDIR` (not `E_BADF`) on a valid non-directory fd so Go/WASIp1 guests (esbuild) treat it as "file, read it as one" rather than a hard error (ADR-0049). Cookie semantics per preview1 — each entry emits `d_next = index + 1`, the call skips entries with `index < cookie`, so paginating guests get every entry exactly once. Stable ordering assumes the backend's `readdirSync` is deterministic for a fixed tree (MemoryFsSync + OpfsFsSync satisfy this) |
 | `fd_renumber` | ✅ | Moves the fd and closes a displaced file |
 | `fd_seek` | ✅ | All three `whence` modes; enforces `RIGHTS_FD_SEEK` (`E_NOTCAPABLE` if absent); negative results or unsafe offsets → `E_INVAL` |
-| `fd_sync` | ⚠️ | `E_SUCCESS`, right for a store in memory; on OPFS it answers before the bytes are durable. Owner: `backlog/runtime-js/fs-write-file-flush-ignored` |
+| `fd_sync` | ⚠️ | Returns `E_SUCCESS` without asking the store. On OPFS, a Workbench flush is the durability barrier (`backlog/runtime-js/fs-write-file-flush-ignored`). |
 | `fd_tell` | ✅ | Returns current cursor |
 | `fd_write` | ⚠️ | Writes one range per call to the open file, at its cursor or at EOF under `FDFLAGS_APPEND`. Stdio: bytes (a copy) to `WasiOptions.stdio.write` — `node:wasi` and its rows below; a sink errno reaches the guest (after a written iovec: the count written, as POSIX `writev`). Caveat: the `stdout`/`stderr` text callbacks (`runWasi`, the kernel WASI runner) get each iovec decoded alone — a BOM per write dropped, invalid bytes → U+FFFD, a split code point broken (backlog `runtime-wasi/wasi-guest-bytes-decode`). Enforces `RIGHTS_FD_WRITE` — returns `E_NOTCAPABLE` if absent (preview1 errno for rights violations). Directory fds → `E_ISDIR`, stdin → `E_BADF` (was: silent fake success). |
 | `path_create_directory` | ✅ | Non-recursive; `EEXIST` mapped from VFS |
@@ -67,6 +67,12 @@ implemented — call returns `E_NOSYS` and behaviour is documented.
 - **Not implemented — honest `E_NOSYS` (❌):** 7 — `fd_allocate`, `fd_fdstat_set_rights`, `proc_raise`, `sock_*` (4).
 
 ## Notes
+
+- Over sync RPC, `fd_write` and `fd_pwrite` send at most 256 KiB per exchange
+  (ADR-0576). Another writer can append between pieces. Each append uses the
+  current end. If the store refuses a later piece, WASI reports the acknowledged
+  byte count. Only `fd_write` advances the cursor, to the last acknowledged end.
+  A first-piece failure returns its errno. See `wasi-open-file-rpc.test.ts`.
 
 - The `wasi-link.test.ts` smoke test asserts every name above is a function
   in the `wasi_snapshot_preview1` namespace. New WASI revisions add syscalls;

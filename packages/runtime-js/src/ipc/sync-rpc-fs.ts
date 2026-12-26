@@ -10,8 +10,12 @@
 
 import { assertGuestAlive, atGuestDeath } from '@riftydev/kernel/internal';
 import type { FsSync, OpenFile, VfsDirent, VfsErrorCode } from '@riftydev/vfs';
-import { VfsError } from '@riftydev/vfs/internal';
-import { assertReadRange, assertWriteRange } from '@riftydev/vfs/internal';
+import {
+  PartialWriteError,
+  VfsError,
+  assertReadRange,
+  assertWriteRange,
+} from '@riftydev/vfs/internal';
 import { setSyncMirror } from '../builtins/fs-sync-mirror.ts';
 import {
   FS_METHODS,
@@ -250,7 +254,16 @@ export class SyncRpcFsSync implements FsSync, ReadFileHeadSource {
     let offset = 0;
     do {
       const piece = data.subarray(offset, offset + FS_RPC_CHUNK);
-      const reply = this.callFsBinary(method, encodeFsWriteRangeRequest(path, piece, at));
+      let reply: unknown;
+      try {
+        reply = this.callFsBinary(method, encodeFsWriteRangeRequest(path, piece, at));
+      } catch (error) {
+        // Preserve the store error for fs. WASI can report a short write on a definite refusal.
+        if (method === FS_METHODS.fdWrite && offset > 0 && error instanceof VfsError) {
+          throw new PartialWriteError(error, offset, end);
+        }
+        throw error;
+      }
       if (typeof reply !== 'number') {
         throw new TypeError(`sync-rpc-fs: range write reply for ${path} must be a number`);
       }
