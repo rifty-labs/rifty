@@ -143,13 +143,15 @@ class FileSink implements Writer {
       return;
     }
     deferredSink = this;
-    this.draining = Promise.resolve().then(() => this.sendDeferred());
+    const deferral: Promise<void> = Promise.resolve().then(() => {
+      if (this.draining === deferral) this.sendDeferred();
+    });
+    this.draining = deferral;
   }
 
   /** This turn's writes, now; once. */
   private sendDeferred(): void {
-    if (deferredSink !== this) return;
-    deferredSink = undefined;
+    if (deferredSink === this) deferredSink = undefined;
     this.draining = undefined;
     this.drain();
   }
