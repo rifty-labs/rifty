@@ -86,17 +86,22 @@ Amended: 2026-12-20 — §2, §5, §6: a member that is a function in Node reads
 >   `Response` and `Request` refuse before any body is read. A realm whose list names neither the
 >   group nor its absence gets the group from `nodeFetch` (`NodeFetch.webStreams`), as base carried
 >   web streams before; with a part that brings none (`fetchAbsent`) it throws a `TypeError` at
->   `installFetchGlobals`.
+>   `installFetchGlobals`, naming both lists: on 0.14.0 that composition had Node's web streams from
+>   base, so it breaks (runtime-js changelog).
 >
-> Without the capability, no web stream can be made. A clone or transfer of one cannot be reached,
-> and neither can `MessageEvent.data` carrying one or `stream/consumers` over one. A stand-in in a
+> Without the capability, no Node web stream can be made. A clone or transfer of one cannot be
+> reached, and neither can `MessageEvent.data` carrying one or `stream/consumers` over one. A stand-in in a
 > transfer list fails as any function does (DataCloneError, in Chromium's wording). Rifty's own I/O
 > reads the host's classes, captured before the realm's install: snapshot fetch and decompression
 > (`host-fetch.ts`), the unpacker, and each VFS's `openReadable` (`HostReadableStream`). Differences
 > that stay: `FileHandle.readableWebStream` remains the base's ceiling whether the group is composed
 > or not. A browser-only global whose class derives from the browser's stream classes is not
-> touched; the spec attaches the list. Rows: unit `absent-builtins-node.test.ts` (web streams
-> absent: shared identity, members against live Node), runtime-js `groups/web-streams-absent.test.ts`;
+> touched, stock or set: through it a guest reaches the browser's own (`Object.getPrototypeOf(
+> FileSystemWritableFileStream)` is the native `WritableStream`; `createWritable()` on an OPFS
+> handle makes one), which clone, transfer and consumers take as the host's; the spec attaches the
+> list. Rows: unit `absent-builtins-node.test.ts` (web streams
+> absent: shared identity, members against live Node), runtime-js `groups/web-streams-absent.test.ts`,
+> `groups/web-streams-absent-host-io.test.ts` (host classes taken before the stand-ins);
 > no-COI `no-coi-uncomposed-module.spec.ts` (every way in, owner and child, with zlib and without),
 > `no-coi-frontend-build-set.spec.ts`.
 

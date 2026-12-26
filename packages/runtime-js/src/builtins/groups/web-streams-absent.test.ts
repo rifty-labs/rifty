@@ -23,7 +23,7 @@ describe('web streams in a realm', () => {
     const host = globalThis.ReadableStream;
     expect(() => installFetchGlobals(io.fetchAbsent)).toThrow(
       new TypeError(
-        "This realm's builtin list names neither webStreamsBuiltins nor webStreamsAbsent ('web-streams')",
+        "This realm's builtin list names neither webStreamsBuiltins (@riftydev/runtime-js/internal/builtins/web-streams) nor webStreamsAbsent (@riftydev/io): capability 'web-streams'",
       ),
     );
     expect(globalThis.ReadableStream).toBe(host);

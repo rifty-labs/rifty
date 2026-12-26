@@ -52,7 +52,7 @@ export function installFetchGlobals(part: NodeFetch, target: FetchTarget = globa
     captureHostStreams();
     if (webStreams === undefined)
       throw new TypeError(
-        "This realm's builtin list names neither webStreamsBuiltins nor webStreamsAbsent ('web-streams')",
+        "This realm's builtin list names neither webStreamsBuiltins (@riftydev/runtime-js/internal/builtins/web-streams) nor webStreamsAbsent (@riftydev/io): capability 'web-streams'",
       );
     webStreams.install();
     installBlobKeepalive(globalThis);

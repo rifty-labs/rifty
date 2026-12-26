@@ -1,17 +1,23 @@
 /**
- * Node's file streams take nothing from the web stream globals: a program that replaces them before
- * it reads still reads every byte, in the same chunks. Rifty's read goes through the async VFS's
- * `openReadable` (the parity runner's mirror has none: out of its reach), rifty's own I/O over the
- * host's `ReadableStream` captured at load. Oracle: this process's own `node:fs` over the same bytes.
+ * A guest's file streams take nothing from the web stream globals: a program that replaces them
+ * (or a realm whose globals are the 'web-streams' absence's stand-ins) still reads every byte, in
+ * Node's chunks. The guest's `fs.createReadStream` is Node's core `ReadStream` over `fs.read`
+ * (`installRootStreams`), not rifty's `openReadable` one. Oracle: this process's own `node:fs`.
  */
 import * as nodeFs from 'node:fs';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
-import { createReadStream } from '../../../packages/runtime-js/src/builtins/fs-streams.ts';
 import { resetSyncMirror } from '../../../packages/runtime-js/src/builtins/fs-sync-mirror.ts';
-import { promises as fsp, writeFileSync } from '../../../packages/runtime-js/src/builtins/fs.ts';
+import fsModule, {
+  promises as fsp,
+  writeFileSync,
+} from '../../../packages/runtime-js/src/builtins/fs.ts';
+import { installRootStreams } from '../../../packages/runtime-js/src/builtins/process-streams.ts';
+
+// The guest's `fs` stream members, as a program realm binds them.
+installRootStreams(process);
 
 afterEach(() => {
   resetSyncMirror();
@@ -49,7 +55,7 @@ it('createReadStream reads past replaced web stream globals, in Node chunks', as
   const dir = mkdtempSync(join(tmpdir(), 'rifty-read-stream-'));
   const saved = NAMES.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
   try {
-    // The memory mirror paired with its async VFS, as a program realm's (`createReadStream` reads it).
+    // The memory mirror paired with its async VFS, as a program realm's.
     resetSyncMirror();
     nodeFs.writeFileSync(join(dir, 'big.bin'), bytes);
     writeFileSync('/big.bin', bytes);
@@ -65,7 +71,7 @@ it('createReadStream reads past replaced web stream globals, in Node chunks', as
         configurable: true,
       });
     for (const options of READS)
-      expect(await sizes(createReadStream as Reader, '/big.bin', options)).toBe(
+      expect(await sizes(fsModule.createReadStream as Reader, '/big.bin', options)).toBe(
         await sizes(nodeFs.createReadStream as Reader, join(dir, 'big.bin'), options),
       );
   } finally {

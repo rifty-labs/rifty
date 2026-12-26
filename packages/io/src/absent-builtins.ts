@@ -55,7 +55,6 @@ import { refuseWebStreams } from './streams/host.ts';
 
 // Captured at load: the factory runs at a guest's first require, after it may have replaced them.
 const defineProperty = Object.defineProperty;
-const getOwnPropertyDescriptor = Object.getOwnPropertyDescriptor;
 const apply = Reflect.apply;
 // Read by the first group made, at load too: a top-level read of it a bundler keeps in every entry.
 let bind: typeof Function.prototype.bind;
@@ -369,7 +368,7 @@ function installWebStreamsAbsent(): void {
  * At `installFetchGlobals`, once the realm's list is whole: each global `node:stream/web`'s own
  * stand-in, as Node's global is its export, defined as the group defines Node's; where their owner
  * stays, Blob's `stream` and each stream core's `toWeb`/`fromWeb` (made with a child's core too,
- * after guest code: planned here) stand-ins under the attributes they had.
+ * after guest code: planned here) stand-ins under Node's attributes.
  */
 function installWebStreamGlobals(): void {
   bind ??= Function.prototype.bind;
@@ -409,15 +408,14 @@ function installWebStreamGlobals(): void {
     }
   });
 }
-/** A kept owner's function as a stand-in, under the attributes it had. */
+/** A kept owner's function as a stand-in; each of these is a plain method in Node (and the host). */
 function refuseMember(owner: object, key: string, feature: string, fn: Fn): void {
-  const had = getOwnPropertyDescriptor(owner, key);
   defineProperty(owner, key, {
     __proto__: null,
     value: standIn(fn, feature, noWebStreams),
-    writable: had?.writable ?? true,
-    enumerable: had?.enumerable ?? true,
-    configurable: had?.configurable ?? true,
+    writable: true,
+    enumerable: true,
+    configurable: true,
   } as PropertyDescriptor);
 }
 
