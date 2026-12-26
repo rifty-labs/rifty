@@ -203,6 +203,28 @@ describe('applyEdits: lines', () => {
       'x\r\n\u2028\u2029\ne',
     );
   });
+  it('keeps apart a CR and an LF that a replaced range parted', () => {
+    expect(applyEdits('a\rb\nc', [[{ start: 2, end: 3, text: '' }]]).body).toBe('a\r \nc');
+    expect(applyEdits('a\rb\nc', [[{ start: 0, end: 4, text: 'x' }]]).body).toBe('x\r \nc');
+  });
+  it('costs an edit before a line end what one before a space costs', () => {
+    const cost = (line: string): number => {
+      const count = 8000;
+      const source = line.repeat(count);
+      const edits = Array.from({ length: count }, (_, i): EsmEdit => {
+        const start = i * line.length;
+        return { start, end: start + 3, open: '(', close: `);${'.'.repeat(80)}` };
+      });
+      const times = [0, 1, 2].map(() => {
+        const from = performance.now();
+        applyEdits(source, [edits]);
+        return performance.now() - from;
+      });
+      return Math.min(...times);
+    };
+    // About 1; reading the text back at each line end made it some hundred.
+    expect(cost('abc\n') / cost('abc \n')).toBeLessThan(20);
+  });
   it('throws on a text with a line end of its own', () => {
     for (const edit of [
       { start: 0, end: 1, text: 'x\n' },
