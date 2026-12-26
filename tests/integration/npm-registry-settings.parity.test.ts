@@ -306,6 +306,33 @@ it.each(Object.keys(ROWS))('%s', async (name) => {
   }
 });
 
+const base64 = (text: string) => Buffer.from(text).toString('base64');
+it.each([
+  ['user:pass@ stays percent-encoded', 'joe:p%40s%25@', []],
+  ['user:pass@ outside ASCII', 'joe:пароль@', []],
+  ['username and _password outside ASCII', '', ['username=я', `_password=${base64('пароль')}`]],
+  [
+    '_password that is not UTF-8',
+    '',
+    ['username=joe', `_password=${Buffer.from([0xe9]).toString('base64')}`],
+  ],
+  ['_password as base64url, unpadded', '', ['username=joe', '_password=Pz8-_w']],
+])('Basic is written as npm writes it: %s', async (_name, login, keys) => {
+  const npmrc =
+    scope('own').replace('//', `//${login}`) + keys.map((key) => keyed('own', key)).join('');
+  const sent = async (run: (files: Files, line: string) => Promise<unknown>) => {
+    asked.length = 0;
+    await run(
+      { '.npmrc': npmrc, 'package.json': JSON.stringify({ dependencies: DEPENDENCIES }) },
+      'npm install',
+    );
+    return [...new Set(asked)];
+  };
+  const npm = await sent(beside.npm);
+  expect(npm).toEqual([expect.stringMatching(/^own npm\/@acme\/secret Basic \S+$/)]);
+  expect(await sent(beside.riftyOn('coi'))).toEqual(npm);
+});
+
 it.each([
   'registry',
   'registry --no-workspaces',

@@ -77,6 +77,10 @@ it('a private package of the connected registry: says that the key was not sent'
   await expect(registry.getPackument('@acme/secret')).rejects.toThrow(
     /^Failed to fetch packument @acme\/secret: 404: the key for https:\/\/registry\.npmjs\.org\/ was not sent, it would pass through the registry proxy$/,
   );
+  // The address of `.npmrc`, not the embedder's `https://packages.test`.
+  await expect(
+    registry.getTarball('https://registry.npmjs.org/@acme/secret/-/secret-1.0.0.tgz'),
+  ).rejects.toThrow(/404: the key for https:\/\/registry\.npmjs\.org\/ was not sent/);
 });
 
 it('an address that is not one is named without its text', async () => {
@@ -85,11 +89,17 @@ it('an address that is not one is named without its text', async () => {
   );
 });
 
-it('a key no header can carry is not quoted', async () => {
-  const { registry } = await registryWith(
-    `registry=http://127.0.0.1:9/\n//127.0.0.1:9/:_authToken=${SECRET}\u0001\n`,
-  );
+const NO_HEADER = 'the key for http://127.0.0.1:9/ has a character no HTTP header can carry';
+it.each([
+  [`_authToken=${SECRET}я`, NO_HEADER],
+  [`_authToken=${SECRET}\u0001`, NO_HEADER],
+  [
+    `username=joe\n//127.0.0.1:9/:_password=${SECRET}!`,
+    "the //127.0.0.1:9/:_password of npm's settings is not base64",
+  ],
+])('a key that cannot be sent is refused without its text: %j', async (key, message) => {
+  const { registry } = await registryWith(`registry=http://127.0.0.1:9/\n//127.0.0.1:9/:${key}\n`);
   const error = await registry.getPackument('open').catch((failure) => failure);
-  expect(String(error)).toMatch(/^Error: http:\/\/127\.0\.0\.1:9\/ is down, or does not let/);
-  expect(JSON.stringify([error.message, String(error.cause)])).not.toContain(SECRET);
-}, 15_000);
+  expect(error.message).toBe(message);
+  expect(error.cause).toBeUndefined();
+});

@@ -24,6 +24,16 @@ function addressOf(text: string, setting: string): Address {
     : { url };
 }
 
+/** UTF-8 on both sides, as npm's `auth.js` writes it. */
+function loginOf(name: string, password: string, setting: string): string {
+  if (!/^(?:[\w+/-]{4})*(?:[\w+/-]{2,3}=*)?$/.test(password))
+    throw new Error(`the ${setting} of npm's settings is not base64`);
+  const base64 = password.replaceAll('-', '+').replaceAll('_', '/').replaceAll('=', '');
+  const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+  const login = new TextEncoder().encode(`${name}:${new TextDecoder().decode(bytes)}`);
+  return btoa(String.fromCharCode(...login));
+}
+
 /** `own`: npm's settings name a registry the proxy does not serve. */
 export async function projectRegistry(
   vfs: Vfs,
@@ -61,10 +71,16 @@ export async function projectRegistry(
       const auth = setting(`${at}:_auth`);
       if (auth) return `Basic ${auth}`;
       const [name, password] = [setting(`${at}:username`), setting(`${at}:_password`)];
-      if (name && password) return `Basic ${btoa(`${name}:${atob(password)}`)}`;
+      if (name && password) return `Basic ${loginOf(name, password, `${at}:_password`)}`;
     }
     const isElsewhere = url.host !== registry.host || url.href === registry.href;
     return isElsewhere ? undefined : keyOf(registry, registry);
+  };
+  /** Refused here, by node-fetch's rule: the browser's error may quote it. */
+  const authorizationOf = ({ url, basic }: Address, registry = url): string | undefined => {
+    const key = keyOf(url, registry) ?? basic;
+    if (key === undefined || /^[\t\x20-\x7e\x80-\xff]*$/.test(key)) return key;
+    throw new Error(`the key for ${url.origin}/ has a character no HTTP header can carry`);
   };
 
   /** Arborist's: a lock names npm's registry for whichever is the common one. */
@@ -114,8 +130,9 @@ export async function projectRegistry(
 
   const registry: PackageRegistry = {
     async getPackument(name, options) {
-      const { url, basic } = registryOf(name);
-      const key = keyOf(url, url) ?? basic;
+      const address = registryOf(name);
+      const { url } = address;
+      const key = authorizationOf(address);
       const viaProxy = proxied(url);
       const isWhole = viaProxy?.replace(/\/$/, '') === connected.baseUrl;
       const client = isWhole
@@ -131,7 +148,7 @@ export async function projectRegistry(
       const { url, basic } = addressOf(resolved, 'package address');
       const from = registryOf(options.packageName ?? '').url;
       const at = replaced(url);
-      const key = keyOf(at, from) ?? basic;
+      const key = authorizationOf({ url: at, basic }, from);
       const viaProxy = proxied(at);
       const client = viaProxy === undefined ? direct(at.href, key) : connected;
       return await client.getTarball(viaProxy ?? at.href, options).catch((error) => {
