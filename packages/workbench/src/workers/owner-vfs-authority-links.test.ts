@@ -1,8 +1,16 @@
 import { NotImplementedError } from '@riftydev/io';
+import { link } from '@riftydev/npm-client';
 import { VfsError } from '@riftydev/vfs';
-import { LinkResolvingFsSync, MemoryFsSync, linkView } from '@riftydev/vfs/internal';
+import {
+  LinkResolvingFsSync,
+  MemoryFsSync,
+  linkView,
+  resetSyncMirror,
+  setSyncMirror,
+} from '@riftydev/vfs/internal';
 import { describe, expect, it, vi } from 'vitest';
 import type { HostCommitRequest } from '../glue/owner-vfs-protocol.ts';
+import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { createGuestLayout } from './guest-layout.ts';
 import { ownerLinkRealm } from './owner-link-realm.ts';
 import { followingOwnerAuthority } from './owner-vfs-authority-view.ts';
@@ -35,17 +43,58 @@ const authorityOver = (store: MemoryFsSync) =>
   createOwnerVfsAuthority(store, { ownerEpoch: 'epoch' });
 
 // The project root remains in the index across all measured operations.
+const isProjectIndex = (map: unknown) => map instanceof Map && map.has(root);
+
 function indexScans(mutate: () => void): number {
   const keys = vi.spyOn(Map.prototype, 'keys');
   try {
     mutate();
-    return keys.mock.contexts.filter((map) => map instanceof Map && map.has(root)).length;
+    return keys.mock.contexts.filter(isProjectIndex).length;
   } finally {
     keys.mockRestore();
   }
 }
 
 describe('owner VFS authority links and modes (ADR-0596)', () => {
+  it('links a fresh package CLI without scanning the owner index or journaling a removal', async () => {
+    const { authority, appliedMutations } = createOwnerVfsAuthorityComposition(installed(), {
+      initialRoots: ['/', root],
+    });
+    const cursor = appliedMutations.openCursor();
+    const vfs = new SyncMirrorVfs();
+    const target = `${root}/node_modules/tool/run.js`;
+    const shim = `${root}/node_modules/.bin/tool`;
+    setSyncMirror(new LinkResolvingFsSync(authority), { async: vfs });
+    const keys = vi.spyOn(Map.prototype, 'keys');
+    try {
+      await link(vfs, root, [
+        {
+          name: 'tool',
+          version: '1.0.0',
+          dependencies: {},
+          bin: 'run.js',
+          files: { 'run.js': enc.encode('console.log(1)') },
+        },
+      ]);
+      expect(keys.mock.contexts.filter(isProjectIndex)).toHaveLength(0);
+      expect(await vfs.readFileText(shim)).toBe("#!/usr/bin/env node\nimport('../tool/run.js');\n");
+      expect(authority.statSync(shim).mode).toBe(0o755);
+      expect(authority.statSync(target).mode).toBe(0o755);
+      expect(cursor.peek().map((record) => record.paths)).toEqual([
+        [`${root}/node_modules/tool`],
+        [target],
+        [target],
+        [shim],
+        [shim],
+      ]);
+      expect(authority.treeRevision).toBe(5);
+    } finally {
+      keys.mockRestore();
+      resetSyncMirror();
+      cursor.close();
+    }
+  });
+
   it('tracks a link as a link: snapshot carries its target, never what it points at', () => {
     const authority = authorityOver(installed());
     const entries = authority.snapshot().entries;
