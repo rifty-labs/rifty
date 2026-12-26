@@ -18,8 +18,9 @@ setFlagsFromString('--expose-gc');
 /**
  * One core beside 8 busy loops: Node's run 1.5-4.4 s, rifty's 22-38 s, nearly all the case Worker's
  * bundle (built once per runner process, `outside-redirect.test.ts`): the row up to 42 s, so 90 s.
- * The drain, 6 full GCs of that Worker: 0.42-0.47 s free, 0.90-0.96 s beside 4 loops, 1.39-1.85 s
- * beside 8, past the default 1 s. A lost abort never drains: 5 s is where it reds.
+ * The drain, the whole program (listen, four fetches, 6 full GCs): 0.17-0.47 s free, 0.90-1.05 s
+ * beside 4 loops, 1.39-2.57 s beside 8 on a loaded host, past the default 1 s. A lost abort never
+ * drains: 10 s, a physical Worker case's cap, is where it reds.
  */
 vi.setConfig({ testTimeout: 90_000 });
 
@@ -47,7 +48,7 @@ afterAll(async () => {
 const program = (): ParityCase => ({
   kind: 'http',
   nodeFetch: true,
-  drainCapMs: 5_000,
+  drainCapMs: 10_000,
   code: `
     const http = require('node:http');
     const { setImmediate } = require('node:timers/promises');
@@ -64,12 +65,6 @@ const program = (): ParityCase => ({
     };
     server.listen(0, async () => {
       const base = 'http://localhost:' + server.address().port;
-      const refused = await new Promise((resolve) => {
-        const spare = http.createServer().listen(0, () => {
-          const { port } = spare.address();
-          spare.close(() => resolve('http://localhost:' + port));
-        });
-      });
       console.log(typeof gc);
       // Each fetch's Request, to see it collected after its exchange ends, however it ended.
       const descriptor = Object.getOwnPropertyDescriptor(Request.prototype, 'signal');
@@ -104,7 +99,8 @@ const program = (): ParityCase => ({
         );
       }
       current = '/refused';
-      await fetch(refused, { signal: new AbortController().signal }).catch((error) => console.log(current, error.name));
+      // Port 0: no server holds it.
+      await fetch('http://localhost:0', { signal: new AbortController().signal }).catch((error) => console.log(current, error.name, error.cause?.code));
       current = '/done';
       const text = await fetch(base + '/done', { signal: new AbortController().signal }).then((r) => r.text());
       Object.defineProperty(Request.prototype, 'signal', descriptor);
@@ -131,7 +127,7 @@ it('an aborted loopback upload ends after a GC, as in Node', async () => {
       'function',
       '/out AbortError',
       '/here AbortError',
-      '/refused TypeError',
+      '/refused TypeError ECONNREFUSED',
       '/done done',
       ...['/out', '/here', '/refused', '/done'].map((path) => `${path} collected true`),
       '',
