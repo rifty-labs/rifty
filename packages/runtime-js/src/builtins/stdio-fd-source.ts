@@ -18,8 +18,18 @@ export interface StdinFdSource {
 
 export const OUTPUT_FD = Symbol.for('rifty.runtime-js.output-fd.v1');
 export const PROCESS_FDS = Symbol.for('rifty.runtime-js.process-fds.v1');
+export const NULL_DEVICE = '/dev/null';
+/** Modes as Node's: `child_process` makes socket pairs, a shell and other hosts pipes. */
+export const TTY = 0o20600;
+export const PIPE = 0o10600;
+export const SOCKET = 0o140777;
+/** What an output is open on: a stream's mode, 0 when it is not known; a file, by path and `ino`. */
+export type Output = number | typeof NULL_DEVICE | readonly [path: string, ino: number];
+/** Of fds 1 and 2. To a program, not a thread: a terminal's says nothing, its bootstrap does. */
+export type Outputs = readonly [stdout: Output, stderr: Output];
 export interface OutputFdSource {
-  isFile?: boolean;
+  /** Absent: this realm was not told. */
+  on?: Output;
   readonly closed: boolean;
   write(bytes: Uint8Array): void;
   close(): void;
@@ -47,9 +57,15 @@ export interface ProcessFdSources {
   /** Bound by the active builtin bundle; invoked only on the first stdout access. */
   createFileStdout?: () => NodeStdioWriter;
   readonly stdin?: StdinFdSource;
-  readonly stdinIsTTY: boolean;
   readonly stdout?: OutputFdSource;
   readonly stderr?: OutputFdSource;
+}
+
+/** A process's bootstrap told it what its outputs are. */
+export function nameOutputs(process: object, [stdout, stderr]: Outputs): void {
+  const fds = (process as { [PROCESS_FDS]?: ProcessFdSources })[PROCESS_FDS];
+  if (fds?.stdout) fds.stdout.on = stdout;
+  if (fds?.stderr) fds.stderr.on = stderr;
 }
 
 interface Stdio {
@@ -68,7 +84,7 @@ export function captureProcessStdio(
   output?: KernelProcessOutput,
 ): () => void {
   const before = Object.getOwnPropertyDescriptor(process, PROCESS_FDS);
-  const input = streams.stdin as { [STDIN_FD]?: StdinFdSource; isTTY?: boolean } | undefined;
+  const input = streams.stdin as { [STDIN_FD]?: StdinFdSource } | undefined;
   const host =
     streams !== process && streams.stdin === 'host'
       ? (before?.value as ProcessFdSources)
@@ -77,7 +93,6 @@ export function captureProcessStdio(
   const stderr = streams.stderr as { [OUTPUT_FD]?: OutputFdSource };
   const sources: ProcessFdSources = {
     stdin: host ? host.stdin : input?.[STDIN_FD],
-    stdinIsTTY: host ? host.stdinIsTTY : input?.isTTY === true,
     stdout: output ? outputFd(output.stdout) : stdout[OUTPUT_FD],
     stderr: output ? outputFd(output.stderr) : stderr[OUTPUT_FD],
   };
@@ -86,6 +101,12 @@ export function captureProcessStdio(
     if (before) Object.defineProperty(process, PROCESS_FDS, before);
     else Reflect.deleteProperty(process, PROCESS_FDS);
   };
+}
+
+export function outputsOf(process: object): Outputs {
+  const tty = (process as { [TTY_FDS]?: readonly boolean[] })[TTY_FDS];
+  const fds = (process as { [PROCESS_FDS]?: ProcessFdSources })[PROCESS_FDS];
+  return [tty?.[1] ? TTY : (fds?.stdout?.on ?? 0), tty?.[2] ? TTY : (fds?.stderr?.on ?? 0)];
 }
 
 /** The process reads fd 0. The host's input holds no loop: whoever ends the process on it asks. */

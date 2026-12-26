@@ -5,13 +5,14 @@ import {
 } from '@riftydev/kernel';
 import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
 import type { PortLink } from '../internal/message-port-sync.ts';
+import { type Outputs, SOCKET } from './stdio-fd-source.ts';
 
 export const NODE_ENTRY_BOOTSTRAP_PROTOCOL = 'rifty.node-entry/v6' as const;
 
 export interface NodeEntryTerminalBootstrap {
   readonly stdinIsTTY: boolean;
   readonly stdoutIsTTY: boolean;
-  readonly stdoutIsFile?: boolean;
+  readonly outputs?: Outputs;
   readonly stderrIsTTY: boolean;
   readonly cols: number;
   readonly rows: number;
@@ -20,6 +21,16 @@ export interface NodeEntryTerminalBootstrap {
   /** A sh file's process (ADR-0618): no mode until `exec` makes it node (`startTtyMode`). */
   readonly startAtExec?: boolean;
 }
+
+/** A `child_process` program with neither a terminal nor an output of its parent's. */
+export const NO_TERMINAL: NodeEntryTerminalBootstrap = {
+  stdinIsTTY: false,
+  stdoutIsTTY: false,
+  stderrIsTTY: false,
+  outputs: [SOCKET, SOCKET],
+  cols: 80,
+  rows: 24,
+};
 
 export interface NodeEntryRuntimeBinding {
   readonly adapterId: string;
@@ -71,6 +82,8 @@ export interface NodeEntryThreadPort extends PortLink {
 
 export interface NodeEntryWorkerThreadLaunch {
   readonly kind: 'worker-thread';
+  /** Its process's. */
+  readonly outputs: Outputs;
   readonly remoteFs: boolean;
   /** Inherited host-only physical root of the project in the worker's guest namespace. */
   readonly remoteFsRoot?: string;
@@ -309,7 +322,7 @@ function previewScopeValue(value: unknown): string | undefined {
 const TERMINAL_FIELDS = [
   'stdinIsTTY',
   'stdoutIsTTY',
-  'stdoutIsFile',
+  'outputs',
   'stderrIsTTY',
   'cols',
   'rows',
@@ -326,7 +339,7 @@ export function snapshotNodeEntryTerminalBootstrap(
   assertAllowedOwnFields(record, TERMINAL_FIELDS, owner);
   const stdinIsTTY = requiredOwnField(record, 'stdinIsTTY', owner);
   const stdoutIsTTY = requiredOwnField(record, 'stdoutIsTTY', owner);
-  const stdoutIsFile = optionalOwnField(record, 'stdoutIsFile');
+  const outputs = optionalOwnField(record, 'outputs');
   const stderrIsTTY = requiredOwnField(record, 'stderrIsTTY', owner);
   const cols = requiredOwnField(record, 'cols', owner);
   const rows = requiredOwnField(record, 'rows', owner);
@@ -335,9 +348,7 @@ export function snapshotNodeEntryTerminalBootstrap(
   return Object.freeze({
     stdinIsTTY: booleanValue(stdinIsTTY, 'stdinIsTTY', owner),
     stdoutIsTTY: booleanValue(stdoutIsTTY, 'stdoutIsTTY', owner),
-    ...(stdoutIsFile === undefined
-      ? {}
-      : { stdoutIsFile: booleanValue(stdoutIsFile, 'stdoutIsFile', owner) }),
+    outputs: outputs as Outputs | undefined,
     stderrIsTTY: booleanValue(stderrIsTTY, 'stderrIsTTY', owner),
     cols: positiveInteger(cols, `${owner} cols`),
     rows: positiveInteger(rows, `${owner} rows`),
@@ -460,6 +471,7 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
       record,
       [
         'kind',
+        'outputs',
         'remoteFs',
         'remoteFsRoot',
         'publicRoot',
@@ -495,6 +507,7 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
     }
     return Object.freeze({
       kind: 'worker-thread',
+      outputs: requiredOwnField(record, 'outputs', 'node-entry bootstrap launch') as Outputs,
       remoteFs,
       ...(remoteFsRoot === undefined ? {} : { remoteFsRoot }),
       ...(publicRoot === undefined ? {} : { publicRoot }),

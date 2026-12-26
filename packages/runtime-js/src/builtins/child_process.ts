@@ -308,8 +308,7 @@ export function processCommandIo(): ChildCommandIo {
   const own = resolveWorkerStdio('inherit', activeProcessStdio(), false, false);
   const { stdout, stderr } = own;
   const stdin = inheritedStdin(own.stdin);
-  const terminal = childTerminalOf(own);
-  const host = terminal && hostTerminalStdio(terminal, () => pid);
+  const host = hostTerminalStdio(childTerminalOf(own), () => pid);
   const start = spawnFound(child_process.spawn);
   // Dead of a signal, it starts nothing more; its programs have the signal too, and end first.
   const death = new AbortController();
@@ -322,9 +321,9 @@ export function processCommandIo(): ChildCommandIo {
     stdout: { write: (chunk) => void stdout!.write(chunk) },
     stderr: { write: (chunk) => void stderr!.write(chunk) },
     spawn: (file, argv, found, stdio) =>
-      start(pid, file, argv, found, stdio, host?.childTerminal(stdio)),
+      start(pid, file, argv, found, stdio, host.childTerminal(stdio)),
     programs: [...MACHINE_PROGRAMS, NODE_PROCESS_IDENTITY.execPath],
-    ...host?.stdio,
+    ...host.stdio,
   };
 }
 
@@ -359,6 +358,7 @@ function spawnNodeEval(
         env: opts.env,
         ipc: 'none',
         execArgv: [],
+        terminal: terminal?.bootstrap,
         eval: evaluation,
       }),
       null,
@@ -375,7 +375,7 @@ function spawnNodeEval(
     cwd: opts.cwd,
     env: opts.env,
     ipc: 'none',
-    ...(terminal ? { terminal: terminal.bootstrap } : {}),
+    terminal: terminal?.bootstrap,
     eval: evaluation,
   });
   return wrapWorkerChild(handle, null, stdio, terminal);
@@ -419,6 +419,7 @@ function spawnNodeEntry(
   ipc: NodeIpcSerialization | null,
   execArgv: readonly string[],
 ): ChildProcess {
+  const terminal = childTerminalOf(stdio);
   if (args[0] !== undefined && isSandboxToolchainRealm()) {
     return wrapNoCoiChild(
       spawnNoCoiChild(command, args, {
@@ -426,19 +427,19 @@ function spawnNodeEntry(
         env: opts.env,
         ipc: ipc ?? 'none',
         execArgv,
+        terminal: terminal?.bootstrap,
       }),
       ipc,
       stdio,
     );
   }
   if (args[0] !== undefined && nodeWorkerRouteAvailable()) {
-    const terminal = childTerminalOf(stdio);
     const handle = kernelWorkers().spawnChild(command, args, {
       cwd: opts.cwd,
       env: opts.env,
       ipc: ipc ?? 'none',
       execArgv,
-      ...(terminal ? { terminal: terminal.bootstrap } : {}),
+      terminal: terminal?.bootstrap,
     });
     return wrapWorkerChild(handle, ipc, stdio, terminal);
   }

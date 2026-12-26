@@ -315,7 +315,7 @@ export function startHostProcess(
       const own = wiring.handle;
       if (own === undefined) throw new Error('child_process: command started before wiring');
       let replaced = false;
-      const host = terminal ? hostTerminalStdio(terminal, () => own.pid) : undefined;
+      const host = hostTerminalStdio(terminal, () => own.pid);
       const exit = await run({
         pid: own.pid,
         cwd: at.cwd,
@@ -331,11 +331,11 @@ export function startHostProcess(
         signal: io.signal,
         spawn: (child, argv, found, stdio) => {
           replaced ||= stdio.replaces === true;
-          return spawnChild(own.pid, child, argv, found, stdio, host?.childTerminal(stdio));
+          return spawnChild(own.pid, child, argv, found, stdio, host.childTerminal(stdio));
         },
         programs: [...MACHINE_PROGRAMS, NODE_PROCESS_IDENTITY.execPath],
-        ...host?.stdio,
-      }).finally(() => host?.close());
+        ...host.stdio,
+      }).finally(() => host.close());
       if (replaced && exit.signal !== null) {
         own.kill(exit.signal);
         return;

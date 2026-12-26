@@ -143,11 +143,11 @@ export function createRegistryRoute(options: RouteOptions): RegistryRoute {
     if (isTarball(path)) {
       const tarball = options.tarballs?.get(path);
       if (tarball?.native !== undefined) {
-        const { cpu, os } = tarball.native;
+        const { cpu, os, libc } = tarball.native;
         return refuse(res, {
           kind: 'tarball',
           key,
-          message: `registry lock lane: ${key} is a native binary this lane does not prefetch (cpu: ${JSON.stringify(cpu ?? null)}, os: ${JSON.stringify(os ?? null)}): rifty's installer refuses it and npm on ${process.platform}-${process.arch} skips it (ADR-0586)`,
+          message: `registry lock lane: ${key} is a native binary this lane does not prefetch (cpu: ${JSON.stringify(cpu ?? null)}, os: ${JSON.stringify(os ?? null)}, libc: ${JSON.stringify(libc ?? null)}): rifty's installer refuses it and npm on ${process.platform}-${process.arch} skips it (ADR-0586)`,
         });
       }
       if (tarball !== undefined) {

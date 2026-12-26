@@ -39,7 +39,7 @@ export interface BinSpawnRequest {
   /** fd 0 is the run's terminal (ADR-0619). */
   readonly stdinIsTTY?: boolean;
   readonly stderrIsTTY?: boolean;
-  readonly stdoutIsFile?: boolean;
+  readonly outputs?: CommandContext['outputs'];
   readonly cols?: number;
   readonly rows?: number;
   /** Host-minted preview correlation; never part of guest `process.env`. */

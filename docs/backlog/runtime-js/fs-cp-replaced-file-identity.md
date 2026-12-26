@@ -24,6 +24,7 @@ Node's line (`cp-replaced-fd-program.ts`, node-file rows on every host; `fs-cp.f
 |---|---|---|
 | `ino` / `birthtimeMs` of the destination after each unlinking form (`cpIdentity`) | new | same |
 | the old fd, same realm, sync and callback forms (`cpReplacedFd`) | the old bytes | `ENOENT` |
+| `fs.fstat(1)` after a `cp` over the file of `> f`, same realm (`fstat-stdio.spec.ts`) | the old file | `NotImplementedError` |
 | the same bytes copied again over a file an fd reads | `SAME` | `ENOENT` |
 | a copy the store refuses or fails (quota, a claim path's `EPERM`, a refused single file, a tree stopped midway, an owner that applied and then failed) | the fd keeps the old bytes (the files not reached: their fds) | every held fd `ENOENT` (main: kept reading the untouched file) |
 | an install-stamp file the owner's tree copy excludes, held by a guest fd | fd kept (no claims in Node) | `ENOENT` |
