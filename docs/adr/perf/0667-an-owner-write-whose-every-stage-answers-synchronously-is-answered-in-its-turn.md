@@ -48,14 +48,20 @@ Even with every queue empty, each stage awaited, so an idle write took 19 microt
 
 Rows: `owner-inline-write.fault.test.ts` (F) › the barrier gate … unless named. Every ordered pair
 of the gate's entries (guest, PTY shell, commit, recoverable mutation, replace, consistent read) ×
-gate state at the first's arrival (idle, held by a barrier, opening, FIFO busy, install window open)
-× the second's offset (same turn, a microtask, 5, a task) — 720 cells — applies in arrival order
-but for two named exceptions (`project-vfs-arrival-order.fault.test.ts`): `read-slot` (a consistent
-read takes its slot in its barrier's critical step, before an entry still held at the gate,
-including a replace / recoverable mutation its own barrier holds) and `window-pass` (a write beside
-a running install's scripts passes a replace waiting for that install, ADR-0309); both as on main.
-The test also pins the project VFS surface and the admission names in its source, and the files
-that enter the package FIFO beside the gate.
+gate state at the first's arrival (idle, held by a barrier, opening: issued by a released write's
+publication while another held write is still in the gate's list, FIFO busy, install window open)
+× the second's offset (same turn, 1 microtask, 5, a task; measured) — 696 cells (a PTY redirect
+cannot arrive inside the synchronous open) — applies in arrival order but for two named exceptions
+(`project-vfs-arrival-order.fault.test.ts`), each excusing a cell only if it explains every pair
+applied against arrival, and pinned to the exact cells it excuses: `read-slot` (a consistent read
+takes its slot in its barrier's critical step, before an entry still held at the gate, including a
+replace / recoverable mutation its own barrier holds; never before another read; 63 cells) and
+`window-pass` (a write beside a running install's scripts passes a replace waiting for that
+install, ADR-0309; 19); both as on main. New reach of `read-slot`: a read issued synchronously by a
+revision listener while the gate opens does not see the writes still in its list (main admitted
+them all before any publication); no prod listener reads in its call (SCM refresh defers on its
+tail). The test also pins the project VFS surface and the admission names in its source, and each
+call into the package FIFO beside the gate, per file.
 
 | Entry | Where | Reaches the FIFO | Row |
 |---|---|---|---|
@@ -67,7 +73,7 @@ that enter the package FIFO beside the gate.
 | archive export, SCM reads | `playground-archive-integration.ts:416`, `playground-session-tools-owner.ts:229` → `readConsistent` (`:292`) | its barrier's critical step | `playground-archive-integration.contract.test.ts` › never exports a two-step mutation …; F › a consistent read requested while a write is held … |
 | SCM writes | `playground-session-tools-owner.ts:347` `mutateScm` | package FIFO at its call; not through the gate (as on main) | — not a project-VFS admission; backlog `playground/scm-mutations-bypass-project-vfs-admission` |
 | session tools flush / SCM settle / `beforeExit` | `playground-session-tools-owner.ts:215,219,426`, `workbench-project-runtime.ts:480` | barrier only, no FIFO slot | F › stays queued … › a publication barrier and a consistent read |
-| template `node_modules` seed, starter initial commit | `owner-package-state.ts:566`, `workbench-owner-runtime.ts:634` | package FIFO at project open, not through the gate (as on main) | — before the project VFS serves writes |
+| template `node_modules` seed, starter initial commit, armed archive recovery | `owner-package-state.ts:566`, `workbench-owner-runtime.ts:634`, `playground-archive-integration.ts:362` | package FIFO at project open, not through the gate (as on main) | — before the project VFS serves writes |
 | install, ensure, reset, project switch | package FIFO `dispatch` (`package-acquisition-authority.ts`) | at dispatch; not through the gate (as on main) | F › stays queued behind … (each kind) |
 | writes beside install scripts | `InstallWindows` inside the FIFO entry | in the turn the window passes them | F › a write during install scripts passes the install in its turn … |
 | close | `workbench-project-vfs.ts:764` | refuses; held writes, a held recoverable mutation or replacement refused as the gate opens | F › close while writes are held …; › close right after a held recoverable mutation …; › close right after a held replacement …; › close waits for an admitted queued write … |

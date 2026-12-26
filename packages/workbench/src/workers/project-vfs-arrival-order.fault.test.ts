@@ -427,10 +427,7 @@ describe('project VFS entries apply in arrival order (ADR-0667 §Entry points)',
         'template node_modules seed; activate, ensure, project switch',
       ],
       'workers/package-acquisition-authority.ts': [1, 'the FIFO itself'],
-      'workers/playground-archive-integration.ts': [
-        1,
-        'armed archive recovery, at project open and before export',
-      ],
+      'workers/playground-archive-integration.ts': [1, 'armed archive recovery, at project open'],
       'workers/playground-session-tools-owner.ts': [
         1,
         'SCM writes: backlog playground/scm-mutations-bypass-project-vfs-admission',
