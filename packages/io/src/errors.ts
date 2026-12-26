@@ -3,7 +3,7 @@
  * (so the gap is loud, not silent). The `feature` argument should follow
  * `module.method` form (e.g. `'fs.watch'`).
  */
-import { realmRecord } from './realm-record.ts';
+import { openRealmRecord } from './realm-record.ts';
 
 const defineOwnProperty = Object.defineProperty;
 
@@ -37,10 +37,11 @@ export const kIsNodeError: symbol = /* @__PURE__ */ realmNodeErrorSymbol();
 /** For a module that also loads outside a guest's realm: `kIsNodeError`, published on the first call, not on load. */
 export function realmNodeErrorSymbol(): symbol {
   const slot = Symbol.for('rifty.io.kIsNodeError.v1');
-  const published: unknown = Reflect.get(realmRecord, slot);
+  const record = openRealmRecord();
+  const published: unknown = Reflect.get(record, slot);
   if (typeof published === 'symbol') return published;
   const created = Symbol('kIsNodeError');
-  Reflect.defineProperty(realmRecord, slot, {
+  Reflect.defineProperty(record, slot, {
     value: created,
     configurable: false,
     enumerable: false,

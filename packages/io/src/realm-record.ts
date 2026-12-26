@@ -10,7 +10,8 @@ export function existingRealmRecord(): Record<PropertyKey, unknown> | undefined 
   return (globalThis as { [KEY]?: Record<PropertyKey, unknown> })[KEY];
 }
 
-function open(): Record<PropertyKey, unknown> {
+/** For what a module that also loads in a consumer's own process keeps at a call, not on load. */
+export function openRealmRecord(): Record<PropertyKey, unknown> {
   const existing = existingRealmRecord();
   if (existing !== undefined) return existing;
   const record: Record<PropertyKey, unknown> = Object.create(null);
@@ -19,4 +20,4 @@ function open(): Record<PropertyKey, unknown> {
 }
 
 // Pure for bundlers: a bundle that only asks for an existing record makes none.
-export const realmRecord: Record<PropertyKey, unknown> = /* @__PURE__ */ open();
+export const realmRecord: Record<PropertyKey, unknown> = /* @__PURE__ */ openRealmRecord();
