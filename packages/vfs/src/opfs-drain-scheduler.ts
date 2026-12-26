@@ -407,7 +407,8 @@ export class OpfsDrainScheduler {
   }
 
   /** Until the returned call no batch starts by itself, so what is written in pieces, the thread
-   * given up in between, is saved as one: then at once. A barrier does not wait for it. */
+   * given up in between, is saved as one: then at once. A barrier does not wait for it; a
+   * {@link requestSync} lets the ops before it go at the spacing. */
   hold(): () => void {
     let held = true;
     this.holds += 1;
@@ -417,6 +418,11 @@ export class OpfsDrainScheduler {
       this.holds -= 1;
       if (this.holds === 0) this.hurry();
     };
+  }
+
+  /** Replica: the sequence the latest sync request covered. */
+  get syncedThrough(): number {
+    return this.syncThrough;
   }
 
   /** Replica sync request (ADR-0682): the ops before it go at the spacing, a {@link hold}

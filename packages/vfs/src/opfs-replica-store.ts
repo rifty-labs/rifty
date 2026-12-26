@@ -168,6 +168,9 @@ export class OpfsReplicaStore implements ReplicaPersistence {
   #forceBase = false;
   /** A tree was refused: garbage that asks for the next one. */
   #postponed = 0;
+  /** A failed commit held ops a sync request covered: the program went on past it, so a later batch
+   * alone (a journal's delete) would land without them — only a tree lands (ADR-0682 §4). */
+  #syncedLost = false;
   readonly #readers = new Set<Promise<void>>();
   readonly layoutIssue?: OpfsLayoutIssue;
 
@@ -260,6 +263,22 @@ export class OpfsReplicaStore implements ReplicaPersistence {
     mutations: readonly PersistOperation[],
     records: readonly ReplicaRecord[],
     unsaved: boolean,
+    synced: () => number,
+    capture: (held: ReadonlyMap<string, ReplicaImage>) => readonly ReplicaImage[],
+  ): Promise<{ readonly base: boolean }> {
+    try {
+      return await this.#commit(mutations, records, unsaved, capture);
+    } catch (error) {
+      const through = synced();
+      if (mutations.some(({ sequence }) => sequence <= through)) this.#syncedLost = true;
+      throw error;
+    }
+  }
+
+  async #commit(
+    mutations: readonly PersistOperation[],
+    records: readonly ReplicaRecord[],
+    unsaved: boolean,
     capture: (held: ReadonlyMap<string, ReplicaImage>) => readonly ReplicaImage[],
   ): Promise<{ readonly base: boolean }> {
     if (this.#guard === null) throw new VfsError('EPERM', '/', 'OPFS replica writer was closed');
@@ -275,8 +294,8 @@ export class OpfsReplicaStore implements ReplicaPersistence {
     for (const { location } of this.#entries.values())
       if (location) live += 4 + location.metadata.length + location.size;
     const garbage = this.#sizes.reduce((sum, size) => sum + size, 0) - live;
-    // Nothing may be appended to nothing, or to a damaged segment.
-    const only = this.#forceBase || previous.length === 0;
+    // Nothing may be appended to nothing, to a damaged segment, or over a lost batch a program synced.
+    const only = this.#forceBase || previous.length === 0 || this.#syncedLost;
     const due =
       only ||
       previous.length % MAX_SEGMENTS === 0 ||
@@ -335,6 +354,7 @@ export class OpfsReplicaStore implements ReplicaPersistence {
     this.#sizes = base ? [encoded.bytes.length] : [...this.#sizes, encoded.bytes.length];
     if (base) {
       this.#forceBase = false;
+      this.#syncedLost = false;
       this.#postponed = 0;
       // New readers use the new map; only already-admitted native reads retain old segments.
       await Promise.all(retiringReaders);

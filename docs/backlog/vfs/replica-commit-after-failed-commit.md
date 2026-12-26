@@ -3,7 +3,7 @@ area: vfs
 status: draft
 title: After a failed replica commit, a later batch that fits appends without it and HEAD is no prefix
 created: 2026-12-26
-why: ADR-0682 acknowledges fsync before its batch lands, so the prefix property is the whole crash contract; after a failed commit (quota, I/O) a later small batch still appends and a reopen can show later writes without earlier ones — reported, not prevented
+why: the prefix property is the replica's whole crash contract; after a failed commit (quota, I/O) of ops no sync request covered, a later small batch still appends and a reopen can show later writes without earlier ones — reported, not prevented (covered ops: only a whole tree lands, ADR-0682 §4)
 epic: fault-honest-opfs-persistence
 sources: [docs/adr/vfs/0682-a-sync-request-joins-the-replica-s-spaced-batch.md, docs/adr/vfs/0643-space-opfs-replica-batch-admissions-100-ms-apart.md, docs/adr/vfs/0425-persist-workbench-trees-as-validated-opfs-segments.md]
 code: [packages/vfs/src/opfs-sync.ts, packages/vfs/src/opfs-replica-store.ts, packages/vfs/src/opfs-persist-ledger.ts]
@@ -22,9 +22,11 @@ syncs it again nor sees a `flush()` report learns nothing; the signal clears onc
 lands the path (ledger heal).
 
 Before ADR-0682 an `fsync` that returned had its batch landed, so a guest database's order rested on
-its own sync points; now it rests on the prefix. A database whose journal batch failed and whose next
-transaction's small batch appends could reopen inconsistent — not observed, no row; follows from the
-above. The epic's `goal.md` has no row for this case.
+its own sync points; now it rests on the prefix. Closed for those: a failed batch holding ops a sync
+request covered makes the next commits whole trees until one lands (ADR-0682 §4,
+`sqlite-replica-refused-batch.fault.test.ts`: a SQLite transaction reopened half applied without it).
+Left: ops no sync covered — a git object whose batch failed, its ref in a later one; write-file-atomic
+without `fsync` — as before ADR-0682. The epic's `goal.md` has no row for this case.
 
 Analogues (external, not verified here): Linux reports a write-back error at the next `fsync` and
 goes on (ADR-0682 §Context); ext4's `errors=remount-ro` stops writes after an error.

@@ -665,7 +665,8 @@ report, reopening at the last committed state. A guest `fsync` is no barrier on
 OPFS storage (ADR-0682): it answers at once (`fsyncSync` too; `EIO` for an
 earlier failed save), and the writes before it go in the next spaced batch, one
 batch interval after the previous admission plus the commits it queues behind —
-a write it covered is lost the same way, in order, never torn.
+a write it covered is lost the same way, in order, never torn (a child's write
+over 256 KiB crosses in pieces and may land in part).
 
 Every `sandbox.fs` and `project.fs` method takes an optional `signal`
 (`readFile(path, { signal })`, `readFile(path, { encoding: 'utf8', signal })`,

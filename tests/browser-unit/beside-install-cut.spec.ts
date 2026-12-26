@@ -9,6 +9,7 @@ import {
   writeOwnerFile,
 } from './fixtures.ts';
 import { PLACING, publishMany } from './fixtures/beside-install.ts';
+import { onDisk } from './fixtures/replica-on-disk.ts';
 
 // Fault classes: torn-state × crash-between-steps, storage (docs/process/rules/fault-classes.md).
 // What other programs write while npm writes the tree waits with it for the disk.
@@ -78,23 +79,6 @@ async function installsWhole(page: Page): Promise<void> {
   expect(exit, out).toBe(0);
   expect(await text(`/scratch/${LAST}`)).toBe(`module.exports = ${COUNT - 1};`);
 }
-
-/** Whether some file of the origin's storage holds `text`: no question to the owner, so no flush. */
-const onDisk = (page: Page, text: string) =>
-  page.evaluate(async (wanted) => {
-    const walk = async (dir: FileSystemDirectoryHandle): Promise<boolean> => {
-      for await (const entry of dir.values()) {
-        if (entry.kind === 'directory') {
-          if (await walk(entry as FileSystemDirectoryHandle)) return true;
-          continue;
-        }
-        const file = await (entry as FileSystemFileHandle).getFile().catch(() => null);
-        if (file && (await file.text().catch(() => '')).includes(wanted)) return true;
-      }
-      return false;
-    };
-    return walk(await navigator.storage.getDirectory());
-  }, text);
 
 test('the tab closed while npm writes the tree: what was synced is there, the tree is made anew', async ({
   page,

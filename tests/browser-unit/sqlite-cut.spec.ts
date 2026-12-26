@@ -1,5 +1,6 @@
-import { type Page, expect, test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { bootOwner, closeOwner, execLine, gotoHarness, writeOwnerFile } from './fixtures.ts';
+import { onDisk } from './fixtures/replica-on-disk.ts';
 
 // Fault classes: torn-state × crash-between-steps, storage (docs/process/rules/fault-classes.md).
 // A program's `node:sqlite` commits answer at once (ADR-0682) and reach OPFS in spaced batches: the tab is
@@ -37,23 +38,6 @@ const boot = {
   template: 'hidden-empty' as const,
   persistence: 'required' as const,
 };
-
-/** Whether some file of the origin's storage holds `text`: no question to the owner, so no flush. */
-const onDisk = (page: Page, wanted: string) =>
-  page.evaluate(async (wanted) => {
-    const walk = async (dir: FileSystemDirectoryHandle): Promise<boolean> => {
-      for await (const entry of dir.values()) {
-        if (entry.kind === 'directory') {
-          if (await walk(entry as FileSystemDirectoryHandle)) return true;
-          continue;
-        }
-        const file = await (entry as FileSystemFileHandle).getFile().catch(() => null);
-        if (file && (await file.text().catch(() => '')).includes(wanted)) return true;
-      }
-      return false;
-    };
-    return walk(await navigator.storage.getDirectory());
-  }, wanted);
 
 test('the tab cut while a program commits: the database opens whole, every transaction before the landed one there', async ({
   page,

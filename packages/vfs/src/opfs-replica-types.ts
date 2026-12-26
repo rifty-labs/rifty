@@ -32,6 +32,8 @@ export interface ReplicaPersistence {
     records: readonly ReplicaRecord[],
     /** Paths of earlier commits may still not be on the disk. */
     unsaved: boolean,
+    /** The sequence the latest sync request covered, read when the commit failed (ADR-0682 §4). */
+    synced: () => number,
     /** The whole tree; what `records` hold of it is not copied again. */
     capture: (held: ReadonlyMap<string, ReplicaImage>) => readonly ReplicaImage[],
   ): Promise<{ readonly base: boolean }>;

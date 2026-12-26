@@ -315,3 +315,45 @@ describe('OpfsFsSync.syncFile, replica layout: a sync request joins the spaced b
     expect(codeOf(() => fs.syncFile('/d/f'))).toBe('answered undefined');
   });
 });
+
+/** Real clock: `cond` within `ms` (≥ 10× the 100 ms spacing it waits on). */
+async function within(cond: () => boolean, ms = 20 * REPLICA_GATHER_MS): Promise<boolean> {
+  const end = performance.now() + ms;
+  while (!cond() && performance.now() < end) await new Promise((r) => setTimeout(r, 5));
+  return cond();
+}
+
+describe('OpfsFsSync.syncFile, replica layout, on the real clock', () => {
+  beforeEach(() => vi.spyOn(OpfsFsSync, 'isSupported').mockReturnValue(true));
+  afterEach(() => vi.restoreAllMocks());
+
+  const replica = () => {
+    const disk = replicaDisk();
+    return { ...disk, fs: new OpfsFsSync(root(), disk.surface, { replica: disk.sink }) };
+  };
+
+  it('a request commits nothing by itself; a failed batch of the file is EIO at the next one', async () => {
+    const { commits, gates, fs } = replica();
+    fs.writeFileSync('/f', new Uint8Array([1]));
+    expect(codeOf(() => fs.syncFile('/f'))).toBe('answered undefined');
+    expect(commits).toHaveLength(0); // no commit in the call
+    expect(await within(() => commits.length === 1)).toBe(true);
+    gates[0]?.fail(new Error('QuotaExceededError'));
+    await settled(Promise.resolve());
+    expect(codeOf(() => fs.syncFile('/f'))).toBe("threw EIO EIO: i/o error, fsync '/f'");
+  });
+
+  it('a request while a commit is in flight under an install hold: its ops go once that commit lands', async () => {
+    const { commits, gates, fs } = replica();
+    const release = fs.holdSaving();
+    fs.writeFileSync('/tree-a', new Uint8Array([1]));
+    void fs.flush();
+    expect(commits).toEqual([['/', '/tree-a']]);
+    fs.writeFileSync('/synced', new Uint8Array([2]));
+    fs.syncFile('/synced');
+    gates[0]?.open();
+    expect(await within(() => commits.length === 2)).toBe(true);
+    expect(commits[1]).toEqual(['/', '/synced']);
+    release();
+  });
+});

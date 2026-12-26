@@ -22,6 +22,7 @@ import { extractNpm, manifest } from './fixtures/npm-express/oracle.ts';
 import { blockExternalRequests, setup } from './fixtures/npm-express/scenario.ts';
 import { assets } from './fixtures/pnpm-express/assets.ts';
 import { replay } from './fixtures/pnpm-express/registry.ts';
+import { onDisk } from './fixtures/replica-on-disk.ts';
 
 const FILES = 4000;
 const SYNCED = 400;
@@ -43,23 +44,6 @@ console.log(JSON.stringify({count:names.length,torn}));`;
 const inspect = `const fs=require('node:fs'),{createHash}=require('node:crypto'),{join}=require('node:path');const t=[];
 const v=(p)=>{const s=fs.lstatSync(p);if(s.isDirectory()){t.push(p);for(const n of fs.readdirSync(p).sort())v(join(p,n));}else t.push(p+' '+createHash('sha256').update(fs.readFileSync(p)).digest('hex'));};
 const d=process.argv[2];v(join(d,'node_modules'));t.push(createHash('sha256').update(fs.readFileSync(join(d,'package-lock.json'))).digest('hex'));console.log(JSON.stringify(t));`;
-
-/** Whether some file of the origin's storage holds `text`: no question to the owner, so no flush. */
-const onDisk = (page: Page, wanted: string) =>
-  page.evaluate(async (wanted) => {
-    const walk = async (dir: FileSystemDirectoryHandle): Promise<boolean> => {
-      for await (const entry of dir.values()) {
-        if (entry.kind === 'directory') {
-          if (await walk(entry as FileSystemDirectoryHandle)) return true;
-          continue;
-        }
-        const file = await (entry as FileSystemFileHandle).getFile().catch(() => null);
-        if (file && (await file.text().catch(() => '')).includes(wanted)) return true;
-      }
-      return false;
-    };
-    return walk(await navigator.storage.getDirectory());
-  }, wanted);
 
 /** Starts `line` in a fresh terminal and resolves once its output shows `marker`; the run goes on. */
 function startUntil(page: Page, line: string, marker: string): Promise<string> {
