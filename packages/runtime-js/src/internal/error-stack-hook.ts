@@ -157,7 +157,7 @@ export function captureStackHook(): () => boolean {
   return owner.capture();
 }
 
-/** `slot` is the owner's accessor and stands for `value`. */
+/** `slot` is the owner's accessor, or holds its wrapper (`projectHostHook`), and stands for `value`. */
 export function isStackProjectionOf(slot: PropertyDescriptor | undefined, value: unknown): boolean {
   return owner.projects(slot, value);
 }
@@ -324,7 +324,10 @@ function createOwner(): StackHookOwner {
       defineProperty(ErrorCtor, 'prepareStackTrace', defaultSlot);
       for (const [key, d] of after) defineProperty(ErrorCtor, key, d as PropertyDescriptor);
     },
-    projects: (slot, value) => isProjection(slot) && unwrap(value) === assigned,
+    projects: (slot, value) =>
+      isProjection(slot)
+        ? unwrap(value) === assigned
+        : slot !== undefined && slot.value !== value && unwrap(slot.value) === value,
     projectHostHook() {
       if (typeof hostHook !== 'function') return;
       if (getOwnPropertyDescriptor(ErrorCtor, 'prepareStackTrace')?.value === hostHook)
