@@ -1,8 +1,59 @@
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { Parser, parse } from 'acorn';
 import { describe, expect, it, vi } from 'vitest';
+import { parseNotingAsync } from './async-context-rewrite.ts';
+import { transformEsm } from './esm-ast.ts';
 import { collectRoutingEdits } from './function-construct-sites.ts';
 import { createModuleLoader } from './loader.ts';
+
+describe('Large module declarations', () => {
+  const names = Array.from({ length: 1024 }, (_, i) => `binding${i}`);
+  const source = names.map((name) => `export const ${name} = 0;`).join('\n');
+
+  it('does not scan the growing declaration list for every new name', () => {
+    const original = Array.prototype.indexOf;
+    let scanned = 0;
+    Array.prototype.indexOf = function (this: unknown[], name: unknown, from?: number) {
+      if (this[0] === 'binding0') scanned += this.length;
+      return original.call(this, name, from);
+    };
+    try {
+      transformEsm(source, '/many.mjs');
+    } finally {
+      Array.prototype.indexOf = original;
+    }
+    expect(scanned).toBeLessThan(names.length * 8);
+  });
+
+  it('keeps the same bindings and diagnostics as Acorn across the whole module', () => {
+    for (const tail of [
+      'let binding0;',
+      'var binding1023;',
+      '{ var binding500; }',
+      'export { absent };',
+      'var v; const v = 1;',
+      'const __proto__ = 1; var __proto__;',
+      'export { binding0 as a, binding1023 as b };',
+      'export { late }; var late; var late;',
+      'var v; var v; export { v }; { const binding0 = 2; }',
+    ]) {
+      const input = `${source}\n${tail}`;
+      const diagnostic = (run: () => unknown) => {
+        try {
+          run();
+          return null;
+        } catch (error) {
+          return (error as Error).message;
+        }
+      };
+      const options = { ecmaVersion: 'latest', sourceType: 'module' } as const;
+      expect(
+        diagnostic(() => parseNotingAsync(input, options)),
+        tail,
+      ).toBe(diagnostic(() => parse(input, options)));
+    }
+  });
+});
 
 function routingEdits(source: string, sloppy = false) {
   const program = parse(source, {

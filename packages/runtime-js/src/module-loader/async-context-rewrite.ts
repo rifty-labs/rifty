@@ -79,6 +79,14 @@ export const asyncToken =
 const AsyncParser = Parser.extend(
   (Base) =>
     class extends (Base as unknown as new (...args: unknown[]) => InternalParser) {
+      override parseTopLevel(node: Node): Node {
+        if (this.inModule && this.input.length >= 4096) {
+          const top = this.scopeStack[0];
+          indexNames(top.lexical);
+          indexNames(top.var);
+        }
+        return super.parseTopLevel(node);
+      }
       override parseFunctionBody(node: Node, a: unknown, b: unknown, c: unknown): void {
         depth++;
         super.parseFunctionBody(node, a, b, c);
@@ -101,7 +109,29 @@ const AsyncParser = Parser.extend(
       }
     } as never,
 );
+// Acorn 8 appends to these lists and calls indexOf(name) for redeclarations and local
+// exports. Keep the lists and the first index, catching up only on the next lookup.
+function indexNames(names: string[]): void {
+  const first = new primordials.SafeMap<string, number>();
+  let next = 0;
+  defineProperty(names, 'indexOf', {
+    __proto__: null,
+    value(name: string) {
+      while (next < names.length) {
+        const entry = names[next] as string;
+        if (!first.has(entry)) first.set(entry, next);
+        next++;
+      }
+      return first.get(name) ?? -1;
+    },
+  } as PropertyDescriptor);
+}
+
 interface InternalParser {
+  inModule: boolean;
+  input: string;
+  scopeStack: [{ lexical: string[]; var: string[] }, ...unknown[]];
+  parseTopLevel(node: Node): Node;
   parseFunctionBody(node: Node, a: unknown, b: unknown, c: unknown): void;
   parseAwait(forInit: unknown): unknown;
   parseForStatement(node: unknown): Node;
