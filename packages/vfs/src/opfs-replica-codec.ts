@@ -328,6 +328,11 @@ export function applyReplicaRecords(
 ): void {
   for (const { record, location } of records) {
     if (record.kind === 'delete') {
+      // The parent check below rules out descendants of files, links and absent paths.
+      if (entries.get(record.path)?.kind !== 'dir') {
+        if (entries.delete(record.path)) content?.delete(record.path);
+        continue;
+      }
       const prefix = record.path === '/' ? '/' : `${record.path}/`;
       for (const path of entries.keys()) {
         if (path !== '/' && (path === record.path || path.startsWith(prefix))) {
