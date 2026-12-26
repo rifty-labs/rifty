@@ -1,6 +1,5 @@
 import { createHook } from 'node:async_hooks';
 import { readFileSync } from 'node:fs';
-import { captureHostStreams } from '@riftydev/io';
 import { browserWebStreams } from '@riftydev/io/internal/web-streams';
 import { computeIntegrity } from '@riftydev/npm-client';
 import { installHostAsyncKeepalive } from '@riftydev/runtime-js';
@@ -88,9 +87,7 @@ it('a child archive arriving at parent exit cannot hold the guest loop or lose e
     ] as const)
       vi.stubGlobal(key, globalThis[key]);
     installTimerGlobals();
-    // The Worker captures the host's classes and installs its web streams before wrapping the host
-    // Blob prototype (`installFetchGlobals`).
-    captureHostStreams();
+    // The Worker installs its web streams before wrapping the host Blob prototype.
     browserWebStreams({});
     installHostAsyncKeepalive({ Blob, SubtleCrypto, ReadableStream });
     observer.enable();
