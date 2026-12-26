@@ -1,4 +1,4 @@
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, primordials } from '@riftydev/io';
 import { dirname } from '@riftydev/vfs/internal';
 import { isLoaderBuiltin, nodeModulePaths } from '../builtins/module.ts';
 import pathModule from '../builtins/path.ts';
@@ -8,6 +8,9 @@ import type { CjsModule } from './registry.ts';
 import { type Resolver, isRelativeSpecifier } from './resolver.ts';
 
 const ArrayIsArray = Array.isArray;
+const { ArrayPrototypePush } = primordials;
+const includes = primordials.ArrayPrototypeIncludes as (list: string[], dir: string) => boolean;
+const SafeSet = primordials.SafeSet as SetConstructor;
 
 /** `require.resolve`, as Node's `makeRequireFunction` builds it. */
 export interface RequireResolve {
@@ -89,11 +92,22 @@ export function lookupOf(request: string, options: unknown): Iterable<string> | 
   }
   if (isRelativeSpecifier(request)) return baseDirectories(given.paths);
   const lookup: string[] = [];
+  let seen: Set<string> | undefined;
   for (let i = 0; i < (given.paths as unknown[]).length; i++) {
     const chain = nodeModulePaths((given.paths as string[])[i] as string);
     // Node looks `..x` up in the cwd here: its stand-in parent has no filename.
     const dirs = isLookedUpBesideParent(request) ? [pathModule.resolve('.')] : chain;
-    for (const dir of dirs) if (!lookup.includes(dir)) lookup.push(dir);
+    // For small lists scanning is cheaper than building a set (roughly 30 sibling roots).
+    if (!seen && lookup.length + dirs.length > 64) {
+      seen = new SafeSet<string>();
+      for (let j = 0; j < lookup.length; j++) seen.add(lookup[j] as string);
+    }
+    for (let j = 0; j < dirs.length; j++) {
+      const dir = dirs[j] as string;
+      if (seen ? seen.has(dir) : includes(lookup, dir)) continue;
+      seen?.add(dir);
+      ArrayPrototypePush(lookup, dir);
+    }
   }
   return lookup;
 }
