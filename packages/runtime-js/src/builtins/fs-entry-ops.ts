@@ -170,16 +170,16 @@ export function rmLater(p: string, opts?: RmOptions): void {
 }
 
 /**
- * A recursive remove of a plain path (`removed`'s test): the store's own walk, one call. A store layer
- * either removes the whole tree or refuses before removing anything (each layer's row:
+ * A recursive remove of a plain path (`removed`'s test): the store's own walk, one call. Each store layer
+ * a guest reaches removes the whole tree or refuses before removing anything (each layer's row:
  * workbench `rm-recursive-refusals.fault.test.ts`); on a refusal (`false`) the step-by-step walk starts
  * from the same tree and gives the program its error. The root however spelled (`/.`: `rmdir(2)`
- * `EINVAL`) and a name the walk would not find (no remove reaches the host's guards) walk.
+ * `EINVAL`), `''` (`asked`'s `ENOENT`) and a name the walk would not find (no remove reaches the host's
+ * guards) walk.
  */
 function removedAtOnce(p: string, force: boolean): boolean {
   let a: AskedPath;
   try {
-    if (pathToString(p) === '') return false;
     a = asked(p);
   } catch {
     return false;

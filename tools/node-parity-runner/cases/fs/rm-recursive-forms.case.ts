@@ -4,7 +4,7 @@ import type { ParityCase } from '../../src/types.ts';
  * A recursive remove, every form that takes one (`rmSync`, `rm`, `promises.rm`, `rmdir`/`promises.rmdir`/
  * `rmdirSync` with `recursive`), with and without `force`, `maxRetries`/`retryDelay` accepted: a tree, a
  * missing name, a file, a link to a directory (the link goes), a dangling link, a path through a file, a
- * trailing slash, `''`, `d/.`, `d/..` (sync forms: Node's async `rimraf` lstats a directory's entries
+ * trailing slash (`d/`, `L/`: the link stays), `''`, `d/.`, `d/sub/..`, `d/..` (sync forms: Node's async `rimraf` lstats a directory's entries
  * concurrently, rifty's one after another — main's difference, owner: manager npm), `sub/../d`, a parent link
  * (`L/sub`), the cwd and its ancestor. Each cell from inside a fresh `w/c<n>`: the result (code|errno|syscall|path|message, the root redacted) and
  * the tree after.
@@ -24,7 +24,7 @@ const FORMS={
 };
 const RM={recursive:{recursive:true},force:{recursive:true,force:true},retries:{recursive:true,force:true,maxRetries:2,retryDelay:1}};
 const RMDIR={recursive:{recursive:true},retries:{recursive:true,maxRetries:2,retryDelay:1}};
-const OPERANDS=['d','missing','f','L','X','f/x','d/','','d/.','d/..','sub/../d','L/sub'];
+const OPERANDS=['d','missing','f','L','X','f/x','d/','L/','','d/.','d/..','d/sub/..','sub/../d','L/sub'];
 const tree=(d)=>{const out=[];const walk=(p,n)=>{const s=fs.lstatSync(p);
  if(s.isSymbolicLink())out.push(n+'@'+fs.readlinkSync(p));
  else if(s.isDirectory()){out.push(n+'/');for(const c of fs.readdirSync(p).sort())walk(p+'/'+c,n+'/'+c);}
