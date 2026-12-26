@@ -622,10 +622,10 @@ export async function prepareCheckout(
     const pathspec = mapPathspec(arg);
     const guessed = /[*?[]/.test(arg) ? undefined : await remoteBranch(arg, pathspec);
     if (guessed) return guessed;
+    await onlyNamed([arg]);
     const tracked = await g.listFiles();
     // `s/` may be a submodule; the restore knows, and refuses a file.
     if (tracked.some((path) => pathspecMatch(`${path}/`, pathspec))) {
-      await onlyNamed([arg]);
       return { kind: 'restore', pathspecs: [pathspec] };
     }
     assertNoPattern(arg, 'checkout');

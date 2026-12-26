@@ -303,6 +303,7 @@ async function doAdd(
   }
   let pathspecs: string[];
   try {
+    for (const path of plan.pathspecs) assertNoPattern(path, 'add');
     pathspecs = plan.pathspecs.map(mapPathspec);
     await assertOnlyNamed(g, 'add', plan.pathspecs, mapPathspec, { disk: true });
   } catch (e) {
@@ -549,11 +550,10 @@ async function doReset(
     }
   }
 
-  const patterns = new Set(pathspecs.filter(isPattern).map(mapPathspec));
   if (pathspecs.length > 0) {
     try {
-      if (patterns.size === 0)
-        await assertOnlyNamed(g, 'reset', pathspecs, mapPathspec, { revisions: ['HEAD'] });
+      if (pathspecs.some(isPattern)) throw new NotImplementedError('git.reset.pathspec-magic');
+      await assertOnlyNamed(g, 'reset', pathspecs, mapPathspec, { revisions: ['HEAD'] });
       pathspecs = pathspecs.map(mapPathspec);
     } catch (e) {
       return renderCheckoutError(e, ctx);
@@ -579,7 +579,7 @@ async function doReset(
     // git looks for the first alone, and on the disk.
     const [first] = pathspecs as [string];
     const typed = dashDash === -1 && positionals.length === pathspecs.length ? positionals[0] : '';
-    if (typed && !/^:|[*?[]/.test(typed) && !stands(commandFileSystem(ctx), root, first))
+    if (typed && !typed.includes('[') && !stands(commandFileSystem(ctx), root, first))
       return renderAmbiguousArgument(typed, ctx);
   }
 
@@ -587,11 +587,7 @@ async function doReset(
     // A plain reset is one of every path: before the first commit there is no HEAD to move.
     if (pathspecs.length === 0 && mode === 'mixed' && target === 'HEAD') pathspecs = ['.'];
     if (pathspecs.length === 0) await g.reset({ target, mode, cwd: ctx.cwd });
-    else {
-      await g.unstage(pathspecs, (spec) => {
-        if (patterns.has(spec)) throw new NotImplementedError('git.reset.pathspec-magic');
-      });
-    }
+    else await g.unstage(pathspecs);
     if (mode === 'hard') {
       const head = (await g.log({ depth: 1 }))[0];
       if (head !== undefined) {
@@ -713,6 +709,7 @@ async function doGitRm(
   let specs: string[];
   try {
     plan = parseRm(args);
+    for (const path of plan.rawSpecs) assertNoPattern(path, 'rm');
     specs = plan.rawSpecs.map(mapPathspec);
     await assertOnlyNamed(g, 'rm', plan.rawSpecs, mapPathspec);
   } catch (e) {

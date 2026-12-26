@@ -99,4 +99,32 @@ describe('names with brackets, beside git', () => {
       { code: 0, out: '' },
     ]);
   });
+
+  const other = (r: Repo): Repo =>
+    r.write('app/[!x]/f', '0\n').write('app/s/f', '0\n').git('add', '-A');
+  const moved = (r: Repo): Repo =>
+    beside(r).git('rm', '-q', `:(literal)${PAGE}`).git('commit', '-qm', 'moved');
+  const submodule = (r: Repo): Repo =>
+    r.mkdir('app/s').git('update-index', '--add', '--cacheinfo', `160000,${'1'.repeat(40)},app/s`);
+  const WIDER: [setup: (r: Repo) => Repo, line: string[], named: string][] = [
+    [(r) => r.write('src/a.ts', '0\n'), ['add', '*.ts'], 'add.glob-pathspec'],
+    [(r) => r.write('lib/x/a.ts', '0\n'), ['add', '--', 'lib/*'], 'add.glob-pathspec'],
+    [clean, ['rm', '*.tsx'], 'rm.glob-pathspec'],
+    [submodule, ['rm', '-r', '--cached', 'app/[slug]'], 'rm.glob-pathspec'],
+    [other, ['reset', '--', 'app/[!x]/f'], 'reset.pathspec-magic'],
+    [(r) => other(beside(r)), ['reset', '--', PAGE, 'app/[!x]/f'], 'reset.pathspec-magic'],
+    [moved, ['checkout', PAGE], 'checkout.glob-pathspec'],
+  ];
+  for (const [setup, line, named] of WIDER)
+    it(`git ${line.join(' ')} takes more: refused by name`, async () => {
+      const { git, rifty } = await session(setup, [STATUS, line, STATUS]);
+      expect(git.said[1]).toMatchObject({ code: 0 });
+      const [before, refused, after] = rifty.said;
+      expect(refused).toMatchObject({
+        code: 128,
+        out: '',
+        err: expect.stringContaining(`git.${named}`),
+      });
+      expect(after).toEqual(before);
+    });
 });

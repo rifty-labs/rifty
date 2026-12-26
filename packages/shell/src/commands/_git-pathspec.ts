@@ -44,6 +44,8 @@ export async function assertOnlyNamed(
     if (oid === undefined) continue;
     known.push((await g.changedFiles(undefined, oid, [], false)).map((f) => f.filepath));
   }
+  // A submodule has a `/` at its end.
+  const all = known.flat().map((name) => name.replace(/\/$/, ''));
   for (const each of bracketed) {
     const { path, level } = bracketsOf(each, mapPathspec, verb);
     const names = segmentsOf(path);
@@ -51,7 +53,7 @@ export async function assertOnlyNamed(
       at < level ? escapeRegExp(name) : patternSource(name, { path: true }),
     );
     const pattern = new RegExp(`^${source.join('/')}$`, 'u');
-    const other = known.flat().find((name) => name !== path && pattern.test(name));
+    const other = all.find((name) => name !== path && pattern.test(name));
     if (other)
       throw new NotImplementedError(`git.${verb}.glob-pathspec`, `${each} is also ${other}`);
   }
