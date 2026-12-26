@@ -1,1 +1,1 @@
-- `pnpm npm-image:pin` re-pins the npm image after the vendored npm or the loader's analysis changes; `tools/checks/npm-image-pin.test.ts` says so when the pins are stale (ADR-0684).
+- `pnpm npm-image:pin` re-pins the npm image after the vendored npm or the loader's analysis changes; the static `pr:check` lane `check:npm-image-pin` says so when the pins are stale, or when the image's analysis table outgrows one sync reply (ADR-0684).

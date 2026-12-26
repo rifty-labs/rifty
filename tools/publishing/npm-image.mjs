@@ -16,10 +16,10 @@ const TABLE = fileURLToPath(
   new URL('../../packages/runtime-js/src/module-loader/analysis-table.ts', import.meta.url),
 );
 
-/** This tree's `analysisTableText` (ADR-0684): the loader code the same build ships. */
-function loaderAnalysisTable() {
+/** The exports of this tree's TypeScript module at `path`, bundled for Node. */
+export function bundledModule(path) {
   const { outputFiles } = buildSync({
-    entryPoints: [TABLE],
+    entryPoints: [path],
     bundle: true,
     platform: 'node',
     format: 'cjs',
@@ -31,9 +31,9 @@ function loaderAnalysisTable() {
   new Function('module', 'exports', 'require', outputFiles[0].text)(
     module,
     module.exports,
-    createRequire(TABLE),
+    createRequire(path),
   );
-  return module.exports.analysisTableText;
+  return module.exports;
 }
 
 let built;
@@ -83,7 +83,8 @@ function buildImage() {
         ]);
       }
     }
-    const table = loaderAnalysisTable()(sources);
+    // This tree's `analysisTableText` (ADR-0684): the loader code the same build ships.
+    const table = bundledModule(TABLE).analysisTableText(sources);
     return gzipSync(Buffer.concat([Buffer.from(`${JSON.stringify(index)}\n${table}\n`), ...files]));
   } finally {
     rmSync(dir, { recursive: true, force: true });

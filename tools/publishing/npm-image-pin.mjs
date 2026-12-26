@@ -1,11 +1,16 @@
 // The npm image's two pins (ADR-0612, ADR-0684): the decoded size and SHA-256 the Worker checks
 // (`npm-image.ts`) and the shipped gzip (`esbuild-legacy-retirement.mjs`). The image holds the
-// loader's analysis of npm's files, so a change to that analysis changes it too.
-// `node tools/publishing/npm-image-pin.mjs` checks; `--write` re-pins.
+// loader's analysis of npm's files, so a change to that analysis changes it too; its table line
+// must fit one `npm.analysis` reply. `node tools/publishing/npm-image-pin.mjs` checks (static
+// `pr:check` lane `check:npm-image-pin`); `--write` re-pins.
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
-import { buildNpmImage } from './npm-image.mjs';
+import { buildNpmImage, bundledModule } from './npm-image.mjs';
+
+const KERNEL = (file) =>
+  fileURLToPath(new URL(`../../packages/kernel/src/ipc/${file}`, import.meta.url));
 
 const WORKER = new URL('../../packages/workbench/src/workers/npm-image.ts', import.meta.url);
 const ASSETS = new URL('../checks/esbuild-legacy-retirement.mjs', import.meta.url);
@@ -43,15 +48,47 @@ export function npmImagePinDrift() {
   return out;
 }
 
+/** What one sync-ring reply carries: every guest Worker's ring has the kernel's default. */
+const replyCapacity = () => bundledModule(KERNEL('sab-ring.ts')).DEFAULT_PAYLOAD_CAPACITY;
+
+/** The image's analysis table line (its second line), as `npm.analysis` replies it. */
+export function npmImageTable() {
+  const decoded = gunzipSync(buildNpmImage());
+  const end = decoded.indexOf(10);
+  return new Uint8Array(decoded.subarray(end + 1, decoded.indexOf(10, end + 1)));
+}
+
+/** Why `table` is no one reply of a sync ring of `capacity` (default: the kernel's); null: it is. */
+export function tableReplyOverflow(table, capacity = replyCapacity()) {
+  const { encodeBinaryReply } = bundledModule(KERNEL('sync-rpc.ts'));
+  const frame = encodeBinaryReply(table).byteLength;
+  if (frame <= capacity) return null;
+  return [
+    `npm image analysis table: ${table.byteLength} B, a reply frame of ${frame} B;`,
+    `one \`npm.analysis\` reply carries ${capacity} B (kernel DEFAULT_PAYLOAD_CAPACITY).`,
+    'Over it every guest computes as without a table: shrink the table or the ring must grow.',
+  ].join(' ');
+}
+
 export const NPM_IMAGE_PIN_HINT =
   'the npm image this tree builds is not the pinned one: the vendored npm or the loader analysis ' +
   'of its files (analyzeModule, ADR-0684) changed. Re-pin: pnpm npm-image:pin';
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const drift = npmImagePinDrift();
   if (process.argv.includes('--write')) for (const [file, text] of drift) writeFileSync(file, text);
   else if (drift.size > 0) {
     console.error(`${NPM_IMAGE_PIN_HINT}\n${[...drift.keys()].map((f) => f.pathname).join('\n')}`);
     process.exit(1);
   }
+  const table = npmImageTable();
+  const overflow = tableReplyOverflow(table);
+  if (overflow !== null) {
+    console.error(overflow);
+    process.exit(1);
+  }
+  if (!process.argv.includes('--write'))
+    console.log(
+      `npm image pins hold; analysis table ${table.byteLength} B, one reply carries ${replyCapacity()} B`,
+    );
 }

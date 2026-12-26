@@ -70,7 +70,7 @@ export function createProjectNpm(options: ProjectNpmOptions) {
       await Promise.race([last, ended]);
     },
     /** The mounted image's analysis table (ADR-0684); empty before the mount. */
-    analysis: (): Uint8Array => (closed ? undefined : analysis) ?? new Uint8Array(0),
+    analysis: (): Uint8Array => analysis ?? new Uint8Array(0),
     /** Project close or failed open: guests ask the owner from the next call on. */
     close() {
       closed = true;
