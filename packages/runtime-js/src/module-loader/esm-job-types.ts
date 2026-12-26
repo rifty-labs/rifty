@@ -101,6 +101,8 @@ export interface EsmJob {
    * import() reaching one of its modules never evaluates ahead of it.
    */
   ownerLinked?: Promise<void>;
+  /** Its import has linked it for good: `require` may run it now (Node `kInstantiated`). */
+  instantiated?: boolean;
   /** An import() of this module started its evaluation (Node `ModuleJobSync.evaluationPromise`). */
   importEvaluates?: boolean;
   readonly preparedPromise: Promise<void>;

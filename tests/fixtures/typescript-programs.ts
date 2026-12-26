@@ -18,6 +18,13 @@ export const typeScriptFiles: Readonly<Record<string, string>> = {
   'm/cfg.ts': cfg,
   'm/main.ts': "import { flag } from './cfg.ts'; const n: number = 1; console.log('m', flag, n);\n",
   'm/main.js': "import { flag } from './cfg.ts'; console.log('mjs', flag);\n",
+  // @babel/register in small: the main reaches the hook as written.
+  'lower.cjs': `const { readFileSync } = require('node:fs');
+require.extensions['.js'] = (module, file) =>
+  module._compile(readFileSync(file, 'utf8').replace(/import (.+) from (.+?);/, 'const $1 = require($2);'), file);
+`,
+  'cli.js':
+    "import { sep } from 'node:path'; console.log('hooked', sep, require.main === module);\n",
   'lowered.ts': "enum Color { Red = 4 }\nconsole.log('lowered', Color.Red as number);\n",
   'worker.ts': `import { Worker } from 'node:worker_threads';
 const worker: Worker = new Worker(new URL('./thread.ts', import.meta.url));
@@ -57,6 +64,7 @@ export const typeScriptLines = [
   `node -p '(3 as number) + 1'`,
   `echo 'const n: number = 5; console.log("stdin", n)' | node -`,
   `node --input-type=module-typescript -e 'import { flag } from "./cfg.ts"; console.log("module", flag as boolean)'`,
+  'node -r ./lower.cjs cli.js',
   'node --experimental-transform-types lowered.ts',
   'node --experimental-strip-types plain.ts',
   'NODE_OPTIONS=--experimental-strip-types node plain.ts',

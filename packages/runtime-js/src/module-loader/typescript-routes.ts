@@ -24,17 +24,6 @@ export function requiredTypeScript(
     : { ...found, kind: sources.read(found, 'require').kind };
 }
 
-/** The process's main: a hook gets a CommonJS one as written. */
-export function mainTypeScript(
-  main: ResolvedModule,
-  sources: TypeScriptSources,
-  deps: CjsLoaderDeps,
-): ResolvedModule {
-  return main.typescript && main.kind !== 'esm' && hasGuestHook(main.id, deps)
-    ? { ...main, kind: 'cjs' as const, typescript: false }
-    : sources.read(main, main.kind === 'esm' ? 'import' : 'require');
-}
-
 /** The text `_compile` got under one of Node's TypeScript formats. */
 export function compiledTypeScript(
   source: string,
