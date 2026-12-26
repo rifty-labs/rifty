@@ -324,9 +324,6 @@
     "tests/e2e/m0-boot.spec.ts": [
       "M0 — Foundation › reset first-run chooser does not reveal starter files or the default program tab ⟫ await page.waitForTimeout(2000) ⟨2000 ms⟩"
     ],
-    "tests/e2e/m1-terminal-shell.spec.ts": [
-      "M1 - terminal shell › empty Enter keeps the running Vite terminal quiet ⟫ await page.waitForTimeout(250) ⟨250 ms⟩"
-    ],
     "tests/e2e/owner-editor-write-exec-read.spec.ts": [
       "a page editor write is read back by exec in the owner › Monaco edit → cat reads the NEW bytes from the owner store ⟫ await page.waitForTimeout(1000) ⟨1000 ms⟩"
     ],
@@ -359,7 +356,6 @@
     "tests/no-coi/no-coi-dev-hmr.spec.ts": [
       "late createRequire cannot borrow resident ownership across prior loaders ⟫ await new Promise((resolve) => setTimeout(resolve, 50)) ⟨50 ms⟩",
       "real Vite HMR survives explicit wedge restart and reports the dirty boundary — designed RED ⟫ await Promise.race([pending.then(() => false, () => false), new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 500))]) ⟨500 ms⟩",
-      "real Vite HMR survives explicit wedge restart and reports the dirty boundary — designed RED ⟫ await new Promise((resolve) => setTimeout(resolve, 500)) ⟨500 ms⟩",
       "resident readiness ignores selected auxiliary ports and refuses a delayed rival ⟫ await new Promise((resolve) => setTimeout(resolve, 50)) ⟨50 ms⟩",
       "resident readiness rejects HTTP and net bind-close before settlement ⟫ await new Promise((resolve) => setTimeout(resolve, 50)) ⟨50 ms⟩",
       "resident readiness rejects native deferred target-port rivals ⟫ await new Promise((resolve) => setTimeout(resolve, 50)) ⟨50 ms⟩"
