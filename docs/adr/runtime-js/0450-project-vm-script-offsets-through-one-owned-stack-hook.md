@@ -149,7 +149,7 @@ format, receiver `Error`), and freezes every `CallSite.prototype` method
   escape. Other source shapes retain the existing Function compiler (+2 lines).
   No filename registry, stack-hook ownership or package-specific predicate.
   Native and Chromium differentials: cjs-stack-boundary; stock esbuild error
-  fields stay exact. The remaining generic offsets: ADR-0682.
+  fields stay exact. The remaining generic offsets: ADR-0683.
 - 2026-10-20 — Chromium 148, three fresh contexts: Vite 7.3.6 CJS factory
   compilation median 3.120 ms versus 1.890 ms with Function alone (+1.230 ms).
   TypeScript 5.9.3 starts with a license comment, so ordinary require uses one

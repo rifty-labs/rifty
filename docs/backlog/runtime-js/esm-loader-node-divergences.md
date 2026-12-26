@@ -54,7 +54,7 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
 Loud (throws where Node loads, or Node's error under another text):
 
 - a module whose only top-level wait is `await using`: `await is only valid in async functions…`
-  (`programHasTopLevelAwait`; review of ADR-0682).
+  (`programHasTopLevelAwait`; review of ADR-0683).
 - a file without a package `"type"` that runs as an ES module main and is `require`d back in its cycle or by
   itself (`createRequire(import.meta.url)`): `ERR_REQUIRE_CYCLE_MODULE`; Node answers from the main's record in
   `require.cache`. `.js` and `.ts` alike (PR #1208 review).

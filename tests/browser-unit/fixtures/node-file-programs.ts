@@ -417,7 +417,7 @@ console.log(JSON.stringify({
     files: { 'main.js': packageSelfImportCase.code, ...packageSelfImportCase.setup.files },
     argv: ['main.js'],
   },
-  // ADR-0682: the frames of ES modules, by `e.stack`, a guest's hook and depd's way of asking.
+  // ADR-0683: the frames of ES modules, by `e.stack`, a guest's hook and depd's way of asking.
   {
     name: 'esm-stack-positions',
     files: { 'main.js': esmStackPositionsCase.code, ...esmStackPositionsCase.setup.files },

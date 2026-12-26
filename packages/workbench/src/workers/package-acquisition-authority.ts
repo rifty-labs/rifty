@@ -458,13 +458,18 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
   async #duringInstall<T>(
     root: string,
     plan: ShadowSubstitutionPlan,
-    work: () => Promise<T>,
+    work: (placed: () => Promise<void>) => Promise<T>,
   ): Promise<T> {
     const leave = await this.#windows.enter(root, { plan, passes: besideInstall(root) });
+    let left: Promise<void> | undefined;
+    const placed = () => {
+      left ??= leave();
+      return left;
+    };
     try {
-      return await work();
+      return await work(placed);
     } finally {
-      await leave();
+      await placed();
     }
   }
 
@@ -1234,7 +1239,7 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
           // A project that opens waits for its packages, and so does what starts with it.
           request.type === 'terminal-install'
             ? this.#duringInstall(rootKey, priorPlan, work)
-            : work(),
+            : work(async () => {}),
         duringScripts: (plan, work) => this.#duringScripts(rootKey, plan, work),
         revokeClaims: (roots) =>
           this.#applyMutationTransitions(roots.map((root) => ({ mode: 'revoke', root }))),

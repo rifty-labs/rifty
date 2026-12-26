@@ -10,7 +10,7 @@
  * Once a `vm` offset script ran (ADR-0450) the slot becomes an accessor that
  * hands every hook projected CallSites. So does a module whose source assigns
  * `prepareStackTrace`: its hook reads the files of the modules (ADR-0638). The
- * default writes them projected by itself (ADR-0682).
+ * default writes them projected by itself (ADR-0683).
  *
  * Realm-wide, not module-wide: a production realm can load two bundles with a
  * copy of this module each (kernel worker + node-entry); the first copy's owner
@@ -124,7 +124,7 @@ function projectGuestHook(): void {
 /**
  * The loader compiled the module `file` under this `sourceURL` from a rewrite that moved these
  * columns, behind `prefix` characters on line 1. V8 gives such code no file name, the text's columns
- * and `eval` for a function with no name (ADR-0682).
+ * and `eval` for a function with no name (ADR-0683).
  */
 export function setModuleFrames(
   url: string,
