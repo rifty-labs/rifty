@@ -20,9 +20,9 @@ import { warnSkippedHooks } from './_git-hooks.ts';
 import { authorFrom, committerFrom, formatDate } from './_git-identity.ts';
 import { isEmptyMessage, tidy } from './_git-message.ts';
 import { GitUsageError, type VerbOptions, lacking, parseOptions } from './_git-options.ts';
+import { assertOnlyNamed, isPattern } from './_git-pathspec.ts';
 import { quotePath, quotesHigh } from './_git-quote.ts';
 import { changedLine } from './_git-stat.ts';
-import { hasGlobMeta } from './_glob.ts';
 import { commandFileSystem, readAllStdin, strerror } from './_shared.ts';
 
 type Git = ReturnType<typeof makeGit>;
@@ -250,9 +250,10 @@ async function commit(
   const prior = amend ? (await g.log({ depth: 1 }).catch(storageFailureOr([])))[0] : undefined;
   if (amend && prior === undefined) throw new GitUsageError('You have nothing to amend.', 128);
   const specs = operands.map((operand) => {
-    if (operand.startsWith(':') || hasGlobMeta(operand)) throw lacking(COMMIT, 'pathspec');
+    if (isPattern(operand)) throw lacking(COMMIT, 'pathspec');
     return mapPathspec(operand);
   });
+  await assertOnlyNamed(g, 'commit', operands, mapPathspec, { disk: true });
   const [, name = '', email] = /^([^<]*)<([^>]*)>/.exec(plan.author ?? '') ?? [];
   const named =
     email === undefined ? undefined : { name: name.replace(/^[ \t]+|[ \t]+$/g, ''), email };

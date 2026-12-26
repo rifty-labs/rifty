@@ -11,7 +11,7 @@ import { PathspecError, isGitNotFound, type makeGit } from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
 import type { CommandContext } from '../types.ts';
 import { renderCheckoutError, renderCheckoutOrFatal } from './_git-checkout.ts';
-import { hasGlobMeta } from './_glob.ts';
+import { assertNoPattern, assertOnlyNamed } from './_git-pathspec.ts';
 
 /**
  * The facade returned by {@link makeGit}. Its named interface (`Git`) is not on
@@ -90,7 +90,7 @@ export function parseRestore(args: string[]): PreparedRestorePlan {
   }
   const pathspecs = [...positionals, ...afterDashDash];
   for (const p of pathspecs) {
-    if (hasGlobMeta(p)) throw new NotImplementedError('git.restore.glob-pathspec');
+    assertNoPattern(p, 'restore');
   }
   // Default (neither flag) = worktree-only, matching real git.
   if (!staged && !worktree) worktree = true;
@@ -98,11 +98,14 @@ export function parseRestore(args: string[]): PreparedRestorePlan {
 }
 
 /** Parse and map restore pathspecs once for mutation planning and execution. */
-export function prepareRestore(
+export async function prepareRestore(
+  g: Git,
   args: string[],
   mapPathspec: PathspecMapper = identityPathspec,
-): PreparedRestorePlan {
+): Promise<PreparedRestorePlan> {
   const plan = parseRestore(args);
+  const revisions = plan.staged ? ['HEAD'] : plan.source === undefined ? [] : [plan.source];
+  await assertOnlyNamed(g, 'restore', plan.pathspecs, mapPathspec, { revisions });
   return { ...plan, pathspecs: plan.pathspecs.map(mapPathspec) };
 }
 
@@ -121,7 +124,7 @@ export async function doRestore(
 ): Promise<number> {
   let plan: PreparedRestorePlan;
   try {
-    plan = prepared ?? prepareRestore(args, mapPathspec);
+    plan = prepared ?? (await prepareRestore(g, args, mapPathspec));
   } catch (e) {
     return renderCheckoutOrFatal(e, ctx);
   }
