@@ -5,6 +5,7 @@ import {
   nativeTypeScriptRuns,
   typeScriptFailures,
   typeScriptFiles,
+  typeScriptLines,
   typeScriptPrograms,
 } from '../fixtures/typescript-programs.ts';
 import { type Page, expect, test } from './fixtures/test.ts';
@@ -99,6 +100,11 @@ test('every way a program runs a .ts prints what Node prints; JavaScript reads n
   });
   // The commands of this host share a realm, the child has its own: a read each.
   if (browserName === 'chromium') expect(requests.length).toBe(2);
+  for (const line of typeScriptLines) {
+    const node = expected.get(line);
+    expect(node, line).toMatchObject({ status: 0 });
+    expect(await run(page, line), line).toMatchObject({ exitCode: 0, stdout: node?.stdout });
+  }
   for (const name of Object.keys(typeScriptFailures)) {
     const node = expected.get(name);
     expect(node, name).toMatchObject({ status: 1, stdout: '' });

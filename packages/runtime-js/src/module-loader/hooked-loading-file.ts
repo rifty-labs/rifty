@@ -20,7 +20,7 @@ import type { HookedLoading, HookedLoadingSeams, createHookedLoading } from './h
 import { refuseImportFormat } from './import-format-gap.ts';
 import { fileUrlToVfsPath } from './import-url.ts';
 import { filenameToUrl, mainImporter } from './module-url.ts';
-import { nodeExtname } from './resolved-module-read.ts';
+import { isTypeScriptFile, nodeExtname } from './resolved-module-read.ts';
 import { withConditions } from './resolver-profile.ts';
 
 /** The file's `sourceURL`. */
@@ -50,6 +50,7 @@ const host = () => ({
   fileUrlToVfsPath,
   filenameToUrl,
   mainImporter,
+  isTypeScriptFile,
   nodeExtname,
   withConditions,
 });

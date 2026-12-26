@@ -36,7 +36,12 @@ import {
 } from './module-hooks.ts';
 import { filenameToUrl, mainImporter } from './module-url.ts';
 import type { CjsModule } from './registry.ts';
-import { type ModuleKind, type ResolvedModule, nodeExtname } from './resolved-module-read.ts';
+import {
+  type ModuleKind,
+  type ResolvedModule,
+  isTypeScriptFile,
+  nodeExtname,
+} from './resolved-module-read.ts';
 import { withConditions } from './resolver-profile.ts';
 import type { Resolver } from './resolver.ts';
 import type { TypeScriptSources } from './typescript-source.ts';
@@ -197,9 +202,9 @@ function urlToFilename(url: string): string {
 
 /** The TypeScript format Node names a file by; null: its text tells `module` from `commonjs`. */
 function typeScriptFormat(path: string, type: string | undefined): string | null | undefined {
+  if (!isTypeScriptFile(path)) return undefined;
   if (path.endsWith('.mts')) return 'module-typescript';
   if (path.endsWith('.cts')) return 'commonjs-typescript';
-  if (!path.endsWith('.ts')) return undefined;
   return type === 'module' || type === 'commonjs' ? `${type}-typescript` : null;
 }
 const isTypeScriptFormat = (format: string): boolean => format.endsWith('typescript');

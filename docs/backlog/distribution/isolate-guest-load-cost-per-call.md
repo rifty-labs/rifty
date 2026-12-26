@@ -61,8 +61,8 @@ Less work per call, partly taken (2026-12-24, `t3/isolate-guest-own-cost-per-exe
 `reference/isolate-host-exec-phase-breakdown/README.md` §Own cost per exec): `cjs-module-lexer`'s wasm decoded at load by
 runtime-js `decodeBase64` instead of the shim's JS `atob` (top-level), `templateIndex` and the guest's UTF-8 decode
 without per-unit arrays, the memory VFS's walk and `normalizePath` without splitting. Left, named there: the stream core
-at `setUp` and `perf_hooks` at entry (held: measure only), the bundled TypeScript compiler
-(`distribution/isolate-guest-bundle-typescript-per-isolate`). Not portable as is: PR #764's lazy lexer init runs
+at `setUp` and `perf_hooks` at entry (held: measure only). The bundled TypeScript compiler
+left the bundle 2026-12-26 (`node -e` takes Node's stripper). Not portable as is: PR #764's lazy lexer init runs
 `initSync()` at first use, where the lexer's own decode reads the guest's `Buffer` / `Buffer.from` (a guest can replace
 them; #764 guarded only `WebAssembly`).
 

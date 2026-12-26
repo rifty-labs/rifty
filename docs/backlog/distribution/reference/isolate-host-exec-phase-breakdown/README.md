@@ -385,7 +385,7 @@ lazily compiles each function its run calls — the bundle's init, `setUp`, the 
 (the user's hold); for the isotape thread.
 
 **Not taken**: the bundled TypeScript compiler (5.5 MB of `guest.js`; the manager's decision 2026-12-24: not in this
-PR) → `distribution/isolate-guest-bundle-typescript-per-isolate`. PR #764's lazy lexer init (the lexer's decode at
+PR) (it left the bundle 2026-12-26). PR #764's lazy lexer init (the lexer's decode at
 first use reads the guest's `Buffer.from`). Tried and dropped: `readUtf16` over a `Uint8Array` argument (−5.6 ms
 cold against main's, −2 more than step 1) — it changes the decoder's signature main's own row calls; the UTF-8 decode's
 ASCII scan four bytes at a time — `decodeUtf8` is ~25 ms of `require('exceljs')` with the `fromCharCode` floor ~12

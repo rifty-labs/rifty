@@ -189,7 +189,9 @@ test('a page no service worker controls: the report does not promise a preview',
   test.setTimeout(120_000);
   await page.goto('/no-coi-harness.html');
   const observed = await openSandbox(page, { skipServiceWorker: true });
+  // A dev server runs (the report's word): startBin resolves; its preview does not load.
   expect(observed.preview).not.toBe('resident');
+  expect(observed.preview).not.toMatch(/^NotImplementedError/);
   expect(observed.report).toEqual(WITHOUT_CONTROLLER);
 });
 

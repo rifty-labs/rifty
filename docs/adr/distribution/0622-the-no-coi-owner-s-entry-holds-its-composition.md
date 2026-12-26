@@ -246,3 +246,27 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   −6.0 / −5.2 (37 → 29), child −1.9 / −2.9 (15 → 11), without zlib alike (until built −6.4 / −5.3,
   36 → 28); no source at a stage it was not at on base; emitted 64 → 50 files, −377.4 KB; `dist` equal
   to Node's.
+- 2026-12-26 — map item 6, the service worker: three parts, one implementation, an entry composes
+  them. Lifecycle and ping (`sw-lifecycle.ts`: install/activate/claim, `SW_CLAIM`, `SW_PING`),
+  preview routing (`createPreviewInterceptor`: net's part in the SW), the sync-fs bridge (child
+  processes'). `./sw` composes all three; a composition without preview routing calls the lifecycle
+  and the sync-fs bridge alone (the set's fixture `tests/no-coi/fixtures/no-coi-frontend-build-sw.ts`;
+  no package entry: its name and home are item 7's). Its file holds no source of preview routing:
+  `preview-bridge.ts`, `route-preview.ts`, the three owner bindings, `owner-resolver.ts`,
+  `ready-clients.ts`, `preview-configuration.ts`, io's `preview-protocol.ts` (`preview-owner-binding.ts`
+  is types); its PONG carries no prefix and no transport-error token. The no-COI page sends no ping:
+  the one SW answer it gets before ready is the sync-fs handshake's, which states `parts`
+  (`['sync-fs', 'preview']` from `./sw`). Additive (ADR-0040: an optional field with a documented
+  default; `rifty-sync-fs-open/v1` unchanged): an old page reads `endpoint` only; an answer without
+  `parts` (an old SW) routes previews. Beside a SW without preview routing the page refuses `startBin` at
+  its preview seam (`previewRefusal`, beside the scope refusal), before any message reaches the owner:
+  `Not implemented: sandbox.toolchain.startBin (the service worker's preview routing is not in this
+  sandbox: add the 'net' capability)`, whatever the owner's composition (a set without net too: the
+  page's check comes first); `capabilityReport` states `toolchain.dev-hmr` `throwing` from the same
+  seam. The page knows the parts before ready and after a restart (the handshake is awaited in both;
+  a restart's relaunch refuses as `startBin` does); a SW of another composition that takes the page
+  between handshakes is not seen until the next restart;
+  owner protocol and worker graph unchanged. No new request, message, `import()` or await. Bytes, esbuild from sources (min, chrome148), min/gzip:
+  `./sw` 17072/6043 → 17261/6065 (the stated parts, the lifecycle's preview argument);
+  without preview routing 2860/1376 (−14401/−4689 against `./sw`). Weak spot: a workbench page's
+  control proof does not name the missing part (it times out on a PONG with no token).

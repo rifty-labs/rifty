@@ -18,6 +18,7 @@ export const typeScriptFiles: Readonly<Record<string, string>> = {
   'm/cfg.ts': cfg,
   'm/main.ts': "import { flag } from './cfg.ts'; const n: number = 1; console.log('m', flag, n);\n",
   'm/main.js': "import { flag } from './cfg.ts'; console.log('mjs', flag);\n",
+  'lowered.ts': "enum Color { Red = 4 }\nconsole.log('lowered', Color.Red as number);\n",
   'worker.ts': `import { Worker } from 'node:worker_threads';
 const worker: Worker = new Worker(new URL('./thread.ts', import.meta.url));
 worker.on('message', (value: unknown) => console.log('from the thread', value));
@@ -49,6 +50,18 @@ export const typeScriptPrograms = [
 ] as const;
 /** Its thread is TypeScript too. No-COI refuses every `Worker` (ADR-0470). */
 export const typeScriptThread = 'worker.ts';
+
+/** Types in `-e`, `-p` and a stdin program, and Node's flags. */
+export const typeScriptLines = [
+  `node -e 'const n: number = 2; console.log("eval", n, __filename)'`,
+  `node -p '(3 as number) + 1'`,
+  `echo 'const n: number = 5; console.log("stdin", n)' | node -`,
+  `node --input-type=module-typescript -e 'import { flag } from "./cfg.ts"; console.log("module", flag as boolean)'`,
+  'node --experimental-transform-types lowered.ts',
+  'node --experimental-strip-types plain.ts',
+  'NODE_OPTIONS=--experimental-strip-types node plain.ts',
+  `node -e 'child_process.fork("./plain.ts", { execArgv: ["--experimental-strip-types"] })'`,
+] as const;
 
 /** Two reports on stderr: a syntax Node refuses, and a throw whose place is the source's own. */
 export const typeScriptFailures: Readonly<Record<string, string>> = {
@@ -90,7 +103,7 @@ export function native(dir: string, [command, ...args]: readonly string[]): Nati
   return { status, stdout, stderr };
 }
 
-/** Every program and failure above under real Node, by file. */
+/** Every program, line and failure above under real Node, by file or line. */
 export function nativeTypeScriptRuns(): ReadonlyMap<string, NativeRun> {
   const runs = new Map<string, NativeRun>();
   inNodeProject({ ...typeScriptFiles, ...typeScriptFailures }, (dir) => {
@@ -100,6 +113,7 @@ export function nativeTypeScriptRuns(): ReadonlyMap<string, NativeRun> {
       ...Object.keys(typeScriptFailures),
     ])
       runs.set(name, native(dir, [process.execPath, name]));
+    for (const line of typeScriptLines) runs.set(line, native(dir, ['sh', '-c', line]));
   });
   return runs;
 }

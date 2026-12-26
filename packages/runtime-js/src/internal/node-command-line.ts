@@ -4,7 +4,7 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
-import { NODE_OPTIONS, NODE_OPTION_ALIASES } from './node-option-table.ts';
+import { NODE_OPTIONS, NODE_OPTION_ALIASES, NODE_OPTION_IMPLIES } from './node-option-table.ts';
 
 export type NodeOptionValue = string | boolean | readonly string[];
 
@@ -143,6 +143,8 @@ function read(
     }
     if (boolean) {
       into.values.set(name, !negated);
+      if (!negated)
+        for (const implied of NODE_OPTION_IMPLIES.get(name) ?? []) into.values.set(implied, true);
       continue;
     }
     if (type === 'noop') continue;

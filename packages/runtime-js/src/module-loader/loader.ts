@@ -59,12 +59,7 @@ import type { ImportAttributes } from './module-hooks.ts';
 import { filenameToUrl, moduleUrl } from './module-url.ts';
 import { type NamespaceBox, boxNamespace } from './namespace-box.ts';
 import { installNodeEvalCjsBindings } from './node-eval-cjs-bindings.ts';
-import {
-  type NodeEvalName,
-  parsesAsJavaScriptScript,
-  prepareNodeEvalCompiler,
-  projectNodeEvalError,
-} from './node-eval-error.ts';
+import { type NodeEvalName, projectNodeEvalError } from './node-eval-error.ts';
 import { type CjsModule, ModuleRegistry, createModuleRecord } from './registry.ts';
 import { type RequireResolveHooks, createRequireResolve, lookupOf } from './require-resolve.ts';
 import {
@@ -74,9 +69,10 @@ import {
   isTextFile,
   isTypeScriptFile,
   moduleKey,
+  nodeExtname,
   safeEndsWith,
 } from './resolved-module-read.ts';
-import { detectJavaScriptKind } from './resolver-profile.ts';
+import { detectJavaScriptKind, isBrokenEsModule } from './resolver-profile.ts';
 import { type ResolvedModule, createResolver } from './resolver.ts';
 import { rewriteScript } from './script-rewrite.ts';
 import type { TwinSubstitution } from './twin-substitution.ts';
@@ -98,7 +94,7 @@ const objectHasOwnPrimordial = Object.hasOwn;
 const jsonParsePrimordial = JSON.parse;
 const reflectApplyPrimordial = Reflect.apply;
 
-export { prepareNodeEvalCompiler, projectNodeEvalError };
+export { projectNodeEvalError };
 
 setSameRealmLoader(
   (store, cwd, overrides, childGlobal) =>
@@ -292,10 +288,13 @@ function createModuleLoaderCore(
       return true;
     },
     readTypeScript: (source, id, format) => compiledTypeScript(source, id, format, typeScript),
-    isEsmText: (text) => {
+    isEsmText: (text, module) => {
       const known = detected?.source === text ? detected.kind : undefined;
       detected = undefined;
-      return (known ?? detectJavaScriptKind(undefined, text, true)) === 'esm';
+      if ((known ?? detectJavaScriptKind(undefined, text, true)) === 'esm') return true;
+      // A main broken past its module syntax: `import` refuses its extension before it reads the text.
+      if (module !== mainModule || mainId === undefined) return false;
+      return !['.js', ''].includes(nodeExtname(mainId)) && isBrokenEsModule(text);
     },
     syncBuiltinESMExports: () => cjsInterop.syncBuiltinExports(),
     registerHooks(given) {
@@ -652,13 +651,15 @@ function createModuleLoaderCore(
   ): Promise<NamespaceBox> {
     importStarted();
     try {
-      const resolved = readMain(resolve(), typeScript, deps);
+      const found = resolve();
+      // Told before the text is stripped or refused, as Node asks its name first.
+      const named = isEsmMain(found);
+      if (named) onEsm?.();
+      const resolved = readMain(found, typeScript, deps);
       // Claimed synchronously by the CJS execution; an ES module entry never is.
       pendingMain = { id: resolved.id, onMain, imported: importsEveryMain() };
-      if (resolved.kind === 'esm') {
-        mainEsm = moduleKey(resolved);
-        onEsm?.();
-      }
+      if (resolved.kind === 'esm') mainEsm = moduleKey(resolved);
+      if (!named && (resolved.kind === 'esm' || resolved.kind === 'unknown')) onEsm?.();
       const loaded = deps.loadAsyncResolved(resolved);
       pendingMain = undefined;
       if (resolved.kind === 'esm') {
@@ -701,24 +702,21 @@ function createModuleLoaderCore(
 
   return {
     loader,
-    runNodeEvalScript(source, explicitCommonJs, compiler, name = '[eval]', imports = false) {
-      if (
-        !explicitCommonJs &&
-        compiler?.requiresTypeScriptEvalContext(source, parsesAsJavaScriptScript)
-      ) {
-        // TODO(backlog: runtime-js/node-cli-typescript-eval-context)
-        throw new NotImplementedError('runtime-js.node-eval-typescript-context');
-      }
+    runNodeEvalScript(source, name = '[eval]', imports = false) {
       const filename = joinPath(cwd, name);
       const record = createModuleRecord(name, 'cjs');
       const moduleObject = initialiseDetachedCjsRecord(record, deps, filename);
       const require = makeRequire(filename, moduleObject);
       installNodeEvalCjsBindings(moduleObject, require, name);
-      // Only a script has `import()` to run: the rest is V8's syntax error.
-      const rewritten =
-        imports && compiler === undefined
+      let rewritten: ReturnType<typeof rewriteCjsSource> = { source, shifts: [] };
+      try {
+        rewritten = imports
           ? rewriteCjsSource(source, filename, NODE_EVAL_IMPORT)
           : rewriteScript(source);
+      } catch (error) {
+        // No script: V8 words it.
+        if (!(error instanceof ModuleLoadError)) throw error;
+      }
       if (rewritten.source.includes(NODE_EVAL_IMPORT))
         objectDefinePropertyPrimordial(globalThis, NODE_EVAL_IMPORT, {
           value: createDynamicImport(filename, deps),
@@ -775,7 +773,6 @@ export function createModuleLoaderWithBuiltinOverrides(
 export function createNodeEvalScriptRunner(opts: {
   readonly vfs: FsSync;
   readonly cwd: string;
-  readonly explicitCommonJs: boolean;
   readonly name?: NodeEvalName;
   /** `import()` in the source loads through this loader; else it is the host's own. */
   readonly imports?: boolean;
@@ -792,8 +789,7 @@ export function createNodeEvalScriptRunner(opts: {
   return {
     registry: core.loader.registry,
     loader: core.loader,
-    run: (source, compiler) =>
-      core.runNodeEvalScript(source, opts.explicitCommonJs, compiler, opts.name, opts.imports),
+    run: (source) => core.runNodeEvalScript(source, opts.name, opts.imports),
     importModule: (source) => core.importNodeEvalModule(source),
   };
 }
