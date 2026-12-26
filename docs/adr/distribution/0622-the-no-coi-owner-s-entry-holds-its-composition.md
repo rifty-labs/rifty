@@ -246,3 +246,22 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   −6.0 / −5.2 (37 → 29), child −1.9 / −2.9 (15 → 11), without zlib alike (until built −6.4 / −5.3,
   36 → 28); no source at a stage it was not at on base; emitted 64 → 50 files, −377.4 KB; `dist` equal
   to Node's.
+- 2026-12-26 — item 6, the child realm (#1706): its composition is one value, `NoCoiChildComposition`
+  (runtime-js `ipc/no-coi-child-worker.ts`), every part a value: `builtins`, `installShell`, `fetch`;
+  optional net's `installRegistry` and `portsHoldLoop`, `prepareTwins` (twin preparation's hook or its
+  absence), `enterProgram` (the npm entry). Its starter is `installNoCoiChildWorker(composition)`: the
+  list registered, the shell installed, then the launch listener, the order each entry wrote by hand.
+  Stock's `no-coi-child-entry.ts` is its list and that call inside `startNoCoiChild()` (a call: the
+  owner caches the module), same file and chunk; the set's child module and the without-net /
+  without-zlib fixtures call it with theirs. The starter is in the module every child already loads,
+  which imports no part: no new module, request, `import()` or await on any route. Not shared: the
+  Worker entry's dispatch (child name, storage mark, the owner's import) stays written twice
+  (`no-coi-toolchain-worker.ts`, the set's start module): a helper both import is a value import in
+  the stock entry, one more request before either graph in every realm wherever the entry is served
+  unbundled (dev server), which the entry's rule forbids; bundled, 0 files. Stock, bench `--runs 0`
+  (8a476f43f1 → 18cfd63f02, both routes, memory and OPFS): same files and names at every stage (20 /
+  48, install 55 / child 22), npm requests 0 / 167, start set ±0, until built and child +169 B min /
+  +106 and +91 gzip (the starter's destructuring and two calls +100, the stock list's field names +81,
+  the child entry's chunk); `dist` equal to Node's. Set (stand report's method, snapshot · memory):
+  same files per stage (17 / 29 / 11; without zlib 17 / 28 / 11), before ready ±0 min, until built
+  and child +123 (without zlib +118), 50 emitted files as base; `dist` equal to Node's.
