@@ -177,6 +177,14 @@ export function outOfRange(name: string, range: string, value: number): RangeErr
   return error;
 }
 
+const isInteger = Number.isInteger;
+
+export function validateOffset(value: unknown, name: string, max: number): asserts value is number {
+  if (typeof value !== 'number') throw invalidArgType(name, 'of type number', value);
+  if (!isInteger(value)) throw outOfRange(name, 'an integer', value);
+  if (value < 0 || value > max) throw outOfRange(name, `>= 0 && <= ${max}`, value);
+}
+
 /** {@link bufferEncoding} or throw `ERR_UNKNOWN_ENCODING`. */
 export function resolveEncoding(enc: unknown): CanonicalEncoding {
   const canonical = bufferEncoding(enc);
