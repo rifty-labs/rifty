@@ -46,7 +46,16 @@ Even with every queue empty, each stage awaited, so an idle write took 19 microt
 
 ## Entry points into the project VFS
 
-Rows: `owner-inline-write.fault.test.ts` (F) › the barrier gate … unless named.
+Rows: `owner-inline-write.fault.test.ts` (F) › the barrier gate … unless named. Every ordered pair
+of the gate's entries (guest, PTY shell, commit, recoverable mutation, replace, consistent read) ×
+gate state at the first's arrival (idle, held by a barrier, opening, FIFO busy, install window open)
+× the second's offset (same turn, a microtask, 5, a task) — 720 cells — applies in arrival order
+but for two named exceptions (`project-vfs-arrival-order.fault.test.ts`): `read-slot` (a consistent
+read takes its slot in its barrier's critical step, before an entry still held at the gate,
+including a replace / recoverable mutation its own barrier holds) and `window-pass` (a write beside
+a running install's scripts passes a replace waiting for that install, ADR-0309); both as on main.
+The test also pins the project VFS surface and the admission names in its source, and the files
+that enter the package FIFO beside the gate.
 
 | Entry | Where | Reaches the FIFO | Row |
 |---|---|---|---|
@@ -58,6 +67,7 @@ Rows: `owner-inline-write.fault.test.ts` (F) › the barrier gate … unless nam
 | archive export, SCM reads | `playground-archive-integration.ts:416`, `playground-session-tools-owner.ts:229` → `readConsistent` (`:292`) | its barrier's critical step | `playground-archive-integration.contract.test.ts` › never exports a two-step mutation …; F › a consistent read requested while a write is held … |
 | SCM writes | `playground-session-tools-owner.ts:347` `mutateScm` | package FIFO at its call; not through the gate (as on main) | — not a project-VFS admission; backlog `playground/scm-mutations-bypass-project-vfs-admission` |
 | session tools flush / SCM settle / `beforeExit` | `playground-session-tools-owner.ts:215,219,426`, `workbench-project-runtime.ts:480` | barrier only, no FIFO slot | F › stays queued … › a publication barrier and a consistent read |
+| template `node_modules` seed, starter initial commit | `owner-package-state.ts:566`, `workbench-owner-runtime.ts:634` | package FIFO at project open, not through the gate (as on main) | — before the project VFS serves writes |
 | install, ensure, reset, project switch | package FIFO `dispatch` (`package-acquisition-authority.ts`) | at dispatch; not through the gate (as on main) | F › stays queued behind … (each kind) |
 | writes beside install scripts | `InstallWindows` inside the FIFO entry | in the turn the window passes them | F › a write during install scripts passes the install in its turn … |
 | close | `workbench-project-vfs.ts:764` | refuses; held writes refused as the gate opens | F › close while writes are held …; › close waits for an admitted queued write … |
@@ -117,7 +127,9 @@ writes held, as on main.
   to another redirect first sends the deferred one (and one that sending made deferred), so bytes
   keep the order they were written (`cat a missing b >> log 2>> log` as bash). Killed or ended,
   idle or behind a guard, the file holds exactly the lines written (`owner-inline-write.fault.test.ts`
-  › a redirect keeps exactly the lines …). Not bash: a read in the same command's turn does not
+  › a redirect keeps exactly the lines …), also for two shells of one realm, one killed, one behind
+  a guard that holds (› two shells of one realm …): the deferral is per sink and sent on any
+  other sink's write, never waits on another's guard. Not bash: a read in the same command's turn does not
   see that turn's deferred bytes (`cat missing log 2>log` prints nothing); main's guard never
   answered in its turn, so it did not either; under a guard that does (shell embedders), main
   did. Backlog `shell/redirect-behind-guard-differs-from-bash`. A deferred sink whose bytes another
