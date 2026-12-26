@@ -23,3 +23,6 @@ Measured 2026-12-25 in Chromium, no-COI toolchain, `host` engine,
 `unrs-resolver` lists 21 native bindings in `optionalDependencies` and no WASI one, but its loader knows the
 flavor `wasm32-wasi`, and `@unrs/resolver-binding-wasm32-wasi` 1.13.0 is on npm. Not tried: whether that build
 loads and resolves in rifty. What stops jest 30 behind it is not known.
+
+1.13.0 is the first version since 1.3.0 that does not list it (registry, 2026-12-27). `oxc-parser` and
+`@node-rs/*` did the same: `npm-client/napi-wasm-binding-not-listed`.
