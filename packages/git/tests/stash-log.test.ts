@@ -73,7 +73,7 @@ describe('git after one command of rifty in a repository with old stashes', () =
 
         const before = log();
         const listed = stack.map((message, index) => ({ index, message: `On main: ${message}` }));
-        expect(await g.stash('list')).toEqual(listed);
+        expect(await g.stash('list')).toMatchObject(listed);
         expect(log()).toBe(before);
 
         if (command === 'push') {
@@ -117,10 +117,13 @@ it.each([
         if (by === 'git') native('stash', 'push', '-q', '-m', message);
         else await g.stash('push', message);
       }
-      expect(await g.stash('list')).toEqual(
-        native('stash', 'list', '--format=%gs')
+      expect(await g.stash('list')).toMatchObject(
+        native('stash', 'list', '--format=%H%x00%gn%x00%ge%x00%gs')
           .split('\n')
-          .map((message, index) => ({ index, message })),
+          .map((line, index) => {
+            const [oid, name, email, message] = line.split('\0');
+            return { index, oid, message, by: { name, email } };
+          }),
       );
       const [first, second] = [native('rev-parse', 'stash@{1}'), native('rev-parse', 'stash@{0}')];
       return log()

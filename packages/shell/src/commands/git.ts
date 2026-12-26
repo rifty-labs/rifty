@@ -44,11 +44,12 @@ import {
 import { cloneDestination, doClone, parseClone } from './_git-clone.ts';
 import { commitMayWrite, doCommit } from './_git-commit.ts';
 import { doConfig } from './_git-config.ts';
-import { isNotFound, storageFailureOr, throwIfStorageFailure } from './_git-errors.ts';
+import { throwIfStorageFailure } from './_git-errors.ts';
 import { GitfileError, refuseGitfile } from './_git-gitfile.ts';
 import { globalOptions, refuseOtherRepository, version } from './_git-global.ts';
 import { authorFrom, bothFrom, committerFrom } from './_git-identity.ts';
 import { type InitPlan, doInit, parseInit } from './_git-init.ts';
+import { doLog, doStashList, parseLog, prettyFor, writeEntries } from './_git-log.ts';
 import {
   type MergeFlags,
   renderMergeError,
@@ -56,6 +57,7 @@ import {
   takeMergeFlag,
 } from './_git-merge.ts';
 import { doMv, movesOf, parseMv } from './_git-mv.ts';
+import { splitMessage } from './_git-pretty.ts';
 import { doPush } from './_git-push.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
 import { parseRm, rmRefusal, submoduleRefusal, unlinkAll } from './_git-rm.ts';
@@ -367,161 +369,6 @@ async function doAdd(
   return 1;
 }
 
-async function doLog(
-  g: Git,
-  args: string[],
-  ctx: CommandContext,
-  mapPathspec: PathspecMapper = identityPathspec,
-): Promise<number> {
-  let oneline = false;
-  let depth: number | undefined;
-  let format: string | undefined;
-  const refs: string[] = [];
-  const pathspecs: string[] = [];
-  let flagsDone = false;
-  let implicitPathspecs = false;
-  for (let i = 1; i < args.length; i++) {
-    const t = args[i] as string;
-    if (flagsDone) pathspecs.push(t);
-    else if (t === '--') flagsDone = true;
-    else if (t === '--oneline') oneline = true;
-    else if (t === '-n' || t === '--max-count') {
-      const raw = args[++i];
-      if (raw === undefined || !/^\d+$/.test(raw)) {
-        ctx.stderr.write(`fatal: '${raw ?? ''}': not an integer\n`);
-        return 128;
-      }
-      depth = Number(raw);
-    } else if (t.startsWith('-n') && /^-n\d+$/.test(t)) {
-      depth = Number(t.slice(2));
-    } else if (t.startsWith('--max-count=')) {
-      const raw = t.slice('--max-count='.length);
-      if (!/^\d+$/.test(raw)) {
-        ctx.stderr.write(`fatal: '${raw}': not an integer\n`);
-        return 128;
-      }
-      depth = Number(raw);
-    } else if (t.startsWith('--format=')) {
-      format = t.slice('--format='.length);
-    } else if (t === '--format') {
-      format = args[++i] ?? '';
-    } else if (t.startsWith('-')) {
-      return renderCheckoutError(new NotImplementedError(`git.log.${t.replace(/^-+/, '')}`), ctx);
-    } else {
-      refs.push(t);
-    }
-  }
-  let refArgs = refs;
-  let pathspecArgs = pathspecs;
-  if (!flagsDone && pathspecs.length === 0 && refs.length > 0) {
-    const first = refs[0] as string;
-    if (first.includes('..')) {
-      refArgs = [first];
-      pathspecArgs = refs.slice(1);
-      implicitPathspecs = pathspecArgs.length > 0;
-    } else {
-      let firstIsRev: boolean;
-      try {
-        firstIsRev = await revisionExists(g, first);
-      } catch (e) {
-        return renderCheckoutError(e, ctx);
-      }
-      if (firstIsRev) {
-        if (await tokenMatchesWorktreePath(g, first, mapPathspec)) {
-          return renderRevisionAndPathAmbiguity(first, ctx);
-        }
-        refArgs = [first];
-        pathspecArgs = refs.slice(1);
-        implicitPathspecs = pathspecArgs.length > 0;
-      } else {
-        refArgs = [];
-        pathspecArgs = refs;
-        implicitPathspecs = true;
-      }
-    }
-  }
-  if (pathspecArgs.length > 1)
-    return renderCheckoutError(new NotImplementedError('git.log.multiple-pathspecs'), ctx);
-  if (pathspecArgs.some(hasGlobMeta))
-    return renderCheckoutError(new NotImplementedError('git.log.glob-pathspec'), ctx);
-  if (refArgs.length > 1) return renderCheckoutError(new NotImplementedError('git.log.refs'), ctx);
-  const unsupportedFormat = format === undefined ? undefined : unsupportedLogFormatToken(format);
-  if (unsupportedFormat !== undefined) {
-    return renderCheckoutError(new NotImplementedError(`git.log.format.${unsupportedFormat}`), ctx);
-  }
-  if (implicitPathspecs) {
-    try {
-      for (const token of pathspecArgs) {
-        const ambiguity = await renderIfRevisionAndPath(g, token, ctx, mapPathspec);
-        if (ambiguity !== null) return ambiguity;
-      }
-    } catch (e) {
-      return renderCheckoutError(e, ctx);
-    }
-  }
-  if (implicitPathspecs && pathspecArgs.includes('')) return renderAmbiguousArgument('', ctx);
-  let mappedPathspecs: string[];
-  try {
-    mappedPathspecs = pathspecArgs.map(mapPathspec);
-  } catch (e) {
-    return renderCheckoutError(e, ctx);
-  }
-  if (implicitPathspecs && mappedPathspecs.length > 0) {
-    const ambiguity = await validateImplicitPathspecs(g, pathspecArgs, mappedPathspecs, ctx);
-    if (ambiguity !== null) return ambiguity;
-  }
-  let entries: Awaited<ReturnType<Git['log']>>;
-  try {
-    const ref = refArgs[0];
-    const filepath = mappedPathspecs[0];
-    const [not, tip] = ref?.includes('..') ? ref.split('..') : [undefined, ref];
-    entries = await g.log({
-      ref: tip || 'HEAD',
-      ...(not !== undefined ? { not: not || 'HEAD' } : {}),
-      ...(depth !== undefined ? { depth } : {}),
-      ...(filepath !== undefined ? { filepath } : {}),
-    });
-  } catch (e) {
-    // An UNBORN HEAD (no commit yet) is real git's `fatal: your current branch
-    // '<b>' does not have any commits yet` (exit 128) — never the leaked iso-git
-    // "Could not find refs/heads/<b>." exit-1.
-    if (isNotFound(e)) {
-      const branch = (await g.currentBranch().catch(storageFailureOr(undefined))) ?? 'main';
-      ctx.stderr.write(`fatal: your current branch '${branch}' does not have any commits yet\n`);
-      return 128;
-    }
-    throwIfStorageFailure(e);
-    ctx.stderr.write(`fatal: ${e instanceof Error ? e.message : String(e)}\n`);
-    return 128;
-  }
-  renderLogEntries(entries, { oneline, ...(format !== undefined ? { format } : {}) }, ctx);
-  return 0;
-}
-
-function unsupportedLogFormatToken(format: string): string | undefined {
-  const supported = new Set(['H', 'h', 's', 'an', 'ae']);
-  for (let i = 0; i < format.length; i++) {
-    if (format[i] !== '%') continue;
-    const rest = format.slice(i + 1);
-    if (rest.startsWith('%')) {
-      i += 1;
-      continue;
-    }
-    const two = rest.slice(0, 2);
-    if (supported.has(two)) {
-      i += 2;
-      continue;
-    }
-    const one = rest.slice(0, 1);
-    if (supported.has(one)) {
-      i += 1;
-      continue;
-    }
-    return two.length === 2 && /^[A-Za-z]{2}$/.test(two) ? two : one || 'trailing-percent';
-  }
-  return undefined;
-}
-
 type DiffOutputMode = 'patch' | 'name-only' | 'name-status' | 'stat';
 
 async function doDiff(
@@ -685,40 +532,6 @@ function renderDiffEntries(
   }
 }
 
-function formatLogEntry(e: Awaited<ReturnType<Git['log']>>[number], format: string): string {
-  const subject = e.message.split('\n', 1)[0] ?? '';
-  return format
-    .replaceAll('%H', e.oid)
-    .replaceAll('%h', short(e.oid))
-    .replaceAll('%s', subject)
-    .replaceAll('%an', e.author.name)
-    .replaceAll('%ae', e.author.email);
-}
-
-function renderLogEntries(
-  entries: Awaited<ReturnType<Git['log']>>,
-  mode: { oneline: boolean; format?: string },
-  ctx: CommandContext,
-): void {
-  for (const e of entries) {
-    if (mode.format !== undefined) {
-      ctx.stdout.write(`${formatLogEntry(e, mode.format)}\n`);
-    } else if (mode.oneline) {
-      const firstLine = e.message.split('\n', 1)[0] ?? '';
-      ctx.stdout.write(`${short(e.oid)} ${firstLine}\n`);
-    } else {
-      ctx.stdout.write(`commit ${e.oid}\n`);
-      if (e.parents.length > 1) {
-        ctx.stdout.write(`Merge: ${e.parents.map(short).join(' ')}\n`);
-      }
-      ctx.stdout.write(`Author: ${e.author.name} <${e.author.email}>\n`);
-      ctx.stdout.write('\n');
-      ctx.stdout.write(`    ${e.message.trimEnd()}\n`);
-      ctx.stdout.write('\n');
-    }
-  }
-}
-
 /** Of a mapped pathspec: the caller's directory may stand before the `:`. */
 const isMagic = (pathspec: string): boolean => /(^|\/):/.test(pathspec) || hasGlobMeta(pathspec);
 
@@ -821,7 +634,7 @@ async function doReset(
     if (mode === 'hard') {
       const head = (await g.log({ depth: 1 }))[0];
       if (head !== undefined) {
-        const subject = head.message.split('\n', 1)[0] ?? '';
+        const { subject } = splitMessage(head.message);
         ctx.stdout.write(`HEAD is now at ${short(head.oid)} ${subject}\n`);
       }
     } else if (mode === 'mixed') {
@@ -854,7 +667,8 @@ async function doShow(g: Git, args: string[], ctx: CommandContext): Promise<numb
     if (object.type === 'blob') {
       ctx.stdout.write(new TextDecoder().decode(object.content));
     } else if (object.type === 'commit') {
-      renderLogEntries([object.commit], { oneline: false }, ctx);
+      writeEntries([object.commit], await prettyFor(g, parseLog([], 'medium'), ctx), ctx);
+      if (object.diff.length > 0 && object.commit.parents.length <= 1) ctx.stdout.write('\n');
       if (object.commit.parents.length <= 1) renderDiffEntries(object.diff, ctx);
     } else if (object.type === 'tree') {
       for (const e of object.entries) ctx.stdout.write(`${e.mode} ${e.type} ${e.oid}\t${e.path}\n`);
@@ -1043,7 +857,7 @@ async function doCherryPick(g: Git, args: string[], ctx: CommandContext): Promis
       cwd: ctx.cwd,
     });
     const branch = (await g.currentBranch()) ?? 'HEAD';
-    const subject = (await g.log({ depth: 1 }))[0]?.message.split('\n', 1)[0] ?? '';
+    const { subject } = splitMessage((await g.log({ depth: 1 }))[0]?.message ?? '');
     ctx.stdout.write(`[${branch} ${short(newOid)}] ${subject}\n`);
     return 0;
   } catch (e) {
@@ -1152,7 +966,7 @@ async function doRevert(g: Git, args: string[], ctx: CommandContext): Promise<nu
     const source = object.commit.parents[0] ?? EMPTY_TREE;
     await g.checkout({ op: 'restore', pathspecs, source, removeMissing: true, cwd: ctx.cwd });
 
-    const subject = object.commit.message.split('\n', 1)[0] ?? '';
+    const [subject = ''] = object.commit.message.replace(/^(?:[ \t\r]*\n)+/, '').split(/\r?\n/, 1);
     const message = `Revert "${subject}"\n\nThis reverts commit ${oid}.\n`;
     const newOid = await g.commit({ message, author, committer });
     const branch = (await g.currentBranch()) ?? 'HEAD';
@@ -1588,6 +1402,7 @@ async function doStash(g: Git, args: string[], ctx: CommandContext, root: string
   if (!['push', 'pop', 'apply', 'drop', 'list', 'clear', 'create'].includes(op)) {
     return renderCheckoutError(new NotImplementedError(`git.stash.${op}`), ctx);
   }
+  if (op === 'list') return doStashList(g, args.slice(2), ctx);
   let message: string | undefined;
   let refIdx: number | undefined;
   const rest = first === undefined || first.startsWith('-') ? args.slice(1) : args.slice(2);
@@ -1647,11 +1462,7 @@ async function doStash(g: Git, args: string[], ctx: CommandContext, root: string
     const author = op === 'push' || op === 'create' ? await authorFrom(g, ctx.env) : undefined;
     const result = await g.stash(op as Parameters<Git['stash']>[0], message, refIdx, author);
     if (op === 'push' && result === undefined) ctx.stdout.write('No local changes to save\n');
-    if (Array.isArray(result)) {
-      for (const e of result) ctx.stdout.write(`stash@{${e.index}}: ${e.message}\n`);
-    } else if (typeof result === 'string') {
-      ctx.stdout.write(`${result}\n`);
-    }
+    if (typeof result === 'string') ctx.stdout.write(`${result}\n`);
     return 0;
   } catch (e) {
     if (e instanceof StashRefusal) {
