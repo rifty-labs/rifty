@@ -1,3 +1,4 @@
+import { sourceURLOf } from '../builtins/vm/callsite-projection.ts';
 import { setModuleFrames } from '../internal/error-stack-hook.ts';
 import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { publishRuntimeGlobal, readRuntimeGlobal } from '../internal/worker-globals.ts';
@@ -128,9 +129,10 @@ function compileEsmBody(
   const meta = `const ${helper.importMeta} = { ${metaPath(resolved, helper)}main: ${helper.metaMain}, resolve: ${helper.metaResolve}, url: ${helper.importMetaUrl} };`;
   const head = `(function(${params.join(',')}){const ${helper.runtimeObject} = Object; return (${kind}(){${meta} ${open}${instantiationBody}${kind === 'async function' ? '' : ' yield;'} ${helper.rebuildExports}(); `;
   const url = resolved.url ?? fileURLFromResolvedPath(resolved.id).href;
-  setModuleFrames(url, url, resolved.source, head.length, columnShifts);
+  const name = sourceURLOf(url);
+  setModuleFrames(name, url, resolved.source, head.length, columnShifts);
   try {
-    return indirectEval(`${head}${body}\n${close}})})\n//# sourceURL=${url}`);
+    return indirectEval(`${head}${body}\n${close}})})\n//# sourceURL=${name}`);
   } catch (error) {
     publishRuntimeGlobal('esmLastBody', body);
     publishRuntimeGlobal('esmLastFile', resolved.id);
