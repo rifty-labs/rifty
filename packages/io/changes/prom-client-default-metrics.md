@@ -1,0 +1,1 @@
+- `NotImplementedError` has `code: 'ERR_NOT_IMPLEMENTED'`, the name other runtimes use for a missing feature: prom-client leaves out its heap-space metric instead of failing.

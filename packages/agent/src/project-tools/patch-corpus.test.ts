@@ -99,7 +99,7 @@ function head(patch: string): { result: Result; text?: string } {
       ? `Error: apply_patch: ${value.message}`
       : `${value.name}: ${value.message}`;
     const feature = /agent\.apply_patch\.[\w-]+/.exec(value.message)?.[0];
-    return { result: { error: value.code ?? feature ?? value.message }, text };
+    return { result: { error: feature ?? value.code ?? value.message }, text };
   }
 }
 const canonical = (result: Result): Result =>

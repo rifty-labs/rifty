@@ -17,12 +17,54 @@ describe('perf_hooks.PerformanceObserver', () => {
     obs.disconnect();
   });
 
-  it('native observer types still throw with the documented feature key', () => {
-    const obs = new perfHooks.PerformanceObserver(() => {});
-    expect(() => obs.observe({ entryTypes: ['gc'] })).toThrow(NotImplementedError);
-    expect(() => obs.observe({ entryTypes: ['gc'] })).toThrow(
-      /perf_hooks\.PerformanceObserver\.observe/,
+  it('a type Node has and rifty records nothing for is skipped as an unknown one, and said once', () => {
+    const said: unknown[] = [];
+    const emitWarning = (message: string, { code }: { code: string }) => said.push([message, code]);
+    const { builtin } = createPerfHooks(setImmediate, setInterval, { emitWarning });
+    const next = createPerfHooks(setImmediate, setInterval, { emitWarning }).builtin;
+    const { PerformanceObserver, performance } = builtin;
+    expect(PerformanceObserver.supportedEntryTypes).toEqual(['mark', 'measure', 'resource']);
+    const types = ['dns', 'function', 'gc', 'http', 'http2', 'net'];
+    for (const type of [...types, 'nope']) {
+      const observer = new PerformanceObserver(() => {});
+      const seen = () => {
+        performance.mark('m');
+        return observer.takeRecords().length;
+      };
+      // Live Node 24.16.0 with 'nope': parity `perf_hooks/observer-unknown-types`.
+      observer.observe({ type, buffered: true });
+      expect(seen()).toBe(0);
+      expect(() => observer.observe({ entryTypes: ['mark'] })).toThrow(/multiple observations/);
+      observer.observe({ type: 'mark' });
+      observer.observe({ type });
+      expect(seen()).toBe(1);
+      observer.disconnect();
+      observer.observe({ entryTypes: [type, 'mark'] });
+      expect(seen()).toBe(1);
+      observer.observe({ entryTypes: [type] });
+      expect(seen()).toBe(0);
+    }
+    expect(said).toEqual(
+      types.map((type) => [
+        `PerformanceObserver: rifty records no '${type}' entries, the observer gets none`,
+        'RIFTY_PERFORMANCE_OBSERVER',
+      ]),
     );
+    // Another process of the realm hears it for itself.
+    new next.PerformanceObserver(() => {}).observe({ type: 'gc' });
+    expect(said).toHaveLength(types.length + 1);
+  });
+
+  it('observes the rest where the warning throws', () => {
+    const emitWarning = () => {
+      throw new Error('no warnings here');
+    };
+    const { builtin } = createPerfHooks(setImmediate, setInterval, { emitWarning });
+    const observer = new builtin.PerformanceObserver(() => {});
+    observer.observe({ entryTypes: ['gc', 'mark'] });
+    builtin.performance.mark('m');
+    expect(observer.takeRecords()).toHaveLength(1);
+    observer.disconnect();
   });
 });
 
@@ -42,19 +84,6 @@ it('a mark or measure whose detail holds a monitor is refused', () => {
   const refused = expect.objectContaining({ name: 'DataCloneError' });
   expect(() => perfHooks.performance.mark('m', { detail })).toThrow(refused);
   expect(() => perfHooks.performance.measure('m', { start: 0, detail })).toThrow(refused);
-});
-
-it('a refused native observation leaves resource observation usable', () => {
-  const obs = new perfHooks.PerformanceObserver(() => {});
-  expect(() => obs.observe({ type: 'gc' })).toThrow(NotImplementedError);
-  obs.observe({ entryTypes: ['resource'] });
-  expect(() => obs.observe({ entryTypes: ['gc', 'resource'] })).toThrow(NotImplementedError);
-  const p = perfHooks.performance;
-  const mark = Reflect.get(p, 'markResourceTiming');
-  const entry = mark({}, 'observed', 'fetch', globalThis, '');
-  expect(obs.takeRecords()).toEqual([entry]);
-  obs.disconnect();
-  p.clearResourceTimings();
 });
 
 it('does not read the embedding Node process’s engine timings', () => {

@@ -55,6 +55,7 @@ export function assertReadWindow(opts?: {
  * layer diagram; see CLAUDE.md "Hard rules → Architecture").
  */
 export class NotImplementedError extends Error {
+  readonly code = 'ERR_NOT_IMPLEMENTED';
   readonly feature: string;
 
   constructor(feature: string, hint?: string) {

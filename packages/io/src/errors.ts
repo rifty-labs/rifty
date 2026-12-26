@@ -6,6 +6,8 @@
 const defineOwnProperty = Object.defineProperty;
 
 export class NotImplementedError extends Error {
+  /** The name other runtimes use for it (Bun): prom-client leaves out the metric it stands for. */
+  readonly code = 'ERR_NOT_IMPLEMENTED';
   readonly feature: string;
 
   constructor(feature: string, hint?: string) {

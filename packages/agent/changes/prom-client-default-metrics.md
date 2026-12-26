@@ -1,0 +1,1 @@
+- The text of a tool's `NotImplementedError` includes its `code`.

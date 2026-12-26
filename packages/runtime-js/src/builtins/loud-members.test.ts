@@ -33,7 +33,11 @@ function thrownBy(call: () => unknown): unknown {
 function expectNamedThrow(call: () => unknown, feature: string): void {
   const error = thrownBy(call);
   expect(error).toBeInstanceOf(Error);
-  expect(error).toMatchObject({ name: 'NotImplementedError', feature });
+  expect(error).toMatchObject({
+    name: 'NotImplementedError',
+    code: 'ERR_NOT_IMPLEMENTED',
+    feature,
+  });
   expect((error as Error).message.startsWith(`Not implemented: ${feature}`)).toBe(true);
 }
 

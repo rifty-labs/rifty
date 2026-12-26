@@ -1,0 +1,1 @@
+- prom-client's `collectDefaultMetrics()` works in Chromium. `PerformanceObserver.observe` skips the types rifty records nothing for (`dns`, `function`, `gc`, `http`, `http2`, `net`) with one warning each instead of throwing, and `supportedEntryTypes` names what it takes: `mark`, `measure`, `resource`.

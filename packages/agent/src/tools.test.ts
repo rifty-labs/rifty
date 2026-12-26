@@ -326,7 +326,7 @@ describe('project file tool text', () => {
       `"{"name":"Error","message":"File path escapes project root"}"`,
     );
     expect(await patch('GIT binary patch\n')).toMatchInlineSnapshot(
-      `"{"name":"NotImplementedError","message":"Not implemented: agent.apply_patch.binary"}"`,
+      `"{"name":"NotImplementedError","message":"Not implemented: agent.apply_patch.binary","code":"ERR_NOT_IMPLEMENTED"}"`,
     );
   });
 
@@ -340,7 +340,7 @@ describe('project file tool text', () => {
     const error = (message: string) =>
       `{"name":"Error","message":${JSON.stringify(`apply_patch: malformed patch — ${message}`)}}`;
     const missing = (feature: string) =>
-      `{"name":"NotImplementedError","message":"Not implemented: agent.apply_patch.${feature}"}`;
+      `{"name":"NotImplementedError","message":"Not implemented: agent.apply_patch.${feature}","code":"ERR_NOT_IMPLEMENTED"}`;
     const orphan = (hunk: string) =>
       error(
         `hunk "${hunk}" has no file header (--- / +++) right before it; the hunks of one file follow one another directly`,
