@@ -1,1 +1,3 @@
 - Guest code can turn source maps on (`process.setSourceMapsEnabled(true)`, `module.setSourceMapsSupport`): error stacks and the fatal report name the source's file, line and column, as Node 24.
+- `dist/THIRD_PARTY_NOTICES.md` lists the V8 and Blink notices of the source map reader the guest bundle carries.
+- `dist/THIRD_PARTY_NOTICES.md` lists the notices of Node's `glob` (minimatch and its dependencies), which the guest bundle already carried without them.

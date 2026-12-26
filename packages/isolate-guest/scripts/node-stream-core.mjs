@@ -43,11 +43,16 @@ function cut(text, anchor, where) {
   return parts;
 }
 
+/** The files `heldScript` puts in: esbuild lists none of them as its input. */
+export const HELD_FILES = [];
 /** The file is a script over `host` and `module` (`loadScript`): here the bundle holds it. */
-const heldScript = (name, file) => () => ({
-  contents: `export function ${name}(host) {\nconst module = {};\n${readFileSync(file, 'utf8')}\nreturn module.exports;\n}\n`,
-  loader: 'js',
-});
+const heldScript = (name, file) => {
+  HELD_FILES.push(file);
+  return () => ({
+    contents: `export function ${name}(host) {\nconst module = {};\n${readFileSync(file, 'utf8')}\nreturn module.exports;\n}\n`,
+    loader: 'js',
+  });
+};
 
 const LOADS = {
   // The isolate's single process creates its core after setUp installed its globals.
