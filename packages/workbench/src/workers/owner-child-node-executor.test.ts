@@ -340,6 +340,7 @@ describe('owner-child-node-executor', () => {
         }),
       }),
       undefined, // no job
+      undefined, // no typed line
     );
   });
 

@@ -1,5 +1,6 @@
 /** `ps` over the process table's rows, loaded by its first call (`process-snapshot.ts`). */
 
+import { processName } from '@riftydev/io/internal/primitives';
 import type { ProcessSnapshot } from './process-handle.ts';
 
 export interface ProcessListing {
@@ -50,7 +51,7 @@ export function listing(
   if (args.length === 0) {
     const lines = [
       `${cell('PID')} TTY          TIME CMD`,
-      ...rows.map(({ pid, command }) => `${cell(pid)} ?        00:00:00 ${command}`),
+      ...rows.map(({ pid, command }) => `${cell(pid)} ?        00:00:00 ${processName(command)}`),
       '',
     ];
     return { stdout: lines.join('\n'), code: 0 };

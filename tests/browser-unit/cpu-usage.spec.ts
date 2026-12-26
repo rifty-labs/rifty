@@ -162,30 +162,66 @@ async function installed(
 
 const WORK = 'const end = Date.now() + 300; while (Date.now() < end);';
 
-test('prom-client counts the seconds a program computes', async ({ page }) => {
+test("prom-client's default metrics answer a scrape, the CPU's with the seconds a program computes", async ({
+  page,
+}) => {
   await installed(
     page,
     'prom-client',
     { 'prom-client': '15.1.3' },
     `
-const { register } = require('prom-client');
-// collectDefaultMetrics() goes on to V8's heap spaces, which a page does not have.
-require('prom-client/lib/metrics/processCpuTotal')(register);
+const http = require('node:http');
+const { collectDefaultMetrics, register } = require('prom-client');
+collectDefaultMetrics();
 ${WORK}
-setTimeout(async () => console.log(JSON.stringify((await register.getMetricsAsJSON()).map((m) => [m.name, m.values[0].value]))), 300);
+const server = http.createServer(async (request, response) => {
+  response.setHeader('content-type', register.contentType);
+  response.end(await register.metrics());
+});
+server.listen(0, () => setTimeout(async () => {
+  const reply = await fetch(\`http://localhost:\${server.address().port}/metrics\`);
+  console.log(await reply.text());
+  server.close();
+}, 300));
 `,
   );
   try {
     const { exit, out } = await execLine(page, 'node main.cjs');
     expect(exit, out).toBe(0);
-    const seconds = Object.fromEntries(JSON.parse(out));
-    expect(Object.keys(seconds)).toEqual([
-      'process_cpu_user_seconds_total',
-      'process_cpu_system_seconds_total',
-      'process_cpu_seconds_total',
-    ]);
-    // physical: observed 0.302 s, margin 2× (Chromium 148 linux-x64, 2026-12-25)
-    expect(seconds.process_cpu_seconds_total, out).toBeGreaterThanOrEqual(0.15);
+    const lines = out.split(/\r?\n/u);
+    const families = lines.flatMap((line) => /^# TYPE (\S+)/u.exec(line)?.[1] ?? []);
+    // Node on Linux has these too: nodejs_{active_handles,active_requests,active_resources}(_total),
+    // nodejs_heap_space_size_{total,used,available}_bytes, process_{open,max}_fds,
+    // process_{heap,virtual_memory}_bytes.
+    expect(families.sort()).toEqual(
+      [
+        ...['', '_max', '_mean', '_min', '_p50', '_p90', '_p99', '_stddev'].map(
+          (kind) => `nodejs_eventloop_lag${kind}_seconds`,
+        ),
+        'nodejs_external_memory_bytes',
+        'nodejs_gc_duration_seconds',
+        'nodejs_heap_size_total_bytes',
+        'nodejs_heap_size_used_bytes',
+        'nodejs_version_info',
+        'process_cpu_seconds_total',
+        'process_cpu_system_seconds_total',
+        'process_cpu_user_seconds_total',
+        'process_resident_memory_bytes',
+        'process_start_time_seconds',
+      ].sort(),
+    );
+    const value = (name: string) =>
+      lines.find((line) => line.startsWith(`${name} `))?.split(' ')[1];
+    // physical: observed 0.31 s, margin 2× (Chromium 148 linux-x64, 2026-12-26)
+    expect(Number(value('process_cpu_seconds_total')), out).toBeGreaterThanOrEqual(0.15);
+    // The tab's measurement does not tell buffers from the heap (ADR-0639).
+    expect(value('nodejs_external_memory_bytes')).toBe('Nan');
+    // No sample, as in Node before its first collection: not a zero.
+    expect(lines.filter((line) => line.startsWith('nodejs_gc_duration_seconds'))).toEqual([]);
+    expect(
+      lines.filter((line) => line.includes('RIFTY_PERFORMANCE_OBSERVER')),
+      out,
+    ).toEqual([expect.stringContaining("rifty records no 'gc' entries, the observer gets none")]);
   } finally {
     await closeOwner(page);
   }

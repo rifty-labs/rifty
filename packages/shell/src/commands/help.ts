@@ -42,6 +42,8 @@ const SYNOPSIS: Record<string, string> = {
   cp: 'copy files and directories',
   mv: 'move or rename files',
   xargs: 'run a command with arguments from stdin',
+  pgrep: 'find processes by name or command line',
+  pkill: 'signal processes by name or command line',
   npx: 'run an installed local package executable',
   help: 'list commands and show per-command help',
 };

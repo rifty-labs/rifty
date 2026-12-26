@@ -112,9 +112,11 @@ export function createNodePreviewRunHooks(options: {
   readonly sid: string;
   readonly previewScope: string;
   readonly guestRoots?: GuestRoots;
+  readonly command: string;
 }): NodeRunHooks {
   const { origin } = options;
   return {
+    command: options.command,
     sid: options.sid,
     previewScope: options.previewScope,
     ...(options.guestRoots === undefined ? {} : { guestRoots: options.guestRoots }),

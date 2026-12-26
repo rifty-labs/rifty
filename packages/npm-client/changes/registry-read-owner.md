@@ -1,0 +1,1 @@
+- A program that loads `rollup` or `bcrypt` while `npm install` writes the same tree gets rifty's patched file. The published one lay there until the end of the install: the starter's Vite, starting beside an `npm install`, downloaded `@rollup/wasm-node` a second time, and did not start where the registry gave no answer.

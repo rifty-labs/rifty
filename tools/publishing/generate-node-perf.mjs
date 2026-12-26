@@ -44,29 +44,14 @@ async function read(id) {
     return (
       source
         .replaceAll('maybeDecrementObserverCounts(this.#entryTypes);', '')
+        .replaceAll(/maybeIncrementObserverCount\((?:entryTypes\[n\]|type)\);/gu, '')
         .replace('  deprecate,', '')
-        // Only rifty's native-type refusal rolls back. Node keeps the mode on invalid input.
-        .replace(
-          'switch (this.#type)',
-          `
-        const previousMode = this.#type;
-        const previousTypes = this.#entryTypes;
-        const admit = (type) => {
-          if (type === 'resource' || type === 'mark' || type === 'measure') return;
-          this.#type = previousMode;
-          this.#entryTypes = previousTypes;
-          unsupportedObservation();
-        };
-        switch (this.#type)`,
+        // What rifty records. Node's other types are skipped as Node skips one it does not know, and said.
+        .replace(/ {2}'(?:dns|function|gc|http|http2|net)',\n/gu, '')
+        .replaceAll(
+          'ArrayPrototypeIncludes(kSupportedEntryTypes, ',
+          'observes(kSupportedEntryTypes, ',
         )
-        .replace('this.#entryTypes.clear();', 'this.#entryTypes = new SafeSet();')
-        .replace('this.#entryTypes.add(entryTypes[n]);', 'admit(entryTypes[n]);')
-        .replace(
-          'maybeIncrementObserverCount(entryTypes[n]);',
-          'this.#entryTypes.add(entryTypes[n]);',
-        )
-        .replace('this.#entryTypes.add(type);', 'admit(type);')
-        .replace('maybeIncrementObserverCount(type);', 'this.#entryTypes.add(type);')
     );
   if (id === 'internal/perf/performance')
     return (
@@ -116,7 +101,7 @@ const set = await buildModuleSet({
     ].includes(id),
   prelude: {
     'internal/util': `const {customInspectSymbol, kEmptyObject, kEnumerableProperty, lazyDOMException} = require('perf/util');\n`,
-    'internal/perf/observe': "const {unsupportedObservation} = require('perf/util');\n",
+    'internal/perf/observe': "const {observes} = require('perf/util');\n",
   },
   wants: {
     'internal/perf/observe': ['PerformanceObserver', 'PerformanceObserverEntryList'],
@@ -156,7 +141,7 @@ const set = await buildModuleSet({
         'kEmptyObject',
         'kEnumerableProperty',
         'lazyDOMException',
-        'unsupportedObservation',
+        'observes',
       ],
       timers: ['setImmediate'],
       util: ['inspect'],
