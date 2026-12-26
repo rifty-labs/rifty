@@ -15,6 +15,7 @@ import {
   nodeLicensePart,
   vendorReader,
 } from './node-sources.mjs';
+import { LINK } from './third-party-notices.mjs';
 
 const ADR = 'ADR-0670';
 export const VENDOR = fileURLToPath(new URL('./node-source-map/vendor/', import.meta.url));
@@ -123,7 +124,7 @@ export const sourceMapAssetUrl = (): string =>
 export async function generate(mode, { out = OUT } = {}) {
   const built = await build();
   const files = {
-    'node-source-map.js': `// Node ${NODE} lib/internal/source_map/*.js whole, lib/internal/util.js statements read, rifty's packages/runtime-js/src/source-maps/node-source-map.ts; sources sha256 ${built.sha}; esbuild ${esbuildVersion} keepNames. MIT AND BSD-3-Clause, LICENSE. ${ADR}.\n${built.code}`,
+    'node-source-map.js': `// Node ${NODE} lib/internal/source_map/*.js whole, lib/internal/util.js statements read, rifty's packages/runtime-js/src/source-maps/node-source-map.ts; sources sha256 ${built.sha}; esbuild ${esbuildVersion} keepNames. MIT AND BSD-3-Clause, LICENSE. ${ADR}.\n${LINK}\n${built.code}`,
     'asset-url.ts': ASSET_URL,
     LICENSE: built.license,
     'sources.json': `${JSON.stringify(
