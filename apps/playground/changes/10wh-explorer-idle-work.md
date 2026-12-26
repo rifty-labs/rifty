@@ -1,0 +1,1 @@
+- Explorer indexes each project snapshot on first listing, avoiding a full project scan per expanded folder on idle polls.
