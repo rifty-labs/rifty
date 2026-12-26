@@ -1,7 +1,8 @@
 /** GNU sed 4.9: one pattern space per input line, with independent ranges per command. */
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import { VfsError } from '@riftydev/vfs/internal';
-import type { CommandContext } from '../types.ts';
+import type { LineReader } from '../fds.ts';
+import type { CommandContext, StdinReader } from '../types.ts';
 import type { LineMatcher } from './_regex-match.ts';
 import type { SedParts } from './sed.ts';
 
@@ -43,7 +44,7 @@ const CHARS: Readonly<Record<string, string>> = {
   ...{ a: '\x07', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v' },
 };
 /** `[…]`, a `]` first in it a member, `[:name:]` whole. */
-const BRACKET = /^\[\^?\]?(?:\[([:.=]).*?\1\]|[^\]\n])*\]/su;
+const BRACKET = /^\[(?:\^?\]|(?!\^?\]))(?:\[([:.=]).*?\1\]|[^\]\n])*\]/su;
 
 /** Reads the `number`th script. */
 class Script {
@@ -136,9 +137,8 @@ class Script {
       if (cmd === 'q') {
         if (last !== undefined) this.fail('command only uses one address');
         this.blanks();
-        // GNU reads unsigned long, the shell sees the low byte.
-        const status = BigInt(this.digits() ?? 0);
-        out.push({ ...selection, action: status >= 1n << 64n ? 255 : Number(status & 255n) });
+        // The shell sees the low byte.
+        out.push({ ...selection, action: Number(BigInt(this.digits() ?? 0) & 255n) });
       } else if (cmd === 'p' || cmd === 'd') out.push({ ...selection, action: cmd });
       else if (cmd === '}') this.fail("unexpected `}'");
       else if ('{:=abcDeFgGhHilLnNPQrRtTvwWxyz'.includes(cmd)) gap('command', this.text);
@@ -155,14 +155,44 @@ class Script {
       if (ignoreCase) this.fail('cannot specify modifiers on empty regexp');
       return null;
     }
+    this.strict(pattern);
     const { parsePattern, PatternError, lineMatcher } = this.parts;
     try {
       const { node } = parsePattern(pattern, this.extended, ignoreCase);
       return lineMatcher([node]);
     } catch (error) {
-      if (error instanceof PatternError) this.fail(error.message);
+      if (error instanceof PatternError) {
+        if (error.message.startsWith('character class syntax'))
+          throw new SedError(error.message, 4);
+        this.fail(error.message);
+      }
       if (!(error instanceof NotImplementedError)) throw error;
       return gap(error.feature.replace(/^shell\.grep\./u, ''), this.text);
+    }
+  }
+
+  /** What grep's syntax takes literally and sed's refuses. */
+  private strict(pattern: string): void {
+    const { extended } = this;
+    let atStart = true;
+    let depth = 0;
+    for (let at = 0; at < pattern.length; ) {
+      const rest = pattern.slice(at);
+      const token = BRACKET.exec(rest)?.[0] ?? /^\\?./su.exec(rest)![0];
+      at += token.length;
+      // The operator the token is; a basic `*`, `\+`, `\?` at the start is a character.
+      const op =
+        extended || token === '^' || /^\\[(){|]$/u.test(token)
+          ? token.slice(extended ? 0 : -1)
+          : '';
+      if (atStart && (op === '{' || /^[*+?]$/u.test(op)))
+        this.fail('Invalid preceding regular expression');
+      if (extended && op === '{' && !/^\{(?:\d+(?:,\d*)?|,\d*)\}/u.test(rest))
+        this.fail(rest.includes('}') ? 'Invalid content of \\{\\}' : 'Unmatched \\{');
+      if (op === '(') depth++;
+      if (op === ')' && --depth < 0) this.fail('Unmatched ) or \\)');
+      if (op === '^' && !extended) continue;
+      atStart = /^(?:[(|^$]|\\[<>bB])$/u.test(op);
     }
   }
 
@@ -214,7 +244,6 @@ class Script {
       return this.fail('unterminated address regex', newline < 0 ? this.text.length : newline);
     };
     let out = '';
-    let open = 0;
     for (;;) {
       const bracket = BRACKET.exec(this.text.slice(this.i))?.[0];
       if (bracket !== undefined && delimiter !== '[') {
@@ -225,11 +254,7 @@ class Script {
       }
       let c = this.text[this.i++];
       if (c === undefined || c === '\n') return unterminated();
-      if (c === delimiter) {
-        if (!address && this.extended && open < 0)
-          this.fail('Unmatched ) or \\)', this.text.indexOf('\n', this.i) + 1 || this.text.length);
-        return out;
-      }
+      if (c === delimiter) return out;
       if (c === '[' && delimiter !== '[') return unterminated();
       if (c === '\\') {
         c = this.text[this.i++];
@@ -240,8 +265,6 @@ class Script {
           continue;
         }
       }
-      if (c === '(') open++;
-      if (c === ')' && open >= 0) open--;
       out += c;
     }
   }
@@ -398,6 +421,12 @@ class Input {
     return true;
   }
 
+  /** The rest of a redirected file is the next command's. */
+  leave(): void {
+    const stdin: (StdinReader & Partial<LineReader>) | undefined = this.ctx.stdin;
+    if (this.stdin) stdin?.unread?.(this.bytes.subarray(this.at));
+  }
+
   async line() {
     // Decode only whole lines: a pipe may split a UTF-8 character across reads.
     const pieces: Uint8Array[] = [];
@@ -492,6 +521,7 @@ async function edit(
       else if (typeof action === 'number') {
         if (!quiet) print();
         if (owed) ctx.stdout.write(owed);
+        input.leave();
         return input.status || action;
       } else {
         const changed = substitute(line, use(action.matcher), action);

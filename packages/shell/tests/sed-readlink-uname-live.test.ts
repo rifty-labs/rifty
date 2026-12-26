@@ -1,5 +1,13 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MemoryFsSync, linkView } from '@riftydev/vfs/internal';
@@ -149,6 +157,39 @@ describe.runIf(live)('as GNU', () => {
     "sed -e '1d' -e 's//y/' one",
     "sed -n '//Ip' one",
     "sed -n '//p' empty",
+    "sed -n '\\,foo,p' notes.txt",
+    "sed 'q18446744073709551616' one",
+    'sed q99999999999999999999998 one',
+    // A redirected file goes on for the next command where sed left it.
+    '{ sed 1q; sed 1q; } < notes.txt',
+    '{ sed 1q; read x; echo "$x"; sed -n 1p; } < notes.txt',
+    "{ sed -n '$p;1q'; sed 1q; } < notes.txt",
+    "{ sed '1q' - missing; sed 2q; } < notes.txt",
+    '{ sed 1q cut; sed 1q; } < notes.txt',
+    '{ sed -n 1p; sed 1q; } < notes.txt',
+    "sed -nE '/foo)/p' one",
+    "sed -nE '/a)/I d' one",
+    "sed -nE '/a/,/b)/d' one",
+    "sed -E 's/a)/b/g; p' one",
+    ...['*', 'a|*b', '(+a)', '^*', '$?', '\\b*', '{', '^{', '{1}', 'x|{1}'].map(
+      (re) => `sed -nE '/${re}/p' one`,
+    ),
+    ...['a{', 'a{1', 'a{x', 'a{}', 'a{x}', '^ {', '\\${V}', 'a*{', 'a{1}{'].map(
+      (re) => `sed -nE '/${re}/p' one`,
+    ),
+    ...['\\{', '[{]', 'a**', '()*', 'a{,2}', 'a{1}{2}', '\\(', '[)]', 'a{,}'].map(
+      (re) => `sed -nE '/${re}/p' one two`,
+    ),
+    ...['*', '\\(*a\\)', '\\+a', '^*', 'a{', 'a)', '\\{', '\\{1\\}', '^\\{1\\}'].map(
+      (re) => `sed -n '/${re}/p' one two`,
+    ),
+    "sed -E 's/*/x/' one",
+    "sed -E 's/x {/y/' one",
+    "sed -n '/[]/p' one",
+    "sed 's/[^]/x/' one",
+    "sed -n '/[]]/p; /[^]b]/p' one two",
+    "sed -n '/[:space:]/p' one",
+    "sed 's/[:digit:]/x/' one",
     // The pnpm and npm launchers' line.
     `basedir=$(dirname "$(echo '/a\\b\\c' | sed -e 's,\\\\,/,g')"); echo "$basedir"`,
     'sed s/a/X/ one',
@@ -219,6 +260,15 @@ describe.runIf(live)('as GNU', () => {
     "sed -E 's/(b|)/<&>/g' three",
   ])('%s', async (line) => {
     expect(await ours(line)).toEqual(theirs(line, 'C.UTF-8'));
+  });
+
+  it('keeps the bytes of a line that is not UTF-8', async () => {
+    const bytes = Uint8Array.from([0x41, 0xff, 13, 10, 10, 0xc3, 0xa9, 0, 10, 0xff, 10, 0, 0xc3]);
+    writeFileSync(`${root}/raw`, bytes);
+    fs.writeFileSync(`${root}/raw`, bytes);
+    const script = "sed -n '1p;3,$s/$/!/p' raw > out";
+    expect(await ours(script)).toEqual(theirs(script, 'C.UTF-8'));
+    expect(Buffer.from(fs.readFileBytesSync(`${root}/out`))).toEqual(readFileSync(`${root}/out`));
   });
 
   // Declared: an empty match is put between a character's bytes by GNU 4.9, a character on by rifty.

@@ -58,6 +58,8 @@ function concat(chunks: readonly Uint8Array[]): Uint8Array {
 export interface LineReader extends StdinReader {
   /** The bytes through the next `delimiter`, or all that is left; `null`: none. */
   until(delimiter: number): Uint8Array | null;
+  /** A file's: `rest` of what was read is read again. */
+  unread?(rest: Uint8Array): void;
 }
 
 /** Bytes read from `load` at the first read, then in the reader's lengths; a `file` is not loaded to be polled. */
@@ -84,6 +86,11 @@ function lazyReader(load: () => Uint8Array, file = false): LineReader {
       rest ??= load();
       return rest.byteLength > 0 ? 'data' : 'end';
     },
+    ...(file && {
+      unread(bytes: Uint8Array) {
+        rest = bytes;
+      },
+    }),
   };
 }
 

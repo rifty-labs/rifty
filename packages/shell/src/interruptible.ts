@@ -8,7 +8,7 @@ import type { StdinReader } from './types.ts';
 export function interruptible(
   reader: StdinReader & Partial<LineReader>,
   line: AbortSignal,
-): StdinReader {
+): StdinReader & Partial<LineReader> {
   const read = async (length?: number): Promise<Uint8Array | null> => {
     const chunk = await reader.read(line, length);
     line.throwIfAborted(); // what was read is dropped too, as `^C` drops the terminal's input
@@ -20,5 +20,6 @@ export function interruptible(
     ...(reader.ready && { ready: () => reader.ready!() }),
     // `read` of a `sh -c` line takes a line of a file at once, not by the byte.
     ...(reader.until && { until: (delimiter: number) => reader.until!(delimiter) }),
+    ...(reader.unread && { unread: reader.unread }),
   };
 }

@@ -14,3 +14,7 @@ Found in the PR #1210 review. They read stdin with `readAllStdin`, so `head -n 1
 `grep --line-buffered` print nothing while stdin is open; GNU's print each line as it comes, and `head`
 exits after its last one. `cat` without options does it since #1210. `tail` and `wc` answer at the end
 in GNU too: only `head`, `grep` and `cat` with options differ.
+
+Same readers, PR #1709 review: `{ head -n 1; cat; } < f` and `{ grep -m 1 x; cat; } < f` print nothing
+after the first command, GNU's leave the file where they stopped. `sed`'s `q` does it with
+`LineReader.unread`.
