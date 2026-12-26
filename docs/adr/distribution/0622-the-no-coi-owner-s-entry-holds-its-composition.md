@@ -186,10 +186,10 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   amendment 2026-12-26). No new loader, request, `import()` or await; install order unchanged. A list
   naming neither takes the group from `nodeFetch` (`NodeFetch.webStreams`), as base carried them;
   `nodeFetch` beside the absence throws a `TypeError` at install. Machinery reads the host's classes
-  in every realm (`captureHostStreams`, vfs `HostReadableStream`). Stock, the spec's project by the
-  stand report's method (snapshot · memory, base 0bb2de371a → 4027643d17; the bench waits on #1612):
-  same files at every stage (18 / 45 / child 21), same names, no npm request; start set +86 B min /
-  +41 gzip (`captureHostStreams` 58, `HostReadableStream` 29, minifier names); until built +0.74 KB
-  min / +0.91 gzip (code moved between runner chunks, the group 72, fetch's default 182). Set: before
-  ready −112 / −17 gzip, until built −81.7 KB min / −21.2 gzip, `?zlib=none` the same; same files
-  per stage; no web-stream or `fetch/install.ts` source in any emitted file; `dist` equal to Node's.
+  in every realm (`captureHostStreams`). Stock, bench `--runs 0` (both routes, memory and OPFS, base
+  1d3e3e4753 → 492a5654ae): same files at every stage (20 / snapshot 48, install 55 / child 22), same
+  names, npm requests 0 / 167 as base; start set +67 B min / +20 gzip; until built +911 / +816 (code
+  moved between runner chunks; the group 72, fetch's default 274, `fetch-globals.ts` 270). Set (stand
+  report's method, snapshot · memory): before ready −141 / −31 gzip, until built −81.7 KB min / −21.1
+  gzip, `?zlib=none` the same; same files per stage; no web-stream or `fetch/install.ts` source in any
+  emitted file; `dist` equal to Node's.
