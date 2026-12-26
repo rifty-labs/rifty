@@ -61,6 +61,8 @@ export function carryDomains(
   // No program sees a promise rejected, and the engine tells it later, in the order of the rejections.
   // So a rejection of rifty's own stands in that order wherever the active domain changed.
   const marks: { domain: Domain | null | undefined; promise: Promise<unknown> }[] = [];
+  /** Of `marks`, the first one not told yet. */
+  let next = 0;
   let told: Domain | null | undefined;
   let marked: Domain | null | undefined;
   let ending = false;
@@ -127,6 +129,7 @@ export function carryDomains(
     // Its own frame again is a callback rifty bound twice.
     const domain = frame === found ? undefined : domainOf(frame as Frame | null);
     enter(domain);
+    mark(); // a job ended right before, whose own mark is still to come
     current = frame as Frame | null;
     depth++;
     let result: unknown;
@@ -152,8 +155,9 @@ export function carryDomains(
     run,
     put,
     marked(reason) {
-      if (reason !== MARK) return false;
-      told = (marks.shift() as (typeof marks)[number]).domain;
+      if (reason !== MARK || next === marks.length) return false;
+      told = (marks[next++] as (typeof marks)[number]).domain;
+      if (next === marks.length) marks.length = next = 0;
       return true;
     },
     microtask(callback) {

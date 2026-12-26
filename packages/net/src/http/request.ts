@@ -181,23 +181,38 @@ async function pipeBodyStream(
   const reader = body.getReader();
   // The message's events run in the async context it was made in.
   const frame = asyncContext.c;
-  let threw = false;
+  // The first chunk came with the head: Node gives it from `resume`, in the context that called it.
+  let reading: object | null | undefined;
+  const onReading = (): void => {
+    reading = asyncContext.c;
+  };
+  target.once('resume', onReading);
+  let first = true;
+  let stopped = false;
+  /** Settles once a listener's throw is reported: what comes next comes after it. */
+  let reported: Promise<void> | undefined;
   const deliver = (chunk: Uint8Array | null): boolean => {
     try {
       return target.push(chunk);
     } catch (error) {
-      threw = true;
+      stopped = !first || target instanceof IncomingMessage;
       deferTask(() => {
         throw error;
       });
-      return false;
+      reported = new Promise((resolve) => deferTask(resolve));
+      return first;
     }
   };
-  /** A listener's throw is the program's uncaught error; the message ends as at a parser's error (Node). */
+  /**
+   * A listener's throw is the program's uncaught error, and Node's parser stops: a response ends there
+   * (one whose first chunk it was goes on), a request at the next bytes, so its handler can still reply.
+   */
   const push = (chunk: Uint8Array | null): boolean => {
-    const more = runInFrame(frame, deliver, undefined, [chunk]) as boolean;
-    if (threw) throw responseAbortedError();
-    return more;
+    const at = first && reading !== undefined ? reading : frame;
+    const more = runInFrame(at, deliver, undefined, [chunk]) as boolean;
+    first = false;
+    if (stopped && !(target instanceof IncomingMessage)) throw responseAbortedError();
+    return more || stopped;
   };
   // A failed server pipeline detaches its socket so the handler can reply.
   // Its message is closed, but the exchange still owns the rest of the upload.
@@ -248,9 +263,14 @@ async function pipeBodyStream(
         void reader.cancel().catch(() => {});
         return;
       }
+      if (stopped && !terminal) throw responseAbortedError();
       if (result.done) break;
       const { value } = result;
       left -= value?.byteLength ?? 0;
+      // A request read from its handler on: not into the buffer, whose reader's throw nobody hears here.
+      const { readableFlowing } = target as { readonly readableFlowing?: boolean | null };
+      if (first && readableFlowing && reading === undefined && target instanceof IncomingMessage)
+        await new Promise((resolve) => target.once('resume', resolve));
       if (target.destroyed || target._dumped || !value?.byteLength) continue;
       // A pending read can finish after destroy. Never start a second read
       // just to discover whether a full buffer is the last one.
@@ -260,8 +280,9 @@ async function pipeBodyStream(
         });
         parked[demand] = undefined;
       }
+      if (reported !== undefined) await reported;
     }
-    if (terminal === 'cancelled') return;
+    if (terminal === 'cancelled' || stopped) return;
     if (target.destroyed && !detached()) {
       onClose();
       return;
@@ -280,6 +301,7 @@ async function pipeBodyStream(
   } finally {
     hooks.request?.signal.removeEventListener('abort', onClose);
     target.off('close', onClose);
+    target.off('resume', onReading);
     reader.releaseLock();
   }
 }

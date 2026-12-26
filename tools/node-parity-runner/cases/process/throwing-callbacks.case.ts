@@ -25,6 +25,29 @@ export default runPrograms({
 const server = http.createServer((req, res) => res.end('body')).listen(0, () => {
   http.get({ port: server.address().port, agent: false }, (res) => { server.close(); res.resume(); boom(); });
 });`),
+  // The body's first chunk: a response goes on; a request stops, and what hears the error can reply.
+  'http-first-data.js': program(`const http = require('node:http');
+const hear = (name, message, done) => message
+  .on('data', (chunk) => { say(name, chunk); if (String(chunk) === 'one') throw new Error(name); })
+  .on('aborted', () => say(name, 'aborted')).on('error', (e) => say(name, e.message))
+  .on('end', () => say(name, 'end')).on('close', () => { say(name, 'close', message.complete); done?.(); });
+let sorry = () => {};
+process.on('uncaughtException', () => sorry());
+const server = http.createServer((req, res) => {
+  if (req.url === '/two') { res.write('one'); setTimeout(() => res.end('two'), 20); return; }
+  if (req.url === '/one') { res.end('one'); return; }
+  const reply = () => { say('reply'); sorry = () => {}; setTimeout(() => res.end('sorry'), 5); };
+  if (req.url === '/upload') { sorry = reply; hear('request', req); return; }
+  const d = require('node:domain').create(); // one a request, as in Node's documentation
+  d.on('error', (e) => { say('domain', e.message); reply(); });
+  d.run(() => hear('request in a domain', req));
+}).listen(0, () => {
+  const { port } = server.address();
+  const call = (path, body) => new Promise((resolve) => {
+    http.request({ port, path, agent: false, method: 'POST' }, (res) => hear(path, res, resolve)).end(body);
+  });
+  call('/one').then(() => call('/two')).then(() => call('/upload', 'one')).then(() => call('/domain', 'one')).then(() => server.close());
+});`),
   // A body's later chunk, told from where the transport delivers it: uncaught too, and the message ends.
   'http-data.js': program(`const http = require('node:http');
 const server = http.createServer((req, res) => {

@@ -449,7 +449,7 @@ export const builtinPrograms: readonly NodeFileProgram[] = [
   // The browser tells rejections by an event: their order, and the domains it gives them (ADR-0672).
   // Not `no-handler.js`: its stderr is main's fatal text (process.md "Fatal error stderr bytes").
   ...Object.entries(domainRejectionsCase.setup?.files ?? {})
-    .filter(([name]) => name === 'rejections.js' || name === 'store.js')
+    .filter(([name]) => name.endsWith('.js') && name !== 'no-handler.js')
     .map(([name, text]) => ({
       name: `domain-rejections-${name}`,
       files: { 'main.js': text as string },

@@ -46,7 +46,7 @@ const step = () => {
 };
 const inner = (name) => () => { say(name, where(), store.getStore()); body(); };
 const one = () => {
-  const kind = random(25);
+  const kind = random(26);
   // One callback at a time: Node gives no order between a timer, an immediate and a file.
   if (pending > 0 && ((kind > 6 && kind < 14) || kind === 19 || kind > 21)) return true;
   switch (kind) {
@@ -73,6 +73,13 @@ const one = () => {
     case 22: new Promise((resolve, reject) => reject(error())); return true;
     case 23: { const go = later(inner('async')); pick().run(() => { (async () => { await null; go(); })(); }); return true; }
     case 24: { const go = later(() => { say('settled', where()); pick().exit(); }); pick().run(() => { Promise.reject(error()).finally(go); }); return true; }
+    case 25: {
+      const go = later(inner('for await'));
+      const source = [async function* () { yield 1; }, async function* () { yield* [1]; }, () => [1]][random(3)];
+      pick().run(async () => { for await (const _ of source()) { try { go(); } catch (e) { say('caught', e.message, where()); } } });
+      say('walks', where());
+      return true;
+    }
     default: throw error();
   }
 };

@@ -1,2 +1,3 @@
 - An error thrown in a client's `'response'` listener is `'uncaughtException'`, as in Node, not `'unhandledRejection'`.
-- An error thrown in a `'data'` listener of a request or a response reaches `'uncaughtException'`, also when the chunk came later than the listener; it was lost, and only the message ended with `aborted`.
+- An error thrown in a `'data'` listener of a request or a response reaches `'uncaughtException'`, also when the chunk came later than the listener; it was lost, and only the message ended with `aborted`. After it a request can still be answered, and a response whose first chunk it was goes on, as in Node.
+- A message's first `'data'` runs in the async context that began to read it (`on('data')`, `resume`, `pipe`), as in Node.

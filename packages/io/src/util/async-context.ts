@@ -240,10 +240,12 @@ function iterate(
         typeof fn !== 'function'
           ? fn
           : (...args: unknown[]) => {
-              if (cell.n === 0) {
-                if (delegate && !first && fn === next) resumedBy(state as GeneratorState);
+              if (cell.n !== 0) {
+                if (delegate) taken(state);
+              } else if (!first) {
+                if (delegate && fn === next) resumedBy(state as GeneratorState);
                 cell.c = state.f as object | null;
-              } else if (delegate) taken(state);
+              } // the first call runs on in the run that made it, whose frame it is
               first = false;
               let threw = true;
               try {

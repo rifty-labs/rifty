@@ -33,6 +33,7 @@ interface RejectionEventLike {
   reason: unknown;
   promise?: unknown;
   preventDefault?(): void;
+  stopImmediatePropagation?(): void;
 }
 interface RejectionTarget {
   addEventListener(type: 'unhandledrejection', cb: (ev: RejectionEventLike) => void): void;
@@ -133,6 +134,12 @@ export function installUnhandledRejectionTrap(
   target: RejectionTarget = self as unknown as RejectionTarget,
 ): void {
   target.addEventListener('unhandledrejection', (ev: RejectionEventLike) => {
+    if (asyncContext.domains?.marked(ev.reason)) {
+      // rifty's own: no listener of the program sees it.
+      ev.preventDefault?.();
+      ev.stopImmediatePropagation?.();
+      return;
+    }
     const turn = openTurn();
     try {
       if (handleRealmUnhandledRejection(ev.reason, ev.promise)) ev.preventDefault?.();

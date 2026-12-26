@@ -29,8 +29,9 @@ uncaught-exception capture callback, and the domain of a promise that nobody han
    sees that moment: a `new Promise`, an async function and the engine reject by themselves. But the host
    tells unhandled rejections in the order they happened, so wherever the active domain changes rifty rejects
    a promise of its own (`mark`, taken at `handleRealmUnhandledRejection`): the last mark told before a
-   rejection names its domain. A mark costs 2–3 µs in Chromium, only in a program with a domain. The engine
-   rejects a job's promise after rifty's last step in that job, so that change is marked a microtask later.
+   rejection names its domain. No listener of the program hears a mark. It costs about 6 µs to make and 1 µs
+   to tell in Chromium, only in a program with a domain. The engine rejects a job's promise after rifty's last
+   step in that job, so that change is marked a microtask later, or by the first callback that runs before it.
    Jobs without JavaScript of the program get some there: a `.then` without a rejection handler, a promise
    returned to another. Not taken: the domain of whoever made the promise, by patching `then`, `reject`,
    `all` …: it misses `new Promise` and async functions, and is not Node's rule.
