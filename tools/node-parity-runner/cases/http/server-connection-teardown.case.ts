@@ -26,11 +26,13 @@ const c: ParityCase = {
       const server = http.createServer({ connectionsCheckingInterval: 20, ...options }, (req, res) => handler?.(req, res, p, server));
       setup?.(server, p);
       const arrived = new Promise((ok) => server.once('connection', () => setTimeout(ok, 50)));
+      const served = new Promise((ok) => server.once('connection', (socket) => socket.on('close', ok)));
       const port = await listen(server);
-      const req = client ? await client(port, p, arrived) : upload(port, p).end();
-      await arrived;
+      const req = client ? await client(port, p, arrived) : upload(port, p);
+      // The server ends these itself: both ends have said all they say at their 'close'.
+      if (!client) await Promise.all([served, new Promise((ok) => req.end().on('close', ok))]);
       p('open ' + (await count(server)));
-      req?.destroy();
+      req.destroy();
       server.closeAllConnections();
       await new Promise((ok) => server.close(ok));
       console.log(name, '|', log.join(', '));
@@ -119,8 +121,21 @@ const c: ParityCase = {
 
       const named = (name) => http.createServer((req, res) => res.end(name));
       const get = (server) => new Promise((ok) => http.get({ port: server.address().port, host: '127.0.0.1', agent: false }, (res) => res.on('data', (d) => ok(String(d)))).on('error', (e) => ok(e.code)));
-      const [fixed, any] = [named('fixed'), named('any')];
-      await Promise.all([listen(fixed, 49152), listen(any)]);
+      // A port by number beside a port 0. The number is one the system just gave: a fixed one may be
+      // some outgoing connection's. Another program can still take it first: then the next one.
+      let fixed, any;
+      for (let taken = true; taken; ) {
+        const last = named('last');
+        const port = await listen(last);
+        await new Promise((ok) => last.close(ok));
+        [fixed, any] = [named('fixed'), named('any')];
+        const bound = new Promise((ok) => {
+          fixed.on('error', (e) => { if (e.code !== 'EADDRINUSE') throw e; ok(false); });
+          fixed.listen(port, '127.0.0.1', () => ok(true));
+        });
+        taken = !(await Promise.all([bound, listen(any)]))[0];
+        if (taken) await new Promise((ok) => any.close(ok));
+      }
       console.log(fixed.address().port !== any.address().port, await get(fixed), await get(any));
       await new Promise((ok) => any.close(ok));
       console.log(await get(fixed));

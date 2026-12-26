@@ -11,6 +11,7 @@
  */
 
 export { NotImplementedError } from './errors.ts';
+export { cpuWaits } from './util/cpu-time.ts';
 export { bufferConstants, kMaxLength, kStringMaxLength } from './buffer-limits.ts';
 export {
   processName,

@@ -8,6 +8,8 @@
  * their turn: `openTurn` … `closeTurn` in the function itself where a guest can read its stack.
  * Without `scheduler.postTask` every function here just runs its argument (compat `process.md`).
  */
+import { type CpuReading, cpuAsked, cpuStretch, readCpuTime } from './cpu-time.ts';
+
 type Run = () => void;
 type PostTask = (run: Run, options: { priority: 'user-blocking' }) => unknown;
 
@@ -92,8 +94,28 @@ function hop(run: Run): void {
   );
 }
 
+function afterJobs(run: Run): void {
+  turns.postTask!(run, { priority: 'user-blocking' });
+}
+
+/** A process' program starts here (`process.cpuUsage()`). */
+export function startCpuTime(): void {
+  if (installed()) cpuStretch(afterJobs);
+}
+
+/** A program is entered: by a turn, or by a promise of the browser's (`fetch`), which opens none. */
+export function cpuResumes(): void {
+  if (cpuAsked()) cpuStretch(afterJobs);
+}
+
+/** Undefined: this realm has no hop, so no turns to sum. */
+export function cpuTime(): CpuReading | undefined {
+  return installed() ? readCpuTime(afterJobs) : undefined;
+}
+
 function drain(): void {
   turns.depth++;
+  cpuResumes();
   try {
     while (ticksWait()) for (const queue of turns.queues) if (queue.waiting()) queue.drain();
   } finally {
@@ -115,6 +137,7 @@ export function tickQueued(): void {
 export function openTurn(): boolean {
   if (!installed() || turns.depth > 0) return false;
   turns.depth++;
+  cpuResumes();
   return true;
 }
 

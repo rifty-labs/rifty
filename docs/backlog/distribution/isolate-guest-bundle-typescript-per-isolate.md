@@ -34,7 +34,7 @@ the same build with `typescript-browser.js` replaced by `export default {SyntaxK
 | process RSS per live isolate | 15.4 MiB | 10.5 MiB |
 | top-level run time | unchanged within noise | |
 
-Not measured: the `memoryLimitMb` floor (`runCode` about 10, `exec` about 13, isolate-host README §API; the bundle's text
+Not measured: the `memoryLimitMb` floor (`runCode` about 12, `exec` about 14, isolate-host README §API; the bundle's text
 is charged as an external string, `perf/isolate-guest-bundle-minify-whitespace` §Challenge — 5.5 MB less text would
 likely lower it); the worker's code-cache size; how often guests reach the `-e` path.
 

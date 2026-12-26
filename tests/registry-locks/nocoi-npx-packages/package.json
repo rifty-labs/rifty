@@ -1,0 +1,7 @@
+{
+  "name": "npx-packages",
+  "private": true,
+  "devDependencies": {
+    "@babel/parser": "7.29.21"
+  }
+}

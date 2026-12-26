@@ -11,7 +11,7 @@ import { openProgramNet } from '../builtins.ts';
 import http from '../http/index.ts';
 import { createServer } from '../http/server.ts';
 import net from '../net.ts';
-import { listPorts, unregisterPort } from '../registry.ts';
+import { allocateEphemeralPort, listPorts, unregisterPort } from '../registry.ts';
 import { channelNameFor } from '../ws/channel.ts';
 import { __resetPortClaims } from './port-claim.ts';
 import { PREVIEW_PORT_FRAME_VERSION, previewPortChannelUrl } from './preview-port.ts';
@@ -140,6 +140,20 @@ describe('listen() cross-realm EADDRINUSE (ADR-0186)', () => {
     expect(err.code).toBe('EADDRINUSE');
     expect(listPorts()).not.toContain(port);
     sibling.close();
+  });
+
+  it('listen(0) in the turn of a listen(port) still claiming that port takes another, as in Node', async () => {
+    const port = allocateEphemeralPort(); // the one listen(0) would take next
+    const listen = (s: ReturnType<typeof createServer>, on: number) =>
+      new Promise<number>((resolve, reject) => {
+        s.on('error', reject);
+        s.listen(on, () => resolve((s.address() as { port: number }).port));
+      });
+    const [fixed, any] = [createServer(), createServer()];
+    const [bound, other] = await Promise.all([listen(fixed, port), listen(any, 0)]);
+    expect([bound, other === port]).toEqual([port, false]);
+    fixed.close();
+    any.close();
   });
 
   it('binds + fires listening on a free port (no sibling owner)', async () => {
