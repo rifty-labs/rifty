@@ -65,7 +65,7 @@ import {
 import type { OverrideMap } from './overrides.ts';
 import type { ResolvedProject } from './project-tree.ts';
 import type { Packument, RegistryClient } from './registry.ts';
-import { applyInternalsShims, isPatched } from './shadow-shims.ts';
+import { isPatched, reportInternalsShims, shimFilesOf } from './shadow-shims.ts';
 import { type TarballCache, VfsTarballCache } from './tarball-cache.ts';
 import { throwIfAborted } from './utils/abort-signal.ts';
 
@@ -144,6 +144,9 @@ export interface InstallOptions {
    * cannot complete leaves the old tree (ADR-0635).
    */
   beforeLink?: () => void;
+  /** Awaited once the tree stands and its scripts have run, before the lock. A cancel meanwhile is
+   * one during the scripts: an install that ran some takes the tree back. */
+  beforeLock?: () => Promise<void>;
   /** `beforeLink` clears `node_modules`: a shared command goes where a clean install puts it. */
   replacesTree?: boolean;
   /** Storage has the whole tree of the install before: a session that did not make it may take its
@@ -491,6 +494,15 @@ export async function install(
   const toLink = preparedPackages.filter(
     ({ relativePath, package: pkg }) => !pkg.isInstalled && !finished.has(relativePath),
   );
+  const toWrite = preparedPackages.flatMap((prepared) => {
+    const { relativePath, package: pkg } = prepared;
+    if (pkg.isInstalled) return [];
+    const shim = twinPaths.has(relativePath) ? undefined : shimFilesOf(pkg);
+    if (!shim) return finished.has(relativePath) ? [] : [prepared];
+    // An unchanged package gets the files of this rifty's shim alone.
+    const own = finished.has(relativePath) ? { files: shim, modes: {} } : {};
+    return [{ ...prepared, package: { ...pkg, files: { ...pkg.files, ...shim }, ...own } }];
+  });
   const paths = [
     ...preparedPackages.map(({ relativePath }) => relativePath),
     ...shadowPlan.substitutions.map(({ materialization }) => materialization.installPath),
@@ -527,7 +539,7 @@ export async function install(
         step,
         changes?.discard ?? (scripts && ((path) => scripts.remove(joinPath(opts.cwd, path)))),
       );
-    await linkInstallPackageFiles(opts.vfs, opts.cwd, toLink, step);
+    await linkInstallPackageFiles(opts.vfs, opts.cwd, toWrite, step);
     await materializeRegistryShadowSubstitutions(
       opts.vfs,
       opts.cwd,
@@ -542,16 +554,11 @@ export async function install(
       );
       for (const claim of claims) await changes?.vacate(packageBinPath(claim));
       await linkInstallPackageBins(opts.vfs, opts.cwd, claims, step);
-      // ADR-0188: install-time internals shims into the actual installed dirs —
-      // AFTER package files, aliases, and bins. Both paths (+ eddy).
-      await applyInternalsShims(
-        opts.vfs,
-        opts.cwd,
+      reportInternalsShims(
         preparedPackages.flatMap(({ package: pkg, relativePath }) =>
           twinPaths.has(relativePath) || pkg.isInstalled || !isThere(relativePath) ? [] : [pkg],
         ),
         substitutions.line,
-        checkpoint,
       );
     };
     if (toRun.length === 0) await linkBins();
@@ -579,6 +586,9 @@ export async function install(
       await (changes?.vacate(path) ?? opts.vfs.rm(joinPath(opts.cwd, path), { force: true }));
     }
     for (const path of removed) await scripts!.remove(joinPath(opts.cwd, path));
+    // A cancel meanwhile is one during the scripts: where some ran, the tree goes back.
+    await opts.beforeLock?.();
+    checkpoint();
   } catch (error) {
     if (changes !== undefined) {
       await changes.undo();
@@ -587,7 +597,6 @@ export async function install(
     throwIfAborted(opts.signal);
     throw error;
   }
-  throwIfAborted(opts.signal);
   // Diff-before-write preserves user-visible mtime on a no-op install (ADR-0023).
   if (!isFrozen) await writeLockfileIfChanged(opts.vfs, opts.cwd, lockfile);
   await changes?.done();
@@ -619,7 +628,7 @@ export async function install(
     ...(eddyResolvedAt === undefined ? {} : { resolvedAt: eddyResolvedAt }),
     ...(eddyResolvedVia === undefined ? {} : { resolvedVia: eddyResolvedVia }),
   };
-  recordShadowSubstitutionPlanForInstallResult(result, shadowPlan, resolved.ownTwins);
+  recordShadowSubstitutionPlanForInstallResult(result, shadowPlan, resolved.ownPaths);
   return result;
 }
 

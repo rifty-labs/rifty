@@ -92,3 +92,7 @@ complete state at that revision before the mutation reply.
 
 2026-12-17 — ADR-0611 also covers contiguous guarded changes below excluded
 directories. Structural facts retain their original order and revisions.
+
+2026-12-25 — ADR-0667 narrows "Publication is asynchronous": a mutation whose every
+stage answers synchronously publishes in its own turn, after apply returns (never
+inside the `FsSync` mutator); its reply still joins that publication.

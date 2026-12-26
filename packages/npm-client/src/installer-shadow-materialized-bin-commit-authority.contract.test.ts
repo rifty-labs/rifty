@@ -271,7 +271,7 @@ afterEach(() => {
 });
 
 describe('shadow materialized-bin commit authority', () => {
-  it('[fault: observable-order] completes exact files → aliases → one recipe bin → real shim → lock → reports', async () => {
+  it('[fault: observable-order] completes exact files, a shim in place of its own → aliases → one recipe bin → lock → reports', async () => {
     const vfs = await project();
     const lightning = await lightningEntries();
     const rollup = await rollupEntries();
@@ -291,7 +291,6 @@ describe('shadow materialized-bin commit authority', () => {
       '/project/node_modules/@rollup/wasm-node/package.json',
     ].sort();
     const binPaths = ['/project/node_modules/.bin/esbuild'];
-    const shimPaths = ['/project/node_modules/rollup/dist/native.js'];
     const [lightningRedirectReport, lightningMaterializedReport] = expectedLightningReports();
     const expectedReports = [
       ESBUILD_REDIRECT_REPORT,
@@ -305,7 +304,7 @@ describe('shadow materialized-bin commit authority', () => {
       files: [] as string[],
       aliases: [] as string[],
       bins: [] as string[],
-      shims: [] as string[],
+      natives: [] as string[],
       locks: [] as string[],
       reports: [] as string[],
     };
@@ -321,12 +320,10 @@ describe('shadow materialized-bin commit authority', () => {
       } else if (binPaths.includes(path)) {
         phases.push('bins');
         completed.bins.push(path);
-      } else if (path === shimPaths[0] && writeText(data) === rollupNativeShim) {
-        phases.push('shims');
-        completed.shims.push(path);
       } else if (path.startsWith('/project/node_modules/')) {
         phases.push('files');
         completed.files.push(path);
+        if (path.endsWith('/rollup/dist/native.js')) completed.natives.push(writeText(data));
       }
     });
 
@@ -348,7 +345,7 @@ describe('shadow materialized-bin commit authority', () => {
     expect.soft(completed.files.sort()).toEqual(packagePaths);
     expect.soft(completed.aliases.sort()).toEqual([...aliasPaths].sort());
     expect.soft(completed.bins).toEqual(binPaths);
-    expect.soft(completed.shims).toEqual(shimPaths);
+    expect.soft(completed.natives).toEqual([rollupNativeShim]);
     expect.soft(completed.locks).toEqual(['/project/package-lock.json']);
     expect.soft(completed.reports).toEqual(expectedReports);
     expect
@@ -357,7 +354,6 @@ describe('shadow materialized-bin commit authority', () => {
         ...Array<string>(packagePaths.length).fill('files'),
         ...Array<string>(aliasPaths.length).fill('aliases'),
         ...Array<string>(binPaths.length).fill('bins'),
-        ...Array<string>(shimPaths.length).fill('shims'),
         'lock',
         ...Array<string>(expectedReports.length).fill('reports'),
       ]);
@@ -892,7 +888,7 @@ describe('shadow materialized-bin commit authority', () => {
           },
         ),
       ).rejects.toBe(failure);
-      expect.soft(await vfs.readFileText(faultPath)).toBe(REAL_ROLLUP_NATIVE);
+      expect.soft(await vfs.exists(faultPath)).toBe(false);
       expect.soft(reports).toEqual([]);
       expect.soft(await vfs.exists('/project/package-lock.json')).toBe(false);
 

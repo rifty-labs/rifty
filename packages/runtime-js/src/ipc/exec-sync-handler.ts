@@ -45,9 +45,9 @@ import {
   encodeSyncChildFrame,
 } from './sync-child-frame.ts';
 
-/** `node <args>` (or, `sh`, a sh file) to start in its own Worker under `ppid`. */
+/** `node <args>` (or, `sh`, a sh file) to start in its own Worker under `ppid`; `command`: its line. */
 export type StartSyncNode = (
-  command: 'node' | 'sh',
+  command: string,
   args: readonly string[],
   options: SpawnWorkerChildOptions & { readonly cwd: string; readonly env: Record<string, string> },
   ppid: number,
@@ -106,7 +106,7 @@ async function start(
 ): Promise<RunningChild> {
   const stdin = stdio.stdin ?? DEV_NULL;
   const worker = async (
-    command: 'node' | 'sh',
+    command: string,
     argv: readonly string[],
     options: Partial<SpawnWorkerChildOptions>,
   ): Promise<RunningChild> => {
@@ -133,9 +133,9 @@ async function start(
     handle.stderr().on('data', (chunk) => stdio.stderr.write(chunk as Uint8Array));
     return { handle, ended: ended(handle) };
   };
-  const program = (run: ChildCommandProgram): RunningChild => {
+  const program = (run: ChildCommandProgram, command = [file, ...args].join(' ')): RunningChild => {
     const handle = startHostProcess(
-      file,
+      command,
       run,
       {
         cwd: stdio.cwd,
@@ -157,7 +157,7 @@ async function start(
 
   if (found.kind === 'program') return program(found.run);
   if (found.kind === 'sh') {
-    return worker('sh', found.argv, {
+    return worker(['sh', ...found.argv].join(' '), found.argv, {
       sh: true,
       ...(terminal ? { terminal: { ...terminal.bootstrap, startAtExec: true } } : {}),
     });
@@ -171,16 +171,17 @@ async function start(
 
   const argv = found.kind === 'node' ? found.argv : args;
   const cwd = found.kind === 'node' ? found.cwd : stdio.cwd;
+  const command = ['node', ...argv].join(' ');
   const invocation = classifyNodeInvocation([...argv]);
   if (invocation.kind === 'entry') {
     const { arg, scriptArgs, execArgv = [] } = invocation;
-    return worker('node', [arg, ...scriptArgs], { cwd, execArgv, ...onTerminal });
+    return worker(command, [arg, ...scriptArgs], { cwd, execArgv, ...onTerminal });
   }
-  if (invocation.kind !== 'eval') return program(nodeAnswer(invocation));
+  if (invocation.kind !== 'eval') return program(nodeAnswer(invocation), command);
   if (invocation.fromStdin && terminal?.bootstrap.stdinIsTTY)
     throw new NotImplementedError('child_process.spawn.node-repl', NODE_REPL_GAP);
   const { kind: _, scriptArgs, ...evaluation } = invocation;
-  return worker('node', scriptArgs, { cwd, eval: evaluation, ...onTerminal });
+  return worker(command, scriptArgs, { cwd, eval: evaluation, ...onTerminal });
 }
 
 /** A `sh` line's command: killed with the line, a missing one is the shell's 127. */
@@ -198,6 +199,7 @@ async function startUnder(
     return { code: 127, signal: null };
   }
   const child = await start(startNode, ppid, file, args, found, stdio, terminal);
+  if (stdio.replaces) globalProcessManager.replaced(ppid, child.handle.pid);
   const kill = (): void => {
     // As `spawnUnder`: the line died of a signal its child has too.
     if (!globalProcessManager.signals.isDying(ppid)) child.handle.signal('SIGTERM');
@@ -238,6 +240,7 @@ class SyncChild {
   #handle: ProcessHandle | undefined;
   #settled: { readonly end: SyncChildEnd } | { readonly failure: unknown } | undefined;
   #wake = (): void => {};
+  #leave = (_end: ChildCommandExit): void => {};
   readonly #relayed: () => void;
   readonly #request: SyncChildRequest;
 
@@ -300,7 +303,7 @@ class SyncChild {
     caller: SyncRpcCallerContext,
     startNode: StartSyncNode,
   ): Promise<SyncChildEnd> {
-    const { file, args, cwd, env, stdin, terminal, timeout, killSignal } = this.#request;
+    const { file, args, cwd, env, stdin, terminal, timeout } = this.#request;
     const found =
       file === NODE_PROCESS_IDENTITY.execPath
         ? ({ kind: 'machine', name: 'node' } as const)
@@ -331,9 +334,12 @@ class SyncChild {
       );
       this.#handle = child.handle;
       // Too much output already, before the start came back.
-      if (this.#error !== undefined) child.handle.signal(killSignal as SignalName);
+      const left = new Promise<ChildCommandExit>((resolve) => {
+        this.#leave = resolve;
+      });
+      if (this.#error !== undefined) this.#kill();
       if (timeout > 0) timer = hostSetTimeout(() => this.#fail('ETIMEDOUT'), timeout);
-      const { code, signal } = await child.ended;
+      const { code, signal } = await Promise.race([child.ended, left]);
       const unwritten = input.unread > STDIN_CAPACITY ? 'EPIPE' : undefined;
       const error = this.#error ?? unwritten;
       return {
@@ -349,6 +355,7 @@ class SyncChild {
   }
 
   #output(fd: 1 | 2, chunk: string | Uint8Array): void {
+    if (this.#settled !== undefined) return; // Of a program its dead `sh` left: nobody asks again.
     const mode = this.#request.output[fd - 1];
     // After a timeout or an overflow libuv has closed the pipes; an inherited fd stays open.
     if (mode === 'ignore' || (mode === 'pipe' && this.#error !== undefined)) return;
@@ -372,7 +379,15 @@ class SyncChild {
   #fail(error: 'ETIMEDOUT' | 'ENOBUFS'): void {
     if (this.#error !== undefined) return;
     this.#error = error;
-    this.#handle?.signal(this.#request.killSignal as SignalName);
+    this.#kill();
+  }
+
+  #kill(): void {
+    const child = this.#handle;
+    child?.signal(this.#request.killSignal as SignalName);
+    // libuv has closed the pipes: what a dead `sh` leaves running does not hold the caller.
+    if (child?.kind === 'same-realm' && child.signalCode !== null)
+      this.#leave({ code: null, signal: child.signalCode });
   }
 }
 

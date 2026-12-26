@@ -515,6 +515,7 @@ describe('owner preview producer admission capture', () => {
       cwd: ctx.cwd,
       sid: 'node-a',
       previewScope: 'scope-node-a',
+      command: 'node server.js',
     });
     const running = executor(
       { kind: 'program', entryPath: '/workspace/server.js', execArgv: [] },

@@ -47,16 +47,6 @@ Node v24.16.0 (`out` writes stdout, `busy(ms)` spins):
   let n=0;process.on('beforeExit',()=>{L('BE');if(n++)return;setTimeout(()=>L('U1'),1).unref();Promise.resolve().then(()=>process.nextTick(()=>{L('tick');busy(5);setTimeout(()=>L('R'),10);}));});`
   → Node `BE tick U0 U1 R BE`; rifty `U0 BE tick U1 R BE` (SDK: 1 of 20 as Node).
 
-### A signal that came while the program was busy (2026-12-24)
-
-`process.on('SIGTERM', () => { console.log('caught'); process.exit(3); })`, 700 ms of a busy loop,
-`console.log('after')`, and the parent's `child.kill()` during the loop: Node v24.16.0 `after`, 0;
-rifty (parity `child-worker`, 20e7683ff) `after`, `caught`, 3, 2/2. The same for
-`execSync('kill ' + process.pid)` in the Workbench. A program with work left matches Node
-(browser-unit `shell-jobs`). In Node the loop is not alive, so nothing reads the signal; here the
-signal's message arrives in the turns that confirm the idle loop. A signal the program sends itself
-(`process.kill(process.pid)`) already ends as Node's.
-
 ### Tried: #1498 (closed), model at f4975a3845
 
 An unref'd root timer due after the loop's last release parks while the drain judges the loop
@@ -75,7 +65,8 @@ marks, but the model is only safe if every path into guest code carries a mark. 
 - uncounted source (ADR-0447): `MessagePort`, `Worker`, a spawned child, in the program that made it;
 - IPC `'message'` to a child: held while a listener exists, `channel.unref` is a NotImplemented gap;
 - **unmarked**: control frames (`process.ts` `port.onmessage` → `#receiveProcessControl` →
-  `emitSignal` / `#resizeTty`): a signal sent by another process, a tty resize. A child holding a
+  `readByLoop` (a signal waits there while nothing holds the loop: #1492) / `#resizeTty`): a signal
+  sent by another process, a tty resize. A child holding a
   ref'd `setInterval` whose `SIGUSR2` handler runs `setTimeout(()=>out('U'),1).unref();
   clearInterval(h); busy(20)` parks U there; Node `U` (20/20, self-sent from a timer), `main` `U`.
   Found by reading, not run in rifty.

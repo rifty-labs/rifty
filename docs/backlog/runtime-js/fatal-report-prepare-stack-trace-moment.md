@@ -30,7 +30,7 @@ the report of an `-e` entry, isolated-vm's copy of a rejection's reason. Rows 3�
 `prepareStackTrace` sets the status, or the next change to the fatal report.
 
 Dedup 2026-11-30: `docs/backlog` for `prepareStackTrace` (`isolate-error-stack-runtime-frames`: frames;
-`cjs-module-callsite-eval-shape`: call sites) and «fatal report»; `docs/process/traps.md`; `docs/adr/README.md`
+`vm-host-realm-frame-naming`: call sites) and «fatal report»; `docs/process/traps.md`; `docs/adr/README.md`
 §Declined concepts — no item on the hook's moment.
 
 ## Challenge

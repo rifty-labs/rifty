@@ -35,12 +35,13 @@ const sequential: readonly NodeCliEvalInvocation[] = [
   ),
   // One string: the console's fast path decides no colour (no FORCE_COLOR beside NO_COLOR warning).
   print('string-no-decision', "process.env.FORCE_COLOR = '1'; process.env.NO_COLOR = '1'; 'str'"),
-  // The global console of a node child: printf, then colours by the env at each call.
+  // The global console of a node child: printf, then colours by the env at each call. Stderr last:
+  // two pipes, read in the order written only so (`NodeCliEvalInvocation`).
   {
     label: 'global-console',
     nodeArgv: [
       '-e',
-      "console.log('%s is %d', 'x', 5, { a: 1 }); process.env.FORCE_COLOR = '1'; console.log('%s is %d', 'x', 5, { a: 1 }); console.error([true]); console.table([{ a: 1 }]);",
+      "console.log('%s is %d', 'x', 5, { a: 1 }); process.env.FORCE_COLOR = '1'; console.log('%s is %d', 'x', 5, { a: 1 }); console.table([{ a: 1 }]); console.error([true]);",
     ],
   },
 ];

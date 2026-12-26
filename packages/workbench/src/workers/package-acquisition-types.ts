@@ -18,6 +18,7 @@ import type {
   ProjectSnapshotAdmission,
   ProjectSnapshotFailure,
 } from '../workbench/project-materialization.ts';
+import type { MaybeSync } from './maybe-sync.ts';
 
 export type AcquisitionProvenance = ProjectAcquisitionProvenance;
 
@@ -170,7 +171,7 @@ export interface GuardedPackageMutationCommand {
   /** Only while queued. Once admitted, the operation owns cancellation and settlement. */
   readonly context?: Pick<CommandContext, 'signal'>;
   /** Runs at the FIFO head before target discovery or any trust transition. */
-  readonly preflight?: () => Promise<boolean>;
+  readonly preflightNow?: () => MaybeSync<boolean>;
   /** Discovers every touched claim from current owner/disk state at the FIFO head. */
   readonly resolveTransitions: () => readonly PackageMutationTransition[];
   /** Whether it touches nothing an install in `root` writes. */
@@ -178,9 +179,9 @@ export interface GuardedPackageMutationCommand {
   /** Told, maybe more than once, that a running install keeps it waiting; `preflight` ends that. */
   readonly waits?: () => void;
   /** Late worktree targets use the same FIFO slot and durable transition boundary. */
-  readonly mutate: (
+  readonly mutateNow: (
     admit: (transitions: readonly PackageMutationTransition[]) => Promise<void>,
-  ) => Promise<void>;
+  ) => MaybeSync<void>;
 }
 
 export type PackageAcquisitionCommand =
@@ -229,9 +230,9 @@ export interface PackageInstallExecution {
   readonly keptTree?: boolean;
   /** Prior on-disk claim owner; a different slug makes the lock/tree foreign. */
   readonly priorSlug?: string;
-  /** Around the installer: meanwhile new processes and what stays out of its `package.json`, lock
-   * and `node_modules` pass it in the queue. */
-  duringInstall<T>(work: () => Promise<T>): Promise<T>;
+  /** Around the installer: until `work` calls `placed` or ends, new processes and what stays out of
+   * its `package.json`, lock and `node_modules` pass it in the queue. */
+  duringInstall<T>(work: (placed: () => Promise<void>) => Promise<T>): Promise<T>;
   /** Runs the packages' install scripts: meanwhile the processes they start, what those write and
    * the installs they start in other directories pass this install in the queue. */
   duringScripts<T>(plan: ShadowSubstitutionPlan, work: () => Promise<T>): Promise<T>;
@@ -406,6 +407,8 @@ export interface PackageAcquisitionAuthority {
   dispatch(command: GuardedPackageMutationCommand): Promise<void>;
   dispatch(command: ProjectSwitchCommand): Promise<void>;
   dispatch(command: PackageAcquisitionCommand): Promise<PackageAcquisitionResult>;
+  /** The same queue; settled in this turn when it reaches the command and each step answers. */
+  dispatchNow(command: GuardedPackageMutationCommand): MaybeSync<void>;
 }
 
 export interface PackageFifoReservation<T> {

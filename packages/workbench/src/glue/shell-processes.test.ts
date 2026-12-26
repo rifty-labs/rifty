@@ -1,6 +1,12 @@
 import { type ProcessIO, globalProcessManager } from '@riftydev/kernel';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { onNpmSignal, processPlace, shellProcesses, signalNpm } from './shell-processes.ts';
+import {
+  onNpmSignal,
+  processPlace,
+  processTable,
+  shellProcesses,
+  signalNpm,
+} from './shell-processes.ts';
 
 /** A program that ends when told to; `listens` for every signal it can. */
 function program(ppid: number, listens = false) {
@@ -34,6 +40,14 @@ describe('shellProcesses', () => {
     job.close();
     expect(alive(job.pid)).toBe(false);
     expect(end).not.toHaveBeenCalled();
+  });
+
+  it('a job is a shell until it runs its command; every realm lists it by its line', () => {
+    const job = shellProcesses.start('bash', undefined, vi.fn());
+    const row = { pid: job.pid, ppid: 1, command: 'bash' };
+    expect(shellProcesses.list()).toContainEqual(row);
+    job.runs('npm run dev');
+    expect(processTable.list()).toContainEqual({ ...row, command: 'npm run dev' });
   });
 
   it('a job with nothing running ends of the signal at once', async () => {

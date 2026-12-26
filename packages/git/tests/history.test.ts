@@ -74,7 +74,8 @@ it.each(Array.from({ length: 24 }, (_, i) => i + 1))('history %i: the log of git
       ...(filepath === undefined ? [] : ['--', filepath]),
     ];
     const real = git(args).split('\n').filter(Boolean);
-    const mine = await log({ ref, not, depth, filepath } as Parameters<typeof log>[0]);
+    const range = not === undefined ? ref : `${not}..${ref}`;
+    const mine = await log({ ref: range, depth, filepath } as Parameters<typeof log>[0]);
     expect(
       mine.map(({ oid }) => oid),
       args.join(' '),
@@ -101,7 +102,7 @@ it('a range is what the manual says, where clocks far behind mislead git', async
   git(['fast-import', '--quiet'], line.join(''));
   git(['merge-base', '--is-ancestor', 'c0', 'c7']);
   expect(git(['log', '--format=%H', 'c7..c0'])).toBe(git(['rev-parse', 'c0']));
-  expect(await log({ ref: 'c0', not: 'c7' })).toEqual([]);
+  expect(await log({ ref: 'c7..c0' })).toEqual([]);
 });
 
 /** Name, seconds, parents, content of `f` ('' is no file). */
@@ -144,6 +145,30 @@ it.each([
   git(['fast-import', '--quiet'], stream.join('\n'));
   const ids = (names: string) => names.split(' ').map((name) => git(['rev-parse', name]));
   expect(git(['log', '--format=%H', 'A..B', '--', 'f']).split('\n')).toEqual(ids(real));
-  const mine = await log({ ref: 'B', not: 'A', filepath: 'f' });
+  const mine = await log({ ref: 'A..B', filepath: 'f' });
   expect(mine.map(({ oid }) => oid)).toEqual(ids(ours));
+});
+
+it('a range with a depth, where a commit found early is left out later', async () => {
+  const { git, log } = repository();
+  const commits: [name: string, date: number, parents: string][] = [
+    ['D', 9, ''],
+    ['K', 1, ''],
+    ['E', 4, 'D'],
+    ['A', 5, 'E'],
+    ['B', 10, 'D K'],
+  ];
+  const stream = commits.map(([name, date, parents]) => {
+    const [from, merge] = parents.split(' ');
+    return [
+      `commit refs/tags/${name}\ncommitter T <t@example.com> ${date} +0000\ndata 1\nc`,
+      ...(from ? [`from refs/tags/${from}`] : []),
+      ...(merge ? [`merge refs/tags/${merge}`] : []),
+      '',
+    ].join('\n');
+  });
+  git(['fast-import', '--quiet'], stream.join('\n'));
+  const real = git(['log', '-n', '2', '--format=%H', 'A..B']).split('\n');
+  expect(real).toEqual(['B', 'K'].map((name) => git(['rev-parse', name])));
+  expect((await log({ ref: 'A..B', depth: 2 })).map(({ oid }) => oid)).toEqual(real);
 });

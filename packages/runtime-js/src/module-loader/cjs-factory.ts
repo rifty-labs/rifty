@@ -1,4 +1,4 @@
-import { setColumnShifts } from '../internal/error-stack-hook.ts';
+import { setColumnShifts, setModuleFile } from '../internal/error-stack-hook.ts';
 import { HostFunction } from '../internal/host-function.ts';
 import { CHILD_GLOBALS } from './cjs-source-rewrite.ts';
 
@@ -84,6 +84,7 @@ export function compileCjsFactory(
   if (!multiline) {
     const prefixed = prefix.length + wrapper.length;
     reflectApply(mapSet, lineOnePrefix, [filename, prefixed]);
+    setModuleFile(filename, filename, source);
     // Line 1 alone starts behind the prefix.
     setColumnShifts(
       filename,

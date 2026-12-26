@@ -126,7 +126,7 @@ export const httpMatrix = {
     [
       'A server in a child process, no-COI SDK',
       '⚠️',
-      'The child lives while its server listens (`server.close()`, a signal or its `exit()` ends it), and every process of the project reaches the port through `node:http` and `fetch` (`WebSocket` does not); a server in the project command\'s own process answers its children too. `npm run dev` with `concurrently -k -s first "node server.js" "node client.js"` ends as in Node (`tests/no-coi/no-coi-child-servers.spec.ts`). Not Node: the page has no preview of these ports, only of the one `startBin` returns (`backlog/distribution/no-coi-command-port-preview`); `concurrently -k` ends the server without its `SIGTERM` listener (its `tree-kill` asks a `ps` form rifty refuses, process.md «PID/PPID tree»)',
+      'The child lives while its server listens (`server.close()`, a signal or its `exit()` ends it), and every process of the project reaches the port through `node:http` and `fetch` (`WebSocket` does not); a server in the project command\'s own process answers its children too. `npm run dev` with `concurrently -k -s first "node server.js" "node client.js"` ends as in Node (`tests/no-coi/no-coi-child-servers.spec.ts`). Not Node: the page has no preview of these ports, only of the one `startBin` returns (`backlog/distribution/no-coi-command-port-preview`)',
     ],
     [
       'External WebSocket client egress',
@@ -254,7 +254,7 @@ export const httpMatrix = {
     [
       'HTTP objects as Node streams (`ServerResponse`, `ClientRequest`, request and upgrade sockets)',
       '⚠️',
-      '`OutgoingMessage`, `ServerResponse` and `IncomingMessage` are Node v24.16.0’s own code: `util.inherits`, `.call(this)`, `assignSocket(stream)`, so `fastify.inject()`, supertest and `serverless-http` run. Request and upgrade sockets extend Duplex. `ClientRequest` and a client’s response are not on that chain (`instanceof http.OutgoingMessage`/`IncomingMessage` is false). `diagnostics_channel` hears `http.server.response.created`, not `request.start` or `response.finish`. An upgrade socket can close before peer EOF. A mid-upload reset after headers errors the reply but can omit the additional request `ECONNRESET`. See `net/http-objects-stream-lifecycle` and `g-http*`.',
+      '`OutgoingMessage`, `ServerResponse` and `IncomingMessage` are Node v24.16.0’s own code: `util.inherits`, `.call(this)`, `assignSocket(stream)`, so `fastify.inject()`, supertest and `serverless-http` run. Request and upgrade sockets extend Duplex. `ClientRequest` and a client’s response are not on that chain (`instanceof http.OutgoingMessage`/`IncomingMessage` is false). `diagnostics_channel` hears the three `http.server.*` events as in Node (parity `http/server-diagnostics-channels`), `http.client.*` never. An upgrade socket can close before peer EOF. A mid-upload reset after headers errors the reply but can omit the additional request `ECONNRESET`. See `net/http-objects-stream-lifecycle` and `g-http*`.',
     ],
     [
       'How far a sender runs ahead of a paused reader',

@@ -1,0 +1,63 @@
+{
+  "os": ["linux"],
+  "cpu": ["ia32"],
+  "bugs": {
+    "url": "https://github.com/evanw/esbuild/issues"
+  },
+  "dist": {
+    "shasum": "deb15d112ed8dd605346b6b953d23a21ff81253f",
+    "tarball": "https://registry.npmjs.org/@esbuild/linux-ia32/-/linux-ia32-0.28.0.tgz",
+    "fileCount": 3,
+    "integrity": "sha512-KBnSTt1kxl9x70q+ydterVdl+Cn0H18ngRMRCEQfrbqdUuntQQ0LoMZv47uB97NljZFzY6HcfqEZ2SAyIUTQBQ==",
+    "signatures": [
+      {
+        "sig": "MEQCIE+h0lG0A7JXSIFeZV0KS/avkz/E8yi8xyaDJk4xM6VNAiBZ7GaHFM4Qt87ao7VLyi555Wsj4jtk02ze90H5OBy5/Q==",
+        "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+      }
+    ],
+    "attestations": {
+      "url": "https://registry.npmjs.org/-/npm/v1/attestations/@esbuild%2flinux-ia32@0.28.0",
+      "provenance": {
+        "predicateType": "https://slsa.dev/provenance/v1"
+      }
+    },
+    "unpackedSize": 10728051
+  },
+  "name": "@esbuild/linux-ia32",
+  "engines": {
+    "node": ">=18"
+  },
+  "gitHead": "6a794dff68e6a43539f6da671e3080efdf11ca70",
+  "license": "MIT",
+  "_npmUser": {
+    "name": "GitHub Actions",
+    "email": "npm-oidc-no-reply@github.com",
+    "trustedPublisher": {
+      "id": "github",
+      "oidcConfigId": "oidc:76ce7d77-21bc-4f04-b083-377f89c80a22"
+    }
+  },
+  "homepage": "https://github.com/evanw/esbuild#readme",
+  "repository": {
+    "url": "git+https://github.com/evanw/esbuild.git",
+    "type": "git"
+  },
+  "_npmVersion": "11.5.1",
+  "description": "The Linux 32-bit binary for esbuild, a JavaScript bundler.",
+  "directories": {},
+  "maintainers": [
+    {
+      "name": "esbuild",
+      "email": "evan.exe+esbuild@gmail.com"
+    }
+  ],
+  "_nodeVersion": "24.14.1",
+  "_hasShrinkwrap": false,
+  "preferUnplugged": true,
+  "_npmOperationalInternal": {
+    "tmp": "tmp/linux-ia32_0.28.0_1775162228785_0.40983422679309855",
+    "host": "s3://npm-registry-packages-npm-production"
+  },
+  "_id": "@esbuild/linux-ia32@0.28.0",
+  "version": "0.28.0"
+}

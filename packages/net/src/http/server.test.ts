@@ -53,6 +53,7 @@ type RealWsServerCtor = new (options: {
 }) => RealWsServer;
 
 afterEach(() => {
+  vi.useRealTimers();
   for (const p of listPorts()) unregisterPort(p);
 });
 
@@ -907,6 +908,38 @@ describe('a Content-Length reached without end()', () => {
     expect(await (await dispatchToPort(port, request)).text()).toBe('whole');
     client.abort();
     await vi.waitFor(() => expect(events).toEqual(['finish', 'close']));
+    await new Promise((resolve) => server.close(resolve));
+  });
+
+  // Node 24.16.0, its client gone at the same place: one turn is in time, three are not.
+  it.each([
+    [1, ['finish', 'close']],
+    [3, ['close', 'finish']],
+  ])('end() %i turns after it left, however long a turn takes', async (turns, order) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    // The thread was held: every timer due by now comes before the next immediate.
+    const busy = () => vi.advanceTimersByTime(20);
+    const events: string[] = [];
+    const client = new AbortController();
+    const server = createServer((_req, res) => {
+      for (const event of ['finish', 'close']) res.on(event, () => events.push(event));
+      res.setHeader('Content-Length', 5);
+      res.write('whole');
+      const end = (left: number): unknown =>
+        setImmediate(() => {
+          if (left === 1) return res.end();
+          end(left - 1);
+          busy();
+        });
+      client.signal.addEventListener('abort', () => end(turns));
+    }).listen(0);
+    const { port } = server.address() as { port: number };
+    const request = new Request(`http://localhost:${port}/`, { signal: client.signal });
+    await (await dispatchToPort(port, request)).text();
+    client.abort();
+    busy();
+    while (events.length < 2) await new Promise((resolve) => setImmediate(resolve));
+    expect(events).toEqual(order);
     await new Promise((resolve) => server.close(resolve));
   });
 

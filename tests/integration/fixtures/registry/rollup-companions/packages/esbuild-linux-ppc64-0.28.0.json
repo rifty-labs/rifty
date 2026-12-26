@@ -1,0 +1,63 @@
+{
+  "os": ["linux"],
+  "cpu": ["ppc64"],
+  "bugs": {
+    "url": "https://github.com/evanw/esbuild/issues"
+  },
+  "dist": {
+    "shasum": "389f3e5e98f17d477c467cc87136e1a076eead87",
+    "tarball": "https://registry.npmjs.org/@esbuild/linux-ppc64/-/linux-ppc64-0.28.0.tgz",
+    "fileCount": 3,
+    "integrity": "sha512-bc0FE9wWeC0WBm49IQMPSPILRocGTQt3j5KPCA8os6VprfuJ7KD+5PzESSrJ6GmPIPJK965ZJHTUlSA6GNYEhg==",
+    "signatures": [
+      {
+        "sig": "MEUCIEvUfWa78G3/A+TqKJrByaBgL0qz3a1kiv19xxtBhtxqAiEA5QRfd3Rv4rJF3fOi6iXUz5inkRmG0HeKRu3BhuHW5kM=",
+        "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+      }
+    ],
+    "attestations": {
+      "url": "https://registry.npmjs.org/-/npm/v1/attestations/@esbuild%2flinux-ppc64@0.28.0",
+      "provenance": {
+        "predicateType": "https://slsa.dev/provenance/v1"
+      }
+    },
+    "unpackedSize": 10879649
+  },
+  "name": "@esbuild/linux-ppc64",
+  "engines": {
+    "node": ">=18"
+  },
+  "gitHead": "6a794dff68e6a43539f6da671e3080efdf11ca70",
+  "license": "MIT",
+  "_npmUser": {
+    "name": "GitHub Actions",
+    "email": "npm-oidc-no-reply@github.com",
+    "trustedPublisher": {
+      "id": "github",
+      "oidcConfigId": "oidc:ad078b7e-36ee-43c4-9ae5-46c45f465d29"
+    }
+  },
+  "homepage": "https://github.com/evanw/esbuild#readme",
+  "repository": {
+    "url": "git+https://github.com/evanw/esbuild.git",
+    "type": "git"
+  },
+  "_npmVersion": "11.5.1",
+  "description": "The Linux PowerPC 64-bit Little Endian binary for esbuild, a JavaScript bundler.",
+  "directories": {},
+  "maintainers": [
+    {
+      "name": "esbuild",
+      "email": "evan.exe+esbuild@gmail.com"
+    }
+  ],
+  "_nodeVersion": "24.14.1",
+  "_hasShrinkwrap": false,
+  "preferUnplugged": true,
+  "_npmOperationalInternal": {
+    "tmp": "tmp/linux-ppc64_0.28.0_1775162244963_0.6090722008794622",
+    "host": "s3://npm-registry-packages-npm-production"
+  },
+  "_id": "@esbuild/linux-ppc64@0.28.0",
+  "version": "0.28.0"
+}

@@ -1,5 +1,6 @@
-/** The table's rows on the wire and as `ps` prints them. */
+/** The table's rows on the wire and, by the first `ps`, as it prints them (`_process-listing.ts`). */
 
+import type { ProcessListing } from './_process-listing.ts';
 import { positivePid, rpcRecord } from './process-control-frame.ts';
 import type { ProcessSnapshot } from './process-handle.ts';
 
@@ -9,6 +10,10 @@ export function rpcString(value: unknown, owner: string): string {
   }
   return value;
 }
+
+/** What `pgrep -f` (procps 4.0.4) reads of a command line; it crosses the ring, of 1 MiB, with the others. */
+const LINE_LIMIT = 131_072;
+export const tableLine = (command: string): string => command.slice(0, LINE_LIMIT);
 
 export function decodeProcessSnapshot(value: unknown): ProcessSnapshot[] {
   if (!Array.isArray(value)) throw new TypeError('process.snapshot reply must be an array');
@@ -29,26 +34,11 @@ export function decodeProcessSnapshot(value: unknown): ProcessSnapshot[] {
   });
 }
 
-export function formatProcessSnapshot(
+/** What procps `ps` answers of the `rows` once it is loaded; `null`: a form this one does not have. */
+export async function formatProcessSnapshot(
   args: readonly string[],
-  rows: readonly ProcessSnapshot[],
-): string | null {
-  // procps: a pid column is as wide as the longest pid, five at least.
-  const width = rows.reduce((max, { pid }) => Math.max(max, String(pid).length), 5);
-  const cell = (value: string | number): string => String(value).padStart(width);
-  if (args.length === 0) {
-    return [
-      `${cell('PID')} TTY          TIME CMD`,
-      ...rows.map(({ pid, command }) => `${cell(pid)} ?        00:00:00 ${command}`),
-      '',
-    ].join('\n');
-  }
-  if (args.length === 3 && args[0] === '-A' && args[1] === '-o' && args[2] === 'ppid,pid') {
-    return [
-      `${cell('PPID')} ${cell('PID')}`,
-      ...rows.map(({ ppid, pid }) => `${cell(ppid)} ${cell(pid)}`),
-      '',
-    ].join('\n');
-  }
-  return null;
+  rows: () => readonly ProcessSnapshot[],
+): Promise<ProcessListing | null> {
+  const { listing } = await import('./_process-listing.ts');
+  return listing(args, rows());
 }

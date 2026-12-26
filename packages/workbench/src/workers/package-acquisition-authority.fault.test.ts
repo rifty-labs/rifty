@@ -130,7 +130,7 @@ describe('package-acquisition authority faults', () => {
         type: 'guarded-mutation',
         context: { signal: controller.signal },
         resolveTransitions: () => [],
-        mutate: async () => {
+        mutateNow: async () => {
           applied = true;
         },
       })
@@ -168,7 +168,7 @@ describe('package-acquisition authority faults', () => {
     const head = authority.dispatch({
       type: 'guarded-mutation',
       resolveTransitions: () => [],
-      mutate: async () => {
+      mutateNow: async () => {
         enterHead();
         await headGate;
       },
@@ -354,7 +354,7 @@ describe('package-acquisition authority faults', () => {
           { mode: 'revoke' as const, root: ROOT },
           { mode: 'revoke' as const, root: otherRoot },
         ],
-        mutate: async () => {
+        mutateNow: async () => {
           mutationCalls += 1;
           await vfs.writeFile('/projects/mutated', 'must-not-land');
         },
@@ -1234,7 +1234,7 @@ describe('package-acquisition authority faults', () => {
     const repair = authority.dispatch({
       type: 'guarded-mutation',
       resolveTransitions: () => [],
-      mutate: () => vfs.rm(stampPath),
+      mutateNow: () => vfs.rm(stampPath),
     });
     const nextAdmission = authority.reserveChildAdmission(`${ROOT}/next.cjs`);
     await expect(failedAdmission).rejects.toMatchObject({ code: 'ELINK', path: stampPath });
@@ -1287,7 +1287,7 @@ describe('package-acquisition authority faults', () => {
     const op1 = authority.dispatch({
       type: 'guarded-mutation',
       resolveTransitions: () => [],
-      mutate: async () => {
+      mutateNow: async () => {
         order.push('op1:start');
         markOp1Started();
         await op1Gate;
@@ -1308,7 +1308,7 @@ describe('package-acquisition authority faults', () => {
     const op4 = authority.dispatch({
       type: 'guarded-mutation',
       resolveTransitions: () => [],
-      mutate: async () => {
+      mutateNow: async () => {
         op4Started = true;
         order.push('op4:start');
         order.push('op4:end');

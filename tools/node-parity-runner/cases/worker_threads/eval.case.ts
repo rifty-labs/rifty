@@ -37,6 +37,7 @@ const c: ParityCase = {
       rows.push(await run('import', "import('node:os').then((os) => " + post("os.default === require('node:os')").slice(0, -1) + ')'));
       rows.push(await run('import file', "import('./dep.mjs').then((dep) => " + post('dep.default').slice(0, -1) + ')'));
       rows.push(await run('import miss', "import('./nope.mjs').catch((e) => " + post("typeof e.code").slice(0, -1) + ')'));
+      rows.push(await run('callsite', '\\nError.prepareStackTrace = (_, sites) => sites; const [s] = new Error().stack; ' + post('[s.getFileName(), s.isEval(), String(s.getEvalOrigin()), s.getFunctionName(), String(s)]')));
       rows.push(await run('stack', "function f() { return new Error('x').stack.split('\\\\n')[1].trim(); }\\n" + post('f()')));
       rows.push(await run('relative', post("require('./dep.cjs')")));
       rows.push(await run('hashbang', '#!/usr/bin/env node\\n' + post("'hb'")));
@@ -67,7 +68,7 @@ process.nextTick(() => PRE.push('tick'));
     },
   },
   kind: 'worker-env',
-  expectedPhysicalWorkers: 20,
+  expectedPhysicalWorkers: 21,
 };
 
 export default c;

@@ -72,9 +72,9 @@ export { installConsole, type ConsoleSink } from './repl/console.ts';
 export {
   awaitDrain,
   drainProgramEntry,
-  installEventLoopKeepalive,
   releaseNodeEvalDrainOwnership,
 } from './internal/event-loop-keepalive.ts';
+export { installEventLoopKeepalive } from './internal/realm-error-traps.ts';
 export { installFetchKeepalive } from './builtins/fetch-keepalive.ts';
 export { installHostAsyncKeepalive } from './builtins/host-async-keepalive.ts';
 

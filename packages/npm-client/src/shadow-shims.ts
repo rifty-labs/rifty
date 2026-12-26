@@ -3,16 +3,13 @@
  *
  * Data lives in `@riftydev/shadow-registry` (`internalsShims`, keyed by the
  * trigger package's registry name); this adapter owns the companion lockstep
- * contract and the file writes into each pinned copy's actual
- * install path (nested/hoisted-aware) — replacing the playground's boot-time
- * `/workspace`-rooted overlay. Runs on live resolve, lockfile replay, and the
- * eddy-seeded path alike (all converge on `install()`'s post-link step).
+ * contract and the files `install()` writes in place of a package's own, in the same write: a
+ * program beside the install never loads the published ones. Live resolve, lockfile replay and the
+ * eddy-seeded path alike.
  */
 
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import { type InternalsShim, internalsShims } from '@riftydev/shadow-registry';
-import type { Vfs } from '@riftydev/vfs';
-import { joinPath } from '@riftydev/vfs/internal';
 import { matchesRange } from './semver.ts';
 
 /** Minimal pinned-package view the applier needs. */
@@ -22,8 +19,6 @@ export interface ShimTargetPackage {
   readonly registryName?: string;
   readonly version: string;
   readonly optionalDependencies?: Readonly<Record<string, string>>;
-  /** Project-root-relative install path; absent → flat `node_modules/<name>`. */
-  readonly installPath?: string;
 }
 
 /**
@@ -70,33 +65,23 @@ function shimOf(name: string, version: string): InternalsShim | undefined {
 
 const enc = new TextEncoder();
 
-/**
- * Post-link pass: write every registered shim into its pinned copy's install
- * dir and report one provenance
- * line per applied shim. Deterministic function of the pinned set — replay
- * reproduces byte-identical files.
- */
-export async function applyInternalsShims(
-  vfs: Vfs,
-  cwd: string,
+/** What rifty writes in a package of its own files, by path: a function of its name and version. */
+export function shimFilesOf(pkg: ShimTargetPackage): Record<string, Uint8Array> | undefined {
+  const shim = shimOf(pkg.registryName ?? pkg.name, pkg.version);
+  return (
+    shim &&
+    Object.fromEntries(Object.entries(shim.files).map(([path, text]) => [path, enc.encode(text)]))
+  );
+}
+
+/** One provenance line per patched package. */
+export function reportInternalsShims(
   packages: readonly ShimTargetPackage[],
   report: (line: string) => void,
-  checkpoint: () => void = () => {},
-): Promise<void> {
-  for (const pkg of packages) {
-    checkpoint();
-    const name = pkg.registryName ?? pkg.name;
-    const shim = shimOf(name, pkg.version);
-    if (!shim) continue;
-    const installPath = pkg.installPath ?? `node_modules/${pkg.name}`;
-    for (const [rel, content] of Object.entries(shim.files)) {
-      checkpoint();
-      const fullPath = joinPath(cwd, `${installPath}/${rel}`);
-      await vfs.mkdir(fullPath.slice(0, fullPath.lastIndexOf('/')), { recursive: true });
-      checkpoint();
-      await vfs.writeFile(fullPath, enc.encode(content));
-      checkpoint();
-    }
-    report(`npm: ${name}@${pkg.version} internals patched from shadow registry`);
+): void {
+  for (const { registryName, name: directory, version } of packages) {
+    const name = registryName ?? directory;
+    if (isPatched(name, version))
+      report(`npm: ${name}@${version} internals patched from shadow registry`);
   }
 }

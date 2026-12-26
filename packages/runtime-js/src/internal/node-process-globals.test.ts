@@ -48,6 +48,21 @@ describe('captureNodeProcessGlobals restores the Error stack slots', () => {
     );
   });
 
+  it('a hook assigned through the accessor, then deleted with it, does not come back', () => {
+    const HOOK = JSON.stringify(fileURLToPath(new URL('./error-stack-hook.ts', import.meta.url)));
+    const code = `import { installStackProjection } from ${HOOK};
+import { captureNodeProcessGlobals } from ${JSON.stringify(MODULE)};
+installStackProjection();
+const restore = captureNodeProcessGlobals(false);
+Error.prepareStackTrace = () => 'the last program';
+delete Error.prepareStackTrace;
+const result = restore();
+process.stdout.write(JSON.stringify([result, new Error('x').stack.split('\\n')[0]]));`;
+    const child = spawnSync(TSX, ['--eval', code], { encoding: 'utf8' });
+    expect(child.status, child.stderr).toBe(0);
+    expect(JSON.parse(child.stdout)).toEqual([RESTORED, 'Error: x']);
+  });
+
   // Freezing `Error` would poison this test worker: each case runs in a fresh Node process.
   const MODULE = fileURLToPath(new URL('./node-process-globals.ts', import.meta.url));
   const TSX = fileURLToPath(new URL('../../../../node_modules/.bin/tsx', import.meta.url));
