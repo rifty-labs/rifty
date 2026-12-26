@@ -12,7 +12,8 @@
  * Entries, each a static composition (I2: no code of an uncomposed capability in its artifacts):
  * `no-coi-frontend-build-worker.ts` (the set), `no-coi-frontend-build-no-zlib-worker.ts` (without
  * zlib: user, 2026-12-19, zlib is the host's choice), `no-coi-frontend-build-command-worker.ts` (with
- * the project command and the shell it runs, still without net: ADR-0622 row 4).
+ * the project command and the shell it runs, still without net: ADR-0622 row 4). On the dev server
+ * this module is one more request per realm, before the core; bundled, it is inlined: 0 files.
  */
 import type { BuiltinGroup } from '../../../packages/io/src/index.ts';
 import type { NoCoiOwnerComposition } from '../../../packages/workbench/src/workers/no-coi-owner-composition.ts';

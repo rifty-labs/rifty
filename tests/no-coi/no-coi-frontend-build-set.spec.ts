@@ -47,6 +47,8 @@ const refusal = (feature: string, what: string, capability: string) =>
   `Not implemented: ${feature} (${what} is not in this sandbox: add the '${capability}' capability)`;
 const NO_INSTALL = refusal('sandbox.toolchain.install', 'npm install', 'npm-install');
 const CHILD_MODULE = 'tests/no-coi/fixtures/no-coi-frontend-build-child.ts';
+/** What the set's entries share by import: on this dev server one more request per realm. */
+const START_MODULE = 'tests/no-coi/fixtures/no-coi-frontend-build-start.ts';
 const PROGRAM_MODULE = 'tests/no-coi/fixtures/no-coi-frontend-build-program.ts';
 const WORKER = 'tests/no-coi/fixtures/no-coi-frontend-build-worker.ts';
 const NO_ZLIB_WORKER = 'tests/no-coi/fixtures/no-coi-frontend-build-no-zlib-worker.ts';
@@ -258,7 +260,7 @@ async function buildSet(
   expect(result.build, result.stderr).toMatchObject({ exitCode: set.node.exitCode });
   if (set.node.stderr) expect(stderrHead(result.stderr)).toEqual(set.node.stderr);
   expect(result.dist).toEqual(set.node.dist);
-  // Soft: with the installer composed, the request rows below still report what it fetched.
+  // Soft: were the installer composed, the request rows below would still report what it fetched.
   expect.soft(result.install).toEqual({ name: 'NotImplementedError', message: NO_INSTALL });
   expect(wire.filter((url) => /npm-registry|registry\.npmjs/.test(url))).toEqual([]);
 
@@ -267,7 +269,7 @@ async function buildSet(
   const pagePaths = result.page.map(repoPath);
   const wirePaths = wire.map(repoPath);
   // Not empty, and recorded until built: its own op modules, the snapshot, the program and child
-  // modules of its composition, the child it spawned.
+  // modules of its composition, the child it spawned, the set's entry and the start module it imports.
   expect(owner).toEqual(
     expect.arrayContaining([
       'packages/workbench/src/workers/no-coi-owner-core.ts',
@@ -277,6 +279,7 @@ async function buildSet(
       CHILD_MODULE,
       'apps/playground/frontend-build-snapshot.tar.gz',
       set.worker,
+      START_MODULE,
     ]),
   );
   // The set's composition, not the stock one: the stock owner, program and child modules never asked.
