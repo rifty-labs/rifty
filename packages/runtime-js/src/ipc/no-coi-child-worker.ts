@@ -14,7 +14,10 @@ import {
 } from '../builtins/fetch-globals.ts';
 import { refreshRuntimeJsProcessBuiltin } from '../builtins/groups/base.ts';
 import { installHostAsyncKeepalive } from '../builtins/host-async-keepalive.ts';
-import { buildNodeEntryWorkerEntry } from '../builtins/node-entry-runtime-config.ts';
+import {
+  type NodeEntryTerminalBootstrap,
+  buildNodeEntryWorkerEntry,
+} from '../builtins/node-entry-runtime-config.ts';
 import { runNodeEntry } from '../builtins/node-entry.ts';
 import { setActiveNodeProcessBootstrap } from '../builtins/process-bootstrap-identity.ts';
 import { fatalReportText } from '../builtins/process-lifecycle-events.ts';
@@ -51,6 +54,7 @@ export interface NoCoiChildInit {
   readonly env: Readonly<Record<string, string>>;
   readonly ipc: 'none' | 'json' | 'advanced';
   readonly execArgv: readonly string[];
+  readonly terminal: NodeEntryTerminalBootstrap | undefined;
   /** `node -e/-p`, or the program on stdin: run it instead of `argv[1]`. */
   readonly eval?: {
     readonly source: string;
@@ -100,6 +104,7 @@ export function installNoCoiChildWorker(
       setVmEngineOverride(init.vmEngine);
       publishKernelSyncApi(api);
       const vfs = installRemoteSyncFs(api.call, api.callBinary);
+      const terminal = init.terminal ? { terminal: init.terminal } : {};
       const entry = buildNodeEntryWorkerEntry(
         init.transport.workerUrl,
         { RIFTY_CHILD_TRANSPORT: 'service-worker' },
@@ -112,11 +117,13 @@ export function installNoCoiChildWorker(
               nodeServe: false,
               ipc: init.ipc,
               execArgv: init.execArgv,
+              ...terminal,
             }
           : {
               kind: 'eval',
               ...init.eval,
               remoteFs: true,
+              ...terminal,
             },
       );
       publishKernelEntryBootstrap(entry.bootstrap ?? null);

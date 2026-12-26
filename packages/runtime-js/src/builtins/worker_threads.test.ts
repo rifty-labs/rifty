@@ -447,6 +447,7 @@ globalThis.onmessage = ({ data }) => {
           { RIFTY_SQLITE_WASM_URL: 'https://host.test/sqlite.wasm' },
           {
             kind: 'worker-thread',
+            outputs: [0, 0],
             remoteFs: true,
             threadId: worker.threadId,
           },
@@ -619,7 +620,7 @@ globalThis.onmessage = ({ data }) => {
         entry: {
           bootstrap: {
             payload: {
-              launch: { kind: 'worker-thread', remoteFsRoot: REMOTE_FS_ROOT },
+              launch: { kind: 'worker-thread', outputs: [0, 0], remoteFsRoot: REMOTE_FS_ROOT },
             },
           },
         },
@@ -694,6 +695,7 @@ globalThis.onmessage = ({ data }) => {
           },
           {
             kind: 'worker-thread',
+            outputs: [0, 0],
             remoteFs: true,
             threadId: worker.threadId,
           },
@@ -862,6 +864,7 @@ globalThis.onmessage = ({ data }) => {
         hostRuntime: { RIFTY_KERNEL_WORKER_URL: 'kernel.js' },
         launch: {
           kind: 'worker-thread',
+          outputs: [0, 0],
           remoteFs: true,
           threadId: 77,
           workerData,

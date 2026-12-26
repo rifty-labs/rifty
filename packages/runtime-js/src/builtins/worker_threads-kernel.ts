@@ -28,7 +28,9 @@ import {
   getConfiguredNodeEntryWorkerUrl,
 } from './node-entry-runtime-config.ts';
 import type { NodeProcessContextSnapshot } from './process-context.ts';
+import { publicNodeProcess } from './process-public.ts';
 import { nodeProcessWorkerIpc } from './process.ts';
+import { outputsOf } from './stdio-fd-source.ts';
 import type { WorkerErrorWire } from './worker-error-serdes.ts';
 import { nodeCloneError } from './worker_threads-clone-error.ts';
 import { type WorkerPort, createWorkerPort } from './worker_threads-port.ts';
@@ -125,6 +127,7 @@ export class KernelThread {
     const workerData = this.workerData?.message;
     const entry = buildConfiguredNodeEntryWorkerEntry({
       kind: 'worker-thread',
+      outputs: outputsOf(publicNodeProcess()),
       remoteFs: true,
       threadId: thread.threadId,
       ...(thread.source === undefined ? {} : { source: thread.source }),

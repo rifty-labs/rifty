@@ -46,7 +46,7 @@ const PROCESS_FDS: unique symbol = Symbol.for('rifty.runtime-js.process-fds.v1')
 /** `runtime-js` `process-lifecycle-events.ts`: the process's exit state, a non-configurable own slot. */
 const LIFECYCLE: unique symbol = Symbol.for('rifty.runtime-js.process-lifecycle.v1') as never;
 interface Output {
-  readonly isFile?: boolean;
+  readonly on?: number;
   readonly closed: boolean;
   write(bytes: Uint8Array): void;
   close(): void;
@@ -212,7 +212,8 @@ export function installStdioStreams(
     };
     proc[name] = stream;
     return {
-      isFile: source.isFile,
+      // Its host collects both, as a parent's `child_process` does: socket pairs.
+      on: 0o140777,
       get closed() {
         return closed;
       },

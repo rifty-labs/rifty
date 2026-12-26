@@ -33,8 +33,6 @@ export function bindFileStdoutFactory(process: object, fs: FileWriterModule): vo
 }
 
 export function installLazyFileStdout(process: { stdout: NodeStdioWriter }): void {
-  const sources = (process as { [PROCESS_FDS]?: ProcessFdSources })[PROCESS_FDS];
-  if (sources?.stdout) sources.stdout.isFile = true;
   let stream: NodeStdioWriter | undefined;
   Object.defineProperty(process, 'stdout', {
     configurable: true,

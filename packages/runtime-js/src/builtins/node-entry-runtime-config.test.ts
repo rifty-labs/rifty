@@ -219,8 +219,10 @@ describe('node-entry host bootstrap config', () => {
     },
     {
       kind: 'worker-thread',
+      outputs: [0o10600, 0o10600],
       launch: {
         kind: 'worker-thread',
+        outputs: [0o10600, 0o10600],
         remoteFs: true,
         remoteFsRoot: REMOTE_FS_ROOT,
         publicRoot: '/',
@@ -255,7 +257,7 @@ describe('node-entry host bootstrap config', () => {
     const nestedLaunches: NodeEntryLaunch[] = [
       { kind: 'program', bin: false, remoteFs: true, nodeServe: false },
       evalLaunch({ previewScope: undefined, terminal: undefined }),
-      { kind: 'worker-thread', remoteFs: true, threadId: 11 },
+      { kind: 'worker-thread', outputs: [0o10600, 0o10600], remoteFs: true, threadId: 11 },
     ];
     for (const nestedLaunch of nestedLaunches) {
       expect(buildConfiguredNodeEntryWorkerEntry(nestedLaunch)).toMatchObject({
@@ -410,6 +412,7 @@ describe('node-entry host bootstrap config', () => {
     expect(() =>
       buildConfiguredNodeEntryWorkerEntry({
         kind: 'worker-thread',
+        outputs: [0o10600, 0o10600],
         remoteFs: true,
         remoteFsRoot: '/.rifty/workbench/v1/projects/project-b/tree',
         publicRoot: '/',
@@ -554,6 +557,7 @@ describe('node-entry host bootstrap config', () => {
         hostRuntime: HOST_RUNTIME,
         launch: {
           kind: 'worker-thread',
+          outputs: [0o10600, 0o10600],
           remoteFs: true,
           threadId: 1,
           futureWorkerField: true,

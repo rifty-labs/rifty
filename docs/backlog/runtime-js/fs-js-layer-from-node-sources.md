@@ -65,7 +65,7 @@ flags (paragraph above).
 | `promises.open('f', 'r', 'abc')` | `ERR_INVALID_ARG_VALUE` (mode) | opens |
 | `mkdtempDisposableSync(p)`'s prototype | `Object.prototype` | `null` |
 | `port.postMessage(fh, [fh])` | transfers (`fh.fd` -1 after) | `DataCloneError` (not declared) |
-| `fstatSync(1)`, `futimesSync(1, 1, 1)` (stdout a pipe) | a `Stats`; ok | `EBADF` |
+| `futimesSync(1, 1, 1)` (stdout a pipe) | ok | `EBADF` |
 | `ftruncateSync(1)` (a pipe) | `EINVAL` | `EBADF` |
 | `readSync(fd, new Float64Array(1), 0, 8, 0)` (any view but a `Uint8Array`) | reads 8 | `TypeError('buffer must be a Uint8Array')`, no named refusal |
 | `fh.writev([d])`, `fh.readv([d])`, `fs.writev(fd, [d], cb)`, `d` a view of a detached buffer | 0 | `TypeError: Cannot perform Construct on a detached ArrayBuffer` (`viewsOf`; `fs.writev` at the call) |

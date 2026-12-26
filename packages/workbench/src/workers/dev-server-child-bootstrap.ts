@@ -25,6 +25,7 @@ import {
   installConsole,
   installRemoteSyncFs,
 } from '@riftydev/runtime-js/internal';
+import { refreshRuntimeJsProcessBuiltin } from '@riftydev/runtime-js/internal/builtins/base';
 import { createShellChildCommands } from '@riftydev/shell/child-commands';
 import { syncMirror } from '@riftydev/vfs/internal';
 import { setSyncMirror } from '@riftydev/vfs/internal';
@@ -54,6 +55,8 @@ async function bootstrapDevServerChild(): Promise<void> {
   const env = { ...(readKernelProcessSpec()?.env ?? globalThis.process.env) };
   const kernelIpc: KernelIpc = installRuntimeGlobals();
   applyNodeProcessTerminalBootstrap(globalThis.process, c.terminal);
+  // For a stdout that is a file: this realm's log writes to it before the program's modules load.
+  refreshRuntimeJsProcessBuiltin();
   globalThis.process.env = env;
 
   installNodeWorkerRuntimeConfig(
