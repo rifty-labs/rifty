@@ -62,8 +62,8 @@ uncaught-exception capture callback, and the domain of a promise that nobody han
   terminal, COI and no-COI).
 - (+) Seeded random programs, whose rejections are all handled, enter the domains Node enters at every step (parity
   `domain/random-programs`); every other source of callbacks: `domain/callbacks`.
-- (+) Without a domain, best of three, main and this (2026-12-26): a `nextTick` 44 and 44 ns, a `setImmediate`
-  555 and 571 ns, a timer 235 and 249 ns.
+- (+) Without a domain, best of six alternating runs, main and this (2026-12-26): a `nextTick` 33 and 33 ns,
+  a `setImmediate` 586 and 582 ns, a timer 276 and 276 ns.
 - (-) A hapi 16 handler that leaves a promise rejected and unhandled (`Promise.reject()`, a throw in an async
   function) ends the server; Node answers 500. Compat `modules.md`, parity `domain/rejections-to-process`.
 - (-) A program that catches in its own `try` an error thrown in a nested `domain.run` keeps, as in Node,
