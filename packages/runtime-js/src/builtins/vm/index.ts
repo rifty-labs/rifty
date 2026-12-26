@@ -9,11 +9,11 @@
 
 import { NotImplementedError } from '@riftydev/io';
 import { setColumnShifts } from '../../internal/error-stack-hook.ts';
-import { HostFunction } from '../../internal/host-function.ts';
 import { outOfRange } from '../../internal/node-received.ts';
 import { rewriteScript } from '../../module-loader/script-rewrite.ts';
 import { recordDivergence } from '../../telemetry/divergence-sink.ts';
 import { selectEngine } from './engine-config.ts';
+import { scopeEngine } from './scope-engine-file.ts';
 import { hostScriptSourceURL } from './script-offsets.ts';
 import {
   type CompiledScript,
@@ -190,11 +190,11 @@ function assertSupportedScriptOptions(options: ScriptOptions, feature: string): 
     throw new NotImplementedError(`${feature}.produceCachedData`);
   }
   const { importModuleDynamically } = options;
-  if (importModuleDynamically === undefined) return;
-  if (importModuleDynamically === constants.USE_MAIN_CONTEXT_DEFAULT_LOADER) {
-    throw new NotImplementedError(`${feature}.importModuleDynamically`);
-  }
-  if (typeof importModuleDynamically !== 'function') {
+  if (
+    importModuleDynamically !== undefined &&
+    importModuleDynamically !== constants.USE_MAIN_CONTEXT_DEFAULT_LOADER &&
+    typeof importModuleDynamically !== 'function'
+  ) {
     throw invalidArgumentType(
       `The "options.importModuleDynamically" property must be of type function. Received ${describeInvalidType(importModuleDynamically)}`,
     );
@@ -234,17 +234,6 @@ function assertRunOptions(options: VmOptions | undefined, feature: string): void
   const normalized = normalizeOptions(options);
   assertSupportedRunOptions(normalized, feature);
   validateDisplayErrors(normalized);
-}
-
-function assertSupportedCompileOptions(options: CompileFunctionOptions): void {
-  // Node's compileFunction validates columnOffset before lineOffset.
-  validateInt32(options.columnOffset, 'options.columnOffset');
-  assertSupportedScriptOptions(options, 'vm.compileFunction');
-  assertNoOffsets(options, 'vm.compileFunction');
-  refuseImportCallback(options, 'vm.compileFunction');
-  if (options.parsingContext !== undefined) {
-    throw new NotImplementedError('vm.compileFunction.parsingContext');
-  }
 }
 
 function normalizeContextCodeGeneration(
@@ -336,7 +325,7 @@ function runScriptInThisContext(
 
 const DONT_CONTEXTIFY = Symbol('vm_context_no_contextify');
 
-/** Node's `vm.constants` (data). As an `importModuleDynamically` value it hits that option's throw. */
+/** Node's `vm.constants`. */
 const constants: {
   readonly USE_MAIN_CONTEXT_DEFAULT_LOADER: symbol;
   readonly DONT_CONTEXTIFY: symbol;
@@ -399,6 +388,9 @@ export function runInContext(
   const normalized = normalizeOptions(options);
   assertSupportedScriptOptions(normalized, 'vm.runInContext');
   validateDisplayErrors(normalized);
+  // Its callback is given the script.
+  if (normalized.importModuleDynamically)
+    return new Script(code, normalized).runInContext(contextifiedObject);
   return runContextScript(
     toContextScript(asSource(code), normalized),
     contextifiedObject,
@@ -406,14 +398,15 @@ export function runInContext(
   );
 }
 
-function toContextScript(code: string, options: ScriptOptions): CompiledScript {
+function toContextScript(code: string, options: ScriptOptions, referrer?: Script): CompiledScript {
   const { filename, lineOffset, columnOffset, importModuleDynamically } = options;
   return {
     code,
     filename,
     lineOffset,
     columnOffset,
-    importCallback: importModuleDynamically !== undefined,
+    importModule: importModuleDynamically,
+    referrer,
   };
 }
 
@@ -421,7 +414,7 @@ function runContextScript(script: CompiledScript, context: object, feature: stri
   const engine = selectEngineForRun();
   if (!engine.checkSyntax) {
     assertNoOffsets(script, feature);
-    if (script.importCallback) throw new NotImplementedError(`${feature}.importModuleDynamically`);
+    if (script.importModule) throw new NotImplementedError(`${feature}.importModuleDynamically`);
   }
   return engine.run(script, context as ContextObject);
 }
@@ -444,7 +437,7 @@ export class Script {
   constructor(code: string, options?: VmOptions) {
     const normalized = normalizeOptions(options);
     assertSupportedScriptOptions(normalized, 'vm.Script');
-    this.#script = toContextScript(asSource(code), normalized);
+    this.#script = toContextScript(asSource(code), normalized, this);
     const engine = selectEngine();
     if (engine.checkSyntax) engine.checkSyntax(this.#script);
     else refuseImportCallback(normalized, 'vm.Script');
@@ -452,8 +445,8 @@ export class Script {
 
   runInThisContext(options?: VmOptions): unknown {
     assertRunOptions(options, 'vm.runInThisContext');
-    const { code, filename, lineOffset, columnOffset, importCallback } = this.#script;
-    if (importCallback) throw new NotImplementedError('vm.Script.importModuleDynamically');
+    const { code, filename, lineOffset, columnOffset, importModule } = this.#script;
+    if (importModule) throw new NotImplementedError('vm.Script.importModuleDynamically');
     return runScriptInThisContext(code, filename, lineOffset ?? 0, columnOffset ?? 0);
   }
 
@@ -473,20 +466,13 @@ export class Script {
   }
 }
 
+/** All of it is the `host` engine's: the file is read at the first call, not with this module. */
 export function compileFunction(
   code: string,
-  params: string[] = [],
-  options?: CompileFunctionOptions,
+  params?: readonly string[],
+  options: CompileFunctionOptions = {},
 ): (...args: unknown[]) => unknown {
-  assertSupportedCompileOptions(options ?? {});
-  for (const param of params) {
-    if (typeof param !== 'string') {
-      throw new TypeError('Function parameters must be strings.');
-    }
-  }
-  return new HostFunction(...params, rewriteScript(asSource(code)).source) as (
-    ...args: unknown[]
-  ) => unknown;
+  return scopeEngine.compileFunction(code, params, options, compileFunction, selectEngineForRun);
 }
 
 const vmModule = {

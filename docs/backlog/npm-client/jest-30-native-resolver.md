@@ -1,10 +1,10 @@
 ---
 area: npm-client
 status: draft
-title: "jest 30 installs with its native `unrs-resolver` replaced by the package's WASI build"
+title: "jest 30 on the no-COI toolchain gets the WASI build of `unrs-resolver`"
 created: 2026-12-24
-why: "jest 30 installs but stops at start, because `unrs-resolver` has only native bindings installed"
-user_story: As a developer with a jest 30 project, I want `npx jest` to run its tests as in Node, but today jest fails at start
+why: "on the no-COI toolchain jest 30 installs but stops at start, because `unrs-resolver` has only native bindings installed"
+user_story: As a developer with a jest 30 project on a page without cross-origin isolation, I want `npx jest` to run its tests as in Node, but today jest fails at start
 sources: [ADR-0654, PR-1394, docs/public/compat/modules.md]
 code: [packages/npm-client/src]
 ---
@@ -20,6 +20,11 @@ Measured 2026-12-25 in Chromium, no-COI toolchain, `host` engine,
    `jest-resolve` 30 resolves through `unrs-resolver` 1.13.0, and no `@unrs/resolver-binding-*` is installed.
    `NAPI_RS_FORCE_WASI=1` changes nothing.
 
-`unrs-resolver` lists 21 native bindings in `optionalDependencies` and no WASI one, but its loader knows the
-flavor `wasm32-wasi`, and `@unrs/resolver-binding-wasm32-wasi` 1.13.0 is on npm. Not tried: whether that build
-loads and resolves in rifty. What stops jest 30 behind it is not known.
+`unrs-resolver` lists 21 native bindings in `optionalDependencies` and no WASI one. Its loader asks
+`napi-postinstall` for one at the first `require`: `execSync('npm install … --cpu=wasm32 --force
+@unrs/resolver-binding-wasm32-wasi@<version>')`. In the Workbench that works (2026-12-26,
+`tests/browser-unit/jest-30.spec.ts`); why it does not here is not looked at.
+
+2026-12-26, the binding added to the project's `devDependencies` by hand: it loads and resolves, jest runs, jsdom and
+happy-dom test files pass. One in the node environment fails with `TypeError: Illegal invocation` at
+`@sinonjs/fake-timers` 15.5.0 `fake-timers-src.js:617`, which reads `scheduler`: `runtime-js/guest-browser-only-globals`.

@@ -34,8 +34,22 @@ export interface CompiledScript {
   readonly filename?: string;
   readonly lineOffset?: number;
   readonly columnOffset?: number;
-  /** `importModuleDynamically` was a function: names the error `import()` rejects with. */
-  readonly importCallback?: boolean;
+  /** `importModuleDynamically`: a function or `vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER`. */
+  readonly importModule?: unknown;
+  /** What the function gets as its `referrer`: the `vm.Script` or the compiled function. */
+  readonly referrer?: object | undefined;
+}
+
+/** The `host` engine, which also compiles functions outside any context. */
+export interface HostVmEngine extends VmEngine {
+  /** `vm.compileFunction`, its arguments' checks included; `caller`: whose callers a `SyntaxError`'s stack starts at. */
+  compileFunction(
+    code: unknown,
+    params: unknown,
+    options: unknown,
+    caller: (...args: never[]) => unknown,
+    contextEngine: () => VmEngine,
+  ): (...args: unknown[]) => unknown;
 }
 
 /** Sandbox-API engine. runInThisContext is NOT here — it stays host-realm in index.ts. */

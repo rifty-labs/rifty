@@ -4,22 +4,40 @@
  * `scope-context.ts`). Its one gap by design: the realm's built-ins are shared (`scope-realm.ts`).
  */
 
+import { NotImplementedError } from '@riftydev/io';
 import {
   addMessageRewrite,
   restoreMessage,
   setSourceColumn,
 } from '../../internal/error-stack-hook.ts';
 import { HostFunction } from '../../internal/host-function.ts';
-import { nodeError } from '../../internal/node-validators.ts';
 import { rewriteScript } from '../../module-loader/script-rewrite.ts';
 import { maskContextText } from '../host-async-hold.ts';
 import { sourceColumn } from './callsite-projection.ts';
-import { type ContextSource, rewriteContextScript, rewriteIndirectEval } from './context-source.ts';
+import {
+  MAIN_HEAD_LENGTH,
+  functionHead,
+  mainFunction,
+  readArguments,
+  unknownBody,
+} from './compile-function.ts';
+import {
+  type ContextSource,
+  rewriteContextFunction,
+  rewriteContextScript,
+  rewriteIndirectEval,
+} from './context-source.ts';
 import { checkSyntax, unknownSyntax } from './context-syntax.ts';
 import { PREFIX, originalMessage, originalText } from './context-text.ts';
+import { type Importer, importer } from './import-callback.ts';
 import { RUNNER_NAMES, ScopeContext, UNINITIALISED, helperSource } from './scope-context.ts';
 import { hostScriptSourceURL } from './script-offsets.ts';
-import type { CompiledScript, ContextCodeGeneration, ContextObject, VmEngine } from './types.ts';
+import type {
+  CompiledScript,
+  ContextCodeGeneration,
+  ContextObject,
+  HostVmEngine,
+} from './types.ts';
 
 /** The two rewrites of a script, last first. */
 interface Columns {
@@ -61,14 +79,28 @@ function editedColumn(columns: Int32Array, line: number, column: number): number
 /** A script's columns live as long as its closures, which hold them (`RUNNER_NAMES.columns`). */
 const ended = new FinalizationRegistry<string>((url) => setSourceColumn(url, undefined));
 
-function sourceColumnOf(columns: Columns) {
+/** `head`: what stands before the source on its first line. */
+function sourceColumnOf(columns: Columns, head: number) {
   const held = new WeakRef(columns);
   return (line: number, column: number): number => {
     const live = held.deref();
-    return live
-      ? sourceColumn(live.shifts, line, editedColumn(live.edits, line, column - 1) + 1)
-      : column;
+    if (!live) return column;
+    const own = sourceColumn(live.shifts, line, editedColumn(live.edits, line, column - 1) + 1);
+    return line === 1 ? Math.max(own - head, 1) : own;
   };
+}
+
+/** The `sourceURL` of a script whose columns were moved. */
+function placed(
+  columns: Columns,
+  code: string,
+  { filename, lineOffset = 0, columnOffset = 0 }: CompiledScript,
+  head: number,
+): string | undefined {
+  const at = sourceColumnOf(columns, head);
+  const url = hostScriptSourceURL(code, filename, lineOffset, columnOffset, at);
+  if (url !== undefined) ended.register(columns, url);
+  return url;
 }
 
 function contextOf(sandbox: object, codeGeneration?: ContextCodeGeneration): ScopeContext {
@@ -87,25 +119,24 @@ function contextOf(sandbox: object, codeGeneration?: ContextCodeGeneration): Sco
 const PARAMETERS = Object.values(RUNNER_NAMES).join();
 const SCOPE = `${PREFIX}w`;
 
-function compile(code: string, script: CompiledScript | undefined): Compiled {
-  const { source: text, shifts, mark } = rewriteScript(code, true);
+/** `params`: `code` is the body of a function, the value of the script. */
+function compile(
+  code: string,
+  script: CompiledScript | undefined,
+  params?: readonly string[],
+): Compiled {
+  const head = params ? functionHead(params) : '';
+  const { source: text, shifts, mark } = rewriteScript(params ? `${head}${code}\n})` : code, true);
   let source: ContextSource;
   try {
-    source = script ? rewriteContextScript(text, mark) : rewriteIndirectEval(text, mark);
+    if (params) source = rewriteContextFunction(text, mark);
+    else source = script ? rewriteContextScript(text, mark) : rewriteIndirectEval(text, mark);
   } catch (error) {
-    throw unknownSyntax(code, error, script);
+    // `compileFunction` asks the engine itself.
+    throw params ? error : unknownSyntax(code, error, script);
   }
   const columns = { edits: source.columns, shifts: Int32Array.from(shifts) };
-  const url =
-    script &&
-    hostScriptSourceURL(
-      code,
-      script.filename,
-      script.lineOffset ?? 0,
-      script.columnOffset ?? 0,
-      sourceColumnOf(columns),
-    );
-  if (url !== undefined) ended.register(columns, url);
+  const url = script && placed(columns, code, script, head.length);
   const { quoted } = source;
   const helpers = source.helpers.map(([kind, name]) => helperSource(kind, name, quoted.has(name)));
   // Read as it is, unless the code also assigns to it: the scope object lets nothing change it.
@@ -134,11 +165,15 @@ const memo = new Map<string, Map<string, Compiled>>();
 const MEMO_LIMIT = 16 << 20;
 let memoSize = 0;
 
-function compiled(code: string, script: CompiledScript | 'eval'): Compiled {
+function compiled(
+  code: string,
+  script: CompiledScript | 'eval',
+  params?: readonly string[],
+): Compiled {
   const key =
     script === 'eval'
       ? 'eval'
-      : `${script.lineOffset ?? 0}/${script.columnOffset ?? 0}/${script.filename ?? ''}`;
+      : `${script.lineOffset ?? 0}/${script.columnOffset ?? 0}/${params ? `(${params})` : ''}${script.filename ?? ''}`;
   const known = memo.get(code);
   const hit = known?.get(key);
   if (hit && known) {
@@ -146,7 +181,7 @@ function compiled(code: string, script: CompiledScript | 'eval'): Compiled {
     memo.set(code, known);
     return hit;
   }
-  const made = compile(code, script === 'eval' ? undefined : script);
+  const made = compile(code, script === 'eval' ? undefined : script, params);
   if (known) known.set(key, made);
   else memo.set(code, new Map([[key, made]]));
   memoSize += weight(code);
@@ -158,32 +193,11 @@ function compiled(code: string, script: CompiledScript | 'eval'): Compiled {
   return made;
 }
 
-const CallbackMissing = nodeError(
-  TypeError,
-  'ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING',
-  () => 'A dynamic import callback was not specified.',
-);
-const CallbackMissingFlag = nodeError(
-  TypeError,
-  'ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING_FLAG',
-  () => 'A dynamic import callback was invoked without --experimental-vm-modules',
-);
-
-/** Node's `import()` without `--experimental-vm-modules`, which rifty has no counterpart of. */
-function importer(callback: boolean | undefined) {
-  return async (specifier: unknown, options?: unknown): Promise<never> => {
-    void `${specifier}`;
-    if (options !== undefined && (typeof options !== 'object' || options === null))
-      throw new TypeError('The second argument to import() must be an object');
-    throw callback ? new CallbackMissingFlag() : new CallbackMissing();
-  };
-}
-
 function execute(
   script: Compiled,
   context: ScopeContext,
   deletable: boolean,
-  importCallback?: boolean,
+  importModule: Importer = importer(undefined),
 ): unknown {
   context.declare(script.source, deletable);
   const { global, scope, record, sandbox, inner, lexicals } = context;
@@ -195,7 +209,7 @@ function execute(
     uninitialised: UNINITIALISED,
     columns: script.columns,
     code: script.code,
-    import: importer(importCallback),
+    import: importModule,
   };
   const args = (Object.keys(RUNNER_NAMES) as (keyof typeof RUNNER_NAMES)[]).map(
     (name) => values[name],
@@ -208,7 +222,21 @@ function execute(
   }
 }
 
-export const scopeEngine: VmEngine = {
+function compileInMain(
+  code: string,
+  params: readonly string[],
+  script: CompiledScript,
+  importModule: Importer,
+): unknown {
+  new HostFunction(...params, code); // the body and the parameters by themselves
+  const head = functionHead(params);
+  const { source, shifts } = rewriteScript(`${head}${code}\n})`);
+  const columns = { edits: new Int32Array(), shifts: Int32Array.from(shifts) };
+  const url = placed(columns, code, script, head.length + MAIN_HEAD_LENGTH);
+  return mainFunction(source, url, importModule, columns);
+}
+
+export const scopeEngine: HostVmEngine = {
   name: 'host',
   checkSyntax(script) {
     try {
@@ -223,7 +251,23 @@ export const scopeEngine: VmEngine = {
     contextOf(context, codeGeneration);
   },
   run(script, context: ContextObject) {
-    return execute(compiled(script.code, script), contextOf(context), false, script.importCallback);
+    return execute(compiled(script.code, script), contextOf(context), false, importer(script));
+  },
+  compileFunction(given, names, options, caller, contextEngine) {
+    const { code, params, context, script } = readArguments(given, names, options);
+    if (context && contextEngine().name !== 'host')
+      throw new NotImplementedError('vm.compileFunction.parsingContext');
+    maskContextText(originalText);
+    const importModule = importer(script);
+    try {
+      const made = context
+        ? execute(compiled(code, script, params), contextOf(context), false, importModule)
+        : compileInMain(code, params, script, importModule);
+      script.referrer = made as (...args: unknown[]) => unknown;
+      return script.referrer as (...args: unknown[]) => unknown;
+    } catch (error) {
+      throw unknownBody(code, params, error, script, caller);
+    }
   },
   disposeContext(context) {
     contexts.delete(context);
