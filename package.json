@@ -125,6 +125,8 @@
     "sqlite-wasm:rebuild": "node tools/publishing/generate-sqlite-wasm.mjs --rebuild",
     "vm-engine:generate": "node tools/publishing/generate-vm-engine.mjs --write",
     "check:vm-engine-drift": "node tools/publishing/generate-vm-engine.mjs --check",
+    "module-hooks:generate": "node tools/publishing/generate-module-hooks.mjs --write",
+    "check:module-hooks-drift": "node tools/publishing/generate-module-hooks.mjs --check",
     "zlib-wasm:generate": "node tools/publishing/generate-zlib-wasm.mjs --write",
     "zlib-wasm:rebuild": "node tools/publishing/generate-zlib-wasm.mjs --rebuild",
     "node-crypto:generate": "node tools/publishing/generate-node-crypto.mjs --write",

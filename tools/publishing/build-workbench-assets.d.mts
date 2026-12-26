@@ -29,7 +29,8 @@ export interface WorkbenchWorkerGraphResult {
       | 'node-crypto.wasm'
       | 'zlib.wasm'
       | 'node-glob.js'
-      | 'vm-engine.js',
+      | 'vm-engine.js'
+      | 'module-hooks.js',
       string
     >
   >;

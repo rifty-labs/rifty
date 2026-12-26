@@ -20,7 +20,7 @@ What a hook sees is Node's internal order: `import` reads a dependency before it
 
 ## Consequences
 
-- Without hooks: no chain call per module (`hooked-loading.test.ts`).
+- Without hooks: no call per module; the steps and chains are a file nobody asks for (ADR-0640, `hooked-loading.test.ts`).
 - A change of the ordinary path's meaning (a new module kind, a twin rule) has a second place to land; parity `modules/register-hooks` and the shared row `register-hooks` guard it.
 
 ## Corrections

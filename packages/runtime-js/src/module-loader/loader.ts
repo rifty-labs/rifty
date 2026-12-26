@@ -33,7 +33,7 @@ import { currentJob, hasEsmJob, requireCycleError } from './esm-job-state.ts';
 import { executeEsm, forgetRefusedRequires, isRefusedRequire, requireEsm } from './esm-job.ts';
 import { createEsmTransformCache } from './esm-transform-cache.ts';
 import { unsettledTopLevelAwaitWarnings } from './esm-unsettled-report.ts';
-import { createHookedLoading, filenameToUrl, moduleUrl } from './hooked-loading.ts';
+import { createLoaderHooks } from './hooked-loading-file.ts';
 import { importAttributesOf } from './import-attributes.ts';
 import { refuseImportFormat } from './import-format-gap.ts';
 import type {
@@ -55,7 +55,8 @@ import {
   requiredMain,
 } from './main-routing.ts';
 import { createLoaderModule } from './module-binding.ts';
-import { type ImportAttributes, ModuleHookChains } from './module-hooks.ts';
+import type { ImportAttributes } from './module-hooks.ts';
+import { filenameToUrl, moduleUrl } from './module-url.ts';
 import { type NamespaceBox, boxNamespace } from './namespace-box.ts';
 import { installNodeEvalCjsBindings } from './node-eval-cjs-bindings.ts';
 import {
@@ -173,7 +174,7 @@ function createModuleLoaderCore(
     resolver,
     loadBuiltin: loadBuiltinForLoader,
     reexport: (specifier, from) =>
-      from.hooked === undefined ? undefined : hooked.reexport(specifier, from),
+      from.hooked === undefined ? undefined : hooks.loading.reexport(specifier, from),
   });
   // Node's `.js` handler also takes a file of an unmapped extension (ESM by syntax detection).
   const viaJsHook = (id: string): boolean =>
@@ -185,9 +186,7 @@ function createModuleLoaderCore(
     return value;
   };
   let detected: ResolvedModule | undefined;
-  const hooks = new ModuleHookChains();
-  const hooked = createHookedLoading({
-    hooks,
+  const hooks = createLoaderHooks({
     vfs,
     resolver,
     typeScript,
@@ -276,7 +275,7 @@ function createModuleLoaderCore(
       const { id } = compiled;
       const read = () => {
         const found = hooks.active
-          ? hooked.import(filenameToUrl(id), undefined)
+          ? hooks.loading.import(filenameToUrl(id), undefined)
           : typeScript.read(resolver.resolve(id, { fromFile: id, esm: true }), 'import');
         const main = importedMain(found);
         if (main.kind === 'esm') {
@@ -300,16 +299,16 @@ function createModuleLoaderCore(
     },
     syncBuiltinESMExports: () => cjsInterop.syncBuiltinExports(),
     registerHooks(given) {
-      if (!hooks.active)
-        hooked.required(resolver.requiredFrom().filter(([, file]) => file in cjsCache));
-      return hooks.register(given);
+      const { active, loading } = hooks;
+      if (!active) loading.required(resolver.requiredFrom().filter(([, file]) => file in cjsCache));
+      return loading.register(given);
     },
     hooked: {
       get active() {
         return hooks.active;
       },
       load: (request, parent, isMain, locate) =>
-        hooked.require(
+        hooks.loading.require(
           request,
           parent as CjsModule | undefined,
           locate,
@@ -317,7 +316,8 @@ function createModuleLoaderCore(
         ),
     },
   });
-  const urlMain = (main: ResolvedModule) => mainByUrl(main, resolver, hooks.active && hooked);
+  const urlMain = (main: ResolvedModule) =>
+    mainByUrl(main, resolver, hooks.active && hooks.loading);
   let pendingResolved: ResolvedModule | undefined;
   const consumePendingResolved = (filename: string): ResolvedModule => {
     if (pendingResolved?.id === filename) {
@@ -335,7 +335,7 @@ function createModuleLoaderCore(
   let pendingAnalysis: { readonly source: string; readonly analysis: CjsAnalysis } | undefined;
   const defaultJsExtension: CjsExtensionHook = (module, filename) => {
     if (hooks.active) {
-      const { source, format } = hooked.loadSource(module, filename);
+      const { source, format } = hooks.loading.loadSource(module, filename);
       if (format === undefined && isTextFile(filename)) module.exports = source as never;
       else module._compile(source, filename, format);
       return;
@@ -361,7 +361,7 @@ function createModuleLoaderCore(
   };
   const defaultJsonExtension: CjsExtensionHook = (module, filename) => {
     const text = hooks.active
-      ? hooked.loadSource(module, filename).source
+      ? hooks.loading.loadSource(module, filename).source
       : consumePendingResolved(filename).source;
     module.exports = jsonParsePrimordial(text) as Record<string, unknown>;
   };
@@ -394,7 +394,7 @@ function createModuleLoaderCore(
   };
   const resolveModule: typeof deps.resolve = (specifier, fromFile, esm, importer, attributes) =>
     esm && hooks.active
-      ? hooked.import(
+      ? hooks.loading.import(
           specifier,
           importer ? moduleUrl(importer) : filenameToUrl(fromFile),
           attributes,
@@ -408,7 +408,7 @@ function createModuleLoaderCore(
     return {
       ...deps,
       ...(beside && { registry: new ModuleRegistry(), cjsCache: Object.create(null) }),
-      extensions: hooked.importedExtensions(resolved),
+      extensions: hooks.loading.importedExtensions(resolved),
     };
   };
 
@@ -450,7 +450,7 @@ function createModuleLoaderCore(
       },
       staticAttributes: importAttributesOf,
       resolveUrl: (specifier: string, importer: ResolvedModule, parent: unknown): string =>
-        hooked.resolveImport(
+        hooks.loading.resolveImport(
           specifier,
           parent !== undefined && nodeStartupOptions().importMetaResolve
             ? `${parent}`
@@ -554,10 +554,10 @@ function createModuleLoaderCore(
       return hooks.active;
     },
     resolveFilename: (request, parent, from, options) =>
-      hooked.resolveFilename(
+      hooks.loading.resolveFilename(
         request,
         parent,
-        hooked.locateFrom(from, () => lookupOf(request, options)),
+        hooks.loading.locateFrom(from, () => lookupOf(request, options)),
       ),
   };
 
@@ -565,7 +565,7 @@ function createModuleLoaderCore(
     // Keep cache check inline here (no extra wrapper frame) so V8's 10-frame
     // stackTraceLimit retains the caller frame on uncaught errors in required modules.
     const req = ((specifier: string): unknown => {
-      if (hooks.active) return hooked.require(specifier, parent, hooked.locateFrom(from));
+      if (hooks.active) return hooks.loading.require(specifier, parent, from);
       const target = resolver.resolvePath(specifier, { fromFile: from, esm: false });
       if (target.kind === 'builtin') return loadBuiltinForLoader(target.id);
       if (target.canonical && pendingMain?.id !== target.path) {
@@ -587,7 +587,7 @@ function createModuleLoaderCore(
 
   const loader: ModuleLoader = {
     require(specifier, from = cwd) {
-      if (hooks.active) return hooked.require(specifier, undefined, hooked.locateFrom(from));
+      if (hooks.active) return hooks.loading.require(specifier, undefined, from);
       const target = resolver.resolvePath(specifier, { fromFile: from, esm: false });
       if (target.kind === 'builtin') return loadBuiltinForLoader(target.id);
       if (target.canonical && pendingMain?.id !== target.path) {
@@ -626,7 +626,7 @@ function createModuleLoaderCore(
       transforms.forget(id);
       typeScript.forget(id);
       cjsInterop.invalidate(id);
-      hooked.invalidate(id);
+      hooks.invalidate(id);
       // Resolver caches (package.json parses #5 + resolution memo #15) are
       // input-keyed and cannot be pruned by module id, so ANY invalidate —
       // full OR targeted — clears them whole. A stale package.json (load-fixture
@@ -688,8 +688,9 @@ function createModuleLoaderCore(
       else if (isEsmMain(main)) loaded = importMain(() => urlMain(main), onMain, onEsm);
       else
         loaded = new Promise((resolve) => {
-          const locate = hooked.locateFrom(main.id);
-          resolve(boxNamespace({ default: hooked.require(main.id, undefined, locate, onMain) }));
+          // Under hooks alone: after `--import` every main is an ES module loader's (`isEsmMain`).
+          const value = hooks.loading.require(main.id, undefined, main.id, onMain);
+          resolve(boxNamespace({ default: value }));
         });
       returned = true;
       return loaded;
