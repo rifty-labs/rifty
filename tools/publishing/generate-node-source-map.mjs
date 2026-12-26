@@ -53,6 +53,25 @@ const EXPECTED = {
   hostGlobals: ['undefined'],
 };
 
+/** `source_map.js`'s own notices: V8's (2013) and Blink's (2012), BSD-3-Clause, in Node's words. */
+function sourceMapNotices(text) {
+  const [, v8] = /^(\/\/ Copyright 2013 the V8 project[\s\S]*?SUCH DAMAGE\.)\n/m.exec(text) ?? [];
+  const [, blink] =
+    /^\/\*\n( \* Copyright \(C\) 2012 Google Inc\.[\s\S]*?SUCH DAMAGE\.)\n \*\/$/m.exec(text) ?? [];
+  if (!v8 || !blink) throw new Error('node-source-map anchor drift: the notices of source_map.js');
+  const plain = (notice, lead) =>
+    notice
+      .split('\n')
+      .map((line) => line.replace(lead, ''))
+      .join('\n');
+  return [plain(v8, /^\/\/ ?/), plain(blink, /^ \* ?/)]
+    .map(
+      (notice) =>
+        `\nlib/internal/source_map/source_map.js carries this notice:\n\n"""\n${notice}\n"""\n`,
+    )
+    .join('');
+}
+
 async function build() {
   const { vendored, sources, digest } = vendorReader(VENDOR, PINS, ADR);
   const set = await buildModuleSet({
@@ -81,7 +100,8 @@ async function build() {
     logLevel: 'error',
   });
   const { code } = await transform(
-    `${body.join('')}${outputFiles[0].text}module.exports = glue.openSourceMaps(createNodeSourceMap, host);`,
+    // `Object`, what esbuild prints of: the runtime's, taken before a program's globals.
+    `'use strict';const { Object } = host;${body.join('')}${outputFiles[0].text}module.exports = glue.openSourceMaps(createNodeSourceMap, host);`,
     { minifyWhitespace: true, legalComments: 'none', target: 'es2022' },
   );
   if (/\b__require\b/.test(code)) throw new Error('node-source-map.ts imports a value');
@@ -90,7 +110,7 @@ async function build() {
     code,
     sha: digest(),
     sources,
-    license: `${nodeLicensePart(license).trimEnd()}\n`,
+    license: `${nodeLicensePart(license).trimEnd()}\n${sourceMapNotices(await vendored('lib/internal/source_map/source_map.js'))}`,
   };
 }
 
@@ -103,7 +123,7 @@ export const sourceMapAssetUrl = (): string =>
 export async function generate(mode, { out = OUT } = {}) {
   const built = await build();
   const files = {
-    'node-source-map.js': `// Node ${NODE} lib/internal/source_map/*.js whole, lib/internal/util.js statements read, rifty's packages/runtime-js/src/source-maps/node-source-map.ts; sources sha256 ${built.sha}; esbuild ${esbuildVersion} keepNames. MIT, LICENSE. ${ADR}.\n${built.code}`,
+    'node-source-map.js': `// Node ${NODE} lib/internal/source_map/*.js whole, lib/internal/util.js statements read, rifty's packages/runtime-js/src/source-maps/node-source-map.ts; sources sha256 ${built.sha}; esbuild ${esbuildVersion} keepNames. MIT AND BSD-3-Clause, LICENSE. ${ADR}.\n${built.code}`,
     'asset-url.ts': ASSET_URL,
     LICENSE: built.license,
     'sources.json': `${JSON.stringify(

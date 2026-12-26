@@ -248,7 +248,7 @@ export function compileCjsSource(
     );
   }
 
-  keepSourceMap(filename, sourceText);
+  keepSourceMap(filename, sourceText, moduleObject);
   // Node `Module.prototype._compile`: (exports, require, module, __filename, __dirname).
   return fn.call(
     moduleObject.exports,

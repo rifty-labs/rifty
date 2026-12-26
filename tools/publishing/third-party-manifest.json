@@ -229,9 +229,9 @@
       "files": ["node-source-map.js", "LICENSE"],
       "name": "node",
       "version": "v24.16.0",
-      "license": "MIT",
+      "license": "MIT AND BSD-3-Clause",
       "licenseFiles": ["packages/runtime-js/src/source-maps/generated/LICENSE"],
-      "changes": "lib/internal/source_map/*.js whole, the statements read of lib/internal/util.js, printed by esbuild with keepNames before rifty's own bindings, tools/publishing/generate-node-source-map.mjs (ADR-0670)",
+      "changes": "lib/internal/source_map/*.js whole, the statements read of lib/internal/util.js, printed by esbuild with keepNames before rifty's own bindings; source_map.js is V8's and Blink's (BSD-3-Clause), their notices in LICENSE; tools/publishing/generate-node-source-map.mjs (ADR-0670)",
       "sourcesKey": "node"
     },
     "packages/runtime-js/src/zlib-engine/generated": {
