@@ -1,0 +1,1 @@
+- WASI `fd_readdir` resumes directly at the guest's cookie, avoiding repeated scans of earlier entries when listing large directories.
