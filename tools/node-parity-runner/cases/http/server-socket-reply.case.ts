@@ -68,6 +68,16 @@ const c: ParityCase = {
       await run('a status line in parts', (req) => {
         req.socket.write('HTTP/1.1 2'); req.socket.write('0'); req.socket.end('1 Made\\r\\nContent-Length: 1\\r\\n\\r\\na');
       });
+      await run('fragmented chunked head', (req) => {
+        const { Buffer } = require('node:buffer');
+        const head = Buffer.from('HTTP/1.1 202 Raw\\r\\nX-Name: caf\\xe9\\r\\nTransfer-Encoding: chunked\\r\\n\\r', 'latin1');
+        for (let i = 0; i < head.length; i++) req.socket.write(head.subarray(i, i + 1));
+        req.socket.end('\\n3\\r\\nabc\\r\\n0\\r\\n\\r\\n');
+      });
+      await run('unfinished head', (req) => {
+        req.socket.write('HTTP/1.1 200 OK\\r\\nX-A: 1');
+        req.socket.end('\\r\\n\\r');
+      });
       await run('one request per connection', (req, res) => res.end('last'), { setup: (s) => { s.maxRequestsPerSocket = 1; }, headers: { connection: 'keep-alive' } });
       await run('a body like an interim head', (req, res) => { res.write('>'); res.end('HTTP/1.1 100 Continue'); });
       await run('a value keeps its no-break spaces', (req, res) => { res.setHeader('X-A', ' \u00a0a\u00a0 '); res.end(); });
