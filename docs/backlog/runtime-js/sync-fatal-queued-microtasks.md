@@ -1,7 +1,7 @@
 ---
 area: runtime-js
 status: draft
-title: "Microtasks a CommonJS entry or `-e` queued before its synchronous fatal throw never run, as in Node"
+title: "Microtasks and ticks a CommonJS entry or `-e` queued before its synchronous fatal throw never run, as in Node"
 created: 2026-11-18
 why: Node exits inside TriggerUncaughtException before the microtask queue drains; rifty reaches the fatal terminal after promise hops, so such a microtask prints and its `exit()` sets the status on every host
 sources: [docs/public/compat/process.md, docs/adr/runtime-js/0445-dispatch-node-process-lifecycle-events-before-terminal-handling.md]
@@ -33,6 +33,18 @@ Compat ⚠️ `process.md` "Handler dispatch … no-COI".
 Same class from a tick (2026-11-29, `runtime-js/next-tick-order-as-node` probes): no listener,
 `Promise.resolve().then(() => console.log('then-ran')); process.nextTick(() => { throw new Error('boom') })`
 — Node prints nothing on stdout, exit 1 (20/20); isolate `runCode` / `exec` `then-ran`, exit 1 (5/5).
+
+Same class, a tick queued before the throw (2026-12-26, review of the `node -e` TypeScript unit; scratch
+`child-worker` parity case, `spawn('node', …)`, node v24.16.0 / rifty): `process.emitWarning` prints from a tick.
+
+```
+                                                     node                    rifty
+w.js: process.emitWarning("x"); throw new Error("q")  exit 1, no warning      exit 1, `Warning: x` on stderr
+-e, the same text                                     exit 1, no warning      exit 1, `Warning: x` on stderr
+process.emitWarning("x"); process.exit(3)             exit 3, no warning      exit 3, no warning
+```
+
+So a program under `--experimental-transform-types` that throws at once prints its `ExperimentalWarning`, Node's does not.
 
 ## Question
 
