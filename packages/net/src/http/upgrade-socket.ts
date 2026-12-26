@@ -4,6 +4,7 @@ import { bindFrame } from '@riftydev/io/internal';
 import type { LoopHandle } from '../registry.ts';
 import type { WsMessage } from '../ws/in-process.ts';
 import { handleCompletion, peerEOF, responseTick } from './client-socket.ts';
+import { indexOfHeaderEnd } from './header-end.ts';
 import { sha1 } from './sha1.ts';
 
 export interface WebSocketBridgeFrame {
@@ -520,13 +521,6 @@ function acceptKey(key: string): string {
 
 function sha1Base64(input: string): string {
   return unpooledCopy(sha1(textEncoder.encode(input))).toString('base64');
-}
-
-function indexOfHeaderEnd(buf: Buffer): number {
-  for (let i = 0; i <= buf.byteLength - 4; i++) {
-    if (buf[i] === 13 && buf[i + 1] === 10 && buf[i + 2] === 13 && buf[i + 3] === 10) return i;
-  }
-  return -1;
 }
 
 function parseHttpResponseHead(head: string): {

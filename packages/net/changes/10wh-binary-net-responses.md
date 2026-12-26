@@ -1,0 +1,1 @@
+- Preview responses from `net.createServer` decode only the HTTP headers, avoiding a body-sized string for binary assets.
