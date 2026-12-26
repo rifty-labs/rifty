@@ -125,6 +125,15 @@ export interface RegistryRequestOptions {
   readonly maxBytes?: number;
 }
 
+/** Where an install gets packages. `packageName`: whose tarball, for a registry chosen by name. */
+export interface PackageRegistry {
+  getPackument(name: string, options?: { readonly signal?: AbortSignal }): Promise<Packument>;
+  getTarball(
+    url: string,
+    options?: { readonly signal?: AbortSignal; readonly packageName?: string },
+  ): Promise<Uint8Array>;
+}
+
 function registryAbort(signal: AbortSignal, label: string): Error {
   return signal.reason instanceof Error ? signal.reason : new Error(`${label}: aborted`);
 }
@@ -165,7 +174,10 @@ function retryDelayMs(attempt: number, response: Response | undefined): number {
 
 const packumentDecoder = new TextDecoder('utf-8');
 
-export class RegistryClient {
+const refused = (what: string, { status }: Response) =>
+  Object.assign(new Error(`Failed to fetch ${what}: ${status}`), { code: `E${status}` });
+
+export class RegistryClient implements PackageRegistry {
   readonly baseUrl: string;
   private readonly fetch: Fetcher;
   private readonly maxRetries: number;
@@ -247,7 +259,7 @@ export class RegistryClient {
   ): Promise<Packument> {
     const url = `${this.baseUrl}/${encodeURIComponent(name).replace('%40', '@')}`;
     const result = await this.fetchBytesWithRetry(url, `packument ${url}`, options);
-    if (!result.ok) throw new Error(`Failed to fetch packument ${name}: ${result.response.status}`);
+    if (!result.ok) throw refused(`packument ${name}`, result.response);
     return JSON.parse(packumentDecoder.decode(result.bytes)) as Packument;
   }
 
@@ -259,8 +271,7 @@ export class RegistryClient {
       throw new TypeError('registry tarball maxBytes must be a positive safe integer');
     }
     const result = await this.fetchBytesWithRetry(tarballUrl, `tarball ${tarballUrl}`, options);
-    if (!result.ok)
-      throw new Error(`Failed to fetch tarball ${tarballUrl}: ${result.response.status}`);
+    if (!result.ok) throw refused(`tarball ${tarballUrl}`, result.response);
     return result.bytes;
   }
 }

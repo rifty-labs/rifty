@@ -32,9 +32,12 @@ export async function installToolchainPackages(
   const registry = createProxiedRegistryClient({ proxyPrefix: input.registryUrl });
   let result: InstallResult;
   let packageJsonText: string | undefined;
-  if (npm === undefined)
-    result = await install({ vfs, cwd: input.cwd, registry, runtimeTier: 'no-coi' });
-  else {
+  if (npm === undefined) {
+    const { projectRegistry } = await import('../glue/npm-registries.ts');
+    const { cwd } = input;
+    const project = await projectRegistry(vfs, { cwd }, {}, registry);
+    result = await install({ vfs, cwd, registry: project.registry, runtimeTier: 'no-coi' });
+  } else {
     // The project command that parsed the request loaded this module: no request here.
     const { executeNpmInstallOperation } = await import('../glue/npm-shell-command.ts');
     const installed = await executeNpmInstallOperation(npm.request, npm.context, {

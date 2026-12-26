@@ -263,6 +263,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0633 | npm ranges are node-semver's and a shared command follows npm's reify |
 | 0649 | Install scripts run inside the install, as npm runs them |
 | 0665 | npm's own Arborist decides the tree and writes the lock |
+| 0685 | npm keys go to the registry itself, never through the registry proxy |
 
 ### playground
 

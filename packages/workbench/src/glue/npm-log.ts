@@ -1,7 +1,7 @@
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { CommandContext } from '@riftydev/shell';
 import type { Vfs } from '@riftydev/vfs';
-import { npmConfigValue, npmEnvValue } from './npm-config.ts';
+import { type NpmContext, npmEnvValue, readNpmConfig } from './npm-config.ts';
 
 const LEVELS = ['silent', 'error', 'warn', 'notice', 'http', 'info', 'verbose', 'silly'];
 const DEFAULT = 'notice';
@@ -37,17 +37,17 @@ export function takeLogLevel(args: readonly string[]): {
 }
 
 /**
- * The invocation at npm's `loglevel`: command line, `npm_config_loglevel`, the project's `.npmrc`.
+ * The invocation at npm's `loglevel`: command line, `npm_config_loglevel`, `.npmrc`.
  * A level the environment does not name goes into it, for {@link npmLog} and the scripts; the default
  * only where the other sources say otherwise (npm's `set-envs.js`). Null: refused, and said so.
  */
 export async function atLogLevel(
   vfs: Vfs,
-  ctx: CommandContext,
+  ctx: NpmContext,
   flag: string | true | undefined,
-): Promise<CommandContext | null> {
+): Promise<NpmContext | null> {
   const flagged = typeof flag === 'string' && LEVELS.includes(flag) ? flag : undefined;
-  const set = await npmConfigValue(vfs, ctx, 'loglevel');
+  const set = (await readNpmConfig(vfs, ctx)).get('loglevel');
   if (flagged === undefined && set !== undefined && !LEVELS.includes(set.value)) {
     // npm exits 1 here too, without a word: it has no level to print the error at.
     ctx.stderr.write(

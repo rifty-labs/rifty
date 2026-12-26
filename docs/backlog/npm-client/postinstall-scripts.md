@@ -16,7 +16,7 @@ Oracle: npm 11.21.3, Node 24.16.0, 2026-12-23.
 | Gap | npm | rifty |
 |---|---|---|
 | husky 9 `prepare` without COI | writes `.husky/_`, sets `core.hooksPath` | refused: no synchronous start of a command there (compat process.md). With COI as npm |
-| settings from `.npmrc` and flags | `npm_config_<name>` of each one that is not the default | `npm_config_registry`, `npm_config_ignore_scripts` and `npm_config_loglevel` alone |
+| settings from `.npmrc` and flags | `npm_config_<name>` of each one that is not the default | `registry`, `ignore-scripts`, `loglevel`, the peer settings and `force` alone |
 | `allow-scripts` in `.npmrc` | as `allowScripts` | not read |
 | `ensure`, `toolchain.install` | — | no script host: a package with a script is refused by name |
 | the project's `predependencies`, `dependencies`, `postdependencies` | run when an install changed the tree, before `preinstall` | not run, by `install`, `ci` or `uninstall` |

@@ -4,7 +4,6 @@ import {
   shadowSubstitutionPlanForInstallResult,
 } from '@riftydev/npm-client/internal';
 import { readInstalledLock } from '@riftydev/shadow-registry/runtime/common';
-import type { CommandContext } from '@riftydev/shell';
 import { normalizePath } from '@riftydev/vfs/internal';
 import {
   type DepSnapshot,
@@ -20,6 +19,7 @@ import {
 import { installArtifactIdentityForTier } from '../glue/install-artifact-identity.ts';
 import { decideInstallPrefetch, startInstallPrefetch } from '../glue/install-prefetch.ts';
 import { createInstallStampAuthority } from '../glue/install-stamp-authority.ts';
+import type { NpmContext } from '../glue/npm-config.ts';
 import { npmLog } from '../glue/npm-log.ts';
 import {
   type NpmShellCommandDeps,
@@ -97,6 +97,8 @@ function hasFirstMaterialization(
   return Object.hasOwn(config, 'firstMaterialization');
 }
 
+const userconfigOf = (root: string): string => `${guestPrivateRoot(root)}/home/.npmrc`;
+
 function decodeChunk(chunk: string | Uint8Array): string {
   return typeof chunk === 'string' ? chunk : new TextDecoder().decode(chunk);
 }
@@ -152,7 +154,13 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
 
   const primePrefetch = (config: OwnerPackageConfig): void => {
     if (registry === undefined || originalNpm) return;
-    const url = resolverUrl?.();
+    // Another registry's packages are none of the resolver's: the install will not ask it.
+    const hasOwn = [`${config.cfg.root}/.npmrc`, userconfigOf(config.cfg.root)].some((path) =>
+      new TextDecoder()
+        .decode(optionalFile(options.fsSync, path) ?? undefined)
+        .includes('registry'),
+    );
+    const url = hasOwn ? undefined : resolverUrl?.();
     const identity = JSON.stringify([
       config.templateId,
       config.cfg.root,
@@ -429,7 +437,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
         const sink = {
           write: (chunk: string | Uint8Array): void => options.log(decodeChunk(chunk)),
         };
-        const context: CommandContext =
+        const context: NpmContext =
           request.type === 'terminal-install'
             ? (request.context ??
               (() => {
@@ -440,6 +448,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
                 env: { ...options.nodeWorkerRuntimeEnv },
                 stdout: sink,
                 stderr: sink,
+                userconfig: userconfigOf(request.project.root),
               };
         if (
           request.type === 'terminal-install' &&

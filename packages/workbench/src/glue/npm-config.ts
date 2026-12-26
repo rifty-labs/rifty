@@ -1,8 +1,10 @@
 import type { NpmTreeOptions } from '@riftydev/npm-client';
+import { RIFTY_ACCOUNT } from '@riftydev/runtime-js/internal';
+import type { CommandContext } from '@riftydev/shell';
 import type { Vfs } from '@riftydev/vfs';
 
 /** nopt's Boolean reading of a config string, which `.npmrc` and `npm_config_*` share. */
-function npmBoolean(text: string): boolean {
+export function npmBoolean(text: string): boolean {
   const value = text.trim();
   if (value === 'null' || value === 'false') return false;
   return Number.isNaN(Number(value)) || Number(value) !== 0;
@@ -12,46 +14,68 @@ function npmBoolean(text: string): boolean {
 const BOOLEANS = ['ignore-scripts', 'legacy-peer-deps', 'strict-peer-deps', 'force'] as const;
 type NpmBoolean = (typeof BOOLEANS)[number];
 export type NpmFlags = Readonly<Partial<Record<NpmBoolean, boolean>>>;
-const isBoolean = (key: string) => (BOOLEANS as readonly string[]).includes(key);
+export const isBoolean = (key: string) => (BOOLEANS as readonly string[]).includes(key);
 
-interface NpmConfigSource {
+export interface NpmConfigSource {
   readonly cwd: string;
   readonly env?: Readonly<Record<string, string>>;
+  /** The user's `.npmrc` in `vfs`, where that is not its guest path; null: out of reach. */
+  readonly userconfig?: string | null;
+}
+export type NpmContext = CommandContext & Pick<NpmConfigSource, 'userconfig'>;
+
+interface NpmConfigEntry {
+  readonly value: string;
+  readonly from: string;
 }
 
-/**
- * One npm setting as its text: `npm_config_*`, then the project's `.npmrc`. `~/.npmrc` is not read
- * (docs/public/compat/package-tooling.md).
- */
-export async function npmConfigValue(
+/** Every setting as its text: the user's `.npmrc`, over it the project's, over both `npm_config_*`. */
+export async function readNpmConfig(
   vfs: Vfs,
-  { cwd, env = {} }: NpmConfigSource,
-  key: NpmBoolean | 'loglevel' | 'registry',
-): Promise<{ readonly value: string; readonly from: string } | undefined> {
-  const inherited = npmEnvValue(env, key);
-  if (inherited !== undefined)
-    return { value: npmField(inherited, key, env), from: 'the environment' };
-  const path = `${cwd}/.npmrc`;
-  if (!(await vfs.exists(path))) return undefined;
-  const value = npmrcValue(await vfs.readFileText(path), key, env);
-  return value === undefined ? undefined : { value, from: '.npmrc' };
+  { cwd, env = {}, userconfig = npmUserConfig(env) }: NpmConfigSource,
+): Promise<Map<string, NpmConfigEntry>> {
+  const config = new Map<string, NpmConfigEntry>();
+  const files = [
+    [userconfig, '~/.npmrc'],
+    [`${cwd}/.npmrc`, '.npmrc'],
+  ] as const;
+  for (const [path, from] of files) {
+    if (path === null || !(await vfs.exists(path))) continue;
+    for (const [key, value] of npmrcEntries(await vfs.readFileText(path), env))
+      config.set(key, { value, from });
+  }
+  for (const [name, value] of Object.entries(env)) {
+    const key = npmEnvKey(name);
+    // An empty one is not set.
+    if (key && value !== '')
+      config.set(key, { value: npmField(value, key, env), from: 'the environment' });
+  }
+  return config;
+}
+
+/** The user's `.npmrc` as a program names it. */
+export const npmUserConfig = (env: Readonly<Record<string, string>>): string =>
+  npmEnvValue(env, 'userconfig') ?? `${env.HOME ?? RIFTY_ACCOUNT.homedir}/.npmrc`;
+
+/** The key of an `npm_config_*` variable; the ones that start with `//` are taken as written. */
+function npmEnvKey(name: string): string | undefined {
+  const key = /^npm_config_(.+)$/i.exec(name)?.[1];
+  return key?.startsWith('//') ? key : key?.replace(/(?!^)_/g, '-').toLowerCase();
 }
 
 /** `npm_config_<key>` in any case, the last of them; an empty one is not set. */
-export function npmEnvValue(
+export const npmEnvValue = (
   env: Readonly<Record<string, string>> | undefined,
   key: string,
-): string | undefined {
-  const name = `npm_config_${key}`.replaceAll('-', '_');
-  return Object.entries(env ?? {})
-    .filter(([it, value]) => it.toLowerCase().replaceAll('-', '_') === name && value !== '')
+): string | undefined =>
+  Object.entries(env ?? {})
+    .filter(([name, value]) => npmEnvKey(name) === key && value !== '')
     .pop()?.[1];
-}
 
 export const npmIgnoreScripts = (vfs: Vfs, source: NpmConfigSource, flag?: boolean) =>
   npmSetting(vfs, source, 'ignore-scripts', flag);
 
-/** A boolean setting: the command line, then {@link npmConfigValue}. */
+/** A boolean setting: the command line, then {@link readNpmConfig}. */
 async function npmSetting(
   vfs: Vfs,
   source: NpmConfigSource,
@@ -59,7 +83,7 @@ async function npmSetting(
   flag?: boolean,
 ): Promise<boolean> {
   if (flag !== undefined) return flag;
-  const set = await npmConfigValue(vfs, source, key);
+  const set = (await readNpmConfig(vfs, source)).get(key);
   return set !== undefined && npmBoolean(set.value);
 }
 
@@ -82,10 +106,11 @@ export async function npmTreeOptions(
  * is not the default, or puts the default back over a lower source. */
 export async function npmSettingsEnv(
   vfs: Vfs,
-  at: { readonly cwd: string; readonly env: Readonly<Record<string, string>> },
+  at: NpmConfigSource,
   flags: NpmFlags,
+  registryFlag?: string,
 ): Promise<Record<string, string>> {
-  const registry = await npmRegistry(vfs, at);
+  const registry = registryFlag ?? (await npmRegistry(vfs, at));
   const settings: Record<string, string> =
     registry === undefined ? {} : { npm_config_registry: registry };
   for (const key of BOOLEANS) {
@@ -99,38 +124,35 @@ export async function npmSettingsEnv(
   return settings;
 }
 
-const NPM_REGISTRY = 'https://registry.npmjs.org/';
+export const NPM_REGISTRY = 'https://registry.npmjs.org/';
 
 /** The registry npm tells its scripts of, the project's or the connected one: not its default, and
  * nothing over the caller's own variable. */
-export async function npmRegistry(
-  vfs: Vfs,
-  at: { readonly cwd: string; readonly env: Readonly<Record<string, string>> },
-): Promise<string | undefined> {
+export async function npmRegistry(vfs: Vfs, at: NpmConfigSource): Promise<string | undefined> {
   if (npmEnvValue(at.env, 'registry') !== undefined) return undefined;
   // On demand: a sandbox may be composed without net.
   const { connectedRegistry } = await import('./connected-registry.ts');
-  const value = (await npmConfigValue(vfs, at, 'registry'))?.value || connectedRegistry();
+  const value = (await readNpmConfig(vfs, at)).get('registry')?.value || connectedRegistry();
   const url = value && URL.canParse(value) ? new URL(value).href : value;
   return url === NPM_REGISTRY ? undefined : url;
 }
 
-/** One top-level key of an ini file, last one wins; a bare key is an empty value. */
-function npmrcValue(
-  text: string,
-  key: string,
-  env: Readonly<Record<string, string>>,
-): string | undefined {
-  let result: string | undefined;
+/** The top-level keys of an ini file; a bare key is an empty value. */
+function npmrcEntries(text: string, env: Readonly<Record<string, string>>): Map<string, string> {
+  const entries = new Map<string, string>();
+  const lists = new Set<string>();
   for (const line of text.split(/[\r\n]+/u)) {
     if (/^\[[^\]]*\]\s*$/u.test(line)) break;
     const [left = '', ...rest] = line.split('=');
     const name = expand(iniText(left), env);
     // `key[]=` makes a list, and any list is true.
-    if (isBoolean(key) && name === `${key}[]`) return 'true';
-    if (name === key) result = npmField(iniText(rest.join('=')), key, env);
+    const list = name.endsWith('[]') ? name.slice(0, -2) : undefined;
+    if (list !== undefined && isBoolean(list)) {
+      entries.set(list, 'true');
+      lists.add(list);
+    } else if (!lists.has(name)) entries.set(name, npmField(iniText(rest.join('=')), name, env));
   }
-  return result;
+  return entries;
 }
 
 /** @npmcli/config's `parse-field.js`: a boolean is read before its variables are. */
@@ -199,6 +221,27 @@ export function takeNpmFlags(
     flags[key] = (value !== 'false') !== (flag[1] !== undefined);
   }
   return { flags, rest };
+}
+
+/** `--registry`, `--@scope:registry` and the like: the value after `=` or as the next word. */
+export function takeRegistryFlags(args: readonly string[]): {
+  readonly registry: Readonly<Record<string, string>>;
+  readonly rest: readonly string[];
+} {
+  const registry: Record<string, string> = {};
+  const rest: string[] = [];
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index]!;
+    if (arg === '--') return { registry, rest: [...rest, ...args.slice(index)] };
+    const [, key, value = args[index + 1]] =
+      /^--((?:@[^=]+:)?registry|replace-registry-host|\/\/[^=]+)(?:=(.*))?$/s.exec(arg) ?? [];
+    if (key === undefined || !value) rest.push(arg);
+    else {
+      registry[key] = value;
+      if (!arg.includes('=')) index += 1;
+    }
+  }
+  return { registry, rest };
 }
 
 /** npm takes the value of `--cpu` after `=` or as the next word. */

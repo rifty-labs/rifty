@@ -1,9 +1,11 @@
 import {
+  type NpmContext,
   type NpmFlags,
   joinFlagValues,
   npmIgnoreScripts,
   npmTreeOptions,
   takeNpmFlags,
+  takeRegistryFlags,
 } from './npm-config.ts';
 import { installNotKeptReason, reportInstallError } from './npm-install-report.ts';
 import {
@@ -257,6 +259,8 @@ export interface ParsedNpmInstallRequest {
   /** `npm uninstall`: `packageSpecs` leave package.json. */
   readonly uninstall?: true;
   readonly flags: NpmFlags;
+  /** `--registry`, `--@scope:registry`, by their names. */
+  readonly registry?: Readonly<Record<string, string>>;
   /** `npm ci`: exactly the lock. npm ignores its operands and save flags. */
   readonly ci?: true;
   readonly target: 'dependencies' | 'devDependencies';
@@ -277,7 +281,8 @@ export function parseNpmInstallRequest(
   let prefer: 'online' | undefined;
   let saveExact = false;
   const pkgSpecs: string[] = [];
-  const { flags, rest } = takeNpmFlags(specs);
+  const { registry, rest: words } = takeRegistryFlags(specs);
+  const { flags, rest } = takeNpmFlags(words);
   for (const spec of joinFlagValues(rest)) {
     if (command === 'uninstall' && UNINSTALL_SAVE_FLAG.test(spec)) continue;
     if (spec.startsWith('-')) {
@@ -310,7 +315,7 @@ export function parseNpmInstallRequest(
       target,
       ...(saveExact ? { saveExact } : {}),
       ...(prefer ? { prefer } : {}),
-      flags,
+      ...{ flags, registry },
       ...(command === 'uninstall' ? { uninstall: true as const } : {}),
       ...(command === 'ci' ? { ci: true as const } : {}),
       packageSpecs: command === 'ci' ? [] : pkgSpecs,
@@ -321,7 +326,7 @@ export function parseNpmInstallRequest(
 async function runInstall(
   command: NpmInstallCommand,
   specs: string[],
-  ctx: CommandContext,
+  ctx: NpmContext,
   deps: NpmShellCommandDeps,
   packages: PackageAcquisitionAuthority,
   onInitialInstall?: (clean: boolean) => void,
@@ -370,12 +375,24 @@ async function runInstall(
   }
 }
 
+/** Packages from the registries of npm's settings. The resolver only knows the connected one. */
+async function withProjectRegistry(
+  { registry: flags = {} }: ParsedNpmInstallRequest,
+  ctx: NpmContext,
+  deps: NpmInstallOperationDeps,
+): Promise<Omit<NpmInstallOperationDeps, 'registry'> & Pick<InstallOptions, 'registry'>> {
+  if (deps.registry === undefined) return deps;
+  const { projectRegistry } = await import('./npm-registries.ts');
+  const { registry, own } = await projectRegistry(deps.vfs, ctx, flags, deps.registry);
+  return own ? { ...deps, registry, resolverUrl: undefined } : { ...deps, registry };
+}
+
 /** The only npm tree-mutation path. The package authority owns FIFO order,
  * demotion, session activity, and promotion; this operation owns npm behavior. */
 export async function executeNpmInstallOperation(
   request: ParsedNpmInstallRequest,
-  ctx: CommandContext,
-  deps: NpmInstallOperationDeps,
+  ctx: NpmContext,
+  hostDeps: NpmInstallOperationDeps,
   execution?: PackageInstallExecution,
 ): Promise<
   | {
@@ -391,6 +408,7 @@ export async function executeNpmInstallOperation(
   const { target, prefer, packageSpecs: pkgSpecs } = request;
   const log = npmLog(ctx);
   if (ctx.signal?.aborted) throw ctx.signal.reason;
+  const deps = await withProjectRegistry(request, ctx, hostDeps);
   if (deps.registry === undefined && deps.resolverUrl !== undefined)
     throw new TypeError('Eddy acquisition requires a registry');
 
