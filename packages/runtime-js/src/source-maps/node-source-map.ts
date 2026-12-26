@@ -3,8 +3,8 @@
  * inputs from outside the generated set, and rifty's use of them. No import of a value: the generator
  * prints this file into that one, and the runtime hands its own parts over ({@link SourceMapHost}).
  */
+import type { SafeMapLike, SafeWeakRefLike } from '@riftydev/io';
 import type { StackFormat } from '../internal/error-stack-hook.ts';
-import { magicComment } from './mapping-url.ts';
 
 type RuntimePrimordials = typeof import('@riftydev/io').primordials;
 
@@ -14,14 +14,22 @@ export interface SourceMapsSupport {
   readonly generatedCode: boolean;
 }
 
-/** A module that names a map, loaded while `support` held. */
-export interface MappedModule {
+/** One load of a file that names a map, while `support` held. */
+export interface MappedFile {
   readonly file: string;
   readonly source: string;
+  readonly mappingURL: string;
+  /** Its `sourceURL`: a second name of the map. */
+  readonly alias: string | undefined;
   readonly support: SourceMapsSupport;
-  /** A CommonJS one: Node lets go of the map with it. */
-  readonly module: object | undefined;
 }
+
+/** The files compiled as one module, by URL, until they are read; Node puts the map on it. */
+export type MappedModule = SafeMapLike<string, MappedFile>;
+
+/** By URL, a later load in place of the one before; weak, as Node's cache. */
+export type PendingMaps = SafeMapLike<string, SafeWeakRefLike<MappedModule>> &
+  Iterable<[string, SafeWeakRefLike<MappedModule>]> & { readonly size: number };
 
 /** `module.SourceMap`'s. */
 export interface SourceMapMembers {
@@ -62,7 +70,10 @@ export interface SourceMapHost {
   readonly primordials: RuntimePrimordials;
   /** The built-in, for what esbuild prints: a program may have replaced its own by now. */
   readonly Object: ObjectConstructor;
-  readonly buffer: object;
+  /** Its `from`, taken before a program's own. */
+  readonly Buffer: {
+    from(data: string, encoding: 'base64'): { toString(encoding: 'utf8'): string };
+  };
   readonly kIsNodeError: symbol;
   /** A file of the program, as Node's `utf8`. */
   readonly readText: (path: string) => string;
@@ -70,7 +81,6 @@ export interface SourceMapHost {
   readonly URLConstructor: typeof URL;
   readonly pathToFileURL: (path: string) => URL;
   readonly fileURLToPath: (url: string | URL) => string;
-  readonly parse: typeof import('acorn').parse;
   /** Takes the place of Node's `SourceMap`: `module.SourceMap`, there before the file is. */
   readonly exposed: SourceMapClass;
 }
@@ -80,14 +90,14 @@ export interface SourceMaps {
   readonly findSourceMap: NodeSourceMaps['findSourceMap'];
   readonly prepareStackTrace: StackFormat;
   /** Takes `modules` out and reads their maps, each as Node did at its load; then `now` holds. */
-  keep(modules: Map<string, MappedModule>, now: SourceMapsSupport): void;
+  keep(modules: PendingMaps, now: SourceMapsSupport): void;
   /** Whether a kept map names `url` as a source. */
   isSource(url: string): boolean;
 }
 
 export function openSourceMaps(create: CreateNodeSourceMap, host: SourceMapHost): SourceMaps {
   const { URLConstructor, pathToFileURL, fileURLToPath, validators } = host;
-  const { SafeMap, SafeWeakMap, Symbol } = host.primordials;
+  const { Symbol } = host.primordials;
   const isAbsolute = (path: string): boolean => path[0] === '/';
   const parseURL = (input: string, base?: string): URL | null => {
     try {
@@ -97,7 +107,7 @@ export function openSourceMaps(create: CreateNodeSourceMap, host: SourceMapHost)
     }
   };
   const bindings: Readonly<Record<string, unknown>> = {
-    buffer: host.buffer,
+    buffer: { Buffer: host.Buffer },
     fs: { readFileSync: (path: string) => host.readText(path) },
     'internal/errors': {
       kIsNodeError: host.kIsNodeError,
@@ -146,29 +156,21 @@ export function openSourceMaps(create: CreateNodeSourceMap, host: SourceMapHost)
     };
   const setSupport = (support: SourceMapsSupport): void =>
     node.setSourceMapsSupport(support.enabled, support);
-  /** What Node's cache holds weakly and puts the map on: an ES module's stays, a `module` keeps its own. */
-  const esm = new SafeMap<string, object>();
-  const cjs = new SafeWeakMap<object, object>();
-  function instanceOf(url: string, module: object | undefined): object {
-    const instance = (module && cjs.get(module)) ?? {};
-    if (module === undefined) esm.set(url, instance);
-    else cjs.set(module, instance);
-    return instance;
-  }
   return {
     SourceMap,
     findSourceMap: node.findSourceMap,
     prepareStackTrace: prepareStackTraceWithSourceMaps,
     keep(modules, now) {
       try {
-        for (const [url, { file, source, support, module }] of modules) {
+        for (const [url, held] of modules) {
           modules.delete(url);
-          const mappingURL = magicComment(host, source, 'sourceMappingURL');
-          if (mappingURL === undefined) continue;
-          setSupport(support);
-          const named = magicComment(host, source, 'sourceURL');
-          const instance = instanceOf(url, module);
-          node.maybeCacheSourceMap(file, source, instance, false, named, mappingURL);
+          const module = held.deref();
+          const found = module?.get(url);
+          if (module === undefined || found === undefined) continue;
+          module.delete(url);
+          setSupport(found.support);
+          const { file, source, alias, mappingURL } = found;
+          node.maybeCacheSourceMap(file, source, module, false, alias, mappingURL);
         }
       } finally {
         setSupport(now);

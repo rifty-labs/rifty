@@ -153,6 +153,10 @@ export interface SafeMapLike<K, V> {
   delete(key: K): boolean;
 }
 
+export interface SafeWeakRefLike<T extends object> {
+  deref(): T | undefined;
+}
+
 /** The members rifty's own code reads (Node's object has ≈ 814; each typed as Node builds it). */
 export interface Primordials {
   readonly ArrayBufferIsView: (value: unknown) => boolean;
@@ -202,8 +206,10 @@ export interface Primordials {
     newTarget: unknown,
   ) => object;
   readonly ReflectGet: (target: object, key: PropertyKey) => unknown;
-  readonly SafeMap: new <K, V>() => SafeMapLike<K, V>;
+  readonly SafeMap: new <K, V>() => SafeMapLike<K, V> &
+    Iterable<[K, V]> & { readonly size: number };
   readonly SafeWeakMap: new <K extends object, V>() => SafeMapLike<K, V>;
+  readonly SafeWeakRef: new <T extends object>(target: T) => SafeWeakRefLike<T>;
   readonly Set: SetConstructor;
   readonly SetPrototypeForEach: <T>(self: Set<T>, each: (value: T) => void) => void;
   readonly String: (value: unknown) => string;

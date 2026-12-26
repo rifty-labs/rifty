@@ -12,7 +12,12 @@ import {
   boundEventTargetSymbols,
   reserveStreamEventKeys,
 } from './node-event-target-symbols.ts';
-import { type Primordials, type SafeMapLike, primordials } from './primordials/node-primordials.ts';
+import {
+  type Primordials,
+  type SafeMapLike,
+  type SafeWeakRefLike,
+  primordials,
+} from './primordials/node-primordials.ts';
 
 interface SafeSetLike<T> {
   add(value: T): unknown;
@@ -23,9 +28,6 @@ interface SafeWeakSetLike<T extends object> {
   add(value: T): unknown;
   has(value: T): boolean;
   delete(value: T): boolean;
-}
-interface SafeWeakRefLike<T extends object> {
-  deref(): T | undefined;
 }
 interface SafeFinalizationRegistryLike<T> {
   register(target: object, heldValue: T, unregisterToken?: object): void;
@@ -38,7 +40,6 @@ interface PatchPrimordials extends Primordials {
     cleanupCallback: (heldValue: T) => void,
   ) => SafeFinalizationRegistryLike<T>;
   readonly SafeSet: new <T>() => SafeSetLike<T>;
-  readonly SafeWeakRef: new <T extends object>(target: T) => SafeWeakRefLike<T>;
   readonly SafeWeakSet: new <T extends object>() => SafeWeakSetLike<T>;
   readonly SetPrototypeGetSize: (self: SafeSetLike<never>) => number;
 }

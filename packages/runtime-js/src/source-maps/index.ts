@@ -3,13 +3,16 @@
  * `process.setSourceMapsEnabled()` or `module.setSourceMapsSupport()`. The start carries the switch and
  * the list of modules with a map; Node's reader and the maps are read by the first stack that needs them.
  */
-import { type SafeMapLike, primordials } from '@riftydev/io';
+import { type SafeMapLike, type SafeWeakRefLike, primordials } from '@riftydev/io';
 import { setInternalPrepareStackTrace } from '../internal/error-stack-hook.ts';
 import { validators } from '../internal/node-validators.ts';
 import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { publishRuntimeGlobal, readRuntimeGlobal } from '../internal/worker-globals.ts';
+import { magicComment } from './mapping-url.ts';
 import type {
+  MappedFile,
   MappedModule,
+  PendingMaps,
   SourceMapClass,
   SourceMapMembers,
   SourceMaps,
@@ -17,7 +20,7 @@ import type {
 } from './node-source-map.ts';
 import { openSourceMaps } from './open.ts';
 
-const { ObjectFreeze, SafeMap } = primordials;
+const { ObjectFreeze, ReflectApply, SafeMap, SafeWeakMap, SafeWeakRef } = primordials;
 const supportOf = (enabled: boolean, nodeModules: boolean, generatedCode: boolean) =>
   ObjectFreeze({
     __proto__: null,
@@ -29,9 +32,12 @@ const supportOf = (enabled: boolean, nodeModules: boolean, generatedCode: boolea
 /** The realm's, whichever bundle copy asks. */
 export interface SourceMapsRecord {
   support: SourceMapsSupport;
-  /** Loaded while maps were on, their maps not read yet; by URL, a later load in place of the one before. */
-  pending: Map<string, MappedModule>;
-  /** Every URL `pending` had: only a frame there can be mapped. */
+  /** Loaded while maps were on, their maps not read yet. */
+  pending: PendingMaps;
+  /** A CommonJS module lets go of its maps with itself; an ES module stays. */
+  modules: SafeMapLike<object, MappedModule>;
+  esModules: SafeMapLike<string, MappedModule>;
+  /** Every name `pending` had, a URL: only a frame there can be mapped. */
   files: SafeMapLike<string, true>;
   /** Node's, once a map was needed. */
   node: SourceMaps | undefined;
@@ -43,7 +49,9 @@ export interface SourceMapsRecord {
 
 const newRecord = () => ({
   support: supportOf(false, false, false),
-  pending: new Map<string, MappedModule>(),
+  pending: new SafeMap<string, SafeWeakRefLike<MappedModule>>(),
+  modules: new SafeWeakMap<object, MappedModule>(),
+  esModules: new SafeMap<string, MappedModule>(),
   files: new SafeMap<string, true>(),
   node: undefined,
   told: false,
@@ -61,7 +69,7 @@ function record(): SourceMapsRecord {
 const { SourceMap } = {
   SourceMap: class {
     readonly #payload: SourceMapMembers;
-    constructor(payload: object, options: object = {}) {
+    constructor(payload: object, options: object = { __proto__: null }) {
       this.#payload = new (node().SourceMap)(payload, options);
     }
     get payload() {
@@ -74,7 +82,8 @@ const { SourceMap } = {
       return this.#payload.findEntry(lineOffset, columnOffset);
     }
     findOrigin(lineNumber: number, columnNumber: number) {
-      return this.#payload.findOrigin(lineNumber, columnNumber);
+      // Node's reads `this.findEntry`, which may be an heir's.
+      return ReflectApply(this.#payload.findOrigin, this, [lineNumber, columnNumber]) as object;
     }
   },
 } as { readonly SourceMap: SourceMapClass };
@@ -92,8 +101,10 @@ const urlOf = (name: string): string =>
 
 function hasMappedFrame(files: SourceMapsRecord['files'], trace: readonly unknown[]): boolean {
   for (let index = 0; index < trace.length; index++) {
-    const name = (trace[index] as { getFileName?(): unknown } | null | undefined)?.getFileName?.();
-    if (typeof name === 'string' && files.has(urlOf(name))) return true;
+    try {
+      const name = (trace[index] as { getFileName(): unknown }).getFileName();
+      if (typeof name === 'string' && files.has(urlOf(name))) return true;
+    } catch {} // A frame a hook made up: Node prints it as it is.
   }
   return false;
 }
@@ -157,24 +168,32 @@ export function startSourceMaps(enabled: boolean): void {
   setSourceMapsEnabled(enabled);
 }
 
-const NAMES_MAP = /\/\/[#@]\ssourceMappingURL=/;
-/** Node's reader throws on it, so the load does: a data URL with no data. */
-const NO_DATA = /\/\/[#@]\ssourceMappingURL=\s*data:application\/json(?:;[^,\s]*)?;base64\s*$/m;
+/** Node's reader throws on some of these, so the load does: a data URL with no data. */
+const NO_DATA = /^data:[^,?#]*(?:[?#]|$)/i;
 /** Node `isUnderNodeModules`. */
-const UNDER_NODE_MODULES = /(?:^|[/\\])node_modules[/\\]/i;
+const UNDER_NODE_MODULES = /(?:^|[/\\])node_modules[/\\]/;
 
 /**
  * A module compiled from `source` under `file`, its name in a stack: Node keeps its map while source
  * maps are on, for a CommonJS one as long as there is its `module`.
  */
 export function keepSourceMap(file: string, source: string, module?: object): void {
-  const { pending, files, support } = record();
-  if (!support.enabled || !source.includes('sourceMappingURL=') || !NAMES_MAP.test(source)) return;
-  if (!support.nodeModules && UNDER_NODE_MODULES.test(file)) return;
+  const { pending, files, modules, esModules, support } = record();
+  if (!support.enabled || (!support.nodeModules && UNDER_NODE_MODULES.test(file))) return;
+  const mappingURL = magicComment(source, 'sourceMappingURL');
+  if (mappingURL === undefined) return;
   const url = urlOf(file);
-  pending.set(url, { file, source, support, module });
+  const alias = magicComment(source, 'sourceURL');
+  const known = module === undefined ? undefined : modules.get(module);
+  const maps = known ?? new SafeMap<string, MappedFile>();
+  if (module === undefined) esModules.set(url, maps);
+  else modules.set(module, maps);
+  maps.set(url, { file, source, mappingURL, alias, support });
+  pending.delete(url);
+  pending.set(url, new SafeWeakRef(maps));
   files.set(url, true);
-  if (NO_DATA.test(source)) node();
+  if (alias !== undefined) files.set(urlOf(alias), true);
+  if (NO_DATA.test(mappingURL)) node();
 }
 
 /** Whether a kept map names `url` as a source: a frame there is a program's, file or not. */

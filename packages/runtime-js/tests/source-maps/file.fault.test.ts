@@ -8,6 +8,8 @@ import type * as native from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readRuntimeGlobal } from '../../src/internal/worker-globals.ts';
@@ -132,6 +134,23 @@ describe('node-source-map.js', () => {
       Reflect.deleteProperty((module(load) as unknown as { _cache: object })._cache, '/app/a.js');
     }
     expect(readRuntimeGlobal('sourceMaps')?.pending.size).toBe(1);
+  });
+
+  it('a CommonJS module is not held by its map', async () => {
+    const load = newProgram();
+    maps.startSourceMaps(true);
+    const compiled = (() => {
+      const own = new (module(load))('/app/own.js');
+      own._compile('0;\n//# sourceMappingURL=a.js.map', '/app/own.js');
+      return new WeakRef(own);
+    })();
+    setFlagsFromString('--expose-gc');
+    const gc = runInNewContext('gc') as () => void;
+    for (let turn = 0; turn < 5 && compiled.deref(); turn++) {
+      await new Promise(setImmediate);
+      gc();
+    }
+    expect(compiled.deref()).toBeUndefined();
   });
 
   // Without cross-origin isolation programs share a realm: Node's next process starts without either.

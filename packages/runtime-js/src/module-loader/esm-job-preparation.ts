@@ -36,6 +36,8 @@ export function finishPreparation(
   // Call detached to keep V8's `at cachedTransformEsm` frame on syntax errors.
   const { prepareEsmTransform } = deps;
   const { transformed, functionHelper } = prepareEsmTransform(source, resolved.id);
+  // Before a dependency's hooks run, as Node, which has compiled it by now.
+  keepSourceMap(urlOf(resolved), source);
   const stash: Record<string, string> = readRuntimeGlobal('esmStash') ?? {};
   stash[resolved.id] = transformed.body;
   publishRuntimeGlobal('esmStash', stash);
@@ -92,6 +94,9 @@ export function finishPreparation(
   };
 }
 
+const urlOf = (resolved: ResolvedModule): string =>
+  resolved.url ?? fileURLFromResolvedPath(resolved.id).href;
+
 /** `import.meta` of a module that is no file has neither. */
 const metaPath = (resolved: ResolvedModule, helper: TransformHelperNames): string =>
   resolved.url === resolved.id
@@ -129,10 +134,9 @@ function compileEsmBody(
   const [open, close] = asyncContext ?? ['', ''];
   const meta = `const ${helper.importMeta} = { ${metaPath(resolved, helper)}main: ${helper.metaMain}, resolve: ${helper.metaResolve}, url: ${helper.importMetaUrl} };`;
   const head = `(function(${params.join(',')}){const ${helper.runtimeObject} = Object; return (${kind}(){${meta} ${open}${instantiationBody}${kind === 'async function' ? '' : ' yield;'} ${helper.rebuildExports}(); `;
-  const url = resolved.url ?? fileURLFromResolvedPath(resolved.id).href;
+  const url = urlOf(resolved);
   const name = sourceURLOf(url);
   setModuleFrames(name, url, resolved.source, head.length, columnShifts);
-  keepSourceMap(url, resolved.source);
   try {
     return indirectEval(`${head}${body}\n${close}})})\n//# sourceURL=${name}`);
   } catch (error) {

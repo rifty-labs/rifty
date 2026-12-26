@@ -16,11 +16,12 @@ maps on for every program it runs. rifty said on stderr that it maps nothing and
 
 1. `source_map.js`, `source_map_cache.js`, `source_map_cache_map.js` and `prepare_stack_trace.js` are Node's, whole
    and unedited, printed by the conveyor of ADR-0574/0580 (`generate-node-source-map.mjs`) into
-   `node-source-map.js`. rifty's side of them (their bindings, V8's magic comment) is printed after them from
+   `node-source-map.js`. rifty's side of them (their bindings) is printed after them from
    `source-maps/node-source-map.ts`, which imports no value. The isolate guest carries the text (ADR-0640).
 2. The start carries the switch (Node's checks and frozen support object) and a list. A module that loads while maps
-   are on and has a `sourceMappingURL` adds its name, text and the support of that moment, a later load of a file
-   in place of the one before. The first stack with a frame of such a file, `findSourceMap` or `SourceMap` reads
+   are on and has a `sourceMappingURL` comment (as V8 reads it, `mapping-url.ts`) adds its name, text and the
+   support of that moment, a later load of a file in place of the one before; a CommonJS module takes its text
+   with it when it is let go, as Node's cache. The first stack with a frame of such a file, `findSourceMap` or `SourceMap` reads
    Node's file, then every listed map under its own support:
    `node_modules` left out, or maps turned off later, come out as in Node, which reads a map at the load. A program
    that fails nowhere reads neither. A map URL Node throws on at the load is read there. The cost: a map file that changes in between is not the one Node read.
@@ -32,7 +33,7 @@ maps on for every program it runs. rifty said on stderr that it maps nothing and
    and minifiers write a file on one line. An ES module's map is kept under its URL, a CommonJS module's under its path.
 6. One record per realm (`worker-globals.ts` `sourceMaps`): a program that starts in a reused realm gets its own
    choice and a reader of its own: none of the maps before it.
-7. `module.SourceMap` is a class with Node's members that is there before the file is; Node's instance is behind each.
+7. `module.SourceMap` is a class with Node's named members (not `Symbol(kMappings)`) that is there before the file is; Node's instance is behind each.
 8. The isolate's fatal report keeps a frame whose place a kept map names: its file (`src/`, `webpack://`) is
    often not there.
 
