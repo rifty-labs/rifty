@@ -1,0 +1,856 @@
+{
+  "files": {
+    "notes.txt": "one\nfoo two\nthree\nfoobar\na.b(c)\nfoo two\nlast\n",
+    "src/a.ts": "export const foo = 1;\nfunction bar() {}\n",
+    "src/b.ts": "export const baz = 2;\nimport { foo } from \"./a\";\n",
+    "src/sub/c.tsx": "export default function C() { return foo; }\n",
+    ".env": "",
+    "Makefile": "",
+    "README.md": "",
+    "colon.txt": "",
+    "cols.txt": "",
+    "kv.txt": "",
+    "package.json": "",
+    "run.sh": ""
+  },
+  "pipelines": [
+    ["printf 'b\\na\\na\\n' | sort | uniq -c", "      2 a\n      1 b\n"],
+    [
+      "grep -rn \"foo\" src | sort",
+      "src/a.ts:1:export const foo = 1;\nsrc/b.ts:2:import { foo } from \"./a\";\nsrc/sub/c.tsx:1:export default function C() { return foo; }\n"
+    ],
+    [
+      "sort notes.txt | uniq -c | sort -rn | head -3",
+      "      2 foo two\n      1 three\n      1 one\n"
+    ],
+    ["find src -type f | sort", "src/a.ts\nsrc/b.ts\nsrc/sub/c.tsx\n"],
+    ["printf \"a\\na\\nb\\n\" | uniq", "a\nb\n"],
+    [
+      "find . -maxdepth 1 -type f | sed 's#^./##' | sort",
+      ".env\nMakefile\nREADME.md\ncolon.txt\ncols.txt\nkv.txt\nnotes.txt\npackage.json\nrun.sh\n"
+    ],
+    [
+      "grep -rn foo src | sort -u",
+      "src/a.ts:1:export const foo = 1;\nsrc/b.ts:2:import { foo } from \"./a\";\nsrc/sub/c.tsx:1:export default function C() { return foo; }\n"
+    ],
+    ["sort < notes.txt | uniq -d", "foo two\n"]
+  ],
+  "inputs": {
+    "numbers": "10 z\n2\n010.00 a\n10.01\n10\n-.50\n-0.5b\n-100\n  \t-2\n+4\n0\n-.000\nword\n3e2\n  .1\n.10x\n-0.0000000000000000000001\n9007199254740993\n9007199254740992\n0009007199254740994\n1.0000000000000000002\n1.0000000000000000001\n1.1\n1.100\n1.10",
+    "raw": "ÿ\nþ\nÿ\nÿ\n\n\nb\u0000z\nb\u0000a\nb\nï»¿\n\r\nð\nî\nÃ",
+    "groups": "\n\na\na\nb\nc\nc\nc\na\nb\nb",
+    "nul": "b\nz\u0000\u0000a\u0000a\u0000b\nz\u0000a",
+    "-x": "z\nz\na",
+    "empty": ""
+  },
+  "rows": [
+    [
+      "sort",
+      "C",
+      [],
+      "numbers",
+      0,
+      "  \t-2\n  .1\n+4\n-.000\n-.50\n-0.0000000000000000000001\n-0.5b\n-100\n.10x\n0\n0009007199254740994\n010.00 a\n1.0000000000000000001\n1.0000000000000000002\n1.1\n1.10\n1.100\n10\n10 z\n10.01\n2\n3e2\n9007199254740992\n9007199254740993\nword\n",
+      ""
+    ],
+    [
+      "sort",
+      "C",
+      ["-n"],
+      "numbers",
+      0,
+      "-100\n  \t-2\n-.50\n-0.5b\n-0.0000000000000000000001\n+4\n-.000\n0\nword\n  .1\n.10x\n1.0000000000000000001\n1.0000000000000000002\n1.1\n1.10\n1.100\n2\n3e2\n010.00 a\n10\n10 z\n10.01\n9007199254740992\n9007199254740993\n0009007199254740994\n",
+      ""
+    ],
+    [
+      "sort",
+      "C",
+      ["-nr"],
+      "numbers",
+      0,
+      "0009007199254740994\n9007199254740993\n9007199254740992\n10.01\n10 z\n10\n010.00 a\n3e2\n2\n1.100\n1.10\n1.1\n1.0000000000000000002\n1.0000000000000000001\n.10x\n  .1\nword\n0\n-.000\n+4\n-0.0000000000000000000001\n-0.5b\n-.50\n  \t-2\n-100\n",
+      ""
+    ],
+    [
+      "sort",
+      "C",
+      ["-nu"],
+      "numbers",
+      0,
+      "-100\n  \t-2\n-.50\n-0.0000000000000000000001\n+4\n  .1\n1.0000000000000000001\n1.0000000000000000002\n1.1\n2\n3e2\n10 z\n10.01\n9007199254740992\n9007199254740993\n0009007199254740994\n",
+      ""
+    ],
+    [
+      "sort",
+      "C",
+      ["-rnu"],
+      "numbers",
+      0,
+      "0009007199254740994\n9007199254740993\n9007199254740992\n10.01\n10 z\n3e2\n2\n1.1\n1.0000000000000000002\n1.0000000000000000001\n  .1\n+4\n-0.0000000000000000000001\n-.50\n  \t-2\n-100\n",
+      ""
+    ],
+    [
+      "sort",
+      "C",
+      ["-ns"],
+      "numbers",
+      0,
+      "-100\n  \t-2\n-.50\n-0.5b\n-0.0000000000000000000001\n+4\n0\n-.000\nword\n  .1\n.10x\n1.0000000000000000001\n1.0000000000000000002\n1.1\n1.100\n1.10\n2\n3e2\n10 z\n010.00 a\n10\n10.01\n9007199254740992\n9007199254740993\n0009007199254740994\n",
+      ""
+    ],
+    [
+      "sort",
+      "C",
+      ["-rsn"],
+      "numbers",
+      0,
+      "0009007199254740994\n9007199254740993\n9007199254740992\n10.01\n10 z\n010.00 a\n10\n3e2\n2\n1.1\n1.100\n1.10\n1.0000000000000000002\n1.0000000000000000001\n  .1\n.10x\n+4\n0\n-.000\nword\n-0.0000000000000000000001\n-.50\n-0.5b\n  \t-2\n-100\n",
+      ""
+    ],
+    [
+      "sort",
+      "C",
+      ["-r"],
+      "numbers",
+      0,
+      "word\n9007199254740993\n9007199254740992\n3e2\n2\n10.01\n10 z\n10\n1.100\n1.10\n1.1\n1.0000000000000000002\n1.0000000000000000001\n010.00 a\n0009007199254740994\n0\n.10x\n-100\n-0.5b\n-0.0000000000000000000001\n-.50\n-.000\n+4\n  .1\n  \t-2\n",
+      ""
+    ],
+    [
+      "sort",
+      "C",
+      ["-u"],
+      "numbers",
+      0,
+      "  \t-2\n  .1\n+4\n-.000\n-.50\n-0.0000000000000000000001\n-0.5b\n-100\n.10x\n0\n0009007199254740994\n010.00 a\n1.0000000000000000001\n1.0000000000000000002\n1.1\n1.10\n1.100\n10\n10 z\n10.01\n2\n3e2\n9007199254740992\n9007199254740993\nword\n",
+      ""
+    ],
+    [
+      "sort",
+      "C",
+      ["-ru"],
+      "numbers",
+      0,
+      "word\n9007199254740993\n9007199254740992\n3e2\n2\n10.01\n10 z\n10\n1.100\n1.10\n1.1\n1.0000000000000000002\n1.0000000000000000001\n010.00 a\n0009007199254740994\n0\n.10x\n-100\n-0.5b\n-0.0000000000000000000001\n-.50\n-.000\n+4\n  .1\n  \t-2\n",
+      ""
+    ],
+    [
+      "sort",
+      "C",
+      ["--numeric-sort", "--reverse", "--unique"],
+      "numbers",
+      0,
+      "0009007199254740994\n9007199254740993\n9007199254740992\n10.01\n10 z\n3e2\n2\n1.1\n1.0000000000000000002\n1.0000000000000000001\n  .1\n+4\n-0.0000000000000000000001\n-.50\n  \t-2\n-100\n",
+      ""
+    ],
+    [
+      "sort",
+      "C",
+      ["--stable", "-n"],
+      "numbers",
+      0,
+      "-100\n  \t-2\n-.50\n-0.5b\n-0.0000000000000000000001\n+4\n0\n-.000\nword\n  .1\n.10x\n1.0000000000000000001\n1.0000000000000000002\n1.1\n1.100\n1.10\n2\n3e2\n10 z\n010.00 a\n10\n10.01\n9007199254740992\n9007199254740993\n0009007199254740994\n",
+      ""
+    ],
+    ["sort", "C", ["--zero-terminated", "-u"], "nul", 0, "\u0000a\u0000b\nz\u0000", ""],
+    ["sort", "C", ["-rz"], "nul", 0, "b\nz\u0000b\nz\u0000a\u0000a\u0000a\u0000\u0000", ""],
+    [
+      "sort",
+      "C",
+      ["-n"],
+      "raw",
+      0,
+      "\n\n\r\nb\nb\u0000a\nb\u0000z\nÃ\nî\nï»¿\nð\nþ\nÿ\nÿ\nÿ\n",
+      ""
+    ],
+    ["sort", "C", ["-u"], "raw", 0, "\n\r\nb\nb\u0000a\nb\u0000z\nÃ\nî\nï»¿\nð\nþ\nÿ\n", ""],
+    [
+      "sort",
+      "C",
+      ["numbers", "-n", "-", "groups", "-"],
+      "raw",
+      0,
+      "-100\n  \t-2\n-.50\n-0.5b\n-0.0000000000000000000001\n\n\n\n\n\r\n+4\n-.000\n0\na\na\na\nb\nb\nb\nb\nb\u0000a\nb\u0000z\nc\nc\nc\nword\nÃ\nî\nï»¿\nð\nþ\nÿ\nÿ\nÿ\n  .1\n.10x\n1.0000000000000000001\n1.0000000000000000002\n1.1\n1.10\n1.100\n2\n3e2\n010.00 a\n10\n10 z\n10.01\n9007199254740992\n9007199254740993\n0009007199254740994\n",
+      ""
+    ],
+    ["sort", "C", ["-u", "--", "-x"], "raw", 0, "a\nz\n", ""],
+    [
+      "sort",
+      "C",
+      ["raw", "empty", "-x"],
+      "raw",
+      2,
+      "",
+      "sort: invalid option -- 'x'\nTry 'sort --help' for more information.\n"
+    ],
+    [
+      "sort",
+      "C",
+      ["-rn", "numbers", "numbers", "-u"],
+      "raw",
+      0,
+      "0009007199254740994\n9007199254740993\n9007199254740992\n10.01\n10 z\n3e2\n2\n1.1\n1.0000000000000000002\n1.0000000000000000001\n  .1\n+4\n-0.0000000000000000000001\n-.50\n  \t-2\n-100\n",
+      ""
+    ],
+    [
+      "sort",
+      "C",
+      ["-Q"],
+      "raw",
+      2,
+      "",
+      "sort: invalid option -- 'Q'\nTry 'sort --help' for more information.\n"
+    ],
+    [
+      "sort",
+      "C",
+      ["--r"],
+      "raw",
+      2,
+      "",
+      "sort: option '--r' is ambiguous; possibilities: '--random-sort' '--random-source' '--reverse'\nTry 'sort --help' for more information.\n"
+    ],
+    [
+      "sort",
+      "C",
+      ["--unknown"],
+      "raw",
+      2,
+      "",
+      "sort: unrecognized option '--unknown'\nTry 'sort --help' for more information.\n"
+    ],
+    [
+      "sort",
+      "C",
+      ["--numeric-sort=x"],
+      "raw",
+      2,
+      "",
+      "sort: option '--numeric-sort' doesn't allow an argument\nTry 'sort --help' for more information.\n"
+    ],
+    [
+      "sort",
+      "C",
+      ["-k"],
+      "raw",
+      2,
+      "",
+      "sort: option requires an argument -- 'k'\nTry 'sort --help' for more information.\n"
+    ],
+    [
+      "sort",
+      "C",
+      ["-", "missing"],
+      "raw",
+      2,
+      "",
+      "sort: cannot read: missing: No such file or directory\n"
+    ],
+    [
+      "sort",
+      "C",
+      [".", "missing"],
+      "raw",
+      2,
+      "",
+      "sort: cannot read: missing: No such file or directory\n"
+    ],
+    ["sort", "C", ["."], "raw", 2, "", "sort: read failed: .: Is a directory\n"],
+    ["sort", "C", ["raw/"], "raw", 2, "", "sort: cannot read: raw/: Not a directory\n"],
+    [
+      "sort",
+      "C",
+      ["missing"],
+      "raw",
+      2,
+      "",
+      "sort: cannot read: missing: No such file or directory\n"
+    ],
+    ["sort", "C", ["empty"], "raw", 0, "", ""],
+    [
+      "sort",
+      "C",
+      ["raw"],
+      "raw",
+      0,
+      "\n\n\r\nb\nb\u0000a\nb\u0000z\nÃ\nî\nï»¿\nð\nþ\nÿ\nÿ\nÿ\n",
+      ""
+    ],
+    [
+      "sort",
+      "C",
+      ["Δ"],
+      "raw",
+      2,
+      "",
+      "sort: cannot read: ''$'\\316\\224': No such file or directory\n"
+    ],
+    [
+      "sort",
+      "C",
+      ["répertoire"],
+      "raw",
+      2,
+      "",
+      "sort: cannot read: 'r'$'\\303\\251''pertoire': No such file or directory\n"
+    ],
+    [
+      "sort",
+      "C",
+      ["é:Z"],
+      "raw",
+      2,
+      "",
+      "sort: cannot read: ''$'\\303\\251'':Z': No such file or directory\n"
+    ],
+    ["sort", "C", [], "empty", 0, "", ""],
+    ["sort", "C", [], "groups", 0, "\n\na\na\na\nb\nb\nb\nc\nc\nc\n", ""],
+    [
+      "sort",
+      "C.UTF-8",
+      [],
+      "numbers",
+      0,
+      "  \t-2\n  .1\n+4\n-.000\n-.50\n-0.0000000000000000000001\n-0.5b\n-100\n.10x\n0\n0009007199254740994\n010.00 a\n1.0000000000000000001\n1.0000000000000000002\n1.1\n1.10\n1.100\n10\n10 z\n10.01\n2\n3e2\n9007199254740992\n9007199254740993\nword\n",
+      ""
+    ],
+    [
+      "sort",
+      "C.UTF-8",
+      ["-n"],
+      "numbers",
+      0,
+      "-100\n  \t-2\n-.50\n-0.5b\n-0.0000000000000000000001\n+4\n-.000\n0\nword\n  .1\n.10x\n1.0000000000000000001\n1.0000000000000000002\n1.1\n1.10\n1.100\n2\n3e2\n010.00 a\n10\n10 z\n10.01\n9007199254740992\n9007199254740993\n0009007199254740994\n",
+      ""
+    ],
+    [
+      "sort",
+      "C.UTF-8",
+      ["-nr"],
+      "numbers",
+      0,
+      "0009007199254740994\n9007199254740993\n9007199254740992\n10.01\n10 z\n10\n010.00 a\n3e2\n2\n1.100\n1.10\n1.1\n1.0000000000000000002\n1.0000000000000000001\n.10x\n  .1\nword\n0\n-.000\n+4\n-0.0000000000000000000001\n-0.5b\n-.50\n  \t-2\n-100\n",
+      ""
+    ],
+    [
+      "sort",
+      "C.UTF-8",
+      ["-nu"],
+      "numbers",
+      0,
+      "-100\n  \t-2\n-.50\n-0.0000000000000000000001\n+4\n  .1\n1.0000000000000000001\n1.0000000000000000002\n1.1\n2\n3e2\n10 z\n10.01\n9007199254740992\n9007199254740993\n0009007199254740994\n",
+      ""
+    ],
+    [
+      "sort",
+      "C.UTF-8",
+      ["-rnu"],
+      "numbers",
+      0,
+      "0009007199254740994\n9007199254740993\n9007199254740992\n10.01\n10 z\n3e2\n2\n1.1\n1.0000000000000000002\n1.0000000000000000001\n  .1\n+4\n-0.0000000000000000000001\n-.50\n  \t-2\n-100\n",
+      ""
+    ],
+    [
+      "sort",
+      "C.UTF-8",
+      ["-ns"],
+      "numbers",
+      0,
+      "-100\n  \t-2\n-.50\n-0.5b\n-0.0000000000000000000001\n+4\n0\n-.000\nword\n  .1\n.10x\n1.0000000000000000001\n1.0000000000000000002\n1.1\n1.100\n1.10\n2\n3e2\n10 z\n010.00 a\n10\n10.01\n9007199254740992\n9007199254740993\n0009007199254740994\n",
+      ""
+    ],
+    [
+      "sort",
+      "C.UTF-8",
+      ["-rsn"],
+      "numbers",
+      0,
+      "0009007199254740994\n9007199254740993\n9007199254740992\n10.01\n10 z\n010.00 a\n10\n3e2\n2\n1.1\n1.100\n1.10\n1.0000000000000000002\n1.0000000000000000001\n  .1\n.10x\n+4\n0\n-.000\nword\n-0.0000000000000000000001\n-.50\n-0.5b\n  \t-2\n-100\n",
+      ""
+    ],
+    [
+      "sort",
+      "C.UTF-8",
+      ["-r"],
+      "numbers",
+      0,
+      "word\n9007199254740993\n9007199254740992\n3e2\n2\n10.01\n10 z\n10\n1.100\n1.10\n1.1\n1.0000000000000000002\n1.0000000000000000001\n010.00 a\n0009007199254740994\n0\n.10x\n-100\n-0.5b\n-0.0000000000000000000001\n-.50\n-.000\n+4\n  .1\n  \t-2\n",
+      ""
+    ],
+    [
+      "sort",
+      "C.UTF-8",
+      ["-u"],
+      "numbers",
+      0,
+      "  \t-2\n  .1\n+4\n-.000\n-.50\n-0.0000000000000000000001\n-0.5b\n-100\n.10x\n0\n0009007199254740994\n010.00 a\n1.0000000000000000001\n1.0000000000000000002\n1.1\n1.10\n1.100\n10\n10 z\n10.01\n2\n3e2\n9007199254740992\n9007199254740993\nword\n",
+      ""
+    ],
+    [
+      "sort",
+      "C.UTF-8",
+      ["-ru"],
+      "numbers",
+      0,
+      "word\n9007199254740993\n9007199254740992\n3e2\n2\n10.01\n10 z\n10\n1.100\n1.10\n1.1\n1.0000000000000000002\n1.0000000000000000001\n010.00 a\n0009007199254740994\n0\n.10x\n-100\n-0.5b\n-0.0000000000000000000001\n-.50\n-.000\n+4\n  .1\n  \t-2\n",
+      ""
+    ],
+    [
+      "sort",
+      "C.UTF-8",
+      ["--numeric-sort", "--reverse", "--unique"],
+      "numbers",
+      0,
+      "0009007199254740994\n9007199254740993\n9007199254740992\n10.01\n10 z\n3e2\n2\n1.1\n1.0000000000000000002\n1.0000000000000000001\n  .1\n+4\n-0.0000000000000000000001\n-.50\n  \t-2\n-100\n",
+      ""
+    ],
+    [
+      "sort",
+      "C.UTF-8",
+      ["--stable", "-n"],
+      "numbers",
+      0,
+      "-100\n  \t-2\n-.50\n-0.5b\n-0.0000000000000000000001\n+4\n0\n-.000\nword\n  .1\n.10x\n1.0000000000000000001\n1.0000000000000000002\n1.1\n1.100\n1.10\n2\n3e2\n10 z\n010.00 a\n10\n10.01\n9007199254740992\n9007199254740993\n0009007199254740994\n",
+      ""
+    ],
+    ["sort", "C.UTF-8", ["--zero-terminated", "-u"], "nul", 0, "\u0000a\u0000b\nz\u0000", ""],
+    ["sort", "C.UTF-8", ["-rz"], "nul", 0, "b\nz\u0000b\nz\u0000a\u0000a\u0000a\u0000\u0000", ""],
+    [
+      "sort",
+      "C.UTF-8",
+      ["-n"],
+      "raw",
+      0,
+      "\n\n\r\nb\nb\u0000a\nb\u0000z\nÃ\nî\nï»¿\nð\nþ\nÿ\nÿ\nÿ\n",
+      ""
+    ],
+    ["sort", "C.UTF-8", ["-u"], "raw", 0, "\n\r\nb\nb\u0000a\nb\u0000z\nÃ\nî\nï»¿\nð\nþ\nÿ\n", ""],
+    [
+      "sort",
+      "C.UTF-8",
+      ["numbers", "-n", "-", "groups", "-"],
+      "raw",
+      0,
+      "-100\n  \t-2\n-.50\n-0.5b\n-0.0000000000000000000001\n\n\n\n\n\r\n+4\n-.000\n0\na\na\na\nb\nb\nb\nb\nb\u0000a\nb\u0000z\nc\nc\nc\nword\nÃ\nî\nï»¿\nð\nþ\nÿ\nÿ\nÿ\n  .1\n.10x\n1.0000000000000000001\n1.0000000000000000002\n1.1\n1.10\n1.100\n2\n3e2\n010.00 a\n10\n10 z\n10.01\n9007199254740992\n9007199254740993\n0009007199254740994\n",
+      ""
+    ],
+    ["sort", "C.UTF-8", ["-u", "--", "-x"], "raw", 0, "a\nz\n", ""],
+    [
+      "sort",
+      "C.UTF-8",
+      ["raw", "empty", "-x"],
+      "raw",
+      2,
+      "",
+      "sort: invalid option -- 'x'\nTry 'sort --help' for more information.\n"
+    ],
+    [
+      "sort",
+      "C.UTF-8",
+      ["-rn", "numbers", "numbers", "-u"],
+      "raw",
+      0,
+      "0009007199254740994\n9007199254740993\n9007199254740992\n10.01\n10 z\n3e2\n2\n1.1\n1.0000000000000000002\n1.0000000000000000001\n  .1\n+4\n-0.0000000000000000000001\n-.50\n  \t-2\n-100\n",
+      ""
+    ],
+    [
+      "sort",
+      "C.UTF-8",
+      ["-Q"],
+      "raw",
+      2,
+      "",
+      "sort: invalid option -- 'Q'\nTry 'sort --help' for more information.\n"
+    ],
+    [
+      "sort",
+      "C.UTF-8",
+      ["--r"],
+      "raw",
+      2,
+      "",
+      "sort: option '--r' is ambiguous; possibilities: '--random-sort' '--random-source' '--reverse'\nTry 'sort --help' for more information.\n"
+    ],
+    [
+      "sort",
+      "C.UTF-8",
+      ["--unknown"],
+      "raw",
+      2,
+      "",
+      "sort: unrecognized option '--unknown'\nTry 'sort --help' for more information.\n"
+    ],
+    [
+      "sort",
+      "C.UTF-8",
+      ["--numeric-sort=x"],
+      "raw",
+      2,
+      "",
+      "sort: option '--numeric-sort' doesn't allow an argument\nTry 'sort --help' for more information.\n"
+    ],
+    [
+      "sort",
+      "C.UTF-8",
+      ["-k"],
+      "raw",
+      2,
+      "",
+      "sort: option requires an argument -- 'k'\nTry 'sort --help' for more information.\n"
+    ],
+    [
+      "sort",
+      "C.UTF-8",
+      ["-", "missing"],
+      "raw",
+      2,
+      "",
+      "sort: cannot read: missing: No such file or directory\n"
+    ],
+    [
+      "sort",
+      "C.UTF-8",
+      [".", "missing"],
+      "raw",
+      2,
+      "",
+      "sort: cannot read: missing: No such file or directory\n"
+    ],
+    ["sort", "C.UTF-8", ["."], "raw", 2, "", "sort: read failed: .: Is a directory\n"],
+    ["sort", "C.UTF-8", ["raw/"], "raw", 2, "", "sort: cannot read: raw/: Not a directory\n"],
+    [
+      "sort",
+      "C.UTF-8",
+      ["missing"],
+      "raw",
+      2,
+      "",
+      "sort: cannot read: missing: No such file or directory\n"
+    ],
+    ["sort", "C.UTF-8", ["empty"], "raw", 0, "", ""],
+    [
+      "sort",
+      "C.UTF-8",
+      ["raw"],
+      "raw",
+      0,
+      "\n\n\r\nb\nb\u0000a\nb\u0000z\nÃ\nî\nï»¿\nð\nþ\nÿ\nÿ\nÿ\n",
+      ""
+    ],
+    ["sort", "C.UTF-8", ["Δ"], "raw", 2, "", "sort: cannot read: Δ: No such file or directory\n"],
+    [
+      "sort",
+      "C.UTF-8",
+      ["répertoire"],
+      "raw",
+      2,
+      "",
+      "sort: cannot read: répertoire: No such file or directory\n"
+    ],
+    [
+      "sort",
+      "C.UTF-8",
+      ["é:Z"],
+      "raw",
+      2,
+      "",
+      "sort: cannot read: 'é:Z': No such file or directory\n"
+    ],
+    ["sort", "C.UTF-8", [], "empty", 0, "", ""],
+    ["sort", "C.UTF-8", [], "groups", 0, "\n\na\na\na\nb\nb\nb\nc\nc\nc\n", ""],
+    ["uniq", "C", [], "groups", 0, "\na\nb\nc\na\nb\n", ""],
+    [
+      "uniq",
+      "C",
+      ["-c"],
+      "groups",
+      0,
+      "      2 \n      2 a\n      1 b\n      3 c\n      1 a\n      2 b\n",
+      ""
+    ],
+    ["uniq", "C", ["-cd"], "groups", 0, "      2 \n      2 a\n      3 c\n      2 b\n", ""],
+    ["uniq", "C", ["-du"], "groups", 0, "", ""],
+    ["uniq", "C", ["-u"], "groups", 0, "b\na\n", ""],
+    ["uniq", "C", ["-dc"], "groups", 0, "      2 \n      2 a\n      3 c\n      2 b\n", ""],
+    ["uniq", "C", ["-cu"], "groups", 0, "      1 b\n      1 a\n", ""],
+    ["uniq", "C", ["-d"], "groups", 0, "\na\nc\nb\n", ""],
+    [
+      "uniq",
+      "C",
+      ["--count", "--repeated"],
+      "groups",
+      0,
+      "      2 \n      2 a\n      3 c\n      2 b\n",
+      ""
+    ],
+    [
+      "uniq",
+      "C",
+      ["-zc"],
+      "nul",
+      0,
+      "      1 b\nz\u0000      1 \u0000      2 a\u0000      1 b\nz\u0000      1 a\u0000",
+      ""
+    ],
+    [
+      "uniq",
+      "C",
+      ["--unique", "--zero-terminated"],
+      "nul",
+      0,
+      "b\nz\u0000\u0000b\nz\u0000a\u0000",
+      ""
+    ],
+    [
+      "uniq",
+      "C",
+      ["-c"],
+      "raw",
+      0,
+      "      1 ÿ\n      1 þ\n      2 ÿ\n      2 \n      1 b\u0000z\n      1 b\u0000a\n      1 b\n      1 ï»¿\n      1 \r\n      1 ð\n      1 î\n      1 Ã\n",
+      ""
+    ],
+    [
+      "uniq",
+      "C",
+      ["-c", "-", "-"],
+      "raw",
+      0,
+      "      1 ÿ\n      1 þ\n      2 ÿ\n      2 \n      1 b\u0000z\n      1 b\u0000a\n      1 b\n      1 ï»¿\n      1 \r\n      1 ð\n      1 î\n      1 Ã\n",
+      ""
+    ],
+    [
+      "uniq",
+      "C",
+      ["groups", "-c"],
+      "raw",
+      0,
+      "      2 \n      2 a\n      1 b\n      3 c\n      1 a\n      2 b\n",
+      ""
+    ],
+    ["uniq", "C", ["--", "-x"], "raw", 0, "z\na\n", ""],
+    [
+      "uniq",
+      "C",
+      ["-Q"],
+      "raw",
+      1,
+      "",
+      "uniq: invalid option -- 'Q'\nTry 'uniq --help' for more information.\n"
+    ],
+    [
+      "uniq",
+      "C",
+      ["--c"],
+      "raw",
+      1,
+      "",
+      "uniq: option '--c' is ambiguous; possibilities: '--count' '--check-chars'\nTry 'uniq --help' for more information.\n"
+    ],
+    [
+      "uniq",
+      "C",
+      ["--unknown"],
+      "raw",
+      1,
+      "",
+      "uniq: unrecognized option '--unknown'\nTry 'uniq --help' for more information.\n"
+    ],
+    [
+      "uniq",
+      "C",
+      ["--count=x"],
+      "raw",
+      1,
+      "",
+      "uniq: option '--count' doesn't allow an argument\nTry 'uniq --help' for more information.\n"
+    ],
+    [
+      "uniq",
+      "C",
+      ["-f"],
+      "raw",
+      1,
+      "",
+      "uniq: option requires an argument -- 'f'\nTry 'uniq --help' for more information.\n"
+    ],
+    [
+      "uniq",
+      "C",
+      ["a", "b", "c"],
+      "raw",
+      1,
+      "",
+      "uniq: extra operand 'c'\nTry 'uniq --help' for more information.\n"
+    ],
+    ["uniq", "C", ["."], "raw", 1, "", "uniq: error reading '.': Is a directory\n"],
+    ["uniq", "C", ["raw/"], "raw", 1, "", "uniq: raw/: Not a directory\n"],
+    ["uniq", "C", ["missing"], "raw", 1, "", "uniq: missing: No such file or directory\n"],
+    ["uniq", "C", ["empty"], "raw", 0, "", ""],
+    ["uniq", "C", ["raw"], "raw", 0, "ÿ\nþ\nÿ\n\nb\u0000z\nb\u0000a\nb\nï»¿\n\r\nð\nî\nÃ\n", ""],
+    ["uniq", "C", ["Δ"], "raw", 1, "", "uniq: ''$'\\316\\224': No such file or directory\n"],
+    [
+      "uniq",
+      "C",
+      ["répertoire"],
+      "raw",
+      1,
+      "",
+      "uniq: 'r'$'\\303\\251''pertoire': No such file or directory\n"
+    ],
+    ["uniq", "C", ["é:Z"], "raw", 1, "", "uniq: ''$'\\303\\251'':Z': No such file or directory\n"],
+    ["uniq", "C", [], "empty", 0, "", ""],
+    ["uniq", "C", [], "groups", 0, "\na\nb\nc\na\nb\n", ""],
+    ["uniq", "C.UTF-8", [], "groups", 0, "\na\nb\nc\na\nb\n", ""],
+    [
+      "uniq",
+      "C.UTF-8",
+      ["-c"],
+      "groups",
+      0,
+      "      2 \n      2 a\n      1 b\n      3 c\n      1 a\n      2 b\n",
+      ""
+    ],
+    ["uniq", "C.UTF-8", ["-cd"], "groups", 0, "      2 \n      2 a\n      3 c\n      2 b\n", ""],
+    ["uniq", "C.UTF-8", ["-du"], "groups", 0, "", ""],
+    ["uniq", "C.UTF-8", ["-u"], "groups", 0, "b\na\n", ""],
+    ["uniq", "C.UTF-8", ["-dc"], "groups", 0, "      2 \n      2 a\n      3 c\n      2 b\n", ""],
+    ["uniq", "C.UTF-8", ["-cu"], "groups", 0, "      1 b\n      1 a\n", ""],
+    ["uniq", "C.UTF-8", ["-d"], "groups", 0, "\na\nc\nb\n", ""],
+    [
+      "uniq",
+      "C.UTF-8",
+      ["--count", "--repeated"],
+      "groups",
+      0,
+      "      2 \n      2 a\n      3 c\n      2 b\n",
+      ""
+    ],
+    [
+      "uniq",
+      "C.UTF-8",
+      ["-zc"],
+      "nul",
+      0,
+      "      1 b\nz\u0000      1 \u0000      2 a\u0000      1 b\nz\u0000      1 a\u0000",
+      ""
+    ],
+    [
+      "uniq",
+      "C.UTF-8",
+      ["--unique", "--zero-terminated"],
+      "nul",
+      0,
+      "b\nz\u0000\u0000b\nz\u0000a\u0000",
+      ""
+    ],
+    [
+      "uniq",
+      "C.UTF-8",
+      ["-c"],
+      "raw",
+      0,
+      "      1 ÿ\n      1 þ\n      2 ÿ\n      2 \n      1 b\u0000z\n      1 b\u0000a\n      1 b\n      1 ï»¿\n      1 \r\n      1 ð\n      1 î\n      1 Ã\n",
+      ""
+    ],
+    [
+      "uniq",
+      "C.UTF-8",
+      ["-c", "-", "-"],
+      "raw",
+      0,
+      "      1 ÿ\n      1 þ\n      2 ÿ\n      2 \n      1 b\u0000z\n      1 b\u0000a\n      1 b\n      1 ï»¿\n      1 \r\n      1 ð\n      1 î\n      1 Ã\n",
+      ""
+    ],
+    [
+      "uniq",
+      "C.UTF-8",
+      ["groups", "-c"],
+      "raw",
+      0,
+      "      2 \n      2 a\n      1 b\n      3 c\n      1 a\n      2 b\n",
+      ""
+    ],
+    ["uniq", "C.UTF-8", ["--", "-x"], "raw", 0, "z\na\n", ""],
+    [
+      "uniq",
+      "C.UTF-8",
+      ["-Q"],
+      "raw",
+      1,
+      "",
+      "uniq: invalid option -- 'Q'\nTry 'uniq --help' for more information.\n"
+    ],
+    [
+      "uniq",
+      "C.UTF-8",
+      ["--c"],
+      "raw",
+      1,
+      "",
+      "uniq: option '--c' is ambiguous; possibilities: '--count' '--check-chars'\nTry 'uniq --help' for more information.\n"
+    ],
+    [
+      "uniq",
+      "C.UTF-8",
+      ["--unknown"],
+      "raw",
+      1,
+      "",
+      "uniq: unrecognized option '--unknown'\nTry 'uniq --help' for more information.\n"
+    ],
+    [
+      "uniq",
+      "C.UTF-8",
+      ["--count=x"],
+      "raw",
+      1,
+      "",
+      "uniq: option '--count' doesn't allow an argument\nTry 'uniq --help' for more information.\n"
+    ],
+    [
+      "uniq",
+      "C.UTF-8",
+      ["-f"],
+      "raw",
+      1,
+      "",
+      "uniq: option requires an argument -- 'f'\nTry 'uniq --help' for more information.\n"
+    ],
+    [
+      "uniq",
+      "C.UTF-8",
+      ["a", "b", "c"],
+      "raw",
+      1,
+      "",
+      "uniq: extra operand ‘c’\nTry 'uniq --help' for more information.\n"
+    ],
+    ["uniq", "C.UTF-8", ["."], "raw", 1, "", "uniq: error reading '.': Is a directory\n"],
+    ["uniq", "C.UTF-8", ["raw/"], "raw", 1, "", "uniq: raw/: Not a directory\n"],
+    ["uniq", "C.UTF-8", ["missing"], "raw", 1, "", "uniq: missing: No such file or directory\n"],
+    ["uniq", "C.UTF-8", ["empty"], "raw", 0, "", ""],
+    [
+      "uniq",
+      "C.UTF-8",
+      ["raw"],
+      "raw",
+      0,
+      "ÿ\nþ\nÿ\n\nb\u0000z\nb\u0000a\nb\nï»¿\n\r\nð\nî\nÃ\n",
+      ""
+    ],
+    ["uniq", "C.UTF-8", ["Δ"], "raw", 1, "", "uniq: Δ: No such file or directory\n"],
+    [
+      "uniq",
+      "C.UTF-8",
+      ["répertoire"],
+      "raw",
+      1,
+      "",
+      "uniq: répertoire: No such file or directory\n"
+    ],
+    ["uniq", "C.UTF-8", ["é:Z"], "raw", 1, "", "uniq: 'é:Z': No such file or directory\n"],
+    ["uniq", "C.UTF-8", [], "empty", 0, "", ""],
+    ["uniq", "C.UTF-8", [], "groups", 0, "\na\nb\nc\na\nb\n", ""]
+  ]
+}

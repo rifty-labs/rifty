@@ -11,24 +11,40 @@ const NAMED: Readonly<Record<number, string>> = {
 };
 
 export function shellEscape(word: string): string {
+  return quoteName(word, false, 'shell');
+}
+
+export function quoteName(
+  word: string,
+  utf8: boolean,
+  style: 'shell' | 'diagnostic' | 'always',
+): string {
   if (word === '') return "''";
-  const plain = /^[ -~]*$/u.test(word);
-  if (plain && !/[ !"$&'()*;<=>?[\\^`|]|^[#~]|^[{}]$/u.test(word)) return word;
+  const escape = utf8 ? /[\p{Cc}\p{Cn}\p{Zl}\p{Zp}]/u : /[^ -~]/u;
+  if (
+    style !== 'always' &&
+    !(style === 'diagnostic' && word.includes(':')) &&
+    !escape.test(word) &&
+    !/[ !"$&'()*;<=>?[\\^`|]|^[#~]|^[{}]$/u.test(word)
+  )
+    return word;
   // A `'` among characters that mean the same inside `"…"`.
   if (/^(?:[#~]|[\w%+,\-./:\]@' ])[\w%+,\-./:\]@' ]*$/u.test(word) && word.includes("'"))
     return `"${word}"`;
   let out = "'";
   let escaped = false;
-  for (const byte of new TextEncoder().encode(word)) {
-    if (byte < 0x20 || byte > 0x7e) {
+  const encoder = new TextEncoder();
+  for (const char of word) {
+    if (escape.test(char)) {
       if (!escaped) out += "'$'";
       escaped = true;
-      out += NAMED[byte] ?? `\\${byte.toString(8).padStart(3, '0')}`;
+      for (const byte of encoder.encode(char))
+        out += NAMED[byte] ?? `\\${byte.toString(8).padStart(3, '0')}`;
       continue;
     }
-    if (escaped && byte !== 0x27) out += "''";
+    if (escaped && char !== "'") out += "''";
     escaped = false;
-    out += byte === 0x27 ? "'\\''" : String.fromCharCode(byte);
+    out += char === "'" ? "'\\''" : char;
   }
   return `${out}'`;
 }

@@ -30,6 +30,8 @@ const SYNOPSIS: Record<string, string> = {
   kill: 'send a signal to a job or a process',
   wait: 'wait for background jobs to end',
   tail: 'print the trailing lines of files',
+  sort: 'sort lines of files or stdin',
+  uniq: 'filter or count adjacent matching lines',
   wc: 'count lines, words and bytes',
   basename: 'strip directory and suffix from a path',
   dirname: 'strip the last component from a path',

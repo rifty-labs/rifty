@@ -20,6 +20,6 @@ against live dash). Left:
   (`runtime-js.bin-launcher`); a `sh` shadowed on `PATH`.
 - `spawnSync` / `execFileSync` of a sh file (`child_process.spawnSync`, COI Node programs only).
 - `exec node -e` / `-v` in the process itself (now a child of it).
-- `sed` past `s`, `awk`, `sort`, `tr`, `cut`: commands, refused by name or `not found`.
+- `sed` past `s`, `awk`, `tr`, `cut`: commands, refused by name or `not found`.
 - Execute bit: a file without it starts or is found on `PATH` (Linux: 126 / skipped).
 - The process name after `exec` (`ps`).

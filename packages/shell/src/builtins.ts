@@ -22,7 +22,6 @@ import { echo } from './commands/echo.ts';
 import { git } from './commands/git.ts';
 import { grep } from './commands/grep.ts';
 import { head } from './commands/head.ts';
-import { help } from './commands/help.ts';
 import { ls } from './commands/ls.ts';
 import { mkdir } from './commands/mkdir.ts';
 import { mv } from './commands/mv.ts';
@@ -66,8 +65,11 @@ export function builtinCommands(
     clear,
     touch,
     head,
-    help: help(listRegisteredCommandNames),
+    help: async (args, ctx) =>
+      (await import('./commands/help.ts')).help(listRegisteredCommandNames)(args, ctx),
     tail,
+    sort: async (args, ctx) => (await import('./commands/sort.ts')).sort(args, ctx),
+    uniq: async (args, ctx) => (await import('./commands/uniq.ts')).uniq(args, ctx),
     wc,
     basename,
     dirname,
