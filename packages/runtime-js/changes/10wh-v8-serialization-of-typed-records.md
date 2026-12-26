@@ -1,0 +1,1 @@
+- Speed up `node:v8.serialize` for dates, maps, sets, regular expressions and binary data. Ignore `Symbol.toStringTag` getters during dispatch, leaving view tags to Node’s host-object writer.
