@@ -1,0 +1,1 @@
+- Skip source decoding and format detection for `import.meta.resolve()` and file asset paths while preserving read errors and twin redirects.
