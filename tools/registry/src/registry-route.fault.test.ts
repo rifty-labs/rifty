@@ -784,7 +784,10 @@ describe('native package managers in a lock lane', () => {
   });
 
   it.each(['lock', 'live'] as const)('a %s lane prints no update notice (#1610)', (mode) => {
-    const env: NodeJS.ProcessEnv = { NPM_CONFIG_UPDATE_NOTIFIER: 'true' };
+    const env: NodeJS.ProcessEnv = {
+      NPM_CONFIG_UPDATE_NOTIFIER: 'true',
+      'pnpm_config_update-notifier': 'true',
+    };
     registryLaneEnv(mode, { tier: 'coi', env });
     const notifier = Object.entries(env).filter(([key]) => /update.notifier/i.test(key));
     expect(notifier).toEqual([
