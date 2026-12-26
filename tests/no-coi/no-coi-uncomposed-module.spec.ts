@@ -1318,59 +1318,53 @@ for (const setWorker of [SET_WORKER, SET_NO_ZLIB_WORKER])
   });
 
 /**
- * The global `WebSocket`, `CloseEvent`, `MessageEvent` are the base's: the browser's classes, in
- * every set as in stock (map item 7, probe 2026-12-26). Stock is the reference, not Node: what the
- * global is, and a socket to a port nothing listens on. No loopback server: a loopback URL's route
- * is `net/global-websocket-loopback`'s to change.
+ * The global `WebSocket` (the keepalive's Proxy over the browser's class), `CloseEvent`, `MessageEvent`
+ * are the base's: the no-COI owner and child boot install them whatever the groups (map item 7, probe
+ * 2026-12-26). Stock is the reference, not Node: what the global is, and a socket that fails. A
+ * non-local host: a loopback URL goes through net once `net/global-websocket-loopback` lands, and a
+ * set without net then refuses it. The program waits for the socket alone: no hold, no file.
  */
 const wsProbe = `
 import { writeFileSync } from 'node:fs';
-const [realm, port] = process.argv.slice(2);
+const realm = process.argv[2];
 const lines = ['WebSocket', 'CloseEvent', 'MessageEvent'].map((name) => {
   const value = globalThis[name];
   const d = Object.getOwnPropertyDescriptor(globalThis, name);
   return [name, typeof value, value.name, value.length, String(value), Reflect.ownKeys(value).map(String).join(' '),
     Object.getPrototypeOf(value).name, d.writable, d.enumerable, d.configurable].join(' | ');
 });
-lines.push(await new Promise((resolve) => {
-  const seen = [];
-  try {
-    const socket = new WebSocket(\`ws://127.0.0.1:\${port}/\`);
-    socket.onerror = (event) => seen.push(event.type);
-    socket.onclose = (event) => resolve([...seen, 'close', event.code, event.wasClean].join(' '));
-  } catch (error) {
-    resolve(\`throws \${error.name} \${error.message}\`);
-  }
-}));
-writeFileSync(\`/absent/ws-\${realm}.txt\`, lines.join('\\n'));
+const write = (last) => writeFileSync(\`/absent/ws-\${realm}.txt\`, [...lines, last].join('\\n'));
+const seen = [];
+try {
+  const socket = new WebSocket('ws://rifty.invalid:1/');
+  const late = setTimeout(() => { write([...seen, 'no close in 10 s'].join(' ')); process.exit(1); }, 10_000);
+  late.unref();
+  socket.onerror = (event) => seen.push(event.type);
+  socket.onclose = (event) => {
+    clearTimeout(late);
+    write([...seen, 'close', event.code, event.wasClean].join(' '));
+  };
+} catch (error) {
+  write(\`throws \${error.name} \${error.message}\`);
+}
 `;
 const wsOwner = `
-const port = process.argv[3];
 import('./ws.mjs').then(() => {
-  const child = require('node:child_process').fork('./ws.mjs', ['child', port], { silent: true });
+  const child = require('node:child_process').fork('./ws.mjs', ['child'], { silent: true });
   child.stderr.on('data', (chunk) => process.stderr.write(chunk));
   child.on('close', (code) => { process.exitCode = code; });
 });
 `;
 
-test("the frontend-build set's global WebSocket is stock's: the same classes, a socket to a dead port errors, closes 1006 and lets the program end", async ({
+test("the frontend-build set's global WebSocket is stock's: the same classes, a failed socket errors, closes 1006 and holds the program until then", async ({
   page,
   browserName,
 }) => {
   test.skip(browserName !== 'chromium', 'chromium lane: the set fixture');
   test.setTimeout(120_000);
-  // A port of the machine nothing listens on.
-  const { createServer } = await import('node:net');
-  const probeServer = createServer();
-  const port = await new Promise<number>((resolve) =>
-    probeServer.listen(0, '127.0.0.1', () =>
-      resolve((probeServer.address() as { port: number }).port),
-    ),
-  );
-  await new Promise((resolve) => probeServer.close(resolve));
   await page.goto('/no-coi-harness.html');
   const realms = await page.evaluate(
-    async ({ root, workers, files, port }) => {
+    async ({ root, workers, files }) => {
       const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
       const read: Record<string, unknown> = {};
       for (const [name, worker] of Object.entries(workers)) {
@@ -1383,12 +1377,17 @@ test("the frontend-build set's global WebSocket is stock's: the same classes, a 
         try {
           for (const [path, source] of Object.entries(files))
             await sandbox.fs.writeFile(`/absent/${path}`, source);
-          const text = async (path: string) =>
-            new TextDecoder().decode(await sandbox.fs.readFile(path)).split('\n');
+          const text = async (path: string) => {
+            try {
+              return new TextDecoder().decode(await sandbox.fs.readFile(path)).split('\n');
+            } catch {
+              return ['missing'];
+            }
+          };
           const probed = await sandbox.toolchain.runBin({
             cwd: '/absent',
             binPath: '/absent/node_modules/.bin/ws-probe',
-            args: ['owner', String(port)],
+            args: ['owner'],
           });
           read[name] = {
             exitCode: probed.exitCode,
@@ -1412,7 +1411,6 @@ test("the frontend-build set's global WebSocket is stock's: the same classes, a 
         'ws-owner.cjs': wsOwner,
         'node_modules/.bin/ws-probe': "import('../../ws-owner.cjs');\n",
       },
-      port,
     },
   );
   const { coi, stock, set } = realms as {

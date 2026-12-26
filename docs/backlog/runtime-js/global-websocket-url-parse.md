@@ -3,7 +3,7 @@ area: runtime-js
 status: draft
 title: A program's global WebSocket resolves a non-URL against its Worker's URL and dials it; Node throws SyntaxError
 created: 2026-12-26
-why: "`new WebSocket('not a url')` opens a socket to the page's own origin under the Worker script's path, where Node throws at the call"
+why: "`new WebSocket('not a url')` constructs a socket to the page's own origin under the Worker script's path, where Node throws at the call"
 sources: ["probe 2026-12-26 (epic no-coi-composable-sandbox, WebSocket and I5): Chromium 148, no-COI stock and frontend-build set, owner `runBin` and fork child"]
 code: [packages/runtime-js/src/builtins/host-async-keepalive.ts]
 ---
@@ -24,8 +24,8 @@ Node v24.16.0, `node -e "for (const u of ['not a url','ws://127.0.0.1:1/#frag','
 rifty, the same calls, all four realms alike:
 
 - `'not a url'`: no throw; `url` `ws://127.0.0.1:5411/@fs/<repo>/packages/workbench/src/workers/not%20a%20url`
-  (stock; the set: its fixture's directory) — a socket to the dev server, and the Worker script's path in the
-  program's hands.
+  (stock; the set: its fixture's directory) — a socket aimed at the dev server (the probe closed it at once: whether
+  the upgrade reaches it is not recorded), and the Worker script's path in the program's hands.
 - `#frag`, `ftp:`: `DOMException` `SyntaxError` too, Chromium's messages ("Failed to construct 'WebSocket': The URL
   contains a fragment identifier ('frag'). …", "… The URL's scheme must be either 'http', 'https', 'ws', or 'wss'.
   'ftp' is not allowed.").

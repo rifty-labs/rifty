@@ -18,10 +18,12 @@ a loopback URL must name the project.
 Reproduce: a `ws` server on 3000 and `new WebSocket('ws://localhost:3000')` in one program; Node
 opens, rifty fires `error`, or opens a foreign server of the host machine.
 
-Probe 2026-12-26 (Chromium 148, no-COI stock and the frontend-build set, owner and fork child): a program's own
-`http.createServer` on 127.0.0.1 answers its `http.get` and `fetch`; its `new WebSocket` to the same port gets
-`error`, close 1006, and the server sees no upgrade. To a port only the test's own Node process listens on,
-`http.get`/`fetch` get ECONNREFUSED and `new WebSocket` opens to that process. Node 24.16 opens both.
+Probe 2026-12-26 (Chromium 148, no-COI, owner and fork child). Stock: a program's own `http.createServer` on
+127.0.0.1 answers its `http.get` and `fetch`; its `new WebSocket` to the same port gets `error`, close 1006, and the
+server sees no upgrade. To a port only the test's own Node process listens on, `http.get`/`fetch` get ECONNREFUSED
+and `new WebSocket` opens to that process. The frontend-build set (no net, no fetch): `createServer` and `http.get`
+throw naming 'net', `fetch` rejects naming 'fetch'; `new WebSocket` opens to the machine's process, as stock's. Node
+24.16 opens both.
 
 ## Next
 
