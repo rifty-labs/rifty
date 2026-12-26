@@ -72,6 +72,11 @@
  * 2026-12-26, start set + runner: 1835000/614000 → 1840000/616000 (the manager's decision). Cause: PRs in work
  * together, no leak. main 1831293/612398 (queue job 160372659082); #1492 +1268/+361, #1590 +2842/+1065,
  * #1471 about +909. The first three, not a run: 1835403/613824.
+ * 2026-12-26, start set + runner: 1840000/616000 → 1843000/617500 (the manager's decision). Cause: three PRs in
+ * work together, no leak. #1522, Node's global names in a program's realm: main 1836539/614697 (queue
+ * 51902546869), with it gzip 616172 (probe 51904605346 at b60bd8b376, min not printed, within 1840000), then
+ * about 615960 by estimate, its list shortened; #1488 +1300/+500, CallSites +1663/+595. Sums, not a run:
+ * at most 1842963, about 617055.
  * Raw reports/requests: docs/backlog/toolchain-build/reference/client-bundle-budget-evidence.json.
  */
 export const CLIENT_BUNDLE_BUDGETS = {
@@ -83,7 +88,7 @@ export const CLIENT_BUNDLE_BUDGETS = {
 
 /** Start set + what runs a program, both fetched at every boot (ADR-0620). */
 export const CLIENT_BUNDLE_BOOT_BUDGETS = {
-  toolchain: { min: 1_840_000, gzip: 616_000 },
+  toolchain: { min: 1_843_000, gzip: 617_500 },
 };
 
 /** The report must already include all readiness-joined JS requests. */
