@@ -24,7 +24,7 @@ Env-data/SHARE_ENV need the kernel spawn channel for cross-realm.
 | `worker_threads.SHARE_ENV` v11.14 | export symbol; same-realm aliases `process.env`; cross-realm needs shared-env channel (partial-but-honest) | worker_threads.ts |
 | `getEnvironmentData/setEnvironmentData` v15.12 | module-scoped `structuredClone` Map; cross-realm rides spawn init payload | worker_threads.ts |
 
-Excluded (fidelity-blocked, loud-stub catch-all): `PerformanceNodeTiming`, `PerformanceObserver.observe` of native types.
+Excluded (fidelity-blocked, loud-stub catch-all): `PerformanceNodeTiming`. Native observer types are skipped with a warning (compat `process.md`).
 Real-parallelism side: see kernel/real-worker-threads.
 
 ## Options or Next

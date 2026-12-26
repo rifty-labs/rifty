@@ -1,8 +1,10 @@
-/** A guest realm's calls to the ledger above it: the RPC names and a child's lease of a pid there. */
+/** A guest realm's calls to the ledger above it: names, payloads, a child's lease of a pid there. */
 
-import { positivePid, rpcRecord, signalMask } from './process-control-frame.ts';
+import type { SyncRpcCallerContext } from './ipc/sync-handlers.ts';
+import { decodeIpcFrame, positivePid, rpcRecord, signalMask } from './process-control-frame.ts';
+import type { ProcessListeningControl } from './process-handle.ts';
 import type { ProcessFederationLease, ProcessRecord } from './process-record.ts';
-import { rpcString } from './process-snapshot.ts';
+import { rpcString, tableLine } from './process-snapshot.ts';
 import { readKernelSyncApi } from './shared-globals.ts';
 
 export const PROCESS_RESERVE_RPC = 'process.reserve';
@@ -33,7 +35,7 @@ export function reserveProcessFederation(
     throw new Error('process federation requested without an upstream kernel authority');
   }
   const pid = positivePid(
-    upstream.call(PROCESS_RESERVE_RPC, { command, ppid, cwd }),
+    upstream.call(PROCESS_RESERVE_RPC, { command: tableLine(command), ppid, cwd }),
     'process.reserve reply',
   );
   let state: 'reserved' | 'committed' | 'closed' = 'reserved';
@@ -73,6 +75,16 @@ export function reserveProcessFederation(
   };
 }
 
+export function rpcOwner(
+  context: SyncRpcCallerContext | undefined,
+  method: string,
+): { readonly pid: number; readonly route: SyncRpcCallerContext } {
+  return {
+    pid: positivePid(context?.callerPid, `${method} caller`),
+    route: context as SyncRpcCallerContext,
+  };
+}
+
 /** `ESRCH`: a signal ended the parent, and its realm has been sent the word of it. */
 export function childRefused(
   method: string,
@@ -104,6 +116,34 @@ export function decodeProcessSettlement(payload: unknown): {
     throw new TypeError('process.settle requires exactly one of code or signal');
   }
   return { pid, code, signal };
+}
+
+export function decodeProcessListening(payload: unknown): ProcessListeningControl {
+  const record = rpcRecord(payload, ['pid', 'ports', 'previewScope'], PROCESS_LISTENING_RPC);
+  const pid = positivePid(record.pid, 'process.listening pid');
+  const previewScope =
+    record.previewScope === null
+      ? undefined
+      : rpcString(record.previewScope, 'process.listening previewScope');
+  try {
+    const frame = decodeIpcFrame({
+      kind: 'control:listening',
+      ports: record.ports,
+      ...(previewScope === undefined ? {} : { previewScope }),
+    });
+    if (frame.kind !== 'control:listening') throw new TypeError('unreachable frame kind');
+    return {
+      pid,
+      ports: [...frame.ports],
+      ...(frame.previewScope
+        ? {
+            previewScope: frame.previewScope,
+          }
+        : {}),
+    };
+  } catch {
+    throw new TypeError('process.listening ports must be unique valid TCP ports');
+  }
 }
 
 export function decodeCaughtSignals(payload: unknown): {

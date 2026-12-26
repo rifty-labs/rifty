@@ -44,6 +44,34 @@ test('a script runner guest runs sh -c with PATH bins as Node does', async ({ pa
   }
 });
 
+const LOG_PROGRAM = `
+const git = require('simple-git')();
+(async () => {
+  const { latest, total } = await git.log();
+  console.log(JSON.stringify([total, latest.message, latest.refs]));
+  const between = await git.log({ from: 'HEAD~1', to: 'HEAD' });
+  console.log(JSON.stringify([between.total, between.latest.hash === latest.hash]));
+  const own = await git.log({ format: { who: '%an', at: '%ad' }, '--date': 'raw' });
+  console.log(JSON.stringify([own.latest.who, /^\\d+ [+-]\\d{4}$/.test(own.latest.at)]));
+  const { diff } = (await git.log(['--stat=4096'])).latest;
+  console.log(JSON.stringify(diff));
+  const { files, insertions } = await git.diffSummary(['HEAD~1', 'HEAD']);
+  console.log(JSON.stringify([files, insertions]));
+  const named = await git.log({ from: 'HEAD~1', to: 'HEAD', '--name-status': null });
+  console.log(JSON.stringify([named.total, named.latest.diff.files[0].status]));
+  const kept = await git.stashList();
+  console.log(JSON.stringify([kept.total, kept.latest.message]));
+})();
+`;
+const LOG_PROGRAM_OUTPUT = `[4,"one line","HEAD -> topic"]
+[1,true]
+["T",true]
+{"changed":1,"deletions":0,"insertions":1,"files":[{"file":".npmrc","changes":1,"insertions":1,"deletions":0,"binary":false}]}
+[[{"file":".npmrc","changes":1,"insertions":1,"deletions":0,"binary":false}],1]
+[1,"M"]
+[1,"On topic: kept"]
+`;
+
 // Readings: Node 24.16.0, git 2.53.0, simple-git 3.36.0 on Linux, 2026-12-23.
 test('programs run git: a script, simple-git, an npm script', async ({ page }) => {
   test.setTimeout(180_000);
@@ -130,6 +158,12 @@ const status = async () => {
     expect(await run('node rename.cjs')).toBe('128 "" Not implemented: git.gitfile\n'.repeat(2));
     expect((await execLine(page, 'git branch -m taken')).exit).toBe(128);
     expect(await run('cd .. && git branch --show-current')).toBe('topic\n');
+    await writeOwnerFile(page, '/scratch/.npmrc', `${files['.npmrc']}fund=false\n`);
+    await run("git add .npmrc && git commit -m 'one line'");
+    await writeOwnerFile(page, '/scratch/.npmrc', '');
+    await run('git stash push -m kept');
+    await writeOwnerFile(page, '/scratch/log.cjs', LOG_PROGRAM);
+    expect(await run('node log.cjs')).toBe(LOG_PROGRAM_OUTPUT);
   } finally {
     await closeOwner(page);
   }

@@ -9,7 +9,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { runNodeEntry } from '../builtins/node-entry.ts';
 import { setActiveNodeProcessBootstrap } from '../builtins/process-bootstrap-identity.ts';
 import { NodeProcess } from '../builtins/process.ts';
-import { awaitDrain, handleRealmUncaughtError, resetKeepalive } from './event-loop-keepalive.ts';
+import { awaitDrain, resetKeepalive } from './event-loop-keepalive.ts';
+import { handleRealmUncaughtError } from './realm-error-traps.ts';
 
 const originalProcess = Object.getOwnPropertyDescriptor(globalThis, 'process');
 afterEach(() => {

@@ -89,10 +89,11 @@ it('`help`, Tab and `hasCommand` know them', async () => {
 it('a job that is a function, `eval` or a sourced file is a shell in the process table', async () => {
   const started: string[] = [];
   const processes: ShellProcesses = {
+    list: () => [],
     signal: () => 'ESRCH',
     start: (command) => {
       started.push(command);
-      return { pid: started.length, close: () => {} };
+      return { pid: started.length, runs: () => {}, close: () => {} };
     },
   };
   const shell = new Shell({ cwd: '/', fileSystem: new MemoryFsSync(), processes });

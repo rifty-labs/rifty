@@ -31,5 +31,4 @@ Counted 2026-12-24 (uses of a construct, one per line):
 | `kill` | 2 | 68 | 20 |
 | `wait` | 4 | 1 | 10 |
 | `cmd &` | 7 | 97 | not counted |
-| `pkill`, `pgrep`, `lsof` | not counted | 170 | not counted |
 | `PPID` | not counted | not counted | 0 |

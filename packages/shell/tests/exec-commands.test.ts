@@ -26,7 +26,7 @@ const files = {
 const at = {
   cwd: '/p',
   env: { PATH: '/p/node_modules/.bin:/usr/local/bin:/usr/bin:/bin' },
-  programs: ['node', 'ps', 'kill'],
+  programs: ['node', 'ps'],
 };
 // The shell-less executor reads the realm's sync mirror; the stock one is given the same.
 const mirror = syncMirror();
@@ -108,7 +108,7 @@ describe('exec without the shell', () => {
     ['/p/hello', { kind: 'node', argv: ['/p/hello'], cwd: '/p' }],
     ['hello-bin', { kind: 'node', argv: ['/p/node_modules/.bin/hello-bin'], cwd: '/p' }],
     ['node', { kind: 'machine', name: 'node' }],
-    ['/bin/kill', { kind: 'machine', name: 'kill' }],
+    ['/bin/ps', { kind: 'machine', name: 'ps' }],
     ['missing', { kind: 'error', code: 'ENOENT' }],
     ['./missing', { kind: 'error', code: 'ENOENT' }],
     ['./bad', { kind: 'error', code: 'ENOENT' }],

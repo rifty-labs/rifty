@@ -32,7 +32,7 @@ import { isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import type { CommandContext } from '../types.ts';
 import { throwIfStorageFailure } from './_git-errors.ts';
 import { GitUsageError } from './_git-options.ts';
-import { hasGlobMeta } from './_glob.ts';
+import { assertNoPattern, assertOnlyNamed } from './_git-pathspec.ts';
 
 /**
  * The facade returned by {@link makeGit}. Its named interface (`Git`) is not on
@@ -302,14 +302,16 @@ export function renderCheckoutError(e: unknown, ctx: CommandContext): number {
     return 128;
   }
   if (e instanceof GitUsageError) {
+    const { message, exitCode } = e;
     const lead =
-      e.exitCode === 128
-        ? 'fatal: '
-        : /^(usage|fatal|unknown option): |^no dir/.test(e.message)
-          ? ''
+      message.startsWith('error: ') ||
+      (exitCode !== 128 && /^(usage|fatal|unknown option): |^no dir/.test(message))
+        ? ''
+        : exitCode === 128
+          ? 'fatal: '
           : 'error: ';
-    ctx.stderr.write(`${lead}${e.message}${e.message.endsWith('\n') ? '' : '\n'}`);
-    return e.exitCode;
+    ctx.stderr.write(`${lead}${message}${message.endsWith('\n') ? '' : '\n'}`);
+    return exitCode;
   }
   if (
     e instanceof EmptyPathspecError ||
@@ -532,7 +534,7 @@ export function parseCheckout(args: string[]): CheckoutPlan {
   if (positionals.length + afterDashDash.length > 0 && dashDash !== -1) {
     if (positionals.length > 1) throw new NotImplementedError('git.checkout.args');
     for (const p of afterDashDash) {
-      if (hasGlobMeta(p)) throw new NotImplementedError('git.checkout.glob-pathspec');
+      assertNoPattern(p, 'checkout');
     }
     if (afterDashDash.length === 0 && positionals[0] !== undefined) {
       return { kind: 'ref', ref: positionals[0], force };
@@ -556,6 +558,10 @@ export async function prepareCheckout(
   mapPathspec: PathspecMapper = identityPathspec,
 ): Promise<PreparedCheckoutPlan> {
   const plan = parseCheckout(args);
+  const onlyNamed = (paths: readonly string[], source?: string): Promise<void> =>
+    assertOnlyNamed(g, 'checkout', paths, mapPathspec, {
+      revisions: source === undefined ? [] : [source],
+    });
   if (plan.kind === 'create') {
     return {
       kind: 'switch',
@@ -573,6 +579,7 @@ export async function prepareCheckout(
   }
   if (plan.kind === 'restore-explicit') {
     const { pathspecs, source } = plan;
+    await onlyNamed(pathspecs, source);
     return pathspecs.length === 0
       ? { kind: 'noop' }
       : {
@@ -613,22 +620,21 @@ export async function prepareCheckout(
       return { kind: 'switch', ref: arg, force, create: false };
     }
     const pathspec = mapPathspec(arg);
-    const guessed = hasGlobMeta(arg) ? undefined : await remoteBranch(arg, pathspec);
+    const guessed = /[*?[]/.test(arg) ? undefined : await remoteBranch(arg, pathspec);
     if (guessed) return guessed;
+    await onlyNamed([arg]);
     const tracked = await g.listFiles();
     // `s/` may be a submodule; the restore knows, and refuses a file.
     if (tracked.some((path) => pathspecMatch(`${path}/`, pathspec))) {
       return { kind: 'restore', pathspecs: [pathspec] };
     }
-    if (hasGlobMeta(arg)) throw new NotImplementedError('git.checkout.glob-pathspec');
+    assertNoPattern(arg, 'checkout');
     throw new PathspecError(arg);
   }
 
   const first = positionals[0] as string;
+  for (const typed of positionals.slice(1)) assertNoPattern(typed, 'checkout');
   const restSpecs = positionals.slice(1).map(mapPathspec);
-  for (const pathspec of restSpecs) {
-    if (hasGlobMeta(pathspec)) throw new NotImplementedError('git.checkout.glob-pathspec');
-  }
   if (await commitExists(g, first)) {
     const firstPathspec = mapPathspec(first);
     if (
@@ -638,9 +644,11 @@ export async function prepareCheckout(
     ) {
       return { kind: 'ambiguity', arg: first };
     }
+    await onlyNamed(positionals.slice(1), first);
     return { kind: 'restore', pathspecs: restSpecs, source: first };
   }
-  if (hasGlobMeta(first)) throw new NotImplementedError('git.checkout.glob-pathspec');
+  assertNoPattern(first, 'checkout');
+  await onlyNamed(positionals);
   return { kind: 'restore', pathspecs: positionals.map(mapPathspec) };
 }
 

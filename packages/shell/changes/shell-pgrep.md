@@ -1,0 +1,4 @@
+- `pgrep` and `pkill` (procps 4.0.4: `-f -x -i -n -o -P -c -a -l -d -e`, a signal) find processes by name or command line: `pkill -f "node server.js"`, `kill $(pgrep -f vite)`, `pgrep -f x | xargs kill`. Both were `command not found`. Node's process is named `MainThread`, as on Linux with Node 24: `pkill node` matches nothing, `pkill -f node` does.
+- `kill` as a program (`xargs kill`, `env kill`, `spawn('kill', …)`) takes every signal the shell's `kill` takes, with procps' texts; it knew `-USR2` alone.
+- API: `ShellProcesses.list()` gives the table's rows, `JobProcess.runs()` renames a job to the command it became; `createShellChildCommands` takes `processes` in place of `signal`.
+- API: `execBin` gets the file as it was named (`./tool`) as its fourth argument.

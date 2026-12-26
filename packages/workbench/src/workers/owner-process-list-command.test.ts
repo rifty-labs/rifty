@@ -22,6 +22,40 @@ describe('owner process-list command', () => {
     );
   });
 
+  // tree-kill 1.2.2 asks so; a pid without children is its "done".
+  it('names the children of one process, status 1 without any', async () => {
+    const shell = new Shell();
+    const rows = [
+      { pid: 1, ppid: 0, command: 'rifty' },
+      { pid: 2, ppid: 1, command: 'sh' },
+      { pid: 20, ppid: 2, command: 'node' },
+      { pid: 21, ppid: 2, command: 'node' },
+    ];
+    shell.registerCommand(
+      'ps',
+      createOwnerProcessListCommand(() => rows),
+    );
+    const run = async (line: string) => {
+      const { exitCode, stdout, stderr } = await shell.run(line);
+      return [exitCode, stdout, stderr];
+    };
+    expect(await run('ps -o pid --no-headers --ppid 2')).toEqual([0, '   20\n   21\n', '']);
+    expect(await run('ps -o pid --no-headers --ppid 20')).toEqual([1, '', '']);
+    expect(await run('ps --ppid 20 -o pid')).toEqual([1, '  PID\n', '']);
+    for (const form of [
+      '-o pid',
+      '-A --ppid 2 -o pid',
+      '--ppid 2',
+      '-A -o pid,comm',
+      '--ppid x -o pid',
+    ])
+      expect(await run(`ps ${form}`), form).toEqual([
+        1,
+        '',
+        `ps: Not implemented: workbench.ps (unsupported ps form: ps ${form})\n`,
+      ]);
+  });
+
   it('fails loudly for an unsupported ps form', async () => {
     const shell = new Shell();
     shell.registerCommand(

@@ -31,6 +31,11 @@ const LOCAL_MAX_WORKERS = 4;
 // into the test-ids artifact (the file says why).
 const LOOP_GAP = 'tools/ci/vitest-loop-gap.ts';
 
+// A hang guard, not a claim about speed: no row may use it as its assertion (one that means a time
+// asserts it). Vitest's own 5 s redded right rows on a busy CI runner (#1583, #1580); 30 s is over
+// 2x the slowest of them beside 8 busy loops on one core (11.4 s). A slower row sets its own limit.
+const HANG_GUARD_MS = 30_000;
+
 // File start order: isolate-host's longest first (the sequencer says why).
 const sequence = { sequencer: DurationSequencer };
 
@@ -51,6 +56,7 @@ const projects = [
         'tools/ci/**/*.test.ts',
       ],
       exclude: [...configDefaults.exclude, 'packages/isolate-host/**', 'packages/isolate-guest/**'],
+      testTimeout: HANG_GUARD_MS,
       environment: 'node',
       // Byte arrays compared by bytes, not Vitest's per-element walk (the file says why).
       setupFiles: [LOOP_GAP, 'tools/ci/vitest-byte-equality.ts'],
@@ -75,6 +81,7 @@ const projects = [
       name: 'conformance',
       server,
       include: ['tests/conformance/**/*.test.ts'],
+      testTimeout: HANG_GUARD_MS,
       environment: 'node',
       // Byte arrays compared by bytes, not Vitest's per-element walk (the file says why).
       setupFiles: [LOOP_GAP, 'tools/ci/vitest-byte-equality.ts'],
@@ -85,6 +92,7 @@ const projects = [
       name: 'integration',
       server,
       include: ['tests/integration/**/*.test.ts'],
+      testTimeout: HANG_GUARD_MS,
       environment: 'node',
       // Byte arrays compared by bytes, not Vitest's per-element walk (the file says why).
       setupFiles: [LOOP_GAP, 'tools/ci/vitest-byte-equality.ts'],
@@ -108,6 +116,7 @@ const projects = [
     test: {
       name: 'parity',
       include: ['tools/node-parity-runner/cases/**/*.test.ts'],
+      testTimeout: HANG_GUARD_MS,
       environment: 'node',
       setupFiles: [LOOP_GAP],
     },
