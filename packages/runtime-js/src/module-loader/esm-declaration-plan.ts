@@ -109,6 +109,8 @@ export function planEsmDeclarations(
   const namespaceReexports: LinkedNamespaceReexport[] = [];
   const starSpecifiers: string[] = [];
   const instantiationImports: string[] = [];
+  /** `export default function () {}`: hoisted under a name of ours, named `default` before it can run. */
+  const anonymousDefault: string[] = [];
   const hoistedModuleBindings = moduleVarBindings(program);
   const importedBindings = new Map<string, EsmImportBinding>();
   let importCounter = 0;
@@ -148,10 +150,10 @@ export function planEsmDeclarations(
       explicitExportNames.add('default');
       const declaration = node.declaration;
       const anonymousName =
-        (declaration.type === 'FunctionDeclaration' || declaration.type === 'ClassDeclaration') &&
-        !declaration.id
+        declaration.type === 'FunctionDeclaration' && !declaration.id
           ? allocateName('__default')
           : undefined;
+      if (anonymousName) anonymousDefault.push(anonymousName);
       const local =
         declaration.type === 'FunctionDeclaration' || declaration.type === 'ClassDeclaration'
           ? (declaration.id?.name ?? anonymousName ?? '*default*')
@@ -179,6 +181,10 @@ export function planEsmDeclarations(
 
   const instantiationBody = [
     ...instantiationImports,
+    ...anonymousDefault.map(
+      (name) =>
+        `${helpers.runtimeObject}.defineProperty(${name}, "name", { __proto__: null, value: "default" });`,
+    ),
     ...localExports
       .filter(
         (binding) =>
@@ -211,6 +217,10 @@ export function planEsmDeclarations(
     ),
   };
 }
+
+/** Where V8 places the read in `renderImportBinding`'s text: behind the namespace call. */
+export const importBindingRead = (binding: EsmImportBinding, text: string): number =>
+  text.lastIndexOf(`${binding.ns}()`) + binding.ns.length + 2;
 
 /** `callee`: `(0, …)`, a call through it passes no receiver, as a call of the binding does. */
 export function renderImportBinding(binding: EsmImportBinding, callee = false): string {
@@ -404,7 +414,7 @@ function handleFileImport(
       lines.push(`const ${specifier.local.name} = { default: ${assetVar} };`);
     }
   }
-  edits.push({ start: node.start, end: node.end, text: lines.join('\n') });
+  edits.push({ start: node.start, end: node.end, text: lines.join(' ') });
 }
 
 function handleImportDeclaration(
@@ -427,7 +437,8 @@ function handleImportDeclaration(
       importedBindings.set(specifier.local.name, { ns, imported, specifier: spec });
     }
   }
-  edits.push({ start: node.start, end: node.end, text: '' });
+  // The `;` keeps the statements around it apart where neither has one.
+  edits.push({ start: node.start, end: node.end, text: ';' });
 }
 
 function handleReExportNamed(
@@ -448,7 +459,7 @@ function handleReExportNamed(
     );
   }
   lines.push(`${helpers.rebuildExports}(); }`);
-  edits.push({ start: node.start, end: node.end, text: lines.join('\n') });
+  edits.push({ start: node.start, end: node.end, text: lines.join(' ') });
 }
 
 function handleExportNamed(
@@ -466,7 +477,7 @@ function handleExportNamed(
       );
     }
     trailing.push(`${helpers.rebuildExports}();`);
-    exportAround(node, declaration, edits, '', `\n${trailing.join('\n')}`);
+    exportAround(node, declaration, edits, '', `;${trailing.join(' ')}`);
     return;
   }
 
@@ -481,7 +492,7 @@ function handleExportNamed(
     );
   }
   lines.push(`${helpers.rebuildExports}();`);
-  edits.push({ start: node.start, end: node.end, text: lines.join('\n') });
+  edits.push({ start: node.start, end: node.end, text: lines.join(' ') });
 }
 
 function handleExportDefault(
@@ -492,35 +503,42 @@ function handleExportDefault(
   anonymousName?: string,
 ): void {
   const declaration = node.declaration;
-  if (declaration.type === 'FunctionDeclaration' || declaration.type === 'ClassDeclaration') {
-    const name = declaration.id?.name ?? anonymousName;
-    if (!name) throw new Error('internal: missing synthesized default declaration name');
+  const name =
+    declaration.type === 'FunctionDeclaration' || declaration.type === 'ClassDeclaration'
+      ? (declaration.id?.name ?? anonymousName)
+      : undefined;
+  if (name !== undefined) {
     exportAround(
       node,
       declaration,
       edits,
       '',
-      `\n${helpers.slots}.default = ${name};\n${helpers.rebuildExports}();`,
+      `;${helpers.slots}.default = ${name}; ${helpers.rebuildExports}();`,
     );
-    if (!declaration.id) {
-      const declarationSource = source.slice(declaration.start, declaration.body.start);
-      const prefix =
-        declaration.type === 'FunctionDeclaration'
-          ? /^(?:async\s+)?function(?:\s*\*)?/.exec(declarationSource)?.[0]
-          : /^class/.exec(declarationSource)?.[0];
-      if (!prefix) throw new Error('internal: failed to locate anonymous default declaration');
-      // The name after the keyword (`class`, `function*`, …).
-      const keywordEnd = declaration.start + prefix.length;
-      edits.push({ start: declaration.start, end: keywordEnd, open: '', close: ` ${name}` });
-    }
+    if (name !== anonymousName) return;
+    const keyword = /^(?:async\s+)?function(?:\s*\*)?/.exec(
+      source.slice(declaration.start, declaration.end),
+    )?.[0];
+    if (!keyword) throw new Error('internal: failed to locate anonymous default declaration');
+    // The name after the keyword.
+    edits.push({
+      start: declaration.start,
+      end: declaration.start + keyword.length,
+      open: '',
+      close: ` ${name}`,
+    });
     return;
   }
+  // As a property's value: an anonymous function or class is named by it, `default`.
+  const named =
+    /^(?:ArrowFunction|Function|Class)Expression$|^ClassDeclaration$/.test(declaration.type) &&
+    !(declaration as { id?: unknown }).id;
   exportAround(
     node,
     declaration,
     edits,
-    `${helpers.slots}.default = (`,
-    `);\n${helpers.rebuildExports}();`,
+    `${helpers.slots}.default = (${named ? '{ default: (' : ''}`,
+    `${named ? ') }).default' : ')'}; ${helpers.rebuildExports}();`,
   );
 }
 

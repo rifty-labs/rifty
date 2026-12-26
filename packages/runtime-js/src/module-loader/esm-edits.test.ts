@@ -47,7 +47,8 @@ function oracle(source: string, placed: readonly Placed[]): string | undefined {
     const replacement = placed.find((e) => !isWrap(e.edit) && e.edit.start === p);
     if (replacement) {
       body += (replacement.edit as { text: string }).text;
-      p = replacement.edit.end;
+      // The replaced range's line ends stay: every line keeps its number.
+      for (; p < replacement.edit.end; p++) if (source[p] === '\n') body += '\n';
     } else {
       body += source[p] ?? '';
       p++;
@@ -84,16 +85,15 @@ function ranges(length: number): (readonly [number, number])[] {
   return out;
 }
 
-/** An edit of `kind` with texts naming it: `<n` … `n>`, or `[n]`; odd `n`: across a newline. */
+/** An edit of `kind` with texts naming it: `<n` … `n>`, or `[n]`. */
 function edit(
   kind: 'wrap' | 'replace',
   [start, end]: readonly [number, number],
   n: number,
 ): EsmEdit {
-  const nl = n % 2 === 1 ? '\n' : '';
   return kind === 'wrap'
-    ? { start, end, open: `<${nl}${n}`, close: `${n}${nl}>` }
-    : { start, end, text: `[${nl}${n}]` };
+    ? { start, end, open: `<${n}`, close: `${n}>` }
+    : { start, end, text: `[${n}]` };
 }
 
 /** applyEdits over `placed`: its rendering, or `undefined` when it throws its internal error. */
@@ -194,6 +194,22 @@ describe('applyEdits: every triple of edits', () => {
                 }
     expect(count).toBe(56_000);
     expect(failures.slice(0, 20)).toEqual([]);
+  });
+});
+
+describe('applyEdits: lines', () => {
+  it('keeps every kind of line end of a replaced range, in order', () => {
+    expect(applyEdits('a\r\nb\u2028c\u2029d\ne', [[{ start: 0, end: 9, text: 'x' }]]).body).toBe(
+      'x\r\n\u2028\u2029\ne',
+    );
+  });
+  it('throws on a text with a line end of its own', () => {
+    for (const edit of [
+      { start: 0, end: 1, text: 'x\n' },
+      { start: 0, end: 1, open: '(\n', close: ')' },
+      { start: 0, end: 1, open: '(', close: '\n)' },
+    ])
+      expect(() => applyEdits('abc', [[edit]])).toThrow(/^internal: ESM edit .* moves lines$/);
   });
 });
 

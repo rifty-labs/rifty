@@ -1,0 +1,3 @@
+- An error in an ES module names Node's line, column, `file:` URL and function: in `err.stack`, in an `Error.prepareStackTrace` hook, in the report of a program that failed, after a top-level `await` and in a minified one-line file. Were 5 to 7 lines off, under a path and `eval` (ADR-0671).
+- A CommonJS frame on a file's first line has Node's column, and a nameless function no name, in `err.stack` too.
+- `export default` of an anonymous function or class: its `name` is `default`.

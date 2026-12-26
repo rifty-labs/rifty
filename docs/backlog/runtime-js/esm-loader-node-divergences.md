@@ -47,16 +47,12 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
 - `process.on('uncaughtException', (e, origin) => …)` for an ES module `.ts` main whose types are refused: origin
   `uncaughtException`; Node `unhandledRejection` (PR #1208 review).
 - `import('./dep%20name.mjs')`: the file named `dep%20name.mjs` (Node decodes: `dep name.mjs`).
-- `.name` of an anonymous `export default` class or function is `__default`, of an arrow or a class in parentheses `''`; Node
-  `default` (PR #1044 review, 2026-12-23).
+- a `.cts` file that `import` loaded names its frames by path; Node by `file://` URL (a `.cjs` one: path, both).
+- a nameless function inside an `export default` expression (`[() => {}]`, `(0, () => {})`) reads `__slots.default` in
+  its frames; Node no name.
 
 Loud (throws where Node loads, or Node's error under another text):
 
-- an import between a statement with no semicolon and a line that can continue it (`[`, `(`, a
-  template, `/`, `+`; silent where the joined text is valid) (PR #1044 review, 2026-12-23): `const a = 1⏎import {n} from "./dep.mjs";⏎[1].map(f)`, or the `;` before
-  `[1]` → `TypeError: Cannot read properties of undefined (reading 'map')`. The declaration, its
-  `;` included, is replaced by nothing (`esm-declaration-plan.ts` `handleImportDeclaration`), so
-  its two neighbours join.
 - a file without a package `"type"` that runs as an ES module main and is `require`d back in its cycle or by
   itself (`createRequire(import.meta.url)`): `ERR_REQUIRE_CYCLE_MODULE`; Node answers from the main's record in
   `require.cache`. `.js` and `.ts` alike (PR #1208 review).

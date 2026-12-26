@@ -186,8 +186,8 @@ function nameModule(site: CallSiteLike, file: string, url: string): void {
 /** A trace with every offset-identity CallSite, and each of `modules`, handed out as its projection. */
 export function projectTrace(
   trace: unknown,
-  shifted?: ShiftedScripts,
-  modules?: ModuleFiles,
+  shifted: ShiftedScripts,
+  modules: ModuleFiles,
 ): unknown {
   if (!ArrayIsArray(trace)) return trace;
   let projected: unknown[] | undefined;
@@ -215,11 +215,7 @@ function copyTrace(trace: readonly unknown[]): unknown[] {
   return copy;
 }
 
-function projectCallSite(
-  site: unknown,
-  shifted: ShiftedScripts | undefined,
-  modules: ModuleFiles | undefined,
-): unknown {
+function projectCallSite(site: unknown, shifted: ShiftedScripts, modules: ModuleFiles): unknown {
   if (
     typeof site !== 'object' ||
     site === null ||
@@ -242,10 +238,10 @@ function projectCallSite(
   }
   const callSite = site as CallSiteLike;
   const identity = parseIdentity(url);
-  const columnOf = shifted && (apply(MapPrototypeGet, shifted, [url]) as SourceColumn | undefined);
+  const columnOf = apply(MapPrototypeGet, shifted, [url]) as SourceColumn | undefined;
   const origin = url === undefined ? callSite.getEvalOrigin() : undefined;
   const evaluated = typeof origin === 'string' && apply(StringPrototypeIncludes, origin, [SCHEME]);
-  const file = modules && (apply(MapPrototypeGet, modules, [url]) as string | undefined);
+  const file = apply(MapPrototypeGet, modules, [url]) as string | undefined;
   if (!identity && !columnOf && !evaluated && file === undefined) return site;
   apply(WeakSetPrototypeAdd, projectedSites, [callSite]);
   if (columnOf !== undefined) shiftColumns(callSite, columnOf, url as string);
@@ -419,6 +415,10 @@ function parseIdentity(url: unknown): ScriptIdentity | undefined {
     context: match[5] !== undefined,
   };
 }
+
+/** The `sourceURL` of a script named `file`: V8 drops one with whitespace or a quote. */
+export const sourceURLOf = (file: string): string =>
+  /[\s'"]/.test(file) ? `${SCHEME}0/0/${encodeFilename(file)}` : file;
 
 // `sourceURL` values end at whitespace: keep [A-Za-z0-9._-],
 // escape every other UTF-16 unit (lone surrogates included). No raw `/`, so an

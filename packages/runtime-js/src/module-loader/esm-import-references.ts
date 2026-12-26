@@ -44,6 +44,7 @@ import { rewriteDirectEvalImportArgument } from './direct-eval-import.ts';
 import {
   type EsmImportBinding as ImportBinding,
   type TransformHelperNames,
+  importBindingRead,
   renderImportBinding,
 } from './esm-declaration-plan.ts';
 import type { EsmReplacement } from './esm-edits.ts';
@@ -205,11 +206,15 @@ function bodyNames(list: readonly AnyNode[]): string[] {
 // --- edits ----------------------------------------------------------------------------------
 
 /** Replaces `[start, end)` (never an insertion: each edit replaces source text). */
-function emit(ctx: Ctx, start: number, end: number, text: string): void {
+function emit(ctx: Ctx, start: number, end: number, text: string, binding?: ImportBinding): void {
   // The first rewrite at a statement start that opens with `(` gets the `;` ASI would have put
   // before the original name.
   const asi = text.startsWith('(') && ctx.listStatementStarts.delete(start) ? ';' : '';
-  ctx.edits.push({ start, end, text: asi + text });
+  const full = asi + text;
+  const read = binding && importBindingRead(binding, full);
+  ctx.edits.push(
+    read === undefined ? { start, end, text: full } : { start, end, text: full, read },
+  );
 }
 
 /** `{ x }` (literal or pattern) of an import: the key kept, the value its access. */
@@ -336,7 +341,7 @@ function walk(node: unknown, ctx: Ctx): void {
     case 'Identifier': {
       const id = n as unknown as Identifier;
       const binding = importAt(ctx, id.name);
-      if (binding) emit(ctx, id.start, id.end, renderImportBinding(binding));
+      if (binding) emit(ctx, id.start, id.end, renderImportBinding(binding), binding);
       return;
     }
 
@@ -348,7 +353,7 @@ function walk(node: unknown, ctx: Ctx): void {
         p.shorthand && p.value.type === 'Identifier' ? importAt(ctx, p.value.name) : undefined;
       if (binding) {
         const id = p.value as Identifier;
-        emit(ctx, id.start, id.end, shorthandText(id.name, binding));
+        emit(ctx, id.start, id.end, shorthandText(id.name, binding), binding);
       } else walk(p.value, ctx);
       return;
     }
@@ -448,7 +453,7 @@ function walk(node: unknown, ctx: Ctx): void {
 /** A call's callee or a tag: an import there is called with no receiver. */
 function walkCallee(callee: AnyNode, ctx: Ctx): void {
   const binding = callee.type === 'Identifier' ? importAt(ctx, callee.name as string) : undefined;
-  if (binding) emit(ctx, callee.start, callee.end, renderImportBinding(binding, true));
+  if (binding) emit(ctx, callee.start, callee.end, renderImportBinding(binding, true), binding);
   else walk(callee, ctx);
 }
 
@@ -515,7 +520,7 @@ function walkTarget(target: Pattern, ctx: Ctx): void {
         }
         // `{ x }` / `{ x = d }` → `{ x: <access> }` / `{ x: <access> = d }`.
         const key = p.key as Identifier;
-        emit(ctx, key.start, key.end, shorthandText(key.name, binding));
+        emit(ctx, key.start, key.end, shorthandText(key.name, binding), binding);
         if (p.value.type === 'AssignmentPattern') walk(p.value.right, ctx);
       }
       return;

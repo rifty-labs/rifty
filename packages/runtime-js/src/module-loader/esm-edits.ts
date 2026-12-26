@@ -18,6 +18,11 @@ export interface EsmReplacement {
   readonly start: number;
   readonly end: number;
   readonly text: string;
+  /**
+   * The range is a name whose value `text` reads at this offset. V8's place for that read, and for a
+   * call of it (the parenthesis behind it), is the name's start.
+   */
+  readonly read?: number;
 }
 
 export interface EsmWrap {
@@ -108,7 +113,7 @@ export function applyEdits(
       throw new Error(`internal: ESM edit ${describe(edit)} overlaps ${describe(parent)}`);
     out.source(edit.start);
     if (isWrap(edit)) out.generated(edit.open);
-    else out.replace(edit.text, edit.end);
+    else out.replace(edit);
     open = { edit, outer: open };
   }
   while (open !== undefined) closeTop();
@@ -119,33 +124,59 @@ export function applyEdits(
   };
 }
 
-/** The rendered body: source copied up to an offset, or generated text appended. */
+const CALL = /[ \t]*\(/y;
+const LINE_END = /\r\n?|[\n\u2028\u2029]/g;
+const exec = primordials.RegExpPrototypeExec as (
+  at: RegExp,
+  text: string,
+) => RegExpExecArray | null;
+
+/**
+ * The rendered body: source copied up to an offset, or generated text appended. Every source line
+ * keeps its number: a replaced range leaves its line ends, generated text holds none.
+ */
 class Output {
   body = '';
   readonly columnShifts = list<number>();
-  /** The body's current line, 1-based. */
-  private line = 1;
   private cursor = 0;
-  /** Offsets where the current line starts, in the body and in the source. */
+  /** The current line, 1-based, the same in the body and in the source, and where each starts it. */
+  private line = 1;
   private bodyLineStart = 0;
   private sourceLineStart = 0;
   private shift = 0;
+  /** The source's next one, found once: a bundle's line can be long and its edits many. */
+  private lineEnd: RegExpExecArray | null;
+  /** A replaced name's call: where its parenthesis is, and the name's start. */
+  private call: { readonly at: number; readonly name: number } | null = null;
 
-  constructor(private readonly text: string) {}
+  constructor(private readonly text: string) {
+    this.lineEnd = lineEndFrom(text, 0);
+  }
 
   /** Copies the source from the cursor up to `to`. */
   source(to: number): void {
     if (to <= this.cursor) return;
-    this.advance(to, true);
+    const { call } = this;
+    this.call = null;
+    if (call !== null && call.at < to) {
+      this.source(call.at);
+      this.shiftTo(call.name, 0);
+      this.body += this.text[call.at];
+      this.cursor = call.at + 1;
+      if (to === this.cursor) return;
+    }
+    if (this.columnShift(this.cursor, 0) !== this.shift) this.shiftTo(this.cursor, 0);
+    const base = this.body.length - this.cursor;
+    this.body += this.text.slice(this.cursor, to);
+    this.advance(to, (end) => base + end.index + end[0].length);
   }
 
+  /** Text of the transform's own. */
   generated(text: string): void {
+    if (lineEndFrom(text, 0) !== null)
+      throw new Error(`internal: ESM edit ${JSON.stringify(text)} moves lines`);
+    this.call = null;
     this.body += text;
-    const base = this.body.length - text.length;
-    for (let i = text.indexOf('\n'); i !== -1; i = text.indexOf('\n', i + 1)) {
-      this.line++;
-      this.bodyLineStart = base + i + 1;
-    }
   }
 
   /** `text`, whose last character is at the source's `start` when that is on this line. */
@@ -156,45 +187,49 @@ class Output {
     if (known) this.shiftTo(start, 1);
   }
 
-  /** The body's character `back` from its end stands for the source's at `offset`. */
-  private shiftTo(offset: number, back: number): void {
-    const column = this.body.length - back - this.bodyLineStart;
-    this.shift = column - (offset - this.sourceLineStart);
-    this.shifted(column);
+  /** `text` in place of the range. */
+  replace({ start, end: to, text, read }: EsmReplacement): void {
+    this.generated(text.slice(0, read));
+    if (read !== undefined) {
+      this.shiftTo(start, 0);
+      this.generated(text.slice(read));
+    }
+    this.advance(to, (end) => {
+      this.body += end[0];
+      return this.body.length;
+    });
+    if (read === undefined) return;
+    CALL.lastIndex = to;
+    if (exec(CALL, this.text) !== null) this.call = { at: CALL.lastIndex - 1, name: start };
   }
 
-  private shifted(column: number): void {
+  /** The body's character `back` from its end stands for the source's at `offset`. */
+  private shiftTo(offset: number, back: number): void {
+    this.shift = this.columnShift(offset, back);
     const { columnShifts: to } = this;
     to[to.length] = this.line;
-    to[to.length] = column + 1;
+    to[to.length] = this.body.length - back - this.bodyLineStart + 1;
     to[to.length] = this.shift;
   }
 
-  /** `text` in place of the source up to `to`. */
-  replace(text: string, to: number): void {
-    this.generated(text);
-    this.advance(to, false);
+  private columnShift(offset: number, back: number): number {
+    return this.body.length - back - this.bodyLineStart - (offset - this.sourceLineStart);
   }
 
-  /** Replaced newlines start no output line. */
-  private advance(to: number, copied: boolean): void {
-    const span = this.text.slice(this.cursor, to);
-    if (copied) {
-      const column = this.body.length - this.bodyLineStart;
-      const shift = column - (this.cursor - this.sourceLineStart);
-      if (shift !== this.shift) {
-        this.shift = shift;
-        this.shifted(column);
-      }
-      this.body += span;
-    }
-    for (let i = span.indexOf('\n'); i !== -1; i = span.indexOf('\n', i + 1)) {
-      this.sourceLineStart = this.cursor + i + 1;
-      if (!copied) continue;
+  /** The cursor to `to`; `bodyLine`: where the body's line after a passed line end starts. */
+  private advance(to: number, bodyLine: (end: RegExpExecArray) => number): void {
+    while (this.lineEnd !== null && this.lineEnd.index < to) {
       this.line++;
-      this.bodyLineStart = this.body.length - span.length + i + 1;
+      this.sourceLineStart = this.lineEnd.index + this.lineEnd[0].length;
+      this.bodyLineStart = bodyLine(this.lineEnd);
       this.shift = 0;
+      this.lineEnd = lineEndFrom(this.text, this.sourceLineStart);
     }
     this.cursor = to;
   }
+}
+
+function lineEndFrom(text: string, at: number): RegExpExecArray | null {
+  LINE_END.lastIndex = at;
+  return exec(LINE_END, text);
 }

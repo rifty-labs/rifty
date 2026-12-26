@@ -1,0 +1,38 @@
+# ADR 0671: A module's rewrite keeps its lines, and one record gives its frames Node's columns and names
+
+Status: Accepted
+Date: 2026-12-26
+
+> TL;DR: the ES module rewrite never adds or drops a line; what it does to columns, V8's `eval` for a nameless
+> function and the file's name are read back from one record per compiled script, in `err.stack` and in CallSites alike.
+
+## Context
+
+A module runs as text compiled by indirect `eval`. ES module frames were 5 to 7 lines off, by module shape, named a
+path and `eval`; CommonJS frames on line 1 had the wrapper's columns. Every program that failed in an ES module
+pointed at a wrong line, and a minified file, all on line 1, at a wrong place.
+
+## Decision
+
+1. No edit moves a line. The head (parameters, `import.meta`, hoisted exports) stands before the source on line 1,
+   the tail after it; `applyEdits` puts back every line end of a range it replaces and refuses generated text that
+   holds one. So the line V8 reports is Node's, with no map.
+2. Columns: `applyEdits` returns the shifts it made; an imported name's read and its call read as the name's start
+   (`EsmReplacement.read`). The loader calls the body itself, so its text adds no frame.
+3. The loader records file and shifts per script (`setModuleFrames`), the head's length on line 1 among them. The
+   realm's default hook (ADR-0581) writes `err.stack` through the projection a guest's hook gets (ADR-0638), as V8
+   asks for it. No second correction: the fatal report prints the stack it reads.
+4. An ES module's script is named by its URL, as Node's; a path V8 takes no `sourceURL` for (whitespace, a quote) by
+   ADR-0450's escaped identity, read back as the path.
+5. V8 calls a nameless function of an `eval` script `eval`: the projection drops that name.
+6. `export default` of an anonymous function or class gets the name `default` from an object literal's key.
+
+Rejected: a source map applied to the text (a second reader of `err.stack`, and hooks would still see V8's numbers);
+one line per edit with a line table (a frame between two edits has no exact answer).
+
+## Consequences
+
+- A record per module: 3 numbers per edit that moves a column. Loading three.js (1.3 MB) and Prettier's one-line
+  TypeScript plugin (0.9 MB) costs what it did (CPU time, minimum of 14).
+- V8 still writes what no hook sees: the origin of a guest's `eval`, the text after `delete Error.prepareStackTrace`
+  (compat modules.md "CJS stack positions", "ESM stack positions").
