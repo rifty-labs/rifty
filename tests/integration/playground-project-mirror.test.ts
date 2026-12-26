@@ -1,4 +1,4 @@
-import { expect, it, onTestFinished } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import { createPlaygroundProjectMirror } from '../../apps/playground/src/adapters/playground-project-view.ts';
 import { readChildren } from '../../apps/playground/src/glue/file-tree.ts';
 import { MemoryFsSync } from '../../packages/vfs/src/internal/index.ts';
@@ -13,13 +13,12 @@ import { createOwnerVfsAuthority } from '../../packages/workbench/src/workers/ow
 
 const root = '/project';
 
-function explorer() {
+function explorer(snapshots = new SnapshotFs(root)) {
   const owner = createOwnerVfsAuthority(new MemoryFsSync(), { ownerEpoch: 'explorer' });
   owner.mkdirSync('/project/src/z', { recursive: true });
   owner.writeFileSync('/project/src/a', new Uint8Array());
   owner.writeFileSync('/project/src/A', new Uint8Array());
   owner.symlinkSync('z', '/project/src/Link');
-  const snapshots = new SnapshotFs(root);
   snapshots.bindOwner(owner.ownerEpoch);
   const initial = collectSnapshot(owner, root);
   snapshots.update(initial);
@@ -45,6 +44,16 @@ function explorer() {
   });
   return { mirror, owner, snapshots, initial };
 }
+
+it('opens the current tree synchronously with one owner metadata listing', () => {
+  const snapshots = new SnapshotFs(root);
+  const listings = vi.spyOn(snapshots, 'entries');
+  onTestFinished(() => listings.mockRestore());
+  const { mirror } = explorer(snapshots);
+  expect(readChildren(mirror, '/')).toEqual([{ path: '/src', name: 'src', kind: 'dir' }]);
+  expect(mirror.filePaths()).toEqual(['/src/A', '/src/a']);
+  expect(listings.mock.calls).toEqual([['metadata']]);
+});
 
 it('returns fresh direct children in stable directory-first order and leaves links unfollowed', () => {
   const { mirror } = explorer();

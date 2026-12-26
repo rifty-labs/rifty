@@ -164,6 +164,10 @@ export async function readPlaygroundGitOriginalText(
   return decodeProjectText(`HEAD:${path}`, original.bytes);
 }
 
+function entriesByPath(snapshot: ProjectFilesSnapshot): Map<string, ProjectFileEntry> {
+  return new Map(snapshot.entries.map((entry) => [entry.path, entry] as const));
+}
+
 function indexChildren(entries: Iterable<ProjectFileEntry>): Map<string, ProjectFileEntry[]> {
   const index = new Map<string, ProjectFileEntry[]>();
   for (const entry of entries) {
@@ -178,7 +182,7 @@ function indexChildren(entries: Iterable<ProjectFileEntry>): Map<string, Project
 /** Sync read view for existing UI components; bytes enter only after an exact public read. */
 export function createPlaygroundProjectMirror(files: ProjectFiles): PlaygroundProjectMirror {
   const listeners = new Set<() => void>();
-  let entries = new Map(files.snapshot().entries.map((entry) => [entry.path, entry] as const));
+  let entries: Map<string, ProjectFileEntry>;
   let childrenByParent: Map<string, ProjectFileEntry[]> | undefined;
   const cache = new Map<string, CachedFile>();
   let disposed = false;
@@ -195,7 +199,7 @@ export function createPlaygroundProjectMirror(files: ProjectFiles): PlaygroundPr
 
   const apply = (next: ProjectFilesSnapshot): void => {
     if (disposed) return;
-    entries = new Map(next.entries.map((entry) => [entry.path, entry] as const));
+    entries = entriesByPath(next);
     childrenByParent = undefined;
     for (const [path, cached] of cache) {
       if (entries.get(path)?.version !== cached.version) cache.delete(path);
@@ -204,6 +208,13 @@ export function createPlaygroundProjectMirror(files: ProjectFiles): PlaygroundPr
   };
 
   const unsubscribe = files.subscribe(apply);
+  try {
+    // Workbench delivers synchronously, including an empty tree.
+    entries ??= entriesByPath(files.snapshot());
+  } catch (error) {
+    unsubscribe();
+    throw error;
+  }
 
   const mirror: PlaygroundProjectMirror = {
     root: '/',
