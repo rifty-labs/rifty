@@ -56,8 +56,9 @@ N/`no-coi-process-exit-status`:490, `no-coi-dev-hmr`:1235, `no-coi-agent-network
 ### No window, but Node's own order changed with blocks
 
 P/`child_process/same-realm-retirement` (disconnect and exit, 2 of 2 runs),
-P/`child_process/public-ipc-advanced-fault` (1 of 2), P/`console/colors-eval-print` (stdout and
-stderr, 1 of 2). Unchecked: whether the runner's comparison sees that order, so whether these can red.
+P/`child_process/public-ipc-advanced-fault` (1 of 2). Unchecked: whether the runner's comparison sees
+that order, so whether these can red. The third of the group, `console/colors-eval-print`, did red
+(CI run 51878579503: a child's stdout and stderr, two pipes); #1601 fixes it.
 
 ## Next
 
