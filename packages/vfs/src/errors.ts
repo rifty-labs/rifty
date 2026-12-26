@@ -14,12 +14,13 @@ export class VfsError extends Error {
 
 /** A later piece failed. The preceding writes have already returned their end offset. */
 export class PartialWriteError extends VfsError {
-  constructor(
-    cause: VfsError,
-    readonly bytesWritten: number,
-    readonly end: number,
-  ) {
+  readonly bytesWritten: number;
+  readonly end: number;
+
+  constructor(cause: VfsError, bytesWritten: number, end: number) {
     super(cause.code, cause.path, cause.message, { cause });
+    this.bytesWritten = bytesWritten;
+    this.end = end;
   }
 }
 
