@@ -123,18 +123,8 @@ function dateAccessor(field: (typeof TIMES)[number]): PropertyDescriptor {
   };
 }
 
-const COUNTS = [
-  'dev',
-  'mode',
-  'nlink',
-  'uid',
-  'gid',
-  'rdev',
-  'blksize',
-  'ino',
-  'size',
-  'blocks',
-] as const;
+const { keys } = Object;
+type StatName = { [K in keyof Stats]: Stats[K] extends number ? K : never }[keyof Stats];
 const TIMES = ['atime', 'mtime', 'ctime', 'birthtime'] as const;
 
 /** Node's `{ bigint: true }` shape: every number field a bigint, plus `*Ns`. */
@@ -159,16 +149,17 @@ export class BigIntStats extends StatsBase {
   declare birthtimeNs: bigint;
   constructor(s: Stats) {
     super();
-    // Indexed: a program may replace the array methods.
-    for (let i = 0; i < COUNTS.length; i++) {
-      const name = COUNTS[i] as (typeof COUNTS)[number];
-      this[name] = BigInt(s[name]);
+    // A `Stats`' own fields in Node's order: the counts, then the four times in ms. Indexed: a program
+    // may replace the array methods.
+    const names = keys(s) as StatName[];
+    const counts = names.length - TIMES.length;
+    for (let i = 0; i < names.length; i++) {
+      const name = names[i] as StatName;
+      this[name] = i < counts ? BigInt(s[name]) : nsOf(s[name]) / 1_000_000n;
     }
-    for (let i = 0; i < TIMES.length * 2; i++) {
-      const name = TIMES[i % TIMES.length] as (typeof TIMES)[number];
-      const ns = nsOf(s[`${name}Ms`]);
-      if (i < TIMES.length) this[`${name}Ms`] = ns / 1_000_000n;
-      else this[`${name}Ns`] = ns;
+    for (let i = 0; i < TIMES.length; i++) {
+      const name = TIMES[i] as (typeof TIMES)[number];
+      this[`${name}Ns`] = nsOf(s[`${name}Ms`]);
     }
   }
 }
