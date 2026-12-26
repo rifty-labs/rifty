@@ -76,6 +76,10 @@
  * work together, no leak. main 1836539/614697 (queue 51902546869); #1522, Node's global names in a program's
  * realm, +2973/+1501 (probe 51910552157: 1839512/616198); #1620, CallSites, +2147/+854; #1488 +1300/+500.
  * Sums, not a run: with the first two 1841659/617052; #1488 lands after a PR that takes 1658/396 off.
+ * 2026-12-26, toolchain start set + runner gzip only: 617500 → 619000 (the manager's decision). Cause: #1632,
+ * the npm image analysis lookup in the no-COI owner realm (ADR-0684): sha512Base64, the table read,
+ * analysisTableLookup and its wiring, +936/+454 (1839093/617572; main at 52f14410 1838157/617118, local
+ * packed runs on one merge, the PR's product files taken from main for the second).
  * Raw reports/requests: docs/backlog/toolchain-build/reference/client-bundle-budget-evidence.json.
  */
 export const CLIENT_BUNDLE_BUDGETS = {
@@ -87,7 +91,7 @@ export const CLIENT_BUNDLE_BUDGETS = {
 
 /** Start set + what runs a program, both fetched at every boot (ADR-0620). */
 export const CLIENT_BUNDLE_BOOT_BUDGETS = {
-  toolchain: { min: 1_843_000, gzip: 617_500 },
+  toolchain: { min: 1_843_000, gzip: 619_000 },
 };
 
 /** The report must already include all readiness-joined JS requests. */
