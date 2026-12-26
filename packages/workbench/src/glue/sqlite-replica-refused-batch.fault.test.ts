@@ -18,7 +18,7 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { installSqliteOwner } from './sqlite-owner.ts';
 
 const HELPER = new URL(
-  './sqlite-replica-refused-batch.fault-worker.test-helper.ts',
+  './test-fixtures/sqlite-replica-refused-batch.test.child.ts',
   import.meta.url,
 );
 const OLD = [10, 20, 30];

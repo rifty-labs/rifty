@@ -21,8 +21,9 @@ WASI answers `fd_sync` and `fd_datasync` with success and no question to the sto
 
 Since ADR-0682 (2026-12-26) a persisted OPFS store (replica layout) answers `syncFile` in the call:
 `undefined`, or `EIO` for an earlier failed save of the file or a directory above it. So asking it costs
-nothing there, and what dropping the option and WASI's unasked success lose is that `EIO` report (the
-bytes' durability is the spaced batch's either way).
+nothing there, and what dropping the option and WASI's unasked success lose is that `EIO` report and the
+call's lift of an install hold (the bytes' durability is the spaced batch's either way; a failed batch of
+synced writes goes again with the next).
 
 ## Question
 

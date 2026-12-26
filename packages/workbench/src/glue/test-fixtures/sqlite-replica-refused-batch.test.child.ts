@@ -1,5 +1,5 @@
 /**
- * Guest half of `sqlite-replica-refused-batch.fault.test.ts`: a program's `node:sqlite` in its own thread,
+ * Guest half of `../sqlite-replica-refused-batch.fault.test.ts`: a program's `node:sqlite` in its own thread,
  * over the production sync-RPC client (SAB ring); the owner is the test's thread. Each message is one step.
  */
 import { parentPort, workerData } from 'node:worker_threads';
@@ -7,8 +7,8 @@ import { SabRing, SyncRpcClient } from '@riftydev/kernel';
 import { DatabaseSync } from '@riftydev/net/sqlite/database-sync';
 import { initSqliteEngineSync } from '@riftydev/net/sqlite/engine';
 import { installRemoteSyncFs } from '@riftydev/runtime-js';
-import { installSqliteFiles } from './sqlite-files.ts';
-import { sqliteCall } from './sqlite-owner.ts';
+import { installSqliteFiles } from '../sqlite-files.ts';
+import { sqliteCall } from '../sqlite-owner.ts';
 
 const data = workerData as { sab: SharedArrayBuffer; wasm: Uint8Array; db: string };
 // The DOM Worker scope a kernel child has.

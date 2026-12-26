@@ -38,7 +38,7 @@ Precedents (read at the source):
   This option will give the highest performance. However, it is very
   dangerous as ZFS would be ignoring the synchronous transaction demands of
   applications such as databases or NFS." Its commit is a txg + uberblock,
-  at most `zfs_txg_timeout` (5 s by default) apart.
+  scheduled every `zfs_txg_timeout` (5 s by default; a timeout, not a bound).
 - ext4 `commit=5` (max age of the running transaction), `data=ordered`
   (data before its metadata) vs `data=writeback` (no order: "incorrect data …
   in files written shortly before the crash").
@@ -68,11 +68,11 @@ property — the `files` layout's parallel per-path lanes — keeps fsync strict
 
 ## Decision
 
-1. **One policy point**: `OpfsFsSync.syncFile`, replica layout. It throws
-   `EIO` when the failure ledger holds the path, an ancestor or `/` (the
-   predicate the strict path applies to its report), then
-   `scheduler.requestSync()`, and returns `undefined` — ADR-0576's "the
-   store's answer is now". So a guest over the sync RPC gets an immediate
+1. **One policy point**: `OpfsFsSync.syncFile`, replica layout. It calls
+   `scheduler.requestSync()`, then throws `EIO` when the failure ledger
+   holds the path, an ancestor or `/` (the predicate the strict path applies
+   to its report), else returns `undefined` — ADR-0576's "the store's
+   answer is now". So a guest over the sync RPC gets an immediate
    reply and the owner realm's `fsyncSync`/`fdatasyncSync` answer (they threw
    `NotImplementedError` on a promise). `files` layout: unchanged
    (`fence` + `flush` at the call). Memory, layered, isolate: `undefined`, as
