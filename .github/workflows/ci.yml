@@ -29,7 +29,7 @@ concurrency:
 jobs:
   # Every job pins ubuntu-24.04: locked Playwright 1.60 has no ubuntu26.04
   # browser build (ubuntu-latest moved there), and unit-and-conformance also
-  # launches the Chromium the root postinstall downloads (trap
+  # launches the Chromium headless shell (trap
   # playwright-host-image).
   # Keep the workflow unconditional: path-filtered required workflows remain
   # pending. Gate jobs instead, then reduce matrix results into `CI gate`.
@@ -204,10 +204,12 @@ jobs:
           node-version: 24.16.0 # exact executable node-cli eval oracle
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-        # run: agent-bench lifecycle tests launch the Chromium the postinstall
-        # downloads (chromium only in CI, loud on failure); parity/isolate-host launch none.
         env:
-          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: ${{ matrix.suite != 'run' && '1' || '' }}
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      # Only agent-bench lifecycle launches a browser here (chromium.launch() with no channel).
+      # Hosted and browser-unit tests that need full Chromium have their own installs.
+      - if: matrix.suite == 'run'
+        run: pnpm exec playwright install --only-shell chromium
       # Through pnpm as `pnpm test:run` was: tests that nest pnpm read its env
       # (pnpm_config_verify_deps_before_run; tests/integration/pr-check.test.ts).
       - if: matrix.suite == 'run'

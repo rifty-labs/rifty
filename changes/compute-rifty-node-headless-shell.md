@@ -1,0 +1,1 @@
+- CI: the two Node run shards install Chromium Headless Shell without the unused full browser.
