@@ -1,3 +1,4 @@
+import { enqueueMicrotask } from '@riftydev/io/internal';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
 /**
  * Inner script-execution helper for `child_process.spawn`. Split out of
@@ -241,14 +242,13 @@ export class SameRealmStdinPipe {
   }
 }
 
-const hostQueueMicrotask = globalThis.queueMicrotask;
 const hostSetTimeout = globalThis.setTimeout.bind(globalThis);
 
 /** Run a same-realm script; the kernel owns terminal publication and retirement. */
 export async function execScript(a: ExecScriptArgs): Promise<void> {
   // Only an observed cancellation yields to the pre-abort tick and its queued
   // kill. A live fork must install its IPC listener before an immediate send.
-  if (a.parent.abortPending) await new primordials.Promise<void>(hostQueueMicrotask);
+  if (a.parent.abortPending) await new primordials.Promise<void>(enqueueMicrotask);
   if (a.io.signal.aborted) return a.stdinPipe.detach();
   let streamsClosed = false;
   const writeStdout = (chunk: string | Uint8Array): void => {
@@ -596,7 +596,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
           clearInterval: localClearInterval,
           setImmediate: localSetImmediate,
           clearImmediate,
-          queueMicrotask: hostQueueMicrotask,
+          queueMicrotask: enqueueMicrotask,
           get promises() {
             return timersPromises;
           },

@@ -1,0 +1,2 @@
+- Programs that need `node:domain` run: gulp 5, hapi 16, raven 2.
+- New file `node-domain.js` beside the Worker's own (README «Files read on first use»): the first `require('domain')` reads it.

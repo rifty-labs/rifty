@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 /**
  * A no-COI toolchain whose owner composition lists no optional part (ADR-0622): no npm installer,
- * no project command, no OPFS storage. The stock program (every builtin group and `sh` for child processes) and child entry; children run the stock child.
+ * no project command, no OPFS storage, twin preparation's absence. The stock program (every builtin group and `sh` for child processes) and child entry; children run the stock child.
  * `?command` in the Worker URL composes the project command, still without the installer.
  */
 export {};
@@ -32,6 +32,7 @@ else {
   startNoCoiOwner({
     program: () => import('../../../packages/workbench/src/workers/no-coi-owner-program.ts'),
     childEntry: () => import('../../../packages/workbench/src/workers/no-coi-child-entry.ts'),
+    twins: () => import('./no-coi-twins-absent.ts'),
     ...(new URL(self.location.href).searchParams.has('command')
       ? {
           projectCommand: () =>

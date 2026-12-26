@@ -19,6 +19,7 @@ for (const name of [
   'node-crypto.wasm',
   'node-source-map.js',
   'zlib.wasm',
+  'node-domain.js',
   'node-glob.js',
   'vm-engine.js',
   'module-hooks.js',

@@ -1,0 +1,9 @@
+{
+  "node": "v24.16.0",
+  "esbuild": "0.28.0",
+  "sha256": "d1753f65ee4e0b12b5e138eb5427df3fb58ceafe968eb70e64cf931a3518d2ee",
+  "sources": {
+    "lib/domain.js": "6d48d9842912ac9e30eabceece4a18c5529690e68c84d717b84f4cc95f8371d7",
+    "LICENSE": "4573185d56580da2b890ba34a85a409257640f1c5632eade4300137266194d18"
+  }
+}

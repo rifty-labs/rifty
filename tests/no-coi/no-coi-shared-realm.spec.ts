@@ -934,6 +934,60 @@ test('loading the builtin registry, fs I/O and a handled error retain the Worker
   expectSameRealm(runs, label);
 });
 
+// A program's first async context locks `queueMicrotask`, so its realm retires (ADR-0636): a domain is one.
+test('a domain a program left entered is not the next command’s', async ({ page }) => {
+  const again = evalStep(
+    '-e',
+    `const d = require('domain').create();
+    d.on('error', (e) => console.log('caught ' + e.message));
+    process.on('uncaughtException', (e) => console.log('nobody caught ' + e.message));
+    d.run(() => setTimeout(() => { throw new Error('timer') }));`,
+  );
+  const steps = [
+    evalStep(
+      '-e',
+      `const d = require('domain').create();
+      d.on('error', (e) => console.log('caught ' + e.message));
+      d.run(() => setTimeout(() => { throw new Error('timer') }));
+      setTimeout(() => { d.enter(); console.log(process.domain === d) }, 20);`,
+    ),
+    evalStep('-e', "require('domain'); process.domain = { entered: true }"),
+    evalStep(
+      '-e',
+      `console.log(process.domain, Object.getOwnPropertyDescriptor(process, 'domain'));
+      process.on('uncaughtException', (e) => console.log('own ' + e.message));
+      setTimeout(() => { throw new Error('later') });`,
+    ),
+    // The second to load it, in a realm that keeps none of the first one's hooks.
+    evalStep(
+      '-e',
+      `console.log(require('events').usingDomains);
+      const d = require('domain').create();
+      console.log(require('events').usingDomains);
+      try { process.setUncaughtExceptionCaptureCallback(() => {}) } catch (e) { console.log(e.code) }
+      d.on('error', (e) => console.log('caught ' + e.message));
+      d.run(() => setTimeout(() => { throw new Error('timer') }));`,
+    ),
+    // A program's own `queueMicrotask` is not locked, so this realm stays: two programs of one realm,
+    // as in `node a && node b`, where the first one's end took `process.domain`'s accessor away.
+    evalStep('-e', 'globalThis.queueMicrotask = queueMicrotask'),
+    again,
+    again,
+  ];
+  const native = await nativeOracle(steps);
+  const runs = await runRifty(page, steps);
+  const label = JSON.stringify({ native, runs });
+  expect(
+    runs.map((run) => run.worker),
+    label,
+  ).toEqual(['replaced', 'retained', 'retained', 'replaced', ...Array(3).fill('retained')]);
+  expect(native[0]!.stdout, label).toBe('caught timer\ntrue\n');
+  steps.forEach((step, index) => {
+    expectSameStatus(runs[index]!, native[index]!, step, label);
+    expect(runs[index]!.stdout, label).toBe(native[index]!.stdout);
+  });
+});
+
 for (const [name, source] of [
   [
     'zlib',

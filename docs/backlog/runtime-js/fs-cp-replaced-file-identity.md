@@ -57,6 +57,8 @@ A spiked direction, run green over every store and dropped from that unit (a sto
 Owner: runtime-js fs + vfs. Compat: `fs.md` «`cp` over an existing file». Dedup (2026-12-01): `cp`,
 «inode», «identity» in titles, `code:`, traps, ADR Declined concepts: no item.
 
+No real project is known that meets this (2026-12-24): build it when one does.
+
 ## Decisions
 
 - 2026-12-05 (manager, review round 1 of PR #520; not the user's words): which fds lose their path is
