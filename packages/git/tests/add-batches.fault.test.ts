@@ -20,7 +20,11 @@ async function repo(sizes: readonly number[]) {
       return inner.readFile(path, opts);
     },
     async writeFile(path, data, opts) {
-      if (path === '/r/.git/index') indexWrites++;
+      if (path === '/r/.git/index') {
+        indexWrites++;
+        const failure = failing.get('index');
+        if (failure) throw failure;
+      }
       if (path.includes('/objects/')) onObject();
       if (failing.has('objects') && path.includes('/objects/')) {
         throw new VfsError('EDQUOT', path, 'no space');
@@ -60,6 +64,45 @@ it('writes the index once for up to 100 files, named as a directory or one by on
     }
   }
 }, 20_000);
+
+it.each([false, true])('writes all removals once (named: %s)', async (named) => {
+  const { disk, g, names, written } = await repo(new Array(101).fill(1));
+  disk.writeFileSync('/r/keep', new Uint8Array(1));
+  await g.add('.');
+  disk.rmSync('/r/d', { recursive: true });
+  const before = written();
+  await g.add(named ? names : 'd');
+  expect(await g.listFiles()).toEqual(['keep']);
+  expect(written() - before).toBe(1);
+  await g.add([]);
+  expect(written() - before).toBe(1);
+});
+
+it('[fault: observable-order] removes the old file and its sibling before adding a child', async () => {
+  const { disk, g, written } = await repo([1, 1]);
+  await g.add('d');
+  disk.rmSync('/r/d', { recursive: true });
+  disk.mkdirSync('/r/d/0', { recursive: true });
+  disk.writeFileSync('/r/d/0/child', new Uint8Array(1));
+  const before = written();
+  await g.add(['d/0/child', 'd/1']);
+  expect(await g.listFiles()).toEqual(['d/0/child']);
+  expect(written() - before).toBe(2);
+});
+
+it('[fault: quota-perm-fail] a refused removal write keeps the index and stops additions', async () => {
+  const { disk, failing, g, names, onObject } = await repo([1, 1]);
+  await g.add('d');
+  disk.rmSync('/r/d', { recursive: true });
+  disk.writeFileSync('/r/new', new Uint8Array(2));
+  const quota = new VfsError('EDQUOT', '/r/.git/index', 'no space');
+  failing.set('index', quota);
+  let objects = 0;
+  onObject(() => objects++);
+  expect(await failed(g.add('.'))).toBe(quota);
+  expect(objects).toBe(0);
+  expect(await g.listFiles()).toEqual(names);
+});
 
 it('reads no more than 1 MB together, and a larger file alone', async () => {
   const { g, written } = await repo([600 * KB, 424 * KB, 1, 2000 * KB, 1]);
