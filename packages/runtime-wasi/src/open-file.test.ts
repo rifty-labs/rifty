@@ -16,7 +16,7 @@ import type { PathNs } from './syscalls/path-test-fixture.ts';
 import { E_BADF, E_FAULT, E_INVAL } from './syscalls/shared.ts';
 import { Wasi, runWasi } from './wasi.ts';
 
-// wat2wasm write-loop.wat -o - | base64 -w0
+// wat2wasm write-loop.wat --output=- | base64 -w0
 const guest = new WebAssembly.Module(
   Buffer.from(
     'AGFzbQEAAAABIQRgCX9/f39/fn5/fwF/YAR/f39/AX9gAX8Bf2ACf38BfwJoAxZ3YXNpX3NuYXBzaG90X3ByZXZpZXcxCXBhdGhfb3BlbgAAFndhc2lfc25hcHNob3RfcHJldmlldzEIZmRfd3JpdGUAARZ3YXNpX3NuYXBzaG90X3ByZXZpZXcxCGZkX2Nsb3NlAAIDAgEDBQMBABIHEQIGbWVtb3J5AgAEc2F2ZQADCm8BbQEBf0EDQQBBBEEHQQlCxgBCAEEAQQAQAARAQX8PC0EAKAIAIQJBEEGAATYCAEEUIAA2AgBBgAFBNyAA/AsAA0AgAkEQQQFBGBABBEBBfg8LQRgoAgAgAEcEQEF9DwsgAUEBayIBDQALIAIQAgsLDQEAQQQLB291dC5iaW4=',
