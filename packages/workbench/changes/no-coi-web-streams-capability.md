@@ -1,1 +1,2 @@
-- The kernel, no-COI owner and no-COI child worker entries list the web streams group, so behavior is unchanged. The sync mirror's `openReadable` reads the host's `ReadableStream`, not the program's global.
+- The kernel, no-COI owner and no-COI child worker entries list the web streams group, so their builtins are unchanged.
+- Stock users get this change: the sync mirror's `openReadable`, which a program's `fs.createReadStream` reads in the owner realm, makes the host's `ReadableStream` instead of the program's global (on base, Node's web stream). Chunk sizes are unchanged.

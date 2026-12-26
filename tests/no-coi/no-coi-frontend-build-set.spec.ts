@@ -293,7 +293,8 @@ async function buildSet(
       };
     });
     // Rifty's own I/O in the owner realm once built, beside the program's globals: each VFS's
-    // `openReadable` read to the end. The realm's own module instances (its async VFS is set).
+    // `openReadable` read to the end, in `chunkSize` chunks (`fs.createReadStream` hands its
+    // `highWaterMark`). The realm's own module instances (its async VFS is set).
     const readable = await workers[0]?.evaluate(async (root) => {
       const load = (path: string) => import(`/@fs${root}/${path}`);
       const { asyncVfs, createMemoryFs } = await load('packages/vfs/src/internal/index.ts');
@@ -310,13 +311,15 @@ async function buildSet(
           const reader = (await vfs.openReadable(path, { chunkSize: 65_536 })).getReader();
           let read = 0;
           let same = true;
+          const chunks: number[] = [];
           for (;;) {
             const { done, value } = await reader.read();
             if (done) break;
             same &&= value.every((byte, i) => byte === bytes[read + i]);
             read += value.byteLength;
+            chunks.push(value.byteLength);
           }
-          return `${read} ${same}`;
+          return `${read} ${same} ${chunks.join(',')}`;
         } catch (error) {
           return `${(error as Error).name} ${(error as Error).message}`;
         }
@@ -341,9 +344,9 @@ async function buildSet(
   expect(wire.filter((url) => /npm-registry|registry\.npmjs/.test(url))).toEqual([]);
   expect(readable).toEqual({
     instance: true,
-    memory: '200000 true',
-    syncMirror: '200000 true',
-    opfs: '200000 true',
+    memory: '200000 true 65536,65536,65536,3392',
+    syncMirror: '200000 true 65536,65536,65536,3392',
+    opfs: '200000 true 65536,65536,65536,3392',
   });
 
   expect(ownerRealm?.name).toMatch(/^(?!rifty-no-coi-node-child\/v1$)/);

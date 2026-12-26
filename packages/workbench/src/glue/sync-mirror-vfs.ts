@@ -71,7 +71,7 @@ export class SyncMirrorVfs implements Vfs {
     );
     const chunkSize = opts?.chunkSize ?? 64 * 1024;
     let offset = 0;
-    return new (HostReadableStream ?? ReadableStream)<Uint8Array>({
+    return new HostReadableStream<Uint8Array>({
       pull(controller) {
         if (offset >= data.byteLength) {
           controller.close();

@@ -77,7 +77,7 @@ export class MemoryVfs implements Vfs {
     const end = VFS_P.MathMin(opts?.end ?? total, total);
     const chunkSize = opts?.chunkSize ?? 64 * 1024;
     let offset = start;
-    return new (HostReadableStream ?? ReadableStream)<Uint8Array>({
+    return new HostReadableStream<Uint8Array>({
       pull(controller) {
         if (offset >= end) {
           controller.close();
