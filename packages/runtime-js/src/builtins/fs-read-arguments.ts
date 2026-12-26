@@ -1,6 +1,9 @@
 import { invalidArgType, outOfRange } from '../internal/node-received.ts';
 import { isView } from './view-bytes.ts';
 
+/** Internal readv destination: return the range for scatter, keeping readSync's error frames. */
+export const READ_RANGE = Symbol('read range');
+
 export type ReadPosition = number | bigint | null;
 
 export interface FdReadOptions {

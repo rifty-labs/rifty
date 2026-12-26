@@ -8,10 +8,10 @@ import { invalidArgType } from '../internal/node-received.ts';
 import { kCustomPromisifyArgs } from '../internal/promisify-args.ts';
 import { cbOf, deliver } from './fs-callback.ts';
 import { withSyscall } from './fs-errors.ts';
-import { readInto, readableFd, writeSync } from './fs-fd-sync.ts';
+import { readSync, writeSync } from './fs-fd-sync.ts';
 import { getFd, validatedFd } from './fs-fd.ts';
 import { ioTurn, stillInFlight } from './fs-io-turn.ts';
-import { readPositionOf } from './fs-read-arguments.ts';
+import { READ_RANGE } from './fs-read-arguments.ts';
 import { byteLengthOf, bytesOf, isView, storeBytesSet } from './view-bytes.ts';
 const { Uint8Array } = globalThis;
 
@@ -139,17 +139,16 @@ export function readViewsSync(fd: number, views: readonly Uint8Array[], position
   validatedFd(fd);
   const length = views.reduce((n, v) => n + v.byteLength, 0);
   if (length === 0) return 0;
-  const pos = readPositionOf(positionOf(position), length);
-  return readInto(readableFd(fd), length, pos, (bytes) => {
-    let at = 0;
-    for (const view of views) {
-      if (at === bytes.byteLength) break;
-      const n = Math.min(view.byteLength, bytes.byteLength - at);
-      if (n === 0) continue;
-      storeBytesSet(view, n === bytes.byteLength ? bytes : bytesOf(bytes, at, n));
-      at += n;
-    }
-  });
+  const bytes = readSync(fd, READ_RANGE, 0, length, positionOf(position));
+  let at = 0;
+  for (const view of views) {
+    if (at === bytes.byteLength) break;
+    const n = Math.min(view.byteLength, bytes.byteLength - at);
+    if (n === 0) continue;
+    storeBytesSet(view, n === bytes.byteLength ? bytes : bytesOf(bytes, at, n));
+    at += n;
+  }
+  return bytes.byteLength;
 }
 
 export function writev(fd: number, buffers: unknown, position: unknown, cb?: unknown): void {
