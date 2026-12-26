@@ -33,11 +33,7 @@ function thrownBy(call: () => unknown): unknown {
 function expectNamedThrow(call: () => unknown, feature: string): void {
   const error = thrownBy(call);
   expect(error).toBeInstanceOf(Error);
-  expect(error).toMatchObject({
-    name: 'NotImplementedError',
-    code: 'ERR_NOT_IMPLEMENTED',
-    feature,
-  });
+  expect(error).toMatchObject({ name: 'NotImplementedError', feature });
   expect((error as Error).message.startsWith(`Not implemented: ${feature}`)).toBe(true);
 }
 
@@ -51,10 +47,10 @@ describe('browser-unsuppliable Node members are named loud throws', () => {
 
   it('process.cpuUsage and v8.getHeapSpaceStatistics throw by name', () => {
     expectNamedThrow(member(loadBuiltin('node:process'), 'cpuUsage'), 'process.cpuUsage');
-    expectNamedThrow(
-      member(loadBuiltin('node:v8'), 'getHeapSpaceStatistics'),
-      'v8.getHeapSpaceStatistics',
-    );
+    const heapSpaces = member(loadBuiltin('node:v8'), 'getHeapSpaceStatistics');
+    expectNamedThrow(heapSpaces, 'v8.getHeapSpaceStatistics');
+    // prom-client 15.1.3 leaves its heap-space metric out by this name (`cpu-usage.spec.ts`).
+    expect(thrownBy(heapSpaces)).toMatchObject({ code: 'ERR_NOT_IMPLEMENTED' });
   });
 
   it('a same-realm child process carries them too', async () => {

@@ -1,1 +1,0 @@
-- `NotImplementedError` has `code: 'ERR_NOT_IMPLEMENTED'`.

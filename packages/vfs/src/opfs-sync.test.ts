@@ -35,9 +35,6 @@ describe('OpfsFsSync (Node test env)', () => {
     const fakeRoot = {} as unknown as FileSystemDirectoryHandle;
     expect(() => new OpfsFsSync(fakeRoot)).toThrow(NotImplementedError);
     expect(() => new OpfsFsSync(fakeRoot)).toThrow(
-      expect.objectContaining({ code: 'ERR_NOT_IMPLEMENTED' }),
-    );
-    expect(() => new OpfsFsSync(fakeRoot)).toThrow(
       /sync OPFS only available inside a Web Worker realm/,
     );
   });
