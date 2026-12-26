@@ -4,9 +4,10 @@ import type { ParityCase } from '../../src/types.ts';
  * A recursive remove, every form that takes one (`rmSync`, `rm`, `promises.rm`, `rmdir`/`promises.rmdir`/
  * `rmdirSync` with `recursive`), with and without `force`, `maxRetries`/`retryDelay` accepted: a tree, a
  * missing name, a file, a link to a directory (the link goes), a dangling link, a path through a file, a
- * trailing slash (`d/`, `L/`: the link stays), `''`, `d/.`, `d/sub/..`, `d/..` (sync forms: Node's async `rimraf` lstats a directory's entries
- * concurrently, rifty's one after another — main's difference, owner: manager npm), `sub/../d`, a parent link
- * (`L/sub`), the cwd and its ancestor. Each cell from inside a fresh `w/c<n>`: the result (code|errno|syscall|path|message, the root redacted) and
+ * trailing slash (`d/`, `L/`: the link stays), `''`, `d/.`, `d/sub/..`, `d/..`, `sub/../d`, a parent link
+ * (`L/sub`), the cwd and its ancestor. An operand ending in `..`: sync forms only — Node's async `rimraf` removes
+ * the entries concurrently, through the operand, so removing the one its `..` climbs out of (`d/sub/../sub`)
+ * leaves a varying sibling behind (`backlog/runtime-js/fs-rm-async-dotdot-operand-not-node`). Each cell from inside a fresh `w/c<n>`: the result (code|errno|syscall|path|message, the root redacted) and
  * the tree after.
  */
 export default {
@@ -41,7 +42,7 @@ const one=async(label,form,opts,dir,cwd,operand)=>{let r;
  fs.mkdirSync('w');
  for(const [form,table] of [['rmSync',RM],['rm',RM],['promisesRm',RM],['rmdirSync',RMDIR],['rmdir',RMDIR],['promisesRmdir',RMDIR]])
   for(const [name,opts] of Object.entries(table)){
-   for(const operand of OPERANDS.filter((o)=>o!=='d/..'||form.endsWith('Sync'))){const c=cell();await one(form+' '+name+' '+JSON.stringify(operand),form,opts,c,c,operand);}
+   for(const operand of OPERANDS.filter((o)=>!o.endsWith('/..')||form.endsWith('Sync'))){const c=cell();await one(form+' '+name+' '+JSON.stringify(operand),form,opts,c,c,operand);}
    // The cwd itself, then an ancestor of it, by absolute path.
    let c=cell();await one(form+' '+name+' cwd',form,opts,c,c+'/d',c+'/d');
    c=cell();await one(form+' '+name+' cwd ancestor',form,opts,c,c+'/d/sub',c+'/d');
