@@ -937,29 +937,31 @@ test('loading the builtin registry, fs I/O and a handled error retain the Worker
   expectSameRealm(runs, label);
 });
 
-test('a domain a program left entered is not the next command’s, which has domains of its own', async ({
-  page,
-}) => {
-  const caught = `const d = require('domain').create();
-    d.on('error', (e) => console.log('caught ' + e.message));
-    d.run(() => setTimeout(() => { throw new Error('timer') }));`;
+// A program's first async context locks `queueMicrotask`, so its realm retires (ADR-0636): a domain is one.
+test('a domain a program left entered is not the next command’s', async ({ page }) => {
   const steps = [
     evalStep(
       '-e',
-      `${caught} setTimeout(() => { d.enter(); console.log(process.domain === d) }, 20)`,
+      `const d = require('domain').create();
+      d.on('error', (e) => console.log('caught ' + e.message));
+      d.run(() => setTimeout(() => { throw new Error('timer') }));
+      setTimeout(() => { d.enter(); console.log(process.domain === d) }, 20);`,
     ),
+    evalStep('-e', "require('domain'); process.domain = { entered: true }"),
     evalStep(
       '-e',
       `console.log(process.domain, Object.getOwnPropertyDescriptor(process, 'domain'));
       process.on('uncaughtException', (e) => console.log('own ' + e.message));
       setTimeout(() => { throw new Error('later') });`,
     ),
-    evalStep('-e', caught),
   ];
   const native = await nativeOracle(steps);
   const runs = await runRifty(page, steps);
   const label = JSON.stringify({ native, runs });
-  expectSameRealm(runs, label);
+  expect(
+    runs.map((run) => run.worker),
+    label,
+  ).toEqual(['replaced', 'retained', 'retained']);
   expect(native[0]!.stdout, label).toBe('caught timer\ntrue\n');
   steps.forEach((step, index) => {
     expectSameStatus(runs[index]!, native[index]!, step, label);
