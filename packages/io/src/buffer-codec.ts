@@ -190,6 +190,7 @@ export function resolveEncoding(enc: unknown): CanonicalEncoding {
 // BOM like Node (WHATWG default strips it).
 // Do NOT use these for the streaming {stream:true} decoder (cross-chunk state).
 const UTF8_ENCODER = new TextEncoder();
+export const utf8EncodeInto = TextEncoder.prototype.encodeInto.bind(UTF8_ENCODER);
 const utf8EncodeFn = TextEncoder.prototype.encode;
 const utf8Encode = (s: string): Uint8Array => apply(utf8EncodeFn, UTF8_ENCODER, [s]);
 const UTF8_DECODER = new TextDecoder('utf-8', { ignoreBOM: true });
