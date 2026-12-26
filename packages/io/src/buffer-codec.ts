@@ -239,9 +239,10 @@ export function exactOwnBuffer(bytes: Uint8Array): readonly [ArrayBuffer, number
 // apply arg-count ceiling (~65535 on V8/JSC).
 const FROM_CHARCODE_CHUNK = 0x2000; // 8192
 
+const HEX_ALPHABET = '0123456789abcdef';
 // Byte → digit value, -1 outside the alphabet. Node's decoders index by the
 // character's low byte (`static_cast<uint8_t>`), so 'Ł' (U+0141) reads as 'A'.
-const HEX_DIGIT = /* @__PURE__ */ digitTable('0123456789abcdef', 'ABCDEF', 10);
+const HEX_DIGIT = /* @__PURE__ */ digitTable(HEX_ALPHABET, 'ABCDEF', 10);
 // nbytes' `unbase64`: one table for both alphabets.
 const BASE64_DIGIT = /* @__PURE__ */ digitTable(
   'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/',
@@ -439,10 +440,34 @@ function latin1Decode(view: Uint8Array): string {
   return s;
 }
 
+// Pack two ASCII digits per store. Reading and writing the same native-endian
+// words preserves byte order on either endianness.
+const HEX_PAIRS = /* @__PURE__ */ hexPairs();
+function hexPairs(): Uint16Array {
+  const pairs = new Uint16Array(256);
+  const bytes = new Uint8Array(pairs.buffer);
+  for (let i = 0; i < 256; i++) {
+    bytes[2 * i] = HEX_ALPHABET.charCodeAt(i >>> 4);
+    bytes[2 * i + 1] = HEX_ALPHABET.charCodeAt(i & 15);
+  }
+  return pairs;
+}
+
+const HEX_CHUNK = 32 * 1024;
+const U16 = Uint16Array;
+// A replaced .decode can leave UTF8_DECODER mid-stream. Keep hex private.
+const decodeAscii = TextDecoder.prototype.decode.bind(new TextDecoder());
+
 function hexDecode(view: Uint8Array): string {
   const len = apply(taByteLength, view, []);
   let out = '';
-  for (let i = 0; i < len; i++) out += (view[i] ?? 0).toString(16).padStart(2, '0');
+  let digits: Uint16Array<ArrayBuffer> | undefined;
+  for (let off = 0; off < len; off += HEX_CHUNK) {
+    const count = len - off < HEX_CHUNK ? len - off : HEX_CHUNK;
+    if (!digits || count < HEX_CHUNK) digits = new U16(count);
+    for (let i = 0; i < count; i++) digits[i] = HEX_PAIRS[view[off + i]!]!;
+    out += decodeAscii(digits);
+  }
   return out;
 }
 
