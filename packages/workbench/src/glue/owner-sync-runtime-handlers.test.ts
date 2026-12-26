@@ -78,7 +78,7 @@ function mutationExecutor(
         type: 'guarded-mutation',
         ...(preflight
           ? {
-              preflight: async () => {
+              preflightNow: async () => {
                 const result = await preflight();
                 if (result.status === 'ready') return true;
                 value = result.value;

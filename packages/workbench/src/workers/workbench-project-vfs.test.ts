@@ -157,6 +157,7 @@ function harness(
   return {
     authority,
     installStampClaims,
+    packageMutations: packageState.mutations,
     emitted,
     vfs,
     contentReads: rawFs.contentReads,
@@ -593,24 +594,24 @@ describe('Workbench project VFS owner adapter', () => {
       return Array.prototype.push.apply(h.emitted, frames);
     });
 
-    // A consistent read holds the publication gate: the mutation is admitted and waits at it
-    // (ADR-0667: an idle one would answer in its call's turn and never be pending at close).
-    const readEntered = deferred<void>();
-    const releaseRead = deferred<void>();
-    const read = h.vfs.readConsistent(() => {
-      readEntered.resolve();
-      return releaseRead.promise;
+    // A package operation holds the FIFO: the failing mutation is admitted and queued behind it
+    // (ADR-0667: an idle one would throw in its call's turn).
+    const holderEntered = deferred<void>();
+    const releaseHolder = deferred<void>();
+    const holder = h.packageMutations.guardedMutation([], async () => {
+      holderEntered.resolve();
+      await releaseHolder.promise;
     });
-    await readEntered.promise;
+    await holderEntered.promise;
     let applied = false;
-    const mutation = Promise.resolve(
-      h.vfs.mutationGuard([{ kind: 'replace', path: 'relative' }], () => {
-        applied = true;
-      }),
-    );
+    const reply = h.vfs.mutationGuard([{ kind: 'replace', path: 'relative' }], () => {
+      applied = true;
+    });
+    expect(reply).toBeInstanceOf(Promise);
+    const mutation = Promise.resolve(reply);
     h.authority.writeFileSync(`${ROOT}/src/background.ts`, encoder.encode('background'));
-    releaseRead.resolve();
-    await read;
+    releaseHolder.resolve();
+    await holder;
 
     await vi.waitFor(() => expect(closing).not.toBeNull());
     const admittedClose = closing;
@@ -625,6 +626,8 @@ describe('Workbench project VFS owner adapter', () => {
       mutationResult.reason,
       stateFailure,
     ]);
+    // Its own failure, after admission: not the closed owner refusing it.
+    expect(String(mutationResult.reason)).toMatch(/absolute/);
     expect(applied).toBe(false);
     expect(fatalFailures).toEqual([stateFailure]);
   });
