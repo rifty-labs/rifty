@@ -1,7 +1,7 @@
 import { createHook } from 'node:async_hooks';
 import { afterAll, afterEach, expect, it, vi } from 'vitest';
 import { setActiveNodeProcessBootstrap } from '../builtins/process-bootstrap-identity.ts';
-import { NodeProcess } from '../builtins/process.ts';
+import { NodeProcess, resetNodeProcessExit } from '../builtins/process.ts';
 import { clearTimeout as cancel, setTimeout as timeout } from '../builtins/timers.ts';
 import {
   awaitDrain,
@@ -161,4 +161,100 @@ it('a finite cap still runs when a handle never releases', async () => {
   await task();
   now = 11;
   await expect(drain).rejects.toThrow('drain cap (10ms)');
+});
+
+it.each(['at launch', 'before the first check', 'by proxy'])(
+  'samples a release probe supplied %s only on host tasks',
+  async (when) => {
+    ref();
+    let released = false;
+    let reads = 0;
+    function probe(this: unknown) {
+      return released && this === options;
+    }
+    const options =
+      when === 'by proxy'
+        ? new Proxy(
+            {},
+            {
+              get(target, key, receiver) {
+                if (key !== 'released') return Reflect.get(target, key, receiver);
+                reads++;
+                return probe;
+              },
+            },
+          )
+        : {};
+    const install = () =>
+      Object.defineProperty(options, 'released', {
+        get() {
+          reads++;
+          return released ? probe : undefined;
+        },
+      });
+    if (when === 'at launch') install();
+    let settled = false;
+    const drain = awaitDrain(options).then(() => {
+      settled = true;
+    });
+    if (when === 'before the first check') install();
+    const atLaunch = reads;
+    await task();
+    released = true;
+    await task();
+    const whileHeld = settled;
+    unref();
+    await drain;
+    expect({ atLaunch, whileHeld }).toEqual({ atLaunch: 0, whileHeld: true });
+  },
+);
+
+it('reset wakes every parked drain and leaves no abandoned signal reader', async () => {
+  ref();
+  const events: string[] = [];
+  for (const id of ['first', 'second']) {
+    void awaitDrain({ followed: true }).then(() => events.push(id));
+  }
+  await task();
+  resetKeepalive();
+  await task();
+  await task();
+  readByLoop(() => events.push('delivered'));
+  expect(events).toEqual(['first', 'second', 'delivered']);
+});
+
+it('a lease released while inspecting a stale exit signal cannot park afterwards', async () => {
+  const process = new NodeProcess();
+  setActiveNodeProcessBootstrap(process);
+  try {
+    process.exit(1);
+  } catch (signal) {
+    recordRejection(signal);
+    // A signal that reached guest code can run a getter during the stale check.
+    Object.defineProperty(signal, 'code', {
+      get() {
+        releaseNodeEvalDrainOwnership();
+        return 'RIFTY_PROCESS_EXIT';
+      },
+    });
+  }
+  resetNodeProcessExit(process);
+  registerNodeEvalDrainLifecycle({
+    beforeExit() {
+      throw new Error('orphan flushed');
+    },
+    projectUnhandled: (reason) => reason,
+    terminateUnhandled: (reason) => reason,
+  });
+  ref();
+  let settled = false;
+  const drain = awaitDrain().then(() => {
+    settled = true;
+  });
+  await task();
+  await task();
+  const whileHeld = settled;
+  unref();
+  await drain;
+  expect(whileHeld).toBe(true);
 });

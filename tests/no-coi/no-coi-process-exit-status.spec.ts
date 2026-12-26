@@ -515,13 +515,27 @@ const secondProcess = program(
   'second-rejected',
 );
 
+// No control port: only the drain can report these terminals. The interval
+// still holds a ref at the exit request and at Chromium's rejection task.
+const exitWhileHeld = program(
+  'exit-while-held',
+  `${EXIT_ROW}
+setInterval(() => {}, 60000);
+setTimeout(() => process.exit(6), 20);`,
+);
+const rejectWhileHeld = program(
+  'reject-while-held',
+  `${EXIT_ROW}
+setInterval(() => {}, 60000);
+setTimeout(() => Promise.reject(new Error('reject-held')), 20);`,
+  'reject-held',
+);
+
 for (const host of ['project command', 'runBin'] as const) {
   test(`${host} ends each process's listeners with it`, async ({ page }) => {
     test.setTimeout(120_000);
-    const runs =
-      host === 'runBin'
-        ? [asBin(firstProcess), asBin(secondProcess)]
-        : [firstProcess, secondProcess];
+    const programs = [exitWhileHeld, rejectWhileHeld, firstProcess, secondProcess];
+    const runs = host === 'runBin' ? programs.map(asBin) : programs;
     await page.goto('/no-coi-harness.html');
     const observed = await page.evaluate(
       async ({ root, host, runs }) => {

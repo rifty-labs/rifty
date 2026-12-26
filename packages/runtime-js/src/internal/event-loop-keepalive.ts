@@ -401,11 +401,11 @@ export function beginNodeEvalUnhandled(reason: unknown, origin: NodeEvalUnhandle
 export function resetKeepalive(): void {
   const state = keepaliveState();
   state.refCount = 0;
-  state.parked?.clear();
   state.rejection = null;
   state.nodeEvalLifecycle = null;
   state.nodeEvalDrainOwner = null;
   state.nodeEvalDirectTerminalPending = false;
+  wakeDrains(state);
 }
 
 /**
@@ -498,12 +498,12 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
     if (initialState.nodeEvalDrainOwner !== null) wakeDrains(initialState);
     initialState.nodeEvalDrainOwner = nodeEvalDrainLease;
   }
+  const leaseLost = () =>
+    nodeEvalDrainLease !== null && initialState.nodeEvalDrainOwner !== nodeEvalDrainLease;
   const { capMs, scheduleMacrotask } = opts;
-  // Caller-scheduled rounds, a finite cap and a release probe keep their own cadence.
+  // Caller-scheduled rounds and a finite cap keep their own cadence.
   const parked =
-    scheduleMacrotask === undefined &&
-    (capMs === undefined || capMs === NO_CAP) &&
-    opts.released === undefined
+    scheduleMacrotask === undefined && (capMs === undefined || capMs === NO_CAP)
       ? initialState.parked
       : null;
   const schedule =
@@ -529,7 +529,7 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
       if (terminal) return;
       terminal = true;
       const state = keepaliveState();
-      if (nodeEvalDrainLease !== null && state.nodeEvalDrainOwner !== nodeEvalDrainLease) {
+      if (leaseLost()) {
         loop.release();
         resolve();
         return;
@@ -575,13 +575,17 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
     const loop = new DrainedLoop(initialState, held, schedule);
     const tick = (): void => {
       const state = keepaliveState();
-      const taken = nodeEvalDrainLease !== null && state.nodeEvalDrainOwner !== nodeEvalDrainLease;
-      if (taken || opts.released?.()) {
+      const taken = leaseLost();
+      const release = taken ? undefined : opts.released;
+      if (taken || (release != null && reflectApplyPrimordial(release, opts, []))) {
         terminal = true;
         loop.release();
         resolve();
         return;
       }
+      // A getter may return a probe only later, a Proxy may supply one without
+      // declaring the property. Sample once on the host task, as before parking.
+      const canPark = parked !== null && release === undefined && !('released' in opts);
       const rejection = currentRejection(state);
       if (rejection !== null) {
         finish({ kind: 'rejected', reason: rejection.reason, origin: rejection.origin });
@@ -594,9 +598,9 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
         finish({ kind: 'rejected', reason: exited, origin: 'explicit-exit' });
         return;
       }
-      // A runtime ref short-circuits hasRef. Only its last release or a terminal
-      // can change the verdict. A caller-only hold or a hop still needs checks.
-      const park = parked !== null && state.refCount > 0;
+      // A runtime ref short-circuits hasRef. Recheck the lease: currentRejection
+      // can run a getter on a stale signal before we subscribe.
+      const park = canPark && state.refCount > 0 && !leaseLost();
       if (state.tickHops === 0 && !held()) {
         // ADR-0445 rule 7: Chromium queues `unhandledrejection` as its own task,
         // possibly behind this sample — settle only when the next host task
