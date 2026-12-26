@@ -58,7 +58,7 @@ import {
   takeMergeFlag,
 } from './_git-merge.ts';
 import { doMv, movesOf, parseMv } from './_git-mv.ts';
-import { assertNoPattern, assertOnlyNamed } from './_git-pathspec.ts';
+import { assertNoPattern, assertOnlyNamed, isPattern } from './_git-pathspec.ts';
 import { splitMessage } from './_git-pretty.ts';
 import { doPush } from './_git-push.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
@@ -76,7 +76,6 @@ import { doStatus } from './_git-status.ts';
 import { doSwitch } from './_git-switch.ts';
 import { doTag, tagMayWrite } from './_git-tag.ts';
 import { changesSubmodule, entryAt, sameEntry } from './_git-tree-entry.ts';
-import { hasGlobMeta } from './_glob.ts';
 import { commandFileSystem, lstatOrNull, readAllStdin } from './_shared.ts';
 import { gitFs, syncVfs } from './_sync-vfs.ts';
 
@@ -304,7 +303,11 @@ async function doAdd(
   }
   let pathspecs: string[];
   try {
+    for (const path of plan.pathspecs) assertNoPattern(path, 'add');
     pathspecs = plan.pathspecs.map(mapPathspec);
+    await assertOnlyNamed(g, 'add', plan.pathspecs, mapPathspec, {
+      disk: plan.force ? 'ignored' : true,
+    });
   } catch (e) {
     return renderCheckoutError(e, ctx);
   }
@@ -442,7 +445,8 @@ async function doDiff(
     }
     const rawPathspecs = pathspecs;
     for (const path of rawPathspecs) assertNoPattern(path, 'diff');
-    await assertOnlyNamed(g, 'diff', rawPathspecs, mapPathspec, refs);
+    const revisions = staged && refs.length === 0 ? ['HEAD'] : refs;
+    await assertOnlyNamed(g, 'diff', rawPathspecs, mapPathspec, { revisions });
     if (implicitPathspecs) {
       for (const token of rawPathspecs) {
         const ambiguity = await renderIfRevisionAndPath(g, token, ctx, mapPathspec);
@@ -493,9 +497,6 @@ function renderDiffEntries(entries: Awaited<ReturnType<Git['diff']>>, ctx: Comma
     }
   }
 }
-
-/** Of a mapped pathspec: the caller's directory may stand before the `:`. */
-const isMagic = (pathspec: string): boolean => /(^|\/):/.test(pathspec) || hasGlobMeta(pathspec);
 
 async function doReset(
   g: Git,
@@ -554,6 +555,8 @@ async function doReset(
 
   if (pathspecs.length > 0) {
     try {
+      if (pathspecs.some(isPattern)) throw new NotImplementedError('git.reset.pathspec-magic');
+      await assertOnlyNamed(g, 'reset', pathspecs, mapPathspec, { revisions: ['HEAD'] });
       pathspecs = pathspecs.map(mapPathspec);
     } catch (e) {
       return renderCheckoutError(e, ctx);
@@ -578,21 +581,16 @@ async function doReset(
     }
     // git looks for the first alone, and on the disk.
     const [first] = pathspecs as [string];
-    const guessed = dashDash === -1 && positionals.length === pathspecs.length && !isMagic(first);
-    if (guessed && !stands(commandFileSystem(ctx), root, first)) {
-      return renderAmbiguousArgument(positionals[0] as string, ctx);
-    }
+    const typed = dashDash === -1 && positionals.length === pathspecs.length ? positionals[0] : '';
+    if (typed && !typed.includes('[') && !stands(commandFileSystem(ctx), root, first))
+      return renderAmbiguousArgument(typed, ctx);
   }
 
   try {
     // A plain reset is one of every path: before the first commit there is no HEAD to move.
     if (pathspecs.length === 0 && mode === 'mixed' && target === 'HEAD') pathspecs = ['.'];
     if (pathspecs.length === 0) await g.reset({ target, mode, cwd: ctx.cwd });
-    else {
-      await g.unstage(pathspecs, (spec) => {
-        if (isMagic(spec)) throw new NotImplementedError('git.reset.pathspec-magic');
-      });
-    }
+    else await g.unstage(pathspecs);
     if (mode === 'hard') {
       const head = (await g.log({ depth: 1 }))[0];
       if (head !== undefined) {
@@ -714,7 +712,9 @@ async function doGitRm(
   let specs: string[];
   try {
     plan = parseRm(args);
+    for (const path of plan.rawSpecs) assertNoPattern(path, 'rm');
     specs = plan.rawSpecs.map(mapPathspec);
+    await assertOnlyNamed(g, 'rm', plan.rawSpecs, mapPathspec);
   } catch (e) {
     return renderCheckoutError(e, ctx);
   }
@@ -1885,7 +1885,7 @@ async function gitMutationPlan(
   const pathIntents = (specs: readonly string[], kind: 'replace' | 'rm'): VfsMutationIntent[] => [
     ...worktreeContents,
     ...specs
-      .filter((spec) => spec !== '.' && spec !== '.git' && !hasGlobMeta(spec))
+      .filter((spec) => spec !== '.' && spec !== '.git' && !isPattern(spec))
       .map((spec) => ({
         kind,
         path: mappedRepoPath(physicalRoot, spec),
@@ -1928,7 +1928,7 @@ async function gitMutationPlan(
   if (sub === 'restore') {
     let prepared: PreparedRestorePlan;
     try {
-      prepared = prepareRestore(args, mapPathspec);
+      prepared = await prepareRestore(makeGit({ fs: gitFs(ctx), dir: root }), args, mapPathspec);
     } catch (error) {
       return {
         intents: [],
