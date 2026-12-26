@@ -434,29 +434,25 @@ interface AliasMatch {
 
 /**
  * Pick the most-specific {@link PathAliases} key matching `specifier`. An exact
- * (star-less) key matches the whole specifier and, with full length as its base,
- * outranks any wildcard. Among wildcards: longest prefix, ties broken by longest
+ * (star-less) key outranks even a wildcard with an empty capture.
+ * Among wildcards: longest prefix, ties broken by longest
  * suffix — same model as `findWildcard`. Keys with more than one `*` are ignored
  * (tsc rule).
  */
 function matchAliasPattern(paths: PathAliases, specifier: string): AliasMatch | null {
+  if (!specifier.includes('*') && Object.prototype.propertyIsEnumerable.call(paths, specifier)) {
+    const target = paths[specifier];
+    if (target === undefined) return null;
+    return { targets: typeof target === 'string' ? [target] : target, star: null };
+  }
+
   let bestKey: string | null = null;
   let bestStar: string | null = null;
   let bestBaseLen = -1;
   let bestTrailerLen = -1;
   for (const key of Object.keys(paths)) {
     const starIdx = key.indexOf('*');
-    if (starIdx === -1) {
-      if (key !== specifier) continue;
-      // Exact match: treat the whole key as the static base, no trailer, no capture.
-      if (key.length > bestBaseLen) {
-        bestKey = key;
-        bestStar = null;
-        bestBaseLen = key.length;
-        bestTrailerLen = 0;
-      }
-      continue;
-    }
+    if (starIdx === -1) continue;
     const prefix = key.slice(0, starIdx);
     const suffix = key.slice(starIdx + 1);
     if (suffix.includes('*')) continue; // tsc: at most one `*`

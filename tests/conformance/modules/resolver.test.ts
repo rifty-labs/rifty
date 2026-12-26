@@ -1409,6 +1409,65 @@ describe('tsconfig path aliases (ADR-0066)', () => {
     expect(id).toBe('/proj/special-impl.js');
   });
 
+  it.each([
+    { 'foo*': ['/a.js'], foo: ['/b.js'] },
+    { foo: ['/b.js'], 'foo*': ['/a.js'] },
+  ])('matches TypeScript when a wildcard can capture the empty string (%j)', (paths) => {
+    const files = { '/a.js': '', '/b.js': '' };
+    const gold = tsResolveId(files, 'foo', '/main.ts', { baseUrl: '/', paths });
+    expect(gold).toBe('/b.js');
+    expect(resolveId(files, paths, 'foo', '/main.ts')).toBe(gold);
+  });
+
+  it('require.resolve tries exact targets in order without enumerating aliases', () => {
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({
+      '/main.cjs': "module.exports = require.resolve('foo');",
+      '/first.js': '',
+      '/last.js': '',
+    });
+    let scans = 0;
+    const paths = new Proxy(
+      { foo: ['/missing.js', '/first.js', '/last.js'] },
+      {
+        ownKeys(map) {
+          scans++;
+          return Reflect.ownKeys(map);
+        },
+      },
+    );
+    expect(createModuleLoader(vfs, { paths }).require('/main.cjs', '/entry.cjs')).toBe('/first.js');
+    expect(scans).toBe(0);
+  });
+
+  it('falls through to package lookup when the exact target is missing', () => {
+    const files = { '/wild.js': '', '/node_modules/foo/index.js': '' };
+    const paths = { 'foo*': ['/wild.js'], foo: ['/missing.js'] };
+    const gold = tsResolveId(files, 'foo', '/main.ts', { baseUrl: '/', paths });
+    expect(gold).toBe('/node_modules/foo/index.js');
+    expect(resolveId(files, paths, 'foo', '/main.ts')).toBe(gold);
+  });
+
+  it('ignores inherited, non-enumerable and multi-star keys even on a literal hit', () => {
+    const files = { '/wild.js': '', '/wrong.js': '' };
+    const paths = { '*': '/wild.js', 'foo**': '/wrong.js' };
+    Object.setPrototypeOf(paths, { inherited: '/wrong.js' });
+    Object.defineProperty(paths, 'hidden', { value: '/wrong.js' });
+    for (const name of ['inherited', 'hidden', 'foo**']) {
+      expect(resolveId(files, paths, name, '/main.ts')).toBe('/wild.js');
+    }
+  });
+
+  it('breaks equal wildcard prefixes by longest suffix in either order (ADR-0066)', () => {
+    const files = { '/short.js': '', '/long.js': '' };
+    for (const paths of [
+      { 'f*': '/short.js', 'f*o': '/long.js' },
+      { 'f*o': '/long.js', 'f*': '/short.js' },
+    ]) {
+      expect(resolveId(files, paths, 'foo', '/main.ts')).toBe('/long.js');
+    }
+  });
+
   it('tries ordered candidate targets, first existing wins', () => {
     const id = resolveId(
       { '/proj/src/x.js': 'export const x = 1;' },

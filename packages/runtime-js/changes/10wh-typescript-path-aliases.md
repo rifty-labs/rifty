@@ -1,0 +1,1 @@
+- Exact tsconfig `paths` lookups skip scanning the alias map. An exact key such as `foo` now wins even when `foo*` appears first and matches an empty suffix, as in TypeScript.
