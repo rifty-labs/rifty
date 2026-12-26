@@ -41,6 +41,10 @@ describe('workspace-scoped VFS', () => {
     twoSync.mkdirSync('/scratch', { recursive: true });
     oneSync.writeFileSync('/scratch/marker.txt', enc.encode('one'));
     await twoVfs.writeFile('/scratch/marker.txt', 'two');
+    await oneVfs.symlink('/scratch/marker.txt', '/scratch/self');
+    expect(await oneVfs.readlink('/scratch/self')).toBe('/scratch/marker.txt');
+    expect(oneSync.readlinkSync('/scratch/self')).toBe('/scratch/marker.txt');
+    await expect(twoVfs.readlink('/scratch/self')).rejects.toMatchObject({ code: 'ENOENT' });
 
     expect(dec.decode(oneSync.readFileBytesSync('/scratch/marker.txt'))).toBe('one');
     expect(await twoVfs.readFileText('/scratch/marker.txt')).toBe('two');

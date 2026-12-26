@@ -1,6 +1,6 @@
 import { VfsError } from './errors.ts';
 import { type LinkResolvingFsSync, isLink, isMiss, newWalk, socketEntry } from './links.ts';
-import { normalizeAbsolute } from './path.ts';
+import { absoluteWalkPath, normalizeAbsolute } from './path.ts';
 import { LINK_HOPS } from './stat-metadata.ts';
 import type { Vfs, VfsDirent, VfsStat } from './types.ts';
 
@@ -54,6 +54,12 @@ export class LinkResolvingVfs implements Vfs {
   }
   rm(path: string, options?: { recursive?: boolean; force?: boolean }): Promise<void> {
     return this.#at(path, (p) => this.store.rm(p, options));
+  }
+  async symlink(target: string, path: string): Promise<void> {
+    return this.#at(absoluteWalkPath(path), (p) => this.store.symlink(target, p));
+  }
+  async readlink(path: string): Promise<string> {
+    return this.#at(absoluteWalkPath(path), (p) => this.store.readlink(p));
   }
   stat(path: string): Promise<VfsStat> {
     return this.#at(path, (p) => this.store.stat(p)).catch((error: unknown) => {

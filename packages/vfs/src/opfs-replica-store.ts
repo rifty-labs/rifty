@@ -378,11 +378,11 @@ export class OpfsReplicaStore implements ReplicaPersistence {
     }
   }
 
-  /** The durable entry at `path`; a link on the way, or at `path`, is `ELINK` (ADR-0596). */
-  private entry(path: string): CommittedReplicaEntry {
+  /** A link on the way is ELINK. Only readlink takes a final link as is. */
+  private entry(path: string, follow = true): CommittedReplicaEntry {
     this.assertWritable();
     const entry = this.#entries.get(path);
-    if (entry?.kind === 'link') throw linkAt(path);
+    if (follow && entry?.kind === 'link') throw linkAt(path);
     if (entry) return entry;
     let parent = path;
     while (parent !== '/') {
@@ -432,6 +432,15 @@ export class OpfsReplicaStore implements ReplicaPersistence {
     });
   }
 
+  async readlink(path: string): Promise<string> {
+    return this.reading(async () => {
+      const entry = this.entry(normalizeAbsolute(path), false);
+      if (entry.kind !== 'link') throw new VfsError('EINVAL', path);
+      await this.nativeEntry(entry);
+      return entry.target;
+    });
+  }
+
   async stat(path: string): Promise<VfsStat> {
     return this.reading(async () => {
       const entry = this.entry(normalizeAbsolute(path));
@@ -443,7 +452,7 @@ export class OpfsReplicaStore implements ReplicaPersistence {
         isDirectory: entry.kind === 'dir',
         size: entry.location?.size ?? 0,
         mtime: entry.mtime,
-        ...(entry.mode === undefined ? {} : { mode: entry.mode }),
+        ...(entry.kind === 'link' ? {} : { mode: entry.mode }),
       };
     });
   }
