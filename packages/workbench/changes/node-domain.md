@@ -1,1 +1,2 @@
 - Programs that need `node:domain` run in the terminal: gulp 5, hapi 16, raven 2.
+- New asset `node-domain.js` beside the worker chunks: serve it with them, as `node-glob.js`. The first `require('domain')` reads it; without it only that call fails, by name.

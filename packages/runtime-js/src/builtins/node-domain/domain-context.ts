@@ -1,7 +1,10 @@
-import { nodeEventsShared } from '../events/bindings.ts';
-import { primordials } from '../primordials/node-primordials.ts';
-import { type DomainHook, type DomainRuns, asyncContext } from './async-context.ts';
-import { asyncLocalStorage } from './async-resource.ts';
+import { nodeEventsShared, primordials } from '@riftydev/io';
+import {
+  type DomainHook,
+  type DomainRuns,
+  asyncContext,
+  asyncLocalStorage,
+} from '@riftydev/io/internal';
 
 export interface Domain {
   enter(): void;

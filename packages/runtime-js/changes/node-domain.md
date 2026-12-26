@@ -3,4 +3,4 @@
 - `atime`, `mtime`, `ctime` and `birthtime` of `fs.Stats` can be assigned, as vinyl-fs does (gulp's `dest`); they threw.
 - An error thrown in an `fs` callback reaches `'uncaughtException'` before the ticks and promise jobs that callback queued.
 - An error thrown in a `'data'` listener of a child's `stdout`/`stderr` reaches `'uncaughtException'`; it was lost.
-- `dns.lookup` calls a callback that throws once, not twice.
+- `@riftydev/runtime-js/node-domain.js`: a file the first `require('domain')` reads (ADR-0640).

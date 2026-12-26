@@ -8,7 +8,6 @@
 import { assertGuestAlive, atGuestDeath, createChildOutput } from '@riftydev/kernel/internal';
 
 import { NotImplementedError } from '@riftydev/io';
-import { bindFrame } from '@riftydev/io/internal';
 import { type ProcessHandle, type ProcessIO, globalProcessManager } from '@riftydev/kernel';
 import { kernelWorkers } from '../internal/group-hooks.ts';
 import { buildChildExecutionPlan } from '../internal/node-entry-path.ts';

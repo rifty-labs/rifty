@@ -83,7 +83,7 @@
       "version": "v24.16.0",
       "license": "MIT",
       "licenseFiles": ["packages/runtime-js/src/builtins/node-domain/generated/node.LICENSE"],
-      "changes": "lib/domain.js unedited in a function over rifty bindings, whitespace minified by esbuild, tools/publishing/generate-node-domain.mjs",
+      "changes": "lib/domain.js unedited in a function over rifty bindings, whitespace minified by esbuild, in a file with rifty's bindings, read by the first require('domain'), tools/publishing/generate-node-domain.mjs (ADR-0574, ADR-0640)",
       "sourcesKey": "node"
     },
     "packages/runtime-js/src/builtins/node-glob/generated": {
@@ -336,7 +336,8 @@
     "packages/runtime-js/src/node-crypto/generated/asset-url.ts",
     "packages/runtime-js/src/node-crypto/generated/node-crypto-lib.d.ts",
     "packages/runtime-js/src/node-crypto/generated/sources.json",
-    "packages/runtime-js/src/builtins/node-domain/generated/node-domain.d.ts",
+    "packages/runtime-js/src/builtins/node-domain/generated/asset-url.ts",
+    "packages/runtime-js/src/builtins/node-domain/generated/lib-domain.d.ts",
     "packages/runtime-js/src/builtins/node-domain/generated/sources.json",
     "packages/runtime-js/src/typescript/generated/asset-url.ts",
     "packages/runtime-js/src/typescript/generated/sources.json",

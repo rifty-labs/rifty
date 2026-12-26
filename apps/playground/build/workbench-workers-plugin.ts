@@ -139,6 +139,7 @@ export function workbenchWorkersPlugin(
         'amaro.wasm',
         'node-crypto.wasm',
         'zlib.wasm',
+        'node-domain.js',
         'node-glob.js',
         'vm-engine.js',
       ] as const) {

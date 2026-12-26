@@ -7,7 +7,7 @@ export const httpMatrix = {
     [
       '`http.createServer` / `http.Server`',
       '✅',
-      "Node's constructor function and emitter: the handler is a `'request'` listener; every `listen` form with a port; `'connection'`, `'drop'`, `maxConnections`, `getConnections` (parity `http/server-*`, ADR-0644). In no-COI a port is claimed first (row Cross-realm `EADDRINUSE`): `listening` and `address()` turn on with `'listening'`, not inside `listen(port)`, but a `node:http` request the same process makes in that window waits for the claim; one of another process can be refused (backlog `net/listen-claim-window-busy-owner`). `listen` on a path (`net.Server` takes one, row Path sockets), `fd` or `handle` and `emit('connection', socket)` with your own socket throw `NotImplementedError`",
+      "Node's constructor function and emitter: the handler is a `'request'` listener; every `listen` form with a port; `'connection'`, `'drop'`, `maxConnections`, `getConnections` (parity `http/server-*`, ADR-0644). What a listener throws is the program's `uncaughtException`, reported after the ticks and promise jobs it queued (Node: before). In no-COI a port is claimed first (row Cross-realm `EADDRINUSE`): `listening` and `address()` turn on with `'listening'`, not inside `listen(port)`, but a `node:http` request the same process makes in that window waits for the claim; one of another process can be refused (backlog `net/listen-claim-window-busy-owner`). `listen` on a path (`net.Server` takes one, row Path sockets), `fd` or `handle` and `emit('connection', socket)` with your own socket throw `NotImplementedError`",
     ],
     [
       "Path sockets: `net.Server.listen('/path')`, `net.connect('/path')`",

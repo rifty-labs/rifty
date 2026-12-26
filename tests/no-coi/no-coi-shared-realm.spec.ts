@@ -916,7 +916,8 @@ test('loading the builtin registry, fs I/O and a handled error retain the Worker
   page,
 }) => {
   const source = `const names = require('node:module').builtinModules;
-    for (const name of names) require(name.startsWith('node:') ? name : 'node:' + name);
+    // \`domain\` defines \`process.domain\` for good: the row below.
+    for (const name of names) if (name !== 'domain') require(name.startsWith('node:') ? name : 'node:' + name);
     const { port1, port2 } = new MessageChannel();
     port1.close();
     port2.close();
@@ -935,6 +936,35 @@ test('loading the builtin registry, fs I/O and a handled error retain the Worker
   expectSameStatus(runs[0]!, node!, step, label);
   expect(runs[0]!.stdout, label).toBe(node!.stdout);
   expectSameRealm(runs, label);
+});
+
+test('a program that loads node:domain leaves nothing of it to the next command', async ({
+  page,
+}) => {
+  const steps = [
+    evalStep(
+      '-e',
+      "require('domain').create().on('error', (e) => console.log(e.message)).run(() => setTimeout(() => { throw new Error('caught') }))",
+    ),
+    evalStep('-p', "'domain' in process"),
+  ];
+  const native = await nativeOracle(steps);
+  const runs = await runRifty(page, steps);
+  const label = JSON.stringify({ native, runs });
+  expect(
+    runs.map(({ exitCode, stdout, worker }) => ({ exitCode, stdout, worker })),
+    label,
+  ).toEqual([
+    { exitCode: 0, stdout: 'caught\n', worker: 'replaced' },
+    { exitCode: 0, stdout: 'false\n', worker: 'retained' },
+  ]);
+  expect(
+    native.map(({ code, stdout }) => ({ code, stdout })),
+    label,
+  ).toEqual([
+    { code: 0, stdout: 'caught\n' },
+    { code: 0, stdout: 'false\n' },
+  ]);
 });
 
 for (const [name, source] of [

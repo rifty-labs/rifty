@@ -1,1 +1,1 @@
-- `@riftydev/io/internal` `carryDomains`: `node:domain`'s active domain in the async context frame (ADR-0672).
+- `@riftydev/io/internal`: `asyncContext.domains`, through which `node:domain` runs callbacks in their domain (ADR-0672).

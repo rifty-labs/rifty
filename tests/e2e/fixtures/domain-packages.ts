@@ -6,7 +6,8 @@
 export const DOMAIN_LOCK = 'e2e-domain';
 
 export const DOMAIN_FILES: Readonly<Record<string, string>> = {
-  'gulpfile.js': `const { src, dest, series, parallel } = require('gulp');
+  'gulpfile.js': `const gulp = require('gulp');
+const { src, dest, series, parallel } = gulp;
 const { Transform } = require('node:stream');
 const { rm } = require('node:fs/promises');
 
@@ -17,9 +18,15 @@ const upper = () => new Transform({
     done(null, file);
   },
 });
+// Parallel tasks end in any order: the second to be named ends second.
+const first = new Promise((ended) => gulp.on('stop', ({ name }) => name === 'js' && ended()));
+const after = () => new Transform({
+  objectMode: true,
+  transform(file, encoding, done) { first.then(() => done(null, file)); },
+});
 const clean = () => rm('dist', { recursive: true, force: true });
 const js = () => src('src/**/*.js').pipe(upper()).pipe(dest('dist'));
-const css = () => src('src/*.css', { sourcemaps: true }).pipe(dest('dist', { sourcemaps: '.' }));
+const css = () => src('src/*.css', { sourcemaps: true }).pipe(after()).pipe(dest('dist', { sourcemaps: '.' }));
 exports.build = series(clean, parallel(js, css));
 exports.breaks = series(clean, (done) => { setTimeout(() => { throw new Error('from a timer'); }, 5); });
 exports.missing = () => src('missing.js').pipe(dest('dist'));

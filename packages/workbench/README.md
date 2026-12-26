@@ -40,7 +40,7 @@ and exclude `sql-wasm.wasm` from the deployed copy. Ordinary Node/Vite programs
 start without it; `DatabaseSync` use reports the missing option. Supplied empty
 or malformed URLs still fail validation. The optional SDK toolchain URL is
 `no-coi-toolchain-worker.js`. The kernel resolves its unhashed `quickjs.wasm`
-sibling, and every worker its unhashed `zlib.wasm`, `node-crypto.wasm`, `amaro.wasm`, `node-glob.js` and `vm-engine.js` siblings, read by a
+sibling, and every worker its unhashed `zlib.wasm`, `node-crypto.wasm`, `amaro.wasm`, `node-domain.js`, `node-glob.js` and `vm-engine.js` siblings, read by a
 program's or a git commit's first compression (26 KB gzipped; git works without it), first `node:crypto` key, signature,
 cipher or password hash (0.7 MB gzipped), first `.ts` file (1 MB gzipped), first `fs.glob` or `path.matchesGlob` (15 KB gzipped) and first `node:vm` context (11 KB gzipped; a call without its file fails naming it, its URL and what
 to do). Copy one complete package build and do not serve these unhashed files with `Cache-Control: immutable` (revalidate or version the asset
@@ -72,7 +72,7 @@ For QuickJS-backed Node children in a custom splitting build, wrap
 `QUICKJS_WASM_URL_ENV` (from `@riftydev/runtime-js/install-process`) before
 statically importing `@riftydev/workbench/kernel-worker`; using the sealed
 kernel entry directly leaves browser QuickJS asset resolution unconfigured
-(ADR-0352). The files read on first use (`zlib.wasm`, `node-crypto.wasm`, `amaro.wasm`, `node-glob.js`, `vm-engine.js`) need a step only where your bundler
+(ADR-0352). The files read on first use (`zlib.wasm`, `node-crypto.wasm`, `amaro.wasm`, `node-domain.js`, `node-glob.js`, `vm-engine.js`) need a step only where your bundler
 does not emit `new URL('./file', import.meta.url)` as an asset (Vite's and webpack's builds do; the
 dev servers of Vite 5 and 7 do not for a pre-bundled worker, `@riftydev/sdk` README has their lines):
 copy these five of `@riftydev/runtime-js/dist` beside the emitted worker files, or set
