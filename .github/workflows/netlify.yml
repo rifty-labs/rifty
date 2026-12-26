@@ -28,6 +28,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0 # merge-base diff reads history
+          # As in CI, fetch history without blobs and materialize only the classifier.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/checks/ci-change-scope.mjs
+            /tools/checks/ci-gate.mjs
       - id: classify
         name: Classify changed paths
         env:

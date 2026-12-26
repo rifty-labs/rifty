@@ -66,7 +66,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0 # base...head merge-base
-          filter: blob:none # `git diff --name-only` reads commits and trees only
+          # Sparse checkout fetches blob:none. The name-only diff needs just commits and trees.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/checks/ci-change-scope.mjs
+            /tools/checks/ci-gate.mjs
       - id: classify
         name: Classify changed paths
         env:
@@ -621,6 +625,12 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/actions/
+            /tools/checks/ci-gate.mjs
+            /tools/ci/test-durations.json
       # Every shard's executed ids (tools/ci/run-shard.mjs, run-vitest-shard.mjs); none on a withheld run.
       # Bound: the step takes 1–2 s (9 of 10 candidates, 2026-12-07); once the action hung 175 s
       # after «Download artifact has finished successfully» (job 146723191374). A trip here, or
