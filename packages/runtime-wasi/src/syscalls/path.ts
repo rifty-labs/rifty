@@ -30,6 +30,7 @@ import {
   E_NOENT,
   E_NOTCAPABLE,
   E_NOTDIR,
+  E_OVERFLOW,
   E_PERM,
   E_SUCCESS,
   LOOKUPFLAGS_SYMLINK_FOLLOW,
@@ -57,6 +58,7 @@ import {
   enc,
   errToWasiErrno,
   filetypeOf,
+  inMemory,
   readText,
   resolveDirFd,
 } from './shared.ts';
@@ -82,6 +84,8 @@ export function pathSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
       fdflags: number,
       outFd: number,
     ) => {
+      const size = ctx.view().byteLength;
+      if (!inMemory(size, pathPtr, pathLen) || !inMemory(size, outFd, 4)) return E_OVERFLOW;
       const base = ctx.fds.get(resolveDirFd(ctx, fd));
       if (!base || base.type !== 'dir' || !base.path) return E_BADF;
       // WASI preview1: rights on a `path_open`ed fd are clamped by the parent
@@ -110,7 +114,6 @@ export function pathSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
       // A dangling final link with O_CREAT: the VFS writes through it, creating its target (open(2)).
       const fullPath = at.path;
 
-      if (outFd < 0 || outFd + 4 > ctx.view().byteLength) return E_FAULT;
       let existed = true;
       let isDir = false;
       try {

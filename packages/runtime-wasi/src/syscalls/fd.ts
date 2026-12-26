@@ -15,13 +15,13 @@ import type { VfsDirent } from '@riftydev/vfs';
 import { syncMirror } from '@riftydev/vfs/internal';
 import {
   E_BADF,
-  E_FAULT,
   E_INVAL,
   E_ISDIR,
   E_NAMETOOLONG,
   E_NOSYS,
   E_NOTCAPABLE,
   E_NOTDIR,
+  E_OVERFLOW,
   E_SUCCESS,
   FDFLAGS_APPEND,
   FILETYPE_DIRECTORY,
@@ -44,6 +44,7 @@ import {
   errToWasiErrno,
   filetypeOf,
   hasRight,
+  inMemory,
 } from './shared.ts';
 import { setTimes } from './times.ts';
 
@@ -92,31 +93,27 @@ function fileIo(
   result: number,
   offset?: bigint,
 ): number {
-  const right = op === 'write' ? RIGHTS_FD_WRITE : RIGHTS_FD_READ;
-  if (!hasRight(entry, offset === undefined ? right : right | RIGHTS_FD_SEEK)) return E_NOTCAPABLE;
-  const position = offset === undefined ? (entry.cursor ?? 0) : toSafeNonNegativeNumber(offset);
-  if (position === null) return E_INVAL;
   const view = ctx.view();
   const bytes = ctx.bytes();
-  if (
-    iovs < 0 ||
-    count < 0 ||
-    iovs + 8 * count > bytes.length ||
-    result < 0 ||
-    result + 4 > bytes.length
-  )
-    return E_FAULT;
+  if (!inMemory(bytes.length, iovs, 8 * count) || !inMemory(bytes.length, result, 4)) {
+    return E_OVERFLOW;
+  }
 
   const vectors: Uint8Array[] = [];
   let length = 0;
   for (let i = 0; i < count; i++) {
     const ptr = view.getUint32(iovs + i * 8, true);
     const len = view.getUint32(iovs + i * 8 + 4, true);
-    if (ptr + len > bytes.length) return E_FAULT;
-    if (len === 0) continue;
+    if (!inMemory(bytes.length, ptr, len)) return E_OVERFLOW;
+    // libuv reads at most IOV_MAX entries on Linux, but Node validates the whole table first.
+    if (len === 0 || (op === 'read' && i >= 1024)) continue;
     vectors.push(bytes.subarray(ptr, ptr + len));
     length += len;
   }
+  const right = op === 'write' ? RIGHTS_FD_WRITE : RIGHTS_FD_READ;
+  if (!hasRight(entry, offset === undefined ? right : right | RIGHTS_FD_SEEK)) return E_NOTCAPABLE;
+  const position = offset === undefined ? (entry.cursor ?? 0) : toSafeNonNegativeNumber(offset);
+  if (position === null) return E_INVAL;
   if (length > 0xffffffff) return E_INVAL;
   try {
     if (length && op === 'write') {
@@ -233,6 +230,8 @@ export function fdSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
     fd_seek: (fd: number, offset: bigint, whence: number, newOffset: number) => {
       const fdEntry = ctx.fds.get(fd);
       if (!fdEntry || fdEntry.type !== 'file') return E_BADF;
+      const view = ctx.view();
+      if (!inMemory(view.byteLength, newOffset, 8)) return E_OVERFLOW;
       if (!hasRight(fdEntry, RIGHTS_FD_SEEK)) return E_NOTCAPABLE;
       if (whence !== WHENCE_SET && whence !== WHENCE_CUR && whence !== WHENCE_END) {
         return E_INVAL;
@@ -258,14 +257,15 @@ export function fdSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
         if (next < 0) return E_INVAL;
       }
       if (!Number.isSafeInteger(next)) return E_INVAL;
+      view.setBigUint64(newOffset, BigInt(next), true);
       fdEntry.cursor = next;
-      ctx.view().setBigUint64(newOffset, BigInt(next), true);
       return E_SUCCESS;
     },
     fd_fdstat_get: (fd: number, outPtr: number) => {
       const entry = ctx.fds.get(fd);
       if (!entry) return E_BADF;
       const view = ctx.view();
+      if (!inMemory(view.byteLength, outPtr, 24)) return E_OVERFLOW;
       // preview1 fdstat layout (24 bytes total):
       //   0: fs_filetype (u8)
       //   1: padding (1 byte)
@@ -311,6 +311,7 @@ export function fdSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
       const entry = ctx.fds.get(fd);
       if (!entry) return E_BADF;
       const view = ctx.view();
+      if (!inMemory(view.byteLength, outBuf, 64)) return E_OVERFLOW;
       let size = 0n;
       let mtime = 0n;
       let nlink = 1n;
@@ -429,7 +430,9 @@ export function fdSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
     fd_tell: (fd: number, outPtr: number) => {
       const entry = ctx.fds.get(fd);
       if (!entry || entry.type !== 'file') return E_BADF;
-      ctx.view().setBigUint64(outPtr, BigInt(entry.cursor ?? 0), true);
+      const view = ctx.view();
+      if (!inMemory(view.byteLength, outPtr, 8)) return E_OVERFLOW;
+      view.setBigUint64(outPtr, BigInt(entry.cursor ?? 0), true);
       return E_SUCCESS;
     },
     fd_pread: (fd: number, iovs: number, iovsLen: number, offset: bigint, nread: number) => {

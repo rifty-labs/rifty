@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WASI } from 'node:wasi';
@@ -13,7 +13,7 @@ import {
 import { afterEach, expect, it } from 'vitest';
 import type { FdNs } from './syscalls/fd-test-fixture.ts';
 import type { PathNs } from './syscalls/path-test-fixture.ts';
-import { E_BADF, E_FAULT, E_INVAL } from './syscalls/shared.ts';
+import { E_BADF, E_INVAL, E_OVERFLOW } from './syscalls/shared.ts';
 import { Wasi, runWasi } from './wasi.ts';
 
 // wat2wasm write-loop.wat --output=- | base64 -w0
@@ -95,8 +95,8 @@ it('a bad second vector or impossible offset leaves bytes, count and cursor unto
   view.setUint32(24, view.byteLength, true);
   view.setUint32(28, 1, true);
   view.setUint32(32, 99, true);
-  expect(calls.fd_write(fd, 16, 2, 32)).toBe(E_FAULT);
-  expect(calls.fd_pwrite(fd, 16, 2, 0n, 32)).toBe(E_FAULT);
+  expect(calls.fd_write(fd, 16, 2, 32)).toBe(E_OVERFLOW);
+  expect(calls.fd_pwrite(fd, 16, 2, 0n, 32)).toBe(E_OVERFLOW);
   expect(calls.fd_pwrite(fd, 16, 1, BigInt(Number.MAX_SAFE_INTEGER), 32)).toBe(E_INVAL);
   expect(view.getUint32(32, true)).toBe(99);
   expect(calls.fd_seek(fd, 0n, 1, 40)).toBe(0);
@@ -117,15 +117,49 @@ it('renumber releases the displaced file and close releases the moved one exactl
   expect(tally.closes).toBe(2);
 });
 
-// _start opens out.bin and returns without closing it.
-it('runWasi releases a file the command left open', async () => {
-  const { tally } = setup();
-  const command = Buffer.from(
-    'AGFzbQEAAAABEQJgCX9/f39/fn5/fwF/YAAAAiQBFndhc2lfc25hcHNob3RfcHJldmlldzEJcGF0aF9vcGVuAAADAgEBBQMBAAEHEwIGbWVtb3J5AgAGX3N0YXJ0AAEKGgEYAEEDQQBBBEEHQQBCxgBCAEEAQQAQABoLCw0BAEEECwdvdXQuYmlu',
+// wat2wasm open-exit.wat --output=- | base64 -w0
+const command = new WebAssembly.Module(
+  Buffer.from(
+    'AGFzbQEAAAABHQRgCX9/f39/fn5/fwF/YAR/f39/AX9gAX8AYAAAAmgDFndhc2lfc25hcHNob3RfcHJldmlldzEJcGF0aF9vcGVuAAAWd2FzaV9zbmFwc2hvdF9wcmV2aWV3MQdmZF9yZWFkAAEWd2FzaV9zbmFwc2hvdF9wcmV2aWV3MQlwcm9jX2V4aXQAAgMDAgIDBQMBAAEHEwIGbWVtb3J5AgAGX3N0YXJ0AAQKUwIaAEEDQQBBCEEHQQBCAkIAQQAgABAABEAACws2AEEAEANBBBADQQAoAgBBEEEBQRgQAQRAAAtBIC0AAEEBRgRAQQcQAgtBIC0AAEECRgRAAAsLCxoCAEEICwdvdXQuYmluAEEQCwggAAAAAQAAAA==',
     'base64',
-  );
-  expect((await runWasi(command, { preopens: { '/': '/' } })).exitCode).toBe(0);
-  expect(tally.closes).toBe(1);
+  ),
+);
+
+it.each([0, 1, 2])(
+  'runWasi releases both files on return, proc_exit or trap (mode %i)',
+  async (mode) => {
+    const { store, tally } = setup();
+    store.writeFileSync('/out.bin', Uint8Array.of(mode));
+    const run = runWasi(command, { preopens: { '/': '/' } });
+    if (mode === 2) await expect(run).rejects.toThrow(WebAssembly.RuntimeError);
+    else expect((await run).exitCode).toBe(mode === 1 ? 7 : 0);
+    expect([tally.opens, tally.closes]).toEqual([2, 2]);
+  },
+);
+
+it('a retained WASI instance can close its own files after start returns, as in Node', () => {
+  const { store, tally } = setup();
+  store.writeFileSync('/out.bin', Uint8Array.of(0));
+  const dir = mkdtempSync(join(tmpdir(), 'wasi-return-'));
+  try {
+    writeFileSync(join(dir, 'out.bin'), Uint8Array.of(0));
+    for (const wasi of [
+      new WASI({ version: 'preview1', preopens: { '/': dir } }),
+      new Wasi({ preopens: { '/': '/' } }),
+    ]) {
+      const instance = new WebAssembly.Instance(
+        command,
+        wasi.getImportObject() as WebAssembly.Imports,
+      );
+      expect(wasi.start(instance)).toBe(0);
+      const view = new DataView((instance.exports.memory as WebAssembly.Memory).buffer);
+      const close = wasi.wasiImport.fd_close as (fd: number) => number;
+      for (const ptr of [0, 4]) expect(close(view.getUint32(ptr, true))).toBe(0);
+    }
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+  expect(tally.closes).toBe(2);
 });
 
 it.each([

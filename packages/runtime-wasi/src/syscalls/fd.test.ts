@@ -11,10 +11,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { setupFdCtx } from './fd-test-fixture.ts';
 import {
   E_BADF,
-  E_FAULT,
   E_INVAL,
   E_ISDIR,
   E_NOTCAPABLE,
+  E_OVERFLOW,
   E_SUCCESS,
   FDFLAGS_APPEND,
   FILETYPE_DIRECTORY,
@@ -595,7 +595,7 @@ describe('fd_pwrite', () => {
     expect(t.ns.fd_pread(6, 0, 1, 0n, 300)).toBe(E_NOTCAPABLE);
   });
 
-  it('returns E_FAULT for an iovec pointing outside guest memory', () => {
+  it('returns E_OVERFLOW for an iovec pointing outside guest memory', () => {
     const t = setupFdCtx();
     t.fds.set(5, {
       type: 'file',
@@ -607,8 +607,8 @@ describe('fd_pwrite', () => {
     view.setUint32(0, t.memory.buffer.byteLength - 2, true);
     view.setUint32(4, 8, true);
 
-    expect(t.ns.fd_pwrite(5, 0, 1, 0n, 300)).toBe(E_FAULT);
-    expect(t.ns.fd_pread(5, 0, 1, 0n, 300)).toBe(E_FAULT);
+    expect(t.ns.fd_pwrite(5, 0, 1, 0n, 300)).toBe(E_OVERFLOW);
+    expect(t.ns.fd_pread(5, 0, 1, 0n, 300)).toBe(E_OVERFLOW);
   });
 });
 

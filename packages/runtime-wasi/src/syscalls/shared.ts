@@ -28,6 +28,7 @@ export const E_NOENT = 44;
 export const E_NOSYS = 52;
 export const E_NOTDIR = 54;
 export const E_NOTEMPTY = 55;
+export const E_OVERFLOW = 61;
 export const E_PERM = 63;
 export const E_ROFS = 69;
 export const E_NOTCAPABLE = 76;
@@ -250,6 +251,11 @@ export interface WasiCtx {
   /** Lazy memory accessors — memory is bound after instantiation. */
   view(): DataView;
   bytes(): Uint8Array;
+}
+
+// Node 24 checks even the start of a zero-length buffer (parity wasi/file-vectors).
+export function inMemory(size: number, ptr: number, length: number): boolean {
+  return ptr >= 0 && ptr < size && length >= 0 && ptr + length <= size;
 }
 
 export const enc = new TextEncoder();
