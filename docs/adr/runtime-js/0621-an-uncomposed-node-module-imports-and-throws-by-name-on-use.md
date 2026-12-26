@@ -98,8 +98,8 @@ Amended: 2026-12-20 — §2, §5, §6: a member that is a function in Node reads
 > without the capability it refuses naming it. Differences
 > that stay: `FileHandle.readableWebStream` remains the base's ceiling whether the group is composed
 > or not. A browser-only global whose class derives from the browser's stream classes is not
-> touched, stock or set: browser-derived globals reach the host's streams (the list: map item 7's
-> open question). Rows: unit `absent-builtins-node.test.ts` (web streams
+> touched, stock or set: browser-derived globals reach the host's streams (the list: map item 7; not I5's, goal
+> Decisions, user 2026-12-26). Rows: unit `absent-builtins-node.test.ts` (web streams
 > absent: shared identity, members against live Node), runtime-js `groups/web-streams-absent.test.ts`,
 > `groups/web-streams-absent-host-io.test.ts` (host classes taken before the stand-ins; `openReadable`
 > refuses by name), `groups/web-streams-transfer.test.ts`, workbench
