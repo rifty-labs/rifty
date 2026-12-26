@@ -1,0 +1,1 @@
+- Speed up imports of CommonJS re-export chains and snapshot named getters in Node's depth-first order.

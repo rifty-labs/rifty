@@ -28,12 +28,6 @@ interface FileNamespace {
   loaded?: Record<string, unknown>;
 }
 
-interface StaticNameNode {
-  readonly names: Set<string>;
-  readonly reexports: StaticNameNode[];
-  opaque: boolean;
-}
-
 export interface CjsInteropAuthority {
   staticImportNames(resolved: ResolvedModule): ReadonlySet<string> | null;
   importJob(id: string): Promise<NamespaceBox> | undefined;
@@ -86,73 +80,49 @@ export function createCjsInteropAuthority(options: {
     return result;
   }
 
-  function buildStaticNameNode(
-    resolved: ResolvedModule,
-    nodes: Map<string, StaticNameNode>,
-  ): StaticNameNode {
-    const key = `${resolved.kind}\0${resolved.id}`;
-    const cached = nodes.get(key);
-    if (cached) return cached;
-    const node: StaticNameNode = { names: new Set(), reexports: [], opaque: false };
-    nodes.set(key, node);
-
-    if (resolved.kind === 'esm') {
-      node.opaque = true;
-      return node;
-    }
-    node.names.add('default');
+  function staticImportNames(resolved: ResolvedModule): ReadonlySet<string> | null {
+    if (resolved.kind === 'esm') return null;
+    const names = new Set<string>();
+    names.add('default');
     if (resolved.kind === 'builtin') {
-      for (const name of Object.keys(loadBuiltin(resolved.id))) node.names.add(name);
+      for (const name of Object.keys(loadBuiltin(resolved.id))) names.add(name);
       // ADR-0623: every name Node exports links; one the object lacks reads what its property
       // reads (`undefined`), so presence checks on the object see what they saw before.
       const node24 = NODE_NAMES[resolved.id];
-      for (let i = 0; node24 && i < node24.length; i++) node.names.add(node24[i] as string);
-      return node;
+      for (let i = 0; node24 && i < node24.length; i++) names.add(node24[i] as string);
+      return names;
     }
     if (resolved.kind === 'json') {
       const outer = JSON.parse(resolved.source) as unknown;
       if (outer !== null && typeof outer === 'object') {
-        for (const name of Object.keys(outer)) node.names.add(name);
+        for (const name of Object.keys(outer)) names.add(name);
       }
-      return node;
+      return names;
     }
-    if (resolved.kind === 'text') return node;
+    if (resolved.kind === 'text') return names;
 
-    node.names.add('module.exports');
-    const lexed = cachedStaticExports(resolved);
-    for (const name of lexed.names) node.names.add(name);
-    for (const specifier of lexed.reexports) {
-      const hooked = options.reexport?.(specifier, resolved);
-      if (hooked === null) continue;
-      const child = hooked ?? resolver.resolve(specifier, { fromFile: resolved.id, esm: false });
-      // Node's lexer reads a `.ts` as written, whatever its format.
-      if (child.kind !== 'cjs' && child.kind !== 'esm' && child.kind !== 'typescript') continue;
-      node.reexports.push(buildStaticNameNode(child, nodes));
-    }
-    return node;
-  }
-
-  function staticImportNames(resolved: ResolvedModule): ReadonlySet<string> | null {
-    const nodes = new Map<string, StaticNameNode>();
-    const root = buildStaticNameNode(resolved, nodes);
-    let changed = true;
-    while (changed) {
-      changed = false;
-      for (const node of nodes.values()) {
-        for (const child of node.reexports) {
-          if (child.opaque && !node.opaque) {
-            node.opaque = true;
-            changed = true;
-          }
-          for (const name of child.names) {
-            if (name === 'default' || node.names.has(name)) continue;
-            node.names.add(name);
-            changed = true;
-          }
-        }
+    names.add('module.exports');
+    const seen = new Set<string>();
+    let opaque = false;
+    // Only the root's union escapes. Node snapshots getters in first-seen depth-first order.
+    function visit(file: ResolvedModule): void {
+      const key = `${file.kind}\0${file.id}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      const lexed = cachedStaticExports(file);
+      for (const name of lexed.names) names.add(name);
+      for (const specifier of lexed.reexports) {
+        const hooked = options.reexport?.(specifier, file);
+        if (hooked === null) continue;
+        const child = hooked ?? resolver.resolve(specifier, { fromFile: file.id, esm: false });
+        // Keep resolving later edges for hooks and errors, even if the surface is opaque.
+        if (child.kind === 'esm') opaque = true;
+        // Node's lexer reads a `.ts` as written, whatever its format.
+        if (child.kind === 'cjs' || child.kind === 'typescript') visit(child);
       }
     }
-    return root.opaque ? null : root.names;
+    visit(resolved);
+    return opaque ? null : names;
   }
 
   function knownNames(resolved: ResolvedModule): ReadonlySet<string> {
