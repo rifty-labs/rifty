@@ -29,6 +29,16 @@ w('x.js', 'exports.old = 1');
 const old = require('./x.js');
 w('x.js', 'export default 2');
 console.log(show(await import('./x.js')), require('./x.js') === old, show(await import('./x.js?1')));`,
+  'project/required-module.cjs': `const fs = require('node:fs');
+const show = (m) => JSON.stringify([Object.keys(m).sort(), m.default ?? null]);
+(async () => {
+  fs.writeFileSync('x.js', 'export const old = 1');
+  const first = require('./x.js');
+  fs.writeFileSync('x.js', 'exports.fresh = 2');
+  console.log(require('./x.js') === first, (await import('./x.js')) === first, show(await import('./x.js?1')), require('./x.js') === first);
+  delete require.cache[require.resolve('./x.js')];
+  console.log(show(require('./x.js')), (await import('./x.js')) === first, show(await import('./x.js?1')), show(await import('./x.js?2')));
+})();`,
   'project/again.cjs': `const fs = require('node:fs');
 fs.writeFileSync('c.js', 'exports.a = 1');
 const one = require('./c.js');
@@ -88,6 +98,7 @@ const programs = [
   'to-commonjs.mjs',
   'to-module.mjs',
   'required.mjs',
+  'required-module.cjs',
   'again.cjs',
   'from-commonjs.cjs',
   'typescript.mjs',

@@ -70,15 +70,6 @@ Loud (throws where Node loads, or Node's error under another text):
   slash (`ERR_UNSUPPORTED_DIR_IMPORT`): `ERR_MODULE_NOT_FOUND` (PR #1208 review).
 - a CommonJS file's re-export names behind a suffix with a registered hook: linked; Node does not look there
   (PR #1208 review).
-- a replaced `Module.prototype._compile` is not called for an ES module that `require` loads (PR #1208 review).
-- `require`'s modules live in two registries, an ES module it loaded has no `require.cache` entry; Node has one
-  `Module._cache` and asks it first. Paths that miss it (PR #1208 review, rounds 1–3), each a second or a stale module:
-  a typeless `.ts` main with ES module syntax that was `require`d before a `.ts` hook was registered (a `-r` preload,
-  `Module.runMain`) goes to the hook and runs again; without a hook
-  `Module.runMain` of it makes a second record: `require.main` and `process.mainModule` change, the next `require` gives `{}`
-  (Node: the first record, its exports); after `delete require.cache[es]` a `.ts` hook
-  registered since is not called and `require` gives the old module (`.mjs` alike). Fix the class, not a path:
-  one record store.
 - a replaced `Module.prototype._compile` gets no text the stripper refuses (an `enum`) for a CommonJS `.ts`/`.cts` main or a
   typeless `.ts`: the refusal comes first; Node calls it with the file as written. A `require.extensions` hook does
   get it (PR #1208 review).

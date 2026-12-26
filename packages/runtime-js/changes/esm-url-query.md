@@ -2,3 +2,4 @@
 - Relative and absolute `import` specifiers are percent-decoded. An `import` no longer names a file with a literal `?`, `#` or `%` in its name (`./q?x.mjs`): write `%3F`, `%23`, `%25`.
 - Under `module.registerHooks()` a CommonJS file that left `require.cache` runs again for a new URL (it was `NotImplementedError('module-loader.url-instance')`), and a JSON file is read anew.
 - A file rewritten from CommonJS to an ES module or back is loaded anew by a new URL, and by `require` once it left `require.cache`; a URL already imported keeps its module.
+- An ES module loaded by `require` has its entry in `require.cache` and in `module.children`, and a patched `Module.prototype._compile` gets its text, as in Node.

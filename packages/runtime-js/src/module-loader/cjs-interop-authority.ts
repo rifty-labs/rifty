@@ -220,14 +220,10 @@ export function createCjsInteropAuthority(options: {
     const earlier = cjsRecord(resolved.id);
     const exports = execute() as Record<string, unknown>;
     let record = cjsRecord(resolved.id);
-    // Its hook compiled ES module text.
-    if (record?.kind === 'esm' && record.state === 'loaded') {
-      // Node: `import` is loading this very ES module.
-      if (record !== earlier) throw requireCycleError(resolved.id);
-      file.loaded = record.exports;
-      return file.loaded;
-    }
-    if (!record || !Object.is(record.exports, exports)) {
+    const isEsm = record?.kind === 'esm' && record.state === 'loaded';
+    // Its hook compiled ES module text. Node: `import` is loading this very ES module.
+    if (isEsm && record !== earlier) throw requireCycleError(resolved.id);
+    if (!record || isEsm || !Object.is(record.exports, exports)) {
       // The registry does not hold what `require.cache` answered: a later run of the file, one
       // that threw, or an entry the guest assigned.
       record = createModuleRecord(resolved.id, resolved.kind);
