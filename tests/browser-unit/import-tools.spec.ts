@@ -1,7 +1,7 @@
 /** tsx, mocha, drizzle-kit and Sentry, installed from npm, in the Workbench terminal. */
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
-import { dense, importToolsFiles, importToolsRuns, toldCount } from '../fixtures/import-tools.ts';
+import { dense, importToolsFiles, importToolsRuns } from '../fixtures/import-tools.ts';
 import { registryLockFile } from '../registry-locks/locks.ts';
 import { bootOwner, closeOwner, execLine, gotoHarness } from './fixtures.ts';
 
@@ -33,11 +33,10 @@ test('programs started with node --import run as in Node', async ({ page }) => {
   try {
     const install = await execLine(page, 'npm install');
     expect(install.exit, install.out).toBe(0);
-    for (const [line, [text, told]] of importToolsRuns) {
+    for (const [line, [text, code]] of importToolsRuns) {
       const { exit, out } = await execLine(page, line);
-      expect.soft(exit, `${line}\n${out}`).toBe(0);
+      expect.soft(exit, `${line}\n${out}`).toBe(code);
       expect.soft(dense(out), line).toContain(dense(text));
-      expect.soft(toldCount(out), `${line}\n${out}`).toBe(told);
     }
   } finally {
     await closeOwner(page);

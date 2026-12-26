@@ -775,7 +775,19 @@
     },
     "stack-callsite-text": "node",
     "esm-stack-positions": "node",
-    "esm-stack-readers": "node"
+    "esm-stack-readers": "node",
+    "source-maps-stacks": "node",
+    "source-maps-fatal": {
+      "stdout": "",
+      "stderr": "RangeError: boom 'fatal'\n    at Service.fail (<root>/mapped/src/service.ts:12:11)\n    at Object.<anonymous> (<root>/main.js:2:105)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "exitCode": 1
+    },
+    "source-maps-fatal-scheme": {
+      "stdout": "",
+      "stderr": "RangeError: boom 'fatal'\n    at Service.fail (webpack://app/src/service.ts:12:11)\n    at Object.<anonymous> (<root>/main.js:2:111)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "exitCode": 1
+    },
+    "source-maps-esm": "node"
   },
   "COI": {
     "register-hooks": "node",
@@ -1692,7 +1704,19 @@
       "exitCode": 1
     },
     "stack-callsite-text": "node",
-    "esm-stack-readers": "node"
+    "esm-stack-readers": "node",
+    "source-maps-stacks": "node",
+    "source-maps-fatal": {
+      "stdout": "",
+      "stderr": "RangeError: boom 'fatal'\n    at Service.fail (<root>/mapped/src/service.ts:12:11)\n    at Object.<anonymous> (<root>/main.js:2:105)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "exitCode": 1
+    },
+    "source-maps-fatal-scheme": {
+      "stdout": "",
+      "stderr": "RangeError: boom 'fatal'\n    at Service.fail (webpack://app/src/service.ts:12:11)\n    at Object.<anonymous> (<root>/main.js:2:111)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "exitCode": 1
+    },
+    "source-maps-esm": "node"
   },
   "isolate": {
     "first-line-html-close": "node",
@@ -2143,6 +2167,17 @@
       "stderr": "Error: outer\n    at Object.<anonymous> (<root>/main.js:1:296)\n    at [eval]:1:563 {\n  plain: Error: plain\n      at mk (<root>/main.js:1:19)\n      at Object.<anonymous> (<root>/main.js:1:101)\n      at [eval]:1:563,\n  box: {\n    boxed: Error: boxed\n        at mk (<root>/main.js:1:19)\n        at Object.<anonymous> (<root>/main.js:1:74)\n  },\n  [cause]: Error: inner\n      at mk (<root>/main.js:1:19)\n      at Object.<anonymous> (<root>/main.js:1:47)\n}\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
-    "stack-callsite-text": "node"
+    "stack-callsite-text": "node",
+    "source-maps-stacks": "node",
+    "source-maps-fatal": {
+      "stdout": "",
+      "stderr": "RangeError: boom 'fatal'\n    at Service.fail (<root>/mapped/src/service.ts:12:11)\n    at Object.<anonymous> (<root>/main.js:2:105)\n    at [eval]:1:1578\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "source-maps-fatal-scheme": {
+      "stdout": "",
+      "stderr": "RangeError: boom 'fatal'\n    at Service.fail (webpack://app/src/service.ts:12:11)\n    at Object.<anonymous> (<root>/main.js:2:111)\n    at [eval]:1:1603\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    }
   }
 }

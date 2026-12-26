@@ -54,7 +54,6 @@ const RUNS_WITHOUT: Readonly<Record<string, string>> = {
     test-name-pattern test-skip-pattern test-reporter test-reporter-destination
     test-coverage-include test-coverage-exclude test-coverage-functions test-coverage-lines
     test-coverage-branches`,
-  'stack traces are not mapped yet': 'enable-source-maps',
   'no debugger can attach yet': `inspect experimental-network-inspection
     experimental-worker-inspection experimental-storage-inspection
     experimental-inspector-network-resource`,
@@ -89,7 +88,7 @@ const NAMES: Record<NodeOptionType, string> = {
     trace-promises force-context-aware. disable-sigusr1. allow-wasi. trace-tls permission
     allow-inspector. preserve-symlinks-main allow-child-process. allow-worker.
     experimental-vm-modules inspect-brk report-on-signal inspect-wait experimental-transform-types
-    track-heap-objects. enable-source-maps test-only tls-min-v1.0 test-randomize
+    track-heap-objects. enable-source-maps* test-only tls-min-v1.0 test-randomize
     trace-env-native-stack report-exclude-network. throw-deprecation* trace-deprecation*
     disable-wasm-trap-handler^. watch entry-url openssl-shared-config^. trace-sigint^ cpu-prof
     zero-fill-buffers^. experimental-webstorage openssl-legacy-provider^. force-fips^

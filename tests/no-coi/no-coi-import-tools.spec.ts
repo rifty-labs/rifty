@@ -1,6 +1,6 @@
 /** dotenv and mocha, installed from npm, run by no-COI project commands; what tsx and Sentry lack. */
 import { readFileSync } from 'node:fs';
-import { dense, importToolsFiles, importToolsRuns, toldCount } from '../fixtures/import-tools.ts';
+import { dense, importToolsFiles, importToolsRuns } from '../fixtures/import-tools.ts';
 import { registryLockFile } from '../registry-locks/locks.ts';
 import { expect, test } from './fixtures/test.ts';
 
@@ -55,11 +55,10 @@ test('no-COI: programs started with node --import run as in Node', async ({ page
   expect(observed.coi).toBe(false);
   const [install, ...ends] = observed.ends;
   expect(install?.exitCode, install?.out).toBe(0);
-  for (const [i, [line, [text, told]]] of runs.entries()) {
+  for (const [i, [line, [text, code]]] of runs.entries()) {
     const { exitCode, out } = ends[i] as { exitCode: number | null; out: string };
-    expect.soft(exitCode, `${line}\n${out}`).toBe(0);
+    expect.soft(exitCode, `${line}\n${out}`).toBe(code);
     expect.soft(dense(out), line).toContain(dense(text));
-    expect.soft(toldCount(out), `${line}\n${out}`).toBe(told);
   }
   for (const [i, [line, feature]] of refusals.entries()) {
     // A named gap ends the command `failed`, without an exit code (`no-coi-project-command-exit.test.ts`).

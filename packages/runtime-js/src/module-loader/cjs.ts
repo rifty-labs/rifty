@@ -2,6 +2,7 @@ import { basename, dirname, joinPath } from '@riftydev/vfs/internal';
 import type { Program } from 'acorn';
 import { HostFunction } from '../internal/host-function.ts';
 import { importSettled, importStarted } from '../internal/pending-imports.ts';
+import { keepSourceMap } from '../source-maps/index.ts';
 import {
   asyncToken,
   collectAsyncContextWraps,
@@ -247,6 +248,7 @@ export function compileCjsSource(
     );
   }
 
+  keepSourceMap(filename, sourceText, moduleObject);
   // Node `Module.prototype._compile`: (exports, require, module, __filename, __dirname).
   return fn.call(
     moduleObject.exports,

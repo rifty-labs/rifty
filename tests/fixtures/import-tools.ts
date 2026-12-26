@@ -14,13 +14,14 @@ export const importToolsFiles: Readonly<Record<string, string>> = {
   ),
 };
 
-const MAPS = 'RIFTY_SOURCE_MAPS';
+const TRACE = `info TypeError: Cannot read properties of undefined (reading 'name')
+    at greet (lib/greet.ts:7:15)
+    at `;
 /**
- * Command line → what live Node v24.16.0 prints with the same lock (exit 0), and how often rifty
- * says that it maps no stack trace. Not run beside the test: rifty's lock has no esbuild binary for
- * the host.
+ * Command line → what live Node v24.16.0 prints with the same lock, and its exit code. Not run beside the
+ * test: rifty's lock has no esbuild binary for the host.
  */
-export const importToolsRuns: ReadonlyMap<string, readonly [text: string, told: number]> = new Map([
+export const importToolsRuns: ReadonlyMap<string, readonly [text: string, exit: number]> = new Map([
   ['node --import dotenv/config env.mjs', ['from .env: dotenv', 0]],
   ['npx mocha --import=./setup.mjs prepared.test.mjs', ['1 passing', 0]],
   [
@@ -30,26 +31,40 @@ export const importToolsRuns: ReadonlyMap<string, readonly [text: string, told: 
 before ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX
 register box red 16 [3,"cjs",false,"undefined"]
 after ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX`,
-      1,
+      0,
     ],
   ],
   [
     'node --import tsx main.ts --name=api',
-    ['api info box red 16 [3,"cjs",true,"undefined"] 42 --import tsx', 1],
+    ['api info box red 16 [3,"cjs",true,"undefined"] 42 --import tsx', 0],
   ],
   [
     'NODE_OPTIONS="--import tsx" node main.ts --name=env',
-    ['env info box red 16 [3,"cjs",true,"undefined"] 42', 1],
+    ['env info box red 16 [3,"cjs",true,"undefined"] 42', 0],
   ],
   [
     'npx tsx main.ts --name=npx',
-    ['npx info box red 16 [3,"cjs",true,"undefined"] 42 --require ', 1],
+    ['npx info box red 16 [3,"cjs",true,"undefined"] 42 --require ', 0],
   ],
-  ['node --import tsx main.cts', ['.cts red true', 1]],
-  [`node --import tsx -p "require('./lib/color').Color.Red"`, ['red', 1]],
-  ['node --import tsx threads.mjs', ['.cts red true\n.cts red true', 1]],
-  ['npx mocha --import=tsx a.test.ts', ['1 passing', 1]],
-  ['npx drizzle-kit generate', ['boxes 2 columns 0 indexes 0 fks', 1]],
+  ['node --import tsx main.cts', ['.cts red true', 0]],
+  [`node --import tsx -p "require('./lib/color').Color.Red"`, ['red', 0]],
+  ['node --import tsx threads.mjs', ['.cts red true\n.cts red true', 0]],
+  ['npx mocha --import=tsx a.test.ts', ['1 passing', 0]],
+  // tsx writes a file on one line, its map inline.
+  ['node --import tsx module/trace.ts', [`${TRACE}<anonymous> (trace.ts:13:3)`, 0]],
+  ['npx tsx module/trace.ts', [`${TRACE}<anonymous> (trace.ts:13:3)`, 0]],
+  ['npx tsx module/app.ts', ['module/app.ts:13:1)', 1]],
+  ['node --import tsx commonjs/trace.ts', [`${TRACE}Level (trace.ts:13:3)`, 0]],
+  ['npx tsx commonjs/trace.ts', [`${TRACE}Level (trace.ts:13:3)`, 0]],
+  [
+    'npx mocha --import=tsx module/failing.test.ts',
+    ['at Context.<anonymous> (module/failing.test.ts:10:12)', 1],
+  ],
+  [
+    'npx mocha --import=tsx commonjs/failing.test.ts',
+    ['at Context.<anonymous> (commonjs/failing.test.ts:10:12)', 1],
+  ],
+  ['npx drizzle-kit generate', ['boxes 2 columns 0 indexes 0 fks', 0]],
   [
     'cat out/*.sql',
     [
@@ -61,4 +76,3 @@ after ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX`,
 ]);
 
 export const dense = (text: string) => stripVTControlCharacters(text).replaceAll(/\s+/gu, '');
-export const toldCount = (text: string) => dense(text).split(MAPS).length - 1;

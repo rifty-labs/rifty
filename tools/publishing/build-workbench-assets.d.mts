@@ -31,7 +31,8 @@ export interface WorkbenchWorkerGraphResult {
       | 'node-domain.js'
       | 'node-glob.js'
       | 'vm-engine.js'
-      | 'module-hooks.js',
+      | 'module-hooks.js'
+      | 'node-source-map.js',
       string
     >
   >;

@@ -2,6 +2,7 @@ import { sourceURLOf } from '../builtins/vm/callsite-projection.ts';
 import { setModuleFrames } from '../internal/error-stack-hook.ts';
 import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { publishRuntimeGlobal, readRuntimeGlobal } from '../internal/worker-globals.ts';
+import { keepSourceMap } from '../source-maps/index.ts';
 import { CHILD_GLOBALS } from './cjs-source-rewrite.ts';
 import { embedderScope } from './embedder-scope.ts';
 import { ModuleLoadError } from './errors.ts';
@@ -36,6 +37,8 @@ export function finishPreparation(
   // Call detached to keep V8's `at cachedTransformEsm` frame on syntax errors.
   const { prepareEsmTransform } = deps;
   const { transformed, functionHelper } = prepareEsmTransform(source, resolved.id);
+  // Before a dependency's hooks run, as Node, which has compiled it by now.
+  keepSourceMap(urlOf(resolved), source);
   const stash: Record<string, string> = readRuntimeGlobal('esmStash') ?? {};
   stash[resolved.id] = transformed.body;
   publishRuntimeGlobal('esmStash', stash);
@@ -92,6 +95,9 @@ export function finishPreparation(
   };
 }
 
+const urlOf = (resolved: ResolvedModule): string =>
+  resolved.url ?? fileURLFromResolvedPath(resolved.id).href;
+
 /** `import.meta` of a module that is no file has neither. */
 const metaPath = (resolved: ResolvedModule, helper: TransformHelperNames): string =>
   resolved.url === resolved.id
@@ -132,7 +138,7 @@ function compileEsmBody(
   const names = scope ? 'with(arguments[arguments.length-1])' : '';
   const meta = `const ${helper.importMeta} = { ${metaPath(resolved, helper)}main: ${helper.metaMain}, resolve: ${helper.metaResolve}, url: ${helper.importMetaUrl} };`;
   const head = `(function(${params.join(',')}){const ${helper.runtimeObject} = Object; ${names}return (${kind}(){${meta} ${open}${instantiationBody}${kind === 'async function' ? '' : ' yield;'} ${helper.rebuildExports}(); `;
-  const url = resolved.url ?? fileURLFromResolvedPath(resolved.id).href;
+  const url = urlOf(resolved);
   const name = sourceURLOf(url);
   setModuleFrames(name, url, resolved.source, head.length, columnShifts);
   try {

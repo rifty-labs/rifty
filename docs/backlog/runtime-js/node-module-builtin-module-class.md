@@ -53,11 +53,9 @@ Node v24.16.0 readings (PR #954 probes, `runCase`/plain `node`, 2026-12-20) — 
    (`'mine'`); rifty visits in import order and leaves it stale.
 7. Members absent in rifty: `isPreloading` (true during `-r` preloads,
    still true after a throwing `_preloadModules`), `globalPaths`/`_initPaths`,
-   `_resolveLookupPaths` (Node's `_resolveFilename` calls a patched one), `getSourceMapsSupport`
-   (`{enabled:false,nodeModules:false,generatedCode:false}`, frozen, null prototype),
-   `findSourceMap` (`undefined`), `prototype.load` (`this.filename ??=`, `this.paths ??=`, asserts
-   `!this.loaded`); also `setSourceMapsSupport`, `_debug`, `_findPath`, `_pathCache`,
-   `_readPackage`, `_stat`, `findPackageJSON`, `SourceMap`.
+   `_resolveLookupPaths` (Node's `_resolveFilename` calls a patched one), `prototype.load`
+   (`this.filename ??=`, `this.paths ??=`, asserts `!this.loaded`); also `_debug`, `_findPath`,
+   `_pathCache`, `_readPackage`, `_stat`, `findPackageJSON`.
 8. Node's `_load` resolve cache (`parent.path` + request) skips a repeat patched
    `_resolveFilename`, and answers it with the first module even when another parent of the same
    directory has other `paths` (`m.paths` = `app/node_modules`, then `other/node_modules`: `app`,

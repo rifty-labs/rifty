@@ -1,0 +1,1 @@
+- `node --enable-source-maps dist/main` prints the TypeScript lines in the terminal, and so do tsx and mocha with `--import=tsx`. New asset `node-source-map.js` beside the worker chunks (7.5 KB gzipped): serve it with them, as `zlib.wasm`; the first stack that has a source map reads it.
