@@ -17,6 +17,7 @@
  *
  * Re-exports {@link errToWasiErrno} for the test suite.
  */
+import type { OpenFile } from '@riftydev/vfs';
 import { askedPath, hardLink, linkView, syncMirror } from '@riftydev/vfs/internal';
 import { resolveAt } from './path-resolve.ts';
 import {
@@ -29,6 +30,7 @@ import {
   E_NOENT,
   E_NOTCAPABLE,
   E_NOTDIR,
+  E_OVERFLOW,
   E_PERM,
   E_SUCCESS,
   LOOKUPFLAGS_SYMLINK_FOLLOW,
@@ -56,6 +58,7 @@ import {
   enc,
   errToWasiErrno,
   filetypeOf,
+  inMemory,
   readText,
   resolveDirFd,
 } from './shared.ts';
@@ -64,6 +67,11 @@ import { setTimes } from './times.ts';
 export { errToWasiErrno } from './shared.ts';
 
 export function pathSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
+  function nextFd() {
+    // fd_renumber may have moved a live descriptor ahead of the allocator.
+    while (ctx.fds.has(ctx.nextFd.value)) ctx.nextFd.value++;
+    return ctx.nextFd.value++;
+  }
   return {
     path_open: (
       fd: number,
@@ -76,6 +84,8 @@ export function pathSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
       fdflags: number,
       outFd: number,
     ) => {
+      const size = ctx.view().byteLength;
+      if (!inMemory(size, pathPtr, pathLen) || !inMemory(size, outFd, 4)) return E_OVERFLOW;
       const base = ctx.fds.get(resolveDirFd(ctx, fd));
       if (!base || base.type !== 'dir' || !base.path) return E_BADF;
       // WASI preview1: rights on a `path_open`ed fd are clamped by the parent
@@ -104,36 +114,21 @@ export function pathSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
       // A dangling final link with O_CREAT: the VFS writes through it, creating its target (open(2)).
       const fullPath = at.path;
 
-      // Directory open (ADR-0049). A guest opening its cwd (`path_open(".",
-      // O_DIRECTORY)`) or any subdir needs a *directory* fd to `fd_readdir` /
-      // resolve children against, not a file read. esbuild's Go/WASIp1 runtime
-      // does this before resolving a relative entry point; without it
-      // `path_open(".")` fell through to `readFileBytesSync` → `E_ISDIR`, so
-      // esbuild reported "Cannot read directory". Stat first: if the target is
-      // a dir (or the guest asked for one), hand back a `dir` fd. Real
-      // toolchains never combine O_CREAT with O_DIRECTORY, so a missing dir is
-      // plain `E_NOENT`.
-      let isDir = wantDirectory;
-      if (!isDir) {
-        try {
-          isDir = mirror.statSync(fullPath).isDirectory;
-        } catch (err) {
-          const code = errToWasiErrno(err);
-          // ENOENT here just means "not an existing directory"; fall through
-          // to the file path which re-resolves create/exist semantics.
-          if (code !== E_NOENT) return code;
-        }
+      let existed = true;
+      let isDir = false;
+      try {
+        isDir = mirror.statSync(fullPath).isDirectory;
+      } catch (err) {
+        const code = errToWasiErrno(err);
+        if (code !== E_NOENT || !wantCreate) return code;
+        existed = false;
       }
+      if (wantDirectory && !isDir) return E_NOTDIR;
       if (isDir) {
-        try {
-          if (!mirror.statSync(fullPath).isDirectory) return E_NOTDIR;
-        } catch (err) {
-          return errToWasiErrno(err);
-        }
         // open(2) on an existing directory: O_CREAT|O_EXCL EEXIST, O_CREAT or O_TRUNC EISDIR.
         if (wantCreate) return wantExclusive ? E_EXIST : E_ISDIR;
         if (wantTruncate) return E_ISDIR;
-        const dirFd = ctx.nextFd.value++;
+        const dirFd = nextFd();
         ctx.fds.set(dirFd, {
           type: 'dir',
           // uvwasi keeps the path as written: a link in it re-pointed later moves what the fd names.
@@ -147,37 +142,15 @@ export function pathSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
         return E_SUCCESS;
       }
 
-      let data: Uint8Array;
-      let existed: boolean;
-      try {
-        data = mirror.readFileBytesSync(fullPath) as Uint8Array;
-        existed = true;
-      } catch (err) {
-        const code = errToWasiErrno(err);
-        if (code !== E_NOENT) return code;
-        existed = false;
-        data = new Uint8Array(0);
-      }
-
-      // O_EXCL alone has no effect; only meaningful in combination with O_CREAT.
       if (wantCreate && wantExclusive && existed) return E_EXIST;
-      if (!wantCreate && !existed) return E_NOENT;
-      if (wantTruncate && existed) data = new Uint8Array(0);
-
-      // Write the empty buffer through the mirror so a freshly-created file is
-      // visible to subsequent path_open/stat calls.
-      if (wantCreate && !existed) {
-        try {
-          mirror.writeFileSync(fullPath, data);
-        } catch (err) {
-          return errToWasiErrno(err);
-        }
-      } else if (wantTruncate && existed) {
-        try {
-          mirror.writeFileSync(fullPath, data);
-        } catch (err) {
-          return errToWasiErrno(err);
-        }
+      let file: OpenFile | undefined;
+      try {
+        if (!existed) mirror.writeFileSync(fullPath, new Uint8Array(0));
+        file = mirror.openFileSync(fullPath);
+        if (wantTruncate && existed) file.truncateSync(0);
+      } catch (err) {
+        file?.closeSync();
+        return errToWasiErrno(err);
       }
 
       // WASI spec: zero rights means "do not restrict" — every real toolchain
@@ -190,18 +163,10 @@ export function pathSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
       const requestedInheriting = fsRightsInheriting === 0n ? RIGHTS_FILE_BASE : fsRightsInheriting;
       const grantedInheriting = requestedInheriting & parentInheriting;
 
-      let real: string;
-      try {
-        // Links on the way resolved: the fd keeps the file it opened.
-        real = mirror.realpathSync(fullPath);
-      } catch (err) {
-        return errToWasiErrno(err);
-      }
-      const newFd = ctx.nextFd.value++;
+      const newFd = nextFd();
       ctx.fds.set(newFd, {
         type: 'file',
-        path: real,
-        data,
+        file,
         cursor: 0,
         fdflags,
         rights: grantedRights,

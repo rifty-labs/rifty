@@ -28,14 +28,12 @@ describe('fd_filestat_get', () => {
 
   it('reports the file size for an open file fd', () => {
     const t = setupFdCtx();
-    // Pre-populate the VFS so syncMirror().statSync returns the size.
     const mirror = new MemoryFsSync();
     mirror.loadFixture({ '/work/abc': 'abcde' });
     setSyncMirror(mirror);
     t.fds.set(5, {
       type: 'file',
-      path: '/work/abc',
-      data: new TextEncoder().encode('abcde'),
+      file: mirror.openFileSync('/work/abc'),
       cursor: 0,
     });
     const view = new DataView(t.memory.buffer);
@@ -67,7 +65,7 @@ describe('fd_filestat_get', () => {
     mirror.loadFixture({ '/work/f': 'x' });
     for (const path of ['/work/f', '/work']) mirror.utimes(path, 0, 1.0000005);
     setSyncMirror(mirror);
-    t.fds.set(5, { type: 'file', path: '/work/f' });
+    t.fds.set(5, { type: 'file', file: mirror.openFileSync('/work/f') });
     t.fds.set(6, { type: 'dir', path: '/work' });
     for (const fd of [5, 6]) {
       expect(t.ns.fd_filestat_get(fd, 100)).toBe(E_SUCCESS);
@@ -94,7 +92,9 @@ describe('fd_readdir', () => {
     // a hard error. Returning E_BADF here made esbuild abort on every file
     // entry point with "Cannot read directory: Bad file number".
     const t = setupFdCtx();
-    t.fds.set(5, { type: 'file', path: '/work/f.txt', data: new Uint8Array(0) });
+    const mirror = new MemoryFsSync();
+    mirror.loadFixture({ '/work/f.txt': '' });
+    t.fds.set(5, { type: 'file', file: mirror.openFileSync('/work/f.txt') });
     const rc = t.ns.fd_readdir(5, 100, 256, 0n, 400);
     expect(rc).toBe(E_NOTDIR);
   });

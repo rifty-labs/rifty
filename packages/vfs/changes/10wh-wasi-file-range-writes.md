@@ -1,0 +1,1 @@
+- Internal descriptor errors can carry the byte count and end offset of a partially completed RPC write.

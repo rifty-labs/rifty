@@ -1,0 +1,18 @@
+(module
+(import "wasi_snapshot_preview1" "path_open" (func $open (param i32 i32 i32 i32 i32 i64 i64 i32 i32) (result i32)))
+(import "wasi_snapshot_preview1" "fd_write" (func $write (param i32 i32 i32 i32) (result i32)))
+(import "wasi_snapshot_preview1" "fd_close" (func $close (param i32) (result i32)))
+(memory (export "memory") 18)
+(data (i32.const 4) "out.bin")
+(func (export "save") (param $chunk i32) (param $calls i32) (result i32)
+ (local $fd i32)
+ (if (call $open (i32.const 3) (i32.const 0) (i32.const 4) (i32.const 7) (i32.const 9) (i64.const 70) (i64.const 0) (i32.const 0) (i32.const 0)) (then (return (i32.const -1))))
+ (local.set $fd (i32.load (i32.const 0)))
+ (i32.store (i32.const 16) (i32.const 128))
+ (i32.store (i32.const 20) (local.get $chunk))
+ (memory.fill (i32.const 128) (i32.const 55) (local.get $chunk))
+ (loop $again
+    (if (call $write (local.get $fd) (i32.const 16) (i32.const 1) (i32.const 24)) (then (return (i32.const -2))))
+    (if (i32.ne (i32.load (i32.const 24)) (local.get $chunk)) (then (return (i32.const -3))))
+    (br_if $again (local.tee $calls (i32.sub (local.get $calls) (i32.const 1)))))
+ (call $close (local.get $fd))))
