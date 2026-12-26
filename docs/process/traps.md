@@ -20,7 +20,7 @@
 
 ## PR / CI verification
 
-- **lint-includes-format**: local "lint passed" fails CI on formatting → `pnpm lint` = `biome check .` (format too) → `npx biome check --write <changed>` then re-lint.
+- **lint-includes-format**: local "lint passed" fails CI on formatting → `pnpm lint` = `biome check .` (format too) → `node_modules/.bin/biome check --write <changed>` then re-lint.
 - **chained-exit-masks-failure**: `cmdA ; cmdB` reports only cmdB's exit → run lint/typecheck/tests as separate commands, check each exit.
 - **tsbuildinfo-false-green**: typecheck green locally, CI tsc red → stale `.tsbuildinfo`; vitest type-strips, so a fake missing a new interface method passes tests → when extending an interface, grep ALL implementations/stubs.
 - **refs-check-docs-prefix**: dangling cross-refs pass CI → refs:check lints only citations with literal `docs/` prefix; ADR globs resolve only with the area subdir (`docs/adr/<area>/NNNN-*`) → write refs with `docs/` prefix or `ADR-NNNN` form; when deleting a doc, grep the bare-path form too.

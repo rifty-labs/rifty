@@ -36,6 +36,10 @@ Never trade real behavior for speed of delivery; never propose a shortcut, mock,
 - `docs/process/rules/fault-classes.md` — fault taxonomy; `docs/process/rules/testing.md` — test pyramid + why parity; `docs/process/rules/merge-queue.md` — the path to `main`: probe, ready, enqueue, ejected
 - `docs/public/` — compat matrix, publishing, hosting
 
+## Local feedback
+- From the installed repo root, start focused checks directly: `node_modules/.bin/biome check <paths>`, `node_modules/.bin/vitest run <file.test.ts>`. Keep package scripts for lanes with their own setup and flags. The push gate stays whole.
+- For a long command, keep its job handle and await completion with the runner. Read the exit status and output once. For a pending PR in T3 use `watch_pull_request` (merge-queue rules). Fixed sleeps before reading logs delay a finished job and can miss a failure.
+
 ## Confirm-first
 Only publish, spend, delete user data. Everything else: decide and continue.
 
