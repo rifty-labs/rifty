@@ -3,6 +3,8 @@
  * keep that file under the ADR-0024 line budget.
  */
 
+import { bytesOf } from './util/view-bytes.ts';
+
 /**
  * An encoding argument: `@types/node`'s `BufferEncoding` names, plus any other string — the
  * runtime takes every spelling `normalizeEncoding` maps (`'UTF8'`) and throws on the rest.
@@ -32,9 +34,12 @@ export type CanonicalEncoding =
   | 'base64url'
   | 'hex';
 
-// Captured at load: a guest's `String.prototype.toLowerCase = …` must not rename encodings (Node: primordial).
+// Guest String.prototype patches must not rename encodings or change base64url digits.
 const { apply } = Reflect;
 const strToLower = String.prototype.toLowerCase;
+const charCodeAt: (s: string, index: number) => number = Function.prototype.call.bind(
+  String.prototype.charCodeAt,
+);
 const toLower = (s: unknown): string => apply(strToLower, s, []);
 
 /**
@@ -269,31 +274,48 @@ function hexToBytes(s: string): Uint8Array {
   return out;
 }
 
+const U8 = Uint8Array;
+const decodeBase64 = globalThis.atob?.bind(globalThis);
+
 /**
  * Node decodes base64 as WHATWG forgiving-base64 (simdutf) and, when that
  * rejects the input, with nbytes' lenient `Base64Decode`. Both give the same
  * bytes on input the first accepts, so `atob` is only the fast path.
  */
-function base64ToBytes(s: string, url: boolean): Uint8Array {
+function base64ToBytes(s: string): Uint8Array {
+  if (!decodeBase64) return base64Lenient(s);
   let bin: string;
   try {
-    bin = atob(url ? s.replace(/[-_]/g, (c) => (c === '-' ? '+' : '/')) : s);
+    bin = decodeBase64(s);
   } catch {
     return base64Lenient(s);
   }
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  const out = new U8(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = charCodeAt(bin, i);
   return out;
 }
 
 /** nbytes `Base64Decode`: either alphabet, other characters skipped, '=' stops. */
 function base64Lenient(s: string): Uint8Array {
-  const out = new Uint8Array((s.length * 3) >>> 2);
+  const out = new U8((s.length * 3) >>> 2);
   let k = 0;
+  // Decode whole quartets until the first separator or padding, then resume at that quartet.
+  let i = 0;
+  for (; i + 3 < s.length; i += 4) {
+    const a = BASE64_DIGIT[charCodeAt(s, i) & 0xff] ?? -1;
+    const b = BASE64_DIGIT[charCodeAt(s, i + 1) & 0xff] ?? -1;
+    const c = BASE64_DIGIT[charCodeAt(s, i + 2) & 0xff] ?? -1;
+    const d = BASE64_DIGIT[charCodeAt(s, i + 3) & 0xff] ?? -1;
+    if ((a | b | c | d) < 0) break;
+    out[k++] = (a << 2) | (b >>> 4);
+    out[k++] = (b << 4) | (c >>> 2);
+    out[k++] = (c << 6) | d;
+  }
+  if (i === s.length) return out;
   let acc = 0;
   let n = 0;
-  for (let i = 0; i < s.length; i++) {
-    const c = s.charCodeAt(i) & 0xff;
+  for (; i < s.length; i++) {
+    const c = charCodeAt(s, i) & 0xff;
     const v = BASE64_DIGIT[c] ?? -1;
     if (v < 0) {
       if (c === 0x3d) break;
@@ -313,7 +335,7 @@ function base64Lenient(s: string): Uint8Array {
     out[k++] = (acc >>> 10) & 0xff;
     out[k++] = (acc >>> 2) & 0xff;
   }
-  return out.subarray(0, k);
+  return bytesOf(out, 0, k);
 }
 
 /** Node's `byteLength` per encoding: base64/hex are its estimates, not decoded sizes. */
@@ -329,8 +351,8 @@ export function byteLengthOf(s: string, enc: CanonicalEncoding): number {
     case 'base64':
     case 'base64url': {
       let n = s.length;
-      if (s.charCodeAt(n - 1) === 0x3d) n--;
-      if (n > 1 && s.charCodeAt(n - 1) === 0x3d) n--;
+      if (charCodeAt(s, n - 1) === 0x3d) n--;
+      if (n > 1 && charCodeAt(s, n - 1) === 0x3d) n--;
       return (n * 3) >>> 2;
     }
     default:
@@ -363,9 +385,10 @@ export function encode(s: string, enc: string): Uint8Array {
     case 'hex':
       return hexToBytes(s);
     case 'base64':
-      return base64ToBytes(s, false);
+      return base64ToBytes(s);
     case 'base64url':
-      return base64ToBytes(s, true);
+      // Decode both alphabets directly. Translating every '-' and '_' for atob dominates dense inputs.
+      return base64Lenient(s);
     default:
       return encode(s, resolveEncoding(enc));
   }

@@ -1,0 +1,1 @@
+- `Buffer.from(input, 'base64url')` decodes both alphabets directly, avoiding a replacement callback for every `-` or `_` and ignoring guest overrides of string methods as Node does.
