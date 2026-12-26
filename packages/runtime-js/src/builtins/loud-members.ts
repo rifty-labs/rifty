@@ -12,5 +12,8 @@ export function statfsSync(..._args: unknown[]): never {
 
 /** V8's heap spaces: no page reads them. */
 export function getHeapSpaceStatistics(): never {
-  throw new NotImplementedError('v8.getHeapSpaceStatistics');
+  // `code` here alone: by this name (Bun's too) prom-client's collectDefaultMetrics() leaves the metric out.
+  throw Object.assign(new NotImplementedError('v8.getHeapSpaceStatistics'), {
+    code: 'ERR_NOT_IMPLEMENTED',
+  });
 }

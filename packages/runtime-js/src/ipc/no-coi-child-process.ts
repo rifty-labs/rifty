@@ -20,6 +20,7 @@ import { noCoiChildHost } from './no-coi-child-host.ts';
 import { openNoCoiChildRoute } from './no-coi-child-transport.ts';
 
 export function spawnNoCoiChild(
+  command: string,
   args: readonly string[],
   options: SpawnWorkerChildOptions,
 ): {
@@ -67,7 +68,7 @@ export function spawnNoCoiChild(
   const handle: ProcessHandle = (() => {
     try {
       return globalProcessManager.spawn(
-        'node',
+        command,
         async (io) => {
           if (io.signal.aborted) {
             closePorts();

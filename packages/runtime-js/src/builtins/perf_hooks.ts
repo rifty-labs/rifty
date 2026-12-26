@@ -8,6 +8,10 @@ import { setImmediate, setInterval } from './timers.ts';
 
 const clock = globalThis.performance;
 const now = clock.now.bind(clock);
+const arrayIncludes = primordials.ArrayPrototypeIncludes as (
+  list: readonly unknown[],
+  value: unknown,
+) => boolean;
 let isolateEvents: object | undefined;
 let clone = globalThis.structuredClone;
 const Exception = globalThis.DOMException;
@@ -96,6 +100,15 @@ type Globals = Pick<
 type Schedule = (run: () => void) => unknown;
 
 export function createPerfHooks(schedule: Schedule, repeat: Repeat, process: object) {
+  /** Node's observer types rifty records nothing for, until a program has asked for them. */
+  const unobserved = new (primordials.SafeSet as SetConstructor)<unknown>([
+    'dns',
+    'function',
+    'gc',
+    'http',
+    'http2',
+    'net',
+  ]);
   const bindings: Record<string, unknown> = {
     timers: { setImmediate: schedule },
     util: { inspect },
@@ -132,7 +145,19 @@ export function createPerfHooks(schedule: Schedule, repeat: Repeat, process: obj
       kEnumerableProperty: { __proto__: null, enumerable: true },
       customInspectSymbol: customInspect,
       lazyDOMException: (message: string, name: string) => new Exception(message, name),
-      unsupportedObservation: () => gap('PerformanceObserver.observe'),
+      observes(recorded: readonly unknown[], type: unknown): boolean {
+        if (arrayIncludes(recorded, type)) return true;
+        try {
+          if (unobserved.delete(type))
+            (process as NodeJS.Process).emitWarning(
+              `PerformanceObserver: rifty records no '${type}' entries, the observer gets none`,
+              { code: 'RIFTY_PERFORMANCE_OBSERVER' },
+            );
+        } catch {
+          // Node says nothing here: a program whose `emitWarning` throws observes the rest all the same.
+        }
+        return false;
+      },
     },
   };
   const performanceHandles = performanceBinding(repeat);

@@ -114,8 +114,6 @@ export function collectChildProcessOutput(
   let exited = false;
   let cancelTimeout: (() => void) | undefined;
 
-  const cmd = args.length === 0 ? command : `${command} ${args.join(' ')}`;
-
   const finish = (code?: number | null, signal?: string | null): void => {
     if (exited) return;
     exited = true;
@@ -129,6 +127,8 @@ export function collectChildProcessOutput(
       return;
     }
 
+    // Node reads the arguments again for a failure's text, and only then.
+    const cmd = args.length === 0 ? command : `${command} ${args.join(' ')}`;
     if (executionError === null) {
       executionError = Object.assign(new Error(`Command failed: ${cmd}\n${String(stderrValue)}`), {
         code,
@@ -140,10 +140,17 @@ export function collectChildProcessOutput(
     callback(executionError, stdoutValue, stderrValue);
   };
 
+  // Node's: a child of the killed one that holds the pipes does not hold the callback.
+  const destroyPipes = (): void => {
+    child.stdout?.destroy();
+    child.stderr?.destroy();
+  };
+
   const kill = (): void => {
     if (!collecting) return;
     collecting = false;
     killedByCollector = true;
+    destroyPipes();
     try {
       child.kill(options.killSignal);
     } catch (error) {
@@ -191,6 +198,7 @@ export function collectChildProcessOutput(
   child.on('error', (error) => {
     executionError = asError(error);
     collecting = false;
+    destroyPipes();
     finish();
   });
   child.on('close', (code, signal) => finish(code as number | null, signal as string | null));

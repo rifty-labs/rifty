@@ -1,4 +1,5 @@
 /** The best common ancestors of two commits, as `git merge-base --all` has them. */
+import { NotImplementedError } from '@riftydev/io';
 import git from 'isomorphic-git';
 import type { GitFs } from './fs-adapter.ts';
 import { shallowCommits } from './shallow.ts';
@@ -80,4 +81,17 @@ async function walk(
   }
   ahead.reverse().forEach(come);
   return commits;
+}
+
+/** What `git diff a...b` starts from; of several git takes one and warns. */
+export async function onlyMergeBase(
+  repo: { fs: GitFs; dir: string },
+  one: string,
+  two: string,
+  typed: string,
+): Promise<string> {
+  const [base, other] = await mergeBases(repo, one, two);
+  if (base === undefined) throw new Error(`${typed}: no merge base`);
+  if (other !== undefined) throw new NotImplementedError('git.diff.merge-bases', typed);
+  return base;
 }

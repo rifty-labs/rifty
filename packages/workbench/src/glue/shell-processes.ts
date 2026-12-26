@@ -1,6 +1,11 @@
 /** The project's process table as its shells use it: a job is a process of it, `kill` is kill(2). */
 import type { SignalName } from '@riftydev/io';
-import { type ProcessHandle, type SpawnOptions, globalProcessManager } from '@riftydev/kernel';
+import {
+  type ProcessHandle,
+  type SpawnOptions,
+  globalProcessManager,
+  readRootProcessSnapshot,
+} from '@riftydev/kernel';
 import { isIgnoredByDefault } from '@riftydev/kernel/internal';
 import type { CommandProcess, ShellProcesses } from '@riftydev/shell';
 
@@ -57,8 +62,14 @@ export function signalNpm(pid: number, signal: SignalName): boolean {
   return Boolean(listener);
 }
 
-export const shellProcesses: ShellProcesses = {
+/** What any realm of the project sees of the table. */
+export const processTable: Pick<ShellProcesses, 'list' | 'signal'> = {
+  list: readRootProcessSnapshot,
   signal: (pid, signal) => globalProcessManager.signal(pid, signal),
+};
+
+export const shellProcesses: ShellProcesses = {
+  ...processTable,
   start(command, parent, end) {
     let settle = (): void => {};
     const handle = globalProcessManager.spawn(
@@ -91,7 +102,13 @@ export const shellProcesses: ShellProcesses = {
     handle.on('exit', (_code, signal) => {
       if (signal !== null) afterAll(childrenOf(handle.pid), () => end(signal as SignalName));
     });
-    return { pid: handle.pid, close: () => settle() };
+    return {
+      pid: handle.pid,
+      runs: (command) => {
+        if (handle.kind === 'same-realm') handle.command = command;
+      },
+      close: () => settle(),
+    };
   },
 };
 

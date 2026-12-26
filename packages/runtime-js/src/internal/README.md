@@ -4,6 +4,7 @@
 isolate-guest, kernel glue) need from the runtime and no guest program may import. Next to it,
 the process-wide state several builtins share: the event-loop hold (`event-loop-keepalive.ts`,
 `pending-imports.ts`, `message-port-ref.ts`, `child-pipe-reference.ts`, `worker-reference.ts`),
+the realm's traps for errors nothing caught (`realm-error-traps.ts`),
 the Node child-process IPC wire (`node-ipc-*.ts`, `node-received.ts`), worker and process startup
 (`worker-*.ts`, `node-startup-options.ts`, `node-process-globals.ts`, `sandbox-toolchain-realm.ts`),
 structured-clone marks (`clone-*.ts`), and small primitives used by more than one builtin

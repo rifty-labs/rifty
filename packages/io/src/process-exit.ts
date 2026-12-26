@@ -12,6 +12,16 @@ function isExitNumber(value: unknown): value is number {
 }
 
 /**
+ * Linux's name of the process with this command line (`/proc/<pid>/comm`): `ps` prints it and
+ * `pgrep` matches it. Node 24 names its main thread; npm's title is its whole line.
+ */
+export function processName(command: string): string {
+  const [program = ''] = command.split(' ', 1);
+  const file = program.slice(program.lastIndexOf('/') + 1);
+  return (file === 'node' ? 'MainThread' : file === 'npm' ? command : file).slice(0, 15);
+}
+
+/**
  * Numeric shell status for a builtin status or exact supported process exit.
  * Here, not in the shell: npm reads a script's status without loading a shell.
  */

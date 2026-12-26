@@ -56,6 +56,8 @@ export interface ResolveOptions {
   readonly lookup?: Iterable<string> | undefined;
   /** The process entry (`node <file>`): Node's `run_main` format rules for the file. */
   readonly main?: boolean;
+  /** The file a `file:` URL names and no other, as Node's `import`: the main module's. */
+  readonly exact?: boolean;
 }
 
 /**
@@ -188,7 +190,11 @@ export function createResolver(
     }
     if (opts.esm && hasURLScheme(specifier, 'file')) {
       const filePath = fileUrlToVfsPath(specifier, opts.fromFile);
-      const resolved = resolveAsFileOrDir(vfs, pkgCache, filePath, IMPORT_RESOLUTION);
+      const resolved = !opts.exact
+        ? resolveAsFileOrDir(vfs, pkgCache, filePath, IMPORT_RESOLUTION)
+        : vfs.statSyncOrNull(filePath)?.isFile
+          ? filePath
+          : null;
       if (resolved === null) {
         throw importNotFound(vfs, pkgCache, filePath, opts.fromFile, fromDir);
       }

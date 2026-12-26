@@ -1,0 +1,1 @@
+- The terminal's `ps` lists the children of one process: `ps -o pid --no-headers --ppid <pid>`.

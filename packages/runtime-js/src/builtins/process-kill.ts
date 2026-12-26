@@ -11,6 +11,7 @@ import {
 import { asyncContext, runInFrame } from '@riftydev/io/internal';
 import type { IpcFrame, SignalOutcome } from '@riftydev/kernel';
 import { assertGuestAlive, isIgnoredByDefault, signalBit } from '@riftydev/kernel/internal';
+import { readByLoop } from '../internal/event-loop-keepalive.ts';
 import { invalidArgType } from '../internal/node-received.ts';
 import { inspect } from '../repl/inspect.ts';
 import { setTimeout } from './timers.ts';
@@ -162,8 +163,12 @@ export class ProcessSignals {
   /** `pid`: a descendant whose Worker this realm hosts; `dying`: this process too. */
   receive(signal: SignalName, pid?: number, dying?: true): void {
     if (pid !== undefined) this.#host.table().signalHosted(pid, signal, dying);
-    // Caught when sent, as in Node: nothing happens if its last listener has gone since.
-    else emitSignal(this.#host.process, signal, this.#frames);
+    else readByLoop(() => this.#emit(signal));
+  }
+
+  /** Caught when sent, as in Node: nothing happens if its last listener has gone since. */
+  #emit(signal: SignalName): void {
+    emitSignal(this.#host.process, signal, this.#frames);
   }
 
   /** Node's `startListeningIfSignal` / `stopListeningIfSignal`: tells the kernel what is caught. */
@@ -192,7 +197,7 @@ export class ProcessSignals {
       return;
     }
     // As Node's, it waits for the event loop, and the loop does not wait for it.
-    setTimeout(() => this.receive(signal), 0).unref();
+    setTimeout(() => this.#emit(signal), 0).unref();
   }
 
   #defaultAction(signal: SignalName): void {

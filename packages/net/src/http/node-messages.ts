@@ -152,7 +152,10 @@ const gap = (feature: string): never => {
 };
 
 /** The registry's channel once runtime-js registered it: this module evaluates before. */
-function lateChannel(name: string): object {
+export function lateChannel(name: string): {
+  readonly hasSubscribers: boolean;
+  publish(message: unknown): void;
+} {
   let channel: { hasSubscribers: boolean; publish(message: unknown): void } | undefined;
   const live = () => {
     channel ??= (loadBuiltin('diagnostics_channel')?.channel as (n: string) => typeof channel)?.(

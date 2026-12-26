@@ -63,8 +63,12 @@ export interface ProcessRecord {
   killPendingCut?(): boolean;
   /** Runs the process's listener for `signal`: false when it has none. */
   catchSignal?(signal: SignalName): boolean;
-  /** It died of this signal; it stays in the table until the descendants that caught it are gone. */
+  /** It died of this signal; it stays in the table until the descendants that go on are gone. */
   dyingOf?: SignalName;
+  /** Tells its parent of its death; its children live on (`SpawnOptions.childrenOutlive`). */
+  dieAlone?(signal: SignalName): void;
+  /** The program `exec` gave this one's place to: what is sent here is its (`SignalDelivery.one`). */
+  replacedBy?: number;
   /** Blocked on a child, it has output of that to pass on: `SignalDelivery.relayedBy`. */
   relays?: boolean;
   /** Stops its program, wherever it runs. */
