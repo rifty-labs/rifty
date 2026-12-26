@@ -30,7 +30,8 @@ export interface WorkbenchWorkerGraphResult {
       | 'zlib.wasm'
       | 'node-domain.js'
       | 'node-glob.js'
-      | 'vm-engine.js',
+      | 'vm-engine.js'
+      | 'module-hooks.js',
       string
     >
   >;

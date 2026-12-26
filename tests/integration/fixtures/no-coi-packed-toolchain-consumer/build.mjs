@@ -46,6 +46,7 @@ for (const name of [
   'node-domain.js',
   'node-glob.js',
   'vm-engine.js',
+  'module-hooks.js',
 ])
   copyFileSync(new URL(name, files), `dist/${name}`);
 

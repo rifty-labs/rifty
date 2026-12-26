@@ -1,0 +1,1 @@
+- The guest bundle holds `module-hooks.js`, the loading code of `module.registerHooks()`.

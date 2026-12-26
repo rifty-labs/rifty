@@ -142,6 +142,7 @@ export function workbenchWorkersPlugin(
         'node-domain.js',
         'node-glob.js',
         'vm-engine.js',
+        'module-hooks.js',
       ] as const) {
         this.emitFile({
           type: 'asset',

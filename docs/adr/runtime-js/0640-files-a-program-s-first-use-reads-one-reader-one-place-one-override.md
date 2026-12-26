@@ -72,3 +72,7 @@ A network adds one request (63 KB, 26 KB if the host compresses it), once per HT
   Failure text, override and re-read as above. The isolate guest holds the same text in its bundle.
   Rejected: an `import()`ed chunk (`globSync` is synchronous); the text in a wasm section, to keep "copy every
   `.wasm`": a container for nothing.
+- 2026-12-26 — `module-hooks.js` (20 KB, 6 KB gzipped): ADR-0652's loading steps and chains, our TypeScript, read by the
+  first `module.registerHooks()`. The registration stays synchronous and throws the failure text; the loader then has no
+  hooks. What programs without hooks use (`module-url.ts`, the `active` question) stays in the bundle. It and
+  `vm-engine.js` are built by one script, `generate-host-script.mjs`.
