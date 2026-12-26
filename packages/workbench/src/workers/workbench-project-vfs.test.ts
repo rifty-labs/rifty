@@ -1661,6 +1661,15 @@ describe('Workbench project VFS owner adapter', () => {
     h.vfs.publishSnapshot();
     const baselineRevision = h.authority.treeRevision;
     const originalGuard = h.vfs;
+    // A package operation holds the FIFO: the commit is admitted and delayed behind it (ADR-0667:
+    // an idle one enters the FIFO in its call's turn).
+    const holderEntered = deferred<void>();
+    const releaseHolder = deferred<void>();
+    const holder = h.packageMutations.guardedMutation([], async () => {
+      holderEntered.resolve();
+      await releaseHolder.promise;
+    });
+    await holderEntered.promise;
 
     const applying = Promise.resolve(
       originalGuard.handleFrame({
@@ -1675,6 +1684,8 @@ describe('Workbench project VFS owner adapter', () => {
       originalGuard.handleFrame({ type: 'workbench:project-vfs-snapshot-request' }),
     ).toThrow(ClosedHandleError);
     expect(h.emitted).toHaveLength(1);
+    releaseHolder.resolve();
+    await holder;
 
     await expect(applying).resolves.toBeUndefined();
     await expect(closing).resolves.toBeUndefined();

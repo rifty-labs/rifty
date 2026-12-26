@@ -448,6 +448,46 @@ describe('owner inline write (ADR-0667)', () => {
       }
     });
 
+    it('a write issued by a released write runs after the rest of the held ones', async () => {
+      const h = await stack();
+      await nextTask();
+      h.order.length = 0;
+      const barrier = await held(h);
+      let nested: unknown = null;
+      const unsubscribe = h.vfs.subscribeRevisions(() => {
+        unsubscribe();
+        nested = h.write('nested.txt');
+      });
+      const first = h.write('first.txt');
+      const second = h.write('second.txt');
+      await barrier.open();
+      await Promise.all([first, second, nested]);
+      expect(h.order).toEqual(['first.txt applied', 'second.txt applied', 'nested.txt applied']);
+      expect(h.fatal).toEqual([]);
+    });
+
+    it('a project replacement held at a barrier enters the FIFO before a write held after it', async () => {
+      const h = await stack();
+      await nextTask();
+      h.order.length = 0;
+      const barrier = await held(h);
+      const replaced = h.vfs.recoverableProjectReplace(
+        () => {
+          h.order.push('replace prepared');
+        },
+        () => {
+          h.order.push('replace applied');
+          return { status: 'committed', value: null };
+        },
+      );
+      for (let turn = 0; turn < 12; turn += 1) await Promise.resolve();
+      const after = h.write('after.txt');
+      await barrier.open();
+      await Promise.all([replaced, after]);
+      expect(h.order).toEqual(['replace prepared', 'replace applied', 'after.txt applied']);
+      expect(h.fatal).toEqual([]);
+    });
+
     it('a held write that throws fails alone; the next held write still applies', async () => {
       const h = await stack();
       await nextTask();

@@ -130,6 +130,8 @@ export function createWorkbenchProjectVfs(
   let resolvePublicationIdle: (() => void) | null = null;
   /** While a barrier holds admission: what arrived, in arrival order. */
   let gated: (() => void)[] | null = null;
+  /** The list `openGate` runs: what arrives meanwhile joins its end. */
+  let opening: (() => void)[] | null = null;
   let barrierRequests = 0;
   let barrierTail: Promise<void> = Promise.resolve();
   let fatalError: Error | null = null;
@@ -286,24 +288,34 @@ export function createWorkbenchProjectVfs(
   };
 
   /** Each waiter in this turn, in order, so it reaches the package FIFO before anything that
-   * arrives after the gate opens; a barrier one of them requests holds the rest again. */
+   * arrives after it; one arriving meanwhile runs after the rest, and a barrier one of them
+   * requests holds the rest again. */
   const openGate = (): void => {
     const waiting = gated ?? [];
     gated = null;
-    for (let next = waiting.shift(); next !== undefined; next = waiting.shift()) {
-      next();
-      // `next` may request a barrier: narrowing does not see it.
-      const heldAgain = gated as (() => void)[] | null;
-      if (heldAgain !== null) {
-        heldAgain.unshift(...waiting);
-        return;
+    opening = waiting;
+    try {
+      for (let index = 0; index < waiting.length; ) {
+        const next = waiting[index];
+        index += 1;
+        next?.();
+        // `next` may request a barrier: narrowing does not see it.
+        const heldAgain = gated as (() => void)[] | null;
+        if (heldAgain !== null) {
+          const rest = waiting.slice(index);
+          for (const arrived of heldAgain) rest.push(arrived);
+          gated = rest;
+          return;
+        }
       }
+    } finally {
+      opening = null;
     }
   };
 
   /** `work` now, or once the barrier holding admission opens (ADR-0667). */
   const afterGateNow = <R>(work: () => MaybeSync<R>): MaybeSync<R> => {
-    const waiting = gated;
+    const waiting = gated ?? opening;
     if (waiting === null) return work();
     return new Promise<R>((resolve) => {
       waiting.push(() => resolve(later(work)));
@@ -335,8 +347,6 @@ export function createWorkbenchProjectVfs(
     admission.enter();
     return admission;
   };
-  const startPublicationAdmission = (): Promise<PublicationAdmission> =>
-    later(() => afterGateNow(enterAdmission));
 
   const awaitPublicationIdle = (): Promise<void> => {
     if (publicationAdmissions.size === 0) return Promise.resolve();
@@ -476,11 +486,13 @@ export function createWorkbenchProjectVfs(
     intents: readonly VfsMutationIntent[],
     mutationKind: 'guest' | null,
     apply: (preflight?: VfsPathPreflight) => MaybeSync<MutationOutcome<T>>,
+    /** Inside its own barrier's critical step: ahead of what that barrier holds. */
+    entryNow: <R>(work: () => MaybeSync<R>) => MaybeSync<R> = afterGateNow,
   ): MaybeSync<T> => {
     if (fatalError !== null) throw fatalError;
     return onLater(
       () =>
-        afterGateNow(() =>
+        entryNow(() =>
           chain(enterAdmission, (admission) =>
             always(
               () =>
@@ -523,13 +535,23 @@ export function createWorkbenchProjectVfs(
       | WorkbenchRecoverableMutationResult<T>
       | Promise<WorkbenchRecoverableMutationResult<T>>,
   ): Promise<T> => {
-    await publicationBarrier();
-    return admitMutationNow(intents, null, async () => {
-      const result = await apply();
-      return result.status === 'committed'
-        ? { kind: 'publish-success', value: result.value }
-        : { kind: 'suppress-failure', error: result.error };
-    });
+    // Admitted in the barrier's critical step: ahead of the writes the barrier held.
+    const { result } = await withPublicationBarrier(() => ({
+      result: later(() =>
+        admitMutationNow(
+          intents,
+          null,
+          async () => {
+            const result = await apply();
+            return result.status === 'committed'
+              ? { kind: 'publish-success' as const, value: result.value }
+              : { kind: 'suppress-failure' as const, error: result.error };
+          },
+          (work) => work(),
+        ),
+      ),
+    }));
+    return result;
   };
 
   const recoverableProjectReplace = async <T>(
@@ -538,10 +560,17 @@ export function createWorkbenchProjectVfs(
       | WorkbenchRecoverableMutationResult<T>
       | Promise<WorkbenchRecoverableMutationResult<T>>,
   ): Promise<T> => {
-    await publicationBarrier();
     const intents = Object.freeze([{ kind: 'replace' as const, path: projectRoot }]);
-    const admission = await startPublicationAdmission();
-    const operation = (async () => {
+    // Admitted and in the package FIFO in the barrier's critical step: ahead of the writes the
+    // barrier held.
+    const { operation } = await withPublicationBarrier(() => {
+      const operation = replaceProject(enterAdmission());
+      track(operation.then(() => undefined));
+      return { operation };
+    });
+    return operation;
+
+    async function replaceProject(admission: PublicationAdmission): Promise<T> {
       let outcome: MutationOutcome<T> | undefined;
       let armed = false;
       const armPointOfNoReturn = (): void => {
@@ -592,9 +621,7 @@ export function createWorkbenchProjectVfs(
       } finally {
         admission.leave();
       }
-    })();
-    track(operation.then(() => undefined));
-    return operation;
+    }
   };
 
   const startPump = (): void => {
@@ -631,80 +658,92 @@ export function createWorkbenchProjectVfs(
     const completed = deferred<void>();
     // Before the first wait: a `close` in this turn waits for it too.
     const task = track(completed.promise);
-    const admission = await startPublicationAdmission().catch((error) => {
-      completed.resolve();
-      throw error;
-    });
-    try {
-      handleOwnerVfsCommitRequest({
-        message: frame,
-        admit: (request) =>
-          options.authority.admitHostCommit(
-            request,
-            async (candidate, apply) => {
-              let applied: HostCommitAck | null = null;
-              try {
-                return await applyPackageAwareHostCommit(
-                  {
-                    validateHostCommit: (request) => options.authority.validateHostCommit(request),
-                    // Published in its place in the queue: the next write moves the revision on.
-                    applyHostCommit: async (request) => {
-                      const priorTreeRevision = options.authority.treeRevision;
-                      applied = apply(request);
-                      await later(() =>
-                        recordAppliedMutationNow('file', priorTreeRevision, [
-                          hostCommitMutationIntent(candidate),
-                        ]),
-                      );
-                      try {
-                        rawPublishCurrent();
-                      } catch (error) {
-                        publicationFailure = errorFrom(error);
-                      }
-                      return applied;
+    const commit = (admission: PublicationAdmission): void => {
+      try {
+        handleOwnerVfsCommitRequest({
+          message: frame,
+          admit: (request) =>
+            options.authority.admitHostCommit(
+              request,
+              async (candidate, apply) => {
+                let applied: HostCommitAck | null = null;
+                try {
+                  return await applyPackageAwareHostCommit(
+                    {
+                      validateHostCommit: (request) =>
+                        options.authority.validateHostCommit(request),
+                      // Published in its place in the queue: the next write moves the revision on.
+                      applyHostCommit: async (request) => {
+                        const priorTreeRevision = options.authority.treeRevision;
+                        applied = apply(request);
+                        await later(() =>
+                          recordAppliedMutationNow('file', priorTreeRevision, [
+                            hostCommitMutationIntent(candidate),
+                          ]),
+                        );
+                        try {
+                          rawPublishCurrent();
+                        } catch (error) {
+                          publicationFailure = errorFrom(error);
+                        }
+                        return applied;
+                      },
                     },
-                  },
-                  queueOf(admission),
-                  projectRoot,
-                  candidate,
-                );
-              } catch (error) {
-                if (applied !== null) {
-                  throw new VfsCommitAppliedError(applied, errorFrom(error));
+                    queueOf(admission),
+                    projectRoot,
+                    candidate,
+                  );
+                } catch (error) {
+                  if (applied !== null) {
+                    throw new VfsCommitAppliedError(applied, errorFrom(error));
+                  }
+                  throw error;
                 }
-                throw error;
-              }
-            },
-            () => {
-              if (publicationFailure !== null) throw publicationFailure;
-            },
-          ),
-        send: (terminal) => {
-          try {
-            if (fatalError !== null) throw fatalError;
-            options.emit(terminal);
-            if (publicationFailure !== null) failOwner(publicationFailure);
-            completed.resolve();
-          } catch (error) {
+              },
+              () => {
+                if (publicationFailure !== null) throw publicationFailure;
+              },
+            ),
+          send: (terminal) => {
             try {
-              failOwner(errorFrom(error));
-            } catch {
-              // The fatal callback owns owner termination after transport failure.
+              if (fatalError !== null) throw fatalError;
+              options.emit(terminal);
+              if (publicationFailure !== null) failOwner(publicationFailure);
+              completed.resolve();
+            } catch (error) {
+              try {
+                failOwner(errorFrom(error));
+              } catch {
+                // The fatal callback owns owner termination after transport failure.
+              }
+              completed.reject(errorFrom(error));
+            } finally {
+              admission.leave();
             }
-            completed.reject(errorFrom(error));
-          } finally {
+          },
+          reportError: (error) => {
             admission.leave();
-          }
-        },
-        reportError: (error) => {
-          admission.leave();
-          completed.reject(error);
-        },
-      });
-    } catch (error) {
-      admission.leave();
-      completed.reject(errorFrom(error));
-    }
+            completed.reject(error);
+          },
+        });
+      } catch (error) {
+        admission.leave();
+        completed.reject(errorFrom(error));
+      }
+    };
+    // Admitted and in the package FIFO in one turn (ADR-0667).
+    await later(() =>
+      afterGateNow(() => {
+        let admission: PublicationAdmission;
+        try {
+          admission = enterAdmission();
+        } catch (error) {
+          completed.resolve();
+          throw error;
+        }
+        commit(admission);
+      }),
+    );
     return task;
   };
 
