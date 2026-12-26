@@ -12,6 +12,7 @@ import poolSlicesCase from '../../../tools/node-parity-runner/cases/buffer/pool-
 import poolSpentByModulesCase from '../../../tools/node-parity-runner/cases/buffer/pool-spent-by-modules.case.ts';
 import sliceViewCase from '../../../tools/node-parity-runner/cases/buffer/slice-view.case.ts';
 import transcodeCase from '../../../tools/node-parity-runner/cases/buffer/transcode.case.ts';
+import { domainProgram } from '../../../tools/node-parity-runner/cases/domain/domain-programs.ts';
 import domainRejectionsCase from '../../../tools/node-parity-runner/cases/domain/rejections.case.ts';
 import addAbortListenerCase from '../../../tools/node-parity-runner/cases/events/add-abort-listener.case.ts';
 import onceSignalCase from '../../../tools/node-parity-runner/cases/events/once-signal.case.ts';
@@ -446,6 +447,13 @@ export const builtinPrograms: readonly NodeFileProgram[] = [
   ...fsIoTurnPrograms,
   ...nextTickNodeFilePrograms,
   ...openFilePrograms,
+  {
+    // Its own `queueMicrotask` is not locked, so without COI this realm stays for the programs below:
+    // each one's domains start where the last one's end left the realm.
+    name: 'domain-in-a-kept-realm',
+    files: { 'main.js': 'globalThis.queueMicrotask = queueMicrotask;' },
+    argv: ['main.js'],
+  },
   // The browser tells rejections by an event: their order, and the domains it gives them (ADR-0672).
   // Not `no-handler.js`: its stderr is main's fatal text (process.md "Fatal error stderr bytes").
   ...Object.entries(domainRejectionsCase.setup?.files ?? {})
@@ -455,6 +463,11 @@ export const builtinPrograms: readonly NodeFileProgram[] = [
       files: { 'main.js': text as string },
       argv: ['main.js'],
     })),
+  ...[1, 2, 3, 5].map((seed) => ({
+    name: `domain-random-${seed}`,
+    files: { 'main.js': domainProgram(seed, 40) },
+    argv: ['main.js'],
+  })),
   {
     // Paths in shared memory: a page without isolation has it too, though no `SharedArrayBuffer`.
     name: 'wasi-path-in-shared-memory',

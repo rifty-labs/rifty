@@ -22,6 +22,7 @@ let pending = 0;
 let depth = 0;
 const later = (body) => { pending++; return (...args) => { pending--; body(...args); }; };
 const domains = [];
+const heard = ${seed} % 8 === 0 ? undefined : () => {};
 const make = (name, handler) => {
   const d = domain.create();
   d.id = name;
@@ -46,9 +47,11 @@ const step = () => {
 };
 const inner = (name) => () => { say(name, where(), store.getStore()); body(); };
 const one = () => {
-  const kind = random(26);
+  const kind = random(30);
   // One callback at a time: Node gives no order between a timer, an immediate and a file.
   if (pending > 0 && ((kind > 6 && kind < 14) || kind === 19 || kind > 21)) return true;
+  // Node loses the rejections it was to tell after one whose domain throws: declared (compat modules.md).
+  if (heard === undefined && kind > 21 && kind !== 25) return true;
   switch (kind) {
     case 0: say('at', where()); return false;
     case 1: case 2: case 3: pick().run(inner('run')); return false;
@@ -80,6 +83,27 @@ const one = () => {
       say('walks', where());
       return true;
     }
+    case 26: { // two calls of one generator, the second one's rejection nobody's
+      const go = later(inner('generator'));
+      const rows = async function* () { await null; yield where(); go(); throw error(); };
+      const g = rows();
+      pick().run(() => { g.next().then(({ value }) => { say('yielded', value, 'to', where()); g.next(); }); });
+      return true;
+    }
+    case 27: { // the engine calls a thenable's then in a job of its own
+      const go = later(inner('thenable'));
+      const thenable = { then(resolve, reject) { go(); reject(error()); } };
+      const how = [() => Promise.resolve(thenable), async () => thenable, () => Promise.resolve().then(() => thenable), async () => { await thenable; }][random(4)];
+      pick().run(() => { how(); });
+      return true;
+    }
+    case 28: { // rejected after the domain was left
+      const go = later(inner('left'));
+      const d = pick();
+      d.run(() => { (async () => { await null; go(); d.exit(); say('left', where()); throw error(); })(); });
+      return true;
+    }
+    case 29: { const d = pick(); d.run(() => { if (random(2)) d.exit(); else pick().enter(); Promise.reject(error()); }); return true; }
     default: throw error();
   }
 };
@@ -90,7 +114,7 @@ make('c', () => { // goes on, outside the store; its own error ends a process no
   const nested = domain._stack.length > 0;
   try { store.exit(body); } catch (e) { say('c threw', e.message, nested); if (nested) throw e; }
 });
-make('d', ${seed} % 8 === 0 ? undefined : () => {}); // no handler: its error ends the process
+make('d', heard); // no handler: its error ends the process
 process.on('unhandledRejection', (e) => { say('unhandled', e?.message, where()); });
 process.on('uncaughtException', (e, origin) => { say('uncaught', e?.message, origin, where()); });
 let idle = 0;
