@@ -150,6 +150,7 @@ export function spawnNoCoiChild(
                 env,
                 ipc: options.ipc,
                 execArgv: options.execArgv ?? [],
+                terminal: options.terminal,
                 ...(evaluation === undefined ? {} : { eval: evaluation }),
                 vmEngine,
               },

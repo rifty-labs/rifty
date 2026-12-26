@@ -319,12 +319,6 @@ function previewScopeValue(value: unknown): string | undefined {
   return value;
 }
 
-export function outputsValue(value: unknown, owner: string): Outputs {
-  if (!Array.isArray(value) || value.length !== 2)
-    throw new TypeError(`${owner} outputs must be a pair`);
-  return value as unknown as Outputs;
-}
-
 const TERMINAL_FIELDS = [
   'stdinIsTTY',
   'stdoutIsTTY',
@@ -354,7 +348,7 @@ export function snapshotNodeEntryTerminalBootstrap(
   return Object.freeze({
     stdinIsTTY: booleanValue(stdinIsTTY, 'stdinIsTTY', owner),
     stdoutIsTTY: booleanValue(stdoutIsTTY, 'stdoutIsTTY', owner),
-    outputs: outputs ? outputsValue(outputs, owner) : undefined,
+    outputs: outputs as Outputs | undefined,
     stderrIsTTY: booleanValue(stderrIsTTY, 'stderrIsTTY', owner),
     cols: positiveInteger(cols, `${owner} cols`),
     rows: positiveInteger(rows, `${owner} rows`),
@@ -513,7 +507,7 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
     }
     return Object.freeze({
       kind: 'worker-thread',
-      outputs: outputsValue(optionalOwnField(record, 'outputs'), 'node-entry bootstrap launch'),
+      outputs: requiredOwnField(record, 'outputs', 'node-entry bootstrap launch') as Outputs,
       remoteFs,
       ...(remoteFsRoot === undefined ? {} : { remoteFsRoot }),
       ...(publicRoot === undefined ? {} : { publicRoot }),
