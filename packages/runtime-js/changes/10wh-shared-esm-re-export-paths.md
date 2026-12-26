@@ -1,0 +1,1 @@
+- ES modules with deep or overlapping re-exports link faster. Each export lookup visits a shared module once per name, even when many `export *` paths reach it.
