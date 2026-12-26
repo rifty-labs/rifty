@@ -1,0 +1,1 @@
+- Source Control no longer shows `package-lock.json` as a change for a moment while a starter's first install ends.

@@ -61,12 +61,14 @@ async function app(manifest: object = MANIFEST) {
   const stamps = createInstallStampAuthority({ vfs, fsSync: owner, claimIo: installStampClaims });
   const download = stop();
   const placing = stop();
+  const locking = stop();
   const saved = stop();
   // As in the product: the installer writes through the owner, which numbers each change.
   const own = linkView(owner);
   vfs.writeFile = async (path, data) => {
     if (path === INDEX) await placing.pass();
     own.writeFileSync(path, text(data));
+    if (slowLock && path === `${ROOT}/package-lock.json`) await locking.pass();
   };
   vfs.mkdir = async (path, options) => own.mkdirSync(path, { ...options });
   vfs.rm = async (path, options) => own.rmSync(path, { ...options });
@@ -81,6 +83,7 @@ async function app(manifest: object = MANIFEST) {
   };
   const saving: string[] = [];
   let slowDisk = false;
+  let slowLock = false;
   const deps = {
     vfs,
     flush: async () => {
@@ -157,7 +160,12 @@ async function app(manifest: object = MANIFEST) {
     ...{ vfs, fsSync, owner, stamps, packages, mutations, npm, write, answer, saving, project },
     download,
     placing,
+    locking,
     saved,
+    /** From now on the install stands still once its lock is written. */
+    slowLock: () => {
+      slowLock = true;
+    },
     /** From now on what is written is on the disk only when `saved` goes on. */
     slowDisk: () => {
       slowDisk = true;
@@ -325,6 +333,28 @@ describe('beside an install, while it downloads', () => {
       expect(await run.vfs.readFileText(`${ROOT}/node_modules/mine`)).toBe('mine');
     },
   );
+});
+
+describe('beside an install, once its lock is written', () => {
+  // The first install of a starter puts its lock into the starter's commit after that: a Source
+  // Control read in between named the lock as the user's change (#1609).
+  it('a read of the whole project waits for the end', async () => {
+    const run = await app();
+    run.slowLock();
+    const git = run.project();
+    const lock = () => run.vfs.exists(`${ROOT}/package-lock.json`);
+    const install = run.npm('install');
+    await run.download.there;
+    expect(await git.readConsistent(lock)).toBe(false);
+    run.download.goOn();
+    run.placing.goOn();
+    await run.locking.there;
+    const read = git.readConsistent(lock);
+    await waits(read);
+    run.locking.goOn();
+    await installed(install);
+    expect(await read).toBe(true);
+  });
 });
 
 describe('beside an install', () => {

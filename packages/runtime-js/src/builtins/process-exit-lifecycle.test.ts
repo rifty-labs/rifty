@@ -7,12 +7,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   awaitDrain,
   exitNodeProcessAfterJobs,
-  handleRealmUncaughtError,
-  handleRealmUnhandledRejection,
-  installUnhandledErrorTrap,
   resetKeepalive,
   takeUnhandledRejection,
 } from '../internal/event-loop-keepalive.ts';
+import {
+  handleRealmUncaughtError,
+  handleRealmUnhandledRejection,
+  installUnhandledErrorTrap,
+} from '../internal/realm-error-traps.ts';
 import { installNodeProcessShim } from '../ipc/install-process.ts';
 import { setActiveNodeProcessBootstrap } from './process-bootstrap-identity.ts';
 import {
