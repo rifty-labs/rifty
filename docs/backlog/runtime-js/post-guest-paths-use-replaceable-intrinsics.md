@@ -169,7 +169,8 @@ Decode path (PR #462 review n3, 2026-11-26): `string_decoder` captures its own i
 but the strings come from `@riftydev/io`'s codec through live ones (on `main` too): a guest's
 `TextDecoder.prototype.decode = …` changes every utf8 decode (`Buffer#toString`, `string_decoder`,
 `setEncoding`); utf16le/latin1/ascii/base64 build with `String.fromCharCode.apply`, `Math.min`,
-`new Array`; hex with `Number.prototype.toString`/`padStart`; base64 with `btoa`/`String.prototype.replace`.
+`new Array`; base64 with `btoa`/`String.prototype.replace`. Hex no longer calls guest formatters
+(parity `buffer/tostring-hex`).
 In the COI Workbench the realm's `TextDecoder.prototype.decode` is rifty's shared-memory wrapper
 (`ipc/worker-realm-compat.ts`) calling `orig.call`: with `Function.prototype.call` replaced, the
 utf8 rows of parity `string_decoder/encodings-split` «patched Function.prototype.call» print `P`
