@@ -281,10 +281,19 @@ export class MemoryBackend {
     return { dir: parentNode, name };
   }
 
-  exists(path: string): boolean {
+  private probe(path: string): FileNode | DirNode | null {
     const node = this.resolve(path);
     if (node?.kind === 'link') throw linkAt(normalizeAbsolute(path));
-    return node !== null;
+    return node;
+  }
+
+  exists(path: string): boolean {
+    return this.probe(path) !== null;
+  }
+
+  statOrNull(path: string): MemoryStat | null {
+    const node = this.probe(path);
+    return node === null ? null : statOf(node);
   }
 
   readFile(path: string): Uint8Array {

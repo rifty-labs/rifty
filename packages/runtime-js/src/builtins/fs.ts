@@ -7,6 +7,7 @@ import {
   registerSocketFiles,
   unpooledFromString,
 } from '@riftydev/io';
+import { VfsError } from '@riftydev/vfs/internal';
 import { invalidArgType } from '../internal/node-received.ts';
 import { Buffer, type Encoding } from './buffer.ts';
 import { at, getOptions, readTwice, validatedInteger, validatedPath } from './fs-arguments.ts';
@@ -348,47 +349,40 @@ function readdirSyncImpl(
   return entries.map((d) => d.name);
 }
 
-/**
- * `fs.statSync(path[, options])`.
- *
- * Honours Node v24 `throwIfNoEntry`: `false` returns `undefined` for a missing
- * path instead of throwing `ENOENT`. Real packages probe with this idiom
- * (opencode's `Filesystem.stat` does `statSync(p, { throwIfNoEntry: false }) ??
- * undefined`; its shell-tool resolution walls on a thrown ENOENT). Overloaded so
- * 1-arg callers keep the `Stats` return; only the `{ throwIfNoEntry: false }`
- * form widens to `Stats | undefined`. Other errors (and a miss without the opt)
- * throw.
- */
+/** Node reads both options before lookup, even on a miss. */
 function statImpl(
-  p: string,
-  options: { throwIfNoEntry?: boolean; bigint?: boolean } | undefined,
+  p: PathLike,
+  options: { throwIfNoEntry?: boolean; bigint?: boolean } = { bigint: false, throwIfNoEntry: true },
 ): Stats | BigIntStats | undefined {
-  try {
-    const vs = withSyscall('stat', p, () => linked().lookup(asked(p), true));
-    return shapeStats(new Stats(vs), options);
-  } catch (err) {
-    const code = (err as { code?: string } | null)?.code;
-    if (options?.throwIfNoEntry === false && (code === 'ENOENT' || code === 'ENOTDIR')) {
-      return undefined;
+  const bigint = options.bigint;
+  const probe = options.throwIfNoEntry === false;
+  const vs = withSyscall('stat', p, () => {
+    if (!probe) return linked().lookup(asked(p), true);
+    try {
+      const a = asked(p);
+      const stat = linked().statSyncOrNull(a.entry, 'throw');
+      return a.slashed && !stat?.isDirectory ? null : stat;
+    } catch (err) {
+      // The walk itself can fail before the store sees the final name.
+      if (err instanceof VfsError && (err.code === 'ENOENT' || err.code === 'ENOTDIR')) return null;
+      throw err;
     }
-    throw err;
-  }
+  });
+  return vs === null ? undefined : shapeStats(new Stats(vs), { bigint });
 }
 
 export function statSync(p: string): Stats;
 export function statSync(
   p: string,
-  options: { throwIfNoEntry: false; bigint?: boolean },
-): Stats | BigIntStats | undefined;
-export function statSync(
-  p: string,
   options?: { throwIfNoEntry?: boolean; bigint?: boolean },
 ): Stats | BigIntStats | undefined;
 export function statSync(
-  p: string,
+  p: PathLike,
   options?: { throwIfNoEntry?: boolean; bigint?: boolean },
 ): Stats | BigIntStats | undefined {
-  return statImpl(p, options);
+  const path = validatedPath(p);
+  // Node validates now but reads a view's bytes after the option getters.
+  return statImpl(isView(p) ? p : path, options);
 }
 
 export function existsSync(p: string): boolean {

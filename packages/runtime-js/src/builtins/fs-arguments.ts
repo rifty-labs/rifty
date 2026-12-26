@@ -5,7 +5,7 @@
  * accessors, as often — into primitives the operation runs on. Nothing of the caller's but
  * a view's data bytes reaches the operation.
  */
-import { bytesToString } from '@riftydev/io';
+import { isUint8Array } from '@riftydev/io/internal';
 import { invalidArgType, outOfRange } from '../internal/node-received.ts';
 import { Buffer } from './buffer.ts';
 import { type PathLike, pathToString } from './fs-path.ts';
@@ -68,9 +68,8 @@ export function validateBoolean(value: unknown, name: string): void {
 
 /** `getValidatedPath`: a string, a `Buffer` or a file `URL`, as the string it names. */
 export function validatedPath(p: unknown, name = 'path'): string {
-  // A view as its UTF-8 text.
-  if (p instanceof Uint8Array) return pathToString(bytesToString(p, 'utf8'), name);
-  if (typeof p === 'string' || isUrl(p)) return pathToString(p as PathLike, name);
+  if (typeof p === 'string' || isUint8Array(p) || isUrl(p))
+    return pathToString(p as PathLike, name);
   const kind = name.includes('.') ? 'property' : 'argument';
   throw invalidArgType(`"${name}" ${kind}`, 'of type string or an instance of Buffer or URL', p);
 }
