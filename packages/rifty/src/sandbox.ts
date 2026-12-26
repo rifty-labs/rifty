@@ -572,7 +572,7 @@ async function bootToolchainSandbox(
       assertOperable();
       const refusal = previewRefusal(sw);
       if (refusal !== null) throw refusal;
-      const resident = await current.toolchain.startBin(input);
+      const resident = await current.toolchain.startBin(input, childBridge?.routesPreview);
       residentRequest = current.snapshotResidentRequest();
       return mountResidentPreview(resident.port);
     },
@@ -656,7 +656,10 @@ async function bootToolchainSandbox(
 
       let resident: SandboxResidentBin | null = null;
       if (relaunch !== null && residentRequest !== null) {
-        const started = await current.toolchain.startBin(residentRequest);
+        const started = await current.toolchain.startBin(
+          residentRequest,
+          childBridge?.routesPreview,
+        );
         residentRequest = current.snapshotResidentRequest();
         resident = mountResidentPreview(started.port);
         generation += 1;

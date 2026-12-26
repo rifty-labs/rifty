@@ -114,7 +114,11 @@ export interface RuntimeToolchain {
     input: ToolchainRunBinRequest,
     onRetire?: () => Promise<void>,
   ): Promise<{ readonly exitCode: number }>;
-  startBin(input: ToolchainStartBinRequest): Promise<{ readonly port: number }>;
+  /** `routesPreview: false`: the page's SW has no preview routing; the owner refuses after its own checks. */
+  startBin(
+    input: ToolchainStartBinRequest,
+    routesPreview?: boolean,
+  ): Promise<{ readonly port: number }>;
 }
 
 export interface RuntimeCommandObserver {
@@ -652,10 +656,15 @@ function createRuntimeController(
       await onRetire?.();
       return { exitCode };
     },
-    async startBin(input) {
+    async startBin(input, routesPreview = true) {
       const validated = validateStartBinRequest(input);
       await toolchainReady;
-      const result = await requestToolchain({ id: nextId++, op: 'start-bin', input: validated });
+      const result = await requestToolchain({
+        id: nextId++,
+        op: 'start-bin',
+        input: validated,
+        ...(routesPreview ? {} : { withoutPreviewRouting: true as const }),
+      });
       if (!result.ok) throw deserializeError(result.error);
       const value = exactInput(result.value, ['port'], 'toolchain start-bin response');
       if (value.port !== validated.port) {

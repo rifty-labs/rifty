@@ -19,6 +19,11 @@ describe('refusal (ADR-0622)', () => {
       'sandbox.toolchain.startBin',
       "Not implemented: sandbox.toolchain.startBin (the network is not in this sandbox: add the 'net' capability)",
     ],
+    [
+      'preview-routing',
+      'sandbox.toolchain.startBin',
+      "Not implemented: sandbox.toolchain.startBin (the service worker's preview routing is not in this sandbox: add the 'net' capability)",
+    ],
   ] as const)('names the feature and the capability of %s', (op, feature, message) => {
     const error = refusal(op);
     expect(error).toBeInstanceOf(NotImplementedError);

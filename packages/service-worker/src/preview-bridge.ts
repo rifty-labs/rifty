@@ -224,6 +224,10 @@ export interface MessageHandlerHooks {
 }
 
 export interface PreviewInterceptor {
+  /** The captured pathname prefix it routes (normalized). */
+  readonly previewPrefix: string;
+  /** Per-SW-instance nonce it stamps on rifty-synthesized 502/503 responses. */
+  readonly transportErrorToken: string;
   /** Removes the fetch and message listeners. */
   teardown(): void;
   /** True when `clientId` was served a `/preview/<port>/` document (ADR-0160 untrusted guest). */
@@ -367,6 +371,8 @@ export function createPreviewInterceptor(
 
   scope.addEventListener('fetch', fetchHandler);
   return {
+    previewPrefix,
+    transportErrorToken,
     teardown(): void {
       scope.removeEventListener('fetch', fetchHandler);
       subscription.teardown();

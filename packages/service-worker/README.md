@@ -9,6 +9,18 @@ and build time; the package itself never publishes the generated JS.
 
 ## What lives here
 
+### Composition — the SW's parts
+
+`sw.ts` (`./sw`) composes three parts: the lifecycle and ping (`sw-lifecycle.ts`:
+install/activate/claim, `SW_CLAIM`, `SW_PING`), preview routing
+(`createPreviewInterceptor`, net's part) and the sync-fs bridge child processes need
+(`installSyncFsInterceptor`, ADR-0539). A composition without preview routing calls the
+lifecycle and the sync-fs bridge alone (the frontend-build set's
+`tests/no-coi/fixtures/no-coi-frontend-build-sw.ts`; no package entry yet); its PONG carries
+no prefix and no transport-error token. Each composition states its parts in the sync-fs
+handshake answer (`parts`); `connectSyncFsBridge` reads `routesPreview`, true for an answer
+without `parts` (an SW from before them). ADR-0622 2026-12-26.
+
 ### Preview routing — `/preview/<port>/...`
 
 The SW intercepts `/preview/<port>/...` fetches in the controlled page and
@@ -19,7 +31,7 @@ otherwise routing falls back to the historical first controlled window bridge.
 
 - URL convention + upstream `localhost:<port>` Host synthesis:
   `@riftydev/io/preview-protocol`, ADR-0036 (+ ADR-0189 D3).
-- SW-side wiring: `installPreviewInterceptor(self)` in `sw.ts` /
+- SW-side wiring: `createPreviewInterceptor(self, …)` in `sw.ts` /
   `preview-bridge.ts`.
 - Main-side wiring: `setupPreviewBridge(handler)` posts the
   `rifty:preview:ready` frame on init, `controllerchange`, and heartbeat;

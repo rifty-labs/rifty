@@ -1,0 +1,1 @@
+- `toolchain.startBin(input, routesPreview?)`: `false` tells the owner the page's service worker has no preview routing (request field `withoutPreviewRouting`); omitted or `true`, the request is as before.

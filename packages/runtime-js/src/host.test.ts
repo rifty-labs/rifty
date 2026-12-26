@@ -964,6 +964,36 @@ describe('spawnToolchainRuntime trust boundary', () => {
     expect(worker.sent).toHaveLength(2);
   });
 
+  it("tells the owner when the page's SW has no preview routing, and only then", async () => {
+    installFakeWorker();
+    const runtime = spawnToolchainRuntime({ workerUrl: '/toolchain-worker.js' });
+    const worker = admitToolchain(runtime);
+    await runtime.toolchainReady;
+    const input = { cwd: '/dev', binPath: '/dev/node_modules/.bin/tool', args: [], port: 5174 };
+    for (const [id, routesPreview] of [
+      [1, undefined],
+      [2, true],
+      [3, false],
+    ] as const) {
+      const started = runtime.toolchain.startBin(input, routesPreview);
+      await Promise.resolve();
+      expect(worker.sent.at(-1)).toEqual({
+        type: 'toolchain',
+        request: {
+          id,
+          op: 'start-bin',
+          input,
+          ...(routesPreview === false ? { withoutPreviewRouting: true } : {}),
+        },
+      });
+      worker.emit({
+        type: 'toolchain-result',
+        result: { id, ok: true, value: { port: 5174 } },
+      } as never);
+      await started;
+    }
+  });
+
   it('records acknowledged root-relative aliases at the exact worker path', async () => {
     installFakeWorker();
     const runtime = spawnToolchainRuntime({ workerUrl: '/toolchain-worker.js' });

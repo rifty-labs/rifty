@@ -197,7 +197,13 @@ export type ToolchainRequest =
       readonly input: ToolchainApplySnapshotRequest;
     }
   | { readonly id: number; readonly op: 'run-bin'; readonly input: ToolchainRunBinRequest }
-  | { readonly id: number; readonly op: 'start-bin'; readonly input: ToolchainStartBinRequest }
+  | {
+      readonly id: number;
+      readonly op: 'start-bin';
+      readonly input: ToolchainStartBinRequest;
+      /** The page's SW states its parts without preview routing (net's part in the SW). */
+      readonly withoutPreviewRouting?: true;
+    }
   | { readonly id: number; readonly op: 'restore'; readonly input: ToolchainActivationState }
   | {
       readonly id: number;

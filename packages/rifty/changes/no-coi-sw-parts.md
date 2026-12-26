@@ -1,0 +1,1 @@
+- A no-COI sandbox whose service worker states it has no preview routing (sync-fs handshake answer) refuses `toolchain.startBin` naming the part and the 'net' capability before anything starts or is mounted, and so does a restart's relaunch; nothing falls through to the network. Stock service workers, and ones from before, are unchanged.

@@ -48,6 +48,8 @@ const NO_INSTALL = refusal('sandbox.toolchain.install', 'npm install', 'npm-inst
 const CHILD_MODULE = 'tests/no-coi/fixtures/no-coi-frontend-build-child.ts';
 const PROGRAM_MODULE = 'tests/no-coi/fixtures/no-coi-frontend-build-program.ts';
 const WORKER = 'tests/no-coi/fixtures/no-coi-frontend-build-worker.ts';
+/** The set's service worker: the stock one less preview routing (`no-coi-frontend-build-sw.ts`). */
+const SET_SW = '/no-coi-frontend-build-sw.js';
 
 /**
  * Source files that make each capability, as repo paths. Start: the cut plan's attribution
@@ -234,16 +236,16 @@ async function buildSet(
   );
   await page.goto('/no-coi-harness.html');
   const sandbox = await page.evaluateHandle(
-    async ({ root, worker }) => {
+    async ({ root, worker, sw }) => {
       const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
       return createSandbox({
         requireCrossOriginIsolation: false,
-        serviceWorkerUrl: '/sw.js',
+        serviceWorkerUrl: sw,
         storage: { persistence: 'ephemeral' },
         toolchain: { workerUrl: `/@fs${root}/${worker}` },
       });
     },
-    { root, worker: `${WORKER}${set.query}` },
+    { root, worker: `${WORKER}${set.query}`, sw: SET_SW },
   );
   const run = async () => {
     const result = await sandbox.evaluate(

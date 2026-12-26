@@ -292,7 +292,7 @@ test('the frontend-build set without net: startBin refuses before it claims; a c
   test.setTimeout(120_000);
   await page.goto('/no-coi-harness.html');
   const result = await page.evaluate(
-    async ({ root, worker, server }) => {
+    async ({ root, worker, server, sw }) => {
       const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
       // What a realm prints outside a command: a registry it cannot route is no error.
       const stderr: string[] = [];
@@ -300,7 +300,7 @@ test('the frontend-build set without net: startBin refuses before it claims; a c
       const open = async (query: string) => {
         const opened = await createSandbox({
           requireCrossOriginIsolation: false,
-          serviceWorkerUrl: '/sw.js',
+          serviceWorkerUrl: sw,
           storage: { persistence: 'ephemeral' },
           toolchain: {
             workerUrl: `/@fs${root}/${worker}${query}`,
@@ -396,7 +396,7 @@ test('the frontend-build set without net: startBin refuses before it claims; a c
         sandbox.dispose();
       }
     },
-    { root, worker: SET_WORKER, server },
+    { root, worker: SET_WORKER, server, sw: SET_SW },
   );
   expect(result.together).toEqual([
     { name: 'NotImplementedError', message: NO_NET },

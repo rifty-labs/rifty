@@ -1,0 +1,1 @@
+- The no-COI owner refuses `startBin` beside a service worker without preview routing, after its net check and before it claims: `Not implemented: sandbox.toolchain.startBin (the service worker's preview routing is not in this sandbox: add the 'net' capability)`. A composition without net still refuses naming the network.
