@@ -134,6 +134,40 @@ describe('node-source-map.js', () => {
     expect(maps.isMappedSource('/app/own.js')).toBe(false);
   });
 
+  it('a fatal report checks each place once and the next sees a replaced map', async () => {
+    copyFileSync(FILE, at());
+    const { formatFatalReport } = await import('../../src/builtins/fatal-report.ts');
+    const load = newProgram();
+    maps.startSourceMaps(true);
+    const own = new (module(load))('/app/own.js') as unknown as Compiled;
+    const replace = (source: string) => {
+      const map = btoa(JSON.stringify({ ...MAP, sources: [source] }));
+      own._compile(`0;\n//# sourceMappingURL=data:application/json;base64,${map}`, '/app/own.js');
+      expect(module(load).findSourceMap('/app/own.js')).toBeDefined();
+    };
+    const error = new Error('boom');
+    const first = '    at a (/app/first.ts:1:2)';
+    const second = '    at b (webpack://app/second.ts:3:4)';
+    const alias = '    at c (file:///app/first.ts?x:5:6)';
+    error.stack = ['Error: boom', first, second, alias, second].join('\n');
+    const frames = () =>
+      formatFatalReport(error)
+        .split('\n')
+        .filter((line) => line.startsWith('    at '));
+
+    replace('first.ts#source');
+    // Observe actual file URL conversions, independent of machine speed.
+    const reads = vi.spyOn(URL.prototype, 'pathname', 'get');
+    const before = frames();
+    const conversions = reads.mock.calls.length;
+    reads.mockRestore();
+    expect(before).toEqual([first, alias]);
+    expect(conversions).toBeLessThanOrEqual(2);
+
+    replace('webpack://app/second.ts');
+    expect(frames()).toEqual([second, second]);
+  });
+
   it('a stack is read whatever the warning does', async () => {
     const load = newProgram();
     maps.startSourceMaps(true);
