@@ -21,7 +21,10 @@ import {
   normalizeEncoding,
   resolveEncoding,
   unknownEncodingError,
+  validateOffset,
 } from './buffer-codec.ts';
+import { bufferOutOfBounds, kMaxLength } from './buffer-limits.ts';
+import { byteLengthOf, bytesOf, isView } from './util/view-bytes.ts';
 
 // Opaque ctor (no `import type { Buffer }`) keeps the dependency one-way.
 type BufferLikeCtor = new (...args: unknown[]) => Uint8Array;
@@ -181,7 +184,14 @@ function bufferCompare(
   );
 }
 
-// Captured at load, as Node's primordials: a guest patch of these globals reaches no slice.
+// Captured at load, as Node's primordials.
+const {
+  copyWithin: typedArrayCopyWithin,
+  fill: typedArrayFill,
+  set: typedArraySet,
+} = Uint8Array.prototype;
+const charCodeAt = String.prototype.charCodeAt;
+const min = Math.min;
 const mathTrunc = Math.trunc;
 const reflectApply = Reflect.apply;
 const typedArrayLength = /* @__PURE__ */ Object.getOwnPropertyDescriptor(
@@ -597,55 +607,56 @@ export function installExtraMethods(BufferClass: BufferLikeCtor): void {
   // Overrides `Uint8Array.prototype.fill` to also accept strings / Uint8Array (Node semantics).
   p.fill = function (
     this: Uint8Array,
-    value: number | string | Uint8Array,
+    input: number | string | Uint8Array,
     offsetOrEncoding?: number | Encoding,
     endOrEncoding?: number | Encoding,
     encodingArg?: Encoding,
   ): Uint8Array {
-    let offset: number;
-    let end: number;
-    let enc: Encoding | undefined;
-    if (typeof offsetOrEncoding === 'string') {
-      offset = 0;
-      end = this.length;
-      enc = offsetOrEncoding;
-    } else {
-      offset = offsetOrEncoding ?? 0;
-      if (typeof endOrEncoding === 'string') {
-        end = this.length;
-        enc = endOrEncoding;
-      } else {
-        end = endOrEncoding ?? this.length;
-        enc = encodingArg;
-      }
-    }
-    // Node `_fill`: a string value's encoding goes through `normalizeEncoding`
-    // before any range check.
+    let value = input;
+    let offset = offsetOrEncoding;
+    let end = endOrEncoding;
     let canonical: CanonicalEncoding = 'utf8';
     if (typeof value === 'string') {
+      let enc = encodingArg;
+      if (offset === undefined || typeof offset === 'string') {
+        enc = offset;
+        offset = 0;
+        end = this.length;
+      } else if (typeof end === 'string') {
+        enc = end;
+        end = this.length;
+      }
+      // Node normalizes before range checks. The native encoder defaults non-strings to utf8.
       const c = normalizeEncoding(enc);
       if (c === undefined) {
         if (typeof enc !== 'string') throw invalidArgType('encoding', 'of type string', enc);
         throw unknownEncodingError(enc);
       }
-      canonical = c;
+      if (typeof enc === 'string') canonical = c;
+      if (value.length === 0) value = 0;
+      else if (value.length === 1) {
+        const code = reflectApply(charCodeAt, value, [0]);
+        if (c === 'latin1' || ((c === 'utf8' || c === 'ascii') && code < 128)) value = code;
+      }
     }
-    if (offset < 0 || end > this.length || offset > end) {
-      throw new RangeError('Out of range index');
+    if (offset === undefined) {
+      offset = 0;
+      end = this.length;
+    } else {
+      validateOffset(offset, 'offset', kMaxLength);
+      if (end === undefined) end = this.length;
+      else validateOffset(end, 'end', this.length);
+      if (offset >= end) return this;
     }
-    // Node: '' fills zeros; a value that is no string or view is ToUint32'd (`true` → 1, `{}` → 0).
-    const fillValue: unknown = value === '' ? 0 : value;
-    if (typeof fillValue !== 'string' && !ArrayBuffer.isView(fillValue)) {
-      // Call Uint8Array.prototype.fill directly to avoid recursing into this override.
-      Uint8Array.prototype.fill.call(this, +(fillValue as number) & 0xff, offset, end);
-      return this;
+    // A guest can shadow .length. Check the actual store before writing the first byte.
+    if (end > byteLengthOf(this)) throw bufferOutOfBounds();
+    if (typeof value === 'number' || (typeof value !== 'string' && !isView(value))) {
+      return reflectApply(typedArrayFill, this, [value, offset, end]);
     }
     if (offset === end) return this;
-    const bytes =
-      typeof fillValue === 'string'
-        ? encode(fillValue, canonical)
-        : new Uint8Array(fillValue.buffer, fillValue.byteOffset, fillValue.byteLength);
-    if (bytes.length === 0) {
+    const bytes = typeof value === 'string' ? encode(value, canonical) : bytesOf(value);
+    const size = byteLengthOf(bytes);
+    if (size === 0) {
       // Node: a fill value that writes no bytes is invalid.
       const error = new TypeError(
         `The argument 'value' is invalid. Received '${String(value)}'`,
@@ -653,11 +664,18 @@ export function installExtraMethods(BufferClass: BufferLikeCtor): void {
       error.code = 'ERR_INVALID_ARG_VALUE';
       throw error;
     }
-    let pos = offset;
-    while (pos < end) {
-      const take = Math.min(bytes.length, end - pos);
-      this.set(bytes.subarray(0, take), pos);
-      pos += take;
+    if (size === 1) {
+      return reflectApply(typedArrayFill, this, [bytes[0], offset, end]);
+    }
+    // set handles overlap. The write can change the source, so repeat only from the destination.
+    const length = end - offset;
+    reflectApply(typedArraySet, this, [size > length ? bytesOf(bytes, 0, length) : bytes, offset]);
+    for (let written = size; written < length; written *= 2) {
+      reflectApply(typedArrayCopyWithin, this, [
+        offset + written,
+        offset,
+        offset + min(written, length - written),
+      ]);
     }
     return this;
   };

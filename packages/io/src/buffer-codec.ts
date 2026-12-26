@@ -3,6 +3,8 @@
  * keep that file under the ADR-0024 line budget.
  */
 
+import { bytesOf } from './util/view-bytes.ts';
+
 /**
  * An encoding argument: `@types/node`'s `BufferEncoding` names, plus any other string — the
  * runtime takes every spelling `normalizeEncoding` maps (`'UTF8'`) and throws on the rest.
@@ -177,6 +179,14 @@ export function outOfRange(name: string, range: string, value: number): RangeErr
   return error;
 }
 
+const isInteger = Number.isInteger;
+
+export function validateOffset(value: unknown, name: string, max: number): asserts value is number {
+  if (typeof value !== 'number') throw invalidArgType(name, 'of type number', value);
+  if (!isInteger(value)) throw outOfRange(name, 'an integer', value);
+  if (value < 0 || value > max) throw outOfRange(name, `>= 0 && <= ${max}`, value);
+}
+
 /** {@link bufferEncoding} or throw `ERR_UNKNOWN_ENCODING`. */
 export function resolveEncoding(enc: unknown): CanonicalEncoding {
   const canonical = bufferEncoding(enc);
@@ -263,7 +273,7 @@ function hexToBytes(s: string): Uint8Array {
   for (let i = 0; i < len; i++) {
     const hi = HEX_DIGIT[s.charCodeAt(i * 2) & 0xff] ?? -1;
     const lo = HEX_DIGIT[s.charCodeAt(i * 2 + 1) & 0xff] ?? -1;
-    if ((hi | lo) < 0) return out.subarray(0, i);
+    if ((hi | lo) < 0) return bytesOf(out, 0, i);
     out[i] = (hi << 4) | lo;
   }
   return out;
@@ -313,7 +323,7 @@ function base64Lenient(s: string): Uint8Array {
     out[k++] = (acc >>> 10) & 0xff;
     out[k++] = (acc >>> 2) & 0xff;
   }
-  return out.subarray(0, k);
+  return bytesOf(out, 0, k);
 }
 
 /** Node's `byteLength` per encoding: base64/hex are its estimates, not decoded sizes. */
