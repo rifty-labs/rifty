@@ -173,18 +173,23 @@ class WatchPoll {
    * As inotify's, a callback for each watcher: its microtasks and its throw come before the next
    * one's. One watcher's own events stay together, as a poll cannot tell their order.
    */
-  private deliver(watcher: FSWatcher, reports: WatchReport[]): void {
+  private deliver(watcher: FSWatcher, reports: (WatchReport | undefined)[]): void {
     if (reports.length === 0) return;
+    let next = 0;
     const emit = () => {
       // What a throw leaves is due before anything the listener queued.
-      if (reports.length > 1) this.deliver(watcher, reports);
-      for (let report = reports.shift(); report; report = reports.shift()) {
-        if (this.watchers.has(watcher))
-          runInFrame(watcher._frame, watcher.emit, watcher, ['change', ...report]);
+      if (reports.length - next > 1) this.queue(run);
+      while (next < reports.length && this.watchers.has(watcher)) {
+        // Consume before calling out. A continuation shares this cursor, even on reentry.
+        const report = reports[next]!;
+        reports[next++] = undefined;
+        runInFrame(watcher._frame, watcher.emit, watcher, ['change', report[0], report[1]]);
       }
+      reports.length = 0;
     };
     const { owner } = this;
-    this.queue(owner ? () => owner.invoke(emit) : emit);
+    const run = owner ? () => owner.invoke(emit) : emit;
+    this.queue(run);
   }
 
   leave(watcher: FSWatcher): void {
