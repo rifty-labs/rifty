@@ -49,9 +49,11 @@ function shortUrl(url: string): string {
 function readAlive(): Record<string, unknown> {
   const read = (target: unknown, key: string): unknown =>
     typeof target === 'object' && target !== null ? Reflect.get(target, key) : undefined;
-  const spec = read(globalThis, '__riftyProcessSpec__');
+  const realm = Reflect.get(globalThis, Symbol.for('rifty.realm.v1'));
+  const spec = read(realm, '__riftyProcessSpec__');
+  const location = read(read(realm, 'browserGlobals') ?? globalThis, 'location');
   return {
-    href: typeof location === 'undefined' ? null : location.href,
+    href: read(location, 'href') ?? null,
     spec:
       spec === undefined
         ? null

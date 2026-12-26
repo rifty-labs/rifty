@@ -412,8 +412,10 @@ export async function createOwnerPlaygroundArchive(
       export: () =>
         publicArchiveBoundary(options.projectRoot, paths, async () => {
           await options.packages.quiesce();
-          await options.projectVfs.publicationBarrier();
-          return exportPlaygroundArchiveV1(options.owner.authority, options.projectRoot);
+          // A barrier alone may let a gated mutation start before this resumes (ADR-0667).
+          return options.projectVfs.readConsistent(() =>
+            exportPlaygroundArchiveV1(options.owner.authority, options.projectRoot),
+          );
         }),
       import: (archiveJson: string, beforePublish: () => void) =>
         publicArchiveBoundary(options.projectRoot, paths, async () => {

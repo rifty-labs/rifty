@@ -8,7 +8,7 @@
  * (ADR-0639). A field with no source is a getter that throws.
  */
 
-import { NotImplementedError, inheritedPageMemory, readTabMemory } from '@riftydev/io';
+import { NotImplementedError, inheritedPageMemory, readTabMemory, realmRecord } from '@riftydev/io';
 
 /** Node 24's fields, in its order. */
 export const HEAP_STATISTICS_FIELDS = [
@@ -35,7 +35,7 @@ const SOURCE = Symbol.for('rifty.runtime-js.engine-heap-statistics.v1');
 
 /** Install (or with `null` remove) this realm's engine heap reading. */
 export function installEngineHeapStatistics(read: EngineHeapReading | null): void {
-  Object.defineProperty(globalThis, SOURCE, { value: read, configurable: true, writable: true });
+  Object.defineProperty(realmRecord, SOURCE, { value: read, configurable: true, writable: true });
 }
 
 export interface ChromiumMemory {
@@ -91,7 +91,7 @@ export function heapStatisticsOf(
 }
 
 export function getHeapStatistics(): Record<HeapStatisticsField, number> {
-  const installed = (globalThis as { [SOURCE]?: EngineHeapReading | null })[SOURCE];
+  const installed = (realmRecord as { [SOURCE]?: EngineHeapReading | null })[SOURCE];
   if (installed != null) return heapStatisticsOf(installed());
   const page = inheritedPageMemory();
   if (page !== undefined) {

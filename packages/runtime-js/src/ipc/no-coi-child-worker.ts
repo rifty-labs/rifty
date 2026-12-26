@@ -1,4 +1,4 @@
-import { type PageMemory, inheritPageMemory } from '@riftydev/io';
+import { type PageMemory, browserGlobals, inheritPageMemory } from '@riftydev/io';
 import {
   type KernelProcessSpec,
   type KernelSyncApi,
@@ -26,8 +26,8 @@ import {
   drainProgramEntry,
   exitNodeProcessAfterJobs,
 } from '../internal/event-loop-keepalive.ts';
+import { installGuestRealm } from '../internal/guest-realm.ts';
 import { installEventLoopKeepalive } from '../internal/realm-error-traps.ts';
-import { installRealmFunction } from '../module-loader/realm-function.ts';
 import type { TwinSubstitution } from '../module-loader/twin-substitution.ts';
 import { nodeEvalEntryOptions } from '../node-cli-invocation.ts';
 import { installConsole } from '../repl/console.ts';
@@ -78,7 +78,7 @@ export function installNoCoiChildWorker(
   /** An entry the host answers itself: its exit code; `undefined`: node runs it. */
   enterProgram?: (entry: string, call: KernelSyncApi['call']) => Promise<number | undefined>,
 ): void {
-  const scope = globalThis as unknown as DedicatedWorkerGlobalScope;
+  const scope = browserGlobals() as unknown as DedicatedWorkerGlobalScope;
   const listener = (event: MessageEvent<NoCoiChildInit>): void => {
     if (event.data?.type !== 'no-coi-child-init') return;
     scope.removeEventListener('message', listener as EventListener);
@@ -160,7 +160,7 @@ export function installNoCoiChildWorker(
         stdout: (text) => proc.stdout.write(text),
         stderr: (text) => proc.stderr.write(text),
       });
-      installRealmFunction();
+      installGuestRealm();
       const drain = { hasRef: portsHoldLoop };
       if (init.eval !== undefined) {
         await runNodeEntry({

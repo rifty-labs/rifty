@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { realmRecord } from './realm-record.ts';
 
 type Measured = {
   bytes: number;
@@ -32,7 +33,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
-  Reflect.deleteProperty(globalThis, PAGE);
+  Reflect.deleteProperty(realmRecord, PAGE);
 });
 
 it('measures only once a program asked, and again only for a result over 10 s old', async () => {

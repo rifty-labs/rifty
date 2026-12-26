@@ -23,6 +23,8 @@ import type {
   OwnerProjectVfsFrame,
   PageProjectVfsFrame,
 } from '../workbench/project-vfs-protocol.ts';
+import { createAdmissionGate } from './admission-gate.ts';
+import { type MaybeSync, always, chain, later, onLater } from './maybe-sync.ts';
 import {
   type OwnerVfsAppliedMutations,
   type OwnerVfsAppliedRevision,
@@ -31,9 +33,12 @@ import {
 import { projectState } from './project-revision-reach.ts';
 import {
   type ProjectReadOptions,
-  atomicDirectory,
-  atomicFile,
+  assertProjectPath,
+  errorFrom,
   projectReads,
+  readDirectoryResult,
+  readError,
+  readFileResult,
 } from './workbench-project-vfs-reads.ts';
 
 export interface WorkbenchProjectVfsOptions extends ProjectReadOptions {
@@ -41,12 +46,12 @@ export interface WorkbenchProjectVfsOptions extends ProjectReadOptions {
   readonly packageMutations: PackageMutationExecutor;
   readonly durability: OwnerVfsDurabilityReceipt['durability'];
   readonly emit: (frame: OwnerProjectVfsFrame) => void;
-  /** Companion metadata reflection, awaited before the originating mutation settles. */
-  readonly recordMutation?: (
+  /** Companion metadata reflection, settled before the originating mutation settles. */
+  readonly recordMutationNow?: (
     kind: 'guest' | 'file',
     treeRevision: number,
     intents: readonly VfsMutationIntent[],
-  ) => Promise<void>;
+  ) => MaybeSync<void>;
   /** Delivery failure must end the owner lifetime; stale project state cannot continue. */
   readonly fatal: (error: Error) => void;
 }
@@ -85,10 +90,6 @@ export type WorkbenchRecoverableMutationResult<T> =
   | { readonly status: 'committed'; readonly value: T }
   | { readonly status: 'recoverable-failure'; readonly error: Error };
 
-function errorFrom(error: unknown): Error {
-  return error instanceof Error ? error : new Error(String(error));
-}
-
 function assertProjectRoot(options: WorkbenchProjectVfsOptions): string {
   const root = options.projectRoot;
   if (
@@ -107,29 +108,8 @@ function assertProjectRoot(options: WorkbenchProjectVfsOptions): string {
   return root;
 }
 
-function assertProjectPath(projectRoot: string, path: string, allowRoot: boolean): void {
-  if (
-    typeof path !== 'string' ||
-    !isAbsolute(path) ||
-    path.includes('\0') ||
-    normalizePath(path) !== path ||
-    (path !== projectRoot && !path.startsWith(`${projectRoot}/`)) ||
-    (!allowRoot && path === projectRoot)
-  ) {
-    throw new TypeError('Project VFS path is outside the active project');
-  }
-}
-
 function commitPaths(request: HostCommitRequest): readonly string[] {
   return request.kind === 'rename' ? [request.sourcePath, request.targetPath] : [request.path];
-}
-
-function readError(error: unknown): { readonly name: string; readonly message: string } {
-  const failure = errorFrom(error);
-  return {
-    name: failure.name.length > 0 ? failure.name : 'Error',
-    message: failure.message,
-  };
 }
 
 type PublicationAdmission = { enter(): void; leave(): void };
@@ -149,8 +129,7 @@ export function createWorkbenchProjectVfs(
   let consumedRevision: number | null = null;
   const publicationAdmissions = new Set<PublicationAdmission>();
   let resolvePublicationIdle: (() => void) | null = null;
-  let admissionGate: Promise<void> | null = null;
-  let resolveAdmissionGate: (() => void) | null = null;
+  const gate = createAdmissionGate();
   let barrierRequests = 0;
   let barrierTail: Promise<void> = Promise.resolve();
   let fatalError: Error | null = null;
@@ -255,7 +234,10 @@ export function createWorkbenchProjectVfs(
     }
   };
 
-  const publishThroughCurrent = async (admitted: boolean, guardStart?: number) => {
+  const publishThroughCurrent = async (admitted: boolean, guardStart?: number) =>
+    publishThroughCurrentSync(admitted, guardStart);
+
+  const publishThroughCurrentSync = (admitted: boolean, guardStart?: number): void => {
     if (admitted) {
       if (fatalError !== null) throw fatalError;
     } else {
@@ -282,11 +264,7 @@ export function createWorkbenchProjectVfs(
   ): Promise<T> => {
     assertAccepting();
     barrierRequests += 1;
-    if (barrierRequests === 1) {
-      admissionGate = new Promise<void>((resolve) => {
-        resolveAdmissionGate = resolve;
-      });
-    }
+    if (barrierRequests === 1) gate.hold();
     const operation = barrierTail.then(async () => {
       assertAccepting();
       while (publicationAdmissions.size > 0) {
@@ -303,12 +281,11 @@ export function createWorkbenchProjectVfs(
     return operation.finally(() => {
       barrierRequests -= 1;
       if (barrierRequests !== 0) return;
-      const resolve = resolveAdmissionGate;
-      resolveAdmissionGate = null;
-      admissionGate = null;
-      resolve?.();
+      gate.open();
     });
   };
+
+  const afterGateNow = <R>(work: () => MaybeSync<R>): MaybeSync<R> => gate.afterNow(work);
 
   const publicationBarrier = (): Promise<void> => withPublicationBarrier(() => undefined);
 
@@ -326,8 +303,7 @@ export function createWorkbenchProjectVfs(
 
   /** Counted till `leave`, but not while a running install keeps it in the package queue: a barrier
    * that waits for it would stop every other writer too. */
-  const startPublicationAdmission = async (): Promise<PublicationAdmission> => {
-    while (admissionGate !== null) await admissionGate;
+  const enterAdmission = (): PublicationAdmission => {
     assertAccepting();
     const admission: PublicationAdmission = {
       enter: () => void publicationAdmissions.add(admission),
@@ -364,34 +340,46 @@ export function createWorkbenchProjectVfs(
     return task;
   };
 
-  const queueOf = (admission?: PublicationAdmission): PackageMutationExecutor => ({
-    ...options.packageMutations,
-    guardedMutation(intents, mutate, preflight) {
-      const start: typeof preflight = async () => {
-        admission?.enter();
-        if (fatalError !== null) throw fatalError;
-        return preflight ? await preflight() : { status: 'ready' };
-      };
-      return options.packageMutations.guardedMutation(intents, mutate, start, admission?.leave);
-    },
-    reset(target, prepare) {
-      const start: typeof prepare = async () => {
-        admission?.enter();
-        if (fatalError !== null) throw fatalError;
-        const plan = await prepare();
-        if (fatalError !== null) throw fatalError;
-        if (plan.status === 'noop') return plan;
-        return {
-          ...plan,
-          mutate: async (resetDependencyTree) => {
-            if (fatalError !== null) throw fatalError;
-            await plan.mutate(resetDependencyTree);
-          },
+  const queueOf = (admission?: PublicationAdmission): PackageMutationExecutor => {
+    const guardedMutationNow: PackageMutationExecutor['guardedMutationNow'] = (
+      intents,
+      mutate,
+      preflight,
+    ) =>
+      options.packageMutations.guardedMutationNow(
+        intents,
+        mutate,
+        () => {
+          admission?.enter();
+          if (fatalError !== null) throw fatalError;
+          return preflight ? preflight() : { status: 'ready' };
+        },
+        admission?.leave,
+      );
+    return {
+      ...options.packageMutations,
+      guardedMutationNow,
+      guardedMutation: (intents, mutate, preflight) =>
+        later(() => guardedMutationNow(intents, mutate, preflight)),
+      reset(target, prepare) {
+        const start: typeof prepare = async () => {
+          admission?.enter();
+          if (fatalError !== null) throw fatalError;
+          const plan = await prepare();
+          if (fatalError !== null) throw fatalError;
+          if (plan.status === 'noop') return plan;
+          return {
+            ...plan,
+            mutate: async (resetDependencyTree) => {
+              if (fatalError !== null) throw fatalError;
+              await plan.mutate(resetDependencyTree);
+            },
+          };
         };
-      };
-      return options.packageMutations.reset(target, start, admission?.leave);
-    },
-  });
+        return options.packageMutations.reset(target, start, admission?.leave);
+      },
+    };
+  };
   const activePackageMutations = queueOf();
 
   type MutationOutcome<T> =
@@ -406,35 +394,45 @@ export function createWorkbenchProjectVfs(
     throw outcome.error;
   };
 
-  const applyMutation = async <T>(
+  const applyMutationNow = <T>(
     intents: readonly VfsMutationIntent[],
     mutationKind: 'guest' | null,
-    apply: () => MutationOutcome<T> | Promise<MutationOutcome<T>>,
+    apply: () => MaybeSync<MutationOutcome<T>>,
     evidenceMode: AppliedEvidenceMode = 'semantic-replacements',
-  ): Promise<MutationOutcome<T>> => {
+  ): MaybeSync<MutationOutcome<T>> => {
     const priorTreeRevision = options.authority.treeRevision;
-    const scoped = await (evidenceMode === 'whole-project-reset'
-      ? options.appliedMutations.withStructuralReset(projectRoot, apply)
-      : options.appliedMutations.withSemanticReplacements(intents, apply));
-    if (scoped.kind === 'suppress-failure') {
-      // The caller has retained enough private durable state for startup
-      // recovery. No tentative/recovered revision crosses to the page.
-      cursor.acknowledge(options.authority.treeRevision);
-      consumedRevision = options.authority.treeRevision;
-    } else {
-      if (mutationKind !== null) {
-        await recordAppliedMutation(mutationKind, priorTreeRevision, intents);
-      }
-      await publishThroughCurrent(true, priorTreeRevision);
-    }
-    return scoped;
+    return chain(
+      () =>
+        evidenceMode === 'whole-project-reset'
+          ? options.appliedMutations.withStructuralResetNow(projectRoot, apply)
+          : options.appliedMutations.withSemanticReplacementsNow(intents, apply),
+      (scoped) => {
+        if (scoped.kind === 'suppress-failure') {
+          // The caller has retained enough private durable state for startup
+          // recovery. No tentative/recovered revision crosses to the page.
+          cursor.acknowledge(options.authority.treeRevision);
+          consumedRevision = options.authority.treeRevision;
+          return scoped;
+        }
+        return chain(
+          () =>
+            mutationKind === null
+              ? undefined
+              : recordAppliedMutationNow(mutationKind, priorTreeRevision, intents),
+          () => {
+            publishThroughCurrentSync(true, priorTreeRevision);
+            return scoped;
+          },
+        );
+      },
+    );
   };
 
-  const recordAppliedMutation = async (
+  const recordAppliedMutationNow = (
     kind: 'guest' | 'file',
     priorTreeRevision: number,
     intents: readonly VfsMutationIntent[],
-  ): Promise<void> => {
+  ): MaybeSync<void> => {
     const treeRevision = options.authority.treeRevision;
     if (treeRevision <= priorTreeRevision) return;
     if (
@@ -444,43 +442,55 @@ export function createWorkbenchProjectVfs(
         .every((r) => r.treeRevision <= priorTreeRevision || r.paths?.every(isInstallStampPath))
     )
       return;
-    await options.recordMutation?.(kind, treeRevision, intents);
+    return options.recordMutationNow?.(kind, treeRevision, intents);
   };
 
-  const admitMutation = <T>(
+  /** Admission, the package FIFO slot, applied evidence, publication: in this turn when each
+   * answers in it (ADR-0667). */
+  const admitMutationNow = <T>(
     intents: readonly VfsMutationIntent[],
     mutationKind: 'guest' | null,
-    apply: (preflight?: VfsPathPreflight) => MutationOutcome<T> | Promise<MutationOutcome<T>>,
-  ): Promise<T> => {
-    if (fatalError !== null) return Promise.reject(fatalError);
-    const operation = (async () => {
-      const admission = await startPublicationAdmission();
-      try {
-        const outcome = await queueOf(admission).guardedMutation(intents, (preflight) => {
-          const check: VfsPathPreflight = async (paths) => {
-            if (fatalError !== null) throw fatalError;
-            await preflight?.(paths);
-          };
-          return applyMutation(intents, mutationKind, () => apply(preflight && check));
-        });
-        return settleMutationOutcome(outcome);
-      } finally {
-        admission.leave();
-      }
-    })();
-    track(operation.then(() => undefined));
-    return operation;
+    apply: (preflight?: VfsPathPreflight) => MaybeSync<MutationOutcome<T>>,
+  ): MaybeSync<T> => {
+    if (fatalError !== null) throw fatalError;
+    return onLater(
+      () =>
+        afterGateNow(() =>
+          chain(enterAdmission, (admission) =>
+            always(
+              () =>
+                chain(
+                  () =>
+                    queueOf(admission).guardedMutationNow(intents, (preflight) => {
+                      const check: VfsPathPreflight = async (paths) => {
+                        if (fatalError !== null) throw fatalError;
+                        await preflight?.(paths);
+                      };
+                      return applyMutationNow(intents, mutationKind, () =>
+                        apply(preflight && check),
+                      );
+                    }),
+                  settleMutationOutcome,
+                ),
+              () => admission.leave(),
+            ),
+          ),
+        ),
+      (pending) => track(pending.then(() => undefined)),
+    );
   };
 
-  const mutationGuard: VfsMutationGuard = (intents, apply) => {
-    return admitMutation(intents, 'guest', async (preflight) => {
-      try {
-        return { kind: 'publish-success', value: await apply(preflight) };
-      } catch (error) {
-        return { kind: 'publish-failure', error };
-      }
-    });
-  };
+  const mutationGuard: VfsMutationGuard = <T>(
+    intents: readonly VfsMutationIntent[],
+    apply: (preflight?: VfsPathPreflight) => T | Promise<T>,
+  ) =>
+    admitMutationNow<T>(intents, 'guest', (preflight) =>
+      chain<T, MutationOutcome<T>>(
+        () => apply(preflight),
+        (value) => ({ kind: 'publish-success', value }),
+        (error) => ({ kind: 'publish-failure', error }),
+      ),
+    );
 
   const recoverableMutation = async <T>(
     intents: readonly VfsMutationIntent[],
@@ -488,13 +498,17 @@ export function createWorkbenchProjectVfs(
       | WorkbenchRecoverableMutationResult<T>
       | Promise<WorkbenchRecoverableMutationResult<T>>,
   ): Promise<T> => {
-    await publicationBarrier();
-    return admitMutation(intents, null, async () => {
-      const result = await apply();
-      return result.status === 'committed'
-        ? { kind: 'publish-success', value: result.value }
-        : { kind: 'suppress-failure', error: result.error };
-    });
+    // Its place at the gate is taken now, its barrier holding it: after what is held already.
+    const barrier = withPublicationBarrier(() => undefined);
+    const result = later(() =>
+      admitMutationNow(intents, null, async () => {
+        const result = await apply();
+        return result.status === 'committed'
+          ? { kind: 'publish-success' as const, value: result.value }
+          : { kind: 'suppress-failure' as const, error: result.error };
+      }),
+    );
+    return (await Promise.all([barrier, result]))[1];
   };
 
   const recoverableProjectReplace = async <T>(
@@ -503,10 +517,19 @@ export function createWorkbenchProjectVfs(
       | WorkbenchRecoverableMutationResult<T>
       | Promise<WorkbenchRecoverableMutationResult<T>>,
   ): Promise<T> => {
-    await publicationBarrier();
     const intents = Object.freeze([{ kind: 'replace' as const, path: projectRoot }]);
-    const admission = await startPublicationAdmission();
-    const operation = (async () => {
+    // Its place at the gate is taken now, its barrier holding it: after what is held already.
+    const barrier = withPublicationBarrier(() => undefined);
+    const operation = later(() =>
+      afterGateNow(() => {
+        const replaced = replaceProject(enterAdmission());
+        track(replaced.then(() => undefined));
+        return replaced;
+      }),
+    );
+    return (await Promise.all([barrier, operation]))[1];
+
+    async function replaceProject(admission: PublicationAdmission): Promise<T> {
       let outcome: MutationOutcome<T> | undefined;
       let armed = false;
       const armPointOfNoReturn = (): void => {
@@ -520,24 +543,26 @@ export function createWorkbenchProjectVfs(
             status: 'ready',
             resetDependencyTree: true,
             mutate: async (resetDependencyTree) => {
-              outcome = await applyMutation(
-                intents,
-                null,
-                async () => {
-                  try {
-                    if (resetDependencyTree === undefined) {
-                      throw new Error('recoverable project replacement package reset is missing');
+              outcome = await later(() =>
+                applyMutationNow(
+                  intents,
+                  null,
+                  async () => {
+                    try {
+                      if (resetDependencyTree === undefined) {
+                        throw new Error('recoverable project replacement package reset is missing');
+                      }
+                      await resetDependencyTree();
+                      const result = await apply();
+                      return result.status === 'committed'
+                        ? { kind: 'publish-success', value: result.value }
+                        : { kind: 'suppress-failure', error: result.error };
+                    } catch (error) {
+                      return { kind: 'suppress-failure', error: errorFrom(error) };
                     }
-                    await resetDependencyTree();
-                    const result = await apply();
-                    return result.status === 'committed'
-                      ? { kind: 'publish-success', value: result.value }
-                      : { kind: 'suppress-failure', error: result.error };
-                  } catch (error) {
-                    return { kind: 'suppress-failure', error: errorFrom(error) };
-                  }
-                },
-                'whole-project-reset',
+                  },
+                  'whole-project-reset',
+                ),
               );
             },
           };
@@ -555,9 +580,7 @@ export function createWorkbenchProjectVfs(
       } finally {
         admission.leave();
       }
-    })();
-    track(operation.then(() => undefined));
-    return operation;
+    }
   };
 
   const startPump = (): void => {
@@ -594,129 +617,93 @@ export function createWorkbenchProjectVfs(
     const completed = deferred<void>();
     // Before the first wait: a `close` in this turn waits for it too.
     const task = track(completed.promise);
-    const admission = await startPublicationAdmission().catch((error) => {
-      completed.resolve();
-      throw error;
-    });
-    try {
-      handleOwnerVfsCommitRequest({
-        message: frame,
-        admit: (request) =>
-          options.authority.admitHostCommit(
-            request,
-            async (candidate, apply) => {
-              let applied: HostCommitAck | null = null;
-              try {
-                return await applyPackageAwareHostCommit(
-                  {
-                    validateHostCommit: (request) => options.authority.validateHostCommit(request),
-                    // Published in its place in the queue: the next write moves the revision on.
-                    applyHostCommit: async (request) => {
-                      const priorTreeRevision = options.authority.treeRevision;
-                      applied = apply(request);
-                      await recordAppliedMutation('file', priorTreeRevision, [
-                        hostCommitMutationIntent(candidate),
-                      ]);
-                      try {
-                        rawPublishCurrent();
-                      } catch (error) {
-                        publicationFailure = errorFrom(error);
-                      }
-                      return applied;
+    const commit = (admission: PublicationAdmission): void => {
+      try {
+        handleOwnerVfsCommitRequest({
+          message: frame,
+          admit: (request) =>
+            options.authority.admitHostCommit(
+              request,
+              async (candidate, apply) => {
+                let applied: HostCommitAck | null = null;
+                try {
+                  return await applyPackageAwareHostCommit(
+                    {
+                      validateHostCommit: (request) =>
+                        options.authority.validateHostCommit(request),
+                      // Published in its place in the queue: the next write moves the revision on.
+                      applyHostCommit: async (request) => {
+                        const priorTreeRevision = options.authority.treeRevision;
+                        applied = apply(request);
+                        await later(() =>
+                          recordAppliedMutationNow('file', priorTreeRevision, [
+                            hostCommitMutationIntent(candidate),
+                          ]),
+                        );
+                        try {
+                          rawPublishCurrent();
+                        } catch (error) {
+                          publicationFailure = errorFrom(error);
+                        }
+                        return applied;
+                      },
                     },
-                  },
-                  queueOf(admission),
-                  projectRoot,
-                  candidate,
-                );
-              } catch (error) {
-                if (applied !== null) {
-                  throw new VfsCommitAppliedError(applied, errorFrom(error));
+                    queueOf(admission),
+                    projectRoot,
+                    candidate,
+                  );
+                } catch (error) {
+                  if (applied !== null) {
+                    throw new VfsCommitAppliedError(applied, errorFrom(error));
+                  }
+                  throw error;
                 }
-                throw error;
-              }
-            },
-            () => {
-              if (publicationFailure !== null) throw publicationFailure;
-            },
-          ),
-        send: (terminal) => {
-          try {
-            if (fatalError !== null) throw fatalError;
-            options.emit(terminal);
-            if (publicationFailure !== null) failOwner(publicationFailure);
-            completed.resolve();
-          } catch (error) {
+              },
+              () => {
+                if (publicationFailure !== null) throw publicationFailure;
+              },
+            ),
+          send: (terminal) => {
             try {
-              failOwner(errorFrom(error));
-            } catch {
-              // The fatal callback owns owner termination after transport failure.
+              if (fatalError !== null) throw fatalError;
+              options.emit(terminal);
+              if (publicationFailure !== null) failOwner(publicationFailure);
+              completed.resolve();
+            } catch (error) {
+              try {
+                failOwner(errorFrom(error));
+              } catch {
+                // The fatal callback owns owner termination after transport failure.
+              }
+              completed.reject(errorFrom(error));
+            } finally {
+              admission.leave();
             }
-            completed.reject(errorFrom(error));
-          } finally {
+          },
+          reportError: (error) => {
             admission.leave();
-          }
-        },
-        reportError: (error) => {
-          admission.leave();
-          completed.reject(error);
-        },
-      });
-    } catch (error) {
-      admission.leave();
-      completed.reject(errorFrom(error));
-    }
+            completed.reject(error);
+          },
+        });
+      } catch (error) {
+        admission.leave();
+        completed.reject(errorFrom(error));
+      }
+    };
+    // Admitted and in the package FIFO in one turn (ADR-0667).
+    await later(() =>
+      afterGateNow(() => {
+        let admission: PublicationAdmission;
+        try {
+          admission = enterAdmission();
+        } catch (error) {
+          completed.resolve();
+          throw error;
+        }
+        commit(admission);
+      }),
+    );
     return task;
-  };
-
-  const readFile = (
-    frame: Extract<PageProjectVfsFrame, { readonly type: 'workbench:project-vfs-read-file' }>,
-  ): void => {
-    assertProjectPath(projectRoot, frame.path, true);
-    let result: OwnerProjectVfsFrame;
-    try {
-      result = {
-        type: 'workbench:project-vfs-read-file-result',
-        requestId: frame.requestId,
-        ok: true,
-        ownerEpoch: options.authority.ownerEpoch,
-        treeRevision: options.authority.treeRevision,
-        entry: atomicFile(reads, frame.path),
-      };
-    } catch (error) {
-      result = {
-        type: 'workbench:project-vfs-read-file-result',
-        requestId: frame.requestId,
-        ok: false,
-        error: readError(error),
-      };
-    }
-    options.emit(result);
-  };
-
-  const readDirectory = (
-    frame: Extract<PageProjectVfsFrame, { readonly type: 'workbench:project-vfs-read-directory' }>,
-  ): void => {
-    assertProjectPath(projectRoot, frame.path, true);
-    let result: OwnerProjectVfsFrame;
-    try {
-      result = {
-        type: 'workbench:project-vfs-read-directory-result',
-        requestId: frame.requestId,
-        ok: true,
-        ownerEpoch: options.authority.ownerEpoch,
-        treeRevision: options.authority.treeRevision,
-        entries: Object.freeze(atomicDirectory(reads, frame.path)),
-      };
-    } catch (error) {
-      result = {
-        type: 'workbench:project-vfs-read-directory-result',
-        requestId: frame.requestId,
-        ok: false,
-        error: readError(error),
-      };
-    }
-    options.emit(result);
   };
 
   return Object.freeze({
@@ -746,10 +733,10 @@ export function createWorkbenchProjectVfs(
           startPump();
           return;
         case 'workbench:project-vfs-read-file':
-          readFile(frame);
+          options.emit(readFileResult(reads, projectRoot, frame));
           return;
         case 'workbench:project-vfs-read-directory':
-          readDirectory(frame);
+          options.emit(readDirectoryResult(reads, projectRoot, frame));
           return;
         default: {
           const unsupported: never = frame;

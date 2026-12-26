@@ -1,6 +1,6 @@
 import { type GitIdentity, makeGit, vfsToGitFs } from '@riftydev/git';
 import { RegistryClient } from '@riftydev/npm-client';
-import { type PersistFailureReport, syncMirror } from '@riftydev/vfs';
+import { type PersistFailureReport, guardVfsMutations, syncMirror } from '@riftydev/vfs';
 import { setSyncMirror } from '@riftydev/vfs/internal';
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { InstallStampAuthorityError } from '../glue/install-stamp-authority.ts';
@@ -847,6 +847,40 @@ describe('Playground archive owner/session integration', () => {
     } finally {
       await h.close();
     }
+  });
+
+  // Fault class: torn-read. ADR-0667: a mutation waiting at the export's barrier may be admitted
+  // and start in its turn as the gate opens; the export must still read before or after all of it.
+  it('never exports a two-step mutation issued during the export half applied', async () => {
+    const a = `${PROJECT_ROOT}/src/a.txt`;
+    const b = `${PROJECT_ROOT}/src/b.txt`;
+    const seen = new Set<string>();
+    for (let offset = 0; offset <= 20; offset += 1) {
+      const h = await harness();
+      const exported = h.archive.export();
+      for (let turn = 0; turn < offset; turn += 1) await Promise.resolve();
+      const wrote = guardVfsMutations(
+        h.projectVfs.mutationGuard,
+        [
+          { kind: 'write', path: a },
+          { kind: 'write', path: b },
+        ],
+        async () => {
+          h.owner.authority.writeFileSync(a, encoder.encode('a'));
+          await Promise.resolve();
+          h.owner.authority.writeFileSync(b, encoder.encode('b'));
+          return null;
+        },
+      );
+      const paths = (JSON.parse(await exported) as ArchiveV1).files.map(({ path }) => path);
+      await wrote;
+      const tag = ['src/a.txt', 'src/b.txt'].filter((path) => paths.includes(path)).join('+');
+      seen.add(tag);
+      expect(['', 'src/a.txt+src/b.txt'], `offset ${String(offset)}`).toContain(tag);
+      await h.close();
+    }
+    // Both outcomes occur across the scan: the row spans the export's barrier.
+    expect([...seen].sort()).toEqual(['', 'src/a.txt+src/b.txt']);
   });
 
   it('round-trips links and modes through export and the staged import (ADR-0596)', async () => {

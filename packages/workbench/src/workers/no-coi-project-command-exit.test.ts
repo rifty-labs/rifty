@@ -1,4 +1,5 @@
 import { setTimeout as hostTimeout } from 'node:timers';
+import { realmRecord } from '@riftydev/io';
 import { writeFile } from '@riftydev/runtime-js/builtins/fs';
 import { installProcessGlobals, riftyProcess } from '@riftydev/runtime-js/builtins/process';
 import {
@@ -392,7 +393,7 @@ describe('no-COI fs.watch across commands', () => {
 
 /** The requests of the realm's process not yet run or answered (`fs-io-submitted.ts`). */
 const inFlight = (): number =>
-  (Reflect.get(globalThis, Symbol.for('rifty.runtime-js.fs-io-turn.in-flight.v1')) as Set<unknown>)
+  (Reflect.get(realmRecord, Symbol.for('rifty.runtime-js.fs-io-turn.in-flight.v1')) as Set<unknown>)
     .size;
 
 // Node ends without waiting for these; here the realm goes on to its next program (Node's: another process).

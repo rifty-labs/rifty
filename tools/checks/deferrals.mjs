@@ -35,6 +35,11 @@ export const ROOTS = [
 /** File → the raw deferrals it keeps, and why each is none of the three kinds. */
 export const ALLOWED = [
   [
+    'packages/workbench/src/workers/test-fixtures/owner-inline-stack.ts',
+    1,
+    'test fixture: a guest sync-RPC arrives as its own task; the rows wait for that boundary, no rifty deferral',
+  ],
+  [
     'packages/runtime-js/src/builtins/zlib.ts',
     2,
     'Release the host reference after the stream tick even on exit. No guest callback.',
@@ -128,6 +133,11 @@ export const ALLOWED = [
     'the tick queue’s drain; `nextTick` refuses before it',
   ],
   ['packages/runtime-js/src/builtins/timers.ts', 1, 'a reference handed on, not a deferral'],
+  [
+    'packages/workbench/src/workers/maybe-sync.ts',
+    1,
+    '`chain` continues after the thenable its work returned (a real promise job); work that answered now is never deferred (ADR-0667)',
+  ],
 ];
 
 /** Hosts whose process ends at once: counted, not classified (burn-down). */

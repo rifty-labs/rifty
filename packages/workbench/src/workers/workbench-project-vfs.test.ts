@@ -83,6 +83,16 @@ async function isPending<T>(promise: Promise<T>): Promise<boolean> {
   return (await Promise.race([promise, Promise.resolve(marker)])) === marker;
 }
 
+/** What `run` throws in its own turn: a refusal answers in the call's turn (ADR-0667). */
+function thrown(run: () => unknown): unknown {
+  try {
+    run();
+  } catch (error) {
+    return error;
+  }
+  throw new Error('expected a throw in the call turn');
+}
+
 async function settle(): Promise<void> {
   for (let turn = 0; turn < 8; turn += 1) await Promise.resolve();
 }
@@ -141,12 +151,13 @@ function harness(
       emitted.push(frame);
       onEmit(frame);
     },
-    recordMutation,
+    recordMutationNow: recordMutation,
     fatal,
   });
   return {
     authority,
     installStampClaims,
+    packageMutations: packageState.mutations,
     emitted,
     vfs,
     contentReads: rawFs.contentReads,
@@ -583,13 +594,24 @@ describe('Workbench project VFS owner adapter', () => {
       return Array.prototype.push.apply(h.emitted, frames);
     });
 
+    // A package operation holds the FIFO: the failing mutation is admitted and queued behind it
+    // (ADR-0667: an idle one would throw in its call's turn).
+    const holderEntered = deferred<void>();
+    const releaseHolder = deferred<void>();
+    const holder = h.packageMutations.guardedMutation([], async () => {
+      holderEntered.resolve();
+      await releaseHolder.promise;
+    });
+    await holderEntered.promise;
     let applied = false;
-    const mutation = Promise.resolve(
-      h.vfs.mutationGuard([{ kind: 'replace', path: 'relative' }], () => {
-        applied = true;
-      }),
-    );
+    const reply = h.vfs.mutationGuard([{ kind: 'replace', path: 'relative' }], () => {
+      applied = true;
+    });
+    expect(reply).toBeInstanceOf(Promise);
+    const mutation = Promise.resolve(reply);
     h.authority.writeFileSync(`${ROOT}/src/background.ts`, encoder.encode('background'));
+    releaseHolder.resolve();
+    await holder;
 
     await vi.waitFor(() => expect(closing).not.toBeNull());
     const admittedClose = closing;
@@ -604,6 +626,8 @@ describe('Workbench project VFS owner adapter', () => {
       mutationResult.reason,
       stateFailure,
     ]);
+    // Its own failure, after admission: not the closed owner refusing it.
+    expect(String(mutationResult.reason)).toMatch(/absolute/);
     expect(applied).toBe(false);
     expect(fatalFailures).toEqual([stateFailure]);
   });
@@ -893,9 +917,8 @@ describe('Workbench project VFS owner adapter', () => {
     ]);
 
     const emittedBeforeNoop = h.emitted.length;
-    await expect(
-      h.vfs.mutationGuard([{ kind: 'replace', path: source }], () => 'noop'),
-    ).resolves.toBe('noop');
+    // Nothing to record or publish: answered in the call's turn (ADR-0667).
+    expect(h.vfs.mutationGuard([{ kind: 'replace', path: source }], () => 'noop')).toBe('noop');
     expect(h.authority.treeRevision).toBe(finalRevision);
     expect(h.emitted).toHaveLength(emittedBeforeNoop);
   });
@@ -1064,12 +1087,14 @@ describe('Workbench project VFS owner adapter', () => {
     ]);
     expect(fatalFailures).toEqual([failure]);
 
-    await expect(
-      h.vfs.mutationGuard([{ kind: 'write', path }], () => {
-        continued = true;
-        h.authority.writeFileSync(path, encoder.encode('silently continued'));
-      }),
-    ).rejects.toBe(failure);
+    expect(
+      thrown(() =>
+        h.vfs.mutationGuard([{ kind: 'write', path }], () => {
+          continued = true;
+          h.authority.writeFileSync(path, encoder.encode('silently continued'));
+        }),
+      ),
+    ).toBe(failure);
     expect(continued).toBe(false);
     expect(h.authority.readFileBytesSync(path)).toEqual(encoder.encode('tentative'));
   });
@@ -1111,11 +1136,13 @@ describe('Workbench project VFS owner adapter', () => {
     await expect(replacement).rejects.toBe(failure);
     expect(timeline).toEqual(['fatal-frame', 'fatal-callback', 'rejection']);
     expect(fatalFailures).toEqual([failure]);
-    await expect(
-      h.vfs.mutationGuard([{ kind: 'write', path }], () => {
-        continued = true;
-      }),
-    ).rejects.toBe(failure);
+    expect(
+      thrown(() =>
+        h.vfs.mutationGuard([{ kind: 'write', path }], () => {
+          continued = true;
+        }),
+      ),
+    ).toBe(failure);
     expect(continued).toBe(false);
   });
 
@@ -1129,6 +1156,9 @@ describe('Workbench project VFS owner adapter', () => {
     const replaced = `${ROOT}/src/main.ts`;
     const releaseReplacement = deferred<void>();
     const replacementEntered = deferred<void>();
+    // A background write before the scope opens; one after its call lands inside it (next row).
+    const prior = `${ROOT}/src/prior.ts`;
+    h.authority.writeFileSync(prior, encoder.encode('prior'));
     const replacement = Promise.resolve(
       h.vfs.mutationGuard([{ kind: 'replace', path: replaced }], async () => {
         h.authority.writeFileSync(replaced, encoder.encode('replaced'));
@@ -1137,8 +1167,6 @@ describe('Workbench project VFS owner adapter', () => {
         return 'applied';
       }),
     );
-    const prior = `${ROOT}/src/prior.ts`;
-    h.authority.writeFileSync(prior, encoder.encode('prior'));
     await replacementEntered.promise;
     const replacementRevision = h.authority.treeRevision;
 
@@ -1172,6 +1200,56 @@ describe('Workbench project VFS owner adapter', () => {
     });
     expect(fatalFailures).toEqual([]);
   });
+
+  // ADR-0667: an idle guard opens its scope in the call's turn, so an owner write issued after
+  // the call while its async apply runs lands inside the scope.
+  it.each(['applied', 'fails'] as const)(
+    'publishes an owner write that lands inside an open guest scope with it, as ordinary (%s)',
+    async (outcome) => {
+      const fatalFailures: Error[] = [];
+      const h = harness((error) => fatalFailures.push(error));
+      h.vfs.publishSnapshot();
+      const baselineRevision = h.authority.treeRevision;
+      const replaced = `${ROOT}/src/main.ts`;
+      const owner = `${ROOT}/src/owner.ts`;
+      const release = deferred<void>();
+      const failure = new Error('replacement failed');
+      let replacedRevision = -1;
+      const replacement = Promise.resolve(
+        h.vfs.mutationGuard([{ kind: 'replace', path: replaced }], async () => {
+          h.authority.writeFileSync(replaced, encoder.encode('replaced'));
+          replacedRevision = h.authority.treeRevision;
+          await release.promise;
+          if (outcome === 'fails') throw failure;
+          return 'applied';
+        }),
+      );
+      h.authority.writeFileSync(owner, encoder.encode('owner'));
+      const ownerRevision = h.authority.treeRevision;
+      expect(ownerRevision).toBeGreaterThan(replacedRevision);
+      await settle();
+      expect(h.emitted).toHaveLength(1);
+
+      release.resolve();
+      if (outcome === 'fails') await expect(replacement).rejects.toBe(failure);
+      else await expect(replacement).resolves.toBe('applied');
+      // One frame from the baseline through the owner write: its reset names only the guest's
+      // replaced endpoint; the owner write stays, ordinary, whether the guest's apply failed.
+      expect(h.emitted.slice(1)).toEqual([
+        {
+          type: 'workbench:project-vfs-state',
+          fromTreeRevision: baselineRevision,
+          mutations: [{ kind: 'reset', treeRevision: replacedRevision, rootPath: replaced }],
+          frame: collectSnapshot(h.authority, ROOT),
+        },
+      ]);
+      expect((h.emitted[1] as { frame: { treeRevision: number } }).frame.treeRevision).toBe(
+        ownerRevision,
+      );
+      expect(h.authority.readFileBytesSync(owner)).toEqual(encoder.encode('owner'));
+      expect(fatalFailures).toEqual([]);
+    },
+  );
 
   // Fault class: torn-state × provenance-lie. A separately proven whole-tree
   // replacement is one reset, not its incidental delete/write sequence.
@@ -1308,8 +1386,10 @@ describe('Workbench project VFS owner adapter', () => {
     await firstEntered.promise;
 
     const readEntered = deferred<void>();
-    const read = h.vfs.readConsistent(() => {
+    const releaseRead = deferred<void>();
+    const read = h.vfs.readConsistent(async () => {
       readEntered.resolve();
+      await releaseRead.promise;
       return 'consistent';
     });
     const laterEntered = deferred<void>();
@@ -1323,10 +1403,13 @@ describe('Workbench project VFS owner adapter', () => {
 
     releaseFirst.resolve();
     await first;
+    await readEntered.promise;
+    // The read holds its slot: the later mutation, called before it ran, still waits.
     await settle();
-    expect(await isPending(readEntered.promise)).toBe(false);
     expect(await isPending(laterEntered.promise)).toBe(true);
+    releaseRead.resolve();
     await expect(read).resolves.toBe('consistent');
+    await laterEntered.promise;
 
     releaseLater.resolve();
     await later;
@@ -1578,6 +1661,15 @@ describe('Workbench project VFS owner adapter', () => {
     h.vfs.publishSnapshot();
     const baselineRevision = h.authority.treeRevision;
     const originalGuard = h.vfs;
+    // A package operation holds the FIFO: the commit is admitted and delayed behind it (ADR-0667:
+    // an idle one enters the FIFO in its call's turn).
+    const holderEntered = deferred<void>();
+    const releaseHolder = deferred<void>();
+    const holder = h.packageMutations.guardedMutation([], async () => {
+      holderEntered.resolve();
+      await releaseHolder.promise;
+    });
+    await holderEntered.promise;
 
     const applying = Promise.resolve(
       originalGuard.handleFrame({
@@ -1592,6 +1684,8 @@ describe('Workbench project VFS owner adapter', () => {
       originalGuard.handleFrame({ type: 'workbench:project-vfs-snapshot-request' }),
     ).toThrow(ClosedHandleError);
     expect(h.emitted).toHaveLength(1);
+    releaseHolder.resolve();
+    await holder;
 
     await expect(applying).resolves.toBeUndefined();
     await expect(closing).resolves.toBeUndefined();

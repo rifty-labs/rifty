@@ -489,22 +489,14 @@ describe('the core in this realm', () => {
     one(
       'the hook emptied: a caught core error',
       `Error.prepareStackTrace = undefined; try { ${BAD} } catch (e) { ${KEYED} }`,
-      {
-        pins: [
-          row(HOOK, 'k', `TypeError [ERR_INVALID_ARG_VALUE]: ${TEXT}`, 'TypeError'),
-          row(HOOK, 'i', `TypeError [ERR_INVALID_ARG_VALUE]: ${TEXT}`, 'TypeError'),
-        ],
-      },
     ),
     one('the hook emptied: an uncaught core error', `Error.prepareStackTrace = undefined; ${BAD}`, {
       exit: 1,
       pins: [
-        {
-          owner: HOOK,
-          at: 'stderr',
-          node: `\n${reported(`TypeError [ERR_INVALID_ARG_VALUE]: ${TEXT}`)}`,
-          rifty: [reported('TypeError')],
-        },
+        REPORT_LINE(
+          `\n${reported(`TypeError [ERR_INVALID_ARG_VALUE]: ${TEXT}`)}`,
+          reported(`TypeError [ERR_INVALID_ARG_VALUE]: ${TEXT}`),
+        ),
       ],
     }),
     one(

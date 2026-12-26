@@ -1,0 +1,63 @@
+{
+  "os": ["sunos"],
+  "cpu": ["x64"],
+  "bugs": {
+    "url": "https://github.com/evanw/esbuild/issues"
+  },
+  "dist": {
+    "shasum": "a013c856fecacd1c3aec985c8afe1d1cb017497d",
+    "tarball": "https://registry.npmjs.org/@esbuild/sunos-x64/-/sunos-x64-0.28.0.tgz",
+    "fileCount": 3,
+    "integrity": "sha512-1ZgjUoEdHZZl/YlV76TSCz9Hqj9h9YmMGAgAPYd+q4SicWNX3G5GCyx9uhQWSLcbvPW8Ni7lj4gDa1T40akdlw==",
+    "signatures": [
+      {
+        "sig": "MEUCIQC/dpTK3/rB6unwsT+mRPAxy62HkAFWVZ1+zEmYwypnsQIgKpiQZBRI9DspffAuuCgAQz7xL7bNtKaubKl6oMdWC4w=",
+        "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+      }
+    ],
+    "attestations": {
+      "url": "https://registry.npmjs.org/-/npm/v1/attestations/@esbuild%2fsunos-x64@0.28.0",
+      "provenance": {
+        "predicateType": "https://slsa.dev/provenance/v1"
+      }
+    },
+    "unpackedSize": 11317980
+  },
+  "name": "@esbuild/sunos-x64",
+  "engines": {
+    "node": ">=18"
+  },
+  "gitHead": "6a794dff68e6a43539f6da671e3080efdf11ca70",
+  "license": "MIT",
+  "_npmUser": {
+    "name": "GitHub Actions",
+    "email": "npm-oidc-no-reply@github.com",
+    "trustedPublisher": {
+      "id": "github",
+      "oidcConfigId": "oidc:9ae5ac90-8926-44c6-ad5b-d7627f4aadf9"
+    }
+  },
+  "homepage": "https://github.com/evanw/esbuild#readme",
+  "repository": {
+    "url": "git+https://github.com/evanw/esbuild.git",
+    "type": "git"
+  },
+  "_npmVersion": "11.5.1",
+  "description": "The illumos 64-bit binary for esbuild, a JavaScript bundler.",
+  "directories": {},
+  "maintainers": [
+    {
+      "name": "esbuild",
+      "email": "evan.exe+esbuild@gmail.com"
+    }
+  ],
+  "_nodeVersion": "24.14.1",
+  "_hasShrinkwrap": false,
+  "preferUnplugged": true,
+  "_npmOperationalInternal": {
+    "tmp": "tmp/sunos-x64_0.28.0_1775162293173_0.4018073010340393",
+    "host": "s3://npm-registry-packages-npm-production"
+  },
+  "_id": "@esbuild/sunos-x64@0.28.0",
+  "version": "0.28.0"
+}

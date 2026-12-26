@@ -71,3 +71,28 @@ REDs use original npm locks/tarballs, retained and nested companion pins,
 unrelated ordinary misses and unauthorized child additions; old checking
 criteria change only with this scoped supersession and independent PR-4 review.
 Mandatory packed producer Vite build/dev proof closes the user scenario.
+
+## Corrections (active)
+
+- 2026-12-26 — §3 «Ordinary transitive children receive no addition exemption» holds for what
+  reaches the disk. Admitted as a new path without a caller pin: a lock entry not on disk that only
+  rifty's own twins and the packages it picked another version of ask for. Arborist's edges decide,
+  never a path: an edge from any other package or the root refuses it. Cases:
+  `@napi-rs/lzma-linux-x64-gnu` of `@rollup/wasm-node` ≥4.67.5, which Rollup's own releases from
+  4.67.5 no longer ask for; the platform packages of an esbuild or lightningcss rifty picks again
+  (0.28.0 for a caller's 0.28.2, 1.32.0 for a caller's 1.33.0; no-COI). npm 11.21.3 writes the same
+  entry for a tree with the twin (ADR-0665). The caller's npm never sees the twin or the pick, so
+  its lock cannot pin it. Still refused: an entry the project's root or a package of its tree also
+  asks for (optional, optional peer, from a package itself off disk, a twin the project asks for
+  too), one only such an entry asks for, one on disk, the children of a substituted package the
+  caller does not pin, a different identity at a path the caller pins. Rows:
+  `dep-snapshot-companion-producer.contract.test.ts`. Weak spot: the identity comes from the
+  registry, not the caller. Each names it by exact version (`@rollup/wasm-node` 4.67.5–5.2.1:
+  `1.5.1`/`1.5.3`; esbuild 0.28.0: `0.28.0` ×26; lightningcss 1.32.0: `1.32.0` ×11). While the
+  registry gives that version the same answer, one caller lock gives one lock text: two bakes of the
+  no-COI bench project gave the same bytes. Another answer for it (a mirror's tarball URL, other
+  bytes, any other manifest field the entry carries, such as `license`), a twin asking by range or
+  an unpublished version changes the text and so `snapshotId`, though no installed byte differs. The
+  lock text enters `snapshotId` (the tar's hash) and the workspace's `package-lock.json` after
+  apply. The replay cache reads substitutions only; nothing compares the text with a value the
+  caller holds or bakes again on it.

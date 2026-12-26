@@ -11,6 +11,7 @@
  * child's safety-net, not Node's, which has none (see ADR + compat matrix).
  */
 
+import { realmRecord } from '@riftydev/io';
 import { enqueueMicrotask, runTurn } from '@riftydev/io/internal';
 import {
   beginNodeProcessNaturalExit,
@@ -75,13 +76,12 @@ type NodeEvalPendingTerminal =
 
 const KEEPALIVE_STATE = Symbol.for('rifty.runtime-js.event-loop-keepalive.v1');
 
-/** The realm at load: `globalThis` is a binding guest code can rebind around a call. */
-const realm = globalThis as typeof globalThis & { [KEEPALIVE_STATE]?: KeepaliveState };
+const record = realmRecord as { [KEEPALIVE_STATE]?: KeepaliveState };
 
 /** The realm's one state; created at load, before guest code, and read only from here after. */
 function createKeepaliveState(): KeepaliveState {
-  if (realm[KEEPALIVE_STATE] === undefined) {
-    Object.defineProperty(realm, KEEPALIVE_STATE, {
+  if (record[KEEPALIVE_STATE] === undefined) {
+    Object.defineProperty(record, KEEPALIVE_STATE, {
       value: {
         refCount: 0,
         tickHops: 0,
@@ -95,14 +95,14 @@ function createKeepaliveState(): KeepaliveState {
         // awaitDrain MUST use the host timer, not installTimerGlobals' ref-counted
         // wrapper. Store the first bundle's capture on the realm so later
         // node-entry chunks share both the counter and the original timer.
-        hostSetTimeout: realm.setTimeout.bind(realm),
+        hostSetTimeout: globalThis.setTimeout.bind(globalThis),
       } satisfies KeepaliveState,
       configurable: false,
       enumerable: false,
       writable: false,
     });
   }
-  return realm[KEEPALIVE_STATE] as KeepaliveState;
+  return record[KEEPALIVE_STATE] as KeepaliveState;
 }
 // Created later, at a first `ref()`, the slot could be a guest's accessor and its creation ran
 // `Object.defineProperty`/`bind` inside post-guest paths (a hold).

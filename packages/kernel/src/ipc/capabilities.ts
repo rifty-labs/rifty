@@ -13,6 +13,8 @@
  * override and passes the result via `forceFallback`.
  */
 
+import { browserGlobals } from '@riftydev/io';
+
 type IpcMode = 'sab' | 'same-realm-fallback';
 
 /**
@@ -20,7 +22,7 @@ type IpcMode = 'sab' | 'same-realm-fallback';
  * (cross-origin isolated AND has SharedArrayBuffer + Atomics.waitAsync).
  */
 export function isSabIpcSupported(): boolean {
-  const g = globalThis as typeof globalThis & { crossOriginIsolated?: boolean };
+  const g = browserGlobals() as typeof globalThis & { crossOriginIsolated?: boolean };
   if (g.crossOriginIsolated !== true) return false;
   if (typeof SharedArrayBuffer !== 'function') return false;
   // `Atomics.waitAsync` ships in ES2024 but lib target is ES2023 — probe via

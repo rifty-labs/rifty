@@ -1,4 +1,4 @@
-import { isReadable } from '@riftydev/io';
+import { isReadable, realmRecord } from '@riftydev/io';
 import { toWellFormed } from '../../internal/posix-file-url.ts';
 import { proxyIdentity } from '../../internal/proxy-identity.ts';
 import { publicNodeProcess } from '../process-public.ts';
@@ -18,7 +18,7 @@ export interface FetchPlatformBindings {
 
 /** Node's private predicates, scoped to Fetch; install before guest entry. */
 export function installFetchPlatformBindings(): FetchPlatformBindings {
-  const realm = globalThis as unknown as Record<symbol, FetchPlatformBindings | undefined>;
+  const realm = realmRecord as Record<symbol, FetchPlatformBindings | undefined>;
   const existing = realm[key];
   if (existing !== undefined) return existing;
   const identity = proxyIdentity();
@@ -38,6 +38,6 @@ export function installFetchPlatformBindings(): FetchPlatformBindings {
       (publicNodeProcess() as NodeProcess).emitWarning(message, options),
   });
 
-  Object.defineProperty(globalThis, key, { value: bindings });
+  Object.defineProperty(realm, key, { value: bindings });
   return bindings;
 }

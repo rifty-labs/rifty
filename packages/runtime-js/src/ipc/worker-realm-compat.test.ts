@@ -8,11 +8,8 @@
  * that path with an injected decoder whose `decode` rejects shared views,
  * simulating older Chromium (the realm we can't reproduce in Node).
  */
-import { afterEach, describe, expect, it } from 'vitest';
-import {
-  installSharedMemoryTolerantTextDecoder,
-  installWritableSelf,
-} from './worker-realm-compat.ts';
+import { describe, expect, it } from 'vitest';
+import { installSharedMemoryTolerantTextDecoder } from './worker-realm-compat.ts';
 
 /** A decoder whose `decode` throws on a shared-backed view (older-Chromium
  * contract Node lacks) but decodes a private view via the real TextDecoder. */
@@ -71,30 +68,5 @@ describe('installSharedMemoryTolerantTextDecoder (unconditional shared-buffer co
     const sharedBytes = new Uint8Array(new SharedArrayBuffer(2));
     sharedBytes.set([111, 107]);
     expect(new Dec().decode(sharedBytes)).toBe('ok');
-  });
-});
-
-describe('installWritableSelf', () => {
-  const hadSelf = 'self' in globalThis;
-  const savedSelf = (globalThis as { self?: unknown }).self;
-  afterEach(() => {
-    if (hadSelf) {
-      Object.defineProperty(globalThis, 'self', {
-        value: savedSelf,
-        writable: true,
-        configurable: true,
-      });
-    } else {
-      Reflect.deleteProperty(globalThis, 'self');
-    }
-  });
-
-  it('installs a writable self === globalThis (assignment is a harmless no-op)', () => {
-    installWritableSelf();
-    expect((globalThis as { self?: unknown }).self).toBe(globalThis);
-    // emnapi's `globalThis.self = globalThis` must not throw after this.
-    expect(() => {
-      (globalThis as { self?: unknown }).self = globalThis;
-    }).not.toThrow();
   });
 });

@@ -4,7 +4,14 @@
  * the streaming-Wasm ceiling (ADR-0541). The globals themselves are the composition's: Node's
  * (`fetch/install.ts`) or their absence (`fetchAbsent`, `@riftydev/io`).
  */
-import { HOST_FETCH, NotImplementedError, bindHostFetch, registerBuiltins } from '@riftydev/io';
+import {
+  HOST_FETCH,
+  NotImplementedError,
+  bindHostFetch,
+  isWorker,
+  realmRecord,
+  registerBuiltins,
+} from '@riftydev/io';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
 import { installWebStreams } from '../internal/web-stream-transfer.ts';
 import { baseBuiltins } from './groups/base.ts';
@@ -23,22 +30,23 @@ export type NodeFetch = (target: FetchTarget, hostFetch: typeof fetch) => void;
 
 /** Once per target, before guest entry; the host's fetch is captured before `part` installs. */
 export function installFetchGlobals(part: NodeFetch, target: FetchTarget = globalThis): void {
-  if (Object.hasOwn(target, installed) || typeof target.fetch !== 'function') return;
-  const realm = globalThis as typeof globalThis & { [HOST_FETCH]?: typeof fetch };
+  const slots = target === globalThis ? realmRecord : target;
+  if (Object.hasOwn(slots, installed) || typeof target.fetch !== 'function') return;
+  const realm = realmRecord as { [HOST_FETCH]?: typeof fetch };
   const nativeFetch =
     target === globalThis
       ? (realm[HOST_FETCH] ?? bindHostFetch(target.fetch.bind(target)))
       : target.fetch.bind(target);
   if (target === globalThis && !Object.hasOwn(realm, HOST_FETCH))
     Object.defineProperty(realm, HOST_FETCH, { value: nativeFetch });
-  if (target === globalThis && typeof WorkerGlobalScope !== 'undefined') {
+  if (target === globalThis && isWorker()) {
     registerBuiltins([baseBuiltins]);
     // Captures the host's `Response` for rifty's own resource I/O before `part` replaces it.
     installWebStreams(streamWeb);
     installBlobKeepalive(globalThis);
   }
   part(target, nativeFetch);
-  Object.defineProperty(target, installed, { value: true });
+  Object.defineProperty(slots, installed, { value: true });
 }
 
 const WEBASSEMBLY_STREAMING_APIS = ['compileStreaming', 'instantiateStreaming'] as const;

@@ -10,7 +10,12 @@
  * message-port-ref.ts are untouched and run after this check).
  */
 
-import { installTransferGuard, isMarkedAsUntransferable } from '@riftydev/io';
+import {
+  browserGlobals,
+  installTransferGuard,
+  isMarkedAsUntransferable,
+  realmRecord,
+} from '@riftydev/io';
 import { checkTransferList } from '../builtins/worker_threads-transfer-list.ts';
 import { assertCloneable } from './clone-marks.ts';
 import { copyList, ownerOf, readTransfer, setOwn, wrapMethod } from './message-port-ref.ts';
@@ -31,9 +36,9 @@ function refuseUntransferable(list: readonly unknown[]): void {
 }
 
 export function installCloneAdmission(): void {
-  const realm = globalThis as typeof globalThis & { [INSTALLED]?: true };
-  if (realm[INSTALLED] === true) return;
-  Object.defineProperty(realm, INSTALLED, { value: true });
+  const realm = globalThis;
+  if (realmRecord[INSTALLED] === true) return;
+  Object.defineProperty(realmRecord, INSTALLED, { value: true });
   installTransferGuard();
   /** `transfer`: `null` = the surface takes no transfer argument (BroadcastChannel). */
   const admit =
@@ -67,7 +72,7 @@ export function installCloneAdmission(): void {
       assertCloneable(args[0]);
       return apply(native, receiver, forwarded);
     };
-  for (const Ctor of [realm.MessagePort, realm.Worker]) {
+  for (const Ctor of [realm.MessagePort, browserGlobals().Worker]) {
     if (typeof Ctor === 'function') wrapMethod(Ctor.prototype, 'postMessage', admit('sequence'));
   }
   if (typeof realm.BroadcastChannel === 'function') {

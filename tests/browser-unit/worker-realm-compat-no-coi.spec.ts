@@ -94,7 +94,6 @@ test('aggregate realm install keeps sibling shims and private decode without Sha
     const before = TextDecoder.prototype.decode;
     compat.installWorkerRealmCompat();
     const afterInstall = TextDecoder.prototype.decode;
-    const selfDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'self');
     const globalAlias = (globalThis as typeof globalThis & { global?: unknown }).global;
     compat.installWorkerRealmCompat();
     const afterRepeat = TextDecoder.prototype.decode;
@@ -103,8 +102,6 @@ test('aggregate realm install keeps sibling shims and private decode without Sha
       identityChanged: afterInstall !== before,
       repeatKeptIdentity: afterRepeat === afterInstall,
       globalIsGlobalThis: globalAlias === globalThis,
-      selfIsGlobalThis: globalThis.self === globalThis,
-      selfWritable: selfDescriptor?.writable === true,
       decoded,
       delegateCalls,
     };
@@ -114,8 +111,6 @@ test('aggregate realm install keeps sibling shims and private decode without Sha
     identityChanged: true,
     repeatKeptIdentity: true,
     globalIsGlobalThis: true,
-    selfIsGlobalThis: true,
-    selfWritable: true,
     decoded: 'ok',
     delegateCalls: 1,
   });

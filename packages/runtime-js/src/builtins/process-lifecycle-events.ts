@@ -2,7 +2,12 @@
  * Node process lifecycle (ADR-0445): uncaught errors/unhandled rejections reach the active process's
  * listeners before any terminal path. Another bundle reaches the state via the `Symbol.for` slot.
  */
-import { kEnhanceStackBeforeInspector, primordials, setProcessEndingProbe } from '@riftydev/io';
+import {
+  kEnhanceStackBeforeInspector,
+  primordials,
+  realmRecord,
+  setProcessEndingProbe,
+} from '@riftydev/io';
 import { closeTurn, enqueueMicrotask, notePromise, openTurn } from '@riftydev/io/internal';
 import { assertGuestAlive, isGuestDead } from '@riftydev/kernel/internal';
 import { defineData } from '../internal/primordial-error.ts';
@@ -640,7 +645,7 @@ interface UndispatchedRethrowSlot {
 }
 
 export function undispatchedRethrowSlot(): UndispatchedRethrowSlot {
-  const realm = globalThis as typeof globalThis & {
+  const realm = realmRecord as {
     [UNDISPATCHED_RETHROW]?: UndispatchedRethrowSlot;
   };
   if (realm[UNDISPATCHED_RETHROW] === undefined) {

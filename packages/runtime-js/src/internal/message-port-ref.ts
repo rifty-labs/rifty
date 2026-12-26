@@ -9,7 +9,7 @@ import { runtimeProxy } from './proxy-identity.ts';
  * referencing a port of a split pair, is a named throw, never a hang.
  */
 
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, browserGlobals, realmRecord } from '@riftydev/io';
 import { ref as keepaliveRef, unref as keepaliveUnref } from './event-loop-keepalive.ts';
 import { type MessagePortSync, installMessagePortSync } from './message-port-sync.ts';
 import { markUncountedSource } from './pending-imports.ts';
@@ -197,7 +197,7 @@ export function readTransfer(
 
 /** `require('node:worker_threads').MessageChannel`: the recorded constructor once installed. */
 export function nodeMessageChannel(): typeof MessageChannel | undefined {
-  const state = (globalThis as { [STATE]?: MessagePortRefState })[STATE];
+  const state = (realmRecord as { [STATE]?: MessagePortRefState })[STATE];
   return state?.channel ?? globalThis.MessageChannel;
 }
 
@@ -205,7 +205,7 @@ const nativeStructuredClone = globalThis.structuredClone;
 
 /** The clone of what leaves this realm next; the listed ports leave now, by the rules of `how`. */
 export function cloneLeaving(value: unknown, transfer: readonly unknown[], how: Leaving): unknown {
-  const state = (globalThis as { [STATE]?: MessagePortRefState })[STATE];
+  const state = (realmRecord as { [STATE]?: MessagePortRefState })[STATE];
   const options = { transfer: copyList(transfer) as Transferable[] };
   return state === undefined
     ? nativeStructuredClone(value, options)
@@ -214,21 +214,21 @@ export function cloneLeaving(value: unknown, transfer: readonly unknown[], how: 
 
 /** Delivery runs after the creating child's synchronous process scope. */
 export function messagePortOwner(port: object) {
-  return (globalThis as { [STATE]?: MessagePortRefState })[STATE]?.owner(port);
+  return (realmRecord as { [STATE]?: MessagePortRefState })[STATE]?.owner(port);
 }
 
 export function keptPeer(port: object): KeptPeer | undefined {
-  return (globalThis as { [STATE]?: MessagePortRefState })[STATE]?.peer(port);
+  return (realmRecord as { [STATE]?: MessagePortRefState })[STATE]?.peer(port);
 }
 
 /** The realm's synchronous reads (`message-port-sync.ts`); absent on a host with Node's own ports. */
 export function messagePortSync(): MessagePortSync | undefined {
-  return (globalThis as { [STATE]?: MessagePortRefState })[STATE]?.sync;
+  return (realmRecord as { [STATE]?: MessagePortRefState })[STATE]?.sync;
 }
 
 /** Node's "already detached" port: its own `close()` ran, or (recorded ports) an earlier transfer moved it. */
 export function isDetachedMessagePort(port: object): boolean {
-  return (globalThis as { [STATE]?: MessagePortRefState })[STATE]?.detached(port) === true;
+  return (realmRecord as { [STATE]?: MessagePortRefState })[STATE]?.detached(port) === true;
 }
 
 /**
@@ -238,11 +238,11 @@ export function isDetachedMessagePort(port: object): boolean {
 export function installMessagePortReference(
   readOwner?: () => SameRealmCallbacks | undefined,
 ): void {
-  const realm = globalThis as typeof globalThis & { [STATE]?: MessagePortRefState };
+  const realm = globalThis;
   const Port = realm.MessagePort;
   const Channel = realm.MessageChannel;
   if (typeof Port !== 'function' || typeof Channel !== 'function') return;
-  if ('ref' in Port.prototype || realm[STATE] !== undefined) return;
+  if ('ref' in Port.prototype || realmRecord[STATE] !== undefined) return;
 
   const records = new WeakMap<object, PortRecord>();
   const portBrand = nativeGetter(Port.prototype, 'onmessage');
@@ -469,7 +469,7 @@ export function installMessagePortReference(
     outbox.record(sent.value);
     return apply(native, receiver, [sent.value, sent.transfer]);
   });
-  const WorkerCtor = realm.Worker;
+  const WorkerCtor = browserGlobals().Worker;
   if (typeof WorkerCtor === 'function') {
     const workerBrand = nativeGetter(WorkerCtor.prototype, 'onmessage');
     wrapMethod(
@@ -506,7 +506,7 @@ export function installMessagePortReference(
   });
   const globalChannel = Object.getOwnPropertyDescriptor(realm, 'MessageChannel');
   Object.defineProperty(realm, 'MessageChannel', { ...globalChannel, value: channel });
-  Object.defineProperty(realm, STATE, {
+  Object.defineProperty(realmRecord, STATE, {
     value: {
       channel,
       clone: { posted: cloning('posted'), constructed: cloning('constructed') },

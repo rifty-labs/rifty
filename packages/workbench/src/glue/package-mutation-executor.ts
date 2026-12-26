@@ -1,6 +1,7 @@
 import type { FsSync, VfsMutationIntent, VfsPathPreflight } from '@riftydev/vfs';
 import { VfsError, basename, dirname, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { linkView, walkPath } from '@riftydev/vfs/internal';
+import { type MaybeSync, chain, later } from '../workers/maybe-sync.ts';
 import type { OwnerVfsAuthority } from '../workers/owner-vfs-authority.ts';
 import type {
   PackageAcquisitionAuthority,
@@ -28,7 +29,7 @@ export type PackageResetPlan =
       readonly mutate: (resetDependencyTree?: PackageMutation) => Promise<void>;
     };
 export type PackageResetPreparation = () => Promise<PackageResetPlan>;
-export type PackageEditPreflight<T> = () => Promise<
+export type PackageEditPreflight<T> = () => MaybeSync<
   { readonly status: 'ready' } | { readonly status: 'noop'; readonly value: T }
 >;
 
@@ -42,6 +43,13 @@ export interface PackageMutationExecutor {
     /** Told that a running install keeps it waiting; `preflight` ends that. */
     waits?: () => void,
   ): Promise<T>;
+  /** The same FIFO slot; answered in this turn when every step answers in it (ADR-0667). */
+  guardedMutationNow<T>(
+    intents: PackageMutationIntents,
+    mutate: (preflight?: VfsPathPreflight) => MaybeSync<T>,
+    preflight?: PackageEditPreflight<T>,
+    waits?: () => void,
+  ): MaybeSync<T>;
   reset(
     target: PackageMutationTarget,
     prepare: PackageResetPreparation,
@@ -81,73 +89,79 @@ export function createPackageMutationExecutor(
       reachable,
     );
   };
-  const preflight = async <T>(
-    run: PackageEditPreflight<T> | undefined,
-    settle: (value: T) => void,
-  ): Promise<boolean> => {
-    if (!run) return true;
-    const result = await run();
-    if (result.status === 'ready') return true;
-    settle(result.value);
-    return false;
-  };
-  const settled = async <T>(
-    execute: (settle: (value: T) => void) => Promise<void>,
+  const preflightNow = <T>(run: PackageEditPreflight<T>, settle: (value: T) => void) =>
+    chain(run, (result) => {
+      if (result.status === 'ready') return true;
+      settle(result.value);
+      return false;
+    });
+  const settledNow = <T>(
+    execute: (settle: (value: T) => void) => MaybeSync<void>,
     failure: string,
-  ): Promise<T> => {
+  ): MaybeSync<T> => {
     let completed = false;
     let value!: T;
-    await execute((next) => {
-      value = next;
-      completed = true;
-    });
-    if (!completed) throw new Error(failure);
-    return value;
+    return chain(
+      () =>
+        execute((next) => {
+          value = next;
+          completed = true;
+        }),
+      () => {
+        if (!completed) throw new Error(failure);
+        return value;
+      },
+    );
   };
 
+  const guardedMutationNow = <T>(
+    intents: PackageMutationIntents,
+    mutate: (preflight?: VfsPathPreflight) => MaybeSync<T>,
+    check?: PackageEditPreflight<T>,
+    waits?: () => void,
+  ): MaybeSync<T> =>
+    settledNow<T>((settle) => {
+      let scope: Extract<VfsMutationIntent, { kind: 'replace-contents' }> | undefined;
+      return options.packages.dispatchNow({
+        type: 'guarded-mutation',
+        ...(check ? { preflightNow: () => preflightNow(check, settle) } : {}),
+        ...(waits ? { waits } : {}),
+        staysOutOf: (root) =>
+          typeof intents !== 'function' && staysOutOfInstall(options.fs, intents, root),
+        resolveTransitions: () => {
+          const batch = typeof intents === 'function' ? intents() : intents;
+          const scopes = batch.filter((i) => i.kind === 'replace-contents');
+          if (scopes.length > 1) throw new Error('multiple contents scopes in one mutation');
+          scope = scopes[0];
+          if (!scope) return transitions(batch);
+          // Pathspecs are journal candidates. Only the resolved batch can change claims.
+          assertPortableVfsMutationIntents(options.assertPortablePaths, batch);
+          return [];
+        },
+        mutateNow: (admit) => (scope ? scoped(scope, admit) : chain(mutate, settle)),
+      });
+      async function scoped(
+        scope: Extract<VfsMutationIntent, { kind: 'replace-contents' }>,
+        admit: (transitions: readonly PackageMutationTransition[]) => Promise<void>,
+      ): Promise<void> {
+        settle(
+          await options.fs.withPathPreflight(
+            options.activeProject().root,
+            scope,
+            async (paths) => {
+              const targets = paths.map((path): VfsMutationIntent => ({ kind: 'replace', path }));
+              await admit(transitions(targets, new Set(paths)));
+            },
+            async (check) => mutate(check),
+          ),
+        );
+      }
+    }, 'guarded package mutation did not settle');
+
   return {
-    guardedMutation: <T>(
-      intents: PackageMutationIntents,
-      mutate: (preflight?: VfsPathPreflight) => Promise<T>,
-      check?: PackageEditPreflight<T>,
-      waits?: () => void,
-    ) =>
-      settled<T>((settle) => {
-        let scope: Extract<VfsMutationIntent, { kind: 'replace-contents' }> | undefined;
-        return options.packages.dispatch({
-          type: 'guarded-mutation',
-          ...(check ? { preflight: () => preflight(check, settle) } : {}),
-          ...(waits ? { waits } : {}),
-          staysOutOf: (root) =>
-            typeof intents !== 'function' && staysOutOfInstall(options.fs, intents, root),
-          resolveTransitions: () => {
-            const batch = typeof intents === 'function' ? intents() : intents;
-            const scopes = batch.filter((i) => i.kind === 'replace-contents');
-            if (scopes.length > 1) throw new Error('multiple contents scopes in one mutation');
-            scope = scopes[0];
-            if (!scope) return transitions(batch);
-            // Pathspecs are journal candidates. Only the resolved batch can change claims.
-            assertPortableVfsMutationIntents(options.assertPortablePaths, batch);
-            return [];
-          },
-          mutate: async (admit) => {
-            if (!scope) return settle(await mutate());
-            settle(
-              await options.fs.withPathPreflight(
-                options.activeProject().root,
-                scope,
-                async (paths) => {
-                  const targets = paths.map(
-                    (path): VfsMutationIntent => ({ kind: 'replace', path }),
-                  );
-                  await admit(transitions(targets, new Set(paths)));
-                },
-                mutate,
-              ),
-            );
-          },
-        });
-      }, 'guarded package mutation did not settle'),
+    guardedMutationNow,
+    guardedMutation: (intents, mutate, check, waits) =>
+      later(() => guardedMutationNow(intents, mutate, check, waits)),
     reset: (target, prepare, waits) =>
       options.packages.dispatch({
         type: 'reset',
@@ -161,23 +175,25 @@ export function createPackageMutationExecutor(
       mutate: () => Promise<T>,
       check?: PackageEditPreflight<T>,
     ) =>
-      settled<T>(
-        (settle) =>
-          options.packages.dispatch({
-            type: 'package-json-edit',
-            project: () => {
-              const active = options.activeProject();
-              if (normalizePath(target.root) !== normalizePath(active.root)) {
-                throw new Error(
-                  `package.json edit target ${target.root} is not the active package root ${active.root}`,
-                );
-              }
-              return active;
-            },
-            ...(check ? { preflight: () => preflight(check, settle) } : {}),
-            mutate: async () => settle(await mutate()),
-          }),
-        `package.json edit did not run for ${target.root}`,
+      later(() =>
+        settledNow<T>(
+          (settle) =>
+            options.packages.dispatch({
+              type: 'package-json-edit',
+              project: () => {
+                const active = options.activeProject();
+                if (normalizePath(target.root) !== normalizePath(active.root)) {
+                  throw new Error(
+                    `package.json edit target ${target.root} is not the active package root ${active.root}`,
+                  );
+                }
+                return active;
+              },
+              ...(check ? { preflight: () => later(() => preflightNow(check, settle)) } : {}),
+              mutate: async () => settle(await mutate()),
+            }),
+          `package.json edit did not run for ${target.root}`,
+        ),
       ),
   };
 }

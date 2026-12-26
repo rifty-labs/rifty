@@ -4,6 +4,7 @@
  * every bundle copy in the realm reads one record.
  */
 
+import { realmRecord } from '@riftydev/io';
 import type { NodeCommandLine } from './node-command-line.ts';
 
 export interface NodeStartupOptions {
@@ -66,12 +67,12 @@ export function installNodeStartupOptions(
   mapsTold?: Uint8Array,
 ): void {
   const value = compile(values, mapsTold);
-  Object.defineProperty(globalThis, RECORD, { value, configurable: true });
+  Object.defineProperty(realmRecord, RECORD, { value, configurable: true });
 }
 
 /** This realm's startup options; none outside a started Node program. */
 export function nodeStartupOptions(): NodeStartupOptions {
-  return (globalThis as { [RECORD]?: NodeStartupOptions })[RECORD] ?? NONE;
+  return (realmRecord as { [RECORD]?: NodeStartupOptions })[RECORD] ?? NONE;
 }
 
 /** Whether to say that stack traces are not mapped: once a process, its threads included. */

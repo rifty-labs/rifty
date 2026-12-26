@@ -5,19 +5,19 @@ const facts = new WeakMap<
   InstallResult,
   {
     readonly plan: ShadowSubstitutionPlan;
-    readonly ownTwins: readonly string[];
+    readonly ownPaths: readonly string[];
   }
 >();
 
 export function recordShadowSubstitutionPlanForInstallResult(
   result: InstallResult,
   plan: ShadowSubstitutionPlan,
-  ownTwins: ReadonlySet<string>,
+  ownPaths: readonly string[],
 ): void {
   if (!Object.isFrozen(plan) || !Object.isFrozen(plan.substitutions)) {
     throw new TypeError('trusted InstallResult shadow plan invariant failed');
   }
-  facts.set(result, { plan, ownTwins: Object.freeze([...ownTwins]) });
+  facts.set(result, { plan, ownPaths: Object.freeze([...ownPaths]) });
 }
 
 export function shadowSubstitutionPlanForInstallResult(
@@ -30,11 +30,11 @@ export function shadowSubstitutionPlanForInstallResult(
   return installed.plan;
 }
 
-/** Packages only rifty asked for: no edge of npm's leads to them. */
-export function ownTwinsForInstallResult(result: InstallResult): readonly string[] {
+/** Lock paths only rifty asked for: no edge of the project's tree leads to them (ADR-0399 §3). */
+export function ownPathsForInstallResult(result: InstallResult): readonly string[] {
   const installed = facts.get(result);
   if (!installed) {
     throw new TypeError('InstallResult was not produced by the shadow-aware installer boundary');
   }
-  return installed.ownTwins;
+  return installed.ownPaths;
 }

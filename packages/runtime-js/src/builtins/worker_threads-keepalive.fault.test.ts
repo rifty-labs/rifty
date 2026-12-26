@@ -1,3 +1,4 @@
+import { Worker as NativeWorker } from 'node:worker_threads';
 /**
  * ADR-0446 fault rows at the parent ↔ kernel Worker boundary: a live Worker
  * holds its parent's ADR-0152 keepalive, and every terminal path releases every
@@ -7,7 +8,7 @@
  * report are substituted; the real kernel ProcessManager allocates, wires and
  * retires, and the production realm error trap dispatches.
  */
-import { Worker as NativeWorker } from 'node:worker_threads';
+import { realmRecord } from '@riftydev/io';
 import {
   KERNEL_PROCESS_SPEC_KEY,
   publishKernelEntryBootstrap,
@@ -163,7 +164,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   (globalThis as Coi).crossOriginIsolated = false;
   publishKernelEntryBootstrap(null);
-  Reflect.deleteProperty(globalThis, KERNEL_PROCESS_SPEC_KEY);
+  Reflect.deleteProperty(realmRecord, KERNEL_PROCESS_SPEC_KEY);
   nodeEntryUrl.resetNodeEntryWorkerUrl();
   setProcessCwd('/workspace');
   resetSyncMirror();
