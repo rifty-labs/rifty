@@ -29,7 +29,26 @@ Even with every queue empty, each stage awaited, so an idle write took 19 microt
   `packages/workbench/src`; there each caller takes both (`guardVfsMutations`, the dispatcher).
 - Idle is "nothing ahead, nothing in transit": a barrier's held writes run when it opens, in
   arrival order, in that turn up to their FIFO entry, so none arrives at an empty FIFO behind a
-  released one (`owner-inline-write.fault.test.ts` › a write held at a barrier …).
+  released one (`owner-inline-write.fault.test.ts` › the barrier gate …). Main's gate (a Promise
+  each waiter awaited) released them by jobs; a write arriving in between overtook them there
+  too at some offsets, an idle write made it reachable by two terminals.
+
+## Mechanism sweep (`fault-classes.md` §Class-kill)
+
+The gate is not new: main's admission gate, now a list of waiters instead of a Promise.
+
+| Queue | Authority | Why the gate is not it |
+|---|---|---|
+| package FIFO (`package-acquisition-authority.ts`) | order of package-affecting work | a barrier there waits behind a running install; writes beside install scripts pass it |
+| Playground catalog queue | catalog records | another authority; the gate's shape (list, run in the turn) is its |
+| `InstallWindows` | writes beside a running install | per-root, decides passing, not admission |
+| `barrierTail` | one barrier after another | orders barriers, not the writes they hold |
+
+Rows for the gate's own classes (`owner-inline-write.fault.test.ts` › the barrier gate …): a
+held write that throws (fails alone, the next applies); a barrier a released write requests
+(holds the rest again, in order); close while writes are held (refused as it opens, close
+settles); overlapping writes (do not starve a barrier). Not new: back-to-back barriers keep
+writes held, as on main.
 - `VfsMutationGuard` (vfs package) already allowed `T | Promise<T>`; the sync-RPC dispatcher
   replies in the turn to a non-thenable.
 

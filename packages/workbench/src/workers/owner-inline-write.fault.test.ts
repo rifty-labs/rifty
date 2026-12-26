@@ -412,26 +412,137 @@ describe('owner inline write (ADR-0667)', () => {
     });
   });
 
-  it('a write held at a barrier is applied before one that arrives as the barrier opens', async () => {
-    for (let offset = 0; offset <= 12; offset += 1) {
+  describe('the barrier gate releases its held writes in arrival order, in the turn it opens', () => {
+    /** A consistent read that holds admission until `open`. */
+    async function held(h: Stack) {
+      const read = gate();
+      const consistent = h.vfs.readConsistent(() => read.hold());
+      await read.entered;
+      return {
+        open: async () => {
+          read.open();
+          await consistent;
+        },
+      };
+    }
+
+    it('a write held at a barrier is applied before one that arrives as the barrier opens', async () => {
+      for (let offset = 0; offset <= 12; offset += 1) {
+        const h = await stack();
+        await nextTask();
+        h.order.length = 0;
+        const held = gate();
+        const consistent = h.vfs.readConsistent(() => held.hold());
+        await held.entered;
+        const first = h.write('first.txt');
+        expect(first).toBeInstanceOf(Promise);
+        held.open();
+        for (let turn = 0; turn < offset; turn += 1) await Promise.resolve();
+        const second = h.write('second.txt');
+        await Promise.all([consistent, first, second]);
+        expect(h.order, `offset ${String(offset)}`).toEqual([
+          'first.txt applied',
+          'second.txt applied',
+        ]);
+        expect(h.fatal).toEqual([]);
+      }
+    });
+
+    it('a held write that throws fails alone; the next held write still applies', async () => {
       const h = await stack();
       await nextTask();
       h.order.length = 0;
-      const held = gate();
-      const consistent = h.vfs.readConsistent(() => held.hold());
-      await held.entered;
+      const barrier = await held(h);
+      const failure = new Error('held apply failed');
+      const failing = Promise.resolve(
+        h.write('fails.txt', () => {
+          throw failure;
+        }),
+      );
+      const next = h.write('next.txt');
+      await barrier.open();
+      await expect(failing).rejects.toBe(failure);
+      await expect(next).resolves.toBeNull();
+      expect(h.order).toEqual(['next.txt applied']);
+      expect(await turns(h.write('after.txt'))).toBe(0);
+      expect(h.fatal).toEqual([]);
+    });
+
+    it('a barrier requested by a released write holds the rest again, in order', async () => {
+      const h = await stack();
+      await nextTask();
+      h.order.length = 0;
+      const barrier = await held(h);
+      let again: Promise<void> | null = null;
+      const unsubscribe = h.vfs.subscribeRevisions(() => {
+        unsubscribe();
+        h.order.push('barrier requested');
+        again = h.vfs.publicationBarrier();
+      });
       const first = h.write('first.txt');
-      expect(first).toBeInstanceOf(Promise);
-      held.open();
-      for (let turn = 0; turn < offset; turn += 1) await Promise.resolve();
       const second = h.write('second.txt');
-      await Promise.all([consistent, first, second]);
-      expect(h.order, `offset ${String(offset)}`).toEqual([
+      const third = h.write('third.txt');
+      await barrier.open();
+      expect(again).not.toBeNull();
+      expect(h.read('second.txt')).toBeNull();
+      await again;
+      await Promise.all([first, second, third]);
+      expect(h.order).toEqual([
         'first.txt applied',
+        'barrier requested',
         'second.txt applied',
+        'third.txt applied',
       ]);
       expect(h.fatal).toEqual([]);
-    }
+    });
+
+    it('close while writes are held refuses them as the gate opens and settles', async () => {
+      const h = await stack();
+      await nextTask();
+      h.order.length = 0;
+      const barrier = await held(h);
+      const refused = Promise.resolve(h.write('refused.txt'));
+      const closing = h.vfs.close();
+      await barrier.open();
+      await expect(refused).rejects.toThrow(/closed/i);
+      // Close settles, with the refusal it waited for (as on main).
+      await expect(closing).rejects.toThrow(/closed/i);
+      expect(h.order).toEqual([]);
+      expect(h.read('refused.txt')).toBeNull();
+    });
+
+    it('a stream of overlapping writes does not starve a barrier', async () => {
+      const h = await stack();
+      await nextTask();
+      // Each write's apply spans two tasks and one arrives each task: the backlog grows, and
+      // without the gate an admitted write would be in flight until the stream ends.
+      const overlapping = (task: number) => {
+        const path = `${h.root}/src/stream-${String(task)}.txt`;
+        return Promise.resolve(
+          h.vfs.mutationGuard([{ kind: 'write', path }], async () => {
+            await nextTask();
+            await nextTask();
+            h.authority.writeFileSync(path, encoder.encode('stream'));
+          }),
+        );
+      };
+      let barrierSettled = -1;
+      let task = 0;
+      const replies: Promise<unknown>[] = [];
+      for (; task < 20; task += 1) {
+        if (task === 5) {
+          void h.vfs.publicationBarrier().then(() => {
+            barrierSettled = task;
+          });
+        }
+        replies.push(overlapping(task));
+        await nextTask();
+      }
+      await Promise.all(replies);
+      expect(barrierSettled).toBeGreaterThanOrEqual(5);
+      expect(barrierSettled).toBeLessThan(20);
+      expect(h.fatal).toEqual([]);
+    });
   });
 
   it('a terminal redirect of many chunks in one turn is one mutation, as behind a pending guard', async () => {
@@ -452,6 +563,56 @@ describe('owner inline write (ADR-0667)', () => {
     );
     // main: the truncation, then every chunk written while its guard was pending (2 frames).
     expect(h.frames.length - before).toBeLessThanOrEqual(2);
+    expect(h.fatal).toEqual([]);
+  });
+
+  it('a redirect killed mid-stream keeps every line written before it ended, and no more', async () => {
+    const h = await stack();
+    await nextTask();
+    const shell = new Shell({
+      cwd: h.root,
+      fileSystem: h.authority,
+      mutationGuard: h.vfs.mutationGuard,
+    });
+    const run = (redirect: '>' | '>>', signal: AbortSignal) =>
+      shell.run(`while true; do echo abc; done ${redirect} blob.txt`, { signal });
+    const blob = () => decoder.decode(h.authority.readFileBytesSync(`${h.root}/blob.txt`));
+
+    // Idle guard: each turn's lines are in the store by the kill, which is a task of its own.
+    const idle = new AbortController();
+    const idleRun = run('>', idle.signal);
+    for (let task = 0; task < 3; task += 1) await nextTask();
+    idle.abort();
+    expect((await idleRun).exitCode).toBe(130);
+    const ended = blob();
+    expect(ended).toMatch(/^(?:abc\n)+$/u);
+    await nextTask();
+    expect(blob()).toBe(ended);
+
+    // Appending (the open changes nothing), its write waits behind a package reset: the kill
+    // ends the loop, and the command ends once what it wrote is in the store.
+    const held = gate();
+    h.ahead.reset = () => held.hold();
+    const reset = h.packages.dispatch({ type: 'reset', target: { root: OTHER_ROOT } });
+    await held.entered;
+    const queued = new AbortController();
+    let exited = false;
+    const queuedRun = run('>>', queued.signal).then((result) => {
+      exited = true;
+      return result;
+    });
+    for (let task = 0; task < 3; task += 1) await nextTask();
+    queued.abort();
+    await nextTask();
+    expect(exited).toBe(false);
+    held.open();
+    await reset;
+    expect((await queuedRun).exitCode).toBe(130);
+    const piled = blob();
+    expect(piled).toMatch(/^(?:abc\n)+$/u);
+    expect(piled.length - ended.length).toBeGreaterThanOrEqual(4);
+    await nextTask();
+    expect(blob()).toBe(piled);
     expect(h.fatal).toEqual([]);
   });
 
