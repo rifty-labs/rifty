@@ -2399,6 +2399,7 @@ describe('Workbench project runtime', () => {
                 stdinIsTTY: false,
                 stdoutIsTTY: true,
                 stderrIsTTY: true,
+                outputs: [0o10600, 0o10600],
                 cols: 90,
                 rows: 30,
               },

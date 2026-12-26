@@ -35,6 +35,7 @@ import {
   type MovedFds,
   NULL_FD,
   movedFds,
+  outputsOf,
   redirected,
   rootFds,
   untouched,
@@ -650,7 +651,7 @@ export class Shell {
       isTTY,
       stderrIsTTY: fds.get(2)?.tty === true,
       ...(becomes ? { replaces: this.process && untouched(fds) ? 'process' : 'place' } : {}),
-      ...(stdout?.sink ? { stdoutIsFile: true } : {}),
+      outputs: outputsOf(fds),
       get cols() {
         return terminal?.current().cols ?? options.cols;
       },

@@ -147,7 +147,7 @@ describe('pre-entry gate (ADR-0157)', () => {
     const entry = buildNodeEntryWorkerEntry(
       'https://host.test/node-entry.js',
       { RIFTY_KERNEL_WORKER_URL: 'https://host.test/kernel.js' },
-      { kind: 'worker-thread', remoteFs: true, threadId: 7 },
+      { kind: 'worker-thread', outputs: [0o10600, 0o10600], remoteFs: true, threadId: 7 },
     );
     publishKernelEntryBootstrap(entry.bootstrap ?? null);
     Reflect.deleteProperty(globalThis, 'global');

@@ -21,7 +21,7 @@ import {
   writePositionOf,
 } from './fs-read-arguments.ts';
 import { type BigIntStats, type StatOptions, Stats, shapeStats } from './fs-stats.ts';
-import { closeStdin, readStdinSync, statStdin, writeStdio } from './fs-stdio.ts';
+import { closeStdin, readStdinSync, statOutput, statStdin, writeStdio } from './fs-stdio.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { setTimes, utimesArgs } from './fs-times.ts';
 import { sameRealmCallbacks } from './process-bootstrap-identity.ts';
@@ -454,6 +454,7 @@ export function writeSync(
 
 export function fstatSync(fd: number, options?: StatOptions): Stats | BigIntStats {
   if (fd === 0) return shapeStats(statStdin(), options);
+  if (fd === 1 || fd === 2) return shapeStats(statOutput(fd), options);
   const record = getFd(fd, 'fstat');
   const vs = onFdFile(record, 'fstat', (file) => file.statSync());
   return shapeStats(new Stats(vs), options);

@@ -356,7 +356,7 @@ describe('a stream over a standard descriptor', async () => {
     },
     stdout: { owner: STDIO_CLOSE, here: { stderr: 'finish \nerror EBADF/close\nclose \n' } },
   };
-  it('has its cases', () => expect(cases).toHaveLength(16));
+  it('has its cases', () => expect(cases).toHaveLength(17));
   for (const name of cases)
     test(name, { timeout: 60_000 }, async () => {
       const node = await inNode(text, [name]);

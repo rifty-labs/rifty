@@ -36,13 +36,24 @@ export interface LockTarball {
 interface Platform {
   readonly cpu?: string | readonly string[];
   readonly os?: string | readonly string[];
+  readonly libc?: string | readonly string[];
 }
+
+/** npm-install-checks `currentEnv.libc`: linux only. */
+const HOST_LIBC =
+  process.platform !== 'linux'
+    ? undefined
+    : (process.report.getReport() as { header: { glibcVersionRuntime?: string } }).header
+          .glibcVersionRuntime === undefined
+      ? 'musl'
+      : 'glibc';
 
 export class LaneStartError extends Error {}
 
 /** npm-install-checks `checkList`: a string is one entry; `any`; a `!x` excludes x; non-negated entries must name `value`. */
-function npmChecks(field: Platform['os'], value: string): boolean {
+function npmChecks(field: Platform['os'], value: string | undefined): boolean {
   if (field === undefined) return true;
+  if (value === undefined) return false;
   const list = typeof field === 'string' ? [field] : field;
   if (list.length === 1 && list[0] === 'any') return true;
   const allowed = list.filter((entry) => !entry.startsWith('!'));
@@ -52,14 +63,15 @@ function npmChecks(field: Platform['os'], value: string): boolean {
 
 /**
  * A lane consumer requests the tarball: rifty's installer admits it, or npm on
- * this host would install it (npm-install-checks `checkPlatform`; `libc`
- * ignored — over-fetching a musl variant is harmless).
+ * this host would install it (npm-install-checks `checkPlatform`).
  */
 function laneRequests(platform: Platform): boolean {
   return (
     // A string `cpu` reads as absent: over-fetched (rifty's replay rejects it as malformed).
     nativeSupported({ cpu: Array.isArray(platform.cpu) ? [...platform.cpu] : undefined }) ||
-    (npmChecks(platform.os, process.platform) && npmChecks(platform.cpu, process.arch))
+    (npmChecks(platform.os, process.platform) &&
+      npmChecks(platform.cpu, process.arch) &&
+      npmChecks(platform.libc, HOST_LIBC))
   );
 }
 
@@ -133,7 +145,7 @@ export function collectLockTarballs(
           `${path}: ${known.lock} and ${lock} name different integrity for one tarball`,
         );
       }
-      const platform = { cpu: entry.cpu, os: entry.os };
+      const platform = { cpu: entry.cpu, os: entry.os, libc: entry.libc };
       tarballs.set(path, {
         path,
         integrity: entry.integrity,
@@ -168,7 +180,7 @@ export function readCached(cacheDir: string, tarball: LockTarball): Uint8Array |
 
 export interface FetchPolicy {
   readonly fetch?: typeof fetch;
-  /** Per attempt, body included. */
+  /** Longest silence of an attempt: before the headers, then between chunks of the body. */
   readonly deadlineMs?: number;
   /** Whole prefetch; default LANE_START_BUDGET_MS. */
   readonly budgetMs?: number;
@@ -200,16 +212,26 @@ async function fetchOne(
     }
     if (budget.aborted) return cut();
     let response: Response;
-    let bytes: Uint8Array;
+    const chunks: Uint8Array[] = [];
+    const silent = new AbortController();
+    const reason = new Error(`no byte of it for ${deadlineMs / 1000} s`);
+    const timer = setTimeout(() => silent.abort(reason), deadlineMs);
     try {
-      const signal = AbortSignal.any([AbortSignal.timeout(deadlineMs), budget]);
-      response = await doFetch(url, { signal });
-      bytes = new Uint8Array(await response.arrayBuffer());
+      response = await doFetch(url, { signal: AbortSignal.any([silent.signal, budget]) });
+      timer.refresh();
+      const reader = response.body?.getReader();
+      for (let part = await reader?.read(); part?.value; part = await reader?.read()) {
+        timer.refresh();
+        chunks.push(part.value);
+      }
     } catch (error) {
       if (budget.aborted) return cut();
       last = `registry unavailable at lane start: ${url}: ${(error as Error).message}`;
       continue;
+    } finally {
+      clearTimeout(timer);
     }
+    const bytes = Buffer.concat(chunks);
     if (response.status >= 500 || response.status === 429) {
       last = `registry unavailable at lane start: ${url}: ${response.status}`;
       continue;

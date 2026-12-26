@@ -298,7 +298,10 @@ describe('lane start: tarballs of the committed locks', () => {
 
 describe('lane start: only what a lane consumer can request', () => {
   // npm keeps a manifest's `os`/`cpu` as written: an array or one string.
-  const entry = (name: string, platform: { cpu?: string | string[]; os?: string | string[] }) => {
+  const entry = (
+    name: string,
+    platform: { cpu?: string | string[]; os?: string | string[]; libc?: string[] },
+  ) => {
     answers.set(`/${name}/-/${name}-1.0.0.tgz`, tarball);
     return {
       resolved: `${upstreamOrigin}/${name}/-/${name}-1.0.0.tgz`,
@@ -316,17 +319,22 @@ describe('lane start: only what a lane consumer can request', () => {
       osonly: entry('osonly', { os: [foreignOs] }),
       wasm: entry('wasm', { cpu: ['wasm32'] }),
       host: entry('host', { cpu: [process.arch], os: [process.platform] }),
+      // Of a linux package's two builds npm takes this host's (CI and dev hosts are glibc).
+      glibc: entry('glibc', { cpu: ['x64'], os: ['linux'], libc: ['glibc'] }),
+      musl: entry('musl', { cpu: ['x64'], os: ['linux'], libc: ['musl'] }),
       plain: entry('plain', {}),
     });
+    const libc = process.platform === 'linux' && process.arch === 'x64' ? ['glibc'] : [];
     const lines: string[] = [];
     const log = vi.spyOn(console, 'error').mockImplementation((line: string) => {
       lines.push(line);
     });
     const url = await lockLane().finally(() => log.mockRestore());
     expect(lines.join('\n')).toContain(
-      'lock lane: 6 lock tarball(s): 4 prefetched, 2 skipped as native',
+      `lock lane: 8 lock tarball(s): ${4 + libc.length} prefetched, ${4 - libc.length} skipped as native`,
     );
     expect(hits.sort()).toEqual([
+      ...libc.map((name) => `GET /${name}/-/${name}-1.0.0.tgz`),
       'GET /host/-/host-1.0.0.tgz',
       'GET /osonly/-/osonly-1.0.0.tgz',
       'GET /plain/-/plain-1.0.0.tgz',
@@ -346,7 +354,12 @@ describe('lane start: only what a lane consumer can request', () => {
       410,
       expect.stringContaining(`os: "${foreignOs}"`),
     ]);
-    expect(hits).toHaveLength(4);
+    const musl = await fetch(`${url}musl/-/musl-1.0.0.tgz`);
+    expect([musl.status, await musl.text()]).toEqual([
+      410,
+      expect.stringContaining('libc: ["musl"]'),
+    ]);
+    expect(hits).toHaveLength(4 + libc.length);
   });
 });
 
@@ -365,6 +378,39 @@ describe('lane start: a slow registry', () => {
       /registry too slow at lane start: 0 of 1 tarball\(s\) verified in 0\.3 s[\s\S]*cut by the lane-start budget: .*pkg-1\.0\.0\.tgz/,
     );
   }, 10_000);
+
+  // `next`'s 46 MB beside another large tarball take over 20 s on a 3 MB/s line.
+  it('a body still arriving is waited for past the attempt deadline; one gone silent midway is not', async () => {
+    const deadlineMs = 400;
+    const run = async (parts: number) => {
+      let asked = 0;
+      const body = new Uint8Array(8).fill(parts); // its own bytes: the first run's are cached
+      const slow = await listen(
+        createServer(async (_req, res) => {
+          asked++;
+          res.writeHead(200, { 'content-length': body.length });
+          for (let n = 0; n < parts; n++) {
+            res.write(body.subarray(n, n + 1));
+            await new Promise((resolve) => setTimeout(resolve, deadlineMs / 4));
+          }
+          if (parts === body.length) res.end();
+        }),
+      );
+      writeLock('app', {
+        pkg: { resolved: `${slow}/pkg/-/pkg-1.0.0.tgz`, integrity: sri(body) },
+      });
+      const outcome = await startRegistryServer(
+        { ...lockEnv(), RIFTY_REGISTRY_UPSTREAM: `${slow}/` },
+        overrides({ fetchPolicy: { retryBaseMs: 1, deadlineMs } }),
+      ).then(
+        (server) => server.close().then(() => 'started'),
+        (error: Error) => error.message,
+      );
+      return [asked, outcome];
+    };
+    expect(await run(8)).toEqual([1, 'started']);
+    expect(await run(4)).toEqual([3, expect.stringContaining('no byte of it for 0.4 s')]);
+  }, 20_000);
 });
 
 describe('lock lane: metadata is red unless allowlisted', () => {

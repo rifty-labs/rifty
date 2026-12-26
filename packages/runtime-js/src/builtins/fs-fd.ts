@@ -5,6 +5,8 @@ import { VfsError } from '@riftydev/vfs/internal';
 import { invalidArgType, outOfRange } from '../internal/node-received.ts';
 import { fsError, withSyscall } from './fs-errors.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
+import { publicNodeProcess } from './process-public.ts';
+import { type Outputs, nameOutputs, outputsOf } from './stdio-fd-source.ts';
 
 export interface FdRecord {
   readonly file: OpenFile;
@@ -80,7 +82,9 @@ export function onHeldFile<T>(record: FdRecord, syscall: string, op: (file: Open
  */
 // TODO(backlog: runtime-js/fs-cp-replaced-file-identity)
 export function replacingFile(src: string, dst: string, copy: () => void): void {
-  if (fdTable.size === 0) {
+  const process = publicNodeProcess();
+  const outputs = outputsOf(process);
+  if (fdTable.size === 0 && !outputs.some(Array.isArray)) {
     copy();
     return;
   }
@@ -91,7 +95,10 @@ export function replacingFile(src: string, dst: string, copy: () => void): void 
   try {
     copy();
   } finally {
-    if (held !== undefined)
+    if (held !== undefined) {
       for (const record of fdTable.values()) if (record.file.ino === held) record.replaced = true;
+      const lost = (to: unknown) => (to as readonly unknown[])[1] === held;
+      nameOutputs(process, outputs.map((to) => (lost(to) ? 0 : to)) as unknown as Outputs);
+    }
   }
 }
