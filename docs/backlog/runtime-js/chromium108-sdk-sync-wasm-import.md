@@ -1,71 +1,43 @@
 ---
 area: runtime-js
 status: draft
-title: Chromium 108 SDK import rejects synchronous main-thread WASM compilation
+title: The browser floor page stops at vite build, its page has no Service Worker for esbuild's child
 created: 2026-09-28
-why: measured floor build cannot import the SDK before sandbox boot; the CJS lexer synchronously compiles a WASM module exceeding the browser main-thread limit
-sources: [docs/backlog/runtime-js/reference/chromium108-sdk-wasm-import.json, ADR-0469, ADR-0477]
-code: [packages/runtime-js/src/module-loader/cjs-static-exports.ts, apps/playground/browser-support.js, tools/floor-lane/run.mjs]
+why: the only no-COI SDK proof on Chromium 108 (and Firefox, WebKit floors) ends before the build, the flush and the reload it exists to check
+sources: [docs/backlog/runtime-js/reference/chromium108-sdk-wasm-import.json, docs/backlog/runtime-js/reference/chromium108-sdk-wasm-import-canonical.json, ADR-0469, ADR-0477, docs/adr/runtime-js/0687-the-commonjs-lexer-is-cjs-module-lexer-s-js-text-held-to-its-wasm.md]
+code: [apps/playground/browser-support.js, tools/floor-lane/run.mjs, packages/runtime-js/src/ipc/no-coi-child-transport.ts]
 ---
 
 ## Context
 
-Finding, browser-support-floor I7 record-only discovery. Run
-`floor-chromium-2026-09-27T22:57:03.755Z`, source revision
-`850eeee2640aae0793c5c629994acd20821cbf95` plus PR #362 working tree,
-Playwright 1.28.1, Chromium **108.0.5359.29**, macOS arm64.
+Until 2026-12-26 this page failed on Chromium 108 at `sdk-import`: the CommonJS lexer's `initSync` compiled 22 KB of
+wasm on the main thread, which 108 refuses over 4 KB (native `RangeError`, both JSON artifacts, 2026-09-27). The lexer is
+JS since ADR-0687 and the step is gone.
 
-Opening the headerless `/browser-support.html` fails at `sdk-import`, before
-support/boot/install. Native `RangeError`:
-`WebAssembly.Compile is disallowed on the main thread, if the buffer size is larger than 4KB. Use WebAssembly.compile, or compile on a worker thread.`
-
-Raw artifact retains the stack: Vite dependency chunk `initSync` → transformed
-`packages/runtime-js/src/module-loader/cjs-static-exports.ts:17:1`.
-Source has top-level `initSync()` from `cjs-module-lexer`; this is an actual
-product import graph, not a failed browser launch. Which public re-export brings
-the lexer to this page, the affected version range, and the repair remain unproven.
-
-User path: open the supplied protocol page on Chromium 108; SDK module import
-fails before pressing Run. Carrier recipe: `tools/floor-lane/README.md`, Chromium
-pin in ADR-0477; native failure captured verbatim in the source JSON.
-
-Compat: measured Chromium108 floor **❌ sdk-import**, not a claim about Chromium109
-or an alternative SDK build. Matrix owner: `docs/public/compat/browsers.md`.
-
-## Executed command
+Run 2026-12-26, linux x64, on `d8d5b785f` with that change, no-COI dev host (`pnpm --filter @riftydev/playground dev:no-coi`):
 
 ```sh
-PLAYWRIGHT_BROWSERS_PATH=/tmp/rifty-floor-node18 node tools/floor-lane/run.mjs --engine chromium --runner /tmp/rifty-browser-floor-data/node_modules/playwright-108 --url http://127.0.0.1:5611/browser-support.html --output /tmp/pr362-floor108-final.json
+node tools/floor-lane/run.mjs --engine chromium --url http://localhost:5981/browser-support.html --output floor108.json
+node tools/floor-lane/run.mjs --engine chromium --current --url http://localhost:5981/browser-support.html --output current.json
 ```
 
-Browser came from the official Playwright1.28.1 archive, extracted under
-Node18.20.8 after the Node24 extractor produced a truncated executable.
+| step | Chromium 108.0.5359.29 | Chromium 148.0.7778.96 |
+|---|---|---|
+| support, boot (OPFS), abort-signal facts, seed, install | pass | pass |
+| build | fail, `Vite build exit 1` | the same |
 
-## Canonical default-run confirmation
+The build's stderr, read on 148, the same with the wasm lexer put back:
+`NotImplementedError: Not implemented: child_process.spawn.service-worker (no-COI Node children require a rifty Service
+Worker that intercepts the child Worker)`. Vite loads its config through esbuild, a child process; the page asks for
+`skipServiceWorker: true`. On 108 the stderr was not read: that the cause is the same is likely, not shown.
 
-Raw artifact: `docs/backlog/runtime-js/reference/chromium108-sdk-wasm-import-canonical.json`. Same product outcome reproduced with automatic pinned
-runner/browser installation, without runner/executable overrides:
+The page's report drops the program's output, so the reason is not in it.
 
-```sh
-node tools/floor-lane/run.mjs --engine chromium --url http://127.0.0.1:5611/browser-support.html --output /tmp/pr362-floor108-canonical.json
-```
+## Question
 
-sdk-import: same native main-thread WASM >4KB RangeError; Chromium108.0.5359.29, runner1.28.1.
-Runtime sources were at `850eeee2640aae0793c5c629994acd20821cbf95`; runner repairs
-were still uncommitted after that revision. The earlier override-based artifact
-remains history. This confirms the observation, not a root cause or broader
-version range.
+Does the page register the Service Worker (the support report already probes one), or prove a build that starts no
+child? Owner: agent; trigger: the next floor run (`distribution/browser-floor-unguarded-in-ci`).
 
-## Classification
+## Challenge
 
-Browser native WASM admission × product import boundary; `false-fallback` /
-`provenance-lie` (computed prerequisites do not establish runnable import).
-No transport fault, cache key or new coordination mechanism established.
-No fake lexer, parity weakening or speculative fallback proposed.
-
-Dedup 2026-09-28: backlog titles/code + traps + declined concepts searched for
-`4KB`, `initSync`, `cjs-static-exports`, Chromium108; no matching finding.
-
-## Decisions
-
-- 2026-09-28 — capture only; I7 records product reds, no expansion of this epic into old-browser fixes. Owner: runtime-js; trigger: pickup of Chromium108 execution support. No implementation selected.
+challenge: 2026-12-26 — finding capture; no premise critic (README §Challenge)

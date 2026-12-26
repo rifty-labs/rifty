@@ -81,7 +81,7 @@ export function createCjsInteropAuthority(options: {
     // As Node: a `.ts` lexed as written keeps those names once stripped, and the reverse.
     const written = resolved.written ?? resolved.source;
     if (hit?.written === written) return hit.result;
-    const result = lexCjsStaticExports(resolved.source, resolved.id);
+    const result = lexCjsStaticExports(resolved.source);
     lexCache.set(resolved.id, { written, result });
     return result;
   }

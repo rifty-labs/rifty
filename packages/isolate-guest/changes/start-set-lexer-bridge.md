@@ -1,0 +1,1 @@
+- A fresh isolate compiles no lexer wasm at load: the CommonJS lexer is JS (ADR-0687).

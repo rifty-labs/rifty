@@ -34,7 +34,6 @@ const BUILT = [
  */
 const OUTSIDE = [
   'acorn',
-  'cjs-module-lexer',
   'semver',
   'tools/shadow-registry/generated/shadow-substitution-catalog.json',
   'tools/shadow-registry/src/internal/canonical.ts',

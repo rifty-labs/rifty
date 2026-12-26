@@ -21,18 +21,17 @@ Default `preferred` uses OPFS when available, otherwise memory with the reason i
 
 | Mode / persistence | Chrome | Edge | Firefox | Safari macOS | Chrome Android | Safari iOS | Samsung Internet | Yandex |
 |---|---|---|---|---|---|---|---|---|
-| Non-COI / ephemeral | 98 · clone · ❌108 sdk-import | 98 · clone | 114 · modules | 16.4 · decompress | 98 · clone | 16.4 · decompress | 18 · clone | ❓ exact build needed |
-| Non-COI / persistent | 108 · sync OPFS · ❌108 sdk-import | 108 · sync OPFS | 114 · modules | 26 · writable | 109 · OPFS | 26 · writable | 21 · OPFS | ❓ exact build needed |
-| COI / ephemeral | 98 · clone · ❌108 sdk-import (inferred) · ⚠108 Workbench | 98 · clone | 145 · waitAsync | ❌ credentialless | 98 · clone | ❌ credentialless | 18 · clone | ❓ exact build needed |
-| COI / persistent | 108 · sync OPFS · ❌108 sdk-import (inferred) · ⚠108 Workbench | 108 · sync OPFS | 145 · waitAsync | ❌ credentialless | 109 · OPFS | ❌ credentialless | 21 · OPFS | ❓ exact build needed |
+| Non-COI / ephemeral | 98 · clone | 98 · clone | 114 · modules | 16.4 · decompress | 98 · clone | 16.4 · decompress | 18 · clone | ❓ exact build needed |
+| Non-COI / persistent | 108 · sync OPFS · ⚠108 SDK | 108 · sync OPFS | 114 · modules | 26 · writable | 109 · OPFS | 26 · writable | 21 · OPFS | ❓ exact build needed |
+| COI / ephemeral | 98 · clone · ⚠108 Workbench | 98 · clone | 145 · waitAsync | ❌ credentialless | 98 · clone | ❌ credentialless | 18 · clone | ❓ exact build needed |
+| COI / persistent | 108 · sync OPFS · ⚠108 Workbench | 108 · sync OPFS | 145 · waitAsync | ❌ credentialless | 109 · OPFS | ❌ credentialless | 21 · OPFS | ❓ exact build needed |
 
-`❌108 sdk-import`: executed on Playwright Chromium 108.0.5359.29, headerless (non-COI)
-protocol page; `@riftydev/sdk` import itself throws (main-thread sync WASM >4KB
-refused): bundled cjs-module-lexer `initSync` runs at import, before mode or storage
-choice. `(inferred)`: COI marks follow from that SDK import graph; no COI SDK run.
-Only 108 itself failed; affected version range unmeasured;
-[finding](../../backlog/runtime-js/chromium108-sdk-sync-wasm-import.md). Edge shares
-that Chromium base, but no Edge build was run: no mark.
+`⚠108 SDK`: executed 2026-12-26 on Playwright 1.28.1's Chromium 108.0.5359.29 (linux x64), headerless
+(non-COI) protocol page, `persistence: 'required'`: `@riftydev/sdk` imports, a sandbox boots on OPFS, npm
+installs Vite 7. `vite build` exits 1 there and on Chromium 148 alike: the page registers no Service
+Worker, which esbuild's child process needs, so nothing past it is measured
+([finding](../../backlog/runtime-js/chromium108-sdk-sync-wasm-import.md)). Until 2026-12-26 the import itself
+threw on 108: a wasm lexer compiled on the main thread (ADR-0687). Edge: not run, no mark.
 
 `⚠108 Workbench`: executed 2026-11-26 on Playwright 1.28.1's Chromium 108.0.5359.29 (driven by
 Playwright 1.60, macOS arm64), whole COI browser-unit lane (ephemeral and persistent cases), PR #470

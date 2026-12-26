@@ -110,7 +110,6 @@ export default defineConfig({
       '@riftydev/runtime-js > @jitl/quickjs-wasmfile-release-sync/emscripten-module',
       '@riftydev/runtime-js > @jitl/quickjs-wasmfile-release-sync/ffi',
       '@riftydev/runtime-js > acorn',
-      '@riftydev/runtime-js > cjs-module-lexer',
       '@riftydev/runtime-js > quickjs-emscripten-core',
       '@riftydev/runtime-js > semver/functions/satisfies.js',
       '@riftydev/git > isomorphic-git',

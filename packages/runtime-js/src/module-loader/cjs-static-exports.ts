@@ -1,5 +1,5 @@
 import { type Token, tokenizer as acornTokenizer, tokTypes } from 'acorn';
-import { initSync, parse } from 'cjs-module-lexer';
+import { parse } from './cjs-lexer/generated/cjs-lexer.js';
 
 const jsonStringifyPrimordial = JSON.stringify;
 const reflectApplyPrimordial = Reflect.apply;
@@ -37,13 +37,11 @@ interface KeyEdit {
 
 type ValueToken = Token & { readonly value?: unknown };
 
-initSync();
-
-/** Node-compatible static CJS surface; pure after one synchronous WASM init. */
-export function lexCjsStaticExports(source: string, id: string): CjsStaticExports {
+/** Node-compatible static CJS surface; the lexer answers as the wasm Node runs (ADR-0687). */
+export function lexCjsStaticExports(source: string): CjsStaticExports {
   let result: ReturnType<typeof parse>;
   try {
-    result = parse(source, id);
+    result = parse(source);
   } catch {
     // Node's `cjsPreparseModuleExports`: a text the lexer refuses (a hook compiles it) names nothing.
     return { names: [], reexports: [] };
@@ -56,7 +54,7 @@ export function lexCjsStaticExports(source: string, id: string): CjsStaticExport
   // The public lexer filters unsafe getters by export name, also erasing an
   // independent assignment or safe descriptor with that name. Per-call aliases
   // preserve its exact descriptor grammar while preventing that collision.
-  const separated = parse(aliased.source, id);
+  const separated = parse(aliased.source);
   const names = new Set(result.exports);
   for (const name of separated.exports) names.add(aliased.originals.get(name) ?? name);
   return {

@@ -14,7 +14,6 @@ import {
   recordBundleInputs,
 } from '../../../tools/publishing/third-party-notices.mjs';
 import { asciiComments } from './ascii-comments.mjs';
-import { cjsLexerBytes } from './cjs-lexer-bytes.mjs';
 import { HELD_FILES, nodeStreamCore, withStreamCore } from './node-stream-core.mjs';
 
 const cwd = fileURLToPath(new URL('..', import.meta.url));
@@ -24,7 +23,7 @@ const result = await build({
   // Runtime modules capture timers/codecs at load: the shim evaluates first,
   // whatever the entry's (formatter-sorted) import order.
   inject: ['src/guest/web-shim.ts'],
-  plugins: [nodeStreamCore, cjsLexerBytes],
+  plugins: [nodeStreamCore],
   outfile: 'dist/guest.js',
   bundle: true,
   target: 'es2022',

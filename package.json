@@ -125,6 +125,8 @@
     "check:node-url-drift": "node tools/publishing/generate-node-url.mjs --check",
     "sqlite-wasm:generate": "node tools/publishing/generate-sqlite-wasm.mjs --write",
     "sqlite-wasm:rebuild": "node tools/publishing/generate-sqlite-wasm.mjs --rebuild",
+    "cjs-lexer:generate": "node tools/publishing/generate-cjs-lexer.mjs --write",
+    "check:cjs-lexer-drift": "node tools/publishing/generate-cjs-lexer.mjs --check",
     "vm-engine:generate": "node tools/publishing/generate-vm-engine.mjs --write",
     "check:vm-engine-drift": "node tools/publishing/generate-vm-engine.mjs --check",
     "module-hooks:generate": "node tools/publishing/generate-module-hooks.mjs --write",
