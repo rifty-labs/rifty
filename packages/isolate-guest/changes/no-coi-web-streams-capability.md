@@ -1,3 +1,3 @@
-- The guest bundle keeps its own `node:stream/web`, which is the realm's globals, and does not include the web streams group's browser install. The bundle grows by 243 B (25 B gzip), all from shared code:
+- The guest bundle keeps its own `node:stream/web`, which is the realm's globals, and does not include the web streams group's browser install. The bundle grows by 243 B (29 B gzip), all from shared code:
   - the group object, and its entry in runtime-js's stock list, wrapping the same module (it cannot be 0 while the guest's stream selection keeps that module, and that selection is not this change);
   - io's `untransferable` reading a constructor's `prototype` by descriptor, since the absence's `prototype` throws.
