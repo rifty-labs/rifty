@@ -56,7 +56,7 @@ Rows: `owner-inline-write.fault.test.ts` (F) › the barrier gate … unless nam
 | recoverable mutation | `workbench-project-vfs.ts:495` (no prod caller) | its place at the gate taken at the call | F › a recoverable mutation held at a barrier …; › a write held at a barrier enters the FIFO before a replacement or recoverable mutation requested after it |
 | project replace = archive import | `playground-archive-integration.ts:430` → `workbench-project-vfs.ts:514` | same | F › a project replacement held at a barrier …; › a write held at a barrier enters the FIFO before a replacement … |
 | archive export, SCM reads | `playground-archive-integration.ts:416`, `playground-session-tools-owner.ts:229` → `readConsistent` (`:292`) | its barrier's critical step | `playground-archive-integration.contract.test.ts` › never exports a two-step mutation …; F › a consistent read requested while a write is held … |
-| SCM writes | `playground-session-tools-owner.ts:347` `mutateScm` | package FIFO at its call; not through the gate (as on main) | — not a project-VFS admission; backlog `scm-mutations-bypass-publication-admission` |
+| SCM writes | `playground-session-tools-owner.ts:347` `mutateScm` | package FIFO at its call; not through the gate (as on main) | — not a project-VFS admission; backlog `playground/scm-mutations-bypass-project-vfs-admission` |
 | session tools flush / SCM settle / `beforeExit` | `playground-session-tools-owner.ts:215,219,426`, `workbench-project-runtime.ts:480` | barrier only, no FIFO slot | F › stays queued … › a publication barrier and a consistent read |
 | install, ensure, reset, project switch | package FIFO `dispatch` (`package-acquisition-authority.ts`) | at dispatch; not through the gate (as on main) | F › stays queued behind … (each kind) |
 | writes beside install scripts | `InstallWindows` inside the FIFO entry | in the turn the window passes them | F › a write during install scripts passes the install in its turn … |
@@ -120,6 +120,7 @@ writes held, as on main.
   › a redirect keeps exactly the lines …). Not bash: a read in the same command's turn does not
   see that turn's deferred bytes (`cat missing log 2>log` prints nothing); main's guard never
   answered in its turn, so it did not either; under a guard that does (shell embedders), main
-  did. Backlog `redirect-bytes-visible-to-same-command-read`.
+  did. Backlog `shell/redirect-behind-guard-differs-from-bash`. A deferred sink whose bytes another
+  path already sent ignores its own deferral (no `settle` spin).
 - `InstallWindows` (ADR-0309) drains by the same `loop`; a write an install keeps waiting is
   told `waits` in the turn its window drain finds nothing to pass, as before.
