@@ -234,4 +234,7 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   `start-bin` (`withoutPreviewRouting`), which refuses after its net check, before its claim:
   `Not implemented: sandbox.toolchain.startBin (the service worker's preview routing is not in this
   sandbox: add the 'net' capability)`; without net the refusal names the network, whatever the SW. No
-  new request, message, `import()` or await.
+  new request, message, `import()` or await. Bytes, esbuild from sources (min, chrome148), min/gzip:
+  `./sw` 17072/6043 → 17173/6047 (the stated parts, the interceptor's prefix and token fields);
+  without preview routing 2860/1376 (−14313/−4671 against `./sw`). Weak spot: a workbench page's
+  control proof does not name the missing part (it times out on a PONG with no token).

@@ -466,22 +466,27 @@ test("a composition with net beside a service worker without preview routing: st
               () => 'started',
               (error: Error) => ({ name: error.name, message: error.message }),
             );
+        const failed = (error: Error) => `${error.name}: ${error.message}`;
+        const fork = () =>
+          sandbox.toolchain
+            .runBin({ cwd: '/absent', binPath: '/absent/node_modules/.bin/fork', args: [] })
+            .then((outcome: { exitCode: number }) => outcome.exitCode, failed);
+        // A child reaches the owner's files through the sync-fs bridge. After the program, a
+        // refusal settles within its message, before the next one's turn.
+        const exitCode = await fork();
         const together = await Promise.all([serve(), serve()]);
         const started = await text('/absent/started.txt');
-        // Nothing claimed: the realm takes an eval, and a runBin whose child reaches the owner's
-        // files through the sync-fs bridge.
-        const failed = (error: Error) => `${error.name}: ${error.message}`;
+        // Nothing claimed: the realm takes an eval and a runBin next.
         const evaluated = await sandbox.runtime
           .eval('1')
           .then((outcome: { ok: boolean }) => outcome.ok, failed);
-        const exitCode = await sandbox.toolchain
-          .runBin({ cwd: '/absent', binPath: '/absent/node_modules/.bin/fork', args: [] })
-          .then((outcome: { exitCode: number }) => outcome.exitCode, failed);
+        const after = await fork();
         return {
           swError: sandbox.swError ?? null,
           together,
           started,
           evaluated,
+          after,
           forked: {
             exitCode,
             child: await text('/absent/child.txt'),
@@ -502,6 +507,7 @@ test("a composition with net beside a service worker without preview routing: st
     ],
     started: 'missing',
     evaluated: true,
+    after: 0,
     forked: { exitCode: 0, child: 'child', closed: '0' },
   });
 });
