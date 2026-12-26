@@ -14,14 +14,12 @@ import {
   setDefaultProcessOutputSink,
 } from '@riftydev/runtime-js/internal';
 import { syncMirror } from '@riftydev/vfs/internal';
-import { serveProgramPorts } from './no-coi-served-ports.ts';
 import { startResidentNodeEntry } from './resident-node-entry.ts';
 
 export const noCoiNet = {
   installHttpRegistry,
   openProgramNet,
   realmHeld,
-  serveProgramPorts,
   startBin,
 };
 

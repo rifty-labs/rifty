@@ -83,7 +83,7 @@ it('a fresh connection can use copied options, the assigned connection cannot ch
 });
 
 it('a preview bridge cannot prove a same-realm connection', async () => {
-  const bridge = bridgeCrossRealmPreview(port, { timeoutMs: 50 });
+  const bridge = bridgeCrossRealmPreview(port);
   registerPort(port, bridge);
   const agent = new http.Agent();
   agent.createConnection = (o) => net.connect(o);
@@ -362,7 +362,7 @@ it('a superseded or duplicate success cannot reassign the live socket', async ()
 });
 
 it('the base connection also withholds readiness for a preview bridge', async () => {
-  const bridge = bridgeCrossRealmPreview(port, { timeoutMs: 50 });
+  const bridge = bridgeCrossRealmPreview(port);
   registerPort(port, bridge);
   const agent = new http.Agent();
   const base = agent.createConnection;

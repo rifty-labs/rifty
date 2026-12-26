@@ -8,6 +8,7 @@ import {
   endRun,
   inheritPortTable,
   leavePort,
+  ownsPort,
   portOwner,
   portTableForWorker,
   takePort,
@@ -55,9 +56,10 @@ it('tells which run has a port, while that one lives', () => {
   expect(portOwner(80)).toBe(0);
   as(a, () => takePort(80));
   expect(portOwner(80)).toBe(a.run);
+  expect([as(a, () => ownsPort(80)), ownsPort(80)]).toEqual([true, false]);
   endRun(a.run);
-  expect(portOwner(80)).toBe(0);
-  expect(as(undefined, () => portOwner(80))).toBe(0); // No table.
+  expect([portOwner(80), as(a, () => ownsPort(80))]).toEqual([0, false]);
+  expect(as(undefined, () => [portOwner(80), ownsPort(80)])).toEqual([0, true]); // No table.
 });
 
 it('is marked dead once, by whoever knows first', () => {

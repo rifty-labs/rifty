@@ -59,7 +59,7 @@ export const httpMatrix = {
     [
       '`server.close()`',
       '⚠️',
-      'Frees the port at once; `close`, the callback and the end of the process wait for answers still being given and for upgraded connections. Finishes wherever Node finishes it on the axes of parity `http/server-close-matrix` (upload × answer × who reads it, who leaves × one or two processes); outside them an `Expect: 100-continue` client waits for a 100 that is not sent (`net/http-server-continue-and-socket-members`). Can finish earlier than Node: once the program gave the whole answer (`end()`, or all its `Content-Length` says) neither an upload still arriving nor a client still reading holds it, nor does one that took nothing for 2 s while the program waits for `drain`; that client still gets its answer (one that ended by its `Content-Length` leaves `res` without `close` until `end()` or until its client is known to have left; the preview does not tell), 2 s late to another process if the program calls `process.exit()` in the callback, and not at all if it does so in the turn of `end()` (`net/process-exit-drops-given-reply`). A `net.Server` waits for none of its connections, nor does the process then: only the end of its socket tells that a raw reply is whole, and it goes out then (`net/net-framed-reply-framing`). A client that leaves an upload nobody reads is noticed at once after the head went out; an upload cut in another process never opened a connection. A preview request still in flight then can get 502, not its reply (`service-worker/preview-reply-lost-on-server-close`)',
+      'Frees the port at once; `close`, the callback and the end of the process wait for answers still being given and for upgraded connections. Finishes wherever Node finishes it on the axes of parity `http/server-close-matrix` (upload × answer × who reads it, who leaves × one or two processes); outside them an `Expect: 100-continue` client waits for a 100 that is not sent (`net/http-server-continue-and-socket-members`). Can finish earlier than Node: once the program gave the whole answer (`end()`, or all its `Content-Length` says) neither an upload still arriving nor a client still reading holds it, nor does one that took nothing for 2 s while the program waits for `drain`; that client still gets its answer (one that ended by its `Content-Length` leaves `res` without `close` until `end()` or until its client is known to have left; the preview does not tell), 2 s late to another process if the program calls `process.exit()` in the callback, and not at all if it does so in the turn of `end()` (`net/process-exit-drops-given-reply`). A `net.Server` waits for none of its connections, nor does the process then: only the end of its socket tells that a raw reply is whole, and it goes out then (`net/net-framed-reply-framing`). A client that leaves an upload nobody reads is noticed at once after the head went out; an upload cut in another process never opened a connection.',
     ],
     [
       '`listen` on a bound port',
@@ -135,9 +135,9 @@ export const httpMatrix = {
     ],
     ['Streaming responses', '✅', 'SSE chunks, long-poll delay, one chunk per `write()`'],
     [
-      'Unbounded preview bodies',
+      'Answers shown in the preview',
       '⚠️',
-      'Delivered only where true stream transfer exists; buffered cross-realm paths fail loud (HTTP 502 naming the ceiling) instead of hanging on unending SSE/NDJSON bodies. A page that aborts before the head is not heard by the server (`net/preview-leaves-before-the-head`)',
+      "COI and no-COI. SSE, NDJSON and any other body arrive as the server writes them, with backpressure past 2.5 MiB (Chromium takes up to about 60 MB of a body its page does not read, from Node too), and have no time limit; a page that cancels, aborts, removes its iframe or goes elsewhere closes `req` and `res`; a server process that ends breaks its open bodies, and an `EventSource` finds the next one on that port (`tests/browser-unit/preview-streams.spec.ts`). A request nobody answers waits, as in a browser. Not Node: a head has to come within about 5 minutes (Chromium's limit for a service worker, then `Failed to fetch`); a page that aborts before the head is not heard by the server (`net/preview-leaves-before-the-head`); where nobody listens the page gets a 502 with the reason, not a failed connection (an `EventSource` gets that); a process's end is told about 2 s late; an HTML answer is shown once it is whole, as the WebSocket bridge goes into it",
     ],
     ['Header reassignment / status codes', '✅', 'Pinned by parity cases'],
     [
@@ -309,7 +309,7 @@ export const httpMatrix = {
   limitations: [
     'Networking is browser-local: servers bind a rifty port registry and preview dispatch, not native sockets.',
     'Raw TCP connect APIs throw directed `NotImplementedError`s; external WebSocket egress is supported through the browser WebSocket primitive, not TCP.',
-    'Preview delivery needs true `ReadableStream` transfer for unbounded bodies. Buffered cross-realm paths fail loud (HTTP 502 naming the ceiling) rather than silently buffering forever.',
+    'The preview needs a browser that can hand a `ReadableStream` to a service worker (Chromium does): elsewhere a body is collected first, and `text/event-stream` is a 502 that names it.',
     '`node:https` client `request`/`get` egress runs over the browser-validated `fetch`; TLS server/socket controls (`createServer`/cert material/`rejectUnauthorized:false`) and loopback `https:` remain out of reach and throw.',
   ],
 };

@@ -1,13 +1,7 @@
 import { createRequire } from 'node:module';
 import hostProcess from 'node:process';
 import { parentPort, workerData } from 'node:worker_threads';
-import {
-  dispatchToPort,
-  listPorts,
-  onRegistryChange,
-  portsHoldLoop,
-  serveCrossRealmPreview,
-} from '@riftydev/net';
+import { listPorts, onRegistryChange, portsHoldLoop } from '@riftydev/net';
 import { registerNetBuiltins } from '@riftydev/net/register-builtins';
 import {
   SyncRpcFsSync,
@@ -385,12 +379,6 @@ async function runConfiguredNodeEntry(spec: WorkerSpawnSpec): Promise<void> {
     // ADR-0594: a program's drain runs from launch, as the Workbench bootstrap's.
     drainFromLaunch: true,
     awaitDrain: () => awaitDrain({ capMs: Number.POSITIVE_INFINITY, hasRef: portsHoldLoop }),
-    servePreview: (port) =>
-      serveCrossRealmPreview(
-        port,
-        async (request) => dispatchToPort(port, request),
-        launch.previewScope === undefined ? {} : { scope: launch.previewScope },
-      ),
     postListening: (ports) => postNodeProcessListeningControl(proc, ports, launch.previewScope),
     exit: (...code) => nodeExit(...code),
     exitNaturally: () => exitNodeProcessAfterJobs(proc),

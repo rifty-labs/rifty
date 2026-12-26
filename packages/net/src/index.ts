@@ -53,16 +53,7 @@ export type {
   WsMessage,
 } from './ws.ts';
 
-// ADR-0043 — cross-realm preview-port bridge for Vite-in-Worker (M11 / A-026).
-// Bridges page-realm `dispatchToPort()` to a Worker-realm handler over
-// `BroadcastChannel`. Symmetric with the HMR bridge primitive in
-// `BridgedWebSocketServer`.
-export {
-  bridgeCrossRealmPreview,
-  previewPortChannelUrl,
-  serveCrossRealmPreview,
-  PREVIEW_PORT_FRAME_VERSION,
-} from './cross-realm/preview-port.ts';
+export { bridgeCrossRealmPreview } from './cross-realm/preview-port.ts';
 export { leaveRealm } from './cross-realm/realm-life.ts';
 export { getPreviewTransportError } from './cross-realm/preview-transport-error.ts';
 // ADR-0186 — cross-realm bind-claim window knob (the `listen()` claim defers
@@ -78,5 +69,4 @@ export {
 export type {
   CrossRealmPortHandler,
   PreviewDispatchStruct,
-  PreviewPortScopeOptions,
 } from './cross-realm/preview-port.ts';

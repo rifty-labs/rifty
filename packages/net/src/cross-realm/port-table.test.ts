@@ -111,12 +111,27 @@ it('a port that changes hands as the request goes out is reset, the next server 
 });
 
 it('a server that has the port but did not hear the request yet gets it once', async () => {
-  inAnother(() => takePort(3006));
+  takePort(3006);
   const answer = ask(3006, 'POST', 20);
   await new Promise((resolve) => setTimeout(resolve, 5));
   let served = 0;
   const stop = serveSiblingRealms(3006, () => new Response(`${++served}`));
   expect(await (await answer).text()).toBe('1');
   expect(await (await ask(3006)).text()).toBe('2');
+  stop();
+});
+
+it('a thread that runs on past its process does not answer for a port that is another’s', async () => {
+  let served = 0;
+  const stop = serveSiblingRealms(3007, () => new Response(`${++served}`));
+  const owner = inAnother(() => takePort(3007));
+  const beside = new BroadcastChannel(portName(3007));
+  const answer = ask(3007, 'GET', 20);
+  // The request, then the question who heard it.
+  for (const _frame of ['open', 'probe']) await once(beside as never, 'message');
+  beside.close();
+  endRun(owner);
+  await expect(answer).rejects.toMatchObject({ code: 'ECONNRESET' });
+  expect(served).toBe(0);
   stop();
 });

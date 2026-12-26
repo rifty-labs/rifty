@@ -65,7 +65,7 @@ import {
   type SwProtocolVersionMismatchError,
   createTransportErrorToken,
 } from './protocol.ts';
-import { routePreview } from './route-preview.ts';
+import { forEventSource, routePreview } from './route-preview.ts';
 
 export { canTransferReadableStream, packSerializedResponse } from './body-transport.ts';
 export { FirstWindowOwnerBinding } from './owner-binding-window.ts';
@@ -361,7 +361,7 @@ export function createPreviewInterceptor(
         clientId,
         binding,
         transportErrorToken,
-      ),
+      ).then((answer) => forEventSource(event.request, answer, transportErrorToken)),
     );
   };
 

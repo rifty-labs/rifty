@@ -42,6 +42,29 @@ function previewErrorResponse(body: string, status: number, transportErrorToken:
 }
 
 /**
+ * An `EventSource` connects again after a lost connection, not after a broken answer of a service
+ * worker (Chromium: canceled) or one that is no event stream. So a server that is gone is a failed
+ * connection, and one that goes ends its stream.
+ */
+export function forEventSource(request: Request, answer: Response, token: string): Response {
+  // No `fetch` has both unless it asks for them.
+  if (request.headers.get('accept') !== 'text/event-stream' || request.cache !== 'no-store')
+    return answer;
+  if (answer.headers.get(PREVIEW_TRANSPORT_ERROR_HEADER) === token) return Response.error();
+  const reader = answer.body?.getReader();
+  if (reader === undefined) return answer;
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      const { done, value } = await reader.read().catch(() => ({ done: true, value: undefined }));
+      if (done || value === undefined) controller.close();
+      else controller.enqueue(value);
+    },
+    cancel: (reason) => reader.cancel(reason),
+  });
+  return new Response(body, answer);
+}
+
+/**
  * Forward a matched preview fetch to the owning client and translate the
  * reply back into a {@link Response}. Returns 503 when the owner cannot be
  * resolved, the handshake times out, the client posts a mismatched protocol

@@ -15,9 +15,8 @@ Each line is a record that disagrees with the code. Two kinds:
 **(E) plain edit** — a backlog/README/features-doc file, fix in place.
 **(A) ADR-process** — touches an active (immutable) ADR; reconcile via `docs/adr/README.md` "Historical references" / a superseding ADR, never by rewriting the ADR body.
 
-- **(E) Shipped perf items still `status:active`.** io-bytes-to-string, fssync-statsync-or-null, syncrpc-v2-waitasync-binary-ring, setimmediate-drain-order, cross-realm-dispatchstruct-fast-path, buffer-accessor-dataview-cache, none-items-quick-wins all shipped but read open. Flip to done / point at the real ADR (ADR-0082..ADR-0086).
+- **(E) Shipped perf items still `status:active`.** io-bytes-to-string, fssync-statsync-or-null, syncrpc-v2-waitasync-binary-ring, setimmediate-drain-order, buffer-accessor-dataview-cache, none-items-quick-wins all shipped but read open. Flip to done / point at the real ADR (ADR-0082..ADR-0086).
 - **(E) ADR README band overstated.** `docs/adr/README.md` Numbering says the provisional 0081–0093 band "materialised … 0082–0093 as ADRs"; only ADR-0082..ADR-0087 exist. Correct to 0082–0087.
-- **(E) ADR-number pre-claim collision.** Parked 0048-successor item (`end-to-end-page-worker-readablestream`) pre-claims "ADR-0093", already assigned to the shell parity harness. Drop the pre-claim; let `adr:new` allocate when the supersession is authored.
 - **(E) terminal-features.md overclaim.** Reference doc claims in-package exit-code / overview-ruler decorations; `@riftydev/terminal` renders none (host-owned). Correct the doc.
 - **(A) ADR-0070 D7 release record.** Records an NPM_TOKEN release; shipped CI is tokenless OIDC (`.github/workflows/release.yml`) whose comments contradict the ADR. IRREVERSIBLE → amend/supersede ADR-0070; the pivot currently lives only in `docs/public/publishing.md`.
 - **(A) ADR-0017 scope statement stale.** Claims net is fully-buffered with streaming deferred; streaming body + chunked TE + v2 cross-realm frames shipped. Addendum also cites `adapters/hmr-bridge.ts` (actual path `glue/hmr-bridge.ts`). Superseding note.

@@ -1088,10 +1088,7 @@ async function assertNodeCliEvalPreview(
   }).finally(() => cleanupControl());
 
   const { bridgeCrossRealmPreview } = await import('@riftydev/net');
-  const previewBridge = bridgeCrossRealmPreview(expectation.port, {
-    scope: previewScope,
-    timeoutMs: NODE_CLI_EVAL_PREVIEW_TIMEOUT_MS,
-  });
+  const previewBridge = bridgeCrossRealmPreview(expectation.port);
   try {
     const response = await previewBridge(
       new Request(`http://preview.local:${String(expectation.port)}/`),

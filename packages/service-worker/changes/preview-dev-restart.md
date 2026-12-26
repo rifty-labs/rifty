@@ -1,0 +1,1 @@
+- An `EventSource` in the preview connects again when its server ends or is not there yet: it gets a failed connection or an end of stream, where Chromium gives up on a 502 and on a broken body from a service worker (ADR-0688).

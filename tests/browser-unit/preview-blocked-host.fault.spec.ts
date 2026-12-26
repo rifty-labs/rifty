@@ -345,11 +345,11 @@ test('[fault: false-fallback] real Vite without allowedHosts relays 403 Blocked 
             injectBlockedHost &&
             typeof message === 'object' &&
             message !== null &&
-            (message as { type?: string }).type === 'request'
+            'requestId' in message
           ) {
             const req = message as {
               url?: string;
-              headers?: Record<string, string>;
+              headers?: [string, string][];
             };
             if (typeof req.url === 'string') {
               const m = /^http:\/\/localhost:(\d+)(\/.*)?$/.exec(req.url);
@@ -359,7 +359,7 @@ test('[fault: false-fallback] real Vite without allowedHosts relays 403 Blocked 
                 return origPostMessage.call(this, {
                   ...req,
                   url: req.url.replace(`localhost:${portStr}`, disallowedAuthority),
-                  headers: { ...(req.headers ?? {}), host: disallowedAuthority },
+                  headers: [...(req.headers ?? []), ['host', disallowedAuthority]],
                 });
               }
             }

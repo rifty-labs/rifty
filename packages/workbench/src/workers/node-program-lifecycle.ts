@@ -3,7 +3,7 @@
  * one drain waits for listeners and runtime handles after entry return.
  * The supervised child is serve:true; this owner sends its natural exit.
  */
-import { serveCurrentPorts, watchServedPorts } from './port-watch.ts';
+import { watchPorts } from './port-watch.ts';
 
 interface ProcessExitLike {
   code?: unknown;
@@ -31,8 +31,6 @@ export interface NodeLifecycleDeps {
    * `-e` drains after its run, which owns that drain.
    */
   readonly drainFromLaunch: boolean;
-  /** Wire `/preview/<port>/` for a listened port; returns a teardown. */
-  readonly servePreview: (port: number) => () => void;
   /** Report the CURRENT listened port set to the owner (rifty:node-listening). */
   readonly postListening: (ports: number[]) => void;
   /**
@@ -70,20 +68,13 @@ export async function runNodeProgramLifecycle(deps: NodeLifecycleDeps): Promise<
   };
   // Subscribe BEFORE running the entry: a synchronous listen() during import can
   // never race the subscription (the loop also re-reads listPorts each pass).
-  // A port answers other processes at once: its `'listening'` listener may keep the thread. The
-  // owner hears of it below, once the entry has not thrown.
-  const served = new Map<number, () => void>();
-  const unsubscribePorts = deps.onPortsChange(() => {
-    serveCurrentPorts({ ...deps, served });
-    wake();
-  });
+  // The owner hears of a port below, once the entry has not thrown.
+  const unsubscribePorts = deps.onPortsChange(wake);
 
   let stopPreview: (() => void) | undefined;
   const cleanup = (): void => {
     unsubscribePorts();
     stopPreview?.();
-    for (const tear of served.values()) tear();
-    served.clear();
   };
   let entryOutcome: EntryOutcome | null = null;
   const currentEntryOutcome = (): EntryOutcome | null => entryOutcome;
@@ -140,12 +131,10 @@ export async function runNodeProgramLifecycle(deps: NodeLifecycleDeps): Promise<
 
     const ports = deps.listPorts();
     if (ports.length > 0 && stopPreview === undefined) {
-      stopPreview = watchServedPorts({
+      stopPreview = watchPorts({
         listPorts: deps.listPorts,
         subscribe: deps.onPortsChange,
-        servePreview: deps.servePreview,
         post: deps.postListening,
-        served,
       });
     }
 

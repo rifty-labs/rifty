@@ -1,0 +1,1 @@
+- `createSandbox`: the preview of a program streams its answers, server-sent events too, and has no 30 s limit (ADR-0688).
