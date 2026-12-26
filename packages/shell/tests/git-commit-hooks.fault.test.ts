@@ -1,5 +1,5 @@
 import type { VfsMutationGuard } from '@riftydev/vfs';
-import { MemoryFsSync } from '@riftydev/vfs/internal';
+import { MemoryFsSync, VfsError } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import { Shell } from '../src/index.ts';
 import { ENV } from './_host-git.ts';
@@ -71,6 +71,41 @@ for (const guarded of [false, true])
       expect((await shell.run('git log --format=%s')).stdout).toBe('inner\nbase\n');
       expect(pending()).toEqual([]);
     });
+    for (const args of ['', '-a', '../a'])
+      it(`another commit cannot replace the message a hook has: ${args} [fault: concurrent-same-key]`, async () => {
+        const { shell, outer, fs, hook } = await repo();
+        await shell.run('git add a');
+        // Without the variable it is the commit of another terminal.
+        hook(
+          'if grep -q second "$1"; then exit 1; fi; unset GIT_INDEX_FILE; git commit -m second -a; echo "second: $?"',
+          'commit-msg',
+        );
+        const result = await outer.run(`git commit -qm first ${args}`);
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(result.stderr).toMatch(/^fatal: another git commit .*\nsecond: 128\n$/);
+        expect((await shell.run('git log --format=%s')).stdout).toBe('first\nbase\n');
+        fs.rmSync('/r/.git/hooks/commit-msg', {});
+        const next = await shell.run('git commit --allow-empty -qm third');
+        expect(next.exitCode, next.stderr).toBe(0);
+      });
+    it('a failed cleanup does not hide what went wrong [fault: storage]', async () => {
+      const { shell, outer, fs, hook } = await repo();
+      hook('echo checked');
+      const [rm, rename] = [fs.rmSync.bind(fs), fs.renameSync.bind(fs)];
+      fs.rmSync = (path, options = {}) => {
+        if (path.includes('next-index-')) throw new VfsError('EIO', path);
+        rm(path, options);
+      };
+      fs.renameSync = (from, to) => {
+        if (from.endsWith('/index.rifty')) throw new VfsError('EIO', from);
+        rename(from, to);
+      };
+      const result = await outer.run('git commit -qam next');
+      expect(result.exitCode).not.toBe(0);
+      const oid = (await shell.run('git rev-parse HEAD')).stdout.trim();
+      expect(result.stderr).toContain(`the commit ${oid} is made`);
+      expect(result.stderr).toContain('next-index-');
+    });
     it('a hook reads EOF, not the input of the commit', async () => {
       const { outer, hook } = await repo();
       hook('if read line; then echo "got $line"; else echo eof; fi');
@@ -132,4 +167,16 @@ it('a hook that moves .git away stops the commit [fault: concurrent-same-key]', 
   const result = await outer.run('git commit -qam next');
   expect(result.exitCode).toBe(128);
   expect(fs.existsSync('/r/.git')).toBe(false);
+});
+
+it('a link in place of the message file is refused by name', async () => {
+  const { outer, shell, fs } = await setup();
+  fs.rmSync('/r/.git/COMMIT_EDITMSG', { force: true });
+  fs.symlinkSync('/r/a', '/r/.git/COMMIT_EDITMSG');
+  const result = await outer.run('git commit -qam next');
+  expect([result.exitCode, result.stderr]).toEqual([
+    128,
+    'Not implemented: git.commit.message-symlink\n',
+  ]);
+  expect((await shell.run('cat a; git log --format=%s')).stdout).toBe('two\nbase\n');
 });

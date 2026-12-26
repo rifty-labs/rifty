@@ -86,6 +86,19 @@ export async function freeRepositoryTurn<T, R>(
   );
 }
 
+/**
+ * `COMMIT_EDITMSG` is one file for all commits, and a hook has it outside the turn. The result lets
+ * it go; none when another commit has it.
+ */
+export const takeMessageFile = (repository: Repository): Promise<(() => void) | undefined> =>
+  new Promise((resolve, reject) => {
+    navigator.locks
+      .request(`${lockName(gitDirOf(repository))}:message`, { ifAvailable: true }, (lock) =>
+        lock ? new Promise<void>((free) => resolve(free)) : resolve(undefined),
+      )
+      .catch(reject);
+  });
+
 const BUSY = Symbol('busy');
 
 /**

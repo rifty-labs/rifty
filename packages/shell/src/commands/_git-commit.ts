@@ -320,6 +320,7 @@ async function* commit(
   const msg = '.git/COMMIT_EDITMSG';
   const path = joinPath(root, msg);
   if (lstatOrNull(fs, path)?.isSymbolicLink) throw lacking(COMMIT, 'message-symlink');
+  if (has('prepare-commit-msg') || (verify && has('commit-msg'))) await index.holdMessage();
   fs.writeFileSync(path, new TextEncoder().encode(message ? `${message}\n` : ''));
   const prepare = hook(
     'prepare-commit-msg',
@@ -380,6 +381,7 @@ export async function doCommit(
     ctx.stderr.write(UNMERGED);
     return 128;
   } finally {
-    await index.clear();
+    // What went wrong before it is what the user needs.
+    await index.clear().catch((error) => ctx.stderr.write(`warning: ${error}\n`));
   }
 }

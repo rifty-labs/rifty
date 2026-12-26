@@ -739,7 +739,7 @@ describe.skipIf(!AVAILABLE)('git push beside git', () => {
     expect(rifty.said).toMatchObject([
       { code: 0, err: '' },
       { code: 0, err: '' },
-      { code: 0, err: expect.stringContaining('skipped pre-push') },
+      { code: 0, err: expect.stringContaining('does not run these git hooks: pre-push') },
     ]);
   });
 

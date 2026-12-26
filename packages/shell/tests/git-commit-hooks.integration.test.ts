@@ -158,6 +158,24 @@ for (const args of [['-a'], ['a']]) {
   });
 }
 
+for (const phase of ['prepare-commit-msg', 'commit-msg'])
+  for (const args of [[], ['-a'], ['a']])
+    it(`a commit in ${phase} moves HEAD on commit ${args} [fault: concurrent-same-key]`, async () => {
+      const { git, rifty } = await session(
+        (r) => {
+          changes(r);
+          hook(
+            r,
+            phase,
+            'case "$(cat "$1")" in outer*) git commit --allow-empty -nqm inner;; esac',
+          );
+        },
+        [['commit', '-m', 'outer', ...args]],
+      );
+      expect(git.said).toMatchObject([{ code: 128 }]);
+      expect(rifty).toEqual(git);
+    });
+
 it('the whole .git is replaced by its copy during a hook', async () => {
   const { git, rifty } = await session(
     (r) => {

@@ -1,7 +1,7 @@
 import { type NextCommit, isGitNotFound, makeGit } from '@riftydev/git';
 import type { Vfs } from '@riftydev/vfs';
 import { guardVfsMutations, joinPath } from '@riftydev/vfs/internal';
-import { queuedRepositoryTurn, repositoryTurn } from '../repository-lock.ts';
+import { queuedRepositoryTurn, repositoryTurn, takeMessageFile } from '../repository-lock.ts';
 import type { CommandContext } from '../types.ts';
 import { findRepoRoot } from './_git-gitfile.ts';
 import { hookIndex } from './_git-global.ts';
@@ -26,6 +26,7 @@ export function commitIndex(g: Git, root: string, ctx: CommandContext) {
   let before: Uint8Array | null;
   let tip: string | undefined;
   let client = g;
+  let freeMessage: (() => void) | undefined;
 
   return {
     get path() {
@@ -44,6 +45,16 @@ export function commitIndex(g: Git, root: string, ctx: CommandContext) {
       fs.writeFileSync(file, bytes);
       const env = { ...ctx.env, GIT_INDEX_FILE: file };
       client = makeGit({ fs: gitFs({ ...ctx, env }, root), dir: root });
+    },
+    /** For the hooks to come. A commit inside a hook is told by the variable each hook gets. */
+    async holdMessage() {
+      if (ctx.env.GIT_INDEX_FILE) return;
+      freeMessage = await takeMessageFile({ fileSystem: fs, root });
+      if (!freeMessage)
+        throw new GitUsageError(
+          'another git commit runs its hooks in this repository; try again when it ends',
+          128,
+        );
     },
     async check(tree?: string) {
       const actual = await head(g);
@@ -69,6 +80,7 @@ export function commitIndex(g: Git, root: string, ctx: CommandContext) {
       return !file || only ? next : { ...next, index: fs.readFileBytesSync(file) };
     },
     async clear() {
+      freeMessage?.();
       if (!file) return;
       const path = file;
       file = undefined;
@@ -98,10 +110,7 @@ export async function commitTurns(steps: CommitSteps, ctx: CommandContext, root:
   const step = async () => {
     try {
       ctx.signal?.throwIfAborted();
-      if (
-        (await findRepoRoot(vfs, ctx.cwd)) !== root ||
-        joinPath(fileSystem.realpathSync(root), '.git') !== path
-      )
+      if ((await findRepoRoot(vfs, ctx.cwd)) !== root)
         throw new GitUsageError('repository root changed while waiting to commit', 128);
       return { result: await steps.next(passed) };
     } catch (error) {
