@@ -48,6 +48,7 @@ import {
   renderImportBinding,
 } from './esm-declaration-plan.ts';
 import type { EsmReplacement } from './esm-edits.ts';
+import { skipTrivia } from './source-trivia.ts';
 
 interface AnyNode {
   readonly type: string;
@@ -205,15 +206,31 @@ function bodyNames(list: readonly AnyNode[]): string[] {
 
 // --- edits ----------------------------------------------------------------------------------
 
-/** Replaces `[start, end)` (never an insertion: each edit replaces source text). */
-function emit(ctx: Ctx, start: number, end: number, text: string, binding?: ImportBinding): void {
+/**
+ * Replaces `[start, end)` (never an insertion: each edit replaces source text). `called`: `text`
+ * ends in the parenthesis of the binding's call.
+ */
+function emit(
+  ctx: Ctx,
+  start: number,
+  end: number,
+  text: string,
+  binding?: ImportBinding,
+  called = false,
+): void {
   // The first rewrite at a statement start that opens with `(` gets the `;` ASI would have put
   // before the original name.
   const asi = text.startsWith('(') && ctx.listStatementStarts.delete(start) ? ';' : '';
   const full = asi + text;
-  const read = binding && importBindingRead(binding, full);
+  if (!binding) {
+    ctx.edits.push({ start, end, text: full });
+    return;
+  }
+  const read = importBindingRead(binding, full);
   ctx.edits.push(
-    read === undefined ? { start, end, text: full } : { start, end, text: full, read },
+    called
+      ? { start, end, text: full, read, call: full.length - 1 }
+      : { start, end, text: full, read },
   );
 }
 
@@ -453,8 +470,15 @@ function walk(node: unknown, ctx: Ctx): void {
 /** A call's callee or a tag: an import there is called with no receiver. */
 function walkCallee(callee: AnyNode, ctx: Ctx): void {
   const binding = callee.type === 'Identifier' ? importAt(ctx, callee.name as string) : undefined;
-  if (binding) emit(ctx, callee.start, callee.end, renderImportBinding(binding, true), binding);
-  else walk(callee, ctx);
+  if (!binding) {
+    walk(callee, ctx);
+    return;
+  }
+  const text = renderImportBinding(binding, true);
+  // Node places the call at the name, however far its parenthesis is: they are kept together.
+  const next = skipTrivia(ctx.source, callee.end);
+  if (ctx.source[next] === '(') emit(ctx, callee.start, next + 1, `${text}(`, binding, true);
+  else emit(ctx, callee.start, callee.end, text, binding);
 }
 
 function walkFunction(fn: AcornFunction, ctx: Ctx): void {

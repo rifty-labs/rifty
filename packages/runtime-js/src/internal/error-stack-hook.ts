@@ -10,7 +10,7 @@
  * Once a `vm` offset script ran (ADR-0450) the slot becomes an accessor that
  * hands every hook projected CallSites. So does a module whose source assigns
  * `prepareStackTrace`: its hook reads the files of the modules (ADR-0638). The
- * default writes them projected by itself (ADR-0671).
+ * default writes them projected by itself (ADR-0682).
  *
  * Realm-wide, not module-wide: a production realm can load two bundles with a
  * copy of this module each (kernel worker + node-entry); the first copy's owner
@@ -26,6 +26,7 @@ import {
   projectTrace,
   sourceColumn,
   sourceURLOf,
+  traceText,
 } from '../builtins/vm/callsite-projection.ts';
 import { withoutNames } from './async-context-text.ts';
 
@@ -113,7 +114,7 @@ function projectGuestHook(): void {
 /**
  * The loader compiled the module `file` under this `sourceURL` from a rewrite that moved these
  * columns, behind `prefix` characters on line 1. V8 gives such code no file name, the text's columns
- * and `eval` for a function with no name (ADR-0671).
+ * and `eval` for a function with no name (ADR-0682).
  */
 export function setModuleFrames(
   url: string,
@@ -123,7 +124,8 @@ export function setModuleFrames(
   shifts: readonly number[],
 ): void {
   const table: number[] = [];
-  if (prefix > 0 && !(shifts[0] === 1 && shifts[1] === 1)) table.push(1, prefix + 1, prefix);
+  // The head reads as the source's start, whatever stands there.
+  if (prefix > 0) table.push(1, prefix + 1, prefix);
   for (let i = 0; i < shifts.length; i += 3) {
     const line = shifts[i] as number;
     const behind = line === 1 ? prefix : 0;
@@ -189,7 +191,6 @@ function createOwner(): StackHookOwner {
   const deleteProperty = Reflect.deleteProperty;
   const getOwnPropertyDescriptor = Reflect.getOwnPropertyDescriptor;
   const ErrorPrototypeToString = Error.prototype.toString;
-  const ArrayPrototypeJoin = Array.prototype.join;
   // Captured: a guest's `WeakMap.prototype.set` must not reach a hooked `.stack` read.
   const WeakMapPrototypeGet = WeakMap.prototype.get;
   const WeakMapPrototypeHas = WeakMap.prototype.has;
@@ -213,15 +214,14 @@ function createOwner(): StackHookOwner {
       defineProperty(error, 'message', { __proto__: null, value } as PropertyDescriptor);
   }
 
-  /** The trace as Node's: the modules' files, the source's positions; the message in the source's words. */
-  function project(error: unknown, trace: unknown): unknown {
+  /** The message in the source's words. */
+  function restore(error: unknown): void {
     if (shifted.size > 0) restoreMessage(error);
-    return projectTrace(trace, shifted, modules);
   }
 
-  /** Node v24.16.0 `lib/internal/errors.js` `defaultPrepareStackTrace` over projected CallSites. */
+  /** Node v24.16.0 `lib/internal/errors.js` `defaultPrepareStackTrace` with `projectTrace`'s frames. */
   function defaultPrepareStackTrace(error: object, rawTrace: readonly unknown[]): string {
-    const trace = project(error, rawTrace) as readonly unknown[];
+    restore(error);
     let errorString: string;
     if (kIsNodeError in error) {
       const { name, code, message } = error as unknown as Record<string, unknown>;
@@ -229,10 +229,7 @@ function createOwner(): StackHookOwner {
     } else {
       errorString = apply(ErrorPrototypeToString, error, []) as string;
     }
-    if (trace.length === 0) {
-      return errorString;
-    }
-    return `${errorString}\n    at ${apply(ArrayPrototypeJoin, trace, ['\n    at '])}`;
+    return errorString + traceText(rawTrace, shifted, modules);
   }
 
   // Node's `ErrorPrepareStackTrace`, strict, its source text included (`String(fn)`): Node's
@@ -294,7 +291,9 @@ function createOwner(): StackHookOwner {
     let wrapper = apply(WeakMapPrototypeGet, wrapperOf, [hook]) as StackHook | undefined;
     if (!wrapper) {
       wrapper = function prepareStackTrace(this: unknown, error: unknown, trace: unknown) {
-        return apply(hook, this, [error, project(error, trace)]);
+        restore(error);
+        // The modules' files, the source's positions.
+        return apply(hook, this, [error, projectTrace(trace, shifted, modules)]);
       };
       apply(WeakMapPrototypeSet, wrapperOf, [hook, wrapper]);
       apply(WeakMapPrototypeSet, hookOf, [wrapper, hook]);

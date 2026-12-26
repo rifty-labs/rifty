@@ -49,7 +49,7 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
 - `import('./dep%20name.mjs')`: the file named `dep%20name.mjs` (Node decodes: `dep name.mjs`).
 - a `.cts` file that `import` loaded names its frames by path; Node by `file://` URL (a `.cjs` one: path, both).
 - a nameless function inside an `export default` expression (`[() => {}]`, `(0, () => {})`) reads `__slots.default` in
-  its frames; Node no name.
+  its frames, Node no name; in `{ plugins: [() => {}] }` `__slots.default.plugins`, Node `Array.plugins`.
 
 Loud (throws where Node loads, or Node's error under another text):
 

@@ -2,7 +2,7 @@ import type { ParityCase } from '../../src/types.ts';
 
 /** A stripped TypeScript module in a folder with a space: the source's line and column, the folder escaped as in its URL. */
 export default {
-  kind: 'ts-esm',
+  kind: 'esm',
   code: "import './my app/thrower.ts';\nimport './my app/entry.cjs';\n",
   setup: {
     files: {

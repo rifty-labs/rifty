@@ -19,10 +19,12 @@ export interface EsmReplacement {
   readonly end: number;
   readonly text: string;
   /**
-   * The range is a name whose value `text` reads at this offset. V8's place for that read, and for a
-   * call of it (the parenthesis behind it), is the name's start.
+   * The range starts with a name whose value `text` reads at this offset. V8's place for that read is
+   * the name's start.
    */
   readonly read?: number;
+  /** The range ends in the parenthesis of the name's call, `text` in this one: placed at the name too. */
+  readonly call?: number;
 }
 
 export interface EsmWrap {
@@ -124,7 +126,6 @@ export function applyEdits(
   };
 }
 
-const CALL = /[ \t]*\(/y;
 const LINE_END = /\r\n?|[\n\u2028\u2029]/g;
 const exec = primordials.RegExpPrototypeExec as (
   at: RegExp,
@@ -146,8 +147,6 @@ class Output {
   private shift = 0;
   /** The source's next one, found once: a bundle's line can be long and its edits many. */
   private lineEnd: RegExpExecArray | null;
-  /** A replaced name's call: where its parenthesis is, and the name's start. */
-  private call: { readonly at: number; readonly name: number } | null = null;
 
   constructor(private readonly text: string) {
     this.lineEnd = lineEndFrom(text, 0);
@@ -156,15 +155,6 @@ class Output {
   /** Copies the source from the cursor up to `to`. */
   source(to: number): void {
     if (to <= this.cursor) return;
-    const { call } = this;
-    this.call = null;
-    if (call !== null && call.at < to) {
-      this.source(call.at);
-      this.shiftTo(call.name, 0);
-      this.body += this.text[call.at];
-      this.cursor = call.at + 1;
-      if (to === this.cursor) return;
-    }
     if (this.columnShift(this.cursor, 0) !== this.shift) this.shiftTo(this.cursor, 0);
     const base = this.body.length - this.cursor;
     this.body += this.text.slice(this.cursor, to);
@@ -175,7 +165,6 @@ class Output {
   generated(text: string): void {
     if (lineEndFrom(text, 0) !== null)
       throw new Error(`internal: ESM edit ${JSON.stringify(text)} moves lines`);
-    this.call = null;
     this.body += text;
   }
 
@@ -188,19 +177,20 @@ class Output {
   }
 
   /** `text` in place of the range. */
-  replace({ start, end: to, text, read }: EsmReplacement): void {
+  replace({ start, end: to, text, read, call }: EsmReplacement): void {
     this.generated(text.slice(0, read));
     if (read !== undefined) {
       this.shiftTo(start, 0);
-      this.generated(text.slice(read));
+      this.generated(text.slice(read, call));
+    }
+    if (call !== undefined) {
+      this.shiftTo(start, 0);
+      this.generated(text.slice(call));
     }
     this.advance(to, (end) => {
       this.body += end[0];
       return this.body.length;
     });
-    if (read === undefined) return;
-    CALL.lastIndex = to;
-    if (exec(CALL, this.text) !== null) this.call = { at: CALL.lastIndex - 1, name: start };
   }
 
   /** The body's character `back` from its end stands for the source's at `offset`. */

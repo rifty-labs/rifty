@@ -22,7 +22,7 @@
   "in parentheses and a ternary/main.mjs": "c266faabbe00f8b7dffb",
   "export default await/main.mjs": "73b3180fc2795ddbe3cc",
   "an imported binding and import.meta as the operand/main.mjs": "01109bcfa87ad1d91aaa",
-  "an imported binding and import.meta as the operand/p.mjs": "9736b63f93fc6728f968",
+  "an imported binding and import.meta as the operand/p.mjs": "bd4842653470d2df8b07",
   "for await: an identifier/main.mjs": "4e98250e15f2f8868a18",
   "for await: a pattern/main.mjs": "fb2846b3a5d84f89d824",
   "for await: a member target/main.mjs": "ab13eeb0e0a41f7529ce",

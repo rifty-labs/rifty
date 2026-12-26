@@ -1,3 +1,5 @@
-- An error in an ES module names Node's line, column, `file:` URL and function: in `err.stack`, in an `Error.prepareStackTrace` hook, in the report of a program that failed, after a top-level `await` and in a minified one-line file. Were 5 to 7 lines off, under a path and `eval` (ADR-0671).
+- An error in an ES module names Node's line, column, `file:` URL and function: in `err.stack`, in an `Error.prepareStackTrace` hook, in the report of a program that failed, after a top-level `await` and in a minified one-line file. Were 5 to 7 lines off, under a path and `eval` (ADR-0682).
 - A CommonJS frame on a file's first line has Node's column, and a nameless function no name, in `err.stack` too.
+- Reading a value of a circular import too early shows the reader's line first; a frame of the exporting module at 1:1 stood above it.
+- `export default async /* … */ function () {}`, an export or import name with U+2028, and a hashbang ended by CR load.
 - `export default` of an anonymous function or class: its `name` is `default`.

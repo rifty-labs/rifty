@@ -14,7 +14,9 @@ import type {
   RestElement,
   VariableDeclaration,
 } from 'acorn';
+import { EXPORT_READ } from '../builtins/vm/callsite-projection.ts';
 import type { EsmEdit } from './esm-edits.ts';
+import { skipTrivia } from './source-trivia.ts';
 
 export interface TransformHelperNames {
   readonly dynamicImport: string;
@@ -88,6 +90,14 @@ export interface EsmDeclarationPlan {
 
 type AllocateGeneratedName = (base: string) => string;
 
+/** A line of its own ends no string of the source's, but does end a line of the body. */
+const stringLiteral = (value: string): string =>
+  JSON.stringify(value).replaceAll('\u2028', '\\u2028').replaceAll('\u2029', '\\u2029');
+
+/** Defines the export `name` as a read of `value`, both expressions: no frame of a stack ({@link EXPORT_READ}). */
+const defineExport = (helpers: TransformHelperNames, name: string, value: string): string =>
+  `${helpers.runtimeObject}.defineProperty(${helpers.slots}, ${name}, { configurable: true, enumerable: true, get: { "${EXPORT_READ}": () => ${value} }["${EXPORT_READ}"] });`;
+
 /**
  * Plans all top-level import/export declarations in one pass. The caller owns
  * lexical reference rewrites; this module owns declaration instrumentation and
@@ -125,7 +135,7 @@ export function planEsmDeclarations(
         handleImportDeclaration(node, ns, edits, importedBindings);
         const sourceLit = literalString(node.source.value);
         instantiationImports.push(
-          `const ${ns} = () => ${helpers.importStatic}(${JSON.stringify(sourceLit)});`,
+          `const ${ns} = () => ${helpers.importStatic}(${stringLiteral(sourceLit)});`,
         );
         staticImports.add(sourceLit);
         collectImportLinks(node, sourceLit, importRequirements, linkedImportBindings);
@@ -191,10 +201,7 @@ export function planEsmDeclarations(
           binding.local !== '*default*' &&
           !linkedImportBindings.some((imported) => imported.local === binding.local),
       )
-      .map(
-        (binding) =>
-          `${helpers.runtimeObject}.defineProperty(${helpers.slots}, ${JSON.stringify(binding.exported)}, { configurable: true, enumerable: true, get: () => ${binding.local} });`,
-      ),
+      .map((binding) => defineExport(helpers, stringLiteral(binding.exported), binding.local)),
   ].join(' ');
 
   return {
@@ -230,7 +237,7 @@ export function renderImportBinding(binding: EsmImportBinding, callee = false): 
   if (/^[A-Za-z_$][\w$]*$/.test(binding.imported)) {
     return `${open}${binding.ns}().${binding.imported})`;
   }
-  return `${open}${binding.ns}()[${JSON.stringify(binding.imported)}])`;
+  return `${open}${binding.ns}()[${stringLiteral(binding.imported)}])`;
 }
 
 function collectHoistedDeclaration(node: Program['body'][number], names: Set<string>): void {
@@ -406,7 +413,7 @@ function handleFileImport(
   helpers: TransformHelperNames,
 ): void {
   const spec = literalString(node.source.value);
-  const lines: string[] = [`const ${assetVar} = ${helpers.assetPath}(${JSON.stringify(spec)});`];
+  const lines: string[] = [`const ${assetVar} = ${helpers.assetPath}(${stringLiteral(spec)});`];
   for (const specifier of node.specifiers) {
     if (specifier.type === 'ImportDefaultSpecifier') {
       lines.push(`const ${specifier.local.name} = ${assetVar};`);
@@ -448,15 +455,11 @@ function handleReExportNamed(
   sourceLit: string,
   helpers: TransformHelperNames,
 ): void {
-  const lines: string[] = [
-    `{ const ${ns} = ${helpers.importStatic}(${JSON.stringify(sourceLit)});`,
-  ];
+  const lines: string[] = [`{ const ${ns} = ${helpers.importStatic}(${stringLiteral(sourceLit)});`];
   for (const specifier of node.specifiers) {
     const exported = exportName(specifier.exported);
     const local = exportName(specifier.local);
-    lines.push(
-      `${helpers.runtimeObject}.defineProperty(${helpers.slots}, ${JSON.stringify(exported)}, { configurable: true, enumerable: true, get: () => ${ns}[${JSON.stringify(local)}] });`,
-    );
+    lines.push(defineExport(helpers, stringLiteral(exported), `${ns}[${stringLiteral(local)}]`));
   }
   lines.push(`${helpers.rebuildExports}(); }`);
   edits.push({ start: node.start, end: node.end, text: lines.join(' ') });
@@ -472,9 +475,7 @@ function handleExportNamed(
     const declaration = node.declaration;
     const trailing: string[] = [];
     for (const name of collectDeclarationNames(declaration)) {
-      trailing.push(
-        `${helpers.runtimeObject}.defineProperty(${helpers.slots}, ${JSON.stringify(name)}, { configurable: true, enumerable: true, get: () => ${name} });`,
-      );
+      trailing.push(defineExport(helpers, stringLiteral(name), name));
     }
     trailing.push(`${helpers.rebuildExports}();`);
     exportAround(node, declaration, edits, '', `;${trailing.join(' ')}`);
@@ -487,9 +488,7 @@ function handleExportNamed(
     const local = exportName(specifier.local);
     const imported = imports.get(local);
     const reference = imported ? renderImportBinding(imported) : local;
-    lines.push(
-      `${helpers.runtimeObject}.defineProperty(${helpers.slots}, ${JSON.stringify(exported)}, { configurable: true, enumerable: true, get: () => ${reference} });`,
-    );
+    lines.push(defineExport(helpers, stringLiteral(exported), reference));
   }
   lines.push(`${helpers.rebuildExports}();`);
   edits.push({ start: node.start, end: node.end, text: lines.join(' ') });
@@ -515,18 +514,13 @@ function handleExportDefault(
       '',
       `;${helpers.slots}.default = ${name}; ${helpers.rebuildExports}();`,
     );
-    if (name !== anonymousName) return;
-    const keyword = /^(?:async\s+)?function(?:\s*\*)?/.exec(
-      source.slice(declaration.start, declaration.end),
-    )?.[0];
-    if (!keyword) throw new Error('internal: failed to locate anonymous default declaration');
-    // The name after the keyword.
-    edits.push({
-      start: declaration.start,
-      end: declaration.start + keyword.length,
-      open: '',
-      close: ` ${name}`,
-    });
+    if (name !== anonymousName || declaration.type !== 'FunctionDeclaration') return;
+    // The name after `async`, `function`, `*`.
+    let end = declaration.start;
+    if (declaration.async) end = skipTrivia(source, end + 'async'.length);
+    end += 'function'.length;
+    if (declaration.generator) end = skipTrivia(source, end) + 1;
+    edits.push({ start: declaration.start, end, open: '', close: ` ${name}` });
     return;
   }
   // As a property's value: an anonymous function or class is named by it, `default`.
@@ -567,11 +561,11 @@ function handleExportAll(
 ): void {
   if (node.exported) {
     const exportedName = exportName(node.exported);
-    const text = `{ const ${ns} = ${helpers.importStatic}(${JSON.stringify(sourceLit)}); ${helpers.runtimeObject}.defineProperty(${helpers.slots}, ${JSON.stringify(exportedName)}, { configurable: true, enumerable: true, get: () => ${ns} }); ${helpers.rebuildExports}(); }`;
+    const text = `{ const ${ns} = ${helpers.importStatic}(${stringLiteral(sourceLit)}); ${defineExport(helpers, stringLiteral(exportedName), ns)} ${helpers.rebuildExports}(); }`;
     edits.push({ start: node.start, end: node.end, text });
     return;
   }
-  const text = `{ const ${ns} = ${helpers.importStatic}(${JSON.stringify(sourceLit)}); for (const __k of ${helpers.runtimeObject}.keys(${ns})) if (__k !== 'default' && !${helpers.runtimeObject}.prototype.hasOwnProperty.call(${helpers.slots}, __k)) ${helpers.runtimeObject}.defineProperty(${helpers.slots}, __k, { configurable: true, enumerable: true, get: ((k) => () => ${ns}[k])(__k) }); ${helpers.rebuildExports}(); }`;
+  const text = `{ const ${ns} = ${helpers.importStatic}(${stringLiteral(sourceLit)}); for (const __k of ${helpers.runtimeObject}.keys(${ns})) if (__k !== 'default' && !${helpers.runtimeObject}.prototype.hasOwnProperty.call(${helpers.slots}, __k)) ${defineExport(helpers, '__k', `${ns}[__k]`)} ${helpers.rebuildExports}(); }`;
   edits.push({ start: node.start, end: node.end, text });
 }
 

@@ -30,7 +30,7 @@ Rule: the CJS loader (`require`, CJS `runMain`, require(esm)) compiles the
 source as `fs.readFileSync(f, 'utf8')` returns it; the ESM loader and JSON
 readers strip. rifty's `node-entry.ts` runs every entry through
 `loader.import`, so a CJS entry takes the import-shaped read; a fix must keep
-`readResolved`'s `esm` flag and the entry path apart. Line-1 columns: ADR-0671. Guard parity that must stay green:
+`readResolved`'s `esm` flag and the entry path apart. Line-1 columns: ADR-0682. Guard parity that must stay green:
 `modules/require-bom-strip`, `modules/esm-bom-strip`. No compat row claims it.
 Fault: sibling-drift between the CJS loader and Node's fs-read source.
 
