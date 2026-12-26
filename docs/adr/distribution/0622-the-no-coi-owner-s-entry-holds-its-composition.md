@@ -183,7 +183,8 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   the module with `createTwinPreparation`, called where the core imported `no-coi-twin-preparation.ts`
   (first launch, the project command's `prepareTwins`, the kernel's `twin.prepare`), so no request,
   `import()` or await is added; the handler stays registered at start. The child's hook is
-  `installNoCoiChildWorker`'s third argument, as before (stock: `no-coi-child-twins.ts`). Required,
+  `installNoCoiChildWorker`'s twin hook, as before (stock: `no-coi-child-twins.ts`, with net's realm
+  wait in its `Promise.all`). Required,
   not optional: only the trigger test knows a tree needs a twin, and the core holds none of it;
   without it a native package fails with its own error, not by name (I5). The absence (set fixture
   `no-coi-twins-absent.ts`, no package home until item 7) keeps the trigger test

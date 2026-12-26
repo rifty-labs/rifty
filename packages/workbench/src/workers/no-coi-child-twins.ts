@@ -11,7 +11,9 @@ export function childTwins(
   held?: () => Promise<void>,
 ): NonNullable<Parameters<typeof installNoCoiChildWorker>[3]> {
   return async (call, cwd, entry) => {
-    const [{ invocationTwins }] = await Promise.all([import('./no-coi-twin-rules.ts'), held?.()]);
+    const [{ invocationTwins }] = held
+      ? await Promise.all([import('./no-coi-twin-rules.ts'), held()])
+      : [await import('./no-coi-twin-rules.ts')];
     return invocationTwins((name, version) => {
       let request: unknown = { cwd, entry, name, version };
       for (;;) {
