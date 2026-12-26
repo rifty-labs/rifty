@@ -17,7 +17,7 @@ Each new Chromium adds names. rifty itself needs many of them after the program 
 ## Decision
 
 1. `installGuestRealm()` (`runtime-js/src/internal/guest-realm.ts`) runs once in a Worker rifty makes, before its first program: the realm's `Function` and its names. The rule is an allow-list, Node's names
-   (`NODE_GLOBALS`) and the exceptions, so a name of a later Chromium goes without a change here.
+   (the language's in `primordials`, the rest in `KEPT`) and the exceptions, so a name of a later Chromium goes without a change here.
 2. A removed name moves to one object over the realm, `browserGlobals()` (`@riftydev/io`), operations and accessors
    bound to the realm. rifty's code that runs once programs can reads the browser's names there; a constructor or a value is the same object.
 3. State rifty keeps per realm lives in one record under one non-enumerable symbol, `Symbol.for('rifty.realm.v1')`
