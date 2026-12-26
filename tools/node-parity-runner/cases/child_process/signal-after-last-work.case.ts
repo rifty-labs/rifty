@@ -5,10 +5,12 @@ import type { ParityCase } from '../../src/types.ts';
  * its listener does not run. With work left, or work the last turn starts, it runs after that turn:
  * after a timer `'beforeExit'` armed that is due when the loop goes on (`exit-due`: libuv runs due
  * timers before its first poll reads the signal), before one that is not (`exit-timer`).
+ * `exit-due-turn`: after that timer's turn (its tick) or its skip, not after one it armed (not due
+ * then). `exit-due-gone`: after it is cleared before it ran.
  */
 const c: ParityCase = {
   kind: 'child-worker',
-  expectedPhysicalWorkers: 7,
+  expectedPhysicalWorkers: 9,
   cwd: '/project',
   setup: {
     files: {
@@ -29,6 +31,26 @@ const c: ParityCase = {
           start(() => console.log('task'));
           if (how === 'exit-due') until(10); // Its 1 ms has passed when the listener returns.
         });
+        if (how === 'exit-due-turn') process.once('beforeExit', () => {
+          console.log('beforeExit');
+          const gone = setTimeout(() => console.log('gone'), 1);
+          gone._onTimeout = null;
+          const later = setTimeout(() => console.log('later'), 50);
+          setTimeout(() => {
+            console.log('task');
+            clearTimeout(later);
+            process.nextTick(() => console.log('tick'));
+            setTimeout(() => console.log('next'), 1);
+            until(10);
+          }, 1);
+          until(10);
+        });
+        if (how === 'exit-due-gone') process.once('beforeExit', () => {
+          console.log('beforeExit');
+          const timer = setTimeout(() => {}, 1);
+          setImmediate(() => clearTimeout(timer)); // In Node a no-op, the timer ran; rifty runs it first.
+          until(10);
+        });
       `,
     },
   },
@@ -40,7 +62,7 @@ const c: ParityCase = {
       child.stdout.on('data', (d) => { if (out === '') setTimeout(() => child.kill(), 200); out += d; });
       child.on('close', (...end) => done(console.log(how, out.trim().split('\\n').join(), ...end)));
     });
-    (async () => { for (const how of ['idle', 'alive', 'later', 'exit-listener', 'exit-immediate', 'exit-timer', 'exit-due']) await run(how); })();
+    (async () => { for (const how of ['idle', 'alive', 'later', 'exit-listener', 'exit-immediate', 'exit-timer', 'exit-due', 'exit-due-turn', 'exit-due-gone']) await run(how); })();
   `,
 };
 export default c;

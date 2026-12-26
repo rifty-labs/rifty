@@ -28,6 +28,19 @@ it('a turn that finds a tick waiting runs behind it and behind its microtasks', 
   expect(out).toEqual(['t', 'tp', 'imm']);
 });
 
+// Node 24.16: `caught,caught-tick,caught-micro` (review-1621 `orders/busy.js` `listener-tick`).
+it("a kept signal's listener is a turn of its own: its ticks run before its promise jobs", async () => {
+  const out: string[] = [];
+  const tick = (run: () => void) => realm.process.riftyProcess.nextTick(run);
+  realm.timers.afterDueTimers(() => {
+    out.push('caught');
+    Promise.resolve().then(() => out.push('job'));
+    tick(() => out.push('tick'));
+  });
+  await settle();
+  expect(out).toEqual(['caught', 'tick', 'job']);
+});
+
 it('turns that hop keep their order, each closed before the next', async () => {
   const out: string[] = [];
   const tick = (run: () => void) => realm.process.riftyProcess.nextTick(run);

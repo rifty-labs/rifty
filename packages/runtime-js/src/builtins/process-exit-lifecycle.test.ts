@@ -27,7 +27,11 @@ import {
   terminateNodeProcess,
 } from './process-lifecycle-events.ts';
 import { NodeProcess, resetNodeProcessExit, riftyProcess } from './process.ts';
-import { setTimeout as riftySetTimeout } from './timers.ts';
+import {
+  afterDueTimers,
+  clearTimeout as riftyClearTimeout,
+  setTimeout as riftySetTimeout,
+} from './timers.ts';
 
 // ADR-0445 fault rows (observable-order): `exit()` re-entered from an `'exit'`
 // listener, or called again by a timer that listener scheduled (vitest's
@@ -382,6 +386,34 @@ describe('process.exit re-entry (ADR-0445)', () => {
       expect(heard).toEqual(order);
       while (queue.length > 0) queue.shift()!();
       await expect(drained).resolves.toBeUndefined();
+    });
+  }
+
+  // What it waits on stops being due without running: it goes on, or the signal is never read.
+  type Armed = ReturnType<typeof riftySetTimeout>;
+  for (const [how, end, after] of [
+    ['cleared', (timer: Armed) => riftyClearTimeout(timer), ['read']],
+    ['refreshed', (timer: Armed) => timer.refresh(), ['read', 'timer']],
+    [
+      'skipped, its callback gone',
+      (timer: Armed) => {
+        timer._onTimeout = null;
+      },
+      ['read'],
+    ],
+  ] as const) {
+    it(`a read kept for the timers due when the loop went on goes on once one is ${how}`, async () => {
+      const heard: string[] = [];
+      const timer = riftySetTimeout(() => heard.push('timer'), 1);
+      clock.ahead += 2; // due
+      afterDueTimers(() => heard.push('read'));
+      await Promise.resolve();
+      expect(heard).toEqual([]);
+      end(timer);
+      // Past the 1 ms host timer, which a skipped one waits for.
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      riftyClearTimeout(timer);
+      expect(heard).toEqual(after);
     });
   }
 

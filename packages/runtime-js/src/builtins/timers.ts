@@ -122,10 +122,8 @@ export function createTimerScope(child?: ChildTimers) {
       if (!item || (!id && !item._onTimeout)) return;
       item._onTimeout = null;
       const handle = timeoutOf(item);
-      if (handle) {
-        destroy(handle, true);
-        dueReads.settle();
-      } else if (!item._destroyed) {
+      if (handle) destroy(handle, true);
+      else if (!item._destroyed) {
         item._destroyed = true;
         if (item._idleNext) item._idleNext._idlePrev = item._idlePrev!;
         if (item._idlePrev) item._idlePrev._idleNext = item._idleNext!;
@@ -171,7 +169,6 @@ export function clearTimersSince(boundary: number): void {
   }
   root.retiredSince = boundary;
   root.retire(boundary);
-  dueReads.drop();
 }
 
 /** @internal — one key per process, a run of a reused realm too: what retires the timers it arms now. */
@@ -257,6 +254,7 @@ class Timeout {
     this.#raw = undefined;
     if (this.#held) this.#count(-1);
     this.#scope.armed.delete(this);
+    dueReads.settle(); // Cleared, refreshed, run or retired: due no more.
   }
 
   get #retired() {
@@ -348,18 +346,18 @@ class Timeout {
       return (timer: Timeout) => {
         const scope = timer.#scope;
         if (turnMustWait(() => scope.dispatch(timer))) return;
+        dueReads.enter();
         timer.#disarm();
         timer._idlePrev = timer._idleNext = null;
         const callback = timer._onTimeout;
         if (!callback || dying(timer)) {
           if (timer.#raw === undefined) destroy(timer);
-          dueReads.settle();
+          dueReads.ran();
           return;
         }
         const start = timer._repeat ? trunc(now()) : undefined;
         const previous = scope.currentId;
         scope.currentId = timer.#id;
-        dueReads.enter();
         const turn = openTurn();
         let returned = false;
         const frame = asyncContext.c;

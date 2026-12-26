@@ -26,19 +26,15 @@ export function createDueReads(armed: ReadonlySet<ArmedTimer>, now: () => number
       waiting.reads.push(read);
       settle();
     },
-    /** A timer was cleared, or skipped. */
+    /** A timer left `armed`. */
     settle,
-    /** A timer's callback starts: `ran` once it and its turn are done. */
+    /** A timer fires: `ran` once its callback and its turn are done. */
     enter(): void {
       running++;
     },
     ran(): void {
       running--;
       settle();
-    },
-    /** The process ended: what waited is dropped with it. */
-    drop(): void {
-      waiting = null;
     },
   };
 }
