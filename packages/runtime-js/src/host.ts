@@ -1,12 +1,7 @@
 import { type RuntimeFs, abortedBy, createRuntimeFs, deserializeRuntimeError } from './host-fs.ts';
 import type { RuntimeProgressEvent } from './protocol.ts';
 export type { RuntimeFs } from './host-fs.ts';
-import {
-  NotImplementedError,
-  type PageMemory,
-  browserGlobals,
-  pageMemoryForWorker,
-} from '@riftydev/io';
+import { NotImplementedError, type PageMemory, pageMemoryForWorker } from '@riftydev/io';
 import { applyRecoveryFsOperation, recoveryStart } from './host-fs-recovery.ts';
 import {
   projectFsOperation,
@@ -362,12 +357,11 @@ function createRuntimeController(
       const base =
         typeof document !== 'undefined'
           ? document.baseURI
-          : browserGlobals().location !== undefined
-            ? browserGlobals().location.href
+          : typeof location !== 'undefined'
+            ? location.href
             : undefined;
       childWorkerUrl = base === undefined ? opts.workerUrl : new URL(opts.workerUrl, base).href;
     }
-    const { Worker } = browserGlobals();
     worker = new Worker(opts.workerUrl, {
       type: 'module',
       ...(name === undefined ? {} : { name }),
