@@ -1160,7 +1160,8 @@ const written = [];
 await pipeline(Readable.from(['c', 'd']), new Writable({ write(chunk, _, done) { written.push(String(chunk)); done(); } }));
 lines.push(\`works \${await text(Readable.from(['a', 'b']))} \${written.join('')} \${await new Blob(['x']).text()}\`);
 writeFileSync(\`/absent/web-streams-\${realm}.txt\`, lines.join('\\n'));
-// A browser global whose class derives from the browser's stream class: listed, not asserted.
+// A browser global whose class derives from the browser's stream class: listed, not asserted (whether
+// I5 covers it is the user's open question, map.md).
 const derived = Object.getOwnPropertyNames(globalThis).filter((name) => {
   try {
     const own = globalThis[name];
@@ -1211,7 +1212,7 @@ const webStreamsLines = [
   `File.stream: ${noWebStreams('Blob.prototype.stream')}`,
   // The set leaves Node's fetch out too: its absence's.
   `Response.body: ${noFetch('Response')}`,
-  // No web stream can be made: a stand-in is a function, refused as any function (Node's
+  // No Node web stream can be made: a stand-in is a function, refused as any function (Node's
   // DataCloneError, in Chromium's wording).
   "structuredClone: DataCloneError Failed to execute 'structuredClone' on 'WorkerGlobalScope': function () { [native code] } could not be cloned.",
   "transfer: DataCloneError Failed to execute 'structuredClone' on 'WorkerGlobalScope': Value at index 0 does not have a transferable type.",

@@ -293,8 +293,9 @@ async function buildSet(
       };
     });
     // Rifty's own I/O in the owner realm once built, beside the program's globals: each VFS's
-    // `openReadable` read to the end, in `chunkSize` chunks (`fs.createReadStream` hands its
-    // `highWaterMark`). The realm's own module instances (its async VFS is set).
+    // `openReadable` read to the end, in `chunkSize` chunks (rifty's own reader of the VFS API; a
+    // guest's `fs.createReadStream` is Node's over `fs.read`). The realm's own module instances
+    // (its async VFS is set).
     const readable = await workers[0]?.evaluate(async (root) => {
       const load = (path: string) => import(`/@fs${root}/${path}`);
       const { asyncVfs, createMemoryFs } = await load('packages/vfs/src/internal/index.ts');
