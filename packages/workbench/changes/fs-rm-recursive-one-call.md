@@ -1,0 +1,1 @@
+- SDK (no-COI) host: a recursive `fs.rm`/`fs.promises.rm`/`fs.rmdir`/`fs.promises.rmdir` of a tree holding an install claim (`node_modules/.rifty-install-stamp.json`) removes the whole tree, claim included, as `fs.rmSync` on this host and Node do. Before, it failed with `EPERM, unlink '…/.rifty-install-stamp.json'` and left the stamp and the entries after it.
