@@ -70,7 +70,7 @@ that enter the package FIFO beside the gate.
 | template `node_modules` seed, starter initial commit | `owner-package-state.ts:566`, `workbench-owner-runtime.ts:634` | package FIFO at project open, not through the gate (as on main) | — before the project VFS serves writes |
 | install, ensure, reset, project switch | package FIFO `dispatch` (`package-acquisition-authority.ts`) | at dispatch; not through the gate (as on main) | F › stays queued behind … (each kind) |
 | writes beside install scripts | `InstallWindows` inside the FIFO entry | in the turn the window passes them | F › a write during install scripts passes the install in its turn … |
-| close | `workbench-project-vfs.ts:764` | refuses; held writes refused as the gate opens | F › close while writes are held …; › close waits for an admitted queued write … |
+| close | `workbench-project-vfs.ts:764` | refuses; held writes, a held recoverable mutation or replacement refused as the gate opens | F › close while writes are held …; › close right after a held recoverable mutation …; › close right after a held replacement …; › close waits for an admitted queued write … |
 | durability, snapshot, reads | `handleFrame` (`:718`…) | no admission | — |
 
 ## Mechanism sweep (`fault-classes.md` §Class-kill)
@@ -103,6 +103,10 @@ writes held, as on main.
   before (`owner-inline-write.fault.test.ts`).
 - A refusal now (closed project, fatal owner, failed apply) is a sync throw where it was a
   rejection; `guardVfsMutations` and the dispatcher already carry both.
+- `close()` right after a held `recoverableMutation` rejects with its `ClosedHandleError`; main
+  resolved (it took no place before its barrier). Its place is taken at the call, so close
+  waits for it as for a held guest write, which main also rejected. A replacement held so is
+  refused and close settles, as on main. No prod caller today (F › close right after …).
 - When idle, publication runs in the write's turn, after apply returns: never inside the
   `FsSync` mutator (ADR-0275 §Context still holds); the reply still follows its publication
   (ADR-0275 §Corrections 2026-12-25).
@@ -125,14 +129,17 @@ writes held, as on main.
 - A shell redirect behind a guard writes what arrives in one turn as one mutation (`FileSink`);
   before, the pending guard batched it. A 1000-chunk `cat … > f`: 2 frames, as on main. A write
   to another redirect first sends the deferred one (and one that sending made deferred), so bytes
-  keep the order they were written (`cat a missing b >> log 2>> log` as bash). Killed or ended,
+  keep the order they were written (`cat a missing b >> log 2>> log` as bash) behind a guard that
+  answers in its turn. Behind one that answers later each redirect keeps its own order, across
+  redirects as on main (backlog `shell/bash-line-differences`, `cmd >> f 2>> f`). Killed or ended,
   idle or behind a guard, the file holds exactly the lines written (`owner-inline-write.fault.test.ts`
   › a redirect keeps exactly the lines …), also for two shells of one realm, one killed, one behind
   a guard that holds (› two shells of one realm …): the deferral is per sink and sent on any
   other sink's write, never waits on another's guard. Not bash: a read in the same command's turn does not
   see that turn's deferred bytes (`cat missing log 2>log` prints nothing); main's guard never
   answered in its turn, so it did not either; under a guard that does (shell embedders), main
-  did. Backlog `shell/redirect-behind-guard-differs-from-bash`. A deferred sink whose bytes another
-  path already sent ignores its own deferral (no `settle` spin).
+  did. Backlog `shell/redirect-behind-guard-differs-from-bash`. Contract of the deferral: what an
+  unguarded sink writes, bar the number of mutations — generated scripts over 1–3 sinks, reused
+  buffers, five guards, kill (`shell/tests/file-sink-equivalence.test.ts`; main passes it too).
 - `InstallWindows` (ADR-0309) drains by the same `loop`; a write an install keeps waiting is
   told `waits` in the turn its window drain finds nothing to pass, as before.

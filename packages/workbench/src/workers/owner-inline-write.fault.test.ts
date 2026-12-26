@@ -1,6 +1,7 @@
 import { Shell } from '@riftydev/shell';
 import type { VfsMutationGuard } from '@riftydev/vfs';
 import { describe, expect, it } from 'vitest';
+import { ClosedHandleError } from '../workbench/errors.ts';
 import type { PackageInstallExecution } from './package-acquisition-authority.ts';
 import {
   type Gate,
@@ -436,6 +437,46 @@ describe('owner inline write (ADR-0667)', () => {
       await expect(closing).rejects.toThrow(/closed/i);
       expect(h.order).toEqual([]);
       expect(h.read('refused.txt')).toBeNull();
+    });
+
+    it('close right after a held recoverable mutation refuses it and rejects with it, as a held write (declared: main resolved)', async () => {
+      const h = await stack();
+      await nextTask();
+      h.order.length = 0;
+      const barrier = await held(h);
+      const path = `${h.root}/src/recoverable.txt`;
+      const recovered = h.vfs.recoverableMutation([{ kind: 'write', path }], () => {
+        h.order.push('recoverable applied');
+        return { status: 'committed', value: null };
+      });
+      const closing = h.vfs.close();
+      await barrier.open();
+      await expect(recovered).rejects.toThrow(ClosedHandleError);
+      // Its place was taken at its call, so close waits for it, like a held guest write.
+      await expect(closing).rejects.toThrow(ClosedHandleError);
+      expect(h.order).toEqual([]);
+      expect(h.read('recoverable.txt')).toBeNull();
+    });
+
+    it('close right after a held replacement refuses it and settles (as on main)', async () => {
+      const h = await stack();
+      await nextTask();
+      h.order.length = 0;
+      const barrier = await held(h);
+      const replaced = h.vfs.recoverableProjectReplace(
+        () => {
+          h.order.push('replace prepared');
+        },
+        () => {
+          h.order.push('replace applied');
+          return { status: 'committed', value: null };
+        },
+      );
+      const closing = h.vfs.close();
+      await barrier.open();
+      await expect(replaced).rejects.toThrow(ClosedHandleError);
+      await expect(closing).resolves.toBeUndefined();
+      expect(h.order).toEqual([]);
     });
 
     it('a stream of overlapping writes does not starve a barrier', async () => {
