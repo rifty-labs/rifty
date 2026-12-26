@@ -271,7 +271,11 @@ export class WorkerInput {
     let taken = 0;
     while (taken < bytes.length) {
       const chunk = this.#chunks[this.#head] as Uint8Array;
-      const part = chunk.subarray(this.#offset, this.#offset + bytes.length - taken);
+      const remaining = bytes.length - taken;
+      const part =
+        this.#offset === 0 && chunk.length <= remaining
+          ? chunk
+          : chunk.subarray(this.#offset, this.#offset + remaining);
       bytes.set(part, taken);
       taken += part.length;
       this.#offset += part.length;

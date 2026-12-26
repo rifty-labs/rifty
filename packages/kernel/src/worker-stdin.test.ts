@@ -3,6 +3,21 @@ import { describe, expect, it } from 'vitest';
 import { WORKER_INPUT_CAPACITY, WorkerInput } from './worker-stdin.ts';
 
 describe('physical worker input ownership', () => {
+  it('joins whole writes without allocating a view per chunk', () => {
+    let views = 0;
+    class Fragment extends Uint8Array {
+      override subarray(start?: number, end?: number) {
+        views++;
+        return super.subarray(start, end);
+      }
+    }
+    const input = new WorkerInput(() => {});
+    const sent = Uint8Array.from({ length: 4096 }, (_, i) => i % 251);
+    for (const byte of sent) input.write(Fragment.of(byte), () => {});
+    expect(input.read(sent.length, false)).toEqual(sent);
+    expect(views).toBe(0);
+  });
+
   it('drains tiny writes without reindexing the unread tail on every read', () => {
     const input = new WorkerInput(() => {});
     const sent = Uint8Array.from({ length: 4096 }, (_, i) => i % 251);
