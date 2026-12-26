@@ -100,7 +100,7 @@ const CAPABILITIES = {
     /^packages\/runtime-js\/src\/builtins\/(?:readline(?:\.ts$|\/)|groups\/readline\.ts$)/,
   ],
   'twin preparation': [
-    /^packages\/workbench\/src\/workers\/no-coi-(?:twin-preparation|twin-rules|child-twins)\.ts$/,
+    /^packages\/workbench\/src\/workers\/no-coi-(?:twin-preparation|twin-rules)\.ts$/,
     /^packages\/runtime-js\/src\/module-loader\/twin-substitution\.ts$/,
   ],
 } satisfies Record<string, readonly RegExp[]>;

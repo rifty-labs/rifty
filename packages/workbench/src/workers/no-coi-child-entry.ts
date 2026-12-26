@@ -15,8 +15,8 @@ import { workerThreadsBuiltins } from '@riftydev/runtime-js/internal/builtins/wo
 import { zlibBuiltins } from '@riftydev/runtime-js/internal/builtins/zlib';
 import { nodeFetch } from '@riftydev/runtime-js/internal/worker-realm';
 import { NPM_INSTALL, NPM_MOUNT, isNpmEntry } from '../glue/npm-entry.ts';
-import { childTwins } from './no-coi-child-twins.ts';
 import { installProjectShell, originalNpm } from './no-coi-project-shell.ts';
+import type { PreparedTwins } from './no-coi-twin-rules.ts';
 
 /** A call, not module code: the owner's realm loads this module too, only to have it cached. */
 export function startNoCoiChild(): void {
@@ -35,7 +35,20 @@ export function startNoCoiChild(): void {
     installHttpRegistry,
     nodeFetch,
     portsHoldLoop,
-    childTwins(realmHeld),
+    async (call, cwd, entry) => {
+      const [{ invocationTwins }] = await Promise.all([
+        import('./no-coi-twin-rules.ts'),
+        realmHeld(),
+      ]);
+      return invocationTwins((name, version) => {
+        let request: unknown = { cwd, entry, name, version };
+        for (;;) {
+          const reply = call('twin.prepare', request) as PreparedTwins | number;
+          if (typeof reply !== 'number') return reply;
+          request = reply;
+        }
+      });
+    },
     async (entry, call) => {
       if (originalNpm() || !isNpmEntry(entry)) return undefined;
       const { enterNpm } = await import('./npm-process.ts');

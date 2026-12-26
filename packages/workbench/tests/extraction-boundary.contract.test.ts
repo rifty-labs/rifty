@@ -435,10 +435,9 @@ describe('@riftydev/workbench extraction boundary', () => {
     // glue/install-beside-others.ts, an install that lets the project's other programs go on.
     // 237 → 238 (ADR-0645): workers/owner-epoch.ts, out of owner-vfs-authority.ts (≤ 800 lines).
     // 238 → 239 (ADR-0548): workers/owner-end.ts, the owner's end outlives the Workers it ended.
-    // 239 → 241 (ADR-0622 row 7): workers/no-coi-twin-detection.ts, the trigger test a launch without
-    // a prepared twin and twin preparation's absence share; no-coi-child-twins.ts, the stock child's half of
-    // twin preparation.
-    expect(packageProductionFiles).toHaveLength(241);
+    // 239 → 240 (ADR-0622 row 7): workers/no-coi-twin-detection.ts, the trigger test a launch without
+    // a prepared twin and twin preparation's absence share.
+    expect(packageProductionFiles).toHaveLength(240);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 
