@@ -144,6 +144,8 @@ export interface InstallOptions {
    * cannot complete leaves the old tree (ADR-0635).
    */
   beforeLink?: () => void;
+  /** Awaited once the tree stands and its scripts have run, right before the lock is written. */
+  beforeLock?: () => Promise<void>;
   /** `beforeLink` clears `node_modules`: a shared command goes where a clean install puts it. */
   replacesTree?: boolean;
   /** Storage has the whole tree of the install before: a session that did not make it may take its
@@ -591,6 +593,7 @@ export async function install(
     throwIfAborted(opts.signal);
     throw error;
   }
+  await opts.beforeLock?.();
   throwIfAborted(opts.signal);
   // Diff-before-write preserves user-visible mtime on a no-op install (ADR-0023).
   if (!isFrozen) await writeLockfileIfChanged(opts.vfs, opts.cwd, lockfile);

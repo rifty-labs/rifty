@@ -1,0 +1,1 @@
+- `install()` takes `beforeLock`: awaited once the tree stands and its scripts have run, right before the lock is written.

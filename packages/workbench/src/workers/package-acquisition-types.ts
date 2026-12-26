@@ -229,9 +229,9 @@ export interface PackageInstallExecution {
   readonly keptTree?: boolean;
   /** Prior on-disk claim owner; a different slug makes the lock/tree foreign. */
   readonly priorSlug?: string;
-  /** Around the installer: meanwhile new processes and what stays out of its `package.json`, lock
-   * and `node_modules` pass it in the queue. */
-  duringInstall<T>(work: () => Promise<T>): Promise<T>;
+  /** Around the installer: until `work` calls `placed` or ends, new processes and what stays out of
+   * its `package.json`, lock and `node_modules` pass it in the queue. */
+  duringInstall<T>(work: (placed: () => Promise<void>) => Promise<T>): Promise<T>;
   /** Runs the packages' install scripts: meanwhile the processes they start, what those write and
    * the installs they start in other directories pass this install in the queue. */
   duringScripts<T>(plan: ShadowSubstitutionPlan, work: () => Promise<T>): Promise<T>;
