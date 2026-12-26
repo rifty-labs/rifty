@@ -24,3 +24,7 @@ Same day, PR #1044 review; Node runs each:
 
 No program of the 2026-12-23 ecosystem run stopped on it. Trigger: a program that stats
 `execPath` before starting it (`which`), or the next machine-files unit.
+
+ShellJS 0.10.0 (`import s from 'shelljs'`, `s.config.silent = true`):
+`s.which('node') ? 1 : 0` yields 1 on Linux Node 24.16.0 and 0 in Workbench (Chromium COI,
+`d6eca04747`). In a separate terminal check there, `command -v node` succeeds and `which node` prints `node`.
