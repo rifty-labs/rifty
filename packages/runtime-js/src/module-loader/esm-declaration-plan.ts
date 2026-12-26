@@ -192,11 +192,7 @@ export function planEsmDeclarations(
         `${helpers.runtimeObject}.defineProperty(${name}, "name", { __proto__: null, value: "default" });`,
     ),
     ...localExports
-      .filter(
-        (binding) =>
-          binding.local !== '*default*' &&
-          !linkedImportBindings.some((imported) => imported.local === binding.local),
-      )
+      .filter((binding) => binding.local !== '*default*' && !importedBindings.has(binding.local))
       .map((binding) => defineExport(helpers, stringLiteral(binding.exported), binding.local)),
   ].join(' ');
 
