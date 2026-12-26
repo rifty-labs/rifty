@@ -329,8 +329,7 @@ function factoryArguments(
     try {
       const name = toDynamicImportSpecifier(specifier);
       const attributes = dynamicImportAttributes(options);
-      const dependency = deps.resolve(name, resolved.id, true, resolved, attributes);
-      return (await deps.loadAsyncResolved(dependency)).namespace;
+      return (await deps.loadImport(name, resolved.id, resolved, attributes)).namespace;
     } finally {
       importSettled();
     }

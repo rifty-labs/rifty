@@ -1,4 +1,5 @@
 import type { TransformResult } from './esm-ast.ts';
+import type { LoadImport } from './loader-types.ts';
 import type { ImportAttributes } from './module-hooks.ts';
 import type { NamespaceBox } from './namespace-box.ts';
 import type { ModuleRecord, ModuleRegistry } from './registry.ts';
@@ -15,7 +16,7 @@ export interface EsmLoaderDeps {
   isNodeMain?(id: string): boolean;
   readonly registry: ModuleRegistry;
   readonly resolver: Resolver;
-  loadAsync(id: string): Promise<NamespaceBox>;
+  loadImport: LoadImport;
   loadAsyncResolved(resolved: ResolvedModule): Promise<NamespaceBox>;
   staticImportNames(resolved: ResolvedModule): ReadonlySet<string> | null;
   primeSyncImport(resolved: ResolvedModule): Record<string, unknown>;

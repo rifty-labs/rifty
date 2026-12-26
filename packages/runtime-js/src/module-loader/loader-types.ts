@@ -1,10 +1,18 @@
 import type { EsmTransformStore } from './esm-transform-store.ts';
+import type { ImportAttributes } from './module-hooks.ts';
 import type { NamespaceBox } from './namespace-box.ts';
 import type { NodeEvalCompiler, NodeEvalName } from './node-eval-error.ts';
 import type { ModuleRegistry } from './registry.ts';
 import type { ModuleAnalysisLookup } from './resolved-module-read.ts';
-import type { PathAliases, Resolver } from './resolver.ts';
+import type { PathAliases, ResolvedModule, Resolver } from './resolver.ts';
 import type { TwinSubstitution } from './twin-substitution.ts';
+
+export type LoadImport = (
+  specifier: string,
+  fromFile: string,
+  importer?: ResolvedModule | 'cjs',
+  attributes?: ImportAttributes,
+) => Promise<NamespaceBox>;
 
 export interface ModuleLoaderOptions {
   /** Working directory used when the caller passes a relative `entry` to `import`/`require`. */
