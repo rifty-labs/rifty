@@ -1,5 +1,5 @@
 import type { VfsMutationIntent } from '@riftydev/vfs';
-import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
+import { dirname, isAbsolute, normalizePath } from '@riftydev/vfs/internal';
 import type { OwnerEpoch, TreeRevision } from '../glue/owner-vfs-protocol.ts';
 import { type MaybeSync, always, later } from './maybe-sync.ts';
 
@@ -68,14 +68,12 @@ interface ExplicitResetScope {
   readonly records: BufferedRevision[];
 }
 
-interface SemanticCandidate {
-  readonly kind: 'ordinary' | 'replace';
-  readonly path: string;
-}
+type SemanticKind = 'ordinary' | 'replace';
+type SemanticCandidates = ReadonlyMap<string, SemanticKind>;
 
 interface SemanticReplacementScope {
   readonly kind: 'semantic-replacements';
-  readonly candidates: readonly SemanticCandidate[];
+  readonly candidates: SemanticCandidates;
   readonly records: BufferedRevision[];
 }
 
@@ -148,10 +146,10 @@ function canonicalSemanticPath(path: string): string {
   return canonical;
 }
 
-function semanticCandidates(intents: readonly VfsMutationIntent[]): readonly SemanticCandidate[] {
+function semanticCandidates(intents: readonly VfsMutationIntent[]): SemanticCandidates {
   if (intents.length === 0) throw new Error('owner VFS semantic scope requires mutation intents');
-  const candidates = new Map<string, SemanticCandidate['kind']>();
-  const add = (kind: SemanticCandidate['kind'], rawPath: string): void => {
+  const candidates = new Map<string, SemanticKind>();
+  const add = (kind: SemanticKind, rawPath: string): void => {
     const path = canonicalSemanticPath(rawPath);
     const prior = candidates.get(path);
     if (prior !== undefined && prior !== kind) {
@@ -165,19 +163,18 @@ function semanticCandidates(intents: readonly VfsMutationIntent[]): readonly Sem
     else if (intent.kind === 'write' || intent.kind === 'symlink') add('ordinary', intent.path);
     else if (intent.kind === 'copy') add('ordinary', intent.targetPath);
   }
-  return Object.freeze([...candidates].map(([path, kind]) => Object.freeze({ kind, path })));
+  return candidates;
 }
 
 function semanticWinner(
-  candidates: readonly SemanticCandidate[],
+  candidates: SemanticCandidates,
   contentWritePath: string,
-): SemanticCandidate | null {
-  let winner: SemanticCandidate | null = null;
-  for (const candidate of candidates) {
-    if (!containsPath(candidate.path, contentWritePath)) continue;
-    if (winner === null || candidate.path.length > winner.path.length) winner = candidate;
+): SemanticKind | undefined {
+  // Both paths are canonical. The first match walking up is the most specific intent.
+  for (let path = contentWritePath; ; path = dirname(path)) {
+    const kind = candidates.get(path);
+    if (kind !== undefined || path === '/') return kind;
   }
-  return winner;
 }
 
 function assertTreeRevision(treeRevision: TreeRevision): void {
@@ -360,7 +357,7 @@ class AppliedJournal implements OwnerVfsAppliedJournal {
     for (const [index, item] of scope.records.entries()) {
       if (!item.ordinary) continue;
       for (const path of item.contentWritePaths) {
-        if (semanticWinner(scope.candidates, path)?.kind === 'replace') {
+        if (semanticWinner(scope.candidates, path) === 'replace') {
           lastReplacementWrite.set(path, index);
         }
       }
