@@ -9,11 +9,11 @@ import {
 
 /**
  * Goal I2's artifacts clause (epic no-coi-composable-sandbox): the frontend-build set's worker graph,
- * built from sources as a host's bundler would (esbuild, `splitting` for the Worker's `import()`s;
- * the sources held are the same without it), holds no source of a capability its entry does not
- * compose, in any emitted file, fetched or not. By source path over `packages/<name>/src`, the set spec's
- * table. What an entry holds from elsewhere (`tools/` workspace packages, third-party packages), which
- * no pattern judges, is pinned (`outside`): a new one reds until its owner is named. Not vacuous: both
+ * built from sources as a host's bundler would (esbuild, `splitting` for the Worker's `import()`s),
+ * holds no source of a capability its entry does not compose, in any emitted file, fetched or not. By
+ * source path over `packages/<name>/src`, the set spec's table. What an entry holds from elsewhere
+ * (`tools/` workspace packages, third-party packages by name), which no pattern judges, is pinned
+ * (`outside`, of these build options): a new one reds until its owner is named. Not vacuous: both
  * realms built (`BUILT`), each composed capability holds a source. From sources, not from published
  * `dist` (item 7's packed proof). The set spec's rows read requests (what the owner fetched); this
  * reads what the bundler emits.
