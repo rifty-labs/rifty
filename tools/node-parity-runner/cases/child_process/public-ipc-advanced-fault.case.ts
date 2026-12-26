@@ -87,6 +87,12 @@ const c: ParityCase = {
         child.send(view);
         view[0] = 1;
       }
+      const resizable = new ArrayBuffer(6, { maxByteLength: 12 });
+      const tracking = new Uint8Array(resizable, 2);
+      tracking.set([3, 5, 7, 9]);
+      child.send(tracking);
+      child.send(new Uint8Array(resizable, 3, 2));
+      resizable.resize(1);
       row('sender-still-owns', [slice[0], bytes[0], slab.length]);
 
       const buffer = Buffer.from('keep');

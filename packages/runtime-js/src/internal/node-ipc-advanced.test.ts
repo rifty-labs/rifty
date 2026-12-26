@@ -95,14 +95,24 @@ it('ignores shadowed view properties and refuses detached storage before constru
   );
 });
 
-it('keeps native clone validation for resizable views', () => {
+it('snapshots fixed and length-tracking views before resize and refuses out-of-bounds views', () => {
   const buffer = Reflect.construct(ArrayBuffer, [8, { maxByteLength: 16 }]) as ArrayBuffer & {
     resize(size: number): void;
   };
   const view = new Uint8Array(buffer, 4, 2);
+  const tracking = new Uint8Array(buffer, 4);
   view.set([3, 5]);
   const sent = encodeAdvancedIpcMessage(view);
+  buffer.resize(10);
+  tracking[5] = 7;
+  const grown = encodeAdvancedIpcMessage(tracking);
   buffer.resize(2);
   expect(decodeAdvancedIpcMessage(sent)).toEqual(new Uint8Array([3, 5]));
+  expect(decodeAdvancedIpcMessage(grown)).toEqual(new Uint8Array([3, 5, 0, 0, 0, 7]));
   expect(() => encodeAdvancedIpcMessage(view)).toThrowError('[object Object] could not be cloned.');
+  expect(() => encodeAdvancedIpcMessage(tracking)).toThrowError(
+    '[object Object] could not be cloned.',
+  );
+  buffer.resize(4);
+  expect(decodeAdvancedIpcMessage(encodeAdvancedIpcMessage(tracking))).toEqual(new Uint8Array());
 });

@@ -33,7 +33,6 @@ const { getPrototypeOf, setPrototypeOf, keys, getOwnPropertyDescriptor, hasOwn }
 const { apply, defineProperty } = Reflect;
 const { isArray } = Array;
 const { isView } = ArrayBuffer;
-const arrayBufferResizable = getOwnPropertyDescriptor(ArrayBuffer.prototype, 'resizable')?.get;
 const ObjectPrototype = Object.prototype;
 const ArrayPrototype = Array.prototype;
 const MapPrototype = Map.prototype;
@@ -347,18 +346,12 @@ function viewBytes(view: ArrayBufferView): Uint8Array {
 
 /** Encodes one validated message for `serialization: 'advanced'`. */
 export function encodeAdvancedIpcMessage(message: unknown): AdvancedIpcPayload {
-  // A lone byte view has no graph to traverse. Native clone still judges
-  // detached (zero length), shared and resizable storage.
-  if (isUint8Array(message) && byteLengthOf(message) !== 0) {
-    const buffer = bufferOf(message);
-    if (
-      isArrayBuffer(buffer) &&
-      !(arrayBufferResizable && apply(arrayBufferResizable, buffer, []))
-    ) {
-      // Snapshot before constructor lookup, as on the graph path (ADR-0480).
-      const bytes = copyBytes(message);
-      return [bytes, isBufferClass(viewConstructor(message)) ? [bytes] : []];
-    }
+  // Detached and out-of-bounds views report zero. Leave those and shared
+  // storage to native clone. No guest code can resize between check and copy.
+  if (isUint8Array(message) && byteLengthOf(message) !== 0 && isArrayBuffer(bufferOf(message))) {
+    // Snapshot before constructor lookup, as on the graph path (ADR-0480).
+    const bytes = copyBytes(message);
+    return [bytes, isBufferClass(viewConstructor(message)) ? [bytes] : []];
   }
   let clone: unknown;
   try {
