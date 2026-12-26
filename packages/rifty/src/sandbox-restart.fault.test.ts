@@ -1,5 +1,6 @@
 /**
- * `restart()` waits, bounded, for the old Worker's writes to reach disk before disposing it.
+ * `restart()` and `stopResident()` wait, bounded, for the old Worker's writes to reach disk before
+ * disposing it.
  * `Worker` is the browser boundary and `setTimeout` the page clock (supplied: OS boundary);
  * everything between them and the caller is the product. Real-clock row: tests/no-coi.
  */
@@ -104,10 +105,16 @@ async function serves(sandbox: ToolchainSandbox, index: number): Promise<void> {
   await expect(stat).resolves.toMatchObject({ isDirectory: true });
 }
 
-describe('restart() storage wait (OPFS)', () => {
+// One chokepoint: stopResident() (ADR-0377 correction 2026-12-26) runs restart()'s rows.
+const replacements = [
+  ['restart()', (sandbox: ToolchainSandbox) => sandbox.restart({ preview: { src: '' } })],
+  ['stopResident()', (sandbox: ToolchainSandbox) => sandbox.stopResident()],
+] as const;
+
+describe.each(replacements)('%s storage wait (OPFS)', (_name, replace) => {
   it('disposes the old Worker only after its flush lands', async () => {
     const sandbox = await open();
-    const restarting = sandbox.restart({ preview: { src: '' } });
+    const restarting = replace(sandbox);
     await idle();
     expect(worker(0).fsOps()).toEqual(['stat']);
     worker(0).answer('stat', { ok: true, value: DIR });
@@ -127,7 +134,7 @@ describe('restart() storage wait (OPFS)', () => {
   it('a Worker that never answers is wedged: disposed at the liveness bound, unflushed', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const sandbox = await open();
-    const restarting = sandbox.restart({ preview: { src: '' } });
+    const restarting = replace(sandbox);
     await vi.advanceTimersByTimeAsync(RESTART_LIVENESS_TIMEOUT_MS - 1);
     expect(worker(0).terminated).toBe(false);
     expect(BoundaryWorker.instances).toHaveLength(1);
@@ -139,7 +146,7 @@ describe('restart() storage wait (OPFS)', () => {
     });
     await serves(sandbox, 1);
     // Reported once: the next restart over an answered flush is clean.
-    const next = sandbox.restart({ preview: { src: '' } });
+    const next = replace(sandbox);
     await idle();
     worker(1).answer('stat', { ok: true, value: DIR });
     await idle();
@@ -151,7 +158,7 @@ describe('restart() storage wait (OPFS)', () => {
   it('storage gets the total bound counted from the call, then unflushed', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const sandbox = await open();
-    const restarting = sandbox.restart({ preview: { src: '' } });
+    const restarting = replace(sandbox);
     // A late but live answer does not restart the storage clock.
     await vi.advanceTimersByTimeAsync(RESTART_LIVENESS_TIMEOUT_MS - 1);
     worker(0).answer('stat', { ok: true, value: DIR });
@@ -174,7 +181,7 @@ describe('restart() storage wait (OPFS)', () => {
 
   it('a flush that reports failed persistence is unflushed at once', async () => {
     const sandbox = await open();
-    const restarting = sandbox.restart({ preview: { src: '' } });
+    const restarting = replace(sandbox);
     await idle();
     worker(0).answer('stat', { ok: true, value: DIR });
     await idle();
@@ -195,7 +202,7 @@ describe('restart() storage wait (OPFS)', () => {
 
   it('busy (an owned op refuses fs): disposed at once, unflushed, no flush asked', async () => {
     const sandbox = await open();
-    const restarting = sandbox.restart({ preview: { src: '' } });
+    const restarting = replace(sandbox);
     await idle();
     worker(0).answer('stat', BUSY);
     await expect(replaced(1, restarting)).resolves.toEqual({
@@ -208,7 +215,7 @@ describe('restart() storage wait (OPFS)', () => {
 
   it('busy at the flush (an op claimed the realm after the probe) is unflushed', async () => {
     const sandbox = await open();
-    const restarting = sandbox.restart({ preview: { src: '' } });
+    const restarting = replace(sandbox);
     await idle();
     worker(0).answer('stat', { ok: true, value: DIR });
     await idle();
@@ -222,8 +229,8 @@ describe('restart() storage wait (OPFS)', () => {
 
   it('a second restart during the wait rejects busy; the next one flushes the replacement', async () => {
     const sandbox = await open();
-    const first = sandbox.restart({ preview: { src: '' } });
-    await expect(sandbox.restart({ preview: { src: '' } })).rejects.toMatchObject({
+    const first = replace(sandbox);
+    await expect(replace(sandbox)).rejects.toMatchObject({
       name: 'SandboxRestartBusyError',
     });
     await idle();
@@ -231,7 +238,7 @@ describe('restart() storage wait (OPFS)', () => {
     await idle();
     worker(0).answer('flush', FLUSHED);
     await expect(replaced(1, first)).resolves.toEqual({ unflushedWrites: false, resident: null });
-    const second = sandbox.restart({ preview: { src: '' } });
+    const second = replace(sandbox);
     await idle();
     expect(worker(1).fsOps()).toEqual(['stat']);
     worker(1).answer('stat', { ok: true, value: DIR });
@@ -245,7 +252,7 @@ describe('restart() storage wait (OPFS)', () => {
     const sandbox = await open();
     for (const listener of worker(0).listeners.error ?? [])
       listener({ message: 'boom', preventDefault() {} });
-    const restarting = sandbox.restart({ preview: { src: '' } });
+    const restarting = replace(sandbox);
     await expect(replaced(1, restarting)).resolves.toEqual({
       unflushedWrites: true,
       resident: null,
@@ -258,10 +265,9 @@ describe('restart() storage wait (OPFS)', () => {
   it('restart from an exit-error listener: replaced at once, no liveness wait, unflushed', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const sandbox = await open();
-    let restarting: ReturnType<ToolchainSandbox['restart']> | undefined;
+    let restarting: ReturnType<typeof replace> | undefined;
     sandbox.runtime.on((event) => {
-      if (event.type === 'exit' && event.reason === 'error')
-        restarting ??= sandbox.restart({ preview: { src: '' } });
+      if (event.type === 'exit' && event.reason === 'error') restarting ??= replace(sandbox);
     });
     for (const listener of worker(0).listeners.error ?? [])
       listener({ message: 'boom', preventDefault() {} });
@@ -277,7 +283,7 @@ describe('restart() storage wait (OPFS)', () => {
 
   it('a flush answered without persistence on disk is unflushed', async () => {
     const sandbox = await open();
-    const restarting = sandbox.restart({ preview: { src: '' } });
+    const restarting = replace(sandbox);
     await idle();
     worker(0).answer('stat', { ok: true, value: DIR });
     await idle();
@@ -291,7 +297,7 @@ describe('restart() storage wait (OPFS)', () => {
 
   it('dispose during the wait ends the restart without a replacement Worker', async () => {
     const sandbox = await open();
-    const restarting = sandbox.restart({ preview: { src: '' } });
+    const restarting = replace(sandbox);
     await idle();
     sandbox.dispose();
     await expect(restarting).rejects.toThrow('Sandbox was disposed during restart');
@@ -300,7 +306,7 @@ describe('restart() storage wait (OPFS)', () => {
   });
 });
 
-describe('restart() without a storage wait', () => {
+describe('replacement without a storage wait', () => {
   it("a crashed Worker on memory storage keeps today's report", async () => {
     BoundaryWorker.backend = 'memory';
     const sandbox = await open();
@@ -352,7 +358,8 @@ describe('restart() without a storage wait', () => {
     sandbox.dispose();
   });
 
-  it('stopResident() keeps its behaviour: disposed at once, nothing asked', async () => {
+  it('stopResident() on memory storage: disposed at once, nothing asked', async () => {
+    BoundaryWorker.backend = 'memory';
     const sandbox = await open();
     const stopping = sandbox.stopResident();
     await idle();
@@ -360,6 +367,81 @@ describe('restart() without a storage wait', () => {
     worker(1).ready();
     await expect(stopping).resolves.toEqual({ unflushedWrites: false, resident: null });
     expect(worker(0).fsOps()).toEqual([]);
+    sandbox.dispose();
+  });
+
+  it('runBin retirement: the host already let the Worker go, replaced at once, nothing asked', async () => {
+    const sandbox = await open();
+    const run = sandbox.toolchain.runBin({
+      cwd: '/app',
+      binPath: '/app/node_modules/.bin/tool',
+      args: [],
+    });
+    await idle();
+    const request = worker(0).sent.findLast((m) => m.type === 'toolchain');
+    if (request?.type !== 'toolchain') throw new Error('no run-bin request');
+    // The Worker flushed itself before answering (no-coi-owner-core `runInstalledBin`).
+    worker(0).emit({
+      type: 'toolchain-result',
+      result: {
+        id: request.request.id,
+        ok: true,
+        value: {
+          exitCode: 0,
+          retire: true,
+          activationState: { cwd: '/app', bindings: [], vfsBackend: 'opfs', files: [] },
+        },
+      },
+    } as never);
+    await idle();
+    expect(worker(0).terminated).toBe(true);
+    expect(worker(0).fsOps()).toEqual([]);
+    worker(1).ready();
+    await idle();
+    const restore = worker(1).sent.findLast((m) => m.type === 'toolchain');
+    if (restore?.type !== 'toolchain') throw new Error('no restore request');
+    worker(1).emit({
+      type: 'toolchain-result',
+      result: { id: restore.request.id, ok: true },
+    } as never);
+    await expect(run).resolves.toEqual({ exitCode: 0 });
+    await serves(sandbox, 1);
+    sandbox.dispose();
+  });
+});
+
+describe('replacements of the two kinds do not overlap (OPFS)', () => {
+  it('stopResident() during a restart() wait rejects busy; the restart still flushes', async () => {
+    const sandbox = await open();
+    const restarting = sandbox.restart({ preview: { src: '' } });
+    await expect(sandbox.stopResident()).rejects.toMatchObject({ name: 'SandboxRestartBusyError' });
+    await idle();
+    worker(0).answer('stat', { ok: true, value: DIR });
+    await idle();
+    expect(worker(0).fsOps()).toEqual(['stat', 'flush']);
+    worker(0).answer('flush', FLUSHED);
+    await expect(replaced(1, restarting)).resolves.toEqual({
+      unflushedWrites: false,
+      resident: null,
+    });
+    sandbox.dispose();
+  });
+
+  it('restart() during a stopResident() wait rejects busy; the stop still flushes', async () => {
+    const sandbox = await open();
+    const stopping = sandbox.stopResident();
+    await expect(sandbox.restart({ preview: { src: '' } })).rejects.toMatchObject({
+      name: 'SandboxRestartBusyError',
+    });
+    await idle();
+    worker(0).answer('stat', { ok: true, value: DIR });
+    await idle();
+    expect(worker(0).fsOps()).toEqual(['stat', 'flush']);
+    worker(0).answer('flush', FLUSHED);
+    await expect(replaced(1, stopping)).resolves.toEqual({
+      unflushedWrites: false,
+      resident: null,
+    });
     sandbox.dispose();
   });
 });
