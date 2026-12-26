@@ -49,6 +49,27 @@ const c: ParityCase = {
       });
       step();
     });
+    // Only a refill callback still has a request in flight. A buffered callback can readSync.
+    for (const bufferSize of [3, 131072]) {
+      row('mixed reads, bufferSize=' + bufferSize, (out) => {
+        const dir = fs.opendirSync('d', { bufferSize });
+        const names = [];
+        const busy = [];
+        const step = () => dir.read((err, entry) => {
+          if (err) throw err;
+          if (!entry) return dir.close(() => out(busy.join(',') + ' ' + names.sort().join(',')));
+          names.push(entry.name);
+          try {
+            const next = dir.readSync();
+            if (next) names.push(next.name);
+          } catch (e) {
+            busy.push(names.length + ':' + e.code);
+          }
+          step();
+        });
+        step();
+      });
+    }
     row('for await over 40 entries', (out) => {
       (async () => {
         let n = 0;

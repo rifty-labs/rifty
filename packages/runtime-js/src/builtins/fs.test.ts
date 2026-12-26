@@ -502,6 +502,31 @@ describe('node:fs directory and temp APIs (M11 runtime-local surface)', () => {
     expect(iterated).toEqual(['a.txt', 'b.txt', 'c.txt']);
   });
 
+  it('drains a batch larger than the argument limit on both sync and async fills', async () => {
+    const bufferSize = 131_072;
+    mkdirSync('/large');
+    for (let i = 0; i < bufferSize; i++) writeFileSync(`/large/${i}`, '');
+
+    for (const asyncFirst of [false, true]) {
+      const dir = opendirSync('/large', { bufferSize });
+      try {
+        let entry = asyncFirst ? await dir.read() : dir.readSync();
+        const names = new Set<string>();
+        for (let i = 0; i < bufferSize; i++) {
+          if (!entry?.isFile()) throw new Error(`expected file at index ${i}`);
+          names.add(entry.name);
+          entry = dir.readSync();
+        }
+        expect(names.size).toBe(bufferSize);
+        expect(entry).toBeNull();
+        expect(dir.readSync()).toBeNull();
+        expect(await dir.read()).toBeNull();
+      } finally {
+        await dir.close();
+      }
+    }
+  });
+
   it('Dir read/close support callback overloads and closed-dir errors', async () => {
     mkdirSync('/callbacks', { recursive: true });
     writeFileSync('/callbacks/a.txt', 'a');
