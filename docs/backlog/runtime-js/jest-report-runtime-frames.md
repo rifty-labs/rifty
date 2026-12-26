@@ -11,19 +11,20 @@ code: [packages/runtime-js/src/internal/error-stack-hook.ts]
 
 ## Context
 
-Observed in the review of #1719 with jest 30.5.2 in the Workbench against Node 24.16 (not checked with
-jest 29, so not known to be new):
+jest 29.7.0 and 30.5.2 in the Workbench against Node 24.16, 2026-12-27, the same in both:
 
-- a failed `assert.equal` has no code of the test, its first frame is `assert.ts`; the test's line is
-  further down the stack;
-- ts-jest without a `target` compiles `await` to `.then`: an error behind it has one frame more,
-  `async-context.ts`;
-- the stack of `console.error(new Error())` is shorter.
+- a failed `assert.equal` or `assert.deepStrictEqual` shows `at assert2.equal (http:/…/assert.ts:37:11)`
+  and no code; Node's report has the lines of the test with the mark under `assert.equal`. jest also
+  prints the message a second time, under `Message:`.
+- seen in the review of #1719, not reproduced by a second run: one frame more (`async-context.ts`) for
+  an error behind an `await` that ts-jest compiled to `.then`; a shorter stack of
+  `console.error(new Error())`.
 
 Node names its own frames `node:internal/…` and `node:assert`; jest drops them by that name.
 `isolate-error-stack-runtime-frames` is the same question on the isolate host.
 
 ## Next
 
-Reproduce each with Node beside it, then hide rifty's frames or name them as Node does where the
-stack is made. Acceptance: the three reports equal Node's in `tests/browser-unit/jest-30.spec.ts`.
+Hide rifty's frames or name them as Node does where the
+stack is made. Acceptance: a failed `node:assert` and
+`node:assert/strict` in jest and mocha report as in Node, `tests/browser-unit/jest-30.spec.ts`.
