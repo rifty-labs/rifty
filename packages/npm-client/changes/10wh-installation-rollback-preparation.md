@@ -1,0 +1,1 @@
+- Scripted installs prepare rollback faster by sharing a directory listing across missing sibling packages. A later read failure can no longer hide a dangling link already seen there.

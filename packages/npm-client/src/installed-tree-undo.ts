@@ -2,6 +2,7 @@
 import type { Vfs } from '@riftydev/vfs';
 import { joinPath } from '@riftydev/vfs/internal';
 import type { InstallScriptHost } from './install-scripts.ts';
+import { treeReader } from './installed-tree-cleanup.ts';
 import {
   type PreparedInstallPackage,
   normalizePackageBinSource,
@@ -34,16 +35,22 @@ export async function treeUndo(
   const hadTree = await vfs.exists(at('node_modules'));
   const names = async (dir: string) => (await vfs.readdir(at(dir))).map(({ name }) => name);
   /** `exists` follows a link: one to nothing is there too. */
-  const isThere = async (path: string) => {
+  const isThere = async (path: string, before?: ReturnType<typeof treeReader>) => {
     if (await vfs.exists(at(path))) return true;
     const slash = path.lastIndexOf('/');
-    const beside = await names(path.slice(0, slash)).catch((): string[] => []);
-    return beside.includes(path.slice(slash + 1));
+    const dir = path.slice(0, slash);
+    const name = path.slice(slash + 1);
+    if (before) return (await before.list(dir).catch(() => undefined))?.has(name) ?? false;
+    return (await names(dir).catch((): string[] => [])).includes(name);
   };
   /** Every place the install takes, in order: where what stood there is now, null for nothing. */
   const moves: (readonly [path: string, aside: string | null])[] = [];
-  for (const { relativePath } of incoming)
-    if (!(await isThere(relativePath))) moves.push([relativePath, null]);
+  {
+    // No writes during preparation. A later vacate must see even a newly dangling command.
+    const before = incoming.length > 1 ? treeReader(vfs, cwd) : undefined;
+    for (const { relativePath } of incoming)
+      if (!(await isThere(relativePath, before))) moves.push([relativePath, null]);
+  }
   const trash: string[] = [];
   /** npm's place for what goes: `.name-hash` beside it. */
   const newAside = (path: string) => {
