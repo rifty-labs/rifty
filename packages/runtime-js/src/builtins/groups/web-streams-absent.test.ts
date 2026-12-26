@@ -16,12 +16,12 @@ async function realm() {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('web streams in a realm', () => {
-  it("a list naming neither, without Node's fetch: the realm part refuses by name before any global changes", async () => {
-    const { installFetchGlobals } = await realm();
+  it("a list naming neither, with fetch's absence: the realm part refuses by name before any global changes", async () => {
+    const { io, installFetchGlobals } = await realm();
     // The browser realm's branch; its globals stay the host's.
     vi.stubGlobal('WorkerGlobalScope', class {});
     const host = globalThis.ReadableStream;
-    expect(() => installFetchGlobals(() => {})).toThrow(
+    expect(() => installFetchGlobals(io.fetchAbsent)).toThrow(
       new TypeError(
         "This realm's builtin list names neither webStreamsBuiltins nor webStreamsAbsent ('web-streams')",
       ),
