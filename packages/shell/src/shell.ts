@@ -611,7 +611,8 @@ export class Shell {
     const { name: cmd, state, fds } = call;
     const args = [...call.args];
     const bash = this.shName === undefined;
-    const program = this.program || (exec && !TEST.has(cmd));
+    // The `exec` child-commands.ts puts before `env` and `timeout` is the one builtin of a program.
+    const program = exec ? !TEST.has(cmd) : this.program && cmd !== 'exec';
     const builtin = program ? undefined : lineBuiltin(cmd, bash);
     if (builtin) {
       const missing = missingOption(cmd, args, bash);
