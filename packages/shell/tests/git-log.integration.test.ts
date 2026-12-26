@@ -69,6 +69,25 @@ const packed = (r: Repo, count: number): Repo => {
   if (status !== 0) throw new Error('git fast-import');
   return r.rm('.git/IN');
 };
+/**
+ * The index of a pack of so many objects (gitformat-pack, version 2), which is all git counts.
+ * `fast-import` takes seconds for 65,536 on a busy machine.
+ */
+const counted = (r: Repo, count: number): Repo => {
+  const names = 8 + 256 * 4;
+  const index = Buffer.alloc(names + count * 28 + 40);
+  index.writeUInt32BE(0xff744f63, 0);
+  index.writeUInt32BE(2, 4);
+  for (let n = 0; n < count; n++) {
+    const name = Math.floor((n * 2 ** 32) / count);
+    index.writeUInt32BE(name, names + n * 20);
+    index.writeUInt32BE(n + 1, 8 + (name >>> 24) * 4);
+  }
+  const pack = join(r.mkdir('.git/objects/pack').dir, `.git/objects/pack/pack-${'0'.repeat(40)}`);
+  writeFileSync(`${pack}.idx`, index);
+  writeFileSync(`${pack}.pack`, '');
+  return r;
+};
 const ROUTES = [
   'app/[slug]/page.tsx',
   'app/about/page.tsx',
@@ -403,7 +422,7 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
   ...Object.fromEntries(
     [16_383, 16_384, 65_535, 65_536].map((count) => [
       `short names beside ${count} packed objects`,
-      [(r: Repo) => packed(r, count), SHORT],
+      [(r: Repo) => counted(r, count), SHORT],
     ]),
   ),
   'options that change nothing here': [
