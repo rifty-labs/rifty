@@ -23,6 +23,7 @@ import { expect, test } from './fixtures/test.ts';
  * and `node:readline/promises` by every way, each use throws by name, `FileHandle.readLines` too.
  * Without web streams, with zlib and without: both realms link `node:stream/web` and its globals as
  * one stand-in each, and every way to a web stream throws by name (ADR-0621 amendment 2026-12-26).
+ * The global WebSocket: the base's, both realms of the set as stock's.
  */
 const root = process.cwd().replaceAll('\\', '/');
 
@@ -1492,3 +1493,117 @@ for (const setWorker of [SET_WORKER, SET_NO_ZLIB_WORKER])
     expect(workers.length).toBeGreaterThan(1);
     expect(ownerRequests.filter((url) => WEB_STREAMS_SOURCE.test(repoPath(url)))).toEqual([]);
   });
+
+/**
+ * The global `WebSocket` (the keepalive's Proxy over the browser's class), `CloseEvent`, `MessageEvent`
+ * are the base's: the no-COI owner and child boot install them whatever the groups (map item 7, probe
+ * 2026-12-26). Stock is the reference, not Node: what the global is, and a socket that fails. A
+ * non-local host: a loopback URL goes through net once `net/global-websocket-loopback` lands, and a
+ * set without net then refuses it; port 1 is refused before DNS. The child ends at an unsettled
+ * top-level await (13) unless the socket holds it, a race of a few ms the drain has won; the owner's
+ * pending `import()` holds its shared realm (ADR-0594 §7), so its hold is not seen here. A hold
+ * kept after close hangs either realm to the timeout.
+ */
+const wsProbe = `
+import { writeFileSync } from 'node:fs';
+const realm = process.argv[2];
+const lines = ['WebSocket', 'CloseEvent', 'MessageEvent'].map((name) => {
+  const value = globalThis[name];
+  const d = Object.getOwnPropertyDescriptor(globalThis, name);
+  return [name, typeof value, value.name, value.length, String(value), Reflect.ownKeys(value).map(String).join(' '),
+    Object.getPrototypeOf(value).name, d.writable, d.enumerable, d.configurable].join(' | ');
+});
+lines.push(await new Promise((resolve) => {
+  const seen = [];
+  try {
+    const socket = new WebSocket('ws://rifty.invalid:1/');
+    const late = setTimeout(() => resolve([...seen, 'no close in 10 s'].join(' ')), 10_000);
+    late.unref();
+    socket.onerror = (event) => seen.push(event.type);
+    socket.onclose = (event) => {
+      clearTimeout(late);
+      resolve([...seen, 'close', event.code, event.wasClean].join(' '));
+    };
+  } catch (error) {
+    resolve(\`throws \${error.name} \${error.message}\`);
+  }
+}));
+writeFileSync(\`/absent/ws-\${realm}.txt\`, lines.join('\\n'));
+if (lines.at(-1).endsWith('no close in 10 s')) process.exit(1);
+`;
+const wsOwner = `
+import('./ws.mjs').then(() => {
+  const child = require('node:child_process').fork('./ws.mjs', ['child'], { silent: true });
+  child.stderr.on('data', (chunk) => process.stderr.write(chunk));
+  child.on('close', (code) => { process.exitCode = code; });
+});
+`;
+
+test("the frontend-build set's global WebSocket is stock's: the same classes, a failed socket errors, closes 1006 and lets the program end", async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'chromium lane: the set fixture');
+  test.setTimeout(120_000);
+  await page.goto('/no-coi-harness.html');
+  const realms = await page.evaluate(
+    async ({ root, workers, files }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const read: Record<string, unknown> = {};
+      for (const [name, worker] of Object.entries(workers)) {
+        const sandbox = await createSandbox({
+          requireCrossOriginIsolation: false,
+          serviceWorkerUrl: '/sw.js',
+          storage: { persistence: 'ephemeral' },
+          toolchain: { workerUrl: `/@fs${root}/${worker}` },
+        });
+        try {
+          for (const [path, source] of Object.entries(files))
+            await sandbox.fs.writeFile(`/absent/${path}`, source);
+          const text = async (path: string) => {
+            try {
+              return new TextDecoder().decode(await sandbox.fs.readFile(path)).split('\n');
+            } catch {
+              return ['missing'];
+            }
+          };
+          const probed = await sandbox.toolchain.runBin({
+            cwd: '/absent',
+            binPath: '/absent/node_modules/.bin/ws-probe',
+            args: ['owner'],
+          });
+          read[name] = {
+            exitCode: probed.exitCode,
+            owner: await text('/absent/ws-owner.txt'),
+            child: await text('/absent/ws-child.txt'),
+          };
+        } finally {
+          sandbox.dispose();
+        }
+      }
+      return { coi: crossOriginIsolated, ...read };
+    },
+    {
+      root,
+      workers: {
+        stock: 'packages/workbench/src/workers/no-coi-toolchain-worker.ts',
+        set: SET_WORKER,
+      },
+      files: {
+        'ws.mjs': wsProbe,
+        'ws-owner.cjs': wsOwner,
+        'node_modules/.bin/ws-probe': "import('../../ws-owner.cjs');\n",
+      },
+    },
+  );
+  const { coi, stock, set } = realms as {
+    coi: boolean;
+    stock: { exitCode: number; owner: string[]; child: string[] };
+    set: { exitCode: number; owner: string[]; child: string[] };
+  };
+  expect(coi).toBe(false);
+  expect(stock.exitCode, JSON.stringify(realms)).toBe(0);
+  expect(stock.child).toEqual(stock.owner);
+  expect(stock.owner.at(-1)).toBe('error close 1006 false');
+  expect(set).toEqual(stock);
+});
