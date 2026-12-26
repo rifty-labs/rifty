@@ -89,6 +89,7 @@ import {
 } from './next-tick-order-programs.ts';
 import { openFileCoiPrograms, openFilePrograms } from './open-file-programs.ts';
 import { receiveMessagePrograms } from './receive-message-programs.ts';
+import { sourceMapPrograms } from './source-map-programs.ts';
 import { unsettledTlaPrograms } from './unsettled-tla-programs.ts';
 import { workerDataPrograms } from './worker-data-programs.ts';
 import { workerErrorInvariants, workerErrorPrograms } from './worker-error-programs.ts';
@@ -802,6 +803,7 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
 
 /** Process lifecycle, timer handles and fatal diagnostics. */
 export const fatalPrograms: readonly NodeFileProgram[] = [
+  ...sourceMapPrograms,
   ...timeoutPrograms.map(({ name, code }) => ({
     name,
     files: { 'main.js': code },

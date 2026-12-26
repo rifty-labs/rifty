@@ -15,8 +15,8 @@ export interface NodeStartupOptions {
   readonly conditions: readonly string[];
   /** `--experimental-import-meta-resolve`: `import.meta.resolve` honours its parent. */
   readonly importMetaResolve: boolean;
-  /** `process.sourceMapsEnabled`: `--enable-source-maps`, then the program's own setting. */
-  sourceMaps: boolean;
+  /** `--enable-source-maps`: `process.sourceMapsEnabled` at the start. */
+  readonly sourceMaps: boolean;
   /** `--check`: the program is compiled, not run. */
   readonly check: boolean;
   /** `--help`: printed instead of a program, over every option given. */
@@ -26,24 +26,14 @@ export interface NodeStartupOptions {
   readonly disabledWarnings: readonly string[];
   /** What this program was told it runs without. */
   readonly toldUndelivered: Set<string>;
-  /**
-   * One byte for all threads of the process: 1 once it was told that stack traces are not mapped.
-   * A call: no shared memory lies open on a realm's globals.
-   */
-  readonly mapsTold: () => Uint8Array;
 }
 
 const RECORD = Symbol.for('rifty.runtime-js.node-startup-options.v2');
 
-const processByte = () => new Uint8Array(new (globalThis.SharedArrayBuffer ?? ArrayBuffer)(1));
-
-function compile(
-  values: NodeCommandLine['values'],
-  mapsTold: Uint8Array = processByte(),
-): NodeStartupOptions {
+function compile(values: NodeCommandLine['values']): NodeStartupOptions {
   const list = (name: string) =>
     Object.freeze([...((values.get(name) as readonly string[] | undefined) ?? [])]);
-  return {
+  return Object.freeze({
     preloads: list('--require'),
     imports: list('--import'),
     conditions: list('--conditions'),
@@ -54,29 +44,19 @@ function compile(
     inputType: values.get('--input-type') as string | undefined,
     disabledWarnings: list('--disable-warning'),
     toldUndelivered: new Set<string>(),
-    mapsTold: () => mapsTold,
-  };
+  });
 }
 
 const NONE = compile(new Map());
 
-/** `mapsTold`: a Worker thread's, its creator's byte. */
-export function installNodeStartupOptions(
-  values: NodeCommandLine['values'],
-  mapsTold?: Uint8Array,
-): void {
-  const value = compile(values, mapsTold);
-  Object.defineProperty(globalThis, RECORD, { value, configurable: true });
+export function installNodeStartupOptions(values: NodeCommandLine['values']): void {
+  Object.defineProperty(globalThis, RECORD, { value: compile(values), configurable: true });
 }
 
 /** This realm's startup options; none outside a started Node program. */
 export function nodeStartupOptions(): NodeStartupOptions {
   return (globalThis as { [RECORD]?: NodeStartupOptions })[RECORD] ?? NONE;
 }
-
-/** Whether to say that stack traces are not mapped: once a process, its threads included. */
-export const tellsOfMaps = (): boolean =>
-  Atomics.exchange(nodeStartupOptions().mapsTold(), 0, 1) === 0;
 
 /** Names, once a program, what it runs without and the option that asked for it. */
 export function tellUndelivered(
@@ -87,7 +67,6 @@ export function tellUndelivered(
   for (const [option, missing] of undelivered) {
     if (toldUndelivered.has(missing)) continue;
     toldUndelivered.add(missing);
-    if (option === '--enable-source-maps' && !tellsOfMaps()) continue;
     write(`rifty: ${option}: ${missing}\n`);
   }
 }

@@ -1,0 +1,1 @@
+- Guest code can turn source maps on (`process.setSourceMapsEnabled(true)`, `module.setSourceMapsSupport`): error stacks and the fatal report name the source's file, line and column, as Node 24.

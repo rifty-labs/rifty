@@ -108,7 +108,9 @@ export function checkInternals(label, { ids, bindings, codes, own: allowed = [] 
       `${label}: carries its own ${own.join(', ')}; bind them to io's nodeInternals (tools/publishing/node-internals.mjs)`,
     );
   const missing = Object.entries(INTERNALS).flatMap(([id, names]) =>
-    (bindings[id] ?? []).filter((name) => !names.includes(name)).map((name) => `${id} ${name}`),
+    allowed.includes(id)
+      ? []
+      : (bindings[id] ?? []).filter((name) => !names.includes(name)).map((name) => `${id} ${name}`),
   );
   // `ERR__ERROR_`: a prefix the web streams' adapter compares with, no code.
   for (const code of codes) if (!CODES.includes(code) && code !== 'ERR__ERROR_') missing.push(code);

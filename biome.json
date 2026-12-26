@@ -50,6 +50,8 @@
       "packages/runtime-js/src/builtins/node-glob/generated/**",
       "packages/runtime-js/src/builtins/vm/generated/**",
       "packages/runtime-js/src/module-loader/generated/module-hooks.js",
+      "packages/runtime-js/src/source-maps/generated/**",
+      "tools/publishing/node-source-map/vendor/**",
       "packages/runtime-js/tests/fixtures/node-crypto/**",
       "tools/publishing/node-crypto/vendor/**",
       "packages/runtime-js/tests/fixtures/url-legacy/*-calls.json",

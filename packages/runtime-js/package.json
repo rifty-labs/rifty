@@ -59,7 +59,8 @@
     "./node-crypto.wasm": "./src/node-crypto/generated/node-crypto.wasm",
     "./zlib.wasm": "./src/zlib-engine/generated/zlib.wasm",
     "./node-glob.js": "./src/builtins/node-glob/generated/node-glob.js",
-    "./module-hooks.js": "./src/module-loader/generated/module-hooks.js"
+    "./module-hooks.js": "./src/module-loader/generated/module-hooks.js",
+    "./node-source-map.js": "./src/source-maps/generated/node-source-map.js"
   },
   "files": ["dist", "CHANGELOG.md"],
   "publishConfig": {
@@ -204,6 +205,7 @@
       "./vm-engine.js": "./dist/vm-engine.js",
       "./module-hooks.js": "./dist/module-hooks.js",
       "./node-crypto.wasm": "./dist/node-crypto.wasm",
+      "./node-source-map.js": "./dist/node-source-map.js",
       "./zlib.wasm": "./dist/zlib.wasm",
       "./node-glob.js": "./dist/node-glob.js"
     }

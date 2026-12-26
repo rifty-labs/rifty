@@ -21,6 +21,12 @@ import { invalidArgValue } from '../internal/node-received.ts';
 import { validators } from '../internal/node-validators.ts';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
 import { publishRuntimeGlobal, readRuntimeGlobal } from '../internal/worker-globals.ts';
+import {
+  findSourceMap,
+  getSourceMapsSupport,
+  setSourceMapsSupport,
+  sourceMapClass,
+} from '../source-maps/index.ts';
 import { createStripTypeScriptTypes } from '../typescript/strip-api.ts';
 import pathModule from './path.ts';
 
@@ -334,6 +340,10 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
     flushCompileCache,
     getCompileCacheDir,
     stripTypeScriptTypes: createStripTypeScriptTypes(),
+    findSourceMap,
+    SourceMap: sourceMapClass(),
+    getSourceMapsSupport,
+    setSourceMapsSupport,
   });
   Object.defineProperties(M, {
     wrap: {
@@ -394,6 +404,10 @@ export interface ModuleFunction {
   enableCompileCache: typeof enableCompileCache;
   flushCompileCache: typeof flushCompileCache;
   getCompileCacheDir: typeof getCompileCacheDir;
+  findSourceMap: typeof findSourceMap;
+  SourceMap: ReturnType<typeof sourceMapClass>;
+  getSourceMapsSupport: typeof getSourceMapsSupport;
+  setSourceMapsSupport: typeof setSourceMapsSupport;
 }
 
 export const createRequire = ambient.Module.createRequire as (from: string | URL) => RequireFn;

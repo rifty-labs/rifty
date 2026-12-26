@@ -1,0 +1,1 @@
+- `node --enable-source-maps` maps error stacks as Node 24 does. Serve `node-source-map.js` beside the worker, as `zlib.wasm`; the first stack that has a source map reads it.

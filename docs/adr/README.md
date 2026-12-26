@@ -154,6 +154,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0661 | One copy of Node's internal errors, validators and assert per realm |
 | 0663 | Node's own util.inspect |
 | 0664 | Browser hosts run process.nextTick in Node's order: a turn around every loop entry, a postTask hop past the microtasks |
+| 0670 | Source maps are Node's own reader, behind the one stack hook, read by the first stack that has a map |
 | 0674 | node:vm runs on the page's own engine by default |
 | 0680 | TypeScript runs as Node 24 runs it: types stripped by amaro |
 | 0681 | process.cpuUsage() sums a program's running time |
@@ -587,6 +588,8 @@ superseded.
 | 0601 §Decision 3 `process.version` `v24.0.0` | 0345 / note 2026-12-23 (§Corrections) | v24.16.0 |
 | 0573 §2 «Inline bytes (base64)» | ADR-0640, note 2026-12-23 (§Corrections) | the isolate guest only; elsewhere `zlib.wasm` is a file the first operation reads |
 | 0630 §5 `__RIFTY_NODE_CRYPTO_WASM_URL` | ADR-0640 §2, 2026-12-23 | `__RIFTY_ASSETS_URL`, one directory for every such file |
+| 0581 §1 «No source-map branch» | ADR-0670, note 2026-12-26 (§Corrections) | the default maps frames once a program turns source maps on |
+| 0632 §1 `--enable-source-maps` as a missing diagnostic | ADR-0670, note 2026-12-26 (§Corrections) | honoured |
 | 0620 §Consequences Hazard (K1) «an error made under a module's top-level frame has it re-parse that whole file» | note 2026-12-23 (§Corrections) | an `Error` constructed there: only while an inspector has `Runtime` enabled (Playwright measured); an uncaught throw, formatting its `.stack` or an engine error printing its call site there still re-parse; the end reason stays made at the first end |
 | 0631 §Decision 8, Consequences «worker_threads … as main» | 0647 / note 2026-12-23 (§Corrections) | a thread of a program the owner starts is a direct realm: it uses the store |
 | 0580 §Declared rows host `EventTarget` «(Node `10`)» | note 2026-12-23 (§Corrections) | an `AbortSignal` gives `0` in Node |

@@ -1,0 +1,122 @@
+/**
+ * `node-source-map.js` as a file (ADR-0670): read by the first stack that has a map. Without it a stack
+ * shows the built files and says why once; a call that asks for a map fails by name, and the next one
+ * reads again.
+ */
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import type * as native from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { MemoryFsSync } from '@riftydev/vfs/internal';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import '../../src/builtins/index.ts'; // transformed here: too long for the first hook on a busy machine
+
+const DIRECTORY_GLOBAL = '__RIFTY_ASSETS_URL';
+const FILE = fileURLToPath(
+  new URL('../../src/source-maps/generated/node-source-map.js', import.meta.url),
+);
+const root = mkdtempSync(join(tmpdir(), 'source-map-file-'));
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+const MAP = { version: 3, sources: ['a.ts'], names: [], mappings: 'AACA' };
+type Load = (path: string) => Record<string, unknown>;
+let directory: string;
+let newProgram: () => Load;
+let maps: typeof import('../../src/source-maps/index.ts');
+let told: string[];
+const at = () => join(directory, 'node-source-map.js');
+beforeEach(async () => {
+  vi.resetModules(); // a program's realm: nothing read yet
+  directory = mkdtempSync(join(root, 'at-'));
+  (globalThis as Record<string, unknown>)[DIRECTORY_GLOBAL] = directory;
+  await import('../../src/builtins/index.ts');
+  const { createModuleLoader } = await import('../../src/module-loader/loader.ts');
+  maps = await import('../../src/source-maps/index.ts');
+  told = [];
+  vi.spyOn(process, 'emitWarning').mockImplementation((text) => void told.push(String(text)));
+  const vfs = new MemoryFsSync();
+  vfs.loadFixture({
+    '/app/package.json': '{}',
+    '/app/plain.js': 'module.exports = 1;',
+    '/app/a.js': `exports.make = () => new Error('x');\n//# sourceMappingURL=data:application/json;base64,${btoa(JSON.stringify(MAP))}`,
+  });
+  newProgram = () => {
+    const loader = createModuleLoader(vfs, { cwd: '/app' });
+    return (path) => loader.require(path, '/app/plain.js') as Record<string, unknown>;
+  };
+});
+afterEach(async () => {
+  vi.restoreAllMocks();
+  maps.startSourceMaps(false);
+  const { unpublishRuntimeGlobal } = await import('../../src/internal/worker-globals.ts');
+  unpublishRuntimeGlobal('sourceMaps');
+  delete (globalThis as Record<string, unknown>)[DIRECTORY_GLOBAL];
+});
+
+const failure = (reason: string) =>
+  `rifty: source maps could not load node-source-map.js (${at()}): ${reason}`;
+const module = (load: Load) => load('node:module') as unknown as typeof native;
+const make = (load: Load) => (load('./a.js').make as () => Error)();
+const realmHook = Error.prepareStackTrace;
+/** The text the realm's default gives. */
+const stackOf = async (error: Error): Promise<string> => {
+  const { formatStackTrace } = await import('../../src/internal/error-stack-hook.ts');
+  Error.prepareStackTrace = (e, trace) => formatStackTrace(e, trace);
+  try {
+    return error.stack as string;
+  } finally {
+    Error.prepareStackTrace = realmHook;
+  }
+};
+
+describe('node-source-map.js', () => {
+  it('is not read before a stack that has a map', async () => {
+    const load = newProgram();
+    maps.startSourceMaps(true);
+    load('./plain.js');
+    expect(module(load).findSourceMap('/app/a.js')).toBeUndefined();
+    expect(module(load).getSourceMapsSupport().enabled).toBe(true);
+    expect(await stackOf(new Error('no map'))).toContain('Error: no map\n    at ');
+    maps.startSourceMaps(false);
+    load('./a.js');
+    expect(module(load).findSourceMap('/app/a.js')).toBeUndefined();
+    expect(await stackOf(make(load))).toContain('/app/a.js:1:');
+    expect(told).toEqual([]);
+  });
+
+  it.each([
+    ['a missing file', undefined, 'ENOENT'],
+    ['an HTML fallback page', '<!doctype html>', 'Unexpected token'],
+    ['a cut file', readFileSync(FILE, 'utf8').slice(0, 9_000), ''],
+    ['an empty file', '', 'not the file'],
+  ])('%s: the stack stays the built file’s and says why once', async (_name, text, reason) => {
+    if (text !== undefined) writeFileSync(at(), text);
+    const load = newProgram();
+    maps.startSourceMaps(true);
+    for (let turn = 0; turn < 2; turn++)
+      expect(await stackOf(make(load))).toContain('/app/a.js:1:');
+    expect(told).toEqual([expect.stringContaining(`not mapped: ${failure(reason)}`)]);
+    const { SourceMap, findSourceMap } = module(load);
+    for (const call of [() => new SourceMap(MAP as never), () => findSourceMap('/app/a.js')])
+      expect(call).toThrow(failure(reason));
+    copyFileSync(FILE, at());
+    expect(await stackOf(make(load))).toContain('(/app/a.ts:2:1)');
+    expect(new SourceMap(MAP as never).findEntry(0, 0)).toMatchObject({ originalLine: 1 });
+  });
+
+  // Without cross-origin isolation programs share a realm: Node's next process starts without either.
+  it('the next program starts with its own choice and without the maps of the one before', () => {
+    copyFileSync(FILE, at());
+    const first = newProgram();
+    maps.startSourceMaps(true);
+    first('./a.js');
+    expect(module(first).findSourceMap('/app/a.js')?.payload.sources).toEqual(['file:///app/a.ts']);
+    const second = newProgram();
+    maps.startSourceMaps(false);
+    expect(module(second).getSourceMapsSupport().enabled).toBe(false);
+    expect(module(second).findSourceMap('/app/a.js')).toBeUndefined();
+    second('./a.js');
+    expect(module(second).findSourceMap('/app/a.js')).toBeUndefined();
+  });
+});

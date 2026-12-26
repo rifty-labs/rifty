@@ -37,6 +37,8 @@
  *                          realm-wide QuickJS preload authority. Production worker entries can
  *                          carry duplicate runtime-js module copies into the
  *                          same realm; both must observe the same VM engine.
+ *  - `sourceMaps`        — the realm's source map support (`source-maps/index.ts`): a loader, `process`
+ *                          and the fatal report can come from different bundle copies.
  *
  * Multi-realm note (M11 A-026) — each realm imports its own runtime-js copy
  * and gets its own table on its own `globalThis.__rifty`; no realm reads
@@ -45,6 +47,7 @@
 
 import type { QuickJSWASMModule } from 'quickjs-emscripten-core';
 import type { VmEngine } from '../builtins/vm/types.ts';
+import type { SourceMapsRecord } from '../source-maps/index.ts';
 
 /** Single root key under which every runtime-js global lives. */
 export const RUNTIME_JS_ROOT_KEY = '__rifty' as const;
@@ -60,6 +63,7 @@ export const RUNTIME_JS_GLOBAL_KEYS = {
   quickjsModulePromise: 'quickjsModulePromise',
   quickjsModuleSync: 'quickjsModuleSync',
   quickjsEngine: 'quickjsEngine',
+  sourceMaps: 'sourceMaps',
 } as const;
 
 /** Union of the documented key names. */
@@ -92,6 +96,7 @@ export interface RuntimeJsGlobalRecord {
   quickjsModulePromise: Promise<QuickJSWASMModule>;
   quickjsModuleSync: QuickJSWASMModule;
   quickjsEngine: VmEngine;
+  sourceMaps: SourceMapsRecord;
 }
 
 interface GlobalWithRuntimeRoot {

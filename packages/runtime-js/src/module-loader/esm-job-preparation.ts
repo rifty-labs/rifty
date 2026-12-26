@@ -2,6 +2,7 @@ import { sourceURLOf } from '../builtins/vm/callsite-projection.ts';
 import { setModuleFrames } from '../internal/error-stack-hook.ts';
 import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { publishRuntimeGlobal, readRuntimeGlobal } from '../internal/worker-globals.ts';
+import { keepSourceMap } from '../source-maps/index.ts';
 import { CHILD_GLOBALS } from './cjs-source-rewrite.ts';
 import { ModuleLoadError } from './errors.ts';
 import type { TransformResult } from './esm-ast.ts';
@@ -131,6 +132,7 @@ function compileEsmBody(
   const url = resolved.url ?? fileURLFromResolvedPath(resolved.id).href;
   const name = sourceURLOf(url);
   setModuleFrames(name, url, resolved.source, head.length, columnShifts);
+  keepSourceMap(url, resolved.source);
   try {
     return indirectEval(`${head}${body}\n${close}})})\n//# sourceURL=${name}`);
   } catch (error) {

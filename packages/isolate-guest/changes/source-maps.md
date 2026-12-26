@@ -1,0 +1,1 @@
+- Carries Node 24.16.0's source map reader for `process.setSourceMapsEnabled` and `node:module`'s source map functions.

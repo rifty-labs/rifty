@@ -2,7 +2,8 @@
  * The guest build's stream core selection (ADR-0575 §7): Node's generated core in place of io's
  * hand-written streams and runtime-js's hand-written fs streams (§3, unit 9-i), in this bundle alone.
  * One realm, one core. Eight modules, and the readers of `node-crypto.wasm` (ADR-0630),
- * `node-glob.js` (ADR-0640), `vm-engine.js` (ADR-0654) and `module-hooks.js` (ADR-0652), by exact path; a path the build did not
+ * `node-glob.js` (ADR-0640), `vm-engine.js` (ADR-0654), `module-hooks.js` (ADR-0652) and
+ * `node-source-map.js` (ADR-0670), by exact path; a path the build did not
  * reach or an anchor it did not find exactly once fails the build.
  */
 import { readFileSync } from 'node:fs';
@@ -16,6 +17,8 @@ const CORE_ZLIB = `${ROOT}packages/io/src/streams/node/generated/node-zlib.js`;
 const STREAM = `${ROOT}packages/runtime-js/src/builtins/process-streams.ts`;
 const ZLIB = `${ROOT}packages/runtime-js/src/builtins/zlib.ts`;
 const AMARO = `${ROOT}packages/runtime-js/src/typescript/amaro.ts`;
+const SOURCE_MAP = `${ROOT}packages/runtime-js/src/source-maps/from-file.ts`;
+const SOURCE_MAP_TEXT = `${ROOT}packages/runtime-js/src/source-maps/generated/node-source-map.js`;
 const NODE_CRYPTO = `${ROOT}packages/runtime-js/src/node-crypto/load.ts`;
 const GLOB = `${ROOT}packages/runtime-js/src/builtins/node-glob/from-file.ts`;
 const GLOB_TEXT = `${ROOT}packages/runtime-js/src/builtins/node-glob/generated/node-glob.js`;
@@ -76,6 +79,7 @@ const LOADS = {
   [GLOB]: heldScript('nodeGlobOver', GLOB_TEXT),
   [VM_ENGINE]: heldScript('vmEngineOver', VM_ENGINE_TEXT),
   [MODULE_HOOKS]: heldScript('hookedLoadingOver', MODULE_HOOKS_TEXT),
+  [SOURCE_MAP]: heldScript('nodeSourceMapOver', SOURCE_MAP_TEXT),
   // `withStreamCore` puts the text in: printed by esbuild, 40 of Node's functions are renamed.
   [CORE]: () => ({
     contents: `${IMPORT}const core = ${MARK}(setPrimordials);\nexport default core.createNodeStreamCore;\nexport const evaluateNodeZlib = core.evaluateNodeZlib;\n`,
