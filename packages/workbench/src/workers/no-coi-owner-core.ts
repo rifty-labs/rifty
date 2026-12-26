@@ -363,7 +363,6 @@ let startBinRefusal: unknown;
 
 async function startInstalledBin(
   input: Extract<ToolchainRequest, { op: 'start-bin' }>['input'],
-  withoutPreviewRouting: boolean,
 ): Promise<{ readonly port: number }> {
   if (residentPort !== null) {
     const error = new Error(`resident bin already owns port ${residentPort}`);
@@ -374,9 +373,8 @@ async function startInstalledBin(
   // Claimed once it can run: while it waits, an eval or fs that came first is not refused.
   const ready = await ownerProgram();
   const net = ready.net;
-  if (net === undefined || withoutPreviewRouting) {
-    // Net first: a set without it is refused as such, whatever its SW.
-    startBinRefusal = refusal(net === undefined ? 'start-bin' : 'preview-routing');
+  if (net === undefined) {
+    startBinRefusal = refusal('start-bin');
     throw startBinRefusal;
   }
   if (!claimSandboxToolchainResidentTransition()) {
@@ -630,8 +628,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
     return { activationState: await installManifest(request.input) };
   }
   if (request.op === 'run-bin') return await runInstalledBin(request.input);
-  if (request.op === 'start-bin')
-    return await startInstalledBin(request.input, request.withoutPreviewRouting === true);
+  if (request.op === 'start-bin') return await startInstalledBin(request.input);
   await restoreActivation(request.input);
   return undefined;
 }

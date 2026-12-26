@@ -114,7 +114,7 @@ export interface RuntimeToolchain {
     input: ToolchainRunBinRequest,
     onRetire?: () => Promise<void>,
   ): Promise<{ readonly exitCode: number }>;
-  startBin(input: ToolchainStartBinRequest, preview?: boolean): Promise<{ readonly port: number }>;
+  startBin(input: ToolchainStartBinRequest): Promise<{ readonly port: number }>;
 }
 
 export interface RuntimeCommandObserver {
@@ -652,15 +652,15 @@ function createRuntimeController(
       await onRetire?.();
       return { exitCode };
     },
-    async startBin(input, preview = true) {
+    async startBin(input) {
       const validated = validateStartBinRequest(input);
       await toolchainReady;
-      const without = preview ? {} : { withoutPreviewRouting: true as const };
-      const request = { id: nextId++, op: 'start-bin', input: validated, ...without } as const;
-      const result = await requestToolchain(request);
+      const result = await requestToolchain({ id: nextId++, op: 'start-bin', input: validated });
       if (!result.ok) throw deserializeError(result.error);
       const value = exactInput(result.value, ['port'], 'toolchain start-bin response');
-      if (value.port !== validated.port) throw new Error('Invalid toolchain start-bin response');
+      if (value.port !== validated.port) {
+        throw new Error('Invalid toolchain start-bin response');
+      }
       residentRequest = validated;
       return { port: validated.port };
     },

@@ -52,7 +52,6 @@ const REFUSALS = {
   install: ['sandbox.toolchain.install', 'npm install', 'npm-install'],
   command: ['sandbox.project.run', 'the shell', 'shell'],
   'start-bin': ['sandbox.toolchain.startBin', 'the network', 'net'],
-  'preview-routing': ['sandbox.toolchain.startBin', "the service worker's preview routing", 'net'],
 } as const;
 
 /** The refusal of an op whose part the composition lacks. */
