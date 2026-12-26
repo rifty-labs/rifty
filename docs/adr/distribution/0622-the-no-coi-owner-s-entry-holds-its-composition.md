@@ -235,7 +235,9 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   `Not implemented: sandbox.toolchain.startBin (the service worker's preview routing is not in this
   sandbox: add the 'net' capability)`, whatever the owner's composition (a set without net too: the
   page's check comes first); `capabilityReport` states `toolchain.dev-hmr` `throwing` from the same
-  seam. The page knows the parts before ready and after a restart (the handshake is awaited in both);
+  seam. The page knows the parts before ready and after a restart (the handshake is awaited in both;
+  a restart's relaunch refuses as `startBin` does); a SW of another composition that takes the page
+  between handshakes is not seen until the next restart;
   owner protocol and worker graph unchanged. No new request, message, `import()` or await. Bytes, esbuild from sources (min, chrome148), min/gzip:
   `./sw` 17072/6043 → 17173/6047 (the stated parts, the interceptor's prefix and token fields);
   without preview routing 2860/1376 (−14313/−4671 against `./sw`). Weak spot: a workbench page's

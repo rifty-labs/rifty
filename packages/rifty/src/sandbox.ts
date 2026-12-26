@@ -656,6 +656,9 @@ async function bootToolchainSandbox(
 
       let resident: SandboxResidentBin | null = null;
       if (relaunch !== null && residentRequest !== null) {
+        // The handshake above re-read the SW's parts: a relaunch refuses where startBin would.
+        const refusal = previewRefusal(sw, childBridge?.routesPreview);
+        if (refusal !== null) throw refusal;
         const started = await current.toolchain.startBin(residentRequest);
         residentRequest = current.snapshotResidentRequest();
         resident = mountResidentPreview(started.port);
