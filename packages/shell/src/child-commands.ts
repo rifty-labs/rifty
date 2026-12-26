@@ -275,8 +275,9 @@ export async function runShFile(
   const program = { text, zero: file, params: args, options: flags, ...(becomes && { becomes }) };
   try {
     const end = await runSh(program, options, io);
-    // How its last program died is a status to sh; an interrupted sh died of it itself.
-    if (end.signal === null || io.signal?.aborted) return end;
+    // How its last program died is a status to sh; an interrupted sh died of it itself. Without
+    // `becomes` its starter tells that death from the program's that `exec` put in its place.
+    if (end.signal === null || io.signal?.aborted || !becomes) return end;
     return { code: 128 + SIGNALS[end.signal], signal: null };
   } catch (error) {
     if (error instanceof Replaced) return error;

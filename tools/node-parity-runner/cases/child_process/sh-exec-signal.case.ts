@@ -20,6 +20,9 @@ console.log('up'); setInterval(() => {}, 1000);`,
 process.stdin.resume(); process.stdin.on('end', () => { console.log('eof'); process.exit(); });
 console.log('up'); setInterval(() => {}, 1000);`,
       'project/brief.js': `console.log('up'); setTimeout(() => {}, 3000);`,
+      'project/exec.sh': 'exec node plain.js\n',
+      'project/last.sh': 'node self.js\n',
+      'project/self.js': `console.log('up'); setTimeout(() => process.kill(process.pid), 300);`,
       'project/main.js': `
 const { spawn, exec, spawnSync } = require('node:child_process');
 const run = (line, signal, args) => new Promise((done) => {
@@ -38,6 +41,9 @@ const run = (line, signal, args) => new Promise((done) => {
   await run('exec sh -c "node eof.js; echo after"', 'SIGTERM');
   await run('env', 'SIGTERM', ['CODE=6', 'node', 'caught.js']);
   await run('env', 'SIGTERM', ['node', 'plain.js']);
+  await run('sh', 'SIGTERM', ['exec.sh']);
+  await run('sh', 'SIGKILL', ['exec.sh']);
+  await run('sh', 0, ['last.sh']);
   await run('exec env CODE=6 node caught.js', 'SIGTERM');
   // GNU's status is the program's, uutils' is 143.
   await run('env', 'SIGTERM', ['CODE=143', 'timeout', '20', 'node', 'caught.js']);
