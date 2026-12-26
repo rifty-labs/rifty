@@ -174,6 +174,8 @@ const realmLines = [
   "rejects NotImplementedError Not implemented: vm.measureMemory (node:vm is not in this sandbox: add the 'vm' capability)",
 ];
 const SET_WORKER = 'tests/no-coi/fixtures/no-coi-frontend-build-worker.ts';
+/** The set's service worker: the stock one less preview routing (`no-coi-frontend-build-sw.ts`). */
+const SET_SW = '/no-coi-frontend-build-sw.js';
 /** vm's code bar the two base files every realm keeps (ADR-0616), QuickJS, WASI's code. */
 const VM_OR_WASI =
   /quickjs|\/builtins\/vm\/(?!(?:callsite-projection|engine-name)\.ts)|\/builtins\/(?:groups\/(?:vm|wasi)|wasi)\.ts|\/runtime-wasi\/src\//u;
@@ -415,6 +417,93 @@ test('the frontend-build set without net: startBin refuses before it claims; a c
       },
     },
     after: { status: 'exited', exitCode: 0, stderr: '' },
+  });
+});
+
+const NO_PREVIEW_ROUTING = `Not implemented: sandbox.toolchain.startBin (the service worker's preview routing is not in this sandbox: add the 'net' capability)`;
+
+test("a composition with net beside a service worker without preview routing: startBin refuses naming the part and 'net' before it claims; children run", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.goto('/no-coi-harness.html');
+  const result = await page.evaluate(
+    async ({ root, server, sw }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: sw,
+        storage: { persistence: 'ephemeral' },
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      });
+      try {
+        const text = (path: string) =>
+          sandbox.fs.readFile(path).then(
+            (bytes: Uint8Array) => new TextDecoder().decode(bytes),
+            () => 'missing',
+          );
+        const files = {
+          'server.cjs': server,
+          'node_modules/.bin/serve': "import('../../server.cjs');\n",
+          'fork.cjs':
+            "const fs = require('node:fs');\nrequire('node:child_process').fork('./child.cjs').on('close', (code) => fs.writeFileSync('/absent/closed.txt', String(code)));\n",
+          'node_modules/.bin/fork': "import('../../fork.cjs');\n",
+          'child.cjs': "require('node:fs').writeFileSync('/absent/child.txt', 'child');\n",
+        };
+        for (const [path, source] of Object.entries(files))
+          await sandbox.fs.writeFile(`/absent/${path}`, source);
+        const serve = () =>
+          sandbox.toolchain
+            .startBin({
+              cwd: '/absent',
+              binPath: '/absent/node_modules/.bin/serve',
+              args: [],
+              port: 5197,
+            })
+            .then(
+              () => 'started',
+              (error: Error) => ({ name: error.name, message: error.message }),
+            );
+        const together = await Promise.all([serve(), serve()]);
+        const started = await text('/absent/started.txt');
+        // Nothing claimed: the realm takes an eval, and a runBin whose child reaches the owner's
+        // files through the sync-fs bridge.
+        const failed = (error: Error) => `${error.name}: ${error.message}`;
+        const evaluated = await sandbox.runtime.eval('1').then(
+          (outcome: { ok: boolean }) => outcome.ok,
+          failed,
+        );
+        const exitCode = await sandbox.toolchain
+          .runBin({ cwd: '/absent', binPath: '/absent/node_modules/.bin/fork', args: [] })
+          .then((outcome: { exitCode: number }) => outcome.exitCode, failed);
+        return {
+          swError: sandbox.swError ?? null,
+          together,
+          started,
+          evaluated,
+          forked: {
+            exitCode,
+            child: await text('/absent/child.txt'),
+            closed: await text('/absent/closed.txt'),
+          },
+        };
+      } finally {
+        sandbox.dispose();
+      }
+    },
+    { root, server, sw: SET_SW },
+  );
+  expect(result, JSON.stringify(result)).toEqual({
+    swError: null,
+    together: [
+      { name: 'NotImplementedError', message: NO_PREVIEW_ROUTING },
+      { name: 'NotImplementedError', message: NO_PREVIEW_ROUTING },
+    ],
+    started: 'missing',
+    evaluated: true,
+    forked: { exitCode: 0, child: 'child', closed: '0' },
   });
 });
 

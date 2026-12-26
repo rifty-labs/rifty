@@ -160,3 +160,24 @@ describe('service-worker claim', () => {
     expect(waitUntil).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("the stock service worker's parts", () => {
+  it('states both, preview routing and the sync-fs bridge, in the sync-fs handshake answer', async () => {
+    const messageListeners = await loadMessageListeners();
+    const reply = new MessageChannel();
+    const answer = new Promise<unknown>((resolve) => {
+      reply.port1.onmessage = (event) => resolve(event.data);
+    });
+    for (const listener of messageListeners)
+      listener({
+        data: { type: 'rifty-sync-fs-open/v1', token: 'token' },
+        source: { id: 'page' },
+        ports: [reply.port2],
+      } as unknown as ExtendableMessageEvent);
+    expect(await answer).toEqual({
+      endpoint: 'https://workbench.invalid/__rifty_sync_fs/page/token?answers=marked',
+      parts: ['sync-fs', 'preview'],
+    });
+    reply.port1.close();
+  });
+});
