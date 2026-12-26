@@ -344,10 +344,9 @@ it('the replacement exports every value io takes from its streams', () => {
     'rootStreamTick',
     'createHostStreams',
     'bindRootStreams',
-    'browserWebStreams',
   ]);
-  // The three host hooks are specific to the browser selection.
-  expect([...NAMES].sort()).toEqual(taken.slice(0, -3).sort());
+  // The two host hooks are specific to the browser selection.
+  expect([...NAMES].sort()).toEqual(taken.slice(0, -2).sort());
 });
 
 it('the replacement exports every value fs.ts takes from its streams', () => {

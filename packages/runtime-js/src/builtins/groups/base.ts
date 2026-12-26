@@ -36,7 +36,6 @@ import { bindFileStdoutFactory } from '../process-file-stdout.ts';
 import { publicNodeProcess } from '../process-public.ts';
 import { installRootStreams } from '../process-streams.ts';
 import querystringModule from '../querystring.ts';
-import streamWebModule from '../stream-web.ts';
 import { streamConsumers } from '../stream.ts';
 import stringDecoderModule from '../string_decoder.ts';
 import timersModule, { timersPromises } from '../timers.ts';
@@ -62,7 +61,7 @@ export function refreshRuntimeJsProcessBuiltin(): void {
  *
  * This one: what every realm that runs Node programs carries. `stream`, `stream/promises`:
  * `installRootStreams`; it rebinds `zlib` too, where `groups/zlib.ts` is listed. `readline`:
- * `groups/readline.ts`.
+ * `groups/readline.ts`; `stream/web`: `groups/web-streams.ts`.
  */
 export const baseBuiltins: BuiltinGroup = {
   builtins: {
@@ -92,7 +91,7 @@ export const baseBuiltins: BuiltinGroup = {
     fs: () => fsModule,
     'fs/promises': () => fsPromises,
     'stream/consumers': () => streamConsumers,
-    'stream/web': () => streamWebModule,
+    'stream/web': undefined,
     child_process: undefined,
     worker_threads: undefined,
     os: () => osModule,

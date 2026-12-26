@@ -57,7 +57,7 @@ import { endWorkbenchOwner } from './owner-end.ts';
 import { installProjectEsmTransformStore } from './owner-esm-transform-store.ts';
 import { resolveOwnerGitCommitIdentity } from './owner-git-commit-identity.ts';
 import { ownerLinkRealm } from './owner-link-realm.ts';
-import { createProjectNpm, installNpmMount } from './owner-npm-image.ts';
+import { createProjectNpm, installProjectNpm } from './owner-npm-image.ts';
 import { createOwnerPackageState } from './owner-package-state.ts';
 import { followingOwnerAuthority } from './owner-vfs-authority-view.ts';
 import {
@@ -678,8 +678,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
         }
       }
       activeProjectVfs = projectVfs;
-      const closeNpm =
-        npm?.mode === 'fallback' ? installNpmMount(getKernelDispatcher(), npm) : undefined;
+      const closeNpm = npm && installProjectNpm(getKernelDispatcher(), npm);
       const installs = createNpmInstalls(runtime.installForProgram, signalNpm);
       getKernelDispatcher().register(NPM_INSTALL, (call, caller) => installs.handle(call, caller));
       const closeTwins = installProjectTwins(

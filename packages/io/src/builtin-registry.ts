@@ -150,6 +150,19 @@ export function registerReadLines(get: NonNullable<typeof readLinesInterface>): 
   readLinesInterface = get;
 }
 
+/** A realm's web streams: Node's (ADR-0613) or their absence's stand-ins (ADR-0621). */
+export interface WebStreamsPart {
+  /** Onto the realm's globals, once, before Node's fetch (runtime-js `installFetchGlobals`). */
+  readonly install: () => void;
+  /** The stand-ins: no Node web stream can be made in this realm. */
+  readonly absent?: true;
+}
+/** The 'web-streams' group registers Node's; its absence (`webStreamsAbsent`) its stand-ins. */
+export let webStreams: WebStreamsPart | undefined;
+export function registerWebStreams(part: WebStreamsPart): void {
+  webStreams = part;
+}
+
 // Observe only a synchronous call to the built-in resolver for this name.
 let resolvingHost: string | undefined;
 export function noteDnsLookup(host: string): void {

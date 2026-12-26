@@ -203,3 +203,46 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   Ruled out: absence in the core or REFUSALS (stock start bytes / one more set start file);
   detection inside `no-coi-twin-rules.ts` (the set emits unfetched substitution and semver chunks);
   an optional field (bare errors).
+- 2026-12-26 — web streams (capability `web-streams`, map item 7): a group (runtime-js
+  `webStreamsBuiltins`: `node:stream/web`, the 17 globals, `stream.*.toWeb/fromWeb`, transfer
+  between realms, `Blob.prototype.stream`); stock lists it in owner program, child module, kernel
+  worker and runtime worker, the set fixtures list io's `webStreamsAbsent` in owner and child (ADR-0621
+  amendment 2026-12-26). No new loader, request, `import()` or await; install order unchanged. A list
+  naming neither takes the group from `nodeFetch` (`NodeFetch.webStreams`), as base carried them;
+  `nodeFetch` beside the absence throws a `TypeError` at install. Machinery reads the host's classes
+  in every realm (`captureHostStreams`). Stock, bench `--runs 0` (both routes, memory and OPFS, base
+  2729c3fb5f → e79a8176fa): same files at every stage (20 / snapshot 48, install 55 / child 22), same
+  names, npm requests 0 / 167 as base; start set +67 B min / +27 gzip; until built +915 / +845 (code
+  moved between runner chunks; the group 72, fetch's default 274, `fetch-globals.ts` 270). Set (stand
+  report's method, snapshot · memory): before ready −141 / −31 gzip, until built −81.7 KB min / −21.2
+  gzip, `?zlib=none` the same; same files per stage (19 / 37 / child 15); no web-stream or
+  `fetch/install.ts` source in any emitted file; `dist` equal to Node's. Packed start set + runner
+  1831488/613706 → 1832491/614492 B (local run; caps 1843000/617500 unchanged).
+- 2026-12-26 — I2's artifacts clause, from sources: the core no longer imports `glue/npm-shell-command.ts`
+  (§1's list): the not-kept warning of an install whose script changed `package.json` takes
+  `installNotKeptReason` through the installer module the core has already awaited for that install
+  (`no-coi-toolchain-install.ts`'s `notKeptReport`, the core's former `import('../glue/npm-shell-command.ts')`),
+  called at the same point (identity drift, after `promote`), so same request, module and await; the
+  `install` part's shape is unchanged. The set's entries, composed without `install`, emit no source the
+  set's table gives the installer (npm-client's installer and arborist, twin delivery, net's registry
+  route); the project command still emits them through its own imports. The set fixture's run-time
+  variants (`?zlib=none`, `?command`) became entries, each a static composition sharing
+  `no-coi-frontend-build-start.ts` by import (on the dev server one more module per realm, before the
+  core; bundled, inlined): `no-coi-frontend-build-worker.ts`, `-no-zlib-worker.ts`, `-command-worker.ts`.
+  Row `tests/integration/no-coi-set-artifacts.test.ts` (node lane): each entry built as a host would
+  (esbuild, `splitting`), every emitted file, by the set spec's table (now
+  `tests/no-coi/fixtures/frontend-build-set-capabilities.ts`) over `packages/<name>/src`; what it holds
+  from elsewhere (`tools/shadow-registry` files, third-party packages by name) pinned per entry; both
+  realms built (core, program and child modules). The set and the set without zlib emit no source of an
+  uncomposed capability (base: npm installer 33 sources / 339.3 KB min, net 36 B; head 0; 43 → 31
+  emitted files, −376.3 KB); the set with the project command still emits net and the installer
+  (pinned, `stillEmitted`). Not judged: a `packages/<name>/src` file no pattern names (the installer's
+  `glue/npm-*.ts` beside `npm-shell-command`: on base, emitted with it), a third-party package's
+  further files. Stock, bench `--runs 0` (d1e3f9e3e0 → c259130641, both routes, memory and OPFS): same
+  files and names at every stage (20 / 48, install 55 / child 22), npm requests 0 / 167, start set
+  −31 B min / −14 gzip (the core's `import()` gone from the owner chunk), until built −31 (snapshot) /
+  +49 (install: the installer chunk +80), child ±0; `dist` equal to Node's. Set (stand report's method,
+  snapshot · memory, same commits): before ready −1.03 KB min / −0.45 gzip (19 → 17 files), until built
+  −6.0 / −5.2 (37 → 29), child −1.9 / −2.9 (15 → 11), without zlib alike (until built −6.4 / −5.3,
+  36 → 28); no source at a stage it was not at on base; emitted 64 → 50 files, −377.4 KB; `dist` equal
+  to Node's.

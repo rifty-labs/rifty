@@ -21,6 +21,7 @@ export const MODULES = [
   'zlib',
   'readline',
   'readline/promises',
+  'stream/web',
 ];
 /**
  * Globals a composition may leave out, by capability: the ones its part installs, in its order
@@ -28,6 +29,19 @@ export const MODULES = [
  * Every one a function in Node, so a stand-in (`fetchAbsent`, ADR-0621 §2 applied to globals).
  */
 export const GLOBALS = { fetch: ['Request', 'Response', 'Headers', 'FormData', 'fetch'] };
+/**
+ * Functions a capability's absence refuses where the module or global holding them stays, by path
+ * (`node:<module>.` or `globalThis.`): `webStreams`, `toWeb`/`fromWeb` of `node:stream`'s classes and
+ * Blob's `stream` (ADR-0621 amendment 2026-12-26). Each a function by data in Node.
+ */
+export const MEMBERS = {
+  webStreams: [
+    ...['Readable', 'Writable', 'Duplex'].flatMap((c) =>
+      ['fromWeb', 'toWeb'].map((m) => `node:stream.${c}.${m}`),
+    ),
+    'globalThis.Blob.prototype.stream',
+  ],
+};
 /**
  * Functions of those modules and globals whose call gives a promise in Node, a failure past its
  * argument checks as its rejection, not being async, so their shape cannot tell: flag 16, the
@@ -254,6 +268,31 @@ export async function readExports() {
       rows.push(line.length <= 100 ? line : `export const ${capability}${suffix} =\n  '${text}';`);
     }
   }
+  for (const [capability, paths] of Object.entries(MEMBERS)) {
+    const shapes = paths.map((path) => {
+      const [root, ...keys] = path.split('.');
+      const key = keys.pop();
+      const owner = keys.reduce(
+        (at, own) => at[own],
+        root === 'globalThis' ? globalThis : process.getBuiltinModule(root),
+      );
+      const d = Object.getOwnPropertyDescriptor(owner, key);
+      if (!d || !('value' in d) || typeof d.value !== 'function')
+        throw new Error(`${path}: not a function by data: absence needs another shape`);
+      return shapeOf(d.value, path, key, seen);
+    });
+    const json = JSON.stringify(shapes);
+    if (/['\\]/u.test(json)) throw new Error(`${capability} members: a quote in a shape`);
+    // The feature each refuses: its path without the module's `node:` or `globalThis.`.
+    const names = paths.map((path) => path.replace(/^node:|^globalThis\./u, ''));
+    for (const [suffix, text] of [
+      ['Members', names.join(' ')],
+      ['MembersFunctions', json],
+    ]) {
+      const line = `export const ${capability}${suffix} = '${text}';`;
+      rows.push(line.length <= 100 ? line : `export const ${capability}${suffix} =\n  '${text}';`);
+    }
+  }
   const unmet = [...PROMISE_FUNCTIONS, ...NO_PROMISE_FUNCTIONS].filter((path) => !listed.has(path));
   if (unmet.length > 0) throw new Error(`not met, Node changed: ${unmet.join(', ')}`);
   // One export per module: a bundle keeps only the names its modules import (the loader: every
@@ -267,7 +306,8 @@ export async function readExports() {
 // \`<name>Functions\`: JSON, per name up to the last function, 0 (not a function), an earlier name
 // (the same function) or \`[length, flags, name, statics]\` (\`absent-builtins.ts\`).
 // Globals a composition may leave out: \`<capability>Globals\`, their names;
-// \`<capability>GlobalsFunctions\`, each one's shape, as above.
+// \`<capability>GlobalsFunctions\`, each one's shape, as above. Functions its absence refuses where
+// their owner stays: \`<capability>Members\`, their paths; \`<capability>MembersFunctions\`, as above.
 ${rows.join('\n')}
 
 /** Per builtin, \`node:\` dropped: its \`<name>Exports\` (ADR-0623: each links). */

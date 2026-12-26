@@ -179,8 +179,9 @@ function projectFs() {
   return noCoiNpmImageUrl() === undefined ? projectContext.fs : syncMirror();
 }
 
-/** The npm image over the owner's store, fetched once per Worker. */
+/** The npm image over the owner's store, fetched once per Worker; its analysis table (ADR-0684). */
 let npmMounting: Promise<void> | undefined;
+let npmAnalysis: Uint8Array | undefined;
 function mountNpm(url: string, signal: AbortSignal): Promise<void> {
   npmMounting ??= (async () => {
     const beside = noCoiNpmFallback();
@@ -188,7 +189,8 @@ function mountNpm(url: string, signal: AbortSignal): Promise<void> {
     const { fetchNpmImage, npmMount, assertFreshSandbox } = await import('./npm-image.ts');
     if (commands) assertFreshSandbox(installContext.fs);
     const image = await fetchNpmImage(url, signal, '', beside);
-    projectContext.mount(npmMount(installContext.fs, image, '', commands));
+    projectContext.mount(npmMount(installContext.fs, image.fs, '', commands));
+    npmAnalysis = image.analysis;
   })().catch((error) => {
     npmMounting = undefined;
     throw error;
@@ -232,11 +234,13 @@ async function installManifest(
   if (loaders === undefined) throw refusal('install');
   // One wait for all, before the first write: a chunk that fails to load leaves nothing behind.
   // The saved-toolchain module too: runBin after an install must not wait for it.
-  const [{ installToolchainPackages }, { installerVfs, stamps }] = await Promise.all([
-    loaders.installer(),
-    installContext.installClaims(loaders.claims),
-    import('./no-coi-saved-toolchain.ts'),
-  ]);
+  const [{ installToolchainPackages, notKeptReport }, { installerVfs, stamps }] = await Promise.all(
+    [
+      loaders.installer(),
+      installContext.installClaims(loaders.claims),
+      import('./no-coi-saved-toolchain.ts'),
+    ],
+  );
   const identity = {
     root: input.cwd,
     slug: installationSlug(input.registryUrl),
@@ -296,7 +300,7 @@ async function installManifest(
   });
   if (npm && promotion.status === 'refused' && promotion.reason === 'identity-drift') {
     // A script changed package.json: installed, but not known to be of what it says now.
-    const { installNotKeptReason } = await import('../glue/npm-shell-command.ts');
+    const { installNotKeptReason } = await notKeptReport();
     const reason = installNotKeptReason(promotion, input.cwd);
     npm.context.stderr.write(`npm: WARNING: ${reason}\n`);
   } else if (promotion.status !== 'trusted') {
@@ -561,6 +565,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
       const running = runNoCoiProjectCommand(input, controller.signal, {
         fs: projectFs(),
         externalNpm: imageUrl !== undefined && fallback === undefined,
+        npmAnalysis: () => npmAnalysis,
         ...(imageUrl === undefined || fallback === undefined
           ? {}
           : {

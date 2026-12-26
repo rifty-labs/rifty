@@ -1,4 +1,5 @@
-import { primordials as P, browserWebStreams } from '@riftydev/io';
+import { primordials as P } from '@riftydev/io';
+import { browserWebStreams } from '@riftydev/io/internal/web-streams';
 import { inFlightIo } from '../builtins/fs-io-submitted.ts';
 import {
   readActiveNodeProcess,
@@ -6,7 +7,12 @@ import {
 } from '../builtins/process-bootstrap-identity.ts';
 import { isNodeProcessExiting } from '../builtins/process-lifecycle-events.ts';
 import { currentTimerBoundary } from '../builtins/timers.ts';
-import { assertCloneable, isGuestStream, markGuestStream } from './clone-marks.ts';
+import {
+  assertCloneable,
+  isGuestStream,
+  markGuestStream,
+  registerStreamTransfer,
+} from './clone-marks.ts';
 import { ref, unref } from './event-loop-keepalive.ts';
 import { messagePortOwner } from './message-port-ref.ts';
 
@@ -78,6 +84,7 @@ export function installWebStreams(module: Record<string, unknown>) {
       }
     },
   });
+  registerStreamTransfer({ send: sendStreams, receive: receiveStreams });
   const classes = load('stream/web');
   for (const [name, value] of Object.entries(classes)) {
     Object.defineProperty(globalThis, name, { value, writable: true, configurable: true });
@@ -119,10 +126,6 @@ interface Packet {
 
 // The native serializer preserves identity, cycles, Maps and accessor order.
 // Include the same object in the table and the value, then hydrate it in place.
-export function containsStream(transfer: readonly unknown[]) {
-  for (let i = 0; i < transfer.length; i++) if (isGuestStream(transfer[i])) return true;
-  return false;
-}
 export function sendStreams<T>(
   value: unknown,
   transfer: readonly Transferable[],

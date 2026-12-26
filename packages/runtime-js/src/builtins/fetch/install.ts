@@ -4,11 +4,13 @@ import {
   loadBuiltin,
   realmRecord,
   registerBuiltins,
+  webStreams,
 } from '@riftydev/io';
 import { markAsUncloneable } from '../../internal/clone-marks.ts';
 import { Buffer } from '../buffer.ts';
 import { type FetchTarget, installFetchGlobals } from '../fetch-globals.ts';
 import { baseBuiltins } from '../groups/base.ts';
+import { webStreamsBuiltins } from '../groups/web-streams.ts';
 import { publicNodeProcess } from '../process-public.ts';
 import createFetchClasses, { type FetchClasses, type UndiciBindings } from './generated/classes.js';
 import { createGuestFetch, createNodeNetworkFetch } from './network.ts';
@@ -61,6 +63,11 @@ export function createNodeNetworkTransport(nativeFetch: typeof fetch): NodeNetwo
 
 /** Node's fetch globals, `NODE_NETWORK_FETCH` with them: the `fetch` part a composition hands in (ADR-0622). */
 export function nodeFetch(target: FetchTarget, nativeFetch: typeof fetch): void {
+  // Its bodies are Node's web streams: a realm with their stand-ins cannot have it.
+  if (webStreams?.absent)
+    throw new TypeError(
+      "Node's fetch needs Node's web streams: list webStreamsBuiltins (@riftydev/runtime-js/internal/builtins/web-streams) with nodeFetch, or fetchAbsent (@riftydev/io) for no fetch: capabilities 'web-streams', 'fetch'",
+    );
   const { classes, bindings } = nodeFetchClasses();
   Object.assign(target, {
     Request: classes.Request,
@@ -74,6 +81,8 @@ export function nodeFetch(target: FetchTarget, nativeFetch: typeof fetch): void 
       value: createNodeNetworkFetch(classes, nativeFetch),
     });
 }
+
+nodeFetch.webStreams = webStreamsBuiltins;
 
 /** Install before guest entry; no network builtin registration is needed. */
 export function installNodeFetch(target: FetchTarget = globalThis): void {

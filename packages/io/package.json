@@ -25,7 +25,8 @@
     "./internal": "./src/util/index.ts",
     "./streams/node": "./src/streams/node/index.ts",
     "./internal/zlib": "./src/streams/zlib.ts",
-    "./internal/primitives": "./src/primitives.ts"
+    "./internal/primitives": "./src/primitives.ts",
+    "./internal/web-streams": "./src/streams/web-streams.ts"
   },
   "files": ["dist", "CHANGELOG.md"],
   "publishConfig": {
@@ -53,6 +54,10 @@
       "./internal/primitives": {
         "types": "./dist/internal/primitives.d.ts",
         "import": "./dist/internal/primitives.js"
+      },
+      "./internal/web-streams": {
+        "types": "./dist/internal/web-streams.d.ts",
+        "import": "./dist/internal/web-streams.js"
       }
     }
   },

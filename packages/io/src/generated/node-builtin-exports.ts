@@ -7,7 +7,8 @@
 // `<name>Functions`: JSON, per name up to the last function, 0 (not a function), an earlier name
 // (the same function) or `[length, flags, name, statics]` (`absent-builtins.ts`).
 // Globals a composition may leave out: `<capability>Globals`, their names;
-// `<capability>GlobalsFunctions`, each one's shape, as above.
+// `<capability>GlobalsFunctions`, each one's shape, as above. Functions its absence refuses where
+// their owner stays: `<capability>Members`, their paths; `<capability>MembersFunctions`, as above.
 export const assertExports =
   'AssertionError CallTracker ok fail equal notEqual deepEqual notDeepEqual deepStrictEqual notDeepStrictEqual strictEqual notStrictEqual partialDeepStrictEqual match doesNotMatch throws rejects doesNotThrow doesNotReject ifError strict Assert';
 export const assertStrictExports =
@@ -87,6 +88,8 @@ export const streamConsumersExports = 'arrayBuffer blob buffer bytes text json';
 export const streamPromisesExports = 'finished pipeline';
 export const streamWebExports =
   'ReadableStream ReadableStreamDefaultReader ReadableStreamBYOBReader ReadableStreamBYOBRequest ReadableByteStreamController ReadableStreamDefaultController TransformStream TransformStreamDefaultController WritableStream WritableStreamDefaultWriter WritableStreamDefaultController ByteLengthQueuingStrategy CountQueuingStrategy TextEncoderStream TextDecoderStream CompressionStream DecompressionStream';
+export const streamWebFunctions =
+  '[[0,5,null,[["from",7,[1,0]]]],[1,5],[1,5],[0,5],[0,5],[0,5],[0,5],[0,5],[0,5],[1,5],[0,5],[1,5],[1,5],[0,5],[0,5],[1,5],[1,5]]';
 export const stringDecoderExports = 'StringDecoder';
 export const sysExports =
   '_errnoException _exceptionWithHostPort _extend callbackify convertProcessSignalToExitCode debug debuglog deprecate format styleText formatWithOptions getCallSites getSystemErrorMap getSystemErrorName getSystemErrorMessage inherits inspect isArray isDeepStrictEqual promisify stripVTControlCharacters toUSVString transferableAbortSignal transferableAbortController aborted types parseEnv parseArgs TextDecoder TextEncoder MIMEType MIMEParams diff setTraceSigInt';
@@ -132,6 +135,10 @@ export const testReportersExports = 'dot junit spec tap lcov';
 export const fetchGlobals = 'Request Response Headers FormData fetch';
 export const fetchGlobalsFunctions =
   '[[1,5],[0,5,null,[["error",7,[0,0]],["json",7,[1,0]],["redirect",7,[1,0]]]],[0,5],[0,5],[1,17]]';
+export const webStreamsMembers =
+  'stream.Readable.fromWeb stream.Readable.toWeb stream.Writable.fromWeb stream.Writable.toWeb stream.Duplex.fromWeb stream.Duplex.toWeb Blob.prototype.stream';
+export const webStreamsMembersFunctions =
+  '[[2,1,""],[2,1,""],[2,1,""],[1,1,""],[2,1,""],[2,1,""],[0,0]]';
 
 /** Per builtin, `node:` dropped: its `<name>Exports` (ADR-0623: each links). */
 export const nodeBuiltinExports: Readonly<Record<string, string>> = {

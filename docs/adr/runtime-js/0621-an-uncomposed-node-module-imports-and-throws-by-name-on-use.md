@@ -3,7 +3,8 @@
 Status: Accepted
 Date: 2026-12-19
 Amended: 2026-12-20 — §2, §5, §6: a member that is a function in Node reads; its call and `new` throw
-(user's decision, 2026-12-20: Vite reads `gzip` it never calls, `promisify(gzip)` at load).
+(user's decision, 2026-12-20: Vite reads `gzip` it never calls, `promisify(gzip)` at load);
+2026-12-26 — web streams: a module and its globals, a kept global's method, a composed module's statics.
 
 > Correction 2026-12-20 (ADR-0623): §7 no longer holds: a shipped module's missing Node names link
 > and read `undefined`. The generator now writes every builtin's names (bar Node's `_`-internal ones;
@@ -57,6 +58,54 @@ Amended: 2026-12-20 — §2, §5, §6: a member that is a function in Node reads
 > `absent-function-import.test.ts`, conformance `child_process.test.ts`; no-COI
 > `no-coi-uncomposed-module.spec.ts` (`vm.measureMemory()` on the frontend-build set; there
 > without the shell, `promisify(execFile)`, `promisify(exec)`).
+
+> Amended 2026-12-26 (capability `web-streams`, epic no-coi-composable-sandbox): Node's web streams
+> are a group (`webStreamsBuiltins`, runtime-js) whose absence (`webStreamsAbsent`, io) is a module, its
+> globals and members of objects that stay. One message: `node:stream/web is not in this sandbox: add
+> the 'web-streams' capability`. Node 24.16's shapes, from live Node:
+> - **A stand-in that a module and its globals share.** In Node, each of the 17 globals is
+>   `node:stream/web`'s export (`globalThis.ReadableStream === require('stream/web').ReadableStream`).
+>   The module's stand-ins follow §2 (`streamWebFunctions`; `ReadableStream.from` is a static). The
+>   realm's web streams install (`installFetchGlobals`, before Node's fetch, where Node's install)
+>   defines each global as the module's own stand-in: one identity by both names, with Node's global
+>   attributes (writable, configurable, not enumerable). Unlike `fetchAbsent`'s stand-ins, these are
+>   the globals.
+> - **A refused method on a global that stays.** `Blob` and `File` stay the host's, because the
+>   guest's other APIs and rifty's own I/O take them. `Blob.prototype.stream` (Node: `stream`, length
+>   0, writable, enumerable, configurable) becomes a §2 stand-in under its own attributes, and `File`
+>   inherits it, as in Node. Feature `Blob.prototype.stream`.
+> - **Refused statics on a module that is composed.** `stream.{Readable,Writable,Duplex}.{toWeb,fromWeb}`
+>   (Node: name `''`, length 2, `Writable.toWeb` 1; own data properties, writable, enumerable,
+>   configurable) become stand-ins on every stream core: the root's at install, and each same-realm
+>   child process's as it is made (io `refuseWebStreams`). `Transform` and `PassThrough` inherit
+>   `Duplex`'s. Feature `stream.<Class>.<method>`. Shapes come from the generator's `MEMBERS`
+>   (`webStreamsMembers`, `webStreamsMembersFunctions`), each path read from live Node.
+> - **`Response.body` and `Request.body`** (Node: getters, enumerable, configurable). Node's fetch
+>   needs Node's web streams: `nodeFetch` beside `webStreamsAbsent` throws a `TypeError` at install,
+>   naming the lists that work (`fetchAbsent`, or `webStreamsBuiltins`). Without fetch, `fetchAbsent`'s
+>   `Response` and `Request` refuse before any body is read. A realm whose list names neither the
+>   group nor its absence gets the group from `nodeFetch` (`NodeFetch.webStreams`), as base carried
+>   web streams before; with a part that brings none (`fetchAbsent`) it throws a `TypeError` at
+>   `installFetchGlobals`, naming both lists: on 0.14.0 that composition had Node's web streams from
+>   base, so it breaks (runtime-js changelog).
+>
+> Without the capability, no Node web stream can be made. A clone or transfer of one cannot be
+> reached, and neither can `MessageEvent.data` carrying one or `stream/consumers` over one. A stand-in in a
+> transfer list fails as any function does (DataCloneError, in Chromium's wording). Rifty's own I/O
+> reads the host's classes, captured before the realm's install: snapshot fetch and decompression
+> (`host-fetch.ts`), the unpacker. A VFS's `openReadable` makes the realm's global, as before: no
+> product code calls it in a program realm (a guest's file streams are Node's over `fs.read`), and
+> without the capability it refuses naming it. Differences
+> that stay: `FileHandle.readableWebStream` remains the base's ceiling whether the group is composed
+> or not. A browser-only global whose class derives from the browser's stream classes is not
+> touched, stock or set: browser-derived globals reach the host's streams (the list: map item 7; not I5's, goal
+> Decisions, user 2026-12-26). Rows: unit `absent-builtins-node.test.ts` (web streams
+> absent: shared identity, members against live Node), runtime-js `groups/web-streams-absent.test.ts`,
+> `groups/web-streams-absent-host-io.test.ts` (host classes taken before the stand-ins; `openReadable`
+> refuses by name), `groups/web-streams-transfer.test.ts`, workbench
+> `glue/dep-snapshot-without-web-streams.test.ts` (a gzip snapshot past the stand-ins);
+> no-COI `no-coi-uncomposed-module.spec.ts` (every way in, owner and child, with zlib and without),
+> `no-coi-frontend-build-set.spec.ts`.
 
 > TL;DR: an entry that leaves a builtin group out lists its absence group (`netAbsent`, …,
 > `@riftydev/io`): its modules import by every way Node allows, link Node 24.16's export names, are

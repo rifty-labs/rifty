@@ -1,8 +1,8 @@
 /**
- * The child of `no-coi-frontend-build-worker.ts`: `no-coi-child-entry.ts` from sources, less what
+ * The child of the frontend-build set (`no-coi-frontend-build-start.ts`): `no-coi-child-entry.ts` from sources, less what
  * the cut took out. The set's owner caches it as its composition's child entry, so every group it lists
  * is in the owner's requests; each item 5 cut deletes its line, or puts its absence group there, here
- * too. zlib's group, or `zlibAbsent`, comes from the worker's URL.
+ * too. zlib's group, or `zlibAbsent`, comes from the set's entry.
  */
 import {
   type BuiltinGroup,
@@ -12,6 +12,7 @@ import {
   registerBuiltins,
   vmAbsent,
   wasiAbsent,
+  webStreamsAbsent,
 } from '../../../packages/io/src/index.ts';
 import { baseBuiltins } from '../../../packages/runtime-js/src/builtins/groups/base.ts';
 import { childProcessBuiltins } from '../../../packages/runtime-js/src/builtins/groups/child-process.ts';
@@ -29,6 +30,7 @@ export function startFrontendBuildChild(zlib: BuiltinGroup): void {
     childProcessBuiltins,
     workerThreadsBuiltins,
     readlineAbsent,
+    webStreamsAbsent,
     vmAbsent,
     wasiAbsent,
     zlib,

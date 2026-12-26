@@ -13,6 +13,7 @@ import { childProcessBuiltins } from './child-process.ts';
 import { readlineBuiltins } from './readline.ts';
 import { vmBuiltins } from './vm.ts';
 import { wasiBuiltins } from './wasi.ts';
+import { webStreamsBuiltins } from './web-streams.ts';
 import { workerThreadsBuiltins } from './worker-threads.ts';
 import { zlibBuiltins } from './zlib.ts';
 
@@ -22,6 +23,7 @@ it("keeps a host's modules when a public entry loads into a realm with a list", 
     childProcessBuiltins,
     workerThreadsBuiltins,
     readlineBuiltins,
+    webStreamsBuiltins,
     vmBuiltins,
     wasiBuiltins,
     zlibBuiltins,

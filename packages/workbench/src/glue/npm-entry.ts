@@ -32,5 +32,7 @@ export function npmCommands(
 
 /** Sync RPC to the owner: mount the npm image if it is not. */
 export const NPM_MOUNT = 'npm.mount';
+/** Sync RPC to the owner: the mounted npm image's analysis table (ADR-0684); empty: none yet. */
+export const NPM_ANALYSIS = 'npm.analysis';
 /** Sync RPC to the owner: `npm install` and `uninstall` (npm-install-route.ts). */
 export const NPM_INSTALL = 'npm.install';
