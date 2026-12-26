@@ -16,9 +16,40 @@ import {
   planTasks,
   prePushVerdict,
   scopeTasks,
+  scriptTask,
   selectTasks,
   workingTreePaths,
 } from './pr-check.mjs';
+
+describe('static check launch', () => {
+  const name = 'check:node-domain-drift';
+  const script = 'node tools/publishing/generate-node-domain.mjs --check';
+  it('runs the declared generator with its arguments in a fresh Node process', () => {
+    expect(TASKS.find((task: { name: string }) => task.name === name)).toEqual({
+      name,
+      stage: 'static',
+      command: process.execPath,
+      args: ['tools/publishing/generate-node-domain.mjs', '--check'],
+    });
+  });
+
+  it('leaves shell syntax, hooks, missing scripts and other stages to pnpm', () => {
+    for (const scripts of [
+      {},
+      { [name]: 'tsx tools/x.ts' },
+      { [name]: `${script} && node tools/y.mjs` },
+      { [name]: `${script} "$ARG"` },
+      { [name]: script, [`pre${name}`]: 'echo before' },
+      { [name]: script, [`post${name}`]: 'echo after' },
+    ]) {
+      expect(scriptTask(name, 'static', scripts)).toMatchObject({
+        command: 'pnpm',
+        args: ['run', name],
+      });
+    }
+    expect(scriptTask(name, 'build', { [name]: script }).command).toBe('pnpm');
+  });
+});
 
 describe('pr:check lanes follow the diff class', () => {
   it('checks package and playground outputs after both builds', () => {
