@@ -30,9 +30,9 @@ interface Run {
 }
 
 function native(line: string, cwd: string): Promise<number> {
-  // Playwright's and the runner's own, which colour code frames or refuse new snapshots.
-  const env = { ...process.env };
-  for (const key of ['FORCE_COLOR', 'CI', 'GITHUB_ACTIONS']) delete env[key];
+  // Nothing of the caller's: jest reports otherwise in CI and to an agent, npm reads its config there.
+  const { PATH, TMPDIR } = process.env;
+  const env = { PATH, TMPDIR, HOME: cwd, npm_config_update_notifier: 'false' };
   return new Promise((resolve) => {
     execFile('sh', ['-c', line], { cwd, env, timeout: 180_000 }, (error) =>
       resolve(error ? Number(error.code) : 0),
@@ -52,7 +52,7 @@ function report(line: string, exit: number, out: string, err: string, root: stri
     exit,
     out: plain(out),
     err: plain(err)
-      .split(/^(?=(?:PASS|FAIL|Test Suites:) )/m)
+      .split(/^(?=(?:PASS|FAIL|Snapshot Summary|Test Suites:))/m)
       .map((part) => part.trim())
       .sort(),
   };
