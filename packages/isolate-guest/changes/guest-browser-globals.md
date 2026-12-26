@@ -1,0 +1,1 @@
+- `Object.prototype.toString.call(globalThis)` is `[object global]`, as in Node; `__rifty` and rifty's symbols are one non-enumerable symbol (ADR-0675).

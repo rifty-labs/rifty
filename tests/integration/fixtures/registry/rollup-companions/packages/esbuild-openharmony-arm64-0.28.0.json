@@ -1,0 +1,63 @@
+{
+  "os": ["openharmony"],
+  "cpu": ["arm64"],
+  "bugs": {
+    "url": "https://github.com/evanw/esbuild/issues"
+  },
+  "dist": {
+    "shasum": "cfdc3957f0b7a69f1bde129aad17fcc2f6fa033e",
+    "tarball": "https://registry.npmjs.org/@esbuild/openharmony-arm64/-/openharmony-arm64-0.28.0.tgz",
+    "fileCount": 6,
+    "integrity": "sha512-FLGfyizszcef5C3YtoyQDACyg95+dndv79i2EekILBofh5wpCa1KuBqOWKrEHZg3zrL3t5ouE5jgr94vA+Wb2w==",
+    "signatures": [
+      {
+        "sig": "MEYCIQD+hbT3fpiwM6pCsJ09UJo40rVbxstbQ3+Y/M7cGQfGfwIhALT8KAJ/98WXxn9jtlDuzjxZASHkCBUVbjPaF65GZEl+",
+        "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+      }
+    ],
+    "attestations": {
+      "url": "https://registry.npmjs.org/-/npm/v1/attestations/@esbuild%2fopenharmony-arm64@0.28.0",
+      "provenance": {
+        "predicateType": "https://slsa.dev/provenance/v1"
+      }
+    },
+    "unpackedSize": 13940924
+  },
+  "name": "@esbuild/openharmony-arm64",
+  "engines": {
+    "node": ">=18"
+  },
+  "gitHead": "6a794dff68e6a43539f6da671e3080efdf11ca70",
+  "license": "MIT",
+  "_npmUser": {
+    "name": "GitHub Actions",
+    "email": "npm-oidc-no-reply@github.com",
+    "trustedPublisher": {
+      "id": "github",
+      "oidcConfigId": "oidc:9f543a31-844a-4389-9142-9b12c7f01f1f"
+    }
+  },
+  "homepage": "https://github.com/evanw/esbuild#readme",
+  "repository": {
+    "url": "git+https://github.com/evanw/esbuild.git",
+    "type": "git"
+  },
+  "_npmVersion": "11.5.1",
+  "description": "A WebAssembly shim for esbuild on OpenHarmony ARM64.",
+  "directories": {},
+  "maintainers": [
+    {
+      "name": "esbuild",
+      "email": "evan.exe+esbuild@gmail.com"
+    }
+  ],
+  "_nodeVersion": "24.14.1",
+  "_hasShrinkwrap": false,
+  "preferUnplugged": true,
+  "_npmOperationalInternal": {
+    "tmp": "tmp/openharmony-arm64_0.28.0_1775162287882_0.19622387094739402",
+    "host": "s3://npm-registry-packages-npm-production"
+  },
+  "_id": "@esbuild/openharmony-arm64@0.28.0",
+  "version": "0.28.0"
+}

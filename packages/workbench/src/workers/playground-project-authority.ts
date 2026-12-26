@@ -42,6 +42,7 @@ import type {
 import type { ProjectTerminalSnapshot } from '../workbench/project-terminal-state.ts';
 import type { ProjectDefinition } from '../workbench/public.ts';
 import { TWIN_PREFIX } from './guest-layout.ts';
+import { type MaybeSync, always, chain, later, loop } from './maybe-sync.ts';
 import type { OwnerVfsAuthority } from './owner-vfs-authority.ts';
 import type { PackageAcquisitionAuthority } from './package-acquisition-authority.ts';
 import {
@@ -237,14 +238,18 @@ export interface PlaygroundProjectAuthority {
     definition: ProjectDefinition<unknown>,
     initialTerminalState?: ProjectTerminalSnapshot,
   ): Promise<OpenedPlaygroundProject>;
-  recordMutation(input: {
-    readonly kind: PlaygroundProjectMutationKind;
-    readonly intents?: readonly VfsMutationIntent[];
-    readonly project: OpenedPlaygroundProject;
-    readonly treeRevision: number;
-  }): Promise<void>;
+  recordMutation(input: PlaygroundMutationRecord): Promise<void>;
+  /** The same queue; in this turn when it is idle and the record changes nothing (ADR-0667). */
+  recordMutationNow(input: PlaygroundMutationRecord): MaybeSync<void>;
   treeRevision(): number;
   close(): Promise<void>;
+}
+
+interface PlaygroundMutationRecord {
+  readonly kind: PlaygroundProjectMutationKind;
+  readonly intents?: readonly VfsMutationIntent[];
+  readonly project: OpenedPlaygroundProject;
+  readonly treeRevision: number;
 }
 
 function projectContainer(id: string): string {
@@ -1553,7 +1558,9 @@ export async function createPlaygroundProjectAuthority(
   let snapshot = publicSnapshot(stored);
   const listeners = new Set<(value: PlaygroundCatalogSnapshot) => void>();
   let companionScope: CapturedPlaygroundUrlContext | null = null;
-  let operationTail = Promise.resolve();
+  /** Catalog operations one at a time; one that finds none running runs now. */
+  const waiting: (() => MaybeSync<void>)[] = [];
+  let running = false;
   let closed = false;
   let closing = false;
   let closePromise: Promise<void> | null = null;
@@ -1574,19 +1581,28 @@ export async function createPlaygroundProjectAuthority(
     }
   };
 
-  const enqueue = <T>(operation: () => Promise<T>): Promise<T> => {
-    if (closing || closed)
-      return Promise.reject(new Error('Playground project authority is closed'));
-    const result = operationTail.then(async () => {
+  // Ends running in the turn that finds nothing waiting.
+  const nextOperation = (): (() => MaybeSync<void>) | undefined => {
+    const step = waiting.shift();
+    if (step === undefined) running = false;
+    return step;
+  };
+  const enqueueNow = <T>(operation: () => MaybeSync<T>): MaybeSync<T> => {
+    if (closing || closed) throw new Error('Playground project authority is closed');
+    const runNow = (): MaybeSync<T> => {
       if (closing || closed) throw new Error('Playground project authority is closed');
       return operation();
-    });
-    operationTail = result.then(
-      () => undefined,
-      () => undefined,
-    );
-    return result;
+    };
+    if (running) {
+      return new Promise<T>((resolve, reject) => {
+        waiting.push(() => chain(runNow, resolve, reject));
+      });
+    }
+    running = true;
+    return always(runNow, () => void later(() => loop(nextOperation)));
   };
+  const enqueue = <T>(operation: () => Promise<T>): Promise<T> =>
+    later(() => enqueueNow(operation));
 
   const assertNoLiveProject = (): void => {
     if (live !== null) throw new ProjectBusyError('Playground project');
@@ -2219,8 +2235,12 @@ export async function createPlaygroundProjectAuthority(
       });
     },
 
-    recordMutation(input: Parameters<PlaygroundProjectAuthority['recordMutation']>[0]) {
-      return enqueue(async () => {
+    recordMutation(input: PlaygroundMutationRecord) {
+      return later(() => authorityApi.recordMutationNow(input));
+    },
+
+    recordMutationNow(input: PlaygroundMutationRecord) {
+      return enqueueNow(() => {
         if (live === null || live.opened !== input.project || live.closed) {
           throw new TypeError('Mutation project is not the live Playground project');
         }
@@ -2238,7 +2258,7 @@ export async function createPlaygroundProjectAuthority(
         const next = changedCatalog(stored, {
           scratch: Object.freeze({ ...stored.scratch, dirty: true, editedAt: now() }),
         });
-        await runCatalogMutation(next, []);
+        return runCatalogMutation(next, []).then(() => undefined);
       });
     },
 
@@ -2247,7 +2267,12 @@ export async function createPlaygroundProjectAuthority(
     close() {
       if (closePromise !== null) return closePromise;
       closing = true;
-      closePromise = operationTail.then(() => {
+      const idle = running
+        ? new Promise<void>((resolve) => {
+            waiting.push(() => resolve());
+          })
+        : Promise.resolve();
+      closePromise = idle.then(() => {
         if (live !== null) throw new ProjectBusyError('Playground project');
         listeners.clear();
         closed = true;

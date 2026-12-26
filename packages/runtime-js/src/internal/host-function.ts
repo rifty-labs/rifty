@@ -3,6 +3,8 @@
  * (`module-loader/realm-function.ts`, ADR-0641), and the guest may replace that one: code rifty
  * compiles takes this. A second runtime-js copy in the realm finds the first copy's record.
  */
+import { existingRealmRecord } from '@riftydev/io';
+
 export interface RealmFunctionRecord {
   readonly host: FunctionConstructor;
   /** The `globalThis.Function` rifty installed. */
@@ -12,7 +14,10 @@ export interface RealmFunctionRecord {
 export const REALM_FUNCTION_KEY: unique symbol = Symbol.for('rifty.realm-function') as never;
 
 export function realmFunctionRecord(): RealmFunctionRecord | undefined {
-  return (globalThis as { [REALM_FUNCTION_KEY]?: RealmFunctionRecord })[REALM_FUNCTION_KEY];
+  const record = existingRealmRecord() as
+    | { [REALM_FUNCTION_KEY]?: RealmFunctionRecord }
+    | undefined;
+  return record?.[REALM_FUNCTION_KEY];
 }
 
 export const HostFunction: FunctionConstructor = realmFunctionRecord()?.host ?? Function;

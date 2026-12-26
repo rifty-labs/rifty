@@ -7,6 +7,7 @@ import {
   type Dropped,
   type InstallPackages,
   type PackagePolicy,
+  askedOnlyBy,
   installPackages,
   isSubstituted,
   refusedPackages,
@@ -33,6 +34,8 @@ const PACKUMENT_CONCURRENCY = 8;
 const SECTIONS = ['dependencies', 'devDependencies', 'optionalDependencies'] as const;
 
 export interface ResolvedProject extends InstallPackages {
+  /** Lock paths only rifty asks for: its own twins, and what only they and its picks need off disk. */
+  readonly ownPaths: readonly string[];
   readonly tree: InstallTree;
   readonly npm: Npm;
   /** Whether the lock alone said everything. */
@@ -182,7 +185,15 @@ export function openProject({
           holds(opts.vfs, joinPath(opts.cwd, location), { name, version }),
       });
       warnLeftOut(tree, policy, packages.dropped, unread);
-      return { ...packages, tree, npm, resolution };
+      const { inventory } = tree.root;
+      // Another version than the lock's: rifty's pick, not the project's (ADR-0665).
+      const picked = placedPackages(tree.root).filter((node) => {
+        const pin = prior.lock?.packages[node.location];
+        return isSubstituted(node, policy) && pin !== undefined && pin.version !== node.version;
+      });
+      const twins = [...packages.ownTwins].flatMap((path) => inventory.get(path) ?? []);
+      const ownPaths = [...packages.ownTwins, ...askedOnlyBy(tree.root, [...twins, ...picked])];
+      return { ...packages, ownPaths, tree, npm, resolution };
     },
     async keeps(lock) {
       const { npm, asked } = alone();

@@ -1,0 +1,1 @@
+- The install result names the lock paths only rifty asks for that are not on disk (`ownPathsForInstallResult`, internal): what its twins and the packages it picked again need, by Arborist's edges.

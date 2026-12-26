@@ -1,0 +1,1 @@
+- An idle guest file write is applied and answered in the turn it arrives (0 microtask turns, was 19); behind any queued package, project or catalog operation it keeps the queued path and its order (ADR-0667).

@@ -1,3 +1,5 @@
+import { realmRecord } from '@riftydev/io/internal/primitives';
+
 const SANDBOX_TOOLCHAIN_REALM = Symbol.for('rifty.runtime-js.sandbox-toolchain.v1');
 const SANDBOX_TOOLCHAIN_RESIDENT_TRANSITION = Symbol.for(
   'rifty.runtime-js.sandbox-toolchain.resident-transition.v1',
@@ -9,15 +11,15 @@ export function isSandboxToolchainRealm(): boolean {
 }
 
 export function claimSandboxToolchainResidentTransition(): boolean {
-  if (Reflect.get(globalThis, SANDBOX_TOOLCHAIN_RESIDENT_TRANSITION) === true) return false;
-  Reflect.set(globalThis, SANDBOX_TOOLCHAIN_RESIDENT_TRANSITION, true);
+  if (Reflect.get(realmRecord, SANDBOX_TOOLCHAIN_RESIDENT_TRANSITION) === true) return false;
+  Reflect.set(realmRecord, SANDBOX_TOOLCHAIN_RESIDENT_TRANSITION, true);
   return true;
 }
 
 export function releaseSandboxToolchainResidentTransition(): void {
-  Reflect.set(globalThis, SANDBOX_TOOLCHAIN_RESIDENT_TRANSITION, false);
+  Reflect.set(realmRecord, SANDBOX_TOOLCHAIN_RESIDENT_TRANSITION, false);
 }
 
 export function isSandboxToolchainResidentTransitionActive(): boolean {
-  return Reflect.get(globalThis, SANDBOX_TOOLCHAIN_RESIDENT_TRANSITION) === true;
+  return Reflect.get(realmRecord, SANDBOX_TOOLCHAIN_RESIDENT_TRANSITION) === true;
 }

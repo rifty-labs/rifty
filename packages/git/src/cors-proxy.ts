@@ -1,3 +1,5 @@
+import { browserGlobals } from '@riftydev/io';
+
 /**
  * Git CORS-proxy URL — D-004 (ADR-0028) tiered env-config, mirroring
  * npm-client's getRegistryBaseUrl. Smart-HTTP git over the browser hits the
@@ -16,7 +18,7 @@
  * Never hardcode a proxy URL elsewhere (D-004 / ADR-0028).
  */
 export function getGitCorsProxyUrl(): string {
-  const g = globalThis as Record<string, unknown>;
+  const g = browserGlobals() as unknown as Record<string, unknown>;
   const fromBootstrap = g.__RIFTY_GIT_CORS_PROXY__;
   if (typeof fromBootstrap === 'string' && fromBootstrap.length > 0) return fromBootstrap;
 

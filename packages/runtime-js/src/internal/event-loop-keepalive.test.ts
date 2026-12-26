@@ -196,7 +196,7 @@ describe('event-loop keepalive', () => {
     "a kernel child's drain hook ends an undrained loop at 30 s",
     { timeout: 60_000 },
     async () => {
-      vi.stubGlobal('self', new EventTarget());
+      vi.stubGlobal('addEventListener', () => {});
       installEventLoopKeepalive();
       ref();
       const start = performance.now();

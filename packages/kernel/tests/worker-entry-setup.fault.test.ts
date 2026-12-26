@@ -1,3 +1,4 @@
+import { realmRecord } from '@riftydev/io';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createSabRing } from '../src/ipc/sab-ring.ts';
 import {
@@ -143,7 +144,7 @@ describe('worker-entry setup transaction', () => {
       KERNEL_PROCESS_SPEC_KEY,
       KERNEL_ENTRY_BOOTSTRAP_KEY,
     ]) {
-      Reflect.deleteProperty(globalThis, key);
+      Reflect.deleteProperty(realmRecord, key);
     }
   });
 
@@ -209,7 +210,7 @@ describe('worker-entry setup transaction', () => {
     const { spec } = makeSpec();
     const request = { init: {}, transfer: [], events: fakePort() } as unknown as HostWorkerRequest;
     setKernelPreEntryHook(() => {
-      const { hostWorker } = Reflect.get(globalThis, KERNEL_PROCESS_SPEC_KEY) as KernelProcessSpec;
+      const { hostWorker } = Reflect.get(realmRecord, KERNEL_PROCESS_SPEC_KEY) as KernelProcessSpec;
       hostWorker?.(request);
       hostWorker?.(null);
       hostWorker?.(request);
@@ -255,7 +256,7 @@ describe('worker-entry setup transaction', () => {
     const { spec, ports } = makeSpec();
     let published: unknown;
     setKernelPreEntryHook(() => {
-      published = Reflect.get(globalThis, KERNEL_PROCESS_SPEC_KEY);
+      published = Reflect.get(realmRecord, KERNEL_PROCESS_SPEC_KEY);
       const publishedStdio = (
         published as {
           readonly stdio?: {
@@ -375,7 +376,7 @@ describe('worker-entry setup transaction', () => {
       const { spec, ports } = makeSpec();
       const fault = new Error(`${faultKey}-failed`);
       vi.spyOn(Object, 'defineProperty').mockImplementation((object, key, descriptor) => {
-        if (object === globalThis && key === faultKey) throw fault;
+        if (object === realmRecord && key === faultKey) throw fault;
         return ORIGINAL_DEFINE_PROPERTY(object, key, descriptor);
       });
       installWorkerEntry(target as unknown as DedicatedWorkerGlobalScope);

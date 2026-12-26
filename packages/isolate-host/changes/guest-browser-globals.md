@@ -1,0 +1,1 @@
+- `Object.prototype.toString.call(globalThis)` is `[object global]`, as in Node; a guest sees one symbol of rifty's instead of `__rifty` and several (ADR-0675).

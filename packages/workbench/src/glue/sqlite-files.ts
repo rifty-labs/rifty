@@ -1,4 +1,4 @@
-import { cpuWaits } from '@riftydev/io/internal/primitives';
+import { browserGlobals, cpuWaits } from '@riftydev/io/internal/primitives';
 import type { KernelSyncApi } from '@riftydev/kernel';
 import { assertGuestAlive, atGuestDeath } from '@riftydev/kernel/internal';
 import { setSqliteFileHost } from '@riftydev/net/sqlite/engine';
@@ -13,7 +13,7 @@ export function installSqliteFiles(
   publicRoot?: string,
   originalNpm = false,
 ) {
-  if (!globalThis.crossOriginIsolated) return;
+  if (!browserGlobals().crossOriginIsolated) return;
   const layout =
     remoteFsRoot && publicRoot
       ? createGuestLayout(publicRoot, remoteFsRoot, originalNpm)

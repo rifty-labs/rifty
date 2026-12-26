@@ -1,3 +1,5 @@
+import { realmRecord } from './realm-record.ts';
+
 // Resource codecs must keep working between guest invocations, even when
 // the last guest exited and its zlib callbacks can no longer run.
 let host: ReturnType<typeof hostBindings> | undefined;
@@ -111,7 +113,7 @@ export function bindHostFetch(native: typeof fetch): typeof fetch {
 }
 
 export function fetchHost(...args: Parameters<typeof fetch>): Promise<Response> {
-  const native = (globalThis as { [HOST_FETCH]?: typeof fetch })[HOST_FETCH] ?? globalThis.fetch;
+  const native = (realmRecord as { [HOST_FETCH]?: typeof fetch })[HOST_FETCH] ?? globalThis.fetch;
   return Reflect.apply(native, globalThis, args) as Promise<Response>;
 }
 
@@ -121,11 +123,13 @@ export function fetchNodeNetwork(
   init: RequestInit,
   lifetime?: 'socket',
 ): Promise<Response> {
-  const transport = (globalThis as { [NODE_NETWORK_FETCH]?: NodeNetworkFetch })[NODE_NETWORK_FETCH];
+  const transport = (realmRecord as { [NODE_NETWORK_FETCH]?: NodeNetworkFetch })[
+    NODE_NETWORK_FETCH
+  ];
   return transport === undefined ? globalThis.fetch(url, init) : transport(url, init, lifetime);
 }
 
 /** A socket can hold the guest loop between requests, or unref even during fetch. */
 export function nodeNetworkLoop() {
-  return (globalThis as { [NODE_NETWORK_FETCH]?: NodeNetworkFetch })[NODE_NETWORK_FETCH]?.loop;
+  return (realmRecord as { [NODE_NETWORK_FETCH]?: NodeNetworkFetch })[NODE_NETWORK_FETCH]?.loop;
 }

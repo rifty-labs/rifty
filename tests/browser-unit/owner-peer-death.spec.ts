@@ -54,7 +54,8 @@ channel.addEventListener('message', (event) => {
   if (event.data?.kind !== 'crash' || event.data.nonce !== ${JSON.stringify(nonce)}) return;
   channel.postMessage({ kind: 'closing', nonce: event.data.nonce });
   channel.close();
-  queueMicrotask(() => globalThis.close());
+  // The Worker's own close(), which a program does not see: a death rifty is not told of.
+  queueMicrotask(() => globalThis[Symbol.for('rifty.realm.v1')].browserGlobals.close());
 });`,
         );
         await fixture.writeProjectText(

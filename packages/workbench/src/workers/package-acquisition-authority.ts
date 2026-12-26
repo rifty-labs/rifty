@@ -3,7 +3,7 @@ import {
   type ShadowSubstitutionPlan,
   planShadowSubstitutionsFromLockfile,
 } from '@riftydev/npm-client/internal';
-import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
+import { normalizePath } from '@riftydev/vfs/internal';
 import { installInItself } from '../glue/install-in-script.ts';
 import type {
   InstallStampAuthority,
@@ -61,6 +61,14 @@ import {
   besideSaving,
   besideScripts,
 } from './install-window.ts';
+import { type MaybeSync, always, chain, later, loop } from './maybe-sync.ts';
+import {
+  canonicalTransitions,
+  normalizeSchedulingRoot,
+  promotionReason,
+  reasonOf,
+  restoreFailureText,
+} from './package-acquisition-support.ts';
 import {
   type PublishedPackageTree,
   type PublishedPackageTreeEntry,
@@ -78,55 +86,12 @@ const EMPTY_SHADOW_PLAN = planShadowSubstitutionsFromLockfile({
   packages: {},
 });
 
-function reasonOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
-/** What the user reads when a project opens without its packages (ADR-0635). */
-function restoreFailureText(error: unknown, root: string): string {
-  const cause =
-    error instanceof PackageAcquisitionError && error.failure !== 'snapshot-unavailable'
-      ? error.cause
-      : error;
-  const detail = (cause instanceof AggregateError ? cause.errors : [cause])
-    .map(reasonOf)
-    .join('; ')
-    .replaceAll(root, '');
-  const what =
-    error instanceof PackageAcquisitionError && error.failure === 'claim'
-      ? `Storage did not take the install record: ${detail}`
-      : detail;
-  // npm install over a refused lock is refused again. A lock fault without a code names both ways,
-  // and so does a lock that only misses a download: it is sound.
-  const { code, reason, feature } = (cause ?? {}) as Readonly<Record<string, unknown>>;
-  const reresolve = 'rm -f package-lock.json && npm install (installed versions may change)';
-  const command =
-    (code === 'EBROKENLOCK' && reason !== 'shadow-replay-cache-miss') ||
-    feature === 'npm-client.lockfile.earlier-rifty'
-      ? reresolve
-      : `npm install, once that is fixed. If package-lock.json is at fault: ${reresolve}`;
-  return `${what.replace(/\.$/, '')}. In the terminal: ${command}.`;
-}
-
-function promotionReason(result: InstallStampPromotionResult): string {
-  if (result.status === 'stale') return 'stamp-promotion-stale';
-  if (result.status === 'refused') return `stamp-promotion-${result.reason}`;
-  return 'stamp-identity-mismatch';
-}
-
 function unreachable(value: never): never {
   throw new Error(`unknown package acquisition command: ${String(value)}`);
 }
 
 function pathContains(container: string, candidate: string): boolean {
   return container === '/' || container === candidate || candidate.startsWith(`${container}/`);
-}
-
-function normalizeSchedulingRoot(root: string): string {
-  if (!isAbsolute(root)) {
-    throw new Error(`package acquisition scheduling root must be absolute; got: '${root}'`);
-  }
-  return normalizePath(root);
 }
 
 function resolveScheduledProject(
@@ -148,7 +113,7 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
   readonly #knownProjects = new Map<string, PackageAcquisitionProject>();
   readonly #packageTrees = new Map<string, PublishedPackageTree>();
   readonly #admissionWaiters = new Set<AdmissionWaiter>();
-  readonly #windows = new InstallWindows(this.#queue, (entry) => this.#runEntry(entry));
+  readonly #windows = new InstallWindows(this.#queue, (entry) => this.#runEntryNow(entry));
   /** Finished ahead of an earlier admission. */
   readonly #finishedAdmissions = new Set<number>();
   #draining = false;
@@ -308,7 +273,7 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
         type: 'guarded-mutation',
         settledTree: true,
         resolveTransitions: () => [],
-        mutate: async () => {
+        mutateNow: async () => {
           let rebindAvailable = true;
           let rebindAttempted = false;
           let rebindCompleted = false;
@@ -377,68 +342,108 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
   dispatch(command: ProjectSwitchCommand): Promise<void>;
   dispatch(command: PackageAcquisitionCommand): Promise<PackageAcquisitionResult>;
   dispatch(command: PackageAcquisitionCommand): Promise<unknown> {
-    const admission = ++this.#lastAdmission;
-    const pending = new Promise<PackageAcquisitionResult>((resolve, reject) => {
-      const entry: CommandQueueEntry = {
-        kind: 'command',
-        admission,
-        command,
-        resolve,
-        reject,
-        state: 'queued',
-        queuedAbortCleanup: null,
-      };
-      this.#queue.push(entry);
-      const signal = 'context' in command ? command.context?.signal : undefined;
-      if (signal) {
-        const abortQueuedWaiter = (): void => {
-          if (entry.state !== 'queued') return;
-          entry.state = 'cancelled';
-          entry.reject(signal.reason);
-        };
-        signal.addEventListener('abort', abortQueuedWaiter, { once: true });
-        entry.queuedAbortCleanup = () => signal.removeEventListener('abort', abortQueuedWaiter);
-        if (signal.aborted) abortQueuedWaiter();
-      }
-    });
+    const pending = new Promise<PackageAcquisitionResult>((resolve, reject) =>
+      this.#enqueue(command, resolve, reject),
+    );
     this.#startDrain();
     return pending;
+  }
+
+  #enqueue(
+    command: PackageAcquisitionCommand,
+    resolve: CommandQueueEntry['resolve'],
+    reject: CommandQueueEntry['reject'],
+  ): void {
+    const admission = ++this.#lastAdmission;
+    const entry: CommandQueueEntry = {
+      kind: 'command',
+      admission,
+      command,
+      resolve,
+      reject,
+      state: 'queued',
+      queuedAbortCleanup: null,
+    };
+    this.#queue.push(entry);
+    const signal = 'context' in command ? command.context?.signal : undefined;
+    if (signal) {
+      const abortQueuedWaiter = (): void => {
+        if (entry.state !== 'queued') return;
+        entry.state = 'cancelled';
+        entry.reject(signal.reason);
+      };
+      signal.addEventListener('abort', abortQueuedWaiter, { once: true });
+      entry.queuedAbortCleanup = () => signal.removeEventListener('abort', abortQueuedWaiter);
+      if (signal.aborted) abortQueuedWaiter();
+    }
+  }
+
+  /** As `dispatch`, by the same drain: settled in this turn when that drain reaches it and every
+   * step answers in it (ADR-0667); otherwise a Promise. */
+  dispatchNow(command: GuardedPackageMutationCommand): MaybeSync<void> {
+    let settled: { readonly failed: boolean; readonly error?: unknown } | undefined;
+    let pending: { resolve(): void; reject(error: unknown): void } | undefined;
+    const resolve = (): void => {
+      if (pending) pending.resolve();
+      else settled = { failed: false };
+    };
+    const reject = (error: unknown): void => {
+      if (pending) pending.reject(error);
+      else settled = { failed: true, error };
+    };
+    this.#enqueue(command, resolve, reject);
+    this.#startDrain();
+    if (settled === undefined) {
+      return new Promise<void>((resolve, reject) => {
+        pending = { resolve, reject };
+      });
+    }
+    if (settled.failed) throw settled.error;
   }
 
   #startDrain(): void {
     if (this.#windows.drain()) return;
     if (this.#draining) return;
     this.#draining = true;
-    void this.#drain();
+    void later(() => this.#drainNow());
   }
 
-  async #drain(): Promise<void> {
-    try {
-      while (this.#queue.length > 0) {
-        const entry = this.#queue.shift();
-        if (!entry) break;
-        await this.#runEntry(entry);
-      }
-    } finally {
+  /** Entries one after another; the drain ends in the turn that finds none, so what comes in
+   * after it starts a drain of its own. */
+  #drainNow(): MaybeSync<void> {
+    const release = (): void => {
       this.#draining = false;
-    }
+    };
+    return chain(
+      () =>
+        loop(() => {
+          const entry = this.#queue.shift();
+          if (entry === undefined) {
+            release();
+            return undefined;
+          }
+          return () => this.#runEntryNow(entry);
+        }),
+      () => undefined,
+      (error) => {
+        release();
+        throw error;
+      },
+    );
   }
 
-  async #runEntry(entry: QueueEntry): Promise<void> {
-    try {
-      if (entry.kind === 'child-admission') {
-        await this.#runChildAdmission(entry);
-      } else {
+  #runEntryNow(entry: QueueEntry): MaybeSync<void> {
+    return always(
+      () => {
+        if (entry.kind === 'child-admission') return this.#runChildAdmission(entry);
         entry.queuedAbortCleanup?.();
         entry.queuedAbortCleanup = null;
-        if (entry.state !== 'cancelled') {
-          entry.state = 'active';
-          await this.#runCommand(entry);
-        }
-      }
-    } finally {
-      this.#completeAdmission(entry.admission);
-    }
+        if (entry.state === 'cancelled') return;
+        entry.state = 'active';
+        return this.#runCommandNow(entry);
+      },
+      () => this.#completeAdmission(entry.admission),
+    );
   }
 
   async #duringScripts<T>(
@@ -485,6 +490,29 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
     } finally {
       await (await entered)();
     }
+  }
+
+  #runCommandNow(entry: CommandQueueEntry): MaybeSync<void> {
+    const { command } = entry;
+    if (command.type !== 'guarded-mutation') return this.#runCommand(entry);
+    return chain(
+      () => this.#guardedMutationNow(command),
+      () => entry.resolve(undefined),
+      entry.reject,
+    );
+  }
+
+  #guardedMutationNow(command: GuardedPackageMutationCommand): MaybeSync<void> {
+    return chain(
+      () => (command.preflightNow ? command.preflightNow() : true),
+      (ready) =>
+        ready
+          ? chain(
+              () => this.#transitionsNow(command.resolveTransitions(), true),
+              () => command.mutateNow((targets) => this.#applyMutationTransitions(targets, true)),
+            )
+          : undefined,
+    );
   }
 
   async #runCommand(entry: CommandQueueEntry): Promise<void> {
@@ -670,10 +698,8 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
         return;
       }
       case 'guarded-mutation':
-        if (command.preflight && !(await command.preflight())) return;
-        await this.#applyMutationTransitions(command.resolveTransitions(), true);
-        await command.mutate((targets) => this.#applyMutationTransitions(targets, true));
-        return;
+        // `#runCommandNow` runs it; kept whole for the exhaustive switch.
+        return later(() => this.#guardedMutationNow(command)).then(() => undefined);
       case 'project-switch':
         if (command.from) this.#rememberProject(command.from);
         this.#rememberProject(command.to);
@@ -894,54 +920,33 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
   }
 
   /** `edits`: not an install; what they demote for is package.json, a tree they change they revoke. */
-  async #applyMutationTransitions(
-    rawTransitions: readonly PackageMutationTransition[],
-    edits = false,
-  ) {
+  #applyMutationTransitions = async (raw: readonly PackageMutationTransition[], edits = false) =>
+    this.#transitionsNow(raw, edits);
+
+  /** In this turn when none is due. */
+  #transitionsNow(raw: readonly PackageMutationTransition[], edits: boolean): MaybeSync<void> {
     if (this.#adapter.originalNpm) return;
-    const canonicalTransitions = rawTransitions.map((raw): PackageMutationTransition => {
-      const root = normalizeSchedulingRoot(raw.mode === 'revoke' ? raw.root : raw.project.root);
-      return raw.mode === 'revoke'
-        ? { mode: 'revoke', root }
-        : { mode: 'demote', project: { ...raw.project, root } };
-    });
-    const byRoot = new Map<string, PackageMutationTransition>();
-    for (const transition of canonicalTransitions) {
-      const root = transition.mode === 'revoke' ? transition.root : transition.project.root;
-      if (transition.mode === 'demote') this.#rememberProject(transition.project);
-      const existing = byRoot.get(root);
-      if (!existing) {
-        byRoot.set(root, transition);
-        continue;
+    const transitions = canonicalTransitions(raw, (project) => this.#rememberProject(project));
+    if (transitions.every((transition) => this.#heldByInstall(transition))) return;
+    return (async () => {
+      for (const transition of transitions) {
+        if (this.#heldByInstall(transition)) continue;
+        this.#invalidatePackageTrees(
+          transition.mode === 'revoke' ? transition.root : transition.project.root,
+        );
+        if (transition.mode === 'revoke') {
+          await this.#stamps.revoke({ root: transition.root }, this.#stampTransition);
+        } else {
+          const options = { ...this.#stampTransition, treeStays: edits };
+          await this.#stamps.demote(transition.project, options);
+        }
       }
-      if (existing.mode === 'revoke' || transition.mode === 'revoke') {
-        byRoot.set(root, { mode: 'revoke', root });
-        continue;
-      }
-      if (existing.project.slug !== transition.project.slug) {
-        byRoot.set(root, { mode: 'revoke', root });
-      }
-    }
-    const transitions = [...byRoot.values()].sort((left, right) => {
-      const leftRoot = left.mode === 'revoke' ? left.root : left.project.root;
-      const rightRoot = right.mode === 'revoke' ? right.root : right.project.root;
-      if (leftRoot.length !== rightRoot.length) return leftRoot.length - rightRoot.length;
-      return leftRoot < rightRoot ? -1 : leftRoot > rightRoot ? 1 : 0;
-    });
-    for (const transition of transitions) {
-      // The install that runs there holds the claim already; its promotion compares
-      // package.json.
-      if (transition.mode === 'demote' && this.#windows.of(transition.project.root)) continue;
-      this.#invalidatePackageTrees(
-        transition.mode === 'revoke' ? transition.root : transition.project.root,
-      );
-      if (transition.mode === 'revoke') {
-        await this.#stamps.revoke({ root: transition.root }, this.#stampTransition);
-      } else {
-        const options = { ...this.#stampTransition, treeStays: edits };
-        await this.#stamps.demote(transition.project, options);
-      }
-    }
+    })();
+  }
+
+  /** The install that runs there holds the claim already; its promotion compares package.json. */
+  #heldByInstall(transition: PackageMutationTransition): boolean {
+    return transition.mode === 'demote' && this.#windows.of(transition.project.root) !== undefined;
   }
 
   async #trustedProvenance(

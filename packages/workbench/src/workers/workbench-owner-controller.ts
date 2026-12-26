@@ -92,11 +92,11 @@ export interface WorkbenchOwnerProjectRuntimeInput {
   readonly materialized: MaterializedProject;
   readonly emit: (output: WorkbenchOwnerProjectRuntimeOutput) => void;
   /** Present only for the companion's exact live authority handle. */
-  readonly recordMutation?: (
+  readonly recordMutationNow?: (
     kind: PlaygroundProjectMutationKind,
     treeRevision: number,
     intents?: readonly VfsMutationIntent[],
-  ) => Promise<void>;
+  ) => ReturnType<PlaygroundProjectAuthority['recordMutationNow']>;
 }
 
 export interface WorkbenchOwnerControllerDependencies {
@@ -403,8 +403,8 @@ export function createWorkbenchOwnerController(
           projectRoot,
           acquisition,
         }),
-        recordMutation: (kind, treeRevision, intents) =>
-          playground.authority.recordMutation({
+        recordMutationNow: (kind, treeRevision, intents) =>
+          playground.authority.recordMutationNow({
             kind,
             project: authorityProject,
             treeRevision,

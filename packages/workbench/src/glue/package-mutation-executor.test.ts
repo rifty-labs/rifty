@@ -416,7 +416,7 @@ describe('package mutation routing', () => {
     const seedNestedClaim = packages.dispatch({
       type: 'guarded-mutation',
       resolveTransitions: () => [],
-      mutate: async () => {
+      mutateNow: async () => {
         markHeadStarted();
         await headGate;
         const claim = await stamps.demote(nestedProject);
@@ -580,7 +580,7 @@ describe('package mutation routing', () => {
             { kind: 'rm', path: `${ROOT}/node_modules` },
           ],
         ),
-      mutate: async () => {
+      mutateNow: async () => {
         claimPresentAtFirstWrite = owner.existsSync(installStampPath(ROOT));
         owner.writeFileSync(ordinary, enc.encode('applied'));
         owner.rmSync(`${ROOT}/node_modules`, { recursive: true, force: true });

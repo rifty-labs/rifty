@@ -740,7 +740,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
         type: 'guarded-mutation',
         context: { signal },
         resolveTransitions: () => [],
-        mutate: mount,
+        mutateNow: mount,
       }),
     activateAndEnsure,
     quiesce: () => packages.quiesce(),
