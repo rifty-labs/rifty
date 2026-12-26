@@ -284,6 +284,22 @@ export class LinkResolvingFsSync implements FsSync {
   }
 
   /**
+   * `canonical(entry, false)`: the entry itself in one store call when the store reaches its
+   * directory (it refuses a link on the way, ADR-0596) and no `.`/`..` is left to take; else the walk.
+   */
+  walkedEntry({ entry, name }: AskedPath): string {
+    if (name === '' || name === '.' || name === '..') return this.canonical(entry, false);
+    const dir = dirnameNormalized(entry);
+    if (
+      dir === '/' ||
+      (entry.includes('..') && dotDotAfterName(entry)) ||
+      !this.#storeDirectory(dir)
+    )
+      return this.canonical(entry, false);
+    return entry;
+  }
+
+  /**
    * `path` with each `..` after a name dropped with that name: one `lstat` of the name proves it a
    * directory, not a link (then its parent is the lexical one); a link anywhere on that prefix takes
    * the full {@link canonical} walk.
@@ -393,7 +409,7 @@ export class LinkResolvingFsSync implements FsSync {
     if (asked.slashed) this.#refuseCreate(asked);
     if (exclusive) {
       // A missing final entry may be created. A missing or non-directory parent fails first.
-      const target = this.canonical(entry, false);
+      const target = this.walkedEntry(asked);
       if (this.#statLinkFree(target) !== null) throw new VfsError('EEXIST', entry);
       return call(entry);
     }
@@ -490,8 +506,8 @@ export class LinkResolvingFsSync implements FsSync {
    */
   rename(from: AskedPath, to: AskedPath): void {
     // Keep the walked parents: a destination spelled under the source can land beside it.
-    const src = this.canonical(from.entry, false);
-    const dst = this.canonical(to.entry, false);
+    const src = this.walkedEntry(from);
+    const dst = this.walkedEntry(to);
     for (const { entry, name } of [from, to]) {
       if (name === '' || name === '.' || name === '..') throw new VfsError('EBUSY', entry);
     }
