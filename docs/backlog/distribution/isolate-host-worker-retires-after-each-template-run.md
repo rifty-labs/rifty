@@ -104,18 +104,18 @@ arena: 27 % of run 2's steps took over 1.5 × the pair's time, none of «same».
 run, other values, musl, macOS. So the variable is not set: a replaced worker is an honest cost, isolates waiting for each other a slower warm call.
 
 2026-12-25 (the decision sheet: `reference/isolate-host-worker-retire-cost/`, its README has the tables, method and raw runs; main `bf53b9044`,
-product source unchanged since. linux-x64 WSL2, 20 threads, glibc 2.39, Node v24.16.0; three lock holds, load1 1.1–11.4, mostly 1.2–2.5;
-every option a patch or spawn setting on a copy of the build, logging identical in all builds, `plain` without it counted the same: 69 / 68
-per 1000):
+`packages/isolate-host/src` unchanged since. linux-x64 WSL2, 20 threads, glibc 2.39, Node v24.16.0; three lock holds, load1 0.8–11.4, mostly 1.2–2.5;
+every option a patch or spawn setting on a copy of the build, logging identical in all builds, `plain` without it counted the same: plain 69, main
+68 per 1000):
 
 - **The line against the work.** Main, one at a time, the agent-turn rotation (empty, pdf, xlsx, docx, pptx, `runCode`):
   - per 1000 calls: 67–70 retirements, 72–81 waits of ~100 ms, 67–70 colds (n 600 + 7 × 360);
   - a worker lives 12–16 calls;
   - a cold call pays +348 ms (n 169), a wait +99 (n 192). Computed: ≈ 31 ms a call on average.
 
-  Rows alone, per 1000: xlsx 53, docx 67, pdf 20, pptx 13, `runCode` 100, empty 0. At 4 and 8 at once a worker is almost never
-  idle: 0–1 retirements in 1000 calls, own RSS 664–695 MiB a worker, pool peak 2 250 MiB at 8.
-- **Plateau, line moved away** (own RSS after the free): empty 187, pptx ~264, xlsx ~320, pdf ~364, `runCode` 445, docx 339–429.
+  Rows alone, per 1000: xlsx 53, docx 67, pdf 20, pptx 13, `runCode` 100, empty 0. At 4 and 8 at once, back to back, a worker is
+  almost never idle: 0–1 retirements in 1000 calls, own RSS 664–695 MiB a worker, pool peak 2 250 MiB at 8.
+- **Plateau, line moved away** (own RSS at judgement): empty 187, pptx ~264, xlsx ~320, pdf ~364 (275 after the free), `runCode` 445, docx 339–429.
   The rotation is still rising at call 600 (519 median at 400–600). Every heavy row sits above 256.
 - **What stays: glibc's free memory.**
   - At the median judgement on main: arenas 108 MiB, 96 of it free, 11 in use.
@@ -137,7 +137,7 @@ per 1000):
     pool peak +61 / +136 MiB, ~0.24 s of overlap a retirement.
   - (a) line 288 / 320 / 384: retirements 50 / 31 / 14 per 1000; worker peak +29 / +52 / +116 MiB. Every bound with B rises by
     L − 256, and the line does nothing at 8 at once.
-  - What a dispose-complete signal from isolated-vm would save (named, not built): +5 ms on 18–28 % of rotation calls (85 % of pdf).
+  - What a dispose-complete signal from isolated-vm would save (named, not built): +5 ms on 18–22 % of rotation calls (85 % of pdf).
 - Ranked: d (128 KiB, or 32 KiB for margin), then b; they combine. c only where d does nothing (musl, macOS) or above d's plateau.
   a is dominated.
 - Not measured:
@@ -146,15 +146,17 @@ per 1000):
   - d under memory pressure or sustained load, and over a long run at 8 at once.
 
 2026-12-26 (is d the bridge's? `reference/isolate-host-worker-retire-cost/` §Is it the layer's?; one hold of 5 min, load 12.5–25.6,
-plus 44 s at load 13.6 → 9.5):
+plus a second hold of 44 s for the 1- and 4-thread rows, load 13.6 → 9.5):
 - The retention is glibc's. Plain Node without isolated-vm, churning `Buffer`s of 128 KiB–32 MiB, keeps free arena memory: 1–120 MiB
   on the main thread, 84–171 on 1 worker thread, 336–656 on 4, 3 768–4 819 on 16. `mmap_threshold=131072` takes every case to
-  1–6 MiB, at 2.2–6.5× wall in that pure-churn pattern (+1–3 % on the real rotation, 2026-12-25).
+  1–6 MiB, at 1.7–2.6× wall in that pure-churn pattern (one run 6.7× at load ~25) (+1–3 % on the real rotation, 2026-12-25).
 - In the worker, of the allocations that feed the arenas (128 KiB–32 MiB):
   - isolated-vm's per-isolate copy of the 8.6 MiB guest source: 52 % on the rotation, 30 % on `runCode`;
   - V8 and Node internals (JSON, string table, code-cache deserializer, parser): 43 / 70 %;
   - the guest's ArrayBuffers: 5 / 0 %;
-  - spread over ~18 threads a worker.
+  - spread over ~18 threads a worker on the rotation.
+
+  In the worker the tunable removes the growth, not the rest: ~100 MiB stays free in 45 arenas.
 - Verdict (withdrawn in the next entry: it assumed glibc stays under isotape): with a no-copy, one-thread bridge d still pays, less. That is roughly 85–170 MiB a worker by the 1-thread control, against
   today's 96 MiB at a median judgement and 437 MiB at the plateau. An estimate: isotape itself not measured.
 
@@ -169,16 +171,17 @@ isolation layer's to decide, not `@riftydev/isolate-host`'s.
 - **d (`GLIBC_TUNABLES` at spawn) and b (`RELEASE_WAIT_MS` 20) are rejected.** Both are knowledge of the layer below placed in our
   package. Nothing changes in `packages/*`; the probe stays as the record.
 - **Mechanism:** glibc's dynamic mmap threshold under isolated-vm. Under isotape on PartitionAlloc it does not arise. This comes from
-  reading isotape's code (`origin/main` `a8f09b3`); nothing was measured:
+  reading isotape's code (`a8f09b3`); nothing was measured:
   - its default `ptrcomp` feature brings PartitionAlloc in place of `malloc` / `operator new` for the whole process
     (`malloc/partition_alloc.rs`);
   - a buffer over 960 KiB gets its own reservation, returned with it (`addresses.rs`);
   - V8's pages are given back by a thread (`kept_pages.rs`).
   What PartitionAlloc keeps of frees below 960 KiB is not measured.
-- **Moves to isotape**, out of isolate-host: `youngRoom`, the retirement by RSS, `settle()` and its `RELEASE_WAIT_MS`, and the guest
+- **Moves to isotape** (manager's list), out of isolate-host: `youngRoom`, the retirement by RSS, `settle()` and its `RELEASE_WAIT_MS`, and the guest
   bundle's code cache.
 - This item stays open for that move. Until then a worker retires as measured on 2026-12-25: ~68 per 1000 calls one at a time, and
-  almost none at 4 or 8 at once, where RSS reaches ~690 MiB a worker.
+  almost none at 4 or 8 at once back to back, where RSS reaches ~690 MiB a worker; rounds with idle between, as in the title,
+  retire as before.
 
 ## Challenge
 

@@ -3,10 +3,10 @@
 Decision sheet for `distribution/isolate-host-worker-retires-after-each-template-run` (2026-12-25 entry). Measurement only:
 every option is a throwaway text patch or spawn setting on a copy of the built package (`variants.mjs`). No product change.
 
-**Rerun:** `OUT=<dir> run.sh [h1|h2|h3|all]`, from a checkout with Node v24.16.0 first on `PATH`, pnpm 11 and gcc. It does install,
+**Rerun:** `OUT=<dir> run.sh [h1|h2|h3|h4|all]`, from a checkout with Node v24.16.0 first on `PATH`, pnpm 11 and gcc. It does install,
 build, the four-library template (`../isolate-host-exec-phase-breakdown/make-template.ts`), the measurement addon (`minfo.c`) and the
 variant builds, then each hold's blocks under `/tmp/rifty-heavy.lock` (`plan.mjs`: one consumer process per block, load1 ≤ 20
-before each), then the tables (`analyze.mjs`, `pairs.mjs`, `penalty.mjs`, `warm.mjs`). Time: h1 ~22 min, h2 ~41, h3 ~32.
+before each), then the tables (`analyze.mjs`, `pairs.mjs`, `penalty.mjs`, `warm.mjs`). Time: h1 ~22 min, h2 ~41, h3 ~32, h4 ~6 (`layer.sh`, §Is it the layer's?).
 Raw runs: `runs/h{1,2,3}.tar.gz` hold every block's `calls.json` (consumer), `plog/<pid>.jsonl` (worker), `rss.json` and
 `smaps.json`. Tables as printed: `runs/h{1,2,3}.md`.
 
@@ -30,7 +30,7 @@ h1 0.8–8.1, h2 1.1–9.9, h3 1.3–11.4 (most blocks 1.2–2.5). One machine, 
   - every `settle()` end, every retire, and once a second while idle more than 500 ms.
 
   Main's decision code runs as shipped.
-- **Instrumentation check:** `plain` (no log patch, counted from retire frames) against `main`: 69 / 68 retire frames and late
+- **Instrumentation check:** `plain` (no log patch, counted from retire frames) against `main`: plain 69, main 68 retire frames and late
   spawns per 1000 (n 360 each). The logging does not move the counts.
 - **Counts per 1000 calls:** *retire* = retire events; *wait* = a request read ≥ 50 ms after it was written, on a worker's
   2nd or later call, after start-up; *cold* = a call that was its worker's first, the start-up workers excluded; *short wait* =
@@ -53,12 +53,12 @@ h1 0.8–8.1, h2 1.1–9.9, h3 1.3–11.4 (most blocks 1.2–2.5). One machine, 
 | empty, c1 | 200 | 0 / 0 / 0 | 200 | 186 / 188 / 189 | — |
 | runCode, c1 | 200 | 100 / 100 / 95 | 10 | 220 / 275 / 281 | — |
 
-The «own at judgement» read is taken right after `dispose()` and still holds the run's template copy: 84 MiB, freed 3–10 ms later
+The «own at judgement» read is taken right after `dispose()` and still holds the run's template copy: 84 MiB, freed 2–10 ms later
 on isolated-vm's thread. «After the free» is what the worker keeps.
 
 **Plateau** (line moved away: `away`; own at judgement by call index on the one worker, MiB median):
 
-| series | calls 1–4 | 10–19 | 20–49 | 50–99 | 100–199 | 200–399 | 400+ | plateau (after the free) |
+| series | calls 1–4 | 10–19 | 20–49 | 50–99 | 100–199 | 200–399 | 400+ | plateau (own at judgement) |
 |---|---:|---:|---:|---:|---:|---:|---:|---|
 | rotation c1 (600) | 180 | 282 | 342 | 417 | 450 | 499 | 519 (p90 607, max 611) | none by 600, growth slowing |
 | rotation c4 / c8 | | | | | | | 691 / 679 at the end | — |
@@ -122,7 +122,7 @@ All rotation c1 unless named. Main's numbers come from the neighbouring blocks o
 | **d** | `GLIBC_TUNABLES=glibc.malloc.mmap_threshold=131072` in the worker's env at spawn | **0 / 0 / 0** (68 / 75 / 67), n 360; xlsx, docx, runCode alone 0 | ≈ 31 ms computed (−348 per cold, −99 per wait, both gone); mean −49 vs its main pair | warm +1.6…+6.1 ms a row, CPU +4 ms a call (~+1–3 %; 4 paired cycles, h3); RSS **lower**: plateau 238 after the free (p90 245) over 1500 calls, against 519 and rising; c4 484 against 685 a worker; c8 pool peak 1 746 against 2 250 | README §Security «Workers start with an empty environment» (one fixed variable, no consumer value); glibc only | `env: { GLIBC_TUNABLES: '…' }` in `pool.ts` |
 | d′ | same at 32 KiB | 0 / 0 / 0 | ≈ 31 | warm +6…+11 ms, CPU +22 ms a call (+7 %); plateau 200 (p90 206) over 1500 calls; c4 450 | as d | as d |
 | d″ | `glibc.malloc.trim_threshold=0` (also pins the threshold) | 0 / 0 / 0 | ≈ 31 | warm +2.5…+8.7, CPU +10; plateau 225 at 180 calls (long series not run); c4 387 | as d | as d |
-| b | `RELEASE_WAIT_MS` 100 → 20 | 67 / 8 (wait ≥ 50) / 67 (67 / 74 / 67) | the waiting call −80 ms (100 → 20); ≈ 5.6 ms avg | none measured. Every free that came inside 100 ms came inside 20 (h1 rotation: 118 of 118 ≤ 20 ms; pdf 129 ≤ 10; pptx 10 of 21 ≤ 10, 21 ≤ 20). At 10 ms pptx's 11 would retire; at 50 nothing changes | README §Security «re-read for up to 100 ms», «waits up to the 100 ms» | one constant |
+| b | `RELEASE_WAIT_MS` 100 → 20 | 67 / 8 (wait ≥ 50) / 67 (67 / 74 / 67) | the waiting call −80 ms (100 → 20); ≈ 5.6 ms avg computed | none measured. Every free that came inside 100 ms came inside 20 (h1 rotation: 118 of 118 ≤ 20 ms; pdf 129 ≤ 10; pptx 10 of 21 ≤ 10, 21 ≤ 20). At 10 ms pptx's 11 would retire; at 50 nothing changes | README §Security «re-read for up to 100 ms», «waits up to the 100 ms» | one constant |
 | c | replacement started at the `retire` frame / + template sent to it | 69 / 83 / 69; 67 / 67 / 67 | cold +348 → **+232** / **+163** (−116 / −185 a cold); ≈ 8 / 12 ms avg | two workers alive 5.9 s of a 90 s block (~25 retirements: ~0.24 s each); pool peak 517 / 592 against 456 MiB | none found (in flight + 1 workers still holds: the retiring one holds a call) | pool: spawn (and `template` write) on the retire frame |
 | a | line 288 / 320 / 384 MiB | 50 / 31 / 14 retire (68 / 67 / 67) | ≈ 8 / 17 / 24 ms computed | worker peak 482 / 505 / 569 against 453; every bound with B rises by L − 256 (below); at c8 the line does not act (pool 2 252 against 2 250) | `RECYCLE_RSS_BYTES`, README §Security B and every example, §Sandbox template ceilings, ADR-0563 §5 | one constant |
 | — | V8 memory-reducer delay 100 ms | 67 / 75 / 67 | 0 | — | — | dropped |
@@ -132,7 +132,7 @@ L + …. Its examples: 3 520 / 3 328 / 6 400 → at 320: 3 584 / 3 392 / 6 464; 
 1 765 / 6 292 / 12 328 → 1 829 / 6 356 / 12 392 at 320, 1 893 / 6 420 / 12 456 at 384. The pool's worst case is (calls in flight + 1)
 × that.
 
-**What isolated-vm's missing dispose-complete signal costs** (named, not built): the short waits, +5 ms on 18–28 % of rotation
+**What isolated-vm's missing dispose-complete signal costs** (named, not built): the short waits, +5 ms on 18–22 % of rotation
 calls (≈ 1 ms a call), and on pdf on 85 % of calls. With b, the 20 ms on a retire it could not prevent.
 
 **Not measured:**
@@ -147,14 +147,15 @@ calls (≈ 1 ms a call), and on pdf on 85 % of calls. With b, the 20 ms on a ret
 
 Question (user, 2026-12-26): is d tied to the V8 bridge, so that isotape (the project's own bridge meant to replace isolated-vm)
 would make it unneeded? Answered in one hold of 5 min (h4, load 12.5–25.6 within it; the latency columns below are a wall clock under
-that load), plus 44 s more for the 1- and 4-thread rows (load 13.6 → 9.5). Raw runs: `runs/h4.tar.gz`; tables: `runs/h4-*.md`.
+that load), plus a second lock hold of 44 s for the 1- and 4-thread rows, n 3 (`hold-b.sh` in the tarball; load 13.6 → 9.5): the
+first ran 0 and 16 threads only, n 2; the same `no-ivm.mjs` in both. Raw runs: `runs/h4.tar.gz`; tables: `runs/h4-*.md`.
 Rerun: `run.sh h4` (`layer.sh`).
 
 **1. Without isolated-vm** (`no-ivm.mjs`). This is plain Node 24.16.0 with no isolate and no addon besides the reading one. It makes
 300 `Buffer`s per thread, each 128 KiB–32 MiB (log-uniform), and fills them, keeping 4 alive at a time. «pins» means every 10th
 iteration also keeps a 1 KiB buffer. Everything is then dropped, followed by a GC and 1 s of idle:
 
-| threads making them | glibc default: RSS after, MiB | … free in arenas, MiB | mmap_threshold 128 KiB: RSS / free, MiB | wall, default → 128 KiB (median) |
+| threads making them | glibc default: RSS after, MiB | … free in arenas, MiB | mmap_threshold 128 KiB: RSS / free, MiB | wall, default → 128 KiB (median; n 2: the slower run) |
 |---|---|---|---|---|
 | main thread only | 51–170 | 1–120 | 51 / 1 | 393–446 → 978–1 172 ms |
 | 1 worker thread | 148–235 | 84–171 | 65 / 1 | 400–429 → 952–956 ms |
@@ -164,7 +165,8 @@ iteration also keeps a 1 KiB buffer. Everything is then dropped, followed by a G
 n is 2 or 3 per cell, pins and no pins together; the full table is in `runs/h4-no-ivm.md`. The retention is glibc's, with no layer
 involved. It grows with the number of threads that allocate, one arena each, and the tunable removes it at every thread count.
 
-Price: in this pure-churn pattern, where each buffer is used once, every buffer costs fresh pages. Wall is 2.2–2.8× at 0–4 threads and 1.7–6.5× at 16; CPU is +30–120 %.
+Price: in this pure-churn pattern, where each buffer is used once, every buffer costs fresh pages. Wall is 2.2–2.6× at 0–4 threads; at 16, run by run, 1.7–2.5×,
+and one run 6.7× at load ~25. CPU is +30–120 %.
 On the real rotation the price measured in §3 is +1–3 % warm. A guest that churns large buffers pays in between; that is not
 measured.
 
@@ -183,10 +185,12 @@ Only 128 KiB–32 MiB feeds the arenas once glibc's threshold has risen; above 3
 | isolated-vm's copies into the isolate, the worker's template bytes | 0 (all > 32 MiB: 70 + 6 MiB a call, mmapped) | 0 |
 
 **3. Verdict** (corrected 2026-12-26 with the manager's reading of isotape's source):
-- **Under isolated-vm the mechanism is glibc's.** Plain Node without isolated-vm keeps 84–171 MiB on one thread and 3.8–4.8 GiB on
-  16. The tunable takes it to 1–6 MiB. isolated-vm adds its own per-isolate copy of the 8.6 MiB source (52 % / 30 % of the bytes
-  that feed the arenas) and the spread over ~18 threads a worker.
-- **Under isotape it does not arise.** This comes from reading isotape's code (`origin/main` `a8f09b3`); nothing was measured:
+- **Under isolated-vm the mechanism is glibc's.** Plain Node without isolated-vm keeps 84–171 MiB on one thread and 3.7–4.7 GiB on
+  16. The tunable takes it to 1–6 MiB there. In the worker it removes the growth, not the rest: ~100 MiB stays free in
+  45 arenas (§2: 104 at call 600, as main's 96 at a median judgement). isolated-vm adds its own per-isolate copy of the 8.6 MiB source (52 % / 30 % of the bytes
+  that feed the arenas) and, inferred, the spread over ~18 threads a worker on the rotation
+  (~11 on `runCode`).
+- **Under isotape it does not arise.** This comes from reading isotape's code (`a8f09b3`); nothing was measured:
   - with `ptrcomp`, its default feature, V8 brings PartitionAlloc in place of `malloc` / `operator new` for the whole process
     (`crates/isotape-core/src/malloc/partition_alloc.rs`). The V8 and guest half (48–70 % here) does not reach glibc's arenas either;
   - a buffer over 960 KiB gets its own reservation, returned with it (`addresses.rs`);
@@ -219,4 +223,4 @@ Superseded by the decision above (2026-12-26): kept as the measured ranking, not
    (−116 / −185 ms) for +60–136 MiB pool peak during the overlap.
 4. **a**: dominated by d. Every bound rises by L − 256 MiB, and it does nothing at 4+ at once.
 
-d + b combine; c is independent of both. Nothing here is the isolated-vm layer except the named signal.
+d + b combine; c is independent of both.

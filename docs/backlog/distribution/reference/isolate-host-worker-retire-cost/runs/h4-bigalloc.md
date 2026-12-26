@@ -1,4 +1,4 @@
-: 4586 allocations ≥ 128 KiB, 27893 MiB, 300 calls
+00-bigalloc-rotation-c1: 4586 allocations ≥ 128 KiB, 27893 MiB, 300 calls
 128 KiB–32 MiB: 5008 MiB over 408 threads; above 32 MiB: 22885 MiB
 | class | allocations | MiB, all | MiB, 128 KiB–32 MiB | share of 128 KiB–32 MiB | per call MiB (128 KiB–32 MiB) | threads making them |
 |---|---:|---:|---:|---:|---:|---:|
@@ -34,7 +34,7 @@ Top 14 call sites (first 5 frames):
 - 278 × 35 MiB  V8 / Node internal :: node:v8::internal::AlignedAllocWithRetry < node:v8::internal::StringTable::Data::Resize < node:v8::internal::StringTable::EnsureCapacity < node:v8::internal::DirectHandle<> v8::internal::StringTable::LookupKey<> < node:v8::internal::Deserializer<>::PostProcessNewObject
 - 122 × 31 MiB  V8 / Node internal :: node:v8::internal::LiteralBuffer::ExpandBuffer < node:v8::internal::Scanner::ScanString < node:v8::internal::Scanner::Next < node:v8::internal::ParserBase<>::ParseVariableDeclarations < node:v8::internal::ParserBase<>::ParseVariableStatement
 - 38 × 30 MiB  V8 / Node internal :: node:v8::internal::SnapshotByteSink::PutRaw < node:v8::internal::Serializer::ObjectSerializer::OutputRawData < node:v8::internal::Serializer::ObjectSerializer::Serialize < node:v8::internal::CodeSerializer::SerializeObjectImpl < node:v8::internal::Serializer::ObjectSerializer::VisitPointers
-: 3080 allocations ≥ 128 KiB, 5890 MiB, 200 calls
+01-bigalloc-runCode-c1: 3080 allocations ≥ 128 KiB, 5890 MiB, 200 calls
 128 KiB–32 MiB: 5890 MiB over 221 threads; above 32 MiB: 0 MiB
 | class | allocations | MiB, all | MiB, 128 KiB–32 MiB | share of 128 KiB–32 MiB | per call MiB (128 KiB–32 MiB) | threads making them |
 |---|---:|---:|---:|---:|---:|---:|

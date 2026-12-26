@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # One command from a checkout (README.md here): install, build, template artifact (once), the measurement addon,
-# the variant builds, then both holds' blocks under /tmp/rifty-heavy.lock, then the tables.
+# the variant builds, then each hold's blocks under /tmp/rifty-heavy.lock, then the tables.
 #   OUT=<dir> run.sh [h1|h2|h3|h4|all]      (default all; OUT default $TMPDIR/worker-retire-cost)
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
