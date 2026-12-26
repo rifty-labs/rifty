@@ -1,4 +1,10 @@
-import { type PageMemory, browserGlobals, inheritPageMemory } from '@riftydev/io';
+import {
+  type BuiltinGroup,
+  type PageMemory,
+  browserGlobals,
+  inheritPageMemory,
+  registerBuiltins,
+} from '@riftydev/io';
 import {
   type KernelProcessSpec,
   type KernelSyncApi,
@@ -67,21 +73,43 @@ export interface NoCoiChildInit {
 }
 
 /**
- * Each entry states its parts (ADR-0622): `installRegistry` and `portsHoldLoop`, net's or `undefined`
- * (an entry without net); `fetch`, Node's (`nodeFetch`) or its absence (`fetchAbsent`).
+ * The no-COI child realm's composition (ADR-0622): what its entry lists, every part a value. Net's
+ * parts or `undefined` (an entry without net); `fetch`, Node's (`nodeFetch`) or its absence
+ * (`fetchAbsent`).
  */
-export function installNoCoiChildWorker(
-  installRegistry: ((config: string) => void) | undefined,
-  fetch: NodeFetch,
-  portsHoldLoop: (() => boolean) | undefined,
-  prepareTwins?: (
+export interface NoCoiChildComposition {
+  /** The realm's builtin groups or their absences, in `module.builtinModules`' order (ADR-0616). */
+  readonly builtins: readonly BuiltinGroup[];
+  /** `#!`/PATH exec and `sh` for this realm's child processes. */
+  readonly installShell: () => void;
+  readonly installRegistry?: (config: string) => void;
+  readonly fetch: NodeFetch;
+  readonly portsHoldLoop?: () => boolean;
+  /** Each launch's twin substitution: twin preparation's, or its absence. */
+  readonly prepareTwins?: (
     call: KernelSyncApi['call'],
     cwd: string,
     entry?: string,
-  ) => Promise<TwinSubstitution>,
+  ) => Promise<TwinSubstitution>;
   /** An entry the host answers itself: its exit code; `undefined`: node runs it. */
-  enterProgram?: (entry: string, call: KernelSyncApi['call']) => Promise<number | undefined>,
-): void {
+  readonly enterProgram?: (
+    entry: string,
+    call: KernelSyncApi['call'],
+  ) => Promise<number | undefined>;
+}
+
+/** The child starter: stock's child entry and every set's call it with their list. */
+export function installNoCoiChildWorker({
+  builtins,
+  installShell,
+  installRegistry,
+  fetch,
+  portsHoldLoop,
+  prepareTwins,
+  enterProgram,
+}: NoCoiChildComposition): void {
+  registerBuiltins(builtins);
+  installShell();
   const scope = browserGlobals() as unknown as DedicatedWorkerGlobalScope;
   const listener = (event: MessageEvent<NoCoiChildInit>): void => {
     if (event.data?.type !== 'no-coi-child-init') return;

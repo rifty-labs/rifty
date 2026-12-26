@@ -419,7 +419,7 @@ async function buildNoCoiChildWorkerBundle(): Promise<string> {
     `
       import { installNoCoiChildWorker } from ${JSON.stringify(resolve(root, 'packages/runtime-js/src/ipc/no-coi-child-worker.ts'))};
       import { nodeFetch } from ${JSON.stringify(resolve(root, 'packages/runtime-js/src/builtins/fetch/install.ts'))};
-      installNoCoiChildWorker(undefined, nodeFetch, undefined);
+      installNoCoiChildWorker({ builtins: [], installShell() {}, fetch: nodeFetch });
     `,
     { format: 'esm' },
   );

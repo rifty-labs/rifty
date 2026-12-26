@@ -7,8 +7,8 @@
  * (`no-coi-frontend-build-program.ts`) and its child module (`no-coi-frontend-build-child.ts`), which
  * the owner caches, so that module's imports count in the owner's rows. OPFS storage left with row 6,
  * the project command with row 5 (an entry may hand it), the npm installer and twin preparation with
- * row 7 (the child module hands twin preparation's absence too). Later: item 6, the child module
- * becomes the shipped child entry composed with the same set.
+ * row 7 (the child module hands twin preparation's absence too). The child module calls the
+ * shipped child starter (`installNoCoiChildWorker`) with the set's list, as the stock child does.
  * Entries, each a static composition (I2: no code of an uncomposed capability in its artifacts):
  * `no-coi-frontend-build-worker.ts` (the set), `no-coi-frontend-build-no-zlib-worker.ts` (without
  * zlib: user, 2026-12-19, zlib is the host's choice), `no-coi-frontend-build-command-worker.ts` (with
