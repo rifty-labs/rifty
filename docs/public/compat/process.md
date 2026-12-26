@@ -262,7 +262,7 @@ with live Node; these rows are every difference.
 | `Navigator` | ❌ | Missing in browsers: `navigator` is the browser's object (row "Guest `navigator`"; `backlog/runtime-js/browser-host-guest-navigator`) |
 | `SharedArrayBuffer` | ❌ | Missing on a page without cross-origin isolation: the browser has none there |
 
-A value the embedder puts on the global of such a Worker is not there either: pass it to its programs in `env`.
+A name the embedder puts on the global of such a Worker is not there either (a symbol, and a property that is not configurable, stay): pass the value to its programs in `env`.
 
 **The embedder's own page or Worker keeps its global.** Importing a public entry of rifty takes no name away and adds two
 non-enumerable ones, `Symbol.for('rifty.realm.v1')` and `ª`; importing `@riftydev/isolate-host` and using it adds none.

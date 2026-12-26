@@ -52,6 +52,9 @@ ${serve}})();
   'axios.mjs': `import { createServer } from 'node:http';
 import axios from 'axios';
 ${serve}`,
+  // It takes the name from no module after it.
+  'delete.cjs': `if (typeof XMLHttpRequest === 'undefined') console.log(delete XMLHttpRequest);
+${detect}`,
   'detect.cjs': detect,
   'strict.cjs': `'use strict'; ${detect}`,
   'detect.mjs': detect,

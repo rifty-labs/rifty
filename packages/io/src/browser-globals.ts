@@ -37,8 +37,16 @@ export function hideBrowserGlobals(nodeNames: ReadonlySet<string>): void {
   let owner: object = realm;
   while (owner !== Object.prototype) {
     for (const name of Object.getOwnPropertyNames(owner)) {
-      if (nodeNames.has(name)) continue;
       const descriptor = Object.getOwnPropertyDescriptor(owner, name) as PropertyDescriptor;
+      if (nodeNames.has(name)) {
+        // `navigator`: its getter runs on the global alone.
+        if (descriptor.get !== undefined)
+          Object.defineProperty(hidden, name, {
+            get: () => Reflect.get(realm, name),
+            configurable: true, // the next prototype may have it too
+          });
+        continue;
+      }
       const everyTargets = owner === EventTarget.prototype && NODE_EVENT_TARGET.has(name);
       if (!everyTargets && !Reflect.deleteProperty(owner, name)) continue;
       const { value, get, set, ...attributes } = descriptor;

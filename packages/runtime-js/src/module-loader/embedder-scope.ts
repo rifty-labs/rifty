@@ -1,16 +1,20 @@
-import { browserGlobals } from '@riftydev/io';
+import { browserGlobals, isWorker } from '@riftydev/io';
 
 const TESTED = /\b(?:typeof|new)[\s(]+XMLHttpRequest\b/;
 const realm = globalThis as { XMLHttpRequest?: unknown };
-const browsers = realm.XMLHttpRequest;
+// Outside a Worker there is none of the browser's: Node's global may have a polyfill by now.
+const browsers = isWorker() ? realm.XMLHttpRequest : undefined;
 const scope = {
-  __proto__: null,
-  // Over the global, not instead of it: a polyfill put there is read back.
-  get XMLHttpRequest() {
-    return realm.XMLHttpRequest === browsers ? undefined : realm.XMLHttpRequest;
-  },
-  set XMLHttpRequest(value) {
-    realm.XMLHttpRequest = value;
+  // Inherited: a module's `delete XMLHttpRequest` leaves it for the others.
+  __proto__: {
+    __proto__: null,
+    // Over the global, not instead of it: a polyfill put there is read back.
+    get XMLHttpRequest() {
+      return realm.XMLHttpRequest === browsers ? undefined : realm.XMLHttpRequest;
+    },
+    set XMLHttpRequest(value) {
+      realm.XMLHttpRequest = value;
+    },
   },
 };
 
