@@ -409,10 +409,15 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
         // ADR-0445: a listener-handled eval throw continues with no `-p` result.
         // What does not compile has its place in the text by then.
         const project = () => projectNodeEvalError(error, source, 'sync', name, refusal);
-        const failure = parsesAsJavaScriptScript(source) ? undefined : project();
-        const outcome = dispatchUncaughtException(failure ?? error, origin);
+        const compiled = parsesAsJavaScriptScript(source);
+        try {
+          if (!compiled) project();
+        } catch {
+          // The program's `prepareStackTrace` threw: its listener gets the error as it is.
+        }
+        const outcome = dispatchUncaughtException(error, origin);
         if (outcome.kind === 'exited') throw outcome.signal;
-        if (outcome.kind !== 'handled') throw failure ?? project();
+        if (outcome.kind !== 'handled') throw compiled ? project() : error;
         printCompletion = false;
       }
       const print = printCompletion ? terminalProcess.printer() : undefined;
@@ -546,16 +551,20 @@ async function runNodeEvalModule(
     return entryFailed(cannotPrintEsm(), 'uncaughtException');
   }
   await afterPreloads(runner.loader, () => {
-    const { source, refusal } = nodeEvalModule(program);
-    startCpuTime();
-    const evaluation = runner.importModule(source).then(
-      () => {},
-      (error: unknown) => {
+    const evaluate = async () => {
+      let refusal: string | undefined;
+      try {
+        const text = nodeEvalModule(program);
+        refusal = text.refusal;
+        startCpuTime();
+        await runner.importModule(text.source);
+      } catch (error) {
         if (refusal !== undefined && error instanceof Error)
           error.stack = `${refusal}\n\n${error.stack}`;
-        return entryFailed(error, 'unhandledRejection');
-      },
-    );
+        entryFailed(error, 'unhandledRejection');
+      }
+    };
+    const evaluation = evaluate();
     return isSharedRealm()
       ? evaluation
       : drainProgramEntry(evaluation, { capMs: Number.POSITIVE_INFINITY, followed: true });

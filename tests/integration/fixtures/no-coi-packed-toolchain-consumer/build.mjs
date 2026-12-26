@@ -54,6 +54,8 @@ const report = await measureClientBundles();
 // The proofs run `node:vm` on the measured workers too.
 for (const name of ['generic', 'toolchain'])
   copyFileSync(new URL('vm-engine.js', files), `measure/${name}/vm-engine.js`);
+// The compiler proof strips types on its own.
+copyFileSync(new URL('amaro.wasm', files), 'measure/eval/amaro.wasm');
 for (const row of report.rows) {
   if (!['generic', 'toolchain'].includes(row.name)) continue;
   if (row.compiler.some((path) => row.eager.includes(path))) {

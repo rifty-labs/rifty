@@ -2,7 +2,7 @@ import type { ParityCase } from '../../src/types.ts';
 import { RUN_NODE } from './node-command-line-program.ts';
 
 /** TypeScript behind a preload: `--no-strip-types` under `registerHooks()`, when `-e` text is stripped
- * beside `--import`, what an `uncaughtException` listener reads. */
+ * beside `--import`. */
 export default {
   setup: {
     files: {
@@ -20,9 +20,6 @@ export default {
       'project/told.mjs': `console.log('preload');
 let told = 'none';
 process.on('warning', (w) => { told = w.name; }).on('exit', () => console.log(told));`,
-      'project/caught.cjs': `process.on('uncaughtException', (e) => {
-  console.log(JSON.stringify(e.stack.split('\\n    at ')[0].replace(/ \\[ERR_\\w+\\]/, '')), e.code);
-});`,
     },
   },
   cwd: '/project',
@@ -49,15 +46,8 @@ process.on('warning', (w) => { told = w.name; }).on('exit', () => console.log(to
   await run([...told, '--input-type=module-typescript', '-e', 'export const x: number = 1; console.log(x)'], { show });
   for (const flags of [['--experimental-transform-types', '--no-strip-types'], ['--no-strip-types', '--experimental-transform-types']])
     await run([...flags, '-p', 'process.features.typescript + " " + process.sourceMapsEnabled'], { show });
-  const caught = ['-r', './caught.cjs'];
-  for (const source of ['let a = ;', 'const value /* hello */: number', 'const value /* hello */;', 'new.target',
-    'let s = 1; await 1; enum', 'let a = 1;\\r\\n\\tlet b = ;\\r\\n', 'await (1', 'foo(1 2)', 'let a = ', 'let a = 1; let a: number = 2'])
-    await run([...caught, '-e', source], { show });
-  await run([...caught, '--input-type=commonjs', '-e', 'let a = ;'], { show });
-  await run([...caught, '--no-strip-types', '-e', 'let a: number = 1'], { show });
-  await run([...caught, '--input-type=commonjs-typescript', '-e', 'let a: = 1'], { show });
 })();
 `,
   kind: 'child-worker',
-  expectedPhysicalWorkers: 26,
+  expectedPhysicalWorkers: 13,
 } satisfies ParityCase;

@@ -1,8 +1,9 @@
 /**
  * Node v24.16.0 `lib/internal/modules/typescript.js`: strips a module's types. Without the compile
- * cache, which rifty has none of. No import of `process`: the fatal report reads a `.ts` through here.
+ * cache, which rifty has none of. No import of `process.ts`: the fatal report reads a `.ts` through here.
  */
 import { Buffer } from '@riftydev/io';
+import { readActiveNodeProcess } from '../builtins/process-bootstrap-identity.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { nodeError } from '../internal/node-validators.ts';
 import { type AmaroOptions, amaro } from './amaro.ts';
@@ -62,8 +63,8 @@ function parsingMode(): AmaroOptions['mode'] {
   if (!options.transformTypes) return 'strip-only';
   if (warned !== options) {
     warned = options;
-    const { process } = globalThis as {
-      process?: { emitWarning?(text: string, type: string): void };
+    const process = (readActiveNodeProcess() ?? globalThis.process) as {
+      emitWarning?(text: string, type: string): void;
     };
     process?.emitWarning?.(
       'Transform Types is an experimental feature and might change at any time',

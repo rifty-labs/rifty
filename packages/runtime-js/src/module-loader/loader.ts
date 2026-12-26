@@ -59,11 +59,7 @@ import type { ImportAttributes } from './module-hooks.ts';
 import { filenameToUrl, moduleUrl } from './module-url.ts';
 import { type NamespaceBox, boxNamespace } from './namespace-box.ts';
 import { installNodeEvalCjsBindings } from './node-eval-cjs-bindings.ts';
-import {
-  type NodeEvalName,
-  parsesAsJavaScriptScript,
-  projectNodeEvalError,
-} from './node-eval-error.ts';
+import { type NodeEvalName, projectNodeEvalError } from './node-eval-error.ts';
 import { type CjsModule, ModuleRegistry, createModuleRecord } from './registry.ts';
 import { type RequireResolveHooks, createRequireResolve, lookupOf } from './require-resolve.ts';
 import {
@@ -710,11 +706,15 @@ function createModuleLoaderCore(
       const moduleObject = initialiseDetachedCjsRecord(record, deps, filename);
       const require = makeRequire(filename, moduleObject);
       installNodeEvalCjsBindings(moduleObject, require, name);
-      // Only a script has `import()` to run: the rest is V8's syntax error.
-      const rewritten =
-        imports && parsesAsJavaScriptScript(source)
+      let rewritten: ReturnType<typeof rewriteCjsSource> = { source, shifts: [] };
+      try {
+        rewritten = imports
           ? rewriteCjsSource(source, filename, NODE_EVAL_IMPORT)
           : rewriteScript(source);
+      } catch (error) {
+        // No script: V8 words it.
+        if (!(error instanceof ModuleLoadError)) throw error;
+      }
       if (rewritten.source.includes(NODE_EVAL_IMPORT))
         objectDefinePropertyPrimordial(globalThis, NODE_EVAL_IMPORT, {
           value: createDynamicImport(filename, deps),

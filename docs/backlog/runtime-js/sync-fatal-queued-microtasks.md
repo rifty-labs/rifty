@@ -44,7 +44,8 @@ w.js: process.emitWarning("x"); throw new Error("q")  exit 1, no warning      ex
 process.emitWarning("x"); process.exit(3)             exit 3, no warning      exit 3, no warning
 ```
 
-So a program under `--experimental-transform-types` that throws at once prints its `ExperimentalWarning`, Node's does not.
+So a CommonJS program or an `-e` script under `--experimental-transform-types` that throws at once, or does not
+compile, prints its `ExperimentalWarning`, Node's does not (an ES module's prints in both).
 
 ## Question
 
