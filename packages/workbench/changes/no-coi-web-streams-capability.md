@@ -1,0 +1,1 @@
+- The kernel, no-COI owner and no-COI child worker entries list the web streams group, so behavior is unchanged. The sync mirror's `openReadable` reads the host's `ReadableStream`, not the program's global.

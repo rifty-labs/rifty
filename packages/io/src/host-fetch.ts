@@ -1,25 +1,16 @@
 // Resource codecs must keep working between guest invocations, even when
 // the last guest exited and its zlib callbacks can no longer run.
-let host: ReturnType<typeof hostBindings> | undefined;
+let host: ReturnType<typeof hostClasses> | undefined;
+/** Node's readable stream module once the realm has Node's web streams: a guest body is one of its. */
+let node: ReturnType<typeof nodeReadable> | undefined;
 
-function hostBindings(
-  readable: Record<string, unknown>,
-  isDisturbed: (body: ReadableStream<Uint8Array>) => boolean,
-) {
+function hostClasses() {
   const { Blob, ReadableStream, Response, CompressionStream, DecompressionStream } = globalThis;
-  const Reader = readable.ReadableStreamDefaultReader as typeof ReadableStreamDefaultReader;
   return {
     Blob,
     ReadableStream,
     nativeRequestURL: Object.getOwnPropertyDescriptor(Request.prototype, 'url')!.get!,
     nativeLocked: Object.getOwnPropertyDescriptor(ReadableStream.prototype, 'locked')!.get!,
-    isReadableStream: readable.isReadableStream as (
-      body: unknown,
-    ) => body is ReadableStream<Uint8Array>,
-    isDisturbed,
-    Reader,
-    read: Reader.prototype.read,
-    cancel: Reader.prototype.cancel,
     Response,
     CompressionStream,
     DecompressionStream,
@@ -27,8 +18,30 @@ function hostBindings(
   };
 }
 
-export function captureHostStreams(...args: Parameters<typeof hostBindings>) {
-  host ??= hostBindings(...args);
+function nodeReadable(
+  readable: Record<string, unknown>,
+  isDisturbed: (body: ReadableStream<Uint8Array>) => boolean,
+) {
+  const Reader = readable.ReadableStreamDefaultReader as typeof ReadableStreamDefaultReader;
+  return {
+    isReadableStream: readable.isReadableStream as (
+      body: unknown,
+    ) => body is ReadableStream<Uint8Array>,
+    isDisturbed,
+    Reader,
+    read: Reader.prototype.read,
+    cancel: Reader.prototype.cancel,
+  };
+}
+
+/** The host's classes for rifty's own resource I/O, before the realm's web streams replace them. */
+export function captureHostStreams(): void {
+  host ??= hostClasses();
+}
+
+/** Node's web streams, once bound (`streams/web-streams.ts`): a body of theirs goes to the host unwrapped. */
+export function captureNodeReadable(...args: Parameters<typeof nodeReadable>): void {
+  node ??= nodeReadable(...args);
 }
 
 function hostBytes(bytes: Uint8Array) {
@@ -53,14 +66,15 @@ export function gzipHost(bytes: Uint8Array) {
 // Pull only on native demand, leaving the producer's backpressure intact.
 function hostBody(body: BodyInit): BodyInit {
   if (!host || typeof body !== 'object' || body === null) return body;
-  if (!host.isReadableStream(body)) {
+  if (!node?.isReadableStream(body)) {
     // The native getter brand-checks without locking. A prototype alone
     // passes instanceof but would send the literal "[object ReadableStream]".
     if ('getReader' in body) host.nativeLocked.call(body);
     return body;
   }
-  if (host.isDisturbed(body)) throw new TypeError('Disturbed ReadableStream body');
-  const { Reader, read, cancel, ReadableStream } = host;
+  if (node.isDisturbed(body)) throw new TypeError('Disturbed ReadableStream body');
+  const { Reader, read, cancel } = node;
+  const { ReadableStream } = host;
   const reader = new Reader(body);
   return new ReadableStream<Uint8Array>(
     {

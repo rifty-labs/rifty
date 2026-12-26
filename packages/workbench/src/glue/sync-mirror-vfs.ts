@@ -8,7 +8,7 @@
  * `fs.readFileSync` sees them.
  */
 import type { Vfs, VfsDirent, VfsStat } from '@riftydev/vfs';
-import { normalizePath, syncMirror } from '@riftydev/vfs/internal';
+import { HostReadableStream, normalizePath, syncMirror } from '@riftydev/vfs/internal';
 import { assertReadWindow } from '@riftydev/vfs/internal';
 
 const enc = new TextEncoder();
@@ -71,7 +71,7 @@ export class SyncMirrorVfs implements Vfs {
     );
     const chunkSize = opts?.chunkSize ?? 64 * 1024;
     let offset = 0;
-    return new ReadableStream<Uint8Array>({
+    return new (HostReadableStream ?? ReadableStream)<Uint8Array>({
       pull(controller) {
         if (offset >= data.byteLength) {
           controller.close();

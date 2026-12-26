@@ -93,7 +93,7 @@ export const FILES = {
   'packages/isolate-guest/src/snapshot-encode.ts': ['capturePrimordials'],
   'packages/isolate-guest/src/template-layer-encode.ts': ['capturePrimordials'],
   'packages/vfs/src/describe-tree.ts': [],
-  'packages/vfs/src/vfs-nodes.ts': ['capturePrimordials'],
+  'packages/vfs/src/vfs-nodes.ts': ['capturePrimordials', 'HostReadableStream'],
   'packages/vfs/src/stat-metadata.ts': ['capturePrimordials'],
 };
 

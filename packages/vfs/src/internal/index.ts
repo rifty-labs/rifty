@@ -22,6 +22,7 @@
  */
 
 export { hostDigest } from '../host-bytes.ts';
+export { HostReadableStream } from '../vfs-nodes.ts';
 export {
   setSyncMirror,
   setAsyncVfs,

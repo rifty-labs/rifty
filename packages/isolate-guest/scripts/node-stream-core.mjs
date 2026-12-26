@@ -1,8 +1,8 @@
 /**
  * The guest build's stream core selection (ADR-0575 §7): Node's generated core in place of io's
  * hand-written streams and runtime-js's hand-written fs streams (§3, unit 9-i), in this bundle alone.
- * One realm, one core. Eight modules, and the readers of `node-crypto.wasm` (ADR-0630),
- * `node-glob.js` (ADR-0640) and `vm-engine.js` (ADR-0654), by exact path; a path the build did not
+ * One realm, one core. Eight modules, the web streams group (ADR-0621), and the readers of
+ * `node-crypto.wasm` (ADR-0630), `node-glob.js` (ADR-0640) and `vm-engine.js` (ADR-0654), by exact path; a path the build did not
  * reach or an anchor it did not find exactly once fails the build.
  */
 import { readFileSync } from 'node:fs';
@@ -21,6 +21,7 @@ const GLOB = `${ROOT}packages/runtime-js/src/builtins/node-glob/from-file.ts`;
 const GLOB_TEXT = `${ROOT}packages/runtime-js/src/builtins/node-glob/generated/node-glob.js`;
 const VM_ENGINE = `${ROOT}packages/runtime-js/src/builtins/vm/engine-from-file.ts`;
 const VM_ENGINE_TEXT = `${ROOT}packages/runtime-js/src/builtins/vm/generated/vm-engine.js`;
+const WEB_STREAMS = `${ROOT}packages/runtime-js/src/builtins/groups/web-streams.ts`;
 const FS = `${ROOT}packages/runtime-js/src/builtins/fs.ts`;
 const FS_STREAMS = `${ROOT}packages/runtime-js/src/builtins/fs-streams.ts`;
 const GUEST_FS_STREAMS = `${ROOT}packages/isolate-guest/src/guest/node-fs-streams.ts`;
@@ -69,6 +70,13 @@ const LOADS = {
       export const amaro = () => {
         throw new NotImplementedError('module-loader.typescript', 'this host has no file to read the type stripper from');
       };\n`,
+    loader: 'ts',
+  }),
+  // No browser here to install Node's web streams over: `stream/web` is the realm's globals, the
+  // isolate's ceilings (`installCeilingGlobals`).
+  [WEB_STREAMS]: () => ({
+    contents: `import streamWebModule from '../stream-web.ts';
+      export const webStreamsBuiltins = { builtins: { 'stream/web': () => streamWebModule } };\n`,
     loader: 'ts',
   }),
   [GLOB]: heldScript('nodeGlobOver', GLOB_TEXT),

@@ -4,14 +4,18 @@
  * is a function in Node reads as a stand-in whose call and `new` throw `NotImplementedError`
  * naming the module, the member and the capability to add; any other member throws on read. None
  * of the left-out group's code is imported here. Names: `generated/node-builtin-exports.ts`. Node's
- * fetch globals by the same rule: `fetchAbsent`.
+ * fetch globals by the same rule: `fetchAbsent`; Node's web streams, a module and its globals:
+ * `webStreamsAbsent`.
  */
 import {
   type BuiltinGroup,
   connectHttpTls,
+  loadBuiltin,
   readLinesInterface,
   registerHttpTls,
   registerReadLines,
+  registerWebStreams,
+  webStreams,
 } from './builtin-registry.ts';
 import { NotImplementedError } from './errors.ts';
 import {
@@ -31,10 +35,14 @@ import {
   readlinePromisesFunctions,
   sqliteExports,
   sqliteFunctions,
+  streamWebExports,
+  streamWebFunctions,
   vmExports,
   vmFunctions,
   wasiExports,
   wasiFunctions,
+  webStreamsMembers,
+  webStreamsMembersFunctions,
   workerThreadsExports,
   workerThreadsFunctions,
   zlibExports,
@@ -43,9 +51,11 @@ import {
   zlibReadOnly,
 } from './generated/node-builtin-exports.ts';
 import { httpExchange, registerHttpExchange } from './loopback.ts';
+import { refuseWebStreams } from './streams/host.ts';
 
 // Captured at load: the factory runs at a guest's first require, after it may have replaced them.
 const defineProperty = Object.defineProperty;
+const getOwnPropertyDescriptor = Object.getOwnPropertyDescriptor;
 const apply = Reflect.apply;
 // Read by the first group made, at load too: a top-level read of it a bundler keeps in every entry.
 let bind: typeof Function.prototype.bind;
@@ -341,6 +351,74 @@ function installReadlineAbsent(): void {
         "node:readline is not in this sandbox: add the 'readline' capability",
       ),
     );
+}
+export const webStreamsAbsent = /* @__PURE__ */ absentBuiltins(
+  'web-streams',
+  { 'stream/web': [streamWebExports, streamWebFunctions] },
+  {},
+  {},
+  installWebStreamsAbsent,
+);
+const noWebStreams = "node:stream/web is not in this sandbox: add the 'web-streams' capability";
+/** Its stand-ins in Node's web streams' place, unless the realm lists the group (it registers its own). */
+function installWebStreamsAbsent(): void {
+  if (webStreams === undefined)
+    registerWebStreams({ install: installWebStreamGlobals, absent: true });
+}
+/**
+ * At `installFetchGlobals`, once the realm's list is whole: each global `node:stream/web`'s own
+ * stand-in, as Node's global is its export, defined as the group defines Node's; where their owner
+ * stays, Blob's `stream` and each stream core's `toWeb`/`fromWeb` (made with a child's core too,
+ * after guest code: planned here) stand-ins under the attributes they had.
+ */
+function installWebStreamGlobals(): void {
+  bind ??= Function.prototype.bind;
+  const module = loadBuiltin('stream/web') as Record<string, unknown>;
+  const names = streamWebExports.split(' ');
+  for (let i = 0; i < names.length; i++)
+    defineProperty(
+      globalThis,
+      names[i] as string,
+      {
+        __proto__: null,
+        value: module[names[i] as string],
+        writable: true,
+        configurable: true,
+      } as PropertyDescriptor,
+    );
+  const paths = webStreamsMembers.split(' ');
+  const shapes = JSON.parse(webStreamsMembersFunctions) as readonly Shape[];
+  // `stream.<Class>.<method>` on each core; the rest from the realm's globals.
+  const core: [string, string, string, Fn][] = [];
+  for (let i = 0; i < paths.length; i++) {
+    const keys = (paths[i] as string).split('.');
+    const key = keys.pop() as string;
+    const fn = plan(shapes[i] as Shape, key, paths[i] as string);
+    if (keys[0] === 'stream') core.push([keys[1] as string, key, paths[i] as string, fn]);
+    else {
+      let owner: unknown = globalThis;
+      for (const own of keys) owner = (owner as Record<string, unknown> | undefined)?.[own];
+      if (owner !== undefined) refuseMember(owner as object, key, paths[i] as string, fn);
+    }
+  }
+  refuseWebStreams((stream) => {
+    for (let i = 0; i < core.length; i++) {
+      // Indexed: destructuring would take the guest's array iterator.
+      const m = core[i] as [string, string, string, Fn];
+      refuseMember((stream as Record<string, object>)[m[0]] as object, m[1], m[2], m[3]);
+    }
+  });
+}
+/** A kept owner's function as a stand-in, under the attributes it had. */
+function refuseMember(owner: object, key: string, feature: string, fn: Fn): void {
+  const had = getOwnPropertyDescriptor(owner, key);
+  defineProperty(owner, key, {
+    __proto__: null,
+    value: standIn(fn, feature, noWebStreams),
+    writable: had?.writable ?? true,
+    enumerable: had?.enumerable ?? true,
+    configurable: had?.configurable ?? true,
+  } as PropertyDescriptor);
 }
 
 /**

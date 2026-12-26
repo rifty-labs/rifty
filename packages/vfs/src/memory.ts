@@ -15,7 +15,7 @@ import { assertReadWindow } from './errors.ts';
 import { MemoryBackend } from './memory-backend.ts';
 import { normalizeAbsolute } from './path.ts';
 import type { Vfs, VfsDirent, VfsStat } from './types.ts';
-import { VFS_P, viewOf } from './vfs-nodes.ts';
+import { HostReadableStream, VFS_P, viewOf } from './vfs-nodes.ts';
 
 const decoder = new TextDecoder('utf-8');
 
@@ -77,7 +77,7 @@ export class MemoryVfs implements Vfs {
     const end = VFS_P.MathMin(opts?.end ?? total, total);
     const chunkSize = opts?.chunkSize ?? 64 * 1024;
     let offset = start;
-    return new ReadableStream<Uint8Array>({
+    return new (HostReadableStream ?? ReadableStream)<Uint8Array>({
       pull(controller) {
         if (offset >= end) {
           controller.close();

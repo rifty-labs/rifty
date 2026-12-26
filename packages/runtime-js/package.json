@@ -58,7 +58,8 @@
     "./vm-engine.js": "./src/builtins/vm/generated/vm-engine.js",
     "./node-crypto.wasm": "./src/node-crypto/generated/node-crypto.wasm",
     "./zlib.wasm": "./src/zlib-engine/generated/zlib.wasm",
-    "./node-glob.js": "./src/builtins/node-glob/generated/node-glob.js"
+    "./node-glob.js": "./src/builtins/node-glob/generated/node-glob.js",
+    "./internal/builtins/web-streams": "./src/builtins/groups/web-streams.ts"
   },
   "files": ["dist", "CHANGELOG.md"],
   "publishConfig": {
@@ -198,6 +199,10 @@
       "./internal/builtins/readline": {
         "types": "./dist/internal/builtins/readline.d.ts",
         "import": "./dist/internal/builtins/readline.js"
+      },
+      "./internal/builtins/web-streams": {
+        "types": "./dist/internal/builtins/web-streams.d.ts",
+        "import": "./dist/internal/builtins/web-streams.js"
       },
       "./amaro.wasm": "./dist/amaro.wasm",
       "./vm-engine.js": "./dist/vm-engine.js",

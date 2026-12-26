@@ -38,6 +38,7 @@ export default defineConfig({
     'internal/twin-substitution': 'src/module-loader/twin-substitution.ts',
     'internal/builtins/zlib': 'src/builtins/groups/zlib.ts',
     'internal/builtins/readline': 'src/builtins/groups/readline.ts',
+    'internal/builtins/web-streams': 'src/builtins/groups/web-streams.ts',
   },
   format: ['esm'],
   dts: true,

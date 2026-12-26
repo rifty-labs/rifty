@@ -1,15 +1,21 @@
 /**
  * What a realm installs around Node's fetch, whichever its composition has (ADR-0622): the host's
- * fetch kept at `HOST_FETCH` (rifty's own resource I/O), Node's web streams, the Blob keepalive and
- * the streaming-Wasm ceiling (ADR-0541). The globals themselves are the composition's: Node's
- * (`fetch/install.ts`) or their absence (`fetchAbsent`, `@riftydev/io`).
+ * fetch kept at `HOST_FETCH` and its stream classes (rifty's own resource I/O), the composition's
+ * web streams, the Blob keepalive and the streaming-Wasm ceiling (ADR-0541). The globals
+ * themselves are the composition's: Node's (`fetch/install.ts`, `groups/web-streams.ts`) or their
+ * absence (`fetchAbsent`, `webStreamsAbsent`, `@riftydev/io`).
  */
-import { HOST_FETCH, NotImplementedError, bindHostFetch, registerBuiltins } from '@riftydev/io';
+import {
+  HOST_FETCH,
+  NotImplementedError,
+  bindHostFetch,
+  captureHostStreams,
+  registerBuiltins,
+  webStreams,
+} from '@riftydev/io';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
-import { installWebStreams } from '../internal/web-stream-transfer.ts';
 import { baseBuiltins } from './groups/base.ts';
 import { installBlobKeepalive } from './host-async-keepalive.ts';
-import streamWeb from './stream-web.ts';
 
 const installed = Symbol.for('rifty.fetch.installed');
 
@@ -33,8 +39,14 @@ export function installFetchGlobals(part: NodeFetch, target: FetchTarget = globa
     Object.defineProperty(realm, HOST_FETCH, { value: nativeFetch });
   if (target === globalThis && typeof WorkerGlobalScope !== 'undefined') {
     registerBuiltins([baseBuiltins]);
-    // Captures the host's `Response` for rifty's own resource I/O before `part` replaces it.
-    installWebStreams(streamWeb);
+    // The host's `Response`, `Blob` and stream classes for rifty's own resource I/O, before the
+    // realm's replace them.
+    captureHostStreams();
+    if (webStreams === undefined)
+      throw new TypeError(
+        "This realm's builtin list names neither webStreamsBuiltins nor webStreamsAbsent ('web-streams')",
+      );
+    webStreams.install();
     installBlobKeepalive(globalThis);
   }
   part(target, nativeFetch);

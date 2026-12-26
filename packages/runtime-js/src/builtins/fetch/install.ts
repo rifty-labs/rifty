@@ -3,6 +3,7 @@ import {
   type NodeNetworkFetch,
   loadBuiltin,
   registerBuiltins,
+  webStreams,
 } from '@riftydev/io';
 import { markAsUncloneable } from '../../internal/clone-marks.ts';
 import { Buffer } from '../buffer.ts';
@@ -60,6 +61,11 @@ export function createNodeNetworkTransport(nativeFetch: typeof fetch): NodeNetwo
 
 /** Node's fetch globals, `NODE_NETWORK_FETCH` with them: the `fetch` part a composition hands in (ADR-0622). */
 export function nodeFetch(target: FetchTarget, nativeFetch: typeof fetch): void {
+  // Its bodies are Node's web streams: a realm with their stand-ins cannot have it.
+  if (webStreams?.absent)
+    throw new TypeError(
+      "Node's fetch needs Node's web streams: list webStreamsBuiltins ('web-streams') with nodeFetch ('fetch'), or fetchAbsent",
+    );
   const { classes, bindings } = nodeFetchClasses();
   Object.assign(target, {
     Request: classes.Request,

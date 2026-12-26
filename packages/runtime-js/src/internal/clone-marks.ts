@@ -62,6 +62,26 @@ export function isGuestStream(value: unknown): boolean {
   return hasStreams && apply(weakHas, streams, [value]) === true;
 }
 
+/** A guest stream in a transfer list: only a realm with Node's web streams makes one. */
+export function containsStream(transfer: readonly unknown[]): boolean {
+  for (let i = 0; i < transfer.length; i++) if (isGuestStream(transfer[i])) return true;
+  return false;
+}
+
+/** Node's transfer of its web streams (`web-stream-transfer.ts`): set when they install. */
+export interface StreamTransfer {
+  send<T>(
+    value: unknown,
+    transfer: readonly Transferable[],
+    send: (value: unknown, list: readonly Transferable[]) => T,
+  ): T;
+  receive(raw: unknown): unknown;
+}
+export let streamTransfer: StreamTransfer | undefined;
+export function registerStreamTransfer(transfer: StreamTransfer): void {
+  streamTransfer = transfer;
+}
+
 // Primordials captured at load: the walk runs in a realm the guest may have
 // patched (`Set.prototype`, array iteration, `Object.prototype` accessors …) and
 // must never execute guest code before the native clone reads the graph.

@@ -105,8 +105,13 @@ export function installTransferGuard(): void {
     }
     return isMarkedAsUntransferable(buffer);
   };
-  const proto = (name: string): object | undefined =>
-    (realm[name] as { prototype?: object } | undefined)?.prototype;
+  // By descriptor: a stand-in's `prototype` (web streams absent, ADR-0621) is a throwing accessor.
+  const proto = (name: string): object | undefined => {
+    const ctor = realm[name];
+    return typeof ctor === 'function'
+      ? (Object.getOwnPropertyDescriptor(ctor, 'prototype')?.value as object | undefined)
+      : undefined;
+  };
   for (const key of ['transfer', 'transferToFixedLength']) {
     wrap(
       ArrayBuffer.prototype,

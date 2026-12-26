@@ -21,6 +21,8 @@
 
 // What the no-COI owner's start graph takes: `./internal/primitives`. The rest only the root has.
 export * from './primitives.ts';
+// The host's stream classes, for rifty's own resource I/O: captured where a program's realm installs.
+export { captureHostStreams } from './host-fetch.ts';
 export {
   httpExchange,
   isLoopbackHost,
@@ -109,6 +111,9 @@ export {
   connectHttpTls,
   registerReadLines,
   readLinesInterface,
+  registerWebStreams,
+  webStreams,
+  type WebStreamsPart,
   delegatesDns,
   noteDnsLookup,
   isBuiltinSpecifier,
@@ -141,6 +146,7 @@ export {
   sqliteAbsent,
   vmAbsent,
   wasiAbsent,
+  webStreamsAbsent,
   workerThreadsAbsent,
   zlibAbsent,
 } from './absent-builtins.ts';
@@ -178,8 +184,9 @@ export {
   type TransformOptions,
   createHostStreams,
   bindRootStreams,
-  browserWebStreams,
 } from './streams/host.ts';
+// Node's web streams over the root core: `@riftydev/io/internal/web-streams`, which only the
+// 'web-streams' group imports (ADR-0613); re-exported here, they would load with every program.
 // Node's lib/zlib.js on a core (`createNodeZlib`): `@riftydev/io/internal/zlib`, which only what
 // composes zlib imports (ADR-0616); a value re-exported here would load beside the stream core.
 export type { NodeZlibCore } from './streams/zlib.ts';

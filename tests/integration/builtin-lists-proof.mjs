@@ -39,6 +39,16 @@ const GROUPS = {
     absent: 'readlineAbsent',
     capability: 'readline',
   },
+  webStreamsBuiltins: {
+    from: '@riftydev/runtime-js/internal/builtins/web-streams',
+    names: ['stream/web'],
+    // Node's web streams (generated), their bindings and io's way in; the group, `node:stream/web`
+    // and their transfer between realms.
+    sources:
+      /\/io\/src\/streams\/(?:web-streams\.ts|node\/web\.ts|node\/generated\/node-webstreams\.js)|\/runtime-js\/src\/(?:internal\/web-stream-transfer|builtins\/stream-web|builtins\/groups\/web-streams)\.ts/u,
+    absent: 'webStreamsAbsent',
+    capability: 'web-streams',
+  },
   vmBuiltins: {
     from: '@riftydev/runtime-js/internal/builtins/vm',
     names: ['vm'],
@@ -85,13 +95,15 @@ const entrySource = (groups) => {
     groups.includes(name) ? name : GROUPS[name].absent,
   );
   const absent = list.filter((name) => !groups.includes(name));
+  // Node's fetch needs Node's web streams: without them, its absence.
+  const fetch = groups.includes('webStreamsBuiltins') ? 'nodeFetch' : 'fetchAbsent';
+  if (fetch === 'fetchAbsent') absent.push(fetch);
   return `import { registerBuiltins${absent.map((name) => `, ${name}`).join('')} } from '@riftydev/io';
 import { baseBuiltins } from '@riftydev/runtime-js/internal/builtins/base';
 ${groups.map((name) => `import { ${name} } from '${GROUPS[name].from}';\n`).join('')}import { startRuntimeWorker } from '@riftydev/runtime-js/internal/runtime-worker';
-import { nodeFetch } from '@riftydev/runtime-js/internal/worker-realm';
-import { opfsStorage } from '@riftydev/vfs/internal/opfs';
+${fetch === 'nodeFetch' ? "import { nodeFetch } from '@riftydev/runtime-js/internal/worker-realm';\n" : ''}import { opfsStorage } from '@riftydev/vfs/internal/opfs';
 registerBuiltins([${['baseBuiltins', ...list].join(', ')}]);
-startRuntimeWorker(opfsStorage, nodeFetch);
+startRuntimeWorker(opfsStorage, ${fetch});
 `;
 };
 
@@ -439,7 +451,16 @@ async function proveHost(root, directory, bundler, host) {
   const list = (path) =>
     JSON.parse(execFileSync(process.execPath, [path], { encoding: 'utf8', timeout: 30_000 }));
   const unbundled = list(entry);
-  for (const name of ['vm', 'wasi', 'worker_threads', 'child_process', 'zlib', 'readline', 'fs'])
+  for (const name of [
+    'vm',
+    'wasi',
+    'worker_threads',
+    'child_process',
+    'zlib',
+    'readline',
+    'stream/web',
+    'fs',
+  ])
     assert(unbundled.includes(name), `packed ${host} without ${name}`);
   assert.deepEqual(
     list(resolve(outdir, 'entry.js')),
