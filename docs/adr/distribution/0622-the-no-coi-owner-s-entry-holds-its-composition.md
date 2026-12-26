@@ -218,3 +218,20 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   gzip, `?zlib=none` the same; same files per stage (19 / 37 / child 15); no web-stream or
   `fetch/install.ts` source in any emitted file; `dist` equal to Node's. Packed start set + runner
   1831488/613706 → 1832491/614492 B (local run; caps 1843000/617500 unchanged).
+- 2026-12-26 — map item 6, the service worker: three parts, one implementation, an entry composes
+  them. Lifecycle and ping (`sw-lifecycle.ts`: install/activate/claim, `SW_CLAIM`, `SW_PING`),
+  preview routing (`createPreviewInterceptor`: net's part in the SW), the sync-fs bridge (child
+  processes'). `./sw` composes all three; a composition without preview routing calls the lifecycle
+  and the sync-fs bridge alone (the set's fixture `tests/no-coi/fixtures/no-coi-frontend-build-sw.ts`;
+  no package entry: its name and home are item 7's). Its file holds no source of preview routing:
+  `preview-bridge.ts`, `route-preview.ts`, the three owner bindings, `owner-resolver.ts`,
+  `ready-clients.ts`, `preview-configuration.ts`, io's `preview-protocol.ts` (`preview-owner-binding.ts`
+  is types); its PONG carries no prefix and no transport-error token. The no-COI page sends no ping:
+  the one SW answer it gets before ready is the sync-fs handshake's, which states `parts`
+  (`['sync-fs', 'preview']` from `./sw`). Additive (ADR-0040: an optional field with a documented
+  default; `rifty-sync-fs-open/v1` unchanged): an old page reads `endpoint` only; an answer without
+  `parts` (an old SW) routes previews. The page hands a SW without preview routing to the owner with
+  `start-bin` (`withoutPreviewRouting`), which refuses after its net check, before its claim:
+  `Not implemented: sandbox.toolchain.startBin (the service worker's preview routing is not in this
+  sandbox: add the 'net' capability)`; without net the refusal names the network, whatever the SW. No
+  new request, message, `import()` or await.
