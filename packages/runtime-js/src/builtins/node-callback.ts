@@ -1,17 +1,17 @@
 import type { Readable } from '@riftydev/io';
 import { bindFrame, closeTurn, openTurn, turnMustWait } from '@riftydev/io/internal';
-import { dispatchUncaughtException, rethrowUndispatched } from './process-lifecycle-events.ts';
+import { dispatchUncaughtException, undispatchedRethrowSlot } from './process-lifecycle-events.ts';
 
 const queueMicrotaskPrimordial = globalThis.queueMicrotask.bind(globalThis);
 
 /** A callback threw: reported at once, as in Node, before the ticks and promise jobs it queued. */
 function uncaught(error: unknown): void {
   const { kind } = dispatchUncaughtException(error, 'uncaughtException');
-  if (kind === 'unhandled') rethrowUndispatched(error);
-  else if (kind === 'no-process')
-    queueMicrotaskPrimordial(() => {
-      throw error;
-    });
+  if (kind === 'unhandled') undispatchedRethrowSlot().pending = { error };
+  else if (kind !== 'no-process') return;
+  queueMicrotaskPrimordial(() => {
+    throw error;
+  });
 }
 
 /** Run an async-API callback: its throw is uncaught, not a promise rejection. */
