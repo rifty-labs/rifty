@@ -1499,9 +1499,10 @@ for (const setWorker of [SET_WORKER, SET_NO_ZLIB_WORKER])
  * are the base's: the no-COI owner and child boot install them whatever the groups (map item 7, probe
  * 2026-12-26). Stock is the reference, not Node: what the global is, and a socket that fails. A
  * non-local host: a loopback URL goes through net once `net/global-websocket-loopback` lands, and a
- * set without net then refuses it. The child ends at an unsettled top-level await unless the socket
- * holds it; the owner waits for its entry's evaluation, so its hold is not seen here. A hold kept
- * after close hangs either realm to the timeout.
+ * set without net then refuses it; port 1 is refused before DNS. The child ends at an unsettled
+ * top-level await (13) unless the socket holds it, a race of a few ms the drain has won; the owner's
+ * pending `import()` holds its shared realm (ADR-0594 §7), so its hold is not seen here. A hold
+ * kept after close hangs either realm to the timeout.
  */
 const wsProbe = `
 import { writeFileSync } from 'node:fs';

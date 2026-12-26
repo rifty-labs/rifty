@@ -1,7 +1,7 @@
 ---
 area: runtime-js
 status: draft
-title: A program's global WebSocket resolves a non-URL against its Worker's URL and dials it; Node throws SyntaxError
+title: A program's global WebSocket constructs a socket for a non-URL with its Worker's URL as the base; Node throws SyntaxError
 created: 2026-12-26
 why: "`new WebSocket('not a url')` constructs a socket to the page's own origin under the Worker script's path, where Node throws at the call"
 sources: ["probe 2026-12-26 (epic no-coi-composable-sandbox, WebSocket and I5): Chromium 148, no-COI stock and frontend-build set, owner `runBin` and fork child"]

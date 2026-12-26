@@ -17,6 +17,8 @@ error ErrorEvent "" TypeError
 close 1006 false
 ```
 
+(Port 1 is on fetch's bad-port list; a closed ephemeral port prints the same.)
+
 rifty, the same socket, no-COI stock and frontend-build set, owner and fork child: `error Event`, then
 `close CloseEvent 1006 "" false`, as Node. The guest global is the browser's constructor (`installWebSocketKeepalive`),
 whose `error` is a plain `Event`: no `message`, no `error` accessor, so code reading `event.message` or `event.error`
