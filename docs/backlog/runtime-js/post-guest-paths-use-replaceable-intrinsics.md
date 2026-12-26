@@ -33,14 +33,8 @@ Before the cache lookup, the caller stat reaches `MemoryFsSync.statSyncOrNull` â
 
 COI (#825, Chromium 148): a guest wrapper of `Atomics.wait` installed in `'exit'` can broadcast from `awaitWorkerTermination` on natural exit of a direct guest leaf, as on explicit exit before #825.
 
-**A silently lost run** (PR #471 review round 2, S3; 2026-11-29, Node v24.16.0, in-process, the
-stream-core differential's `p1`): `globalThis.queueMicrotask = () => {}` after load â†’ rifty's
-`process.nextTick` schedules its drain with the live global (`builtins/process.ts`
-`ensureDrainScheduled`), so no tick ever runs: the program ends with exit 0 and no output; Node
-completes (its tick queue reads no global). A throwing replacement makes every `nextTick` throw
-(`pipeline` throws synchronously).
-
-Read sites behind the stream core's bindings (same run; each row a guest replacement after load,
+Read sites behind the stream core's bindings (PR #471 review round 2, S3; 2026-11-29, Node v24.16.0,
+in-process, the stream-core differential's `p1`; each row a guest replacement after load,
 then a pipeline, `Readable.map/reduce`, an `fs.ReadStream` and `finished`; live Node and the core on
 Node's bindings complete every one; pinned in `tests/integration/node-streams-differential.test.ts`):
 (`node:events` is Node's own text since PR #482: its live reads are Node's, in every column)
@@ -231,10 +225,9 @@ intrinsic after load, then runs a pipeline, `Readable.map/reduce`, an `fs.ReadSt
 in-process vs the same core on Node's bindings, Node v24.16.0):
 - `Array.prototype.slice` throwing: `fs.open` cuts its callback off the arguments with a live
   `slice` (`builtins/fs.ts` `open`), so `fs.ReadStream` cannot open; Node reads the file.
-- `Promise.prototype.then` throwing: `fs.open`'s callback is delivered through a live `then`
-  (`builtins/fs-callback.ts` `deliver`), so `fs.ReadStream` cannot open (`threw replaced then
-  called`); Node reads the file. `globalThis.Promise` replaced is equal since PR #468 (the I/O turn
-  captures `Promise`).
+- `Promise.prototype.then` throwing: equal since `fs` delivers its callbacks by the captured `then`
+  (`builtins/fs-callback.ts` `deliver`; `opendir`, `exists` and `Dir.read` still by the live one).
+  `globalThis.Promise` replaced is equal since PR #468 (the I/O turn captures `Promise`).
 - fs's I/O turn (PR #468): equal since PR #486 (its in-flight set's realm slot is made with Node's
   `ObjectDefineProperty`; measured 2026-12-01 on main `8a80fcb67`: `Object` statics throwing, Node's
   row). `Function.prototype.bind` throwing: the keepalive's first creation (below, PR #472).
@@ -414,8 +407,8 @@ try { console.log((await import('./m.mjs')).default); }
 finally { delete Object.prototype.prepared; }
 ```
 
-Isolate, unit 9-i (2026-12-01): `p1` runs its `fs.ReadStream` there too; 15 rows differ, each loud: the three of io's `Buffer`, and rifty's
-`fs` and store reading `Array.prototype.slice`, `Map.prototype.get/set/delete`, `Math.min`, `Number.isInteger`, `Promise.prototype.then`,
+Isolate, unit 9-i (2026-12-01): `p1` runs its `fs.ReadStream` there too; 14 rows differ, each loud: the three of io's `Buffer`, and rifty's
+`fs` and store reading `Array.prototype.slice`, `Map.prototype.get/set/delete`, `Math.min`, `Number.isInteger`,
 `String.prototype.endsWith/includes/slice/split/startsWith` live (`Map.prototype.get`/`delete`, the fd table in a callback's turn, end the run).
 
 A child's whole-file write (`fs.writeChunk` binary, PR #1002, not measured): the request reads `JSON.stringify` (the path), `TextEncoder.prototype.encode`, `DataView.prototype.setFloat64`/`setUint32` and `%TypedArray%.prototype.set` live (was `JSON.stringify`, `String.fromCharCode`, `btoa`); relayed, the parent's decode reads `JSON.parse` too; a guest replacement after load changes or fails the child's `writeFileSync`, Node's write reads none.

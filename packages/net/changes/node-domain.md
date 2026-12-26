@@ -1,0 +1,2 @@
+- An error thrown in a client's `'response'` listener is `'uncaughtException'`, as in Node, not `'unhandledRejection'`.
+- An error thrown in a `'data'` listener of a request or a response reaches `'uncaughtException'`, or its domain, and the message ends with `aborted`; the error was lost.

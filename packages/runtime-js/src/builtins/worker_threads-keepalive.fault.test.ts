@@ -32,6 +32,22 @@ import { NodeProcess, setProcessCwd } from './process.ts';
 import { Worker, _resetFallbackWarnState } from './worker_threads.ts';
 import '../module-loader/loader.ts';
 
+/** The host's queue with the browser's report, in place before rifty loads: rifty keeps the one it loaded with. */
+const microtasks = vi.hoisted(() => {
+  const seam: { report: ((error: unknown) => void) | null } = { report: null };
+  const host = globalThis.queueMicrotask;
+  globalThis.queueMicrotask = (callback) =>
+    host(() => {
+      try {
+        callback();
+      } catch (error) {
+        if (seam.report === null) throw error;
+        seam.report(error);
+      }
+    });
+  return seam;
+});
+
 type Coi = { crossOriginIsolated?: boolean };
 type NodeEntryUrlContract = typeof nodeEntryUrl & {
   configureNodeEntryWorker(url: string | URL, runtimeEnv: Readonly<Record<string, string>>): void;
@@ -62,27 +78,21 @@ function installRealmErrorReport(): { readonly reported: unknown[]; restore(): v
   const listeners: RealmErrorListener[] = [];
   installUnhandledErrorTrap({ addEventListener: (_type, listener) => listeners.push(listener) });
   const reported: unknown[] = [];
-  const hostQueueMicrotask = globalThis.queueMicrotask;
-  globalThis.queueMicrotask = (callback) =>
-    hostQueueMicrotask(() => {
-      try {
-        callback();
-      } catch (error) {
-        let cancelled = false;
-        const event = {
-          error,
-          preventDefault: () => {
-            cancelled = true;
-          },
-        };
-        for (const listener of listeners) listener(event);
-        if (!cancelled) reported.push(error);
-      }
-    });
+  microtasks.report = (error) => {
+    let cancelled = false;
+    const event = {
+      error,
+      preventDefault: () => {
+        cancelled = true;
+      },
+    };
+    for (const listener of listeners) listener(event);
+    if (!cancelled) reported.push(error);
+  };
   return {
     reported,
     restore: () => {
-      globalThis.queueMicrotask = hostQueueMicrotask;
+      microtasks.report = null;
     },
   };
 }

@@ -692,10 +692,8 @@ export function read(fd: number, ...args: unknown[]): void {
     return;
   }
   const bytes = heldAtCall(view, options.offset, options.length, 'fs.read');
-  ioTurn(() => readSync(fd, bytes(), 0, options.length, options.position)).then(
-    (bytesRead) => runNodeCallback(done, null, bytesRead, view),
-    (e) => runNodeCallback(done, e as NodeJS.ErrnoException),
-  );
+  const run = ioTurn(() => readSync(fd, bytes(), 0, options.length, options.position));
+  deliver(done as AnyCallback, run, false, view);
 }
 
 /** Node's `fs.write` argument forms; offset, length, position and encoding are the call's. */
@@ -737,11 +735,7 @@ export function write(fd: number, data: Uint8Array | string, ...args: unknown[])
     const encoding = (typeof length === 'string' ? length : 'utf8') as Encoding;
     run = () => writeSync(fd, data, pos, encoding);
   }
-  const done = cbOf(callback) as WriteCallback;
-  ioTurn(run).then(
-    (bytesWritten) => runNodeCallback(done, null, bytesWritten, data),
-    (e) => runNodeCallback(done, e as NodeJS.ErrnoException),
-  );
+  deliver(cbOf(callback), ioTurn(run), false, data);
 }
 
 export function fstat(fd: number, options: unknown, cb?: unknown): void {

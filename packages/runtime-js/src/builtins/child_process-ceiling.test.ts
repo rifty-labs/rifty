@@ -95,6 +95,17 @@ describe('spawn ceiling (F09 / Q-2026-05-30-063) — impossible tools are walled
     expect(stderr).toBe('');
   });
 
+  it('refuses a domain in the second process of a realm by name: the module is over the first', async () => {
+    (await import('./index.ts')).ensureRuntimeJsBuiltinsRegistered();
+    writeFileSync('/ceiling-domain.js', "require('node:domain');");
+    writeFileSync('/ceiling-domain-made.js', "require('node:domain').create();");
+    const first = await collect(spawn('node', ['/ceiling-domain.js']));
+    expect(first).toEqual({ code: 0, stderr: '', error: undefined });
+    const second = await collect(spawn('node', ['/ceiling-domain-made.js']));
+    expect(second.code).toBe(1);
+    expect(second.stderr).toContain('Not implemented: child_process.same-realm.domain');
+  });
+
   it('keeps node-script stdin a real pipe on the in-realm fallback', async () => {
     writeFileSync(
       '/ceiling-stdin.js',

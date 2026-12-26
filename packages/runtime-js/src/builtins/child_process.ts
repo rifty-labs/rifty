@@ -8,7 +8,6 @@
 import { assertGuestAlive, atGuestDeath, createChildOutput } from '@riftydev/kernel/internal';
 
 import { NotImplementedError } from '@riftydev/io';
-import { bindFrame } from '@riftydev/io/internal';
 import { type ProcessHandle, type ProcessIO, globalProcessManager } from '@riftydev/kernel';
 import { kernelWorkers } from '../internal/group-hooks.ts';
 import { buildChildExecutionPlan } from '../internal/node-entry-path.ts';
@@ -80,6 +79,7 @@ import {
   resolveWorkerStdio,
   snapshotChildEnvironment,
 } from './child_process-worker.ts';
+import { pushInto } from './node-callback.ts';
 import { nodeChildSpawnOptions } from './node-entry-runtime-config.ts';
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
 import { type InheritedStdin, inheritedStdin } from './process-stdin-inherit.ts';
@@ -504,8 +504,8 @@ function spawnViaSameRealm(
         ownHandle,
         inboundIpc: child.inboundIpc,
         parentConnected: () => child.connected,
-        stdoutPush: bindFrame((chunk) => stdout.push(chunk)),
-        stderrPush: bindFrame((chunk) => stderr.push(chunk)),
+        stdoutPush: pushInto(stdout),
+        stderrPush: pushInto(stderr),
         stdinPipe,
         federated: parent.federated,
       });
@@ -515,14 +515,8 @@ function spawnViaSameRealm(
   );
 
   wiring.handle = handle;
-  handle.on(
-    'stdout',
-    bindFrame((chunk) => stdout.push(chunk)),
-  );
-  handle.on(
-    'stderr',
-    bindFrame((chunk) => stderr.push(chunk)),
-  );
+  handle.on('stdout', pushInto(stdout));
+  handle.on('stderr', pushInto(stderr));
   const child = new ChildProcess(childStart, handle, ipc, {
     receiver,
     stdin: stdinPipe.writable,

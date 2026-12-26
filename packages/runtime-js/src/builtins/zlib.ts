@@ -1,4 +1,5 @@
 import { NotImplementedError, admitPool, primordials } from '@riftydev/io';
+import { enqueueMicrotask } from '@riftydev/io/internal';
 import { type NodeZlibCore, createNodeZlib } from '@riftydev/io/internal/zlib';
 import { ref, unref } from '../internal/event-loop-keepalive.ts';
 import { type ScheduleWork, createNodeZlibBinding } from '../zlib-engine/from-file.ts';
@@ -6,7 +7,6 @@ import { inFlightIo } from './fs-io-submitted.ts';
 import type { SameRealmCallbacks } from './process-bootstrap-identity.ts';
 import { clearImmediate, queueIoCompletion, setImmediate } from './timers.ts';
 
-const enqueueMicrotask = queueMicrotask;
 const { add, delete: remove } = Set.prototype;
 const { apply } = Reflect;
 

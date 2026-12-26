@@ -44,8 +44,13 @@ for (const [module, list, m] of modules) {
 }
 `;
 
-/** The program's files (`main.mjs` + one per module) over `modules`; a module with no generated row throws. */
-export function nodeBuiltinNamesProgram(modules: readonly string[]): Record<string, string> {
+/**
+ * The program's files (`main.mjs` + one per module) over `shipped`; a module with no generated row throws.
+ * Imported by name, as `builtinModules` lists them: `domain` replaces members of `events` and `process` as
+ * it loads, and a namespace made before keeps the old ones, in Node too.
+ */
+export function nodeBuiltinNamesProgram(shipped: readonly string[]): Record<string, string> {
+  const modules = shipped.toSorted();
   const files: Record<string, string> = {};
   const rows: string[] = [];
   for (const [i, module] of modules.entries()) {

@@ -8,7 +8,7 @@ import {
   realmRecord,
   setProcessEndingProbe,
 } from '@riftydev/io';
-import { closeTurn, notePromise, openTurn } from '@riftydev/io/internal';
+import { closeTurn, enqueueMicrotask, notePromise, openTurn } from '@riftydev/io/internal';
 import { assertGuestAlive, isGuestDead } from '@riftydev/kernel/internal';
 import { defineData } from '../internal/primordial-error.ts';
 import { endUnsettledEntry } from './entry-unsettled-await.ts';
@@ -17,6 +17,7 @@ import { completeSubmittedIo } from './fs-io-submitted.ts';
 import { readActiveNodeProcess, sameRealmCallbacks } from './process-bootstrap-identity.ts';
 import { toUint8ExitCode } from './process-exit-code.ts';
 import { callReallyExit } from './process-really-exit.ts';
+import { type UncaughtHooks, defineUncaughtCapture } from './process-uncaught-capture.ts';
 import {
   UnhandledPromiseRejection,
   isErrorLike,
@@ -26,8 +27,6 @@ import {
 const NODE_PROCESS_LIFECYCLE = Symbol.for('rifty.runtime-js.process-lifecycle.v1');
 const UNDISPATCHED_RETHROW = Symbol.for('rifty.runtime-js.process-undispatched-rethrow.v1');
 const RIFTY_PROCESS_EXIT = 'RIFTY_PROCESS_EXIT';
-
-const queueMicrotaskPrimordial = globalThis.queueMicrotask.bind(globalThis);
 
 export type UncaughtOrigin = 'uncaughtException' | 'unhandledRejection';
 /**
@@ -115,6 +114,7 @@ export class NodeProcessExit {
   /** The value an `exit()`'s throwing `'exit'` listener threw (`takeExitSignal`). */
   #exitThrew: { readonly error: unknown } | null = null;
   #reallyExits = 0;
+  readonly uncaught: UncaughtHooks = { capture: null, domains: null };
 
   constructor(host: NodeProcessExitHost) {
     this.#host = host;
@@ -345,6 +345,8 @@ export class NodeProcessExit {
     this.#fatalExitCode = null;
     this.#fatalFor = null;
     this.#exitThrew = null;
+    this.uncaught.capture = null;
+    this.uncaught.domains?.reset();
   }
 
   #exitSignal(status: number, died?: { readonly cause: unknown }): RiftyProcessExitSignal {
@@ -420,6 +422,7 @@ export function attachNodeProcessExit(process: object, exit: NodeProcessExit): v
     enumerable: true,
     configurable: true,
   });
+  defineUncaughtCapture(process, exit.uncaught);
 }
 
 /** Null for a process that is not rifty's own. */
@@ -512,7 +515,7 @@ export function leaveNodeProcessFatalReport(error: unknown, canceled: ReportCanc
   const exit = lifecycleTarget(undefined)?.exit;
   if (exit === undefined) return;
   exit.openReport(error, canceled);
-  queueMicrotaskPrimordial(() => exit.settleReports());
+  enqueueMicrotask(() => exit.settleReports());
 }
 
 /** `value` is rifty's exit signal (`isRiftyProcessExit`), taken as one: the process ends. */
@@ -565,9 +568,14 @@ export function dispatchUncaughtException(
   if (active === null) return NO_PROCESS;
   active.exit.settleReports();
   if (active.exit.alreadyDead) return HANDLED;
+  const { uncaught } = active.exit;
   try {
     active.process.emit('uncaughtExceptionMonitor', error, origin);
-    if (active.process.emit('uncaughtException', error, origin)) return HANDLED;
+    let handled = true;
+    if (uncaught.capture !== null) uncaught.capture(error);
+    else handled = active.process.emit('uncaughtException', error, origin);
+    uncaught.domains?.settle();
+    if (handled) return HANDLED;
   } catch (thrown) {
     if (sameRealmCallbacks(active.process)) {
       if (active.exit.terminal !== null && active.exit.terminal === thrown)
@@ -656,7 +664,7 @@ export function undispatchedRethrowSlot(): UndispatchedRethrowSlot {
 /** Hand an already-dispatched fatal to the realm `error` trap without dispatching again. */
 export function rethrowUndispatched(error: unknown): void {
   undispatchedRethrowSlot().pending = { error };
-  queueMicrotaskPrimordial(() => {
+  enqueueMicrotask(() => {
     throw error;
   });
 }
