@@ -509,7 +509,6 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   try {
     if (opts.kind === 'worker-eval') {
       const { source } = opts;
-      if (options.inputType === 'module') throw evalModuleGap();
       const program = nodeEvalProgram(source, options, true);
       if (program.module) throw evalModuleGap();
       startCpuTime();
