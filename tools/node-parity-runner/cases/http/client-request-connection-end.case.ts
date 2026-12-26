@@ -3,8 +3,7 @@
  * `destroyed` after it, a later signal abort and `destroy()` are silent) and a
  * connection not kept alive (`Connection: close`, `agent: false`: the response
  * keeps its socket, which closes after the body). The keep-alive default:
- * `client-incoming-message-shape`. A refused loopback port pays rifty's 500 ms
- * cross-realm probe (ADR-0180), so these rows have a case of their own.
+ * `client-incoming-message-shape`.
  */
 import type { ParityCase } from '../../src/types.ts';
 
@@ -23,6 +22,7 @@ const c: ParityCase = {
       req.on('end', () => res.end('ok'));
     });
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const closed = (emitter) => new Promise((ok) => emitter.on('close', ok));
     server.listen(0, async () => {
       const port = server.address().port;
 
@@ -33,25 +33,24 @@ const c: ParityCase = {
           errors++;
           req.destroy(x);
         });
-        setTimeout(() => done('errors=' + errors + ' destroyed=' + req.destroyed), 650);
+        // Its events end with 'close'; the wait after it is for an error too many.
+        closed(req).then(() => wait(10)).then(() => done('errors=' + errors + ' destroyed=' + req.destroyed));
       });
 
       await new Promise((done) => {
         const ac = new AbortController();
         const ev = [];
-        let errors = 0;
         const req = http.get({ host: '127.0.0.1', port: 1, signal: ac.signal });
         req.on('error', (x) => {
           ev.push(x.code + ' destroyed=' + req.destroyed);
-          if (++errors === 1) setTimeout(() => {
-            ev.push('later destroyed=' + req.destroyed);
-            ac.abort();
-            req.destroy();
-            setTimeout(() => {
-              console.log('refused', ev.join(', '), 'destroyed=' + req.destroyed);
-              done();
-            }, 30);
-          }, 30);
+        });
+        closed(req).then(async () => {
+          ev.push('later destroyed=' + req.destroyed);
+          ac.abort();
+          req.destroy();
+          await wait(10);
+          console.log('refused', ev.join(', '), 'destroyed=' + req.destroyed);
+          done();
         });
       });
 
@@ -61,13 +60,14 @@ const c: ParityCase = {
         await new Promise((done) => {
           const req = http.get({ port, ...opts }, (res) => {
             const s = res.socket;
+            const ended = Promise.all([closed(req), closed(s)]);
             res.resume();
             res.on('end', () => {
               console.log(name, 'end: socketNull=' + (res.socket === null) + ' reqDestroyed=' + req.destroyed + ' socketWritable=' + s.writable);
-              setTimeout(() => {
+              ended.then(() => {
                 console.log(name, 'later: socketNull=' + (res.socket === null) + ' reqDestroyed=' + req.destroyed + ' socketDestroyed=' + s.destroyed + ' socketWritable=' + s.writable);
                 done();
-              }, 60);
+              });
             });
           });
         });

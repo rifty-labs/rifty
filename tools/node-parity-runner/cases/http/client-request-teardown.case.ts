@@ -14,7 +14,8 @@ const c: ParityCase = {
     process.on('uncaughtException', (x) => console.log('UNCAUGHT', x.code, x.message));
     const errText = (x) => 'error ' + x.code + ' ' + x.message;
     const held = [];
-    let flushed = null;
+    let sawFlush;
+    const flushed = new Promise((ok) => (sawFlush = ok));
     const server = http.createServer((req, res) => {
       if (req.url === '/hold') {
         res.write('first');
@@ -22,7 +23,7 @@ const c: ParityCase = {
         return;
       }
       if (req.url === '/flush') {
-        flushed = req.method + ' ' + req.url;
+        sawFlush(req.method + ' ' + req.url);
         req.resume();
         req.on('end', () => res.end('flushed'));
         return;
@@ -31,6 +32,9 @@ const c: ParityCase = {
       req.on('end', () => res.end('ok'));
     });
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const closed = (emitter) => new Promise((ok) => emitter.on('close', ok));
+    // A row's events end with its 'close'; the wait after it is for an event too many.
+    const over = (...events) => Promise.all(events).then(() => wait(10));
     server.listen(0, async () => {
       const port = server.address().port;
 
@@ -38,6 +42,10 @@ const c: ParityCase = {
         await new Promise((done) => {
           const ev = [];
           const req = http.get({ port, path: '/hold' }, (res) => {
+            over(closed(req), closed(res)).then(() => {
+              console.log('no res error listener', how, '=>', ev.join(', '));
+              done();
+            });
             ev.push('response');
             for (const n of ['aborted', 'end', 'close']) res.on(n, () => ev.push('res ' + n));
             res.once('data', () => {
@@ -48,10 +56,6 @@ const c: ParityCase = {
             });
           });
           req.on('error', (x) => ev.push('req ' + errText(x)));
-          setTimeout(() => {
-            console.log('no res error listener', how, '=>', ev.join(', '));
-            done();
-          }, 60);
         });
       }
 
@@ -59,6 +63,10 @@ const c: ParityCase = {
         const ev = [];
         const req = http.get({ port, path: '/hold' }, (res) => {
           let n = 0;
+          over(closed(req), closed(res)).then(() => {
+            console.log('destroy inside aborted', ev.join(', '));
+            done();
+          });
           res.on('aborted', () => {
             ev.push('aborted ' + ++n + ' destroyed=' + res.destroyed);
             if (n < 3) res.destroy();
@@ -66,10 +74,6 @@ const c: ParityCase = {
           res.once('data', () => res.destroy());
         });
         req.on('error', (x) => ev.push('req ' + errText(x)));
-        setTimeout(() => {
-          console.log('destroy inside aborted', ev.join(', '));
-          done();
-        }, 40);
       });
 
       await new Promise((done) => {
@@ -77,27 +81,29 @@ const c: ParityCase = {
         const req = http.get({ port, path: '/' });
         req.on('socket', () => req.abort());
         for (const n of ['abort', 'error', 'response']) req.on(n, (x) => ev.push(n === 'error' ? errText(x) : n));
-        setTimeout(() => {
+        over(closed(req)).then(() => {
           console.log('abort after socket', ev.join(', '));
           done();
-        }, 40);
+        });
       });
 
       await new Promise((done) => {
         const ev = [];
+        let wrote;
+        const written = new Promise((ok) => (wrote = ok));
         const req = http.get({ port, path: '/' }, (res) => {
           res.resume();
           res.on('end', () => {
             ev.push('end destroyed=' + req.destroyed);
-            ev.push('write returned ' + req.write('x', (x) => ev.push('write-cb ' + (x && x.code))));
+            ev.push('write returned ' + req.write('x', (x) => wrote(ev.push('write-cb ' + (x && x.code)))));
             req.end('y', (x) => ev.push('end-cb ' + (x && x.code)));
           });
         });
         req.on('error', (x) => ev.push('req ' + errText(x)));
-        setTimeout(() => {
+        over(closed(req), written).then(() => {
           console.log('write after a completed response', ev.join(', '));
           done();
-        }, 40);
+        });
       });
 
       for (const signal of [null, false, 0, '']) {
@@ -115,10 +121,10 @@ const c: ParityCase = {
           res.on('end', () => { console.log('flushed response', body); done(); });
         });
         req.flushHeaders();
-        setTimeout(() => {
-          console.log('server saw after flushHeaders', flushed);
+        flushed.then((saw) => {
+          console.log('server saw after flushHeaders', saw);
           req.end('x');
-        }, 80);
+        });
       });
 
       await new Promise((done) => {
@@ -133,12 +139,14 @@ const c: ParityCase = {
         b.on('error', (x) => ev.push('B ' + errText(x)));
         b.on('finish', () => ev.push('B finish'));
         b.destroy();
-        ev.push('B write returned ' + b.write('abc', (x) => ev.push('B write-cb ' + (x && x.code))));
+        const written = new Promise((ok) => {
+          ev.push('B write returned ' + b.write('abc', (x) => ok(ev.push('B write-cb ' + (x && x.code)))));
+        });
         b.end(() => ev.push('B end-cb'));
-        setTimeout(() => {
+        over(closed(a), closed(b), written).then(() => {
           console.log('write around destroy', ev.join(', '));
           done();
-        }, 80);
+        });
       });
 
       for (const res of held) res.end();
