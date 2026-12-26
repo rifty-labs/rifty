@@ -71,7 +71,7 @@ export interface PreparedEsm {
   readonly source: string;
   readonly transformed: TransformResult;
   readonly dependencies: readonly PreparedDependency[];
-  dependencyBySpecifier?: ReadonlyMap<string, PreparedDependency>;
+  dependencyBySpecifier: ReadonlyMap<string, PreparedDependency> | undefined;
   /**
    * An import that failed to resolve; `dependencies` are the ones before it (Node links requests
    * in order: their closures fail first). Such a module is never evaluated.
