@@ -199,7 +199,7 @@ export const fsMatrix = {
     [
       '`fsyncSync` / `fdatasyncSync` in the realm that owns an OPFS store',
       '⚠️',
-      "Persisted OPFS (replica): answered at once, the guarantee of `fsync` (row above); while an earlier save failed, `NotImplementedError` — the answer then waits for the drain, as on the `files` layout. `initBackend()` without storage (the `files` layout): `NotImplementedError('fs.fsyncSync')` — its drain is asynchronous on the thread that runs it, so a sync wait would never end; the callback and promise forms wait. Children of that owner are not affected",
+      "Persisted OPFS (replica): answered at once, the guarantee of `fsync` (row above). While an earlier save failed it cannot wait as the callback and promise forms do: it answers in the call, `EIO` if that save was of the file or a directory above it, else success — the program is not held at its next fsync, and an fsync after a rewrite that heals the failure is `EIO` until that rewrite's batch lands (ADR-0682; `no-coi-persistence.fault.spec.ts`). `initBackend()` without storage (the `files` layout): `NotImplementedError('fs.fsyncSync')` — its drain is asynchronous on the thread that runs it, so a sync wait would never end; the callback and promise forms wait. Children of that owner are not affected",
     ],
     [
       '`flush: true` of `writeFile` / `appendFile` (callback, sync, `fs.promises`)',

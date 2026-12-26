@@ -17,10 +17,14 @@ const { Uint8Array } = globalThis;
 type Callback = (...args: unknown[]) => unknown;
 
 /** The store's durability for the fd's file: `undefined` = durable now; a promise = later. */
-function durability(fd: number, syscall: 'fsync' | 'fdatasync'): Promise<void> | undefined {
+function durability(
+  fd: number,
+  syscall: 'fsync' | 'fdatasync',
+  now = false,
+): Promise<void> | undefined {
   const record = getFd(fd, syscall);
   // Not `onFdFile`: a file a `cp` replaced has nothing left to refuse.
-  const later = withSyscall(syscall, undefined, () => record.file.syncFile());
+  const later = withSyscall(syscall, undefined, () => record.file.syncFile(now));
   // A store's later failure in Node's shape, named by the call (`EIO … fsync`).
   return later?.catch((error: unknown) =>
     withSyscall(syscall, undefined, () => {
@@ -30,7 +34,7 @@ function durability(fd: number, syscall: 'fsync' | 'fdatasync'): Promise<void> |
 }
 
 function syncNow(fd: number, syscall: 'fsync' | 'fdatasync'): void {
-  const later = durability(fd, syscall);
+  const later = durability(fd, syscall, true);
   if (later === undefined) return;
   later.catch(() => {}); // its outcome is the async forms' to report
   throw new NotImplementedError(

@@ -458,19 +458,20 @@ export class OpfsFsSync implements FsSync {
     return end;
   }
 
-  /** `fsync`; `EIO` = a save of the file or a directory above it failed. Replica, nothing unsaved: answered
-   * now, the ops before it go in the next spaced batch (ADR-0682). Else: the drain of every op before it. */
-  syncFile(path: string): Promise<void> | undefined {
-    if (this.replica && this.ledger.failures.size === 0) {
-      this.scheduler.requestSync();
-      return undefined;
-    }
+  /** `fsync`; `EIO` = a save of the file or a directory above it failed. Replica, nothing unsaved or
+   * `now`: answered now, the ops before it go in the next spaced batch (ADR-0682). Else: the drain. */
+  syncFile(path: string, now = false): Promise<void> | undefined {
     const normalized = normalizeAbsolute(path);
     const at = (p: string) => p === normalized || p === '/' || normalized.startsWith(`${p}/`);
+    const eio = () => new VfsError('EIO', path, `EIO: i/o error, fsync '${path}'`);
+    if (this.replica && (now || this.ledger.failures.size === 0)) {
+      this.scheduler.requestSync(); // first: a rewrite healing a failure goes, held or not
+      for (const failed of this.ledger.failures.keys()) if (at(failed)) throw eio();
+      return undefined;
+    }
     // Both barriers at the call: the ops before it, not the writes after.
     return Promise.all([this.fence(), this.flush()]).then(([, report]) => {
-      if (report.anyFailure?.(at))
-        throw new VfsError('EIO', path, `EIO: i/o error, fsync '${path}'`);
+      if (report.anyFailure?.(at)) throw eio();
     });
   }
 
@@ -651,15 +652,7 @@ export class OpfsFsSync implements FsSync {
       if (result.base) {
         // A complete image also proves absent paths and earlier failed state.
         for (const path of this.ledger.failures.keys()) this.ledger.heal(path, last.sequence);
-      } else {
-        for (const record of records) {
-          if (record.kind === 'delete') this.ledger.clearUnder(record.path, last.sequence);
-          else {
-            this.ledger.heal(record.path, last.sequence, record.kind === 'dir');
-            this.ledger.healAncestors(record.path, last.sequence);
-          }
-        }
-      }
+      } else this.ledger.healLanded(records, last.sequence);
     } catch (error) {
       this.ledger.recordBatch(operations, error, this.scheduler.syncedThrough);
       throw error;

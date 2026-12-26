@@ -43,7 +43,7 @@ export function openEntry(
       entry.unlinked ? entry.unlinked.utimes(atime, mtime) : store.utimes(path(), atime, mtime),
     chmodSync: (mode) =>
       entry.unlinked ? entry.unlinked.chmodSync(mode) : store.chmodSync(path(), mode),
-    syncFile: () => (entry.unlinked ? undefined : store.syncFile(path())),
+    syncFile: (now) => (entry.unlinked ? undefined : store.syncFile(path(), now)),
     closeSync() {},
   };
 }

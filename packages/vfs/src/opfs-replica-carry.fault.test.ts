@@ -1,15 +1,19 @@
 /**
  * Fault classes: torn-state × quota-perm-fail (docs/process/rules/fault-classes.md). A model over the real
- * `OpfsFsSync` + `OpfsReplicaStore` (codec, segments, HEAD): random scripts of writes, mkdir, rm -r, rename,
- * sync requests, install holds and barriers, while the disk refuses commits — commit k, two in a row, by
- * size (room for a batch, not for the whole tree), then gives room. A refusal hits only a commit that
- * holds what a sync request covered or follows one (ADR-0682 §4; an uncovered failure is ADR-0643 §4's
- * declared gap). Oracle at every HEAD that lands: a reopen is the live tree at that commit's capture; an
- * appended segment holds no more bytes than the distinct paths touched since the last landing and lists no
- * path under a root it deletes; a sync request is answered in the call only on a store with nothing
- * unsaved; a spaced admission after k refusals in a row waits min(100 · 2^k, 3200) ms from the last.
- * The native OPFS is the absent browser API (a map of files); the drain's clock is supplied (the OS
- * boundary); the store's own retry clock is the host's.
+ * `OpfsFsSync` + `OpfsReplicaStore` (codec, segments, HEAD): random scripts of writes, mkdir, rm -r (a
+ * removed directory often made again), rename, sync requests, install holds and barriers, on a small base
+ * or a large one, while the disk refuses commits — commit k, two in a row, by size (room for a batch,
+ * not for the whole tree), then gives room. A refusal hits only a commit whose ops a sync request covered
+ * or that follows one (ADR-0682 §4; an uncovered failure is ADR-0643 §4's declared gap). Oracle at each
+ * HEAD that lands, in order: a reopen is the live tree at one capture since the last (under an install
+ * hold: each path as saved or as at that one capture); an appended segment records only paths near those
+ * touched since the last landing, each once (a replaced one: delete, then image), lists every path it
+ * deletes and no path under a root it deletes, and no untouched path; a sync request is answered in the
+ * call only on a store with nothing unsaved; a spaced admission after k refusals in a row waits
+ * min(100 · 2^k, 3200) ms from the last. The native OPFS is the absent browser API (a map of files that
+ * answers a segment the same way within one step of the clock); the drain's clock is supplied (the OS
+ * boundary); the store's own retry clock is the host's, and each step waits for its commits to settle, so
+ * a script replays from its seed whatever the host's speed.
  */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { decodeSegment } from './opfs-replica-codec.ts';
@@ -20,7 +24,6 @@ const REPLICA_GATHER_MS = 100;
 const REFUSED_SPACING_CAP_MS = 3200;
 const STEP_MS = 50;
 const hostSetTimeout = globalThis.setTimeout;
-const hostNow = performance.now.bind(performance);
 const realSleep = (ms: number) => new Promise<void>((r) => hostSetTimeout(r, ms));
 
 /** The disk: one directory of files, each replaced on `close`; `refuse` answers each write. */
@@ -48,7 +51,12 @@ function nativeOpfs(files: Map<string, Uint8Array<ArrayBuffer>>, disk: Disk) {
             throw new DOMException('refused', 'QuotaExceededError');
           }
           files.set(this.name, next as Uint8Array<ArrayBuffer>);
-          if (this.name === 'HEAD') disk.last = 'landed';
+          if (this.name.startsWith('segment-')) disk.written = { name: this.name, bytes: next };
+          if (this.name === 'HEAD') {
+            disk.last = 'landed';
+            disk.heads.push({ files: new Map(files), appended: disk.written });
+            disk.written = undefined;
+          }
         },
         abort: async () => {},
       };
@@ -69,6 +77,10 @@ function nativeOpfs(files: Map<string, Uint8Array<ArrayBuffer>>, disk: Disk) {
   return directory as unknown as FileSystemDirectoryHandle;
 }
 
+interface Segment {
+  name: string;
+  bytes: Uint8Array;
+}
 interface Disk {
   activity: number;
   /** The supplied clock at the first native write since cleared, and at the last refusal. */
@@ -76,6 +88,11 @@ interface Disk {
   refusedAt?: number;
   /** A refusal after the last HEAD that landed: the store holds something unsaved. */
   last?: 'refused' | 'landed';
+  /** Each HEAD that landed: the disk then, and the segment written last before it. */
+  heads: { files: Map<string, Uint8Array<ArrayBuffer>>; appended?: Segment | undefined }[];
+  written?: Segment | undefined;
+  /** The store's commits not settled yet: seen, each call goes through as it is. */
+  inFlight: number;
   refuse(name: string, bytes: Uint8Array): boolean;
 }
 
@@ -88,6 +105,11 @@ const surface: PairedAsyncSurface = {
 const mounted: OpfsFsSync[] = [];
 async function mount(files: Map<string, Uint8Array<ArrayBuffer>>, disk: Disk) {
   const { store, images } = await OpfsReplicaStore.open(nativeOpfs(files, disk));
+  const commit = store.commit.bind(store);
+  store.commit = (...args) => {
+    disk.inFlight++;
+    return commit(...args).finally(() => disk.inFlight--);
+  };
   const fs = new OpfsFsSync(nativeOpfs(files, disk), surface, {
     replica: store,
     initialImage: images,
@@ -151,41 +173,45 @@ async function script(seed: number, mode: Mode) {
   // The disk's room: its own stream, so the script is the seed's whatever the host's timing.
   const roomRng = rng(seed ^ 0x9e3779b9);
   const files = new Map<string, Uint8Array<ArrayBuffer>>();
-  // What the test knows of the commit in its tick.
-  let mayRefuse = false;
-  let refusalsLeft = 0;
-  let room = Number.POSITIVE_INFINITY;
-  let refused = false;
-  let consecutive = 0;
-  const lastSegment: { name: string; bytes: Uint8Array }[] = [];
-  const disk: Disk = {
-    activity: 0,
-    refuse(name, bytes) {
-      const segment = name.startsWith('segment-');
-      if (!mayRefuse) {
-        if (segment) lastSegment.push({ name, bytes });
-        return false;
-      }
-      if ((segment && refusalsLeft > 0 && refusalsLeft--) || (segment && bytes.length > room)) {
-        refused = true;
-        disk.refusedAt = performance.now();
-        return true;
-      }
-      if (segment) lastSegment.push({ name, bytes });
-      return false;
-    },
-  };
-  const fs = await mount(files, disk);
   // Test-side model of the store's health: refused since the last landing.
   let carrying = false;
   let lastOp = 0;
   let lastSync = -1;
+  // A write may be refused when what it holds is covered (every op before the last sync request) or
+  // follows a refusal: judged as it is written.
+  const mayRefuse = () => carrying || lastSync >= lastOp;
+  let refusalsLeft = 0;
+  let room = Number.POSITIVE_INFINITY;
+  let refused = false;
+  let consecutive = 0;
+  /** The disk's answer per segment in this step of the clock: the store asking again for room
+   * (on the host's clock) hears it again, however often the host lets it ask. */
+  const answered = new Map<string, boolean>();
+  const disk: Disk = {
+    activity: 0,
+    heads: [],
+    inFlight: 0,
+    refuse(name, bytes) {
+      if (!name.startsWith('segment-')) return false;
+      const answer =
+        answered.get(name) ??
+        (mayRefuse() && ((refusalsLeft > 0 && refusalsLeft-- > 0) || bytes.length > room));
+      answered.set(name, answer);
+      if (answer) {
+        refused = true;
+        disk.refusedAt = performance.now();
+      }
+      return answer;
+    },
+  };
+  const fs = await mount(files, disk);
   let ops = 0;
+  const removedDirs: string[] = [];
+  const dirname = (p: string) => p.slice(0, p.lastIndexOf('/')) || '/';
   let barriers = 0;
   const releases: (() => void)[] = [];
   /** Paths touched since the last landing, by the op that touched them. */
   const touchedBy = new Map<string, number>();
-  let head = files.get('HEAD');
   let landedState = new Map([['/', 'dir 493']]);
   let lastRefusal = Number.NEGATIVE_INFINITY;
 
@@ -226,17 +252,16 @@ async function script(seed: number, mode: Mode) {
   };
   /** What one window of native writes did; cleared once it is judged. */
   const clear = () => {
-    lastSegment.length = 0;
     refused = false;
     disk.firstWriteAt = undefined;
   };
 
   /** Judges native writes not judged yet, once the store's host-clock retries are over. */
   async function judge() {
-    if (disk.activity === judged) return;
     // A settle admits the next due batch: in this wait, so on this tree.
     snapshot();
-    await quiet(30);
+    await settle();
+    if (disk.activity === judged) return;
     const admitted = disk.firstWriteAt ?? performance.now();
     if (!hurried && barriers === 0 && Number.isFinite(lastRefusal)) {
       const wait = Math.min(REPLICA_GATHER_MS * 2 ** consecutive, REFUSED_SPACING_CAP_MS);
@@ -245,37 +270,36 @@ async function script(seed: number, mode: Mode) {
         `seed ${seed}: spaced admission after ${consecutive} refusals`,
       ).toBeGreaterThanOrEqual(wait);
     }
-    const landed = files.get('HEAD');
-    if (landed !== head) {
+    // Every HEAD that landed, in order: each reopens to one capture, no earlier than the last one's.
+    for (const { files: onDisk, appended } of disk.heads.splice(0)) {
       if (carrying) seen_.recovered++;
-      head = landed;
       carrying = false;
       consecutive = 0;
       lastRefusal = Number.NEGATIVE_INFINITY;
-      const reopened = await mount(new Map(files), { activity: 0, refuse: () => false });
+      const reopened = await mount(new Map(onDisk), {
+        activity: 0,
+        heads: [],
+        inFlight: 0,
+        refuse: () => false,
+      });
       const state = walk(reopened);
-      let through = 0;
-      if (snapshots.some(({ held }) => held)) {
-        for (const p of new Set([...state.keys(), ...landedState.keys()])) {
-          const v = state.get(p);
-          const ok = v === landedState.get(p) || snapshots.some((c) => c.tree.get(p) === v);
-          expect(ok, `seed ${seed}: ${p} = ${v} under a hold is neither saved nor live`).toBe(true);
-        }
-        snapshots.splice(0, snapshots.length - 1);
-      } else {
-        const at = snapshots.findIndex(
-          (c) => JSON.stringify([...c.tree]) === JSON.stringify([...state]),
+      const keys = [...new Set([...state.keys(), ...landedState.keys()])];
+      const held = snapshots.some((c) => c.held);
+      // Under a hold a batch holds what was admitted: each path is as saved or as at that one capture.
+      const at = snapshots.findIndex((c) =>
+        held
+          ? keys.every((p) => state.get(p) === landedState.get(p) || state.get(p) === c.tree.get(p))
+          : JSON.stringify([...c.tree]) === JSON.stringify([...state]),
+      );
+      if (at < 0)
+        expect(state, `seed ${seed}: a landed HEAD reopens to no capture since the last`).toEqual(
+          snapshots.at(-1)?.tree,
         );
-        expect(state, `seed ${seed}: reopen at a landed HEAD`).toEqual(
-          snapshots[at]?.tree ?? snapshots.at(-1)?.tree,
-        );
-        through = snapshots[at]?.through ?? 0;
-        // A later commit captures this tree or a later one.
-        snapshots.splice(0, at);
-      }
+      const through = held ? 0 : (snapshots[at]?.through ?? 0);
+      // A later commit captures this tree or a later one.
+      snapshots.splice(0, at);
       landedState = state;
-      const appended = lastSegment.at(-1);
-      const base = [...files.keys()].filter((n) => n.startsWith('segment-')).length === 1;
+      const base = [...onDisk.keys()].filter((n) => n.startsWith('segment-')).length === 1;
       if (appended && !base) {
         const header = headerPaths(appended.bytes);
         const gone = header.filter((p) => !state.has(p));
@@ -284,13 +308,46 @@ async function script(seed: number, mode: Mode) {
             expect(p.startsWith(`${d}/`), `seed ${seed}: ${p} listed under deleted ${d}`).toBe(
               false,
             );
-        // An append holds the touched paths and the directories above them, no other path.
+        const near = (a: string, b: string) =>
+          a === b || a === '/' || b === '/' || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
+        const touched = [...touchedBy.keys()];
+        for (const p of header)
+          expect(
+            touched.some((t) => near(t, p)),
+            `seed ${seed}: header lists untouched ${p}`,
+          ).toBe(true);
+        // An append holds the touched paths and the directories above them, each once, no other path.
         const digest = appended.name.slice('segment-'.length, -'.bin'.length);
-        for (const { record } of await decodeSegment(new Uint8Array(appended.bytes), digest)) {
-          const near = [...touchedBy.keys()].some(
-            (p) => p === record.path || record.path === '/' || p.startsWith(`${record.path}/`),
-          );
-          expect(near, `seed ${seed}: an append captured untouched ${record.path}`).toBe(true);
+        const records = (await decodeSegment(new Uint8Array(appended.bytes), digest)).map(
+          ({ record }) => record,
+        );
+        if (records.length > 0)
+          expect(header.length, `seed ${seed}: empty header`).toBeGreaterThan(0);
+        // Each path once, bar a replaced one: its delete, then its image.
+        const kinds = new Map<string, string>();
+        for (const { path, kind } of records) {
+          const was = kinds.get(path);
+          expect(
+            was === undefined || (was === 'delete' && kind !== 'delete'),
+            `seed ${seed}: ${path} recorded ${was} then ${kind}`,
+          ).toBe(true);
+          kinds.set(path, kind);
+        }
+        for (const record of records) {
+          expect(
+            touched.some(
+              (p) => p === record.path || record.path === '/' || p.startsWith(`${record.path}/`),
+            ),
+            `seed ${seed}: an append captured untouched ${record.path}`,
+          ).toBe(true);
+          expect(
+            header.some((h) => near(h, record.path)),
+            `seed ${seed}: ${record.path} recorded, its header lists nothing near it`,
+          ).toBe(true);
+          if (record.kind === 'delete')
+            expect(header, `seed ${seed}: deleted ${record.path} not in the header`).toContain(
+              record.path,
+            );
         }
       }
       for (const [p, by] of touchedBy) if (by <= through) touchedBy.delete(p);
@@ -311,15 +368,12 @@ async function script(seed: number, mode: Mode) {
     await judge();
     snapshot();
     for (let t = 0; t <= ms; t += STEP_MS) {
-      mayRefuse = carrying || lastSync >= lastOp;
       room =
-        mode === 'by-size' && mayRefuse && roomRng.next() < 0.5
+        mode === 'by-size' && roomRng.next() < 0.5
           ? 200 + roomRng.int(400)
           : Number.POSITIVE_INFINITY;
+      answered.clear();
       await vi.advanceTimersByTimeAsync(t === 0 ? 0 : STEP_MS);
-      // The capture is in the drain's turn; its native writes follow on the host's (its digest).
-      // Seen later, they are judged against every tree since the last landing.
-      for (let i = 0; i < 3; i++) await new Promise<void>((r) => setImmediate(r));
       await judge();
       if (vi.getTimerCount() === 0 && !pending()) break; // nothing is due on this clock
     }
@@ -327,21 +381,23 @@ async function script(seed: number, mode: Mode) {
   /** An op not yet settled: gathered, held, or in a commit. */
   const pending = () =>
     ['/', ...walk(fs).keys(), ...touchedBy.keys()].some((p) => fs.hasPendingInside(p));
-  /** The host's clock: until `ms` pass with no native write. */
-  async function quiet(ms: number) {
-    let since = hostNow();
-    let last = disk.activity;
-    while (hostNow() - since < ms) {
-      await realSleep(1);
+  /** Until the store's commits settle: their native writes and retries run on the host's clock. */
+  async function settle() {
+    for (;;) {
       await vi.advanceTimersByTimeAsync(0);
-      if (disk.activity !== last) {
-        last = disk.activity;
-        since = hostNow();
-      }
+      for (let i = 0; i < 3; i++) await new Promise<void>((r) => setImmediate(r));
+      if (disk.inFlight === 0) return;
+      await realSleep(1);
     }
   }
 
   if (mode === 'commit-k' || mode === 'two-in-a-row') refusalsLeft = 0;
+  // Half the scripts start on a large base: a commit after a refusal then appends (the batch is small
+  // beside the base), the other half's go to the whole tree.
+  if (seed % 2 === 0) {
+    op(() => fs.writeFileSync('/ballast', new Uint8Array(4 * 1024)), ['/ballast']);
+    await tick(REPLICA_GATHER_MS);
+  }
   for (let step = 0; step < 60; step++) {
     // Each mode's refusals wait for a commit they may hit (see the header).
     if (mode === 'commit-k' && step % 12 === r.int(12)) refusalsLeft = 1;
@@ -353,8 +409,14 @@ async function script(seed: number, mode: Mode) {
       const p = child(dir, `f${r.int(4)}`);
       op(() => fs.writeFileSync(p, new Uint8Array(1 + r.int(40)).fill(step)), [p]);
     } else if (choice < 0.38) {
-      const p = child(r.pick(dirs()), `d${r.int(3)}`);
-      op(() => fs.mkdirSync(p), [p]);
+      // A directory removed is often made again: its old children stay gone.
+      const again = removedDirs.filter((d) => fs.existsSync(dirname(d)) && !fs.existsSync(d));
+      const p =
+        again.length > 0 && r.next() < 0.6 ? r.pick(again) : child(r.pick(dirs()), `d${r.int(3)}`);
+      op(() => {
+        fs.mkdirSync(p);
+        fs.writeFileSync(child(p, 'f0'), new Uint8Array([step]));
+      }, [p, child(p, 'f0')]);
     } else if (choice < 0.43) {
       const p = child(r.pick(dirs()), `bulk${step}`);
       const kids = Array.from({ length: 24 }, (_, i) => `${p}/k${i}`);
@@ -366,6 +428,7 @@ async function script(seed: number, mode: Mode) {
       const all = entries();
       if (all.length > 0) {
         const p = r.pick(all);
+        if (fs.statSync(p, false).isDirectory) removedDirs.push(p);
         op(() => fs.rmSync(p, { recursive: true, force: true }), [p]);
       }
     } else if (choice < 0.56) {
@@ -420,7 +483,6 @@ async function script(seed: number, mode: Mode) {
   }
   await tick(4 * REFUSED_SPACING_CAP_MS);
   for (let i = 0; i < 20 && pending(); i++) await tick(0);
-  await quiet(10);
   await judge();
 }
 

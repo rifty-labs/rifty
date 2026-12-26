@@ -1,0 +1,47 @@
+/**
+ * `PersistLedger`: what a failed replica batch lost, healed by later state. The carry of ADR-0682 §4 is a
+ * mark on an entry that a landing past its op ends; a landing that deletes many roots heals what is
+ * under them in one pass over the ledger.
+ */
+import { expect, it } from 'vitest';
+import { PersistLedger } from './opfs-persist-ledger.ts';
+
+const lost = new Error('QuotaExceededError');
+
+it('a carried entry stays carried until a landing past the lost op, a later failure of the path notwithstanding', () => {
+  const ledger = new PersistLedger();
+  ledger.recordBatch([{ paths: ['/f'], op: 'write', sequence: 1 }], lost, 1);
+  expect(ledger.carried()).toEqual([{ paths: ['/f'], op: 'write', sequence: 1 }]);
+  // A later op of the path times out behind the commit that saves the loss.
+  ledger.record('/f', 'write', lost, 3, true);
+  ledger.heal('/f', 2);
+  expect(ledger.failures.has('/f')).toBe(true);
+  expect(ledger.carried()).toEqual([]);
+});
+
+it('a landing that deletes roots heals every entry at or under each, and no other', () => {
+  const ledger = new PersistLedger();
+  for (const path of ['/a', '/a/x', '/a/x/y', '/ab', '/b/c', '/d'])
+    ledger.record(path, 'write', lost, 1);
+  const del = (path: string) => ({ kind: 'delete', path });
+  ledger.healLanded([del('/a'), del('/b'), { kind: 'file', path: '/e' }], 2);
+  expect([...ledger.failures.keys()]).toEqual(['/ab', '/d']);
+  ledger.clearUnder('/', 2);
+  expect(ledger.failures.size).toBe(0);
+});
+
+it('20 000 deleted roots heal in one pass: well under a second', () => {
+  const ledger = new PersistLedger();
+  const roots = new Set<string>();
+  for (let i = 0; i < 20_000; i++) {
+    roots.add(`/r${i}`);
+    ledger.record(`/r${i}/f`, 'write', lost, 1);
+  }
+  const start = performance.now();
+  ledger.healLanded(
+    [...roots].map((path) => ({ kind: 'delete', path })),
+    2,
+  );
+  expect(performance.now() - start).toBeLessThan(1000);
+  expect(ledger.failures.size).toBe(0);
+});

@@ -317,6 +317,62 @@ describe('OpfsFsSync.syncFile, replica layout: a sync request joins the spaced b
     expect(codeOf(() => fs.syncFile('/d/f'))).toBe('answered undefined');
   });
 
+  it('a caller that cannot wait (a realm’s own fsyncSync), after a failed save: EIO in the call for the file or one under a failed directory; another file is answered and goes in the next batch with the failed paths', async () => {
+    const { commits, gates, fs } = await spacedReplica();
+    fs.mkdirSync('/d');
+    fs.writeFileSync('/d/f', new Uint8Array([1]));
+    fs.syncFile('/d/f', true);
+    await vi.advanceTimersByTimeAsync(REPLICA_GATHER_MS);
+    gates[1]?.fail(new Error('QuotaExceededError'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(codeOf(() => fs.syncFile('/d/f', true))).toBe("threw EIO EIO: i/o error, fsync '/d/f'");
+    fs.writeFileSync('/d/g', new Uint8Array([2]));
+    expect(codeOf(() => fs.syncFile('/d/g', true))).toBe("threw EIO EIO: i/o error, fsync '/d/g'");
+    fs.writeFileSync('/other', new Uint8Array([3]));
+    expect(codeOf(() => fs.syncFile('/other', true))).toBe('answered undefined');
+    // After one refusal: twice the spacing.
+    await vi.advanceTimersByTimeAsync(2 * REPLICA_GATHER_MS - 1);
+    expect(commits).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(commits[2]).toEqual(['/', '/d', '/d/f', '/d/g', '/other']);
+  });
+
+  it('a carry ends with the landing that saves what was lost: a later write timed out behind that commit and then refused is not carried, and the next small batch goes alone', async () => {
+    const disk = replicaDisk();
+    const { commits, gates } = disk;
+    const fs = new OpfsFsSync(root(), disk.surface, {
+      replica: disk.sink,
+      ioReportTimeoutMs: 1000,
+      timers: {
+        now: () => performance.now(),
+        setTimeout: globalThis.setTimeout,
+        clearTimeout: globalThis.clearTimeout,
+      },
+    });
+    fs.writeFileSync('/seed', new Uint8Array([0]));
+    await vi.advanceTimersByTimeAsync(0);
+    gates[0]?.open();
+    await vi.advanceTimersByTimeAsync(0);
+    fs.writeFileSync('/f', new Uint8Array([1]));
+    fs.syncFile('/f');
+    await vi.advanceTimersByTimeAsync(REPLICA_GATHER_MS);
+    gates[1]?.fail(new Error('QuotaExceededError'));
+    await vi.advanceTimersByTimeAsync(0);
+    fs.writeFileSync('/f', new Uint8Array([2]));
+    await vi.advanceTimersByTimeAsync(2 * REPLICA_GATHER_MS);
+    expect(commits).toHaveLength(3); // carries /f, and hangs
+    fs.writeFileSync('/f', new Uint8Array([3])); // no sync: behind it, reported timed out
+    await vi.advanceTimersByTimeAsync(1000);
+    gates[2]?.open();
+    await vi.advanceTimersByTimeAsync(REPLICA_GATHER_MS);
+    expect(commits).toHaveLength(4);
+    gates[3]?.fail(new Error('QuotaExceededError'));
+    await vi.advanceTimersByTimeAsync(0);
+    fs.writeFileSync('/z', new Uint8Array([4]));
+    await vi.advanceTimersByTimeAsync(2 * REPLICA_GATHER_MS);
+    expect(commits[4]).toEqual(['/', '/z']);
+  });
+
   it('a failed tree removed before the next batch: that batch deletes its root, and its header lists the root, not each path the failure left', async () => {
     const { commits, heads, gates, fs } = await spacedReplica();
     fs.mkdirSync('/tree');

@@ -7,9 +7,10 @@ Date: 2026-12
 > fd, `FileHandle`, SQLite xSync and journal delete) answers in the call and
 > forces no commit: the ops before it go in the next spaced batch (ADR-0643),
 > an install `hold()` notwithstanding. A tab killed before that batch lands
-> reopens to an earlier state in order, never torn. An earlier failed save of
-> the file or a directory above it is `EIO` at the call. The `files` layout
-> stays strict. Volume policy, no knob, nothing per package.
+> reopens to an earlier state in order, never torn. After a failed save the
+> async forms wait for the drain, `EIO` for the file or a directory above it;
+> the owner realm's `fsyncSync` answers in the call (`EIO` for that file). The
+> `files` layout stays strict. Volume policy, no knob, nothing per package.
 
 ## Context
 
@@ -76,7 +77,13 @@ property — the `files` layout's parallel per-path lanes — keeps fsync strict
    promise). While the ledger holds a failure, main's wait (`fence` + `flush`
    at the call, `EIO` when the report holds the path, an ancestor or `/`): a
    program goes past a refused save only up to its next fsync, and a rewrite
-   that heals the failure answers success once it lands. `files` layout:
+   that heals the failure answers success once it lands. The owner realm's
+   `fsyncSync`/`fdatasyncSync` cannot wait (its drain runs on its own
+   thread): it takes the answer in the call — `EIO` when the ledger holds the
+   file, a directory above it or `/`, else `requestSync()` and success. It
+   gives up against the wait: the program is not held at its next fsync, and
+   an fsync after a healing rewrite is `EIO` until that batch lands. Its async
+   `fs.fsync`/`FileHandle.sync` keep the wait. `files` layout:
    unchanged (the wait). Memory, layered, isolate: `undefined`, as before
    (tmpfs).
 2. **`requestSync()`** sets a watermark `syncThrough` = the latest op's
@@ -161,12 +168,20 @@ root and grew while the disk refused: three review rounds of one class.)
   removed and made again is deleted before its image, the refusal spacing
   exactly 200…3200 ms and reset; real clock: the same properties, two
   refusals in a row, a rewrite under a hold after a failure, the doubling to
-  3200 ms); `opfs-replica-carry.fault.test.ts` (a model over the real store:
-  random writes, mkdir, rm -r, rename, sync requests, holds and barriers
-  while the disk refuses commit k, two in a row, by size, then gives room —
-  every landed HEAD reopens to the live tree at its capture, an append holds
-  only touched paths and no header path under a root it deletes, a request
-  is answered in the call iff nothing is unsaved, the spacing after refusals);
+  3200 ms; a caller that cannot wait is `EIO` in the call for a failed path,
+  answered for another; a carry ends with the landing past the lost op);
+  `opfs-persist-ledger.test.ts` (a later timeout of a carried path keeps no
+  carry; a landing's deleted roots heal in one pass);
+  `opfs-replica-carry.fault.test.ts` (a model over the real store: random
+  writes, mkdir, rm -r and made again, rename, sync requests, holds and
+  barriers on a small or large base while the disk refuses commit k, two in a
+  row, by size, then gives room — each landed HEAD, in order, reopens to the
+  live tree at one capture, an append records each touched path once and
+  lists its deletes, no header path under a root it deletes, a request is
+  answered in the call iff nothing is unsaved, the spacing after refusals;
+  a seed replays whatever the host's speed); `no-coi-persistence.fault.spec.ts`
+  (no-COI owner, a refused save: `fsyncSync` `EIO` for that file, another
+  file synced, `fs.fsync` waits and is `EIO`);
   `sqlite-replica-crash.fault.test.ts` (real `node:sqlite` over the real
   replica store, cut at every changing op: `integrity_check` ok, rows whole
   transactions); `sqlite-replica-refused-batch.fault.test.ts` (the guest in
