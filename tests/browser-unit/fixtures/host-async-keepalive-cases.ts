@@ -425,6 +425,27 @@ Readable.fromWeb(new Blob([Buffer.alloc(32 * 1024 * 1024, 77)]).stream())
 `,
   },
   {
+    name: 'timer-ref-again',
+    source: `${report}const hold = setInterval(() => done('unexpected', true), 60000);
+let n = 0;
+process.on('beforeExit', () => {
+  done('beforeExit', ++n);
+  if (n === 1) {
+    hold.ref();
+    setTimeout(() => { done('held', hold.hasRef()); clearInterval(hold); }, 20);
+  }
+});
+setTimeout(() => { hold.unref(); done('released', hold.hasRef()); }, 20);
+`,
+  },
+  {
+    // A rejection wakes the drain even when a referenced handle never releases.
+    name: 'webassembly-compile-unhandled-while-held',
+    source: `${report}setInterval(() => {}, 60000);
+setTimeout(() => WebAssembly.compile(new Uint8Array([0])), 20);
+`,
+  },
+  {
     // An unobserved rejection stays unhandled: Node prints it and exits 1.
     name: 'webassembly-compile-unhandled',
     source: `${report}WebAssembly.compile(new Uint8Array([0]));

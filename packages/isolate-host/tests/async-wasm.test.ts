@@ -208,6 +208,14 @@ const ROWS: readonly Row[] = [
     code: `setTimeout(() => {}, 50); ${held(`WebAssembly.compile(moduleBytes(${TINY})).then(() => { ${THROW} })`)}`,
     report: BOOM,
   },
+  {
+    // Start after the first drain check. isolated-vm may deliver this rejection
+    // only at the next host task, even while a different handle keeps the run alive.
+    id: 'compile in a timer rejects while an interval holds the loop',
+    code: `setInterval(() => {}, 2147483647);
+      setTimeout(() => { ${held(`WebAssembly.compile(moduleBytes(${TINY})).then(() => { ${THROW} })`)} }, 20);`,
+    report: BOOM,
+  },
   // The order, not only the output: a hold must not move a settle V8 makes inside the call.
   { id: 'settle order of each compile/instantiate shape', code: wasmSettleOrderSource },
 ];

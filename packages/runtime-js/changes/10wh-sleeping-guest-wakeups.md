@@ -1,0 +1,1 @@
+- Uncapped browser Worker programs avoid repeated drain checks while waiting on a referenced timer or other runtime handle. `awaitDrain(opts)` keeps polling so callers can add a release probe during the wait.

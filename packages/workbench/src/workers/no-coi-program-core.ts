@@ -15,7 +15,7 @@ import {
   type NodeFetch,
   type RunNodeEntryOptions,
   type ToolchainRequest,
-  awaitDrain,
+  awaitProgramDrain,
   captureNodeProcessIdentity,
   exitNodeProcessAfterJobs,
   installEventLoopKeepalive,
@@ -118,7 +118,7 @@ async function runBin(
       bin: true,
       twinSubstitution,
     });
-    await awaitDrain({ hasRef: own?.holdLoop });
+    await awaitProgramDrain(own?.holdLoop);
     // Natural exit (ADR-0445 rule 6): `'exit'` once, the jobs its listeners queued, then
     // `exitCode ?? 0`; it rejects with its signal.
     await exitNodeProcessAfterJobs(riftyProcess);

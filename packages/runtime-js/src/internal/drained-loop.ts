@@ -3,6 +3,7 @@ export class DrainedLoop {
   readonly #owner: { loop: DrainedLoop | null };
   readonly #held: () => boolean;
   readonly #schedule: (task: () => void) => void;
+  #parked: (() => void) | null = null;
   readonly #unread: (() => void)[] = [];
 
   constructor(
@@ -13,7 +14,23 @@ export class DrainedLoop {
     this.#owner = owner;
     this.#held = held;
     this.#schedule = schedule;
+    // Restore the previous drain's task before this one queues its first check.
+    owner.loop?.wake();
     owner.loop = this;
+  }
+
+  /** A newer drain can take the loop during a check. Only its owner can sleep. */
+  park(check: () => void): boolean {
+    if (this.#owner.loop !== this) return false;
+    this.#parked = check;
+    return true;
+  }
+
+  wake(): void {
+    const check = this.#parked;
+    if (check === null) return;
+    this.#parked = null;
+    this.#schedule(check);
   }
 
   /** As Node's loop: one nothing holds reads it only if it goes on (`kept`), one that ends never does. */
