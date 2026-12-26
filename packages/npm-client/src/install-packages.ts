@@ -329,6 +329,24 @@ export async function installPackages(
   return { packages, substitutions, ownTwins, dropped };
 }
 
+/**
+ * Lock entries not on disk that only `own` packages (rifty's twins, those it picked another version
+ * of) ask for: no edge of the project's tree leads to them. Arborist's edges decide, never a path.
+ * A bundled one is in its parent's tarball, so on disk.
+ */
+export function askedOnlyBy(root: ArboristNode, own: Iterable<ArboristNode>): readonly string[] {
+  const asking = new Set(own);
+  return [...root.inventory.values()]
+    .filter(
+      ({ inert, inDepBundle, edgesIn }) =>
+        inert &&
+        !inDepBundle &&
+        edgesIn.size > 0 &&
+        [...edgesIn].every(({ from }) => asking.has(from)),
+    )
+    .map(({ location }) => location);
+}
+
 /** Of a package whose registry gives none: where npm has the field, before all but these three. */
 function recordIntegrity({ packages }: Lockfile, location: string, integrity: string): void {
   const entry = packages[location]!;
