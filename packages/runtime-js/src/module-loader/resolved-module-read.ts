@@ -104,7 +104,9 @@ export interface ModuleAnalysis {
 export type ModuleAnalysisLookup = (bytes: Uint8Array, path: string) => ModuleAnalysis | undefined;
 
 const withoutShebang = (text: string): string =>
-  text.charCodeAt(0) === 0x23 && text.charCodeAt(1) === 0x21 ? text.replace(/^#![^\n]*/, '') : text;
+  text.charCodeAt(0) === 0x23 && text.charCodeAt(1) === 0x21
+    ? text.replace(/^#![^\n\r\u2028\u2029]*/, '')
+    : text;
 
 /** A file's texts: `raw` without a BOM, `compiled` that without a shebang (ESM, detection), `cjs` the BOM kept (so `\uFEFF#!` is a SyntaxError). */
 export function moduleTexts(bytes: Uint8Array): { raw: string; compiled: string; cjs: string } {

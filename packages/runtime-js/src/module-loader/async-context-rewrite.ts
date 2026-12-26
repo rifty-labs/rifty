@@ -27,7 +27,7 @@
 import { primordials } from '@riftydev/io';
 import { asyncContext } from '@riftydev/io/internal';
 import { type Options, Parser, type Program } from 'acorn';
-import type { EsmEdit, EsmWrap } from './esm-edits.ts';
+import { type EsmEdit, type EsmWrap, stringLiteral } from './esm-edits.ts';
 
 interface Node {
   readonly type: string;
@@ -525,7 +525,7 @@ export function collectAsyncContextWraps(
 
   function iterated(operand: Node, delegate: boolean): void {
     const list = operand.type === 'SequenceExpression';
-    const message = JSON.stringify(notIterable(operand, delegate));
+    const message = stringLiteral(notIterable(operand, delegate));
     const close = `,${message},ªc${delegate ? ',1' : ''})`;
     wrap(
       operand.start,

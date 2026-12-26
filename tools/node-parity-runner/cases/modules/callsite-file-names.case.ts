@@ -39,10 +39,10 @@ const sitesOf = () => {
 };
 module.exports = function who() {
   return sitesOf().filter((s) => String(s.getFileName()).includes(__dirname + '/') || String(s.getScriptNameOrSourceURL()).includes(__dirname + '/') ).map((s) => ({
-    file: s.getFileName(), url: s.getScriptNameOrSourceURL(), line: s.getLineNumber(), // Line 1 keeps the wrapper's columns (compat "CJS stack positions").
-    col: s.getLineNumber() === 1 ? undefined : s.getColumnNumber(), isEval: s.isEval(), origin: s.getEvalOrigin(),
+    file: s.getFileName(), url: s.getScriptNameOrSourceURL(), line: s.getLineNumber(),
+    col: s.getColumnNumber(), isEval: s.isEval(), origin: s.getEvalOrigin(),
     fn: s.getFunctionName(), type: s.getTypeName(), method: s.getMethodName(), top: s.isToplevel(), ctor: s.isConstructor(), native: s.isNative(), async: s.isAsync(),
-    text: s.getLineNumber() > 1 ? String(s) : undefined,
+    text: String(s),
   }));
 };
 module.exports.nearest = () => {
@@ -62,8 +62,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname } from 'node:path';
 const R = dirname(fileURLToPath(import.meta.url));
 const show = (label, sites) => { for (const s of sites) console.log(label, JSON.stringify(s).replaceAll(R, '<R>')); };
-// Lines and columns of an ES module's frames: backlog esm-stack-positions.
-const own = (sites) => sites.filter((s) => s.file.endsWith('esm.mjs')).map(({ line, col, text, ...s }) => ({ ...s, text: text?.replace(/:\\d+:\\d+/, '') }));
+const own = (sites) => sites.filter((s) => s.file.endsWith('esm.mjs'));
 show('esm', own(who()));
 function inner() { return who(); }
 show('esm fn', own(inner()));
