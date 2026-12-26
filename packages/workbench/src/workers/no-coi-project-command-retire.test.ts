@@ -157,6 +157,34 @@ describe(
       expect(out.stderr).toContain('Error.prepareStackTrace');
     });
 
+    it.each([
+      [
+        'another hook in the sealed Error of the process before it, then frozen',
+        [
+          "Error.prepareStackTrace = () => 'A';\nObject.seal(Error);\n",
+          "Error.prepareStackTrace = () => 'BAD';\nObject.freeze(Error);\n",
+        ],
+      ],
+      [
+        'a setter of its own on the slot, non-configurable',
+        [
+          "Error.prepareStackTrace = () => 'A';\nObject.defineProperty(Error, 'prepareStackTrace', { set() {}, configurable: false });\n",
+        ],
+      ],
+    ])('%s: the next node is refused by name', async (_label, programs) => {
+      const names = programs.map((_, index) => `p${index}.cjs`);
+      const out = await run(
+        {
+          ...Object.fromEntries(programs.map((text, index) => [`/project/${names[index]}`, text])),
+          '/project/b.cjs': B,
+        },
+        [...names, 'b.cjs'].map((name) => `node ${name}`).join(' && '),
+      );
+      expect(out).toMatchObject({ exitCode: 1, stdout: '', retire: true });
+      expect(out.stderr).toContain('no-coi.nodeAfterRetiredRealm');
+      expect(out.stderr).toContain('Error.prepareStackTrace');
+    });
+
     it('with a frozen Error.prototype the refusal still names itself (N2)', async () => {
       const out = await run(
         {

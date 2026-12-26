@@ -60,7 +60,7 @@ function frameLocation(frame: string): FrameLocation | null {
 function filePath(file: string): string | null {
   if (file.startsWith('file://')) {
     try {
-      return decodeURIComponent(file.slice('file://'.length));
+      return decodeURIComponent(file.slice('file://'.length).replace(/[?#].*$/su, ''));
     } catch {
       return null;
     }

@@ -4,7 +4,8 @@ import type { PackageInstallExecution } from '../workers/package-acquisition-typ
 
 /**
  * `install` gives the thread up while it writes: storage gets the tree in one piece, up to the
- * packages' scripts, so a closed tab rarely leaves half of it.
+ * packages' scripts, so a closed tab rarely leaves half of it. From its lock on the install is alone:
+ * whose change the lock is, is settled after it.
  */
 export async function installBesideOthers(
   install: (options: InstallOptions) => Promise<InstallResult>,
@@ -14,7 +15,7 @@ export async function installBesideOthers(
 ): Promise<InstallResult> {
   const { scripts, beforeLink } = options;
   let save = () => {};
-  const work = async () => {
+  const work = async (placed?: () => Promise<void>) => {
     try {
       return await install({
         ...options,
@@ -31,6 +32,7 @@ export async function installBesideOthers(
           save = holdSaving?.() ?? save;
           beforeLink?.();
         },
+        ...(placed && { beforeLock: placed }),
       });
     } finally {
       save();
