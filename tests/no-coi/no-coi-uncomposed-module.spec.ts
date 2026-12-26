@@ -1499,7 +1499,9 @@ for (const setWorker of [SET_WORKER, SET_NO_ZLIB_WORKER])
  * are the base's: the no-COI owner and child boot install them whatever the groups (map item 7, probe
  * 2026-12-26). Stock is the reference, not Node: what the global is, and a socket that fails. A
  * non-local host: a loopback URL goes through net once `net/global-websocket-loopback` lands, and a
- * set without net then refuses it. The program waits for the socket alone: no hold, no file.
+ * set without net then refuses it. The child ends at an unsettled top-level await unless the socket
+ * holds it; the owner waits for its entry's evaluation, so its hold is not seen here. A hold kept
+ * after close hangs either realm to the timeout.
  */
 const wsProbe = `
 import { writeFileSync } from 'node:fs';
@@ -1510,20 +1512,23 @@ const lines = ['WebSocket', 'CloseEvent', 'MessageEvent'].map((name) => {
   return [name, typeof value, value.name, value.length, String(value), Reflect.ownKeys(value).map(String).join(' '),
     Object.getPrototypeOf(value).name, d.writable, d.enumerable, d.configurable].join(' | ');
 });
-const write = (last) => writeFileSync(\`/absent/ws-\${realm}.txt\`, [...lines, last].join('\\n'));
-const seen = [];
-try {
-  const socket = new WebSocket('ws://rifty.invalid:1/');
-  const late = setTimeout(() => { write([...seen, 'no close in 10 s'].join(' ')); process.exit(1); }, 10_000);
-  late.unref();
-  socket.onerror = (event) => seen.push(event.type);
-  socket.onclose = (event) => {
-    clearTimeout(late);
-    write([...seen, 'close', event.code, event.wasClean].join(' '));
-  };
-} catch (error) {
-  write(\`throws \${error.name} \${error.message}\`);
-}
+lines.push(await new Promise((resolve) => {
+  const seen = [];
+  try {
+    const socket = new WebSocket('ws://rifty.invalid:1/');
+    const late = setTimeout(() => resolve([...seen, 'no close in 10 s'].join(' ')), 10_000);
+    late.unref();
+    socket.onerror = (event) => seen.push(event.type);
+    socket.onclose = (event) => {
+      clearTimeout(late);
+      resolve([...seen, 'close', event.code, event.wasClean].join(' '));
+    };
+  } catch (error) {
+    resolve(\`throws \${error.name} \${error.message}\`);
+  }
+}));
+writeFileSync(\`/absent/ws-\${realm}.txt\`, lines.join('\\n'));
+if (lines.at(-1).endsWith('no close in 10 s')) process.exit(1);
 `;
 const wsOwner = `
 import('./ws.mjs').then(() => {
@@ -1533,7 +1538,7 @@ import('./ws.mjs').then(() => {
 });
 `;
 
-test("the frontend-build set's global WebSocket is stock's: the same classes, a failed socket errors, closes 1006 and holds the program until then", async ({
+test("the frontend-build set's global WebSocket is stock's: the same classes, a failed socket errors, closes 1006 and lets the program end", async ({
   page,
   browserName,
 }) => {
