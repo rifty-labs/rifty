@@ -77,7 +77,7 @@ import { doSwitch } from './_git-switch.ts';
 import { doTag, tagMayWrite } from './_git-tag.ts';
 import { changesSubmodule, entryAt, sameEntry } from './_git-tree-entry.ts';
 import { hasGlobMeta } from './_glob.ts';
-import { commandFileSystem, lstatOrNull } from './_shared.ts';
+import { commandFileSystem, lstatOrNull, readAllStdin } from './_shared.ts';
 import { gitFs, syncVfs } from './_sync-vfs.ts';
 
 import { GitUsageError } from './_git-options.ts';
@@ -1298,19 +1298,7 @@ async function readApplySource(
     return new TextDecoder().decode(bytes);
   }
   if (ctx.stdin === undefined) throw new NotImplementedError('git.apply.stdin');
-  const chunks: Uint8Array[] = [];
-  for (;;) {
-    const chunk = await ctx.stdin.read();
-    if (chunk === null) break;
-    chunks.push(chunk);
-  }
-  const total = chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0);
-  const merged = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    merged.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
+  const merged = await readAllStdin(ctx);
   assertTextFile(merged);
   return new TextDecoder().decode(merged);
 }
@@ -1352,6 +1340,7 @@ async function doApply(
       ctx.stderr.write(`error: ${e.filepath}: patch does not apply\n`);
       return 1;
     }
+    if (ctx.signal?.aborted) throw e; // its input ended with the line
     if (e instanceof ApplyPathFailure) {
       ctx.stderr.write(`error: ${e.detail}\n`);
       return e.detail.startsWith("can't open patch ") ? 128 : 1;
