@@ -203,3 +203,18 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   Ruled out: absence in the core or REFUSALS (stock start bytes / one more set start file);
   detection inside `no-coi-twin-rules.ts` (the set emits unfetched substitution and semver chunks);
   an optional field (bare errors).
+- 2026-12-26 — web streams (capability `web-streams`, map item 7): a group (runtime-js
+  `webStreamsBuiltins`: `node:stream/web`, the 17 globals, `stream.*.toWeb/fromWeb`, transfer
+  between realms, `Blob.prototype.stream`); stock lists it in owner program, child module, kernel
+  worker and runtime worker, the set fixtures list io's `webStreamsAbsent` in owner and child (ADR-0621
+  amendment 2026-12-26). No new loader, request, `import()` or await; install order unchanged. A list
+  naming neither takes the group from `nodeFetch` (`NodeFetch.webStreams`), as base carried them;
+  `nodeFetch` beside the absence throws a `TypeError` at install. Machinery reads the host's classes
+  in every realm (`captureHostStreams`). Stock, bench `--runs 0` (both routes, memory and OPFS, base
+  2729c3fb5f → e79a8176fa): same files at every stage (20 / snapshot 48, install 55 / child 22), same
+  names, npm requests 0 / 167 as base; start set +67 B min / +27 gzip; until built +915 / +845 (code
+  moved between runner chunks; the group 72, fetch's default 274, `fetch-globals.ts` 270). Set (stand
+  report's method, snapshot · memory): before ready −141 / −31 gzip, until built −81.7 KB min / −21.2
+  gzip, `?zlib=none` the same; same files per stage (19 / 37 / child 15); no web-stream or
+  `fetch/install.ts` source in any emitted file; `dist` equal to Node's. Packed start set + runner
+  1831488/613706 → 1832491/614492 B (local run; caps 1843000/617500 unchanged).

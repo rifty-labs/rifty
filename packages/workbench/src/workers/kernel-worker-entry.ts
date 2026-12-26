@@ -37,6 +37,7 @@ import { childProcessBuiltins } from '@riftydev/runtime-js/internal/builtins/chi
 import { readlineBuiltins } from '@riftydev/runtime-js/internal/builtins/readline';
 import { vmBuiltins } from '@riftydev/runtime-js/internal/builtins/vm';
 import { wasiBuiltins } from '@riftydev/runtime-js/internal/builtins/wasi';
+import { webStreamsBuiltins } from '@riftydev/runtime-js/internal/builtins/web-streams';
 import { workerThreadsBuiltins } from '@riftydev/runtime-js/internal/builtins/worker-threads';
 import { zlibBuiltins } from '@riftydev/runtime-js/internal/builtins/zlib';
 import {
@@ -56,6 +57,7 @@ registerBuiltins([
   childProcessBuiltins,
   workerThreadsBuiltins,
   readlineBuiltins,
+  webStreamsBuiltins,
   vmBuiltins,
   wasiBuiltins,
   zlibBuiltins,

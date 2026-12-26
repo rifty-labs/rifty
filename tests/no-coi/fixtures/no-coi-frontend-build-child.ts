@@ -12,6 +12,7 @@ import {
   registerBuiltins,
   vmAbsent,
   wasiAbsent,
+  webStreamsAbsent,
 } from '../../../packages/io/src/index.ts';
 import { baseBuiltins } from '../../../packages/runtime-js/src/builtins/groups/base.ts';
 import { childProcessBuiltins } from '../../../packages/runtime-js/src/builtins/groups/child-process.ts';
@@ -29,6 +30,7 @@ export function startFrontendBuildChild(zlib: BuiltinGroup): void {
     childProcessBuiltins,
     workerThreadsBuiltins,
     readlineAbsent,
+    webStreamsAbsent,
     vmAbsent,
     wasiAbsent,
     zlib,

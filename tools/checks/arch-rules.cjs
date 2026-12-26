@@ -88,6 +88,8 @@ const NODE_STREAM_CORE = '(?:^|/)io/src/streams/node/';
 const HOST_STREAMS = '(?:^|/)io/src/streams/host\\.ts$';
 /** Node's lib/zlib.js on a core (`@riftydev/io/internal/zlib`, ADR-0616): the zlib group's way in. */
 const ZLIB_STREAMS = '(?:^|/)io/src/streams/zlib\\.ts$';
+/** Node's web streams over the root core (`@riftydev/io/internal/web-streams`): the 'web-streams' group's way in. */
+const WEB_STREAMS = '(?:^|/)io/src/streams/web-streams\\.ts$';
 const NODE_STREAM_CORE_WIRING = '(?:^|/)isolate-guest/src/guest/node-streams\\.ts$';
 const NODE_STREAM_CORE_WIRING_IMPORTER = '(?:^|/)isolate-guest/src/guest/entry\\.ts$';
 const NODE_STREAM_CORE_WIRING_RULE = 'node-stream-core-selection-has-one-importer';
@@ -154,7 +156,9 @@ const dependencyPolicyRules = [
     severity: 'error',
     comment:
       'ADR-0575 §7 unit 8c-i: the generated Node stream core and its bindings reach one product module, the isolate guest’s selection, and its bundle alone — else their tests and the differential (literal-reach edges: nodeStreamCoreLiteralImporters); unit 8c-b (runtime-js/stream-core-node-sources) wires the other hosts and removes this rule',
-    from: { pathNot: [NODE_STREAM_CORE, NODE_STREAM_CORE_WIRING, HOST_STREAMS, ZLIB_STREAMS] },
+    from: {
+      pathNot: [NODE_STREAM_CORE, NODE_STREAM_CORE_WIRING, HOST_STREAMS, ZLIB_STREAMS, WEB_STREAMS],
+    },
     to: { path: NODE_STREAM_CORE },
   },
   {
@@ -315,7 +319,8 @@ function nodeStreamCoreLiteralImporters(paths) {
       core.test(rel) ||
       wiring.test(rel) ||
       new RegExp(HOST_STREAMS).test(rel) ||
-      new RegExp(ZLIB_STREAMS).test(rel)
+      new RegExp(ZLIB_STREAMS).test(rel) ||
+      new RegExp(WEB_STREAMS).test(rel)
     )
       return;
     const from = path.posix.dirname(rel);

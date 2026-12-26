@@ -16,6 +16,7 @@ const CORE = `${ROOT}packages/io/src/streams/node/generated/node-streams.js`;
 const CORE_ZLIB = `${ROOT}packages/io/src/streams/node/generated/node-zlib.js`;
 const STREAM = `${ROOT}packages/runtime-js/src/builtins/process-streams.ts`;
 const ZLIB = `${ROOT}packages/runtime-js/src/builtins/zlib.ts`;
+const WEB_STREAMS = `${ROOT}packages/runtime-js/src/builtins/groups/web-streams.ts`;
 const AMARO = `${ROOT}packages/runtime-js/src/typescript/amaro.ts`;
 const SOURCE_MAP = `${ROOT}packages/runtime-js/src/source-maps/from-file.ts`;
 const SOURCE_MAP_TEXT = `${ROOT}packages/runtime-js/src/source-maps/generated/node-source-map.js`;
@@ -69,6 +70,13 @@ const LOADS = {
   // Its `class Gzip extends Transform` evaluates at load. The guest's `zlib` is Node's lib/zlib.js
   // on the core (`node-streams.ts` `loadZlib`), and this module's importers register it.
   [ZLIB]: () => ({ contents: 'export default undefined;\n', loader: 'ts' }),
+  // No browser here to install Node's web streams over: `stream/web` is the realm's globals, the
+  // isolate's ceilings (`installCeilingGlobals`).
+  [WEB_STREAMS]: () => ({
+    contents: `import streamWebModule from '../stream-web.ts';
+      export const webStreamsBuiltins = { builtins: { 'stream/web': () => streamWebModule } };\n`,
+    loader: 'ts',
+  }),
   // No file or network to read `node-crypto.wasm` from: keys and signatures are absent here.
   [NODE_CRYPTO]: () => ({
     contents: 'export const nodeCryptoAvailable = false;\nexport const nodeCrypto = undefined;\n',

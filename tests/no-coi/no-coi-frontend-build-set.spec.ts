@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gunzipSync } from 'node:zlib';
 import type { BrowserContext, Page, Worker } from '@playwright/test';
 import { NO_COI_START_IO } from '../../tools/checks/no-coi-start-io.mjs';
 import { rollupFiles } from '../browser-unit/fixtures/npm-express/twins.ts';
@@ -37,6 +38,8 @@ import { expect, test } from './fixtures/test.ts';
  * The same set without zlib (the worker's `?zlib=none`: `zlibAbsent` in owner and child; user,
  * 2026-12-19: zlib is the host's choice): a project with `build.reportCompressedSize: false` builds
  * as Node's; under Vite's default config the build ends as Node's does when `zlib.gzip` throws there.
+ * Web streams are left out of every run: rifty's own I/O reads the host's classes (ADR-0621
+ * amendment 2026-12-26), the snapshot as gzip rifty decompresses and as the tar a Brotli one decodes to.
  */
 const root = process.cwd().replaceAll('\\', '/');
 const refusal = (feature: string, what: string, capability: string) =>
@@ -62,6 +65,8 @@ const WORKER = 'tests/no-coi/fixtures/no-coi-frontend-build-worker.ts';
  * Not what every realm keeps around it (`fetch-globals.ts`: the host's fetch, web streams, the
  * streaming-Wasm ceiling), nor io's `host-fetch.ts` (rifty's own resource I/O).
  * readline: Node's lib/readline (generated), its bindings and string width, the group.
+ * web streams: Node's (generated), their binding over the root core, `node:stream/web`'s module,
+ * their transfer between realms, the group. Not what rifty's own I/O reads (the host's classes).
  * twin preparation: the owner's (each launch, the kernel's `twin.prepare`), the child's half (its
  * hook and the rules module it loads at each launch), the catalogue hook. Not the trigger test its
  * absence keeps (`no-coi-twin-detection.ts`, shadow-registry's `twin-triggers.ts`), nor twin delivery
@@ -99,6 +104,10 @@ const CAPABILITIES = {
   readline: [
     /^packages\/runtime-js\/src\/builtins\/(?:readline(?:\.ts$|\/)|groups\/readline\.ts$)/,
   ],
+  'web streams': [
+    /^packages\/io\/src\/streams\/(?:web-streams\.ts|node\/web\.ts|node\/generated\/node-webstreams\.js)$/,
+    /^packages\/runtime-js\/src\/(?:internal\/web-stream-transfer\.ts|builtins\/(?:stream-web|groups\/web-streams)\.ts)$/,
+  ],
   'twin preparation': [
     /^packages\/workbench\/src\/workers\/no-coi-(?:twin-preparation|twin-rules)\.ts$/,
     /^packages\/runtime-js\/src\/module-loader\/twin-substitution\.ts$/,
@@ -125,9 +134,7 @@ const KERNEL_PROCESS = [
 const PROGRAM_IO = [
   'packages/io/src/streams/host.ts',
   'packages/io/src/streams/node/bindings.ts',
-  'packages/io/src/streams/node/web.ts',
   'packages/io/src/streams/node/generated/node-streams.js',
-  'packages/io/src/streams/node/generated/node-webstreams.js',
   'packages/io/src/generated/node-builtin-exports.ts',
   'packages/io/src/absent-builtins.ts',
   'packages/io/src/event-emitter.ts',
@@ -162,6 +169,8 @@ interface SetRun {
   readonly composed: ReadonlySet<Capability>;
   readonly config: Readonly<Record<string, string>>;
   readonly node: { exitCode: number; stderr?: string[]; dist: Record<string, string> };
+  /** The snapshot as the browser hands a Brotli one on, decoded, not as gzip rifty decompresses. */
+  readonly decoded?: true;
 }
 const SET: SetRun = {
   query: '',
@@ -214,8 +223,14 @@ async function buildSet(
   page.on('worker', (worker) => {
     if (repoPath(worker.url()) === WORKER) workers.push(worker);
   });
+  // A Brotli snapshot reaches rifty as the tar its server's `content-encoding: br` decoded to: the
+  // browser decodes it, rifty reads the response (no `decompressHost`).
   await context.route('**/frontend-build-snapshot.tar.gz', (route) =>
-    route.fulfill({ contentType: 'application/gzip', body: snapshot.archive }),
+    route.fulfill(
+      set.decoded
+        ? { contentType: 'application/x-tar', body: gunzipSync(snapshot.archive) }
+        : { contentType: 'application/gzip', body: snapshot.archive },
+    ),
   );
   await page.goto('/no-coi-harness.html');
   const sandbox = await page.evaluateHandle(
@@ -404,6 +419,14 @@ test('the frontend-build set builds a Vite project from its snapshot as Node doe
   browserName,
 }) => {
   await buildSet({ page, context, browserName }, SET);
+});
+
+test('the frontend-build set applies a snapshot the browser decoded (a Brotli one) and builds as Node does', async ({
+  page,
+  context,
+  browserName,
+}) => {
+  await buildSet({ page, context, browserName }, { ...SET, decoded: true });
 });
 
 test('the frontend-build set without zlib builds a project that sets build.reportCompressedSize: false as Node does; its owner requests no zlib', async ({
