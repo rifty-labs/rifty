@@ -35,6 +35,11 @@ export const ROOTS = [
 /** File → the raw deferrals it keeps, and why each is none of the three kinds. */
 export const ALLOWED = [
   [
+    'packages/workbench/src/workers/test-fixtures/owner-inline-stack.ts',
+    1,
+    'test fixture: a guest sync-RPC arrives as its own task; the rows wait for that boundary, no rifty deferral',
+  ],
+  [
     'packages/runtime-js/src/builtins/zlib.ts',
     2,
     'Release the host reference after the stream tick even on exit. No guest callback.',
