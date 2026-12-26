@@ -1,0 +1,1 @@
+- `addEventListener`, `removeEventListener` and `dispatchEvent` work through a `Proxy` over an `EventTarget`, as Node's. A graphql-yoga server no longer ends when a client closes its connection.

@@ -84,6 +84,7 @@ import utilAbortedCase from '../../../tools/node-parity-runner/cases/util/aborte
 import inspectDateCase from '../../../tools/node-parity-runner/cases/util/inspect-date.case.ts';
 import isNativeErrorCase from '../../../tools/node-parity-runner/cases/util/types-is-native-error.case.ts';
 import isProxyCase from '../../../tools/node-parity-runner/cases/util/types-is-proxy.case.ts';
+import { eventTargetThroughProxyProgram } from './event-target-programs.ts';
 import { exitOutputSealInvariants, exitOutputSealPrograms } from './exit-output-seal-programs.ts';
 import { fsIoTurnPrograms } from './fs-io-turn-programs.ts';
 import {
@@ -791,6 +792,11 @@ ac.abort();
 setTimeout(() => console.log('done'), 10);
 `,
     },
+    argv: ['main.js'],
+  },
+  {
+    name: 'event-target-through-proxy',
+    files: { 'main.js': eventTargetThroughProxyProgram },
     argv: ['main.js'],
   },
   { name: 'util-types-is-proxy', files: { 'main.js': isProxyCase.code }, argv: ['main.js'] },
