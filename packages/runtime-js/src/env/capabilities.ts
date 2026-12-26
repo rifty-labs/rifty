@@ -22,7 +22,7 @@ const REQUIRED_FOR_M2: readonly (keyof Capabilities)[] = ['worker', 'serviceWork
 
 export function detectCapabilities(): CapabilityCheck {
   const g = browserGlobals() as unknown as Record<string, unknown>;
-  const navigatorAny = (g.navigator ?? {}) as Record<string, unknown>;
+  const navigatorAny: { serviceWorker?: unknown } = globalThis.navigator ?? {};
 
   const capabilities: Capabilities = {
     crossOriginIsolated: Boolean(g.crossOriginIsolated),

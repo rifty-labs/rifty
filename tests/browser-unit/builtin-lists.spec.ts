@@ -136,28 +136,6 @@ next(() => spawn('node', ['list.cjs'], { stdio: 'inherit' }))
   }
 });
 
-// Accessors of the Worker's prototype: read through rifty's object they need the global as `this`.
-test('what Node has too is read off `browserGlobals()` in a program', async ({ page }) => {
-  await gotoHarness(page);
-  await bootOwner(page, {
-    workspaceId: 'browser-globals-read',
-    template: 'hidden-empty',
-    persistence: 'ephemeral',
-  });
-  try {
-    await writeOwnerFile(
-      page,
-      '/scratch/read.cjs',
-      `const { browserGlobals } = globalThis[Symbol.for('rifty.realm.v1')];
-console.log(String([browserGlobals.navigator === navigator, browserGlobals.crypto === crypto, browserGlobals.performance === performance]));`,
-    );
-    const { out } = await execLine(page, 'node read.cjs');
-    expect(out.trim()).toBe('true,true,true');
-  } finally {
-    await closeOwner(page);
-  }
-});
-
 test("importing rifty's public entries leaves the page its global names", async ({ page }) => {
   await gotoHarness(page);
   const { before, after } = await page.evaluate(

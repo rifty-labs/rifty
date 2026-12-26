@@ -11,7 +11,8 @@ const NODE_EVENT_TARGET = new Map<string, unknown>([
 
 /**
  * The browser's globals for rifty's own code: once a guest program can run, the global has Node's names
- * only ({@link hideBrowserGlobals}). Read at the call, or at load: a lazy chunk loads after that.
+ * only ({@link hideBrowserGlobals}). Read at the call, or at load: a lazy chunk loads after that. What Node
+ * has too (`navigator`, `crypto`, `performance`) is read off the global: its getter takes no other `this`.
  */
 export function browserGlobals(): typeof globalThis {
   return (realmRecord[KEY] as typeof globalThis | undefined) ?? globalThis;
@@ -26,7 +27,7 @@ export function isWorker(): boolean {
  * Once, in a Worker that runs programs, before the first: every name the global has and Node's lacks
  * moves to {@link browserGlobals}, so a name a later Chromium adds goes too, and one the embedder put there.
  */
-export function hideBrowserGlobals(nodeNames: ReadonlySet<string>): void {
+export function hideBrowserGlobals(isNodes: (name: string) => boolean): void {
   const realm = globalThis;
   if (!isWorker() || realmRecord[KEY] !== undefined) return;
   // An operation or accessor of the global runs on it; a constructor stays itself.
@@ -37,26 +38,17 @@ export function hideBrowserGlobals(nodeNames: ReadonlySet<string>): void {
   let owner: object = realm;
   while (owner !== Object.prototype) {
     for (const name of Object.getOwnPropertyNames(owner)) {
+      if (isNodes(name)) continue;
       const descriptor = Object.getOwnPropertyDescriptor(owner, name) as PropertyDescriptor;
-      if (nodeNames.has(name)) {
-        // `navigator`: its getter runs on the global alone.
-        if (descriptor.get !== undefined)
-          Object.defineProperty(hidden, name, {
-            get: () => Reflect.get(realm, name),
-            configurable: true, // the next prototype may have it too
-          });
-        continue;
-      }
       const everyTargets = owner === EventTarget.prototype && NODE_EVENT_TARGET.has(name);
       if (!everyTargets && !Reflect.deleteProperty(owner, name)) continue;
-      const { value, get, set, ...attributes } = descriptor;
-      Object.defineProperty(
-        hidden,
-        name,
-        get === undefined
-          ? { ...attributes, value: bound(value) }
-          : { ...attributes, get: bound(get), set: bound(set) },
-      );
+      const { value, get, set } = descriptor;
+      Object.defineProperty(hidden, name, {
+        ...(get === undefined
+          ? { value: bound(value), writable: true }
+          : { get: bound(get), set: bound(set) }),
+        configurable: true,
+      });
       if (everyTargets)
         Object.defineProperty(realm, name, {
           value: NODE_EVENT_TARGET.get(name),
