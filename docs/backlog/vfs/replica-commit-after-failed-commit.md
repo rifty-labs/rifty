@@ -3,7 +3,7 @@ area: vfs
 status: draft
 title: After a failed replica commit, a later batch that fits appends without it and HEAD is no prefix
 created: 2026-12-26
-why: the prefix property is the replica's whole crash contract; after a failed commit (quota, I/O) of ops no sync request covered, a later small batch still appends and a reopen can show later writes without earlier ones — reported, not prevented (covered ops: only a whole tree lands, ADR-0682 §4)
+why: the prefix property is the replica's whole crash contract; after a failed commit (quota, I/O) of ops no sync request covered, a later small batch still appends and a reopen can show later writes without earlier ones — reported, not prevented (covered ops: carried by the next batch, ADR-0682 §4)
 epic: fault-honest-opfs-persistence
 sources: [docs/adr/vfs/0682-a-sync-request-joins-the-replica-s-spaced-batch.md, docs/adr/vfs/0643-space-opfs-replica-batch-admissions-100-ms-apart.md, docs/adr/vfs/0425-persist-workbench-trees-as-validated-opfs-segments.md]
 code: [packages/vfs/src/opfs-sync.ts, packages/vfs/src/opfs-replica-store.ts, packages/vfs/src/opfs-persist-ledger.ts]
@@ -23,7 +23,7 @@ lands the path (ledger heal).
 
 Before ADR-0682 an `fsync` that returned had its batch landed, so a guest database's order rested on
 its own sync points; now it rests on the prefix. Closed for those: a failed batch holding ops a sync
-request covered makes the next commits whole trees until one lands (ADR-0682 §4,
+request covered is captured again with each next batch until one lands (ADR-0682 §4,
 `sqlite-replica-refused-batch.fault.test.ts`: a SQLite transaction reopened half applied without it).
 Left: ops no sync covered — a git object whose batch failed, its ref in a later one; write-file-atomic
 without `fsync` — as before ADR-0682. The epic's `goal.md` has no row for this case.

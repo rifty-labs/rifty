@@ -65,8 +65,6 @@ declare const navigator: { storage?: { getDirectory(): Promise<FileSystemDirecto
 export class OpfsFsSync implements FsSync {
   private readonly handles = new Map<string, FileSystemSyncAccessHandle>();
   private readonly ledger = new PersistLedger();
-  /** Replica: the sequence the latest sync request covered (ADR-0682). */
-  private readonly synced = () => this.scheduler.syncedThrough;
   private readonly index = new Map<string, IndexEntry>();
   /** atime/mtime side-table — see file header (ADR-0029). */
   private readonly times = new Map<string, { atime: number; mtime: number }>();
@@ -467,8 +465,8 @@ export class OpfsFsSync implements FsSync {
     const at = (p: string) => p === normalized || p === '/' || normalized.startsWith(`${p}/`);
     const eio = () => new VfsError('EIO', path, `EIO: i/o error, fsync '${path}'`);
     if (this.replica) {
+      this.scheduler.requestSync(); // first: a rewrite healing the failure goes, held or not
       for (const failed of this.ledger.failures.keys()) if (at(failed)) throw eio();
-      this.scheduler.requestSync();
       return undefined;
     }
     // Both barriers at the call: the ops before it, not the writes after.
@@ -640,14 +638,16 @@ export class OpfsFsSync implements FsSync {
     const replica = this.replica;
     const last = operations.at(-1);
     if (!replica || !last) throw new Error('Invalid replica batch');
+    const batch = [...this.ledger.carried, ...operations];
     try {
-      const records = this.captureReplicaRecords(operations);
+      const records = this.captureReplicaRecords(batch);
       const unsaved = this.ledger.failures.size > 0;
-      const result = await replica.commit(operations, records, unsaved, this.synced, (held) =>
+      const result = await replica.commit(batch, records, unsaved, (held) =>
         [...this.index.keys()]
           .sort((a, b) => a.length - b.length || a.localeCompare(b))
           .map((path) => held.get(path) ?? this.replicaImage(path)),
       );
+      this.ledger.carried = [];
       if (result.base) {
         // A complete image also proves absent paths and earlier failed state.
         for (const path of this.ledger.failures.keys()) this.ledger.heal(path, last.sequence);
@@ -661,7 +661,7 @@ export class OpfsFsSync implements FsSync {
         }
       }
     } catch (error) {
-      for (const operation of operations) this.ledger.recordOperation(operation, error);
+      this.ledger.recordBatch(batch, operations, error, this.scheduler.syncedThrough);
       throw error;
     }
   }

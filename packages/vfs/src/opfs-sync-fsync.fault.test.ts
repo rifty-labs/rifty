@@ -67,11 +67,14 @@ function replicaDisk() {
   const disk = new Map<string, ReplicaImage>();
   const gates: Gate[] = [];
   const commits: string[][] = [];
+  /** `performance.now()` at each commit's admission. */
+  const admitted: number[] = [];
   const sink: ReplicaPersistence = {
     assertWritable: () => {},
     commit: async (_ops: readonly PersistOperation[], records: readonly ReplicaRecord[]) => {
       const g = gate();
       gates.push(g);
+      admitted.push(performance.now());
       commits.push(records.map((r) => r.path));
       await g.promise;
       for (const r of records) {
@@ -87,7 +90,7 @@ function replicaDisk() {
     writeFile: () => Promise.reject(new Error('replica writes its image')),
     rm: () => Promise.reject(new Error('replica writes its image')),
   };
-  return { disk, gates, commits, sink, surface };
+  return { disk, gates, commits, admitted, sink, surface };
 }
 
 /** The `i`-th persist's gate, once that persist started. */
@@ -285,8 +288,8 @@ describe('OpfsFsSync.syncFile, replica layout: a sync request joins the spaced b
     release();
   });
 
-  it('a batch that fails after the request answered: the next request for the file or one under a failed directory is EIO, flush reports it, another file is unaffected, a landed save heals it', async () => {
-    const { commits, gates, fs } = await spacedReplica();
+  it('a batch that fails after the request answered: the next request for the file or one under a failed directory is EIO, another file is unaffected; the next batch carries the failed ops again, and its landing heals them', async () => {
+    const { commits, disk, gates, fs } = await spacedReplica();
     fs.mkdirSync('/d');
     fs.writeFileSync('/d/f', new Uint8Array([1]));
     expect(codeOf(() => fs.syncFile('/d/f'))).toBe('answered undefined');
@@ -301,17 +304,12 @@ describe('OpfsFsSync.syncFile, replica layout: a sync request joins the spaced b
     expect(codeOf(() => fs.syncFile('/other'))).toBe('answered undefined');
     const report = fs.flush();
     await vi.advanceTimersByTimeAsync(0);
+    // The program went on past its sync: /other never lands without /d/f.
+    expect(commits[2]).toEqual(['/', '/d', '/d/f', '/d/g', '/other']);
     gates[2]?.open();
     await vi.advanceTimersByTimeAsync(0);
-    const { total, anyFailure } = await report;
-    expect(total).toBeGreaterThan(0);
-    expect(anyFailure?.((p) => p === '/d/f')).toBe(true);
-    // /d and /d/f saved again (the flush's batch carried /d/g, and /d with it; /d/f now):
-    fs.writeFileSync('/d/f', new Uint8Array([4]));
-    void fs.flush();
-    await vi.advanceTimersByTimeAsync(0);
-    gates[3]?.open();
-    await vi.advanceTimersByTimeAsync(0);
+    expect((await report).total).toBe(0);
+    expect(Array.from((disk.get('/d/f') as { bytes: Uint8Array }).bytes)).toEqual([1]);
     expect(codeOf(() => fs.syncFile('/d/f'))).toBe('answered undefined');
   });
 });
@@ -354,6 +352,72 @@ describe('OpfsFsSync.syncFile, replica layout, on the real clock', () => {
     gates[0]?.open();
     expect(await within(() => commits.length === 2)).toBe(true);
     expect(commits[1]).toEqual(['/', '/synced']);
+    release();
+  });
+
+  it('two batches refused in a row: the next carries both again, never the later writes alone', async () => {
+    const { commits, gates, fs } = replica();
+    fs.writeFileSync('/a', new Uint8Array([1]));
+    fs.syncFile('/a');
+    expect(await within(() => commits.length === 1)).toBe(true);
+    gates[0]?.fail(new Error('QuotaExceededError'));
+    await settled(Promise.resolve());
+    fs.writeFileSync('/b', new Uint8Array([2]));
+    void fs.flush();
+    expect(commits[1]).toEqual(['/', '/a', '/b']);
+    gates[1]?.fail(new Error('QuotaExceededError'));
+    await settled(Promise.resolve());
+    fs.writeFileSync('/c', new Uint8Array([3]));
+    const report = fs.flush();
+    expect(commits[2]).toEqual(['/', '/a', '/b', '/c']);
+    gates[2]?.open();
+    expect((await report).total).toBe(0);
+    // Landed: what follows goes alone.
+    fs.writeFileSync('/d', new Uint8Array([4]));
+    void fs.flush();
+    expect(commits[3]).toEqual(['/', '/d']);
+  });
+
+  it('under an install hold with no commit in flight, a request admits the ops before it', async () => {
+    const { commits, fs } = replica();
+    const release = fs.holdSaving();
+    fs.writeFileSync('/held', new Uint8Array([1]));
+    fs.syncFile('/held');
+    expect(await within(() => commits.length === 1)).toBe(true);
+    release();
+  });
+
+  it(`a request after an admission waits out its ${REPLICA_GATHER_MS} ms; a hold after a landed request holds again`, async () => {
+    const { admitted, commits, gates, fs } = replica();
+    fs.writeFileSync('/a', new Uint8Array([1]));
+    fs.syncFile('/a');
+    expect(await within(() => commits.length === 1)).toBe(true);
+    gates[0]?.open();
+    fs.writeFileSync('/b', new Uint8Array([2]));
+    fs.syncFile('/b');
+    expect(await within(() => commits.length === 2)).toBe(true);
+    expect((admitted[1] ?? 0) - (admitted[0] ?? 0)).toBeGreaterThanOrEqual(REPLICA_GATHER_MS - 1);
+    gates[1]?.open();
+    const release = fs.holdSaving();
+    fs.writeFileSync('/c', new Uint8Array([3]));
+    expect(await within(() => commits.length === 3, 5 * REPLICA_GATHER_MS)).toBe(false);
+    release();
+  });
+
+  it('a rewrite after a failed save, under an install hold: the request is EIO, the rewrite still goes and heals it', async () => {
+    const { commits, gates, fs } = replica();
+    fs.writeFileSync('/f', new Uint8Array([1]));
+    fs.syncFile('/f');
+    expect(await within(() => commits.length === 1)).toBe(true);
+    gates[0]?.fail(new Error('QuotaExceededError'));
+    await settled(Promise.resolve());
+    const release = fs.holdSaving();
+    fs.writeFileSync('/f', new Uint8Array([2]));
+    expect(codeOf(() => fs.syncFile('/f'))).toBe("threw EIO EIO: i/o error, fsync '/f'");
+    expect(await within(() => commits.length === 2)).toBe(true);
+    gates[1]?.open();
+    await settled(Promise.resolve());
+    expect(codeOf(() => fs.syncFile('/f'))).toBe('answered undefined');
     release();
   });
 });

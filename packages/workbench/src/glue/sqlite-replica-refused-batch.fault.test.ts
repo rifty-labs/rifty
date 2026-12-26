@@ -26,6 +26,8 @@ const NEW = [11, 21, 31];
 
 /** The disk's answer to the next native write; `refusal` = the native close waits for it, then fails. */
 let refusal: Promise<void> | undefined;
+/** The disk refuses the next commit too: the first write after a refusal. */
+let again = false;
 
 /** OPFS as the replica store sees it: a flat directory of files, each replaced on `close`. */
 function nativeOpfs(files = new Map<string, Uint8Array<ArrayBuffer>>()) {
@@ -46,7 +48,8 @@ function nativeOpfs(files = new Map<string, Uint8Array<ArrayBuffer>>()) {
         close: async () => {
           const refused = refusal;
           if (refused) {
-            refusal = undefined;
+            refusal = again ? Promise.resolve() : undefined;
+            again = false;
             await refused;
             throw new DOMException('refused', 'QuotaExceededError');
           }
@@ -115,6 +118,9 @@ async function over<T>(disk: Map<string, Uint8Array<ArrayBuffer>>, run: () => Pr
     guard = undefined;
     await fs.flush();
     fs.closeAll();
+    // A refusal no commit met is this run's, not the next one's.
+    refusal = undefined;
+    again = false;
   }
 }
 
@@ -136,7 +142,11 @@ it('a batch the disk refuses after SQLite went past its syncs: the last HEAD reo
   expect(total).toBeGreaterThan(4); // journal, pages, its delete
   const outcomes = new Set<string>();
   for (let k = 1; k <= total; k++)
-    for (let j = 1; j <= 2; j++) {
+    for (const [j, twice] of [
+      [1, false],
+      [2, false],
+      [1, true],
+    ] as const) {
       let n = 0;
       let release = () => {};
       const { files: disk, result: answered } = await over(seed, async () => {
@@ -144,6 +154,7 @@ it('a batch the disk refuses after SQLite went past its syncs: the last HEAD reo
           n++;
           const answer = await apply();
           if (n === k) {
+            again = twice;
             refusal = new Promise((resolve) => {
               release = resolve;
             });
@@ -161,8 +172,8 @@ it('a batch the disk refuses after SQLite went past its syncs: the last HEAD reo
       const { result } = await over(disk, () =>
         step<{ integrity: string; values: number[] }>('read'),
       );
-      const at = `k=${k} j=${j}, the program: ${answered.ok ? 'COMMIT' : answered.error}`;
-      expect(result.result?.integrity, at).toBe('ok');
+      const at = `k=${k} j=${j}${twice ? ' twice' : ''}, the program: ${answered.ok ? 'COMMIT' : answered.error}`;
+      expect(result.result?.integrity, `${at}: ${result.error}`).toBe('ok');
       expect([OLD, NEW], `${at}: ${result.result?.values}`).toContainEqual(result.result?.values);
       outcomes.add(String(result.result?.values));
     }

@@ -5,6 +5,22 @@ import { dirnameNormalized } from './path.ts';
 /** `OpfsFsSync`'s exact, uncapped logical-path failures; later successful state heals them. */
 export class PersistLedger {
   readonly failures = new Map<string, TrackedPersistFailure>();
+  /** Replica: the ops of the failed batches since one a sync request covered (ADR-0682 §4). The
+   * program went on past its sync: the next batch captures them again with its own, so it never lands
+   * the later writes without them. */
+  carried: readonly PersistOperation[] = [];
+
+  /** A failed replica batch: its own `operations`, `batch` them and what it carried. */
+  recordBatch(
+    batch: readonly PersistOperation[],
+    operations: readonly PersistOperation[],
+    err: unknown,
+    syncedThrough: number,
+  ): void {
+    for (const operation of operations) this.recordOperation(operation, err);
+    if (this.carried.length > 0 || operations.some(({ sequence }) => sequence <= syncedThrough))
+      this.carried = batch;
+  }
 
   record(
     path: string,
