@@ -357,12 +357,7 @@ export function fdSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
       if (entry.type !== 'dir' || !entry.path) return E_NOTDIR;
       if (!hasRight(entry, RIGHTS_FD_READDIR)) return E_NOTCAPABLE;
       const mirror = syncMirror();
-      // Ordering contract: preview1 cookie semantics require `readdirSync` to
-      // return entries in a stable order between calls. Both backends satisfy
-      // this for a fixed tree (MemoryFsSync: insertion-ordered Map; OpfsFsSync:
-      // FileSystemDirectoryHandle iterator). A backend that reordered between
-      // calls would make paginating guests skip or duplicate; sort-by-name is a
-      // possible future hardening.
+      // Index cookies require stable ordering for an unchanged tree. Read the live list each call.
       let entries: readonly VfsDirent[];
       try {
         entries = mirror.readdirSync(entry.path);
@@ -376,11 +371,9 @@ export function fdSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
       // preview1 dirent (witx: 24 bytes, 8-aligned; the name follows it — wasi-libc, Go, uvwasi):
       //   0: d_next (u64), 8: d_ino (u64), 16: d_namlen (u32), 20: d_type (u8), 21..23 padding
       //
-      // Cookie semantics: each entry emits `d_next = index + 1` (so cookie 0 =
-      // start from the beginning). The guest re-invokes with the last cookie it
-      // kept, so `index >= cookie` is the "still to emit" predicate.
-      for (let i = 0; i < entries.length; i++) {
-        if (BigInt(i) < cookie) continue;
+      // d_next is the next index. Negative i64s restart. Every array index is
+      // exact as a Number, so even a rounded oversized cookie stays past EOF.
+      for (let i = Math.max(0, Number(cookie)); i < entries.length; i++) {
         const dirent = entries[i];
         if (!dirent) continue;
         const nameBytes = enc.encode(dirent.name);
