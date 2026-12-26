@@ -151,19 +151,19 @@ function isIndexed(e: SupportedStatusEntry): boolean {
   return e.status[2] !== '0';
 }
 
-async function stageTrackedChanges(g: Git): Promise<void> {
-  await stageStatusEntries(g, (await strictStatus(g)).filter(isIndexed));
-}
-
 async function stageStatusEntries(
   g: Git,
   entries: readonly SupportedStatusEntry[],
   opts: { force?: boolean } = {},
 ): Promise<void> {
-  // `100` is out of the index already: `remove` would take the files staged under that name.
-  const changed = entries.filter((e) => e.status !== '111' && e.status !== '100');
-  for (const e of changed) if (e.status[1] === '0') await g.remove(e.filepath);
-  const there = changed.filter((e) => e.status[1] !== '0').map((e) => e.filepath);
+  const gone: string[] = [];
+  const there: string[] = [];
+  for (const { filepath, status } of entries) {
+    // `100` is out of the index already: `remove` would take the files staged under that name.
+    if (status === '111' || status === '100') continue;
+    (status[1] === '0' ? gone : there).push(filepath);
+  }
+  if (gone.length > 0) await g.remove(gone);
   if (there.length > 0) await g.add(there, opts);
 }
 
@@ -322,7 +322,7 @@ async function doAdd(
   }
   // `git add -u` (no pathspec) → stage tracked modifications + deletions only.
   if (plan.update && pathspecs.length === 0) {
-    await stageTrackedChanges(g);
+    await stageStatusEntries(g, (await strictStatus(g)).filter(isIndexed));
     return 0;
   }
   if (pathspecs.length === 0) {
@@ -768,7 +768,7 @@ async function doGitRm(
     ctx.stderr.write(failure);
     return 128;
   }
-  for (const p of removals) await g.remove(p);
+  await g.remove(removals);
   return 0;
 }
 
