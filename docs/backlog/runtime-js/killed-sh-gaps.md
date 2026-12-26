@@ -23,6 +23,7 @@ Found by the review of PR #1492 (2026-12-26) against Node 24.16.0 and dash 0.5.1
 | `spawn('exec node server.js', {shell: true})`, then `pkill -f server.js` | one process: `SIGTERM` once | `ps` lists `sh` and the program, both match: `SIGTERM` twice, so a `once('SIGTERM')` listener is cut by the second. `pkill -x sh` ends the program too; `exec pkill -f x` finds the `sh` it replaced, itself |
 | `npm run server &`, then `pkill -f server` (or `kill $(pgrep -f server)`), the script `node server.js` | `SIGTERM` once: npm's own goes to the script's `sh` | twice: the job passes its signal to its programs (`shell-processes.ts`), and `pkill` sends them their own. A `once` listener was not cut in 3 runs of 3 |
 | `sh start.sh` with `exec node server.js` in it, a Worker of its own | the row is `node server.js` | the row stays `sh start.sh`: `pkill -f start.sh` finds it, `pkill -f server.js` does not |
+| `spawn('timeout', ['10', 'node', 'x.js'])` ended by `SIGKILL` (GNU 9.7) | the program goes on | it ends too, as on `main` |
 | the program writes to a pipe `exec` closed at its `timeout` | `EPIPE` | the bytes are dropped |
 
 ## Next

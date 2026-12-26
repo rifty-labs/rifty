@@ -52,7 +52,7 @@ const run = (line) => new Promise((done) => {
   child.on('close', () => done(console.log([line, ...log].join(' | '))));
 });
 (async () => {
-  for (const line of ['exec node server.cjs', 'exec node plain.cjs', 'node reader.cjs; echo after']) await run(line);
+  for (const line of ['exec node server.cjs', 'exec node plain.cjs', 'node reader.cjs; echo after', 'exec sh -c "node reader.cjs; echo after"']) await run(line);
 })();`,
   // Each tree is killed when its server runs; its lines are those of the pipe, its end last.
   'tree-kill.cjs': `const { spawn } = require('node:child_process');
@@ -107,6 +107,7 @@ sh over a node tree |  | SIGTERM | server ready | killed undefined | server clos
     `exec node server.cjs | server ready | server closing | server closed | exit 3,
 exec node plain.cjs | server ready | exit ,SIGTERM
 node reader.cjs; echo after | server ready | exit ,SIGTERM | stdin ended
+exec sh -c "node reader.cjs; echo after" | server ready | exit ,SIGTERM | stdin ended
 `,
   ],
   ['npm run -s dev', concurrently('0', 'node server.cjs')],

@@ -265,6 +265,30 @@ describe('ProcessManager.signal', () => {
       expect([child.signalCode, sh.signalCode]).toEqual(['SIGKILL', null]);
     });
 
+    it('dies alone with the program that `exec` put in its place', async () => {
+      const manager = new ProcessManager();
+      const { sh, child, events } = shell(manager);
+      const outer = manager.spawn('sh', () => new Promise<void>(() => {}), undefined, {
+        childrenOutlive: true,
+      });
+      const inner = manager.spawn('sh', () => new Promise<void>(() => {}), outer.pid, {
+        childrenOutlive: true,
+      });
+      const program = manager.spawn('node', untilKilled, inner.pid);
+      await Promise.resolve();
+      manager.replaced(outer.pid, inner.pid);
+      expect(outer.signal('SIGTERM')).toBe(true);
+      expect([outer.signalCode, inner.signalCode]).toEqual(['SIGTERM', 'SIGTERM']);
+      expect([program.signalCode, sh.signalCode, child.signalCode, events]).toEqual([
+        null,
+        null,
+        null,
+        [],
+      ]);
+      expect(outer.kill('SIGKILL')).toBe(true);
+      expect(program.signalCode).toBe('SIGKILL');
+    });
+
     it('takes its orphans with it when the host ends the tree, or its parent ends', async () => {
       for (const how of ['tree', 'parent'] as const) {
         const manager = new ProcessManager();
