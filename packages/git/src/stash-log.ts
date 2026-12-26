@@ -62,11 +62,21 @@ export async function mendStashLog(repo: Repo): Promise<void> {
 
 /** Writes nothing, as in git: the shell runs it outside the repository's turn. */
 export async function listStashes(repo: Repo): Promise<StashEntry[]> {
+  const line = /^\w+ (\w+) ([^\t\n]*) ?<([^\t\n]*)> (\d+) ([+-])(\d\d)(\d\d)(?:\t([^\n]*))?$/;
   const lines = mended(await read(repo))
     .split('\n')
     .filter(Boolean)
     .reverse();
-  return lines.map((line, index) => ({ index, message: line.split('\t')[1] ?? '' }));
+  return lines.flatMap((text, index) => {
+    const found = line.exec(text);
+    // `pop stash@{1}` counts such a line, so the numbers do too.
+    if (!found) return [];
+    const [, oid = '', name = '', email = '', at, sign, hours, minutes, message = ''] = found;
+    const offset = Number(hours) * 60 + Number(minutes);
+    const timezoneOffset = sign === '+' && offset > 0 ? -offset : offset;
+    const by = { name: name.trimEnd(), email, timestamp: Number(at), timezoneOffset };
+    return [{ index, oid, message, by }];
+  });
 }
 
 /** The commit `oid` as the newest stash. */

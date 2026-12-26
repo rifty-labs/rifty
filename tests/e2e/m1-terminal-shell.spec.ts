@@ -174,16 +174,16 @@ test.describe('M1 - terminal shell', () => {
     await bootProjectFiles(page);
     // Tool-owned readiness anchors the terminal in the steady streaming state.
     await expectDefaultViteReady(page);
-    const before = await terminalBuffer(page);
+    // A command is refused aloud. Vite's rows are above the refusal: what follows it is the Enters'.
+    await insertTerminalLineSettled(page, 'echo hi');
+    const afterRefusal = async () => (await terminalBuffer(page)).split(' is busy\r\n')[1];
+    await expect.poll(afterRefusal).toBe('> ');
 
-    await page.locator('[data-testid="terminal"]').click();
+    // A prompt each, no more: the second Enter's comes after all the first one prints.
     await page.keyboard.press('Enter');
-    await page.waitForTimeout(250);
-
-    const after = await terminalBuffer(page);
-    expect(after).not.toContain('terminal is busy');
-    expect(terminalPromptCount(after)).toBe(terminalPromptCount(before) + 1);
-    expect(after).not.toMatch(/(?:^|\n)> \n\n> /u);
+    await expect.poll(afterRefusal).toBe('> \r\n> ');
+    await page.keyboard.press('Enter');
+    await expect.poll(afterRefusal).toBe('> \r\n> \r\n> ');
   });
 
   test('empty Enter in an idle terminal submits without blank prompt rows', async ({ page }) => {
@@ -203,7 +203,7 @@ test.describe('M1 - terminal shell', () => {
 
     const after = await terminalBuffer(page, shell);
     expect(terminalPromptCount(after)).toBe(terminalPromptCount(before) + 3);
-    expect(after).not.toMatch(/(?:^|\n)> \n\n> /u);
+    expect(after).not.toMatch(/(?:^|\n)> \r\n\r\n> /u);
   });
 
   test('terminal tabs switch between their own buffers', async ({ page }) => {

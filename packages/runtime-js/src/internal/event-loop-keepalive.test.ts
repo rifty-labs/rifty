@@ -11,9 +11,7 @@ import {
   awaitDrain,
   beginNodeEvalExplicitExit,
   beginNodeEvalUnhandled,
-  installEventLoopKeepalive,
-  installUnhandledErrorTrap,
-  installUnhandledRejectionTrap,
+  readByLoop,
   recordRejection,
   ref,
   registerNodeEvalDrainLifecycle,
@@ -21,6 +19,11 @@ import {
   resetKeepalive,
   unref,
 } from './event-loop-keepalive.ts';
+import {
+  installEventLoopKeepalive,
+  installUnhandledErrorTrap,
+  installUnhandledRejectionTrap,
+} from './realm-error-traps.ts';
 
 afterEach(() => {
   resetKeepalive();
@@ -51,6 +54,49 @@ describe('event-loop keepalive', () => {
     const next = awaitDrain({ scheduleMacrotask: (callback) => queue.push(callback) });
     queue.shift()!();
     await expect(next).rejects.toThrow('next invocation');
+  });
+
+  it('a signal waits for the verdict on an idle loop: dropped at its end, read if it goes on', async () => {
+    const queue: Array<() => void> = [];
+    const scheduleMacrotask = (task: () => void) => queue.push(task);
+    const read: string[] = [];
+    const ends = awaitDrain({ scheduleMacrotask });
+    readByLoop(() => read.push('last work'));
+    queue.shift()!();
+    readByLoop(() => read.push('idle confirmed'));
+    queue.shift()!();
+    await expect(ends).resolves.toBeUndefined();
+    expect([read, queue]).toEqual([[], []]);
+
+    ref();
+    const goesOn = awaitDrain({ scheduleMacrotask });
+    readByLoop(() => read.push('held'));
+    expect(read).toEqual(['held']);
+    unref();
+    readByLoop(() => read.push('idle'));
+    readByLoop(() => {
+      throw new Error('listener');
+    });
+    ref();
+    queue.shift()!();
+    queue.shift()!();
+    // A task of its own: the drain goes on after a listener's throw.
+    expect(() => queue.shift()!()).toThrow('listener');
+    expect(read).toEqual(['held', 'idle']);
+    unref();
+    queue.shift()!();
+    queue.shift()!();
+    await expect(goesOn).resolves.toBeUndefined();
+    // A server listens: the drain no longer judges the loop.
+    let released = false;
+    const resident = awaitDrain({ scheduleMacrotask, released: () => released });
+    readByLoop(() => read.push('before'));
+    released = true;
+    queue.shift()!();
+    await expect(resident).resolves.toBeUndefined();
+    queue.shift()!();
+    readByLoop(() => read.push('after'));
+    expect(read.slice(-2)).toEqual(['before', 'after']);
   });
 
   it('holds eval flush until caller-owned handles and timer refs both drain', async () => {

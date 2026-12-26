@@ -1,4 +1,4 @@
-/** Which lines changed between two files, as `git merge` sees it: its histogram diff. */
+/** Which lines changed between two files, as git sees it. */
 import { keepMost } from './shortest-edit.ts';
 
 /** `before` lines from index `at` on are replaced by `after` lines from index `to` of the other list. */
@@ -12,7 +12,12 @@ export interface Change {
 /** A line met more often is no anchor. */
 const RARE = 64;
 
-export function diffLines(before: readonly string[], after: readonly string[]): Change[] {
+/** `by`: `git merge` holds on to rare lines (its histogram diff), `git diff` keeps the most lines. */
+export function diffLines(
+  before: readonly string[],
+  after: readonly string[],
+  by: 'rare' | 'most',
+): Change[] {
   const numbers = new Map<string, number>();
   const numbered = (lines: readonly string[]): Int32Array =>
     Int32Array.from(lines, (line) => {
@@ -23,11 +28,13 @@ export function diffLines(before: readonly string[], after: readonly string[]): 
   const [a, b] = [numbered(before), numbered(after)];
   const changedA = new Uint8Array(a.length).fill(1);
   const changedB = new Uint8Array(b.length).fill(1);
-  keepRare(a, b, changedA, changedB, numbers.size);
   const tally = new Int32Array(numbers.size);
+  if (by === 'rare') keepRare(a, b, changedA, changedB, numbers.size);
+  else keepMost(a, b, changedA, changedB, tally);
   let [keptA, keptB] = [keptIn(changedA), keptIn(changedB)];
-  [keptA, keptB] = settle(a, b, keptA, keptB, tally);
-  [keptB, keptA] = settle(b, a, keptB, keptA, tally);
+  const again = by === 'rare' ? tally : undefined;
+  [keptA, keptB] = settle(a, b, keptA, keptB, again);
+  [keptB, keptA] = settle(b, a, keptB, keptA, again);
 
   const changes: Change[] = [];
   let [at, to] = [0, 0];
@@ -136,14 +143,15 @@ function groupsOf(kept: readonly number[]): Group[] {
 
 /**
  * The groups at their final places: the lowest one, or the lowest that faces a group of the other
- * list. Two that came to face each other are compared again. Answers the kept lines of both lists.
+ * list. Given a `tally`, two that came to face each other are compared again, as a merge does.
+ * Answers the kept lines of both lists.
  */
 function settle(
   lines: Int32Array,
   others: Int32Array,
   kept: readonly number[],
   keptOthers: readonly number[],
-  tally: Int32Array,
+  tally?: Int32Array,
 ): [number[], number[]] {
   const groups = groupsOf(kept);
   // The kept lines of the other list down to the last that were new; below them `keptOthers` holds.
@@ -191,7 +199,7 @@ function settle(
 
     let pieces: readonly Group[] = [{ gap: 0, size }];
     const [start, first, end] = [above + place, line(place - 1) + 1, line(place)];
-    if (end > first && (place !== began + fresh || size !== had)) {
+    if (tally && end > first && (place !== began + fresh || size !== had)) {
       const mine = new Uint8Array(size).fill(1);
       const other = new Uint8Array(end - first).fill(1);
       keepMost(

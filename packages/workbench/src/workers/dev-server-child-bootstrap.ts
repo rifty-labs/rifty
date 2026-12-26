@@ -12,7 +12,7 @@
  * source), never globalThis.process.env.
  */
 import { registerBuiltins } from '@riftydev/io';
-import { globalProcessManager, readKernelProcessSpec, readKernelSyncApi } from '@riftydev/kernel';
+import { readKernelProcessSpec, readKernelSyncApi } from '@riftydev/kernel';
 import { atGuestDeath } from '@riftydev/kernel/internal';
 import { netBuiltins, realmHeld } from '@riftydev/net/internal/builtins';
 import { sqliteBuiltins } from '@riftydev/net/internal/sqlite-builtins';
@@ -29,6 +29,7 @@ import { createShellChildCommands } from '@riftydev/shell/child-commands';
 import { syncMirror } from '@riftydev/vfs/internal';
 import { setSyncMirror } from '@riftydev/vfs/internal';
 import { npmCommands } from '../glue/npm-entry.ts';
+import { processTable } from '../glue/shell-processes.ts';
 import { installSqliteFiles } from '../glue/sqlite-files.ts';
 import { sqliteCall } from '../glue/sqlite-owner.ts';
 import { installSqliteWasmSyncProvider } from '../glue/sqlite-wasm-provider.ts';
@@ -97,7 +98,7 @@ async function bootstrapDevServerChild(): Promise<void> {
   installChildCommandExecutor(
     createShellChildCommands({
       ...npmCommands(() => c.nodeWorkerRuntime),
-      signal: (pid, signal) => globalProcessManager.signal(pid, signal),
+      processes: processTable,
     }),
   );
 

@@ -10,8 +10,8 @@ import type { CommandContext } from '../types.ts';
 import { type PathspecMapper, renderCheckoutOrFatal } from './_git-checkout.ts';
 import { isNotFound } from './_git-errors.ts';
 import { GitUsageError, type VerbOptions, lacking, parseOptions } from './_git-options.ts';
+import { assertOnlyNamed, isPattern } from './_git-pathspec.ts';
 import { quotePath, quotesHigh } from './_git-quote.ts';
-import { hasGlobMeta } from './_glob.ts';
 
 type Git = ReturnType<typeof makeGit>;
 
@@ -42,6 +42,7 @@ interface StatusPlan {
   readonly nul: boolean;
   readonly untracked?: string;
   readonly specs: string[];
+  readonly operands: readonly string[];
 }
 
 /** What rifty does anyway: it names no renames and looks into no submodule (compat: git.md). */
@@ -77,7 +78,7 @@ function parseStatus(args: readonly string[], mapPathspec: PathspecMapper): Stat
     } else if (!AS_ASKED.includes(name)) throw lacking(STATUS, name);
   }
   const specs = operands.map((operand) => {
-    if (operand.startsWith(':') || hasGlobMeta(operand)) throw lacking(STATUS, 'pathspec');
+    if (isPattern(operand)) throw lacking(STATUS, 'pathspec');
     return mapPathspec(operand);
   });
   return {
@@ -86,6 +87,7 @@ function parseStatus(args: readonly string[], mapPathspec: PathspecMapper): Stat
     nul,
     ...(untracked === undefined ? {} : { untracked }),
     specs: specs.length > 0 ? specs : ['.'],
+    operands,
   };
 }
 
@@ -270,6 +272,7 @@ export async function doStatus(
   try {
     const plan = parseStatus(args.slice(1), mapPathspec);
     const { format, nul, specs } = plan;
+    await assertOnlyNamed(g, 'status', plan.operands, mapPathspec, { disk: true });
     // git reads the config, and stops at a wrong word, also where `-u` is given.
     const configured = untrackedMode(
       (await g.getConfig('status.showUntrackedFiles', 'true')) ?? 'normal',

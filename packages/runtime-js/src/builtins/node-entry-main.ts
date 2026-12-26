@@ -32,11 +32,27 @@ export function refuseInputType(): void {
   );
 }
 
-/** Node `runEntryPointWithESMLoader`: an ES module main guest code started; its failure is the process's. */
-export async function runEsmMain(importMain: () => Promise<unknown>): Promise<void> {
+/** Node `runEntryPointWithESMLoader`: the `--import` modules, one after another, from the cwd as it is now. */
+export async function importPreloads(loader: ModuleLoader): Promise<void> {
+  const cwd = (globalThis.process as { cwd(): string }).cwd();
+  const from = cwd === '/' ? cwd : `${cwd}/`;
+  for (const specifier of nodeStartupOptions().imports) {
+    startCpuTime();
+    await loader.import(specifier, from);
+  }
+}
+
+/** The same for an ES module main guest code started; its failure is the process's. */
+export async function runEsmMain(
+  loader: ModuleLoader,
+  importMain: () => Promise<unknown>,
+): Promise<void> {
   try {
     // Refused as a rejection: Node reports it after `runMain` returned.
-    const refused = nodeStartupOptions().inputType !== undefined;
+    const { imports, inputType } = nodeStartupOptions();
+    const refused = inputType !== undefined;
+    if (imports.length > 0) await importPreloads(loader);
+    startCpuTime();
     await (refused ? (async () => refuseInputType())() : importMain());
   } catch (error) {
     const outcome = dispatchUncaughtException(error, 'unhandledRejection');

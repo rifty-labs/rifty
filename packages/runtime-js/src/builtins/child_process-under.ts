@@ -56,10 +56,11 @@ export function spawnUnder(
     });
   }
   releaseOwnerLoop(child);
+  if (stdio.replaces && child.pid !== undefined) globalProcessManager.replaced(ppid, child.pid);
   if (copied) copyStdin(stdio.stdin as ChildCommandStdinReader, child);
   return new Promise((resolve) => {
     const kill = (): void => {
-      // The program died of a signal: its child has it too, and may still handle it.
+      // The program died of a signal: its child is no part of that. It may have it too, and handle it.
       if (!globalProcessManager.signals.isDying(ppid)) child.kill('SIGTERM');
     };
     stdio.signal?.addEventListener('abort', kill, { once: true });

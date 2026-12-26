@@ -310,10 +310,12 @@ export function timeout(programs: EnvPrograms, parts: TimeoutParts): ShellComman
       return found && mortal(found, under.cut, parts);
     };
     const either = ctx.signal && eitherSignal(ctx.signal, under.over);
-    // A child of `timeout`, which stays: it takes neither the process of `exec` nor the job's.
-    const { replaces: _, process, ...rest } = ctx;
+    // A child of `timeout`, which stays: it takes neither the process of `exec` nor the job's. What
+    // is sent to a `timeout` that is the process itself is passed on to it.
+    const { replaces, process, ...rest } = ctx;
     const at: CommandContext = {
       ...rest,
+      ...(replaces && { replaces: 'place' }),
       ...(process && { process: { ...process, replace: false } }),
       foreground: under,
       signal: either?.signal ?? under.over,

@@ -33,16 +33,44 @@ export interface LogEntry {
   committer: GitIdentity;
   tree: string;
   parents: string[];
+  /** Those the commit names, where the fetch ended: `parents` is empty there. */
+  unfetched?: string[];
+  /** Listed for the left of `a...b`. */
+  left?: boolean;
+  /** Header lines after the committer: a signature, a tag that was merged. */
+  more?: readonly string[];
+}
+
+/** A path git reads as a name and as a pattern, `app/[slug]/page.tsx`: `log` takes the name. */
+export interface BracketPath {
+  readonly path: string;
+  /** Which of its names, from 0, is the first to have brackets. */
+  readonly level: number;
+  /** Where another name there fits, `log` refuses: git lists that one too. */
+  readonly pattern: RegExp;
 }
 
 /** Options for `log()` history traversal. */
 export interface LogOptions {
-  ref?: string;
-  /** Leaves out what this revision reaches: `git log <not>..<ref>`. */
-  not?: string;
+  /** In git's words: `main`, `v1..main`, `side...main`, `^v1`. HEAD when absent. */
+  ref?: string | readonly string[];
   depth?: number;
-  /** A file or a directory. */
-  filepath?: string;
+  /** Commits passed over before the first. */
+  skip?: number;
+  /** Files or directories; '.' is the whole tree. */
+  filepath?: string | readonly (string | BracketPath)[];
+  firstParent?: boolean;
+  /** Merges only, or none. */
+  merges?: boolean;
+}
+
+/** A ref, and the commit it leads to if there is one. */
+export interface GitRef {
+  readonly ref: string;
+  readonly oid: string;
+  readonly commit?: string;
+  /** The repository does not have the object. */
+  readonly lost?: true;
 }
 
 /**
@@ -230,9 +258,16 @@ export interface DiffHunk {
 export interface DiffEntry {
   filepath: string;
   change: DiffChange;
+  /** Six digits; none on a side the file is not on. */
+  oldMode?: string;
+  newMode?: string;
   hunks: DiffHunk[];
   /** Binary content — rendered as git's `Binary files … differ` (no text hunks). */
   binary?: boolean;
+  /** Added and deleted lines, a missing newline at the end told apart; none of binary content. */
+  lines?: { added: number; deleted: number };
+  /** Bytes before and after, of binary content. */
+  sizes?: [before: number, after: number];
 }
 
 /** Which trees `diff()` compares. */
@@ -316,6 +351,9 @@ export type StashOp = 'push' | 'pop' | 'apply' | 'drop' | 'list' | 'clear' | 'cr
 export interface StashEntry {
   index: number;
   message: string;
+  oid: string;
+  /** Who made the entry, and when. */
+  by: GitIdentity;
 }
 
 export type BranchInput =

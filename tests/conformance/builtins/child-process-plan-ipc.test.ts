@@ -126,13 +126,16 @@ describe('child_process finite ps/kill gap siblings', () => {
   beforeAll(() =>
     installChildCommandExecutor(
       createShellChildCommands({
-        signal: (pid, signal) => globalProcessManager.signal(pid, signal),
+        processes: {
+          list: () => globalProcessManager.snapshot(),
+          signal: (pid, signal) => globalProcessManager.signal(pid, signal),
+        },
       }),
     ),
   );
   afterAll(() => installChildCommandExecutor(null));
 
-  it.each(['ps -ef', 'ps -A -o pid,ppid', 'ps aux'])(
+  it.each(['ps -ef', 'ps -A -o pid,comm', 'ps aux'])(
     'keeps unsupported exec form %s loud instead of reporting ENOENT',
     async (command) => {
       const result = await readExec(command);
@@ -142,6 +145,19 @@ describe('child_process finite ps/kill gap siblings', () => {
       expect(result.stderr).not.toMatch(/ENOENT/i);
     },
   );
+
+  it('prints the columns ps -o names, in its order', async () => {
+    const { error, stdout, stderr } = await readExec('ps -A -o pid,ppid');
+
+    expect({ error, stderr }).toEqual({ error: null, stderr: '' });
+    // The width of a column follows the machine's pid_max, its place the line.
+    const rows = stdout
+      .trimEnd()
+      .split('\n')
+      .map((row) => row.trim().split(/ +/));
+    expect(rows[0]).toEqual(['PID', 'PPID']);
+    expect(rows).toContainEqual(['1', '0']);
+  });
 
   it('keeps the spawn sibling of unsupported ps formats equally loud', async () => {
     const child = spawn('ps', ['-ef']);
@@ -159,20 +175,36 @@ describe('child_process finite ps/kill gap siblings', () => {
     expect(stderr).not.toMatch(/ENOENT/i);
   });
 
-  it.each([[['-TERM', '2']], [['-USR2']], [['-USR2', '-2']], [['2']]])(
-    'keeps `kill` as a program loud outside its one form: %j',
-    async (args) => {
-      const child = spawn('kill', args);
-      let stderr = '';
-      child.stderr.on('data', (chunk) => {
-        stderr += new TextDecoder().decode(chunk as Uint8Array);
-      });
-      const code = await new Promise((resolve) => child.on('close', resolve));
+  // `kill` as a program is procps 4.0.4's.
+  it.each([
+    [['-TERM', '2147483646'], 'kill: (2147483646): No such process\n'],
+    [['-USR2', '1'], 'kill: (1): Operation not permitted\n'],
+    [['-USR2'], '\nUsage:\n kill [options] <pid> [...]\n'],
+    [['x'], "kill: failed to parse argument: 'x'\n"],
+  ])('spawn(`kill`, %j) answers as procps', async (args, text) => {
+    const child = spawn('kill', args);
+    let stderr = '';
+    child.stderr.on('data', (chunk) => {
+      stderr += new TextDecoder().decode(chunk as Uint8Array);
+    });
+    const code = await new Promise((resolve) => child.on('close', resolve));
 
-      expect(code).toBe(1);
-      expect(stderr).toMatch(/NotImplementedError.*child_process.*kill/i);
-    },
-  );
+    expect(code).toBe(1);
+    expect(stderr).toBe(text);
+  });
+
+  // Node 24 on Linux: dash stays under its command, so its own line matches.
+  it('pgrep and pkill from a program: not itself, but the sh exec runs them in', async () => {
+    const spawned = spawn('pgrep', ['-f', 'some-server']);
+    expect(await new Promise((resolve) => spawned.on('close', resolve))).toBe(1);
+    expect((await readExec('pgrep -af some-server')).stdout).toMatch(
+      /^\d+ \/bin\/sh -c pgrep -af some-server\n$/u,
+    );
+    expect((await readExec('pkill -f some-server')).error).toMatchObject({
+      code: null,
+      signal: 'SIGTERM',
+    });
+  });
 
   // sh's own `kill` runs under exec; as dash 0.5.12, an empty line after a kill(2) error included.
   it.each([

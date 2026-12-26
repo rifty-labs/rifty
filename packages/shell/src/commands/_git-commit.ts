@@ -20,8 +20,9 @@ import { warnSkippedHooks } from './_git-hooks.ts';
 import { authorFrom, committerFrom, formatDate } from './_git-identity.ts';
 import { isEmptyMessage, tidy } from './_git-message.ts';
 import { GitUsageError, type VerbOptions, lacking, parseOptions } from './_git-options.ts';
+import { assertOnlyNamed, isPattern } from './_git-pathspec.ts';
 import { quotePath, quotesHigh } from './_git-quote.ts';
-import { hasGlobMeta } from './_glob.ts';
+import { changedLine } from './_git-stat.ts';
 import { commandFileSystem, readAllStdin, strerror } from './_shared.ts';
 
 type Git = ReturnType<typeof makeGit>;
@@ -197,25 +198,15 @@ function selection(
   return { missing, taken, only, after };
 }
 
-const counted = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
-
 function statLines(stats: readonly FileStat[], name: (path: string) => string): string[] {
   if (stats.length === 0) return [];
-  const sum = (key: 'added' | 'deleted'): number =>
-    stats.reduce((total, { lines }) => total + (lines?.[key] ?? 0), 0);
-  const [added, deleted] = [sum('added'), sum('deleted')];
-  const total = [
-    `${counted(stats.length, 'file')} changed`,
-    ...(added > 0 || deleted === 0 ? [`${counted(added, 'insertion')}(+)`] : []),
-    ...(deleted > 0 || added === 0 ? [`${counted(deleted, 'deletion')}(-)`] : []),
-  ];
   const modes = stats.flatMap(({ filepath, oldMode, newMode }) => {
     if (oldMode === newMode) return [];
     if (oldMode === undefined) return [`create mode ${newMode} ${name(filepath)}`];
     if (newMode === undefined) return [`delete mode ${oldMode} ${name(filepath)}`];
     return [`mode change ${oldMode} => ${newMode} ${name(filepath)}`];
   });
-  return [total.join(', '), ...modes].map((line) => ` ${line}\n`);
+  return [changedLine(stats), ...modes.map((line) => ` ${line}\n`)];
 }
 
 const who = ({ name, email }: GitIdentity): string => `${name} <${email}>`;
@@ -233,7 +224,7 @@ async function summary(g: Git, oid: string, amend: boolean, high: boolean): Prom
     ...(amend ? [` Date: ${formatDate(author)}\n`] : []),
     ...(parents.length > 1
       ? []
-      : statLines(await g.commitStat(oid), (path) => quotePath(path, high))),
+      : statLines(await g.changedFiles(parents[0], oid), (path) => quotePath(path, high))),
   ].join('');
 }
 
@@ -259,9 +250,10 @@ async function commit(
   const prior = amend ? (await g.log({ depth: 1 }).catch(storageFailureOr([])))[0] : undefined;
   if (amend && prior === undefined) throw new GitUsageError('You have nothing to amend.', 128);
   const specs = operands.map((operand) => {
-    if (operand.startsWith(':') || hasGlobMeta(operand)) throw lacking(COMMIT, 'pathspec');
+    if (isPattern(operand)) throw lacking(COMMIT, 'pathspec');
     return mapPathspec(operand);
   });
+  await assertOnlyNamed(g, 'commit', operands, mapPathspec, { disk: true });
   const [, name = '', email] = /^([^<]*)<([^>]*)>/.exec(plan.author ?? '') ?? [];
   const named =
     email === undefined ? undefined : { name: name.replace(/^[ \t]+|[ \t]+$/g, ''), email };
