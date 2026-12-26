@@ -10,7 +10,8 @@
  * after the walk reaches the program as the store's `ELINK` (backlog
  * `vfs/link-put-after-the-walk-is-elink.md`).
  */
-import { type FsSync, MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
+import type { FsSync } from '@riftydev/vfs';
+import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it } from 'vitest';
 import fs from './fs.ts';
 
