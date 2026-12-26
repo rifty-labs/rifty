@@ -45,11 +45,27 @@ export function decodeText(bytes: Uint8Array, known = looseText(bytes)): string 
 
 /** The bytes `decodeText` read `text` from. */
 export function encodeText(text: string): string | Uint8Array {
-  if (!hasStrayByte(text)) return text;
-  const bytes: number[] = [];
-  for (const char of text) {
-    if (STRAY.test(char)) bytes.push(char.charCodeAt(0) - 0xdc00);
-    else bytes.push(...encoder.encode(char));
+  const first = text.search(STRAY);
+  if (first === -1) return text;
+  // UTF-8 takes at most three bytes per UTF-16 code unit.
+  const bytes = new Uint8Array(3 * text.length);
+  let written = 0;
+  let from = 0;
+  const span = (end: number) => {
+    if (from < end) {
+      written += encoder.encodeInto(text.slice(from, end), bytes.subarray(written)).written;
+    }
+  };
+  for (let i = first; i < text.length; ) {
+    const point = text.codePointAt(i)!;
+    if (point >= 0xdc80 && point <= 0xdcff) {
+      span(i);
+      bytes[written++] = point - 0xdc00;
+      from = i + 1;
+    }
+    // A pair's second code unit can look like a stray byte.
+    i += point > 0xffff ? 2 : 1;
   }
-  return Uint8Array.from(bytes);
+  span(text.length);
+  return bytes.slice(0, written);
 }
