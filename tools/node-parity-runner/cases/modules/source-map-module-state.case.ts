@@ -24,9 +24,9 @@ const kept = names.map((name) => globalThis[name]); const { pathToFileURL, fileU
 const failing = (name) => () => { throw new Error('patched ' + name); };
 names.forEach((name) => { globalThis[name] = failing(name); });
 url.pathToFileURL = failing('pathToFileURL'); url.fileURLToPath = failing('fileURLToPath');
-let text; const { from } = Buffer; Buffer.from = failing('Buffer.from');
+let text; const { from } = Buffer; const { toString } = Buffer.prototype; Buffer.from = failing('Buffer.from'); Buffer.prototype.toString = failing('toString');
 try { text = make().stack; } catch (e) { text = 'threw ' + e.message; }
-Buffer.from = from;
+Buffer.from = from; Buffer.prototype.toString = toString;
 names.forEach((name, i) => { globalThis[name] = kept[i]; }); Object.assign(url, { pathToFileURL, fileURLToPath });
 console.log(top({ stack: text }) ?? text);
 `,
@@ -42,6 +42,7 @@ prototype.findEntry = function (...args) { calls++; return Reflect.apply(findEnt
 const map = new SourceMap(${MAP}); Object.freeze(prototype);
 class Heir extends SourceMap { findEntry() { return {}; } }
 run('heir', () => JSON.stringify([new Heir(${MAP}).findOrigin(1, 1), map.findOrigin(1, 1)]));
+run('any receiver', () => JSON.stringify(prototype.findOrigin.call({ findEntry: () => ({}) }, 1, 1)));
 Object.prototype.lineLengths = [1]; run('inherited', () => new SourceMap(${MAP}).lineLengths); delete Object.prototype.lineLengths;
 run('entry', () => map.findEntry(0, 0).originalSource + ' ' + inspect(map));
 run('stack', () => top(require('./inline.js').run()) + ' ' + (calls > 1));
@@ -69,12 +70,17 @@ import('./parent.mjs').then(({ run: make }) => { process.setSourceMapsEnabled(tr
 const fs = require('node:fs'); const file = require.resolve('./inline.js');
 const first = require(file); delete require.cache[file]; const text = fs.readFileSync(file);
 fs.writeFileSync(file, ${JSON.stringify(`${RUN}const s = "${LINK}";`)});
-run('both', () => top(first.run()) + top(require(file).run())); fs.writeFileSync(file, text);
+run('both', () => top(first.run()) + top(require(file).run()));
+fs.writeFileSync(file, text); delete require.cache[file]; const third = require(file); delete require.cache[file];
+fs.writeFileSync(file, ${JSON.stringify(`${LINK}data:application/json;base64`)});
+run('failed', () => require(file)); run('stays', () => top(third.run()) + Boolean(m.findSourceMap(file)));
+fs.writeFileSync(file, text);
 `,
   // A stack through the file a \`sourceURL\` names.
   'alias.cjs': `
 const path = require('node:path'); const target = path.resolve('plain.js'); const own = new m('virtual');
 own._compile('//# source' + 'URL=file://' + target + '\\n' + ${JSON.stringify(RUN + INLINE)}, path.resolve('virtual.js'));
+own._compile(${JSON.stringify(RUN + INLINE)}, path.resolve('virtual.js'));
 run('alias', () => top(require('./plain.js').run()).replace(target, 'plain.js') + Boolean(m.findSourceMap(target)));
 `,
   'hook.cjs': `

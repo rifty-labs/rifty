@@ -41,6 +41,7 @@ const TAILS = [
   `//# source${''}MappingURL =b`,
   '`',
   '0;',
+  'function f() { new.target; }',
 ];
 const AROUND = [
   ['const x = `', '`;'],
@@ -66,5 +67,5 @@ it.each(texts)('%j', (text) => {
   } catch {
     return; // Never loaded.
   }
-  expect(magicComment(text, 'sourceMappingURL')).toBe(script.sourceMapURL);
+  expect(magicComment(text, 'sourceMappingURL', 'commonjs')).toBe(script.sourceMapURL);
 });

@@ -24,10 +24,10 @@ export interface MappedFile {
   readonly support: SourceMapsSupport;
 }
 
-/** The files compiled as one module, by URL, until they are read; Node puts the map on it. */
+/** The files compiled as one module, by URL and alias, until they are read; Node puts the map on it. */
 export type MappedModule = SafeMapLike<string, MappedFile>;
 
-/** By URL, a later load in place of the one before; weak, as Node's cache. */
+/** By URL and alias, a later load in place of the one before; weak, as Node's cache. */
 export type PendingMaps = SafeMapLike<string, SafeWeakRefLike<MappedModule>> &
   Iterable<[string, SafeWeakRefLike<MappedModule>]> & { readonly size: number };
 
@@ -91,8 +91,8 @@ export interface SourceMaps {
   readonly prepareStackTrace: StackFormat;
   /** Takes `modules` out and reads their maps, each as Node did at its load; then `now` holds. */
   keep(modules: PendingMaps, now: SourceMapsSupport): void;
-  /** Whether a kept map names `url` as a source. */
-  isSource(url: string): boolean;
+  /** Whether a kept map has a source a stack writes as `place`. */
+  isSource(place: string): boolean;
 }
 
 export function openSourceMaps(create: CreateNodeSourceMap, host: SourceMapHost): SourceMaps {
@@ -156,6 +156,14 @@ export function openSourceMaps(create: CreateNodeSourceMap, host: SourceMapHost)
     };
   const setSupport = (support: SourceMapsSupport): void =>
     node.setSourceMapsSupport(support.enabled, support);
+  /** As Node's `serializeJSStackFrame` writes it. */
+  function placeOf(source: string): string {
+    try {
+      return source.startsWith('file://') ? fileURLToPath(source) : source;
+    } catch {
+      return source;
+    }
+  }
   return {
     SourceMap,
     findSourceMap: node.findSourceMap,
@@ -176,9 +184,9 @@ export function openSourceMaps(create: CreateNodeSourceMap, host: SourceMapHost)
         setSupport(now);
       }
     },
-    isSource: (source) =>
+    isSource: (place) =>
       Object.values(node.sourceMapCacheToObject() ?? {}).some(({ data }) =>
-        data?.sources.includes(source),
+        data?.sources.some((source) => placeOf(source) === place),
       ),
   };
 }

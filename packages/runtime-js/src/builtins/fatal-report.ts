@@ -13,7 +13,6 @@
  * called from guest code.
  */
 import { syncMirror } from '@riftydev/vfs/internal';
-import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { ModuleLoadError } from '../module-loader/errors.ts';
 import { inspect } from '../repl/inspect.ts';
 import { isMappedSource } from '../source-maps/index.ts';
@@ -101,8 +100,7 @@ function frameKind(frame: string): FrameKind {
   }
   if (location.file === '[eval]') return 'user';
   const path = filePath(location.file);
-  if (isMappedSource(path === null ? location.file : fileURLFromResolvedPath(path).href))
-    return 'user';
+  if (isMappedSource(path ?? location.file)) return 'user';
   // A location rifty's own code runs from (a served URL, the isolate bundle);
   // any other relative name is guest text (a hand-written `stack`): kept.
   if (path === null) return RUNTIME_LOCATION.test(location.file) ? 'runtime' : 'user';

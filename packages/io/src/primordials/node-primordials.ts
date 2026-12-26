@@ -206,6 +206,7 @@ export interface Primordials {
     newTarget: unknown,
   ) => object;
   readonly ReflectGet: (target: object, key: PropertyKey) => unknown;
+  readonly RegExpPrototypeExec: (pattern: RegExp, text: string) => RegExpExecArray | null;
   readonly SafeMap: new <K, V>() => SafeMapLike<K, V> &
     Iterable<[K, V]> & { readonly size: number };
   readonly SafeWeakMap: new <K extends object, V>() => SafeMapLike<K, V>;
@@ -215,6 +216,7 @@ export interface Primordials {
   readonly String: (value: unknown) => string;
   readonly StringPrototypeCodePointAt: Uncurried<number | undefined, [index: number]>;
   readonly StringPrototypeIncludes: Uncurried<boolean, [search: string]>;
+  readonly StringPrototypeLastIndexOf: Uncurried<number, [search: string, from?: number]>;
   readonly StringPrototypeSlice: Uncurried<string, [start: number, end?: number]>;
   readonly StringPrototypeStartsWith: Uncurried<boolean, [search: string]>;
   readonly StringPrototypeTrim: Uncurried<string, []>;

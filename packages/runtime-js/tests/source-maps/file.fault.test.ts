@@ -13,6 +13,7 @@ import { runInNewContext } from 'node:vm';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readRuntimeGlobal } from '../../src/internal/worker-globals.ts';
+import type { SourceMapsRecord } from '../../src/source-maps/index.ts';
 import '../../src/builtins/index.ts'; // transformed here: too long for the first hook on a busy machine
 
 const DIRECTORY_GLOBAL = '__RIFTY_ASSETS_URL';
@@ -23,6 +24,7 @@ const root = mkdtempSync(join(tmpdir(), 'source-map-file-'));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 const MAP = { version: 3, sources: ['a.ts'], names: [], mappings: 'AACA' };
+type Compiled = { _compile(source: string, file: string): void };
 type Load = (path: string) => Record<string, unknown>;
 let directory: string;
 let newProgram: () => Load;
@@ -117,6 +119,21 @@ describe('node-source-map.js', () => {
     expect(told).toHaveLength(1);
   });
 
+  it('the fatal report knows a source by the place a stack writes', () => {
+    copyFileSync(FILE, at());
+    const load = newProgram();
+    maps.startSourceMaps(true);
+    const sources = ['lib.ts?x=2', 'lib~2.ts#a', 'webpack://app/./b.ts'];
+    const own = new (module(load))('/app/own.js') as unknown as Compiled;
+    const map = btoa(JSON.stringify({ ...MAP, sources }));
+    own._compile(`0;\n//# sourceMappingURL=data:application/json;base64,${map}`, '/app/own.js');
+    expect(maps.isMappedSource('/app/lib.ts')).toBe(false);
+    expect(module(load).findSourceMap('/app/own.js')).toBeDefined();
+    for (const place of ['/app/lib.ts', '/app/lib~2.ts', 'webpack://app/b.ts'])
+      expect(maps.isMappedSource(place), place).toBe(true);
+    expect(maps.isMappedSource('/app/own.js')).toBe(false);
+  });
+
   it('a stack is read whatever the warning does', async () => {
     const load = newProgram();
     maps.startSourceMaps(true);
@@ -129,11 +146,18 @@ describe('node-source-map.js', () => {
   it('of a file loaded again only the last text is held', () => {
     const load = newProgram();
     maps.startSourceMaps(true);
+    const { _cache } = module(load) as unknown as { _cache: Record<string, object> };
+    const kept: object[] = [];
     for (let turn = 0; turn < 3; turn++) {
       load('./a.js');
-      Reflect.deleteProperty((module(load) as unknown as { _cache: object })._cache, '/app/a.js');
+      kept.push(_cache['/app/a.js'] as object);
+      Reflect.deleteProperty(_cache, '/app/a.js');
     }
-    expect(readRuntimeGlobal('sourceMaps')?.pending.size).toBe(1);
+    const { pending, modules } = readRuntimeGlobal('sourceMaps') as SourceMapsRecord;
+    expect(pending.size).toBe(1);
+    expect(kept.map((own) => (modules.get(own) as unknown as Map<string, unknown>).size)).toEqual([
+      0, 0, 1,
+    ]);
   });
 
   it('a CommonJS module is not held by its map', async () => {
@@ -144,6 +168,8 @@ describe('node-source-map.js', () => {
       own._compile('0;\n//# sourceMappingURL=a.js.map', '/app/own.js');
       return new WeakRef(own);
     })();
+    const text = () => [...(readRuntimeGlobal('sourceMaps')?.pending ?? [])][0]?.[1];
+    expect(text()?.deref()?.size).toBe(1);
     setFlagsFromString('--expose-gc');
     const gc = runInNewContext('gc') as () => void;
     for (let turn = 0; turn < 5 && compiled.deref(); turn++) {
@@ -151,6 +177,7 @@ describe('node-source-map.js', () => {
       gc();
     }
     expect(compiled.deref()).toBeUndefined();
+    expect(text()?.deref()).toBeUndefined();
   });
 
   // Without cross-origin isolation programs share a realm: Node's next process starts without either.

@@ -24,7 +24,8 @@ maps on for every program it runs. rifty said on stderr that it maps nothing and
    with it when it is let go, as Node's cache. The first stack with a frame of such a file, `findSourceMap` or `SourceMap` reads
    Node's file, then every listed map under its own support:
    `node_modules` left out, or maps turned off later, come out as in Node, which reads a map at the load. A program
-   that fails nowhere reads neither. A map URL Node throws on at the load is read there. The cost: a map file that changes in between is not the one Node read.
+   that fails nowhere reads neither. A map URL Node throws on at the load is read there. The cost: a file with the comment above its last line
+   is parsed once more at its load; a map file that changes in between is not the one Node read.
 3. A read of `.stack` does not throw. Where the file cannot be read the stack stays the built file's and a
    warning says why, once a program, and no later stack tries again; `findSourceMap` and `new SourceMap` throw it.
 4. No second hook. Node's own switch, `setInternalPrepareStackTrace`, sets the formatter that the realm's default

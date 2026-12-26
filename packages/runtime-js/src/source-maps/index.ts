@@ -83,7 +83,8 @@ const { SourceMap } = {
     }
     findOrigin(lineNumber: number, columnNumber: number) {
       // Node's reads `this.findEntry`, which may be an heir's.
-      return ReflectApply(this.#payload.findOrigin, this, [lineNumber, columnNumber]) as object;
+      const { findOrigin } = node().SourceMap.prototype as SourceMapMembers;
+      return ReflectApply(findOrigin, this, [lineNumber, columnNumber]) as object;
     }
   },
 } as { readonly SourceMap: SourceMapClass };
@@ -168,10 +169,12 @@ export function startSourceMaps(enabled: boolean): void {
   setSourceMapsEnabled(enabled);
 }
 
-/** Node's reader throws on some of these, so the load does: a data URL with no data. */
-const NO_DATA = /^data:[^,?#]*(?:[?#]|$)/i;
+/** Node's reader throws on it, so the load does: a data URL with no data. */
+const NO_DATA = /^[Dd][Aa][Tt][Aa]:application\/json;(?:[^,?#]*;)?base64(?:[?#]|$)/;
 /** Node `isUnderNodeModules`. */
 const UNDER_NODE_MODULES = /(?:^|[/\\])node_modules[/\\]/;
+const matches = (pattern: RegExp, text: string): boolean =>
+  primordials.RegExpPrototypeExec(pattern, text) !== null;
 
 /**
  * A module compiled from `source` under `file`, its name in a stack: Node keeps its map while source
@@ -179,22 +182,29 @@ const UNDER_NODE_MODULES = /(?:^|[/\\])node_modules[/\\]/;
  */
 export function keepSourceMap(file: string, source: string, module?: object): void {
   const { pending, files, modules, esModules, support } = record();
-  if (!support.enabled || (!support.nodeModules && UNDER_NODE_MODULES.test(file))) return;
-  const mappingURL = magicComment(source, 'sourceMappingURL');
+  if (!support.enabled || (!support.nodeModules && matches(UNDER_NODE_MODULES, file))) return;
+  const sourceType = module === undefined ? 'module' : 'commonjs';
+  const mappingURL = magicComment(source, 'sourceMappingURL', sourceType);
   if (mappingURL === undefined) return;
+  const throws = matches(NO_DATA, mappingURL);
+  // What it fails to replace stays.
+  if (throws) node();
   const url = urlOf(file);
-  const alias = magicComment(source, 'sourceURL');
-  const known = module === undefined ? undefined : modules.get(module);
+  const alias = magicComment(source, 'sourceURL', sourceType);
+  // With another alias it is another entry: Node's cache keeps the name of the one before.
+  const name = alias === undefined ? url : `${url}\n${alias}`;
+  pending.get(name)?.deref()?.delete(name);
+  pending.delete(name);
+  const known = module === undefined ? esModules.get(url) : modules.get(module);
   const maps = known ?? new SafeMap<string, MappedFile>();
   if (module === undefined) esModules.set(url, maps);
   else modules.set(module, maps);
-  maps.set(url, { file, source, mappingURL, alias, support });
-  pending.delete(url);
-  pending.set(url, new SafeWeakRef(maps));
+  maps.set(name, { file, source, mappingURL, alias, support });
+  pending.set(name, new SafeWeakRef(maps));
   files.set(url, true);
   if (alias !== undefined) files.set(urlOf(alias), true);
-  if (NO_DATA.test(mappingURL)) node();
+  if (throws) node();
 }
 
-/** Whether a kept map names `url` as a source: a frame there is a program's, file or not. */
-export const isMappedSource = (url: string): boolean => record().node?.isSource(url) ?? false;
+/** Whether a kept map has a source a stack writes as `place`: a frame there is a program's, file or not. */
+export const isMappedSource = (place: string): boolean => record().node?.isSource(place) ?? false;
