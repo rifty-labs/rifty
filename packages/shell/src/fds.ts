@@ -18,7 +18,7 @@ export interface Fd {
   readonly own?: number;
   /** A file open for writing: what was written must land before the next command starts. */
   readonly sink?: FileSink;
-  /** What a writer writes to; absent: a pipe, the terminal. */
+  /** What it is open on; absent: a pipe, the terminal. */
   readonly on?: Output;
   /** A pipe's writing side: the background jobs that hold it. */
   readonly held?: Promise<void>[];
@@ -239,8 +239,12 @@ export async function openOutput(
 export function openInput(at: FileAccess, target: string): Fd {
   const path = readPath(at.cwd, target);
   // Loud here where bash fails the first read: the same words and status.
-  if (at.fs.statSync(path).isDirectory) throw new VfsError('EISDIR', path);
-  return { reader: lazyReader(() => at.fs.readFileBytesSync(path), true) };
+  const stat = at.fs.statSync(path);
+  if (stat.isDirectory) throw new VfsError('EISDIR', path);
+  return {
+    reader: lazyReader(() => at.fs.readFileBytesSync(path), true),
+    on: [path, stat.metadata?.ino ?? -1],
+  };
 }
 
 /** The descriptor `/dev/null`, `/dev/stdin`, `/dev/stdout`, `/dev/stderr` or `/dev/fd/N` names. */

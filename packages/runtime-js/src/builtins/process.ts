@@ -363,13 +363,13 @@ export class NodeProcess extends EventEmitter {
       (): { readonly pid: number; readonly ppid: number } | null =>
         readNodeProcessBootstrapIdentity(this),
     );
+    const launch = spec && readNodeEntryBootstrapIfPresent()?.launch;
     if (spec) {
       attachNodeProcessBootstrapIdentity(this, spec);
       installProcessExitErrorTrap();
       this.pid = spec.pid;
       this.ppid = spec.ppid;
       this.argv = [this.execPath, ...spec.argv.slice(1)]; // Node's patchProcessObject
-      const launch = readNodeEntryBootstrapIfPresent()?.launch;
       this.execArgv = [...(launch?.execArgv ?? [])];
       // Copy so per-process env mutation does not leak into the published
       // Readonly spec (the kernel threads spec.env by reference).
@@ -419,7 +419,6 @@ export class NodeProcess extends EventEmitter {
     if (!this.#workerThread) this.#signals.watchListeners();
     captureProcessStdio(this, this, spec?.stdio.processOutput);
     // A host realm is not told what its fds are.
-    const launch = spec && readNodeEntryBootstrapIfPresent()?.launch;
     if (launch?.kind === 'worker-thread') nameOutputs(this, launch.outputs);
     else if (launch) this.#nameOutputs(terminalOf(launch).outputs);
     installProcessWarnings(this);

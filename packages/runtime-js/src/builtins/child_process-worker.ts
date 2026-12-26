@@ -42,8 +42,10 @@ export interface ReadableSource {
   removeListener?(event: string | symbol, listener: Listener): unknown;
 }
 
+/** What a target of ours is open on; a program's own stream has none. */
+const OPEN_ON = Symbol();
 export interface WritableTarget {
-  readonly on?: Output;
+  readonly [OPEN_ON]?: Output;
   write(chunk: unknown): unknown;
   end?(): unknown;
   /** Keeps it open for a child, whoever else closes it; returns the release. */
@@ -207,7 +209,7 @@ export function snapshotChildEnvironment(
 function sharedOutput(source: OutputFdSource): WritableTarget {
   const target: WritableTarget & { readonly [OUTPUT_FD]: OutputFdSource } = {
     [OUTPUT_FD]: source,
-    on: source.on,
+    [OPEN_ON]: source.on,
     write(chunk) {
       if (typeof chunk !== 'string' && !(chunk instanceof Uint8Array))
         throw new TypeError('stdio chunk must be bytes or string');
@@ -264,7 +266,7 @@ export function childTerminalOf(plan: WorkerStdioPlan): ChildTerminal | undefine
   const stderrIsTTY = onTty(plan.stderr);
   // Neither exposed nor given: 'ignore'.
   const on = (fd: 1 | 2, target: WritableTarget | undefined): Output =>
-    target ? (target.on ?? 0) : plan.expose[fd] ? SOCKET : NULL_DEVICE;
+    target ? (target[OPEN_ON] ?? 0) : plan.expose[fd] ? SOCKET : NULL_DEVICE;
   const outputs = [on(1, plan.stdout), on(2, plan.stderr)] as const;
   if (!stdinIsTTY && !stdoutIsTTY && !stderrIsTTY && outputs.every((to) => to === SOCKET))
     return undefined;
@@ -360,7 +362,7 @@ function output(
 function sharedFile(file: FdRecord): WritableTarget {
   const path = file.file.pathSync();
   return {
-    on: path === null ? 0 : [path, file.file.ino],
+    [OPEN_ON]: path === null ? 0 : [path, file.file.ino],
     write: (chunk) => writeBytesAt(file, chunk as Uint8Array, null, onHeldFile),
     hold() {
       file.holders++;

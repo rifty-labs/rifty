@@ -20,6 +20,9 @@ const LINES = [
   'node thread.cjs r21 f21 g21 > f21 2> g21',
   'node thread.cjs child r22 2> /dev/null',
   'node thread.cjs child r23 f23 g23 > f23 2> g23',
+  // Open for reading.
+  'node probe.cjs r24 old.txt 1< old.txt',
+  'node probe.cjs r25 old.txt 3< old.txt 2<&3',
 ];
 const FILES = {
   ...FSTAT_STDIO_FILES,
@@ -37,6 +40,12 @@ fs.writeFileSync(process.argv[2], said);
 fs.renameSync('a', 'b');
 fs.writeFileSync('a', 'another');
 require('./say.cjs');
+`,
+  'copied.cjs': `require('node:fs').cpSync('old.txt', 'd');
+require('./say.cjs');
+`,
+  'wrapped.cjs': `const out = require('node:fs').createWriteStream(null, { fd: 1, autoClose: false });
+require('node:child_process').spawn('node', ['say.cjs', 's3'], { stdio: ['ignore', out, process.stderr] });
 `,
   'removed.cjs': `const fs = require('node:fs');
 const out = fs.createWriteStream('c').on('open', () => {
@@ -63,7 +72,12 @@ require('node:http').createServer().listen(4100, () => {
 `,
 };
 /** Rifty does not know, and says so; Node: `a file`. */
-const UNKNOWN = ['node replaced.cjs s0 > a', 'node removed.cjs'];
+const UNKNOWN = [
+  'node replaced.cjs s0 > a',
+  'node removed.cjs',
+  'node copied.cjs s2 > d',
+  'node wrapped.cjs > e',
+];
 
 async function boot(page: Page, kind: 'node-cli' | 'node-server'): Promise<void> {
   await gotoHarness(page);

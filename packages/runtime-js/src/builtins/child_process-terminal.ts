@@ -136,7 +136,7 @@ export function hostTerminalStdio(
           stderrIsTTY,
           cols: now.cols,
           rows: now.rows,
-          ...(outputs ? { outputs } : {}),
+          outputs,
           ...(refused && stdinIsTTY ? { rawModeRefused: true } : {}),
         },
         ...(terminal.post && !refused ? { post: terminal.post } : {}),

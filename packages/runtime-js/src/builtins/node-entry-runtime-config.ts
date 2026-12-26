@@ -354,7 +354,7 @@ export function snapshotNodeEntryTerminalBootstrap(
   return Object.freeze({
     stdinIsTTY: booleanValue(stdinIsTTY, 'stdinIsTTY', owner),
     stdoutIsTTY: booleanValue(stdoutIsTTY, 'stdoutIsTTY', owner),
-    ...(outputs === undefined ? {} : { outputs: outputsValue(outputs, owner) }),
+    outputs: outputs ? outputsValue(outputs, owner) : undefined,
     stderrIsTTY: booleanValue(stderrIsTTY, 'stderrIsTTY', owner),
     cols: positiveInteger(cols, `${owner} cols`),
     rows: positiveInteger(rows, `${owner} rows`),

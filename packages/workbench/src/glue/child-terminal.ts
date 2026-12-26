@@ -30,7 +30,7 @@ export function childTerminalBootstrap(ctx: ChildTerminalContext): NodeEntryTerm
   return {
     stdinIsTTY: ctx.stdinIsTTY === true,
     stdoutIsTTY: isTTY,
-    ...(ctx.outputs === undefined ? {} : { outputs: ctx.outputs }),
+    outputs: ctx.outputs,
     stderrIsTTY: ctx.stderrIsTTY ?? (isTTY || ctx.stdinIsTTY === true),
     cols: ctx.cols ?? 80,
     rows: ctx.rows ?? 24,

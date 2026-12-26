@@ -174,9 +174,9 @@ function snapshotTerminal(value: unknown): NodeEntryTerminalBootstrap {
   return Object.freeze({
     stdinIsTTY: booleanField(terminal.stdinIsTTY, 'dev-server bootstrap terminal.stdinIsTTY'),
     stdoutIsTTY: booleanField(terminal.stdoutIsTTY, 'dev-server bootstrap terminal.stdoutIsTTY'),
-    ...(terminal.outputs === undefined
-      ? {}
-      : { outputs: outputsValue(terminal.outputs, 'dev-server bootstrap terminal') }),
+    outputs: terminal.outputs
+      ? outputsValue(terminal.outputs, 'dev-server bootstrap terminal')
+      : undefined,
     stderrIsTTY: booleanField(terminal.stderrIsTTY, 'dev-server bootstrap terminal.stderrIsTTY'),
     cols: positiveInteger(terminal.cols, 'dev-server bootstrap terminal.cols'),
     rows: positiveInteger(terminal.rows, 'dev-server bootstrap terminal.rows'),
