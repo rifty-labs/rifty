@@ -41,8 +41,8 @@ Removable, KB gzip (1000 B), each alone, after ADR-0661, on `e6705c30e`:
 | deep equality | 5.1 | |
 | `wasi` | 4.8 | |
 | WebSocket preview script | 4.3 (minified 2026-12-26) | |
-| `http2` | 2.8 | |
-| `fs.cp` | 2.7 | |
+| `http2` | 2.8 (2.2 since 2026-12-27) | |
+| `fs.cp` | gone 2026-12-27 | |
 
 Together (upper bound): `readline`+`vm` 23.5; `readline`+`vm`+`wasi`+`http2`+deep equality+`fs.cp`+the preview
 script 43.1. Before ADR-0661: `net`+`http` 41.7, acorn 34.7, web streams 22.7, `child_process` 18.6
@@ -62,8 +62,7 @@ What each file brings:
 ### Measured again 2026-12-26, on main `448283f79` + PR #1711 (gzip 612 596 of the cap's 619 000)
 
 Taken: the CommonJS lexer's JS text instead of its wasm (−4.5 KB) and the WebSocket bridge's text minified (−1.8)
-(ADR-0687); next, one PR: `v8` serializer (−5.4), zlib's JS inside `zlib.wasm` (−2.9), `fs.cp` (−2.6), HTTP/2 constants
-by rule.
+(ADR-0687); 2026-12-27 the `v8` serializer, `fs.cp`, zlib's JS inside `zlib.wasm`, HTTP/2 names by rule (ADR-0640).
 
 Largest left: Node's `fetch` classes (`builtins/fetch/generated/classes.js`, 108 292 B, 31 768 gzip; −33.6 KB with what only they
 use), then Node's web streams (`node-webstreams.js`, 77 136 / 20 028; −20.3), which only leave after them. Built without

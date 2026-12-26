@@ -1,0 +1,1 @@
+- New assets `fs-cp.js` (4 KB gzipped) and `v8-serdes.js` (6 KB) beside the worker chunks: serve them with them, as `zlib.wasm`, which now carries its JS. A program's first `fs.cp` or `v8.serialize` reads its file; without it only that call fails, by name.
