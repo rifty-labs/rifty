@@ -71,6 +71,7 @@ function stdioOf(ctx: CommandContext): ChildCommandStdio {
     stderr: ctx.stderr,
     ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
     ...(ctx.foreground === undefined ? {} : { foreground: ctx.foreground }),
+    ...(ctx.replaces ? { replaces: true } : {}),
     ...(ctx.isTTY && ctx.terminal ? { terminal: ctx.terminal } : {}),
     stderrIsTTY: ctx.stderrIsTTY === true,
     ...(ctx.terminalInput ? { terminalInput: ctx.terminalInput } : {}),
@@ -90,7 +91,7 @@ async function start(
   becomes?: (argv: readonly string[]) => boolean,
 ): Promise<ProcessExit> {
   const node = found.kind === 'node' ? found.argv : /(?:^|\/)node$/u.test(name) ? argv : undefined;
-  if (ctx.replaces && (found.kind === 'sh' || (node && becomes?.(node))))
+  if (ctx.replaces === 'process' && (found.kind === 'sh' || (node && becomes?.(node))))
     throw new Replaced(found, node ?? argv, { cwd: ctx.cwd, env: ctx.env });
   return shellExit(await io.spawn(name, argv, found, stdioOf(ctx)));
 }

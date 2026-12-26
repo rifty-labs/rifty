@@ -199,6 +199,7 @@ async function startUnder(
     return { code: 127, signal: null };
   }
   const child = await start(startNode, ppid, file, args, found, stdio, terminal);
+  if (stdio.replaces) globalProcessManager.replaced(ppid, child.handle.pid);
   const kill = (): void => {
     // As `spawnUnder`: the line died of a signal its child has too.
     if (!globalProcessManager.signals.isDying(ppid)) child.handle.signal('SIGTERM');
@@ -239,6 +240,7 @@ class SyncChild {
   #handle: ProcessHandle | undefined;
   #settled: { readonly end: SyncChildEnd } | { readonly failure: unknown } | undefined;
   #wake = (): void => {};
+  #leave = (_end: ChildCommandExit): void => {};
   readonly #relayed: () => void;
   readonly #request: SyncChildRequest;
 
@@ -301,7 +303,7 @@ class SyncChild {
     caller: SyncRpcCallerContext,
     startNode: StartSyncNode,
   ): Promise<SyncChildEnd> {
-    const { file, args, cwd, env, stdin, terminal, timeout, killSignal } = this.#request;
+    const { file, args, cwd, env, stdin, terminal, timeout } = this.#request;
     const found =
       file === NODE_PROCESS_IDENTITY.execPath
         ? ({ kind: 'machine', name: 'node' } as const)
@@ -332,9 +334,12 @@ class SyncChild {
       );
       this.#handle = child.handle;
       // Too much output already, before the start came back.
-      if (this.#error !== undefined) child.handle.signal(killSignal as SignalName);
+      const left = new Promise<ChildCommandExit>((resolve) => {
+        this.#leave = resolve;
+      });
+      if (this.#error !== undefined) this.#kill();
       if (timeout > 0) timer = hostSetTimeout(() => this.#fail('ETIMEDOUT'), timeout);
-      const { code, signal } = await child.ended;
+      const { code, signal } = await Promise.race([child.ended, left]);
       const unwritten = input.unread > STDIN_CAPACITY ? 'EPIPE' : undefined;
       const error = this.#error ?? unwritten;
       return {
@@ -350,6 +355,7 @@ class SyncChild {
   }
 
   #output(fd: 1 | 2, chunk: string | Uint8Array): void {
+    if (this.#settled !== undefined) return; // Of a program its dead `sh` left: nobody asks again.
     const mode = this.#request.output[fd - 1];
     // After a timeout or an overflow libuv has closed the pipes; an inherited fd stays open.
     if (mode === 'ignore' || (mode === 'pipe' && this.#error !== undefined)) return;
@@ -373,7 +379,15 @@ class SyncChild {
   #fail(error: 'ETIMEDOUT' | 'ENOBUFS'): void {
     if (this.#error !== undefined) return;
     this.#error = error;
-    this.#handle?.signal(this.#request.killSignal as SignalName);
+    this.#kill();
+  }
+
+  #kill(): void {
+    const child = this.#handle;
+    child?.signal(this.#request.killSignal as SignalName);
+    // libuv has closed the pipes: what a dead `sh` leaves running does not hold the caller.
+    if (child?.kind === 'same-realm' && child.signalCode !== null)
+      this.#leave({ code: null, signal: child.signalCode });
   }
 }
 

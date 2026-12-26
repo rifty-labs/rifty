@@ -135,7 +135,7 @@ describe('child_process finite ps/kill gap siblings', () => {
   );
   afterAll(() => installChildCommandExecutor(null));
 
-  it.each(['ps -ef', 'ps -A -o pid,ppid', 'ps aux'])(
+  it.each(['ps -ef', 'ps -A -o pid,comm', 'ps aux'])(
     'keeps unsupported exec form %s loud instead of reporting ENOENT',
     async (command) => {
       const result = await readExec(command);
@@ -145,6 +145,19 @@ describe('child_process finite ps/kill gap siblings', () => {
       expect(result.stderr).not.toMatch(/ENOENT/i);
     },
   );
+
+  it('prints the columns ps -o names, in its order', async () => {
+    const { error, stdout, stderr } = await readExec('ps -A -o pid,ppid');
+
+    expect({ error, stderr }).toEqual({ error: null, stderr: '' });
+    // The width of a column follows the machine's pid_max, its place the line.
+    const rows = stdout
+      .trimEnd()
+      .split('\n')
+      .map((row) => row.trim().split(/ +/));
+    expect(rows[0]).toEqual(['PID', 'PPID']);
+    expect(rows).toContainEqual(['1', '0']);
+  });
 
   it('keeps the spawn sibling of unsupported ps formats equally loud', async () => {
     const child = spawn('ps', ['-ef']);

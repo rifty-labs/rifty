@@ -1,0 +1,7 @@
+{
+  "name": "bu-concurrently",
+  "private": true,
+  "dependencies": {
+    "concurrently": "10.1.0"
+  }
+}

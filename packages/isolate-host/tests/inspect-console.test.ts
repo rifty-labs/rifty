@@ -11,6 +11,8 @@ it('isolate: a console and an object that holds one print as in Node', async () 
     console.log(inspect({ logger: console, made }, { depth: 0 }), inspect(made).split('\\n')[0]);
     console.log(made instanceof Console, console instanceof Console, Console.name, String(console));
     new console.Console(process.stdout).log(Console === require('node:console').Console);
+    class Logger extends Console { log(...a) { super.log('[shop]', ...a); } }
+    new Logger(process.stdout).group('a logger of its own');
     console.log((async () => {}).bind(null), new URL('http://a/?q#h'), new URLSearchParams('a=1').keys());
     console.log(inspect(new URL('http://u:p@a:81/?q#h'), { showHidden: true }));`;
   const guest = await runCode(code);

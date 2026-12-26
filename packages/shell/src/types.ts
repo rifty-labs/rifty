@@ -28,6 +28,7 @@ export interface StdinReader {
    * `signal` aborted: the reader left; a source that honors it keeps the bytes.
    * `length`: the reader's buffer; a source that honors it keeps the rest.
    * Once ended, every read resolves `null` (a terminal's `^D` is `null` for one read).
+   * A command's `ctx.stdin`: a read with no `signal` rejects once `ctx.signal` aborts.
    */
   read(signal?: AbortSignal, length?: number): Promise<Uint8Array | null>;
   /** What a read would find now, taking nothing. Absent: a program that polls this input fails loudly. */
@@ -107,8 +108,8 @@ export interface CommandContext {
   readonly process?: CommandProcess;
   /** {@link RunOptions.hostRun} of the line this command is in; a background job keeps it. */
   readonly hostRun?: unknown;
-  /** `exec`: the program takes the shell's process, where a host can do that. */
-  readonly replaces?: boolean;
+  /** `exec`: the program takes the shell's `process`, where a host can do that, or its `place` alone. */
+  readonly replaces?: 'process' | 'place';
   /** Host policy boundary for authoritative VFS mutations. */
   readonly mutationGuard?: VfsMutationGuard;
   /** Namespace policy over one complete absolute-path plan. */

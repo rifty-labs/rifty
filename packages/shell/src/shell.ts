@@ -41,6 +41,7 @@ import {
   writerOf,
 } from './fds.ts';
 import { runForegroundSh } from './foreground-sh.ts';
+import { interruptible } from './interruptible.ts';
 import { tell } from './job-builtins.ts';
 import { type Job, Jobs, programOf } from './jobs.ts';
 import { type ShellCompletionResult, createShellCompleter } from './language-service.ts';
@@ -482,6 +483,7 @@ export class Shell {
       wait: async (jobs) => {
         if ((await race(Promise.all(jobs))) === ABORTED) throw new Interrupted();
       },
+      signal,
       checkpoint: () => {
         if (signal.aborted) throw new Interrupted();
       },
@@ -649,7 +651,7 @@ export class Shell {
       stderr,
       isTTY,
       stderrIsTTY: fds.get(2)?.tty === true,
-      ...(becomes && this.process && untouched(fds) ? { replaces: true } : {}),
+      ...(becomes ? { replaces: this.process && untouched(fds) ? 'process' : 'place' } : {}),
       ...(stdout?.sink ? { stdoutIsFile: true } : {}),
       get cols() {
         return terminal?.current().cols ?? options.cols;
@@ -658,7 +660,7 @@ export class Shell {
         return terminal?.current().rows ?? options.rows;
       },
       terminal,
-      stdin: stdin?.reader,
+      stdin: stdin?.reader && interruptible(stdin.reader, signal),
       ...(options.terminalInput && stdin?.tty ? { terminalInput: options.terminalInput } : {}),
       signal,
       foreground: (becomes && foreground?.outer) || foreground,
@@ -696,6 +698,7 @@ export class Shell {
     } catch (err) {
       if (err instanceof Interrupted || err instanceof Replaced) throw err;
       if (isShellCommandLifecycleFailure(err)) throw err;
+      if (signal.aborted && err === signal.reason) throw new Interrupted();
       // Clean shell diagnostic — never dump a JS stack trace to the terminal.
       // Commands throw NotImplementedError for unsupported flags/features; its
       // message ("Not implemented: shell.X.flag (…)") is the right altitude.

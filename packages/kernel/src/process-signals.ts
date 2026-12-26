@@ -39,6 +39,7 @@ export interface SignalTable {
   processes(): Iterable<ProcessRecord>;
   isLive(record: ProcessRecord): boolean;
   end(record: ProcessRecord, signal: SignalName): void;
+  send(pid: number, signal: SignalName): SignalOutcome;
   /** Its worker_threads threads, which die with it. */
   threads(record: ProcessRecord): Iterable<ProcessRecord>;
   /** The process, or the thread of one, that asks on its ring. */
@@ -64,9 +65,13 @@ export class SignalDelivery {
     return [...this.#table.processes()].some((of) => of.pid === pid && of.dyingOf !== undefined);
   }
 
-  /** Dead of a signal with descendants that live on: its program's end is not its record's. */
+  /**
+   * Dead of a signal with descendants that live on: its program's end is not its record's. One that
+   * died alone ends with its program, which reads its children's output to the end.
+   */
   isWaiting(record: ProcessRecord): boolean {
-    return record.dyingOf !== undefined && this.#descendants(record).length > 1;
+    if (record.dyingOf === undefined || record.handle?.signalCode) return false;
+    return this.#descendants(record).length > 1;
   }
 
   /** The guest's listener runs, or the default action does: ignore, or end. */
@@ -80,7 +85,13 @@ export class SignalDelivery {
     // Its physical owner decides: a no-COI child's is past reach of a hard end from here.
     if (record.remoteOwnerPid !== undefined && !record.hosted)
       return record.catchSignal?.(signal) === true;
-    if (!deliver(record, signal) && !IGNORED.has(signal)) this.#table.end(record, signal);
+    if (record.replacedBy !== undefined)
+      return this.#table.send(record.replacedBy, signal) === 'ok';
+    if (deliver(record, signal) || IGNORED.has(signal)) return true;
+    if (record.dieAlone && this.#descendants(record).length > 1) {
+      this.dying(record, signal);
+      record.dieAlone(signal);
+    } else this.#table.end(record, signal);
     return true;
   }
 
