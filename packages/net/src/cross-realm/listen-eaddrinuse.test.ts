@@ -14,17 +14,17 @@ import net from '../net.ts';
 import { allocateEphemeralPort, listPorts, unregisterPort } from '../registry.ts';
 import { channelNameFor } from '../ws/channel.ts';
 import { __resetPortClaims } from './port-claim.ts';
-import { PREVIEW_PORT_FRAME_VERSION, previewPortChannelUrl } from './preview-port.ts';
 
 /** A raw deny-answerer standing in for a sibling realm that already owns `port`. */
 function siblingOwner(port: number): BroadcastChannel {
-  const channel = new BroadcastChannel(channelNameFor(previewPortChannelUrl(port)));
+  const channel = new BroadcastChannel(
+    channelNameFor(`ws://port-claim.local:${port}/__rifty_claim`),
+  );
   channel.addEventListener('message', (event) => {
     const frame = (event as MessageEvent).data as { type?: string; port?: number; id?: string };
     if (frame.type === 'claim' && frame.port === port) {
       channel.postMessage({
         type: 'claim-deny',
-        v: PREVIEW_PORT_FRAME_VERSION,
         port,
         id: frame.id,
       });

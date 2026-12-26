@@ -24,6 +24,9 @@ parked thread runs none. Chromium ends it by force 2 s later and lets the jobs s
 row arrives (`fetch-loopback.spec.ts`, "what a program sent"), not by design of ours.
 `docs/backlog/net/reference/graceful-exit.mjs` is that row with `server.close()`.
 
+The preview, a client like any other since ADR-0688 (2026-12-26): the first row is a 502, the third the whole page after
+about 2 s. After a `server.close()` without `exit()` the page comes at once.
+
 Node's kernel has the bytes when `write()` returns.
 
 A raw server is the same: `socket.end(reply, () => process.exit())`, or on `'finish'` or `'close'` (PR #1027).

@@ -1,0 +1,6 @@
+<!doctype html><html><head></head><body><script type="module">
+const name = new URLSearchParams(location.search).get('name');
+const { body } = await fetch(`/endless?name=${name}`);
+await body.getReader().read();
+parent.postMessage(`reading ${name}`);
+</script></body></html>

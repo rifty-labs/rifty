@@ -6,7 +6,7 @@ created: 2026-12-24
 why: "`project.run('npm run dev')` serves its port to the project's processes only; the page's `/preview/<port>/` answers 503, so the user never sees the app"
 user_story: "As an embedder on a page without cross-origin isolation, I want to show the app `project.run('npm run dev')` serves in my preview iframe, but today only `startBin` has a preview."
 sources: [docs/adr/net/0180-cross-realm-http-request-loopback-via-the-preview-broker.md]
-code: [packages/rifty/src/sandbox.ts, packages/rifty/src/sandbox-project.ts, packages/workbench/src/workers/no-coi-served-ports.ts, packages/runtime-js/src/ipc/no-coi-child-process.ts]
+code: [packages/rifty/src/sandbox.ts, packages/rifty/src/sandbox-project.ts, packages/workbench/src/workers/no-coi-program-core.ts, packages/runtime-js/src/ipc/no-coi-child-process.ts]
 ---
 
 ## Context
@@ -22,8 +22,8 @@ it about any other.
 
 Three parts, each needs a decision:
 
-1. The port event: a child tells its parent, the owner tells the page, as ports open and close
-   (`watchServedPorts` has the full set per process; its `post` goes nowhere here).
+1. The port event: a child tells its parent, the owner tells the page, as ports open and close.
+   The servers answer the page already (ADR-0688).
 2. Several mounted previews: today one, torn at the next `startBin` and at a restart.
 3. The public way to the URL: an event or a member of what `project.run()` returns.
 

@@ -1,0 +1,4 @@
+- The preview shows an answer as the server writes it: server-sent events, NDJSON and other endless bodies work (they were a 502), in COI and no-COI. A reader that is behind stops `res.write()` (`false`, then `'drain'`), so a large file no longer lies in the page's memory. A page that cancels, aborts or goes elsewhere closes the server's `req` and `res` (ADR-0688).
+- An answer that takes longer than 30 s is no longer cut. A request nobody answers waits, as in a browser, until its page or its server ends.
+- An answer given right before `server.close()` reaches the preview; it could be a 502.
+- Removed: `serveCrossRealmPreview`, `previewPortChannelUrl`, `PREVIEW_PORT_FRAME_VERSION`, `PreviewPortScopeOptions` and the options `scope` and `timeoutMs` of `bridgeCrossRealmPreview`. A port bound with `registerPort` answers the preview by itself.

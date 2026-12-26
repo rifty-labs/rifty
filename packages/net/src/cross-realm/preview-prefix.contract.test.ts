@@ -5,13 +5,10 @@ import {
   type WebSocketBridgeClientScriptOptions,
   webSocketBridgeClientScript,
 } from '../ws/browser-client-script.ts';
-import { channelNameFor, portChannelNameForPort } from '../ws/channel.ts';
+import { portChannelNameForPort } from '../ws/channel.ts';
+import { portName, serveSiblingRealms } from './loopback.ts';
 import { injectPreviewWebSocketBridge } from './preview-html-inject.ts';
-import {
-  bridgeCrossRealmPreview,
-  previewPortChannelUrl,
-  serveCrossRealmPreview,
-} from './preview-port.ts';
+import { bridgeCrossRealmPreview } from './preview-port.ts';
 
 // Preparation: pass the proposed additive options to the actual implementations.
 // No substitute renderer, transport, server or acknowledgement peer.
@@ -90,12 +87,17 @@ function installBrowser(href: string, script: string) {
   return { win, nativeCalls, NativeSocket };
 }
 
+/** Frames of a type, or that have such a field. */
 function observe(channelName: string, type: string): Record<string, unknown>[] {
   const frames: Record<string, unknown>[] = [];
   const channel = new BroadcastChannel(channelName);
   channel.addEventListener('message', (event) => {
     const frame: unknown = event.data;
-    if (typeof frame === 'object' && frame !== null && Reflect.get(frame, 'type') === type) {
+    if (
+      typeof frame === 'object' &&
+      frame !== null &&
+      (Reflect.get(frame, 'type') === type || type in frame)
+    ) {
       frames.push(frame as Record<string, unknown>);
     }
   });
@@ -281,47 +283,30 @@ describe('configured preview prefix — HTML injection and real preview transpor
     async (entrypoint) => {
       const port = entrypoint === 'Request' ? 19310 : 19311;
       const previewPrefix = '/sandbox/p/';
-      const scope = `prefix-contract-${entrypoint}`;
       const requests: { url: string; headers: Record<string, string>; body: string }[] = [];
-      let staleDispatches = 0;
       cleanups.push(
-        serveCrossRealmPreview(
-          port,
-          async () => {
-            staleDispatches++;
-            return new Response('stale');
-          },
-          { scope: `${scope}-old` },
-        ),
+        serveSiblingRealms(port, async (request) => {
+          requests.push({
+            url: request.url,
+            headers: Object.fromEntries(request.headers),
+            body: await request.text(),
+          });
+          const compressed = await new Response(
+            new Blob([html]).stream().pipeThrough(new CompressionStream('gzip')),
+          ).arrayBuffer();
+          return new Response(compressed, {
+            status: 201,
+            headers: {
+              'content-type': 'text/html; charset=utf-8',
+              'content-encoding': 'gzip',
+              'content-length': String(compressed.byteLength),
+              'x-guest-response': 'preserved',
+            },
+          });
+        }),
       );
-      cleanups.push(
-        serveCrossRealmPreview(
-          port,
-          async (request) => {
-            requests.push({
-              url: request.url,
-              headers: Object.fromEntries(request.headers),
-              body: await request.text(),
-            });
-            const compressed = await new Response(
-              new Blob([html]).stream().pipeThrough(new CompressionStream('gzip')),
-            ).arrayBuffer();
-            return new Response(compressed, {
-              status: 201,
-              headers: {
-                'content-type': 'text/html; charset=utf-8',
-                'content-encoding': 'gzip',
-                'content-length': String(compressed.byteLength),
-                'x-guest-response': 'preserved',
-              },
-            });
-          },
-          { scope },
-        ),
-      );
-      const frames = observe(channelNameFor(previewPortChannelUrl(port)), 'request');
-      const options = { scope, previewPrefix };
-      const bridge = bridgeCrossRealmPreview(port, options);
+      const frames = observe(portName(port), 'method');
+      const bridge = bridgeCrossRealmPreview(port, { previewPrefix });
       cleanups.push(bridge.dispose);
       const url = `http://localhost:${port}/nested/page?keep=a%2Fb`;
       const headers = { 'x-guest-request': 'preserved' };
@@ -329,10 +314,9 @@ describe('configured preview prefix — HTML injection and real preview transpor
       const response =
         entrypoint === 'Request'
           ? await bridge(new Request(url, { method: 'POST', headers, body: payload }))
-          : await bridge.dispatchStruct({ url, method: 'POST', headers, body: [payload] });
+          : await bridge.dispatchStruct({ url, method: 'POST', headers, body: payload });
       const body = await response.text();
       expect(requests).toEqual([{ url, headers, body: 'guest-body' }]);
-      expect(staleDispatches).toBe(0);
       expect(response.status).toBe(201);
       expect(response.headers.get('x-guest-response')).toBe('preserved');
       expect(response.headers.get('content-encoding')).toBeNull();
@@ -342,7 +326,7 @@ describe('configured preview prefix — HTML injection and real preview transpor
       expect(body).toContain('<script type="module" src="/src/main.js"></script>');
       expect(injectWithPrefix(body, previewPrefix)).toBe(body);
       await vi.waitFor(() => expect(frames).toHaveLength(1));
-      expect(frames[0]).toMatchObject({ v: '2', scope, previewPrefix, url, headers });
+      expect(frames[0]).toMatchObject({ url, headers: Object.entries(headers) });
       await assertGuestSocket({
         script: injectedScript(body),
         page: `http://preview.local:8080${previewPrefix}${port}/`,

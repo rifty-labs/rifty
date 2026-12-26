@@ -1,0 +1,128 @@
+<!doctype html><html><head></head><body><script type="module">
+// `?late`, `?bytes`: how long the late answer takes, how big the flood is. `?events`: open at one time.
+const ask = new URLSearchParams(location.search);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const text = async (url) => (await fetch(url)).text();
+const until = async (holds) => { while (!(await holds())) await sleep(50); };
+
+const eventsInParts = () => new Promise((resolve) => {
+  const type = 'text/event-stream';
+  const seen = [];
+  const source = new EventSource(`/parts?type=${type}`);
+  source.onopen = () => seen.push('open');
+  source.onerror = () => { source.close(); resolve([...seen, 'error']); };
+  source.onmessage = ({ data }) => {
+    seen.push(data);
+    void fetch(`/has?part=${type} ${data}`);
+  };
+});
+const linesInParts = async () => {
+  const type = 'application/x-ndjson';
+  const seen = [];
+  const { body } = await fetch(`/parts?type=${type}`);
+  for await (const line of body.pipeThrough(new TextDecoderStream())) {
+    seen.push(line);
+    void fetch(`/has?part=${type} ${JSON.parse(line).n}`);
+  }
+  return seen;
+};
+/** Opens an endless answer, reads a part of it, leaves it by `leave`: what the server sees. */
+const left = async (name, leave) => {
+  await leave(name);
+  return text(`/left?name=${name}`);
+};
+const reading = async (name, options) => {
+  const reader = (await fetch(`/endless?name=${name}`, options)).body.getReader();
+  await reader.read();
+  return reader;
+};
+const frame = (name) => new Promise((resolve) => {
+  const child = document.createElement('iframe');
+  addEventListener('message', ({ data }) => data === `reading ${name}` && resolve(child));
+  child.src = `/child?name=${name}`;
+  document.body.append(child);
+});
+const cancels = {
+  cancel: async (name) => (await reading(name)).cancel(),
+  abort: async (name) => {
+    const gone = new AbortController();
+    await reading(name, { signal: gone.signal });
+    gone.abort();
+  },
+  events: (name) => new Promise((resolve) => {
+    const source = new EventSource(`/endless?type=text/event-stream&name=${name}`);
+    source.onopen = () => resolve(source.close());
+  }),
+  removed: async (name) => (await frame(name)).remove(),
+  navigated: async (name) => { (await frame(name)).src = '/late?ms=0'; },
+};
+/** Nobody reads for a while: the server stops, then all of it arrives. */
+const slowReader = async () => {
+  const bytes = Number(ask.get('bytes'));
+  const { body } = await fetch(`/flood?bytes=${bytes}`);
+  let before = -1;
+  let now = 0;
+  await until(async () => {
+    before = now;
+    await sleep(200);
+    now = JSON.parse(await text('/sent')).sent;
+    return now === before;
+  });
+  let got = 0;
+  let wrong = 0;
+  for await (const chunk of body) {
+    for (let at = 0; at < chunk.length; at += 4096)
+      if (chunk[at] !== (Math.floor((got + at) / 65_536) & 255)) wrong++;
+    got += chunk.length;
+  }
+  const { sent, drains } = JSON.parse(await text('/sent'));
+  return { stopped: now < bytes / 2, all: got === bytes && sent === bytes, wrong, drained: drains > 0 };
+};
+const manyEvents = async () => {
+  const sources = Array.from({ length: Number(ask.get('events')) }, () => new EventSource('/quiet'));
+  await Promise.all(sources.map((source) => new Promise((resolve) => { source.onmessage = resolve; })));
+  const beside = await text('/late?ms=0');
+  for (const source of sources) source.close();
+  return beside;
+};
+/** The server's process ends: an open body breaks, an `EventSource` finds the next one. */
+const death = () => new Promise((resolve) => {
+  const seen = [];
+  let first;
+  const source = new EventSource('/quiet');
+  const broken = reading('broken').then(async (reader) => {
+    try { for (;;) if ((await reader.read()).done) return 'ended'; } catch (error) { return error.name; }
+  });
+  source.onmessage = async ({ data }) => {
+    if (first === undefined) {
+      first = data;
+      source.onerror = () => { if (seen.at(-1) !== 'again') seen.push('again'); };
+      return void setTimeout(() => fetch('/die').catch(() => {}), 200);
+    }
+    source.close();
+    resolve({ seen, another: data !== first, body: await broken });
+  };
+});
+
+const late = text(`/late?ms=${ask.get('late')}`);
+const result = {
+  events: await eventsInParts(),
+  lines: await linesInParts(),
+  left: Object.fromEntries(
+    await Promise.all(Object.entries(cancels).map(async ([name, leave]) => [name, await left(name, leave)])),
+  ),
+  slowReader: await slowReader(),
+  manyEvents: await manyEvents(),
+  late: await late,
+};
+if (ask.has('dies')) {
+  // An answer the process ends behind is whole.
+  result.last = (await (await fetch('/last')).arrayBuffer()).byteLength;
+  await until(() => text('/late?ms=0').then((answer) => answer === 'late', () => false));
+  result.death = await death();
+}
+// The driver stops the server: this one ends then.
+globalThis.never = fetch('/never').then(({ status }) => status, ({ name }) => name);
+result.never = await Promise.race([never, sleep(500).then(() => 'waits')]);
+globalThis.result = result;
+</script></body></html>

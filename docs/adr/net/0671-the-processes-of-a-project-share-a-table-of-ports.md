@@ -1,6 +1,6 @@
 # ADR 0671: The processes of a project share a table of ports
 
-Status: Accepted (ADR-0186 stays where there is no table: no-COI)
+Status: Accepted (ADR-0186 stays where there is no table: no-COI; §1's maker of the table: ADR-0688)
 Date: 2026-12
 
 > TL;DR: a `SharedArrayBuffer` says which run of which Worker has each port. `listen` takes the port with one `compareExchange` and has its answer before it returns; a dead process has no ports from the moment anyone knows of its end.

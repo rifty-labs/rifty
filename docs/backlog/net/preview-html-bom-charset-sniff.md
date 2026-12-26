@@ -3,7 +3,7 @@ area: net
 status: draft
 title: Preview HTML rewrite picks its decoder from the header charset without BOM sniffing
 created: 2026-11-17
-why: serveCrossRealmPreview decodes html with TextDecoder(headerCharset ?? 'utf-8'), so a BOM Chromium honours over the header is mojibaked before the ws-bridge injection re-serves the page as utf-8
+why: bridgeCrossRealmPreview decodes html with TextDecoder(headerCharset ?? 'utf-8'), so a BOM Chromium honours over the header is mojibaked before the ws-bridge injection re-serves the page as utf-8
 sources: [docs/adr/net/0189-preview-loopback-websocket-bridge.md]
 code: [packages/net/src/cross-realm/preview-port.ts]
 ---
@@ -22,8 +22,7 @@ rerun 2026-11-17), body BOM + `<p>hi</p>`:
 - `charset=windows-1251` + `EF BB BF` → `UTF-8` (BOM beats header), `3c 70 3e 68`
 - no charset + `FF FE` + UTF-16LE → `UTF-16LE`, `3c 70 3e 68`
 
-rifty (`/tmp/netprobe-7DXn/preview.mts`, `serveCrossRealmPreview` +
-`bridgeCrossRealmPreview` via repo `tsx`, Node v24.16.0):
+rifty (`/tmp/netprobe-7DXn/preview.mts`, both ends of the preview's exchange via repo `tsx`, Node v24.16.0):
 - 1251 header + `EF BB BF` + utf-8 `<p>при</p>` → `charset=utf-8`, tail `п»ї<p>РїСЂРё</p>`
 - `text/html` + `FF FE` + UTF-16LE `<p>hi</p>` → no charset, tail `U+FFFD U+FFFD <\0p\0>\0h\0i\0…`
 

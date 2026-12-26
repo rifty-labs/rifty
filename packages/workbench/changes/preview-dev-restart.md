@@ -1,0 +1,1 @@
+- The preview is a client of the project's servers like another process (ADR-0688): it streams both ways, waits for a server that is busy, and an ended process ends its answers. The table of ports is made by the page.

@@ -48,6 +48,7 @@ export {
   hasPortTable,
   inheritPortTable,
   leavePort,
+  ownsPort,
   portOwner,
   portTableForWorker,
   takePort,

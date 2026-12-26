@@ -1,200 +1,35 @@
 /**
- * Page→Worker preview dispatch over BroadcastChannel (ADR-0043/0048).
- * Preview prefix is HTTP routing metadata; run scope independently selects
- * the owning responder (ADR-0409). M12 replaces this transport with
- * MessagePorts and pull-based backpressure (ADR-0017).
- *
- * Scope today (ADR-0048):
- *  - Streaming responses: the worker drains `response.body` and posts ordered
- *    `reply-stream-{start,chunk,end,error}` frames; the page reassembles them.
- *    This is a worker-side memory + latency win — the page still accumulates
- *    and concatenates on `end` (true end-to-end `ReadableStream` is M12,
- *    ADR-0017). The buffered `reply` frame is retained as the negotiated
- *    fallback for un-bumped peers and the null-body fast path.
- *  - Same-origin only; no cross-realm backpressure until M12.
- *
- * PREVIEW_PORT_FRAME_VERSION owns page↔Worker frames (ADR-0048/0040);
- * SW_FRAME_VERSION independently owns the SW↔page hop.
+ * The page's client of a server in the project (ADR-0688): one exchange per request, as another process
+ * has it, so a body streams both ways, a server busy or slow is waited for, and its death is told.
+ * A `text/html` answer gets the WebSocket bridge script (ADR-0189) and waits for its end.
  */
-
 import {
   DEFAULT_PREVIEW_PREFIX,
   NotImplementedError,
-  type PreviewTransportErrorSource,
   decompressHost,
   normalizePreviewPrefix,
 } from '@riftydev/io';
 import { type PortHandler, kPreviewBridge } from '../port-registrations.ts';
-import { channelNameFor, openHostBroadcastChannel } from '../ws/bridge.ts';
-import * as exchanges from './answer-until-drained.ts';
-import {
-  type PreviewRequestBody,
-  STREAM_DRAIN_TIMEOUT,
-  bodyStreamFromChunks,
-  createDrainDeadline,
-  drainBodyWithDeadline,
-  unboundedBodyError,
-} from './frame-body.ts';
+import { requestSiblingRealm } from './loopback.ts';
 import { injectPreviewWebSocketBridge } from './preview-html-inject.ts';
-import {
-  getPreviewTransportError,
-  markPreviewTransportError,
-  plainPreviewResponse,
-} from './preview-transport-error.ts';
-import { REALM, holdRealm } from './realm-life.ts';
+import { plainPreviewResponse } from './preview-transport-error.ts';
 
-/**
- * Version of the page↔worker preview-port wire-frame. Net-local — see the
- * module header. Bump when the {@link PreviewPortFrame} union changes shape in
- * a non-additive way. '1' = buffered request/reply only (pre-ADR-0048); '2' =
- * streaming `reply-stream-*` frames added.
- *
- * Negotiation: the page stamps this on every `request` frame. The worker reads
- * it PER REQUEST (never pins a channel) and only emits streaming frames when
- * the request declared `'2'`; a missing/older `v` gets the buffered `reply`.
- * The page validates the `v` on every `reply-stream-start` and resolves 503 on
- * mismatch.
- */
-export const PREVIEW_PORT_FRAME_VERSION = '2';
+/** How often a request asks who holds its port. */
+const PROBE_MS = 500;
 
-/** Max bytes per `reply-stream-chunk` — bounds a single structured clone. */
-const MAX_CHUNK_BYTES = 64 * 1024;
-const DEFAULT_STREAM_DRAIN_TIMEOUT_MS = 30_000;
-
-export interface PreviewPortScopeOptions {
-  /**
-   * Optional run-scoped discriminator. A page bridge only talks to worker
-   * responders carrying the same scope, preventing stale same-port dev-server
-   * workers from racing replies on the shared BroadcastChannel.
-   */
-  readonly scope?: string;
+/** Decoded request fields for {@link CrossRealmPortHandler.dispatchStruct}. */
+export interface PreviewDispatchStruct {
+  readonly url: string;
+  readonly method: string;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly body: Uint8Array | null;
 }
 
-/**
- * Synthetic URL used as the keyed input to {@link channelNameFor} for the
- * preview-port bridge. The dev-server port number is embedded so multiple
- * Real-Vite workers on the same page (future work) don't cross-talk.
- */
-export function previewPortChannelUrl(port: number): string {
-  return `ws://preview-port.local:${port}/__rfv`;
-}
-
-/**
- * Frame shape of every message on the preview-port channel. Discriminated
- * union on `type`. `requestId` matches replies to their originating `request`;
- * streaming replies additionally carry a monotonic `seq` (0-based, +1 per
- * chunk) so the receiver can detect frame loss.
- *
- * `v` is the {@link PREVIEW_PORT_FRAME_VERSION} the sender speaks. It is
- * required on the streaming members (the new contract) and present on
- * `request`/`reply`/`error` from a current sender; a missing `v` on those is
- * decoded as `'1'` (a pre-ADR-0048 peer). `headers` is a plain object because
- * `BroadcastChannel` structured-clones and `Headers` isn't cloneable
- * everywhere.
- */
-export type PreviewPortFrame =
-  | {
-      readonly type: 'request';
-      readonly v?: string;
-      readonly requestId: string;
-      readonly method: string;
-      readonly url: string;
-      readonly headers: Readonly<Record<string, string>>;
-      readonly body: PreviewRequestBody;
-      /** The client's realm, whose lock is held (`realm-life.ts`). */
-      readonly realm?: string;
-      // Run-scoped discriminator (origin/main): a page bridge only talks to
-      // worker responders carrying the same scope — stale same-port dev-server
-      // workers can't race replies on the shared channel.
-      readonly scope?: string;
-      /** HTTP injection metadata; omitted by old callers → `/preview/`. */
-      readonly previewPrefix?: string;
-    }
-  | {
-      readonly type: 'cancel'; // The client left: the request's connection ends.
-      readonly requestId: string;
-    }
-  | {
-      // ADR-0186: cross-realm bind-claim. A realm broadcasts this at `listen(port)`
-      // before registering; an existing owner replies `claim-deny`, a concurrent
-      // claimant tie-breaks by `id` (lower wins). Additive (ADR-0031): a pre-0186
-      // peer never sends/answers it, so it just never participates. `id` is a
-      // per-claim, lexicographically-orderable unique string.
-      readonly type: 'claim';
-      readonly v: string;
-      readonly port: number;
-      readonly id: string;
-    }
-  | {
-      // ADR-0186: the owner's (or a winning concurrent claimant's) refusal of a
-      // `claim`, echoing the loser's `id` so only that claimant backs off.
-      readonly type: 'claim-deny';
-      readonly v: string;
-      readonly port: number;
-      readonly id: string;
-    }
-  | {
-      readonly type: 'reply';
-      readonly v?: string;
-      readonly requestId: string;
-      readonly status: number;
-      readonly statusText: string;
-      readonly headers: Readonly<Record<string, string>>;
-      readonly body: Uint8Array | null;
-      readonly transportError?: PreviewTransportErrorSource;
-    }
-  | {
-      readonly type: 'error';
-      readonly v?: string;
-      readonly requestId: string;
-      readonly message: string;
-    }
-  | {
-      readonly type: 'reply-stream-start';
-      readonly v: string;
-      readonly requestId: string;
-      readonly status: number;
-      readonly statusText: string;
-      readonly headers: Readonly<Record<string, string>>;
-      readonly transportError?: PreviewTransportErrorSource;
-    }
-  | {
-      readonly type: 'reply-stream-chunk';
-      readonly v: string;
-      readonly requestId: string;
-      readonly seq: number;
-      readonly data: Uint8Array;
-    }
-  | {
-      readonly type: 'reply-stream-end';
-      readonly v: string;
-      readonly requestId: string;
-      readonly seq: number;
-    }
-  | {
-      readonly type: 'reply-stream-error';
-      readonly v: string;
-      readonly requestId: string;
-      readonly seq: number;
-      readonly message: string;
-    };
-
-function headersToObject(h: Headers): Record<string, string> {
-  const out: Record<string, string> = {};
-  h.forEach((value, key) => {
-    out[key] = value;
-  });
-  return out;
-}
-
-/** True when the response media type is `text/event-stream` (ignoring params). */
-function isEventStream(headers: Headers): boolean {
-  return mediaType(headers) === 'text/event-stream';
-}
-
-/** True when the response media type is `text/html` (ignoring params). */
-function isHtml(headers: Headers): boolean {
-  return mediaType(headers) === 'text/html';
+export interface CrossRealmPortHandler extends PortHandler {
+  /** Takes no new request. One already asked goes on: its server may have closed the port alone. */
+  dispose(): void;
+  /** ADR-0086: as `handler(Request)`, without the Request. */
+  dispatchStruct(req: PreviewDispatchStruct): Promise<Response>;
 }
 
 function mediaType(headers: Headers): string | null {
@@ -249,533 +84,114 @@ function htmlDecodeFormat(headers: Headers): 'gzip' | 'deflate' | null | undefin
   return undefined;
 }
 
-async function decompressBody(
-  bytes: Uint8Array,
-  format: 'gzip' | 'deflate',
-  timeoutMs: number,
-): Promise<Uint8Array> {
-  return drainBodyWithDeadline(decompressHost(bytes, format), timeoutMs);
+/** What the document cannot be rewritten for, by name: without the script its loopback WebSocket would strand. */
+function refuse(feature: string, hint: string): never {
+  const ceiling = new NotImplementedError(feature, hint);
+  console.error('[rifty/net] preview refuses to rewrite html', { feature });
+  throw ceiling;
 }
 
-let counter = 0;
-function nextRequestId(): string {
-  // Counter resets per realm; random tail guards cross-realm collisions (old +
-  // new page briefly sharing a channel name during reload). ADR-0048 §Risks.
-  return `r${++counter}-${Math.random().toString(36).slice(2, 8)}`;
-}
-
-const withSource = (response: Response, source?: PreviewTransportErrorSource): Response =>
-  source === undefined ? response : markPreviewTransportError(response, source);
-
-/** The answer of a `reply` frame; its bytes are this realm's own copy already. */
-function bufferedResponse(frame: PreviewPortFrame & { type: 'reply' }): Response {
-  const { status, statusText, headers } = frame;
-  return new Response(frame.body as BodyInit | null, { status, statusText, headers });
-}
-
-/**
- * Worker side. Open the bridge channel and serve every `request` frame through
- * `dispatch`. Per ADR-0048 the reply mode is chosen PER REQUEST from the
- * request's `v`: a `'2'` request with a non-null body streams; everything else
- * (missing/older `v`, or a null body) takes the buffered `reply` fast path.
- * This never pins the channel — the worker outlives page reloads, so a stale
- * pin would deliver streaming frames to a freshly-connected old page (a silent
- * wrong-answer, not just a hang).
- *
- * Returns an idempotent teardown function.
- */
-export function serveCrossRealmPreview(
-  port: number,
-  dispatch: (request: Request) => Promise<Response>,
-  opts: PreviewPortScopeOptions & { readonly streamDrainTimeoutMs?: number } = {},
-): () => void {
-  const channelName = channelNameFor(previewPortChannelUrl(port));
-  const channel = openHostBroadcastChannel(channelName);
-  const streamDrainTimeoutMs = opts.streamDrainTimeoutMs ?? DEFAULT_STREAM_DRAIN_TIMEOUT_MS;
-
-  const answer = async (
-    frame: PreviewPortFrame & { type: 'request' },
-    exchange: exchanges.Client,
-  ): Promise<void> => {
-    if ((opts.scope !== undefined || frame.scope !== undefined) && frame.scope !== opts.scope)
-      return;
-    const requestId = frame.requestId;
-    const wantsStream = frame.v === PREVIEW_PORT_FRAME_VERSION;
-
-    const headers = Object.fromEntries(
-      Object.entries(frame.headers).filter(([key]) => key !== 'accept-encoding'),
-    );
-    const requestInit: RequestInit = { method: frame.method, headers, signal: exchange.signal };
-    if (frame.body !== null && frame.method !== 'GET' && frame.method !== 'HEAD') {
-      requestInit.body = bodyStreamFromChunks(frame.body);
-      (requestInit as RequestInit & { duplex?: 'half' }).duplex = 'half';
-    }
-
-    let response: Response;
-    let previewPrefix: string;
+async function withWebSocketBridge(response: Response, prefix: string): Promise<Response> {
+  const headers = new Headers(response.headers);
+  const { status, statusText } = response;
+  let body = response.body as ReadableStream<Uint8Array>;
+  try {
+    // A page's accept-encoding was dropped: a coded html body is an unconditional compressor's.
+    const format = htmlDecodeFormat(headers);
+    if (format === undefined)
+      refuse(
+        'net.preview.ws-bridge-content-encoding',
+        `text/html with content-encoding "${headers.get('content-encoding')}" cannot take the ADR-0189 ws-bridge injection (only gzip/deflate decode here)`,
+      );
+    // The header's charset wins over the document's. What goes out is utf-8, TextEncoder has no other.
+    const headerCharset = htmlCharset(headers);
+    let decoder: TextDecoder;
     try {
-      previewPrefix = normalizePreviewPrefix(
-        frame.previewPrefix === undefined ? DEFAULT_PREVIEW_PREFIX : frame.previewPrefix,
+      decoder = new TextDecoder(headerCharset ?? 'utf-8');
+    } catch {
+      return refuse(
+        'net.preview.ws-bridge-charset',
+        `text/html charset "${headerCharset}" has no TextDecoder in this realm — the bridge injection cannot rewrite it`,
       );
-      response = await exchange.run(dispatch, new Request(frame.url, requestInit));
-    } catch (err) {
-      // Report on the legacy (version-unvalidated) `error` frame so even a
-      // pre-ADR-0048 page understands it.
-      channel.postMessage({
-        type: 'error',
-        requestId,
-        message: err instanceof Error ? err.message : String(err),
-      } satisfies PreviewPortFrame);
-      return;
     }
-
-    // Unbounded-body ceiling (ADR-0048): this hop is buffered-until-`end` — the page concats
-    // chunks on `reply-stream-end` (true end-to-end `ReadableStream` is M12,
-    // ADR-0017), and the buffered path below drains the body too. A known
-    // unending media type is refused immediately; every other body is bounded by
-    // `streamDrainTimeoutMs` so a chunked log tail / NDJSON feed fails loud
-    // instead of keeping the page accumulator alive forever.
-    // A buffering consumer (the page preview) would accumulate an unending SSE
-    // body until `end` that never comes — refuse it loud.
-    if (response.body !== null && isEventStream(response.headers)) {
-      const ceiling = new NotImplementedError(
-        'net.preview.cross-realm-sse-drain',
-        'text/event-stream needs true end-to-end streaming (M12, ADR-0017); the cross-realm preview bridge buffers until end',
+    if (format !== null)
+      body = decompressHost(new Uint8Array(await new Response(body).arrayBuffer()), format);
+    const text = decoder.decode(await new Response(body).arrayBuffer());
+    const metaCharset = headerCharset === null ? metaCharsetOf(text) : null;
+    if (metaCharset !== null && metaCharset !== 'utf-8' && metaCharset !== 'utf8')
+      refuse(
+        'net.preview.ws-bridge-charset',
+        `text/html meta-declares charset "${metaCharset}" without a header charset — the bridge injection cannot rewrite it faithfully`,
       );
-      console.error('[rifty/net] cross-realm preview refusing to drain SSE body', {
-        feature: ceiling.feature,
-      });
-      channel.postMessage({
-        type: 'error',
-        requestId,
-        message: ceiling.message,
-      } satisfies PreviewPortFrame);
-      return;
-    }
-
-    // ADR-0189: every text/html preview document gets the generic WebSocket
-    // bridge script injected (buffered v1 — the body must be whole to rewrite,
-    // so html always takes the buffered `reply`, which every peer decodes).
-    // A page's accept-encoding was stripped: a coded html body is an unconditional
-    // compressor's. gzip/deflate are decoded, so the injection lands; another coding is
-    // refused LOUD: uninjected, the page's loopback WS would strand with no cause in sight.
-    if (response.body !== null && isHtml(response.headers)) {
-      const refuse = (feature: string, hint: string): void => {
-        const ceiling = new NotImplementedError(feature, hint);
-        console.error('[rifty/net] cross-realm preview refusing html rewrite', {
-          feature: ceiling.feature,
-        });
-        channel.postMessage({
-          type: 'error',
-          requestId,
-          message: ceiling.message,
-        } satisfies PreviewPortFrame);
-      };
-      const format = htmlDecodeFormat(response.headers);
-      if (format === undefined) {
-        refuse(
-          'net.preview.ws-bridge-content-encoding',
-          `text/html with content-encoding "${response.headers.get('content-encoding')}" cannot take the ADR-0189 ws-bridge injection (only gzip/deflate decode here)`,
-        );
-        return;
-      }
-      // Decode with the HEADER-declared charset (HTTP precedence) — a blind
-      // utf-8 decode of a windows-1251 body would mojibake the rewrite. The
-      // re-encode is ALWAYS utf-8 (TextEncoder has no other output), so a
-      // non-utf8 source gets its content-type re-stamped below.
-      const headerCharset = htmlCharset(response.headers);
-      let decoder: TextDecoder;
-      try {
-        decoder = new TextDecoder(headerCharset ?? 'utf-8');
-      } catch {
-        refuse(
-          'net.preview.ws-bridge-charset',
-          `text/html charset "${headerCharset}" has no TextDecoder in this realm — the bridge injection cannot rewrite it`,
-        );
-        return;
-      }
-      let injected: Uint8Array;
-      try {
-        let raw = await drainBodyWithDeadline(response.body, streamDrainTimeoutMs);
-        if (format !== null) raw = await decompressBody(raw, format, streamDrainTimeoutMs);
-        const text = decoder.decode(raw);
-        // No header charset → the browser would honour a META declaration; a
-        // non-utf8 one means our utf-8 decode above was already wrong.
-        const metaCharset = headerCharset === null ? metaCharsetOf(text) : null;
-        if (metaCharset !== null && metaCharset !== 'utf-8' && metaCharset !== 'utf8') {
-          refuse(
-            'net.preview.ws-bridge-charset',
-            `text/html meta-declares charset "${metaCharset}" without a header charset — the bridge injection cannot rewrite it faithfully`,
-          );
-          return;
-        }
-        injected = new TextEncoder().encode(injectPreviewWebSocketBridge(text, previewPrefix));
-      } catch (err) {
-        channel.postMessage({
-          type: 'error',
-          requestId,
-          message: err instanceof Error ? err.message : String(err),
-        } satisfies PreviewPortFrame);
-        return;
-      }
-      const csp = response.headers.get('content-security-policy');
-      if (csp !== null && cspBlocksInlineScript(csp)) {
-        // Injection still ships (the CSP may allow more than this parse sees),
-        // but a blocked bridge script = dead loopback WS with no other trace.
-        console.error(
-          '[rifty/net] preview document CSP likely blocks the injected WebSocket bridge inline script — loopback WS in this page will fail',
-          { csp },
-        );
-      }
-      const headers = Object.fromEntries(
-        Object.entries(headersToObject(response.headers)).filter(
-          ([key]) => key !== 'content-encoding',
-        ),
+    const injected = new TextEncoder().encode(injectPreviewWebSocketBridge(text, prefix));
+    const csp = headers.get('content-security-policy');
+    if (csp !== null && cspBlocksInlineScript(csp)) {
+      // The CSP may allow more than this parse sees: the script goes in all the same.
+      console.error(
+        '[rifty/net] preview document CSP likely blocks the injected WebSocket bridge inline script — loopback WS in this page will fail',
+        { csp },
       );
-      if (headerCharset !== null && headerCharset !== 'utf-8' && headerCharset !== 'utf8') {
-        headers['content-type'] = (headers['content-type'] ?? 'text/html').replace(
-          /charset=[^;]+/i,
-          'charset=utf-8',
-        );
-      }
-      if (headers['content-length'] !== undefined) {
-        headers['content-length'] = String(injected.byteLength);
-      }
-      const transportError = getPreviewTransportError(response);
-      channel.postMessage({
-        type: 'reply',
-        v: PREVIEW_PORT_FRAME_VERSION,
-        requestId,
-        status: response.status,
-        statusText: response.statusText,
-        headers,
-        body: injected,
-        ...(transportError === undefined ? {} : { transportError }),
-      } satisfies PreviewPortFrame);
-      return;
     }
-
-    const transportError = getPreviewTransportError(response);
-    // Buffered path: null body, or a peer that didn't request streaming.
-    if (!wantsStream || response.body === null) {
-      let bodyBytes: Uint8Array | null;
-      try {
-        bodyBytes =
-          response.body === null
-            ? null
-            : await drainBodyWithDeadline(response.body, streamDrainTimeoutMs);
-      } catch (err) {
-        channel.postMessage({
-          type: 'error',
-          requestId,
-          message: err instanceof Error ? err.message : String(err),
-        } satisfies PreviewPortFrame);
-        return;
-      }
-      channel.postMessage({
-        type: 'reply',
-        v: PREVIEW_PORT_FRAME_VERSION,
-        requestId,
-        status: response.status,
-        statusText: response.statusText,
-        headers: headersToObject(response.headers),
-        body: bodyBytes,
-        ...(transportError === undefined ? {} : { transportError }),
-      } satisfies PreviewPortFrame);
-      return;
-    }
-
-    // Streaming path: start → ordered chunks (≤64 KiB) → end; error mid-stream
-    // surfaces on `reply-stream-error` carrying the chunks-sent count.
-    channel.postMessage({
-      type: 'reply-stream-start',
-      v: PREVIEW_PORT_FRAME_VERSION,
-      requestId,
-      status: response.status,
-      statusText: response.statusText,
-      headers: headersToObject(response.headers),
-      ...(transportError === undefined ? {} : { transportError }),
-    } satisfies PreviewPortFrame);
-
-    const reader = response.body.getReader();
-    const deadline = createDrainDeadline(streamDrainTimeoutMs);
-    let seq = 0;
-    try {
-      for (;;) {
-        const read = await Promise.race([reader.read(), deadline.promise]);
-        if (read === STREAM_DRAIN_TIMEOUT) {
-          const ceiling = unboundedBodyError(streamDrainTimeoutMs);
-          await reader.cancel(ceiling).catch(() => {});
-          throw ceiling;
-        }
-        const { done, value } = read;
-        if (done) break;
-        if (!value || value.byteLength === 0) continue;
-        for (let off = 0; off < value.byteLength; off += MAX_CHUNK_BYTES) {
-          // Exact copy: cloning a view sends its whole ArrayBuffer (a pooled Buffer: the slab).
-          const end = Math.min(off + MAX_CHUNK_BYTES, value.byteLength);
-          const part = new Uint8Array(value.subarray(off, end));
-          channel.postMessage({
-            type: 'reply-stream-chunk',
-            v: PREVIEW_PORT_FRAME_VERSION,
-            requestId,
-            seq: seq++,
-            data: part,
-          } satisfies PreviewPortFrame);
-        }
-      }
-      channel.postMessage({
-        type: 'reply-stream-end',
-        v: PREVIEW_PORT_FRAME_VERSION,
-        requestId,
-        seq,
-      } satisfies PreviewPortFrame);
-    } catch (err) {
-      channel.postMessage({
-        type: 'reply-stream-error',
-        v: PREVIEW_PORT_FRAME_VERSION,
-        requestId,
-        seq,
-        message: err instanceof Error ? err.message : String(err),
-      } satisfies PreviewPortFrame);
-    } finally {
-      deadline.clear();
-      reader.releaseLock();
-    }
-  };
-
-  return exchanges.answerUntilDrained(channel, (data, out) => {
-    const frame = data as PreviewPortFrame;
-    if (frame.type !== 'request') return undefined;
-    return exchanges.answerClient(channel, frame, (client) => answer(frame, client), out);
-  });
-}
-
-/**
- * Page side. Returns a {@link PortHandler} that forwards each incoming
- * `Request` to whichever worker is serving the matching preview-port channel
- * and resolves with the reassembled `reply`. The handler exposes `.dispose()`
- * to close the channel and reject in-flight requests (including mid-stream
- * accumulators) with a `502`.
- *
- * Idle timeout (ADR-0048 D4): the per-request timer is a no-progress timer —
- * armed on dispatch and re-armed on every `reply-stream-{start,chunk}` — so a
- * live stream never trips it, but a worker that dies mid-stream (no `pagehide`
- * on a worker, per ADR-0046) is reaped after `timeoutMs` and its accumulator
- * freed. All terminal paths (end/error/seq-gap/timeout/dispose) clear the
- * single `pending` entry, so there is no separate accumulator map to leak.
- */
-/** Decoded request fields for the {@link CrossRealmPortHandler.dispatchStruct} fast-path. */
-export interface PreviewDispatchStruct {
-  readonly url: string;
-  readonly method: string;
-  readonly headers: Readonly<Record<string, string>>;
-  readonly body: PreviewRequestBody;
-}
-
-export interface CrossRealmPortHandler extends PortHandler {
-  dispose(): void;
-  /**
-   * ADR-0086. Send decoded fields in the same wire frame as `handler(Request)`,
-   * skipping Request construction and body re-reading. Both paths drop GET/HEAD bodies.
-   */
-  dispatchStruct(req: PreviewDispatchStruct): Promise<Response>;
-}
-
-interface StreamAccumulator {
-  status: number;
-  statusText: string;
-  headers: Readonly<Record<string, string>>;
-  transportError?: PreviewTransportErrorSource;
-  chunks: Uint8Array[];
-  nextSeq: number;
-}
-
-interface Waiter {
-  resolve(response: Response): void;
-  timer: ReturnType<typeof setTimeout> | undefined;
-  accum?: StreamAccumulator;
+    headers.delete('content-encoding');
+    if (headerCharset !== null && headerCharset !== 'utf-8' && headerCharset !== 'utf8')
+      headers.set(
+        'content-type',
+        (headers.get('content-type') ?? '').replace(/charset=[^;]+/i, 'charset=utf-8'),
+      );
+    if (headers.has('content-length')) headers.set('content-length', String(injected.byteLength));
+    return new Response(injected, { status, statusText, headers });
+  } catch (err) {
+    // The server's connection ends with an answer nobody reads.
+    if (!body.locked) await body.cancel().catch(() => {});
+    throw err;
+  }
 }
 
 export function bridgeCrossRealmPreview(
   port: number,
-  opts: PreviewPortScopeOptions & {
-    readonly timeoutMs?: number;
-    readonly previewPrefix?: string;
-  } = {},
+  opts: { readonly previewPrefix?: string } = {},
 ): CrossRealmPortHandler {
-  const timeoutMs = opts.timeoutMs ?? 30_000;
-  const scope = opts.scope;
-  const previewPrefix = normalizePreviewPrefix(
-    opts.previewPrefix === undefined ? DEFAULT_PREVIEW_PREFIX : opts.previewPrefix,
-  );
-  const channelName = channelNameFor(previewPortChannelUrl(port));
-  const channel = openHostBroadcastChannel(channelName);
-  const pending = new Map<string, Waiter>();
+  const prefix = normalizePreviewPrefix(opts.previewPrefix ?? DEFAULT_PREVIEW_PREFIX);
+  let torn = false;
 
-  const plain = (text: string, status: number): Response =>
-    plainPreviewResponse(text, status, 'bridge');
-
-  /** (Re)arm the no-progress idle timer for a request. */
-  const arm = (requestId: string): void => {
-    const w = pending.get(requestId);
-    if (!w) return;
-    clearTimeout(w.timer);
-    w.timer = setTimeout(
-      () => abandon(requestId, w, plain(`preview-port bridge timeout after ${timeoutMs}ms`, 502)),
-      timeoutMs,
-    );
-  };
-
-  /** Resolve + remove a waiter (clears its timer and accumulator together). */
-  const settle = (requestId: string, w: Waiter, response: Response): void => {
-    pending.delete(requestId);
-    clearTimeout(w.timer);
-    w.resolve(response);
-  };
-
-  const abandon = (requestId: string, w: Waiter, response: Response): void => {
-    channel.postMessage({ type: 'cancel', requestId } satisfies PreviewPortFrame);
-    settle(requestId, w, response);
-  };
-
-  const onMessage = (event: MessageEvent): void => {
-    const frame = event.data as PreviewPortFrame;
-    // `request` is inbound to the worker; `claim`/`claim-deny` are the bind-claim
-    // protocol (ADR-0186) on the same channel — none is a reply this bridge awaits.
-    if (!('requestId' in frame) || frame.type === 'request' || frame.type === 'cancel') return;
-    const waiter = pending.get(frame.requestId);
-    if (!waiter) return; // unknown/late frame, or another bridge instance's
-
-    switch (frame.type) {
-      case 'reply':
-        settle(frame.requestId, waiter, withSource(bufferedResponse(frame), frame.transportError));
-        return;
-      case 'error':
-        settle(frame.requestId, waiter, plain(frame.message, 502));
-        return;
-      case 'reply-stream-start': {
-        if (frame.v !== PREVIEW_PORT_FRAME_VERSION) {
-          console.error('[rifty/net] preview-port frame version mismatch', {
-            expected: PREVIEW_PORT_FRAME_VERSION,
-            got: frame.v,
-          });
-          abandon(frame.requestId, waiter, plain('preview-port frame version mismatch', 503));
-          return;
-        }
-        waiter.accum = {
-          status: frame.status,
-          statusText: frame.statusText,
-          headers: frame.headers,
-          transportError: frame.transportError,
-          chunks: [],
-          nextSeq: 0,
-        };
-        arm(frame.requestId);
-        return;
-      }
-      case 'reply-stream-chunk': {
-        const accum = waiter.accum;
-        if (!accum || frame.seq !== accum.nextSeq) {
-          abandon(frame.requestId, waiter, plain('preview-port frame loss detected', 502));
-          return;
-        }
-        // #22a: BroadcastChannel already structured-cloned frame.data into a
-        // fresh page-realm-owned buffer (exclusive, read once here, never
-        // mutated after), so the manual re-copy duplicated a buffer nobody
-        // aliases. Push directly — the final concat honours byteLength either way.
-        accum.chunks.push(frame.data);
-        accum.nextSeq++;
-        arm(frame.requestId);
-        return;
-      }
-      case 'reply-stream-end': {
-        const accum = waiter.accum;
-        if (!accum || frame.seq !== accum.nextSeq) {
-          abandon(frame.requestId, waiter, plain('preview-port frame loss detected', 502));
-          return;
-        }
-        const total = accum.chunks.reduce((n, c) => n + c.byteLength, 0);
-        const body = new Uint8Array(total);
-        let off = 0;
-        for (const c of accum.chunks) {
-          body.set(c, off);
-          off += c.byteLength;
-        }
-        const resp = new Response(total === 0 ? null : body, {
-          status: accum.status,
-          statusText: accum.statusText,
-          headers: accum.headers,
-        });
-        settle(frame.requestId, waiter, withSource(resp, accum.transportError));
-        return;
-      }
-      case 'reply-stream-error':
-        settle(frame.requestId, waiter, plain(frame.message, 502));
-        return;
+  const send = async (
+    { url, method, body }: Omit<PreviewDispatchStruct, 'headers'>,
+    headers: Iterable<[string, string]>,
+    signal = new AbortController().signal,
+  ): Promise<Response> => {
+    if (torn) return plainPreviewResponse('preview-port bridge disposed', 502, 'bridge');
+    const bytes = method === 'GET' || method === 'HEAD' ? null : body;
+    try {
+      const response = await requestSiblingRealm(
+        port,
+        {
+          url,
+          method,
+          // The browser decodes no answer of a service worker.
+          headers: [...headers].filter(([name]) => name !== 'accept-encoding'),
+          body: bytes && new Response(bytes as BodyInit).body,
+          signal,
+        },
+        PROBE_MS,
+        new Error(`nothing listens on port ${port}`),
+      );
+      return response.body && mediaType(response.headers) === 'text/html'
+        ? await withWebSocketBridge(response, prefix)
+        : response;
+    } catch (err) {
+      return plainPreviewResponse(err instanceof Error ? err.message : String(err), 502, 'bridge');
     }
   };
 
-  channel.addEventListener('message', onMessage as unknown as EventListener);
-
-  let torn = false;
-
-  // Post-frame-and-await core shared by both entrypoints (the public
-  // `handler(Request)` path and the ADR-0086 `dispatchStruct` fast-path). Takes
-  // already-decoded struct fields; GET/HEAD body MUST already be null.
-  const post = (
-    method: string,
-    url: string,
-    headers: Readonly<Record<string, string>>,
-    bodyBytes: PreviewRequestBody,
-  ): Promise<Response> => {
-    const requestId = nextRequestId();
-    const frame: PreviewPortFrame = {
-      type: 'request',
-      v: PREVIEW_PORT_FRAME_VERSION,
-      requestId,
-      method,
-      url,
-      headers,
-      body: bodyBytes,
-      ...(scope === undefined ? {} : { scope }),
-      previewPrefix,
-      realm: REALM,
-    };
-    return new Promise<Response>((resolve, reject) => {
-      pending.set(requestId, { resolve, timer: undefined });
-      arm(requestId);
-      holdRealm().then(() => {
-        if (pending.has(requestId)) channel.postMessage(frame);
-      }, reject);
-    });
-  };
-
   const handler = (async (request: Request): Promise<Response> => {
-    if (torn) return plain('preview-port bridge disposed', 502);
-    const bodyBytes =
-      request.method === 'GET' || request.method === 'HEAD'
-        ? null
-        : [new Uint8Array(await request.arrayBuffer())];
-    return post(request.method, request.url, headersToObject(request.headers), bodyBytes);
+    const { url, method, headers, signal } = request;
+    const body = request.body && new Uint8Array(await request.arrayBuffer());
+    return send({ url, method, body }, headers, signal);
   }) as CrossRealmPortHandler;
-
   Object.defineProperty(handler, kPreviewBridge, { value: true });
-  handler.dispatchStruct = (req: PreviewDispatchStruct): Promise<Response> => {
-    if (torn) return Promise.resolve(plain('preview-port bridge disposed', 502));
-    // No Request rebuild, no arrayBuffer() drain — the caller already decoded.
-    const bodyBytes = req.method === 'GET' || req.method === 'HEAD' ? null : req.body;
-    return post(req.method, req.url, req.headers, bodyBytes);
-  };
-
+  handler.dispatchStruct = (req) => send(req, Object.entries(req.headers));
   handler.dispose = (): void => {
-    if (torn) return;
     torn = true;
-    for (const [requestId, waiter] of pending)
-      abandon(requestId, waiter, plain('preview-port bridge disposed', 502));
-    channel.removeEventListener('message', onMessage as unknown as EventListener);
-    channel.close();
   };
-
   return handler;
 }

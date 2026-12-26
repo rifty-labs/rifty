@@ -14,6 +14,7 @@ export const loopbackClients = {
     ...registryLockFile('package-lock.json', 'bu-loopback-clients'),
     'server.mjs': read('./loopback-clients/server.mjs'),
     'main.mjs': read('./loopback-clients/main.mjs'),
+    'chat.mjs': read('./loopback-clients/chat.mjs'),
   },
   node: { own: read('./loopback-clients/own.txt'), other: read('./loopback-clients/other.txt') },
 };

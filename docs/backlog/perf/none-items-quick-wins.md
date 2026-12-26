@@ -18,7 +18,6 @@ Reversible, internal, byte-identical small wins (CLAUDE.md "always reversible" /
 - #7 Linker per-package dir-dedup (Set of distinct parents, mkdir each once) + Promise.all writes (linker.ts:42-47); multi-dir-package install test is the gate.
 - #9 net micro-fixes: net.ts:120 single `new URL`; server.ts:145-153 pre-sized Uint8Array body; request.ts:80 lazy headers as WRITABLE data property (not a getter — Express/proxy reassigns req.headers={...}). Gate = Express req.headers reassign test. Plus route-preview.ts skip `new Headers(data.headers)` (CORP/COEP defaulting on the record, pass to new Response directly).
 - pickBestVersion linear max-scan (semver.ts:282-286) via existing compare; byte-identical selection; optional (name|range) memo; guarded by semver.test.ts:61 + ^4→4.21.2.
-- #22 fix(a) drop redundant page-side re-copy, push frame.data directly (preview-port.ts:385-387) — BroadcastChannel already structured-cloned; guarded by 5×64 KiB round-trip test.
 - #27 nextTick drain shift()→head-cursor (process.ts:33-44) — keep the then-wrapper, no empty-queue elision (breaks nextTick-before-then ordering, event-loop.test.ts:29-36).
 - ascii-mask: ascii decode `& 0x7f` 7-bit mask (buffer-codec.ts:72-74) — toString('ascii') diverges from Node for bytes ≥0x80; FAILING parity case FIRST; does not contradict ADR-0030.
 ## Reversibility

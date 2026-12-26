@@ -61,11 +61,6 @@
       "Worker terminal drain fault matrix › turns corrupt output control on private peer-close into a finite loud failure ⟫ await closesWithin(closed) ⟨50 ms⟩",
       "Worker terminal drain fault matrix › uses one child seal even when closing one raw output port fails ⟫ await closesWithin(observed.closed) ⟨50 ms⟩"
     ],
-    "packages/net/src/cross-realm/preview-port.test.ts": [
-      "cross-realm preview port — ADR-0086 dispatchStruct fast-path › dispatchStruct ignores unscoped stale responders for scoped requests ⟫ await new Promise((resolve) => setTimeout(resolve, 20)) ⟨20 ms⟩",
-      "cross-realm preview port — SSE ceiling (ADR-0048) › fails loud for an unending non-SSE body even while chunks keep arriving ⟫ await Promise.race([Promise.resolve(handler(new Request('http://preview.local/feed'))).then((r) => ({ kind: 'response' as const, r})), delay(500).then(() => ({ kind: 'pending' as const }))]) ⟨500 ms⟩",
-      "cross-realm preview port — SSE ceiling (ADR-0048) › refuses to drain an unending text/event-stream body → fast 502 naming the ceiling (no silent hang) ⟫ await Promise.race([Promise.resolve(handler(new Request('http://preview.local/events'))).then((r) => ({ kind: 'response' as const, r})), delay(300).then(() => ({ kind: 'pending' as const }))]) ⟨300 ms⟩"
-    ],
     "packages/net/src/http/server.test.ts": [
       "HttpServer — WebSocket upgrade bridge › accepts a remapped open frame whose URL keeps the page-origin port (ADR-0189) ⟫ await new Promise((resolve) => setTimeout(resolve, 20)) ⟨20 ms⟩",
       "HttpServer — WebSocket upgrade bridge › runs the real ws package in { server } mode over the bridge ⟫ await new Promise((resolve) => setTimeout(resolve, 20)) ⟨20 ms⟩",
@@ -390,9 +385,6 @@
     ],
     "packages/kernel/src/ipc/sync-dispatch.test.ts": [
       "SyncRpcDispatcher — event-driven responder (ADR-0084 #17) › wakes on Atomics.notify, not on a timer tick (huge backstop) ⟫ expect(elapsed).toBeLessThan(2000) #73ad75e7"
-    ],
-    "packages/net/src/cross-realm/preview-port.test.ts": [
-      "cross-realm preview port — error paths › times out with a 502 when no worker is listening ⟫ expect(elapsed).toBeLessThan(2000) #6aff6d9f"
     ],
     "packages/runtime-js/src/repl/inspect-sparse.test.ts": [
       "%s: Node text, at once ⟫ expect(performance.now() - started).toBeLessThan(200) #140f908f"

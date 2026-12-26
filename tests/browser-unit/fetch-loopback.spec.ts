@@ -6,6 +6,7 @@ import {
   execLine,
   execLineKeys,
   gotoHarness,
+  sealedWorkbenchFixtureUrl,
   writeOwnerFile,
 } from './fixtures.ts';
 
@@ -31,6 +32,33 @@ test('openai, anthropic, ai, trpc, mcp and axios reach servers of the project as
       expect(run.out.replaceAll('\r\n', '\n')).toBe(loopbackClients.node[mode]);
       expect(run.exit).toBe(0);
     }
+    // A chat in the preview: the model's next word leaves only once the page has read the first.
+    const words = await page.evaluate(async (url) => {
+      const fixture = await import(/* @vite-ignore */ url);
+      const terminal = fixture.currentProject().terminals.open();
+      terminal.run('node chat.mjs');
+      await new Promise<void>((resolve) =>
+        terminal.attach((chunk: string) => chunk.includes('chat is up') && resolve()),
+      );
+      const frame = document.createElement('iframe');
+      frame.src = '/preview/3414/';
+      const loaded = new Promise((resolve) => frame.addEventListener('load', resolve));
+      document.body.append(frame);
+      await loaded;
+      const view = frame.contentWindow as Window & typeof globalThis;
+      const { body } = await view.fetch('/chat', { method: 'POST' });
+      const reader = (body as ReadableStream<Uint8Array>).getReader();
+      const got: string[] = [];
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) return got;
+        for (const [, word] of new TextDecoder().decode(value).matchAll(/"delta":"([^"]*)"/g)) {
+          got.push(word as string);
+          if (got.length === 1) got.push(await (await view.fetch('/release')).text());
+        }
+      }
+    }, sealedWorkbenchFixtureUrl);
+    expect(words).toEqual(['one ', 'released', 'two ', 'three']);
   } finally {
     await closeOwner(page);
   }

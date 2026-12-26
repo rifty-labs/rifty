@@ -1,10 +1,9 @@
 // A process of the project that serves WebSocket upgrades by hand, or holds its port and does not.
 import { createHash } from 'node:crypto';
 import { parentPort, workerData } from 'node:worker_threads';
-import { serveCrossRealmPreview } from '../cross-realm/preview-port.ts';
 import { REALM, REALM_LOCK_PREFIX } from '../cross-realm/realm-life.ts';
 import { createServer as createNetServer } from '../net.ts';
-import { dispatchToPort, portsHoldLoop } from '../registry.ts';
+import { portsHoldLoop } from '../registry.ts';
 import { createServer } from './server.ts';
 
 const block = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -51,7 +50,6 @@ if (mode === 'late') {
 } else
   server.listen(0, () => {
     const { port } = server.address();
-    serveCrossRealmPreview(port, (request) => dispatchToPort(port, request));
     if (mode !== 'busy') parentPort.postMessage(port);
     // Once the port's lock is held.
     else

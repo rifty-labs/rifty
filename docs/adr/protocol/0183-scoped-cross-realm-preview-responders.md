@@ -1,6 +1,6 @@
 # ADR 0183: Scoped cross-realm preview responders
 
-Status: Accepted
+Status: Superseded by ADR-0688
 Date: 2026-06
 
 > TL;DR: cross-realm preview requests may carry a run scope so stale same-port
