@@ -5,6 +5,7 @@
  */
 import { eitherSignal } from '../abort-race.ts';
 import { quoteName } from '../executable-file.ts';
+import { interruptible } from '../interruptible.ts';
 import { ShellCommandLifecycleError } from '../lifecycle-error.ts';
 import { IGNORED } from '../processes.ts';
 import type { ShellCommand } from '../types.ts';
@@ -19,6 +20,7 @@ const parts = {
   eitherSignal,
   findProgram,
   getopt,
+  interruptible,
   parseDuration,
   quoteName,
   tryHelp,

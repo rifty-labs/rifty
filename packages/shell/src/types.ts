@@ -28,6 +28,7 @@ export interface StdinReader {
    * `signal` aborted: the reader left; a source that honors it keeps the bytes.
    * `length`: the reader's buffer; a source that honors it keeps the rest.
    * Once ended, every read resolves `null` (a terminal's `^D` is `null` for one read).
+   * A command's `ctx.stdin`: a read with no `signal` rejects once `ctx.signal` aborts.
    */
   read(signal?: AbortSignal, length?: number): Promise<Uint8Array | null>;
   /** What a read would find now, taking nothing. Absent: a program that polls this input fails loudly. */

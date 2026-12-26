@@ -64,6 +64,11 @@ it('JSON lists with equal entries', () => {
   ]);
 });
 
+it('a conflict is made smaller by the rare lines, not by the most', () => {
+  const rows = (kinds: string): string => kinds.replace(/./g, '$&\n');
+  expectGits([{ base: rows('sxt'), ours: rows('sc}at'), theirs: rows('s}}aat') }]);
+});
+
 /** Lines that repeat, as braces and blanks in a source do: which of them are the same is a choice. */
 it.for<[string, string[], number, number]>([
   ['few kinds of lines', ['}', '', 'a', 'b', 'c'], 10, 600],

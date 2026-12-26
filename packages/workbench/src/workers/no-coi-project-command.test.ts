@@ -543,6 +543,39 @@ fs.writeSync(1, 'out\\n'); fs.writeSync(1, 'part'); fs.writeSync(2, 'err\\n');`,
     }
   });
 
+  // Node 24.16.0: its listener lets it go on, and its input ends as it would have.
+  it.each(['echo hi | node read.cjs', 'node read.cjs < hi'])(
+    'a program that catches Stop reads to the end of its input: %s',
+    async (command) => {
+      const { fs } = fixture({
+        '/project/hi': 'hi\n',
+        '/project/read.cjs': `
+          process.on('SIGINT', () => console.log('sig'));
+          console.log('up');
+          process.stdin.on('data', (chunk) => console.log('chunk ' + String(chunk).trim()));
+          process.stdin.on('end', () => console.log('saved'));
+        `,
+      });
+      const controller = new AbortController();
+      let shown = '';
+      const { exitCode } = await runNoCoiProjectCommand(
+        { project: { root: '/project' }, command, cwd: '/project', env: {} },
+        controller.signal,
+        {
+          fs,
+          effects: () => 'no',
+          flush: async () => 'memory',
+          onOutput(chunk) {
+            shown += chunk;
+            controller.abort();
+          },
+        },
+      );
+      const lines = shown.trim().split('\n').sort();
+      expect([exitCode, lines]).toEqual([0, ['chunk hi', 'saved', 'sig', 'up']]);
+    },
+  );
+
   it('keeps Stop pending through delayed Node handler effects and final flush', async () => {
     const { fs } = fixture({
       '/project/slow.cjs': `

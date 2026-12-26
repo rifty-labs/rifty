@@ -55,7 +55,7 @@ it.for<[number, number]>([
   const file = (): string[] =>
     [0, 1, 2, 3, 4].flatMap(() => [...noise(int(size)), ...(blocks[int(3)] as string[])]);
   const [before, after] = [file(), file()];
-  expect(diffLines(before, after)).toEqual(gitDiff(before, after));
+  expect(diffLines(before, after, 'rare')).toEqual(gitDiff(before, after));
 });
 
 it('common lines among lines the other file has not', () => {
@@ -68,7 +68,7 @@ it('common lines among lines the other file has not', () => {
         return crowd || k % every === 0 || int(50) === 0 ? '}\n' : `${own}${k}\n`;
       });
     const [before, after] = [file('a'), file('b')];
-    expect(diffLines(before, after)).toEqual(gitDiff(before, after));
+    expect(diffLines(before, after, 'rare')).toEqual(gitDiff(before, after));
   }
 });
 
@@ -76,14 +76,14 @@ it('a group that reaches both the one above and the one below', () => {
   const file = (end: string): string[] =>
     [...[...'0123'].map((kind) => kind.repeat(66)).join(''), ...end].map((kind) => `${kind}\n`);
   const [before, after] = [file('10132303230211'), file('2310121')];
-  expect(diffLines(before, after)).toEqual(gitDiff(before, after));
+  expect(diffLines(before, after, 'rare')).toEqual(gitDiff(before, after));
 });
 
 it('a line met 64 times is still an anchor', () => {
   const file = (text: string): string[] => [...text].map((line) => `${line}\n`);
   const many = '='.repeat(64);
   const [before, after] = [file(`aa${many}`), file(`=b${many}b`)];
-  expect(diffLines(before, after)).toEqual(gitDiff(before, after));
+  expect(diffLines(before, after, 'rare')).toEqual(gitDiff(before, after));
 });
 
 // Two groups that came to face each other are compared again; each of these turns on when.
@@ -98,5 +98,5 @@ it.for([
     string[],
     string[],
   ];
-  expect(diffLines(a, b)).toEqual(gitDiff(a, b));
+  expect(diffLines(a, b, 'rare')).toEqual(gitDiff(a, b));
 });

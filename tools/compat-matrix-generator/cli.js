@@ -417,7 +417,7 @@ const matrices = [
       [
         '`diff` / `--staged` / `--cached [<rev>]` / `diff <rev> [<path>]` / `diff <a> <b> [<path>]`',
         '⚠️',
-        'Correct tree selection: bare = index↔workdir tracked files, staged = tree↔index (unborn HEAD = empty tree), one ref = tree↔workdir with index-gated additions, two refs = tree↔tree. Pathspecs work with or without `--`; missing pathspecs yield an empty diff; trailing-slash directory pathspecs match descendants. `--name-only`, `--name-status`, and `--stat` are supported. Binary changes render `Binary files … differ`. Hunk body is structured LCS, NOT byte-exact git diff text',
+        "Correct tree selection: bare = index↔workdir tracked files, staged = tree↔index (unborn HEAD = empty tree), one ref = tree↔workdir with index-gated additions, two refs = tree↔tree. Pathspecs work with or without `--`; missing pathspecs yield an empty diff; trailing-slash directory pathspecs match descendants. `--name-only`, `--name-status`, and `--stat` are supported. Binary changes render `Binary files … differ`. The hunks are those of `git diff --no-indent-heuristic`, also where git does not look for the fewest lines; plain git may show an added or deleted block some lines away. Not git's: no `index` line, no text after `@@ … @@`, whose counts are always written (`-1,0` for an empty side); a last line without its newline is as one with it, and `\\ No newline at end of file` is not said; the bytes are read as UTF-8, so a change of a BOM alone, or of one byte that is not UTF-8 into another, shows no hunk (backlog `shell/git-builtin-bom-strip-decode`)",
       ],
       [
         '`branch` / `listBranches` / `currentBranch` / `resolveRef`',
