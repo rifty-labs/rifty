@@ -1,0 +1,1 @@
+- A module loader (its registry) refuses to start, loudly, in a realm marked hostless: no program runs where `VfsError`s carry no frames.

@@ -70,7 +70,13 @@ export {
   joinPath,
   normalizePath,
 } from '../path.ts';
-export { assertReadWindow, NotImplementedError, VfsError } from '../errors.ts';
+export {
+  assertProgramRealm,
+  assertReadWindow,
+  markHostlessRealm,
+  NotImplementedError,
+  VfsError,
+} from '../errors.ts';
 export { isNodeInterpreter, parseInterpreterLine, splitEnvArguments } from '../interpreter-line.ts';
 export { guardVfsMutations } from '../mutation-intent.ts';
 

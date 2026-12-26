@@ -1,0 +1,1 @@
+- A realm marked hostless (`markHostlessRealm`, internal) makes its `VfsError`s without stack frames: still real `Error`s, same class, keys and fields. Only the COI Workbench owner's realm is marked; every other realm, and `@riftydev/vfs` used directly, keeps its frames.

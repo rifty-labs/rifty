@@ -1,11 +1,52 @@
 import type { VfsErrorCode } from './types.ts';
 
+// io's realm record (`io/src/realm-record.ts`): one per realm, whichever bundle's copy of this module asks.
+const RECORD = Symbol.for('rifty.realm.v1');
+const HOSTLESS = 'vfs.hostless';
+type RealmRecord = Record<PropertyKey, unknown>;
+const ErrorCtor = Error as { stackTraceLimit?: unknown };
+const { defineProperty, getOwnPropertyDescriptor } = Reflect;
+const realmRecord = (): RealmRecord | undefined =>
+  (globalThis as { [RECORD]?: RealmRecord })[RECORD];
+
+/**
+ * This realm runs no program and no host code: rifty alone reads its `VfsError`s, and only their
+ * fields (a sync-RPC reply, a page frame's message) or nothing (a probe). They take no stack frames
+ * from here on. For a realm's entry, before its first store call; a loader then refuses to start.
+ */
+export function markHostlessRealm(): void {
+  let record = realmRecord();
+  if (record === undefined) {
+    record = Object.create(null) as RealmRecord;
+    defineProperty(globalThis, RECORD, { value: record });
+  }
+  record[HOSTLESS] = true;
+}
+
+/** Loud where {@link markHostlessRealm} ran: a program's errors there would carry no frames. */
+export function assertProgramRealm(): void {
+  if (realmRecord()?.[HOSTLESS] === true)
+    throw new Error('A program cannot start in a hostless realm (markHostlessRealm)');
+}
+
+/** Node's `isErrorStackTraceLimitWritable`: a frozen `Error` keeps its frames, never throws. */
+function framesSettable(): boolean {
+  const desc = getOwnPropertyDescriptor(ErrorCtor, 'stackTraceLimit');
+  return desc !== undefined && desc.writable === true;
+}
+
 export class VfsError extends Error {
   readonly code: VfsErrorCode;
   readonly path: string;
 
   constructor(code: VfsErrorCode, path: string, message?: string, options?: { cause?: unknown }) {
-    super(message ?? `${code}: ${path}`, options);
+    // Node's `makeNodeErrorForHideStackFrame`: no frames, the limit back before any other code runs.
+    if (realmRecord()?.[HOSTLESS] === true && framesSettable()) {
+      const limit = ErrorCtor.stackTraceLimit;
+      ErrorCtor.stackTraceLimit = 0;
+      super(message ?? `${code}: ${path}`, options);
+      ErrorCtor.stackTraceLimit = limit;
+    } else super(message ?? `${code}: ${path}`, options);
     this.name = 'VfsError';
     this.code = code;
     this.path = path;

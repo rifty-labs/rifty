@@ -1,0 +1,1 @@
+- The COI owner's `VfsError`s take no stack frames: they leave its realm only as fields (a guest's sync-RPC reply, a page read's `{ name, message }`), so a guest's miss costs the owner no stack capture. Nothing a program or the page sees changes.
