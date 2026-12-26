@@ -18,6 +18,10 @@ a loopback URL must name the project.
 Reproduce: a `ws` server on 3000 and `new WebSocket('ws://localhost:3000')` in one program; Node
 opens, rifty fires `error`, or opens a foreign server of the host machine.
 
+Two processes, the same (2026-12-26, Chromium COI Workbench at `d6eca04747`, ws 8.23.4): `node server.js` listens
+on 3117; `node c.mjs` opens npm `ws` and `new globalThis.WebSocket('ws://localhost:3117/s')`. In Node
+v24.16.0 both get `welcome /s`. In rifty `ws` gets it, the global one gets no message.
+
 Probe 2026-12-26 (Chromium 148, no-COI, owner and fork child). Stock: a program's own `http.createServer` on
 127.0.0.1 answers its `http.get` and `fetch`; its `new WebSocket` to the same port gets `error`, close 1006, and the
 server sees no upgrade. To a port only the test's own Node process listens on, `http.get`/`fetch` get ECONNREFUSED
