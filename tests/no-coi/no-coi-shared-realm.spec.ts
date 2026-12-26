@@ -939,6 +939,13 @@ test('loading the builtin registry, fs I/O and a handled error retain the Worker
 
 // A program's first async context locks `queueMicrotask`, so its realm retires (ADR-0636): a domain is one.
 test('a domain a program left entered is not the next command’s', async ({ page }) => {
+  const again = evalStep(
+    '-e',
+    `const d = require('domain').create();
+    d.on('error', (e) => console.log('caught ' + e.message));
+    process.on('unhandledRejection', (e) => console.log('nobody caught ' + e.message));
+    d.run(() => { Promise.reject(new Error('rejected')) });`,
+  );
   const steps = [
     evalStep(
       '-e',
@@ -965,6 +972,11 @@ test('a domain a program left entered is not the next command’s', async ({ pag
       d.run(() => { new Promise((_, reject) => setTimeout(reject, 1, new Error('rejected'))) });
       d.run(() => setTimeout(() => { throw new Error('timer') }, 20));`,
     ),
+    // A program's own `queueMicrotask` is not locked, so this realm stays: two programs of one realm,
+    // as in `node a && node b`, where the first one's end took `process.domain`'s accessor away.
+    evalStep('-e', 'globalThis.queueMicrotask = queueMicrotask'),
+    again,
+    again,
   ];
   const native = await nativeOracle(steps);
   const runs = await runRifty(page, steps);
@@ -972,7 +984,7 @@ test('a domain a program left entered is not the next command’s', async ({ pag
   expect(
     runs.map((run) => run.worker),
     label,
-  ).toEqual(['replaced', 'retained', 'retained', 'replaced']);
+  ).toEqual(['replaced', 'retained', 'retained', 'replaced', ...Array(3).fill('retained')]);
   expect(native[0]!.stdout, label).toBe('caught timer\ntrue\n');
   steps.forEach((step, index) => {
     expectSameStatus(runs[index]!, native[index]!, step, label);

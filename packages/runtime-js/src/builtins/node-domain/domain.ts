@@ -63,6 +63,9 @@ export function nodeDomain(): object {
   const { emit } = events.prototype;
   let enabled = false;
   let changed = (): void => {};
+  let accessor: PropertyDescriptor;
+  /** The host took `process.domain`'s accessor away after a program; the realm runs the next one. */
+  let taken = false;
   /** `new Domain` enables it, as in Node: a program that only loads the module pays nothing. */
   const enable = (hook: DomainCallbacks): void => {
     // One module a realm, as `events`, which it changes; it is over one process. After an `await` of a
@@ -73,6 +76,11 @@ export function nodeDomain(): object {
         'child_process.same-realm.domain',
         'node:domain belongs to the first process of this realm that loaded it',
       );
+    if (taken) {
+      taken = false;
+      primordials.ObjectDefineProperty(process, 'domain', accessor);
+      changed();
+    }
     if (hooks === undefined || enabled) return;
     enabled = true;
     const carrier = carryDomains(() => process.domain, isRiftyProcessExit, hook);
@@ -83,6 +91,7 @@ export function nodeDomain(): object {
       reset() {
         module._stack.length = 0;
         module.active = process.domain = null;
+        taken = true;
       },
     };
   };
@@ -100,18 +109,18 @@ export function nodeDomain(): object {
     {
       __proto__: primordials,
       ObjectDefineProperty(target: object, name: PropertyKey, descriptor: PropertyDescriptor) {
-        const { set } = descriptor; // `process.domain`'s, the only one
-        const told = set && {
+        const { set } = descriptor;
+        if (!set) return primordials.ObjectDefineProperty(target, name, descriptor);
+        // `process.domain`'s, the only accessor
+        accessor = {
+          __proto__: null,
+          ...descriptor,
           set(value: unknown) {
             set(value);
             changed();
           },
-        };
-        return primordials.ObjectDefineProperty(target, name, {
-          __proto__: null,
-          ...descriptor,
-          ...told,
-        } as PropertyDescriptor);
+        } as PropertyDescriptor;
+        return primordials.ObjectDefineProperty(target, name, accessor);
       },
     },
     (id) => modules[id],
