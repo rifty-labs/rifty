@@ -292,15 +292,17 @@ export function createWorkbenchProjectVfs(
     gated = null;
     for (let next = waiting.shift(); next !== undefined; next = waiting.shift()) {
       next();
-      if (gated !== null) {
-        gated.unshift(...waiting);
+      // `next` may request a barrier: narrowing does not see it.
+      const heldAgain = gated as (() => void)[] | null;
+      if (heldAgain !== null) {
+        heldAgain.unshift(...waiting);
         return;
       }
     }
   };
 
   /** `work` now, or once the barrier holding admission opens (ADR-0667). */
-  const afterGate = <R>(work: () => MaybeSync<R>): MaybeSync<R> => {
+  const afterGateNow = <R>(work: () => MaybeSync<R>): MaybeSync<R> => {
     const waiting = gated;
     if (waiting === null) return work();
     return new Promise<R>((resolve) => {
@@ -334,7 +336,7 @@ export function createWorkbenchProjectVfs(
     return admission;
   };
   const startPublicationAdmission = (): Promise<PublicationAdmission> =>
-    later(() => afterGate(enterAdmission));
+    later(() => afterGateNow(enterAdmission));
 
   const awaitPublicationIdle = (): Promise<void> => {
     if (publicationAdmissions.size === 0) return Promise.resolve();
@@ -478,7 +480,7 @@ export function createWorkbenchProjectVfs(
     if (fatalError !== null) throw fatalError;
     return onLater(
       () =>
-        afterGate(() =>
+        afterGateNow(() =>
           chain(enterAdmission, (admission) =>
             always(
               () =>
