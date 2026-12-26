@@ -115,7 +115,7 @@ every option a patch or spawn setting on a copy of the build, logging identical 
 
   Rows alone, per 1000: xlsx 53, docx 67, pdf 20, pptx 13, `runCode` 100, empty 0. At 4 and 8 at once, back to back, a worker is
   almost never idle: 0–1 retirements in 1000 calls, own RSS 664–695 MiB a worker, pool peak 2 250 MiB at 8.
-- **Plateau, line moved away** (own RSS at judgement): empty 187, pptx ~264, xlsx ~320, pdf ~364 (275 after the free), `runCode` 445, docx 339–429.
+- **Plateau, line moved away** (own RSS at judgement): empty 187, pptx ~264, xlsx ~320, pdf ~364 (275 block median after the free), `runCode` 445, docx 339–429.
   The rotation is still rising at call 600 (519 median at 400–600). Every heavy row sits above 256.
 - **What stays: glibc's free memory.**
   - At the median judgement on main: arenas 108 MiB, 96 of it free, 11 in use.
@@ -149,7 +149,7 @@ every option a patch or spawn setting on a copy of the build, logging identical 
 plus a second hold of 44 s for the 1- and 4-thread rows, load 13.6 → 9.5):
 - The retention is glibc's. Plain Node without isolated-vm, churning `Buffer`s of 128 KiB–32 MiB, keeps free arena memory: 1–120 MiB
   on the main thread, 84–171 on 1 worker thread, 336–656 on 4, 3 768–4 819 on 16. `mmap_threshold=131072` takes every case to
-  1–6 MiB, at 1.7–2.6× wall in that pure-churn pattern (one run 6.7× at load ~25) (+1–3 % on the real rotation, 2026-12-25).
+  1–6 MiB, at 1.7–3.0× wall run by run in that pure-churn pattern (one run 6.7× at load ~25) (+1–3 % on the real rotation, 2026-12-25).
 - In the worker, of the allocations that feed the arenas (128 KiB–32 MiB):
   - isolated-vm's per-isolate copy of the 8.6 MiB guest source: 52 % on the rotation, 30 % on `runCode`;
   - V8 and Node internals (JSON, string table, code-cache deserializer, parser): 43 / 70 %;

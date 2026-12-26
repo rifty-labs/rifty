@@ -7,8 +7,8 @@ every option is a throwaway text patch or spawn setting on a copy of the built p
 build, the four-library template (`../isolate-host-exec-phase-breakdown/make-template.ts`), the measurement addon (`minfo.c`) and the
 variant builds, then each hold's blocks under `/tmp/rifty-heavy.lock` (`plan.mjs`: one consumer process per block, load1 ≤ 20
 before each), then the tables (`analyze.mjs`, `pairs.mjs`, `penalty.mjs`, `warm.mjs`). Time: h1 ~22 min, h2 ~41, h3 ~32, h4 ~6 (`layer.sh`, §Is it the layer's?).
-Raw runs: `runs/h{1,2,3}.tar.gz` hold every block's `calls.json` (consumer), `plog/<pid>.jsonl` (worker), `rss.json` and
-`smaps.json`. Tables as printed: `runs/h{1,2,3}.md`.
+Raw runs: `runs/h{1,2,3,4}.tar.gz` hold every block's `calls.json` (consumer), `plog/<pid>.jsonl` (worker), `rss.json` and
+`smaps.json`. Tables as printed: `runs/h{1,2,3}.md`, `runs/h4-*.md`.
 
 **Where measured:** WSL2 (Linux x64, i5-13600KF, 20 threads, 27 GiB), shared; glibc 2.39 (Ubuntu); Node 24.16.0, V8
 13.6.233.17, isolated-vm 7.0.2. Built from `main` `bf53b9044`. 2026-12-25, three holds of the lock. load1 at block starts and ends:
@@ -63,13 +63,13 @@ on isolated-vm's thread. «After the free» is what the worker keeps.
 | rotation c1 (600) | 180 | 282 | 342 | 417 | 450 | 499 | 519 (p90 607, max 611) | none by 600, growth slowing |
 | rotation c4 / c8 | | | | | | | 691 / 679 at the end | — |
 | xlsx (150) | 185 | 246 | 291 | 308 | 318 | | | ~318–320 from ~100 |
-| pdf | 275 | 326 | 355 | 362 | 363 | | | 363–364 from ~50 (275 after the free) |
+| pdf | 275 | 326 | 355 | 362 | 363 | | | 363–364 from ~50 (275 block median after the free) |
 | docx | 255 | 369 | 412 | 339 | 339 | | | 339–429, oscillating |
 | pptx | 176 | 230 | 247 | 259 | 264 | | | ~264 from ~100 |
 | empty | 152 | 174 | 185 | 187 | 187 | 187 | | 187 from ~20 |
 | runCode | 180 | 348 | 436 | 443 | 445 | | | 445 from ~20 |
 
-Every heavy row's plateau is above 256, so retirements do not fade with time. At 4 or 8 at once a worker is almost never idle,
+Every heavy row's plateau is above 256, so retirements do not fade with time. At 4 or 8 at once, back to back, a worker is almost never idle,
 so the line is almost never judged: own RSS reaches 664–695 MiB per worker and the pool peaks at 2 250–2 260 MiB for 8 at once
 (VmRSS, templates included).
 
@@ -165,8 +165,8 @@ iteration also keeps a 1 KiB buffer. Everything is then dropped, followed by a G
 n is 2 or 3 per cell, pins and no pins together; the full table is in `runs/h4-no-ivm.md`. The retention is glibc's, with no layer
 involved. It grows with the number of threads that allocate, one arena each, and the tunable removes it at every thread count.
 
-Price: in this pure-churn pattern, where each buffer is used once, every buffer costs fresh pages. Wall is 2.2–2.6× at 0–4 threads; at 16, run by run, 1.7–2.5×,
-and one run 6.7× at load ~25. CPU is +30–120 %.
+Price: in this pure-churn pattern, where each buffer is used once, every buffer costs fresh pages. Run by run, wall is 2.2–3.0× at 0–4 threads and 1.7–2.5× at
+16, one run 6.7× at load ~25; CPU +29–160 %.
 On the real rotation the price measured in §3 is +1–3 % warm. A guest that churns large buffers pays in between; that is not
 measured.
 
@@ -187,7 +187,7 @@ Only 128 KiB–32 MiB feeds the arenas once glibc's threshold has risen; above 3
 **3. Verdict** (corrected 2026-12-26 with the manager's reading of isotape's source):
 - **Under isolated-vm the mechanism is glibc's.** Plain Node without isolated-vm keeps 84–171 MiB on one thread and 3.7–4.7 GiB on
   16. The tunable takes it to 1–6 MiB there. In the worker it removes the growth, not the rest: ~100 MiB stays free in
-  45 arenas (§2: 104 at call 600, as main's 96 at a median judgement). isolated-vm adds its own per-isolate copy of the 8.6 MiB source (52 % / 30 % of the bytes
+  45 arenas (§2 What the retained memory is: 104 at call 600, as main's 96 at a median judgement). isolated-vm adds its own per-isolate copy of the 8.6 MiB source (52 % / 30 % of the bytes
   that feed the arenas) and, inferred, the spread over ~18 threads a worker on the rotation
   (~11 on `runCode`).
 - **Under isotape it does not arise.** This comes from reading isotape's code (`a8f09b3`); nothing was measured:
