@@ -347,9 +347,10 @@ describe('project file tool text', () => {
       );
 
     it.each([
+      // Counts smaller than the body: recounted (#683); a body that does not match keeps main's error.
       [
-        'an edit right after a hunk (counts smaller than the body)',
-        `${yP}--- a/x.txt\n+++ b/x.txt\n@@ -2,1 +2,1 @@\n b\n-c\n+C\n d\n`,
+        'an edit right after a hunk (counts smaller than the body) that does not match',
+        `${yP}--- a/x.txt\n+++ b/x.txt\n@@ -2,1 +2,1 @@\n b\n-c\n+C\n d\n-q\n`,
         error(
           'line "-c" after hunk @@ -2,1 +2,1 @@ is outside its declared counts: fix the counts if it belongs to the hunk, or remove it',
         ),
@@ -438,6 +439,18 @@ describe('project file tool text', () => {
       expect(await vfs.exists('/work/n.txt')).toBe(false);
       expect(await vfs.exists('/work/e.txt')).toBe(false);
     });
+
+    // #683: main rejected these as malformed; the second pass reads them with their counts ignored.
+    it('an edit right after a hunk (counts smaller than the body): recounted, applied', async () => {
+      const { run, vfs } = await project(start);
+      expect(
+        await run('apply_patch', {
+          patch: `${yP}--- a/x.txt\n+++ b/x.txt\n@@ -2,1 +2,1 @@\n b\n-c\n+C\n d\n`,
+        }),
+      ).toBe('patched y.txt, x.txt\ndiagnostics: unavailable');
+      expect(await vfs.readFileText('/work/x.txt')).toBe('a\nb\nC\nd\ne\nf\n');
+      expect(await vfs.readFileText('/work/y.txt')).toBe('P\n');
+    });
   });
 
   // Review round 5 (F2): a path rifty cannot resolve does not fail the parse; main's parse error
@@ -445,9 +458,10 @@ describe('project file tool text', () => {
   it('apply_patch reports a broken hunk before an unresolvable path, as main did', async () => {
     const { run } = await project({ '/work/a.txt': 'a\n' });
     const broken = (path: string) =>
-      run('apply_patch', { patch: `--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-a\n` });
+      run('apply_patch', { patch: `--- a/${path}\n+++ b/${path}\n@@ -1,0 +1 @@\n-a\n` });
+    // Counts neither pass reads (#683: no old line counted over one).
     const counts =
-      '{"name":"Error","message":"apply_patch: malformed patch — hunk @@ -1 +1 @@ body does not match its declared counts"}';
+      '{"name":"Error","message":"apply_patch: malformed patch — hunk @@ -1,0 +1 @@ body does not match its declared counts"}';
     expect(await broken('../x.txt')).toBe(counts);
     expect(await broken('x\0y.txt')).toBe(counts);
     expect(await broken('/etc/x.txt')).toBe(counts);

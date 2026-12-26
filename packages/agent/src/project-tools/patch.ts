@@ -1,5 +1,6 @@
 import { NotImplementedError } from '@riftydev/io';
 import { ProjectToolError } from './files.ts';
+import { type Recounted, type TwoWay, recount } from './patch-recount.ts';
 
 /**
  * Unified-diff engine behind `apply_patch` — main's (ADR-0424) with four gates (ADR-0582 §3):
@@ -11,6 +12,9 @@ import { ProjectToolError } from './files.ts';
  * reporting the failing hunk. Position drift alone is tolerated: a hunk whose
  * line numbers are stale still applies when its exact old text matches at
  * exactly one position. Pure module. Failures: `ProjectToolError` (`patch-*`).
+ * A patch main's reader rejects as malformed is read a second time, its counts ignored, in a
+ * closed grammar (`patch-recount.ts`; #683); any other rejection, and every patch main reads, is
+ * main's.
  */
 
 export interface PatchHunk {
@@ -477,10 +481,125 @@ export function parseUnifiedPatch(
   patch: string,
   canonical: (path: string) => string = canonicalPatchPath,
 ): FilePatch[] {
-  return readPatch(patch, canonical).files;
+  return readTwice(patch, canonical).files;
 }
 
-/** Every line's role in a patch the reader accepts; throws as `parseUnifiedPatch` does. */
+const isMalformed = (error: unknown) =>
+  error instanceof ProjectToolError && error.code === 'patch-malformed';
+
+/** Main's reading of a recounted patch, each hunk named as written. */
+function readRecounted(reading: Recounted, canonical: (path: string) => string): FilePatch[] {
+  let k = 0;
+  return readPatch(reading.text, canonical).files.map((file) => ({
+    ...file,
+    hunks: file.hunks.map((hunk) => ({ ...hunk, header: reading.headers[k++] ?? hunk.header })),
+  }));
+}
+
+/**
+ * Main's reading; for a patch it rejects as malformed, the second's (#683) — or main's error when
+ * the patch is outside its grammar too.
+ */
+function readTwice(
+  patch: string,
+  canonical: (path: string) => string,
+): { files: FilePatch[]; second?: { reading: Recounted; first: ProjectToolError } } {
+  try {
+    return { files: readPatch(patch, canonical).files };
+  } catch (error) {
+    const reading = isMalformed(error) ? recount(patch) : undefined;
+    if (!reading) throw error;
+    try {
+      const first = error as ProjectToolError;
+      return { files: readRecounted(reading, canonical), second: { reading, first } };
+    } catch (again) {
+      throw isMalformed(again) ? error : again;
+    }
+  }
+}
+
+/**
+ * The second reading planned. A line that also reads as a line of the file before it (`TwoWay`)
+ * and is one: both readings planned; both fit with different results → ambiguous. A file's
+ * trailing blank run is read both ways per file; of the other lines, two (or one with a run) →
+ * ambiguous unplanned, as is one whose other reading is not planned (`none`).
+ */
+function planSecond(
+  patch: string,
+  files: FilePatch[],
+  reading: Recounted,
+  read: (path: string) => string | null,
+  canonical: (path: string) => string,
+): PlannedChange[] {
+  const fileLines = new Map<number, Set<string>>();
+  const ways = reading.twoWays.filter((way) => {
+    const path = files[way.file]?.oldPath;
+    if (path === null || path === undefined) return false;
+    let lines = fileLines.get(way.file);
+    if (!lines) {
+      lines = new Set((read(path) ?? '').split('\n'));
+      fileLines.set(way.file, lines);
+    }
+    return lines.has(way.old);
+  });
+  const pathOf = (way: TwoWay) => files[way.file]?.oldPath ?? '';
+  const none = ways.find((way) => way.other === 'none');
+  if (none) throw twoWays(none, pathOf(none));
+  const tails = ways.filter((way) => way.other === 'tail');
+  const way = ways.find((each) => each.other === 'through');
+  if (way && ways.length > 1) throw twoWays(way, pathOf(way));
+  const plan = (get: () => FilePatch[]) => {
+    try {
+      return { changes: planFiles(get(), read, canonical) };
+    } catch (failure) {
+      return { failure };
+    }
+  };
+  if (way) {
+    const first = plan(() => files);
+    // The other reading, which the grammar may refuse to read (its hunk's number would read two
+    // ways): refused is unsettled, not absent — it cannot be ruled out (review round 4).
+    const through = recount(patch, way.at);
+    if (!through) throw twoWays(way, pathOf(way));
+    const other = plan(() => readRecounted(through, canonical));
+    if (first.changes && other.changes) {
+      if (JSON.stringify(first.changes) === JSON.stringify(other.changes)) return first.changes;
+      throw twoWays(way, pathOf(way));
+    }
+    if (first.changes) return first.changes;
+    if (other.changes) return other.changes;
+    throw first.failure;
+  }
+  // A file's trailing blank run touches that file only: each read both ways on its own.
+  const chosen = [...files];
+  const as = tails.length ? recount(patch, undefined, true) : undefined;
+  const asFiles = as ? readRecounted(as, canonical) : [];
+  for (const tail of tails) {
+    const without = files[tail.file];
+    const context = asFiles[tail.file];
+    if (!without || !context) throw twoWays(tail, pathOf(tail));
+    const one = plan(() => [without]);
+    const other = plan(() => [context]);
+    if (
+      one.changes &&
+      other.changes &&
+      JSON.stringify(one.changes) !== JSON.stringify(other.changes)
+    )
+      throw twoWays(tail, pathOf(tail));
+    if (!one.changes && other.changes) chosen[tail.file] = context;
+  }
+  return planFiles(chosen, read, canonical);
+}
+
+function twoWays(way: TwoWay, path: string): ProjectToolError {
+  return new ProjectToolError(
+    'patch-hunk-ambiguous',
+    `line "${way.line}" after hunk ${way.hunk} reads two ways in ${path} (a line of the file, or the patch's own) — ambiguous`,
+    { path, hunk: way.hunk },
+  );
+}
+
+/** Every line's role in a patch main's reader accepts; throws as main's reader does. */
 export function patchLineRoles(patch: string): PatchLineRole[] {
   return readPatch(patch, canonicalPatchPath).roles;
 }
@@ -563,7 +682,23 @@ export function planUnifiedPatch(
   read: (path: string) => string | null,
   canonical: (path: string) => string = canonicalPatchPath,
 ): PlannedChange[] {
-  const files = parseUnifiedPatch(patch, canonical);
+  const { files, second } = readTwice(patch, canonical);
+  if (!second) return planFiles(files, read, canonical);
+  try {
+    return planSecond(patch, files, second.reading, read, canonical);
+  } catch (refusal) {
+    // The second reading refused (no fit, ambiguous): main's error, which its repair answers.
+    if (!(refusal instanceof ProjectToolError)) throw refusal;
+    const { code, message, path, hunk } = second.first;
+    throw new ProjectToolError(code, message, { path, hunk, cause: refusal });
+  }
+}
+
+function planFiles(
+  files: readonly FilePatch[],
+  read: (path: string) => string | null,
+  canonical: (path: string) => string,
+): PlannedChange[] {
   const changes: PlannedChange[] = [];
   for (const filePatch of files) {
     if (filePatch.oldPath === null) {
