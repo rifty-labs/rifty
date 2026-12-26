@@ -71,16 +71,17 @@ and the project command refuses them by name; base ops work", › "npm install i
 installer exits 1 naming it"; storage — same spec › "without OPFS storage: omitted and preferred run in memory and
 say so, required rejects naming it; …"; a child process's `sh` — `no-coi-uncomposed-module.spec.ts` › "the
 frontend-build set without the shell: …"; a preview — same spec › "the frontend-build set without net: startBin
-refuses before it claims; …". False: no no-COI sandbox runs without child processes or threads (`childProcessAbsent`,
-`workerThreadsAbsent`: unit rows, `packages/runtime-js/src/builtins/groups/absent.test.ts`, and packed runtime
-compositions, `builtin-lists-proof.mjs` › `provePackedBuiltinLists`, PR #936); no composition has a shell without git, and no source
+refuses before it claims; …". False: no no-COI toolchain sandbox composes without child processes or threads; a packed runtime Worker
+without them, on a page without COOP/COEP, runs and throws by name on use of the module (`builtin-lists-proof.mjs`
+› `provePackedBuiltinLists`, PR #887, absences PR #936; unit rows `packages/runtime-js/src/builtins/groups/absent.test.ts`);
+the child-process way in on a composition without them has no row; no composition has a shell without git, and no source
 under `packages/*/src` names a 'git' capability. "No read yields a value Node would not give": rows for the members
 those specs read; the whole read surface unchecked.
 I6 — false. `tools/checks/client-bundle-budget.mjs` caps stock artifacts (main, sw, generic, the toolchain start
 set and start set + runner), packed, in CI; no set, no bytes fetched until built. No row on main prints the set's
 bytes (the set spec lists source paths; the bench measures stock). Last recorded, before ready: map item 2, S3
-(PR #1081): stock start set 205942 B min (bench `--runs 0`, bedd63778); the set's 161850 (the cut plan's method,
-snapshot · memory; commit not recorded). Stock bytes on 1d68cb235: unchecked (I1, the bench stopped).
+(PR #1081): stock start set 205942 B min (bench `--runs 0`, bedd63778); the set's 161850 (method and
+commit not recorded in S3). Stock bytes on 1d68cb235: unchecked (I1, the bench stopped).
 status draft: README §FIT 5 — the scenario on the public composition as an executable e2e, committed red and marked
 expected-failure, does not exist (no `test.fail` under `tests/no-coi`; the set spec passes on a fixture); map item 3
 makes it the flip's condition, with the user's confirmation of what the manager took (Decisions): the git-refusal
