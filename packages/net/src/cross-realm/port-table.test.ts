@@ -7,6 +7,7 @@ import {
   leavePort,
   portOwner,
   portTableForWorker,
+  realmRecord,
   takePort,
 } from '@riftydev/io';
 import { afterEach, beforeEach, expect, it } from 'vitest';
@@ -19,7 +20,7 @@ import { holdChannel } from './realm-life.ts';
 const KEY = 'dGhlIHNhbXBsZSBub25jZQ==';
 const TABLE = Symbol.for('rifty.host.port-table.v1');
 beforeEach(() => createPortTable());
-afterEach(() => Reflect.deleteProperty(globalThis, TABLE));
+afterEach(() => Reflect.deleteProperty(realmRecord, TABLE));
 
 const failure = (server: ReturnType<typeof createServer>) =>
   once(server as never, 'error').then(([err]) => err as NodeJS.ErrnoException);
@@ -73,11 +74,11 @@ it('a WebSocket client is refused at once where a killed process still has the l
 /** `take` as another process does. */
 const inAnother = (take: () => void) => {
   const other = portTableForWorker();
-  const mine = Object.getOwnPropertyDescriptor(globalThis, TABLE) as PropertyDescriptor;
-  Reflect.deleteProperty(globalThis, TABLE);
+  const mine = Object.getOwnPropertyDescriptor(realmRecord, TABLE) as PropertyDescriptor;
+  Reflect.deleteProperty(realmRecord, TABLE);
   inheritPortTable(other);
   take();
-  Object.defineProperty(globalThis, TABLE, mine);
+  Object.defineProperty(realmRecord, TABLE, mine);
   return other?.run;
 };
 

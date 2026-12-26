@@ -1,6 +1,7 @@
 import type { VfsMutationIntent } from '@riftydev/vfs';
 import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
 import type { OwnerEpoch, TreeRevision } from '../glue/owner-vfs-protocol.ts';
+import { type MaybeSync, always, later } from './maybe-sync.ts';
 
 export type OwnerVfsAppliedMutation =
   | {
@@ -41,6 +42,12 @@ export interface OwnerVfsAppliedMutations {
     intents: readonly VfsMutationIntent[],
     apply: () => T | Promise<T>,
   ): Promise<T>;
+  /** As above, answered in this turn when `apply` is. */
+  withStructuralResetNow<T>(rootPath: string, apply: () => MaybeSync<T>): MaybeSync<T>;
+  withSemanticReplacementsNow<T>(
+    intents: readonly VfsMutationIntent[],
+    apply: () => MaybeSync<T>,
+  ): MaybeSync<T>;
 }
 
 interface PendingWait {
@@ -267,11 +274,17 @@ class AppliedJournal implements OwnerVfsAppliedJournal {
     this.#appliedMutations = Object.freeze({
       openCursor: () => this.#openCursor(),
       withStructuralReset: <T>(rootPath: string, apply: () => T | Promise<T>) =>
-        this.#withStructuralReset(rootPath, apply),
+        later(() => this.#withStructuralResetNow(rootPath, apply)),
       withSemanticReplacements: <T>(
         intents: readonly VfsMutationIntent[],
         apply: () => T | Promise<T>,
-      ) => this.#withSemanticReplacements(intents, apply),
+      ) => later(() => this.#withSemanticReplacementsNow(intents, apply)),
+      withStructuralResetNow: <T>(rootPath: string, apply: () => MaybeSync<T>) =>
+        this.#withStructuralResetNow(rootPath, apply),
+      withSemanticReplacementsNow: <T>(
+        intents: readonly VfsMutationIntent[],
+        apply: () => MaybeSync<T>,
+      ) => this.#withSemanticReplacementsNow(intents, apply),
     });
   }
 
@@ -290,9 +303,9 @@ class AppliedJournal implements OwnerVfsAppliedJournal {
     return cursor;
   }
 
-  async #withStructuralReset<T>(rootPath: string, apply: () => T | Promise<T>): Promise<T> {
+  #withStructuralResetNow<T>(rootPath: string, apply: () => MaybeSync<T>): MaybeSync<T> {
     const canonicalRoot = canonicalResetRoot(rootPath);
-    return this.#withScope(
+    return this.#withScopeNow(
       {
         kind: 'explicit-reset',
         rootPath: canonicalRoot,
@@ -302,11 +315,11 @@ class AppliedJournal implements OwnerVfsAppliedJournal {
     );
   }
 
-  async #withSemanticReplacements<T>(
+  #withSemanticReplacementsNow<T>(
     intents: readonly VfsMutationIntent[],
-    apply: () => T | Promise<T>,
-  ): Promise<T> {
-    return this.#withScope(
+    apply: () => MaybeSync<T>,
+  ): MaybeSync<T> {
+    return this.#withScopeNow(
       {
         kind: 'semantic-replacements',
         candidates: semanticCandidates(intents),
@@ -316,17 +329,15 @@ class AppliedJournal implements OwnerVfsAppliedJournal {
     );
   }
 
-  async #withScope<T>(scope: AppliedScope, apply: () => T | Promise<T>): Promise<T> {
+  #withScopeNow<T>(scope: AppliedScope, apply: () => MaybeSync<T>): MaybeSync<T> {
     if (this.#scope) {
       throw new Error('owner VFS structural reset or semantic replacement scope is already active');
     }
     this.#scope = scope;
-    try {
-      return await apply();
-    } finally {
+    return always(apply, () => {
       this.#scope = null;
       this.#publishScope(scope);
-    }
+    });
   }
 
   #publishScope(scope: AppliedScope): void {

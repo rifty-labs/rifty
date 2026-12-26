@@ -3,7 +3,7 @@
  * toolchain realms (their own decision). `os.cpus().length`, `os.availableParallelism()` and,
  * in a realm the guest owns, `navigator.hardwareConcurrency` all read it, as in Node.
  */
-import { guestMaxCpus } from '@riftydev/io';
+import { guestMaxCpus, realmRecord } from '@riftydev/io';
 import { isSandboxToolchainRealm } from '../internal/sandbox-toolchain-realm.ts';
 
 // Shared by every copy of runtime-js in the realm: the engine's getter, before the guest's.
@@ -14,7 +14,7 @@ const { min } = Math;
 /** The host reading (the OS boundary): the engine's `hardwareConcurrency`, else 1. */
 function hostCpus(): number {
   if (typeof navigator === 'undefined') return 1;
-  const host = (globalThis as { [HOST_GETTER]?: (this: unknown) => unknown })[HOST_GETTER];
+  const host = (realmRecord as { [HOST_GETTER]?: (this: unknown) => unknown })[HOST_GETTER];
   const value = host === undefined ? navigator.hardwareConcurrency : apply(host, navigator, []);
   return typeof value === 'number' ? value : 1;
 }
@@ -28,13 +28,13 @@ export function guestCpuCount(): number {
  * realm): the accessor stays where the engine put it, keeps its receiver check, answers the count.
  */
 export function installGuestHardwareConcurrency(): void {
-  if (typeof navigator === 'undefined' || Object.hasOwn(globalThis, HOST_GETTER)) return;
+  if (typeof navigator === 'undefined' || Object.hasOwn(realmRecord, HOST_GETTER)) return;
   for (let p: object | null = Object.getPrototypeOf(navigator); p; p = Object.getPrototypeOf(p)) {
     const descriptor = Object.getOwnPropertyDescriptor(p, 'hardwareConcurrency');
     if (descriptor === undefined) continue;
     const host = descriptor.get;
     if (host === undefined || !descriptor.configurable) return;
-    Object.defineProperty(globalThis, HOST_GETTER, { value: host });
+    Object.defineProperty(realmRecord, HOST_GETTER, { value: host });
     const { get } = Object.getOwnPropertyDescriptor(
       {
         get hardwareConcurrency() {

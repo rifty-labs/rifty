@@ -58,19 +58,19 @@ export function installRuntimeGlobals(fetch: NodeFetch): void {
 export function createRuntimeProgram(): RuntimeProgram {
   // `node:fs` reads `syncMirror()` live and the loader captures the same instance, so both see
   // the one OPFS (or memory) tree for this realm.
+  // The Worker is the embedder's: its global keeps the browser's names (ADR-0675 §6).
   installRealmFunction();
   const loader = createModuleLoader(syncMirror(), { cwd: '/' });
   setRuntimeWorkerModuleInvalidation(() => loader.invalidate());
 
-  // Canonical home is `__rifty.require`/`__rifty.import`; also mirrored onto
-  // `self.require`/`self.__riftyImport` for Node-style REPL ergonomics (M2 e2e).
+  // Also `require` and `__riftyImport` of the global, for Node-style REPL ergonomics (M2 e2e).
   const replRequire = (specifier: string): unknown => loader.require(specifier, '/__repl__.js');
   const replImport = (specifier: string): Promise<unknown> =>
     loader.import(specifier, '/__repl__.js');
   publishRuntimeGlobal('require', replRequire);
   publishRuntimeGlobal('import', replImport);
-  (self as unknown as { require: typeof replRequire }).require = replRequire;
-  (self as unknown as { __riftyImport: typeof replImport }).__riftyImport = replImport;
+  (globalThis as unknown as { require: typeof replRequire }).require = replRequire;
+  (globalThis as unknown as { __riftyImport: typeof replImport }).__riftyImport = replImport;
 
   // Node's global console over the realm's stdout/stderr messages: what runs a program, which
   // ready never waits for (ADR-0620), installs it before the program's first line.

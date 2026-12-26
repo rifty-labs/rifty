@@ -157,7 +157,7 @@ async function runRealWorker(page: Page, scenario: RealWorkerScenario): Promise<
       const childSource =
         scenario === 'ipc-before-exit'
           ? `
-              const ipc = globalThis.__riftyProcessSpec__.stdio.ipc;
+              const ipc = globalThis[Symbol.for('rifty.realm.v1')].__riftyProcessSpec__.stdio.ipc;
               ipc.postMessage({ kind: 'ipc:message', payload: 'before-exit' });
               ipc.postMessage({ kind: 'ipc:error', payload: 'error-before-exit' });
             `

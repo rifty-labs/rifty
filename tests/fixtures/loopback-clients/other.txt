@@ -3,6 +3,7 @@ anthropic ["hi",{"agent":"Anthropic","auth":"Bearer key","length":71},["one ","r
 ai ["one ","released","two ","three"]
 trpc [["hi a","hi b"],2,["TRPCClientError","BAD_REQUEST"]]
 mcp [["add"],[{"type":"text","text":"3"}]]
+axios [["xhr","http","fetch"],[200,[{"type":"text","text":"hi"}]],{"agent":"axios","length":16},["AxiosError","ERR_BAD_REQUEST",404],"first"]
 cut after first
 cut FAIL TypeError terminated UND_ERR_SOCKET
 gone FAIL TypeError fetch failed ECONNREFUSED

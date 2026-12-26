@@ -8,6 +8,8 @@
  * dead owner's. Only a run that ended frees them: its Worker as its program ends, or the realm that
  * ends the Worker, whichever knows first. A run whose starter is dead is dead with it.
  */
+import { realmRecord } from './realm-record.ts';
+
 const PORTS = 65_536;
 /** Slots of runs that live at one time; a run's number is its slot and how often that was used. */
 const SLOTS = 4096;
@@ -38,7 +40,7 @@ const TABLE = Symbol.for('rifty.host.port-table.v1');
 type Own = Cells & PortTable;
 
 function own(): Own | undefined {
-  return (globalThis as { [TABLE]?: () => Own })[TABLE]?.();
+  return (realmRecord as { [TABLE]?: () => Own })[TABLE]?.();
 }
 
 function cellsOf(memory: SharedArrayBuffer): Cells {
@@ -47,7 +49,7 @@ function cellsOf(memory: SharedArrayBuffer): Cells {
 
 function publish(table: PortTable): void {
   const value: Own = { ...table, ...cellsOf(table.memory) };
-  Object.defineProperty(globalThis, TABLE, { value: () => value, configurable: true });
+  Object.defineProperty(realmRecord, TABLE, { value: () => value, configurable: true });
 }
 
 /** The Worker that owns a project, before it starts another one. */

@@ -19,6 +19,9 @@ function realProjectVfs() {
   });
   authority.mkdirSync(ROOT, { recursive: true });
   const packageMutations: PackageMutationExecutor = {
+    guardedMutationNow(intents, mutate, preflight) {
+      return this.guardedMutation(intents, async () => mutate(), preflight);
+    },
     async guardedMutation<T>(
       _intents: PackageMutationIntents,
       mutate: () => Promise<T>,

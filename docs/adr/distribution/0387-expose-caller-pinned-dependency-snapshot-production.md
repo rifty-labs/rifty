@@ -48,3 +48,7 @@ snapshot-backed project definition and acquisition path.
 - 2026-09-08 — ADR-0399 extends only new-path admission to parent/path/version-proven declared companions; all existing companion/ordinary source pins remain exact and ordinary child additions remain refused.
 
 - 2026-10-23 — ADR-0546 supersedes only gzip-only output, CompressionStream-only encoding and no-new-dependency restrictions: optional Brotli with lazy bundled WASM; root API, browser support and pins preserved.
+
+- 2026-12-26 — new paths also admit a lock entry not on disk that only rifty's twins and picks ask
+  for, by Arborist's edges (ADR-0399 note 2026-12-26; `ownPathsForInstallResult`). Every caller pin
+  stays exact.

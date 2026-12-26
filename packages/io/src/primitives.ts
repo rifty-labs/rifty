@@ -10,6 +10,8 @@
  * `Buffer`, primordials, streams, …).
  */
 
+export { browserGlobals, hideBrowserGlobals, isWorker } from './browser-globals.ts';
+export { existingRealmRecord, realmRecord } from './realm-record.ts';
 export { NotImplementedError } from './errors.ts';
 export { cpuWaits } from './util/cpu-time.ts';
 export { bufferConstants, kMaxLength, kStringMaxLength } from './buffer-limits.ts';

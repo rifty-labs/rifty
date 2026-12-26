@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { setImmediate as nativeImmediate, setTimeout as nativeTimeout } from 'node:timers';
+import { realmRecord } from '@riftydev/io';
 import {
   type WorkerProcessHandle,
   clearKernelDispatcher,
@@ -117,7 +118,7 @@ function watch<T>(promise: Promise<T>) {
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup();
-  Reflect.deleteProperty(globalThis, KERNEL_LAST_WORKER_END_KEY);
+  Reflect.deleteProperty(realmRecord, KERNEL_LAST_WORKER_END_KEY);
   clearKernelDispatcher();
   vi.useRealTimers();
 });

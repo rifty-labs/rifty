@@ -5,7 +5,7 @@
  * cross-origin smart-HTTP target with no CORS proxy is unreachable from a
  * browser page. Gaps throw a real {@link NotImplementedError} — never a stub.
  */
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, browserGlobals } from '@riftydev/io';
 import type { PushedRef } from './types.ts';
 
 /**
@@ -365,7 +365,7 @@ function isScpLike(url: string): boolean {
  * tests can drive actual cross-origin requests.
  */
 export function assertCorsReachable(url: string, corsProxy: string): void {
-  const loc = (globalThis as { location?: { origin?: string } }).location;
+  const loc = (browserGlobals() as { location?: { origin?: string } }).location;
   if (!loc?.origin) return; // Node — inert, real requests proceed.
   let target: URL;
   try {

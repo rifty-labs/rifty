@@ -1,0 +1,1 @@
+- Baked template snapshots carry the current `esbuild` stand-in; package versions are unchanged (ADR-0675).

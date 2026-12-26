@@ -142,6 +142,7 @@ export {
   decodeEsmStorePut,
   encodeEsmStorePut,
 } from '../module-loader/esm-transform-store.ts';
+export { installGuestRealm } from './guest-realm.ts';
 export { installRealmFunction } from '../module-loader/realm-function.ts';
 // The loader's analysis of a template file, computed by the isolate host's template build (ADR-0572
 // Corrections 2026-12-21).

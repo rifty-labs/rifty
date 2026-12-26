@@ -63,9 +63,10 @@ const facts = {};
   facts.stopPropagationDoesNotStopSameTarget = seen.join(',') === 'L1,L2';
 }
 
-// Fact 4: globalThis.reportError routes a rescued listener's throw to the worker's error channel
-// synchronously without swallowing it.
+// Fact 4: the engine's reportError routes a rescued listener's throw to the worker's error channel
+// synchronously without swallowing it. A program of a process does not see it (compat "Global names").
 {
+  const { reportError } = globalThis[Symbol.for('rifty.realm.v1')].browserGlobals ?? globalThis;
   const { addAbortListener } = require('node:events');
   const seen = [];
   const onErr = (err) => seen.push(err && err.message ? err.message : String(err));
@@ -77,7 +78,7 @@ const facts = {};
   });
   ac.abort();
   facts.reportErrorRoutesRescuedThrow =
-    typeof globalThis.reportError === 'function' && seen.join(',') === 'rescued-boom';
+    typeof reportError === 'function' && seen.join(',') === 'rescued-boom';
 }
 
 console.log(JSON.stringify(facts));
