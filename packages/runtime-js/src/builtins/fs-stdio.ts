@@ -1,7 +1,7 @@
 import { NotImplementedError, type StdinState } from '@riftydev/io';
 import { assertGuestAlive } from '@riftydev/kernel/internal';
 import { fsError } from './fs-errors.ts';
-import { checkedSliceBounds, readPositionOf } from './fs-read-arguments.ts';
+import { READ_RANGE, checkedSliceBounds, readPositionOf } from './fs-read-arguments.ts';
 import { Stats } from './fs-stats.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { runNodeCallback } from './node-callback.ts';
@@ -40,14 +40,15 @@ export function closeStdin(): void {
   assertInput('close').close();
 }
 export function readStdinSync(
-  buffer: ArrayBufferView,
+  buffer: ArrayBufferView | typeof READ_RANGE,
   offset: number,
   length: number,
   position: number | null,
-): number {
+): number | Uint8Array {
   const source = assertInput('read');
   if (position !== null) throw fsError('ESPIPE', undefined, 'read');
   const bytes = source.readSync(length);
+  if (buffer === READ_RANGE) return bytes;
   bytesOf(buffer, offset, bytes.length).set(bytes);
   return bytes.length;
 }

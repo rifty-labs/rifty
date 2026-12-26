@@ -13,6 +13,7 @@ import { type FdRecord, closeFd, fdTable, getFd, onFdFile, validatedFd } from '.
 import { type PathLike, asked, linked, pathToString, resolvePath } from './fs-path.ts';
 import {
   type FdReadOptions,
+  READ_RANGE,
   type ReadPosition,
   assertNonNegativeInteger,
   checkedSliceBounds,
@@ -366,6 +367,13 @@ export function closeSync(fd: number): void {
 
 export function readSync(
   fd: number,
+  buffer: typeof READ_RANGE,
+  offset: 0,
+  length: number,
+  position: ReadPosition,
+): Uint8Array;
+export function readSync(
+  fd: number,
   buffer: ArrayBufferView,
   offset: number,
   length: number,
@@ -374,16 +382,18 @@ export function readSync(
 export function readSync(fd: number, buffer: ArrayBufferView, options?: FdReadOptions): number;
 export function readSync(
   fd: number,
-  buffer: ArrayBufferView,
+  buffer: ArrayBufferView | typeof READ_RANGE,
   offsetOrOptions: number | FdReadOptions = 0,
   length?: number,
   position?: ReadPosition,
-): number {
-  validatedReadBuffer(buffer);
+): number | Uint8Array {
+  const range = buffer === READ_RANGE;
+  if (!range) validatedReadBuffer(buffer);
   const offset =
     typeof offsetOrOptions === 'number' ? offsetOrOptions : (offsetOrOptions.offset ?? 0);
-  const count =
-    typeof offsetOrOptions === 'number'
+  const count = range
+    ? length!
+    : typeof offsetOrOptions === 'number'
       ? (length ?? buffer.byteLength - offset)
       : (offsetOrOptions.length ?? buffer.byteLength - offset);
   const rawPos =
@@ -393,18 +403,18 @@ export function readSync(
   assertNonNegativeInteger(offset, 'offset');
   assertNonNegativeInteger(count, 'length');
   const pos = readPositionOf(rawPos, count);
-  if (count === 0) return 0;
+  if (count === 0) return range ? new Uint8Array() : 0;
   const record = fd === 0 ? null : getFd(fd, 'read');
   if (record && !record.readable) throw fsError('EBADF', undefined, 'read');
-  checkedSliceBounds(buffer, offset, count);
+  if (!range) checkedSliceBounds(buffer, offset, count);
 
   if (record === null) return readStdinSync(buffer, offset, count, pos);
   const start = pos ?? record.position;
   // One positional store call (ADR-0576); EISDIR comes from the store.
   const bytes = onFdFile(record, 'read', (file) => file.readRangeSync(start, count));
-  bytesOf(buffer, offset, bytes.byteLength).set(bytes);
+  if (!range) bytesOf(buffer, offset, bytes.byteLength).set(bytes);
   if (pos === null) record.position += bytes.byteLength;
-  return bytes.byteLength;
+  return range ? bytes : bytes.byteLength;
 }
 
 export function writeSync(
