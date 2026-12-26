@@ -68,6 +68,29 @@ describe('the lists of git diff beside git', () => {
     expect(rifty.said).toEqual(git.said);
   });
 
+  it('the lines git counts, not the fewest: lists, log and commit', async () => {
+    const rows = (kinds: string): string => kinds.replace(/./g, '$&\n');
+    const noise = (step: number): string =>
+      Array.from({ length: 5000 }, (_, n) => `${((n * n) % step) % 3}\n`).join('');
+    const { git, rifty } = await session(
+      (r) => {
+        r.write('few', rows('aaaa=aaaa')).write('long', noise(1009)).write('bin', 'a\0\n');
+        commit(r, 'before').write('few', rows('====')).write('long', noise(1013));
+        r.write('bin', 'b\0\n\n');
+      },
+      [
+        ...each(),
+        ...each('HEAD'),
+        ['commit', '-am', 'after'],
+        ...each('HEAD~1', 'HEAD'),
+        ['log', '-1', '--stat', '--format=%s'],
+        ['log', '-1', '--numstat', '--format=%s'],
+        ['log', '-1', '--shortstat', '--format=%s'],
+      ],
+    );
+    expect(rifty.said).toEqual(git.said);
+  });
+
   it('a conflict in the index: beside a commit as git, else refused by name', async () => {
     const lines = [
       ...each('HEAD', '--', 'a', 'gone'),
