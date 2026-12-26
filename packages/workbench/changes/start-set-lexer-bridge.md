@@ -1,0 +1,1 @@
+- The no-COI start set is 6.4 KB gzipped smaller: the CommonJS lexer is JS (ADR-0687), the WebSocket bridge's page script is minified.

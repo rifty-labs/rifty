@@ -21,6 +21,7 @@ Keep all old gates. Under `packages/workbench/dist/assets/` only:
 - Exempt only cjs-module-lexer2.2.0's exact inline WASM literal (22,167 decoded
   bytes, SHA-256 b40099ca01477f581bd752acc8ed6d25c14b0e8beb9a00e0dc1744a2b041a104)
   from the WASM/base64 detector. Unknown adjacent literals still fail.
+  Withdrawn 2026-12-26: no asset carries that wasm (ADR-0687); its literal fails too.
 
 Concrete pins live in the gate. Updating a compiler output requires a reviewed
 pin update and actual browser proof. This is distribution of the same existing

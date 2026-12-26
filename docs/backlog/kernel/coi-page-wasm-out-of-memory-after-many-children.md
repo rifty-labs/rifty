@@ -17,7 +17,7 @@ one browser page and owner; each failing program is a child that fails at boot. 
 | head, run | programs on the page | result |
 |---|---|---|
 | PR #494 `8a7a83793` | 132 | green |
-| PR #494 `97f7ceffe`, run 46297766190 | 134 | the last 14, `WebAssembly.Instance(): Out of memory: Cannot allocate Wasm memory for new instance` at `cjs-module-lexer`'s `initSync` (`cjs-static-exports.ts`) |
+| PR #494 `97f7ceffe`, run 46297766190 | 134 | the last 14, `WebAssembly.Instance(): Out of memory: Cannot allocate Wasm memory for new instance` at `cjs-module-lexer`'s `initSync` (`cjs-static-exports.ts`; that wasm is gone since ADR-0687, 2026-12-26) |
 | PR #497 `efca2e5e4`, run 46337539866, job 141581509476 | 122 | programs 120–122, the same error and place (403 passed, 1 failed) |
 | PR #509 `f1a37e280`, run 46333803268, attempt 1 (job 141572119974) | 119 | the last 4, the same error; attempt 2 of the run: this spec green (the run was cancelled later); the next head `bd9798271`: green |
 | main `59b6399e6`, run 46343466349, job 141600610760 | 119 | the last 15 (105th on), another error: `WebAssembly.Memory(): could not allocate memory` in QuickJS (`ensureVmEngineReady`, `quickjs-loader.ts`) |

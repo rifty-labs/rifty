@@ -225,6 +225,14 @@
       "resolveFrom": ".",
       "changes": "lib/typescript.js wrapped in a browser-scoped module (process, require undefined) and minified by esbuild, tools/publishing/generate-eval-compiler.mjs"
     },
+    "packages/runtime-js/src/module-loader/cjs-lexer/generated": {
+      "files": ["cjs-lexer.js", "LICENSE"],
+      "name": "cjs-module-lexer",
+      "version": "2.2.0",
+      "license": "MIT",
+      "licenseFiles": ["packages/runtime-js/src/module-loader/cjs-lexer/generated/LICENSE"],
+      "changes": "lexer.js as an ES module minified by esbuild, edited where its answer differs from the package's own wasm, tools/publishing/generate-cjs-lexer.mjs (ADR-0687)"
+    },
     "packages/runtime-js/src/typescript/generated": {
       "files": ["amaro.wasm", "LICENSE"],
       "name": "amaro",
@@ -337,6 +345,7 @@
     "packages/runtime-js/src/builtins/vm/generated/vm-engine.js",
     "packages/runtime-js/src/internal/generated/proxy-identity.d.ts",
     "packages/runtime-js/src/internal/generated/proxy-identity.js",
+    "packages/runtime-js/src/module-loader/cjs-lexer/generated/cjs-lexer.d.ts",
     "packages/runtime-js/src/module-loader/generated/README.md",
     "packages/runtime-js/src/module-loader/generated/asset-url.ts",
     "packages/runtime-js/src/module-loader/generated/module-hooks.js",

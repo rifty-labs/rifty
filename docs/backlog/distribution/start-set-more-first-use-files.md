@@ -3,9 +3,9 @@ area: distribution
 status: draft
 title: Parts of the no-COI start set that could be files read on first use
 created: 2026-12-24
-why: the start set + runner bundle nears its gzip cap (569 000 B, 612 000 since 2026-12-25); this is what can leave it, measured, so the next need does not measure again
-sources: [tools/checks/client-bundle-budget.mjs, docs/adr/runtime-js/0661-one-copy-of-node-s-internal-errors-validators-and-assert-per-realm.md]
-code: [packages/runtime-js/src/builtins/groups]
+why: the start set + runner bundle nears its gzip cap (569 000 B, 619 000 since 2026-12-26); this is what can leave it, measured, so the next need does not measure again
+sources: [tools/checks/client-bundle-budget.mjs, docs/adr/runtime-js/0661-one-copy-of-node-s-internal-errors-validators-and-assert-per-realm.md, docs/adr/runtime-js/0687-the-commonjs-lexer-is-cjs-module-lexer-s-js-text-held-to-its-wasm.md]
+code: [packages/runtime-js/src/builtins/groups, packages/runtime-js/src/builtins/fetch, packages/net/src/http]
 ---
 
 ## Context
@@ -40,7 +40,7 @@ Removable, KB gzip (1000 B), each alone, after ADR-0661, on `e6705c30e`:
 | `lib/zlib.js` | 6.0 | |
 | deep equality | 5.1 | |
 | `wasi` | 4.8 | |
-| WebSocket preview script | 4.3 | |
+| WebSocket preview script | 4.3 (minified 2026-12-26) | |
 | `http2` | 2.8 | |
 | `fs.cp` | 2.7 | |
 
@@ -59,7 +59,31 @@ What each file brings:
 - the no-COI SDK needs the file only where the entry lists the group; the isolate keeps it inline;
 - jsdom 26 as a host: `file:` assets first (branch `t3/zlib-wasm-under-jsdom`).
 
-`fetch` stays in: `Headers`/`Response` are data properties of Node's `globalThis`, a lazy one would be an accessor.
+### Measured again 2026-12-26, on main `448283f79` + PR #1711 (gzip 612 596 of the cap's 619 000)
+
+Taken: the CommonJS lexer's JS text instead of its wasm (−4.5 KB) and the WebSocket bridge's text minified (−1.8)
+(ADR-0687); next, one PR: `v8` serializer (−5.4), zlib's JS inside `zlib.wasm` (−2.9), `fs.cp` (−2.6), HTTP/2 constants
+by rule.
+
+Largest left: Node's `fetch` classes (`builtins/fetch/generated/classes.js`, 108 292 B, 31 768 gzip; −33.6 KB with what only they
+use), then Node's web streams (`node-webstreams.js`, 77 136 / 20 028; −20.3), which only leave after them. Built without
+each part, not shipped. Calls neither (Node v24.16.0, whole run): Express, Koa, socket.io, commander, eslint, tsc,
+prettier, Vite 7 and 8 `build` and `dev`. Hono and axios call `fetch`'s classes.
+
+Why not yet: rifty's own HTTP carries messages in the program realm's `Request`/`Response`/`Headers`
+(`net/src/registry.ts`, `net/src/net.ts`, `net/src/http/{decoded-headers,exchange,request,server,registry-request,reply,registry-route}.ts`,
+`net/src/cross-realm/{preview-port,preview-transport-error,loopback}.ts`), so every server would load the file. The
+browser's own classes cannot stand in: `Response` drops `Set-Cookie`, `Request` drops the forbidden headers. npm's
+install in the no-COI owner goes through them too (`createNodeNetworkFetch`, `responseFromHost`).
+
+Order:
+1. a carrier of `net`'s own (method, URL, header pairs, body stream) instead of the three classes; a move of Node's HTTP
+   client to a virtual connection, now probed, may bring it;
+2. the classes as a first-use file;
+3. web streams as a first-use file.
+
+Open in 2: Node's `Headers`/`Response`/`Request`/`FormData` are data properties of `globalThis`; a first-use one is an
+accessor, seen by `Object.getOwnPropertyDescriptor`.
 
 ## Question
 

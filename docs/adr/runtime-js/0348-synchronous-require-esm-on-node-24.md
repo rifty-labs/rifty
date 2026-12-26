@@ -50,8 +50,8 @@ and
    `ERR_REQUIRE_ASYNC_MODULE` with zero graph side effects. Instantiation also
    preserves Node binding initialization: functions are callable and `var` is
    `undefined` before dependency evaluation; lexical/class bindings stay TDZ.
-   CJS names and re-export edges come from pinned `cjs-module-lexer@2.2.0`,
-   initialized synchronously from its embedded Wasm. The loader resolves that
+   CJS names and re-export edges come from pinned `cjs-module-lexer@2.2.0` (its JS
+   text, ADR-0687). The loader resolves that
    static graph before evaluation, primes the same namespace object with those
    names, and excludes runtime-computed keys. A token-preserving second lexer
    pass recovers independently assigned names that the package filters after an

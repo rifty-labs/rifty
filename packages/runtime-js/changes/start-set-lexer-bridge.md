@@ -1,0 +1,1 @@
+- The start bundle is 4.5 KB gzipped smaller and compiles no WebAssembly to start: the names an ES module imports from a CommonJS file are read by cjs-module-lexer's JS lexer, with the answers of the wasm Node runs (ADR-0687). `cjs-module-lexer` is no longer a dependency.

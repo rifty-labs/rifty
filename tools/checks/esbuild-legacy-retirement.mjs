@@ -141,8 +141,6 @@ const WORKBENCH_BINARY_OUTPUTS = Object.freeze({
     sha256: '257fcb1466b017a8d86dbd75ba980da4f2f02e5b11f21f5887b580f5149b033b',
   },
 });
-const CJS_MODULE_LEXER_WASM_SHA256 =
-  'b40099ca01477f581bd752acc8ed6d25c14b0e8beb9a00e0dc1744a2b041a104';
 // Start once per run, including on a long unadmitted literal.
 const LARGE_BASE64_RUN = /(?:^|[^A-Za-z0-9+/])[A-Za-z0-9+/]{1000000,}={0,2}/u;
 const COORDINATION_SOURCE =
@@ -354,16 +352,7 @@ export function evaluateEsbuildBundleInventory(
         `${path}: leading sibling imports are ${header} bytes, over the ${HEADER_MAX_BYTES}-byte header ceiling (ADR-0391)`,
       );
     }
-    const rawText = bytes.toString('utf8');
-    const text =
-      assetName !== null && path.endsWith('.js')
-        ? rawText.replace(/AGFzbQ[A-Za-z0-9+/]*={0,2}/gu, (literal) => {
-            const wasm = Buffer.from(literal, 'base64');
-            const hash = createHash('sha256').update(wasm).digest('hex');
-            if (literal.length === 29_556 && hash === CJS_MODULE_LEXER_WASM_SHA256) return '';
-            return literal;
-          })
-        : rawText;
+    const text = bytes.toString('utf8');
     if (path.endsWith('.js') && text.includes('AGFzbQ')) {
       violations.push(`${path}: output contains an inline WebAssembly base64 prefix`);
     }
