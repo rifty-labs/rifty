@@ -11,7 +11,7 @@ import { NotImplementedError } from '@riftydev/io';
 import { runTurn, turnEvents, turnMustWait } from '@riftydev/io/internal';
 import { isActiveProcessExiting } from '../builtins/process-lifecycle-events.ts';
 import { pollCallbackQueue } from '../builtins/timers-poll.ts';
-import { setImmediate } from '../builtins/timers.ts';
+import { queueClosing } from '../builtins/timers.ts';
 import { PortLogReader, PortLogWriter } from './message-port-log.ts';
 import { invalidArgType } from './node-received.ts';
 
@@ -61,6 +61,8 @@ export interface PortRealm {
   detached(port: object): boolean;
   /** An end whose pair was made here and is still here whole. */
   whole(port: object): PairEnd | undefined;
+  /** Its `'close'` event was: `ref` holds nothing any more. */
+  over(port: object): void;
   /** `ref`/`unref` work on a port that came by `adopt`; returns its release for good. */
   own(port: MessagePort): () => void;
 }
@@ -75,6 +77,7 @@ interface Added {
   readonly type: string;
   readonly listener: Listener;
   readonly capture: boolean;
+  readonly web: boolean;
   readonly native: (event: Event) => void;
 }
 interface AddOptions {
@@ -87,7 +90,7 @@ const addOptions = (options: unknown): AddOptions =>
   typeof options === 'object' && options !== null ? options : { capture: Boolean(options) };
 
 interface PortState {
-  /** `on`'s listeners, and `addEventListener`'s of `'message'`: one list, as in Node. */
+  /** `on`'s listeners, and `addEventListener`'s of `'message'` and `'close'`: one list, as in Node. */
   readonly added: Added[];
   /** Messages that arrived and no listener or synchronous read has taken yet. */
   readonly held: MessageEvent[];
@@ -97,8 +100,6 @@ interface PortState {
   arrived: number;
   /** `start()` with no listener: what arrives is lost, as in Node. */
   flowing: boolean;
-  /** Started for a `'close'` listener: its messages come first, held while nobody listens. */
-  awaited: boolean;
   /** The kept end of such a pair: its last message. */
   kept: string | null;
   inbox: Inbox | null;
@@ -118,12 +119,14 @@ export interface MessagePortSync {
   /** Before a transfer of `port`; `true` = `moved` wants to know that it happened. */
   leaving(port: object): boolean;
   moved(port: object): void;
-  /** It listens to `'close'`: moved, its pair could not tell it. */
+  /** Node closes the object a port moved from. */
+  left(port: object): void;
+  /** `on` listens to its `'close'`: its other end, moved, could not tell it. */
   hearsClose(port: object): boolean;
   /** Before `port.close(callback)` takes effect. */
   closing(port: object, callback: unknown): void;
   /** After it. */
-  closed(port: object, callback: unknown): void;
+  closed(port: object): void;
 }
 
 const RECEIVE = 'worker_threads.receiveMessageOnPort';
@@ -167,7 +170,6 @@ export function installMessagePortSync(
       due: 0,
       arrived: 0,
       flowing: false,
-      awaited: false,
       kept: null,
       inbox: null,
       end: null,
@@ -190,12 +192,17 @@ export function installMessagePortSync(
       inbox?.reader.skip();
       created.arrived += 1;
       const hear = listeners(port, created);
-      if (hear === 0 && created.flowing) return;
+      // Told once it has them all. A message that does not come leaves the pair open, never a loop.
+      if (hear === 0 && created.flowing) {
+        endIfClosed(port);
+        return;
+      }
       const next = () => give(port, created);
       const first = created.held.push(event as MessageEvent) === 1;
       const waits = hear === 0 || !first || turnMustWait(next);
       if (!waits && hear === 1) {
         created.held.pop();
+        endIfClosed(port);
         return;
       }
       event.stopImmediatePropagation();
@@ -216,9 +223,10 @@ export function installMessagePortSync(
 
   /** The oldest message, to every listener there is. */
   const give = (port: MessagePort, state: PortState): void => {
-    if (realm.detached(port) || !listened(port, state)) return;
+    const heard = listened(port, state);
+    if (realm.detached(port) || !(heard || state.flowing)) return;
     const held = state.held.shift();
-    if (held !== undefined)
+    if (held !== undefined && heard)
       dispatchEvent.call(
         port,
         new MessageEvent('message', { data: held.data, ports: [...held.ports] }),
@@ -226,8 +234,8 @@ export function installMessagePortSync(
     endIfClosed(port);
   };
 
-  const hearsClose = (port: object): boolean =>
-    states.get(port)?.added.some(({ type }) => type === 'close') === true;
+  const hearsClose = (port: object, web: boolean): boolean =>
+    states.get(port)?.added.some((one) => one.type === 'close' && (web || !one.web)) === true;
 
   /**
    * Node tells both ends of a closed pair, each once it has its messages. The browser tells neither:
@@ -236,29 +244,26 @@ export function installMessagePortSync(
   const end = (port: MessagePort): void => {
     if (told.has(port)) return;
     const pair = realm.whole(port);
-    const state = states.get(port);
     if (pair !== undefined && !realm.detached(port)) {
-      if ((state?.arrived ?? 0) < pair.peer.posted) {
-        // Under way to a started port; else a later listener asks again.
-        if (state && (state.flowing || state.awaited || listened(port, state))) endSoon(port);
-        return;
-      }
-      if (state?.held.length) return;
+      if (!told.has(pair.peer.port)) return; // it will ask
+      const state = states.get(port);
+      // It asks again when one arrives, or a held one is taken.
+      if ((state?.arrived ?? 0) < pair.peer.posted || state?.held.length) return;
     }
     told.add(port);
     dispatchEvent.call(port, new Event('close'));
     states.delete(port);
-    if (pair) endSoon(pair.peer.port);
+    realm.over(port);
+    if (pair) endPeer(pair.peer.port);
   };
-  /** After the immediates of now, where Node's loop runs its close callbacks. */
-  const endSoon = (port: MessagePort): void => queueMicrotask(() => setImmediate(() => end(port)));
+  const endSoon = (port: MessagePort): void => queueClosing(() => end(port), true);
+  /** As in Node only a listener for messages, or `ref()`, holds the loop for this one. */
+  const endPeer = (port: MessagePort): void => {
+    const state = states.get(port);
+    queueClosing(() => end(port), state !== undefined && listened(port, state));
+  };
   const endIfClosed = (port: MessagePort): void => {
-    if (realm.whole(port)?.closed) endSoon(port);
-  };
-  const awaitEnd = (port: MessagePort): void => {
-    stateOf(port).awaited = true;
-    start.call(port);
-    endIfClosed(port);
+    if (realm.whole(port)?.closed && !realm.detached(port)) endPeer(port);
   };
 
   /** The messages a stopped port held, each in a task of its own, while somebody listens. */
@@ -309,9 +314,8 @@ export function installMessagePortSync(
     };
     changing(port, state, () => {
       addEventListener.call(port, type, native, { capture });
-      state.added.push({ type, listener, capture, native });
+      state.added.push({ type, listener, capture, web, native });
     });
-    if (type === 'close') awaitEnd(port);
   };
 
   const remove = (port: MessagePort, type: string, listener: unknown, options: unknown): void => {
@@ -359,12 +363,14 @@ export function installMessagePortSync(
     },
     addEventListener(this: MessagePort, type: string, listener: Listener, options?: unknown) {
       const kind = typeof listener;
-      if (`${type}` !== 'message' || !listener || (kind !== 'function' && kind !== 'object')) {
+      const name = `${type}`;
+      if (
+        (name !== 'message' && name !== 'close') ||
+        !listener ||
+        (kind !== 'function' && kind !== 'object')
+      )
         addEventListener.call(this, type, listener as EventListener, options as AddOptions);
-        if (`${type}` === 'close' && listener && realm.whole(this)) awaitEnd(this);
-        return;
-      }
-      add(this, 'message', listener, addOptions(options), true);
+      else add(this, name, listener, addOptions(options), true);
     },
     removeEventListener(this: MessagePort, type: string, listener: Listener, options?: unknown) {
       removeEventListener.call(this, type, listener as EventListener, options as AddOptions);
@@ -373,10 +379,9 @@ export function installMessagePortSync(
     start(this: MessagePort) {
       start.call(this);
       const state = stateOf(this);
-      if (state.inbox !== null || listened(this, state)) return;
+      if (listened(this, state)) return;
       state.flowing = true;
-      state.held.length = 0;
-      endIfClosed(this);
+      replay(this, state);
     },
   };
   for (const [name, length] of ABSENT) {
@@ -464,7 +469,8 @@ export function installMessagePortSync(
       outboxes.get(port)?.end();
       outboxes.delete(port);
     },
-    hearsClose,
+    left: (port) => endSoon(port as MessagePort),
+    hearsClose: (port) => hearsClose(port, false),
     closing(port, callback) {
       if (typeof callback === 'function')
         add(port as MessagePort, 'close', callback as Listener, { once: true }, false);
@@ -477,9 +483,8 @@ export function installMessagePortSync(
       // Node closes on a later turn: what is unread can be read until then.
       if (!realm.whole(port)) queueMicrotask(() => states.delete(port));
     },
-    closed(port, callback) {
-      const pair = realm.whole(port);
-      if (pair || typeof callback === 'function') endSoon(port as MessagePort);
+    closed(port) {
+      if (realm.whole(port) || hearsClose(port, true)) endSoon(port as MessagePort);
     },
   };
 }

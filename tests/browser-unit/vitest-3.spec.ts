@@ -134,6 +134,7 @@ test('vitest 3 runs a project in its default pool as in Node, and refuses `threa
     const threads = await run('npx vitest run --pool=threads');
     expect(threads.exit).toBe(1);
     expect(threads.out).toContain('Not implemented: MessagePort.close-event');
+    expect(threads.out).not.toMatch(/✓|×|[1-9]\d* (passed|failed)/);
   } finally {
     await closeOwner(page);
   }

@@ -256,6 +256,103 @@ const rest = async ({ port, end }) => {
 })();
 `;
 
+/** The loop's phases and the process's end around a close, each in a process of its own. */
+const PORT_CLOSE_LOOP = `const { execFileSync } = require('node:child_process');
+const programs = {
+  'after a web listener left, the port moves': () => {
+    const f = () => {};
+    a.addEventListener('close', f);
+    a.removeEventListener('close', f);
+    b.postMessage('hi');
+    setTimeout(() => {
+      const x = structuredClone(a, { transfer: [a] });
+      x.onmessage = (event) => { console.log(event.data); x.close(); };
+    }, 20);
+  },
+  'start() loses nothing before the next turn': () => {
+    a.once('message', console.log);
+    b.postMessage(1);
+    b.postMessage(2);
+    b.close();
+    setTimeout(() => { a.start(); a.on('message', console.log); a.on('close', log('close')); }, 20);
+  },
+  'start() with nobody': () => {
+    b.postMessage(1);
+    b.close();
+    a.on('close', log('close'));
+    a.start();
+    setTimeout(log('end'), 20);
+  },
+  'an unread message keeps it open': () => {
+    b.on('close', log('never'));
+    b.ref();
+    a.postMessage(1);
+    a.close();
+    setTimeout(() => { console.log(b.hasRef()); b.unref(); }, 20);
+  },
+  'unless ref()': () => { b.on('close', log('b')); a.close(); b.ref(); console.log(b.hasRef()); },
+  'one listener, both ways': () => {
+    const f = log('f');
+    a.addEventListener('close', f);
+    a.once('close', f);
+    a.close(f);
+  },
+  'taken off the other way': () => {
+    const f = log('never');
+    a.addEventListener('close', f);
+    a.off('close', f);
+    a.on('close', f);
+    a.removeEventListener('close', f);
+    a.close();
+  },
+  'from an immediate': () => setImmediate(() => {
+    a.close(log('a'));
+    b.on('close', log('b'));
+    setImmediate(log('i2'));
+  }),
+  'from the main script': () => {
+    a.close(log('a'));
+    b.on('close', log('b'));
+    b.ref();
+    setImmediate(() => { console.log('i1'); setImmediate(() => { console.log('i2'); setImmediate(log('i3')); }); });
+  },
+  'the last closed is the first told': () => { a.close(log('a')); b.close(log('b')); },
+  'messages first': () => {
+    b.on('message', console.log);
+    b.on('close', log('b'));
+    a.on('close', log('a'));
+    a.postMessage(1);
+    a.postMessage(2);
+    a.close();
+  },
+  'closed inside a close': () => {
+    a.on('close', () => { console.log('a'); b.close(log('callback')); });
+    b.on('close', log('b'));
+    a.close();
+  },
+  'the object it moved from': () => {
+    a.addEventListener('close', log('web, before'));
+    a.on('close', log('before'));
+    const x = structuredClone(a, { transfer: [a] });
+    a.on('close', log('after'));
+    x.addEventListener('close', log('new'));
+    setTimeout(() => x.close(), 20);
+  },
+  'moved to a thread': () => {
+    a.on('close', log('before'));
+    b.addEventListener('close', () => {});
+    const w = new Worker('require("node:worker_threads").parentPort.once("message", (p) => p.close())', { eval: true });
+    w.postMessage(a, [a]);
+    w.on('exit', log('exit'));
+  },
+};
+for (const [name, program] of Object.entries(programs)) {
+  const source = 'const { MessageChannel, Worker } = require("node:worker_threads");' +
+    'const { port1: a, port2: b } = new MessageChannel();' +
+    'const log = (name) => () => console.log(name);(' + program + ')()';
+  console.log(name + ': ' + execFileSync(process.execPath, ['-e', source], { encoding: 'utf8' }).trim().split('\\n').join(', '));
+}
+`;
 // `'close'` of a pair that stays here: when, after which messages, to whom, with what.
 const PORT_CLOSE = `const { MessageChannel } = require('node:worker_threads');
 const turn = () => new Promise((resolve) => setTimeout(resolve, 10));
@@ -707,6 +804,25 @@ export const receiveMessagePrograms: readonly NodeFileProgram[] = [
   {
     name: 'worker-threads-port-close',
     files: { 'main.js': PORT_CLOSE },
+    argv: ['main.js'],
+  },
+  {
+    // Only `ref()` or a `'message'` listener holds the loop for the other end: Node ends first. rifty's
+    // ending loop still gives what is queued its turn (compat process.md, `Immediate#unref`).
+    name: 'worker-threads-port-close-unheld',
+    files: {
+      'main.js': `const { port1, port2 } = new (require('node:worker_threads').MessageChannel)();
+port1.on('close', () => console.log('closed'));
+port2.on('close', () => console.log('its peer'));
+port1.close();
+`,
+    },
+    argv: ['main.js'],
+    nodeStdout: 'closed\n',
+  },
+  {
+    name: 'worker-threads-port-close-loop',
+    files: { 'main.js': PORT_CLOSE_LOOP },
     argv: ['main.js'],
   },
   {

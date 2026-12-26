@@ -3,7 +3,7 @@
 Status: Accepted
 Date: 2026-09
 
-> TL;DR: Node realms give native `MessagePort`s Node's manual reference API (`ref`/`unref`/`hasRef`). A referenced port holds one ADR-0152 keepalive ref until the port is unref'd or either end of its pair is closed. Pairs are recorded when the guest calls `MessageChannel`. A release rifty cannot observe is refused by name: a transfer that would move a referenced port, or its peer, out of view, or `ref()` on a port whose pair has already been split. The browser gives no close or detach signal, and the terminal `node` drain has no cap, so an unobserved release would hang forever. Adds a handle class to ADR-0152 §1, as ADR-0158 did.
+> TL;DR: Node realms give native `MessagePort`s Node's manual reference API (`ref`/`unref`/`hasRef`). A referenced port holds one ADR-0152 keepalive ref until the port is unref'd or closes: its own `close()`, or its `'close'` event after the other end's. Pairs are recorded when the guest calls `MessageChannel`. A release rifty cannot observe is refused by name: a transfer that would move a referenced port, or its peer, out of view, or `ref()` on a port whose pair has already been split. The browser gives no close or detach signal, and the terminal `node` drain has no cap, so an unobserved release would hang forever. Adds a handle class to ADR-0152 §1, as ADR-0158 did.
 
 ## Context
 
@@ -47,10 +47,11 @@ ADR-0152 §1 extension now carries a dated note in ADR-0152 and a dated README
    Repeated calls change nothing, and a port never releases a ref it does not
    hold. They return `undefined`, and a non-port receiver throws
    `TypeError: Illegal invocation`. A fresh port is unreferenced.
-3. **Close releases the pair.** The `close()` wrapper calls the native close and
-   then marks both ends of the recorded pair closed, releasing their refs. This
-   matches Node, where closing either end closes both. `ref()` on a closed port
-   does nothing.
+3. **Close releases the pair.** The `close()` wrapper calls the native close,
+   marks both ends of the recorded pair closed and releases the closed one. The
+   other keeps its ref until its `'close'` event (2026-12-27; before: until the
+   call), as Node: one with unread messages holds the process. `ref()` on a
+   closed port does nothing.
 4. **No release after a transfer.** One transfer check covers every entry point
    that can move a port: `MessagePort.prototype.postMessage`, `structuredClone`,
    `Worker.prototype.postMessage` and the realm's global `postMessage`. It reads
@@ -85,13 +86,16 @@ Each gap is a named throw, or is listed in `docs/public/compat/process.md`:
   hold would wait for them.
 - **NodeEventTarget surface.** `on`/`once`/`off` are Node's since ADR-0653; the
   other emitter methods throw by name. `'close'` (2026-12-27): of a pair whose both
-  ends are here the realm knows the end, so both are told, each after what the other
-  posted (posts and arrivals are counted, no message is added). Of a split pair it does
-  not: `on('close')` there, and a transfer that would split a pair with such a
+  ends are here the realm knows the end, so both are told, the other end after what the
+  closed one posted (posts and arrivals are counted, no message is added). The event
+  comes in the loop's closing phase (`queueClosing`: behind the check phase, last
+  closed first). The object a port moved from is told too. Of a split pair the realm does
+  not know: `on('close')` there, and a transfer of the other end of a port with such a
   listener, throw `NotImplementedError('MessagePort.close-event')`.
 - **Close timing.** After `close()`, Node's `hasRef()` stays `true` until its
   close-callback phase, and `ref()` can still set it in that window. Rifty's
-  returns `false` at once. The program ends at the same point in both.
+  returns `false` at once on the end that was closed. The program ends at the same
+  point in both.
 - **Reflection.** `Function.prototype.toString` on `MessageChannel` and on the
   wrapped methods shows the Proxy/wrapper, not native code.
 

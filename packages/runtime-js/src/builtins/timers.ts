@@ -549,6 +549,9 @@ const nativeImmediatePort = !isWorker()
 const refImmediateHost = nativeImmediatePort?.ref?.bind(nativeImmediatePort);
 const unrefImmediateHost = nativeImmediatePort?.unref?.bind(nativeImmediatePort);
 
+/** An immediate runs: the loop is in its check phase. */
+let checking = false;
+
 /** One host turn per immediate, bound to its id: a cleared immediate's turn runs nothing. */
 function runImmediateTurn(id: number): void {
   const item = immediates.get(id);
@@ -557,7 +560,12 @@ function runImmediateTurn(id: number): void {
   holdLoop(item, false);
   // A dying process runs no later task (a host turn can come before its terminal lands).
   if (isActiveProcessExiting()) return;
-  runImmediate(item);
+  checking = true;
+  try {
+    runImmediate(item);
+  } finally {
+    checking = false;
+  }
 }
 
 if (channel) {
@@ -583,6 +591,23 @@ function queueImmediate(fn: Callback, args: unknown[], scope: Scope): ImmediateH
 
 export function setImmediate(fn: Callback, ...args: unknown[]): ImmediateHandle {
   return queueImmediate(fn, args, root);
+}
+
+/** libuv keeps its closing handles as a stack. */
+const closings: (() => void)[] = [];
+
+/**
+ * @internal A handle's close callback, in the loop's closing phase: behind the immediates of this
+ * check phase, or of the next one. `holds`: the loop waits for it.
+ */
+export function queueClosing(run: () => void, holds: boolean): void {
+  closings.push(run);
+  const queue = () => {
+    const turn = setImmediate(() => closings.pop()?.());
+    if (!holds) turn.unref();
+  };
+  if (checking) queue();
+  else queueMicrotask(queue);
 }
 
 // An I/O completion's turn (`fs-io-turn.ts`). A Node host delivers it in its poll
