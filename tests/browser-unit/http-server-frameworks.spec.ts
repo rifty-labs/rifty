@@ -40,6 +40,12 @@ const EXPECTED = {
     'FastifyAdapter 200 [{"name":"Tom"}] 404 {"message":"no cat","error":"Not Found","statusCode":404}',
   ],
   'clients-gone.mjs': ['left reads,waits', 'closed'],
+  'disconnects.mjs': [
+    'express left, 200 answers',
+    'fastify left, 200 answers',
+    'hono left, 200 answers',
+    'yoga left, 200 {"data":{"answers":"yes"}}',
+  ],
   'shutdown.mjs': ['quit 200 answered /quit', 'slow 200 answered /slow', 'exit, closed true'],
   'socketio.mjs': [
     'polling got hi',

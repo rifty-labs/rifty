@@ -21,7 +21,8 @@ signal: new Proxy(new AbortController().signal, {}) })` and `fs.readFile(p, { si
 | main's browser bundle | `ok` (`signal` never read) |
 | no-COI SDK and COI Workbench, Chromium (the host's native `AbortSignal`) | `TypeError: Illegal invocation`: the promise form rejects with it; the callback form throws it at the call (the call's abort check, as Node's `checkAborted` with a throwing getter) (`node-file-parity` row `fs-signal-host-proxy`, rifty's output pinned, Node's asserted as `nodeStdout`) |
 
-The getter is the browser's; rifty does not make host getters Proxy-safe. Owner: the browser hosts'
+The getter is the browser's; rifty does not make host getters Proxy-safe. The `EventTarget` methods are
+since 2026-12-27 (`internal/turn-events.ts` `behind`, row `event-target-through-proxy`). Owner: the browser hosts'
 `AbortSignal` — next to `runtime-js/stream-core-abort-listeners-host-event-target` (AL), whose
 variant D (Node's classes as globals there) would also close this; the same root as
 `runtime-js/host-abort-signal-default-reason-message`. Compat: `fs.md` row «`signal` through a
