@@ -57,7 +57,7 @@ export async function runEsmMain(
     const refused = inputType !== undefined;
     if (imports.length > 0) await importPreloads(loader);
     startCpuTime();
-    await (refused ? (async () => refuseInputType())() : importMain());
+    await (async () => (refused ? refuseInputType() : importMain()))();
   } catch (error) {
     noteRejection(error);
     const outcome = dispatchUncaughtException(error, 'unhandledRejection');
