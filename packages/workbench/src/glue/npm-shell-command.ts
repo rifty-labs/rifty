@@ -4,7 +4,6 @@ import {
   joinFlagValues,
   npmTreeOptions,
   settingsOf,
-  withoutKey,
 } from './npm-config.ts';
 import { installNotKeptReason, reportInstallError } from './npm-install-report.ts';
 import {
@@ -31,6 +30,7 @@ import {
   uninstallReport,
   withoutPackages,
 } from './npm-uninstall.ts';
+import { withoutKey } from './npm-without-key.ts';
 /**
  * Shell npm commands use the existing installer and package mutation authority.
  * Without a registry, explicit install retains local replay; network misses fail.

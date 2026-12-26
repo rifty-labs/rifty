@@ -13,7 +13,6 @@ import {
   npmSettings,
   splitSettings,
   validateSettings,
-  withoutKey,
 } from './npm-config.ts';
 import { lifecycleEnv, npmCommandEnv, scriptFailureReport } from './npm-lifecycle.ts';
 import { isNpmFailure, npmLog, refusesLogLevel } from './npm-log.ts';
@@ -21,6 +20,7 @@ import { readPackageJsonScripts } from './npm-package-json.ts';
 import { appendScriptArguments, scriptWords } from './npm-script-arguments.ts';
 import type { NpmShellCommandDeps } from './npm-shell-command.ts';
 import { UNINSTALL_ALIASES } from './npm-uninstall.ts';
+import { withoutKey } from './npm-without-key.ts';
 
 export type NpmInstallCommand = 'install' | 'ci' | 'uninstall';
 /** npm's names for `ci` (`npm help ci`). */

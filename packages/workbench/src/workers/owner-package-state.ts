@@ -19,7 +19,7 @@ import {
 import { installArtifactIdentityForTier } from '../glue/install-artifact-identity.ts';
 import { decideInstallPrefetch, startInstallPrefetch } from '../glue/install-prefetch.ts';
 import { createInstallStampAuthority } from '../glue/install-stamp-authority.ts';
-import { type NpmContext, withoutKey } from '../glue/npm-config.ts';
+import type { NpmContext } from '../glue/npm-config.ts';
 import { npmLog } from '../glue/npm-log.ts';
 import {
   type NpmShellCommandDeps,
@@ -28,6 +28,7 @@ import {
   installNotKeptReason,
   parseNpmInstallRequest,
 } from '../glue/npm-shell-command.ts';
+import { withoutKey } from '../glue/npm-without-key.ts';
 import {
   createPackageMutationExecutor,
   discoverPackageAcquisitionGuardTransitions,

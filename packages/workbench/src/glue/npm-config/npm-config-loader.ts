@@ -6,8 +6,9 @@ import { Buffer, NotImplementedError } from '@riftydev/io';
 import { connectedRegistry } from '@riftydev/net';
 import { NODE_PROCESS_IDENTITY, RIFTY_ACCOUNT } from '@riftydev/runtime-js/internal';
 import type { Vfs } from '@riftydev/vfs';
-import { type NpmConfigSource, type NpmSettings, withoutKey } from '../npm-config.ts';
+import type { NpmConfigSource, NpmSettings } from '../npm-config.ts';
 import { NPM_ROOT, NPM_VERSION } from '../npm-entry.ts';
+import { withoutKey } from '../npm-without-key.ts';
 import createNpmConfig from './generated/npm-config.js';
 
 const NODE_GYP = `${NPM_ROOT}/node_modules/node-gyp/bin/node-gyp.js`;

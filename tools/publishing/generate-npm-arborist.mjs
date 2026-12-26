@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { NODE, cliMode, emit, esbuildVersion } from './node-sources.mjs';
 import { npmSource } from './npm-image.mjs';
+import { LINK } from './third-party-notices.mjs';
 
 const mode = cliMode(process.argv, 'generate-npm-arborist.mjs', 'ADR-0665');
 if (process.version !== NODE)
@@ -180,7 +181,8 @@ try {
     // Nothing of npm's own `lib/` (Artistic-2.0) is in it.
     own: NODE_LICENSE,
     replaced: { '/@npmcli/config/lib/definitions/index.js': definitionsOf(modules) },
-    before: "const { Buffer } = require('buffer');\n",
+    // Workbench has the link in this chunk alone: the ones a page starts with stay as they are.
+    before: `${LINK}\nconst { Buffer } = require('buffer');\n`,
   });
 } finally {
   await rm(dir, { recursive: true, force: true });

@@ -3,8 +3,9 @@
  * by name.
  */
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
-import { type NpmContext, type NpmSettings, withoutKey } from './npm-config.ts';
+import type { NpmContext, NpmSettings } from './npm-config.ts';
 import { npmLog } from './npm-log.ts';
+import { withoutKey } from './npm-without-key.ts';
 
 /** npm takes their defaults from the terminal and the environment. */
 const NOT_KNOWN = ['color', 'omit', 'progress', 'shell', 'unicode', 'user-agent'];

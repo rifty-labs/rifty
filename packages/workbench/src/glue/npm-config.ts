@@ -106,15 +106,6 @@ export function splitSettings(args: readonly string[]): {
   return { settings, rest };
 }
 
-/** Of the command line, what may be printed: no value of a key, no `user:pass@`. */
-export const withoutKey = (text: string): string =>
-  text
-    .replace(
-      /((?:(?<![^\s"'])-+|npm_config_)(?:[^\s=]*:)?_\w+(?:=|\s+))("[^"]*"|'[^']*'|\S+)/gi,
-      '$1***',
-    )
-    .replace(/:\/\/[^/\s@]*@/g, '://***@');
-
 /** npm takes the value of `--cpu` after `=` or as the next word. */
 export function joinFlagValues(args: readonly string[]): string[] {
   return args.flatMap((word, index) => {
