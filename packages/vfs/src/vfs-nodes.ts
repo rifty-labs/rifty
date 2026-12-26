@@ -297,6 +297,8 @@ export class DirNode {
   parent: DirNode | undefined = undefined;
   name: string | undefined = undefined;
   readonly children: Map<string, Node>;
+  /** Direct directory children, maintained with the map for stat(2). */
+  subdirs = 0;
   sortedDirents: readonly VfsDirentRecord[] | null = null;
   constructor(
     public mtime: number,
@@ -350,8 +352,25 @@ export type Node = FileNode | DirNode | LinkNode;
 
 /** `node` is `dir`'s child `name`: the one way a node gets its place. */
 export function place(dir: DirNode, name: string, node: Node): void {
+  // A rename can replace an empty directory. Even creation can reenter via Date.now.
+  const previous = VFS_P.mapGet(dir.children, name);
   VFS_P.mapSet(dir.children, name, node);
+  if (previous?.kind === 'dir') dir.subdirs--;
+  if (node.kind === 'dir') dir.subdirs++;
   dir.sortedDirents = null;
   node.parent = dir;
   node.name = name;
+}
+
+/** Remove the entry just resolved by rm or rename. */
+export function removeChild(dir: DirNode, name: string, child: Node): void {
+  VFS_P.mapDelete(dir.children, name);
+  if (child.kind === 'dir') dir.subdirs--;
+  dir.sortedDirents = null;
+}
+
+export function clearChildren(dir: DirNode): void {
+  VFS_P.mapClear(dir.children);
+  dir.subdirs = 0;
+  dir.sortedDirents = null;
 }

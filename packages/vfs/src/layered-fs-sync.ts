@@ -38,7 +38,7 @@ import { normalizeAbsolute } from './path.ts';
 import type { FsStat } from './stat-metadata.ts';
 import { MemoryFsSync } from './sync-mirror.ts';
 import type { VfsDirent } from './types.ts';
-import { VFS_P, place } from './vfs-nodes.ts';
+import { VFS_P, clearChildren, place } from './vfs-nodes.ts';
 
 export interface EntryTimes {
   readonly mtimeMs: number;
@@ -337,8 +337,7 @@ export class LayeredFsSync implements FsSync {
         n !== this.#backend.root &&
         untouchedLayeredDir(n, judged, this.#treeState) !== undefined
       ) {
-        VFS_P.mapClear(n.children);
-        n.sortedDirents = null;
+        clearChildren(n);
         VFS_P.weakSetDelete(this.#dirty, n);
         VFS_P.weakSetAdd(this.#lazy, n);
       } else {
