@@ -29,6 +29,10 @@ for (const program of ['/bin/dash', '/bin/bash']) {
     "f() { echo clean:$?:$1; }; trap 'f ok' EXIT; exit 19",
     'owner=$$; echo $((owner == ${$})) $(echo $((owner == $$))); (echo $((owner == $$)))',
     "trap 'echo left' EXIT; trap 0; exit 7",
+    "trap 'echo clean:$?; exit' EXIT; set -x; exit 7",
+    "trap 'true; exit' EXIT; false",
+    "trap 'false; exit' EXIT; exit 0",
+    "(trap 'true; exit' EXIT; exit 7); echo sub:$?",
   ])(`${program}: %s`, async (line) => {
     const oracle = spawnSync(program, ['-c', line], {
       encoding: 'utf8',
@@ -138,3 +142,41 @@ it.each(['TERM', '15', 'RTMIN', 'KILL'])(
     });
   },
 );
+
+for (const bash of [true, false]) {
+  const program = bash ? '/bin/bash' : '/bin/dash';
+  it.each([
+    'echo ok; exit',
+    'false; exit',
+    'true; exit $?',
+    'false; exit $?',
+    'true; exit 0',
+    'echo ok; exit 3',
+    'echo ok; exit --',
+    'trap -p EXIT',
+    'trap',
+    'trap - EXIT; trap; false; exit',
+    'trap "echo replaced" EXIT; trap; exit',
+    'missing_cleanup',
+    'eval missing_cleanup',
+    'echo ok\nmissing_cleanup',
+    'f() { false; exit; }; f',
+    'false; eval exit',
+    '(false; exit); echo sub:$?; exit',
+    's=$(true; exit); echo sub:$?; exit',
+    'echo before; )',
+  ])(`${program} EXIT action: %s`, async (action) => {
+    const line = `trap '${action}' EXIT; exit 7`;
+    const oracle = spawnSync(program, ['-c', line], {
+      argv0: bash ? 'bash' : 'sh',
+      env: { PATH: '/usr/bin:/bin' },
+      encoding: 'utf8',
+    });
+    const shell = new Shell({ fileSystem: new MemoryFsSync(), ...(!bash && { shName: 'sh' }) });
+    expect(await shell.run(line)).toMatchObject({
+      stdout: oracle.stdout,
+      stderr: oracle.stderr.replace(/^bash: line \d+: /gmu, 'bash: '),
+      exitCode: oracle.status,
+    });
+  });
+}

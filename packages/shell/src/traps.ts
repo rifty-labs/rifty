@@ -89,8 +89,10 @@ export async function finish(
   state: State,
   run: () => Promise<void>,
   evaluate: (text: string) => Promise<void>,
-  typed = false,
+  bash: boolean,
+  main: boolean,
 ): Promise<void> {
+  const typed = bash && main;
   let end: Exit | Return | undefined;
   try {
     await run();
@@ -104,8 +106,17 @@ export async function finish(
     end = error;
   }
   const text = state.onExit;
-  state.onExit = undefined;
-  if (text) await action(state, text, evaluate);
+  if (text) {
+    // bash still lists the active action. Neither shell runs it a second time.
+    if (!bash) state.onExit = undefined;
+    state.exitTrapStatus = state.status;
+    try {
+      await action(state, text, evaluate);
+    } finally {
+      state.exitTrapStatus = undefined;
+      state.onExit = undefined;
+    }
+  }
   if (end) throw end;
 }
 

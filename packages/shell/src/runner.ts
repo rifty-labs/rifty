@@ -140,8 +140,9 @@ export class Runner {
     return finish(
       state,
       run,
-      (text) => this.evaluate({ text }, state, fds, 0, main),
-      main && this.bash,
+      (text) => this.evaluate({ text }, state, fds, 'exit trap', main),
+      this.bash,
+      main,
     );
   }
 
@@ -238,7 +239,10 @@ export class Runner {
   ): Promise<ProcessExit> {
     state.jobs.forked(this.bash);
     const own = state.clone();
-    if (!this.bash) own.jobs.clear();
+    if (!this.bash) {
+      own.jobs.clear();
+      own.exitTrapStatus = state.exitTrapStatus;
+    }
     try {
       await this.finish(() => run(own), own, fds, false);
       return own.ended;
@@ -601,7 +605,9 @@ export class Runner {
       const value = (each: string) => this.expansion.value(each, { state, at });
       const evaluate = (source: Source): Promise<void> =>
         this.evaluate(source, state, on, at, main);
-      const where = this.source.file === undefined ? '' : this.where(this.line(at));
+      const named =
+        this.source.file !== undefined || (this.bash && state.exitTrapStatus !== undefined);
+      const where = named ? this.where(this.line(at)) : '';
       return {
         ...{ name: name!, args, state, fds: on, assigned, env, search, where },
         ...{ report, evaluate, value, keep: () => keep(fds, on) },
@@ -665,10 +671,10 @@ export class Runner {
     given: Source,
     state: State,
     fds: Fds,
-    at: number,
+    at: number | 'exit trap',
     main: boolean,
   ): Promise<void> {
-    const evals = given.file === undefined;
+    const evals = at !== 'exit trap' && given.file === undefined;
     const { file } = this.source;
     // To bash its first line is the one it stands on; a dash says `eval` where it names a file.
     const source = !evals
@@ -681,7 +687,8 @@ export class Runner {
       parsed = this.host.parse!(this.bash ? source : given);
     } catch (error) {
       if (!(error instanceof ScriptSyntaxError)) throw error;
-      this.on(source).misread(error, evals, fds);
+      const label = at === 'exit trap' ? 'exit trap: ' : evals ? 'eval: ' : '';
+      this.on(source).misread(error, label, fds);
       if (!this.bash) throw new Exit(2, false);
       state.status = 2;
       return;
@@ -691,6 +698,7 @@ export class Runner {
     const end = source.text.replace(/\n$/u, '').length;
     for (const warning of warnings) this.on(source).report(fds, end, warning);
     if (program.length === 0) state.status = 0;
+    else if (at === 'exit trap') await this.on(source).list(program, state, fds, main);
     else
       await this.deeper(source.file ?? 'eval', state, fds, 0, async () => {
         const { tested } = state;
@@ -707,7 +715,7 @@ export class Runner {
   }
 
   /** `source` is no syntax: where, and bash's look at the line. */
-  private misread({ message, line: at }: ScriptSyntaxError, evals: boolean, fds: Fds): void {
+  private misread({ message, line: at }: ScriptSyntaxError, label: string, fds: Fds): void {
     const { text, file, first = 1 } = this.source;
     const line = first - 1 + at;
     const why = reason({ message });
@@ -716,7 +724,7 @@ export class Runner {
       err.write(`${this.where(line)}${why}\n`);
       return;
     }
-    const where = `${file ?? this.host.name}: ${evals ? 'eval: ' : ''}line ${line}: `;
+    const where = `${file ?? this.host.name}: ${label}line ${line}: `;
     err.write(`${where}${why}\n`);
     if (why.includes(' near ')) err.write(`${where}\`${text.split('\n')[at - 1]}'\n`);
   }
@@ -753,8 +761,10 @@ export class Runner {
     const inner = new Map(fds).set(1, output.output);
     const exit = await this.subshell(state, inner, async (own) => {
       // bash starts it without `set -e`; dash without the test around it.
-      if (this.bash) own.errexit = false;
-      else own.tested = false;
+      if (this.bash) {
+        own.errexit = false;
+        own.exitTrapStatus = state.exitTrapStatus;
+      } else own.tested = false;
       own.level++;
       if (body.length === 0) own.status = 0;
       if (!file) return this.list(body, own, inner, false);

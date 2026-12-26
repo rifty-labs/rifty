@@ -66,6 +66,8 @@ export class State {
   pid: () => number = () => 1;
   owner: State = this;
   onExit: string | undefined;
+  /** The default for bare exit during EXIT. $? still tracks each command. */
+  exitTrapStatus: number | undefined;
   onInt: string | undefined;
   pendingInt = false;
   interrupt: (() => void) | undefined;

@@ -162,14 +162,15 @@ const set: Builtin = ({ args, state, report, fds }, { bash }) => {
 };
 
 const exit: Builtin = ({ args, state, report }, { bash }) => {
+  const last = state.exitTrapStatus ?? state.status;
   if (!bash) {
-    const status = exitStatus(args, state.status);
+    const status = exitStatus(args, last);
     if (typeof status === 'number') throw new Exit(status);
     report(`exit: Illegal number: ${status.illegal}`);
     throw new Exit(2, false);
   }
   const [word, more] = args[0] === '--' ? args.slice(1) : args;
-  if (word === undefined) throw new Exit(state.status);
+  if (word === undefined) throw new Exit(last);
   const n = bashNumber(word);
   if (n === undefined || more !== undefined)
     report(
