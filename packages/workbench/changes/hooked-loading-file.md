@@ -1,0 +1,1 @@
+- New asset `module-hooks.js` (6 KB gzipped) beside the worker chunks: serve it with them, as `zlib.wasm`. A program's first `module.registerHooks()` reads it; without it only that call fails, by name.

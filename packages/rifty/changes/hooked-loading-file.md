@@ -1,0 +1,1 @@
+- The no-COI toolchain reads `module-hooks.js` (6 KB gzipped) at a program's first `module.registerHooks()`: serve it with `zlib.wasm` (README, "Files read on first use").

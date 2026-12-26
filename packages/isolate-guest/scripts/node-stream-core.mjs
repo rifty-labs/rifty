@@ -2,7 +2,7 @@
  * The guest build's stream core selection (ADR-0575 §7): Node's generated core in place of io's
  * hand-written streams and runtime-js's hand-written fs streams (§3, unit 9-i), in this bundle alone.
  * One realm, one core. Eight modules, and the readers of `node-crypto.wasm` (ADR-0630),
- * `node-glob.js` (ADR-0640) and `vm-engine.js` (ADR-0654), by exact path; a path the build did not
+ * `node-glob.js` (ADR-0640), `vm-engine.js` (ADR-0654) and `module-hooks.js` (ADR-0652), by exact path; a path the build did not
  * reach or an anchor it did not find exactly once fails the build.
  */
 import { readFileSync } from 'node:fs';
@@ -21,6 +21,8 @@ const GLOB = `${ROOT}packages/runtime-js/src/builtins/node-glob/from-file.ts`;
 const GLOB_TEXT = `${ROOT}packages/runtime-js/src/builtins/node-glob/generated/node-glob.js`;
 const VM_ENGINE = `${ROOT}packages/runtime-js/src/builtins/vm/engine-from-file.ts`;
 const VM_ENGINE_TEXT = `${ROOT}packages/runtime-js/src/builtins/vm/generated/vm-engine.js`;
+const MODULE_HOOKS = `${ROOT}packages/runtime-js/src/module-loader/hooked-loading-from-file.ts`;
+const MODULE_HOOKS_TEXT = `${ROOT}packages/runtime-js/src/module-loader/generated/module-hooks.js`;
 const FS = `${ROOT}packages/runtime-js/src/builtins/fs.ts`;
 const FS_STREAMS = `${ROOT}packages/runtime-js/src/builtins/fs-streams.ts`;
 const GUEST_FS_STREAMS = `${ROOT}packages/isolate-guest/src/guest/node-fs-streams.ts`;
@@ -73,6 +75,7 @@ const LOADS = {
   }),
   [GLOB]: heldScript('nodeGlobOver', GLOB_TEXT),
   [VM_ENGINE]: heldScript('vmEngineOver', VM_ENGINE_TEXT),
+  [MODULE_HOOKS]: heldScript('hookedLoadingOver', MODULE_HOOKS_TEXT),
   // `withStreamCore` puts the text in: printed by esbuild, 40 of Node's functions are renamed.
   [CORE]: () => ({
     contents: `${IMPORT}const core = ${MARK}(setPrimordials);\nexport default core.createNodeStreamCore;\nexport const evaluateNodeZlib = core.evaluateNodeZlib;\n`,

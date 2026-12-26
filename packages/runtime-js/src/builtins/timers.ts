@@ -17,6 +17,7 @@ import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-
 import { invalidCallback } from '../internal/node-received.ts';
 import { type SameRealmCallbacks, sameRealmCallbacks } from './process-bootstrap-identity.ts';
 import { isActiveProcessExiting } from './process-lifecycle-events.ts';
+import { createDueReads } from './timers-due.ts';
 
 const { SymbolDispose: dispose } = primordials;
 const asyncId = Symbol('asyncId');
@@ -253,6 +254,7 @@ class Timeout {
     this.#raw = undefined;
     if (this.#held) this.#count(-1);
     this.#scope.armed.delete(this);
+    dueReads.settle(); // Cleared, refreshed, run or retired: due no more.
   }
 
   get #retired() {
@@ -344,11 +346,13 @@ class Timeout {
       return (timer: Timeout) => {
         const scope = timer.#scope;
         if (turnMustWait(() => scope.dispatch(timer))) return;
+        dueReads.enter();
         timer.#disarm();
         timer._idlePrev = timer._idleNext = null;
         const callback = timer._onTimeout;
         if (!callback || dying(timer)) {
           if (timer.#raw === undefined) destroy(timer);
+          dueReads.ran();
           return;
         }
         const start = timer._repeat ? trunc(now()) : undefined;
@@ -373,6 +377,7 @@ class Timeout {
             timer.#arm(trunc(repeat), start);
           } else if (timer.#raw === undefined) destroy(timer);
           closeTurn(turn, returned);
+          dueReads.ran();
         }
       };
     }
@@ -449,6 +454,9 @@ Object.defineProperty(Timeout.prototype, 'close', { enumerable: true });
 
 const root = createTimerScope();
 export const { setTimeout, setInterval, clearTimeout, clearInterval } = root;
+const dueReads = createDueReads(root.armed, () => trunc(now()));
+/** @internal `read` once the timers due now have run: a signal kept for a loop that goes on. */
+export const afterDueTimers = dueReads.after;
 
 // ADR-0085: setImmediate queue rep + check-phase drain-order contract.
 // `./builtins/timers` is a PUBLIC cross-package subpath export (ADR-0018), so

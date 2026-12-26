@@ -16,10 +16,10 @@ export class DrainedLoop {
     owner.loop = this;
   }
 
-  /** As Node's loop: one nothing holds reads it only if it goes on, one that ends never does. */
-  read(run: () => void): void {
+  /** As Node's loop: one nothing holds reads it only if it goes on (`kept`), one that ends never does. */
+  read(run: () => void, kept: () => void): void {
     if (this.#held()) run();
-    else this.#unread.push(run);
+    else this.#unread.push(kept);
   }
 
   /** It goes on. Each a task of its own: a listener's throw is not the drain's. */

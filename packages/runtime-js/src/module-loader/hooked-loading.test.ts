@@ -6,7 +6,6 @@ import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import '../builtins/index.ts';
 import { type ModuleLoader, createModuleLoader } from './loader.ts';
-import { ModuleHookChains } from './module-hooks.ts';
 
 const load = (files: Record<string, string>): ModuleLoader => {
   const vfs = new MemoryFsSync();
@@ -16,10 +15,10 @@ const load = (files: Record<string, string>): ModuleLoader => {
 const HOOKS = "import { registerHooks } from 'node:module';\n";
 const PASS = 'registerHooks({ resolve: (s, c, next) => next(s, c) });\n';
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => vi.unstubAllGlobals());
 
 describe('without hooks', () => {
-  it('no module costs a chain call', async () => {
+  it('no module asks for the hooks’ file', async () => {
     const files: Record<string, string> = { '/entry.js': '' };
     const MODULES = 200;
     for (let i = 0; i < MODULES; i++) {
@@ -30,10 +29,8 @@ describe('without hooks', () => {
       files[`/c${i}.cjs`] = `require('./d${i}.cjs');`;
       files[`/d${i}.cjs`] = '';
     }
-    const resolve = vi.spyOn(ModuleHookChains.prototype, 'resolve');
-    const step = vi.spyOn(ModuleHookChains.prototype, 'load');
-    await load(files).import('./m0.mjs');
-    expect([resolve.mock.calls.length, step.mock.calls.length]).toEqual([0, 0]);
+    vi.stubGlobal('__RIFTY_ASSETS_URL', '/nowhere');
+    await expect(load(files).import('./m0.mjs')).resolves.toBeDefined();
   });
 });
 

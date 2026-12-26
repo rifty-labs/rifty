@@ -342,6 +342,58 @@ export const stackHookFatalPrograms: readonly NodeFileProgram[] = [
     argv: ['main.js'],
   },
   {
+    // A nameless function's frame is a bare place, here with parentheses of its own; an error inside the error.
+    name: 'throw-nameless-in-parentheses',
+    files: {
+      'main.js': "require('./my app (1)/run.js');\n",
+      'my app (1)/run.js':
+        "[1].map(() => { throw Object.assign(new Error('fail'), { note: (() => new Error('kept'))(), last: 1 }); });\n",
+    },
+    argv: ['main.js'],
+  },
+  {
+    // V8 takes no `sourceURL` with whitespace: it is escaped there, the frames read the path.
+    name: 'throw-spaced-path',
+    files: {
+      'main.js': "require('./my app (1)/main.js');\n",
+      'my app (1)/main.js': `const { basename } = require('path');
+const who = () => {
+  const prev = Error.prepareStackTrace;
+  Error.prepareStackTrace = (_, sites) => sites;
+  const [, caller] = new Error().stack;
+  Error.prepareStackTrace = prev;
+  return [basename(caller.getFileName()), caller.getLineNumber(), caller.getColumnNumber(), caller.isEval()].join();
+};
+console.log(who());
+function fail() {
+  throw new Error('spaced');
+}
+fail();
+`,
+    },
+    argv: ['main.js'],
+  },
+  {
+    // Two texts in one report: a hook's (`cause`, and inside a plain object) and V8's (the rest).
+    name: 'throw-line-one-hook-nested',
+    files: {
+      'main.js': `const mk = (m) => new Error(m); const inner = mk('inner'); const boxed = mk('boxed'); const plain = mk('plain'); plain.stack; Error.prepareStackTrace = (e, s) => e + s.slice(0, 2).map((c) => '\\n    at ' + c).join(''); inner.stack; boxed.stack; Error.prepareStackTrace = undefined; const outer = new Error('outer', { cause: inner }); outer.plain = plain; outer.box = { boxed }; throw outer;
+`,
+    },
+    argv: ['main.js'],
+  },
+  {
+    // `toString()` as Node writes it: the place in the source, a nameless function without a name.
+    name: 'stack-callsite-text',
+    files: {
+      'main.js': `const { sep } = require('path'); const text = () => { const prev = Error.prepareStackTrace; Error.prepareStackTrace = (_, s) => s; const [, site] = new Error().stack; Error.prepareStackTrace = prev; return String(site).replace(__dirname + sep, ''); }; class Box { constructor() { this.t = text(); } get() { return text(); } } const o = { run: () => text(), go() { return text(); }, 'a.b'() { return text(); } }; console.log([text(), (() => text())(), [0].map(function () { return text(); })[0], new (class { constructor() { this.t = text(); } })().t, new Box().t, new Box().get(), o.run(), o.go(), o['a.b'](), (function eval_() { return text(); })()].join('\\n')); (async () => { await 0; return text(); })().then(console.log);
+require('./my app (1)/lib.js')(text);
+`,
+      'my app (1)/lib.js': 'module.exports = (text) => { console.log(text()); };\n',
+    },
+    argv: ['main.js'],
+  },
+  {
     name: 'throw-node-error',
     files: { 'main.js': "require('url').format(1);\n" },
     argv: ['main.js'],

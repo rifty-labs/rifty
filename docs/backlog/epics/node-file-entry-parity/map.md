@@ -58,9 +58,7 @@ COI timer fatal prints main's kernel report again (item 5d, rollback 2026-11-23)
   lifecycle, `runtime-js/node-eval-queued-exit-overrides-pending-fatal`); the
   isolate rejection reason copy (native patch,
   `distribution/isolate-host-rejection-reason-copy`); ES module entry frames
-  (probe 2026-11-23: `esm-throw` prints `at eval (<root>/main.mjs:7:7)`, Node
-  `at file://<root>/main.mjs:2:7` — the loader rewrite, `runtime-js/esm-stack-positions`,
-  compat modules.md "ESM stack positions"); the isolate `require(esm)`
+  (landed 2026-12-26, ADR-0683); the isolate `require(esm)`
   `URLConstructor` failure (since PR #440 `ERR_REQUIRE_ESM`, compat isolate-host.md).
 
 - Deferred by the user (goal amend 2026-11-23): Node's `<file>:<line>` header

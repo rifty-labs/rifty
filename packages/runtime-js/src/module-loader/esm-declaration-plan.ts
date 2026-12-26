@@ -14,7 +14,9 @@ import type {
   RestElement,
   VariableDeclaration,
 } from 'acorn';
-import type { EsmEdit } from './esm-edits.ts';
+import { EXPORT_READ } from '../builtins/vm/callsite-projection.ts';
+import { type EsmEdit, stringLiteral } from './esm-edits.ts';
+import { skipTrivia } from './source-trivia.ts';
 
 export interface TransformHelperNames {
   readonly dynamicImport: string;
@@ -88,6 +90,10 @@ export interface EsmDeclarationPlan {
 
 type AllocateGeneratedName = (base: string) => string;
 
+/** Defines the export `name` as a read of `value`, both expressions: no frame of a stack ({@link EXPORT_READ}). */
+const defineExport = (helpers: TransformHelperNames, name: string, value: string): string =>
+  `${helpers.runtimeObject}.defineProperty(${helpers.slots}, ${name}, { configurable: true, enumerable: true, get: { "${EXPORT_READ}": () => ${value} }["${EXPORT_READ}"] });`;
+
 /**
  * Plans all top-level import/export declarations in one pass. The caller owns
  * lexical reference rewrites; this module owns declaration instrumentation and
@@ -109,6 +115,8 @@ export function planEsmDeclarations(
   const namespaceReexports: LinkedNamespaceReexport[] = [];
   const starSpecifiers: string[] = [];
   const instantiationImports: string[] = [];
+  /** `export default function () {}`: hoisted under a name of ours, named `default` before it can run. */
+  const anonymousDefault: string[] = [];
   const hoistedModuleBindings = moduleVarBindings(program);
   const importedBindings = new Map<string, EsmImportBinding>();
   let importCounter = 0;
@@ -123,7 +131,7 @@ export function planEsmDeclarations(
         handleImportDeclaration(node, ns, edits, importedBindings);
         const sourceLit = literalString(node.source.value);
         instantiationImports.push(
-          `const ${ns} = () => ${helpers.importStatic}(${JSON.stringify(sourceLit)});`,
+          `const ${ns} = () => ${helpers.importStatic}(${stringLiteral(sourceLit)});`,
         );
         staticImports.add(sourceLit);
         collectImportLinks(node, sourceLit, importRequirements, linkedImportBindings);
@@ -148,10 +156,10 @@ export function planEsmDeclarations(
       explicitExportNames.add('default');
       const declaration = node.declaration;
       const anonymousName =
-        (declaration.type === 'FunctionDeclaration' || declaration.type === 'ClassDeclaration') &&
-        !declaration.id
+        declaration.type === 'FunctionDeclaration' && !declaration.id
           ? allocateName('__default')
           : undefined;
+      if (anonymousName) anonymousDefault.push(anonymousName);
       const local =
         declaration.type === 'FunctionDeclaration' || declaration.type === 'ClassDeclaration'
           ? (declaration.id?.name ?? anonymousName ?? '*default*')
@@ -179,16 +187,17 @@ export function planEsmDeclarations(
 
   const instantiationBody = [
     ...instantiationImports,
+    ...anonymousDefault.map(
+      (name) =>
+        `${helpers.runtimeObject}.defineProperty(${name}, "name", { __proto__: null, value: "default" });`,
+    ),
     ...localExports
       .filter(
         (binding) =>
           binding.local !== '*default*' &&
           !linkedImportBindings.some((imported) => imported.local === binding.local),
       )
-      .map(
-        (binding) =>
-          `${helpers.runtimeObject}.defineProperty(${helpers.slots}, ${JSON.stringify(binding.exported)}, { configurable: true, enumerable: true, get: () => ${binding.local} });`,
-      ),
+      .map((binding) => defineExport(helpers, stringLiteral(binding.exported), binding.local)),
   ].join(' ');
 
   return {
@@ -212,6 +221,10 @@ export function planEsmDeclarations(
   };
 }
 
+/** Where V8 places the read in `renderImportBinding`'s text: behind the namespace call. */
+export const importBindingRead = (binding: EsmImportBinding, text: string): number =>
+  text.lastIndexOf(`${binding.ns}()`) + binding.ns.length + 2;
+
 /** `callee`: `(0, …)`, a call through it passes no receiver, as a call of the binding does. */
 export function renderImportBinding(binding: EsmImportBinding, callee = false): string {
   const open = callee ? '(0, ' : '(';
@@ -220,7 +233,7 @@ export function renderImportBinding(binding: EsmImportBinding, callee = false): 
   if (/^[A-Za-z_$][\w$]*$/.test(binding.imported)) {
     return `${open}${binding.ns}().${binding.imported})`;
   }
-  return `${open}${binding.ns}()[${JSON.stringify(binding.imported)}])`;
+  return `${open}${binding.ns}()[${stringLiteral(binding.imported)}])`;
 }
 
 function collectHoistedDeclaration(node: Program['body'][number], names: Set<string>): void {
@@ -396,7 +409,7 @@ function handleFileImport(
   helpers: TransformHelperNames,
 ): void {
   const spec = literalString(node.source.value);
-  const lines: string[] = [`const ${assetVar} = ${helpers.assetPath}(${JSON.stringify(spec)});`];
+  const lines: string[] = [`const ${assetVar} = ${helpers.assetPath}(${stringLiteral(spec)});`];
   for (const specifier of node.specifiers) {
     if (specifier.type === 'ImportDefaultSpecifier') {
       lines.push(`const ${specifier.local.name} = ${assetVar};`);
@@ -404,7 +417,7 @@ function handleFileImport(
       lines.push(`const ${specifier.local.name} = { default: ${assetVar} };`);
     }
   }
-  edits.push({ start: node.start, end: node.end, text: lines.join('\n') });
+  edits.push({ start: node.start, end: node.end, text: lines.join(' ') });
 }
 
 function handleImportDeclaration(
@@ -427,7 +440,8 @@ function handleImportDeclaration(
       importedBindings.set(specifier.local.name, { ns, imported, specifier: spec });
     }
   }
-  edits.push({ start: node.start, end: node.end, text: '' });
+  // The `;` keeps the statements around it apart where neither has one.
+  edits.push({ start: node.start, end: node.end, text: ';' });
 }
 
 function handleReExportNamed(
@@ -437,18 +451,14 @@ function handleReExportNamed(
   sourceLit: string,
   helpers: TransformHelperNames,
 ): void {
-  const lines: string[] = [
-    `{ const ${ns} = ${helpers.importStatic}(${JSON.stringify(sourceLit)});`,
-  ];
+  const lines: string[] = [`{ const ${ns} = ${helpers.importStatic}(${stringLiteral(sourceLit)});`];
   for (const specifier of node.specifiers) {
     const exported = exportName(specifier.exported);
     const local = exportName(specifier.local);
-    lines.push(
-      `${helpers.runtimeObject}.defineProperty(${helpers.slots}, ${JSON.stringify(exported)}, { configurable: true, enumerable: true, get: () => ${ns}[${JSON.stringify(local)}] });`,
-    );
+    lines.push(defineExport(helpers, stringLiteral(exported), `${ns}[${stringLiteral(local)}]`));
   }
   lines.push(`${helpers.rebuildExports}(); }`);
-  edits.push({ start: node.start, end: node.end, text: lines.join('\n') });
+  edits.push({ start: node.start, end: node.end, text: lines.join(' ') });
 }
 
 function handleExportNamed(
@@ -461,12 +471,10 @@ function handleExportNamed(
     const declaration = node.declaration;
     const trailing: string[] = [];
     for (const name of collectDeclarationNames(declaration)) {
-      trailing.push(
-        `${helpers.runtimeObject}.defineProperty(${helpers.slots}, ${JSON.stringify(name)}, { configurable: true, enumerable: true, get: () => ${name} });`,
-      );
+      trailing.push(defineExport(helpers, stringLiteral(name), name));
     }
     trailing.push(`${helpers.rebuildExports}();`);
-    exportAround(node, declaration, edits, '', `\n${trailing.join('\n')}`);
+    exportAround(node, declaration, edits, '', `;${trailing.join(' ')}`);
     return;
   }
 
@@ -476,12 +484,10 @@ function handleExportNamed(
     const local = exportName(specifier.local);
     const imported = imports.get(local);
     const reference = imported ? renderImportBinding(imported) : local;
-    lines.push(
-      `${helpers.runtimeObject}.defineProperty(${helpers.slots}, ${JSON.stringify(exported)}, { configurable: true, enumerable: true, get: () => ${reference} });`,
-    );
+    lines.push(defineExport(helpers, stringLiteral(exported), reference));
   }
   lines.push(`${helpers.rebuildExports}();`);
-  edits.push({ start: node.start, end: node.end, text: lines.join('\n') });
+  edits.push({ start: node.start, end: node.end, text: lines.join(' ') });
 }
 
 function handleExportDefault(
@@ -492,35 +498,37 @@ function handleExportDefault(
   anonymousName?: string,
 ): void {
   const declaration = node.declaration;
-  if (declaration.type === 'FunctionDeclaration' || declaration.type === 'ClassDeclaration') {
-    const name = declaration.id?.name ?? anonymousName;
-    if (!name) throw new Error('internal: missing synthesized default declaration name');
+  const name =
+    declaration.type === 'FunctionDeclaration' || declaration.type === 'ClassDeclaration'
+      ? (declaration.id?.name ?? anonymousName)
+      : undefined;
+  if (name !== undefined) {
     exportAround(
       node,
       declaration,
       edits,
       '',
-      `\n${helpers.slots}.default = ${name};\n${helpers.rebuildExports}();`,
+      `;${helpers.slots}.default = ${name}; ${helpers.rebuildExports}();`,
     );
-    if (!declaration.id) {
-      const declarationSource = source.slice(declaration.start, declaration.body.start);
-      const prefix =
-        declaration.type === 'FunctionDeclaration'
-          ? /^(?:async\s+)?function(?:\s*\*)?/.exec(declarationSource)?.[0]
-          : /^class/.exec(declarationSource)?.[0];
-      if (!prefix) throw new Error('internal: failed to locate anonymous default declaration');
-      // The name after the keyword (`class`, `function*`, …).
-      const keywordEnd = declaration.start + prefix.length;
-      edits.push({ start: declaration.start, end: keywordEnd, open: '', close: ` ${name}` });
-    }
+    if (name !== anonymousName || declaration.type !== 'FunctionDeclaration') return;
+    // The name after `async`, `function`, `*`.
+    let end = declaration.start;
+    if (declaration.async) end = skipTrivia(source, end + 'async'.length);
+    end += 'function'.length;
+    if (declaration.generator) end = skipTrivia(source, end) + 1;
+    edits.push({ start: declaration.start, end, open: '', close: ` ${name}` });
     return;
   }
+  // As a property's value: an anonymous function or class is named by it, `default`.
+  const named =
+    /^(?:ArrowFunction|Function|Class)Expression$|^ClassDeclaration$/.test(declaration.type) &&
+    !(declaration as { id?: unknown }).id;
   exportAround(
     node,
     declaration,
     edits,
-    `${helpers.slots}.default = (`,
-    `);\n${helpers.rebuildExports}();`,
+    `${helpers.slots}.default = (${named ? '{ default: (' : ''}`,
+    `${named ? ') }).default' : ')'}; ${helpers.rebuildExports}();`,
   );
 }
 
@@ -549,11 +557,11 @@ function handleExportAll(
 ): void {
   if (node.exported) {
     const exportedName = exportName(node.exported);
-    const text = `{ const ${ns} = ${helpers.importStatic}(${JSON.stringify(sourceLit)}); ${helpers.runtimeObject}.defineProperty(${helpers.slots}, ${JSON.stringify(exportedName)}, { configurable: true, enumerable: true, get: () => ${ns} }); ${helpers.rebuildExports}(); }`;
+    const text = `{ const ${ns} = ${helpers.importStatic}(${stringLiteral(sourceLit)}); ${defineExport(helpers, stringLiteral(exportedName), ns)} ${helpers.rebuildExports}(); }`;
     edits.push({ start: node.start, end: node.end, text });
     return;
   }
-  const text = `{ const ${ns} = ${helpers.importStatic}(${JSON.stringify(sourceLit)}); for (const __k of ${helpers.runtimeObject}.keys(${ns})) if (__k !== 'default' && !${helpers.runtimeObject}.prototype.hasOwnProperty.call(${helpers.slots}, __k)) ${helpers.runtimeObject}.defineProperty(${helpers.slots}, __k, { configurable: true, enumerable: true, get: ((k) => () => ${ns}[k])(__k) }); ${helpers.rebuildExports}(); }`;
+  const text = `{ const ${ns} = ${helpers.importStatic}(${stringLiteral(sourceLit)}); for (const __k of ${helpers.runtimeObject}.keys(${ns})) if (__k !== 'default' && !${helpers.runtimeObject}.prototype.hasOwnProperty.call(${helpers.slots}, __k)) ${defineExport(helpers, '__k', `${ns}[__k]`)} ${helpers.rebuildExports}(); }`;
   edits.push({ start: node.start, end: node.end, text });
 }
 
