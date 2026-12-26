@@ -675,13 +675,14 @@ export class LinkResolvingFsSync implements FsSync {
       (entry) => this.lstatSync(entry),
     );
   }
-  statSyncOrNull(path: string): FsStat | null {
+  /** The store answers null on a miss. Node's stat handles walk errors itself (ELOOP must reach it). */
+  statSyncOrNull(path: string, walkErrors: 'miss' | 'throw' = 'miss'): FsStat | null {
     try {
       return this.#one(path, (p) => this.store.statSyncOrNull(p));
     } catch (error) {
       const entry = socketEntry(error);
       if (entry !== null) return this.lstatSync(entry);
-      if (isMiss(error)) return null;
+      if (walkErrors !== 'throw' && isMiss(error)) return null;
       throw error;
     }
   }

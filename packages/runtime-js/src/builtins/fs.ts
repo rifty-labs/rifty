@@ -360,8 +360,7 @@ function statImpl(
     if (!probe) return linked().lookup(asked(p), true);
     try {
       const a = asked(p);
-      // statReal lets the store answer null but, unlike the resolver probe, keeps ELOOP.
-      const { stat } = linked().statReal(a.entry);
+      const stat = linked().statSyncOrNull(a.entry, 'throw');
       return a.slashed && !stat?.isDirectory ? null : stat;
     } catch (err) {
       // The walk itself can fail before the store sees the final name.
