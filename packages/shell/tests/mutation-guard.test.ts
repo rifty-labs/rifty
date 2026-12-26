@@ -221,6 +221,31 @@ describe('Shell VFS mutation guard', () => {
     expect(dec.decode(fs.readFileBytesSync('/audit.txt'))).toBe('logged\nlogged\n');
   });
 
+  it('snapshots a chunk before another redirect is sent, whatever the guard does to its buffer', async () => {
+    const fs = new MemoryFsSync();
+    setSyncMirror(fs);
+    const buffer = new Uint8Array(1);
+    // Answers in its turn; sending `out` reuses the producer's buffer.
+    const guard: VfsMutationGuard = (intents, apply) => {
+      const result = apply();
+      const [intent] = intents;
+      if (intent !== undefined && 'path' in intent && intent.path === '/out')
+        buffer.set(enc.encode('L'));
+      return result;
+    };
+    const shell = guardedShell(guard);
+    shell.registerCommand('two', async (_args, ctx) => {
+      buffer.set(enc.encode('A'));
+      ctx.stdout.write(buffer);
+      buffer.set(enc.encode('B'));
+      ctx.stderr.write(buffer);
+      return 0;
+    });
+    expect((await shell.run('two > out 2> err')).exitCode).toBe(0);
+    expect(dec.decode(fs.readFileBytesSync('/out'))).toBe('A');
+    expect(dec.decode(fs.readFileBytesSync('/err'))).toBe('B');
+  });
+
   it('awaits FIFO guards so concurrent commands cannot overtake a held mutation', async () => {
     const fs = new MemoryFsSync();
     fs.mkdirSync('/project', { recursive: true });

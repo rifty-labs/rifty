@@ -134,9 +134,11 @@ class FileSink implements Writer {
 
   write(chunk: string | Uint8Array): void {
     if (this.failed) return;
+    // Before a guard runs: it may reuse the producer's buffer.
+    const bytes = toBytes(chunk);
     // Sending one may make another deferred (a guard that writes): send that too.
     while (deferredSink !== undefined && deferredSink !== this) deferredSink.sendDeferred();
-    this.queue.push(toBytes(chunk));
+    this.queue.push(bytes);
     if (this.draining !== undefined) return;
     if (this.at.guard === undefined) {
       this.drain();
