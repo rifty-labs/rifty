@@ -18,6 +18,7 @@ import {
   type PackageScopeRecord,
   type ResolvedModule,
   readResolvedModule,
+  readWarmImport,
 } from './resolved-module-read.ts';
 import {
   type FileDirResolutionOrder,
@@ -120,17 +121,13 @@ export function createResolver(
   store: FsSync,
   resolverOpts: ResolverOptions = {},
   requireExtensions: () => readonly string[] = () => REQUIRE_EXTENSIONS,
-): Resolver {
+): Resolver & { readWarmImport(path: string): ResolvedModule | undefined } {
   const vfs = linkView(store);
   const explicitPaths = resolverOpts.paths;
   const autoDiscoverTsconfigPaths = resolverOpts.autoDiscoverTsconfigPaths === true;
   const tsconfig =
     autoDiscoverTsconfigPaths && explicitPaths === undefined ? requireTsconfigPaths() : undefined;
-  // package.json parse cache (perf #5). N sibling imports from one package
-  // re-decoded+re-parsed its package.json N times; cache by absolute path.
-  // Cleared whole in `loader.invalidate()` (both arms) — `load-fixture` reload
-  // overwrites package.json then invalidates, so a stale `type`/`main`/`exports`
-  // would silently flip ESM/CJS classification.
+  // #5: sibling imports share the package.json parse until any invalidation.
   const pkgCache: PkgCache = new Map();
   // Resolution memo (perf #15): key `esm\0fromDir\0specifier` -> resolved
   // file-id. NEVER caches not-found (guest writes / npm install create files
@@ -287,6 +284,7 @@ export function createResolver(
     }),
     resolvePath,
     readResolved: finish,
+    readWarmImport: (path) => readWarmImport(vfs, path, findScope, twinHook, precomputed),
     scopeOf: findScope,
     hasTwins: twinHook !== undefined,
     requiredFrom: () =>

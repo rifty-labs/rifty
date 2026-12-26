@@ -137,6 +137,26 @@ export interface PackageScopeRecord {
   };
 }
 
+/** Undefined when the path still names its import job and no twin can redirect it. */
+export function readWarmImport(
+  vfs: LinkResolvingFsSync,
+  path: string,
+  findScope: (filePath: string) => PackageScopeRecord | null,
+  twinHook?: TwinSubstitutionHook,
+  precomputed?: ModuleAnalysisLookup,
+): ResolvedModule | undefined {
+  // A memoized spelling can disappear or become a link.
+  const real = vfs.statReal(path);
+  let matched: PackageScopeRecord | undefined;
+  if (real.stat?.isFile && real.path === path) {
+    if (!twinHook) return;
+    const scope = findScope(path);
+    if (!scope || !twinHook.matches(path, scope.pkg.name)) return;
+    matched = scope;
+  }
+  return readResolvedModule(vfs, path, findScope, twinHook, 'import', false, precomputed, matched);
+}
+
 /**
  * Reads a resolved VFS file path into a classified {@link ResolvedModule}:
  * follows symlinks to its real path, resolves package scope and any twin
@@ -151,17 +171,24 @@ export function readResolvedModule(
   route: ModuleRoute = 'require',
   redirected = false,
   precomputed?: ModuleAnalysisLookup,
+  matchedScope?: PackageScopeRecord,
 ): ResolvedModule {
   // The module is its real path: its id, file name and URL, its deps' base.
   const { bytes, path: filePath } = vfs.readFileReal(resolvedPath);
   // Before any other read: no code runs between the read and its lookup.
   const known = precomputed?.(bytes, filePath);
-  const scope = findScope(filePath);
+  // A warm job already checked this scope. A changed real path gets its own check.
+  const scope = filePath === resolvedPath && matchedScope ? matchedScope : findScope(filePath);
   // Module format follows the nearest scope. Type markers inherit package ownership.
   let owner = scope;
   let twinCandidate = redirected;
   let target: string | undefined;
-  while (!redirected && owner && twinHook?.matches(filePath, owner.pkg.name)) {
+  while (
+    !redirected &&
+    owner &&
+    twinHook &&
+    (owner === matchedScope || twinHook.matches(filePath, owner.pkg.name))
+  ) {
     twinCandidate = true;
     if (
       owner.dir === '/' ||

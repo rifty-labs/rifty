@@ -402,21 +402,21 @@ function createModuleLoaderCore(
       : resolveModuleUnhooked(specifier, fromFile, esm);
   const loadImport: LoadImport = (specifier, fromFile, importer, attributes) => {
     let found: ResolvedModule;
-    if (hooks.active || resolver.hasTwins || attributes !== undefined) {
+    if (hooks.active || attributes !== undefined) {
       const parent = importer === 'cjs' ? undefined : importer;
       found = resolve(specifier, fromFile, true, parent, attributes);
     } else {
       const target = resolver.resolvePath(specifier, { fromFile, esm: true });
       if (target.kind === 'builtin') return deps.loadAsync(target.id);
       const id = target.path;
-      // A memoized spelling can become a link or disappear. Only the real file owns the job.
       const js = safeEndsWith(id, '.js') || safeEndsWith(id, '.cjs');
       const job = js && cjsInterop.importJob(id);
-      if (job && !hasEsmJob(registry, id) && !isRefusedRequire(registry, id)) {
-        const real = vfs.statReal(id);
-        if (real.stat?.isFile && real.path === id) return deps.loadAsync(id);
-      }
-      found = asImport(resolver.readResolved(id, 'import'));
+      const read =
+        job && !hasEsmJob(registry, id) && !isRefusedRequire(registry, id)
+          ? resolver.readWarmImport(id)
+          : resolver.readResolved(id, 'import');
+      if (!read) return deps.loadAsync(id);
+      found = asImport(read);
     }
     return importer === 'cjs' && found.hooked === undefined
       ? deps.loadAsync(found.id)

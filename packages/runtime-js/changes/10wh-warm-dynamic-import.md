@@ -1,1 +1,1 @@
-- Repeated dynamic imports of CommonJS `.js` and `.cjs` files reuse the existing import job without rereading source when the real path still matches and no hooks, twins or import attributes apply.
+- Repeated dynamic imports of CommonJS `.js` and `.cjs` files reuse the existing import job without rereading source when the real path still matches and no module hooks, matching twin rules or import attributes apply.

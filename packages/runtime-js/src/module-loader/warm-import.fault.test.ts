@@ -1,4 +1,4 @@
-import { MemoryFsSync } from '@riftydev/vfs/internal';
+import { MemoryFsSync, VfsError } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import '../builtins/index.ts';
 import { createModuleLoader } from './loader.ts';
@@ -7,6 +7,8 @@ import { createTwinSubstitutionHook } from './twin-substitution.ts';
 type Run = (options?: unknown) => Promise<Record<string, unknown>>;
 
 describe('warm import faults', () => {
+  // TODO(backlog: runtime-js/esm-loader-node-divergences): Node 24 keeps a repeat request's URL
+  // after unlink/relink. Preserve rifty's live link and error behavior here.
   it('poisoned-cache: a memoized path can disappear or become a link', async () => {
     const fs = new MemoryFsSync();
     fs.loadFixture({
@@ -92,32 +94,95 @@ describe('warm import faults', () => {
     await expect(run({ with: { mode: 'custom' } })).rejects.toThrow('custom');
   });
 
+  it.each([false, true])(
+    'quota-perm-fail: read denial leaves an issued job intact, then fails a fresh load (twins %s)',
+    async (twins) => {
+      const fs = new MemoryFsSync();
+      fs.loadFixture({
+        '/app/package.json': '{"name":"app"}',
+        '/app/driver.cjs': 'module.exports = name => import(name);',
+        '/app/ok.js': 'exports.x = 1;',
+        '/app/bad.cjs': "throw Error('boom');",
+      });
+      const checked: string[] = [];
+      let candidate = false;
+      const loader = createModuleLoader(
+        fs,
+        twins
+          ? {
+              twinSubstitution: (view) =>
+                createTwinSubstitutionHook(view, {
+                  matches(path) {
+                    checked.push(path);
+                    return candidate;
+                  },
+                  catalogue: [],
+                  ensureTwin: () => {
+                    throw Error('unexpected delivery');
+                  },
+                }),
+            }
+          : {},
+      );
+      const run = loader.require('/app/driver.cjs') as (name: string) => Promise<unknown>;
+      const ok = await run('./ok.js');
+      const bad = await run('./bad.cjs').catch((error: unknown) => error);
+      expect(bad).toMatchObject({ message: 'boom' });
+      checked.length = 0;
+      const read = fs.readFileBytesSync.bind(fs);
+      fs.readFileBytesSync = (path) => {
+        if (path === '/app/ok.js' || path === '/app/bad.cjs') throw new VfsError('EACCES', path);
+        return read(path);
+      };
+      await expect(run('./ok.js')).resolves.toBe(ok);
+      await expect(run('./bad.cjs')).rejects.toBe(bad);
+      expect(checked).toEqual(twins ? ['/app/ok.js', '/app/bad.cjs'] : []);
+      if (twins) {
+        candidate = true;
+        await expect(run('./ok.js')).rejects.toMatchObject({ code: 'EACCES' });
+        candidate = false;
+      }
+      loader.invalidate();
+      await expect(run('./ok.js')).rejects.toMatchObject({ code: 'EACCES' });
+      await expect(run('./bad.cjs')).rejects.toMatchObject({ code: 'EACCES' });
+    },
+  );
+
   it('poisoned-cache: a twin can start redirecting a previously imported file', async () => {
     const fs = new MemoryFsSync();
     fs.loadFixture({
       '/app/package.json': '{"name":"app","version":"1.0.0"}',
-      '/app/native.js': 'exports.x = 1;',
+      '/app/lib/package.json': '{"type":"commonjs"}',
+      '/app/lib/native.js': 'exports.x = 1;',
       '/twin/package.json': '{"name":"twin","version":"1.0.0"}',
       '/twin/entry.js': 'exports.x = 2;',
     });
     let enabled = false;
+    const matched: (string | undefined)[] = [];
     const loader = createModuleLoader(fs, {
       twinSubstitution: (view) =>
         createTwinSubstitutionHook(view, {
-          matches: () => enabled,
+          matches(path, name) {
+            if (path === '/app/lib/native.js') matched.push(name);
+            return enabled;
+          },
           catalogue: [
             {
               packageName: 'app',
               admittedRange: '^1',
-              redirects: { 'native.js': 'entry.js' },
+              redirects: { 'lib/native.js': 'entry.js' },
               twin: { packageName: 'twin', version: 'same-as-trigger' },
             },
           ],
           ensureTwin: () => '/twin',
         }),
     });
-    expect((await loader.import('/app/native.js')).x).toBe(1);
+    expect((await loader.import('/app/lib/native.js')).x).toBe(1);
+    matched.length = 0;
     enabled = true;
-    expect((await loader.import('/app/native.js')).x).toBe(2);
+    expect((await loader.import('/app/lib/native.js')).x).toBe(2);
+    expect(matched).toEqual([undefined, 'app']);
+    enabled = false;
+    expect((await loader.import('/app/lib/native.js')).x).toBe(1);
   });
 });
