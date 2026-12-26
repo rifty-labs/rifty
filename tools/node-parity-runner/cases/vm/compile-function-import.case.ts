@@ -39,6 +39,8 @@ const callback = (...args) => {
     await r('nothing', 'return import("a")', given(() => {}));
     await r('a callback that throws', 'return import("a")', given(() => { throw new RangeError('callback'); }));
     await r('from an inner function', 'return (async () => { const f = () => import(s); return (await f()).v })()', given(main));
+    for (const [name, option] of [['no option', {}], ['a callback', given(callback)], ['the main loader', given(main)]])
+      await r('eval, ' + name, 'return eval("import(\\'node:path\\')").then((m) => typeof m.join)', option);
     await r('relative', 'return import(s).then((m) => m.v)', given(main));
     await r('CommonJS', 'return import("./m.js").then((m) => m.v + m.default.v)', given(main));
     await r('a built-in', 'return import("fs").then((m) => typeof m.readFileSync)', given(main));

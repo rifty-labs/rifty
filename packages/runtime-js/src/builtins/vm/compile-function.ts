@@ -1,13 +1,12 @@
 /** `vm.compileFunction`: its arguments, its text, and the function outside any context. */
 
 import { NotImplementedError } from '@riftydev/io';
-import { type AnyNode, parse } from 'acorn';
+import type { AnyNode } from 'acorn';
 import { HostFunction } from '../../internal/host-function.ts';
 import { outOfRange } from '../../internal/node-received.ts';
 import { ERR_INVALID_ARG_TYPE, validators } from '../../internal/node-validators.ts';
-import { eachChild } from './context-names.ts';
-import { place } from './context-syntax.ts';
-import { BODY, IMPORT, PREFIX } from './context-text.ts';
+import { acornStop, openBodyError, place } from './context-syntax.ts';
+import { BODY, HASHBANG, IMPORT, PREFIX } from './context-text.ts';
 import type { Importer } from './import-callback.ts';
 import { type CompiledScript, isVmContext } from './types.ts';
 
@@ -27,7 +26,12 @@ function validateInt32(value: unknown, name: string): asserts value is number {
 }
 
 /** Node's checks, in its order; what rifty lacks is named after them. */
-export function readArguments(code: unknown, params: unknown, given: unknown): FunctionArguments {
+export function readArguments(
+  code: unknown,
+  params: unknown,
+  given: unknown,
+  mainLoader: symbol,
+): FunctionArguments {
   validateString(code, 'code');
   validateObject(given, 'options');
   if (params !== undefined) validateStringArray(params, 'params');
@@ -61,7 +65,7 @@ export function readArguments(code: unknown, params: unknown, given: unknown): F
   if (
     importModule !== undefined &&
     typeof importModule !== 'function' &&
-    typeof importModule !== 'symbol'
+    importModule !== mainLoader
   )
     throw new ERR_INVALID_ARG_TYPE('options.importModuleDynamically', 'function', importModule);
   for (const [name, used] of Object.entries({
@@ -74,7 +78,7 @@ export function readArguments(code: unknown, params: unknown, given: unknown): F
   if (!names.every((name) => NAME.test(name))) throw new SyntaxError('Invalid or unexpected token');
   return {
     // As V8 reads the first line of a body.
-    code: (code as string).replace(/^#!/, '//'),
+    code: (code as string).replace(/^#!/, HASHBANG),
     params: names,
     context: parsingContext as object | undefined,
     script: {
@@ -119,31 +123,34 @@ export function unknownBody(
   } catch (engines) {
     refused = engines as SyntaxError;
   }
-  const { pos, inBody } = refusedAt(code, params) ?? {};
-  // Asked with a brace before and behind the body, the engine stops at those.
-  if (inBody && code[pos as number] === '}') refused = new SyntaxError("Unexpected token '}'");
-  if (pos === code.length && /^Unexpected token '[)}]'$/.test(refused.message))
-    refused = new SyntaxError('Unexpected end of input');
+  const head = functionHead(params);
+  // By itself, else in the whole function: `let a` over a parameter `a`.
+  const inBody = acornStop(code, 'commonjs');
+  const stop = inBody ?? acornStop(code, 'commonjs', [head, '\n})']);
+  const open = openBodyError(head, code);
+  // At the end of the text the engine, asked with a brace behind the body, speaks of the brace.
+  if (
+    stop?.pos === code.length ||
+    (open.message !== refused.message && refused.message === BRACE && code[stop?.pos ?? 0] !== '}')
+  )
+    refused = open;
+  // A body that closes its function: the engine went on behind it.
+  else if (inBody && code[inBody.pos] === '}' && isBody(code.slice(0, inBody.pos)))
+    refused = new SyntaxError(BRACE);
   captureStackTrace(refused, caller);
-  if (pos !== undefined) place(refused, code, pos, script);
+  if (stop) place(refused, code, stop, script);
   return refused;
 }
 
-/** Where acorn stops: in the body by itself, else in the whole function (`let a` over a parameter `a`). */
-function refusedAt(code: string, params: readonly string[]) {
-  const head = functionHead(params);
-  for (const [before, after] of [
-    ['', ''],
-    [head, '\n})'],
-  ] as const) {
-    try {
-      parse(before + code + after, { ecmaVersion: 'latest', sourceType: 'commonjs' });
-    } catch (error) {
-      const { pos } = error as { pos?: number };
-      return pos === undefined ? undefined : { pos: pos - before.length, inBody: before === '' };
-    }
+const BRACE = "Unexpected token '}'";
+
+function isBody(code: string): boolean {
+  try {
+    new HostFunction(code);
+    return true;
+  } catch {
+    return false;
   }
-  return undefined;
 }
 
 /** Whether `text`, `functionHead` with a body, is that one function: the body closes none. */
@@ -164,32 +171,14 @@ const evaluate = new HostFunction('source', 'return (0, eval)(source)') as (
 const MAIN_HEAD = `(${IMPORT},${PREFIX}k)=>{()=>${PREFIX}k;return `;
 export const MAIN_HEAD_LENGTH = MAIN_HEAD.length;
 
-/** `text`, a whole function, in the program's own global scope. */
+/** `text`, a whole function with {@link IMPORT} for `import`, in the program's own global scope. */
 export function mainFunction(
   text: string,
   url: string | undefined,
   importModule: Importer,
   kept: object,
 ): Compiled {
-  const source = `${MAIN_HEAD}${routeImports(text)}}${url === undefined ? '' : `\n//# sourceURL=${url}`}`;
+  const source = `${MAIN_HEAD}${text}}${url === undefined ? '' : `\n//# sourceURL=${url}`}`;
   const make = evaluate(source) as (importModule: Importer, kept: object) => Compiled;
   return make(importModule, kept);
-}
-
-function routeImports(text: string): string {
-  if (!/\bimport\b/.test(text)) return text;
-  let program: AnyNode;
-  try {
-    program = parse(text, { ecmaVersion: 'latest' });
-  } catch (error) {
-    throw new NotImplementedError('vm.host.syntax', (error as Error).message);
-  }
-  let routed = text;
-  const walk = (node: AnyNode): void => {
-    if (node.type === 'ImportExpression')
-      routed = routed.slice(0, node.start) + IMPORT + routed.slice(node.start + IMPORT.length);
-    eachChild(node, walk);
-  };
-  walk(program);
-  return routed;
 }

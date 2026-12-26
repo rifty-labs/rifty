@@ -42,11 +42,12 @@ export interface CompiledScript {
 
 /** The `host` engine, which also compiles functions outside any context. */
 export interface HostVmEngine extends VmEngine {
-  /** `vm.compileFunction`, its arguments' checks included; `caller`: whose callers a `SyntaxError`'s stack starts at. */
+  /** `vm.compileFunction`, its arguments' checks included; `mainLoader`: `USE_MAIN_CONTEXT_DEFAULT_LOADER`; `caller`: whose callers a `SyntaxError`'s stack starts at. */
   compileFunction(
     code: unknown,
     params: unknown,
     options: unknown,
+    mainLoader: symbol,
     caller: (...args: never[]) => unknown,
     contextEngine: () => VmEngine,
   ): (...args: unknown[]) => unknown;

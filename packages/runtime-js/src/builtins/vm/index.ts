@@ -9,7 +9,8 @@
 
 import { NotImplementedError } from '@riftydev/io';
 import { setColumnShifts } from '../../internal/error-stack-hook.ts';
-import { outOfRange } from '../../internal/node-received.ts';
+import { invalidArgValue, outOfRange } from '../../internal/node-received.ts';
+import { ERR_INVALID_ARG_TYPE, validators } from '../../internal/node-validators.ts';
 import { rewriteScript } from '../../module-loader/script-rewrite.ts';
 import { recordDivergence } from '../../telemetry/divergence-sink.ts';
 import { selectEngine } from './engine-config.ts';
@@ -67,89 +68,23 @@ const runGlobalScript = new Function('source', 'return (0, eval)(source);') as (
   source: string,
 ) => unknown;
 
-function asSource(code: string): string {
-  if (typeof code !== 'string') {
-    throw new TypeError('The "code" argument must be of type string.');
-  }
-  return code;
-}
+const { validateObject, validateString, validateBoolean } = validators;
 
-/**
- * Engine-agnostic guard for the two entry points that take an ALREADY-contextified
- * object (`runInContext`, `Script.runInContext`). Node throws a TypeError for a
- * value that never went through `createContext`. The `host` engine checked this
- * internally; the quickjs engine did not, so the assertion lives here at the shared
- * surface. Message wording matches real Node: a non-object value (null/primitive)
- * fails the "object" arg check first; a wrong-kind OBJECT fails the vm.Context check
- * ("must be an vm.Context. Received an instance of <Ctor>").
- */
 function assertContextified(value: unknown): void {
-  if (typeof value !== 'object' || value === null) {
-    throw new TypeError(
-      `The "object" argument must be of type object. Received ${describeNonObject(value)}`,
-    );
-  }
-  if (!isVmContext(value)) {
-    const ctor = (value as { constructor?: { name?: string } }).constructor?.name ?? 'Object';
-    throw new TypeError(
-      `The "contextifiedObject" argument must be an vm.Context. Received an instance of ${ctor}`,
-    );
-  }
+  assertObject(value);
+  if (!isVmContext(value))
+    throw new ERR_INVALID_ARG_TYPE('contextifiedObject', 'vm.Context', value);
 }
 
-/**
- * Node ERR_INVALID_ARG_TYPE tail for a non-object value. `null`/`undefined`
- * render BARE; everything else as `type <t> (<inspected>)`. The inspected value
- * matches `util.inspect` for primitives (verified byte-for-byte vs real Node):
- * a `bigint` keeps its `n` suffix, `-0` stays `-0`, a `symbol` is its
- * `toString()`, and a `string` is quote-escaped + truncated like Node's helper.
- */
-function describeNonObject(value: unknown): string {
-  if (value === null) return 'null';
-  if (value === undefined) return 'undefined';
-  return `type ${typeof value} (${inspectPrimitive(value)})`;
-}
-
-/** `util.inspect`-equivalent rendering of a non-object primitive (Node-exact). */
-function inspectPrimitive(value: unknown): string {
-  switch (typeof value) {
-    case 'bigint':
-      return `${value}n`;
-    case 'number':
-      return Object.is(value, -0) ? '-0' : String(value);
-    case 'string':
-      return quoteString(value);
-    case 'symbol':
-      return (value as symbol).toString();
-    default:
-      // boolean (true/false) and any residual primitive
-      return String(value);
-  }
-}
-
-/**
- * Node's error-helper string rendering (the part real vm callers can hit): prefer
- * single quotes, switch to double when the string holds a single quote, escape the
- * ACTIVE quote char, then truncate the rendered literal to 25 chars + `...` once it
- * exceeds 28 (matches real Node v24 for plain text). Pathological strings mixing
- * backslashes / control chars are NOT modelled byte-exact here — that is full
- * `util.inspect` `strEscape` territory, out of scope for a context-arg-type error
- * (a non-object context arg is itself a programmer mistake); see the T19 divergence
- * note. The type rendering (bigint `n`, `-0`, symbol) above IS exact.
- */
-function quoteString(value: string): string {
-  const quote = value.includes("'") ? '"' : "'";
-  let body = quote === '"' ? value.replaceAll('"', '\\"') : value;
-  if (body.length > 28) body = `${body.slice(0, 25)}...`;
-  return `${quote}${body}${quote}`;
+function assertObject(value: unknown): void {
+  if (typeof value !== 'object' || value === null)
+    throw new ERR_INVALID_ARG_TYPE('object', 'Object', value);
 }
 
 function normalizeOptions(options?: VmOptions): ScriptOptions {
   if (options === undefined) return {};
   if (typeof options === 'string') return { filename: options };
-  if (typeof options !== 'object' || options === null) {
-    throw new TypeError('The "options" argument must be a string or object.');
-  }
+  validateObject(options, 'options');
   return options;
 }
 
@@ -173,13 +108,11 @@ function assertSupportedRunOptions(options: RunningScriptOptions, feature: strin
  * decorates no stack either way (compat ❌ default `displayErrors` decoration).
  */
 function validateDisplayErrors({ displayErrors }: RunningScriptOptions): void {
-  if (displayErrors === undefined || typeof displayErrors === 'boolean') return;
-  throw invalidArgumentType(
-    `The "options.displayErrors" property must be of type boolean. Received ${describeInvalidType(displayErrors)}`,
-  );
+  if (displayErrors !== undefined) validateBoolean(displayErrors, 'options.displayErrors');
 }
 
 function assertSupportedScriptOptions(options: ScriptOptions, feature: string): void {
+  if (options.filename !== undefined) validateString(options.filename, 'options.filename');
   validateInt32(options.lineOffset, 'options.lineOffset');
   validateInt32(options.columnOffset, 'options.columnOffset');
   assertSupportedRunOptions(options, feature);
@@ -195,8 +128,10 @@ function assertSupportedScriptOptions(options: ScriptOptions, feature: string): 
     importModuleDynamically !== constants.USE_MAIN_CONTEXT_DEFAULT_LOADER &&
     typeof importModuleDynamically !== 'function'
   ) {
-    throw invalidArgumentType(
-      `The "options.importModuleDynamically" property must be of type function. Received ${describeInvalidType(importModuleDynamically)}`,
+    throw new ERR_INVALID_ARG_TYPE(
+      'options.importModuleDynamically',
+      'function',
+      importModuleDynamically,
     );
   }
 }
@@ -219,96 +154,42 @@ function assertNoOffsets(
 /** Node `validateInt32`; `undefined` is the option's default 0. */
 function validateInt32(value: unknown, name: string): void {
   if (value === undefined) return;
-  if (typeof value !== 'number') {
-    throw invalidArgumentType(
-      `The "${name}" property must be of type number. Received ${describeInvalidType(value)}`,
-    );
-  }
+  if (typeof value !== 'number') throw new ERR_INVALID_ARG_TYPE(name, 'number', value);
   if (!Number.isInteger(value)) throw outOfRange(name, 'an integer', value);
   if (value < -2147483648 || value > 2147483647) {
     throw outOfRange(name, '>= -2147483648 && <= 2147483647', value);
   }
 }
 
-function assertRunOptions(options: VmOptions | undefined, feature: string): void {
-  const normalized = normalizeOptions(options);
-  assertSupportedRunOptions(normalized, feature);
-  validateDisplayErrors(normalized);
+function assertRunOptions(feature: string, options: RunningScriptOptions = {}): void {
+  validateObject(options, 'options');
+  assertSupportedRunOptions(options, feature);
+  validateDisplayErrors(options);
 }
 
 function normalizeContextCodeGeneration(
   options?: CreateContextOptions,
 ): ContextCodeGeneration | undefined {
   if (options === undefined) return undefined;
-  if (typeof options !== 'object' || options === null || Array.isArray(options)) {
-    throw invalidArgumentType(
-      `The "options" argument must be of type object. Received ${describeInvalidType(options)}`,
-    );
-  }
+  validateObject(options, 'options');
   const { name, origin, codeGeneration, microtaskMode } = options;
-  if (name !== undefined && typeof name !== 'string') {
-    throw invalidArgumentType(
-      `The "options.name" property must be of type string. Received ${describeInvalidType(name)}`,
+  if (name !== undefined) validateString(name, 'options.name');
+  if (origin !== undefined) validateString(origin, 'options.origin');
+  if (codeGeneration !== undefined) validateObject(codeGeneration, 'options.codeGeneration');
+  if (microtaskMode !== undefined && microtaskMode !== 'afterEvaluate')
+    throw invalidArgValue(
+      'options.microtaskMode',
+      microtaskMode,
+      "must be one of: 'afterEvaluate', undefined",
     );
-  }
-  if (origin !== undefined && typeof origin !== 'string') {
-    throw invalidArgumentType(
-      `The "options.origin" property must be of type string. Received ${describeInvalidType(origin)}`,
-    );
-  }
-  if (
-    codeGeneration !== undefined &&
-    (typeof codeGeneration !== 'object' || codeGeneration === null || Array.isArray(codeGeneration))
-  ) {
-    throw invalidArgumentType(
-      `The "options.codeGeneration" property must be of type object. Received ${describeInvalidType(codeGeneration)}`,
-    );
-  }
-  if (microtaskMode !== undefined && microtaskMode !== 'afterEvaluate') {
-    throw invalidArgumentValue(
-      `The property 'options.microtaskMode' must be one of: 'afterEvaluate', undefined. Received ${inspectPrimitive(microtaskMode)}`,
-    );
-  }
-  const { strings, wasm } = codeGeneration ?? {};
-  if (strings !== undefined && typeof strings !== 'boolean') {
-    throw invalidArgumentType(
-      `The "options.codeGeneration.strings" property must be of type boolean. Received ${describeInvalidType(strings)}`,
-    );
-  }
-  if (wasm !== undefined && typeof wasm !== 'boolean') {
-    throw invalidArgumentType(
-      `The "options.codeGeneration.wasm" property must be of type boolean. Received ${describeInvalidType(wasm)}`,
-    );
-  }
+  const { strings = true, wasm = true } = codeGeneration ?? {};
+  validateBoolean(strings, 'options.codeGeneration.strings');
+  validateBoolean(wasm, 'options.codeGeneration.wasm');
   if (origin !== undefined) throw new NotImplementedError('vm.createContext.origin');
   if (microtaskMode !== undefined) {
     throw new NotImplementedError('vm.createContext.microtaskMode');
   }
-  if (codeGeneration === undefined) return undefined;
-  return {
-    strings: strings !== false,
-    wasm: wasm !== false,
-  };
-}
-
-function invalidArgumentType(message: string): TypeError {
-  return Object.assign(new TypeError(message), { code: 'ERR_INVALID_ARG_TYPE' });
-}
-
-function invalidArgumentValue(message: string): TypeError {
-  return Object.assign(new TypeError(message), { code: 'ERR_INVALID_ARG_VALUE' });
-}
-
-function describeInvalidType(value: unknown): string {
-  if (Array.isArray(value)) return 'an instance of Array';
-  if (typeof value === 'function') {
-    return `function ${(value as { readonly name?: string }).name ?? ''}`;
-  }
-  if (typeof value === 'object' && value !== null) {
-    const ctor = (value as { readonly constructor?: { readonly name?: string } }).constructor;
-    return `an instance of ${ctor?.name ?? 'Object'}`;
-  }
-  return describeNonObject(value);
+  return codeGeneration && { strings, wasm };
 }
 
 function runScriptInThisContext(
@@ -348,9 +229,7 @@ export function createContext<T extends Record<string, unknown> = Record<string,
       "the vm engines contextify a given object only; handing out a fresh realm's own global is not supported",
     );
   }
-  if (contextObject === null) {
-    throw new TypeError('The "object" argument must be of type object. Received null');
-  }
+  if (contextObject !== undefined) assertObject(contextObject);
   const engine = selectEngine();
   const context = (contextObject === undefined ? {} : contextObject) as T & ContextObject;
   Object.defineProperty(context, VM_CONTEXT, {
@@ -372,7 +251,7 @@ export function runInThisContext(code: string, options?: VmOptions): unknown {
   refuseImportCallback(normalized, 'vm.runInThisContext');
   validateDisplayErrors(normalized);
   return runScriptInThisContext(
-    asSource(code),
+    `${code}`,
     normalized.filename,
     normalized.lineOffset ?? 0,
     normalized.columnOffset ?? 0,
@@ -385,14 +264,14 @@ export function runInContext(
   options?: VmOptions,
 ): unknown {
   assertContextified(contextifiedObject);
-  const normalized = normalizeOptions(options);
+  const normalized = typeof options === 'string' ? { filename: options } : { ...options };
   assertSupportedScriptOptions(normalized, 'vm.runInContext');
   validateDisplayErrors(normalized);
   // Its callback is given the script.
   if (normalized.importModuleDynamically)
     return new Script(code, normalized).runInContext(contextifiedObject);
   return runContextScript(
-    toContextScript(asSource(code), normalized),
+    toContextScript(`${code}`, normalized),
     contextifiedObject,
     'vm.runInContext',
   );
@@ -424,10 +303,7 @@ export function runInNewContext(
   contextObject?: Record<string, unknown> | symbol,
   options?: VmOptions,
 ): unknown {
-  if (contextObject === null) {
-    throw new TypeError('The "object" argument must be of type object. Received null');
-  }
-  const context = createContext(contextObject === undefined ? {} : contextObject);
+  const context = createContext(contextObject);
   return runInContext(code, context, options);
 }
 
@@ -437,31 +313,34 @@ export class Script {
   constructor(code: string, options?: VmOptions) {
     const normalized = normalizeOptions(options);
     assertSupportedScriptOptions(normalized, 'vm.Script');
-    this.#script = toContextScript(asSource(code), normalized, this);
+    this.#script = toContextScript(`${code}`, normalized, this);
     const engine = selectEngine();
     if (engine.checkSyntax) engine.checkSyntax(this.#script);
     else refuseImportCallback(normalized, 'vm.Script');
   }
 
-  runInThisContext(options?: VmOptions): unknown {
-    assertRunOptions(options, 'vm.runInThisContext');
+  runInThisContext(options?: RunningScriptOptions): unknown {
+    assertRunOptions('vm.runInThisContext', options);
     const { code, filename, lineOffset, columnOffset, importModule } = this.#script;
     if (importModule) throw new NotImplementedError('vm.Script.importModuleDynamically');
     return runScriptInThisContext(code, filename, lineOffset ?? 0, columnOffset ?? 0);
   }
 
-  runInContext(contextifiedObject: Record<string, unknown>, options?: VmOptions): unknown {
+  runInContext(
+    contextifiedObject: Record<string, unknown>,
+    options?: RunningScriptOptions,
+  ): unknown {
     assertContextified(contextifiedObject);
-    assertRunOptions(options, 'vm.Script');
+    assertRunOptions('vm.Script', options);
     return runContextScript(this.#script, contextifiedObject, 'vm.Script');
   }
 
-  runInNewContext(contextObject?: Record<string, unknown> | symbol, options?: VmOptions): unknown {
-    if (contextObject === null) {
-      throw new TypeError('The "object" argument must be of type object. Received null');
-    }
-    assertRunOptions(options, 'vm.Script');
-    const context = createContext(contextObject === undefined ? {} : contextObject);
+  runInNewContext(
+    contextObject?: Record<string, unknown> | symbol,
+    options?: RunningScriptOptions,
+  ): unknown {
+    assertRunOptions('vm.Script', options);
+    const context = createContext(contextObject);
     return runContextScript(this.#script, context, 'vm.Script');
   }
 }
@@ -472,7 +351,15 @@ export function compileFunction(
   params?: readonly string[],
   options: CompileFunctionOptions = {},
 ): (...args: unknown[]) => unknown {
-  return scopeEngine.compileFunction(code, params, options, compileFunction, selectEngineForRun);
+  const { USE_MAIN_CONTEXT_DEFAULT_LOADER: mainLoader } = constants;
+  return scopeEngine.compileFunction(
+    code,
+    params,
+    options,
+    mainLoader,
+    compileFunction,
+    selectEngineForRun,
+  );
 }
 
 const vmModule = {
