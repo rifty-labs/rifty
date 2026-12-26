@@ -4,11 +4,11 @@ import { createServer } from 'node:http';
 import net from 'node:net';
 
 const [, file, mode, given] = process.argv;
-const ask = (port, path = '/') => {
+const answer = (text) => /late|own/.test(text) && console.log('answer');
+const ask = (port, told = answer) => {
   const socket = net.connect(port, 'localhost');
-  socket.write(`GET ${path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n`);
-  socket.setEncoding('latin1').on('data', (text) => /late|own/.test(text) && console.log('answer'));
-  return socket;
+  socket.write('GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n');
+  return socket.setEncoding('latin1').on('data', told);
 };
 
 if (mode === 'server') {
@@ -29,6 +29,14 @@ if (mode === 'server') {
   // Its own server is looked for nowhere else.
   console.log('connected', performance.now() - start < 300 ? 'at once' : 'late');
   await once(socket, 'close');
+  process.once('uncaughtException', (error) => console.log('uncaught', error.message));
+  let thrown = false;
+  const careless = ask(server.address().port, () => {
+    if (thrown) return;
+    thrown = true;
+    throw new Error('from a listener');
+  });
+  await once(careless, 'close');
   server.close();
 
   const child = fork(file, ['server']);

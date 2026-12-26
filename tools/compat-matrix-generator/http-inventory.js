@@ -219,7 +219,7 @@ export const httpMatrix = {
     [
       'Registry socket observations',
       '⚠️',
-      'The connect and secureConnect events mean the virtual transport can accept HTTP bytes. Fetch opens the network connection on dispatch. Errors surface then, often as opaque TypeError. Keep-alive reuses the Duplex. Fetch controls physical pooling, DNS, TCP settings and TLS. No address, session, ALPN result, certificate, cipher or idle peer close is observable. No tls.TLSSocket instance identity. Destroy aborts fetch. The idle timeout resets on framed I/O and emits timeout without destroying the socket. ',
+      'The connect and secureConnect events mean the virtual transport can accept HTTP bytes. Fetch opens the network connection on dispatch. Errors surface then, often as opaque TypeError. Keep-alive reuses the Duplex. Fetch controls physical pooling, DNS, TCP settings and TLS. No address, session, ALPN result, certificate, cipher or idle peer close is observable. No tls.TLSSocket instance identity. Destroy aborts fetch. The idle timeout resets on framed I/O and emits timeout without destroying the socket.',
     ],
     [
       'Retained registry `tls.connect`',
@@ -269,7 +269,7 @@ export const httpMatrix = {
     [
       'Other protocols on a socket (`pg`, `ioredis`, `mongodb`, SMTP, your own), CONNECT, upgrade, HTTP/2',
       '❌',
-      'The first bytes that are no HTTP/1.1 request destroy the socket with `net.Socket.write`; CONNECT, upgrade, `Expect`, trailers, a body on GET or HEAD with `net.Socket.write.<feature>`. A program that waits for the server to speak first gets `net.Socket.read` after 5 s. `ca`, `cert`, `key`, `rejectUnauthorized: false`, `checkServerIdentity`, another `servername`, an ALPN list without `http/1.1`: `tls.connect.<option>`. TLS to a server of the project: `node:https.loopback`. Raw TCP between two programs of the project: `net/raw-tcp-between-processes`.',
+      'The first bytes that are no HTTP/1.1 request destroy the socket with `net.Socket.write`; CONNECT, upgrade, `Expect`, trailers, a body on GET or HEAD, outside a `Host` that is not the one connected to (the browser sends its own) with `net.Socket.write.<feature>`. A program that waits for the server to speak first gets `net.Socket.read` after 5 s. `ca`, `cert`, `key`, `rejectUnauthorized: false`, `checkServerIdentity`, another `servername`, an ALPN list without `http/1.1`: `tls.connect.<option>`. TLS to a server of the project: `node:https.loopback`. Raw TCP between two programs of the project: `net/raw-tcp-between-processes`.',
     ],
     [
       '`net.get`/`setDefaultAutoSelectFamily`, `…AttemptTimeout`',

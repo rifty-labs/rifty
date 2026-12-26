@@ -23,7 +23,7 @@ alias (ADR-0017). A browser opens no TCP: bytes a server does not read as HTTP c
    Requests one behind another, both bodies streamed to the project's servers with backpressure, keep-alive,
    the server's FIN. Outside an upload is buffered whole: Chromium sends no stream over HTTP/1.1.
 4. **Refused by name**, and the socket closes: bytes that are no HTTP/1.1 request (`net.Socket.write`), CONNECT,
-   upgrade, HTTP/2, `Expect`, trailers, a body on GET (`net.Socket.write.<feature>`), certificates and other TLS choices
+   upgrade, HTTP/2, `Expect`, trailers, a body on GET, outside another `Host` (`net.Socket.write.<feature>`), certificates and other TLS choices
    (`tls.connect.<option>`): the browser verifies TLS and tells nobody how.
 5. **A server that speaks first** (SMTP, MySQL) never will: a socket that only reads refuses after 5 s
    (`net.Socket.read`). The cost: an HTTP client silent that long before its first request is refused too. Clients

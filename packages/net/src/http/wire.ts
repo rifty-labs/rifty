@@ -22,7 +22,7 @@ export interface Line {
   readonly socket: Duplex;
   /** `registry`: the mapped npm registry, with rules of its own. */
   readonly kind: SocketPeer;
-  /** The registry's; the only `Host` its route may name. */
+  /** Of the peer; outside the only `Host` a request may name. */
   readonly authority: URL;
   readonly send: (request: WireRequest) => Promise<Response>;
   /** The connection was lost: with its error, or as the server's FIN without one. */
@@ -198,7 +198,8 @@ class Decoder {
     });
     const all = (name: string) =>
       headers.filter(([key]) => key.toLowerCase() === name).map(([, value]) => value);
-    if (this.#registry) {
+    // The browser sends its own `Host`: another one, of a virtual host or for an address, would be lost.
+    if (kind !== 'loopback') {
       const host = all('host').join().toLowerCase();
       const port = authority.port || (authority.protocol === 'https:' ? '443' : '80');
       if (host !== authority.host && host !== `${authority.hostname}:${port}`)
