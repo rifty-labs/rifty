@@ -1,0 +1,1 @@
+- Loading an ES module with thousands of top-level declarations no longer scans every earlier name for each declaration.
