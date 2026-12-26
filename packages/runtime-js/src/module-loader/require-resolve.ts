@@ -9,6 +9,7 @@ import { type Resolver, isRelativeSpecifier } from './resolver.ts';
 
 const ArrayIsArray = Array.isArray;
 const { ArrayPrototypePush } = primordials;
+const includes = primordials.ArrayPrototypeIncludes as (list: string[], dir: string) => boolean;
 const SafeSet = primordials.SafeSet as SetConstructor;
 
 /** `require.resolve`, as Node's `makeRequireFunction` builds it. */
@@ -90,25 +91,22 @@ export function lookupOf(request: string, options: unknown): Iterable<string> | 
     throw invalidArgValue('options.paths', paths, 'is invalid');
   }
   if (isRelativeSpecifier(request)) return baseDirectories(given.paths);
-  let lookup: string[] = [];
+  const lookup: string[] = [];
   let seen: Set<string> | undefined;
   for (let i = 0; i < (given.paths as unknown[]).length; i++) {
     const chain = nodeModulePaths((given.paths as string[])[i] as string);
     // Node looks `..x` up in the cwd here: its stand-in parent has no filename.
     const dirs = isLookedUpBesideParent(request) ? [pathModule.resolve('.')] : chain;
-    // A single ancestor chain is already unique. Index it only when another root arrives.
-    if (i === 0) {
-      lookup = dirs;
-      continue;
-    }
-    if (!seen) {
+    // For small lists scanning is cheaper than building a set (roughly 30 sibling roots).
+    if (!seen && lookup.length + dirs.length > 64) {
       seen = new SafeSet<string>();
       for (let j = 0; j < lookup.length; j++) seen.add(lookup[j] as string);
     }
     for (let j = 0; j < dirs.length; j++) {
       const dir = dirs[j] as string;
-      seen.add(dir);
-      if (seen.size > lookup.length) ArrayPrototypePush(lookup, dir);
+      if (seen ? seen.has(dir) : includes(lookup, dir)) continue;
+      seen?.add(dir);
+      ArrayPrototypePush(lookup, dir);
     }
   }
   return lookup;
