@@ -68,9 +68,11 @@ class Histogram {
     const bucket = this.#bucket(value);
     return bucket * this.#half + Number(value >> BigInt(bucket + this.#unit));
   }
-  #valueAt(index: number): bigint {
+  #valueAt(index: number, point: 'low' | 'median' = 'low'): bigint {
     const bucket = Math.max(Math.floor(index / this.#half) - 1, 0);
-    return BigInt(index - bucket * this.#half) << BigInt(bucket + this.#unit);
+    const shift = BigInt(bucket + this.#unit);
+    const low = BigInt(index - bucket * this.#half) << shift;
+    return point === 'median' ? low + ((1n << shift) >> 1n) : low;
   }
   #lowestEquivalent(value: bigint): bigint {
     const shift = BigInt(this.#bucket(value) + this.#unit);
@@ -81,9 +83,6 @@ class Histogram {
   }
   #highestEquivalent(value: bigint): bigint {
     return this.#lowestEquivalent(value) + this.#width(value) - 1n;
-  }
-  #medianEquivalent(value: bigint): bigint {
-    return this.#lowestEquivalent(value) + (this.#width(value) >> 1n);
   }
 
   #add(value: bigint, count: number): boolean {
@@ -165,7 +164,7 @@ class Histogram {
     const last = this.#index(this.#max);
     for (let index = this.#firstIndex(); index <= last; index++) {
       const count = this.#counts[index] as number;
-      if (count !== 0) sum += BigInt(count) * this.#medianEquivalent(this.#valueAt(index));
+      if (count !== 0) sum += BigInt(count) * this.#valueAt(index, 'median');
     }
     return Number(BigInt.asIntN(64, sum)) / this.#total;
   }
@@ -176,7 +175,7 @@ class Histogram {
     for (let index = this.#firstIndex(); index <= last; index++) {
       const count = this.#counts[index] as number;
       if (count === 0) continue;
-      const deviation = Number(this.#medianEquivalent(this.#valueAt(index))) - mean;
+      const deviation = Number(this.#valueAt(index, 'median')) - mean;
       squares += deviation * deviation * count;
     }
     return Math.sqrt(squares / this.#total);
