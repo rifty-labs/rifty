@@ -167,7 +167,7 @@ function sourceAbove(error: unknown): string {
     const from = (starts[line - 1] ?? Number.NaN) + column - 1;
     const at = place.made ? madeOffset(text, from) : throwOffset(text, from, message);
     if (at === undefined) return '';
-    line = starts.findLastIndex((start) => start <= at) + 1;
+    line = starts.filter((start) => start <= at).length;
     column = at - (starts[line - 1] as number) + 1;
   }
   const mapped = mappedErrorSource(file, line, column - 1);
