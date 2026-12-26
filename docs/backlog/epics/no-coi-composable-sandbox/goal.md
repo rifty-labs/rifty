@@ -40,8 +40,8 @@ Since 1d68cb235 (2026-12-26): #1071 (2729c3fb5f) took twin preparation and the n
 composition, #1619 (510da84ae8) web streams. Rows: set spec › "the frontend-build set builds a Vite project from its
 snapshot as Node does; …" (steps `npm installer`, `twin preparation`, `web streams`; `toolchain.install` refuses naming
 'npm-install'), › "the frontend-build set without twin preparation: …", › "an owner with net and without twin
-preparation refuses startBin …"; `no-coi-uncomposed-module.spec.ts` › "the frontend-build set without web streams: …"
-(and with zlib).
+preparation refuses startBin …"; `no-coi-uncomposed-module.spec.ts` › "the frontend-build set without web streams: …",
+› "… without web streams and zlib: …" (`?zlib=none`).
 I1 — true only for part. The set applies a snapshot of a Vite 7 project and `runBin vite build`s it, memory, no
 registry, `dist/` byte-equal to Node's: `tests/no-coi/no-coi-frontend-build-set.spec.ts` › "the frontend-build set
 builds a Vite project from its snapshot as Node does; its owner requests no left-out capability" (PR #944; set cut
