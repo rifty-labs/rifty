@@ -4285,6 +4285,21 @@
       }
     },
     {
+      "id": "program-sed",
+      "command": "sed -n '1,3p' notes.txt; cat notes.txt | sed -e '/^foo/!d' -e 's/foo/item/' -e '4q'",
+      "setup": {
+        "notes.txt": "one\nfoo two\nthree\nfoobar\na.b(c)\nfoo two\nlast\n"
+      },
+      "bash": {
+        "stdout": "one\nfoo two\nthree\nitem two\nitembar\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "notes.txt": "one\nfoo two\nthree\nfoobar\na.b(c)\nfoo two\nlast\n"
+        }
+      }
+    },
+    {
       "id": "program-heredoc",
       "command": "cat > build.js <<'EOF' && node build.js\nconsole.log(`built ${1 + 1}`);\nEOF",
       "setup": {},
