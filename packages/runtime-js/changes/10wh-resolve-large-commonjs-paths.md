@@ -1,0 +1,1 @@
+- `require.resolve()` and `Module._resolveFilename()` skip source decoding and syntax detection when finding a filename. They still read the file to preserve VFS errors and byte-dependent twin redirects.

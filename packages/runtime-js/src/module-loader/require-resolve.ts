@@ -60,7 +60,7 @@ export function resolvedId(
 ): string {
   const target = resolver.resolvePath(request, { fromFile, esm: false, lookup });
   if (target.kind === 'builtin') return target.id;
-  return target.canonical ? target.path : resolver.readResolved(target.path).id;
+  return target.canonical ? target.path : resolver.readResolvedId(target.path);
 }
 
 /** Node `Module._resolveLookupPaths`: `.`, `..`, `./…`, `..…` are looked up beside the parent. */
