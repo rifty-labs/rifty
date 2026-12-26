@@ -6,6 +6,7 @@
  * absence (`fetchAbsent`, `webStreamsAbsent`, `@riftydev/io`).
  */
 import {
+  type BuiltinGroup,
   HOST_FETCH,
   NotImplementedError,
   bindHostFetch,
@@ -24,8 +25,14 @@ export interface FetchTarget {
   WebAssembly?: Pick<typeof WebAssembly, 'compileStreaming' | 'instantiateStreaming'>;
 }
 
-/** Node's fetch globals on `target` over the host's fetch: Node's, or their absence. */
-export type NodeFetch = (target: FetchTarget, hostFetch: typeof fetch) => void;
+/**
+ * Node's fetch globals on `target` over the host's fetch: Node's, or their absence. `webStreams`: the
+ * web streams its bodies take, composed where the realm's list names neither them nor their absence
+ * (as base carried them before they were a group).
+ */
+export type NodeFetch = ((target: FetchTarget, hostFetch: typeof fetch) => void) & {
+  readonly webStreams?: BuiltinGroup;
+};
 
 /** Once per target, before guest entry; the host's fetch is captured before `part` installs. */
 export function installFetchGlobals(part: NodeFetch, target: FetchTarget = globalThis): void {
@@ -39,6 +46,7 @@ export function installFetchGlobals(part: NodeFetch, target: FetchTarget = globa
     Object.defineProperty(realm, HOST_FETCH, { value: nativeFetch });
   if (target === globalThis && typeof WorkerGlobalScope !== 'undefined') {
     registerBuiltins([baseBuiltins]);
+    if (webStreams === undefined && part.webStreams) registerBuiltins([part.webStreams]);
     // The host's `Response`, `Blob` and stream classes for rifty's own resource I/O, before the
     // realm's replace them.
     captureHostStreams();

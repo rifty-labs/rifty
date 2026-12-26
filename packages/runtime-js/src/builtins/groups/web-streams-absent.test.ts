@@ -1,6 +1,7 @@
 // A realm's web streams (ADR-0613, ADR-0621 amendment 2026-12-26): the group's or its absence's,
-// whichever the list names, in either order; a list naming neither, or Node's fetch with the
-// absence, refuses by name at install. Each test: a fresh registry (modules reset).
+// whichever the list names, in either order; a list naming neither takes Node's fetch's (base's
+// default) and refuses by name without it; Node's fetch with the absence refuses by name at
+// install. Each test: a fresh registry (modules reset).
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 async function realm() {
@@ -15,7 +16,7 @@ async function realm() {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('web streams in a realm', () => {
-  it('a list naming neither: the realm part refuses by name before any global changes', async () => {
+  it("a list naming neither, without Node's fetch: the realm part refuses by name before any global changes", async () => {
     const { installFetchGlobals } = await realm();
     // The browser realm's branch; its globals stay the host's.
     vi.stubGlobal('WorkerGlobalScope', class {});
@@ -53,5 +54,16 @@ describe('web streams in a realm', () => {
       // Not a stand-in: its `prototype` reads.
       expect(typeof (web.ReadableStream as { prototype: object }).prototype, order).toBe('object');
     }
+  });
+
+  // Last: it installs Node's web streams and fetch over this file's realm.
+  it("a list naming neither, with Node's fetch: Node's web streams, as base carried them", async () => {
+    const { io, nodeFetch, installFetchGlobals } = await realm();
+    vi.stubGlobal('WorkerGlobalScope', class {});
+    installFetchGlobals(nodeFetch);
+    expect(io.webStreams?.absent).toBeUndefined();
+    const web = io.loadBuiltin('stream/web') as Record<string, unknown>;
+    expect(globalThis.ReadableStream).toBe(web.ReadableStream);
+    expect(typeof (web.ReadableStream as { prototype: object }).prototype).toBe('object');
   });
 });

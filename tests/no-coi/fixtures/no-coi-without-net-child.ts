@@ -6,7 +6,6 @@ import { childProcessBuiltins } from '../../../packages/runtime-js/src/builtins/
 import { readlineBuiltins } from '../../../packages/runtime-js/src/builtins/groups/readline.ts';
 import { vmBuiltins } from '../../../packages/runtime-js/src/builtins/groups/vm.ts';
 import { wasiBuiltins } from '../../../packages/runtime-js/src/builtins/groups/wasi.ts';
-import { webStreamsBuiltins } from '../../../packages/runtime-js/src/builtins/groups/web-streams.ts';
 import { workerThreadsBuiltins } from '../../../packages/runtime-js/src/builtins/groups/worker-threads.ts';
 import { installNoCoiChildWorker } from '../../../packages/runtime-js/src/internal/index.ts';
 import { nodeFetch } from '../../../packages/runtime-js/src/worker-realm.ts';
@@ -18,7 +17,6 @@ registerBuiltins([
   childProcessBuiltins,
   workerThreadsBuiltins,
   readlineBuiltins,
-  webStreamsBuiltins,
   vmBuiltins,
   wasiBuiltins,
   netAbsent,

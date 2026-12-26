@@ -84,7 +84,9 @@ Amended: 2026-12-20 — §2, §5, §6: a member that is a function in Node reads
 >   needs Node's web streams: `nodeFetch` beside `webStreamsAbsent` throws a `TypeError` at install,
 >   naming the lists that work (`fetchAbsent`, or `webStreamsBuiltins`). Without fetch, `fetchAbsent`'s
 >   `Response` and `Request` refuse before any body is read. A realm whose list names neither the
->   group nor its absence throws a `TypeError` at `installFetchGlobals`.
+>   group nor its absence gets the group from `nodeFetch` (`NodeFetch.webStreams`), as base carried
+>   web streams before; with a part that brings none (`fetchAbsent`) it throws a `TypeError` at
+>   `installFetchGlobals`.
 >
 > Without the capability, no web stream can be made. A clone or transfer of one cannot be reached,
 > and neither can `MessageEvent.data` carrying one or `stream/consumers` over one. A stand-in in a

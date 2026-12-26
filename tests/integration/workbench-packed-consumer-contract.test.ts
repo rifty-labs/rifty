@@ -36,6 +36,7 @@ const EXPECTED_RUNTIME_JS_PUBLISHED_SUBPATHS = [
   './internal/builtins/readline',
   './internal/builtins/vm',
   './internal/builtins/wasi',
+  './internal/builtins/web-streams',
   './internal/builtins/worker-threads',
   './internal/builtins/zlib',
   './internal/runtime-worker',
