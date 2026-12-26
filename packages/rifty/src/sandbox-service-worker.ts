@@ -94,9 +94,18 @@ export const PREVIEW_BASE = '/preview/';
 
 /**
  * Preview needs the page controlled (READY goes to its controller) and its iframe navigation,
- * matched by its own URL, intercepted: both inside the scope.
+ * matched by its own URL, intercepted: both inside the scope. `routesPreview` false: the SW's
+ * handshake answer lists its parts without `'preview'` (ADR-0622 2026-12-26).
  */
-export function previewRefusal(sw: SandboxServiceWorker): NotImplementedError | null {
+export function previewRefusal(
+  sw: SandboxServiceWorker,
+  routesPreview = true,
+): NotImplementedError | null {
+  if (!routesPreview)
+    return new NotImplementedError(
+      'sandbox.toolchain.startBin',
+      "the service worker's preview routing is not in this sandbox: add the 'net' capability",
+    );
   const { registration } = sw;
   if (!sw.hasOwnScope || registration === undefined) return null;
   const outside = [location.href, new URL(PREVIEW_BASE, location.href).href].find(
@@ -117,6 +126,7 @@ export function previewRefusal(sw: SandboxServiceWorker): NotImplementedError | 
 export function previewCapability<T extends { readonly feature: string }>(
   sw: SandboxServiceWorker,
   row: T,
+  routesPreview = true,
 ):
   | T
   | { readonly feature: string; readonly status: 'degraded'; readonly warning: string }
@@ -126,7 +136,7 @@ export function previewCapability<T extends { readonly feature: string }>(
       readonly error: { readonly name: 'NotImplementedError'; readonly feature: string };
     } {
   if (row.feature !== 'toolchain.dev-hmr') return row;
-  const refusal = previewRefusal(sw);
+  const refusal = previewRefusal(sw, routesPreview);
   if (refusal === null) {
     const controller = globalThis.navigator?.serviceWorker?.controller;
     if (controller && (sw.registration === undefined || controller === sw.registration.active))
