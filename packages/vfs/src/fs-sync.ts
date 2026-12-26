@@ -52,12 +52,11 @@ export interface FsSync {
    * `fsync` of a file (ADR-0576 correction 2026-12-09): `undefined` = the store's answer is now — a store
    * nothing persists has nothing more to wait for, the OPFS replica saves them in its next batch
    * (ADR-0682); a promise when they become durable later (it rejects `EIO` when they cannot), for a
-   * caller that can wait; `now`: a caller that cannot (a realm's own `fsyncSync`) takes the store's
-   * answer in the call where it has one. No path
+   * caller that can wait. No path
    * check: an fd's file may be gone from its path (Node's fsync still succeeds); the store's
    * pending writes are drained whatever is at `path`.
    */
-  syncFile(path: string, now?: boolean): Promise<void> | undefined;
+  syncFile(path: string): Promise<void> | undefined;
   /**
    * Immediate children of `path` as dirent records. Symmetric with
    * `Vfs.readdir` so adapters avoid an N+1 `statSync` per child to recover
@@ -148,7 +147,8 @@ export interface OpenFile {
   statSync(): FsStat;
   utimes(atimeMs: number, mtimeMs: number): void;
   chmodSync(mode: number): void;
-  /** {@link FsSync.syncFile}. */
+  /** {@link FsSync.syncFile}; `now`: a caller that cannot wait (a realm's own `fsyncSync`) takes the
+   * store's answer in the call where it has one. */
   syncFile(now?: boolean): Promise<void> | undefined;
   /** The holder is done with it: no call after. */
   closeSync(): void;

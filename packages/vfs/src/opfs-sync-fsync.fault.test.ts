@@ -337,6 +337,24 @@ describe('OpfsFsSync.syncFile, replica layout: a sync request joins the spaced b
     expect(commits[2]).toEqual(['/', '/d', '/d/f', '/d/g', '/other']);
   });
 
+  it('a caller that cannot wait, under an install hold: the rewrite that heals a failed file is EIO in the call and still goes at the spacing, the hold notwithstanding', async () => {
+    const { commits, gates, fs } = await spacedReplica();
+    fs.writeFileSync('/f', new Uint8Array([1]));
+    fs.syncFile('/f', true);
+    await vi.advanceTimersByTimeAsync(REPLICA_GATHER_MS);
+    gates[1]?.fail(new Error('QuotaExceededError'));
+    await vi.advanceTimersByTimeAsync(0);
+    const release = fs.holdSaving();
+    fs.writeFileSync('/f', new Uint8Array([2]));
+    // The request goes first: the answer is the failure the store still holds.
+    expect(codeOf(() => fs.syncFile('/f', true))).toBe("threw EIO EIO: i/o error, fsync '/f'");
+    await vi.advanceTimersByTimeAsync(2 * REPLICA_GATHER_MS - 1);
+    expect(commits).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(commits[2]).toEqual(['/', '/f']);
+    release();
+  });
+
   it('a carry ends with the landing that saves what was lost: a later write timed out behind that commit and then refused is not carried, and the next small batch goes alone', async () => {
     const disk = replicaDisk();
     const { commits, gates } = disk;

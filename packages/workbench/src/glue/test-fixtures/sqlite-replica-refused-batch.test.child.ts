@@ -6,7 +6,7 @@ import { parentPort, workerData } from 'node:worker_threads';
 import { SabRing, SyncRpcClient } from '@riftydev/kernel';
 import { DatabaseSync } from '@riftydev/net/sqlite/database-sync';
 import { initSqliteEngineSync } from '@riftydev/net/sqlite/engine';
-import { installRemoteSyncFs } from '@riftydev/runtime-js';
+import { installRemoteSyncFs } from '@riftydev/runtime-js/internal';
 import { installSqliteFiles } from '../sqlite-files.ts';
 import { sqliteCall } from '../sqlite-owner.ts';
 

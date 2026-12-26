@@ -11,20 +11,20 @@ export class PersistLedger {
   carried(): PersistOperation[] {
     const lost: PersistOperation[] = [];
     for (const [path, { carried, failure, operationSequence: sequence }] of this.failures)
-      if (carried !== undefined) lost.push({ paths: [path], op: failure.op, sequence });
+      if (carried) lost.push({ paths: [path], op: failure.op, sequence });
     return lost;
   }
 
   /** A failed replica batch: carried if a sync request covered one of its ops or one is carried. */
   recordBatch(operations: readonly PersistOperation[], err: unknown, syncedThrough: number): void {
     let carry = operations.some(({ sequence }) => sequence <= syncedThrough);
-    for (const { carried } of this.failures.values()) carry ||= carried !== undefined;
+    for (const { carried } of this.failures.values()) carry ||= carried === true;
     for (const operation of operations) this.recordOperation(operation, err);
     if (!carry) return;
     for (const { paths } of operations)
       for (const path of paths) {
         const tracked = this.failures.get(path);
-        if (tracked) tracked.carried = tracked.operationSequence;
+        if (tracked) tracked.carried = true;
       }
   }
 
@@ -56,8 +56,7 @@ export class PersistLedger {
   heal(path: string, operationSequence: number, entryOnly = false): void {
     const current = this.failures.get(path);
     if (!current || (entryOnly && current.subtreeSequence !== undefined)) return;
-    if (current.carried !== undefined && current.carried <= operationSequence)
-      current.carried = undefined;
+    current.carried = undefined; // healed: what it lost is saved again
     if (current.operationSequence <= operationSequence) {
       this.failures.delete(path);
     } else if (

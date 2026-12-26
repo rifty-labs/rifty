@@ -9,7 +9,8 @@ Date: 2026-12
 > an install `hold()` notwithstanding. A tab killed before that batch lands
 > reopens to an earlier state in order, never torn. After a failed save the
 > async forms wait for the drain, `EIO` for the file or a directory above it;
-> the owner realm's `fsyncSync` answers in the call (`EIO` for that file). The
+> the owner realm's `fsyncSync` answers in the call (`EIO` for that file, a
+> directory above it or `/`). The
 > `files` layout stays strict. Volume policy, no knob, nothing per package.
 
 ## Context
@@ -79,9 +80,10 @@ property — the `files` layout's parallel per-path lanes — keeps fsync strict
    program goes past a refused save only up to its next fsync, and a rewrite
    that heals the failure answers success once it lands. The owner realm's
    `fsyncSync`/`fdatasyncSync` cannot wait (its drain runs on its own
-   thread): it takes the answer in the call — `EIO` when the ledger holds the
-   file, a directory above it or `/`, else `requestSync()` and success. It
-   gives up against the wait: the program is not held at its next fsync, and
+   thread): it takes the answer in the call — `requestSync()` first, so a
+   rewrite healing the failure goes at the spacing, a hold notwithstanding;
+   then `EIO` when the ledger holds the file, a directory above it or `/`,
+   else success. It gives up against the wait: the program is not held at its next fsync, and
    an fsync after a healing rewrite is `EIO` until that batch lands. Its async
    `fs.fsync`/`FileHandle.sync` keep the wait. `files` layout:
    unchanged (the wait). Memory, layered, isolate: `undefined`, as before
@@ -103,9 +105,9 @@ property — the `files` layout's parallel per-path lanes — keeps fsync strict
    ~330 ms commit (a 48 MiB batch, the `public-project-open-progress` row)
    the interval is that commit: admitted when it lands, ≤ ~330 ms after the
    request, on OPFS one own commit later (≤ ~0.66 s if as large).
-4. **Errors.** A batch's failure enters the ledger (ADR-0425): every
-   fsync then waits (§1) and is `EIO` for that file or a file under a failed
-   directory, and the `flush()` report — so the no-COI command-end flush and
+4. **Errors.** A batch's failure enters the ledger (ADR-0425): an fsync
+   then waits (§1; the owner realm's `fsyncSync` answers in the call instead)
+   and is `EIO` for that file or a file under a failed directory, and the `flush()` report — so the no-COI command-end flush and
    Workbench receipts — is dirty. `close` reports nothing, as Linux local
    filesystems. The fsync that was answered before the failure stays answered
    (as Linux: the error goes to the next one). The program went on past it,
@@ -169,16 +171,18 @@ root and grew while the disk refused: three review rounds of one class.)
   exactly 200…3200 ms and reset; real clock: the same properties, two
   refusals in a row, a rewrite under a hold after a failure, the doubling to
   3200 ms; a caller that cannot wait is `EIO` in the call for a failed path,
-  answered for another; a carry ends with the landing past the lost op);
-  `opfs-persist-ledger.test.ts` (a later timeout of a carried path keeps no
-  carry; a landing's deleted roots heal in one pass);
+  answered for another, and under a hold its healing rewrite goes at the
+  spacing; a carry ends with the landing that saves what was lost);
+  `opfs-persist-ledger.test.ts` (a heal ends a carry, a later timeout of the
+  path keeps none; a landing's deleted roots heal in one pass);
   `opfs-replica-carry.fault.test.ts` (a model over the real store: random
   writes, mkdir, rm -r and made again, rename, sync requests, holds and
   barriers on a small or large base while the disk refuses commit k, two in a
   row, by size, then gives room — each landed HEAD, in order, reopens to the
-  live tree at one capture, an append records each touched path once and
-  lists its deletes, no header path under a root it deletes, a request is
-  answered in the call iff nothing is unsaved, the spacing after refusals;
+  live tree at one capture, a hold notwithstanding; an append records each
+  touched path once, each covered by its header, which lists its deletes and
+  no path under a root it deletes; a request is answered in the call iff
+  nothing is unsaved; at least the spacing after refusals;
   a seed replays whatever the host's speed); `no-coi-persistence.fault.spec.ts`
   (no-COI owner, a refused save: `fsyncSync` `EIO` for that file, another
   file synced, `fs.fsync` waits and is `EIO`);

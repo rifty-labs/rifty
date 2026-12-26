@@ -5,15 +5,18 @@
  * or a large one, while the disk refuses commits — commit k, two in a row, by size (room for a batch,
  * not for the whole tree), then gives room. A refusal hits only a commit whose ops a sync request covered
  * or that follows one (ADR-0682 §4; an uncovered failure is ADR-0643 §4's declared gap). Oracle at each
- * HEAD that lands, in order: a reopen is the live tree at one capture since the last (under an install
- * hold: each path as saved or as at that one capture); an appended segment records only paths near those
- * touched since the last landing, each once (a replaced one: delete, then image), lists every path it
- * deletes and no path under a root it deletes, and no untouched path; a sync request is answered in the
- * call only on a store with nothing unsaved; a spaced admission after k refusals in a row waits
- * min(100 · 2^k, 3200) ms from the last. The native OPFS is the absent browser API (a map of files that
- * answers a segment the same way within one step of the clock); the drain's clock is supplied (the OS
- * boundary); the store's own retry clock is the host's, and each step waits for its commits to settle, so
- * a script replays from its seed whatever the host's speed.
+ * HEAD that lands, in order: a reopen is the live tree at one capture since the last, an install hold
+ * notwithstanding; an appended segment records each path once (a replaced one: delete, then image), each a
+ * path touched since the last landing or a directory above one, and each a path its header lists, under
+ * one (never '/') or a directory above one; its header lists only touched paths, every path it deletes and
+ * none under a root it deletes; a sync request is answered in the call only on a store with nothing
+ * unsaved; a spaced admission after k refusals in a row waits at least min(100 · 2^k, 3200) ms from the
+ * last (exactly: `opfs-sync-fsync.fault.test.ts`). Out of it: a caller that cannot wait
+ * (`syncFile(path, true)`) and the 30 s commit timeout (the clock stands while a commit is in flight).
+ * The native OPFS is the absent browser API (a map of files that answers a segment the same way within
+ * one step of the clock); the drain's clock is supplied (the OS boundary); the store's own retry clock is
+ * the host's, and each step waits for its commits to settle, so a script replays from its seed whatever
+ * the host's speed.
  */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { decodeSegment } from './opfs-replica-codec.ts';
@@ -234,11 +237,9 @@ async function script(seed: number, mode: Mode) {
   /** The native writes judged so far. */
   let judged = disk.activity;
   /** The trees a commit since the last landing may have captured: at each tick, barrier and release;
-   * a barrier or a release admits in the call. `held`: an install hold stood — a batch then holds
-   * what was admitted, not the held ops (ADR-0643 §2). */
-  const snapshots: { tree: Map<string, string>; through: number; held: boolean }[] = [];
-  const snapshot = () =>
-    snapshots.push({ tree: walk(fs), through: lastOp, held: releases.length > 0 });
+   * a barrier or a release admits in the call. */
+  const snapshots: { tree: Map<string, string>; through: number }[] = [];
+  const snapshot = () => snapshots.push({ tree: walk(fs), through: lastOp });
   /** A barrier or a release since the last judged window: its commit is no spaced one. */
   let hurried = false;
   const barrier = (p: Promise<unknown>) => {
@@ -283,19 +284,15 @@ async function script(seed: number, mode: Mode) {
         refuse: () => false,
       });
       const state = walk(reopened);
-      const keys = [...new Set([...state.keys(), ...landedState.keys()])];
-      const held = snapshots.some((c) => c.held);
-      // Under a hold a batch holds what was admitted: each path is as saved or as at that one capture.
-      const at = snapshots.findIndex((c) =>
-        held
-          ? keys.every((p) => state.get(p) === landedState.get(p) || state.get(p) === c.tree.get(p))
-          : JSON.stringify([...c.tree]) === JSON.stringify([...state]),
+      // An install hold notwithstanding: a capture is the whole live tree (ADR-0682 §2).
+      const at = snapshots.findIndex(
+        (c) => JSON.stringify([...c.tree]) === JSON.stringify([...state]),
       );
       if (at < 0)
         expect(state, `seed ${seed}: a landed HEAD reopens to no capture since the last`).toEqual(
           snapshots.at(-1)?.tree,
         );
-      const through = held ? 0 : (snapshots[at]?.through ?? 0);
+      const through = snapshots[at]?.through ?? 0;
       // A later commit captures this tree or a later one.
       snapshots.splice(0, at);
       landedState = state;
@@ -308,14 +305,14 @@ async function script(seed: number, mode: Mode) {
             expect(p.startsWith(`${d}/`), `seed ${seed}: ${p} listed under deleted ${d}`).toBe(
               false,
             );
-        const near = (a: string, b: string) =>
-          a === b || a === '/' || b === '/' || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
         const touched = [...touchedBy.keys()];
         for (const p of header)
-          expect(
-            touched.some((t) => near(t, p)),
-            `seed ${seed}: header lists untouched ${p}`,
-          ).toBe(true);
+          expect(touchedBy.has(p), `seed ${seed}: header lists untouched ${p}`).toBe(true);
+        // A record is a header path, under one (not '/'), or a directory above one.
+        const covers = (h: string, r: string, kind: string) =>
+          h === r ||
+          (h !== '/' && r.startsWith(`${h}/`)) ||
+          (kind === 'dir' && (r === '/' || h.startsWith(`${r}/`)));
         // An append holds the touched paths and the directories above them, each once, no other path.
         const digest = appended.name.slice('segment-'.length, -'.bin'.length);
         const records = (await decodeSegment(new Uint8Array(appended.bytes), digest)).map(
@@ -341,8 +338,8 @@ async function script(seed: number, mode: Mode) {
             `seed ${seed}: an append captured untouched ${record.path}`,
           ).toBe(true);
           expect(
-            header.some((h) => near(h, record.path)),
-            `seed ${seed}: ${record.path} recorded, its header lists nothing near it`,
+            header.some((h) => covers(h, record.path, record.kind)),
+            `seed ${seed}: ${record.kind} ${record.path} recorded, no header path covers it`,
           ).toBe(true);
           if (record.kind === 'delete')
             expect(header, `seed ${seed}: deleted ${record.path} not in the header`).toContain(

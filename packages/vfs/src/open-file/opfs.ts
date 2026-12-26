@@ -9,7 +9,7 @@ import { OpenNode } from './node.ts';
  * {@link IndexEntry.path}, write-through included; unlinked, it is a node in memory alone.
  */
 export function openEntry(
-  store: FsSync,
+  store: FsSync & { syncFile(path: string, now?: boolean): Promise<void> | undefined },
   index: ReadonlyMap<string, IndexEntry>,
   at: string,
 ): OpenFile {

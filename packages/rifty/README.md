@@ -667,11 +667,12 @@ report, reopening at the last committed state. A guest `fsync` is no barrier on
 OPFS storage (ADR-0682): it answers at once (`fsyncSync` too), and the writes
 before it go in the next spaced batch, one batch interval after the previous
 admission plus the commits it queues behind (after a failed save it waits for
-the drain before it, `EIO` if that save was of its file; `fsyncSync`, which
-cannot wait, answers in the call, `EIO` for that file, so it neither holds the
-program nor sees a healing rewrite until its batch lands; the lost writes go
-again with each next batch, after `k` refused commits in a row min(100 ms ·
-2^`k`, 3.2 s) apart) —
+the drain before it, `EIO` if that save was of its file, a directory above it
+or `/`; `fsyncSync`, which cannot wait, answers in the call, `EIO` for the same
+files, so it neither holds the program nor sees a healing rewrite until its
+batch lands; writes lost after a sync request covered them go again with each
+next batch, after `k` refused commits in a row min(100 ms · 2^`k`, 3.2 s)
+apart, those no request covered may not) —
 a write it covered is lost the same way, in order, never torn (a child's write
 over 256 KiB crosses in pieces and may land in part).
 

@@ -1,6 +1,6 @@
 /**
  * `PersistLedger`: what a failed replica batch lost, healed by later state. The carry of ADR-0682 §4 is a
- * mark on an entry that a landing past its op ends; a landing that deletes many roots heals what is
+ * mark on an entry that its heal ends; a landing that deletes many roots heals what is
  * under them in one pass over the ledger.
  */
 import { expect, it } from 'vitest';
@@ -8,14 +8,17 @@ import { PersistLedger } from './opfs-persist-ledger.ts';
 
 const lost = new Error('QuotaExceededError');
 
-it('a carried entry stays carried until a landing past the lost op, a later failure of the path notwithstanding', () => {
+it('a carried entry stays carried until a heal; a later provisional failure of the path neither keeps nor makes the mark', () => {
   const ledger = new PersistLedger();
   ledger.recordBatch([{ paths: ['/f'], op: 'write', sequence: 1 }], lost, 1);
   expect(ledger.carried()).toEqual([{ paths: ['/f'], op: 'write', sequence: 1 }]);
   // A later op of the path times out behind the commit that saves the loss.
   ledger.record('/f', 'write', lost, 3, true);
+  expect(ledger.carried()).toEqual([{ paths: ['/f'], op: 'write', sequence: 3 }]);
   ledger.heal('/f', 2);
   expect(ledger.failures.has('/f')).toBe(true);
+  expect(ledger.carried()).toEqual([]);
+  ledger.record('/g', 'write', lost, 4, true);
   expect(ledger.carried()).toEqual([]);
 });
 
