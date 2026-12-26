@@ -81,7 +81,7 @@ describe("the set's service worker", () => {
       location: { href: 'https://h/no-coi-frontend-build-sw.js' },
       registration: { scope: 'https://h/' },
     });
-    await import(`../no-coi/fixtures/no-coi-frontend-build-sw.ts`);
+    await import('../no-coi/fixtures/no-coi-frontend-build-sw.ts');
     const reply = new MessageChannel();
     const answer = new Promise<unknown>((resolve) => {
       reply.port1.onmessage = (event) => resolve(event.data);

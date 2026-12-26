@@ -471,10 +471,9 @@ test("a composition with net beside a service worker without preview routing: st
         // Nothing claimed: the realm takes an eval, and a runBin whose child reaches the owner's
         // files through the sync-fs bridge.
         const failed = (error: Error) => `${error.name}: ${error.message}`;
-        const evaluated = await sandbox.runtime.eval('1').then(
-          (outcome: { ok: boolean }) => outcome.ok,
-          failed,
-        );
+        const evaluated = await sandbox.runtime
+          .eval('1')
+          .then((outcome: { ok: boolean }) => outcome.ok, failed);
         const exitCode = await sandbox.toolchain
           .runBin({ cwd: '/absent', binPath: '/absent/node_modules/.bin/fork', args: [] })
           .then((outcome: { exitCode: number }) => outcome.exitCode, failed);
