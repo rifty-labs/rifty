@@ -324,7 +324,7 @@ existing sites rides the check's PR.
 
 **Module format classification and the import path** (PR #971, 2026-12-20, Node v24.16.0; rifty
 `createModuleLoader`). #971's own new reads take captured primordials (`hasEsmJob`,
-`isRefusedRequire`, `nodeExtname`, `refuseImportFormat`; isolate row `import of loaded CommonJS and
+`refusedRequire`, `nodeExtname`, `refuseImportFormat`; isolate row `import of loaded CommonJS and
 JSON after guest code deletes WeakMap.prototype.has / .get`). Still live, all on main `7e50610dc`:
 - re-import of a loaded ES module with `WeakMap.prototype.get` deleted: `esmJobs.get is not a
   function` (`esm-job-state.ts` `currentJob`); Node re-imports (`true`). Main the same;

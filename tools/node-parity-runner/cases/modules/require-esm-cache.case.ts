@@ -53,6 +53,10 @@ import('./live.mjs').then((m) => {
   const second = require('./typeless.js');
   console.log(live, require('./live.mjs'), first === second, first.default === second.default);
 });`,
+  // Refused, its text was loaded once.
+  'project/refused.cjs': `require('node:module').registerHooks({ load: (u, c, next) => { if (u.endsWith('waits.mjs')) console.log('load'); return next(u, c); } });
+try { require('./waits.mjs'); } catch (e) { console.log(e.code); }
+import('./waits.mjs').then((m) => console.log(m.late));`,
   // The entry's getter is asked by the load alone.
   'project/getter.cjs': `const key = require.resolve('./plain.cjs'), value = (require(key), require.cache[key]);
 let asked = 0;
@@ -86,6 +90,7 @@ const programs = [
   'assigned',
   'projected',
   'getter',
+  'refused',
   'run-main',
 ];
 const runs = [
