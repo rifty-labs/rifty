@@ -18,6 +18,10 @@ form prints `1 1`. Fault: plain GNU output divergence. Compat: no wc row
 (`shell.md` lands with PR #401). Dedup: git grep wc over docs/backlog — only
 the column-order sibling.
 
+Same width gap on a directory read failure. `LC_ALL=C.UTF-8 wc -lc .` prints
+`      0       0 .` with GNU coreutils 9.7 and `0 0 .` with rifty at d1e3f9e3e0.
+Both report `wc: .: Is a directory` and exit 1.
+
 ## Next
 
 Owner shell; trigger: a script parsing `wc` pipe output by column. RED first:

@@ -23,6 +23,34 @@ function withFiles(files: Record<string, string>): void {
 }
 
 describe('wc', () => {
+  it('-c counts stdin larger than a V8 string (GNU 9.7: head -c 536870912 /dev/zero | wc -c)', async () => {
+    // One zero-filled chunk. No copying or touching the pages to count bytes.
+    const chunks = [new Uint8Array(2 ** 29)];
+    const { ctx, out } = makeCtx({ stdin: { read: async () => chunks.shift() ?? null } });
+    expect(await wc(['-c'], ctx)).toBe(0);
+    expect(out()).toBe('536870912\n');
+  });
+
+  it('-lc counts binary files and totals, -wm counts Unicode text (GNU 9.7, C.UTF-8)', async () => {
+    const fileSystem = new MemoryFsSync();
+    fileSystem.writeFileSync('/bin', Uint8Array.of(0xff, 0, 10, 13, 10, 0x80, 88));
+    fileSystem.writeFileSync('/u', new TextEncoder().encode('a🌻\tb\n'));
+    const binary = makeCtx({ fileSystem });
+    expect(await wc(['-lc', 'bin', 'u'], binary.ctx)).toBe(0);
+    expect(binary.out()).toBe(' 2  7 bin\n 1  8 u\n 3 15 total\n');
+
+    const text = makeCtx({ fileSystem });
+    expect(await wc(['-wm', 'u'], text.ctx)).toBe(0);
+    expect(text.out()).toBe('2 5 u\n');
+  });
+
+  it('-c reports a directory read failure with a zero row (GNU 9.7)', async () => {
+    const { ctx, out, err } = makeCtx({ fileSystem: new MemoryFsSync() });
+    expect(await wc(['-c', '.'], ctx)).toBe(1);
+    expect(out()).toBe('0 .\n');
+    expect(err()).toBe('wc: .: Is a directory\n');
+  });
+
   it('-l counts newline characters, NOT lines: a final line without a trailing \\n is not counted (GNU)', async () => {
     withFiles({
       '/two.txt': 'a\nb\n', // 2 newlines -> 2

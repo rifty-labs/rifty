@@ -29,12 +29,24 @@ interface Counts {
   chars: number;
 }
 
-function countBytes(data: Uint8Array): Counts {
+function countBytes(data: Uint8Array, sel: Selected): Counts {
   let lines = 0;
-  for (let i = 0; i < data.length; i++) if (data[i] === 0x0a) lines++; // '\n'
-  const text = dec.decode(data);
+  if (sel.lines) {
+    for (let i = 0; i < data.length; i++) if (data[i] === 0x0a) lines++; // '\n'
+  }
   let chars = 0;
-  for (const _ of text) chars++; // iterates code points, not UTF-16 units
+  let words = 0;
+  if (sel.chars || sel.words) {
+    const text = dec.decode(data);
+    if (sel.chars) {
+      for (const _ of text) chars++; // iterates code points, not UTF-16 units
+    }
+    if (sel.words) words = countWords(text);
+  }
+  return { lines, words, bytes: data.length, chars };
+}
+
+function countWords(text: string): number {
   let words = 0;
   let inWord = false;
   for (let i = 0; i < text.length; i++) {
@@ -47,7 +59,7 @@ function countBytes(data: Uint8Array): Counts {
       words++;
     }
   }
-  return { lines, words, bytes: data.length, chars };
+  return words;
 }
 
 /** Emit one row's selected columns right-justified to `width`, then the label. */
@@ -104,7 +116,7 @@ export const wc: ShellCommand = async (args, ctx) => {
       ctx.stderr.write('wc: no file operand\n');
       return 1;
     }
-    const counts = countBytes(await readAllStdin(ctx));
+    const counts = countBytes(await readAllStdin(ctx), sel);
     const cols: number[] = [];
     if (sel.lines) cols.push(counts.lines);
     if (sel.words) cols.push(counts.words);
@@ -129,7 +141,7 @@ export const wc: ShellCommand = async (args, ctx) => {
     }
     try {
       const data = fs.readFileBytesSync(readPath(ctx.cwd, file));
-      const counts = countBytes(data);
+      const counts = countBytes(data, sel);
       rows.push({ counts, label: file });
       total.lines += counts.lines;
       total.words += counts.words;
