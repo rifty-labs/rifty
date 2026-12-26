@@ -6,21 +6,27 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { MemoryFsSync, linkView } from '@riftydev/vfs/internal';
 import { afterAll, beforeAll, expect, it } from 'vitest';
+import { NPM_IMAGE_PIN_HINT } from '../../../../tools/publishing/npm-image-pin.mjs';
 import { buildNpmImage, npmSource } from '../../../../tools/publishing/npm-image.mjs';
 import { createInstallClaimFs } from './install-claim-fs.ts';
 import { runNoCoiProjectCommand } from './no-coi-project-command.ts';
 import { TWIN_CACHE_PREFIX, createNoCoiProjectFs } from './no-coi-project-fs.ts';
 import { fetchNpmImage, npmMount } from './npm-image.ts';
 
-let image: Awaited<ReturnType<typeof fetchNpmImage>>;
+let image: Awaited<ReturnType<typeof fetchNpmImage>>['fs'];
 const root = '/usr/local/lib/node_modules/npm';
 const bin = '/usr/local/bin';
 beforeAll(async () => {
   const data = buildNpmImage();
-  image = await fetchNpmImage(
+  const fetched = await fetchNpmImage(
     `data:application/octet-stream;base64,${data.toString('base64')}`,
     new AbortController().signal,
-  );
+  ).catch((error: unknown) => {
+    throw String(error).includes('digest mismatch')
+      ? new Error(NPM_IMAGE_PIN_HINT, { cause: error })
+      : error;
+  });
+  image = fetched.fs;
 });
 // Stock Node 24.16.0 bundles npm 11.13.0. Ask its real installer for the
 // pinned 11.21.3 layout in an empty prefix, independent of local npm upgrades.

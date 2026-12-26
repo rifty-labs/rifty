@@ -1,0 +1,1 @@
+- `pnpm npm-image:pin` re-pins the npm image after the vendored npm or the loader's analysis changes; `tools/checks/npm-image-pin.test.ts` says so when the pins are stale (ADR-0684).

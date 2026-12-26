@@ -125,8 +125,8 @@ const generatedPin = (dir) =>
 const WORKBENCH_BINARY_OUTPUTS = Object.freeze({
   // ADR-0612: the published gzip bytes. The Worker separately verifies the decoded image.
   'npm-11.21.3.bin': {
-    bytes: 3_002_493,
-    sha256: '44b52d72c5d0d68bd84bb63739ac39f562613178a75433337e0d76ee12effde7',
+    bytes: 3_134_097,
+    sha256: '246b62d91ba8acaacd88c5e71b5ec28bf9e66c6aed133b9258a74dbf83a34db6',
   },
   // ADR-0640: the generated files, as `check:{amaro,node-crypto,zlib-wasm}-drift` pin them.
   'amaro.wasm': generatedPin('typescript'),

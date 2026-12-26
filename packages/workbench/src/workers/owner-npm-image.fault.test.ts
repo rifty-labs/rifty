@@ -6,7 +6,7 @@ import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { buildNpmImage } from '../../../../tools/publishing/npm-image.mjs';
 import { NPM_MOUNT } from '../glue/npm-entry.ts';
-import { createProjectNpm, installNpmMount } from './owner-npm-image.ts';
+import { createProjectNpm, installProjectNpm } from './owner-npm-image.ts';
 
 let server: Server;
 let hung: number;
@@ -46,7 +46,7 @@ const projectNpm = () =>
 function open() {
   const npm = projectNpm();
   const dispatcher = new SyncRpcDispatcher();
-  const close = installNpmMount(dispatcher, npm);
+  const close = installProjectNpm(dispatcher, npm);
   const { ring } = createSabRing();
   dispatcher.attach(ring);
   ring.writeRequest(encodeRequest({ method: NPM_MOUNT, payload: {} }));

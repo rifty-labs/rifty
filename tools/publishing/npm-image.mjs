@@ -2,16 +2,51 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
+import { buildSync } from 'esbuild';
 
 export const npmSource = 'tools/node-parity-runner/fixtures/npm/vendor/npm-11.21.3.tgz';
 export const npmAsset = 'npm-11.21.3.bin';
 
-// An index of [absolute path, mode, length or link target], then contiguous file bytes.
-// The Worker verifies the decoded bytes. ADR-0391 pins the shipped gzip separately.
+const TABLE = fileURLToPath(
+  new URL('../../packages/runtime-js/src/module-loader/analysis-table.ts', import.meta.url),
+);
+
+/** This tree's `analysisTableText` (ADR-0684): the loader code the same build ships. */
+function loaderAnalysisTable() {
+  const { outputFiles } = buildSync({
+    entryPoints: [TABLE],
+    bundle: true,
+    platform: 'node',
+    format: 'cjs',
+    target: 'node22',
+    write: false,
+    logLevel: 'error',
+  });
+  const module = { exports: {} };
+  new Function('module', 'exports', 'require', outputFiles[0].text)(
+    module,
+    module.exports,
+    createRequire(TABLE),
+  );
+  return module.exports.analysisTableText;
+}
+
+let built;
+
+// An index of [absolute path, mode, length or link target], the loader's analysis table of its
+// files (ADR-0684), then contiguous file bytes. The Worker verifies the decoded bytes (both
+// lines included); ADR-0391 pins the shipped gzip separately. Re-pin both: `pnpm npm-image:pin`.
 export function buildNpmImage() {
+  built ??= buildImage();
+  return built;
+}
+
+function buildImage() {
   const input = readFileSync(new URL(`../../${npmSource}`, import.meta.url));
   assert.equal(
     createHash('sha512').update(input).digest('base64'),
@@ -21,6 +56,7 @@ export function buildNpmImage() {
   const root = '/usr/local/lib/node_modules/npm';
   const index = [];
   const files = [];
+  const sources = [];
   try {
     execFileSync('tar', ['-xzpf', '-', '-C', dir], { input });
     const source = join(dir, 'package');
@@ -33,6 +69,7 @@ export function buildNpmImage() {
       const data = readFileSync(file);
       index.push([`${root}/${name}`, stat.mode & 0o777, data.length]);
       files.push(data);
+      sources.push([`${root}/${name}`, new Uint8Array(data)]);
       // A global npm install links both the CLI and its bundled dependencies.
       if (!/^(?:node_modules\/(?:@[^/]+\/)?[^/]+\/)?package\.json$/.test(name)) continue;
       const pkg = JSON.parse(data.toString());
@@ -46,7 +83,8 @@ export function buildNpmImage() {
         ]);
       }
     }
-    return gzipSync(Buffer.concat([Buffer.from(`${JSON.stringify(index)}\n`), ...files]));
+    const table = loaderAnalysisTable()(sources);
+    return gzipSync(Buffer.concat([Buffer.from(`${JSON.stringify(index)}\n${table}\n`), ...files]));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
