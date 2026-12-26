@@ -59,6 +59,10 @@ const c: ParityCase = {
       const replies = [];
       let settle = () => {};
       child.on('message', (message) => {
+        if (ArrayBuffer.isView(message)) {
+          replies.push(['top-level', describe(message)]);
+          return;
+        }
         replies.push([message.label, message.childSaw]);
         if (message.label === 'last') settle();
       });
@@ -73,6 +77,17 @@ const c: ParityCase = {
       shared.set([1, 2, 3]);
       child.send({ label: 'shared-view-written-after-send', value: shared });
       shared.set([9, 9, 9]);
+
+      const slab = Buffer.alloc(16 * 1024 * 1024, 7);
+      const slice = slab.subarray(-3);
+      const bytes = new Uint8Array(slab.buffer, slab.byteOffset + 1, 3);
+      const branded = Object.defineProperty(new Uint8Array([4]), 'constructor', { value: Buffer });
+      const disguised = Object.setPrototypeOf(new Uint16Array([1025]), Uint8Array.prototype);
+      for (const view of [slice, bytes, branded, disguised, shared]) {
+        child.send(view);
+        view[0] = 1;
+      }
+      row('sender-still-owns', [slice[0], bytes[0], slab.length]);
 
       const buffer = Buffer.from('keep');
       child.send({ label: 'buffer-written-after-send', value: { buffer } });

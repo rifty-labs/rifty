@@ -1,0 +1,1 @@
+- Advanced fork IPC copies a top-level Buffer or Uint8Array directly from its visible bytes, avoiding a copy of the entire backing store for slices on fixed ArrayBuffers.
