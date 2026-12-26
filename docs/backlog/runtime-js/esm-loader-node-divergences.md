@@ -30,11 +30,6 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
   the file itself (PR #1059 delta review).
 - `import.meta.main` in `node --input-type=module -e`: `false`; Node 24.16.0 `true` (same review;
   `loader.ts` `importNodeEvalModule`, its comment says otherwise).
-- `import(new URL('./m.mjs?a', import.meta.url))` and `?b`: one shared instance, the query dropped
-  (Node: two). The registry is keyed by file path (`ResolvedModule.id`), not by URL. A gap in the
-  resolver (PR #664 review round 1) also threw for entry paths holding `#`/`?` and for
-  `import.meta.resolve` (round 2): reverted.
-  Per-URL identity: `runtime-js/esm-per-url-module-identity`.
 - `"imports": { "#js": "foo/j" }` of a package without `exports`: `require('#js')` probes suffixes and
   loads `foo/j.js` (Node `MODULE_NOT_FOUND`: a mapped target is exact); a `#name` the map lacks is
   `MODULE_NOT_FOUND`, Node `ERR_PACKAGE_IMPORT_NOT_DEFINED` (PR #1059 review r3, 2026-12-23).
@@ -46,7 +41,11 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
   linked (PR #1208 review).
 - `process.on('uncaughtException', (e, origin) => …)` for an ES module `.ts` main whose types are refused: origin
   `uncaughtException`; Node `unhandledRejection` (PR #1208 review).
-- `import('./dep%20name.mjs')`: the file named `dep%20name.mjs` (Node decodes: `dep name.mjs`).
+- `import()` of a loaded URL reads the file again: rewritten from CommonJS to an ES module it gives the new module, deleted
+  `ENOENT`; Node the first instance (2026-12-26, live Node v24.16.0, as the next four).
+- a CommonJS file that threw under a static `import` runs again on `import()` of the same URL; Node keeps the failure.
+- `exports` target `"./%2e%2e/q/m.mjs"` loads that file; Node `ERR_INVALID_PACKAGE_TARGET`.
+- `import.meta.resolve('./%6eone.mjs?')` of a missing file: `…/none.mjs`; Node keeps the spelling.
 - a `.cts` file that `import` loaded names its frames by path; Node by `file://` URL (a `.cjs` one: path, both).
 - a nameless function inside an `export default` expression (`[() => {}]`, `(0, () => {})`) reads `__slots.default` in
   its frames, Node no name; in `{ plugins: [() => {}] }` `__slots.default.plugins`, Node `Array.plugins`.
@@ -91,17 +90,15 @@ Loud (throws where Node loads, or Node's error under another text):
 - `import` of a dotfile named exactly `.ts`/`.mts`: stripped; Node: no extension, JavaScript (PR #1208 review).
 - `await using` as a module's only top-level await (same review): `SYNTAX_ERROR … await is only
   valid in async functions and the top level bodies of modules`; Node runs it.
-- `?query` / `#hash` in a relative import specifier (and `import.meta.resolve`): `ERR_MODULE_NOT_FOUND`;
-  Node: one instance per URL (3 instances) / the URL with its query. Silent when a file is literally so
-  named: `import('./a#b.js')` loads `a#b.js` (Node: `./a` + hash, `ERR_MODULE_NOT_FOUND`).
-  `runtime-js/esm-per-url-module-identity`.
+- `require('#x')` with `"#x": "pkg/m.mjs?q"`: `MODULE_NOT_FOUND`; Node loads `m.mjs`.
+- `import('data:…')`: `UNSUPPORTED_PROTOCOL` (Node runs it).
 - `import` of a package whose `exports` target names no file: `MODULE_NOT_FOUND`; Node `ERR_MODULE_NOT_FOUND`.
 - `import` of a `.js` whose hook compiles it to ES module text: `ERR_REQUIRE_CYCLE_MODULE` as in Node, but
   the text's body has run by then (Node: not run) (PR #1059 review).
 - `exports` targets, silent where a file loads (PR #1387 review, 2026-12-24, parity runner, installed package and own name
   alike; installed: same before that PR): `"ok.js"` (no `./`), `"../up.js"`, `"./node_modules/x.js"` load (Node
-  `ERR_INVALID_PACKAGE_TARGET`); `["bad","./ok.js"]` and `"./a%20b.js"` are `MODULE_NOT_FOUND` (Node
-  loads `ok.js`, `a b.js`); `{"node-addons":…,"default":…}` takes `default` (Node `node-addons`);
+  `ERR_INVALID_PACKAGE_TARGET`); `["bad","./ok.js"]` is `MODULE_NOT_FOUND` (Node
+  loads `ok.js`); `{"node-addons":…,"default":…}` takes `default` (Node `node-addons`);
   `exports: false` refuses (Node: as absent, so a package's own name is the installed copy).
   A request is not checked either: `pkg/./x.js` and `pkg/x.js/` through `"./*": "./*"` load, and
   `#x/` through `"#*"` (Node `ERR_INVALID_MODULE_SPECIFIER`, for `pkg/x.js/` a miss, by `import` `ERR_UNSUPPORTED_DIR_IMPORT`); `pkg/a%20b.js` is not decoded; `$&` or `$$`
@@ -119,8 +116,8 @@ Loud (throws where Node loads, or Node's error under another text):
 - texts: missing named export
   (absolute path, `(imported by …)`), named import the CJS lexer does not see (rifty's generic
   missing-export text instead of Node's CommonJS hint), `ERR_REQUIRE_ASYNC_MODULE` (path instead of
-  Node's `Use import() instead…` text), `ERR_UNKNOWN_BUILTIN_MODULE` (`import('node:nope')`) is `MODULE_NOT_FOUND`,
-  `ERR_UNSUPPORTED_ESM_URL_SCHEME` (`import('nope:x')`) is `ERR_MODULE_NOT_FOUND: Cannot find package …`, `ERR_REQUIRE_CYCLE_MODULE` (no `(from <parent>) A cycle
+  Node's `Use import() instead…` text), `ERR_UNKNOWN_BUILTIN_MODULE` (`import('node:nope')`, `'node:fs?x'`) is `MODULE_NOT_FOUND`,
+  `ERR_REQUIRE_CYCLE_MODULE` (no `(from <parent>) A cycle
   involving require(esm) is not allowed…` tail).
 - `node <file>` of an extensionless ESM-syntax file under `"type": "commonjs"` (2026-12-20, row
   `extensionless ESM-syntax entry in a "type": "commonjs" package`): `ERR_REQUIRE_CYCLE_MODULE`,

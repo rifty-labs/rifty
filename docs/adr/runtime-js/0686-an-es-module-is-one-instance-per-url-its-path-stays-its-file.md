@@ -1,0 +1,24 @@
+# ADR 0686: An ES module is one instance per URL; its path stays its file
+
+Status: Accepted
+Date: 2026-12
+
+> TL;DR: the ES module registry and graphs know a module by its path plus the query and hash it was imported with; everything about the file (source, transform, `import.meta.filename`, `require.cache`) goes by the path alone.
+
+## Context
+
+`import(url + '?t=' + Date.now())` is how programs reload a changed module (Vite's native config loader and `postcss.config.mjs`, Tailwind 4, Eleventy). The registry was keyed by path: the second import silently gave the first instance, and a relative `./m.mjs?a` was not found. Node keys its load cache by URL and CommonJS by filename. Under `registerHooks` rifty did so already (ADR-0652 §4).
+
+## Decision
+
+1. `ResolvedModule.id` stays the path. `suffix` is the URL's query and hash, absent for none; `moduleKey` joins them with `\0` (a file name may hold `?`). A module without a suffix has its path as key: no new string or record on an ordinary start.
+2. Keyed by `moduleKey`: ES module records and jobs, refused `require()`s, the namespace of a CommonJS or JSON file (one per URL over the one CommonJS run; a JSON value per URL). Keyed by path: `require.cache`, the parse and transform caches (both check the text).
+3. A specifier is a URL only for `import` and for the target of a package's `exports`/`imports` (`import-url.ts`): percent-decoded, query and hash split off. The resolver does it for both paths, with hooks and without. `require` and the process's entry name files as written; a host that starts an entry imports it from itself.
+4. `loader.invalidate(path)` drops the instances of all its URLs.
+
+Rejected: the URL as `id`. About 150 uses read it as a file path.
+
+## Consequences
+
+- Each `?t=` stays in memory until the process ends, as in Node; nothing evicts it.
+- `import './a#b.mjs'` and `'./q?x.mjs'` no longer open files so named: write `%23`, `%3F`, `%25`, as in Node.

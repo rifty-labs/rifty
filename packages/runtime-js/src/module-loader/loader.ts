@@ -214,16 +214,15 @@ function createModuleLoaderCore(
       mainModule !== undefined && file === mainId && cjsCache[file] === mainModule
         ? resolver.mainSource?.(file, resolver.readResolved(file).packageRoot)
         : undefined,
-    imported: (id) => hasEsmJob(registry, id) || cjsInterop.imported(id),
-    sharedWithRequire: (id) =>
-      registry.get(id)?.kind !== 'esm' &&
-      cjsInterop.current(id) &&
-      (cjsCache[id] !== undefined || !cjsInterop.imported(id)),
-    // A loaded ES module needs no text: the file may hold another, or not exist.
-    readImported: (id) =>
-      hasEsmJob(registry, id)
-        ? { id, kind: 'esm', source: '', packageRoot: null }
-        : resolveModuleUnhooked(id, id, true),
+    readImported(place) {
+      const key = moduleKey(place);
+      // A loaded ES module needs no text: the file may hold another, or not exist.
+      if (hasEsmJob(registry, key)) return { ...place, kind: 'esm' };
+      if (!cjsInterop.imported(key)) return undefined;
+      if (place.kind === 'builtin') return place;
+      const { suffix, url } = place;
+      return { ...resolveModuleUnhooked(place.id, place.id, true), suffix, url };
+    },
     loadJson: (resolved) => void deps.loadSyncForImport(resolved),
     staticNames(resolved) {
       try {
@@ -385,6 +384,8 @@ function createModuleLoaderCore(
     const found = resolver.resolve(specifier, { fromFile, esm });
     const resolved = esm ? typeScript.read(found, 'import') : found;
     if (!esm || resolved.kind === 'esm' || resolved.kind === 'builtin') return resolved;
+    // A URL with a query or hash is another entry there.
+    if (resolved.suffix !== undefined) return resolved;
     if (hasEsmJob(registry, resolved.id)) return { ...resolved, kind: 'esm' };
     if (!isRefusedRequire(registry, resolved.id)) return resolved;
     // No job left: `require`'s read is the ES module's source.
@@ -399,6 +400,11 @@ function createModuleLoaderCore(
           attributes,
         )
       : resolveModuleUnhooked(specifier, fromFile, esm);
+  const runImported = (resolved: ResolvedModule): unknown =>
+    // Node's JSON translator: `require.cache` has no part in a URL with a query or hash.
+    resolved.kind === 'json' && resolved.suffix !== undefined
+      ? jsonParsePrimordial(resolved.source)
+      : executeCjs(resolved, importedCjsDeps(resolved));
   const importedCjsDeps = (resolved: ResolvedModule) => {
     if (resolved.hooked === undefined)
       return importedTypeScriptDeps(resolved, deps, requiredMain(pendingMain, resolved.id));
@@ -503,24 +509,10 @@ function createModuleLoaderCore(
       );
     },
     loadSyncForImport(resolved: ResolvedModule): Record<string, unknown> {
-      return cjsInterop.loadSyncForImport(resolved, () =>
-        executeCjs(resolved, importedCjsDeps(resolved)),
-      );
+      return cjsInterop.loadSyncForImport(resolved, () => runImported(resolved));
     },
     primeSyncImport(resolved: ResolvedModule): Record<string, unknown> {
       return cjsInterop.primeSyncImport(resolved);
-    },
-    async loadAsync(id: string): Promise<NamespaceBox> {
-      if (id.startsWith('node:')) {
-        return cjsInterop.importBuiltin(id);
-      }
-      const job = cjsInterop.importJob(id);
-      if (job) return job;
-      // Drop the SECOND resolve+read+scope-walk: carry the already-resolved
-      // module (perf #14). The id-only path stays for direct id callers
-      // (cjs/interop), which never hold a ResolvedModule.
-      // As `import` resolves: ESM syntax detection on with or without `require(esm)`.
-      return deps.loadAsyncResolved(readResolvedById(id, true));
     },
     // Of an already resolved module (perf #14); ESM jobs deduplicate and handle cycles.
     async loadAsyncResolved(found: ResolvedModule): Promise<NamespaceBox> {
@@ -535,18 +527,9 @@ function createModuleLoaderCore(
       if (resolved.kind === 'esm') {
         return executeEsm(resolved, { ...deps });
       }
-      return cjsInterop.importCjs(resolved, () => executeCjs(resolved, importedCjsDeps(resolved)));
+      return cjsInterop.importCjs(resolved, () => runImported(resolved));
     },
   };
-
-  function readResolvedById(id: string, esm = false): ResolvedModule {
-    if (id.startsWith('node:')) {
-      return { id, kind: 'builtin', source: '', packageRoot: null };
-    }
-    // Re-resolve via the id itself as both specifier and fromFile so the
-    // absolute path matches.
-    return resolveModuleUnhooked(id, id, esm);
-  }
 
   const requireResolveHooks: RequireResolveHooks = {
     get active() {

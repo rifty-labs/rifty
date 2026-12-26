@@ -6,7 +6,7 @@
  * and records (ADR-0652). In `module-hooks.js`, the file the first registration reads
  * (`hooked-loading-file.ts`).
  */
-import { Buffer, NotImplementedError } from '@riftydev/io';
+import { Buffer } from '@riftydev/io';
 import type { LinkResolvingFsSync } from '@riftydev/vfs/internal';
 import { isAbsolute, joinPath } from '@riftydev/vfs/internal';
 import { isLoaderBuiltin } from '../builtins/module.ts';
@@ -35,6 +35,7 @@ import {
   ModuleHookChains,
 } from './module-hooks.ts';
 import { filenameToUrl, mainImporter } from './module-url.ts';
+import { ERR_UNSUPPORTED_ESM_URL_SCHEME } from './not-found-errors.ts';
 import type { CjsModule } from './registry.ts';
 import {
   type ModuleKind,
@@ -47,19 +48,10 @@ import type { Resolver } from './resolver.ts';
 import type { TypeScriptSources } from './typescript-source.ts';
 
 const RangeErrorBase = RangeError as unknown as TypeErrorConstructor;
-const ErrorBase = Error as unknown as TypeErrorConstructor;
 const ERR_UNKNOWN_MODULE_FORMAT = nodeError(
   RangeErrorBase,
   'ERR_UNKNOWN_MODULE_FORMAT',
   (_: Error, format: unknown, url: string) => `Unknown module format: ${format} for URL ${url}`,
-);
-const ERR_UNSUPPORTED_ESM_URL_SCHEME = nodeError(
-  ErrorBase,
-  'ERR_UNSUPPORTED_ESM_URL_SCHEME',
-  (_: Error, protocol: string) =>
-    `Only URLs with a scheme in: ${
-      protocol === 'https:' || protocol === 'http:' ? 'file and data' : 'file, data, and node'
-    } are supported by the default ESM loader. Received protocol '${protocol}'`,
 );
 const ERR_UNSUPPORTED_RESOLVE_REQUEST = nodeError(
   TypeError,
@@ -100,12 +92,8 @@ export interface HookedLoadingSeams {
   ): unknown;
   /** The text the process's main runs instead of its file's (`twin-substitution.ts`). */
   mainSource(filename: string): string | undefined;
-  /** Whether `import` has loaded this module, by a URL without a query or hash. */
-  imported(id: string): boolean;
-  /** Whether what `import` gave of this file is `require`'s record, still in `require.cache`. */
-  sharedWithRequire(id: string): boolean;
-  /** A file `import` has loaded, past the hooks. */
-  readImported(path: string): ResolvedModule;
+  /** A module `import` has loaded, past the hooks. */
+  readImported(place: ResolvedModule): ResolvedModule | undefined;
   /** Puts a JSON file's value in `require.cache`. */
   loadJson(resolved: ResolvedModule): void;
   /** Reads a CommonJS module's export names, its re-exports' included. */
@@ -259,8 +247,6 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
   const required = new Map<string, string>();
   /** The modules hooks have loaded for `import`, by URL (Node `loadCache`). */
   const loaded = new Map<string, ResolvedModule>();
-  /** The URL each file `import` loaded under hooks has, ES modules apart: those are one per URL. */
-  const urls = new Map<string, string>();
   /** CommonJS files read for a re-exporting importer's names, not run yet. */
   const readAhead = new Map<string, CjsLoadState>();
   const reexports = new Map<string, ResolvedModule | null>();
@@ -428,24 +414,14 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
     // Without a parent: the process's main, by its URL.
     const exact = parentURL === undefined;
     const fromFile = parent?.protocol === 'file:' ? urlToPath(parent.href) : mainImporter();
-    // The query and hash stay in the module's URL; the resolver takes the path.
-    const url =
-      isPathLike(specifier) || specifier.startsWith('file:')
-        ? parseUrl(specifier, parentURL)
-        : undefined;
-    const suffix = url === undefined ? '' : url.search + url.hash;
-    const named =
-      url && /[?#%]/.test(specifier)
-        ? url.href.slice(0, url.href.length - suffix.length)
-        : specifier;
     const target = underConditions(context.conditions, 'import', () =>
-      resolver.resolvePath(named, { fromFile, esm: true, exact }),
+      resolver.resolvePath(specifier, { fromFile, esm: true, exact }),
     );
     if (target.kind === 'builtin') return { __proto__: null, url: target.id, format: 'builtin' };
     const path = realPath(target.path);
     return {
       __proto__: null,
-      url: fileURLFromResolvedPath(path).href + suffix,
+      url: fileURLFromResolvedPath(path).href + (target.suffix ?? ''),
       format: importFormatByName(path, typeOf(path)),
     };
   };
@@ -476,19 +452,10 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
     const parsed = parseUrl(url);
     if (parsed === undefined) throw new ERR_INVALID_URL(url);
     const place = placeOf(url, parsed);
-    const imported = seams.imported(place.id);
-    if (imported && place.kind === 'builtin') return place;
-    const held = urls.get(place.id) ?? (imported ? filenameToUrl(place.id) : url);
-    if (imported && held === url) return seams.readImported(place.id);
+    const earlier = seams.readImported(place);
+    if (earlier !== undefined) return earlier;
     const resolved = loadImport(url, place, format, importAttributes ?? attributes);
-    const esm = resolved.kind === 'esm';
-    if (!esm && held !== url && !seams.sharedWithRequire(place.id))
-      throw new NotImplementedError(
-        'module-loader.url-instance',
-        `${url}: the file is loaded already as ${held}, and rifty keeps one instance of a file that is no ES module; restart the program (\`npm run dev\`) to load it anew`,
-      );
     loaded.set(url, resolved);
-    if (!esm) urls.set(place.id, held);
     if (resolved.kind === 'cjs') seams.staticNames(resolved);
     // Node's JSON translator: a file's value is in `require.cache` before anything runs.
     if (resolved.kind === 'json') seams.loadJson(resolved);
@@ -655,12 +622,11 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
     },
     invalidate(id) {
       if (id === undefined) {
-        for (const map of [required, loaded, urls, readAhead, reexports]) map.clear();
+        for (const map of [required, loaded, readAhead, reexports]) map.clear();
         return;
       }
       for (const [url, module] of loaded) if (module.id === id) loaded.delete(url);
       for (const [key, filename] of required) if (filename === id) required.delete(key);
-      urls.delete(id);
       readAhead.delete(id);
       for (const [key, module] of reexports)
         if (module?.id === id || key.startsWith(`${id}\0`)) reexports.delete(key);

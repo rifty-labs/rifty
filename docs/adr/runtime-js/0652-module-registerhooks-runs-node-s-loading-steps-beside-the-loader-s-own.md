@@ -27,3 +27,5 @@ What a hook sees is Node's internal order: `import` reads a dependency before it
 
 - 2026-12-25 (ADR-0680): §5 is over. The loader strips types itself, so TypeScript text a hook gives and a `.ts` no hook
   changes go Node's way: `import` strips before it runs and asks no `require.extensions`, `require` strips in `_compile`.
+- 2026-12-26 (ADR-0686): §4 is over. An ES module is one per URL without hooks too, and a CommonJS file runs again where
+  Node runs it again; `module-loader.url-instance` is gone.
