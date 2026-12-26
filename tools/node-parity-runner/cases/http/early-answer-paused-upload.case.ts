@@ -14,7 +14,7 @@ const server = http.createServer((req, res) => {
       res.statusCode = 413;
       res.end('limit');
     }
-    // 1 MB in 200 ms: 2.4 s in all against a limit of 2 s, never idle for much more than a tenth of it.
+    // 13 pauses of 200 ms, 1 MB apart: 2.6 s in all against a limit of 2 s, never idle much over a tenth.
     if (req.url === '/slow') {
       stop += 1000000;
       setTimeout(() => req.resume(), 200);

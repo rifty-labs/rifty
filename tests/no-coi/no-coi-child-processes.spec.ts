@@ -67,7 +67,8 @@ const cases: {
     entry,
     persistence: 'ephemeral' as const,
     // Six children at once: from source each asks for some 550 modules, and Chromium refuses a
-    // page's requests past some 1350 outstanding (#1546). A host serves the published Worker.
+    // page's requests past some 1350 outstanding (#1546). A host serves the published Worker. Not in
+    // the title: the row keeps its id, so a red again is #1546's.
     published: entry === 'channel-ref.cjs',
   })),
   { entry: 'parent.cjs', persistence: 'ephemeral', relative: true },
@@ -91,7 +92,7 @@ for (const {
   guarded = false,
   published = false,
 } of cases) {
-  test(`no-COI child processes match Node: ${entry} (${persistence}${relative ? ', relative URL' : ''}${coi ? ', COI host' : ''}${wrapper ? ', dynamic wrapper' : ''}${narrow ? ', narrow SW scope' : ''}${guarded ? ', no Worker from a guest realm' : ''}${published ? ', published Worker' : ''})`, async ({
+  test(`no-COI child processes match Node: ${entry} (${persistence}${relative ? ', relative URL' : ''}${coi ? ', COI host' : ''}${wrapper ? ', dynamic wrapper' : ''}${narrow ? ', narrow SW scope' : ''}${guarded ? ', no Worker from a guest realm' : ''})`, async ({
     page,
   }) => {
     test.setTimeout(120_000);

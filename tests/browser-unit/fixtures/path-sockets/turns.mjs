@@ -8,8 +8,12 @@ import path from 'node:path';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'turns-'));
 const file = path.join(dir, 'a.sock');
-/** Lets what was sent arrive and wait there. Too short, it changes no line: the lines wait for events. */
-const settle = () => new Promise((ok) => setTimeout(ok, 100));
+/** What was sent waits at the reader: it holds all it takes. */
+const full = (socket) =>
+  new Promise(function check(ok) {
+    if (socket.readableLength >= socket.readableHighWaterMark) ok();
+    else setImmediate(check, ok);
+  });
 /** A turn past the event: its ticks and promise jobs are told. */
 const past = (emitter, name) => new Promise((ok) => emitter.once(name, () => setImmediate(ok)));
 let log = [];
@@ -58,7 +62,9 @@ client = await pair();
 client.pause();
 for (let i = 0; i < 3; i++) server.write(Buffer.alloc(65536));
 server.end('z');
-await settle();
+// Time for the rest to arrive too: events due at once show a missing turn between. Too short, no
+// line changes, only that check is weaker.
+await new Promise((ok) => setTimeout(ok, 100));
 log = [];
 setTimeout(() => client.resume());
 await past(client, 'close');
@@ -71,7 +77,7 @@ server.pause();
 for (let i = 0; i < 2; i++) client.write(Buffer.alloc(65536));
 client.end('z');
 await past(client, 'finish');
-await settle();
+await full(server);
 log = [];
 for (const name of ['data', 'end']) server.on(name, () => log.push(name, String(store.getStore())));
 server.pause();
@@ -87,7 +93,7 @@ client = await store.run('connect', () => pair());
 client.pause();
 for (let i = 0; i < 3; i++) server.write(Buffer.alloc(65536));
 server.end('z');
-await settle();
+await full(client);
 log = [];
 const caught = (e) => log.push(e.message);
 process.on('uncaughtException', caught);
@@ -123,13 +129,13 @@ const written = new Promise((ok) =>
     setImmediate(ok);
   }),
 );
-await settle();
+await full(server);
 server.resume();
 await written;
 show('room');
 server.pause();
 client.write(Buffer.alloc(900_000), () => mark('failed'));
-await settle();
+await full(server);
 log = [];
 server.on('error', () => {}).destroy();
 await past(client, 'close');
