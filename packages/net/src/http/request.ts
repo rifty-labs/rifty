@@ -138,6 +138,11 @@ interface Parked {
   readonly destroyed: boolean;
 }
 
+/** `resume` was called and its tick is still to come. */
+const resumes = (message: object): boolean =>
+  (message as { readonly _readableState: { readonly resumeScheduled: boolean } })._readableState
+    .resumeScheduled;
+
 async function pipeBodyStream(
   body: ReadableStream<Uint8Array> | null,
   target: IncomingMessage | IncomingMessageFromFetch,
@@ -268,9 +273,9 @@ async function pipeBodyStream(
       const { value } = result;
       left -= value?.byteLength ?? 0;
       // A request read from its handler on: not into the buffer, whose reader's throw nobody hears here.
-      const { readableFlowing } = target as { readonly readableFlowing?: boolean | null };
-      if (first && readableFlowing && reading === undefined && target instanceof IncomingMessage)
-        await new Promise((resolve) => target.once('resume', resolve));
+      // The tick `resume` queued starts the reading: this one comes after it.
+      if (first && target instanceof IncomingMessage && resumes(target))
+        await new Promise<void>((resolve) => deferTick(resolve));
       if (target.destroyed || target._dumped || !value?.byteLength) continue;
       // A pending read can finish after destroy. Never start a second read
       // just to discover whether a full buffer is the last one.

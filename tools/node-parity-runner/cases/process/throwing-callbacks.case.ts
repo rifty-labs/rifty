@@ -48,6 +48,24 @@ const server = http.createServer((req, res) => {
   });
   call('/one').then(() => call('/two')).then(() => call('/upload', 'one')).then(() => call('/domain', 'one')).then(() => server.close());
 });`),
+  // A request whose listeners the program takes away as it begins to read.
+  'http-removed-listeners.js': program(`const http = require('node:http');
+const forms = {
+  '/all': (req) => { req.on('data', () => say('first')); req.removeAllListeners(); req.on('data', (chunk) => say(chunk)); },
+  '/resume': (req) => { req.on('data', (chunk) => say(chunk)); req.removeAllListeners('resume'); },
+  '/dump': (req) => { req.removeAllListeners(); req.resume(); },
+};
+const server = http.createServer((req, res) => {
+  forms[req.url](req);
+  req.on('end', () => { say(req.url, 'end'); res.end(); });
+}).listen(0, async () => {
+  for (const path of Object.keys(forms)) for (const wait of [0, 20]) await new Promise((resolve) => {
+    const req = http.request({ port: server.address().port, path, agent: false, method: 'POST' }, (res) => res.resume().on('end', resolve));
+    req.flushHeaders();
+    setTimeout(() => req.end('body'), wait);
+  });
+  server.close();
+});`),
   // A body's later chunk, told from where the transport delivers it: uncaught too, and the message ends.
   'http-data.js': program(`const http = require('node:http');
 const server = http.createServer((req, res) => {
