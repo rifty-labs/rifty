@@ -10,7 +10,7 @@ import type { AskedPath } from './path.ts';
 export function hardLink(view: LinkResolvingFsSync, existing: AskedPath, to: AskedPath): never {
   view.lookup(existing, false);
   const { entry, name, slashed } = to;
-  const at = view.canonical(entry, false);
+  const at = view.walkedEntry(to);
   if (name === '' || name === '.' || name === '..' || isTaken(view, at))
     throw new VfsError('EEXIST', entry);
   if (slashed) throw new VfsError('ENOENT', entry);
