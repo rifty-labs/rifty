@@ -144,8 +144,8 @@ export interface InstallOptions {
    * cannot complete leaves the old tree (ADR-0635).
    */
   beforeLink?: () => void;
-  /** Awaited once the tree stands and its scripts have run, before the lock: a cancel meanwhile
-   * takes the tree back, as one during the scripts. */
+  /** Awaited once the tree stands and its scripts have run, before the lock. A cancel meanwhile is
+   * one during the scripts: an install that ran some takes the tree back. */
   beforeLock?: () => Promise<void>;
   /** `beforeLink` clears `node_modules`: a shared command goes where a clean install puts it. */
   replacesTree?: boolean;
@@ -586,7 +586,7 @@ export async function install(
       await (changes?.vacate(path) ?? opts.vfs.rm(joinPath(opts.cwd, path), { force: true }));
     }
     for (const path of removed) await scripts!.remove(joinPath(opts.cwd, path));
-    // A cancel meanwhile is one after the scripts: the tree goes back.
+    // A cancel meanwhile is one during the scripts: where some ran, the tree goes back.
     await opts.beforeLock?.();
     checkpoint();
   } catch (error) {
