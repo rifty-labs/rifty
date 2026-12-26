@@ -6,15 +6,13 @@ import { join } from 'node:path';
 import { MemoryVfs } from '@riftydev/vfs';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import {
-  npmIgnoreScripts,
-  npmRegistry,
+  npmSettings,
   npmTreeOptions,
-  takeIgnoreScripts,
-  takeNpmFlags,
+  splitSettings,
+  validateSettings,
 } from '../../packages/workbench/src/glue/npm-config.ts';
 import { extractNpm } from '../browser-unit/fixtures/npm-express/oracle.ts';
 
-const DEFAULT = 'https://registry.npmjs.org/';
 const VARIABLES = {
   YES: 'true',
   NO: 'false',
@@ -56,17 +54,20 @@ async function npm(...row: Parameters<typeof npmConfig>) {
   return { ignoreScripts: is('ignore-scripts'), registry, words };
 }
 
-async function rifty(rc: string, env: Record<string, string>, args: readonly string[]) {
+async function riftyConfig(rc: string, env: Record<string, string>, typed: readonly string[]) {
   const vfs = new MemoryVfs();
   await vfs.mkdir('/app');
   await vfs.writeFile('/app/.npmrc', rc);
-  const at = { cwd: '/app', env };
-  const { ignoreScripts, rest } = takeIgnoreScripts(args);
-  return {
-    ignoreScripts: await npmIgnoreScripts(vfs, at, ignoreScripts),
-    registry: (await npmRegistry(vfs, at)) ?? DEFAULT,
-    words: rest,
-  };
+  const { settings: args, rest: words } = splitSettings(typed);
+  const config = await npmSettings(vfs, { cwd: '/app', env, args });
+  validateSettings(config);
+  return { config, words };
+}
+
+async function rifty(...row: Parameters<typeof riftyConfig>) {
+  const { config, words } = await riftyConfig(...row);
+  const ignoreScripts = !!config.get('ignore-scripts');
+  return { ignoreScripts, registry: config.get('registry'), words };
 }
 
 const LINES = [
@@ -160,14 +161,11 @@ it.each([
   ['', { npm_config_legacy_peer_deps: 'true', npm_config_force: 'false' }, ['-f', 'ms']],
   ['strict-peer-deps=true', { NPM_CONFIG_STRICT_PEER_DEPS: 'false' }, ['--force', 'false']],
 ])('how peers are placed: .npmrc %j, environment %j, %j', async (rc, env, args) => {
-  const vfs = new MemoryVfs();
-  await vfs.mkdir('/app');
-  await vfs.writeFile('/app/.npmrc', rc);
-  const { flags, rest } = takeNpmFlags(args);
-  const at = { cwd: '/app', env: { ...VARIABLES, ...env } };
+  const variables = { ...VARIABLES, ...env };
+  const { config, words: rest } = await riftyConfig(rc, variables, args);
   const none = { legacyPeerDeps: false, strictPeerDeps: false, force: false };
-  const { is, words } = await npmConfig(rc, at.env, args);
-  expect({ ...none, ...(await npmTreeOptions(vfs, at, flags)) }).toEqual({
+  const { is, words } = await npmConfig(rc, variables, args);
+  expect({ ...none, ...npmTreeOptions(config) }).toEqual({
     legacyPeerDeps: is('legacy-peer-deps'),
     strictPeerDeps: is('strict-peer-deps'),
     force: is('force'),

@@ -125,7 +125,8 @@ export interface RegistryRequestOptions {
   readonly maxBytes?: number;
 }
 
-/** Where an install gets packages. `packageName`: whose tarball, for a registry chosen by name. */
+/** Where an install gets packages. `packageName`: whose tarball (of an
+ * alias, its own name), for a registry chosen by name. */
 export interface PackageRegistry {
   getPackument(name: string, options?: { readonly signal?: AbortSignal }): Promise<Packument>;
   getTarball(

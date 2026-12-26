@@ -101,6 +101,8 @@ interface Row {
   readonly lines: readonly string[];
   /** rifty's words, where the exit code is npm's 1. */
   readonly says?: RegExp;
+  /** The project's own lock has the key. */
+  readonly isKeyInLock?: true;
 }
 const REINSTALL = 'rm -rf node_modules package-lock.json';
 const ROWS: Readonly<Record<string, () => Row>> = {
@@ -183,6 +185,23 @@ const ROWS: Readonly<Record<string, () => Row>> = {
     },
     lines: ['npm ci'],
   }),
+  'an alias: its tarball is not of the scope': () => {
+    const alias = { foo: 'npm:@acme/secret@1.0.0' };
+    const lock = JSON.parse(lockAt(`${at.own}/old`, 'own', ['@acme/secret']));
+    const { '': root, 'node_modules/@acme/secret': locked } = lock.packages;
+    lock.packages = {
+      '': { ...root, dependencies: alias },
+      'node_modules/foo': { name: '@acme/secret', ...locked },
+    };
+    return {
+      files: {
+        '.npmrc': scope('own') + keyed('own', `_authToken=${TOKEN}`),
+        'package.json': JSON.stringify({ name: 'app', version: '1.0.0', dependencies: alias }),
+        'package-lock.json': JSON.stringify(lock),
+      },
+      lines: ['npm ci'],
+    };
+  },
   'a key of the scope in the path': () => ({
     files: { '.npmrc': scope('own') + keyed('own', `_authToken=${TOKEN}`, '/npm/@acme/') },
     lines: ['npm install'],
@@ -325,6 +344,48 @@ const ROWS: Readonly<Record<string, () => Row>> = {
     lines: [`${FROM_FILES}npm ci`],
     says: /<files>\//,
   }),
+  'scope= names the registry of any package': () => ({
+    files: {
+      '.npmrc': `scope=acme\n${scope('own')}${keyed('own', `_authToken=${TOKEN}`)}`,
+    },
+    lines: ['npm install', `${REINSTALL}; npm install --scope @none`],
+  }),
+  'the registry of a scope the project has nothing of is not an address': () => ({
+    files: { '.npmrc': '@unused:registry=${UNSET}\n' },
+    lines: ['npm install'],
+  }),
+  'replace-registry-host=always, a query in the lock': () => ({
+    files: {
+      '.npmrc': `registry=${at.files}/npm/\nreplace-registry-host=always\n`,
+      'package-lock.json': lockAt(`${elsewhere('own')}/npm`, 'files').replaceAll(
+        '.tgz',
+        '.tgz?a=1',
+      ),
+    },
+    lines: [`${FROM_FILES}npm ci`],
+  }),
+  'user:pass@ in the lock, no registry in the settings': () => ({
+    files: {
+      'package-lock.json': lockAt(
+        beside.origin.replace('//', `//joe:${TOKEN}@`),
+        'files',
+      ).replaceAll('files-1.0.0', '1.0.0'),
+    },
+    lines: ['npm ci'],
+    isKeyInLock: true,
+  }),
+  'slashes at the end of the registry': () => ({
+    files: { '.npmrc': `@acme:registry=${at.files}/npm//\n` },
+    lines: ['npm install'],
+  }),
+  '${PWD} is where npm was started': () => ({
+    files: { '.npmrc': 'userconfig=${PWD}/user.npmrc\n', 'user.npmrc': scope('files') },
+    lines: ['npm install'],
+  }),
+  '--registry that is not an address': () => ({
+    lines: [`npm_config_registry=${at.files}/npm/ npm install --registry nope`],
+    says: /^npm warn invalid config registry="nope" set in command line options$/m,
+  }),
   'a script of the project gets no key': () => ({
     files: {
       '.npmrc': scope('own') + keyed('own', `_authToken=${TOKEN}`),
@@ -375,7 +436,8 @@ async function play(who: 'npm' | 'coi' | 'no-coi', { files, lines }: Row) {
         (id) => /from \w+/.exec(installed[`node_modules/${id}/package.json`] ?? '')?.[0],
       ),
       asked: [...new Set(asked)].map((line) => line.trim()).sort(),
-      isSecretAskedOfCommon: now.some((path) => path.startsWith('@acme/secret')),
+      // Of tarballs `from` tells: npm's log is read without them.
+      isSecretAskedOfCommon: now.includes('@acme/secret'),
       resolved: [...(lock ?? '').matchAll(/"resolved": ?"([^"]+)"/g)].map(([, url]) => hide(url!)),
       leaks: SECRETS.filter((secret) => written.some((text) => text.includes(secret))),
     });
@@ -390,7 +452,8 @@ it.each(Object.keys(ROWS))('%s', async (name) => {
     await play('coi', row),
     await play('no-coi', row),
   ];
-  expect(npm.steps.flatMap((step) => (step as { leaks: string[] }).leaks)).toEqual([]);
+  if (!row.isKeyInLock)
+    expect(npm.steps.flatMap((step) => (step as { leaks: string[] }).leaks)).toEqual([]);
   expect(coi.steps).toEqual(npm.steps);
   expect(noCoi.steps).toEqual(npm.steps);
   if (row.says) {
@@ -410,6 +473,7 @@ it.each([
     ['username=joe', `_password=${Buffer.from([0xe9]).toString('base64')}`],
   ],
   ['_password as base64url, unpadded', '', ['username=joe', '_password=Pz8-_w']],
+  ['_password that is not base64', '', ['username=joe', '_password=a$b!c d=e']],
 ])('Basic is written as npm writes it: %s', async (_name, login, keys) => {
   const npmrc =
     scope('own').replace('//', `//${login}`) + keys.map((key) => keyed('own', key)).join('');
@@ -446,20 +510,44 @@ it.each([
     '.npmrc': `registry=http://own.test/npm\n@acme:registry=http://own.test/a\nforce=true\ncustom=\${HOME}/x\n@login:registry=http://joe:${TOKEN}@own.test/\n//own.test/:_authToken=${TOKEN}\n`,
   };
   const line = `HOME=/nowhere ${FROM_FILES}npm config get ${keys}`;
-  // npm warns of `custom` there.
-  const npm = await beside.npm(files, `${line} 2>/dev/null`);
+  const npm = await beside.npm(files, line);
   const rifty = await beside.riftyOn('coi')(files, line);
   expect(rifty.code).toBe(npm.code);
   if (npm.code === 0) expect(rifty.output).toBe(npm.output);
-  else expect(rifty.output).toMatch(/^npm: the \S+ option is protected, and cannot be retrieved/);
+  else expect(rifty.output).toMatch(/^npm: the \S+ option is protected, and cannot be retrieved/m);
   expect(rifty.output).not.toContain(TOKEN);
 });
 
 it.each(['1', '0', 'yes', 'null', ''])('npm config get of force=%s', async (value) => {
   const files = { '.npmrc': `force=${value}\nregistry=\n` };
   const line = `${FROM_FILES}npm config get force registry`;
-  const npm = await beside.npm(files, `${line} 2>/dev/null`);
+  const npm = await beside.npm(files, line);
   expect(await beside.riftyOn('coi')(files, line)).toMatchObject({ code: 0, output: npm.output });
+});
+
+it('a setting before the command', async () => {
+  const line = 'npm --registry http://flag.test config get registry';
+  expect((await beside.riftyOn('coi')({}, line)).output).toBe((await beside.npm({}, line)).output);
+});
+
+it.each([
+  ['registry=https://registry.npmjs.org', ''],
+  ['registry=https://registry.npmjs.org/', ''],
+  ['registry=http://own.test', ''],
+  ['registry=http://own.test', '--registry http://flag.test'],
+  ['scope=acme\nsave-exact=true\ncache=~/c', '--reg https://registry.npmjs.org'],
+])('what npm tells a script of its settings: %j %s', async (npmrc, flag) => {
+  const files = {
+    'package.json': '{"name":"a","version":"1.0.0","scripts":{"p":"env"}}',
+    '.npmrc': `${npmrc}\nuserconfig=~/user.npmrc\n`,
+  };
+  const line = `HOME=/nowhere ${FROM_FILES}npm run p ${flag}`;
+  // The others are the harness's, or of where npm is.
+  const of = (output: string) =>
+    output.match(/^npm_config_(?:registry|scope|save|userconfig|init|noproxy)\w*=.*$/gm)?.sort();
+  const npm = of((await beside.npm(files, line)).output);
+  expect(npm).toContain('npm_config_userconfig=/nowhere/user.npmrc');
+  expect(of((await beside.riftyOn('coi')(files, line)).output)).toEqual(npm);
 });
 
 it('npm run keeps the registry flags from the script', async () => {
@@ -471,24 +559,26 @@ it('npm run keeps the registry flags from the script', async () => {
   expect((await beside.riftyOn('coi')(files, line)).output).toBe(npm.output);
 });
 
-it.each(['=', ' '])(
-  'a refused command is named without the key in it: --key%svalue',
-  async (by) => {
-    const rifty = beside.riftyOn('coi');
-    const key = `--//own.test/:_authToken${by}${TOKEN}`;
-    for (const line of [
-      `npm install --_authToken${by}${TOKEN}`,
-      `npm install ${key}x --nope`,
-      `npm ci --_password${by}${TOKEN}`,
-      `npm uninstall plain --_auth${by}${TOKEN}`,
-      `npm config get registry --_authToken${by}${TOKEN}`,
-      `npm --_authToken${by}${TOKEN} install`,
-      `npm ${key} nope`,
-      `npm run --_authToken${by}${TOKEN} x`,
-    ]) {
-      const { code, output } = await rifty({}, line);
-      expect([line, code]).toEqual([line, 1]);
-      expect(output).not.toContain(TOKEN);
-    }
-  },
-);
+it.each([
+  ['--', '='],
+  ['--', ' '],
+  ['-', '='],
+  ['-', ' '],
+])('a refused command is named without the key in it: %skey%svalue', async (dash, by) => {
+  const rifty = beside.riftyOn('coi');
+  const key = `${dash}//own.test/:_authToken${by}${TOKEN}`;
+  for (const line of [
+    `npm install ${dash}_authToken${by}${TOKEN}`,
+    `npm install ${key}x --nope`,
+    `npm ci ${dash}_password${by}${TOKEN}`,
+    `npm uninstall plain ${dash}_auth${by}${TOKEN}`,
+    `npm config get registry ${dash}_authToken${by}${TOKEN}`,
+    `npm ${dash}_authToken${by}${TOKEN} install`,
+    `npm ${key} nope`,
+    `npm run ${dash}_authToken${by}${TOKEN} x`,
+  ]) {
+    const { code, output } = await rifty({}, line);
+    expect([line, code]).toEqual([line, 1]);
+    expect(output).not.toContain(TOKEN);
+  }
+});

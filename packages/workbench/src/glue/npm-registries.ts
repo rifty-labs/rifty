@@ -5,8 +5,7 @@
  */
 import { fetchHost } from '@riftydev/io/internal/primitives';
 import { type PackageRegistry, RegistryClient } from '@riftydev/npm-client';
-import type { Vfs } from '@riftydev/vfs';
-import { NPM_REGISTRY, type NpmConfigSource, npmrcFiles, readNpmConfig } from './npm-config.ts';
+import { NPM_REGISTRY, type NpmSettings } from './npm-config.ts';
 
 interface Address {
   readonly url: URL;
@@ -24,33 +23,14 @@ function addressOf(text: string, setting: string): Address {
     : { url };
 }
 
-/** UTF-8 on both sides, as npm's `auth.js` writes it. */
-function loginOf(name: string, password: string, setting: string): string {
-  if (!/^(?:[\w+/-]{4})*(?:[\w+/-]{2,3}=*)?$/.test(password))
-    throw new Error(`the ${setting} of npm's settings is not base64`);
-  const base64 = password.replaceAll('-', '+').replaceAll('_', '/').replaceAll('=', '');
-  const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
-  const login = new TextEncoder().encode(`${name}:${new TextDecoder().decode(bytes)}`);
-  return btoa(String.fromCharCode(...login));
-}
-
 /** `own`: npm's settings name a registry that is not the connected one: the resolver knows no other. */
-export async function projectRegistry(
-  vfs: Vfs,
-  source: NpmConfigSource,
-  flags: Readonly<Record<string, string>>,
+export function projectRegistry(
+  config: NpmSettings,
   connected: RegistryClient,
-): Promise<{ readonly registry: PackageRegistry; readonly own: boolean }> {
-  const config = await readNpmConfig(vfs, source);
-  const setting = (key: string) => flags[key] || config.get(key)?.value || undefined;
-  // On demand: a sandbox may be composed without net.
-  const { connectedRegistry } = await import('./connected-registry.ts');
-  const home = connectedRegistry() ?? NPM_REGISTRY;
-  // An empty one is no address in npm either.
-  const common = addressOf(flags.registry || (config.get('registry')?.value ?? home), 'registry');
-  assertKeysHaveHosts(await npmrcFiles(vfs, source), common.url);
-  const keys = [...Object.keys(flags), ...config.keys()];
-  if (!keys.some((key) => /^\/\/|registry/.test(key))) return { registry: connected, own: false };
+): { readonly registry: PackageRegistry; readonly own: boolean } {
+  const setting = (key: string) => (config.get(key) as string | null | undefined) || undefined;
+  const home = (config.get('registry', 'builtin') as string | undefined) ?? NPM_REGISTRY;
+  const common = addressOf(setting('registry') ?? NPM_REGISTRY, 'registry');
 
   const served = [NPM_REGISTRY, home].map((address) => new URL(address).host);
   /** Where the proxy has it. */
@@ -58,54 +38,54 @@ export async function projectRegistry(
     if (served.includes(host)) return `${connected.baseUrl}${pathname}${search}`;
     return `${href}/`.startsWith(`${connected.baseUrl}/`) ? href : undefined;
   };
+  const isConnected = (url: URL) => proxied(url)?.replace(/\/+$/, '') === connected.baseUrl;
+  /** npm-registry-fetch's `pickRegistry`. */
   const registryOf = (name: string): Address => {
-    const key = name.startsWith('@') ? `${name.split('/')[0]}:registry` : 'registry';
-    const own = setting(key);
-    return own ? addressOf(own, key) : common;
+    const scopes = [name.startsWith('@') ? name.split('/')[0] : undefined, setting('scope')];
+    for (const scope of scopes) {
+      const key = scope && `${scope.replace(/^@?/, '@')}:registry`;
+      const own = key && setting(key);
+      if (own) return addressOf(own, key);
+    }
+    return common;
   };
 
-  /** The key of the nearest address above `url`, else that of the registry on the same host. */
-  const keyOf = (url: URL, registry: URL): string | undefined => {
-    for (let at = `//${url.host}${url.pathname}`; at !== '//'; at = at.replace(/([^/]+|\/)$/, '')) {
-      const token = setting(`${at}:_authToken`);
-      if (token) return `Bearer ${token}`;
-      const auth = setting(`${at}:_auth`);
-      if (auth) return `Basic ${auth}`;
-      const [name, password] = [setting(`${at}:username`), setting(`${at}:_password`)];
-      if (name && password) return `Basic ${loginOf(name, password, `${at}:_password`)}`;
-    }
-    const isElsewhere = url.host !== registry.host || url.href === registry.href;
-    return isElsewhere ? undefined : keyOf(registry, registry);
-  };
-  /** Refused here, by node-fetch's rule: the browser's error may quote it. */
-  const authorizationOf = ({ url, basic }: Address, registry = url): string | undefined => {
-    const key = keyOf(url, registry) ?? basic;
+  const settings = config.list[0]!;
+  /** A key no header can carry is refused here, by node-fetch's rule: the browser's error may quote it. */
+  const authorizationOf = ({ url, basic }: Address, name = ''): string | undefined => {
+    const spec = { scope: name.startsWith('@') ? name.split('/')[0] : undefined };
+    const { token, auth } = config.npm.getAuth(
+      url.href,
+      Object.assign(Object.create(settings), { spec }),
+    );
+    const key = token ? `Bearer ${token}` : auth ? `Basic ${auth}` : basic;
     if (key === undefined || /^[\t\x20-\x7e\x80-\xff]*$/.test(key)) return key;
     throw new Error(`the key for ${url.origin}/ has a character no HTTP header can carry`);
   };
 
-  /** Arborist's: a lock names npm's registry for whichever is the common one. */
+  /** Arborist's, then pacote's `remote.js`: a lock names npm's registry for whichever is the common one. */
   const replaced = (resolved: URL): URL => {
     const set = setting('replace-registry-host') ?? 'npmjs';
+    const host = set === 'npmjs' ? 'registry.npmjs.org' : set;
     const from = URL.canParse(set) ? new URL(set) : undefined;
-    const host = from?.hostname ?? (set === 'npmjs' ? 'registry.npmjs.org' : set);
     const under = (path: string, prefix: string) =>
       path === prefix || path.startsWith(`${prefix}/`);
     const [prefix, path] = [from?.pathname, common.url.pathname].map((it) =>
       it?.replace(/\/$/, ''),
     );
-    // With a port in it: pacote's `remote.js`.
-    if (set === resolved.host && host !== resolved.hostname)
-      return new URL(resolved.pathname, common.url);
-    if (set !== 'always' && host !== resolved.hostname) return resolved;
-    if (prefix && !under(resolved.pathname, prefix)) return resolved;
     const url = new URL(resolved);
-    url.protocol = common.url.protocol;
-    url.hostname = common.url.hostname;
-    url.port = common.url.port;
-    if (prefix) url.pathname = path + url.pathname.slice(prefix.length);
-    else if (path && !under(url.pathname, path)) url.pathname = path + url.pathname;
-    return url;
+    const isHost = set === 'always' || (from?.hostname ?? host) === url.hostname;
+    if (isHost && (!prefix || under(url.pathname, prefix))) {
+      url.protocol = common.url.protocol;
+      url.hostname = common.url.hostname;
+      url.port = common.url.port;
+      if (prefix) url.pathname = path + url.pathname.slice(prefix.length);
+      else if (path && !under(url.pathname, path)) url.pathname = path + url.pathname;
+    }
+    if (set !== 'always' && host !== url.host) return url;
+    const at = new URL(common.url);
+    at.pathname = url.pathname;
+    return at;
   };
 
   const direct = (baseUrl: string, authorization: string | undefined) =>
@@ -136,18 +116,16 @@ export async function projectRegistry(
     return code || error.name === 'SyntaxError' ? because(at) : error;
   };
 
-  const isConnected = (url: URL) => proxied(url)?.replace(/\/$/, '') === connected.baseUrl;
-
   const registry: PackageRegistry = {
     async getPackument(name, options) {
       const { url, basic } = registryOf(name);
-      const asked = `${url.href.replace(/\/$/, '')}/${name.replace('/', '%2f')}`;
-      const key = authorizationOf({ url: new URL(asked), basic }, url);
+      const asked = `${url.href.replace(/\/+$/, '')}/${name.replace('/', '%2f')}`;
+      const key = authorizationOf({ url: new URL(asked), basic }, name);
       const viaProxy = proxied(url);
       const client = isConnected(url)
         ? connected
         : viaProxy === undefined
-          ? direct(url.href, key)
+          ? direct(url.href.replace(/\/+$/, ''), key)
           : new RegistryClient({ baseUrl: viaProxy });
       return await client.getPackument(name, options).catch((error) => {
         throw explained(error, url, key, viaProxy);
@@ -155,41 +133,24 @@ export async function projectRegistry(
     },
     async getTarball(resolved, options = {}) {
       const { url, basic } = addressOf(resolved, 'package address');
-      const from = registryOf(options.packageName ?? '').url;
       const at = replaced(url);
-      const key = authorizationOf({ url: at, basic }, from);
+      const from = registryOf(options.packageName ?? '').url;
+      const key = authorizationOf({ url: at, basic }, options.packageName);
       const viaProxy = proxied(at);
-      const client = viaProxy === undefined ? direct(at.href, key) : connected;
+      // The connected registry may name another host: its client knows the way there.
+      const isDirect = viaProxy === undefined && (key || !isConnected(from));
+      const client = isDirect ? direct(at.href, key) : connected;
       return await client.getTarball(viaProxy ?? at.href, options).catch((error) => {
         throw explained(error, new URL('/', at), key, viaProxy);
       });
     },
   };
-  const named = keys.filter((key) => key === 'registry' || /^@.+:registry$/.test(key));
-  const own = named.some((key) => {
-    const address = setting(key);
-    return address !== undefined && !isConnected(addressOf(address, key).url);
-  });
+  let own = !isConnected(common.url);
+  // All of them: each source inherits from the one below.
+  for (const key in settings) {
+    const address = /^@.+:registry$/.test(key) ? setting(key) : undefined;
+    // One that is not an address fails a package of its scope alone.
+    own ||= !!address && !(URL.canParse(address) && isConnected(new URL(address)));
+  }
   return { registry, own };
-}
-
-/** npm takes no key that does not say whose it is (@npmcli/config `validate`), file by file. */
-function assertKeysHaveHosts(files: Awaited<ReturnType<typeof npmrcFiles>>, registry: URL): void {
-  const refused = ['_authtoken', '-authtoken', '_auth', '_authToken', 'username', '_password'];
-  const problems = files.flatMap(({ from, entries }) =>
-    refused
-      .filter((key) => entries.get(key))
-      .map((key) => {
-        const where = `${from === '.npmrc' ? 'project' : 'user'} config`;
-        const pair = { username: '_password', _password: 'username' }[key];
-        if (/authtoken/.test(key) || (pair && !entries.get(pair)))
-          return `\`${key}\` is not allowed in ${where}`;
-        const to = `//${registry.host}${new URL('.', registry).pathname}:${key}`;
-        return `\`${key}\` must be renamed to \`${to}\` in ${where}`;
-      }),
-  );
-  if (problems.length > 0)
-    throw Object.assign(new Error(`Invalid auth configuration found: ${problems.join(', ')}`), {
-      code: 'ERR_INVALID_AUTH',
-    });
 }

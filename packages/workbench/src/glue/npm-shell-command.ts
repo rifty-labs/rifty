@@ -1,11 +1,9 @@
 import {
   type NpmContext,
-  type NpmFlags,
+  type NpmSettings,
   joinFlagValues,
-  npmIgnoreScripts,
   npmTreeOptions,
-  takeNpmFlags,
-  takeRegistryFlags,
+  settingsOf,
   withoutKey,
 } from './npm-config.ts';
 import { installNotKeptReason, reportInstallError } from './npm-install-report.ts';
@@ -259,9 +257,6 @@ function installFlagKind(
 export interface ParsedNpmInstallRequest {
   /** `npm uninstall`: `packageSpecs` leave package.json. */
   readonly uninstall?: true;
-  readonly flags: NpmFlags;
-  /** `--registry`, `--@scope:registry`, by their names. */
-  readonly registry?: Readonly<Record<string, string>>;
   /** `npm ci`: exactly the lock. npm ignores its operands and save flags. */
   readonly ci?: true;
   readonly target: 'dependencies' | 'devDependencies';
@@ -274,6 +269,7 @@ export type ParsedNpmInstallResult =
   | { readonly status: 'ready'; readonly request: ParsedNpmInstallRequest }
   | { readonly status: 'rejected'; readonly message: string };
 
+/** `specs`: without the settings (`splitSettings`). */
 export function parseNpmInstallRequest(
   specs: readonly string[],
   command: NpmInstallCommand | undefined,
@@ -282,9 +278,7 @@ export function parseNpmInstallRequest(
   let prefer: 'online' | undefined;
   let saveExact = false;
   const pkgSpecs: string[] = [];
-  const { registry, rest: words } = takeRegistryFlags(specs);
-  const { flags, rest } = takeNpmFlags(words);
-  for (const spec of joinFlagValues(rest)) {
+  for (const spec of joinFlagValues(specs)) {
     if (command === 'uninstall' && UNINSTALL_SAVE_FLAG.test(spec)) continue;
     if (spec.startsWith('-')) {
       const kind = installFlagKind(spec);
@@ -316,7 +310,6 @@ export function parseNpmInstallRequest(
       target,
       ...(saveExact ? { saveExact } : {}),
       ...(prefer ? { prefer } : {}),
-      ...{ flags, registry },
       ...(command === 'uninstall' ? { uninstall: true as const } : {}),
       ...(command === 'ci' ? { ci: true as const } : {}),
       packageSpecs: command === 'ci' ? [] : pkgSpecs,
@@ -378,13 +371,12 @@ async function runInstall(
 
 /** Packages from the registries of npm's settings. The resolver only knows the connected one. */
 async function withProjectRegistry(
-  { registry: flags = {} }: ParsedNpmInstallRequest,
-  ctx: NpmContext,
+  config: NpmSettings,
   deps: NpmInstallOperationDeps,
 ): Promise<Omit<NpmInstallOperationDeps, 'registry'> & Pick<InstallOptions, 'registry'>> {
   if (deps.registry === undefined) return deps;
   const { projectRegistry } = await import('./npm-registries.ts');
-  const { registry, own } = await projectRegistry(deps.vfs, ctx, flags, deps.registry);
+  const { registry, own } = projectRegistry(config, deps.registry);
   return own ? { ...deps, registry, resolverUrl: undefined } : { ...deps, registry };
 }
 
@@ -409,7 +401,8 @@ export async function executeNpmInstallOperation(
   const { target, prefer, packageSpecs: pkgSpecs } = request;
   const log = npmLog(ctx);
   if (ctx.signal?.aborted) throw ctx.signal.reason;
-  const deps = await withProjectRegistry(request, ctx, hostDeps);
+  const config = await settingsOf(hostDeps.vfs, ctx);
+  const deps = await withProjectRegistry(config, hostDeps);
   if (deps.registry === undefined && deps.resolverUrl !== undefined)
     throw new TypeError('Eddy acquisition requires a registry');
 
@@ -474,8 +467,8 @@ export async function executeNpmInstallOperation(
     return { ...pkg, raw, ...maps };
   };
 
-  const ignoreScripts = await npmIgnoreScripts(deps.vfs, ctx, request.flags['ignore-scripts']);
-  const npmOptions = await npmTreeOptions(deps.vfs, ctx, request.flags);
+  const ignoreScripts = !!config.get('ignore-scripts');
+  const npmOptions = npmTreeOptions(config);
   const nothingToInstall =
     !request.ci &&
     pkgSpecs.length === 0 &&

@@ -77,7 +77,10 @@ function normalizeRecords(
 /** A key in an npm flag or variable, and `user:pass@`: used once, never kept. */
 const withoutKeys = (command: string): string =>
   command
-    .replace(/((?:--|npm_config_)(?:[^\s=]*:)?_\w+(?:=|\s+))("[^"]*"|'[^']*'|\S+)/gi, '$1***')
+    .replace(
+      /((?:(?<![^\s"'])-+|npm_config_)(?:[^\s=]*:)?_\w+(?:=|\s+))("[^"]*"|'[^']*'|\S+)/gi,
+      '$1***',
+    )
     .replace(/:\/\/[^/\s@]*@/g, '://***@');
 
 function parseHistory(raw: string): TerminalHistoryRecord[] {

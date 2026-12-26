@@ -23,8 +23,18 @@ proxy of the embedder has no such limit, and is someone else's server.
 - A refusal names the registry and the reason. It never goes on to the common registry.
 - A project with a registry of its own does not ask Eddy: it resolves against the connected one, and
   the names of private packages are not its business.
-- `.npmrc` is read where it lies, on each command; a key is in no lock, log, error or environment
+- npm's own code reads the settings: `@npmcli/config`, `auth.js` of npm-registry-fetch and
+  `@npmcli/redact` of 11.21.3 (ISC; bundled by `tools/publishing/generate-npm-arborist.mjs`, licenses
+  beside the bundle). Two reviews of our own reader each found more places where it was not npm:
+  files, `${NAME}`, defaults, `scope`, what scripts are told. The host gives it the files
+  (`glue/npm-config/npm-config-loader.ts`) and keeps the choice of the project's directory. 21 KB
+  gzip, loaded by a command that is npm; the start does not grow.
+- The settings are read where they lie, on each command; a key is in no lock, log, error or environment
   that npm keeps it out of.
+- The stored terminal history and `ps` have `***` for a key given in a command (`--//host/:_authToken`,
+  `user:pass@`). bash writes the line to its history file as typed. Here that file is the site's
+  storage: any script of the origin reads it, and the user does not see it is there. The cost: after a
+  reload the key is typed again.
 
 Not taken: a key through the proxy by the embedder's consent. It would make every deployment of
 rifty a holder of its users' keys; an own registry can allow the page's origin instead.

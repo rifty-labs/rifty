@@ -1,11 +1,13 @@
 /** The installs nobody typed ask the registry of `.npmrc` too, and the resolver nothing. */
 import { readFile } from 'node:fs/promises';
+import { RIFTY_ACCOUNT } from '@riftydev/runtime-js/internal';
 import { createMemoryFs, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createProxiedRegistryClient } from '../glue/registry-fetch.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { installToolchainPackages } from './no-coi-toolchain-install.ts';
 import { createOwnerPackageState } from './owner-package-state.ts';
+import { settingsOfOpened } from './owner-userconfig.ts';
 import { createOwnerVfsAuthorityComposition } from './owner-vfs-authority.ts';
 
 const ROOT = '/work/project';
@@ -40,6 +42,7 @@ it.each([
   ['the user’s', '/work/guest/home/.npmrc', undefined],
   ['the user’s, in the project', `${ROOT}/user.npmrc`, './user.npmrc'],
   ['the user’s, in HOME', '/work/guest/home/user.npmrc', '~/user.npmrc'],
+  ['the user’s, in $HOME', '/work/guest/home/user.npmrc', '${HOME}/user.npmrc'],
   ['none', undefined, undefined],
 ])(
   'COI: opening a project with a registry in .npmrc: %s',
@@ -93,12 +96,29 @@ it.each([
   },
 );
 
-it('no-COI: toolchain.install of a project with a registry in .npmrc', async () => {
+it.each([
+  ['.npmrc', `${ROOT}/.npmrc`],
+  ['${HOME}', `${RIFTY_ACCOUNT.homedir}/user.npmrc`],
+])('no-COI: toolchain.install of a project with a registry in %s', async (_name, npmrc) => {
   const { vfs, fsSync } = createMemoryFs();
   setSyncMirror(fsSync, { async: vfs });
   await vfs.mkdir(ROOT, { recursive: true });
   await vfs.writeFile(`${ROOT}/package.json`, manifest);
-  await vfs.writeFile(`${ROOT}/.npmrc`, NPMRC);
+  await vfs.mkdir(RIFTY_ACCOUNT.homedir, { recursive: true });
+  await vfs.writeFile(`${ROOT}/.npmrc`, 'userconfig=${HOME}/user.npmrc\n');
+  await vfs.writeFile(npmrc, NPMRC);
   await installToolchainPackages({ cwd: ROOT, registryUrl }, new SyncMirrorVfs());
   expect(asked).toEqual(FROM_OWN);
 });
+
+it.each(['/elsewhere/user.npmrc', '${NOT_IN_A_LOGIN}/user.npmrc'])(
+  'COI: opening a project whose userconfig is out of its reach is refused by name: %s',
+  async (userconfig) => {
+    const { vfs } = createMemoryFs();
+    await vfs.mkdir(ROOT, { recursive: true });
+    await vfs.writeFile(`${ROOT}/.npmrc`, `userconfig=${userconfig}\n`);
+    await expect(settingsOfOpened(vfs, ROOT)).rejects.toThrow(
+      'Not implemented: npm.config.userconfig',
+    );
+  },
+);

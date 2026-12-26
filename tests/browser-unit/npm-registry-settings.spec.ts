@@ -1,14 +1,16 @@
-import { type Page, test } from '@playwright/test';
+import { type Page, expect, test } from '@playwright/test';
 import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
 import {
   bootOwner,
   closeOwner,
   execLine,
+  execLineKeys,
   gotoHarness,
   sealedWorkbenchFixtureUrl,
 } from './fixtures.ts';
 import {
   type Lines,
+  TOKEN,
   playImageNpm,
   playPrivateRegistry,
 } from './fixtures/npm-registry-settings/scenario.ts';
@@ -47,13 +49,45 @@ test('a scope’s own registry: with its key, without CORS, moved, from ~/.npmrc
   await playPrivateRegistry(page, opened(page, {}));
 });
 
-test('npm of the image asks the registry of .npmrc: view, outdated, audit', async ({ page }) => {
+const withImage = async (page: Page) => {
   const image = buildNpmImage();
   await page.context().route('**/assets/npm.bin', (route) => route.fulfill({ body: image }));
-  const host = {
+  return opened(page, {
     npmImageUrl: '/assets/npm.bin',
-    npmImageMode: 'fallback' as const,
+    npmImageMode: 'fallback',
     registryOrigin: 'https://registry.npmjs.org',
-  };
-  await playImageNpm(page, opened(page, host));
+  });
+};
+
+test('npm of the image asks the registry of .npmrc: view, outdated, audit', async ({ page }) => {
+  await playImageNpm(page, await withImage(page));
+});
+
+test('ps of a running npm of the image has no key of its command line', async ({ page }) => {
+  let release = () => {};
+  const asked = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  // Both run until `ps` is read.
+  await page.context().route('https://npm.acme.test/**', async (route) => {
+    await asked;
+    await route.abort();
+  });
+  const lines = await (await withImage(page))({
+    '.npmrc': 'registry=https://npm.acme.test/\nfetch-retries=0\n',
+  });
+  const view = (by: string) => `npm view plain version --//npm.acme.test/:_authToken${by}${TOKEN}`;
+  try {
+    for (const by of ['=', ' ']) await execLineKeys(page, `${view(by)} &`, []);
+    let listed = '';
+    await expect(async () => {
+      listed = (await lines(['ps']))[0]!.out;
+      expect(listed.match(/ npm view plain version /g), listed).toHaveLength(2);
+    }).toPass({ timeout: 20_000 });
+    expect(listed).not.toContain(TOKEN);
+    expect(listed).toContain(':_authToken=***\n');
+    expect(listed).toContain(':_authToken ***\n');
+  } finally {
+    release();
+  }
 });

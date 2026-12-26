@@ -1,10 +1,10 @@
 import { type InstallResult, install } from '@riftydev/npm-client';
 import { shadowSubstitutionPlanForInstallResult } from '@riftydev/npm-client/internal';
-import type { ToolchainInstallRequest } from '@riftydev/runtime-js/internal';
+import { RIFTY_LOGIN_ENV, type ToolchainInstallRequest } from '@riftydev/runtime-js/internal';
 import type { PackageRuntimeBinding as WorkbenchRuntimeBinding } from '@riftydev/shadow-registry/runtime';
-import type { CommandContext } from '@riftydev/shell';
 import type { Vfs } from '@riftydev/vfs';
 import { normalizePath } from '@riftydev/vfs/internal';
+import type { NpmContext } from '../glue/npm-config.ts';
 import type { PackageScriptStarter } from '../glue/npm-install-scripts.ts';
 import type { ParsedNpmInstallRequest } from '../glue/npm-shell-command.ts';
 import { createProxiedRegistryClient } from '../glue/registry-fetch.ts';
@@ -19,7 +19,7 @@ export async function installToolchainPackages(
   vfs: Vfs,
   npm?: {
     readonly request: ParsedNpmInstallRequest;
-    readonly context: CommandContext;
+    readonly context: NpmContext;
     readonly packageScripts?: PackageScriptStarter;
     readonly keptTree?: boolean;
   },
@@ -34,8 +34,11 @@ export async function installToolchainPackages(
   let packageJsonText: string | undefined;
   if (npm === undefined) {
     const { projectRegistry } = await import('../glue/npm-registries.ts');
+    const { npmSettings, validateSettings } = await import('../glue/npm-config.ts');
     const { cwd } = input;
-    const project = await projectRegistry(vfs, { cwd }, {}, registry);
+    const settings = await npmSettings(vfs, { cwd, env: RIFTY_LOGIN_ENV });
+    validateSettings(settings);
+    const project = projectRegistry(settings, registry);
     result = await install({ vfs, cwd, registry: project.registry, runtimeTier: 'no-coi' });
   } else {
     // The project command that parsed the request loaded this module: no request here.

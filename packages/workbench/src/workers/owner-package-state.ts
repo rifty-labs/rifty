@@ -58,7 +58,7 @@ import {
   planOwnerSnapshotApplication,
   snapshotManifestConfig,
 } from './owner-snapshot-application.ts';
-import { mayHaveOwnRegistry, userconfigOf } from './owner-userconfig.ts';
+import { mayHaveOwnRegistry, settingsOfOpened } from './owner-userconfig.ts';
 import {
   type AcquisitionProvenance,
   type PackageAcquisitionProject,
@@ -441,14 +441,15 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
                 env: { ...options.nodeWorkerRuntimeEnv },
                 stdout: sink,
                 stderr: sink,
-                userconfig: await userconfigOf(options.vfs, request.project.root),
+                config: await settingsOfOpened(options.vfs, request.project.root),
               };
         if (
           request.type === 'terminal-install' &&
           config !== undefined &&
           hasFirstMaterialization(config)
         ) {
-          const words = [request.command ?? 'install', ...request.argv];
+          const flags = context.config?.args ?? [];
+          const words = [request.command ?? 'install', ...flags, ...request.argv];
           npmLog(context).output(`$ npm ${withoutKey(words.join(' '))}\n`);
         }
         const firstMaterializationKey =

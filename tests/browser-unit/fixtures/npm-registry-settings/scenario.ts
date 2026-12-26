@@ -105,7 +105,10 @@ export async function playPrivateRegistry(
     moved: npmrc('moved'),
     home: '',
   };
-  const files: Record<string, string> = { 'user.npmrc': npmrc('open') };
+  const files: Record<string, string> = {
+    'user.npmrc': npmrc('open'),
+    'home/npm.cjs': `require('child_process').execSync('npm install', { stdio: 'inherit' });\n`,
+  };
   for (const [name, text] of Object.entries(projects)) {
     files[`${name}/package.json`] = manifest;
     files[`${name}/print.cjs`] = print;
@@ -151,6 +154,15 @@ export async function playPrivateRegistry(
     const home = await install('home');
     expect(home.exit, home.out).toBe(0);
     expect(home.asked[0]).toBe(packument('open'));
+
+    // A program's npm, the user's file named from the directory it runs in.
+    asked.length = 0;
+    const [, relayed] = await lines([
+      'rm -r home/node_modules home/package-lock.json ~/.npmrc && mkdir home/in',
+      `(cd home/in && ACME=${TOKEN} npm_config_userconfig=../../user.npmrc node ../npm.cjs)`,
+    ]);
+    expect(relayed!.exit, relayed!.out).toBe(0);
+    expect(asked[0]).toBe(packument('open'));
 
     const said = await lines([
       ...['open', 'moved', 'home'].map((name) => `node ${name}/print.cjs`),

@@ -1,79 +1,25 @@
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { CommandContext } from '@riftydev/shell';
-import type { Vfs } from '@riftydev/vfs';
-import { type NpmContext, npmEnvValue, readNpmConfig } from './npm-config.ts';
+import type { NpmContext } from './npm-config.ts';
 
 const LEVELS = ['silent', 'error', 'warn', 'notice', 'http', 'info', 'verbose', 'silly'];
 const DEFAULT = 'notice';
-const SHORTHANDS: Readonly<Record<string, string>> = {
-  s: 'silent',
-  silent: 'silent',
-  q: 'warn',
-  quiet: 'warn',
-  d: 'info',
-  dd: 'verbose',
-  verbose: 'verbose',
-  ddd: 'silly',
+const SOURCES: Readonly<Record<string, string>> = {
+  env: 'the environment',
+  project: '.npmrc',
+  user: '~/.npmrc',
 };
 
-/** npm's `loglevel` flags: anywhere before `--`, the last one wins, any other next word is the value. */
-export function takeLogLevel(args: readonly string[]): {
-  /** `true`: `--loglevel` without a value. */
-  readonly flag?: string | true;
-  readonly rest: string[];
-} {
-  let flag: string | true | undefined;
-  const rest: string[] = [];
-  for (let index = 0; index < args.length; index += 1) {
-    const arg = args[index]!;
-    if (arg === '--') return { flag, rest: [...rest, ...args.slice(index)] };
-    const [, name = '', value] = /^--?([a-z]+)(?:=(.*))?$/s.exec(arg) ?? [];
-    if (name === 'loglevel')
-      flag = value ?? (args[index + 1] === '--' ? undefined : args[++index]) ?? true;
-    else if (Object.hasOwn(SHORTHANDS, name) && value === undefined) flag = SHORTHANDS[name];
-    else rest.push(arg);
-  }
-  return { flag, rest };
+/** Refused, and said so: npm exits 1 here too, without a word: it has no level to print the error at. */
+export function refusesLogLevel({ config, stderr }: NpmContext): boolean {
+  const level = String(config?.get('loglevel') ?? DEFAULT);
+  if (LEVELS.includes(level)) return false;
+  const from = config?.find('loglevel') ?? '';
+  stderr.write(
+    `npm: invalid loglevel '${level}' in ${SOURCES[from] ?? from}; it is one of ${LEVELS.join(', ')}\n`,
+  );
+  return true;
 }
-
-/**
- * The invocation at npm's `loglevel`: command line, `npm_config_loglevel`, `.npmrc`.
- * A level the environment does not name goes into it, for {@link npmLog} and the scripts; the default
- * only where the other sources say otherwise (npm's `set-envs.js`). Null: refused, and said so.
- */
-export async function atLogLevel(
-  vfs: Vfs,
-  ctx: NpmContext,
-  flag: string | true | undefined,
-): Promise<NpmContext | null> {
-  const flagged = typeof flag === 'string' && LEVELS.includes(flag) ? flag : undefined;
-  const set = (await readNpmConfig(vfs, ctx)).get('loglevel');
-  if (flagged === undefined && set !== undefined && !LEVELS.includes(set.value)) {
-    // npm exits 1 here too, without a word: it has no level to print the error at.
-    ctx.stderr.write(
-      `npm: invalid loglevel '${set.value}' in ${set.from}; it is one of ${LEVELS.join(', ')}\n`,
-    );
-    return null;
-  }
-  const level = flagged ?? set?.value ?? DEFAULT;
-  const known =
-    level === DEFAULT
-      ? (set?.value ?? DEFAULT) === DEFAULT
-      : flagged === undefined && set?.from === 'the environment';
-  // Written last: of two spellings the last one counts.
-  const { npm_config_loglevel: _, ...env } = ctx.env;
-  const leveled = known ? ctx : { ...ctx, env: { ...env, npm_config_loglevel: level } };
-  if (flag !== undefined && flagged === undefined) {
-    const { warn } = npmLog(leveled);
-    warn(`npm warn invalid config loglevel=${JSON.stringify(flag)} set in command line options\n`);
-    warn(`npm warn invalid config Must be one of: ${LEVELS.join(', ')}\n`);
-  }
-  return leveled;
-}
-
-/** npm prints nothing of its own at this level. */
-export const isSilent = (env: CommandContext['env']): boolean =>
-  npmEnvValue(env, 'loglevel') === 'silent';
 
 export interface NpmLog {
   readonly silent: boolean;
@@ -84,14 +30,14 @@ export interface NpmLog {
   error(text: string): void;
 }
 
-/** What the built-in npm prints at the level {@link atLogLevel} left in the env. */
-export function npmLog(ctx: Pick<CommandContext, 'env' | 'stdout' | 'stderr'>): NpmLog {
-  const level = LEVELS.indexOf(npmEnvValue(ctx.env, 'loglevel') ?? DEFAULT);
+/** What the built-in npm prints at its `loglevel`. */
+export function npmLog(ctx: Pick<NpmContext, 'config' | 'stdout' | 'stderr'>): NpmLog {
+  const level = LEVELS.indexOf(String(ctx.config?.get('loglevel') ?? DEFAULT));
   const from = (least: string, stream: CommandContext['stdout']) => (text: string) => {
     if (level >= LEVELS.indexOf(least)) stream.write(text);
   };
   return {
-    silent: isSilent(ctx.env),
+    silent: level === 0,
     output: from('error', ctx.stdout),
     warn: from('warn', ctx.stderr),
     error: from('error', ctx.stderr),

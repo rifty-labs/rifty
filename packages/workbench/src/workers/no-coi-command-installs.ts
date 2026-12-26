@@ -1,5 +1,5 @@
 /** `npm install`, `ci` and `uninstall` of one no-COI project command, typed or started by a program. */
-import type { CommandContext } from '@riftydev/shell';
+import type { NpmContext } from '../glue/npm-config.ts';
 import type { PackageScriptStarter } from '../glue/npm-install-scripts.ts';
 import type { NpmInstallCommand } from '../glue/npm-scripts.ts';
 import type { ParsedNpmInstallRequest } from '../glue/npm-shell-command.ts';
@@ -9,7 +9,7 @@ import { createNpmInstalls } from './npm-install-route.ts';
 /** One install by npm's command line. */
 export interface NoCoiCommandInstall {
   readonly request: ParsedNpmInstallRequest;
-  readonly context: CommandContext;
+  readonly context: NpmContext;
   readonly turns: NoCoiInstallTurns;
   readonly runPackageScript: PackageScriptStarter['run'];
 }
@@ -31,7 +31,7 @@ export function createNoCoiCommandInstalls(
   const turns = createNoCoiInstallTurns();
   const install = async (
     args: readonly string[],
-    context: CommandContext,
+    context: NpmContext,
     command: NpmInstallCommand,
     runPackageScript: PackageScriptStarter['run'],
   ): Promise<number> => {

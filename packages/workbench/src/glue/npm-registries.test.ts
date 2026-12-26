@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { installHttpRegistry } from '@riftydev/net';
 import { MemoryVfs } from '@riftydev/vfs';
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
-import { takeRegistryFlags } from './npm-config.ts';
+import { npmSettings, splitSettings } from './npm-config.ts';
 import { projectRegistry } from './npm-registries.ts';
 import { createProxiedRegistryClient } from './registry-fetch.ts';
 
@@ -31,7 +31,7 @@ async function registryWith(npmrc: string) {
   await vfs.mkdir('/app');
   await vfs.writeFile('/app/.npmrc', npmrc);
   const connected = createProxiedRegistryClient({ proxyPrefix: base });
-  return await projectRegistry(vfs, { cwd: '/app', env: {} }, {}, connected);
+  return projectRegistry(await npmSettings(vfs, { cwd: '/app' }), connected);
 }
 
 const SECRET = 'npm_S3cret';
@@ -91,25 +91,24 @@ it('an address that is not one is named without its text', async () => {
   );
 });
 
-const NO_HEADER = 'the key for http://127.0.0.1:9/ has a character no HTTP header can carry';
-it.each([
-  [`_authToken=${SECRET}я`, NO_HEADER],
-  [`_authToken=${SECRET}\u0001`, NO_HEADER],
-  [
-    `username=joe\n//127.0.0.1:9/:_password=${SECRET}!`,
-    "the //127.0.0.1:9/:_password of npm's settings is not base64",
-  ],
-])('a key that cannot be sent is refused without its text: %j', async (key, message) => {
-  const { registry } = await registryWith(`registry=http://127.0.0.1:9/\n//127.0.0.1:9/:${key}\n`);
-  const error = await registry.getPackument('open').catch((failure) => failure);
-  expect(error.message).toBe(message);
-  expect(error.cause).toBeUndefined();
-});
+it.each([`_authToken=${SECRET}я`, `_authToken=${SECRET}\u0001`])(
+  'a key that cannot be sent is refused without its text: %j',
+  async (key) => {
+    const { registry } = await registryWith(
+      `registry=http://127.0.0.1:9/\n//127.0.0.1:9/:${key}\n`,
+    );
+    const error = await registry.getPackument('open').catch((failure) => failure);
+    expect(error.message).toBe(
+      'the key for http://127.0.0.1:9/ has a character no HTTP header can carry',
+    );
+    expect(error.cause).toBeUndefined();
+  },
+);
 
 // npm 11.21.3: `npm install --@acme:registry <url>` installs the package at that address.
 it('a key that is not npm’s own has its value after = only', () => {
-  expect(takeRegistryFlags(['--@acme:registry', 'http://own.test/', '--reg', 'u'])).toEqual({
-    registry: { registry: 'u' },
+  expect(splitSettings(['--@acme:registry', 'http://own.test/', '--reg', 'u'])).toEqual({
+    settings: ['--reg=u'],
     rest: ['--@acme:registry', 'http://own.test/'],
   });
 });
