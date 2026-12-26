@@ -63,13 +63,13 @@ const git = require('simple-git')();
   console.log(JSON.stringify([kept.total, kept.latest.message]));
 })();
 `;
-const LOG_PROGRAM_OUTPUT = `[3,"one line","HEAD -> main"]
+const LOG_PROGRAM_OUTPUT = `[4,"one line","HEAD -> topic"]
 [1,true]
 ["T",true]
 {"changed":1,"deletions":0,"insertions":1,"files":[{"file":".npmrc","changes":1,"insertions":1,"deletions":0,"binary":false}]}
 [[{"file":".npmrc","changes":1,"insertions":1,"deletions":0,"binary":false}],1]
 [1,"M"]
-[1,"On main: kept"]
+[1,"On topic: kept"]
 `;
 
 // Readings: Node 24.16.0, git 2.53.0, simple-git 3.36.0 on Linux, 2026-12-23.
@@ -158,7 +158,6 @@ const status = async () => {
     expect(await run('node rename.cjs')).toBe('128 "" Not implemented: git.gitfile\n'.repeat(2));
     expect((await execLine(page, 'git branch -m taken')).exit).toBe(128);
     expect(await run('cd .. && git branch --show-current')).toBe('topic\n');
-    await run('git commit -m files');
     await writeOwnerFile(page, '/scratch/.npmrc', `${files['.npmrc']}fund=false\n`);
     await run("git add .npmrc && git commit -m 'one line'");
     await writeOwnerFile(page, '/scratch/.npmrc', '');
