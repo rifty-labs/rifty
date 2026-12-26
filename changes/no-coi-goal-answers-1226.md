@@ -1,1 +1,1 @@
-- Compat streams: the browser's own streams, reachable in a composition without web streams, are outside I5 (it covers Node's surface; user, 2026-12-26). The row points at the epic's goal Decisions and the backlog items that hide browser-only names, no longer at an open question.
+- Compat streams: the browser's own streams, reachable in a composition without web streams, are outside I5 (the browser's surface, not Node's; user, 2026-12-26). The row points at the epic's goal Decisions and the backlog items that hide browser-only names, no longer at an open question.

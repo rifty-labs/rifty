@@ -125,9 +125,10 @@ distribution/no-coi-snapshot-apply-slower-than-install.md). -->
 - I4. One implementation: the full sandbox is the same code composed with everything, and
   every existing no-COI spec passes on it unchanged.
 - I5. Using anything uncomposed, by any way in (a Node module, `npm run`, storage, a child
-  process, a preview), throws an error naming the capability to add. It speaks of Node's surface: what
-  the browser's own APIs still give a program (the browser's streams by `navigator.storage`, by the kept
-  host fetch, by the browser names the toolchain Worker keeps, ADR-0675 §6) is not this invariant's. Where Node's own function
+  process, a preview), throws an error naming the capability to add. What the browser's own APIs give a
+  program under names and members Node does not have is not this invariant's: the browser's surface, not
+  Node's (the browser's streams by `navigator.storage`, by the kept host fetch, by the browser names the
+  toolchain Worker keeps: map item 7, ADR-0675 §6). Where Node's own function
   returns a promise, the error is that promise's rejection. Importing an uncomposed Node
   module still works; a member that is a function in Node can be read, and calling or constructing
   it throws naming the module, the member and the capability; any other member throws on read. No
@@ -192,10 +193,10 @@ evidence, not the user's full conversation; the facts below were checked against
   measurements holds the machine about three hours while `main` moves on (user, 2026-12-24: «ок»).
 - I5 covers every way in, not only Node modules. Weak spot: a little refusal code stays in the set
   (user, 2026-12-24: «ок»).
-- What the browser's own APIs give a program is not I5's: it covers Node's surface. Hiding browser-only
-  names lives in `backlog/runtime-js/guest-browser-only-globals` and
-  `backlog/runtime-js/browser-host-guest-navigator`. Weak spot: code written for the browser can use
-  streams in a set that has none of Node's (user, 2026-12-26: «ок»).
+- What the browser's own APIs give a program under names and members Node does not have is not I5's:
+  the browser's surface, not Node's. Hiding browser-only names lives in
+  `backlog/runtime-js/guest-browser-only-globals` and `backlog/runtime-js/browser-host-guest-navigator`. Weak spot: code
+  written for the browser can use streams in a set that has none of Node's (user, 2026-12-26: «ок»).
 - git is a capability of its own beside shell. Weak spot: a host with shell and git names two
   capabilities (user, 2026-12-24: «ок»). A shell without it answers `git` with the I5 error
   (manager, 2026-12-17; user, 2026-12-26: «ок»).
