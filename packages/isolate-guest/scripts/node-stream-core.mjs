@@ -1,10 +1,10 @@
 /**
  * The guest build's stream core selection (ADR-0575 §7): Node's generated core in place of io's
  * hand-written streams and runtime-js's hand-written fs streams (§3, unit 9-i), in this bundle alone.
- * One realm, one core. Eight modules, the web streams group (ADR-0621), and the readers of
- * `node-crypto.wasm` (ADR-0630), `node-glob.js` (ADR-0640), `node-domain.js` (ADR-0672), `vm-engine.js`
- * (ADR-0654), `module-hooks.js` (ADR-0652) and `node-source-map.js` (ADR-0670), by exact path; a path the
- * build did not reach or an anchor it did not find exactly once fails the build.
+ * One realm, one core. Eight modules, and the readers of `node-crypto.wasm` (ADR-0630),
+ * `node-glob.js` (ADR-0640), `node-domain.js` (ADR-0672), `vm-engine.js` (ADR-0654), `module-hooks.js`
+ * (ADR-0652) and `node-source-map.js` (ADR-0670), by exact path; a path the build did not reach or an
+ * anchor it did not find exactly once fails the build.
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -16,6 +16,7 @@ const CORE = `${ROOT}packages/io/src/streams/node/generated/node-streams.js`;
 const CORE_ZLIB = `${ROOT}packages/io/src/streams/node/generated/node-zlib.js`;
 const STREAM = `${ROOT}packages/runtime-js/src/builtins/process-streams.ts`;
 const ZLIB = `${ROOT}packages/runtime-js/src/builtins/zlib.ts`;
+const WEB_STREAMS = `${ROOT}packages/runtime-js/src/builtins/groups/web-streams.ts`;
 const AMARO = `${ROOT}packages/runtime-js/src/typescript/amaro.ts`;
 const SOURCE_MAP = `${ROOT}packages/runtime-js/src/source-maps/from-file.ts`;
 const SOURCE_MAP_TEXT = `${ROOT}packages/runtime-js/src/source-maps/generated/node-source-map.js`;
@@ -28,7 +29,6 @@ const VM_ENGINE = `${ROOT}packages/runtime-js/src/builtins/vm/engine-from-file.t
 const VM_ENGINE_TEXT = `${ROOT}packages/runtime-js/src/builtins/vm/generated/vm-engine.js`;
 const MODULE_HOOKS = `${ROOT}packages/runtime-js/src/module-loader/hooked-loading-from-file.ts`;
 const MODULE_HOOKS_TEXT = `${ROOT}packages/runtime-js/src/module-loader/generated/module-hooks.js`;
-const WEB_STREAMS = `${ROOT}packages/runtime-js/src/builtins/groups/web-streams.ts`;
 const FS = `${ROOT}packages/runtime-js/src/builtins/fs.ts`;
 const FS_STREAMS = `${ROOT}packages/runtime-js/src/builtins/fs-streams.ts`;
 const GUEST_FS_STREAMS = `${ROOT}packages/isolate-guest/src/guest/node-fs-streams.ts`;
@@ -70,6 +70,13 @@ const LOADS = {
   // Its `class Gzip extends Transform` evaluates at load. The guest's `zlib` is Node's lib/zlib.js
   // on the core (`node-streams.ts` `loadZlib`), and this module's importers register it.
   [ZLIB]: () => ({ contents: 'export default undefined;\n', loader: 'ts' }),
+  // No browser here to install Node's web streams over: `stream/web` is the realm's globals, the
+  // isolate's ceilings (`installCeilingGlobals`).
+  [WEB_STREAMS]: () => ({
+    contents: `import streamWebModule from '../stream-web.ts';
+      export const webStreamsBuiltins = { builtins: { 'stream/web': () => streamWebModule } };\n`,
+    loader: 'ts',
+  }),
   // No file or network to read `node-crypto.wasm` from: keys and signatures are absent here.
   [NODE_CRYPTO]: () => ({
     contents: 'export const nodeCryptoAvailable = false;\nexport const nodeCrypto = undefined;\n',
@@ -82,13 +89,6 @@ const LOADS = {
       export const amaro = () => {
         throw new NotImplementedError('module-loader.typescript', 'this host has no file to read the type stripper from');
       };\n`,
-    loader: 'ts',
-  }),
-  // No browser here to install Node's web streams over: `stream/web` is the realm's globals, the
-  // isolate's ceilings (`installCeilingGlobals`).
-  [WEB_STREAMS]: () => ({
-    contents: `import streamWebModule from '../stream-web.ts';
-      export const webStreamsBuiltins = { builtins: { 'stream/web': () => streamWebModule } };\n`,
     loader: 'ts',
   }),
   [DOMAIN]: heldScript('nodeDomainOver', DOMAIN_TEXT),
