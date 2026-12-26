@@ -27,6 +27,8 @@ const DECLARED: Readonly<Record<string, string>> = {
   // rifty's eager `openAsBlob` (`runtime-js/fs-open-as-blob-eager-read`): a plain Blob, so its
   // type is lower-cased and an overwrite does not make it unreadable.
   'fs.openAsBlob': '"true 3 text/x abc"',
+  // The eager slice beats an in-memory four-part read. Node waits for file I/O.
+  'fs.openAsBlob multipart slice settle order': '"bc,abcd"',
   'fs.openAsBlob after an overwrite': '"abc"',
   // rifty's `stream/consumers.blob` builds the guest's global `Blob` at call time (every host).
   'stream/consumers.blob under a replaced global Blob': 'false',
