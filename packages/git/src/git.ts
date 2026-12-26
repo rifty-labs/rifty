@@ -130,7 +130,7 @@ export interface Git {
   /** Name many files in one call: each call reads and writes the whole index. */
   add(filepath: string | readonly string[], opts?: { force?: boolean }): Promise<void>;
   remove(filepath: string): Promise<void>;
-  status(): Promise<StatusEntry[]>;
+  status(scope?: { readonly ignored?: boolean }): Promise<StatusEntry[]>;
   commit(args: CommitArgs): Promise<string>;
   /**
    * What changed from one commit, or from nothing, to another; `paths`: files or directories.
@@ -559,8 +559,8 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     async remove(filepath) {
       await git.remove({ fs, dir, filepath });
     },
-    async status() {
-      const matrix = await statusMatrix(statusFs(), dir);
+    async status({ ignored } = {}) {
+      const matrix = await statusMatrix(statusFs(), dir, { ignored });
       return matrix.map(([filepath, head, workdir, stage]): StatusEntry => {
         const rawStatusMatrixCode = `${head}${workdir}${stage}`;
         return isGitStatusMatrixCode(rawStatusMatrixCode)

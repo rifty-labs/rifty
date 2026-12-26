@@ -3,6 +3,9 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { Repo, base, session } from './_host-git.ts';
 
 const PAGE = 'app/[slug]/page.tsx';
+/** To git its `r-i` is `r`. */
+const USER = 'app/[user-id]/page.tsx';
+const WIDE = 'app/[slug]/button--wide.css';
 const STATUS = ['status', '--porcelain'];
 
 beforeAll(() => {
@@ -18,6 +21,16 @@ const staged = (r: Repo): Repo => dirty(r).git('add', '-A');
 /** What the pattern fits too: git takes both. */
 const beside = (r: Repo): Repo =>
   r.write('app/s/page.tsx', '1\n').git('add', '-A').git('commit', '-qm', 'beside');
+
+const wide = (r: Repo): Repo => r.write(PAGE, '2\n').write(WIDE, 'w\n');
+/** `[user-id]` and a neighbour of one letter, both changed since they were committed. */
+const users =
+  (letter: string) =>
+  (r: Repo): Repo => {
+    const other = `app/${letter}/page.tsx`;
+    r.write(USER, '0\n').write(other, '0\n').git('add', '-A').git('commit', '-qm', 'users');
+    return r.write(USER, '1\n').write(other, '1\n');
+  };
 
 type Row = [setup: (r: Repo) => Repo, line: string[], cwd?: string];
 const ROWS: Row[] = [
@@ -54,6 +67,13 @@ const ROWS: Row[] = [
   [dirty, ['restore', 'app/[nope]/page.tsx']],
   [dirty, ['checkout', '--', 'app/[nope]/page.tsx']],
   [dirty, ['commit', '-qm', 'c', 'app/[zip]']],
+  [users('i'), ['add', USER]],
+  [users('i'), ['commit', '-qm', 'c', USER]],
+  [users('i'), ['log', '--format=%s', '--', USER]],
+  [wide, ['add', PAGE, WIDE]],
+  [(r) => wide(r).write('.gitignore', 'app/s/\n').write('app/s/page.tsx', '0\n'), ['add', PAGE]],
+  [(r) => wide(r).git('add', '-A'), ['reset', '--', PAGE, WIDE]],
+  [(r) => wide(r).git('add', '-A'), ['rm', '--cached', WIDE]],
 ];
 
 describe('names with brackets, beside git', () => {
@@ -106,6 +126,8 @@ describe('names with brackets, beside git', () => {
     beside(r).git('rm', '-q', `:(literal)${PAGE}`).git('commit', '-qm', 'moved');
   const submodule = (r: Repo): Repo =>
     r.mkdir('app/s').git('update-index', '--add', '--cacheinfo', `160000,${'1'.repeat(40)},app/s`);
+  const ignoredBeside = (r: Repo): Repo =>
+    r.write('.gitignore', 'app/s/\n').write('app/s/page.tsx', '0\n');
   const WIDER: [setup: (r: Repo) => Repo, line: string[], named: string][] = [
     [(r) => r.write('src/a.ts', '0\n'), ['add', '*.ts'], 'add.glob-pathspec'],
     [(r) => r.write('lib/x/a.ts', '0\n'), ['add', '--', 'lib/*'], 'add.glob-pathspec'],
@@ -114,6 +136,15 @@ describe('names with brackets, beside git', () => {
     [other, ['reset', '--', 'app/[!x]/f'], 'reset.pathspec-magic'],
     [(r) => other(beside(r)), ['reset', '--', PAGE, 'app/[!x]/f'], 'reset.pathspec-magic'],
     [moved, ['checkout', PAGE], 'checkout.glob-pathspec'],
+    [users('r'), ['add', USER], 'add.glob-pathspec'],
+    [users('r'), ['commit', '-qm', 'c', USER], 'commit.glob-pathspec'],
+    [users('r'), ['log', '--format=%s', '--', USER], 'log.glob-pathspec'],
+    [(r) => ignoredBeside(r).write(PAGE, '2\n'), ['add', '-f', '--', PAGE], 'add.glob-pathspec'],
+    [
+      (r) => beside(r).git('rm', '-q', 'app/s/page.tsx').write(PAGE, '2\n').git('add', PAGE),
+      ['diff', '--cached', '--name-only', '--', PAGE],
+      'diff.glob-pathspec',
+    ],
   ];
   for (const [setup, line, named] of WIDER)
     it(`git ${line.join(' ')} takes more: refused by name`, async () => {

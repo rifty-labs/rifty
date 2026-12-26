@@ -11,9 +11,9 @@ type Git = ReturnType<typeof makeGit>;
 const segmentsOf = (path: string): string[] =>
   path.split('/').filter((name) => name !== '' && name !== '.');
 
-/** Brackets around plain names, as in `app/[slug]/page.tsx`: none of them matches a `/`. */
+/** Brackets around plain names, as in `app/[slug]/page.tsx`: none of them matches a `/`, as `[.-z]` does. */
 const onlyNames = (path: string): boolean =>
-  !/[*?]|\[[!^]|\[:|[ -.]-/.test(path) && segmentsOf(path).some(hasGlobMeta);
+  !/[*?]|\[[!^]|\[:|\[[^\]]*[ -.]-/.test(path) && segmentsOf(path).some(hasGlobMeta);
 
 /** What git reads otherwise than as the name of a file. */
 export const isPattern = (path: string): boolean =>
@@ -25,19 +25,23 @@ export function assertNoPattern(path: string, verb: string): void {
 
 /**
  * `app/[slug]/page.tsx` is the file of that name. git takes `app/s/page.tsx` too: where the index, a
- * tree of `revisions` or, for `disk`, the worktree has such a one, the command is refused.
+ * tree of `revisions` or, for `disk`, the worktree has such a one, the command is refused. `ignored`: also
+ * where a rule covers it.
  */
 export async function assertOnlyNamed(
   g: Git,
   verb: string,
   typed: readonly string[],
   mapPathspec: PathspecMapper,
-  from: { readonly revisions?: readonly string[]; readonly disk?: boolean } = {},
+  from: { readonly revisions?: readonly string[]; readonly disk?: true | 'ignored' } = {},
 ): Promise<void> {
   const bracketed = typed.filter((path) => hasGlobMeta(path) && !path.endsWith('/'));
   if (bracketed.length === 0) return;
   const known = [await g.listNamed()];
-  if (from.disk) known.push((await g.status()).map(({ filepath }) => filepath));
+  if (from.disk) {
+    const status = await g.status({ ignored: from.disk === 'ignored' });
+    known.push(status.map(({ filepath }) => filepath));
+  }
   for (const revision of from.revisions ?? []) {
     // The command itself says what is wrong with a revision.
     const oid = await g.resolveRevision(revision).catch(storageFailureOr(undefined));
@@ -50,7 +54,7 @@ export async function assertOnlyNamed(
     const { path, level } = bracketsOf(each, mapPathspec, verb);
     const names = segmentsOf(path);
     const source = names.map((name, at) =>
-      at < level ? escapeRegExp(name) : patternSource(name, { path: true }),
+      at < level ? escapeRegExp(name) : patternSource(name, { path: true, git: true }),
     );
     const pattern = new RegExp(`^${source.join('/')}$`, 'u');
     const other = all.find((name) => name !== path && pattern.test(name));
@@ -75,6 +79,6 @@ export function logPath(typed: string, mapPathspec: PathspecMapper): string | Br
   if (typed.endsWith('/')) return `${path.replace(/\/*$/, '')}/`;
   if (!hasGlobMeta(typed)) return path;
   const { level, name } = bracketsOf(typed, mapPathspec, 'log');
-  const source = patternSource(name, { path: true });
+  const source = patternSource(name, { path: true, git: true });
   return { path, level, pattern: new RegExp(`^${source}$`, 'u') };
 }

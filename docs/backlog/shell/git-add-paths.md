@@ -57,5 +57,3 @@ Start each case with committed `src/a` and an empty tracked `.gitignore`.
 - `git add l/` where `l` is a link: git says `pathspec 'l/' is beyond a symbolic link`, the builtin `did not match any files`. Both exit 128. `git reset l/`: git exits 0, the builtin 128.
 - `e/f` is committed, then `e` is a link to itself. `git commit -a`: git keeps `e/f`, the builtin takes it out of the index.
   `git add e/g`: git exits 128 (`beyond a symbolic link`), the builtin 1 (`ELOOP`).
-- `git add -f 'app/[slug]/page.tsx'` beside an ignored, untracked `app/s/page.tsx`: git adds both, the builtin the named one with
-  status 0 (without `-f` both leave the ignored one).

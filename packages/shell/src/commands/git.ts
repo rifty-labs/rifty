@@ -305,7 +305,9 @@ async function doAdd(
   try {
     for (const path of plan.pathspecs) assertNoPattern(path, 'add');
     pathspecs = plan.pathspecs.map(mapPathspec);
-    await assertOnlyNamed(g, 'add', plan.pathspecs, mapPathspec, { disk: true });
+    await assertOnlyNamed(g, 'add', plan.pathspecs, mapPathspec, {
+      disk: plan.force ? 'ignored' : true,
+    });
   } catch (e) {
     return renderCheckoutError(e, ctx);
   }
@@ -443,7 +445,8 @@ async function doDiff(
     }
     const rawPathspecs = pathspecs;
     for (const path of rawPathspecs) assertNoPattern(path, 'diff');
-    await assertOnlyNamed(g, 'diff', rawPathspecs, mapPathspec, { revisions: refs });
+    const revisions = staged && refs.length === 0 ? ['HEAD'] : refs;
+    await assertOnlyNamed(g, 'diff', rawPathspecs, mapPathspec, { revisions });
     if (implicitPathspecs) {
       for (const token of rawPathspecs) {
         const ambiguity = await renderIfRevisionAndPath(g, token, ctx, mapPathspec);
