@@ -1,4 +1,6 @@
-import { RangeError } from './realm';
+import { realm } from './realm';
+
+const { RangeError } = realm;
 
 /** The engine's 4 GiB wasm32 space is exhausted: `malloc` returned 0. */
 export class WasmMemoryError extends RangeError {

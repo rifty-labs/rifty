@@ -6,14 +6,15 @@
 
 import { byteLengthOf } from '@riftydev/io/internal';
 import { ZlibContext } from './context';
-import {
+import { realm } from './realm';
+import { WasmMemoryError } from './wasm-memory';
+
+const {
   DataView,
   Error,
   Heap,
   Instance,
   Module,
-  String,
-  type Uint8Array,
   apply,
   exportsOf,
   fromCharCode,
@@ -21,8 +22,8 @@ import {
   max,
   memoryBufferOf,
   setUint32,
-} from './realm';
-import { WasmMemoryError } from './wasm-memory';
+  toString,
+} = realm;
 
 interface ZlibExports {
   memory: WebAssembly.Memory;
@@ -56,7 +57,7 @@ interface ZlibExports {
 /** `zlib.wasm` did not compile or instantiate: no fallback engine exists. */
 export class ZlibEngineError extends Error {
   constructor(cause: unknown) {
-    super(`zlib.wasm failed to load: ${cause instanceof Error ? cause.message : String(cause)}`, {
+    super(`zlib.wasm failed to load: ${cause instanceof Error ? cause.message : toString(cause)}`, {
       cause,
     });
     this.name = 'ZlibEngineError';

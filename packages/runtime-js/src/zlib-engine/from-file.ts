@@ -8,7 +8,7 @@ import { type AssetFile, loadAsset, runScript } from '../internal/asset-file.ts'
 import type { ZlibEngine } from './engine';
 import { zlibAssetUrl } from './generated/asset-url.ts';
 import { type ScheduleWork, type ZlibBinding, createZlibBinding } from './handle';
-import * as realm from './realm';
+import { realm } from './realm';
 
 export type { ScheduleWork } from './handle';
 
@@ -31,7 +31,7 @@ function loadEngine(): ZlibEngine {
       byteLengthOf,
       byteOffsetOf,
       nativeViewBytes,
-      ...realm,
+      realm,
     });
     const make = () => new Engine(() => module);
     const engine = make();

@@ -4,7 +4,9 @@
  * generated/LICENSE), which abort the process there and throw here.
  */
 import { bufferOf, byteLengthOf, byteOffsetOf, nativeViewBytes } from '@riftydev/io/internal';
-import { Error, Uint8Array } from './realm';
+import { realm } from './realm';
+
+const { Error, Uint8Array } = realm;
 
 export const Z_FINISH = 4;
 export const Z_BLOCK = 5;

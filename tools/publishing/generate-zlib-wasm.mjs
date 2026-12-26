@@ -232,28 +232,7 @@ export const zlibAssetUrl = (): string => new URL('./zlib.wasm', import.meta.url
 /** Names `from-file.ts` hands to the section's JS, by the module they are imported from. */
 const HOST = {
   '@riftydev/io/internal': ['bufferOf', 'byteLengthOf', 'byteOffsetOf', 'nativeViewBytes'],
-  './realm': [
-    'DataView',
-    'Error',
-    'Heap',
-    'Instance',
-    'Module',
-    'RangeError',
-    'String',
-    'Uint8Array',
-    'WeakRef',
-    'apply',
-    'deref',
-    'exportsOf',
-    'fill',
-    'fromCharCode',
-    'getUint32',
-    'max',
-    'memoryBufferOf',
-    'min',
-    'set',
-    'setUint32',
-  ],
+  './realm': ['realm'],
 };
 /** `zlib.wasm`: the module and the JS that drives it. */
 async function assetFile(wasm) {
@@ -266,6 +245,8 @@ async function assetFile(wasm) {
   });
   return Buffer.concat([wasm, customSection('rifty:zlib', Buffer.from(text))]);
 }
+/** `sources.json`'s `file`: what a package may ship (`tools/checks/esbuild-legacy-retirement.mjs`). */
+const pinOf = (bytes) => ({ bytes: bytes.length, sha256: sha256(bytes) });
 /** The module alone, as `zlib-wasm.js` commits it. */
 const committedModule = (js) =>
   Buffer.from(/ZLIB_WASM_BASE64 =\n {2}'([^']+)'/.exec(js)?.[1] ?? '', 'base64');
@@ -280,6 +261,7 @@ async function render() {
   for (const f of FIXTURE_FILES(suite)) fixtures[f] = await readFile(join(node, f));
   const licenceText = licence(fixtures.LICENSE.toString('utf8'));
   const meta = { node: pins.node.version, toolchain: toolchainText, sha256: sha256(wasm) };
+  const file = await assetFile(wasm);
   const sources = {
     ...pins,
     build: {
@@ -290,11 +272,12 @@ async function render() {
       toolchain: toolchainText,
     },
     wasm: { bytes: wasm.length, sha256: meta.sha256 },
+    file: pinOf(file),
     licence: sha256(licenceText),
     fixtures: Object.fromEntries(Object.entries(fixtures).map(([f, b]) => [f, sha256(b)])),
   };
   const out = {
-    [join(GEN, 'zlib.wasm')]: await assetFile(wasm),
+    [join(GEN, 'zlib.wasm')]: file,
     [join(GEN, 'asset-url.ts')]: ASSET_URL,
     [join(GEN, 'zlib-wasm.js')]: moduleText(wasm, meta),
     [join(GEN, 'zlib-wasm.d.ts')]: DTS,
@@ -324,7 +307,11 @@ async function check() {
   if (meta.sha256 !== pins.wasm.sha256 || wasm.length !== pins.wasm.bytes)
     problems.push(`zlib-wasm.js bytes ${wasm.length}/${meta.sha256} ≠ sources.json`);
   if (js !== moduleText(wasm, meta)) problems.push('zlib-wasm.js text');
-  if (!(await assetFile(wasm)).equals(await readFile(join(GEN, 'zlib.wasm'))))
+  const file = await assetFile(wasm);
+  if (
+    !file.equals(await readFile(join(GEN, 'zlib.wasm'))) ||
+    JSON.stringify(pinOf(file)) !== JSON.stringify(pins.file)
+  )
     problems.push('zlib.wasm: run pnpm zlib-wasm:js');
   if ((await readFile(join(GEN, 'asset-url.ts'), 'utf8')) !== ASSET_URL)
     problems.push('asset-url.ts');
@@ -345,12 +332,13 @@ async function check() {
 }
 
 if (mode === '--check') await check();
-else if (mode === '--write-js')
-  await writeFile(
-    join(GEN, 'zlib.wasm'),
-    await assetFile(committedModule(await readFile(join(GEN, 'zlib-wasm.js'), 'utf8'))),
-  );
-else {
+else if (mode === '--write-js') {
+  const file = await assetFile(committedModule(await readFile(join(GEN, 'zlib-wasm.js'), 'utf8')));
+  await writeFile(join(GEN, 'zlib.wasm'), file);
+  const { licence, fixtures, ...head } = pins;
+  const sources = { ...head, file: pinOf(file), licence, fixtures };
+  await writeFile(join(GEN, 'sources.json'), `${JSON.stringify(sources, null, 2)}\n`);
+} else {
   // wasm-opt.js runs on this Node: part of the toolchain, pinned like the rest (the oracle's Node).
   if (process.version !== pins.binaryen.node)
     throw new Error(

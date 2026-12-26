@@ -19,8 +19,10 @@ import {
   check,
 } from './checks';
 import type { ZlibEngine } from './engine';
-import { Uint8Array, WeakRef, apply, deref, fill, max, min, set } from './realm';
+import { realm } from './realm';
 import { WasmMemoryError, ZS, Z_STREAM_SIZE } from './wasm-memory';
+
+const { Uint8Array, WeakRef, apply, deref, fill, max, min, set } = realm;
 
 const Z_NO_FLUSH = 0;
 const [Z_OK, Z_STREAM_END, Z_NEED_DICT, Z_DATA_ERROR, Z_BUF_ERROR] = [0, 1, 2, -3, -5];

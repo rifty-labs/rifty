@@ -21,7 +21,7 @@ const fs = require('node:fs');
 const v8 = require('node:v8');
 class Mine extends v8.DefaultSerializer {}
 fs.copyFileSync('load.cjs', 'loaded.txt');
-console.log(typeof fs.cpSync, typeof v8.startupSnapshot, Mine.prototype instanceof v8.Serializer, Object.keys(v8.Deserializer.prototype));
+console.log(typeof fs.cpSync, typeof v8.serialize, Mine.prototype instanceof v8.Serializer, Object.keys(v8.Deserializer.prototype));
 `,
   'use.cjs': `
 const fs = require('node:fs');
