@@ -437,7 +437,8 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 238 → 239 (ADR-0548): workers/owner-end.ts, the owner's end outlives the Workers it ended.
     // 239 → 241 (ADR-0667): workers/maybe-sync.ts, work that answers now or later;
     // workers/package-acquisition-support.ts, out of the ratcheted package-acquisition-authority.ts.
-    expect(packageProductionFiles).toHaveLength(241);
+    // 241 → 242 (ADR-0667): workers/admission-gate.ts, out of workbench-project-vfs.ts (≤ 800).
+    expect(packageProductionFiles).toHaveLength(242);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 

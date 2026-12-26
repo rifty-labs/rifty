@@ -43,7 +43,8 @@ Even with every queue empty, each stage awaited, so an idle write took 19 microt
 
 ## Mechanism sweep (`fault-classes.md` §Class-kill)
 
-The gate is not new: main's admission gate, now a list of waiters instead of a Promise.
+The gate is not new: main's admission gate, now a list of waiters instead of a Promise
+(`workers/admission-gate.ts`).
 
 | Queue | Authority | Why the gate is not it |
 |---|---|---|

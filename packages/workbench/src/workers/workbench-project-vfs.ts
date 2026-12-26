@@ -23,6 +23,7 @@ import type {
   OwnerProjectVfsFrame,
   PageProjectVfsFrame,
 } from '../workbench/project-vfs-protocol.ts';
+import { createAdmissionGate } from './admission-gate.ts';
 import { type MaybeSync, always, chain, later, onLater } from './maybe-sync.ts';
 import {
   type OwnerVfsAppliedMutations,
@@ -128,10 +129,7 @@ export function createWorkbenchProjectVfs(
   let consumedRevision: number | null = null;
   const publicationAdmissions = new Set<PublicationAdmission>();
   let resolvePublicationIdle: (() => void) | null = null;
-  /** While a barrier holds admission: what arrived, in arrival order. */
-  let gated: (() => void)[] | null = null;
-  /** The list `openGate` runs: what arrives meanwhile joins its end. */
-  let opening: (() => void)[] | null = null;
+  const gate = createAdmissionGate();
   let barrierRequests = 0;
   let barrierTail: Promise<void> = Promise.resolve();
   let fatalError: Error | null = null;
@@ -266,7 +264,7 @@ export function createWorkbenchProjectVfs(
   ): Promise<T> => {
     assertAccepting();
     barrierRequests += 1;
-    if (barrierRequests === 1) gated = [];
+    if (barrierRequests === 1) gate.hold();
     const operation = barrierTail.then(async () => {
       assertAccepting();
       while (publicationAdmissions.size > 0) {
@@ -283,44 +281,11 @@ export function createWorkbenchProjectVfs(
     return operation.finally(() => {
       barrierRequests -= 1;
       if (barrierRequests !== 0) return;
-      openGate();
+      gate.open();
     });
   };
 
-  /** Each waiter in this turn, in order, so it reaches the package FIFO before anything that
-   * arrives after it; one arriving meanwhile runs after the rest, and a barrier one of them
-   * requests holds the rest again. */
-  const openGate = (): void => {
-    const waiting = gated ?? [];
-    gated = null;
-    opening = waiting;
-    try {
-      for (let index = 0; index < waiting.length; ) {
-        const next = waiting[index];
-        index += 1;
-        next?.();
-        // `next` may request a barrier: narrowing does not see it.
-        const heldAgain = gated as (() => void)[] | null;
-        if (heldAgain !== null) {
-          const rest = waiting.slice(index);
-          for (const arrived of heldAgain) rest.push(arrived);
-          gated = rest;
-          return;
-        }
-      }
-    } finally {
-      opening = null;
-    }
-  };
-
-  /** `work` now, or once the barrier holding admission opens (ADR-0667). */
-  const afterGateNow = <R>(work: () => MaybeSync<R>): MaybeSync<R> => {
-    const waiting = gated ?? opening;
-    if (waiting === null) return work();
-    return new Promise<R>((resolve) => {
-      waiting.push(() => resolve(later(work)));
-    });
-  };
+  const afterGateNow = <R>(work: () => MaybeSync<R>): MaybeSync<R> => gate.afterNow(work);
 
   const publicationBarrier = (): Promise<void> => withPublicationBarrier(() => undefined);
 
