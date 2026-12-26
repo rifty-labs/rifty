@@ -3,9 +3,10 @@
 import { NotImplementedError } from '@riftydev/io';
 import { nodeStartupOptions } from '../../internal/node-startup-options.ts';
 import { nodeError } from '../../internal/node-validators.ts';
+import { URLConstructor, fileURLToPathPosix } from '../../internal/posix-file-url.ts';
 import { readRuntimeGlobal } from '../../internal/worker-globals.ts';
 import { dynamicImportAttributes } from '../../module-loader/import-attributes.ts';
-import { publicNodeProcess } from '../process-public.ts';
+import { readActiveNodeProcess } from '../process-bootstrap-identity.ts';
 import { isModuleNamespaceObject } from '../util-types.ts';
 import type { CompiledScript } from './types.ts';
 
@@ -31,7 +32,7 @@ const warned = new WeakSet<object>();
 
 /** The program's own `import()`, from the script's file, or its working directory where that names none. */
 function mainImporter(filename = ''): Importer {
-  const process = publicNodeProcess() as {
+  const process = (readActiveNodeProcess() ?? globalThis.process) as {
     cwd(): string;
     emitWarning(text: string, type: string): void;
   };
@@ -42,12 +43,13 @@ function mainImporter(filename = ''): Importer {
       'ExperimentalWarning',
     );
   }
-  const from = readRuntimeGlobal('importFrom');
-  if (from && filename.startsWith('/')) return from(filename);
-  if (from && filename.startsWith('file:'))
-    return from(decodeURIComponent(new URL(filename).pathname));
-  if (from && !URL.canParse(filename)) return from(`${process.cwd()}/-`);
-  return async () => {
+  return async (specifier, options) => {
+    const from = readRuntimeGlobal('importFrom');
+    if (from && filename.startsWith('/')) return from(filename)(specifier, options);
+    if (from && filename.startsWith('file:'))
+      return from(fileURLToPathPosix(filename))(specifier, options);
+    if (from && !URLConstructor.canParse(filename))
+      return from(`${process.cwd()}/-`)(specifier, options);
     throw new NotImplementedError(
       'vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER',
       from ? `import() from ${filename}` : 'no module loader runs this program',

@@ -44,6 +44,7 @@ const callback = (...args) => {
     await r('a built-in', 'return import("fs").then((m) => typeof m.readFileSync)', given(main));
     await r('no such file', 'return import("./nope.mjs")', given(main));
     await r('a file URL', 'return import(s).then((m) => m.v)', { ...given(main), filename: pathToFileURL(filename).href });
+    await r('a bad file URL and no import()', 'return s', { ...given(main), filename: 'file:///a%zz' });
     for (const name of [undefined, 'sub/z.js', 'evalmachine.<anonymous>'])
       await r('file ' + name, 'return import(s).then((m) => m.v)', { ...given(main), filename: name });
   }

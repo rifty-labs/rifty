@@ -15,12 +15,13 @@ import { HostFunction } from '../../internal/host-function.ts';
 import { outOfRange } from '../../internal/node-received.ts';
 import { nodeStartupOptions } from '../../internal/node-startup-options.ts';
 import { ERR_INVALID_ARG_TYPE, nodeError, validators } from '../../internal/node-validators.ts';
+import { URLConstructor, fileURLToPathPosix } from '../../internal/posix-file-url.ts';
 import { installedProxyIdentity, runtimeProxy } from '../../internal/proxy-identity.ts';
 import { readRuntimeGlobal } from '../../internal/worker-globals.ts';
 import { dynamicImportAttributes } from '../../module-loader/import-attributes.ts';
 import { rewriteScript } from '../../module-loader/script-rewrite.ts';
 import { maskContextText, maskSource, unmaskSource, wrapFunction } from '../host-async-hold.ts';
-import { publicNodeProcess } from '../process-public.ts';
+import { readActiveNodeProcess } from '../process-bootstrap-identity.ts';
 import { isModuleNamespaceObject } from '../util-types.ts';
 import { sourceColumn } from './callsite-projection.ts';
 import { vmEngineOver } from './engine-from-file.ts';
@@ -44,8 +45,10 @@ const host = {
   outOfRange,
   nodeStartupOptions,
   readRuntimeGlobal,
+  URLConstructor,
+  fileURLToPathPosix,
   dynamicImportAttributes,
-  publicNodeProcess,
+  readActiveNodeProcess,
   isModuleNamespaceObject,
   runtimeProxy,
   installedProxyIdentity,
