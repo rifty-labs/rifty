@@ -18,7 +18,8 @@ export function markCrashed(target: ToolchainRuntimeController): void {
 }
 
 /**
- * Before public `restart()` disposes the old Worker (stop/replace paths do not wait: backlog
+ * Before public `restart()` or a stop (`stopResident()`, runBin retirement) disposes the old
+ * Worker (the project replacement and `dispose()` do not wait: backlog
  * `restart-loses-unbarriered-opfs-guest-writes`). true = what it holds is on disk, or nothing to
  * wait for, returned synchronously (memory storage; a Worker that never finished its handshake
  * ran no guest code). A gone OPFS Worker (crashed, disposed) = unflushed: nothing vouches for it.

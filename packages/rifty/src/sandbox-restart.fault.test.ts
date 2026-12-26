@@ -370,6 +370,27 @@ describe('replacement without a storage wait', () => {
     sandbox.dispose();
   });
 
+  it('a stuck command is replaced at once on OPFS: the project replacement asks nothing', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const sandbox = await open();
+    const run = sandbox.project({ root: '/app' }).run('node spin.js');
+    await vi.advanceTimersByTimeAsync(0);
+    const request = worker(0).sent.findLast((m) => m.type === 'toolchain');
+    if (request?.type !== 'toolchain') throw new Error('no command request');
+    worker(0).emit({ type: 'toolchain-command-started', id: request.request.id } as never);
+    void run.stop();
+    // The thread never answers the Stop: recovery replaces it after the second, no probe first.
+    await vi.advanceTimersByTimeAsync(RESTART_LIVENESS_TIMEOUT_MS);
+    expect(worker(0).terminated).toBe(true);
+    expect(worker(0).fsOps()).toEqual([]);
+    worker(1).ready();
+    await expect(run.completion).resolves.toMatchObject({
+      status: 'cancelled',
+      worker: 'replaced',
+    });
+    sandbox.dispose();
+  });
+
   it('runBin retirement: the host already let the Worker go, replaced at once, nothing asked', async () => {
     const sandbox = await open();
     const run = sandbox.toolchain.runBin({
