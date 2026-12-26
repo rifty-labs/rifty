@@ -1,9 +1,9 @@
 /**
- * The frontend-build set's owner program module (`no-coi-frontend-build-worker.ts`): base, child
+ * The frontend-build set's owner program module (`no-coi-frontend-build-start.ts`): base, child
  * processes, threads, zlib, the absences of readline, web streams, vm, WASI and net (so no `net` part), child processes'
  * exec without the shell, Node's fetch's absence, and what the item 5 cut has not taken out yet. Each cut deletes its line,
  * or puts its absence group there, here and in the set's child module
- * (`no-coi-frontend-build-child.ts`). zlib's group, or `zlibAbsent`, comes from the worker's URL.
+ * (`no-coi-frontend-build-child.ts`). zlib's group, or `zlibAbsent`, comes from the set's entry.
  */
 import {
   type BuiltinGroup,

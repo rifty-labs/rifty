@@ -10,6 +10,9 @@ import type { ParsedNpmInstallRequest } from '../glue/npm-shell-command.ts';
 import { createProxiedRegistryClient } from '../glue/registry-fetch.ts';
 import { finalizePackageInstallFiles } from './package-install-finalizer.ts';
 
+/** The warning of an install whose script changed `package.json`: the module the project command loaded. */
+export const notKeptReport = () => import('../glue/npm-shell-command.ts');
+
 /** First-use package acquisition and activation; worker owns admission and snapshots. */
 export async function installToolchainPackages(
   input: ToolchainInstallRequest,

@@ -232,11 +232,13 @@ async function installManifest(
   if (loaders === undefined) throw refusal('install');
   // One wait for all, before the first write: a chunk that fails to load leaves nothing behind.
   // The saved-toolchain module too: runBin after an install must not wait for it.
-  const [{ installToolchainPackages }, { installerVfs, stamps }] = await Promise.all([
-    loaders.installer(),
-    installContext.installClaims(loaders.claims),
-    import('./no-coi-saved-toolchain.ts'),
-  ]);
+  const [{ installToolchainPackages, notKeptReport }, { installerVfs, stamps }] = await Promise.all(
+    [
+      loaders.installer(),
+      installContext.installClaims(loaders.claims),
+      import('./no-coi-saved-toolchain.ts'),
+    ],
+  );
   const identity = {
     root: input.cwd,
     slug: installationSlug(input.registryUrl),
@@ -296,7 +298,7 @@ async function installManifest(
   });
   if (npm && promotion.status === 'refused' && promotion.reason === 'identity-drift') {
     // A script changed package.json: installed, but not known to be of what it says now.
-    const { installNotKeptReason } = await import('../glue/npm-shell-command.ts');
+    const { installNotKeptReason } = await notKeptReport();
     const reason = installNotKeptReason(promotion, input.cwd);
     npm.context.stderr.write(`npm: WARNING: ${reason}\n`);
   } else if (promotion.status !== 'trusted') {
