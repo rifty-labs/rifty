@@ -11,6 +11,7 @@ import {
   deferTask,
   httpExchange,
   isLoopbackUrl,
+  primordials,
 } from '@riftydev/io';
 import { Buffer } from '../buffer.ts';
 import { holdHostIo } from '../host-async-hold.ts';
@@ -70,6 +71,12 @@ const PAYLOAD_METHODS = new Set(['PUT', 'POST', 'PATCH', 'QUERY', 'PROPFIND', 'P
 /** Undici's, for the head and between two pieces of the body. */
 const TIMEOUT_MS = 300_000;
 
+// As a socket roots undici's request: the exchange reaches the caller's Request, whose
+// AbortController the caller's signal holds only weakly. One waiting on the guest alone (an upload
+// that stalls) has no other root, and a GC would take the abort with it. Out through the browser:
+// `activeRequests` (`network.ts`).
+const inFlight = new (primordials.SafeSet as SetConstructor)<Exchange>();
+
 class Exchange {
   readonly #errors: FetchAlgorithm['errors'];
   readonly #request: DispatchRequest;
@@ -92,6 +99,7 @@ class Exchange {
     this.#processEnd?.addEventListener('abort', close, { once: true });
     // As a socket: the loop is held while the server's answer is awaited, not its reader.
     const release = holdHostIo(this.#owner);
+    inFlight.add(this);
     try {
       request.onConnect((error) => this.#fail(error ?? new this.#errors.RequestAbortedError()));
       if (request.aborted) return;
@@ -121,6 +129,7 @@ class Exchange {
     } finally {
       clearTimeout(this.#timer);
       release();
+      inFlight.delete(this);
       this.#processEnd?.removeEventListener('abort', close);
     }
   }
