@@ -105,7 +105,6 @@ async function rejectAtProcessEnd(
       completion,
       // The caller's limit ends the wait.
       {
-        capMs: Number.POSITIVE_INFINITY,
         hasRef: () => portOpen() || portsHoldLoop() || awaitsStdin(riftyProcess),
         released,
       },

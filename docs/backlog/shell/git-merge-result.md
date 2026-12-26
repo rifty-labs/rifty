@@ -14,8 +14,11 @@ Each row: rifty exits 0. Uncommitted work is not touched by any of them.
 
 | Case | git 2.53.0 | rifty |
 |---|---|---|
-| `cherry-pick` of what is already there | 1, `now empty` | an empty commit |
-| `merge.ff=only`, `pull.ff=only`, `pull.rebase=true`, or a diverged `pull` with none of them | 128, 128, rebases, 128 | a merge commit |
+| `merge.ff=only` or `pull.rebase=true` in `~/.gitconfig` or an `[include]`d file | as in `.git/config` | not read |
+| `merge.ff` twice, the last of no known value: `only`, then `often` | the last known one, 128 | as without it |
+| `branch.<name>.mergeoptions = --no-ff` | a merge commit | passed over |
+| `rebase.autostash = often` beside a good `pull.autostash`; `merge.autostash = often` and `pull` | 128, bad value | passed over |
+| `pull --rebase` after the remote branch was moved back, nothing new on it | drops the commits taken back, by its reflog | they stay under yours |
 | a path with `-merge`, `-text` or `binary` in `.gitattributes` | 1 | merged line by line |
 | `MERGE_HEAD` left by git | 128 | merges |
 | `pull` on a branch that follows nothing; `pull up` when the branch follows `origin` | 1 | merges the remote's branch of that name |
@@ -28,6 +31,10 @@ Refused, where git goes on; nothing lost:
 - two best common ancestors that conflict: git goes on with the markers in the files; more than two;
 - `merge FETCH_HEAD` with several branches for a merge in it (`git fetch origin side third` of the host's git): an octopus;
 - `cherry-pick` onto an unborn branch;
+- a `pull` that needs a rebase; `pull.autostash` or `rebase.autostash` over an edit when `pull` is to rebase. When it
+  merges, they and `merge.autostash` are passed over: an edit in the way refuses the merge;
+- `pull --rebase=<value>` other than `true`, `false`, `merges`, `interactive` (`no`, `1`, `m`), as `git.pull.rebase`;
+- `pull` with `pull.rebase` or `--rebase`, over an edit of a file marked `--assume-unchanged` or a submodule only staged;
 - `pull <url>` without a remote `origin`; `pull origin +topic`.
 
 A tree that records a directory with nothing but empty directories in it: git leaves it out of the merge, rifty keeps
@@ -52,8 +59,11 @@ short name (`follow` in `refs.ts` does not).
 `merge` before the first commit, refused over a file in the way: git says `fatal: read-tree failed`, 128; rifty as for a
 fast-forward, `Aborting`, 1. `pull origin` on a detached HEAD: git fetches, then stops with 1 and advice; rifty without the advice, 128.
 
-`pull <url> v2` of an annotated tag not here, where the branch could fast-forward: git makes a merge commit with the
-tag's message, rifty moves the branch.
+`pull` over an index with unmerged entries (left by the host's git): git stops before the fetch, `Pulling is not possible
+because you have unmerged files`, 128; rifty in other words, 128 or 2, without a rebase after the fetch.
+`pull origin v2`, a tag of a file or a directory: git says there are no candidates, 1; rifty names the object, 128.
+`pull --rebase` of a branch that follows nothing: git asks for a branch `to rebase against`, rifty `to merge with`; before
+the first commit with a staged file git says `Updating an unborn branch`, rifty `cannot pull with rebase`, both 128.
 `pull up` on a detached HEAD, `up` without `remote.up.fetch`: git merges its HEAD, rifty refuses (`You are not currently on
 a branch.`), 128.
 

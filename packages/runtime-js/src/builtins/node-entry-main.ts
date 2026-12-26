@@ -1,3 +1,4 @@
+import { startCpuTime } from '@riftydev/io/internal';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import type { ModuleLoader } from '../module-loader/loader.ts';
 import type { NamespaceBox } from '../module-loader/namespace-box.ts';
@@ -35,7 +36,10 @@ export function refuseInputType(): void {
 export async function importPreloads(loader: ModuleLoader): Promise<void> {
   const cwd = (globalThis.process as { cwd(): string }).cwd();
   const from = cwd === '/' ? cwd : `${cwd}/`;
-  for (const specifier of nodeStartupOptions().imports) await loader.import(specifier, from);
+  for (const specifier of nodeStartupOptions().imports) {
+    startCpuTime();
+    await loader.import(specifier, from);
+  }
 }
 
 /** The same for an ES module main guest code started; its failure is the process's. */
@@ -48,6 +52,7 @@ export async function runEsmMain(
     const { imports, inputType } = nodeStartupOptions();
     const refused = inputType !== undefined;
     if (imports.length > 0) await importPreloads(loader);
+    startCpuTime();
     await (refused ? (async () => refuseInputType())() : importMain());
   } catch (error) {
     const outcome = dispatchUncaughtException(error, 'unhandledRejection');
@@ -79,5 +84,6 @@ export function importNodeMain(
 ): Promise<NamespaceBox> {
   const run = nodeMainImports.get(loader);
   if (run === undefined) throw new TypeError('importNodeMain needs a createModuleLoader loader');
+  startCpuTime();
   return run(specifier, from, onMain, onEsm);
 }

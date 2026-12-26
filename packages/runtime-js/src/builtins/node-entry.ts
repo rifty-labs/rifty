@@ -18,6 +18,7 @@
  */
 
 import { NotImplementedError, primordials } from '@riftydev/io';
+import { resetCpuTime, startCpuTime } from '@riftydev/io/internal';
 import type { FsSync } from '@riftydev/vfs';
 import { linkView } from '@riftydev/vfs/internal';
 import {
@@ -331,6 +332,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   forgetEntryEvaluation();
   forgetUncountedSources();
   startNodeProcess(opts.vfs, opts.cwd);
+  resetCpuTime();
   const options = nodeStartupOptions();
   // After `--import` a program runs inside the promise that loads the preloads; an eval Worker loads none (Node).
   const imports = opts.kind !== 'worker-eval' && options.imports.length > 0;
@@ -406,6 +408,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     }
     // No promise here: `return` of one would ask the program's `Promise.prototype.then`.
     const run = (): undefined => {
+      startCpuTime();
       setFatalEvalSource(source);
       setFatalEvalRejection((reason) =>
         projectNodeEvalError(reason, source, 'unhandled', compiler, name),
@@ -521,6 +524,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
       // No turn between the preloads and the program unless its compiler is still to load.
       const preparation = prepareNodeEvalCompiler(source);
       const compiler = preparation === undefined ? undefined : await preparation;
+      startCpuTime();
       (evalRunner as NodeEvalScriptRunner).run(source, compiler);
       return;
     }
@@ -559,6 +563,7 @@ async function runNodeEvalModule(
     return entryFailed(cannotPrintEsm(), 'uncaughtException');
   }
   await afterPreloads(runner.loader, () => {
+    startCpuTime();
     const evaluation = runner.importModule(source).then(
       () => {},
       (error: unknown) => entryFailed(error, 'unhandledRejection'),
@@ -571,6 +576,7 @@ async function runNodeEvalModule(
 
 /** ADR-0449 §5: `--require` preloads, in order, from the cwd, before the program. */
 function requirePreloads(loader: ModuleLoader, cwd: string): void {
+  startCpuTime();
   for (const preload of nodeStartupOptions().preloads) requirePreload(loader, preload, cwd);
 }
 

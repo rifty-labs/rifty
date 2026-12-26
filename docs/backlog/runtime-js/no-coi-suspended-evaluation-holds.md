@@ -21,7 +21,7 @@ evaluation is awaited before the drain, and no top-level await site is marked. T
 
 - never-settling await (`await new Promise(() => {})`, a dependency's): Node prints the warning
   and exits 13; no-COI does not end (the entry's evaluation is awaited before the drain). A
-  CommonJS entry's never-settling `import()`: Node 0, no warning; no-COI ends at the 600 s drain cap
+  CommonJS entry's never-settling `import()`: Node 0, no warning; no-COI does not end
   (by the code; not measured). An `exit(n)` from a timer while such an await is suspended: Node n;
   no-COI does not end either, as `main` (review round 3, Opus and Sol probes, both trees).
   Rows `tla-unsettled-*`, `tla-exit-*`, `tla-cjs-import-never-settles`, `tla-before-exit` are left

@@ -4,6 +4,9 @@
  * pairs `ReplicaVfs` as the ambient async view, a `Shell` without `fileSystem`
  * runs `git` through it. See replica-async-read.spec.ts.
  */
+// First: before the vfs loads.
+import { blobRead } from './blob-read-seam.ts';
+
 import { Buffer } from '@riftydev/runtime-js/builtins/buffer';
 import { Shell } from '@riftydev/shell';
 import { OpfsFsSync, asyncVfs, initBackend, syncMirror, syncStore } from '@riftydev/vfs';
@@ -106,11 +109,11 @@ self.onmessage = async ({ data }: MessageEvent<{ readonly namespace: string }>) 
     fs.writeFileSync('/r/t/c', text('c'));
     const childCommit = store.flush();
     while (!release) await new Promise((resolve) => setTimeout(resolve, 0));
-    const arrayBuffer = Blob.prototype.arrayBuffer;
+    const arrayBuffer = blobRead.arrayBuffer;
     let readOut: (() => void) | undefined;
     let resume: (() => void) | undefined;
-    Blob.prototype.arrayBuffer = async function (...args) {
-      Blob.prototype.arrayBuffer = arrayBuffer;
+    blobRead.arrayBuffer = async function (...args) {
+      blobRead.arrayBuffer = arrayBuffer;
       readOut?.();
       await new Promise<void>((resolve) => {
         resume = resolve;

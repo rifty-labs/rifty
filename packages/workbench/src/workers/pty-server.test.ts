@@ -1319,7 +1319,6 @@ describe('pty-server', () => {
       await run.ready;
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
-    // Ctrl-C alone leaves `cat` reading (backlog ctrl-c-builtin-blocked-on-stdin); the hang-up ends it.
     const stopped = phase.startsWith('while') ? run.stop() : null;
     if (phase === 'after exit') await run.exited;
     await expect(terminal.close()).resolves.toBeUndefined();
@@ -1515,7 +1514,7 @@ describe('pty-server', () => {
     await server.close().catch(() => {});
   });
 
-  // Ceiling (backlog terminal/ctrl-c-builtin-blocked-on-stdin): a builtin that ignores the
+  // Ceiling (backlog shell/git-network-ignores-ctrl-c): a builtin that ignores the
   // abort (git network ops) holds the hang-up; past the owner ack deadline the close fails loud.
   it('a hang-up of a builtin that ignores the abort rejects ProjectTerminal.close() at the ack deadline', async () => {
     const release = deferred();

@@ -6,11 +6,9 @@
  * reaping, so a child exits on "loop empty" like Node, not at top-level resolve.
  *
  * Loud-fail (no silent stub): a recorded `unhandledrejection` rejects the drain
- * (→ stderr + exit 1: the process's fatal terminal, else the kernel's); a
- * never-draining loop rejects with a self-explanatory cap error rather than
- * hanging the worker forever. The cap is a SAFETY-NET, not a faithfulness
- * feature (Node has no cap) — generous + loud + documented (see ADR + compat
- * matrix).
+ * (→ stderr + exit 1: the process's fatal terminal, else the kernel's). Given a
+ * cap, a never-draining loop rejects with a self-explanatory error: a kernel
+ * child's safety-net, not Node's, which has none (see ADR + compat matrix).
  */
 
 import { closeTurn, openTurn, runTurn } from '@riftydev/io/internal';
@@ -394,10 +392,11 @@ export function releaseNodeEvalDrainOwnership(): void {
   }
 }
 
-/** Generous default cap — a safety-net against a genuine hang/leak, not Node parity. */
-export const DEFAULT_DRAIN_CAP_MS = 30_000;
+/** A kernel child's without `serve: true` (ADR-0152 §4): a net against a hang or a leak, not Node's. */
+const CHILD_DRAIN_CAP_MS = 30_000;
 
 export interface DrainOptions {
+  /** Rejects a loop that lives longer. Absent: none, as in Node. */
   capMs?: number;
   /** Additional caller-owned handles (e.g. listening ports) that keep this realm alive. */
   hasRef?: () => boolean;
@@ -450,8 +449,8 @@ function beforeExitTurn(held: () => boolean, alive: () => void): boolean {
 
 /**
  * Resolve once the event loop has drained (refCount→0, `'beforeExit'` emitted), reject on a recorded
- * rejection, with the active process's exit terminal, or once `capMs` elapses
- * without draining.
+ * rejection, with the active process's exit terminal, or once a given `capMs`
+ * elapses without draining.
  *
  * The first check runs on the MACROTASK queue so all pending microtasks (e.g. a
  * detached `import(...).then(run)` chain whose loader reads are microtask-driven)
@@ -467,7 +466,7 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
   }
   const nodeEvalDrainLease = initialState.nodeEvalLifecycle === null ? null : {};
   if (nodeEvalDrainLease !== null) initialState.nodeEvalDrainOwner = nodeEvalDrainLease;
-  const capMs = opts.capMs ?? DEFAULT_DRAIN_CAP_MS;
+  const { capMs } = opts;
   const schedule =
     opts.scheduleMacrotask ??
     ((cb: () => void) => {
@@ -582,7 +581,7 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
       idleConfirmed = false;
       if (held()) beforeExitDue = true;
       if (opts.entryPending?.()) start = now();
-      if (now() - start > capMs) {
+      if (capMs !== undefined && now() - start > capMs) {
         if (state.nodeEvalDrainOwner === nodeEvalDrainLease) {
           state.nodeEvalDrainOwner = null;
         }
@@ -780,7 +779,7 @@ export function installUnhandledRejectionTrap(
 export function installEventLoopKeepalive(): void {
   installUnhandledRejectionTrap();
   installUnhandledErrorTrap();
-  setKernelDrainHook(() => awaitDrain());
+  setKernelDrainHook(() => awaitDrain({ capMs: CHILD_DRAIN_CAP_MS }));
   // A kernel child's entry throw ends with Node's fatal status, not always 1.
   setKernelFatalStatusHook(readActiveProcessFatalStatus);
 }

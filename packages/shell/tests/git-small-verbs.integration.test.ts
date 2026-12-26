@@ -652,6 +652,7 @@ it.runIf(gitHttpBackendAvailable())('a pull of a tag', async () => {
       expect(await shell.run(`git clone http://localhost:${port}/tags/.git r`)).toMatchObject({
         exitCode: 0,
       });
+      await shell.run('git -C r config pull.rebase false');
       if (own) {
         git.write('b', 'mine\n').git('add', 'b').git('commit', '-qm', 'mine');
         await shell.run('cd r; echo mine > b; git add b; git commit -m mine; cd ..');
@@ -903,7 +904,7 @@ const BROUGHT: Record<string, { here: string[]; there?: string[]; asks: string }
       'git checkout -b side',
       'git config branch.side.remote origin',
       'git config branch.side.merge refs/heads/side',
-      'git pull',
+      'git pull --no-rebase',
     ],
     there: ['checkout -q side', 'commit -q --allow-empty -m new'],
     asks: 'git fetch',

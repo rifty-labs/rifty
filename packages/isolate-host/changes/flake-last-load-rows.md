@@ -1,0 +1,1 @@
+- README §API: the `memoryLimitMb` floor is about 12 MiB (was stated as 10), about 14 for a sandbox `exec` (was 13), remeasured 2026-12-25: it grew with `guest.js`. No code change.
