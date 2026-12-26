@@ -16,7 +16,7 @@ Measured against live Node 24.16.0 while building ADR-0636 (2026-12-22); compat 
 rifty's own schedulers, each fixable by `bindFrame`/`runInFrame` at the call that schedules:
 
 - `MessagePort` `'message'`, `AbortSignal.timeout`, web stream callbacks, an upgraded socket's data
-  (a `ws` client's events), `diagnostics_channel` subscribers of `runStores` and `tracingChannel`,
+  (a `ws` client's events),
   `unhandledRejection` handlers (Node: the rejected promise's frame), `'drain'` of an HTTP
   message whose buffer was full (Node: the first writer's);
 - `uncaughtException` handlers of the main process (Node 24.16.0: the store of the callback that threw).
