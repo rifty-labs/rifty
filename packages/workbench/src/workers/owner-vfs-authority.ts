@@ -41,6 +41,7 @@ import {
   type OwnerVfsAppliedJournal,
   type OwnerVfsAppliedMutation,
   type OwnerVfsAppliedMutations,
+  containsPath,
   createOwnerVfsAppliedJournal,
 } from './owner-vfs-applied-journal.ts';
 
@@ -144,6 +145,7 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
   readonly withPathPreflight: InstallClaimGuard['withPreflight'];
   readonly #initialRoots: readonly string[];
   readonly #entries = new Map<string, TrackedEntry>();
+  #mayHaveOrphans = false;
   readonly #appliedJournal: OwnerVfsAppliedJournal;
   #treeRevision: TreeRevision = 0;
   #versionSequence = 0n;
@@ -622,22 +624,22 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
   }
 
   #trackedSubtree(root: string): string[] {
-    const logicalRoot = this.#logicalRoot(root);
     const own = this.#entries.get(root);
     if (own !== undefined && own.kind !== 'dir') return [root];
+    // Tracking includes ancestors up to each logical root. Removing or moving above
+    // another root can strand its versions when the two share a store.
+    if (this.#initialRoots.some((other) => descendantOf(other, root))) this.#mayHaveOrphans = true;
+    if (own === undefined && !this.#mayHaveOrphans) return [];
+    const logicalRoot = this.#logicalRoot(root);
     const paths: string[] = [];
     for (const path of this.#entries.keys()) {
-      if ((path === root || descendantOf(path, root)) && this.#logicalRoot(path) === logicalRoot) {
-        paths.push(path);
-      }
+      if (containsPath(root, path) && this.#logicalRoot(path) === logicalRoot) paths.push(path);
     }
     return paths;
   }
 
   #logicalRoot(path: string): string {
-    const found = this.#initialRoots.find(
-      (candidate) => path === candidate || descendantOf(path, candidate),
-    );
+    const found = this.#initialRoots.find((candidate) => containsPath(candidate, path));
     if (found === undefined) throw new Error(`VFS path has no authority root: ${path}`);
     return found;
   }

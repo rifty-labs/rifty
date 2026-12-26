@@ -1,5 +1,6 @@
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it, vi } from 'vitest';
+import { installStampPath } from '../glue/install-stamp.ts';
 import { VfsCommitAppliedError, VfsVersionConflictError } from '../glue/owner-vfs-protocol.ts';
 import {
   createOwnerVfsAuthority,
@@ -9,6 +10,72 @@ import {
 const encoder = new TextEncoder();
 
 describe('owner VFS authority faults', () => {
+  it('keeps store and claim refusals revision-free even for untracked paths', () => {
+    const { authority, installStampClaims, appliedMutations } = createOwnerVfsAuthorityComposition(
+      new MemoryFsSync(),
+      { initialRoots: ['/', '/missing'] },
+    );
+    authority.writeFileSync('/file', encoder.encode('data'));
+    authority.symlinkSync('/missing', '/link');
+    installStampClaims.write('/project', encoder.encode('claim'), { mkdirTree: true });
+    const before = authority.snapshot();
+    const cursor = appliedMutations.openCursor();
+    try {
+      authority.rmSync('/missing', { force: true });
+      installStampClaims.remove('/missing');
+      for (const [path, code] of [
+        ['/file/child', 'ENOTDIR'],
+        ['/link/child', 'ELINK'],
+        [installStampPath('/missing'), 'EPERM'],
+        ['/project', 'EPERM'],
+      ] as const) {
+        expect(() => authority.rmSync(path, { force: true, recursive: true })).toThrow(
+          expect.objectContaining({ code }),
+        );
+      }
+      expect(() => authority.rmSync('/missing', {})).toThrow(
+        expect.objectContaining({ code: 'ENOENT' }),
+      );
+      expect(authority.snapshot()).toEqual(before);
+      expect(cursor.peek()).toEqual([]);
+    } finally {
+      cursor.close();
+    }
+  });
+
+  it.each(['rm', 'rename'])(
+    'clears stale children of a missing directory after %s across logical roots',
+    (op) => {
+      const store = new MemoryFsSync();
+      const dir = '/outer/nested/dir';
+      store.mkdirSync(dir, { recursive: true });
+      for (const name of ['x', 'y']) store.writeFileSync(`${dir}/${name}`, encoder.encode(name));
+      const { authority, appliedMutations } = createOwnerVfsAuthorityComposition(store, {
+        initialRoots: ['/', '/outer/nested'],
+      });
+      // Both roots share a store. Removing the outer tree leaves nested versions intact.
+      if (op === 'rm') authority.rmSync('/outer', { recursive: true });
+      else authority.renameSync('/outer', '/moved');
+      authority.rmSync(`${dir}/x`, { force: true });
+      expect(authority.versionOf(dir)).toBeNull();
+      expect(authority.versionOf(`${dir}/y`)).not.toBeNull();
+      const cursor = appliedMutations.openCursor();
+      try {
+        authority.rmSync(dir, { force: true, recursive: true });
+        expect(authority.versionOf(`${dir}/y`)).toBeNull();
+        expect(cursor.peek()).toMatchObject([
+          {
+            treeRevision: 3,
+            paths: null,
+            mutations: [{ kind: 'remove', path: dir, recursive: true }],
+          },
+        ]);
+      } finally {
+        cursor.close();
+      }
+    },
+  );
+
   it('retains no duplicate admission ledger: CAS alone orders two independently admitted frames', async () => {
     const authority = createOwnerVfsAuthority(new MemoryFsSync(), {
       ownerEpoch: 'fault-owner',

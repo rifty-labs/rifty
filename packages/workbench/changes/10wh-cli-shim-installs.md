@@ -1,0 +1,1 @@
+- Linking fresh package commands skips a full owner file index scan for each missing `node_modules/.bin` shim.
