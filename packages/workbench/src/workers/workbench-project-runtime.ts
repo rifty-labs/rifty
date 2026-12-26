@@ -279,6 +279,7 @@ export function createWorkbenchProjectRuntime(
                   previewScope: createPreviewScope(),
                   isTTY: ctx.isTTY === true,
                   stderrIsTTY: ctx.stderrIsTTY,
+                  outputs: ctx.outputs,
                   cols: ctx.cols ?? 80,
                   rows: ctx.rows ?? 24,
                   terminal: ctx.terminal,

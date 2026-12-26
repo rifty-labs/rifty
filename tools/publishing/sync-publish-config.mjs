@@ -131,6 +131,7 @@ const SPEC = {
       './zlib.wasm',
       './node-glob.js',
       './vm-engine.js',
+      './module-hooks.js',
     ],
     // Beside the module that asks for it, in src and in dist (ADR-0640).
     assetExports: {
@@ -141,6 +142,10 @@ const SPEC = {
       './vm-engine.js': {
         dev: './src/builtins/vm/generated/vm-engine.js',
         published: './dist/vm-engine.js',
+      },
+      './module-hooks.js': {
+        dev: './src/module-loader/generated/module-hooks.js',
+        published: './dist/module-hooks.js',
       },
       './node-crypto.wasm': {
         dev: './src/node-crypto/generated/node-crypto.wasm',

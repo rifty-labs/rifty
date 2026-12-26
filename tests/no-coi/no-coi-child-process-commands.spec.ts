@@ -1,8 +1,9 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { expect, test } from '@playwright/test';
+import { FSTAT_STDIO_FILES } from '../fixtures/fstat-stdio/program.ts';
 import { GIT_PROGRAM, GIT_PROGRAM_OUTPUT } from '../fixtures/git-program.ts';
 import {
   SCRIPT_RUNNER_FILES,
@@ -162,4 +163,78 @@ test('no-COI: a program runs git and cat as programs, as Node does', async ({ pa
     stdout: GIT_PROGRAM_OUTPUT,
     stderr: '',
   });
+});
+
+const STREAM_FILES: Readonly<Record<string, string>> = {
+  ...FSTAT_STDIO_FILES,
+  // An open file as a child's stdout, and the input of another child.
+  'given.cjs': `const { spawn } = require('node:child_process');
+const [how, ...args] = process.argv.slice(2);
+const start = (out) => spawn('node', ['probe.cjs', ...args], { stdio: ['ignore', out, 'ignore'] });
+if (how === 'file') {
+  const out = require('node:fs').createWriteStream(args[1]).on('open', () => start(out));
+} else {
+  const cat = spawn('cat', { stdio: ['pipe', 'ignore', 'ignore'] });
+  start(cat.stdin).on('close', () => cat.stdin.end());
+}
+`,
+};
+const STREAM_LINES = [
+  'node launch.cjs async ignore,ignore,ignore r0',
+  'node launch.cjs async ignore,pipe,pipe r1',
+  'node given.cjs file r2 f2',
+];
+/** What the program itself was given, and a pipe of its own: not known here, and said so. */
+const UNKNOWN_LINES = [
+  'node launch.cjs async ignore,inherit,ignore r3 f3 > f3',
+  'node given.cjs pipe r4',
+];
+
+test('no-COI: a child is told what its outputs are, or refuses fs.fstat', async ({ page }) => {
+  test.setTimeout(120_000);
+  const dir = mkdtempSync(join(tmpdir(), 'rifty-no-coi-fstat-'));
+  const expected: string[] = [];
+  try {
+    for (const [name, text] of Object.entries(STREAM_FILES)) writeFileSync(join(dir, name), text);
+    const env = { PATH: `${dirname(process.execPath)}:/usr/bin:/bin`, HOME: dir };
+    for (const [n, line] of STREAM_LINES.entries()) {
+      spawnSync('/bin/sh', ['-c', line], { cwd: dir, env });
+      expected.push(readFileSync(join(dir, `r${n}`), 'utf8'));
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  const root = process.cwd().replaceAll('\\', '/');
+  await page.goto('/no-coi-harness.html');
+  const observed = await page.evaluate(
+    async ({ root, files, lines }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: '/sw.js',
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      });
+      const base = '/fstat';
+      try {
+        await sandbox.fs.mkdir(base, { recursive: true });
+        for (const [name, text] of Object.entries(files))
+          await sandbox.fs.writeFile(`${base}/${name}`, text);
+        const seen: string[] = [];
+        for (const [n, line] of lines.entries()) {
+          const ran = await sandbox.project({ root: base }).run(line).completion;
+          const bytes = await sandbox.fs.readFile(`${base}/r${n}`).catch(() => ran.stderr);
+          seen.push(typeof bytes === 'string' ? bytes : new TextDecoder().decode(bytes));
+        }
+        return seen;
+      } finally {
+        sandbox.dispose();
+      }
+    },
+    { root, files: STREAM_FILES, lines: [...STREAM_LINES, ...UNKNOWN_LINES] },
+  );
+  expect(observed.slice(0, STREAM_LINES.length)).toEqual(expected);
+  for (const said of observed.slice(STREAM_LINES.length))
+    expect(said).toMatch(/^Not implemented: fs\.fstat/);
 });

@@ -5,11 +5,9 @@
  * `webStreamsAbsent`). Its owner is the core (`no-coi-owner-core.ts`) with the set's own composition
  * (ADR-0622): its program module (`no-coi-frontend-build-program.ts`) and its child module
  * (`no-coi-frontend-build-child.ts`), which the owner caches, so that module's imports count in
- * the owner's rows. Later PRs of the item 5 cut change here:
- * - npm installer leaves this composition in its PR, with its lines in the program and child modules
- *   (a cut in the owner program alone keeps the row red: measured with vm and WASI (row 3), net
- *   (row 4) and shell (row 5)); OPFS storage left with row 6, the project command with row 5;
- * - item 6: the child module becomes the shipped child entry composed with the same set.
+ * the owner's rows. OPFS storage left with row 6, the project command with row 5, the npm installer and
+ * twin preparation with row 7 (the child module hands twin preparation's absence too). Later: item 6,
+ * the child module becomes the shipped child entry composed with the same set.
  * `?zlib=none`: the same set without zlib (user, 2026-12-19: zlib is the host's choice), owner and
  * child list `zlibAbsent`; the other's group is never fetched.
  * `?command`: the same set with the project command (and the shell it runs), still without net:
@@ -57,12 +55,9 @@ if (self.name === 'rifty-no-coi-node-child/v1') {
       return { install: () => install(group) };
     },
     childEntry: () => Promise.all([import('./no-coi-frontend-build-child.ts'), zlib()]),
-    // row 7
-    install: {
-      installer: () =>
-        import('../../../packages/workbench/src/workers/no-coi-toolchain-install.ts'),
-      claims: () => import('../../../packages/workbench/src/workers/no-coi-install-claims.ts'),
-    },
+    // No `install` (row 7): `toolchain.install` refuses naming 'npm-install'.
+    // No twin preparation (row 7): its absence, refusing by name where a package needs a twin.
+    twins: () => import('./no-coi-twins-absent.ts'),
     // No `projectCommand` (row 5): `project.run` refuses naming 'shell'; `?command` composes it.
     // No `opfs` (row 6): storage runs in memory.
     ...(new URL(self.location.href).searchParams.has('command')

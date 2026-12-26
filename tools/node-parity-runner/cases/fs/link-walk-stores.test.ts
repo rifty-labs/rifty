@@ -5,6 +5,8 @@ import { normalise } from '../../src/diff.ts';
 import { runInNode } from '../../src/run-in-node.ts';
 import { runInRifty } from '../../src/run-in-rifty.ts';
 import type { ParityCase } from '../../src/types.ts';
+import directPnpm from './link-direct-pnpm-layout.case.ts';
+import directWalks from './link-direct-walks.case.ts';
 import { linkWalkAsync } from './link-walk-async.ts';
 import cwd from './link-walk-cwd.case.ts';
 import matrix from './link-walk-matrix.case.ts';
@@ -12,6 +14,8 @@ import matrix from './link-walk-matrix.case.ts';
 const cases: ReadonlyArray<[string, ParityCase]> = [
   ['link-walk-matrix', matrix],
   ['link-walk-cwd', cwd],
+  ['link-direct-walks', directWalks],
+  ['link-direct-pnpm-layout', directPnpm],
   ...['file', 'dir', 'chain', 'dangling', 'loop', 'missing'].map((kind): [string, ParityCase] => [
     `link-walk-async-${kind}`,
     linkWalkAsync(kind),

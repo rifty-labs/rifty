@@ -1,0 +1,40 @@
+/** Node timers: what waits for the timers due at a moment, as Node's loop runs those, then polls. */
+import { deferTask } from '@riftydev/io';
+
+interface ArmedTimer {
+  _idleStart: number | null;
+  _idleTimeout: number;
+}
+
+/** `armed`: a process's armed timers; `now`: Node's loop clock (ms). */
+export function createDueReads(armed: ReadonlySet<ArmedTimer>, now: () => number) {
+  let waiting: { readonly time: number; readonly reads: (() => void)[] } | null = null;
+  /** Timer callbacks running: what waits comes after one's turn closed (its ticks ran). */
+  let running = 0;
+  const settle = (): void => {
+    if (waiting === null || running > 0) return;
+    const { time, reads } = waiting;
+    for (const timer of armed) if (timer._idleStart! + timer._idleTimeout <= time) return;
+    waiting = null;
+    // Each a turn of its own: a listener's throw is not the timer's.
+    for (const read of reads) deferTask(read);
+  };
+  return {
+    /** `read` once the timers due now have run; in a turn of its own at once if none is. */
+    after(read: () => void): void {
+      waiting ??= { time: now(), reads: [] };
+      waiting.reads.push(read);
+      settle();
+    },
+    /** A timer left `armed`. */
+    settle,
+    /** A timer fires: `ran` once its callback and its turn are done. */
+    enter(): void {
+      running++;
+    },
+    ran(): void {
+      running--;
+      settle();
+    },
+  };
+}

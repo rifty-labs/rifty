@@ -1,0 +1,1 @@
+- An exclusive create (`wx`, `COPYFILE_EXCL`), a rename and a hard link ask the store once for a path's directory instead of once for every directory above the name, when no link is on the way (in a guest: an exchange with the owner each). Answers unchanged.

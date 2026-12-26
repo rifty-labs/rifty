@@ -1,5 +1,6 @@
 import type { ImportExpression, Program } from 'acorn';
 import { parse as acornParse } from 'acorn';
+import { stringLiteral } from './esm-edits.ts';
 
 interface NodeShape {
   readonly type: string;
@@ -18,7 +19,6 @@ export interface DirectEvalImportEdit extends Edit {
 }
 
 const importToken = /\bimport\b/;
-const jsonStringifyPrimordial = JSON.stringify;
 
 /**
  * Rewrite a statically-known eval argument that contains real `import()` syntax.
@@ -78,7 +78,7 @@ export function rewriteDirectEvalImportArgument(
     position = edit.end;
   }
   rewritten += source.slice(position);
-  return jsonStringifyPrimordial(rewritten);
+  return stringLiteral(rewritten);
 }
 
 /** Direct eval only: an indirect one cannot see the lexical import helper. */

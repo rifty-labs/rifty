@@ -159,7 +159,7 @@ console.log(text);`,
     },
     argv: ['main.mjs'],
   },
-  // Every column is Node's (ADR-0636); the lines are `backlog/runtime-js/esm-stack-positions`'.
+  // Lines and columns of the rewritten `await`s are Node's (ADR-0636, ADR-0683).
   {
     name: 'tla-frame-await-line',
     files: {

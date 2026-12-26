@@ -1,0 +1,1 @@
+- Programs of the terminal and of npm scripts know what their stdout and stderr are: `fs.fstat(1)`/`(2)` answer as in Node, and `sharp` (so `next/image`) works.

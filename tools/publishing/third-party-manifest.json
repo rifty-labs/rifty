@@ -266,7 +266,7 @@
         "packages/runtime-js/src/node-cli-info/generated/node.LICENSE",
         "packages/runtime-js/src/node-cli-info/generated/v8.LICENSE"
       ],
-      "changes": "lib/internal/main/print_help.js unedited in a function over its bindings; the option table and V8's option list (BSD-3-Clause) as Node prints them, without the list's processor line, tools/publishing/generate-node-cli-info.mjs; module-loader/hooked-loading.ts and module-hooks.ts port lib/internal/modules/{customization_hooks,cjs/loader,esm/{load,resolve,translators}}.js (MIT) (ADR-0652)"
+      "changes": "lib/internal/main/print_help.js unedited in a function over its bindings; the option table and V8's option list (BSD-3-Clause) as Node prints them, without the list's processor line, tools/publishing/generate-node-cli-info.mjs; module-loader/hooked-loading.ts and module-hooks.ts, served as module-hooks.js, port lib/internal/modules/{customization_hooks,cjs/loader,esm/{load,resolve,translators}}.js (MIT) (ADR-0652)"
     }
   },
   "firstParty": [
@@ -320,6 +320,8 @@
     "packages/runtime-js/src/internal/generated/proxy-identity.d.ts",
     "packages/runtime-js/src/internal/generated/proxy-identity.js",
     "packages/runtime-js/src/module-loader/generated/README.md",
+    "packages/runtime-js/src/module-loader/generated/asset-url.ts",
+    "packages/runtime-js/src/module-loader/generated/module-hooks.js",
     "packages/runtime-js/src/module-loader/generated/typescript-browser.d.ts",
     "packages/runtime-js/src/node-cli-info/generated/option-info.d.ts",
     "packages/runtime-js/src/node-cli-info/generated/print-help.d.ts",

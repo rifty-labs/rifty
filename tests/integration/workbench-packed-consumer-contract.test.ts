@@ -53,6 +53,7 @@ const EXPECTED_RUNTIME_JS_PUBLISHED_SUBPATHS = [
   './amaro.wasm',
   './node-glob.js',
   './vm-engine.js',
+  './module-hooks.js',
   './env/capabilities',
   './builtins',
   './builtins/fs-watch',

@@ -17,7 +17,12 @@ const TOKENS = ['--require', '/app/pre.cjs', '-C', 'custom', '--experimental-imp
 
 const LAUNCHES: Readonly<Record<'program' | 'worker-thread', Readonly<Record<string, unknown>>>> = {
   program: { kind: 'program', bin: false, remoteFs: true, nodeServe: true, ipc: 'advanced' },
-  'worker-thread': { kind: 'worker-thread', remoteFs: true, threadId: 1 },
+  'worker-thread': {
+    kind: 'worker-thread',
+    outputs: [0o10600, 0o10600],
+    remoteFs: true,
+    threadId: 1,
+  },
 };
 
 function launchWith(kind: keyof typeof LAUNCHES, execArgv: unknown): NodeEntryLaunch {

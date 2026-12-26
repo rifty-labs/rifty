@@ -43,6 +43,7 @@ import {
   hostSignalProxy,
   hostSignalProxyNode,
 } from '../../../tools/node-parity-runner/cases/fs/host-signal-proxy-program.ts';
+import linkDirectPnpmLayoutCase from '../../../tools/node-parity-runner/cases/fs/link-direct-pnpm-layout.case.ts';
 import { noSignalAlteredGlobals } from '../../../tools/node-parity-runner/cases/fs/no-signal-altered-globals-program.ts';
 import { NO_SIGNAL_STACKS_PROGRAM } from '../../../tools/node-parity-runner/cases/fs/no-signal-stacks-program.ts';
 import readStreamChunkOwnershipCase from '../../../tools/node-parity-runner/cases/fs/read-stream-chunk-ownership.case.ts';
@@ -59,6 +60,8 @@ import {
   corpusFiles,
 } from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-corpus-files.ts';
 import { CORPUS as IMPORT_BINDING_CORPUS } from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-corpus.ts';
+import esmStackPositionsCase from '../../../tools/node-parity-runner/cases/modules/esm-stack-positions.case.ts';
+import esmStackReadersCase from '../../../tools/node-parity-runner/cases/modules/esm-stack-readers.case.ts';
 import thenExportCase from '../../../tools/node-parity-runner/cases/modules/esm-then-export.case.ts';
 import {
   TLA_DECLARATION_END_ENTRY,
@@ -415,6 +418,18 @@ console.log(JSON.stringify({
     files: { 'main.js': packageSelfImportCase.code, ...packageSelfImportCase.setup.files },
     argv: ['main.js'],
   },
+  // ADR-0683: the frames of ES modules, by `e.stack`, a guest's hook and depd's way of asking.
+  {
+    name: 'esm-stack-positions',
+    files: { 'main.js': esmStackPositionsCase.code, ...esmStackPositionsCase.setup.files },
+    argv: ['main.js'],
+  },
+  {
+    name: 'esm-stack-readers',
+    files: { 'main.js': esmStackReadersCase.code, ...esmStackReadersCase.setup.files },
+    argv: ['main.js'],
+    nodeDeclared: esmStackReadersCase.nodeDeclared,
+  },
   // Pinned, named gaps (compat modules.md "WebAssembly module imports", "`node:module` (`Module`)").
   {
     name: 'esm-wasm-import-gap',
@@ -567,6 +582,11 @@ console.log(require('node:fs').readlinkSync(__dirname + '/link'));
   {
     name: 'fs-fd-append-positional-write',
     files: { 'main.js': fdAppendPositionalWriteCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'fs-link-direct-pnpm-layout',
+    files: { 'main.js': linkDirectPnpmLayoutCase.code },
     argv: ['main.js'],
   },
   {

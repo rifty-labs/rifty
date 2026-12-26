@@ -1,0 +1,1 @@
+- A signal that came while a program did its last work, read because its `'beforeExit'` listener started a timer, now runs its listener after that timer when the timer is already due as the loop goes on, as in Node 24.16 (libuv runs due timers before it polls the signal). Before, the listener always ran first. One not yet due still runs after the listener.

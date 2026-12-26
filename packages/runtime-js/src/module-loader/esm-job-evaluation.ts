@@ -378,7 +378,7 @@ function instantiateSyncJob(job: EsmJob, deps: EsmLoaderDeps): void {
   primeImportNamespaces(job, deps);
   const importNamespaces = job.importNamespaces;
   if (!importNamespaces) throw new Error(`Missing import namespaces: ${job.resolved.id}`);
-  const iterator = factory(...factoryArguments(job, prepared, deps, importNamespaces));
+  const iterator = factory(...factoryArguments(job, prepared, deps, importNamespaces))();
   const first = iterator.next();
   if (first instanceof Promise) {
     throw new Error(`Internal: synchronous ESM instantiation suspended for ${job.resolved.id}`);
@@ -404,7 +404,7 @@ function instantiateAsyncJob(job: EsmJob, deps: EsmLoaderDeps): void {
     rebuildExports(job.record);
     return;
   }
-  const iterator = factory(...factoryArguments(job, prepared, deps, importNamespaces));
+  const iterator = factory(...factoryArguments(job, prepared, deps, importNamespaces))();
   const firstOrPromise = iterator.next();
   if (firstOrPromise instanceof Promise) {
     void firstOrPromise
@@ -447,7 +447,7 @@ function invokeAsyncFactory(
   if (directFactory || prepared.transformed.hasTopLevelAwait) {
     const run = async () => {
       if (directFactory) {
-        await directFactory(...factoryArguments(job, prepared, deps, importNamespaces));
+        await directFactory(...factoryArguments(job, prepared, deps, importNamespaces))();
         return;
       }
       const result = await (iterator as EsmEvaluationIterator).next();

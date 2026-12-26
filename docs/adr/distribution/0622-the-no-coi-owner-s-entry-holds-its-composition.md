@@ -179,6 +179,30 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   gzip (`readlineAbsent` 0.21 and its shape rows 0.07 come with io's root, as every absence
   group's), until built −64.3 / −22.2 (forecast −64.1 / −20.5), none of readline's source
   fetched; `dist` equal to Node's; the group restored: +4 B against base.
+- 2026-12-23 — row 7: twin preparation (capability `native-twins`) is a required loader, `twins`:
+  the module with `createTwinPreparation`, called where the core imported `no-coi-twin-preparation.ts`
+  (first launch, the project command's `prepareTwins`, the kernel's `twin.prepare`), so no request,
+  `import()` or await is added; the handler stays registered at start. The stock child keeps
+  `installNoCoiChildWorker`'s twin hook; the set's child hands `twinsAbsent`. Required, not
+  optional: only the trigger test knows a tree needs a twin, and the core holds none of it;
+  without it a native package fails with its own error, not by name (I5). The absence (set fixture
+  `no-coi-twins-absent.ts`, no package home until item 7) keeps the trigger test
+  (`no-coi-twin-detection.ts`: `needsBrowserTwin && accepts`, the same place stock throws
+  `missing-twin` with no catalogue) and throws `NotImplementedError` `twin-catalogue.<name>@<version>`
+  naming 'native-twins' at the native module's load: owner launch (`runBin`, `startBin` after net),
+  a project command's node, a set child's launch, and a stock child's `twin.prepare` to an owner
+  without it. Cost against removing both parts outright (snapshot · memory): +4.05 KB min until
+  built (esbuild fingerprints 3.1, trigger table 0.6, absence 0.4, detection 0.3). The npm installer
+  leaves the set too (`toolchain.install` refuses naming 'npm-install', §4's table). Set, base
+  ce5ab82e0: before ready −2.70 KB min / −1.21 gzip (20 → 19 files), until built −10.9 / −5.7
+  (44 → 37), child −20.9 / −7.3 (18 → 15); `?zlib=none` alike; `dist` equal to Node's. Not
+  02946fa3d's −28.6: main since brought semver (~18 KB) into the set's worker graph through
+  npm-client, so twin substitution is no longer its only importer. Stock: same files per stage,
+  start set +20 B min (the loader), until built +46 (snapshot and install), child +26; `dist` 0; no
+  refusal text.
+  Ruled out: absence in the core or REFUSALS (stock start bytes / one more set start file);
+  detection inside `no-coi-twin-rules.ts` (the set emits unfetched substitution and semver chunks);
+  an optional field (bare errors).
 - 2026-12-26 — web streams (capability `web-streams`, map item 7): a group (runtime-js
   `webStreamsBuiltins`: `node:stream/web`, the 17 globals, `stream.*.toWeb/fromWeb`, transfer
   between realms, `Blob.prototype.stream`); stock lists it in owner program, child module, kernel
