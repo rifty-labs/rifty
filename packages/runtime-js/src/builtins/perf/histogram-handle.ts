@@ -156,21 +156,29 @@ class Histogram {
   maxBigInt(): bigint {
     return this.#max === 0n ? 0n : this.#highestEquivalent(this.#max);
   }
+  #firstIndex(): number {
+    // add() can copy a literal zero, which #min ignores. INT64_MAX is also a valid sample.
+    return this.#total === 0 || this.#counts[0] ? 0 : this.#index(this.#min);
+  }
   mean(): number {
     let sum = 0n;
-    this.#counts.forEach((count, index) => {
+    const last = this.#index(this.#max);
+    for (let index = this.#firstIndex(); index <= last; index++) {
+      const count = this.#counts[index] as number;
       if (count !== 0) sum += BigInt(count) * this.#medianEquivalent(this.#valueAt(index));
-    });
+    }
     return Number(BigInt.asIntN(64, sum)) / this.#total;
   }
   stddev(): number {
     const mean = this.mean();
     let squares = 0;
-    this.#counts.forEach((count, index) => {
-      if (count === 0) return;
+    const last = this.#index(this.#max);
+    for (let index = this.#firstIndex(); index <= last; index++) {
+      const count = this.#counts[index] as number;
+      if (count === 0) continue;
       const deviation = Number(this.#medianEquivalent(this.#valueAt(index))) - mean;
       squares += deviation * deviation * count;
-    });
+    }
     return Math.sqrt(squares / this.#total);
   }
   percentile(percentile: number): number {
@@ -179,11 +187,12 @@ class Histogram {
   percentileBigInt(percentile: number): bigint {
     const wanted = Math.max(Math.trunc((percentile / 100) * this.#total + 0.5), 1);
     let seen = 0;
-    const index = this.#counts.findIndex((count) => {
-      seen += count;
-      return seen >= wanted;
-    });
-    return this.#highestEquivalent(index === -1 ? 0n : this.#valueAt(index));
+    const last = this.#index(this.#max);
+    for (let index = this.#firstIndex(); index <= last; index++) {
+      seen += this.#counts[index] as number;
+      if (seen >= wanted) return this.#highestEquivalent(this.#valueAt(index));
+    }
+    return this.#highestEquivalent(0n);
   }
   percentiles(into: Map<number, number>): void {
     this.#eachPercentile((percentile, value) => into.set(percentile, Number(value)));
@@ -193,7 +202,7 @@ class Histogram {
   }
   /** `hdr_iter_percentile` with one tick per half distance to 100. */
   #eachPercentile(report: (percentile: number, value: bigint) => void): void {
-    let index = -1;
+    let index = this.#firstIndex() - 1;
     let seen = 0;
     let next = 0;
     while (seen < this.#total) {
