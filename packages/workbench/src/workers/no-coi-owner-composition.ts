@@ -26,10 +26,6 @@ export interface NoCoiOwnerComposition {
   readonly install?: {
     readonly installer: () => Promise<typeof import('./no-coi-toolchain-install.ts')>;
     readonly claims: () => Promise<typeof import('./no-coi-install-claims.ts')>;
-    /** The warning of an install whose script changed `package.json`: installed, not kept. */
-    readonly report: () => Promise<
-      Pick<typeof import('../glue/npm-shell-command.ts'), 'installNotKeptReason'>
-    >;
   };
   /** `shell`: `project.run`, `npm run`. */
   readonly projectCommand?: () => Promise<typeof import('./no-coi-project-command.ts')>;
