@@ -64,30 +64,27 @@ test('npm of the image asks the registry of .npmrc: view, outdated, audit', asyn
 });
 
 test('pgrep of a running npm of the image has no key of its command line', async ({ page }) => {
-  let release = () => {};
-  const asked = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  // Both run until `pgrep` is read.
-  await page.context().route('https://npm.acme.test/**', async (route) => {
-    await asked;
+  const answer = Promise.withResolvers<void>();
+  // Both run until `pgrep` has read them.
+  await page.context().route('https://npm.acme.test/plain', async (route) => {
+    await answer.promise;
     await route.abort();
   });
   const lines = await (await withImage(page))({
     '.npmrc': 'registry=https://npm.acme.test/\nfetch-retries=0\n',
   });
-  const view = (by: string) => `npm view plain version --//npm.acme.test/:_authToken${by}${TOKEN}`;
   try {
-    for (const by of ['=', ' ']) await execLineKeys(page, `${view(by)} &`, []);
-    let listed = '';
-    await expect(async () => {
-      listed = (await lines(['pgrep -af plain']))[0]!.out;
-      expect(listed.match(/ npm view plain version /g), listed).toHaveLength(2);
-    }).toPass({ timeout: 20_000 });
+    for (const by of ['=', ' ']) {
+      const running = page.waitForRequest('https://npm.acme.test/plain');
+      const line = `npm view plain version --//npm.acme.test/:_authToken${by}${TOKEN} &`;
+      await execLineKeys(page, line, []);
+      await running;
+    }
+    const listed = (await lines(['pgrep -af plain']))[0]!.out;
     expect(listed).not.toContain(TOKEN);
-    expect(listed).toContain(':_authToken=***\n');
-    expect(listed).toContain(':_authToken ***\n');
+    expect(listed).toContain(' npm view plain version --//npm.acme.test/:_authToken=***\n');
+    expect(listed).toContain(' npm view plain version --//npm.acme.test/:_authToken ***\n');
   } finally {
-    release();
+    answer.resolve();
   }
 });

@@ -29,7 +29,8 @@ export interface NpmConfigModules {
 }
 
 /** npm's own modules over what the host gives them as `require`. */
-export default function createNpmConfig(
+declare const createNpmConfig: (
   require: (name: string) => unknown,
   process: object,
-): NpmConfigModules;
+) => NpmConfigModules;
+export default createNpmConfig;
