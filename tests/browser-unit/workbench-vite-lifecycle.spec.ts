@@ -744,10 +744,12 @@ export default { plugins: [{ name: 'watch-log', configureServer(server) {
         'project A public document HMR update',
         30_000,
       ).catch(async (error: Error) => {
-        // The report is best effort: its own failure must not replace this error.
-        const report = await lostUpdateReport(projectA, previewARoot, edits).catch(
-          (failure: unknown) => `report failed: ${failure}`,
-        );
+        // The report is best effort and short: neither its failure nor the test's timeout may replace this error.
+        const report = await withTimeout(
+          lostUpdateReport(projectA, previewARoot, edits),
+          'lost update report',
+          20_000,
+        ).catch((failure: unknown) => `report failed: ${failure}`);
         throw new Error(`${error.message}\n${report}`, { cause: error });
       });
       const hmrUpdate = hmrEvents.findLast(

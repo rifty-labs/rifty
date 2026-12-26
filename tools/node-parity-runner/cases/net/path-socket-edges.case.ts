@@ -73,7 +73,7 @@ const c: ParityCase = {
       await closed(socket);
       await new Promise((ok) => events.push('write ' + socket.write('q', (e) => ok(events.push('cb ' + e.code + ' ' + e.message)))));
       console.log('after the end', events.join());
-      // An event after the callback is printed however late it comes.
+      // An event after the callback is printed until the realm ends.
       events.push = (what) => console.log('late:', what);
       await stop(server);
 

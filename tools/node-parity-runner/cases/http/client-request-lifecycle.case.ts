@@ -44,7 +44,7 @@ const c: ParityCase = {
       res.end('ok');
     });
     const closed = (emitter) => new Promise((ok) => emitter.on('close', ok));
-    // A row's events end with its 'close'; one more is printed however late it comes.
+    // A row's events end with its 'close'; one more is printed until the realm ends.
     const over = (ev, ...events) => Promise.all(events).then(() => new Promise((ok) => setTimeout(ok, 10))).then(() => {
       ev.push = (what) => console.log('late:', what);
     });
@@ -99,7 +99,7 @@ const c: ParityCase = {
           res.resume();
           res.on('end', () => {
             console.log('after end setTimeout returns req', req.setTimeout(10) === req);
-            // One more, from that timer or any other, is printed however late it comes.
+            // One more, from that timer or any other, is printed until the realm ends.
             console.log('timeouts', timeouts);
             printed = true;
             done();
@@ -125,6 +125,7 @@ const c: ParityCase = {
           res.on('end', () => {
             console.log('idle timer re-armed by body chunks:', seen.join(', '), '; the request told', told);
             printed = true;
+            seen.push = (what) => console.log('late:', what);
             done();
           });
         });

@@ -33,7 +33,7 @@ const c: ParityCase = {
     });
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     const closed = (emitter) => new Promise((ok) => emitter.on('close', ok));
-    // A row's events end with its 'close'; one more is printed however late it comes.
+    // A row's events end with its 'close'; one more is printed until the realm ends.
     const over = (ev, ...events) => Promise.all(events).then(() => wait(10)).then(() => {
       ev.push = (what) => console.log('late:', what);
     });

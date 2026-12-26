@@ -23,7 +23,7 @@ const c: ParityCase = {
     });
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     const closed = (emitter) => new Promise((ok) => emitter.on('close', ok));
-    // Once a row is printed, an event too many is printed however late it comes.
+    // Once a row is printed, an event too many is printed until the realm ends.
     const late = (ev) => (ev.push = (what) => console.log('late:', what));
     server.listen(0, async () => {
       const port = server.address().port;
