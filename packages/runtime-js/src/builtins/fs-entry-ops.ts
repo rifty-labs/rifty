@@ -151,11 +151,13 @@ const isDir = (ps: string): Error =>
 const codeOfNode = (error: unknown): unknown => (error as { code?: unknown } | null)?.code;
 
 /**
- * `rm`/`promises.rm`: Node's `validateRmOptions` (`lstat` always, `force` tolerating only a
- * missing name), then its JS `rimraf` (lib/internal/fs/rimraf.js) — each step a call of its own.
+ * `rm`/`promises.rm`: a recursive one first tried at once ({@link removedAtOnce}); else Node's
+ * `validateRmOptions` (`lstat` always, `force` tolerating only a missing name), then its JS `rimraf`
+ * (lib/internal/fs/rimraf.js) — each step a call of its own.
  */
 export function rmLater(p: string, opts?: RmOptions): void {
   rmOptionsOf(opts);
+  if (opts?.recursive === true && removedAtOnce(p, opts.force === true)) return;
   const ps = pathToString(p);
   let dir = false;
   try {
@@ -165,6 +167,30 @@ export function rmLater(p: string, opts?: RmOptions): void {
   }
   if (dir && opts?.recursive !== true) throw isDir(ps);
   rimraf(ps);
+}
+
+/**
+ * A recursive remove of a plain path (`removed`'s test): the store's own walk, one call. A store layer
+ * either removes the whole tree or refuses before removing anything (each layer's row:
+ * workbench `rm-recursive-refusals.fault.test.ts`); on a refusal (`false`) the step-by-step walk starts
+ * from the same tree and gives the program its error.
+ */
+function removedAtOnce(p: string, force: boolean): boolean {
+  let a: AskedPath;
+  try {
+    if (pathToString(p) === '') return false;
+    a = asked(p);
+  } catch {
+    return false;
+  }
+  if (a.name === '' || a.slashed || climbs(a.entry) || a.entry.endsWith('/.')) return false;
+  try {
+    syncMirror().rmSync(a.entry, { recursive: true, force });
+    return true;
+  } catch (error) {
+    if (error instanceof VfsError) return false;
+    throw error;
+  }
 }
 
 function rimraf(path: string): void {
@@ -340,7 +366,11 @@ export function rmdirLater(r: { path: string; recursive: boolean; promise: boole
       const dir = promise
         ? withSyscall('stat', p, () => syncMirror().statSync(followedPath(p))).isDirectory
         : lstatImpl(p, undefined)?.isDirectory() === true;
-      if (dir) return rimraf(pathToString(p));
+      if (dir) {
+        // `rimraf` takes a missing name as done: so does `force`.
+        if (!removedAtOnce(p, true)) rimraf(pathToString(p));
+        return;
+      }
     }
     rmdirSync(p);
   };
