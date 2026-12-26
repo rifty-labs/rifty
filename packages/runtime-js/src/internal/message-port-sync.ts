@@ -15,8 +15,6 @@ import { queueClosing } from '../builtins/timers.ts';
 import { PortLogReader, PortLogWriter } from './message-port-log.ts';
 import { invalidArgType } from './node-received.ts';
 
-/** ADR-0447's, on every port of the realm. */
-type RefPort = MessagePort & { ref(): void; unref(): void };
 type Listener = ((value: unknown) => unknown) | { handleEvent(value: unknown): unknown };
 /** What a moved port's posts need of `worker_threads`, which not every realm holds. */
 export interface PortMessageCodec {
@@ -63,6 +61,8 @@ export interface PortRealm {
   whole(port: object): PairEnd | undefined;
   /** Its `'close'` event was: `ref` holds nothing any more. */
   over(port: object): void;
+  /** Its first `'message'` listener came, or its last one left: as Node, `ref()` or `unref()`. */
+  hears(port: object, on: boolean): void;
   /** `ref`/`unref` work on a port that came by `adopt`; returns its release for good. */
   own(port: MessagePort): () => void;
 }
@@ -257,11 +257,8 @@ export function installMessagePortSync(
     if (pair) endPeer(pair.peer.port);
   };
   const endSoon = (port: MessagePort): void => queueClosing(() => end(port), true);
-  /** As in Node only a listener for messages, or `ref()`, holds the loop for this one. */
-  const endPeer = (port: MessagePort): void => {
-    const state = states.get(port);
-    queueClosing(() => end(port), state !== undefined && listened(port, state));
-  };
+  /** Node's loop does not wait for this one unless the port is referenced. */
+  const endPeer = (port: MessagePort): void => queueClosing(() => end(port), false);
   const endIfClosed = (port: MessagePort): void => {
     if (realm.whole(port)?.closed && !realm.detached(port)) endPeer(port);
   };
@@ -276,15 +273,14 @@ export function installMessagePortSync(
       }, holds);
   };
 
-  /** Runs `change`; the first `'message'` listener starts the port, in a thread it holds it too. */
+  /** Runs `change`; the first `'message'` listener starts the port. */
   const changing = (port: MessagePort, state: PortState, change: () => void): void => {
     const before = listened(port, state);
     change();
     const after = listened(port, state);
     if (before === after) return;
     state.flowing = false;
-    // Elsewhere here a listener holds no port (ADR-0447).
-    if (state.end !== null) (port as RefPort)[after ? 'ref' : 'unref']();
+    realm.hears(port, after);
     if (!after) return;
     start.call(port);
     replay(port, state);

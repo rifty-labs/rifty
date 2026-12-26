@@ -1521,6 +1521,7 @@
     "worker-threads-wait-on-eval-worker": "node",
     "worker-threads-receive-message-on-port": "node",
     "worker-threads-port-close": "node",
+    "worker-threads-port-listener-holds": "node",
     "worker-threads-port-close-loop": "node",
     "worker-threads-port-close-unheld": {
       "exitCode": 0,

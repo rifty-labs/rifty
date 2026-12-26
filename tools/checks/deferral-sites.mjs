@@ -228,6 +228,13 @@ export const SITES = [
       'no signal comes to a process from outside on the isolate host; browser hosts only',
   },
   {
+    file: 'packages/runtime-js/src/builtins/timers.ts',
+    site: "a closed MessagePort's 'close', the callback of its close()",
+    node: 'the handle’s close callback, in the closing phase after the check phase',
+    gates: 1,
+    unreachable: 'the isolate host has no such ports of rifty’s; browser hosts only',
+  },
+  {
     file: 'packages/runtime-js/src/builtins/worker_threads.ts',
     site: "a data: URL's or same-realm Worker's start, 'online', 'message', 'error' (a failed start, a thread's fatal error), 'exit' (the thread's end)",
     node: 'the worker’s message port',

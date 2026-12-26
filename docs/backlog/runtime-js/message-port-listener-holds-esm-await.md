@@ -3,7 +3,7 @@ area: runtime-js
 status: draft
 title: A program that started a child process, a Worker or a MessageChannel keeps the pre-ADR-0594 hold of its pending imports, because rifty cannot count Node's MessagePort listener refs
 created: 2026-12-09
-why: Node refs a MessagePort while it has a 'message' listener; rifty cannot (ADR-0447 gap), so such a program's unsettled top-level await hangs or runs on to exit 0 as on main, where Node ends 13
+why: Node refs a MessagePort while it has a 'message' listener; rifty only while both ends are in one thread (ADR-0447), so such a program's unsettled top-level await hangs or runs on to exit 0 as on main, where Node ends 13
 sources: [docs/adr/runtime-js/0447-count-referenced-messageports-in-child-realm-keepalive.md, docs/adr/runtime-js/0594-an-import-job-holds-the-event-loop-only-through-its-host-work-a-drained-loop-ends-an-unsettled-es-module-entry-as-node.md]
 code: [packages/runtime-js/src/internal/pending-imports.ts, packages/runtime-js/src/internal/message-port-ref.ts]
 ---
@@ -33,15 +33,12 @@ no-COI every program keeps that hold (§7, `runtime-js/no-coi-suspended-evaluati
 `addEventListener('message')` never starts a web port (Node's NodeEventTarget does), so such an await
 hangs on both trees (Node prints).
 
-Also without an await (2026-12-23, no-COI `startBin`, PR #1019 review): a CommonJS bin that only
-`port1.onmessage` keeps alive (`port2.postMessage` from an unref'd timer) and that listens in it is
-reported ended, 0; Node serves.
+Since 2026-12-27 a listener's ref is counted while both ends of the pair are in one thread
+(`message-port-ref.ts` `hears`), so the first program above holds without §6.
 
 ## Next
 
-Count Node's listener ref per port (`'message'` listener added → ref + start, last removed /
-`close()` / `unref()` → unref), and keep rifty's own channels (spawn) off the guest-visible mark,
-then drop §6. Blocker found by ADR-0447 §Rejected: rifty's own ports
-listened to after its install would hold the realm, and Chromium gives no close signal for a split
-pair (a transferred peer that closes or whose Worker exits) — a hang where Node exits. RED first: the
-three rows above with their programs' unsettled variants.
+Count it for a split pair too, and keep rifty's own channels (spawn) off the guest-visible mark,
+then drop §6. Blocker: Chromium gives no close signal for a split pair (a transferred peer that
+closes or whose Worker exits) — a hang where Node exits. RED first: the last two rows above with
+their programs' unsettled variants.

@@ -1,5 +1,5 @@
 /** Node timers, scheduled one host turn at a time. */
-import { isWorker, primordials, resistingOnceOptions } from '@riftydev/io';
+import { deferTask, isWorker, primordials, resistingOnceOptions } from '@riftydev/io';
 import {
   type InspectOptions,
   asyncContext,
@@ -601,13 +601,13 @@ const closings: (() => void)[] = [];
  * check phase, or of the next one. `holds`: the loop waits for it.
  */
 export function queueClosing(run: () => void, holds: boolean): void {
-  closings.push(run);
   const queue = () => {
+    closings.push(run);
     const turn = setImmediate(() => closings.pop()?.());
     if (!holds) turn.unref();
   };
   if (checking) queue();
-  else queueMicrotask(queue);
+  else deferTask(queue);
 }
 
 // An I/O completion's turn (`fs-io-turn.ts`). A Node host delivers it in its poll

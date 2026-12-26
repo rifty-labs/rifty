@@ -78,12 +78,13 @@ Each gap is a named throw, or is listed in `docs/public/compat/process.md`:
 - **Moved or received ports cannot be referenced.** Node lets you transfer a
   referenced port and ref the other end or the copy. Rifty throws the §4 named
   errors instead.
-- **Listener referencing.** In Node, adding a `'message'` listener (including
-  `onmessage`) refs and starts the port, and removing the last one unrefs it.
-  Rifty listeners never reference a port. This was already the case before this
-  ADR. `hasRef()` reports only the manual flag. If the last ref is dropped while
-  messages are still queued, those messages are not waited for. Node's listener
-  hold would wait for them.
+- **Listener referencing.** In Node, adding the first `'message'` listener
+  (including `onmessage`) refs and starts the port, and removing the last one
+  unrefs it. Since 2026-12-27 rifty's does too while both ends are here: before, a
+  program that only waited for a message ended with code 0 (Vitest 3 with more
+  files than forks ran a part of them). Of a split pair a listener holds nothing,
+  as its end is not known; a transfer lets go of a hold only a listener had,
+  where `ref()`'s is refused (§4).
 - **NodeEventTarget surface.** `on`/`once`/`off` are Node's since ADR-0653; the
   other emitter methods throw by name. `'close'` (2026-12-27): of a pair whose both
   ends are here the realm knows the end, so both are told, the other end after what the

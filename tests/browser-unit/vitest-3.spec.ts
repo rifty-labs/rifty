@@ -131,6 +131,9 @@ test('vitest 3 runs a project in its default pool as in Node, and refuses `threa
     expect(install.exit, install.out).toBe(0);
     expect(await run('npx vitest run')).toEqual({ exit: 1, out: REPORT });
     expect(await run('npx vitest run src/sum.test.ts')).toEqual({ exit: 0, out: PASSED });
+    // A file waits for a fork: nothing but the pool's `'message'` listener holds the process then.
+    const queued = await run('npx vitest run --poolOptions.forks.maxForks=1');
+    expect(queued).toEqual({ exit: 1, out: REPORT });
     const threads = await run('npx vitest run --pool=threads');
     expect(threads.exit).toBe(1);
     expect(threads.out).toContain('Not implemented: MessagePort.close-event');
