@@ -307,6 +307,60 @@
     ["sort", "C", [], "groups", 0, "\n\na\na\na\nb\nb\nb\nc\nc\nc\n", ""],
     [
       "sort",
+      "C",
+      ["André's"],
+      "raw",
+      2,
+      "",
+      "sort: cannot read: 'Andr'$'\\303\\251'\\''s': No such file or directory\n"
+    ],
+    [
+      "sort",
+      "C",
+      ["путь'файл"],
+      "raw",
+      2,
+      "",
+      "sort: cannot read: ''$'\\320\\277\\321\\203\\321\\202\\321\\214'\\'''$'\\321\\204\\320\\260\\320\\271\\320\\273': No such file or directory\n"
+    ],
+    [
+      "sort",
+      "C",
+      ["O’Brien's notes"],
+      "raw",
+      2,
+      "",
+      "sort: cannot read: 'O'$'\\342\\200\\231''Brien'\\''s notes': No such file or directory\n"
+    ],
+    [
+      "sort",
+      "C",
+      ["it's"],
+      "raw",
+      2,
+      "",
+      "sort: cannot read: \"it's\": No such file or directory\n"
+    ],
+    [
+      "sort",
+      "C",
+      ["日'本$"],
+      "raw",
+      2,
+      "",
+      "sort: cannot read: ''$'\\346\\227\\245'\\'''$'\\346\\234\\254''$': No such file or directory\n"
+    ],
+    [
+      "sort",
+      "C",
+      ["é'\n"],
+      "raw",
+      2,
+      "",
+      "sort: cannot read: ''$'\\303\\251'\\'''$'\\n': No such file or directory\n"
+    ],
+    [
+      "sort",
       "C.UTF-8",
       [],
       "numbers",
@@ -558,6 +612,60 @@
     ],
     ["sort", "C.UTF-8", [], "empty", 0, "", ""],
     ["sort", "C.UTF-8", [], "groups", 0, "\n\na\na\na\nb\nb\nb\nc\nc\nc\n", ""],
+    [
+      "sort",
+      "C.UTF-8",
+      ["André's"],
+      "raw",
+      2,
+      "",
+      "sort: cannot read: \"André's\": No such file or directory\n"
+    ],
+    [
+      "sort",
+      "C.UTF-8",
+      ["путь'файл"],
+      "raw",
+      2,
+      "",
+      "sort: cannot read: \"путь'файл\": No such file or directory\n"
+    ],
+    [
+      "sort",
+      "C.UTF-8",
+      ["O’Brien's notes"],
+      "raw",
+      2,
+      "",
+      "sort: cannot read: \"O’Brien's notes\": No such file or directory\n"
+    ],
+    [
+      "sort",
+      "C.UTF-8",
+      ["it's"],
+      "raw",
+      2,
+      "",
+      "sort: cannot read: \"it's\": No such file or directory\n"
+    ],
+    [
+      "sort",
+      "C.UTF-8",
+      ["日'本$"],
+      "raw",
+      2,
+      "",
+      "sort: cannot read: '日'\\''本$': No such file or directory\n"
+    ],
+    [
+      "sort",
+      "C.UTF-8",
+      ["é'\n"],
+      "raw",
+      2,
+      "",
+      "sort: cannot read: 'é'\\'''$'\\n': No such file or directory\n"
+    ],
     ["uniq", "C", [], "groups", 0, "\na\nb\nc\na\nb\n", ""],
     [
       "uniq",
@@ -701,6 +809,52 @@
     ["uniq", "C", ["é:Z"], "raw", 1, "", "uniq: ''$'\\303\\251'':Z': No such file or directory\n"],
     ["uniq", "C", [], "empty", 0, "", ""],
     ["uniq", "C", [], "groups", 0, "\na\nb\nc\na\nb\n", ""],
+    [
+      "uniq",
+      "C",
+      ["André's"],
+      "raw",
+      1,
+      "",
+      "uniq: 'Andr'$'\\303\\251'\\''s': No such file or directory\n"
+    ],
+    [
+      "uniq",
+      "C",
+      ["путь'файл"],
+      "raw",
+      1,
+      "",
+      "uniq: ''$'\\320\\277\\321\\203\\321\\202\\321\\214'\\'''$'\\321\\204\\320\\260\\320\\271\\320\\273': No such file or directory\n"
+    ],
+    [
+      "uniq",
+      "C",
+      ["O’Brien's notes"],
+      "raw",
+      1,
+      "",
+      "uniq: 'O'$'\\342\\200\\231''Brien'\\''s notes': No such file or directory\n"
+    ],
+    ["uniq", "C", ["it's"], "raw", 1, "", "uniq: \"it's\": No such file or directory\n"],
+    [
+      "uniq",
+      "C",
+      ["日'本$"],
+      "raw",
+      1,
+      "",
+      "uniq: ''$'\\346\\227\\245'\\'''$'\\346\\234\\254''$': No such file or directory\n"
+    ],
+    [
+      "uniq",
+      "C",
+      ["é'\n"],
+      "raw",
+      1,
+      "",
+      "uniq: ''$'\\303\\251'\\'''$'\\n': No such file or directory\n"
+    ],
     ["uniq", "C.UTF-8", [], "groups", 0, "\na\nb\nc\na\nb\n", ""],
     [
       "uniq",
@@ -851,6 +1005,44 @@
     ],
     ["uniq", "C.UTF-8", ["é:Z"], "raw", 1, "", "uniq: 'é:Z': No such file or directory\n"],
     ["uniq", "C.UTF-8", [], "empty", 0, "", ""],
-    ["uniq", "C.UTF-8", [], "groups", 0, "\na\nb\nc\na\nb\n", ""]
+    ["uniq", "C.UTF-8", [], "groups", 0, "\na\nb\nc\na\nb\n", ""],
+    [
+      "uniq",
+      "C.UTF-8",
+      ["André's"],
+      "raw",
+      1,
+      "",
+      "uniq: \"André's\": No such file or directory\n"
+    ],
+    [
+      "uniq",
+      "C.UTF-8",
+      ["путь'файл"],
+      "raw",
+      1,
+      "",
+      "uniq: \"путь'файл\": No such file or directory\n"
+    ],
+    [
+      "uniq",
+      "C.UTF-8",
+      ["O’Brien's notes"],
+      "raw",
+      1,
+      "",
+      "uniq: \"O’Brien's notes\": No such file or directory\n"
+    ],
+    ["uniq", "C.UTF-8", ["it's"], "raw", 1, "", "uniq: \"it's\": No such file or directory\n"],
+    [
+      "uniq",
+      "C.UTF-8",
+      ["日'本$"],
+      "raw",
+      1,
+      "",
+      "uniq: '日'\\''本$': No such file or directory\n"
+    ],
+    ["uniq", "C.UTF-8", ["é'\n"], "raw", 1, "", "uniq: 'é'\\'''$'\\n': No such file or directory\n"]
   ]
 }

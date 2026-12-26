@@ -70,6 +70,8 @@ const inputs = {
   '-x': 'z\nz\na',
   empty: '',
 };
+// Missing files: how each name is quoted.
+const names = ["André's", "путь'файл", "O’Brien's notes", "it's", "日'本$", "é'\n"];
 const cases = {
   sort: [
     ...['', '-n', '-nr', '-nu', '-rnu', '-ns', '-rsn', '-r', '-u', '-ru'].map((x) => [
@@ -123,8 +125,9 @@ function record() {
         ...['.', 'raw/', 'missing', 'empty', 'raw', 'Δ', 'répertoire', 'é:Z'].map((x) => [x]),
         ['', 'empty'],
         ['', 'groups'],
+        ...names.map((x) => [[x]]),
       ]) {
-        const args = form ? form.split(' ') : [];
+        const args = typeof form !== 'string' ? form : form ? form.split(' ') : [];
         const fd = openSync(join(cwd, stdin), 'r');
         const result = spawnSync(tool, args, {
           argv0: cmd,

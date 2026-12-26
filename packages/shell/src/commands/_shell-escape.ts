@@ -1,4 +1,4 @@
-/** gnulib's `shell-escape` quoting in the C locale: a word as a shell reads it back, bare if it can be. */
+/** gnulib's `shell-escape` quoting: a word as a shell reads it back, bare if it can be. */
 
 const NAMED: Readonly<Record<number, string>> = {
   7: '\\a',
@@ -29,7 +29,11 @@ export function quoteName(
   )
     return word;
   // A `'` among characters that mean the same inside `"…"`.
-  if (/^(?:[#~]|[\w%+,\-./:\]@' ])[\w%+,\-./:\]@' ]*$/u.test(word) && word.includes("'"))
+  if (
+    word.includes("'") &&
+    !escape.test(word) &&
+    /^[#~]?[\w%+,\-./:\]@' \u{80}-\u{10ffff}]*$/u.test(word)
+  )
     return `"${word}"`;
   let out = "'";
   let escaped = false;

@@ -34,7 +34,8 @@ for (const [cmd, locale, args, input, status, out, stderr] of fixture.rows) {
     const bytes = Buffer.from(fixture.inputs[input]!, 'latin1');
     let at = 0;
     const stdout: Uint8Array[] = [];
-    const result = await shell.run([cmd, ...args].join(' '), {
+    const words = args.map((arg) => `'${arg.replaceAll("'", "'\\''")}'`);
+    const result = await shell.run([cmd, ...words].join(' '), {
       stdin: { read: async () => (at < bytes.length ? bytes.subarray(at, ++at) : null) },
       onOutput: (chunk, stream) => {
         if (stream === 'stdout') stdout.push(chunk);
