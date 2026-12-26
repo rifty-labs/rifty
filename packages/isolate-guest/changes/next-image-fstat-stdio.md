@@ -1,0 +1,1 @@
+- `fs.fstat(1)` and `(2)` give a pipe's `Stats`, were `EBADF`.

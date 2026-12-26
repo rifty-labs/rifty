@@ -14,6 +14,11 @@ const LINES = [
   'node probe.cjs r14 f14 > f14',
   'node probe.cjs r15 g15 2> g15',
   'npm run probe --silent -- r16 f16 > f16',
+  // What it wrote itself is in the size.
+  `node -e "fs.writeSync(1,'abc');fs.writeFileSync('r17',''+fs.fstatSync(1).size)" > f17`,
+  `node -e "console.log('abc');fs.writeFileSync('r18',''+fs.fstatSync(1).size)" > f18`,
+  `node -e "fs.writeSync(2,'abc');fs.writeFileSync('r19',''+fs.fstatSync(2).size)" 2> f19`,
+  `node -e "console.error('abc');fs.writeFileSync('r20',''+fs.fstatSync(2).size)" 2> f20`,
 ];
 const PACKAGE = '{"name":"stdio-fd","private":true,"scripts":{"probe":"node probe.cjs"}}';
 
