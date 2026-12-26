@@ -171,28 +171,31 @@ class Script {
     }
   }
 
-  /** What grep's syntax takes literally and sed's refuses. */
+  /** Refuses what grep's syntax takes and sed's does not: a repeat of nothing, a stray `)`, a lone `{`. */
   private strict(pattern: string): void {
     const { extended } = this;
-    let atStart = true;
+    let before: 'start' | 'caret' | 'repeat' | 'atom' = 'start';
     let depth = 0;
     for (let at = 0; at < pattern.length; ) {
       const rest = pattern.slice(at);
       const token = BRACKET.exec(rest)?.[0] ?? /^\\?./su.exec(rest)![0];
       at += token.length;
-      // The operator the token is; a basic `*`, `\+`, `\?` at the start is a character.
-      const op =
-        extended || token === '^' || /^\\[(){|]$/u.test(token)
-          ? token.slice(extended ? 0 : -1)
-          : '';
-      if (atStart && (op === '{' || /^[*+?]$/u.test(op)))
-        this.fail('Invalid preceding regular expression');
-      if (extended && op === '{' && !/^\{(?:\d+(?:,\d*)?|,\d*)\}/u.test(rest))
-        this.fail(rest.includes('}') ? 'Invalid content of \\{\\}' : 'Unmatched \\{');
+      const op = extended ? token : /^(?:[*^]|\\[(){|+?])$/u.test(token) ? token.slice(-1) : '';
+      const atStart: boolean = before === 'start' || before === 'caret';
+      if (/^[*+?{]$/u.test(op)) {
+        // A basic `*`, `\+`, `\?` at the start is a character; `*` and `\{` take no repeat.
+        if (extended ? atStart : op === '{' ? before !== 'atom' : op === '*' && before === 'repeat')
+          this.fail('Invalid preceding regular expression');
+        if (extended && op === '{' && !/^\{(?:\d+(?:,\d*)?|,\d*)\}/u.test(rest))
+          this.fail(rest.includes('}') ? 'Invalid content of \\{\\}' : 'Unmatched \\{');
+        if (!extended && op === '{') at += /^[\d,]*\\\}/u.exec(pattern.slice(at))?.[0].length ?? 0;
+        before = atStart ? 'atom' : 'repeat';
+        continue;
+      }
       if (op === '(') depth++;
       if (op === ')' && --depth < 0) this.fail('Unmatched ) or \\)');
-      if (op === '^' && !extended) continue;
-      atStart = /^(?:[(|^$]|\\[<>bB])$/u.test(op);
+      if (op === '^' && (extended || before === 'start')) before = 'caret';
+      else before = /^(?:[(|$]|\\[<>bB])$/u.test(op) ? 'start' : 'atom';
     }
   }
 
@@ -422,9 +425,9 @@ class Input {
   }
 
   /** The rest of a redirected file is the next command's. */
-  leave(): void {
+  close(): void {
     const stdin: (StdinReader & Partial<LineReader>) | undefined = this.ctx.stdin;
-    if (this.stdin) stdin?.unread?.(this.bytes.subarray(this.at));
+    if (this.stdin) stdin?.giveBack?.(this.bytes.subarray(this.at));
   }
 
   async line() {
@@ -454,11 +457,11 @@ class Input {
 
 async function edit(
   steps: readonly Step[],
-  { files, quiet, separate, scripts }: ReturnType<typeof parseArgs>,
+  { quiet, separate, scripts }: ReturnType<typeof parseArgs>,
+  input: Input,
   ctx: CommandContext,
   parts: SedParts,
 ): Promise<number> {
-  const input = new Input(files, ctx, parts);
   let previous: LineMatcher | undefined;
   const use = (matcher: LineMatcher | null): LineMatcher => {
     if (matcher) previous = matcher;
@@ -521,7 +524,6 @@ async function edit(
       else if (typeof action === 'number') {
         if (!quiet) print();
         if (owed) ctx.stdout.write(owed);
-        input.leave();
         return input.status || action;
       } else {
         const changed = substitute(line, use(action.matcher), action);
@@ -541,14 +543,17 @@ export async function sed(
   parts: SedParts,
 ): Promise<number> {
   const options = parseArgs(args);
+  const input = new Input(options.files, ctx, parts);
   try {
     const steps = options.scripts.flatMap((text, i) =>
       new Script(text, i + 1, options.extended, parts).read(),
     );
-    return await edit(steps, options, ctx, parts);
+    return await edit(steps, options, input, ctx, parts);
   } catch (error) {
     if (!(error instanceof SedError)) throw error;
     ctx.stderr.write(`sed: ${error.message}\n`);
     return error.status;
+  } finally {
+    input.close();
   }
 }

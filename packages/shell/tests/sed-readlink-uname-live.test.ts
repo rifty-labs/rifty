@@ -167,6 +167,18 @@ describe.runIf(live)('as GNU', () => {
     "{ sed '1q' - missing; sed 2q; } < notes.txt",
     '{ sed 1q cut; sed 1q; } < notes.txt',
     '{ sed -n 1p; sed 1q; } < notes.txt',
+    '{ timeout 5 sed 1q; sed 1q; } < notes.txt',
+    "{ timeout 5 sh -c 'sed 1q'; sed 1q; } < notes.txt",
+    "{ sed -n '//p'; sed 1q; } < notes.txt",
+    "sed '#nope\np' cut",
+    // Basic syntax: `\+` and `\?` may follow a repeat, `*` and `\{` may not.
+    ...['*', '\\+', '\\?', '\\{1\\}'].flatMap((first) =>
+      ['*', '\\+', '\\?', '\\{1\\}'].map((next) => `sed -n '/a${first}${next}/p' one two`),
+    ),
+    ...['**', '***', '\\(**\\)', '^**', '\\(a*\\)*', 'a^\\{2\\}', '^^\\{1\\}', 'a*b*'].map(
+      (re) => `sed -n '/${re}/p' one two`,
+    ),
+    "sed '/\\/**/,/*\\//d' two",
     "sed -nE '/foo)/p' one",
     "sed -nE '/a)/I d' one",
     "sed -nE '/a/,/b)/d' one",

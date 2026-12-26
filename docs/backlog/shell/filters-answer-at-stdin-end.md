@@ -17,4 +17,5 @@ in GNU too: only `head`, `grep` and `cat` with options differ.
 
 Same readers, PR #1709 review: `{ head -n 1; cat; } < f` and `{ grep -m 1 x; cat; } < f` print nothing
 after the first command, GNU's leave the file where they stopped. `sed`'s `q` does it with
-`LineReader.unread`.
+`LineReader.giveBack`, but not in a sh file of Workbench (`sh s.sh < f`, `./s.sh < f`): its stdin comes over
+the worker's channel, which takes nothing back.

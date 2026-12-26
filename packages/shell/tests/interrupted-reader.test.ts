@@ -76,6 +76,16 @@ describe('a command waiting for input', () => {
     }
   });
 
+  it('sed 1q takes a line typed before it started', async () => {
+    const { run, keys, stop } = typed('sleep 0.05; sed 1q');
+    try {
+      keys('first\n');
+      await expect(run).resolves.toMatchObject({ exitCode: 0, stdout: 'first\n', stderr: '' });
+    } finally {
+      stop();
+    }
+  });
+
   it('sed joins a split UTF-8 character before matching and quits before a later $ address', async () => {
     const { run, terminal, stop } = typed("sed -n '/π/p;1q;$p'");
     try {

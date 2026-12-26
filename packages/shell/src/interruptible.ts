@@ -20,6 +20,6 @@ export function interruptible(
     ...(reader.ready && { ready: () => reader.ready!() }),
     // `read` of a `sh -c` line takes a line of a file at once, not by the byte.
     ...(reader.until && { until: (delimiter: number) => reader.until!(delimiter) }),
-    ...(reader.unread && { unread: reader.unread }),
+    ...(reader.giveBack && { giveBack: reader.giveBack }),
   };
 }
