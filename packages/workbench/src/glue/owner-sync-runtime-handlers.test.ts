@@ -8,20 +8,29 @@ import {
   encodeRequest,
 } from '@riftydev/kernel';
 import { planAppliedShadowSubstitutions } from '@riftydev/npm-client/internal';
+import { FS_METHODS } from '@riftydev/runtime-js/internal';
 import type { VfsMutationGuard, VfsMutationIntent } from '@riftydev/vfs';
 import { createMemoryFs } from '@riftydev/vfs/internal';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import type { OwnerProjectVfsFrame } from '../workbench/project-vfs-protocol.ts';
 import { createOwnerVfsAuthorityComposition } from '../workers/owner-vfs-authority.ts';
 import {
   type PackageAcquisitionProject,
   createPackageAcquisitionAuthority,
 } from '../workers/package-acquisition-authority.ts';
+import {
+  restoreErrorPrototype,
+  startCounting,
+  stopCounting,
+} from '../workers/test-fixtures/error-frames-probe.ts';
 import { createWorkbenchOwnerChildVfsMutationGuard } from '../workers/workbench-owner-child-vfs.ts';
 import { createWorkbenchProjectVfs } from '../workers/workbench-project-vfs.ts';
 import { installArtifactIdentity } from './install-artifact-identity.ts';
 import { createInstallStampAuthority } from './install-stamp-authority.ts';
-import { installOwnerSyncRuntimeHandlers } from './owner-sync-runtime-handlers.ts';
+import {
+  FRAMELESS_FS_READS,
+  installOwnerSyncRuntimeHandlers,
+} from './owner-sync-runtime-handlers.ts';
 import {
   type PackageEditPreflight,
   type PackageMutationExecutor,
@@ -40,12 +49,6 @@ const PROJECT: PackageAcquisitionProject = {
   slug: 'app',
   identity: installArtifactIdentity,
 };
-
-const FS_METHODS = {
-  writeChunk: 'fs.writeChunk',
-  rm: 'fs.rm',
-  rename: 'fs.rename',
-} as const;
 
 /** A whole-file `fs.writeChunk` body: f64LE NaN (first piece, no mode) + u32LE path length + path as a JSON string + bytes. */
 function firstChunk(path: string, text: string): Uint8Array {
@@ -145,12 +148,25 @@ async function roundTrip(
   return decodeReply(await caller.waitReplyAsync(5_000));
 }
 
+/** One caller's ring: its calls in turn, each pumped and answered. */
+function ringOf(dispatcher: SyncRpcDispatcher) {
+  const { sab, ring } = createSabRing({ payloadCapacity: 2_048 });
+  const caller = SabRing.attach(sab, 2_048);
+  return async (method: string, payload: unknown): Promise<SyncRpcReply> => {
+    caller.writeRequest(encodeRequest({ method, payload }));
+    dispatcher.pumpOnce(ring);
+    return decodeReply(await caller.waitReplyAsync(5_000));
+  };
+}
+
 async function harness(
   options: {
     readonly parkInstall?: boolean;
     readonly projectPublication?: boolean;
     readonly projectFrame?: (frame: OwnerProjectVfsFrame) => void;
     readonly projectFatal?: (error: Error) => void;
+    /** Each batch the guard is asked to admit, before it runs. */
+    readonly guarded?: (intents: readonly VfsMutationIntent[]) => void;
   } = {},
 ) {
   const { vfs, fsSync } = createMemoryFs();
@@ -221,12 +237,16 @@ async function harness(
       })
     : null;
   projectVfs?.publishSnapshot();
-  const mutationGuard: VfsMutationGuard =
+  const policy: VfsMutationGuard =
     projectVfs === null
       ? (intents, apply) => applyPackageAwareVfsMutations(mutations, ROOT, intents, apply)
       : createWorkbenchOwnerChildVfsMutationGuard({
           activeProject: () => ({ root: ROOT, vfs: projectVfs }),
         });
+  const mutationGuard: VfsMutationGuard = (intents, apply) => {
+    options.guarded?.(intents);
+    return policy(intents, apply);
+  };
   const dispatcher = new SyncRpcDispatcher({ pollIntervalMs: 60_000 });
   installOwnerSyncRuntimeHandlers(dispatcher, () => owner, mutationGuard);
 
@@ -491,4 +511,75 @@ it('protects the twin cache when a child targets the memory store root', async (
   });
   expect(reply).toMatchObject({ ok: false, error: { code: 'EROFS' } });
   expect(owner.existsSync(cache)).toBe(true);
+});
+
+describe('a read-only fs method: frameless, its reply the only destination', () => {
+  afterAll(restoreErrorPrototype);
+
+  async function project() {
+    const fatal: Error[] = [];
+    const frames: OwnerProjectVfsFrame[] = [];
+    const guarded: (readonly VfsMutationIntent[])[] = [];
+    const { owner, dispatcher } = await harness({
+      projectPublication: true,
+      projectFatal: (error) => fatal.push(error),
+      projectFrame: (frame) => frames.push(frame),
+      guarded: (intents) => guarded.push(intents),
+    });
+    owner.mkdirSync(`${ROOT}/dir`, {});
+    owner.writeFileSync(`${ROOT}/dir/f`, enc.encode('f'));
+    // Links stay unresolved in the store a caller reads (ADR-0596): every read through one fails.
+    owner.symlinkSync('dir', `${ROOT}/through`);
+    const sinks = () => ({
+      fatal,
+      fatalFrames: frames.filter((frame) => frame.type === 'workbench:project-vfs-fatal'),
+      guarded,
+    });
+    return { owner, call: ringOf(dispatcher), sinks };
+  }
+
+  // The set itself: a method added to it gets its row.
+  it.each([...FRAMELESS_FS_READS])('%s', async (method) => {
+    const { owner, call, sinks } = await project();
+    startCounting();
+    const reply = await call(method, { path: `${ROOT}/through/f`, offset: 0, length: 1 });
+    const owned = stopCounting();
+    expect(reply).toEqual({
+      ok: false,
+      error: {
+        name: 'VfsError',
+        message: expect.any(String),
+        code: 'ELINK',
+        path: expect.any(String),
+      },
+    });
+    expect(owned.framed).toBe(0);
+    expect(owned.frameless).toBeGreaterThan(0);
+    // Nothing but the reply saw it: no fatal edge, no fatal frame, no guarded batch, no failed persist.
+    expect(sinks()).toEqual({ fatal: [], fatalFrames: [], guarded: [] });
+    expect((await owner.flush?.())?.total ?? 0).toBe(0);
+    // The ring and the project go on: a read, then a write the guard admits and publishes.
+    await expect(call(FS_METHODS.stat, { path: `${ROOT}/dir/f` })).resolves.toMatchObject({
+      ok: true,
+    });
+    await expect(call(FS_METHODS.mkdir, { path: `${ROOT}/after` })).resolves.toEqual({
+      ok: true,
+      value: null,
+    });
+    expect(owner.existsSync(`${ROOT}/after`)).toBe(true);
+    expect(sinks()).toMatchObject({ fatal: [], fatalFrames: [], guarded: [[{ kind: 'mkdir' }]] });
+  });
+
+  it.each([
+    ['mkdir of a present directory', FS_METHODS.mkdir, { path: `${ROOT}/dir` }, 'EEXIST'],
+    ['rm of a missing name', FS_METHODS.rm, { path: `${ROOT}/nope` }, 'ENOENT'],
+  ])('a mutating miss keeps its frames: %s', async (_name, method, payload, code) => {
+    const { call } = await project();
+    startCounting();
+    const reply = await call(method, payload);
+    const owned = stopCounting();
+    expect(reply).toMatchObject({ ok: false, error: { code } });
+    expect(owned).toMatchObject({ frameless: 0 });
+    expect(owned.framed).toBeGreaterThan(0);
+  });
 });

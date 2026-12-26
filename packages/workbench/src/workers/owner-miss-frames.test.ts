@@ -1,8 +1,8 @@
 /**
  * One guest miss over the real SAB sync-RPC ring (production client, dispatcher, the owner's fs
  * handlers over its VFS authority on a memory store): how many errors the owner makes, and how many
- * take stack frames. Only a fs handler's synchronous call makes them frameless (its reply is the
- * error's fields); what runs after an await, or for another method, keeps its frames.
+ * take stack frames. Only a read-only fs handler's synchronous call makes them frameless (its reply
+ * is the error's fields); a mutating call, another method, or what runs after an await keeps frames.
  */
 import { Worker } from 'node:worker_threads';
 import { SyncRpcDispatcher, createSabRing } from '@riftydev/kernel';
@@ -71,7 +71,6 @@ describe('one guest miss: the owner makes its errors without frames', () => {
   it.each([
     ['existsSync of a missing file', 'returned false', 0, framed(0)],
     ['statSync throwIfNoEntry: false', 'returned undefined', 1, framed(3)],
-    ['mkdirSync -p of a present directory', 'returned undefined', 1, framed(2)],
     ['statSync of a missing file', 'threw ENOENT stat, own frame: true', 1, framed(3)],
   ])('%s', async (name, outcome, ownerErrors, guestFrames) => {
     const seen = await miss(name);
@@ -85,7 +84,14 @@ describe('one guest miss: the owner makes its errors without frames', () => {
 });
 
 describe('what keeps its frames in the owner', () => {
-  it('an error a fs handler makes after an await (a held write)', async () => {
+  it('an error a mutating fs handler makes (mkdir -p of a present directory)', async () => {
+    const seen = await miss('mkdirSync -p of a present directory');
+    expect(seen.outcome).toBe('returned undefined');
+    expect(seen.guest).toEqual(framed(2));
+    expect(seen.owner).toEqual(framed(1));
+  });
+
+  it('an error a mutating fs handler makes after an await (a held write)', async () => {
     held = true;
     try {
       const seen = await miss('mkdirSync of a present directory');
