@@ -21,7 +21,8 @@ import { type BigIntStats, Stats, shapeStats } from './fs-stats.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { resolve } from './path.ts';
 import { type SameRealmCallbacks, sameRealmCallbacks } from './process-bootstrap-identity.ts';
-import { onTimerScopeDispose, pollCallbackQueue, timerOwner } from './timers.ts';
+import { pollCallbackQueue } from './timers-poll.ts';
+import { onTimerScopeDispose, timerOwner } from './timers.ts';
 
 export interface WatchOptions {
   /** poll interval in ms (default 250) */

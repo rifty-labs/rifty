@@ -1,5 +1,5 @@
 /** Node timers, scheduled one host turn at a time. */
-import { browserGlobals, isWorker, primordials, resistingOnceOptions } from '@riftydev/io';
+import { isWorker, primordials, resistingOnceOptions } from '@riftydev/io';
 import {
   type InspectOptions,
   asyncContext,
@@ -622,46 +622,6 @@ export function queueIoCompletion(run: () => void): () => void {
     if (!ioCompletions.delete(id)) return;
     keepaliveUnref();
     if (ioCompletions.size === 0) ioPort.unref?.();
-  };
-}
-
-type PostTask = (run: () => void, options: { priority: 'user-blocking' }) => unknown;
-const scheduler = (browserGlobals() as { scheduler?: { postTask?: PostTask } }).scheduler;
-const postTask = scheduler?.postTask?.bind(scheduler);
-
-/**
- * @internal Queues callbacks of the poll phase: before every timer and immediate an earlier one left.
- * Chromium runs a due timer between two messages, a `user-blocking` task before both. Elsewhere the
- * immediates of now: a clock the program fakes later holds none back. `holds`: the loop waits for it.
- */
-export function pollCallbackQueue(): (run: () => void, holds?: boolean) => void {
-  if (!postTask) {
-    const { setImmediate } = globalThis;
-    return (run, holds = true) => {
-      const turn = setImmediate(run) as { unref?(): void };
-      if (!holds) turn.unref?.();
-    };
-  }
-  return (run, holds = true) => {
-    if (holds) keepaliveRef();
-    postTask(
-      () => {
-        if (holds) keepaliveUnref();
-        if (isActiveProcessExiting() || turnMustWait(run)) return;
-        const turn = openTurn();
-        let returned = false;
-        try {
-          run();
-          returned = true;
-        } catch (error) {
-          // A task's throw would be a rejection.
-          browserGlobals().reportError(error);
-        } finally {
-          closeTurn(turn, returned);
-        }
-      },
-      { priority: 'user-blocking' },
-    );
   };
 }
 
