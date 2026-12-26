@@ -1,0 +1,1 @@
+- Faster ES module `export *` from CommonJS files with many named exports.

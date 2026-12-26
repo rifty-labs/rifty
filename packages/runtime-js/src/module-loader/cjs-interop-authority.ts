@@ -12,6 +12,11 @@ for (const [name, names] of Object.entries(nodeBuiltinExports)) {
   NODE_NAMES[`node:${name}`] = names.split(' ');
 }
 
+interface LexedFile extends CjsStaticExports {
+  readonly written: string;
+  leafNames: ReadonlySet<string> | null;
+}
+
 type CjsImportJob =
   | { readonly kind: 'module'; readonly promise: Promise<NamespaceBox> }
   | {
@@ -71,18 +76,19 @@ export function createCjsInteropAuthority(options: {
   const importJobs = new Map<string, CjsImportJob>();
   const fileNamespaces = new Map<string, FileNamespace>();
   const builtinIds = new Set<string>();
-  const lexCache = new Map<
-    string,
-    { readonly written: string; readonly result: CjsStaticExports }
-  >();
+  const lexCache = new Map<string, LexedFile>();
 
-  function cachedStaticExports(resolved: ResolvedModule): CjsStaticExports {
+  function cachedStaticExports(resolved: ResolvedModule): LexedFile {
     const hit = lexCache.get(resolved.id);
     // As Node: a `.ts` lexed as written keeps those names once stripped, and the reverse.
     const written = resolved.written ?? resolved.source;
-    if (hit?.written === written) return hit.result;
-    const result = lexCjsStaticExports(resolved.source, resolved.id);
-    lexCache.set(resolved.id, { written, result });
+    if (hit?.written === written) return hit;
+    const result = {
+      ...lexCjsStaticExports(resolved.source, resolved.id),
+      written,
+      leafNames: null,
+    };
+    lexCache.set(resolved.id, result);
     return result;
   }
 
@@ -156,7 +162,16 @@ export function createCjsInteropAuthority(options: {
   }
 
   function knownNames(resolved: ResolvedModule): ReadonlySet<string> {
-    return staticImportNames(resolved) ?? new Set();
+    return cachedImportNames(resolved) ?? new Set();
+  }
+
+  function cachedImportNames(resolved: ResolvedModule): ReadonlySet<string> | null {
+    // Star linking asks once per candidate. Only a leaf's whole surface depends on its text alone.
+    if (resolved.kind !== 'cjs') return staticImportNames(resolved);
+    const lexed = cachedStaticExports(resolved);
+    if (lexed.reexports.length !== 0) return staticImportNames(resolved);
+    lexed.leafNames ??= staticImportNames(resolved);
+    return lexed.leafNames;
   }
 
   function builtinRecord(id: string, outer: Record<string, unknown>): ModuleRecord {
@@ -305,7 +320,7 @@ export function createCjsInteropAuthority(options: {
   }
 
   return {
-    staticImportNames,
+    staticImportNames: cachedImportNames,
     imported: (id) => importJobs.has(id) || fileNamespaces.get(id)?.loaded !== undefined,
     current(id) {
       const loaded = fileNamespaces.get(id)?.loaded;
