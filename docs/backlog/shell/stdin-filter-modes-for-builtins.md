@@ -19,6 +19,7 @@ code: [packages/shell/src/types.ts, packages/shell/src/commands/_shared.ts, pack
 
 Check `printf 'a:b\nc:d\n' | cut -d: -f2 | tr a-z A-Z` and `tr -d x < f` against GNU tools,
 including bytes outside UTF-8.
+Refused forms of the built ones worth adding first: `sort -k2 -n`, `-t`, `-h`, `-V`, `-f`, `-o`; `uniq -i`, `-f`.
 
 ## Reversibility
 
