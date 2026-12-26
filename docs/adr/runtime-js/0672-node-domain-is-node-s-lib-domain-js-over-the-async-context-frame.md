@@ -51,8 +51,9 @@ uncaught-exception capture callback, and the domain of a promise that nobody han
    listener's throw is uncaught, not a rejection.
 8. **No-COI runs programs in one realm.** `process.domain` is `null` before the module loads, as in Node, and
    again after the program (`captureNodeProcessGlobals`): loading the module keeps the Worker. A program that
-   makes a domain has an async context, and the first one retires its realm (`queueMicrotask`, ADR-0636). After one that only loaded the module
-   `events` is put back and the next load is a first one (`reset`).
+   makes a domain has an async context, and the first one retires its realm (`queueMicrotask`, ADR-0636). After each program
+   `events` and the cell are put back, and the next load is a first one (`reset`): the file gives `process`
+   listeners as it loads.
 9. **A same-realm child** shares `events`, so the module: the second process that makes a domain is refused by name.
 
 ## Consequences
