@@ -14,19 +14,25 @@ export interface Domain {
 type Frame = Map<unknown, unknown>;
 type Callback = (...args: unknown[]) => unknown;
 
+export interface DomainCarrier {
+  /** An uncaught error's handlers ran: leaves the domains its run left entered. */
+  readonly settle: () => void;
+  /** The program is over: frames carry no domain. */
+  readonly drop: () => void;
+}
+
 /**
  * What `node:domain` takes from `async_hooks` in Node: a callback runs in the domain that was active
  * where it was scheduled (`init`, `before`, `after`). Every scheduler of rifty keeps the frame of the
  * call and puts it back around the callback (ADR-0636), so the frame holds the domain too: the cell's
  * `c` becomes an accessor here, and a program without a domain runs as it did.
- * Returned: what an uncaught error calls once its handlers ran; it leaves the domains its run left entered.
  */
 export function carryDomains(
   active: () => Domain | null | undefined,
   /** Ends the process: its run leaves as any other. */
   isExit: (error: unknown) => boolean,
   hook: DomainCallbacks,
-): () => void {
+): DomainCarrier {
   asyncLocalStorage(); // frames from here on
   const AsyncContextFrame = nodeEventsShared('internal/async_context_frame') as unknown as new (
     store: object,
@@ -137,5 +143,17 @@ export function carryDomains(
     },
   };
 
-  return settle;
+  return {
+    settle,
+    drop() {
+      asyncContext.domains = undefined;
+      ObjectDefineProperty(asyncContext, 'c', {
+        __proto__: null,
+        configurable: true,
+        enumerable: true,
+        value: null,
+        writable: true,
+      } as PropertyDescriptor);
+    },
+  };
 }

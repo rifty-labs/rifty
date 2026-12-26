@@ -9,7 +9,7 @@ import { nodeError } from '../../internal/node-validators.ts';
 import { sameRealmCallbacks } from '../process-bootstrap-identity.ts';
 import { exitStateOf, isRiftyProcessExit } from '../process-lifecycle-events.ts';
 import { publicNodeProcess } from '../process-public.ts';
-import { type Domain, carryDomains } from './domain-context.ts';
+import { type Domain, type DomainCarrier, carryDomains } from './domain-context.ts';
 import createNodeDomain from './generated/lib-domain.js';
 import { forgetNodeDomain } from './index.ts';
 
@@ -18,7 +18,6 @@ interface DomainEmitter extends Domain {
 }
 interface DomainModule {
   _stack: Domain[];
-  active: DomainEmitter | null | undefined;
 }
 
 const codes = {
@@ -61,7 +60,7 @@ export function nodeDomain(): object {
   const events = nodeEventsShared('events') as unknown as Events;
   const { init, usingDomains } = events;
   const { emit } = events.prototype;
-  let enabled = false;
+  let carrier: DomainCarrier | undefined;
   /** `new Domain` enables it, as in Node: a program that only loads the module pays nothing. */
   const enable = (hook: DomainCallbacks): void => {
     // One module a realm, as `events`, which it changes; it is over one process. After an `await` of a
@@ -72,15 +71,8 @@ export function nodeDomain(): object {
         'child_process.same-realm.domain',
         'node:domain belongs to the first process of this realm that loaded it',
       );
-    if (hooks === undefined || enabled) return;
-    enabled = true;
-    hooks.domains = {
-      settle: carryDomains(() => process.domain, isRiftyProcessExit, hook),
-      reset() {
-        module._stack.length = 0;
-        module.active = process.domain = null;
-      },
-    };
+    if (hooks === undefined || carrier !== undefined) return;
+    carrier = carryDomains(() => process.domain, isRiftyProcessExit, hook);
   };
   const modules: Readonly<Record<string, unknown>> = {
     events: nodeEventsShared('events'),
@@ -99,10 +91,12 @@ export function nodeDomain(): object {
   ) as unknown as DomainModule;
   if (hooks !== undefined)
     hooks.domains = {
-      settle() {},
-      // The host puts `process` back after a program that only loaded the module; the next one's load
-      // is a first one again.
+      settle: () => carrier?.settle(),
+      // The host puts `process` back after the program, without the listeners the file gave it: the
+      // next program's load is a first one again.
       reset() {
+        module._stack.length = 0;
+        carrier?.drop();
         events.init = init;
         events.usingDomains = usingDomains;
         events.prototype.emit = emit;
