@@ -5,25 +5,24 @@
  */
 
 import { byteLengthOf } from '@riftydev/io/internal';
-
-const { DataView, Error, RangeError, String, Uint8Array } = globalThis;
-const { Module, Instance, Memory } = WebAssembly;
-const { apply } = Reflect;
-const { max } = Math;
-const { fromCharCode } = String;
-const { getUint32, setUint32 } = DataView.prototype;
-// Private heap views use the realm's original typed-array methods.
-class Heap extends Uint8Array {}
-Object.defineProperty(Heap, Symbol.species, { value: Uint8Array });
-for (const key of ['set', 'subarray'] as const) {
-  Object.defineProperty(Heap.prototype, key, { value: Uint8Array.prototype[key], writable: true });
-}
-const exportsOf = Object.getOwnPropertyDescriptor(Instance.prototype, 'exports')?.get as (
-  this: WebAssembly.Instance,
-) => WebAssembly.Exports;
-const bufferOf = Object.getOwnPropertyDescriptor(Memory.prototype, 'buffer')?.get as (
-  this: WebAssembly.Memory,
-) => ArrayBuffer;
+import { ZlibContext } from './context';
+import {
+  DataView,
+  Error,
+  Heap,
+  Instance,
+  Module,
+  String,
+  type Uint8Array,
+  apply,
+  exportsOf,
+  fromCharCode,
+  getUint32,
+  max,
+  memoryBufferOf,
+  setUint32,
+} from './realm';
+import { WasmMemoryError } from './wasm-memory';
 
 interface ZlibExports {
   memory: WebAssembly.Memory;
@@ -64,25 +63,6 @@ export class ZlibEngineError extends Error {
   }
 }
 
-/** The engine's 4 GiB wasm32 space is exhausted: `malloc` returned 0. */
-export class WasmMemoryError extends RangeError {
-  constructor(size: number) {
-    super(`zlib.wasm: malloc(${size}) failed: wasm memory exhausted`);
-    this.name = 'RangeError';
-  }
-}
-
-/** wasm32 z_stream: 14 × 4 bytes. */
-export const Z_STREAM_SIZE = 56;
-/** z_stream field offsets (zlib.h order). */
-export const ZS = {
-  nextIn: 0,
-  availIn: 4,
-  nextOut: 12,
-  availOut: 16,
-  msg: 24,
-} as const;
-
 export class ZlibEngine {
   readonly x: ZlibExports;
   /** `zlibVersion()` — the pointer deflateInit2_/inflateInit2_ check against. */
@@ -99,6 +79,11 @@ export class ZlibEngine {
       throw new ZlibEngineError(cause);
     }
     this.version = this.x.zlibVersion();
+  }
+
+  /** The state of one handle. */
+  context(mode: number): ZlibContext {
+    return new ZlibContext(this, mode);
   }
 
   /** Never 0: an exhausted wasm space is a loud WasmMemoryError, not a write at address 0. */
@@ -120,15 +105,15 @@ export class ZlibEngine {
   }
 
   heap(): Uint8Array {
-    return new Heap(apply(bufferOf, this.x.memory, []));
+    return new Heap(apply(memoryBufferOf, this.x.memory, []));
   }
 
   u32(ptr: number): number {
-    return apply(getUint32, new DataView(apply(bufferOf, this.x.memory, [])), [ptr, true]);
+    return apply(getUint32, new DataView(apply(memoryBufferOf, this.x.memory, [])), [ptr, true]);
   }
 
   setU32(ptr: number, value: number): void {
-    apply(setUint32, new DataView(apply(bufferOf, this.x.memory, [])), [ptr, value, true]);
+    apply(setUint32, new DataView(apply(memoryBufferOf, this.x.memory, [])), [ptr, value, true]);
   }
 
   /** NUL-terminated Latin-1 string (zlib's messages are ASCII), or null at address 0. */

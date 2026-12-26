@@ -6,23 +6,22 @@ import {
   runInFrame,
 } from '@riftydev/io/internal';
 import {
-  type Allocation,
   type CompressionError,
   DETACHED_ERROR,
+  GUNZIP,
+  INFLATE,
   NONE,
   UNZIP,
   Z_BLOCK,
   Z_FINISH,
-  ZlibContext,
   check,
-  guarded,
   i32,
-  isError,
   nodeBytes,
   outputMemory,
   u32,
   windowOf,
-} from './context';
+} from './checks';
+import type { Allocation, ZlibContext } from './context';
 /**
  * Port of Node.js v24.16.0 src/node_zlib.cc — Copyright Node.js contributors, MIT
  * (generated/LICENSE). ZlibContext + CompressionStream/ZlibStream as Node's `binding.Zlib` handle
@@ -43,6 +42,8 @@ const { defineProperty } = Object;
 
 const { FinalizationRegistry } = globalThis;
 const { register, unregister } = FinalizationRegistry.prototype;
+/** A closed handle's. */
+const NO_OPTIONS: Parameters<ZlibContext['init']> = [0, 0, 0, 0, new Uint8Array(0)];
 const release = (memory: Allocation) => memory.release();
 
 /** Queues `run` in a later turn of the host's loop. */
@@ -103,9 +104,11 @@ export function createZlibBinding(
   const Zlib = nativeHandle(
     class implements ZlibHandle {
       declare onerror?: (message: string, errno: number, code: string) => void;
-      readonly #mode: number;
+      #mode: number;
       /** Node's `MakeCallback`: in the async context the handle was made in. */
       readonly #frame = asyncContext.c;
+      /** `init`'s, and the context over them: like Node, Init touches no zlib, so the first write, params or reset makes it. */
+      #options: Parameters<ZlibContext['init']> | null = null;
       #ctx: ZlibContext | null = null;
       #writeResult: Uint32Array | null = null;
       #writeCallback: (() => void) | null = null;
@@ -134,9 +137,11 @@ export function createZlibBinding(
         }
         this.#pendingClose = false;
         this.#closed = true;
-        check(this.#ctx !== null, 'close before init');
+        check(this.#options !== null, 'close before init');
         apply(unregister, dropped, [this]);
-        this.#ctx.close();
+        this.#options = NO_OPTIONS;
+        this.#mode = NONE;
+        this.#ctx?.close();
       }
 
       init(...args: Parameters<ZlibHandle['init']>): void {
@@ -155,12 +160,15 @@ export function createZlibBinding(
         // Node writes the result at the start of the array's ArrayBuffer (`ab->Data()`).
         this.#writeResult = new Uint32Array(bufferOf(result), 0, 2);
         this.#writeCallback = writeCallback;
+        const mode = this.#mode;
+        if (!(wb === 0 && (mode === INFLATE || mode === GUNZIP || mode === UNZIP)))
+          check(wb >= 8 && wb <= 15, 'invalid windowBits');
+        check(lv >= -1 && lv <= 9, 'invalid compression level');
+        check(ml >= 1 && ml <= 9, 'invalid memlevel');
+        check(st <= 4, 'invalid strategy');
+        this.#options = [lv, wb, ml, st, dict];
         // A second init() re-reads the options into the same context: the zlib stream continues.
-        if (this.#ctx === null) {
-          this.#ctx = new ZlibContext(getEngine, this.#mode);
-          apply(register, dropped, [this, this.#ctx.memory, this]);
-        }
-        this.#ctx.init(lv, wb, ml, st, dict);
+        this.#ctx?.init(lv, wb, ml, st, dict);
       }
 
       params(...args: [number, number]): void {
@@ -169,18 +177,26 @@ export function createZlibBinding(
         // A finish listener can change params after Z_FINISH was submitted. Take
         // Node's completed-work order so deflateParams cannot overwrite its output.
         this.#queued?.(true);
-        const err = guarded(() => this.#context().setParams(lv, st));
+        const ctx = this.#context();
+        const err = ctx.guarded(() => ctx.setParams(lv, st));
         if (err) this.#emitError(err);
       }
 
       reset(): void {
         if (this.#queued) throw new Error('Cannot reset zlib stream while a write is in progress');
-        const err = guarded(() => this.#context().resetStream());
+        const ctx = this.#context();
+        const err = ctx.guarded(() => ctx.resetStream());
         if (err) this.#emitError(err);
       }
 
       #context(): ZlibContext {
-        check(this.#ctx !== null, 'handle used before init');
+        check(this.#options !== null, 'handle used before init');
+        if (this.#ctx === null) {
+          const ctx = getEngine().context(this.#mode);
+          apply(ctx.init, ctx, this.#options);
+          apply(register, dropped, [this, ctx.memory, this]);
+          this.#ctx = ctx;
+        }
         return this.#ctx;
       }
 
@@ -201,14 +217,13 @@ export function createZlibBinding(
         const outWindow = windowOf(out, u32(outOff), u32(outLen), 'output');
         detached ||= outWindow === null;
 
-        check(this.#ctx !== null, 'write before init');
+        check(this.#options !== null, 'write before init');
         check(!this.#closed, 'already finalized');
         check(!this.#queued, 'write in progress');
         check(!this.#pendingClose, 'pending close');
-        const ctx = this.#ctx;
-        void ctx.engine; // fail before marking a write in progress
+        const ctx = this.#context(); // fails before a write is marked in progress
         // Taken now, for both forms (memory model, ZlibContext): the input and `out`'s geometry.
-        const inPtr = detached ? DETACHED_ERROR : guarded(() => ctx.snapshot(inView));
+        const inPtr = detached ? DETACHED_ERROR : ctx.guarded(() => ctx.snapshot(inView));
         const inBytes = inView === null ? 0 : byteLengthOf(inView);
         const outAt = outputMemory(outWindow ?? new Uint8Array(0));
         let worked = false;
@@ -222,7 +237,10 @@ export function createZlibBinding(
           worked = true;
           let error: CompressionError | null;
           try {
-            error = isError(inPtr) ? inPtr : guarded(() => ctx.work(flush, inPtr, inBytes, outAt));
+            error =
+              typeof inPtr === 'object'
+                ? inPtr
+                : ctx.guarded(() => ctx.work(flush, inPtr, inBytes, outAt));
           } catch (e) {
             this.#queued = undefined;
             if (this.#pendingClose) this.#closeAfterFailure();

@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as native from 'node:zlib';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { zlibWasmBytes } from '../../src/zlib-engine/wasm-bytes';
 
 const DIRECTORY_GLOBAL = '__RIFTY_ASSETS_URL';
 const FILE = fileURLToPath(new URL('../../src/zlib-engine/generated/zlib.wasm', import.meta.url));
@@ -58,13 +59,10 @@ describe('zlib.wasm', () => {
     [
       'a file cut between its sections',
       readFileSync(FILE).subarray(0, 88),
-      'zlib.wasm failed to load: ',
+      'no rifty:zlib in it: ',
     ],
-    [
-      'another wasm file',
-      readFileSync(CRYPTO_FILE),
-      'zlib.wasm failed to load: WebAssembly.Instance(): ',
-    ],
+    ["another release's file, the module alone", zlibWasmBytes(), 'no rifty:zlib in it: '],
+    ['another wasm file', readFileSync(CRYPTO_FILE), 'no rifty:zlib in it: '],
   ])('%s: every call says which file and what to do', (_name, bytes, reason) => {
     put(bytes);
     for (const call of [
@@ -79,6 +77,32 @@ describe('zlib.wasm', () => {
     }
     put(readFileSync(FILE));
     expect(zlib.gzipSync(input).equals(native.gzipSync(input))).toBe(true);
+  });
+
+  it('works for a program that replaced its built-ins before the first read', () => {
+    put(readFileSync(FILE));
+    const broken = () => {
+      throw new Error("the program's own");
+    };
+    const { set, subarray, fill } = Uint8Array.prototype;
+    const { getUint32, setUint32 } = DataView.prototype;
+    const { WebAssembly: wasm, DataView: view } = globalThis;
+    let compressed: Buffer;
+    try {
+      Object.assign(Object.getPrototypeOf(Uint8Array.prototype), {
+        set: broken,
+        subarray: broken,
+        fill: broken,
+      });
+      Object.assign(DataView.prototype, { getUint32: broken, setUint32: broken });
+      Object.assign(globalThis, { WebAssembly: undefined, DataView: undefined });
+      compressed = zlib.gzipSync(input);
+    } finally {
+      Object.assign(globalThis, { WebAssembly: wasm, DataView: view });
+      Object.assign(Object.getPrototypeOf(Uint8Array.prototype), { set, subarray, fill });
+      Object.assign(DataView.prototype, { getUint32, setUint32 });
+    }
+    expect(compressed.equals(native.gzipSync(input))).toBe(true);
   });
 
   it('a directory given with its slash is the same directory', () => {
