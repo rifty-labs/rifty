@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TAR_TRAILER, buildHeader, concat } from './_test-fixtures/tar-builder.ts';
+import { TAR_TRAILER, buildHeader, concat, padToBlock } from './_test-fixtures/tar-builder.ts';
 import { drainBodyBounded, streamTarEntries } from './eddy-bundle-stream.ts';
 import { EDDY_BUNDLE_FORMAT, type EddyBundleSource, packEddyBundle } from './eddy-bundle.ts';
 import { parseTarEntries } from './unpacker.ts';
@@ -83,6 +83,30 @@ describe('streamTarEntries — incremental EddyBundleV1 outer-tar reader', () =>
     }
   });
 
+  it('yields an owned member promptly once its last fragment arrives', async () => {
+    const data = new Uint8Array(80 * 1024 * 17 - 5).map((_, i) => i);
+    const tar = concat(buildHeader('tarballs/x.tgz', data.length), padToBlock(data));
+    let offset = 0;
+    let delivered = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        const chunk = tar.subarray(offset, offset + 17);
+        offset += chunk.length;
+        controller.enqueue(chunk);
+        if (offset === tar.length) {
+          delivered = performance.now();
+          controller.close();
+        }
+      },
+    });
+    const entries = await collect(stream);
+    const elapsed = performance.now() - delivered;
+    tar.fill(0);
+    expect(entries).toEqual([{ name: 'tarballs/x.tgz', data }]);
+    // physical: observed 10.81 ms, margin 92× (linux-x64, Node v24.16.0, 2026-12-26)
+    expect(elapsed).toBeLessThan(1000);
+  });
+
   it.each(['1', '2'])(
     "refuses a typeflag '%s' link member by name, as the buffered parser",
     async (flag) => {
@@ -113,6 +137,26 @@ describe('streamTarEntries — incremental EddyBundleV1 outer-tar reader', () =>
     const { bytes } = buildBundle();
     const truncated = bytes.slice(0, bytes.length - 1200); // inside the last member/padding
     await expect(collect(chunked(truncated, 512))).rejects.toThrow(/truncated/);
+  });
+
+  it('propagates a disconnect after complete members without yielding the torn one', async () => {
+    const { bytes } = buildBundle();
+    const disconnect = new Error('connection reset');
+    const lastBody = bytes.length - TAR_TRAILER.length - 512;
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(bytes.subarray(0, lastBody + 1));
+      },
+      pull(controller) {
+        controller.error(disconnect);
+      },
+    });
+    const gen = streamTarEntries(stream);
+    for (const entry of parseTarEntries(bytes).slice(0, 3)) {
+      expect(await gen.next()).toEqual({ done: false, value: entry });
+    }
+    await expect(gen.next()).rejects.toBe(disconnect);
+    expect(stream.locked).toBe(false);
   });
 
   it('yields the first member before later chunks arrive (genuinely incremental)', async () => {
