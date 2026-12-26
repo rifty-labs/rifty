@@ -175,11 +175,11 @@ describe('worker_threads.Worker startup-option and stdio ceilings (ADR-0449)', (
     const spawnWorker = kernelCapableRealm();
     await withParentProcess(async (parent) => {
       const told = vi.spyOn(parent.stderr, 'write').mockReturnValue(true);
-      const env = { NODE_OPTIONS: '--trace-exit --trace-tls --enable-source-maps' };
-      for (const options of [{ execArgv: ['--enable-source-maps'] }, { env }, { env }])
+      const env = { NODE_OPTIONS: '--trace-exit --trace-tls --inspect' };
+      for (const options of [{ execArgv: ['--inspect'] }, { env }, { env }])
         await workerError(() => new Worker('/worker.cjs', options));
       expect(told.mock.calls.map(([text]) => text)).toEqual([
-        'rifty: --enable-source-maps: stack traces are not mapped yet\n',
+        'rifty: --inspect: no debugger can attach yet\n',
         'rifty: --trace-exit: nothing is traced yet\n',
       ]);
     });

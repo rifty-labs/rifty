@@ -133,6 +133,7 @@ const SPEC = {
       './node-glob.js',
       './vm-engine.js',
       './module-hooks.js',
+      './node-source-map.js',
     ],
     // Beside the module that asks for it, in src and in dist (ADR-0640).
     assetExports: {
@@ -151,6 +152,10 @@ const SPEC = {
       './node-crypto.wasm': {
         dev: './src/node-crypto/generated/node-crypto.wasm',
         published: './dist/node-crypto.wasm',
+      },
+      './node-source-map.js': {
+        dev: './src/source-maps/generated/node-source-map.js',
+        published: './dist/node-source-map.js',
       },
       './zlib.wasm': {
         dev: './src/zlib-engine/generated/zlib.wasm',

@@ -176,17 +176,17 @@ bin that never yields (`while (true) {}`) blocks the 10 s limit too: set your ow
 
 Cache headers for the Worker's files, bundled or copied from the Workbench `dist/assets/`:
 a name with a content hash → `Cache-Control: public, max-age=31536000, immutable`; a name
-without one (the copied `no-coi-toolchain-worker.js`, `quickjs.wasm`, `amaro.wasm`, `node-crypto.wasm`, `zlib.wasm`, `node-domain.js`, `node-glob.js`, `vm-engine.js`, `module-hooks.js`) → `no-cache`, or an
+without one (the copied `no-coi-toolchain-worker.js`, `quickjs.wasm`, `amaro.wasm`, `node-crypto.wasm`, `zlib.wasm`, `node-domain.js`, `node-glob.js`, `vm-engine.js`, `module-hooks.js`, `node-source-map.js`) → `no-cache`, or an
 upgrade keeps the old file. Vite hashes every name, the entry's too. A host that revalidates
 the hashed files as well makes each child process wait for one more round trip.
 
 ### Files read on first use
 
-Seven files are read by the first call that needs them, from beside the Worker's own:
+Eight files are read by the first call that needs them, from beside the Worker's own:
 `zlib.wasm` (26 KB gzipped, the first compression), `node-crypto.wasm` (0.7 MB gzipped, the first
 `node:crypto` key, signature, cipher or password hash), `amaro.wasm` (1 MB gzipped, the first `.ts` file), `node-glob.js` (15 KB gzipped, the first `fs.glob` or
-`path.matchesGlob`), `node-domain.js` (4 KB gzipped, the first `require('domain')`), `vm-engine.js` (11 KB gzipped, the first `node:vm` context or script) and `module-hooks.js` (6 KB
-gzipped, the first `module.registerHooks()`). Vite's and webpack's builds emit them there. Another bundler: copy
+`path.matchesGlob`), `node-domain.js` (4 KB gzipped, the first `require('domain')`), `vm-engine.js` (11 KB gzipped, the first `node:vm` context or script), `module-hooks.js` (6 KB
+gzipped, the first `module.registerHooks()`) and `node-source-map.js` (7.5 KB gzipped, the first stack under `--enable-source-maps`). Vite's and webpack's builds emit them there. Another bundler: copy
 them from `@riftydev/runtime-js/dist`, or set `globalThis.__RIFTY_ASSETS_URL` in the
 Worker to the absolute URL of the directory that has them (another origin: with CORS headers). The dev servers of Vite 5 and 7 (8 does) do not
 serve them beside a pre-bundled Worker; name their directory in the Worker's file (the build is not
@@ -659,11 +659,23 @@ and the next `restart().unflushedWrites` are the durability report. On OPFS
 storage commits are spaced 100 ms apart (ADR-0643): a write no barrier covered
 (a running resident bin's, `runtime.writeFile`'s) that follows the last
 admission by less than 100 ms is admitted into a commit when 100 ms have passed
-since that admission, on the Worker's timer (a busy event loop delays it), or
+since that admission, on the Worker's timer (a busy event loop or a throttled or
+frozen background tab delays it), or
 when the commit then running lands if that is later, and is on OPFS when its
 own commit lands. `restart()` waits for it within its bounds (above);
 `stopResident()`, `dispose()` or a closed page before that loses it without a
-report, reopening at the last committed state.
+report, reopening at the last committed state. A guest `fsync` is no barrier on
+OPFS storage (ADR-0682): it answers at once (`fsyncSync` too), and the writes
+before it go in the next spaced batch, one batch interval after the previous
+admission plus the commits it queues behind (after a failed save it waits for
+the drain before it, `EIO` if that save was of its file, a directory above it
+or `/`; `fsyncSync`, which cannot wait, answers in the call, `EIO` for the same
+files, so it neither holds the program nor sees a healing rewrite until its
+batch lands; writes lost after a sync request covered them go again with each
+next batch, after `k` refused commits in a row min(100 ms · 2^`k`, 3.2 s)
+apart, those no request covered may not) —
+a write it covered is lost the same way, in order, never torn (a child's write
+over 256 KiB crosses in pieces and may land in part).
 
 Every `sandbox.fs` and `project.fs` method takes an optional `signal`
 (`readFile(path, { signal })`, `readFile(path, { encoding: 'utf8', signal })`,

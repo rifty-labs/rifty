@@ -17,6 +17,7 @@ for (const name of [
   'sql-wasm.wasm',
   'amaro.wasm',
   'node-crypto.wasm',
+  'node-source-map.js',
   'zlib.wasm',
   'node-domain.js',
   'node-glob.js',

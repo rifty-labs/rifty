@@ -136,6 +136,8 @@
     "check:node-crypto-drift": "node tools/publishing/generate-node-crypto.mjs --check",
     "amaro:generate": "node tools/publishing/generate-amaro.mjs --write",
     "amaro:rebuild": "node tools/publishing/generate-amaro.mjs --rebuild",
+    "node-source-map:generate": "node tools/publishing/generate-node-source-map.mjs --write",
+    "check:node-source-map-drift": "node tools/publishing/generate-node-source-map.mjs --check",
     "check:amaro-drift": "node tools/publishing/generate-amaro.mjs --check",
     "npm-arborist:generate": "node tools/publishing/generate-npm-arborist.mjs --write",
     "check:npm-arborist-drift": "node tools/publishing/generate-npm-arborist.mjs --check",

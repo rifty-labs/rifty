@@ -53,3 +53,7 @@ fork/Worker compiler of ADR-0449 (three flags, all else a named gap) and the sh 
   child's environment and cwd; each launcher would repeat them, and the terminal's owner realm would read
   the project's `.env`.
 - **A list of flags to ignore**: hides the ones that change results.
+
+## Corrections
+
+- 2026-12-26 — §1: `--enable-source-maps` is honoured (ADR-0670), no longer a missing diagnostic.

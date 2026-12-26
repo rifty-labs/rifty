@@ -1,7 +1,7 @@
 /**
  * ADR-0643 acceptance on the persisted Workbench host (real OPFS replica, real Workers): the page
- * is reloaded without cooperative close at chosen moments — mid write burst right after a guest
- * fsync, mid write stream right after a flush acknowledgement (ops are gathering when it is
+ * is reloaded without cooperative close at chosen moments — mid write burst once a guest fsync's
+ * batch is on the disk (ADR-0682), mid write stream right after a flush acknowledgement (ops are gathering when it is
  * asked), after a flushed install, mid `npm ci` — and the reopened project holds what each barrier
  * promised, a prefix of the writes (never a later file without the earlier ones, never a torn
  * one), and a tree npm continues from.
@@ -22,6 +22,7 @@ import { extractNpm, manifest } from './fixtures/npm-express/oracle.ts';
 import { blockExternalRequests, setup } from './fixtures/npm-express/scenario.ts';
 import { assets } from './fixtures/pnpm-express/assets.ts';
 import { replay } from './fixtures/pnpm-express/registry.ts';
+import { onDisk } from './fixtures/replica-on-disk.ts';
 
 const FILES = 4000;
 const SYNCED = 400;
@@ -30,7 +31,7 @@ const burst = `const fs=require('node:fs');fs.mkdirSync('burst');let i=0;
 const name=(n)=>'burst/f'+String(n).padStart(6,'0');
 const write=()=>{fs.writeFileSync(name(i),Buffer.alloc(512+(i%997),i%251));i++;};
 const tick=()=>{for(let k=0;k<4&&i<${FILES};k++)write();
-if(i===${SYNCED}){const fd=fs.openSync(name(i-1),'r');fs.fsyncSync(fd);fs.closeSync(fd);console.log('SYNCED');}
+if(i===${SYNCED}){const fd=fs.openSync('burst-synced','w');fs.writeSync(fd,['synced','after',String(i)].join(' '));fs.fsyncSync(fd);fs.closeSync(fd);console.log('SYNCED');}
 if(i<${FILES})setTimeout(tick,1);else console.log('DONE');};tick();`;
 /** Never ends: a write every 0.25 ms (4 per 1 ms tick), so ops are always gathering. */
 const stream = `const fs=require('node:fs');fs.mkdirSync('stream');let i=0;
@@ -138,11 +139,15 @@ test('reloads mid burst, after flush and mid npm ci reopen to what each barrier 
     await run('node unpack.cjs npm.bin /tmp/npm');
     await flushOwnerDurable(page);
 
-    await test.step('mid burst, right after a guest fsync', async () => {
+    await test.step('mid burst, once a guest fsync’s batch is on the disk', async () => {
       await startUntil(page, 'node burst.cjs', 'SYNCED');
+      // fsync answers at once (ADR-0682): what it covers goes in a spaced batch, seen on OPFS itself.
+      await expect
+        .poll(() => onDisk(page, `synced after ${SYNCED}`), { intervals: [20], timeout: 30_000 })
+        .toBe(true);
       await reopen();
       const { count, torn } = JSON.parse(await run('node check.cjs burst'));
-      // fsync: every write before it is on disk. After it: a prefix, nothing torn.
+      // That batch: every write before the fsync. After it: a prefix, nothing torn.
       expect(torn).toBe(0);
       expect(count).toBeGreaterThanOrEqual(SYNCED);
       expect(count).toBeLessThanOrEqual(FILES);

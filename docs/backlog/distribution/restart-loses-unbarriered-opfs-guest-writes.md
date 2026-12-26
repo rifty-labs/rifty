@@ -4,7 +4,7 @@ status: draft
 title: stopResident() and dispose() drop unbarriered OPFS guest writes without a report
 created: 2026-12-23
 why: On OPFS storage a running resident bin's or `runtime.writeFile`'s write is lost by `stopResident()` or `dispose()` inside the replica spacing (ADR-0643) and nothing reports it; `restart()` waits for it since #1399
-sources: [docs/adr/vfs/0643-space-opfs-replica-batch-admissions-100-ms-apart.md, docs/adr/distribution/0377-no-coi-resident-tool-and-restart-lifecycle.md, docs/backlog/distribution/no-coi-bin-memory-restart.md, docs/backlog/distribution/restart-loses-writes-after-flush-answer.md]
+sources: [docs/adr/vfs/0643-space-opfs-replica-batch-admissions-100-ms-apart.md, docs/adr/vfs/0682-a-sync-request-joins-the-replica-s-spaced-batch.md, docs/adr/distribution/0377-no-coi-resident-tool-and-restart-lifecycle.md, docs/backlog/distribution/no-coi-bin-memory-restart.md, docs/backlog/distribution/restart-loses-writes-after-flush-answer.md]
 code: [packages/rifty/src/sandbox.ts, packages/rifty/src/sandbox-restart.ts, packages/runtime-js/src/host.ts, packages/vfs/src/opfs-drain-scheduler.ts]
 ---
 
@@ -31,6 +31,12 @@ answer within `RESTART_LIVENESS_TIMEOUT_MS` = 1 s, its storage flush gets
   those writes can be lost, reported, not prevented.
 - A write made after the flush answers and before termination: backlog
   `restart-loses-writes-after-flush-answer`.
+
+Widened by ADR-0682 (2026-12-26): a guest `fsync`/`fsyncSync` (SQLite's xSync included) is no
+barrier on the replica, it answers at once and its writes go in the next spaced batch. So a write
+whose fsync returned is lost the same way by `stopResident()`/`dispose()` inside that window (one
+batch interval after the previous admission, plus the commits it queues behind), silently, in
+order. Before, a returned fsync's writes had landed. `restart()` still flushes them.
 
 Same class on ephemeral storage: `no-coi-bin-memory-restart.md`; a related `dispose()` question:
 `sdk-dispose-running-command-outcome.md`.

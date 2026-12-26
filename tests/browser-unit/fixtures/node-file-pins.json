@@ -21,11 +21,7 @@
     "util-types-is-proxy": "node",
     "util-types-is-native-error": "node",
     "fs-open-file": "node",
-    "fs-open-file-calls": {
-      "stdout": "renamed [\"0123456789\",2,1,2,\"vwAB456789!\",null,null,null,null,\"undefined undefined\",\"undefined undefined\",\"9,1,416,7000,false\",true,\"vwAB45678\",null] d/ d/g=vwAB45678Z\nvwAB45678Z EBADF fstat\nrenamed handle [\"1234\",2,1,null,null,null,null,\"8,1,384,7000,false\",\"q12CD567\",null] d/ d/g=q12CD567+\nrenamed, another there [\"0123456789\",2,1,2,\"vwAB456789!\",null,null,null,null,\"undefined undefined\",\"undefined undefined\",\"9,1,416,7000,false\",true,\"vwAB45678\",null] d/ d/f=other d/g=vwAB45678Z\nvwAB45678Z EBADF fstat\nrenamed, another there handle [\"1234\",2,1,null,null,null,null,\"8,1,384,7000,false\",\"q12CD567\",null] d/ d/f=other d/g=q12CD567+\nits directory renamed [\"0123456789\",2,1,2,\"vwAB456789!\",null,null,null,null,\"undefined undefined\",\"undefined undefined\",\"9,1,416,7000,false\",true,\"vwAB45678\",null] d/ d/f=other e/ e/f=vwAB45678Z\nvwAB45678Z EBADF fstat\nits directory renamed handle [\"1234\",2,1,null,null,null,null,\"8,1,384,7000,false\",\"q12CD567\",null] d/ d/f=other e/ e/f=q12CD567+\nunlinked [\"0123456789\",2,1,2,\"vwAB456789!\",null,null,null,null,null,null,\"9,0,416,7000,false\",true,\"vwAB45678\",null] d/\nvwAB45678Z EBADF fstat\nunlinked handle [\"1234\",2,1,null,null,null,null,\"8,0,384,7000,false\",\"q12CD567\",null] d/\nunlinked, another there [\"0123456789\",2,1,2,\"vwAB456789!\",null,null,null,null,null,null,\"9,0,416,7000,false\",true,\"vwAB45678\",null] d/ d/f=other\nvwAB45678Z EBADF fstat\nunlinked, another there handle [\"1234\",2,1,null,null,null,null,\"8,0,384,7000,false\",\"q12CD567\",null] d/ d/f=other\nreplaced by a rename [\"0123456789\",2,1,2,\"vwAB456789!\",null,null,null,null,null,null,\"9,0,416,7000,false\",true,\"vwAB45678\",null] d/ d/f=other\nvwAB45678Z EBADF fstat\nreplaced by a rename handle [\"1234\",2,1,null,null,null,null,\"8,0,384,7000,false\",\"q12CD567\",null] d/ d/f=other\nits directory removed [\"0123456789\",2,1,2,\"vwAB456789!\",null,null,null,null,null,null,\"9,0,416,7000,false\",true,\"vwAB45678\",null] \nvwAB45678Z EBADF fstat\nits directory removed handle [\"1234\",2,1,null,null,null,null,\"8,0,384,7000,false\",\"q12CD567\",null] \nrewritten [\"other\",2,1,2,\"vwABr!\",null,null,null,null,\"undefined undefined\",\"undefined undefined\",\"9,1,416,7000,false\",true,\"vwABr!+\\u0000\\u0000\",null] d/ d/f=vwABr!+\u0000\u0000Z\nvwABr!+\u0000\u0000Z EBADF fstat\nrewritten handle [\"ther\",2,1,null,null,null,null,\"8,1,384,7000,false\",\"qthCD\\u0000\\u0000\\u0000\",null] d/ d/f=qthCD\u0000\u0000\u0000+\ndirectory true 0 EISDIR read false\n4 abcd 2 4 efgh d/\nreadSync EBADF read d/ d/f=0123456789\nwriteSync EBADF write d/ d/f=0123456789\nEBADF read\nERR_INVALID_ARG_TYPE undefined\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "fs-open-file-calls": "node",
     "fs-file-signal": "node",
     "fs-signal-child-directory": {
       "stdout": "",
@@ -779,7 +775,19 @@
     },
     "stack-callsite-text": "node",
     "esm-stack-positions": "node",
-    "esm-stack-readers": "node"
+    "esm-stack-readers": "node",
+    "source-maps-stacks": "node",
+    "source-maps-fatal": {
+      "stdout": "",
+      "stderr": "RangeError: boom 'fatal'\n    at Service.fail (<root>/mapped/src/service.ts:12:11)\n    at Object.<anonymous> (<root>/main.js:2:105)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "exitCode": 1
+    },
+    "source-maps-fatal-scheme": {
+      "stdout": "",
+      "stderr": "RangeError: boom 'fatal'\n    at Service.fail (webpack://app/src/service.ts:12:11)\n    at Object.<anonymous> (<root>/main.js:2:111)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "exitCode": 1
+    },
+    "source-maps-esm": "node"
   },
   "COI": {
     "register-hooks": "node",
@@ -1696,7 +1704,19 @@
       "exitCode": 1
     },
     "stack-callsite-text": "node",
-    "esm-stack-readers": "node"
+    "esm-stack-readers": "node",
+    "source-maps-stacks": "node",
+    "source-maps-fatal": {
+      "stdout": "",
+      "stderr": "RangeError: boom 'fatal'\n    at Service.fail (<root>/mapped/src/service.ts:12:11)\n    at Object.<anonymous> (<root>/main.js:2:105)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "exitCode": 1
+    },
+    "source-maps-fatal-scheme": {
+      "stdout": "",
+      "stderr": "RangeError: boom 'fatal'\n    at Service.fail (webpack://app/src/service.ts:12:11)\n    at Object.<anonymous> (<root>/main.js:2:111)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "exitCode": 1
+    },
+    "source-maps-esm": "node"
   },
   "isolate": {
     "first-line-html-close": "node",
@@ -2147,6 +2167,17 @@
       "stderr": "Error: outer\n    at Object.<anonymous> (<root>/main.js:1:296)\n    at [eval]:1:563 {\n  plain: Error: plain\n      at mk (<root>/main.js:1:19)\n      at Object.<anonymous> (<root>/main.js:1:101)\n      at [eval]:1:563,\n  box: {\n    boxed: Error: boxed\n        at mk (<root>/main.js:1:19)\n        at Object.<anonymous> (<root>/main.js:1:74)\n  },\n  [cause]: Error: inner\n      at mk (<root>/main.js:1:19)\n      at Object.<anonymous> (<root>/main.js:1:47)\n}\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
-    "stack-callsite-text": "node"
+    "stack-callsite-text": "node",
+    "source-maps-stacks": "node",
+    "source-maps-fatal": {
+      "stdout": "",
+      "stderr": "RangeError: boom 'fatal'\n    at Service.fail (<root>/mapped/src/service.ts:12:11)\n    at Object.<anonymous> (<root>/main.js:2:105)\n    at [eval]:1:1578\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "source-maps-fatal-scheme": {
+      "stdout": "",
+      "stderr": "RangeError: boom 'fatal'\n    at Service.fail (webpack://app/src/service.ts:12:11)\n    at Object.<anonymous> (<root>/main.js:2:111)\n    at [eval]:1:1603\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    }
   }
 }

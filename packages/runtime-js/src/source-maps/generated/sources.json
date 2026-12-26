@@ -1,0 +1,90 @@
+{
+  "node": "v24.16.0",
+  "esbuild": "0.28.0",
+  "sha256": "296ee62d72fe9948dbad16c50b20442b88c774f5bb3d62835ea2edd6a760842b",
+  "sources": {
+    "lib/internal/source_map/source_map_cache.js": "f6a6823663845852670293f788fab72e8f216534525756ecee28aee330998767",
+    "lib/internal/source_map/source_map_cache_map.js": "56ed03526bdeed4f88fd84a14edb0c005a29bc4b4616e5596414b535a5926272",
+    "lib/internal/source_map/prepare_stack_trace.js": "46800a6363f67f766445e6bdacbde9774dec32c429da868b55a7c4398709e41c",
+    "lib/internal/source_map/source_map.js": "57c3648e131d6316ccca3a57782d3728f45e8dc60d6bb605ab1a6908c63eb6aa",
+    "lib/internal/util.js": "a6a3fed1d2de1050cb8b119a2d792246e37abdea4099d90d6994d894f506c429",
+    "LICENSE": "4573185d56580da2b890ba34a85a409257640f1c5632eade4300137266194d18"
+  },
+  "modules": {
+    "internal/source_map/prepare_stack_trace": "whole",
+    "internal/source_map/source_map": "whole",
+    "internal/source_map/source_map_cache": "whole",
+    "internal/source_map/source_map_cache_map": "whole",
+    "internal/util": "selected"
+  },
+  "bindings": {
+    "buffer": [
+      "Buffer"
+    ],
+    "fs": [
+      "readFileSync"
+    ],
+    "internal/errors": [
+      "defaultPrepareStackTrace",
+      "kIsNodeError",
+      "setInternalPrepareStackTrace"
+    ],
+    "internal/modules/helpers": [
+      "normalizeReferrerURL"
+    ],
+    "internal/url": [
+      "URL",
+      "URLParse",
+      "fileURLToPath",
+      "pathToFileURL"
+    ],
+    "internal/util/debuglog": [
+      "debuglog"
+    ],
+    "internal/util/inspect": [
+      "getStringWidth"
+    ],
+    "internal/validators": [
+      "validateBoolean",
+      "validateObject"
+    ],
+    "path": [
+      "isAbsolute"
+    ]
+  },
+  "internalBindings": [
+    "errors",
+    "util"
+  ],
+  "hostGlobals": [
+    "undefined"
+  ],
+  "primordials": [
+    "ArrayIsArray",
+    "ArrayPrototypeForEach",
+    "ArrayPrototypeIndexOf",
+    "ArrayPrototypeJoin",
+    "ArrayPrototypeMap",
+    "ArrayPrototypePush",
+    "ArrayPrototypeSlice",
+    "ArrayPrototypeSort",
+    "ErrorPrototypeToString",
+    "JSONParse",
+    "ObjectFreeze",
+    "ObjectPrototypeHasOwnProperty",
+    "RegExpPrototypeExec",
+    "RegExpPrototypeSymbolSplit",
+    "SafeFinalizationRegistry",
+    "SafeMap",
+    "SafeStringIterator",
+    "SafeWeakRef",
+    "StringPrototypeCharAt",
+    "StringPrototypeCodePointAt",
+    "StringPrototypeRepeat",
+    "StringPrototypeSlice",
+    "StringPrototypeSplit",
+    "StringPrototypeStartsWith",
+    "Symbol",
+    "SymbolIterator"
+  ]
+}

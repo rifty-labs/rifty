@@ -5,6 +5,7 @@
  * evaluates as a classic script inside its V8 isolate.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
+import { relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import {
@@ -14,7 +15,7 @@ import {
 } from '../../../tools/publishing/third-party-notices.mjs';
 import { asciiComments } from './ascii-comments.mjs';
 import { cjsLexerBytes } from './cjs-lexer-bytes.mjs';
-import { nodeStreamCore, withStreamCore } from './node-stream-core.mjs';
+import { HELD_FILES, nodeStreamCore, withStreamCore } from './node-stream-core.mjs';
 
 const cwd = fileURLToPath(new URL('..', import.meta.url));
 const result = await build({
@@ -40,4 +41,8 @@ const result = await build({
 // One byte a character in every isolate that holds it.
 const outfile = `${cwd}dist/guest.js`;
 writeFileSync(outfile, asciiComments(withStreamCore(readFileSync(outfile, 'utf8'))));
-recordBundleInputs(cwd, metafileInputs(result.metafile, cwd), { reset: true });
+const root = fileURLToPath(new URL('../../../', import.meta.url));
+const held = HELD_FILES.map((file) => relative(root, file));
+const inputs = metafileInputs(result.metafile, cwd);
+for (const list of Object.values(inputs)) list.push(...held);
+recordBundleInputs(cwd, inputs, { reset: true });

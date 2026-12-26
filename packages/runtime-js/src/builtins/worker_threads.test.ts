@@ -448,7 +448,6 @@ globalThis.onmessage = ({ data }) => {
           {
             kind: 'worker-thread',
             outputs: [0, 0],
-            mapsTold: new Uint8Array(1),
             remoteFs: true,
             threadId: worker.threadId,
           },
@@ -697,7 +696,6 @@ globalThis.onmessage = ({ data }) => {
           {
             kind: 'worker-thread',
             outputs: [0, 0],
-            mapsTold: new Uint8Array(1),
             remoteFs: true,
             threadId: worker.threadId,
           },

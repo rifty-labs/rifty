@@ -226,3 +226,7 @@ every row; Node's row is Node's own callback, not bare V8;
   construct url error 4.30 → 4.71 µs, url error + `.stack` 9.18 → 13.11 µs,
   construct Blob error 9.40 → 4.68 µs, slot deleted url / Blob 4.46 / 9.36 →
   4.94 / 4.71 µs; `runCode('1')` 36.5 / 33.0 → 36.6 / 33.6 ms.
+
+## Corrections
+
+- 2026-12-26 — §1 «No source-map branch»: the default maps frames once a program turns source maps on (ADR-0670).

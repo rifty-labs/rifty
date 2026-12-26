@@ -143,6 +143,7 @@ export function workbenchWorkersPlugin(
         'node-glob.js',
         'vm-engine.js',
         'module-hooks.js',
+        'node-source-map.js',
       ] as const) {
         this.emitFile({
           type: 'asset',
