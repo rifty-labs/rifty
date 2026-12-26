@@ -76,7 +76,11 @@ export function createDownloads(
       ...{ name: packageName, version, resolved: resolved! },
       ...(integrity && { integrity }),
     };
-    const got: FetchAndUnpackResult = await slots.run(() => fetchAndUnpackToCache(spec, ctx));
+    // npm asks for an alias by its own name.
+    const getTarball = (url: string) => ctx.getTarball(url, name);
+    const got: FetchAndUnpackResult = await slots.run(() =>
+      fetchAndUnpackToCache(spec, { ...ctx, getTarball }),
+    );
     onPackage({ name, version, cacheHit: got.cacheHit });
     const files = await extractPackageTarGz(got.bytes).catch((error) => {
       if (error.code === 'EINVALIDPACKAGETAR' || error.name === 'NotImplementedError') throw error;

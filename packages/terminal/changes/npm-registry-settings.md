@@ -1,0 +1,1 @@
+- The stored history keeps no key given in a command: the value of `--//host/:_authToken`, `_auth`, `_password` (also as `npm_config_*`) and the `user:pass@` of an address are `***`. The history of the open terminal has them as typed.

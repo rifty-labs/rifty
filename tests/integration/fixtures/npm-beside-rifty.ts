@@ -239,7 +239,7 @@ export async function npmBesideRifty(
         },
       };
       const packageAcquisitionAuthority = createTestNpmPackageAcquisitionAuthority(deps);
-      const shell = new Shell({ cwd: '/project' });
+      const shell = new Shell({ cwd: '/project', fileSystem });
       shell.registerCommand('npm', createNpmShellCommand({ ...deps, packageAcquisitionAuthority }));
       const read = async () => {
         const files: Record<string, string> = {};
@@ -295,7 +295,7 @@ type Manifest = Readonly<Record<string, unknown>> & {
 };
 
 /** What is bundled is `<name>@1.0.0` with the fields `bundled` has for it. */
-function tarballOf({ bundled, ...manifest }: Manifest): Promise<Uint8Array> {
+export function tarballOf({ bundled, ...manifest }: Manifest): Promise<Uint8Array> {
   const files: Record<string, string> = {
     'package.json': JSON.stringify(manifest),
     'index.js': `// ${manifest.version}\n`,

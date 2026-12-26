@@ -7,14 +7,16 @@ import type { CommandContext, ShellCommand, ShellCommandResult } from '@riftydev
 import type { Vfs } from '@riftydev/vfs';
 import { normalizePath } from '@riftydev/vfs/internal';
 import {
+  type NpmContext,
+  type NpmSettings,
   joinFlagValues,
-  npmIgnoreScripts,
-  npmSettingsEnv,
-  takeIgnoreScripts,
-  takeNpmFlags,
+  npmSettings,
+  splitSettings,
+  validateSettings,
+  withoutKey,
 } from './npm-config.ts';
 import { lifecycleEnv, npmCommandEnv, scriptFailureReport } from './npm-lifecycle.ts';
-import { atLogLevel, isNpmFailure, npmLog, takeLogLevel } from './npm-log.ts';
+import { isNpmFailure, npmLog, refusesLogLevel } from './npm-log.ts';
 import { readPackageJsonScripts } from './npm-package-json.ts';
 import { appendScriptArguments, scriptWords } from './npm-script-arguments.ts';
 import type { NpmShellCommandDeps } from './npm-shell-command.ts';
@@ -29,9 +31,10 @@ const CI_ALIASES: ReadonlySet<string> = new Set([
   'install-clean',
   'isntall-clean',
 ]);
+type NpmCommandContext = NpmContext & { readonly config: NpmSettings };
 export type NpmInstallHandler = (
   args: string[],
-  ctx: CommandContext,
+  ctx: NpmCommandContext,
   command: NpmInstallCommand,
 ) => ShellCommandResult | Promise<ShellCommandResult>;
 
@@ -55,30 +58,32 @@ export function createNpmScriptShellCommand(
 }
 
 export function npmCommand(deps: NpmScriptCommandDeps, install: NpmInstallHandler): ShellCommand {
-  return async (rawArgs, rawContext) => {
-    const { flag, rest } = takeLogLevel(rawArgs);
+  return async (typed, rawContext) => {
+    const { settings, rest } = splitSettings(typed);
     const invocation = npmPrefixInvocation(rest, rawContext);
     if (invocation === null) return 1;
-    const { args } = invocation;
+    const { args, explicitPrefix } = invocation;
     const mapped = deps.mapInvocationContext?.(invocation.context) ?? invocation.context;
-    if (invocation.explicitPrefix) await rejectNpmWorkspacesAt(deps.vfs, mapped.cwd);
-    const prefixed = invocation.explicitPrefix
-      ? mapped
-      : { ...mapped, cwd: await nearestNpmPrefix(deps.vfs, mapped.cwd) };
-    const ctx = await atLogLevel(deps.vfs, prefixed, flag);
-    if (ctx === null) return 1;
-    const asNpm = async (command: string): Promise<CommandContext> => {
-      if (deps.relayed) return ctx;
-      const { flags } = takeNpmFlags(args);
-      const env = npmCommandEnv(ctx.env, {
-        command,
-        cwd: rawContext.cwd,
-        prefix: deps.toGuestPath?.(ctx.cwd) ?? ctx.cwd,
-        explicitPrefix: invocation.explicitPrefix,
-        settings: await npmSettingsEnv(deps.vfs, ctx, flags),
-      });
-      return { ...ctx, env };
+    if (explicitPrefix) await rejectNpmWorkspacesAt(deps.vfs, mapped.cwd);
+    const cwd = explicitPrefix ? mapped.cwd : await nearestNpmPrefix(deps.vfs, mapped.cwd);
+    const config = await npmSettings(deps.vfs, {
+      cwd: rawContext.cwd,
+      prefix: deps.toGuestPath?.(cwd) ?? cwd,
+      isGlobalPrefix: explicitPrefix,
+      env: mapped.env,
+      args: settings,
+      toOwner: (path) => ownerPath(path, rawContext, deps.mapInvocationContext),
+    });
+    // A program's npm has it all in its environment, and has said what it had to.
+    const env = deps.relayed ? mapped.env : { ...config.env };
+    const ctx = { ...mapped, cwd, env, config };
+    if (refusesLogLevel(ctx)) return 1;
+    const log = npmLog(ctx);
+    const warn = () => {
+      if (!deps.relayed) for (const { level, text } of config.said) log[level](text);
     };
+    const asNpm = (command: string) =>
+      deps.relayed ? ctx : { ...ctx, env: npmCommandEnv(env, command) };
     const sub = args[0];
     // Bare `npm` and the help flags print the command list (one per line), but
     // keep npm's observable usage-exit contract: these forms return 1.
@@ -96,31 +101,56 @@ export function npmCommand(deps: NpmScriptCommandDeps, install: NpmInstallHandle
         `${args.slice(1).join(' ')} help is outside the browser npm subset`,
       );
     }
+    if (sub === 'config' || sub === 'c' || sub === 'get') {
+      const { npmConfigGet } = await import('./npm-config-get.ts');
+      warn();
+      return npmConfigGet(args, ctx);
+    }
+    try {
+      validateSettings(config);
+    } catch (error) {
+      if (log.silent) return 1;
+      throw error;
+    }
+    warn();
     const isUninstall = UNINSTALL_ALIASES.has(sub);
     const isCi = CI_ALIASES.has(sub);
     if (isUninstall || isCi || sub === 'install' || sub === 'i' || sub === 'add') {
       try {
-        if (isUninstall) return await install(args.slice(1), await asNpm('uninstall'), 'uninstall');
+        if (isUninstall) return await install(args.slice(1), asNpm('uninstall'), 'uninstall');
         const command = isCi ? 'ci' : 'install';
-        return await installProject(args.slice(1), await asNpm(command), deps, install, command);
+        return await installProject(args.slice(1), asNpm(command), deps, install, command);
       } catch (error) {
-        if (npmLog(ctx).silent && isNpmFailure(error)) return 1;
+        if (log.silent && isNpmFailure(error)) return 1;
         throw error;
       }
     }
     if (sub === 'run' || sub === 'run-script') {
-      return runPackageScript(args.slice(1), await asNpm('run'), deps);
+      return runPackageScript(args.slice(1), asNpm('run'), deps);
     }
     // Lifecycle aliases: real npm runs `npm test/start/stop/restart` as the
     // matching script (the `node server.js` default for `start` is out of scope).
     if (sub === 'test' || sub === 'start' || sub === 'stop' || sub === 'restart') {
-      return runPackageScript([sub, ...args.slice(1)], await asNpm(sub), deps);
+      return runPackageScript([sub, ...args.slice(1)], asNpm(sub), deps);
     }
     ctx.stderr.write(
-      `npm: unknown subcommand '${sub}' — run \`npm help\` for a list of commands\n`,
+      `npm: unknown subcommand '${withoutKey(sub)}' — run \`npm help\` for a list of commands\n`,
     );
     return 1;
   };
+}
+
+/** Where the owner stores it; null: no program can write there. */
+function ownerPath(
+  path: string,
+  ctx: CommandContext,
+  toOwner: NpmScriptCommandDeps['mapInvocationContext'],
+): string | null {
+  try {
+    return toOwner?.({ ...ctx, cwd: path }).cwd ?? path;
+  } catch {
+    return null;
+  }
 }
 
 /** Supported subcommands, one row per help line. Aliases fold into the summary
@@ -134,6 +164,7 @@ const NPM_COMMANDS: ReadonlyArray<{ usage: string; summary: string }> = [
   { usage: 'npm start', summary: 'run the "start" script' },
   { usage: 'npm stop', summary: 'run the "stop" script' },
   { usage: 'npm restart', summary: 'run the "restart" script' },
+  { usage: 'npm config get <key>…', summary: 'print a setting' },
   { usage: 'npm help', summary: 'show this help' },
 ];
 
@@ -180,17 +211,15 @@ const PROJECT_SCRIPTS = [
 
 async function installProject(
   args: string[],
-  ctx: CommandContext,
+  ctx: NpmCommandContext,
   deps: NpmScriptCommandDeps,
   install: NpmInstallHandler,
   command: 'install' | 'ci',
 ): Promise<ShellCommandResult> {
-  const { ignoreScripts, rest } = takeIgnoreScripts(args);
-  // As npm, before a script can change it.
-  const ignored = await npmIgnoreScripts(deps.vfs, ctx, ignoreScripts);
   const installed = await install(args, ctx, command);
+  const ignored = ctx.config.get('ignore-scripts');
   if (deps.relayed || ignored || shellCommandExitCode(installed) !== 0) return installed;
-  const named = command === 'install' && joinFlagValues(rest).some((arg) => !arg.startsWith('-'));
+  const named = command === 'install' && joinFlagValues(args).some((arg) => !arg.startsWith('-'));
   if (named) return installed;
   const log = npmLog(ctx);
   for (const event of PROJECT_SCRIPTS) {
@@ -258,11 +287,10 @@ async function startScript(
 }
 
 async function runPackageScript(
-  rawArgs: string[],
-  ctx: CommandContext,
+  args: readonly string[],
+  ctx: NpmCommandContext,
   deps: NpmScriptCommandDeps,
 ): Promise<ShellCommandResult> {
-  const { ignoreScripts, rest: args } = takeIgnoreScripts(rawArgs);
   const log = npmLog(ctx);
   const scriptName = args[0];
   let manifest: Manifest;
@@ -296,7 +324,7 @@ async function runPackageScript(
     return 1;
   }
   // npm: `ignore-scripts` still runs the named script, without its pre and post.
-  const hooks = (await npmIgnoreScripts(deps.vfs, ctx, ignoreScripts)) ? {} : packageScripts;
+  const hooks = ctx.config.get('ignore-scripts') ? {} : packageScripts;
   // With `--json` stdout is the script's alone.
   const print = flags.includes('--json') ? log.error : log.output;
   const steps: readonly (readonly [event: string, command?: string, words?: string[]])[] = [

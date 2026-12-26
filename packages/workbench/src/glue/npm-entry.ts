@@ -6,6 +6,7 @@ import type { NpmImageMode } from './npm-image-mode.ts';
 
 /** npm's files, in the image. `npm …` is `node <NPM_CLI> …` here on every path to it. */
 export const NPM_ROOT = '/usr/local/lib/node_modules/npm';
+export const NPM_VERSION = '11.21.3';
 export const NPM_CLI = `${NPM_ROOT}/bin/npm-cli.js`;
 export const NPX_CLI = `${NPM_ROOT}/bin/npx-cli.js`;
 

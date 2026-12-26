@@ -56,8 +56,12 @@ export async function runNpmHere(
       vfs: new SyncMirrorVfs(),
       runScript: (_name, line, ctx) => runLine(line, ctx.cwd, { ...ctx.env }, proc),
     },
-    (specs, ctx, command) =>
-      installInOwner({ args: [command, ...specs], cwd: ctx.cwd, env: ctx.env }, proc, owner),
+    (specs, ctx, command) => {
+      // Their paths are from the directory npm was started in.
+      const files = ['userconfig', 'globalconfig'].map((key) => `--${key}=${ctx.config.get(key)}`);
+      const args = [command, ...ctx.config.args, ...files, ...specs];
+      return installInOwner({ args, cwd: ctx.cwd, env: ctx.env }, proc, owner);
+    },
   );
   const exit = await npm([...args], {
     cwd: proc.cwd(),

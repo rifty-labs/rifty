@@ -5,7 +5,7 @@
  */
 import type { SignalName } from '@riftydev/io';
 import type { SyncRpcCallerContext } from '@riftydev/kernel';
-import { isNpmFailure, isSilent } from '../glue/npm-log.ts';
+import { isNpmFailure } from '../glue/npm-log.ts';
 
 export interface NpmInstallRequest {
   /** npm's arguments, the command first. */
@@ -79,7 +79,9 @@ export function createNpmInstalls(
             run.exit = exit;
           },
           (error) => {
-            if (!isSilent(call.env) || !isNpmFailure(error))
+            // The program's npm says there what its settings come to.
+            const isSilent = call.env.npm_config_loglevel === 'silent';
+            if (!isSilent || !isNpmFailure(error))
               write(2, `npm: ${error instanceof Error ? error.message : String(error)}\n`);
             run.exit = 1;
           },

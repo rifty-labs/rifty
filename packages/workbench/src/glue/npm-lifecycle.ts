@@ -3,58 +3,22 @@
  * environment, and what npm prints when it fails. For `npm run`, the project's own install scripts
  * and those of packages.
  */
-import { NODE_PROCESS_IDENTITY, RIFTY_ACCOUNT } from '@riftydev/runtime-js/internal';
+import { NODE_PROCESS_IDENTITY } from '@riftydev/runtime-js/internal';
 import { joinPath, normalizePath } from '@riftydev/vfs/internal';
-import { NPM_CLI, NPM_ROOT } from './npm-entry.ts';
+import { NPM_ROOT, NPM_VERSION } from './npm-entry.ts';
 
 type Env = Readonly<Record<string, string>>;
 
-const NPM_VERSION = '11.21.3';
-/** npm is in `/usr/local/lib/node_modules`: its global prefix. */
-const GLOBAL_PREFIX = '/usr/local';
-const NODE_GYP = `${NPM_ROOT}/node_modules/node-gyp/bin/node-gyp.js`;
 const NODE_GYP_BIN = `${NPM_ROOT}/node_modules/@npmcli/run-script/lib/node-gyp-bin`;
 
-/** What npm adds to its own environment for one command, before any script. */
-export function npmCommandEnv(
-  env: Env,
-  npm: {
-    readonly command: string;
-    /** Where npm was started. */
-    readonly cwd: string;
-    /** The project. */
-    readonly prefix: string;
-    /** `--prefix`: npm takes it for the global one too. */
-    readonly explicitPrefix: boolean;
-    /** `npm_config_*` of npm's settings. */
-    readonly settings: Env;
-  },
-): Record<string, string> {
-  const home = env.HOME ?? RIFTY_ACCOUNT.homedir;
-  const { execPath, version, platform, arch } = NODE_PROCESS_IDENTITY;
-  const globalPrefix = npm.explicitPrefix ? npm.prefix : env.npm_config_prefix || GLOBAL_PREFIX;
+/** npm's own environment for one command, before any script; `env`: with that of its settings. */
+export function npmCommandEnv(env: Env, command: string): Record<string, string> {
+  const { version, platform, arch } = NODE_PROCESS_IDENTITY;
   return {
-    npm_config_cache: joinPath(home, '.npm'),
-    npm_config_globalconfig: `${globalPrefix}/etc/npmrc`,
-    npm_config_init_module: joinPath(home, '.npm-init.js'),
-    npm_config_noproxy: '',
-    npm_config_userconfig: joinPath(home, '.npmrc'),
     ...env,
     COLOR: '0',
-    EDITOR: env.EDITOR || env.VISUAL || 'vi',
-    HOME: home,
-    INIT_CWD: npm.cwd,
-    NODE: execPath,
-    npm_command: npm.command,
-    npm_config_global_prefix: globalPrefix,
-    npm_config_local_prefix: npm.prefix,
-    npm_config_node_gyp: NODE_GYP,
-    npm_config_npm_version: NPM_VERSION,
-    npm_config_prefix: globalPrefix,
-    ...npm.settings,
+    npm_command: command,
     npm_config_user_agent: `npm/${NPM_VERSION} node/${version} ${platform} ${arch} workspaces/false`,
-    npm_execpath: NPM_CLI,
-    npm_node_execpath: execPath,
   };
 }
 

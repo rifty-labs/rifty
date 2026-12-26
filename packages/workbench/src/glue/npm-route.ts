@@ -2,8 +2,7 @@
  * Who answers one `npm …`: rifty's own commands, the original npm of the image, or a named
  * refusal. The one table for a typed `npm` and for `npm` started by a program.
  */
-import { takeIgnoreScripts } from './npm-config.ts';
-import { takeLogLevel } from './npm-log.ts';
+import { splitSettings } from './npm-config.ts';
 import {
   NPM_ALIASES,
   NPM_COMMANDS,
@@ -15,7 +14,7 @@ import {
 import { scriptWords } from './npm-script-arguments.ts';
 
 export type NpmRoute =
-  /** `args`: `--prefix`, the command by its name, the other words in order. A script's `--prefix` has only log level options before it. */
+  /** `args`: `--prefix`, the command by its name, the other words in order. A script's `--prefix` has only settings before it. */
   | { readonly by: 'rifty'; readonly args: readonly string[] }
   | { readonly by: 'original' }
   | { readonly by: 'refusal'; readonly command: string; readonly instead: string };
@@ -105,10 +104,11 @@ export function parseNpmArguments(argv: readonly string[]): NpmArguments {
     const equals = arg.indexOf('=');
     const typed = (equals < 0 ? arg : arg.slice(0, equals)).replace(/^-+/, '');
     const inline = equals < 0 ? undefined : arg.slice(equals + 1);
-    const options = shorthand(typed) ?? [typed];
+    const short = shorthand(typed);
+    const options = short ?? [typed];
     for (const [nth, option] of options.entries()) {
       // A shorthand that carries its value leaves the next argument alone.
-      if (option.includes(':')) {
+      if (short && option.includes(':')) {
         if (inline !== undefined) keep(index, inline, arg.slice(0, equals));
         continue;
       }
@@ -154,7 +154,7 @@ export function parseNpmArguments(argv: readonly string[]): NpmArguments {
  * without a name lists the scripts; other options are the original's.
  */
 function plainScript(command: string, words: readonly string[]): boolean {
-  const { rest } = takeIgnoreScripts(takeLogLevel(words).rest);
+  const { rest } = splitSettings(words);
   const named = command === 'run' ? rest.slice(1) : rest;
   return (
     (command !== 'run' || (rest[0] !== undefined && !rest[0].startsWith('-'))) &&
@@ -162,10 +162,10 @@ function plainScript(command: string, words: readonly string[]): boolean {
   );
 }
 
-/** Where `--prefix` is when only log level options are before it, else -1. */
+/** Where `--prefix` is when only settings are before it, else -1. */
 function leadingPrefix(rest: readonly string[]): number {
   const at = rest.findIndex((word) => word === '--prefix' || word.startsWith('--prefix='));
-  return takeLogLevel(rest.slice(0, Math.max(at, 0))).rest.length === 0 ? at : -1;
+  return splitSettings(rest.slice(0, Math.max(at, 0))).rest.length === 0 ? at : -1;
 }
 
 /** Where an install's `--prefix` is, else -1. */

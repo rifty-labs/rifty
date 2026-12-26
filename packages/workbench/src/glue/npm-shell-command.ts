@@ -1,9 +1,10 @@
 import {
-  type NpmFlags,
+  type NpmContext,
+  type NpmSettings,
   joinFlagValues,
-  npmIgnoreScripts,
   npmTreeOptions,
-  takeNpmFlags,
+  settingsOf,
+  withoutKey,
 } from './npm-config.ts';
 import { installNotKeptReason, reportInstallError } from './npm-install-report.ts';
 import {
@@ -256,7 +257,6 @@ function installFlagKind(
 export interface ParsedNpmInstallRequest {
   /** `npm uninstall`: `packageSpecs` leave package.json. */
   readonly uninstall?: true;
-  readonly flags: NpmFlags;
   /** `npm ci`: exactly the lock. npm ignores its operands and save flags. */
   readonly ci?: true;
   readonly target: 'dependencies' | 'devDependencies';
@@ -269,6 +269,7 @@ export type ParsedNpmInstallResult =
   | { readonly status: 'ready'; readonly request: ParsedNpmInstallRequest }
   | { readonly status: 'rejected'; readonly message: string };
 
+/** `specs`: without the settings (`splitSettings`). */
 export function parseNpmInstallRequest(
   specs: readonly string[],
   command: NpmInstallCommand | undefined,
@@ -277,8 +278,7 @@ export function parseNpmInstallRequest(
   let prefer: 'online' | undefined;
   let saveExact = false;
   const pkgSpecs: string[] = [];
-  const { flags, rest } = takeNpmFlags(specs);
-  for (const spec of joinFlagValues(rest)) {
+  for (const spec of joinFlagValues(specs)) {
     if (command === 'uninstall' && UNINSTALL_SAVE_FLAG.test(spec)) continue;
     if (spec.startsWith('-')) {
       const kind = installFlagKind(spec);
@@ -295,7 +295,7 @@ export function parseNpmInstallRequest(
       else if (kind === 'unknown') {
         return {
           status: 'rejected',
-          message: `npm: flag '${spec}' not supported (M9 scope)\n`,
+          message: `npm: flag '${withoutKey(spec)}' not supported (M9 scope)\n`,
         };
       }
       // -S/--save keeps npm's existing dependency section.
@@ -310,7 +310,6 @@ export function parseNpmInstallRequest(
       target,
       ...(saveExact ? { saveExact } : {}),
       ...(prefer ? { prefer } : {}),
-      flags,
       ...(command === 'uninstall' ? { uninstall: true as const } : {}),
       ...(command === 'ci' ? { ci: true as const } : {}),
       packageSpecs: command === 'ci' ? [] : pkgSpecs,
@@ -321,7 +320,7 @@ export function parseNpmInstallRequest(
 async function runInstall(
   command: NpmInstallCommand,
   specs: string[],
-  ctx: CommandContext,
+  ctx: NpmContext,
   deps: NpmShellCommandDeps,
   packages: PackageAcquisitionAuthority,
   onInitialInstall?: (clean: boolean) => void,
@@ -370,12 +369,23 @@ async function runInstall(
   }
 }
 
+/** Packages from the registries of npm's settings. The resolver only knows the connected one. */
+async function withProjectRegistry(
+  config: NpmSettings,
+  deps: NpmInstallOperationDeps,
+): Promise<Omit<NpmInstallOperationDeps, 'registry'> & Pick<InstallOptions, 'registry'>> {
+  if (deps.registry === undefined) return deps;
+  const { projectRegistry } = await import('./npm-registries.ts');
+  const { registry, own } = projectRegistry(config, deps.registry);
+  return own ? { ...deps, registry, resolverUrl: undefined } : { ...deps, registry };
+}
+
 /** The only npm tree-mutation path. The package authority owns FIFO order,
  * demotion, session activity, and promotion; this operation owns npm behavior. */
 export async function executeNpmInstallOperation(
   request: ParsedNpmInstallRequest,
-  ctx: CommandContext,
-  deps: NpmInstallOperationDeps,
+  ctx: NpmContext,
+  hostDeps: NpmInstallOperationDeps,
   execution?: PackageInstallExecution,
 ): Promise<
   | {
@@ -391,6 +401,8 @@ export async function executeNpmInstallOperation(
   const { target, prefer, packageSpecs: pkgSpecs } = request;
   const log = npmLog(ctx);
   if (ctx.signal?.aborted) throw ctx.signal.reason;
+  const config = await settingsOf(hostDeps.vfs, ctx);
+  const deps = await withProjectRegistry(config, hostDeps);
   if (deps.registry === undefined && deps.resolverUrl !== undefined)
     throw new TypeError('Eddy acquisition requires a registry');
 
@@ -455,8 +467,8 @@ export async function executeNpmInstallOperation(
     return { ...pkg, raw, ...maps };
   };
 
-  const ignoreScripts = await npmIgnoreScripts(deps.vfs, ctx, request.flags['ignore-scripts']);
-  const npmOptions = await npmTreeOptions(deps.vfs, ctx, request.flags);
+  const ignoreScripts = !!config.get('ignore-scripts');
+  const npmOptions = npmTreeOptions(config);
   const nothingToInstall =
     !request.ci &&
     pkgSpecs.length === 0 &&

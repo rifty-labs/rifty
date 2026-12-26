@@ -4,7 +4,6 @@ import {
   shadowSubstitutionPlanForInstallResult,
 } from '@riftydev/npm-client/internal';
 import { readInstalledLock } from '@riftydev/shadow-registry/runtime/common';
-import type { CommandContext } from '@riftydev/shell';
 import { normalizePath } from '@riftydev/vfs/internal';
 import {
   type DepSnapshot,
@@ -20,6 +19,7 @@ import {
 import { installArtifactIdentityForTier } from '../glue/install-artifact-identity.ts';
 import { decideInstallPrefetch, startInstallPrefetch } from '../glue/install-prefetch.ts';
 import { createInstallStampAuthority } from '../glue/install-stamp-authority.ts';
+import { type NpmContext, withoutKey } from '../glue/npm-config.ts';
 import { npmLog } from '../glue/npm-log.ts';
 import {
   type NpmShellCommandDeps,
@@ -58,6 +58,7 @@ import {
   planOwnerSnapshotApplication,
   snapshotManifestConfig,
 } from './owner-snapshot-application.ts';
+import { mayHaveOwnRegistry, settingsOfOpened } from './owner-userconfig.ts';
 import {
   type AcquisitionProvenance,
   type PackageAcquisitionProject,
@@ -152,7 +153,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
 
   const primePrefetch = (config: OwnerPackageConfig): void => {
     if (registry === undefined || originalNpm) return;
-    const url = resolverUrl?.();
+    const url = mayHaveOwnRegistry(options.fsSync, config.cfg.root) ? undefined : resolverUrl?.();
     const identity = JSON.stringify([
       config.templateId,
       config.cfg.root,
@@ -429,7 +430,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
         const sink = {
           write: (chunk: string | Uint8Array): void => options.log(decodeChunk(chunk)),
         };
-        const context: CommandContext =
+        const context: NpmContext =
           request.type === 'terminal-install'
             ? (request.context ??
               (() => {
@@ -440,14 +441,16 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
                 env: { ...options.nodeWorkerRuntimeEnv },
                 stdout: sink,
                 stderr: sink,
+                config: await settingsOfOpened(options.vfs, request.project.root),
               };
         if (
           request.type === 'terminal-install' &&
           config !== undefined &&
           hasFirstMaterialization(config)
         ) {
-          const packageSpecs = request.argv.length === 0 ? '' : ` ${request.argv.join(' ')}`;
-          npmLog(context).output(`$ npm ${request.command ?? 'install'}${packageSpecs}\n`);
+          const flags = context.config?.args ?? [];
+          const words = [request.command ?? 'install', ...flags, ...request.argv];
+          npmLog(context).output(`$ npm ${withoutKey(words.join(' '))}\n`);
         }
         const firstMaterializationKey =
           config !== undefined && hasFirstMaterialization(config)

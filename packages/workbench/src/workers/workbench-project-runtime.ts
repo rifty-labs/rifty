@@ -18,6 +18,7 @@ import {
 } from '@riftydev/shell';
 import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
 import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
+import { withoutKey } from '../glue/npm-config.ts';
 import { NPM_CLI, NPX_CLI } from '../glue/npm-entry.ts';
 import type { NpmImageMode } from '../glue/npm-image-mode.ts';
 import { routeNpm } from '../glue/npm-route.ts';
@@ -347,7 +348,7 @@ export function createWorkbenchProjectRuntime(
         { kind: 'program', entryPath, execArgv: [] },
         [...args],
         ctx,
-        [line, ...args].join(' '),
+        withoutKey([line, ...args].join(' ')),
       );
     const shell = new Shell({
       shName,

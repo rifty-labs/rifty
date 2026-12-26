@@ -45,7 +45,7 @@ export interface FetchAndUnpackResult {
 
 export interface FetchAndUnpackCtx {
   readonly cache: TarballCache;
-  readonly getTarball: (url: string) => Promise<Uint8Array>;
+  readonly getTarball: (url: string, packageName: string) => Promise<Uint8Array>;
   /** No registry configured: `getTarball` can only throw. */
   readonly registryUnavailable?: true;
   readonly signal?: AbortSignal;
@@ -74,7 +74,7 @@ export async function fetchAndUnpackToCache(
     }
   }
 
-  const bytes = await ctx.getTarball(spec.resolved);
+  const bytes = await ctx.getTarball(spec.resolved, spec.name);
   if (ctx.signal?.aborted) {
     throw ctx.signal.reason instanceof Error
       ? ctx.signal.reason
