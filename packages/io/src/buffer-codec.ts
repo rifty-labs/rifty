@@ -274,24 +274,26 @@ function hexToBytes(s: string): Uint8Array {
   return out;
 }
 
+const U8 = Uint8Array;
+const decodeBase64 = globalThis.atob?.bind(globalThis);
+
 /**
  * Node decodes base64 as WHATWG forgiving-base64 (simdutf) and, when that
  * rejects the input, with nbytes' lenient `Base64Decode`. Both give the same
  * bytes on input the first accepts, so `atob` is only the fast path.
  */
 function base64ToBytes(s: string): Uint8Array {
+  if (!decodeBase64) return base64Lenient(s);
   let bin: string;
   try {
-    bin = atob(s);
+    bin = decodeBase64(s);
   } catch {
     return base64Lenient(s);
   }
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  const out = new U8(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = charCodeAt(bin, i);
   return out;
 }
-
-const U8 = Uint8Array;
 
 /** nbytes `Base64Decode`: either alphabet, other characters skipped, '=' stops. */
 function base64Lenient(s: string): Uint8Array {

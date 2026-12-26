@@ -81,10 +81,12 @@ const c: ParityCase = {
 
     // Past Buffer.poolSize >>> 1 characters Node sizes the buffer by byteLength.
     const sum = (b) => b.reduce((a, x) => (a * 31 + x) >>> 0, 7);
-    // Node's native base64url decoder consults no guest string or typed-array hooks.
+    // Node's native decoders consult no guest string, typed-array or atob hooks.
     const dense = '_-'.repeat(4096);
+    const plain = 'QUJD'.repeat(2048);
     for (const [proto, name] of [
       [String.prototype, 'replace'], [String.prototype, 'charCodeAt'],
+      [String.prototype, 'indexOf'], [globalThis, 'atob'],
       [Object.getPrototypeOf(Uint8Array.prototype), 'subarray'], [globalThis, 'Uint8Array'],
     ]) {
       const original = Object.getOwnPropertyDescriptor(proto, name);
@@ -94,16 +96,21 @@ const c: ParityCase = {
         Object.defineProperty(proto, name, {
           configurable: true, get() { reads++; return original.value; },
         });
-        decoded = ['-_8=', 'QUJD'.repeat(2048), dense + '_w', dense + '+/ \\n!\\u012d\\u015f\\u013dQQ'].map(
-          s => Buffer.from(s, 'base64url')
-        );
+        decoded = [
+          Buffer.from(plain, 'base64'),
+          ...['-_8=', plain, plain + 'A-', plain + 'A_', plain + 'QQ=xx',
+            dense + '_w', dense + '+/ \\n!\\u012d\\u015f\\u013dQQ'].map(s => Buffer.from(s, 'base64url')),
+        ];
       } finally {
         Object.defineProperty(proto, name, original);
       }
-      console.log('base64url', name, reads);
+      console.log('base64 decoders', name, reads);
       for (const b of decoded) console.log(b.length, b.buffer.byteLength, sum(b));
     }
     for (const s of [
+      'QQ==' + plain,
+      plain + 'A!Q',
+      plain + '\\u0141A',
       'QUJD'.repeat(1500) + 'A!B-CD',
       'QUJD'.repeat(1500) + 'AB\\u013dD',
       'QUJD'.repeat(1500) + 'ABC\\nD',
