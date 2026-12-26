@@ -1,0 +1,1 @@
+- Guest `atob` and `btoa` use bounded chunks for large strings and Buffer base64 conversions. They now match Node on symbol inputs, missing arguments and incomplete base64 errors, even with replaced string methods.
