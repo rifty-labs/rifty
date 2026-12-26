@@ -20,9 +20,13 @@ Found by the review of PR #1492 (2026-12-26) against Node 24.16.0 and dash 0.5.1
 | `spawnSync(line, {shell: true, stdio: 'ignore', timeout: 1700})`, the program kills its `sh` | returns at once, no error | returns at the timeout with `ETIMEDOUT` |
 | `child.kill('SIGINT')` on `node plain.js; echo after` | dash waits for its program, no `'exit'` yet | `'exit'` SIGINT at once |
 | the program probes its dead `sh` with `process.kill(pid, 0)`, COI | `ESRCH` | `true`: the root ledger keeps the record for the tree's end |
+| `spawn('exec node server.js', {shell: true})`, then `pkill -f server.js` | one process: `SIGTERM` once | `ps` lists `sh` and the program, both match: `SIGTERM` twice, so a `once('SIGTERM')` listener is cut by the second. `pkill -x sh` ends the program too |
 | the program writes to a pipe `exec` closed at its `timeout` | `EPIPE` | the bytes are dropped |
 
 ## Next
 
 First row: `Fd.own` (shell `fds.ts`) knows which outputs of `sh` a program holds; `ChildProcess` counts every pipe
 as held (`orphans`). `streams.expose` is the parent's view and does not answer it.
+
+The `exec` row: `ProcessManager.replaced` is known to the realm that runs `sh` only. The root ledger, which answers `ps`,
+has to learn it (a frame as `process.caught-signals`) and list the program under the pid of its `sh`.
