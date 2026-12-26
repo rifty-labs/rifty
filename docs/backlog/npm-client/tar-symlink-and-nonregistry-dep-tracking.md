@@ -5,7 +5,7 @@ title: Installer non-registry dep-spec throws lack a backlog item enumerating th
 created: 2026-06-13
 why: The dependency-spec throws are documented in public package-tooling compat, but this item still owns the fuller supported-install contract.
 user_story: As a developer installing a dep via `file:`/`workspace:`/`git+`, I want a clear statement of what npm-client supports, but today each just throws `NotImplementedError` with no documented contract telling me only registry semver/tag installs work
-sources: [tools/agent-bench/reports/summaries/2026-10-15-eval-v18-corrected/README.md, ADR-0596]
+sources: [tools/agent-bench/reports/summaries/2026-10-15-eval-v18-corrected/README.md, ADR-0596, "ecosystem survey 2026-12-26 at d6eca04747, Chromium COI Workbench"]
 code: [packages/npm-client/src/unpacker.ts, packages/npm-client/src/installer.ts, packages/npm-client/src/unpacker.test.ts, packages/npm-client/src/installer.test.ts]
 ---
 
@@ -15,6 +15,21 @@ Tar links (2026-12-09, ADR-0596 §7): a package tarball's link members (typeflag
 
 2026-10-13: npm aliases resolved in ADR-0526; alias target/package path identities
 proven against real npm localhost. Remaining non-registry ceilings unchanged.
+
+2026-12-26: `npm install` of one dependency each (npm mode `fallback`; the npm image does not take over).
+Node v24.16.0 with npm 11.21.3: exit 0, and the package loads. rifty: exit 1, nothing installed,
+`npm: install failed: Not implemented: …`
+
+| `package.json` | rifty |
+|---|---|
+| `"a": "file:./libs/a"` | `npm-client.dependency-spec.file` |
+| `"is-number": "git+https://github.com/jonschlinkert/is-number.git#7.0.0"` | `npm-client.dependency-spec.git` |
+| `"is-number": "github:jonschlinkert/is-number#7.0.0"` | `npm-client.dependency-spec.git` |
+| `"is-number": "https://registry.npmjs.org/is-number/-/is-number-7.0.0.tgz"` | `npm-client.dependency-spec.http-tarball` |
+| `"overrides": {"is-odd": {"is-number": "7.0.0"}}` | `npm-client.package-json.overrides` |
+
+Workspaces stop earlier and by another name: `npm-client/npm-workspaces`. `file:` needs links:
+`npm-client/linked-package`.
 
 ## Options or Next
 
