@@ -78,6 +78,71 @@ for (const [line, stdout] of [
   });
 }
 
+for (const [flags, first] of [
+  ['sort', 'a\n'],
+  ['sort -n', 'a\n'],
+  ['sort -u', 'a\n'],
+  ['uniq', 'a\n'],
+  ['uniq -c', '      1 a\n'],
+  ['uniq -u', 'a\n'],
+] as const) {
+  for (const body of ['a\nb\nc', 'a\nb\n', 'a\nb']) {
+    for (const line of [`${flags} f`, `${flags} < f`, `cat f | ${flags}`]) {
+      it(`${line} of ${JSON.stringify(body)}: an abort at the first output ends with that record`, async () => {
+        const fs = new MemoryFsSync();
+        fs.writeFileSync('/f', new TextEncoder().encode(body));
+        const stop = new AbortController();
+        let out = '';
+        const result = await new Shell({ cwd: '/', fileSystem: fs }).run(line, {
+          signal: stop.signal,
+          onOutput: (chunk) => {
+            out += new TextDecoder().decode(chunk);
+            stop.abort();
+          },
+        });
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        expect([result.exitCode, result.stderr, out]).toEqual([130, '', first]);
+      });
+    }
+  }
+}
+
+for (const line of ['sort', 'uniq']) {
+  it(`${line}: a timer's abort arrives in a stdin of ready chunks without a separator`, async () => {
+    const stop = new AbortController();
+    setTimeout(() => stop.abort(), 1);
+    const end = Date.now() + 1000;
+    let drained = false;
+    const read = async () => {
+      drained = Date.now() > end;
+      return drained ? null : new Uint8Array([97]);
+    };
+    const result = await new Shell({ cwd: '/', fileSystem: new MemoryFsSync() }).run(line, {
+      signal: stop.signal,
+      stdin: { read },
+    });
+    expect([result.exitCode, result.stdout, drained]).toEqual([130, '', false]);
+  });
+}
+
+it("uniq -c: a timer's abort arrives amid a long run of one line, not at its end", async () => {
+  const fs = new MemoryFsSync();
+  fs.writeFileSync(
+    '/same',
+    new Uint8Array(4_000_000).map((_, i) => (i % 2 ? 10 : 97)),
+  );
+  const shell = new Shell({ cwd: '/', fileSystem: fs });
+  const started = performance.now();
+  expect(await shell.run('uniq -c same')).toMatchObject({ exitCode: 0, stdout: '2000000 a\n' });
+  const whole = performance.now() - started;
+  const stop = new AbortController();
+  setTimeout(() => stop.abort(), 1);
+  const again = performance.now();
+  const run = await shell.run('uniq -c same', { signal: stop.signal });
+  expect(run).toMatchObject({ exitCode: 130, stdout: '', stderr: '' });
+  expect(performance.now() - again).toBeLessThan(whole / 2);
+});
+
 // 400 000 lines take far longer than the 50 ms between turns.
 const long = new TextEncoder().encode(
   Array.from({ length: 400_000 }, (_, i) => `${(i * 7919) % 400_009}\n`).join(''),

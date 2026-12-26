@@ -52,7 +52,7 @@ export function compare(a: Uint8Array, b: Uint8Array): number {
   return a.length - b.length;
 }
 
-/** To await at each record: every 50 ms lets a signal arrive; an aborted line ends as its stdin does. */
+/** To await at each read, record and output: every 50 ms lets a signal in; an aborted line ends here. */
 export function turns(signal: AbortSignal | undefined): () => Promise<void> | undefined {
   let turned = Date.now();
   const turn = async () => {
@@ -76,6 +76,7 @@ export async function* records(
   const pending: number[] = [];
   const file = input instanceof Uint8Array;
   for (;;) {
+    await turn();
     const read = file ? input : await input.read();
     if (read === null) break;
     const chunk = file ? read : new Uint8Array(read);

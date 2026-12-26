@@ -53,22 +53,24 @@ export const uniq: ShellCommand = async (args, ctx) => {
   let previous: Uint8Array | undefined;
   let count = 0;
   const immediate = !flags.has('c') && !flags.has('u') && !flags.has('d');
-  const print = () => {
+  const turn = turns(ctx.signal);
+  const print = async () => {
+    await turn();
     if (!previous || flags.has(count === 1 ? 'd' : 'u')) return;
     if (flags.has('c')) ctx.stdout.write(`${String(count).padStart(7)} `);
     ctx.stdout.write(previous);
     ctx.stdout.write(separator);
   };
-  for await (const line of records(input, separator, turns(ctx.signal))) {
+  for await (const line of records(input, separator, turn)) {
     if (previous && !compare(previous, line)) {
       count++;
       continue;
     }
-    if (!immediate) print();
+    if (!immediate) await print();
     previous = line;
     count = 1;
-    if (immediate) print();
+    if (immediate) await print();
   }
-  if (!immediate) print();
+  if (!immediate) await print();
   return 0;
 };
