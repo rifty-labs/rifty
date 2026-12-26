@@ -7,7 +7,7 @@ import {
 } from '@riftydev/vfs/internal';
 import { reach } from '../program-dirs.ts';
 import { GitUsageError, type VerbOptions, lacking, parseOptions } from './_git-options.ts';
-import { strerror } from './_shared.ts';
+import { lstatOrNull, strerror } from './_shared.ts';
 
 /** The git whose text and codes rifty's are compared with. */
 export const GIT_VERSION = '2.53.0';
@@ -88,5 +88,22 @@ export function refuseOtherRepository(
     throw new NotImplementedError('git.GIT_DIR');
   refuse('GIT_WORK_TREE', '', cwd);
   // From the root, as git tells it to a hook: `.git/index` holds in a subdirectory too.
-  refuse('GIT_INDEX_FILE', '.git/index', root);
+  if (!hookIndex(fs, root, env.GIT_INDEX_FILE)) refuse('GIT_INDEX_FILE', '.git/index', root);
+}
+
+/** Only a commit's scratch index in this repository. Never follow a link supplied as one. */
+export function hookIndex(
+  fs: LinkResolvingFsSync,
+  root: string,
+  file?: string,
+): string | undefined {
+  if (!file || !file.startsWith(joinPath(root, '.git/next-index-'))) return;
+  const name = file.slice(joinPath(root, '.git/next-index-').length);
+  if (
+    !/^[0-9a-f-]{36}\.lock$/.test(name) ||
+    !lstatOrNull(fs, file)?.isFile ||
+    fs.realpathSync(file) !== file
+  )
+    throw new NotImplementedError('git.GIT_INDEX_FILE');
+  return file;
 }

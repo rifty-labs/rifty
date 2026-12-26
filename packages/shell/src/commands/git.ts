@@ -21,6 +21,7 @@ import { NotImplementedError } from '@riftydev/io';
 import type { VfsMutationIntent } from '@riftydev/vfs';
 import {
   asyncVfs,
+  dirname,
   guardVfsMutations,
   isAbsolute,
   joinPath,
@@ -28,7 +29,7 @@ import {
 } from '@riftydev/vfs/internal';
 import { physicalCwd } from '../program-dirs.ts';
 import { RepositoryBusyError, queuedRepositoryTurn, repositoryTurn } from '../repository-lock.ts';
-import type { CommandContext, ShellCommand } from '../types.ts';
+import type { CommandContext } from '../types.ts';
 import { branchMayWrite, doBranch } from './_git-branch.ts';
 import {
   type PathspecMapper,
@@ -43,10 +44,10 @@ import {
   revisionExists,
 } from './_git-checkout.ts';
 import { cloneDestination, doClone, parseClone } from './_git-clone.ts';
-import { commitMayWrite, doCommit } from './_git-commit.ts';
+import { doCommit } from './_git-commit.ts';
 import { doConfig } from './_git-config.ts';
 import { throwIfStorageFailure } from './_git-errors.ts';
-import { GitfileError, refuseGitfile } from './_git-gitfile.ts';
+import { GitfileError, findRepoRoot } from './_git-gitfile.ts';
 import { globalOptions, refuseOtherRepository, version } from './_git-global.ts';
 import { authorFrom, bothFrom, committerFrom } from './_git-identity.ts';
 import { type InitPlan, doInit, parseInit } from './_git-init.ts';
@@ -78,6 +79,7 @@ import { doTag, tagMayWrite } from './_git-tag.ts';
 import { changesSubmodule, entryAt, sameEntry } from './_git-tree-entry.ts';
 import { commandFileSystem, lstatOrNull, readAllStdin } from './_shared.ts';
 import { gitFs, syncVfs } from './_sync-vfs.ts';
+import type { EnvPrograms } from './env.ts';
 
 import { GitUsageError } from './_git-options.ts';
 import { doRevParse } from './_git-rev-parse.ts';
@@ -105,7 +107,7 @@ interface ShellGit {
   readonly assertPortablePaths?: PortablePathAssertion;
 }
 
-function makeShellGit(dir: string, ctx: CommandContext, fs = gitFs(ctx)): ShellGit {
+function makeShellGit(dir: string, ctx: CommandContext, fs = gitFs(ctx, dir)): ShellGit {
   const hostAssertion = ctx.assertPortablePaths;
   if (hostAssertion === undefined) {
     return { client: makeGit({ fs, dir }) };
@@ -862,7 +864,7 @@ async function writeRepoFile(
   bytes: Uint8Array,
 ): Promise<void> {
   const abs = normalizePath(joinPath(root, filepath));
-  await vfs.mkdir(parentDir(abs), { recursive: true });
+  await vfs.mkdir(dirname(abs), { recursive: true });
   await vfs.writeFile(abs, bytes);
 }
 
@@ -1627,30 +1629,6 @@ async function doNetwork(
 /** The name of an option in a refusal: its value may hold a password. */
 const optionName = (token: string): string => token.replace(/^-+/, '').replace(/=.*/s, '');
 
-/** Parent path of an absolute, normalized VFS path (`/a/b` → `/a`, `/a` → `/`). */
-function parentDir(p: string): string {
-  const i = p.lastIndexOf('/');
-  return i <= 0 ? '/' : p.slice(0, i);
-}
-
-/**
- * Walk up from `start` for the directory that holds a VALID `.git` (real git's
- * repository discovery). Validity = `.git/HEAD` exists — a bare `mkdir .git`,
- * an empty/partial `.git` is NOT a repo, so discovery keeps walking up (else a
- * stray `.git` would make a non-repo falsely look clean). A `.git` FILE ends the
- * search: `GitfileError`. Returns the repo root, or `null` if none governs.
- */
-async function findRepoRoot(vfs: Vfs, start: string): Promise<string | null> {
-  let dir = normalizePath(start);
-  for (;;) {
-    if (await vfs.exists(joinPath(dir, '.git/HEAD'))) return dir;
-    await refuseGitfile(vfs, dir);
-    const parent = parentDir(dir);
-    if (parent === dir) return null; // reached `/` without finding a valid `.git`
-    dir = parent;
-  }
-}
-
 /** Known but unsupported verbs give a directed diagnostic (ADR-0167). */
 const UNIMPLEMENTED_SUBCOMMANDS = new Set([
   'rebase',
@@ -1771,7 +1749,6 @@ function describeRepoMutation(args: string[]): RepoMutationDescriptor | null {
       return null;
     }
   }
-  if (sub === 'commit') return commitMayWrite(args) ? { kind: 'metadata', path: 'git' } : null;
   if (sub === 'fetch' || sub === 'push') return { kind: 'metadata', path: 'git' };
   if (sub === 'config') {
     const get = args.includes('--get');
@@ -1896,7 +1873,7 @@ async function gitMutationPlan(
     let prepared: PreparedCheckoutPlan;
     let preparedInvocation: PreparedGitInvocation;
     try {
-      const g = makeGit({ fs: gitFs(ctx), dir: root });
+      const g = makeGit({ fs: gitFs(ctx, root), dir: root });
       prepared = await prepareCheckout(g, args, mapPathspec);
       preparedInvocation = { kind: 'checkout', plan: prepared };
     } catch (error) {
@@ -1928,7 +1905,11 @@ async function gitMutationPlan(
   if (sub === 'restore') {
     let prepared: PreparedRestorePlan;
     try {
-      prepared = await prepareRestore(makeGit({ fs: gitFs(ctx), dir: root }), args, mapPathspec);
+      prepared = await prepareRestore(
+        makeGit({ fs: gitFs(ctx, root), dir: root }),
+        args,
+        mapPathspec,
+      );
     } catch (error) {
       return {
         intents: [],
@@ -1995,6 +1976,7 @@ async function runGit(
   args: string[],
   ctx: CommandContext,
   prepared?: PreparedGitInvocation,
+  programs?: EnvPrograms,
 ): Promise<number> {
   if (ctx.signal?.aborted) return 130;
   const sub = args[0];
@@ -2052,7 +2034,7 @@ async function runGit(
       case 'add':
         return doAdd(g, args, ctx, root, mapPathspec);
       case 'commit':
-        return doCommit(g, args, ctx, root, mapPathspec);
+        return doCommit(g, args, ctx, root, mapPathspec, vfs, programs);
       case 'log':
         return doLog(g, args, ctx, mapPathspec);
       case 'diff':
@@ -2143,7 +2125,11 @@ function sameGitMutationPlan(a: GitMutationPlan, b: GitMutationPlan | null): boo
 const writesAlone = (args: string[]): boolean =>
   !['fetch', 'push', 'apply'].includes(args[0]!) && describeRepoMutation(args) !== null;
 
-export const git: ShellCommand = async (line, outer) => {
+export async function git(
+  line: string[],
+  outer: CommandContext,
+  programs?: EnvPrograms,
+): Promise<number> {
   let args: string[];
   let cwd: string;
   try {
@@ -2165,6 +2151,8 @@ export const git: ShellCommand = async (line, outer) => {
   const vfs = commandVfs(ctx);
   if (ctx.signal?.aborted || !vfs) return runGit(args, ctx);
   try {
+    // A commit takes a fresh turn on either side of a hook.
+    if (args[0] === 'commit') return await runGit(args, ctx, undefined, programs);
     if (ctx.mutationGuard) return await guardedGit(args, ctx, vfs, ctx.mutationGuard);
     const root = writesAlone(args) ? await findRepoRoot(vfs, ctx.cwd) : null;
     if (root === null) return await runGit(args, ctx);
@@ -2183,7 +2171,7 @@ export const git: ShellCommand = async (line, outer) => {
     ctx.stderr.write(`fatal: ${error.message}\n`);
     return 128;
   }
-};
+}
 
 const at = (ctx: CommandContext, root: string) => ({ fileSystem: commandFileSystem(ctx), root });
 /** A nested `git init` during the wait: the turn held is not that repository's. */

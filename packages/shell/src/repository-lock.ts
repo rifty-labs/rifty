@@ -86,6 +86,19 @@ export async function freeRepositoryTurn<T, R>(
   );
 }
 
+/**
+ * git's `index.lock` between the turns of one commit: its hooks run outside them. The result lets
+ * go; none while another commit has it.
+ */
+export const takeCommitLock = (repository: Repository): Promise<(() => void) | undefined> =>
+  new Promise((resolve, reject) => {
+    navigator.locks
+      .request(`${lockName(gitDirOf(repository))}:commit`, { ifAvailable: true }, (lock) =>
+        lock ? new Promise<void>((free) => resolve(free)) : resolve(undefined),
+      )
+      .catch(reject);
+  });
+
 const BUSY = Symbol('busy');
 
 /**

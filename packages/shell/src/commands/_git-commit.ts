@@ -12,18 +12,21 @@ import {
   pathspecMatch,
   requireSupportedStatusEntries,
 } from '@riftydev/git';
+import type { Vfs } from '@riftydev/vfs';
 import { VfsError, isAbsolute, joinPath } from '@riftydev/vfs/internal';
 import type { CommandContext } from '../types.ts';
 import { type PathspecMapper, renderCheckoutError } from './_git-checkout.ts';
+import { type CommitSteps, type Index, commitIndex, commitTurns } from './_git-commit-turn.ts';
 import { storageFailureOr } from './_git-errors.ts';
-import { warnSkippedHooks } from './_git-hooks.ts';
+import { commitHooks, warnSkippedHooks } from './_git-hooks.ts';
 import { authorFrom, committerFrom, formatDate } from './_git-identity.ts';
 import { isEmptyMessage, tidy } from './_git-message.ts';
 import { GitUsageError, type VerbOptions, lacking, parseOptions } from './_git-options.ts';
 import { assertOnlyNamed, isPattern } from './_git-pathspec.ts';
 import { quotePath, quotesHigh } from './_git-quote.ts';
 import { changedLine } from './_git-stat.ts';
-import { commandFileSystem, readAllStdin, strerror } from './_shared.ts';
+import { commandFileSystem, lstatOrNull, readAllStdin, strerror } from './_shared.ts';
+import type { EnvPrograms } from './env.ts';
 
 type Git = ReturnType<typeof makeGit>;
 
@@ -133,16 +136,6 @@ export function parseCommit(args: readonly string[]): CommitPlan {
   return { on, messages, operands, ...values };
 }
 
-/** Not a line that is refused as it is read. */
-export function commitMayWrite(args: readonly string[]): boolean {
-  try {
-    parseCommit(args);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /** git keeps other encodings and says so. */
 function utf8(bytes: Uint8Array): string {
   try {
@@ -238,13 +231,15 @@ const NOTHING_LEFT =
   'it empty. You can repeat your command with --allow-empty, or you can\n' +
   'remove the commit entirely with "git reset HEAD^".\n';
 
-async function commit(
+async function* commit(
   g: Git,
   plan: CommitPlan,
   ctx: CommandContext,
   root: string,
   mapPathspec: PathspecMapper,
-): Promise<number> {
+  index: Index,
+  programs?: EnvPrograms,
+): CommitSteps {
   const { on, operands } = plan;
   const amend = on.amend ?? false;
   const prior = amend ? (await g.log({ depth: 1 }).catch(storageFailureOr([])))[0] : undefined;
@@ -278,24 +273,38 @@ async function commit(
     throw lacking(COMMIT, 'cleanup');
   const encoding = await g.getConfig('i18n.commitEncoding');
   if (encoding !== undefined && !/^utf-?8$/i.test(encoding)) throw lacking(COMMIT, 'encoding');
-  const given = await messageFrom(plan, ctx);
-  const kept = prior ? tidy(prior.message) : on.edit === false ? '' : undefined;
-  const message = given ?? kept;
-
-  // Hook: `pre-commit`.
-  const next = await g.nextCommit({
+  const { hook, has } = await commitHooks(g, root, ctx, author, programs);
+  const verify = on.verify !== false;
+  const pre = verify && hook('pre-commit');
+  const only = chosen?.only ?? false;
+  let next = await g.nextCommit({
+    forHook: !!chosen && (!!pre || has('prepare-commit-msg') || (verify && has('commit-msg'))),
     take: (chosen?.taken ?? []).map(({ by, filepath, status: [, worktree, stage] }) => ({
       filepath,
       by,
       there: worktree !== '0',
       changed: worktree !== stage,
     })),
-    only: chosen?.only ?? false,
+    only,
     amend,
   });
-  if (next.empty && !on['allow-empty']) {
+  let empty = next.empty;
+  let priorStatus = chosen ?? (pre && empty ? await read() : undefined);
+  if (pre) {
+    await index.prepare(next, !!chosen);
+    if (!(yield () => pre(index.path))) return 1;
+    if (!(await index.check(on['allow-empty'] || amend ? undefined : next.tree))) {
+      empty = true;
+      priorStatus = undefined; // of the HEAD before the hook's commit
+    }
+  }
+
+  const given = await messageFrom(plan, ctx);
+  const kept = prior ? tidy(prior.message) : on.edit === false ? '' : undefined;
+  let message = given ?? kept;
+  if (empty && !on['allow-empty']) {
     if (amend) ctx.stderr.write(NOTHING_LEFT);
-    const { after } = chosen ?? (await read());
+    const { after } = priorStatus ?? (await read());
     const left = { status: async () => after, resolveRef: g.resolveRef };
     const why = (await commitRefusal(left)) ?? 'nothing to commit, working tree clean';
     ctx.stdout.write(`${amend ? 'No changes' : why}\n`);
@@ -305,7 +314,34 @@ async function commit(
     ctx.stderr.write('git: commit requires -m <message>\n');
     return 1;
   }
-  // Hooks: `prepare-commit-msg`, `commit-msg`.
+  // The emptiness check saw the original index. Only pre-commit can change the tree.
+  if (pre) {
+    const staged = await index.client.nextCommit({ take: [], only: false, amend });
+    next = { ...next, tree: staged.tree };
+  }
+  const fs = commandFileSystem(ctx);
+  const msg = '.git/COMMIT_EDITMSG';
+  const path = joinPath(root, msg);
+  if (lstatOrNull(fs, path)?.isSymbolicLink) throw lacking(COMMIT, 'message-symlink');
+  await index.admit(false);
+  fs.writeFileSync(path, new TextEncoder().encode(message ? `${message}\n` : ''));
+  const prepare = hook(
+    'prepare-commit-msg',
+    msg,
+    ...(given !== undefined ? ['message'] : amend ? ['commit', 'HEAD'] : []),
+  );
+  if (prepare) {
+    if (!pre) await index.prepare(next, !!chosen);
+    if (!(yield () => prepare(index.path))) return 1;
+    await index.check();
+  }
+  const check = verify && hook('commit-msg', msg);
+  if (check) {
+    if (!pre && !prepare) await index.prepare(next, !!chosen);
+    if (!(yield () => check(index.path))) return 1;
+    await index.check();
+  }
+  if (prepare || check) message = tidy(utf8(fs.readFileBytesSync(path)));
   if (isEmptyMessage(message)) {
     ctx.stderr.write(`${EMPTY_COMMIT_MESSAGE_ERROR}\n`);
     return 1;
@@ -314,15 +350,19 @@ async function commit(
     ctx.stderr.write('error: a NUL byte in commit log message not allowed.\n');
     throw new GitUsageError('failed to write commit object', 128);
   }
-  const oid = await g.makeCommit(next, { message, author, committer });
-  // Hook: `post-commit`.
-  try {
-    await warnSkippedHooks(amend ? 'amend' : 'commit', g, root, ctx, on.verify);
-    if (!on.quiet) ctx.stdout.write(await summary(g, oid, amend, high));
-  } catch (error) {
-    throw madeBut(oid, error);
-  }
-  return 0;
+  ctx.signal?.throwIfAborted();
+  const oid = await g.makeCommit(index.result(next, only), { message, author, committer });
+  return async () => {
+    try {
+      await index.clear();
+      await hook('post-commit')?.(index.path);
+      await warnSkippedHooks(amend ? 'amend' : 'commit', g, root, ctx);
+      if (!on.quiet) ctx.stdout.write(await summary(g, oid, amend, high));
+      return 0;
+    } catch (error) {
+      throw madeBut(oid, error);
+    }
+  };
 }
 
 export async function doCommit(
@@ -331,13 +371,20 @@ export async function doCommit(
   ctx: CommandContext,
   root: string,
   mapPathspec: PathspecMapper,
+  vfs: Vfs,
+  programs?: EnvPrograms,
 ): Promise<number> {
+  const index = commitIndex(g, root, ctx);
   try {
-    return await commit(g, parseCommit(args), ctx, root, mapPathspec);
+    const steps = commit(g, parseCommit(args), ctx, root, mapPathspec, index, programs);
+    return await commitTurns(steps, index, ctx, root, vfs);
   } catch (error) {
     if (!(error instanceof UnmergedIndexError)) return renderCheckoutError(error, ctx);
     ctx.stdout.write(error.files.map((path) => `U\t${path}\n`).join(''));
     ctx.stderr.write(UNMERGED);
     return 128;
+  } finally {
+    // What went wrong before it is what the user needs.
+    await index.clear().catch((error) => ctx.stderr.write(`warning: ${error}\n`));
   }
 }

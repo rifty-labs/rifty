@@ -1,0 +1,1 @@
+- `git commit` runs repository checks, including Husky. Hooks can reject the commit, stage fixes and edit the message. `-n` skips only `pre-commit` and `commit-msg`.
