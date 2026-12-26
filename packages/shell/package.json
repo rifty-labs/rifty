@@ -47,6 +47,7 @@
   },
   "dependencies": {
     "@riftydev/io": "workspace:*",
+    "@riftydev/npm-client": "workspace:*",
     "@riftydev/vfs": "workspace:*",
     "@riftydev/git": "workspace:*"
   },
