@@ -11,16 +11,18 @@ import { withSyscall } from './fs-errors.ts';
 import { readSync, writeSync } from './fs-fd-sync.ts';
 import { getFd, validatedFd } from './fs-fd.ts';
 import { ioTurn, stillInFlight } from './fs-io-turn.ts';
-import { runNodeCallback } from './node-callback.ts';
 import { byteLengthOf, bytesOf, isView } from './view-bytes.ts';
 const { Uint8Array } = globalThis;
-type Callback = (...args: unknown[]) => unknown;
 
 /** The store's durability for the fd's file: `undefined` = durable now; a promise = later. */
-function durability(fd: number, syscall: 'fsync' | 'fdatasync'): Promise<void> | undefined {
+function durability(
+  fd: number,
+  syscall: 'fsync' | 'fdatasync',
+  now = false,
+): Promise<void> | undefined {
   const record = getFd(fd, syscall);
   // Not `onFdFile`: a file a `cp` replaced has nothing left to refuse.
-  const later = withSyscall(syscall, undefined, () => record.file.syncFile());
+  const later = withSyscall(syscall, undefined, () => record.file.syncFile(now));
   // A store's later failure in Node's shape, named by the call (`EIO … fsync`).
   return later?.catch((error: unknown) =>
     withSyscall(syscall, undefined, () => {
@@ -30,7 +32,7 @@ function durability(fd: number, syscall: 'fsync' | 'fdatasync'): Promise<void> |
 }
 
 function syncNow(fd: number, syscall: 'fsync' | 'fdatasync'): void {
-  const later = durability(fd, syscall);
+  const later = durability(fd, syscall, true);
   if (later === undefined) return;
   later.catch(() => {}); // its outcome is the async forms' to report
   throw new NotImplementedError(
@@ -149,26 +151,30 @@ export function readViewsSync(fd: number, views: readonly Uint8Array[], position
 export function writev(fd: number, buffers: unknown, position: unknown, cb?: unknown): void {
   validatedFd(fd);
   const views = heldViews(viewsOf(buffers), 'fs.writev');
-  const done = cbOf(cb || position) as unknown as Callback;
+  const done = cbOf(cb || position);
   const at = positionOf(position);
   // The bytes as they are when the write runs, as Node's request reads the buffers.
-  ioTurn(() => {
-    const now = views();
-    return now.length === 0 ? 0 : writeViewsSync(fd, now, at);
-  }).then(
-    (n) => runNodeCallback(done, null, n, buffers),
-    (error: unknown) => runNodeCallback(done, error),
+  deliver(
+    done,
+    ioTurn(() => {
+      const now = views();
+      return now.length === 0 ? 0 : writeViewsSync(fd, now, at);
+    }),
+    false,
+    buffers,
   );
 }
 
 export function readv(fd: number, buffers: unknown, position: unknown, cb?: unknown): void {
   validatedFd(fd);
   const views = heldViews(viewsOf(buffers), 'fs.readv');
-  const done = cbOf(cb || position) as unknown as Callback;
+  const done = cbOf(cb || position);
   const at = positionOf(position);
-  ioTurn(() => readViewsSync(fd, views(), at)).then(
-    (n) => runNodeCallback(done, null, n, buffers),
-    (error: unknown) => runNodeCallback(done, error),
+  deliver(
+    done,
+    ioTurn(() => readViewsSync(fd, views(), at)),
+    false,
+    buffers,
   );
 }
 

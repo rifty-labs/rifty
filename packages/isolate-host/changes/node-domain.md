@@ -1,0 +1,1 @@
+- `node:domain`, `process.setUncaughtExceptionCaptureCallback` and assignable `fs.Stats` dates work in the guest.

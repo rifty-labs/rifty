@@ -5,10 +5,11 @@ import {
 } from '../browser-unit/fixtures/node-file-programs.ts';
 import { expect, test } from './fixtures/test.ts';
 
-// A program waiting for its bytes to be durable stays alive until they are (Node: the request is in
-// its pool). On OPFS in the guest's own realm the wait is the store's drain, whose timers are the
-// realm's (ADR-0643): without a hold a program ends at 0 in the middle of a wait. One wait can win
-// that race, 15 in a row do not: 0 of 8 runs finished without the hold.
+// A program waiting for its bytes to be durable stays alive until it is answered (Node: the request is
+// in its pool). The SDK's OPFS is the replica: its answer comes at once and the bytes go in the next
+// spaced batch (ADR-0682), so here every form answers in Node's order and the program lives to its end.
+// A wait the store answers later (the `files` layout) holds the loop: fs-fsync-hold.fault.test.ts; this
+// row held it before ADR-0682 (0 of 8 runs finished without the hold).
 
 const root = process.cwd().replaceAll('\\', '/');
 const REPEATS = 2;

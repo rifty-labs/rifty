@@ -45,7 +45,11 @@
  *   {@link REPLICA_GATHER_MAX_BYTES} capture bytes, and at once on every
  *   barrier (reporting, settled, `afterMutations`) for the ops before it. A
  *   commit in flight still holds the next batch until it settles. Under a
- *   {@link OpfsDrainScheduler.hold} only a barrier admits; its end is one.
+ *   {@link OpfsDrainScheduler.hold} only a barrier admits; its end is one. A
+ *   sync request ({@link OpfsDrainScheduler.requestSync}, ADR-0682) is no
+ *   barrier: under a hold the ops before it go at the spacing. After `k`
+ *   commits refused in a row the next spaced one waits min(100 · 2^k,
+ *   {@link REPLICA_REFUSED_MAX_MS}) ms from the last; a landing resets it.
  */
 
 import { dirnameNormalized } from './path.ts';
@@ -89,6 +93,8 @@ export const PERSIST_OPERATION_REPORT_TIMEOUT_MS = 30_000;
 
 /** Replica: the least time between two batch admissions, barriers and caps aside (ADR-0643). */
 const REPLICA_GATHER_MS = 100;
+/** Replica: the most a run of refused commits spaces the next spaced one from the last (ADR-0682 §4). */
+const REPLICA_REFUSED_MAX_MS = 3200;
 /** Replica: a gather of this many ops is admitted at once (ADR-0643). */
 const REPLICA_GATHER_MAX_OPS = 4096;
 /** Replica: a gather whose capture copies this many file bytes is admitted at once (ADR-0643). */
@@ -281,6 +287,9 @@ export class OpfsDrainScheduler {
   private gatherTimer: { clear(): void; readonly at: number } | null = null;
   /** Replica: when the latest batch was admitted. */
   private lastAdmission = Number.NEGATIVE_INFINITY;
+  /** Replica: commits refused in a row, and when the last of them settled. */
+  private refused = 0;
+  private lastRefusal = Number.NEGATIVE_INFINITY;
   /** Replica gather: capture bytes per ready path, and their sum. */
   private readonly gatherBytes = new Map<string, number>();
   private gatherTotal = 0;
@@ -288,6 +297,8 @@ export class OpfsDrainScheduler {
   private dueThrough = 0;
   /** Replica: {@link hold}s not yet released. */
   private holds = 0;
+  /** Replica: the latest sync request's watermark — a hold keeps no ready op at or below it. */
+  private syncThrough = 0;
   readonly dirHandles = new DrainDirHandleCache();
 
   constructor(
@@ -403,7 +414,8 @@ export class OpfsDrainScheduler {
   }
 
   /** Until the returned call no batch starts by itself, so what is written in pieces, the thread
-   * given up in between, is saved as one: then at once. A barrier does not wait for it. */
+   * given up in between, is saved as one: then at once. A barrier does not wait for it; a
+   * {@link requestSync} lets the ops before it go at the spacing. */
   hold(): () => void {
     let held = true;
     this.holds += 1;
@@ -413,6 +425,19 @@ export class OpfsDrainScheduler {
       this.holds -= 1;
       if (this.holds === 0) this.hurry();
     };
+  }
+
+  /** Replica: the sequence the latest sync request covered. */
+  get syncedThrough(): number {
+    return this.syncThrough;
+  }
+
+  /** Replica sync request (ADR-0682): the ops before it go at the spacing, a {@link hold}
+   * notwithstanding; it makes nothing due sooner. */
+  requestSync(): void {
+    if (!this.batch) return;
+    this.syncThrough = this.sequence;
+    if (this.activeCount === 0) this.armGather();
   }
 
   /** Replica reads: an op is pending at `path`, an ancestor, or (`children`) a direct child —
@@ -508,7 +533,12 @@ export class OpfsDrainScheduler {
     const first = this.ready[0];
     if (!first) return Number.POSITIVE_INFINITY;
     if (first.operation.sequence <= this.dueThrough) return 0;
-    if (this.holds > 0) return Number.POSITIVE_INFINITY;
+    if (this.holds > 0 && first.operation.sequence > this.syncThrough)
+      return Number.POSITIVE_INFINITY;
+    // A refusing disk: twice the spacing after each refused commit, the caps notwithstanding.
+    const backoff = this.refused === 0 ? 0 : REPLICA_GATHER_MS * 2 ** this.refused;
+    const retry = this.lastRefusal + Math.min(backoff, REPLICA_REFUSED_MAX_MS) - this.timers.now();
+    if (retry > 0) return retry;
     if (this.ready.length >= REPLICA_GATHER_MAX_OPS) return 0;
     if (this.gatherTotal >= REPLICA_GATHER_MAX_BYTES) return 0;
     return this.lastAdmission + REPLICA_GATHER_MS - this.timers.now();
@@ -588,6 +618,8 @@ export class OpfsDrainScheduler {
     }, this.reportTimeoutMs);
     const finish = (ok: boolean, error?: unknown) => {
       timer.clear();
+      this.refused = ok ? 0 : this.refused + 1;
+      this.lastRefusal = this.timers.now();
       this.settle(ops, ok, error);
     };
     let outcome: Promise<void>;

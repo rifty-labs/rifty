@@ -80,7 +80,7 @@ export const openFilePrograms: readonly NodeFileProgram[] = [
     },
     argv: ['main.cjs'],
   },
-  // no-COI pin: `fsyncSync`/`fdatasyncSync` refused in the realm that owns the store (compat fs.md), the rest Node's.
+  // Node's on every host: the no-COI realm that owns the replica answers `fsyncSync` at once (ADR-0682).
   { name: 'fs-open-file-calls', files: { 'main.js': openFileCase.code }, argv: ['main.js'] },
   // A recursive remove: one owner call, Node's errors and leftovers (`fs-rm-recursive-one-call`).
   { name: 'fs-rm-recursive-forms', files: { 'main.js': rmFormsCase.code }, argv: ['main.js'] },

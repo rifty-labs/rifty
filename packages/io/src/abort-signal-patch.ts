@@ -28,16 +28,9 @@ interface SafeWeakSetLike<T extends object> {
 interface SafeWeakRefLike<T extends object> {
   deref(): T | undefined;
 }
-interface SafeFinalizationRegistryLike<T> {
-  register(target: object, heldValue: T, unregisterToken?: object): void;
-  unregister(unregisterToken: object): boolean;
-}
 interface PatchPrimordials extends Primordials {
   readonly ArrayPrototypeIndexOf: <T>(self: readonly T[], search: T) => number;
   readonly MapPrototypeGetSize: (self: SafeMapLike<never, never>) => number;
-  readonly SafeFinalizationRegistry: new <T>(
-    cleanupCallback: (heldValue: T) => void,
-  ) => SafeFinalizationRegistryLike<T>;
   readonly SafeSet: new <T>() => SafeSetLike<T>;
   readonly SafeWeakRef: new <T extends object>(target: T) => SafeWeakRefLike<T>;
   readonly SafeWeakSet: new <T extends object>() => SafeWeakSetLike<T>;

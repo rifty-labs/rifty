@@ -265,3 +265,10 @@ microtask flags) schedule events, not persistence: nothing to reuse.
   replaced a clean directory with a file, `mkdir -p` does not skip;
   `tests/no-coi/no-coi-install-dedup.spec.ts` (a cached install writes neither
   `nanoid/` nor its `index.js`).
+
+## Corrections (active)
+
+- 2026-12-26 — §2 «`syncFile` (both)» and Consequences «fsync and flush cost one commit of what gathered»:
+  overturned for `syncFile` by ADR-0682. A sync request is no barrier: the ops before it go at the
+  spacing (a `hold()` notwithstanding), nothing sooner; an earlier failed save is `EIO` at the call.
+  `flush`, `fence`, `closeAll` and `persistMutation` keep §2.

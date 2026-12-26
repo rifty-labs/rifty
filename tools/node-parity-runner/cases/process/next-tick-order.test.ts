@@ -90,8 +90,7 @@ const EVAL_MODE: Readonly<Record<string, Pin>> = {
   'review-for-await': REVIEW_FOR_AWAIT,
   'promise-surface': PATCHED_THEN,
   'then-surface': PATCHED_THEN_SURFACE,
-  // rifty's nextTick schedules through the guest-replaceable global `queueMicrotask`.
-  'replaced-queue-microtask': 'guest-qm,t,p',
+  'replaced-queue-microtask': 'node',
 };
 
 /**

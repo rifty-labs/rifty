@@ -28,7 +28,7 @@ export function layeredFile(file: OpenFile, layer: OpenFileLayer): OpenFile {
     },
     readRangeSync: (position, length) => call(() => file.readRangeSync(position, length)),
     statSync: () => call(() => file.statSync()),
-    syncFile: () => call(() => file.syncFile()),
+    syncFile: (now) => call(() => file.syncFile(now)),
     closeSync: () => file.closeSync(),
     writeRangeSync: (data, position) => change('write', () => file.writeRangeSync(data, position)),
     truncateSync: (size) => change('write', () => file.truncateSync(size)),

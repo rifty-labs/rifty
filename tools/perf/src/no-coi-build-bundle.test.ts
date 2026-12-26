@@ -11,12 +11,21 @@ const dist = join(root, 'packages/runtime-js/dist');
 mkdirSync(dist, { recursive: true });
 writeFileSync(join(dist, 'zlib.wasm'), Buffer.from([0, 97, 115, 109, 1, 0, 0, 0]));
 writeFileSync(join(dist, 'node-crypto.wasm'), Buffer.from([0, 97, 115, 109]));
+for (const name of ['node-domain', 'node-glob', 'vm-engine'])
+  writeFileSync(join(dist, `${name}.js`), 'export {};');
 writeFileSync(join(dist, 'index.js'), 'export {};');
 
 describe('runtime files beside the Worker (packages/rifty/README.md, another bundler)', () => {
-  it('places every .wasm of runtime-js/dist under /worker/, and nothing else', () => {
+  it('places every .wasm and script file of runtime-js/dist under /worker/, and nothing else', () => {
     const files = runtimeFiles(root);
-    expect([...files.keys()].sort()).toEqual(['/worker/node-crypto.wasm', '/worker/zlib.wasm']);
+    expect([...files.keys()].sort()).toEqual([
+      '/worker/node-crypto.wasm',
+      '/worker/node-domain.js',
+      '/worker/node-glob.js',
+      '/worker/vm-engine.js',
+      '/worker/zlib.wasm',
+    ]);
+    expect(files.get('/worker/node-glob.js')).toMatchObject({ type: 'text/javascript' });
     const zlib = files.get('/worker/zlib.wasm');
     expect(zlib).toMatchObject({ type: 'application/wasm', runner: false });
     expect(zlib?.groups()).toEqual({ 'file:zlib.wasm': 8 });
