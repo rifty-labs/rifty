@@ -7,7 +7,9 @@ const c: ParityCase = {
   ttyKeys: [],
   code: `
     const fs = require('node:fs');
-    const say = (s) => console.log(s.isCharacterDevice(), s.isFIFO(), s.isFile(), Number(s.size));
+    // One string: a terminal colours the values by its environment.
+    const say = (s) =>
+      console.log([s.isCharacterDevice(), s.isFIFO(), s.isFile(), Number(s.size)].join(" "));
     (async () => {
       for (const fd of [0, 1, 2]) {
         say(fs.fstatSync(fd));
