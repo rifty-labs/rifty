@@ -15,7 +15,7 @@ import { connectHttp, hasIntent } from './http/agent-connect.ts';
 import { requestWithAgent } from './http/client.ts';
 import { exchangeHttp } from './http/exchange.ts';
 import http from './http/index.ts';
-import { connectOptions, registryConnect } from './http/registry-socket.ts';
+import { Socket, connectOptions } from './http/socket.ts';
 import https from './https.ts';
 import net, { type Server, inheritServer } from './net.ts';
 import { registrations } from './port-registrations.ts';
@@ -49,11 +49,9 @@ export const netBuiltins: BuiltinGroup = {
     registerHttpExchange(exchangeHttp);
     registerHttpTls((...args) => {
       const options = connectOptions(args, true);
-      if (!hasIntent(options)) {
-        const socket = registryConnect(options, true, args.at(-1));
-        if (socket) return socket;
-      }
-      return connectHttp(options, true);
+      return hasIntent(options)
+        ? connectHttp(options, true)
+        : Socket.open(options, true, args.at(-1));
     });
   },
 };

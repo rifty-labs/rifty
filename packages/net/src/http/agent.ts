@@ -39,6 +39,8 @@ export interface AgentSocket extends EventEmitter {
   writable: boolean;
   timeout: number;
   _httpMessage: AgentRequest | null;
+  /** Bytes of the program's own went in (`socket.ts`). */
+  readonly raw?: boolean;
   destroy(err?: Error): unknown;
   setTimeout(ms: number): unknown;
   setKeepAlive(enable: boolean, delay: number): unknown;
@@ -452,7 +454,8 @@ function defineAgent(): AgentConstructor {
         cb(err);
         return;
       }
-      const refusal = exchange?.socketError(s);
+      // One that carried bytes takes its slot, as in Node, and gives it back as it closes: refused there.
+      const refusal = s?.raw ? undefined : exchange?.socketError(s);
       if (refusal) {
         cb(refusal);
         return;

@@ -87,8 +87,8 @@ const CAPABILITIES = [
     band: 'Raw sockets',
     expected: 'ceiling',
     probe: 'auto',
-    label: 'Real TCP net.connect',
-    evidence: 'Browsers expose fetch/WebSocket, not kernel TCP sockets; net.connect must throw.',
+    label: 'Other TCP protocols over net.connect',
+    evidence: 'Browsers expose fetch/WebSocket, not kernel TCP sockets: a socket carries HTTP/1.1, and a Redis command must fail loudly.',
   },
   {
     id: 'udp-dgram-surface',
@@ -334,13 +334,12 @@ async function probeNetHttpFramedServer(id) {
   }
 }
 
-function probeRawTcpCeiling(id) {
-  try {
-    netConnect({ host: '127.0.0.1', port: 9 });
-    return result(id, 'fail', 'net.connect returned a socket; expected browser ceiling');
-  } catch (err) {
-    return result(id, isNotImplemented(err, 'net.connect') ? 'expected-error' : 'fail', errorSummary(err));
-  }
+async function probeRawTcpCeiling(id) {
+  const socket = netConnect(port);
+  const failed = new Promise((resolve) => socket.once('error', resolve).once('close', resolve));
+  socket.write('*1\\r\\n$4\\r\\nPING\\r\\n');
+  const err = await failed;
+  return result(id, isNotImplemented(err, 'net.Socket.write') ? 'expected-error' : 'fail', errorSummary(err));
 }
 
 async function probeDgramCeiling(id) {

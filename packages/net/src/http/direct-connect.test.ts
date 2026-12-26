@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { bridgeCrossRealmPreview } from '../cross-realm/preview-port.ts';
 import net from '../net.ts';
 import { allocateEphemeralPort, registerPort, unregisterPort } from '../registry.ts';
@@ -82,13 +82,13 @@ it('a fresh connection can use copied options, the assigned connection cannot ch
   expect(hits).toEqual([]);
 });
 
-it('a preview bridge cannot prove a same-realm connection', async () => {
+it('a port behind the preview bridge is no server of this realm: its request goes to the bridge', async () => {
   const bridge = bridgeCrossRealmPreview(port, { timeoutMs: 50 });
   registerPort(port, bridge);
   const agent = new http.Agent();
   agent.createConnection = (o) => net.connect(o);
   try {
-    await expect(request(agent)).rejects.toMatchObject({ feature: 'net.connect' });
+    expect(await request(agent)).toBeUndefined();
     expect(agent.totalSocketCount).toBe(0);
   } finally {
     bridge.dispose();
@@ -118,8 +118,6 @@ it('changing the registration loses the connection even if the handler is reused
 it('classifies the actual socket options, with no fallback to another route or raw socket', async () => {
   listen('local');
   for (const [options, feature] of [
-    // Node connects to the actual port. An unregistered port has no local transport.
-    [{ port: port + 1 }, 'net.connect'],
     [{ localAddress: '127.0.0.1' }, 'http.Agent.localAddress'],
     [{ proxyEnv: { HTTP_PROXY: 'http://127.0.0.1:6039' } }, 'http.Agent.proxyEnv'],
     [
@@ -144,8 +142,12 @@ it('classifies the actual socket options, with no fallback to another route or r
     code: 'ENOTFOUND',
     syscall: 'getaddrinfo',
   });
+  // Node connects to the port the agent names, and to nobody's as the kernel does.
+  const elsewhere = new http.Agent({ port: port + 1 });
+  elsewhere.createConnection = (o) => net.connect(o);
+  expect(await request(elsewhere)).toMatchObject({ code: 'ECONNREFUSED', port: port + 1 });
   unregisterPort(port);
-  await expect(request(agent)).rejects.toMatchObject({ feature: 'net.connect' });
+  expect(await request(agent)).toMatchObject({ code: 'ECONNREFUSED', port });
   expect(hits).toEqual([]);
   listen('localhost');
   const local = new http.Agent({ host: 'localhost' });
@@ -170,22 +172,22 @@ it('delegation leaves copied options independent and consults the connecting age
   expect(inner.totalSocketCount).toBe(0);
 });
 
-it('two connections are independent and neither accepts raw bytes', async () => {
+it('two connections are independent; one that carried bytes of its own takes no request', async () => {
   listen('unexpected');
+  const refused: unknown[] = [];
   const agent = new http.Agent();
   agent.createConnection = (o) => {
     const s = localConnect(o);
     const other = net.connect(o);
-    try {
-      expect(other).not.toBe(s);
-      expect(() => other.end('CONNECT')).toThrow(/net.Socket.end/);
-      return s.write('CONNECT');
-    } finally {
-      other.destroy();
-      s.destroy();
-    }
+    expect(other).not.toBe(s);
+    for (const socket of [s, other]) socket.on('error', (err) => refused.push(err));
+    other.end('CONNECT');
+    s.write('CONNECT');
+    return s;
   };
-  await expect(request(agent)).rejects.toMatchObject({ feature: 'net.Socket.write' });
+  expect(await request(agent)).toMatchObject({ feature: 'http.ClientRequest.onSocket' });
+  await vi.waitFor(() => expect(refused).toHaveLength(1));
+  expect(refused).toMatchObject([{ feature: 'net.Socket.write.incomplete' }]);
   expect(hits).toEqual([]);
 });
 
@@ -423,7 +425,7 @@ it('queued local refusals return the released slot to the next origin', async ()
       req.on('error', reject);
       req.on('close', () => resolve());
     });
-    const refusal = expect.objectContaining({ feature: 'net.connect' });
+    const refusal = expect.objectContaining({ code: 'ECONNREFUSED' });
     expect(await Promise.all([first, b, c, last])).toEqual([
       undefined,
       refusal,
@@ -460,7 +462,7 @@ it('a handed-over socket reports the error to its assigned request only', async 
 });
 
 it.each(['same', 'other'])(
-  'a retry on the %s origin can take the slot before a deferred drain',
+  'a retry on the %s origin takes the slot behind the request that waits, as in Node',
   async (origin) => {
     const agent = new http.Agent(origin === 'same' ? { maxSockets: 1 } : { maxTotalSockets: 1 });
     agent.createConnection = (o) => net.connect(o);
@@ -491,7 +493,7 @@ it.each(['same', 'other'])(
     try {
       await Promise.all([send('/first'), send('/refused'), send('/queued')]);
       await retry;
-      expect(hits).toEqual(['/first', '/retry', '/queued']);
+      expect(hits).toEqual(['/first', '/queued', '/retry']);
       expect(observed).toEqual([1, 1, 1]);
       expect(agent.totalSocketCount).toBe(0);
       expect(Object.keys(agent.requests)).toEqual([]);
@@ -549,27 +551,24 @@ it('queued delegation delivers the error before assignment despite independent c
   expect(Object.keys(inner.requests)).toEqual([]);
 });
 
-it.each(['read', 'write', 'end'] as const)(
-  'a refused %s retires an unassigned direct connection before throwing',
-  async (member) => {
-    listen('unused');
-    const socket = net.connect({ ...target, timeout: 5000 });
-    const events: string[] = [];
-    socket.once('connect', () => events.push('connect'));
-    socket.once('timeout', () => events.push('timeout'));
-    const closed = new Promise<void>((resolve) => socket.once('close', () => resolve()));
-    expect(socket.connecting).toBe(true);
-    expect(socket.read()).toBeNull();
-    if (member === 'read')
-      await new Promise<void>((resolve) => socket.once('ready', () => resolve()));
-    const call = () => (member === 'read' ? socket.read() : socket[member]('test'));
-    expect(call).toThrow(expect.objectContaining({ feature: `net.Socket.${member}` }));
-    expect(socket.destroyed).toBe(true);
-    await closed;
-    expect(events).toEqual(member === 'read' ? ['connect'] : []);
-    expect(hits).toEqual([]);
-  },
-);
+it('bytes of another protocol destroy an unassigned connection by name', async () => {
+  listen('unused');
+  const socket = net.connect({ ...target, timeout: 5000 });
+  const events: unknown[] = [];
+  for (const name of ['connect', 'timeout', 'error', 'close'])
+    socket.on(name, (arg) => events.push([name, (arg as { feature?: string })?.feature ?? arg]));
+  const closed = new Promise<void>((resolve) => socket.once('close', () => resolve()));
+  expect(socket.connecting).toBe(true);
+  expect(socket.read()).toBeNull();
+  socket.write('*1\r\n$4\r\nPING\r\n');
+  await closed;
+  expect(events).toEqual([
+    ['connect', undefined],
+    ['error', 'net.Socket.write'],
+    ['close', true],
+  ]);
+  expect(hits).toEqual([]);
+});
 
 it('raw bracketed hosts refuse while an IPv6 URL supplies an unbracketed address', async () => {
   listen('url');
@@ -679,11 +678,11 @@ it.each(['inherited', 'hidden'])('classifies %s direct connect options', (kind) 
         throw Error('unexpected lookup');
       }),
     ),
-  ).toThrow(/http.Agent.lookup/);
+  ).toThrow(/net.connect.lookup/);
   expect(() => net.connect(options('localAddress', 'bad'))).toThrow(
     expect.objectContaining({ code: 'ERR_INVALID_IP_ADDRESS' }),
   );
-  expect(() => net.connect(options('noDelay', false))).toThrow(/http.Agent.noDelay/);
+  expect(() => net.connect(options('noDelay', false))).toThrow(/net.connect.noDelay/);
   expect(hits).toEqual([]);
 });
 
@@ -779,47 +778,41 @@ it('local TCP setters return the socket and coerce only the keep-alive delay', a
   }
 });
 
-it.each(['refusal', 'guest'])(
-  'late createConnection callback after an immediate %s throw',
-  async (mode) => {
-    listen('unused');
-    const agent = new http.Agent();
-    const base = agent.createSocket;
-    const events: unknown[] = [];
-    const guest = Error('guest');
-    const late = Error('late');
-    agent.createSocket = (req, options, done) => {
-      if (req instanceof ClientRequest) {
-        req.on('error', (err) => events.push(err));
-        req.on('close', () => events.push('close'));
-      }
-      base.call(agent, req, options, done);
+it('late createConnection callback after an immediate guest throw', async () => {
+  listen('unused');
+  const agent = new http.Agent();
+  const base = agent.createSocket;
+  const events: unknown[] = [];
+  const guest = Error('guest');
+  const late = Error('late');
+  agent.createSocket = (req, options, done) => {
+    if (req instanceof ClientRequest) {
+      req.on('error', (err) => events.push(err));
+      req.on('close', () => events.push('close'));
+    }
+    base.call(agent, req, options, done);
+  };
+  const callback = new Promise<void>((resolve) => {
+    agent.createConnection = (options, done) => {
+      const socket = localConnect(options);
+      socket.once('close', () => {
+        (done as (err: Error) => void)(late);
+        resolve();
+      });
+      socket.destroy();
+      throw guest;
     };
-    const callback = new Promise<void>((resolve) => {
-      agent.createConnection = (options, done) => {
-        const socket = localConnect(options);
-        socket.once('close', () => {
-          (done as (err: Error) => void)(late);
-          resolve();
-        });
-        if (mode === 'refusal') return socket.write('raw');
-        socket.destroy();
-        throw guest;
-      };
-    });
-    expect(() => http.request({ ...target, agent })).toThrow(
-      mode === 'guest' ? guest : /net.Socket.write/,
-    );
-    await callback;
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    // Node 24.16.0 still delivers the callback after a guest's own throw.
-    expect(events).toEqual(mode === 'guest' ? [late, 'close'] : []);
-    expect(hits).toEqual([]);
-    expect(agent.totalSocketCount).toBe(0);
-  },
-);
+  });
+  expect(() => http.request({ ...target, agent })).toThrow(guest);
+  await callback;
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  // Node 24.16.0 still delivers the callback after a guest's own throw.
+  expect(events).toEqual([late, 'close']);
+  expect(hits).toEqual([]);
+  expect(agent.totalSocketCount).toBe(0);
+});
 
-it.each(['setKeepAlive', 'setNoDelay', 'write', 'write with late callback'] as const)(
+it.each(['setKeepAlive', 'setNoDelay', 'write'] as const)(
   'a queued %s leaves the third GET serviceable at maxSockets 1',
   async (member) => {
     registerPort(port, (req) => {
@@ -828,17 +821,10 @@ it.each(['setKeepAlive', 'setNoDelay', 'write', 'write with late callback'] as c
     });
     const agent = new http.Agent({ maxSockets: 1 });
     let calls = 0;
-    let lateCalls = 0;
-    agent.createConnection = (options, done) => {
+    agent.createConnection = (options) => {
       const s = net.connect(options);
       if (++calls === 2) {
-        if (member === 'write with late callback') {
-          s.once('close', () => {
-            lateCalls++;
-            (done as (err: Error) => void)(Error('late'));
-          });
-          s.write('raw');
-        } else if (member === 'write') s.write('raw');
+        if (member === 'write') s.write('raw');
         else s[member](false);
       }
       return s;
@@ -861,11 +847,10 @@ it.each(['setKeepAlive', 'setNoDelay', 'write', 'write with late callback'] as c
           }),
       ),
     );
-    const raw = member.startsWith('write');
-    expect(lateCalls).toBe(member === 'write with late callback' ? 1 : 0);
+    const raw = member === 'write';
     expect(results).toEqual([
       [200, 'close'],
-      [raw ? expect.objectContaining({ feature: 'net.Socket.write' }) : 200, 'close'],
+      [raw ? expect.objectContaining({ feature: 'http.ClientRequest.onSocket' }) : 200, 'close'],
       [200, 'close'],
     ]);
     expect(hits).toEqual(raw ? ['/first', '/third'] : paths);

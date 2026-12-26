@@ -19,6 +19,8 @@ import { invalidArgType, nodeError, outOfRange, received } from './client-header
 export class ConnectRefusal extends NotImplementedError {}
 
 type Options = Record<string, unknown>;
+/** Who is at the other end of a program's own socket. */
+export type SocketPeer = 'loopback' | 'outside' | 'registry';
 type Target = { readonly host: string; readonly port: number };
 /** Read by: `net` the http socket only; `tls` an https agent's `tls.connect`; `ctx` its `createSecureContext` (skipped for a `secureContext`); `both`. */
 export type ConnectSite = 'net' | 'both' | 'tls' | 'ctx';
@@ -472,13 +474,15 @@ export function classifiedConnectKeys(): ReadonlySet<string> {
  * Node's validation of the connect `options` (throws Node's error), then why the
  * transport cannot carry the connect, or `undefined` when it can: `target` is the
  * request's own host/port; `agentOptions` names whose option it is
- * (`http.Agent.x` / `http.request.x`).
+ * (`http.Agent.x` / `http.request.x`). `socket`: the connect is no request's, but a
+ * socket's of the program (`net.connect.x` / `tls.connect.x`), which applies some itself.
  */
 export function connectRefusal(
   options: Options,
   target: Target,
   tls: boolean,
-  agentOptions?: Options | 'registry',
+  agentOptions?: Options,
+  socket?: SocketPeer,
 ): NotImplementedError | undefined {
   const rows = CONNECT_OPTIONS.filter((r) =>
     r.on === 'both'
@@ -498,13 +502,14 @@ export function connectRefusal(
   }
   const r = rows.find((r) => {
     if (pipe) return r.key === 'path';
-    if (agentOptions === 'registry') {
-      // The standalone Duplex applies these after the same validation as an Agent.
-      if (r.key === 'highWaterMark' || r.key === 'signal') return false;
-      if (r.key === 'ALPNProtocols') {
-        const list = options.ALPNProtocols;
-        if (Array.isArray(list) && list.length === 1 && list[0] === 'http/1.1') return false;
-      }
+    if (socket && ['highWaterMark', 'signal', 'allowHalfOpen'].includes(r.key)) return false;
+    // Loopback is one address here, whichever family is asked for.
+    if (socket === 'loopback' && /^(family|autoSelectFamily)/.test(r.key)) return false;
+    if (socket && r.key === 'ALPNProtocols') {
+      // The server may choose: the socket speaks HTTP/1.1, and says so by naming none.
+      const list = options.ALPNProtocols;
+      const exact = socket !== 'registry' || (list as unknown[] | undefined)?.length === 1;
+      if (Array.isArray(list) && list.includes('http/1.1') && exact) return false;
     }
     return r.set?.(options[r.key], options, target);
   });
@@ -512,11 +517,13 @@ export function connectRefusal(
   const key = r.key === 'path' && options.socketPath != null ? 'socketPath' : r.key;
   // A route the agent changed is its own; any other key is whoever set it.
   const agent =
-    key === 'host' || key === 'port' || (typeof agentOptions === 'object' && key in agentOptions);
+    key === 'host' || key === 'port' || (agentOptions !== undefined && key in agentOptions);
   const fetchTls = r.on === 'tls' || r.on === 'ctx';
-  const name = fetchTls
-    ? `node:https.${agent ? 'Agent.' : ''}${key}`
-    : `http.${agent ? 'Agent' : 'request'}.${key}`;
+  const name = socket
+    ? `${tls ? 'tls' : 'net'}.connect.${key}`
+    : fetchTls
+      ? `node:https.${agent ? 'Agent.' : ''}${key}`
+      : `http.${agent ? 'Agent' : 'request'}.${key}`;
   const hint =
     key === 'host' || key === 'port'
       ? `the agent connects to ${String(options[key])}, not the request's ${String(target[key])}`

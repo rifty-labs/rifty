@@ -1,16 +1,8 @@
 /**
- * `node:net` over the port registry.
- *
- * The full TCP model doesn't fit a browser. What this module actually exposes
- * is an **HTTP-framed** socket: the connection handler receives the request
- * serialised as HTTP/1.1 wire bytes and the writes back are parsed as an
- * HTTP/1.1 response. This is NOT a general raw TCP socket. Per ADR-0017, the
- * class is named `HttpFramedSocket` to make the framing assumption obvious at
- * the type level — `net.Socket` remains as a deprecated alias that emits a
- * one-shot `console.warn` on writable instantiation.
- *
- * net.connect can open a local HTTP exchange or a registry Duplex.
- * Socket.prototype.connect throws for raw connections.
+ * `node:net` over the port registry: no TCP in a browser. A `net.Server`'s connection is an
+ * `HttpFramedSocket`: the request comes as HTTP/1.1 wire bytes, what is written back is read as
+ * the response. A client's `net.Socket` (`http/socket.ts`, ADR-0689) carries HTTP/1.1 too; a path
+ * is a pipe between programs (`path-socket.ts`).
  */
 
 import {
@@ -21,7 +13,6 @@ import {
   deferTick,
   getDefaultHighWaterMark,
   hasPortTable,
-  isLoopbackHost,
   primordials,
   takePort,
   unpooledConcat,
@@ -39,19 +30,10 @@ import {
 import { connectHttp, hasIntent } from './http/agent-connect.ts';
 import { connResetException } from './http/client-connection.ts';
 import { invalidArgType, invalidArgValue, nodeError, received } from './http/client-headers.ts';
-import {
-  DirectSocket,
-  handleCompletion,
-  loopTask,
-  peerEOF,
-  responseTick,
-} from './http/client-socket.ts';
-import { ConnectRefusal, connectRefusal } from './http/connect-options.ts';
-import { checkShouldUseProxy, parseProxyConfigFromEnv } from './http/proxy-config.ts';
-import { connectOptions, registryConnect } from './http/registry-socket.ts';
+import { handleCompletion, loopTask, peerEOF, responseTick } from './http/client-socket.ts';
+import { Socket, connectOptions } from './http/socket.ts';
 import { isIP, isIPv4, isIPv6 } from './ip-address.ts';
 import { PathSocket, connectPath, listenPath } from './path-socket.ts';
-import { localServer } from './port-registrations.ts';
 import {
   LoopHandle,
   addrInUseError,
@@ -97,9 +79,7 @@ export class HttpFramedSocket extends Duplex {
 
   _destroy(err: Error | null, cb: (err: Error | null) => void): void {
     cb(err);
-    // Node closes a socket without a handle on the next tick.
-    if (this instanceof Socket) responseTick(() => this.emit('close'));
-    else responseTick(() => deferTask(() => this.emit('close', !!err)));
+    responseTick(() => deferTask(() => this.emit('close', !!err)));
   }
 
   /**
@@ -111,41 +91,6 @@ export class HttpFramedSocket extends Duplex {
       'net.Socket.connect',
       'browser runtimes cannot open raw TCP sockets; use http/fetch/WebSocket transports',
     );
-  }
-}
-
-/**
- * Deprecated alias for `HttpFramedSocket`. The name `net.Socket` is misleading
- * because the implementation carries HTTP frames, not raw TCP. Emits a
- * one-shot warning on the first writable instance.
- *
- * @deprecated Use `HttpFramedSocket` to make the framing explicit, or `fetch()`
- *   for client traffic.
- */
-let socketDeprecationWarned = false;
-export class Socket extends HttpFramedSocket {
-  readonly connecting = false;
-
-  override _final(cb: () => void): void {
-    cb();
-  }
-
-  override _write(_chunk: unknown, _encoding: string, cb: (err?: Error) => void): void {
-    cb(Object.assign(new Error('Socket is closed'), { code: 'ERR_SOCKET_CLOSED' }));
-  }
-
-  constructor(options?: { writable?: boolean }) {
-    super(options?.writable);
-    // An unconnected, ended writable side carries no frames (agent-base reserves a slot this way).
-    if (options?.writable === false) return;
-    if (!socketDeprecationWarned) {
-      socketDeprecationWarned = true;
-      console.warn(
-        '[rifty/net] `net.Socket` is a deprecated alias for `HttpFramedSocket`. ' +
-          'The class carries HTTP/1.1-framed bytes, not raw TCP. ' +
-          'Update imports to `HttpFramedSocket` or use `fetch()` for client traffic.',
-      );
-    }
   }
 }
 
@@ -685,61 +630,14 @@ export function connect(...args: unknown[]) {
     if (typeof listener === 'function') socket.once('connect', listener as never);
     return socket;
   }
-  const host = options?.host || 'localhost';
-  if (hasIntent(options)) return connectHttp(options, false);
-  const registry = registryConnect(options, false, args.at(-1));
-  if (registry) return registry;
-  if (
-    !options ||
-    typeof options !== 'object' ||
-    typeof host !== 'string' ||
-    host.startsWith('[') ||
-    !isLoopbackHost(host) ||
-    (options.protocol && options.protocol !== 'http:') ||
-    options.secureEndpoint
-  ) {
-    throw new ConnectRefusal(
-      'net.connect',
-      'browser runtimes cannot open raw TCP sockets; use http/fetch/WebSocket transports',
-    );
-  }
-  const port = Number(options.port);
-  const proxy = options.proxyEnv;
-  if (
-    proxy &&
-    typeof proxy === 'object' &&
-    checkShouldUseProxy(parseProxyConfigFromEnv(proxy as Record<string, unknown>, 'http:'), options)
-  )
-    throw new ConnectRefusal(
-      'http.Agent.proxyEnv',
-      'the agent connects to its proxy; rifty has no socket to it',
-    );
-  const refusal = connectRefusal(options, { host, port }, false, options);
-  if (refusal) throw refusal;
-  const registration = localServer(port);
-  if (!registration)
-    throw new ConnectRefusal(
-      'net.connect',
-      'no registered local HTTP server; raw TCP sockets are unavailable',
-    );
-  const socket = new DirectSocket(port, registration);
-  if (options.timeout) socket.setTimeout(options.timeout);
-  const listener = args.at(-1);
-  if (typeof listener === 'function') socket.once('connect', listener as never);
-  loopTask(() => {
-    if (socket.destroyed) return;
-    if (!socket.route()) {
-      socket.destroy(connResetException('socket hang up'));
-      return;
-    }
-    socket.connecting = false;
-    socket.emit('connect');
-    socket.emit('ready');
-  });
-  return socket;
+  return hasIntent(options)
+    ? connectHttp(options, false)
+    : Socket.open(options, false, args.at(-1));
 }
 
 export const createConnection = connect;
+
+export { Socket };
 
 // A bundler takes a spread for a side effect and would keep all of net and io in the SDK's page entry.
 const net = /* @__PURE__ */ (() => ({

@@ -62,12 +62,12 @@
   "addAbortSignal net.Server socket": {
     "node": "same=true [error ABORT_ERR; close]",
     "today": "same=true [error ABORT_ERR; close]",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "addAbortSignal net.Socket": {
     "node": "same=true [error ABORT_ERR; close]",
     "today": "same=true [error ABORT_ERR; close]",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "addAbortSignal process.stderr": {
     "node": "same=true [error ABORT_ERR; close]",
@@ -177,12 +177,12 @@
   "compose net.Server socket": {
     "node": "same=true readable=true writable=true false/false",
     "today": "same=true readable=true writable=true false/false",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "compose net.Socket": {
     "node": "same=true readable=true writable=true false/false",
     "today": "same=true readable=true writable=true false/false",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "compose process.stderr": {
     "node": "same=true readable=false writable=true true/false",
@@ -292,12 +292,12 @@
   "composeEnd net.Server socket": {
     "node": "same",
     "today": "same",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "composeEnd net.Socket": {
     "node": "same",
     "today": "same",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "composeEnd process.stderr": {
     "node": "same",
@@ -407,12 +407,12 @@
   "composeFinished net.Server socket": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "composeFinished net.Socket": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "composeFinished process.stderr": {
     "node": "does not settle",
@@ -522,12 +522,12 @@
   "composeInto net.Server socket": {
     "node": "same=false readable=true writable=true false/false",
     "today": "same=false readable=true writable=true false/false",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "composeInto net.Socket": {
     "node": "same=false readable=true writable=true false/false",
     "today": "same=false readable=true writable=true false/false",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "composeInto process.stderr": {
     "node": "same=false readable=false writable=true true/false",
@@ -638,12 +638,12 @@
   "composeIntoEnd net.Server socket": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "composeIntoEnd net.Socket": {
     "node": "cb null [error ERR_SOCKET_CLOSED]",
     "today": "cb null [error ERR_SOCKET_CLOSED]",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "composeIntoEnd process.stderr": {
     "node": "cb null",
@@ -753,12 +753,12 @@
   "composeOutOf net.Server socket": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "composeOutOf net.Socket": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "composeOutOf process.stderr": {
     "node": "threw ERR_INVALID_ARG_VALUE",
@@ -868,12 +868,12 @@
   "composeRead net.Server socket": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "composeRead net.Socket": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "composeRead process.stderr": {
     "node": "ended \"\" [error ABORT_ERR]",
@@ -983,12 +983,12 @@
   "composeWrite net.Server socket": {
     "node": "cb null",
     "today": "cb null",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "composeWrite net.Socket": {
     "node": "cb ERR_SOCKET_CLOSED [error ERR_SOCKET_CLOSED]",
     "today": "cb ERR_SOCKET_CLOSED [error ERR_SOCKET_CLOSED]",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "composeWrite process.stderr": {
     "node": "cb null",
@@ -1098,12 +1098,12 @@
   "finished net.Server socket": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "finished net.Socket": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "finished process.stderr": {
     "node": "does not settle",
@@ -1213,12 +1213,12 @@
   "finishedOnFinish net.Server socket": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "finishedOnFinish net.Socket": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "finishedOnFinish process.stderr": {
     "node": "cb undefined",
@@ -1328,12 +1328,12 @@
   "forAwait net.Server socket": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "forAwait net.Socket": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "forAwait process.stderr": {
     "node": "ended \"\" [error ABORT_ERR]",
@@ -1443,12 +1443,12 @@
   "from net.Server socket": {
     "node": "same=true readable=true writable=true false/false",
     "today": "same=true readable=true writable=true false/false",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "from net.Socket": {
     "node": "same=true readable=true writable=true false/false",
     "today": "same=true readable=true writable=true false/false",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "from process.stderr": {
     "node": "same=true readable=false writable=true true/false",
@@ -1558,12 +1558,12 @@
   "fromEnd net.Server socket": {
     "node": "same",
     "today": "same",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "fromEnd net.Socket": {
     "node": "same",
     "today": "same",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "fromEnd process.stderr": {
     "node": "same",
@@ -1673,12 +1673,12 @@
   "fromRead net.Server socket": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "fromRead net.Socket": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "fromRead process.stderr": {
     "node": "ended \"\" [error ABORT_ERR]",
@@ -1788,12 +1788,12 @@
   "pairRead net.Server socket": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "pairRead net.Socket": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "pairRead process.stderr": {
     "node": "ended \"\" [uncaught ABORT_ERR; error ABORT_ERR]",
@@ -1903,12 +1903,12 @@
   "pairWritable net.Server socket": {
     "node": "same=false readable=true writable=true false/false",
     "today": "same=false readable=true writable=true false/false",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "pairWritable net.Socket": {
     "node": "same=false readable=true writable=true false/false",
     "today": "same=false readable=true writable=true false/false",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "pairWritable process.stderr": {
     "node": "same=false readable=true writable=true false/false",
@@ -2018,12 +2018,12 @@
   "pairWrite net.Server socket": {
     "node": "cb null",
     "today": "cb null",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "pairWrite net.Socket": {
     "node": "does not settle [error ERR_SOCKET_CLOSED]",
     "today": "does not settle [error ERR_SOCKET_CLOSED]",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "pairWrite process.stderr": {
     "node": "cb null",
@@ -2133,12 +2133,12 @@
   "pipeFrom net.Server socket": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "pipeFrom net.Socket": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "pipeFrom process.stderr": {
     "node": "sink finished",
@@ -2248,12 +2248,12 @@
   "pipeInto net.Server socket": {
     "node": "source ended",
     "today": "source ended",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "pipeInto net.Socket": {
     "node": "source ended [uncaught ERR_SOCKET_CLOSED]",
     "today": "source ended [uncaught ERR_SOCKET_CLOSED]",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "pipeInto process.stderr": {
     "node": "source ended",
@@ -2363,12 +2363,12 @@
   "pipelineFrom net.Server socket": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "pipelineFrom net.Socket": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "pipelineFrom process.stderr": {
     "node": "cb undefined",
@@ -2478,12 +2478,12 @@
   "pipelineInto net.Server socket": {
     "node": "cb undefined",
     "today": "cb undefined",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "pipelineInto net.Socket": {
     "node": "cb ERR_SOCKET_CLOSED",
     "today": "cb ERR_SOCKET_CLOSED",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "pipelineInto process.stderr": {
     "node": "cb undefined",
@@ -2593,12 +2593,12 @@
   "predicates net.Server socket": {
     "node": "true,true,false,false",
     "today": "true,true,false,false",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "predicates net.Socket": {
     "node": "true,true,false,false",
     "today": "true,true,false,false",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "predicates process.stderr": {
     "node": "false,true,false,false",
@@ -2708,12 +2708,12 @@
   "readableFrom net.Server socket": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "readableFrom net.Socket": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "readableFrom process.stderr": {
     "node": "ended \"\"",
@@ -2823,12 +2823,12 @@
   "readableToWeb net.Server socket": {
     "node": "[object ReadableStream]",
     "today": "[object ReadableStream]",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "readableToWeb net.Socket": {
     "node": "[object ReadableStream]",
     "today": "[object ReadableStream]",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "readableToWeb process.stderr": {
     "node": "[object ReadableStream]",
@@ -2938,12 +2938,12 @@
   "writableToWeb net.Server socket": {
     "node": "[object WritableStream]",
     "today": "[object WritableStream]",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "writableToWeb net.Socket": {
     "node": "[object WritableStream]",
     "today": "[object WritableStream]",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    "owner": "PR-2 (http/socket shapes)"
   },
   "writableToWeb process.stderr": {
     "node": "[object WritableStream]",

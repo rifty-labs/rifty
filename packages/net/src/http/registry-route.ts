@@ -35,7 +35,6 @@ export async function fetchHttp(
 ): Promise<Response> {
   const target = new URL(url);
   const mapped = mapping?.origin === target.origin ? mapping : undefined;
-  if (lifetime && !mapped) throw new NotImplementedError('http.registry.socket.origin');
   let destination = url;
   if (mapped) {
     const method = init.method ?? 'GET';

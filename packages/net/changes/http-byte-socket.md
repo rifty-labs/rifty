@@ -1,0 +1,3 @@
+- `net.connect`, `tls.connect` and `new net.Socket().connect(port)` open a socket that carries HTTP/1.1: npm `undici` 6, 7 and 8 and discord.js run, against the project's servers and, over the page's fetch, outside. Another protocol (`pg`, `ioredis`, SMTP), CONNECT, an upgrade, a certificate of the program's own refuse by name (ADR-0689).
+- `net.connect` to a port nobody holds fails with `ECONNREFUSED`, as in Node. It was a `NotImplementedError`.
+- `net.Socket` prints no deprecation warning; it has `setTimeout`, `setNoDelay`, `setKeepAlive`, `ref`, `unref`, `readyState`.

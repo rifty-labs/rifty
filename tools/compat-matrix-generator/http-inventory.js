@@ -194,7 +194,7 @@ export const httpMatrix = {
     [
       'Agent-owned HTTP(S) connections',
       '⚠️',
-      'An agent passing its request options to `net.connect`, `net.createConnection` or `tls.connect` can use fetch for the same scheme, host and port. A fresh exchange per request (`reusedSocket=false`), browser-owned pooling. Raw writes throw. No fetch `connect` or `secureConnect` event. Standalone connects outside the configured registry refuse. Tested with npm 11.21.3’s original agent and registry client, also in child processes and Workbench worker threads. The no-COI tier refuses `worker_threads.Worker`.',
+      'An agent passing its request options to `net.connect`, `net.createConnection` or `tls.connect` can use fetch for the same scheme, host and port. A fresh exchange per request (`reusedSocket=false`), browser-owned pooling. No fetch `connect` or `secureConnect` event. Tested with npm 11.21.3’s original agent and registry client, also in child processes and Workbench worker threads. The no-COI tier refuses `worker_threads.Worker`.',
     ],
     [
       'Agent DNS on fetch',
@@ -209,7 +209,7 @@ export const httpMatrix = {
     [
       'HTTP, HTTPS and SOCKS proxy agents',
       '❌',
-      'No proxy bypass. A rewritten absolute path, CONNECT bytes or proxy socket refuses by name (`http.ClientRequest._implicitHeader`, `http.request.path`, `net.Socket.write`, `net.connect`, `tls.connect` or `net.Socket.connect`).',
+      'No proxy bypass. A rewritten absolute path, CONNECT bytes or proxy socket refuses by name (`http.ClientRequest._implicitHeader`, `http.request.path`, `net.Socket.write.CONNECT`, `net.connect`, `tls.connect`).',
     ],
     [
       'Registry `net.connect` / `net.createConnection` / `tls.connect`',
@@ -219,7 +219,7 @@ export const httpMatrix = {
     [
       'Registry socket observations',
       '⚠️',
-      'The connect and secureConnect events mean the virtual transport can accept HTTP bytes. Fetch opens the network connection on dispatch. Errors surface then, often as opaque TypeError. Keep-alive reuses the Duplex. Fetch controls physical pooling, DNS, TCP settings and TLS. No address, session, ALPN result, certificate, cipher or idle peer close is observable. No net.Socket or tls.TLSSocket instance identity. Destroy aborts fetch. The idle timeout resets on framed I/O and emits timeout without destroying the socket. A throw in a flowing `data` listener can become a socket error (backlog `net/http-objects-stream-lifecycle`).',
+      'The connect and secureConnect events mean the virtual transport can accept HTTP bytes. Fetch opens the network connection on dispatch. Errors surface then, often as opaque TypeError. Keep-alive reuses the Duplex. Fetch controls physical pooling, DNS, TCP settings and TLS. No address, session, ALPN result, certificate, cipher or idle peer close is observable. No tls.TLSSocket instance identity. Destroy aborts fetch. The idle timeout resets on framed I/O and emits timeout without destroying the socket. ',
     ],
     [
       'Retained registry `tls.connect`',
@@ -262,9 +262,14 @@ export const httpMatrix = {
       'In `g-http`, a paused reader holds a piped producer after 12 chunks of 16 KiB on the response and 13 on the upload. Node’s count depends on kernel socket buffers. All 1000 chunks arrive in order.',
     ],
     [
-      '`net.Socket`',
+      '`net.Socket`, `net.connect`, `tls.connect` to a server of the project or a host outside',
       '⚠️',
-      'Unconnected Duplex. `new net.Socket().connect()` throws `NotImplementedError` synchronously. Only the module-level connect functions open a registry client.',
+      'A Duplex that carries HTTP/1.1 (ADR-0689): what the program writes is read as requests, the answers come back as bytes. npm `undici` 6, 7 and 8 (`request`, `stream`, `fetch`, `Agent`, `MockAgent`) and discord.js equal Node on servers of the project, in and out of the process, COI and no-COI (`byte-clients.spec.ts`, `no-coi-byte-clients.spec.ts`; parity `http/socket-bytes`): keep-alive, requests one behind another, streamed bodies, abort, a broken answer, `ECONNREFUSED`, `setTimeout`, `ref`/`unref`. Outside it is the page’s fetch: CORS, request headers as `http.request`’s (row above), the upload buffered whole; `connect` and `secureConnect` tell that the page may ask, an unknown host fails with the request. Not Node’s: header names in lower case, no `1xx`, no addresses, `authorized`/`getPeerCertificate()`/`getCipher()` throw; `end()` right behind a request still gets its answer; a second `connect()` and `connect(path)` on a `new net.Socket()` throw (`net.connect(path)` works); without the port table (no-COI) a refusal takes 500 ms.',
+    ],
+    [
+      'Other protocols on a socket (`pg`, `ioredis`, `mongodb`, SMTP, your own), CONNECT, upgrade, HTTP/2',
+      '❌',
+      'The first bytes that are no HTTP/1.1 request destroy the socket with `net.Socket.write`; CONNECT, upgrade, `Expect`, trailers, a body on GET or HEAD with `net.Socket.write.<feature>`. A program that waits for the server to speak first gets `net.Socket.read` after 5 s. `ca`, `cert`, `key`, `rejectUnauthorized: false`, `checkServerIdentity`, another `servername`, an ALPN list without `http/1.1`: `tls.connect.<option>`. TLS to a server of the project: `node:https.loopback`. Raw TCP between two programs of the project: `net/raw-tcp-between-processes`.',
     ],
     [
       '`net.get`/`setDefaultAutoSelectFamily`, `…AttemptTimeout`',

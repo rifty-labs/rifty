@@ -2,9 +2,16 @@
  * One plain HTTP exchange, for `node:http`'s client and, through io's seam (`registerHttpExchange`),
  * Node's `fetch`.
  */
-import { type HttpExchange, type HttpExchangeRequest, isLoopbackUrl } from '@riftydev/io';
+import {
+  type HttpExchange,
+  type HttpExchangeRequest,
+  hasPortTable,
+  isLoopbackUrl,
+} from '@riftydev/io';
 import { requestSiblingRealm } from '../cross-realm/loopback.ts';
 import { claimWon } from '../cross-realm/port-claim.ts';
+import { portHolder } from '../cross-realm/realm-life.ts';
+import { localServer } from '../port-registrations.ts';
 import { dispatchToPort, isPortBound } from '../registry.ts';
 import { connRefusedError } from './client-upgrade.ts';
 import { transportDecodedHeaders } from './decoded-headers.ts';
@@ -40,8 +47,19 @@ export async function exchangeWithPort(
   return requestSiblingRealm(port, request, CROSS_REALM_PROBE_MS, refused);
 }
 
+/** Whether a server of the project has `port`, for a socket that connects before it asks anything. */
+export async function portAnswers(port: number): Promise<boolean> {
+  if (await claimWon(port)) return localServer(port) !== undefined;
+  const until = Date.now() + CROSS_REALM_PROBE_MS;
+  for (;;) {
+    if (await portHolder(port)) return true;
+    if (hasPortTable() || Date.now() > until) return false;
+    await new Promise((resolve) => setTimeout(resolve, CROSS_REALM_PROBE_MS / 10));
+  }
+}
+
 /** Chromium streams no upload over HTTP/1.1. An abort does not wait for the rest of it. */
-async function wholeBody(
+export async function wholeBody(
   body: ReadableStream<Uint8Array>,
   signal: AbortSignal,
 ): Promise<ArrayBuffer> {

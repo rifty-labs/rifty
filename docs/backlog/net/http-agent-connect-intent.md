@@ -42,8 +42,9 @@ Direct agents that carry their request options through connect can use fetch
 request symbol. Positional and rebuilt options lose it. They can reach
 registered local HTTP servers. External calls without it throw `net.connect`
 or `tls.connect`. A request-bound change of port refuses (`http.Agent.port`).
-Standalone sockets, custom lookup addresses, proxy connections, TLS peer facts
-and raw bytes remain outside this HTTP transport.
+A socket the agent opened itself to a host outside is not taken by a request (`net.connect`, `tls.connect`), though it
+carries the program's own bytes there (ADR-0689). Custom lookup addresses, proxy connections and TLS peer facts
+remain outside this HTTP transport.
 
 ## Question
 

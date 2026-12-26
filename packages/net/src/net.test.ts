@@ -1,16 +1,10 @@
 /**
- * Tests for `net.ts` — HTTP-framed socket (formerly `Socket`).
- *
- * The class previously named `Socket` actually serialises a Request to HTTP
- * text and parses the response — it is HTTP-framed, NOT a TCP socket.
- * Per Item 2 of 2026-05-25 review, the class is now `HttpFramedSocket`, with
- * `net.Socket` kept as a deprecated alias that emits a one-shot `console.warn`
- * on instantiation.
+ * Tests for `net.ts`: the server's HTTP-framed socket, `net.Server`, a socket not connected.
  */
 
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createServer as createHttpServer } from './http/index.ts';
-import net, { HttpFramedSocket, Socket, connect, createConnection, createServer } from './net.ts';
+import { HttpFramedSocket, Socket, createServer } from './net.ts';
 import { isPortBound } from './registry.ts';
 
 describe('HttpFramedSocket — Item 2', () => {
@@ -31,50 +25,12 @@ describe('HttpFramedSocket — Item 2', () => {
   });
 });
 
-describe('net.Socket — deprecated alias', () => {
-  it('is exported and produces HttpFramedSocket-compatible instances', () => {
-    expect(Socket).toBeDefined();
-    expect(net.Socket).toBeDefined();
-  });
-
-  it('emits a one-shot deprecation warn across multiple instantiations', async () => {
-    // The deprecation flag is module-scoped; importing fresh isolates this
-    // test from any prior `new Socket()` call.
-    vi.resetModules();
-    const fresh = await import('./net.ts');
-    const originalWarn = console.warn;
-    const warnSpy = vi.fn();
-    console.warn = warnSpy;
-    try {
-      const a = new fresh.Socket();
-      const b = new fresh.Socket();
-      const c = new fresh.Socket();
-      expect(a).toBeInstanceOf(fresh.HttpFramedSocket);
-      expect(b).toBeInstanceOf(fresh.HttpFramedSocket);
-      expect(c).toBeInstanceOf(fresh.HttpFramedSocket);
-      expect(warnSpy).toHaveBeenCalledTimes(1);
-      const msg = String(warnSpy.mock.calls[0]?.[0] ?? '');
-      expect(msg).toMatch(/HttpFramedSocket/);
-    } finally {
-      console.warn = originalWarn;
-    }
-  });
-});
-
 describe('HttpFramedSocket.connect — non-HTTP usage is loud', () => {
   it('throws NotImplementedError on connect()', () => {
     const s = new HttpFramedSocket();
     expect(() => s.connect(80, 'localhost')).toThrowError(
       /net\.Socket\.connect.*raw TCP sockets.*http\/fetch\/WebSocket/i,
     );
-  });
-
-  it('throws directed NotImplementedError for net.connect/createConnection', () => {
-    expect(() => connect(80, 'localhost')).toThrowError(/net\.connect.*raw TCP sockets/i);
-    expect(() => createConnection({ port: 80, host: 'localhost' })).toThrowError(
-      /net\.connect.*raw TCP sockets/i,
-    );
-    expect(() => net.connect(80, 'localhost')).toThrowError(/net\.connect.*raw TCP sockets/i);
   });
 });
 
@@ -132,15 +88,13 @@ it('unconnected Socket subclasses deliver the failed write, error and close', as
   expect(trace).toEqual(['ERR_SOCKET_CLOSED', 'ERR_SOCKET_CLOSED', 'close']);
 });
 
-it('plain Socket.connect refuses synchronously before end can report success', () => {
-  const socket = new Socket();
-  const finish = vi.fn();
-  socket.on('error', () => {});
-  socket.on('finish', finish);
-  expect(() => {
-    socket.connect(443, 'registry.test');
-    socket.end(finish);
-  }).toThrow(/net\.Socket\.connect/);
-  expect(finish).not.toHaveBeenCalled();
+it.each(['fd', 'handle', 'onread'])('new Socket({ %s }) refuses: there is no OS socket', (key) => {
+  expect(() => new Socket({ [key]: 1 })).toThrow(`net.Socket.${key}`);
+});
+
+it('a socket connects once', () => {
+  const socket = new Socket().connect(443, 'outside.test');
   socket.destroy();
+  expect(() => socket.connect(443, 'outside.test')).toThrow(/net\.Socket\.connect/);
+  expect(() => new Socket().connect('/tmp/a.sock')).toThrow(/net\.Socket\.connect\.path/);
 });
