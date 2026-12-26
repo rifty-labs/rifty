@@ -30,11 +30,16 @@ Even with every queue empty, each stage awaited, so an idle write took 19 microt
   alias, a namespace import, a call inside a callback, a `*Now` handed to a helper's `final`) or
   outside `packages/workbench/src`; there each caller takes both (`guardVfsMutations`, the
   dispatcher).
-- Idle is "nothing ahead, nothing in transit": a barrier's held writes run when it opens, in
-  arrival order, in that turn up to their FIFO entry, so none arrives at an empty FIFO behind a
-  released one (`owner-inline-write.fault.test.ts` › the barrier gate …). Main's gate (a Promise
-  each waiter awaited) released them by jobs; a write arriving in between overtook them there
-  too at some offsets, an idle write made it reachable by two terminals.
+- Idle is "nothing ahead, nothing in transit". One chokepoint: every project-VFS admission
+  (guarded mutation, page commit, recoverable mutation, project replace) enters the package FIFO
+  in the turn it is admitted, so FIFO order is arrival order at the gate. A barrier's held ones
+  run when it opens, in arrival order, in that turn; one arriving meanwhile (a revision listener)
+  joins the end of that list; an operation that takes its own barrier first (recoverable
+  mutation, project replace) enters the FIFO in the barrier's critical step, ahead of what the
+  barrier held (`owner-inline-write.fault.test.ts` › the barrier gate …). Main's gate (a Promise
+  each waiter awaited, admission a turn before the FIFO) released them by jobs; a write arriving
+  in between overtook them there too at some offsets, an idle write made it reachable by two
+  terminals.
 
 ## Mechanism sweep (`fault-classes.md` §Class-kill)
 
@@ -49,8 +54,10 @@ The gate is not new: main's admission gate, now a list of waiters instead of a P
 
 Rows for the gate's own classes (`owner-inline-write.fault.test.ts` › the barrier gate …): a
 held write that throws (fails alone, the next applies); a barrier a released write requests
-(holds the rest again, in order); close while writes are held (refused as it opens, close
-settles); overlapping writes (do not starve a barrier). Not new: back-to-back barriers keep
+(holds the rest again, in order); a write a released write issues (after the rest); a project
+replacement held at a barrier (enters the FIFO before a write held after it); close while
+writes are held (refused as it opens, close settles); overlapping writes (do not starve a
+barrier). Not new: back-to-back barriers keep
 writes held, as on main.
 - `VfsMutationGuard` (vfs package) already allowed `T | Promise<T>`; the sync-RPC dispatcher
   replies in the turn to a non-thenable.
@@ -82,6 +89,8 @@ writes held, as on main.
   applied; it now reads inside `readConsistent` (`playground-archive-integration.contract.test.ts`
   › never exports a two-step mutation … half applied).
 - A shell redirect behind a guard writes what arrives in one turn as one mutation (`FileSink`);
-  before, the pending guard batched it. A 1000-chunk `cat … > f`: 2 frames, as on main.
+  before, the pending guard batched it. A 1000-chunk `cat … > f`: 2 frames, as on main. A write
+  to another redirect first sends the deferred one, so bytes keep the order they were written
+  (`cat a missing b >> log 2>> log` as bash).
 - `InstallWindows` (ADR-0309) drains by the same `loop`; a write an install keeps waiting is
   told `waits` in the turn its window drain finds nothing to pass, as before.

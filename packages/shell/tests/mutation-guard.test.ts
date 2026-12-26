@@ -170,6 +170,20 @@ describe('Shell VFS mutation guard', () => {
     expect(batches).toEqual([[{ kind: 'write', path: '/project/package.json' }]]);
   });
 
+  it('keeps two redirects to one file in write order behind a guard that answers in its turn', async () => {
+    const fs = new MemoryFsSync();
+    fs.writeFileSync('/a', enc.encode('A\n'));
+    fs.writeFileSync('/b', enc.encode('B\n'));
+    fs.writeFileSync('/log', new Uint8Array());
+    setSyncMirror(fs);
+    const shell = guardedShell((_intents, apply) => apply());
+    await shell.run('cat a missing b >> log 2>> log');
+    // bash: each write lands in the order the command made it.
+    expect(dec.decode(fs.readFileBytesSync('/log'))).toBe(
+      'A\ncat: missing: No such file or directory\nB\n',
+    );
+  });
+
   it('awaits FIFO guards so concurrent commands cannot overtake a held mutation', async () => {
     const fs = new MemoryFsSync();
     fs.mkdirSync('/project', { recursive: true });

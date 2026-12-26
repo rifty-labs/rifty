@@ -111,10 +111,13 @@ export interface FileAccess {
   readonly cwd: string;
 }
 
+/** The sink whose turn's writes wait to go together; a write to another sink sends them first. */
+let deferredSink: FileSink | undefined;
+
 /**
  * A file open for writing. Writes go to the store as they come; behind a host guard those that
- * arrive in one turn, or while it holds one, go together (a guard may answer in its turn).
- * A failure surfaces at `settle`, once.
+ * arrive in one turn, or while it holds one, go together (a guard may answer in its turn), in
+ * the order the writes were made across sinks. A failure surfaces at `settle`, once.
  */
 class FileSink implements Writer {
   private queue: Uint8Array[] = [];
@@ -131,14 +134,23 @@ class FileSink implements Writer {
 
   write(chunk: string | Uint8Array): void {
     if (this.failed) return;
+    if (deferredSink !== this) deferredSink?.sendDeferred();
     this.queue.push(toBytes(chunk));
     if (this.draining !== undefined) return;
-    if (this.at.guard === undefined) this.drain();
-    else
-      this.draining = Promise.resolve().then(() => {
-        this.draining = undefined;
-        this.drain();
-      });
+    if (this.at.guard === undefined) {
+      this.drain();
+      return;
+    }
+    deferredSink = this;
+    this.draining = Promise.resolve().then(() => this.sendDeferred());
+  }
+
+  /** This turn's writes, now; once. */
+  private sendDeferred(): void {
+    if (deferredSink !== this) return;
+    deferredSink = undefined;
+    this.draining = undefined;
+    this.drain();
   }
 
   private drain(): void {
