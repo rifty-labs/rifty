@@ -1,4 +1,3 @@
-import { setTimeout as sleep } from 'node:timers/promises';
 import { expect, test } from '@playwright/test';
 import { registryUpstream } from '../../tools/registry/src/registry-mode.ts';
 import {
@@ -13,24 +12,13 @@ import {
 import { FILES, PLACING, holdMs, publishMany } from './fixtures/beside-install.ts';
 import type * as Fixture from './fixtures/sealed-playground-workbench.ts';
 
-/** Until `came`; `run` over before that fails with how it ended. No limit but the test's own: how long
- * a process takes to start or end is the machine's. */
-async function until(
-  came: () => boolean | Promise<boolean>,
-  run: Promise<unknown> = new Promise(() => {}),
-): Promise<void> {
-  let over = false;
-  const ended = run
-    .finally(() => {
-      over = true;
-    })
-    .then((how) => {
-      throw new Error(`It ended before that: ${JSON.stringify(how)}`);
-    });
-  const look = async () => {
-    while (!over && !(await came())) await sleep(50);
-  };
-  await Promise.race([ended, look()]);
+/** Until `came`; `run` over before that fails with how it ended. No limit but the test's own, and the
+ * red names this wait: how long a process takes to start or end is the machine's. */
+async function until(came: () => Promise<boolean>, run: Promise<unknown>): Promise<void> {
+  const ended = run.then((how) => {
+    throw new Error(`It ended before that: ${JSON.stringify(how)}`);
+  });
+  await Promise.race([ended, expect.poll(came, { timeout: 0 }).toBe(true)]);
 }
 
 for (const whose of ['own', 'terminal'] as const)
@@ -141,12 +129,12 @@ for (const [how, cancel] of [
       expect(page.workers()).toHaveLength(before + (how === 'shell' ? 1 : 2));
       if (cancel === 'stop') {
         expect(await run.evaluate((run) => run.stop())).toEqual({ code: null, signal: 'SIGTERM' });
-        await until(() => page.workers().length === before);
+        await expect.poll(() => page.workers().length, { timeout: 0 }).toBe(before);
         letGo();
         expect((await session.evaluate(({ install }) => install.exited)).code).toBe(0);
       } else {
         const closing = session.evaluate(({ project }) => project.close());
-        await until(() => page.workers().length === before);
+        await expect.poll(() => page.workers().length, { timeout: 0 }).toBe(before);
         letGo();
         await closing;
       }

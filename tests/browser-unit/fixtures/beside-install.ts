@@ -135,8 +135,9 @@ const ended = (error, stdout, stderr) => {
   else if (stdout.includes('others') || stdout.includes('stood')) console.log(stdout.trim());
 };
 cp.exec('node late.cjs', ended);
+// Or once late.cjs is over: how it broke is said at the end.
 const install = () =>
-  fs.existsSync('looks.txt') ? cp.exec('npm install', ended) : setTimeout(install, 10);
+  fs.existsSync('looks.txt') || running < 2 ? cp.exec('npm install', ended) : setTimeout(install, 10);
 install();
 `,
 };
