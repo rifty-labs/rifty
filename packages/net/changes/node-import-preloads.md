@@ -1,1 +1,2 @@
 - An `http` server tells `diagnostics_channel` of `http.server.request.start` and `http.server.response.finish`, as Node: Sentry opens a span for each request.
+- A client that leaves with its whole reply no longer cuts the `end()` the program has under way when the thread is busy: the connection closes a turn or two of the event loop later, as in Node, not 2 ms later.
