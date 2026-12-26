@@ -29,8 +29,10 @@ export interface Line {
   readonly lost: (error: unknown) => Error | undefined;
   readonly refusal: (feature: string) => Error;
   readonly activity: () => void;
-  /** The server gave the port up. */
-  readonly onServerClose: (closed: () => void) => () => void;
+  /** An HTTP server for all that is known: it will not speak first. */
+  readonly http: boolean;
+  /** The server gave the port up; `gone`: with its process, or as good as. */
+  readonly onServerClose: (closed: (gone: boolean) => void) => () => void;
 }
 
 export interface WireTools {
@@ -346,8 +348,8 @@ export class Wire {
     this.#tools = tools;
     this.#decoder = new Decoder(line, tools);
     // Node's server ends its idle connections as it closes.
-    this.#unwatch = line.onServerClose(() => {
-      if (this.#spoken && !this.#exchange && !this.#decoder.partial)
+    this.#unwatch = line.onServerClose((gone) => {
+      if ((this.#spoken || gone) && !this.#exchange && !this.#decoder.partial)
         this.#tools.turn(() => this.#eof());
     });
   }
@@ -438,7 +440,9 @@ export class Wire {
     const over = (): void => {
       if (!this.#exchange) this.#tools.turn(() => this.#eof());
     };
-    const cut = () => (this.#decoder.partial ? this.#line.refusal('incomplete') : undefined);
+    // A server may answer and close before it has the whole of it.
+    const cut = () =>
+      this.#decoder.partial && !this.#closing ? this.#line.refusal('incomplete') : undefined;
     if (this.#writes === 0) {
       const error = cut();
       done(error);
@@ -456,7 +460,7 @@ export class Wire {
   read(): void {
     this.#wanted = true;
     this.#resume?.();
-    if (this.#spoken || this.#timer !== undefined || this.#line.kind === 'registry') return;
+    if (this.#spoken || this.#timer !== undefined || this.#line.http) return;
     this.#wait(GREETING_MS, () => this.#line.socket.destroy(this.#line.refusal('read')));
   }
 

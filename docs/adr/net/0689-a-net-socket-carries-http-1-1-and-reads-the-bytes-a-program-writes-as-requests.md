@@ -26,10 +26,13 @@ alias (ADR-0017). A browser opens no TCP: bytes a server does not read as HTTP c
    upgrade, HTTP/2, `Expect`, trailers, a body on GET, outside another `Host` (`net.Socket.write.<feature>`), certificates and other TLS choices
    (`tls.connect.<option>`): the browser verifies TLS and tells nobody how.
 5. **A server that speaks first** (SMTP, MySQL) never will: a socket that only reads refuses after 5 s
-   (`net.Socket.read`). The cost: an HTTP client silent that long before its first request is refused too. Clients
-   wait 10 s and more for a greeting; without the rule they report a timeout and the reason is lost.
+   (`net.Socket.read`). Not where HTTP is known: an `http.Server` of the same process, the default port outside
+   (80, 443). The cost: elsewhere an HTTP client silent that long before its first request is refused too (undici
+   8 with a streamed body whose first part is late). Clients wait 10 s and more for a greeting; without the rule
+   they report a timeout and the reason is lost.
 6. **`connect` is honest for the project only**: nobody on the port is `ECONNREFUSED`. Outside, `'connect'` means
-   that the page may ask; an unknown host or a CORS refusal comes with the request.
+   that the page may ask; an unknown host or a CORS refusal comes with the request, and an idle connection never
+   hears that its server closed it. A server of another process is asked for every 500 ms while a socket waits.
 7. **The program's own dispatcher** in Node's global `fetch` runs undici's algorithm over it, whatever the URL.
 
 Rejected: a dispatcher of rifty's in npm `undici`'s global slot (built, `t3/undici-dispatcher`): it served one

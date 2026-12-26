@@ -37,6 +37,11 @@ if (mode === 'server') {
     throw new Error('from a listener');
   });
   await once(careless, 'close');
+  // Longer than a socket waits for a server that speaks first.
+  const late = net.connect(server.address().port).on('data', answer).setEncoding('latin1');
+  await new Promise((resolve) => setTimeout(resolve, 5500));
+  late.write('GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n');
+  await once(late, 'close');
   server.close();
 
   const child = fork(file, ['server']);
@@ -48,5 +53,7 @@ if (mode === 'server') {
         resolve();
       }),
     );
-  child.kill();
+  const idle = net.connect(port, 'localhost', () => child.kill()).resume();
+  await once(idle, 'end');
+  console.log('the end of its server');
 }

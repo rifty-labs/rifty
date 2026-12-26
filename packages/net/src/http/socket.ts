@@ -17,7 +17,13 @@ import {
   unpooledFromString,
 } from '@riftydev/io';
 import { bindFrame } from '@riftydev/io/internal';
-import { type PortRegistration, localServer, registrations } from '../port-registrations.ts';
+import { portHolder } from '../cross-realm/realm-life.ts';
+import {
+  type PortRegistration,
+  kHttpServer,
+  localServer,
+  registrations,
+} from '../port-registrations.ts';
 import { onRegistryChange } from '../registry.ts';
 import { kRequest } from './agent-connect.ts';
 import { connResetException } from './client-connection.ts';
@@ -35,7 +41,13 @@ import {
 import { connRefusedError } from './client-upgrade.ts';
 import { ConnectRefusal, type SocketPeer, connectRefusal } from './connect-options.ts';
 import { bodyless, transportDecodedHeaders } from './decoded-headers.ts';
-import { exchangeWithPort, loopbackAddress, portAnswers, wholeBody } from './exchange.ts';
+import {
+  CROSS_REALM_PROBE_MS,
+  exchangeWithPort,
+  loopbackAddress,
+  portAnswers,
+  wholeBody,
+} from './exchange.ts';
 import { METHODS, maxHeaderSize } from './methods.ts';
 import { checkShouldUseProxy, parseProxyConfigFromEnv } from './proxy-config.ts';
 import { fetchHttp, isRegistryOrigin } from './registry-route.ts';
@@ -139,6 +151,8 @@ export class Socket extends ClientSocket {
   /** The server of this realm it connected to: a `ClientRequest` goes to no other. */
   #server: PortRegistration | undefined;
   #sent = false;
+  #received = 0;
+  #written = 0;
   #wire: Wire | undefined;
   #loading: Promise<Wire> | undefined;
   #refed = true;
@@ -179,6 +193,28 @@ export class Socket extends ClientSocket {
   /** Bytes of the program's own went in, or wait to. */
   get raw(): boolean {
     return this.#sent || this.writableLength > 0;
+  }
+
+  /** Of the program's own bytes; an exchange that took the socket counts none. */
+  get bytesRead(): number | undefined {
+    return this.used ? undefined : this.#received;
+  }
+
+  get bytesWritten(): number | undefined {
+    return this.used ? undefined : this.#written + this.writableLength;
+  }
+
+  override push(chunk: Uint8Array | null): boolean {
+    this.#received += chunk?.length ?? 0;
+    return super.push(chunk);
+  }
+
+  address(): never {
+    throw new NotImplementedError('net.Socket.address', 'the page tells no address');
+  }
+
+  resetAndDestroy(): this {
+    return this.destroy(this.#peer ? undefined : socketClosedError());
   }
 
   /** Whether a `ClientRequest` may take it. */
@@ -365,7 +401,11 @@ export class Socket extends ClientSocket {
       return;
     }
     this.activity();
-    const done = (error?: Error): void => deferTask(() => cb(error));
+    const done = (error?: Error): void =>
+      deferTask(() => {
+        this.#written += chunk.length;
+        cb(error);
+      });
     const write = (wire: Wire): Promise<void> => wire.write(chunk).then(() => done());
     (this.#wire ? write(this.#wire) : this.#load().then(write)).catch(done);
   }
@@ -427,7 +467,13 @@ export class Socket extends ClientSocket {
           lost: (error) => lost(kind, error),
           refusal: (feature) => refusal(peer, feature),
           activity: () => this.activity(),
-          onServerClose: (closed) => (this.#server ? onPortClose(peer.port, closed) : () => {}),
+          http:
+            kind === 'registry' ||
+            (this.#server ? kHttpServer in this.#server.handler : kind === 'outside' && !url.port),
+          onServerClose: (closed) => {
+            if (kind !== 'loopback') return () => {};
+            return this.#server ? onPortClose(peer.port, closed) : onHolderGone(peer.port, closed);
+          },
         },
         {
           bytes: (text) => unpooledFromString(text, 'latin1'),
@@ -465,18 +511,29 @@ export class Socket extends ClientSocket {
 }
 
 /** Those idle on a server of this realm, by its port. */
-const waiting = new Set<readonly [port: number, closed: () => void]>();
+const waiting = new Set<readonly [port: number, closed: (gone: boolean) => void]>();
 let watching = false;
 
-function onPortClose(port: number, closed: () => void): () => void {
+function onPortClose(port: number, closed: (gone: boolean) => void): () => void {
   if (!watching)
     onRegistryChange((given, action) => {
-      if (action === 'unregister') for (const [of, tell] of [...waiting]) if (of === given) tell();
+      if (action === 'unregister')
+        for (const [of, tell] of [...waiting]) if (of === given) tell(false);
     });
   watching = true;
   const entry = [port, closed] as const;
   waiting.add(entry);
   return () => void waiting.delete(entry);
+}
+
+/** A server of another process: nothing tells of its end, so a connection that waits asks. */
+function onHolderGone(port: number, closed: (gone: boolean) => void): () => void {
+  const holder = portHolder(port);
+  const timer = setInterval(async () => {
+    if ((await portHolder(port)) !== (await holder)) closed(true);
+  }, CROSS_REALM_PROBE_MS);
+  timer.unref?.();
+  return () => clearInterval(timer);
 }
 
 /** The error the connection ended with; none where the server just closed it. */

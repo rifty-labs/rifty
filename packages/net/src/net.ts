@@ -34,6 +34,7 @@ import { handleCompletion, loopTask, peerEOF, responseTick } from './http/client
 import { Socket, connectOptions } from './http/socket.ts';
 import { isIP, isIPv4, isIPv6 } from './ip-address.ts';
 import { PathSocket, connectPath, listenPath } from './path-socket.ts';
+import { kHttpServer } from './port-registrations.ts';
 import {
   LoopHandle,
   addrInUseError,
@@ -238,6 +239,8 @@ function bind(server: Server, requested: number): void {
   server._handle = handle;
   // In the async context `listen()` was called in, as Node's connection handles.
   const serve = bindFrame((request: Request) => server[serveRequest](request));
+  if (server[serveRequest] !== Server.prototype[serveRequest])
+    Object.assign(serve, { [kHttpServer]: true });
   const open = (): void => {
     handle.bound = true;
     registerPort(

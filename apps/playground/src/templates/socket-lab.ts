@@ -371,7 +371,7 @@ async function probeTlsCeiling(id) {
     if (socket && socket.destroy) socket.destroy();
     return result(id, 'fail', 'tls.connect returned a socket; expected browser ceiling');
   } catch (err) {
-    return result(id, isNotImplemented(err, 'tls') ? 'expected-error' : 'fail', errorSummary(err));
+    return result(id, isNotImplemented(err, 'node:https.loopback') ? 'expected-error' : 'fail', errorSummary(err));
   }
 }
 

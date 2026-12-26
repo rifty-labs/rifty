@@ -49,6 +49,7 @@ const c: ParityCase = {
       const { pathname } = new URL(req.url, 'http://x');
       if (pathname === '/chunks') { res.write('one'); setTimeout(() => res.end('two'), 20); }
       else if (pathname === '/length') res.setHeader('content-length', 5).end('whole');
+      else if (pathname === '/refuse') res.writeHead(413, { connection: 'close' }).end('big');
       else if (pathname === '/large') { res.write('x'.repeat(100_000)); res.end('.'); }
       else if (pathname === '/204') res.writeHead(204).end();
       else if (pathname === '/304') res.writeHead(304, { etag: 'x' }).end();
@@ -118,6 +119,7 @@ const c: ParityCase = {
       await talk('server breaks', (s) => s.write(get('/break')));
       await talk('no answer', (s) => s.write(get('/drop')));
       await talk('short body', (s) => s.write(get('/short')));
+      await talk('server refuses an upload early', (s) => s.write(get('/refuse', 'Content-Length: 100\r\n', 'POST') + 'part'));
       await talk('client leaves', async (s, until) => { s.write(get('/open')); await until('open'); s.destroy(); });
       await talk('client leaves its upload', async (s) => {
         s.write(get('/upload', 'Content-Length: 6\r\n', 'POST') + 'one');
@@ -157,6 +159,13 @@ const c: ParityCase = {
       s.once('end', () => state('end'));
       await once(s, 'close');
       state('close');
+      const counted = net.connect(server.address().port);
+      counted.write(get('/length'));
+      const written = counted.bytesWritten;
+      await once(counted, 'data');
+      states.push(['bytes', written, counted.bytesWritten, counted.bytesRead > 0].join(' '));
+      counted.resetAndDestroy();
+      await once(counted, 'close');
       console.log(states.join('\n'));
     
       await talk('server closes', async (s, until) => {
