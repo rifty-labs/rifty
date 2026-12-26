@@ -227,7 +227,7 @@ only awaits the tick's effect without comparing order.
 ### `Promise` as a guest sees it
 
 With the patch (E, I, W, S; not D): `Promise.prototype.then.name` `''` (Node `then`), its source
-not `[native code]`, an extra `wrapF` frame in a then-callback's stack (`cbFrame>wrapF`). Length 2,
+not `[native code]`, an extra `wrapF` frame in a then-callback's stack (`cbFrame>wrapF`; `node:internal/rifty` on the browser hosts and the isolate). Length 2,
 descriptor, `Symbol.species` subclassing and the receiver `TypeError` are Node's; the patched
 `then` has an own `prototype` and `new then()` throws `TypeError: Method Promise.prototype.then
 called on incompatible receiver [object Object]` (Node: `then is not a constructor`).
