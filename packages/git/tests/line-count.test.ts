@@ -48,6 +48,9 @@ it('counts as git where it does not find the fewest lines', () => {
     return [[...file(), ...end].join(''), [...file(), ...end].join('')];
   });
   pairs.push([rows('aaaa=aaaa'), rows('====')]);
+  // Lines equal at the end or the start of both weigh in: without them it is +4 -9, +7 -2.
+  pairs.push([rows('aaaa=aaaaxxxxxxx'), rows('====xxxxxxx')]);
+  pairs.push([rows('1111'), rows('1bc0f1abb')]);
   const git = numstat(pairs);
   expect(git).not.toEqual(numstat(pairs, '--minimal'));
   expect(counted(pairs)).toEqual(git);

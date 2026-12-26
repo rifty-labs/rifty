@@ -18,8 +18,21 @@ export function countLines(
   before: Uint8Array,
   after: Uint8Array,
 ): { added: number; deleted: number } {
+  const [a, b] = [lines(before), lines(after)];
+  let start = 0;
+  while (start < a.length && start < b.length && a[start] === b[start]) start++;
+  let [endA, endB] = [a.length, b.length];
+  while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) {
+    endA--;
+    endB--;
+  }
+  // Mostly the lines between the equal ends are all new, and there is nothing to search. Else the
+  // ends take part: git weighs a line by how often the whole file has it.
+  const gone = new Set(a.slice(start, endA));
+  if (!b.slice(start, endB).some((line) => gone.has(line)))
+    return { added: endB - start, deleted: endA - start };
   let [added, deleted] = [0, 0];
-  for (const change of diffLines(lines(before), lines(after), 'most')) {
+  for (const change of diffLines(a, b, 'most')) {
     added += change.after;
     deleted += change.before;
   }
