@@ -20,6 +20,7 @@ Found by the review of PR #1492 (2026-12-26) against Node 24.16.0 and dash 0.5.1
 | `spawnSync(line, {shell: true, stdio: 'ignore', timeout: 1700})`, the program kills its `sh` | returns at once, no error | returns at the timeout with `ETIMEDOUT` |
 | `child.kill('SIGINT')` on `node plain.js; echo after` | dash waits for its program, no `'exit'` yet | `'exit'` SIGINT at once |
 | the program probes its dead `sh` with `process.kill(pid, 0)`, COI | `ESRCH` | `true`: the root ledger keeps the record for the tree's end |
+| `spawn('timeout', ['10', 'node', 'x.js'])` ended by `SIGKILL` (GNU 9.7) | the program goes on | it ends too, as on `main` |
 | the program writes to a pipe `exec` closed at its `timeout` | `EPIPE` | the bytes are dropped |
 
 ## Next

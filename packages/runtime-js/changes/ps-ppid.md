@@ -1,3 +1,3 @@
-- `concurrently -k` and `tree-kill` end a program through its `SIGTERM` listener: `ps -o pid --no-headers --ppid <pid>` works, and a signal to an `sh` child ends `sh` alone, as in Node; after `exec` (`sh -c 'exec node server.js'`) it is the program's.
+- `concurrently -k` and `tree-kill` end a program through its `SIGTERM` listener: `ps -o pid --no-headers --ppid <pid>` works, and a signal to an `sh` child ends `sh` alone, as in Node; after `exec` (`sh -c 'exec node server.js'`), and of `env` and `timeout`, it is the program's.
 - A signal that comes while a program does its last work no longer runs its listener: the program ends, as in Node.
 - `exec` and `execFile` ended by `timeout`, `maxBuffer` or an `AbortSignal` close the child's output first, as Node: a program the child leaves behind does not hold the callback, nor `execSync` and `spawnSync`.

@@ -247,7 +247,9 @@ function commandProgram(
   args: readonly string[],
   options: ShellChildCommandOptions,
 ): ChildCommandLookup {
-  const line = [name, ...args.map(literal)].join(' ');
+  // `env` becomes its program, `timeout` passes signals to it.
+  const exec = name === 'env' || name === 'timeout' ? ['exec'] : [];
+  const line = [...exec, name, ...args.map(literal)].join(' ');
   return { kind: 'program', run: (io) => runSh({ text: line, command: true }, options, io) };
 }
 

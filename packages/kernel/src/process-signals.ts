@@ -88,11 +88,17 @@ export class SignalDelivery {
     if (record.replacedBy !== undefined)
       return this.#table.send(record.replacedBy, signal) === 'ok';
     if (deliver(record, signal) || IGNORED.has(signal)) return true;
-    if (record.dieAlone && this.#descendants(record).length > 1) {
-      this.dying(record, signal);
-      record.dieAlone(signal);
-    } else this.#table.end(record, signal);
+    if (record.dieAlone && this.#descendants(record).length > 1) this.#alone(record, signal);
+    else this.#table.end(record, signal);
     return true;
+  }
+
+  /** What it stands for since `exec` dies with it. */
+  #alone(record: ProcessRecord, signal: SignalName): void {
+    this.dying(record, signal);
+    record.dieAlone?.(signal);
+    for (const of of [...this.#table.processes()])
+      if (of.replacedBy === record.pid) this.#alone(of, signal);
   }
 
   /** It died of `signal`, unless it had died of another: its program stops where it runs, its record goes on for its descendants. */
