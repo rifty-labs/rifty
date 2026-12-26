@@ -10,30 +10,57 @@ import type { FsStat } from '@riftydev/vfs';
 import { NotImplementedError } from '@riftydev/vfs/internal';
 import { RIFTY_ACCOUNT } from './machine-identity.ts';
 
-export class Stats {
+const isType = (stats: { readonly mode: number | bigint }, type: number): boolean =>
+  (Number(stats.mode) & 0o170000) === type;
+
+/** Node's `StatsBase`. */
+abstract class StatsBase {
+  declare abstract mode: number | bigint;
+  declare atime: Date;
+  declare mtime: Date;
+  declare ctime: Date;
+  declare birthtime: Date;
+  isDirectory(): boolean {
+    return isType(this, 0o40000);
+  }
+  isFile(): boolean {
+    return isType(this, 0o100000);
+  }
+  isBlockDevice(): boolean {
+    return isType(this, 0o60000);
+  }
+  isCharacterDevice(): boolean {
+    return isType(this, 0o20000);
+  }
+  isSymbolicLink(): boolean {
+    return isType(this, 0o120000);
+  }
+  isFIFO(): boolean {
+    return isType(this, 0o10000);
+  }
+  isSocket(): boolean {
+    return isType(this, 0o140000);
+  }
+}
+
+export class Stats extends StatsBase {
   dev = 1;
-  ino: number;
   mode: number;
   nlink: number;
   uid: number;
   gid: number;
   rdev = 0;
   blksize = 4096;
-  blocks: number;
+  ino: number;
   size: number;
-  mtimeMs: number;
+  blocks: number;
   atimeMs: number;
+  mtimeMs: number;
   ctimeMs: number;
   birthtimeMs: number;
-  declare atime: Date;
-  declare mtime: Date;
-  declare ctime: Date;
-  declare birthtime: Date;
-  private readonly _isFile: boolean;
-  private readonly _isDirectory: boolean;
-  private readonly _isSymbolicLink: boolean;
   /** `vs.mode`: the VFS's permission bits (the type from the kind), or a whole mode (stdio). */
   constructor(vs: FsStat) {
+    super();
     const missing = !vs.isFile && !vs.isDirectory && !vs.isSymbolicLink && vs.mode === undefined;
     if (!missing && (!vs.metadata || vs.atime === undefined || vs.nlink === undefined)) {
       throw new NotImplementedError('fs.Stats.metadata', 'FsSync provider lacks entry metadata');
@@ -64,34 +91,10 @@ export class Stats {
         : type | (vs.mode as number);
     this.nlink = vs.nlink ?? 0;
     this.blocks = Math.ceil(this.size / 512);
-    this._isFile = vs.isFile;
-    this._isDirectory = vs.isDirectory;
-    this._isSymbolicLink = vs.isSymbolicLink === true;
     if (missing) {
       this.dev = 0;
       this.blksize = 0;
     }
-  }
-  isFile(): boolean {
-    return this._isFile;
-  }
-  isDirectory(): boolean {
-    return this._isDirectory;
-  }
-  isSymbolicLink(): boolean {
-    return this._isSymbolicLink;
-  }
-  isBlockDevice(): boolean {
-    return false;
-  }
-  isCharacterDevice(): boolean {
-    return (this.mode & 0o170000) === 0o20000;
-  }
-  isFIFO(): boolean {
-    return (this.mode & 0o170000) === 0o10000;
-  }
-  isSocket(): boolean {
-    return (this.mode & 0o170000) === 0o140000;
   }
 }
 
@@ -99,13 +102,12 @@ export interface StatOptions {
   bigint?: boolean;
 }
 
-const S_IFMT = 0o170000n;
 /** ms (fractional) → ns, exact to the ns the ms value carries. */
 function nsOf(ms: number): bigint {
   const whole = Math.floor(ms);
   return BigInt(whole) * 1_000_000n + BigInt(Math.round((ms - whole) * 1e6));
 }
-function dateAccessor(field: 'atime' | 'mtime' | 'ctime' | 'birthtime'): PropertyDescriptor {
+function dateAccessor(field: (typeof TIMES)[number]): PropertyDescriptor {
   const ms = `${field}Ms` as const;
   return {
     enumerable: true,
@@ -121,76 +123,58 @@ function dateAccessor(field: 'atime' | 'mtime' | 'ctime' | 'birthtime'): Propert
   };
 }
 
+const COUNTS = [
+  'dev',
+  'mode',
+  'nlink',
+  'uid',
+  'gid',
+  'rdev',
+  'blksize',
+  'ino',
+  'size',
+  'blocks',
+] as const;
+const TIMES = ['atime', 'mtime', 'ctime', 'birthtime'] as const;
+
 /** Node's `{ bigint: true }` shape: every number field a bigint, plus `*Ns`. */
-export class BigIntStats {
-  dev: bigint;
-  mode: bigint;
-  nlink: bigint;
-  uid: bigint;
-  gid: bigint;
-  rdev: bigint;
-  blksize: bigint;
-  ino: bigint;
-  size: bigint;
-  blocks: bigint;
-  atimeMs: bigint;
-  mtimeMs: bigint;
-  ctimeMs: bigint;
-  birthtimeMs: bigint;
-  atimeNs: bigint;
-  mtimeNs: bigint;
-  ctimeNs: bigint;
-  birthtimeNs: bigint;
-  declare atime: Date;
-  declare mtime: Date;
-  declare ctime: Date;
-  declare birthtime: Date;
+export class BigIntStats extends StatsBase {
+  declare dev: bigint;
+  declare mode: bigint;
+  declare nlink: bigint;
+  declare uid: bigint;
+  declare gid: bigint;
+  declare rdev: bigint;
+  declare blksize: bigint;
+  declare ino: bigint;
+  declare size: bigint;
+  declare blocks: bigint;
+  declare atimeMs: bigint;
+  declare mtimeMs: bigint;
+  declare ctimeMs: bigint;
+  declare birthtimeMs: bigint;
+  declare atimeNs: bigint;
+  declare mtimeNs: bigint;
+  declare ctimeNs: bigint;
+  declare birthtimeNs: bigint;
   constructor(s: Stats) {
-    this.dev = BigInt(s.dev);
-    this.mode = BigInt(s.mode);
-    this.nlink = BigInt(s.nlink);
-    this.uid = BigInt(s.uid);
-    this.gid = BigInt(s.gid);
-    this.rdev = BigInt(s.rdev);
-    this.blksize = BigInt(s.blksize);
-    this.ino = BigInt(s.ino);
-    this.size = BigInt(s.size);
-    this.blocks = BigInt(s.blocks);
-    this.atimeNs = nsOf(s.atimeMs);
-    this.mtimeNs = nsOf(s.mtimeMs);
-    this.ctimeNs = nsOf(s.ctimeMs);
-    this.birthtimeNs = nsOf(s.birthtimeMs);
-    this.atimeMs = this.atimeNs / 1_000_000n;
-    this.mtimeMs = this.mtimeNs / 1_000_000n;
-    this.ctimeMs = this.ctimeNs / 1_000_000n;
-    this.birthtimeMs = this.birthtimeNs / 1_000_000n;
-  }
-  isFile(): boolean {
-    return (this.mode & S_IFMT) === 0o100000n;
-  }
-  isDirectory(): boolean {
-    return (this.mode & S_IFMT) === 0o40000n;
-  }
-  isSymbolicLink(): boolean {
-    return (this.mode & S_IFMT) === 0o120000n;
-  }
-  isBlockDevice(): boolean {
-    return (this.mode & S_IFMT) === 0o60000n;
-  }
-  isCharacterDevice(): boolean {
-    return (this.mode & S_IFMT) === 0o20000n;
-  }
-  isFIFO(): boolean {
-    return (this.mode & S_IFMT) === 0o10000n;
-  }
-  isSocket(): boolean {
-    return (this.mode & S_IFMT) === 0o140000n;
+    super();
+    // Indexed: a program may replace the array methods.
+    for (let i = 0; i < COUNTS.length; i++) {
+      const name = COUNTS[i] as (typeof COUNTS)[number];
+      this[name] = BigInt(s[name]);
+    }
+    for (let i = 0; i < TIMES.length * 2; i++) {
+      const name = TIMES[i % TIMES.length] as (typeof TIMES)[number];
+      const ns = nsOf(s[`${name}Ms`]);
+      if (i < TIMES.length) this[`${name}Ms`] = ns / 1_000_000n;
+      else this[`${name}Ns`] = ns;
+    }
   }
 }
-for (const f of ['atime', 'mtime', 'ctime', 'birthtime'] as const) {
-  Object.defineProperty(Stats.prototype, f, dateAccessor(f));
-  Object.defineProperty(BigIntStats.prototype, f, dateAccessor(f));
-}
+for (const name of TIMES)
+  for (const { prototype } of [Stats, BigIntStats])
+    Object.defineProperty(prototype, name, dateAccessor(name));
 
 /** The one shaping step every stat surface takes after its stat succeeded. */
 export function shapeStats(s: Stats, options: StatOptions | undefined): Stats | BigIntStats {

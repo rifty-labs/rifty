@@ -1,6 +1,6 @@
 import { nodeEventsShared, primordials } from '@riftydev/io';
 import {
-  type DomainHook,
+  type DomainCallbacks,
   type DomainRuns,
   asyncContext,
   asyncLocalStorage,
@@ -33,7 +33,7 @@ export function carryDomains(
   active: () => Domain | null | undefined,
   /** Ends the process: its run leaves as any other. */
   isExit: (error: unknown) => boolean,
-  hook: DomainHook,
+  hook: DomainCallbacks,
 ): DomainCarrier {
   asyncLocalStorage(); // frames from here on
   const AsyncContextFrame = nodeEventsShared('internal/async_context_frame') as unknown as new (
@@ -122,7 +122,29 @@ export function carryDomains(
   const put = (frame: object | null): void => {
     current = frame as Frame | null;
   };
-  asyncContext.domains = { run, put, hook };
+  let ids = 0;
+  const collected = new primordials.SafeFinalizationRegistry<number>(hook.destroy);
+  asyncContext.domains = {
+    run,
+    put,
+    microtask(callback) {
+      const frame = read();
+      return () => {
+        asyncContext.c = frame;
+        try {
+          callback();
+        } finally {
+          asyncContext.c = null;
+        }
+      };
+    },
+    hook: {
+      ...hook,
+      on: () => true,
+      id: () => ++ids,
+      register: (resource, id) => collected.register(resource, id),
+    },
+  };
 
   const own = <T>(value: T): T => {
     const domain = active();

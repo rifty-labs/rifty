@@ -1,6 +1,6 @@
 import type { ParityCase } from '../../src/types.ts';
 
-// vinyl-fs writes the dates of a `Stats` it was given (`file.stat.mtime = …`).
+// The fields, and who holds what. vinyl-fs writes the dates of a `Stats` it was given (`file.stat.mtime = …`).
 const c: ParityCase = {
   setup: { files: { 'f.txt': 'x' } },
   code: `
@@ -8,6 +8,8 @@ const c: ParityCase = {
     const names = ['atime', 'mtime', 'ctime', 'birthtime'];
     for (const options of [{}, { bigint: true }]) {
       const stat = fs.statSync('f.txt', options);
+      const base = Object.getPrototypeOf(Object.getPrototypeOf(stat));
+      console.log(Object.keys(stat).join(), Object.getOwnPropertyNames(base).join());
       console.log(names.map((name) => Object.keys(stat).includes(name) + ' ' + (name in stat)).join());
       const shape = (holder) => JSON.stringify(names.map((name) => {
         const d = Object.getOwnPropertyDescriptor(holder, name);

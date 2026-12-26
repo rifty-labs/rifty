@@ -41,8 +41,8 @@ export const ALLOWED = [
   ],
   [
     'packages/io/src/util/async-context.ts',
-    7,
-    'The guest’s own `queueMicrotask`, wrapped to keep its frame; no call of rifty’s',
+    6,
+    'The guest’s own `queueMicrotask`, wrapped to keep its frame; the capture rifty’s own calls use, and the end of a frame set in a run nothing carries',
   ],
   [
     'packages/io/src/events/bindings.ts',
@@ -76,7 +76,7 @@ export const ALLOWED = [
     2,
     'marks the end of a settled reaction; runs no guest code',
   ],
-  ['packages/io/src/util/turn.ts', 2, 'the queues deferral.ts schedules on'],
+  ['packages/io/src/util/turn.ts', 4, 'the queues deferral.ts schedules on'],
   [
     'packages/io/src/streams/pipeline.ts',
     2,
@@ -124,7 +124,7 @@ export const ALLOWED = [
   ],
   [
     'packages/runtime-js/src/builtins/next-tick.ts',
-    1,
+    2,
     'the tick queue’s drain; `nextTick` refuses before it',
   ],
   ['packages/runtime-js/src/builtins/timers.ts', 1, 'a reference handed on, not a deferral'],

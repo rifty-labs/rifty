@@ -5,3 +5,6 @@
 - An error thrown in an `fs` callback reaches `'uncaughtException'` before the ticks and promise jobs that callback queued.
 - An error thrown in a `'data'` listener of a child's `stdout`/`stderr` reaches `'uncaughtException'`; it was lost.
 - `@riftydev/runtime-js/node-domain.js`: a file the first `require('domain')` reads (ADR-0640).
+- `fs.Stats` has Node's own fields in Node's order; rifty's `_isFile`, `_isDirectory` and `_isSymbolicLink` are gone from `Object.keys` and `JSON.stringify`.
+- `process.nextTick` runs its callbacks after a program replaced `globalThis.queueMicrotask`; they were lost, and the program ended with exit 0 and no output.
+- `fs.read`, `fs.write`, `fs.readv` and `fs.writev` answer after a program replaced `Promise.prototype.then`.

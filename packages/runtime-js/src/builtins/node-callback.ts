@@ -1,15 +1,19 @@
 import type { Readable } from '@riftydev/io';
-import { bindFrame, closeTurn, openTurn, turnMustWait } from '@riftydev/io/internal';
+import {
+  bindFrame,
+  closeTurn,
+  enqueueMicrotask,
+  openTurn,
+  turnMustWait,
+} from '@riftydev/io/internal';
 import { dispatchUncaughtException, undispatchedRethrowSlot } from './process-lifecycle-events.ts';
-
-const queueMicrotaskPrimordial = globalThis.queueMicrotask.bind(globalThis);
 
 /** A callback threw: reported at once, as in Node, before the ticks and promise jobs it queued. */
 function uncaught(error: unknown): void {
   const { kind } = dispatchUncaughtException(error, 'uncaughtException');
   if (kind === 'unhandled') undispatchedRethrowSlot().pending = { error };
   else if (kind !== 'no-process') return;
-  queueMicrotaskPrimordial(() => {
+  enqueueMicrotask(() => {
     throw error;
   });
 }
@@ -35,11 +39,5 @@ export function runNodeCallback<A extends unknown[]>(
 /** A child's output into its stream, in the frame of now: what a listener throws is uncaught. */
 export function pushInto(stream: Readable): (chunk: unknown) => void {
   const push = bindFrame((chunk: unknown) => stream.push(chunk));
-  return (chunk) => {
-    try {
-      push(chunk);
-    } catch (error) {
-      uncaught(error);
-    }
-  };
+  return (chunk) => runNodeCallback(push, chunk);
 }

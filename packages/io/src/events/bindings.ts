@@ -36,13 +36,8 @@ import {
   nodeInternals,
   utilBinding,
 } from '../internals/bindings.ts';
-import { type SafeFinalizationRegistryLike, primordials } from '../primordials/node-primordials.ts';
-import {
-  type DomainHook,
-  type DomainRuns,
-  asyncContext,
-  enterFrame,
-} from '../util/async-context.ts';
+import { primordials } from '../primordials/node-primordials.ts';
+import { type DomainHook, asyncContext, enterFrame } from '../util/async-context.ts';
 import createNodeEvents from './generated/node-events.js';
 
 /** The `process` members called. */
@@ -129,30 +124,28 @@ const hostEventTarget = (host: Host): NodeEventTarget => ({
  * `asyncId()`/`triggerAsyncId()` throw by name (`util/async-resource.ts`).
  */
 const asyncHooksBinding = (): Mod => {
-  const hooked = (): boolean => asyncContext.domains !== undefined;
-  /** Asked for only where `hooked()`. */
-  const hook = (): DomainHook => (asyncContext.domains as DomainRuns).hook;
-  let ids = 0;
-  let collected: SafeFinalizationRegistryLike<number> | undefined;
+  const call =
+    (name: keyof DomainHook) =>
+    (...args: unknown[]): unknown => {
+      const hook = asyncContext.domains?.hook;
+      return hook === undefined ? 0 : P().ReflectApply(hook[name] as () => unknown, hook, args);
+    };
+  const on = call('on');
   return {
     symbols: {
       async_id_symbol: P().Symbol('async_id_symbol'),
       trigger_async_id_symbol: P().Symbol('trigger_async_id_symbol'),
     },
-    newAsyncId: (): number => (hooked() ? ++ids : 0),
+    newAsyncId: call('id'),
     getDefaultTriggerAsyncId: (): number => 0,
-    emitInit: (id: number, type: string, trigger: number, resource: object): void =>
-      hook().init(id, type, trigger, resource),
-    emitBefore: (id: number): void => asyncContext.domains?.hook.before(id),
-    emitAfter: (id: number): void => hook().after(id),
-    emitDestroy: (id: number): void => asyncContext.domains?.hook.destroy(id),
-    registerDestroyHook(resource: object, id: number): void {
-      collected ??= new (P().SafeFinalizationRegistry)(hook().destroy);
-      collected.register(resource, id);
-    },
-    hasAsyncIdStack: hooked,
-    initHooksExist: hooked,
-    destroyHooksExist: hooked,
+    emitInit: call('init'),
+    emitBefore: call('before'),
+    emitAfter: call('after'),
+    emitDestroy: call('destroy'),
+    registerDestroyHook: call('register'),
+    hasAsyncIdStack: on,
+    initHooksExist: on,
+    destroyHooksExist: on,
   };
 };
 
@@ -264,6 +257,7 @@ export const nodeShapeMode = (): symbol | undefined => shapeMode;
 export function nodeEventsShared(
   id:
     | 'async_hooks'
+    | 'events'
     | 'internal/async_context_frame'
     | 'internal/async_local_storage/async_context_frame'
     | 'internal/errors'

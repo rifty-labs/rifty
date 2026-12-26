@@ -358,16 +358,18 @@ class Timeout {
         let returned = false;
         // With a domain made, `run` stands for the frame's change and puts it back itself.
         const { c: frame, domains } = asyncContext;
-        if (domains === undefined) asyncContext.c = frameOf(timer);
         try {
-          const args = timer._timerArgs;
-          if (args === undefined && typeof callback !== 'function')
+          const args = timer._timerArgs ?? [];
+          if (timer._timerArgs === undefined && typeof callback !== 'function')
             throw new primordials.TypeError('timer._onTimeout is not a function');
-          if (domains === undefined) reflectApply(callback, timer, args === undefined ? [] : args);
-          else domains.run(frameOf(timer), callback, timer, args === undefined ? [] : args);
+          if (domains) domains.run(frameOf(timer), callback, timer, args);
+          else {
+            asyncContext.c = frameOf(timer);
+            reflectApply(callback, timer, args);
+          }
           returned = true;
         } finally {
-          if (domains === undefined) asyncContext.c = frame;
+          if (!domains) asyncContext.c = frame;
           scope.currentId = previous;
           const repeat = timer._repeat;
           if (repeat && timer._idleTimeout !== -1 && !dying(timer)) {
@@ -508,17 +510,19 @@ function runImmediate(item: ImmediateItem): void {
   const turn = openTurn();
   let returned = false;
   const { c: previous, domains } = asyncContext;
-  if (domains === undefined) asyncContext.c = item.frame;
   try {
     const { child } = item.scope;
     // Inside the frame: the child's `'uncaughtException'` listeners run in it too.
     const run = child && (() => child.invoke(() => reflectApply(callback, item.handle, item.args)));
-    if (domains !== undefined) domains.run(item.frame, run ?? callback, item.handle, item.args);
-    else if (run) run();
-    else reflectApply(callback, item.handle, item.args);
+    if (domains) domains.run(item.frame, run ?? callback, item.handle, item.args);
+    else {
+      asyncContext.c = item.frame;
+      if (run) run();
+      else reflectApply(callback, item.handle, item.args);
+    }
     returned = true;
   } finally {
-    if (domains === undefined) asyncContext.c = previous;
+    if (!domains) asyncContext.c = previous;
     item.handle._onImmediate = null;
     closeTurn(turn, returned);
   }

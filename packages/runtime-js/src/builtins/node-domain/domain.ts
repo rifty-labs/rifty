@@ -3,8 +3,8 @@
  * the async context frame (`carryDomains`), which plays `async_hooks`' part. This file, what is beside
  * it and Node's are `node-domain.js` (`tools/publishing/generate-node-domain.mjs`); `index.ts` reads it.
  */
-import { EventEmitter, nodeEventsShared, primordials } from '@riftydev/io';
-import type { DomainHook } from '@riftydev/io/internal';
+import { nodeEventsShared, primordials } from '@riftydev/io';
+import type { DomainCallbacks } from '@riftydev/io/internal';
 import { nodeError } from '../../internal/node-validators.ts';
 import { exitStateOf, isRiftyProcessExit } from '../process-lifecycle-events.ts';
 import { publicNodeProcess } from '../process-public.ts';
@@ -51,7 +51,7 @@ export function nodeDomain(): object {
   const process = publicNodeProcess() as { domain?: DomainEmitter | null };
   let own = <T>(value: T): T => value;
   /** `new Domain` enables it, as in Node: a program that only loads the module pays nothing. */
-  const enable = (hook: DomainHook): void => {
+  const enable = (hook: DomainCallbacks): void => {
     const hooks = exitStateOf(process)?.uncaught;
     if (hooks === undefined || hooks.domains !== null) return;
     const carrier = carryDomains(() => process.domain, isRiftyProcessExit, hook);
@@ -66,8 +66,8 @@ export function nodeDomain(): object {
     };
   };
   const modules: Readonly<Record<string, unknown>> = {
-    events: EventEmitter,
-    async_hooks: { createHook: (hook: DomainHook) => ({ enable: () => enable(hook) }) },
+    events: nodeEventsShared('events'),
+    async_hooks: { createHook: (hook: DomainCallbacks) => ({ enable: () => enable(hook) }) },
     // Node's own native handles call back through it (`MakeCallback`); rifty has none.
     'internal/async_hooks': { useDomainTrampoline() {} },
     'internal/errors': {

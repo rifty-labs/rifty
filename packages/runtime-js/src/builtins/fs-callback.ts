@@ -18,8 +18,16 @@ export function cbOf(cb: unknown, name = 'cb'): AnyCallback {
   return cb as AnyCallback;
 }
 
-/** `cb(null, value)` (`cb(null)` when `voided`) or `cb(error)` once `run` settles. */
-export function deliver(cb: AnyCallback, run: Promise<unknown>, voided = false): void {
+/**
+ * `cb(null, value)` (`cb(null)` when `voided`; `cb(null, value, also)` for the calls that also give
+ * their buffer) or `cb(error)` once `run` settles.
+ */
+export function deliver(
+  cb: AnyCallback,
+  run: Promise<unknown>,
+  voided = false,
+  also?: unknown,
+): void {
   const owner = sameRealmCallbacks();
   const given = cb as unknown as Delivered;
   const fn = asyncContext.active ? bindFrame(given) : given;
@@ -27,7 +35,11 @@ export function deliver(cb: AnyCallback, run: Promise<unknown>, voided = false):
   // The engine's `then`: the callback runs in its own frame, not in a promise job's.
   primordials.PromisePrototypeThen(
     run,
-    (value) => (voided ? runNodeCallback(callback, null) : runNodeCallback(callback, null, value)),
+    (value) => {
+      if (voided) runNodeCallback(callback, null);
+      else if (also === undefined) runNodeCallback(callback, null, value);
+      else runNodeCallback(callback, null, value, also);
+    },
     (error) => runNodeCallback(callback, error),
   );
 }

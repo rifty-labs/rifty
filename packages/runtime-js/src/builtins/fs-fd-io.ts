@@ -11,10 +11,8 @@ import { withSyscall } from './fs-errors.ts';
 import { readSync, writeSync } from './fs-fd-sync.ts';
 import { getFd, validatedFd } from './fs-fd.ts';
 import { ioTurn, stillInFlight } from './fs-io-turn.ts';
-import { runNodeCallback } from './node-callback.ts';
 import { byteLengthOf, bytesOf, isView } from './view-bytes.ts';
 const { Uint8Array } = globalThis;
-type Callback = (...args: unknown[]) => unknown;
 
 /** The store's durability for the fd's file: `undefined` = durable now; a promise = later. */
 function durability(fd: number, syscall: 'fsync' | 'fdatasync'): Promise<void> | undefined {
@@ -149,26 +147,30 @@ export function readViewsSync(fd: number, views: readonly Uint8Array[], position
 export function writev(fd: number, buffers: unknown, position: unknown, cb?: unknown): void {
   validatedFd(fd);
   const views = heldViews(viewsOf(buffers), 'fs.writev');
-  const done = cbOf(cb || position) as unknown as Callback;
+  const done = cbOf(cb || position);
   const at = positionOf(position);
   // The bytes as they are when the write runs, as Node's request reads the buffers.
-  ioTurn(() => {
-    const now = views();
-    return now.length === 0 ? 0 : writeViewsSync(fd, now, at);
-  }).then(
-    (n) => runNodeCallback(done, null, n, buffers),
-    (error: unknown) => runNodeCallback(done, error),
+  deliver(
+    done,
+    ioTurn(() => {
+      const now = views();
+      return now.length === 0 ? 0 : writeViewsSync(fd, now, at);
+    }),
+    false,
+    buffers,
   );
 }
 
 export function readv(fd: number, buffers: unknown, position: unknown, cb?: unknown): void {
   validatedFd(fd);
   const views = heldViews(viewsOf(buffers), 'fs.readv');
-  const done = cbOf(cb || position) as unknown as Callback;
+  const done = cbOf(cb || position);
   const at = positionOf(position);
-  ioTurn(() => readViewsSync(fd, views(), at)).then(
-    (n) => runNodeCallback(done, null, n, buffers),
-    (error: unknown) => runNodeCallback(done, error),
+  deliver(
+    done,
+    ioTurn(() => readViewsSync(fd, views(), at)),
+    false,
+    buffers,
   );
 }
 

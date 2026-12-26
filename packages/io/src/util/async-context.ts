@@ -5,14 +5,25 @@ export interface DomainRuns {
   readonly run: typeof runInFrame;
   /** `enterFrame`'s: a store changed, the domain did not. */
   readonly put: (frame: object | null) => void;
-  /** The callbacks `lib/domain.js` gave `createHook`: `AsyncResource` calls them. */
+  /** A `queueMicrotask` callback in the frame of now: a job of its own, over before its error is reported. */
+  readonly microtask: (callback: Callback) => Callback;
+  /** What `AsyncResource` calls of Node's `internal/async_hooks`. */
   readonly hook: DomainHook;
 }
-export interface DomainHook {
+/** The callbacks `lib/domain.js` gave `createHook`. */
+export interface DomainCallbacks {
   init(asyncId: number, type: string, triggerAsyncId: number, resource: object): void;
   before(asyncId: number): void;
   after(asyncId: number): void;
   destroy(asyncId: number): void;
+}
+export interface DomainHook extends DomainCallbacks {
+  /** Always `true`: a hook listens. */
+  on(): boolean;
+  /** A new async id. */
+  id(): number;
+  /** `destroy(asyncId)` once `resource` is collected. */
+  register(resource: object, asyncId: number): void;
 }
 
 /**
@@ -28,8 +39,6 @@ export interface AsyncContextCell {
   c: object | null;
   /** Set by the first `AsyncLocalStorage`: until then every frame is `null`. */
   active: boolean;
-  /** The engine's `queueMicrotask`, once `activateAsyncContext` wrapped it: for work that keeps its own frame. */
-  q?: typeof queueMicrotask;
   /** Once the program made a `node:domain` (`carryDomains`). */
   domains?: DomainRuns;
   /** The state of a function resumed now: 0, or `undefined` inside an async generator's `next()`. */
@@ -359,7 +368,8 @@ const warm = (): void => {
 };
 warm();
 
-const enqueue = globalThis.queueMicrotask;
+/** The engine's, for work that keeps its own frame; a program's replacement does not reach it. */
+export const enqueueMicrotask = globalThis.queueMicrotask;
 let ending = false;
 const end = (): void => {
   ending = false;
@@ -370,11 +380,11 @@ const end = (): void => {
  * with that run.
  */
 export function enterFrame(frame: object | null): void {
-  if (cell.domains === undefined) cell.c = frame;
-  else cell.domains.put(frame);
+  if (cell.domains) cell.domains.put(frame);
+  else cell.c = frame;
   if (frame === null || ending) return;
   ending = true;
-  enqueue(end);
+  enqueueMicrotask(end);
 }
 
 type Callback = (...args: unknown[]) => unknown;
@@ -385,7 +395,7 @@ export function runInFrame(
   self: unknown,
   args: unknown[],
 ): unknown {
-  if (cell.domains !== undefined) return cell.domains.run(frame, fn, self, args);
+  if (cell.domains) return cell.domains.run(frame, fn, self, args);
   const previous = cell.c;
   cell.c = frame;
   try {
@@ -410,19 +420,6 @@ function reaction(fn: Callback): Callback {
     cell.c = frame;
     try {
       return inFrame(fn(value));
-    } finally {
-      cell.c = null;
-    }
-  };
-}
-
-/** As Node's `runMicrotask`: a job of its own, over before its error is reported. */
-function microtask(callback: Callback): () => void {
-  const frame = cell.c;
-  return () => {
-    cell.c = frame;
-    try {
-      callback();
     } finally {
       cell.c = null;
     }
@@ -477,13 +474,16 @@ export function activateAsyncContext(): void {
     }.resolve,
   );
   const enqueueOwn = holder.queueMicrotask as (fn: unknown) => void;
-  cell.q = enqueueOwn as typeof queueMicrotask;
   define(
     holder,
     'queueMicrotask',
     {
       queueMicrotask(callback: unknown) {
-        enqueueOwn(typeof callback === 'function' ? microtask(callback as Callback) : callback);
+        enqueueOwn(
+          typeof callback === 'function'
+            ? (cell.domains?.microtask ?? bindFrame)(callback as Callback)
+            : callback,
+        );
       },
     }.queueMicrotask,
   );

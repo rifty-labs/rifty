@@ -8,7 +8,7 @@
  * their turn: `openTurn` … `closeTurn` in the function itself where a guest can read its stack.
  * Without `scheduler.postTask` every function here just runs its argument (compat `process.md`).
  */
-import { asyncContext } from './async-context.ts';
+import { enqueueMicrotask } from './async-context.ts';
 import { type CpuReading, cpuAsked, cpuStretch, readCpuTime } from './cpu-time.ts';
 
 type Run = () => void;
@@ -69,15 +69,14 @@ function ticksWait(): boolean {
 
 /** A step Node schedules with `process.nextTick`. */
 export function queueTick(run: Run): void {
-  if (!installed() || typeof run !== 'function') (asyncContext.q ?? queueMicrotask)(run);
+  if (!installed() || typeof run !== 'function') enqueueMicrotask(run);
   else turns.queues[0]!.push(run);
 }
 
 /** A completion the event loop delivers, some microtasks from now. */
 export function queueTurn(run: Run): void {
-  const enqueue = asyncContext.q ?? queueMicrotask;
-  if (!installed() || typeof run !== 'function') enqueue(run);
-  else enqueue(() => enterTurn(run));
+  if (!installed() || typeof run !== 'function') enqueueMicrotask(run);
+  else enqueueMicrotask(() => enterTurn(run));
 }
 
 function hop(run: Run): void {

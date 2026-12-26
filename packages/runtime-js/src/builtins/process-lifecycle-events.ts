@@ -3,7 +3,7 @@
  * listeners before any terminal path. Another bundle reaches the state via the `Symbol.for` slot.
  */
 import { kEnhanceStackBeforeInspector, primordials, setProcessEndingProbe } from '@riftydev/io';
-import { closeTurn, notePromise, openTurn } from '@riftydev/io/internal';
+import { closeTurn, enqueueMicrotask, notePromise, openTurn } from '@riftydev/io/internal';
 import { assertGuestAlive, isGuestDead } from '@riftydev/kernel/internal';
 import { defineData } from '../internal/primordial-error.ts';
 import { endUnsettledEntry } from './entry-unsettled-await.ts';
@@ -22,8 +22,6 @@ import {
 const NODE_PROCESS_LIFECYCLE = Symbol.for('rifty.runtime-js.process-lifecycle.v1');
 const UNDISPATCHED_RETHROW = Symbol.for('rifty.runtime-js.process-undispatched-rethrow.v1');
 const RIFTY_PROCESS_EXIT = 'RIFTY_PROCESS_EXIT';
-
-const queueMicrotaskPrimordial = globalThis.queueMicrotask.bind(globalThis);
 
 export type UncaughtOrigin = 'uncaughtException' | 'unhandledRejection';
 /**
@@ -512,7 +510,7 @@ export function leaveNodeProcessFatalReport(error: unknown, canceled: ReportCanc
   const exit = lifecycleTarget(undefined)?.exit;
   if (exit === undefined) return;
   exit.openReport(error, canceled);
-  queueMicrotaskPrimordial(() => exit.settleReports());
+  enqueueMicrotask(() => exit.settleReports());
 }
 
 /** `value` is rifty's exit signal (`isRiftyProcessExit`), taken as one: the process ends. */
@@ -667,7 +665,7 @@ export function undispatchedRethrowSlot(): UndispatchedRethrowSlot {
 /** Hand an already-dispatched fatal to the realm `error` trap without dispatching again. */
 export function rethrowUndispatched(error: unknown): void {
   undispatchedRethrowSlot().pending = { error };
-  queueMicrotaskPrimordial(() => {
+  enqueueMicrotask(() => {
     throw error;
   });
 }

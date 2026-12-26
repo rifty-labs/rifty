@@ -219,7 +219,6 @@ const P1_LIVE = [
   'Map.prototype.set',
   'Math.min',
   'Number.isInteger',
-  'Promise.prototype.then',
   'String.prototype.endsWith',
   'String.prototype.includes',
   'String.prototype.startsWith',

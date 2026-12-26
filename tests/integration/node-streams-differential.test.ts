@@ -58,6 +58,8 @@ const NODE_OBJECT =
 const OTHER_MODULE =
   'live Node and the core on Node bindings are equal; the rifty column differs by a rifty module that is not over the core and has no host here: ';
 const NOT_RUN: Readonly<Record<string, string>> = {
+  'p1-intrinsics-replaced: Promise.prototype.then throws':
+    "this harness's tsx is still compiling its wasm lexer, whose promise calls the live `then`; the isolate runs the row, equal (isolate-host/tests/stream-core.test.ts)",
   'g-child-release': `${OTHER_MODULE}child_process's same-realm child (no kernel)`,
   'g-child-stdio': `${OTHER_MODULE}child_process's same-realm child (no kernel)`,
   'g-class-chain': NODE_OBJECT,
@@ -113,14 +115,6 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
       LIVE,
       'Array.prototype.slice throws => A.B.C. 12 hello intrinsics finished:ok\n',
       'Array.prototype.slice throws => threw replaced slice called\n',
-    ),
-  },
-  // fs.open chains through the live Promise.resolve().then.
-  'p1-intrinsics-replaced: Promise.prototype.then throws': {
-    'Promise.prototype.then throws': pin(
-      LIVE,
-      'A.B.C. 12 hello intrinsics finished:ok',
-      'threw replaced then called',
     ),
   },
   'm10-abort-order-leak': {
@@ -292,29 +286,12 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
       'A.B.C. 12 hello intrinsics finished:ok core=[core:Object.onceWrapper core:PassThrough.Duplex core:PassThrough.EventEmitter core:PassThrough.Stream core:PassThrough.Transform core:PassThrough.onclose core:ReadStream.EventEmitter core:ReadStream.Readable core:ReadStream.Stream core:ReadStream.onclose core:Readable.EventEmitter core:Readable.Stream core:Readable.map core:Readable.on core:Readable.onclose core:Readable.removeListener core:Transform.Duplex core:Transform.EventEmitter core:Transform.Stream core:Transform.onclose core:Transform.onend core:Transform.onfinish core:Writable.EventEmitter core:Writable.Stream core:Writable.destroy core:Writable.onclose core:new PassThrough core:new Readable core:new Transform core:new Writable core:readable._destroy] rifty=[rifty:next-tick.ts:Promise.Promise.then]',
     ),
   },
-  // rifty's `process.nextTick` schedules its drain with a live `queueMicrotask` (`process.ts`).
-  'p1-intrinsics-replaced: globalThis.queueMicrotask throws': {
-    'globalThis.queueMicrotask throws': pin(
-      LIVE,
-      'A.B.C. 12 hello intrinsics finished:ok',
-      'threw replaced queueMicrotask called',
-    ),
-  },
   // io's `Buffer.from` copies with a live `set` (`buffer.ts`).
   'p1-intrinsics-replaced: %TypedArray%.prototype.set throws': {
     '%TypedArray%.prototype.set throws': pin(
       LIVE,
       'A.B.C. 12 hello intrinsics finished:ok',
       'threw replaced set called',
-    ),
-  },
-  // A SILENTLY LOST RUN: rifty's `process.nextTick` drains through the live `queueMicrotask`, so no
-  // tick runs and the program ends with exit 0 and no output.
-  'p1-intrinsics-replaced: globalThis.queueMicrotask is a no-op': {
-    stdout: pin(
-      LIVE,
-      'globalThis.queueMicrotask is a no-op => A.B.C. 12 hello intrinsics finished:ok\n',
-      '',
     ),
   },
   // the vfs range read (`vfs/src/fs-sync.ts`) reads `Math.min` live.

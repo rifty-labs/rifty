@@ -41,7 +41,7 @@ const sources = {
   transformError: () => new Writable({ write(c, e, cb) { cb(new Error('from write')); } }).write('x'),
   httpResponse: () => http.get({ port: s.address().port, agent: false }, boom('httpResponse')),
   httpEnd: () => http.get({ port: s.address().port, agent: false }, (r) => r.on('end', boom('httpEnd')).resume()),
-  httpRefused: () => http.get({ port: 1, agent: false }),
+  httpRefused: () => http.get({ host: '127.0.0.1', port: 1, agent: false }),
   httpListen: () => { const l = http.createServer(); l.listen(0, () => { l.close(); boom('httpListen')(); }); },
   httpRequest: () => { const l = http.createServer((req, res) => { res.end(); l.close(); boom('httpRequest')(); }); l.listen(0, () => other.run(() => http.get({ port: l.address().port, agent: false }, (r) => r.resume()))); },
   httpRequestEnd: () => { const l = http.createServer((req, res) => { req.on('end', () => { res.end(); l.close(); boom('httpRequestEnd')(); }).resume(); }); l.listen(0, () => other.run(() => http.get({ port: l.address().port, agent: false }, (r) => r.resume()))); },
