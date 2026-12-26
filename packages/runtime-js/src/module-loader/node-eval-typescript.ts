@@ -16,19 +16,36 @@ export interface NodeEvalProgram {
   readonly refusal?: string;
   /** No script by Node's `evalTypeScript`, which compiles before the `--import` preloads run. */
   readonly broken?: true;
+  /** No ES module as written: stripped where Node compiles it, after the preloads. */
+  readonly untried?: true;
 }
 
 /** Node's name for the text, one from stdin included. */
 const strip = (source: string) => stripModuleTypes(source, '[eval]');
 
+/** The JavaScript of a text that is none, or why it is no TypeScript either. */
+function stripped(source: string): Pick<NodeEvalProgram, 'source' | 'refusal'> {
+  try {
+    return { source: strip(source) };
+  } catch (error) {
+    const { code, message } = error as { readonly code?: unknown; readonly message: string };
+    if (code === 'ERR_INVALID_TYPESCRIPT_SYNTAX' || code === 'ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX')
+      return { source, refusal: message };
+    // A host without the stripper cannot tell TypeScript from broken JavaScript.
+    if (error instanceof NotImplementedError)
+      return { source, refusal: `If this is TypeScript: ${message}` };
+    throw error;
+  }
+}
+
 export function nodeEvalProgram(
   source: string,
-  { inputType, typeScript }: Pick<NodeStartupOptions, 'inputType' | 'typeScript'>,
+  { inputType, stripTypes }: Pick<NodeStartupOptions, 'inputType' | 'stripTypes'>,
   /** The host runs ES module source. */
   esModule: boolean,
 ): NodeEvalProgram {
   if (inputType === 'module') return { source, module: true };
-  if (typeScript !== false && inputType?.endsWith('-typescript'))
+  if (stripTypes && inputType?.endsWith('-typescript'))
     return { source: strip(source), module: inputType === 'module-typescript' };
   if (inputType !== undefined || parsesAsJavaScriptScript(source)) return { source, module: false };
   // Node's detection for eval source has no CommonJS wrapper: a script that redeclares `module`
@@ -36,24 +53,18 @@ export function nodeEvalProgram(
   const isWhole = (text: string) =>
     esModule && detectJavaScriptKind(undefined, text, true) === 'esm';
   if (isWhole(source)) return { source, module: true };
-  const module = esModule && isBrokenEsModule(source);
-  if (typeScript === false) return { source, module };
-  let stripped: string;
-  try {
-    stripped = strip(source);
-  } catch (error) {
-    const { code, message } = error as { readonly code?: unknown; readonly message: string };
-    if (code === 'ERR_INVALID_TYPESCRIPT_SYNTAX' || code === 'ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX')
-      return { source, module, broken: true, refusal: message };
-    // A host without the stripper cannot tell TypeScript from broken JavaScript.
-    if (error instanceof NotImplementedError)
-      return { source, module, broken: true, refusal: `If this is TypeScript: ${message}` };
-    throw error;
-  }
-  if (parsesAsJavaScriptScript(stripped)) return { source: stripped, module };
-  return {
-    source: stripped,
-    module: module || isWhole(stripped) || (esModule && isBrokenEsModule(stripped)),
-    broken: true,
-  };
+  if (esModule && isBrokenEsModule(source))
+    return { source, module: true, ...(stripTypes && { untried: true }) };
+  if (!stripTypes) return { source, module: false };
+  const program = stripped(source);
+  if (program.refusal !== undefined) return { ...program, module: false, broken: true };
+  if (parsesAsJavaScriptScript(program.source)) return { ...program, module: false };
+  const module = isWhole(program.source) || (esModule && isBrokenEsModule(program.source));
+  return { ...program, module, broken: true };
 }
+
+/** The text its ES module loader takes. */
+export const nodeEvalModule = (
+  program: NodeEvalProgram,
+): Pick<NodeEvalProgram, 'source' | 'refusal'> =>
+  program.untried ? stripped(program.source) : program;

@@ -7,6 +7,7 @@ export const processFeatures = () => ({
     return true;
   },
   get typescript(): 'strip' | 'transform' | false {
-    return typeScriptAvailable && nodeStartupOptions().typeScript;
+    const { stripTypes, transformTypes } = nodeStartupOptions();
+    return typeScriptAvailable && (transformTypes ? 'transform' : stripTypes && 'strip');
   },
 });

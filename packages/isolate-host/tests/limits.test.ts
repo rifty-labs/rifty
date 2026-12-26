@@ -108,9 +108,9 @@ describe('runCode limits (I4)', () => {
     });
   }, 120_000);
 
-  // README §API: the runtime fits in the least limit the option takes. The isolate pays for the guest
-  // bundle's text, so this reds when that outgrows it. A sandbox `exec` needs about 9:
-  // `scripts/measure-edges.mjs` watches both.
+  // The option's validated minimum, and it works: about 1 MiB of arrays more fits too. No floor is
+  // pinned (the user, 2026-12-06: it moves with the guest bundle's size): `scripts/measure-edges.mjs`
+  // watches README §API's, about 9 for a sandbox `exec`.
   it('at memoryLimitMb 8, the least it takes, the rifty runtime fits', async () => {
     expect(await runCode('console.log(1)', { memoryLimitMb: 8 })).toEqual({
       stdout: '1\n',

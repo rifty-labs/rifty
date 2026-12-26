@@ -63,7 +63,7 @@ describe('amaro.wasm', () => {
   it('is not read for a program that is JavaScript', async () => {
     const { nodeEvalProgram } = await import('../../src/module-loader/node-eval-typescript.ts');
     const program = (source: string) =>
-      nodeEvalProgram(source, { inputType: undefined, typeScript: 'strip' }, true);
+      nodeEvalProgram(source, { inputType: undefined, stripTypes: true }, true);
     for (const source of ['', '1', '#!/usr/bin/env node\n1', 'const module = 1'])
       expect(program(source)).toEqual({ source, module: false });
     for (const source of ['import fs from "fs"; fs', 'export const a = 1', 'await 1'])

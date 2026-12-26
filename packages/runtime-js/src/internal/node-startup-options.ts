@@ -23,8 +23,10 @@ export interface NodeStartupOptions {
   /** `--help`: printed instead of a program, over every option given. */
   readonly help: NodeCommandLine['values'] | undefined;
   readonly inputType: string | undefined;
-  /** `--[no-]strip-types`, `--experimental-transform-types`: what happens to a `.ts`. */
-  readonly typeScript: 'strip' | 'transform' | false;
+  /** `--[no-]strip-types`: a `.ts` is TypeScript. */
+  readonly stripTypes: boolean;
+  /** `--experimental-transform-types`: how it is compiled. */
+  readonly transformTypes: boolean;
   /** `--disable-warning`: codes and names the default printer skips. */
   readonly disabledWarnings: readonly string[];
   /** What this program was told it runs without. */
@@ -45,12 +47,8 @@ function compile(values: NodeCommandLine['values']): NodeStartupOptions {
     check: values.get('--check') === true,
     help: values.get('--help') === true ? values : undefined,
     inputType: values.get('--input-type') as string | undefined,
-    typeScript:
-      values.get('--strip-types') === false
-        ? false
-        : values.get('--experimental-transform-types') === true
-          ? 'transform'
-          : 'strip',
+    stripTypes: values.get('--strip-types') !== false,
+    transformTypes: values.get('--experimental-transform-types') === true,
     disabledWarnings: list('--disable-warning'),
     toldUndelivered: new Set<string>(),
   });

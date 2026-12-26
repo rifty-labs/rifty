@@ -40,11 +40,16 @@ import {
   projectNodeEvalError,
 } from '../module-loader/loader.ts';
 import { mainAt, mainByUrl } from '../module-loader/main-routing.ts';
+import { parsesAsJavaScriptScript } from '../module-loader/node-eval-error.ts';
 import {
   installNodeEvalBuiltinGlobals,
   nodeEvalSource,
 } from '../module-loader/node-eval-globals.ts';
-import { type NodeEvalProgram, nodeEvalProgram } from '../module-loader/node-eval-typescript.ts';
+import {
+  type NodeEvalProgram,
+  nodeEvalModule,
+  nodeEvalProgram,
+} from '../module-loader/node-eval-typescript.ts';
 import type { ModuleAnalysisLookup } from '../module-loader/resolved-module-read.ts';
 import type { TwinSubstitution } from '../module-loader/twin-substitution.ts';
 import { type InspectOptions, followPromise, formatNodeEvalPrintValue } from '../repl/inspect.ts';
@@ -343,7 +348,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     const name = opts.fromStdin ? '[stdin]' : '[eval]';
     const inputType = opts.explicitCommonJs ? 'commonjs' : options.inputType;
     const module = inputType === 'module';
-    const esm = module || (inputType === 'module-typescript' && options.typeScript !== false);
+    const esm = module || (inputType === 'module-typescript' && options.stripTypes);
     if (esm && !opts.esModule) throw nodeOptionGap(`--input-type=${inputType}`);
     // Read before the preloads run: nothing they queue comes before the text.
     const help = options.help && {
@@ -402,10 +407,12 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
         completion = runner.run(source);
       } catch (error) {
         // ADR-0445: a listener-handled eval throw continues with no `-p` result.
-        const outcome = dispatchUncaughtException(error, origin);
+        // What does not compile has its place in the text by then.
+        const project = () => projectNodeEvalError(error, source, 'sync', name, refusal);
+        const failure = parsesAsJavaScriptScript(source) ? undefined : project();
+        const outcome = dispatchUncaughtException(failure ?? error, origin);
         if (outcome.kind === 'exited') throw outcome.signal;
-        if (outcome.kind !== 'handled')
-          throw projectNodeEvalError(error, source, 'sync', name, refusal);
+        if (outcome.kind !== 'handled') throw failure ?? project();
         printCompletion = false;
       }
       const print = printCompletion ? terminalProcess.printer() : undefined;
@@ -533,12 +540,13 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
 async function runNodeEvalModule(
   opts: RunNodeEvalEntryOptions,
   runner: NodeEvalScriptRunner,
-  { source, refusal }: NodeEvalProgram,
+  program: NodeEvalProgram,
 ): Promise<void> {
   if (opts.print) {
     return entryFailed(cannotPrintEsm(), 'uncaughtException');
   }
   await afterPreloads(runner.loader, () => {
+    const { source, refusal } = nodeEvalModule(program);
     startCpuTime();
     const evaluation = runner.importModule(source).then(
       () => {},

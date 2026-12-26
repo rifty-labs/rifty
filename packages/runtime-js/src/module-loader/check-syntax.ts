@@ -77,15 +77,15 @@ function formatOf(vfs: FsSync, path: string): Format {
   return 'commonjs';
 }
 
-interface Place {
-  /** The `<name>:<line>`, source line and caret Node prints before the error. */
+export interface Place {
+  /** The `<name>:<line>`, source line and caret Node prints before the error, an empty line last. */
   readonly head: string;
   readonly message: string;
   readonly pos: number;
 }
 
 /** The token at `pos`: '' at the end, null for what acorn cannot read as one. */
-export function tokenAt(source: string, pos: number): string | null {
+function tokenAt(source: string, pos: number): string | null {
   try {
     const { start, end } = tokenizer(source.slice(pos), { ecmaVersion: 'latest' }).getToken();
     return source.slice(pos + start, pos + end);
@@ -102,7 +102,12 @@ interface PlacingParser {
 }
 
 /** acorn's place of the fault V8 words as `words`; where V8 looks back from it, V8's underline. */
-function placeOf(name: string, source: string, module: boolean, words = ''): Place | null {
+export function placeOf(
+  name: string,
+  source: string,
+  sourceType: 'module' | 'commonjs' | 'script',
+  words = '',
+): Place | null {
   const Base = Parser as unknown as new (options: Options, input: string) => PlacingParser;
   let declared = { start: 0, end: 0 };
   class Placing extends Base {
@@ -114,7 +119,7 @@ function placeOf(name: string, source: string, module: boolean, words = ''): Pla
   const parser = new Placing(
     {
       ecmaVersion: 'latest',
-      sourceType: module ? 'module' : 'commonjs',
+      sourceType,
       allowHashBang: true,
     },
     source,
@@ -139,8 +144,9 @@ function placeOf(name: string, source: string, module: boolean, words = ''): Pla
     else if (words.startsWith('Missing initializer') && declared.end === before.end)
       marked = declared;
     else if (
-      words.startsWith('await is only') &&
-      source.slice(before.start, before.end) === 'await'
+      message.startsWith("'new.target' can") ||
+      words.startsWith('missing ) after') ||
+      (words.startsWith('await is only') && source.slice(before.start, before.end) === 'await')
     )
       marked = before;
     const { line: number, column } = getLineInfo(source, marked.start);
@@ -252,7 +258,7 @@ function faultOf(source: string, format: Format): unknown {
   // A hashbang line is a comment to V8 at the start of input only.
   const body = source.replace(/^#!/u, '//');
   if (format === 'module') {
-    const place = placeOf('', source, true);
+    const place = placeOf('', source, 'module');
     return place === null ? undefined : new SyntaxError(moduleFault(body, place));
   }
   try {
@@ -264,7 +270,7 @@ function faultOf(source: string, format: Format): unknown {
       if (MODULE_SYNTAX.includes(fault.message)) return undefined;
       if (detectJavaScriptKind(undefined, source, true) === 'esm') return undefined;
     }
-    const place = placeOf('', source, false);
+    const place = placeOf('', source, 'commonjs');
     const closed = place && closing(source, place, fault.message);
     return closed ? new SyntaxError(closed) : fault;
   }
@@ -285,6 +291,6 @@ export async function checkNodeSyntax(
   const fault = faultOf(source, format);
   if (fault === undefined) return;
   if (fault instanceof SyntaxError)
-    fault.stack = `${placeOf(name, source, format === 'module', fault.message)?.head ?? `${name}\n\n`}SyntaxError: ${fault.message}`;
+    fault.stack = `${placeOf(name, source, format === 'module' ? 'module' : 'commonjs', fault.message)?.head ?? `${name}\n\n`}SyntaxError: ${fault.message}`;
   throw fault;
 }

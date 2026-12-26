@@ -164,10 +164,12 @@ export async function provePackedCompilerLoading(root, report) {
           ok: true,
           value: 42,
         });
-        assert(
-          !artifact.compiler.some((path) => requests.includes(path)),
-          'JS eval fetched compiler',
-        );
+        // Types are stripped by amaro.wasm.
+        assert.deepEqual(await evaluate('globalThis.__compilerProbe = 43 as number'), {
+          ok: true,
+          value: 43,
+        });
+        assert(!artifact.compiler.some((path) => requests.includes(path)), 'eval fetched compiler');
         const result = await evaluate('', false, 'preload');
         assert.equal(result.ok, !fault);
         assert(

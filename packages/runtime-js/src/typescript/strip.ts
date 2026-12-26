@@ -59,7 +59,7 @@ let warned: object | undefined;
 /** Node's `getTypeScriptParsingMode`, its warning at the first use. */
 function parsingMode(): AmaroOptions['mode'] {
   const options = nodeStartupOptions();
-  if (options.typeScript !== 'transform') return 'strip-only';
+  if (!options.transformTypes) return 'strip-only';
   if (warned !== options) {
     warned = options;
     const { process } = globalThis as {

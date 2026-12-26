@@ -23,7 +23,7 @@ export function safeEndsWith(value: string, suffix: string): boolean {
 const TYPESCRIPT_EXTENSIONS = ['.ts', '.mts', '.cts'] as const;
 
 export function isTypeScriptFile(filePath: string): boolean {
-  if (nodeStartupOptions().typeScript === false) return false;
+  if (!nodeStartupOptions().stripTypes) return false;
   for (let index = 0; index < TYPESCRIPT_EXTENSIONS.length; index += 1) {
     if (safeEndsWith(filePath, TYPESCRIPT_EXTENSIONS[index] as string)) return true;
   }

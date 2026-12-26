@@ -1,19 +1,10 @@
 import { type Node as AcornNode, parse as acornParse } from 'acorn';
 import { firstGuestFrame, markFatalDecorated } from '../builtins/fatal-report.ts';
 import { nodeFatalReportInstalled } from '../builtins/process-lifecycle-events.ts';
-import { tokenAt } from './check-syntax.ts';
+import { placeOf } from './check-syntax.ts';
 
 /** Node's file name of a program with no file: `-e`/`-p` source, the one stdin delivers, an eval Worker's. */
 export type NodeEvalName = '[eval]' | '[stdin]' | '[worker eval]';
-
-interface AcornSyntaxFailure extends Error {
-  readonly loc?: {
-    readonly line: number;
-    readonly column: number;
-  };
-  readonly pos?: number;
-  readonly raisedAt?: number;
-}
 
 export function parsesAsJavaScriptScript(source: string): boolean {
   try {
@@ -97,49 +88,6 @@ function nodeEvalThrowLocation(
   return start === undefined || start === null ? null : { line: start.line, column: start.column };
 }
 
-function nodeEvalSyntaxPrelude(
-  source: string,
-  error: SyntaxError,
-  name: NodeEvalName,
-  refusal: string | undefined,
-): string | null {
-  let parsed: AcornSyntaxFailure | null = null;
-  try {
-    acornParse(source, {
-      ecmaVersion: 'latest',
-      sourceType: 'script',
-      allowAwaitOutsideFunction: false,
-      allowReturnOutsideFunction: false,
-      allowHashBang: true,
-    });
-  } catch (failure) {
-    parsed = failure as AcornSyntaxFailure;
-  }
-  if (parsed === null) return null;
-  let line = parsed?.loc?.line ?? 1;
-  let column = parsed?.loc?.column ?? 0;
-  const token = parsed.pos === undefined ? null : tokenAt(source, parsed.pos);
-  let width =
-    token?.length || Math.max(1, (parsed?.raisedAt ?? column + 1) - (parsed?.pos ?? column));
-  if (
-    error.message === 'Missing initializer in const declaration' &&
-    typeof parsed.pos === 'number'
-  ) {
-    // V8 marks the name; acorn stops at what follows it.
-    const before = source.slice(0, parsed.pos);
-    const binding = /([\p{ID_Continue}$\u200c\u200d]+)\s*$/u.exec(before);
-    if (binding !== null) {
-      const lines = before.slice(0, binding.index).split('\n');
-      line = lines.length;
-      column = lines.at(-1)?.length ?? 0;
-      width = binding[1]?.length ?? 1;
-    }
-  }
-  const lineText = source.split('\n')[line - 1] ?? '';
-  const explanation = refusal === undefined ? '' : `${refusal}\n`;
-  return `${name}:${line}\n${lineText}\n${' '.repeat(column)}${'^'.repeat(width)}\n${explanation}\n`;
-}
-
 function nodeEvalStackThroughUserFrame(stack: string): string | null {
   const lines = stack.split('\n');
   const frameIndex = lines.findIndex((line) =>
@@ -192,9 +140,10 @@ export function projectNodeEvalError(
   }
   const firstLine = (ownStack ?? `${error.name}: ${error.message}`).split('\n')[0] ?? error.message;
   if (error instanceof SyntaxError) {
-    const prelude = nodeEvalSyntaxPrelude(source, error, name, refusal);
-    if (prelude !== null) {
-      error.stack = `${prelude}${firstLine}`;
+    const place = placeOf(name, source, 'script', error.message);
+    if (place !== null) {
+      const head = refusal === undefined ? place.head : `${place.head.slice(0, -1)}${refusal}\n\n`;
+      error.stack = `${head}${firstLine}`;
       markFatalDecorated(error);
       return error;
     }
