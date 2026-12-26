@@ -1,5 +1,5 @@
 /** Node timers, scheduled one host turn at a time. */
-import { browserGlobals, isWorker, primordials, resistingOnceOptions } from '@riftydev/io';
+import { isWorker, primordials, resistingOnceOptions } from '@riftydev/io';
 import {
   type InspectOptions,
   asyncContext,
@@ -360,16 +360,20 @@ class Timeout {
         scope.currentId = timer.#id;
         const turn = openTurn();
         let returned = false;
-        const frame = asyncContext.c;
-        asyncContext.c = frameOf(timer);
+        // With a domain made, `run` stands for the frame's change and puts it back itself.
+        const { c: frame, domains } = asyncContext;
         try {
-          const args = timer._timerArgs;
-          if (args === undefined && typeof callback !== 'function')
+          const args = timer._timerArgs ?? [];
+          if (timer._timerArgs === undefined && typeof callback !== 'function')
             throw new primordials.TypeError('timer._onTimeout is not a function');
-          reflectApply(callback, timer, args === undefined ? [] : args);
+          if (domains) domains.run(frameOf(timer), callback, timer, args);
+          else {
+            asyncContext.c = frameOf(timer);
+            reflectApply(callback, timer, args);
+          }
           returned = true;
         } finally {
-          asyncContext.c = frame;
+          if (!domains) asyncContext.c = frame;
           scope.currentId = previous;
           const repeat = timer._repeat;
           if (repeat && timer._idleTimeout !== -1 && !dying(timer)) {
@@ -513,16 +517,20 @@ function runImmediate(item: ImmediateItem): void {
   if (callback === null) return;
   const turn = openTurn();
   let returned = false;
-  const previous = asyncContext.c;
-  asyncContext.c = item.frame;
+  const { c: previous, domains } = asyncContext;
   try {
     const { child } = item.scope;
     // Inside the frame: the child's `'uncaughtException'` listeners run in it too.
-    if (child) child.invoke(() => reflectApply(callback, item.handle, item.args));
-    else reflectApply(callback, item.handle, item.args);
+    const run = child && (() => child.invoke(() => reflectApply(callback, item.handle, item.args)));
+    if (domains) domains.run(item.frame, run ?? callback, item.handle, item.args);
+    else {
+      asyncContext.c = item.frame;
+      if (run) run();
+      else reflectApply(callback, item.handle, item.args);
+    }
     returned = true;
   } finally {
-    asyncContext.c = previous;
+    if (!domains) asyncContext.c = previous;
     item.handle._onImmediate = null;
     closeTurn(turn, returned);
   }
@@ -614,46 +622,6 @@ export function queueIoCompletion(run: () => void): () => void {
     if (!ioCompletions.delete(id)) return;
     keepaliveUnref();
     if (ioCompletions.size === 0) ioPort.unref?.();
-  };
-}
-
-type PostTask = (run: () => void, options: { priority: 'user-blocking' }) => unknown;
-const scheduler = (browserGlobals() as { scheduler?: { postTask?: PostTask } }).scheduler;
-const postTask = scheduler?.postTask?.bind(scheduler);
-
-/**
- * @internal Queues callbacks of the poll phase: before every timer and immediate an earlier one left.
- * Chromium runs a due timer between two messages, a `user-blocking` task before both. Elsewhere the
- * immediates of now: a clock the program fakes later holds none back. `holds`: the loop waits for it.
- */
-export function pollCallbackQueue(): (run: () => void, holds?: boolean) => void {
-  if (!postTask) {
-    const { setImmediate } = globalThis;
-    return (run, holds = true) => {
-      const turn = setImmediate(run) as { unref?(): void };
-      if (!holds) turn.unref?.();
-    };
-  }
-  return (run, holds = true) => {
-    if (holds) keepaliveRef();
-    postTask(
-      () => {
-        if (holds) keepaliveUnref();
-        if (isActiveProcessExiting() || turnMustWait(run)) return;
-        const turn = openTurn();
-        let returned = false;
-        try {
-          run();
-          returned = true;
-        } catch (error) {
-          // A task's throw would be a rejection.
-          browserGlobals().reportError(error);
-        } finally {
-          closeTurn(turn, returned);
-        }
-      },
-      { priority: 'user-blocking' },
-    );
   };
 }
 

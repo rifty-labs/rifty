@@ -23,15 +23,8 @@ globalThis.instrumented = typeof hostname();
   'warn.js': `process.emitWarning('old call', 'DeprecationWarning', 'DEP0999');
 console.log(process.noDeprecation, process.listenerCount('warning'));
 `,
-  'mapped.js': `require('child_process').fork('./app.js', ['forked'], { execArgv: [] })
+  'forks.js': `require('child_process').fork('./app.js', ['forked'], { execArgv: [] })
   .on('exit', (code) => console.log('fork', code));
-`,
-  // Source maps on: by the program, by a Worker's option, in a Worker of that one.
-  'threads.js': `const { Worker, isMainThread, workerData } = require('worker_threads');
-process.setSourceMapsEnabled(true);
-console.log(String(isMainThread), String(process.sourceMapsEnabled));
-const next = { workerData: 'inner', execArgv: ['--enable-source-maps'] };
-if (workerData !== 'inner') new Worker(__filename, isMainThread ? { ...next, workerData: 'outer' } : next);
 `,
   // What `v8flags` (gulp, babel-node) reads.
   'v8flags.js': `const node = Array.from(process.allowedNodeEnvironmentFlags);
@@ -59,13 +52,12 @@ child.on('close', (code) => console.log(code, err.replaceAll(__dirname, '').matc
 `,
 };
 
-const SOURCE_MAPS = 'rifty: --enable-source-maps: stack traces are not mapped yet';
 /** Lines that ask for what a program runs without: Node's result, and these lines told. */
 export const UNDELIVERED_LINES: ReadonlyMap<string, readonly string[]> = new Map([
-  ['NODE_OPTIONS="--max-old-space-size=4096 --enable-source-maps" node app.js', [SOURCE_MAPS]],
+  ['NODE_OPTIONS="--max-old-space-size=4096 --enable-source-maps" node app.js', []],
   [
     'node --enable-source-maps --cpu-prof --cpu-prof-dir=prof app.js',
-    [SOURCE_MAPS, 'rifty: --cpu-prof: no profile is written yet'],
+    ['rifty: --cpu-prof: no profile is written yet'],
   ],
   [
     'NODE_OPTIONS=--experimental-vm-modules node app.js',
@@ -75,10 +67,13 @@ export const UNDELIVERED_LINES: ReadonlyMap<string, readonly string[]> = new Map
   // A process's own setting is not the next one's: on no-COI both run in one realm.
   [
     'node -e "process.setSourceMapsEnabled(false)" && node --enable-source-maps -p process.sourceMapsEnabled',
-    [SOURCE_MAPS],
+    [],
   ],
   // The parent and its child.
-  ['NODE_OPTIONS=--enable-source-maps node mapped.js', [SOURCE_MAPS, SOURCE_MAPS]],
+  [
+    'NODE_OPTIONS=--trace-exit node forks.js',
+    ['rifty: --trace-exit: nothing is traced yet', 'rifty: --trace-exit: nothing is traced yet'],
+  ],
 ]);
 
 /** What rifty tells of itself, apart from the program's own output. */

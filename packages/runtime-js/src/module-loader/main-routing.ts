@@ -1,7 +1,8 @@
 /** Which of Node's two loaders takes the process's main module (`internal/modules/run_main`), and how. */
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import type { CjsLoaderDeps } from './cjs.ts';
-import { type HookedLoading, filenameToUrl, mainImporter } from './hooked-loading.ts';
+import type { HookedLoading } from './hooked-loading.ts';
+import { filenameToUrl, mainImporter } from './module-url.ts';
 import type { CjsModule } from './registry.ts';
 import { type ResolvedModule, safeEndsWith } from './resolved-module-read.ts';
 import type { Resolver } from './resolver.ts';

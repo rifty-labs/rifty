@@ -10,7 +10,7 @@
 import { NotImplementedError } from '@riftydev/io';
 import { runTurn, turnEvents, turnMustWait } from '@riftydev/io/internal';
 import { isActiveProcessExiting } from '../builtins/process-lifecycle-events.ts';
-import { pollCallbackQueue } from '../builtins/timers.ts';
+import { pollCallbackQueue } from '../builtins/timers-poll.ts';
 import { PortLogReader, PortLogWriter } from './message-port-log.ts';
 import { invalidArgType } from './node-received.ts';
 

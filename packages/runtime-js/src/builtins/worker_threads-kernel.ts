@@ -20,7 +20,6 @@ import {
   messagePortSync,
 } from '../internal/message-port-ref.ts';
 import { hostSetTimeout } from '../internal/node-ipc-inbox.ts';
-import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { referenceParentPort } from '../internal/worker-reference.ts';
 import { evalModuleGap, isModuleSource } from './node-entry-eval-name.ts';
 import {
@@ -29,7 +28,9 @@ import {
   getConfiguredNodeEntryWorkerUrl,
 } from './node-entry-runtime-config.ts';
 import type { NodeProcessContextSnapshot } from './process-context.ts';
+import { publicNodeProcess } from './process-public.ts';
 import { nodeProcessWorkerIpc } from './process.ts';
+import { outputsOf } from './stdio-fd-source.ts';
 import type { WorkerErrorWire } from './worker-error-serdes.ts';
 import { nodeCloneError } from './worker_threads-clone-error.ts';
 import { type WorkerPort, createWorkerPort } from './worker_threads-port.ts';
@@ -126,6 +127,7 @@ export class KernelThread {
     const workerData = this.workerData?.message;
     const entry = buildConfiguredNodeEntryWorkerEntry({
       kind: 'worker-thread',
+      outputs: outputsOf(publicNodeProcess()),
       remoteFs: true,
       threadId: thread.threadId,
       ...(thread.source === undefined ? {} : { source: thread.source }),
@@ -133,7 +135,6 @@ export class KernelThread {
       ...(workerData === undefined ? {} : { workerData }),
       ...(this.ports.length === 0 ? {} : { ports: this.ports }),
       ...(thread.execArgv.length === 0 ? {} : { execArgv: thread.execArgv }),
-      mapsTold: nodeStartupOptions().mapsTold(),
     });
     if (thread.process === null) {
       throw new Error('worker_threads.Worker: kernel Node process context is unavailable');

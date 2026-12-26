@@ -17,9 +17,12 @@ for (const name of [
   'sql-wasm.wasm',
   'amaro.wasm',
   'node-crypto.wasm',
+  'node-source-map.js',
   'zlib.wasm',
+  'node-domain.js',
   'node-glob.js',
   'vm-engine.js',
+  'module-hooks.js',
 ]) {
   assert.ok((await stat(new URL(name, source))).isFile(), `packed runtime asset ${name}`);
 }

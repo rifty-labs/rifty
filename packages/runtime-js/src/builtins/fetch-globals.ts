@@ -1,22 +1,24 @@
 /**
  * What a realm installs around Node's fetch, whichever its composition has (ADR-0622): the host's
- * fetch kept at `HOST_FETCH` (rifty's own resource I/O), Node's web streams, the Blob keepalive and
- * the streaming-Wasm ceiling (ADR-0541). The globals themselves are the composition's: Node's
- * (`fetch/install.ts`) or their absence (`fetchAbsent`, `@riftydev/io`).
+ * fetch kept at `HOST_FETCH` and its stream classes (rifty's own resource I/O), the composition's
+ * web streams, the Blob keepalive and the streaming-Wasm ceiling (ADR-0541). The globals
+ * themselves are the composition's: Node's (`fetch/install.ts`, `groups/web-streams.ts`) or their
+ * absence (`fetchAbsent`, `webStreamsAbsent`, `@riftydev/io`).
  */
 import {
+  type BuiltinGroup,
   HOST_FETCH,
   NotImplementedError,
   bindHostFetch,
+  captureHostStreams,
   isWorker,
   realmRecord,
   registerBuiltins,
+  webStreams,
 } from '@riftydev/io';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
-import { installWebStreams } from '../internal/web-stream-transfer.ts';
 import { baseBuiltins } from './groups/base.ts';
 import { installBlobKeepalive } from './host-async-keepalive.ts';
-import streamWeb from './stream-web.ts';
 
 const installed = Symbol.for('rifty.fetch.installed');
 
@@ -25,8 +27,14 @@ export interface FetchTarget {
   WebAssembly?: Pick<typeof WebAssembly, 'compileStreaming' | 'instantiateStreaming'>;
 }
 
-/** Node's fetch globals on `target` over the host's fetch: Node's, or their absence. */
-export type NodeFetch = (target: FetchTarget, hostFetch: typeof fetch) => void;
+/**
+ * Node's fetch globals on `target` over the host's fetch: Node's, or their absence. `webStreams`: the
+ * web streams its bodies take, composed where the realm's list names neither them nor their absence
+ * (as base carried them before they were a group).
+ */
+export type NodeFetch = ((target: FetchTarget, hostFetch: typeof fetch) => void) & {
+  readonly webStreams?: BuiltinGroup;
+};
 
 /** Once per target, before guest entry; the host's fetch is captured before `part` installs. */
 export function installFetchGlobals(part: NodeFetch, target: FetchTarget = globalThis): void {
@@ -41,8 +49,15 @@ export function installFetchGlobals(part: NodeFetch, target: FetchTarget = globa
     Object.defineProperty(realm, HOST_FETCH, { value: nativeFetch });
   if (target === globalThis && isWorker()) {
     registerBuiltins([baseBuiltins]);
-    // Captures the host's `Response` for rifty's own resource I/O before `part` replaces it.
-    installWebStreams(streamWeb);
+    if (webStreams === undefined && part.webStreams) registerBuiltins([part.webStreams]);
+    // The host's `Response`, `Blob` and stream classes for rifty's own resource I/O, before the
+    // realm's replace them.
+    captureHostStreams();
+    if (webStreams === undefined)
+      throw new TypeError(
+        "This realm's builtin list names neither webStreamsBuiltins (@riftydev/runtime-js/internal/builtins/web-streams) nor webStreamsAbsent (@riftydev/io): capability 'web-streams'",
+      );
+    webStreams.install();
     installBlobKeepalive(globalThis);
   }
   part(target, nativeFetch);

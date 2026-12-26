@@ -1,7 +1,9 @@
 // ADR-0621 §2: every name of every absence group against live Node v24.16.0 (this process's own
 // modules). A function reads as a stand-in with Node's shape whose call and `new` throw by name;
 // any other value throws on read; the listed differences are pinned here as such.
+import fs from 'node:fs';
 import { getBuiltinModule } from 'node:process';
+import { fileURLToPath } from 'node:url';
 import { types } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import {
@@ -12,11 +14,25 @@ import {
   sqliteAbsent,
   vmAbsent,
   wasiAbsent,
+  webStreamsAbsent,
   workerThreadsAbsent,
   zlibAbsent,
 } from './absent-builtins.ts';
-import type { BuiltinGroup } from './builtin-registry.ts';
+import {
+  type BuiltinGroup,
+  loadBuiltin,
+  registerBuiltins,
+  webStreams,
+} from './builtin-registry.ts';
 import { NotImplementedError } from './errors.ts';
+import {
+  Duplex,
+  PassThrough,
+  Readable,
+  Transform,
+  Writable,
+  createHostStreams,
+} from './streams/host.ts';
 
 type Fn = ((...args: unknown[]) => unknown) & Record<PropertyKey, unknown>;
 
@@ -29,6 +45,7 @@ const GROUPS: Record<string, BuiltinGroup> = {
   sqlite: sqliteAbsent,
   zlib: zlibAbsent,
   readline: readlineAbsent,
+  'web-streams': webStreamsAbsent,
 };
 
 function outcome(run: () => unknown): string {
@@ -264,6 +281,8 @@ describe.each(Object.entries(GROUPS))('%s absent', (capability, group) => {
       {
         worker_threads: ['MessagePort', 'MessageChannel', 'BroadcastChannel'],
         http: ['WebSocket', 'CloseEvent', 'MessageEvent'],
+        // Each is its global in Node: the installer makes the global this stand-in (below).
+        'stream/web': Object.keys(node),
       }[module] ?? [],
     );
   });
@@ -303,5 +322,97 @@ describe('fetch absent', () => {
     ).rejects.toThrow(
       "Not implemented: fetch (Node's fetch is not in this sandbox: add the 'fetch' capability)",
     );
+  });
+});
+
+// Node's web streams, a module and its globals (ADR-0621 amendment 2026-12-26), installed in this
+// realm and put back: each global is the module's own stand-in, as Node's global is its export; the
+// owners that stay (`Blob`, the stream core's classes) keep them, each member a stand-in.
+describe('web streams absent', () => {
+  const nodeStream = getBuiltinModule('node:stream') as unknown as Record<string, Fn>;
+  const core = { Readable, Writable, Duplex } as unknown as Record<string, Fn>;
+  const why = "node:stream/web is not in this sandbox: add the 'web-streams' capability";
+  it('the globals are the module’s stand-ins, toWeb/fromWeb and Blob’s stream refused, under Node’s attributes', async () => {
+    const realm = globalThis as unknown as Record<string, unknown>;
+    const names = Object.keys(getBuiltinModule('node:stream/web') as object);
+    const owners: [object, string][] = [
+      ...names.map((name): [object, string] => [globalThis, name]),
+      [Blob.prototype, 'stream'],
+      ...['Readable', 'Writable', 'Duplex'].flatMap((cls) =>
+        ['fromWeb', 'toWeb'].map((key): [object, string] => [core[cls] as object, key]),
+      ),
+    ];
+    const had = owners.map(([owner, key]) => Object.getOwnPropertyDescriptor(owner, key));
+    try {
+      registerBuiltins([webStreamsAbsent]);
+      expect(webStreams?.absent).toBe(true);
+      webStreams?.install();
+      const module = loadBuiltin('stream/web') as Record<string, Fn>;
+      for (const [i, name] of names.entries()) {
+        // One stand-in under both names, the global with Node's global's attributes.
+        expect(realm[name], name).toBe(module[name]);
+        expect(
+          shape(Object.getOwnPropertyDescriptor(globalThis, name) as PropertyDescriptor),
+          name,
+        ).toEqual(shape(had[i] as PropertyDescriptor));
+      }
+      expect(() => new (realm.ReadableStream as new () => unknown)()).toThrow(
+        `Not implemented: stream/web.ReadableStream (${why})`,
+      );
+      expect(() => (realm.ReadableStream as { from: Fn }).from([])).toThrow(
+        `Not implemented: stream/web.ReadableStream.from (${why})`,
+      );
+      // Blob's own: a method of a global the sandbox keeps; File inherits it, as Node's.
+      const blobStream = had[names.length]?.value as Fn;
+      await expectStandIn(
+        blobStream,
+        Blob.prototype.stream as unknown as Fn,
+        'Blob.prototype.stream',
+      );
+      expect(
+        shape(Object.getOwnPropertyDescriptor(Blob.prototype, 'stream') as PropertyDescriptor),
+      ).toEqual(shape(had[names.length] as PropertyDescriptor));
+      expect(Object.hasOwn(File.prototype, 'stream')).toBe(false);
+      expect(() => new File(['x'], 'x').stream()).toThrow(
+        `Not implemented: Blob.prototype.stream (${why})`,
+      );
+      // The stream core's statics: each class's own, Node's attributes; heirs inherit Duplex's.
+      for (const cls of ['Readable', 'Writable', 'Duplex'])
+        for (const key of ['fromWeb', 'toWeb']) {
+          const feature = `stream.${cls}.${key}`;
+          const node = nodeStream[cls]?.[key] as Fn;
+          const absent = core[cls]?.[key] as Fn;
+          await expectStandIn(node, absent, feature);
+          expect(
+            shape(Object.getOwnPropertyDescriptor(core[cls] as object, key) as PropertyDescriptor),
+            feature,
+          ).toEqual(
+            shape(
+              Object.getOwnPropertyDescriptor(nodeStream[cls] as object, key) as PropertyDescriptor,
+            ),
+          );
+        }
+      for (const heir of [Transform, PassThrough] as unknown as Fn[])
+        expect([heir.toWeb, heir.fromWeb]).toEqual([core.Duplex?.toWeb, core.Duplex?.fromWeb]);
+      expect(() =>
+        (core.Readable?.toWeb as Fn)(new (Readable as unknown as new () => object)()),
+      ).toThrow(`Not implemented: stream.Readable.toWeb (${why})`);
+      // A core made later, a same-realm child process's: its statics refused as it is made.
+      const child = createHostStreams(
+        { platform: 'linux', nextTick: process.nextTick, emitWarning() {} } as never,
+        () => ({ fs, filePromises: fs.promises, fileURLToPath }) as never,
+      ).stream as unknown as Record<string, Fn>;
+      expect(child.Readable).not.toBe(core.Readable);
+      for (const cls of ['Readable', 'Writable', 'Duplex'])
+        for (const key of ['fromWeb', 'toWeb'])
+          expect(() => (child[cls]?.[key] as Fn)(), `child stream.${cls}.${key}`).toThrow(
+            `Not implemented: stream.${cls}.${key} (${why})`,
+          );
+    } finally {
+      for (const [i, [owner, key]] of owners.entries()) {
+        const descriptor = had[i];
+        if (descriptor) Object.defineProperty(owner, key, descriptor);
+      }
+    }
   });
 });

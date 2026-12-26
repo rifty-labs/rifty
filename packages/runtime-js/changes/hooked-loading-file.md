@@ -1,0 +1,1 @@
+- `module.registerHooks()` reads its loading code, `module-hooks.js` (6 KB gzipped), at a program's first registration; the start bundle is 3.7 KB gzipped smaller. Hooks work as before; a registration without the file throws, naming it and its URL.

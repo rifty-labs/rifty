@@ -1,5 +1,8 @@
 import { readFileSync } from 'node:fs';
 import openFileCase from '../../../tools/node-parity-runner/cases/fs/open-file-outlives-its-name.case.ts';
+import rmFormsCase from '../../../tools/node-parity-runner/cases/fs/rm-recursive-forms.case.ts';
+import rmOpenFileCase from '../../../tools/node-parity-runner/cases/fs/rm-recursive-open-file.case.ts';
+import rmWatchCase from '../../../tools/node-parity-runner/cases/fs/rm-recursive-watch.case.ts';
 import type { NodeFileProgram } from './node-file-programs.ts';
 
 const FIXTURE = '../../../packages/isolate-host/tests/fixtures/fs-streams/open-file.cjs';
@@ -77,8 +80,16 @@ export const openFilePrograms: readonly NodeFileProgram[] = [
     },
     argv: ['main.cjs'],
   },
-  // no-COI pin: `fsyncSync`/`fdatasyncSync` refused in the realm that owns the store (compat fs.md), the rest Node's.
+  // Node's on every host: the no-COI realm that owns the replica answers `fsyncSync` at once (ADR-0682).
   { name: 'fs-open-file-calls', files: { 'main.js': openFileCase.code }, argv: ['main.js'] },
+  // A recursive remove: one owner call, Node's errors and leftovers (`fs-rm-recursive-one-call`).
+  { name: 'fs-rm-recursive-forms', files: { 'main.js': rmFormsCase.code }, argv: ['main.js'] },
+  {
+    name: 'fs-rm-recursive-open-file',
+    files: { 'main.js': rmOpenFileCase.code },
+    argv: ['main.js'],
+  },
+  { name: 'fs-rm-recursive-watch', files: { 'main.js': rmWatchCase.code }, argv: ['main.js'] },
 ];
 
 /** no-COI children need the Service Worker: `tests/no-coi/no-coi-child-processes.spec.ts` runs it there. */

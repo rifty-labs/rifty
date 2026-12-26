@@ -3,16 +3,22 @@ import { assertGuestAlive } from '@riftydev/kernel/internal';
 import { fsError } from './fs-errors.ts';
 import { checkedSliceBounds, readPositionOf } from './fs-read-arguments.ts';
 import { Stats } from './fs-stats.ts';
+import { syncMirror } from './fs-sync-mirror.ts';
 import { runNodeCallback } from './node-callback.ts';
 import { publicNodeProcess } from './process-public.ts';
 import { bytesOf } from './view-bytes.ts';
 
 import {
+  NULL_DEVICE,
+  PIPE,
   PROCESS_FDS,
   type ProcessFdSources,
   type StdinFdSource,
+  TTY,
+  outputsOf,
   terminalInputWriter,
 } from './stdio-fd-source.ts';
+import { TTY_FDS } from './tty-classes.ts';
 
 function descriptors(): ProcessFdSources {
   assertGuestAlive();
@@ -84,7 +90,23 @@ export function writeStdio(fd: number, bytes: Uint8Array, position: number | nul
 }
 export function statStdin(): Stats {
   assertInput('fstat');
-  const tty = descriptors().stdinIsTTY;
+  const tty = (publicNodeProcess() as { [TTY_FDS]?: readonly boolean[] })[TTY_FDS]?.[0];
+  return streamStats(tty ? TTY : PIPE, 1);
+}
+/** `fs.fstat` of fd 1 or 2. */
+export function statOutput(fd: 1 | 2): Stats {
+  const source = fd === 1 ? descriptors().stdout : descriptors().stderr;
+  if (!source || source.closed) throw fsError('EBADF', undefined, 'fstat');
+  const on = outputsOf(publicNodeProcess())[fd - 1];
+  if (on === NULL_DEVICE)
+    return Object.assign(streamStats(0o20666, 5), { uid: 0, gid: 0, rdev: 0x103 });
+  if (on && typeof on === 'number') return streamStats(on, on === TTY ? 1 : fd + 1);
+  const file = typeof on === 'object' && syncMirror().statSyncOrNull(on[0]);
+  if (!file || file.metadata?.ino !== on[1])
+    throw new NotImplementedError('fs.fstat', `fd ${fd}: unknown here, or its file was renamed`);
+  return new Stats(file);
+}
+function streamStats(mode: number, ino: number): Stats {
   return new Stats({
     isFile: false,
     isDirectory: false,
@@ -92,7 +114,7 @@ export function statStdin(): Stats {
     mtime: 0,
     atime: 0,
     nlink: 1,
-    mode: (tty ? 0o20000 : 0o10000) | 0o600,
-    metadata: { ino: 1, birthtime: 0, ctime: 0 },
+    mode,
+    metadata: { ino, birthtime: 0, ctime: 0 },
   });
 }

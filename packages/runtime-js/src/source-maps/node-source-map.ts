@@ -1,0 +1,192 @@
+/**
+ * What `node-source-map.js` carries beside Node v24.16.0's `internal/source_map/*` (ADR-0670): their
+ * inputs from outside the generated set, and rifty's use of them. No import of a value: the generator
+ * prints this file into that one, and the runtime hands its own parts over ({@link SourceMapHost}).
+ */
+import type { SafeMapLike, SafeWeakRefLike } from '@riftydev/io';
+import type { StackFormat } from '../internal/error-stack-hook.ts';
+
+type RuntimePrimordials = typeof import('@riftydev/io').primordials;
+
+export interface SourceMapsSupport {
+  readonly enabled: boolean;
+  readonly nodeModules: boolean;
+  readonly generatedCode: boolean;
+}
+
+/** One load of a file that names a map, while `support` held. */
+export interface MappedFile {
+  readonly file: string;
+  readonly source: string;
+  readonly mappingURL: string;
+  /** Its `sourceURL`: a second name of the map. */
+  readonly alias: string | undefined;
+  readonly support: SourceMapsSupport;
+}
+
+/** The files compiled as one module, by URL and alias, until they are read; Node puts the map on it. */
+export type MappedModule = SafeMapLike<string, MappedFile>;
+
+/** By URL and alias, a later load in place of the one before; weak, as Node's cache. */
+export type PendingMaps = SafeMapLike<string, SafeWeakRefLike<MappedModule>> &
+  Iterable<[string, SafeWeakRefLike<MappedModule>]> & { readonly size: number };
+
+/** `module.SourceMap`'s. */
+export interface SourceMapMembers {
+  readonly payload: object;
+  readonly lineLengths: number[] | undefined;
+  findEntry(lineOffset: number, columnOffset: number): object;
+  findOrigin(lineNumber: number, columnNumber: number): object;
+}
+export type SourceMapClass = new (payload: object, options?: object) => SourceMapMembers;
+
+/** The members of `internal/source_map/source_map_cache` rifty calls. */
+interface NodeSourceMaps {
+  findSourceMap(sourceURL: unknown): object | undefined;
+  setSourceMapsSupport(enabled: boolean, options: SourceMapsSupport): void;
+  maybeCacheSourceMap(
+    filename: string,
+    content: string,
+    moduleInstance: object,
+    isGeneratedSource: boolean,
+    sourceURL: string | undefined,
+    sourceMapURL: string,
+  ): void;
+  /** Every module's map, by its URL. */
+  sourceMapCacheToObject():
+    | Record<string, { readonly data: { readonly sources: readonly string[] } | null }>
+    | undefined;
+}
+
+export type CreateNodeSourceMap = (
+  primordials: RuntimePrimordials,
+  internalBinding: (id: string) => unknown,
+  bind: (id: string) => unknown,
+  process: object,
+) => (id: string) => unknown;
+
+/** The runtime's parts, by reference. */
+export interface SourceMapHost {
+  readonly primordials: RuntimePrimordials;
+  /** The built-in, for what esbuild prints: a program may have replaced its own by now. */
+  readonly Object: ObjectConstructor;
+  /** Its `from`, taken before a program's own. */
+  readonly Buffer: {
+    from(data: string, encoding: 'base64'): { toString(encoding: 'utf8'): string };
+  };
+  readonly kIsNodeError: symbol;
+  /** A file of the program, as Node's `utf8`. */
+  readonly readText: (path: string) => string;
+  readonly validators: { readonly validateObject: unknown; readonly validateBoolean: unknown };
+  readonly URLConstructor: typeof URL;
+  readonly pathToFileURL: (path: string) => URL;
+  readonly fileURLToPath: (url: string | URL) => string;
+  /** Takes the place of Node's `SourceMap`: `module.SourceMap`, there before the file is. */
+  readonly exposed: SourceMapClass;
+}
+
+export interface SourceMaps {
+  readonly SourceMap: SourceMapClass;
+  readonly findSourceMap: NodeSourceMaps['findSourceMap'];
+  readonly prepareStackTrace: StackFormat;
+  /** Takes `modules` out and reads their maps, each as Node did at its load; then `now` holds. */
+  keep(modules: PendingMaps, now: SourceMapsSupport): void;
+  /** Whether a kept map has a source a stack writes as `place`. */
+  isSource(place: string): boolean;
+}
+
+export function openSourceMaps(create: CreateNodeSourceMap, host: SourceMapHost): SourceMaps {
+  const { URLConstructor, pathToFileURL, fileURLToPath, validators } = host;
+  const { Symbol } = host.primordials;
+  const isAbsolute = (path: string): boolean => path[0] === '/';
+  const parseURL = (input: string, base?: string): URL | null => {
+    try {
+      return new URLConstructor(input, base);
+    } catch {
+      return null;
+    }
+  };
+  const bindings: Readonly<Record<string, unknown>> = {
+    buffer: { Buffer: host.Buffer },
+    fs: { readFileSync: (path: string) => host.readText(path) },
+    'internal/errors': {
+      kIsNodeError: host.kIsNodeError,
+      // The switch is the start's (`index.ts`), which asks for the formatter.
+      defaultPrepareStackTrace: undefined,
+      setInternalPrepareStackTrace() {},
+    },
+    'internal/modules/helpers': {
+      normalizeReferrerURL(name: string | null | undefined): string | undefined {
+        if (name === null || name === undefined) return undefined;
+        if (isAbsolute(name)) return pathToFileURL(name).href;
+        return name.startsWith('file://') || parseURL(name) !== null ? name : undefined;
+      },
+    },
+    'internal/url': {
+      URL: URLConstructor,
+      URLParse: parseURL,
+      fileURLToPath,
+      pathToFileURL,
+    },
+    // `NODE_DEBUG=source_map` prints nothing (compat modules.md "Source maps").
+    'internal/util/debuglog': { debuglog: () => () => {} },
+    // Read by the source line above a fatal report only, which rifty does not print.
+    'internal/util/inspect': { getStringWidth: undefined },
+    'internal/validators': validators,
+    path: { isAbsolute },
+  };
+  const internalBindings: Readonly<Record<string, unknown>> = {
+    errors: { setSourceMapsEnabled() {}, setGetSourceMapErrorSource() {} },
+    util: { privateSymbols: { source_map_data_private_symbol: Symbol('source_map_data') } },
+  };
+  const require = create(
+    host.primordials,
+    (id) => internalBindings[id],
+    (id) => bindings[id],
+    // `NODE_V8_COVERAGE` collects nothing here.
+    { env: {} },
+  );
+  const own = require('internal/source_map/source_map') as { SourceMap: SourceMapClass };
+  const { SourceMap } = own;
+  own.SourceMap = host.exposed;
+  const node = require('internal/source_map/source_map_cache') as NodeSourceMaps;
+  const { prepareStackTraceWithSourceMaps } =
+    require('internal/source_map/prepare_stack_trace') as {
+      prepareStackTraceWithSourceMaps: StackFormat;
+    };
+  const setSupport = (support: SourceMapsSupport): void =>
+    node.setSourceMapsSupport(support.enabled, support);
+  /** As Node's `serializeJSStackFrame` writes it. */
+  function placeOf(source: string): string {
+    try {
+      return source.startsWith('file://') ? fileURLToPath(source) : source;
+    } catch {
+      return source;
+    }
+  }
+  return {
+    SourceMap,
+    findSourceMap: node.findSourceMap,
+    prepareStackTrace: prepareStackTraceWithSourceMaps,
+    keep(modules, now) {
+      try {
+        for (const [url, held] of modules) {
+          modules.delete(url);
+          const module = held.deref();
+          const found = module?.get(url);
+          if (module === undefined || found === undefined) continue;
+          module.delete(url);
+          setSupport(found.support);
+          const { file, source, alias, mappingURL } = found;
+          node.maybeCacheSourceMap(file, source, module, false, alias, mappingURL);
+        }
+      } finally {
+        setSupport(now);
+      }
+    },
+    isSource: (place) =>
+      Object.values(node.sourceMapCacheToObject() ?? {}).some(({ data }) =>
+        data?.sources.some((source) => placeOf(source) === place),
+      ),
+  };
+}

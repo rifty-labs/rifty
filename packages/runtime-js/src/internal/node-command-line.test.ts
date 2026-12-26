@@ -115,8 +115,8 @@ it('runs without what no program loses silently, and says which option asked for
     expect([parsed.error, parsed.gap]).toEqual([null, null]);
     return [...parsed.undelivered].map(([option, missing]) => `${option}: ${missing}`);
   };
-  expect(undelivered(['--enable_source_maps'], '--enable-source-maps')).toEqual([
-    '--enable-source-maps: stack traces are not mapped yet',
+  expect(undelivered(['--trace_exit'], '--trace-exit')).toEqual([
+    '--trace-exit: nothing is traced yet',
   ]);
   expect(undelivered(['--inspect=9230', '--cpu-prof', '--cpu-prof-dir=x', '--trace-gc'])).toEqual([
     '--inspect: no debugger can attach yet',
@@ -148,7 +148,6 @@ it('runs without what no program loses silently, and says which option asked for
     '--no-strip-types: types are still stripped',
   ]);
   expect(undelivered(['--experimental-strip-types'])).toEqual([]);
-  expect(undelivered(['--no-enable-source-maps'], '--enable-source-maps')).toEqual([]);
   // NODE_OPTIONS may give the flag this belongs to; a launcher does not read it.
   expect(undelivered(['--cpu-prof-dir=x'])).toEqual([]);
   expect(undelivered(['--experimental-eventsource', '--experimental-transform-types'])).toEqual([
@@ -156,9 +155,9 @@ it('runs without what no program loses silently, and says which option asked for
     '--experimental-transform-types: enum, namespace and parameter properties are not transformed yet',
   ]);
   expect(undelivered(['--no-extra-info-on-fatal-exception'])).toHaveLength(1);
-  expect(undelivered(['--no-enable-source-maps', '--no-inspect', '--report-dir=x'])).toEqual([]);
+  expect(undelivered(['--enable-source-maps', '--no-inspect', '--report-dir=x'])).toEqual([]);
   // Every listed name is an option of the table.
   const missing = [...NODE_OPTIONS.values()].filter((option) => option.missing !== undefined);
-  expect(missing).toHaveLength(77);
+  expect(missing).toHaveLength(76);
   for (const option of missing) expect(option.support).toBe('gap');
 });

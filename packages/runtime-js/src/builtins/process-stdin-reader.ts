@@ -649,7 +649,6 @@ export function markTty(
     stdinIsTTY: boolean;
     stdoutIsTTY: boolean;
     stderrIsTTY: boolean;
-    stdoutIsFile?: boolean;
     rawModeRefused?: boolean;
     startAtExec?: boolean;
     cols: number;
@@ -657,11 +656,7 @@ export function markTty(
   },
   post?: (frame: { kind: 'control:tty-mode'; raw: TtyMode; pid?: number }) => void,
 ): void {
-  const fds = [
-    terminal.stdinIsTTY,
-    terminal.stdoutIsTTY && !terminal.stdoutIsFile,
-    terminal.stderrIsTTY,
-  ];
+  const fds = [terminal.stdinIsTTY, terminal.stdoutIsTTY, terminal.stderrIsTTY];
   Object.defineProperty(proc, TTY_FDS, { value: fds, configurable: true });
   setTtyScreen(proc, terminal.cols, terminal.rows);
   const send: TtyModePost | undefined =

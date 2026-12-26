@@ -23,11 +23,9 @@ for (const value of [1, undefined, 'true'])
   },
   code: `${RUN_NODE}
 (async () => {
-  // rifty's own word on it: once a program, by the option or by the call, never for \`false\`.
-  const own = { show: (err) => clean(err).replace(/^(rifty: |\\(node:PID\\) \\[RIFTY_SOURCE_MAPS\\]|\\(Use \`node --trace-warnings).*\\n/gm, '') };
-  await run(['switch.cjs'], own);
-  await run(['--enable-source-maps', 'switch.cjs'], own);
-  await run(['switch.cjs'], { ...own, env: { NODE_OPTIONS: '--enable-source-maps' } });
+  await run(['switch.cjs']);
+  await run(['--enable-source-maps', 'switch.cjs']);
+  await run(['switch.cjs'], { env: { NODE_OPTIONS: '--enable-source-maps' } });
 })();
 `,
 } satisfies ParityCase;

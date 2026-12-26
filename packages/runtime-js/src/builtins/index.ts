@@ -22,6 +22,7 @@ import { baseBuiltins } from './groups/base.ts';
 import { childProcessBuiltins } from './groups/child-process.ts';
 import { readlineBuiltins } from './groups/readline.ts';
 import { wasiBuiltins } from './groups/wasi.ts';
+import { webStreamsBuiltins } from './groups/web-streams.ts';
 import { workerThreadsBuiltins } from './groups/worker-threads.ts';
 import { zlibBuiltins } from './groups/zlib.ts';
 import { installKernelWorkers } from './kernel-workers.ts';
@@ -38,6 +39,7 @@ export function ensureRuntimeJsBuiltinsRegistered(): void {
     childProcessBuiltins,
     workerThreadsBuiltins,
     readlineBuiltins,
+    webStreamsBuiltins,
     vmModule,
     wasiBuiltins,
     zlibBuiltins,

@@ -10,6 +10,7 @@ export default defineConfig({
     internal: 'src/util/index.ts',
     'internal/zlib': 'src/streams/zlib.ts',
     'internal/primitives': 'src/primitives.ts',
+    'internal/web-streams': 'src/streams/web-streams.ts',
     'stream-host': 'src/streams/host.ts',
   },
   format: ['esm'],

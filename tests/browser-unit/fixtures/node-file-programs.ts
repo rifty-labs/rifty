@@ -12,6 +12,8 @@ import poolSlicesCase from '../../../tools/node-parity-runner/cases/buffer/pool-
 import poolSpentByModulesCase from '../../../tools/node-parity-runner/cases/buffer/pool-spent-by-modules.case.ts';
 import sliceViewCase from '../../../tools/node-parity-runner/cases/buffer/slice-view.case.ts';
 import transcodeCase from '../../../tools/node-parity-runner/cases/buffer/transcode.case.ts';
+import { domainProgram } from '../../../tools/node-parity-runner/cases/domain/domain-programs.ts';
+import domainRejectionsCase from '../../../tools/node-parity-runner/cases/domain/rejections.case.ts';
 import addAbortListenerCase from '../../../tools/node-parity-runner/cases/events/add-abort-listener.case.ts';
 import onceSignalCase from '../../../tools/node-parity-runner/cases/events/once-signal.case.ts';
 import asyncWriteBufferMomentCase from '../../../tools/node-parity-runner/cases/fs/async-write-buffer-moment.case.ts';
@@ -90,6 +92,7 @@ import {
 } from './next-tick-order-programs.ts';
 import { openFileCoiPrograms, openFilePrograms } from './open-file-programs.ts';
 import { receiveMessagePrograms } from './receive-message-programs.ts';
+import { sourceMapPrograms } from './source-map-programs.ts';
 import { unsettledTlaPrograms } from './unsettled-tla-programs.ts';
 import { workerDataPrograms } from './worker-data-programs.ts';
 import { workerErrorInvariants, workerErrorPrograms } from './worker-error-programs.ts';
@@ -461,6 +464,27 @@ export const builtinPrograms: readonly NodeFileProgram[] = [
   ...nextTickNodeFilePrograms,
   ...openFilePrograms,
   {
+    // Its own `queueMicrotask` is not locked, so without COI this realm stays for the programs below:
+    // each one's domains start where the last one's end left the realm.
+    name: 'domain-in-a-kept-realm',
+    files: { 'main.js': 'globalThis.queueMicrotask = queueMicrotask;' },
+    argv: ['main.js'],
+  },
+  // Not `outside.js`: its stderr is main's fatal text (process.md "Fatal error stderr bytes").
+  ...Object.entries(domainRejectionsCase.setup?.files ?? {})
+    .filter(([name]) => name.endsWith('.js') && name !== 'outside.js')
+    .map(([name, text]) => ({
+      name: `domain-rejections-${name}`,
+      files: { 'main.js': text as string },
+      argv: ['main.js'],
+    })),
+  // Seeds whose Node prints no DEP0097, which rifty never does (compat modules.md).
+  ...[3, 11, 12, 13, 24, 37].map((seed) => ({
+    name: `domain-random-${seed}`,
+    files: { 'main.js': domainProgram(seed, 40) },
+    argv: ['main.js'],
+  })),
+  {
     // Paths in shared memory: a page without isolation has it too, though no `SharedArrayBuffer`.
     name: 'wasi-path-in-shared-memory',
     files: {
@@ -808,6 +832,7 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
 
 /** Process lifecycle, timer handles and fatal diagnostics. */
 export const fatalPrograms: readonly NodeFileProgram[] = [
+  ...sourceMapPrograms,
   ...timeoutPrograms.map(({ name, code }) => ({
     name,
     files: { 'main.js': code },

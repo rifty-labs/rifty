@@ -1,6 +1,6 @@
 import { createHook } from 'node:async_hooks';
 import { readFileSync } from 'node:fs';
-import { browserWebStreams } from '@riftydev/io';
+import { browserWebStreams } from '@riftydev/io/internal/web-streams';
 import { computeIntegrity } from '@riftydev/npm-client';
 import { installHostAsyncKeepalive } from '@riftydev/runtime-js';
 import { installProcessGlobals, riftyProcess } from '@riftydev/runtime-js/builtins/process';

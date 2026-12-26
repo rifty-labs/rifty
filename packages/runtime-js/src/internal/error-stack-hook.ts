@@ -31,6 +31,8 @@ import {
 } from '../builtins/vm/callsite-projection.ts';
 import { withoutNames } from './async-context-text.ts';
 
+/** An error's text over its CallSites; `undefined`: the default's. */
+export type StackFormat = (error: object, trace: readonly unknown[]) => string | undefined;
 type StackHook = (this: unknown, error: unknown, trace: unknown) => unknown;
 
 interface StackHookOwner {
@@ -50,6 +52,7 @@ interface StackHookOwner {
   readonly restoreMessage: (error: unknown) => void;
   /** An id no other context script of the realm has. */
   readonly scriptId: () => number;
+  readonly formatWith: (format: StackFormat | undefined) => void;
 }
 
 const owner: StackHookOwner =
@@ -195,6 +198,11 @@ export function nameEvalScript(name: string, source: string, shifts: readonly nu
   return url;
 }
 
+/** Node's function of that name: the default text is `format`'s, over the projected trace (source maps). */
+export function setInternalPrepareStackTrace(format: StackFormat | undefined): void {
+  owner.formatWith(format);
+}
+
 function createOwner(): StackHookOwner {
   const ErrorCtor = Error as unknown as { prepareStackTrace?: unknown };
   const apply = Reflect.apply;
@@ -226,9 +234,18 @@ function createOwner(): StackHookOwner {
       defineProperty(error, 'message', { __proto__: null, value } as PropertyDescriptor);
   }
 
+  /** `setInternalPrepareStackTrace`'s; undefined: Node's default. */
+  let mapped: StackFormat | undefined;
+
   /** Node v24.16.0 `lib/internal/errors.js` `defaultPrepareStackTrace` with `projectTrace`'s frames. */
   function defaultPrepareStackTrace(error: object, rawTrace: readonly unknown[]): string {
     restoreMessage(error);
+    let trace = rawTrace;
+    if (mapped !== undefined) {
+      trace = projectTrace(rawTrace, shifted, modules) as readonly unknown[];
+      const text = mapped(error, trace);
+      if (text !== undefined) return text;
+    }
     let errorString: string;
     if (kIsNodeError in error) {
       const { name, code, message } = error as unknown as Record<string, unknown>;
@@ -236,11 +253,10 @@ function createOwner(): StackHookOwner {
     } else {
       errorString = apply(ErrorPrototypeToString, error, []) as string;
     }
-    return errorString + traceText(rawTrace, shifted, modules);
+    return errorString + traceText(trace, shifted, modules);
   }
 
-  // Node's `ErrorPrepareStackTrace`, strict, its source text included (`String(fn)`): Node's
-  // `internalPrepareStackTrace` is the default without source maps (named gap, ADR-0581).
+  // Node's `ErrorPrepareStackTrace`, strict, its source text included (`String(fn)`).
   const ErrorPrepareStackTrace = new Function(
     'internalPrepareStackTrace',
     "'use strict'; return function ErrorPrepareStackTrace(error, trace) {\n  return internalPrepareStackTrace(error, trace);\n}",
@@ -298,6 +314,8 @@ function createOwner(): StackHookOwner {
     let wrapper = apply(WeakMapPrototypeGet, wrapperOf, [hook]) as StackHook | undefined;
     if (!wrapper) {
       wrapper = function prepareStackTrace(this: unknown, error: unknown, trace: unknown) {
+        if (mapped !== undefined && hook === hostHook)
+          return defaultPrepareStackTrace(error as object, trace as readonly unknown[]);
         restoreMessage(error);
         // The modules' files, the source's positions.
         return apply(hook, this, [error, projectTrace(trace, shifted, modules)]);
@@ -324,6 +342,9 @@ function createOwner(): StackHookOwner {
       for (const [key] of after) deleteProperty(ErrorCtor, key);
       defineProperty(ErrorCtor, 'prepareStackTrace', defaultSlot);
       for (const [key, d] of after) defineProperty(ErrorCtor, key, d as PropertyDescriptor);
+    },
+    formatWith(format) {
+      mapped = format;
     },
     projects: (slot, value) =>
       isProjection(slot)

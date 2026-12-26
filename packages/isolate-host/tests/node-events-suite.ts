@@ -51,10 +51,6 @@ export interface Declared {
   readonly stdout?: string;
 }
 const OUTSIDE: Readonly<Record<string, Declared>> = {
-  'test-event-emitter-no-error-provided-to-error-event.js': {
-    owner: 'runtime-js/node-domain-module (`node:domain` ❌)',
-    stderr: "Cannot find module 'domain'",
-  },
   'test-eventemitter-asyncresource.js': {
     owner: 'runtime-js/async-hooks-silent-stubs (`AsyncResource#asyncId`)',
     stderr: 'NotImplementedError: Not implemented: async_hooks.AsyncResource.asyncId',

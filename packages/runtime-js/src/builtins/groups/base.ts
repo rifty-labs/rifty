@@ -27,6 +27,7 @@ import {
   v8Module,
 } from '../misc-stubs.ts';
 import { ambientModule } from '../module.ts';
+import { nodeDomain } from '../node-domain/index.ts';
 import { dgram, dns, createTls, http2 } from '../null-net-stubs.ts';
 import osModule from '../os.ts';
 import pathModule from '../path.ts';
@@ -35,7 +36,6 @@ import { bindFileStdoutFactory } from '../process-file-stdout.ts';
 import { publicNodeProcess } from '../process-public.ts';
 import { installRootStreams } from '../process-streams.ts';
 import querystringModule from '../querystring.ts';
-import streamWebModule from '../stream-web.ts';
 import { streamConsumers } from '../stream.ts';
 import stringDecoderModule from '../string_decoder.ts';
 import timersModule, { timersPromises } from '../timers.ts';
@@ -61,7 +61,7 @@ export function refreshRuntimeJsProcessBuiltin(): void {
  *
  * This one: what every realm that runs Node programs carries. `stream`, `stream/promises`:
  * `installRootStreams`; it rebinds `zlib` too, where `groups/zlib.ts` is listed. `readline`:
- * `groups/readline.ts`.
+ * `groups/readline.ts`; `stream/web`: `groups/web-streams.ts`.
  */
 export const baseBuiltins: BuiltinGroup = {
   builtins: {
@@ -91,7 +91,7 @@ export const baseBuiltins: BuiltinGroup = {
     fs: () => fsModule,
     'fs/promises': () => fsPromises,
     'stream/consumers': () => streamConsumers,
-    'stream/web': () => streamWebModule,
+    'stream/web': undefined,
     child_process: undefined,
     worker_threads: undefined,
     os: () => osModule,
@@ -101,6 +101,7 @@ export const baseBuiltins: BuiltinGroup = {
     },
     console: () => consoleModule,
     diagnostics_channel: () => diagnosticsChannelModule,
+    domain: nodeDomain,
     module: ambientModule,
     perf_hooks: defaultPerfHooks,
     tty: ttyModule,

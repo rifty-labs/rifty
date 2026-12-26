@@ -5,7 +5,12 @@
  */
 import type { FsSync } from '@riftydev/vfs';
 import { nodeOptionGap, parseNodeCommandLine } from '../internal/node-command-line.ts';
-import { installNodeStartupOptions, tellUndelivered } from '../internal/node-startup-options.ts';
+import {
+  installNodeStartupOptions,
+  nodeStartupOptions,
+  tellUndelivered,
+} from '../internal/node-startup-options.ts';
+import { startSourceMaps } from '../source-maps/index.ts';
 import { assignMissing, readStartupEnvFiles } from './dotenv.ts';
 import { readNodeEntryBootstrapIfPresent } from './node-entry-runtime-config.ts';
 import { exitStateOf } from './process-lifecycle-events.ts';
@@ -35,8 +40,7 @@ export function startNodeProcess(vfs: FsSync, cwd: string): void {
   const execArgv = process?.execArgv ?? [];
   const env = process?.env ?? {};
   // A Worker takes no env file of its own (Node): its environment is its parent's.
-  const launch = readNodeEntryBootstrapIfPresent()?.launch;
-  const worker = launch?.kind === 'worker-thread';
+  const worker = readNodeEntryBootstrapIfPresent()?.launch.kind === 'worker-thread';
   const files = worker
     ? {}
     : readStartupEnvFiles(vfs, cwd, [...execArgv, ...(process?.argv?.slice(1) ?? [])], (text) =>
@@ -59,8 +63,8 @@ export function startNodeProcess(vfs: FsSync, cwd: string): void {
   // Node runs a Worker's program whatever `--check` says.
   installNodeStartupOptions(
     worker ? new Map([...values].filter(([name]) => name !== '--check')) : values,
-    worker ? launch.mapsTold : undefined,
   );
+  startSourceMaps(nodeStartupOptions().sourceMaps);
   // A Worker's own were told where it was made, its parent's by the parent.
   tellUndelivered(undelivered, (text) => worker || process?.stderr?.write(text));
   if (process === undefined) return;

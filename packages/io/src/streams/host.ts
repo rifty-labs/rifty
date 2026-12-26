@@ -1,14 +1,13 @@
 /** Root bindings for host-side kernel and net consumers. The isolate selects its own module. */
 import { readBuiltinUncached } from '../builtin-registry.ts';
 import { NotImplementedError } from '../errors.ts';
-import { captureHostStreams } from '../host-fetch.ts';
 import { primordials } from '../primordials/node-primordials.ts';
+import { enqueueMicrotask } from '../util/async-context.ts';
 import { isChildPipe, queuePipeTask } from './child-pipe-callback.ts';
 import type * as standalone from './index.ts';
 // Not the `./node/index.ts` barrel: it re-exports `createNodeZlib`, which only what composes zlib loads.
 import { coreBindings } from './node/bindings.ts';
 import createNodeStreamCore from './node/generated/node-streams.js';
-import { createWebStreams } from './node/web.ts';
 import type { NodeZlibCore } from './zlib.ts';
 
 export type {
@@ -34,19 +33,26 @@ type Namespace = Record<string, unknown>;
 type Core = typeof standalone.default &
   Namespace & { promises: Namespace & { pipeline: typeof standalone.pipelinePromise } };
 
-let web: ReturnType<typeof createWebStreams> | undefined;
-export function browserWebStreams(transfer: object) {
-  web ??= createWebStreams(rootCore.load, streamProcess(), transfer);
-  captureHostStreams(web('internal/webstreams/readablestream'), rootCore.stream.isDisturbed);
-  const classes = web('stream/web');
-  for (const name of primordials.ObjectKeys(classes)) {
-    const ctor = classes[name] as { prototype: object };
-    preserveName(ctor, name);
-    // Node snapshots the class name into the tag during module evaluation.
-    if (primordials.ObjectGetOwnPropertyDescriptor(ctor.prototype, Symbol.toStringTag))
-      primordials.ObjectDefineProperty(ctor.prototype, Symbol.toStringTag, { value: name });
-  }
+/** Node's web streams (`./node/web.ts`): `internal/webstreams/*` by id, compression per child core. */
+type WebStreams = ((id: string) => Namespace) & {
+  compression(core: (id: string) => unknown, getZlib: () => object): Namespace;
+};
+let web: WebStreams | undefined;
+/**
+ * Node's web streams over the root core, made once per realm (`./web-streams.ts`, the 'web-streams'
+ * group's way in): every core's adapters and children's compression take them.
+ */
+export function bindWebStreams(
+  make: (core: (id: string) => unknown, process: object) => WebStreams,
+): WebStreams {
+  web ??= make(rootCore.load, streamProcess());
   return web;
+}
+/** Without them (`webStreamsAbsent`): each core's `toWeb`/`fromWeb` refusals, the root's at once. */
+let refuseWeb: ((stream: object) => void) | undefined;
+export function refuseWebStreams(refuse: (stream: object) => void): void {
+  refuseWeb = refuse;
+  refuse(rootCore.stream);
 }
 
 interface Files {
@@ -57,7 +63,7 @@ interface Files {
 
 // Node exposes these names even when a bundler has renamed the bindings.
 // Set them once per core so a guest's subsequent redefinition survives.
-function preserveName(ctor: unknown, value: string): void {
+export function preserveName(ctor: unknown, value: string): void {
   primordials.ObjectDefineProperty(ctor as object, 'name', {
     __proto__: null,
     value,
@@ -92,6 +98,7 @@ export function createHostStreams(
   preserveName(stream.PassThrough, 'PassThrough');
   preserveName((stream.Readable as unknown as Namespace).ReadableState, 'ReadableState');
   preserveName((stream.Writable as unknown as Namespace).WritableState, 'WritableState');
+  refuseWeb?.(stream);
 
   let classes: Namespace | undefined;
   return {
@@ -153,7 +160,6 @@ function parentTick(pipe: Readable, run: () => void) {
   });
 }
 
-const enqueueMicrotask = globalThis.queueMicrotask;
 export function rootStreamTick(fn: (...args: unknown[]) => void, ...args: unknown[]) {
   if (activeProcess) return activeProcess.nextTick(fn, ...args);
   enqueueMicrotask(() => fn(...args));

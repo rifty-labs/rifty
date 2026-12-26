@@ -44,9 +44,12 @@ export const WORKBENCH_WASM_SOURCES = Object.freeze({
   // Beside every chunk: the module that reads it asks for its sibling (ADR-0640).
   'amaro.wasm': requireRuntime.resolve('@riftydev/runtime-js/amaro.wasm'),
   'node-crypto.wasm': requireRuntime.resolve('@riftydev/runtime-js/node-crypto.wasm'),
+  'node-source-map.js': requireRuntime.resolve('@riftydev/runtime-js/node-source-map.js'),
   'zlib.wasm': requireRuntime.resolve('@riftydev/runtime-js/zlib.wasm'),
+  'node-domain.js': requireRuntime.resolve('@riftydev/runtime-js/node-domain.js'),
   'node-glob.js': requireRuntime.resolve('@riftydev/runtime-js/node-glob.js'),
   'vm-engine.js': requireRuntime.resolve('@riftydev/runtime-js/vm-engine.js'),
+  'module-hooks.js': requireRuntime.resolve('@riftydev/runtime-js/module-hooks.js'),
 });
 
 /** Outputs the entries' outputs load without an `import()`; each entry must be in the graph. */

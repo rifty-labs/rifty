@@ -153,6 +153,15 @@ export interface SafeMapLike<K, V> {
   delete(key: K): boolean;
 }
 
+export interface SafeWeakRefLike<T extends object> {
+  deref(): T | undefined;
+}
+
+export interface SafeFinalizationRegistryLike<T> {
+  register(target: object, held: T, token?: object): void;
+  unregister(token: object): boolean;
+}
+
 /** The members rifty's own code reads (Node's object has ≈ 814; each typed as Node builds it). */
 export interface Primordials {
   readonly ArrayBufferIsView: (value: unknown) => boolean;
@@ -202,13 +211,20 @@ export interface Primordials {
     newTarget: unknown,
   ) => object;
   readonly ReflectGet: (target: object, key: PropertyKey) => unknown;
-  readonly SafeMap: new <K, V>() => SafeMapLike<K, V>;
+  readonly RegExpPrototypeExec: (pattern: RegExp, text: string) => RegExpExecArray | null;
+  readonly SafeMap: new <K, V>() => SafeMapLike<K, V> &
+    Iterable<[K, V]> & { readonly size: number };
+  readonly SafeFinalizationRegistry: new <T>(
+    cleanup: (held: T) => void,
+  ) => SafeFinalizationRegistryLike<T>;
   readonly SafeWeakMap: new <K extends object, V>() => SafeMapLike<K, V>;
+  readonly SafeWeakRef: new <T extends object>(target: T) => SafeWeakRefLike<T>;
   readonly Set: SetConstructor;
   readonly SetPrototypeForEach: <T>(self: Set<T>, each: (value: T) => void) => void;
   readonly String: (value: unknown) => string;
   readonly StringPrototypeCodePointAt: Uncurried<number | undefined, [index: number]>;
   readonly StringPrototypeIncludes: Uncurried<boolean, [search: string]>;
+  readonly StringPrototypeLastIndexOf: Uncurried<number, [search: string, from?: number]>;
   readonly StringPrototypeSlice: Uncurried<string, [start: number, end?: number]>;
   readonly StringPrototypeStartsWith: Uncurried<boolean, [search: string]>;
   readonly StringPrototypeTrim: Uncurried<string, []>;

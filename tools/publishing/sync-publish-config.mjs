@@ -73,6 +73,9 @@ const SPEC = {
       // The root less its stream stack: the no-COI owner's start graph, apart from the stream core,
       // which comes with what runs a program (ADR-0620).
       './internal/primitives': './src/primitives.ts',
+      // Node's web streams over the root core, for the 'web-streams' group only (ADR-0621): no entry a
+      // program's other code loads holds them.
+      './internal/web-streams': './src/streams/web-streams.ts',
     },
     // Private split point. Preview-only consumers can discard the stream core.
     privateEntries: { 'stream-host': 'src/streams/host.ts' },
@@ -126,8 +129,11 @@ const SPEC = {
       './amaro.wasm',
       './node-crypto.wasm',
       './zlib.wasm',
+      './node-domain.js',
       './node-glob.js',
       './vm-engine.js',
+      './module-hooks.js',
+      './node-source-map.js',
     ],
     // Beside the module that asks for it, in src and in dist (ADR-0640).
     assetExports: {
@@ -139,13 +145,25 @@ const SPEC = {
         dev: './src/builtins/vm/generated/vm-engine.js',
         published: './dist/vm-engine.js',
       },
+      './module-hooks.js': {
+        dev: './src/module-loader/generated/module-hooks.js',
+        published: './dist/module-hooks.js',
+      },
       './node-crypto.wasm': {
         dev: './src/node-crypto/generated/node-crypto.wasm',
         published: './dist/node-crypto.wasm',
       },
+      './node-source-map.js': {
+        dev: './src/source-maps/generated/node-source-map.js',
+        published: './dist/node-source-map.js',
+      },
       './zlib.wasm': {
         dev: './src/zlib-engine/generated/zlib.wasm',
         published: './dist/zlib.wasm',
+      },
+      './node-domain.js': {
+        dev: './src/builtins/node-domain/generated/node-domain.js',
+        published: './dist/node-domain.js',
       },
       './node-glob.js': {
         dev: './src/builtins/node-glob/generated/node-glob.js',
@@ -167,6 +185,7 @@ const SPEC = {
       './internal/builtins/base': './src/builtins/groups/base.ts',
       './internal/builtins/child-process': './src/builtins/groups/child-process.ts',
       './internal/builtins/readline': './src/builtins/groups/readline.ts',
+      './internal/builtins/web-streams': './src/builtins/groups/web-streams.ts',
       './internal/builtins/vm': './src/builtins/groups/vm.ts',
       './internal/builtins/wasi': './src/builtins/groups/wasi.ts',
       './internal/builtins/worker-threads': './src/builtins/groups/worker-threads.ts',

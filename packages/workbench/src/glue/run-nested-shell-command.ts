@@ -74,6 +74,8 @@ export async function runCapturedShellCommand(
       env: { ...at.env },
       stdout: keep('stdout'),
       stderr: keep('stderr'),
+      // npm's child writes to it over a socket pair.
+      outputs: [0o140777, 0o140777],
       stdin: { read: async () => null },
       signal: line.signal,
       foreground: {

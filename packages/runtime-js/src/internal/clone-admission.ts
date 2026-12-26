@@ -17,9 +17,13 @@ import {
   realmRecord,
 } from '@riftydev/io';
 import { checkTransferList } from '../builtins/worker_threads-transfer-list.ts';
-import { assertCloneable } from './clone-marks.ts';
+import {
+  type StreamTransfer,
+  assertCloneable,
+  containsStream,
+  streamTransfer,
+} from './clone-marks.ts';
 import { copyList, ownerOf, readTransfer, setOwn, wrapMethod } from './message-port-ref.ts';
-import { containsStream, receiveStreams, sendStreams } from './web-stream-transfer.ts';
 
 const INSTALLED = Symbol.for('rifty.runtime-js.clone-admission.v1');
 // Captured at load: the wrapper runs after guest code may have patched `Reflect`.
@@ -59,10 +63,12 @@ export function installCloneAdmission(): void {
         const port = receiver instanceof MessagePort ? receiver : undefined;
         const worker = transfer === 'sequence' && !port;
         const list = checkTransferList(read.list, worker ? 'Worker.postMessage' : null, port);
-        return sendStreams(args[0], list, (value, moved) => {
+        // A guest stream comes only from Node's web streams, which set it.
+        const streams = streamTransfer as StreamTransfer;
+        return streams.send(args[0], list, (value, moved) => {
           setOwn(forwarded, 0, value);
           setOwn(forwarded, 1, read.forward(moved));
-          return receiveStreams(apply(native, receiver, forwarded));
+          return streams.receive(apply(native, receiver, forwarded));
         });
       }
       if (read !== null) {

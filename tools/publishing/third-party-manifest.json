@@ -77,6 +77,15 @@
       "changes": "lib/path.js and lib/internal/constants.js bundled and minified by esbuild over rifty validator bindings, tools/publishing/generate-node-path.mjs",
       "sourcesKey": "node"
     },
+    "packages/runtime-js/src/builtins/node-domain/generated": {
+      "files": ["node-domain.js", "node.LICENSE"],
+      "name": "node",
+      "version": "v24.16.0",
+      "license": "MIT",
+      "licenseFiles": ["packages/runtime-js/src/builtins/node-domain/generated/node.LICENSE"],
+      "changes": "lib/domain.js unedited in a function over rifty bindings, whitespace minified by esbuild, in a file with rifty's bindings, read by the first require('domain'), tools/publishing/generate-node-domain.mjs (ADR-0574, ADR-0640)",
+      "sourcesKey": "node"
+    },
     "packages/runtime-js/src/builtins/node-glob/generated": {
       "files": ["node-glob.js", "LICENSE"],
       "name": "node/glob",
@@ -225,6 +234,15 @@
       "changes": "npm amaro 1.1.9 dist/index.js, the file Node v24.16.0 carries in deps/amaro, cut in two by tools/publishing/generate-amaro.mjs: its inlined wasm (swc, Apache-2.0) as bytes, its JS unedited but for that text in the wasm's custom section (ADR-0680)",
       "sourcesKey": "amaro.version"
     },
+    "packages/runtime-js/src/source-maps/generated": {
+      "files": ["node-source-map.js", "LICENSE"],
+      "name": "node",
+      "version": "v24.16.0",
+      "license": "MIT AND BSD-3-Clause",
+      "licenseFiles": ["packages/runtime-js/src/source-maps/generated/LICENSE"],
+      "changes": "lib/internal/source_map/*.js whole, the statements read of lib/internal/util.js, printed by esbuild with keepNames before rifty's own bindings; source_map.js is V8's and Blink's (BSD-3-Clause), their notices in LICENSE; tools/publishing/generate-node-source-map.mjs (ADR-0670)",
+      "sourcesKey": "node"
+    },
     "packages/runtime-js/src/zlib-engine/generated": {
       "files": ["zlib.wasm", "zlib-wasm.js", "LICENSE"],
       "name": "node/deps/zlib",
@@ -266,7 +284,7 @@
         "packages/runtime-js/src/node-cli-info/generated/node.LICENSE",
         "packages/runtime-js/src/node-cli-info/generated/v8.LICENSE"
       ],
-      "changes": "lib/internal/main/print_help.js unedited in a function over its bindings; the option table and V8's option list (BSD-3-Clause) as Node prints them, without the list's processor line, tools/publishing/generate-node-cli-info.mjs; module-loader/hooked-loading.ts and module-hooks.ts port lib/internal/modules/{customization_hooks,cjs/loader,esm/{load,resolve,translators}}.js (MIT) (ADR-0652)"
+      "changes": "lib/internal/main/print_help.js unedited in a function over its bindings; the option table and V8's option list (BSD-3-Clause) as Node prints them, without the list's processor line, tools/publishing/generate-node-cli-info.mjs; module-loader/hooked-loading.ts and module-hooks.ts, served as module-hooks.js, port lib/internal/modules/{customization_hooks,cjs/loader,esm/{load,resolve,translators}}.js (MIT) (ADR-0652)"
     }
   },
   "firstParty": [
@@ -320,6 +338,8 @@
     "packages/runtime-js/src/internal/generated/proxy-identity.d.ts",
     "packages/runtime-js/src/internal/generated/proxy-identity.js",
     "packages/runtime-js/src/module-loader/generated/README.md",
+    "packages/runtime-js/src/module-loader/generated/asset-url.ts",
+    "packages/runtime-js/src/module-loader/generated/module-hooks.js",
     "packages/runtime-js/src/module-loader/generated/typescript-browser.d.ts",
     "packages/runtime-js/src/node-cli-info/generated/option-info.d.ts",
     "packages/runtime-js/src/node-cli-info/generated/print-help.d.ts",
@@ -327,6 +347,11 @@
     "packages/runtime-js/src/node-crypto/generated/asset-url.ts",
     "packages/runtime-js/src/node-crypto/generated/node-crypto-lib.d.ts",
     "packages/runtime-js/src/node-crypto/generated/sources.json",
+    "packages/runtime-js/src/source-maps/generated/asset-url.ts",
+    "packages/runtime-js/src/source-maps/generated/sources.json",
+    "packages/runtime-js/src/builtins/node-domain/generated/asset-url.ts",
+    "packages/runtime-js/src/builtins/node-domain/generated/lib-domain.d.ts",
+    "packages/runtime-js/src/builtins/node-domain/generated/sources.json",
     "packages/runtime-js/src/typescript/generated/asset-url.ts",
     "packages/runtime-js/src/typescript/generated/sources.json",
     "packages/runtime-js/src/builtins/node-glob/generated/asset-url.ts",

@@ -39,7 +39,16 @@ await build({
 
 // The README's step for a bundler that does not emit them: the files read on first use (ADR-0640).
 const files = new URL('./', import.meta.resolve('@riftydev/runtime-js'));
-for (const name of ['zlib.wasm', 'node-crypto.wasm', 'amaro.wasm', 'node-glob.js', 'vm-engine.js'])
+for (const name of [
+  'zlib.wasm',
+  'node-crypto.wasm',
+  'amaro.wasm',
+  'node-domain.js',
+  'node-glob.js',
+  'vm-engine.js',
+  'module-hooks.js',
+  'node-source-map.js',
+])
   copyFileSync(new URL(name, files), `dist/${name}`);
 
 const report = await measureClientBundles();

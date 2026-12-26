@@ -28,8 +28,11 @@ export interface WorkbenchWorkerGraphResult {
       | 'amaro.wasm'
       | 'node-crypto.wasm'
       | 'zlib.wasm'
+      | 'node-domain.js'
       | 'node-glob.js'
-      | 'vm-engine.js',
+      | 'vm-engine.js'
+      | 'module-hooks.js'
+      | 'node-source-map.js',
       string
     >
   >;
