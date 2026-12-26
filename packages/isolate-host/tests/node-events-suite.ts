@@ -61,7 +61,7 @@ const AL =
   "runtime-js/stream-core-abort-listeners-host-event-target (AL, the user's: a host EventTarget has none of Node's internals)";
 const BROWSER: Readonly<Record<string, Declared>> = {
   ...OUTSIDE,
-  'test-events-getmaxlisteners.js': { owner: AL, stderr: 'at getMaxListeners' },
+  'test-events-getmaxlisteners.js': { owner: AL, stderr: 'test-events-getmaxlisteners.js:16:22' },
   'test-events-once.js': { owner: AL, stderr: 'at catchesErrorsWithAbortSignal' },
   'test-event-capture-rejections.js': {
     owner:
