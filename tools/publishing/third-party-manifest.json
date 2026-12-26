@@ -231,7 +231,7 @@
       "version": "2.2.0",
       "license": "MIT",
       "licenseFiles": ["packages/runtime-js/src/module-loader/cjs-lexer/generated/LICENSE"],
-      "changes": "lexer.js as an ES module minified by esbuild, edited where its answer differs from the package's own wasm, tools/publishing/generate-cjs-lexer.mjs (ADR-0687)"
+      "changes": "lexer.js as an ES module minified by esbuild, edited to the answers of merve 1.2.2 (MIT, Node v24.16.0 deps/merve), whose rules it carries, by tools/publishing/generate-cjs-lexer.mjs (ADR-0687)"
     },
     "packages/runtime-js/src/typescript/generated": {
       "files": ["amaro.wasm", "LICENSE"],

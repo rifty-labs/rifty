@@ -4,7 +4,7 @@ status: draft
 title: The browser floor page stops at vite build, its page has no Service Worker for esbuild's child
 created: 2026-09-28
 why: the only no-COI SDK proof on Chromium 108 (and Firefox, WebKit floors) ends before the build, the flush and the reload it exists to check
-sources: [docs/backlog/runtime-js/reference/chromium108-sdk-wasm-import.json, docs/backlog/runtime-js/reference/chromium108-sdk-wasm-import-canonical.json, ADR-0469, ADR-0477, docs/adr/runtime-js/0687-the-commonjs-lexer-is-cjs-module-lexer-s-js-text-held-to-its-wasm.md]
+sources: [docs/backlog/runtime-js/reference/chromium108-sdk-wasm-import.json, docs/backlog/runtime-js/reference/chromium108-sdk-wasm-import-canonical.json, ADR-0469, ADR-0477, docs/adr/runtime-js/0687-the-commonjs-lexer-is-js-text-that-answers-as-node-s-own.md]
 code: [apps/playground/browser-support.js, tools/floor-lane/run.mjs, packages/runtime-js/src/ipc/no-coi-child-transport.ts]
 ---
 

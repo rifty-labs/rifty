@@ -31,11 +31,10 @@ interface FileNamespace {
 interface StaticNameNode {
   readonly names: Set<string>;
   readonly reexports: StaticNameNode[];
-  opaque: boolean;
 }
 
 export interface CjsInteropAuthority {
-  staticImportNames(resolved: ResolvedModule): ReadonlySet<string> | null;
+  staticImportNames(resolved: ResolvedModule): ReadonlySet<string>;
   importJob(id: string): Promise<NamespaceBox> | undefined;
   importBuiltin(id: string): Promise<NamespaceBox>;
   importCjs(resolved: ResolvedModule, execute: () => unknown): Promise<NamespaceBox>;
@@ -93,13 +92,10 @@ export function createCjsInteropAuthority(options: {
     const key = `${resolved.kind}\0${resolved.id}`;
     const cached = nodes.get(key);
     if (cached) return cached;
-    const node: StaticNameNode = { names: new Set(), reexports: [], opaque: false };
+    const node: StaticNameNode = { names: new Set(), reexports: [] };
     nodes.set(key, node);
 
-    if (resolved.kind === 'esm') {
-      node.opaque = true;
-      return node;
-    }
+    if (resolved.kind === 'esm') return node;
     node.names.add('default');
     if (resolved.kind === 'builtin') {
       for (const name of Object.keys(loadBuiltin(resolved.id))) node.names.add(name);
@@ -124,15 +120,20 @@ export function createCjsInteropAuthority(options: {
     for (const specifier of lexed.reexports) {
       const hooked = options.reexport?.(specifier, resolved);
       if (hooked === null) continue;
-      const child = hooked ?? resolver.resolve(specifier, { fromFile: resolved.id, esm: false });
-      // Node's lexer reads a `.ts` as written, whatever its format.
-      if (child.kind !== 'cjs' && child.kind !== 'esm' && child.kind !== 'typescript') continue;
+      let child = hooked;
+      try {
+        child ??= resolver.resolve(specifier, { fromFile: resolved.id, esm: false });
+      } catch {
+        continue; // Node skips a re-export it cannot resolve.
+      }
+      // Node's lexer reads a `.ts` as written, whatever its format, and no name of an ES module.
+      if (child.kind !== 'cjs' && child.kind !== 'typescript') continue;
       node.reexports.push(buildStaticNameNode(child, nodes));
     }
     return node;
   }
 
-  function staticImportNames(resolved: ResolvedModule): ReadonlySet<string> | null {
+  function staticImportNames(resolved: ResolvedModule): ReadonlySet<string> {
     const nodes = new Map<string, StaticNameNode>();
     const root = buildStaticNameNode(resolved, nodes);
     let changed = true;
@@ -140,10 +141,6 @@ export function createCjsInteropAuthority(options: {
       changed = false;
       for (const node of nodes.values()) {
         for (const child of node.reexports) {
-          if (child.opaque && !node.opaque) {
-            node.opaque = true;
-            changed = true;
-          }
           for (const name of child.names) {
             if (name === 'default' || node.names.has(name)) continue;
             node.names.add(name);
@@ -152,11 +149,7 @@ export function createCjsInteropAuthority(options: {
         }
       }
     }
-    return root.opaque ? null : root.names;
-  }
-
-  function knownNames(resolved: ResolvedModule): ReadonlySet<string> {
-    return staticImportNames(resolved) ?? new Set();
+    return root.names;
   }
 
   function builtinRecord(id: string, outer: Record<string, unknown>): ModuleRecord {
@@ -178,7 +171,9 @@ export function createCjsInteropAuthority(options: {
     if (cached?.kind === 'builtin' && cached.outer === outer) return cached.promise;
     const resolved: ResolvedModule = { id, kind: 'builtin', source: '', packageRoot: null };
     const promise = Promise.resolve(
-      boxNamespace(cjsNamespaceFor(builtinRecord(id, outer), undefined, knownNames(resolved))),
+      boxNamespace(
+        cjsNamespaceFor(builtinRecord(id, outer), undefined, staticImportNames(resolved)),
+      ),
     );
     importJobs.set(id, { kind: 'builtin', outer, promise });
     return promise;
@@ -220,7 +215,7 @@ export function createCjsInteropAuthority(options: {
     if (record.state !== 'loaded' || record.kind === 'esm') {
       throw new Error(`CJS import did not produce a loaded record: ${resolved.id}`);
     }
-    file.loaded = cjsNamespaceFor(record, file.primed, knownNames(resolved));
+    file.loaded = cjsNamespaceFor(record, file.primed, staticImportNames(resolved));
     return file.loaded;
   }
 
@@ -243,7 +238,7 @@ export function createCjsInteropAuthority(options: {
       void Promise.resolve().then(() => {
         try {
           if (captured.state === 'loaded') {
-            file.loaded = cjsNamespaceFor(captured, file.primed, knownNames(resolved));
+            file.loaded = cjsNamespaceFor(captured, file.primed, staticImportNames(resolved));
             resolveJob(boxNamespace(file.loaded));
             return;
           }
@@ -282,7 +277,11 @@ export function createCjsInteropAuthority(options: {
   ): Record<string, unknown> {
     if (resolved.kind === 'builtin') {
       const outer = loadBuiltin(resolved.id);
-      return cjsNamespaceFor(builtinRecord(resolved.id, outer), undefined, knownNames(resolved));
+      return cjsNamespaceFor(
+        builtinRecord(resolved.id, outer),
+        undefined,
+        staticImportNames(resolved),
+      );
     }
     if (resolved.kind === 'esm') {
       throw new Error(`ESM static edge bypassed the ESM job graph: ${resolved.id}`);
@@ -293,14 +292,18 @@ export function createCjsInteropAuthority(options: {
   function primeSyncImport(resolved: ResolvedModule): Record<string, unknown> {
     if (resolved.kind === 'builtin') {
       const outer = loadBuiltin(resolved.id);
-      return cjsNamespaceFor(builtinRecord(resolved.id, outer), undefined, knownNames(resolved));
+      return cjsNamespaceFor(
+        builtinRecord(resolved.id, outer),
+        undefined,
+        staticImportNames(resolved),
+      );
     }
     if (resolved.kind === 'esm') {
       throw new Error(`ESM static edge requested a non-ESM namespace: ${resolved.id}`);
     }
     const file = fileNamespace(resolved.id);
     if (file.loaded) return file.loaded;
-    file.primed ??= primeCjsNamespace(resolved.kind, knownNames(resolved));
+    file.primed ??= primeCjsNamespace(resolved.kind, staticImportNames(resolved));
     return file.primed;
   }
 

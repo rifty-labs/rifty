@@ -4,7 +4,7 @@ status: draft
 title: Parts of the no-COI start set that could be files read on first use
 created: 2026-12-24
 why: the start set + runner bundle nears its gzip cap (569 000 B, 619 000 since 2026-12-26); this is what can leave it, measured, so the next need does not measure again
-sources: [tools/checks/client-bundle-budget.mjs, docs/adr/runtime-js/0661-one-copy-of-node-s-internal-errors-validators-and-assert-per-realm.md, docs/adr/runtime-js/0687-the-commonjs-lexer-is-cjs-module-lexer-s-js-text-held-to-its-wasm.md]
+sources: [tools/checks/client-bundle-budget.mjs, docs/adr/runtime-js/0661-one-copy-of-node-s-internal-errors-validators-and-assert-per-realm.md, docs/adr/runtime-js/0687-the-commonjs-lexer-is-js-text-that-answers-as-node-s-own.md]
 code: [packages/runtime-js/src/builtins/groups, packages/runtime-js/src/builtins/fetch, packages/net/src/http]
 ---
 
@@ -61,7 +61,7 @@ What each file brings:
 
 ### Measured again 2026-12-26, on main `448283f79` + PR #1711 (gzip 612 596 of the cap's 619 000)
 
-Taken: the CommonJS lexer's JS text instead of its wasm (−4.5 KB) and the WebSocket bridge's text minified (−1.8)
+Taken: a JS CommonJS lexer instead of the wasm one and the WebSocket bridge's text minified (−1.8 KB)
 (ADR-0687); next, one PR: `v8` serializer (−5.4), zlib's JS inside `zlib.wasm` (−2.9), `fs.cp` (−2.6), HTTP/2 constants
 by rule.
 

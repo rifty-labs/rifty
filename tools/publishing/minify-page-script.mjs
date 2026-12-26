@@ -1,6 +1,8 @@
 // esbuild plugin: the page scripts a module holds as template literals (the WebSocket bridge) ship
 // without comments, indentation and long local names. The source stays as written: whatever is edited
-// there goes through. Whitespace and identifiers only, so no expression is rewritten.
+// there goes through. Whitespace and identifiers only, so no expression is rewritten. An interpolation
+// is one whole value (`JSON.stringify(…)`, a regular expression), outside quotes: quotes, parentheses and
+// local names around it may change.
 import { readFile } from 'node:fs/promises';
 import { transform } from 'esbuild';
 import ts from 'typescript';

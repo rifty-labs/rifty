@@ -17,7 +17,7 @@ export interface EsmLoaderDeps {
   readonly resolver: Resolver;
   loadAsync(id: string): Promise<NamespaceBox>;
   loadAsyncResolved(resolved: ResolvedModule): Promise<NamespaceBox>;
-  staticImportNames(resolved: ResolvedModule): ReadonlySet<string> | null;
+  staticImportNames(resolved: ResolvedModule): ReadonlySet<string>;
   primeSyncImport(resolved: ResolvedModule): Record<string, unknown>;
   loadSyncForImport(resolved: ResolvedModule): Record<string, unknown>;
   resolve(
