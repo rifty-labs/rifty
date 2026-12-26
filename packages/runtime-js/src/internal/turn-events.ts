@@ -31,55 +31,67 @@ const SOURCES = [
 
 const { apply } = Reflect;
 // A program may replace the global one; the browser's reasons are of this one.
-const { DOMException, Event: NativeEvent } = globalThis;
+const { AbortController, AbortSignal, DOMException, Event: NativeEvent } = globalThis;
 const turns = new WeakMap<object, Handler>();
 
-/** Read through a receiver's traps, as Node reads the symbols it keeps listeners under. */
+/**
+ * Read through a receiver's traps, as Node reads the symbols it keeps listeners under: the getter
+ * leaves in `read` whom it was called on. It returns nothing a trap could wrap into one more `Proxy`.
+ */
 const kSelf = Symbol('kSelf');
+let read: unknown;
 /** Who `dispatchEvent` was called on, where the browser knows only the object behind. */
 const receivers = new WeakMap<object, object>();
-const RECEIVER_KEYS = ['target', 'srcElement', 'currentTarget', 'composedPath'] as const;
+
+const isObject = (value: unknown): value is object => Object(value) === value;
+// The browser's own, from before `installTurnEvents` puts its wrappers there.
+let brand: NativeMethod;
+let phaseOf: NativeMethod;
+let targetOf: NativeMethod;
 
 /** The browser's own object behind `target`: its methods refuse any other (`Illegal invocation`). */
-function behind(target: unknown, brand: NativeMethod): unknown {
+function behind(target: unknown): unknown {
   let at = target;
-  while (typeof at === 'object' && at !== null) {
+  while (isObject(at)) {
     try {
       apply(brand, at, ['', null]);
       return at;
     } catch {
-      const self = (at as { [kSelf]?: unknown })[kSelf];
+      read = undefined;
+      void (at as { [kSelf]?: undefined })[kSelf];
       at =
-        self !== undefined && self !== at
-          ? self
-          : (installedProxyIdentity()?.targetOf(at) ?? Object.getPrototypeOf(at));
+        read === undefined || read === at
+          ? (installedProxyIdentity()?.targetOf(at) ?? Object.getPrototypeOf(at))
+          : read;
     }
   }
   return target;
 }
 
-/** `dispatchEvent` on `target`, which the event names as its own while the browser runs it on `self`. */
-function dispatchAs(native: NativeMethod, target: object, self: unknown, event: Event): unknown {
-  receivers.set(event, target);
-  for (const key of RECEIVER_KEYS)
-    Object.defineProperty(event, key, {
-      value: key === 'composedPath' ? () => [target] : target,
-      configurable: true,
-    });
+/** `value` the browser gives as `event`'s target, named as the program called it. */
+const named = (event: object, value: unknown): unknown =>
+  receivers.has(event) && value === apply(targetOf, event, []) && value !== null
+    ? receivers.get(event)
+    : value;
+
+/** Before `event` is dispatched on `target`: a dispatch under way keeps its receiver. */
+function receive(event: unknown, target: object, self: unknown): void {
   try {
-    return apply(native, self, [event]);
-  } finally {
-    for (const key of RECEIVER_KEYS.slice(2)) Reflect.deleteProperty(event, key);
+    if (apply(phaseOf, event, []) !== 0) return;
+  } catch {
+    return;
   }
+  if (self === target) receivers.delete(event as object);
+  else receivers.set(event as object, target);
 }
 
 /**
  * `dispatchEvent` and `AbortController#abort` run their listeners inside the caller's turn; an
  * `AbortSignal.timeout()`, alone or in an `AbortSignal.any()`, ends in a task: its reason tells.
  */
-function isDelivered({ isTrusted, type, target }: Event): boolean {
-  if (!isTrusted || type !== 'abort') return isTrusted;
-  const reason: unknown = (target as AbortSignal | null)?.reason;
+function isDelivered(event: Event): boolean {
+  if (!event.isTrusted || event.type !== 'abort') return event.isTrusted;
+  const reason: unknown = (event.target as AbortSignal | null)?.reason;
   return reason instanceof DOMException && reason.name === 'TimeoutError';
 }
 
@@ -94,7 +106,7 @@ function asTurn(listener: object): Handler {
     try {
       const result =
         typeof listener === 'function'
-          ? apply(listener, receivers.get(event) ?? this, [event])
+          ? apply(listener, named(event, this), [event])
           : (listener as EventListenerObject).handleEvent(event);
       returned = true;
       return result;
@@ -120,15 +132,54 @@ function withTurn(
   return run === undefined ? args : [type, run, ...rest];
 }
 
+const followed = new WeakMap<object, AbortSignal>();
+let abortedOf: NativeMethod;
+
+/**
+ * The browser's signal for `value`. An object that only inherits from `AbortSignal`, which Node takes
+ * too (graphql-yoga's `request.signal`), gets one that aborts with it.
+ */
+function signalOf(value: unknown): unknown {
+  const self = behind(value);
+  try {
+    apply(abortedOf, self, []);
+    return self;
+  } catch {
+    if (!isObject(value) || !(value instanceof AbortSignal)) return value;
+  }
+  let signal = followed.get(value);
+  if (signal === undefined) {
+    const controller = new AbortController();
+    signal = controller.signal;
+    followed.set(value, signal);
+    const abort = () => controller.abort(value.reason);
+    if (value.aborted) abort();
+    else value.addEventListener('abort', abort, { once: true });
+  }
+  return signal;
+}
+
+/** `signal` reaches the browser as its own object. */
+function withSignal(args: unknown[]): unknown[] {
+  const options = args[2];
+  if (!isObject(options)) return args;
+  const { signal } = options as AddEventListenerOptions;
+  const self = signalOf(signal);
+  if (self === signal) return args;
+  const { capture, once, passive } = options as AddEventListenerOptions;
+  return [args[0], args[1], { capture, once, passive, signal: self }];
+}
+
 function wrapMethod(
   owner: object,
   key: string,
   call: (native: NativeMethod, target: unknown, args: unknown[]) => unknown,
+  part: 'value' | 'get' = 'value',
 ): void {
   const descriptor = Object.getOwnPropertyDescriptor(owner, key);
-  if (typeof descriptor?.value !== 'function') return;
-  const value = runtimeProxy(descriptor.value as NativeMethod, { apply: call });
-  Object.defineProperty(owner, key, { ...descriptor, value });
+  if (typeof descriptor?.[part] !== 'function') return;
+  const wrapped = runtimeProxy(descriptor[part] as NativeMethod, { apply: call });
+  Object.defineProperty(owner, key, { ...descriptor, [part]: wrapped });
 }
 
 function wrapHandlers(owner: object): void {
@@ -140,19 +191,21 @@ function wrapHandlers(owner: object): void {
       ...descriptor,
       get: runtimeProxy(get, {
         apply(native, target, args) {
-          const run = apply(native, target, args);
-          const last = assigned.get(target as object);
+          const self = behind(target) as object;
+          const run = apply(native, self, args);
+          const last = assigned.get(self);
           return last !== undefined && last.run === run ? last.listener : run;
         },
       }),
       set: runtimeProxy(set, {
         apply(native, target, args) {
           const listener = args[0];
-          if (typeof listener !== 'function' || turnEvents.opensOwnTurn.has(target as object))
-            return apply(native, target, args);
+          const self = behind(target) as object;
+          if (typeof listener !== 'function' || turnEvents.opensOwnTurn.has(self))
+            return apply(native, self, args);
           const run = asTurn(listener);
-          apply(native, target, [run]);
-          assigned.set(target as object, { listener, run });
+          apply(native, self, [run]);
+          assigned.set(self, { listener, run });
         },
       }),
     });
@@ -164,32 +217,57 @@ export function installTurnEvents(): void {
   if (turnEvents.installed) return;
   turnEvents.installed = true;
   const { prototype } = EventTarget;
-  const brand = prototype.removeEventListener as NativeMethod;
+  const getterOf = (key: string) =>
+    Object.getOwnPropertyDescriptor(NativeEvent.prototype, key)?.get as NativeMethod;
+  brand = prototype.removeEventListener as NativeMethod;
+  phaseOf = getterOf('eventPhase');
+  targetOf = getterOf('target');
+  abortedOf = Object.getOwnPropertyDescriptor(AbortSignal.prototype, 'aborted')
+    ?.get as NativeMethod;
+  turnEvents.behind = behind;
   Object.defineProperty(prototype, kSelf, {
     get(this: unknown) {
-      return this;
+      read = this;
+      return undefined;
     },
   });
   wrapMethod(prototype, 'addEventListener', (native, target, args) =>
-    apply(native, behind(target, brand), withTurn(target, args, asTurn)),
+    apply(native, behind(target), withSignal(withTurn(target, args, asTurn))),
   );
   // Not known: added before this module came, under its own identity.
   wrapMethod(prototype, 'removeEventListener', (native, target, args) =>
     apply(
       native,
-      behind(target, brand),
+      behind(target),
       withTurn(target, args, (listener) => turns.get(listener)),
     ),
   );
   wrapMethod(prototype, 'dispatchEvent', (native, target, args) => {
-    const self = behind(target, brand);
-    const event = args[0];
-    if (event instanceof NativeEvent && event.eventPhase === 0) {
-      if (self !== target) return dispatchAs(native, target as object, self, event);
-      if (receivers.delete(event))
-        for (const key of RECEIVER_KEYS) Reflect.deleteProperty(event, key);
+    const self = behind(target);
+    if (self !== target || receivers.has(args[0] as object)) {
+      if (self === target) apply(brand, self, ['', null]);
+      receive(args[0], target as object, self);
     }
     return apply(native, self, args);
+  });
+  for (const key of ['target', 'srcElement', 'currentTarget'])
+    wrapMethod(
+      NativeEvent.prototype,
+      key,
+      (native, event) => named(event as object, apply(native, event, [])),
+      'get',
+    );
+  wrapMethod(NativeEvent.prototype, 'composedPath', (native, event) =>
+    (apply(native, event, []) as unknown[]).map((step) => named(event as object, step)),
+  );
+  const through = (native: NativeMethod, target: unknown, args: unknown[]) =>
+    apply(native, behind(target), args);
+  for (const key of ['aborted', 'reason']) wrapMethod(AbortSignal.prototype, key, through, 'get');
+  wrapMethod(AbortSignal.prototype, 'throwIfAborted', through);
+  wrapMethod(AbortSignal, 'any', (native, target, args) => {
+    const [signals] = args as [Iterable<unknown> | undefined];
+    const all = typeof signals?.[Symbol.iterator] === 'function';
+    return apply(native, target, all ? [Array.from(signals as Iterable<unknown>, signalOf)] : args);
   });
   for (const name of SOURCES) {
     const source = (globalThis as unknown as Record<string, { prototype: object } | undefined>)[

@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import http from 'node:http';
+import { setTimeout as wait } from 'node:timers/promises';
 import { serve } from '@hono/node-server';
 import express from 'express';
 import fastify from 'fastify';
@@ -65,10 +66,17 @@ if (streamUrl !== undefined) {
           left();
         }
       };
+      // A resolver waits, no longer than its client: the signal is a Proxy of yoga's.
+      const answers = async (_parent, _args, { request: { signal } }) => {
+        const either = AbortSignal.any([signal, AbortSignal.timeout(60_000)]);
+        await wait(1, null, { signal });
+        await wait(1, null, { signal: either });
+        return either.aborted ? 'late' : 'yes';
+      };
       const schema = createSchema({
         typeDefs: 'type Query { answers: String } type Subscription { ticks: Int }',
         resolvers: {
-          Query: { answers: () => 'yes' },
+          Query: { answers },
           Subscription: { ticks: { subscribe: ticks } },
         },
       });

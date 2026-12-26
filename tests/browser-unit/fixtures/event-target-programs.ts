@@ -25,6 +25,7 @@ const receivers = {
     get: (found, key) => (found.it ??= new Target())[key],
   }),
   heir: Object.create(new Target()),
+  'callable heir': Object.setPrototypeOf(function () {}, new Target()),
 };
 for (const [name, target] of Object.entries(receivers)) {
   const seen = [];
@@ -70,6 +71,98 @@ for (const [name, target] of Object.entries(receivers)) {
   target.dispatchEvent(new Event('own'));
   console.log(calls);
 }
+{
+  // The event stays the program's: no key of it is read, added or replaced.
+  class Own extends Event {
+    currentTarget = 'field';
+    get target() {
+      return 'getter';
+    }
+    get eventPhase() {
+      throw new Error('phase read');
+    }
+    composedPath() {
+      return ['method'];
+    }
+  }
+  const target = new Target();
+  const proxy = new Proxy(target, {});
+  const calls = [];
+  const listener = function (event) {
+    calls.push(this === proxy, event.target === proxy);
+  };
+  // The browser's events have their own isTrusted.
+  const names = (event) => Object.getOwnPropertyNames(event).filter((name) => name !== 'isTrusted').join();
+  target.addEventListener('x', listener);
+  for (const to of [target, proxy]) {
+    const own = new Own('x');
+    calls.push(to.dispatchEvent(own), own.target, own.currentTarget, own.composedPath()[0]);
+    calls.push(names(own));
+    const plain = new Event('x');
+    to.dispatchEvent(plain);
+    calls.push(names(plain));
+  }
+  calls.push(proxy.dispatchEvent(Object.seal(new Event('x'))));
+  const event = new Event('x');
+  proxy.dispatchEvent(event);
+  try {
+    EventTarget.prototype.dispatchEvent.call({}, event);
+  } catch (error) {
+    calls.push(error.name, event.target === proxy);
+  }
+  // What answers each key with one more Proxy ends too, taken or refused.
+  const mock = () => new Proxy(function () {}, { get: () => mock() });
+  const deep = (of) =>
+    new Proxy(of, {
+      get: (from, key) => (Object(from[key]) === from[key] ? deep(from[key]) : from[key]),
+    });
+  for (const to of [mock(), deep({ bus: new Target() }).bus]) {
+    try {
+      EventTarget.prototype.dispatchEvent.call(to, event);
+    } catch {}
+  }
+  console.log(calls.join());
+}
+{
+  const calls = [];
+  const heard = (name) => () => calls.push(name);
+  const target = new Target();
+  const controller = new AbortController();
+  const signal = new Proxy(controller.signal, {});
+  const options = { signal, once: false };
+  target.addEventListener('x', heard('until aborted'), options);
+  target.addEventListener('x', heard('once'), { signal, once: true });
+  target.dispatchEvent(new Event('x'));
+  target.dispatchEvent(new Event('x'));
+  const { addAbortListener } = require('node:events');
+  const removed = heard('removed');
+  addAbortListener(controller.signal, removed);
+  signal.removeEventListener('abort', removed);
+  addAbortListener(controller.signal, heard('abort'));
+  controller.abort();
+  target.dispatchEvent(new Event('x'));
+  console.log(calls);
+}
+{
+  const calls = [];
+  const { port1, port2 } = new MessageChannel();
+  const proxy = new Proxy(port1, {
+    get: (port, key) => (typeof port[key] === 'function' ? port[key] : Reflect.get(port, key)),
+  });
+  const listener = function (event) {
+    calls.push(this === proxy, event.target === proxy);
+  };
+  port1.addEventListener('message', listener);
+  proxy.dispatchEvent(new Event('message'));
+  proxy.removeEventListener('message', listener);
+  port1.dispatchEvent(new Event('message'));
+  proxy.addEventListener('message', listener);
+  port1.dispatchEvent(new Event('message'));
+  proxy.removeEventListener('message', listener);
+  port1.close();
+  port2.close();
+  console.log(calls);
+}
 console.log(
   Object.getPrototypeOf(AbortSignal) === EventTarget,
   EventTarget.prototype.constructor === EventTarget,
@@ -86,4 +179,125 @@ for (const make of [() => EventTarget(), () => EventTarget.prototype.addEventLis
     console.log(error.name);
   }
 }
+`;
+
+/** An `AbortSignal` through a `Proxy`, as graphql-yoga hands it to resolvers: whatever reads or takes one. */
+export const abortSignalThroughProxyProgram = `const { addAbortListener, once, EventEmitter } = require('node:events');
+const { aborted } = require('node:util');
+const { addAbortSignal, Readable } = require('node:stream');
+const { pipeline } = require('node:stream/promises');
+const { setTimeout: wait } = require('node:timers/promises');
+const ways = {
+  'a Proxy': (signal) => new Proxy(signal, {}),
+  'a Proxy of a Proxy': (signal) => new Proxy(new Proxy(signal, {}), {}),
+};
+const outcome = (promise) => promise.then((value) => 'value ' + value, (error) => error.name + ' ' + error.cause);
+(async () => {
+  for (const [name, stand] of Object.entries(ways)) {
+    const lines = [];
+    const controller = new AbortController();
+    const signal = stand(controller.signal);
+    lines.push(signal.aborted, signal.reason, signal.throwIfAborted(), signal.onabort);
+    const handler = function (event) {
+      lines.push(this === controller.signal, event.target === controller.signal);
+    };
+    signal.onabort = handler;
+    lines.push(signal.onabort === handler, controller.signal.onabort === handler);
+    addAbortListener(signal, () => lines.push('addAbortListener'));
+    const any = AbortSignal.any([signal, AbortSignal.timeout(60_000)]);
+    const waiting = [
+      outcome(wait(60_000, 0, { signal })),
+      outcome(once(new EventEmitter(), 'x', { signal })),
+      outcome(once(addAbortSignal(signal, new Readable({ read() {} })), 'end')),
+      outcome(pipeline(new Readable({ read() {} }), async (from) => { for await (const _ of from); }, { signal })),
+      outcome(aborted(signal, {})),
+    ];
+    const request = new Request('http://localhost/', { signal });
+    controller.abort('why');
+    lines.push(signal.aborted, signal.reason, any.aborted, any.reason);
+    lines.push(request.signal.aborted, request.signal.reason);
+    try {
+      signal.throwIfAborted();
+    } catch (error) {
+      lines.push('threw ' + error);
+    }
+    lines.push(...(await Promise.all(waiting)));
+    console.log(name + ': ' + lines.join(' | '));
+  }
+  for (const signals of [undefined, {}, [{}], [new Proxy({}, {})]]) {
+    try {
+      AbortSignal.any(signals);
+      console.log('taken');
+    } catch (error) {
+      console.log(error.name);
+    }
+  }
+})();
+`;
+
+export const abortSignalByPrototypeProgram = `const { addAbortListener, once, EventEmitter } = require('node:events');
+const { aborted } = require('node:util');
+const { addAbortSignal, Readable } = require('node:stream');
+const { pipeline } = require('node:stream/promises');
+const { setTimeout: wait } = require('node:timers/promises');
+// graphql-yoga's request.signal: an EventTarget that gives itself out for an AbortSignal.
+class Lazy extends EventTarget {
+  aborted = false;
+  native() { return (this.controller ??= new AbortController()); }
+  abort(reason) {
+    this.aborted = true;
+    this.why = reason;
+    this.dispatchEvent(new Event('abort'));
+    this.controller?.abort(reason);
+  }
+  get reason() { return this.why; }
+}
+const lazy = () => {
+  const own = new Lazy();
+  const signal = new Proxy(own, {
+    get(target, key, receiver) {
+      if (String(key).includes('kDependantSignals')) return Reflect.get(target.native().signal, key);
+      return Reflect.get(target, key, receiver);
+    },
+    set(target, key, value, receiver) {
+      if (String(key).includes('kDependantSignals')) return Reflect.set(target.native().signal, key, value);
+      return Reflect.set(target, key, value, receiver);
+    },
+    getPrototypeOf: () => AbortSignal.prototype,
+  });
+  return [signal, (reason) => own.abort(reason)];
+};
+const outcome = (promise) => promise.then((value) => 'value ' + value, (error) => error.name + ' ' + error.cause);
+(async () => {
+  const [signal, abort] = lazy();
+  const lines = [signal instanceof AbortSignal];
+  addAbortListener(signal, () => lines.push('addAbortListener'));
+  const any = AbortSignal.any([signal, AbortSignal.timeout(60_000)]);
+  any.addEventListener('abort', () => lines.push('any'));
+  const target = new EventTarget();
+  target.addEventListener('x', () => lines.push('x'), { signal });
+  target.dispatchEvent(new Event('x'));
+  const waiting = [
+    outcome(wait(60_000, 0, { signal })),
+    outcome(once(new EventEmitter(), 'x', { signal })),
+    outcome(once(addAbortSignal(signal, new Readable({ read() {} })), 'end')),
+    outcome(pipeline(new Readable({ read() {} }), async (from) => { for await (const _ of from); }, { signal })),
+    outcome(aborted(signal, {})),
+  ];
+  const request = new Request('http://localhost/', { signal });
+  const fetched = fetch('http://127.0.0.1:1/', { signal }).catch((error) => 'fetch ' + error);
+  abort('why');
+  target.dispatchEvent(new Event('x'));
+  lines.push(signal.aborted, signal.reason, any.aborted, any.reason);
+  lines.push(request.signal.aborted, request.signal.reason, await fetched);
+  lines.push(...(await Promise.all(waiting)));
+  console.log(lines.join(' | '));
+  const done = AbortSignal.any([signal]); console.log(done.aborted, done.reason);
+  for (const signals of [undefined, {}, [{}], [new Proxy({}, {})], [{ aborted: false }], [{ aborted: true, reason: 1 }], [null]]) {
+    try { const s = AbortSignal.any(signals); console.log('taken', s.aborted, s.reason); } catch (error) { console.log(error.name); }
+  }
+  for (const signal of [{}, { aborted: false }, null, 1]) {
+    try { new EventTarget().addEventListener('x', () => {}, { signal }); console.log('taken'); } catch (error) { console.log(error.name); }
+  }
+})();
 `;

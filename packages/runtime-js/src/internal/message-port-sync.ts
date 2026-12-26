@@ -218,12 +218,13 @@ export function installMessagePortSync(
   };
 
   const add = (
-    port: MessagePort,
+    given: MessagePort,
     type: string,
     listener: Listener,
     { capture = false, once = false, signal }: AddOptions,
     web: boolean,
   ): void => {
+    const port = turnEvents.behind(given) as MessagePort;
     const state = stateOf(port);
     const same = (one: Added) =>
       one.type === type && one.listener === listener && one.capture === capture;
@@ -236,7 +237,8 @@ export function installMessagePortSync(
       if (!web && isActiveProcessExiting()) return;
       if (once) remove(port, type, listener, capture);
       const value = !web && event instanceof MessageEvent ? event.data : event;
-      if (typeof listener === 'function') Reflect.apply(listener, port, [value]);
+      if (typeof listener === 'function')
+        Reflect.apply(listener, (web && event.currentTarget) || port, [value]);
       else listener.handleEvent(value);
     };
     changing(port, state, () => {
@@ -245,7 +247,8 @@ export function installMessagePortSync(
     });
   };
 
-  const remove = (port: MessagePort, type: string, listener: unknown, options: unknown): void => {
+  const remove = (given: MessagePort, type: string, listener: unknown, options: unknown): void => {
+    const port = turnEvents.behind(given) as MessagePort;
     const state = states.get(port);
     const capture = Boolean(addOptions(options).capture);
     const at = state?.added.findIndex(
