@@ -38,6 +38,30 @@ describe('warm import faults', () => {
     expect((await loader.import('/dep.js')).x).toBe(0);
   });
 
+  it.each(['exports.x = 1;', "throw Error('first');"])(
+    'poisoned-cache: a new alias after a format change joins the job of %s',
+    async (source) => {
+      const fs = new MemoryFsSync();
+      fs.loadFixture({
+        '/driver.mjs': 'export const run = name => import(name);',
+        '/dep.js': source,
+      });
+      const loader = createModuleLoader(fs);
+      const run = (await loader.import('/driver.mjs')).run as (name: string) => Promise<unknown>;
+      const load = (path: string) => run(path).catch((error: unknown) => error);
+      const first = await load('./dep.js');
+      fs.symlinkSync('dep.js', '/alias.js');
+      fs.loadFixture({ '/dep.js': 'export const x = 2;' });
+      expect(await load('./dep.js')).toBe(first);
+      expect(await load('./alias.js')).toBe(first);
+      expect(await load('./dep.js')).toBe(first);
+      loader.invalidate('/dep.js');
+      const fresh = await run('./alias.js');
+      expect(fresh).toMatchObject({ x: 2 });
+      expect(await run('./dep.js')).toBe(fresh);
+    },
+  );
+
   it('concurrent-same-key: two pending imports keep their run across invalidation', async () => {
     const fs = new MemoryFsSync();
     fs.loadFixture({

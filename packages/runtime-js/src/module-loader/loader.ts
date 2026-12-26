@@ -400,6 +400,11 @@ function createModuleLoaderCore(
           attributes,
         )
       : resolveModuleUnhooked(specifier, fromFile, esm);
+  const canReuseCjsJob = (id: string) =>
+    (safeEndsWith(id, '.js') || safeEndsWith(id, '.cjs')) &&
+    cjsInterop.importJob(id) !== undefined &&
+    !hasEsmJob(registry, id) &&
+    !isRefusedRequire(registry, id);
   const loadImport: LoadImport = (specifier, fromFile, importer, attributes) => {
     let found: ResolvedModule;
     if (hooks.active || attributes !== undefined) {
@@ -409,13 +414,12 @@ function createModuleLoaderCore(
       const target = resolver.resolvePath(specifier, { fromFile, esm: true });
       if (target.kind === 'builtin') return deps.loadAsync(target.id);
       const id = target.path;
-      const js = safeEndsWith(id, '.js') || safeEndsWith(id, '.cjs');
-      const job = js && cjsInterop.importJob(id);
-      const read =
-        job && !hasEsmJob(registry, id) && !isRefusedRequire(registry, id)
-          ? resolver.readWarmImport(id)
-          : resolver.readResolved(id, 'import');
+      const read = canReuseCjsJob(id)
+        ? resolver.readWarmImport(id)
+        : resolver.readResolved(id, 'import');
       if (!read) return deps.loadAsync(id);
+      // A link or twin can reveal the job's real id after the file changed format.
+      if (read.kind === 'esm' && canReuseCjsJob(read.id)) return deps.loadAsync(read.id);
       found = asImport(read);
     }
     return importer === 'cjs' && found.hooked === undefined
