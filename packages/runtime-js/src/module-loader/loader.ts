@@ -688,6 +688,7 @@ function createModuleLoaderCore(
       else if (isEsmMain(main)) loaded = importMain(() => urlMain(main), onMain, onEsm);
       else
         loaded = new Promise((resolve) => {
+          // Under hooks alone: after `--import` every main is an ES module loader's (`isEsmMain`).
           const value = hooks.loading.require(main.id, undefined, main.id, onMain);
           resolve(boxNamespace({ default: value }));
         });

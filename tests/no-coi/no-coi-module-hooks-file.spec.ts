@@ -23,6 +23,10 @@ import { registerHooks } from 'node:module';
 import value from './esm.mjs';
 console.log(typeof registerHooks, value);
 `,
+  'main.cjs': `
+console.log(require('./dep.cjs').name, require.main === module);
+import('./esm.mjs').then((m) => console.log(m.default));
+`,
   'use.mjs': `
 import { createRequire, registerHooks } from 'node:module';
 const seen = [];
@@ -58,12 +62,12 @@ import('./esm.mjs').then((m) => console.log(require('./dep.cjs').name, m.default
 `,
 };
 
-async function nodeStdout(name: string): Promise<string> {
+async function nodeStdout(...args: string[]): Promise<string> {
   const dir = mkdtempSync(join(tmpdir(), 'rifty-no-coi-hooks-'));
   try {
     for (const [file, source] of Object.entries(files)) writeFileSync(join(dir, file), source);
     const env = { ...process.env, FORCE_COLOR: '0' };
-    return (await promisify(execFile)(process.execPath, [name], { cwd: dir, env })).stdout;
+    return (await promisify(execFile)(process.execPath, args, { cwd: dir, env })).stdout;
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -116,6 +120,11 @@ for (const first of ['use.mjs', 'child.cjs']) {
       exitCode: 0,
       stdout: await nodeStdout('plain.mjs'),
     });
+    // `--import` hands every main to the ES module loader, a CommonJS one too: no hook, no file.
+    expect(await run(page, 'node --import ./plain.mjs main.cjs')).toMatchObject({
+      exitCode: 0,
+      stdout: await nodeStdout('--import', './plain.mjs', 'main.cjs'),
+    });
     expect(requests).toEqual([]);
     expect(await run(page, `node ${first}`)).toMatchObject({
       exitCode: 0,
@@ -143,6 +152,10 @@ for (const [name, reason, block] of [
       .context()
       .route(ASSET, (route) => (block === undefined ? route.abort() : route.fulfill(block)));
     await openSandbox(page);
+    expect(await run(page, 'node --import ./plain.mjs main.cjs')).toMatchObject({
+      exitCode: 0,
+      stdout: await nodeStdout('--import', './plain.mjs', 'main.cjs'),
+    });
     const missing = await run(page, 'node missing.cjs');
     expect(missing).toMatchObject({ exitCode: 0 });
     const lines = missing.stdout.trimEnd().split('\n');
