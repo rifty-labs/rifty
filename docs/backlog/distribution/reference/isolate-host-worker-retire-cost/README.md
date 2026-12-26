@@ -143,6 +143,59 @@ calls (≈ 1 ms a call), and on pdf on 85 % of calls. With b, the 20 ms on a ret
 - d under memory pressure, under sustained load above ~10, and at c8 over a long run;
 - c combined with d (d leaves almost nothing to replace).
 
+## Is it the layer's? (2026-12-26)
+
+Question (user, 2026-12-26): is d tied to the V8 bridge, so that isotape (the project's own bridge meant to replace isolated-vm)
+would make it unneeded? Answered in one hold of 5 min (h4, load 12.5–25.6 within it; the latency columns below are a wall clock under
+that load), plus 44 s more for the 1- and 4-thread rows (load 13.6 → 9.5). Raw runs: `runs/h4.tar.gz`; tables: `runs/h4-*.md`.
+Rerun: `run.sh h4` (`layer.sh`).
+
+**1. Without isolated-vm** (`no-ivm.mjs`). This is plain Node 24.16.0 with no isolate and no addon besides the reading one. It makes
+300 `Buffer`s per thread, each 128 KiB–32 MiB (log-uniform), and fills them, keeping 4 alive at a time. «pins» means every 10th
+iteration also keeps a 1 KiB buffer. Everything is then dropped, followed by a GC and 1 s of idle:
+
+| threads making them | glibc default: RSS after, MiB | … free in arenas, MiB | mmap_threshold 128 KiB: RSS / free, MiB | wall, default → 128 KiB (median) |
+|---|---|---|---|---|
+| main thread only | 51–170 | 1–120 | 51 / 1 | 393–446 → 978–1 172 ms |
+| 1 worker thread | 148–235 | 84–171 | 65 / 1 | 400–429 → 952–956 ms |
+| 4 worker threads | 434–753 | 336–656 | 100 / 2 | 478–483 → 1 169–1 206 ms |
+| 16 worker threads | 3 996–5 048 | 3 768–4 819 | 233–235 / 5–6 | 1 276–1 824 → 3 177–8 281 ms |
+
+n is 2 or 3 per cell, pins and no pins together; the full table is in `runs/h4-no-ivm.md`. The retention is glibc's, with no layer
+involved. It grows with the number of threads that allocate, one arena each, and the tunable removes it at every thread count.
+
+Price: in this pure-churn pattern, where each buffer is used once, every buffer costs fresh pages. Wall is 2.2–2.8× at 0–4 threads and 1.7–6.5× at 16; CPU is +30–120 %.
+On the real rotation the price measured in §3 is +1–3 % warm. A guest that churns large buffers pays in between; that is not
+measured.
+
+**2. Who makes the worker's big mallocs** (`bigalloc.c`, an `LD_PRELOAD` that logs each allocation ≥ 128 KiB with its thread
+and backtrace; `bigalloc.mjs` resolves and classifies them; main's build). With the counter in place: 70 and 100 retirements per
+1000, as without it.
+
+Only 128 KiB–32 MiB feeds the arenas once glibc's threshold has risen; above 32 MiB is always mmapped and returned.
+
+| per call, 128 KiB–32 MiB | rotation (n 300) | `runCode` alone (n 200) |
+|---|---:|---:|
+| total | 16.7 MiB, 408 threads in 22 workers | 29.5 MiB, 221 threads in 20 workers |
+| isolated-vm's own: its copy of the guest bundle's source per isolate (`ExternalCopyString` ← `CodeCompilerHolder`, 8.6 MiB) | 8.7 (52 %) | 8.7 (30 %) |
+| V8 / Node: JSON output buffers, string table, code-cache deserializer, parser, compiler zones, `fs` | 7.2 (43 %) | 20.7 (70 %) |
+| ArrayBuffers made by guest code | 0.8 (5 %) | 0 |
+| isolated-vm's copies into the isolate, the worker's template bytes | 0 (all > 32 MiB: 70 + 6 MiB a call, mmapped) | 0 |
+
+**3. Verdict.**
+- The mechanism is the OS's. Plain Node without isolated-vm keeps 84–171 MiB on one thread and 3.8–4.8 GiB on 16. The tunable takes
+  it to 1–6 MiB.
+- If isotape copied nothing and ran isolates on one thread, two things would go:
+  - isolated-vm's per-isolate copy of the 8.6 MiB source: 52 % of the bytes that feed the arenas on the rotation, 30 % on `runCode`;
+  - the spread over ~18 threads per worker.
+- What would stay is the V8 and guest half (48–70 % of those bytes) on one thread. By the 1-thread control that is roughly
+  85–170 MiB of retained free memory per worker. Today it is 96 MiB at a median judgement and 437 MiB at the plateau.
+- So d still pays with isotape, but less: about 100–170 MiB a worker instead of about 280+ (an estimate from the control, not measured
+  with isotape). At that level the 256 line would mostly hold without d. Retirements with isotape alone, without d, are not measured.
+
+Not measured: isotape itself; a bridge that keeps several isolate threads; a guest whose own buffers dominate (zip output here is
+5 %).
+
 ## 4. Recommendation (ranked)
 
 1. **d, 128 KiB** (or 32 KiB for margin, at ~+7 % worker CPU). It removes the cause rather than the symptom: retirements at c1 go

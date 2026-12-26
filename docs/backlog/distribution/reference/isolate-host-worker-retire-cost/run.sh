@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One command from a checkout (README.md here): install, build, template artifact (once), the measurement addon,
 # the variant builds, then both holds' blocks under /tmp/rifty-heavy.lock, then the tables.
-#   OUT=<dir> run.sh [h1|h2|h3|all]      (default all; OUT default $TMPDIR/worker-retire-cost)
+#   OUT=<dir> run.sh [h1|h2|h3|h4|all]      (default all; OUT default $TMPDIR/worker-retire-cost)
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../../../.." && pwd)
@@ -15,6 +15,7 @@ pnpm --dir packages/isolate-host run build
 [ -s "$out/template.tar.gz" ] || node_modules/.bin/tsx "$here/../isolate-host-exec-phase-breakdown/make-template.ts" "$out/template.tar.gz"
 node_include=$(dirname "$(dirname "$(command -v node)")")/include/node
 gcc -O2 -shared -fPIC -I"$node_include" "$here/minfo.c" -o "$out/minfo.node"
+gcc -O2 -shared -fPIC "$here/bigalloc.c" -o "$out/bigalloc.so" -ldl
 node "$here/variants.mjs" "$repo/packages/isolate-host" "$out/v" "$out/minfo.node"
 lock() { if command -v flock >/dev/null 2>&1; then flock /tmp/rifty-heavy.lock "$@"; else "$@"; fi; }
 plan() { lock node "$here/plan.mjs" --variants "$out/v" --artifact "$out/template.tar.gz" --out "$out/$1" "${@:2}"; }
@@ -42,4 +43,7 @@ if [ "$which" = all ] || [ "$which" = h3 ]; then
     mmap32k:xlsx:1:150 mmap32k:runCode:1:200
   node "$here/analyze.mjs" "$out/h3" | tee "$out/h3.md"
   node "$here/warm.mjs" "$out/h3" | tee -a "$out/h3.md"
+fi
+if [ "$which" = all ] || [ "$which" = h4 ]; then
+  lock "$here/layer.sh" "$out/h4" "$out/v" "$out/template.tar.gz" "$out/minfo.node"
 fi

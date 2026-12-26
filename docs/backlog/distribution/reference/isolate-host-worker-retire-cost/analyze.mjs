@@ -22,7 +22,9 @@ export function block(dir) {
     ? JSON.parse(readFileSync(join(dir, 'smaps.json'), 'utf8'))
     : [];
   const logs = {};
-  for (const f of existsSync(join(dir, 'plog')) ? readdirSync(join(dir, 'plog')) : []) {
+  for (const f of existsSync(join(dir, 'plog'))
+    ? readdirSync(join(dir, 'plog')).filter((f) => f.endsWith('.jsonl'))
+    : []) {
     logs[Number(f.split('.')[0])] = readFileSync(join(dir, 'plog', f), 'utf8')
       .split('\n')
       .filter(Boolean)

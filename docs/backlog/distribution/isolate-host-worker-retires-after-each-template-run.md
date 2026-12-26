@@ -145,6 +145,19 @@ per 1000):
   - series past 1 500 calls, and other workloads. d's margin under the line is 11–18 MiB at p90;
   - d under memory pressure or sustained load, and over a long run at 8 at once.
 
+2026-12-26 (is d the bridge's? `reference/isolate-host-worker-retire-cost/` §Is it the layer's?; one hold of 5 min, load 12.5–25.6,
+plus 44 s at load 13.6 → 9.5):
+- The retention is glibc's. Plain Node without isolated-vm, churning `Buffer`s of 128 KiB–32 MiB, keeps free arena memory: 1–120 MiB
+  on the main thread, 84–171 on 1 worker thread, 336–656 on 4, 3 768–4 819 on 16. `mmap_threshold=131072` takes every case to
+  1–6 MiB, at 2.2–6.5× wall in that pure-churn pattern (+1–3 % on the real rotation, 2026-12-25).
+- In the worker, of the allocations that feed the arenas (128 KiB–32 MiB):
+  - isolated-vm's per-isolate copy of the 8.6 MiB guest source: 52 % on the rotation, 30 % on `runCode`;
+  - V8 and Node internals (JSON, string table, code-cache deserializer, parser): 43 / 70 %;
+  - the guest's ArrayBuffers: 5 / 0 %;
+  - spread over ~18 threads a worker.
+- Verdict: with a no-copy, one-thread bridge d still pays, less. That is roughly 85–170 MiB a worker by the 1-thread control, against
+  today's 96 MiB at a median judgement and 437 MiB at the plateau. An estimate: isotape itself not measured.
+
 ## Challenge
 
 challenge: 2026-12-01 — none yet (rewritten as the remainder of PR #517, numbers from its review and its reference)

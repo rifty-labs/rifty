@@ -12,7 +12,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 const [pkg, out, addon] = process.argv.slice(2);
 const MiB = 1024 * 1024;
@@ -162,6 +162,8 @@ const MMAP = { GLIBC_TUNABLES: 'glibc.malloc.mmap_threshold=131072' };
 
 export const VARIANTS = {
   main: {},
+  // The big-malloc counter (bigalloc.c) preloaded into every worker; its log beside the worker's (dist/plog/<pid>.txt).
+  bigalloc: { bigalloc: true },
   // No logging patch at all: what the instrumentation itself costs in retirements (counted by the driver from retire frames).
   plain: { log: false },
   away: { child: [line(256 * 1024)] },
@@ -215,6 +217,12 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').pop()
       writeFileSync(join(dir, 'dist', file), c);
     };
     patch('child.js', [...(v.log === false ? [] : [LOG]), ...(v.child ?? [])]);
+    if (v.bigalloc) {
+      copyFileSync(join(dirname(addon), 'bigalloc.so'), join(dir, 'dist/bigalloc.so'));
+      patch('index.js', [
+        env({ LD_PRELOAD: join(dir, 'dist/bigalloc.so'), BIGALLOC_DIR: join(dir, 'dist/plog') }),
+      ]);
+    }
     if (v.index) patch('index.js', v.index);
     console.log(`${name}: ${dir}`);
   }
