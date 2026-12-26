@@ -134,7 +134,8 @@ class FileSink implements Writer {
 
   write(chunk: string | Uint8Array): void {
     if (this.failed) return;
-    if (deferredSink !== this) deferredSink?.sendDeferred();
+    // Sending one may make another deferred (a guard that writes): send that too.
+    while (deferredSink !== undefined && deferredSink !== this) deferredSink.sendDeferred();
     this.queue.push(toBytes(chunk));
     if (this.draining !== undefined) return;
     if (this.at.guard === undefined) {
