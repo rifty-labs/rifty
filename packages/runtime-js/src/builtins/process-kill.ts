@@ -14,7 +14,7 @@ import { assertGuestAlive, isIgnoredByDefault, signalBit } from '@riftydev/kerne
 import { readByLoop } from '../internal/event-loop-keepalive.ts';
 import { invalidArgType } from '../internal/node-received.ts';
 import { inspect } from '../repl/inspect.ts';
-import { setTimeout } from './timers.ts';
+import { afterDueTimers, setTimeout } from './timers.ts';
 
 export interface KillHost {
   /** This process's pid; `null` in a worker thread, whose signals are its process's. */
@@ -163,7 +163,11 @@ export class ProcessSignals {
   /** `pid`: a descendant whose Worker this realm hosts; `dying`: this process too. */
   receive(signal: SignalName, pid?: number, dying?: true): void {
     if (pid !== undefined) this.#host.table().signalHosted(pid, signal, dying);
-    else readByLoop(() => this.#emit(signal));
+    else {
+      const emit = (): void => this.#emit(signal);
+      // Kept by an idle loop that goes on: Node's poll reads it after the timers due by then.
+      readByLoop(emit, () => afterDueTimers(emit));
+    }
   }
 
   /** Caught when sent, as in Node: nothing happens if its last listener has gone since. */

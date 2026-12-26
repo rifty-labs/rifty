@@ -27,7 +27,11 @@ import {
   terminateNodeProcess,
 } from './process-lifecycle-events.ts';
 import { NodeProcess, resetNodeProcessExit, riftyProcess } from './process.ts';
-import { setTimeout as riftySetTimeout } from './timers.ts';
+import {
+  afterDueTimers,
+  clearTimeout as riftyClearTimeout,
+  setTimeout as riftySetTimeout,
+} from './timers.ts';
 
 // ADR-0445 fault rows (observable-order): `exit()` re-entered from an `'exit'`
 // listener, or called again by a timer that listener scheduled (vitest's
@@ -35,6 +39,14 @@ import { setTimeout as riftySetTimeout } from './timers.ts';
 // never sends the kernel a second, different exit request.
 
 const originalProcess = (globalThis as { process?: unknown }).process;
+
+// The loop's clock, read from the OS: a row moves it past a timer's ms (AGENTS §Fidelity, OS readings).
+const clock = vi.hoisted(() => {
+  const read = performance.now.bind(performance);
+  const clock = { ahead: 0 };
+  performance.now = () => read() + clock.ahead;
+  return clock;
+});
 
 afterEach(() => {
   resetKeepalive();
@@ -343,6 +355,67 @@ describe('process.exit re-entry (ADR-0445)', () => {
         Reflect.deleteProperty(realmRecord, key);
     }
   });
+
+  // Node's loop runs the timers due when it goes on, then polls the signal; one not yet due runs after.
+  for (const [timer, delay, order] of [
+    ['due', 1, ['task', 'caught']],
+    ['not yet due', 100, ['caught', 'task']],
+  ] as const) {
+    it(`a signal kept for an idle loop is read after the timer 'beforeExit' armed, if ${timer}`, async () => {
+      const { process, send } = processWithControl();
+      Object.defineProperty(process.stdout, 'isTTY', { value: true });
+      const heard: string[] = [];
+      const both = new Promise<void>((resolve) => {
+        const hear = (what: string) => heard.push(what) === 2 && resolve();
+        process.on('SIGTERM', () => hear('caught'));
+        process.once('beforeExit', () => {
+          riftySetTimeout(() => hear('task'), delay);
+          clock.ahead += 2; // the listener's work took 2 ms
+        });
+      });
+      const queue: Array<() => void> = [];
+      const drained = awaitDrain({ scheduleMacrotask: (task) => queue.push(task) });
+      // Frames come in order: the signal has come to the idle loop once the resize has.
+      const resized = new Promise((resolve) => process.stdout.on('resize', resolve));
+      send({ kind: 'control:signal', signal: 'SIGTERM' });
+      send({ kind: 'ipc:tty-resize', cols: 80, rows: 24 });
+      await resized;
+      queue.shift()!();
+      queue.shift()!(); // idle confirmed: 'beforeExit'
+      await both;
+      expect(heard).toEqual(order);
+      while (queue.length > 0) queue.shift()!();
+      await expect(drained).resolves.toBeUndefined();
+    });
+  }
+
+  // What it waits on stops being due without running: it goes on, or the signal is never read.
+  type Armed = ReturnType<typeof riftySetTimeout>;
+  for (const [how, end, after] of [
+    ['cleared', (timer: Armed) => riftyClearTimeout(timer), ['read']],
+    ['refreshed', (timer: Armed) => timer.refresh(), ['read', 'timer']],
+    [
+      'skipped, its callback gone',
+      (timer: Armed) => {
+        timer._onTimeout = null;
+      },
+      ['read'],
+    ],
+  ] as const) {
+    it(`a read kept for the timers due when the loop went on goes on once one is ${how}`, async () => {
+      const heard: string[] = [];
+      const timer = riftySetTimeout(() => heard.push('timer'), 1);
+      clock.ahead += 2; // due
+      afterDueTimers(() => heard.push('read'));
+      await Promise.resolve();
+      expect(heard).toEqual([]);
+      end(timer);
+      // Past the 1 ms host timer, which a skipped one waits for.
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      riftyClearTimeout(timer);
+      expect(heard).toEqual(after);
+    });
+  }
 
   it("a message and a disconnect that arrived before 'exit' do not reach a listener after it began", async () => {
     const { process, send } = processWithControl();
