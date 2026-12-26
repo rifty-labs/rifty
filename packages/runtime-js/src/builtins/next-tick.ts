@@ -1,5 +1,10 @@
 /** `process.nextTick`'s queue, one per realm. */
-import { asyncContext, installTickQueue, tickQueued } from '@riftydev/io/internal';
+import {
+  asyncContext,
+  enqueueMicrotask,
+  installTickQueue,
+  tickQueued,
+} from '@riftydev/io/internal';
 import { holdForHop } from '../internal/event-loop-keepalive.ts';
 import { invalidCallback } from '../internal/node-received.ts';
 import { installTurnEvents } from '../internal/turn-events.ts';
@@ -33,11 +38,16 @@ function drainNextTicks(): void {
       const item = nextTickQueue[drainHead++] as Tick;
       // Queued before its process ended, in a realm that outlives it: Node's is gone with it.
       if (item.owner && readNodeProcessTerminal(item.owner) !== null) continue;
-      asyncContext.c = item.frame;
+      const { domains } = asyncContext;
       try {
-        // Node calls a tick callback plainly: its frame has no receiver name.
-        reflectApply(item.fn, undefined, item.args);
+        if (domains) domains.run(item.frame, item.fn, undefined, item.args);
+        else {
+          asyncContext.c = item.frame;
+          // Node calls a tick callback plainly: its frame has no receiver name.
+          reflectApply(item.fn, undefined, item.args);
+        }
       } catch (err) {
+        domains?.put(item.frame); // where the error is told, as without a domain
         // Guest code can replace globalThis.process, but not the installed lifecycle.
         const target = item.owner ?? readActiveNodeProcess() ?? rootProcess;
         const outcome = dispatchUncaughtException(err, 'uncaughtException', target);
@@ -53,7 +63,7 @@ function drainNextTicks(): void {
     nextTickQueue.length = 0;
     drainHead = 0;
   } finally {
-    asyncContext.c = frame;
+    if (!asyncContext.domains || frame === null) asyncContext.c = frame;
   }
 }
 
@@ -72,7 +82,7 @@ if (hops) installTurnEvents();
 
 function ensureDrainScheduled(): void {
   if (hops) tickQueued();
-  else if (nextTickQueue.length === 1) queueMicrotask(drainNextTicks);
+  else if (nextTickQueue.length === 1) enqueueMicrotask(drainNextTicks);
 }
 
 export function enqueueTick(

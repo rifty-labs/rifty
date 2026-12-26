@@ -4,8 +4,18 @@
  * refuses by name. Each loader is that module's `import()`, called where the core called it before.
  */
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
+import type { SyncRpcHandler } from '@riftydev/kernel';
+import type { TwinSubstitution } from '@riftydev/runtime-js/loader';
 import type { OpfsStorage } from '@riftydev/vfs/internal/opfs';
 import type { NoCoiOwnerProgram } from './no-coi-program-core.ts';
+import type { createTwinPreparation } from './no-coi-twin-preparation.ts';
+
+/** What the core runs a launch and a child's `twin.prepare` with: twin preparation or its absence. */
+export interface NoCoiTwins {
+  launch(cwd: string, entry?: string): Promise<TwinSubstitution>;
+  cancel(): Promise<void>;
+  readonly child: SyncRpcHandler;
+}
 
 export interface NoCoiOwnerComposition {
   /** One `import()` of a module listing the builtin groups, the shell installer and net. */
@@ -19,6 +29,17 @@ export interface NoCoiOwnerComposition {
   };
   /** `shell`: `project.run`, `npm run`. */
   readonly projectCommand?: () => Promise<typeof import('./no-coi-project-command.ts')>;
+  /**
+   * `native-twins`: twin preparation (`no-coi-twin-preparation.ts`), a native package's browser twin
+   * at each Node launch and on a child's `twin.prepare`; or its absence (the set's
+   * `no-coi-twins-absent.ts`), which refuses by name where a package would need one. Required: only
+   * the trigger test names the need, and the core, in every start graph, holds neither.
+   */
+  readonly twins: () => Promise<{
+    readonly createTwinPreparation: (
+      ...args: Parameters<typeof createTwinPreparation>
+    ) => NoCoiTwins;
+  }>;
   /**
    * `opfs`: storage, a value ready awaits, so a static import of its module. Without it storage
    * omitted or `preferred` runs in memory (`vfsReason`), `required` rejects with `StorageCapabilityError`.

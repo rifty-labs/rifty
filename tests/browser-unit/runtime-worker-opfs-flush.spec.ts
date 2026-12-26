@@ -104,9 +104,10 @@ test('runtime worker on OPFS: a guest stream reads the bytes the guest just wrot
   expect(read).toContain('["new","fresh"]');
 });
 
-// The store's drain runs in this Worker, and so does the child: its wait must hold its own loop,
-// or it ends at 0 in the middle of one (ADR-0643 §5: the drain's timers hold nothing).
-test('runtime worker on OPFS: a child in its realm waits for every fsync', async ({ page }) => {
+// The store's drain runs in this Worker, and so does the child. Its fsync answers at once (ADR-0682:
+// it joins the spaced batch): every answer reaches the child, in Node's order, and the child ends after
+// the last. A wait that holds the loop stays the `files` layout's (fs-fsync-hold.fault.test.ts).
+test('runtime worker on OPFS: a child in its realm gets every fsync answer', async ({ page }) => {
   await page.goto('/unit-harness.html');
 
   const out = await page.evaluate(

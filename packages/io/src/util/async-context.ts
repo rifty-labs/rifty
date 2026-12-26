@@ -1,5 +1,31 @@
 import { primordials } from '../primordials/node-primordials.ts';
 
+export interface DomainRuns {
+  /** `runInFrame` that enters the frame's domain too. */
+  readonly run: typeof runInFrame;
+  /** `enterFrame`'s: a store changed, the domain did not. */
+  readonly put: (frame: object | null) => void;
+  /** A `queueMicrotask` callback in the frame of now: a job of its own, over before its error is reported. */
+  readonly microtask: (callback: Callback) => Callback;
+  /** What `AsyncResource` calls of Node's `internal/async_hooks`. */
+  readonly hook: DomainHook;
+}
+/** The callbacks `lib/domain.js` gave `createHook`. */
+export interface DomainCallbacks {
+  init(asyncId: number, type: string, triggerAsyncId: number, resource: object): void;
+  before(asyncId: number): void;
+  after(asyncId: number): void;
+  destroy(asyncId: number): void;
+}
+export interface DomainHook extends DomainCallbacks {
+  /** Always `true`: a hook listens. */
+  on(): boolean;
+  /** A new async id. */
+  id(): number;
+  /** `destroy(asyncId)` once `resource` is collected. */
+  register(resource: object, asyncId: number): void;
+}
+
 /**
  * The realm's async context frame: rifty's stand-in for V8's continuation-preserved embedder data.
  * `c` is the current frame (`null`: none). Guest code compiled by the module loader saves and
@@ -13,6 +39,8 @@ export interface AsyncContextCell {
   c: object | null;
   /** Set by the first `AsyncLocalStorage`: until then every frame is `null`. */
   active: boolean;
+  /** Once the program made a `node:domain` (`carryDomains`). */
+  domains?: DomainRuns;
   /** The state of a function resumed now: 0, or `undefined` inside an async generator's `next()`. */
   n: 0 | undefined;
   /** What rewritten code uses; a class's instance holds its value under `ª`. */
@@ -208,10 +236,12 @@ function iterate(
         typeof fn !== 'function'
           ? fn
           : (...args: unknown[]) => {
-              if (cell.n === 0) {
-                if (delegate && !first && fn === next) resumedBy(state as GeneratorState);
+              if (cell.n !== 0) {
+                if (delegate) taken(state);
+              } else if (!first) {
+                if (delegate && fn === next) resumedBy(state as GeneratorState);
                 cell.c = state.f as object | null;
-              } else if (delegate) taken(state);
+              } // the first call runs on in the run that made it, whose frame it is
               first = false;
               let threw = true;
               try {
@@ -340,7 +370,8 @@ const warm = (): void => {
 };
 warm();
 
-const enqueue = globalThis.queueMicrotask;
+/** The engine's, for work that keeps its own frame; a program's replacement does not reach it. */
+export const enqueueMicrotask = globalThis.queueMicrotask;
 let ending = false;
 const end = (): void => {
   ending = false;
@@ -351,10 +382,11 @@ const end = (): void => {
  * with that run.
  */
 export function enterFrame(frame: object | null): void {
-  cell.c = frame;
+  if (cell.domains) cell.domains.put(frame);
+  else cell.c = frame;
   if (frame === null || ending) return;
   ending = true;
-  enqueue(end);
+  enqueueMicrotask(end);
 }
 
 type Callback = (...args: unknown[]) => unknown;
@@ -365,6 +397,7 @@ export function runInFrame(
   self: unknown,
   args: unknown[],
 ): unknown {
+  if (cell.domains) return cell.domains.run(frame, fn, self, args);
   const previous = cell.c;
   cell.c = frame;
   try {
@@ -448,7 +481,11 @@ export function activateAsyncContext(): void {
     'queueMicrotask',
     {
       queueMicrotask(callback: unknown) {
-        enqueueOwn(typeof callback === 'function' ? bindFrame(callback as Callback) : callback);
+        enqueueOwn(
+          typeof callback === 'function'
+            ? (cell.domains?.microtask ?? bindFrame)(callback as Callback)
+            : callback,
+        );
       },
     }.queueMicrotask,
   );

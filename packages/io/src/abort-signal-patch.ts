@@ -30,16 +30,9 @@ interface SafeWeakSetLike<T extends object> {
   has(value: T): boolean;
   delete(value: T): boolean;
 }
-interface SafeFinalizationRegistryLike<T> {
-  register(target: object, heldValue: T, unregisterToken?: object): void;
-  unregister(unregisterToken: object): boolean;
-}
 interface PatchPrimordials extends Primordials {
   readonly ArrayPrototypeIndexOf: <T>(self: readonly T[], search: T) => number;
   readonly MapPrototypeGetSize: (self: SafeMapLike<never, never>) => number;
-  readonly SafeFinalizationRegistry: new <T>(
-    cleanupCallback: (heldValue: T) => void,
-  ) => SafeFinalizationRegistryLike<T>;
   readonly SafeSet: new <T>() => SafeSetLike<T>;
   readonly SafeWeakSet: new <T extends object>() => SafeWeakSetLike<T>;
   readonly SetPrototypeGetSize: (self: SafeSetLike<never>) => number;

@@ -17,7 +17,7 @@ import {
   unknownEncodingError,
   unpooledFromString,
 } from '@riftydev/io';
-import { asyncContext, runInFrame, runTurn } from '@riftydev/io/internal';
+import { asyncContext, runInFrame } from '@riftydev/io/internal';
 import { startRequest } from './agent-connect.ts';
 import type { AgentInstance as Agent } from './agent.ts';
 import {
@@ -751,7 +751,8 @@ export class ClientRequest extends EventEmitter {
       runInFrame(this.#frame, failed, undefined, []);
       return;
     }
-    runInFrame(this.#frame, this.#receive, this, [socket, result]);
+    // Out of this promise's job: what a listener throws is uncaught, not a rejection.
+    runInFrame(this.#frame, deferTask, undefined, [() => this.#receive(socket, result)]);
   }
 
   #receive(socket: ClientSocket, result: TransportResult): void {
@@ -773,7 +774,7 @@ export class ClientRequest extends EventEmitter {
       broken: () => deferTick(() => socket.peerEnded()),
     });
     socket.activity();
-    runTurn(() => parserOnIncomingClient(socket, res, this.#keepsAlive(result.response)));
+    parserOnIncomingClient(socket, res, this.#keepsAlive(result.response));
   }
 
   /** The server's and the request's `Connection` header (Node's parser `shouldKeepAlive`). */

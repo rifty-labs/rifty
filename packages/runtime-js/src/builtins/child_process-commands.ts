@@ -11,7 +11,6 @@ import { createChildOutput } from '@riftydev/kernel/internal';
  */
 
 import type { Readable, SignalName, StdinState, Writable } from '@riftydev/io';
-import { bindFrame } from '@riftydev/io/internal';
 import { type ProcessHandle, globalProcessManager } from '@riftydev/kernel';
 import {
   type ChildTerminal,
@@ -19,6 +18,7 @@ import {
   hostTerminalStdio,
 } from './child_process-terminal.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
+import { pushInto } from './node-callback.ts';
 import { nodeChildSpawnOptions } from './node-entry-runtime-config.ts';
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
 import { publicNodeProcess } from './process-public.ts';
@@ -364,13 +364,7 @@ export function startHostCommand(
   const stderr = createChildOutput(Duplex);
   const queue = new StdinQueue(Writable);
   const handle = startHostProcess(command, run, at, spawnChild, inherited ?? queue, terminal);
-  handle.on(
-    'stdout',
-    bindFrame((chunk) => stdout.push(chunk)),
-  );
-  handle.on(
-    'stderr',
-    bindFrame((chunk) => stderr.push(chunk)),
-  );
+  handle.on('stdout', pushInto(stdout));
+  handle.on('stderr', pushInto(stderr));
   return { handle, stdin: queue.writable, stdout, stderr };
 }

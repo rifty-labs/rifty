@@ -117,6 +117,11 @@ every implementation decide.
 
 ## Corrections (active)
 
+- 2026-12-26 — note 2026-12-09 «`OpfsFsSync`: the drain of every op before the call» and «a sync form over
+  a promise (OPFS in its own realm) is `NotImplementedError('fs.fsyncSync')`»: on the replica layout
+  `OpfsFsSync.syncFile` answers `undefined` (ADR-0682: `EIO` for an earlier failed save at the call, the
+  ops before it in the next spaced batch), so `fsyncSync`/`fdatasyncSync` answer in the realm that owns
+  it. The `files` layout keeps the drain, and with it the refusal.
 - 2026-12-23 — Consequences «Unlink, rename-away or rename-over while open stays ⚠️» and its notes of 2026-12-01/06: overturned by
   ADR-0645, an fd is the file it opened on every host. Left of them: the mark a `cp` puts on the fds of the file it overwrites
   (`fs-fd.ts` `replacingFile`; `runtime-js/fs-cp-replaced-file-identity`).

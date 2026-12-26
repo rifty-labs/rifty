@@ -1,8 +1,9 @@
 import { createSandbox } from '@riftydev/sdk';
 
 /**
- * Reads the copied `node-crypto.wasm`, `zlib.wasm`, `amaro.wasm`, `node-glob.js`, `module-hooks.js` and `node-source-map.js`: an
- * Ed25519 signature, deflated bytes, stripped types, a glob match, a registration and a mapped line, their values from Node 24.16.0.
+ * Reads the copied `node-crypto.wasm`, `zlib.wasm`, `amaro.wasm`, `node-glob.js`, `node-domain.js`,
+ * `module-hooks.js` and `node-source-map.js`: an Ed25519 signature, deflated bytes, stripped types, a glob
+ * match, a domain, a registration and a mapped line, their values from Node 24.16.0.
  */
 export const packedFiles = `
 const { createPrivateKey, sign } = require('node:crypto')
@@ -13,13 +14,14 @@ console.log('packed-deflate-' + require('node:zlib').deflateSync('packed '.repea
 process.emitWarning = () => {}
 console.log('packed-types-' + require('node:module').stripTypeScriptTypes('const a: 1 = 1') + ';')
 console.log('packed-glob-' + require('node:path').matchesGlob('src/a.ts', '**/*.{js,ts}'))
+console.log('packed-domain-' + require('node:domain').create().run(() => 1))
 console.log('packed-hooks-' + typeof require('node:module').registerHooks({ load: (u, c, next) => next(u, c) }).deregister)
 const { SourceMap } = require('node:module')
 const map = new SourceMap({ version: 3, sources: ['a.ts'], names: [], mappings: 'AAEA' })
 console.log('packed-line-' + map.findOrigin(1, 1).lineNumber)
 `;
 export const PACKED_FILES =
-  'packed-ed25519-7a89898589ef27d4\npacked-deflate-789c2b484cce4e4d512820930200e18516c9\npacked-types-const a    = 1;\npacked-glob-true\npacked-hooks-function\npacked-line-3';
+  'packed-ed25519-7a89898589ef27d4\npacked-deflate-789c2b484cce4e4d512820930200e18516c9\npacked-types-const a    = 1;\npacked-glob-true\npacked-domain-1\npacked-hooks-function\npacked-line-3';
 
 export async function proveCopiedToolchain(workerUrl: string): Promise<void> {
   const sandbox = await createSandbox({

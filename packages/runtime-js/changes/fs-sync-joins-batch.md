@@ -1,0 +1,1 @@
+- `fs.fsyncSync`/`fdatasyncSync` in the realm that owns an OPFS replica store take the store's answer in the call: `EIO` while a failed save of the file or a directory above it stands, else success; `fs.fsync`/`FileHandle.sync` there still wait (ADR-0682).

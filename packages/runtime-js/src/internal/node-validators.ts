@@ -16,7 +16,7 @@ const { isArray } = Array;
  * `kIsNodeError` (its `Name [CODE]` stack header, ADR-0581), coded `toString`.
  */
 export function nodeError<A extends unknown[]>(
-  Base: TypeErrorConstructor | URIErrorConstructor,
+  Base: ErrorConstructor | TypeErrorConstructor | URIErrorConstructor,
   key: string,
   message: (self: Error, ...args: A) => string,
 ) {

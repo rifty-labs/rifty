@@ -37,7 +37,7 @@ import {
   utilBinding,
 } from '../internals/bindings.ts';
 import { primordials } from '../primordials/node-primordials.ts';
-import { asyncContext, enterFrame } from '../util/async-context.ts';
+import { type DomainHook, asyncContext, enterFrame } from '../util/async-context.ts';
 import createNodeEvents from './generated/node-events.js';
 
 /** The `process` members called. */
@@ -119,26 +119,33 @@ const hostEventTarget = (host: Host): NodeEventTarget => ({
 });
 
 /**
- * What `AsyncResource` reads of Node's `internal/async_hooks` where no hook is enabled (rifty has no
- * `createHook`, backlog runtime-js/async-hooks-silent-stubs). Its ids print as 0;
+ * What `AsyncResource` reads of Node's `internal/async_hooks`: the one hook there can be is
+ * `node:domain`'s (no `createHook`, backlog runtime-js/async-hooks-silent-stubs). Its ids print as 0;
  * `asyncId()`/`triggerAsyncId()` throw by name (`util/async-resource.ts`).
  */
 const asyncHooksBinding = (): Mod => {
-  const no = (): boolean => false;
-  const nothing = (): void => {};
-  const id = (): number => 0;
+  const call =
+    (name: keyof DomainHook) =>
+    (...args: unknown[]): unknown => {
+      const hook = asyncContext.domains?.hook;
+      return hook === undefined ? 0 : P().ReflectApply(hook[name] as () => unknown, hook, args);
+    };
+  const on = call('on');
   return {
     symbols: {
       async_id_symbol: P().Symbol('async_id_symbol'),
       trigger_async_id_symbol: P().Symbol('trigger_async_id_symbol'),
     },
-    newAsyncId: id,
-    getDefaultTriggerAsyncId: id,
-    emitBefore: nothing,
-    emitDestroy: nothing,
-    hasAsyncIdStack: no,
-    initHooksExist: no,
-    destroyHooksExist: no,
+    newAsyncId: call('id'),
+    getDefaultTriggerAsyncId: (): number => 0,
+    emitInit: call('init'),
+    emitBefore: call('before'),
+    emitAfter: call('after'),
+    emitDestroy: call('destroy'),
+    registerDestroyHook: call('register'),
+    hasAsyncIdStack: on,
+    initHooksExist: on,
+    destroyHooksExist: on,
   };
 };
 
@@ -250,8 +257,10 @@ export const nodeShapeMode = (): symbol | undefined => shapeMode;
 export function nodeEventsShared(
   id:
     | 'async_hooks'
+    | 'events'
     | 'internal/async_context_frame'
     | 'internal/async_local_storage/async_context_frame'
+    | 'internal/errors'
     | 'internal/events/abort_listener'
     | 'internal/events/symbols',
 ): Readonly<Mod> {

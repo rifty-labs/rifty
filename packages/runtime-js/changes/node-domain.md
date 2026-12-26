@@ -1,0 +1,10 @@
+- `node:domain` works: Node v24.16.0's own `lib/domain.js`. An error thrown in a timer, `setImmediate`, `nextTick`, file, HTTP, child process or stream callback reaches its domain; gulp 5, hapi 16 and raven 2 run. A promise rejection nobody handles goes to the process (`unhandledRejection` or exit code 1), in Node to the domain: compat `modules.md`. `require('domain')` threw `Cannot find module 'domain'`.
+- `process.domain` is `null` before `node:domain` loads, as in Node; it was missing.
+- `process.setUncaughtExceptionCaptureCallback` and `process.hasUncaughtExceptionCaptureCallback`.
+- `atime`, `mtime`, `ctime` and `birthtime` of `fs.Stats` can be assigned, as vinyl-fs does (gulp's `dest`); they threw.
+- An error thrown in an `fs` callback reaches `'uncaughtException'` before the ticks and promise jobs that callback queued.
+- An error thrown in a `'data'` listener of a child's `stdout`/`stderr` reaches `'uncaughtException'`; it was lost.
+- `@riftydev/runtime-js/node-domain.js`: a file the first `require('domain')` reads (ADR-0640).
+- `fs.Stats` has Node's own fields in Node's order; rifty's `_isFile`, `_isDirectory` and `_isSymbolicLink` are gone from `Object.keys` and `JSON.stringify`.
+- `process.nextTick` runs its callbacks after a program replaced `globalThis.queueMicrotask`; they were lost, and the program ended with exit 0 and no output.
+- `fs.read`, `fs.write`, `fs.readv` and `fs.writev` answer after a program replaced `Promise.prototype.then`.

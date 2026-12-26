@@ -32,6 +32,11 @@ the FHS directories (`/usr`, `/usr/lib`, `/etc`, `/opt`, `/tmp`) are absent too 
 
 Kill condition: the machine presents its directories and the lookup has no `normalizePath`.
 
+`/tmp` is also a user's failure in a sandbox without COI (2026-12-24, main `d312bf9e3`):
+`os.tmpdir()` is `/tmp`, `fs.existsSync('/tmp')` is false, so a package that caches there dies:
+`npx gulp <task>` (gulp 5, `v8flags`) ends with `ENOENT … open '/tmp/.v8flags-…json'` until
+`mkdir /tmp`. The Workbench has `/tmp` (`guest-layout.ts` `GUEST_TMP`).
+
 ### Table before code: `child_process/exec-lookup-matrix`
 
 Generated, against live Node 24.16.0 on Linux, `execFile` and `spawn`, each cell on a fresh tree

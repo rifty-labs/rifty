@@ -438,7 +438,9 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 239 → 241 (ADR-0667): workers/maybe-sync.ts, work that answers now or later;
     // workers/package-acquisition-support.ts, out of the ratcheted package-acquisition-authority.ts.
     // 241 → 242 (ADR-0667): workers/admission-gate.ts, out of workbench-project-vfs.ts (≤ 800).
-    expect(packageProductionFiles).toHaveLength(242);
+    // 242 → 243 (ADR-0622 row 7): workers/no-coi-twin-detection.ts, the trigger test a launch without
+    // a prepared twin and twin preparation's absence share.
+    expect(packageProductionFiles).toHaveLength(243);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 

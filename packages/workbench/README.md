@@ -40,9 +40,9 @@ and exclude `sql-wasm.wasm` from the deployed copy. Ordinary Node/Vite programs
 start without it; `DatabaseSync` use reports the missing option. Supplied empty
 or malformed URLs still fail validation. The optional SDK toolchain URL is
 `no-coi-toolchain-worker.js`. The kernel resolves its unhashed `quickjs.wasm`
-sibling, and every worker its unhashed `zlib.wasm`, `node-crypto.wasm`, `amaro.wasm`, `node-glob.js`, `vm-engine.js`, `module-hooks.js` and `node-source-map.js` siblings, read by a
+sibling, and every worker its unhashed `zlib.wasm`, `node-crypto.wasm`, `amaro.wasm`, `node-domain.js`, `node-glob.js`, `vm-engine.js`, `module-hooks.js` and `node-source-map.js` siblings, read by a
 program's or a git commit's first compression (26 KB gzipped; git works without it), first `node:crypto` key, signature,
-cipher or password hash (0.7 MB gzipped), first `.ts` file (1 MB gzipped), first `fs.glob` or `path.matchesGlob` (15 KB gzipped), first `node:vm` context (11 KB gzipped), first `module.registerHooks()` (6 KB gzipped) and first stack under `--enable-source-maps` (7.5 KB gzipped; a call without its file fails naming it, its URL and what
+cipher or password hash (0.7 MB gzipped), first `.ts` file (1 MB gzipped), first `fs.glob` or `path.matchesGlob` (15 KB gzipped), first `require('domain')` (4 KB gzipped), first `node:vm` context (11 KB gzipped), first `module.registerHooks()` (6 KB gzipped) and first stack under `--enable-source-maps` (7.5 KB gzipped; a call without its file fails naming it, its URL and what
 to do). Copy one complete package build and do not serve these unhashed files with `Cache-Control: immutable` (revalidate or version the asset
 directory path). Serve names with a content hash as `Cache-Control: public, max-age=31536000, immutable`:
 every process start asks for them, and otherwise waits for the server each time.
@@ -72,10 +72,10 @@ For QuickJS-backed Node children in a custom splitting build, wrap
 `QUICKJS_WASM_URL_ENV` (from `@riftydev/runtime-js/install-process`) before
 statically importing `@riftydev/workbench/kernel-worker`; using the sealed
 kernel entry directly leaves browser QuickJS asset resolution unconfigured
-(ADR-0352). The files read on first use (`zlib.wasm`, `node-crypto.wasm`, `amaro.wasm`, `node-glob.js`, `vm-engine.js`, `module-hooks.js`, `node-source-map.js`) need a step only where your bundler
+(ADR-0352). The files read on first use (`zlib.wasm`, `node-crypto.wasm`, `amaro.wasm`, `node-domain.js`, `node-glob.js`, `vm-engine.js`, `module-hooks.js`, `node-source-map.js`) need a step only where your bundler
 does not emit `new URL('./file', import.meta.url)` as an asset (Vite's and webpack's builds do; the
 dev servers of Vite 5 and 7 do not for a pre-bundled worker, `@riftydev/sdk` README has their lines):
-copy these seven of `@riftydev/runtime-js/dist` beside the emitted worker files, or set
+copy these eight of `@riftydev/runtime-js/dist` beside the emitted worker files, or set
 `globalThis.__RIFTY_ASSETS_URL` in the worker to the absolute URL of the directory that has them (ADR-0640). In the rifty source repository (not inside the npm tarball),
 `tools/publishing/build-workbench-assets.mjs`,
 `tools/publishing/workbench-kernel-asset.ts`,
@@ -180,13 +180,23 @@ reload. `required`/`preferred` are for projects whose edits must survive
 reload. Both use a checksum-validated segmented OPFS replica; every writer shares
 its persistence barrier, and reopen validates the full image before readiness.
 Durability is promised at barriers (a durability acknowledgment, project close,
-owner shutdown, a guest `fsync`). Without one, OPFS commits are spaced 100 ms
+owner shutdown). A guest `fsync` is no barrier (ADR-0682, as ZFS
+`sync=disabled`): answered in the call; the writes before it go in the next
+spaced batch, an install's hold notwithstanding — one batch interval after the
+previous admission, plus the commits it queues behind. After a failed save it
+waits for the drain before it (`EIO` if that save was of the file or a
+directory above it), the lost writes go again with each next batch until one
+lands, and after `k` refused commits in a row the next waits min(100 ms ·
+2^`k`, 3.2 s). A kill before it lands reopens at an earlier state in order (a guest
+database loses its last transactions, not its consistency). Without a barrier, OPFS commits are spaced 100 ms
 apart (ADR-0643): a write after a quiet 100 ms is admitted into a commit as
 before, one sooner after the last admission when 100 ms have passed since it,
-on the owner's timer (a busy event loop delays it), or when the commit then
+on the owner's timer (a busy event loop or a throttled or frozen background tab
+delays it), or when the commit then
 running lands if that is later; it is on OPFS when its own commit lands. A tab closed,
 reloaded or crashed before that reopens without those writes, at the last
-committed state, never a torn file. A finished command is not a barrier
+committed state, never a torn file (a child's write over 256 KiB crosses in
+pieces and may land in part). A finished command is not a barrier
 (ADR-0261), but it admits what it wrote at once: back at the prompt, its writes
 are in the commit in flight or queued right behind it.
 Neither mode lifts

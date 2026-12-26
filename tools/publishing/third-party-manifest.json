@@ -77,6 +77,15 @@
       "changes": "lib/path.js and lib/internal/constants.js bundled and minified by esbuild over rifty validator bindings, tools/publishing/generate-node-path.mjs",
       "sourcesKey": "node"
     },
+    "packages/runtime-js/src/builtins/node-domain/generated": {
+      "files": ["node-domain.js", "node.LICENSE"],
+      "name": "node",
+      "version": "v24.16.0",
+      "license": "MIT",
+      "licenseFiles": ["packages/runtime-js/src/builtins/node-domain/generated/node.LICENSE"],
+      "changes": "lib/domain.js unedited in a function over rifty bindings, whitespace minified by esbuild, in a file with rifty's bindings, read by the first require('domain'), tools/publishing/generate-node-domain.mjs (ADR-0574, ADR-0640)",
+      "sourcesKey": "node"
+    },
     "packages/runtime-js/src/builtins/node-glob/generated": {
       "files": ["node-glob.js", "LICENSE"],
       "name": "node/glob",
@@ -340,6 +349,9 @@
     "packages/runtime-js/src/node-crypto/generated/sources.json",
     "packages/runtime-js/src/source-maps/generated/asset-url.ts",
     "packages/runtime-js/src/source-maps/generated/sources.json",
+    "packages/runtime-js/src/builtins/node-domain/generated/asset-url.ts",
+    "packages/runtime-js/src/builtins/node-domain/generated/lib-domain.d.ts",
+    "packages/runtime-js/src/builtins/node-domain/generated/sources.json",
     "packages/runtime-js/src/typescript/generated/asset-url.ts",
     "packages/runtime-js/src/typescript/generated/sources.json",
     "packages/runtime-js/src/builtins/node-glob/generated/asset-url.ts",
