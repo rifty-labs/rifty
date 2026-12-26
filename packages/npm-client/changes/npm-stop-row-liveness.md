@@ -1,1 +1,1 @@
-- Tarball and lockfile hashes no longer hold the event loop of a program running in the same Worker.
+- No-COI Worker: tarball and lockfile hashes no longer hold the event loop of a program running in it.

@@ -1,6 +1,7 @@
 /**
- * The realm's own digest and Blob read, taken at load. Later the runtime wraps both prototypes in
- * place: a call through them is a program's pending work and holds its event loop. rifty's never is.
+ * The realm's own digest and Blob read, taken at load. In the no-COI Worker the runtime wraps both
+ * prototypes in place later (`installHostAsyncKeepalive`): a call through them is a program's pending
+ * work and holds its event loop; rifty's never is. A realm that wraps before this loads gets the wrapper.
  */
 const { apply } = Reflect;
 const subtle = globalThis.crypto?.subtle;

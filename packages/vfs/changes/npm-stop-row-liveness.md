@@ -1,1 +1,1 @@
-- rifty's own OPFS reads and hashes no longer count as the running program's pending work.
+- No-COI Worker: rifty's own OPFS reads and hashes no longer count as the running program's pending work.
