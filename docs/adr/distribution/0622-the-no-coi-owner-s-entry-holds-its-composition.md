@@ -218,3 +218,22 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   gzip, `?zlib=none` the same; same files per stage (19 / 37 / child 15); no web-stream or
   `fetch/install.ts` source in any emitted file; `dist` equal to Node's. Packed start set + runner
   1831488/613706 → 1832491/614492 B (local run; caps 1843000/617500 unchanged).
+- 2026-12-26 — I2's artifacts clause, from sources: the core no longer imports `glue/npm-shell-command.ts`
+  (§1's list): `install` gains `report`, the not-kept warning of an install whose script changed
+  `package.json`; stock's is the core's former `import('../glue/npm-shell-command.ts')`, called at the
+  same point (identity drift, after `promote`), so same request, module and await. A composition
+  without `install` emits none of the installer (npm-client's installer and arborist, twin delivery,
+  net's registry route). The set fixture's run-time variants (`?zlib=none`, `?command`) became entries,
+  each a static composition sharing `no-coi-frontend-build-start.ts` by import:
+  `no-coi-frontend-build-worker.ts`, `-no-zlib-worker.ts`, `-command-worker.ts`. Row
+  `tests/integration/no-coi-set-artifacts.test.ts` (node lane): each entry built as a host would
+  (esbuild, `splitting`), every emitted file, by the set spec's table (now
+  `tests/no-coi/fixtures/frontend-build-set-capabilities.ts`): the set and the set without zlib emit no
+  source of an uncomposed capability (base: npm installer 33 sources / 339.3 KB min, net 36 B; head 0;
+  43 → 31 emitted files, −376.3 KB); the set with the project command still emits net and the
+  installer through the project command's own imports (pinned, `stillEmitted`). Stock, bench `--runs 0`
+  (e18d1950ea → d4b589753d, both routes, memory and OPFS): same files and names at every stage
+  (20 / 48, install 55 / child 22), npm requests 0 / 167, start set and until built +22 B min (owner
+  chunk: the loader), child ±0; `dist` equal to Node's. Set (stand report's method, snapshot · memory):
+  before ready −1.04 KB min / −0.46 gzip (19 → 17 files), until built −6.0 / −5.2 (37 → 29), child
+  −1.9 / −2.9 (15 → 11), without zlib alike; emitted 64 → 50 files, −377.4 KB; `dist` equal to Node's.
