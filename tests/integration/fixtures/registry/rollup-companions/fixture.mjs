@@ -28,6 +28,18 @@ export async function registryFixture() {
       return { metadata: JSON.parse(metadataText), tarball };
     }),
   );
+  // Packages rifty never downloads (another platform's): the registry's answer alone.
+  const answers = await Promise.all(
+    provenance.metadata.map(async (entry) => {
+      const metadata = JSON.parse(
+        await readFile(new URL(`packages/${entry.file}.json`, root), 'utf8'),
+      );
+      if (metadata.dist.integrity !== entry.integrity) {
+        throw new Error(`Original npm fixture integrity drift: ${entry.name}@${entry.version}`);
+      }
+      return { metadata };
+    }),
+  );
   const requests = [];
   const fetcher = async (input, init) => {
     const url = new URL(
@@ -42,7 +54,9 @@ export async function registryFixture() {
       ({ metadata }) => new URL(metadata.dist.tarball).pathname === pathname,
     );
     if (archive) return new Response(new Uint8Array(archive.tarball).buffer);
-    const versions = packages.filter(({ metadata }) => `/${metadata.name}` === pathname);
+    const versions = [...packages, ...answers].filter(
+      ({ metadata }) => `/${metadata.name}` === pathname,
+    );
     if (versions.length === 0) throw new Error(`Unexpected fixture HTTP ${url.href}`);
     return Response.json({
       name: versions[0].metadata.name,

@@ -1,0 +1,1 @@
+- A dependency snapshot of a project whose Rollup gets its twin (Rollup ≥4.67.5) or whose esbuild or lightningcss rifty picks again is made again: the lock entries only rifty's packages ask for and that stay off disk need no caller pin (ADR-0399 note 2026-12-26).

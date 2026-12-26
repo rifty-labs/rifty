@@ -63,7 +63,7 @@ const CHANGES = {
 
 // The fixture learns from 'beforeExit' that nothing is in flight; rifty emits none and counts turns
 // (backlog runtime-js/process-before-exit-event).
-const MAIN = `process.argv[2] = typeof WorkerGlobalScope === 'undefined' ? '0' : '50';
+const MAIN = `process.argv[2] = Symbol.for('rifty.realm.v1') in globalThis ? '50' : '0';
 require('./open-file.cjs');
 `;
 

@@ -1,6 +1,7 @@
-import { setColumnShifts } from '../internal/error-stack-hook.ts';
+import { setColumnShifts, setModuleFile } from '../internal/error-stack-hook.ts';
 import { HostFunction } from '../internal/host-function.ts';
 import { CHILD_GLOBALS } from './cjs-source-rewrite.ts';
+import { embedderScope } from './embedder-scope.ts';
 
 // biome-ignore lint/security/noGlobalEval: validated CJS function bodies need native source coordinates.
 const indirectEval = eval;
@@ -71,7 +72,9 @@ export function compileCjsFactory(
   const body = asWrappedBody(source);
   // Child aliases are bound after the body so adding one costs no source columns.
   // V8 infers "eval" for the anonymous factory on the ordinary indirect-eval path.
-  const head = childGlobal ? 'this.eval=' : 'return    '; // Same width: line-1 columns match.
+  const returned = childGlobal ? 'this.eval=' : 'return    '; // Same width: line-1 columns match.
+  const scope = embedderScope(source);
+  const head = scope ? `with(arguments[${helpers.length}])${returned}` : returned;
   const tail = childGlobal ? `;let ${CHILD_GLOBALS}=this.globals;return this.eval;` : '';
   const wrapper = `${head}function(${NODE_WRAPPER}){`;
   const definition = `${wrapper}${body}\n}${tail}`;
@@ -84,6 +87,7 @@ export function compileCjsFactory(
   if (!multiline) {
     const prefixed = prefix.length + wrapper.length;
     reflectApply(mapSet, lineOnePrefix, [filename, prefixed]);
+    setModuleFile(filename, filename, source);
     // Line 1 alone starts behind the prefix.
     setColumnShifts(
       filename,
@@ -92,8 +96,8 @@ export function compileCjsFactory(
   }
   return (...helperValues) => {
     const factory = childGlobal
-      ? outer.call({ __proto__: null, globals: childGlobal }, ...helperValues)
-      : outer(...helperValues);
+      ? outer.call({ __proto__: null, globals: childGlobal }, ...helperValues, scope)
+      : outer(...helperValues, scope);
     if (!multiline) objectDefineProperty(factory, 'name', { value: 'Object.<anonymous>' });
     return factory;
   };

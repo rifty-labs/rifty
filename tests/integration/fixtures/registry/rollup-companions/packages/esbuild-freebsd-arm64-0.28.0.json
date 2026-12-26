@@ -1,0 +1,63 @@
+{
+  "os": ["freebsd"],
+  "cpu": ["arm64"],
+  "bugs": {
+    "url": "https://github.com/evanw/esbuild/issues"
+  },
+  "dist": {
+    "shasum": "45c456215a486593c94900297202dc11c880a37a",
+    "tarball": "https://registry.npmjs.org/@esbuild/freebsd-arm64/-/freebsd-arm64-0.28.0.tgz",
+    "fileCount": 3,
+    "integrity": "sha512-l9GeW5UZBT9k9brBYI+0WDffcRxgHQD8ShN2Ur4xWq/NFzUKm3k5lsH4PdaRgb2w7mI9u61nr2gI2mLI27Nh3Q==",
+    "signatures": [
+      {
+        "sig": "MEQCIEkzDig2rxSPZPp+m7gy/0uZOwBky+HUDvdqq98Etge7AiBVqUMbsOBIG4LispBXtxyvLnF0FvFVUpg8i3YfJ2GEYA==",
+        "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+      }
+    ],
+    "attestations": {
+      "url": "https://registry.npmjs.org/-/npm/v1/attestations/@esbuild%2ffreebsd-arm64@0.28.0",
+      "provenance": {
+        "predicateType": "https://slsa.dev/provenance/v1"
+      }
+    },
+    "unpackedSize": 10289807
+  },
+  "name": "@esbuild/freebsd-arm64",
+  "engines": {
+    "node": ">=18"
+  },
+  "gitHead": "6a794dff68e6a43539f6da671e3080efdf11ca70",
+  "license": "MIT",
+  "_npmUser": {
+    "name": "GitHub Actions",
+    "email": "npm-oidc-no-reply@github.com",
+    "trustedPublisher": {
+      "id": "github",
+      "oidcConfigId": "oidc:db44b292-d240-4497-8e4e-97ca577f410c"
+    }
+  },
+  "homepage": "https://github.com/evanw/esbuild#readme",
+  "repository": {
+    "url": "git+https://github.com/evanw/esbuild.git",
+    "type": "git"
+  },
+  "_npmVersion": "11.5.1",
+  "description": "The FreeBSD ARM 64-bit binary for esbuild, a JavaScript bundler.",
+  "directories": {},
+  "maintainers": [
+    {
+      "name": "esbuild",
+      "email": "evan.exe+esbuild@gmail.com"
+    }
+  ],
+  "_nodeVersion": "24.14.1",
+  "_hasShrinkwrap": false,
+  "preferUnplugged": true,
+  "_npmOperationalInternal": {
+    "tmp": "tmp/freebsd-arm64_0.28.0_1775162208123_0.9742252292254843",
+    "host": "s3://npm-registry-packages-npm-production"
+  },
+  "_id": "@esbuild/freebsd-arm64@0.28.0",
+  "version": "0.28.0"
+}

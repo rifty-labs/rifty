@@ -2,6 +2,7 @@
  * ADR-0548: the owner's end outlives the Workers it just ended by OWNER_END_AFTER_WORKER_MS. The clock
  * is supplied (an OS reading); the moment a Worker ended is the kernel's real note.
  */
+import { realmRecord } from '@riftydev/io';
 import {
   KERNEL_LAST_WORKER_END_KEY,
   lastWorkerEnd,
@@ -11,7 +12,7 @@ import { afterEach, expect, it } from 'vitest';
 import { OWNER_END_AFTER_WORKER_MS, type OwnerEndClock, endWorkbenchOwner } from './owner-end.ts';
 
 afterEach(() => {
-  Reflect.deleteProperty(globalThis, KERNEL_LAST_WORKER_END_KEY);
+  Reflect.deleteProperty(realmRecord, KERNEL_LAST_WORKER_END_KEY);
 });
 
 /** A clock at `now`; each wait is recorded and resolves when the test releases it, its time passed. */

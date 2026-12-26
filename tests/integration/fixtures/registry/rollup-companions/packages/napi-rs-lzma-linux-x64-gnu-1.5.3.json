@@ -1,0 +1,76 @@
+{
+  "os": ["linux"],
+  "cpu": ["x64"],
+  "bugs": {
+    "url": "https://github.com/Brooooooklyn/lzma/issues"
+  },
+  "dist": {
+    "shasum": "428c35608b4f052728b98fb314e2b437596f24a3",
+    "tarball": "https://registry.npmjs.org/@napi-rs/lzma-linux-x64-gnu/-/lzma-linux-x64-gnu-1.5.3.tgz",
+    "fileCount": 3,
+    "integrity": "sha512-cqF0sRTngwVgnH0y7OV/5zWKWZomMYY71t3gzjtmJou4oPoWQHjxmO1Jo5E3GqUg2bPk+Fp3DcRw1xLAeKs1cg==",
+    "signatures": [
+      {
+        "sig": "MEUCIQChKSGpXMhzU47YrI2U6kTXqqqyGTyRRSY9ZKdRvK2ypQIgN8JbgNIR4sjrnTCZp3CQlcBWa0Ebv/aEV7EFhHYW+rs=",
+        "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+      },
+      {
+        "sig": "MEQCIEnhdIFMu8foZ+5JiWXvqJRk462YKjJPI1ymsDMPKWq0AiARp3tXbHciVeBvw/MnpsWxvZEYkTlhS2k3UWnvIXN9iQ==",
+        "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+      }
+    ],
+    "attestations": {
+      "url": "https://registry.npmjs.org/-/npm/v1/attestations/@napi-rs%2flzma-linux-x64-gnu@1.5.3",
+      "provenance": {
+        "predicateType": "https://slsa.dev/provenance/v1"
+      }
+    },
+    "unpackedSize": 1544978
+  },
+  "libc": ["glibc"],
+  "main": "lzma.linux-x64-gnu.node",
+  "name": "@napi-rs/lzma-linux-x64-gnu",
+  "engines": {
+    "node": "^22.20 || ^24.12 || >=25"
+  },
+  "license": "MIT",
+  "_npmUser": {
+    "name": "GitHub Actions",
+    "email": "npm-oidc-no-reply@github.com",
+    "trustedPublisher": {
+      "id": "github",
+      "oidcConfigId": "dfbd7a6d-81a1-4c45-8d95-e728c49070ed"
+    }
+  },
+  "homepage": "https://github.com/Brooooooklyn/lzma#readme",
+  "keywords": ["Node-API", "napi", "lzma", "compress", "decompress", "xz", "napi-rs"],
+  "repository": {
+    "url": "git+https://github.com/Brooooooklyn/lzma.git",
+    "type": "git"
+  },
+  "_npmVersion": "12.2.1",
+  "description": "lzma / lzma2 / xz compression for Node.js and the browser, backed by pure-Rust lzma-rust2 via https://napi.rs",
+  "directories": {},
+  "maintainers": [
+    {
+      "name": "broooooklyn",
+      "email": "lynweklm@gmail.com"
+    },
+    {
+      "name": "forehalo",
+      "email": "forehalo@gmail.com"
+    }
+  ],
+  "_nodeVersion": "24.22.1",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "_hasShrinkwrap": false,
+  "_npmOperationalInternal": {
+    "tmp": "tmp/lzma-linux-x64-gnu_1.5.3_1793701811281_0.7456816602855774",
+    "host": "s3://npm-registry-packages-npm-production"
+  },
+  "_id": "@napi-rs/lzma-linux-x64-gnu@1.5.3",
+  "version": "1.5.3"
+}

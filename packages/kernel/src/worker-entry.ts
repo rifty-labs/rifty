@@ -37,6 +37,7 @@
 
 import {
   type PortTable,
+  browserGlobals,
   endRun,
   inheritGuestMaxCpus,
   inheritPageMemory,
@@ -475,6 +476,8 @@ export function installWorkerPeerCloseAttestation(
   spec: WorkerSpawnSpec,
 ): () => void {
   const nativeClose = target.close.bind(target);
+  // Once a program can run, `target` has no `postMessage` (ADR-0675).
+  const postToParent = target.postMessage.bind(target);
   let closing = false;
   target.close = (): void => {
     if (closing) {
@@ -487,7 +490,7 @@ export function installWorkerPeerCloseAttestation(
         try {
           spec.stdio.ipc.postMessage({ kind: 'control:peer-closing' });
         } catch {
-          target.postMessage({
+          postToParent({
             type: 'exit',
             code: 1,
             attestation: workerOutputAttestation(spec.outputState),
@@ -520,7 +523,7 @@ interface DedicatedWorkerGlobalScope extends EventTarget {
 const installedTargets = new WeakSet<DedicatedWorkerGlobalScope>();
 
 export function installWorkerEntry(
-  target: DedicatedWorkerGlobalScope = self as DedicatedWorkerGlobalScope,
+  target: DedicatedWorkerGlobalScope = browserGlobals() as unknown as DedicatedWorkerGlobalScope,
 ): void {
   if (installedTargets.has(target)) return;
   installedTargets.add(target);

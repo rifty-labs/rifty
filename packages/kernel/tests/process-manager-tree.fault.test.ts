@@ -1,3 +1,4 @@
+import { realmRecord } from '@riftydev/io';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getKernelDispatcher } from '../src/ipc/kernel-dispatcher.ts';
 import { SabRing, createSabRing } from '../src/ipc/sab-ring.ts';
@@ -169,9 +170,9 @@ describe('ProcessManager owner-root process tree (ADR-0326)', () => {
   });
 
   afterEach(() => {
-    Reflect.deleteProperty(globalThis, KERNEL_PROCESS_SPEC_KEY);
-    Reflect.deleteProperty(globalThis, KERNEL_SYNC_CALL_KEY);
-    Reflect.deleteProperty(globalThis, '__riftyKernelSyncBinaryCall');
+    Reflect.deleteProperty(realmRecord, KERNEL_PROCESS_SPEC_KEY);
+    Reflect.deleteProperty(realmRecord, KERNEL_SYNC_CALL_KEY);
+    Reflect.deleteProperty(realmRecord, '__riftyKernelSyncBinaryCall');
     clearWorkerFactoryForTests();
     clearKernelWorkerUrl();
     clearKernelDispatcher();

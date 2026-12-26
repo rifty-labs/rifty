@@ -1,8 +1,9 @@
+import { realmRecord } from '@riftydev/io';
 import type { PreviewTransportErrorSource } from '@riftydev/io';
 
 function previewTransportErrors(): WeakMap<Response, PreviewTransportErrorSource> {
   const key = Symbol.for('rifty.net.preview-transport-errors.v1');
-  const host = globalThis as {
+  const host = realmRecord as {
     [key: symbol]: WeakMap<Response, PreviewTransportErrorSource> | undefined;
   };
   host[key] ??= new WeakMap();

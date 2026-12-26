@@ -43,6 +43,7 @@
  * another's, and the publish helpers are realm-scoped by construction.
  */
 
+import { realmRecord } from '@riftydev/io/internal/primitives';
 import type { QuickJSWASMModule } from 'quickjs-emscripten-core';
 import type { VmEngine } from '../builtins/vm/types.ts';
 
@@ -99,7 +100,7 @@ interface GlobalWithRuntimeRoot {
 }
 
 function asGlobal(): GlobalWithRuntimeRoot {
-  return globalThis as unknown as GlobalWithRuntimeRoot;
+  return realmRecord as unknown as GlobalWithRuntimeRoot;
 }
 
 function ensureRoot(): Partial<RuntimeJsGlobalRecord> {
@@ -107,7 +108,7 @@ function ensureRoot(): Partial<RuntimeJsGlobalRecord> {
   let root = g[RUNTIME_JS_ROOT_KEY];
   if (root === undefined) {
     root = Object.create(null) as Partial<RuntimeJsGlobalRecord>;
-    Object.defineProperty(globalThis, RUNTIME_JS_ROOT_KEY, {
+    Object.defineProperty(realmRecord, RUNTIME_JS_ROOT_KEY, {
       value: root,
       writable: false,
       configurable: true,
@@ -119,9 +120,8 @@ function ensureRoot(): Partial<RuntimeJsGlobalRecord> {
 
 /**
  * Install a typed value on this realm's `__rifty` root. Idempotent —
- * re-publishing a key overwrites it. On first publish the root is installed
- * as a non-enumerable, non-writable `globalThis` property; later publishes
- * mutate the existing root object.
+ * re-publishing a key overwrites it. The first publish puts the root in this
+ * realm's record (ADR-0675), later ones mutate it.
  */
 export function publishRuntimeGlobal<K extends RuntimeJsGlobalKey>(
   key: K,

@@ -1,18 +1,22 @@
 /**
- * ADR-0450 CallSite projection: a CallSite whose `sourceURL` is an offset
- * identity (`rifty-vm://<line>/<column>/<file>[/<own name>][#<context script>]`) is handed out as a
- * Proxy with Node's positions. Pure; the realm stack hook owner applies it
- * (`internal/error-stack-hook.ts`), `script-offsets.ts` mints the identities.
+ * ADR-0450 CallSite projection: a CallSite whose `sourceURL` is an offset identity
+ * (`rifty-vm://<line>/<column>/<file>[/<own name>][#<context script>]`) is handed out as a Proxy with
+ * Node's positions. One of a loaded module (ADR-0638) gets methods of its own that give the module's
+ * file and columns. The realm stack hook owner applies both (`internal/error-stack-hook.ts`),
+ * `script-offsets.ts` mints the identities.
  */
 import { runtimeProxy } from '../../internal/proxy-identity.ts';
 
 interface CallSiteLike {
+  getFileName(): unknown;
   getScriptNameOrSourceURL(): unknown;
+  isEval(): boolean;
   getLineNumber(): number | null;
   getColumnNumber(): number | null;
   getEnclosingLineNumber(): number | null;
   getEnclosingColumnNumber(): number | null;
   getFunctionName(): string | null;
+  getMethodName(): string | null;
   getEvalOrigin(): string | undefined;
   getTypeName(): string | null;
   isToplevel(): boolean;
@@ -53,6 +57,9 @@ const WeakSetPrototypeAdd = WeakSet.prototype.add;
 const FunctionPrototypeBind = Function.prototype.bind;
 const ReflectGet = Reflect.get;
 const ReflectDefineProperty = Reflect.defineProperty;
+const ReflectOwnKeys = Reflect.ownKeys;
+const ReflectGetPrototypeOf = Reflect.getPrototypeOf;
+const ReflectGetOwnPropertyDescriptor = Reflect.getOwnPropertyDescriptor;
 const ArrayIsArray = Array.isArray;
 const StringCtor = String;
 const NumberCtor = Number;
@@ -76,6 +83,8 @@ type ColumnShifts = Int32Array;
 export type SourceColumn = (line: number, column: number) => number;
 /** Rewritten scripts by `sourceURL`; a later load of the same file replaces its columns. */
 export type ShiftedScripts = Map<string, SourceColumn>;
+/** Modules the loader compiled, by `sourceURL`: Node's `getFileName()`, for an ES module its URL. */
+export type ModuleFiles = Map<string, string>;
 const MapPrototypeGet = Map.prototype.get;
 
 export function sourceColumn(shifts: ColumnShifts, line: number, column: number): number {
@@ -97,31 +106,46 @@ export function sourceColumn(shifts: ColumnShifts, line: number, column: number)
   return own < next ? own : next;
 }
 
-function shiftedHandler(columnOf: SourceColumn, url: string): ProxyHandler<CallSiteLike> {
-  const source = (line: number | null, column: number | null): number | null =>
-    typeof line === 'number' && typeof column === 'number' ? columnOf(line, column) : column;
-  return {
-    get(target, key) {
-      switch (key) {
-        case 'getColumnNumber':
-          return () => source(target.getLineNumber(), target.getColumnNumber());
-        case 'getEnclosingColumnNumber':
-          return () => source(target.getEnclosingLineNumber(), target.getEnclosingColumnNumber());
-        case 'toString':
-          return () => {
-            const text = StringCtor(target.toString());
-            const line = target.getLineNumber();
-            const at = `${url}:${line}:`;
-            const raw = `${at}${target.getColumnNumber()}`;
-            const from = apply(StringPrototypeLastIndexOf, text, [raw]) as number;
-            if (from < 0) return text;
-            const column = source(line, target.getColumnNumber());
-            return `${apply(StringPrototypeSlice, text, [0, from])}${at}${column}${apply(StringPrototypeSlice, text, [from + raw.length])}`;
-          };
-      }
-      return targetMember(target, key);
+/**
+ * Defined on V8's own CallSite, not a Proxy: the locked `CallSite.prototype` methods and
+ * `structuredClone` still take it, and what a program puts on it stays.
+ */
+function defineMethods(site: CallSiteLike, methods: Partial<CallSiteLike>): void {
+  const keys = ReflectOwnKeys(methods);
+  for (let index = 0; index < keys.length; index++)
+    ReflectDefineProperty(
+      site,
+      keys[index] as PropertyKey,
+      {
+        __proto__: null,
+        value: methods[keys[index] as keyof CallSiteLike],
+        writable: false,
+        enumerable: false,
+        configurable: true,
+      } as PropertyDescriptor,
+    );
+}
+
+function shiftColumns(site: CallSiteLike, columnOf: SourceColumn, url: string): void {
+  const { toString } = site;
+  const line = site.getLineNumber();
+  const column = site.getColumnNumber();
+  const source = (at: number | null, from: number | null): number | null =>
+    typeof at === 'number' && typeof from === 'number' ? columnOf(at, from) : from;
+  const own = source(line, column);
+  const enclosing = source(site.getEnclosingLineNumber(), site.getEnclosingColumnNumber());
+  defineMethods(site, {
+    getColumnNumber: () => own,
+    getEnclosingColumnNumber: () => enclosing,
+    toString() {
+      const text = StringCtor(apply(toString, site, []));
+      const at = `${url}:${line}:`;
+      const raw = `${at}${column}`;
+      const from = apply(StringPrototypeLastIndexOf, text, [raw]) as number;
+      if (from < 0) return text;
+      return `${apply(StringPrototypeSlice, text, [0, from])}${at}${own}${apply(StringPrototypeSlice, text, [from + raw.length])}`;
     },
-  };
+  });
 }
 
 // CallSite natives check their receiver: bind them to the real CallSite.
@@ -132,13 +156,44 @@ function targetMember(target: CallSiteLike, key: PropertyKey): unknown {
     : value;
 }
 
-/** A trace with every offset-identity CallSite handed out as its projection. */
-export function projectTrace(trace: unknown, shifted?: ShiftedScripts): unknown {
+/** V8 runs a module as `eval` code: no file, and `eval` for a nameless function. */
+function nameModule(site: CallSiteLike, file: string, url: string): void {
+  const { toString } = site;
+  const name = site.getFunctionName();
+  const nameless = name === 'eval' && site.getMethodName() !== 'eval';
+  const own = name === 'Object.<anonymous>' || nameless ? null : name;
+  const place = `:${site.getLineNumber()}:${site.getColumnNumber()}`;
+  defineMethods(site, {
+    getFileName: () => file,
+    getScriptNameOrSourceURL: () => file,
+    isEval: () => false,
+    getEvalOrigin: () => undefined,
+    getFunctionName: () => own,
+    toString() {
+      const text = StringCtor(apply(toString, site, []));
+      const at = apply(StringPrototypeLastIndexOf, text, [`${url}${place}`]) as number;
+      if (at < 0) return text;
+      const head = apply(StringPrototypeSlice, text, [0, at]) as string;
+      const end = apply(StringPrototypeSlice, text, [at + url.length + place.length]);
+      if (!nameless) return `${head}${file}${place}${end}`;
+      const named = apply(RegExpPrototypeExec, EVAL_HEAD_RE, [head]) as RegExpExecArray | null;
+      if (named) return `${named[1]}${named[2] ?? '<anonymous>'} (${file}${place}${end}`;
+      return `${apply(StringPrototypeStartsWith, head, ['async ']) ? 'async ' : ''}${file}${place}`;
+    },
+  });
+}
+
+/** A trace with every offset-identity CallSite, and each of `modules`, handed out as its projection. */
+export function projectTrace(
+  trace: unknown,
+  shifted?: ShiftedScripts,
+  modules?: ModuleFiles,
+): unknown {
   if (!ArrayIsArray(trace)) return trace;
   let projected: unknown[] | undefined;
   for (let index = 0; index < trace.length; index++) {
     const site: unknown = trace[index];
-    const next = projectCallSite(site, shifted);
+    const next = projectCallSite(site, shifted, modules);
     if (next === site) continue;
     projected ??= copyTrace(trace);
     projected[index] = next;
@@ -160,27 +215,48 @@ function copyTrace(trace: readonly unknown[]): unknown[] {
   return copy;
 }
 
-function projectCallSite(site: unknown, shifted: ShiftedScripts | undefined): unknown {
+function projectCallSite(
+  site: unknown,
+  shifted: ShiftedScripts | undefined,
+  modules: ModuleFiles | undefined,
+): unknown {
   if (
     typeof site !== 'object' ||
     site === null ||
     apply(WeakSetPrototypeHas, projectedSites, [site])
   )
     return site;
+  // V8 locks its prototype's methods, and they refuse any other receiver: a wrapper a hook hands to
+  // the one before it is the hook's own.
+  const prototype = ReflectGetPrototypeOf(site);
+  const native =
+    prototype === null
+      ? undefined
+      : ReflectGetOwnPropertyDescriptor(prototype, 'getScriptNameOrSourceURL');
+  if (native?.configurable !== false) return site;
+  let url: string | undefined;
+  try {
+    url = apply(native.value, site, []);
+  } catch {
+    return site;
+  }
   const callSite = site as CallSiteLike;
-  if (typeof callSite.getScriptNameOrSourceURL !== 'function') return site;
-  const url = callSite.getScriptNameOrSourceURL();
   const identity = parseIdentity(url);
   const columnOf = shifted && (apply(MapPrototypeGet, shifted, [url]) as SourceColumn | undefined);
   const origin = url === undefined ? callSite.getEvalOrigin() : undefined;
   const evaluated = typeof origin === 'string' && apply(StringPrototypeIncludes, origin, [SCHEME]);
-  if (identity === undefined && columnOf === undefined && !evaluated) return site;
-  let proxy = callSite;
-  if (evaluated) proxy = runtimeProxy(proxy, evaluatedHandler);
-  if (columnOf !== undefined) proxy = runtimeProxy(proxy, shiftedHandler(columnOf, url as string));
-  if (identity !== undefined) proxy = runtimeProxy(proxy, projectionHandler(identity));
-  apply(WeakSetPrototypeAdd, projectedSites, [proxy]);
-  return proxy;
+  const file = modules && (apply(MapPrototypeGet, modules, [url]) as string | undefined);
+  if (!identity && !columnOf && !evaluated && file === undefined) return site;
+  apply(WeakSetPrototypeAdd, projectedSites, [callSite]);
+  if (columnOf !== undefined) shiftColumns(callSite, columnOf, url as string);
+  if (file !== undefined) nameModule(callSite, file, url as string);
+  let projected = callSite;
+  if (evaluated) projected = runtimeProxy(callSite, evaluatedHandler);
+  // A module's identity has no offsets, only a name `sourceURL` could not hold.
+  if (identity !== undefined && file === undefined)
+    projected = runtimeProxy(callSite, projectionHandler(identity));
+  apply(WeakSetPrototypeAdd, projectedSites, [projected]);
+  return projected;
 }
 
 /**

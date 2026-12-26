@@ -155,8 +155,7 @@ authoritative; root bounds standard file tools, not arbitrary guest code. Each
 command starts with fresh cwd/env. Each `node` restores own `process` properties.
 An irreversible change there or a new or changed non-configurable global
 replaces the Worker after the command flushes. Configurable globals, builtin
-patches, intrinsics and nested state can persist. Rifty's `__rifty` and
-`__riftyImport` globals are visible.
+patches, intrinsics and nested state can persist.
 File edits use ordinary read/transform/write without CAS; forced Stop returns
 the SDK's unknown effects. Diagnostics/SCM are unavailable.
 

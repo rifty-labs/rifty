@@ -4,11 +4,13 @@
  * native constructor under this symbol, so infrastructure channels never hold
  * a guest loop.
  */
+import { realmRecord } from './realm-record.ts';
+
 export const HOST_BROADCAST_CHANNEL: unique symbol = Symbol.for('rifty.host.BroadcastChannel');
 
 export function openHostBroadcastChannel(name: string): BroadcastChannel {
   const Host =
-    (globalThis as { [HOST_BROADCAST_CHANNEL]?: typeof BroadcastChannel })[
+    (realmRecord as { [HOST_BROADCAST_CHANNEL]?: typeof BroadcastChannel })[
       HOST_BROADCAST_CHANNEL
     ] ?? globalThis.BroadcastChannel;
   return new Host(name);

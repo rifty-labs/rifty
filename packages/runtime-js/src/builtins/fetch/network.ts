@@ -2,6 +2,7 @@ import {
   type HttpExchangeRequest,
   type NodeNetworkFetch,
   NotImplementedError,
+  browserGlobals,
   isLoopbackUrl,
   primordials,
 } from '@riftydev/io';
@@ -135,7 +136,8 @@ function transportReferrer(request: RequestState): string | undefined {
   const referrer = request.referrer;
   if (referrer === 'no-referrer' || request.referrerPolicy === 'no-referrer') return '';
   if (referrer === 'client') return undefined;
-  if (typeof location !== 'undefined' && referrer.origin !== location.origin)
+  const { location } = browserGlobals();
+  if (location !== undefined && referrer.origin !== location.origin)
     throw new NotImplementedError('fetch.referrer');
   return referrer.href;
 }

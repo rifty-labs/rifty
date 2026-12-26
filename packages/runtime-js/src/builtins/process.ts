@@ -7,7 +7,7 @@
  * `nextTick`'s queue and `patchPromiseForNextTick` (run at the pre-entry seam, Node workers only:
  * WASI realms leave `then` native) are `next-tick.ts`'s.
  */
-import { type SignalName, endSockets } from '@riftydev/io';
+import { type SignalName, browserGlobals, endSockets } from '@riftydev/io';
 import { runInFrame } from '@riftydev/io/internal';
 import {
   type IpcFrame,
@@ -112,7 +112,7 @@ export interface NodeProcessDescendantAuthority {
 
 function installProcessExitErrorTrap(): void {
   if (processExitErrorTrapInstalled) return;
-  const target = globalThis as unknown as {
+  const target = browserGlobals() as unknown as {
     addEventListener?: (type: string, listener: (event: unknown) => void) => void;
   };
   if (typeof target.addEventListener !== 'function') return;
