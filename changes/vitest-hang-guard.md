@@ -1,0 +1,1 @@
+- Tests: projects `unit`, `parity`, `conformance` and `integration` get a 30 s hang guard (`HANG_GUARD_MS`, `vitest.config.ts`) instead of Vitest's default 5 s, which redded right rows on a busy CI runner (#1583).
