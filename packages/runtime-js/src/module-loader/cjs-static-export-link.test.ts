@@ -127,6 +127,27 @@ describe('CJS static export link validation', () => {
     });
   });
 
+  it('fault: observable-order — an opaque edge cannot hide the first resolution failure', () => {
+    withEffects((effects) => {
+      const vfs = new MemoryFsSync();
+      vfs.loadFixture({
+        '/work/entry.mjs': "import { x } from './root.cjs'; export default x;",
+        '/work/root.cjs': `
+          globalThis.${EFFECTS_KEY}.push('root');
+          module.exports = { ...require('./branch.cjs'), ...require('./later.cjs') };
+        `,
+        '/work/branch.cjs': `
+          module.exports = { ...require('./opaque.mjs'), ...require('./first.cjs') };
+        `,
+        '/work/opaque.mjs': 'export const x = 1;',
+      });
+      const loader = createModuleLoader(vfs, { cwd: '/work' });
+
+      expect(() => loader.require('./entry.mjs', '/work/main.cjs')).toThrow(/first\.cjs/);
+      expect(effects).toEqual([]);
+    });
+  });
+
   it('supports default and namespace reexports from an opaque CJS surface', () => {
     withEffects((effects) => {
       const vfs = new MemoryFsSync();
