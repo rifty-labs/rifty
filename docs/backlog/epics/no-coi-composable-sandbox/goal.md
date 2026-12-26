@@ -51,11 +51,13 @@ storage, vm, WASI, npm installer, fetch, readline, and none of zlib on `?zlib=no
 installer is still composed in the set (fixture worker, "row 7"). Taking one out reds the scenario: only zlib has a row
 (› "the frontend-build set without zlib, Vite's default config: the build fails at zlib.gzip naming the capability,
 after writing dist, as Node's would"); child processes and threads have none. No row checks the set's artifacts for
-uncomposed code (`tests/integration/builtin-lists-proof.mjs` checks shipped entries' lists, PR #887).
+uncomposed code (`tests/integration/builtin-lists-proof.mjs` › `provePackedBuiltinLists`, PR #887, checks packed runtime
+compositions that leave one group out, not the set).
 I3 — not measured. The bench has no set, so set against full on one commit: no reading. Against each PR's own base:
-the rule is `tools/perf/no-coi-build/README.md` §"Not slower"; series recorded in the map for #927, #997 (K1),
-#1034 (S1), #1081 (S3) (item 2) and readline's cut (U3, item 7), all not slower; other PRs of this goal: unchecked. Against the
-pre-epic code (72ca5423a / 1051f1db3): not yet measured.
+the rule is `tools/perf/no-coi-build/README.md` §"Not slower"; series recorded in the map for #997 (K1), #1034 (S1),
+#1081 (S3) (item 2) and readline's cut (U3, item 7; boot only), not slower; #927 (item 2): fast-4g snapshot apply
+1.03 (quartiles 1.03–1.06), localhost later children 1.00 (0.95–1.06), "more pairs" under that rule, no verdict
+(PR #927 §Speed); other PRs of this goal: unchecked. Against the pre-epic code (72ca5423a / 1051f1db3): not yet measured.
 I4 — true only for part. The owner: the stock owner is the core with every part (`no-coi-toolchain-owner.ts` →
 `no-coi-owner-core.ts`, PR #952, ADR-0622), the set uses the same core, and the no-COI specs that open the stock sandbox pass
 on it (no-COI lane). The child and the service worker: not composed (map item 6); the stock child lists every group
@@ -67,35 +69,41 @@ promises — `vm.measureMemory()` and `promisify(execFile)` rows there, `package
 (map item 4); `npm run` and npm install — `no-coi-owner-composition.spec.ts` › "a composition without the installer
 and the project command refuses them by name; base ops work", › "npm install in a project command without the
 installer exits 1 naming it"; storage — same spec › "without OPFS storage: omitted and preferred run in memory and
-say so, required rejects naming it; …"; a child process's `sh` — › "the frontend-build set without the shell: …";
-a preview — › "the frontend-build set without net: startBin refuses before it claims; …". False: no sandbox runs
-without child processes or threads (`childProcessAbsent`, `workerThreadsAbsent`: unit rows only,
-`packages/runtime-js/src/builtins/groups/absent.test.ts`); no composition has a shell without git, and no source
+say so, required rejects naming it; …"; a child process's `sh` — `no-coi-uncomposed-module.spec.ts` › "the
+frontend-build set without the shell: …"; a preview — same spec › "the frontend-build set without net: startBin
+refuses before it claims; …". False: no no-COI sandbox runs without child processes or threads (`childProcessAbsent`,
+`workerThreadsAbsent`: unit rows, `packages/runtime-js/src/builtins/groups/absent.test.ts`, and packed runtime
+compositions, `builtin-lists-proof.mjs` › `provePackedBuiltinLists`, PR #936); no composition has a shell without git, and no source
 under `packages/*/src` names a 'git' capability. "No read yields a value Node would not give": rows for the members
 those specs read; the whole read surface unchecked.
 I6 — false. `tools/checks/client-bundle-budget.mjs` caps stock artifacts (main, sw, generic, the toolchain start
 set and start set + runner), packed, in CI; no set, no bytes fetched until built. No row on main prints the set's
-bytes (the set spec lists source paths; the bench measures stock). Last recorded: map item 2, S3 (PR #1081,
-bedd63778), set start set 161850 B min, stock 205942. Stock bytes on 1d68cb235: unchecked (I1, the bench stopped).
+bytes (the set spec lists source paths; the bench measures stock). Last recorded, before ready: map item 2, S3
+(PR #1081): stock start set 205942 B min (bench `--runs 0`, bedd63778); the set's 161850 (the cut plan's method,
+snapshot · memory; commit not recorded). Stock bytes on 1d68cb235: unchecked (I1, the bench stopped).
 status draft: README §FIT 5 — the scenario on the public composition as an executable e2e, committed red and marked
 expected-failure, does not exist (no `test.fail` under `tests/no-coi`; the set spec passes on a fixture); map item 3
-makes it the flip's condition.
+makes it the flip's condition, with the user's confirmation of what the manager took (Decisions): the git-refusal
+clause is the manager's, and item 1's artifacts clause has no user words (the 2026-12-18 quote is on bytes).
 Pre-epic reading, as recorded 2026-12-17/18 (the invariants and the map compare with it). Bytes: main 7fc96c152
-(raw: a81072fa0:perf/no-coi-build-baseline.json). Times: 1051f1db3, load not recorded (raw:
+(raw: a81072fa0:perf/no-coi-build-baseline.json; its gitSha differs from main in no file of packages/). Times: one
+reading on 1051f1db3, load not recorded (raw:
 72ca5423a:perf/no-coi-build-baseline.json). Stock sandbox, install route: 22 of 22 runs on 1051f1db3 and both on
 7fc96c152 (memory, OPFS) built, `dist/` byte-equal to Node's; Node's esbuild 0.28.2 from the lock, rifty's
-substitute 0.28.0. Fetched until built, KB min: git 285.5 (isomorphic-git, @riftydev/git and the npm packages only
-they import), shell 136.7, vm + QuickJS glue 82.5, WASI 16.8, worker_threads 14.0. 1652.0 KB min / 538.3 gzip before
+substitute 0.28.0: equal here, no proof for other projects. Fetched until built, KB min: git 285.5 (isomorphic-git, @riftydev/git and the npm packages only
+they import), shell 136.7, vm + QuickJS glue 82.5, WASI 16.8, worker_threads 14.0; whether the build needs one of
+them is proven only by taking it out. 1652.0 KB min / 538.3 gzip before
 ready, 2226.7 / 717.3 until built. Localhost medians, ms, memory / OPFS: boot 306 / 359, install 3889 / 5308, build
 6216 / 5641. Snapshot route, 84b77f765 (main 99ea1ba5d + the route; raw: 3c73d40b0:perf/no-coi-build-baseline.json,
-schema 2): snapshot frozen, Brotli 11905.3 KB (raw gzip 21918.4), the embedder's data, counted apart; built, `dist/`
+schema 2): snapshot frozen, Brotli 11905.3 KB served with `Content-Encoding: br` (raw gzip 21918.4), the embedder's data, counted apart; built, `dist/`
 byte-equal, no npm request, memory and OPFS; 1706.2 KB min / 555.3 gzip before ready, 1891.3 / 618.0 until built;
 install route 1887.1 / 615.4 until built (the snapshot route fetched the installer too: backlog
 distribution/no-coi-snapshot-route-fetches-installer.md); install route until built against 7fc96c152 −339.6 KB, from
 main meanwhile (isomorphic-git, shell commands, git, pako and QuickJS no longer fetched), before ready +54.2. 20 timed runs of each route on 7bf3d9c83 (main 26ed5d4a3 +
-the route; raw: perf/no-coi-build-times-7bf3d9c83.json) all built; load average 8 rising to 47, localhost medians ms,
+the route; raw: perf/no-coi-build-times-7bf3d9c83.json) all built; the same 5 rounds, load average 8 rising to 47, localhost medians ms,
 memory / OPFS: boot 314 / 389, apply 5592 / 7329, build 7234 / 7110; install route: install 2235 / 7335, build
-6995 / 10180; every apply/install pair's ranges overlap; on 9d48ac445 apply took longer than install (backlog
+6995 / 10180; every apply/install pair's ranges overlap; on 9d48ac445 (raw gzip, load not recorded; raw: perf/no-coi-build-times-9d48ac445.json) localhost apply
+took longer than install (backlog
 distribution/no-coi-snapshot-apply-slower-than-install.md). -->
 
 - I1. The scenario completes, from the snapshot and, with install composed, after `npm install`;
@@ -155,7 +163,8 @@ evidence, not the user's full conversation; the facts below were checked against
   a plain build. Partly supersedes ADR-0443 §2; the ADR comes with that PR.
 - PR #760 is a source of ideas and code for small PRs, closed when this goal is done (user,
   2026-12-17).
-- Taken by the manager, 2026-12-17; each confirmed by the user, 2026-12-18 (their words in each):
+- Taken by the manager, 2026-12-17, the user may overturn; the user's answers of 2026-12-18 in each, on what they
+  quote:
   - «минимальный размер» is counted in bytes fetched until the build ends; code of an uncomposed
     capability is also absent from the artifacts (Outcome). User, 2026-12-18, on bytes until the
     build ends: «и стартовый набор смотрим и финальный» — before ready and until built, both.
@@ -180,9 +189,10 @@ evidence, not the user's full conversation; the facts below were checked against
 - The scenario starts from a dependency snapshot; `npm install` is an optional capability, measured
   as its own route (user, 2026-12-18: «в сценарии install опционален. Хочется чтобы был минимальный
   размер при работе из снэпшота с зависимостями»).
-- tier: robust — every fault the scenario and the set can reach (`docs/process/rules/fault-classes.md`
-  §Boundary failure models) ends in a fallback, a visible degradation or a loud throw, each with a fault
-  test (backlog README §Tier) (user, 2026-12-26, asked to confirm the tier: «По цели - ок»).
+- tier: robust — every reachable axis × operation has an honest outcome and a fault test (backlog README
+  §Tier): transparent fallback, visible correct degradation or loud throw, never wrong bytes/provenance, a hang
+  or trusted torn state (`docs/process/rules/fault-classes.md`) (user, 2026-12-26, asked to confirm the tier:
+  «По цели - ок»).
 - "Builds" is `vite build`. Dev server, HMR and preview come with the server capability.
 - rejected route: runtime flags — violates Outcome (the code still ships).
 - rejected route: a second, smaller worker beside the stock one — violates I4.
