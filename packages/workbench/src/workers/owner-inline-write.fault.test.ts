@@ -488,6 +488,104 @@ describe('owner inline write (ADR-0667)', () => {
       expect(h.fatal).toEqual([]);
     });
 
+    it('a page commit held at a barrier enters the FIFO before a write held after it', async () => {
+      const h = await stack();
+      await nextTask();
+      const path = `${h.root}/src/commit.txt`;
+      h.authority.writeFileSync(path, encoder.encode('before'));
+      await h.vfs.publicationBarrier();
+      h.order.length = 0;
+      const barrier = await held(h);
+      const committed = h.vfs.handleFrame({
+        type: 'rifty:owner-vfs-commit',
+        request: {
+          kind: 'write',
+          operationId: 'held-commit',
+          path,
+          data: encoder.encode('page'),
+          expectedVersion: h.authority.versionOf(path),
+        },
+      });
+      for (let turn = 0; turn < 12; turn += 1) await Promise.resolve();
+      const after = h.write('commit.txt');
+      await barrier.open();
+      await Promise.all([committed, after]);
+      const terminals = h.frames.filter((frame) => frame.type === 'rifty:owner-vfs-commit-ack');
+      expect(terminals).toEqual([expect.objectContaining({ operationId: 'held-commit', ok: true })]);
+      expect(h.read('commit.txt')).toBe('commit.txt');
+      expect(h.fatal).toEqual([]);
+    });
+
+    it('a recoverable mutation held at a barrier enters the FIFO before a write held after it', async () => {
+      const h = await stack();
+      await nextTask();
+      h.order.length = 0;
+      const barrier = await held(h);
+      const path = `${h.root}/src/recoverable.txt`;
+      const recovered = h.vfs.recoverableMutation([{ kind: 'write', path }], () => {
+        h.authority.writeFileSync(path, encoder.encode('recoverable'));
+        h.order.push('recoverable applied');
+        return { status: 'committed', value: null };
+      });
+      for (let turn = 0; turn < 12; turn += 1) await Promise.resolve();
+      const after = h.write('recoverable.txt');
+      await barrier.open();
+      await Promise.all([recovered, after]);
+      expect(h.order).toEqual(['recoverable applied', 'recoverable.txt applied']);
+      expect(h.read('recoverable.txt')).toBe('recoverable.txt');
+      expect(h.fatal).toEqual([]);
+    });
+
+    it('a write held at a barrier enters the FIFO before a replacement or recoverable mutation requested after it', async () => {
+      const h = await stack();
+      await nextTask();
+      h.order.length = 0;
+      const barrier = await held(h);
+      const before = h.write('before-replace.txt');
+      const replaced = h.vfs.recoverableProjectReplace(
+        () => {
+          h.order.push('replace prepared');
+        },
+        () => {
+          h.order.push('replace applied');
+          return { status: 'committed', value: null };
+        },
+      );
+      const ahead = h.write('before-recoverable.txt');
+      const recoverablePath = `${h.root}/src/recoverable.txt`;
+      const recovered = h.vfs.recoverableMutation([{ kind: 'write', path: recoverablePath }], () => {
+        h.authority.writeFileSync(recoverablePath, encoder.encode('recoverable'));
+        h.order.push('recoverable applied');
+        return { status: 'committed', value: null };
+      });
+      const after = h.write('after.txt');
+      await barrier.open();
+      await Promise.all([before, replaced, ahead, recovered, after]);
+      expect(h.order).toEqual([
+        'before-replace.txt applied',
+        'replace prepared',
+        'replace applied',
+        'before-recoverable.txt applied',
+        'recoverable applied',
+        'after.txt applied',
+      ]);
+      expect(h.fatal).toEqual([]);
+    });
+
+    it('a consistent read requested while a write is held reads what was admitted, without it (as on main)', async () => {
+      const h = await stack();
+      await nextTask();
+      h.order.length = 0;
+      const barrier = await held(h);
+      const write = h.write('held.txt');
+      const seen = h.vfs.readConsistent(() => h.read('held.txt'));
+      await barrier.open();
+      await expect(seen).resolves.toBeNull();
+      await write;
+      expect(h.read('held.txt')).toBe('held.txt');
+      expect(h.fatal).toEqual([]);
+    });
+
     it('a held write that throws fails alone; the next held write still applies', async () => {
       const h = await stack();
       await nextTask();
@@ -514,10 +612,13 @@ describe('owner inline write (ADR-0667)', () => {
       h.order.length = 0;
       const barrier = await held(h);
       let again: Promise<void> | null = null;
+      let during: unknown = null;
       const unsubscribe = h.vfs.subscribeRevisions(() => {
         unsubscribe();
         h.order.push('barrier requested');
         again = h.vfs.publicationBarrier();
+        // Arrives while the gate is held again: after the ones it still holds.
+        during = h.write('during.txt');
       });
       const first = h.write('first.txt');
       const second = h.write('second.txt');
@@ -525,13 +626,17 @@ describe('owner inline write (ADR-0667)', () => {
       await barrier.open();
       expect(again).not.toBeNull();
       expect(h.read('second.txt')).toBeNull();
+      const later = h.write('later.txt');
+      expect(later).toBeInstanceOf(Promise);
       await again;
-      await Promise.all([first, second, third]);
+      await Promise.all([first, second, third, during, later]);
       expect(h.order).toEqual([
         'first.txt applied',
         'barrier requested',
         'second.txt applied',
         'third.txt applied',
+        'during.txt applied',
+        'later.txt applied',
       ]);
       expect(h.fatal).toEqual([]);
     });
@@ -606,7 +711,7 @@ describe('owner inline write (ADR-0667)', () => {
     expect(h.fatal).toEqual([]);
   });
 
-  it('a redirect killed mid-stream keeps every line written before it ended, and no more', async () => {
+  it('a redirect keeps exactly the lines its loop wrote, killed or ended, idle or behind a guard', async () => {
     const h = await stack();
     await nextTask();
     const shell = new Shell({
@@ -614,45 +719,75 @@ describe('owner inline write (ADR-0667)', () => {
       fileSystem: h.authority,
       mutationGuard: h.vfs.mutationGuard,
     });
-    const run = (redirect: '>' | '>>', signal: AbortSignal) =>
-      shell.run(`while true; do echo abc; done ${redirect} blob.txt`, { signal });
+    // `$((i+=1))` counts and prints in one command: `i` after the run is the last line written.
+    const loop = (condition: string, redirect: '>' | '>>', signal?: AbortSignal) =>
+      shell.run(`i=0; while ${condition}; do echo $((i+=1)); done ${redirect} blob.txt`, {
+        ...(signal === undefined ? {} : { signal }),
+      });
+    const written = async (): Promise<number> =>
+      Number((await shell.run('echo $i')).stdout.trim());
+    const lines = (count: number) =>
+      Array.from({ length: count }, (_, index) => `${String(index + 1)}\n`).join('');
     const blob = () => decoder.decode(h.authority.readFileBytesSync(`${h.root}/blob.txt`));
 
-    // Idle guard: each turn's lines are in the store by the kill, which is a task of its own.
+    // Idle guard, ended: every line, once.
+    expect((await loop('[ $i -lt 300 ]', '>')).exitCode).toBe(0);
+    expect(blob()).toBe(lines(300));
+
+    // Idle guard, killed: each turn's lines are in the store by the kill (a task of its own),
+    // and the store holds exactly the lines written, nothing after.
     const idle = new AbortController();
-    const idleRun = run('>', idle.signal);
+    const idleRun = loop('true', '>', idle.signal);
     for (let task = 0; task < 3; task += 1) await nextTask();
+    const atKill = blob();
     idle.abort();
     expect((await idleRun).exitCode).toBe(130);
-    const ended = blob();
-    expect(ended).toMatch(/^(?:abc\n)+$/u);
-    await nextTask();
-    expect(blob()).toBe(ended);
+    const killed = await written();
+    expect(killed).toBeGreaterThan(0);
+    expect(blob()).toBe(lines(killed));
+    expect(atKill).toBe(lines(killed));
 
-    // Appending (the open changes nothing), its write waits behind a package reset: the kill
-    // ends the loop, and the command ends once what it wrote is in the store.
+    // Behind a package reset (appending: the open changes nothing), ended and killed: the
+    // command ends once its lines are in the store, every one once, after what was there.
     const held = gate();
     h.ahead.reset = () => held.hold();
     const reset = h.packages.dispatch({ type: 'reset', target: { root: OTHER_ROOT } });
     await held.entered;
+    let endedExit = false;
+    const endedRun = loop('[ $i -lt 300 ]', '>>').then((result) => {
+      endedExit = true;
+      return result;
+    });
+    for (let task = 0; task < 3; task += 1) await nextTask();
+    expect(endedExit).toBe(false);
+    expect(blob()).toBe(lines(killed));
+    held.open();
+    await reset;
+    expect((await endedRun).exitCode).toBe(0);
+    expect(blob()).toBe(lines(killed) + lines(300));
+
+    const again = gate();
+    h.ahead.reset = () => again.hold();
+    const secondReset = h.packages.dispatch({ type: 'reset', target: { root: OTHER_ROOT } });
+    await again.entered;
     const queued = new AbortController();
-    let exited = false;
-    const queuedRun = run('>>', queued.signal).then((result) => {
-      exited = true;
+    let queuedExit = false;
+    const queuedRun = loop('true', '>>', queued.signal).then((result) => {
+      queuedExit = true;
       return result;
     });
     for (let task = 0; task < 3; task += 1) await nextTask();
     queued.abort();
     await nextTask();
-    expect(exited).toBe(false);
-    held.open();
-    await reset;
+    expect(queuedExit).toBe(false);
+    again.open();
+    await secondReset;
     expect((await queuedRun).exitCode).toBe(130);
-    const piled = blob();
-    expect(piled).toMatch(/^(?:abc\n)+$/u);
-    expect(piled.length - ended.length).toBeGreaterThanOrEqual(4);
+    const queuedLines = await written();
+    expect(queuedLines).toBeGreaterThan(0);
+    expect(blob()).toBe(lines(killed) + lines(300) + lines(queuedLines));
     await nextTask();
-    expect(blob()).toBe(piled);
+    expect(blob()).toBe(lines(killed) + lines(300) + lines(queuedLines));
     expect(h.fatal).toEqual([]);
   });
 
