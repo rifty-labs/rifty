@@ -50,7 +50,6 @@ export function createEsmJob(
     resolved,
     mode,
     phase: 'preparing',
-    hasRequireResult: false,
     promise,
     resolvePromise,
     rejectPromise,
@@ -228,11 +227,11 @@ export function settleIfCycleRoot(job: EsmJob): void {
 }
 
 export function requireResult(job: EsmJob): unknown {
-  if (job.hasRequireResult) return job.requireResult;
   const namespace = job.record.exports;
   if (Object.prototype.hasOwnProperty.call(namespace, 'module.exports')) {
-    job.requireResult = namespace['module.exports'];
-  } else if (
+    return namespace['module.exports'];
+  }
+  if (
     Object.prototype.hasOwnProperty.call(namespace, 'default') &&
     !Object.prototype.hasOwnProperty.call(namespace, '__esModule')
   ) {
@@ -248,12 +247,9 @@ export function requireResult(job: EsmJob): unknown {
       }
     }
     Object.defineProperty(facade, Symbol.toStringTag, { value: 'Module' });
-    job.requireResult = facade;
-  } else {
-    job.requireResult = namespace;
+    return facade;
   }
-  job.hasRequireResult = true;
-  return job.requireResult;
+  return namespace;
 }
 
 /** Mutate the live namespace in place from the record's export slots. */

@@ -85,6 +85,50 @@ const json = { with: { type: 'json' } };
 await import('./data.json?1', json);
 w('data.json', '{"b":2}');
 console.log((await import('./data.json?2', json)).default);`,
+  // An old URL has the names of its own run, not of the run a new one made.
+  'project/old-names.mjs': `${edit}import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+w('x.cjs', 'exports.x = 42');
+await import('./x.cjs?one');
+delete require.cache[require.resolve('./x.cjs')];
+w('x.cjs', 'exports.y = 2');
+await import('./x.cjs?two');
+w('old.mjs', 'import { x } from "./x.cjs?one"; export default x;');
+w('new.mjs', 'import { y } from "./x.cjs?two"; export default y;');
+console.log((await import('./old.mjs')).default, (await import('./new.mjs')).default);`,
+  // `require` of a file whose URL holds its earlier CommonJS run.
+  'project/imported-first.mjs': `${edit}import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+w('x.js', 'exports.x = 1');
+const first = await import('./x.js');
+delete require.cache[require.resolve('./x.js')];
+w('x.js', 'export const y = 2');
+console.log(require('./x.js') === first.default, (await import('./x.js')) === first, (await import('./x.js?2')).y);`,
+  // A refused `require` keeps the text it read.
+  'project/refused.mjs': `${edit}import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const asked = () => { try { return Object.keys(require('./a.mjs')); } catch (e) { return e.code; } };
+w('a.mjs', 'await 0; export const x = 1');
+console.log(asked());
+w('a.mjs', 'export const x = 2');
+console.log(asked(), (await import('./a.mjs')).x, (await import('./a.mjs?2')).x);`,
+  'project/typescript-commonjs.mjs': `${edit}w('x.ts', 'const v: number = 1; module.exports = { v };');
+const a = await import('./x.ts');
+w('x.ts', 'enum E { a } module.exports = E;');
+console.log((await import('./x.ts')) === a, a.default.v, await import('./x.ts?2').catch((e) => e.code));`,
+  // A text that did not parse leaves nothing at its URL; one that threw stays so.
+  'project/mended.mjs': `${edit}const json = { with: { type: 'json' } };
+const read = (s, o) => import(s, o).then((m) => m.default, (e) => (e instanceof TypeError ? 'threw' : 'refused'));
+for (const q of ['', '?1']) {
+  for (const [bad, good] of [['export default {', 'export default 1'], ['export default {', 'module.exports = 2'], ['throw new TypeError()', 'module.exports = 3']]) {
+    const file = './a' + q.length + bad.length + good.length + '.js' + q;
+    w(file.replace(/\\?.*/, ''), bad); const before = await read(file);
+    w(file.replace(/\\?.*/, ''), good); console.log(before, await read(file));
+  }
+  w('a.json', '{'); const before = await read('./a.json' + q, json);
+  w('a.json', '4'); console.log(before, await read('./a.json' + q, json));
+}`,
+  'project/spelled.mjs': `for (const s of ['./one.cjs\\t', './on\\ne.cjs']) console.log((await import(s)).x);`,
   // Two URLs of one CommonJS file are two sources of a name.
   'project/barrel.mjs': `import { x } from './both.mjs'; console.log(x);`,
   'project/both.mjs': `export * from './one.cjs?a'; export * from './one.cjs?b';`,
@@ -104,11 +148,18 @@ const programs = [
   'typescript.mjs',
   'poll.mjs',
   'names.mjs',
+  'old-names.mjs',
+  'imported-first.mjs',
+  'refused.mjs',
+  'typescript-commonjs.mjs',
+  'spelled.mjs',
   'barrel.mjs',
   'barrel-same.mjs',
 ];
 const plain = [...programs.map((p) => [p]), ['--import', './preload.mjs?a', 'main.mjs']];
-const runs = [...plain, ...plain.map((args) => ['-r', './hooks.cjs', ...args])];
+const hooked = plain.map((args) => ['-r', './hooks.cjs', ...args]);
+// Under hooks a mended file needs a new URL (compat, `module.registerHooks()`).
+const runs = [...plain, ['mended.mjs'], ...hooked];
 
 export default {
   cwd: '/project',

@@ -43,6 +43,22 @@ console.log(require('./m.mjs') === first);
 delete require.cache[require.resolve('./m.mjs')];
 console.log(require('./m.mjs'), require('./dep.mjs'));
 import('./m.mjs').then((m) => console.log(m.runs));`,
+  // What `require` gave is the entry's: a new one is made of the module as it is now.
+  'project/live.mjs':
+    'let x = 1; export { x as "module.exports" }; export const set = () => { x = 2; };',
+  'project/projected.cjs': `const live = require('./live.mjs'), first = require('./typeless.js');
+import('./live.mjs').then((m) => {
+  m.set();
+  for (const file of ['./live.mjs', './typeless.js']) delete require.cache[require.resolve(file)];
+  const second = require('./typeless.js');
+  console.log(live, require('./live.mjs'), first === second, first.default === second.default);
+});`,
+  // The entry's getter is asked by the load alone.
+  'project/getter.cjs': `const key = require.resolve('./plain.cjs'), value = (require(key), require.cache[key]);
+let asked = 0;
+Object.defineProperty(require.cache, key, { get() { asked++; return value; } });
+import('./plain.cjs').then((m) => console.log(m.x, asked));`,
+  'project/plain.cjs': 'exports.x = 42;',
   // An entry the program put there first answers for the file.
   'project/typed-package/package.json': '{"type":"module"}',
   'project/typed-package/x.js': 'export {};',
@@ -61,7 +77,17 @@ process.argv[1] = require.resolve('./main.ts');
 require('node:module').runMain();
 setImmediate(() => console.log(require('./main.ts') === first, require.main === before, process.mainModule === before));`,
 };
-const programs = ['records', 'deleted', 'compile', 'failures', 'handler', 'assigned', 'run-main'];
+const programs = [
+  'records',
+  'deleted',
+  'compile',
+  'failures',
+  'handler',
+  'assigned',
+  'projected',
+  'getter',
+  'run-main',
+];
 const runs = [
   ...programs.flatMap((p) => [[`${p}.cjs`], ['-r', './hooks.cjs', `${p}.cjs`]]),
   ['-r', './preload.cjs', 'main.ts'],

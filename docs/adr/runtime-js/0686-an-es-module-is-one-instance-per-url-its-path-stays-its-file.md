@@ -21,5 +21,5 @@ Rejected: the URL as `id`. About 150 uses read it as a file path.
 
 ## Consequences
 
-- Each `?t=` stays in memory until the process ends, as in Node; nothing evicts it.
+- Each `?t=` stays in memory until the process ends, as in Node; only `loader.invalidate(path)` frees them. After 1000 imports of a small module all 1000 live in both, 10.4 KB of heap each here, 5.0 KB in Node 24.16.0 (2026-12-27).
 - `import './a#b.mjs'` and `'./q?x.mjs'` no longer open files so named: write `%23`, `%3F`, `%25`, as in Node.

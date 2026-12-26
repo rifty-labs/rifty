@@ -1,13 +1,13 @@
-import { parse as acornParse } from 'acorn';
-import { currentJob } from './esm-job-state.ts';
-import type { EsmJob, EsmLoaderDeps } from './esm-job-types.ts';
-import { isLineTerminator, topLevelAwaitSites } from './esm-tla-sites.ts';
 /**
  * Node's unsettled top-level await warnings (ADR-0594): V8
  * `GetStalledTopLevelAwaitMessages` from the entry — a module suspended in its own
  * body is reported, else its static imports are searched, each module once — each
  * printed as Node's `GetErrorSource` + `FormatErrorMessage` (empty reason).
  */
+import { parse as acornParse } from 'acorn';
+import { currentJob } from './esm-job-state.ts';
+import type { EsmJob, EsmLoaderDeps } from './esm-job-types.ts';
+import { isLineTerminator, topLevelAwaitSites } from './esm-tla-sites.ts';
 import { moduleUrl } from './module-url.ts';
 import { moduleKey } from './resolved-module-read.ts';
 

@@ -12,7 +12,7 @@ export const fileUrlToVfsPath = (url: string): string =>
   normalizePath(fileURLToPathPosix(importUrl(url, '/')));
 
 /** A relative or absolute specifier that names another file as a URL than as a path. */
-export const isMarkedPath = (text: string): boolean => /^\.{0,2}\/.*[?#%\\]/s.test(text);
+export const isMarkedPath = (text: string): boolean => /^\.{0,2}\/.*[?#%\\\t\n\r]/s.test(text);
 
 /** The URL a `file:` specifier is, or a path in `dir`. */
 export function importUrl(specifier: string, fromFile: string, dir?: string): URL {

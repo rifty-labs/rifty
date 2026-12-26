@@ -44,6 +44,10 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
   Node v24.16.0, as the next ones; PR #1720 review).
 - `x.js` imported by three URLs as CommonJS, then an ES module, then CommonJS again: the third gives the second's exports;
   Node the first's (`require.cache` still has it).
+- `x.js` that ran as CommonJS, rewritten to ES module text that does not parse, by a new URL: the old exports; Node `SyntaxError`.
+- a CommonJS file that re-exports an edited one: evicted from `require.cache` alone and imported by a new URL, it takes the
+  names of the edited text; Node keeps those of the run.
+- a typeless `.ts` that failed under `import` and was mended: `require` runs the new text; Node repeats the failure.
 - `import(import.meta.filename)` or `import.meta.resolve` of it in a file whose path has `#`, `?` or `%` names the file, as
   the entry's path does; Node reads a URL.
 - a `resolve` hook's URL that ends in a bare `?` or `#` is the one without it; Node: another instance.
@@ -59,8 +63,6 @@ Loud (throws where Node loads, or Node's error under another text):
 - a file without a package `"type"` that runs as an ES module main and is `require`d back in its cycle or by
   itself (`createRequire(import.meta.url)`): `ERR_REQUIRE_CYCLE_MODULE`; Node answers from the main's record in
   `require.cache`. `.js` and `.ts` alike (PR #1208 review).
-- a second `import()` of a `.ts` rewritten meanwhile to a text the stripper refuses: its `SyntaxError`; Node the
-  module it has (PR #1208 review).
 - an `import` miss a registered hook's extension would find has no `Did you mean to import "./x.ts"?` line
   (PR #1208 review).
 - a `.mts` that `import`s a `.cts` that `require`s it back: `ERR_REQUIRE_CYCLE_MODULE`, as Node
@@ -73,7 +75,8 @@ Loud (throws where Node loads, or Node's error under another text):
 - a replaced `Module.prototype._compile` gets no text the stripper refuses (an `enum`) for a CommonJS `.ts`/`.cts` main or a
   typeless `.ts`: the refusal comes first; Node calls it with the file as written. A `require.extensions` hook does
   get it (PR #1208 review).
-- `_compile` gets a CommonJS `.ts`/`.cts` text without its BOM; Node keeps it (PR #1208 review).
+- `_compile` gets a CommonJS `.ts`/`.cts` text without its BOM and any text without its `#!` line; Node keeps both (PR #1208,
+  #1720 reviews).
 - a CommonJS `.ts` with `export type` evicted from `require.cache` but not changed keeps the export names of its first
   read; Node reads them anew (PR #1208 review).
 - `import(f)` in the tick of `Module.runMain(f)`, `f` a typeless `.ts` with ES module syntax: an empty namespace; Node the
@@ -86,7 +89,6 @@ Loud (throws where Node loads, or Node's error under another text):
 - a query, hash or `%` behind a package's name (`pkg/m.mjs?q`, `pkg/%6d.mjs`, `#own/m.mjs?q`) or in a target of `exports` or
   `imports` (`"#x": "./m.mjs?q"`): not found; Node loads it, one instance per URL (2026-12-26; left out of ADR-0686 for the
   loader's size, 500 bytes gzip).
-- a JSON file that did not parse and was mended: `SyntaxError` by the same URL again; Node reads it anew.
 - an ES module that `require` refused in a cycle, then `import`ed: `ERR_REQUIRE_CYCLE_MODULE`; Node loads it.
 - `%00` in a specifier: `ERR_MODULE_NOT_FOUND`; Node `ERR_INVALID_ARG_VALUE`.
 - `import.meta.resolve` of a file that is not there: `ERR_MODULE_NOT_FOUND`; Node its URL.
@@ -132,7 +134,7 @@ Loud (throws where Node loads, or Node's error under another text):
   `require` loads it; Node runs nothing, both fail
   `ERR_REQUIRE_CYCLE_MODULE` (its CommonJS loader detects ESM and require()s the file mid-import).
 - a CommonJS `node cli.foo` whose code (or another CommonJS module) runs `import('./cli.foo')`:
-  loads (the main's CommonJS import job answers first, `cjs.ts` `compileCjsSource` → `loadAsync`);
+  loads (the main's CommonJS import job answers first);
   Node `ERR_UNKNOWN_FILE_EXTENSION`. An ES module's `import()` of it throws as in Node.
 - a same-realm `worker_threads.Worker` fallback (`worker_threads.ts` `.import(script)`) takes the
   file by `import`'s rule, Node by the entry's: `w.foo` holding CommonJS plus an `import(` line is

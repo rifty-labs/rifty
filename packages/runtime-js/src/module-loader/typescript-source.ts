@@ -1,9 +1,9 @@
-import { stripModuleTypes } from '../typescript/strip.ts';
 /**
  * When a TypeScript module becomes JavaScript, as Node v24.16.0: in `import`'s load and in
  * `Module.prototype._compile` — past `require.extensions`, so a hook registered for the suffix
  * (ts-node, tsx) reads the file as it is (ADR-0680).
  */
+import { stripModuleTypes } from '../typescript/strip.ts';
 import { moduleUrl } from './module-url.ts';
 import { type ResolvedModule, isTypeScriptFile } from './resolved-module-read.ts';
 import { detectJavaScriptKind } from './resolver-profile.ts';

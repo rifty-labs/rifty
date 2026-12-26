@@ -11,7 +11,7 @@ import {
 import { type ResolvedModule, isTypeScriptFile } from './resolved-module-read.ts';
 import type { TypeScriptSources } from './typescript-source.ts';
 
-/** `require` of a `.ts` without a package type; `loadedEsm`: the default handler has its ES module. */
+/** `require` of a `.ts` without a package type. */
 export function requiredTypeScript(
   found: ResolvedModule,
   sources: TypeScriptSources,

@@ -29,7 +29,7 @@ import {
 } from './cjs.ts';
 import { ModuleLoadError } from './errors.ts';
 import { currentJob, hasEsmJob, requireCycleError } from './esm-job-state.ts';
-import { executeEsm, forgetRefusedRequires, isRefusedRequire } from './esm-job.ts';
+import { executeEsm, forgetRefusedRequires, refusedRequire } from './esm-job.ts';
 import { createEsmTransformCache } from './esm-transform-cache.ts';
 import { unsettledTopLevelAwaitWarnings } from './esm-unsettled-report.ts';
 import { createLoaderHooks } from './hooked-loading-file.ts';
@@ -186,12 +186,14 @@ function createModuleLoaderCore(
     execute(filename, load, parent, onMain) {
       if (onMain) pendingMain = { id: filename, onMain };
       const kind = safeEndsWith(filename, '.json') ? 'json' : 'cjs';
+      const held = registry.get(filename);
       try {
         return executeCjs(
           { id: filename, kind, source: '', packageRoot: null },
           {
             ...deps,
-            registry: registry.get(filename)?.kind === 'esm' ? customJsRegistry : registry,
+            // The module an `import` holds keeps its record.
+            registry: held?.kind === 'esm' || held?.cjsNamespace ? customJsRegistry : registry,
             extensions: Object.assign(Object.create(null), { '.js': load }),
           },
           parent,
@@ -366,13 +368,12 @@ function createModuleLoaderCore(
   const imported = (found: ResolvedModule): ResolvedModule | undefined => {
     const key = moduleKey(found);
     if (hasEsmJob(registry, key)) return { ...found, typescript: false, kind: 'esm' };
-    if (!cjsInterop.imported(key)) return undefined;
+    // Node keeps the job of a `require(esm)` refused with ERR_REQUIRE_ASYNC_MODULE.
+    const refused = refusedRequire(registry, key);
+    if (refused || !cjsInterop.imported(key)) return refused;
     const isCode = found.kind === 'esm' || found.kind === 'typescript';
     return { ...found, typescript: false, kind: isCode ? 'cjs' : found.kind };
   };
-  // Node's load cache answers an `import` before the file's format: the ES module a
-  // `require(esm)` made, or refused with ERR_REQUIRE_ASYNC_MODULE (Node keeps its job),
-  // serves every later import of a file `import` reads otherwise.
   const resolveModuleUnhooked = (
     specifier: string,
     fromFile: string,
@@ -380,13 +381,7 @@ function createModuleLoaderCore(
   ): ResolvedModule => {
     const found = resolver.resolve(specifier, { fromFile, esm });
     if (!esm || found.kind === 'builtin') return found;
-    const resolved = imported(found) ?? typeScript.read(found, 'import');
-    // A URL with a query or hash is another entry there.
-    if (resolved.kind === 'esm' || resolved.suffix !== undefined) return resolved;
-    if (!isRefusedRequire(registry, resolved.id)) return resolved;
-    // No job left: `require`'s read is the ES module's source.
-    const required = resolver.readResolved(resolved.id);
-    return required.kind === 'esm' ? required : resolved;
+    return imported(found) ?? typeScript.read(found, 'import');
   };
   const resolveModule: typeof deps.resolve = (specifier, fromFile, esm, importer, attributes) =>
     esm && hooks.active

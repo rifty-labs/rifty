@@ -318,37 +318,38 @@ async function runAsyncGraph(root: EsmJob, deps: EsmLoaderDeps, own: boolean): P
 }
 
 /**
- * Modules (`moduleKey`) a refused `require()` reached. Node keeps their `ModuleJobSync`s, instantiated, and a later
+ * Modules by `moduleKey` that a refused `require()` read. Node keeps their `ModuleJobSync`s, instantiated, and a later
  * `import()` of one settles on that module's own status, not its cycle root's
  * (lib/internal/modules/esm/module_job.js `ModuleJobSync.run`, v24.16.0).
  */
-const requiredIdsByRegistry = new WeakMap<EsmLoaderDeps['registry'], Set<string>>();
+const requiredByRegistry = new WeakMap<EsmLoaderDeps['registry'], Map<string, ResolvedModule>>();
 
-function requiredIds(deps: EsmLoaderDeps): Set<string> {
-  let ids = requiredIdsByRegistry.get(deps.registry);
-  if (!ids) {
-    ids = new Set();
-    requiredIdsByRegistry.set(deps.registry, ids);
+function requiredOf({ registry }: EsmLoaderDeps): Map<string, ResolvedModule> {
+  let required = requiredByRegistry.get(registry);
+  if (!required) {
+    required = new Map();
+    requiredByRegistry.set(registry, required);
   }
-  return ids;
+  return required;
 }
 
 /** `loader.invalidate(id?)`: a new generation of the module has no refused `require()` behind it. */
 const safeReflectApply = Reflect.apply.bind(Reflect);
 const weakMapGet = WeakMap.prototype.get;
-const setHas = Set.prototype.has;
+const mapGet = Map.prototype.get;
 
 /** Asked on every import of a file not read as ESM: guest code may have replaced the methods. */
-export function isRefusedRequire(registry: EsmLoaderDeps['registry'], id: string): boolean {
-  const ids = safeReflectApply(weakMapGet, requiredIdsByRegistry, [registry]) as
-    | Set<string>
-    | undefined;
-  return ids !== undefined && (safeReflectApply(setHas, ids, [id]) as boolean);
+export function refusedRequire(
+  registry: EsmLoaderDeps['registry'],
+  key: string,
+): ResolvedModule | undefined {
+  const required = safeReflectApply(weakMapGet, requiredByRegistry, [registry]);
+  return required && safeReflectApply(mapGet, required, [key]);
 }
 
 export function forgetRefusedRequires(registry: EsmLoaderDeps['registry'], id?: string): void {
-  if (id === undefined) requiredIdsByRegistry.delete(registry);
-  else deleteInstances(requiredIdsByRegistry.get(registry) ?? new Set(), id);
+  if (id === undefined) requiredByRegistry.delete(registry);
+  else deleteInstances(requiredByRegistry.get(registry) ?? new Map(), id);
 }
 
 /**
@@ -370,7 +371,7 @@ export function executeEsm(resolved: ResolvedModule, deps: EsmLoaderDeps): Promi
   if (existing) {
     const job = currentJob(existing, deps);
     if (job) {
-      if (requiredIds(deps).has(moduleKey(resolved))) {
+      if (requiredOf(deps).has(moduleKey(resolved))) {
         const own = ownStatusResult(job);
         if (own) return own;
       }
@@ -417,7 +418,7 @@ export function requireEsm(resolved: ResolvedModule, deps: EsmLoaderDeps): unkno
   }
 
   const record = existing ?? deps.registry.getOrCreate(moduleKey(resolved), 'esm');
-  const root = createEsmJob(record, resolved, 'sync');
+  const root = createEsmJob(record, requiredOf(deps).get(record.id) ?? resolved, 'sync');
   const graph: SyncGraph = { owned: new Set([root]), visiting: new Set() };
   try {
     prepareSyncGraph(root, deps, graph);
@@ -428,7 +429,7 @@ export function requireEsm(resolved: ResolvedModule, deps: EsmLoaderDeps): unkno
   }
   if (graphHasTopLevelAwait(root, deps, new Set())) {
     const error = requireAsyncModuleError(resolved.id);
-    for (const job of graph.owned) requiredIds(deps).add(moduleKey(job.resolved));
+    for (const job of graph.owned) requiredOf(deps).set(moduleKey(job.resolved), job.resolved);
     rollbackJobs(graph.owned, deps, error);
     throw error;
   }

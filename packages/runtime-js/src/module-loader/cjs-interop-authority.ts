@@ -5,6 +5,7 @@ import { cjsNamespaceFor, primeCjsNamespace, syncBuiltinNamespace } from './inte
 import { type NamespaceBox, boxNamespace } from './namespace-box.ts';
 import { type ModuleRecord, type ModuleRegistry, createModuleRecord } from './registry.ts';
 import { deleteInstances, moduleKey } from './resolved-module-read.ts';
+import { isBrokenEsModule } from './resolver-profile.ts';
 import type { ResolvedModule, Resolver } from './resolver.ts';
 
 // Built at load, before any guest runs: the import path reads it with no replaceable intrinsic.
@@ -27,6 +28,8 @@ interface FileNamespace {
   primed?: Record<string, unknown>;
   /** An import finished: later ones do not run the file. */
   loaded?: Record<string, unknown>;
+  /** Its names; null where rifty cannot tell them. */
+  names?: ReadonlySet<string> | null;
 }
 
 interface StaticNameNode {
@@ -122,7 +125,9 @@ export function createCjsInteropAuthority(options: {
     if (resolved.kind === 'text') return node;
 
     node.names.add('module.exports');
-    const kept = keptNames.get(options.cache[resolved.id] as ModuleRecord);
+    // Not through a guest's getter: Node asks once, to load the module.
+    const entry = Object.getOwnPropertyDescriptor(options.cache, resolved.id);
+    const kept = keptNames.get(entry?.value as ModuleRecord);
     const lexed = kept ? { names: kept, reexports: [] } : cachedStaticExports(resolved);
     for (const name of lexed.names) node.names.add(name);
     for (const specifier of lexed.reexports) {
@@ -137,6 +142,8 @@ export function createCjsInteropAuthority(options: {
   }
 
   function staticImportNames(resolved: ResolvedModule): ReadonlySet<string> | null {
+    const known = fileNamespaces.get(moduleKey(resolved))?.names;
+    if (known !== undefined) return known;
     const nodes = new Map<string, StaticNameNode>();
     const root = buildStaticNameNode(resolved, nodes);
     let changed = true;
@@ -200,6 +207,7 @@ export function createCjsInteropAuthority(options: {
   /** A URL with a query or hash has a namespace of its own over the file's one run, as in Node. */
   const namespaceOf = (record: ModuleRecord, file: FileNamespace, resolved: ResolvedModule) => {
     const names = staticImportNames(resolved);
+    file.names = names;
     if (names) keptNames.set(record, names);
     return cjsNamespaceFor(
       resolved.suffix === undefined
@@ -284,6 +292,9 @@ export function createCjsInteropAuthority(options: {
     try {
       resolveJob(boxNamespace(loadedNamespace(resolved, execute)));
     } catch (error) {
+      // A text that does not parse leaves nothing at its URL, as in Node.
+      if (resolved.kind === 'json' || isBrokenEsModule(resolved.source))
+        importJobs.delete(moduleKey(resolved));
       rejectJob(error);
     }
     return promise;

@@ -88,8 +88,6 @@ export interface EsmJob {
   phase: EsmJobPhase;
   prepared?: PreparedEsm;
   error?: unknown;
-  requireResult?: unknown;
-  hasRequireResult: boolean;
   readonly promise: Promise<NamespaceBox>;
   readonly resolvePromise: (box: NamespaceBox) => void;
   readonly rejectPromise: (error: unknown) => void;
