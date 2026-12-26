@@ -12,7 +12,7 @@
  */
 
 import { realmRecord } from '@riftydev/io';
-import { runTurn } from '@riftydev/io/internal';
+import { enqueueMicrotask, runTurn } from '@riftydev/io/internal';
 import {
   beginNodeProcessNaturalExit,
   emitProcessBeforeExit,
@@ -29,7 +29,6 @@ const PromiseConstructorPrimordial = Promise;
 const promiseResolvePrimordial = Promise.resolve;
 const promiseThenPrimordial = Promise.prototype.then;
 const reflectApplyPrimordial = Reflect.apply;
-const queueMicrotaskPrimordial = globalThis.queueMicrotask;
 
 interface KeepaliveState {
   refCount: number;
@@ -427,7 +426,7 @@ function beforeExitTurn(held: () => boolean, alive: () => void): boolean {
     try {
       return emitProcessBeforeExit();
     } catch (error) {
-      queueMicrotaskPrimordial(() => {
+      enqueueMicrotask(() => {
         throw error;
       });
       alive(); // Node's handled uncaught error holds the loop for one turn
@@ -437,7 +436,7 @@ function beforeExitTurn(held: () => boolean, alive: () => void): boolean {
   if (heard !== true) return heard === undefined;
   let turns = BEFORE_EXIT_TURNS;
   const sample = (): void => {
-    if (turns-- > 0) queueMicrotaskPrimordial(sample);
+    if (turns-- > 0) enqueueMicrotask(sample);
     else if (keepaliveState().tickHops > 0) {
       keepaliveState().onHopsDone.push(() => {
         turns = BEFORE_EXIT_TURNS;
@@ -568,7 +567,7 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
             const alive = (): void => {
               beforeExitDue = true;
               // Ahead of the work the listener started, which may end before the next tick sees it.
-              loop.goOn(queueMicrotaskPrimordial);
+              loop.goOn(enqueueMicrotask);
             };
             if (beforeExitTurn(held, alive)) {
               schedule(tick);

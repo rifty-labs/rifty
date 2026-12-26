@@ -2,6 +2,7 @@
 import { readBuiltinUncached } from '../builtin-registry.ts';
 import { NotImplementedError } from '../errors.ts';
 import { primordials } from '../primordials/node-primordials.ts';
+import { enqueueMicrotask } from '../util/async-context.ts';
 import { isChildPipe, queuePipeTask } from './child-pipe-callback.ts';
 import type * as standalone from './index.ts';
 // Not the `./node/index.ts` barrel: it re-exports `createNodeZlib`, which only what composes zlib loads.
@@ -159,7 +160,6 @@ function parentTick(pipe: Readable, run: () => void) {
   });
 }
 
-const enqueueMicrotask = globalThis.queueMicrotask;
 export function rootStreamTick(fn: (...args: unknown[]) => void, ...args: unknown[]) {
   if (activeProcess) return activeProcess.nextTick(fn, ...args);
   enqueueMicrotask(() => fn(...args));

@@ -60,7 +60,8 @@
     "./zlib.wasm": "./src/zlib-engine/generated/zlib.wasm",
     "./node-glob.js": "./src/builtins/node-glob/generated/node-glob.js",
     "./internal/builtins/web-streams": "./src/builtins/groups/web-streams.ts",
-    "./module-hooks.js": "./src/module-loader/generated/module-hooks.js"
+    "./module-hooks.js": "./src/module-loader/generated/module-hooks.js",
+    "./node-domain.js": "./src/builtins/node-domain/generated/node-domain.js"
   },
   "files": ["dist", "CHANGELOG.md"],
   "publishConfig": {
@@ -210,6 +211,7 @@
       "./module-hooks.js": "./dist/module-hooks.js",
       "./node-crypto.wasm": "./dist/node-crypto.wasm",
       "./zlib.wasm": "./dist/zlib.wasm",
+      "./node-domain.js": "./dist/node-domain.js",
       "./node-glob.js": "./dist/node-glob.js"
     }
   },

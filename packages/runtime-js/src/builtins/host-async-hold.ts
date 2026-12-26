@@ -4,7 +4,7 @@
  * carries no Blob/WebSocket/BroadcastChannel code.
  */
 import { primordials } from '@riftydev/io';
-import { cpuResumes } from '@riftydev/io/internal';
+import { cpuResumes, enqueueMicrotask } from '@riftydev/io/internal';
 import { withoutInsertions } from '../internal/async-context-text.ts';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
@@ -12,7 +12,6 @@ import type { SameRealmCallbacks } from './process-bootstrap-identity.ts';
 
 export type AnyFunction = (...args: unknown[]) => unknown;
 
-const enqueueMicrotask = queueMicrotask;
 const promiseThen = Promise.prototype.then;
 const reflectApply = Reflect.apply;
 const defineProperty = Object.defineProperty;

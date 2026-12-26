@@ -2,8 +2,9 @@
  * The guest build's stream core selection (ADR-0575 §7): Node's generated core in place of io's
  * hand-written streams and runtime-js's hand-written fs streams (§3, unit 9-i), in this bundle alone.
  * One realm, one core. Eight modules, the web streams group (ADR-0621), and the readers of
- * `node-crypto.wasm` (ADR-0630), `node-glob.js` (ADR-0640), `vm-engine.js` (ADR-0654) and `module-hooks.js` (ADR-0652), by exact path; a path the build did not
- * reach or an anchor it did not find exactly once fails the build.
+ * `node-crypto.wasm` (ADR-0630), `node-glob.js` (ADR-0640), `node-domain.js` (ADR-0672), `vm-engine.js`
+ * (ADR-0654) and `module-hooks.js` (ADR-0652), by exact path; a path the build did not reach or an
+ * anchor it did not find exactly once fails the build.
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -17,6 +18,8 @@ const STREAM = `${ROOT}packages/runtime-js/src/builtins/process-streams.ts`;
 const ZLIB = `${ROOT}packages/runtime-js/src/builtins/zlib.ts`;
 const AMARO = `${ROOT}packages/runtime-js/src/typescript/amaro.ts`;
 const NODE_CRYPTO = `${ROOT}packages/runtime-js/src/node-crypto/load.ts`;
+const DOMAIN = `${ROOT}packages/runtime-js/src/builtins/node-domain/from-file.ts`;
+const DOMAIN_TEXT = `${ROOT}packages/runtime-js/src/builtins/node-domain/generated/node-domain.js`;
 const GLOB = `${ROOT}packages/runtime-js/src/builtins/node-glob/from-file.ts`;
 const GLOB_TEXT = `${ROOT}packages/runtime-js/src/builtins/node-glob/generated/node-glob.js`;
 const VM_ENGINE = `${ROOT}packages/runtime-js/src/builtins/vm/engine-from-file.ts`;
@@ -81,6 +84,7 @@ const LOADS = {
       export const webStreamsBuiltins = { builtins: { 'stream/web': () => streamWebModule } };\n`,
     loader: 'ts',
   }),
+  [DOMAIN]: heldScript('nodeDomainOver', DOMAIN_TEXT),
   [GLOB]: heldScript('nodeGlobOver', GLOB_TEXT),
   [VM_ENGINE]: heldScript('vmEngineOver', VM_ENGINE_TEXT),
   [MODULE_HOOKS]: heldScript('hookedLoadingOver', MODULE_HOOKS_TEXT),

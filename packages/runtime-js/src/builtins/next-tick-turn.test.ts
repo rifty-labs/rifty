@@ -58,3 +58,42 @@ it('turns that hop keep their order, each closed before the next', async () => {
   await settle();
   expect(out.join()).toBe('t,imm1,t1,p1,pt1,imm2,t2,p2,pt2,imm3,t3,p3,pt3');
 });
+
+it('a callback’s error is told before the ticks it queued, and those before its promise jobs', async () => {
+  const { runNodeCallback } = await import('./node-callback.ts');
+  const out: string[] = [];
+  const process = realm.process.riftyProcess;
+  const heard = (error: unknown) => void out.push(String(error));
+  const { setActiveNodeProcessBootstrap } = await import('./process-bootstrap-identity.ts');
+  setActiveNodeProcessBootstrap(process);
+  process.on('uncaughtException', heard);
+  host.setTimeout(() =>
+    runNodeCallback(() => {
+      Promise.resolve().then(() => out.push('job'));
+      process.nextTick(() => out.push('tick'));
+      throw 'uncaught';
+    }),
+  );
+  await settle();
+  process.removeListener('uncaughtException', heard);
+  setActiveNodeProcessBootstrap(null);
+  expect(out).toEqual(['uncaught', 'tick', 'job']);
+});
+
+it('a child’s output is in its stream before the end, a tick waiting or not', async () => {
+  const { pushInto } = await import('./node-callback.ts');
+  const { Readable } = await import('@riftydev/io');
+  const stream = new Readable({ read() {} });
+  const out: string[] = [];
+  stream.on('data', (chunk: unknown) => out.push(String(chunk))).on('end', () => out.push('end'));
+  stream.on('error', (error: unknown) => out.push(String(error)));
+  const push = pushInto(stream);
+  await settle();
+  await Promise.resolve().then(() => {
+    realm.process.riftyProcess.nextTick(() => out.push('t'));
+    push('output');
+    stream.push(null);
+  });
+  await settle();
+  expect(out).toEqual(['output', 't', 'end']);
+});

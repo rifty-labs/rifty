@@ -250,7 +250,7 @@ Each with its owner; a guard row prints the gap while it holds (`packages/isolat
 | a captured rejection's `'error'` before later promise jobs | guest hosts | `runtime-js/next-tick-order-as-node` |
 | `process` is no instance of the program's `EventEmitter` | production Workbench | `toolchain-build/worker-bundle-shared-runtime-dedup` |
 | the fatal report's source header of a builtin frame | guest hosts | `runtime-js/fatal-report-node-shape` |
-| Node's own tests: `node:domain`, legacy `Stream.prototype.pipe` (8c), a copied `unhandledRejection` reason, no ESM (ADR-0568), `node:test`, a rejection lost after listener churn, `--no-warnings` stderr | per host in `DECLARED` | `runtime-js/node-domain-module`, `runtime-js/stream-core-node-sources`, `runtime-js/isolate-unhandled-rejection-listener-args`, `runtime-js/node-test-runner-built-in`, `runtime-js/browser-unhandled-rejection-lost-after-handler`, `runtime-js/spawn-node-eval-arg` |
+| Node's own tests: legacy `Stream.prototype.pipe` (8c), a copied `unhandledRejection` reason, no ESM (ADR-0568), `node:test`, a rejection lost after listener churn, `--no-warnings` stderr | per host in `DECLARED` | `runtime-js/stream-core-node-sources`, `runtime-js/isolate-unhandled-rejection-listener-args`, `runtime-js/node-test-runner-built-in`, `runtime-js/browser-unhandled-rejection-lost-after-handler`, `runtime-js/spawn-node-eval-arg` |
 | `test-events-on-async-iterator.js`, `test-events-static-geteventlisteners.js` (`--expose-internals`) not run | all | none: no guest counterpart |
 
 ## Recorded decisions

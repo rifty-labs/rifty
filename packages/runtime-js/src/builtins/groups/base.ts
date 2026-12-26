@@ -27,6 +27,7 @@ import {
   v8Module,
 } from '../misc-stubs.ts';
 import { ambientModule } from '../module.ts';
+import { nodeDomain } from '../node-domain/index.ts';
 import { dgram, dns, createTls, http2 } from '../null-net-stubs.ts';
 import osModule from '../os.ts';
 import pathModule from '../path.ts';
@@ -100,6 +101,7 @@ export const baseBuiltins: BuiltinGroup = {
     },
     console: () => consoleModule,
     diagnostics_channel: () => diagnosticsChannelModule,
+    domain: nodeDomain,
     module: ambientModule,
     perf_hooks: defaultPerfHooks,
     tty: ttyModule,

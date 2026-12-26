@@ -194,6 +194,8 @@ function emptyEnv(): Record<string, string | undefined> {
  * `process instanceof require('events')` keeps working.
  */
 export class NodeProcess extends EventEmitter {
+  /** `lib/domain.js` redefines it. */
+  domain: unknown = null;
   declare _exiting: boolean;
   declare emitWarning: EmitWarning;
   pid: number;

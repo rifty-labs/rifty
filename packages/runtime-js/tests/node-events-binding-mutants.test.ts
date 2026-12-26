@@ -26,6 +26,7 @@ import {
   createNodeInternals,
   hostSideUtil,
 } from '../../io/src/internals/bindings.ts';
+import { type DomainRuns, asyncContext } from '../../io/src/util/async-context.ts';
 import { proxyIdentity } from '../../io/src/util/proxy-identity.ts';
 import { ensureRuntimeJsBuiltinsRegistered } from '../src/builtins/index.ts';
 import {
@@ -378,6 +379,39 @@ const ROWS: Readonly<Record<string, (set: Set) => Promise<string>>> = {
     return `enabled ${enabled}; ${made}; seen ${seen}; destroy ${r.emitDestroy() === r}`;
   },
 
+  async 'AsyncResource: the one hook, of node:domain, hears each of its events (ADR-0672)'(set) {
+    const { AsyncResource } = set.load('async_hooks') as {
+      AsyncResource: new (
+        type: string,
+      ) => { runInAsyncScope(f: Fn): unknown; emitDestroy(): object };
+    };
+    const seen: string[] = [];
+    const told = (name: string) => (id: unknown) => void seen.push(`${name} ${typeof id}`);
+    const before = asyncContext.domains;
+    asyncContext.domains = {
+      run: (_frame: unknown, f: Fn, self: unknown, args: unknown[]) => ReflectApply(f, self, args),
+      put: () => {},
+      microtask: (f: Fn) => f,
+      hook: {
+        on: () => true,
+        id: () => 7,
+        register: (_resource: object, id: number) => void seen.push(`register ${id}`),
+        init: told('init'),
+        before: told('before'),
+        after: told('after'),
+        destroy: told('destroy'),
+      },
+    } as unknown as DomainRuns;
+    try {
+      const r = new AsyncResource('r');
+      r.runInAsyncScope(() => seen.push('run'));
+      r.emitDestroy();
+    } finally {
+      asyncContext.domains = before;
+    }
+    return seen.join('; ');
+  },
+
   async 'internal/process/warning: emitWarningSync refuses'(set) {
     const { deprecate } = set.load('internal/util') as { deprecate(...args: unknown[]): Fn };
     return message(deprecate(() => {}, 'm', 'DEP0', true));
@@ -504,6 +538,8 @@ const EXPECTED: Readonly<Record<string, string>> = {
     'warning this=true; nextTick this=true',
   'AsyncResource, AsyncLocalStorage: no hook enabled, the store kept by the frame':
     'enabled true; no throw; seen a; destroy true',
+  'AsyncResource: the one hook, of node:domain, hears each of its events (ADR-0672)':
+    'init number; register 7; before number; run; after number; destroy number',
   'internal/process/warning: emitWarningSync refuses':
     'throws Not implemented: process.emitWarningSync',
   "registry: a system error's path is a realm Buffer, its code the realm util's":
@@ -668,8 +704,18 @@ function tableMutants(): Record<string, Overrides> {
     } else if (id === 'internal/async_hooks') {
       const hooks = (change: Mod) => (host: Host) => ({ ...(real(host) as Mod), ...change });
       add('an init hook listens', hooks({ initHooksExist: () => true }));
-      add('a destroy hook listens', hooks({ destroyHooksExist: () => true }));
-      add('an id stack stands', hooks({ hasAsyncIdStack: () => true }));
+      // «always listens» is no mutant of these two: with no hook, what they let through does nothing.
+      add('no destroy hook listens', hooks({ destroyHooksExist: () => false }));
+      add('no id stack stands', hooks({ hasAsyncIdStack: () => false }));
+      for (const name of [
+        'newAsyncId',
+        'emitInit',
+        'emitBefore',
+        'emitAfter',
+        'emitDestroy',
+        'registerDestroyHook',
+      ])
+        add(`${name} is not told`, hooks({ [name]: () => undefined }));
     } else if (id === 'internal/options') {
       add('--no-async-context-frame', () => ({ getOptionValue: () => false }));
     } else if (id === 'internal/process/warning') {

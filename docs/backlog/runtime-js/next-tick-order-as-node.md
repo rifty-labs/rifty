@@ -230,9 +230,8 @@ With the patch (E, I, W, S; not D): `Promise.prototype.then.name` `''` (Node `th
 not `[native code]`, an extra `wrapF` frame in a then-callback's stack (`cbFrame>wrapF`). Length 2,
 descriptor, `Symbol.species` subclassing and the receiver `TypeError` are Node's; the patched
 `then` has an own `prototype` and `new then()` throws `TypeError: Method Promise.prototype.then
-called on incompatible receiver [object Object]` (Node: `then is not a constructor`). A guest replacing
-`globalThis.queueMicrotask` sees rifty's nextTick call it (E, W, S: `guest-qm,t,p`; I = Node: the
-bundle binds its own). A guest replacing `globalThis.Promise` breaks the run after main on E
+called on incompatible receiver [object Object]` (Node: `then is not a constructor`).
+A guest replacing `globalThis.Promise` breaks the run after main on E
 (`node-program-lifecycle.ts:109`, exit 1, no stdout) and W, and every later command of an SDK
 sandbox — `runtime-js/post-guest-paths-use-replaceable-intrinsics`.
 
