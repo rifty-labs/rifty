@@ -511,7 +511,9 @@ describe('owner inline write (ADR-0667)', () => {
       await barrier.open();
       await Promise.all([committed, after]);
       const terminals = h.frames.filter((frame) => frame.type === 'rifty:owner-vfs-commit-ack');
-      expect(terminals).toEqual([expect.objectContaining({ operationId: 'held-commit', ok: true })]);
+      expect(terminals).toEqual([
+        expect.objectContaining({ operationId: 'held-commit', ok: true }),
+      ]);
       expect(h.read('commit.txt')).toBe('commit.txt');
       expect(h.fatal).toEqual([]);
     });
@@ -553,11 +555,14 @@ describe('owner inline write (ADR-0667)', () => {
       );
       const ahead = h.write('before-recoverable.txt');
       const recoverablePath = `${h.root}/src/recoverable.txt`;
-      const recovered = h.vfs.recoverableMutation([{ kind: 'write', path: recoverablePath }], () => {
-        h.authority.writeFileSync(recoverablePath, encoder.encode('recoverable'));
-        h.order.push('recoverable applied');
-        return { status: 'committed', value: null };
-      });
+      const recovered = h.vfs.recoverableMutation(
+        [{ kind: 'write', path: recoverablePath }],
+        () => {
+          h.authority.writeFileSync(recoverablePath, encoder.encode('recoverable'));
+          h.order.push('recoverable applied');
+          return { status: 'committed', value: null };
+        },
+      );
       const after = h.write('after.txt');
       await barrier.open();
       await Promise.all([before, replaced, ahead, recovered, after]);
@@ -724,8 +729,7 @@ describe('owner inline write (ADR-0667)', () => {
       shell.run(`i=0; while ${condition}; do echo $((i+=1)); done ${redirect} blob.txt`, {
         ...(signal === undefined ? {} : { signal }),
       });
-    const written = async (): Promise<number> =>
-      Number((await shell.run('echo $i')).stdout.trim());
+    const written = async (): Promise<number> => Number((await shell.run('echo $i')).stdout.trim());
     const lines = (count: number) =>
       Array.from({ length: count }, (_, index) => `${String(index + 1)}\n`).join('');
     const blob = () => decoder.decode(h.authority.readFileBytesSync(`${h.root}/blob.txt`));

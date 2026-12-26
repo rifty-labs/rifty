@@ -193,7 +193,8 @@ describe('Shell VFS mutation guard', () => {
     const guard: VfsMutationGuard = (intents, apply) => {
       const result = apply();
       const [intent] = intents;
-      if (intent !== undefined && 'path' in intent && intent.path === '/f1') audit?.write('logged\n');
+      if (intent !== undefined && 'path' in intent && intent.path === '/f1')
+        audit?.write('logged\n');
       return result;
     };
     const auditor = guardedShell(guard);
@@ -213,7 +214,9 @@ describe('Shell VFS mutation guard', () => {
     stop();
     expect((await auditing).exitCode).toBe(0);
     expect(dec.decode(fs.readFileBytesSync('/f1'))).toBe('A\n');
-    expect(dec.decode(fs.readFileBytesSync('/f2'))).toBe('cat: missing: No such file or directory\n');
+    expect(dec.decode(fs.readFileBytesSync('/f2'))).toBe(
+      'cat: missing: No such file or directory\n',
+    );
     // `> f1` opened, then its line sent: two mutations of it, each logged once.
     expect(dec.decode(fs.readFileBytesSync('/audit.txt'))).toBe('logged\nlogged\n');
   });
