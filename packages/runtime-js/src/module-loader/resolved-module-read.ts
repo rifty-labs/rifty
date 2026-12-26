@@ -137,21 +137,23 @@ export interface PackageScopeRecord {
   };
 }
 
-/**
- * Reads a resolved VFS file path into a classified {@link ResolvedModule}:
- * follows symlinks to its real path, resolves package scope and any twin
- * substitution redirect/wrapper, applies format-specific BOM/shebang handling,
- * and classifies the module kind.
- */
-export function readResolvedModule(
+interface ResolvedFile {
+  readonly id: string;
+  readonly bytes: Uint8Array;
+  readonly scope: PackageScopeRecord | null;
+  readonly known: ModuleAnalysis | undefined;
+  readonly twinCandidate: boolean;
+}
+
+/** Filename resolution keeps read errors and byte-dependent twin redirects, stopping before decoding. */
+export function readResolvedFile(
   vfs: LinkResolvingFsSync,
   resolvedPath: string,
   findScope: (filePath: string) => PackageScopeRecord | null,
   twinHook?: TwinSubstitutionHook,
-  route: ModuleRoute = 'require',
-  redirected = false,
   precomputed?: ModuleAnalysisLookup,
-): ResolvedModule {
+  redirected = false,
+): ResolvedFile {
   // The module is its real path: its id, file name and URL, its deps' base.
   const { bytes, path: filePath } = vfs.readFileReal(resolvedPath);
   // Before any other read: no code runs between the read and its lookup.
@@ -174,8 +176,16 @@ export function readResolvedModule(
     owner = findScope(owner.dir);
   }
   if (target !== undefined) {
-    return readResolvedModule(vfs, target, findScope, twinHook, route, true, precomputed);
+    return readResolvedFile(vfs, target, findScope, twinHook, precomputed, true);
   }
+  return { id: filePath, bytes, scope, known, twinCandidate };
+}
+
+export function classifyModule(
+  { id: filePath, bytes, scope, known, twinCandidate }: ResolvedFile,
+  route: ModuleRoute,
+  twinHook?: TwinSubstitutionHook,
+): ResolvedModule {
   // CJS keeps a BOM. JSON, ESM and TypeScript strip it.
   const { raw, compiled, cjs } = moduleTexts(bytes);
   const kind = detectKind(filePath, scope?.pkg.type, compiled, bytes, route, known?.syntax);

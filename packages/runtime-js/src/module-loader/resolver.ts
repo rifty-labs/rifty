@@ -17,7 +17,8 @@ import {
   type ModuleRoute,
   type PackageScopeRecord,
   type ResolvedModule,
-  readResolvedModule,
+  classifyModule,
+  readResolvedFile,
 } from './resolved-module-read.ts';
 import {
   type FileDirResolutionOrder,
@@ -97,6 +98,7 @@ export type ResolvedPath =
 export interface Resolver {
   resolve(specifier: string, opts: ResolveOptions): ResolvedModule;
   resolvePath(specifier: string, opts: ResolveOptions): ResolvedPath;
+  readResolvedId(filePath: string): string;
   readResolved(filePath: string, route?: ModuleRoute): ResolvedModule;
   scopeOf(filePath: string): PackageScopeRecord | null;
   readonly hasTwins: boolean;
@@ -126,16 +128,9 @@ export function createResolver(
   const autoDiscoverTsconfigPaths = resolverOpts.autoDiscoverTsconfigPaths === true;
   const tsconfig =
     autoDiscoverTsconfigPaths && explicitPaths === undefined ? requireTsconfigPaths() : undefined;
-  // package.json parse cache (perf #5). N sibling imports from one package
-  // re-decoded+re-parsed its package.json N times; cache by absolute path.
-  // Cleared whole in `loader.invalidate()` (both arms) — `load-fixture` reload
-  // overwrites package.json then invalidates, so a stale `type`/`main`/`exports`
-  // would silently flip ESM/CJS classification.
+  // Clear all on any invalidate. Guest writes can repair misses without invalidation,
+  // so cache only successful package.json parses and resolutions.
   const pkgCache: PkgCache = new Map();
-  // Resolution memo (perf #15): key `esm\0fromDir\0specifier` -> resolved
-  // file-id. NEVER caches not-found (guest writes / npm install create files
-  // without firing invalidate) nor the ERR_PACKAGE_PATH_NOT_EXPORTED throw.
-  // Cleared whole on ANY invalidate (input-keyed; cannot prune by resolved id).
   const resolveCache = new Map<string, string>();
   let canonicalPathCache = objectCreate(null) as Record<string, string>;
   const nearestTsconfigCache = new Map<string, string | null>();
@@ -146,9 +141,14 @@ export function createResolver(
   // Read once, before guest code: a guest's later `Object.prototype.precomputedAnalysis` is none.
   const precomputed = resolverOpts.precomputedAnalysis;
   const findScope = (filePath: string) => findPackageScope(vfs, pkgCache, filePath);
+  const read = (p: string) => readResolvedFile(vfs, p, findScope, twinHook, precomputed);
+  const remember = (p: string, file: Pick<ResolvedModule, 'id' | 'twinCandidate'>) => {
+    if (!file.twinCandidate) canonicalPathCache[p] = file.id;
+    return file.id;
+  };
   const finish = (p: string, route: ModuleRoute = 'require'): ResolvedModule => {
-    const resolved = readResolvedModule(vfs, p, findScope, twinHook, route, false, precomputed);
-    if (route === 'require' && !resolved.twinCandidate) canonicalPathCache[p] = resolved.id;
+    const resolved = classifyModule(read(p), route, twinHook);
+    if (route === 'require') remember(p, resolved);
     return resolved;
   };
   // Allocate once: tsx's function-name descriptor can inherit a guest's get/set.
@@ -243,11 +243,7 @@ export function createResolver(
       }
     }
 
-    // Resolution memo (perf #15): key by (esm,fromDir,specifier). A HIT skips
-    // the full node_modules walk; cached CJS requires can then hit `require.cache`
-    // without re-reading source bytes. Only SUCCESSFUL resolutions are cached —
-    // a miss leaves the memo untouched so a later-created file resolves, and
-    // ERR_PACKAGE_PATH_NOT_EXPORTED propagates before any `set` is reached.
+    // A hit skips the node_modules walk. A known real path also lets require check its cache.
     const resolveKey = `${opts.esm ? 1 : 0}\0${fromDir}\0${specifier}`;
     const memo = !opts.lookup && !conditionsImposed();
     const cached = memo ? resolveCache.get(resolveKey) : undefined;
@@ -286,6 +282,7 @@ export function createResolver(
       mainSource: (id: string, dir: string | null) => twinHook.mainSource?.(id, dir),
     }),
     resolvePath,
+    readResolvedId: (p) => remember(p, read(p)),
     readResolved: finish,
     scopeOf: findScope,
     hasTwins: twinHook !== undefined,
