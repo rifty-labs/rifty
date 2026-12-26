@@ -95,13 +95,14 @@ function inReturnPosition(node) {
   }
 }
 
-/** A `try` around a return sees its throw now, never its rejection; its `finally` runs before a
- * Promise settles. `always`/`chain` take both. */
+/** A `try` around a return sees its throw now, never its rejection; its `finally` (also one after
+ * the return's `catch`) runs before a Promise settles. `always`/`chain` take both. */
 function insideTryBlock(node) {
   for (let current = node; current.parent !== undefined; current = current.parent) {
     const parent = current.parent;
     if (ts.isFunctionLike(parent)) return false;
     if (ts.isTryStatement(parent) && parent.tryBlock === current) return true;
+    if (ts.isCatchClause(parent) && parent.parent.finallyBlock !== undefined) return true;
   }
   return false;
 }
@@ -138,8 +139,10 @@ export function findMaybeSyncViolations(source, filePath) {
         report(node, 'name', `${name ?? 'anonymous'} returns MaybeSync but is not named *Now`);
     }
     if (ts.isCallExpression(node)) {
-      const callee = nameOf(node.expression);
-      const raw = isNow(callee) || (ts.isIdentifier(node.expression) && helpers.has(callee));
+      let expression = node.expression;
+      while (ts.isParenthesizedExpression(expression)) expression = expression.expression;
+      const callee = nameOf(expression);
+      const raw = isNow(callee) || (ts.isIdentifier(expression) && helpers.has(callee));
       if (raw && !inReturnPosition(node))
         report(node, 'use', `${callee}(…) result must be returned or handed to a helper`);
     }

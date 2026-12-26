@@ -80,6 +80,27 @@ describe('maybe-sync class gate (ADR-0667)', () => {
     ).toEqual(['use@4', 'use@11']);
   });
 
+  it('refuses a raw result returned from a catch its finally outlives, or through a parenthesized callee', () => {
+    expect(
+      rules(`
+        function cleanedCatch(port: { writeNow(): MaybeSync<void> }) {
+          try {
+            port.toString();
+          } catch {
+            return port.writeNow();
+          } finally {
+            port.toString();
+          }
+        }
+        async function wrapped(port: { writeNow(): MaybeSync<void> }) {
+          await (port.writeNow)();
+          (chain)(() => 1, () => 2);
+          return (port.writeNow)();
+        }
+      `),
+    ).toEqual(['use@6', 'use@12', 'use@13']);
+  });
+
   it('follows a *Now function value only into *Now names and helpers', () => {
     expect(
       rules(`
