@@ -182,9 +182,9 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
 - 2026-12-23 — row 7: twin preparation (capability `native-twins`) is a required loader, `twins`:
   the module with `createTwinPreparation`, called where the core imported `no-coi-twin-preparation.ts`
   (first launch, the project command's `prepareTwins`, the kernel's `twin.prepare`), so no request,
-  `import()` or await is added; the handler stays registered at start. The child's is
-  `installNoCoiChildWorker`'s twin hook, unchanged in stock's child entry; a set's child hands the
-  absence's. Required, not optional: only the trigger test knows a tree needs a twin, and the core holds none of it;
+  `import()` or await is added; the handler stays registered at start. The stock child keeps
+  `installNoCoiChildWorker`'s twin hook; the set's child hands `twinsAbsent`. Required, not
+  optional: only the trigger test knows a tree needs a twin, and the core holds none of it;
   without it a native package fails with its own error, not by name (I5). The absence (set fixture
   `no-coi-twins-absent.ts`, no package home until item 7) keeps the trigger test
   (`no-coi-twin-detection.ts`: `needsBrowserTwin && accepts`, the same place stock throws
