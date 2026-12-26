@@ -5,28 +5,25 @@ const server = `
 const http = require('node:http');
 const server = http.createServer((req, res) => {
   let read = 0;
-  let answered = false;
+  let stop = 0;
   req.on('data', (chunk) => {
     read += chunk.length;
-    if (answered) return;
-    answered = true;
+    if (read < stop) return;
     req.pause();
-    res.statusCode = 413;
-    res.end('limit');
-    // Slower than the limit in all, never idle for as long.
+    if (!res.writableEnded) {
+      res.statusCode = 413;
+      res.end('limit');
+    }
+    // 1 MB in 200 ms: 2.4 s in all against a limit of 2 s, never idle for much more than a tenth of it.
     if (req.url === '/slow') {
-      req.pause();
-      let pauses = 0;
-      const more = setInterval(() => {
-        req.resume();
-        if (++pauses === 8) return clearInterval(more);
-        setImmediate(() => pauses < 8 && req.pause());
-      }, 300);
+      stop += 1000000;
+      setTimeout(() => req.resume(), 200);
     }
   });
-  req.on('end', () => process.send({ line: 'read to the end ' + (read === 12000000) }));
+  req.on('end', () => process.send({ path: req.url, line: 'read to the end ' + (read === 12000000) }));
 });
-server.keepAliveTimeout = 100;
+// The limit: this and keepAliveTimeoutBuffer, 1 s.
+server.keepAliveTimeout = 1000;
 process.on('message', () => { server.close(); process.disconnect(); });
 server.listen(0, () => process.send({ port: server.address().port }));
 `;
@@ -53,8 +50,14 @@ const c: ParityCase = {
     const { fork } = require('node:child_process');
     const server = fork('server.cjs');
     const lines = [];
-    server.on('message', ({ port, line }) => {
-      if (line) return void lines.push(line);
+    let slowIsRead;
+    const slow = new Promise((resolve) => { slowIsRead = resolve; });
+    server.on('message', ({ port, path, line }) => {
+      if (line) {
+        lines.push(line);
+        if (path === '/slow') slowIsRead();
+        return;
+      }
       const run = (path) => new Promise((resolve) => {
         const client = fork('client.cjs', [String(port), path], { silent: true });
         let output = '';
@@ -66,7 +69,8 @@ const c: ParityCase = {
       (async () => {
         console.log(await run('/paused'));
         console.log(await run('/slow'));
-        await new Promise((resolve) => setTimeout(resolve, 200));
+        // The client may leave before the server has read the last of it.
+        await slow;
         console.log(lines.join());
         server.send('stop');
       })();
