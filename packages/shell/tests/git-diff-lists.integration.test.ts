@@ -124,6 +124,35 @@ describe('the lists of git diff beside git', () => {
     expect(alone.rifty.said).toEqual(alone.git.said);
   });
 
+  it('--stat shortens deep quoted paths at a slash or inside the basename', async () => {
+    // Each 新 expands to twelve columns when quoted.
+    const dir = `${'新'.repeat(40)}/`.repeat(7);
+    const { git, rifty } = await session(
+      (r) => {
+        for (let i = 0; i < 48; i++) r.write(`${dir}src/user-${i}.ts`, 'x\n');
+        commit(r.write('x', 'x\n'), 'deep');
+      },
+      [
+        ['diff', '--stat=80,16', 'HEAD~1', 'HEAD'],
+        ['log', '-1', '--stat=80,8', '--format=%s'],
+      ],
+    );
+    expect(rifty.said).toEqual(git.said);
+  });
+
+  it('--stat drops and keeps whole code points at the column limit', async () => {
+    const { git, rifty } = await session(
+      (r) =>
+        r
+          .git('config', 'core.quotePath', 'false')
+          .write('dir-😀😀/新.ts', 'x\n')
+          .write('long-name-😀e\u0301.ts', 'x\n')
+          .git('add', '.'),
+      [['diff', '--cached', '--stat=80,9']],
+    );
+    expect(rifty.said).toEqual(git.said);
+  });
+
   it('--stat is as wide as the terminal, or as COLUMNS says', async () => {
     const lines = [
       ['log', '--stat', '--format=%s'],
