@@ -8,6 +8,8 @@
  * their turn: `openTurn` … `closeTurn` in the function itself where a guest can read its stack.
  * Without `scheduler.postTask` every function here just runs its argument (compat `process.md`).
  */
+import { browserGlobals } from '../browser-globals.ts';
+import { realmRecord } from '../realm-record.ts';
 import { type CpuReading, cpuAsked, cpuStretch, readCpuTime } from './cpu-time.ts';
 
 type Run = () => void;
@@ -36,7 +38,8 @@ interface Turns {
 
 // Realm-wide: a production realm loads several bundles, each with a copy of this module.
 const KEY = Symbol.for('rifty.io.turns.v1');
-const realm = globalThis as { [KEY]?: Turns; scheduler?: { postTask?: PostTask } };
+const realm = realmRecord as { [KEY]?: Turns };
+const host = browserGlobals() as { scheduler?: { postTask?: PostTask } };
 const turns: Turns = realm[KEY] ?? {
   queues: [],
   depth: 0,
@@ -45,7 +48,7 @@ const turns: Turns = realm[KEY] ?? {
   deferred: [],
   // A page runs no guest: the one that embeds the SDK keeps its listeners and its microtasks.
   // Once per realm: a program may define a `document` later.
-  postTask: 'document' in realm ? undefined : realm.scheduler?.postTask?.bind(realm.scheduler),
+  postTask: 'document' in host ? undefined : host.scheduler?.postTask?.bind(host.scheduler),
   events: { installed: false, opensOwnTurn: new WeakSet() },
 };
 if (realm[KEY] === undefined) Object.defineProperty(realm, KEY, { value: turns });
@@ -87,7 +90,7 @@ function hop(run: Run): void {
         run();
       } catch (error) {
         // A task's throw would be a rejection.
-        reportError(error);
+        browserGlobals().reportError(error);
       }
     },
     { priority: 'user-blocking' },

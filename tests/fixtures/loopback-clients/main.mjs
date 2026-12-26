@@ -7,6 +7,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { createTRPCClient, httpBatchLink, httpBatchStreamLink, splitLink } from '@trpc/client';
 import { streamText } from 'ai';
+import axios from 'axios';
 import OpenAI from 'openai';
 
 const other = process.argv[2] === 'other';
@@ -90,6 +91,21 @@ await show('mcp', async () => {
   const { content } = await client.callTool({ name: 'add', arguments: { a: 1, b: 2 } });
   await client.close();
   return [tools.map(({ name }) => name), content];
+});
+await show('axios', async () => {
+  const client = axios.create({ baseURL: base });
+  const { status, data, config } = await client.post('/v1/messages', { stream: false });
+  const missing = await axios.get('http://localhost:3412/none').catch((e) => e);
+  const streamed = await client.get('/cut', { responseType: 'stream' });
+  const [first] = await once(streamed.data, 'data');
+  streamed.data.destroy();
+  return [
+    config.adapter,
+    [status, data.content],
+    JSON.parse(await get('/seen')),
+    [missing.name, missing.code, missing.response.status],
+    String(first),
+  ];
 });
 if (other) {
   // The server's process dies with an answer half sent.

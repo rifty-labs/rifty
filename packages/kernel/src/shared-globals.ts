@@ -291,7 +291,7 @@ interface GuestDeath {
  * takes the same channels and never asks.
  */
 function guestDeath(): GuestDeath {
-  const realm = globalThis as Record<string, unknown>;
+  const realm = realmRecord as Record<string, unknown>;
   const existing = realm[KERNEL_GUEST_DEATH_KEY];
   if (existing !== undefined) return existing as GuestDeath;
   const created: GuestDeath = { dead: false, runs: new Set() };
@@ -300,7 +300,7 @@ function guestDeath(): GuestDeath {
 }
 
 export function isGuestDead(): boolean {
-  const state = (globalThis as Record<string, unknown>)[KERNEL_GUEST_DEATH_KEY] as
+  const state = (realmRecord as Record<string, unknown>)[KERNEL_GUEST_DEATH_KEY] as
     | GuestDeath
     | undefined;
   if (state === undefined) return false;
@@ -343,13 +343,13 @@ export function assertGuestAlive(): void {
  * itself reads {@link lastWorkerEnd} to outlive it. Realm-wide: a realm holds two kernel copies.
  */
 export function noteWorkerEnd(): void {
-  Object.defineProperty(globalThis, KERNEL_LAST_WORKER_END_KEY, {
+  Object.defineProperty(realmRecord, KERNEL_LAST_WORKER_END_KEY, {
     value: performance.now(),
     configurable: true,
   });
 }
 
 export function lastWorkerEnd(): number | undefined {
-  const value = (globalThis as Record<string, unknown>)[KERNEL_LAST_WORKER_END_KEY];
+  const value = (realmRecord as Record<string, unknown>)[KERNEL_LAST_WORKER_END_KEY];
   return typeof value === 'number' ? value : undefined;
 }

@@ -12,18 +12,19 @@ import {
   portTableForWorker,
   takePort,
 } from './port-table.ts';
+import { realmRecord } from './realm-record.ts';
 
 const TABLE = Symbol.for('rifty.host.port-table.v1');
 /** Runs `act` as the realm of `table`. */
 function as<T>(table: PortTable | undefined, act: () => T): T {
-  const mine = Object.getOwnPropertyDescriptor(globalThis, TABLE);
-  Reflect.deleteProperty(globalThis, TABLE);
+  const mine = Object.getOwnPropertyDescriptor(realmRecord, TABLE);
+  Reflect.deleteProperty(realmRecord, TABLE);
   try {
     inheritPortTable(table);
     return act();
   } finally {
-    Reflect.deleteProperty(globalThis, TABLE);
-    if (mine) Object.defineProperty(globalThis, TABLE, mine);
+    Reflect.deleteProperty(realmRecord, TABLE);
+    if (mine) Object.defineProperty(realmRecord, TABLE, mine);
   }
 }
 const start = (): PortTable => {
@@ -32,7 +33,7 @@ const start = (): PortTable => {
   return table;
 };
 
-afterEach(() => Reflect.deleteProperty(globalThis, TABLE));
+afterEach(() => Reflect.deleteProperty(realmRecord, TABLE));
 
 it('a port is one run’s until it leaves it or is dead', () => {
   createPortTable();
