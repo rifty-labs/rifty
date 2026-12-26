@@ -458,15 +458,20 @@ export class OpfsFsSync implements FsSync {
     return end;
   }
 
-  /** `fsync`: the drain of every op before it settled, and none failed for the file or a directory above it. */
-  syncFile(path: string): Promise<void> {
+  /** `fsync`; `EIO` = a save of the file or a directory above it failed. Replica: answered now, the ops
+   * before it go in the next spaced batch (ADR-0682). Files: the drain of every op before it settled. */
+  syncFile(path: string): Promise<void> | undefined {
     const normalized = normalizeAbsolute(path);
+    const at = (p: string) => p === normalized || p === '/' || normalized.startsWith(`${p}/`);
+    const eio = () => new VfsError('EIO', path, `EIO: i/o error, fsync '${path}'`);
+    if (this.replica) {
+      for (const failed of this.ledger.failures.keys()) if (at(failed)) throw eio();
+      this.scheduler.requestSync();
+      return undefined;
+    }
     // Both barriers at the call: the ops before it, not the writes after.
     return Promise.all([this.fence(), this.flush()]).then(([, report]) => {
-      const failed = report.anyFailure?.(
-        (p) => p === normalized || p === '/' || normalized.startsWith(`${p}/`),
-      );
-      if (failed) throw new VfsError('EIO', path, `EIO: i/o error, fsync '${path}'`);
+      if (report.anyFailure?.(at)) throw eio();
     });
   }
 

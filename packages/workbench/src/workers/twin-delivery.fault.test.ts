@@ -570,7 +570,8 @@ it.each(
       await expect(load(other)).rejects.toThrow(/^twin cache persistence failed$/);
       expect(pending).toEqual([]);
       expect(await vfs.readFile(db)).toEqual(bytes);
-      await expect.soft(fsSync.syncFile(db)).resolves.toBeUndefined();
+      // fsync answers in the call on the replica (ADR-0682): the db's save did not fail.
+      expect.soft(fsSync.syncFile(db)).toBeUndefined();
       expect.soft(fsSync.isPersistenceClean(modules)).toBe(true);
       const report = await fsSync.flush();
       if (stage === 'publication') expect(report.total).toBe(0);

@@ -661,7 +661,11 @@ since that admission, on the Worker's timer (a busy event loop delays it), or
 when the commit then running lands if that is later, and is on OPFS when its
 own commit lands. `restart()` waits for it within its bounds (above);
 `stopResident()`, `dispose()` or a closed page before that loses it without a
-report, reopening at the last committed state.
+report, reopening at the last committed state. A guest `fsync` is no barrier on
+OPFS storage (ADR-0682): it answers at once (`fsyncSync` too; `EIO` for an
+earlier failed save), and the writes before it go in the next spaced batch, one
+batch interval after the previous admission plus the commits it queues behind —
+a write it covered is lost the same way, in order, never torn.
 
 Every `sandbox.fs` and `project.fs` method takes an optional `signal`
 (`readFile(path, { signal })`, `readFile(path, { encoding: 'utf8', signal })`,

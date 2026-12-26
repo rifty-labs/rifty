@@ -1,0 +1,1 @@
+- No-COI SDK with OPFS storage: `fs.fsyncSync`/`fdatasyncSync` answer as Node instead of `NotImplementedError`; `fsync` answers at once and its writes go in the next spaced batch (ADR-0682). `stopResident()`/`dispose()` inside that window lose them without a report.

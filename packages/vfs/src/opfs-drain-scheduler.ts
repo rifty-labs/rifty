@@ -45,7 +45,9 @@
  *   {@link REPLICA_GATHER_MAX_BYTES} capture bytes, and at once on every
  *   barrier (reporting, settled, `afterMutations`) for the ops before it. A
  *   commit in flight still holds the next batch until it settles. Under a
- *   {@link OpfsDrainScheduler.hold} only a barrier admits; its end is one.
+ *   {@link OpfsDrainScheduler.hold} only a barrier admits; its end is one. A
+ *   sync request ({@link OpfsDrainScheduler.requestSync}, ADR-0682) is no
+ *   barrier: under a hold the ops before it go at the spacing.
  */
 
 import { dirnameNormalized } from './path.ts';
@@ -288,6 +290,8 @@ export class OpfsDrainScheduler {
   private dueThrough = 0;
   /** Replica: {@link hold}s not yet released. */
   private holds = 0;
+  /** Replica: the latest sync request's watermark — a hold keeps no ready op at or below it. */
+  private syncThrough = 0;
   readonly dirHandles = new DrainDirHandleCache();
 
   constructor(
@@ -415,6 +419,14 @@ export class OpfsDrainScheduler {
     };
   }
 
+  /** Replica sync request (ADR-0682): the ops before it go at the spacing, a {@link hold}
+   * notwithstanding; it makes nothing due sooner. */
+  requestSync(): void {
+    if (!this.batch) return;
+    this.syncThrough = this.sequence;
+    if (this.activeCount === 0) this.armGather();
+  }
+
   /** Replica reads: an op is pending at `path`, an ancestor, or (`children`) a direct child —
    * a directory's listing and mtime; a grandchild changes neither. */
   hasPendingFor(path: string, children: boolean): boolean {
@@ -508,7 +520,8 @@ export class OpfsDrainScheduler {
     const first = this.ready[0];
     if (!first) return Number.POSITIVE_INFINITY;
     if (first.operation.sequence <= this.dueThrough) return 0;
-    if (this.holds > 0) return Number.POSITIVE_INFINITY;
+    if (this.holds > 0 && first.operation.sequence > this.syncThrough)
+      return Number.POSITIVE_INFINITY;
     if (this.ready.length >= REPLICA_GATHER_MAX_OPS) return 0;
     if (this.gatherTotal >= REPLICA_GATHER_MAX_BYTES) return 0;
     return this.lastAdmission + REPLICA_GATHER_MS - this.timers.now();

@@ -1,9 +1,12 @@
 /**
- * `OpfsFsSync.syncFile` (fsync, ADR-0576 correction 2026-12-09) never reports success before the bytes are in the
- * store's persistence: it waits for every op before it, a failed drain for the file (or a directory above it) is
- * `EIO`, and what a reload reads after it resolved is the bytes. Both layouts: `files` (a write-through per op,
- * `PairedAsyncSurface`) and `replica` (batches committed as images). The OPFS native side is the absent browser
- * API: here a sink that keeps what was persisted, the "disk" a reload starts from.
+ * `OpfsFsSync.syncFile` (fsync). `files` layout (a write-through per op, `PairedAsyncSurface`; no order across
+ * files): it never reports success before the bytes are in the store's persistence — it waits for every op before
+ * it, and a failed drain for the file (or a directory above it) is `EIO` (ADR-0576 correction 2026-12-09).
+ * `replica` layout (one atomic commit at a time, ADR-0425): a sync request joins the spaced batch (ADR-0682) — it
+ * answers in the call, the ops before it go in the batch the spacing admits (an install hold notwithstanding), and a
+ * failed save of the file or a directory above it is `EIO` at the next request. The OPFS native side is the absent
+ * browser API: here a sink that keeps what was persisted, the "disk" a reload starts from. Replica rows run on the
+ * supplied clock (fake `setTimeout`/`performance` through the drain's `timers` seam) for the documented 100 ms.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PersistOperation } from './opfs-drain-scheduler.ts';
@@ -101,7 +104,9 @@ const states = new WeakMap<Promise<unknown>, { value: string }>();
  * `p`'s state once the store ran out of work it can do without a gate: the drain moves on promises and zero-delay
  * turns only (its one timer is the 30 s report timeout), so 50 zero-delay turns are past it, on any machine.
  */
-async function settled(p: Promise<unknown>): Promise<string> {
+async function settled(p: Promise<unknown> | undefined): Promise<string> {
+  // The files layout always answers later: an answer in the call is not its wait.
+  if (p === undefined) return 'answered undefined';
   let state = states.get(p);
   if (state === undefined) {
     const s = { value: 'pending' };
@@ -172,64 +177,141 @@ describe('OpfsFsSync.syncFile, files layout', () => {
   });
 });
 
-describe('OpfsFsSync.syncFile, replica layout', () => {
-  beforeEach(() => vi.spyOn(OpfsFsSync, 'isSupported').mockReturnValue(true));
-  afterEach(() => vi.restoreAllMocks());
+const REPLICA_GATHER_MS = 100;
 
-  it('waits for the commit holding the write; a reload from the committed images reads the bytes', async () => {
-    const { disk, gates, sink, surface } = replicaDisk();
-    const fs = new OpfsFsSync(root(), surface, { replica: sink });
+/** A replica drain on the supplied clock, with the batch of `/seed` admitted at the returned time and landed. */
+async function spacedReplica() {
+  const disk = replicaDisk();
+  const fs = new OpfsFsSync(root(), disk.surface, {
+    replica: disk.sink,
+    timers: {
+      now: () => performance.now(),
+      setTimeout: globalThis.setTimeout,
+      clearTimeout: globalThis.clearTimeout,
+    },
+  });
+  const t0 = performance.now();
+  fs.writeFileSync('/seed', new Uint8Array([0]));
+  await vi.advanceTimersByTimeAsync(0);
+  disk.gates[0]?.open();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(disk.commits).toEqual([['/', '/seed']]);
+  return { ...disk, fs, t0 };
+}
+
+const reloadFrom = (disk: ReadonlyMap<string, ReplicaImage>, surface: PairedAsyncSurface) =>
+  new OpfsFsSync(root(), surface, {
+    replica: replicaDisk().sink,
+    initialImage: [...disk.values()],
+  });
+
+const codeOf = (run: () => unknown): string => {
+  try {
+    return `answered ${String(run())}`;
+  } catch (error) {
+    return `threw ${(error as { code?: string }).code} ${(error as Error).message}`;
+  }
+};
+
+describe('OpfsFsSync.syncFile, replica layout: a sync request joins the spaced batch', () => {
+  beforeEach(() => {
+    vi.spyOn(OpfsFsSync, 'isSupported').mockReturnValue(true);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it(`answers in the call; what was written before it goes in the batch admitted ${REPLICA_GATHER_MS} ms after the last admission, and a reload from that commit reads it`, async () => {
+    const { disk, gates, commits, surface, fs, t0 } = await spacedReplica();
+    await vi.advanceTimersByTimeAsync(10);
     fs.writeFileSync('/f', new Uint8Array([1, 2]));
     fs.writeFileRangeSync('/f', new Uint8Array([3]), null);
-    const sync = fs.syncFile('/f');
-    expect(await settled(sync)).toBe('pending');
-    for (let i = 0; (await settled(sync)) === 'pending'; i++) (await nth(gates, i)).open();
-    expect(await settled(sync)).toBe('resolved');
-    const reload = new OpfsFsSync(root(), surface, {
-      replica: replicaDisk().sink,
-      initialImage: [...disk.values()],
-    });
-    expect(Array.from(reload.readFileBytesSync('/f'))).toEqual([1, 2, 3]);
+    expect(codeOf(() => fs.syncFile('/f'))).toBe('answered undefined');
+    await vi.advanceTimersByTimeAsync(REPLICA_GATHER_MS - 11);
+    expect(commits).toHaveLength(1); // the request commits nothing by itself
+    expect(performance.now() - t0).toBe(REPLICA_GATHER_MS - 1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(commits).toEqual([
+      ['/', '/seed'],
+      ['/', '/f'],
+    ]);
+    // Killed before that commit lands: the state before the batch, never a part of it.
+    expect(reloadFrom(disk, surface).existsSync('/f')).toBe(false);
+    gates[1]?.open();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(Array.from(reloadFrom(disk, surface).readFileBytesSync('/f'))).toEqual([1, 2, 3]);
   });
 
-  it('a failed commit is EIO; the disk keeps the state before it, never a part of the batch', async () => {
-    const { disk, gates, sink, surface } = replicaDisk();
-    const fs = new OpfsFsSync(root(), surface, { replica: sink });
-    fs.writeFileSync('/f', new Uint8Array([1]));
-    const first = fs.syncFile('/f');
-    (await nth(gates, 0)).open();
-    expect(await settled(first)).toBe('resolved');
-    fs.writeFileRangeSync('/f', new Uint8Array([2]), null);
-    fs.writeFileRangeSync('/f', new Uint8Array([3]), null);
-    const second = fs.syncFile('/f');
-    await settled(second);
-    (await nth(gates, 1)).fail(new Error('QuotaExceededError'));
-    expect(await settled(second)).toBe("rejected EIO EIO: i/o error, fsync '/f'");
-    const image = disk.get('/f');
-    expect(image?.kind === 'file' ? Array.from(image.bytes) : image).toEqual([1]);
+  it('under an install hold the ops before it still go at the spacing: the batch is the tree so far, then the hold resumes', async () => {
+    const { commits, gates, fs, t0 } = await spacedReplica();
+    const release = fs.holdSaving();
+    fs.mkdirSync('/tree');
+    fs.writeFileSync('/tree/a', new Uint8Array([1]));
+    await vi.advanceTimersByTimeAsync(10 * REPLICA_GATHER_MS);
+    expect(commits).toHaveLength(1); // held: neither the spacing nor the caps admit
+    fs.writeFileSync('/tree/b', new Uint8Array([2]));
+    fs.writeFileSync('/synced', new Uint8Array([3]));
+    fs.syncFile('/synced');
+    // Past the spacing since the last admission: due at the next turn, as a barrier makes them due.
+    await vi.advanceTimersByTimeAsync(0);
+    expect(commits).toEqual([
+      ['/', '/seed'],
+      ['/', '/tree', '/synced', '/tree/a', '/tree/b'],
+    ]);
+    const lifted = performance.now() - t0;
+    gates[1]?.open();
+    await vi.advanceTimersByTimeAsync(0);
+    // Inside the spacing: the next request's ops wait exactly until 100 ms after that admission.
+    fs.writeFileSync('/tree/c', new Uint8Array([4]));
+    await vi.advanceTimersByTimeAsync(10 * REPLICA_GATHER_MS);
+    expect(commits).toHaveLength(2); // held again: the request covered only the ops before it
+    fs.writeFileSync('/late', new Uint8Array([5]));
+    fs.syncFile('/late');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(commits.at(-1)).toEqual(['/', '/late', '/tree', '/tree/c']);
+    gates[2]?.open();
+    await vi.advanceTimersByTimeAsync(0);
+    const at = performance.now();
+    fs.writeFileSync('/tree/d', new Uint8Array([6]));
+    fs.syncFile('/tree/d');
+    await vi.advanceTimersByTimeAsync(REPLICA_GATHER_MS - 1);
+    expect(commits).toHaveLength(3);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(commits.at(-1)).toEqual(['/', '/tree', '/tree/d']);
+    expect(performance.now() - at).toBe(REPLICA_GATHER_MS);
+    expect(lifted).toBeGreaterThanOrEqual(10 * REPLICA_GATHER_MS);
+    release();
   });
 
-  it('a crash between two writes of one batch: a reload reads the last commit, all or none of the batch', async () => {
-    const { disk, gates, commits, sink, surface } = replicaDisk();
-    const fs = new OpfsFsSync(root(), surface, { replica: sink });
-    fs.writeFileSync('/f', new Uint8Array([1]));
-    const synced = fs.syncFile('/f');
-    (await nth(gates, 0)).open();
-    await synced;
-    fs.writeFileRangeSync('/f', new Uint8Array([2]), null);
-    fs.writeFileRangeSync('/f', new Uint8Array([3]), 0);
-    await settled(fs.syncFile('/f'));
-    // The page is gone before the second commit lands: its gate never opens.
-    expect(commits.length).toBe(2);
-    const reload = new OpfsFsSync(root(), surface, {
-      replica: replicaDisk().sink,
-      initialImage: [...disk.values()],
-    });
-    expect(Array.from(reload.readFileBytesSync('/f'))).toEqual([1]);
-    // Had it landed: both writes, never the second over the first's absence.
-    (await nth(gates, 1)).open();
-    await new Promise((r) => setTimeout(r, 0));
-    const image = disk.get('/f');
-    expect(image?.kind === 'file' ? Array.from(image.bytes) : image).toEqual([3, 2]);
+  it('a batch that fails after the request answered: the next request for the file or one under a failed directory is EIO, flush reports it, another file is unaffected, a landed save heals it', async () => {
+    const { commits, gates, fs } = await spacedReplica();
+    fs.mkdirSync('/d');
+    fs.writeFileSync('/d/f', new Uint8Array([1]));
+    expect(codeOf(() => fs.syncFile('/d/f'))).toBe('answered undefined');
+    await vi.advanceTimersByTimeAsync(REPLICA_GATHER_MS);
+    expect(commits).toHaveLength(2);
+    gates[1]?.fail(new Error('QuotaExceededError'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(codeOf(() => fs.syncFile('/d/f'))).toBe("threw EIO EIO: i/o error, fsync '/d/f'");
+    fs.writeFileSync('/d/g', new Uint8Array([2]));
+    expect(codeOf(() => fs.syncFile('/d/g'))).toBe("threw EIO EIO: i/o error, fsync '/d/g'");
+    fs.writeFileSync('/other', new Uint8Array([3]));
+    expect(codeOf(() => fs.syncFile('/other'))).toBe('answered undefined');
+    const report = fs.flush();
+    await vi.advanceTimersByTimeAsync(0);
+    gates[2]?.open();
+    await vi.advanceTimersByTimeAsync(0);
+    const { total, anyFailure } = await report;
+    expect(total).toBeGreaterThan(0);
+    expect(anyFailure?.((p) => p === '/d/f')).toBe(true);
+    // /d and /d/f saved again (the flush's batch carried /d/g, and /d with it; /d/f now):
+    fs.writeFileSync('/d/f', new Uint8Array([4]));
+    void fs.flush();
+    await vi.advanceTimersByTimeAsync(0);
+    gates[3]?.open();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(codeOf(() => fs.syncFile('/d/f'))).toBe('answered undefined');
   });
 });

@@ -1,0 +1,1 @@
+- OPFS replica: `syncFile` (fsync) answers in the call and forces no commit; the writes before it go in the next spaced batch, an install hold notwithstanding, and an earlier failed save of the file or a directory above it is `EIO` at the call (ADR-0682). The `files` layout keeps the wait.

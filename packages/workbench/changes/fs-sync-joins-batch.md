@@ -1,0 +1,1 @@
+- Persisted projects: a guest `fsync` (SQLite's sync included, e.g. pnpm's store index) no longer waits for an OPFS commit; it joins the next 100 ms batch. A tab killed before it lands reopens at an earlier state in order, never torn (ADR-0682).

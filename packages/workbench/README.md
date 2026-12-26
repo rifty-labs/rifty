@@ -180,7 +180,12 @@ reload. `required`/`preferred` are for projects whose edits must survive
 reload. Both use a checksum-validated segmented OPFS replica; every writer shares
 its persistence barrier, and reopen validates the full image before readiness.
 Durability is promised at barriers (a durability acknowledgment, project close,
-owner shutdown, a guest `fsync`). Without one, OPFS commits are spaced 100 ms
+owner shutdown). A guest `fsync` is no barrier (ADR-0682, as ZFS
+`sync=disabled`): answered in the call, `EIO` for an earlier failed save; the
+writes before it go in the next spaced batch, an install's hold notwithstanding
+— one batch interval after the previous admission, plus the commits it queues
+behind. A kill before it lands reopens at an earlier state in order (a guest
+database loses its last transactions, not its consistency). Without a barrier, OPFS commits are spaced 100 ms
 apart (ADR-0643): a write after a quiet 100 ms is admitted into a commit as
 before, one sooner after the last admission when 100 ms have passed since it,
 on the owner's timer (a busy event loop delays it), or when the commit then
