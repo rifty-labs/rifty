@@ -17,8 +17,8 @@ async function repo() {
   const shell = new Shell({ cwd: '/repo', env: ENV, fileSystem: fs });
   await shell.run('git init');
   fs.mkdirSync('/repo/.git/hooks', { recursive: true });
-  const hook = (path: string, mode: number) => {
-    fs.writeFileSync(path, new TextEncoder().encode('#!/bin/sh\n'));
+  const hook = (path: string, mode: number, body = '') => {
+    fs.writeFileSync(path, new TextEncoder().encode(`#!/bin/sh\n${body}\n`));
     fs.chmodSync(path, mode);
   };
   let n = 0;
@@ -36,25 +36,30 @@ const warned = (hooks: string, dir: string) => ({
 });
 
 describe('git hooks', () => {
-  it('a commit names each hook git would have run; the executable bit decides, as in git', async () => {
-    const { hook, commit } = await repo();
+  it('the executable bit decides; ignored hooks warn unless disabled', async () => {
+    const { shell, hook, commit } = await repo();
     expect(await commit()).toEqual({ exitCode: 0, stderr: '' });
-    hook('/repo/.git/hooks/pre-commit', 0o644);
+    hook('/repo/.git/hooks/pre-commit', 0o644, 'exit 2');
     hook('/repo/.git/hooks/commit-msg.sample', 0o755);
+    expect(await commit()).toEqual({
+      exitCode: 0,
+      stderr: expect.stringContaining('not set as executable'),
+    });
+    await shell.run('git config advice.ignoredHook false');
     expect(await commit()).toEqual({ exitCode: 0, stderr: '' });
-    hook('/repo/.git/hooks/pre-commit', 0o755);
-    hook('/repo/.git/hooks/commit-msg', 0o755);
-    expect(await commit()).toEqual(warned('pre-commit, commit-msg', '.git/hooks'));
+    hook('/repo/.git/hooks/pre-commit', 0o755, 'echo pre');
+    hook('/repo/.git/hooks/commit-msg', 0o755, 'echo msg');
+    expect(await commit()).toEqual({ exitCode: 0, stderr: 'pre\nmsg\n' });
   });
 
   it('core.hooksPath (husky) replaces .git/hooks and starts at the root of the worktree', async () => {
     const { shell, hook, commit } = await repo();
-    hook('/repo/.git/hooks/pre-commit', 0o755);
+    hook('/repo/.git/hooks/pre-commit', 0o755, 'exit 2');
     await shell.run('git config core.hooksPath .husky/_');
     expect(await commit()).toEqual({ exitCode: 0, stderr: '' });
-    hook('/repo/.husky/_/pre-commit', 0o755);
+    hook('/repo/.husky/_/pre-commit', 0o755, 'echo "$0 $PWD"');
     await shell.run('cd sub');
-    expect(await commit()).toEqual(warned('pre-commit', '.husky/_'));
+    expect(await commit()).toEqual({ exitCode: 0, stderr: '.husky/_/pre-commit /repo\n' });
   });
 
   it('an amended commit names post-rewrite too; an empty core.hooksPath runs none', async () => {

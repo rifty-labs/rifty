@@ -98,6 +98,24 @@ test('git, npm, husky and shelljs work from synchronous calls', async ({ page })
       expect(exit, out).toBe(0);
       expect(lines(out)).toBe(expected);
     }
+    // release.cjs installed the real husky hooks. Run git itself in the terminal.
+    const hook = (name: string, body: string) =>
+      writeOwnerFile(page, `/scratch/work/.husky/${name}`, body);
+    await hook('pre-commit', 'echo rejected; exit 3\n');
+    const refused = await execLine(page, 'git -C work commit --allow-empty -qm refused');
+    expect([refused.exit, lines(refused.out)]).toEqual([
+      1,
+      'rejected\nhusky - pre-commit script failed (code 3)\n',
+    ]);
+    await hook('pre-commit', 'echo fixed >a.txt; git add a.txt\n');
+    await hook('commit-msg', 'echo checked >>"$1"\n');
+    const made = await execLine(page, 'echo edit >work/a.txt && git -C work commit -qam release');
+    expect(made.exit, made.out).toBe(0);
+    const result = await execLine(
+      page,
+      'git -C work show HEAD:a.txt && git -C work log -3 --format=%s',
+    );
+    expect(lines(result.out)).toBe('fixed\nrelease checked\nfirst one\n');
   } finally {
     await closeOwner(page);
   }

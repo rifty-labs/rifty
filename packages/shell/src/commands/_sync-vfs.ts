@@ -1,8 +1,9 @@
 import { vfsToGitFs } from '@riftydev/git';
 import type { FsSync, Vfs } from '@riftydev/vfs';
 import { syncMirror } from '@riftydev/vfs/internal';
-import { linkView } from '@riftydev/vfs/internal';
+import { joinPath, linkView } from '@riftydev/vfs/internal';
 import type { CommandContext } from '../types.ts';
+import { hookIndex } from './_git-global.ts';
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -100,6 +101,23 @@ export function syncVfs(namespace: FsSync): Vfs {
 }
 
 /** `git`'s fs: the command's sync namespace, so links (120000) and the x bit (100755) reach it. */
-export function gitFs(ctx: CommandContext): ReturnType<typeof vfsToGitFs> {
-  return vfsToGitFs(linkView(ctx.fileSystem ?? syncMirror()));
+export function gitFs(ctx: CommandContext, root: string): ReturnType<typeof vfsToGitFs> {
+  const fs = linkView(ctx.fileSystem ?? syncMirror());
+  const git = vfsToGitFs(fs);
+  const file = hookIndex(fs, root, ctx.env.GIT_INDEX_FILE);
+  if (!file) return git;
+  const index = joinPath(root, '.git/index');
+  const path = (p: string) => (p === index ? hookIndex(fs, root, file)! : p);
+  const io = git.promises;
+  return {
+    promises: {
+      ...io,
+      readFile: (p, opts) => io.readFile(path(p), opts),
+      writeFile: (p, data, opts) => io.writeFile(path(p), data, opts),
+      stat: (p) => io.stat(path(p)),
+      lstat: (p) => io.lstat(path(p)),
+      unlink: (p) => io.unlink(path(p)),
+      rename: (a, b) => io.rename(path(a), path(b)),
+    },
+  };
 }

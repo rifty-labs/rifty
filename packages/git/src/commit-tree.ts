@@ -14,6 +14,7 @@ import {
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { getSwitch, gitdirOf } from './repo-config.ts';
+import { resetIndex } from './reset-index.ts';
 import { shallowCommits } from './shallow.ts';
 import type { GitIdentity } from './types.ts';
 import { parentsOf } from './worktree-entry.ts';
@@ -35,6 +36,8 @@ export interface NextCommitInput {
   /** Everything but `take` stays as HEAD has it, whatever is staged. */
   readonly only: boolean;
   readonly amend: boolean;
+  /** Give hooks a complete index, even on an unborn branch. */
+  readonly forHook?: boolean;
 }
 
 /** A commit put together; only objects are written, no ref and no index. */
@@ -45,6 +48,7 @@ export interface NextCommit {
   readonly empty: boolean;
   /** The index that goes with it, where the commit changes the one on the disk. */
   readonly index?: Uint8Array;
+  readonly hookIndex?: Uint8Array;
 }
 
 export interface CommitWords {
@@ -155,7 +159,7 @@ const EXEC = 0o100755;
 export async function nextCommit(
   fs: GitFs,
   dir: string,
-  { take, only, amend }: NextCommitInput,
+  { take, only, amend, forHook }: NextCommitInput,
 ): Promise<NextCommit> {
   const repo = { fs, dir };
   const io = fs.promises;
@@ -180,8 +184,10 @@ export async function nextCommit(
   const modesCount = configBoolean((await getSwitch(fs, dir, 'core.filemode')) ?? 'true') !== false;
   const autocrlf = await getSwitch(fs, dir, 'core.autocrlf');
   const staged = new Map<string, Leaf>();
+  let initial: Uint8Array | undefined;
   const indexed = { fs: new FileSystem(apart), gitdir, cache: {}, allowUnmerged: true };
   await GitIndexManager.acquire(indexed, async (index) => {
+    if (forHook && !before) initial = await index.toObject();
     const conflicts = new Set(index.unmergedPaths);
     for (const { filepath, there, changed, by = '' } of take) {
       const old = index.entriesMap.get(filepath);
@@ -241,11 +247,13 @@ export async function nextCommit(
       ? EMPTY_TREE
       : (await git.readCommit({ ...repo, oid: parent })).commit.tree;
   const after = held();
+  if (only && forHook) await resetIndex({ fs: apart, dir }, tree);
   return {
     tree,
     parents,
     empty: others.length === 0 && tree === from,
     ...(after ? { index: after } : {}),
+    ...(forHook ? { hookIndex: held() ?? (before || initial) } : {}),
   };
 }
 

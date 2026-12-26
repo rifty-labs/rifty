@@ -22,6 +22,7 @@ import {
 import { type CommandResolution, CommandResolver } from './command-resolver.ts';
 import { envCmd } from './commands/env.ts';
 import { findCmd } from './commands/find.ts';
+import { git } from './commands/git.ts';
 import { npx } from './commands/npx.ts';
 import { killCmd, pgrepCmd } from './commands/procps.ts';
 import { shCmd, shFileHere } from './commands/sh.ts';
@@ -272,6 +273,7 @@ export class Shell {
       assertCommand: this.assertCommand,
     };
     this.commands
+      .set('git', (args, ctx) => git(args, ctx, programs))
       .set('env', envCmd(programs))
       .set('timeout', timeoutCmd(programs))
       .set('find', findCmd(programs))
