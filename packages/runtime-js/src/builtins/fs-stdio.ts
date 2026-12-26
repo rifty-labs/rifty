@@ -39,17 +39,10 @@ function assertInput(syscall: string): StdinFdSource {
 export function closeStdin(): void {
   assertInput('close').close();
 }
-export function readStdinSync(
-  buffer: ArrayBufferView,
-  offset: number,
-  length: number,
-  position: number | null,
-): number {
+export function readStdinSync(length: number, position: number | null): Uint8Array {
   const source = assertInput('read');
   if (position !== null) throw fsError('ESPIPE', undefined, 'read');
-  const bytes = source.readSync(length);
-  bytesOf(buffer, offset, bytes.length).set(bytes);
-  return bytes.length;
+  return source.readSync(length);
 }
 /** {@link StdinFdSource.waitSync} of the process's fd 0. */
 export function waitStdinSync(ms: number): StdinState {

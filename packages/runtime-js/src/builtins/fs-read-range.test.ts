@@ -10,7 +10,7 @@ import { installRuntimeJsFsHandlers } from '../ipc/fs-handlers.ts';
 import { FS_RPC_CHUNK } from '../ipc/fs-rpc-protocol.ts';
 import { createTestSyncRpcFs } from '../ipc/sync-rpc-fs-test-api.ts';
 import { resetSyncMirror, setSyncMirror } from './fs-sync-mirror.ts';
-import { closeSync, openSync, read, readSync } from './fs.ts';
+import fs, { closeSync, openSync, read, readSync } from './fs.ts';
 
 const CALL = 64 * 1024;
 const MiB = 1 << 20;
@@ -93,6 +93,22 @@ const hosts: ReadonlyArray<[string, Host]> = [
 
 afterEach(() => resetSyncMirror());
 
+it.each([0, 896])('readvSync allocates for the %i bytes read, independent of capacity', (size) => {
+  setSyncMirror(ownerWith(pattern(size)));
+  const fd = openSync('/data/f.bin', 'r');
+  const views = [new Uint8Array(256), new Uint8Array(4 * MiB)];
+  try {
+    const before = process.memoryUsage().arrayBuffers;
+    const count = fs.readvSync(fd, views);
+    const allocated = process.memoryUsage().arrayBuffers - before;
+    expect(count).toBe(size);
+    // physical: observed 896 bytes max, margin 1170× (linux-x64, Node v24.16.0, 2026-12-26)
+    expect(allocated).toBeLessThan(MiB);
+  } finally {
+    closeSync(fd);
+  }
+});
+
 describe.each(hosts)('readSync(fd) by range — %s', (_name, host) => {
   it('per call ≤ the requested length + a constant; doubling the file ≤ ×1.1; whole read ≤ ×1.1 size', () => {
     const perCall: number[] = [];
@@ -164,6 +180,48 @@ describe('readSync(fd) over sync-RPC: a concurrent writer', () => {
       return value;
     });
   }
+
+  it('readvSync sees one range even when the file changes between views', () => {
+    const owner = ownerWith(new Uint8Array([1, 2, 3]));
+    let calls = 0;
+    setSyncMirror(
+      rpcWithHook(owner, () => {
+        calls++;
+        owner.writeFileSync('/data/f.bin', new Uint8Array([4, 5, 6, 7]));
+      }),
+    );
+    const fd = openSync('/data/f.bin', 'r');
+    const out = new Uint8Array(4);
+    try {
+      expect(fs.readvSync(fd, [out.subarray(0, 2), out.subarray(2)])).toBe(3);
+      expect([calls, ...out]).toEqual([1, 1, 2, 3, 0]);
+      expect(readSync(fd, out)).toBe(1);
+      expect(out[0]).toBe(7);
+    } finally {
+      closeSync(fd);
+    }
+  });
+
+  it('a failed second reply leaves both readvSync views and the offset intact', () => {
+    const owner = ownerWith(new Uint8Array(FS_RPC_CHUNK + 1).fill(9));
+    setSyncMirror(
+      rpcWithHook(owner, (n) => {
+        if (n === 2) throw new Error('reply lost');
+      }),
+    );
+    const fd = openSync('/data/f.bin', 'r');
+    const first = new Uint8Array(FS_RPC_CHUNK);
+    const last = new Uint8Array(1);
+    try {
+      expect(() => fs.readvSync(fd, [first, last])).toThrow('reply lost');
+      expect(first.every((b) => b === 0)).toBe(true);
+      expect(last[0]).toBe(0);
+      expect(readSync(fd, first)).toBe(FS_RPC_CHUNK);
+      expect(first[0]).toBe(9);
+    } finally {
+      closeSync(fd);
+    }
+  });
 
   it('a write between two calls is seen whole by the next call', () => {
     const owner = ownerWith(new Uint8Array(8).fill(1));
