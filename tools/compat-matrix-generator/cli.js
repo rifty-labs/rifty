@@ -417,7 +417,7 @@ const matrices = [
       [
         '`diff` / `--staged` / `--cached [<rev>]` / `diff <rev> [<path>]` / `diff <a> <b> [<path>]`',
         '⚠️',
-        'Correct tree selection: bare = index↔workdir tracked files, staged = tree↔index (unborn HEAD = empty tree), one ref = tree↔workdir with index-gated additions, two refs = tree↔tree. Pathspecs work with or without `--`; missing pathspecs yield an empty diff; trailing-slash directory pathspecs match descendants. `--name-only`, `--name-status`, and `--stat` are supported. Binary changes render `Binary files … differ`. Hunk body is structured LCS, NOT byte-exact git diff text',
+        "Correct tree selection: bare = index↔workdir tracked files, staged = tree↔index (unborn HEAD = empty tree), one ref = tree↔workdir with index-gated additions, two refs = tree↔tree. Pathspecs work with or without `--`; missing pathspecs yield an empty diff; trailing-slash directory pathspecs match descendants. `--name-only`, `--name-status`, and `--stat` are supported. Binary changes render `Binary files … differ`. The changed lines are git's, also where git does not look for the fewest (long files changed in many places). Not git's: no `index` line, no text after `@@ … @@`, no `\\ No newline at end of file` (a change of the last newline alone shows no hunk), and no indent heuristic: git may show an added or deleted block some lines away",
       ],
       [
         '`branch` / `listBranches` / `currentBranch` / `resolveRef`',
