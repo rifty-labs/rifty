@@ -16,7 +16,11 @@ Self-contained process/module/loader methods absent. Each = pure-JS over existin
 | feature (+since) | real path | anchor |
 |---|---|---|
 | Warning-file redirection | formatted warnings append to the configured file | process-warnings.ts |
-| `data:` URL ESM import v12.10 | parse mediatype, `;base64`→atob else %-decode+TextDecoder, route executeEsm; no network; frees pnpm 11.29.1's `pnpm dlx`/`pnpx`, which give every bin `NODE_OPTIONS=--import=data:…` | resolver.ts:129 |
+| `data:` URL ESM import v12.10 | parse mediatype, `;base64`→atob else %-decode+TextDecoder, route executeEsm; no network; frees pnpm 11.29.1's `pnpm dlx`/`pnpx`, which give every bin `NODE_OPTIONS=--import=data:…` | resolver.ts:187 |
+
+2026-12-26, Chromium COI Workbench at `d6eca04747`: `npx -y pnpm@11 dlx semver 1.2.3` (11.29.1) prints
+`1.2.3` in Node v24.16.0; rifty exits 1, `ModuleLoadError: Protocol in 'data:text/javascript,…' is not
+supported in M2`.
 
 2026-10-20 — ADR-0541 adds ordinary `emitWarning`: string/Error overloads,
 nextTick warning events and default stderr. Undici's lowercase `patch`
