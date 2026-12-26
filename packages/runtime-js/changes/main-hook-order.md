@@ -1,0 +1,1 @@
+- `node -r @babel/register app.js` and any other preloaded `require.extensions` hook get a main file with ES module syntax, or with an extension Node does not know, before its format is decided, as in Node; a main file a preload has already `require`d runs once.

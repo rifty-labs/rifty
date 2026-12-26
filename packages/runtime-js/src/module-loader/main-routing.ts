@@ -1,12 +1,11 @@
 /** Which of Node's two loaders takes the process's main module (`internal/modules/run_main`), and how. */
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
-import type { CjsLoaderDeps } from './cjs.ts';
+import { type CjsLoaderDeps, hasGuestHook } from './cjs.ts';
 import type { HookedLoading } from './hooked-loading.ts';
 import { filenameToUrl, mainImporter } from './module-url.ts';
 import type { CjsModule } from './registry.ts';
 import { type ResolvedModule, isTypeScriptFile, safeEndsWith } from './resolved-module-read.ts';
 import type { Resolver } from './resolver.ts';
-import { mainTypeScript } from './typescript-routes.ts';
 import type { TypeScriptSources } from './typescript-source.ts';
 
 /** After `--import`, Node hands its ES module loader every main: a module as any other to it. */
@@ -20,6 +19,11 @@ export function isEsmMain({ id, kind, packageType }: ResolvedModule): boolean {
     ? !safeEndsWith(id, '.cjs') && !(typeScript && safeEndsWith(id, '.cts'))
     : safeEndsWith(id, '.mjs') || (typeScript && safeEndsWith(id, '.mts'));
 }
+
+/** Of the rest, one that is no plain CommonJS and has a guest's `require.extensions` hook: `Module._load` calls it. */
+export const isHookedMain = (main: ResolvedModule, deps: CjsLoaderDeps): boolean =>
+  (main.typescript === true || main.kind === 'esm' || main.kind === 'unknown') &&
+  hasGuestHook(main.id, deps);
 
 /** A main by its path alone: after `--import` one that is not there is the ES module loader's to refuse. */
 export const mainAt = (path: string): ResolvedModule => ({
@@ -58,12 +62,8 @@ export function importedMain(main: ResolvedModule): ResolvedModule {
   return unknown ? { ...main, kind: 'unknown' } : main;
 }
 
-export const readMain = (
-  main: ResolvedModule,
-  sources: TypeScriptSources,
-  deps: CjsLoaderDeps,
-): ResolvedModule =>
-  importsEveryMain() ? sources.read(main, 'import') : mainTypeScript(main, sources, deps);
+export const readMain = (main: ResolvedModule, sources: TypeScriptSources): ResolvedModule =>
+  sources.read(main, importsEveryMain() || main.kind === 'esm' ? 'import' : 'require');
 
 /** The CommonJS record being made is the main's. `imported`: by the ES module loader, after `--import`. */
 export interface MainClaim {

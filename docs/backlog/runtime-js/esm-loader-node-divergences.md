@@ -46,6 +46,8 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
   linked (PR #1208 review).
 - `process.on('uncaughtException', (e, origin) => …)` for an ES module `.ts` main whose types are refused: origin
   `uncaughtException`; Node `unhandledRejection` (PR #1208 review).
+- `import.meta.main` of a main with top-level `await` that a `-r` preload `require`d (`ERR_REQUIRE_ASYNC_MODULE`,
+  caught): `true`; Node keeps the job that `require` made, `false` (2026-12-26, live Node v24.16.0).
 - `import('./dep%20name.mjs')`: the file named `dep%20name.mjs` (Node decodes: `dep name.mjs`).
 - a `.cts` file that `import` loaded names its frames by path; Node by `file://` URL (a `.cjs` one: path, both).
 - a nameless function inside an `export default` expression (`[() => {}]`, `(0, () => {})`) reads `__slots.default` in
@@ -71,11 +73,7 @@ Loud (throws where Node loads, or Node's error under another text):
   (PR #1208 review).
 - a replaced `Module.prototype._compile` is not called for an ES module that `require` loads (PR #1208 review).
 - `require`'s modules live in two registries, an ES module it loaded has no `require.cache` entry; Node has one
-  `Module._cache` and asks it first. Paths that miss it (PR #1208 review, rounds 1–3), each a second or a stale module:
-  a typeless `.ts` main with ES module syntax that was `require`d before a `.ts` hook was registered (a `-r` preload,
-  `Module.runMain`) goes to the hook and runs again; without a hook
-  `Module.runMain` of it makes a second record: `require.main` and `process.mainModule` change, the next `require` gives `{}`
-  (Node: the first record, its exports); after `delete require.cache[es]` a `.ts` hook
+  `Module._cache` and asks it first. Paths that miss it (PR #1208 review, rounds 1–3), each a stale module: after `delete require.cache[es]` a `.ts` hook
   registered since is not called and `require` gives the old module (`.mjs` alike). Fix the class, not a path:
   one record store.
 - a replaced `Module.prototype._compile` gets no text the stripper refuses (an `enum`) for a CommonJS `.ts`/`.cts` main or a
