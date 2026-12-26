@@ -1,8 +1,8 @@
 /**
- * The child of `no-coi-frontend-build-worker.ts`: `no-coi-child-entry.ts` from sources, less what
+ * The child of the frontend-build set (`no-coi-frontend-build-start.ts`): `no-coi-child-entry.ts` from sources, less what
  * the cut took out. The set's owner caches it as its composition's child entry, so every group it lists
  * is in the owner's requests; each item 5 cut deletes its line, or puts its absence group there, here
- * too. zlib's group, or `zlibAbsent`, comes from the worker's URL.
+ * too. zlib's group, or `zlibAbsent`, comes from the set's entry.
  */
 import {
   type BuiltinGroup,

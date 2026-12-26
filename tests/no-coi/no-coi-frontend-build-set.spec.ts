@@ -14,6 +14,7 @@ import {
   sources,
   stderrHead,
 } from './fixtures/frontend-build-project.ts';
+import { CAPABILITIES, type Capability } from './fixtures/frontend-build-set-capabilities.ts';
 import { repoPath } from './fixtures/repo-path.ts';
 import { expect, test } from './fixtures/test.ts';
 
@@ -35,7 +36,7 @@ import { expect, test } from './fixtures/test.ts';
  * the expected failure.
  * Node ran the lock's native esbuild 0.28.2 and Rollup 4.70.1; rifty its no-COI substitutes,
  * esbuild-wasm 0.28.0 and `@rollup/wasm-node` 4.70.1.
- * The same set without zlib (the worker's `?zlib=none`: `zlibAbsent` in owner and child; user,
+ * The same set without zlib (`no-coi-frontend-build-no-zlib-worker.ts`: `zlibAbsent` in owner and child; user,
  * 2026-12-19: zlib is the host's choice): a project with `build.reportCompressedSize: false` builds
  * as Node's; under Vite's default config the build ends as Node's does when `zlib.gzip` throws there.
  * Web streams are left out of every run: rifty's own I/O reads the host's classes (ADR-0621
@@ -48,72 +49,8 @@ const NO_INSTALL = refusal('sandbox.toolchain.install', 'npm install', 'npm-inst
 const CHILD_MODULE = 'tests/no-coi/fixtures/no-coi-frontend-build-child.ts';
 const PROGRAM_MODULE = 'tests/no-coi/fixtures/no-coi-frontend-build-program.ts';
 const WORKER = 'tests/no-coi/fixtures/no-coi-frontend-build-worker.ts';
-
-/**
- * Source files that make each capability, as repo paths. Start: the cut plan's attribution
- * (`caps.mjs`), owner realm only (no SW files). Not net: `io/src/preview-protocol.ts`, re-exported
- * by io's index. Not shell: exec lookup, which stays with child processes (cut plan §3 PR 5): the
- * executor over it (`exec-commands.ts`; sh is a part handed in), `#!`/PATH (`executable-file.ts`,
- * `program-dirs.ts`) and the names it reads (`command-names.ts`). Exec lookup imports nothing of the
- * shell; what it starts as sh, sh preflights (`sh-file.ts`, shell). npm installer as
- * #934's packed guard draws it: every npm-client source but what reads an installed tree, a new
- * file the installer's until listed.
- * QuickJS's prebundled deps need no pattern: only `builtins/vm/` imports them.
- * zlib: the engine and its WASM, the group and `node:zlib`'s module; io's lib/zlib.js
- * (`node-zlib.js`), `createNodeZlib` and the constants table (ADR-0616: only what composes zlib imports them).
- * fetch: Node's (undici's classes, its network, the installer that composes it in a generic realm).
- * Not what every realm keeps around it (`fetch-globals.ts`: the host's fetch, web streams, the
- * streaming-Wasm ceiling), nor io's `host-fetch.ts` (rifty's own resource I/O).
- * readline: Node's lib/readline (generated), its bindings and string width, the group.
- * web streams: Node's (generated), their binding over the root core, `node:stream/web`'s module,
- * their transfer between realms, the group. Not what rifty's own I/O reads (the host's classes).
- * twin preparation: the owner's (each launch, the kernel's `twin.prepare`), the child's half (its
- * hook and the rules module it loads at each launch), the catalogue hook. Not the trigger test its
- * absence keeps (`no-coi-twin-detection.ts`, shadow-registry's `twin-triggers.ts`), nor twin delivery
- * (npm-client, the installer's).
- */
-const CAPABILITIES = {
-  net: [
-    /^packages\/net\/src\/(?!sqlite\/)/,
-    /^packages\/workbench\/src\/workers\/(?:resident-node-entry|no-coi-net)\.ts$/,
-  ],
-  shell: [
-    /^packages\/shell\/src\/(?!commands\/_?git|(?:exec-commands|executable-file|program-dirs|command-names)\.ts$)/,
-    /^packages\/workbench\/src\/workers\/no-coi-project-(?:command|shell)\.ts$/,
-    /^packages\/workbench\/src\/glue\/run-nested-shell-command\.ts$/,
-  ],
-  'OPFS storage': [/^packages\/vfs\/src\/opfs/],
-  vm: [
-    /^packages\/runtime-js\/src\/builtins\/vm\/(?!callsite-projection\.ts$|engine-name\.ts$)/,
-    /^packages\/runtime-js\/src\/builtins\/groups\/vm\.ts$/,
-  ],
-  WASI: [
-    /^packages\/runtime-wasi\/src\//,
-    /^packages\/runtime-js\/src\/builtins\/(?:wasi|groups\/wasi)\.ts$/,
-  ],
-  'npm installer': [
-    /^packages\/npm-client\/src\/(?!(?:installed|package-bin|lockfile-lookup|dep-snapshot-envelope|tarball-integrity|semver|npm-alias|overrides|internal\/shadow\/(?:planner|registry-projection|schema-one-identity|admission|runtime-tier))\.ts$)/,
-    /^packages\/workbench\/src\/(?:glue\/(?:registry-fetch|npm-shell-command)|workers\/no-coi-(?:toolchain-install|install-claims))\.ts$/,
-  ],
-  zlib: [
-    /^packages\/runtime-js\/src\/zlib-engine\//,
-    /^packages\/runtime-js\/src\/builtins\/(?:groups\/)?zlib\.ts$/,
-    /^packages\/io\/src\/streams\/(?:zlib\.ts|node\/zlib-constants\.ts|node\/generated\/node-zlib\.js)$/,
-  ],
-  fetch: [/^packages\/runtime-js\/src\/builtins\/(?:fetch\/|fetch-keepalive\.ts$)/],
-  readline: [
-    /^packages\/runtime-js\/src\/builtins\/(?:readline(?:\.ts$|\/)|groups\/readline\.ts$)/,
-  ],
-  'web streams': [
-    /^packages\/io\/src\/streams\/(?:web-streams\.ts|node\/web\.ts|node\/generated\/node-webstreams\.js)$/,
-    /^packages\/runtime-js\/src\/(?:internal\/web-stream-transfer\.ts|builtins\/(?:stream-web|groups\/web-streams)\.ts)$/,
-  ],
-  'twin preparation': [
-    /^packages\/workbench\/src\/workers\/no-coi-(?:twin-preparation|twin-rules)\.ts$/,
-    /^packages\/runtime-js\/src\/module-loader\/twin-substitution\.ts$/,
-  ],
-} satisfies Record<string, readonly RegExp[]>;
-type Capability = keyof typeof CAPABILITIES;
+const NO_ZLIB_WORKER = 'tests/no-coi/fixtures/no-coi-frontend-build-no-zlib-worker.ts';
+const COMMAND_WORKER = 'tests/no-coi/fixtures/no-coi-frontend-build-command-worker.ts';
 
 /**
  * The kernel's process manager and Worker stdio: no process exists before a program runs, so they
@@ -163,8 +100,8 @@ const node = JSON.parse(
 
 /** One composition of the set, the project config it builds with and Node's end of that build. */
 interface SetRun {
-  /** The worker URL's query: which composition. */
-  readonly query: string;
+  /** The set's worker entry: which composition. */
+  readonly worker: string;
   /** Composed, so requested whatever `STILL_FETCHED` says. */
   readonly composed: ReadonlySet<Capability>;
   readonly config: Readonly<Record<string, string>>;
@@ -173,12 +110,12 @@ interface SetRun {
   readonly decoded?: true;
 }
 const SET: SetRun = {
-  query: '',
+  worker: WORKER,
   composed: new Set(['zlib']),
   config: {},
   node: { exitCode: 0, dist: node.dist },
 };
-const NO_ZLIB_SET = { query: '?zlib=none', composed: new Set<Capability>() };
+const NO_ZLIB_SET = { worker: NO_ZLIB_WORKER, composed: new Set<Capability>() };
 
 test.beforeAll(() => {
   const dir = mkdtempSync(join(tmpdir(), 'rifty-frontend-build-'));
@@ -221,7 +158,7 @@ async function buildSet(
   // In creation order: the page spawns the owner, the owner each child, all from the set's worker.
   const workers: Worker[] = [];
   page.on('worker', (worker) => {
-    if (repoPath(worker.url()) === WORKER) workers.push(worker);
+    if (repoPath(worker.url()) === set.worker) workers.push(worker);
   });
   // A Brotli snapshot reaches rifty as the tar its server's `content-encoding: br` decoded to: the
   // browser decodes it, rifty reads the response (no `decompressHost`).
@@ -243,7 +180,7 @@ async function buildSet(
         toolchain: { workerUrl: `/@fs${root}/${worker}` },
       });
     },
-    { root, worker: `${WORKER}${set.query}` },
+    { root, worker: set.worker },
   );
   const run = async () => {
     const result = await sandbox.evaluate(
@@ -339,7 +276,7 @@ async function buildSet(
       PROGRAM_MODULE,
       CHILD_MODULE,
       'apps/playground/frontend-build-snapshot.tar.gz',
-      WORKER,
+      set.worker,
     ]),
   );
   // The set's composition, not the stock one: the stock owner, program and child modules never asked.
@@ -464,7 +401,7 @@ test("the frontend-build set without zlib, Vite's default config: the build fail
 /**
  * A tree that needs a twin: rollup's own native binding (npm's, not the shim rifty's producer writes),
  * loaded where the composition has twin preparation's absence. Each way in: the owner's launch
- * (`runBin`), a child's launch, a project command's node (the set's `?command`), and, under an owner
+ * (`runBin`), a child's launch, a project command's node (the set with it, `no-coi-frontend-build-command-worker.ts`), and, under an owner
  * with net and without the part (`no-coi-base-composition-worker.ts`: the stock program), `startBin`
  * and the kernel's `twin.prepare` from a child whose own module asks the owner (the stock child).
  */
@@ -474,7 +411,7 @@ const BASE_WORKER = 'tests/no-coi/fixtures/no-coi-base-composition-worker.ts';
 async function needsTwin(page: Page, worker: string) {
   await page.goto('/no-coi-harness.html');
   return page.evaluate(
-    async ({ root, worker, tree, net }) => {
+    async ({ root, worker, tree, net, composesCommand }) => {
       const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
       const sandbox = await createSandbox({
         requireCrossOriginIsolation: false,
@@ -507,7 +444,7 @@ child.on('close', (code) => require('node:fs').writeFileSync('child.json', JSON.
           args: [],
         });
         const child = JSON.parse(await sandbox.fs.readFile(`${cwd}/child.json`, 'utf8'));
-        const command = worker.endsWith('?command')
+        const command = composesCommand
           ? await sandbox
               .project({ root: cwd })
               .run('node node_modules/probe/native.cjs')
@@ -535,7 +472,13 @@ child.on('close', (code) => require('node:fs').writeFileSync('child.json', JSON.
         sandbox.dispose();
       }
     },
-    { root, worker, tree: rollupFiles(), net: worker === BASE_WORKER },
+    {
+      root,
+      worker,
+      tree: rollupFiles(),
+      net: worker === BASE_WORKER,
+      composesCommand: worker === COMMAND_WORKER,
+    },
   );
 }
 
@@ -545,7 +488,7 @@ test('the frontend-build set without twin preparation: a native package that nee
 }) => {
   test.skip(browserName !== 'chromium', 'chromium lane: as the set rows');
   test.setTimeout(120_000);
-  const result = await needsTwin(page, `${WORKER}?command`);
+  const result = await needsTwin(page, COMMAND_WORKER);
   expect(result.coi).toBe(false);
   // Soft: each way in reports on its own.
   expect.soft(result.owner).toEqual({ name: 'NotImplementedError', message: NO_TWINS });
