@@ -18,7 +18,8 @@ ${body}
 export default runPrograms({
   'fs.js': program("require('node:fs').stat('.', boom);"),
   'child-output.js': program(
-    "require('node:child_process').spawn(process.execPath, ['-v']).stdout.on('data', boom).on('end', () => say('end'));",
+    // `once`: Node's `-v` comes in one read or in two.
+    "require('node:child_process').spawn(process.execPath, ['-v']).stdout.once('data', boom).on('end', () => say('end'));",
   ),
   'http-response.js': program(`const http = require('node:http');
 const server = http.createServer((req, res) => res.end('body')).listen(0, () => {
