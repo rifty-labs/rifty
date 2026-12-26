@@ -1,30 +1,32 @@
 import { normalizePath } from '@riftydev/vfs/internal';
 import {
   URLConstructor,
+  fileURLFromResolvedPath,
   fileURLToPathPosix,
   hasEncodedPathSeparator,
 } from '../internal/posix-file-url.ts';
 import { ModuleLoadError } from './errors.ts';
 
 /** The file a `file:` URL names; its query and hash are not part of it. */
-export function fileUrlToVfsPath(specifier: string, fromFile: string): string {
+export const fileUrlToVfsPath = (url: string): string =>
+  normalizePath(fileURLToPathPosix(importUrl(url, '/')));
+
+/** A relative or absolute specifier that names another file as a URL than as a path. */
+export const isMarkedPath = (text: string): boolean => /^\.{0,2}\/.*[?#%\\]/s.test(text);
+
+/** The URL a `file:` specifier is, or a relative or absolute one in `fromFile`. */
+export function importUrl(specifier: string, fromFile: string): URL {
   let url: URL;
   try {
-    url = new URLConstructor(specifier);
-  } catch (err) {
-    const msg = (err as Error).message ?? String(err);
-    throw new ModuleLoadError(
-      'UNSUPPORTED_PROTOCOL',
+    url = new URLConstructor(
       specifier,
-      `Invalid file URL '${specifier}': ${msg}`,
-      fromFile,
+      isMarkedPath(specifier) ? fileURLFromResolvedPath(fromFile) : undefined,
     );
-  }
-  if (url.protocol !== 'file:') {
+  } catch (err) {
     throw new ModuleLoadError(
       'UNSUPPORTED_PROTOCOL',
       specifier,
-      `Protocol in '${specifier}' is not supported in M2.`,
+      `Invalid file URL '${specifier}': ${(err as Error).message}`,
       fromFile,
     );
   }
@@ -35,6 +37,5 @@ export function fileUrlToVfsPath(specifier: string, fromFile: string): string {
     error.code = 'ERR_INVALID_MODULE_SPECIFIER';
     throw error;
   }
-  const pathname = fileURLToPathPosix(url);
-  return normalizePath(pathname.startsWith('/') ? pathname : `/${pathname}`);
+  return url;
 }

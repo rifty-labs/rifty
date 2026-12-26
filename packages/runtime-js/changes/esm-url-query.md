@@ -1,0 +1,3 @@
+- An ES module is one instance per URL, as in Node: `import(url + '?t=' + Date.now())`, `./m.mjs?a` and `#h` read and run the file again; `import.meta.url`, `import.meta.resolve` and stack frames keep the query (ADR-0686).
+- Relative and absolute `import` specifiers are percent-decoded. An `import` no longer names a file with a literal `?`, `#` or `%` in its name (`./q?x.mjs`): write `%3F`, `%23`, `%25`.
+- Under `module.registerHooks()` a CommonJS file that left `require.cache` runs again for a new URL (it was `NotImplementedError('module-loader.url-instance')`), and a JSON file is read anew.

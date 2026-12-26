@@ -1,7 +1,6 @@
 import { dirname } from '@riftydev/vfs/internal';
 import { HostFunction } from '../internal/host-function.ts';
 import { importSettled, importStarted } from '../internal/pending-imports.ts';
-import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { hasURLScheme } from '../internal/url-scheme.ts';
 import { ModuleLoadError } from './errors.ts';
 import { collectLinkedJobs } from './esm-job-linker.ts';
@@ -30,6 +29,7 @@ import {
 import { routeConstructor } from './function-import-routing.ts';
 import { dynamicImportAttributes } from './import-attributes.ts';
 import { metaResolveRequest } from './import-meta-resolve-parent.ts';
+import { moduleUrl } from './module-url.ts';
 import { guestFunction } from './realm-function.ts';
 import { moduleKey } from './resolved-module-read.ts';
 
@@ -345,9 +345,7 @@ function factoryArguments(
     const request = metaResolveRequest(specifier, parent, resolved.id);
     if ('href' in request) return request.href;
     const dependency = locate(request.specifier, request.from);
-    return dependency.kind === 'builtin'
-      ? dependency.id
-      : fileURLFromResolvedPath(dependency.id).href;
+    return dependency.kind === 'builtin' ? dependency.id : moduleUrl(dependency);
   };
   return [
     dynamicImport,
@@ -355,7 +353,7 @@ function factoryArguments(
     job.record.slots,
     importStatic,
     () => rebuildExports(job.record),
-    resolved.url ?? fileURLFromResolvedPath(resolved.id).href,
+    moduleUrl(resolved),
     dirname(resolved.id),
     resolved.id,
     deps.isNodeMain?.(moduleKey(resolved)) === true,

@@ -1,14 +1,14 @@
+import { parse as acornParse } from 'acorn';
+import { currentJob } from './esm-job-state.ts';
+import type { EsmJob, EsmLoaderDeps } from './esm-job-types.ts';
+import { isLineTerminator, topLevelAwaitSites } from './esm-tla-sites.ts';
 /**
  * Node's unsettled top-level await warnings (ADR-0594): V8
  * `GetStalledTopLevelAwaitMessages` from the entry — a module suspended in its own
  * body is reported, else its static imports are searched, each module once — each
  * printed as Node's `GetErrorSource` + `FormatErrorMessage` (empty reason).
  */
-import { parse as acornParse } from 'acorn';
-import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
-import { currentJob } from './esm-job-state.ts';
-import type { EsmJob, EsmLoaderDeps } from './esm-job-types.ts';
-import { isLineTerminator, topLevelAwaitSites } from './esm-tla-sites.ts';
+import { moduleUrl } from './module-url.ts';
 import { moduleKey } from './resolved-module-read.ts';
 
 /** Node's `kUnderlineBufsize`. */
@@ -61,7 +61,7 @@ function warning(job: EsmJob, site: number): string {
   let lineEnd = lineStart;
   while (lineEnd < source.length && !isLineTerminator(source.charCodeAt(lineEnd))) lineEnd++;
   const sourceLine = source.slice(lineStart, lineEnd);
-  const url = job.resolved.url ?? fileURLFromResolvedPath(job.resolved.id).href;
+  const url = moduleUrl(job.resolved);
   return `Warning: Detected unsettled top-level await at ${url}:${line}\n${sourceLine}\n${underline(sourceLine, position - lineStart)}\n\n\n`;
 }
 

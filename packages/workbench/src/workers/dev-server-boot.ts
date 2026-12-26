@@ -59,7 +59,8 @@ async function bootNodeServer(
 
   // `cfg` carries guest paths (ADR-0531): the entry as `pwd`/diagnostics name it.
   log(`[workbench/worker] starting server ${cfg.entryPath} on port ${cfg.port}…\n`, 'stdout');
-  await loader.import(cfg.entryPath, `${cfg.root}/__entry__.mjs`);
+  // From itself: the process's entry is a path, not a URL.
+  await loader.import(cfg.entryPath, cfg.entryPath);
   await waitForListeningPort(cfg.port, 10_000);
   log(`[workbench/worker] server is listening on internal port ${cfg.port}\n`, 'stdout');
 }

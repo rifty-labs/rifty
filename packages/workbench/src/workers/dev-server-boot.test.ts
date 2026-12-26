@@ -122,6 +122,23 @@ describe('node-server boot', () => {
     );
   });
 
+  it('runs the entry its path names as written: `#`, `?` and `%` are no URL', async () => {
+    const root = '/bu-devboot/c#';
+    const cfg = {
+      ...nodeServerConfig(root, 4474, ''),
+      entryPath: `${root}/50%?/server.js`,
+      seedFiles: { [`${root}/50%?/server.js`]: NODE_SERVER_ENTRY },
+    };
+    const sinks = makeSinks();
+
+    await bootDevServer({
+      cfg,
+      publishSnapshot: sinks.publishSnapshot,
+      log: sinks.log,
+    });
+    expect(sinks.logs.join('')).toContain('bu-entry-console-routed');
+  });
+
   it('fails loudly when the entry never starts listening on the routed port', async () => {
     const root = '/bu-devboot/silent';
     const cfg = nodeServerConfig(root, 4472, 'export const neverListens = true;\n');

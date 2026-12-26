@@ -29,6 +29,18 @@ for (const [id, w] of ['3px', '5px'].entries()) {
 writeFileSync(at('./one.cjs'), 'module.exports = {};');
 const cjs = await Promise.all(['', '?1', '?2'].map((q) => import(`./one.cjs${q}`)));
 console.log('CommonJS', new Set(cjs.map((m) => m.default)).size);
+const { createRequire } = await import('node:module');
+delete createRequire(import.meta.url).cache[at('./one.cjs').pathname];
+const fresh = await Promise.all(['', '?1', '?3'].map((q) => import(`./one.cjs${q}`)));
+console.log(
+  'gone from require.cache',
+  fresh.map((m) => m.default === cjs[0].default),
+);
+const json = async (q) => (await import(`./edited.json${q}`, { with: { type: 'json' } })).default;
+writeFileSync(at('./edited.json'), '"old"');
+const values = [await json(''), await json('?1')];
+writeFileSync(at('./edited.json'), '"new"');
+console.log('JSON', values, await json(''), await json('?1'), await json('?2'));
 writeFileSync(at('./cycle.cjs'), "require('./cycle.mjs');");
 writeFileSync(at('./cycle.mjs'), "import './cycle.cjs?1';");
 console.log('cycle', await import('./cycle.cjs').catch((error) => error.code));

@@ -73,7 +73,6 @@ export interface CjsLoaderDeps {
    * a synthetic default facade, or the exact `"module.exports"` binding.
    */
   loadSync(resolved: ResolvedModule, parent?: CjsModule): unknown;
-  loadAsync(id: string): Promise<import('./namespace-box.ts').NamespaceBox>;
   loadAsyncResolved(resolved: ResolvedModule): Promise<import('./namespace-box.ts').NamespaceBox>;
   resolve(
     specifier: string,
@@ -192,7 +191,7 @@ export function createDynamicImport(filename: string, deps: CjsLoaderDeps) {
     try {
       const name = toDynamicImportSpecifier(specifier);
       const dep = deps.resolve(name, filename, true, undefined, dynamicImportAttributes(options));
-      const box = dep.hooked === undefined ? deps.loadAsync(dep.id) : deps.loadAsyncResolved(dep);
+      const box = deps.loadAsyncResolved(dep);
       return (await box).namespace;
     } finally {
       importSettled();

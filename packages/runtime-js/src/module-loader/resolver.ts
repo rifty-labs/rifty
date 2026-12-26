@@ -2,9 +2,10 @@ import { isBuiltinSpecifier, isNodeBuiltinSpecifier } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
 import { basename, dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { linkView } from '@riftydev/vfs/internal';
+import { fileURLToPathPosix } from '../internal/posix-file-url.ts';
 import { hasURLScheme } from '../internal/url-scheme.ts';
 import { ModuleLoadError, pathNotExported } from './errors.ts';
-import { fileUrlToVfsPath } from './import-url.ts';
+import { importUrl, isMarkedPath } from './import-url.ts';
 import {
   ERR_MODULE_NOT_FOUND,
   ERR_PACKAGE_NOT_FOUND,
@@ -90,9 +91,13 @@ export interface ResolverOptions {
   readonly precomputedAnalysis?: ModuleAnalysisLookup;
 }
 
-export type ResolvedPath =
+export type ResolvedPath = (
   | { readonly kind: 'builtin'; readonly id: string }
-  | { readonly kind: 'file'; readonly path: string; readonly canonical: boolean };
+  | { readonly kind: 'file'; readonly path: string; readonly canonical: boolean }
+) & {
+  /** Query and hash an `import` gave it. */
+  readonly suffix?: string;
+};
 
 export interface Resolver {
   resolve(specifier: string, opts: ResolveOptions): ResolvedModule;
@@ -157,7 +162,7 @@ export function createResolver(
     const id = esm ? undefined : canonicalPathCache[p];
     return { kind: 'file', path: id ?? p, canonical: id !== undefined };
   };
-  const resolvePath = (specifier: string, opts: ResolveOptions): ResolvedPath => {
+  const resolveFile = (specifier: string, opts: ResolveOptions): ResolvedPath => {
     if (specifier.startsWith('node:') || isBuiltinSpecifier(specifier)) {
       const prefixed = specifier.startsWith('node:');
       const name = prefixed ? specifier.slice(5) : specifier;
@@ -188,18 +193,8 @@ export function createResolver(
         opts.fromFile,
       );
     }
-    if (opts.esm && hasURLScheme(specifier, 'file')) {
-      const filePath = fileUrlToVfsPath(specifier, opts.fromFile);
-      const resolved = !opts.exact
-        ? resolveAsFileOrDir(vfs, pkgCache, filePath, IMPORT_RESOLUTION)
-        : vfs.statSyncOrNull(filePath)?.isFile
-          ? filePath
-          : null;
-      if (resolved === null) {
-        throw importNotFound(vfs, pkgCache, filePath, opts.fromFile, fromDir);
-      }
-      return fileTarget(resolved, opts.esm);
-    }
+    if (opts.exact && isAbsolute(specifier) && !vfs.statSyncOrNull(specifier)?.isFile)
+      throw importNotFound(vfs, pkgCache, specifier, opts.fromFile, fromDir);
 
     if (specifier.startsWith('#')) {
       const order = orderFor(opts.esm);
@@ -273,6 +268,23 @@ export function createResolver(
     if (memo) resolveCache.set(resolveKey, filePath);
     return fileTarget(filePath, opts.esm);
   };
+  /** The path an `import` names is a URL's; the entry's, and a file's own given back, is as written. */
+  const resolvePath = (specifier: string, opts: ResolveOptions): ResolvedPath => {
+    const { fromFile } = opts;
+    const named = hasURLScheme(specifier, 'file') || isMarkedPath(specifier);
+    if (!named || !opts.esm || opts.main || specifier === fromFile)
+      return resolveFile(specifier, opts);
+    const url = importUrl(specifier, fromFile);
+    const suffix = url.search + url.hash;
+    try {
+      const found = resolveFile(fileURLToPathPosix(url), opts);
+      return suffix === '' ? found : { ...found, suffix };
+    } catch (error) {
+      const missing = error as { url?: string };
+      if (missing.url) missing.url += suffix;
+      throw error;
+    }
+  };
   return {
     clearCaches() {
       pkgCache.clear();
@@ -296,7 +308,9 @@ export function createResolver(
       if (target.kind === 'builtin') {
         return { id: target.id, kind: 'builtin', source: '', packageRoot: null };
       }
-      return finish(target.path, opts.main ? 'main' : opts.esm ? 'import' : 'require');
+      const found = finish(target.path, opts.main ? 'main' : opts.esm ? 'import' : 'require');
+      const { suffix } = target;
+      return suffix === undefined ? found : { ...found, suffix };
     },
   };
 
