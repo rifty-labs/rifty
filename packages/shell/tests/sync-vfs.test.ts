@@ -27,3 +27,10 @@ it('rejects relative link paths before the injected namespace walks ..', async (
   expect(both).toEqual([refusal, refusal]);
   expect((await fs.readdir('/')).map(({ name }) => name)).toEqual(['a', 'd']);
 });
+
+it('refuses an empty or NUL target and takes no name', async () => {
+  const fs = syncVfs(new MemoryFsSync());
+  await expect(fs.symlink('', '/empty')).rejects.toMatchObject({ code: 'ENOENT' });
+  await expect(fs.symlink('a\0', '/nul')).rejects.toMatchObject({ code: 'ERR_INVALID_ARG_VALUE' });
+  expect(await fs.readdir('/')).toEqual([]);
+});

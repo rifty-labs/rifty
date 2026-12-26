@@ -22,10 +22,35 @@ async function perFile(origin: FileSystemDirectoryHandle) {
   return { refusal, plain, missing };
 }
 
+/** A committed target changed on disk is refused, never answered from the index. */
+async function damagedTarget(origin: FileSystemDirectoryHandle) {
+  const root = await origin.getDirectoryHandle(crypto.randomUUID(), { create: true });
+  const { vfs, fsSync } = await installOpfsFs(root, { layout: 'replica' });
+  await vfs.symlink('committed', '/link');
+  const segments = await root.getDirectoryHandle('.rifty-replica-v1');
+  let changed = 0;
+  for await (const [name, handle] of segments.entries()) {
+    if (!name.startsWith('segment-')) continue;
+    const file = handle as FileSystemFileHandle;
+    const text = await (await file.getFile()).text();
+    const at = text.indexOf('committed');
+    if (at < 0) continue;
+    const writer = await file.createWritable({ keepExistingData: true });
+    await writer.write({ type: 'write', position: at, data: 'C' });
+    await writer.close();
+    changed++;
+  }
+  const answer = await vfs.readlink('/link').catch(code);
+  fsSync.closeAll();
+  return { changed, damaged: answer };
+}
+
 async function run(name: string, reopen: boolean) {
   const origin = await navigator.storage.getDirectory();
   const root = await origin.getDirectoryHandle(name, { create: !reopen });
-  const files = reopen ? undefined : await perFile(origin);
+  const files = reopen
+    ? undefined
+    : { ...(await perFile(origin)), ...(await damagedTarget(origin)) };
   const { fsSync, vfs, layoutIssue } = await installOpfsFs(root, { layout: 'replica' });
   const view = asyncVfs();
   if (!view || layoutIssue) throw new Error(layoutIssue?.summary ?? 'no paired view');
@@ -50,6 +75,7 @@ async function run(name: string, reopen: boolean) {
   const before = {
     ...files,
     barrier: await vfs.readlink('/bin/broken'),
+    empty: await view.symlink('', '/alias/empty').catch(code),
     occupied: await view.symlink('other', '/alias/tool').catch(code),
     nonLink: await view.readlink('/cli').catch(code),
     parent: await vfs.readlink('/alias/tool').catch(code),

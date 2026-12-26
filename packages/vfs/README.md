@@ -19,8 +19,10 @@ An occupied name gives `EEXIST`. Reading a non-link gives `EINVAL`, a missing en
 The realm view (`asyncVfs()`) follows parent links. Raw stores report `ELINK` for those parents (ADR-0596).
 
 The paired replica persists a link before its creation promise resolves. Its
-`readlink` reads committed metadata. Standalone per-file OPFS rejects creation
-with `NotImplementedError('opfs.files.symlink')`.
+`readlink` reads the named link's committed target. As in every call of the realm
+view, parent links are followed in the live tree, which a failed write can leave
+ahead. Standalone per-file OPFS rejects creation with
+`NotImplementedError('opfs.files.symlink')`.
 
 ## `#!` lines
 

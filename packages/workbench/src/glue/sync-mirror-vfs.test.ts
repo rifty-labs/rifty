@@ -213,3 +213,50 @@ it('rejects relative link paths before the mirror walks ..', async () => {
   expect(both).toEqual([refusal, refusal]);
   expect((await fs.readdir('/')).map(({ name }) => name)).toEqual(['a', 'd']);
 });
+
+it('takes .. after a link as Node in every call: the same name beside the link stays', async () => {
+  const host = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const root = await host.mkdtemp(`${tmpdir()}/mirror-walk-`);
+  resetSyncMirror();
+  const replace = async (fs: typeof host | SyncMirrorVfs, dir: string) => {
+    await fs.mkdir(`${dir}/real/sub`, { recursive: true });
+    await fs.symlink('real/sub', `${dir}/alias`);
+    await fs.symlink('beside', `${dir}/tool`);
+    await fs.symlink('old', `${dir}/alias/../tool`);
+    await fs.rm(`${dir}/alias/../tool`);
+    await fs.symlink('new', `${dir}/alias/../tool`);
+    await fs.writeFile(`${dir}/alias/../new`, 'text');
+    await fs.chmod(`${dir}/alias/../new`, 0o755);
+    await fs.utimes(`${dir}/alias/../new`, 1, 1);
+    await fs.mkdir(`${dir}/alias/../made`);
+    return [
+      await fs.readlink(`${dir}/tool`),
+      await fs.readlink(`${dir}/real/tool`),
+      ((await fs.stat(`${dir}/alias/../tool`)).mode ?? 0) & 0o777,
+      new TextDecoder().decode(await fs.readFile(`${dir}/alias/../tool`)),
+      (await fs.readdir(`${dir}/alias/..`)).map((entry) =>
+        typeof entry === 'string' ? entry : entry.name,
+      ),
+    ];
+  };
+  try {
+    const expected = await replace(host, root);
+    expect(expected.slice(0, 2)).toEqual(['beside', 'new']);
+    const fs = new SyncMirrorVfs();
+    expect(await replace(fs, '/p')).toEqual(expected);
+    expect(await fs.exists('/p/alias/../made')).toBe(true);
+    expect(await fs.readFileText('/p/alias/../new')).toBe('text');
+    expect(await new Response(await fs.openReadable('/p/alias/../new')).text()).toBe('text');
+  } finally {
+    await host.rm(root, { recursive: true });
+  }
+});
+
+it('refuses an empty or NUL target and takes no name', async () => {
+  resetSyncMirror();
+  const fs = new SyncMirrorVfs();
+  await expect(fs.symlink('', '/empty')).rejects.toMatchObject({ code: 'ENOENT' });
+  await expect(fs.symlink('a\0', '/nul')).rejects.toMatchObject({ code: 'ERR_INVALID_ARG_VALUE' });
+  expect(await fs.readdir('/')).toEqual([]);
+});
