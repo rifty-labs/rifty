@@ -9,9 +9,13 @@ import { registryLockFile } from '../registry-locks/locks.ts';
 // whose global keeps the browser's names. A module that asks for `XMLHttpRequest` by its bare name
 // gets Node's answer there: axios took its browser adapter, past the project's own server.
 
-const detect = `console.log(new Error('at').stack.split('\\n')[1].replace(/.*[/(]([^/]+:\\d+:\\d+).*/, '$1')); const seen = () => typeof XMLHttpRequest;
+const detect = `const seen = () => typeof XMLHttpRequest;
 console.log(seen(), 'undefined' != typeof XMLHttpRequest, String(seen));
 try { new XMLHttpRequest(); console.log('made'); } catch { console.log('in Node'); }
+`;
+/** Where a frame of line 2 says it is, in a module that asks for `name`. */
+const place = (name: string) => `const known = typeof ${name};
+console.log(known, new Error('at').stack.split('\\n')[1].match(/:\\d+:\\d+/)[0]);
 `;
 const serve = `const server = createServer((req, res) => {
   let body = '';
@@ -23,10 +27,14 @@ const serve = `const server = createServer((req, res) => {
 }).listen(3417);
 await new Promise((resolve) => server.on('listening', resolve));
 const url = 'http://localhost:3417';
-console.log(axios.getAdapter(axios.defaults.adapter).name);
-console.log((await axios.get(url, { params: { q: 1 } })).data);
-console.log((await axios.post(url + '/p', { a: 1 })).data);
-await axios.get(url + '/gone').catch((error) => console.log(error.code, error.response?.status));
+try {
+  console.log(axios.getAdapter(axios.defaults.adapter).name);
+  console.log((await axios.get(url, { params: { q: 1 } })).data);
+  console.log((await axios.post(url + '/p', { a: 1 })).data);
+  await axios.get(url + '/gone').catch((error) => console.log(error.code, error.response?.status));
+} catch (error) {
+  console.log(String(error));
+}
 await new Promise((resolve) => server.close(resolve));
 `;
 /** Node 24.16.0's output of both axios programs, on `npm ci` of the lock. */
@@ -48,6 +56,10 @@ ${serve}`,
   'strict.cjs': `'use strict'; ${detect}`,
   'detect.mjs': detect,
   'await.mjs': `await null;\n${detect}`,
+  'place.cjs': place('XMLHttpRequest'),
+  // rifty's own offset of an ES module's lines (compat modules.md) is the same in both.
+  'place.mjs': place('XMLHttpRequest'),
+  'plain.mjs': place('XMLHttpRequesT'),
   // A package's own binding.
   'own.cjs': `const { XMLHttpRequest } = { XMLHttpRequest: class Own {} };
 console.log(typeof XMLHttpRequest, XMLHttpRequest.name);
@@ -102,7 +114,7 @@ test("a module's bare XMLHttpRequest is Node's in the embedder's Worker, which k
           sandbox.runtime.eval("await require('/app/axios.cjs'); void 0"),
         );
         const binPath = '/app/node_modules/.bin/ask';
-        await sandbox.fs.writeFile(binPath, "#!/usr/bin/env node\nrequire('../../axios.cjs');\n");
+        await sandbox.fs.writeFile(binPath, "#!/usr/bin/env node\nimport('../../axios.cjs');\n");
         const bin = await printed(sandbox.toolchain.runBin({ cwd: '/app', binPath, args: [] }));
         const commands: string[] = [];
         const project = sandbox.project({ root: '/app' });
@@ -135,13 +147,24 @@ test("a module's bare XMLHttpRequest is Node's in the embedder's Worker, which k
     native = programs.map((name) =>
       name.startsWith('axios.')
         ? AXIOS_IN_NODE
-        : execFileSync(process.execPath, [name], { cwd: root, encoding: 'utf8' }),
+        : execFileSync(process.execPath, [name], {
+            cwd: root,
+            encoding: 'utf8',
+            env: { PATH: process.env.PATH }, // without Playwright's FORCE_COLOR
+          }),
     );
   } finally {
     rmSync(root, { recursive: true });
   }
-  expect(seen.commands).toEqual(native);
-  expect(seen.evaluated.text).toBe(native[0]);
-  expect(seen.bin.text).toBe(native[0]);
+  const { evaluated, bin, commands } = seen;
+  expect({ eval: evaluated.text, bin: bin.text, commands: commands.slice(0, 2) }).toEqual({
+    eval: AXIOS_IN_NODE,
+    bin: AXIOS_IN_NODE,
+    commands: [AXIOS_IN_NODE, AXIOS_IN_NODE],
+  });
+  const at = (name: string) => programs.indexOf(name);
+  expect(commands[at('place.mjs')]).toBe(commands[at('plain.mjs')]);
+  for (const name of ['place.mjs', 'plain.mjs']) commands[at(name)] = native[at(name)] ?? '';
+  expect(commands).toEqual(native);
   expect([seen.before, seen.after]).toEqual(Array(2).fill('function XMLHttpRequest\n'));
 });

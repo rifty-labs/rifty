@@ -120,9 +120,8 @@ function ensureRoot(): Partial<RuntimeJsGlobalRecord> {
 
 /**
  * Install a typed value on this realm's `__rifty` root. Idempotent —
- * re-publishing a key overwrites it. On first publish the root is installed
- * as a non-enumerable, non-writable `globalThis` property; later publishes
- * mutate the existing root object.
+ * re-publishing a key overwrites it. The first publish puts the root in this
+ * realm's record (ADR-0675), later ones mutate it.
  */
 export function publishRuntimeGlobal<K extends RuntimeJsGlobalKey>(
   key: K,
