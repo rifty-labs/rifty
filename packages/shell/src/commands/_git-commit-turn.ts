@@ -1,7 +1,7 @@
 import { type NextCommit, isGitNotFound, makeGit } from '@riftydev/git';
 import type { Vfs } from '@riftydev/vfs';
 import { guardVfsMutations, joinPath } from '@riftydev/vfs/internal';
-import { queuedRepositoryTurn, repositoryTurn, takeMessageFile } from '../repository-lock.ts';
+import { queuedRepositoryTurn, repositoryTurn, takeCommitLock } from '../repository-lock.ts';
 import type { CommandContext } from '../types.ts';
 import { findRepoRoot } from './_git-gitfile.ts';
 import { hookIndex } from './_git-global.ts';
@@ -26,9 +26,28 @@ export function commitIndex(g: Git, root: string, ctx: CommandContext) {
   let before: Uint8Array | null;
   let tip: string | undefined;
   let client = g;
-  let freeMessage: (() => void) | undefined;
+  let free: (() => void) | undefined;
+
+  /**
+   * Every commit passes here before it writes the message, one file for all. One with a scratch
+   * index keeps the lock while its hooks run; a commit those start has that index.
+   */
+  const admit = async (keep: boolean) => {
+    if (free || hookIndex(fs, root, ctx.env.GIT_INDEX_FILE)) return;
+    free = await takeCommitLock({ fileSystem: fs, root });
+    if (!free)
+      throw new GitUsageError(
+        'another git commit runs its hooks in this repository; try again when it ends',
+        128,
+      );
+    if (keep) return;
+    free();
+    free = undefined;
+  };
 
   return {
+    admit,
+    free: () => free?.(),
     get path() {
       return file ?? ctx.env.GIT_INDEX_FILE ?? '.git/index';
     },
@@ -38,6 +57,7 @@ export function commitIndex(g: Git, root: string, ctx: CommandContext) {
     async prepare(next: NextCommit, temporary: boolean) {
       tip = await head(g);
       if (!temporary) return;
+      await admit(true);
       before = read();
       const bytes = next.hookIndex;
       if (!bytes) throw new Error('missing hook index');
@@ -45,16 +65,6 @@ export function commitIndex(g: Git, root: string, ctx: CommandContext) {
       fs.writeFileSync(file, bytes);
       const env = { ...ctx.env, GIT_INDEX_FILE: file };
       client = makeGit({ fs: gitFs({ ...ctx, env }, root), dir: root });
-    },
-    /** For the hooks to come. A commit inside a hook is told by the variable each hook gets. */
-    async holdMessage() {
-      if (ctx.env.GIT_INDEX_FILE) return;
-      freeMessage = await takeMessageFile({ fileSystem: fs, root });
-      if (!freeMessage)
-        throw new GitUsageError(
-          'another git commit runs its hooks in this repository; try again when it ends',
-          128,
-        );
     },
     async check(tree?: string) {
       const actual = await head(g);
@@ -80,7 +90,7 @@ export function commitIndex(g: Git, root: string, ctx: CommandContext) {
       return !file || only ? next : { ...next, index: fs.readFileBytesSync(file) };
     },
     async clear() {
-      freeMessage?.();
+      free?.();
       if (!file) return;
       const path = file;
       file = undefined;
@@ -101,7 +111,13 @@ export type CommitSteps = AsyncGenerator<
 >;
 
 /** Only the hook runs outside both the repository turn and the owner's queue. */
-export async function commitTurns(steps: CommitSteps, ctx: CommandContext, root: string, vfs: Vfs) {
+export async function commitTurns(
+  steps: CommitSteps,
+  index: Index,
+  ctx: CommandContext,
+  root: string,
+  vfs: Vfs,
+) {
   const fileSystem = commandFileSystem(ctx);
   const repo = { fileSystem, root };
   const path = joinPath(fileSystem.realpathSync(root), '.git');
@@ -112,8 +128,12 @@ export async function commitTurns(steps: CommitSteps, ctx: CommandContext, root:
       ctx.signal?.throwIfAborted();
       if ((await findRepoRoot(vfs, ctx.cwd)) !== root)
         throw new GitUsageError('repository root changed while waiting to commit', 128);
-      return { result: await steps.next(passed) };
+      const result = await steps.next(passed);
+      // Inside the turn: the next commit must not find the lock of one that is over.
+      if (result.done) index.free();
+      return { result };
     } catch (error) {
+      index.free();
       return { error };
     }
   };

@@ -289,11 +289,14 @@ async function* commit(
     amend,
   });
   let empty = next.empty;
-  const priorStatus = chosen ?? (pre && empty ? await read() : undefined);
+  let priorStatus = chosen ?? (pre && empty ? await read() : undefined);
   if (pre) {
     await index.prepare(next, !!chosen);
     if (!(yield () => pre(index.path))) return 1;
-    if (!(await index.check(on['allow-empty'] || amend ? undefined : next.tree))) empty = true;
+    if (!(await index.check(on['allow-empty'] || amend ? undefined : next.tree))) {
+      empty = true;
+      priorStatus = undefined; // of the HEAD before the hook's commit
+    }
   }
 
   const given = await messageFrom(plan, ctx);
@@ -320,7 +323,7 @@ async function* commit(
   const msg = '.git/COMMIT_EDITMSG';
   const path = joinPath(root, msg);
   if (lstatOrNull(fs, path)?.isSymbolicLink) throw lacking(COMMIT, 'message-symlink');
-  if (has('prepare-commit-msg') || (verify && has('commit-msg'))) await index.holdMessage();
+  await index.admit(false);
   fs.writeFileSync(path, new TextEncoder().encode(message ? `${message}\n` : ''));
   const prepare = hook(
     'prepare-commit-msg',
@@ -374,7 +377,7 @@ export async function doCommit(
   const index = commitIndex(g, root, ctx);
   try {
     const steps = commit(g, parseCommit(args), ctx, root, mapPathspec, index, programs);
-    return await commitTurns(steps, ctx, root, vfs);
+    return await commitTurns(steps, index, ctx, root, vfs);
   } catch (error) {
     if (!(error instanceof UnmergedIndexError)) return renderCheckoutError(error, ctx);
     ctx.stdout.write(error.files.map((path) => `U\t${path}\n`).join(''));

@@ -71,7 +71,7 @@ for (const guarded of [false, true])
       expect((await shell.run('git log --format=%s')).stdout).toBe('inner\nbase\n');
       expect(pending()).toEqual([]);
     });
-    for (const args of ['', '-a', '../a'])
+    for (const args of ['-a', '../a'])
       it(`another commit cannot replace the message a hook has: ${args} [fault: concurrent-same-key]`, async () => {
         const { shell, outer, fs, hook } = await repo();
         await shell.run('git add a');
@@ -88,6 +88,27 @@ for (const guarded of [false, true])
         const next = await shell.run('git commit --allow-empty -qm third');
         expect(next.exitCode, next.stderr).toBe(0);
       });
+    it('commits without hooks wait for each other, and none refuses the next', async () => {
+      const { shell, outer } = await repo();
+      const runs = ['x', 'y', 'z'].map((name, i) =>
+        (i % 2 ? shell : outer).run(`git commit --allow-empty -qm ${name}`),
+      );
+      const said = (await Promise.all(runs)).map(({ exitCode, stderr }) => [exitCode, stderr]);
+      expect(said).toEqual([
+        [0, ''],
+        [0, ''],
+        [0, ''],
+      ]);
+      expect((await shell.run('git log --format=%s')).stdout.split('\n').length).toBe(5);
+    });
+    it('a commit a hook stopped leaves the way free', async () => {
+      const { shell, outer, hook } = await repo();
+      hook('exit 3');
+      expect((await outer.run('git commit -qam next')).exitCode).toBe(1);
+      hook('echo inner >a; git commit -nqam inner');
+      expect((await outer.run('git commit -qam next')).exitCode).toBe(128);
+      expect((await shell.run('git commit --allow-empty -nqam last')).stderr).toBe('');
+    });
     it('a failed cleanup does not hide what went wrong [fault: storage]', async () => {
       const { shell, outer, fs, hook } = await repo();
       hook('echo checked');
@@ -159,6 +180,8 @@ it('cancelled pre-commit leaves no scratch index [fault: torn-state]', async () 
   expect((await shell.run('git log -1 --format=%s; git status --short')).stdout).toBe(
     'base\n M a\n',
   );
+  const next = await shell.run('git commit -nqam next');
+  expect([next.exitCode, next.stderr]).toEqual([0, '']);
 });
 
 it('a hook that moves .git away stops the commit [fault: concurrent-same-key]', async () => {

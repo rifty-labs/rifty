@@ -87,13 +87,13 @@ export async function freeRepositoryTurn<T, R>(
 }
 
 /**
- * `COMMIT_EDITMSG` is one file for all commits, and a hook has it outside the turn. The result lets
- * it go; none when another commit has it.
+ * git's `index.lock` between the turns of one commit: its hooks run outside them. The result lets
+ * go; none while another commit has it.
  */
-export const takeMessageFile = (repository: Repository): Promise<(() => void) | undefined> =>
+export const takeCommitLock = (repository: Repository): Promise<(() => void) | undefined> =>
   new Promise((resolve, reject) => {
     navigator.locks
-      .request(`${lockName(gitDirOf(repository))}:message`, { ifAvailable: true }, (lock) =>
+      .request(`${lockName(gitDirOf(repository))}:commit`, { ifAvailable: true }, (lock) =>
         lock ? new Promise<void>((free) => resolve(free)) : resolve(undefined),
       )
       .catch(reject);

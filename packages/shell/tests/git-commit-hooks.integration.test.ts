@@ -176,6 +176,40 @@ for (const phase of ['prepare-commit-msg', 'commit-msg'])
       expect(rifty).toEqual(git);
     });
 
+// With `-a`, `-i` and paths git holds `index.lock` while the hooks run, and a commit without the
+// hook's index is one from another terminal. A plain commit holds nothing.
+for (const phase of ['pre-commit', 'prepare-commit-msg', 'commit-msg'])
+  for (const args of [[], ['-a'], ['a'], ['-i', 'a']])
+    for (const from of ['', 'unset GIT_INDEX_FILE', 'GIT_INDEX_FILE=.git/index'])
+      it(`a second commit in ${phase} of commit ${args}, ${from || 'nested'} [fault: concurrent-same-key]`, async () => {
+        for (const second of ["-nqam ''", '--allow-empty -nqm second', '-qm bad']) {
+          const { git, rifty } = await session(
+            (r) => {
+              changes(r);
+              hook(r, 'commit-msg', 'if grep -q bad "$1"; then exit 1; fi');
+              hook(
+                r,
+                phase,
+                `if grep -q bad .git/COMMIT_EDITMSG; then exit 1; fi
+if test -f .git/once; then exit 0; fi
+echo >.git/once
+${from}
+git commit ${second} 2>.git/said
+echo "second: $?"`,
+              );
+            },
+            [
+              ['commit', '-qm', 'first', ...args],
+              ['log', '--format=%s'],
+            ],
+          );
+          // With nothing to commit rifty prints the last line of git's status.
+          const first = git.said[0] as { out: string };
+          first.out = first.out.replace(/^[\s\S]*\n(?=.)/, '');
+          expect(rifty, second).toEqual(git);
+        }
+      });
+
 it('the whole .git is replaced by its copy during a hook', async () => {
   const { git, rifty } = await session(
     (r) => {
