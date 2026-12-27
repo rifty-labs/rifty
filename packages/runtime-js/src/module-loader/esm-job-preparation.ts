@@ -1,5 +1,11 @@
 import { sourceURLOf } from '../builtins/vm/callsite-projection.ts';
-import { setModuleFrames } from '../internal/error-stack-hook.ts';
+import {
+  type Compilation,
+  HOLDS_COMPILATION,
+  ownScriptURL,
+  setCompilation,
+  setModuleFrames,
+} from '../internal/error-stack-hook.ts';
 import { publishRuntimeGlobal, readRuntimeGlobal } from '../internal/worker-globals.ts';
 import { keepSourceMap } from '../source-maps/index.ts';
 import { CHILD_GLOBALS } from './cjs-source-rewrite.ts';
@@ -136,12 +142,17 @@ function compileEsmBody(
   // The last argument: the caller may give one more than `globals` names.
   const names = scope ? 'with(arguments[arguments.length-1])' : '';
   const meta = `const ${helper.importMeta} = { ${metaPath(resolved, helper)}main: ${helper.metaMain}, resolve: ${helper.metaResolve}, url: ${helper.importMetaUrl} };`;
-  const head = `(function(${params.join(',')}){const ${helper.runtimeObject} = Object; ${names}return (${kind}(){${meta} ${open}${instantiationBody}${kind === 'async function' ? '' : ' yield;'} ${helper.rebuildExports}(); `;
+  const [holds, held] = HOLDS_COMPILATION;
+  const head = `${holds}(function(${params.join(',')}){const ${helper.runtimeObject} = Object; ${names}return (${kind}(){${meta} ${open}${instantiationBody}${kind === 'async function' ? '' : ' yield;'} ${helper.rebuildExports}(); `;
   const url = urlOf(resolved);
-  const name = sourceURLOf(url);
+  const name = ownScriptURL(sourceURLOf(url));
+  const compilation: Compilation = { text: resolved.source };
   setModuleFrames(name, url, resolved.source, head.length, columnShifts);
+  setCompilation(name, compilation);
   try {
-    const factory = indirectEval(`${head}${body}\n${close}})})\n//# sourceURL=${name}`);
+    const factory = indirectEval(`${head}${body}\n${close}})})${held}\n//# sourceURL=${name}`)(
+      compilation,
+    );
     return scope ? (...values: unknown[]) => factory(...values, scope) : factory;
   } catch (error) {
     publishRuntimeGlobal('esmLastBody', body);

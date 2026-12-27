@@ -196,6 +196,11 @@ export function inspectPlayground(root = ROOT) {
   const kernel = findWorker('kernel-worker', 'quickjs-kernel-worker-host');
   const execSyncGuest = findWorker('execsync-harness-guest');
   const sw = join(distDir, 'sw.js');
+  if (!existsSync(sw)) {
+    throw new Error(
+      `Missing playground Service Worker: ${relative(root, sw)} (run pnpm build:playground)`,
+    );
+  }
 
   const specs = [
     { name: 'page', guestRunning: false, phases: [{ label: 'static', entries: [pageEntry] }] },
@@ -310,7 +315,6 @@ const SDK_EXTERNALS = new Set([
   'quickjs-emscripten-core',
   '@jitl/quickjs-wasmfile-release-sync/emscripten-module',
   '@jitl/quickjs-wasmfile-release-sync/ffi',
-  'cjs-module-lexer',
   'isomorphic-git',
   'isomorphic-git/managers',
   'isomorphic-git/models',

@@ -17,7 +17,7 @@ export interface Run {
 }
 
 /** To files: a terminal gets progress lines, which are timing. */
-const toFiles = (line: string) => `${line} > out.txt 2> err.txt`;
+export const toFiles = (line: string) => `${line} > out.txt 2> err.txt`;
 
 /** The files of `fixtures/<name>`, the manifest and the lock of `registry-locks/bu-<name>`. */
 export async function projectFiles(name: string): Promise<Record<string, string>> {
@@ -46,7 +46,7 @@ function native(line: string, cwd: string): Promise<number> {
 const COLOURS = new RegExp(`${String.fromCharCode(27)}\\[[\\d;]*m`, 'g');
 
 /** Without colours, times and the project's directory; by test file, as they finish in any order. */
-function report(line: string, exit: number, out: string, err: string, root: string): Run {
+export function report(line: string, exit: number, out: string, err: string, root: string): Run {
   const plain = (text: string) =>
     text
       .replace(COLOURS, '')

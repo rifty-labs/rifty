@@ -1,8 +1,15 @@
 import { sourceURLOf } from '../builtins/vm/callsite-projection.ts';
-import { setModuleFrames } from '../internal/error-stack-hook.ts';
+import {
+  type Compilation,
+  HOLDS_COMPILATION,
+  ownScriptURL,
+  setCompilation,
+  setModuleFrames,
+} from '../internal/error-stack-hook.ts';
 import { HostFunction } from '../internal/host-function.ts';
 import { CHILD_GLOBALS } from './cjs-source-rewrite.ts';
 import { embedderScope } from './embedder-scope.ts';
+import { type Undo, original } from './esm-edits.ts';
 
 // biome-ignore lint/security/noGlobalEval: validated CJS function bodies need native source coordinates.
 const indirectEval = eval;
@@ -23,6 +30,10 @@ function asWrappedBody(source: string): string {
   return `${source.slice(0, lead.length - 3)}//>${source.slice(lead.length)}`;
 }
 
+/** Its own scope: a closure of {@link compileCjsFactory} would hold the module's bytecode. */
+const ranText = (script: string, start: number, length: number, undo: Undo) => () =>
+  original(script, undo, start, start + length);
+
 /** Node's CommonJS wrapper parameters, in its order. */
 const NODE_WRAPPER = 'exports,require,module,__filename,__dirname';
 const NODE_PARAMS = NODE_WRAPPER.split(',');
@@ -42,7 +53,7 @@ export function assertCjsFunctionBody(source: string, filename: string): void {
  * prefix (`setModuleFrames`). The factory takes Node's five
  * wrapper arguments (its `arguments`); rifty's loader helpers are closed over
  * from `helpers`. Named as V8 renders Node's nameless wrapper called on
- * `module.exports`: `Object.<anonymous>`.
+ * `module.exports`: `Object.<anonymous>`. `undo`: of the rewrite `source` is.
  */
 export function compileCjsFactory(
   helpers: readonly string[],
@@ -51,6 +62,7 @@ export function compileCjsFactory(
   childGlobal?: object,
   shifts: readonly number[] = [],
   bodyChecked = false,
+  undo: Undo = [],
 ): (...helperValues: unknown[]) => Factory {
   // The wrapper text is never part of this check. `bodyChecked`: the source passed it ahead.
   if (!bodyChecked) assertCjsFunctionBody(source, filename);
@@ -61,14 +73,16 @@ export function compileCjsFactory(
   const scope = embedderScope(source);
   const head = scope ? `with(arguments[${helpers.length}])${returned}` : returned;
   const tail = childGlobal ? `;let ${CHILD_GLOBALS}=this.globals;return this.eval;` : '';
-  const wrapper = `${head}function(${NODE_WRAPPER}){`;
-  const definition = `${wrapper}${body}\n}${tail}`;
-  const prefix = `(function(${helpers.join(',')}){`;
-  const url = sourceURLOf(filename);
-  const outer = indirectEval(`${prefix}${definition}})\n//# sourceURL=${url}`) as (
-    ...helperValues: unknown[]
-  ) => Factory;
-  setModuleFrames(url, filename, source, prefix.length + wrapper.length, shifts);
+  const [open, close] = HOLDS_COMPILATION;
+  const wrapper = `function(${NODE_WRAPPER}){`;
+  const prefix = `${open}(function(${helpers.join(',')}){${head}${wrapper}`;
+  const url = ownScriptURL(sourceURLOf(filename));
+  // V8 keeps the string it compiled as the script's own: no copy of it.
+  const script = `${prefix}${body}\n}${tail}})${close}\n//# sourceURL=${url}`;
+  const compilation: Compilation = { text: ranText(script, prefix.length, body.length, undo) };
+  const outer = indirectEval(script)(compilation) as (...helperValues: unknown[]) => Factory;
+  setModuleFrames(url, filename, source, prefix.length, shifts);
+  setCompilation(url, compilation);
   return (...helperValues) => {
     const factory = childGlobal
       ? outer.call({ __proto__: null, globals: childGlobal }, ...helperValues, scope)

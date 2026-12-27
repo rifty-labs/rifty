@@ -37,5 +37,8 @@ docs/superpowers/
 !apps/playground/build/
 !apps/playground/build/**
 
+# Built from packages/service-worker/src/sw.ts by apps/playground/build/sw-plugin.ts (ADR-0016).
+/apps/playground/public/sw.js
+
 # Local Netlify folder
 .netlify

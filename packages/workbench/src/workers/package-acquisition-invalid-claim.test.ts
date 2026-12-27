@@ -186,6 +186,8 @@ describe('package acquisition invalid physical claim acceptance', () => {
           slug: PROJECT.slug,
           installArtifactIdentity,
         });
+        // Terminal dispatch reports placement. Trust follows promotion in the same admission.
+        if (operation === 'terminal') await authority.quiesce();
         await expect(stamps.check({ root: ROOT, slug: PROJECT.slug })).resolves.toMatchObject({
           status: 'trusted',
         });

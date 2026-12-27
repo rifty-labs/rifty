@@ -1,8 +1,10 @@
+import type nodeAssertModule from 'node:assert';
 import { describe, expect, it } from 'vitest';
-import assert, {
-  strict,
-  AssertionError,
-} from '../../../packages/runtime-js/src/builtins/assert.ts';
+import { nodeAssert } from '../../../packages/runtime-js/src/builtins/node-assert/index.ts';
+
+const assert: typeof nodeAssertModule = nodeAssert() as never;
+const { AssertionError } = assert;
+const strict: typeof nodeAssertModule.strict = assert.strict;
 
 describe('node:assert', () => {
   it('ok throws on falsy', () => {
