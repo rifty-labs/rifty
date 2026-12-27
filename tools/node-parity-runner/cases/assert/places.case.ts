@@ -48,7 +48,7 @@ const vm = require('node:vm');
 const Module = require('node:module');
 const assert = require('assert');
 const say = (label, fn) => {
-  try { fn(assert); } catch (e) { console.log(label, JSON.stringify(e.message), /twice\\.c?js:\\d+:\\d+/.exec(e.stack)?.[0]); }
+  try { fn(assert); } catch (e) { console.log(label, JSON.stringify(e.message), /twice\\.[cm]?js(?:\\?\\d)?:\\d+:\\d+/.exec(e.stack)?.[0]); }
 };
 const call = (n) => '(assert) => assert(' + n + ' > 9)';
 const moved = (n) => "const late = () => import('node:fs'); module.exports = " + call(n);
@@ -62,6 +62,14 @@ const run = (n, options) => vm.runInThisContext(call(n), { filename: 'twice.js',
 const ran = [run(6), run(7), run(6), run(8, { lineOffset: 3, columnOffset: 5 }), run(9, { lineOffset: 3, columnOffset: 5 }),
   vm.runInThisContext(call(10) + '\\n//# sourceURL=twice.js', { filename: 'other.js' })];
 for (const [name, list] of Object.entries({ loaded, compiled, ran })) list.forEach((fn, i) => say(name + i, fn));
+(async () => {
+  const imported = [];
+  for (const n of [1, 2]) {
+    fs.writeFileSync(__dirname + '/twice.mjs', 'export default ' + call(n));
+    imported.push((await import('./twice.mjs?' + n)).default);
+  }
+  imported.forEach((fn, i) => say('imported' + i, fn));
+})();
 `,
   'main.mjs': `import assert, { ok as check, strict } from 'node:assert'; import other from './other.mjs';
 ${say}say(() => assert(check === null));

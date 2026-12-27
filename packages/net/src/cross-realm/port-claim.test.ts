@@ -10,7 +10,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { channelNameFor } from '../ws/channel.ts';
 import { __resetPortClaims, claimPort, releasePort } from './port-claim.ts';
-import { PREVIEW_PORT_FRAME_VERSION, previewPortChannelUrl } from './preview-port.ts';
 
 afterEach(() => {
   __resetPortClaims();
@@ -41,13 +40,14 @@ describe('claimPort (ADR-0186 cross-realm bind-claim)', () => {
   });
 
   it('tie-break: loses to a concurrent claim with a LOWER id', async () => {
-    const channel = new BroadcastChannel(channelNameFor(previewPortChannelUrl(7306)));
+    const channel = new BroadcastChannel(
+      channelNameFor('ws://port-claim.local:7306/__rifty_claim'),
+    );
     const p = claimPort(7306, { windowMs: 120 });
     // A competing claim whose id sorts below any counter-prefixed id (which
     // starts at base36 '1') → this realm must lose.
     channel.postMessage({
       type: 'claim',
-      v: PREVIEW_PORT_FRAME_VERSION,
       port: 7306,
       id: '0-rival',
     });
@@ -56,13 +56,14 @@ describe('claimPort (ADR-0186 cross-realm bind-claim)', () => {
   });
 
   it('tie-break: wins over a concurrent claim with a HIGHER id', async () => {
-    const channel = new BroadcastChannel(channelNameFor(previewPortChannelUrl(7307)));
+    const channel = new BroadcastChannel(
+      channelNameFor('ws://port-claim.local:7307/__rifty_claim'),
+    );
     const p = claimPort(7307, { windowMs: 120 });
     // A competing claim whose id sorts above any base36 id ('z' is the max
     // digit) → this realm keeps the port.
     channel.postMessage({
       type: 'claim',
-      v: PREVIEW_PORT_FRAME_VERSION,
       port: 7307,
       id: '~-rival',
     });

@@ -621,28 +621,29 @@ busy. Project methods alongside a resident bin reject resident-concurrency.
 
 To return from preview to project commands, call `await sandbox.stopResident()`.
 It replaces the Worker using the same recovery owner as restart, clears resident
-replay and returns `{unflushedWrites, resident: null}`. The host clears its iframe.
+replay and returns `{unflushedWrites, resident: null}`; on OPFS storage it first waits
+for the old Worker's files as `restart()` does (below). The host clears its iframe.
 It is an explicit realm replacement even without a current resident; acknowledged
 files follow existing recovery guarantees. Ordinary `restart({preview})` still
 relaunches the resident. Both reject overlapping replacement.
 
-On OPFS storage, `restart()` first waits for the files the old Worker holds to reach
-disk, writes no flush covered yet included (`runtime.writeFile`, a running resident
-bin's), and only then replaces the Worker. Two bounds, both counted from the call: the
-Worker must answer within 1 s (one stuck in synchronous code, `while (true) {}`, or
+On OPFS storage, `restart()` and `stopResident()` first wait for the files the old
+Worker holds to reach disk, writes no flush covered yet included (`runtime.writeFile`, a
+running resident bin's, one whose `fsync` returned), and only then replace the Worker.
+Two bounds, both counted from the call: the Worker must answer within 1 s (one stuck in synchronous code, `while (true) {}`, or
 still loading its program for a waiting `eval`, is replaced then), and its files get at
 most 30 s in total. `unflushedWrites` is `true` when either bound runs out, storage
 reports a failed write, a project command, a `startBin` launch or a `project.fs` call
 still owns the Worker, or the Worker crashed (`exit` with `reason: 'error'`, also when
-`restart()` is called from that listener): restart does not wait for those and replaces
-it at once, now reporting `true` where it reported `false`. Memory storage (`ephemeral`, or the `preferred` fallback) has nothing to wait
-for: restart replaces the Worker at once, as before. `stopResident()` does not wait
-either. A `sandbox.fs` write or `runtime.writeFile` sent before `restart()` lands within
+called from that listener): neither waits for those, both replace it at once, now
+reporting `true` where they reported `false`. Memory storage (`ephemeral`, or the
+`preferred` fallback) has nothing to wait for: both replace the Worker at once, as
+before. A `sandbox.fs` write or `runtime.writeFile` sent before the call lands within
 the bounds, unless refused as busy when it arrived (then it never applied); past them
 `unflushedWrites` is `true` (a pending `sandbox.fs` call rejects with `WorkerTerminated`).
 Code still running during the flush (an `eval` awaiting a timer, `runBin`,
-`toolchain.install`/`open`/`applySnapshot`, a resident bin) does not hold the Worker:
-the flush covers what it had written when the flush was asked, it is terminated after
+`toolchain.install`/`open`/`applySnapshot`, a resident bin, the one `stopResident()`
+ends included) does not hold the Worker: the flush covers what it had written when the flush was asked, it is terminated after
 the flush answers, a call still pending rejects with `WorkerTerminated`, and a write it
 makes from the flush request to the termination (up to the 30 s bound when storage is
 slow) may be lost without counting in `unflushedWrites` (backlog
@@ -662,9 +663,8 @@ admission by less than 100 ms is admitted into a commit when 100 ms have passed
 since that admission, on the Worker's timer (a busy event loop or a throttled or
 frozen background tab delays it), or
 when the commit then running lands if that is later, and is on OPFS when its
-own commit lands. `restart()` waits for it within its bounds (above);
-`stopResident()`, `dispose()` or a closed page before that loses it without a
-report, reopening at the last committed state. A guest `fsync` is no barrier on
+own commit lands. `restart()` and `stopResident()` wait for it within their bounds
+(above); `dispose()` or a closed page before that loses it without a report, reopening at the last committed state. A guest `fsync` is no barrier on
 OPFS storage (ADR-0682): it answers at once (`fsyncSync` too), and the writes
 before it go in the next spaced batch, one batch interval after the previous
 admission plus the commits it queues behind (after a failed save it waits for

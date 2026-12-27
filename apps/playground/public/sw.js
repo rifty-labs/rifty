@@ -620,6 +620,23 @@
     headers.set(PREVIEW_TRANSPORT_ERROR_HEADER, transportErrorToken2);
     return new Response(body, { status, headers });
   }
+  function forEventSource(request, answer, token) {
+    if (request.headers.get("accept") !== "text/event-stream" || request.cache !== "no-store")
+      return answer;
+    if (answer.headers.get(PREVIEW_TRANSPORT_ERROR_HEADER) === token) return Response.error();
+    const type = answer.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
+    const reader = type === "text/event-stream" ? answer.body?.getReader() : void 0;
+    if (reader === void 0) return answer;
+    const body = new ReadableStream({
+      async pull(controller) {
+        const { done, value } = await reader.read().catch(() => ({ done: true, value: void 0 }));
+        if (done || value === void 0) controller.close();
+        else controller.enqueue(value);
+      },
+      cancel: (reason) => reader.cancel(reason)
+    });
+    return new Response(body, answer);
+  }
   async function routePreview(scope, request, match, readiness, timeoutMs, clientId, binding, transportErrorToken2) {
     const client = await binding.resolveOwner(scope, request, clientId, match.port);
     if (!client) {
@@ -861,7 +878,7 @@
           clientId,
           binding,
           transportErrorToken2
-        )
+        ).then((answer) => forEventSource(event.request, answer, transportErrorToken2))
       );
     };
     scope.addEventListener("fetch", fetchHandler);
