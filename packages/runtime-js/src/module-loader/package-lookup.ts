@@ -58,9 +58,8 @@ export function readPackageJson(
 export interface PackageMemory {
   readonly node: PkgCache;
   readonly own: PkgCache;
-  /** A read Node may turn out to make: `node` learns of it at `keep()`. */
+  /** A read Node may turn out to make: `node` learns of it at `keep()`, unless asked since. */
   pending(): PkgCache & { keep(): void };
-  forgetAbsent(): void;
   clear(): void;
 }
 
@@ -82,12 +81,9 @@ export function createPackageMemory(): PackageMemory {
         get: (path) => node.get(path),
         set: (path, pkg) => seen.set(path, pkg),
         keep() {
-          for (const [path, pkg] of seen) node.set(path, pkg);
+          for (const [path, pkg] of seen) if (!node.has(path)) node.set(path, pkg);
         },
       };
-    },
-    forgetAbsent() {
-      for (const [path, pkg] of node) if (pkg === null) node.delete(path);
     },
     clear() {
       node.clear();
