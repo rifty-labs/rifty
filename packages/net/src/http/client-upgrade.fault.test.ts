@@ -7,8 +7,10 @@ import { portsHoldLoop } from '../registry.ts';
 import http, { type IncomingMessage } from './index.ts';
 
 type Mode =
+  | '401cut'
   | '401destroy'
   | '401exit'
+  | '401kept'
   | 'accept'
   | 'busy'
   | 'bye'
@@ -187,6 +189,26 @@ describe('a WebSocket client of a server in another process', () => {
     await over;
     await navigator.locks.request('next', () => {});
     expect(await reply).toEqual([401, 'no', 'ECONNRESET aborted']);
+    await released();
+  });
+
+  it('is let go, and its server too, by a refusal whose socket the server keeps', async () => {
+    const { worker, port } = await serve('401kept');
+    const heard = once(worker, 'message');
+    expect(await answer(dial(port).request)).toEqual([401, 'no', undefined]);
+    await released();
+    expect(await heard).toEqual([false]);
+  });
+
+  it('leaves in the middle of a refusal: its server hears the end', async () => {
+    const { worker, port } = await serve('401cut');
+    const heard = once(worker, 'message');
+    const { request } = dial(port);
+    request.on('response', (response: unknown) =>
+      (response as IncomingMessage).once('data', () => request.destroy()),
+    );
+    expect(await answer(request)).toEqual([401, 'no', 'ECONNRESET aborted']);
+    expect(await heard).toEqual([false]);
     await released();
   });
 

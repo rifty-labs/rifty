@@ -40,6 +40,17 @@ if (mode !== 'plain')
       });
       return;
     }
+    if (mode === '401kept' || mode === '401cut') {
+      const length = mode === '401cut' ? 9 : 2;
+      socket.on('error', () => {}).resume();
+      socket.write(`HTTP/1.1 401 Unauthorized\r\nContent-Length: ${length}\r\n\r\nno`);
+      // Never ended here: Node's process is not held by it once its client left.
+      socket.on('end', () => {
+        server.close();
+        parentPort.postMessage(portsHoldLoop());
+      });
+      return;
+    }
     if (mode === '401destroy' || mode === '401exit') {
       const length = mode === '401exit' ? 9 : 2;
       socket.write(

@@ -418,10 +418,7 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
       if (!stopped && !open) accept(frame);
     } else if (frame.type === 'probe') {
       // Its `open` came first: nothing here serves it.
-      if (stopped || open) return;
-      if (server.listenerCount('upgrade') === 0)
-        channel.postMessage({ type: 'plain', cid: frame.cid } satisfies WebSocketBridgeFrame);
-      refuse(frame.cid, 'socket hang up');
+      if (!stopped && !open) refuse(frame.cid, 'socket hang up');
     } else if (!open) return;
     else if (frame.type === 'msg' && frame.data !== undefined)
       WebSocketUpgradeSocket.receive(open.socket, frame.data, frame.opcode);
@@ -445,9 +442,15 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
   };
 
   const accept = (frame: WebSocketBridgeFrame): void => {
-    if (server.listenerCount('upgrade') === 0) return;
-    if (frame.url === undefined) return;
     const { cid } = frame;
+    const own = frame.headers ?? [];
+    const sent = headerOf(own, 'sec-websocket-key');
+    if (server.listenerCount('upgrade') === 0) {
+      // A page has no other way to ask: it hears nobody at its `probe`.
+      if (sent) channel.postMessage({ type: 'plain', cid } satisfies WebSocketBridgeFrame);
+      return;
+    }
+    if (frame.url === undefined) return;
     let url: URL;
     try {
       url = new URL(frame.url);
@@ -459,8 +462,6 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
     if (url.protocol !== 'ws:' && url.protocol !== 'wss:') {
       return;
     }
-    const own = frame.headers ?? [];
-    const sent = headerOf(own, 'sec-websocket-key');
     const key = isValidWebSocketKey(sent) ? sent : createWebSocketKey();
     const protocols = normaliseProtocols(frame.protocols);
     const target = url.pathname + url.search;
