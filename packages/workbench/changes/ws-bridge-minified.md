@@ -1,0 +1,1 @@
+- The no-COI start set is smaller: the WebSocket bridge's page script is minified.
