@@ -60,6 +60,8 @@ it('a direct refusal survives immediate server shutdown and the default npm agen
     const {Agent}=require('@npmcli/agent');
     const {HttpsProxyAgent}=require('https-proxy-agent');
     const host='127.0.0.1';
+    // The runner's drain counts timers, not sockets.
+    const alive=setInterval(()=>{},1000);
     (async()=>{
       for(const mode of ['proxy','default']){
         const events=[];
@@ -81,10 +83,11 @@ it('a direct refusal survives immediate server shutdown and the default npm agen
         if(mode==='default')server.close();
         agent.destroy();
       }
+      clearInterval(alive);
     })();
   `;
   const output = await runInRifty({ kind: 'http', code, setup: { files }, drainCapMs: 3000 });
   expect(output.trim()).toBe(
-    ['proxy net.Socket.write,close 0 0', 'default GET /pkg,200,close 0 0'].join('\n'),
+    ['proxy net.Socket.write.CONNECT,close 0 0', 'default GET /pkg,200,close 0 0'].join('\n'),
   );
 });
