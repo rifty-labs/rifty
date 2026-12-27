@@ -22,7 +22,7 @@ export interface PreviewDispatchStruct {
 export interface CrossRealmPortHandler extends PortHandler {
   /** Takes no new request. One already asked goes on: its server may have closed the port alone. */
   dispose(): void;
-  /** ADR-0086: as `handler(Request)`, without the Request. */
+  /** For the service worker (ADR-0086): no Request, and the answer decoded. */
   dispatchStruct(req: PreviewDispatchStruct): Promise<Response>;
 }
 
@@ -54,6 +54,7 @@ export function bridgeCrossRealmPreview(
   const send = async (
     { url, method, body }: Omit<PreviewDispatchStruct, 'headers'>,
     headers: Iterable<[string, string]>,
+    toWorker: boolean,
     signal = new AbortController().signal,
   ): Promise<Response> => {
     const bytes = method === 'GET' || method === 'HEAD' ? null : body;
@@ -76,9 +77,10 @@ export function bridgeCrossRealmPreview(
         new Error(`nothing listens on port ${port}`),
         opts.table,
       );
-      response = withoutCoding(response);
-      if (!response.body || mediaType(response.headers) !== 'text/html') return response;
-      return withWebSocketBridge(response, prefix);
+      const html = response.body !== null && mediaType(response.headers) === 'text/html';
+      // The page's own `httpGet` decodes for itself, as in Node.
+      if (toWorker || html) response = withoutCoding(response);
+      return html ? withWebSocketBridge(response, prefix) : response;
     } catch (err) {
       // The server's connection ends with an answer nobody reads.
       response?.body?.cancel().catch(() => {});
@@ -89,10 +91,10 @@ export function bridgeCrossRealmPreview(
   const handler = (async (request: Request): Promise<Response> => {
     const { url, method, headers, signal } = request;
     const body = torn ? null : request.body && new Uint8Array(await request.arrayBuffer());
-    return send({ url, method, body }, headers, signal);
+    return send({ url, method, body }, headers, false, signal);
   }) as CrossRealmPortHandler;
   Object.defineProperty(handler, kPreviewBridge, { value: true });
-  handler.dispatchStruct = (req) => send(req, Object.entries(req.headers));
+  handler.dispatchStruct = (req) => send(req, Object.entries(req.headers), true);
   handler.dispose = (): void => {
     torn = true;
   };

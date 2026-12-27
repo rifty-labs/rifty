@@ -68,6 +68,8 @@ function decoded(coded: BodyReader, coding: Coding): BodyReader {
             controller.enqueue(new Uint8Array());
           }
         },
+        // The decoder failed: the server may have more to send.
+        cancel: (reason) => body.cancel(reason),
       },
       // Asked for more, the decoder has taken all before.
       { highWaterMark: 0 },
