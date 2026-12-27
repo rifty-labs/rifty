@@ -35,6 +35,8 @@ import { connResetException } from './client-connection.ts';
 import { isHttpToken } from './client-headers.ts';
 import {
   ClientSocket,
+  certificateAsked,
+  certificateTaken,
   closedByPeer,
   loopTask,
   peerEOF,
@@ -128,18 +130,6 @@ function peerOf(options: Options, tls: boolean): Peer {
   return { kind, tls, url, port };
 }
 
-/** Behind `'secureConnect'` Node knows; the browser checks the certificate with the first request. */
-const UNCHECKED: PropertyDescriptor = {
-  enumerable: true,
-  configurable: true,
-  get(): never {
-    throw new NotImplementedError(
-      'tls.TLSSocket.authorized',
-      'the browser checks the certificate with the first request; read it once the answer came',
-    );
-  },
-};
-
 /** What the browser keeps of its TLS. */
 const TLS_MEMBERS = {
   authorized: false,
@@ -231,18 +221,7 @@ export class Socket extends ClientSocket {
     return this.used ? undefined : this.#written + this.writableLength;
   }
 
-  override answered(): void {
-    if (this.#peer?.tls)
-      Object.defineProperty(this, 'authorized', {
-        value: true,
-        writable: true,
-        enumerable: true,
-        configurable: true,
-      });
-  }
-
   override push(chunk: Uint8Array | null): boolean {
-    if (chunk && !this.#received) this.answered();
     this.#received += chunk?.length ?? 0;
     return super.push(chunk);
   }
@@ -325,7 +304,7 @@ export class Socket extends ClientSocket {
     if (!this.secureConnecting) return;
     this.secureConnecting = false;
     if (!this.destroyed) {
-      Object.defineProperty(this, 'authorized', UNCHECKED);
+      certificateAsked(this);
       this.emit('secureConnect');
     }
     if (this.#secured) responseTick(this.#secured);
@@ -572,7 +551,9 @@ export class Socket extends ClientSocket {
       return exchangeWithPort(port, loopbackAddress(url.hostname), asked);
     }
     const body = request.body && (await wholeBody(request.body, signal));
-    return fetchHttp(target, { method, headers, body, signal }, 'socket');
+    const response = await fetchHttp(target, { method, headers, body, signal }, 'socket');
+    certificateTaken(this);
+    return response;
   }
 }
 

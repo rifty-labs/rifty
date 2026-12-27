@@ -16,6 +16,9 @@ import { invalidArgType } from './client-headers.ts';
 import type { ClientRequest } from './client-request.ts';
 import {
   type ClientSocket,
+  TlsExchange,
+  certificateAsked,
+  certificateTaken,
   loopTask,
   responseTick,
   socketClosedBeforeConnectionError,
@@ -124,6 +127,8 @@ export function handoffUpgrade(
     socket.destroy();
     return;
   }
+  certificateTaken(socket);
+  if (socket instanceof TlsExchange) Object.assign(upgraded, { encrypted: true, authorized: true });
   socket.emit('agentRemove');
   socket.idle();
   req.emit('upgrade', response, upgraded, head);
@@ -150,7 +155,7 @@ export function parserOnIncomingClient(
   shouldKeepAlive: boolean,
 ): void {
   const req = requestOf(socket);
-  socket.answered();
+  certificateTaken(socket);
   // The server must answer keep-alive for the connection to stay.
   if (req.shouldKeepAlive && !shouldKeepAlive) req.shouldKeepAlive = false;
   req.res = res;
@@ -242,6 +247,7 @@ function tickOnSocket(req: ClientRequest, socket: ClientSocket): void {
   socket.on('close', socketCloseListener);
   if (req.timeout !== undefined || req[kAgentTimeout]) listenSocketTimeout(req);
   req.emit('socket', socket);
+  certificateAsked(socket);
 }
 
 /** `_http_client.js:945` */
