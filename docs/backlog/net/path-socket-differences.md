@@ -29,6 +29,7 @@ Node 24.16.0 and rifty, the same programs, 2026-12-25:
 | `connect({ path, signal })`, the signal aborted before | `connect`, `ready`, then `error` `ABORT_ERR`, `close`; the server gets a connection | `error`, `close` |
 | `connect(at); server.close()` in one turn | `ECONNRESET` | `ECONNREFUSED` |
 | `write` between the peer's end and this side's `'finish'` | its callback gets `EPIPE` | and `'error'` `EPIPE` |
+| `write(3 MB, cb)` to a peer that does not read, `destroy()`, `cb` throws on its `ECANCELED` (PR #1783, 2026-12-27) | `'close'` comes | never: in `path-socket.ts` `over` it is scheduled behind the callback, with no `finally` |
 | `fs.cpSync(dir, to, { recursive: true })` with a socket in `dir` | skips it | `ENXIO`, the rest is not copied |
 | `fs.cp` of one | `ERR_FS_CP_SOCKET` | `ENXIO` |
 | `fs.cp` of a file onto a path that holds a socket | replaces the socket | `ENXIO` |

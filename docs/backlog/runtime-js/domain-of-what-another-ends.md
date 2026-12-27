@@ -29,6 +29,15 @@ out in review. Its rows (`domain/ends-in-another`) hold; two programs that match
 - `d.enter()` without `exit()`, then `process.kill`: Node's listener runs in `d`, which is still on the stack
   when the signal comes, so the stack is not to be emptied for a later job.
 
+It broke two more: `d.exit` replaced by a function that leaves nothing, then `s.destroy()` inside `d`, never ends; a
+same-realm child whose output makes its parent's listener throw goes on without its own domain. And it held only for
+a run inside another: after an `await`, in `.then`, in `queueMicrotask` and at the top level the error is still `w`'s;
+without that condition `domain/random-programs` reds.
+
+A simpler form (review of PR #1783): leave `run` as it is; `scheduleInFrame(frame, fn)` gives the frame as it is while
+`fn` only schedules, `process.domain` unread. No stack to empty, none to restore. As a draft (six calls in `net`, the
+signal's `raise`) it kept every `domain/` row and the programs above matched Node.
+
 ## Next
 
 RED first: the rows of the branch and the two programs. Then tell the domain a job starts with from the one a run entered.
