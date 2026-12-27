@@ -1,210 +1,86 @@
 import type { NpmTreeOptions } from '@riftydev/npm-client';
+import type { CommandContext } from '@riftydev/shell';
 import type { Vfs } from '@riftydev/vfs';
+import type { NpmConfig, NpmConfigModules } from './npm-config/generated/npm-config.js';
 
-/** nopt's Boolean reading of a config string, which `.npmrc` and `npm_config_*` share. */
-function npmBoolean(text: string): boolean {
-  const value = text.trim();
-  if (value === 'null' || value === 'false') return false;
-  return Number.isNaN(Number(value)) || Number(value) !== 0;
-}
+export const NPM_REGISTRY = 'https://registry.npmjs.org/';
 
-/** The settings that are true or false, of those rifty reads. */
-const BOOLEANS = ['ignore-scripts', 'legacy-peer-deps', 'strict-peer-deps', 'force'] as const;
-type NpmBoolean = (typeof BOOLEANS)[number];
-export type NpmFlags = Readonly<Partial<Record<NpmBoolean, boolean>>>;
-const isBoolean = (key: string) => (BOOLEANS as readonly string[]).includes(key);
-
-interface NpmConfigSource {
+/** One `npm …`; its paths are a program's. */
+export interface NpmConfigSource {
   readonly cwd: string;
   readonly env?: Readonly<Record<string, string>>;
+  /** npm's words, as they were given. */
+  readonly args?: readonly string[];
+  /** Where a file is in `vfs`; null: out of reach. */
+  readonly toOwner?: (path: string) => string | null;
+  /** The project's directory; `named`: that of `--prefix`. Default: `cwd`. */
+  readonly findPrefix?: (named: string | undefined) => Promise<string>;
+  /** The connected registry by its own name; default: that of the realm. */
+  readonly registry?: string;
 }
 
-/**
- * One npm setting as its text: `npm_config_*`, then the project's `.npmrc`. `~/.npmrc` is not read
- * (docs/public/compat/package-tooling.md).
- */
-export async function npmConfigValue(
-  vfs: Vfs,
-  { cwd, env = {} }: NpmConfigSource,
-  key: NpmBoolean | 'loglevel' | 'registry',
-): Promise<{ readonly value: string; readonly from: string } | undefined> {
-  const inherited = npmEnvValue(env, key);
-  if (inherited !== undefined)
-    return { value: npmField(inherited, key, env), from: 'the environment' };
-  const path = `${cwd}/.npmrc`;
-  if (!(await vfs.exists(path))) return undefined;
-  const value = npmrcValue(await vfs.readFileText(path), key, env);
-  return value === undefined ? undefined : { value, from: '.npmrc' };
+/** npm's settings of one command. */
+export interface NpmSettings extends NpmConfig {
+  /** What npm said while it read them. */
+  readonly said: readonly { readonly level: 'warn' | 'error'; readonly text: string }[];
+  readonly npm: Pick<NpmConfigModules, 'getAuth' | 'redact' | 'redactLog'>;
+}
+export type NpmContext = CommandContext & { readonly config: NpmSettings };
+
+/** On demand: only a command that is npm reads them. */
+export async function npmSettings(vfs: Vfs, source: NpmConfigSource): Promise<NpmSettings> {
+  const { loadNpmConfig } = await import('./npm-config/npm-config-loader.ts');
+  return await loadNpmConfig(vfs, source);
 }
 
-/** `npm_config_<key>` in any case, the last of them; an empty one is not set. */
-export function npmEnvValue(
-  env: Readonly<Record<string, string>> | undefined,
-  key: string,
-): string | undefined {
-  const name = `npm_config_${key}`.replaceAll('-', '_');
-  return Object.entries(env ?? {})
-    .filter(([it, value]) => it.toLowerCase().replaceAll('-', '_') === name && value !== '')
-    .pop()?.[1];
+const READ = new Set([
+  ...['registry', 'replace-registry-host', 'scope', 'userconfig', 'globalconfig', 'prefix'],
+  // Of no address, it opens nothing.
+  '_auth',
+  ...['loglevel', 'ignore-scripts', 'legacy-peer-deps', 'strict-peer-deps', 'force'],
+]);
+const isAddressed = (name: string) => /^(?:@.+:registry|\/\/.+)$/.test(name);
+/** Whether rifty's npm does what this option of npm says; a command may have some of its own. */
+export const isReadSetting = (name: string): boolean => READ.has(name) || isAddressed(name);
+
+export interface NpmWords {
+  readonly operands: readonly string[];
+  /** Each option of npm on the command line that is no setting, by its whole name. */
+  readonly flags: readonly string[];
 }
 
-export const npmIgnoreScripts = (vfs: Vfs, source: NpmConfigSource, flag?: boolean) =>
-  npmSetting(vfs, source, 'ignore-scripts', flag);
+/** The command line as npm has read it, without the command. */
+export function npmWords(config: NpmSettings): NpmWords {
+  const flags: string[] = [];
+  for (const [name, value] of Object.entries(config.data.get('cli')!.data)) {
+    // npm takes the next word for an operand here, and may show it.
+    if ((isAddressed(name) || name.startsWith('_')) && value === true)
+      throw new Error(`--${name} needs its value after =`);
+    // npm says it knows no such option, and goes on.
+    if (isReadSetting(name) || !(name in config.definitions)) continue;
+    if (typeof value === 'boolean') flags.push(value ? `--${name}` : `--no-${name}`);
+    else for (const one of [value].flat()) flags.push(`--${name}=${String(one)}`);
+  }
+  return { operands: config.parsedArgv.remain.slice(1), flags };
+}
 
-/** A boolean setting: the command line, then {@link npmConfigValue}. */
-async function npmSetting(
-  vfs: Vfs,
-  source: NpmConfigSource,
-  key: NpmBoolean,
-  flag?: boolean,
-): Promise<boolean> {
-  if (flag !== undefined) return flag;
-  const set = await npmConfigValue(vfs, source, key);
-  return set !== undefined && npmBoolean(set.value);
+/** npm takes no key that does not say whose it is. */
+export function validateSettings(config: NpmSettings): void {
+  try {
+    config.validate();
+  } catch (error) {
+    // Of all addresses `validate` reads this one.
+    if (error instanceof TypeError) throw new Error("the registry of npm's settings is not a URL");
+    throw error;
+  }
 }
 
 /** How the project wants its peers placed; undefined: as npm does by itself. */
-export async function npmTreeOptions(
-  vfs: Vfs,
-  source: NpmConfigSource,
-  flags: NpmFlags,
-): Promise<NpmTreeOptions | undefined> {
-  const is = (key: NpmBoolean) => npmSetting(vfs, source, key, flags[key]);
+export function npmTreeOptions(config: NpmSettings): NpmTreeOptions | undefined {
   const options = {
-    legacyPeerDeps: await is('legacy-peer-deps'),
-    strictPeerDeps: await is('strict-peer-deps'),
-    force: await is('force'),
+    legacyPeerDeps: !!config.get('legacy-peer-deps'),
+    strictPeerDeps: !!config.get('strict-peer-deps'),
+    force: !!config.get('force'),
   };
   return Object.values(options).includes(true) ? options : undefined;
-}
-
-/** Of npm's settings, those rifty reads, as npm hands them to its scripts (`set-envs.js`): one that
- * is not the default, or puts the default back over a lower source. */
-export async function npmSettingsEnv(
-  vfs: Vfs,
-  at: { readonly cwd: string; readonly env: Readonly<Record<string, string>> },
-  flags: NpmFlags,
-): Promise<Record<string, string>> {
-  const registry = await npmRegistry(vfs, at);
-  const settings: Record<string, string> =
-    registry === undefined ? {} : { npm_config_registry: registry };
-  for (const key of BOOLEANS) {
-    const below = await npmSetting(vfs, at, key);
-    const value = flags[key] ?? below;
-    const fromCaller = flags[key] === undefined && npmEnvValue(at.env, key) !== undefined;
-    const name = `npm_config_${key.replaceAll('-', '_')}`;
-    if (value && !fromCaller) settings[name] = 'true';
-    if (!value && below) settings[name] = '';
-  }
-  return settings;
-}
-
-const NPM_REGISTRY = 'https://registry.npmjs.org/';
-
-/** The registry npm tells its scripts of, the project's or the connected one: not its default, and
- * nothing over the caller's own variable. */
-export async function npmRegistry(
-  vfs: Vfs,
-  at: { readonly cwd: string; readonly env: Readonly<Record<string, string>> },
-): Promise<string | undefined> {
-  if (npmEnvValue(at.env, 'registry') !== undefined) return undefined;
-  // On demand: a sandbox may be composed without net.
-  const { connectedRegistry } = await import('./connected-registry.ts');
-  const value = (await npmConfigValue(vfs, at, 'registry'))?.value || connectedRegistry();
-  const url = value && URL.canParse(value) ? new URL(value).href : value;
-  return url === NPM_REGISTRY ? undefined : url;
-}
-
-/** One top-level key of an ini file, last one wins; a bare key is an empty value. */
-function npmrcValue(
-  text: string,
-  key: string,
-  env: Readonly<Record<string, string>>,
-): string | undefined {
-  let result: string | undefined;
-  for (const line of text.split(/[\r\n]+/u)) {
-    if (/^\[[^\]]*\]\s*$/u.test(line)) break;
-    const [left = '', ...rest] = line.split('=');
-    const name = expand(iniText(left), env);
-    // `key[]=` makes a list, and any list is true.
-    if (isBoolean(key) && name === `${key}[]`) return 'true';
-    if (name === key) result = npmField(iniText(rest.join('=')), key, env);
-  }
-  return result;
-}
-
-/** @npmcli/config's `parse-field.js`: a boolean is read before its variables are. */
-function npmField(raw: string, key: string, env: Readonly<Record<string, string>>): string {
-  const text = raw.trim();
-  if (isBoolean(key) && text === '') return 'true';
-  if (isBoolean(key) && text === 'undefined') return 'false';
-  return expand(text, env);
-}
-
-/** `${NAME}` and `${NAME?}` of @npmcli/config's `env-replace.js`: a missing name stays, or is empty. */
-function expand(text: string, env: Readonly<Record<string, string>>): string {
-  return text.replace(
-    /(?<!\\)(\\*)\$\{([^${}?]+)(\?)?\}/gu,
-    (reference, escapes: string, name: string, optional?: string) =>
-      escapes.length % 2 === 1
-        ? reference.slice((escapes.length + 1) / 2)
-        : escapes.slice(escapes.length / 2) + (env[name] ?? (optional ? '' : `\${${name}}`)),
-  );
-}
-
-/** `ini`'s reading of a key or value: JSON in quotes, else up to an unescaped `;` or `#`. */
-function iniText(text: string): string {
-  const quoted = /^(["'])(.*)\1$/u.exec(text.trim());
-  if (!quoted) {
-    const [plain] = /^(?:\\.|[^;#\\]|\\$)*/u.exec(text.trim())!;
-    return plain.replace(/\\([\\;#])/gu, '$1').trim();
-  }
-  const json = quoted[1] === '"' ? quoted[0] : quoted[2]!;
-  try {
-    return String(JSON.parse(json));
-  } catch {
-    return json;
-  }
-}
-
-export function takeIgnoreScripts(args: readonly string[]) {
-  const { flags, rest } = takeNpmFlags(args, ['ignore-scripts']);
-  return { ignoreScripts: flags['ignore-scripts'], rest };
-}
-
-/** npm reads its flags anywhere before `--`; nopt takes `true`/`false`, after `=` or next, as the
- * value, and any other text after `=` as the next word. */
-export function takeNpmFlags(
-  args: readonly string[],
-  keys: readonly NpmBoolean[] = BOOLEANS,
-): { readonly flags: NpmFlags; readonly rest: readonly string[] } {
-  const flags: Partial<Record<NpmBoolean, boolean>> = {};
-  const rest: string[] = [];
-  for (let index = 0; index < args.length; index += 1) {
-    const arg = args[index]!;
-    if (arg === '--') return { flags, rest: [...rest, ...args.slice(index)] };
-    const flag = /^--(no-)?([a-z-]+)(?:=(.*))?$/.exec(arg === '-f' ? '--force' : arg);
-    const key = keys.find((name) => name === flag?.[2]);
-    if (!flag || !key) {
-      rest.push(arg);
-      continue;
-    }
-    let value = flag[3];
-    const next = args[index + 1];
-    if (value === undefined && (next === 'true' || next === 'false')) {
-      value = next;
-      index += 1;
-    }
-    if (value && value !== 'true' && value !== 'false') rest.push(value);
-    flags[key] = (value !== 'false') !== (flag[1] !== undefined);
-  }
-  return { flags, rest };
-}
-
-/** npm takes the value of `--cpu` after `=` or as the next word. */
-export function joinFlagValues(args: readonly string[]): string[] {
-  return args.flatMap((word, index) => {
-    if (args[index - 1] === '--cpu') return [];
-    return word === '--cpu' ? [`--cpu=${args[index + 1] ?? ''}`] : [word];
-  });
 }

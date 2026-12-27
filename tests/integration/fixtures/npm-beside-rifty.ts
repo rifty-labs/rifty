@@ -18,6 +18,7 @@ import { dirname, join } from 'node:path';
 import { RegistryClient, computeIntegrity } from '@riftydev/npm-client';
 import { type ProcessExit, Shell } from '@riftydev/shell';
 import { createMemoryFs } from '@riftydev/vfs/internal';
+import { registerBuiltins } from '../../../packages/io/src/index.ts';
 import {
   TAR_TRAILER,
   buildHeader,
@@ -25,10 +26,14 @@ import {
   gzip,
   padToBlock,
 } from '../../../packages/npm-client/src/_test-fixtures/tar-builder.ts';
+import { baseBuiltins } from '../../../packages/runtime-js/src/builtins/groups/base.ts';
 import { createTestNpmPackageAcquisitionAuthority } from '../../../packages/workbench/src/glue/npm-shell-command.test-fixture.ts';
 import { createNpmShellCommand } from '../../../packages/workbench/src/glue/npm-shell-command.ts';
 import { runNestedShellCommand } from '../../../packages/workbench/src/glue/run-nested-shell-command.ts';
 import { extractNpm } from '../../browser-unit/fixtures/npm-express/oracle.ts';
+
+// As every worker entry does.
+registerBuiltins([baseBuiltins]);
 
 /** package.json fields by name and version; `latest` is the last one. */
 export type Published = Readonly<Record<string, Readonly<Record<string, object>>>>;
@@ -239,7 +244,7 @@ export async function npmBesideRifty(
         },
       };
       const packageAcquisitionAuthority = createTestNpmPackageAcquisitionAuthority(deps);
-      const shell = new Shell({ cwd: '/project' });
+      const shell = new Shell({ cwd: '/project', fileSystem });
       shell.registerCommand('npm', createNpmShellCommand({ ...deps, packageAcquisitionAuthority }));
       const read = async () => {
         const files: Record<string, string> = {};
@@ -295,7 +300,7 @@ type Manifest = Readonly<Record<string, unknown>> & {
 };
 
 /** What is bundled is `<name>@1.0.0` with the fields `bundled` has for it. */
-function tarballOf({ bundled, ...manifest }: Manifest): Promise<Uint8Array> {
+export function tarballOf({ bundled, ...manifest }: Manifest): Promise<Uint8Array> {
   const files: Record<string, string> = {
     'package.json': JSON.stringify(manifest),
     'index.js': `// ${manifest.version}\n`,

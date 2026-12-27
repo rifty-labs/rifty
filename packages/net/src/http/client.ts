@@ -10,6 +10,7 @@
  * transport cannot vouch for (CORS hid the coding) is not shown.
  */
 import { hasPortTable, isLoopbackHost, portOwner } from '@riftydev/io';
+import { isNodeUrl } from '@riftydev/io/internal';
 import { claimWon } from '../cross-realm/port-claim.ts';
 import { channelHeld } from '../cross-realm/realm-life.ts';
 import { getHandler } from '../registry.ts';
@@ -18,7 +19,7 @@ import { type AgentInstance as Agent, Agent as HttpAgent } from './agent.ts';
 import { connResetException, handoffUpgrade } from './client-connection.ts';
 import { type OutgoingHeaderValue, invalidArgType, nodeError } from './client-headers.ts';
 import { ClientRequest, type ClientTransport, type TransportResult } from './client-request.ts';
-import { DirectSocket, socketRefusal } from './client-socket.ts';
+import { socketRefusal } from './client-socket.ts';
 import {
   connRefusedError,
   isWebSocketUpgradeHeaders,
@@ -29,6 +30,7 @@ import { transportDecodedHeaders } from './decoded-headers.ts';
 import { CROSS_REALM_PROBE_MS, exchangeWithPort, loopbackAddress } from './exchange.ts';
 import { fetchHttp } from './registry-route.ts';
 import type { IncomingMessageFromFetch } from './request.ts';
+import { Socket } from './socket.ts';
 
 export { ClientRequest, transportDecodedHeaders };
 
@@ -120,14 +122,14 @@ function headerRecord(pairs: readonly [string, string][]): Record<string, string
 const NO_COI_REALM = Symbol.for('rifty.runtime-js.sandbox-toolchain.v1');
 
 const transport: ClientTransport = async (req, out): Promise<TransportResult> => {
-  let route = out.socket instanceof DirectSocket ? out.socket.route() : routeClientRequest(out.url);
+  let route = out.socket instanceof Socket ? out.socket.route() : routeClientRequest(out.url);
   if (!route) throw connResetException('socket hang up');
   if (route.kind === 'refused' && (await claimWon(route.port))) route = routeClientRequest(out.url);
   // The table knows every server (ADR-0671): refused at once, an upload still arriving or not.
   if (route.kind === 'refused' && hasPortTable() && portOwner(route.port) === 0)
     throw connRefusedError(route.address, route.port);
   const headers = headerRecord(out.headers);
-  if (out.socket instanceof DirectSocket && headers.upgrade) {
+  if (out.socket instanceof Socket && headers.upgrade) {
     throw socketRefusal('upgrade', 'a direct local connection carries plain HTTP only');
   }
   if (isWebSocketUpgradeHeaders(headers)) {
@@ -193,8 +195,8 @@ function unbracket(host: string): string {
 
 /**
  * `http.request(url | opts[, opts][, cb])`. Options override URL parts (Node's
- * 3-arg form). Outgoing bodies stream, so `req.write()` chunk boundaries reach
- * a local server's `IncomingMessage`.
+ * 3-arg form). A body streams, so `req.write()` chunk boundaries reach a local
+ * server's `IncomingMessage`; a browser sends it outside once the program ended it.
  */
 export function request(
   urlOrOpts: RequestUrlInput | RequestOptions,
@@ -212,7 +214,7 @@ export function requestWithAgent(
   optsOrCb?: RequestOptions | ((res: ClientResponse) => void),
   maybeCb?: (res: ClientResponse) => void,
 ): ClientRequest {
-  const fromUrl = typeof urlOrOpts === 'string' || urlOrOpts instanceof URL;
+  const fromUrl = typeof urlOrOpts === 'string' || isNodeUrl(urlOrOpts);
   const cb = fromUrl && typeof optsOrCb !== 'function' ? maybeCb : optsOrCb;
   const opts: RequestOptions = fromUrl
     ? { ...optionsFromUrl(urlOrOpts), ...(typeof optsOrCb === 'object' ? optsOrCb : undefined) }
@@ -336,11 +338,12 @@ export function optionsFromUrl(url: RequestUrlInput): RequestOptions {
   const options = {
     ...parsed,
     protocol: parsed.protocol,
-    hostname: unbracket(hostname),
+    // Options with `href` and `protocol` pass for a URL, as in Node: the rest may be missing.
+    hostname: hostname && unbracket(hostname),
     hash: parsed.hash,
     search,
     pathname,
-    path: pathname + search,
+    path: `${pathname || ''}${search || ''}`,
     href: parsed.href,
     ...(port === '' ? {} : { port: Number(port) }),
     ...(username || password

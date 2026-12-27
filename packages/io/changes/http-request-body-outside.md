@@ -1,0 +1,1 @@
+- Internal: in a browser the network under `node:http` gathers a streamed upload before it sends it.

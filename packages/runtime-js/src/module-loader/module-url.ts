@@ -16,4 +16,5 @@ export function filenameToUrl(filename: string): string {
 export const mainImporter = (): string => `${getProcessCwd()}/`;
 
 /** The module's own URL. */
-export const moduleUrl = ({ id, url }: ResolvedModule): string => url ?? filenameToUrl(id);
+export const moduleUrl = ({ id, url, suffix = '' }: ResolvedModule): string =>
+  url ?? filenameToUrl(id) + suffix;

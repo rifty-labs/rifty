@@ -14,7 +14,7 @@ const server = http.createServer((req, res) => {
     res.setHeader('content-security-policy', decodeURIComponent(policy[1]));
     return res.end(readFileSync('policy.html'));
   }
-  res.end(readFileSync('page.html'));
+  res.end(readFileSync(req.url === '/about' ? 'about.html' : 'page.html'));
 });
 server.on('upgrade', (req, socket) => {
   if (req.url === '/refused') return socket.end('HTTP/1.1 404 Not Found\r\n\r\n');

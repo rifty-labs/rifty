@@ -202,6 +202,13 @@ test.describe('GIT file manager', () => {
     await expect(readme).toBeVisible({ timeout: 30_000 });
     await expect(readme.locator('.rf-row__gitbadge')).toHaveCount(0);
 
+    await readme.click();
+    const text = page.getByTestId('editor').locator('.view-lines');
+    await expect(text).toBeVisible({ timeout: 30_000 });
+    await editorTab(page, 'README.md').getByRole('button', { name: 'Close README.md' }).click();
+    await expect(editorTab(page, 'README.md')).toHaveCount(0);
+    await expect(page.locator('.rf-diff-editor .monaco-diff-editor')).toHaveCount(0);
+
     await openExplorerContextMenu(page, 'README.md', 'file');
     await page.getByRole('menuitem', { name: 'Compare with HEAD' }).click();
     await expect(page.getByRole('tab', { name: 'README.md ↔ HEAD' })).toBeVisible({
@@ -215,9 +222,26 @@ test.describe('GIT file manager', () => {
       timeout: 30_000,
     });
 
+    const firstDiff = await activeDiff.elementHandle();
+    await editorTab(page, 'README.md').click();
+    await expect(text).toBeVisible();
+    await expect(text).toContainText(marker);
+    await editorTab(page, 'README.md ↔ HEAD').click();
+    await expect(activeDiff).toBeVisible();
+    expect(await activeDiff.evaluate((node, first) => node === first, firstDiff)).toBe(true);
+    const modified = activeDiff.locator('.editor.modified');
+    // Inline diffs also render deleted lines inside the modified pane.
+    const workingLine = modified.locator('.view-line').filter({ hasText: marker });
+    await workingLine.click({ position: { x: 4, y: 8 } });
+    await expect(modified.locator('textarea.inputarea')).toBeFocused();
+    await page.keyboard.press('End');
+    await page.keyboard.insertText('-edited');
+    await expect(workingLine).toContainText(`${marker}-edited`);
+    await expect(editorTab(page, 'README.md')).toHaveAttribute('data-dirty', 'false');
+
     const shell = await openShellTerminal(page);
     await runShellLine(page, shell, `grep ${marker} README.md`);
-    await expectShellContains(page, shell, marker);
+    await expectShellContains(page, shell, `${marker}-edited`);
   });
 
   test('File Explorer context menu retains viewport placement in the real App', async ({
@@ -602,10 +626,28 @@ test.describe('GIT file manager', () => {
     await expect(page.getByRole('tab', { name: /README\.md.*Index/u })).toBeVisible({
       timeout: 30_000,
     });
+    const modified = page.locator('.rf-diff-editor[data-active="true"] .editor.modified');
+    const lines = modified.locator('.view-lines:not(.line-delete)');
+    await lines
+      .locator('.view-line')
+      .first()
+      .click({ position: { x: 4, y: 8 } });
+    await page.keyboard.press('x');
+    await expect(modified.getByText('Cannot edit in read-only editor')).toBeVisible();
+
     await worktreeReadme.locator('.rf-scm__open').click();
     await expect(page.getByRole('tab', { name: /README\.md.*Working Tree/u })).toBeVisible({
       timeout: 30_000,
     });
+    await expect(lines.locator('.view-line').first()).toBeVisible();
+
+    // Refresh the active diff without changing tab id.
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await runShellLine(page, shell, `printf 'refresh-${seq}\\n' > README.md`);
+    await worktreeReadme.locator('.rf-scm__open').click();
+    await expect(lines).toContainText(`refresh-${seq}`);
+    expect(errors).toEqual([]);
   });
 
   test('renaming and deleting an open file does not recreate the old path', async ({

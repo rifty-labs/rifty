@@ -1,4 +1,4 @@
-import { DEFAULT_PREVIEW_PREFIX, previewPrefixPattern } from '@riftydev/io';
+import { buildPreviewPath } from '@riftydev/io/internal/primitives';
 import { LAST_FRAMES_MS, REALM_LOCK_PREFIX } from '../cross-realm/realm-life.ts';
 
 export interface WebSocketBridgeInstrumentation {
@@ -10,15 +10,14 @@ export interface WebSocketBridgeInstrumentation {
 export interface WebSocketBridgeClientScriptOptions {
   readonly bridgeHosts?: readonly string[];
   /**
-   * ADR-0189 preview remap: derive the GUEST port from the page's
-   * configured preview pathname prefix and key the bridge discovery channel by
-   * IT for any `ws:`/`wss:` URL whose hostname is loopback (`localhost`,
-   * `127.0.0.1`) or the page's own hostname — regardless of the URL's port (a
-   * stock dev client aims at `location.host`, the host page origin). The
-   * original URL still travels in the `open` frame; the guest server validates
-   * path/protocols. Non-matching hosts keep the native WebSocket.
+   * ADR-0189 preview remap: the port of the program whose page this is. Keys the bridge discovery
+   * channel by IT for any `ws:`/`wss:` URL whose hostname is loopback (`localhost`, `127.0.0.1`) or
+   * the page's own hostname — regardless of the URL's port (a stock dev client aims at
+   * `location.host`, the host page origin). The original URL still travels in the `open` frame; the
+   * guest server validates path/protocols. Non-matching hosts keep the native WebSocket. Given, not
+   * read from the page's address: a preview page takes the prefix off it (ADR-0690).
    */
-  readonly previewPortFromPath?: boolean;
+  readonly previewPort?: number;
   /** HTTP preview pathname prefix; defaults to `/preview/` (ADR-0409). */
   readonly previewPrefix?: string;
   readonly instrumentation?: WebSocketBridgeInstrumentation;
@@ -33,10 +32,9 @@ export interface WebSocketBridgeClientScriptOptions {
  */
 export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOptions = {}): string {
   const bridgeHosts = [...new Set(opts.bridgeHosts ?? [])];
-  const previewPortFromPath = opts.previewPortFromPath === true;
-  const previewPathPattern = previewPrefixPattern(
-    opts.previewPrefix === undefined ? DEFAULT_PREVIEW_PREFIX : opts.previewPrefix,
-  );
+  const previewPort = opts.previewPort ?? null;
+  const previewPath =
+    previewPort === null ? '' : buildPreviewPath(previewPort, opts.previewPrefix).slice(0, -1);
   const eventPrefix = opts.instrumentation?.eventPrefix ?? '';
   const openFlag = opts.instrumentation?.openFlag ?? '';
   const lastMessageFlag = opts.instrumentation?.lastMessageFlag ?? '';
@@ -73,8 +71,8 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
     return navigator.locks.request(name, { mode: 'shared', ifAvailable: true }, (lock) => lock === null);
   }
   var bridgeHosts = ${JSON.stringify(bridgeHosts)};
-  var previewPortFromPath = ${JSON.stringify(previewPortFromPath)};
-  var previewPathPattern = ${previewPathPattern};
+  var previewPort = ${previewPort};
+  var previewPath = ${JSON.stringify(previewPath)};
   var eventPrefix = ${JSON.stringify(eventPrefix)};
   var openFlag = ${JSON.stringify(openFlag)};
   var lastMessageFlag = ${JSON.stringify(lastMessageFlag)};
@@ -99,11 +97,6 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
     var port = url.port || (url.protocol === 'wss:' ? '443' : '80');
     return portChannelNameForPort(port);
   }
-  function previewPathPort() {
-    if (!previewPortFromPath) return null;
-    var m = previewPathPattern.exec(page().pathname);
-    return m ? m[1] : null;
-  }
   function isLoopbackHostname(hostname) {
     // Mirrors the http server's isLoopbackHost (packages/net/src/http/server.ts):
     // localhost, 0.0.0.0, ::1 (bracketed or not), all of 127.0.0.0/8, and
@@ -125,13 +118,12 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
     return /^127(\\.\\d{1,3}){3}$/.test(lower);
   }
   function remapPort(url) {
-    var guestPort = previewPathPort();
-    if (guestPort === null) return null;
+    if (previewPort === null) return null;
     var hostname = url.hostname;
     if (!isLoopbackHostname(hostname)) {
       if (page().hostname !== hostname) return null;
     }
-    return guestPort;
+    return previewPort;
   }
   function shouldBridge(url) {
     if (url.protocol !== 'ws:' && url.protocol !== 'wss:') return false;
@@ -139,18 +131,13 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
     return remapPort(url) !== null;
   }
   function guestFrameUrl(url) {
-    // A page-origin URL (document-relative 'ws' resolved against the iframe's
-    // configured preview base, or an explicit page-host URL) carries the HOST
-    // page's routing prefix — a path the guest never serves. Strip it, exactly
-    // as the SW does for HTTP. Loopback URLs address the guest directly; their
-    // path is literal.
-    var guestPort = previewPathPort();
-    if (guestPort === null) return url.href;
-    if (url.host !== page().host) return url.href;
-    var match = previewPathPattern.exec(url.pathname);
-    if (!match || match[1] !== guestPort) return url.href;
+    // A page that keeps the prefix resolves a document-relative 'ws' against it — a path the guest
+    // never serves. Strip it, exactly as the SW does for HTTP. Loopback URLs address the guest
+    // directly; their path is literal.
+    if (previewPort === null || url.host !== page().host) return url.href;
+    if (!(url.pathname + '/').startsWith(previewPath + '/')) return url.href;
     var clone = new URL(url.href);
-    clone.pathname = match[2] || '/';
+    clone.pathname = url.pathname.slice(previewPath.length) || '/';
     return clone.href;
   }
   function makeCloseEvent(code, reason, wasClean) {
@@ -507,7 +494,6 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
   // A Worker made from a blob whose text names WebSocket runs this first (Vite waits for its server in
   // one): a load before the program's text, so it stays one script with its lines. Any other Worker is
   // not touched, nor is one whose text cannot be read; where a policy forbids the load, there is no bridge.
-  var installedAt = page().href;
   // As they are now: a page may patch them, to wait or to report.
   var Request = scope.XMLHttpRequest;
   var openRequest = Request && Request.prototype.open;
@@ -561,7 +547,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       }
       var text = program.responseText.replace(/^#!.*/, '');
       if (!/WebSocket/.test(text)) return url;
-      bridgeUrl = bridgeUrl || makeUrl.call(URL, new Blob(['(' + install + ')(' + JSON.stringify(installedAt) + ');'], { type: 'text/javascript' }));
+      bridgeUrl = bridgeUrl || makeUrl.call(URL, new Blob(['(' + install + ')(' + JSON.stringify(page().href) + ');'], { type: 'text/javascript' }));
       var bridge = JSON.stringify(bridgeUrl);
       ours = makeUrl.call(URL, new Blob([
         kind === 'module' ? 'import ' + bridge + ';' : (isStrict(text) ? '"use strict";' : '') + 'try{importScripts(' + bridge + ')}catch(_){}',
@@ -576,8 +562,8 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
   // A frame of the same server asks its parent: a SharedWorker is one for all, by its address.
   var blobWorkers;
   try { blobWorkers = scope.parent !== scope && scope.parent.__riftyBlobWorkers; } catch (_) {}
-  if (!blobWorkers || blobWorkers.port !== previewPathPort()) blobWorkers = {
-    port: previewPathPort(),
+  if (!blobWorkers || blobWorkers.port !== previewPort) blobWorkers = {
+    port: previewPort,
     withBridge: withBridge,
     drop: function (url) {
       ['classic', 'module'].forEach(function (kind) {

@@ -25,6 +25,8 @@ ADR-0377 covers activation and acknowledged public writes. A retained
 runBin returns only exitCode, startBin only port. Neither refreshes the
 host image. A retiring runBin carries a snapshot (ADR-0601).
 
+Also a limit of this recovery: a restart from memory to disk after a `project.run` may give a file saved at `/workspace` or `/tmp` the time of the image's directory; its bytes stay (#1738).
+
 ## Question
 
 Which bin effects should survive memory restart, including files created

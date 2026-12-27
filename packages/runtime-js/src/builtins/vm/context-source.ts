@@ -152,9 +152,15 @@ class Rewriter {
     this.#mayEval = source.includes('eval');
   }
 
+  /** The last argument of `$rvm.d`: what `eval` declares can be deleted. */
+  get #deletable(): string {
+    return this.#script ? '' : ',1';
+  }
+
   run(): ContextSource {
     const body = this.program.body as AnyNode[];
     const functions = new Set<string>();
+    const blocks = new Set<string>();
     const top: Scope | undefined = this.#script
       ? undefined
       : {
@@ -171,11 +177,12 @@ class Rewriter {
     });
     hoistedNames(body, this.#strict, (name, kind, node) => {
       if (!this.#global) top?.names.add(name);
-      else if (kind === 'function') functions.add(name);
-      else if (kind === 'var') this.#vars.add(name);
-      else {
+      else if (kind !== 'block') {
+        if (kind === 'function') functions.add(name);
+        this.#vars.add(name);
+      } else {
         this.#blockFunctions.set(node, !kept.has(name));
-        if (!kept.has(name)) this.#vars.add(name);
+        if (!kept.has(name)) blocks.add(name);
       }
     });
 
@@ -189,13 +196,16 @@ class Rewriter {
     if (this.#global) {
       // `var`: an empty completion value. The renamed declaration is hoisted, so it exists here.
       for (const name of functions)
-        this.#edits.insert(start, `var ${PREFIX}v=${PREFIX}.d("${name}",${PREFIX}f_${name});`);
+        this.#edits.insert(
+          start,
+          `var ${PREFIX}v=${PREFIX}.d("${name}",${PREFIX}f_${name}${this.#deletable});`,
+        );
     }
     this.#edits.separate(body);
     for (const statement of body) this.#topStatement(statement, place);
     return {
       ...this.#edits.apply(),
-      vars: [...this.#vars],
+      vars: [...new Set([...this.#vars, ...blocks])],
       functions: [...functions],
       lexicals: this.#lexicals,
       helpers: [...this.#helpers.values()],
@@ -545,7 +555,8 @@ class Rewriter {
       if (!this.#blockFunctions.get(declared)) continue;
       // Its value is the completion value of a script, as V8 has it.
       const value = this.#script ? '' : `var ${PREFIX}v=`;
-      this.#edits.insert(declared.start, `${value}${PREFIX}.d("${name}",${name});`);
+      // An assignment to the `var` of that name: a setter hears of it.
+      this.#edits.insert(declared.start, `${value}${PREFIX}.S("${name}",${name});`);
     }
     const inner = { ...place, scope: block(place.scope, names) };
     for (const part of parts) this.#walk(part, inner);

@@ -56,14 +56,12 @@ export async function prepareNoCoi(input: Input): Promise<Prepared> {
         return coreObservation(trace, requests, events);
       },
       async preview() {
-        const url = await page.evaluate(() =>
-          (Reflect.get(globalThis, 'bench') as NoCoiPage).preview(),
-        );
+        await page.evaluate(() => (Reflect.get(globalThis, 'bench') as NoCoiPage).preview());
+        // The page's own address has no `/preview/<port>/` (ADR-0690).
         await page.waitForFunction(
-          (url) =>
-            (document.querySelector('iframe')?.contentWindow?.location.href ?? 'about:blank') ===
-            new URL(url, location.href).href,
-          url,
+          () =>
+            (document.querySelector('iframe')?.contentWindow?.location.href ?? 'about:blank') !==
+            'about:blank',
         );
         const handle = await page.locator('iframe').elementHandle();
         const view = await handle?.contentFrame();

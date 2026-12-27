@@ -150,6 +150,17 @@
     frame.remove();
     return seen;
   }
+  async function about() {
+    const frame = document.createElement('iframe');
+    const ran = new Promise((resolve) => {
+      onmessage = ({ data }) => resolve(data);
+    });
+    frame.src = '/about';
+    document.body.append(frame);
+    const seen = await ran;
+    frame.remove();
+    return seen;
+  }
   async function policies() {
     const seen = [];
     for (const policy of [
@@ -204,6 +215,7 @@
     result['slow close'] = await slow.closed;
     result.programs = [await programs(url, ''), await programs(url, 'WebSocket')];
     result.policies = await policies();
+    result.about = await about();
     result.closing = await closing(url);
     const early = socket(`${url}early`);
     early.ws.close();
