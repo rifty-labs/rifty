@@ -48,19 +48,21 @@ export function getGitCorsProxyUrl(): string {
 }
 
 /**
- * The address of a proxy. With a login it is as `URL` writes it: there `withoutLogins` and
- * `assertOneLogin` find the login. An address that cannot be read is refused without showing it.
+ * The address of a proxy as `URL` writes it: there `withoutLogins` and `assertOneLogin` find the
+ * login. Without the `/` at its end, which isomorphic-git adds. One that cannot be read is refused
+ * without showing it.
  */
 function proxyAddress(typed: string): string {
-  if (!typed.includes('@')) return typed;
-  const url = URL.parse(escapedLogin(typed));
+  // None, or a path of the page: for a caller's own `http`.
+  if (/^(\/(?!\/)|$)/.test(typed)) return typed;
+  // `URL` takes any number of slashes after the scheme, `escapedLogin` two.
+  const url = URL.parse(escapedLogin(typed.replace(/^\s*(https?):[\\/]*/i, '$1://')));
   if (!url || !/^https?:$/.test(url.protocol)) {
     throw new Error(
-      'the address of the git proxy must begin with http:// or https://, and a `/` in its login must be written `%2F`',
+      'cannot read the address of the git proxy: it must begin with http:// or https://, and a `/` in its login must be written `%2F`',
     );
   }
-  if (!url.username && !url.password) return typed;
-  return typed.endsWith('/') ? url.href : url.href.replace(/\/$/, '');
+  return url.href.replace(/\/+$/, '');
 }
 
 /** The proxy of one operation: the caller's, or the repository's before the realm's. */

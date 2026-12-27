@@ -274,7 +274,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
   // Asked with the login of the address when the server refused it.
   const onAuth = (url: string, { username, password }: GitAuth) => {
     const given = opts.onAuth?.(url) ?? (username || password ? onAuthFailure(url) : undefined);
-    if (given) assertOneLogin('://@', net.corsProxy); // It would replace the proxy's.
+    if (given) assertOneLogin(url, net.corsProxy, true); // It would replace the proxy's.
     return given;
   };
   const http = refusesBrokenLists(loginWhenAsked(bound.http));

@@ -395,7 +395,10 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
 
     it.each([
       ['https:/private:secret@proxy.test', 'https://proxy.test'],
-      ['https:private:secret@proxy.test/a/', 'https://proxy.test/a/'],
+      ['https:private:secret@proxy.test/a/', 'https://proxy.test/a'],
+      ['https:/private:sec%zzret@proxy.test', 'https://proxy.test'],
+      // As a browser's address bar gives it.
+      ['https://proxy.test/', 'https://proxy.test'],
       ['https://private:sec%zz\\ret@proxy.test', 'https://proxy.test'],
       ['https://private@proxy.test/?url=', 'https://proxy.test/?url='],
       ['/git-proxy', '/git-proxy'],
@@ -409,21 +412,35 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
       expect(asked).toHaveLength(3);
       // `node:http` decodes the login.
       expect(() => asked.map(decodeURIComponent)).not.toThrow();
+      expect(asked[0]).toMatch(/[^/:][/=]h\.example\/r\/info/);
     });
 
     it.each([
       'https://private:sec/ret@proxy.test',
       'private:sec@proxy.test',
       'https://sec?ret@p.test',
+      'https:/sec?ret@p.test',
+      'proxy.test',
+      'localhost:8080/p',
     ])('%s is refused before a write or a request', async (corsProxy) => {
       const { vfs, asked, g } = await proxied(corsProxy);
       for (const run of [g.clone({ url }), g.fetch({ url }), g.lsRemote({ url })]) {
         const error = await run.catch((error: Error) => error);
-        expect(String(error)).toMatch(/%2F|%3F/);
+        expect(String(error)).toMatch(/git proxy|%3F/);
         expect(String(error)).toMatch(noLogin);
       }
       expect(asked).toEqual([]);
       expect(await vfs.readdir('/f/.git')).toEqual([]);
+    });
+
+    it('is refused beside one of the repository, not beside an empty one', async () => {
+      const { asked, g } = await proxied('https://private:secret@proxy.test');
+      for (const slashes of ['//', '///'])
+        await expect(g.clone({ url: `https:${slashes}me:pw@h.example/r` })).rejects.toThrow(
+          'git.cors.logins',
+        );
+      expect(asked).toEqual([]);
+      await expect(g.lsRemote({ url: 'https://@h.example/r' })).rejects.toThrow('Failed to fetch');
     });
 
     it('is not replaced by the login `onAuth` gives', async () => {

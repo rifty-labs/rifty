@@ -357,9 +357,18 @@ function isScpLike(url: string): boolean {
   return /^([^@/]+@)?[A-Za-z0-9._-]+:(?![/0-9])/.test(url);
 }
 
-export function assertOneLogin(url: string, corsProxy: string): void {
-  const login = /:\/\/[^/]*@/;
-  if (login.test(corsProxy) && login.test(url)) {
+const hasLogin = (address: string): boolean => {
+  const url = URL.parse(address);
+  return !!(url?.username || url?.password);
+};
+
+/** `given`: the repository has a login, by default the one of its address. */
+export function assertOneLogin(
+  url: string,
+  corsProxy: string,
+  given = hasLogin(escapedLogin(url)),
+): void {
+  if (given && hasLogin(corsProxy)) {
     throw new NotImplementedError(
       'git.cors.logins',
       'proxy and repository logins share Authorization — remove the login from one address',
