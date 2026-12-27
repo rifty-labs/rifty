@@ -140,6 +140,12 @@ height via class or style (default 16rem), and set the inherited colors
 `--rifty-terminal-background` and `--rifty-terminal-foreground` before mount.
 Give additional views distinct `aria-label` values.
 
+For a split panel, give the parent a definite height and set
+`style={{ height: '100%' }}` on the terminal. It fills the available width.
+If the layout sizes the panel from its contents, the terminal contributes
+16ch of width and one line for an unresolved percentage height. Use
+`min-inline-size: 0` on a flex or grid panel that must shrink below 16ch.
+
 Each view shows the same running command. The last resized view sets the
 process dimensions. The preview command receives xterm input through a pipe,
 without TTY echo. Ctrl+C and Ctrl+\\ signal the run, so interrupting Vite also
@@ -152,6 +158,11 @@ and prepends an omission marker. The marker can scroll out of xterm's
 1,000-line scrollback. Guests that send terminal queries can receive
 [extra stdin replies](../backlog/distribution/react-terminal-query-replay.md)
 from split views and replay.
+
+Repeated mounts with xterm 5.5.0 leave one [window resize listener per
+opened view](../backlog/terminal/xterm-resize-listener-after-dispose.md)
+until page unload, even after closing the project. For frequent layout
+changes, keep the view mounted and resize its container.
 
 The iframe appears after Workbench verifies the service-worker route.
 Style it via `className` or `style`. Inherited `--rifty-preview-border` and
@@ -196,18 +207,26 @@ no separate Monaco worker, CDN, global configuration or language service.
 
 Save commits the version opened by the editor. The [example](../../apps/embed-example/src/main.tsx)
 accepts Vite HMR for `/src/message.ts`. Edits made while saving remain dirty.
+Guest writes do not refresh the open document. “Saved” means no local edits
+are pending. To refresh a clean editor in this example, choose Restart project
+to reopen the persisted files. Hiding and showing the editor keeps its version.
 A conflict leaves your text in place. Copy it before choosing Discard changes,
 which reloads the current project file. Invalid UTF-8 and line endings Monaco
-would normalize on open report an error.
+would normalize on open report an error. If a file has no line breaks,
+Enter inserts LF on every platform.
 
 Hiding the editor retains its draft in the provider. Pass
 `onEditorBusyChange={setBusy}` to the provider and disable close, restart and switch
 controls while busy. Save or discard edits, or wait for the current file
 operation to finish, to unlock them. For forced teardown
 or run failure, supply `onUnsavedDocument` to receive `{ path, text }` after
-any active save settles. Keep recovery UI outside the provider, as in the
-example. Without this callback, forced teardown logs a warning and loses
-the draft. Page unload requests the browser’s warning while dirty.
+any active save settles. Without this callback, forced teardown logs a warning
+and loses the draft. The editor requests an unload warning while dirty.
+
+After handoff the host owns each draft. Keep recovery UI outside the provider.
+The example holds drafts in memory and requests an unload warning until the
+last dismissal. Leaving the page still loses them. Store drafts in the host
+if they must survive a reload.
 
 ## Run the repository example
 

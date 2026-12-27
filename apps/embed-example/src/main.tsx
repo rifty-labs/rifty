@@ -8,7 +8,7 @@ import {
   type UnsavedDocument,
 } from '@riftydev/react';
 import { projects } from '@riftydev/workbench';
-import { Component, type ReactNode, StrictMode, useState } from 'react';
+import { Component, type ReactNode, StrictMode, useLayoutEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { options } from './options.ts';
 import './host.css';
@@ -66,21 +66,39 @@ function ConsoleViews() {
 }
 
 function App() {
-  const [draft, setDraft] = useState<UnsavedDocument>();
+  const [drafts, setDrafts] = useState<Array<UnsavedDocument & { id: string }>>([]);
   const [busy, setBusy] = useState(false);
   const [projectOptions, setProjectOptions] = useState(options);
   const [failureOutput, setFailureOutput] = useState('');
   const [wide, setWide] = useState(false);
   const [open, setOpen] = useState(true);
+  const hasDrafts = drafts.length > 0;
+  useLayoutEffect(() => {
+    if (!hasDrafts) return;
+    function warn(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [hasDrafts]);
   return (
     <main className={wide ? 'workspace wide' : 'workspace'}>
       <h1>Vite project</h1>
-      {draft && (
-        <label>
-          Unsaved changes to {draft.path}
-          <textarea readOnly value={draft.text} />
-        </label>
-      )}
+      {drafts.map((draft) => (
+        <div key={draft.id}>
+          <label>
+            Unsaved changes to {draft.path}
+            <textarea readOnly value={draft.text} />
+          </label>
+          <button
+            type="button"
+            onClick={() => setDrafts((items) => items.filter((item) => item !== draft))}
+          >
+            Dismiss draft
+          </button>
+        </div>
+      ))}
       <CapabilitiesGate
         probeBaseUrl="/rifty/"
         persistence={options.storage.persistence}
@@ -103,7 +121,10 @@ function App() {
               project={project}
               initialPath="/src/message.ts"
               onEditorBusyChange={setBusy}
-              onUnsavedDocument={setDraft}
+              onUnsavedDocument={(draft) => {
+                const recovered = { ...draft, id: crypto.randomUUID() };
+                setDrafts((items) => [...items, recovered]);
+              }}
               onStartupFailureOutput={setFailureOutput}
             >
               <button

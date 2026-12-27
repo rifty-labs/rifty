@@ -43,8 +43,9 @@ const BASE_KEYWORDS = ['rifty', 'browser', 'webcontainer'];
 const SPEC = {
   '@riftydev/react': {
     dir: 'packages/react',
-    build: 'tsup && node ../../tools/publishing/build-react-editor.mjs',
-    external: ['#monaco'],
+    build:
+      'tsup && node ../../tools/publishing/build-react-terminal.mjs && node ../../tools/publishing/build-react-editor.mjs',
+    external: ['#xterm-styles', '#monaco'],
     sideEffects: false,
     keywords: ['react', 'workbench', 'live-preview'],
   },

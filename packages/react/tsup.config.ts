@@ -13,5 +13,5 @@ export default defineConfig({
   clean: true,
   treeshake: true,
   target: 'es2022',
-  external: [/^@riftydev\//, '#monaco'],
+  external: [/^@riftydev\//, '#xterm-styles', '#monaco'],
 });

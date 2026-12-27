@@ -101,7 +101,11 @@ function Host() {
                 : '/file.txt'
           }
           onEditorBusyChange={(busy) => setForm({ busy })}
-          onUnsavedDocument={setDraft}
+          onUnsavedDocument={(draft) => {
+            if (window.dispatchEvent(new Event('beforeunload', { cancelable: true })))
+              throw new Error('Unload warning missing during handoff');
+            setDraft(draft);
+          }}
         >
           <details>
             <summary>Workspace files</summary>

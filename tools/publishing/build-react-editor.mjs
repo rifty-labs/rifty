@@ -28,10 +28,6 @@ await writeFile(
   js.path,
   `${js.text}\nexport const styles = ${JSON.stringify(css.text)};\n${LINK}\n`,
 );
-recordBundleInputs(
-  root,
-  {
-    [js.path]: new Set(Object.values(metafileInputs(metafile, root)).flat()),
-  },
-  { reset: true },
-);
+recordBundleInputs(root, {
+  [js.path]: new Set(Object.values(metafileInputs(metafile, root)).flat()),
+});

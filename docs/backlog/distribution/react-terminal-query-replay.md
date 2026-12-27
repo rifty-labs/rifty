@@ -14,7 +14,7 @@ React bindings, when supporting guests that query the terminal. Each xterm
 answers independently via `onData`. Replaying output also reissues the query.
 The reference install and Vite startup need no cursor query.
 
-Packed Chromium repro at `3f06815c13` with xterm 5.5.0 and the terminal I/O
+Packed Chromium repro at `9e62aa40d4` with xterm 5.5.0 and the terminal I/O
 fixture. After `keys += bytes.toString('hex')` in the guest Vite config add
 `if (keys === '61') process.stdout.write(String.fromCharCode(27) + '[6n')`.
 With both terminals mounted type `a`, then change only the split view's React

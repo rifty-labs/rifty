@@ -40,6 +40,7 @@ async function unsupported(browser, url, isolated) {
 
 async function failedInstall(browser, url) {
   const page = await browser.newPage();
+  const expectWorkersClosed = trackProjectWorkers(page);
   const context = page.context();
   const release = Promise.withResolvers();
   let requested = false;
@@ -65,8 +66,19 @@ async function failedInstall(browser, url) {
   await expect(page.locator('.xterm')).toHaveCount(0);
   await expect(page.locator('iframe')).toHaveCount(0);
   await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
-  await expect.poll(() => page.workers().length, { timeout: 30_000 }).toBe(0);
+  await expectWorkersClosed();
   await page.close();
+}
+
+async function cancelReload(page) {
+  const [type] = await Promise.all([
+    page.waitForEvent('dialog').then(async (dialog) => {
+      await dialog.dismiss();
+      return dialog.type();
+    }),
+    page.evaluate(() => location.reload()),
+  ]);
+  assert.equal(type, 'beforeunload');
 }
 
 async function interruptFromSibling(browser, url) {
@@ -90,7 +102,14 @@ async function interruptFromSibling(browser, url) {
   assert.ok(loading, 'lazy terminal module still in flight');
   await loading.continue();
   await checkInstallScrollback(page, sibling);
-  await page.locator('.monaco-editor .view-lines').click();
+  const lines = page.locator('.monaco-editor .view-lines');
+  await lines.evaluate((element) => element.scrollIntoView({ block: 'start' }));
+  await lines.hover();
+  const top = await page.evaluate(() => scrollY);
+  assert.ok(top > 0);
+  await page.mouse.wheel(0, -100);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeLessThan(top);
+  await lines.click();
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.insertText('interrupted');
   await expect(button(page, 'Close project')).toBeDisabled();
@@ -105,15 +124,198 @@ async function interruptFromSibling(browser, url) {
   await expect(button(page, 'Close project')).toBeEnabled();
   await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
   await expect.poll(() => page.workers().length, { timeout: 30_000 }).toBe(0);
+
+  await button(page, 'Close project').click();
+  await button(page, 'Open project').click();
+  await expect(page.frameLocator(frame).locator('#app')).toHaveText('Hello from rifty', {
+    timeout: 120_000,
+  });
+  await page.locator('.monaco-editor .view-lines').click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.insertText('second draft');
+  await page.locator('.xterm-rows').click();
+  await page.keyboard.press('Control+c');
+  const drafts = page.getByLabel('Unsaved changes to /src/message.ts');
+  await expect(drafts).toHaveCount(2, { timeout: 30_000 });
+  await expect(drafts.first()).toHaveValue('interrupted');
+  await expect(drafts.last()).toHaveValue('second draft');
+  await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
+  await cancelReload(page);
+  await expect(drafts.first()).toHaveValue('interrupted');
+  await expect(drafts.last()).toHaveValue('second draft');
+  await button(page, 'Dismiss draft').first().click();
+  await expect(drafts).toHaveValue('second draft');
+  await cancelReload(page);
+  await expect(drafts).toHaveValue('second draft');
+  await button(page, 'Dismiss draft').click();
+  await expect(drafts).toHaveCount(0);
+  const dialogs = [];
+  page.on('dialog', async (dialog) => {
+    dialogs.push(dialog.type());
+    await dialog.accept();
+  });
+  await page.reload({ waitUntil: 'commit' });
+  assert.deepEqual(dialogs, []);
   await page.close();
+}
+
+async function checkSelectedText(page, view) {
+  await view.getByText('readable', { exact: true }).dblclick();
+  const selected = view.locator('.xterm-decoration-top');
+  await expect(selected).toHaveText('readable');
+  // The selection overlay can completely cover correctly colored glyphs.
+  const png = await selected.screenshot();
+  const contrast = await page.evaluate(
+    async (bytes) => {
+      const image = await createImageBitmap(
+        new Blob([new Uint8Array(bytes)], { type: 'image/png' }),
+      );
+      const { width, height } = image;
+      const context = new OffscreenCanvas(width, height).getContext('2d');
+      context.drawImage(image, 0, 0);
+      const pixels = context.getImageData(1, 1, width - 2, height - 2).data;
+      const red = pixels.filter((_, i) => i % 4 === 0);
+      return Math.max(...red) - Math.min(...red);
+    },
+    [...png],
+  );
+  assert.ok(contrast > 128, `Selected text contrast: ${contrast}`);
+}
+
+async function checkComposition(page, primary, split) {
+  const cdp = await page.context().newCDPSession(page);
+  const text = 'にほん';
+  let input = '61091b62';
+  for (const [view, foreground, background] of [
+    [primary, 'rgb(255, 255, 255)', 'rgb(0, 0, 0)'],
+    [split, 'rgb(17, 17, 17)', 'rgb(255, 255, 255)'],
+  ]) {
+    await view.locator('.xterm-rows').click();
+    await cdp.send('Input.imeSetComposition', {
+      text,
+      selectionStart: 0,
+      selectionEnd: text.length,
+    });
+    const composing = view.locator('.composition-view.active');
+    await expect(composing).toBeVisible();
+    await expect(composing).toHaveText(text);
+    await expect(composing).toHaveCSS('color', foreground);
+    await expect(composing).toHaveCSS('background-color', background);
+    await cdp.send('Input.insertText', { text });
+    input += Buffer.from(text).toString('hex');
+    await expect(primary.locator('.xterm-rows')).toContainText(`stdin=${input}.`);
+  }
+  await cdp.detach();
+}
+
+async function checkSplitLayout(page, primary, split) {
+  const panels = page.locator('#panels');
+  const sibling = panels.getByText('Host panel');
+  const mounted = await primary.locator('.xterm').elementHandle();
+  const peer = await split.locator('.xterm').elementHandle();
+  const rows = primary.locator('.xterm-rows > div');
+  const lineHeight = await rows.first().evaluate((row) => row.getBoundingClientRect().height);
+  const cellWidth = await primary.locator('.xterm-rows').evaluate((line) => {
+    const css = getComputedStyle(line);
+    const context = new OffscreenCanvas(1, 1).getContext('2d');
+    context.font = `${css.fontSize} ${css.fontFamily}`;
+    return context.measureText('W').width;
+  });
+  const lastSize = split
+    .locator('.xterm-rows > div')
+    .filter({ hasText: /^rows=/u })
+    .last();
+  for (const [display, height] of [
+    ['grid', 600],
+    ['flex', 500],
+  ]) {
+    await panels.evaluate((node, display) => {
+      node.style.display = display;
+      node.style.flexDirection = 'column';
+    }, display);
+    for (const [step, pixels] of [height, 1200, height].entries()) {
+      await panels.evaluate((node, pixels) => {
+        node.style.height = `${pixels}px`;
+      }, pixels);
+      await expect(sibling).toHaveCSS('height', `${pixels / 2}px`);
+      await expect(primary).toHaveCSS('height', `${pixels / 2}px`);
+      const expected = Math.floor(pixels / 2 / lineHeight);
+      await expect(rows).toHaveCount(expected);
+      if (step > 0) await expect(lastSize).toContainText(`rows=${expected}.`);
+    }
+  }
+
+  async function expectColumns(width) {
+    await expect(primary).toHaveCSS('width', `${width}px`);
+    const screen = primary.locator('.xterm-screen');
+    await expect
+      .poll(() => screen.evaluate((node) => node.offsetWidth))
+      .toBeGreaterThan(width * 0.75);
+    await expect.poll(() => screen.evaluate((node) => node.offsetWidth)).toBeLessThanOrEqual(width);
+    const columns = Math.round((await screen.evaluate((node) => node.offsetWidth)) / cellWidth);
+    await expect(lastSize).toHaveText(`rows=${await rows.count()}. cols=${columns}.`);
+  }
+  for (const display of ['grid', 'flex']) {
+    await panels.evaluate((node, display) => {
+      node.style.cssText = `display:${display}; grid-template-columns:1fr 1fr; height:340px`;
+    }, display);
+    for (const width of [800, 1200, 800]) {
+      await panels.evaluate((node, width) => {
+        node.style.width = `${width}px`;
+      }, width);
+      await expect(sibling).toHaveCSS('width', `${width / 2}px`);
+      await expectColumns(width / 2);
+    }
+  }
+  await panels.evaluate((node) => {
+    node.lastElementChild.style.flex = 'initial';
+  });
+  const intrinsic = await primary.evaluate((node) => node.offsetWidth);
+  assert.ok(intrinsic >= 100, `Auto width ${intrinsic}px`);
+  await expectColumns(intrinsic);
+  await panels.evaluate((node) => {
+    node.style.display = 'none';
+  });
+  await expect(primary).toBeHidden();
+  await panels.evaluate((node) => {
+    node.lastElementChild.style.width = '96px';
+    node.lastElementChild.style.height = '170px';
+    node.style.cssText = '';
+  });
+  await expect(rows).toHaveCount(Math.floor(170 / lineHeight));
+  await expectColumns(96);
+  await panels.evaluate((node) => {
+    node.lastElementChild.style.height = '';
+  });
+  await expect(primary).toBeVisible();
+  await expect(rows).toHaveCount(1);
+  assert.ok(await mounted.evaluate((node) => node.isConnected));
+  assert.ok(await peer.evaluate((node) => node.isConnected));
 }
 
 async function terminalIo(browser, url) {
   const page = await browser.newPage();
+  await page.addInitScript(() => {
+    window.terminalErrors = [];
+    window.addEventListener('error', (event) => window.terminalErrors.push(event.message));
+  });
   await page.goto(new URL('terminal-io.html', url).href);
   await expect(page.frameLocator('iframe').locator('h1')).toHaveText('Live', { timeout: 120_000 });
   const primary = page.getByRole('region', { name: 'Terminal' });
   const split = page.getByRole('region', { name: 'Split' });
+  await expect(split).toHaveCSS('height', '256px');
+  await checkSelectedText(page, primary);
+  await checkSelectedText(page, split);
+  for (const [word, decoration] of [
+    ['under', 'underline'],
+    ['over', 'overline'],
+    ['strike', 'line-through'],
+  ]) {
+    await expect(primary.getByText(word, { exact: true })).toHaveCSS(
+      'text-decoration-line',
+      decoration,
+    );
+  }
   await primary.locator('.xterm-rows').click();
   await page.keyboard.press('a');
   await page.keyboard.press('Tab');
@@ -130,6 +332,9 @@ async function terminalIo(browser, url) {
   });
   await expect.poll(() => rows.count()).toBeGreaterThan(before);
   await expect(primary.locator('.xterm-rows')).toContainText(`rows=${await rows.count()}.`);
+  await checkComposition(page, primary, split);
+  await checkSplitLayout(page, primary, split);
+  assert.deepEqual(await page.evaluate(() => window.terminalErrors), []);
   await page.evaluate(() => window.closeProject());
   await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
   await page.close();

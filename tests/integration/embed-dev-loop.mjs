@@ -170,6 +170,25 @@ export async function checkTerminalViews(page, app) {
     (row) => row.firstElementChild.getBoundingClientRect().left - row.getBoundingClientRect().left,
   );
   assert.ok(Math.abs(offset) < 1, `First terminal cell offset ${offset}`);
+  const mounted = await terminal.locator('.xterm-rows').elementHandle();
+  const wrapper = await terminal.elementHandle();
+  await wrapper.evaluate((node) => {
+    node.style.visibility = 'hidden';
+    node.style.pointerEvents = 'none';
+  });
+  assert.deepEqual(
+    await mounted.evaluate((node) => {
+      const css = getComputedStyle(node);
+      return [css.visibility, css.pointerEvents];
+    }),
+    ['hidden', 'none'],
+  );
+  await wrapper.evaluate((node) => {
+    node.style.visibility = '';
+    node.style.pointerEvents = '';
+  });
+  await expect(terminal.locator('.xterm-rows')).toBeVisible();
+  assert.ok(await mounted.evaluate((node) => node.isConnected));
   const count = await rows.count();
   await terminal.evaluate((element) => {
     element.style.height = '320px';
