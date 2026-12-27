@@ -210,6 +210,17 @@ const RULES: readonly Rule[] = [
     feature: () => 'http.ClientRequest._implicitHeader',
   },
   {
+    match: /\/package\/http-proxy-agent\/(end-later|write-later|write,end-later)$/,
+    verdict: 'refused',
+    why: "http-proxy-agent's connect renders the head of a request that has none yet, for the proxy: outside the page its socket carries no request, in it fetch cannot send the proxy's absolute request target; one already rendered is refused as above",
+    feature: (id) =>
+      id.endsWith('/write,end-later')
+        ? 'http.ClientRequest._implicitHeader'
+        : id.startsWith('request/egress/')
+          ? 'http.ClientRequest.onSocket'
+          : 'http.request.path',
+  },
+  {
     match: /^request\/egress\/package\/socks-proxy-agent$/,
     verdict: 'refused',
     why: "socks-proxy-agent's own connect runs, as in Node, and resolves the target first; rifty's dns.lookup is refused (backlog net/http-agent-connect-intent)",

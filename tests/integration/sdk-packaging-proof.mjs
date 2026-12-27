@@ -26,6 +26,9 @@ let streamed='';for await(const chunk of Readable.from([Buffer.from('a'),Buffer.
 console.log(JSON.stringify({names:Object.fromEntries(Object.entries(constructors).map(([name,value])=>[name,value.name])),identity,hex:buffer.toString('hex'),store:[...new Uint8Array(store)],events,streamed}));
 `;
 
+/** `main` holds 4617 (2026-12-27); one more module a page has no use for (`cpu-time.ts`, 197) is over it. */
+const IO_LIMIT = 4800;
+
 export async function proveSdkPackaging(root, report) {
   const failures = [];
   for (const artifact of report.rows.filter((row) => ['main', 'sw'].includes(row.name))) {
@@ -35,7 +38,10 @@ export async function proveSdkPackaging(root, report) {
       .filter(([input]) => input.includes('/@riftydev/io/dist/'))
       .reduce((total, [, bytes]) => total + bytes, 0);
     try {
-      assert(bytes <= 5120, `${artifact.name}: unused io code retained (${bytes} > 5120)`);
+      assert(
+        bytes <= IO_LIMIT,
+        `${artifact.name}: unused io code retained (${bytes} > ${IO_LIMIT})`,
+      );
     } catch (error) {
       failures.push(error);
     }

@@ -1,0 +1,147 @@
+
+
+  1) equal
+  2) strictEqual of texts
+  3) deepStrictEqual
+  4) strict.equal
+  5) strict.deepEqual
+  6) ok quotes the call
+  7) own message
+  8) throws: another message
+  ✔ throws: anchored RegExp
+  9) does not throw
+  10) rejects
+
+  1 passing
+  10 failing
+
+  1) equal:
+
+      AssertionError [ERR_ASSERTION]: 1 == 2
+      + expected - actual
+
+      -1
+      +2
+      
+      at Context.<anonymous> (equal.test.js:5:10)
+      at process.processImmediate (node:internal/timers:504:21)
+
+  2) strictEqual of texts:
+
+      AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
++ actual - expected
+
++ 'one\ntwo\nthree'
+- 'one\n2\nthree'
+        ^
+
+      + expected - actual
+
+       one
+      -two
+      +2
+       three
+      
+      at Context.<anonymous> (equal.test.js:8:10)
+      at process.processImmediate (node:internal/timers:504:21)
+
+  3) deepStrictEqual:
+
+      AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
++ actual - expected
+
+  {
+    a: 1,
+    b: [
+      1,
++     2
+-     3
+    ]
+  }
+
+      + expected - actual
+
+       {
+         "a": 1
+         "b": [
+           1
+      -    2
+      +    3
+         ]
+       }
+      
+      at Context.<anonymous> (equal.test.js:11:10)
+      at process.processImmediate (node:internal/timers:504:21)
+
+  4) strict.equal:
+     AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+1 !== '1'
+
+      at Context.<anonymous> (equal.test.js:14:10)
+      at process.processImmediate (node:internal/timers:504:21)
+
+  5) strict.deepEqual:
+
+      AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
++ actual - expected
+
+  Map(1) {
++   'a' => 1
+-   'a' => 2
+  }
+
+      + expected - actual
+
+
+      at Context.<anonymous> (equal.test.js:17:10)
+      at process.processImmediate (node:internal/timers:504:21)
+
+  6) ok quotes the call:
+
+      AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+
+  assert(1 > 2)
+
+      + expected - actual
+
+      -false
+      +true
+      
+      at Context.<anonymous> (equal.test.js:20:3)
+      at process.processImmediate (node:internal/timers:504:21)
+
+  7) own message:
+
+      AssertionError [ERR_ASSERTION]: one is not two
+      + expected - actual
+
+      -1
+      +2
+      
+      at Context.<anonymous> (equal.test.js:23:10)
+      at process.processImmediate (node:internal/timers:504:21)
+
+  8) throws: another message:
+     AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
++ actual - expected
+
+  Comparison {
++   message: 'x'
+-   message: 'y'
+  }
+
+      at Context.<anonymous> (equal.test.js:26:10)
+      at process.processImmediate (node:internal/timers:504:21)
+
+  9) does not throw:
+     AssertionError [ERR_ASSERTION]: Missing expected exception.
+      at Context.<anonymous> (equal.test.js:39:10)
+      at process.processImmediate (node:internal/timers:504:21)
+
+  10) rejects:
+     AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async Context.<anonymous> (equal.test.js:42:3)
+
+
+

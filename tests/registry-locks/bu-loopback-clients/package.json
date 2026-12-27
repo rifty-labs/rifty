@@ -10,7 +10,9 @@
     "@trpc/server": "11.37.2",
     "ai": "7.1.18",
     "axios": "1.23.0",
+    "axios-cookiejar-support": "7.0.1",
     "openai": "7.82.0",
+    "tough-cookie": "6.1.1",
     "zod": "4.6.7"
   }
 }

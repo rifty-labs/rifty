@@ -70,7 +70,15 @@ export type ProjectAcquisitionPlan =
       readonly failure?: string;
     };
 
-/** The one field of an acquisition result a core open reports; provenance stays with the owner. */
+/** Core exposes pending work or a restore failure. Provenance stays with the owner. */
+export function corePackageStatus(acquisition: unknown) {
+  const packageFailure = packageRestoreFailure(acquisition);
+  if (packageFailure !== undefined) return { packageFailure };
+  return (acquisition as ProjectAcquisitionPlan | undefined)?.kind === 'install'
+    ? { installPending: true as const }
+    : {};
+}
+
 export function packageRestoreFailure(acquisition: unknown): string | undefined {
   return (acquisition as { readonly failure?: string } | undefined)?.failure;
 }
@@ -110,6 +118,7 @@ export interface ProjectAcquisitionRequest {
   readonly projectKey: string;
   readonly projectRoot: string;
   readonly definition: InspectedProjectDefinition;
+  readonly saved?: true;
   readonly snapshotAdmission?: ProjectSnapshotAdmission;
 }
 
@@ -237,6 +246,7 @@ export function createProjectMaterializer<TAcquisition>(
           projectKey,
           projectRoot,
           definition,
+          ...(existing === null ? {} : { saved: true as const }),
         });
         throwIfClosing();
         return Object.freeze({
