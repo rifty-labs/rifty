@@ -34,6 +34,7 @@ function members(): Members {
 }
 
 export const cluster = (): object => members().cluster.cluster();
+export const http2Constants = (): object => members().http2.constants;
 
 /** `name` of `module`: the function itself for all a program sees; whatever it does with it opens the file. */
 export function late<M extends keyof Members, N extends keyof Members[M]>(

@@ -15,6 +15,7 @@ import utilDiff from './generated/internal-diff.js';
 import mime from './generated/internal-mime.js';
 import myersDiff from './generated/internal-myers-diff.js';
 import tls from './generated/tls.js';
+import { HTTP2_CONSTANTS } from './http2-constants.ts';
 import { systemErrors } from './system-errors.ts';
 import { createTlsClasses } from './tls-classes.ts';
 
@@ -89,7 +90,7 @@ const identity = () =>
 function canonicalizeIP(text: string): string | undefined {
   const kind = (loadBuiltin('net') as { isIP(value: string): number }).isIP(text);
   if (kind !== 6) return kind === 4 ? text : undefined;
-  const host = new URL(`http://[${text}]`).hostname.slice(1, -1);
+  const host = new globalThis.URL(`http://[${text}]`).hostname.slice(1, -1);
   return host.replace(/^::ffff:(\w+):(\w+)$/, (_, high: string, low: string) => {
     const bits = (Number.parseInt(high, 16) * 65536 + Number.parseInt(low, 16)) >>> 0;
     return `::ffff:${[24, 16, 8, 0].map((shift) => (bits >>> shift) & 255).join('.')}`;
@@ -180,7 +181,7 @@ const makeUtil = () => ({
   },
   getSystemErrorMap: () => new Map([...names].map(([number, entry]) => [number, [...entry]])),
   toUSVString(input: unknown): string {
-    return (`${input}` as unknown as { toWellFormed(): string }).toWellFormed();
+    return `${input}`.replace(/\p{Surrogate}/gu, '\uFFFD');
   },
   isArray: deprecate(
     Array.isArray as (...args: unknown[]) => unknown,
@@ -204,6 +205,7 @@ let tlsMembers: (ReturnType<typeof identity> & ReturnType<typeof createTlsClasse
 /** By module, as `index.ts` names them; one whose parts need other modules is made at its first use. Node's own functions: names and lengths are read. */
 export const members = {
   cluster: { cluster },
+  http2: { constants: HTTP2_CONSTANTS },
   get util() {
     util ??= makeUtil();
     return util;

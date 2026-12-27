@@ -28,7 +28,7 @@ import {
 import { ambientModule } from '../module.ts';
 import { nodeDomain } from '../node-domain/index.ts';
 import { cluster } from '../node-members/index.ts';
-import { dgram, dns, createTls, http2 } from '../null-net-stubs.ts';
+import { dgram, dns, createHttp2, createTls } from '../null-net-stubs.ts';
 import osModule from '../os.ts';
 import pathModule from '../path.ts';
 import { defaultPerfHooks } from '../perf_hooks.ts';
@@ -110,7 +110,7 @@ export const baseBuiltins: BuiltinGroup = {
     'dns/promises': () => dns.promises,
     tls: createTls,
     dgram: () => dgram,
-    http2: () => http2,
+    http2: createHttp2,
     readline: undefined,
     'readline/promises': undefined,
     v8: v8Module,

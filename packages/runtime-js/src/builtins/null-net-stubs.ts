@@ -17,8 +17,7 @@ import {
 } from '@riftydev/io';
 import { invalidCallback } from '../internal/node-received.ts';
 import { constants as cryptoConstants } from './crypto-constants.ts';
-import { HTTP2_CONSTANTS } from './http2-constants.ts';
-import { lateMembers } from './node-members/index.ts';
+import { http2Constants, lateMembers } from './node-members/index.ts';
 
 const notImpl = (feature: string) => () => {
   throw new NotImplementedError(feature);
@@ -166,7 +165,7 @@ export class Http2ServerResponse {
   }
 }
 
-export const http2 = {
+export const createHttp2 = () => ({
   createServer: notImpl('http2.createServer'),
   createSecureServer: notImpl('http2.createSecureServer'),
   connect: notImpl('http2.connect'),
@@ -177,7 +176,7 @@ export const http2 = {
   sensitiveHeaders: Symbol('nodejs.http2.sensitiveHeaders'),
   // Real spec constants (pure data) — undici's client-h2.js reads
   // `constants.HTTP2_HEADER_*` at module-eval.
-  constants: HTTP2_CONSTANTS,
+  constants: http2Constants(),
   Http2ServerRequest,
   Http2ServerResponse,
-};
+});

@@ -210,14 +210,6 @@ export const DECLARED: Readonly<Record<string, { why: string; rifty: string }>> 
   ...Object.fromEntries(
     PLACEMENTS.flatMap((p) => [
       [
-        `boundary/https/${p}/checkServerIdentity=default`,
-        {
-          why: "rifty's tls has no checkServerIdentity: the sample is an own undefined, which Node's validateFunction rejects",
-          rifty:
-            'THROW TypeError ERR_INVALID_ARG_TYPE: The "options.checkServerIdentity" property must be of type function. Received undefined',
-        },
-      ],
-      [
         `boundary/https/${p}/secureContext=valid`,
         {
           why: "rifty's tls has no createSecureContext",
