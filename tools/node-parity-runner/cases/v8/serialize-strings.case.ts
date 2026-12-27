@@ -17,10 +17,13 @@ const fill = {
   'two bytes first': (n) => '\\u044f' + 'e'.repeat(n - 1),
   'latin1, then two bytes': (n) => '\\xe9'.repeat(n - 1) + '\\u20ac',
   pairs: (n) => '\\ud83d\\ude00'.repeat(n).slice(0, n),
+  'two bytes inside': (n) => ('h'.repeat(n >> 1) + '\\u044f' + 'i'.repeat(n >> 1)).slice(0, n),
+  'latin1 inside': (n) => ('j'.repeat(n >> 1) + '\\xe9' + 'k'.repeat(n >> 1)).slice(0, n),
+  'pairs at odd places': (n) => ('l' + '\\ud83d\\ude00'.repeat(n)).slice(0, n),
   'lone high': (n) => 'f'.repeat(n - 1) + '\\ud800',
   'lone low': (n) => '\\udfff' + 'g'.repeat(n - 1),
 };
-const lengths = [1, 2, 3, 31, 32, 33, 62, 63, 64, 65, 66, 126, 127, 128, 129, 255, 256, 257, 4095, 4096, 4097, 8191, 8192, 8193, 16383, 16384, 40000];
+const lengths = [1, 2, 3, 63, 64, 65, 126, 127, 128, 129, 255, 256, 257, 511, 512, 513, 1023, 1024, 1025, 1535, 1536, 1537, 1538, 4096, 8191, 8192, 8193, 16383, 16384, 40000];
 for (const [name, make] of Object.entries(fill)) {
   for (const before of ['', 'x', 'xy']) {
     const out = [];

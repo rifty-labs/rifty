@@ -1,1 +1,1 @@
-- `v8.serialize` writes strings itself instead of making a `Buffer` of each: an object of 180 short strings takes about 20 µs instead of 140 (Node 24 on one machine). Same bytes.
+- `v8.serialize` writes strings itself instead of making a `Buffer` of each: in Chromium an object of 180 short strings takes about 10 µs instead of 90, a string of 1 MB a fifth to a third less. Same bytes.
