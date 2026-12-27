@@ -86,3 +86,12 @@ it('a claim removed and written again leaves the saved files of the tree saved',
   // By it the no-COI installer passes over what storage has.
   expect(fsSync.isPersistenceClean(RECORD)).toBe(true);
 });
+
+it('a claim that is not there, removed: the tree stays saved', async () => {
+  const { fsSync } = await installOpfsFs(nativeOpfs(), { layout: 'replica' });
+  fsSync.mkdirSync(TREE, { recursive: true });
+  fsSync.writeFileSync(RECORD, new TextEncoder().encode('{}'));
+  await fsSync.flush();
+  createInstallClaimFs(fsSync).claims.remove('/project');
+  expect(fsSync.isPersistenceClean(RECORD)).toBe(true);
+});

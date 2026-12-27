@@ -12,7 +12,7 @@ export function claimsKeepingTreeTime(
     const tree = installTreeDir(root);
     const { isDirectory, atime = 0, mtime = 0 } = fs.statSyncOrNull(tree) ?? {};
     change();
-    if (isDirectory) fs.utimes(tree, atime, mtime);
+    if (isDirectory && fs.statSyncOrNull(tree)?.mtime !== mtime) fs.utimes(tree, atime, mtime);
   };
   return Object.freeze<InstallStampClaimIo>({
     read,

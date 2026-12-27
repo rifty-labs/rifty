@@ -1,1 +1,2 @@
 - OPFS replica: setting the time of a directory right after a change inside it no longer makes everything below it unsaved; both are saved together.
+- `fsync` of a directory is `EIO` when the save of an entry in it failed; it answered success.

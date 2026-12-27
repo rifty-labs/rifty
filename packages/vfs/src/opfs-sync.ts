@@ -458,11 +458,15 @@ export class OpfsFsSync implements FsSync {
     return end;
   }
 
-  /** `fsync`; `EIO` = a save of the file or a directory above it failed. Replica, nothing unsaved or
+  /** `fsync`; `EIO` = a save of it, an entry in it or a directory above it failed. Replica, nothing unsaved or
    * `now`: answered now, the ops before it go in the next spaced batch (ADR-0682). Else: the drain. */
   syncFile(path: string, now = false): Promise<void> | undefined {
     const normalized = normalizeAbsolute(path);
-    const at = (p: string) => p === normalized || p === '/' || normalized.startsWith(`${p}/`);
+    const at = (p: string) =>
+      p === normalized ||
+      p === '/' ||
+      normalized.startsWith(`${p}/`) ||
+      dirnameNormalized(p) === normalized;
     const eio = () => new VfsError('EIO', path, `EIO: i/o error, fsync '${path}'`);
     if (this.replica && (now || this.ledger.failures.size === 0)) {
       this.scheduler.requestSync(); // first: a rewrite healing a failure goes, held or not
