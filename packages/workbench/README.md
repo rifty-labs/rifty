@@ -249,6 +249,26 @@ not start a cold Web Worker per host core. `maxCpus` caps, never inflates: a val
 host's count reads the host's. Any positive integer; anything else rejects before deployment
 effects. Both `openWorkbench` and `openPlaygroundWorkbench` take it at the top level. See ADR-0629.
 
+## Show the first install in the run terminal
+
+By default, core `openProject` installs packages before returning. To show a new
+project's live install, pass `packageAcquisition: { registryUrl: '/npm-registry', installOnRun: true }`
+to `openWorkbench`. Attach immediately after starting the run.
+
+```js
+const project = await workbench.openProject(definition);
+const run = project.run();
+const detach = run.terminal.attach((chunk) => terminal.write(chunk));
+```
+
+Call `detach()` when the view closes. The runtime starts only if `npm install` succeeds.
+After a failed or interrupted install, await `run.close()` and call `project.run()` to retry.
+Once storage keeps the install, later runs skip it.
+
+Reopening uses the usual saved-project restore rules, even if you closed before running.
+The option applies to rifty's npm, including fallback mode. Original npm and Playground
+keep their own install behavior. Snapshot-only rejects the option (ADR-0686).
+
 ## Original npm and npx (provisional)
 
 For a fresh project in Chromium, pass `npmImageUrl: '/assets/npm-11.21.3.bin'`
