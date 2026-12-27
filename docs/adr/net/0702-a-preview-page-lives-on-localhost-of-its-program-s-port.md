@@ -34,8 +34,9 @@ Measured, Chromium 148 beside Node 24.16.0, a page on `localhost:A`:
 1. **`Origin`** of a preview page's socket is `http://localhost:<port of the page>` (port 80 unnamed, as
    a browser writes it), never of the port it asks. A frame the page makes of text (`srcdoc`, `blob:`) is
    the page's: it has the site's origin. One without an origin (`sandbox` without `allow-same-origin`,
-   and its Workers) would say `null`, but has no channel to the project, no locks and no Service Worker:
-   refused, by name in the console. A client of the program (`ws`, `http.request`) sends what it is given
+   and its Workers) says `null` in Node. Here it connects to nothing: Chromium gives it no locks, no
+   channel to the site's pages and no Service Worker (measured, frame and Worker). Refused, by name in
+   the console. A client of the program (`ws`, `http.request`) sends what it is given
    (ADR-0354 §2).
 2. **Which server.** The site's own host (`location.host`) is the page's port. A loopback name, or the
    site's name, with another port is that port's server. Others go to the network.

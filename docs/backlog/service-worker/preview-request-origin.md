@@ -29,8 +29,8 @@ The next change after ADR-0702's sockets, in the Service Worker. What it is held
 
 - The 13 kinds beside live Node, COI and no-COI; a Server Action of Next and a `POST` form of SvelteKit
   as real projects, each first shown refused.
-- `Origin: null` where Chromium sends it (`referrerPolicy: 'no-referrer'`, a sandboxed frame) stays; a
-  request without `Origin` in Chromium stays without.
+- `Origin: null` where Chromium sends it (a form that shows no referrer) stays; a sandboxed frame's
+  requests never reach the Service Worker (compat). A request without `Origin` in Chromium stays without.
 - A page of port A asking port B: `Origin` is A's, `Sec-Fetch-Site` as Chromium's for two ports.
 - The author of a request is its client, not the address it asks. Author unknown: no invented localhost;
   a row with a foreign source.
