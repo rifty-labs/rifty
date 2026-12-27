@@ -159,7 +159,7 @@
   "brotli": {
     "build": {
       "sources": [
-        "exit.c",
+        "port.c",
         "c/common/constants.c",
         "c/common/context.c",
         "c/common/dictionary.c",
@@ -217,6 +217,7 @@
         "-Wl,--export=BrotliEncoderDestroyPreparedDictionary",
         "-Wl,--export=BrotliEncoderAttachPreparedDictionary",
         "-Wl,--export=BrotliEncoderCompressStream",
+        "-Wl,--export=rifty_encoder_out_of_memory",
         "-Wl,--export=BrotliDecoderCreateInstance",
         "-Wl,--export=BrotliDecoderDestroyInstance",
         "-Wl,--export=BrotliDecoderSetParameter",
@@ -235,8 +236,8 @@
       ]
     },
     "wasm": {
-      "bytes": 453604,
-      "sha256": "0644e7f147a81487864b73b85b07f93000cb7dcbe79e6d9805ad1d6edf94d290"
+      "bytes": 453647,
+      "sha256": "e841f30c702401ecead8549bfc9868d625b6fb08ba30b245f3c13f98ea344662"
     }
   }
 }

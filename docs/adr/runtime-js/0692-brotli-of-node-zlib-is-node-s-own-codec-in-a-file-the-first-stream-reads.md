@@ -18,7 +18,7 @@ failed; vite-plugin-compression exited 0 with a `.br` of 6916 B where Node write
 
 ## Decision
 
-1. One module, encoder and decoder, `-Oz`: 453 604 B, 165 KB gzip. Same pipeline, pins and checks as
+1. One module, encoder and decoder, `-Oz`: 453 647 B, 165 KB gzip. Same pipeline, pins and checks as
    `zlib.wasm` (`tools/publishing/generate-zlib-wasm.mjs`). `-O2` is 14 KB larger with the same bytes. The
    decoder alone is 77 KB gzip: two files would add a second asset to every host for clients that only
    read.
@@ -32,21 +32,27 @@ failed; vite-plugin-compression exited 0 with a `.br` of 6916 B where Node write
 4. One-shot async calls (`brotliCompress`, `brotliDecompress`) work one at a time in the order of the calls.
    100 calls of 200 KB at quality 5 side by side took 1049 MiB of a memory that never shrinks; in turns they
    hold one state. The line orders single writes and nothing holds it between them, so a stream that waits
-   for its input or its reader delays nobody. Streams do not enter it: two linked ones would deadlock.
+   for its input or its reader delays nobody. Streams do not enter it: a call's next write goes first
+   there, so a stream with much to write would hold every other call to its end.
    A one-shot is told by its stream's `cb`, which only `lib/zlib.js`'s `zlibBuffer` sets.
 5. Quality 10 or 11 with a window of 2^28 bytes or more is a `NotImplementedError` where the stream is made.
    The encoder wants 8 bytes a position in one piece: 2 GiB at 2^28 fails, and at 2^29 the size wraps to 0
-   and it writes over its own memory. Such streams decompress.
+   and it writes over its own memory. Such streams decompress. Not refused: 2^30 at quality 3 to 9, which
+   works for an input of one block (16 to 256 KB) and wants 2 GiB in one piece after it; where the memory
+   has none, it fails by point 6.
 6. An allocation that fails: the encoder's `ERR_BROTLI_COMPRESSION_FAILED`, the decoder's own
    `ERR__ERROR_ALLOC_RING_BUFFER_1`. Node has no answer to copy: its encoder ends the process (`exit(1)`,
-   seen by failing its 128 MiB allocation).
+   seen by failing its 128 MiB allocation). The encoder loses a failure of its ring buffer: the input
+   counts as read and the call ends well with an empty stream. So the module exports one function of ours
+   that reads the state's own out-of-memory mark, checked after every call.
 
 ## Consequences
 
 - (+) Bytes, chunks and errors equal Node's in 6143 of 6143 cases (`tools/publishing/brotli-matrix.mjs`,
   linux-x64); CI runs a sample; Node's own 8 Brotli test files pass over the handle.
-- (−) wasm32's 4 GiB: 125 default streams (33 MiB of address space each, about 3.5 MiB touched) are open at
-  once in a process. Node has no such limit.
+- (−) wasm32's 4 GiB bounds the default streams open at once in a process, by what each wrote: 97 at two
+  portions of 100 KB, 68 at 9 MB, 125 only at one small portion (33 MiB of address space each, about
+  3.5 MiB touched). The next one fails, the others go on. Node has no such limit.
 - (−) Small one-shots do not overtake large ones, as they do in Node's pool.
 - (−) Compressing 1 MiB, Node → rifty, ms, single runs: quality 4 11 → 24, 5 16 → 30, 9 45 → 55, 11
   1134 → 1151; decompressing 2.2 → 2.1.

@@ -181,9 +181,11 @@ describe('the packed export (ADR-0558 §1)', () => {
       });
       expect(JSON.parse(out)).toEqual({
         // ADR-0558 dated lines 2026-11-22: the snapshot exports (ADR-0567), GUEST_DIRS (ADR-0568);
-        // 2026-12-01: the template layer's (ADR-0572); 2026-12-09: the host-value codec (ADR-0591).
+        // 2026-12-01: the template layer's (ADR-0572); 2026-12-09: the host-value codec (ADR-0591);
+        // 2026-12-27: GUEST_ASSETS (ADR-0692).
         exports: [
           'FsSnapshotError',
+          'GUEST_ASSETS',
           'GUEST_DIRS',
           'HostValueMalformed',
           'HostValueRefusal',

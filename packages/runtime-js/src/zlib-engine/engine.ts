@@ -82,6 +82,8 @@ interface BrotliExports extends EngineExports {
     nextOut: number,
     total: 0,
   ): number;
+  /** An allocation of this state failed, at any call (`generate-zlib-wasm.mjs`). */
+  rifty_encoder_out_of_memory(state: number): number;
   BrotliDecoderCreateInstance(alloc: 0, free: 0, opaque: 0): number;
   BrotliDecoderDestroyInstance(state: number): void;
   BrotliDecoderSetParameter(state: number, key: number, value: number): number;

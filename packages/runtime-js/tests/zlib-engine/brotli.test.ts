@@ -117,34 +117,64 @@ describe('a window that wasm32 memory cannot hold', () => {
 
 describe('what an open stream holds', () => {
   const input = text(2_000);
-  /** Its state is allocated by the first block compressed: a flush. */
-  const opened = (params: Record<number, number> = {}) => {
+  const written = (stream: native.BrotliCompress, portion: Buffer) =>
+    new Promise<void>((resolve) => stream.write(portion, () => stream.flush(() => resolve())));
+  const collect = (stream: native.BrotliCompress) =>
+    new Promise<string>((resolve) => {
+      const chunks: Buffer[] = [];
+      stream.on('data', (chunk: Buffer) => chunks.push(chunk));
+      stream.on('end', () => resolve(digest(Buffer.concat(chunks))));
+    });
+  /** Its state is allocated by the first block compressed, a flush, and grows with the next. */
+  const opened = (params: Record<number, number> = {}, portions = [input]) => {
     const stream = zlib.createBrotliCompress({ params });
     const failed = new Promise<Error & { code?: string; errno?: number }>((resolve) =>
       stream.on('error', resolve),
     );
-    const wrote = new Promise<'written'>((resolve) =>
-      stream.write(input, () => stream.flush(() => resolve('written'))),
-    );
+    const wrote = (async () => {
+      for (const portion of portions) await written(stream, portion);
+      return 'written';
+    })();
     return { stream, first: Promise.race([failed, wrote]) };
   };
 
-  // Measured: 33 MiB each at the default quality and window, of wasm32's 4 GiB (compat zlib.md).
-  it('125 default streams are open at once, the next one fails', { timeout: 60_000 }, async () => {
-    const streams: ReturnType<typeof opened>[] = [];
-    for (let i = 0; i < 125; i++) {
-      streams.push(opened());
-      expect(await streams[i]!.first).toBe('written');
-    }
-    expect(await opened().first).toMatchObject({
-      message: 'Compression failed',
-      code: 'ERR_BROTLI_COMPRESSION_FAILED',
-      errno: -1,
-    });
-    streams[0]!.stream.close();
-    await turn();
-    expect(await opened().first).toBe('written');
-  });
+  // Up to 42 MiB each at the default quality and window, of wasm32's 4 GiB (compat zlib.md).
+  it(
+    '97 default streams that wrote 200 KB are open at once; the next fails, they go on',
+    {
+      timeout: 60_000,
+    },
+    async () => {
+      const portions = [0, 1].map(() => Buffer.alloc(100_000, text(5_000)));
+      const node = native.createBrotliCompress();
+      const right = collect(node);
+      for (const portion of portions) await written(node, portion);
+      node.end('the end');
+      const streams: { stream: native.BrotliCompress; all: Promise<string> }[] = [];
+      const open = async () => {
+        const { stream, first } = opened({}, portions);
+        const all = collect(stream);
+        const outcome = await first;
+        if (outcome === 'written') streams.push({ stream, all });
+        return outcome;
+      };
+      let last: unknown = 'written';
+      while (last === 'written') last = await open();
+      expect(streams.length).toBe(97);
+      expect(last).toMatchObject({
+        message: 'Compression failed',
+        code: 'ERR_BROTLI_COMPRESSION_FAILED',
+        errno: -1,
+      });
+      streams.pop()!.stream.close();
+      await turn();
+      expect(await open()).toBe('written');
+      for (const { stream } of streams) stream.end('the end');
+      expect(new Set(await Promise.all(streams.map(({ all }) => all)))).toEqual(
+        new Set([await right]),
+      );
+    },
+  );
 
   it('500 quality 11 streams in a row', { timeout: 60_000 }, async () => {
     for (let i = 0; i < 500; i++) {
@@ -155,7 +185,7 @@ describe('what an open stream holds', () => {
     expect(held()).toBeLessThan(100 * MiB);
   });
 
-  const noise = Buffer.from(random(200));
+  const noise = Buffer.from(random(50_000));
   const ways: Record<string, () => Promise<unknown>> = {
     'close()': async () => {
       const { stream, first } = opened();
@@ -190,6 +220,12 @@ describe('what an open stream holds', () => {
       expect(() => zlib.brotliDecompressSync(noise)).toThrow(),
     'a dictionary stream': async () =>
       zlib.brotliCompressSync(input, { dictionary: random(50_000) } as native.BrotliOptions),
+    'a refused parameter': async () =>
+      expect(() =>
+        zlib.createBrotliCompress({
+          params: { [C.BROTLI_PARAM_DISABLE_LITERAL_CONTEXT_MODELING]: 2 },
+        }),
+      ).toThrow(expect.objectContaining({ code: 'ERR_ZLIB_INITIALIZATION_FAILED' })),
     'reset()': async () => {
       const { stream, first } = opened();
       await first;
@@ -246,6 +282,77 @@ describe('a wasm memory that is full', () => {
   });
 });
 
+describe('an allocation that fails inside the codec', () => {
+  const MODES = { BrotliEncoder: 9, BrotliDecoder: 8 } as const;
+  /** `write` of the whole input with FINISH: its output, or the code of its error. */
+  const once = (
+    engine: BrotliEngine,
+    name: keyof typeof MODES,
+    input: Buffer,
+    quality?: number,
+  ) => {
+    const handle = new (createBrotliBinding(() => engine, setImmediate, setImmediate)[name])(
+      MODES[name],
+    );
+    let failed: string | undefined;
+    handle.onerror = (_message, _errno, code) => {
+      failed = code;
+    };
+    const params = new Uint32Array(10).fill(0xffffffff);
+    if (quality !== undefined) params[QUALITY] = quality;
+    const [out, result] = [Buffer.alloc(400_000), new Uint32Array(2)];
+    try {
+      handle.init(params, result, () => {});
+    } catch {
+      return failed;
+    }
+    handle.writeSync(2, input, 0, input.length, out, 0, out.length);
+    handle.close();
+    return failed ?? digest(out.subarray(0, out.length - result[0]!));
+  };
+
+  // Any of its allocations may be the first that does not fit: never fewer bytes without an error.
+  it.each([0, 1, 2, 4, 5, 9, 11, 'decoder'] as const)(
+    'quality %s: Node’s bytes or an error',
+    (q) => {
+      const engine = new BrotliEngine(bytes);
+      const input = text(300_000);
+      const params = { [QUALITY]: q === 'decoder' ? 5 : q };
+      const packed = native.brotliCompressSync(input, { params });
+      const run = () =>
+        q === 'decoder'
+          ? once(engine, 'BrotliDecoder', packed)
+          : once(engine, 'BrotliEncoder', input, q);
+      const right = digest(q === 'decoder' ? input : packed);
+      const got = new Set<string | undefined>();
+      for (let room = 2 ** 14; room <= 2 ** 27; room *= 2) {
+        const gap = engine.malloc(room);
+        const rest: number[] = [];
+        for (let size = 2 ** 30; size >= 2 ** 10; size /= 2)
+          for (let at = engine.x.malloc(size); at !== 0; at = engine.x.malloc(size)) rest.push(at);
+        engine.free(gap);
+        got.add(run());
+        for (const at of rest) engine.free(at);
+        expect(run()).toBe(right); // and it recovers
+      }
+      const failure =
+        q === 'decoder'
+          ? /^ERR__ERROR_ALLOC_|^ERR_ZLIB_INIT/
+          : /^ERR_BROTLI_COMPRESSION|^ERR_ZLIB_INIT/;
+      expect([...got].filter((one) => one !== right && !failure.test(String(one)))).toEqual([]);
+      expect(got.size).toBeGreaterThan(1);
+    },
+  );
+
+  it('a window of 2^30 at quality 9 that does not fit fails the call', { timeout: 60_000 }, () => {
+    const params = { [LARGE]: 1, [LGWIN]: 30, [QUALITY]: 9 };
+    const input = Buffer.alloc(20_000_000, 'hello world ');
+    expect(() => zlib.brotliCompressSync(input, { params })).toThrow(
+      expect.objectContaining({ code: 'ERR_BROTLI_COMPRESSION_FAILED' }),
+    );
+  });
+});
+
 describe('one-shot calls take turns', () => {
   const compress = (input: Uint8Array, params: Record<number, number>) =>
     new Promise<Buffer>((resolve, reject) =>
@@ -280,6 +387,19 @@ describe('one-shot calls take turns', () => {
     expect(digest(zlib.brotliDecompressSync(Buffer.concat(rest)))).toBe(digest(random(50_000)));
     expect(digest(zlib.brotliDecompressSync(packed))).toBe(digest(text(5_000)));
     waitsForInput.destroy();
+  });
+
+  it('a stream with much to write lets a call in between its writes', async () => {
+    const ended: string[] = [];
+    const stream = zlib.createBrotliCompress({ chunkSize: 64 }).resume();
+    const end = new Promise((resolve) => stream.on('end', resolve)).then(() =>
+      ended.push('stream'),
+    );
+    stream.end(random(50_000));
+    await turn();
+    await compress(text(5_000), {}).then(() => ended.push('call'));
+    await end;
+    expect(ended).toEqual(['call', 'stream']);
   });
 
   it('a callback that throws, or an engine that traps, does not stop the next', () => {

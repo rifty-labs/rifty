@@ -65,7 +65,6 @@ const FLAGS = [
   '-Wno-deprecated-non-prototype',
   '-I.',
 ];
-// --strip-debug, not --strip-all: wasm-opt reads the enabled features from target_features.
 /** deps/brotli whole, in brotli.gyp's order of directories; every .c of each. */
 const BROTLI_DIRS = ['c/common', 'c/dec', 'c/enc'];
 const BROTLI_EXPORTS = [
@@ -76,6 +75,7 @@ const BROTLI_EXPORTS = [
   'BrotliEncoderDestroyPreparedDictionary',
   'BrotliEncoderAttachPreparedDictionary',
   'BrotliEncoderCompressStream',
+  'rifty_encoder_out_of_memory',
   'BrotliDecoderCreateInstance',
   'BrotliDecoderDestroyInstance',
   'BrotliDecoderSetParameter',
@@ -95,9 +95,17 @@ const BROTLI_FLAGS = [
   '-DBROTLI_ENCODER_CLEANUP_ON_OOM', // a failed allocation fails the call; Node's build ends the process
   '-Ic/include',
 ];
-/** The one libc `exit` left is an "impossible" branch of a match finder: no WASI import for it. */
-const BROTLI_EXIT = '_Noreturn void exit(int code) { (void)code; __builtin_trap(); }\n';
+/**
+ * - The one libc `exit` left is an "impossible" branch of a match finder: no WASI import for it.
+ * - A failed allocation of the ring buffer is lost in the encoder: the input counts as read, and the
+ *   call ends well with an empty stream. The state remembers it.
+ */
+const BROTLI_PORT = `#include "c/enc/state.h"
+_Noreturn void exit(int code) { (void)code; __builtin_trap(); }
+int rifty_encoder_out_of_memory(const BrotliEncoderState* s) { return s->memory_manager_.is_oom; }
+`;
 const BROTLI_WASM_OPT = ['-Oz', '--strip-debug', '--strip-producers', '--strip-target-features'];
+// --strip-debug, not --strip-all: wasm-opt reads the enabled features from target_features.
 const linkArgs = (names) => [
   '-Wl,--no-entry',
   '-Wl,--strip-debug',
@@ -231,8 +239,8 @@ const brotliBuild = (node) => ({
   wasmOpt: BROTLI_WASM_OPT,
   async fill(work) {
     await cp(join(node, 'deps/brotli/c'), join(work, 'c'), { recursive: true });
-    await writeFile(join(work, 'exit.c'), BROTLI_EXIT);
-    const sources = ['exit.c'];
+    await writeFile(join(work, 'port.c'), BROTLI_PORT);
+    const sources = ['port.c'];
     for (const dir of BROTLI_DIRS)
       for (const f of (await readdir(join(work, dir))).sort())
         if (f.endsWith('.c')) sources.push(`${dir}/${f}`);

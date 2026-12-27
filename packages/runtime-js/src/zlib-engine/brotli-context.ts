@@ -174,8 +174,9 @@ export class BrotliContext extends CallerMemory implements CompressionContext {
       this.lastResult = this.encodes
         ? e.x.BrotliEncoderCompressStream(state, flush, a, b, c, d, 0)
         : e.x.BrotliDecoderDecompressStream(state, a, b, c, d, 0);
-      if (!this.encodes && this.lastResult === RESULT_ERROR)
-        this.error = e.x.BrotliDecoderGetErrorCode(state);
+      if (!this.encodes) {
+        if (this.lastResult === RESULT_ERROR) this.error = e.x.BrotliDecoderGetErrorCode(state);
+      } else if (e.x.rifty_encoder_out_of_memory(state)) this.lastResult = 0; // the codec may say 1
       this.copyOut(outPtr, e.u32(args + NEXT_OUT), out.buffer);
     } finally {
       if (outPtr !== 0) e.free(outPtr);
