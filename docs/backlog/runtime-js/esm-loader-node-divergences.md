@@ -53,6 +53,13 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
 - a nameless function inside an `export default` expression (`[() => {}]`, `(0, () => {})`) reads `__slots.default` in
   its frames, Node no name; in `{ plugins: [() => {}] }` `__slots.default.plugins`, Node `Array.plugins`.
 
+- under a `load` hook, after a failed import: other order and number of `load` calls. `import('./bad.cjs')` throws as it
+  runs, then `import('./a.cjs')` re-exports `./bad.cjs`: rifty has its names and asks no hook, Node loads it again (16 of
+  5 500 random graphs main had as Node, PR #1718).
+- without hooks, a failed link and `delete require.cache`: `import { nope } from './b.cjs'` fails, `require('./b.cjs')` runs
+  and registers `require.extensions['.x']`, its entry is deleted, `import('./b.cjs')`: no names of its re-export `./c.x`;
+  Node keeps those of the first link (3 of 5 500, one of them a `require` cycle with another error code; PR #1718).
+
 Loud (throws where Node loads, or Node's error under another text):
 
 - a module whose only top-level wait is `await using`: `await is only valid in async functions…`
@@ -69,8 +76,6 @@ Loud (throws where Node loads, or Node's error under another text):
 - a hook that leaves types in the text of an ES module main: other error text than Node's (PR #1208 review).
 - an `import` specifier Node refuses as malformed (`ERR_INVALID_MODULE_SPECIFIER`) or a file URL with a trailing
   slash (`ERR_UNSUPPORTED_DIR_IMPORT`): `ERR_MODULE_NOT_FOUND` (PR #1208 review).
-- a CommonJS file's re-export names behind a suffix with a registered hook: linked; Node does not look there
-  (PR #1208 review).
 - a replaced `Module.prototype._compile` is not called for an ES module that `require` loads
   (PR #1208 review), nor for an ES module main without a `require.extensions` hook; a replaced `Module._load` for no main.
 - `node esm.txt` (`.md`, `.sql`, `.prompt`), ES module syntax, no hook: exit 0, nothing runs; Node
