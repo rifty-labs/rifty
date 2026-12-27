@@ -5,9 +5,9 @@
  */
 import type { FsSync } from '@riftydev/vfs';
 import {
-  nodeCoverageGap,
   nodeOptionGap,
   parseNodeCommandLine,
+  refuseNodeCoverage,
 } from '../internal/node-command-line.ts';
 import {
   installNodeStartupOptions,
@@ -62,13 +62,10 @@ export function startNodeProcess(vfs: FsSync, cwd: string): void {
     process?.exit?.(9);
   }
   if (gap !== null) throw nodeOptionGap(gap);
+  // Before the files: Node writes no coverage for a setting it reads from one.
+  if (!worker) refuseNodeCoverage(env);
   // Named after the program only, a file gives its NODE_OPTIONS and nothing else (Node).
   if (values.has('--env-file') || values.has('--env-file-if-exists')) assignMissing(env, found);
-  const coverage = !worker && nodeCoverageGap(env);
-  if (coverage) {
-    process?.stderr?.write(`${coverage.stack}\n`);
-    process?.exit?.(1);
-  }
   // Node runs a Worker's program whatever `--check` says.
   installNodeStartupOptions(
     worker ? new Map([...values].filter(([name]) => name !== '--check')) : values,

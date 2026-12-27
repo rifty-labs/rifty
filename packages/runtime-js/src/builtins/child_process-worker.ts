@@ -1,7 +1,7 @@
 /** Validated Worker launch and stdio plan shared by child_process adapters. */
 
 import { NotImplementedError, type Readable, type Writable } from '@riftydev/io';
-import { nodeCoverageGap } from '../internal/node-command-line.ts';
+import { refuseNodeCoverage } from '../internal/node-command-line.ts';
 import type { NodeIpcSerialization } from '../internal/node-ipc-serialization.ts';
 import type { ChildCommandStdinReader } from './child_process-commands.ts';
 import type { ChildTerminal } from './child_process-terminal.ts';
@@ -206,8 +206,7 @@ export function snapshotChildEnvironment(
   // Own data properties: a `__proto__` key is an entry, never the prototype setter.
   const snapshot = Object.fromEntries(pairs);
   // Fail before spawn: a coverage runner could report success even after a child's failure.
-  const gap = node && nodeCoverageGap(snapshot);
-  if (gap) throw gap;
+  if (node) refuseNodeCoverage(snapshot);
   return snapshot;
 }
 
@@ -351,8 +350,8 @@ function output(
   fd: 1 | 2,
 ): { expose: boolean; target?: WritableTarget } {
   if (entry == null || entry === 'pipe') return { expose: true };
-  if (entry === 'inherit' || entry === 1 || entry === 2) {
-    const from = entry === 'inherit' ? fd : entry;
+  const from = entry === 'inherit' ? fd : entry;
+  if (from === 1 || from === 2) {
     return {
       expose: false,
       target: inheritedWritable(from === 1 ? inherited.stdout : inherited.stderr, from),

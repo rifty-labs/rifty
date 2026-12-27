@@ -13,6 +13,7 @@ export const files = {
   '.npmrc': 'progress=false\nupdate-notifier=false\naudit=false\nfund=false\n',
   'a.js': "console.log('ran a.js')",
   'test/a.cjs': "it('loads', () => require('../a.js'))",
+  'coverage.env': 'NODE_V8_COVERAGE=private-dir',
   'fg.cjs': "require('foreground-child').foregroundChild(process.execPath, ['a.js'])",
   'limits.cjs': `
 const { spawn, spawnSync } = require('node:child_process')
@@ -56,6 +57,7 @@ export const commands = [
   'node coverage.cjs',
   'NODE_V8_COVERAGE=private-dir node a.js',
   'NODE_V8_COVERAGE= node a.js',
+  'node --env-file=coverage.env a.js',
   'node limits.cjs',
 ];
 
@@ -67,7 +69,17 @@ interface Result {
 
 // Node v24.16.0: foreground-child prints the child's output, c8 and c8 mocha both report
 // a.js at 100%. Without V8 coverage a successful empty report would be misleading.
-export function checkRuns([install, fg, c8, test, children, direct, empty, limits]: Result[]) {
+export function checkRuns([
+  install,
+  fg,
+  c8,
+  test,
+  children,
+  direct,
+  empty,
+  envFile,
+  limits,
+]: Result[]) {
   expect(install?.code, install?.stderr).toBe(0);
   expect.soft(fg).toMatchObject({ code: 0, stdout: 'ran a.js\n', stderr: '' });
   for (const run of [c8, test, direct]) {
@@ -76,12 +88,14 @@ export function checkRuns([install, fg, c8, test, children, direct, empty, limit
     const error = stripVTControlCharacters(run?.stderr ?? '').trim();
     expect
       .soft(error)
-      .toMatch(/^NotImplementedError: Not implemented: NODE_V8_COVERAGE .*without c8.*$/);
+      .toMatch(/^(NotImplementedError|node): Not implemented: NODE_V8_COVERAGE .*without c8.*$/);
     expect.soft(error).not.toContain('private-dir');
   }
   expect
     .soft(stripVTControlCharacters(children?.stdout ?? ''))
     .toBe(`${'NotImplementedError NODE_V8_COVERAGE\n'.repeat(2)}exec true 0 true\n`);
   expect.soft(limits).toMatchObject({ code: 0, stdout: 'child_process.spawn.stdio\n'.repeat(11) });
-  expect.soft(empty).toMatchObject({ code: 0, stdout: 'ran a.js\n', stderr: '' });
+  // Node v24.16.0 runs both and writes no coverage.
+  for (const run of [empty, envFile])
+    expect.soft(run).toMatchObject({ code: 0, stdout: 'ran a.js\n', stderr: '' });
 }

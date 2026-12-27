@@ -293,14 +293,12 @@ export function nodeOptionGap(option: string): NotImplementedError {
 }
 
 /** V8 coverage is per Node process. A launcher such as c8 prints the error's stack. */
-export function nodeCoverageGap(
-  env: Record<string, string | undefined>,
-): NotImplementedError | undefined {
+export function refuseNodeCoverage(env: Record<string, string | undefined>): void {
   if (!env.NODE_V8_COVERAGE) return;
   const gap = new NotImplementedError(
     'NODE_V8_COVERAGE',
     'V8 coverage is unavailable here. Run the program without c8',
   );
   gap.stack = gap.toString();
-  return gap;
+  throw gap;
 }
