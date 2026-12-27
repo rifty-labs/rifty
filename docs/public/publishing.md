@@ -141,13 +141,40 @@ NPM_TOKEN=<granular-token> bash tools/publishing/first-publish.sh --only @riftyd
 NPM_TOKEN=<granular-token> bash tools/publishing/first-publish.sh --only @riftydev/new-package
 ```
 
-Before the first tag containing the React binding, bootstrap the name and configure trust with the scoped flow.
+### React name bootstrap
+
+Run once, immediately before the first lockstep release containing React. Use a
+disposable checkout of the preview-only binding at
+`75860ce6cc7e5b34684750560aa5af9f1e8e10bc` with dependencies installed.
+The repository's `0.1.0` would pin `workspace:*` to Workbench without
+`checkSandboxSupport`. Use published Workbench 0.14.0 for this bootstrap.
+Only React goes to npm. The first version can become `latest` even with
+`--tag next`. Announce only the subsequent verified lockstep release.
+
+This verifies the preview binding. The integrated host needs a matching
+Workbench with `installOnRun`, which 0.14.0 lacks. Supply `NPM_TOKEN` only
+to the two publish commands. Use the interactive npm session from Phase 2 for trust.
 
 ```bash
-NPM_TOKEN=<granular-token> bash tools/publishing/first-publish.sh --only @riftydev/react --dry-run
-NPM_TOKEN=<granular-token> bash tools/publishing/first-publish.sh --only @riftydev/react
+set -eu
+(cd packages/workbench && npm version 0.14.0 --no-git-tag-version)
+(cd packages/react && npm version 0.14.0-bootstrap.1 --no-git-tag-version)
+NPM_TOKEN="$NPM_TOKEN" bash tools/publishing/first-publish.sh --only @riftydev/react --tag next --dry-run
+out=$(mktemp -d)
+(cd packages/react && pnpm pack --pack-destination "$out")
+(
+  cd "$out"
+  npm install --ignore-scripts --no-audit --no-fund ./riftydev-react-*.tgz react@18
+  node -e "require('node:assert/strict').equal(require('./node_modules/@riftydev/react/package.json').dependencies['@riftydev/workbench'], '0.14.0')"
+  node -e "import('@riftydev/react')"
+)
+NPM_TOKEN="$NPM_TOKEN" bash tools/publishing/first-publish.sh --only @riftydev/react --tag next
 bash tools/publishing/setup-trusted-publishers.sh --only @riftydev/react
 ```
+
+Cut the release from the integrated tree with its normal manifest versions.
+
+### Draft prereleases
 
 A single package's draft prerelease by hand (done for `@riftydev/isolate-host@0.1.0-draft.1`, 2026-11-25): set the version in that package's `package.json` only for the run (the repo keeps `0.1.0`; `release.yml` sets versions from the tag), pass `--tag next` — `pnpm publish` puts even a prerelease on `latest` without it — then `git checkout` the `package.json`. A new name's first version is its `latest` too, whatever `--tag` (seen: `latest` and `next` → `0.1.0-draft.1`). npm also adds a stub version `0.0.0-stage` ("placeholder for staged publishing") to a new name; the registry answered 404 for ~5 min after the publish succeeded.
 
