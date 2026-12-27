@@ -76,6 +76,11 @@ A network adds one request (63 KB, 26 KB if the host compresses it), once per HT
   first `module.registerHooks()`. The registration stays synchronous and throws the failure text; the loader then has no
   hooks. What programs without hooks use (`module-url.ts`, the `active` question) stays in the bundle. It and
   `vm-engine.js` are built by one script, `generate-host-script.mjs`.
+- 2026-12-27 — `node-assert.js` (47 KB, 12 KB gzipped): `lib/assert.js`, `lib/internal/assert/*`, the reader of the call's
+  line and the colours, whole and unedited, in place of the hand-written `assert`, which passed tests that must fail and
+  printed values as JSON. Read by the first `require('assert')`; `inspect`, the comparison and the error classes are the
+  realm's. `assert(x)` quotes the line that ran, which V8 gives Node and no browser API gives: the realm's record of a
+  script (ADR-0683, Corrections) has its text too.
 - 2026-12-27 — `fs-cp.js` (12 KB, 4 KB gzipped: the walk of `fs.cp`), read by the first copy.
   zlib's engine and context (11 KB) go into `zlib.wasm` as its `rifty:zlib` section, as `node-crypto.wasm` has: no
   file more, and the first operation reads that one anyway; its arguments are checked before the read, as before.

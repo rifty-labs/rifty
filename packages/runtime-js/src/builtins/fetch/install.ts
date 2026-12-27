@@ -25,6 +25,11 @@ const codec =
     return z[name]!(...args);
   };
 
+/** All undici calls of `node:assert`: the module is a file (ADR-0640), read only for its `AssertionError`. */
+const assert = (...args: readonly unknown[]): void => {
+  if (!args[0]) (loadBuiltin('node:assert') as unknown as typeof assert)(...args);
+};
+
 function nodeFetchClasses(): { classes: FetchClasses; bindings: UndiciBindings } {
   registerBuiltins([baseBuiltins]);
   const bindings: UndiciBindings = [
@@ -41,6 +46,7 @@ function nodeFetchClasses(): { classes: FetchClasses; bindings: UndiciBindings }
             return loadBuiltin('node:zlib')?.constants;
           },
         };
+      if (id === 'node:assert') return assert as unknown as Record<string, unknown>;
       // Its one use of threads, the same function; a realm may carry no `worker_threads`.
       if (id === 'node:worker_threads') return { markAsUncloneable };
       const builtin = loadBuiltin(id);

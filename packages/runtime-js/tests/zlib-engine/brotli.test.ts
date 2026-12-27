@@ -418,6 +418,27 @@ describe('one-shot calls take turns', () => {
     waitsForInput.destroy();
   });
 
+  // The real clock beside test-zlib-brotli-16GB.js, whose timer counts turns (timer-by-turns.cjs).
+  it('an unread stream stops when its buffer is full', { timeout: 60_000 }, async () => {
+    const stream = zlib.createBrotliDecompress();
+    try {
+      stream.end(native.brotliCompressSync(Buffer.alloc(64 * MiB)));
+      const more = (than: number, timeout: number) =>
+        vi.waitFor(
+          () => {
+            expect(stream.readableLength / (16 * 1024), 'chunks unread').toBeGreaterThan(than);
+          },
+          { timeout },
+        );
+      await more(3, 30_000);
+      await expect(more(4, 500), 'a fifth chunk within 500 ms').rejects.toThrow(
+        'expected 4 to be greater than 4',
+      );
+    } finally {
+      stream.destroy();
+    }
+  });
+
   it('a stream with much to write lets a call in between its writes', async () => {
     const ended: string[] = [];
     const stream = zlib.createBrotliCompress({ chunkSize: 64 }).resume();

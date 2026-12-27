@@ -14,6 +14,7 @@ writeFileSync(join(dist, 'node-crypto.wasm'), Buffer.from([0, 97, 115, 109]));
 const SCRIPTS = [
   'fs-cp',
   'module-hooks',
+  'node-assert',
   'node-domain',
   'node-glob',
   'node-source-map',
@@ -28,6 +29,7 @@ describe('runtime files beside the Worker (packages/rifty/README.md, another bun
     expect([...files.keys()].sort()).toEqual([
       '/worker/fs-cp.js',
       '/worker/module-hooks.js',
+      '/worker/node-assert.js',
       '/worker/node-crypto.wasm',
       '/worker/node-domain.js',
       '/worker/node-glob.js',

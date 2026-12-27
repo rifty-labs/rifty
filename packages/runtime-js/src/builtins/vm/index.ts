@@ -8,7 +8,12 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
-import { setColumnShifts } from '../../internal/error-stack-hook.ts';
+import {
+  installStackProjection,
+  ownScriptURL,
+  setColumnShifts,
+  setEndlessText,
+} from '../../internal/error-stack-hook.ts';
 import { invalidArgValue, outOfRange } from '../../internal/node-received.ts';
 import { ERR_INVALID_ARG_TYPE, validators } from '../../internal/node-validators.ts';
 import { rewriteScript } from '../../module-loader/script-rewrite.ts';
@@ -207,9 +212,14 @@ function runScriptInThisContext(
   lineOffset: number,
   columnOffset: number,
 ): unknown {
-  const sourceURL = hostScriptSourceURL(code, filename, lineOffset, columnOffset);
+  const named = hostScriptSourceURL(code, filename, lineOffset, columnOffset);
+  const sourceURL = named && ownScriptURL(named, code);
+  if (sourceURL !== named) installStackProjection();
   const { source, shifts } = rewriteScript(code);
-  if (sourceURL) setColumnShifts(sourceURL, shifts);
+  if (sourceURL) {
+    setColumnShifts(sourceURL, shifts);
+    setEndlessText(sourceURL, code);
+  }
   return runGlobalScript(sourceURL ? `${source}\n//# sourceURL=${sourceURL}` : source);
 }
 

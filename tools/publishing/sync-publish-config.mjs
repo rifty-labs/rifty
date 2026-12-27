@@ -131,6 +131,7 @@ const SPEC = {
       './node-crypto.wasm',
       './zlib.wasm',
       './brotli.wasm',
+      './node-assert.js',
       './node-domain.js',
       './node-glob.js',
       './vm-engine.js',
@@ -171,6 +172,10 @@ const SPEC = {
       './brotli.wasm': {
         dev: './src/zlib-engine/generated/brotli.wasm',
         published: './dist/brotli.wasm',
+      },
+      './node-assert.js': {
+        dev: './src/builtins/node-assert/generated/node-assert.js',
+        published: './dist/node-assert.js',
       },
       './node-domain.js': {
         dev: './src/builtins/node-domain/generated/node-domain.js',

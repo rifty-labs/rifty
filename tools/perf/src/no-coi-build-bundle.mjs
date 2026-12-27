@@ -123,6 +123,7 @@ export function runnerOutputs({ outputs }) {
 const JS = 'text/javascript';
 /** The scripts among the files of a first use. */
 const SCRIPTS = [
+  'node-assert.js',
   'node-domain.js',
   'node-glob.js',
   'vm-engine.js',
