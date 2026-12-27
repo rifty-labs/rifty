@@ -12,7 +12,7 @@ import {
   normalizeEncoding,
   unknownEncodingError,
 } from '@riftydev/io';
-import { addressClasses } from '../address-classes.ts';
+import { checkBlockList } from '../address-classes.ts';
 import { isIP } from '../ip-address.ts';
 import { invalidArgType, nodeError, outOfRange, received } from './client-headers.ts';
 
@@ -363,7 +363,7 @@ export const CONNECT_OPTIONS: readonly ConnectOption[] = /* @__PURE__ */ (() => 
   row('pauseOnCreate', 'net'),
   row('manualStart', 'net'),
   // net.js:515: no address is known here to check
-  row('blockList', 'net', truthy, (v) => v && addressClasses().checkBlockList(v)),
+  row('blockList', 'net', truthy, (v) => v && checkBlockList(v)),
   // internal/tls/wrap.js:937, :892, :1121 (TLSSocket `_init`; session: OpenSSL's)
   row('pskCallback', 'tls', truthy, (v) => v && fn(v, 'pskCallback')),
   row('session', 'tls', truthy, (v) => {

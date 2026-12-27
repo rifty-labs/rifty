@@ -6,13 +6,18 @@ const c: ParityCase = {
   code: `
     const net = require('node:net');
     let seed = 20261227;
-    const next = (n) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+    // xorshift32: every bit of it moves (a multiplication of doubles loses the low ones).
+    const next = (n) => {
+      seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5;
+      return (seed >>> 0) % n;
+    };
     const pick = (list) => list[next(list.length)];
     const v4 = () => [pick([0, 1, 10, 127, 172, 192, 255]), pick([0, 16, 168, 255]), pick([0, 1, 255]), next(256)].join('.');
     const v6 = () => {
       const words = Array.from({ length: 8 }, () => pick(['0', '0', '0', '1', 'ffff', 'fe80', '0db8', 'Ab']));
       if (next(3) === 0) return '::ffff:' + v4();
       if (next(4) === 0) return words.slice(0, 6).join(':') + ':' + v4();
+      if (next(6) === 0) return '0000:0000:0000:0000:0000:ffff:' + v4() + '%1';
       if (next(3) === 0) return words.join(':');
       const at = next(8);
       words.splice(at, 1 + next(8 - at));

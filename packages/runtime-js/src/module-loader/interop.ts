@@ -42,6 +42,15 @@ class LateValues extends Map<string, unknown> {
   }
 }
 
+/** The first one swaps `namedValues`: a read later in the same loop (a cycle) meets it too. */
+function readLate(state: PrimedCjsNamespaceState, name: string, what: unknown): void {
+  if (state.late === undefined) {
+    state.late = new Map();
+    state.namedValues = new LateValues(state.namedValues, state.late, state.outer);
+  }
+  state.late.set(name, what);
+}
+
 const isFileGetter = (value: unknown): value is () => unknown => fileGetters.has(value as object);
 /** The getter of a builtin's name, if its read loads a file. */
 const fileGetter = (outer: unknown, name: string) => {
@@ -103,26 +112,18 @@ export function cjsNamespaceFor(
   addStaticNames(namespace, state, record.kind, staticNames);
   state.outer = outer;
 
-  // Swapped at the first one: a read later in this loop (a cycle) meets it too.
-  const readLate = (name: string, what: unknown) => {
-    if (state.late === undefined) {
-      state.late = new Map();
-      state.namedValues = new LateValues(state.namedValues, state.late, outer);
-    }
-    state.late.set(name, what);
-  };
   for (const name of state.namedValues.keys()) {
     let value: unknown;
     // Node's snapshot takes own properties alone, and asking `null` for one is its TypeError.
     const own = record.kind === 'builtin' || Object.hasOwn(outer as object, name);
     try {
       const get = record.kind === 'builtin' && fileGetter(outer, name);
-      if (get) readLate(name, get);
+      if (get) readLate(state, name, get);
       else if (own) value = (outer as Record<string, unknown>)[name];
     } catch (error) {
       // Node's snapshot turns a throwing file CJS getter into `undefined`. A builtin, or a gap of
       // rifty's (Node would give a value), never yields one.
-      if (record.kind === 'builtin' || isGap(error)) readLate(name, error);
+      if (record.kind === 'builtin' || isGap(error)) readLate(state, name, error);
     }
     state.namedValues.set(name, value);
   }
@@ -143,7 +144,12 @@ export function syncBuiltinNamespace(namespace: Record<string, unknown>): void {
   const outer = state.outer as Record<string, unknown>;
   for (const name of state.namedValues.keys()) {
     try {
-      if (fileGetter(outer, name)) continue;
+      const get = fileGetter(outer, name);
+      if (get) {
+        // Its own again (a mock taken off).
+        readLate(state, name, get);
+        continue;
+      }
       state.namedValues.set(name, Object.hasOwn(outer, name) ? outer[name] : undefined);
       state.late?.delete(name);
     } catch (error) {

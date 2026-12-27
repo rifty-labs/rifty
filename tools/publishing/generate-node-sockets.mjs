@@ -77,7 +77,7 @@ return {
 
 /** What the file takes from the bundle (`builtins/node-sockets/index.ts`), by the module it is imported from. */
 const HOST = {
-  '@riftydev/io': ['nodeInternals', 'primordials'],
+  '@riftydev/io': ['markTransferMode', 'nodeInternals', 'primordials'],
   '../../internal/clone-marks.ts': ['markAsUncloneable'],
   '../../internal/posix-file-url.ts': ['URLConstructor'],
   '../util.ts': ['inspect'],
