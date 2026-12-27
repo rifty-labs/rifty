@@ -23,6 +23,10 @@ bumps the version, commits nothing and warns `the git command was not found` (Wo
 
 `jest --watch` and `jest -o` (jest-changed-files 30.5.2) stop at `git ls-files --other --modified --exclude-standard -- .`.
 
+Hooks written by hand call `git diff --cached --name-only --diff-filter=ACM -- "*.js" | xargs …`. The pattern is refused
+(`git.diff.glob-pathspec`), `xargs` gets an empty list and the commit goes through unchecked. `ls-files` needs the same
+patterns: one matcher for both.
+
 `-c submodule.recurse` stays refused until lint-staged 16 and 17 can recover both files and index after `reset --hard`.
 Both need `ls-files` with config globs, staged raw diff, stash store, apply --index and quiet drop.
 16 also reads `ls-files --deleted`. 17 passes NUL paths on stdin to add/restore and reads both intent-to-add lists.

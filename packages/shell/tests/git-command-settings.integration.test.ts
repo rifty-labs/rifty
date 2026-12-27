@@ -1,9 +1,9 @@
-import { readFileSync } from 'node:fs';
+import { cpSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { installMemoryFs } from '@riftydev/vfs/internal';
 import { beforeAll, expect, it } from 'vitest';
 import { Shell } from '../src/index.ts';
-import { ENV, Repo, base, load, native, session } from './_host-git.ts';
+import { ENV, Repo, base, load, native, root, session } from './_host-git.ts';
 
 beforeAll(() => {
   new Repo(base)
@@ -392,4 +392,42 @@ it('a repository without a config file has the settings of the command', async (
   const out = (said: unknown[]) => said.map((one) => (one as { out: string }).out);
   expect(out(rifty.said)).toEqual(out(git.said));
   expect(rifty.index).toBe(git.index);
+});
+
+it("git's own apply takes the patch of a change of mode, alone and with an edit", async () => {
+  const { rifty } = await session(
+    (r) =>
+      r.chmod('a.js', 0o755).chmod('old.js', 0o755).write('old.js', 'edited\n').git('add', '.'),
+    [['diff', '--cached']],
+  );
+  const copy = join(root, 'applied');
+  cpSync(base, copy, { recursive: true });
+  const patch = (rifty.said[0] as { out: string }).out;
+  writeFileSync(join(root, 'patch'), patch);
+  native(copy, ['status']); // the copy's own times into its index
+  const run = native(copy, ['apply', '--index', join(root, 'patch')]);
+  expect([run.code, run.err]).toEqual([0, '']);
+  expect(native(copy, ['diff', '--cached', '--summary']).out).toBe(
+    ' mode change 100644 => 100755 a.js\n mode change 100644 => 100755 old.js\n',
+  );
+  expect(readFileSync(join(copy, 'old.js'), 'utf8')).toBe('edited\n');
+});
+
+it('a hook picks staged files by their ending through grep, also when there are none', async () => {
+  const pick =
+    "git diff --cached --name-only --diff-filter=ACM | grep '\\.js$' | xargs -r echo lint";
+  const { git, rifty } = await session(
+    (r) =>
+      r
+        .write('.git/hooks/pre-commit', `#!/bin/sh\n${pick}\n`)
+        .chmod('.git/hooks/pre-commit', 0o755)
+        .write('a.js', 'two\n')
+        .write('b.txt', 'text')
+        .git('add', '.'),
+    [
+      ['commit', '-m', 'both'],
+      ['commit', '--allow-empty', '-m', 'none'],
+    ],
+  );
+  expect(rifty).toEqual(git);
 });

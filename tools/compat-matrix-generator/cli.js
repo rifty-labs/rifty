@@ -428,7 +428,7 @@ const matrices = [
       [
         '`diff --cached` / `--staged` with `--name-only` or `--name-status`',
         '⚠️',
-        '`--diff-filter` (including exclusions and `*`) and `-z`. Renames are paired before filtering, including edited files. Reads `diff.renames` and `diff.renameLimit`. Ties can differ. `diff.renames=copies` is refused where a copy could show (`git.diff.copies`). Other diff formats with these flags are refused.',
+        '`--diff-filter` (including exclusions and `*`) and `-z`. Renames are paired before filtering, including edited files. Reads `diff.renames` and `diff.renameLimit`. Ties can differ. `diff.renames=copies` is refused where a copy could show (`git.diff.copies`). Other diff formats with these flags are refused. A pattern (`-- "*.js"`) fails with `git.diff.glob-pathspec` on stderr: piped to `xargs`, the hook gets an empty list and the commit goes through unchecked. Use `git diff --cached --name-only --diff-filter=ACM \\| grep "\\.js$" \\| xargs …`.',
       ],
       [
         '`branch` / `listBranches` / `currentBranch` / `resolveRef`',
