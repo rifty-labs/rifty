@@ -182,10 +182,10 @@ export function setModuleFrames(
     projectGuestHook();
 }
 
-/** A script Node runs under this name and rifty through `eval`; an identity tells it by itself. */
-export function setScriptFile(url: string): void {
-  if (parseIdentity(url) === undefined) owner.modules.set(url, url);
-  owner.projectHostHook();
+/** `url` is a `vm` script of the realm's own global, which runs `source`: an identity tells its file by itself. */
+export function setScriptFrames(url: string, source: string, shifts: readonly number[]): void {
+  if (parseIdentity(url) === undefined) setModuleFrames(url, url, source, 0, shifts);
+  else setColumnShifts(url, shifts);
 }
 
 /** The text of the script named `url`; none: it is gone. */
@@ -217,10 +217,13 @@ let endlessSize = 0;
 /** Of these a text whose name another had: that name and its own. */
 const renamed = new Map<string, readonly [string, string]>();
 
-/** {@link ownScriptURL} of a script {@link setEndlessText} keeps: a text run again is not compiled again. */
+/**
+ * {@link ownScriptURL} of a script {@link setEndlessText} keeps: a text run again is not compiled again.
+ * The name itself where a guest's hook would show the minted one.
+ */
 export function endlessScriptURL(url: string, text: string): string {
   const own = ownScriptURL(url, text);
-  if (own === url) return url;
+  if (own === url || !projectGuestHook()) return url;
   const known = renamed.get(text);
   if (known?.[0] === url) return known[1];
   renamed.set(text, [url, own]);
@@ -243,6 +246,8 @@ export function setEndlessText(url: string, text: string): void {
     endlessSize -= size;
     const text = owner.texts.get(old);
     if (typeof text === 'string' && renamed.get(text)?.[1] === old) renamed.delete(text);
+    // Nothing else drops a minted name's columns.
+    if (isSameNameURL(old)) setColumns(old, undefined);
     // A name of the program's stays taken: another text under it is another script.
     setScriptText(old, isSameNameURL(old) ? undefined : noText);
   }

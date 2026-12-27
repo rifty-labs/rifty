@@ -12,6 +12,7 @@ import {
   scriptText,
   setEndlessText,
   setModuleFrames,
+  setScriptFrames,
 } from './error-stack-hook.ts';
 
 // ADR-0581. A realm that has the slot (Node's, the in-process host; here
@@ -168,8 +169,14 @@ describe('endlessScriptURL', () => {
   it('forgets the name with the text', () => {
     run('/names/d.js', 'first');
     const own = run('/names/d.js', 'forgotten');
+    const { shifted } = Reflect.get(realmRecord, STACK_HOOK_OWNER) as {
+      shifted: Map<string, unknown>;
+    };
+    setScriptFrames(own, 'forgotten', [1, 5, 2]);
+    expect(shifted.has(own)).toBe(true);
     run('/names/large.js', 'x'.repeat(1 << 24));
     expect(scriptText(own)).toBeUndefined();
+    expect(shifted.has(own)).toBe(false);
     expect(run('/names/d.js', 'forgotten')).not.toBe(own);
   });
 });

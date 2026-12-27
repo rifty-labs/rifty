@@ -34,11 +34,13 @@ export function hostScriptSourceURL(
   const own = ownSourceURL(code);
   const plain = filename === undefined ? DEFAULT_FILENAME : String(filename);
   if (!contextColumns && lineOffset === 0 && columnOffset === 0 && !own?.startsWith(SCHEME)) {
-    if (own === undefined && !plain.startsWith(SCHEME) && plain && sourceURLOf(plain) === plain)
-      return plain;
-    // Where no identity is read back (a frozen `Error`): V8's own reading of the name, not a refusal.
-    if (own !== undefined && !projectGuestHook()) return own;
-    if (!plain.startsWith(SCHEME) && !installStackProjection()) return plain || undefined;
+    // Code that spells `sourceURL` may give `eval` this very name: V8 tells the two by it alone.
+    const alone = own === undefined && !code.includes('sourceURL');
+    if (alone && !plain.startsWith(SCHEME) && plain && sourceURLOf(plain) === plain) return plain;
+    // Where no identity is read back (a frozen `Error`, a guest's accessor): V8's own reading of the
+    // name, not a refusal.
+    if (!projectGuestHook() && (own !== undefined || !plain.startsWith(SCHEME)))
+      return own ?? (plain || undefined);
   }
   if (!installStackProjection()) {
     // Without the hook a context script's frames keep the name and lose the columns.
