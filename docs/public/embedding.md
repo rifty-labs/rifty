@@ -7,8 +7,15 @@ Place files, editor, terminal and preview independently under one provider.
 
 ## Serve the runtime
 
-In an existing React 18+ app, install matching package releases with
-`npm install @riftydev/workbench @riftydev/react`. The SDK is optional.
+In an existing React 18+ app, install matching package releases.
+
+```sh
+npm install @riftydev/sdk @riftydev/workbench @riftydev/react
+```
+
+The packed example verifies all three together. For the components alone,
+`@riftydev/workbench` and `@riftydev/react` suffice.
+
 Use a dedicated HTTPS origin or localhost for cooperative code. Guest content
 runs on the host origin. Keep sensitive app data off that origin.
 

@@ -86,7 +86,7 @@ const fixtureRoots = {
 };
 const packedRoots = (proof) =>
   proof === 'embed'
-    ? ['@riftydev/react']
+    ? ['@riftydev/sdk', '@riftydev/workbench', '@riftydev/react']
     : ['@riftydev/sdk', '@riftydev/workbench', ...(proof === 'journey' ? ['@riftydev/agent'] : [])];
 const workbenchRoot = resolve(repoRoot, 'packages/workbench');
 const keepTemp = process.argv.includes('--keep');
