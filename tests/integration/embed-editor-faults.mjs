@@ -71,6 +71,7 @@ export async function proveEditorFaults(browser, url) {
   await expect(saved).toBeEnabled();
   const mounted = await page.locator('.code .monaco-editor').elementHandle();
   const section = page.locator('.code');
+  const editorStatus = section.getByRole('status');
   await page.evaluate(() => {
     document.body.style.setProperty('--rifty-editor-border', '5px solid currentColor');
     document.body.style.setProperty('--rifty-files-color', '#127');
@@ -103,7 +104,7 @@ export async function proveEditorFaults(browser, url) {
   });
   await expect(lines).toContainText('YXα');
   await expect(saved).toBeEnabled();
-  await expect(page.getByRole('status')).toHaveText('Unsaved changes');
+  await expect(editorStatus).toHaveText('Unsaved changes');
   assert.deepEqual(await bytes(), [...Buffer.from('\uFEFFXα\r\nβ\r\n')]);
 
   await lines.click();
@@ -145,6 +146,35 @@ export async function proveEditorFaults(browser, url) {
   await expect(lines).toContainText('recovery', { timeout: 60_000 });
   await ready();
   assert.deepEqual(await bytes(), [...Buffer.from('recovery')]);
+
+  await lines.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.insertText('retained');
+  const cdp = await page.context().newCDPSession(page);
+  const origin = new URL(page.url()).origin;
+  const alert = page.locator('.code > [role=alert]');
+  try {
+    await cdp.send('Storage.overrideQuotaForOrigin', { origin, quotaSize: 1 });
+    await saved.click();
+    await expect(alert).toHaveText(
+      'Save could not be confirmed. The project may already show this edit. Your draft is still here. Try Save again.',
+    );
+    await expect(editorStatus).toHaveText('Unsaved changes');
+    await expect(lines).toHaveText('retained');
+    await expect(button('Delete')).toBeDisabled();
+    await expect(saved).toBeEnabled();
+  } finally {
+    await cdp.send('Storage.overrideQuotaForOrigin', { origin });
+  }
+  await saved.click();
+  await expect(editorStatus).toHaveText('Saved');
+  await expect(button('Delete')).toBeEnabled();
+  await expect(alert).toHaveCount(0);
+  await button('Toggle project').click();
+  await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
+  await button('Toggle project').click();
+  await ready();
+  assert.deepEqual(await bytes(), [...Buffer.from('retained')]);
   await button('Toggle project').click();
   await expect.poll(() => page.workers().length, { timeout: 30_000 }).toBe(0);
   await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
