@@ -20,6 +20,7 @@ const P = primordials as unknown as {
   NumberPrototypeValueOf(value: object): number;
   BigIntPrototypeValueOf(value: object): bigint;
   StringPrototypeCharCodeAt(value: string, at: number): number;
+  StringPrototypeSlice(value: string, start: number, end: number): string;
   StringPrototypeValueOf(value: object): string;
   TypedArrayPrototypeGetSymbolToStringTag(value: object): string;
   ObjectPrototypeToString(value: object): string;
@@ -70,11 +71,14 @@ function refusal(value: unknown): string | undefined {
   }
 }
 
-/** Past it the encoder is faster than character by character. */
-const LONG_STRING = 64;
+/** Up to it character by character is faster than any encoder. */
+const SHORT_STRING = 64;
+const PIECE = 4096;
+const NOT_LATIN1 = /[^\0-\xff]/g;
 const encoder = new TextEncoder();
 const encodeInto = encoder.encodeInto.bind(encoder);
 const charCodeAt = P.StringPrototypeCharCodeAt;
+const slice = P.StringPrototypeSlice;
 
 export class Serializer {
   #bytes = new Uint8Array(64);
@@ -143,20 +147,35 @@ export class Serializer {
   #string(value: string): void {
     const { length } = value;
     const start = this.#size;
+    let oneByte = true;
     this.#byte(TAG.oneByteString);
     this.#varint(length);
     let at = this.#reserve(length);
     const bytes = this.#bytes;
-    // Only ASCII goes in whole.
-    if (length > LONG_STRING && encodeInto(value, bytes.subarray(at, at + length)).read === length)
-      return;
-    let written = 0;
-    for (; written < length; written++) {
-      const code = charCodeAt(value, written);
-      if (code > 0xff) break;
-      bytes[at + written] = code;
+    if (length <= SHORT_STRING) {
+      for (let i = 0; i < length && oneByte; i++) {
+        const code = charCodeAt(value, i);
+        bytes[at + i] = code;
+        oneByte = code <= 0xff;
+      }
+      if (oneByte) return;
+    } else {
+      // ASCII is written in pieces; the first one with something else ends it.
+      let done = 0;
+      while (done < length) {
+        const end = Math.min(done + PIECE, length);
+        const piece = bytes.subarray(at + done, at + end);
+        if (encodeInto(slice(value, done, end), piece).read !== end - done) break;
+        done = end;
+      }
+      if (done === length) return;
+      NOT_LATIN1.lastIndex = done;
+      oneByte = !NOT_LATIN1.test(value);
+      if (oneByte) {
+        const rest = Buffer.from(bytes.buffer, at + done, length - done);
+        return void rest.write(slice(value, done, length), 'latin1');
+      }
     }
-    if (written === length) return;
     this.#size = start;
     let varint = 1;
     for (let rest = length * 2; rest > 0x7f; rest >>>= 7) varint++;
@@ -165,8 +184,7 @@ export class Serializer {
     this.#byte(TAG.twoByteString);
     this.#varint(length * 2);
     at = this.#reserve(length * 2);
-    const units = new Uint16Array(this.#bytes.buffer, at, length);
-    for (let i = 0; i < length; i++) units[i] = charCodeAt(value, i);
+    Buffer.from(this.#bytes.buffer, at, length * 2).write(value, 'utf16le');
   }
 
   #refuse(message: string): never {

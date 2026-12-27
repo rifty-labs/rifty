@@ -20,7 +20,7 @@ const fill = {
   'lone high': (n) => 'f'.repeat(n - 1) + '\\ud800',
   'lone low': (n) => '\\udfff' + 'g'.repeat(n - 1),
 };
-const lengths = [1, 2, 3, 31, 32, 33, 62, 63, 64, 65, 66, 126, 127, 128, 129, 255, 256, 257, 8191, 8192, 8193, 16383, 16384, 40000];
+const lengths = [1, 2, 3, 31, 32, 33, 62, 63, 64, 65, 66, 126, 127, 128, 129, 255, 256, 257, 4095, 4096, 4097, 8191, 8192, 8193, 16383, 16384, 40000];
 for (const [name, make] of Object.entries(fill)) {
   for (const before of ['', 'x', 'xy']) {
     const out = [];
