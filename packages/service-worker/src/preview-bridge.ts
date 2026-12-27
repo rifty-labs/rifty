@@ -58,6 +58,7 @@ import {
 import { packSerializedResponse } from './body-transport.ts';
 import { PortAwareOwnerBinding } from './owner-binding-port-aware.ts';
 import type { PreviewOwnerResolver } from './owner-resolver.ts';
+import { asDownload } from './preview-download.ts';
 import { type PreviewFrame, PreviewFrames } from './preview-frames.ts';
 import type { PreviewOwnerBinding } from './preview-owner-binding.ts';
 import {
@@ -278,7 +279,9 @@ export function createPreviewInterceptor(
               (!direct || (navigates && wholeOrigin));
             return scopeOrigin + (bare ? '' : buildPreviewPath(port, previewPrefix).slice(0, -1));
           },
-        ).then((response) => forEventSource(request, response, transportErrorToken));
+        ).then((response) =>
+          asDownload(request, forEventSource(request, response, transportErrorToken)),
+        );
       // An owner's `ready` may be waiting for the same: the request does not overtake it.
       return frames.restoring?.then(answer) ?? answer();
     };

@@ -158,6 +158,11 @@ export interface SerializedRequest {
   method: string;
   headers: Record<string, string>;
   body?: Uint8Array | null;
+  /**
+   * What the browser asks for, as `Sec-Fetch-Mode` and `Sec-Fetch-Dest` say it on localhost: a file to
+   * save is a navigation to nothing (`''`). Additive: an older SW sends none.
+   */
+  browser?: { readonly mode: RequestMode; readonly destination: RequestDestination };
 }
 
 /**

@@ -4,12 +4,19 @@ import { type Page, expect, test } from '@playwright/test';
 import {
   downloadFiles,
   downloadsOf,
+  ownTabSaves,
   shopFiles,
   shopSaves,
   withNode,
 } from '../fixtures/preview-download.ts';
 import { registryLockFile } from '../registry-locks/locks.ts';
-import { bootOwner, closeOwner, gotoHarness, sealedWorkbenchFixtureUrl } from './fixtures.ts';
+import {
+  bootOwner,
+  closeOwner,
+  execLine,
+  gotoHarness,
+  sealedWorkbenchFixtureUrl,
+} from './fixtures.ts';
 import { openFrame } from './fixtures/page-address.ts';
 
 const LOCK = 'bu-preview-download';
@@ -30,6 +37,10 @@ async function serve(page: Page, files: Record<string, string>, entry: string): 
       entryPath: `/${entry}`,
     },
   });
+  if (files['/package.json']?.includes('dependencies')) {
+    const { exit, out } = await execLine(page, 'npm install');
+    expect(exit, out).toBe(0);
+  }
   await page.evaluate(
     async ([url, line]) => {
       const fixture = await import(/* @vite-ignore */ url);
@@ -68,6 +79,7 @@ test('a file is saved as from a real Node server, and the page sees no more of i
       const open = (path: string) => openFrame(page, `/preview/${PORT}/${path}`, 'program');
       expect(await downloadsOf(page, open, PORT, port)).toEqual(await rows);
     });
+    await ownTabSaves(page, `/preview/${PORT}/`);
   } finally {
     await closeOwner(page);
   }

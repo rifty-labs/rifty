@@ -556,6 +556,22 @@ describe('cross-realm preview port — errors are the transport’s own 502', ()
 });
 
 describe('dispatchStruct (ADR-0086)', () => {
+  it('puts no script into HTML the browser saves', async () => {
+    cleanup.add(
+      serveSiblingRealms(
+        5302,
+        async () => new Response('<p>', { headers: { 'content-type': 'text/html' } }),
+      ),
+    );
+    const ask = async (destination: string) => {
+      const browser = { mode: 'navigate', destination };
+      const request = { url: 'http://localhost/', method: 'GET', headers: {}, body: null, browser };
+      return (await bridgeCrossRealmPreview(5302).dispatchStruct(request)).text();
+    };
+    expect(await ask('')).toBe('<p>');
+    expect(await ask('iframe')).toContain('<script');
+  });
+
   it('sends what the Request does; a GET has no body', async () => {
     const seen: [string, string | null, number][] = [];
     cleanup.add(

@@ -145,6 +145,11 @@ export const PREVIEW_CHILD_CLAIM = 'rifty:preview:child/v1';
 export const PREVIEW_PAGE_LISTENS = 'rifty:preview:listens/v1';
 /** A frame's page that goes → SW, with the same `entries`. */
 export const PREVIEW_PAGE_LEFT = 'rifty:preview:left/v1';
+/**
+ * Page → SW: the fragment, with the link's name behind it, of a request whose answer is saved, not
+ * shown. No server sees a fragment, and a redirect keeps it.
+ */
+export const PREVIEW_DOWNLOAD_MARK = '#rifty-download=';
 
 export interface PreviewOpenerQuestion {
   /** A navigation of a browsing context without an address of its own: did you start it? */

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { type AddressInfo, createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { type Browser, type Download, type Frame, type Page, expect } from '@playwright/test';
+import { openFrame } from '../browser-unit/fixtures/page-address.ts';
 
 const dir = new URL('./preview-download/', import.meta.url);
 const files = (...names: string[]): Readonly<Record<string, string>> =>
@@ -26,7 +27,7 @@ export async function saved(download: Download): Promise<string> {
 }
 
 /**
- * Every row of a program's page: of a real Node server in a tab, or in a preview frame. Another
+ * Every row of a program's page in a frame: of a real Node server, or of the preview. Another
  * origin is the real server at 127.0.0.1, in both.
  */
 export async function downloadsOf(
@@ -38,11 +39,16 @@ export async function downloadsOf(
   const own = `http://localhost:${port}`;
   const foreign = `http://127.0.0.1:${nodePort}`;
   let frame = await open('');
+  let clicks = 0;
   const rows: Record<string, Row> = {};
   const next = () => page.waitForEvent('download', { timeout: 5_000 });
   const link = async (href: string, name: string, how?: string) => {
-    // Chromium drops the eleventh `download` click of a second.
-    await page.waitForTimeout(110);
+    // Chromium drops the eleventh such click of a second in one frame.
+    if (++clicks > 9) {
+      frame = await open('');
+      await look();
+      clicks = 1;
+    }
     await frame.evaluate(`link(${JSON.stringify([href, name, how]).slice(1, -1)})`);
   };
   const look = () => frame.evaluate('look()') as Promise<Look>;
@@ -82,10 +88,15 @@ export async function downloadsOf(
     });
   for (const failure of ['e204', 'e404', 'e500', 'gone', 'cut'])
     await row(failure, () => link(`/${failure}`, 'a.txt', 'attached'));
-  for (const to of ['/plain?to', '/plain?to#own', `${own}/html?to#own`, `${foreign}/attach`])
-    await row(`redirect to ${to.replace(own, 'own ').replace(foreign, 'another origin ')}`, () =>
+  for (const to of ['/plain?to', '/plain?to#own', `${own}/html?to#own`])
+    await row(`redirect to ${to.replace(own, 'own ')}`, () =>
       link(`/redirect?to=${encodeURIComponent(to)}`, 'a.txt', 'attached'),
     );
+  // The page is about to leave for the other origin there (`beforeunload`), and stays here: compat.
+  await row('redirect to another origin', () =>
+    link(`/redirect?to=${encodeURIComponent(`${foreign}/attach`)}`, 'a.txt', 'attached'),
+  );
+  rows['redirect to another origin']?.seen?.splice(1);
   await row('another origin', () => link(`${foreign}/attach`, 'a.txt', 'attached'));
   await row('data:', () => link('data:text/plain,of the page', 'a.txt', 'attached'));
   await row('blob:', () =>
@@ -143,6 +154,29 @@ export async function downloadsOf(
   return { rows, asked };
 }
 
+/** A preview in a tab of its own (compat): the page is its own host, so it sees the frame and its CSP rules it. */
+export async function ownTabSaves(page: Page, url: string): Promise<void> {
+  const tab = await page.context().newPage();
+  const click = async (path: string) => {
+    await tab.goto(new URL(`${url}${path}`, page.url()).href);
+    await tab.evaluate('look()');
+    await tab.evaluate(`link('/plain', 'a.txt', 'attached')`);
+  };
+  const download = tab.waitForEvent('download');
+  await click('');
+  expect(await saved(await download)).toBe('a.txt: body of plain');
+  let any = false;
+  tab.on('download', () => {
+    any = true;
+  });
+  await click('csp');
+  await expect
+    .poll(async () => ((await tab.evaluate('look()')) as Look).seen)
+    .toContain('frame-src');
+  expect(any).toBe(false);
+  await tab.close();
+}
+
 /** The rows of a real Node server in the same browser; it serves until `use` ends. */
 export async function withNode<T>(
   browser: Browser,
@@ -160,10 +194,8 @@ export async function withNode<T>(
   try {
     await once(server.stdout, 'data');
     const page = await context.newPage();
-    const open = async (path: string) => {
-      await page.goto(`http://localhost:${port}/${path}`);
-      return page.mainFrame();
-    };
+    await page.goto(`http://localhost:${port}/asked`);
+    const open = (path: string) => openFrame(page, `/${path}`, 'program');
     return await use({ rows: downloadsOf(page, open, port, port), port });
   } finally {
     await context.close();

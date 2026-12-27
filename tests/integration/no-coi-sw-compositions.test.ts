@@ -24,6 +24,7 @@ const PREVIEW_ROUTING = [
   sw('owner-resolver'),
   sw('preview-bridge'),
   sw('preview-configuration'),
+  sw('preview-download'),
   sw('preview-frames'),
   sw('preview-redirect'),
   sw('ready-clients'),
