@@ -1,6 +1,7 @@
-// Loading under `module.registerHooks()` as the file a program's first registration reads (ADR-0640) →
-// runtime-js `module-loader/generated/module-hooks.js`: `module-loader/hooked-loading.ts` and
-// `module-hooks.ts`. What it shares with the bundle comes as `host`.
+// Node's own loading path as the file a program's first `module.registerHooks()`, replaced member of
+// `Module` or call of one reads (ADR-0640, ADR-0708) →
+// runtime-js `module-loader/generated/module-hooks.js`: `module-loader/hooked-loading.ts`,
+// `cjs-resolution.ts` and `module-hooks.ts`. What it shares with the bundle comes as `host`.
 //   --write | --check
 import { generateHostScript } from './generate-host-script.mjs';
 
@@ -9,10 +10,11 @@ const HOST = {
   '@riftydev/io': ['Buffer', 'NotImplementedError'],
   '@riftydev/vfs/internal': ['isAbsolute', 'joinPath'],
   '../builtins/module.ts': ['isLoaderBuiltin'],
+  '../builtins/path.ts': ['dirname', 'resolve'],
   '../builtins/process.ts': ['getProcessCwd'],
   '../internal/node-received.ts': ['invalidArgValue'],
   '../internal/node-startup-options.ts': ['nodeStartupOptions'],
-  '../internal/node-validators.ts': ['ERR_INVALID_ARG_TYPE', 'nodeError'],
+  '../internal/node-validators.ts': ['ERR_INVALID_ARG_TYPE', 'nodeError', 'validators'],
   '../internal/posix-file-url.ts': ['URLConstructor', 'fileURLFromResolvedPath'],
   './cjs-cache.ts': ['CJS_CACHE_MISS'],
   './cjs.ts': ['compileCjsSource', 'registeredExtension'],
@@ -20,7 +22,7 @@ const HOST = {
   './import-format-gap.ts': ['refuseImportFormat'],
   './import-url.ts': ['fileUrlToVfsPath'],
   './module-url.ts': ['filenameToUrl', 'mainImporter'],
-  './resolved-module-read.ts': ['isTypeScriptFile', 'nodeExtname'],
+  './resolved-module-read.ts': ['isTextFile', 'isTypeScriptFile', 'nodeExtname'],
   './resolver-profile.ts': ['withConditions'],
 };
 

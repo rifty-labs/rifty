@@ -1,16 +1,18 @@
 /**
- * Loading under `module.registerHooks()` as the loader sees it: `module-hooks.js`
- * (`hooked-loading.ts` and `module-hooks.ts`, by `tools/publishing/generate-module-hooks.mjs`), one
- * file the program's first registration reads (ADR-0640). This is the part every loader carries.
+ * Node's own loading path as the loader sees it: `module-hooks.js` (`hooked-loading.ts`, `module-hooks.ts`,
+ * by `tools/publishing/generate-module-hooks.mjs`), one file (ADR-0640) that a program reads with its first
+ * `module.registerHooks()`, replaced member of `Module` or call of one (ADR-0708). This is the part
+ * every loader carries.
  */
 import { Buffer, NotImplementedError } from '@riftydev/io';
 import { isAbsolute, joinPath } from '@riftydev/vfs/internal';
-import { isLoaderBuiltin } from '../builtins/module.ts';
+import { type ModuleInstance, isLoaderBuiltin } from '../builtins/module.ts';
+import { dirname, resolve } from '../builtins/path.ts';
 import { getProcessCwd } from '../builtins/process.ts';
 import { setModuleFrames } from '../internal/error-stack-hook.ts';
 import { invalidArgValue } from '../internal/node-received.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
-import { ERR_INVALID_ARG_TYPE, nodeError } from '../internal/node-validators.ts';
+import { ERR_INVALID_ARG_TYPE, nodeError, validators } from '../internal/node-validators.ts';
 import { URLConstructor, fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { CJS_CACHE_MISS } from './cjs-cache.ts';
 import { compileCjsSource, registeredExtension } from './cjs.ts';
@@ -20,7 +22,7 @@ import type { HookedLoading, HookedLoadingSeams, createHookedLoading } from './h
 import { refuseImportFormat } from './import-format-gap.ts';
 import { fileUrlToVfsPath } from './import-url.ts';
 import { filenameToUrl, mainImporter } from './module-url.ts';
-import { isTypeScriptFile, nodeExtname } from './resolved-module-read.ts';
+import { isTextFile, isTypeScriptFile, nodeExtname } from './resolved-module-read.ts';
 import { withConditions } from './resolver-profile.ts';
 
 /** The file's `sourceURL`. */
@@ -35,11 +37,14 @@ const host = () => ({
   isAbsolute,
   joinPath,
   isLoaderBuiltin,
+  dirname,
+  resolve,
   getProcessCwd,
   invalidArgValue,
   nodeStartupOptions,
   ERR_INVALID_ARG_TYPE,
   nodeError,
+  validators,
   URLConstructor,
   fileURLFromResolvedPath,
   CJS_CACHE_MISS,
@@ -50,6 +55,7 @@ const host = () => ({
   fileUrlToVfsPath,
   filenameToUrl,
   mainImporter,
+  isTextFile,
   isTypeScriptFile,
   nodeExtname,
   withConditions,
@@ -66,8 +72,10 @@ function open(): typeof createHookedLoading {
 export interface LoaderHooks {
   /** The loader's one question on its fast path: whether any hook was ever registered. */
   readonly active: boolean;
-  /** Under an `active` hook, or the first registration: reads the file. A failure is not kept. */
+  /** Reads the file. A failure is not kept. */
   readonly loading: HookedLoading;
+  /** {@link HookedLoading.remembers}, while the file is read. */
+  remembers(parent: ModuleInstance, request: string): boolean;
   invalidate(id?: string): void;
 }
 
@@ -82,6 +90,7 @@ export function createLoaderHooks(seams: HookedLoadingSeams): LoaderHooks {
       loading ??= create(seams);
       return loading;
     },
+    remembers: (parent, request) => loading?.remembers(parent, request) === true,
     invalidate: (id) => loading?.invalidate(id),
   };
 }
