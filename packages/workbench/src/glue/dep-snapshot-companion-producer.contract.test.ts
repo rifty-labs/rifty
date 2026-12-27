@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, mkdtemp, readFile, readlink, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Lockfile, RegistryClient, install } from '@riftydev/npm-client';
@@ -221,8 +221,8 @@ describe('public producer admits only actual declared companion acquisitions', R
     const output = await extract(
       (await produceDependencySnapshot({ ...state.options, ...input })).archive,
     );
-    expect(await readFile(join(output.root, 'payload/node_modules/.bin/rollup'), 'utf8')).toBe(
-      "#!/usr/bin/env node\nimport('../@rollup/wasm-node/dist/bin/rollup');\n",
+    expect(await readlink(join(output.root, 'payload/node_modules/.bin/rollup'))).toBe(
+      '../@rollup/wasm-node/dist/bin/rollup',
     );
   });
 

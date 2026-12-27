@@ -1,5 +1,6 @@
+import { once } from 'node:events';
 import { Worker } from 'node:worker_threads';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import type { HttpServer } from '../http/server.ts';
 import { createServer } from '../http/server.ts';
 import type { WebSocketUpgradeSocket } from '../http/upgrade-socket.ts';
@@ -207,36 +208,48 @@ it('a request that ends leaves the channel to those still waiting for a busy ser
   const port = 6090;
   const free = holdPort(port);
   const heard = new BroadcastChannel(portName(port));
+  onTestFinished(() => {
+    heard.close();
+    free();
+  });
   const asks: string[] = [];
-  let probed: ((id: string) => void) | undefined;
   heard.onmessage = ({ data }) => {
     if ('requestId' in data) asks.push(data.requestId);
-    else probed?.(data.probe);
   };
-  const tell = (id: string | undefined, frame: object) => {
-    const channel = new BroadcastChannel(`rifty:loopback:${id}`);
-    channel.postMessage(frame);
-    channel.close();
+  const opened = async (count: number) => {
+    const signal = AbortSignal.timeout(1000);
+    while (asks.length < count) await once(heard, 'message', { signal });
+    expect(asks).toHaveLength(count);
   };
-  const probe = () =>
-    new Promise<string>((resolve) => {
-      probed = resolve;
-    });
+  const next = async (): Promise<{ probe?: string; marker?: boolean }> =>
+    (await once(heard, 'message'))[0].data;
   const client = new AbortController();
   const first = ask(port, client.signal, 'GET', 20);
-  await vi.waitFor(() => expect(asks).toHaveLength(1));
+  await opened(1);
   const second = ask(port, undefined, 'GET', 20);
-  await vi.waitFor(() => expect(asks).toHaveLength(2));
-  // Taken, then given up: over twice.
-  tell(asks[0], { type: 'accept', realm: REALM });
-  let last = await probe();
-  while (last === asks[0]) last = await probe();
+  await opened(2);
+  const exchange = new BroadcastChannel(`rifty:loopback:${asks[0]}`);
+  onTestFinished(() => exchange.close());
+  const reset = once(exchange, 'message');
+  exchange.postMessage({ type: 'accept', realm: REALM });
+  let last = await next();
+  while (last.probe === asks[0]) last = await next();
+  expect(last.probe).toBe(asks[1]);
   client.abort(new Error('left'));
   await expect(first).rejects.toThrow('left');
-  expect(await probe()).toBe(asks[1]);
-  tell(asks[1], { type: 'accept', realm: REALM });
-  tell(asks[1], { type: 'head', status: 204, statusText: '', headers: [], body: false });
+  // Until it hears the accept, even an aborted request still probes.
+  expect((await reset)[0].data.type).toBe('reset');
+
+  // Same thread, one receiver queue: drain probes already posted before the reset.
+  const marker = new BroadcastChannel(portName(port));
+  marker.postMessage({ marker: true });
+  marker.close();
+  while (!(await next()).marker) {}
+  for (let i = 0; i < 3; i++) expect((await next()).probe).toBe(asks[1]);
+
+  const answer = new BroadcastChannel(`rifty:loopback:${asks[1]}`);
+  answer.postMessage({ type: 'accept', realm: REALM });
+  answer.postMessage({ type: 'head', status: 204, statusText: '', headers: [], body: false });
+  answer.close();
   expect((await second).status).toBe(204);
-  heard.close();
-  free();
 });

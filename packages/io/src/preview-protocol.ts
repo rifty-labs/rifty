@@ -158,6 +158,6 @@ export interface PreviewOpenerQuestion {
     readonly url: string;
     readonly newWindow: boolean;
   } | null;
-  /** The request came from an `about:` document: have yours claim themselves before you answer. */
-  readonly nameless: boolean;
+  /** The `about:` address of the document the request came from: have yours there claim themselves first. */
+  readonly nameless: string | null;
 }

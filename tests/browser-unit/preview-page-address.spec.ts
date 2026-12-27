@@ -23,11 +23,13 @@ import {
   proveFramework,
   proveHostKeepsItsOwn,
   proveLinkMenu,
+  proveLoadingFrames,
   proveNavigations,
   proveNoReferrer,
   provePageStart,
   provePopups,
   proveRedirects,
+  proveRestartedWorkerWaits,
   proveReturn,
   proveRouters,
 } from './fixtures/page-address.ts';
@@ -83,6 +85,7 @@ test('every way to a page of a node:http program, beside the host’s own', asyn
   try {
     const url = await serve(page, 'node server.mjs 5173', 5173);
     const otherUrl = await serve(page, 'node server.mjs 3000', 3000);
+    await test.step('SW restart', () => proveRestartedWorkerWaits(page, url, otherUrl));
     await test.step('start', () => provePageStart(page, url));
     await test.step('navigations', () => proveNavigations(page, url));
     await test.step('frames, workers', () => proveFramesAndWorkers(page, url, otherUrl));
@@ -90,6 +93,7 @@ test('every way to a page of a node:http program, beside the host’s own', asyn
     await test.step('popups', () => provePopups(page, url));
     await test.step('host', () => proveHostKeepsItsOwn(page, url));
     await test.step('no referrer', () => proveNoReferrer(page, url));
+    await test.step('loading frames', () => proveLoadingFrames(page, url));
     await test.step('link menu', () => proveLinkMenu(page, url));
     await test.step('return', () => proveReturn(page, url));
     await test.step('blank', () => proveBlankClaimsNothing(page, url, otherUrl));

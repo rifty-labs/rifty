@@ -1,6 +1,14 @@
 import { readFile } from 'node:fs/promises';
 import { type InstallResult, type Packument, RegistryClient, install } from '@riftydev/npm-client';
-import { MemoryFsSync, createMemoryFs } from '@riftydev/vfs/internal';
+import { watch } from '@riftydev/runtime-js/builtins/fs-watch';
+import {
+  MemoryFsSync,
+  countWrites,
+  createMemoryFs,
+  resetSyncMirror,
+  setSyncMirror,
+  setWriteCount,
+} from '@riftydev/vfs/internal';
 import { describe, expect, it, vi } from 'vitest';
 import { triggerPackument } from '../../../npm-client/src/_test-fixtures/trigger-packument.mjs';
 import {
@@ -764,4 +772,33 @@ describe('dep snapshot (ADR-0135)', () => {
       vi.useRealTimers();
     }
   });
+});
+
+it('a restore reaches a watcher at rest: a poll reads only a store that was written (ADR-0701)', async () => {
+  const snapshot = await lightningSnapshot();
+  const store = new MemoryFsSync();
+  store.mkdirSync(`${ROOT}/node_modules/stale`, { recursive: true });
+  countWrites(store);
+  setSyncMirror(store);
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setImmediate'] });
+  const heard = new Set<string>();
+  const watcher = watch(ROOT, { recursive: true }, (event, name) => heard.add(`${event} ${name}`));
+  try {
+    vi.advanceTimersByTime(1_000);
+    expect(heard.size).toBe(0);
+    await restoreDepSnapshot(store, ROOT, snapshot);
+    vi.advanceTimersByTime(300);
+    expect([...heard]).toEqual(
+      expect.arrayContaining([
+        'rename node_modules/stale',
+        'rename node_modules/lightningcss',
+        'rename package-lock.json',
+      ]),
+    );
+  } finally {
+    watcher.close();
+    vi.useRealTimers();
+    setWriteCount(() => null);
+    resetSyncMirror();
+  }
 });

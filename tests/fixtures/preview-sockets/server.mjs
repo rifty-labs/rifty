@@ -34,6 +34,9 @@ function upgrade(req, socket) {
   if (req.url === '/own' && req.headers.origin !== `http://${req.headers.host}`)
     return socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');
   const accept = createHash('sha1').update(req.headers['sec-websocket-key'] + GUID);
+  // Busy before it answers: the page waits with one socket, or Next 16 gives its page's only
+  // channel to one that is gone.
+  if (req.url === '/late') for (const until = Date.now() + 2500; Date.now() < until; );
   socket.write(
     `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept.digest('base64')}\r\n\r\n`,
   );

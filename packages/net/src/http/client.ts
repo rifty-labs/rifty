@@ -9,7 +9,7 @@
  * cannot get the wire bytes on this transport (compat `http.md`). A length the
  * transport cannot vouch for (CORS hid the coding) is not shown.
  */
-import { hasPortTable, isLoopbackHost, portOwner } from '@riftydev/io';
+import { hasPortTable, isLoopbackHost, nodeNetwork, portOwner } from '@riftydev/io';
 import { isNodeUrl } from '@riftydev/io/internal';
 import { claimWon } from '../cross-realm/port-claim.ts';
 import { channelHeld } from '../cross-realm/realm-life.ts';
@@ -144,6 +144,7 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
         : connRefusedError(route.address, route.port);
     }
     out.signal.throwIfAborted();
+    if (route.kind === 'fetch') nodeNetwork()?.upgradeHeaders?.(out.url, headers);
     const opts = {
       url: out.url,
       headers,

@@ -60,16 +60,20 @@ const UNSAID = /^\.\/t\.sh: \d+: (?:eval: |\.\/e: )?[19]: Bad file descriptor\n/
 function live(shell: string, text: string) {
   const cwd = join(root, `${made++}`);
   mkdirSync(cwd);
-  for (const [name, body] of Object.entries(FILES)) writeFileSync(join(cwd, name), body);
-  writeFileSync(join(cwd, 't.sh'), text);
-  const env = { PATH: '/usr/bin:/bin' };
-  const ran = spawnSync(shell, ['./t.sh'], { cwd, env, input: INPUT, encoding: 'utf8' });
-  const read = (name: string) =>
-    existsSync(join(cwd, name)) ? readFileSync(join(cwd, name), 'utf8') : undefined;
-  const [out, err, ...files] = [ran.stdout, ran.stderr, ...MADE.map(read)].map((each) =>
-    shell.endsWith('dash') ? each?.replace(UNSAID, '') : each,
-  );
-  return { out: out!, err: err!, status: ran.status, files };
+  try {
+    for (const [name, body] of Object.entries(FILES)) writeFileSync(join(cwd, name), body);
+    writeFileSync(join(cwd, 't.sh'), text);
+    const env = { PATH: '/usr/bin:/bin' };
+    const ran = spawnSync(shell, ['./t.sh'], { cwd, env, input: INPUT, encoding: 'utf8' });
+    const read = (name: string) =>
+      existsSync(join(cwd, name)) ? readFileSync(join(cwd, name), 'utf8') : undefined;
+    const [out, err, ...files] = [ran.stdout, ran.stderr, ...MADE.map(read)].map((each) =>
+      shell.endsWith('dash') ? each?.replace(UNSAID, '') : each,
+    );
+    return { out: out!, err: err!, status: ran.status, files };
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
 }
 
 function vfs(text: string) {

@@ -41,6 +41,11 @@ const BASE_KEYWORDS = ['rifty', 'browser', 'webcontainer'];
 // addExports: subpath exports to add to the dev exports map before deriving.
 // dropExports: dev-only subpaths to exclude from the published exports.
 const SPEC = {
+  '@riftydev/react': {
+    dir: 'packages/react',
+    sideEffects: false,
+    keywords: ['react', 'workbench', 'live-preview'],
+  },
   '@riftydev/agent': {
     dir: 'packages/agent',
     sideEffects: false,
@@ -138,6 +143,7 @@ const SPEC = {
       './node-glob.js',
       './vm-engine.js',
       './module-hooks.js',
+      './fs-cp.js',
       './node-source-map.js',
     ],
     // Beside the module that asks for it, in src and in dist (ADR-0640).
@@ -153,6 +159,10 @@ const SPEC = {
       './module-hooks.js': {
         dev: './src/module-loader/generated/module-hooks.js',
         published: './dist/module-hooks.js',
+      },
+      './fs-cp.js': {
+        dev: './src/builtins/fs-cp/generated/fs-cp.js',
+        published: './dist/fs-cp.js',
       },
       './node-crypto.wasm': {
         dev: './src/node-crypto/generated/node-crypto.wasm',

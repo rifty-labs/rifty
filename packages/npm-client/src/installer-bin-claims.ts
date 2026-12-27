@@ -16,6 +16,7 @@ import {
   normalizePackageBinSource,
   packageBinPath,
   packageBinShim,
+  packageBinTarget,
 } from './linker.ts';
 import { lockfilePathBareName } from './lockfile-lookup.ts';
 
@@ -116,16 +117,9 @@ export async function settlePackageBins(
     let owner = group[0];
     if (group.length > 1) {
       const unchanged = await Promise.all(group.map(isUnchanged));
-      const held = await textIfExists(vfs, joinPath(root, launcher));
-      const targets = await Promise.all(
-        group.map((claim) =>
-          textIfExists(vfs, joinPath(root, claim.nodeModulesDir, claim.owner, claim.target)),
-        ),
-      );
       owner =
         group.find((_, index) => !unchanged[index]) ??
-        // Real npm leaves a link, which reads as the holder's own file.
-        group.find((claim, i) => held === packageBinShim(claim) || held === targets[i]) ??
+        (await currentOwner(vfs, joinPath(root, launcher), group)) ??
         owner;
     }
     links.push(owner);
@@ -134,6 +128,21 @@ export async function settlePackageBins(
     .map(packageBinPath)
     .filter((path) => !claimed.has(path));
   return { links, removed: [...new Set(removed)] };
+}
+
+async function currentOwner(vfs: Vfs | null, path: string, group: readonly PackageBinClaim[]) {
+  if (!vfs) return;
+  try {
+    const target = await vfs.readlink(path);
+    return group.find((claim) => target === packageBinTarget(claim));
+  } catch (error) {
+    const code = (error as { code?: string }).code;
+    if (code === 'ENOENT') return;
+    if (code !== 'EINVAL') throw error;
+    // Per-file OPFS, or a launcher from an earlier install.
+    const text = await vfs.readFileText(path);
+    return group.find((claim) => text === packageBinShim(claim));
+  }
 }
 
 /** By the project and by what the last install left on disk; an optional peer is no request. */

@@ -1,0 +1,1 @@
+- The list of previews names a port as the turn of the program that opened it ends. A port tried and closed at once (`react-router-serve`, `get-port`, `detect-port` look for a free one so) is not in it: a frame opened on it got `503 No client to serve preview port <port>` (#1831).

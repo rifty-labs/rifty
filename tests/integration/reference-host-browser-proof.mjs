@@ -245,14 +245,13 @@ export async function provePackedReferenceHost(root, registryUrl) {
               throw new Error('Build never reached held HTTP');
             }),
           ]);
-          assert.equal(await invoke(page, 'write', 'overlap.txt', 'retry after build'), 'busy');
+          assert.equal(await invoke(page, 'write', 'overlap.txt', 'beside build'), 'written');
         } finally {
           release.resolve();
         }
         const built = await building;
         assert.equal(built.trace.status, 'done');
-        assert.equal(await invoke(page, 'write', 'overlap.txt', 'retry after build'), 'written');
-        assert.equal(await invoke(page, 'read', 'overlap.txt'), 'retry after build');
+        assert.equal(await invoke(page, 'read', 'overlap.txt'), 'beside build');
         assert.match(await invoke(page, 'read', 'dist/index.html'), /script.*src=/u);
         const buildResult = built.trace.transcript
           .filter((entry) => entry.role === 'toolResult' && entry.toolName === 'shell')

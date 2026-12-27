@@ -83,7 +83,7 @@ export {
   fetchHost,
   gzipHost,
   fetchNodeNetwork,
-  nodeNetworkLoop,
+  nodeNetwork,
   type NodeNetworkFetch,
   uploadingFetch,
   wholeBody,

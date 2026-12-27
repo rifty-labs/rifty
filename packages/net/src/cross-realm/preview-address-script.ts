@@ -30,6 +30,9 @@ const DOWNLOAD_HEAD_MS = 6 * 60_000;
  * leaving: only its `beforeunload` tells. `watch` covers `about:` children too, they have no script
  * of their own; a frame's `load` never reaches the window, so that one is on the document;
  * it wraps the three calls no event tells of (`open`, a click on a detached link, `form.submit`).
+ * Only a child at the asker's address is asked to claim itself. A blank one must not be for another's
+ * sake: Chromium gives `about:blank` no `controller` (so none asks), and a frame keeps its blank window for
+ * the page that comes, which has none either if `navigator.serviceWorker` was read before.
  * Evidence is taken by `attempt`: what we cannot read (a form with a field named `getAttribute`)
  * costs the program nothing.
  *
@@ -150,12 +153,12 @@ sw.addEventListener('message', (event) => {
 const { type, token, nameless, navigation } = event.data ?? {};
 if (type !== '${PREVIEW_OPENER_ASK}') return;
 event.stopImmediatePropagation();
-Promise.all(nameless ? children(window).map((child) => new Promise((claimed) => {
+Promise.all(children(window).filter((child) => attempt(() => bare(child.location.href) === bare(nameless))).map((child) => new Promise((claimed) => {
 const { port1, port2 } = new MessageChannel(), worker = child.navigator.serviceWorker.controller;
 if (!worker) return claimed();
 port1.onmessage = claimed;
 worker.postMessage({ type: '${PREVIEW_CHILD_CLAIM}', token }, [port2]);
-})) : []).then(() => event.ports[0].postMessage(!!attempt(() => navigation && mine(navigation))));
+}))).then(() => event.ports[0].postMessage(!!attempt(() => navigation && mine(navigation))));
 });
 sw.startMessages();
 tell('${PREVIEW_PAGE_LISTENS}');

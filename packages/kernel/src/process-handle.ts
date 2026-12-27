@@ -12,8 +12,11 @@ export interface ProcessIO {
   send(message: unknown): void;
   /** Listen for incoming IPC messages. */
   onMessage(handler: (msg: unknown) => void): () => void;
-  /** Takes the signals sent to this process: false when it has no listener (the default action). */
-  onSignal(catchSignal: (signal: SignalName) => boolean): void;
+  /**
+   * Takes the signals sent to this process, or that one `only`: false when it has no listener (the
+   * default action). `undefined`: it takes none from here on.
+   */
+  onSignal(catchSignal: ((signal: SignalName) => boolean) | undefined, only?: SignalName): void;
   /** Resolve when the parent calls `kill` or the handler returns. */
   signal: AbortSignal;
 }

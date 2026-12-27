@@ -111,7 +111,9 @@ export function rifySwPlugin(options: SwPluginOptions = {}): Plugin {
 
   return {
     name: 'rifty:sw-bundle',
-    async buildStart() {
+    // Before a dev server lists `public/`: a file written later is served only once its watcher has
+    // seen it, and a fresh checkout has none (ADR-0016).
+    async configResolved() {
       await bundleServiceWorker(format);
     },
     configureServer(devServer) {
