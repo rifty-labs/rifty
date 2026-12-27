@@ -12,7 +12,7 @@ const c: ParityCase = {
       try {
         setFlagsFromString(flags);
       } catch (error) {
-        console.log(error.name, error.code, error.message);
+        console.log(error.name, error.code, error.message, String(error));
       }
     }
   `,

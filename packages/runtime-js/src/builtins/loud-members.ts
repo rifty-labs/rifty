@@ -5,7 +5,7 @@
  * owner object with Node's descriptor; every call throws, never a value.
  */
 import { NotImplementedError } from '@riftydev/io';
-import { invalidArgType } from '../internal/node-received.ts';
+import { validators } from '../internal/node-validators.ts';
 
 export function statfsSync(..._args: unknown[]): never {
   throw new NotImplementedError('fs.statfsSync');
@@ -21,6 +21,6 @@ export function getHeapSpaceStatistics(): never {
 
 /** V8's flags: set as the browser starts, by nothing in a page. */
 export function setFlagsFromString(flags: unknown): never {
-  if (typeof flags !== 'string') throw invalidArgType('"flags" argument', 'of type string', flags);
+  validators.validateString(flags, 'flags');
   throw new NotImplementedError('v8.setFlagsFromString');
 }

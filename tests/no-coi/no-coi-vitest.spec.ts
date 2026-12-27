@@ -7,8 +7,12 @@ import { registryLockFile } from '../registry-locks/locks.ts';
 import { expect, test } from './fixtures/test.ts';
 
 const root = process.cwd().replaceAll('\\', '/');
-const LINES = ['npm test', 'cp broken.txt broken.test.ts && npm test'];
-const FILES = ['vitest.config.ts', 'sum.ts', 'sum.test.ts', 'packages.test.ts', 'broken.txt'];
+const LINES = [
+  'npm test',
+  'npx vitest run sum --pool=forks',
+  'cp broken.txt broken.test.ts && npm test',
+];
+const FILES = ['vitest.config.ts', 'sum.ts', 'sum.test.ts', 'packages.check.ts', 'broken.txt'];
 
 /**
  * Test files finish in any order; rifty's npm prints no `> name` line of its own; how long the workers
@@ -81,9 +85,10 @@ for (const { version, refused } of [
     expect(observed.page).toEqual([false, 'undefined']);
 
     const native = await inNode;
-    expect(native.map(({ exit }) => exit)).toEqual([0, 1]);
+    expect(native.map(({ exit }) => exit)).toEqual([0, 0, 1]);
     expect(native[0]?.out).toContain('Tests  3 passed (3)');
-    expect(native[1]?.out).toContain('Tests  1 failed | 3 passed (4)');
+    expect(native[1]?.out).toContain('Tests  1 passed (1)');
+    expect(native[2]?.out).toContain('Tests  1 failed | 3 passed (4)');
     const runs = observed.runs.map(({ exitCode, out, err }, index) =>
       report(LINES[index] ?? '', exitCode, out, err, '/shared'),
     );
