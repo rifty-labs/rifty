@@ -908,7 +908,7 @@
     "rejection-store-of-one-frozen": "node",
     "rejection-store-of-one-error-twice": "node",
     "rejection-store-of-one-error-in-two": {
-      "stdout": "again: undefined\ncaught by the second: one\ncaught by the second: two\nkept: undefined\none of two handled: undefined\none of two handled: undefined\nwaited: one\nwaited: two\n",
+      "stdout": "again: undefined\ncaught by the second: undefined\ncaught by the second: undefined\nkept: undefined\none of two handled: undefined\none of two handled: undefined\nwaited: undefined\nwaited: undefined\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -947,23 +947,19 @@
     "report-rejected-in-a-store-primitive": "node",
     "report-rejected-in-a-store-then": "node",
     "rejection-leaves-the-text": "node",
-    "rejection-store-of-one-error-again": {
-      "stdout": "finally continues: undefined\nfinally fails: next\nfinally fails: undefined\nfinally returns: next\nfinally waits, caught: next\nfinally waits, caught: outer\nfinally waits: next\nfinally waits: outer\nloop body waits: next\nloop body waits: outer\nloop body: next\nloop body: outer\nloop closed by a throw: next\nloop closed by a throw: outer\nloop over promises: next\nloop over promises: outer\npattern, finally: next\npattern, finally: undefined\npattern, thrown again: next\npattern, thrown again: outer\npattern: next\nreturned late: next\nreturned late: outer\nreturned, dropped: next\nthenable, too late: next\nthenable: next\nthenable: outer\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "rejection-store-of-one-error-again": "node",
     "rejection-store-of-itself": {
       "stdout": "caught Chaining cycle detected for promise #<Promise>\n0,1,returned,2,returned late,3,4,5,6,7\nChaining cycle detected for promise #<Promise>: undefined\noverruled: overruled\n",
       "stderr": "",
       "exitCode": 0
     },
     "rejection-store-of-one-error-many-ways": {
-      "stdout": "all: all\nawaited: awaited\nbuilder, awaited: builder, awaited\nbuilder: builder\ncached B: undefined\ncached C: C\nclass: class\ndown A: A\ndown B: B\nlazy C: C\nquery: query\nreleased A: A\nreleased B: B\nreleased C: C\nreturned: returned\nshared A: A\nshared B: B\nshared C: C\n",
+      "stdout": "all: all\nawaited: awaited\nbuilder, awaited: builder, awaited\nbuilder: builder\ncached B: undefined\ncached C: undefined\nclass: class\ndown A: undefined\ndown B: undefined\nlazy C: C\nquery: query\nreleased A: A\nreleased B: B\nreleased C: C\nreturned: returned\nshared A: undefined\nshared B: undefined\nshared C: undefined\n",
       "stderr": "",
       "exitCode": 0
     },
     "rejection-store-of-one-error-by-hand": {
-      "stdout": "A: undefined\nC: undefined\ncaught A: undefined\ncaught C: undefined\nclosed A: undefined\nleft A: undefined\nleft B: undefined\nleft C: undefined\n",
+      "stdout": "A: undefined\nC: undefined\ncaught A: undefined\ncaught C: undefined\nconnection A: undefined\nconnection C: undefined\nleft A: undefined\nleft B: undefined\nleft C: undefined\none of three: A\npool A: undefined\npool C: undefined\nstopped A: undefined\nthrown A: undefined\nthrown C: undefined\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -1995,7 +1991,7 @@
     "rejection-store-of-one-frozen": "node",
     "rejection-store-of-one-error-twice": "node",
     "rejection-store-of-one-error-in-two": {
-      "stdout": "again: undefined\ncaught by the second: one\ncaught by the second: two\nkept: undefined\none of two handled: undefined\none of two handled: undefined\nwaited: one\nwaited: two\n",
+      "stdout": "again: undefined\ncaught by the second: undefined\ncaught by the second: undefined\nkept: undefined\none of two handled: undefined\none of two handled: undefined\nwaited: undefined\nwaited: undefined\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -2034,23 +2030,19 @@
     "report-rejected-in-a-store-primitive": "node",
     "report-rejected-in-a-store-then": "node",
     "rejection-leaves-the-text": "node",
-    "rejection-store-of-one-error-again": {
-      "stdout": "finally continues: undefined\nfinally fails: next\nfinally fails: undefined\nfinally returns: next\nfinally waits, caught: next\nfinally waits, caught: outer\nfinally waits: next\nfinally waits: outer\nloop body waits: next\nloop body waits: outer\nloop body: next\nloop body: outer\nloop closed by a throw: next\nloop closed by a throw: outer\nloop over promises: next\nloop over promises: outer\npattern, finally: next\npattern, finally: undefined\npattern, thrown again: next\npattern, thrown again: outer\npattern: next\nreturned late: next\nreturned late: outer\nreturned, dropped: next\nthenable, too late: next\nthenable: next\nthenable: outer\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "rejection-store-of-one-error-again": "node",
     "rejection-store-of-itself": {
       "stdout": "caught Chaining cycle detected for promise #<Promise>\n0,1,returned,2,returned late,3,4,5,6,7\nChaining cycle detected for promise #<Promise>: undefined\noverruled: overruled\n",
       "stderr": "",
       "exitCode": 0
     },
     "rejection-store-of-one-error-many-ways": {
-      "stdout": "all: all\nawaited: awaited\nbuilder, awaited: builder, awaited\nbuilder: builder\ncached B: undefined\ncached C: C\nclass: class\ndown A: A\ndown B: B\nlazy C: C\nquery: query\nreleased A: A\nreleased B: B\nreleased C: C\nreturned: returned\nshared A: A\nshared B: B\nshared C: C\n",
+      "stdout": "all: all\nawaited: awaited\nbuilder, awaited: builder, awaited\nbuilder: builder\ncached B: undefined\ncached C: undefined\nclass: class\ndown A: undefined\ndown B: undefined\nlazy C: C\nquery: query\nreleased A: A\nreleased B: B\nreleased C: C\nreturned: returned\nshared A: undefined\nshared B: undefined\nshared C: undefined\n",
       "stderr": "",
       "exitCode": 0
     },
     "rejection-store-of-one-error-by-hand": {
-      "stdout": "A: undefined\nC: undefined\ncaught A: undefined\ncaught C: undefined\nclosed A: undefined\nleft A: undefined\nleft B: undefined\nleft C: undefined\n",
+      "stdout": "A: undefined\nC: undefined\ncaught A: undefined\ncaught C: undefined\nconnection A: undefined\nconnection C: undefined\nleft A: undefined\nleft B: undefined\nleft C: undefined\none of three: A\npool A: undefined\npool C: undefined\nstopped A: undefined\nthrown A: undefined\nthrown C: undefined\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -3131,10 +3123,14 @@
       "exitCode": 0
     },
     "rejection-store-of-one-error-by-hand": {
-      "stdout": "undefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\n",
+      "stdout": "undefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\n",
       "stderr": "",
       "exitCode": 0
     },
-    "rejection-store-of-a-returned-promise": "node"
+    "rejection-store-of-a-returned-promise": {
+      "stdout": "finally break asked by other: other\nfinally break asked by undefined: undefined\nfinally return asked by other: other\nfinally return asked by undefined: undefined\nfinally throws asked by other: other\nfinally throws asked by undefined: undefined\nfinally throws, caught: undefined\nfinally throws, returned asked by other: other\nfinally throws, returned asked by undefined: undefined\ngiven asked by other: other\ngiven asked by undefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    }
   }
 }
