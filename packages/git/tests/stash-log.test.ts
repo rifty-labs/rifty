@@ -326,3 +326,49 @@ describe('[fault: EIO] the log', () => {
     expect([log(), native('rev-parse', 'refs/stash'), file()]).toEqual([before, tip, 'edit']);
   });
 });
+
+for (const count of [0, 2])
+  it(`[fault: torn-state] tab closes between store's ref and log after ${count} entries`, async () => {
+    const { dir, write, g, list, native } = await repo();
+    for (let n = 0; n < count; n++) {
+      write(`user${n}`);
+      native('stash', 'push', '-m', `user${n}`);
+    }
+    const old = list();
+    const before = await g.stash('list');
+    write('work');
+    const id = await g.stash('create');
+    if (typeof id !== 'string') throw new Error('missing stash');
+    // Snapshot at the second write, without unwinding the operation.
+    const target = join(dir, LOG);
+    const interrupted = makeGit({
+      dir,
+      fs: {
+        promises: {
+          ...promises,
+          writeFile: async (path: string, bytes: Uint8Array) => {
+            if (path === target) {
+              expect(readFileSync(join(dir, '.git/refs/stash'), 'utf8').trim()).toBe(id);
+              expect(list()).toEqual(old);
+              expect(await g.stash('list')).toEqual(before);
+            }
+            await promises.writeFile(path, bytes);
+          },
+        },
+      } as unknown as GitFs,
+    });
+    const first = count ? readFileSync(target) : undefined;
+    await interrupted.stash('store', 'backup', id);
+    if (first) writeFileSync(target, first);
+    else rmSync(target);
+    expect(list()).toEqual(old);
+    expect(await g.stash('list')).toEqual(before);
+    await g.stash('store', 'again', id);
+    expect(list()).toEqual([
+      'stash@{0}: again',
+      ...old.map((s, i) => s.replace(`@{${i}}`, `@{${i + 1}}`)),
+    ]);
+    await g.stash('drop', undefined, 0);
+    expect(await g.stash('list')).toEqual(before);
+    expect(list()).toEqual(old);
+  });

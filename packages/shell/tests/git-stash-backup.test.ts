@@ -1,0 +1,140 @@
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { syncMirror } from '@riftydev/vfs';
+import { installMemoryFs } from '@riftydev/vfs/internal';
+import { beforeAll, expect, it } from 'vitest';
+import { Shell } from '../src/index.ts';
+import {
+  ENV,
+  Repo,
+  base,
+  both,
+  load,
+  native,
+  older,
+  root,
+  save,
+  session,
+  state,
+} from './_host-git.ts';
+
+beforeAll(() => {
+  mkdirSync(base);
+  new Repo(base)
+    .git('init', '-b', 'main')
+    .write('a', 'base\n')
+    .write('b', 'base\n')
+    .link('a', 'link')
+    .write('gone', 'delete\n')
+    .git('add', '.')
+    .git('commit', '-m', 'base')
+    .write('a', 'mine')
+    .git('stash', 'push', '-m', 'user');
+});
+
+function edit(r: Repo) {
+  r.write('a', 'staged\n')
+    .chmod('a', 0o755)
+    .rm('gone')
+    .rm('link')
+    .link('b', 'link')
+    .write('new', 'added\n');
+  writeFileSync(join(r.dir, 'b'), Buffer.from([0, 255, 1]));
+  r.git('add', '-A').write('a', 'working\n').write('new', 'other\n').write('loose', 'untracked\n');
+  writeFileSync(join(r.dir, 'b'), Buffer.from([0, 254, 2]));
+}
+
+for (const short of [true, false])
+  it(`native stash create → store ${short ? 'short' : 'full'} → reset → restore both versions → drop`, async () => {
+    const oid = (r: Repo) => native(r.dir, ['stash', 'create']).out.trim();
+    // The host creates the same objects in each copy (fixed author and date).
+    const setup = (r: Repo) => {
+      edit(r);
+      return oid(r);
+    };
+    const source = join(root, `native-${short}`);
+    cpSync(base, source, { recursive: true, verbatimSymlinks: true });
+    const id = setup(new Repo(source));
+    const pair = await session(setup, [
+      [
+        'stash',
+        'store',
+        '--quiet',
+        '--message',
+        'lint-staged automatic backup',
+        short ? id.slice(0, 7) : id,
+      ],
+      ['stash', 'list', '--format=%H %gs', '-z'],
+      ['reset', '--hard', 'HEAD'],
+      ['stash', 'apply', '--quiet', '--index', short ? '0' : id],
+      ['stash', 'drop', '--quiet', '0'],
+      ['stash', 'list', '--format=%H %gs', '-z'],
+    ]);
+    expect(pair.rifty).toEqual(pair.git);
+  });
+
+it('quiet push and pop --index keep untracked files and restore binary bytes', async () => {
+  const pair = await session(edit, [
+    ['stash', 'push', '--quiet'],
+    ['stash', 'pop', '--quiet', '--index', '0'],
+  ]);
+  expect(pair.rifty).toEqual(pair.git);
+  expect(syncMirror().readFileBytesSync('/r/b')).toEqual(new Uint8Array([0, 254, 2]));
+});
+
+it('host git reads both snapshots created and stored by the shell', async () => {
+  const dir = join(root, 'back');
+  const source = join(root, 'source');
+  cpSync(base, source, { recursive: true, verbatimSymlinks: true });
+  edit(new Repo(source));
+  const expected = state(source);
+  installMemoryFs();
+  load(source, '/r');
+  const shell = new Shell({ cwd: '/r', env: ENV });
+  const run = async (line: string) => {
+    const result = await shell.run(`git ${line}`);
+    expect(result.exitCode, result.stderr).toBe(0);
+    return result.stdout.trim();
+  };
+  const id = await run('stash create');
+  await run(`stash store -q -m backup ${id}`);
+  await run('reset --hard HEAD');
+  save('/r', dir);
+  new Repo(dir).git('stash', 'apply', '--index', '0').git('stash', 'drop', '0');
+  expect(state(dir)).toEqual(expected);
+  expect(readFileSync(join(dir, 'b'))).toEqual(Buffer.from([0, 254, 2]));
+});
+
+for (const kind of ['staged', 'worktree', 'dirty', 'untracked'])
+  it(`--index conflict ${kind}`, async () => {
+    const pair = await both((r) => {
+      r.write('a', 'other\n').write('b', 'staged\n');
+      if (kind !== 'worktree') r.git('add', 'b');
+      if (kind === 'untracked') r.write('extra', 'added').git('add', 'extra');
+      r.write('b', 'working\n').git('stash', 'push');
+      if (kind === 'untracked') r.write('extra', 'mine');
+      else r.write('b', 'mine\n');
+      if (kind === 'staged' || kind === 'worktree') r.git('add', 'b');
+    }, 'stash apply --quiet --index 0');
+    // Git 2.56 reserves status 1 for merge conflicts. Rifty follows Git 2.53.
+    expect(pair.git.code).toBe(older || kind === 'worktree' ? 1 : 128);
+    expect(pair.rifty).toEqual({ ...pair.git, code: 1 });
+  });
+
+it('two shells store at once without losing either entry or the previous stash', async () => {
+  installMemoryFs();
+  load(base, '/r');
+  const shell = () => new Shell({ cwd: '/r', env: ENV });
+  const run = async (line: string) => {
+    const result = await shell().run(line);
+    expect(result.exitCode, result.stderr).toBe(0);
+    return result.stdout.trim();
+  };
+  const older = await run('git stash list --format=%H');
+  const one = await run('echo one >a && git stash create');
+  const two = await run('echo two >a && git stash create');
+  await Promise.all([one, two].map((id) => run(`git stash store --quiet ${id}`)));
+  const lines = (await run('git stash list --format=%H')).split('\n');
+  expect(lines.pop()).toBe(older);
+  expect(lines.sort()).toEqual([one, two].sort());
+});

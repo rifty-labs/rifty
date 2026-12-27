@@ -1699,11 +1699,15 @@ function describeRepoMutation(args: string[]): RepoMutationDescriptor | null {
   }
   if (sub === 'stash') {
     const operation = args[1]?.startsWith('-') ? 'push' : (args[1] ?? 'push');
-    if (!['push', 'save', 'pop', 'apply', 'drop', 'list', 'clear', 'create'].includes(operation)) {
+    if (
+      !['push', 'save', 'pop', 'apply', 'drop', 'list', 'clear', 'create', 'store'].includes(
+        operation,
+      )
+    ) {
       return null;
     }
     if (operation === 'list') return null;
-    return ['drop', 'clear', 'create'].includes(operation)
+    return ['drop', 'clear', 'create', 'store'].includes(operation)
       ? { kind: 'metadata', path: 'git' }
       : { kind: 'worktree' };
   }

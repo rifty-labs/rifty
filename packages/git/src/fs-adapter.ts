@@ -46,6 +46,8 @@ export interface GitFs {
     readFile(p: string, opts?: { encoding?: 'utf8' } | 'utf8'): Promise<Uint8Array | string>;
     /** `opts`: Node's — an encoding string or `{ mode?, encoding? }`. */
     writeFile(p: string, data: Uint8Array | string, opts?: unknown): Promise<void>;
+    /** Persistent mirrors report earlier failed saves and order this path before subsequent writes. */
+    sync?(p: string): Promise<void> | undefined;
     unlink(p: string): Promise<void>;
     readdir(p: string): Promise<string[]>;
     mkdir(p: string): Promise<void>;
@@ -146,6 +148,7 @@ export function vfsToGitFs(fs: FsSync): GitFs {
           const bytes = typeof data === 'string' ? encoder.encode(data) : new Uint8Array(data);
           fs.writeFileSync(p, bytes, mode === undefined ? undefined : mode & ~UMASK);
         }),
+      sync: (p) => fs.syncFile(p),
       unlink: (p) => later(() => fs.rmSync(p, {})),
       readdir: (p) => later(() => fs.readdirSync(p).map((d) => d.name)),
       mkdir: (p) => later(() => fs.mkdirSync(p, {})),
@@ -228,6 +231,7 @@ export function worktreeLinksAsLeaves(fs: GitFs, dir: string): GitFs {
         return bytes;
       },
       writeFile: (p, data, opts) => inner.writeFile(p, data, opts),
+      sync: (p) => inner.sync?.(p),
       unlink: (p) => inner.unlink(p),
       async readdir(p) {
         const at = normalizePath(p);
