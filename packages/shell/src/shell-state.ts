@@ -172,6 +172,15 @@ export class State {
     this.top.keys++;
     interrupt?.();
   }
+  /** bash: `own` is a process of its own while it reads the redirects of what it will run. */
+  async fork<T>(own: State, run: () => Promise<T>): Promise<T> {
+    own.forked = own.waits = true;
+    try {
+      return await this.inside(own, run);
+    } finally {
+      own.self = this.self;
+    }
+  }
   /** Runs `own`, a subshell of this one. */
   async inside<T>(own: State, run: () => Promise<T>): Promise<T> {
     const { top } = this;

@@ -296,8 +296,8 @@ export class Runner {
         ));
     } catch (error) {
       if (!(error instanceof RedirectFailed)) throw error;
-      state.status = error.status ?? (this.bash ? 1 : 2);
-      return this.failed(state);
+      state.exit = error.exit ?? { code: this.bash ? 1 : 2, signal: null };
+      return forked ? undefined : this.failed(state);
     }
     if (state.alone) state.inner = true;
     try {
@@ -527,7 +527,7 @@ export class Runner {
     if (forks && (this.bash || name !== undefined)) state.jobs.forked(this.bash);
     const open = async (whole?: Uint8Array): Promise<Fds | undefined> => {
       const forked = this.bash && forks ? state.clone() : undefined;
-      if (forked && name !== undefined) forked.inner = state.inner;
+      if (forked && name !== undefined) [forked.inner, forked.sheds] = [state.inner, 'stage'];
       try {
         const own = await this.redirects.open(command.redirects, state, fds, at, whole, forked);
         changed = own.changed;
@@ -535,7 +535,7 @@ export class Runner {
       } catch (error) {
         if (!(error instanceof RedirectFailed)) throw error;
         if (special && !this.bash) throw new Exit(2);
-        state.status = error.status ?? (this.bash ? 1 : 2);
+        state.exit = error.exit ?? { code: this.bash ? 1 : 2, signal: null };
         return undefined;
       }
     };

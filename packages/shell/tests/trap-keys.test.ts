@@ -244,6 +244,35 @@ it.each([
     ['READY\ncap\ngot:0\nafter:0\n\n1\n', 0],
   ],
   [
+    `${GOT}echo SAFE > f; echo > lock; echo b > "${LOCKED}f"; ${KEPT}`,
+    ['READY\ngot:0\nafter:0\nb\n0\n', 0],
+    ['READY\ncap\ngot:0\nafter:0\nb\n1\n', 0],
+  ],
+  // A program or a ( ) reads its redirects in its own process: that dies, and opens no more.
+  ...['>', '>>'].map(
+    (op) =>
+      [
+        `${GOT}echo b > s; echo SAFE > f; echo > lock; cat s ${op} "${LOCKED}f" 2> s; cat s; ${KEPT}`,
+        ['READY\nb\nafter:0\nSAFE\n0\n', 0],
+        ['READY\ncap\ngot:130\nb\nafter:0\nSAFE\n1\n', 0],
+      ] as const,
+  ),
+  [
+    `${GOT}echo SAFE > f; echo > lock; (echo no >&2; echo b) > "${LOCKED}f"; ${KEPT}`,
+    ['READY\ncap\nafter:130\nSAFE\n1\n', 0],
+    ['READY\ncap\ngot:130\nafter:130\nSAFE\n1\n', 0],
+  ],
+  [
+    `x=$(trap 'echo out >&2' EXIT; cat > "${WORDS}f"; echo no >&2); echo no`,
+    ['READY\n', 'SIGINT'],
+    ['READY\nout\n', 'SIGINT'],
+  ],
+  [
+    `(set -e; (echo no >&2) > "${WORDS}f"; echo no); echo no`,
+    ['READY\n', 'SIGINT'],
+    ['READY\n', 'SIGINT'],
+  ],
+  [
     `${GOT}echo > lock; x=${LOCKED}; echo after:$?; [ -f lock ]; echo $?`,
     ['READY\ngot:130\nafter:130\n0\n', 0],
     ['READY\ncap\ngot:130\nafter:130\n1\n', 0],

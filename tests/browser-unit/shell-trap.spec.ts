@@ -252,6 +252,14 @@ console.error('READY'); setInterval(() => {}, 1000)`,
         ),
       )
       .toEqual(['after:130\nSAFE\n', 0]);
+    // Its program reads the name of its file in its own process.
+    expect
+      .soft(
+        await interrupt(
+          `trap 'echo got' INT; echo SAFE > kept; cat wait.cjs > "$(node wait.cjs)kept"; echo after:$?; trap - INT; cat kept`,
+        ),
+      )
+      .toEqual(['after:130\nSAFE\n', 0]);
     // The ( ) goes on where its program handled the key.
     for (const code of [0, 3])
       expect
