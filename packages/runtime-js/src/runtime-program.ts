@@ -74,7 +74,8 @@ export function createRuntimeProgram(): RuntimeProgram {
 
   // Node's global console over the realm's stdout/stderr messages: what runs a program, which
   // ready never waits for (ADR-0620), installs it before the program's first line.
-  const post = (message: WorkerMessage) => self.postMessage(message);
+  // Taken now: a program's realm has no `postMessage` (ADR-0675).
+  const post: (message: WorkerMessage) => void = self.postMessage.bind(self);
   installConsole({
     stdout: (chunk) => post({ type: 'stdout', chunk }),
     stderr: (chunk) => post({ type: 'stderr', chunk }),

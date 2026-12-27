@@ -5,6 +5,7 @@
  * direct ports and names the child by a token it made: the owner hears it by the parent's host port,
  * and ends it by a sync call, so nothing the child asks after that is served.
  */
+import { browserGlobals } from '@riftydev/io/internal/primitives';
 import { readKernelSyncApi } from '@riftydev/kernel';
 import { getKernelHandlers } from '@riftydev/kernel/internal/rpc';
 import {
@@ -55,7 +56,7 @@ export function hostNoCoiChild(request: NoCoiChildRequest, siblings?: Set<string
   }
   let worker: Worker;
   try {
-    worker = new Worker(noCoiChildTransport().workerUrl, {
+    worker = new (browserGlobals().Worker)(noCoiChildTransport().workerUrl, {
       type: 'module',
       name: NO_COI_CHILD_NAME,
     });

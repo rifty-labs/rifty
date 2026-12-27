@@ -121,9 +121,8 @@ export function bootRuntimeWorker(
     return loading;
   };
 
-  function post(msg: ToolchainWorkerMessage): void {
-    self.postMessage(msg);
-  }
+  // Taken now: a program's realm has no `postMessage` (ADR-0675).
+  const post: (msg: ToolchainWorkerMessage) => void = self.postMessage.bind(self);
 
   // Post a `diagnostic` telemetry snapshot only when it CHANGED since the last
   // post (T15) — keeps the cadence non-spammy. JSON identity is the cheap
