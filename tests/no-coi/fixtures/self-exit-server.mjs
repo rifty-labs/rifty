@@ -1,4 +1,6 @@
 // A dev server that ends itself, as `how` of `/end?how=` says.
+import { spawn } from 'node:child_process';
+import cluster from 'node:cluster';
 import { writeFileSync } from 'node:fs';
 import http from 'node:http';
 
@@ -23,6 +25,19 @@ const ends = {
   // Nobody is connected but by an idle keep-alive.
   idle: () => server.close(),
   unref: () => server.unref(),
+  // What else the program waits for keeps it, and its server with it.
+  timer: () => {
+    server.unref();
+    setTimeout(() => console.log('timer'), 3000);
+  },
+  child: () => {
+    server.unref();
+    spawn(process.execPath, ['-e', 'setTimeout(() => {}, 3000)']).on('exit', (code) =>
+      console.log(`child ${code}`),
+    );
+  },
+  // Not in Node: rifty has no cluster.
+  gap: () => cluster.fork(),
   busy: () => http.createServer().listen(port),
 };
 const server = http.createServer((req, res) => {

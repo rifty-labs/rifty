@@ -37,12 +37,16 @@ const client = async ([base, how]: readonly [string, string]) => {
     const [got, end] = (await within(read('flood'))).split(' ');
     return { some: Number(got) > 0, end };
   }
-  if (how === 'idle' || how === 'unref') {
+  if (['idle', 'unref', 'timer', 'child'].includes(how)) {
     await new Promise((resolve) => setTimeout(resolve, 1500));
     const alive = await settled(fetch(base));
     const bye = await settled(fetch(`${base}bye?how=${how}`));
     const since = performance.now();
     let after = 'up';
+    if (how === 'timer' || how === 'child') {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      if ((await settled(fetch(base))) !== 'up') return { alive, bye, after: 'too early' };
+    }
     while (after === 'up' && performance.now() - since < 6000) {
       // Each request keeps the browser's connection to Node another while.
       await new Promise((resolve) => setTimeout(resolve, 1500));
@@ -97,6 +101,55 @@ async function inNode(page: Page, port: number, how: string) {
   }
 }
 
+async function inRifty(page: Page, how: string) {
+  await page.goto('/no-coi-harness.html');
+  return page.evaluate(
+    async ({ root, source, port, how, client }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = (await createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: '/sw.js',
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      })) as ToolchainSandbox;
+      try {
+        const bin = '/app/node_modules/.bin/dev';
+        await sandbox.fs.writeFile('/app/node_modules/dev/package.json', '{"name":"dev"}');
+        await sandbox.fs.writeFile('/app/node_modules/dev/cli.mjs', source);
+        await sandbox.fs.writeFile(bin, "#!/usr/bin/env node\nimport('../dev/cli.mjs');\n");
+        const out = { stdout: '', stderr: '' };
+        const exits: unknown[] = [];
+        sandbox.runtime.on((event) => {
+          if (event.type === 'stdout' || event.type === 'stderr') out[event.type] += event.chunk;
+          if (event.type === 'exit') exits.push(event);
+        });
+        const start = () =>
+          sandbox.toolchain.startBin({ cwd: '/app', binPath: bin, args: [String(port)], port });
+        const { previewUrl } = await start();
+        const look = new Function(`return ${client}`)() as (
+          input: readonly [string, string],
+        ) => Promise<unknown>;
+        const seen = await look([previewUrl, how]);
+        const { stdout, stderr } = out;
+        await sandbox.restart({ preview: { src: '' } });
+        const left = await sandbox.fs.readFile('/app/last.txt', 'utf8').catch(() => 'none');
+        const again = await fetch(previewUrl).then((response) => response.text());
+        return { seen, exits: exits.slice(0, 1), stdout, stderr, left, again };
+      } finally {
+        sandbox.dispose();
+      }
+    },
+    {
+      root: process.cwd().replaceAll('\\', '/'),
+      source: readFileSync(file, 'utf8'),
+      port: PORT,
+      how,
+      client: String(client),
+    },
+  );
+}
+
 const WAYS = [
   'exit',
   'last',
@@ -105,6 +158,8 @@ const WAYS = [
   'close',
   'idle',
   'unref',
+  'timer',
+  'child',
   'rejection',
   'listener',
   'busy',
@@ -114,52 +169,7 @@ for (const [at, how] of WAYS.entries())
     page,
   }) => {
     const node = await inNode(page, 5210 + at, how);
-    await page.goto('/no-coi-harness.html');
-    const rifty = await page.evaluate(
-      async ({ root, source, port, how, client }) => {
-        const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
-        const sandbox = (await createSandbox({
-          requireCrossOriginIsolation: false,
-          serviceWorkerUrl: '/sw.js',
-          toolchain: {
-            workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
-          },
-        })) as ToolchainSandbox;
-        try {
-          const bin = '/app/node_modules/.bin/dev';
-          await sandbox.fs.writeFile('/app/node_modules/dev/package.json', '{"name":"dev"}');
-          await sandbox.fs.writeFile('/app/node_modules/dev/cli.mjs', source);
-          await sandbox.fs.writeFile(bin, "#!/usr/bin/env node\nimport('../dev/cli.mjs');\n");
-          const out = { stdout: '', stderr: '' };
-          const exits: unknown[] = [];
-          sandbox.runtime.on((event) => {
-            if (event.type === 'stdout' || event.type === 'stderr') out[event.type] += event.chunk;
-            if (event.type === 'exit') exits.push(event);
-          });
-          const start = () =>
-            sandbox.toolchain.startBin({ cwd: '/app', binPath: bin, args: [String(port)], port });
-          const { previewUrl } = await start();
-          const look = new Function(`return ${client}`)() as (
-            input: readonly [string, string],
-          ) => Promise<unknown>;
-          const seen = await look([previewUrl, how]);
-          const { stdout, stderr } = out;
-          await sandbox.restart({ preview: { src: '' } });
-          const left = await sandbox.fs.readFile('/app/last.txt', 'utf8').catch(() => 'none');
-          const again = await fetch(previewUrl).then((response) => response.text());
-          return { seen, exits: exits.slice(0, 1), stdout, stderr, left, again };
-        } finally {
-          sandbox.dispose();
-        }
-      },
-      {
-        root: process.cwd().replaceAll('\\', '/'),
-        source: readFileSync(file, 'utf8'),
-        port: PORT,
-        how,
-        client: String(client),
-      },
-    );
+    const rifty = await inRifty(page, how);
     expect(rifty.seen).toEqual(node.seen);
     expect(rifty.exits).toEqual([{ type: 'exit', reason: 'exited', exitCode: node.exitCode }]);
     expect(rifty.stdout).toBe(node.stdout);
@@ -169,3 +179,12 @@ for (const [at, how] of WAYS.entries())
     expect(rifty.left).toBe(node.left);
     expect(rifty.again).toBe('up');
   });
+
+test('no-COI: a rifty gap that ends a server of startBin is named in what it printed', async ({
+  page,
+}) => {
+  const { exits, stderr, left, again } = await inRifty(page, 'gap');
+  expect(exits).toEqual([{ type: 'exit', reason: 'exited', exitCode: 1 }]);
+  expect(stderr).toContain('NotImplementedError: Not implemented: cluster.fork');
+  expect({ left, again }).toEqual({ left: 'exit 1', again: 'up' });
+});
