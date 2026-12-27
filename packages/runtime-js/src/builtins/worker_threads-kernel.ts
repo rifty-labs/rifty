@@ -187,9 +187,10 @@ export class KernelThread {
     const transfer = readPostTransferList(transferList, POST);
     const { handle } = this;
     moving(transfer, (ports) => {
-      if (handle?.kind === 'worker') sendKernelMessage(handle, msg, transfer, POST, ports);
-      // The start failed ('error' follows): Node clones and moves the list at the call all the same.
-      else cloneAtCall(msg, transfer, POST);
+      // The start failed ('error' follows), or the thread is over and 'exit' follows: Node clones and moves
+      // the list at the call all the same.
+      if (handle?.kind !== 'worker' || !sendKernelMessage(handle, msg, transfer, POST, ports))
+        cloneAtCall(msg, transfer, POST);
       portLinks()?.sent(this.ends, ports);
     });
   }

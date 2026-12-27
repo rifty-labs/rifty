@@ -32,6 +32,7 @@ if (workerData) run(workerData); else parentPort.once('message', run);
 const COMMON = `const { MessageChannel, Worker } = require('node:worker_threads');
 const turn = (ms = 40) => new Promise((done) => setTimeout(done, ms));
 const once = (target, event) => new Promise((done) => target.once(event, done));
+const closing = (port) => Promise.race([once(port, 'close').then(() => 'close'), new Promise((done) => setTimeout(done, 5000, 'silence').unref())]);
 const start = (by, act, cell) => {
   const { port1, port2 } = new MessageChannel();
   const load = { port: port2, act, cell };
@@ -157,6 +158,18 @@ process.on('exit', () => console.log('exit'));
     port1.on('message', (m) => console.log(m));
     await once(port1, 'close');
   }
+  // One whose getter's own move is refused goes on.
+  {
+    const { port1, port2 } = new MessageChannel();
+    const worker = new Worker('./thread.cjs');
+    const value = { port: port2, get act() {
+      try { worker.postMessage({ port: port2, f() {} }, [port2]); } catch (e) { console.log('inner', e.name); }
+      return 'end';
+    } };
+    worker.postMessage(value, [port2]);
+    port1.on('message', (m) => console.log(m));
+    console.log(await closing(port1));
+  }
   // Two threads tell each other while the one that made them is blocked.
   for (const act of ['end', 'quit', 'crash', 'close']) {
     const { port1, port2 } = new MessageChannel();
@@ -189,6 +202,30 @@ process.on('exit', () => console.log('exit'));
 `,
   ),
   row(
+    'dying',
+    `(async () => {
+  // Ports sent all the while a thread ends: Node closes every one it did not take.
+  for (const end of ['process.exit(1)', 'throw new Error(1)', 'terminate']) {
+    const worker = new Worker("require('node:worker_threads').parentPort.on('message', ({ n, port }) => { if (n === 5) { " + (end === 'terminate' ? '' : end) + " } port.postMessage(n); port.close(); })", { eval: true });
+    worker.on('error', () => {});
+    const closes = [];
+    let over = false;
+    worker.on('exit', () => { over = true; });
+    for (let n = 0; !over; n++) {
+      const { port1, port2 } = new MessageChannel();
+      port1.on('message', () => {});
+      if (n === 5 && end === 'terminate') worker.terminate();
+      worker.postMessage({ n, port: port2 }, [port2]);
+      closes.push(closing(port1));
+      await new Promise((done) => setImmediate(done));
+    }
+    console.log(end, new Set(await Promise.all(closes)));
+  }
+  process.exit(); // a port that never closed would hold it
+})();
+`,
+  ),
+  row(
     'closed-already',
     `const { receiveMessageOnPort } = require('node:worker_threads');
 (async () => {
@@ -206,6 +243,7 @@ process.on('exit', () => console.log('exit'));
       await turn(30);
     }
     console.log(got);
+    port1.unref();
   }
   // Sent to a thread that closes, or has closed, its own port.
   const closes = new Worker("const { parentPort: p } = require('node:worker_threads'); p.ref(); p.postMessage('up'); setTimeout(() => p.close(), 200); setTimeout(() => {}, 1e6);", { eval: true });
@@ -215,7 +253,7 @@ process.on('exit', () => console.log('exit'));
     const { port1, port2 } = new MessageChannel();
     closes.postMessage(port2, [port2]);
     port1.ref();
-    console.log(wait, await Promise.race([once(port1, 'close').then(() => 'close'), turn(3000).then(() => 'silence')]));
+    console.log(wait, await closing(port1));
   }
   await closes.terminate();
   // Its other end closed before it moves; then the other way: it is closed itself.
@@ -225,12 +263,14 @@ process.on('exit', () => console.log('exit'));
   await turn(100);
   const { worker } = start('post', 'echo');
   const other = new Worker('./thread.cjs', { workerData: { port: port2, act: 'echo' }, transferList: [port2] });
-  console.log(await once(other, 'message'));
+  console.log(await Promise.race([once(other, 'message'), turn(5000)]));
+  await other.terminate();
   const pair = new MessageChannel();
   pair.port1.close();
   await once(pair.port2, 'close');
   try { worker.postMessage(pair.port2, [pair.port2]); console.log('sent'); } catch (e) { console.log(e.name, e.message); }
   await worker.terminate();
+  process.exit();
 })();
 `,
   ),

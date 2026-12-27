@@ -611,6 +611,7 @@ export function installMessagePortReference(
     move(transfer, send) {
       const ports: MovedPort[] = [];
       const taken: PortRecord[] = [];
+      const added = new Set<PortRecord>();
       for (let i = 0; i < transfer.length; i++) {
         const record = records.get(transfer[i] as object);
         if (record === undefined || detached(record.port)) continue;
@@ -621,6 +622,7 @@ export function installMessagePortReference(
           if (record.peer.over) endOver(record.peer.end);
         }
         if (record.end === null || isLost(otherOf(record.end))) continue;
+        if (!linking.has(record)) added.add(record);
         linking.add(record);
         taken.push(record);
         ports.push({ ...record.end, port: record.port, arrived: sync.arrived(record.port) });
@@ -633,7 +635,8 @@ export function installMessagePortReference(
       } finally {
         // A getter of the value may have moved it: by a `move` within this one, or out of sight.
         for (const record of taken)
-          if (linking.delete(record) && !sent && record.moved) loseEnd(record.end as PortEnd);
+          if ((sent || added.has(record)) && linking.delete(record) && !sent && record.moved)
+            loseEnd(record.end as PortEnd);
       }
     },
     sent(ends, ports) {
