@@ -382,7 +382,7 @@ const matrices = [
       [
         '`init` / `init <dir>` / `-b` / `-q`',
         '⚠️',
-        'As git 2.53, except that the first branch is `main` without `-b` (`init.defaultBranch` is not read) and no template is copied (no sample hooks). Refused by name: `--bare`, `--shared`, `--template=<dir>`, `--separate-git-dir`, `--object-format`, `--ref-format`.',
+        'As git 2.53, except that the first branch is `main` without `-b` (or `-c init.defaultBranch`; no file of settings is read) and no template is copied (no sample hooks). Refused by name: `--bare`, `--shared`, `--template=<dir>`, `--separate-git-dir`, `--object-format`, `--ref-format`.',
       ],
       ['`remove` (facade)', '✅', 'Index write over the Memory VFS'],
       [
@@ -423,12 +423,12 @@ const matrices = [
       [
         '`diff` / `--staged` / `--cached [<rev>]` / `diff <rev> [<path>]` / `diff <a> <b> [<path>]`',
         '⚠️',
-        "Correct tree selection: bare = index↔workdir tracked files, staged = tree↔index (unborn HEAD = empty tree), one ref = tree↔workdir with index-gated additions, two refs or `a..b` = tree↔tree, `a...b` = from the merge base. Pathspecs work with or without `--`; missing pathspecs yield an empty diff; trailing-slash directory pathspecs match descendants; globs and magic → `NotImplementedError('git.diff.glob-pathspec')`, `app/[slug]/page.tsx` is a name, refused only where the pattern fits another one. `--name-only`, `--name-status`, `--stat[=…]`, `--numstat` and `--shortstat` are supported, the last three laid out as git does, with the limits of `git log --stat`; except in the staged name lists below a rename is a deletion and an addition. Changes of mode and submodules are shown between commits and in staged name lists; with a conflict in the index they are refused (`git.diff.unmerged`). `--stat` is as wide as the terminal or `COLUMNS`. Binary changes render `Binary files … differ`. The hunks are those of `git diff --no-indent-heuristic`, also where git does not look for the fewest lines; plain git may show an added or deleted block some lines away. Not git's: no `index` line, no text after `@@ … @@`, whose counts are always written (`-1,0` for an empty side); a last line without its newline is as one with it, and `\\ No newline at end of file` is not said; the bytes are read as UTF-8, so a change of a BOM alone, or of one byte that is not UTF-8 into another, shows no hunk (backlog `shell/git-builtin-bom-strip-decode`)",
+        "Correct tree selection: bare = index↔workdir tracked files, staged = tree↔index (unborn HEAD = empty tree), one ref = tree↔workdir with index-gated additions, two refs or `a..b` = tree↔tree, `a...b` = from the merge base. Pathspecs work with or without `--`; missing pathspecs yield an empty diff; trailing-slash directory pathspecs match descendants; globs and magic → `NotImplementedError('git.diff.glob-pathspec')`, `app/[slug]/page.tsx` is a name, refused only where the pattern fits another one. `--name-only`, `--name-status`, `--stat[=…]`, `--numstat` and `--shortstat` are supported, the last three laid out as git does, with the limits of `git log --stat`; except in the staged name lists below a rename is a deletion and an addition. Changes of mode and submodules are shown between commits and in staged name lists; with a conflict in the index they are refused (`git.diff.unmerged`). `--stat` is as wide as the terminal or `COLUMNS`. A change of mode prints `old mode` and `new mode`, which `git apply` here refuses (`git.apply.mode`). Binary changes render `Binary files … differ`. The hunks are those of `git diff --no-indent-heuristic`, also where git does not look for the fewest lines; plain git may show an added or deleted block some lines away. Not git's: no `index` line, no text after `@@ … @@`, whose counts are always written (`-1,0` for an empty side); a last line without its newline is as one with it, and `\\ No newline at end of file` is not said; the bytes are read as UTF-8, so a change of a BOM alone, or of one byte that is not UTF-8 into another, shows no hunk (backlog `shell/git-builtin-bom-strip-decode`)",
       ],
       [
         '`diff --cached` / `--staged` with `--name-only` or `--name-status`',
         '⚠️',
-        '`--diff-filter` (including exclusions and `*`) and `-z`. Renames are paired before filtering, including edited files. Reads `diff.renames` and `diff.renameLimit`. Ties can differ. Copy detection is refused (`git.diff.copies`). Other diff formats with these flags are refused.',
+        '`--diff-filter` (including exclusions and `*`) and `-z`. Renames are paired before filtering, including edited files. Reads `diff.renames` and `diff.renameLimit`. Ties can differ. `diff.renames=copies` is refused where a copy could show (`git.diff.copies`). Other diff formats with these flags are refused.',
       ],
       [
         '`branch` / `listBranches` / `currentBranch` / `resolveRef`',
@@ -534,7 +534,7 @@ const matrices = [
       [
         '`git -c key[=value] …`',
         '⚠️',
-        'Command settings follow repository values, including in hooks and their children. Reads `GIT_CONFIG_COUNT` and `GIT_CONFIG_PARAMETERS`. Settings rifty reads, plus `color.ui=false`, `commit.gpgSign=false`, `maintenance.auto=false`, `core.pager=cat` and `gc.auto=0`. Other settings fail by key. `simple-git` 4.3.0 `commit()` tested in Workbench.',
+        'Command settings follow repository values, including in hooks and their children. Reads `GIT_CONFIG_COUNT` and `GIT_CONFIG_PARAMETERS`. Accepted are most settings rifty reads and values that ask for what it does anyway: `color.ui=never`, `core.pager=cat`, `commit.gpgSign=false`, `gc.auto=0`, `safe.directory`, `core.fsmonitor=false`, `core.longpaths`, an empty `credential.helper`. Others fail by key, among them `remote.<name>.*`, `core.autocrlf=true`, `core.fileMode=false`, `core.ignoreCase=true`. `simple-git` 4.3.0 `commit()` tested in Workbench.',
       ],
       [
         '`lint-staged` 16 and 17',

@@ -108,7 +108,7 @@ async function create(
   tagger: () => Promise<GitIdentity>,
 ): Promise<number> {
   const signs = async (key: string) =>
-    /^(true|yes|on|-?[1-9]\d*)$/i.test((await g.getConfig(`tag.${key}`)) ?? '');
+    /^(true|yes|on|-?[1-9]\d*)$/i.test((await g.getConfig(`tag.${key}`, 'true')) ?? '');
   if (sign && (await signs('gpgSign'))) throw lacking(TAG, 'gpgSign');
   // git: `-a` on the line overrules this one, `--no-sign` does not.
   if (message !== undefined && !annotate && (await signs('forceSignAnnotated')))

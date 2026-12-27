@@ -473,6 +473,10 @@ async function doDiff(
 function renderDiffEntries(entries: Awaited<ReturnType<Git['diff']>>, ctx: CommandContext): void {
   for (const e of entries) {
     ctx.stdout.write(`diff --git a/${e.filepath} b/${e.filepath}\n`);
+    // A file that becomes a link is not a change of mode.
+    if (e.oldMode !== e.newMode && e.oldMode?.slice(0, 3) === e.newMode?.slice(0, 3))
+      ctx.stdout.write(`old mode ${e.oldMode}\nnew mode ${e.newMode}\n`);
+    if (e.change === 'modify' && !(e.binary ? e.sizes : e.hunks.length)) continue;
     if (e.binary) {
       // git renders binary changes as a single marker line, never a text hunk.
       ctx.stdout.write(`Binary files a/${e.filepath} and b/${e.filepath} differ\n`);

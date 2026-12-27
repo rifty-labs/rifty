@@ -268,7 +268,7 @@ export interface DiffEntry {
   binary?: boolean;
   /** Added and deleted lines, a missing newline at the end told apart; none of binary content. */
   lines?: { added: number; deleted: number };
-  /** Bytes before and after, of binary content. */
+  /** Bytes before and after, of binary content; none where only the mode changed. */
   sizes?: [before: number, after: number];
 }
 

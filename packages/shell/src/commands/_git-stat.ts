@@ -3,7 +3,13 @@
  * fitted to what git prints for names and counts of many lengths at many `--stat=<width>`.
  */
 
-import { type DiffInput, configBoolean, type makeGit, pathspecMatch } from '@riftydev/git';
+import {
+  type DiffInput,
+  configBoolean,
+  configNumber,
+  type makeGit,
+  pathspecMatch,
+} from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
 import type { CommandContext } from '../types.ts';
 import { GitUsageError } from './_git-options.ts';
@@ -286,21 +292,17 @@ export async function stagedText(
   const page = await pageOf(g, ctx);
   await assertMergedPaths(g, input.pathspecs ?? []);
   const renames = (await g.getConfig('diff.renames', 'true')) ?? 'true';
-  if (/^cop(y|ies)$/i.test(renames)) throw new NotImplementedError('git.diff.copies');
-  const detect = configBoolean(renames);
+  const copies = /^cop(y|ies)$/i.test(renames);
+  const detect = copies || configBoolean(renames);
   if (detect === undefined)
     throw new GitUsageError(`bad boolean config value '${renames}' for 'diff.renames'`, 128);
   const wanted = (await g.getConfig('diff.renameLimit')) ?? '1000';
-  if (!/^[+-]?\d+$/.test(wanted))
-    throw new GitUsageError(
-      `bad numeric config value '${wanted}' for 'diff.renamelimit': invalid unit`,
-      128,
-    );
-  let { files, skipped } = await g.stagedNames(
-    input.ref,
-    input.pathspecs,
-    detect ? Math.max(0, Number(wanted)) : false,
-  );
+  const limit = Math.max(0, configNumber(wanted, 'diff.renamelimit'));
+  let { files, skipped } = await g.stagedNames(input.ref, input.pathspecs, detect ? limit : false);
+  // An added file may be a copy: git names its source, and leaves it out of a filter.
+  const mayCopy = names === 'status' || filter !== '' || files.some((f) => f.oldPath !== undefined);
+  if (copies && mayCopy && files.some((f) => /^[AR]/.test(f.status)))
+    throw new NotImplementedError('git.diff.copies');
   if (skipped)
     ctx.stderr.write(
       `warning: exhaustive rename detection was skipped due to too many files.\nwarning: you may want to set your diff.renameLimit variable to at least ${skipped} and retry the command.\n`,

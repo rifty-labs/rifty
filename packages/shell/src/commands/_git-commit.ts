@@ -4,6 +4,7 @@ import {
   type GitIdentity,
   type SupportedStatusEntry,
   UnmergedIndexError,
+  abbrevOf,
   cleanIdent,
   commitRefusal,
   isGitStatusMatrixCode,
@@ -270,6 +271,8 @@ async function* commit(
   // Without an editor `scissors` does as much as the default.
   if (cleanup !== undefined && !['default', 'whitespace', 'scissors'].includes(cleanup))
     throw lacking(COMMIT, 'cleanup');
+  // Before anything is written: the summary shortens the new name by it.
+  abbrevOf(await g.getConfig('core.abbrev'));
   const encoding = await g.getConfig('i18n.commitEncoding');
   if (encoding !== undefined && !/^utf-?8$/i.test(encoding)) throw lacking(COMMIT, 'encoding');
   // git gives the hooks of these an index of their own. TODO(backlog: shell/git-hooks-do-not-run)

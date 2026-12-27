@@ -60,7 +60,7 @@ export function withShownConfig(fs: GitFs, dir: string, author?: StashAuthor): G
       readFile: async (path, options) => {
         if (!(await isConfig(path))) return fs.promises.readFile(path, options);
         const read = fs.promises.readFile(path, 'utf8');
-        const config = await (author ? read.catch(absentOnProbe) : read);
+        const config = await (author || fs.commandConfig ? read.catch(absentOnProbe) : read);
         const text = shown(String(config || '') + (fs.commandConfig ?? '')) + user;
         return options === undefined ? new TextEncoder().encode(text) : text;
       },

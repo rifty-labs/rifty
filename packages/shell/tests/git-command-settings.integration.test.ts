@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { installMemoryFs } from '@riftydev/vfs/internal';
 import { beforeAll, expect, it } from 'vitest';
 import { Shell } from '../src/index.ts';
@@ -78,10 +80,8 @@ it('environment settings precede -c, also for log, ignore and status', async () 
       ['-c', 'user.name=last', 'config', 'user.name'],
       ['-c', 'log.abbrevCommit', '-c', 'log.date=short', 'log', '-1'],
       ['-c', 'format.pretty=oneline', '-c', 'core.abbrev=11', 'log', '-1', '--abbrev-commit'],
-      ['-c', 'core.ignorecase', 'status', '--porcelain'],
       ['-c', 'status.showUntrackedFiles=no', 'status', '--porcelain'],
       ['-c', 'core.abbrev=11', 'rev-parse', '--short', 'HEAD'],
-      ['-c', 'remote.Origin.url=abc', 'remote', '-v'],
     ],
     '',
     {
@@ -99,7 +99,22 @@ it('environment settings precede -c, also for log, ignore and status', async () 
 it('settings which select the behaviour already in force', async () => {
   const { git, rifty } = await session(
     () => {},
-    ['color.ui=false', 'core.pager=cat', 'gc.auto=0', 'commit.gpgsign=false'].flatMap((setting) => [
+    [
+      'color.ui=false',
+      'color.ui=never',
+      'color.ui=auto',
+      'core.pager=cat',
+      'core.pager=',
+      'gc.auto=0',
+      'commit.gpgsign=false',
+      'tag.gpgsign=no',
+      'safe.directory=*',
+      'core.fsmonitor=false',
+      'core.longpaths=true',
+      'core.filemode',
+      'core.ignorecase=false',
+      'credential.helper=',
+    ].flatMap((setting) => [
       ['-c', setting, 'config', setting.split('=')[0]!],
       ['-c', setting, 'log', '-1'],
       ['-c', setting, 'commit', '--allow-empty', '-m', 'empty'],
@@ -120,6 +135,16 @@ it('refuses unimplemented settings by key before writing, including submodule.re
     'core.pager=less',
     'gc.auto=1',
     'example.key=secret',
+    'core.fsmonitor',
+    'core.autocrlf=true',
+    'core.filemode=false',
+    'core.ignorecase=true',
+    'credential.helper=store',
+    'protocol.version=2',
+    'tag.gpgsign',
+    'remote.origin.url=other',
+    'remote.origin.fetch=other',
+    'branch.main.merge=other',
   ]) {
     const run = await sh.run(`git -c ${setting} commit --allow-empty -m no`);
     expect([run.exitCode, run.stderr]).toEqual([
@@ -262,4 +287,109 @@ it('rename settings and competing sources, before applying the filter', async ()
     ],
   );
   expect(rifty).toEqual(git);
+});
+
+it('settings with one reading of their own: the advice of checkout, the first branch, log.decorate', async () => {
+  const quiet = ['-c', 'advice.detachedHead=false', 'checkout'];
+  const { git, rifty } = await session(
+    (r) => r.git('commit', '--allow-empty', '-qm', 'two'),
+    [
+      [...quiet, 'HEAD~1'],
+      ['-c', 'advice.detachedHead=true', 'checkout', 'HEAD'],
+      [...quiet, 'HEAD'],
+      ['-c', 'advice.detachedHead=nope', 'checkout', 'main'],
+      ['-c', 'log.decorate', 'log', '-1', '--oneline'],
+      ...['trunk', 'bad..name', ''].map((name) => [
+        '-c',
+        `init.defaultBranch=${name}`,
+        'init',
+        '-q',
+        `new${name}`,
+      ]),
+      ['-c', 'init.defaultBranch=trunk', 'init', '-q', '-b', 'given', 'given'],
+      ['-C', 'newtrunk', 'branch', '--show-current'],
+      ['-C', 'given', 'branch', '--show-current'],
+    ],
+  );
+  expect(rifty.said).toEqual(git.said);
+});
+
+it('a change of mode alone, of text and of binary, and beside an edit', async () => {
+  const { git, rifty } = await session(
+    (r) =>
+      r
+        .write('bin', 'a\0b')
+        .write('edited', 'one\n')
+        .git('add', '.')
+        .git('commit', '-qm', 'files')
+        .chmod('a.js', 0o755)
+        .chmod('bin', 0o755)
+        .chmod('edited', 0o755)
+        .write('edited', 'two\n')
+        .git('add', '.'),
+    [
+      ['diff', '--cached'],
+      ['diff', '--cached', '--stat'],
+      ['diff', '--cached', '--numstat'],
+      ['commit', '-qm', 'modes'],
+      ['diff', 'HEAD~1', 'HEAD'],
+      ['show'],
+    ],
+  );
+  const words = (said: unknown) =>
+    // Not rifty's: the `index` line. It always writes the counts of a hunk.
+    JSON.stringify(said)
+      .replace(/index [0-9a-f.]+\\n/g, '')
+      .replaceAll('@@ -1 +1 @@', '@@ -1,1 +1,1 @@');
+  expect(words(rifty.said)).toBe(words(git.said));
+});
+
+it('diff.renameLimit in every form of a number; copies are refused only where they can show', async () => {
+  const added = (r: Repo) => r.write('a.js', 'two\n').write('new.js', 'new\n').git('add', '.');
+  const { git, rifty } = await session(added, [
+    ...['1k', '0x10', '010', '-1', '2147483648', 'many'].map((limit) => [
+      '-c',
+      `diff.renameLimit=${limit}`,
+      ...names(),
+    ]),
+    ['-c', 'diff.renames=copies', 'diff', '--cached', '--name-only'],
+    ['-c', 'diff.renames=copies', ...names('--', 'a.js')],
+  ]);
+  expect(rifty).toEqual(git);
+  const refused = await session(added, [['-c', 'diff.renames=copies', ...names()]]);
+  expect(refused.rifty.said).toMatchObject([
+    { code: 128, err: 'Not implemented: git.diff.copies\n' },
+  ]);
+});
+
+it('a bad core.abbrev of the file, a bare tag.gpgSign: refused before anything is written', async () => {
+  const { git, rifty } = await session(
+    (r) => r.git('config', 'core.abbrev', '3'),
+    [['commit', '--allow-empty', '-m', 'no']],
+  );
+  expect(rifty.said).toMatchObject([
+    { code: 1, err: expect.stringContaining('abbrev length out of range: 3') },
+  ]);
+  expect([rifty.refs, rifty.tip]).toEqual([git.refs, git.tip]);
+  const tag = await session(
+    (r) => r.write('.git/config', `${readFileSync(join(r.dir, '.git/config'))}[tag]\n\tgpgSign\n`),
+    [['tag', '-m', 'v', 'v']],
+  );
+  expect(tag.rifty.said).toMatchObject([{ code: 128 }]);
+  expect(tag.rifty.refs).toBe(tag.git.refs);
+});
+
+it('a repository without a config file has the settings of the command', async () => {
+  const { git, rifty } = await session(
+    (r) => r.rm('.git/config').write('crlf', 'a\r\n'),
+    [
+      ['-c', 'core.abbrev=10', 'rev-parse', '--short', 'HEAD'],
+      ['-c', 'core.abbrev=40', 'commit', '--allow-empty', '-m', 'long'],
+      ['-c', 'core.autocrlf=input', 'add', 'crlf'],
+    ],
+  );
+  // git also warns that `add` changes the ends of lines.
+  const out = (said: unknown[]) => said.map((one) => (one as { out: string }).out);
+  expect(out(rifty.said)).toEqual(out(git.said));
+  expect(rifty.index).toBe(git.index);
 });

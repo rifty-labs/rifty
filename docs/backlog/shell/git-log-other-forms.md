@@ -13,7 +13,7 @@ code: [packages/shell/src/commands/_git-log.ts, packages/shell/src/commands/_git
 - Refused by name: the list `LACKING` in `_git-log.ts`, `%<`, `%>`, `%w`, `%(…)`, `%N`, `%G?`,
   `--pretty=email`, `--date=format:…`, `--date=human`, `%ah`, `%ch`, pathspecs with globs or magic, `--branches=<pattern>` and its like.
 - Renames: git finds them in every list of files (` a => b | 0`, `R100`), also of similar files; only staged name lists pair them here.
-  Ties may differ. `diff.renames=copies` is refused there. Share the search with `log`, `status` and the summary of `commit`.
+  Ties may differ. `diff.renames=copies` is refused there if a copy could show. A score can be a few percent off git's. Share the search with `log`, `status` and the summary of `commit`.
 - `git log main...<a file>`: git's line `error: object … is a blob, not a commit` and `Invalid symmetric difference
   expression`, rifty one `fatal:` line with the first text.
 - `git stash list` takes the options of `git log`, but no path and no name of a stash.

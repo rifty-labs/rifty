@@ -48,25 +48,41 @@ function inherited(env: Record<string, string>): Entry[] {
 /** Settings read by rifty. submodule.recurse stays out until stash recovery works. */
 const READ = new Set(
   `user.name user.email author.name author.email committer.name committer.email
-  core.abbrev core.autocrlf core.filemode core.hookspath core.ignorecase core.quotepath core.warnambiguousrefs
-  advice.ignoredhook advice.nestedtag tag.gpgsign tag.forcesignannotated commit.cleanup i18n.commitencoding
+  core.abbrev core.hookspath core.quotepath core.warnambiguousrefs init.defaultbranch
+  advice.detachedhead advice.ignoredhook advice.nestedtag commit.cleanup i18n.commitencoding
   log.date log.decorate log.abbrevcommit diff.renames diff.renamelimit format.pretty status.showuntrackedfiles
   branch.autosetupmerge checkout.guess checkout.defaultremote extensions.worktreeconfig
   remote.pushdefault push.default push.autosetupremote push.followtags
   merge.ff pull.ff pull.rebase pull.autostash rebase.autostash`.split(/\s+/),
 );
-const NAMED =
-  /^(?:pretty\.[^.]+|branch\..+\.(?:merge|remote|pushremote|rebase)|remote\..+\.(?:url|pushurl|push|fetch|mirror))$/s;
+/** Not `remote.<name>.*` and what a branch follows: git adds those to the file's, and writes the file by the file alone. */
+const NAMED = /^(?:pretty\.[^.]+|branch\..+\.(?:pushremote|rebase))$/s;
+/** Any value of these changes nothing here: no other owner of files, no Windows paths. */
+const IDLE = /^(?:safe\.directory|core\.longpaths)$/;
+/** The value that asks for what rifty does anyway. */
+const ONLY: Readonly<Record<string, boolean | RegExp>> = {
+  'color.ui': /^(?:never|auto|false|no|off|0|)$/i,
+  'core.autocrlf': /^(?:input|false|no|off|0|)$/i,
+  'core.filemode': true,
+  'core.fsmonitor': false,
+  'core.ignorecase': false,
+  'core.pager': /^(?:cat|)$/,
+  'credential.helper': /^$/,
+  'commit.gpgsign': false,
+  'gc.auto': /^0$/,
+  'maintenance.auto': false,
+  'tag.gpgsign': false,
+  'tag.forcesignannotated': false,
+};
 
-function supported(key: string, value?: string) {
-  if (READ.has(key) || NAMED.test(key)) return true;
-  if (key === 'core.pager') return value === 'cat';
-  if (key === 'gc.auto') return value === '0';
-  return (
-    (key === 'color.ui' || key === 'commit.gpgsign' || key === 'maintenance.auto') &&
-    value !== undefined &&
-    configBoolean(value) === false
-  );
+/** git reads these for any command and stops at another word. */
+const BOOLEAN =
+  /^(?:core\.(?:filemode|ignorecase|quotepath|warnambiguousrefs)|advice\.(?:detachedhead|nestedtag|ignoredhook))$/;
+
+function supported(key: string, value = 'true') {
+  if (READ.has(key) || NAMED.test(key) || IDLE.test(key)) return true;
+  const only = Object.hasOwn(ONLY, key) ? ONLY[key] : undefined;
+  return only instanceof RegExp ? only.test(value) : only === (configBoolean(value) ?? 'bad');
 }
 
 export function commandSettings(env: Record<string, string>, options: string[], verb?: string) {
@@ -84,6 +100,8 @@ export function commandSettings(env: Record<string, string>, options: string[], 
     const parts = /^([a-z\d-]+)\.(?:(.*)\.)?([a-z][a-z\d-]*)$/i.exec(raw);
     if (!parts) bad(`invalid key: ${raw}`);
     const key = keyName(raw);
+    if (verb !== 'config' && BOOLEAN.test(key) && value && configBoolean(value) === undefined)
+      throw new GitUsageError(`bad boolean config value '${value}' for '${key}'`, 128);
     if (!supported(key, value)) throw new NotImplementedError(`git.c.${key}`);
     if (verb !== 'config') {
       if (
@@ -91,15 +109,6 @@ export function commandSettings(env: Record<string, string>, options: string[], 
         /^(core\.(abbrev|hookspath)|(user|author|committer)\.(name|email))$/.test(key)
       )
         bad(`missing value for '${key}'`, key);
-      if (
-        value !== undefined &&
-        /^(core\.(filemode|autocrlf|ignorecase|quotepath|warnambiguousrefs)|advice\.(nestedtag|ignoredhook))$/.test(
-          key,
-        ) &&
-        !(key === 'core.autocrlf' && value === 'input') &&
-        configBoolean(value) === undefined
-      )
-        throw new GitUsageError(`bad boolean config value '${value}' for '${key}'`, 128);
       if (key === 'core.abbrev') {
         try {
           abbrevOf(value);
