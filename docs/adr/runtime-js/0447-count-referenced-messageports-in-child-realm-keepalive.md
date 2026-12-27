@@ -69,8 +69,7 @@ ADR-0152 §1 extension now carries a dated note in ADR-0152 and a dated README
    port. `ref()` throws `NotImplementedError('MessagePort.ref.transferred')` on
    the kept end of a split pair, and on a port it did not record (for example,
    one received through a transfer). Every other transfer stays native.
-5. Emnapi, rolldown and vitest are not changed. Listeners, `start()` and message
-   delivery are not wrapped.
+5. Emnapi, rolldown and vitest are not changed.
 
 ## Explicit gaps
 
@@ -90,14 +89,15 @@ Each gap is a named throw, or is listed in `docs/public/compat/process.md`:
   other emitter methods throw by name. `'close'` (2026-12-27): of a pair whose both
   ends are here the realm knows the end, so both are told, the other end after what the
   closed one posted (posts and arrivals are counted, no message is added). The event
-  comes in the loop's closing phase (`queueClosing`: libuv's stack of closing handles,
-  behind the messages and the check phase before it, last closed first), in the async
-  context of the channel. The object a port moved from is told too. Of a split pair the realm does
+  is an immediate of its own, in the async context of the channel. Node has a closing
+  phase after the check phase and runs the last closed first; kept as such it could be
+  put off for ever by a loop of immediates, and no program seen needs that order. A posted message
+  that never reaches the listeners is given up after 1000 turns (one takes two). The object a port moved from is told too. Of a split pair the realm does
   not know: `on('close')` there, and a transfer of the other end of a port with such a
   listener, throw `NotImplementedError('MessagePort.close-event')`.
 - **Close timing.** After `close()`, Node's `hasRef()` stays `true` until its
   close-callback phase, and `ref()` can still set it in that window. Rifty's too, but
-  of a split pair: `false` at once. The program ends at the same point in both.
+  of a split pair: `false` at once.
 - **Reflection.** `Function.prototype.toString` on `MessageChannel` and on the
   wrapped methods shows the Proxy/wrapper, not native code.
 
@@ -114,10 +114,6 @@ Each gap is a named throw, or is listed in `docs/public/compat/process.md`:
   value and broke rifty's BroadcastChannel. It is broader than the forcing
   counter needs. Here the refusal covers only referenced pairs, and the return
   value is kept.
-- Listener referencing on recorded pairs. Kernel channels created after the
-  install are recorded too, so their listeners would start holding the realm,
-  unless the kernel moved to a pinned primordial constructor (a new
-  cross-package seam). I4 doesn't need it.
 
 ## References
 

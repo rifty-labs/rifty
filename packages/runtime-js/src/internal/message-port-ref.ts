@@ -13,7 +13,6 @@ import { runtimeProxy } from './proxy-identity.ts';
 
 import { NotImplementedError, browserGlobals, realmRecord } from '@riftydev/io';
 import { asyncContext } from '@riftydev/io/internal';
-import { captureClosings } from '../builtins/timers.ts';
 import { ref as keepaliveRef, unref as keepaliveUnref } from './event-loop-keepalive.ts';
 import { type MessagePortSync, type PairEnd, installMessagePortSync } from './message-port-sync.ts';
 import { markUncountedSource } from './pending-imports.ts';
@@ -244,7 +243,7 @@ export function isDetachedMessagePort(port: object): boolean {
   return (realmRecord as { [STATE]?: MessagePortRefState })[STATE]?.detached(port) === true;
 }
 
-/** Returns what ends a process that shares its realm: its ports that hold the loop are closed, its close callbacks dropped. */
+/** Returns what ends a process that shares its realm: its ports that hold the loop are closed. */
 export function captureHeldPorts(): () => void {
   return (realmRecord as { [STATE]?: MessagePortRefState })[STATE]?.capture() ?? (() => {});
 }
@@ -585,9 +584,7 @@ export function installMessagePortReference(
       sync,
       capture() {
         const before = new Set(held);
-        const dropClosings = captureClosings();
         return () => {
-          dropClosings();
           for (const record of held) {
             if (before.has(record)) continue;
             letGo(record);
