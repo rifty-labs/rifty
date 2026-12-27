@@ -3,6 +3,7 @@ import type { ParityCase } from '../../src/types.ts';
 // A script of `runInThisContext` runs through `eval` here, where V8 names every nameless function `eval`
 // and gives no file name; in Node it is a script of its own. Code it gives to `eval` stays `eval` code;
 // the place of that call in the script is not known here (compat `modules.md`), so it is cut in both.
+// Node's `displayErrors` lines before the stack (a compat ❌ too) are passed over: frames only.
 export default {
   code: `
     const vm = require('node:vm');
@@ -41,6 +42,7 @@ export default {
       '({ eval() { return new Error() } }).eval()',
       '(function eval() { return new Error() })()',
       'new (class K { constructor() { this.e = new Error() } })().e',
+      '(function () { return new Error() }).call(new Proxy({}, {}))',
       '(0, eval)("new Error()")',
       '(() => eval("(() => new Error())()"))()',
       'new Error()\\n//# sourceURL=/own/name.js',
