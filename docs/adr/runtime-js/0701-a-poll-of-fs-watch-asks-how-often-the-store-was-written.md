@@ -21,7 +21,9 @@ owner (~25 µs with isolation, ~1 ms without). A dev server left open read its p
    A view that shows another tree with nothing written, a package mounted into it, adds to the number of its realm
    (`countMount`).
 2. **One question.** `fs.writes` on the `fs.*` channel, the same with isolation and without; a Worker of a guest passes
-   it on. No answer (`null`: a host that counts nothing, the isolate host) = the poll looks each time, as before.
+   it on. `null`, a host that counts nothing (the isolate host, `createSandbox` without `toolchain`) = the poll looks
+   each time, as before. An owner that does not answer in time ends no program: the next poll asks again. Each file of
+   `watchFile` asks for itself, so hundreds of them (chokidar's `usePolling`) win little: a question instead of a `stat`.
 3. The number is taken before the look, and kept only after a full one: a write during a look, between `watch()` and the
    first poll, or seen by the halfway poll of the files alone, shows at the next. A read moves nothing a poll compares: the
    store keeps the access time as it was (Node's `watchFile` does not hear of a read either).

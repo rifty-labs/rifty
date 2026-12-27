@@ -597,6 +597,53 @@ describe('nothing was written: a poll reads nothing (ADR-0701)', () => {
     watcher.close();
   });
 
+  it('an owner that does not answer ends no program: the next poll asks again', () => {
+    const seen: string[] = [];
+    const watcher = watch('/w/deep', { interval: 100 }, (event, name) =>
+      seen.push(`${event} ${name}`),
+    );
+    watchFile('/w/deep/a.txt', { interval: 100 }, (curr) => seen.push(`size ${curr.size}`));
+    vi.advanceTimersByTime(200);
+    let silent = true;
+    setWriteCount(() => {
+      if (silent) throw new Error('child filesystem transport failed (504)');
+      return 1;
+    });
+    store.writeFileSync('/w/deep/a.txt', new Uint8Array([1, 2]));
+    vi.advanceTimersByTime(300);
+    expect(seen).toEqual([]);
+    silent = false;
+    vi.advanceTimersByTime(101);
+    expect(seen.sort()).toEqual(['change a.txt', 'size 2']);
+    watcher.close();
+    unwatchFile('/w/deep/a.txt');
+  });
+
+  it('a look with an unanswered read is not the last one: what it took for gone comes back', () => {
+    const seen: string[] = [];
+    const watcher = watch('/w/deep', { interval: 100 }, (event, name) =>
+      seen.push(`${event} ${name}`),
+    );
+    watchFile('/w/deep/a.txt', { interval: 100 }, (curr) => seen.push(`size ${curr.size}`));
+    vi.advanceTimersByTime(200);
+    let silent = true;
+    for (const name of ['lstatSync', 'statSync'] as const) {
+      const read = store[name].bind(store) as (path: string) => never;
+      store[name] = (path: string) => {
+        if (silent) throw new Error('child filesystem transport failed (504)');
+        return read(path);
+      };
+    }
+    store.chmodSync('/w', 0o700);
+    vi.advanceTimersByTime(101);
+    silent = false;
+    expect(seen.splice(0).sort()).toEqual(['rename a.txt', 'size 0']);
+    vi.advanceTimersByTime(200);
+    expect(seen.sort()).toEqual(['rename a.txt', 'size 1']);
+    watcher.close();
+    unwatchFile('/w/deep/a.txt');
+  });
+
   it('a write between the watch and its first poll is reported', () => {
     const early = watch('/w', { interval: 100 }, () => {});
     vi.advanceTimersByTime(200);
