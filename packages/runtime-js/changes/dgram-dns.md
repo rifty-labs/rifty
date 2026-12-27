@@ -1,0 +1,3 @@
+- `node:dgram` is Node v24.16.0's own code; `createSocket` threw. A datagram to `localhost` leaves as in Node when nobody listens, so StatsD clients (hot-shots) run. `bind` and other machines are refused by name, in the callback or as `'error'`.
+- `dns.lookupService` and `dns.reverse` are there, with Node's argument checks; `dns.lookup` answers any IP literal and honours `family` and `all`.
+- `node-sockets.js` is 12 KB gzipped; the first `node:dgram`, `dns.lookupService` or `dns.reverse` reads it too.

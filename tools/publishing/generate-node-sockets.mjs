@@ -83,9 +83,12 @@ async function wrapped(id) {
     throw new Error(`node-sockets anchor drift: ${id} loads ${ids.join(', ')}`);
   return `modules[${JSON.stringify(id)}] = function (exports, require, module) {\n${text}\n};`;
 }
+// One by one: the digest is of the files in the order they were read.
+const wrappers = [];
+for (const id of Object.keys(IMPORTS)) wrappers.push(await wrapped(id));
 const lib = `export default function createNodeSockets(primordials, bind, internalBinding, process) {
 const modules = { __proto__: null };
-${(await Promise.all(Object.keys(IMPORTS).map(wrapped))).join('\n')}
+${wrappers.join('\n')}
 const loaded = { __proto__: null };
 const load = (id) => {
   if (!(id in modules)) return bind(id);
