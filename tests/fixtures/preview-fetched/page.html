@@ -104,20 +104,33 @@ const empty = () => said(() => {
   new contentWindow.WebSocket(`ws://${location.host}/ws`).onmessage = ({ data }) => postMessage(data);
 });
 
-/** A page of a server in a frame or a window that opens with its address: Chromium gives it the first, empty window. */
+/** A page of a server, whose WebSocket is its own: Chromium gives it the window of the empty document before it, or a new one. */
 const whose = async () => {
-  const result = {};
-  for (const url of ['/whose', '/to-other'])
-    for (const [where, go] of [['frame', () => shown(frame({ src: url }))], ['window', () => open(url)]]) {
-      go();
-      let came = [];
-      for (let i = 0; i < 50 && !came.length; i++) {
-        await wait(100);
-        came = await (await fetch('/came')).json();
-      }
-      result[`${where} ${url}`] = came;
-    }
-  return result;
+  const go = {
+    frame: (url) => { shown(frame({ src: url })); },
+    window: (url) => { open(url); },
+    'frame, address later': async (url) => { (await old()).src = url; },
+    'frame, replaced later': async (url) => { (await old()).contentWindow.location.replace(url); },
+    'frame, srcdoc before': async (url) => {
+      const element = shown(frame({ srcdoc: 'x' }));
+      await null;
+      element.removeAttribute('srcdoc');
+      element.src = url;
+    },
+    'window, address later': async (url) => { const view = open(''); await wait(0); view.location = url; },
+    'window, blob: before': (url) => { open(blob('x')).location = url; },
+  };
+  const all = ['/whose', '/to-other'].flatMap((path) => Object.keys(go).map((name) => [`${name} ${path}`, name, path]));
+  for (const [way, name, path] of all) {
+    await go[name](new URL(`${path}?way=${encodeURIComponent(way)}`, location.href).href);
+    await wait(100);
+  }
+  let came = {};
+  for (let i = 0; i < 50 && Object.keys(came).length < all.length; i++) {
+    await wait(100);
+    came = await (await fetch('/came')).json();
+  }
+  return came;
 };
 
 /** What a program sees of frames, its own and another site's. */

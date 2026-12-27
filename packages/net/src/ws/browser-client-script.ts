@@ -604,8 +604,8 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
   var listen = EventTarget.prototype.addEventListener;
   var observer;
   var tried = new WeakSet();
-  // 'url' of a window just made, true: its frame has it. Chromium gives that window to the first document
-  // there: a server's page brings a script of its own, for its own port.
+  // 'url' of a window just made, true: its frame has it. Chromium gives that window to the document of
+  // this address, or of one set at once after it: a server's page brings a script of its own, for its own port.
   function enter(win, url) {
     // What cannot be read is another site's.
     try {
@@ -614,8 +614,8 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       if (!/^(about|blob):$/.test(win.location.protocol)) return;
       if (win.__riftyWebSocketBridgeInstalled) return win.__riftyWebSocketBridgeInstalled();
       var frame = win.frameElement;
-      if (url === true) url = !frame.hasAttribute('srcdoc') && (frame.getAttribute('src') || frame.data);
-      if (url && /^http/.test(new URL(url, baseUrl()).protocol)) return;
+      if (url === true) url = frame.hasAttribute('srcdoc') ? 'about:srcdoc' : frame.getAttribute('src') || frame.data;
+      if (url && !/^(about:blank|javascript:)/.test(new URL(url, baseUrl()))) return;
       var box = frame && frame.getAttribute('sandbox');
       // Runs no script, and says so in the console.
       if (typeof box === 'string' && !/allow-scripts/i.test(box)) return;

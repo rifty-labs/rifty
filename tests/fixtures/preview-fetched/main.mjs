@@ -22,7 +22,7 @@ const child = `<!doctype html><html lang="en"><head><title>child</title></head><
 </script></body></html>`;
 
 const HTML = 'text/html; charset=utf-8';
-const whose = `<!doctype html><script>new WebSocket('ws://' + location.host + '/whose');</script>`;
+const whose = `<!doctype html><script>new WebSocket('ws://' + location.host + '/whose' + location.search);</script>`;
 /** Its frame is there while its nodes change, each in a task of its own. */
 const strict = `const element = document.body.appendChild(document.createElement('iframe'));
 let left = 20;
@@ -47,7 +47,7 @@ const answers = {
 const rest = Promise.withResolvers();
 const prefetched = Promise.withResolvers();
 /** Which server the WebSocket of a page at `/whose` came to, and whether as a page of that server. */
-const came = [];
+const came = {};
 const socketOf = (name) =>
   function (req, socket) {
     const accept = createHash('sha1')
@@ -57,9 +57,14 @@ const socketOf = (name) =>
       `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`,
     );
     socket.write(Buffer.concat([Buffer.from([0x81, 2]), Buffer.from('hi')]));
-    if (req.url !== '/whose') return;
+    const { pathname, searchParams } = new URL(req.url, 'http://localhost');
+    if (pathname !== '/whose') return;
     const own = `localhost:${this.address().port}`;
-    came.push([name, req.headers.host === own, req.headers.origin === `http://${own}`]);
+    came[searchParams.get('way')] = [
+      name,
+      req.headers.host === own,
+      req.headers.origin === `http://${own}`,
+    ];
   };
 const other = http
   .createServer((_, res) => res.writeHead(200, { 'content-type': HTML }).end(whose))
@@ -67,7 +72,7 @@ const other = http
   .listen(0);
 http
   .createServer((req, res) => {
-    const { pathname, searchParams } = new URL(req.url, 'http://localhost');
+    const { pathname, search, searchParams } = new URL(req.url, 'http://localhost');
     const send = (type, body, headers = {}, status = 200) => {
       const length = Buffer.byteLength(body);
       res.writeHead(status, {
@@ -91,8 +96,8 @@ http
     else if (pathname === '/empty') send(HTML, '<!doctype html><title>empty</title>');
     else if (pathname === '/whose') send(HTML, whose);
     else if (pathname === '/to-other')
-      res.writeHead(302, { location: `http://localhost:${other.address().port}/` }).end();
-    else if (pathname === '/came') send('application/json', JSON.stringify(came.splice(0)));
+      res.writeHead(302, { location: `http://localhost:${other.address().port}/${search}` }).end();
+    else if (pathname === '/came') send('application/json', JSON.stringify(came));
     // Of a prefetch by rules nothing tells the page.
     else if (pathname === '/prefetched') prefetched.promise.then(() => res.end());
     else if (pathname === '/child') {

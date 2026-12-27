@@ -74,7 +74,7 @@ export const previewFetchedExpected = async (browser: Browser, isolated: boolean
   const fetched = { ...node.fetched, 'srcdoc in a shadow root': 'error WebSocket' };
   const whose = isolated
     ? node.whose
-    : { ...node.whose, 'frame /to-other': [], 'window /to-other': [] };
+    : Object.fromEntries(Object.entries(node.whose).filter(([way]) => !way.endsWith('/to-other')));
   return { page: { ...node, fetched, whose, alone: 'error WebSocket' }, rules };
 };
 export const previewSocketsInNode = (browser: Browser) => inNode(browser, 'preview-sockets', '');
