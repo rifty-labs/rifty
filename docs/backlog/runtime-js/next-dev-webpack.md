@@ -44,8 +44,7 @@ What Next needs of them, taking one out at a time:
 
 2026-12-27: `startBin` serves the page of 16.5.3 (ADR-0693); `npm run dev` has its preview by the `ports` event, an edit is
 a hot update (ADR-0706).
-On a page of another host than `localhost`, `127.0.0.1` too, Next refuses its `/_next/hmr` socket and React does not
-take the page over, as in Node; `allowedDevOrigins` names the host.
+On a site of any name, without `allowedDevOrigins` (ADR-0702).
 
 ## Acceptance
 

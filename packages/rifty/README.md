@@ -202,9 +202,8 @@ replay. Where `startBin` refuses for want of a preview, the event does not come;
 `toolchain.dev-hmr` is `degraded` (no Service Worker controls the page) it comes, and its URL does not load.
 Edit its files meanwhile through `project.fs` or `sandbox.fs`: a dev server updates the page.
 
-Next 16 refuses its own dev socket to a page that is not on `localhost`, and its page then shows but does not
-react, as with Node behind any other host. Name the host of your site in the project's `next.config.js`:
-`module.exports = { allowedDevOrigins: ['app.example.com'] }`.
+A program's page is a page of `http://localhost:<port>` for its server, whatever site you are (ADR-0702): a dev server
+that checks `Host` or the `Origin` of a socket needs no setting.
 
 A bin that ends later, by itself, takes its Worker with it, as a process its port and connections:
 
