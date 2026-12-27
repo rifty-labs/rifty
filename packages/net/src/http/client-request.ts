@@ -94,14 +94,7 @@ export interface OutgoingRequest {
   readonly signal: AbortSignal;
 }
 
-export type TransportResult =
-  | { readonly response: Response; readonly headers?: Headers }
-  | {
-      readonly upgrade: {
-        readonly cleanup: () => void;
-        readonly socket: { destroy(err?: Error): void };
-      };
-    };
+export type TransportResult = { readonly response: Response; readonly headers?: Headers };
 
 export type ClientTransport = (
   req: ClientRequest,
@@ -203,7 +196,6 @@ export class ClientRequest extends EventEmitter {
   #bodyClosed = false;
   #given = 0;
   #needDrain = false;
-  #upgrade: Extract<TransportResult, { upgrade: unknown }>['upgrade'] | null = null;
 
   constructor(
     init: ClientRequestInit,
@@ -597,8 +589,6 @@ export class ClientRequest extends EventEmitter {
     this.res?._dump();
     this[kError] = err;
     this.socket?.destroy(err);
-    this.#upgrade?.cleanup();
-    this.#upgrade?.socket.destroy();
     return this;
   }
 
@@ -763,14 +753,6 @@ export class ClientRequest extends EventEmitter {
   }
 
   #receive(socket: ClientSocket, result: TransportResult): void {
-    if ('upgrade' in result) {
-      this.#upgrade = result.upgrade;
-      if (this.destroyed) {
-        result.upgrade.cleanup();
-        result.upgrade.socket.destroy();
-      }
-      return;
-    }
     if (socket.destroyed) return;
     const res = new IncomingMessageFromFetch(result.response, {
       req: this,

@@ -107,6 +107,8 @@ export interface IncomingMessageInit {
   readonly method: string;
   readonly url: string;
   readonly headers?: HeadersInit;
+  /** They came as the client gave them. */
+  readonly rawHeaders?: readonly string[];
   readonly body?: ReadableStream<Uint8Array> | null;
   readonly upgrade?: boolean;
 }
@@ -308,7 +310,8 @@ export function receive(
   const headers = new Headers(request.headers);
   if (request.body && !headers.has('content-length') && !headers.has('transfer-encoding'))
     headers.set('transfer-encoding', 'chunked');
-  const raw = materializeRawHeaders(headers, u.host);
+  const given = 'rawHeaders' in request && request.rawHeaders;
+  const raw = given ? [...given] : materializeRawHeaders(headers, u.host);
   const connection = msg.socket as MessageSocket & Parked;
   msg._addHeaderLines(raw, raw.length);
   const length = headers.get('content-length');

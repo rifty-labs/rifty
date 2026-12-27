@@ -389,7 +389,7 @@ describe('HttpServer — WebSocket upgrade bridge', () => {
       cid: 'remap-cid-1',
       url: 'ws://localhost:5273/ws',
       protocols: [],
-      origin: 'http://localhost:5273',
+      headers: ['Origin', 'http://localhost:5273'],
     });
     await waitFor(() =>
       seen.some((frame) => frame.type === 'msg' && String(frame.data) === 'remap-ok'),
@@ -450,6 +450,34 @@ describe('HttpServer — WebSocket upgrade bridge', () => {
     server.close();
   });
 
+  it('takes a second `open` of one attempt for the first', async () => {
+    const server = createServer();
+    const asked: unknown[] = [];
+    server.on('upgrade', (req, socket) => {
+      asked.push((req as { headers: Record<string, unknown> }).headers['x-try']);
+      (socket as { write(text: string): void }).write('HTTP/1.1 401 No\r\n\r\n');
+    });
+    await listenOn(server, 4122);
+    const channel = new BroadcastChannel(portChannelNameForPort(4122));
+    const seen: string[] = [];
+    channel.addEventListener('message', (event) =>
+      seen.push((event as MessageEvent<{ type: string }>).data.type),
+    );
+    for (const attempt of ['1', '2']) {
+      const headers = ['X-Try', attempt];
+      channel.postMessage({ type: 'open', cid: 'twice', url: 'ws://localhost:4122/', headers });
+    }
+    channel.postMessage({ type: 'close', cid: 'twice', from: 'client', code: 1006 });
+    channel.postMessage({ type: 'probe', cid: 'twice' });
+    // The probe is answered last: after the client's `close` the attempt is nobody's.
+    await waitFor(() => seen.includes('close'));
+    expect(asked).toEqual(['1']);
+    expect(seen).toEqual(['accept', 'reply', 'close']);
+    channel.close();
+    server.close();
+    server.closeAllConnections();
+  });
+
   it('propagates real ws terminate() to the bridged client', async () => {
     const { WebSocketServer } = requireFromHere('ws') as {
       WebSocketServer: RealWsServerCtor;
@@ -483,7 +511,9 @@ describe('HttpServer — WebSocket upgrade bridge', () => {
   it('counts an upgraded connection and lets a response refuse the upgrade (@fastify/websocket)', async () => {
     const server = createServer();
     const heads: unknown[] = [];
+    let upgraded: { destroy(): void } | undefined;
     server.on('upgrade', (req, socket) => {
+      upgraded = socket as { destroy(): void };
       const res = new httpDefault.ServerResponse(req as never);
       res.assignSocket(socket as never);
       server.getConnections((_error, count) => heads.push(count));
@@ -497,9 +527,13 @@ describe('HttpServer — WebSocket upgrade bridge', () => {
     );
     expect(code).toBe(1006);
     expect(heads).toEqual([1, 'finish', true]);
-    server.getConnections((_error, count) => heads.push(count));
+    // Node's count too: an upgraded socket is the program's, and it closed nothing.
+    const connections = () =>
+      new Promise((resolve) => server.getConnections((_error, count) => resolve(count)));
+    expect(await connections()).toBe(1);
+    upgraded?.destroy();
     await new Promise<void>((resolve) => server.close(() => resolve()));
-    expect(heads.at(-1)).toBe(0);
+    expect(await connections()).toBe(0);
   });
 
   it('lets the real ws server choose the accepted subprotocol', async () => {

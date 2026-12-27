@@ -527,7 +527,7 @@ describe('webSocketBridgeClientScript previewPort: a page of http://localhost:<p
     readonly cid?: string;
     readonly url?: string;
     readonly protocols?: readonly string[];
-    readonly origin?: string;
+    readonly headers?: readonly string[];
   }
 
   function ackingPeer(guestPort: number): {
@@ -578,7 +578,7 @@ describe('webSocketBridgeClientScript previewPort: a page of http://localhost:<p
         expect.objectContaining({
           url: 'ws://localhost:9040/ws',
           protocols: ['vite-hmr'],
-          origin: 'http://localhost:9040',
+          headers: ['Origin', 'http://localhost:9040'],
         }),
       ]);
       ws.close();
@@ -622,7 +622,10 @@ describe('webSocketBridgeClientScript previewPort: a page of http://localhost:<p
       const none = new BrowserWebSocket('ws://localhost:0/ws');
       await expect(openOrClose(none)).resolves.toBe('close');
       expect(peer.opens).toEqual([
-        expect.objectContaining({ url: 'ws://localhost/ws', origin: 'http://localhost' }),
+        expect.objectContaining({
+          url: 'ws://localhost/ws',
+          headers: ['Origin', 'http://localhost'],
+        }),
       ]);
     } finally {
       peer.close();
@@ -660,8 +663,8 @@ describe('webSocketBridgeClientScript previewPort: a page of http://localhost:<p
         'ws://127.0.0.1:9051/d',
         'ws://localhost:9051/e',
       ]);
-      expect(new Set([...own.opens, ...other.opens].map((f) => f.origin))).toEqual(
-        new Set(['http://localhost:9041']),
+      expect(new Set([...own.opens, ...other.opens].map((f) => String(f.headers)))).toEqual(
+        new Set(['Origin,http://localhost:9041']),
       );
     } finally {
       own.close();
@@ -683,12 +686,12 @@ describe('webSocketBridgeClientScript previewPort: a page of http://localhost:<p
         await expect(openOrClose(ws), url).resolves.toBe('open');
         ws.close();
       }
-      const origin = 'http://localhost:9042';
+      const headers = ['Origin', 'http://localhost:9042'];
       expect(own.opens).toEqual([
-        expect.objectContaining({ url: 'ws://localhost:9042/a', origin }),
+        expect.objectContaining({ url: 'ws://localhost:9042/a', headers }),
       ]);
       expect(other.opens).toEqual([
-        expect.objectContaining({ url: 'ws://localhost:9052/b', origin }),
+        expect.objectContaining({ url: 'ws://localhost:9052/b', headers }),
       ]);
     } finally {
       own.close();

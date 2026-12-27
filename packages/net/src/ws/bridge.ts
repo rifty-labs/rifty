@@ -14,6 +14,7 @@
  * The bridge speaks a tiny wire protocol:
  *   { type: 'open',  cid }
  *   { type: 'open-ack', cid }
+ *   { type: 'reply', cid }  an HTTP server's refusal (`http/upgrade-socket.ts`)
  *   { type: 'msg',   cid, data }
  *   { type: 'close', cid, code, reason, from: 'client' | 'server' }
  *
@@ -34,7 +35,7 @@ import {
 } from './in-process.ts';
 
 interface BridgeFrame {
-  type: 'open' | 'open-ack' | 'msg' | 'close';
+  type: 'open' | 'open-ack' | 'reply' | 'msg' | 'close';
   cid: string;
   data?: WsMessage;
   opcode?: number;
@@ -275,9 +276,9 @@ export class BridgedWebSocket extends EventTarget {
       );
       return;
     }
-    if (frame.type === 'close' && frame.from === 'server') {
+    if (frame.type === 'reply' || (frame.type === 'close' && frame.from === 'server')) {
       if (this.readyState === State.CLOSED) return;
-      const code = frame.code ?? 1000;
+      const code = frame.type === 'reply' ? 1006 : (frame.code ?? 1000);
       const wasClean = code !== 1006 && this.readyState !== State.CONNECTING;
       if (this.readyState === State.CONNECTING) this.dispatchEvent(new Event('error'));
       this.readyState = State.CLOSED;

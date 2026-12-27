@@ -15,12 +15,16 @@ import { LoopHandle } from '../registry.ts';
 import { channelNameFor, portChannelNameFor } from '../ws/channel.ts';
 import type { WsMessage } from '../ws/in-process.ts';
 import { connResetException } from './client-connection.ts';
-import { connectionReset } from './reply.ts';
+import { maxHeaderSize } from './methods.ts';
+import { IncomingMessage } from './node-messages.ts';
+import { Reply, connectionReset } from './reply.ts';
 import {
-  HANDSHAKE_REFUSALS,
   type WebSocketBridgeFrame,
   WebSocketClientSocket,
-  createWebSocketAccept,
+  headerOverflow,
+  headerOverflowError,
+  parseResponseHead,
+  switchingHead,
 } from './upgrade-socket.ts';
 
 export function connRefusedError(address: string, port: number): Error {
@@ -62,6 +66,11 @@ export function openWebSocketClientUpgrade(
     readonly address: string;
     readonly port: number;
     readonly probeTimeoutMs: number;
+    readonly method: string;
+    /** As the program gave them. */
+    readonly sent: readonly (readonly [string, string])[];
+    /** The server refused with a response; without one it serves the request as any other. */
+    readonly onResponse: (response?: Response) => void;
   },
 ): {
   readonly socket: WebSocketClientSocket;
@@ -74,7 +83,6 @@ export function openWebSocketClientUpgrade(
     throw new Error('WebSocket client upgrade missing a valid Sec-WebSocket-Key header');
   }
   const protocols = splitHeaderList(headerValue(opts.headers, 'sec-websocket-protocol'));
-  const origin = headerValue(opts.headers, 'origin');
   const channels = [...new Set([channelNameFor(wsUrl), portChannelNameFor(wsUrl)])].map((name) =>
     openHostBroadcastChannel(name),
   );
@@ -82,6 +90,7 @@ export function openWebSocketClientUpgrade(
   let accepted = false;
   let opened = false;
   let closed = false;
+  let reply: Reply | undefined;
   let timer: ReturnType<typeof setTimeout>;
   // As in `requestSiblingRealm`: the lock tells whether a server is there, not the clock.
   // One that began to listen after the dial never got its `open`: Node had refused by then.
@@ -115,6 +124,7 @@ export function openWebSocketClientUpgrade(
   const serverDied = (): void => {
     cleanup();
     if (opened) WebSocketClientSocket.receiveClose(socket, 1006);
+    else if (reply) reply.end();
     else opts.onFailure(connectionReset());
   };
   const cleanup = (): void => {
@@ -137,6 +147,20 @@ export function openWebSocketClientUpgrade(
     }
   };
 
+  /** Read as any answer of a server is. */
+  const refused = (bytes: Uint8Array): void => {
+    if (!reply) {
+      reply = new Reply(opts.method, 64 * 1024, { whole: cleanup, gone: cleanup });
+      reply.response.then(opts.onResponse, opts.onFailure);
+    }
+    try {
+      reply.write(bytes);
+    } catch (err) {
+      cleanup();
+      opts.onFailure(err as Error);
+    }
+  };
+
   const onMessage = (event: MessageEvent): void => {
     const frame = event.data as WebSocketBridgeFrame;
     if (!frame || frame.cid !== cid) return;
@@ -147,30 +171,30 @@ export function openWebSocketClientUpgrade(
       onRealmDeath(frame.realm, over.signal, serverDied);
       return;
     }
-    if (frame.type === 'open-ack' && !opened) {
-      accepted = opened = true;
+    if ((frame.type === 'open-ack' || frame.type === 'reply') && !opened) {
+      accepted = true;
       clearTimeout(timer);
-      activeChannel =
-        channels.find((channel) => channel === event.currentTarget) ??
-        activeChannel ??
-        channels[0] ??
-        null;
+      activeChannel ??=
+        channels.find((channel) => channel === event.currentTarget) ?? channels[0] ?? null;
       closeInactiveChannels();
-      const responseHeaders: Record<string, string> = {
-        connection: 'Upgrade',
-        upgrade: 'websocket',
-        'sec-websocket-accept': createWebSocketAccept(key),
-      };
-      if (frame.protocol) responseHeaders['sec-websocket-protocol'] = frame.protocol;
-      opts.onUpgrade(
-        {
-          statusCode: 101,
-          statusMessage: 'Switching Protocols',
-          headers: responseHeaders,
-        },
-        socket,
-        Buffer.alloc(0),
-      );
+      if (frame.type === 'reply' && frame.data instanceof Uint8Array) {
+        refused(frame.data);
+        return;
+      }
+      const head = typeof frame.data === 'string' ? frame.data : switchingHead(key, frame.protocol);
+      const { statusMessage, raw } = parseResponseHead(head);
+      if (headerOverflow(statusMessage, raw, maxHeaderSize)) {
+        cleanup();
+        opts.onFailure(headerOverflowError());
+        return;
+      }
+      opened = true;
+      opts.onUpgrade(upgradeResponse(statusMessage, raw, socket), socket, Buffer.alloc(0));
+      return;
+    }
+    if (frame.type === 'plain' && !opened) {
+      cleanup();
+      opts.onResponse();
       return;
     }
     if (frame.type === 'msg' && opened && frame.data !== undefined) {
@@ -180,11 +204,8 @@ export function openWebSocketClientUpgrade(
     if (frame.type === 'close' && frame.from === 'server') {
       if (!opened) {
         cleanup();
-        const reason = frame.reason || 'websocket upgrade rejected';
-        // The bridge carries no refusal's status: no error code of Node's fits one.
-        opts.onFailure(
-          HANDSHAKE_REFUSALS.has(reason) ? new Error(reason) : connResetException(reason),
-        );
+        if (reply) reply.end();
+        else opts.onFailure(connResetException('socket hang up'));
         return;
       }
       if (frame.code === 1006) over.abort();
@@ -200,8 +221,8 @@ export function openWebSocketClientUpgrade(
       type: 'open',
       cid,
       url: wsUrl,
-      ...(origin === undefined ? {} : { origin }),
-      key,
+      // The bridge has no compression: its server gets no offer of it (`net/ws-permessage-deflate`).
+      headers: opts.sent.filter(([name]) => !/^sec-websocket-extensions$/i.test(name)).flat(),
       protocols,
       realm: REALM,
     });
@@ -285,21 +306,8 @@ export function openNativeWebSocketClientUpgrade(opts: UpgradeOptions): {
 
   const onOpen = (): void => {
     opened = true;
-    const responseHeaders: Record<string, string> = {
-      connection: 'Upgrade',
-      upgrade: 'websocket',
-      'sec-websocket-accept': createWebSocketAccept(key),
-    };
-    if (native.protocol) responseHeaders['sec-websocket-protocol'] = native.protocol;
-    opts.onUpgrade(
-      {
-        statusCode: 101,
-        statusMessage: 'Switching Protocols',
-        headers: responseHeaders,
-      },
-      socket,
-      Buffer.alloc(0),
-    );
+    const { statusMessage, raw } = parseResponseHead(switchingHead(key, native.protocol));
+    opts.onUpgrade(upgradeResponse(statusMessage, raw, socket), socket, Buffer.alloc(0));
   };
 
   const onMessage = (event: MessageEvent): void => {
@@ -334,6 +342,16 @@ export function openNativeWebSocketClientUpgrade(opts: UpgradeOptions): {
   native.addEventListener('error', onError);
   socket.once('close', cleanup);
   return { socket, cleanup };
+}
+
+function upgradeResponse(statusMessage: string, raw: string[], socket: WebSocketClientSocket) {
+  const res = new IncomingMessage(socket);
+  Object.assign(res, { statusCode: 101, statusMessage, upgrade: true, method: null });
+  Object.assign(res, { httpVersion: '1.1', httpVersionMajor: 1, httpVersionMinor: 1 });
+  res._addHeaderLines(raw, raw.length);
+  res.complete = true;
+  res.push(null);
+  return res;
 }
 
 function toNativeWebSocketPayload(data: WsMessage): string | ArrayBuffer {

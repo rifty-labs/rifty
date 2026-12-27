@@ -358,7 +358,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
             type: 'open',
             cid: this.__cid,
             url: this.__frameUrl,
-            origin: this.__frameOrigin,
+            headers: ['Origin', this.__frameOrigin],
             protocols: this.__protocols,
             realm: realm
           });
@@ -433,6 +433,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
         emit(this, new MessageEvent('message', { data: messageDataForBinaryType(f.data, this.binaryType) }));
         return;
       }
+      if (f.type === 'reply') return this.__lost();
       if (f.type === 'close' && f.from === 'server') {
         if (this.readyState === RiftyBridgeWebSocket.CLOSED) return;
         var closeCode = f.code === undefined ? 1000 : f.code;
