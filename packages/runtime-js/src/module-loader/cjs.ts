@@ -83,7 +83,7 @@ export interface CjsLoaderDeps {
   /** Node's `Module._cache`: the one `require.cache` object, keyed by filename. */
   readonly cjsCache: Record<string, CjsModule>;
   /** `cjsCache` got this module. */
-  published(id: string, module: CjsModule): void;
+  published(resolved: ResolvedModule, module: CjsModule): void;
   /** The entry `id` runs as Node's main module: returns its installer once. */
   claimMain?(id: string): ((module: CjsModule) => void) | undefined;
   /** This generation's `Module.prototype`: CJS records inherit it (`builtins/module.ts`). */
@@ -394,7 +394,7 @@ export function executeCjs(
   const asMain = deps.claimMain?.(resolved.id);
   const moduleObject = initialiseCjsRecord(record, deps, asMain === undefined ? parent : null);
   cache[resolved.id] = moduleObject;
-  deps.published(resolved.id, moduleObject);
+  deps.published(resolved, moduleObject);
   asMain?.(moduleObject);
   record.state = 'loading';
   if (asMain === undefined) attachCjsChild(parent, moduleObject);

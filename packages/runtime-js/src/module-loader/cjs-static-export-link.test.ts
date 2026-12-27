@@ -396,6 +396,22 @@ describe('CJS static export link validation', () => {
     expect(second).not.toHaveProperty('fresh');
   });
 
+  it('names a file by the text it ran when a conditional re-export had read an older one', async () => {
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({
+      '/work/leaf.cjs': 'exports.old = 1;',
+      '/work/value.cjs': "if (globalThis.never) module.exports = require('./leaf.cjs');",
+      '/work/again.cjs':
+        "delete require.cache[require.resolve('./leaf.cjs')]; exports.ran = require('./leaf.cjs');",
+    });
+    const loader = createModuleLoader(vfs, { cwd: '/work' });
+    await loader.import('./value.cjs', '/work/entry.mjs');
+    vfs.loadFixture({ '/work/leaf.cjs': 'exports.fresh = 2;' });
+    await loader.import('./again.cjs', '/work/entry.mjs');
+
+    expect(await loader.import('./leaf.cjs', '/work/entry.mjs')).toMatchObject({ fresh: 2 });
+  });
+
   it('reads a rewritten file anew once `require` has loaded it again', async () => {
     const vfs = new MemoryFsSync();
     vfs.loadFixture({

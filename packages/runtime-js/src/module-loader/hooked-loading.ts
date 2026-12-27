@@ -82,6 +82,8 @@ interface CjsLoadState {
   url?: string | undefined;
   format?: string | null | undefined;
   source?: string | undefined;
+  /** `load` hooks gave the source: only that one Node keeps with the module. */
+  kept?: boolean;
 }
 
 export interface HookedLoadingSeams {
@@ -339,6 +341,7 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
     const result = loadCjs(state.url, filename, state.format);
     if (result.format !== undefined) state.format = result.format;
     state.source = result.source as string;
+    state.kept = hooks.loads;
     return state;
   }
 
@@ -616,11 +619,10 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
       const script = registeredExtension(id, seams.deps()) === '.js';
       if (format !== 'commonjs' && (isLoaderBuiltin(id) || !script)) return null;
       const read = (): ResolvedModule => {
-        // Node keeps the text a module ran with, and reads its names from that.
         const shown = visibleModule(seams.deps().cjsCache, id);
         const ran = shown && states.get(shown);
-        const state = ran?.source === undefined ? readState({ url, format }, id) : ran;
-        if (state !== ran) readAhead.set(id, state);
+        const state = ran?.kept ? ran : readState({ url, format }, id);
+        if (!shown) readAhead.set(id, state);
         const kind = state.format === 'module' ? 'esm' : 'cjs';
         return { id, kind, source: state.source as string, packageRoot: null, hooked: false };
       };

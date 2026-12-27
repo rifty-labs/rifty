@@ -29,11 +29,20 @@ const c: ParityCase = {
     await import('./again-a.cjs?1');
     for (const file of ['a', 'b', 'c']) delete cache[resolve('./again-' + file + '.cjs')];
     await import('./again.mjs').catch((error) => console.log(error.name));
+    const require = createRequire(import.meta.url);
+    require('./before.cjs');
+    registerHooks({ resolve: (specifier, context, nextResolve) => nextResolve(specifier, context) });
+    require('./resolved.cjs');
+    require('./getter-hit.cjs');
+    const hit = cache[resolve('./getter-hit.cjs')];
+    Object.defineProperty(cache, hit.filename, { get: () => hit, configurable: true });
+    console.log((await import('./getter-hit.cjs')).old);
+    delete cache[hit.filename];
     let edits = 0;
     let changed = 'none';
     registerHooks({
       load(url, context, nextLoad) {
-        if (url.endsWith(changed))
+        if (url.replace('?2', '').endsWith(changed))
           return { format: 'commonjs', source: 'exports.fresh = 2;', shortCircuit: true };
         if (url.endsWith('/refused.cjs')) throw new Error('hook');
         if (/(once|shared|ran)\\.cjs$/.test(url)) console.log(url.split('/').pop(), context.conditions.includes('import'));
@@ -50,9 +59,18 @@ const c: ParityCase = {
     await import('./evicted-by.cjs');
     delete cache[resolve('./evicted.cjs')];
     changed = '/evicted.cjs';
-    console.log(createRequire(import.meta.url)('./evicted.cjs').fresh);
+    console.log(require('./evicted.cjs').fresh);
     await import('./evicted.mjs').catch((error) => console.log(error.name));
-    createRequire(import.meta.url)('./ran.cjs');
+    changed = '/resolved.cjs';
+    await import('./resolved.mjs').catch((error) => console.log(error.name));
+    changed = '/getter-hit.cjs';
+    console.log((await import('./getter-hit.cjs?2')).fresh);
+    await import('./before-by.cjs');
+    delete cache[resolve('./before.cjs')];
+    changed = '/before.cjs';
+    console.log(require('./before.cjs').fresh);
+    console.log((await import('./before-again.cjs')).fresh);
+    require('./ran.cjs');
     changed = '/ran.cjs';
     console.log((await import('./ran-by.cjs')).old);
     for (const turn of [1, 2, 3]) {
@@ -98,6 +116,13 @@ const c: ParityCase = {
       'evicted.cjs': 'exports.old = 1;',
       'evicted-by.cjs': 'module.exports = require("./evicted.cjs");',
       'evicted.mjs': 'import { fresh } from "./evicted.cjs"; console.log(fresh);',
+      'before.cjs': 'exports.old = 1;',
+      'before-by.cjs': 'module.exports = require("./before.cjs");',
+      'before-again.cjs': 'module.exports = require("./before.cjs");',
+      'resolved.cjs': 'module.exports = { fresh: 1 };',
+      'resolved-by.cjs': 'module.exports = require("./resolved.cjs");',
+      'resolved.mjs': 'import { fresh } from "./resolved-by.cjs"; console.log(fresh);',
+      'getter-hit.cjs': 'exports.old = 1;',
       'ran.cjs': 'exports.old = 1;',
       'ran-by.cjs': 'module.exports = require("./ran.cjs");',
       'leaf.foo': 'exports.before = 1;',

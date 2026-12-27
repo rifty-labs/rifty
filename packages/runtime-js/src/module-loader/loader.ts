@@ -198,7 +198,7 @@ function createModuleLoaderCore(
       const held = registry.get(filename);
       try {
         return executeCjs(
-          { id: filename, kind, source: '', packageRoot: null },
+          { id: filename, kind, source: '', packageRoot: null, hooked: false },
           {
             ...deps,
             // The module an `import` holds keeps its record.

@@ -45,8 +45,6 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
 - `x.js` imported by three URLs as CommonJS, then an ES module, then CommonJS again: the third gives the second's exports;
   Node the first's (`require.cache` still has it).
 - `x.js` that ran as CommonJS, rewritten to ES module text that does not parse, by a new URL: the old exports; Node `SyntaxError`.
-- a CommonJS file that re-exports an edited one: evicted from `require.cache` alone and imported by a new URL, it takes the
-  names of the edited text; Node keeps those of the run.
 - a typeless `.ts` that failed under `import` and was mended: `require` runs the new text; Node repeats the failure.
 - `import(import.meta.filename)` or `import.meta.resolve` of it in a file whose path has `#`, `?` or `%` names the file, as
   the entry's path does; Node reads a URL.
@@ -57,13 +55,14 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
 - a `.cts` file that `import` loaded names its frames by path; Node by `file://` URL (a `.cjs` one: path, both).
 - a nameless function inside an `export default` expression (`[() => {}]`, `(0, () => {})`) reads `__slots.default` in
   its frames, Node no name; in `{ plugins: [() => {}] }` `__slots.default.plugins`, Node `Array.plugins`.
-- after a failed link (`import { nope } from './b.cjs'`), a file that never ran keeps the names read for it until its own
-  text changes. Node keeps them in `require.cache`, so `delete require.cache[…]` drops them: once a file `./b.cjs`
-  re-exports is edited and both entries are deleted, `import('./b.cjs?2')` has the old names here and the new ones in Node;
-  under a hook also when `./b.cjs` itself is edited. The reverse with `require.extensions['.x']` registered between two
-  imports. Under a hook, after such an error or in a `require` cycle, a re-export may ask `load` once more. Main before
-  PR #1718 answered as Node in 5 of 6 000 random module graphs without hooks and 7 of 6 000 under one where the loader
-  now does not, and the other way round in 1 372 and 2 414.
+- a CommonJS file whose names were read but which never ran (`import { nope } from './b.cjs'` failed; `if (prod)
+  module.exports = require('./b.cjs')`) keeps those names until its own text changes. Node keeps them in `require.cache`, so
+  `delete require.cache[…]` drops them: the link failed, a file `./b.cjs` re-exports is edited, both entries are deleted,
+  `import('./b.cjs?2')` has the old names here and the new ones in Node; under a hook also when `./b.cjs` itself is
+  edited. The reverse with `require.extensions['.x']` registered between two imports. Under a hook, after an error or in a
+  `require` cycle, a re-export may ask `load` once more or once less. Main before PR #1718 answered as Node in 7 of 9 000
+  random module graphs without hooks and 14 of 9 000 under one where the loader now does not, and the other way round in
+  1 983 and 3 447.
 
 Loud (throws where Node loads, or Node's error under another text):
 
@@ -98,8 +97,6 @@ Loud (throws where Node loads, or Node's error under another text):
   get it (PR #1208 review).
 - `_compile` gets a CommonJS `.ts`/`.cts` text without its BOM and any text without its `#!` line; Node keeps both (PR #1208,
   #1720 reviews).
-- a CommonJS `.ts` with `export type` evicted from `require.cache` but not changed keeps the export names of its first
-  read; Node reads them anew (PR #1208 review).
 - `import(f)` in the tick of `Module.runMain(f)`, `f` a typeless `.ts` with ES module syntax: an empty namespace; Node the
   module's (`.js` as Node) (PR #1208 review).
 - `require` of an ES module `.ts` that imports a name from a CommonJS `.ts` with an `import type`: works; Node `SyntaxError`, the

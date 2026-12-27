@@ -57,8 +57,8 @@ export interface CjsInteropAuthority {
   primeSyncImport(resolved: ResolvedModule): Record<string, unknown>;
   /** Whether an `import()` or a static import has this module's namespace. */
   imported(key: string): boolean;
-  /** `require.cache` got this module: names read before are its own from now on. */
-  published(id: string, module: CjsModule): void;
+  /** `require.cache` got this module, about to run `resolved`: names read before are its own. */
+  published(resolved: ResolvedModule, module: CjsModule): void;
   invalidate(id?: string): void;
   /** Node `module.syncBuiltinESMExports()` over this generation's builtin namespaces. */
   syncBuiltinExports(): void;
@@ -214,6 +214,8 @@ export function createCjsInteropAuthority(options: {
     names: ReadonlySet<string>,
   ) => {
     file.names = names;
+    // Left where the module came from a guest's getter on `require.cache`.
+    namesAhead.delete(resolved.id);
     return cjsNamespaceFor(
       resolved.suffix === undefined
         ? record
@@ -353,9 +355,12 @@ export function createCjsInteropAuthority(options: {
   return {
     staticImportNames,
     imported: (key) => importJobs.has(key) || fileNamespaces.get(key)?.loaded !== undefined,
-    published(id, module) {
+    published(resolved, module) {
+      const { id, hooked, source, written = source } = resolved;
       const ahead = namesAhead.get(id);
-      if (ahead) keptNames.set(module, ahead.names);
+      // Another text of the file: Node had the names on a module the program has evicted since.
+      if (ahead && (hooked !== undefined || ahead.written === written))
+        keptNames.set(module, ahead.names);
       namesAhead.delete(id);
     },
     importBuiltin,
