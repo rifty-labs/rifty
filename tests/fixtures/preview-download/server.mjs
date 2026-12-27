@@ -1,6 +1,7 @@
 // What a link with `download` can meet: names, errors, redirects, a body that comes in parts.
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { gzipSync } from 'node:zlib';
 
 const files = {
   plain: { 'content-type': 'text/csv' },
@@ -18,6 +19,13 @@ const files = {
   html: { 'content-type': 'text/html' },
   untyped: {},
   empty: { 'content-type': 'text/csv' },
+};
+const coded = gzipSync('body of coded');
+const codings = {
+  coded: { 'content-type': 'text/csv' },
+  sized: { 'content-type': 'text/csv', 'content-length': coded.length },
+  codedhtml: { 'content-type': 'text/html' },
+  archive: { 'content-type': 'application/gzip' },
 };
 const port = Number(process.argv[2]);
 const asked = [];
@@ -49,6 +57,8 @@ createServer(async (req, res) => {
     res.write('half');
     return setTimeout(() => res.destroy(), 100);
   }
+  if (name in codings)
+    return res.writeHead(200, { ...codings[name], 'content-encoding': 'gzip' }).end(coded);
   res.writeHead(200, files[name] ?? {});
   if (name === 'slow') {
     for (let part = 0; part < 8; part++) {
