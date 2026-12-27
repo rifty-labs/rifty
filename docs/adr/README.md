@@ -163,6 +163,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0681 | process.cpuUsage() sums a program's running time |
 | 0683 | A module's rewrite keeps its lines, and one record gives its frames Node's columns and names |
 | 0684 | npm image carries the loader analysis of its files |
+| 0686 | An ES module is one instance per URL; its path stays its file |
 
 ### runtime-wasi
 
@@ -520,6 +521,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0625 | Isolate guest crypto.subtle runs over Node WebCrypto through per-call opaque host key handles |
 | 0626 | Capture sandbox end state through load-time primordials over private closure state |
 | 0650 | Rifty npm first, the original npm answers the rest |
+| 0691 | A program of startBin that ends itself ends its Worker with an exit code |
 
 ## Superseded (removed)
 
@@ -593,6 +595,7 @@ superseded.
 | 0309 note 2026-12-24 «without `fsync` a tab closed before the scripts loses it» | 0682 / note 2026-12-26 (§Corrections) | a program's fsync lifts the hold for the ops before it: the next spaced batch, partial tree with it |
 | 0399 §3 «Ordinary transitive children receive no addition exemption» | note 2026-12-26 (§Corrections) | a lock entry not on disk that only rifty's twins and picks ask for is admitted; on disk, still refused |
 | 0387 «New paths are permitted only for …» | 0399 / note 2026-12-26 (§Corrections) | plus that entry; caller pins stay exact |
+| 0652 §4 (without hooks a URL's query is dropped; `url-instance`) | 0686 / note 2026-12-26 (§Corrections) | one instance per URL everywhere |
 | 0652 §5 (TypeScript text from a hook is a named gap) | 0680 / note 2026-12-25 (§Corrections) | the loader strips it, as Node does |
 | 0345 «Node v24.0.0 values»; §Consequences «honesty question remains» | note 2026-12-23 (§Corrections) | the claimed release is v24.16.0, the parity oracle; the question is closed |
 | 0164 «impersonation tracks the target (`24.0.0`)», honesty question pending | 0345 / note 2026-12-23 (§Corrections) | the oracle's exact release, v24.16.0 |

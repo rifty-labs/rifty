@@ -395,18 +395,21 @@ async function startInstalledBin(
       {
         onOutput: (chunk, stream) => self.postMessage({ type: stream, chunk }),
         // Its failure closes the Worker: what the bin wrote is saved first, as after a `runBin`.
-        saveWrites: () =>
-          flushMirror().catch((failure: Error) =>
+        saveWrites: (limit) =>
+          Promise.race([flushMirror(), limit]).catch((failure: Error) =>
             self.postMessage({ type: 'stderr', chunk: `[rifty] ${failure.message}\n` }),
           ),
       },
     );
     residentPort = started.port;
-    void started.completion.catch((error: unknown) => {
-      queueMicrotask(() => {
-        throw error;
-      });
-    });
+    // Its Worker ends with it, as a process does: the port and every open answer go with the realm.
+    started.exited.then(
+      (exitCode) => closeToolchainWorker({ exitCode }),
+      (error: unknown) =>
+        queueMicrotask(() => {
+          throw error;
+        }),
+    );
     return { port: started.port };
   } finally {
     releaseSandboxToolchainResidentTransition();
@@ -675,7 +678,7 @@ function onToolchainMessage(event: MessageEvent<{ type?: unknown; request?: unkn
           error !== programFailure &&
           error !== startBinRefusal
         ) {
-          closeToolchainWorker(serializeRuntimeError(error));
+          closeToolchainWorker({ error: serializeRuntimeError(error) });
         } else
           post({
             id: request.id,
@@ -754,13 +757,13 @@ export function startNoCoiOwner(entryComposition: NoCoiOwnerComposition): void {
 function installToolchainCloseSignal() {
   const nativeClose = self.close.bind(self);
   let signalled = false;
-  const close = (error?: SerializedRuntimeError): void => {
+  const close = (end: { error?: SerializedRuntimeError; exitCode?: number } = {}): void => {
     if (!signalled) {
       signalled = true;
       self.postMessage({
         type: 'toolchain-terminal',
         reason: 'closed',
-        ...(error === undefined ? {} : { error }),
+        ...end,
       });
     }
     nativeClose();

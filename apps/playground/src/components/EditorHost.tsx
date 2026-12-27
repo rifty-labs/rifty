@@ -121,7 +121,24 @@ export function EditorHost(props: EditorHostProps) {
 
   const core = createEditorHostCore(props, {
     getEditor: () => editor,
-    getDiffEditor: () => diffEditor,
+    getDiffEditor(mode) {
+      if (mode === 'ensure' && !diffEditor && diffContainer) {
+        diffEditor = monaco.editor.createDiffEditor(diffContainer, {
+          theme: 'rifty-dark',
+          automaticLayout: true,
+          minimap: { enabled: false },
+          fontSize: 12.5,
+          lineHeight: 21,
+          fontFamily: MONO_FONT_STACK,
+          fontLigatures: true,
+          renderSideBySide: true,
+          scrollBeyondLastLine: false,
+          overviewRulerLanes: 0,
+          hideCursorInOverviewRuler: true,
+        });
+      }
+      return diffEditor;
+    },
     getDirtyGutter: () => dirtyGutterDecorations,
   });
 
@@ -153,21 +170,6 @@ export function EditorHost(props: EditorHostProps) {
       scrollbar: { verticalScrollbarSize: 10, horizontalScrollbarSize: 10 },
     });
     dirtyGutterDecorations = editor.createDecorationsCollection();
-    if (diffContainer) {
-      diffEditor = monaco.editor.createDiffEditor(diffContainer, {
-        theme: 'rifty-dark',
-        automaticLayout: true,
-        minimap: { enabled: false },
-        fontSize: 12.5,
-        lineHeight: 21,
-        fontFamily: MONO_FONT_STACK,
-        fontLigatures: true,
-        renderSideBySide: true,
-        scrollBeyondLastLine: false,
-        overviewRulerLanes: 0,
-        hideCursorInOverviewRuler: true,
-      });
-    }
     editorOpenerDisposable = monaco.editor.registerEditorOpener({
       openCodeEditor(source, resource, selectionOrPosition) {
         if (!editor || source !== editor) return false;

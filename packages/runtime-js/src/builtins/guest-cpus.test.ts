@@ -81,6 +81,10 @@ describe('guest CPU count (ADR-0629)', () => {
     expect(availableParallelism()).toBe(2);
     expect(cpus()).toHaveLength(2);
     expect(() => after?.get?.call({})).toThrow(new TypeError('Illegal invocation'));
+    // A test environment (vitest's jsdom) puts its own `navigator` on the global.
+    vi.stubGlobal('navigator', { hardwareConcurrency: 1 });
+    expect(availableParallelism()).toBe(2);
+    vi.stubGlobal('navigator', navigator);
     Object.defineProperty(globalThis, TOOLCHAIN_REALM, { value: true, configurable: true });
     expect(navigator.hardwareConcurrency).toBe(1);
   });

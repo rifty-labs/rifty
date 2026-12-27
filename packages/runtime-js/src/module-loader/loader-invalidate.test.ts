@@ -87,6 +87,22 @@ describe('ModuleLoader.invalidate(id?)', () => {
     expect(loader.require('./m.js', '/entry.js')).toBe('v2');
   });
 
+  it.each([
+    ['/m.cjs', 'module.exports = 1;', 'module.exports = 2;'],
+    ['/m.json', '1', '2'],
+  ])('targeted invalidate of %s drops the instances of all its URLs', async (file, one, two) => {
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({ [file]: one });
+    const loader = createModuleLoader(vfs);
+    const read = async (query: string) => (await loader.import(`.${file}${query}`)).default;
+    expect([await read(''), await read('?a'), await read('?b#c')]).toEqual([1, 1, 1]);
+
+    vfs.loadFixture({ [file]: two });
+    expect(await read('?a')).toBe(1);
+    loader.invalidate(file);
+    expect([await read(''), await read('?a'), await read('?b#c')]).toEqual([2, 2, 2]);
+  });
+
   it('invalidate during a CommonJS load: that import keeps its run, the next one runs the file', async () => {
     const vfs = new MemoryFsSync();
     vfs.loadFixture({
