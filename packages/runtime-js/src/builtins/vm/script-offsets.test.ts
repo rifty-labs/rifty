@@ -58,12 +58,8 @@ describe('vm offsets outside the host realm', () => {
     );
     expectGap(() => runInNewContext('1', {}, { columnOffset: 1 }), 'vm.runInContext.columnOffset');
     expectGap(
-      () => compileFunction('return 1', [], { lineOffset: 1 }),
-      'vm.compileFunction.lineOffset',
-    );
-    expectGap(
-      () => compileFunction('return 1', [], { columnOffset: -1 }),
-      'vm.compileFunction.columnOffset',
+      () => compileFunction('return 1', [], { parsingContext: createContext({}) }),
+      'vm.compileFunction.parsingContext',
     );
   });
 

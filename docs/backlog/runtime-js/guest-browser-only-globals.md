@@ -24,12 +24,20 @@ ADR-0675 §7 hides `XMLHttpRequest` from a module there that asks for it by its 
 `importScripts`, `WorkerGlobalScope` and the rest, and `XMLHttpRequest` read off `globalThis` or by code run at global
 scope (`runtime.eval`'s text, `node -e`, `new Function`, `vm.runInThisContext`).
 
+2026-12-26 (probe of epic no-coi-composable-sandbox, Chromium 148): `EventSource` is the browser's class in the
+no-COI toolchain Worker (`runBin`), stock and the frontend-build set alike, and absent in their fork child (ADR-0675
+§1); Node v24.16.0 has no such global by default (`typeof EventSource` → `undefined`; `--experimental-eventsource`: `function`).
+
 2026-12-25 (#1533, Playwright's Chromium): `node main.js` with `console.log(globalThis)` shows the enumerable part.
 Node v24.16.0: `<ref *1> Object [global] {` and 15 names. rifty: `<ref *1> DedicatedWorkerGlobalScope {`, the
 browser's own names (`name`, `onmessage`, `postMessage`, `requestAnimationFrame`, `webkitRequestFileSystem`, …);
 `Buffer`, and no-COI `process`, are enumerable (Node's are not); COI also `__RIFTY_QUICKJS_WASM_URL`, no-COI
 `__riftyImport` and `Symbol(rifty.runtime-js.sandbox-toolchain.resident-transition.v1)`. Not enumerable, so not
 printed: `queueMicrotask`, `structuredClone`, `atob`, `btoa`, `crypto`, `navigator` (Node prints them).
+
+2026-12-26: jest 30.5.2's node environment is such a package. Its global inherits from the realm's, so
+`_global.scheduler` in `@sinonjs/fake-timers` 15.5.0 runs the browser's getter on another object: `Illegal invocation`,
+every test file of that environment (`npm-client/jest-30-native-resolver`).
 
 ## Question
 

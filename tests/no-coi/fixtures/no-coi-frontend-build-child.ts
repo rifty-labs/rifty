@@ -9,7 +9,6 @@ import {
   fetchAbsent,
   netAbsent,
   readlineAbsent,
-  registerBuiltins,
   vmAbsent,
   wasiAbsent,
   webStreamsAbsent,
@@ -25,27 +24,28 @@ import {
 import { createExecChildCommands } from '../../../packages/shell/src/exec-commands.ts';
 
 export function startFrontendBuildChild(zlib: BuiltinGroup): void {
-  registerBuiltins([
-    baseBuiltins,
-    childProcessBuiltins,
-    workerThreadsBuiltins,
-    readlineAbsent,
-    webStreamsAbsent,
-    vmAbsent,
-    wasiAbsent,
-    zlib,
-    netAbsent,
-  ]);
-  // No shell (row 5), as the owner's; `npx` is the npm image's when there is one, as stock's.
-  installChildCommandExecutor(
-    createExecChildCommands({ externalNpx: () => noCoiNpmImageUrl() !== undefined }),
-  );
-  // No net: no registry route to install. No Node fetch: its globals' stand-ins. No twin preparation
-  // (row 7): its absence, at each launch where the stock child takes its rules module.
-  installNoCoiChildWorker(
-    undefined,
-    fetchAbsent,
-    undefined,
-    async () => (await import('./no-coi-twins-absent.ts')).twinsAbsent,
-  );
+  installNoCoiChildWorker({
+    builtins: [
+      baseBuiltins,
+      childProcessBuiltins,
+      workerThreadsBuiltins,
+      readlineAbsent,
+      webStreamsAbsent,
+      vmAbsent,
+      wasiAbsent,
+      zlib,
+      netAbsent,
+    ],
+    // No shell (row 5), as the owner's; `npx` is the npm image's when there is one, as stock's.
+    installShell: () =>
+      installChildCommandExecutor(
+        createExecChildCommands({ externalNpx: () => noCoiNpmImageUrl() !== undefined }),
+      ),
+    // No net: no registry route to install. No Node fetch: its globals' stand-ins. No twin
+    // preparation (row 7): its absence, at each launch where the stock child takes its rules module.
+    installRegistry: undefined,
+    fetch: fetchAbsent,
+    portsHoldLoop: undefined,
+    prepareTwins: async () => (await import('./no-coi-twins-absent.ts')).twinsAbsent,
+  });
 }

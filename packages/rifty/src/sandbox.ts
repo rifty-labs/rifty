@@ -562,7 +562,7 @@ async function bootToolchainSandbox(
       try {
         return await target.toolchain.runBin(input, async () => {
           if (disposed || restarting || target !== current) return;
-          await (residentEnded ? renew() : replaceWorker({ stop: true })).catch((error) => {
+          await replaceWorker({ stop: true, forget: false }).catch((error) => {
             current.dispose();
             throw error;
           });
@@ -603,11 +603,11 @@ async function bootToolchainSandbox(
   }
 
   const restart = (restart: SandboxRestartOptions) => replaceWorker({ restart, flush: true });
-  /** For the next program: a server that has ended stays so, and `restart()` still knows it. */
-  const renew = () => replaceWorker({ restart: { preview: { src: '' } } });
 
   async function replaceWorker(
-    operation: { restart: SandboxRestartOptions; flush?: true } | { readonly stop: true },
+    operation:
+      | { restart: SandboxRestartOptions; flush?: true }
+      | { readonly stop: true; readonly forget?: false },
   ): Promise<SandboxRestartReport> {
     assertLive();
     if (restarting) throw restartBusyError();
@@ -629,11 +629,14 @@ async function bootToolchainSandbox(
           throw new TypeError('sandbox restart beforeStart must be a function');
         }
         relaunch = { preview, beforeStart };
-        const flushed = operation.flush ? flushBeforeRestart(current) : true;
-        if (flushed !== true && !(await flushed)) unflushedMarker = true;
-      } else {
-        residentRequest = null;
       }
+      // restart() and every stop (ADR-0377 corrections 2026-12-24/26); not the project replacement.
+      const flushed = 'stop' in operation || operation.flush ? flushBeforeRestart(current) : true;
+      if (flushed !== true && !(await flushed)) unflushedMarker = true;
+      // After the wait: a startBin answered during it is stopped too.
+      // `restart()` still knows a server that ended by itself, over a command too.
+      if ('stop' in operation && (operation.forget !== false || !residentEnded))
+        residentRequest = null;
 
       const currentActivation = current.snapshotToolchainState();
       if (currentActivation !== null) activation = currentActivation;
@@ -713,7 +716,7 @@ async function bootToolchainSandbox(
           }
           if (target !== current) return 'replaced';
           unflushedMarker = true;
-          await renew();
+          await replaceWorker({ restart: { preview: { src: '' } } });
           return 'replaced';
         },
       });

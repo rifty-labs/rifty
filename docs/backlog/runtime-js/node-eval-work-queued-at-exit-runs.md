@@ -102,6 +102,9 @@ still keeps the drain path (its print first).
 `'uncaughtException'` listener → rifty runs `tick` and `job` after `'exit'`, Node v24.16.0 neither. From an `EventTarget`
 listener (a `MessagePort`'s too) Node runs the tick before `'exit'`, the job never.
 
+2026-12-26 (PR #1708 review): the same for a throw of the main's own code: `Promise.resolve().then(job); throw e`, and
+`import('./m.mjs'); throw e` runs `m.mjs`; Node neither, exit 1 in both.
+
 2026-12-27 (ADR-0691 review): a no-COI `startBin` server. After `process.exit()` in a request a `finally` and a promise job
 of an `'exit'` listener still write files, which are saved; their output is dropped. Node 24.16.0 writes neither.
 

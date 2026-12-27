@@ -16,6 +16,10 @@ code: [packages/runtime-js/src/internal/message-port-sync.ts, packages/runtime-j
 the program's output. `@babel/node` 7.29.17 has no Worker and works. `@prettier/sync` 0.6.1 (through
 `make-synchronized` 0.8.0) has the same shape and ends with the same throw.
 
+2026-12-26, Chromium COI Workbench at `d6eca04747`: `npx babel-node -e "console.log([1,2].at(-1))"` prints `2`
+in Node v24.16.0; rifty exits 1 with the throw, from `@babel/register/lib/index.js:111`. In the same project
+`npx babel src --out-dir lib` and `npx gulp` work.
+
 ## Next
 
 Owner runtime-js. Give the pair its log when `Worker#postMessage` lists the port, as the constructor
