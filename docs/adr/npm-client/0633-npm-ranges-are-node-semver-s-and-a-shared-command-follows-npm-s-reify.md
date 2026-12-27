@@ -44,9 +44,9 @@ Oracle: npm 11.21.3 / Node 24.16.0,
   launcher, or of a deleted holder, as changed; rifty only a package whose own
   directory is gone. A launcher that the lock of this install does not name (lock
   replaced or deleted) stays. A directory a removal left behind counts as installed
-  once a restored lock names it. In a tree
-  real npm wrote, the link is known by the text behind it: claimants whose files are
-  equal (two `typescript` versions, one under an alias) go by path order.
+  once a restored lock names it.
+- The link target names the holder even for byte-identical programs. For a regular
+  file only the exact npm-client launcher identifies a holder (ADR-0596 §7).
 - rifty's lock entry for a substitution's twin (`esbuild-wasm`, `sass`) has no `bin`.
   Asked for by its own name, the twin has it read from its archive: `bin`, else
   `directories.bin`. No other package: npm reads neither when it installs.

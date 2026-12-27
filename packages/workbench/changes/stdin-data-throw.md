@@ -1,0 +1,1 @@
+- Without cross-origin isolation, `process.stdin` of a Node command gives a redirected file in chunks of up to 64 KiB; `fs.read(0)` reads as much as it asks. After a handled throw from a stdin data listener, the program's own redirected file waits for another read while a pipe keeps flowing. A child that inherits the file still gets it copied ahead and reads on.

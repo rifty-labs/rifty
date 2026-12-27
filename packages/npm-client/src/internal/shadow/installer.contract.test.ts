@@ -247,15 +247,21 @@ async function esbuildRegistry(
   return new EsbuildRegistry(tarball.bytes, tarball.integrity, options);
 }
 
-function adaptVfs(base: Vfs, writeFile: Vfs['writeFile']): Vfs {
+function adaptVfs(base: Vfs, check: (path: string) => void): Vfs {
   return {
     readFile: (path) => base.readFile(path),
     readFileText: (path, encoding) => base.readFileText(path, encoding),
-    writeFile,
+    async writeFile(path, data) {
+      check(path);
+      await base.writeFile(path, data);
+    },
     readdir: (path) => base.readdir(path),
     mkdir: (path, options) => base.mkdir(path, options),
     rm: (path, options) => base.rm(path, options),
-    symlink: (target, path) => base.symlink(target, path),
+    async symlink(target, path) {
+      check(path);
+      await base.symlink(target, path);
+    },
     readlink: (path) => base.readlink(path),
     stat: (path) => base.stat(path),
     exists: (path) => base.exists(path),
@@ -265,12 +271,13 @@ function adaptVfs(base: Vfs, writeFile: Vfs['writeFile']): Vfs {
   };
 }
 
-async function snapshotTree(vfs: Vfs, root: string): Promise<Record<string, Uint8Array>> {
-  const files: Record<string, Uint8Array> = {};
+async function snapshotTree(vfs: Vfs, root: string): Promise<Record<string, Uint8Array | string>> {
+  const files: Record<string, Uint8Array | string> = {};
   const visit = async (path: string): Promise<void> => {
     for (const entry of await vfs.readdir(path)) {
       const child = `${path}/${entry.name}`;
       if (entry.isDirectory) await visit(child);
+      else if (entry.isSymbolicLink) files[child.slice(root.length)] = await vfs.readlink(child);
       // a copy (`Buffer#slice` would alias the VFS bytes), one class for the byte tester
       else files[child.slice(root.length)] = new Uint8Array(await vfs.readFile(child));
     }
@@ -281,7 +288,7 @@ async function snapshotTree(vfs: Vfs, root: string): Promise<Record<string, Uint
   );
 }
 
-async function exactEsbuildProjectTree(): Promise<Record<string, Uint8Array>> {
+async function exactEsbuildProjectTree(): Promise<Record<string, Uint8Array | string>> {
   const vfs = new MemoryVfs();
   await vfs.mkdir('/project', { recursive: true });
   await install(
@@ -622,11 +629,10 @@ describe('esbuild-wasm registry-twin fault publication', () => {
       const base = new MemoryVfs();
       await base.mkdir('/project', { recursive: true });
       const reports: string[] = [];
-      const faultVfs = adaptVfs(base, async (path, bytes) => {
+      const faultVfs = adaptVfs(base, (path) => {
         if (path.endsWith(suffix)) {
           throw Object.assign(new Error(`${code}: ${suffix} write refused`), { code });
         }
-        await base.writeFile(path, bytes);
       });
 
       await expect(

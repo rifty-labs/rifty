@@ -4,15 +4,16 @@
  * default mode, `dereference` not applied below the top, a link copied as a link); every other copy
  * is Node's JS walk (`dereference` per entry, a directory gets its source's mode). A link copied as
  * a link points at its target resolved against the source (absolute) unless `verbatimSymlinks`.
+ * In `fs-cp.js`, the file the first copy reads (ADR-0640): `index.ts`.
  */
 import { VfsError, normalizePath } from '@riftydev/vfs/internal';
-import { mkdirSync, rmdirSync } from './fs-entry-ops.ts';
-import { fsError, toNodeFsError, withSyscall } from './fs-errors.ts';
-import { replacingFile } from './fs-fd.ts';
-import { asked, linked, pathToString, resolvePath, slashed } from './fs-path.ts';
-import { joinPath, syncMirror } from './fs-sync-mirror.ts';
-import { dirname, join } from './path.ts';
-import { currentUmask } from './process-umask.ts';
+import { mkdirSync, rmdirSync } from '../fs-entry-ops.ts';
+import { fsError, toNodeFsError, withSyscall } from '../fs-errors.ts';
+import { replacingFile } from '../fs-fd.ts';
+import { asked, linked, pathToString, resolvePath, slashed } from '../fs-path.ts';
+import { joinPath, syncMirror } from '../fs-sync-mirror.ts';
+import { dirname, join } from '../path.ts';
+import { currentUmask } from '../process-umask.ts';
 
 export interface CpOptions {
   recursive?: boolean;
@@ -41,10 +42,6 @@ interface Walk {
 type Kind = { isFile: boolean; isDirectory: boolean; isSymbolicLink?: boolean; mode?: number };
 
 const parent = (p: string): string => p.slice(0, p.lastIndexOf('/')) || '/';
-
-export function cpSync(src: string, dst: string, opts?: CpOptions): void {
-  copyPaths(src, dst, opts, false);
-}
 
 /** Node's `cpSyncCheckPaths` refusal of a directory (or, as Node 24 has it, a link) without `recursive`. */
 function notRecursive(src: string): Error {

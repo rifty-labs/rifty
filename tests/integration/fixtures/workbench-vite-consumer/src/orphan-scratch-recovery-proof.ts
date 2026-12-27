@@ -14,6 +14,9 @@ interface Seed {
   readonly directories: readonly string[];
   readonly files: readonly FileEntry[];
 }
+interface Payload extends Seed {
+  readonly links: readonly { readonly path: string; readonly target: string }[];
+}
 interface Snapshot {
   readonly packageJsonText: string;
   readonly entrySource: string;
@@ -64,7 +67,7 @@ export async function proveOrphanScratchRecovery(
 ): Promise<void> {
   const payloadResponse = await fetch('/orphan-payload.json');
   if (!payloadResponse.ok) throw new Error('Original producer orphan payload unavailable');
-  const payload = (await payloadResponse.json()) as Seed;
+  const payload = (await payloadResponse.json()) as Payload;
   const source = [
     textFile('orphan-only.txt', 'unproven orphan source bytes\n'),
     textFile('src/main.js', 'throw new Error("retained orphan must never run");\n'),
@@ -103,6 +106,7 @@ export async function proveOrphanScratchRecovery(
       seed.postMessage({
         namespace,
         directories,
+        links: payload.links,
         files: [
           ...files,
           textFile('.rifty/private.txt', 'private control must not be downloaded'),
@@ -172,14 +176,14 @@ export async function proveOrphanScratchRecovery(
         retainedId = id;
         const json = await workbench.playground.catalog.exportRetainedScratch(id);
         if (json.length > 48 * 1024 * 1024) throw new Error('Recovery JSON exceeded finite bound');
-        const archive = JSON.parse(json) as Seed & {
+        const archive = JSON.parse(json) as Payload & {
           format: string;
           version: number;
           root: string;
         };
         if (
           archive.format !== 'rifty-scratch-recovery' ||
-          archive.version !== 1 ||
+          archive.version !== 2 ||
           archive.root !== '/'
         )
           throw new Error('Recovery envelope leaked its physical storage identity');
@@ -192,6 +196,9 @@ export async function proveOrphanScratchRecovery(
           if (file.encoding !== 'base64' || expected.get(file.path) !== file.content)
             throw new Error(`Recovery changed ordinary file bytes: ${file.path}`);
         }
+        const linkText = ({ links }: Payload) =>
+          JSON.stringify(links.map(({ path, target }) => `${path} -> ${target}`).sort());
+        if (linkText(archive) !== linkText(payload)) throw new Error('Recovery changed links');
         if (
           JSON.stringify([...archive.directories].sort()) !==
           JSON.stringify([...directories].sort())

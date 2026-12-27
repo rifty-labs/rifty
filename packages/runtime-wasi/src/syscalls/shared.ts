@@ -26,6 +26,7 @@ export const E_NOSYS = 52;
 export const E_NOTDIR = 54;
 export const E_NOTEMPTY = 55;
 export const E_PERM = 63;
+export const E_XDEV = 75;
 export const E_NOTCAPABLE = 76;
 
 // path_open oflags (preview1)
@@ -291,6 +292,8 @@ export function errToWasiErrno(err: unknown): number {
         return E_NOTEMPTY;
       case 'ELOOP':
         return E_LOOP;
+      case 'EXDEV':
+        return E_XDEV;
     }
   }
   return E_INVAL;
