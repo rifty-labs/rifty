@@ -2183,6 +2183,8 @@ body {
   color: var(--rf-text-ghost);
 }
 .rf-palette__item {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 32px;
   display: flex;
   align-items: center;
   gap: 10px;

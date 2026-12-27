@@ -105,9 +105,10 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
     if (cursor() >= matches().items.length) setCursor(0);
   });
 
-  // Keep the highlighted row visible while arrowing through a long list.
+  // Preserve manual scroll on live list updates.
   createEffect(() => {
-    active();
+    cursor();
+    query();
     queueMicrotask(() => {
       listEl?.querySelector('[data-active="true"]')?.scrollIntoView({ block: 'nearest' });
     });
