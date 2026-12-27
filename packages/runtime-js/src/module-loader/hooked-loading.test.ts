@@ -62,7 +62,7 @@ describe('an ES module is one per URL under hooks', () => {
 });
 
 describe('named gaps under hooks', () => {
-  it('a second URL of a CommonJS file gives its one instance, as Node; a file out of `require.cache` is refused', async () => {
+  it('a second URL of a CommonJS file gives its one instance; out of `require.cache` it runs again', async () => {
     const loader = load({
       '/c.cjs': 'module.exports = {};',
       '/main.mjs': `import { createRequire } from 'node:module';\n${HOOKS}${PASS}
@@ -70,10 +70,10 @@ const require = createRequire(import.meta.url);
 const one = (await import('./c.cjs?1')).default;
 export const same = [one === (await import('./c.cjs?2')).default, one === require('./c.cjs')];
 delete require.cache[require.resolve('./c.cjs')];
-export const gone = await import('./c.cjs?3').catch((e) => e.feature);`,
+export const anew = one !== (await import('./c.cjs?3')).default;`,
     });
-    const { same, gone } = await loader.import('./main.mjs');
+    const { same, anew } = await loader.import('./main.mjs');
     expect(same).toEqual([true, true]);
-    expect(gone).toBe('module-loader.url-instance');
+    expect(anew).toBe(true);
   });
 });

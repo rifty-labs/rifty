@@ -2,9 +2,17 @@
  * One plain HTTP exchange, for `node:http`'s client and, through io's seam (`registerHttpExchange`),
  * Node's `fetch`.
  */
-import { type HttpExchange, type HttpExchangeRequest, isLoopbackUrl } from '@riftydev/io';
+import {
+  type HttpExchange,
+  type HttpExchangeRequest,
+  hasPortTable,
+  isLoopbackUrl,
+} from '@riftydev/io';
+import { wholeBody } from '@riftydev/io/internal/primitives';
 import { requestSiblingRealm } from '../cross-realm/loopback.ts';
 import { claimWon } from '../cross-realm/port-claim.ts';
+import { portHolder } from '../cross-realm/realm-life.ts';
+import { localServer } from '../port-registrations.ts';
 import { dispatchToPort, isPortBound } from '../registry.ts';
 import { connRefusedError } from './client-upgrade.ts';
 import { transportDecodedHeaders } from './decoded-headers.ts';
@@ -19,37 +27,40 @@ export function loopbackAddress(hostname: string): string {
   return hostname.includes(':') ? '::1' : '127.0.0.1';
 }
 
+export function requestOf({ url, method, headers, body, signal }: HttpExchangeRequest): Request {
+  const init: RequestInit & { duplex: 'half' } = {
+    method,
+    headers: headers as [string, string][],
+    body,
+    signal,
+    duplex: 'half',
+  };
+  return new Request(url, init);
+}
+
 /** This realm's registry, then a sibling realm that owns the port: never the machine's own loopback. */
 export async function exchangeWithPort(
   port: number,
   address: string,
   request: HttpExchangeRequest,
 ): Promise<Response> {
-  const { url, method, headers, body, signal } = request;
-  if (isPortBound(port) || (await claimWon(port))) {
-    const init: RequestInit & { duplex: 'half' } = {
-      method,
-      headers: headers as [string, string][],
-      body,
-      signal,
-      duplex: 'half',
-    };
-    return dispatchToPort(port, new Request(url, init));
-  }
+  if (isPortBound(port) || (await claimWon(port))) return dispatchToPort(port, requestOf(request));
   const refused = connRefusedError(address, port);
   return requestSiblingRealm(port, request, CROSS_REALM_PROBE_MS, refused);
 }
 
-/** Chromium streams no upload over HTTP/1.1. An abort does not wait for the rest of it. */
-async function wholeBody(
-  body: ReadableStream<Uint8Array>,
-  signal: AbortSignal,
-): Promise<ArrayBuffer> {
-  signal.throwIfAborted();
-  return new Promise((resolve, reject) => {
-    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
-    new Response(body).arrayBuffer().then(resolve, reject);
-  });
+/**
+ * Who has `port` in the project (`portHolder`; 0: nobody), for a socket that connects before it asks
+ * anything.
+ */
+export async function portAnswers(port: number): Promise<number> {
+  if (await claimWon(port)) return localServer(port) ? 1 : 0;
+  const until = Date.now() + CROSS_REALM_PROBE_MS;
+  for (;;) {
+    const holder = await portHolder(port, hasPortTable());
+    if (holder || hasPortTable() || Date.now() > until) return holder;
+    await new Promise((resolve) => setTimeout(resolve, CROSS_REALM_PROBE_MS / 10));
+  }
 }
 
 export const exchangeHttp: HttpExchange = async (request) => {

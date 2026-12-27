@@ -5,6 +5,7 @@
  * never lets a hook failure through as a host error, stops all host timers at
  * `close()`, and `exitStatus` reads anything but an integer 0..255 as 1.
  */
+import { readFileSync } from 'node:fs';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it, vi } from 'vitest';
@@ -23,6 +24,7 @@ interface Functions {
   subtleRelease(keyId: unknown): void;
   subtleSupports(argsBytes: unknown): Uint8Array;
   memoryUsage(): Float64Array | undefined;
+  asset(name: unknown): Uint8Array;
 }
 interface Export {
   createHostBridge(hooks: {
@@ -94,6 +96,7 @@ const VALID: Readonly<Record<string, (v: unknown) => boolean>> = {
   'subtleRelease(keyId)': (v) =>
     Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 2 ** 31 - 1,
   'subtleSupports(bytes)': () => false,
+  'asset(name)': () => false,
 };
 
 /** Live host timers of this process. */
@@ -117,6 +120,7 @@ describe('createHostBridge argument validation (ADR-0558 §3)', () => {
       });
       // Nothing guest-callable beyond the contract.
       expect(Object.keys(functions).sort()).toEqual([
+        'asset',
         'call',
         'exhausted',
         'memoryUsage',
@@ -144,6 +148,7 @@ describe('createHostBridge argument validation (ADR-0558 §3)', () => {
         ['subtleStart(bytes)', (g) => functions.subtleStart('digest', g)],
         ['subtleRelease(keyId)', (g) => functions.subtleRelease(g)],
         ['subtleSupports(bytes)', (g) => functions.subtleSupports(g)],
+        ['asset(name)', (g) => functions.asset(g)],
       ];
       const bad: string[] = [];
       for (const g of GARBAGE) {
@@ -528,6 +533,47 @@ describe('per-guest host resources (ADR-0563 §7)', () => {
         throw new Error('/host/path');
       }),
     ).toThrow(/^isolate-host bridge: memoryUsage failed$/);
+  });
+
+  it('asset serves the files of its list and no path', async () => {
+    const { createHostBridge } = await load();
+    const { asset } = createHostBridge({ write: () => {}, fire: () => {} }).functions;
+    for (const name of [
+      '',
+      '.',
+      'bridge.ts',
+      'index.js',
+      'guest.js',
+      './brotli.wasm',
+      '../brotli.wasm',
+      '../src/bridge.ts',
+      'brotli.wasm/',
+      'brotli.wasm\0',
+      'BROTLI.WASM',
+      '/etc/passwd',
+      'file:///etc/passwd',
+      '__proto__',
+      ['brotli.wasm'],
+      { toString: () => 'brotli.wasm' },
+    ])
+      expect(() => asset(name), String(name)).toThrow(/^isolate-host bridge: asset: no such file$/);
+    // Known, but this module runs from `src`, where no build put it: named, without the host's path.
+    expect(() => asset('brotli.wasm')).toThrow(
+      /^isolate-host bridge: asset: brotli\.wasm is not beside the bridge's module$/,
+    );
+  });
+
+  it('asset gives each call its own copy of the built file', async () => {
+    const built = new URL('../dist/index.js', import.meta.url).href;
+    const { createHostBridge } = (await import(built)) as Export;
+    const { asset } = createHostBridge({ write: () => {}, fire: () => {} }).functions;
+    const file = readFileSync(
+      new URL('../../runtime-js/src/zlib-engine/generated/brotli.wasm', import.meta.url),
+    );
+    const first = asset('brotli.wasm');
+    expect(file.equals(first)).toBe(true);
+    first.fill(0);
+    expect(file.equals(asset('brotli.wasm'))).toBe(true);
   });
 
   carrier(

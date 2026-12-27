@@ -19,8 +19,9 @@ const HOST = {
   './errors.ts': ['ModuleLoadError'],
   './import-format-gap.ts': ['refuseImportFormat'],
   './import-url.ts': ['fileUrlToVfsPath'],
+  './json-module.ts': ['parseJsonModule'],
   './module-url.ts': ['filenameToUrl', 'mainImporter'],
-  './resolved-module-read.ts': ['isTypeScriptFile', 'nodeExtname'],
+  './resolved-module-read.ts': ['isTypeScriptFile', 'nodeExtname', 'packageTypeOf'],
   './resolver-profile.ts': ['withConditions'],
 };
 

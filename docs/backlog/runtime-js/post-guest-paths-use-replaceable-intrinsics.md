@@ -5,7 +5,7 @@ title: Runtime lifecycle work after guest code uses guest-replaceable intrinsics
 created: 2026-11-18
 why: The drain, keepalive and exit paths call `Map.prototype.get`, `Function.prototype.bind`, `Promise.prototype.constructor` and `process.emit` through the live globals, so guest code can change or hang its own run's outcome.
 sources: [docs/public/compat/isolate-host.md]
-code: [packages/io/src/builtin-registry.ts, packages/io/src/event-emitter.ts, packages/runtime-js/src/builtins/fs.ts, packages/vfs/src/path.ts, packages/runtime-js/src/builtins/fs-path.ts, packages/runtime-js/src/builtins/os.ts, packages/runtime-js/src/internal/event-loop-keepalive.ts, packages/runtime-js/src/builtins/timers.ts, packages/runtime-js/src/builtins/process-lifecycle-events.ts, packages/vfs/src/mirror/client.ts]
+code: [packages/io/src/builtin-registry.ts, packages/io/src/event-emitter.ts, packages/runtime-js/src/builtins/fs.ts, packages/vfs/src/path.ts, packages/vfs/src/links.ts, packages/runtime-js/src/module-loader/resolver.ts, packages/runtime-js/src/builtins/fs-path.ts, packages/runtime-js/src/builtins/os.ts, packages/runtime-js/src/internal/event-loop-keepalive.ts, packages/runtime-js/src/builtins/timers.ts, packages/runtime-js/src/builtins/process-lifecycle-events.ts, packages/vfs/src/mirror/client.ts]
 ---
 
 ## Context
@@ -30,6 +30,11 @@ Node v24.16.0 prints `42 42`. Rifty's parity runner (same code, `patchesSharedRe
 `dep.cjs` in `setup.files`) throws `Error: guest iterator` on the second require.
 Before the cache lookup, the caller stat reaches `MemoryFsSync.statSyncOrNull` →
 `normalizeAbsolute` → `packages/vfs/src/path.ts:19` (`normalizePath` iterates the split path).
+
+**Module resolution** (PR #1755, 2026-12-27): `require` and `import` call the live `String.prototype.startsWith` on the
+request (`module-loader/resolver.ts` `resolveFile`, `isRelativeSpecifier`) and the live `endsWith`/`includes` on every path
+looked up (`packages/vfs/src/links.ts` `physical`): a guest's replacement runs before the file is read and can move
+another onto it. The `package.json` lookup and the resolver's caches call none.
 
 COI (#825, Chromium 148): a guest wrapper of `Atomics.wait` installed in `'exit'` can broadcast from `awaitWorkerTermination` on natural exit of a direct guest leaf, as on explicit exit before #825.
 
@@ -324,11 +329,11 @@ existing sites rides the check's PR.
 
 **Module format classification and the import path** (PR #971, 2026-12-20, Node v24.16.0; rifty
 `createModuleLoader`). #971's own new reads take captured primordials (`hasEsmJob`,
-`isRefusedRequire`, `nodeExtname`, `refuseImportFormat`; isolate row `import of loaded CommonJS and
+`refusedRequire`, `nodeExtname`, `refuseImportFormat`; isolate row `import of loaded CommonJS and
 JSON after guest code deletes WeakMap.prototype.has / .get`). Still live, all on main `7e50610dc`:
 - re-import of a loaded ES module with `WeakMap.prototype.get` deleted: `esmJobs.get is not a
   function` (`esm-job-state.ts` `currentJob`); Node re-imports (`true`). Main the same;
-- `ModuleRegistry.get`/`set` (a `Map` behind every import and require), `defaultRequiredEsm.add`,
+- `ModuleRegistry.get`/`set` (a `Map` behind every import and require),
   and `vfs/src/path.ts` / `layered-fs-sync.ts` string methods: with `String.prototype.slice` deleted
   every import fails `p.slice is not a function` on main and head;
 - `resolved-module-read.ts` `kept.charCodeAt`, `text.replace` (BOM, shebang) at every read.

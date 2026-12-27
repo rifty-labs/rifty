@@ -15,6 +15,7 @@ import {
   normalizeEncoding,
   resistingOnceOptions,
   unknownEncodingError,
+  unpooledCopy,
   unpooledFromString,
 } from '@riftydev/io';
 import { asyncContext, runInFrame } from '@riftydev/io/internal';
@@ -43,7 +44,6 @@ import {
 } from './client-headers.ts';
 import {
   ClientSocket,
-  DirectSocket,
   TlsExchange,
   assertKeepAlive,
   assertNoDelay,
@@ -55,8 +55,8 @@ import {
   timerDuration,
 } from './client-socket.ts';
 import { rewriteForProxiedHttp } from './proxy-config.ts';
-import { RegistrySocket } from './registry-socket.ts';
 import { IncomingMessageFromFetch } from './request.ts';
+import { Socket } from './socket.ts';
 
 /** OutgoingMessage's `kHighWaterMark`: `getDefaultHighWaterMark()`; `options.highWaterMark` unread. */
 const HIGH_WATER_MARK = 64 * 1024;
@@ -77,7 +77,8 @@ function chunkBytes(chunk: unknown, encoding: unknown): Uint8Array {
     // Node writes the string itself (`decodeStrings: false`): never the pool.
     return unpooledFromString(chunk, enc);
   }
-  if (chunk instanceof Uint8Array) return chunk;
+  // The program may use its buffer again once the write is told done.
+  if (chunk instanceof Uint8Array) return unpooledCopy(chunk);
   throw invalidArgType('chunk', 'of type string or an instance of Buffer or Uint8Array', chunk);
 }
 
@@ -298,16 +299,17 @@ export class ClientRequest extends EventEmitter {
   }
 
   #socketError(socket: unknown): Error | undefined {
-    if (socket instanceof RegistrySocket) {
+    if (socket instanceof Socket && socket.outside) {
       socket.destroy();
       return new NotImplementedError(
         this.protocol === 'https:' ? 'tls.connect' : 'net.connect',
         'expected an active HTTP request of the same protocol',
       );
     }
-    if (socket instanceof DirectSocket) {
+    if (socket instanceof Socket) {
       const local = this.protocol === 'http:' && isLoopbackHost(this.host);
-      if (local && !this.#minted && !socket.used && !socket.destroyed) return;
+      if (local && !this.#minted && socket.free) return;
+      if (socket.raw) socket.destroy();
     } else if (socket && socket === this.#minted) return;
     else if (socket instanceof ClientSocket && !this.#minted)
       return socket.assignmentError(transportExchange.get(this)!);
@@ -317,7 +319,7 @@ export class ClientRequest extends EventEmitter {
   /** `_http_client.js:968`: accept a direct connection once, at assignment. */
   onSocket(socket: unknown, err?: unknown): void {
     if (!err) {
-      if (socket instanceof DirectSocket && socket === this.#minted) return;
+      if (socket instanceof Socket && socket === this.#minted) return;
       const refusal = this.#socketError(socket);
       if (refusal) return void this.onSocket(undefined, refusal);
       if (socket instanceof ClientSocket && !this.#minted)
@@ -690,6 +692,7 @@ export class ClientRequest extends EventEmitter {
   #closeBody(): void {
     if (this.#bodyClosed) return;
     this.#bodyClosed = true;
+    this.socket?.activity();
     this.#bodyController?.close();
   }
 

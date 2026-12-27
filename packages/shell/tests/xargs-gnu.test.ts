@@ -64,7 +64,7 @@ it('a command line has at most 128 KiB, and what the environment leaves of 2 MiB
     expect(one.exitCode).toBe(status);
   }
   const wide = await shell({ env: { A: '1' } }).run('xargs -s 9999999 true', { stdin: given() });
-  expect(wide.stderr).toBe('xargs: value 9999999 for -s option should be <= 2095100\n');
+  expect(wide.stderr).toBe('xargs: value 9999999 for -s option should be <= 2095093\n');
 });
 
 /** `slow NAME` ends when told; `log`: what started and ended. */

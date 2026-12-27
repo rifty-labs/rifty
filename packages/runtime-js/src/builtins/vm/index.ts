@@ -20,8 +20,8 @@ import {
   type CompiledScript,
   type ContextCodeGeneration,
   type ContextObject,
-  VM_CONTEXT,
   isVmContext,
+  vmContexts,
 } from './types.ts';
 
 /** The engine of a run in a context; one that is not Node's in every way leaves a telemetry hit. */
@@ -231,22 +231,19 @@ export function createContext<T extends Record<string, unknown> = Record<string,
   options?: CreateContextOptions,
 ): T {
   if (isVmContext(contextObject)) return contextObject as T;
+  const ordinary = contextObject === DONT_CONTEXTIFY;
+  if (!ordinary && contextObject !== undefined) assertObject(contextObject);
   const codeGeneration = normalizeContextCodeGeneration(options);
-  if (contextObject === DONT_CONTEXTIFY) {
+  const engine = selectEngine();
+  if (ordinary && !engine.createGlobal)
     throw new NotImplementedError(
       'vm.createContext.DONT_CONTEXTIFY',
-      "the vm engines contextify a given object only; handing out a fresh realm's own global is not supported",
+      'the quickjs engine contextifies a given object only',
     );
-  }
-  if (contextObject !== undefined) assertObject(contextObject);
-  const engine = selectEngine();
-  const context = (contextObject === undefined ? {} : contextObject) as T & ContextObject;
-  Object.defineProperty(context, VM_CONTEXT, {
-    configurable: false,
-    enumerable: false,
-    value: true,
-  });
-  engine.initContext(context, codeGeneration);
+  const context = (ordinary ? engine.createGlobal?.(codeGeneration) : (contextObject ?? {})) as T &
+    ContextObject;
+  if (!ordinary) engine.initContext(context, codeGeneration);
+  vmContexts.add(context);
   return context;
 }
 
