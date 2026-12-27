@@ -27,7 +27,7 @@ Legend: ✅ implemented and tested · ⚠️ partial / known caveat / exact-vers
 | `vitest.config.ts` | ⚠️ | The TypeScript config is loaded and honoured: only its `include` glob is collected; a test file outside it is not run |
 | TypeScript source and test files | ⚠️ | `.ts` modules are transformed and run; a failure points at the original `file:line:column` with Node's code frame |
 | `vitest run` default reporter | ⚠️ | Per-file and per-test lines, the failing test's assertion message and `- Expected`/`+ Received` diff, `Test Files`/`Tests` counts as on Node; exit 1 with a failing test, 0 when all pass |
-| `npm test` (`"test": "vitest run"`) | ⚠️ | Same results and exit codes as `vitest run`; npm's `> test` banner line is not printed (rifty's npm prints `> vitest run` only) |
+| `npm test` (`"test": "vitest run"`) | ⚠️ | Same results and exit codes as `vitest run` |
 | `--reporter=verbose` | ⚠️ | One line per test with the failure reason, same counts and exit codes |
 | `--pool=forks` (default) | ⚠️ | Test files run in a forked Node child (`serialization: 'advanced'`, piped stdio) |
 | `--pool=threads` | ⚠️ | Test files run in a `worker_threads.Worker` (stdout/stderr streams); same results and exit codes as `forks` |
@@ -46,11 +46,11 @@ Legend: ✅ implemented and tested · ⚠️ partial / known caveat / exact-vers
 
 | Feature | Status | Notes |
 |---|---|---|
-| Vitest 5 and 4 on Vite 7: `npm install`, `npm test`, `npx vitest run`, `--pool=forks` | ⚠️ | As Node 24.16.0 with vitest 5.1.2 and 4.1.12 on vite 7.3.8, output to a file: a TypeScript config, TypeScript tests, ES module and CommonJS packages, the place, code frame and difference of a failed test, exit 0 and 1 (`tests/no-coi/no-coi-vitest.spec.ts`). Slower to start a test file, 1.5–2.5 s each on the development server (AMD 9950X, 2026-12-27), so Vitest 5 adds its advice on `isolate: false`. Name Vite in `package.json` (`"vite": "^7"`): alone, Vitest takes the newest Vite 8 |
-| Vite 8 | ❌ | `npm install` refuses the newest (`Not implemented: lightningcss.version`, for its `lightningcss ^1.33.0`). Its Rolldown needs threads: Vite 8.0.16 installs, and `vitest run` exits 1 with `Not implemented: worker_threads.Worker` (`backlog/npm-client/rolldown-wasm-shared-memory-ceiling`) |
+| Vitest 5 and 4 on Vite 7: `npm install`, `npm test`, `npx vitest run`, `--pool=forks` | ⚠️ | As Node 24.16.0 with vitest 5.1.2 and 4.1.12 on vite 7.3.8, output to a file: a TypeScript config, TypeScript tests, ES module and CommonJS packages, the place, code frame and difference of a failed test, exit 0 and 1 (`tests/no-coi/no-coi-vitest.spec.ts`). A program sees one CPU (process.md), so the test files run one after another, each in a worker that takes seconds to start; Vitest 5 then adds its advice on `isolate: false`. Name Vite in `package.json` (`"vite": "^7"`): alone, Vitest takes the newest Vite 8 |
+| Vite 8 | ❌ | `npm install` refuses the newest (`Not implemented: lightningcss.version`, for its `lightningcss ^1.33.0`). Its Rolldown needs threads: Vite 8.0.16 installs, and `vitest run` exits 1 with `Not implemented: worker_threads.Worker` (`backlog/npm-client/rolldown-wasm-shared-memory-ceiling`). By hand, 2026-12-27 |
 | `--pool=threads`, `--pool=vmThreads`, `--pool=vmForks` | ❌ | Vitest 5 exits 1 by name: `worker_threads.Worker` for the first two, `v8.setFlagsFromString` for `vmForks` |
-| Vitest 3 | ❌ | No test runs: with 3.2.7 on Vite 7 each file fails on a `TypeError` in its pool |
-| Vite 5 and 6, so Vitest 2 | ❌ | `npm install` refuses their esbuild: `Not implemented: esbuild.version` (`backlog/npm-client/no-coi-esbuild-older-ranges`) |
+| Vitest 3 | ❌ | No test runs, exit 1: 3.2.7 on Vite 7 stops as it makes its pool, `forks` and `vmForks` on a `TypeError` (`Right-hand side of 'instanceof' is not an object`), `threads` and `vmThreads` on `Not implemented: worker_threads.Worker`. By hand, 2026-12-27 |
+| Vite 5 and 6, so Vitest 2 | ❌ | `npm install` refuses their esbuild: `Not implemented: esbuild.version` (`backlog/npm-client/no-coi-esbuild-older-ranges`). By hand, 2026-12-27 |
 
 ## Test Sources
 

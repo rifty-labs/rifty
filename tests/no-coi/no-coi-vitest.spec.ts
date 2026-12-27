@@ -15,10 +15,10 @@ const LINES = [
 const FILES = ['vitest.config.ts', 'sum.ts', 'sum.test.ts', 'packages.check.ts', 'broken.txt'];
 
 /**
- * Test files finish in any order; rifty's npm prints no `> name` line of its own; how long the workers
- * took to start, and Vitest 5's advice from it, is timing.
+ * Test files finish in any order. Vitest 5's advice to start fewer workers follows from their start time
+ * and the one CPU a program has here; a blank line stands before it.
  */
-const LEFT_OUT = /^(?:$|> | *Isolate {2}| *at least ~)/;
+const LEFT_OUT = /^(?:$| *Isolate {2}| *at least ~)/;
 const lines = (run: Run) => ({
   ...run,
   out: run.out
