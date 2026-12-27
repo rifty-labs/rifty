@@ -8,6 +8,13 @@ import { isLoopbackUrl } from '@riftydev/io';
 export const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 
 /**
+ * A header's UTF-8, escaped as Chromium does it. Here each of its bytes is a character: a URL parser
+ * takes them for Latin-1, and so does Chromium in an answer of a service worker.
+ */
+export const escapeBytes = (header: string): string =>
+  header.replace(/[^\0-\x7f]/g, (byte) => `%${byte.charCodeAt(0).toString(16).toUpperCase()}`);
+
+/**
  * The address of `path` of `port` in the preview, up to the path; null: leave the answer as sent.
  * `relative`: the server named a path of its own, no host.
  */
@@ -23,10 +30,7 @@ export async function redirectIntoPreview(
   listens: (port: number) => Promise<boolean>,
   addressOf: PreviewAddressOf,
 ): Promise<Response> {
-  // Its bytes, as Chromium escapes them: a URL parser would take them for Latin-1.
-  const location = response.headers
-    .get('location')
-    ?.replace(/[^\0-\x7f]/g, (byte) => `%${byte.charCodeAt(0).toString(16).toUpperCase()}`);
+  const location = escapeBytes(response.headers.get('location') ?? '');
   if (!location || !REDIRECTS.has(response.status)) return response;
   let target: URL;
   try {

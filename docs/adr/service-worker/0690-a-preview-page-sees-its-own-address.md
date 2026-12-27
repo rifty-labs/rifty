@@ -84,7 +84,7 @@ Measured, Chromium 148 (COI and not) and Firefox 150:
   path to ask for is in its fragment, and the SW alone makes the answer an attachment: so the browser
   names the file (a `filename` made of the link's name gets no extension of the answer's type). In the
   host's page, not the program's: nothing for its `MutationObserver` or its CSP, and it may leave
-  meanwhile.
+  meanwhile (a page in a tab of its own is the host, and may not until the head is there).
   `SerializedRequest.browser` says it is no document, so no script goes into it. Rejected: a `fetch`
   into a `blob:` (a file held whole), a navigation of the page itself (`beforeunload`, one at a time).
 - The script loads when a server listens, not at the project's start (ADR-0620, ADR-0688).

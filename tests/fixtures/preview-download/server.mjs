@@ -11,6 +11,10 @@ const files = {
   unnamed: { 'content-disposition': 'attachment; filename=""' },
   quoted: { 'content-disposition': 'attachment; x="a; filename=b"' },
   typeless: { 'content-disposition': 'filename="typeless.csv"' },
+  // UTF-8 as it is: Node writes a header's characters as bytes.
+  raw: {
+    'content-disposition': Buffer.from('attachment; filename="файл 5%.csv"').toString('latin1'),
+  },
   html: { 'content-type': 'text/html' },
   untyped: {},
   empty: { 'content-type': 'text/csv' },

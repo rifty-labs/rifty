@@ -34,6 +34,7 @@ describe('asDownload (ADR-0690)', () => {
     ['attachment', 'attachment;'],
     ['inline; filename="b.csv"', 'attachment; filename="b.csv"'],
     ["attachment;FileName*=UTF-8''b", "attachment;FileName*=UTF-8''b"],
+    ['attachment; filename="\xd1\x84"', 'attachment; filename="%D1%84"'],
     ['filename="b.csv"', 'attachment;filename="b.csv"'],
   ])('keeps what the server says of the file: %s', (sent, header) => {
     const response = new Response('x', { headers: sent ? { 'content-disposition': sent } : {} });
@@ -56,7 +57,7 @@ describe('asDownload (ADR-0690)', () => {
     const response = asDownload(asked(), new Response(bare ? null : body, { status }));
     expect(response.status).toBe(200);
     expect(response.headers.get('content-disposition')).toContain('attachment');
-    await expect(response.text()).rejects.toThrow(`the server answered ${status}`);
+    await expect(response.text()).rejects.toBe(status);
     expect(ended).toBe(!bare);
   });
 

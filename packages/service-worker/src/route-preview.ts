@@ -130,12 +130,10 @@ export async function routePreview(
       : new Uint8Array(await request.arrayBuffer());
   const requestId = readiness.nextRequestId();
   const file = downloadUrl(request);
+  const sent = new Headers(request.headers);
   // The frame that asks for a file sends a document's.
-  const headers = Object.fromEntries(
-    [...request.headers].filter(
-      ([name]) => !file || !/^(accept|upgrade-insecure-requests)$/.test(name),
-    ),
-  );
+  if (file) for (const name of ['accept', 'upgrade-insecure-requests']) sent.delete(name);
+  const headers = Object.fromEntries(sent);
   // fetch Request headers never expose content-length (the network layer adds
   // it on the wire); re-derive it from the drained bytes so worker-side body
   // parsers (express.json's typeis.hasBody) see a Node-shaped POST.

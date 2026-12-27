@@ -3,7 +3,7 @@
  * script asks for the file through a hidden frame, and the browser saves what is answered here.
  */
 import { PREVIEW_DOWNLOAD_MARK } from '@riftydev/io';
-import { REDIRECTS } from './preview-redirect.ts';
+import { REDIRECTS, escapeBytes } from './preview-redirect.ts';
 
 /** What to save, for a request of such a frame; null for any other. */
 export function downloadUrl({ mode, destination, url }: Request): URL | null {
@@ -33,13 +33,13 @@ export function asDownload(request: Request, response: Response): Response {
   // The server's file name goes before the link's, even beside `inline`.
   headers.set(
     'content-disposition',
-    `attachment;${headers.get('content-disposition')?.replace(/^[^;=]*(;|$)/, '') ?? ''}`,
+    `attachment;${escapeBytes(headers.get('content-disposition') ?? '').replace(/^[^;=]*(;|$)/, '')}`,
   );
   if (status < 204) return response;
   body?.cancel().catch(() => {});
   return new Response(
     new ReadableStream({
-      start: (controller) => controller.error(new Error(`the server answered ${status}`)),
+      start: (controller) => controller.error(status),
     }),
     { headers },
   );

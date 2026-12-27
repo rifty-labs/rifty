@@ -83,7 +83,7 @@ export async function downloadsOf(
   frame = await open('');
 
   await look();
-  const named = ['attach', 'bare', 'inline', 'star', 'unnamed', 'quoted', 'typeless'];
+  const named = ['attach', 'bare', 'inline', 'star', 'unnamed', 'quoted', 'typeless', 'raw'];
   for (const file of ['plain', ...named, 'html', 'untyped', 'empty'])
     for (const name of ['a.txt', 'report', ''])
       await row(`${file} as "${name}"`, () => link(`/${file}?q=1#hash`, name, 'attached'));
