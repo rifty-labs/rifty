@@ -232,7 +232,7 @@ class Decoder {
     }
     const connection = tokens(all('connection').join());
     if (all('upgrade').length || connection.includes('upgrade')) throw refusal('upgrade');
-    if ((this.#registry || kind === 'loopback') && all('expect').length) throw refusal('expect');
+    if (all('expect').length) throw refusal('expect');
     if (all('trailer').length) throw refusal('trailers');
     const [length = '0', ...more] = all('content-length');
     const [coding, ...codings] = all('transfer-encoding');

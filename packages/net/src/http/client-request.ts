@@ -11,9 +11,7 @@ import {
   deferTick,
   finished,
   isLoopbackHost,
-  nodeInternals,
   normalizeEncoding,
-  resistingOnceOptions,
   unknownEncodingError,
   unpooledCopy,
   unpooledFromString,
@@ -25,6 +23,7 @@ import {
   connResetException,
   kAgentTimeout,
   kError,
+  listenSignal,
   listenSocketTimeout,
   onSocket,
   parserOnIncomingClient,
@@ -141,13 +140,6 @@ function connectionUrl(url: string, tls: boolean): string {
   return parsed.href;
 }
 
-function abortError(cause: unknown): Error {
-  const { AbortError } = nodeInternals('internal/errors') as {
-    AbortError: new (message: undefined, options: { cause: unknown }) => Error;
-  };
-  return new AbortError(undefined, { cause });
-}
-
 export class ClientRequest extends EventEmitter {
   readonly method: string;
   /** Agents may rewrite the target until headers are rendered. */
@@ -255,7 +247,7 @@ export class ClientRequest extends EventEmitter {
       rewriteForProxiedHttp(this, init.agent.options);
     }
     // Node: `if (options.signal)`: a falsy signal is none.
-    if (init.signal) this.#listenSignal(init.signal);
+    if (init.signal) listenSignal(this, init.signal);
     const { host, port } = init.agent.options as { host: string; port: number };
     transportExchange.set(this, {
       readEnv: init.readEnv,
@@ -266,6 +258,11 @@ export class ClientRequest extends EventEmitter {
       mint: (t, refusal, tls) => this.#mint(t, refusal, tls),
     });
     startRequest(this, agent, init.agent.options);
+    // Node: a head with `Expect` goes out at once, its body when the answer has come. After the agent, which may add to it.
+    const expect = this.#wire
+      ? this.#wire.some(([name]) => name.toLowerCase() === 'expect')
+      : this.#headers.get('expect');
+    if (expect) this.flushHeaders();
   }
 
   /** Bind exactly one transport exchange, from base creation or a direct socket. */
@@ -340,26 +337,6 @@ export class ClientRequest extends EventEmitter {
         finished(stream.destroy(err), close);
       } else close();
     });
-  }
-
-  /**
-   * Node `addAbortSignal`: an abort destroys the request. Its `finished()`
-   * listens for `'error'` (so an error is never uncaught) and drops the abort
-   * listener then or at `'close'`.
-   */
-  #listenSignal(signal: unknown): void {
-    if (signal === null || typeof signal !== 'object' || !('aborted' in signal)) {
-      throw invalidArgType('signal', 'an instance of AbortSignal', signal);
-    }
-    const s = signal as AbortSignal;
-    const onAbort = (): void => {
-      this.destroy(abortError(s.reason));
-    };
-    if (s.aborted) return void onAbort();
-    s.addEventListener('abort', onAbort, resistingOnceOptions());
-    const drop = (): void => s.removeEventListener('abort', onAbort);
-    this.on('error', drop);
-    this.on('close', drop);
   }
 
   /** An agent may put its own in place, to add a header last. A proxy's renders a second time, for a `_header` string rifty has not. */

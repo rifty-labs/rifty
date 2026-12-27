@@ -30,11 +30,18 @@ describe('headers of http.request outside the page', () => {
     ['connection', 'keep-alive'],
     ['accept-encoding', 'gzip'],
     ['sec-fetch-mode', 'cors'],
+    ['Transfer-Encoding', ' Chunked '],
     ['x-http-method-override', 'PATCH'],
+    ['x-http-method-override', 'TRACE-EVENT'],
     ['x-own', '1'],
   ])('leaves %s: %s to the browser without a word', (name, value) => {
     expect(sent([[name, value]])).toEqual([[name, value]]);
     expect(emitWarning).not.toHaveBeenCalled();
+  });
+
+  it('tells of a method override the browser takes', () => {
+    expect(sent([['X-HTTP-Method', 'get, trace']])).toEqual([]);
+    expect(emitWarning).toHaveBeenCalledTimes(1);
   });
 
   it.each(['cookie', 'origin', 'referer', 'user-agent', 'expect', 'te', 'proxy-connection'])(
@@ -69,7 +76,7 @@ describe('headers of http.request outside the page', () => {
 
   it.each([
     ['http://api.example/x', 'api.example', false],
-    ['http://api.example/x', 'API.example:80', false],
+    ['http://api.example/x', ' API.example:80 ', false],
     ['https://api.example/x', 'api.example:443', false],
     ['http://api.example:81/x', 'api.example:81', false],
     ['http://api.example:81/x', 'api.example', true],

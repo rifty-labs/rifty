@@ -11,6 +11,7 @@ const DROPPED = new Set([
   'accept-charset',
   'access-control-request-headers',
   'access-control-request-method',
+  'access-control-request-private-network',
   'cookie',
   'cookie2',
   'date',
@@ -21,7 +22,7 @@ const DROPPED = new Set([
   'via',
 ]);
 const MEANING = new Map([
-  ['cookie', ': the server answers as to a visitor without a login'],
+  ['cookie', ': a login kept in it does not reach the server'],
   [
     'expect',
     ": no 'continue' event comes, a client may wait for it (the AWS SDK for 6 s; its client's `requestHandler: { expectContinueHeader: false }` ends that)",
@@ -57,8 +58,9 @@ export function outsideHeaders(
   entries: Iterable<readonly [string, string]>,
 ): [string, string][] {
   const sent: [string, string][] = [];
-  for (const [originalName, value] of entries) {
+  for (const [originalName, sentValue] of entries) {
     const name = originalName.toLowerCase();
+    const value = sentValue.trim();
     const lost = (what: string): void =>
       warnOnce(name, `${caller}: the '${name}' header is not sent outside the sandbox: ${what}`);
     if (name === 'host') {
@@ -74,7 +76,7 @@ export function outsideHeaders(
       (name === 'transfer-encoding' && !/^chunked$/i.test(value))
     )
       throw new NotImplementedError('http.request.headers', `${name}: ${value}`);
-    else sent.push([originalName, value]);
+    else sent.push([originalName, sentValue]);
   }
   return sent;
 }
@@ -82,4 +84,4 @@ export function outsideHeaders(
 /** The browser drops it for these methods alone. */
 const overridesMethod = (name: string, value: string): boolean =>
   ['x-http-method', 'x-http-method-override', 'x-method-override'].includes(name) &&
-  /\b(CONNECT|TRACE|TRACK)\b/iu.test(value);
+  value.split(',').some((method) => /^\s*(CONNECT|TRACE|TRACK)\s*$/i.test(method));

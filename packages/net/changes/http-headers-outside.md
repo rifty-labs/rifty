@@ -1,1 +1,2 @@
-- `http.request`, `https.request` and `net.connect` to a host outside: a `Host` other than the address and `Expect` no longer refuse on a socket, the request goes out and stderr says what the browser sent instead (ADR-0704).
+- `http.request`, `https.request` and `net.connect` to a host outside: a `Host` other than the address no longer refuses on a socket, the request goes out and stderr says what the browser sent instead (ADR-0704).
+- `http.request`: a head with `Expect` goes out at once, as in Node, not with the body.

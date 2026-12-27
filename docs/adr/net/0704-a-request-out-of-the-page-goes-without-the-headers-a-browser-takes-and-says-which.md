@@ -28,5 +28,7 @@ Over the page's `fetch` the browser drops or replaces some twenty request header
 ## Consequences
 
 - axios prints one line per program: it sets `user-agent`.
-- `'continue'` never comes and is not invented: the AWS SDK waits its 6 s before a large upload.
+- `'continue'` never comes and is not invented: the head goes out at once, as Node's, the AWS SDK waits its 6 s before a
+  large upload, and a client that waits without a limit has read on stderr why.
+- On a `net.Socket` `Expect` stays refused (`net.Socket.write.expect`): its programs read the `100` as bytes.
 - `fetch` still rejects `cookie`, `origin`, `referer`: a proxy over it (h3 `proxyRequest`) answers 502.
