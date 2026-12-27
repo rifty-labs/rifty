@@ -43,10 +43,10 @@ A patched `Promise.prototype.then` cannot fix it: `await` of a native promise ca
 5. **Paid for by its users.** `Promise.prototype.then`, `Promise.resolve`, `queueMicrotask` and the
    async generator methods are wrapped at the first read of `async_hooks.AsyncLocalStorage`, a getter
    as in Node. Where programs run one after another in one realm (no-COI) the wrappers end with the program, and
-   these slots are again what they were at its start (`captureAsyncContext`; Corrections, 2026-12-27); one locked:
-   all stay and the Worker is replaced. Two programs never overlap there: a pipeline's stages run one after another,
+   these slots are again what they were at its start (`captureAsyncContext`; Corrections, 2026-12-27); after one
+   that is locked the Worker is replaced, and a wrapper locked in place serves the rest of the shell line. Two programs never overlap there: a pipeline's stages run one after another,
    `&` is refused, `xargs` runs one, an npm script runs inside its line or in a child Worker. What an ended program
-   still has pending in the browser (`AbortSignal.timeout`) runs on without a store
+   still has pending in the browser (`AbortSignal.timeout`) runs on beside the next
    (`backlog/runtime-js/no-coi-ended-run-native-timer-continuation`). Code of `runtime.eval` lives
    beside programs, so after an eval the wrappers stay on for the realm's life.
 6. **Node's own classes.** `AsyncLocalStorage`, `AsyncContextFrame` and `AsyncResource` are Node's

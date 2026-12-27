@@ -257,6 +257,8 @@ console.log(als.getStore());
   'als-reads.cjs': `const { AsyncLocalStorage } = require('node:async_hooks');\n${ALS_READS}`,
   'als-reads.mjs': `import { AsyncLocalStorage } from 'node:async_hooks';\n${ALS_READS}`,
   'als-freezes.cjs': `${ALS} Object.freeze(Promise.prototype); console.log('frozen');`,
+  'als-seals.cjs': `const microtask = queueMicrotask;
+${ALS} globalThis.queueMicrotask = microtask; Object.seal(Promise.prototype); console.log('sealed');`,
   'als-none.cjs': `const { then } = Promise.prototype;
 console.log([then, Promise.resolve].map((own) => own.name + own.length + Function.prototype.toString.call(own).includes('[native code]')));
 console.log(queueMicrotask.name, queueMicrotask.length);
@@ -1011,16 +1013,17 @@ test('an AsyncLocalStorage a program left entered, or changed, is not the next c
   });
 });
 
-test('an AsyncLocalStorage works in the next node of a line after one that froze Promise.prototype', async ({
-  page,
-}) => {
-  const native = await nativeOracle(['als-freezes.cjs', 'als-reads.cjs'].map(file));
-  const [run] = await runRifty(page, [
-    { argv: [], line: 'node als-freezes.cjs; node als-reads.cjs' },
-  ]);
-  expect(run!.exitCode, run!.stderr).toBe(0);
-  expect(run!.stdout).toBe(native.map(({ stdout }) => stdout).join(''));
-});
+for (const locks of ['als-freezes.cjs', 'als-seals.cjs']) {
+  test(`an AsyncLocalStorage works in the next node of a line after ${locks} locked Promise.prototype`, async ({
+    page,
+  }) => {
+    const native = await nativeOracle([locks, 'als-reads.cjs'].map(file));
+    const [run] = await runRifty(page, [{ argv: [], line: `node ${locks}; node als-reads.cjs` }]);
+    expect(run!.exitCode, run!.stderr).toBe(0);
+    expect(run!.stdout).toBe(native.map(({ stdout }) => stdout).join(''));
+    expect(run!.worker).toBe('replaced');
+  });
+}
 
 // A program's first async context, a domain is one, wraps `queueMicrotask`; both end with the program, so all of
 // these run in one realm (ADR-0636 §5).

@@ -460,9 +460,11 @@ const WRAPPED: readonly { readonly target: object; readonly name: string }[] = [
   { target: asyncGenerator, name: 'throw' },
 ];
 
+const wrappers = new primordials.SafeWeakMap<object, true>();
+
 /**
- * For a realm whose next program is another process: what ends this one's `AsyncLocalStorage`, its slots as they
- * are now. `false`: one cannot go back; all stay then, and work for what runs before the realm goes.
+ * For a realm whose next program is another process: what ends this one's `AsyncLocalStorage` and puts its slots
+ * back as they are now. `false`: one cannot go back, the realm has to go.
  */
 export function captureAsyncContext(): () => boolean {
   const { active } = cell;
@@ -475,10 +477,6 @@ export function captureAsyncContext(): () => boolean {
   }
   return () => {
     if (active || !cell.active || cell.evals) return true;
-    for (let i = 0; i < WRAPPED.length; i++) {
-      const { target, name } = WRAPPED[i] as (typeof WRAPPED)[number];
-      if (getOwnPropertyDescriptor(target, name)?.configurable === false) return false;
-    }
     cell.active = false;
     let back = true;
     for (let i = 0; i < WRAPPED.length; i++) {
@@ -496,7 +494,10 @@ export function captureAsyncContext(): () => boolean {
 export function activateAsyncContext(): void {
   if (cell.active) return;
   cell.active = true;
-  const define = (target: object, name: string, value: unknown): void => {
+  const define = (target: object, name: string, value: object): void => {
+    // Locked in place by a program before this one: it serves until the realm goes.
+    if (wrappers.has((target as Record<string, object>)[name] as object)) return;
+    wrappers.set(value, true);
     defineProperty(target, name, { __proto__: null, value } as PropertyDescriptor);
   };
   warm();
@@ -539,7 +540,6 @@ export function activateAsyncContext(): void {
       },
     }.queueMicrotask,
   );
-  const generator = asyncGenerator;
   // The engine awaits a `return()`'s value where the generator is suspended at a `yield`, and only
   // there within the call: read by a promise's `constructor`, the one step of it a program sees.
   let awaited = false;
@@ -576,9 +576,9 @@ export function activateAsyncContext(): void {
     }
   };
   const carry = (name: 'next' | 'return' | 'throw'): void => {
-    const native = generator[name] as Callback;
+    const native = asyncGenerator[name] as Callback;
     define(
-      generator,
+      asyncGenerator,
       name,
       {
         [name](this: unknown, value: unknown) {
@@ -599,7 +599,7 @@ export function activateAsyncContext(): void {
             calling = outer;
           }
         },
-      }[name],
+      }[name] as Callback,
     );
   };
   carry('next');

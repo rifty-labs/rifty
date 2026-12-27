@@ -153,7 +153,7 @@ it.each([
   [
     "a realm whose queueMicrotask is its prototype's: the Worker goes",
     'Object.setPrototypeOf(globalThis, { queueMicrotask }); delete globalThis.queueMicrotask;',
-    [true, true, false, false],
+    [true, false, false, false],
   ],
   ['one started while another has it', 'asyncLocalStorage();', [true, true, true, true]],
   [
