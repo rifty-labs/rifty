@@ -219,5 +219,6 @@ format, receiver `Error`), and freezes every `CallSite.prototype` method
   No filename: `evalmachine.<anonymous>`, as Node's. A guest's own accessor on the
   slot is not touched for zero offsets: its frames keep V8's shape. A second text
   of one name loses its columns with its text (`ENDLESS_TEXTS`), not its name. Left:
-  the place in an eval origin, which V8 drops for a script with a `sourceURL`; `eval`
-  text built elsewhere whose own `sourceURL` is a run script's file reads as it.
+  the place in an eval origin, which V8 drops for a script with a `sourceURL`. Lost
+  against before: two scripts of one plain name, the second gives `eval` code whose own
+  `sourceURL` is that name; its frames read as the script's, V8 tells the two by name only.
