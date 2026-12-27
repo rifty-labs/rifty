@@ -23,5 +23,11 @@ Seen 2026-12-27, Chromium 148, a `node:http` program at 5173 in a preview frame.
    - a click on `<a download>`, or a cancelled `click()` of a detached link, then the same;
    - an `iframe loading="lazy"` far below the screen, not loaded yet: as long as it waits;
    - a router that `intercept()`s a navigation (Navigation API): its address, once.
+3. "Back" from another site (review of PR 1731, by reading; not run):
+   - to a page whose CSP blocks inline scripts, or a JSON page, that was not its frame's first
+     document: the host's, such a page tells no history;
+   - two programs left the same address: the one that left last;
+   - the host sent the frame from port 5173 to port 3000: 3000 gets 5173's address.
+   Firefox: a new frame of the host at the address of a page that left is the program's, half an hour.
 
 Declared in `docs/public/compat/http.md`, "Address of a page in the preview".

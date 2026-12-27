@@ -55,19 +55,21 @@ Measured, Chromium 148 (COI and not) and Firefox 150:
   page that missed it is not waited for again until it answers, after a SW restart too; one that never said it listens (JSON,
   blocked script) is not asked. A host page's own navigations and requests ask nobody.
 - **"Back" from another site** is a navigation without a client, and no page of the program is left to
-  answer. So a frame's page that goes gives the SW the addresses of its history (`navigation.entries()`
-  at `pagehide`; `beforeunload` before it tells going from a removed frame), kept in the page's own
-  entry of the map. Used for a frame only, when no live page says yes; dropped when a page of the port
-  starts, the port closes, or after 30 minutes. Measured on Chromium 148 and Firefox 150: after a link,
-  a redirect of the program, a refused page and `go(-2)`.
+  answer. So a frame's page that goes gives the SW its history (`navigation.entries()` at `pagehide`;
+  `beforeunload` before it tells going from a removed frame), kept in the page's own entry of the map.
+  Used for a frame only, when no live page says yes, and for a navigation the browser calls history's
+  (`Request.isHistoryNavigation`, Chromium; Firefox has none, there any new frame at the address).
+  Dropped when a page with a key of that history starts, so another frame of the port does not drop it,
+  after 30 minutes, or past 64 pages. A closed port drops nothing: its server may start again. Measured
+  on Chromium 148 and Firefox 150: after a link, a redirect of the program, a refused page and `go(-2)`.
 - **ADR-0160**: an `about:` child claims itself, through its own controller, naming the token its
   parent was asked under; a client with an address cannot. A page is refused as a bridge owner by its
   creation URL and by the record too, so a SW restart no longer opens that door. The record is no
   boundary: a program shares the origin, and a script of its can clear it as it can unregister the SW.
 - `SW_ROUTING_VERSION` `'9'`: old page and new SW, or the reverse, refuse each other as before.
 - **After a SW restart** the host names its ports again, one bridge at a time, once a second. A port
-  not named yet is waited for, two rounds at most and only if pages of the last run are alive or can be come back to; it got
-  a 503 at once before.
+  not named yet is waited for, two rounds at most and only if
+  the last run served pages; it got a 503 at once before.
 - The script loads when a server listens, not at the project's start (ADR-0620, ADR-0688).
 
 ## Rejected
