@@ -11,13 +11,21 @@ const HOST = {
   acorn: ['parse'],
   '../../internal/error-stack-hook.ts': ['addMessageRewrite', 'restoreMessage', 'setSourceColumn'],
   '../../internal/host-function.ts': ['HostFunction'],
-  '../../internal/node-validators.ts': ['nodeError'],
+  '../../internal/node-received.ts': ['outOfRange'],
+  '../../internal/node-startup-options.ts': ['nodeStartupOptions'],
+  '../../internal/node-validators.ts': ['nodeError', 'ERR_INVALID_ARG_TYPE', 'validators'],
+  '../../internal/posix-file-url.ts': ['URLConstructor', 'fileURLToPathPosix'],
   '../../internal/proxy-identity.ts': ['runtimeProxy', 'installedProxyIdentity'],
+  '../../internal/worker-globals.ts': ['readRuntimeGlobal'],
+  '../../module-loader/import-attributes.ts': ['dynamicImportAttributes'],
   '../../module-loader/script-rewrite.ts': ['rewriteScript'],
   '../host-async-hold.ts': ['maskContextText', 'maskSource', 'unmaskSource', 'wrapFunction'],
+  '../process-bootstrap-identity.ts': ['readActiveNodeProcess'],
+  '../util-types.ts': ['isModuleNamespaceObject'],
   './callsite-projection.ts': ['sourceColumn'],
   './realm-snapshot.ts': ['realmGlobals', 'realmMembers'],
   './script-offsets.ts': ['hostScriptSourceURL'],
+  './types.ts': ['isVmContext'],
 };
 
 await generateHostScript({

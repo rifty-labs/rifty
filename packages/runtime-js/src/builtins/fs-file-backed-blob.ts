@@ -1,3 +1,4 @@
+import nodeBuffer from './buffer.ts';
 import { rejected } from './fs-io-turn.ts';
 /** `fs.openAsBlob`'s blob: Node reads it from the file, on the pool, so a realm can tell it apart. */
 import { type PathLike, followedPath } from './fs-path.ts';
@@ -15,12 +16,12 @@ export function setFileBackedBlobScope(next: typeof scope): void {
 /**
  * Copied into a fresh ArrayBuffer-backed view: the VFS bytes may be SharedArrayBuffer-backed
  * (OPFS mode), which `Blob` cannot hold (Blob copies the bytes regardless). Uses load-time
- * primordials so `Symbol.iterator` / `set` hooks cannot observe store bytes. `globalThis.`: an
- * unbound `Blob` makes esbuild rename the isolate guest's `class Blob` (ADR-0578).
+ * primordials so `Symbol.iterator` / `set` hooks cannot observe store bytes. `node:buffer`'s class:
+ * a program may replace the global one (vitest's jsdom does).
  */
 export const fileBackedBlob = (bytes: Uint8Array, type: string): Blob => {
   const copy = storeBytesSliceCopy(bytes, 0, storeByteLength(bytes));
-  return scope(() => new globalThis.Blob([copy], { type }));
+  return scope(() => new (nodeBuffer.Blob as typeof Blob)([copy], { type }));
 };
 
 /**

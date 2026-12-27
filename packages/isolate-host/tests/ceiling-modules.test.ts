@@ -2,7 +2,7 @@
  * `node:zlib`, `node:child_process`, `node:worker_threads` in the isolate guest (unit
  * PR #438 (isolate ceiling modules), ADR-0557 §6 correction
  * 2026-11-24): Node's shape and real members, against live `node`; every use of
- * processes, workers or the brotli/zstd engines a named gap at use, never at load. zlib is Node's
+ * processes, workers or the zstd engine a named gap at use, never at load. zlib is Node's
  * own `lib/zlib.js` since 2026-12-06 (ADR-0573; its behaviour: `zlib-programs.test.ts`).
  */
 import { readFileSync } from 'node:fs';
@@ -49,14 +49,14 @@ describe('real members equal live node -e (Acceptance 2)', () => {
 
 /** [what the guest does, the feature its gap names]. */
 const LOUD: readonly (readonly [string, string])[] = [
-  // Brotli and zstd: Node's option validation runs, then the handle is the gap.
-  ...['BrotliCompress', 'BrotliDecompress', 'ZstdCompress', 'ZstdDecompress'].flatMap((c) => [
+  // zstd: Node's option validation runs, then the handle is the gap.
+  ...['ZstdCompress', 'ZstdDecompress'].flatMap((c) => [
     [`zlib.create${c}()`, `zlib.${c}`] as const,
     [`new zlib.${c}()`, `zlib.${c}`] as const,
     [`new (class extends zlib.${c} {})()`, `zlib.${c}`] as const,
   ]),
-  ["zlib.brotliCompressSync('x')", 'zlib.BrotliCompress'],
-  ["zlib.brotliCompress('x', () => {})", 'zlib.BrotliCompress'],
+  ["zlib.zstdCompressSync('x')", 'zlib.ZstdCompress'],
+  ["zlib.zstdCompress('x', () => {})", 'zlib.ZstdCompress'],
   ['zlib.zstdDecompressSync(Buffer.alloc(4))', 'zlib.ZstdDecompress'],
   ['child_process._forkChild(3)', 'child_process._forkChild'],
   ["child_process.exec('ls', () => {})", 'child_process.exec'],
@@ -168,10 +168,10 @@ describe('engine, process and worker use is a named gap; load, reads and subclas
   });
 
   it('an uncaught gap fails the run as Node fails on an uncaught error', async () => {
-    const result = await runCode("require('zlib').brotliCompressSync('x')");
+    const result = await runCode("require('zlib').zstdCompressSync('x')");
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain(
-      'NotImplementedError: Not implemented: isolate-host.zlib.BrotliCompress (',
+      'NotImplementedError: Not implemented: isolate-host.zlib.ZstdCompress (',
     );
   });
 });

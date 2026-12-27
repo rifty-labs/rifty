@@ -14,7 +14,7 @@ import { webSocketBridgeClientScript } from '../ws/browser-client-script.ts';
 /** Idempotence marker attribute on the injected script tag. */
 export const PREVIEW_WS_BRIDGE_MARKER = 'data-rifty-ws-bridge';
 
-function bridgeScriptTag(previewPrefix: string): string {
+export function bridgeScriptTag(previewPrefix: string): string {
   const script = webSocketBridgeClientScript({
     previewPortFromPath: true,
     previewPrefix,
@@ -28,28 +28,28 @@ function bridgeScriptTag(previewPrefix: string): string {
   return `<script ${PREVIEW_WS_BRIDGE_MARKER}>${script}</script>`;
 }
 
+// A comment has one end to try: with `[^]*?` a row of them takes 2^n steps.
+const BETWEEN = String.raw`(?:\s|<!--(?:(?!-->)[^])*-->|<\?[^>]*>)*`;
+const tag = (name: string): string => String.raw`<${name}(?:\s(?:"[^"]*"|'[^']*'|[^>"'])*)?>`;
+/** What may stand before a document's content, in its one order. */
+const START = new RegExp(
+  `^(?:${BETWEEN}<!doctype\\b[^>]*>)?(?:${BETWEEN}${tag('html')})?(?:${BETWEEN}${tag('head')})?`,
+  'i',
+);
+
 /**
- * Head-prepend the bridge script into an HTML document (buffered v1 — no
- * streaming rewrite, ADR-0189). Marker-guarded: an already-injected document
- * is returned unchanged. Falls back to after-`<html>` / document-prefix when
- * the tag is absent — the patch must land before any framework client script.
+ * Where the script goes: first in the head (ADR-0189), before any framework client script; after `<html>`
+ * or the doctype where there is no head, else first of all. `null`: the document has it.
  */
+export function bridgeScriptPlace(html: string): number | null {
+  return html.includes(PREVIEW_WS_BRIDGE_MARKER) ? null : (START.exec(html)?.[0].length ?? 0);
+}
+
 export function injectPreviewWebSocketBridge(
   html: string,
   previewPrefix: string = DEFAULT_PREVIEW_PREFIX,
 ): string {
-  const prefix = normalizePreviewPrefix(previewPrefix);
-  if (html.includes(PREVIEW_WS_BRIDGE_MARKER)) return html;
-  const tag = bridgeScriptTag(prefix);
-  const headOpen = /<head\b[^>]*>/i.exec(html);
-  if (headOpen) {
-    const at = headOpen.index + headOpen[0].length;
-    return `${html.slice(0, at)}${tag}${html.slice(at)}`;
-  }
-  const htmlOpen = /<html\b[^>]*>/i.exec(html);
-  if (htmlOpen) {
-    const at = htmlOpen.index + htmlOpen[0].length;
-    return `${html.slice(0, at)}${tag}${html.slice(at)}`;
-  }
-  return `${tag}${html}`;
+  const script = bridgeScriptTag(normalizePreviewPrefix(previewPrefix));
+  const at = bridgeScriptPlace(html);
+  return at === null ? html : `${html.slice(0, at)}${script}${html.slice(at)}`;
 }

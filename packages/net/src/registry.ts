@@ -34,6 +34,8 @@ export {
 } from './port-registrations.ts';
 
 const boundOwners = new WeakMap<object, PortRegistrationOwner>();
+// A program may replace the global one (vitest's jsdom does).
+const { CustomEvent } = globalThis;
 const events = new EventTarget();
 
 /** Bind/read an owner on a server instance without widening its Node-shaped API. */
