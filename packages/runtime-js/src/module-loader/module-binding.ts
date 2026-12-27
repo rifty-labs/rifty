@@ -20,6 +20,7 @@ import {
 import { ModuleLoadError } from './errors.ts';
 import type { EsmLoaderDeps } from './esm-job-types.ts';
 import { requireEsm } from './esm-job.ts';
+import { type Requirer, cannotFind, requireStackOf } from './not-found-errors.ts';
 import type { CjsModule, ModuleRegistry } from './registry.ts';
 import {
   baseDirectories,
@@ -194,12 +195,11 @@ function resolveModuleFilename(
     // Without a filename Node looks a `#` request up as any name; other errors here say what is missing.
     if (!error.requireStack && !(nowhere && imports)) throw error;
     // Node's report of a miss names a parent by its filename, else its id, as they are.
-    const stack = parent ? [(parent.filename || parent.id) as string] : [];
-    const head = `Cannot find module '${request}'`;
+    const stack = requireStackOf(parent as Requirer | null | undefined);
     throw new ModuleLoadError(
       'MODULE_NOT_FOUND',
       error.specifier,
-      parent ? `${head}\nRequire stack:\n- ${stack.join()}` : head,
+      cannotFind(request, stack),
       nowhere ? undefined : error.importer,
       stack,
     );

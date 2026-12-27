@@ -427,9 +427,6 @@ describe("a loader error prints Node's shape wherever it is thrown (one report p
     const body = stderr
       .replace(/^\S+:\d+\n[^\n]*\n *\^+\n\n/u, '')
       .replace(/'[^']*\/(\[eval\]|main\.js)'/gu, "'<root>/$1'")
-      // A file required from `-e`: rifty's `requireStack` lacks Node's `[eval]`
-      // parent (declared, compat isolate-host.md).
-      .replace(/'<root>\/main\.js',\s*'<root>\/\[eval\]'/gu, "'<root>/main.js'")
       .split('\n')
       .filter(
         (line) => !/^\s+at |^\s+\.\.\. \d+ lines? matching|^\s*Require stack:$|^\s*- /u.test(line),

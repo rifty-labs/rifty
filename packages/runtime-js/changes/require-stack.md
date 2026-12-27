@@ -1,0 +1,1 @@
+- `Require stack:` of a missing module and `err.requireStack` name every file on the way, the nearest first, as in Node: `main.js` → `a.js` → `b.js` with `require('./nope')` listed `b.js` only. A file required from `node -e` has `[eval]` at the end.
