@@ -31,15 +31,10 @@
     const rest = m[2] ?? "/";
     return { port, rest };
   }
-  var PREVIEW_ADDRESS_TIMING = "rifty-preview-address-v1";
-  var PREVIEW_OPENER_ASK = "rifty:preview:opener/v1";
-  var PREVIEW_CHILD_CLAIM = "rifty:preview:child/v1";
-  var PREVIEW_PAGE_LISTENS = "rifty:preview:listens/v1";
-  var PREVIEW_PAGE_LEFT = "rifty:preview:left/v1";
 
   // ../../packages/service-worker/src/protocol.ts
   var SW_FRAME_VERSION = "1";
-  var SW_ROUTING_VERSION = "9";
+  var SW_ROUTING_VERSION = "8";
   var SW_PING = "__rifty_sw_ping__";
   var SW_PONG = "__rifty_sw_pong__";
   var SW_PREVIEW_READY = "rifty:preview:ready";
@@ -226,29 +221,15 @@
     #resolver;
     #logger;
     #isUntrustedSource;
-    #isSettling;
     #readiness = /* @__PURE__ */ new WeakMap();
     #registries = /* @__PURE__ */ new WeakMap();
     constructor(opts = {}) {
       this.#resolver = opts.resolver ?? new FirstWindowOwnerResolver();
       this.#logger = opts.logger;
       this.#isUntrustedSource = opts.isUntrustedSource;
-      this.#isSettling = opts.isSettling;
     }
     async resolveOwner(scope, request, clientId, port) {
-      for (; ; ) {
-        const owner = await this.#resolveNow(scope, request, clientId, port);
-        if (owner || !this.#isSettling?.()) return owner;
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      }
-    }
-    async #resolveNow(scope, request, clientId, port) {
-      let owner = await this.#resolver.resolveOwner(scope, request, clientId);
-      if (!clientId && owner && await this.#isUntrusted(owner)) {
-        const host = await this.#hostWindow(scope);
-        if (!host) return owner;
-        owner = host;
-      }
+      const owner = await this.#resolver.resolveOwner(scope, request, clientId);
       const registry = this.#registries.get(scope);
       if (clientId || !owner) {
         if (owner && registry?.clientAdvertisedPorts(owner.id) && !registry.clientOwnsPort(owner.id, port)) {
@@ -270,15 +251,7 @@
       });
       return windows.find(
         (candidate) => (!("type" in candidate) || candidate.type === "window") && readiness.isReady(candidate.id) && !registry?.clientAdvertisedPorts(candidate.id)
-      ) ?? (this.#isSettling?.() ? null : owner);
-    }
-    #isUntrusted(client) {
-      return this.#isUntrustedSource?.(client.id, client.url) ?? false;
-    }
-    async #hostWindow(scope) {
-      for (const client of await scope.clients.matchAll({ type: "window" }))
-        if (!await this.#isUntrusted(client)) return client;
-      return null;
+      ) ?? owner;
     }
     // ADR-0160: which ready windows advertised `port`. 'unique' carries the only
     // live one; 'multiple' = ambiguous (503); 'none' = no port-keyed owner ->
@@ -308,20 +281,16 @@
         const source = ev.source;
         const sourceId = source && "id" in source ? source.id : null;
         if (!sourceId) return;
-        const settle = (untrusted2) => {
-          if (!untrusted2) {
-            registry.handleMessage(sourceId, data);
-            return;
+        if (this.#isUntrustedSource?.(sourceId)) {
+          if (!authWarned.has(sourceId)) {
+            authWarned.add(sourceId);
+            logger?.warn(
+              `[rifty/service-worker] rejected preview handshake from preview-document client ${sourceId} (anti-hijack)`
+            );
           }
-          if (authWarned.has(sourceId)) return;
-          authWarned.add(sourceId);
-          logger?.warn(
-            `[rifty/service-worker] rejected preview handshake from preview-document client ${sourceId} (anti-hijack)`
-          );
-        };
-        const untrusted = this.#isUntrustedSource?.(sourceId, source?.url);
-        if (untrusted instanceof Promise) ev.waitUntil(untrusted.then(settle));
-        else settle(untrusted);
+          return;
+        }
+        registry.handleMessage(sourceId, data);
       };
       scope.addEventListener("message", messageHandler);
       const readiness = {
@@ -643,238 +612,6 @@
     }
   };
 
-  // ../../packages/service-worker/src/preview-frames.ts
-  var PREVIEW_OPENER_TIMEOUT_MS = 3e3;
-  var LEFT_FOR_MS = 30 * 6e4;
-  var STORE = "rifty-preview-frames";
-  var RECORD = "/rifty-preview-frames.json";
-  var PRUNE_ABOVE = 256;
-  var KEEP_LEFT = 64;
-  var COMMIT_GRACE_MS = 6e4;
-  var isBackable = ({ left, at }) => left !== void 0 && Date.now() - at < LEFT_FOR_MS;
-  var isNameless = (client) => !client.url || client.url.startsWith("about:");
-  var PreviewFrames = class {
-    #scope;
-    #previewPrefix;
-    #known = /* @__PURE__ */ new Map();
-    /** What the SW's previous run knew: `clients` lists no page whose leaving started this one. */
-    #before = /* @__PURE__ */ new Map();
-    /** The page asked under a token: a child's claim names the token, never a port. */
-    #asked = /* @__PURE__ */ new Map();
-    #pruning = false;
-    #saved = Promise.resolve();
-    /** The SW's previous run served pages, or some live on, so the host's bridges are about to announce themselves. */
-    restarted = false;
-    /** Until the pages of the SW's previous run are known again. */
-    restoring;
-    constructor(scope, previewPrefix2) {
-      this.#scope = scope;
-      this.#previewPrefix = previewPrefix2;
-      void this.restore();
-    }
-    /** Before any answer of this SW: as it starts, and as it takes the pages of the one before it over. */
-    restore() {
-      const restoring = this.#restore().finally(() => {
-        if (this.restoring === restoring) this.restoring = void 0;
-      });
-      this.restoring = restoring;
-      return restoring;
-    }
-    /** No page of a program is open: whoever asks is the host's. */
-    get none() {
-      if (this.restoring) return false;
-      for (const { kind } of this.#known.values()) if (kind !== "host") return false;
-      return true;
-    }
-    get(clientId) {
-      return this.#known.get(clientId)?.kind;
-    }
-    set(clientId, kind, listens) {
-      if (clientId === "") return;
-      this.#known.set(clientId, { kind, at: Date.now(), listens });
-      if (this.#known.size > PRUNE_ABOVE) void this.#prune();
-    }
-    /** ADR-0160: such a client owns no bridge. A promise while the SW's previous run is read back. */
-    isPreviewDocument(clientId, url) {
-      const kind = this.get(clientId);
-      if (kind !== void 0 && kind !== "host" || this.#portAt(url) !== void 0) return true;
-      return this.restoring?.then(() => this.isPreviewDocument(clientId, url)) ?? false;
-    }
-    /** Keeps the known pages for the SW's next run; the event waits for it, its answer does not. */
-    save() {
-      this.#saved = this.#saved.then(() => this.#save());
-      return this.#saved;
-    }
-    async #save() {
-      await this.restoring;
-      try {
-        const store = await this.#scope.caches.open(STORE);
-        const pages = [...this.#known].filter(([, { kind }]) => kind !== "host");
-        await store.put(RECORD, Response.json(pages));
-      } catch (error) {
-        console.warn("[rifty/service-worker] preview pages are not kept over a restart", error);
-      }
-    }
-    async #restore() {
-      let pages = /* @__PURE__ */ new Map();
-      try {
-        const record = await (await this.#scope.caches.open(STORE)).match(RECORD);
-        if (record) pages = new Map(await record.json());
-      } catch (error) {
-        console.warn("[rifty/service-worker] preview pages of the last run are not known", error);
-      }
-      this.#before = pages;
-      this.restarted ||= pages.size > 0;
-      for (const [id, page] of pages) if (isBackable(page)) this.#known.set(id, page);
-      const clients = await this.#scope.clients.matchAll({ type: "all", includeUncontrolled: true });
-      for (const client of clients) {
-        const page = pages.get(client.id);
-        const frame = page?.kind ?? this.#frameOf(client);
-        if (frame && frame !== "host") {
-          this.restarted = true;
-          if (typeof this.get(client.id) !== "object") this.set(client.id, frame, page?.listens);
-        } else if (!isNameless(client)) this.set(client.id, "host");
-      }
-    }
-    /** The frame of a request whose client the SW has not seen, or null: the host's. */
-    async identify({ clientId, request }) {
-      await this.restoring;
-      const client = clientId === "" ? void 0 : await this.#scope.clients.get(clientId);
-      let frame = client === void 0 ? null : this.#frameOf(client);
-      const nameless = client !== void 0 && isNameless(client);
-      const navigates = request.mode === "navigate";
-      if (frame === null && (nameless || client === void 0 && navigates)) {
-        const opener = await this.#ask({
-          navigation: navigates ? {
-            url: request.url,
-            newWindow: request.destination === "document"
-          } : null,
-          nameless
-        });
-        const claimed = this.get(clientId);
-        frame = claimed === void 0 || claimed === "host" ? opener : claimed;
-        const returns = Reflect.get(request, "isHistoryNavigation") !== false;
-        if (client === void 0 && returns && request.destination !== "document")
-          frame ??= this.#leftAt(request.url);
-      }
-      if (this.get(clientId) === void 0) this.set(clientId, frame ?? "host");
-      return frame;
-    }
-    onMessage = (event) => {
-      const data = event.data ?? {};
-      const source = event.source;
-      if (!source?.id) return;
-      const { type } = data;
-      const entries = Array.isArray(data.entries) ? data.entries : [];
-      if (type === PREVIEW_PAGE_LISTENS) {
-        event.waitUntil(this.#arrives(source, entries));
-      } else if (type === PREVIEW_PAGE_LEFT) {
-        event.waitUntil(this.#leaves(source, entries));
-      } else if (type === PREVIEW_CHILD_CLAIM && typeof data.token === "string") {
-        const frame = this.#asked.get(data.token);
-        if (frame && isNameless(source)) this.set(source.id, frame, false);
-        event.ports[0]?.postMessage(null);
-      }
-    };
-    #listens(client) {
-      const frame = this.#frameOf(client);
-      if (!frame || this.#known.get(client.id)?.listens) return;
-      this.set(client.id, frame, true);
-      void this.save();
-    }
-    /** From here on the page itself is asked: what left its frame before it is forgotten. */
-    async #arrives(client, entries) {
-      await this.restoring;
-      const keys = new Set(entries.map(({ key }) => key));
-      for (const [id, { left }] of this.#known)
-        if (left?.some(({ key }) => keys.has(key))) this.#known.delete(id);
-      this.#listens(client);
-      await this.save();
-    }
-    async #leaves(client, left) {
-      await this.restoring;
-      const kind = this.#frameOf(client) ?? this.#before.get(client.id)?.kind;
-      if (!kind) return;
-      this.#known.delete(client.id);
-      this.#known.set(client.id, { kind, at: Date.now(), listens: false, left });
-      await this.save();
-    }
-    #leftAt(address) {
-      const bare = address.split("#")[0];
-      for (const page of [...this.#known.values()].reverse())
-        if (page.kind !== "host" && isBackable(page) && page.left?.some(({ url }) => url === bare))
-          return page.kind;
-      return null;
-    }
-    #portAt(url) {
-      if (!url?.startsWith(`${this.#scope.location?.origin}/`)) return void 0;
-      return parsePreviewPath(new URL(url).pathname, this.#previewPrefix)?.port;
-    }
-    #frameOf(client) {
-      const kind = this.get(client.id);
-      if (kind !== void 0) return kind === "host" ? null : kind;
-      const port = this.#portAt(client.url);
-      return port === void 0 ? null : { port, copiedTopLevel: client.frameType === "top-level" };
-    }
-    /** The first page that says yes; null when all say no, or none has by the deadline. */
-    async #ask(question) {
-      const waiting = /* @__PURE__ */ new Set();
-      const pages = [];
-      for (const client of await this.#scope.clients.matchAll({ type: "window" })) {
-        const frame = this.#frameOf(client);
-        if (frame && this.#known.get(client.id)?.listens !== false) pages.push({ client, frame });
-      }
-      if (pages.length === 0) return null;
-      const tokens = [];
-      let timer;
-      try {
-        return await new Promise((resolve) => {
-          timer = setTimeout(() => {
-            console.warn(
-              `[rifty/service-worker] ${waiting.size} preview page(s) did not answer in ${PREVIEW_OPENER_TIMEOUT_MS} ms; ${question.navigation?.url ?? "a request of an about: document"} goes to the host`
-            );
-            for (const { client, frame } of pages)
-              if (waiting.has(client.id)) this.set(client.id, frame, false);
-            void this.save();
-            resolve(null);
-          }, PREVIEW_OPENER_TIMEOUT_MS);
-          for (const { client, frame } of pages) {
-            const token = crypto.randomUUID();
-            const { port1, port2 } = new MessageChannel();
-            tokens.push(token);
-            this.#asked.set(token, frame);
-            waiting.add(client.id);
-            port1.onmessage = ({ data }) => {
-              port1.close();
-              waiting.delete(client.id);
-              this.#listens(client);
-              if (data === true) resolve(frame);
-              else if (waiting.size === 0) resolve(null);
-            };
-            client.postMessage({ type: PREVIEW_OPENER_ASK, token, ...question }, [port2]);
-          }
-        });
-      } finally {
-        clearTimeout(timer);
-        for (const token of tokens) this.#asked.delete(token);
-      }
-    }
-    async #prune() {
-      if (this.#pruning) return;
-      this.#pruning = true;
-      try {
-        const live = new Set((await this.#scope.clients.matchAll({ type: "all" })).map((c) => c.id));
-        const left = [...this.#known].filter(([, page]) => isBackable(page));
-        for (const [id] of left.slice(-KEEP_LEFT)) live.add(id);
-        const before = Date.now() - COMMIT_GRACE_MS;
-        for (const [id, { at }] of this.#known)
-          if (at < before && !live.has(id)) this.#known.delete(id);
-      } finally {
-        this.#pruning = false;
-      }
-    }
-  };
-
   // ../../packages/service-worker/src/route-preview.ts
   function previewErrorResponse(body, status, transportErrorToken2) {
     const headers = new Headers();
@@ -1006,7 +743,7 @@
   }
 
   // ../../packages/service-worker/src/preview-bridge.ts
-  var PREVIEW_READY_HEARTBEAT_MS = 1e3;
+  var MAX_PREVIEW_FRAME_CONTEXTS = 256;
   function matchPreviewUrl(pathname, previewPrefix2) {
     const parsed = parsePreviewPath(pathname, previewPrefix2);
     if (!parsed) return null;
@@ -1024,9 +761,16 @@
     if (referrer.origin !== origin) return null;
     return matchPreviewUrl(referrer.pathname, previewPrefix2);
   }
-  function markPreviewAddress(response) {
-    response.headers.append("server-timing", PREVIEW_ADDRESS_TIMING);
-    return response;
+  function rememberPreviewFrameContext(contexts, docClients, clientId, context) {
+    if (!clientId) return;
+    docClients.add(clientId);
+    if (contexts.has(clientId)) contexts.delete(clientId);
+    contexts.set(clientId, context);
+    while (contexts.size > MAX_PREVIEW_FRAME_CONTEXTS) {
+      const oldest = contexts.keys().next().value;
+      if (oldest === void 0) return;
+      contexts.delete(oldest);
+    }
   }
   function getScopeOrigin(scope, requestUrl) {
     const locationOrigin = scope.location?.origin;
@@ -1042,102 +786,110 @@
     );
     const transportErrorToken2 = hooks.transportErrorToken ?? createTransportErrorToken();
     const timeoutMs = hooks.timeoutMs ?? DEFAULT_READY_TIMEOUT_MS;
-    const frames = new PreviewFrames(scope, previewPrefix2);
-    const settledAt = Date.now() + 2 * PREVIEW_READY_HEARTBEAT_MS;
+    const previewFrameContexts = /* @__PURE__ */ new Map();
+    const previewDocumentClients = /* @__PURE__ */ new Set();
+    let pruningDocClients = false;
+    const prunePreviewDocumentClients = async () => {
+      if (pruningDocClients) return;
+      pruningDocClients = true;
+      try {
+        const live = await scope.clients.matchAll({ type: "window", includeUncontrolled: false });
+        const liveIds = new Set(live.map((c) => c.id));
+        for (const id of previewDocumentClients) {
+          if (!liveIds.has(id)) previewDocumentClients.delete(id);
+        }
+      } finally {
+        pruningDocClients = false;
+      }
+    };
     const binding = hooks.binding ?? new PortAwareOwnerBinding({
       window: {
         ...hooks.resolver !== void 0 ? { resolver: hooks.resolver } : {},
-        isUntrustedSource: (id, url) => frames.isPreviewDocument(id, url),
-        isSettling: () => frames.restarted && Date.now() < settledAt
+        isUntrustedSource: (id) => previewDocumentClients.has(id)
       }
     });
     const subscription = binding.subscribeReadiness(scope);
     const fetchHandler = (event) => {
-      const { clientId, request } = event;
-      const resultingClientId = event.resultingClientId || "";
-      const url = new URL(request.url);
+      const url = new URL(event.request.url);
       const scopeOrigin = getScopeOrigin(scope, url);
-      if (url.origin !== scopeOrigin) return;
-      const navigates = request.mode === "navigate";
-      const route = (match, ownerClientId) => {
-        const answer = () => routePreview(
+      const sameOrigin = url.origin === scopeOrigin;
+      const directMatch = sameOrigin ? matchPreviewUrl(url.pathname, previewPrefix2) : null;
+      const frameRequest = isPreviewFrameRequest(event.request);
+      const knownPreviewContext = event.clientId ? previewFrameContexts.get(event.clientId) : void 0;
+      const knownPreviewClient = knownPreviewContext !== void 0;
+      let match = directMatch;
+      let clientId = event.resultingClientId || event.clientId || null;
+      if (directMatch && (frameRequest || knownPreviewClient)) {
+        const frameClientId = event.resultingClientId || event.clientId || null;
+        const createsFrameContext = event.request.mode === "navigate" && frameClientId !== null;
+        const context = createsFrameContext ? {
+          port: directMatch.port,
+          copiedTopLevel: isTopLevelPreviewNavigation(event.request)
+        } : knownPreviewContext;
+        if (createsFrameContext && context) {
+          rememberPreviewFrameContext(
+            previewFrameContexts,
+            previewDocumentClients,
+            frameClientId,
+            context
+          );
+        }
+        clientId = context ? context.copiedTopLevel ? null : "" : null;
+      } else if (!directMatch && sameOrigin) {
+        const frameClientId = event.clientId || null;
+        let context = frameClientId ? previewFrameContexts.get(frameClientId) : void 0;
+        let port = context?.port;
+        if (port === void 0) {
+          port = matchPreviewReferrer(event.request, scopeOrigin, previewPrefix2)?.port;
+          if (port !== void 0 && frameClientId) {
+            context = { port, copiedTopLevel: false };
+            rememberPreviewFrameContext(
+              previewFrameContexts,
+              previewDocumentClients,
+              frameClientId,
+              context
+            );
+          }
+        }
+        if (port === void 0) return;
+        const nextFrameClientId = event.resultingClientId || null;
+        if (nextFrameClientId) {
+          rememberPreviewFrameContext(
+            previewFrameContexts,
+            previewDocumentClients,
+            nextFrameClientId,
+            context ?? { port, copiedTopLevel: false }
+          );
+        }
+        match = { port, path: url.pathname };
+        clientId = context?.copiedTopLevel ? null : "";
+      }
+      if (previewDocumentClients.size > MAX_PREVIEW_FRAME_CONTEXTS) {
+        void prunePreviewDocumentClients();
+      }
+      if (!match) return;
+      event.respondWith(
+        routePreview(
           scope,
-          request,
+          event.request,
           match,
           subscription.readiness,
           timeoutMs,
-          ownerClientId(),
+          clientId,
           binding,
           transportErrorToken2
-        ).then((response) => forEventSource(request, response, transportErrorToken2));
-        return frames.restoring?.then(answer) ?? answer();
-      };
-      const known = frames.get(clientId) ?? frames.get(resultingClientId);
-      const knownFrame = known === "host" ? void 0 : known;
-      const direct = matchPreviewUrl(url.pathname, previewPrefix2);
-      if (direct) {
-        const frameClientId = resultingClientId || clientId;
-        if (navigates) {
-          const copiedTopLevel = isTopLevelPreviewNavigation(request);
-          frames.set(frameClientId, { port: direct.port, copiedTopLevel }, false);
-          event.waitUntil(frames.save());
-        }
-        const answer = route(direct, () => {
-          const frame = frames.get(navigates ? frameClientId : clientId);
-          if (typeof frame === "object") return frame.copiedTopLevel ? null : "";
-          return isPreviewFrameRequest(request) ? null : frameClientId || null;
-        });
-        const takesOff = navigates && request.destination !== "document" && scope.registration?.scope === `${scopeOrigin}/`;
-        event.respondWith(takesOff ? answer.then(markPreviewAddress) : answer);
-        return;
-      }
-      const serve = (frame) => {
-        if (resultingClientId !== "") {
-          frames.set(resultingClientId, frame, false);
-          event.waitUntil(frames.save());
-        }
-        return route(
-          { port: frame.port, path: url.pathname },
-          () => frame.copiedTopLevel ? null : ""
-        );
-      };
-      if (known === "host") {
-        frames.set(resultingClientId, "host");
-        return;
-      }
-      const referrerPort = matchPreviewReferrer(request, scopeOrigin, previewPrefix2)?.port;
-      if (knownFrame || referrerPort !== void 0) {
-        const frame = knownFrame ?? { port: referrerPort, copiedTopLevel: false };
-        if (!knownFrame) frames.set(clientId, frame);
-        event.respondWith(serve(frame));
-        return;
-      }
-      const fromElsewhere = request.referrer !== "" && !request.referrer.startsWith(`${scopeOrigin}/`);
-      if (frames.none || !clientId && (!navigates || fromElsewhere)) {
-        frames.set(clientId, "host");
-        frames.set(resultingClientId, "host");
-        return;
-      }
-      event.respondWith(
-        frames.identify(event).then((frame) => {
-          if (frame) return serve(frame);
-          frames.set(resultingClientId, "host");
-          return fetch(request);
-        })
+        ).then((answer) => forEventSource(event.request, answer, transportErrorToken2))
       );
     };
-    scope.addEventListener("message", frames.onMessage);
     scope.addEventListener("fetch", fetchHandler);
-    const activate = (event) => event.waitUntil(frames.restore());
-    scope.addEventListener("activate", activate);
     return {
       teardown() {
-        scope.removeEventListener("activate", activate);
         scope.removeEventListener("fetch", fetchHandler);
-        scope.removeEventListener("message", frames.onMessage);
         subscription.teardown();
       },
-      isPreviewDocumentClient: (clientId, url) => frames.isPreviewDocument(clientId, url)
+      isPreviewDocumentClient(clientId) {
+        return previewDocumentClients.has(clientId);
+      }
     };
   }
 
@@ -1195,29 +947,25 @@
         }
         return;
       }
-      const pong = (untrusted2) => {
-        const frame = {
-          type: SW_PONG,
-          frameVersion: SW_FRAME_VERSION,
-          routingVersion: SW_ROUTING_VERSION,
-          from: "service-worker",
-          ...previewPrefix2 === void 0 ? {} : { previewPrefix: previewPrefix2 },
-          ...transportErrorToken2 === void 0 || untrusted2 ? {} : { transportErrorToken: transportErrorToken2 }
-        };
-        const replyPort = event.ports[0];
-        if (replyPort === void 0) {
-          source?.postMessage(frame);
-          return;
-        }
-        try {
-          replyPort.postMessage(frame);
-        } finally {
-          replyPort.close();
-        }
+      const exposeToken = transportErrorToken2 !== void 0 && !(source && "id" in source && typeof source.id === "string" && isUntrustedClient?.(source.id));
+      const pong = {
+        type: SW_PONG,
+        frameVersion: SW_FRAME_VERSION,
+        routingVersion: SW_ROUTING_VERSION,
+        from: "service-worker",
+        ...previewPrefix2 === void 0 ? {} : { previewPrefix: previewPrefix2 },
+        ...exposeToken ? { transportErrorToken: transportErrorToken2 } : {}
       };
-      const untrusted = source && "id" in source && typeof source.id === "string" ? isUntrustedClient?.(source.id, "url" in source ? source.url : void 0) : false;
-      if (untrusted instanceof Promise) event.waitUntil(untrusted.then(pong));
-      else pong(untrusted);
+      const replyPort = event.ports[0];
+      if (replyPort === void 0) {
+        source?.postMessage(pong);
+        return;
+      }
+      try {
+        replyPort.postMessage(pong);
+      } finally {
+        replyPort.close();
+      }
     };
   }
 
@@ -1323,11 +1071,11 @@
   // ../../packages/service-worker/src/sw.ts
   var previewPrefix = previewPrefixFromServiceWorkerUrl(self.location.href);
   var transportErrorToken = createTransportErrorToken();
-  installSyncFsInterceptor(self, ["sync-fs", "preview"]);
   var preview = createPreviewInterceptor(self, { previewPrefix, transportErrorToken });
   installServiceWorkerLifecycle(self, {
     previewPrefix,
     transportErrorToken,
     isPreviewDocumentClient: preview.isPreviewDocumentClient
   });
+  installSyncFsInterceptor(self, ["sync-fs", "preview"]);
 })();

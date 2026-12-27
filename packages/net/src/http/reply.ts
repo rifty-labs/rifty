@@ -9,7 +9,6 @@ import {
   unpooledConcat,
   unpooledCopy,
 } from '@riftydev/io';
-import { runTurn } from '@riftydev/io/internal';
 
 export function connectionReset(): Error {
   return Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' });
@@ -79,14 +78,10 @@ export class Reply {
             controller.error(this.#broken);
             return;
           }
-          try {
-            runTurn(() => this.settle());
-          } catch (error) {
-            // The stream would keep it: a write callback's or a 'drain' listener's is uncaught.
-            deferTask(() => {
-              throw error;
-            });
-          }
+          const ready = this.#ready;
+          // In a turn of its own: the stream would keep what the program's callback throws. The
+          // reader may pull again before it, the program then write again in it.
+          if (ready) deferTask(() => this.#ready === ready && this.settle());
         },
         cancel: () => {
           this.#framing = 'done';

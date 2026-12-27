@@ -43,9 +43,8 @@ The `socket-edges.cjs` table (Node v24.16.0) covers two additional gaps:
 - A framed server destroying before a response causes socket `error ECONNRESET`,
   `close` instead of socket `end`, `close` (Node reports the error on the request).
 
-A write callback of a response that throws after `end()`, with an `uncaughtException` handler that
-closes the connections (2026-12-24, PR #1027 review): Node emits the response's `'close'`, rifty does
-not (`'finish'` never comes, and `'close'` waits for it); the handler reads no store, Node's the callback's.
+An `uncaughtException` handler of what a write callback of a response throws reads no store, Node's the
+callback's (2026-12-24, PR #1027 review).
 
 Write callbacks of a response, same review (Node v24.16.0):
 - `res.write(300000 bytes, a); res.destroy(); res.write('x', b)` in one turn: Node calls `a`, then `b`,
