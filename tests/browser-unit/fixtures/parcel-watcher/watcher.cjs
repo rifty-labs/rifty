@@ -203,6 +203,17 @@ const others = {
     await unsubscribe();
     return [...calls, ended, await first.unsubscribe()];
   },
+  'three calls at once': async (root) => {
+    const mine = () => {};
+    const order = [];
+    const calls = ['subscribe', 'unsubscribe', 'subscribe'].map((name) =>
+      watcher[name](root, mine).then(() => order.push(name)),
+    );
+    order.push('called');
+    await Promise.all(calls);
+    await watcher.unsubscribe(root, mine);
+    return order;
+  },
   'one function again, its root gone': async (root) => {
     const { mine, seen, unsubscribe } = await watch(root);
     fs.rmSync(root, { recursive: true });
