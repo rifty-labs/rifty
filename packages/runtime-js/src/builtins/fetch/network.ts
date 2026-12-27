@@ -18,6 +18,9 @@ import { type FetchCaller, type FetchTransport, createTransport } from './dispat
 import type { BodyState, FetchClasses, RequestState, UndiciBindings } from './generated/classes.js';
 import { installFetchPlatformBindings } from './platform.ts';
 
+// A program may replace the global one (vitest's jsdom does).
+const { DOMException } = globalThis;
+
 /** The browser sends its own, or none: a server answers the same without the caller's. */
 const browserOwnHeaders = new Set([
   'accept-charset',

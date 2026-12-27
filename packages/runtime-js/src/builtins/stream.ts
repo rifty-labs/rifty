@@ -7,6 +7,7 @@
 import { type Buffer, unpooledConcat, unpooledFromString } from '@riftydev/io';
 import { bindFrame } from '@riftydev/io/internal';
 import { invalidArgType, invalidArgValue } from '../internal/node-received.ts';
+import nodeBuffer from './buffer.ts';
 import { bytesOf, isAnyArrayBuffer, isView } from './view-bytes.ts';
 
 export {
@@ -53,11 +54,14 @@ function bytesIn(chunk: unknown): Uint8Array | undefined {
   return isAnyArrayBuffer(chunk) ? new Uint8Array(chunk as ArrayBuffer) : undefined;
 }
 
+/** Not the global one: a program may replace it (vitest's jsdom does). */
+const nodeBlob = () => nodeBuffer.Blob as typeof globalThis.Blob;
+
 /** What a part of Node's `new Blob(parts)` holds. */
 async function partBytes(part: unknown): Promise<Uint8Array> {
-  // `globalThis.`: an unbound `Blob` makes esbuild rename the isolate guest's `class Blob` (ADR-0578).
-  const { Blob } = globalThis;
-  if (part instanceof Blob) return new Uint8Array(await Blob.prototype.arrayBuffer.call(part)); // its own, whatever `part` says
+  const NodeBlob = nodeBlob();
+  if (part instanceof NodeBlob)
+    return new Uint8Array(await NodeBlob.prototype.arrayBuffer.call(part)); // its own, whatever `part` says
   if (typeof part === 'symbol') throw invalidArgValue('value', part, 'is invalid');
   if (isView(part)) {
     // A copy, as Node's: of a view whose buffer has moved on it is an error, not empty bytes.
@@ -110,7 +114,7 @@ export const streamConsumers = {
     return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
   },
   async blob(source: ConsumableStream): Promise<Blob> {
-    return new globalThis.Blob([await consume(source)]);
+    return new (nodeBlob())([await consume(source)]);
   },
   buffer(source: ConsumableStream): Promise<Buffer> {
     return consume(source);

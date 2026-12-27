@@ -109,13 +109,18 @@ function contextOf(sandbox: object, codeGeneration?: ContextCodeGeneration): Sco
   let context = contexts.get(sandbox);
   if (!context) {
     maskContextText(originalText);
-    const made: ScopeContext = new ScopeContext(sandbox, codeGeneration, (source) =>
-      execute(compiled(source, 'eval'), made, true),
-    );
-    context = made;
-    contexts.set(sandbox, made);
+    context = newContext(sandbox, codeGeneration);
   }
   return context;
+}
+
+/** Without `sandbox`: a context whose global object is an ordinary one. */
+function newContext(sandbox?: object, codeGeneration?: ContextCodeGeneration): ScopeContext {
+  const made: ScopeContext = new ScopeContext(sandbox, codeGeneration, (source) =>
+    execute(compiled(source, 'eval'), made, true),
+  );
+  contexts.set(made.sandbox, made);
+  return made;
 }
 
 const PARAMETERS = Object.values(RUNNER_NAMES).join();
@@ -251,6 +256,10 @@ export const scopeEngine: HostVmEngine = {
   },
   initContext(context, codeGeneration) {
     contextOf(context, codeGeneration);
+  },
+  createGlobal(codeGeneration) {
+    maskContextText(originalText);
+    return newContext(undefined, codeGeneration).global as ContextObject;
   },
   run(script, context: ContextObject) {
     return execute(compiled(script.code, script), contextOf(context), false, importer(script));

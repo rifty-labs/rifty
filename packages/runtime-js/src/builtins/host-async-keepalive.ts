@@ -3,6 +3,7 @@
  */
 
 import { HOST_BROADCAST_CHANNEL, realmRecord } from '@riftydev/io';
+import { captureHostWebSocket } from '@riftydev/io/internal';
 import { assertGuestAlive, atGuestDeath } from '@riftydev/kernel/internal';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import {
@@ -175,6 +176,7 @@ function installWebSocketKeepalive(target: HostAsyncTarget): void {
     keepaliveRef('TCPSocketWrap');
     return socket;
   });
+  if ((target as object) === globalThis) captureHostWebSocket();
 }
 
 /**
