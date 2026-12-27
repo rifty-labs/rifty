@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { chromium, expect } from '@playwright/test';
 
-import { expectMissingTerminal } from './embed-dev-loop.mjs';
+import { expectEmbedDevLoop } from './embed-dev-loop.mjs';
 
 const frame = 'iframe[title="Live preview"]';
 const button = (page, name) => page.getByRole('button', { name, exact: true });
@@ -111,7 +111,7 @@ export async function proveEmbed(url, dev, hmr) {
     await unsupported(browser, url, false);
     await unsupported(browser, url, true);
     await failedInstall(browser, url);
-    await expectMissingTerminal(await browser.newPage(), url, hmr);
+    await expectEmbedDevLoop(await browser.newPage(), url, hmr);
   } finally {
     await browser.close();
   }

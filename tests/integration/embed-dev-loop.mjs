@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { expect } from '@playwright/test';
+import { browseFiles, nestedCreation, protectDirtyFile, rejectOverwrite } from './embed-files.mjs';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const preview = 'iframe[title="Live preview"]';
@@ -72,6 +73,7 @@ async function save(page, source) {
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.insertText(source);
   await expect(save).toBeEnabled();
+  await protectDirtyFile(page);
   await save.click();
   await expect(save).toBeDisabled();
 }
@@ -103,13 +105,6 @@ async function nameFile(page, action, name) {
   await expect(button(page, name)).toBeVisible();
 }
 
-class MissingTerminal extends Error {}
-
-// FIT expected failure. Remove this wrapper when the terminal lands.
-export async function expectMissingTerminal(page, url, hmr) {
-  await assert.rejects(expectEmbedDevLoop(page, url, hmr), MissingTerminal);
-}
-
 /** Fresh Chromium page on the packed app. The harness checks the registry's Vite tarball response. */
 export async function expectEmbedDevLoop(page, url, hmr) {
   const errors = [];
@@ -120,22 +115,29 @@ export async function expectEmbedDevLoop(page, url, hmr) {
   });
   const first = await livePreview(page, () => page.goto(url), initial);
   const terminal = page.getByRole('region', { name: 'Terminal', exact: true });
-  if ((await terminal.count()) === 0 && (await page.locator('.xterm').count()) === 0) {
-    await closeProject(page, first.url);
-    assert.deepEqual(errors, []);
-    throw new MissingTerminal('Live Vite guest, but no Terminal region or xterm');
-  }
   await checkInstallScrollback(page, terminal);
+  await browseFiles(page);
   const message = `saved-${Date.now()}`;
   await editAndObserveHmr(page, first.app, message, hmr);
 
+  await nestedCreation(page);
   await nameFile(page, 'New file', 'note.txt');
+  await expect(button(page, 'note.txt')).toHaveAttribute('aria-current', 'true');
   await button(page, 'note.txt').click();
   await expect(page.locator(editor)).toHaveText('');
   const note = `note-${message}`;
+  // A save between intent and confirmation must defeat the old remove CAS.
+  await button(page, 'Delete').click();
   await save(page, note);
+  await button(page, 'Confirm delete').click();
+  const files = page.getByRole('region', { name: 'Project files' });
+  await expect(files.getByRole('alert')).toContainText('/note.txt changed');
+  await expect(page.locator(editor)).toHaveText(note);
+  await rejectOverwrite(page, note);
   await nameFile(page, 'Rename', 'renamed.txt');
   await expect(button(page, 'note.txt')).toHaveCount(0);
+  await expect(button(page, 'renamed.txt')).toHaveAttribute('aria-current', 'true');
+  await expect(page.locator(editor)).toHaveText(note);
   await button(page, 'Close terminal').click();
   await expect(page.locator('.xterm')).toHaveCount(0);
   await closeProject(page, first.url);
@@ -149,6 +151,8 @@ export async function expectEmbedDevLoop(page, url, hmr) {
   await button(page, 'Delete').click();
   await button(page, 'Confirm delete').click();
   await expect(button(page, 'renamed.txt')).toHaveCount(0);
+  await expect(page.locator(editor)).toHaveCount(0);
+  await expect(button(page, 'Rename')).toHaveCount(0);
   await closeProject(page, reopened.url);
   assert.deepEqual(errors, []);
 }

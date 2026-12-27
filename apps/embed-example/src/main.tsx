@@ -1,4 +1,4 @@
-import { CapabilitiesGate, RiftyPreview, RiftyProvider } from '@riftydev/react';
+import { CapabilitiesGate, RiftyFileTree, RiftyPreview, RiftyProvider } from '@riftydev/react';
 import { type WorkbenchOptions, projects } from '@riftydev/workbench';
 import { Component, type ReactNode, StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -63,6 +63,7 @@ function App() {
         {open && (
           <ProjectBoundary>
             <RiftyProvider options={options} project={project}>
+              <RiftyFileTree className="files" />
               <RiftyPreview title="Live preview" className="preview" />
             </RiftyProvider>
           </ProjectBoundary>

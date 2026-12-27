@@ -1,10 +1,9 @@
-# Embed a live Vite preview in React
+# Embed a Vite development loop in React
 
 [Example app](../../apps/embed-example/src/main.tsx) · [Vite config](../../apps/embed-example/vite.config.ts) · [Trust model](trust-model.md)
 
-Verified on Vite with React 18 in Chromium. Other bundlers untested. This slice
-runs the guest install and Vite server and shows the live page. Terminal,
-editor and file tree components are outside this slice.
+Verified on Vite with React 18 in Chromium. Other bundlers untested.
+Place files, editor, terminal and preview independently under one provider.
 
 ## Serve the runtime
 
@@ -43,7 +42,7 @@ Keep the inputs stable across renders. Put them at module scope on the client
 or memoize them. A new options or project object replaces the session.
 
 ```tsx
-import { CapabilitiesGate, RiftyPreview, RiftyProvider } from '@riftydev/react';
+import { CapabilitiesGate, RiftyFileTree, RiftyPreview, RiftyProvider } from '@riftydev/react';
 import { projects, type WorkbenchOptions } from '@riftydev/workbench';
 
 const options: WorkbenchOptions = {
@@ -63,7 +62,15 @@ const options: WorkbenchOptions = {
 const project = projects.vite({
   id: 'embed-vite',
   viteVersion: '7.3.6',
-  files: { '/index.html': '<h1>Hello from rifty</h1>' },
+  files: {
+    '/index.html': '<div id="app"></div><script type="module" src="/src/main.ts"></script>',
+    '/src/main.ts': `import { message } from './message.ts'
+const render = value => { document.querySelector('#app').textContent = value }
+render(message)
+if (import.meta.hot) import.meta.hot.accept('./message.ts', module => render(module.message))
+`,
+    '/src/message.ts': 'export const message = "Hello from rifty";\n',
+  },
 });
 
 export function Workspace() {
@@ -71,6 +78,7 @@ export function Workspace() {
     <CapabilitiesGate probeBaseUrl="/rifty/" persistence={options.storage.persistence}
       fallback={<p>This browser or deployment cannot run the project.</p>}>
       <RiftyProvider options={options} project={project}>
+        <RiftyFileTree className="files" />
         <RiftyPreview title="Live preview" className="preview" />
       </RiftyProvider>
     </CapabilitiesGate>
@@ -93,6 +101,20 @@ for different initial files in the same persistent namespace.
 The iframe appears after Workbench verifies the service-worker route.
 Style it via `className`, `style` or inherited `--rifty-preview-border` and
 `--rifty-preview-background`. The package adds no global CSS.
+
+### Project files
+
+`RiftyFileTree` shows the Workbench source snapshot. It omits excluded
+directories such as `node_modules` and lists symlinks without following them.
+Use `className`, `style` and inherited `--rifty-files-color` to style the tree.
+
+Select a file to open it in Monaco. **New file** takes a project-relative
+name such as `note.txt` or `src/note.txt` in an existing directory. Press
+Enter to create it. **Rename** takes a new name in the same directory.
+**Delete** requires confirmation. Existing targets and changed source
+versions cause conflicts. Review the current file before retrying.
+While editing or saving you can still expand folders. Save or discard
+before switching files or changing the tree.
 
 ## Run the repository example
 

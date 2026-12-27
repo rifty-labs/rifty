@@ -1,0 +1,1 @@
+- Place project files alongside Monaco, the terminal and live preview in the React embed example.

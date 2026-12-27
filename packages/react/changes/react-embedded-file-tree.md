@@ -1,0 +1,1 @@
+- Add a headless `RiftyFileTree` with source browsing, shared editor selection and conditional create, rename and confirmed delete.
