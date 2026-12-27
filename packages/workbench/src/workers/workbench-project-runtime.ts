@@ -399,6 +399,7 @@ export function createWorkbenchProjectRuntime(
       },
       {
         ...npmHost,
+        insideInstallScript: ptySid === undefined,
         ...(options.observeNpmOperation === undefined
           ? {}
           : { observeOperation: options.observeNpmOperation }),
