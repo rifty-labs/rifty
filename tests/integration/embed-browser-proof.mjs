@@ -110,6 +110,7 @@ async function strictMode(browser, url) {
   );
   await page.goto(url);
   await expect.poll(() => Boolean(registration), { timeout: 30_000 }).toBe(true);
+  await expect(button(page, 'Wide preview')).toBeVisible();
   await button(page, 'Close project').click();
   await button(page, 'Open project').click();
   await expect(page.locator('iframe')).toHaveCount(0);
@@ -117,6 +118,7 @@ async function strictMode(browser, url) {
 
   const app = page.frameLocator(frame).locator('#app');
   await expect(app).toHaveText('Hello from rifty', { timeout: 120_000 });
+  await expect(page.locator(frame)).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   await expect(page.locator(frame)).toHaveCSS('border-top-width', '2px');
   await checkTerminalViews(page, app);
   const guest = await app.elementHandle();
@@ -151,7 +153,22 @@ export async function proveEmbed(url, dev, hmr) {
     await unsupported(browser, url, true);
     await failedInstall(browser, url);
     await interruptFromSibling(browser, url);
-    await expectMissingEditor(await browser.newPage(), url, hmr);
+    const page = await browser.newPage();
+    const tarballs = [];
+    page.context().on('response', (response) => {
+      if (response.status() === 200 && response.url().endsWith('.tgz'))
+        tarballs.push(response.url());
+    });
+    await expectMissingEditor(page, url, hmr);
+    const proxy = new URL('/npm-registry/', url).href;
+    assert.ok(
+      tarballs.some((href) => href.startsWith(`${proxy}-/tarballs/vite-`)),
+      tarballs.join('\n'),
+    );
+    assert.ok(
+      tarballs.every((href) => href.startsWith(proxy)),
+      tarballs.join('\n'),
+    );
   } finally {
     await browser.close();
   }

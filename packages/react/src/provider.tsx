@@ -21,11 +21,11 @@ interface Project {
   output: () => string;
 }
 
-const Context = createContext<Project | null>(null);
+const Context = createContext<Project | null | undefined>(undefined);
 
-export function useProject(): Project {
+export function useProject(): Project | null {
   const value = useContext(Context);
-  if (!value) throw new Error('Mount rifty components inside <RiftyProvider>.');
+  if (value === undefined) throw new Error('Mount rifty components inside <RiftyProvider>.');
   return value;
 }
 
@@ -86,7 +86,7 @@ export function RiftyProvider({ options, project, children }: RiftyProviderProps
       ]).then(() => undefined);
     };
   }, [options, project]);
-  if (!result || result.options !== options || result.project !== project) return null;
-  if ('error' in result) throw result.error;
-  return <Context.Provider value={result.value}>{children}</Context.Provider>;
+  const current = result?.options === options && result.project === project ? result : null;
+  if (current && 'error' in current) throw current.error;
+  return <Context.Provider value={current?.value ?? null}>{children}</Context.Provider>;
 }

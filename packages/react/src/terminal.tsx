@@ -12,10 +12,11 @@ export function RiftyTerminal({
   className,
   style,
 }: RiftyTerminalProps) {
-  const { run, output } = useProject();
+  const { run, output } = useProject() ?? {};
   const host = useRef<HTMLElement>(null);
   const [failure, setFailure] = useState<{ error: unknown }>();
   useEffect(() => {
+    if (!run || !output) return;
     let disposed = false;
     let detach: (() => void) | undefined;
     function fail(error: unknown) {
@@ -31,6 +32,7 @@ export function RiftyTerminal({
       detach?.();
     };
   }, [run, output]);
+  if (!run) return null;
   if (failure) throw failure.error;
   return <section ref={host} aria-label={label} className={className} style={style} />;
 }
