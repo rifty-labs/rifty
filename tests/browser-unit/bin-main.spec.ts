@@ -9,18 +9,22 @@ import { bootOwner, closeOwner, execLine, gotoHarness, writeOwnerFile } from './
 const pkg = {
   name: 'pair',
   version: '1.0.0',
-  bin: { 'pair-c': 'bin/main.cjs', 'pair-m': 'bin/main.mjs' },
+  bin: { 'pair-c': 'bin/main.cjs', 'pair-m': 'bin/main.mjs', 'pair-w': 'bin/crlf.cjs' },
 };
 const project = JSON.stringify({
   name: 'app',
   private: true,
-  scripts: { pair: 'pair-c && pair-m' },
+  scripts: { pair: 'pair-c && pair-m && pair-w' },
 });
-const launch = `require('child_process').spawn('sh',['-c','./node_modules/.bin/pair-c && ./node_modules/.bin/pair-m'],{stdio:['pipe','inherit','inherit']}).on('exit',code=>process.exitCode=code)`;
+const launch = `require('child_process').spawn('sh',['-c','./node_modules/.bin/pair-c && ./node_modules/.bin/pair-m && ./node_modules/.bin/pair-w'],{stdio:['pipe','inherit','inherit']}).on('exit',code=>process.exitCode=code)`;
 const head = '#!/usr/bin/env node\n';
+const cjs =
+  'console.log(JSON.stringify([process.argv[1],require.main===module,module.id,require.main?.filename,__filename]))';
 const files = {
   'package.json': JSON.stringify(pkg),
-  'bin/main.cjs': `${head}console.log(JSON.stringify([process.argv[1],require.main===module,module.id,require.main?.filename,__filename]))`,
+  'bin/main.cjs': head + cjs,
+  // npm takes the CR off the `#!` line of a command.
+  'bin/crlf.cjs': `#!/usr/bin/env node\r\n${cjs}`,
   'bin/main.mjs': `${head}console.log(JSON.stringify([process.argv[1],import.meta.url,import.meta.main]))`,
 };
 
@@ -45,14 +49,14 @@ test('installed CJS and ESM commands have Node main identity through sh, npm run
     const body = execFileSync('tar', ['czf', '-', 'package'], { cwd });
     writeFileSync(join(cwd, 'pair.tgz'), body);
     run('npm', ['install', './pair.tgz', '--no-audit', '--no-fund']);
-    const lines = ['node launch.cjs', 'npm run pair', 'npx pair-c', 'npx pair-m'];
+    const lines = ['node launch.cjs', 'npm run pair', 'npx pair-c', 'npx pair-m', 'npx pair-w'];
     const facts = (out: string, dir: string) =>
       out
         .replaceAll(dir, '<project>')
         .split(/\r?\n/)
         .filter((line) => line.startsWith('['));
     const oracle = lines.map((line) => facts(run('/bin/sh', ['-c', line]), cwd));
-    expect(oracle.map((row) => row.length)).toEqual([2, 2, 1, 1]);
+    expect(oracle.map((row) => row.length)).toEqual([3, 3, 1, 1, 1]);
     await gotoHarness(page);
     await page.route('**/npm-registry/**', async (route) => {
       const url = route.request().url();

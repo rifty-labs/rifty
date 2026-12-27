@@ -593,6 +593,33 @@ describe('install — package ingress preflight (ADR-0261)', () => {
     expect(await holder()).toContain('a-cli');
   });
 
+  it('per-file OPFS, which refuses links: a launcher names the holder of a shared command', async () => {
+    const vfs = new MemoryVfs();
+    vfs.symlink = async () => {
+      throw Object.assign(new Error('no links'), { feature: 'opfs.files.symlink' });
+    };
+    await vfs.mkdir('/proj', { recursive: true });
+    const db = new Map<string, Map<string, FakeRegistryEntry>>();
+    for (const name of ['a-cli', 'z-cli'])
+      db.set(
+        name,
+        new Map([
+          [
+            '1.0.0',
+            await makeEntry(name, '1.0.0', {}, { bin: { shared: 'x.js' } }, { 'x.js': 'same' }),
+          ],
+        ]),
+      );
+    const options = { vfs, cwd: '/proj', registry: new FakeRegistry(db) };
+    const both = { 'a-cli': '1.0.0', 'z-cli': '1.0.0' };
+    const launcher = "#!/usr/bin/env node\nimport('../z-cli/x.js');\n";
+    await install('root', '1.0.0', { 'a-cli': '1.0.0' }, options);
+    for (let i = 0; i < 2; i++) {
+      await install('root', '1.0.0', both, options);
+      expect(await vfs.readFileText('/proj/node_modules/.bin/shared')).toBe(launcher);
+    }
+  });
+
   it('a malformed bin fails before beforeLink', async () => {
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj', { recursive: true });

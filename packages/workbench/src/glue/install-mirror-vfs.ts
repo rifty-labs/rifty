@@ -6,7 +6,10 @@ function equal(left: Uint8Array, right: Uint8Array): boolean {
   return left.byteLength === right.byteLength && left.every((byte, index) => byte === right[index]);
 }
 
-/** Installer-only skip; the native surface and drain owner jointly prove durability. */
+/**
+ * Installer-only skip; the native surface and drain owner jointly prove durability. A path with
+ * `..` after a link never skips; a name that starts with `..` is only written again.
+ */
 export class InstallMirrorVfs extends SyncMirrorVfs {
   constructor(
     private readonly raw: Pick<OpfsFsSync, 'isPersistenceClean'> | undefined,

@@ -1,7 +1,9 @@
 import { projectFiles } from '../browser-unit/fixtures/nodemon-project.ts';
 import { expect, test } from './fixtures/test.ts';
 
-test('project.run starts Express through installed nodemon and ts-node', async ({ page }) => {
+test('project.run starts Express through installed nodemon and ts-node; restart() keeps the commands', async ({
+  page,
+}) => {
   test.setTimeout(300_000);
   await page.goto('/no-coi-harness.html');
   const result = await page.evaluate(
@@ -10,7 +12,7 @@ test('project.run starts Express through installed nodemon and ts-node', async (
       const sandbox = await createSandbox({
         requireCrossOriginIsolation: false,
         serviceWorkerUrl: '/sw.js',
-        storage: { persistence: 'ephemeral' },
+        storage: { persistence: 'required', namespace: 'nodemon-ts-node' },
         toolchain: {
           workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
           registryUrl: '/npm-registry',
@@ -31,7 +33,11 @@ test('project.run starts Express through installed nodemon and ts-node', async (
         );
         await Promise.race([listening, run.completion]);
         await run.stop();
-        return { out, coi: crossOriginIsolated, status: (await run.completion).status };
+        const { status } = await run.completion;
+        await sandbox.restart({ preview: { src: '' } });
+        const link = `node -p "fs.readlinkSync('node_modules/.bin/ts-node')"`;
+        const again = await project.run(`${link} && npx ts-node --version`).completion;
+        return { out, coi: crossOriginIsolated, status, again: again.stdout };
       } finally {
         await sandbox.dispose();
       }
@@ -42,5 +48,6 @@ test('project.run starts Express through installed nodemon and ts-node', async (
     out: expect.stringContaining('ts up'),
     coi: false,
     status: 'cancelled',
+    again: '../ts-node/dist/bin.js\nv10.9.2\n',
   });
 });

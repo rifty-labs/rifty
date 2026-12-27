@@ -94,13 +94,17 @@ export async function finishedPackages(
   const { locate } = treeReader(vfs, cwd);
   const without = new Set<string>();
   for (const { nodeModulesDir, command, owner, target } of bins) {
-    // Raw stores refuse exists() on a link. Check the entry and its target separately.
+    const dir = joinPath(cwd, nodeModulesDir);
     const bin = `${nodeModulesDir}/.bin/${command}`;
-    if (
-      (await locate(bin))?.at !== bin ||
-      !(await vfs.exists(joinPath(cwd, nodeModulesDir, owner, target)))
-    )
-      without.add(`${nodeModulesDir}/${owner}`);
+    const found = await locate(bin);
+    const files = [joinPath(dir, owner, target)];
+    // The link by its text: a raw store refuses exists() on one.
+    if (found?.at === bin && found.link) {
+      const to = await vfs.readlink(joinPath(cwd, bin));
+      files.push(to.startsWith('/') ? to : joinPath(dir, '.bin', to));
+    }
+    const there = await Promise.all(files.map((path) => vfs.exists(path)));
+    if (found?.at !== bin || there.includes(false)) without.add(`${nodeModulesDir}/${owner}`);
   }
   for (const { relativePath, package: pkg } of incoming) {
     const before = recorded[relativePath];

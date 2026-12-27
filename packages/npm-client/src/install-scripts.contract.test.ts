@@ -246,6 +246,21 @@ describe('install scripts of packages', () => {
     expect(await plain()).toBe('');
   });
 
+  // npm 11.21.3: `binsExist` follows the link.
+  it.each([
+    ['../gone', ''],
+    ['/gone', ''],
+    ['../inner/x.js', 'patched'],
+  ])('a command linked to %s: its package is placed anew if nothing is there', async (to, text) => {
+    const p = await project({ dependencies: { plain: '1.0.0', inner: '1.0.0' } });
+    await p.run();
+    await p.vfs.writeFile(`${CWD}/node_modules/plain/x.js`, 'patched');
+    await p.vfs.rm(`${CWD}/node_modules/.bin/plain`);
+    await p.vfs.symlink(to, `${CWD}/node_modules/.bin/plain`);
+    await p.run();
+    expect(await p.vfs.readFileText(`${CWD}/node_modules/plain/x.js`)).toBe(text);
+  });
+
   it('run for a package placed anew where a link stands, which goes; its target stays', async () => {
     const p = await project({ dependencies: { '@s/scoped': '1.0.0', writes: '1.0.0' } });
     const registry = new Registry({ ...packages, '@s/scoped': { manifest: {} } });

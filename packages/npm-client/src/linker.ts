@@ -5,7 +5,7 @@
  * tarball there. npm's Arborist decides the path (`install-tree.ts`), not here.
  */
 
-import { NotImplementedError, type Vfs } from '@riftydev/vfs';
+import type { Vfs } from '@riftydev/vfs';
 import { joinPath, normalizePath } from '@riftydev/vfs/internal';
 import type { ShadowSubstitutionLockfileTrace } from './internal/shadow/planner.ts';
 import { type NormalizedPackageBin, type PackageBin, normalizePackageBin } from './package-bin.ts';
@@ -237,6 +237,17 @@ export function packageBinShim(claim: PackageBinClaim): string {
   return `#!/usr/bin/env node\nimport('${packageBinTarget(claim)}');\n`;
 }
 
+/** bin-links `fixBin`: env would look for `node\r`. */
+async function dropHashbangCr(vfs: Vfs, path: string): Promise<void> {
+  const bytes = await vfs.readFile(path);
+  const cr = bytes.indexOf(0x0a) - 1;
+  if (bytes[0] !== 0x23 || bytes[1] !== 0x21 || cr < 3 || bytes[cr] !== 0x0d) return;
+  const fixed = new Uint8Array(bytes.length - 1);
+  fixed.set(bytes.subarray(0, cr));
+  fixed.set(bytes.subarray(cr + 1), cr);
+  await vfs.writeFile(path, fixed);
+}
+
 export async function linkInstallPackageBins(
   vfs: Vfs,
   root: string,
@@ -255,6 +266,7 @@ export async function linkInstallPackageBins(
     const targetPath = joinPath(root, claim.nodeModulesDir, claim.owner, claim.target);
     try {
       await vfs.chmod(targetPath, EXEC_MODE);
+      await dropHashbangCr(vfs, targetPath);
     } catch (error) {
       // As npm: a command whose file the tarball lacks is no command.
       if ((error as { code?: unknown }).code !== 'ENOENT') throw error;
@@ -266,8 +278,7 @@ export async function linkInstallPackageBins(
       await vfs.symlink(packageBinTarget(claim), binPath);
     } catch (error) {
       // Per-file OPFS cannot store a link (ADR-0596).
-      if (!(error instanceof NotImplementedError && error.feature === 'opfs.files.symlink'))
-        throw error;
+      if ((error as { feature?: unknown }).feature !== 'opfs.files.symlink') throw error;
       await vfs.writeFile(binPath, packageBinShim(claim));
       await vfs.chmod(binPath, EXEC_MODE);
     }

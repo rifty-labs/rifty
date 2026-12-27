@@ -178,6 +178,20 @@ describe('linker — node_modules/.bin links', () => {
     expect(mode('cli/package.json')).toBe(0o644);
   });
 
+  // npm 11.21.3 / Node 24.16.0 leaves these bytes; a package's other files keep theirs.
+  it('takes the CR off the #! line of a linked bin', async () => {
+    const { vfs, fsSync } = createMemoryFs();
+    await vfs.mkdir('/proj', { recursive: true });
+    const crlf = '#!/usr/bin/env node\r\nrun("é");\r\n';
+    const files = { 'cli.js': crlf, 'lib.js': crlf, 'plain.js': 'a\r\n' };
+    await link(vfs, '/proj', [pkg('w', files, undefined, { w: 'cli.js', plain: 'plain.js' })]);
+    const text = (name: string) => vfs.readFileText(`/proj/node_modules/w/${name}`);
+    expect(await text('cli.js')).toBe('#!/usr/bin/env node\nrun("é");\r\n');
+    expect(await text('lib.js')).toBe(crlf);
+    expect(await text('plain.js')).toBe('a\r\n');
+    expect((fsSync.statSync('/proj/node_modules/w/cli.js').mode ?? 0) & 0o777).toBe(0o755);
+  });
+
   it('writes relative links so the real bin keeps relative resolution', async () => {
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj', { recursive: true });
