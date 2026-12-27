@@ -639,6 +639,27 @@ describe('nothing was written: a poll reads nothing (ADR-0701)', () => {
     unwatchFile('/w/deep/a.txt');
   });
 
+  it('a watcher that joins a poll at rest is looked at once: its first read may have had no answer', () => {
+    const first = watch('/w', { interval: 100 }, () => {});
+    vi.advanceTimersByTime(300);
+    const stat = store.statSync.bind(store);
+    let asked = 0;
+    store.statSync = (path) => {
+      asked += 1;
+      if (asked === 2) throw new Error('child filesystem transport failed (504)');
+      return stat(path);
+    };
+    const seen: string[] = [];
+    const late = watch('/w/deep/a.txt', { interval: 100 }, (event) => seen.push(event));
+    vi.advanceTimersByTime(300);
+    expect(seen.splice(0)).toEqual(['rename']);
+    store.rmSync('/w/deep/a.txt', {});
+    vi.advanceTimersByTime(300);
+    expect(seen).toEqual(['rename']);
+    first.close();
+    late.close();
+  });
+
   it('a write between the watch and its first poll is reported', () => {
     const early = watch('/w', { interval: 100 }, () => {});
     vi.advanceTimersByTime(200);

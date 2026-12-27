@@ -161,6 +161,8 @@ class WatchPoll {
     const poll = polls.get(interval) ?? new WatchPoll(polls, interval);
     polls.set(interval, poll);
     poll.watchers.add(watcher);
+    // The newcomer's first reads may have had no answer: a poll at rest looks once more.
+    poll.unwritten = writesSince();
     poll.updateRef();
     return poll;
   }
@@ -172,7 +174,7 @@ class WatchPoll {
   private readonly watchers = new Set<FSWatcher>();
   private readonly queue = pollCallbackQueue();
   private halfway = false;
-  private readonly unwritten = writesSince();
+  private unwritten = writesSince();
 
   private constructor(
     private readonly polls: Map<number, WatchPoll>,
