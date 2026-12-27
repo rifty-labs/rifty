@@ -135,6 +135,11 @@ and prepends an omission marker. The marker can scroll out of xterm's
 [extra stdin replies](../backlog/distribution/react-terminal-query-replay.md)
 from split views and replay.
 
+Repeated mounts with xterm 5.5.0 leave one [window resize listener per
+opened view](../backlog/terminal/xterm-resize-listener-after-dispose.md)
+until page unload, even after closing the project. For frequent layout
+changes, keep the view mounted and resize its container.
+
 The iframe appears after Workbench verifies the service-worker route.
 Style it via `className` or `style`. Inherited `--rifty-preview-border` and
 `--rifty-preview-background` override class rules. Inline `style` takes

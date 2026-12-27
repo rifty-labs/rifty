@@ -1,3 +1,4 @@
 - Show live install and Vite output in independently mountable xterm views with shared input and resize.
 - Let hosts show recent terminal output separately from a startup error.
 - Keep terminal text aligned under host styles, theme the cursor and selection, and let Escape then Tab or Shift+Tab move focus out.
+- Show in-progress IME text in the terminal colors and render ANSI underline, overline and strikethrough.

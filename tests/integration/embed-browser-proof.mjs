@@ -40,6 +40,7 @@ async function unsupported(browser, url, isolated) {
 
 async function failedInstall(browser, url) {
   const page = await browser.newPage();
+  const expectWorkersClosed = trackProjectWorkers(page);
   const context = page.context();
   const release = Promise.withResolvers();
   let requested = false;
@@ -65,7 +66,7 @@ async function failedInstall(browser, url) {
   await expect(page.locator('.xterm')).toHaveCount(0);
   await expect(page.locator('iframe')).toHaveCount(0);
   await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
-  await expect.poll(() => page.workers().length, { timeout: 30_000 }).toBe(0);
+  await expectWorkersClosed();
   await page.close();
 }
 
@@ -126,12 +127,48 @@ async function interruptFromSibling(browser, url) {
   await page.close();
 }
 
+async function checkComposition(page, primary, split) {
+  const cdp = await page.context().newCDPSession(page);
+  const text = 'にほん';
+  let input = '61091b62';
+  for (const [view, foreground, background] of [
+    [primary, 'rgb(255, 255, 255)', 'rgb(0, 0, 0)'],
+    [split, 'rgb(17, 17, 17)', 'rgb(255, 255, 255)'],
+  ]) {
+    await view.locator('.xterm-rows').click();
+    await cdp.send('Input.imeSetComposition', {
+      text,
+      selectionStart: 0,
+      selectionEnd: text.length,
+    });
+    const composing = view.locator('.composition-view.active');
+    await expect(composing).toBeVisible();
+    await expect(composing).toHaveText(text);
+    await expect(composing).toHaveCSS('color', foreground);
+    await expect(composing).toHaveCSS('background-color', background);
+    await cdp.send('Input.insertText', { text });
+    input += Buffer.from(text).toString('hex');
+    await expect(primary.locator('.xterm-rows')).toContainText(`stdin=${input}.`);
+  }
+  await cdp.detach();
+}
+
 async function terminalIo(browser, url) {
   const page = await browser.newPage();
   await page.goto(new URL('terminal-io.html', url).href);
   await expect(page.frameLocator('iframe').locator('h1')).toHaveText('Live', { timeout: 120_000 });
   const primary = page.getByRole('region', { name: 'Terminal' });
   const split = page.getByRole('region', { name: 'Split' });
+  for (const [word, decoration] of [
+    ['under', 'underline'],
+    ['over', 'overline'],
+    ['strike', 'line-through'],
+  ]) {
+    await expect(primary.getByText(word, { exact: true })).toHaveCSS(
+      'text-decoration-line',
+      decoration,
+    );
+  }
   await primary.locator('.xterm-rows').click();
   await page.keyboard.press('a');
   await page.keyboard.press('Tab');
@@ -148,6 +185,7 @@ async function terminalIo(browser, url) {
   });
   await expect.poll(() => rows.count()).toBeGreaterThan(before);
   await expect(primary.locator('.xterm-rows')).toContainText(`rows=${await rows.count()}.`);
+  await checkComposition(page, primary, split);
   await page.evaluate(() => window.closeProject());
   await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
   await page.close();
