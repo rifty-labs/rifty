@@ -1,0 +1,1 @@
+- `node:wasi`: `preopens` are directories of the process, relative to its cwd as the `WASI` is made: `{ "/": "." }` opened nothing and the program's writes were lost without an error. A directory that is not there is `UVWASI_ENOENT`, a file `UVWASI_ENOTDIR`, as Node.

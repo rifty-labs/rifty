@@ -2,7 +2,8 @@ import { NotImplementedError } from '@riftydev/io';
 import { Wasi, type WasiOptions, type WasiStdio } from '@riftydev/runtime-wasi';
 import { invalidArgTypeMessage, outOfRange } from '../internal/node-received.ts';
 import { waitStdinSync } from './fs-stdio.ts';
-import { readSync, writeSync } from './fs.ts';
+import { readSync, statSync, writeSync } from './fs.ts';
+import { resolve } from './path.ts';
 
 type StdioName = 'stdin' | 'stdout' | 'stderr';
 type NodeWasiOptions = Omit<WasiOptions, StdioName | 'stdio'> & {
@@ -91,6 +92,33 @@ function processStdio(options: NodeWasiOptions): WasiStdio {
   };
 }
 
+/** `uvwasi_init` opens each directory of the process as the WASI is made; these are its errnos. */
+const UVWASI_ERRNO = { ENOENT: 44, ENOTDIR: 54 } as const;
+
+function openPreopen(host: string): string {
+  const path = resolve(host);
+  const stat = host === '' ? undefined : statSync(path, { throwIfNoEntry: false });
+  if (stat?.isDirectory()) return path;
+  const errno = stat ? 'ENOTDIR' : 'ENOENT';
+  const code = `UVWASI_${errno}`;
+  throw Object.assign(new Error(`${code}, uvwasi_init`), {
+    errno: UVWASI_ERRNO[errno],
+    code,
+    syscall: 'uvwasi_init',
+  });
+}
+
+function preopens(value: unknown): Record<string, string> {
+  if (value === undefined) return {};
+  if (value === null || typeof value !== 'object' || Array.isArray(value))
+    throw Object.assign(new TypeError(invalidArgTypeMessage('options.preopens', 'object', value)), {
+      code: 'ERR_INVALID_ARG_TYPE',
+    });
+  return Object.fromEntries(
+    Object.entries(value).map(([guest, host]) => [guest, openPreopen(String(host))]),
+  );
+}
+
 function invalidArgType(name: string, received: unknown): TypeError {
   const type = received === undefined ? 'undefined' : typeof received;
   return Object.assign(
@@ -139,7 +167,8 @@ function requireExportedMemory(instance: WebAssembly.Instance): void {
  *   - both require an exported `WebAssembly.Memory` (ERR_INVALID_ARG_TYPE),
  *     matching Node (the runner would otherwise defer to a lazy "memory not set").
  *   - `stdin`/`stdout`/`stderr` are host fd numbers (default 0/1/2), not the runner's
- *     callbacks: guest stdio goes to the process's fds as bytes ({@link processStdio}).
+ *     callbacks: guest stdio goes to the process's fds as bytes ({@link processStdio});
+ *   - `preopens` are the process's directories, relative to its cwd at that moment.
  */
 export class WASI extends Wasi {
   #started = false;
@@ -163,6 +192,7 @@ export class WASI extends Wasi {
     }
     super({
       ...options,
+      preopens: preopens(options.preopens),
       stdin: undefined,
       stdout: undefined,
       stderr: undefined,
