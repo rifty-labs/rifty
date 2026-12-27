@@ -32,6 +32,7 @@ import {
   provePackedZlibOutOfStartSet,
 } from './builtin-lists-proof.mjs';
 import { provePackedCompilerLoading } from './client-bundle-browser-proof.mjs';
+import { proveEmbed } from './embed-browser-proof.mjs';
 import {
   closeServer,
   findInstalledPackage,
@@ -63,7 +64,7 @@ import {
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const surfaceOnly = process.argv.includes('--surface-only');
-// --with-budgets: both proofs (surface + budgets, then the journey) from one build and one pack
+// --with-budgets: surface, Workbench and React journeys from one build and one pack
 // of the union closure; each still installs its own fixture from its own closure's registry.
 const withBudgets = process.argv.includes('--with-budgets');
 if (withBudgets && surfaceOnly) throw new Error('--with-budgets runs the surface proof itself');
@@ -71,16 +72,22 @@ const checkBudgets = withBudgets || process.argv.includes('--check-budgets');
 if (checkBudgets && !surfaceOnly && !withBudgets) {
   throw new Error('--check-budgets requires --surface-only');
 }
-const proofs = surfaceOnly ? ['surface'] : withBudgets ? ['surface', 'journey'] : ['journey'];
+const embedOnly = process.argv.includes('--embed-only');
+if (embedOnly && (surfaceOnly || withBudgets)) throw new Error('--embed-only must run alone');
+const proofs = embedOnly
+  ? ['embed']
+  : surfaceOnly
+    ? ['surface']
+    : [...(withBudgets ? ['surface'] : []), 'journey', 'embed'];
 const fixtureRoots = {
+  embed: resolve(repoRoot, 'apps/embed-example'),
   surface: resolve(repoRoot, 'tests/integration/fixtures/no-coi-packed-toolchain-consumer'),
   journey: resolve(repoRoot, 'tests/integration/fixtures/workbench-vite-consumer'),
 };
-const packedRoots = (proof) => [
-  '@riftydev/sdk',
-  '@riftydev/workbench',
-  ...(proof === 'journey' ? ['@riftydev/agent'] : []),
-];
+const packedRoots = (proof) =>
+  proof === 'embed'
+    ? ['@riftydev/react']
+    : ['@riftydev/sdk', '@riftydev/workbench', ...(proof === 'journey' ? ['@riftydev/agent'] : [])];
 const workbenchRoot = resolve(repoRoot, 'packages/workbench');
 const keepTemp = process.argv.includes('--keep');
 const archiveModelIndex = process.argv.indexOf('--archive-model-config');
@@ -99,6 +106,7 @@ const unknownArguments = process.argv
     (argument) =>
       ![
         '--keep',
+        '--embed-only',
         '--surface-only',
         '--check-budgets',
         '--with-budgets',
@@ -282,6 +290,7 @@ async function externalDependencyClosure(workspaceClosure, fixtureRoot) {
     ...(fixtureManifest.devDependencies ?? {}),
   }).filter(([name]) => !name.startsWith('@riftydev/'));
   const fixtureContexts = [
+    ...(fixtureRoot === fixtureRoots.embed ? [fixtureRoot] : []),
     repoRoot,
     resolve(repoRoot, 'apps/playground'),
     ...workspaceClosure.map(([, workspacePackage]) => workspacePackage.dir),
@@ -365,8 +374,9 @@ async function runCleanups(label, cleanups) {
   if (errors.length > 1) throw new AggregateError(errors, label);
 }
 
-function startBrowserRegistry(packages) {
+function startBrowserRegistry(packages, tarballOrigin) {
   return startInstalledRegistry(packages, {
+    tarballOrigin,
     registerClose: (close) =>
       resources.register(() =>
         withDeadline(close(), 5_000, 'Packed consumer registry did not close during cleanup'),
@@ -1146,7 +1156,13 @@ async function installConsumer(plan, tempRoot, workspaceTarballs, externalTarbal
     tempRoot,
     proofs.length === 1 ? 'consumer' : `consumer-${plan.proof}`,
   );
-  await cp(fixtureRoots[plan.proof], consumerRoot, { recursive: true });
+  const fixture = fixtureRoots[plan.proof];
+  await cp(fixture, consumerRoot, {
+    recursive: true,
+    filter: (path) =>
+      plan.proof !== 'embed' ||
+      !/^(node_modules|dist|build|\.env.*)$/u.test(relative(fixture, path)),
+  });
   // Only this proof's closure: the same first-party deps and registry it had installing alone.
   const tarballs = new Map(
     plan.workspaceClosure.map(([name]) => [name, workspaceTarballs.get(name)]),
@@ -1240,6 +1256,56 @@ async function proveSurface(consumerRoot, firstPartyCount, externalCount) {
   );
 }
 
+async function proveEmbeddedApp(consumerRoot) {
+  await run('npm', ['run', 'typecheck'], { cwd: consumerRoot });
+  await run('npm', ['run', 'build'], { cwd: consumerRoot });
+  for (const name of ['invalid-gate.html', 'preview-style.html']) {
+    await cp(resolve(repoRoot, 'tests/integration/fixtures', name), resolve(consumerRoot, name));
+  }
+  const packages = await browserRegistryPackages(repoRoot);
+  // Exercise Workbench's registry rewrite with the real upstream origin.
+  const registry = await startBrowserRegistry(
+    packages,
+    new URL(packages.get('vite').manifest.dist.tarball).origin,
+  );
+  try {
+    // React replays effects only in development. Exercise both from the same install.
+    for (const dev of [false, true]) {
+      const port = await reserveLoopbackPort();
+      const url = `http://127.0.0.1:${port}/`;
+      const server = startProcess(
+        resolve(consumerRoot, 'node_modules/.bin/vite'),
+        [
+          ...(dev ? [] : ['preview']),
+          '--host',
+          '127.0.0.1',
+          '--port',
+          String(port),
+          '--strictPort',
+        ],
+        { cwd: consumerRoot, env: { RIFTY_REGISTRY_TARGET: registry.origin } },
+      );
+      try {
+        await waitForHttp(url, server, 30_000);
+        await proveEmbed(url, dev, { waitForHmrBridge, assertHmrProof });
+        if (!dev)
+          assert.ok(
+            registry.responses.some(
+              ({ kind, packageName, status }) =>
+                kind === 'tarball' && packageName === 'vite' && status === 200,
+            ),
+            'built host installed Vite from registry',
+          );
+      } finally {
+        await server.stop();
+      }
+    }
+  } finally {
+    await registry.close();
+  }
+  console.log('Packed React Vite host passed');
+}
+
 async function proveJourney(consumerRoot, firstPartyCount, externalCount) {
   await run('npm', ['run', 'typecheck'], { cwd: consumerRoot, timeoutMs: 180_000 });
   await run('npm', ['run', 'build'], { cwd: consumerRoot, timeoutMs: 300_000 });
@@ -1318,7 +1384,9 @@ async function main() {
           workspaceTarballs,
           externalTarballs,
         );
-        const prove = plan.proof === 'surface' ? proveSurface : proveJourney;
+        const prove = { surface: proveSurface, journey: proveJourney, embed: proveEmbeddedApp }[
+          plan.proof
+        ];
         await prove(consumerRoot, tarballs.size, plan.externalClosure.length);
       } catch (error) {
         console.error(`Packed ${plan.proof} proof failed`);

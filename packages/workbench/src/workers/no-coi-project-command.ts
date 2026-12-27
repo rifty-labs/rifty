@@ -462,6 +462,8 @@ export async function runNoCoiProjectCommand(
       signal,
       onChunk: hooks.onOutput,
       awaitAbortSettlement: true,
+      // Each project run has a shell of its own.
+      last: true,
     });
     exitCode = shellCommandExitCode(result.exit);
     if (exitCode !== 0 && registryFailure !== undefined) {
