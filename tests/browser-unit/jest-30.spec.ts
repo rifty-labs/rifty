@@ -72,7 +72,8 @@ test('jest 30 and ts-jest report as in Node', async ({ page, baseURL }) => {
     files[file] = await readFile(join(FIXTURES, file), 'utf8');
 
   const expected: Run[] = [];
-  const cwd = await mkdtemp(join(tmpdir(), 'rifty-jest-'));
+  // Not `jest-…`: jest takes the packages of such a directory for its own and hides their frames.
+  const cwd = await mkdtemp(join(tmpdir(), 'rifty-native-'));
   try {
     for (const [file, text] of Object.entries(files)) await writeFile(join(cwd, file), text);
     const flags = `--no-audit --no-fund --registry ${baseURL}/npm-registry/ --cache .npm-cache`;

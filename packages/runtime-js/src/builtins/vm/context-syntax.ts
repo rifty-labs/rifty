@@ -135,7 +135,7 @@ function marked(message: string, code: string, { pos, tokens }: Stop): readonly 
   if (message.startsWith('Invalid regular expression'))
     return at(code.lastIndexOf('/', pos - 1), message.includes(': /') ? REGEXP : /^./);
   // A number with a name behind it, a name up to its bad escape.
-  const illegal = /(?:(?<![\w$])\d+(?=\\?$)|[\w$]*\\$)/.exec(code.slice(0, pos));
+  const illegal = /(?<![\w$])(?:\d+(?=\\?$)|[\w$]*\\$)/.exec(code.slice(0, pos));
   return illegal ? [illegal.index, illegal.index + illegal[0].length] : at(next);
 }
 

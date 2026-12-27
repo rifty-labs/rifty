@@ -18,6 +18,13 @@ describe('vm.compileFunction', () => {
     );
   });
 
+  it('places a syntax error behind a long string in linear time', () => {
+    const code = `const png = "${'QUJD'.repeat(125_000)}";\nconst s = "open;\n`;
+    const start = performance.now();
+    expect(() => vm.compileFunction(code)).toThrow(SyntaxError);
+    expect(performance.now() - start).toBeLessThan(2_000);
+  });
+
   // Node's own assertion kills the process.
   it.each(['a b', 'a = 1', '...a', '{ a }', 'a, b', '', ' a', 'a/**/', '1'])(
     'refuses the parameter %j',
