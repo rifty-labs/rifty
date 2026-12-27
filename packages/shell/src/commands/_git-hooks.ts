@@ -9,11 +9,19 @@ import { commandFileSystem, isWalkErrno } from './_shared.ts';
 import type { EnvPrograms } from './env.ts';
 
 type Git = ReturnType<typeof makeGit>;
-const COMMIT = ['post-index-change', 'reference-transaction'];
+const RUN = ['pre-commit', 'prepare-commit-msg', 'commit-msg', 'post-commit'];
+const COMMIT = [
+  'post-index-change',
+  'pre-commit',
+  'prepare-commit-msg',
+  'commit-msg',
+  'reference-transaction',
+  'post-commit',
+];
 const HOOKS = {
   commit: COMMIT,
   amend: [...COMMIT, 'post-rewrite'],
-  push: ['pre-push'],
+  push: ['pre-push'], // `reference-transaction` too when a remote-tracking ref moves: compat git.md
 } as const;
 
 /** Look up each executable at its turn. A hook can install the next one. */
@@ -40,21 +48,28 @@ async function hooks(g: Git, root: string, ctx: CommandContext) {
   return { dir, find };
 }
 
+/** A check a project relies on is not skipped in silence. A verb that failed names none. */
 export async function warnSkippedHooks(
   verb: keyof typeof HOOKS,
   g: Git,
   root: string,
   ctx: CommandContext,
+  /** `ran`: the commit ran its own hooks. Without `verify` git runs neither of the two checks. */
+  { ran = false, verify = true } = {},
 ): Promise<void> {
   const { dir, find } = await hooks(g, root, ctx);
-  const skipped = HOOKS[verb].filter((name) => find(name));
-  if (skipped.length > 0)
-    ctx.stderr.write(
-      `warning: rifty does not run these git hooks: ${skipped.join(', ')} (${dir})\n`,
-    );
+  const skipped = HOOKS[verb]
+    .filter((name) => !(ran && RUN.includes(name)))
+    .filter((name) => verify || (name !== 'pre-commit' && name !== 'commit-msg'))
+    .filter((name) => find(name));
+  if (skipped.length === 0) return;
+  const what = ran
+    ? 'rifty does not run these git hooks:'
+    : 'git hooks do not run in rifty: skipped';
+  ctx.stderr.write(`warning: ${what} ${skipped.join(', ')} (${dir})\n`);
 }
 
-type Hook = (index: string) => Promise<boolean>;
+type Hook = () => Promise<boolean>;
 export async function commitHooks(
   g: Git,
   root: string,
@@ -65,10 +80,10 @@ export async function commitHooks(
   const { find } = await hooks(g, root, ctx);
   const advise = configBoolean((await g.getConfig('advice.ignoredHook')) ?? 'true') !== false;
   const fs = commandFileSystem(ctx);
-  const hook = (name: string, ...args: string[]): Hook | undefined => {
+  return (name: string, ...args: string[]): Hook | undefined => {
     const file = find(name, advise);
     if (!file) return;
-    return async (index) => {
+    return async () => {
       if (!programs) throw new NotImplementedError('git.commit.hook-executor');
       const { spelled, path } = file;
       if (lacksInterpreter(fs, path)) {
@@ -78,7 +93,7 @@ export async function commitHooks(
       const env = {
         ...ctx.env,
         PWD: root,
-        GIT_INDEX_FILE: index,
+        GIT_INDEX_FILE: ctx.env.GIT_INDEX_FILE ?? '.git/index',
         GIT_EDITOR: ':',
         GIT_PREFIX: ctx.cwd === root ? '' : `${ctx.cwd.slice(root === '/' ? 1 : root.length + 1)}/`,
         GIT_AUTHOR_NAME: author.name,
@@ -121,5 +136,4 @@ export async function commitHooks(
       return shellCommandExitCode(result) === 0;
     };
   };
-  return { hook, has: (name: string) => !!find(name) };
 }

@@ -1,1 +1,0 @@
-- `nextCommit({ …, forHook: true })` also returns the index seen by a commit hook, keeping unrelated staged changes out of a partial commit.

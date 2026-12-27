@@ -109,13 +109,22 @@ test('git, npm, husky and shelljs work from synchronous calls', async ({ page })
     ]);
     await hook('pre-commit', 'echo fixed >a.txt; git add a.txt\n');
     await hook('commit-msg', 'echo checked >>"$1"\n');
-    const made = await execLine(page, 'echo edit >work/a.txt && git -C work commit -qam release');
+    const made = await execLine(
+      page,
+      'echo edit >work/a.txt && git -C work add a.txt && git -C work commit -qm release',
+    );
     expect(made.exit, made.out).toBe(0);
     const result = await execLine(
       page,
       'git -C work show HEAD:a.txt && git -C work log -3 --format=%s',
     );
     expect(lines(result.out)).toBe('fixed\nrelease checked\nfirst one\n');
+    // The hooks of `-a` do not run yet, and the commit says so.
+    const all = await execLine(page, 'echo edit >work/a.txt && git -C work commit -qam all');
+    expect(all.exit, all.out).toBe(0);
+    expect(lines(all.out)).toMatch(/^warning: git hooks do not run in rifty: skipped pre-commit, /);
+    const kept = await execLine(page, 'git -C work show HEAD:a.txt');
+    expect(lines(kept.out)).toBe('edit\n');
   } finally {
     await closeOwner(page);
   }

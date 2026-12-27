@@ -107,7 +107,7 @@ interface ShellGit {
   readonly assertPortablePaths?: PortablePathAssertion;
 }
 
-function makeShellGit(dir: string, ctx: CommandContext, fs = gitFs(ctx, dir)): ShellGit {
+function makeShellGit(dir: string, ctx: CommandContext, fs = gitFs(ctx)): ShellGit {
   const hostAssertion = ctx.assertPortablePaths;
   if (hostAssertion === undefined) {
     return { client: makeGit({ fs, dir }) };
@@ -1873,7 +1873,7 @@ async function gitMutationPlan(
     let prepared: PreparedCheckoutPlan;
     let preparedInvocation: PreparedGitInvocation;
     try {
-      const g = makeGit({ fs: gitFs(ctx, root), dir: root });
+      const g = makeGit({ fs: gitFs(ctx), dir: root });
       prepared = await prepareCheckout(g, args, mapPathspec);
       preparedInvocation = { kind: 'checkout', plan: prepared };
     } catch (error) {
@@ -1905,11 +1905,7 @@ async function gitMutationPlan(
   if (sub === 'restore') {
     let prepared: PreparedRestorePlan;
     try {
-      prepared = await prepareRestore(
-        makeGit({ fs: gitFs(ctx, root), dir: root }),
-        args,
-        mapPathspec,
-      );
+      prepared = await prepareRestore(makeGit({ fs: gitFs(ctx), dir: root }), args, mapPathspec);
     } catch (error) {
       return {
         intents: [],

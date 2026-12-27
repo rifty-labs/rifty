@@ -773,6 +773,18 @@ it('a commit whose object is lost is no first commit', async () => {
   expect(rifty.refs).toBe(git.refs);
 });
 
+it('--no-verify asks for no pre-commit and no commit-msg; commit -a names the other hooks', async () => {
+  const hooks = (r: Repo) => {
+    for (const name of ['pre-commit', 'commit-msg', 'post-commit'])
+      edits(r).write(`.git/hooks/${name}`, '#!/bin/sh\n').chmod(`.git/hooks/${name}`, 0o755);
+  };
+  const lines = [x('-an'), c('-a', '--amend', '--no-edit', '--no-verify')];
+  const { git, rifty } = await both(hooks, lines);
+  const err = 'warning: git hooks do not run in rifty: skipped post-commit (.git/hooks)\n';
+  expect(rifty.said).toEqual(git.said.map((said) => ({ ...(said as object), err })));
+  expect(rifty.refs).toBe(git.refs);
+});
+
 it('--no-verify asks for no pre-commit and no commit-msg; post-commit still runs', async () => {
   const hooks = (r: Repo) => {
     for (const name of ['pre-commit', 'commit-msg', 'post-commit'])

@@ -21,7 +21,7 @@ function changes(r: Repo) {
   r.write('a', 'two\n').write('b', 'two\n').git('add', 'b');
 }
 
-for (const args of [[], ['-a'], ['a'], ['-i', 'a']]) {
+for (const args of [[], ['--amend'], ['--allow-empty']]) {
   for (const code of [0, 3]) {
     it(`pre-commit stages a fix then exits ${code} on commit ${args.join(' ')}`, async () => {
       const { git, rifty } = await session(
@@ -69,7 +69,7 @@ it('hooks from a subdirectory, message edits, bypass and post-commit failure', a
 });
 
 for (const phase of ['prepare-commit-msg', 'commit-msg']) {
-  for (const args of [[], ['-a'], ['a']]) {
+  for (const args of [[], ['--amend']]) {
     it(`${phase} can stage for the next commit, not this tree (${args})`, async () => {
       const { git, rifty } = await session(
         (r) => {
@@ -91,7 +91,7 @@ for (const phase of ['prepare-commit-msg', 'commit-msg']) {
         hook(r, 'post-commit', 'echo post');
         hook(r, phase, 'echo rejected; exit 4');
       },
-      [['commit', '-am', 'message']],
+      [['commit', '-m', 'message']],
     );
     expect(rifty).toEqual(git);
   });
@@ -121,9 +121,9 @@ it('a commit in pre-commit moves HEAD [fault: concurrent-same-key]', async () =>
 
 for (const [phase, args] of [
   ['pre-commit', []],
-  ['pre-commit', ['-a']],
+  ['pre-commit', ['--amend']],
   ['commit-msg', []],
-  ['commit-msg', ['a']],
+  ['commit-msg', ['--amend']],
 ] as const)
   it(`${phase} moves the work to a new branch on commit ${args.join(' ')}`, async () => {
     const { git, rifty } = await session(
@@ -137,29 +137,8 @@ for (const [phase, args] of [
     expect(rifty).toEqual(git);
   });
 
-for (const args of [['-a'], ['a']]) {
-  it(`a hook replaces its own index file on commit ${args}`, async () => {
-    const { git, rifty } = await session(
-      (r) => {
-        changes(r);
-        hook(
-          r,
-          'pre-commit',
-          'cp "$GIT_INDEX_FILE" .git/tmp; mv .git/tmp "$GIT_INDEX_FILE"; echo fixed >a; git add a;',
-        );
-        hook(r, 'post-commit', 'ls .git | grep "^next-index"');
-      },
-      [
-        ['commit', '-m', 'outer', ...args],
-        ['show', 'HEAD:a'],
-      ],
-    );
-    expect(rifty).toEqual(git);
-  });
-}
-
 for (const phase of ['prepare-commit-msg', 'commit-msg'])
-  for (const args of [[], ['-a'], ['a']])
+  for (const args of [[], ['--amend']])
     it(`a commit in ${phase} moves HEAD on commit ${args} [fault: concurrent-same-key]`, async () => {
       const { git, rifty } = await session(
         (r) => {
@@ -176,13 +155,12 @@ for (const phase of ['prepare-commit-msg', 'commit-msg'])
       expect(rifty).toEqual(git);
     });
 
-// With `-a`, `-i` and paths git holds `index.lock` while the hooks run, and a commit without the
-// hook's index is one from another terminal. A plain commit holds nothing.
+// A plain commit holds no lock while its hooks run, in git too.
 for (const phase of ['pre-commit', 'prepare-commit-msg', 'commit-msg'])
-  for (const args of [[], ['-a'], ['a'], ['-i', 'a']])
+  for (const args of [[], ['--amend']])
     for (const from of ['', 'unset GIT_INDEX_FILE', 'GIT_INDEX_FILE=.git/index'])
       it(`a second commit in ${phase} of commit ${args}, ${from || 'nested'} [fault: concurrent-same-key]`, async () => {
-        for (const second of ["-nqam ''", '--allow-empty -nqm second', '-qm bad']) {
+        for (const second of ["-nqm ''", '--allow-empty -nqm second', '-qm bad']) {
           const { git, rifty } = await session(
             (r) => {
               changes(r);
@@ -216,7 +194,7 @@ it('the whole .git is replaced by its copy during a hook', async () => {
       changes(r);
       hook(r, 'pre-commit', 'cp -r .git copy; rm -rf .git; mv copy .git');
     },
-    [['commit', '-am', 'outer']],
+    [['commit', '-m', 'outer']],
   );
   expect(rifty).toEqual(git);
 });
@@ -269,7 +247,7 @@ it('the first commit can stage a file from the hook', async () => {
       r.rm('.git').git('init', '-q', '-b', 'main');
       hook(r, 'pre-commit', 'git add a');
     },
-    [['commit', '-am', 'first', '--allow-empty']],
+    [['commit', '-m', 'first', '--allow-empty']],
   );
   expect(rifty).toEqual(git);
 });
