@@ -3,7 +3,7 @@ area: runtime-js
 status: draft
 title: "`vm.runInNewContext` / `Script#runInNewContext` validate and apply Node's context options before creating the context"
 created: 2026-09-25
-why: Node validates `contextName`/`contextOrigin`/`contextCodeGeneration` before it creates the context and applies them; rifty's new-context entry points call `createContext(contextObject)` with none of them, so invalid values run, `contextCodeGeneration: { strings: false }` is silently not enforced, and with `DONT_CONTEXTIFY` the ceiling replaces Node's `ERR_INVALID_ARG_TYPE`
+why: Node validates `contextName`/`contextOrigin`/`contextCodeGeneration` before it creates the context and applies them; rifty's new-context entry points call `createContext(contextObject)` with none of them, so invalid values run, `contextCodeGeneration: { strings: false }` is silently not enforced
 sources: [docs/adr/runtime-js/0464-named-loud-members-for-charted-unclaimed-mode-ceilings.md, docs/adr/runtime-js/0142-node-vm-dual-engine-quickjs-real-realm-default-hardened-rewrite-loud-opt-in.md, docs/backlog/runtime-js/reference/vitest-run-acceptance-evidence.md, docs/public/compat/modules.md]
 code: [packages/runtime-js/src/builtins/vm/index.ts]
 ---
@@ -42,12 +42,11 @@ Mechanism: `runInNewContext` (`vm/index.ts:433-442`) and
 `Script#runInNewContext` (`:494-502`) call `createContext(contextObject)`
 without Node's `getContextOptions(options)`. Node validates those before the
 context exists, then `filename`/offsets in `createScript` after it — its
-`DONT_CONTEXTIFY` context succeeds, so their errors surface; rifty's ceiling
-fires first.
+`DONT_CONTEXTIFY` context succeeds, so their errors surface; so do rifty's since
+2026-12-27 (`host` engine), and `filename` is checked.
 
 ## Next
 
 Owner runtime-js (vm, ADR-0142). Parity first: the rows above as a `vm` case
 (both engines' `contextCodeGeneration` enforcement through
-`runInNewContext`); RED on the ordering rows with `DONT_CONTEXTIFY`
-(ADR-0464 §3's ceiling after Node's validation).
+`runInNewContext`), with `DONT_CONTEXTIFY` too.
