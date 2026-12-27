@@ -1,0 +1,78 @@
+/**
+ * Which registry and which key an install asks with: every combination of npm's settings in
+ * `npm-settings-table/rows.ts`, by each way an install starts, against what npm 11.21.3 did.
+ */
+import { readFile } from 'node:fs/promises';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { npmReader } from './fixtures/npm-settings-table/npm.ts';
+import type { Reading } from './fixtures/npm-settings-table/registry.ts';
+import { type Way, createNetwork, riftyReading } from './fixtures/npm-settings-table/rifty.ts';
+import { ROWS, type Row } from './fixtures/npm-settings-table/rows.ts';
+
+const recorded = JSON.parse(
+  await readFile(new URL('fixtures/npm-settings-table/recorded.json', import.meta.url), 'utf8'),
+) as { readonly readings: readonly Reading[]; readonly rows: Readonly<Record<string, number>> };
+const npmDid = (id: string) => recorded.readings[recorded.rows[id]!]!;
+const ids = Object.keys(ROWS);
+
+/** rifty's words for npm's codes. */
+const SAYS: Readonly<Record<string, RegExp>> = {
+  ERR_INVALID_URL: /of npm's settings is not a URL/,
+  'npm error Only HTTP(S) protocols are supported': /of npm's settings is not an HTTP\(S\) address/,
+  ERR_INVALID_AUTH: /ERR_INVALID_AUTH|Invalid auth configuration/,
+};
+const byNpm = ({ asked, error, ...rest }: Reading) => ({
+  ...rest,
+  // Through the registry proxy, which gets no key.
+  asked: asked.map((one) => one.replace(/^(https:\/\/registry\.npmjs\.org\/\S+) .*/, '$1 -')),
+  fails: error ?? null,
+});
+const byRifty = ({ error, ...rest }: Reading) => ({
+  ...rest,
+  fails:
+    error === undefined
+      ? null
+      : (Object.keys(SAYS).find((code) => SAYS[code]!.test(error)) ?? error),
+});
+
+const network = createNetwork();
+beforeAll(() => vi.stubGlobal('fetch', network.fetch));
+afterAll(() => vi.unstubAllGlobals());
+
+const isOpening = ({ env, args, cwd }: Row) =>
+  Object.keys(env).length === 0 && args.join() === 'install' && cwd === undefined;
+const WAYS: Readonly<Record<Way, readonly string[]>> = {
+  typed: ids,
+  program: ids,
+  opening: ids.filter((id) => isOpening(ROWS[id]!)),
+  'toolchain.install': ids.filter((id) => isOpening(ROWS[id]!)),
+};
+
+it('npm’s readings are of these rows', () => {
+  expect(Object.keys(recorded.rows)).toEqual(ids);
+});
+
+describe.each(Object.entries(WAYS))('%s', (way, rows) => {
+  const groups = Map.groupBy(rows, (id) => id.split(/ \||:/)[0]!);
+  it.each([...groups])('%s', async (_group, members) => {
+    const differs: string[] = [];
+    for (const id of members) {
+      const ours = byRifty(await riftyReading(way as Way, ROWS[id]!, network.asked));
+      const npm = byNpm(npmDid(id));
+      for (const key of ['asked', 'said', 'lock', 'fails'] as const) {
+        const [mine, its] = [ours[key], npm[key]].map((one) => [one].flat().join('\n    '));
+        if (mine !== its) differs.push(`${id}: ${key}\n  rifty\n    ${mine}\n  npm\n    ${its}`);
+      }
+    }
+    expect(differs.join('\n')).toBe('');
+  });
+});
+
+it('npm still does what is recorded: one row of each group and reading', async () => {
+  const npm = await npmReader();
+  const some = new Map(ids.map((id) => [`${id.split(' | ')[0]} ${recorded.rows[id]}`, id]));
+  const rows = [...some.values()].filter((_, index) => index % 8 === 0);
+  const now = await Promise.all(rows.map(async (id) => [id, await npm.read(ROWS[id]!)]));
+  await npm.close();
+  expect(Object.fromEntries(now)).toEqual(Object.fromEntries(rows.map((id) => [id, npmDid(id)])));
+}, 60_000);

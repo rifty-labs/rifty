@@ -35,6 +35,8 @@ export async function npmSettings(vfs: Vfs, source: NpmConfigSource): Promise<Np
 
 const READ = new Set([
   ...['registry', 'replace-registry-host', 'scope', 'userconfig', 'globalconfig', 'prefix'],
+  // Of no address, it opens nothing.
+  '_auth',
   ...['loglevel', 'ignore-scripts', 'legacy-peer-deps', 'strict-peer-deps', 'force'],
 ]);
 const isAddressed = (name: string) => /^(?:@.+:registry|\/\/.+)$/.test(name);
@@ -43,7 +45,7 @@ export const isReadSetting = (name: string): boolean => READ.has(name) || isAddr
 
 export interface NpmWords {
   readonly operands: readonly string[];
-  /** Each option of the command line that is no setting, by its whole name. */
+  /** Each option of npm on the command line that is no setting, by its whole name. */
   readonly flags: readonly string[];
 }
 
@@ -52,8 +54,10 @@ export function npmWords(config: NpmSettings): NpmWords {
   const flags: string[] = [];
   for (const [name, value] of Object.entries(config.data.get('cli')!.data)) {
     // npm takes the next word for an operand here, and may show it.
-    if (isAddressed(name) && value === true) throw new Error(`--${name} needs its value after =`);
-    if (isReadSetting(name)) continue;
+    if ((isAddressed(name) || name.startsWith('_')) && value === true)
+      throw new Error(`--${name} needs its value after =`);
+    // npm says it knows no such option, and goes on.
+    if (isReadSetting(name) || !(name in config.definitions)) continue;
     if (typeof value === 'boolean') flags.push(value ? `--${name}` : `--no-${name}`);
     else for (const one of [value].flat()) flags.push(`--${name}=${String(one)}`);
   }
@@ -61,7 +65,15 @@ export function npmWords(config: NpmSettings): NpmWords {
 }
 
 /** npm takes no key that does not say whose it is. */
-export const validateSettings = (config: NpmSettings): void => void config.validate();
+export function validateSettings(config: NpmSettings): void {
+  try {
+    config.validate();
+  } catch (error) {
+    // Of all addresses `validate` reads this one.
+    if (error instanceof TypeError) throw new Error("the registry of npm's settings is not a URL");
+    throw error;
+  }
+}
 
 /** How the project wants its peers placed; undefined: as npm does by itself. */
 export function npmTreeOptions(config: NpmSettings): NpmTreeOptions | undefined {

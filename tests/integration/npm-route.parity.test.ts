@@ -125,18 +125,15 @@ const WORDS = [
 const LAST = ['ls', 'true', '--', '-s', '--global=x'];
 
 describe('npm arguments are read as npm reads them', () => {
-  const words = (argv: readonly string[]) => argv.flatMap((arg) => arg.split('=')).sort();
   /** One line per reading; ours and npm's compare as text, 10 000 of them. */
   const readings = (argv: readonly string[]) => {
     const npm = parse(argv);
     const ours = parseNpmArguments(argv);
     const { remain } = npm.argv;
     const version = npm.version === true || npm.versions === true;
-    // Without the command the same words are left: `--flag=command` keeps its flag.
-    const left = remain.length === 0 ? argv : [remain[0]!, ...ours.rest];
     return [
-      JSON.stringify([argv, ours.remain, ours.usage, ours.version, words(left)]),
-      JSON.stringify([argv, remain, npm.usage === true, version, words(argv)]),
+      JSON.stringify([argv, ours.remain, ours.usage, ours.version]),
+      JSON.stringify([argv, remain, npm.usage === true, version]),
     ] as const;
   };
   const same = (argv: readonly string[]) => {
@@ -154,31 +151,32 @@ describe('npm arguments are read as npm reads them', () => {
 
 describe('who answers', () => {
   it.each([
-    ['install express', ['install', 'express']],
-    ['i', ['install']],
-    ['--silent i -D x', ['install', '--silent', '-D', 'x']],
-    ['--prefix web run dev -- --port 1', ['--prefix', 'web', 'run', 'dev', '--', '--port', '1']],
-    ['run --ignore-scripts dev', ['run', '--ignore-scripts', 'dev']],
-    ['t', ['test']],
-    ['rm x', ['uninstall', 'x']],
-    ['run dev --silent', ['run', 'dev', '--silent']],
-    ['--loglevel error run dev', ['run', '--loglevel', 'error', 'dev']],
-    ['test -s -- -s', ['test', '-s', '--', '-s']],
-    ['run lint src test -- --fix', ['run', 'lint', 'src', 'test', '--', '--fix']],
-    ['test unit', ['test', 'unit']],
-    ['--silent --prefix web install', ['--prefix', 'web', 'install', '--silent']],
-    ['--loglevel=error run --prefix=web dev', ['--prefix=web', 'run', '--loglevel=error', 'dev']],
-    ['install x --prefix web', ['--prefix', 'web', 'install', 'x']],
-    ['i --no-audit --prefix=web x', ['--prefix=web', 'install', '--no-audit', 'x']],
-    ['uninstall x -C web', ['--prefix', 'web', 'uninstall', 'x']],
-    ['install x -- --prefix web', ['install', 'x', '--', '--prefix', 'web']],
-    ['--@acme:registry=http://a/ install', ['install', '--@acme:registry=http://a/']],
-    ['--//a/:_authToken=t install', ['install', '--//a/:_authToken=t']],
-    ['ci', ['ci']],
-    ['ic', ['ci']],
-    ['clean-install --ignore-scripts', ['ci', '--ignore-scripts']],
-  ])('rifty: npm %s', (line, args) => {
-    expect(routeNpm(line.split(' '))).toEqual({ by: 'rifty', args });
+    ['install express'],
+    ['i'],
+    ['--silent i -D x'],
+    ['--prefix web run dev -- --port 1'],
+    ['run --ignore-scripts dev'],
+    ['t'],
+    ['rm x'],
+    ['run dev --silent'],
+    ['--loglevel error run dev'],
+    ['test -s -- -s'],
+    ['run lint src test -- --fix'],
+    ['test unit'],
+    ['--silent --prefix web install'],
+    ['--loglevel=error run --prefix=web dev'],
+    ['install x --prefix web'],
+    ['i --no-audit --prefix=web x'],
+    ['uninstall x -C web'],
+    ['install x -- --prefix web'],
+    ['--@acme:registry=http://a/ install'],
+    ['--//a/:_authToken=t install'],
+    ['ci'],
+    ['ic'],
+    ['clean-install --ignore-scripts'],
+    ['run dev --prefix web'],
+  ])('rifty: npm %s', (line) => {
+    expect(routeNpm(line.split(' '))).toEqual({ by: 'rifty' });
   });
   it.each([
     ['-v'],

@@ -4,7 +4,7 @@ import {
   playImageNpm,
   playPrivateRegistry,
 } from '../browser-unit/fixtures/npm-registry-settings/scenario.ts';
-import { type Page, test } from './fixtures/test.ts';
+import { type Page, expect, test } from './fixtures/test.ts';
 
 test.beforeEach(({ browserName }) => {
   test.skip(browserName !== 'chromium', 'Chromium transport');
@@ -29,7 +29,7 @@ const opened =
         });
         const project = sandbox.project({ root: '/app' });
         for (const [name, text] of Object.entries(files)) await project.fs.writeFile(name, text);
-        Object.assign(window, { project });
+        Object.assign(window, { sandbox, project });
       },
       { root: process.cwd(), files, toolchain },
     );
@@ -63,4 +63,34 @@ test('npm of the image asks the registry of .npmrc: view, outdated, audit', asyn
     registryOrigin: 'https://registry.npmjs.org',
   };
   await playImageNpm(page, opened(page, toolchain));
+});
+
+test('toolchain.install knows the connected registry by its own name from the start', async ({
+  page,
+}) => {
+  const company = 'https://npm.acme.test';
+  const asked: string[] = [];
+  await page.context().route(`${company}/**`, (route) => {
+    asked.push(route.request().url());
+    return route.abort();
+  });
+  await page.context().route('**/npm-registry/**', (route) => {
+    asked.push(new URL(route.request().url()).pathname);
+    return route.fulfill({ status: 404 });
+  });
+  await opened(page, { registryOrigin: company })({
+    '.npmrc': `registry=${company}/\n`,
+    'package.json': '{"name":"app","version":"1.0.0","dependencies":{"plain":"1.0.0"}}',
+  });
+  const failure = await page.evaluate(async () => {
+    const { sandbox } = window as unknown as {
+      sandbox: { toolchain: { install(options: object): Promise<unknown> } };
+    };
+    return await sandbox.toolchain.install({ cwd: '/app', registryUrl: '/npm-registry' }).then(
+      () => 'installed',
+      (error: Error) => error.message,
+    );
+  });
+  expect(failure).toContain('404');
+  expect(asked).toEqual(['/npm-registry/plain']);
 });

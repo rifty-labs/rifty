@@ -5,10 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MemoryVfs } from '@riftydev/vfs';
 import { afterAll, beforeAll, expect, it } from 'vitest';
+import { registerBuiltins } from '../../packages/io/src/index.ts';
+import { baseBuiltins } from '../../packages/runtime-js/src/builtins/groups/base.ts';
 import {
   npmSettings,
   npmTreeOptions,
-  splitSettings,
   validateSettings,
 } from '../../packages/workbench/src/glue/npm-config.ts';
 import { extractNpm } from '../browser-unit/fixtures/npm-express/oracle.ts';
@@ -24,6 +25,7 @@ const VARIABLES = {
 };
 let dir = '';
 beforeAll(() => {
+  registerBuiltins([baseBuiltins]);
   dir = mkdtempSync(join(tmpdir(), 'npm-settings-'));
   extractNpm(dir);
 });
@@ -58,9 +60,9 @@ async function riftyConfig(rc: string, env: Record<string, string>, typed: reado
   const vfs = new MemoryVfs();
   await vfs.mkdir('/app');
   await vfs.writeFile('/app/.npmrc', rc);
-  const { settings: args, rest: words } = splitSettings(typed);
-  const config = await npmSettings(vfs, { cwd: '/app', env, args });
+  const config = await npmSettings(vfs, { cwd: '/app', env, args: ['install', ...typed] });
   validateSettings(config);
+  const words = config.parsedArgv.remain.slice(1).filter((word) => word !== '');
   return { config, words };
 }
 

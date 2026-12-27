@@ -91,6 +91,7 @@ export async function readNpm(
 export function checkSettings({ config }: NpmContext, log: NpmLog): void {
   try {
     validateSettings(config);
+    config.logWarnings();
   } finally {
     for (const { level, text } of config.said) log[level](text);
   }
@@ -127,6 +128,7 @@ export function npmCommand(deps: NpmScriptCommandDeps, install: NpmInstallHandle
       );
     if (command === 'config' || command === 'get') {
       const { npmConfigGet } = await import('./npm-config-get.ts');
+      config.logWarnings();
       for (const { level, text } of config.said) log[level](text);
       return npmConfigGet(command, words.operands, ctx);
     }

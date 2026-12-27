@@ -505,9 +505,15 @@ it.each([
   '//own.test/:_authToken',
   '_auth',
   'registry @login:registry',
+  'scope',
+  '-- registry',
+  'foo:email',
+  'foo:_x',
+  '//own.test/:email',
+  'registry --regi http://flag.test',
 ])('npm config get %s', async (keys) => {
   const files = {
-    '.npmrc': `registry=http://own.test/npm\n@acme:registry=http://own.test/a\nforce=true\ncustom=\${HOME}/x\n@login:registry=http://joe:${TOKEN}@own.test/\n//own.test/:_authToken=${TOKEN}\n`,
+    '.npmrc': `registry=http://own.test/npm\n@acme:registry=http://own.test/a\nforce=true\nscope=acme\nfoo:email=a@b\nfoo:_x=1\n//own.test/:email=a@b\ncustom=\${HOME}/x\n@login:registry=http://joe:${TOKEN}@own.test/\n//own.test/:_authToken=${TOKEN}\n`,
   };
   const line = `HOME=/nowhere ${FROM_FILES}npm config get ${keys}`;
   const npm = await beside.npm(files, line);
@@ -559,12 +565,21 @@ it('npm run keeps the registry flags from the script', async () => {
   expect((await beside.riftyOn('coi')(files, line)).output).toBe(npm.output);
 });
 
+it('npm run keeps the login of a shortened --registry from the script and the screen', async () => {
+  const files = { 'package.json': '{"name":"a","version":"1.0.0","scripts":{"p":"echo"}}' };
+  const line = `npm run p --regi http://joe:${TOKEN}@flag.test/ x`;
+  const npm = await beside.npm(files, line);
+  expect(npm.output).toContain('> echo x\n');
+  expect(npm.output).not.toContain(TOKEN);
+  expect((await beside.riftyOn('coi')(files, line)).output).toBe(npm.output);
+});
+
 it.each([
   ['--', '='],
   ['--', ' '],
   ['-', '='],
   ['-', ' '],
-])('a refused command is named without the key in it: %skey%svalue', async (dash, by) => {
+])('a key of the command line is not printed: %skey%svalue', async (dash, by) => {
   const rifty = beside.riftyOn('coi');
   const key = `${dash}//own.test/:_authToken${by}${TOKEN}`;
   for (const line of [
@@ -577,8 +592,10 @@ it.each([
     `npm ${key} nope`,
     `npm run ${dash}_authToken${by}${TOKEN} x`,
   ]) {
-    const { code, output } = await rifty({}, line);
-    expect([line, code]).toEqual([line, 1]);
+    const files = { 'package.json': '{}' };
+    const { code, output } = await rifty(files, line);
+    // After a space it is a package's name for npm, which it asks for and shows.
+    if (by === '=') expect([line, code]).toEqual([line, (await beside.npm(files, line)).code]);
     expect(output).not.toContain(TOKEN);
   }
 });

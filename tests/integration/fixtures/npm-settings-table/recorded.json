@@ -1,0 +1,2350 @@
+{
+  "readings": [
+    {
+      "asked": [
+        "https://cli.test/@acme%2fscoped Bearer key-of-cli.test",
+        "https://cli.test/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-cli.test",
+        "https://cli.test/plain Bearer key-of-cli.test",
+        "https://cli.test/plain/-/plain-1.0.0.tgz Bearer key-of-cli.test"
+      ],
+      "said": [
+        "npm warn invalid config registry=\"${npm_config_registry}\" set in <project>/.npmrc",
+        "npm warn invalid config Must be full url with \"http://\""
+      ],
+      "lock": [
+        "https://cli.test/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://cli.test/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://cli.test/@acme%2fscoped Bearer key-of-cli.test",
+        "https://cli.test/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-cli.test",
+        "https://cli.test/plain Bearer key-of-cli.test",
+        "https://cli.test/plain/-/plain-1.0.0.tgz Bearer key-of-cli.test"
+      ],
+      "said": [
+        "npm warn invalid config registry=\"project.test\" set in <project>/.npmrc",
+        "npm warn invalid config Must be full url with \"http://\""
+      ],
+      "lock": [
+        "https://cli.test/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://cli.test/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://cli.test/@acme%2fscoped Bearer key-of-cli.test",
+        "https://cli.test/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-cli.test",
+        "https://cli.test/plain Bearer key-of-cli.test",
+        "https://cli.test/plain/-/plain-1.0.0.tgz Bearer key-of-cli.test"
+      ],
+      "said": [],
+      "lock": [
+        "https://cli.test/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://cli.test/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://cli.test/a/@acme%2fscoped Bearer key-of-cli.test",
+        "https://cli.test/a/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-cli.test",
+        "https://cli.test/a/plain Bearer key-of-cli.test",
+        "https://cli.test/a/plain/-/plain-1.0.0.tgz Bearer key-of-cli.test"
+      ],
+      "said": [
+        "npm warn Expanding --regi to --registry. This will stop working in the next major version of npm.",
+        "npm warn invalid config registry=\"${npm_config_registry}\" set in <project>/.npmrc",
+        "npm warn invalid config Must be full url with \"http://\""
+      ],
+      "lock": [
+        "https://cli.test/a/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://cli.test/a/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://cli.test/a/@acme%2fscoped Bearer key-of-cli.test",
+        "https://cli.test/a/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-cli.test",
+        "https://cli.test/a/plain Bearer key-of-cli.test",
+        "https://cli.test/a/plain/-/plain-1.0.0.tgz Bearer key-of-cli.test"
+      ],
+      "said": [
+        "npm warn Expanding --regi to --registry. This will stop working in the next major version of npm.",
+        "npm warn invalid config registry=\"project.test\" set in <project>/.npmrc",
+        "npm warn invalid config Must be full url with \"http://\""
+      ],
+      "lock": [
+        "https://cli.test/a/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://cli.test/a/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://cli.test/a/@acme%2fscoped Bearer key-of-cli.test",
+        "https://cli.test/a/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-cli.test",
+        "https://cli.test/a/plain Bearer key-of-cli.test",
+        "https://cli.test/a/plain/-/plain-1.0.0.tgz Bearer key-of-cli.test"
+      ],
+      "said": [
+        "npm warn Expanding --regi to --registry. This will stop working in the next major version of npm."
+      ],
+      "lock": [
+        "https://cli.test/a/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://cli.test/a/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://cli.test/plain Bearer key-of-cli.test",
+        "https://cli.test/plain/-/plain-1.0.0.tgz Bearer key-of-cli.test",
+        "https://env.test/@acme%2fscoped Bearer key-of-env.test",
+        "https://env.test/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-env.test"
+      ],
+      "said": [],
+      "lock": [
+        "https://env.test/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://cli.test/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://cli.test/plain Bearer key-of-cli.test",
+        "https://cli.test/plain/-/plain-1.0.0.tgz Bearer key-of-cli.test",
+        "https://scope.test/npm/@acme%2fscoped Bearer key-of-scope.test",
+        "https://scope.test/npm/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-scope.test"
+      ],
+      "said": [],
+      "lock": [
+        "https://scope.test/npm/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://cli.test/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": ["https://cli.test/plain Bearer key-of-cli.test"],
+      "said": [],
+      "lock": [],
+      "error": "ERR_INVALID_URL"
+    },
+    {
+      "asked": [
+        "https://env.test/@acme%2fscoped Bearer key-of-env.test",
+        "https://env.test/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-env.test",
+        "https://env.test/plain Bearer key-of-env.test",
+        "https://env.test/plain/-/plain-1.0.0.tgz Bearer key-of-env.test"
+      ],
+      "said": [
+        "npm warn Expanding --regist to --registry. This will stop working in the next major version of npm.",
+        "npm warn Expanding --regi to --registry. This will stop working in the next major version of npm."
+      ],
+      "lock": [
+        "https://env.test/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://env.test/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://env.test/@acme%2fscoped Bearer key-of-env.test",
+        "https://env.test/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-env.test",
+        "https://env.test/plain Bearer key-of-env.test",
+        "https://env.test/plain/-/plain-1.0.0.tgz Bearer key-of-env.test"
+      ],
+      "said": [
+        "npm warn invalid config registry=\"project.test\" set in <project>/.npmrc",
+        "npm warn invalid config Must be full url with \"http://\""
+      ],
+      "lock": [
+        "https://env.test/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://env.test/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://env.test/@acme%2fscoped Bearer key-of-env.test",
+        "https://env.test/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-env.test",
+        "https://env.test/plain Bearer key-of-env.test",
+        "https://env.test/plain/-/plain-1.0.0.tgz Bearer key-of-env.test"
+      ],
+      "said": [
+        "npm warn invalid config registry=false set in command line options",
+        "npm warn invalid config Must be full url with \"http://\"",
+        "npm warn invalid config registry=\"project.test\" set in <project>/.npmrc",
+        "npm warn invalid config Must be full url with \"http://\""
+      ],
+      "lock": [
+        "https://env.test/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://env.test/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://env.test/@acme%2fscoped Bearer key-of-env.test",
+        "https://env.test/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-env.test",
+        "https://env.test/plain Bearer key-of-env.test",
+        "https://env.test/plain/-/plain-1.0.0.tgz Bearer key-of-env.test"
+      ],
+      "said": [
+        "npm warn invalid config registry=false set in command line options",
+        "npm warn invalid config Must be full url with \"http://\""
+      ],
+      "lock": [
+        "https://env.test/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://env.test/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://env.test/@acme%2fscoped Bearer key-of-env.test",
+        "https://env.test/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-env.test",
+        "https://env.test/plain Bearer key-of-env.test",
+        "https://env.test/plain/-/plain-1.0.0.tgz Bearer key-of-env.test"
+      ],
+      "said": [],
+      "lock": [
+        "https://env.test/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://env.test/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://env.test/plain Bearer key-of-env.test",
+        "https://env.test/plain/-/plain-1.0.0.tgz Bearer key-of-env.test",
+        "https://scope.test/npm/@acme%2fscoped Bearer key-of-scope.test",
+        "https://scope.test/npm/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-scope.test"
+      ],
+      "said": [],
+      "lock": [
+        "https://scope.test/npm/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://env.test/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": ["https://env.test/plain Bearer key-of-env.test"],
+      "said": [],
+      "lock": [],
+      "error": "ERR_INVALID_URL"
+    },
+    {
+      "asked": [
+        "https://env.test:8443/@acme/scoped/-/scoped-1.0.0.tgz -",
+        "https://env.test:8443/plain/-/plain-1.0.0.tgz -"
+      ],
+      "said": [],
+      "lock": [
+        "https://other.test:8443/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://other.test:8443/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://env.test:8443/a/@acme/scoped/-/scoped-1.0.0.tgz -",
+        "https://env.test:8443/a/plain/-/plain-1.0.0.tgz -"
+      ],
+      "said": [],
+      "lock": [
+        "https://other.test/npm/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://other.test/npm/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://env.test:8443/a/@acme/scoped/-/scoped-1.0.0.tgz -",
+        "https://env.test:8443/a/plain/-/plain-1.0.0.tgz -"
+      ],
+      "said": [],
+      "lock": [
+        "https://other.test:8443/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://other.test:8443/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://env.test:8443/a/@acme/scoped/-/scoped-1.0.0.tgz -",
+        "https://env.test:8443/a/plain/-/plain-1.0.0.tgz -"
+      ],
+      "said": [],
+      "lock": [
+        "https://project.test/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://project.test/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://env.test:8443/a/@acme/scoped/-/scoped-1.0.0.tgz -",
+        "https://env.test:8443/a/plain/-/plain-1.0.0.tgz -"
+      ],
+      "said": [],
+      "lock": [
+        "https://registry.npmjs.org/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://registry.npmjs.org/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://env.test:8443/a/@acme/scoped/-/scoped-1.0.0.tgz Basic am9lOnBhNTV3b3Jk",
+        "https://env.test:8443/a/plain/-/plain-1.0.0.tgz Basic am9lOnBhNTV3b3Jk"
+      ],
+      "said": [],
+      "lock": [
+        "https://joe:pa55word@other.test/npm/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://joe:pa55word@other.test/npm/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://env.test:8443/a/npm/@acme/scoped/-/scoped-1.0.0.tgz -",
+        "https://env.test:8443/a/npm/plain/-/plain-1.0.0.tgz -"
+      ],
+      "said": [],
+      "lock": [
+        "https://joe:pa55word@other.test/npm/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://joe:pa55word@other.test/npm/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://env.test:8443/a/npm/@acme/scoped/-/scoped-1.0.0.tgz -",
+        "https://env.test:8443/a/npm/plain/-/plain-1.0.0.tgz -"
+      ],
+      "said": [],
+      "lock": [
+        "https://joe:pa55word@project.test/npm/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://joe:pa55word@project.test/npm/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://env.test:8443/a/npm/@acme/scoped/-/scoped-1.0.0.tgz -",
+        "https://env.test:8443/a/npm/plain/-/plain-1.0.0.tgz -"
+      ],
+      "said": [],
+      "lock": [
+        "https://other.test/npm/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://other.test/npm/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://env.test:8443/a/npm/@acme/scoped/-/scoped-1.0.0.tgz Basic am9lOnBhNTV3b3Jk",
+        "https://env.test:8443/a/npm/plain/-/plain-1.0.0.tgz Basic am9lOnBhNTV3b3Jk"
+      ],
+      "said": [],
+      "lock": [
+        "https://joe:pa55word@other.test/npm/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://joe:pa55word@other.test/npm/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://global.test/@acme%2fscoped -",
+        "https://global.test/@acme/scoped/-/scoped-1.0.0.tgz -",
+        "https://global.test/plain -",
+        "https://global.test/plain/-/plain-1.0.0.tgz -"
+      ],
+      "said": [],
+      "lock": [
+        "https://global.test/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://global.test/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://global.test/@acme%2fscoped Bearer key-of-global.test",
+        "https://global.test/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-global.test",
+        "https://global.test/plain Bearer key-of-global.test",
+        "https://global.test/plain/-/plain-1.0.0.tgz Bearer key-of-global.test"
+      ],
+      "said": [
+        "npm warn invalid config registry=false set in command line options",
+        "npm warn invalid config Must be full url with \"http://\""
+      ],
+      "lock": [
+        "https://global.test/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://global.test/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://global.test/@acme%2fscoped Bearer key-of-global.test",
+        "https://global.test/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-global.test",
+        "https://global.test/plain Bearer key-of-global.test",
+        "https://global.test/plain/-/plain-1.0.0.tgz Bearer key-of-global.test"
+      ],
+      "said": [],
+      "lock": [
+        "https://global.test/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://global.test/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://named.test/@acme%2fscoped Bearer key-of-named.test",
+        "https://named.test/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-named.test",
+        "https://named.test/plain Bearer key-of-named.test",
+        "https://named.test/plain/-/plain-1.0.0.tgz Bearer key-of-named.test"
+      ],
+      "said": [],
+      "lock": [
+        "https://named.test/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://named.test/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://other.test/npm/@acme/scoped/-/scoped-1.0.0.tgz -",
+        "https://other.test/npm/plain/-/plain-1.0.0.tgz -"
+      ],
+      "said": [],
+      "lock": [
+        "https://other.test/npm/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://other.test/npm/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://other.test/npm/@acme/scoped/-/scoped-1.0.0.tgz Basic am9lOnBhNTV3b3Jk",
+        "https://other.test/npm/plain/-/plain-1.0.0.tgz Basic am9lOnBhNTV3b3Jk"
+      ],
+      "said": [],
+      "lock": [
+        "https://joe:pa55word@other.test/npm/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://joe:pa55word@other.test/npm/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://other.test/npm/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-other.test",
+        "https://other.test/npm/plain/-/plain-1.0.0.tgz Bearer key-of-other.test"
+      ],
+      "said": [],
+      "lock": [
+        "https://joe:pa55word@other.test/npm/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://joe:pa55word@other.test/npm/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://other.test/npm/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-other.test",
+        "https://other.test/npm/plain/-/plain-1.0.0.tgz Bearer key-of-other.test"
+      ],
+      "said": [],
+      "lock": [
+        "https://other.test/npm/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://other.test/npm/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://other.test:8443/@acme/scoped/-/scoped-1.0.0.tgz -",
+        "https://other.test:8443/plain/-/plain-1.0.0.tgz -"
+      ],
+      "said": [],
+      "lock": [
+        "https://other.test:8443/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://other.test:8443/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://own.test/npm/@acme%2fscoped -",
+        "https://own.test/npm/@acme/scoped/-/scoped-1.0.0.tgz -",
+        "https://own.test/npm/plain -",
+        "https://own.test/npm/plain/-/plain-1.0.0.tgz -"
+      ],
+      "said": [],
+      "lock": [
+        "https://own.test/npm/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://own.test/npm/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://own.test/npm/@acme%2fscoped -",
+        "https://own.test/npm/@acme/scoped/-/scoped-1.0.0.tgz -",
+        "https://registry.npmjs.org/plain -",
+        "https://registry.npmjs.org/plain/-/plain-1.0.0.tgz -"
+      ],
+      "said": [],
+      "lock": [
+        "https://own.test/npm/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://registry.npmjs.org/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://own.test/npm/@acme%2fscoped Basic am9lOnBhNTV3b3Jk",
+        "https://own.test/npm/@acme/scoped/-/scoped-1.0.0.tgz -",
+        "https://own.test/npm/plain Basic am9lOnBhNTV3b3Jk",
+        "https://own.test/npm/plain/-/plain-1.0.0.tgz -"
+      ],
+      "said": [],
+      "lock": [
+        "https://own.test/npm/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://own.test/npm/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://own.test/npm/@acme%2fscoped Basic am9lOnBhNTV3b3Jk",
+        "https://own.test/npm/@acme/scoped/-/scoped-1.0.0.tgz -",
+        "https://registry.npmjs.org/plain -",
+        "https://registry.npmjs.org/plain/-/plain-1.0.0.tgz -"
+      ],
+      "said": [],
+      "lock": [
+        "https://own.test/npm/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://registry.npmjs.org/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://own.test/npm/@acme%2fscoped Basic am9lOnBhNTV3b3Jk",
+        "https://own.test/npm/@acme/scoped/-/scoped-1.0.0.tgz Basic am9lOnBhNTV3b3Jk",
+        "https://own.test/npm/plain Basic am9lOnBhNTV3b3Jk",
+        "https://own.test/npm/plain/-/plain-1.0.0.tgz Basic am9lOnBhNTV3b3Jk"
+      ],
+      "said": [],
+      "lock": [
+        "https://own.test/npm/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://own.test/npm/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://own.test/npm/@acme%2fscoped Basic am9lOnBhNTV3b3Jk",
+        "https://own.test/npm/@acme/scoped/-/scoped-1.0.0.tgz Basic am9lOnBhNTV3b3Jk",
+        "https://registry.npmjs.org/plain -",
+        "https://registry.npmjs.org/plain/-/plain-1.0.0.tgz -"
+      ],
+      "said": [],
+      "lock": [
+        "https://own.test/npm/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://registry.npmjs.org/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://own.test/npm/@acme%2fscoped Bearer from-env",
+        "https://own.test/npm/@acme/scoped/-/scoped-1.0.0.tgz Bearer from-env",
+        "https://own.test/npm/plain Bearer from-env",
+        "https://own.test/npm/plain/-/plain-1.0.0.tgz Bearer from-env"
+      ],
+      "said": [],
+      "lock": [
+        "https://own.test/npm/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://own.test/npm/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://own.test/npm/@acme%2fscoped Bearer from-env",
+        "https://own.test/npm/@acme/scoped/-/scoped-1.0.0.tgz Bearer from-env",
+        "https://registry.npmjs.org/plain -",
+        "https://registry.npmjs.org/plain/-/plain-1.0.0.tgz -"
+      ],
+      "said": [],
+      "lock": [
+        "https://own.test/npm/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://registry.npmjs.org/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://own.test/npm/@acme%2fscoped Bearer t0ken",
+        "https://own.test/npm/@acme/scoped/-/scoped-1.0.0.tgz Bearer t0ken",
+        "https://own.test/npm/plain Bearer t0ken",
+        "https://own.test/npm/plain/-/plain-1.0.0.tgz Bearer t0ken"
+      ],
+      "said": [],
+      "lock": [
+        "https://own.test/npm/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://own.test/npm/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://own.test/npm/@acme%2fscoped Bearer t0ken",
+        "https://own.test/npm/@acme/scoped/-/scoped-1.0.0.tgz Bearer t0ken",
+        "https://registry.npmjs.org/plain -",
+        "https://registry.npmjs.org/plain/-/plain-1.0.0.tgz -"
+      ],
+      "said": [],
+      "lock": [
+        "https://own.test/npm/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://registry.npmjs.org/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://project.test/@acme%2fscoped -",
+        "https://project.test/@acme/scoped/-/scoped-1.0.0.tgz -",
+        "https://project.test/plain -",
+        "https://project.test/plain/-/plain-1.0.0.tgz -"
+      ],
+      "said": [
+        "npm warn Unknown cli config \"--_authToken\". This will stop working in the next major version of npm."
+      ],
+      "lock": [
+        "https://project.test/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://project.test/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://project.test/@acme%2fscoped -",
+        "https://project.test/@acme/scoped/-/scoped-1.0.0.tgz -",
+        "https://project.test/plain -",
+        "https://project.test/plain/-/plain-1.0.0.tgz -"
+      ],
+      "said": [
+        "npm warn Unknown cli config \"--_password\". This will stop working in the next major version of npm."
+      ],
+      "lock": [
+        "https://project.test/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://project.test/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://project.test/@acme%2fscoped -",
+        "https://project.test/@acme/scoped/-/scoped-1.0.0.tgz -",
+        "https://project.test/plain -",
+        "https://project.test/plain/-/plain-1.0.0.tgz -"
+      ],
+      "said": [
+        "npm warn Unknown cli config \"--username\". This will stop working in the next major version of npm."
+      ],
+      "lock": [
+        "https://project.test/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://project.test/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://project.test/@acme%2fscoped -",
+        "https://project.test/@acme/scoped/-/scoped-1.0.0.tgz -",
+        "https://project.test/plain -",
+        "https://project.test/plain/-/plain-1.0.0.tgz -"
+      ],
+      "said": [],
+      "lock": [
+        "https://project.test/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://project.test/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://project.test/@acme%2fscoped Bearer key-of-project.test",
+        "https://project.test/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-project.test",
+        "https://project.test/plain Bearer key-of-project.test",
+        "https://project.test/plain/-/plain-1.0.0.tgz Bearer key-of-project.test"
+      ],
+      "said": [
+        "npm warn Unknown cli config \"--nope\". This will stop working in the next major version of npm.",
+        "npm warn Unknown cli config \"--unknown-one\". This will stop working in the next major version of npm."
+      ],
+      "lock": [
+        "https://project.test/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://project.test/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://project.test/@acme%2fscoped Bearer key-of-project.test",
+        "https://project.test/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-project.test",
+        "https://project.test/plain Bearer key-of-project.test",
+        "https://project.test/plain/-/plain-1.0.0.tgz Bearer key-of-project.test"
+      ],
+      "said": [
+        "npm warn invalid config registry=\"http:/cli.test/\" set in command line options",
+        "npm warn invalid config Must be full url with \"http://\""
+      ],
+      "lock": [
+        "https://project.test/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://project.test/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://project.test/@acme%2fscoped Bearer key-of-project.test",
+        "https://project.test/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-project.test",
+        "https://project.test/plain Bearer key-of-project.test",
+        "https://project.test/plain/-/plain-1.0.0.tgz Bearer key-of-project.test"
+      ],
+      "said": [
+        "npm warn invalid config registry=false set in command line options",
+        "npm warn invalid config Must be full url with \"http://\""
+      ],
+      "lock": [
+        "https://project.test/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://project.test/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://project.test/@acme%2fscoped Bearer key-of-project.test",
+        "https://project.test/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-project.test",
+        "https://project.test/plain Bearer key-of-project.test",
+        "https://project.test/plain/-/plain-1.0.0.tgz Bearer key-of-project.test"
+      ],
+      "said": [],
+      "lock": [
+        "https://project.test/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://project.test/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://project.test/@acme%2fscoped Bearer key-of-project.test",
+        "https://project.test/missing Bearer key-of-project.test",
+        "https://project.test/plain Bearer key-of-project.test"
+      ],
+      "said": [],
+      "lock": [],
+      "error": ""
+    },
+    {
+      "asked": [
+        "https://project.test/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-project.test",
+        "https://project.test/plain/-/plain-1.0.0.tgz Bearer key-of-project.test"
+      ],
+      "said": [],
+      "lock": [
+        "https://joe:pa55word@other.test/npm/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://joe:pa55word@other.test/npm/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://project.test/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-project.test",
+        "https://project.test/plain/-/plain-1.0.0.tgz Bearer key-of-project.test"
+      ],
+      "said": [],
+      "lock": [
+        "https://other.test/npm/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://other.test/npm/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://project.test/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-project.test",
+        "https://project.test/plain/-/plain-1.0.0.tgz Bearer key-of-project.test"
+      ],
+      "said": [],
+      "lock": [
+        "https://other.test:8443/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://other.test:8443/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://project.test/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-project.test",
+        "https://project.test/plain/-/plain-1.0.0.tgz Bearer key-of-project.test"
+      ],
+      "said": [],
+      "lock": [
+        "https://project.test/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://project.test/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://project.test/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-project.test",
+        "https://project.test/plain/-/plain-1.0.0.tgz Bearer key-of-project.test"
+      ],
+      "said": [],
+      "lock": [
+        "https://registry.npmjs.org/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://registry.npmjs.org/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://project.test/npm/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-project.test",
+        "https://project.test/npm/plain/-/plain-1.0.0.tgz Bearer key-of-project.test"
+      ],
+      "said": [],
+      "lock": [
+        "https://joe:pa55word@other.test/npm/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://joe:pa55word@other.test/npm/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://project.test/npm/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-project.test",
+        "https://project.test/npm/plain/-/plain-1.0.0.tgz Bearer key-of-project.test"
+      ],
+      "said": [],
+      "lock": [
+        "https://joe:pa55word@project.test/npm/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://joe:pa55word@project.test/npm/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://project.test/npm/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-project.test",
+        "https://project.test/npm/plain/-/plain-1.0.0.tgz Bearer key-of-project.test"
+      ],
+      "said": [],
+      "lock": [
+        "https://other.test/npm/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://other.test/npm/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://project.test/npm/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-project.test",
+        "https://project.test/npm/plain/-/plain-1.0.0.tgz Bearer key-of-project.test"
+      ],
+      "said": [],
+      "lock": [
+        "https://other.test:8443/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://other.test:8443/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://project.test/npm/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-project.test",
+        "https://project.test/npm/plain/-/plain-1.0.0.tgz Bearer key-of-project.test"
+      ],
+      "said": [],
+      "lock": [
+        "https://project.test/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://project.test/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://project.test/npm/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-project.test",
+        "https://project.test/npm/plain/-/plain-1.0.0.tgz Bearer key-of-project.test"
+      ],
+      "said": [],
+      "lock": [
+        "https://registry.npmjs.org/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://registry.npmjs.org/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://project.test/plain Bearer key-of-project.test",
+        "https://project.test/plain/-/plain-1.0.0.tgz Bearer key-of-project.test",
+        "https://scope.test/@acme%2fscoped Bearer key-of-scope.test",
+        "https://scope.test/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-scope.test"
+      ],
+      "said": [],
+      "lock": [
+        "https://scope.test/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://project.test/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://project.test/plain Bearer key-of-project.test",
+        "https://project.test/plain/-/plain-1.0.0.tgz Bearer key-of-project.test",
+        "https://scope.test/npm/@acme%2fscoped Bearer key-of-scope.test",
+        "https://scope.test/npm/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-scope.test"
+      ],
+      "said": [],
+      "lock": [
+        "https://scope.test/npm/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://project.test/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": ["https://project.test/plain Bearer key-of-project.test"],
+      "said": [],
+      "lock": [],
+      "error": "ERR_INVALID_URL"
+    },
+    {
+      "asked": [
+        "https://registry.npmjs.org/@acme%2fscoped -",
+        "https://registry.npmjs.org/@acme/scoped/-/scoped-1.0.0.tgz -",
+        "https://registry.npmjs.org/plain -",
+        "https://registry.npmjs.org/plain/-/plain-1.0.0.tgz -"
+      ],
+      "said": [
+        "npm warn Unknown cli config \"--_authToken\". This will stop working in the next major version of npm."
+      ],
+      "lock": [
+        "https://registry.npmjs.org/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://registry.npmjs.org/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://registry.npmjs.org/@acme%2fscoped -",
+        "https://registry.npmjs.org/@acme/scoped/-/scoped-1.0.0.tgz -",
+        "https://registry.npmjs.org/plain -",
+        "https://registry.npmjs.org/plain/-/plain-1.0.0.tgz -"
+      ],
+      "said": [
+        "npm warn Unknown cli config \"--_password\". This will stop working in the next major version of npm."
+      ],
+      "lock": [
+        "https://registry.npmjs.org/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://registry.npmjs.org/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://registry.npmjs.org/@acme%2fscoped -",
+        "https://registry.npmjs.org/@acme/scoped/-/scoped-1.0.0.tgz -",
+        "https://registry.npmjs.org/plain -",
+        "https://registry.npmjs.org/plain/-/plain-1.0.0.tgz -"
+      ],
+      "said": [
+        "npm warn Unknown cli config \"--username\". This will stop working in the next major version of npm."
+      ],
+      "lock": [
+        "https://registry.npmjs.org/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://registry.npmjs.org/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://registry.npmjs.org/@acme%2fscoped -",
+        "https://registry.npmjs.org/@acme/scoped/-/scoped-1.0.0.tgz -",
+        "https://registry.npmjs.org/plain -",
+        "https://registry.npmjs.org/plain/-/plain-1.0.0.tgz -"
+      ],
+      "said": [],
+      "lock": [
+        "https://registry.npmjs.org/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://registry.npmjs.org/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://registry.npmjs.org/@acme%2fscoped Bearer key-of-registry.npmjs.org",
+        "https://registry.npmjs.org/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-registry.npmjs.org",
+        "https://registry.npmjs.org/plain Bearer key-of-registry.npmjs.org",
+        "https://registry.npmjs.org/plain/-/plain-1.0.0.tgz Bearer key-of-registry.npmjs.org"
+      ],
+      "said": [
+        "npm warn Unknown cli config \"--nope\". This will stop working in the next major version of npm.",
+        "npm warn Unknown cli config \"--unknown-one\". This will stop working in the next major version of npm."
+      ],
+      "lock": [
+        "https://registry.npmjs.org/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://registry.npmjs.org/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://registry.npmjs.org/@acme%2fscoped Bearer key-of-registry.npmjs.org",
+        "https://registry.npmjs.org/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-registry.npmjs.org",
+        "https://registry.npmjs.org/plain Bearer key-of-registry.npmjs.org",
+        "https://registry.npmjs.org/plain/-/plain-1.0.0.tgz Bearer key-of-registry.npmjs.org"
+      ],
+      "said": [
+        "npm warn invalid config registry=\"http:/cli.test/\" set in command line options",
+        "npm warn invalid config Must be full url with \"http://\""
+      ],
+      "lock": [
+        "https://registry.npmjs.org/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://registry.npmjs.org/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://registry.npmjs.org/@acme%2fscoped Bearer key-of-registry.npmjs.org",
+        "https://registry.npmjs.org/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-registry.npmjs.org",
+        "https://registry.npmjs.org/plain Bearer key-of-registry.npmjs.org",
+        "https://registry.npmjs.org/plain/-/plain-1.0.0.tgz Bearer key-of-registry.npmjs.org"
+      ],
+      "said": [
+        "npm warn invalid config registry=false set in command line options",
+        "npm warn invalid config Must be full url with \"http://\""
+      ],
+      "lock": [
+        "https://registry.npmjs.org/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://registry.npmjs.org/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://registry.npmjs.org/@acme%2fscoped Bearer key-of-registry.npmjs.org",
+        "https://registry.npmjs.org/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-registry.npmjs.org",
+        "https://registry.npmjs.org/plain Bearer key-of-registry.npmjs.org",
+        "https://registry.npmjs.org/plain/-/plain-1.0.0.tgz Bearer key-of-registry.npmjs.org"
+      ],
+      "said": [],
+      "lock": [
+        "https://registry.npmjs.org/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://registry.npmjs.org/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://registry.npmjs.org/@acme%2fscoped Bearer key-of-registry.npmjs.org",
+        "https://registry.npmjs.org/missing Bearer key-of-registry.npmjs.org",
+        "https://registry.npmjs.org/plain Bearer key-of-registry.npmjs.org"
+      ],
+      "said": [],
+      "lock": [],
+      "error": ""
+    },
+    {
+      "asked": [
+        "https://registry.npmjs.org/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-registry.npmjs.org",
+        "https://registry.npmjs.org/plain/-/plain-1.0.0.tgz Bearer key-of-registry.npmjs.org"
+      ],
+      "said": [],
+      "lock": [
+        "https://joe:pa55word@other.test/npm/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://joe:pa55word@other.test/npm/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://registry.npmjs.org/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-registry.npmjs.org",
+        "https://registry.npmjs.org/plain/-/plain-1.0.0.tgz Bearer key-of-registry.npmjs.org"
+      ],
+      "said": [],
+      "lock": [
+        "https://other.test/npm/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://other.test/npm/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://registry.npmjs.org/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-registry.npmjs.org",
+        "https://registry.npmjs.org/plain/-/plain-1.0.0.tgz Bearer key-of-registry.npmjs.org"
+      ],
+      "said": [],
+      "lock": [
+        "https://other.test:8443/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://other.test:8443/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://registry.npmjs.org/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-registry.npmjs.org",
+        "https://registry.npmjs.org/plain/-/plain-1.0.0.tgz Bearer key-of-registry.npmjs.org"
+      ],
+      "said": [],
+      "lock": [
+        "https://project.test/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://project.test/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://registry.npmjs.org/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-registry.npmjs.org",
+        "https://registry.npmjs.org/plain/-/plain-1.0.0.tgz Bearer key-of-registry.npmjs.org"
+      ],
+      "said": [],
+      "lock": [
+        "https://registry.npmjs.org/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://registry.npmjs.org/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://registry.npmjs.org/npm/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-registry.npmjs.org",
+        "https://registry.npmjs.org/npm/plain/-/plain-1.0.0.tgz Bearer key-of-registry.npmjs.org"
+      ],
+      "said": [],
+      "lock": [
+        "https://joe:pa55word@other.test/npm/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://joe:pa55word@other.test/npm/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://registry.npmjs.org/npm/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-registry.npmjs.org",
+        "https://registry.npmjs.org/npm/plain/-/plain-1.0.0.tgz Bearer key-of-registry.npmjs.org"
+      ],
+      "said": [],
+      "lock": [
+        "https://joe:pa55word@project.test/npm/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://joe:pa55word@project.test/npm/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://registry.npmjs.org/npm/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-registry.npmjs.org",
+        "https://registry.npmjs.org/npm/plain/-/plain-1.0.0.tgz Bearer key-of-registry.npmjs.org"
+      ],
+      "said": [],
+      "lock": [
+        "https://other.test/npm/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://other.test/npm/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://registry.npmjs.org/plain Bearer key-of-registry.npmjs.org",
+        "https://registry.npmjs.org/plain/-/plain-1.0.0.tgz Bearer key-of-registry.npmjs.org",
+        "https://scope.test/@acme%2fscoped Bearer key-of-scope.test",
+        "https://scope.test/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-scope.test"
+      ],
+      "said": [],
+      "lock": [
+        "https://scope.test/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://registry.npmjs.org/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://registry.npmjs.org/plain Bearer key-of-registry.npmjs.org",
+        "https://registry.npmjs.org/plain/-/plain-1.0.0.tgz Bearer key-of-registry.npmjs.org",
+        "https://scope.test/npm/@acme%2fscoped Bearer key-of-scope.test",
+        "https://scope.test/npm/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-scope.test"
+      ],
+      "said": [],
+      "lock": [
+        "https://scope.test/npm/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://registry.npmjs.org/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": ["https://registry.npmjs.org/plain Bearer key-of-registry.npmjs.org"],
+      "said": [],
+      "lock": [],
+      "error": "ERR_INVALID_URL"
+    },
+    {
+      "asked": [
+        "https://scope.test/npm/@acme%2fscoped Bearer key-of-scope.test",
+        "https://scope.test/npm/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-scope.test",
+        "https://scope.test/npm/plain Bearer key-of-scope.test",
+        "https://scope.test/npm/plain/-/plain-1.0.0.tgz Bearer key-of-scope.test"
+      ],
+      "said": [],
+      "lock": [
+        "https://scope.test/npm/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://scope.test/npm/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://user.test/@acme%2fscoped -",
+        "https://user.test/@acme/scoped/-/scoped-1.0.0.tgz -",
+        "https://user.test/plain -",
+        "https://user.test/plain/-/plain-1.0.0.tgz -"
+      ],
+      "said": [],
+      "lock": [
+        "https://user.test/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://user.test/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://user.test/npm/@acme%2fscoped Bearer key-of-user.test",
+        "https://user.test/npm/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-user.test",
+        "https://user.test/npm/plain Bearer key-of-user.test",
+        "https://user.test/npm/plain/-/plain-1.0.0.tgz Bearer key-of-user.test"
+      ],
+      "said": [
+        "npm warn invalid config registry=false set in command line options",
+        "npm warn invalid config Must be full url with \"http://\""
+      ],
+      "lock": [
+        "https://user.test/npm/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://user.test/npm/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [
+        "https://user.test/npm/@acme%2fscoped Bearer key-of-user.test",
+        "https://user.test/npm/@acme/scoped/-/scoped-1.0.0.tgz Bearer key-of-user.test",
+        "https://user.test/npm/plain Bearer key-of-user.test",
+        "https://user.test/npm/plain/-/plain-1.0.0.tgz Bearer key-of-user.test"
+      ],
+      "said": [],
+      "lock": [
+        "https://user.test/npm/@acme/scoped/-/scoped-1.0.0.tgz",
+        "https://user.test/npm/plain/-/plain-1.0.0.tgz"
+      ]
+    },
+    {
+      "asked": [],
+      "said": [
+        "npm warn invalid config registry=\"${npm_config_registry}\" set in <project>/.npmrc",
+        "npm warn invalid config Must be full url with \"http://\""
+      ],
+      "lock": [],
+      "error": "npm error Only HTTP(S) protocols are supported"
+    },
+    {
+      "asked": [],
+      "said": [
+        "npm warn invalid config registry=\"project.test\" set in <project>/.npmrc",
+        "npm warn invalid config Must be full url with \"http://\""
+      ],
+      "lock": [],
+      "error": "npm error Only HTTP(S) protocols are supported"
+    },
+    {
+      "asked": [],
+      "said": [
+        "npm warn invalid config registry=false set in command line options",
+        "npm warn invalid config Must be full url with \"http://\"",
+        "npm warn invalid config registry=\"${npm_config_registry}\" set in <project>/.npmrc",
+        "npm warn invalid config Must be full url with \"http://\""
+      ],
+      "lock": [],
+      "error": "npm error Only HTTP(S) protocols are supported"
+    },
+    {
+      "asked": [],
+      "said": [
+        "npm warn invalid config registry=false set in command line options",
+        "npm warn invalid config Must be full url with \"http://\"",
+        "npm warn invalid config registry=\"project.test\" set in <project>/.npmrc",
+        "npm warn invalid config Must be full url with \"http://\""
+      ],
+      "lock": [],
+      "error": "npm error Only HTTP(S) protocols are supported"
+    },
+    {
+      "asked": [],
+      "said": [
+        "npm warn invalid config registry=false set in command line options",
+        "npm warn invalid config Must be full url with \"http://\""
+      ],
+      "lock": [],
+      "error": "ERR_INVALID_URL"
+    },
+    {
+      "asked": [],
+      "said": [
+        "npm warn invalid config registry=false set in command line options",
+        "npm warn invalid config Must be full url with \"http://\""
+      ],
+      "lock": [],
+      "error": "npm error Only HTTP(S) protocols are supported"
+    },
+    {
+      "asked": [],
+      "said": [],
+      "lock": [],
+      "error": "ERR_INVALID_AUTH"
+    },
+    {
+      "asked": [],
+      "said": [],
+      "lock": [],
+      "error": "ERR_INVALID_URL"
+    },
+    {
+      "asked": [],
+      "said": [],
+      "lock": [],
+      "error": "npm error Only HTTP(S) protocols are supported"
+    }
+  ],
+  "rows": {
+    "registry | - | - | - | - | -": 75,
+    "registry | - | - | - | - | cli": 2,
+    "registry | - | - | - | - | cli, short": 5,
+    "registry | - | - | - | - | cli, a bad port": 99,
+    "registry | - | - | - | - | cli, none": 74,
+    "registry | - | - | - | env | -": 13,
+    "registry | - | - | - | env | cli": 2,
+    "registry | - | - | - | env | cli, short": 5,
+    "registry | - | - | - | env | cli, a bad port": 99,
+    "registry | - | - | - | env | cli, none": 12,
+    "registry | - | - | - | env, a port without a scheme | -": 100,
+    "registry | - | - | - | env, a port without a scheme | cli": 2,
+    "registry | - | - | - | env, a port without a scheme | cli, short": 5,
+    "registry | - | - | - | env, a port without a scheme | cli, a bad port": 99,
+    "registry | - | - | - | env, a port without a scheme | cli, none": 97,
+    "registry | - | - | global | - | -": 28,
+    "registry | - | - | global | - | cli": 2,
+    "registry | - | - | global | - | cli, short": 5,
+    "registry | - | - | global | - | cli, a bad port": 99,
+    "registry | - | - | global | - | cli, none": 27,
+    "registry | - | - | global | env | -": 13,
+    "registry | - | - | global | env | cli": 2,
+    "registry | - | - | global | env | cli, short": 5,
+    "registry | - | - | global | env | cli, a bad port": 99,
+    "registry | - | - | global | env | cli, none": 12,
+    "registry | - | - | global | env, a port without a scheme | -": 100,
+    "registry | - | - | global | env, a port without a scheme | cli": 2,
+    "registry | - | - | global | env, a port without a scheme | cli, short": 5,
+    "registry | - | - | global | env, a port without a scheme | cli, a bad port": 99,
+    "registry | - | - | global | env, a port without a scheme | cli, none": 97,
+    "registry | - | user | - | - | -": 91,
+    "registry | - | user | - | - | cli": 2,
+    "registry | - | user | - | - | cli, short": 5,
+    "registry | - | user | - | - | cli, a bad port": 99,
+    "registry | - | user | - | - | cli, none": 90,
+    "registry | - | user | - | env | -": 13,
+    "registry | - | user | - | env | cli": 2,
+    "registry | - | user | - | env | cli, short": 5,
+    "registry | - | user | - | env | cli, a bad port": 99,
+    "registry | - | user | - | env | cli, none": 12,
+    "registry | - | user | - | env, a port without a scheme | -": 100,
+    "registry | - | user | - | env, a port without a scheme | cli": 2,
+    "registry | - | user | - | env, a port without a scheme | cli, short": 5,
+    "registry | - | user | - | env, a port without a scheme | cli, a bad port": 99,
+    "registry | - | user | - | env, a port without a scheme | cli, none": 97,
+    "registry | - | user | global | - | -": 91,
+    "registry | - | user | global | - | cli": 2,
+    "registry | - | user | global | - | cli, short": 5,
+    "registry | - | user | global | - | cli, a bad port": 99,
+    "registry | - | user | global | - | cli, none": 90,
+    "registry | - | user | global | env | -": 13,
+    "registry | - | user | global | env | cli": 2,
+    "registry | - | user | global | env | cli, short": 5,
+    "registry | - | user | global | env | cli, a bad port": 99,
+    "registry | - | user | global | env | cli, none": 12,
+    "registry | - | user | global | env, a port without a scheme | -": 100,
+    "registry | - | user | global | env, a port without a scheme | cli": 2,
+    "registry | - | user | global | env, a port without a scheme | cli, short": 5,
+    "registry | - | user | global | env, a port without a scheme | cli, a bad port": 99,
+    "registry | - | user | global | env, a port without a scheme | cli, none": 97,
+    "registry | project | - | - | - | -": 52,
+    "registry | project | - | - | - | cli": 2,
+    "registry | project | - | - | - | cli, short": 5,
+    "registry | project | - | - | - | cli, a bad port": 99,
+    "registry | project | - | - | - | cli, none": 51,
+    "registry | project | - | - | env | -": 13,
+    "registry | project | - | - | env | cli": 2,
+    "registry | project | - | - | env | cli, short": 5,
+    "registry | project | - | - | env | cli, a bad port": 99,
+    "registry | project | - | - | env | cli, none": 12,
+    "registry | project | - | - | env, a port without a scheme | -": 100,
+    "registry | project | - | - | env, a port without a scheme | cli": 2,
+    "registry | project | - | - | env, a port without a scheme | cli, short": 5,
+    "registry | project | - | - | env, a port without a scheme | cli, a bad port": 99,
+    "registry | project | - | - | env, a port without a scheme | cli, none": 97,
+    "registry | project | - | global | - | -": 52,
+    "registry | project | - | global | - | cli": 2,
+    "registry | project | - | global | - | cli, short": 5,
+    "registry | project | - | global | - | cli, a bad port": 99,
+    "registry | project | - | global | - | cli, none": 51,
+    "registry | project | - | global | env | -": 13,
+    "registry | project | - | global | env | cli": 2,
+    "registry | project | - | global | env | cli, short": 5,
+    "registry | project | - | global | env | cli, a bad port": 99,
+    "registry | project | - | global | env | cli, none": 12,
+    "registry | project | - | global | env, a port without a scheme | -": 100,
+    "registry | project | - | global | env, a port without a scheme | cli": 2,
+    "registry | project | - | global | env, a port without a scheme | cli, short": 5,
+    "registry | project | - | global | env, a port without a scheme | cli, a bad port": 99,
+    "registry | project | - | global | env, a port without a scheme | cli, none": 97,
+    "registry | project | user | - | - | -": 52,
+    "registry | project | user | - | - | cli": 2,
+    "registry | project | user | - | - | cli, short": 5,
+    "registry | project | user | - | - | cli, a bad port": 99,
+    "registry | project | user | - | - | cli, none": 51,
+    "registry | project | user | - | env | -": 13,
+    "registry | project | user | - | env | cli": 2,
+    "registry | project | user | - | env | cli, short": 5,
+    "registry | project | user | - | env | cli, a bad port": 99,
+    "registry | project | user | - | env | cli, none": 12,
+    "registry | project | user | - | env, a port without a scheme | -": 100,
+    "registry | project | user | - | env, a port without a scheme | cli": 2,
+    "registry | project | user | - | env, a port without a scheme | cli, short": 5,
+    "registry | project | user | - | env, a port without a scheme | cli, a bad port": 99,
+    "registry | project | user | - | env, a port without a scheme | cli, none": 97,
+    "registry | project | user | global | - | -": 52,
+    "registry | project | user | global | - | cli": 2,
+    "registry | project | user | global | - | cli, short": 5,
+    "registry | project | user | global | - | cli, a bad port": 99,
+    "registry | project | user | global | - | cli, none": 51,
+    "registry | project | user | global | env | -": 13,
+    "registry | project | user | global | env | cli": 2,
+    "registry | project | user | global | env | cli, short": 5,
+    "registry | project | user | global | env | cli, a bad port": 99,
+    "registry | project | user | global | env | cli, none": 12,
+    "registry | project | user | global | env, a port without a scheme | -": 100,
+    "registry | project | user | global | env, a port without a scheme | cli": 2,
+    "registry | project | user | global | env, a port without a scheme | cli, short": 5,
+    "registry | project | user | global | env, a port without a scheme | cli, a bad port": 99,
+    "registry | project | user | global | env, a port without a scheme | cli, none": 97,
+    "registry | project, no scheme | - | - | - | -": 99,
+    "registry | project, no scheme | - | - | - | cli": 1,
+    "registry | project, no scheme | - | - | - | cli, short": 4,
+    "registry | project, no scheme | - | - | - | cli, a bad port": 99,
+    "registry | project, no scheme | - | - | - | cli, none": 96,
+    "registry | project, no scheme | - | - | env | -": 10,
+    "registry | project, no scheme | - | - | env | cli": 1,
+    "registry | project, no scheme | - | - | env | cli, short": 4,
+    "registry | project, no scheme | - | - | env | cli, a bad port": 99,
+    "registry | project, no scheme | - | - | env | cli, none": 11,
+    "registry | project, no scheme | - | - | env, a port without a scheme | -": 93,
+    "registry | project, no scheme | - | - | env, a port without a scheme | cli": 1,
+    "registry | project, no scheme | - | - | env, a port without a scheme | cli, short": 4,
+    "registry | project, no scheme | - | - | env, a port without a scheme | cli, a bad port": 99,
+    "registry | project, no scheme | - | - | env, a port without a scheme | cli, none": 95,
+    "registry | project, no scheme | - | global | - | -": 99,
+    "registry | project, no scheme | - | global | - | cli": 1,
+    "registry | project, no scheme | - | global | - | cli, short": 4,
+    "registry | project, no scheme | - | global | - | cli, a bad port": 99,
+    "registry | project, no scheme | - | global | - | cli, none": 96,
+    "registry | project, no scheme | - | global | env | -": 10,
+    "registry | project, no scheme | - | global | env | cli": 1,
+    "registry | project, no scheme | - | global | env | cli, short": 4,
+    "registry | project, no scheme | - | global | env | cli, a bad port": 99,
+    "registry | project, no scheme | - | global | env | cli, none": 11,
+    "registry | project, no scheme | - | global | env, a port without a scheme | -": 93,
+    "registry | project, no scheme | - | global | env, a port without a scheme | cli": 1,
+    "registry | project, no scheme | - | global | env, a port without a scheme | cli, short": 4,
+    "registry | project, no scheme | - | global | env, a port without a scheme | cli, a bad port": 99,
+    "registry | project, no scheme | - | global | env, a port without a scheme | cli, none": 95,
+    "registry | project, no scheme | user | - | - | -": 99,
+    "registry | project, no scheme | user | - | - | cli": 1,
+    "registry | project, no scheme | user | - | - | cli, short": 4,
+    "registry | project, no scheme | user | - | - | cli, a bad port": 99,
+    "registry | project, no scheme | user | - | - | cli, none": 96,
+    "registry | project, no scheme | user | - | env | -": 10,
+    "registry | project, no scheme | user | - | env | cli": 1,
+    "registry | project, no scheme | user | - | env | cli, short": 4,
+    "registry | project, no scheme | user | - | env | cli, a bad port": 99,
+    "registry | project, no scheme | user | - | env | cli, none": 11,
+    "registry | project, no scheme | user | - | env, a port without a scheme | -": 93,
+    "registry | project, no scheme | user | - | env, a port without a scheme | cli": 1,
+    "registry | project, no scheme | user | - | env, a port without a scheme | cli, short": 4,
+    "registry | project, no scheme | user | - | env, a port without a scheme | cli, a bad port": 99,
+    "registry | project, no scheme | user | - | env, a port without a scheme | cli, none": 95,
+    "registry | project, no scheme | user | global | - | -": 99,
+    "registry | project, no scheme | user | global | - | cli": 1,
+    "registry | project, no scheme | user | global | - | cli, short": 4,
+    "registry | project, no scheme | user | global | - | cli, a bad port": 99,
+    "registry | project, no scheme | user | global | - | cli, none": 96,
+    "registry | project, no scheme | user | global | env | -": 10,
+    "registry | project, no scheme | user | global | env | cli": 1,
+    "registry | project, no scheme | user | global | env | cli, short": 4,
+    "registry | project, no scheme | user | global | env | cli, a bad port": 99,
+    "registry | project, no scheme | user | global | env | cli, none": 11,
+    "registry | project, no scheme | user | global | env, a port without a scheme | -": 93,
+    "registry | project, no scheme | user | global | env, a port without a scheme | cli": 1,
+    "registry | project, no scheme | user | global | env, a port without a scheme | cli, short": 4,
+    "registry | project, no scheme | user | global | env, a port without a scheme | cli, a bad port": 99,
+    "registry | project, no scheme | user | global | env, a port without a scheme | cli, none": 95,
+    "registry | project, of the environment | - | - | - | -": 99,
+    "registry | project, of the environment | - | - | - | cli": 0,
+    "registry | project, of the environment | - | - | - | cli, short": 3,
+    "registry | project, of the environment | - | - | - | cli, a bad port": 99,
+    "registry | project, of the environment | - | - | - | cli, none": 96,
+    "registry | project, of the environment | - | - | env | -": 13,
+    "registry | project, of the environment | - | - | env | cli": 2,
+    "registry | project, of the environment | - | - | env | cli, short": 5,
+    "registry | project, of the environment | - | - | env | cli, a bad port": 99,
+    "registry | project, of the environment | - | - | env | cli, none": 12,
+    "registry | project, of the environment | - | - | env, a port without a scheme | -": 92,
+    "registry | project, of the environment | - | - | env, a port without a scheme | cli": 0,
+    "registry | project, of the environment | - | - | env, a port without a scheme | cli, short": 3,
+    "registry | project, of the environment | - | - | env, a port without a scheme | cli, a bad port": 99,
+    "registry | project, of the environment | - | - | env, a port without a scheme | cli, none": 94,
+    "registry | project, of the environment | - | global | - | -": 99,
+    "registry | project, of the environment | - | global | - | cli": 0,
+    "registry | project, of the environment | - | global | - | cli, short": 3,
+    "registry | project, of the environment | - | global | - | cli, a bad port": 99,
+    "registry | project, of the environment | - | global | - | cli, none": 96,
+    "registry | project, of the environment | - | global | env | -": 13,
+    "registry | project, of the environment | - | global | env | cli": 2,
+    "registry | project, of the environment | - | global | env | cli, short": 5,
+    "registry | project, of the environment | - | global | env | cli, a bad port": 99,
+    "registry | project, of the environment | - | global | env | cli, none": 12,
+    "registry | project, of the environment | - | global | env, a port without a scheme | -": 92,
+    "registry | project, of the environment | - | global | env, a port without a scheme | cli": 0,
+    "registry | project, of the environment | - | global | env, a port without a scheme | cli, short": 3,
+    "registry | project, of the environment | - | global | env, a port without a scheme | cli, a bad port": 99,
+    "registry | project, of the environment | - | global | env, a port without a scheme | cli, none": 94,
+    "registry | project, of the environment | user | - | - | -": 99,
+    "registry | project, of the environment | user | - | - | cli": 0,
+    "registry | project, of the environment | user | - | - | cli, short": 3,
+    "registry | project, of the environment | user | - | - | cli, a bad port": 99,
+    "registry | project, of the environment | user | - | - | cli, none": 96,
+    "registry | project, of the environment | user | - | env | -": 13,
+    "registry | project, of the environment | user | - | env | cli": 2,
+    "registry | project, of the environment | user | - | env | cli, short": 5,
+    "registry | project, of the environment | user | - | env | cli, a bad port": 99,
+    "registry | project, of the environment | user | - | env | cli, none": 12,
+    "registry | project, of the environment | user | - | env, a port without a scheme | -": 92,
+    "registry | project, of the environment | user | - | env, a port without a scheme | cli": 0,
+    "registry | project, of the environment | user | - | env, a port without a scheme | cli, short": 3,
+    "registry | project, of the environment | user | - | env, a port without a scheme | cli, a bad port": 99,
+    "registry | project, of the environment | user | - | env, a port without a scheme | cli, none": 94,
+    "registry | project, of the environment | user | global | - | -": 99,
+    "registry | project, of the environment | user | global | - | cli": 0,
+    "registry | project, of the environment | user | global | - | cli, short": 3,
+    "registry | project, of the environment | user | global | - | cli, a bad port": 99,
+    "registry | project, of the environment | user | global | - | cli, none": 96,
+    "registry | project, of the environment | user | global | env | -": 13,
+    "registry | project, of the environment | user | global | env | cli": 2,
+    "registry | project, of the environment | user | global | env | cli, short": 5,
+    "registry | project, of the environment | user | global | env | cli, a bad port": 99,
+    "registry | project, of the environment | user | global | env | cli, none": 12,
+    "registry | project, of the environment | user | global | env, a port without a scheme | -": 92,
+    "registry | project, of the environment | user | global | env, a port without a scheme | cli": 0,
+    "registry | project, of the environment | user | global | env, a port without a scheme | cli, short": 3,
+    "registry | project, of the environment | user | global | env, a port without a scheme | cli, a bad port": 99,
+    "registry | project, of the environment | user | global | env, a port without a scheme | cli, none": 94,
+    "@acme:registry | - | - | - | -": 75,
+    "@acme:registry | - | - | - | env": 13,
+    "@acme:registry | - | - | - | env and cli": 2,
+    "@acme:registry | - | - | project registry | -": 52,
+    "@acme:registry | - | - | project registry | env": 13,
+    "@acme:registry | - | - | project registry | env and cli": 2,
+    "@acme:registry | - | scope=acme | - | -": 75,
+    "@acme:registry | - | scope=acme | - | env": 13,
+    "@acme:registry | - | scope=acme | - | env and cli": 2,
+    "@acme:registry | - | scope=acme | project registry | -": 52,
+    "@acme:registry | - | scope=acme | project registry | env": 13,
+    "@acme:registry | - | scope=acme | project registry | env and cli": 2,
+    "@acme:registry | - | --scope=@acme | - | -": 75,
+    "@acme:registry | - | --scope=@acme | - | env": 13,
+    "@acme:registry | - | --scope=@acme | - | env and cli": 2,
+    "@acme:registry | - | --scope=@acme | project registry | -": 52,
+    "@acme:registry | - | --scope=@acme | project registry | env": 13,
+    "@acme:registry | - | --scope=@acme | project registry | env and cli": 2,
+    "@acme:registry | project, an address | - | - | -": 86,
+    "@acme:registry | project, an address | - | - | env": 14,
+    "@acme:registry | project, an address | - | - | env and cli": 7,
+    "@acme:registry | project, an address | - | project registry | -": 66,
+    "@acme:registry | project, an address | - | project registry | env": 14,
+    "@acme:registry | project, an address | - | project registry | env and cli": 7,
+    "@acme:registry | project, an address | scope=acme | - | -": 88,
+    "@acme:registry | project, an address | scope=acme | - | env": 88,
+    "@acme:registry | project, an address | scope=acme | - | env and cli": 88,
+    "@acme:registry | project, an address | scope=acme | project registry | -": 88,
+    "@acme:registry | project, an address | scope=acme | project registry | env": 88,
+    "@acme:registry | project, an address | scope=acme | project registry | env and cli": 88,
+    "@acme:registry | project, an address | --scope=@acme | - | -": 88,
+    "@acme:registry | project, an address | --scope=@acme | - | env": 88,
+    "@acme:registry | project, an address | --scope=@acme | - | env and cli": 88,
+    "@acme:registry | project, an address | --scope=@acme | project registry | -": 88,
+    "@acme:registry | project, an address | --scope=@acme | project registry | env": 88,
+    "@acme:registry | project, an address | --scope=@acme | project registry | env and cli": 88,
+    "@acme:registry | user, an address | - | - | -": 86,
+    "@acme:registry | user, an address | - | - | env": 14,
+    "@acme:registry | user, an address | - | - | env and cli": 7,
+    "@acme:registry | user, an address | - | project registry | -": 66,
+    "@acme:registry | user, an address | - | project registry | env": 14,
+    "@acme:registry | user, an address | - | project registry | env and cli": 7,
+    "@acme:registry | user, an address | scope=acme | - | -": 88,
+    "@acme:registry | user, an address | scope=acme | - | env": 88,
+    "@acme:registry | user, an address | scope=acme | - | env and cli": 88,
+    "@acme:registry | user, an address | scope=acme | project registry | -": 88,
+    "@acme:registry | user, an address | scope=acme | project registry | env": 88,
+    "@acme:registry | user, an address | scope=acme | project registry | env and cli": 88,
+    "@acme:registry | user, an address | --scope=@acme | - | -": 88,
+    "@acme:registry | user, an address | --scope=@acme | - | env": 88,
+    "@acme:registry | user, an address | --scope=@acme | - | env and cli": 88,
+    "@acme:registry | user, an address | --scope=@acme | project registry | -": 88,
+    "@acme:registry | user, an address | --scope=@acme | project registry | env": 88,
+    "@acme:registry | user, an address | --scope=@acme | project registry | env and cli": 88,
+    "@acme:registry | env, an address | - | - | -": 86,
+    "@acme:registry | env, an address | - | - | env": 14,
+    "@acme:registry | env, an address | - | - | env and cli": 7,
+    "@acme:registry | env, an address | - | project registry | -": 66,
+    "@acme:registry | env, an address | - | project registry | env": 14,
+    "@acme:registry | env, an address | - | project registry | env and cli": 7,
+    "@acme:registry | env, an address | scope=acme | - | -": 88,
+    "@acme:registry | env, an address | scope=acme | - | env": 88,
+    "@acme:registry | env, an address | scope=acme | - | env and cli": 88,
+    "@acme:registry | env, an address | scope=acme | project registry | -": 88,
+    "@acme:registry | env, an address | scope=acme | project registry | env": 88,
+    "@acme:registry | env, an address | scope=acme | project registry | env and cli": 88,
+    "@acme:registry | env, an address | --scope=@acme | - | -": 88,
+    "@acme:registry | env, an address | --scope=@acme | - | env": 88,
+    "@acme:registry | env, an address | --scope=@acme | - | env and cli": 88,
+    "@acme:registry | env, an address | --scope=@acme | project registry | -": 88,
+    "@acme:registry | env, an address | --scope=@acme | project registry | env": 88,
+    "@acme:registry | env, an address | --scope=@acme | project registry | env and cli": 88,
+    "@acme:registry | cli, an address | - | - | -": 86,
+    "@acme:registry | cli, an address | - | - | env": 14,
+    "@acme:registry | cli, an address | - | - | env and cli": 7,
+    "@acme:registry | cli, an address | - | project registry | -": 66,
+    "@acme:registry | cli, an address | - | project registry | env": 14,
+    "@acme:registry | cli, an address | - | project registry | env and cli": 7,
+    "@acme:registry | cli, an address | scope=acme | - | -": 88,
+    "@acme:registry | cli, an address | scope=acme | - | env": 88,
+    "@acme:registry | cli, an address | scope=acme | - | env and cli": 88,
+    "@acme:registry | cli, an address | scope=acme | project registry | -": 88,
+    "@acme:registry | cli, an address | scope=acme | project registry | env": 88,
+    "@acme:registry | cli, an address | scope=acme | project registry | env and cli": 88,
+    "@acme:registry | cli, an address | --scope=@acme | - | -": 88,
+    "@acme:registry | cli, an address | --scope=@acme | - | env": 88,
+    "@acme:registry | cli, an address | --scope=@acme | - | env and cli": 88,
+    "@acme:registry | cli, an address | --scope=@acme | project registry | -": 88,
+    "@acme:registry | cli, an address | --scope=@acme | project registry | env": 88,
+    "@acme:registry | cli, an address | --scope=@acme | project registry | env and cli": 88,
+    "@acme:registry | project, of the environment | - | - | -": 87,
+    "@acme:registry | project, of the environment | - | - | env": 13,
+    "@acme:registry | project, of the environment | - | - | env and cli": 6,
+    "@acme:registry | project, of the environment | - | project registry | -": 67,
+    "@acme:registry | project, of the environment | - | project registry | env": 13,
+    "@acme:registry | project, of the environment | - | project registry | env and cli": 6,
+    "@acme:registry | project, of the environment | scope=acme | - | -": 99,
+    "@acme:registry | project, of the environment | scope=acme | - | env": 13,
+    "@acme:registry | project, of the environment | scope=acme | - | env and cli": 13,
+    "@acme:registry | project, of the environment | scope=acme | project registry | -": 99,
+    "@acme:registry | project, of the environment | scope=acme | project registry | env": 13,
+    "@acme:registry | project, of the environment | scope=acme | project registry | env and cli": 13,
+    "@acme:registry | project, of the environment | --scope=@acme | - | -": 99,
+    "@acme:registry | project, of the environment | --scope=@acme | - | env": 13,
+    "@acme:registry | project, of the environment | --scope=@acme | - | env and cli": 13,
+    "@acme:registry | project, of the environment | --scope=@acme | project registry | -": 99,
+    "@acme:registry | project, of the environment | --scope=@acme | project registry | env": 13,
+    "@acme:registry | project, of the environment | --scope=@acme | project registry | env and cli": 13,
+    "@acme:registry | user, of the environment | - | - | -": 87,
+    "@acme:registry | user, of the environment | - | - | env": 13,
+    "@acme:registry | user, of the environment | - | - | env and cli": 6,
+    "@acme:registry | user, of the environment | - | project registry | -": 67,
+    "@acme:registry | user, of the environment | - | project registry | env": 13,
+    "@acme:registry | user, of the environment | - | project registry | env and cli": 6,
+    "@acme:registry | user, of the environment | scope=acme | - | -": 99,
+    "@acme:registry | user, of the environment | scope=acme | - | env": 13,
+    "@acme:registry | user, of the environment | scope=acme | - | env and cli": 13,
+    "@acme:registry | user, of the environment | scope=acme | project registry | -": 99,
+    "@acme:registry | user, of the environment | scope=acme | project registry | env": 13,
+    "@acme:registry | user, of the environment | scope=acme | project registry | env and cli": 13,
+    "@acme:registry | user, of the environment | --scope=@acme | - | -": 99,
+    "@acme:registry | user, of the environment | --scope=@acme | - | env": 13,
+    "@acme:registry | user, of the environment | --scope=@acme | - | env and cli": 13,
+    "@acme:registry | user, of the environment | --scope=@acme | project registry | -": 99,
+    "@acme:registry | user, of the environment | --scope=@acme | project registry | env": 13,
+    "@acme:registry | user, of the environment | --scope=@acme | project registry | env and cli": 13,
+    "@acme:registry | env, of the environment | - | - | -": 87,
+    "@acme:registry | env, of the environment | - | - | env": 13,
+    "@acme:registry | env, of the environment | - | - | env and cli": 6,
+    "@acme:registry | env, of the environment | - | project registry | -": 67,
+    "@acme:registry | env, of the environment | - | project registry | env": 13,
+    "@acme:registry | env, of the environment | - | project registry | env and cli": 6,
+    "@acme:registry | env, of the environment | scope=acme | - | -": 99,
+    "@acme:registry | env, of the environment | scope=acme | - | env": 13,
+    "@acme:registry | env, of the environment | scope=acme | - | env and cli": 13,
+    "@acme:registry | env, of the environment | scope=acme | project registry | -": 99,
+    "@acme:registry | env, of the environment | scope=acme | project registry | env": 13,
+    "@acme:registry | env, of the environment | scope=acme | project registry | env and cli": 13,
+    "@acme:registry | env, of the environment | --scope=@acme | - | -": 99,
+    "@acme:registry | env, of the environment | --scope=@acme | - | env": 13,
+    "@acme:registry | env, of the environment | --scope=@acme | - | env and cli": 13,
+    "@acme:registry | env, of the environment | --scope=@acme | project registry | -": 99,
+    "@acme:registry | env, of the environment | --scope=@acme | project registry | env": 13,
+    "@acme:registry | env, of the environment | --scope=@acme | project registry | env and cli": 13,
+    "@acme:registry | cli, of the environment | - | - | -": 87,
+    "@acme:registry | cli, of the environment | - | - | env": 13,
+    "@acme:registry | cli, of the environment | - | - | env and cli": 6,
+    "@acme:registry | cli, of the environment | - | project registry | -": 67,
+    "@acme:registry | cli, of the environment | - | project registry | env": 13,
+    "@acme:registry | cli, of the environment | - | project registry | env and cli": 6,
+    "@acme:registry | cli, of the environment | scope=acme | - | -": 99,
+    "@acme:registry | cli, of the environment | scope=acme | - | env": 13,
+    "@acme:registry | cli, of the environment | scope=acme | - | env and cli": 13,
+    "@acme:registry | cli, of the environment | scope=acme | project registry | -": 99,
+    "@acme:registry | cli, of the environment | scope=acme | project registry | env": 13,
+    "@acme:registry | cli, of the environment | scope=acme | project registry | env and cli": 13,
+    "@acme:registry | cli, of the environment | --scope=@acme | - | -": 99,
+    "@acme:registry | cli, of the environment | --scope=@acme | - | env": 13,
+    "@acme:registry | cli, of the environment | --scope=@acme | - | env and cli": 13,
+    "@acme:registry | cli, of the environment | --scope=@acme | project registry | -": 99,
+    "@acme:registry | cli, of the environment | --scope=@acme | project registry | env": 13,
+    "@acme:registry | cli, of the environment | --scope=@acme | project registry | env and cli": 13,
+    "@acme:registry | project, no scheme | - | - | -": 87,
+    "@acme:registry | project, no scheme | - | - | env": 15,
+    "@acme:registry | project, no scheme | - | - | env and cli": 8,
+    "@acme:registry | project, no scheme | - | project registry | -": 67,
+    "@acme:registry | project, no scheme | - | project registry | env": 15,
+    "@acme:registry | project, no scheme | - | project registry | env and cli": 8,
+    "@acme:registry | project, no scheme | scope=acme | - | -": 99,
+    "@acme:registry | project, no scheme | scope=acme | - | env": 99,
+    "@acme:registry | project, no scheme | scope=acme | - | env and cli": 99,
+    "@acme:registry | project, no scheme | scope=acme | project registry | -": 99,
+    "@acme:registry | project, no scheme | scope=acme | project registry | env": 99,
+    "@acme:registry | project, no scheme | scope=acme | project registry | env and cli": 99,
+    "@acme:registry | project, no scheme | --scope=@acme | - | -": 99,
+    "@acme:registry | project, no scheme | --scope=@acme | - | env": 99,
+    "@acme:registry | project, no scheme | --scope=@acme | - | env and cli": 99,
+    "@acme:registry | project, no scheme | --scope=@acme | project registry | -": 99,
+    "@acme:registry | project, no scheme | --scope=@acme | project registry | env": 99,
+    "@acme:registry | project, no scheme | --scope=@acme | project registry | env and cli": 99,
+    "@acme:registry | user, no scheme | - | - | -": 87,
+    "@acme:registry | user, no scheme | - | - | env": 15,
+    "@acme:registry | user, no scheme | - | - | env and cli": 8,
+    "@acme:registry | user, no scheme | - | project registry | -": 67,
+    "@acme:registry | user, no scheme | - | project registry | env": 15,
+    "@acme:registry | user, no scheme | - | project registry | env and cli": 8,
+    "@acme:registry | user, no scheme | scope=acme | - | -": 99,
+    "@acme:registry | user, no scheme | scope=acme | - | env": 99,
+    "@acme:registry | user, no scheme | scope=acme | - | env and cli": 99,
+    "@acme:registry | user, no scheme | scope=acme | project registry | -": 99,
+    "@acme:registry | user, no scheme | scope=acme | project registry | env": 99,
+    "@acme:registry | user, no scheme | scope=acme | project registry | env and cli": 99,
+    "@acme:registry | user, no scheme | --scope=@acme | - | -": 99,
+    "@acme:registry | user, no scheme | --scope=@acme | - | env": 99,
+    "@acme:registry | user, no scheme | --scope=@acme | - | env and cli": 99,
+    "@acme:registry | user, no scheme | --scope=@acme | project registry | -": 99,
+    "@acme:registry | user, no scheme | --scope=@acme | project registry | env": 99,
+    "@acme:registry | user, no scheme | --scope=@acme | project registry | env and cli": 99,
+    "@acme:registry | env, no scheme | - | - | -": 87,
+    "@acme:registry | env, no scheme | - | - | env": 15,
+    "@acme:registry | env, no scheme | - | - | env and cli": 8,
+    "@acme:registry | env, no scheme | - | project registry | -": 67,
+    "@acme:registry | env, no scheme | - | project registry | env": 15,
+    "@acme:registry | env, no scheme | - | project registry | env and cli": 8,
+    "@acme:registry | env, no scheme | scope=acme | - | -": 99,
+    "@acme:registry | env, no scheme | scope=acme | - | env": 99,
+    "@acme:registry | env, no scheme | scope=acme | - | env and cli": 99,
+    "@acme:registry | env, no scheme | scope=acme | project registry | -": 99,
+    "@acme:registry | env, no scheme | scope=acme | project registry | env": 99,
+    "@acme:registry | env, no scheme | scope=acme | project registry | env and cli": 99,
+    "@acme:registry | env, no scheme | --scope=@acme | - | -": 99,
+    "@acme:registry | env, no scheme | --scope=@acme | - | env": 99,
+    "@acme:registry | env, no scheme | --scope=@acme | - | env and cli": 99,
+    "@acme:registry | env, no scheme | --scope=@acme | project registry | -": 99,
+    "@acme:registry | env, no scheme | --scope=@acme | project registry | env": 99,
+    "@acme:registry | env, no scheme | --scope=@acme | project registry | env and cli": 99,
+    "@acme:registry | cli, no scheme | - | - | -": 87,
+    "@acme:registry | cli, no scheme | - | - | env": 15,
+    "@acme:registry | cli, no scheme | - | - | env and cli": 8,
+    "@acme:registry | cli, no scheme | - | project registry | -": 67,
+    "@acme:registry | cli, no scheme | - | project registry | env": 15,
+    "@acme:registry | cli, no scheme | - | project registry | env and cli": 8,
+    "@acme:registry | cli, no scheme | scope=acme | - | -": 99,
+    "@acme:registry | cli, no scheme | scope=acme | - | env": 99,
+    "@acme:registry | cli, no scheme | scope=acme | - | env and cli": 99,
+    "@acme:registry | cli, no scheme | scope=acme | project registry | -": 99,
+    "@acme:registry | cli, no scheme | scope=acme | project registry | env": 99,
+    "@acme:registry | cli, no scheme | scope=acme | project registry | env and cli": 99,
+    "@acme:registry | cli, no scheme | --scope=@acme | - | -": 99,
+    "@acme:registry | cli, no scheme | --scope=@acme | - | env": 99,
+    "@acme:registry | cli, no scheme | --scope=@acme | - | env and cli": 99,
+    "@acme:registry | cli, no scheme | --scope=@acme | project registry | -": 99,
+    "@acme:registry | cli, no scheme | --scope=@acme | project registry | env": 99,
+    "@acme:registry | cli, no scheme | --scope=@acme | project registry | env and cli": 99,
+    "a key: _authToken for the host | project | a scope": 44,
+    "a key: _authToken for the host | project | the common one": 43,
+    "a key: _authToken for the host | user | a scope": 44,
+    "a key: _authToken for the host | user | the common one": 43,
+    "a key: _authToken for the host | env | a scope": 44,
+    "a key: _authToken for the host | env | the common one": 43,
+    "a key: _authToken for the host | cli | a scope": 44,
+    "a key: _authToken for the host | cli | the common one": 43,
+    "a key: _authToken for the registry | project | a scope": 44,
+    "a key: _authToken for the registry | project | the common one": 43,
+    "a key: _authToken for the registry | user | a scope": 44,
+    "a key: _authToken for the registry | user | the common one": 43,
+    "a key: _authToken for the registry | env | a scope": 44,
+    "a key: _authToken for the registry | env | the common one": 43,
+    "a key: _authToken for the registry | cli | a scope": 44,
+    "a key: _authToken for the registry | cli | the common one": 43,
+    "a key: _authToken for the registry, no slash | project | a scope": 44,
+    "a key: _authToken for the registry, no slash | project | the common one": 43,
+    "a key: _authToken for the registry, no slash | user | a scope": 44,
+    "a key: _authToken for the registry, no slash | user | the common one": 43,
+    "a key: _authToken for the registry, no slash | env | a scope": 44,
+    "a key: _authToken for the registry, no slash | env | the common one": 43,
+    "a key: _authToken for the registry, no slash | cli | a scope": 44,
+    "a key: _authToken for the registry, no slash | cli | the common one": 43,
+    "a key: _authToken for another path | project | a scope": 36,
+    "a key: _authToken for another path | project | the common one": 35,
+    "a key: _authToken for another path | user | a scope": 36,
+    "a key: _authToken for another path | user | the common one": 35,
+    "a key: _authToken for another path | env | a scope": 36,
+    "a key: _authToken for another path | env | the common one": 35,
+    "a key: _authToken for another path | cli | a scope": 36,
+    "a key: _authToken for another path | cli | the common one": 35,
+    "a key: _authToken for another port | project | a scope": 36,
+    "a key: _authToken for another port | project | the common one": 35,
+    "a key: _authToken for another port | user | a scope": 36,
+    "a key: _authToken for another port | user | the common one": 35,
+    "a key: _authToken for another port | env | a scope": 36,
+    "a key: _authToken for another port | env | the common one": 35,
+    "a key: _authToken for another port | cli | a scope": 36,
+    "a key: _authToken for another port | cli | the common one": 35,
+    "a key: _authToken for another host | project | a scope": 36,
+    "a key: _authToken for another host | project | the common one": 35,
+    "a key: _authToken for another host | user | a scope": 36,
+    "a key: _authToken for another host | user | the common one": 35,
+    "a key: _authToken for another host | env | a scope": 36,
+    "a key: _authToken for another host | env | the common one": 35,
+    "a key: _authToken for another host | cli | a scope": 36,
+    "a key: _authToken for another host | cli | the common one": 35,
+    "a key: _authToken of the environment for the host | project | a scope": 42,
+    "a key: _authToken of the environment for the host | project | the common one": 41,
+    "a key: _authToken of the environment for the host | user | a scope": 42,
+    "a key: _authToken of the environment for the host | user | the common one": 41,
+    "a key: _authToken of the environment for the host | env | a scope": 42,
+    "a key: _authToken of the environment for the host | env | the common one": 41,
+    "a key: _authToken of the environment for the host | cli | a scope": 42,
+    "a key: _authToken of the environment for the host | cli | the common one": 41,
+    "a key: _authToken of the environment for the registry | project | a scope": 42,
+    "a key: _authToken of the environment for the registry | project | the common one": 41,
+    "a key: _authToken of the environment for the registry | user | a scope": 42,
+    "a key: _authToken of the environment for the registry | user | the common one": 41,
+    "a key: _authToken of the environment for the registry | env | a scope": 42,
+    "a key: _authToken of the environment for the registry | env | the common one": 41,
+    "a key: _authToken of the environment for the registry | cli | a scope": 42,
+    "a key: _authToken of the environment for the registry | cli | the common one": 41,
+    "a key: _authToken of the environment for the registry, no slash | project | a scope": 42,
+    "a key: _authToken of the environment for the registry, no slash | project | the common one": 41,
+    "a key: _authToken of the environment for the registry, no slash | user | a scope": 42,
+    "a key: _authToken of the environment for the registry, no slash | user | the common one": 41,
+    "a key: _authToken of the environment for the registry, no slash | env | a scope": 42,
+    "a key: _authToken of the environment for the registry, no slash | env | the common one": 41,
+    "a key: _authToken of the environment for the registry, no slash | cli | a scope": 42,
+    "a key: _authToken of the environment for the registry, no slash | cli | the common one": 41,
+    "a key: _authToken of the environment for another path | project | a scope": 36,
+    "a key: _authToken of the environment for another path | project | the common one": 35,
+    "a key: _authToken of the environment for another path | user | a scope": 36,
+    "a key: _authToken of the environment for another path | user | the common one": 35,
+    "a key: _authToken of the environment for another path | env | a scope": 36,
+    "a key: _authToken of the environment for another path | env | the common one": 35,
+    "a key: _authToken of the environment for another path | cli | a scope": 36,
+    "a key: _authToken of the environment for another path | cli | the common one": 35,
+    "a key: _authToken of the environment for another port | project | a scope": 36,
+    "a key: _authToken of the environment for another port | project | the common one": 35,
+    "a key: _authToken of the environment for another port | user | a scope": 36,
+    "a key: _authToken of the environment for another port | user | the common one": 35,
+    "a key: _authToken of the environment for another port | env | a scope": 36,
+    "a key: _authToken of the environment for another port | env | the common one": 35,
+    "a key: _authToken of the environment for another port | cli | a scope": 36,
+    "a key: _authToken of the environment for another port | cli | the common one": 35,
+    "a key: _authToken of the environment for another host | project | a scope": 36,
+    "a key: _authToken of the environment for another host | project | the common one": 35,
+    "a key: _authToken of the environment for another host | user | a scope": 36,
+    "a key: _authToken of the environment for another host | user | the common one": 35,
+    "a key: _authToken of the environment for another host | env | a scope": 36,
+    "a key: _authToken of the environment for another host | env | the common one": 35,
+    "a key: _authToken of the environment for another host | cli | a scope": 36,
+    "a key: _authToken of the environment for another host | cli | the common one": 35,
+    "a key: _auth for the host | project | a scope": 40,
+    "a key: _auth for the host | project | the common one": 39,
+    "a key: _auth for the host | user | a scope": 40,
+    "a key: _auth for the host | user | the common one": 39,
+    "a key: _auth for the host | env | a scope": 40,
+    "a key: _auth for the host | env | the common one": 39,
+    "a key: _auth for the host | cli | a scope": 40,
+    "a key: _auth for the host | cli | the common one": 39,
+    "a key: _auth for the registry | project | a scope": 40,
+    "a key: _auth for the registry | project | the common one": 39,
+    "a key: _auth for the registry | user | a scope": 40,
+    "a key: _auth for the registry | user | the common one": 39,
+    "a key: _auth for the registry | env | a scope": 40,
+    "a key: _auth for the registry | env | the common one": 39,
+    "a key: _auth for the registry | cli | a scope": 40,
+    "a key: _auth for the registry | cli | the common one": 39,
+    "a key: _auth for the registry, no slash | project | a scope": 40,
+    "a key: _auth for the registry, no slash | project | the common one": 39,
+    "a key: _auth for the registry, no slash | user | a scope": 40,
+    "a key: _auth for the registry, no slash | user | the common one": 39,
+    "a key: _auth for the registry, no slash | env | a scope": 40,
+    "a key: _auth for the registry, no slash | env | the common one": 39,
+    "a key: _auth for the registry, no slash | cli | a scope": 40,
+    "a key: _auth for the registry, no slash | cli | the common one": 39,
+    "a key: _auth for another path | project | a scope": 36,
+    "a key: _auth for another path | project | the common one": 35,
+    "a key: _auth for another path | user | a scope": 36,
+    "a key: _auth for another path | user | the common one": 35,
+    "a key: _auth for another path | env | a scope": 36,
+    "a key: _auth for another path | env | the common one": 35,
+    "a key: _auth for another path | cli | a scope": 36,
+    "a key: _auth for another path | cli | the common one": 35,
+    "a key: _auth for another port | project | a scope": 36,
+    "a key: _auth for another port | project | the common one": 35,
+    "a key: _auth for another port | user | a scope": 36,
+    "a key: _auth for another port | user | the common one": 35,
+    "a key: _auth for another port | env | a scope": 36,
+    "a key: _auth for another port | env | the common one": 35,
+    "a key: _auth for another port | cli | a scope": 36,
+    "a key: _auth for another port | cli | the common one": 35,
+    "a key: _auth for another host | project | a scope": 36,
+    "a key: _auth for another host | project | the common one": 35,
+    "a key: _auth for another host | user | a scope": 36,
+    "a key: _auth for another host | user | the common one": 35,
+    "a key: _auth for another host | env | a scope": 36,
+    "a key: _auth for another host | env | the common one": 35,
+    "a key: _auth for another host | cli | a scope": 36,
+    "a key: _auth for another host | cli | the common one": 35,
+    "a key: username and _password for the host | project | a scope": 40,
+    "a key: username and _password for the host | project | the common one": 39,
+    "a key: username and _password for the host | user | a scope": 40,
+    "a key: username and _password for the host | user | the common one": 39,
+    "a key: username and _password for the host | env | a scope": 40,
+    "a key: username and _password for the host | env | the common one": 39,
+    "a key: username and _password for the host | cli | a scope": 40,
+    "a key: username and _password for the host | cli | the common one": 39,
+    "a key: username and _password for the registry | project | a scope": 40,
+    "a key: username and _password for the registry | project | the common one": 39,
+    "a key: username and _password for the registry | user | a scope": 40,
+    "a key: username and _password for the registry | user | the common one": 39,
+    "a key: username and _password for the registry | env | a scope": 40,
+    "a key: username and _password for the registry | env | the common one": 39,
+    "a key: username and _password for the registry | cli | a scope": 40,
+    "a key: username and _password for the registry | cli | the common one": 39,
+    "a key: username and _password for the registry, no slash | project | a scope": 40,
+    "a key: username and _password for the registry, no slash | project | the common one": 39,
+    "a key: username and _password for the registry, no slash | user | a scope": 40,
+    "a key: username and _password for the registry, no slash | user | the common one": 39,
+    "a key: username and _password for the registry, no slash | env | a scope": 40,
+    "a key: username and _password for the registry, no slash | env | the common one": 39,
+    "a key: username and _password for the registry, no slash | cli | a scope": 40,
+    "a key: username and _password for the registry, no slash | cli | the common one": 39,
+    "a key: username and _password for another path | project | a scope": 36,
+    "a key: username and _password for another path | project | the common one": 35,
+    "a key: username and _password for another path | user | a scope": 36,
+    "a key: username and _password for another path | user | the common one": 35,
+    "a key: username and _password for another path | env | a scope": 36,
+    "a key: username and _password for another path | env | the common one": 35,
+    "a key: username and _password for another path | cli | a scope": 36,
+    "a key: username and _password for another path | cli | the common one": 35,
+    "a key: username and _password for another port | project | a scope": 36,
+    "a key: username and _password for another port | project | the common one": 35,
+    "a key: username and _password for another port | user | a scope": 36,
+    "a key: username and _password for another port | user | the common one": 35,
+    "a key: username and _password for another port | env | a scope": 36,
+    "a key: username and _password for another port | env | the common one": 35,
+    "a key: username and _password for another port | cli | a scope": 36,
+    "a key: username and _password for another port | cli | the common one": 35,
+    "a key: username and _password for another host | project | a scope": 36,
+    "a key: username and _password for another host | project | the common one": 35,
+    "a key: username and _password for another host | user | a scope": 36,
+    "a key: username and _password for another host | user | the common one": 35,
+    "a key: username and _password for another host | env | a scope": 36,
+    "a key: username and _password for another host | env | the common one": 35,
+    "a key: username and _password for another host | cli | a scope": 36,
+    "a key: username and _password for another host | cli | the common one": 35,
+    "a key: username alone for the host | project | a scope": 36,
+    "a key: username alone for the host | project | the common one": 35,
+    "a key: username alone for the host | user | a scope": 36,
+    "a key: username alone for the host | user | the common one": 35,
+    "a key: username alone for the host | env | a scope": 36,
+    "a key: username alone for the host | env | the common one": 35,
+    "a key: username alone for the host | cli | a scope": 36,
+    "a key: username alone for the host | cli | the common one": 35,
+    "a key: username alone for the registry | project | a scope": 36,
+    "a key: username alone for the registry | project | the common one": 35,
+    "a key: username alone for the registry | user | a scope": 36,
+    "a key: username alone for the registry | user | the common one": 35,
+    "a key: username alone for the registry | env | a scope": 36,
+    "a key: username alone for the registry | env | the common one": 35,
+    "a key: username alone for the registry | cli | a scope": 36,
+    "a key: username alone for the registry | cli | the common one": 35,
+    "a key: username alone for the registry, no slash | project | a scope": 36,
+    "a key: username alone for the registry, no slash | project | the common one": 35,
+    "a key: username alone for the registry, no slash | user | a scope": 36,
+    "a key: username alone for the registry, no slash | user | the common one": 35,
+    "a key: username alone for the registry, no slash | env | a scope": 36,
+    "a key: username alone for the registry, no slash | env | the common one": 35,
+    "a key: username alone for the registry, no slash | cli | a scope": 36,
+    "a key: username alone for the registry, no slash | cli | the common one": 35,
+    "a key: username alone for another path | project | a scope": 36,
+    "a key: username alone for another path | project | the common one": 35,
+    "a key: username alone for another path | user | a scope": 36,
+    "a key: username alone for another path | user | the common one": 35,
+    "a key: username alone for another path | env | a scope": 36,
+    "a key: username alone for another path | env | the common one": 35,
+    "a key: username alone for another path | cli | a scope": 36,
+    "a key: username alone for another path | cli | the common one": 35,
+    "a key: username alone for another port | project | a scope": 36,
+    "a key: username alone for another port | project | the common one": 35,
+    "a key: username alone for another port | user | a scope": 36,
+    "a key: username alone for another port | user | the common one": 35,
+    "a key: username alone for another port | env | a scope": 36,
+    "a key: username alone for another port | env | the common one": 35,
+    "a key: username alone for another port | cli | a scope": 36,
+    "a key: username alone for another port | cli | the common one": 35,
+    "a key: username alone for another host | project | a scope": 36,
+    "a key: username alone for another host | project | the common one": 35,
+    "a key: username alone for another host | user | a scope": 36,
+    "a key: username alone for another host | user | the common one": 35,
+    "a key: username alone for another host | env | a scope": 36,
+    "a key: username alone for another host | env | the common one": 35,
+    "a key: username alone for another host | cli | a scope": 36,
+    "a key: username alone for another host | cli | the common one": 35,
+    "a key of no address | project _authToken=t0ken | -": 98,
+    "a key of no address | project _authToken=t0ken | project registry": 98,
+    "a key of no address | user _authToken=t0ken | -": 98,
+    "a key of no address | user _authToken=t0ken | project registry": 98,
+    "a key of no address | cli _authToken=t0ken | -": 68,
+    "a key of no address | cli _authToken=t0ken | project registry": 45,
+    "a key of no address | project _auth=am9lOnBhNTV3b3Jk | -": 98,
+    "a key of no address | project _auth=am9lOnBhNTV3b3Jk | project registry": 98,
+    "a key of no address | user _auth=am9lOnBhNTV3b3Jk | -": 98,
+    "a key of no address | user _auth=am9lOnBhNTV3b3Jk | project registry": 98,
+    "a key of no address | cli _auth=am9lOnBhNTV3b3Jk | -": 71,
+    "a key of no address | cli _auth=am9lOnBhNTV3b3Jk | project registry": 48,
+    "a key of no address | project username=joe | -": 98,
+    "a key of no address | project username=joe | project registry": 98,
+    "a key of no address | user username=joe | -": 98,
+    "a key of no address | user username=joe | project registry": 98,
+    "a key of no address | cli username=joe | -": 70,
+    "a key of no address | cli username=joe | project registry": 47,
+    "a key of no address | project _password=cGE1NXdvcmQ= | -": 98,
+    "a key of no address | project _password=cGE1NXdvcmQ= | project registry": 98,
+    "a key of no address | user _password=cGE1NXdvcmQ= | -": 98,
+    "a key of no address | user _password=cGE1NXdvcmQ= | project registry": 98,
+    "a key of no address | cli _password=cGE1NXdvcmQ= | -": 69,
+    "a key of no address | cli _password=cGE1NXdvcmQ= | project registry": 46,
+    "a login in the address | project registry | -": 37,
+    "a login in the address | project registry | and a key": 43,
+    "a login in the address | project scope | -": 38,
+    "a login in the address | project scope | and a key": 44,
+    "a login in the address | env registry | -": 37,
+    "a login in the address | env registry | and a key": 43,
+    "a login in the address | cli registry | -": 37,
+    "a login in the address | cli registry | and a key": 43,
+    "a login in the address | cli registry, no scheme | -": 100,
+    "a login in the address | cli registry, no scheme | and a key": 100,
+    "userconfig relative | project | - | -": 29,
+    "userconfig relative | project | - | below the root": 71,
+    "userconfig relative | project | user registry | -": 29,
+    "userconfig relative | project | user registry | below the root": 71,
+    "userconfig relative | user | - | -": 71,
+    "userconfig relative | user | - | below the root": 71,
+    "userconfig relative | user | user registry | -": 89,
+    "userconfig relative | user | user registry | below the root": 89,
+    "userconfig relative | env | - | -": 29,
+    "userconfig relative | env | - | below the root": 71,
+    "userconfig relative | env | user registry | -": 29,
+    "userconfig relative | env | user registry | below the root": 71,
+    "userconfig relative | cli | - | -": 29,
+    "userconfig relative | cli | - | below the root": 71,
+    "userconfig relative | cli | user registry | -": 29,
+    "userconfig relative | cli | user registry | below the root": 71,
+    "userconfig in ~ | project | - | -": 29,
+    "userconfig in ~ | project | - | below the root": 29,
+    "userconfig in ~ | project | user registry | -": 29,
+    "userconfig in ~ | project | user registry | below the root": 29,
+    "userconfig in ~ | user | - | -": 71,
+    "userconfig in ~ | user | - | below the root": 71,
+    "userconfig in ~ | user | user registry | -": 89,
+    "userconfig in ~ | user | user registry | below the root": 89,
+    "userconfig in ~ | env | - | -": 29,
+    "userconfig in ~ | env | - | below the root": 29,
+    "userconfig in ~ | env | user registry | -": 29,
+    "userconfig in ~ | env | user registry | below the root": 29,
+    "userconfig in ~ | cli | - | -": 29,
+    "userconfig in ~ | cli | - | below the root": 29,
+    "userconfig in ~ | cli | user registry | -": 29,
+    "userconfig in ~ | cli | user registry | below the root": 29,
+    "userconfig in ${HOME} | project | - | -": 29,
+    "userconfig in ${HOME} | project | - | below the root": 29,
+    "userconfig in ${HOME} | project | user registry | -": 29,
+    "userconfig in ${HOME} | project | user registry | below the root": 29,
+    "userconfig in ${HOME} | user | - | -": 71,
+    "userconfig in ${HOME} | user | - | below the root": 71,
+    "userconfig in ${HOME} | user | user registry | -": 89,
+    "userconfig in ${HOME} | user | user registry | below the root": 89,
+    "userconfig in ${HOME} | env | - | -": 29,
+    "userconfig in ${HOME} | env | - | below the root": 29,
+    "userconfig in ${HOME} | env | user registry | -": 29,
+    "userconfig in ${HOME} | env | user registry | below the root": 29,
+    "userconfig in ${HOME} | cli | - | -": 71,
+    "userconfig in ${HOME} | cli | - | below the root": 71,
+    "userconfig in ${HOME} | cli | user registry | -": 71,
+    "userconfig in ${HOME} | cli | user registry | below the root": 71,
+    "userconfig whole | project | - | -": 29,
+    "userconfig whole | project | - | below the root": 29,
+    "userconfig whole | project | user registry | -": 29,
+    "userconfig whole | project | user registry | below the root": 29,
+    "userconfig whole | user | - | -": 71,
+    "userconfig whole | user | - | below the root": 71,
+    "userconfig whole | user | user registry | -": 89,
+    "userconfig whole | user | user registry | below the root": 89,
+    "userconfig whole | env | - | -": 29,
+    "userconfig whole | env | - | below the root": 29,
+    "userconfig whole | env | user registry | -": 29,
+    "userconfig whole | env | user registry | below the root": 29,
+    "userconfig whole | cli | - | -": 29,
+    "userconfig whole | cli | - | below the root": 29,
+    "userconfig whole | cli | user registry | -": 29,
+    "userconfig whole | cli | user registry | below the root": 29,
+    "userconfig missing | project | - | -": 71,
+    "userconfig missing | project | - | below the root": 71,
+    "userconfig missing | project | user registry | -": 71,
+    "userconfig missing | project | user registry | below the root": 71,
+    "userconfig missing | user | - | -": 71,
+    "userconfig missing | user | - | below the root": 71,
+    "userconfig missing | user | user registry | -": 89,
+    "userconfig missing | user | user registry | below the root": 89,
+    "userconfig missing | env | - | -": 71,
+    "userconfig missing | env | - | below the root": 71,
+    "userconfig missing | env | user registry | -": 71,
+    "userconfig missing | env | user registry | below the root": 71,
+    "userconfig missing | cli | - | -": 71,
+    "userconfig missing | cli | - | below the root": 71,
+    "userconfig missing | cli | user registry | -": 71,
+    "userconfig missing | cli | user registry | below the root": 71,
+    "globalconfig relative | project | - | -": 29,
+    "globalconfig relative | project | - | below the root": 71,
+    "globalconfig relative | project | user registry | -": 89,
+    "globalconfig relative | project | user registry | below the root": 89,
+    "globalconfig relative | user | - | -": 29,
+    "globalconfig relative | user | - | below the root": 71,
+    "globalconfig relative | user | user registry | -": 89,
+    "globalconfig relative | user | user registry | below the root": 89,
+    "globalconfig relative | env | - | -": 29,
+    "globalconfig relative | env | - | below the root": 71,
+    "globalconfig relative | env | user registry | -": 89,
+    "globalconfig relative | env | user registry | below the root": 89,
+    "globalconfig relative | cli | - | -": 29,
+    "globalconfig relative | cli | - | below the root": 71,
+    "globalconfig relative | cli | user registry | -": 89,
+    "globalconfig relative | cli | user registry | below the root": 89,
+    "globalconfig in ~ | project | - | -": 29,
+    "globalconfig in ~ | project | - | below the root": 29,
+    "globalconfig in ~ | project | user registry | -": 89,
+    "globalconfig in ~ | project | user registry | below the root": 89,
+    "globalconfig in ~ | user | - | -": 29,
+    "globalconfig in ~ | user | - | below the root": 29,
+    "globalconfig in ~ | user | user registry | -": 89,
+    "globalconfig in ~ | user | user registry | below the root": 89,
+    "globalconfig in ~ | env | - | -": 29,
+    "globalconfig in ~ | env | - | below the root": 29,
+    "globalconfig in ~ | env | user registry | -": 89,
+    "globalconfig in ~ | env | user registry | below the root": 89,
+    "globalconfig in ~ | cli | - | -": 29,
+    "globalconfig in ~ | cli | - | below the root": 29,
+    "globalconfig in ~ | cli | user registry | -": 89,
+    "globalconfig in ~ | cli | user registry | below the root": 89,
+    "globalconfig in ${HOME} | project | - | -": 29,
+    "globalconfig in ${HOME} | project | - | below the root": 29,
+    "globalconfig in ${HOME} | project | user registry | -": 89,
+    "globalconfig in ${HOME} | project | user registry | below the root": 89,
+    "globalconfig in ${HOME} | user | - | -": 29,
+    "globalconfig in ${HOME} | user | - | below the root": 29,
+    "globalconfig in ${HOME} | user | user registry | -": 89,
+    "globalconfig in ${HOME} | user | user registry | below the root": 89,
+    "globalconfig in ${HOME} | env | - | -": 29,
+    "globalconfig in ${HOME} | env | - | below the root": 29,
+    "globalconfig in ${HOME} | env | user registry | -": 89,
+    "globalconfig in ${HOME} | env | user registry | below the root": 89,
+    "globalconfig in ${HOME} | cli | - | -": 71,
+    "globalconfig in ${HOME} | cli | - | below the root": 71,
+    "globalconfig in ${HOME} | cli | user registry | -": 89,
+    "globalconfig in ${HOME} | cli | user registry | below the root": 89,
+    "globalconfig whole | project | - | -": 29,
+    "globalconfig whole | project | - | below the root": 29,
+    "globalconfig whole | project | user registry | -": 89,
+    "globalconfig whole | project | user registry | below the root": 89,
+    "globalconfig whole | user | - | -": 29,
+    "globalconfig whole | user | - | below the root": 29,
+    "globalconfig whole | user | user registry | -": 89,
+    "globalconfig whole | user | user registry | below the root": 89,
+    "globalconfig whole | env | - | -": 29,
+    "globalconfig whole | env | - | below the root": 29,
+    "globalconfig whole | env | user registry | -": 89,
+    "globalconfig whole | env | user registry | below the root": 89,
+    "globalconfig whole | cli | - | -": 29,
+    "globalconfig whole | cli | - | below the root": 29,
+    "globalconfig whole | cli | user registry | -": 89,
+    "globalconfig whole | cli | user registry | below the root": 89,
+    "globalconfig missing | project | - | -": 71,
+    "globalconfig missing | project | - | below the root": 71,
+    "globalconfig missing | project | user registry | -": 89,
+    "globalconfig missing | project | user registry | below the root": 89,
+    "globalconfig missing | user | - | -": 71,
+    "globalconfig missing | user | - | below the root": 71,
+    "globalconfig missing | user | user registry | -": 89,
+    "globalconfig missing | user | user registry | below the root": 89,
+    "globalconfig missing | env | - | -": 71,
+    "globalconfig missing | env | - | below the root": 71,
+    "globalconfig missing | env | user registry | -": 89,
+    "globalconfig missing | env | user registry | below the root": 89,
+    "globalconfig missing | cli | - | -": 71,
+    "globalconfig missing | cli | - | below the root": 71,
+    "globalconfig missing | cli | user registry | -": 89,
+    "globalconfig missing | cli | user registry | below the root": 89,
+    "prefix | - | -": 26,
+    "prefix | - | below the root": 26,
+    "prefix | user | -": 29,
+    "prefix | user | below the root": 29,
+    "prefix | project | -": 29,
+    "prefix | project | below the root": 29,
+    "prefix | env | -": 29,
+    "prefix | env | below the root": 29,
+    "npm ci | from npmjs | replace - | -": 81,
+    "npm ci | from npmjs | replace - | registry": 64,
+    "npm ci | from npmjs | replace - | registry with a login": 58,
+    "npm ci | from npmjs | replace - | a registry of the environment": 20,
+    "npm ci | from npmjs | replace never | -": 81,
+    "npm ci | from npmjs | replace never | registry": 81,
+    "npm ci | from npmjs | replace never | registry with a login": 81,
+    "npm ci | from npmjs | replace never | a registry of the environment": 81,
+    "npm ci | from npmjs | replace always | -": 81,
+    "npm ci | from npmjs | replace always | registry": 64,
+    "npm ci | from npmjs | replace always | registry with a login": 58,
+    "npm ci | from npmjs | replace always | a registry of the environment": 20,
+    "npm ci | from npmjs | replace npmjs | -": 81,
+    "npm ci | from npmjs | replace npmjs | registry": 64,
+    "npm ci | from npmjs | replace npmjs | registry with a login": 58,
+    "npm ci | from npmjs | replace npmjs | a registry of the environment": 20,
+    "npm ci | from npmjs | replace other.test | -": 81,
+    "npm ci | from npmjs | replace other.test | registry": 81,
+    "npm ci | from npmjs | replace other.test | registry with a login": 81,
+    "npm ci | from npmjs | replace other.test | a registry of the environment": 81,
+    "npm ci | from npmjs | replace other.test:8443 | -": 81,
+    "npm ci | from npmjs | replace other.test:8443 | registry": 81,
+    "npm ci | from npmjs | replace other.test:8443 | registry with a login": 81,
+    "npm ci | from npmjs | replace other.test:8443 | a registry of the environment": 81,
+    "npm ci | from npmjs | replace https://other.test/npm | -": 81,
+    "npm ci | from npmjs | replace https://other.test/npm | registry": 81,
+    "npm ci | from npmjs | replace https://other.test/npm | registry with a login": 81,
+    "npm ci | from npmjs | replace https://other.test/npm | a registry of the environment": 81,
+    "npm ci | from the same host | replace - | -": 57,
+    "npm ci | from the same host | replace - | registry": 57,
+    "npm ci | from the same host | replace - | registry with a login": 57,
+    "npm ci | from the same host | replace - | a registry of the environment": 57,
+    "npm ci | from the same host | replace never | -": 57,
+    "npm ci | from the same host | replace never | registry": 57,
+    "npm ci | from the same host | replace never | registry with a login": 57,
+    "npm ci | from the same host | replace never | a registry of the environment": 57,
+    "npm ci | from the same host | replace always | -": 80,
+    "npm ci | from the same host | replace always | registry": 63,
+    "npm ci | from the same host | replace always | registry with a login": 57,
+    "npm ci | from the same host | replace always | a registry of the environment": 19,
+    "npm ci | from the same host | replace npmjs | -": 57,
+    "npm ci | from the same host | replace npmjs | registry": 57,
+    "npm ci | from the same host | replace npmjs | registry with a login": 57,
+    "npm ci | from the same host | replace npmjs | a registry of the environment": 57,
+    "npm ci | from the same host | replace other.test | -": 57,
+    "npm ci | from the same host | replace other.test | registry": 57,
+    "npm ci | from the same host | replace other.test | registry with a login": 57,
+    "npm ci | from the same host | replace other.test | a registry of the environment": 57,
+    "npm ci | from the same host | replace other.test:8443 | -": 57,
+    "npm ci | from the same host | replace other.test:8443 | registry": 57,
+    "npm ci | from the same host | replace other.test:8443 | registry with a login": 57,
+    "npm ci | from the same host | replace other.test:8443 | a registry of the environment": 57,
+    "npm ci | from the same host | replace https://other.test/npm | -": 57,
+    "npm ci | from the same host | replace https://other.test/npm | registry": 57,
+    "npm ci | from the same host | replace https://other.test/npm | registry with a login": 57,
+    "npm ci | from the same host | replace https://other.test/npm | a registry of the environment": 57,
+    "npm ci | from the same, with a login | replace - | -": 60,
+    "npm ci | from the same, with a login | replace - | registry": 60,
+    "npm ci | from the same, with a login | replace - | registry with a login": 60,
+    "npm ci | from the same, with a login | replace - | a registry of the environment": 60,
+    "npm ci | from the same, with a login | replace never | -": 60,
+    "npm ci | from the same, with a login | replace never | registry": 60,
+    "npm ci | from the same, with a login | replace never | registry with a login": 60,
+    "npm ci | from the same, with a login | replace never | a registry of the environment": 60,
+    "npm ci | from the same, with a login | replace always | -": 83,
+    "npm ci | from the same, with a login | replace always | registry": 60,
+    "npm ci | from the same, with a login | replace always | registry with a login": 60,
+    "npm ci | from the same, with a login | replace always | a registry of the environment": 23,
+    "npm ci | from the same, with a login | replace npmjs | -": 60,
+    "npm ci | from the same, with a login | replace npmjs | registry": 60,
+    "npm ci | from the same, with a login | replace npmjs | registry with a login": 60,
+    "npm ci | from the same, with a login | replace npmjs | a registry of the environment": 60,
+    "npm ci | from the same, with a login | replace other.test | -": 60,
+    "npm ci | from the same, with a login | replace other.test | registry": 60,
+    "npm ci | from the same, with a login | replace other.test | registry with a login": 60,
+    "npm ci | from the same, with a login | replace other.test | a registry of the environment": 60,
+    "npm ci | from the same, with a login | replace other.test:8443 | -": 60,
+    "npm ci | from the same, with a login | replace other.test:8443 | registry": 60,
+    "npm ci | from the same, with a login | replace other.test:8443 | registry with a login": 60,
+    "npm ci | from the same, with a login | replace other.test:8443 | a registry of the environment": 60,
+    "npm ci | from the same, with a login | replace https://other.test/npm | -": 60,
+    "npm ci | from the same, with a login | replace https://other.test/npm | registry": 60,
+    "npm ci | from the same, with a login | replace https://other.test/npm | registry with a login": 60,
+    "npm ci | from the same, with a login | replace https://other.test/npm | a registry of the environment": 60,
+    "npm ci | from another | replace - | -": 30,
+    "npm ci | from another | replace - | registry": 33,
+    "npm ci | from another | replace - | registry with a login": 30,
+    "npm ci | from another | replace - | a registry of the environment": 30,
+    "npm ci | from another | replace never | -": 30,
+    "npm ci | from another | replace never | registry": 33,
+    "npm ci | from another | replace never | registry with a login": 30,
+    "npm ci | from another | replace never | a registry of the environment": 30,
+    "npm ci | from another | replace always | -": 84,
+    "npm ci | from another | replace always | registry": 61,
+    "npm ci | from another | replace always | registry with a login": 61,
+    "npm ci | from another | replace always | a registry of the environment": 24,
+    "npm ci | from another | replace npmjs | -": 30,
+    "npm ci | from another | replace npmjs | registry": 33,
+    "npm ci | from another | replace npmjs | registry with a login": 30,
+    "npm ci | from another | replace npmjs | a registry of the environment": 30,
+    "npm ci | from another | replace other.test | -": 84,
+    "npm ci | from another | replace other.test | registry": 61,
+    "npm ci | from another | replace other.test | registry with a login": 61,
+    "npm ci | from another | replace other.test | a registry of the environment": 24,
+    "npm ci | from another | replace other.test:8443 | -": 30,
+    "npm ci | from another | replace other.test:8443 | registry": 33,
+    "npm ci | from another | replace other.test:8443 | registry with a login": 30,
+    "npm ci | from another | replace other.test:8443 | a registry of the environment": 30,
+    "npm ci | from another | replace https://other.test/npm | -": 78,
+    "npm ci | from another | replace https://other.test/npm | registry": 61,
+    "npm ci | from another | replace https://other.test/npm | registry with a login": 55,
+    "npm ci | from another | replace https://other.test/npm | a registry of the environment": 17,
+    "npm ci | from another, with a login | replace - | -": 31,
+    "npm ci | from another, with a login | replace - | registry": 32,
+    "npm ci | from another, with a login | replace - | registry with a login": 31,
+    "npm ci | from another, with a login | replace - | a registry of the environment": 31,
+    "npm ci | from another, with a login | replace never | -": 31,
+    "npm ci | from another, with a login | replace never | registry": 32,
+    "npm ci | from another, with a login | replace never | registry with a login": 31,
+    "npm ci | from another, with a login | replace never | a registry of the environment": 31,
+    "npm ci | from another, with a login | replace always | -": 82,
+    "npm ci | from another, with a login | replace always | registry": 59,
+    "npm ci | from another, with a login | replace always | registry with a login": 59,
+    "npm ci | from another, with a login | replace always | a registry of the environment": 22,
+    "npm ci | from another, with a login | replace npmjs | -": 31,
+    "npm ci | from another, with a login | replace npmjs | registry": 32,
+    "npm ci | from another, with a login | replace npmjs | registry with a login": 31,
+    "npm ci | from another, with a login | replace npmjs | a registry of the environment": 31,
+    "npm ci | from another, with a login | replace other.test | -": 82,
+    "npm ci | from another, with a login | replace other.test | registry": 59,
+    "npm ci | from another, with a login | replace other.test | registry with a login": 59,
+    "npm ci | from another, with a login | replace other.test | a registry of the environment": 25,
+    "npm ci | from another, with a login | replace other.test:8443 | -": 31,
+    "npm ci | from another, with a login | replace other.test:8443 | registry": 32,
+    "npm ci | from another, with a login | replace other.test:8443 | registry with a login": 31,
+    "npm ci | from another, with a login | replace other.test:8443 | a registry of the environment": 31,
+    "npm ci | from another, with a login | replace https://other.test/npm | -": 77,
+    "npm ci | from another, with a login | replace https://other.test/npm | registry": 59,
+    "npm ci | from another, with a login | replace https://other.test/npm | registry with a login": 54,
+    "npm ci | from another, with a login | replace https://other.test/npm | a registry of the environment": 21,
+    "npm ci | from another port | replace - | -": 34,
+    "npm ci | from another port | replace - | registry": 34,
+    "npm ci | from another port | replace - | registry with a login": 34,
+    "npm ci | from another port | replace - | a registry of the environment": 34,
+    "npm ci | from another port | replace never | -": 34,
+    "npm ci | from another port | replace never | registry": 34,
+    "npm ci | from another port | replace never | registry with a login": 34,
+    "npm ci | from another port | replace never | a registry of the environment": 34,
+    "npm ci | from another port | replace always | -": 79,
+    "npm ci | from another port | replace always | registry": 62,
+    "npm ci | from another port | replace always | registry with a login": 56,
+    "npm ci | from another port | replace always | a registry of the environment": 18,
+    "npm ci | from another port | replace npmjs | -": 34,
+    "npm ci | from another port | replace npmjs | registry": 34,
+    "npm ci | from another port | replace npmjs | registry with a login": 34,
+    "npm ci | from another port | replace npmjs | a registry of the environment": 34,
+    "npm ci | from another port | replace other.test | -": 79,
+    "npm ci | from another port | replace other.test | registry": 62,
+    "npm ci | from another port | replace other.test | registry with a login": 56,
+    "npm ci | from another port | replace other.test | a registry of the environment": 18,
+    "npm ci | from another port | replace other.test:8443 | -": 79,
+    "npm ci | from another port | replace other.test:8443 | registry": 56,
+    "npm ci | from another port | replace other.test:8443 | registry with a login": 56,
+    "npm ci | from another port | replace other.test:8443 | a registry of the environment": 16,
+    "npm ci | from another port | replace https://other.test/npm | -": 34,
+    "npm ci | from another port | replace https://other.test/npm | registry": 34,
+    "npm ci | from another port | replace https://other.test/npm | registry with a login": 34,
+    "npm ci | from another port | replace https://other.test/npm | a registry of the environment": 34,
+    "words | install -- plain | -": 75,
+    "words | install -- plain | project registry": 52,
+    "words | --registry https://cli.test/ install -- plain | -": 2,
+    "words | --registry https://cli.test/ install -- plain | project registry": 2,
+    "words | --@acme:registry=https://scope.test/ install --save-exact plain | -": 85,
+    "words | --@acme:registry=https://scope.test/ install --save-exact plain | project registry": 65,
+    "words | install --registry http:/cli.test/ | -": 73,
+    "words | install --registry http:/cli.test/ | project registry": 50,
+    "words | install --registry HTTPS://CLI.test | -": 2,
+    "words | install --registry HTTPS://CLI.test | project registry": 2,
+    "words | install --registry ftp://cli.test/ | -": 100,
+    "words | install --registry ftp://cli.test/ | project registry": 100,
+    "words | install --force false plain | -": 75,
+    "words | install --force false plain | project registry": 52,
+    "words | install --no-force --regist https://cli.test/ --regi https://env.test/ | -": 9,
+    "words | install --no-force --regist https://cli.test/ --regi https://env.test/ | project registry": 9,
+    "words | install plain --prefix=other -C=<project> | -": 75,
+    "words | install plain --prefix=other -C=<project> | project registry": 52,
+    "words | install missing --silent | -": 76,
+    "words | install missing --silent | project registry": 53,
+    "words | install --nope --unknown-one=1 plain | -": 72,
+    "words | install --nope --unknown-one=1 plain | project registry": 49,
+    "words | i | -": 75,
+    "words | i | project registry": 52
+  }
+}

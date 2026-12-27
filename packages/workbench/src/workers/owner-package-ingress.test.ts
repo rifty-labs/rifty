@@ -100,7 +100,7 @@ class OwnerPolicyRegistry extends RegistryClient {
 
   override async getTarball(url: string): Promise<Uint8Array> {
     this.calls.tarball += 1;
-    const name = url.slice('fixture:'.length);
+    const name = url.slice(url.lastIndexOf('/') + 1);
     const entry = this.entries.get(name);
     if (!entry) throw new Error(`missing fixture tarball ${url}`);
     return entry.tarball;
@@ -118,7 +118,7 @@ async function eddyBundleFor(entries: ReadonlyMap<string, RegistryEntry>): Promi
     const file = `tarballs/${name}-1.0.0.tgz`;
     packages[`node_modules/${name}`] = {
       version: '1.0.0',
-      resolved: `fixture:${name}`,
+      resolved: `https://registry.npmjs.org/${name}`,
       integrity,
       dependencies: {},
     };
@@ -166,7 +166,7 @@ it('rejects a mixed good/forged tar plan through real OwnerVfs before link write
       manifest: {
         name,
         version: '1.0.0',
-        dist: { tarball: `fixture:${name}` },
+        dist: { tarball: `https://registry.npmjs.org/${name}` },
       },
       tarball: await packageTarball(name, files),
     });
@@ -212,7 +212,10 @@ it('rejects an integrity-valid Eddy bundle through Owner policy before the first
       manifest: {
         name,
         version: '1.0.0',
-        dist: { tarball: `fixture:${name}`, integrity: await computeIntegrity(tarball) },
+        dist: {
+          tarball: `https://registry.npmjs.org/${name}`,
+          integrity: await computeIntegrity(tarball),
+        },
       },
       tarball,
     });

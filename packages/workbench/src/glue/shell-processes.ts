@@ -76,7 +76,8 @@ export function npmTitle(command: string): string {
     .filter((word) => word !== '' && !word.startsWith('-'))
     .map((word) =>
       word
-        .replace(/:\/\/(?:[^/]*|[^/]*:(?!\d+\/).*)@/, '://***@')
+        .replace(/:\/\/([^/:@]*:)(?:[^/]*|(?!\d+\/).*)@/, '://$1***@')
+        .replace(/:\/\/[^/:]*@/, '://***@')
         .replace(/(npms?_)\w{36,}/gi, '$1***'),
     );
   return ['npm', ...(npm[1] === 'x' ? ['exec'] : []), ...shown].join(' ');

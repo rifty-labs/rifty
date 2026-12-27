@@ -110,6 +110,5 @@ export async function loadNpmConfig(vfs: Vfs, source: NpmConfigSource): Promise<
       level: 'warn',
       text: 'npm warn using --force Recommended protections disabled.\n',
     });
-  config.logWarnings();
   return Object.assign(config, { npm, said });
 }

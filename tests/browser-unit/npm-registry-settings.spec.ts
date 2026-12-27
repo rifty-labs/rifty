@@ -63,6 +63,35 @@ test('npm of the image asks the registry of .npmrc: view, outdated, audit', asyn
   await playImageNpm(page, await withImage(page));
 });
 
+test('pgrep of a running npm of rifty has no key of its command line', async ({ page }) => {
+  const answer = Promise.withResolvers<void>();
+  await page.context().route('https://npm.acme.test/plain', async (route) => {
+    await answer.promise;
+    await route.abort();
+  });
+  const lines = await opened(
+    page,
+    {},
+  )({
+    'package.json': '{"name":"app","version":"1.0.0"}',
+    'run.cjs': "require('child_process').execFile('npm', process.argv.slice(2), () => {});\n",
+  });
+  const words = `install plain --registry https://npm.acme.test/ --//npm.acme.test/:_authToken=${TOKEN}`;
+  try {
+    for (const line of [`npm ${words} &`, `node run.cjs ${words} &`]) {
+      const running = page.waitForRequest('https://npm.acme.test/plain');
+      await execLineKeys(page, line, []);
+      await running;
+    }
+    const listed = (await lines(['pgrep -af "^npm install"']))[0]!.out;
+    expect(listed).toMatch(
+      /^\d+ npm install plain https:\/\/npm\.acme\.test\/\n\d+ npm install plain https:\/\/npm\.acme\.test\/\n$/,
+    );
+  } finally {
+    answer.resolve();
+  }
+});
+
 test('pgrep of a running npm of the image has no key of its command line', async ({ page }) => {
   const answer = Promise.withResolvers<void>();
   // Both run until `pgrep` has read them.

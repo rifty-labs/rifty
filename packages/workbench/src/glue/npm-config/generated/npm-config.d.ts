@@ -5,6 +5,7 @@ export interface NpmConfig {
   /** By source, the strongest first; each inherits from the next. */
   readonly list: readonly Readonly<Record<string, unknown>>[];
   readonly data: ReadonlyMap<string, { readonly data: Readonly<Record<string, unknown>> }>;
+  readonly definitions: Readonly<Record<string, object>>;
   /** nopt's: the command and its operands. */
   readonly parsedArgv: { readonly remain: readonly string[] };
   /** The values npm's commands run with; read once, kept until `set`. */
@@ -18,6 +19,7 @@ export interface NpmConfig {
   localPackage: boolean;
   /** Drops the values that are wrong and says so; throws for a key without a host. */
   validate(): boolean;
+  /** Says what `load` found, `validate`'s refusal comes first. */
   logWarnings(): void;
 }
 
