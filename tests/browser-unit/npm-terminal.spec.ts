@@ -20,6 +20,7 @@ import {
 import * as broken from './fixtures/npm-broken-package.ts';
 import { cli, extractNpm } from './fixtures/npm-express/oracle.ts';
 import { expressTable, npmRecordings } from './fixtures/npm-express/scenario.ts';
+import * as between from './fixtures/npm-install-between.ts';
 import { serveWorkspaceTypeScript } from './fixtures/workspace-typescript.ts';
 import { UNPACK } from './fixtures/zlib-scenario.ts';
 
@@ -839,6 +840,39 @@ test('a package.json saved half-way: npm answers for itself, node refuses, both 
         const { exit, out } = await execLine(page, line);
         rifty.push(broken.said(exit, out, '/home/project/app'));
       }
+    }
+    expect(rifty).toEqual(node);
+  } finally {
+    await closeOwner(page);
+  }
+});
+
+test('a package installed between and inside programs is found where Node finds it', async ({
+  page,
+}) => {
+  const node = between.installBetweenOracle();
+  await gotoHarness(page);
+  await serveUpdateCheck(page);
+  await page
+    .context()
+    .route('**/assets/npm.bin', (route) => route.fulfill({ body: buildNpmImage() }));
+  await bootOwner(page, {
+    workspaceId: 'npm-install-between',
+    template: 'hidden-empty',
+    registryOrigin,
+    npmImageUrl,
+  });
+  try {
+    expect((await execLine(page, 'mkdir -p app/v1 app/v2 && cd app')).exit).toBe(0);
+    for (const [path, text] of Object.entries(between.files))
+      await writeOwnerFile(page, `/scratch/app/${path}`, text);
+    const rifty: ReturnType<typeof between.installBetweenOracle> = [];
+    for (const line of between.commands) {
+      const { exit, out } = await execLine(page, line);
+      rifty.push({ exit, said: between.said(out) });
+      if (line !== 'node a.js') continue;
+      const server = await execLineUntil(page, 'node serve.js', 'listening');
+      expect(between.said(server.out)).toEqual(between.said(out));
     }
     expect(rifty).toEqual(node);
   } finally {
