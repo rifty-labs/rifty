@@ -23,8 +23,8 @@ import {
  * page did in the last ten seconds that may open a window: a click, its link's menu or a submit
  * unless the page cancelled it or stayed; `went`, its last navigation to another document; a frame
  * that names the address and is still blank; `left`, a blank frame or window of its own that is
- * leaving: only its `beforeunload` tells. `watch` covers `about:` children too, they have no script
- * of their own; a frame's `load` never reaches the window, so that one is on the document;
+ * leaving: only its `beforeunload` tells, without the address, so it is asked last. `watch` covers
+ * `about:` children too, they have no script of their own; a frame's `load` never reaches the window, so that one is on the document;
  * it wraps the three calls no event tells of (`open`, a click on a detached link, `form.submit`).
  * Evidence is taken by `attempt`: what we cannot read (a form with a field named `getAttribute`)
  * costs the program nothing.
@@ -92,15 +92,17 @@ url = bare(url);
 if (url === went) { went = 0; return true; }
 const did = seen.find((it) => fresh(it) && (it.url === url || it.form && it.url?.split('?')[0] === url.split('?')[0]));
 if (did) { did.at = 0; return true; }
-left = left.filter(isBlank);
-const gone = left.findIndex((win) => (win === win.parent) === newWindow);
-if (gone >= 0) return left.splice(gone, 1).length;
-if (newWindow) return false;
 const holds = (root) => [...root.querySelectorAll('*')].some((node) => {
 if (!/^(i?frame|embed|object)$/.test(node.localName)) return node.shadowRoot && holds(node.shadowRoot);
-return resolve(node.src || node.data, node) === url && (!node.contentWindow || isBlank(node.contentWindow));
+const win = node.contentWindow;
+if (resolve(node.src || node.data, node) !== url || win && !isBlank(win)) return false;
+left = left.filter((it) => it !== win);
+return true;
 });
-return [window, ...children(window)].some((win) => holds(win.document));
+if (!newWindow && [window, ...children(window)].some((win) => holds(win.document))) return true;
+left = left.filter(isBlank);
+const gone = left.findIndex((win) => (win === win.parent) === newWindow);
+return gone >= 0 && !!left.splice(gone, 1);
 };
 watch(window);
 if (window !== window.parent) {

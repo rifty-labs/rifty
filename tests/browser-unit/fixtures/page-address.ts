@@ -197,6 +197,45 @@ export async function proveFramesAndWorkers(
   }
 }
 
+/**
+ * Frames that go at the same moment: two are known by their `src`, one of them leaves a blank window
+ * too, the last only by such a window.
+ */
+export async function proveFramesAtOnce(page: Page, url: string): Promise<void> {
+  const frame = await openFrame(page, `${url}a`, 'program');
+  await frame.evaluate(() => {
+    const add = (name: string, src?: string) => {
+      const made = document.createElement('iframe');
+      made.name = name;
+      if (src) made.src = src;
+      document.body.append(made);
+      return made;
+    };
+    const given = add('given');
+    const sent = add('sent').contentWindow as Window;
+    given.src = '/given';
+    add('added', '/added');
+    sent.location.replace('/sent');
+  });
+  for (const name of ['given', 'added', 'sent'])
+    await expect
+      .poll(() => shown(page, name), { message: name })
+      .toEqual({ seen: `5173 GET /${name}`, at: `/${name}` });
+}
+
+/** A blank frame gets a file to save and stays blank: that is no evidence for the next frame of the host. */
+export async function proveSavedFileClaimsNothing(page: Page, url: string): Promise<void> {
+  const frame = await openFrame(page, url, 'program');
+  const saved = page.waitForEvent('download');
+  await frame.evaluate(() => {
+    const blank = document.body.appendChild(document.createElement('iframe'));
+    blank.src = '/file';
+  });
+  await (await saved).cancel();
+  const own = await openFrame(page, `${new URL(page.url()).pathname}?own`, 'own');
+  expect(await own.evaluate(() => document.querySelector('main') !== null)).toBe(true);
+}
+
 export async function provePopups(page: Page, url: string): Promise<void> {
   const frame = await openFrame(page, `${url}frames`, 'program');
   const post = "const form = document.querySelector('#post'); form.target = '_blank'; ";

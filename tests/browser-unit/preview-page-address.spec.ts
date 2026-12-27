@@ -20,6 +20,7 @@ import {
   proveFirstRequest,
   proveForgeryFails,
   proveFramesAndWorkers,
+  proveFramesAtOnce,
   proveFramework,
   proveHostKeepsItsOwn,
   proveLinkMenu,
@@ -30,6 +31,7 @@ import {
   proveRedirects,
   proveReturn,
   proveRouters,
+  proveSavedFileClaimsNothing,
 } from './fixtures/page-address.ts';
 
 /** Runs `line` in a terminal until the test ends; its preview URL once `port` listens. */
@@ -86,6 +88,8 @@ test('every way to a page of a node:http program, beside the host’s own', asyn
     await test.step('start', () => provePageStart(page, url));
     await test.step('navigations', () => proveNavigations(page, url));
     await test.step('frames, workers', () => proveFramesAndWorkers(page, url, otherUrl));
+    await test.step('frames at once', () => proveFramesAtOnce(page, url));
+    await test.step('saved file', () => proveSavedFileClaimsNothing(page, url));
     await test.step('redirects', () => proveRedirects(page, url, otherUrl));
     await test.step('popups', () => provePopups(page, url));
     await test.step('host', () => proveHostKeepsItsOwn(page, url));

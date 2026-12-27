@@ -44,6 +44,8 @@ createServer(async (request, response) => {
       types['.js'],
       "(onmessage = () => fetch('/api/worker').then((r) => r.text()).then(postMessage))()",
     );
+  if (url.pathname === '/file')
+    return send('application/zip', seen, { 'content-disposition': 'attachment' });
   if (url.pathname === '/csp')
     return send('text/html', page(seen), { 'content-security-policy': "script-src 'self'" });
   if (url.pathname === '/unsaid')
